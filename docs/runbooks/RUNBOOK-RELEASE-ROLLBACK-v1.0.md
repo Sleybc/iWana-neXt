@@ -2,14 +2,15 @@
 
 **Tipo:** Runbook operativo
 **Módulo:** TRANSVERSAL — Plataforma / release / recuperación
-**Versión:** 1.8
-**Fecha:** 2026-11-28 (v1.7: 2026-11-26; v1.6: 2026-11-24; v1.5: 2026-11-24; v1.4: 2026-09-12; v1.3: 2026-09-12; v1.2: 2026-08-08; v1.1: 2026-08-02; v1.0: 2026-07-30)
+**Versión:** 1.9
+**Fecha:** 2026-11-28 (v1.8: 2026-11-28; v1.7: 2026-11-26; v1.6: 2026-11-24; v1.5: 2026-11-24; v1.4: 2026-09-12; v1.3: 2026-09-12; v1.2: 2026-08-08; v1.1: 2026-08-02; v1.0: 2026-07-30)
 **Autor:** AI-PLAT-OPS
 **Estado:** Documentado; **no autoriza producción**. Desde 2026-08-01 existe evidencia ejecutada de **reversibilidad de migraciones** (revert public 020 y revert tenant 099 con re-aplicación, ver [evidencia R3.4](../informes/INFORME-PLAT-OPS-R3.4-EVIDENCIA-v1.0.md)). El ensayo de rollback por componente/imagen y las pruebas de restore global/tenant siguen pendientes; la capacidad de backup/restore por tenant existe desde 2026-09-12 (§6.2–§6.3), su ensayo de aceptación fue cerrado por AI-SR-QA el 2026-09-12 (**GO-CON-ENMIENDAS**) y el hallazgo H-1 —grants de runtime al schema restaurado— queda documentado como paso obligatorio en §6.3.
 **Cambio v1.0 → v1.1 (2026-08-02):** reencuadre por [ADR-070](../adrs/ADR-070-Diferimiento-Dominio-Productivo.md) (superado). El expediente de dominio productivo y TLS pasa de **`BLOQUEADO — STOP/NO-GO`** a **`DIFERIDO — sin trabajo en curso`**: no hay decisión detenida esperando al CTO, hay una decisión tomada de no abordarlo hasta que se cumpla el disparador de reactivación. **Ningún procedimiento cambia** — §5, §6 y §8 se conservan íntegros como insumo de la reactivación.
 **Cambio v1.1 → v1.2 (2026-08-08):** el overlay productivo inyecta explícitamente las variables ya consumidas por API, worker y migrator. `api-prod` y `worker-prod` esperan tanto `migrator-prod` como el bootstrap one-shot `minio-init`; el procedimiento incorpora esa espera sin cambiar la topología Compose.
 **Cambio v1.2 → v1.3 (2026-09-12):** §6.2 y §6.3 citan los comandos versionados `pnpm db:backup:tenant` / `pnpm db:restore:tenant` ([SPEC-PLAT-OPS-RESTORE-POR-TENANT-v1.0](../specs/SPEC-PLAT-OPS-RESTORE-POR-TENANT-v1.0.md), contrato congelado) y declaran el sidecar `.tenant.json` como parte del artefacto de backup por tenant. Ningún otro procedimiento cambia.
 **Cambio v1.3 → v1.4 (2026-09-12):** cierra el hallazgo H-1 del ensayo de aceptación T2 (GO-CON-ENMIENDAS) del [plan de restore por tenant](../plans/2026-09-12-plat-ops-restore-por-tenant.md): §6.3 añade el paso obligatorio post-restore de re-aplicación de grants de runtime al schema restaurado y §6.2 advierte que el dump no transporta ACLs. El contrato de la herramienta ([SPEC-PLAT-OPS-RESTORE-POR-TENANT-v1.0](../specs/SPEC-PLAT-OPS-RESTORE-POR-TENANT-v1.0.md)) no cambia.
+**Cambio v1.8 → v1.9 (2026-11-28):** §1.3 añade «Entorno estable y CI»: el entorno estable se actualiza desde un commit local con su gate local, sin esperar el CI; el push va por tren (ADR-107) y solo las excepciones síncronas de ADR-107 D3 esperan G6.5.
 **Cambio v1.7 → v1.8 (2026-11-28):** §1.3, «Orden al actualizar un entorno en marcha», fija el prefijo completo del entorno (`COMPOSE_PROJECT_NAME` y `DOCKER_HOST`), añade `PROXY_NGINX_CONFIG` a las variables que se revisan y pide registrar la imagen de cada servicio. Son los huecos del despliegue de 43b034b0 en el entorno estable.
 **Cambio v1.6 → v1.7 (2026-11-26):** §1.3 paso 8 añade CA-11 contra el entorno real (`ensayo-ca11.mjs --modo=remoto`).
 **Cambio v1.5 → v1.6 (2026-11-24):** §1.3 añade la copia cifrada fuera del host (`scripts/lan/offsite-restic.sh`) y el portal por IP y puerto (paso 8).
@@ -164,6 +165,8 @@ Mientras cualquiera de estos bloqueos afecte al entorno objetivo, el paso operat
    8. **API.** `up -d --no-deps api-prod`, hasta `healthy`.
    9. **Worker.** `up -d --no-deps worker-prod`.
    10. **Web y portal.** `up -d --no-deps web-prod portal-prod`.
+
+   **Entorno estable y CI.** Este entorno usa datos de prueba y no espera el CI para actualizarse. El cambio llega con su gate local en serie (lint, typecheck y pruebas de los paquetes tocados, sin caché de Turbo) y un commit local en `main`; las imágenes se construyen desde un clon limpio **del repositorio local** en ese SHA (paso 2). El push sale por tren según [ADR-107](../adrs/ADR-107-Publicacion-por-Lotes-y-G6.5-Asincrono.md) D2 y el CI corre después, sin bloquear. Si el CI de ese tren sale rojo, rige ADR-107 D5: se congelan los trenes, se corrige y, si el fallo afecta lo desplegado, se revierte a la imagen anterior anotada en el acta. Esperan G6.5 antes de desplegar solo las excepciones síncronas de ADR-107 D3: cambios de CI, infraestructura o `docker-compose*`, migraciones con NOT NULL, CHECK o FK, y correcciones de un rojo en `main`. Producción no cambia: exige G7.
 
    **Reversión:** web y portal, worker, API y nginx al final; con `--no-deps` y el `IMAGE_TAG` anterior. **No reviertas nginx con la API nueva activa.** Las migraciones no se revierten.
 
