@@ -92,6 +92,40 @@ describe('resolveImportCompanyRoles', () => {
     });
   });
 
+  it('un rol del sistema se reconoce por su nombre interno y por el que muestra el portal', () => {
+    const sistema = profile({
+      id: 'sys-tec',
+      name: 'Acceso estándar Técnico',
+      isSystem: true,
+      baseRoleConstraint: UserRole.TECHNICIAN,
+    });
+
+    expect(resolveImportCompanyRoles('Técnico de campo', UserRole.TECHNICIAN, [sistema])).toEqual({
+      profileIds: ['sys-tec'],
+      warnings: [],
+    });
+    expect(
+      resolveImportCompanyRoles('Acceso estándar Técnico', UserRole.TECHNICIAN, [sistema]),
+    ).toEqual({ profileIds: ['sys-tec'], warnings: [] });
+  });
+
+  it('un nombre visible que coincide con otro rol propio es ambiguo', () => {
+    const sistema = profile({
+      id: 'sys-tec',
+      name: 'Acceso estándar Técnico',
+      isSystem: true,
+      baseRoleConstraint: UserRole.TECHNICIAN,
+    });
+    const propio = profile({ id: 'own', name: 'Técnico de campo' });
+
+    expect(
+      resolveImportCompanyRoles('Técnico de campo', UserRole.TECHNICIAN, [sistema, propio]),
+    ).toEqual({
+      profileIds: [],
+      warnings: ['«Técnico de campo» coincide con más de un rol de empresa'],
+    });
+  });
+
   it('un rol sin rol base no es compatible: el API exige el mismo rol base', () => {
     expect(
       resolveImportCompanyRoles('Libre; Técnico', UserRole.TECHNICIAN, [

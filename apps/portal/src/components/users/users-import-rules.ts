@@ -2,6 +2,7 @@ import type { UserRole } from '@iwana/shared';
 import type { PermissionsStatus } from '@/components/access-control/permissions-context';
 import type { AccessProfileView } from '@/lib/api-client';
 import { getPortalUserRoleLabel } from '@/lib/user-labels';
+import { getAccessProfileDisplayName } from '@/lib/system-vocabulary';
 import { normalizeImportText as normalize } from './users-import-csv';
 
 export type ImportStatusResolution =
@@ -54,7 +55,13 @@ export function resolveImportCompanyRoles(
   const warnings: string[] = [];
 
   for (const name of names) {
-    const matches = active.filter((p) => normalize(p.name) === normalize(name));
+    // Un rol del sistema se guarda como «Acceso estándar Técnico» pero el portal lo
+    // muestra como «Técnico de campo»: se acepta cualquiera de los dos nombres.
+    const matches = active.filter(
+      (p) =>
+        normalize(p.name) === normalize(name) ||
+        normalize(getAccessProfileDisplayName(p)) === normalize(name),
+    );
     if (matches.length === 0) {
       warnings.push(`«${name}» no existe en esta empresa`);
     } else if (matches.length > 1) {
