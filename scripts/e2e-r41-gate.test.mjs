@@ -531,3 +531,59 @@ test('los títulos y motivos de la línea base sobreviven intactos a la redacci�
     assert.equal(sanitizeText(skip.title), skip.title);
   }
 });
+
+test('validateManifest aplica la separación mínima de spread (límite por tenant)', () => {
+  const files = ['portal-a.spec.ts', 'portal-b.spec.ts', 'portal-c.spec.ts', 'portal-d.spec.ts'];
+  const base = (shards, spread) => ({
+    version: 1,
+    shards: 2,
+    baseline: { passed: 1, reason: 'fixture', skipped: [] },
+    files: [
+      ...files.map((file, index) => ({ file, shard: shards[index] })),
+      { file: 'portal-z.spec.ts', shard: 2 },
+    ],
+    spread,
+  });
+  const rule = (overrides = {}) => [
+    {
+      name: 'tenant',
+      reason: 'límite por tenant',
+      anchor: 'portal-d.spec.ts',
+      files: ['portal-a.spec.ts'],
+      minSpecsBetween: 2,
+      ...overrides,
+    },
+  ];
+  // a … d en la parte 1 con b y c entre ambas: 2 specs, cumple.
+  validateManifest(base([1, 1, 1, 1], rule()));
+  // En partes distintas no hay restricción.
+  validateManifest(base([1, 1, 1, 2], rule({ minSpecsBetween: 50 })));
+  assert.throws(
+    () => validateManifest(base([1, 2, 1, 1], rule())),
+    /1 specs entre ambas \(mínimo 2/u,
+  );
+  assert.throws(() => validateManifest(base([1, 1, 1, 1], rule({ minSpecsBetween: 0 }))), /≥ 1/u);
+  assert.throws(
+    () => validateManifest(base([1, 1, 1, 1], rule({ anchor: 'portal-x.spec.ts' }))),
+    /no está en files/u,
+  );
+  assert.throws(
+    () => validateManifest(base([1, 1, 1, 1], rule({ files: ['portal-d.spec.ts'] }))),
+    /repite su anchor/u,
+  );
+  assert.throws(() => validateManifest(base([1, 1, 1, 1], rule({ reason: '' }))), /reason/u);
+});
+
+test('el manifiesto versionado separa MOD13 de las demás specs del tenant operativo', () => {
+  const { manifest, shardByFile } = loadManifest();
+  const rule = manifest.spread.find((entry) => entry.name === 'tenant-operativo-evidencias');
+  assert.ok(rule, 'falta la regla del límite eo-evidence-media (spec §4.1 v1.2)');
+  assert.equal(rule.anchor, MOD13_SPEC_FILE);
+  assert.ok(rule.minSpecsBetween >= 9);
+  assert.deepEqual([...rule.files].sort(), [
+    'portal-mod05-cierre-venta-f2-live.spec.ts',
+    'portal-mod05-cierre-venta-live.spec.ts',
+  ]);
+  assert.equal(shardByFile.get(MOD13_SPEC_FILE), 2);
+  assert.equal(shardByFile.get('portal-mod05-cierre-venta-live.spec.ts'), 1);
+});

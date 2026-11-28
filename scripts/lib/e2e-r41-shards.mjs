@@ -117,6 +117,46 @@ export function validateManifest(manifest) {
     }
   }
 
+  // Separación mínima (spec R4.1 §4.1, v1.2): una spec que comparte un límite
+  // por tenant con `anchor` solo puede ir en su misma parte si entre ambas, en
+  // el orden alfabético de la parte, corren al menos `minSpecsBetween` specs.
+  for (const rule of manifest.spread ?? []) {
+    const name = nonEmptyString(rule?.name, 'spread[].name');
+    nonEmptyString(rule.reason, `spread[${name}].reason`);
+    const anchor = nonEmptyString(rule.anchor, `spread[${name}].anchor`);
+    if (!shardByFile.has(anchor)) {
+      throw new Error(`manifiesto R4.1: la regla ${name} cita ${anchor}, que no está en files`);
+    }
+    if (!Number.isSafeInteger(rule.minSpecsBetween) || rule.minSpecsBetween < 1) {
+      throw new Error(`manifiesto R4.1: spread[${name}].minSpecsBetween debe ser ≥ 1`);
+    }
+    if (!Array.isArray(rule.files) || rule.files.length === 0) {
+      throw new Error(`manifiesto R4.1: la regla ${name} necesita specs`);
+    }
+    const anchorShard = shardByFile.get(anchor);
+    const order = [...shardByFile.entries()]
+      .filter(([, shard]) => shard === anchorShard)
+      .map(([file]) => file)
+      .sort();
+    for (const file of rule.files) {
+      if (!shardByFile.has(file)) {
+        throw new Error(`manifiesto R4.1: la regla ${name} cita ${file}, que no está en files`);
+      }
+      if (file === anchor) {
+        throw new Error(`manifiesto R4.1: la regla ${name} repite su anchor en files`);
+      }
+      if (shardByFile.get(file) !== anchorShard) {
+        continue;
+      }
+      const between = Math.abs(order.indexOf(file) - order.indexOf(anchor)) - 1;
+      if (between < rule.minSpecsBetween) {
+        throw new Error(
+          `manifiesto R4.1: ${file} y ${anchor} comparten parte con ${between} specs entre ambas (mínimo ${rule.minSpecsBetween}, regla ${name})`,
+        );
+      }
+    }
+  }
+
   const baseline = manifest.baseline;
   if (!baseline || !Number.isSafeInteger(baseline.passed) || baseline.passed < 0) {
     throw new Error('manifiesto R4.1: baseline.passed debe ser un entero no negativo');

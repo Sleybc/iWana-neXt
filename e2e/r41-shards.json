@@ -2,10 +2,10 @@
   "version": 1,
   "shards": 2,
   "balance": {
-    "method": "Estimación previa a la primera corrida con duración por archivo (spec §7): duración por prueba de «E2E portal» en CI 46192195601 para los casos con red simulada; 8,2 s por caso que pide API real ((1018,6 s de Playwright en R4.1 − 60 s de build − 493 s simulados − 54 s de MOD13) / 50) y 54 s para el spec de MOD13. Se reequilibra con la duración por archivo que publica el agregador cuando el desvío entre partes supere el 20 %.",
+    "method": "Duración real por parte de la corrida 46199596213 (intento 1, agregador): parte 1 = 477,9 s y parte 2 = 413,1 s de pruebas (desvío 13,6 %). Después se movió MOD13 (≈54 s) a la parte 2 y cierre de venta f2 (≈8 s estimados) a la parte 1. La estimación de partida era la duración por prueba de «E2E portal» en 46192195601 más 8,2 s por caso con API real. Se reequilibra con la duración por archivo del consolidado cuando el desvío supere el 20 %.",
     "estimatedSeconds": {
-      "1": 487,
-      "2": 487
+      "1": 432,
+      "2": 459
     }
   },
   "baseline": {
@@ -36,6 +36,18 @@
         "portal-privacy-fase-1b-live.spec.ts",
         "portal-privacy-live.spec.ts"
       ]
+    }
+  ],
+  "spread": [
+    {
+      "name": "tenant-operativo-evidencias",
+      "reason": "MOD13 (portal-network-provisioning-live) sube muchas evidencias de OT al tenant operativo (E2E_TENANT_SLUG = E2E_MOD13_TENANT_SLUG), y el límite por tenant eo-evidence-media (10/min, TenantAwareThrottlerGuard) no lo relaja RATE_LIMIT_E2E_RELAXED. Con 3 specs entre cierre de venta y MOD13 en la misma parte dio 429 (46199596213, intento 2); con 9, en la línea base, pasó. Otra spec del tenant operativo solo puede compartir parte con MOD13 si hay al menos 9 specs entre ambas.",
+      "anchor": "portal-network-provisioning-live.spec.ts",
+      "files": [
+        "portal-mod05-cierre-venta-f2-live.spec.ts",
+        "portal-mod05-cierre-venta-live.spec.ts"
+      ],
+      "minSpecsBetween": 9
     }
   ],
   "files": [
@@ -165,7 +177,7 @@
     },
     {
       "file": "portal-mod05-cierre-venta-f2-live.spec.ts",
-      "shard": 2
+      "shard": 1
     },
     {
       "file": "portal-mod05-cierre-venta-live.spec.ts",
@@ -209,7 +221,7 @@
     },
     {
       "file": "portal-network-provisioning-live.spec.ts",
-      "shard": 1
+      "shard": 2
     },
     {
       "file": "portal-operations-bandeja-ot.spec.ts",

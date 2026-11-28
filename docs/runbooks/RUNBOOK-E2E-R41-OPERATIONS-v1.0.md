@@ -164,6 +164,21 @@ prueba y con su motivo. Subir o bajar esa línea base exige escribir el motivo e
 `baseline.reason`. Una spec nueva sin asignar, o asignada dos veces, deja el job
 en rojo.
 
+**Tenant operativo y límite de evidencias.** MOD13
+(`portal-network-provisioning-live`, parte 2) y las dos specs de cierre de
+venta (`cierre-venta-live` y `cierre-venta-f2-live`, parte 1) usan el tenant
+operativo (`E2E_TENANT_SLUG` = `E2E_MOD13_TENANT_SLUG`). La subida de evidencias
+de OT tiene un límite por tenant, `eo-evidence-media`, de 10 por minuto
+(`TenantAwareThrottlerGuard`), y `RATE_LIMIT_E2E_RELAXED` no lo relaja. Con solo 3
+specs entre cierre de venta y MOD13 en la misma parte, la corrida 46199596213
+(intento 2) dio 429.
+
+Por eso el manifiesto tiene la regla `spread` `tenant-operativo-evidencias`: otra
+spec de ese tenant solo puede compartir parte con MOD13 si entre ambas corren al
+menos 9 specs, la distancia de la línea base. `validateManifest` la comprueba, así
+que un reequilibrio que la incumpla deja el job en rojo antes de levantar nada.
+Si una spec nueva usa el tenant operativo y sube evidencias, se añade a esa regla.
+
 Con `E2E_R41_SHARD=N` el provisionador:
 
 - valida el manifiesto y la parte antes de levantar nada;
