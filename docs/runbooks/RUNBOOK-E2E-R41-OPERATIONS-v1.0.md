@@ -145,5 +145,65 @@ El job `execution-orders-e2e` de `.github/workflows/ci.yml` instala las
 dependencias y navegadores, genera credenciales efímeras enmascaradas
 (`PLATFORM_SUPER_ADMIN_*`, `EXECUTION_ORDER_IDEMPOTENCY_SECRET`,
 `MFA_ENCRYPTION_KEY`, `PII_HASH_KEY`), ejecuta el mismo provisionador y
-conserva los artefactos de Playwright aunque el job falle. El job usa Docker
-efímero del runner y no usa el perfil de producción.
+publica un resumen saneado aunque el job falle; nunca sube reportes crudos de
+Playwright. El job usa Docker efímero del runner y no usa el perfil de
+producción.
+
+**Reparto en 2 partes por manifiesto.** Lo define la
+[spec de shards](../specs/2026-11-25-plat-ops-ci-e2e-operativo-shards.md)
+(opción A, CTO 2026-11-25). El job es una matriz `shard: [1, 2]`
+(`fail-fast: false`, 25 min por parte), visible como «E2E operativo R4.1 (parte
+N/2)». Cada parte corre en su propio runner con infraestructura, credenciales,
+cuenta de plataforma y limpieza propias, con 1 worker y `--retries=0`.
+
+`e2e/r41-shards.json` asigna cada spec del portal a una parte (archivo, nunca
+casos). También declara el grupo `tenant-privacidad`, las seis specs que
+comparten `E2E_PRIVACY_1B_TENANT_SLUG`, que van juntas y en orden
+alfabético, y la línea base: aprobadas mínimas y omisiones esperadas, prueba por
+prueba y con su motivo. Subir o bajar esa línea base exige escribir el motivo en
+`baseline.reason`. Una spec nueva sin asignar, o asignada dos veces, deja el job
+en rojo.
+
+Con `E2E_R41_SHARD=N` el provisionador:
+
+- valida el manifiesto y la parte antes de levantar nada;
+- lista la suite portal completa con `playwright test --list` y comprueba que el
+  manifiesto cubre todas sus specs, sin sobrantes;
+- ejecuta solo las specs de su parte y comprueba que corrió exactamente sus
+  pruebas;
+- escribe en `E2E_R41_RESULTS_PATH` un JSON saneado: id (archivo › títulos),
+  estado, motivo de omisión y duración, nunca errores, trazas ni tokens.
+
+Cada parte aplica el gate `--verify-playwright-markers`: sin fallidas, sin flaky,
+sin did-not-run, sin cuarentena, motivo en cada omisión, limpieza OK y
+`passed ≥ 1`. Exige el spec de MOD13 solo si la parte lo tiene asignado. Sube
+`e2e-r41-summary-N`, con el texto y el JSON.
+
+El job `e2e-operativo-gate` («E2E operativo R4.1», 5 min,
+`if: !cancelled()`) descarga los dos resúmenes y corre
+`scripts/e2e-r41-gate.mjs`. Queda en rojo en estos casos:
+
+- una parte no terminó en verde, falta o se repite;
+- la unión de las partes no es exactamente el `--list` completo (faltantes,
+  repetidos o sobrantes);
+- una prueba corrió en una parte que no le corresponde;
+- `passed` queda bajo la línea base o bajo 30;
+- hay una omisión no declarada, con otro motivo, o una declarada que ya no ocurre;
+- MOD13 no corrió en exactamente una parte;
+- el grupo de privacidad no corrió completo y en su orden.
+
+Publica el consolidado `e2e-r41-summary` con la duración por parte y por archivo.
+Si el desvío entre partes supera el 20 %, se reequilibra el manifiesto. Para
+G6.5 cuentan las dos partes y `e2e-operativo-gate` en verde sobre el mismo SHA.
+
+Para correr una parte en local: `E2E_R41_SHARD=2
+E2E_R41_RESULTS_PATH=/tmp/e2e-r41-results.json node
+scripts/e2e-provision-operational.mjs`. Sin `E2E_R41_SHARD` corre la suite
+completa, como antes.
+
+**Imagen del worker.** En CI, el paso «Prebuild worker E2E image» construye
+`apps/worker/Dockerfile` con buildx y la caché de capas de `production-images`
+(scope `worker`, solo lectura) y la etiqueta `iwana-ci/worker-e2e:<sha>`. El
+provisionador la recibe en `E2E_WORKER_PREBUILT_IMAGE`, comprueba que existe y
+arranca `worker-e2e` con `--no-build`. En local, sin esa variable, compose la
+construye como siempre.

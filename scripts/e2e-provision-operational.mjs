@@ -7,13 +7,26 @@
  * cuando E2E_CLEANUP no se desactiva explícitamente.
  */
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import net from 'node:net';
 import process from 'node:process';
 import crypto from 'node:crypto';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { validateQuarantine } from './check-e2e-quarantine.mjs';
+import {
+  MOD13_SPEC_FILE,
+  collectReportTests,
+  loadManifest,
+  parseShardIndex,
+  playwrightFileFilters,
+  shardFiles,
+  testId,
+  validateManifest,
+  verifyGate,
+  verifyManifestCoverage,
+  verifyShardSelection,
+} from './lib/e2e-r41-shards.mjs';
 import { enrollPlatformMfa, loginPlatform } from './lib/platform-session.mjs';
 import { seedPrivacyFase1bFixtures } from '../e2e/scripts/seed-privacy-fase-1b-fixtures.mjs';
 
@@ -62,7 +75,9 @@ function readMarkerCount(markers, name) {
   return count;
 }
 
-function verifyOperationalMarkers(logContents) {
+// Con reparto (spec R4.1 §4.2.1) cada parte exige passed ≥ 1 y el piso de 30
+// pasa a la suma, que comprueba el agregador junto con la línea base.
+function verifyOperationalMarkers(logContents, { shardLabel = null } = {}) {
   if (!String(logContents).trim()) {
     throw new Error('log ausente o vacío');
   }
@@ -114,8 +129,12 @@ function verifyOperationalMarkers(logContents) {
   if (counts.flaky !== 0) {
     throw new Error(`Tests flaky/retried: ${counts.flaky}`);
   }
-  if (counts.passed < REQUIRED_OPERATIONAL_E2E_PASSED) {
-    throw new Error(`Tests passed: ${counts.passed} (mínimo ${REQUIRED_OPERATIONAL_E2E_PASSED})`);
+  if (shardLabel !== null && readSingleMarker(markers, 'E2E_PLAYWRIGHT_SHARD') !== shardLabel) {
+    throw new Error(`E2E_PLAYWRIGHT_SHARD no corresponde a la parte ${shardLabel}`);
+  }
+  const minimumPassed = shardLabel === null ? REQUIRED_OPERATIONAL_E2E_PASSED : 1;
+  if (counts.passed < minimumPassed) {
+    throw new Error(`Tests passed: ${counts.passed} (mínimo ${minimumPassed})`);
   }
 
   return counts;
@@ -183,6 +202,107 @@ function validateOperationalMarkerLogic() {
     markerFixture({ skipped: 1, skipReasonCount: 1, quarantined: 1 }),
     'cuarentena activa',
   );
+
+  validateShardLogic();
+}
+
+function expectFailure(run, caseName) {
+  try {
+    run();
+  } catch {
+    return;
+  }
+  throw new Error(`Caso ${caseName} debía fallar`);
+}
+
+// Reparto por manifiesto (spec R4.1 §4.2.4): parte ausente, caso duplicado,
+// caso faltante y omisión no declarada dejan el agregador en rojo.
+function validateShardLogic() {
+  for (const invalid of ['', '0', '3', '1/2', '01', '-1', '1 ']) {
+    expectFailure(() => parseShardIndex(invalid, 2), `E2E_R41_SHARD ${JSON.stringify(invalid)}`);
+  }
+  if (parseShardIndex('2', 2) !== 2) {
+    throw new Error('E2E_R41_SHARD=2 no se aceptó');
+  }
+
+  const shardOneMarkers = `${markerFixture({ passed: 1 })}\nE2E_PLAYWRIGHT_SHARD=1/2`;
+  verifyOperationalMarkers(shardOneMarkers, { shardLabel: '1/2' });
+  expectMarkerGateFailure(markerFixture({ passed: 1 }), 'passed=1 sin reparto');
+  expectFailure(
+    () => verifyOperationalMarkers(shardOneMarkers, { shardLabel: '2/2' }),
+    'marcador de otra parte',
+  );
+  expectFailure(
+    () =>
+      verifyOperationalMarkers(`${markerFixture({ passed: 0 })}\nE2E_PLAYWRIGHT_SHARD=1/2`, {
+        shardLabel: '1/2',
+      }),
+    'parte sin aprobadas',
+  );
+
+  const files = ['portal-a.spec.ts', 'portal-b.spec.ts', MOD13_SPEC_FILE];
+  const manifest = {
+    version: 1,
+    shards: 2,
+    baseline: {
+      passed: 30,
+      reason: 'fixture',
+      skipped: [{ file: 'portal-b.spec.ts', title: 'b › omitida', reason: 'motivo' }],
+    },
+    files: [
+      { file: files[0], shard: 1 },
+      { file: files[1], shard: 2 },
+      { file: files[2], shard: 2 },
+    ],
+  };
+  const info = { manifest, ...validateManifest(manifest) };
+  const passedTests = (file, count) =>
+    Array.from({ length: count }, (_, index) => ({
+      id: testId(file, ['caso', String(index)]),
+      file,
+      status: 'passed',
+      skipReason: null,
+      durationMs: 1,
+    }));
+  const shardOne = passedTests(files[0], 20);
+  const shardTwo = [
+    ...passedTests(files[1], 9),
+    {
+      id: testId(files[1], ['b', 'omitida']),
+      file: files[1],
+      status: 'skipped',
+      skipReason: 'motivo',
+      durationMs: 0,
+    },
+    ...passedTests(MOD13_SPEC_FILE, 1),
+  ];
+  const suite = [...shardOne, ...shardTwo].map((test) => test.id);
+  const input = (shard, tests, overrides = {}) => ({
+    source: `parte-${shard}`,
+    text: `${markerFixture({ passed: 1 })}\nE2E_PLAYWRIGHT_SHARD=${shard}/2\nE2E_MOD13_SPEC_FOUND=${shard === 2}`,
+    results: { shard, suite, tests, ...overrides },
+  });
+  const complete = [input(1, shardOne), input(2, shardTwo)];
+  if (verifyGate(info, complete).passed !== 30) {
+    throw new Error('Agregador completo no sumó 30 passed');
+  }
+  expectFailure(() => verifyGate(info, complete.slice(0, 1)), 'parte ausente');
+  expectFailure(
+    () => verifyGate(info, [input(1, [...shardOne, shardOne[0]]), complete[1]]),
+    'caso duplicado',
+  );
+  expectFailure(
+    () => verifyGate(info, [input(1, shardOne.slice(1)), complete[1]]),
+    'caso faltante',
+  );
+  expectFailure(
+    () =>
+      verifyGate(info, [
+        input(1, [...shardOne.slice(1), { ...shardOne[0], status: 'skipped', skipReason: 'x' }]),
+        complete[1],
+      ]),
+    'omisión no declarada',
+  );
 }
 
 function deriveApiPort(apiRoot) {
@@ -228,7 +348,12 @@ if (verifyMarkersArgumentIndex !== -1) {
   }
 
   try {
-    const counts = verifyOperationalMarkers(readFileSync(logPath, 'utf8'));
+    let shardLabel = null;
+    if (process.env.E2E_R41_SHARD !== undefined) {
+      const { shards } = loadManifest();
+      shardLabel = `${parseShardIndex(process.env.E2E_R41_SHARD, shards)}/${shards}`;
+    }
+    const counts = verifyOperationalMarkers(readFileSync(logPath, 'utf8'), { shardLabel });
     console.log(
       `✅ Gates E2E R4.1 OK: passed=${counts.passed} failed=${counts.failed} skipped=${counts.skipped} did-not-run=${counts.didNotRun} flaky=${counts.flaky}`,
     );
@@ -252,6 +377,44 @@ if (process.argv.includes('--validate-playwright-markers')) {
     );
     process.exit(1);
   }
+}
+
+// Parte de la suite que corre este proceso (CI: matriz de execution-orders-e2e),
+// según el manifiesto e2e/r41-shards.json. Se valida antes de levantar
+// infraestructura: un manifiesto o un índice inválidos fallan cerrado. Con
+// reparto, los resultados saneados por prueba van a E2E_R41_RESULTS_PATH.
+let r41Shard = null;
+if (process.env.E2E_R41_SHARD !== undefined) {
+  try {
+    const manifestInfo = loadManifest();
+    const index = parseShardIndex(process.env.E2E_R41_SHARD, manifestInfo.shards);
+    const resultsPath = process.env.E2E_R41_RESULTS_PATH?.trim();
+    if (!resultsPath) {
+      throw new Error('E2E_R41_RESULTS_PATH es obligatoria con E2E_R41_SHARD');
+    }
+    r41Shard = {
+      index,
+      label: `${index}/${manifestInfo.shards}`,
+      manifestInfo,
+      files: shardFiles(manifestInfo.manifest, index),
+      resultsPath,
+    };
+  } catch (error) {
+    console.error(`E2E_SETUP=FAILED|${error instanceof Error ? error.message : String(error)}`);
+    process.exit(1);
+  }
+}
+
+// CI construye la imagen del worker con caché de capas antes de este script y la
+// pasa por etiqueta: compose la usa con --no-build (docker-compose.e2e.yml lee
+// E2E_WORKER_IMAGE). Sin la variable, compose la construye como siempre.
+const prebuiltWorkerImage = process.env.E2E_WORKER_PREBUILT_IMAGE;
+if (prebuiltWorkerImage !== undefined) {
+  if (!/^[a-z0-9][a-z0-9._/-]*:[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$/u.test(prebuiltWorkerImage)) {
+    console.error('E2E_SETUP=FAILED|E2E_WORKER_PREBUILT_IMAGE no es una etiqueta repo:tag válida');
+    process.exit(1);
+  }
+  process.env.E2E_WORKER_IMAGE = prebuiltWorkerImage;
 }
 
 const suffix = `${Date.now().toString(36)}-${crypto.randomBytes(3).toString('hex')}`;
@@ -576,7 +739,18 @@ async function provisionInfrastructure() {
 }
 
 function startWorker() {
-  dockerCompose(['up', '-d', '--build', '--wait', 'worker-e2e'], {
+  if (prebuiltWorkerImage !== undefined) {
+    // Falla cerrado: sin la imagen local, --no-build intentaría descargarla.
+    runCommand('Imagen precompilada del worker E2E', 'docker', [
+      'image',
+      'inspect',
+      '--format',
+      '{{.Id}}',
+      prebuiltWorkerImage,
+    ]);
+  }
+  const buildMode = prebuiltWorkerImage === undefined ? '--build' : '--no-build';
+  dockerCompose(['up', '-d', buildMode, '--wait', 'worker-e2e'], {
     label: 'Arranque y healthcheck del worker BullMQ E2E',
   });
   dockerCompose(['ps', 'worker-e2e'], {
@@ -1534,11 +1708,15 @@ async function provisionExecutionTemplate(
 // El reporter de marcadores publica conteos agregados y, por cada test
 // fallido, su spec, línea y título: texto fijo del código, sin errores, stdout,
 // traces ni screenshots. No escribe JSON ni artefactos por test.
+// El reporter temporal vive fuera del repo: importa la redacción por URL absoluta.
+const redactSecretsModuleUrl = new URL('./lib/redact-secrets.mjs', import.meta.url).href;
+
 function createPlaywrightMarkerReporter() {
   const reporterDirectory = mkdtempSync(join(tmpdir(), 'iwana-e2e-marker-reporter-'));
   const reporterPath = join(reporterDirectory, 'reporter.mjs');
   const source = String.raw`
 import { relative, sep } from 'node:path';
+import { redactSecrets } from ${JSON.stringify(redactSecretsModuleUrl)};
 
 const MAX_FAILED_TEST_MARKERS = 50;
 const MAX_FAILED_TEST_LENGTH = 300;
@@ -1572,12 +1750,11 @@ function describeFailedError(test, result) {
     : 'spec-desconocido:0';
   const error = (result.errors && result.errors[0]) || result.error || {};
   const raw = String(error.message ?? error.value ?? 'sin mensaje');
-  const text = raw
+  const cleaned = raw
     .replace(/\u001b\[[0-9;]*[A-Za-z]/gu, '')
-    .replace(/[\u0000-\u001f\u007f]+/gu, ' ')
-    .replace(/Bearer\s+[A-Za-z0-9._~+\/=-]+/giu, 'Bearer [redactado]')
-    .replace(/eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/gu, '[jwt-redactado]')
-    .replace(/((?:password|passwd|secret|token|api[_-]?key)["']?\s*[:=]\s*)["']?[^\s"',}]+/giu, '$1[redactado]')
+    .replace(/[\u0000-\u001f\u007f]+/gu, ' ');
+  // Misma redacción que los resúmenes de R4.1 (scripts/lib/redact-secrets.mjs).
+  const text = redactSecrets(cleaned)
     .replace(/\s+/gu, ' ')
     .trim();
   const full = location + ' › ' + text;
@@ -1746,6 +1923,48 @@ function createPortalSuiteEnvironment(env, reporterPath, reportPath, quarantineC
   };
 }
 
+// Suite completa, sin reparto. `--list` no arranca el webServer ni el navegador:
+// solo carga los specs. Usa el mismo entorno que la corrida para que las pruebas
+// declaradas según variables coincidan.
+function listPortalSuite(command, suiteEnvironment, listPath) {
+  // Sin el reporter de marcadores: el listado no debe publicar E2E_PLAYWRIGHT_*.
+  const listEnvironment = { ...suiteEnvironment, PLAYWRIGHT_JSON_OUTPUT_NAME: listPath };
+  delete listEnvironment.E2E_MARKER_REPORTER_PATH;
+  const listing = spawnSync(command, ['test:e2e:portal', '--list', '--reporter=json'], {
+    cwd: process.cwd(),
+    env: listEnvironment,
+    encoding: 'utf8',
+    stdio: ['ignore', 'ignore', 'pipe'],
+    shell: process.platform === 'win32',
+    maxBuffer: 20 * 1024 * 1024,
+  });
+  if (listing.error || listing.status !== 0) {
+    throw new Error('playwright test --list terminó con error');
+  }
+  return collectReportTests(JSON.parse(readFileSync(listPath, 'utf8')));
+}
+
+// JSON saneado de la parte (spec R4.1 §4.3): id (archivo › títulos), archivo,
+// estado, motivo de omisión y duración. Nunca errores, salida, trazas ni tokens.
+function writeShardResults(listedTests, executedTests) {
+  mkdirSync(dirname(r41Shard.resultsPath), { recursive: true });
+  writeFileSync(
+    r41Shard.resultsPath,
+    `${JSON.stringify(
+      {
+        version: 1,
+        shard: r41Shard.index,
+        shards: r41Shard.manifestInfo.shards,
+        suite: listedTests.map((test) => test.id),
+        tests: executedTests,
+      },
+      null,
+      2,
+    )}\n`,
+    { encoding: 'utf8', mode: 0o644 },
+  );
+}
+
 function runPlaywright(env, quarantineCount) {
   const command = process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm';
   const startedAt = Date.now();
@@ -1758,10 +1977,39 @@ function runPlaywright(env, quarantineCount) {
   let retainFailedReport = false;
   let mod13SpecFound = false;
   let mod13SpecDurationMs = 0;
+  const suiteEnvironment = createPortalSuiteEnvironment(
+    env,
+    reporterPath,
+    reportPath,
+    quarantineCount,
+  );
+  const playwrightArgs = ['test:e2e:portal', '--retries=0', '--output', outputPath];
+  let listedTests = [];
+  let shardResultsError = null;
   try {
-    result = spawnSync(command, ['test:e2e:portal', '--retries=0', '--output', outputPath], {
+    if (r41Shard) {
+      // Con reparto, el agregador de CI compara la unión de las partes con este
+      // listado completo. Sin listado o con specs sin asignar no hay reparto: falla.
+      try {
+        listedTests = listPortalSuite(
+          command,
+          suiteEnvironment,
+          join(reporterDirectory, 'portal-e2e-list.json'),
+        );
+        verifyManifestCoverage(r41Shard.manifestInfo, listedTests);
+      } catch (error) {
+        console.error(
+          `E2E_PLAYWRIGHT=FAILED|Reparto R4.1 no verificable: ${error instanceof Error ? error.message : String(error)}`,
+        );
+        return 1;
+      }
+      console.log(`E2E_PLAYWRIGHT_SUITE_TOTAL=${listedTests.length}`);
+      console.log(`E2E_PLAYWRIGHT_SHARD=${r41Shard.label}`);
+      playwrightArgs.push(...playwrightFileFilters(r41Shard.files));
+    }
+    result = spawnSync(command, playwrightArgs, {
       cwd: process.cwd(),
-      env: createPortalSuiteEnvironment(env, reporterPath, reportPath, quarantineCount),
+      env: suiteEnvironment,
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'pipe'],
       shell: process.platform === 'win32',
@@ -1786,8 +2034,18 @@ function runPlaywright(env, quarantineCount) {
         for (const child of suite.suites ?? []) visitSuite(child);
       };
       for (const suite of report.suites ?? []) visitSuite(suite);
+      if (r41Shard) {
+        try {
+          const executedTests = collectReportTests(report);
+          verifyShardSelection(r41Shard.manifestInfo, r41Shard.index, listedTests, executedTests);
+          writeShardResults(listedTests, executedTests);
+        } catch (error) {
+          shardResultsError = error instanceof Error ? error.message : String(error);
+        }
+      }
     } catch {
       console.log('E2E_PLAYWRIGHT_COUNTS=UNPARSED');
+      shardResultsError = 'reporte JSON de la parte no legible';
     }
   } finally {
     if (!retainFailedReport) {
@@ -1819,8 +2077,17 @@ function runPlaywright(env, quarantineCount) {
   console.log(`E2E_MOD13_SPEC_DURATION_MS=${mod13SpecDurationMs}`);
   console.log(`E2E_PLAYWRIGHT_EXIT=${result.status ?? 1}`);
   console.log(`E2E_PLAYWRIGHT_DURATION_MS=${Date.now() - startedAt}`);
-  if (!mod13SpecFound) {
+  // Con reparto, el spec de MOD13 se exige solo en la parte que lo tiene
+  // asignado; el agregador exige que corra en exactamente una.
+  const mod13Expected = r41Shard ? r41Shard.files.includes(MOD13_SPEC_FILE) : true;
+  if (!mod13SpecFound && mod13Expected) {
     console.error('E2E_PLAYWRIGHT=FAILED|La suite portal no recogió el spec de MOD13.');
+    return 1;
+  }
+  if (r41Shard && shardResultsError !== null) {
+    console.error(
+      `E2E_PLAYWRIGHT=FAILED|Resultados de la parte ${r41Shard.label}: ${shardResultsError}`,
+    );
     return 1;
   }
 

@@ -1,0 +1,319 @@
+{
+  "version": 1,
+  "shards": 2,
+  "balance": {
+    "method": "Estimación previa a la primera corrida con duración por archivo (spec §7): duración por prueba de «E2E portal» en CI 46192195601 para los casos con red simulada; 8,2 s por caso que pide API real ((1018,6 s de Playwright en R4.1 − 60 s de build − 493 s simulados − 54 s de MOD13) / 50) y 54 s para el spec de MOD13. Se reequilibra con la duración por archivo que publica el agregador cuando el desvío entre partes supere el 20 %.",
+    "estimatedSeconds": {
+      "1": 487,
+      "2": 487
+    }
+  },
+  "baseline": {
+    "passed": 399,
+    "reason": "CI 46192195601 (7d6ca430, main, 2026-11-28): E2E_PLAYWRIGHT_PASSED=399, SKIPPED=2, SKIP_REASON_COUNT=2 sobre 401 pruebas listadas. Subirla o bajarla exige motivo en este campo.",
+    "skipped": [
+      {
+        "file": "portal-mod05-deuda-fiscal-live.spec.ts",
+        "title": "MOD05 deuda fiscal contra API real de un tenant › suscriptor heredado: la 153 mapeó el régimen y a la persona natural no responsable no se le exige RUT (ADR-100)",
+        "reason": "Tenant sin filas anteriores a la 153 (base recién migrada); el mapeo lo cubre la prueba de integración de la migración."
+      },
+      {
+        "file": "portal-mod05-ficha-uisp-live.spec.ts",
+        "title": "Ficha del suscriptor estilo UISP (live) › CA-5/CA-8: páginas de alta y de detalle de servicio",
+        "reason": "El suscriptor convertido no trae contrato: el detalle de servicio no tiene sujeto."
+      }
+    ]
+  },
+  "groups": [
+    {
+      "name": "tenant-privacidad",
+      "reason": "Comparten E2E_PRIVACY_1B_TENANT_SLUG; equipos busca su suscriptor y solo lo crea si no lo halla (findOrCreateSubscriber), así que hereda datos de specs previas. Spec §4.1: juntas en una parte y en el mismo orden relativo hasta probar cada una sola.",
+      "files": [
+        "portal-crm-suscriptores-ux-qw-live.spec.ts",
+        "portal-mod05-deuda-fiscal-live.spec.ts",
+        "portal-mod05-equipos-suscriptor-live.spec.ts",
+        "portal-mod05-ficha-uisp-live.spec.ts",
+        "portal-privacy-fase-1b-live.spec.ts",
+        "portal-privacy-live.spec.ts"
+      ]
+    }
+  ],
+  "files": [
+    {
+      "file": "portal-admin-first-access.spec.ts",
+      "shard": 1
+    },
+    {
+      "file": "portal-assurance-adjuntos.spec.ts",
+      "shard": 1
+    },
+    {
+      "file": "portal-assurance-asignacion.spec.ts",
+      "shard": 1
+    },
+    {
+      "file": "portal-assurance.spec.ts",
+      "shard": 2
+    },
+    {
+      "file": "portal-auth-notifications.spec.ts",
+      "shard": 1
+    },
+    {
+      "file": "portal-auth-ready-gate.spec.ts",
+      "shard": 2
+    },
+    {
+      "file": "portal-billing-flow.spec.ts",
+      "shard": 1
+    },
+    {
+      "file": "portal-billing-iva-cortesias-live.spec.ts",
+      "shard": 1
+    },
+    {
+      "file": "portal-billing-primer-cobro-completo-live.spec.ts",
+      "shard": 2
+    },
+    {
+      "file": "portal-branding-upload.spec.ts",
+      "shard": 1
+    },
+    {
+      "file": "portal-commercial-alerts-gate.spec.ts",
+      "shard": 1
+    },
+    {
+      "file": "portal-commercial-catalog-products-services.spec.ts",
+      "shard": 2
+    },
+    {
+      "file": "portal-commercial-plans-pagination.spec.ts",
+      "shard": 1
+    },
+    {
+      "file": "portal-commercial-ui-evidence.spec.ts",
+      "shard": 2
+    },
+    {
+      "file": "portal-contract-plan-change.spec.ts",
+      "shard": 2
+    },
+    {
+      "file": "portal-crm-ciclo-facturacion-live.spec.ts",
+      "shard": 2
+    },
+    {
+      "file": "portal-crm-contact-pending-live.spec.ts",
+      "shard": 1
+    },
+    {
+      "file": "portal-crm-conversion-failure-live.spec.ts",
+      "shard": 2
+    },
+    {
+      "file": "portal-crm-expedientes-contacto.spec.ts",
+      "shard": 2
+    },
+    {
+      "file": "portal-crm-expedientes.spec.ts",
+      "shard": 2
+    },
+    {
+      "file": "portal-crm-gestion-comercial-operativa.spec.ts",
+      "shard": 2
+    },
+    {
+      "file": "portal-crm-subscribers-pagination.spec.ts",
+      "shard": 2
+    },
+    {
+      "file": "portal-crm-suscriptores-ux-qw-live.spec.ts",
+      "shard": 2
+    },
+    {
+      "file": "portal-dashboard-empresa.spec.ts",
+      "shard": 2
+    },
+    {
+      "file": "portal-field-flow-ticket-ot-inventory.spec.ts",
+      "shard": 2
+    },
+    {
+      "file": "portal-importacion-uisp-live.spec.ts",
+      "shard": 1
+    },
+    {
+      "file": "portal-importacion-uisp-usuarios-live.spec.ts",
+      "shard": 1
+    },
+    {
+      "file": "portal-inventory-purchasing-awards.spec.ts",
+      "shard": 1
+    },
+    {
+      "file": "portal-inventory-scm-federated.spec.ts",
+      "shard": 1
+    },
+    {
+      "file": "portal-inventory-scm.spec.ts",
+      "shard": 1
+    },
+    {
+      "file": "portal-login-branding.spec.ts",
+      "shard": 2
+    },
+    {
+      "file": "portal-mod05-cierre-venta-f2-live.spec.ts",
+      "shard": 2
+    },
+    {
+      "file": "portal-mod05-cierre-venta-live.spec.ts",
+      "shard": 1
+    },
+    {
+      "file": "portal-mod05-deuda-fiscal-live.spec.ts",
+      "shard": 2
+    },
+    {
+      "file": "portal-mod05-equipos-suscriptor-live.spec.ts",
+      "shard": 2
+    },
+    {
+      "file": "portal-mod05-facturacion-ficha-live.spec.ts",
+      "shard": 1
+    },
+    {
+      "file": "portal-mod05-ficha-uisp-live.spec.ts",
+      "shard": 2
+    },
+    {
+      "file": "portal-mod05-lifecycle.spec.ts",
+      "shard": 2
+    },
+    {
+      "file": "portal-mod05-lista-movil.spec.ts",
+      "shard": 1
+    },
+    {
+      "file": "portal-mod05-lista-operativa.spec.ts",
+      "shard": 1
+    },
+    {
+      "file": "portal-mod05-pestana-soporte.spec.ts",
+      "shard": 2
+    },
+    {
+      "file": "portal-network-interfaces-a11y.spec.ts",
+      "shard": 2
+    },
+    {
+      "file": "portal-network-provisioning-live.spec.ts",
+      "shard": 1
+    },
+    {
+      "file": "portal-operations-bandeja-ot.spec.ts",
+      "shard": 1
+    },
+    {
+      "file": "portal-operations-consola-ot-b0.spec.ts",
+      "shard": 1
+    },
+    {
+      "file": "portal-operations-consola-ot-ola1.spec.ts",
+      "shard": 1
+    },
+    {
+      "file": "portal-operations-consola-ot-r2.spec.ts",
+      "shard": 1
+    },
+    {
+      "file": "portal-operations-consola-ot-r3.spec.ts",
+      "shard": 2
+    },
+    {
+      "file": "portal-operations-origen-ot-e4.spec.ts",
+      "shard": 2
+    },
+    {
+      "file": "portal-pager-a11y.spec.ts",
+      "shard": 2
+    },
+    {
+      "file": "portal-password-recovery.spec.ts",
+      "shard": 2
+    },
+    {
+      "file": "portal-privacy-fase-1b-live.spec.ts",
+      "shard": 2
+    },
+    {
+      "file": "portal-privacy-live.spec.ts",
+      "shard": 2
+    },
+    {
+      "file": "portal-privacy.spec.ts",
+      "shard": 1
+    },
+    {
+      "file": "portal-profile.spec.ts",
+      "shard": 1
+    },
+    {
+      "file": "portal-session-recovery.spec.ts",
+      "shard": 2
+    },
+    {
+      "file": "portal-settings-access-governance.spec.ts",
+      "shard": 2
+    },
+    {
+      "file": "portal-settings-access-ui.spec.ts",
+      "shard": 2
+    },
+    {
+      "file": "portal-settings-branding-smoke.spec.ts",
+      "shard": 2
+    },
+    {
+      "file": "portal-settings-calendar.spec.ts",
+      "shard": 1
+    },
+    {
+      "file": "portal-settings-empresa.spec.ts",
+      "shard": 2
+    },
+    {
+      "file": "portal-settings-federated-shell.spec.ts",
+      "shard": 1
+    },
+    {
+      "file": "portal-settings-organization-access.spec.ts",
+      "shard": 2
+    },
+    {
+      "file": "portal-settings-organization-ui.spec.ts",
+      "shard": 1
+    },
+    {
+      "file": "portal-settings-wfm-organization-sites.spec.ts",
+      "shard": 2
+    },
+    {
+      "file": "portal-shell-touch-a11y.spec.ts",
+      "shard": 2
+    },
+    {
+      "file": "portal-tax-simulator.spec.ts",
+      "shard": 1
+    },
+    {
+      "file": "portal-users.spec.ts",
+      "shard": 1
+    },
+    {
+      "file": "portal-wfm-scheduling.spec.ts",
+      "shard": 1
+    }
+  ]
+}

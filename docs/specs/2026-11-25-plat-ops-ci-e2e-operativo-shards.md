@@ -1,10 +1,13 @@
 # SPEC — E2E operativo R4.1 en shards con servicios desechables propios
 
-**Versión:** 1.0
-**Estado:** Aprobado. El CTO elige la opción A (2 shards) el 2026-11-25; `e2e/tests/api/` en CI queda sin decidir y fuera de esta spec
-**Fecha:** 2026-11-25
-**Emitido por:** AI-PLAT-OPS · **Ejecuta:** `plat-ops`, con `sr-qa` para el reparto de specs
-**Relacionado:** [ADR-107](../adrs/ADR-107-Publicacion-por-Lotes-y-G6.5-Asincrono.md) · [spec de jobs paralelos](2026-11-09-plat-ops-ci-jobs-paralelos.md) §5 (dejó este trabajo fuera) · [runbook E2E R4.1](../runbooks/RUNBOOK-E2E-R41-OPERATIONS-v1.0.md)
+**Versión:** 1.1
+**Cambios:**
+
+- **v1.0 → v1.1, 2026-11-28 (implementación, revisión de `sr-qa`):** §4.1 corrige la fila del tenant de MOD13, que es el tenant operativo y también lo usan las dos specs de cierre de venta. §4.2 fija la línea base medida en la corrida 46192195601: 399 aprobadas y 2 omisiones declaradas, en lugar de 397 y 4, y §6 criterio 1 la cita igual. El reparto, la línea base y las omisiones viven en `e2e/r41-shards.json`. No cambia ninguna otra regla.
+  **Estado:** Aprobado. El CTO elige la opción A (2 shards) el 2026-11-25; `e2e/tests/api/` en CI queda sin decidir y fuera de esta spec
+  **Fecha:** 2026-11-25
+  **Emitido por:** AI-PLAT-OPS · **Ejecuta:** `plat-ops`, con `sr-qa` para el reparto de specs
+  **Relacionado:** [ADR-107](../adrs/ADR-107-Publicacion-por-Lotes-y-G6.5-Asincrono.md) · [spec de jobs paralelos](2026-11-09-plat-ops-ci-jobs-paralelos.md) §5 (dejó este trabajo fuera) · [runbook E2E R4.1](../runbooks/RUNBOOK-E2E-R41-OPERATIONS-v1.0.md)
 
 ---
 
@@ -57,13 +60,13 @@ Estimaciones sobre 45667228690: 254 s fijos por job (todo lo que no es Playwrigh
 
 ### 4.1 Dependencias y datos compartidos
 
-| Dato                                                 | Situación                                                                                                                                                                                                                                                                                                  | Regla                                                                                                      |
-| ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| Tenant de privacidad (`E2E_PRIVACY_1B_TENANT_SLUG`)  | Lo usan seis specs: privacidad 1b, privacidad, deuda fiscal, ficha UISP, equipos y suscriptores UX. La ficha y los suscriptores crean su propio suscriptor. **Equipos lo busca y solo lo crea si no lo halla** (`findOrCreateSubscriber`): hereda datos de specs previas. No se verificó en los otros tres | **Las seis van juntas en un shard, en el mismo orden relativo.** Se separan solo tras probar cada una sola |
-| Tenant de MOD13                                      | Solo `portal-network-provisioning-live`                                                                                                                                                                                                                                                                    | Cualquiera                                                                                                 |
-| Tenants propios (facturación, CRM, importación UISP) | Cada spec crea el suyo con `platformAccessToken`                                                                                                                                                                                                                                                           | Cualquiera                                                                                                 |
-| Specs en modo serie                                  | Un archivo no se divide                                                                                                                                                                                                                                                                                    | El manifiesto asigna archivos, nunca casos                                                                 |
-| Dependencia de orden general                         | No demostrada: la suite siempre corrió con un worker y en orden fijo                                                                                                                                                                                                                                       | Se valida en §6, criterio 5                                                                                |
+| Dato                                                           | Situación                                                                                                                                                                                                                                                                                                  | Regla                                                                                                      |
+| -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| Tenant de privacidad (`E2E_PRIVACY_1B_TENANT_SLUG`)            | Lo usan seis specs: privacidad 1b, privacidad, deuda fiscal, ficha UISP, equipos y suscriptores UX. La ficha y los suscriptores crean su propio suscriptor. **Equipos lo busca y solo lo crea si no lo halla** (`findOrCreateSubscriber`): hereda datos de specs previas. No se verificó en los otros tres | **Las seis van juntas en un shard, en el mismo orden relativo.** Se separan solo tras probar cada una sola |
+| Tenant operativo (`E2E_TENANT_SLUG` = `E2E_MOD13_TENANT_SLUG`) | Lo usan `portal-network-provisioning-live` y `portal-mod05-cierre-venta-live` (parte 1) y `portal-mod05-cierre-venta-f2-live` (parte 2). Cada spec publica su propia plantilla, perfil, plan y red. En la línea base, f2 era la primera de las tres en ese tenant                                          | Cualquiera, pendiente del criterio 5 de §6                                                                 |
+| Tenants propios (facturación, CRM, importación UISP)           | Cada spec crea el suyo con `platformAccessToken`                                                                                                                                                                                                                                                           | Cualquiera                                                                                                 |
+| Specs en modo serie                                            | Un archivo no se divide                                                                                                                                                                                                                                                                                    | El manifiesto asigna archivos, nunca casos                                                                 |
+| Dependencia de orden general                                   | No demostrada: la suite siempre corrió con un worker y en orden fijo                                                                                                                                                                                                                                       | Se valida en §6, criterio 5                                                                                |
 
 **Cuenta de plataforma.** TOTP de un solo uso y freno de 10 intentos por cuenta e IP cada 15 min con contador en Redis. Cada shard tiene su cuenta, su secreto y su Redis, así que no compiten por código ni por cupo, y cada uno hace menos ingresos. Queda el coste ya existente: el provisionador y el proceso de pruebas no comparten el último paso usado; un código repetido da 401, gasta un intento y se reintenta. **Prohibido** compartir la cuenta o el secreto entre shards.
 
@@ -72,11 +75,13 @@ Estimaciones sobre 45667228690: 254 s fijos por job (todo lo que no es Playwrigh
 Hoy el gate exige `passed ≥ 30`, sin fallidas, sin flaky, sin did-not-run, sin cuarentena y con motivo en cada omisión. **No exige 397 ni 4.** Al repartir, un mínimo de 30 por shard no probaría nada. Se refuerza así, y ninguna regla se rebaja:
 
 1. En cada shard: salida 0, fallidas 0, flaky 0, did-not-run 0, cuarentena 0, limpieza OK, `passed ≥ 1`.
-2. En el agregador, sobre la unión: igual conjunto que `playwright test --list` completo (sin faltantes, repetidos ni sobrantes), `passed ≥` línea base (397 hoy) y omitidas = lista declarada por prueba y motivo (4 hoy). Las cifras viven en un archivo versionado y subirlas o bajarlas exige motivo.
+2. En el agregador, sobre la unión: igual conjunto que `playwright test --list` completo (sin faltantes, repetidos ni sobrantes), `passed ≥` línea base (399, medida en la corrida 46192195601) y omitidas = lista declarada por prueba y motivo (2: deuda fiscal sin filas anteriores a la 153 y detalle de servicio de la ficha UISP). Las cifras viven en un archivo versionado y subirlas o bajarlas exige motivo.
 3. `REQUIRED_OPERATIONAL_E2E_PASSED = 30` se conserva, aplicado a la suma.
 4. La validación de marcadores (`--validate-playwright-markers`) cubre los casos nuevos: shard ausente, caso duplicado, caso faltante, omisión no declarada.
 
 De las 4 omisiones, tres se explican por lectura del código (cierre de venta y su fase 2 sin `E2E_MOD13_SITE_ID`/`E2E_TENANT_SLUG`, y deuda fiscal sin filas anteriores a la migración 153); la cuarta es probablemente el detalle de servicio de la ficha UISP. Sin confirmar en el log: hay que enumerarlas al implementar.
+
+**Actualización v1.1:** la corrida 46192195601 (`7d6ca430`) mide `passed=399` y `skipped=2` sobre 401. Las dos de cierre de venta ya no se omiten, porque el provisionador pasa `E2E_TENANT_SLUG` y `E2E_MOD13_SITE_ID`. Quedan deuda fiscal (`legacyRows === 0`) y detalle de servicio de la ficha UISP (suscriptor sin contrato). El log solo publica conteos, así que la identidad de la segunda se infirió del código. Si la inferencia falla, el agregador queda en rojo y el JSON saneado de la parte da el nombre exacto.
 
 ### 4.3 Artefactos y límites de tiempo
 
@@ -98,7 +103,7 @@ De las 4 omisiones, tres se explican por lectura del código (cierre de venta y 
 
 ## 6. Criterios de aceptación
 
-1. Corrida de `main` verde con la línea base: 397 aprobadas o más, las 4 omisiones declaradas, did-not-run 0 y flaky 0, sobre la unión.
+1. Corrida de `main` verde con la línea base: 399 aprobadas o más, las 2 omisiones declaradas, did-not-run 0 y flaky 0, sobre la unión.
 2. Unión = `--list`, sin repetidos. Una prueba negativa local por cada fallo de §4.2.4.
 3. Job más largo ≤ 16 min en al menos 5 corridas de `main`; desvío entre shards ≤ 20 %.
 4. Un shard cancelado o sin resumen deja el agregador en rojo; un push solo de documentación los omite todos.

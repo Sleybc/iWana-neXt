@@ -28,7 +28,7 @@ jobs:
   # ADR-107 D7: detecta los commits de solo documentación. Publica docs_only=true
   # solo si TODAS las rutas cambiadas están bajo docs/ y ninguna la lee ni la cita
   # una prueba; entonces production-images, static, unit, integration,
-  # execution-orders-e2e y e2e-portal se omiten y solo corre adr-citations. Ante cualquier duda (before nulo o todo
+  # execution-orders-e2e (y su agregador e2e-operativo-gate) y e2e-portal se omiten y solo corre adr-citations. Ante cualquier duda (before nulo o todo
   # ceros, evento sin regla, fetch o diff fallido, diff vacío, error de git grep)
   # docs_only=false. Sin pnpm install: solo git y bash.
   changes:
@@ -203,32 +203,107 @@ jobs:
       - name: Auditar contexto Docker
         run: pnpm audit:docker-context
 
+      # Builder BuildKit con caché de capas en el backend de GitHub Actions
+      # (type=gha, una scope por imagen). El resultado es el mismo que con
+      # `docker build`: las imágenes se cargan en el daemon local con `load` y
+      # los pasos siguientes las validan. Solo se guarda caché de capas: nada se
+      # publica en un registro y las build-args son valores públicos.
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
       # No se publican imágenes ni se inyectan secretos: este job solo valida que
       # las cinco imágenes construyan en un runner limpio. El valor público es
       # un endpoint sintético no operativo requerido por el build de Next.js.
+      # Sin registro de build ni resumen de la acción: el único artefacto de CI
+      # con datos del build sigue siendo el resumen saneado de R4.1.
       - name: Build API image
-        run: docker build --file apps/api/Dockerfile --build-arg NODE_VERSION=${{ steps.node-version.outputs.version }} --tag "iwana-ci/api:${GITHUB_SHA}" .
+        uses: docker/build-push-action@v6
+        env:
+          DOCKER_BUILD_RECORD_UPLOAD: 'false'
+          DOCKER_BUILD_SUMMARY: 'false'
+        with:
+          context: .
+          file: apps/api/Dockerfile
+          build-args: |
+            NODE_VERSION=${{ steps.node-version.outputs.version }}
+          tags: iwana-ci/api:${{ github.sha }}
+          load: true
+          push: false
+          provenance: false
+          cache-from: type=gha,scope=api
+          cache-to: type=gha,mode=max,scope=api
 
       - name: Build web image
-        run: >-
-          docker build --file apps/web/Dockerfile
-          --build-arg NODE_VERSION=${{ steps.node-version.outputs.version }}
-          --build-arg NEXT_PUBLIC_WEB_API_URL=https://ci.invalid/api/v1
-          --tag "iwana-ci/web:${GITHUB_SHA}" .
+        uses: docker/build-push-action@v6
+        env:
+          DOCKER_BUILD_RECORD_UPLOAD: 'false'
+          DOCKER_BUILD_SUMMARY: 'false'
+        with:
+          context: .
+          file: apps/web/Dockerfile
+          build-args: |
+            NODE_VERSION=${{ steps.node-version.outputs.version }}
+            NEXT_PUBLIC_WEB_API_URL=https://ci.invalid/api/v1
+          tags: iwana-ci/web:${{ github.sha }}
+          load: true
+          push: false
+          provenance: false
+          cache-from: type=gha,scope=web
+          cache-to: type=gha,mode=max,scope=web
 
       - name: Build portal image
-        run: >-
-          docker build --file apps/portal/Dockerfile
-          --build-arg NODE_VERSION=${{ steps.node-version.outputs.version }}
-          --build-arg NEXT_PUBLIC_PORTAL_API_URL=https://ci.invalid/api/v1
-          --build-arg S3_PUBLIC_ENDPOINT=https://archivos.ci.invalid
-          --tag "iwana-ci/portal:${GITHUB_SHA}" .
+        uses: docker/build-push-action@v6
+        env:
+          DOCKER_BUILD_RECORD_UPLOAD: 'false'
+          DOCKER_BUILD_SUMMARY: 'false'
+        with:
+          context: .
+          file: apps/portal/Dockerfile
+          build-args: |
+            NODE_VERSION=${{ steps.node-version.outputs.version }}
+            NEXT_PUBLIC_PORTAL_API_URL=https://ci.invalid/api/v1
+            S3_PUBLIC_ENDPOINT=https://archivos.ci.invalid
+          tags: iwana-ci/portal:${{ github.sha }}
+          load: true
+          push: false
+          provenance: false
+          cache-from: type=gha,scope=portal
+          cache-to: type=gha,mode=max,scope=portal
 
+      # La scope `worker` la leen también las partes de R4.1 (solo lectura).
       - name: Build worker image
-        run: docker build --file apps/worker/Dockerfile --build-arg NODE_VERSION=${{ steps.node-version.outputs.version }} --tag "iwana-ci/worker:${GITHUB_SHA}" .
+        uses: docker/build-push-action@v6
+        env:
+          DOCKER_BUILD_RECORD_UPLOAD: 'false'
+          DOCKER_BUILD_SUMMARY: 'false'
+        with:
+          context: .
+          file: apps/worker/Dockerfile
+          build-args: |
+            NODE_VERSION=${{ steps.node-version.outputs.version }}
+          tags: iwana-ci/worker:${{ github.sha }}
+          load: true
+          push: false
+          provenance: false
+          cache-from: type=gha,scope=worker
+          cache-to: type=gha,mode=max,scope=worker
 
       - name: Build migrator image
-        run: docker build --file packages/database/Dockerfile.migrator --build-arg NODE_VERSION=${{ steps.node-version.outputs.version }} --tag "iwana-ci/migrator:${GITHUB_SHA}" .
+        uses: docker/build-push-action@v6
+        env:
+          DOCKER_BUILD_RECORD_UPLOAD: 'false'
+          DOCKER_BUILD_SUMMARY: 'false'
+        with:
+          context: .
+          file: packages/database/Dockerfile.migrator
+          build-args: |
+            NODE_VERSION=${{ steps.node-version.outputs.version }}
+          tags: iwana-ci/migrator:${{ github.sha }}
+          load: true
+          push: false
+          provenance: false
+          cache-from: type=gha,scope=migrator
+          cache-to: type=gha,mode=max,scope=migrator
 
       # Smoke de runtime sin base de datos ni secretos para cerrar A2.
       # Valida la imagen final; no ejecuta migraciones.
@@ -1193,12 +1268,31 @@ jobs:
           # Gate: exit ≠ 0 si iwana_app puede DROP TRIGGER o ownership es incorrecto
           bash scripts/db/verify-app-cannot-drop-audit-trigger.sh
 
+  # Spec docs/specs/2026-11-25-plat-ops-ci-e2e-operativo-shards.md (opción A, CTO
+  # 2026-11-25): la suite se reparte en 2 partes por el manifiesto versionado
+  # e2e/r41-shards.json (archivo → parte), no con `--shard` nativo. Cada parte corre
+  # en su runner con infraestructura, credenciales y limpieza propias, 1 worker y
+  # --retries=0. Ninguna prueba sale de la suite: `e2e-operativo-gate` compara la
+  # unión de las partes con `playwright test --list` completo y con la línea base.
+  # Si cambia `shard`, cambia también `shards` en el manifiesto (dev.test.mjs).
   execution-orders-e2e:
-    name: E2E operativo R4.1 — API + storage + BullMQ reales
+    name: E2E operativo R4.1 (parte ${{ matrix.shard }}/2) — API + storage + BullMQ reales
     needs: changes
     if: needs.changes.outputs.docs_only != 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    # Provisional (spec §4.3): se recalibra con ceil(1,5 × máximo) de 5 corridas.
+    timeout-minutes: 25
+    # Mínimo privilegio: leer el código y, para el resumen saneado, el estado de
+    # los jobs del run (`gh api …/actions/runs/<id>/jobs`).
+    permissions:
+      contents: read
+      actions: read
+    strategy:
+      # Las partes son independientes: un rojo no cancela la otra, así su
+      # evidencia queda completa para diagnosticar.
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
 
     # ── Cross-platform lockfile ──────────────────────────────────────────────
     # El lockfile de este monorepo se genera típicamente en Windows y contiene
@@ -1218,6 +1312,10 @@ jobs:
       NEXT_TELEMETRY_DISABLED: '1'
       E2E_CLEANUP: 'true'
       E2E_API_LOG: /tmp/iwana-e2e-api.log
+      # El provisionador valida la parte contra el manifiesto, ejecuta solo sus
+      # specs y deja aquí los resultados saneados por prueba (spec §4.3).
+      E2E_R41_SHARD: ${{ matrix.shard }}
+      E2E_R41_RESULTS_PATH: /tmp/e2e-summary/e2e-r41-results.json
       # Los manifests oficiales de MinIO fijados en el provisionador devuelven 401
       # a pulls anónimos. SILO conserva la API S3 y las variables MINIO_* del E2E.
       # Ambos manifiestos OCI multi-arch están fijados por digest desde Docker Hub.
@@ -1309,7 +1407,8 @@ jobs:
       - name: Install Playwright browser
         run: pnpm exec playwright install --with-deps chromium
 
-      # Prueba local del parser/gate: 30/0/0/0/0 pasa; 29 o flaky > 0 falla.
+      # Prueba local del parser/gate: 30/0/0/0/0 pasa; 29 o flaky > 0 falla. Cubre
+      # también el reparto: parte ausente, caso duplicado o faltante y omisión no declarada.
       # No necesita servicios ni produce reportes.
       - name: Validate E2E marker gate logic
         run: node scripts/e2e-provision-operational.mjs --validate-playwright-markers
@@ -1349,17 +1448,44 @@ jobs:
 
           echo "✅ Credenciales E2E efímeras generadas y enmascaradas (sin valores en logs)"
 
+      # ── Imagen del worker con caché de capas ──────────────────────────────
+      # Mismo Dockerfile, contexto y NODE_VERSION que production-images; lee su
+      # caché (scope `worker`, solo lectura: las tres partes no compiten por
+      # escribirla). El provisionador recibe la etiqueta en
+      # E2E_WORKER_PREBUILT_IMAGE, comprueba que existe y arranca compose con
+      # --no-build. Nada se publica en un registro.
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Prebuild worker E2E image (layer cache)
+        uses: docker/build-push-action@v6
+        env:
+          DOCKER_BUILD_RECORD_UPLOAD: 'false'
+          DOCKER_BUILD_SUMMARY: 'false'
+        with:
+          context: .
+          file: apps/worker/Dockerfile
+          build-args: |
+            NODE_VERSION=${{ steps.node-version.outputs.version }}
+          tags: iwana-ci/worker-e2e:${{ github.sha }}
+          load: true
+          push: false
+          provenance: false
+          cache-from: type=gha,scope=worker
+
       # ── Vertical E2E: provision script ────────────────────────────────────
       # `scripts/e2e-provision-operational.mjs` es el orquestador atómico:
       #   1. docker compose up -d --wait postgres, redis, minio, typesense
       #   2. docker compose run minio-init (bootstrap del bucket)
       #   3. pnpm build shared → storage → database
       #   4. pnpm db:migrate:all (public + tenant schemas)
-      #   5. docker compose up -d --build --wait worker-e2e (BullMQ con healthcheck)
+      #   5. docker compose up -d --no-build --wait worker-e2e (BullMQ con healthcheck,
+      #      imagen precompilada en el paso anterior)
       #   6. pnpm --filter @iwana/api dev (API en el host, healthcheck via /api/v1/health)
       #   7. Provisiona tenants, usuarios, fixtures de inventario y business hours
-      #   8. Ejecuta ambos specs API reales: órdenes operativas + aislamiento de
-      #      audit logs con AUDITOR y dos tenants.
+      #   8. Lista la suite portal completa (E2E_PLAYWRIGHT_SUITE_TOTAL), comprueba
+      #      que el manifiesto cubre todos sus specs y ejecuta los de la parte
+      #      E2E_R41_SHARD de `pnpm test:e2e:portal`.
       #   9. Cleanup: tenants, schemas, worker, API process, docker compose down
       #
       # Las credenciales se generan aleatoriamente en memoria. Nunca se imprimen
@@ -1373,6 +1499,8 @@ jobs:
       - name: Provision and execute R4.1 against real services
         id: e2e
         shell: bash
+        env:
+          E2E_WORKER_PREBUILT_IMAGE: iwana-ci/worker-e2e:${{ github.sha }}
         run: |
           set -o pipefail
           node scripts/e2e-provision-operational.mjs 2>&1 | tee /tmp/e2e-provision.log
@@ -1380,7 +1508,8 @@ jobs:
       # ── Verificación explícita de gates E2E ───────────────────────────────
       # El job FALLA si cualquiera de: E2E_SETUP=OK ausente, exit ≠ 0, tests
       # fallidos > 0, skipped > 0, did-not-run > 0, flaky/retried > 0,
-      # passed < 30 (REQUIRED_OPERATIONAL_E2E_PASSED en el provisioner),
+      # passed < 1 en la parte (el piso de 30 y la línea base los exige e2e-operativo-gate
+      # sobre la suma), marcador de parte distinto de E2E_R41_SHARD,
       # resumen de Playwright sin parsear, o E2E_CLEANUP=OK ausente/FAILED/DISABLED.
       # Condiciones explícitas sobre los marcadores publicados por el
       # provisioner (log teeed en el paso e2e); no confía en exit codes solos.
@@ -1451,13 +1580,15 @@ jobs:
               --jq '.jobs[] | "  \(.name): \(.conclusion // "in_progress")"' 2>/dev/null \
               || echo "  (no disponible — fallback local, no bloquea)"
             echo ""
+            echo "parte: ${{ matrix.shard }}/2"
+            echo ""
             echo "outcomes de pasos de este job:"
             echo "  e2e provision: ${{ steps.e2e.outcome }}"
             echo "  gates verify:  ${{ steps.verify-e2e.outcome }}"
             echo "  docker logs:   ${{ steps.docker-logs.outcome }}"
             echo ""
             echo "marcadores E2E (no secretos):"
-            grep -E '^(E2E_SETUP=OK|E2E_PLAYWRIGHT_(EXIT|PASSED|FAILED|FAILED_TEST|FAILED_ERROR|FAILED_TEST_OMITTED|SKIPPED|DID_NOT_RUN|FLAKY|DURATION_MS)=|E2E_TOTAL_DURATION_MS=|E2E_CLEANUP=OK)' \
+            grep -E '^(E2E_SETUP=OK|E2E_PLAYWRIGHT_(EXIT|PASSED|FAILED|FAILED_TEST|FAILED_ERROR|FAILED_TEST_OMITTED|SKIPPED|DID_NOT_RUN|FLAKY|DURATION_MS|QUARANTINED|SKIP_REASON_COUNT|MISSING_SKIP_REASONS|SHARD|SUITE_TOTAL)=|E2E_MOD13_SPEC_FOUND=|E2E_TOTAL_DURATION_MS=|E2E_CLEANUP=OK)' \
               /tmp/e2e-provision.log 2>/dev/null || echo "  (sin marcadores en el log)"
           } > "$SUMMARY"
 
@@ -1465,9 +1596,10 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: e2e-r41-summary
+          name: e2e-r41-summary-${{ matrix.shard }}
           path: /tmp/e2e-summary/
           if-no-files-found: error
+          retention-days: 14
 
       # ── Safety-net cleanup ───────────────────────────────────────────────
       # El provision script hace su propia limpieza en el bloque finally, pero
@@ -1484,6 +1616,71 @@ jobs:
             --profile development \
             --profile e2e \
             down --remove-orphans --volumes --timeout 30 2>/dev/null || true
+
+  # Agregador de R4.1 (spec §4.2.2). Ligero: checkout y Node, sin install ni
+  # servicios. Lleva el nombre visible «E2E operativo R4.1». Rojo si alguna parte
+  # no terminó en verde, falta, se repite o no dejó resumen; si la unión de las
+  # partes no es exactamente `playwright test --list` (sin faltantes, repetidos ni
+  # sobrantes); si passed queda bajo la línea base de e2e/r41-shards.json; si las
+  # omitidas no son las declaradas, prueba por prueba y con su motivo; o si el spec
+  # de MOD13 no corrió en exactamente una parte. Publica el consolidado saneado.
+  e2e-operativo-gate:
+    name: E2E operativo R4.1
+    needs: [changes, execution-orders-e2e]
+    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Derive Node.js version
+        id: node-version
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(sed -n 's/^useNodeVersion:[[:space:]]*\([0-9][0-9.]*\)[[:space:]]*$/\1/p' pnpm-workspace.yaml)"
+          [[ "$version" =~ ^24\.[0-9]+\.[0-9]+$ ]] || { echo "Invalid useNodeVersion: $version" >&2; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ steps.node-version.outputs.version }}
+
+      - name: Download E2E R4.1 shard summaries
+        uses: actions/download-artifact@v4
+        with:
+          pattern: e2e-r41-summary-*
+          path: /tmp/e2e-r41-shards
+
+      - name: Verify E2E R4.1 across shards
+        id: gate
+        shell: bash
+        env:
+          SHARDS_RESULT: ${{ needs.execution-orders-e2e.result }}
+        run: |
+          set -euo pipefail
+          # Primero la comprobación, para dejar el motivo aunque una parte esté en rojo.
+          status=0
+          node scripts/e2e-r41-gate.mjs /tmp/e2e-r41-shards --out /tmp/e2e-r41-consolidated || status=1
+          if [[ "$SHARDS_RESULT" != "success" ]]; then
+            echo "::error title=E2E R4.1 gate::Las partes de R4.1 terminaron en '$SHARDS_RESULT', no en success."
+            status=1
+          fi
+          exit "$status"
+
+      - name: Upload E2E R4.1 consolidated summary
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-r41-summary
+          path: /tmp/e2e-r41-consolidated/
+          if-no-files-found: error
+          retention-days: 14
 
   # Suite completa bloqueante: un fallo no cuarentenado, una omisión sin motivo o
   # cualquier flaky falla el job. El resumen publica conteos, nunca reportes crudos;

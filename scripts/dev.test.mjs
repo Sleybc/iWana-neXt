@@ -134,16 +134,17 @@ function productionDockerfiles() {
   return [...source.matchAll(/^\s+dockerfile:\s*([^\s#]+)\s*$/gm)].map((match) => match[1]);
 }
 
-function workflowRunBlock(source, marker) {
+// Paso del workflow (desde su `- name:` hasta el siguiente paso) que contiene marker.
+function workflowStepBlock(source, marker) {
   const markerIndex = source.indexOf(marker);
   assert.notEqual(markerIndex, -1, `no se encontró ${marker}`);
 
-  const commandStart = source.lastIndexOf('docker build', markerIndex);
-  assert.notEqual(commandStart, -1, `no se encontró docker build para ${marker}`);
+  const stepStart = source.lastIndexOf('\n      - ', markerIndex);
+  assert.notEqual(stepStart, -1, `no se encontró el paso de ${marker}`);
 
   const nextStep = source.indexOf('\n      - ', markerIndex);
 
-  return source.slice(commandStart, nextStep === -1 ? source.length : nextStep);
+  return source.slice(stepStart, nextStep === -1 ? source.length : nextStep);
 }
 
 function workflowJobBlock(source, jobName) {
@@ -428,7 +429,7 @@ test('E7 mantiene Node derivado de useNodeVersion en imágenes y CI', () => {
   const productionImages = workflowJobBlock(ci, 'production-images');
   const productionCheckout = productionImages.indexOf('uses: actions/checkout@');
   const productionNodeVersion = productionImages.indexOf('id: node-version');
-  const firstProductionBuild = productionImages.indexOf('docker build');
+  const firstProductionBuild = productionImages.indexOf('uses: docker/build-push-action@');
 
   assert.ok(
     productionCheckout < productionNodeVersion && productionNodeVersion < firstProductionBuild,
@@ -436,17 +437,61 @@ test('E7 mantiene Node derivado de useNodeVersion en imágenes y CI', () => {
   );
 
   for (const dockerfile of dockerfiles) {
-    const buildMarker = `--file ${dockerfile}`;
-    const buildOccurrences = ci.match(new RegExp(escapeRegExp(buildMarker), 'g')) ?? [];
-    const buildBlock = workflowRunBlock(ci, buildMarker);
+    const buildMarker = `file: ${dockerfile}`;
+    const buildOccurrences =
+      productionImages.match(new RegExp(`^\\s+${escapeRegExp(buildMarker)}\\s*$`, 'gm')) ?? [];
+    const buildBlock = workflowStepBlock(productionImages, buildMarker);
 
-    assert.equal(buildOccurrences.length, 1, `ci.yml debe construir ${dockerfile} una sola vez`);
+    assert.equal(
+      buildOccurrences.length,
+      1,
+      `production-images debe construir ${dockerfile} una sola vez`,
+    );
     assert.match(
       buildBlock,
-      /--build-arg\s+NODE_VERSION=\$\{\{\s*steps\.node-version\.outputs\.version\s*\}\}/,
+      /uses: docker\/build-push-action@/,
+      `production-images debe construir ${dockerfile} con buildx y caché de capas`,
+    );
+    assert.match(
+      buildBlock,
+      /^\s+NODE_VERSION=\$\{\{\s*steps\.node-version\.outputs\.version\s*\}\}\s*$/m,
       `ci.yml debe pasar NODE_VERSION a ${dockerfile}`,
     );
+    assert.match(buildBlock, /^\s+load: true\s*$/m, `${dockerfile} debe cargarse en el daemon`);
   }
+
+  // La imagen precompilada del worker de R4.1 sigue el mismo contrato de Node.
+  const operationalE2e = workflowJobBlock(ci, 'execution-orders-e2e');
+  const workerPrebuild = workflowStepBlock(operationalE2e, 'file: apps/worker/Dockerfile');
+  assert.match(
+    workerPrebuild,
+    /^\s+NODE_VERSION=\$\{\{\s*steps\.node-version\.outputs\.version\s*\}\}\s*$/m,
+    'el worker precompilado de R4.1 debe recibir NODE_VERSION',
+  );
+});
+
+test('R4.1 reparte tantas partes como declara el manifiesto e2e/r41-shards.json', () => {
+  const ci = readFileSync(join(process.cwd(), '.github/workflows/ci.yml'), 'utf8');
+  const manifest = JSON.parse(readFileSync(join(process.cwd(), 'e2e/r41-shards.json'), 'utf8'));
+  const operationalE2e = workflowJobBlock(ci, 'execution-orders-e2e');
+  const matrix = operationalE2e.match(/^\s+shard:\s*\[([^\]]*)\]\s*$/m)?.[1];
+  assert.ok(matrix, 'execution-orders-e2e debe declarar strategy.matrix.shard');
+  assert.deepEqual(
+    matrix.split(',').map((value) => Number(value.trim())),
+    Array.from({ length: manifest.shards }, (_, index) => index + 1),
+    'la matriz de R4.1 debe cubrir las partes 1..N del manifiesto',
+  );
+  assert.doesNotMatch(
+    operationalE2e,
+    /--shard/,
+    'R4.1 reparte por manifiesto, no con --shard nativo',
+  );
+  const gate = workflowJobBlock(ci, 'e2e-operativo-gate');
+  assert.match(gate, /needs: \[changes, execution-orders-e2e\]/);
+  assert.match(
+    gate,
+    /if: \$\{\{ !cancelled\(\) && needs\.changes\.outputs\.docs_only != 'true' \}\}/,
+  );
 });
 
 test('el arranque cubre todos los servicios del perfil development', () => {

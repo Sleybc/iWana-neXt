@@ -51,6 +51,9 @@ services:
       - iwana_typesense_data_e2e:/data
 
   worker-e2e:
+    # CI la precompila con caché de capas y la pasa con E2E_WORKER_IMAGE; el
+    # provisionador entonces arranca con --no-build. En local compose la construye.
+    image: ${E2E_WORKER_IMAGE:-iwana-e2e-r41-worker-e2e:local}
     build:
       context: .
       dockerfile: apps/worker/Dockerfile
