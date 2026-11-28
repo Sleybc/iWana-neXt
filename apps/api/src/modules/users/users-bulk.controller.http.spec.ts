@@ -173,9 +173,37 @@ describe('UsersBulkController HTTP', () => {
 
       expect(usersServiceMock.bulkCreate).toHaveBeenCalledWith(
         loteValido.users,
-        'usr-admin',
+        { sub: 'usr-admin', role: UserRole.ADMIN },
         '::ffff:127.0.0.1',
         'lote-001',
+      );
+    });
+
+    it('pasa estado y roles de empresa al servicio junto con el rol del JWT (spec 2026-11-28 §3)', async () => {
+      usersServiceMock.bulkCreate.mockResolvedValue({ jobId: JOB_ID, status: 'queued' });
+      const loteConCampos = {
+        users: [
+          {
+            email: 'tecnico.dos@empresa-demo.test',
+            role: UserRole.TECHNICIAN,
+            status: 'INACTIVE',
+            accessProfileIds: ['22222222-2222-4222-8222-222222222222'],
+          },
+        ],
+      };
+
+      await request(app.getHttpServer())
+        .post(RUTA_BULK)
+        .set('Authorization', 'Bearer admin-token')
+        .set('Idempotency-Key', 'lote-002')
+        .send(loteConCampos)
+        .expect(202);
+
+      expect(usersServiceMock.bulkCreate).toHaveBeenCalledWith(
+        loteConCampos.users,
+        { sub: 'usr-admin', role: UserRole.ADMIN },
+        '::ffff:127.0.0.1',
+        'lote-002',
       );
     });
 
@@ -268,7 +296,7 @@ describe('UsersBulkController HTTP', () => {
 
       expect(usersServiceMock.bulkCreate).toHaveBeenCalledWith(
         loteValido.users,
-        'usr-admin',
+        { sub: 'usr-admin', role: UserRole.ADMIN },
         '::ffff:127.0.0.1',
         'lote-001',
       );

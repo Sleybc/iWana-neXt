@@ -31,6 +31,7 @@ import {
   UserRole,
   type UsersBulkCreateJobPayload,
 } from '@iwana/shared';
+import { AccessControlService } from '../../access-control/access-control.service';
 import { EffectivePermissionsService } from '../../access-control/services/effective-permissions.service';
 import { AuditService } from '../../audit/audit.service';
 import { MailerService } from '../../mailer/mailer.service';
@@ -64,6 +65,8 @@ const TENANTS_REGISTRADOS = new Map([
 ]);
 
 const ACTOR_ID = 'usr-00000000-0000-4000-a000-000000000099';
+/** Actor del lote: `bulkCreate` recibe el sub y el rol del JWT (spec 2026-11-28 §3.2). */
+const ACTOR = { sub: ACTOR_ID, role: UserRole.ADMIN };
 const IDEMPOTENCY_KEY = 'lote-ola-f-001';
 
 type JobState = 'waiting' | 'active' | 'delayed' | 'completed' | 'failed' | 'paused';
@@ -262,6 +265,7 @@ describe('UsersService — regresiones de la Ola F (bulkCreate async)', () => {
           provide: EffectivePermissionsService,
           useValue: { invalidateUserPermissions: jest.fn().mockResolvedValue(undefined) },
         },
+        { provide: AccessControlService, useValue: { replaceUserProfiles: jest.fn() } },
         {
           provide: MailerService,
           useValue: { sendMail: jest.fn().mockResolvedValue(undefined) },
@@ -472,7 +476,7 @@ describe('UsersService — regresiones de la Ola F (bulkCreate async)', () => {
       const aceptado = await TenantContext.run(TENANT_A, () =>
         service.bulkCreate(
           [{ email: 'fallido@empresa-demo.test', role: UserRole.TECHNICIAN }],
-          ACTOR_ID,
+          ACTOR,
           '10.0.0.1',
           IDEMPOTENCY_KEY,
         ),
@@ -483,7 +487,7 @@ describe('UsersService — regresiones de la Ola F (bulkCreate async)', () => {
       const reenvio = await TenantContext.run(TENANT_A, () =>
         service.bulkCreate(
           [{ email: 'fallido@empresa-demo.test', role: UserRole.TECHNICIAN }],
-          ACTOR_ID,
+          ACTOR,
           '10.0.0.1',
           IDEMPOTENCY_KEY,
         ),
@@ -497,7 +501,7 @@ describe('UsersService — regresiones de la Ola F (bulkCreate async)', () => {
       const aceptado = await TenantContext.run(TENANT_A, () =>
         service.bulkCreate(
           [{ email: 'fallido@empresa-demo.test', role: UserRole.TECHNICIAN }],
-          ACTOR_ID,
+          ACTOR,
           '10.0.0.1',
           IDEMPOTENCY_KEY,
         ),
@@ -508,7 +512,7 @@ describe('UsersService — regresiones de la Ola F (bulkCreate async)', () => {
       await TenantContext.run(TENANT_A, () =>
         service.bulkCreate(
           [{ email: 'fallido@empresa-demo.test', role: UserRole.TECHNICIAN }],
-          ACTOR_ID,
+          ACTOR,
           '10.0.0.1',
           IDEMPOTENCY_KEY,
         ),
@@ -522,7 +526,7 @@ describe('UsersService — regresiones de la Ola F (bulkCreate async)', () => {
       const aceptado = await TenantContext.run(TENANT_A, () =>
         service.bulkCreate(
           [{ email: 'fallido@empresa-demo.test', role: UserRole.TECHNICIAN }],
-          ACTOR_ID,
+          ACTOR,
           '10.0.0.1',
           IDEMPOTENCY_KEY,
         ),
@@ -532,7 +536,7 @@ describe('UsersService — regresiones de la Ola F (bulkCreate async)', () => {
       const reenvio = await TenantContext.run(TENANT_A, () =>
         service.bulkCreate(
           [{ email: 'fallido@empresa-demo.test', role: UserRole.TECHNICIAN }],
-          ACTOR_ID,
+          ACTOR,
           '10.0.0.1',
           IDEMPOTENCY_KEY,
         ),
@@ -549,7 +553,7 @@ describe('UsersService — regresiones de la Ola F (bulkCreate async)', () => {
       const aceptado = await TenantContext.run(TENANT_A, () =>
         service.bulkCreate(
           [{ email: 'fallido@empresa-demo.test', role: UserRole.TECHNICIAN }],
-          ACTOR_ID,
+          ACTOR,
           '10.0.0.1',
           IDEMPOTENCY_KEY,
         ),
@@ -559,7 +563,7 @@ describe('UsersService — regresiones de la Ola F (bulkCreate async)', () => {
       const nuevo = await TenantContext.run(TENANT_A, () =>
         service.bulkCreate(
           [{ email: 'fallido@empresa-demo.test', role: UserRole.TECHNICIAN }],
-          ACTOR_ID,
+          ACTOR,
           '10.0.0.1',
           'lote-ola-f-002',
         ),

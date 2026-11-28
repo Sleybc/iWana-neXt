@@ -379,6 +379,7 @@ describeWithDb('Carreras de credencial (PostgreSQL real)', () => {
       config,
       redis as unknown as Redis,
       unused,
+      unused,
     );
     platform = new PlatformUsersService(
       dataSource.getRepository(PlatformUser) as Repository<PlatformUser>,

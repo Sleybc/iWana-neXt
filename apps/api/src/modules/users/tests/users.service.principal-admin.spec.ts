@@ -27,6 +27,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { ConfigService } from '@nestjs/config';
 import { DataSource } from 'typeorm';
 import { PlatformRole, UserRole, UserStatus, USERS_BULK_CREATE_QUEUE } from '@iwana/shared';
+import { AccessControlService } from '../../access-control/access-control.service';
 import { EffectivePermissionsService } from '../../access-control/services/effective-permissions.service';
 import { AuditService } from '../../audit/audit.service';
 import { MailerService } from '../../mailer/mailer.service';
@@ -147,6 +148,7 @@ describe('UsersService — administrador principal y objetivos de plataforma', (
           provide: EffectivePermissionsService,
           useValue: { invalidateUserPermissions: jest.fn().mockResolvedValue(undefined) },
         },
+        { provide: AccessControlService, useValue: { replaceUserProfiles: jest.fn() } },
         {
           provide: MailerService,
           useValue: { sendMail: jest.fn().mockResolvedValue(undefined) },

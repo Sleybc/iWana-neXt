@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Copy, Download, Loader2, Upload, X } from 'lucide-react';
 import {
   Button,
@@ -12,10 +12,16 @@ import {
 } from '@iwana/ui';
 import {
   formatFullName,
+  UserRole,
   type UsersBulkJobResultResponse,
   type UsersBulkJobStatusResponse,
 } from '@iwana/shared';
-import { usersApi, type CreateInternalUserDto, ApiError } from '@/lib/api-client';
+import {
+  usersApi,
+  type AccessProfileView,
+  type BulkCreateInternalUserDto,
+  ApiError,
+} from '@/lib/api-client';
 import { ensureIdempotencyKey } from '@/lib/idempotency-key';
 import {
   getPortalUserRoleLabel,
@@ -25,6 +31,14 @@ import {
 import { PortalAlert } from '@/components/shared/portal-ui';
 import { readActiveBulkJobId, writeActiveBulkJobId } from './bulk-import-job-storage';
 import { parseUsersImportCsv, type ParsedUserImportRow } from './users-import-csv';
+import {
+  resolveImportCompanyRoles,
+  resolveImportOperationalResource,
+  resolveImportStatus,
+  type CompanyRolesAccess,
+} from './users-import-rules';
+
+export type { CompanyRolesAccess } from './users-import-rules';
 
 const MAX_FILE_SIZE_BYTES = 1_048_576; // 1MB
 const MAX_USERS = 100;
@@ -35,6 +49,104 @@ type ParsedRow = ParsedUserImportRow;
 interface ValidatedRow extends ParsedRow {
   isValid: boolean;
   errors: string[];
+  /** Avisos que no bloquean el envío (spec 2026-11-28 §2.5). */
+  notices: string[];
+  /** Ausente = nace pendiente de verificación (§2.2). */
+  importStatus?: 'INACTIVE';
+  /** false si el valor de «Estado» no se puede importar: la columna muestra «—». */
+  statusImportable: boolean;
+  /** Ids de los roles de empresa que se asignarán (§2.3). */
+  profileIds: string[];
+  /** Ausente = valor por defecto del servidor (§2.4). */
+  operationalResource?: boolean;
+}
+
+type SucceededItem = UsersBulkJobResultResponse['succeeded'][number];
+
+/** Fila del resultado que sí trae contraseña temporal: las inactivas no la traen (§2.6). */
+type CredentialItem = SucceededItem & { temporaryPassword: string };
+
+/** §2.6: la cuenta inactiva se reconoce por su estado, no por la falta de contraseña. */
+function isInactiveItem(item: SucceededItem): boolean {
+  return item.status === 'INACTIVE';
+}
+
+/**
+ * Solo las filas no inactivas con contraseña se copian o descargan. Una pendiente puede
+ * llegar sin contraseña (p. ej. tras reintentar el job): se lista con su nota, sin copiarla.
+ */
+function hasTemporaryPassword(item: SucceededItem): item is CredentialItem {
+  return !isInactiveItem(item) && Boolean(item.temporaryPassword);
+}
+
+const INACTIVE_ADMIN_NOTICE =
+  'Un administrador inactivo no lo puede activar otro administrador de la empresa: solo el soporte de plataforma.';
+
+const PASSWORD_UNAVAILABLE_NOTE = 'Contraseña no disponible: usa “Restablecer contraseña”';
+
+const NO_PROFILES: readonly AccessProfileView[] = [];
+
+/** Columnas de la tabla de vista previa; la fila de avisos las ocupa todas. */
+const PREVIEW_COLUMNS = 7;
+
+/** Tono de aviso, el mismo cuerpo del `PortalAlert` warning: se distingue de los errores. */
+const NOTICE_TEXT_CLASS =
+  'flex items-start gap-1 text-xs font-medium text-amber-800 dark:text-amber-200/90';
+
+const COMPANY_ROLES_NOT_IMPORTED: Record<
+  Exclude<CompanyRolesAccess, 'assign' | 'loading'>,
+  string
+> = {
+  'no-read': 'Los roles de empresa no se importan: no tienes permiso para verlos.',
+  'no-assign': 'Los roles de empresa no se importan: no tienes permiso para asignarlos.',
+  unavailable: 'No se pudieron cargar los roles de empresa: no se importarán.',
+};
+
+const COMPANY_ROLES_FORBIDDEN =
+  'No tienes permiso para asignar roles de empresa. Quita la columna «Roles de empresa» del archivo o pide el permiso.';
+
+const IMPORT_START_FAILED = 'No pudimos iniciar la importación. Intenta de nuevo en unos minutos.';
+
+/** «1 válida» / «2 válidas». */
+function plural(count: number, singular: string, pluralForm: string): string {
+  return count === 1 ? singular : pluralForm;
+}
+
+/**
+ * Frase de resultado. Sin filas inactivas conserva el texto previo; con ellas, las
+ * menciones a contraseñas cuentan solo las filas que sí la traen (§2.6).
+ */
+function credentialsSummary(
+  partial: boolean,
+  summary: UsersBulkJobResultResponse['summary'],
+  withPassword: number,
+  withoutPassword: number,
+): string {
+  const created = partial
+    ? `Se crearon ${summary.succeeded} de ${summary.total} usuarios`
+    : `Se crearon ${summary.succeeded} usuarios`;
+  if (withoutPassword === 0) {
+    return partial
+      ? `${created}. Revisa los que fallaron y guarda las contraseñas de los creados.`
+      : `${created}. Guarda las contraseñas temporales ahora; no podrás verlas de nuevo.`;
+  }
+  if (withPassword === 0) {
+    return partial ? `${created}. Revisa los que fallaron.` : `${created}.`;
+  }
+  const passwords =
+    withPassword === 1
+      ? '1 tiene contraseña temporal'
+      : `${withPassword} tienen contraseña temporal`;
+  const save = withPassword === 1 ? 'Guárdala' : 'Guárdalas';
+  return partial
+    ? `${created}; ${passwords}. Revisa los que fallaron y ${save.toLowerCase()} ahora.`
+    : `${created}; ${passwords}. ${save} ahora; no podrás ${withPassword === 1 ? 'verla' : 'verlas'} de nuevo.`;
+}
+
+function inactiveUsersLine(count: number): string {
+  return count === 1
+    ? '1 usuario se creó inactivo y no tiene contraseña: para activarlo, cambia su estado y usa “Restablecer contraseña”.'
+    : `${count} usuarios se crearon inactivos y no tienen contraseña: para activarlos, cambia su estado y usa “Restablecer contraseña”.`;
 }
 
 interface BulkImportUsersModalProps {
@@ -45,6 +157,14 @@ interface BulkImportUsersModalProps {
   onActiveJobChange?: (jobId: string | null) => void;
   /** Job en curso al reabrir desde el banner. */
   resumeJobId?: string | null;
+  /** Roles de empresa de la empresa, para traducir nombres (spec 2026-11-28 §2.3). */
+  availableProfiles?: readonly AccessProfileView[];
+  /**
+   * 'assign' = puede leer y asignar; 'loading' = aún cargan permisos o roles (no deja
+   * importar si el archivo trae roles); 'no-read' / 'no-assign' / 'unavailable' = se avisa
+   * y no se envían.
+   */
+  companyRolesAccess?: CompanyRolesAccess;
 }
 
 type Step = 'upload' | 'preview' | 'progress' | 'credentials' | 'failure' | 'claimed';
@@ -52,9 +172,10 @@ type Step = 'upload' | 'preview' | 'progress' | 'credentials' | 'failure' | 'cla
 type ConfirmCloseMode = 'progress' | 'secrets' | null;
 
 function downloadTemplate() {
-  const headers = 'email,role,firstName,lastName,phone,jobTitle,documentType,documentNumber';
+  const headers =
+    'email,role,firstName,lastName,phone,jobTitle,documentType,documentNumber,status,companyRoles,isOperationalResource';
   const example =
-    'usuario@ejemplo.com,Administrador,Nombre,Apellido,+573001234567,Analista,CC,123456789';
+    'usuario@ejemplo.com,Administrador,Nombre,Apellido,+573001234567,Analista,CC,123456789,,,';
   const content = `${headers}\n${example}`;
 
   const blob = new Blob([content], { type: 'text/csv;charset=utf-8;' });
@@ -68,12 +189,12 @@ function downloadTemplate() {
   URL.revokeObjectURL(url);
 }
 
-function downloadCredentialsCsv(items: UsersBulkJobResultResponse['succeeded']): void {
+function downloadCredentialsCsv(items: readonly CredentialItem[]): void {
   const header = 'email,role,temporaryPassword';
   const lines = items.map((item) => {
     const email = escapeCsv(item.email);
     const role = escapeCsv(getPortalUserRoleLabel(item.role));
-    const password = escapeCsv(item.temporaryPassword ?? '');
+    const password = escapeCsv(item.temporaryPassword);
     return `${email},${role},${password}`;
   });
   const content = `${header}\n${lines.join('\n')}`;
@@ -95,9 +216,15 @@ function escapeCsv(value: string): string {
   return value;
 }
 
-function validateRow(row: ParsedRow): ValidatedRow {
+function validateRow(
+  row: ParsedRow,
+  profiles: readonly AccessProfileView[],
+  access: CompanyRolesAccess,
+): ValidatedRow {
   const errors: string[] = [];
+  const notices: string[] = [];
   let resolvedRole = row.role;
+  let roleIsValid = false;
 
   if (!row.email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(row.email)) {
     errors.push('Email inválido');
@@ -114,6 +241,7 @@ function validateRow(row: ParsedRow): ValidatedRow {
       errors.push(`Rol inválido: "${row.role}"`);
     } else {
       resolvedRole = mapped;
+      roleIsValid = true;
     }
   }
 
@@ -146,17 +274,48 @@ function validateRow(row: ParsedRow): ValidatedRow {
     errors.push('Número de documento demasiado largo (max 30)');
   }
 
-  return {
+  // Spec 2026-11-28 §2.2: «Activo» se crea pendiente y solo avisa.
+  const status = resolveImportStatus(row.status);
+  if ('error' in status) errors.push(status.error);
+  if ('notice' in status) notices.push(status.notice);
+  // Un ADMIN no puede cambiar el estado ni la contraseña de otro ADMIN (barrera E-01 de
+  // UsersService): un administrador que nace inactivo solo lo activa el soporte de plataforma.
+  if ('status' in status && roleIsValid && resolvedRole === UserRole.ADMIN) {
+    notices.push(INACTIVE_ADMIN_NOTICE);
+  }
+
+  const operational = resolveImportOperationalResource(row.isOperationalResource);
+  if ('error' in operational) errors.push(operational.error);
+
+  // §2.3: sin permiso no se traduce ni se envía ninguno; el aviso es general, no por fila.
+  let profileIds: string[] = [];
+  if (access === 'assign' && row.companyRoles && roleIsValid) {
+    const companyRoles = resolveImportCompanyRoles(
+      row.companyRoles,
+      resolvedRole as UserRole,
+      profiles,
+    );
+    profileIds = companyRoles.profileIds;
+    notices.push(...companyRoles.warnings);
+  }
+
+  const validated: ValidatedRow = {
     ...row,
     role: resolvedRole,
     documentType: resolvedDocumentType,
     isValid: errors.length === 0,
     errors,
+    notices,
+    profileIds,
+    statusImportable: !('error' in status),
   };
+  if ('status' in status) validated.importStatus = status.status;
+  if ('value' in operational) validated.operationalResource = operational.value;
+  return validated;
 }
 
-function mapToDto(row: ParsedRow): CreateInternalUserDto {
-  const dto: CreateInternalUserDto = {
+function mapToDto(row: ValidatedRow): BulkCreateInternalUserDto {
+  const dto: BulkCreateInternalUserDto = {
     email: row.email.trim().toLowerCase(),
     role: row.role,
   };
@@ -172,6 +331,9 @@ function mapToDto(row: ParsedRow): CreateInternalUserDto {
   if (dt) dto.documentType = dt;
   const dn = row.documentNumber?.trim();
   if (dn) dto.documentNumber = dn;
+  if (row.importStatus) dto.status = row.importStatus;
+  if (row.profileIds.length > 0) dto.accessProfileIds = row.profileIds;
+  if (row.operationalResource !== undefined) dto.isOperationalResource = row.operationalResource;
   return dto;
 }
 
@@ -190,9 +352,19 @@ export function BulkImportUsersModal({
   onSuccess,
   onActiveJobChange,
   resumeJobId = null,
+  availableProfiles = NO_PROFILES,
+  companyRolesAccess = 'no-read',
 }: BulkImportUsersModalProps) {
   const [step, setStep] = useState<Step>('upload');
-  const [rows, setRows] = useState<ValidatedRow[]>([]);
+  /** Filas tal como vienen del archivo: se validan de nuevo si llegan los roles o el permiso. */
+  const [parsedRows, setParsedRows] = useState<ParsedRow[]>([]);
+  const rows = useMemo(
+    () => parsedRows.map((row) => validateRow(row, availableProfiles, companyRolesAccess)),
+    [availableProfiles, companyRolesAccess, parsedRows],
+  );
+  const hasCompanyRoles = rows.some((r) => r.companyRoles);
+  /** Con roles en el archivo no se importa hasta saber si se pueden asignar. */
+  const companyRolesLoading = hasCompanyRoles && companyRolesAccess === 'loading';
   const [fileError, setFileError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [statusError, setStatusError] = useState<string | null>(null);
@@ -221,7 +393,7 @@ export function BulkImportUsersModal({
 
   const resetLocalState = useCallback(() => {
     setStep('upload');
-    setRows([]);
+    setParsedRows([]);
     setFileError(null);
     setActionError(null);
     setStatusError(null);
@@ -255,7 +427,7 @@ export function BulkImportUsersModal({
     if (
       step === 'credentials' &&
       claimResult &&
-      claimResult.summary.succeeded > 0 &&
+      claimResult.succeeded.some(hasTemporaryPassword) &&
       !secretsSaved
     ) {
       setConfirmClose('secrets');
@@ -413,10 +585,7 @@ export function BulkImportUsersModal({
           setFileError(result.error);
           return;
         }
-        const parsed = result.rows;
-
-        const validated = parsed.map((row) => validateRow(row));
-        setRows(validated);
+        setParsedRows(result.rows);
         setStep('preview');
       } catch {
         setFileError(
@@ -457,15 +626,16 @@ export function BulkImportUsersModal({
 
   const handleImport = async () => {
     const validRows = rows.filter((r) => r.isValid);
-    if (validRows.length === 0) return;
+    if (validRows.length === 0 || companyRolesLoading) return;
 
     setIsSubmitting(true);
     setActionError(null);
     setStatusError(null);
+    const dtos = validRows.map(mapToDto);
+    const sendsCompanyRoles = dtos.some((dto) => (dto.accessProfileIds?.length ?? 0) > 0);
 
     try {
       const key = ensureIdempotencyKey(idempotencyKeyRef);
-      const dtos = validRows.map(mapToDto);
       const accepted = await usersApi.bulkCreate(dtos, key);
       setJobId(accepted.jobId);
       notifyJob(accepted.jobId);
@@ -478,14 +648,13 @@ export function BulkImportUsersModal({
       }
     } catch (error: unknown) {
       setStep('preview');
-      if (error instanceof ApiError) {
-        setActionError(
-          error.status === 409
-            ? 'Esta importación ya está en curso.'
-            : 'No pudimos iniciar la importación. Intenta de nuevo en unos minutos.',
-        );
+      if (error instanceof ApiError && error.status === 409) {
+        setActionError('Esta importación ya está en curso.');
+      } else if (error instanceof ApiError && error.status === 403 && sendsCompanyRoles) {
+        // §2.3: el 403 con roles de empresa es casi siempre el permiso de asignarlos.
+        setActionError(COMPANY_ROLES_FORBIDDEN);
       } else {
-        setActionError('No pudimos iniciar la importación. Intenta de nuevo en unos minutos.');
+        setActionError(IMPORT_START_FAILED);
       }
     } finally {
       setIsSubmitting(false);
@@ -519,7 +688,7 @@ export function BulkImportUsersModal({
     setClaimResult(null);
     idempotencyKeyRef.current = null;
     setStep('upload');
-    setRows([]);
+    setParsedRows([]);
     setActionError(null);
     setStatusError(null);
     setFileError(null);
@@ -528,9 +697,9 @@ export function BulkImportUsersModal({
   const handleCopyAll = async () => {
     if (!claimResult) return;
     const text = claimResult.succeeded
+      .filter(hasTemporaryPassword)
       .map(
-        (item) =>
-          `${item.email}\t${item.temporaryPassword ?? ''}\t${getPortalUserRoleLabel(item.role)}`,
+        (item) => `${item.email}\t${item.temporaryPassword}\t${getPortalUserRoleLabel(item.role)}`,
       )
       .join('\n');
     try {
@@ -554,12 +723,27 @@ export function BulkImportUsersModal({
 
   const handleDownloadCredentials = () => {
     if (!claimResult) return;
-    downloadCredentialsCsv(claimResult.succeeded);
+    downloadCredentialsCsv(claimResult.succeeded.filter(hasTemporaryPassword));
     setSecretsSaved(true);
   };
 
   const validCount = rows.filter((r) => r.isValid).length;
   const invalidCount = rows.length - validCount;
+  const noticeCount = rows.filter((r) => r.isValid && r.notices.length > 0).length;
+  const cleanCount = validCount - noticeCount;
+  const companyRolesNotImported =
+    hasCompanyRoles && companyRolesAccess !== 'assign' && companyRolesAccess !== 'loading'
+      ? COMPANY_ROLES_NOT_IMPORTED[companyRolesAccess]
+      : null;
+  const profileNames = new Map(availableProfiles.map((p) => [p.id, p.name]));
+
+  // §2.6: las inactivas (por su estado) se cuentan aparte y no se listan; el resto se
+  // lista, y solo las que traen contraseña se copian o descargan.
+  const succeededItems = claimResult ? claimResult.succeeded : [];
+  const inactiveItems = succeededItems.filter(isInactiveItem);
+  const listedItems = succeededItems.filter((item) => !isInactiveItem(item));
+  const credentialItems = listedItems.filter(hasTemporaryPassword);
+  const inactiveWithWarning = inactiveItems.filter((item) => item.warning);
 
   const outcomeKind: 'success' | 'partial' | null = claimResult
     ? claimResult.summary.failed > 0
@@ -715,16 +899,9 @@ export function BulkImportUsersModal({
                 <span className="text-gray-600 dark:text-gray-300">
                   {rows.length} registros encontrados
                 </span>
-                <span className="inline-flex items-center gap-1 text-green-700 dark:text-green-400">
-                  <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-                  {validCount} válidos
+                <span className="font-medium text-gray-900 dark:text-white">
+                  {`${cleanCount} ${plural(cleanCount, 'válida', 'válidas')} · ${noticeCount} con aviso · ${invalidCount} con error`}
                 </span>
-                {invalidCount > 0 && (
-                  <span className="inline-flex items-center gap-1 text-red-600 dark:text-red-400">
-                    <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
-                    {invalidCount} con errores
-                  </span>
-                )}
               </div>
               <button
                 type="button"
@@ -734,6 +911,23 @@ export function BulkImportUsersModal({
                 Volver atrás
               </button>
             </div>
+
+            {companyRolesLoading && (
+              <PortalAlert
+                variant="info"
+                title="Roles de empresa"
+                description="Cargando los roles de empresa…"
+              />
+            )}
+
+            {companyRolesNotImported && (
+              <PortalAlert
+                variant="warning"
+                title="Roles de empresa"
+                description={companyRolesNotImported}
+                icon={AlertTriangle}
+              />
+            )}
 
             {validCount === 0 && (
               <PortalAlert
@@ -763,56 +957,93 @@ export function BulkImportUsersModal({
                     <th className="px-3 py-2 text-xs font-semibold uppercase tracking-wider text-gray-500">
                       Estado
                     </th>
+                    <th className="px-3 py-2 text-xs font-semibold uppercase tracking-wider text-gray-500">
+                      Roles de empresa
+                    </th>
+                    <th className="px-3 py-2 text-xs font-semibold uppercase tracking-wider text-gray-500">
+                      Revisión
+                    </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100 dark:divide-dark-border">
-                  {rows.map((row) => (
-                    <tr
-                      key={row.rowIndex}
-                      className={
-                        row.isValid
-                          ? 'bg-white dark:bg-dark-surface-2'
-                          : 'bg-red-50 dark:bg-red-900/10'
-                      }
-                    >
-                      <td className="px-3 py-2 font-mono text-xs text-gray-500 dark:text-gray-400">
-                        {row.rowIndex}
-                      </td>
-                      <td className="max-w-[180px] truncate px-3 py-2 text-gray-900 dark:text-white">
-                        {row.email || '—'}
-                      </td>
-                      <td className="px-3 py-2">
-                        <span
-                          className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${
-                            row.isValid
-                              ? 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400'
-                              : 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400'
-                          }`}
-                        >
-                          {row.role ? getPortalUserRoleLabel(row.role) : '—'}
-                        </span>
-                      </td>
-                      <td className="max-w-[150px] truncate px-3 py-2 text-gray-900 dark:text-white">
-                        {formatFullName(row.firstName, row.lastName) || '—'}
-                      </td>
-                      <td className="px-3 py-2">
-                        {row.isValid ? (
-                          <span className="inline-flex items-center gap-1 text-xs font-medium text-green-700 dark:text-green-400">
-                            <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-                            Válido
-                          </span>
-                        ) : (
-                          <span
-                            className="inline-flex items-center gap-1 text-xs font-medium text-red-600 dark:text-red-400"
-                            title={row.errors.join(' · ')}
-                          >
-                            <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
-                            {row.errors[0]}
-                          </span>
+                  {rows.map((row) => {
+                    const rowTone = row.isValid
+                      ? 'bg-white dark:bg-dark-surface-2'
+                      : 'bg-red-50 dark:bg-red-900/10';
+                    const companyRoleNames = row.profileIds
+                      .map((id) => profileNames.get(id))
+                      .filter(Boolean)
+                      .join(', ');
+                    return (
+                      <Fragment key={row.rowIndex}>
+                        <tr className={`${rowTone} ${row.notices.length > 0 ? 'border-b-0' : ''}`}>
+                          <td className="px-3 py-2 font-mono text-xs text-gray-500 dark:text-gray-400">
+                            {row.rowIndex}
+                          </td>
+                          <td className="max-w-[180px] truncate px-3 py-2 text-gray-900 dark:text-white">
+                            {row.email || '—'}
+                          </td>
+                          <td className="px-3 py-2">
+                            <span
+                              className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${
+                                row.isValid
+                                  ? 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400'
+                                  : 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400'
+                              }`}
+                            >
+                              {row.role ? getPortalUserRoleLabel(row.role) : '—'}
+                            </span>
+                          </td>
+                          <td className="max-w-[150px] truncate px-3 py-2 text-gray-900 dark:text-white">
+                            {formatFullName(row.firstName, row.lastName) || '—'}
+                          </td>
+                          <td className="whitespace-nowrap px-3 py-2 text-gray-700 dark:text-gray-300">
+                            {row.statusImportable
+                              ? row.importStatus === 'INACTIVE'
+                                ? 'Inactivo'
+                                : 'Pendiente'
+                              : '—'}
+                          </td>
+                          <td className="max-w-[150px] truncate px-3 py-2 text-gray-700 dark:text-gray-300">
+                            {companyRoleNames || '—'}
+                          </td>
+                          <td className="px-3 py-2">
+                            {row.isValid ? (
+                              <span className="inline-flex items-center gap-1 text-xs font-medium text-green-700 dark:text-green-400">
+                                <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                                Válido
+                              </span>
+                            ) : (
+                              <span
+                                className="inline-flex items-center gap-1 text-xs font-medium text-red-600 dark:text-red-400"
+                                title={row.errors.join(' · ')}
+                              >
+                                <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
+                                {row.errors[0]}
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                        {row.notices.length > 0 && (
+                          <tr className={rowTone}>
+                            <td colSpan={PREVIEW_COLUMNS} className="px-3 pb-2 pt-0">
+                              <ul className="space-y-0.5">
+                                {row.notices.map((notice, index) => (
+                                  <li key={`${index}-${notice}`} className={NOTICE_TEXT_CLASS}>
+                                    <AlertTriangle
+                                      className="mt-0.5 h-3.5 w-3.5 shrink-0"
+                                      aria-hidden="true"
+                                    />
+                                    <span>{notice}</span>
+                                  </li>
+                                ))}
+                              </ul>
+                            </td>
+                          </tr>
                         )}
-                      </td>
-                    </tr>
-                  ))}
+                      </Fragment>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -825,7 +1056,7 @@ export function BulkImportUsersModal({
                 type="button"
                 variant="lime"
                 onClick={() => void handleImport()}
-                disabled={validCount === 0 || isSubmitting}
+                disabled={validCount === 0 || isSubmitting || companyRolesLoading}
               >
                 {isSubmitting
                   ? 'Enviando…'
@@ -890,115 +1121,166 @@ export function BulkImportUsersModal({
                   {outcomeKind === 'partial' ? 'Importación parcial' : 'Usuarios importados'}
                 </p>
                 <p className="text-sm text-gray-600 dark:text-gray-400">
-                  {outcomeKind === 'partial'
-                    ? `Se crearon ${claimResult.summary.succeeded} de ${claimResult.summary.total} usuarios. Revisa los que fallaron y guarda las contraseñas de los creados.`
-                    : `Se crearon ${claimResult.summary.succeeded} usuarios. Guarda las contraseñas temporales ahora; no podrás verlas de nuevo.`}
+                  {credentialsSummary(
+                    outcomeKind === 'partial',
+                    claimResult.summary,
+                    credentialItems.length,
+                    succeededItems.length - credentialItems.length,
+                  )}
                 </p>
               </div>
             </div>
 
-            <PortalAlert
-              variant="warning"
-              title="Entrega única"
-              description="Estas contraseñas solo se muestran una vez. El usuario deberá cambiarlas en el próximo inicio de sesión."
-            />
+            {inactiveItems.length > 0 && (
+              <PortalAlert
+                variant="info"
+                title="Usuarios inactivos"
+                description={inactiveUsersLine(inactiveItems.length)}
+              />
+            )}
 
-            <div>
-              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                <p className="text-xs font-semibold uppercase tracking-wider text-gray-500">
-                  Credenciales temporales ({claimResult.succeeded.length})
+            {inactiveWithWarning.length > 0 && (
+              <ul
+                aria-label="Usuarios inactivos con aviso"
+                className="space-y-1 rounded-2xl border border-amber-200 bg-amber-50/90 p-3 dark:border-amber-900/70 dark:bg-amber-950/25"
+              >
+                {inactiveWithWarning.map((item) => (
+                  <li key={item.email} className="text-sm">
+                    <span className="block break-all text-gray-900 dark:text-white">
+                      {item.email}
+                    </span>
+                    <span className={NOTICE_TEXT_CLASS}>
+                      <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      <span>{item.warning}</span>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            {credentialItems.length > 0 && (
+              <PortalAlert
+                variant="warning"
+                title="Entrega única"
+                description="Estas contraseñas solo se muestran una vez. El usuario deberá cambiarlas en el próximo inicio de sesión."
+              />
+            )}
+
+            {listedItems.length > 0 && (
+              <div>
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs font-semibold uppercase tracking-wider text-gray-500">
+                    Credenciales temporales ({listedItems.length})
+                  </p>
+                  {credentialItems.length > 0 && (
+                    <div className="flex flex-wrap gap-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => void handleCopyAll()}
+                      >
+                        <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                        Copiar todas
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="lime"
+                        size="sm"
+                        onClick={handleDownloadCredentials}
+                      >
+                        <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                        Descargar credenciales
+                      </Button>
+                    </div>
+                  )}
+                </div>
+                <p className="mb-2 text-xs text-gray-500 dark:text-gray-400">
+                  Guárdalo en un lugar seguro. No lo subas al sistema ni lo compartas por canales
+                  inseguros.
                 </p>
-                <div className="flex flex-wrap gap-2">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => void handleCopyAll()}
-                  >
-                    <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                    Copiar todas
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="lime"
-                    size="sm"
-                    onClick={handleDownloadCredentials}
-                  >
-                    <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                    Descargar credenciales
-                  </Button>
+                {copyFeedback === 'ok' && (
+                  <p className="mb-2 text-xs font-medium text-green-700 dark:text-green-400">
+                    Contraseñas copiadas al portapapeles.
+                  </p>
+                )}
+                {copyFeedback === 'error' && (
+                  <p className="mb-2 text-xs font-medium text-red-600 dark:text-red-400">
+                    No se pudo copiar. Usa la descarga o selecciona el texto.
+                  </p>
+                )}
+                <div className="max-h-48 overflow-auto rounded-2xl border border-gray-200 dark:border-dark-border">
+                  <table className="w-full text-left text-sm" aria-label="Credenciales temporales">
+                    <thead className="sticky top-0 bg-gray-50 dark:bg-dark-surface-3">
+                      <tr>
+                        <th className="px-3 py-2 text-xs font-semibold uppercase tracking-wider text-gray-500">
+                          Email
+                        </th>
+                        <th className="px-3 py-2 text-xs font-semibold uppercase tracking-wider text-gray-500">
+                          Rol
+                        </th>
+                        <th className="px-3 py-2 text-xs font-semibold uppercase tracking-wider text-gray-500">
+                          Contraseña temporal
+                        </th>
+                        <th className="px-3 py-2 text-xs font-semibold uppercase tracking-wider text-gray-500">
+                          <span className="sr-only">Acciones</span>
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-gray-100 dark:divide-dark-border">
+                      {listedItems.map((item) => (
+                        <tr key={item.email} className="bg-white dark:bg-dark-surface-2">
+                          <td className="max-w-[200px] px-3 py-2 text-gray-900 dark:text-white">
+                            <span className="block truncate">{item.email}</span>
+                            {item.warning ? (
+                              <span className={`mt-0.5 ${NOTICE_TEXT_CLASS}`}>
+                                <AlertTriangle
+                                  className="mt-0.5 h-3.5 w-3.5 shrink-0"
+                                  aria-hidden="true"
+                                />
+                                <span>{item.warning}</span>
+                              </span>
+                            ) : null}
+                          </td>
+                          <td className="px-3 py-2 text-gray-700 dark:text-gray-300">
+                            {getPortalUserRoleLabel(item.role)}
+                          </td>
+                          <td className="px-3 py-2">
+                            {hasTemporaryPassword(item) ? (
+                              <code className="select-all break-all font-mono text-xs text-gray-900 dark:text-white">
+                                {item.temporaryPassword}
+                              </code>
+                            ) : (
+                              <span className={NOTICE_TEXT_CLASS}>
+                                <AlertTriangle
+                                  className="mt-0.5 h-3.5 w-3.5 shrink-0"
+                                  aria-hidden="true"
+                                />
+                                <span>{PASSWORD_UNAVAILABLE_NOTE}</span>
+                              </span>
+                            )}
+                          </td>
+                          <td className="px-3 py-2">
+                            {hasTemporaryPassword(item) ? (
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                aria-label={`Copiar contraseña de ${item.email}`}
+                                onClick={() => void handleCopyRow(item.temporaryPassword)}
+                              >
+                                <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                                Copiar
+                              </Button>
+                            ) : null}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
               </div>
-              <p className="mb-2 text-xs text-gray-500 dark:text-gray-400">
-                Guárdalo en un lugar seguro. No lo subas al sistema ni lo compartas por canales
-                inseguros.
-              </p>
-              {copyFeedback === 'ok' && (
-                <p className="mb-2 text-xs font-medium text-green-700 dark:text-green-400">
-                  Contraseñas copiadas al portapapeles.
-                </p>
-              )}
-              {copyFeedback === 'error' && (
-                <p className="mb-2 text-xs font-medium text-red-600 dark:text-red-400">
-                  No se pudo copiar. Usa la descarga o selecciona el texto.
-                </p>
-              )}
-              <div className="max-h-48 overflow-auto rounded-2xl border border-gray-200 dark:border-dark-border">
-                <table className="w-full text-left text-sm">
-                  <thead className="sticky top-0 bg-gray-50 dark:bg-dark-surface-3">
-                    <tr>
-                      <th className="px-3 py-2 text-xs font-semibold uppercase tracking-wider text-gray-500">
-                        Email
-                      </th>
-                      <th className="px-3 py-2 text-xs font-semibold uppercase tracking-wider text-gray-500">
-                        Rol
-                      </th>
-                      <th className="px-3 py-2 text-xs font-semibold uppercase tracking-wider text-gray-500">
-                        Contraseña temporal
-                      </th>
-                      <th className="px-3 py-2 text-xs font-semibold uppercase tracking-wider text-gray-500">
-                        <span className="sr-only">Acciones</span>
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-gray-100 dark:divide-dark-border">
-                    {claimResult.succeeded.map((item) => (
-                      <tr key={item.email} className="bg-white dark:bg-dark-surface-2">
-                        <td className="max-w-[160px] truncate px-3 py-2 text-gray-900 dark:text-white">
-                          {item.email}
-                        </td>
-                        <td className="px-3 py-2 text-gray-700 dark:text-gray-300">
-                          {getPortalUserRoleLabel(item.role)}
-                        </td>
-                        <td className="px-3 py-2">
-                          {item.temporaryPassword ? (
-                            <code className="select-all break-all font-mono text-xs text-gray-900 dark:text-white">
-                              {item.temporaryPassword}
-                            </code>
-                          ) : (
-                            <span className="text-xs text-gray-400">—</span>
-                          )}
-                        </td>
-                        <td className="px-3 py-2">
-                          {item.temporaryPassword ? (
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
-                              aria-label={`Copiar contraseña de ${item.email}`}
-                              onClick={() => void handleCopyRow(item.temporaryPassword ?? '')}
-                            >
-                              <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                              Copiar
-                            </Button>
-                          ) : null}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
+            )}
 
             {claimResult.failed.length > 0 && <FailedRowsTable failed={claimResult.failed} />}
 

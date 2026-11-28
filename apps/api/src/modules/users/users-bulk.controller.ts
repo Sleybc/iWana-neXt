@@ -83,6 +83,19 @@ export class UsersBulkController {
               documentType: { type: 'string' },
               documentNumber: { type: 'string' },
               isOperationalResource: { type: 'boolean' },
+              status: {
+                type: 'string',
+                enum: ['PENDING_VERIFICATION', 'INACTIVE'],
+                description: 'Estado inicial de la cuenta. Ausente = PENDING_VERIFICATION.',
+              },
+              accessProfileIds: {
+                type: 'array',
+                items: { type: 'string', format: 'uuid' },
+                maxItems: 20,
+                uniqueItems: true,
+                description:
+                  'Roles de empresa a asignar. Exige rol ADMIN y permiso para asignar roles.',
+              },
             },
           },
         },
@@ -100,7 +113,11 @@ export class UsersBulkController {
   })
   @ApiResponse({ status: 400, description: 'Payload inválido o Idempotency-Key faltante.' })
   @ApiResponse({ status: 401, description: 'Token inválido o expirado.' })
-  @ApiResponse({ status: 403, description: 'Sin permisos de administrador.' })
+  @ApiResponse({
+    status: 403,
+    description:
+      'Sin permisos de administrador o, si hay roles de empresa, sin permiso para asignarlos.',
+  })
   async bulkCreate(
     @Body(new ZodValidationPipe(BulkCreateUsersRequestSchema))
     dto: BulkCreateUsersRequest,
@@ -114,7 +131,7 @@ export class UsersBulkController {
     const ipAddress = req.ip ?? req.socket?.remoteAddress;
     return this.usersService.bulkCreate(
       dto.users,
-      actor.sub,
+      { sub: actor.sub, role: actor.role },
       ipAddress || 'unknown',
       idempotencyKey.trim(),
     );

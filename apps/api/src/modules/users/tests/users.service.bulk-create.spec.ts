@@ -36,6 +36,7 @@ import {
   UserRole,
   type UsersBulkCreateJobPayload,
 } from '@iwana/shared';
+import { AccessControlService } from '../../access-control/access-control.service';
 import { EffectivePermissionsService } from '../../access-control/services/effective-permissions.service';
 import { AuditService } from '../../audit/audit.service';
 import { MailerService } from '../../mailer/mailer.service';
@@ -70,6 +71,8 @@ const TENANTS_REGISTRADOS = new Map<string, { id: string; schemaName: string; sl
 ]);
 
 const ACTOR_ID = 'usr-00000000-0000-4000-a000-000000000099';
+/** Actor del lote: `bulkCreate` recibe el sub y el rol del JWT (spec 2026-11-28 §3.2). */
+const ACTOR = { sub: ACTOR_ID, role: UserRole.ADMIN };
 const IDEMPOTENCY_KEY = 'lote-2026-07-22-001';
 
 type JobState = 'waiting' | 'active' | 'delayed' | 'completed' | 'failed' | 'paused';
@@ -268,6 +271,7 @@ describe('UsersService — flujo asincrono de bulkCreate (Ola E)', () => {
           provide: EffectivePermissionsService,
           useValue: { invalidateUserPermissions: jest.fn().mockResolvedValue(undefined) },
         },
+        { provide: AccessControlService, useValue: { replaceUserProfiles: jest.fn() } },
         {
           provide: MailerService,
           useValue: { sendMail: jest.fn().mockResolvedValue(undefined) },
@@ -295,7 +299,7 @@ describe('UsersService — flujo asincrono de bulkCreate (Ola E)', () => {
   describe('bulkCreate()', () => {
     it('invariante: sin Idempotency-Key el lote no se encola', async () => {
       await expect(
-        TenantContext.run(TENANT_A, () => service.bulkCreate([buildItem()], ACTOR_ID, '10.0.0.1')),
+        TenantContext.run(TENANT_A, () => service.bulkCreate([buildItem()], ACTOR, '10.0.0.1')),
       ).rejects.toThrow(BadRequestException);
 
       expect(queue.add).not.toHaveBeenCalled();
@@ -303,7 +307,7 @@ describe('UsersService — flujo asincrono de bulkCreate (Ola E)', () => {
 
     it('invariante: el payload encolado lleva el tenant explicito (ALS no propaga a BullMQ)', async () => {
       const accepted = await TenantContext.run(TENANT_A, () =>
-        service.bulkCreate([buildItem()], ACTOR_ID, '10.0.0.1', IDEMPOTENCY_KEY),
+        service.bulkCreate([buildItem()], ACTOR, '10.0.0.1', IDEMPOTENCY_KEY),
       );
 
       expect(accepted).toEqual({
@@ -321,10 +325,10 @@ describe('UsersService — flujo asincrono de bulkCreate (Ola E)', () => {
 
     it('invariante: el mismo lote reenviado con la misma clave no duplica el job', async () => {
       const primero = await TenantContext.run(TENANT_A, () =>
-        service.bulkCreate([buildItem()], ACTOR_ID, '10.0.0.1', IDEMPOTENCY_KEY),
+        service.bulkCreate([buildItem()], ACTOR, '10.0.0.1', IDEMPOTENCY_KEY),
       );
       const segundo = await TenantContext.run(TENANT_A, () =>
-        service.bulkCreate([buildItem()], ACTOR_ID, '10.0.0.1', IDEMPOTENCY_KEY),
+        service.bulkCreate([buildItem()], ACTOR, '10.0.0.1', IDEMPOTENCY_KEY),
       );
 
       expect(segundo.jobId).toBe(primero.jobId);
@@ -333,14 +337,14 @@ describe('UsersService — flujo asincrono de bulkCreate (Ola E)', () => {
 
     it('invariante: la misma clave con un lote distinto es conflicto, no un alta silenciosa', async () => {
       await TenantContext.run(TENANT_A, () =>
-        service.bulkCreate([buildItem()], ACTOR_ID, '10.0.0.1', IDEMPOTENCY_KEY),
+        service.bulkCreate([buildItem()], ACTOR, '10.0.0.1', IDEMPOTENCY_KEY),
       );
 
       await expect(
         TenantContext.run(TENANT_A, () =>
           service.bulkCreate(
             [buildItem({ email: 'otro.tecnico@empresa-demo.test' })],
-            ACTOR_ID,
+            ACTOR,
             '10.0.0.1',
             IDEMPOTENCY_KEY,
           ),
@@ -357,12 +361,12 @@ describe('UsersService — flujo asincrono de bulkCreate (Ola E)', () => {
       ['completed' as JobState, 'completed'],
     ])('reintento con job en estado %s reporta %s', async (state, esperado) => {
       const primero = await TenantContext.run(TENANT_A, () =>
-        service.bulkCreate([buildItem()], ACTOR_ID, '10.0.0.1', IDEMPOTENCY_KEY),
+        service.bulkCreate([buildItem()], ACTOR, '10.0.0.1', IDEMPOTENCY_KEY),
       );
       queue.jobs.get(primero.jobId)!.state = state;
 
       const reintento = await TenantContext.run(TENANT_A, () =>
-        service.bulkCreate([buildItem()], ACTOR_ID, '10.0.0.1', IDEMPOTENCY_KEY),
+        service.bulkCreate([buildItem()], ACTOR, '10.0.0.1', IDEMPOTENCY_KEY),
       );
 
       expect(reintento.status).toBe(esperado);
@@ -370,7 +374,7 @@ describe('UsersService — flujo asincrono de bulkCreate (Ola E)', () => {
 
     it('invariante: el rastro de idempotencia esta namespaced por tenant', async () => {
       await TenantContext.run(TENANT_A, () =>
-        service.bulkCreate([buildItem()], ACTOR_ID, '10.0.0.1', IDEMPOTENCY_KEY),
+        service.bulkCreate([buildItem()], ACTOR, '10.0.0.1', IDEMPOTENCY_KEY),
       );
 
       expect([...redis.store.keys()]).toContain(
@@ -382,7 +386,7 @@ describe('UsersService — flujo asincrono de bulkCreate (Ola E)', () => {
       await TenantContext.run(TENANT_A, () =>
         service.bulkCreate(
           [buildItem({ jobTitle: 'Tecnico de campo', isOperationalResource: true })],
-          ACTOR_ID,
+          ACTOR,
           '10.0.0.1',
           IDEMPOTENCY_KEY,
         ),
@@ -408,7 +412,7 @@ describe('UsersService — flujo asincrono de bulkCreate (Ola E)', () => {
               isOperationalResource: false,
             }),
           ],
-          ACTOR_ID,
+          ACTOR,
           '10.0.0.1',
           IDEMPOTENCY_KEY,
         ),
@@ -438,7 +442,7 @@ describe('UsersService — flujo asincrono de bulkCreate (Ola E)', () => {
       } as unknown as typeof TENANT_A;
 
       await TenantContext.run(contextoSinSlug, () =>
-        service.bulkCreate([buildItem()], ACTOR_ID, '10.0.0.1', IDEMPOTENCY_KEY),
+        service.bulkCreate([buildItem()], ACTOR, '10.0.0.1', IDEMPOTENCY_KEY),
       );
 
       const [, payload] = queue.add.mock.calls[0]!;
@@ -447,7 +451,7 @@ describe('UsersService — flujo asincrono de bulkCreate (Ola E)', () => {
 
     it('una IP vacia se registra como desconocida, no como cadena vacia', async () => {
       await TenantContext.run(TENANT_A, () =>
-        service.bulkCreate([buildItem()], ACTOR_ID, '', IDEMPOTENCY_KEY),
+        service.bulkCreate([buildItem()], ACTOR, '', IDEMPOTENCY_KEY),
       );
 
       const [, payload] = queue.add.mock.calls[0]!;
@@ -456,7 +460,7 @@ describe('UsersService — flujo asincrono de bulkCreate (Ola E)', () => {
 
     it('sin IP explicita el payload usa el valor por defecto', async () => {
       await TenantContext.run(TENANT_A, () =>
-        service.bulkCreate([buildItem()], ACTOR_ID, undefined, IDEMPOTENCY_KEY),
+        service.bulkCreate([buildItem()], ACTOR, undefined, IDEMPOTENCY_KEY),
       );
 
       const [, payload] = queue.add.mock.calls[0]!;
@@ -470,7 +474,7 @@ describe('UsersService — flujo asincrono de bulkCreate (Ola E)', () => {
         JSON.stringify({
           fingerprint: await (async () => {
             await TenantContext.run(TENANT_A, () =>
-              service.bulkCreate([buildItem()], ACTOR_ID, '10.0.0.1', 'clave-auxiliar'),
+              service.bulkCreate([buildItem()], ACTOR, '10.0.0.1', 'clave-auxiliar'),
             );
             const guardado = redis.store.get(
               `users:bulk-create:${TENANT_A.tenantId}:clave-auxiliar`,
@@ -482,7 +486,7 @@ describe('UsersService — flujo asincrono de bulkCreate (Ola E)', () => {
       queue.add.mockClear();
 
       const respuesta = await TenantContext.run(TENANT_A, () =>
-        service.bulkCreate([buildItem()], ACTOR_ID, '10.0.0.1', IDEMPOTENCY_KEY),
+        service.bulkCreate([buildItem()], ACTOR, '10.0.0.1', IDEMPOTENCY_KEY),
       );
 
       expect(respuesta.status).toBe('queued');
@@ -491,13 +495,13 @@ describe('UsersService — flujo asincrono de bulkCreate (Ola E)', () => {
 
     it('un rastro que apunta a un job ya desaparecido vuelve a encolar', async () => {
       const primero = await TenantContext.run(TENANT_A, () =>
-        service.bulkCreate([buildItem()], ACTOR_ID, '10.0.0.1', IDEMPOTENCY_KEY),
+        service.bulkCreate([buildItem()], ACTOR, '10.0.0.1', IDEMPOTENCY_KEY),
       );
       queue.jobs.delete(primero.jobId);
       queue.add.mockClear();
 
       const reintento = await TenantContext.run(TENANT_A, () =>
-        service.bulkCreate([buildItem()], ACTOR_ID, '10.0.0.1', IDEMPOTENCY_KEY),
+        service.bulkCreate([buildItem()], ACTOR, '10.0.0.1', IDEMPOTENCY_KEY),
       );
 
       expect(reintento.jobId).toBe(primero.jobId);

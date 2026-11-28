@@ -119,9 +119,27 @@ jest.mock('./EditUserModal', () => ({
     ) : null,
 }));
 
+const mockBulkImportProps = jest.fn();
 jest.mock('./BulkImportUsersModal', () => ({
-  BulkImportUsersModal: () => null,
+  BulkImportUsersModal: (props: unknown) => {
+    mockBulkImportProps(props);
+    return null;
+  },
 }));
+
+/** Sin valor devuelve el contexto sin proveedor (el comportamiento que el resto asume). */
+const mockUsePermissions = jest.fn();
+jest.mock('@/components/access-control/permissions-context', () => {
+  const actual = jest.requireActual<
+    typeof import('@/components/access-control/permissions-context')
+  >('@/components/access-control/permissions-context');
+  return {
+    ...actual,
+    usePermissions: () =>
+      (mockUsePermissions() as ReturnType<typeof actual.usePermissions> | undefined) ??
+      actual.STATIC_FALLBACK_PERMISSIONS_CONTEXT,
+  };
+});
 
 jest.mock('./DeleteUserDialog', () => ({
   DeleteUserDialog: () => null,
@@ -184,6 +202,8 @@ describe('UsersClient Ola B1', () => {
     listPermissionsMock.mockReset().mockResolvedValue({ version: 1, permissions: [] });
     listProfilesMock.mockReset().mockResolvedValue([]);
     getEffectivePermissionsMock.mockReset().mockResolvedValue({ profileSources: [] });
+    mockBulkImportProps.mockReset();
+    mockUsePermissions.mockReset();
     useAuthMock.mockReturnValue({
       user: { id: 'admin-1', role: UserRole.ADMIN },
     });
@@ -541,6 +561,66 @@ describe('UsersClient Ola B1', () => {
       ).toBeInTheDocument();
       expect(triggerBlobDownloadMock).not.toHaveBeenCalled();
       expect(screen.getByRole('button', { name: 'Exportar' })).toBeEnabled();
+    });
+  });
+  describe('Importar: roles de empresa', () => {
+    const PERFIL = { id: 'p1', name: 'Técnico', baseRoleConstraint: UserRole.TECHNICIAN };
+
+    function permisos(status: 'loading' | 'ready' | 'degraded', permitidos: boolean) {
+      mockUsePermissions.mockReturnValue({
+        status,
+        effectivePermissions: new Set(),
+        hasPermission: () => permitidos,
+        hasAnyPermission: () => permitidos,
+        retry: () => undefined,
+      });
+    }
+
+    function ultimasProps() {
+      return mockBulkImportProps.mock.lastCall?.[0] as {
+        availableProfiles: unknown[];
+        companyRolesAccess: string;
+      };
+    }
+
+    it('un fallo del catálogo de permisos no oculta los roles de empresa', async () => {
+      permisos('ready', true);
+      listPermissionsMock.mockRejectedValue(new Error('catálogo caído'));
+      listProfilesMock.mockResolvedValue([PERFIL]);
+
+      render(<UsersClient />);
+
+      await waitFor(() => expect(ultimasProps().companyRolesAccess).toBe('assign'));
+      expect(ultimasProps().availableProfiles).toEqual([PERFIL]);
+    });
+
+    it('mientras cargan los roles de empresa la importación espera', async () => {
+      permisos('ready', true);
+      listProfilesMock.mockReturnValue(new Promise(() => undefined));
+
+      render(<UsersClient />);
+      await waitFor(() => expect(listMock).toHaveBeenCalled());
+
+      expect(ultimasProps().companyRolesAccess).toBe('loading');
+    });
+
+    it('si los roles de empresa no cargan, la importación no los ofrece', async () => {
+      permisos('ready', true);
+      listProfilesMock.mockRejectedValue(new Error('roles caídos'));
+
+      render(<UsersClient />);
+
+      await waitFor(() => expect(ultimasProps().companyRolesAccess).toBe('unavailable'));
+    });
+
+    it('mientras cargan los permisos no concluye que falte el permiso', async () => {
+      permisos('loading', false);
+      listProfilesMock.mockResolvedValue([PERFIL]);
+
+      render(<UsersClient />);
+      await waitFor(() => expect(listProfilesMock).toHaveBeenCalled());
+
+      expect(ultimasProps().companyRolesAccess).toBe('loading');
     });
   });
 });

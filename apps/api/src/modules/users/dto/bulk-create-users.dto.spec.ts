@@ -10,7 +10,7 @@
  */
 
 import { DocumentType, PlatformRole, UserRole } from '@iwana/shared';
-import { BulkCreateUsersRequestSchema } from './bulk-create-users.dto';
+import { BulkCreateUserItemSchema, BulkCreateUsersRequestSchema } from './bulk-create-users.dto';
 
 function loteCon(users: unknown[]): unknown {
   return { users };
@@ -131,5 +131,50 @@ describe('BulkCreateUsersRequestSchema', () => {
     it('rechaza el payload sin la clave users', () => {
       expect(BulkCreateUsersRequestSchema.safeParse({}).success).toBe(false);
     });
+  });
+});
+
+describe('BulkCreateUserItemSchema — estado, roles de empresa y despacho', () => {
+  const base = { email: 'a@b.test', role: 'TECHNICIAN' };
+  const id1 = '11111111-1111-4111-8111-111111111111';
+
+  it('acepta INACTIVE y PENDING_VERIFICATION', () => {
+    expect(BulkCreateUserItemSchema.safeParse({ ...base, status: 'INACTIVE' }).success).toBe(true);
+    expect(
+      BulkCreateUserItemSchema.safeParse({ ...base, status: 'PENDING_VERIFICATION' }).success,
+    ).toBe(true);
+  });
+
+  it.each(['ACTIVE', 'SUSPENDED'])('rechaza el estado %s', (status) => {
+    expect(BulkCreateUserItemSchema.safeParse({ ...base, status }).success).toBe(false);
+  });
+
+  it('acepta hasta 20 roles de empresa uuid sin repetir', () => {
+    expect(BulkCreateUserItemSchema.safeParse({ ...base, accessProfileIds: [id1] }).success).toBe(
+      true,
+    );
+    const twenty = Array.from(
+      { length: 20 },
+      (_, i) => `11111111-1111-4111-8111-${String(i).padStart(12, '0')}`,
+    );
+    expect(BulkCreateUserItemSchema.safeParse({ ...base, accessProfileIds: twenty }).success).toBe(
+      true,
+    );
+  });
+
+  it('rechaza roles repetidos, no uuid o más de 20', () => {
+    expect(
+      BulkCreateUserItemSchema.safeParse({ ...base, accessProfileIds: [id1, id1] }).success,
+    ).toBe(false);
+    expect(BulkCreateUserItemSchema.safeParse({ ...base, accessProfileIds: ['x'] }).success).toBe(
+      false,
+    );
+    const many = Array.from(
+      { length: 21 },
+      (_, i) => `11111111-1111-4111-8111-${String(i).padStart(12, '0')}`,
+    );
+    expect(BulkCreateUserItemSchema.safeParse({ ...base, accessProfileIds: many }).success).toBe(
+      false,
+    );
   });
 });

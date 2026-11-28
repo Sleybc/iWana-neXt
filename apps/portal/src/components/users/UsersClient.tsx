@@ -15,6 +15,7 @@ import { PageHeader } from '@/components/layout/PageHeader';
 import { UsersTable } from './UsersTable';
 import { CreateUserModal } from './CreateUserModal';
 import { BulkImportUsersModal } from './BulkImportUsersModal';
+import { resolveCompanyRolesAccess, type CompanyRolesLoadStatus } from './users-import-rules';
 import { readActiveBulkJobId } from './bulk-import-job-storage';
 import { buildUsersExportCsv, buildUsersExportFilename } from './users-export';
 import { EditUserModal } from './EditUserModal';
@@ -37,7 +38,8 @@ import { ensureIdempotencyKey } from '@/lib/idempotency-key';
 import { listPageWindow, normalizeListMeta } from '@/lib/list-meta';
 import { useTableQueryState } from '@/lib/use-table-query-state';
 import { useAuth } from '@/components/auth/AuthProvider';
-import { isPlatformOnlyRole, UserRole } from '@iwana/shared';
+import { usePermissions } from '@/components/access-control/permissions-context';
+import { AccessPermissionKey, isPlatformOnlyRole, UserRole } from '@iwana/shared';
 import { PortalAlert, PortalPanel, PortalSuccessAlert } from '@/components/shared/portal-ui';
 
 const PARTIAL_CREATE_PROFILES_ERROR =
@@ -68,6 +70,7 @@ export function UsersClient() {
   // estrechar `user` en el JSX de abajo. Sin ella, `user?.id` vuelve a ser
   // `string | undefined` y rompe `exactOptionalPropertyTypes`.
   const isAdmin = user !== null && (user.role === UserRole.ADMIN || isPlatformOnlyRole(user.role));
+  const { hasPermission, status: permissionsStatus } = usePermissions();
 
   const [users, setUsers] = useState<InternalUser[]>([]);
   const [meta, setMeta] = useState<UsersPaginationMeta | null>(null);
@@ -106,6 +109,20 @@ export function UsersClient() {
   } | null>(null);
   const [accessCatalog, setAccessCatalog] = useState<AccessPermissionsCatalog | null>(null);
   const [availableProfiles, setAvailableProfiles] = useState<AccessProfileView[]>([]);
+  /**
+   * Roles de empresa para la importación: se cargan aparte del catálogo de permisos para
+   * que un fallo del catálogo no los oculte (spec 2026-11-28 §2.3).
+   */
+  const [importProfiles, setImportProfiles] = useState<AccessProfileView[]>([]);
+  const [importProfilesStatus, setImportProfilesStatus] =
+    useState<CompanyRolesLoadStatus>('loading');
+  // §2.3: importar roles de empresa exige verlos y asignarlos, con permisos y roles ya cargados.
+  const companyRolesAccess = resolveCompanyRolesAccess({
+    permissionsStatus,
+    canRead: hasPermission(AccessPermissionKey.ACCESS_PROFILES_READ),
+    canAssign: hasPermission(AccessPermissionKey.ACCESS_ASSIGNMENTS_MANAGE),
+    profilesStatus: importProfilesStatus,
+  });
   const [selectedUserCompanyRoleIds, setSelectedUserCompanyRoleIds] = useState<string[]>([]);
 
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -197,7 +214,21 @@ export function UsersClient() {
 
     let mounted = true;
 
-    Promise.all([accessControlApi.listPermissions(), accessControlApi.listProfiles()])
+    // Una sola petición de roles: la importación la usa aunque falle el catálogo.
+    const profilesRequest = accessControlApi.listProfiles();
+    setImportProfilesStatus('loading');
+    void profilesRequest.then(
+      (profilesResponse) => {
+        if (!mounted) return;
+        setImportProfiles(profilesResponse);
+        setImportProfilesStatus('ready');
+      },
+      () => {
+        if (mounted) setImportProfilesStatus('error');
+      },
+    );
+
+    Promise.all([accessControlApi.listPermissions(), profilesRequest])
       .then(([catalogResponse, profilesResponse]) => {
         if (!mounted) {
           return;
@@ -726,6 +757,8 @@ export function UsersClient() {
         onSuccess={() => {
           void loadUsers(requestParams);
         }}
+        availableProfiles={importProfiles}
+        companyRolesAccess={companyRolesAccess}
       />
 
       {/* Modal de contraseña temporal tras reset desde la tabla */}

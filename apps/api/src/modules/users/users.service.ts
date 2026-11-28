@@ -24,6 +24,7 @@ import {
   TenantContext,
 } from '@iwana/db';
 import {
+  AccessPermissionKey,
   AuditAction,
   DocumentType,
   isPlatformOnlyRole,
@@ -37,10 +38,12 @@ import {
   type UsersBulkCreateAcceptedResponse,
   type UsersBulkCreateFailedItem,
   type UsersBulkCreateJobPayload,
+  type UsersBulkCreateJobUserItem,
   type UsersBulkCreateSucceededItem,
   type UsersBulkJobResultResponse,
   type UsersBulkJobStatusResponse,
 } from '@iwana/shared';
+import { AccessControlService } from '../access-control/access-control.service';
 import { EffectivePermissionsService } from '../access-control/services/effective-permissions.service';
 import { resolvePortalUrl } from '../../common/portal-url';
 import { AuditService } from '../audit/audit.service';
@@ -131,6 +134,12 @@ interface BulkResultStore {
   credentialsClaimed: boolean;
 }
 
+/** Opciones internas de alta; el alta individual (POST /users) no las expone. */
+export interface CreateUserOptions {
+  /** Solo la creación masiva la usa (spec 2026-11-28 §2.2). */
+  initialStatus?: UserStatus.PENDING_VERIFICATION | UserStatus.INACTIVE;
+}
+
 export interface SearchIndexUserRecord {
   id: string;
   email: string;
@@ -185,6 +194,9 @@ export class UsersService {
     @Inject(REDIS_CLIENT) private readonly redis: Redis,
     @InjectQueue(USERS_BULK_CREATE_QUEUE)
     private readonly usersBulkCreateQueue: Queue<UsersBulkCreateJobPayload>,
+    // Spec 2026-11-28 §3.3: la creación masiva asigna roles de empresa con el mismo
+    // servicio y las mismas validaciones que la pantalla de edición.
+    private readonly accessControlService: AccessControlService,
   ) {}
 
   private assertCanReadUser(id: string, actorUserId: string, actorRole: string): void {
@@ -300,16 +312,24 @@ export class UsersService {
     passwordHash: string;
     tenantId: string;
     isOperationalResource: boolean;
+    initialStatus: UserStatus;
   }): Omit<User, 'id' | 'createdAt' | 'updatedAt' | 'deletedAt'> {
-    const { dto, normalizedEmail, emailHash, passwordHash, tenantId, isOperationalResource } =
-      params;
+    const {
+      dto,
+      normalizedEmail,
+      emailHash,
+      passwordHash,
+      tenantId,
+      isOperationalResource,
+      initialStatus,
+    } = params;
 
     return {
       email: normalizedEmail,
       emailHash,
       passwordHash,
       role: dto.role,
-      status: UserStatus.PENDING_VERIFICATION,
+      status: initialStatus,
       tenantId,
       mfaEnabled: false,
       mfaSecret: null,
@@ -745,14 +765,19 @@ export class UsersService {
    * - Lanza ConflictException si ya existe un usuario con ese email en el tenant.
    * - Idempotente por Idempotency-Key (Redis): mismo key + mismo payload no duplica;
    *   el password temporal solo se devuelve en la primera respuesta (no se cachea).
+   * - `options.initialStatus` (solo creación masiva, spec 2026-11-28 §2.2): con
+   *   `INACTIVE` la cuenta nace inactiva, fuera del despacho salvo que el DTO lo
+   *   pida, y sin contraseña temporal en la respuesta (§2.6).
    */
   async create(
     dto: CreateUserDto,
     actorUserId: string,
     ipAddress: string = 'unknown',
     idempotencyKey?: string,
+    options: CreateUserOptions = {},
   ): Promise<UserResponseDto & { temporaryPassword?: string }> {
     const { schemaName, tenantId } = TenantContext.getOrThrow();
+    const initialStatus = options.initialStatus ?? UserStatus.PENDING_VERIFICATION;
 
     // Frontera de roles: ningun rol de plataforma puede entrar por aqui (H-01).
     this.assertTenantAssignableRole(dto.role);
@@ -769,6 +794,9 @@ export class UsersService {
       mfaRequired: dto.mfaRequired ?? null,
       isOperationalResource: dto.isOperationalResource ?? null,
       hasPassword: Boolean(dto.password),
+      // Solo cuando no es el estado de siempre: así la huella de un alta normal no cambia y
+      // un reintento que cruce el despliegue sigue reconociendo su clave.
+      ...(initialStatus === UserStatus.INACTIVE ? { initialStatus } : {}),
     });
 
     let cacheKey: string | null = null;
@@ -810,7 +838,12 @@ export class UsersService {
 
       let user: User;
       const isOperationalResource =
-        dto.isOperationalResource ?? this.getDefaultOperationalResource(dto.role);
+        dto.isOperationalResource ??
+        // Spec 2026-11-28 §2.2: una cuenta inactiva no entra al despacho salvo que la fila lo pida,
+        // igual que la importación de UISP (users-migration-provisioning.adapter.ts).
+        (initialStatus === UserStatus.INACTIVE
+          ? false
+          : this.getDefaultOperationalResource(dto.role));
 
       // Fuente unica del estado inicial — comun a alta nueva y a resurreccion (H-04).
       const initialState = this.buildInitialUserState({
@@ -820,6 +853,7 @@ export class UsersService {
         passwordHash,
         tenantId,
         isOperationalResource,
+        initialStatus,
       });
 
       if (existing?.deletedAt) {
@@ -873,7 +907,11 @@ export class UsersService {
         this.searchQueueService.enqueueUserUpsert(user.tenantId, user.id),
         'cola de busqueda upsert usuario',
       );
-      return temporaryPassword ? { ...dto_result, temporaryPassword } : dto_result;
+      // Spec 2026-11-28 §2.6: una cuenta inactiva no expone contraseña; se activa con
+      // «Restablecer contraseña».
+      return temporaryPassword && initialStatus !== UserStatus.INACTIVE
+        ? { ...dto_result, temporaryPassword }
+        : dto_result;
     });
   }
 
@@ -886,12 +924,31 @@ export class UsersService {
    */
   async bulkCreate(
     users: BulkCreateUserItem[],
-    actorUserId: string,
+    actor: { sub: string; role: string },
     ipAddress: string = 'unknown',
     idempotencyKey?: string,
   ): Promise<UsersBulkCreateAcceptedResponse> {
+    const actorUserId = actor.sub;
     if (!idempotencyKey?.trim()) {
       throw new BadRequestException('El header Idempotency-Key es obligatorio.');
+    }
+
+    // Spec 2026-11-28 §3.2: asignar roles de empresa exige lo mismo que
+    // PUT /access-control/users/:userId/profiles (rol ADMIN del tenant y
+    // ACCESS_ASSIGNMENTS_MANAGE). Se decide antes de encolar nada; sin filas
+    // con roles no se consultan permisos.
+    if (users.some((u) => (u.accessProfileIds?.length ?? 0) > 0)) {
+      const permitido =
+        actor.role === UserRole.ADMIN &&
+        (await this.effectivePermissionsService.getEffectivePermissionsForUser(actor.sub)).includes(
+          AccessPermissionKey.ACCESS_ASSIGNMENTS_MANAGE,
+        );
+      if (!permitido) {
+        throw new ForbiddenException({
+          code: 'FORBIDDEN',
+          message: 'No tienes autorización para asignar roles de empresa.',
+        });
+      }
     }
 
     const { schemaName, tenantId, tenantSlug } = TenantContext.getOrThrow();
@@ -907,6 +964,12 @@ export class UsersService {
         documentType: u.documentType ?? null,
         documentNumber: u.documentNumber ?? null,
         isOperationalResource: u.isOperationalResource ?? null,
+        // Los campos de spec 2026-11-28 solo entran cuando vienen: un lote que no
+        // los trae conserva la huella previa y su reintento no choca tras un despliegue.
+        ...(u.status !== undefined ? { status: u.status } : {}),
+        ...(u.accessProfileIds !== undefined
+          ? { accessProfileIds: [...u.accessProfileIds].sort() }
+          : {}),
       })),
     });
 
@@ -946,6 +1009,8 @@ export class UsersService {
         if (u.isOperationalResource !== undefined) {
           item.isOperationalResource = u.isOperationalResource;
         }
+        if (u.status !== undefined) item.status = u.status;
+        if (u.accessProfileIds !== undefined) item.accessProfileIds = [...u.accessProfileIds];
         return item;
       }),
     };
@@ -1113,6 +1178,10 @@ export class UsersService {
               dto.isOperationalResource = item.isOperationalResource;
             }
 
+            // Spec 2026-11-28 §2.2: la fila puede nacer inactiva; ausente = pendiente.
+            const initialStatus =
+              item.status === 'INACTIVE' ? UserStatus.INACTIVE : UserStatus.PENDING_VERIFICATION;
+
             const result = await this.create(
               dto,
               payload.actorUserId,
@@ -1121,16 +1190,35 @@ export class UsersService {
               // duplicadas las filas que el intento anterior si creo — y sus
               // contrasenas temporales quedaban irrecuperables.
               this.buildBulkRowIdempotencyKey(payload.idempotencyKey, rowIndex),
+              { initialStatus },
             );
+
+            // §3.3: en un replay `create` devuelve el usuario ya creado (con su id) y la
+            // asignacion se repite; replaceUserProfiles reemplaza el conjunto, no duplica.
+            const warning = await this.assignBulkRowProfiles(
+              result.id,
+              item,
+              payload,
+              jobId,
+              rowIndex,
+            );
+
+            // §2.6: una cuenta inactiva nunca expone contrasena, tampoco la de un intento
+            // previo. En un replay idempotente `create` no reemite contrasena: se arrastra
+            // la del intento previo.
+            const temporaryPassword =
+              initialStatus === UserStatus.INACTIVE
+                ? undefined
+                : (result.temporaryPassword ?? passwordsPrevias.get(item.email) ?? '');
 
             succeeded.push({
               email: item.email,
               firstName: item.firstName ?? null,
               lastName: item.lastName ?? null,
               role: item.role,
-              // En un replay idempotente `create` no reemite contrasena: se
-              // arrastra la del intento previo.
-              temporaryPassword: result.temporaryPassword ?? passwordsPrevias.get(item.email) ?? '',
+              status: initialStatus === UserStatus.INACTIVE ? 'INACTIVE' : 'PENDING_VERIFICATION',
+              ...(temporaryPassword !== undefined ? { temporaryPassword } : {}),
+              ...(warning ? { warning } : {}),
               createdAt:
                 result.createdAt instanceof Date
                   ? result.createdAt.toISOString()
@@ -2080,6 +2168,61 @@ export class UsersService {
   /** Clave de idempotencia por fila del lote (D-2). Estable entre reintentos. */
   private buildBulkRowIdempotencyKey(batchKey: string, rowIndex: number): string {
     return `bulk:${batchKey}:${rowIndex}`;
+  }
+
+  /**
+   * Spec 2026-11-28 §3.3: asigna los roles de empresa de una fila ya creada, en nombre
+   * de quien importa, para que apliquen las validaciones y la auditoria de
+   * AccessControlService. Un fallo no deshace el alta: la fila queda con aviso.
+   * replaceUserProfiles reemplaza el conjunto, asi que un reintento del job no duplica.
+   */
+  private async assignBulkRowProfiles(
+    userId: string,
+    item: UsersBulkCreateJobUserItem,
+    payload: UsersBulkCreateJobPayload,
+    jobId: string,
+    rowIndex: number,
+  ): Promise<string | undefined> {
+    if (!item.accessProfileIds?.length) return undefined;
+    try {
+      await this.accessControlService.replaceUserProfiles(
+        userId,
+        { profileIds: item.accessProfileIds },
+        { userId: payload.actorUserId, ipAddress: payload.ipAddress },
+      );
+      return undefined;
+    } catch (error: unknown) {
+      // Sin PII: job y numero de fila para rastrear el fallo, nunca email ni nombres.
+      this.logger.warn(
+        `Roles de empresa no asignados en lote job=${jobId} fila=${rowIndex}: ${summarizeErrorForLog(error)}`,
+      );
+      return this.describeBulkProfilesFailure(error);
+    }
+  }
+
+  /**
+   * Aviso de la fila cuando sus roles de empresa no se asignaron.
+   *
+   * Solo se afirma que "alguno ya no existe o no corresponde a su rol" cuando
+   * replaceUserProfiles lo dice de verdad: NotFoundException (perfil inexistente o
+   * inactivo) o PROFILE_ROLE_INCOMPATIBLE (choque con baseRoleConstraint). Cualquier
+   * otra causa —base de datos, gobernanza, rol de plataforma— recibe un aviso neutro.
+   */
+  private describeBulkProfilesFailure(error: unknown): string {
+    if (error instanceof NotFoundException || this.isProfileRoleIncompatible(error)) {
+      return 'Creado sin sus roles de empresa: alguno ya no existe o no corresponde a su rol.';
+    }
+    return 'Creado sin sus roles de empresa: no se pudieron asignar; asígnalos al editar el usuario.';
+  }
+
+  private isProfileRoleIncompatible(error: unknown): boolean {
+    if (!(error instanceof BadRequestException)) return false;
+    const response = error.getResponse();
+    return (
+      typeof response === 'object' &&
+      response !== null &&
+      (response as { code?: unknown }).code === 'PROFILE_ROLE_INCOMPATIBLE'
+    );
   }
 
   /**

@@ -15,6 +15,7 @@ import { ConfigService } from '@nestjs/config';
 import { DataSource } from 'typeorm';
 import { TenantContext, User } from '@iwana/db';
 import { DocumentType, USERS_BULK_CREATE_QUEUE, UserRole, UserStatus } from '@iwana/shared';
+import { AccessControlService } from '../../access-control/access-control.service';
 import { EffectivePermissionsService } from '../../access-control/services/effective-permissions.service';
 import { AuditService } from '../../audit/audit.service';
 import { MailerService } from '../../mailer/mailer.service';
@@ -117,6 +118,7 @@ describe('UsersService — campos de perfil en update() y updateMe()', () => {
           provide: EffectivePermissionsService,
           useValue: { invalidateUserPermissions: jest.fn().mockResolvedValue(undefined) },
         },
+        { provide: AccessControlService, useValue: { replaceUserProfiles: jest.fn() } },
         {
           provide: MailerService,
           useValue: { sendMail: jest.fn().mockResolvedValue(undefined) },

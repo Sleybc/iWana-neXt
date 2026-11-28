@@ -1,0 +1,149 @@
+import { UserRole } from '@iwana/shared';
+import type { AccessProfileView } from '@/lib/api-client';
+import {
+  resolveCompanyRolesAccess,
+  resolveImportCompanyRoles,
+  resolveImportOperationalResource,
+  resolveImportStatus,
+} from './users-import-rules';
+
+const profile = (p: Partial<AccessProfileView>): AccessProfileView =>
+  ({
+    id: 'p1',
+    name: 'Técnico',
+    baseRoleConstraint: UserRole.TECHNICIAN,
+    isActive: true,
+    ...p,
+  }) as AccessProfileView;
+
+describe('resolveImportStatus', () => {
+  it.each([
+    ['Inactivo', { status: 'INACTIVE' }],
+    ['INACTIVE', { status: 'INACTIVE' }],
+    ['Pendiente de verificación', {}],
+    ['', {}],
+  ])('%s', (value, expected) => {
+    expect(resolveImportStatus(value)).toEqual(expected);
+  });
+
+  it('«Activo» se crea pendiente con aviso', () => {
+    expect(resolveImportStatus('Activo')).toEqual({
+      notice: 'Se crea pendiente: la persona debe crear su contraseña para activarse.',
+    });
+  });
+
+  it('«Suspendido» es error', () => {
+    expect(resolveImportStatus('Suspendido')).toEqual({
+      error: 'Estado no importable: "Suspendido"',
+    });
+  });
+});
+
+describe('resolveImportOperationalResource', () => {
+  it.each([
+    ['Sí', { value: true }],
+    ['si', { value: true }],
+    ['true', { value: true }],
+    ['1', { value: true }],
+    ['No', { value: false }],
+    ['false', { value: false }],
+    ['0', { value: false }],
+    ['', {}],
+  ])('%s', (value, expected) => {
+    expect(resolveImportOperationalResource(value)).toEqual(expected);
+  });
+
+  it('otro valor es error', () => {
+    expect(resolveImportOperationalResource('Tal vez')).toEqual({
+      error: 'Disponible para despacho: use Sí o No',
+    });
+  });
+});
+
+describe('resolveImportCompanyRoles', () => {
+  const profiles = [
+    profile({ id: 'p1', name: 'Técnico' }),
+    profile({ id: 'p2', name: 'Bodega', baseRoleConstraint: UserRole.ADMIN }),
+    profile({ id: 'p3', name: 'Viejo', isActive: false }),
+    profile({ id: 'p4', name: 'Doble' }),
+    profile({ id: 'p5', name: 'doble' }),
+  ];
+
+  it('traduce por nombre sin tildes ni mayúsculas y quita repetidos', () => {
+    expect(
+      resolveImportCompanyRoles(' tecnico ; Técnico ;', UserRole.TECHNICIAN, profiles),
+    ).toEqual({
+      profileIds: ['p1'],
+      warnings: [],
+    });
+  });
+
+  it('avisa los que no existen, son incompatibles, inactivos o ambiguos', () => {
+    expect(
+      resolveImportCompanyRoles('Nada; Bodega; Viejo; Doble', UserRole.TECHNICIAN, profiles),
+    ).toEqual({
+      profileIds: [],
+      warnings: [
+        '«Nada» no existe en esta empresa',
+        '«Bodega» no es para el rol Técnico de campo',
+        '«Viejo» no existe en esta empresa',
+        '«Doble» coincide con más de un rol de empresa',
+      ],
+    });
+  });
+
+  it('un rol sin rol base no es compatible: el API exige el mismo rol base', () => {
+    expect(
+      resolveImportCompanyRoles('Libre; Técnico', UserRole.TECHNICIAN, [
+        ...profiles,
+        profile({ id: 'p6', name: 'Libre', baseRoleConstraint: null }),
+      ]),
+    ).toEqual({
+      profileIds: ['p1'],
+      warnings: ['«Libre» no es para el rol Técnico de campo'],
+    });
+  });
+
+  it('vacío no asigna nada', () => {
+    expect(resolveImportCompanyRoles('', UserRole.TECHNICIAN, profiles)).toEqual({
+      profileIds: [],
+      warnings: [],
+    });
+  });
+});
+
+describe('resolveCompanyRolesAccess', () => {
+  const base = {
+    permissionsStatus: 'ready',
+    canRead: true,
+    canAssign: true,
+    profilesStatus: 'ready',
+  } as const;
+
+  it('con permisos y roles cargados asigna', () => {
+    expect(resolveCompanyRolesAccess(base)).toBe('assign');
+  });
+
+  it('mientras cargan los permisos o los roles, espera', () => {
+    expect(
+      resolveCompanyRolesAccess({ ...base, permissionsStatus: 'loading', canRead: false }),
+    ).toBe('loading');
+    expect(resolveCompanyRolesAccess({ ...base, profilesStatus: 'loading' })).toBe('loading');
+  });
+
+  it('si fallan los permisos o los roles, no están disponibles', () => {
+    expect(
+      resolveCompanyRolesAccess({ ...base, permissionsStatus: 'degraded', canRead: false }),
+    ).toBe('unavailable');
+    expect(resolveCompanyRolesAccess({ ...base, profilesStatus: 'error' })).toBe('unavailable');
+  });
+
+  it('sin permiso, el permiso manda aunque los roles no hayan cargado', () => {
+    expect(resolveCompanyRolesAccess({ ...base, canRead: false, profilesStatus: 'loading' })).toBe(
+      'no-read',
+    );
+    expect(resolveCompanyRolesAccess({ ...base, canAssign: false, profilesStatus: 'error' })).toBe(
+      'no-assign',
+    );
+  });
+});

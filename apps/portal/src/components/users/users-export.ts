@@ -19,6 +19,9 @@ export const USERS_EXPORT_IMPORTABLE_HEADERS = {
   documentType: 'Tipo de documento',
   documentNumber: 'Número de documento',
   role: 'Rol',
+  companyRoles: 'Roles de empresa',
+  status: 'Estado',
+  isOperationalResource: 'Disponible para despacho operativo',
 } as const;
 
 const H = USERS_EXPORT_IMPORTABLE_HEADERS;
@@ -26,8 +29,9 @@ const H = USERS_EXPORT_IMPORTABLE_HEADERS;
 /**
  * Archivo de exportación del directorio de usuarios: una fila por usuario con
  * todos sus datos, en el vocabulario que ve el administrador. La importación
- * masiva lo acepta tal cual y toma las columnas de `USERS_EXPORT_IMPORTABLE_HEADERS`;
- * estado, roles de empresa y fechas no se importan.
+ * masiva lo acepta tal cual y toma las columnas de `USERS_EXPORT_IMPORTABLE_HEADERS`,
+ * incluidos estado, roles de empresa y disponibilidad para despacho; las fechas
+ * y el resto de columnas no se importan.
  */
 const COLUMNS: ReadonlyArray<{
   header: string;
@@ -44,16 +48,16 @@ const COLUMNS: ReadonlyArray<{
   },
   { header: H.documentNumber, value: (u) => u.documentNumber ?? '' },
   { header: H.role, value: (u) => getPortalUserRoleLabel(u.role) },
-  { header: 'Roles de empresa', value: (u) => u.companyRoles.join('; ') },
+  { header: H.companyRoles, value: (u) => u.companyRoles.join('; ') },
   {
-    header: 'Estado',
+    header: H.status,
     value: (u) => PORTAL_USER_STATUS_LABELS[u.status as UserStatus] ?? u.status,
   },
   {
     header: 'Administrador principal',
     value: (u) => (u.isPrincipalAdmin === undefined ? '' : yesNo(u.isPrincipalAdmin)),
   },
-  { header: 'Disponible para despacho operativo', value: (u) => yesNo(u.isOperationalResource) },
+  { header: H.isOperationalResource, value: (u) => yesNo(u.isOperationalResource) },
   { header: 'Verificación en dos pasos activa', value: (u) => yesNo(u.mfaEnabled) },
   { header: 'Verificación en dos pasos obligatoria', value: (u) => yesNo(u.mfaRequired) },
   { header: 'Correo verificado', value: (u) => yesNo(u.emailVerified) },

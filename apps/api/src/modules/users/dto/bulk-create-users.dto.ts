@@ -26,6 +26,16 @@ export const BulkCreateUserItemSchema = z
     documentType: z.nativeEnum(DocumentType).optional(),
     documentNumber: z.string().max(USER_FIELD_MAX.documentNumber).optional(),
     isOperationalResource: z.boolean().optional(),
+    // Spec 2026-11-28 §2.2: el archivo puede dejar la cuenta inactiva, nunca activarla.
+    status: z.enum(['PENDING_VERIFICATION', 'INACTIVE']).optional(),
+    // Spec 2026-11-28 §2.3: ids ya traducidos por el portal; el job no resuelve nombres.
+    accessProfileIds: z
+      .array(z.string().uuid('Rol de empresa inválido'))
+      .max(20, 'Máximo 20 roles de empresa por usuario')
+      .refine((ids) => new Set(ids).size === ids.length, {
+        message: 'Roles de empresa repetidos',
+      })
+      .optional(),
   })
   .strict();
 
@@ -46,7 +56,12 @@ export interface BulkCreateUsersSucceededItem {
   firstName: string | null;
   lastName: string | null;
   role: UserRole;
-  temporaryPassword: string;
+  /** Estado con que nació la cuenta. */
+  status: 'PENDING_VERIFICATION' | 'INACTIVE';
+  /** Aviso sin PII cuando la cuenta se creó pero no se pudieron asignar sus roles de empresa. */
+  warning?: string;
+  /** Ausente en las filas creadas inactivas (spec 2026-11-28 §2.6). */
+  temporaryPassword?: string;
   createdAt: string;
 }
 

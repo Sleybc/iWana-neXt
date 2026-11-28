@@ -51,8 +51,30 @@ describe('parseUsersImportCsv', () => {
           jobTitle: 'Técnica',
           documentType: 'Cédula de ciudadanía',
           documentNumber: '000000001',
+          status: 'Activo',
+          companyRoles: 'Técnico',
+          isOperationalResource: 'Sí',
         },
       ],
+    });
+  });
+
+  it('lee estado, roles de empresa y despacho del archivo exportado', () => {
+    const csv = buildUsersExportCsv([
+      {
+        ...exported,
+        status: UserStatus.INACTIVE,
+        companyRoles: ['Técnico', 'Bodega'],
+        isOperationalResource: false,
+      },
+    ]);
+
+    const result = parseUsersImportCsv(csv, 100);
+
+    expect(result.ok && result.rows[0]).toMatchObject({
+      status: 'Inactivo',
+      companyRoles: 'Técnico; Bodega',
+      isOperationalResource: 'No',
     });
   });
 

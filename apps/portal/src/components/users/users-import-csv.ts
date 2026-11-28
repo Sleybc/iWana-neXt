@@ -11,6 +11,12 @@ export interface ParsedUserImportRow {
   jobTitle: string;
   documentType: string;
   documentNumber: string;
+  /** Texto crudo; lo interpreta `resolveImportStatus` (spec 2026-11-28 §2.2). */
+  status: string;
+  /** Nombres separados por «;»; los traduce `resolveImportCompanyRoles` (§2.3). */
+  companyRoles: string;
+  /** Texto crudo; lo interpreta `resolveImportOperationalResource` (§2.4). */
+  isOperationalResource: string;
 }
 
 type Field = Exclude<keyof ParsedUserImportRow, 'rowIndex'>;
@@ -24,10 +30,16 @@ const FIELDS: readonly Field[] = [
   'jobTitle',
   'documentType',
   'documentNumber',
+  'status',
+  'companyRoles',
+  'isOperationalResource',
 ];
 
-/** Minúsculas, sin tildes y con un solo espacio: «Número de documento» = «numero de documento». */
-function normalizeHeader(value: string): string {
+/**
+ * Minúsculas, sin tildes y con un solo espacio: «Número de documento» = «numero de documento».
+ * La usan los encabezados y los valores de las reglas de importación (`users-import-rules.ts`).
+ */
+export function normalizeImportText(value: string): string {
   return value.normalize('NFD').replace(/[̀-ͯ]/g, '').trim().replace(/\s+/g, ' ').toLowerCase();
 }
 
@@ -37,8 +49,8 @@ function normalizeHeader(value: string): string {
  */
 const HEADER_TO_FIELD = new Map<string, Field>(
   FIELDS.flatMap((field) => [
-    [normalizeHeader(field), field] as const,
-    [normalizeHeader(USERS_EXPORT_IMPORTABLE_HEADERS[field]), field] as const,
+    [normalizeImportText(field), field] as const,
+    [normalizeImportText(USERS_EXPORT_IMPORTABLE_HEADERS[field]), field] as const,
   ]),
 );
 
@@ -68,7 +80,7 @@ export function parseUsersImportCsv(text: string, maxRows: number): UsersImportC
 
   const indexes = new Map<Field, number>();
   (records[0] ?? []).forEach((header, index) => {
-    const field = HEADER_TO_FIELD.get(normalizeHeader(header));
+    const field = HEADER_TO_FIELD.get(normalizeImportText(header));
     if (field && !indexes.has(field)) indexes.set(field, index);
   });
 
@@ -108,6 +120,9 @@ export function parseUsersImportCsv(text: string, maxRows: number): UsersImportC
       jobTitle: cell(row, 'jobTitle'),
       documentType: cell(row, 'documentType'),
       documentNumber: cell(row, 'documentNumber'),
+      status: cell(row, 'status'),
+      companyRoles: cell(row, 'companyRoles'),
+      isOperationalResource: cell(row, 'isOperationalResource'),
     })),
   };
 }

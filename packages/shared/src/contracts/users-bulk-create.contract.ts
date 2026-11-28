@@ -20,6 +20,10 @@ export interface UsersBulkCreateJobUserItem {
   documentType?: string;
   documentNumber?: string;
   isOperationalResource?: boolean;
+  /** Estado inicial (spec 2026-11-28 §2.2). Ausente = PENDING_VERIFICATION. */
+  status?: 'PENDING_VERIFICATION' | 'INACTIVE';
+  /** Roles de empresa ya resueltos a id (spec 2026-11-28 §2.3). */
+  accessProfileIds?: string[];
 }
 
 /**
@@ -54,7 +58,14 @@ export interface UsersBulkCreateSucceededItem {
   firstName: string | null;
   lastName: string | null;
   role: UserRole;
-  /** Solo en la respuesta one-time de claim; nunca en GET status. */
+  /** Estado con que nació la cuenta. */
+  status: 'PENDING_VERIFICATION' | 'INACTIVE';
+  /** Aviso sin PII cuando la cuenta se creó pero no se pudieron asignar sus roles de empresa. */
+  warning?: string;
+  /**
+   * Solo en la respuesta one-time de claim; nunca en GET status. Ausente en las filas
+   * creadas inactivas (spec 2026-11-28 §2.6).
+   */
   temporaryPassword?: string;
   createdAt: string;
 }

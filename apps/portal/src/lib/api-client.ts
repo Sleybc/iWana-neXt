@@ -165,6 +165,7 @@ import {
   type SubscriberEquipmentQuery,
   type SubscriberEquipmentResponse,
   type UsersBulkCreateAcceptedResponse,
+  type UsersBulkCreateJobUserItem,
   type UsersBulkJobResultResponse,
   type UsersBulkJobStatusResponse,
   type StartExecutionOrderCommand,
@@ -5433,6 +5434,15 @@ export interface CreateInternalUserDto {
   isOperationalResource?: boolean;
 }
 
+/**
+ * Fila de `POST /users/bulk`: suma el estado inicial y los roles de empresa ya
+ * resueltos a id (spec 2026-11-28 §3.1). El alta individual no los admite.
+ */
+export interface BulkCreateInternalUserDto extends CreateInternalUserDto {
+  status?: NonNullable<UsersBulkCreateJobUserItem['status']>;
+  accessProfileIds?: string[];
+}
+
 /** @deprecated Preferir tipos de `@iwana/shared` (contrato async Ola C). */
 export type BulkCreateUsersApiResponse = UsersBulkJobResultResponse;
 
@@ -5930,7 +5940,7 @@ export const usersApi = {
    * Encola importación masiva (H-06 / Ola C). Respuesta 202 sin secretos.
    * Credenciales solo vía `claimBulkJobResult`.
    */
-  bulkCreate: (users: CreateInternalUserDto[], idempotencyKey: string, tenantSlug?: string) =>
+  bulkCreate: (users: BulkCreateInternalUserDto[], idempotencyKey: string, tenantSlug?: string) =>
     request<UsersBulkCreateAcceptedResponse>(
       '/users/bulk',
       {
