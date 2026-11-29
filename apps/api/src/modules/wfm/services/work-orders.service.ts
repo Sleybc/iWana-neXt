@@ -26,6 +26,7 @@ import {
   TransitionWorkOrderInput,
   TransitionWorkOrderSchema,
 } from '../dto';
+import { generateWorkOrderCode } from './work-order-code';
 
 /** Roles con visibilidad restringida (solo ven sus propios registros). */
 const RESTRICTED_ROLES: UserRole[] = [UserRole.TECHNICIAN, UserRole.CONTRACTOR];
@@ -57,38 +58,14 @@ export class WorkOrdersService {
 
   /**
    * Genera un codigo unico para la Work Order en formato WO-YYYYMMDD-NNN.
-   *
-   * Concurrencia (defecto 8b): el consecutivo se calcula bajo un advisory lock
-   * transaccional `pg_advisory_xact_lock` con clave derivada de (tenantId, fecha).
-   * Serializa el COUNT+1 de creaciones concurrentes del mismo tenant y dia dentro
-   * de la transaccion del llamador, eliminando la race sobre
-   * `uq_work_orders_tenant_code`. El lock se libera al commit/rollback de la
-   * transaccion, por lo que es compatible con pgBouncer transaction pooling.
+   * Delega en `generateWorkOrderCode` (advisory lock por tenant y dia; defecto 8b), que
+   * tambien usa la importacion historica.
    */
   async generateCode(
     manager: Pick<EntityManager, 'createQueryBuilder' | 'query'>,
     tenantId: string,
   ): Promise<string> {
-    const now = new Date();
-    const datePart = now.toISOString().slice(0, 10).replace(/-/g, '');
-    const prefix = `WO-${datePart}-`;
-
-    // Advisory lock transaccional por (tenant, dia) — serializa COUNT+1 + INSERT.
-    await manager.query('SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))', [
-      tenantId,
-      datePart,
-    ]);
-
-    const { count } = await manager
-      .createQueryBuilder()
-      .select('COUNT(*)', 'count')
-      .from('work_orders', 'wo')
-      .where('wo.code LIKE :prefix', { prefix: `${prefix}%` })
-      .andWhere('wo.tenant_id = :tenantId', { tenantId })
-      .getRawOne();
-
-    const seq = (parseInt(count, 10) + 1).toString().padStart(3, '0');
-    return `${prefix}${seq}`;
+    return generateWorkOrderCode(manager, tenantId);
   }
 
   /**

@@ -8,6 +8,7 @@ import {
 import {
   MigrationSupportImportPort,
   type ImportedTicketAttachmentInput,
+  type ImportedWorkOrderLinkInput,
   type ImportedTicketAttachmentResult,
   type ImportedAuthorsRefreshContext,
   type ImportedTicketAuthors,
@@ -384,7 +385,8 @@ export class AssuranceMigrationImportAdapter extends MigrationSupportImportPort 
             WHERE tenant_id = $1 AND import_batch_id = $3 AND work_order_id IS NOT NULL)
         + (SELECT COUNT(*) FROM ticket_work_order_links l
              JOIN support_tickets t ON t.id = l.ticket_id
-            WHERE t.tenant_id = $1 AND t.import_batch_id = $3))::int AS work_orders,
+            WHERE t.tenant_id = $1 AND t.import_batch_id = $3
+              AND l.import_batch_id IS DISTINCT FROM $3))::int AS work_orders,
          ((SELECT COUNT(*) FROM ticket_pqr_records r
              JOIN support_tickets t ON t.id = r.ticket_id
             WHERE t.tenant_id = $1 AND t.import_batch_id = $3)
@@ -512,6 +514,52 @@ export class AssuranceMigrationImportAdapter extends MigrationSupportImportPort 
     return this.media.removeObjects(schemaName, mediaAssetIds);
   }
 
+  async linkImportedWorkOrder(
+    manager: MigrationWriteContext['manager'],
+    input: ImportedWorkOrderLinkInput,
+  ): Promise<{ linked: boolean }> {
+    // Sin índice único en el enlace: la idempotencia (ticket + OT) va en el propio INSERT.
+    const link = rowsOf<{ id: string }>(
+      await manager.query(
+        `INSERT INTO ticket_work_order_links (
+           ticket_id, tenant_id, work_order_id, requested_at, requested_by_user_id, import_batch_id)
+         SELECT $1::uuid, $2::uuid, $3::uuid, $4::timestamptz, $5::uuid, $6::uuid
+          WHERE NOT EXISTS (
+            SELECT 1 FROM ticket_work_order_links
+             WHERE tenant_id = $2 AND ticket_id = $1 AND work_order_id = $3)
+         RETURNING id::text AS id`,
+        [
+          input.ticketId,
+          input.tenantId,
+          input.workOrderId,
+          input.occurredAt,
+          input.actorUserId,
+          input.batchId,
+        ],
+      ),
+    );
+    await manager.query(
+      `INSERT INTO ticket_timeline_events (
+         ticket_id, tenant_id, event_type, payload, actor_user_id, occurred_at, import_batch_id)
+       SELECT $1::uuid, $2::uuid, 'WORK_ORDER_LINKED'::ticket_timeline_event_type,
+              $4::jsonb, $5::uuid, $6::timestamptz, $7::uuid
+        WHERE NOT EXISTS (
+          SELECT 1 FROM ticket_timeline_events
+           WHERE tenant_id = $2 AND ticket_id = $1 AND event_type = 'WORK_ORDER_LINKED'
+             AND payload ->> 'workOrderId' = $3)`,
+      [
+        input.ticketId,
+        input.tenantId,
+        input.workOrderId,
+        JSON.stringify({ workOrderId: input.workOrderId }),
+        input.actorUserId,
+        input.occurredAt,
+        input.batchId,
+      ],
+    );
+    return { linked: link.length > 0 };
+  }
+
   async revertBatch(ctx: MigrationWriteContext): Promise<{ tickets: number }> {
     await ctx.manager.query(
       `DELETE FROM ticket_timeline_events WHERE tenant_id = $1 AND import_batch_id = $2`,
@@ -521,6 +569,11 @@ export class AssuranceMigrationImportAdapter extends MigrationSupportImportPort 
       `DELETE FROM ticket_comments c
         USING support_tickets t
         WHERE c.ticket_id = t.id AND t.tenant_id = $1 AND t.import_batch_id = $2`,
+      [ctx.tenantId, ctx.batchId],
+    );
+    // Enlaces del lote (E3) antes de borrar los tickets a los que cuelgan.
+    await ctx.manager.query(
+      `DELETE FROM ticket_work_order_links WHERE tenant_id = $1 AND import_batch_id = $2`,
       [ctx.tenantId, ctx.batchId],
     );
     const deleted = (await ctx.manager.query(

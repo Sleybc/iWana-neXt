@@ -498,4 +498,115 @@ describe('AssuranceMigrationImportAdapter', () => {
       expect(sql).toMatch(/FROM ticket_timeline_events e[\s\S]*AND e\.import_batch_id IS NULL/);
     });
   });
+
+  describe('enlace de OT importada y bloqueos (ola D, E3)', () => {
+    const OT = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+    const linkInput = {
+      tenantId: TENANT,
+      batchId: BATCH,
+      ticketId: TICKET,
+      workOrderId: OT,
+      occurredAt: new Date('2024-03-09T15:00:00.000Z'),
+      actorUserId: ANA,
+    };
+    const flat = (sql: string) => sql.replace(/\s+/g, ' ').replace(/\( /g, '(');
+
+    it('inserta el enlace y el evento WORK_ORDER_LINKED con import_batch_id y payload { workOrderId }', async () => {
+      const adapter = new AssuranceMigrationImportAdapter(mediaPort() as never);
+      const query = jest.fn(async (sql: string, _params?: unknown[]) =>
+        sql.includes('INSERT INTO ticket_work_order_links') ? [{ id: 'l1' }] : [],
+      );
+
+      const result = await adapter.linkImportedWorkOrder({ query } as never, linkInput);
+
+      expect(result).toEqual({ linked: true });
+      const [linkCall, eventCall] = query.mock.calls as unknown as Array<[string, unknown[]]>;
+      expect(flat(linkCall![0])).toContain('INSERT INTO ticket_work_order_links');
+      expect(flat(linkCall![0])).toContain('import_batch_id');
+      expect(linkCall![1]).toEqual([TICKET, TENANT, OT, linkInput.occurredAt, ANA, BATCH]);
+      expect(flat(eventCall![0])).toContain('INSERT INTO ticket_timeline_events');
+      expect(flat(eventCall![0])).toContain("'WORK_ORDER_LINKED'");
+      expect(eventCall![1]).toEqual([
+        TICKET,
+        TENANT,
+        OT,
+        JSON.stringify({ workOrderId: OT }),
+        ANA,
+        linkInput.occurredAt,
+        BATCH,
+      ]);
+    });
+
+    it('es idempotente: enlace y evento llevan NOT EXISTS por ticket + OT y no reporta enlace nuevo', async () => {
+      const adapter = new AssuranceMigrationImportAdapter(mediaPort() as never);
+      const query = jest.fn(async () => []);
+
+      const result = await adapter.linkImportedWorkOrder({ query } as never, linkInput);
+
+      expect(result).toEqual({ linked: false });
+      const [linkSql, eventSql] = (query.mock.calls as unknown as Array<[string]>).map((c) =>
+        flat(c[0]),
+      );
+      expect(linkSql).toMatch(
+        /WHERE NOT EXISTS \(SELECT 1 FROM ticket_work_order_links WHERE tenant_id = \$2 AND ticket_id = \$1 AND work_order_id = \$3\)/,
+      );
+      expect(eventSql).toMatch(
+        /WHERE NOT EXISTS \(SELECT 1 FROM ticket_timeline_events WHERE tenant_id = \$2 AND ticket_id = \$1 AND event_type = 'WORK_ORDER_LINKED' AND payload ->> 'workOrderId' = \$3\)/,
+      );
+    });
+
+    it('revertBatch borra los enlaces del lote antes de borrar los tickets', async () => {
+      const adapter = new AssuranceMigrationImportAdapter(mediaPort() as never);
+      const query = jest.fn(async (sql: string, _params?: unknown[]) =>
+        sql.includes('DELETE FROM support_tickets') ? [[{ id: TICKET }], 1] : [],
+      );
+
+      await adapter.revertBatch(writeCtx(query));
+
+      const sqls = (query.mock.calls as unknown as Array<[string]>).map((c) => flat(c[0]));
+      const linksAt = sqls.findIndex((q) =>
+        /DELETE FROM ticket_work_order_links WHERE tenant_id = \$1 AND import_batch_id = \$2/.test(
+          q,
+        ),
+      );
+      const ticketsAt = sqls.findIndex((q) => q.includes('DELETE FROM support_tickets'));
+      expect(linksAt).toBeGreaterThanOrEqual(0);
+      expect(linksAt).toBeLessThan(ticketsAt);
+      const linkParams = (query.mock.calls as unknown as Array<[string, unknown[]]>)[linksAt]![1];
+      expect(linkParams).toEqual([TENANT, BATCH]);
+    });
+
+    it('el bloqueo ORDEN_DE_TRABAJO excluye los enlaces del propio lote (E3)', async () => {
+      const adapter = new AssuranceMigrationImportAdapter(mediaPort() as never);
+      const query = jest.fn(async (_sql: string, _params?: unknown[]) => [
+        { tickets: 0, work_orders: 0, activity: 0 },
+      ]);
+
+      const blockers = await adapter.revertBlockers(
+        { manager: { query }, tenantId: TENANT } as never,
+        BATCH,
+        { subscriberIds: ['s1'], contractIds: [] } as never,
+      );
+
+      const [sql, params] = query.mock.calls[0] as unknown as [string, unknown[]];
+      expect(flat(sql)).toMatch(
+        /FROM ticket_work_order_links l JOIN support_tickets t ON t\.id = l\.ticket_id WHERE t\.tenant_id = \$1 AND t\.import_batch_id = \$3 AND l\.import_batch_id IS DISTINCT FROM \$3/,
+      );
+      expect(params).toEqual([TENANT, ['s1'], BATCH]);
+      expect(blockers).toEqual([]);
+    });
+
+    it('un enlace posterior (sin lote o de otro lote) sigue bloqueando', async () => {
+      const adapter = new AssuranceMigrationImportAdapter(mediaPort() as never);
+      const query = jest.fn(async () => [{ tickets: 0, work_orders: 2, activity: 0 }]);
+
+      const blockers = await adapter.revertBlockers(
+        { manager: { query }, tenantId: TENANT } as never,
+        BATCH,
+        { subscriberIds: ['s1'], contractIds: [] } as never,
+      );
+
+      expect(blockers).toEqual([{ motivo: 'ORDEN_DE_TRABAJO', cantidad: 2 }]);
+    });
+  });
 });
