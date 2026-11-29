@@ -1,6 +1,6 @@
 # Spec — Transversal · Importación UISP: ola D, tareas de Programación como órdenes de trabajo
 
-**Versión:** 0.2 (2026-11-28: §14, muestra real del ZIP)
+**Versión:** 0.3 (2026-11-28: §14, muestra real del ZIP; §15, actividad del ticket por API para la ola B)
 **Estado:** Borrador. Pendiente de la ola 0 con datos reales, de las decisiones D-D1 a D-D4 del usuario, de la enmienda de ADR-110 (§10) y de la revisión de AI-SEC-ENG; nada está aprobado.
 **Fecha:** 2026-11-28
 **Emisor:** Claude Code, con criterio de AI-DATA-ENG
@@ -164,3 +164,15 @@ Según el [anexo de la ola 0](2026-11-28-transversal-importacion-uisp-ola-0-veri
 - `jobs.json` llega vacío. Los 9 números de tarea viajan en `assignedJobIds` de 8 tickets, sin repetirse.
 - La actividad del ticket trae un objeto `jobAssignment`, nulo en la muestra, que puede dar la fecha y el autor de cada asignación de tarea. Si la ola B lo importa como evento, el `WORK_ORDER_LINKED` de §4 debe usar su fecha y su autor en vez de la fecha de creación de la tarea.
 - La forma de la tarea (`clientId`, `ticketId`, fechas) sigue pendiente de la sonda (§3.3 del anexo).
+
+## 15. Actividad del ticket por API: una sola enmienda con la ola B (v0.3)
+
+El [anexo de la ola 0](2026-11-28-transversal-importacion-uisp-ola-0-verificacion-fuente.md) §8 muestra que la exportación por cliente solo incluye los comentarios. Los cambios de estado, las reasignaciones y las tareas añadidas al ticket **solo están en la API**.
+
+La ola B necesita, por tanto, la misma clase de lectura que esta ola. Se propone ampliar D18 de §10, con el mismo título y una sola revisión de seguridad:
+
+- «D18 — Lecturas de cliente por API en la simulación»: con la conexión de D15, la simulación lee solo con `GET`, por id y con tope por lote, (a) cada tarea listada en `tickets[].assignedJobIds` y (b) cada ticket del ZIP en `ticketing/tickets/{id}`, de donde toma **solo** las entradas de actividad que no son comentario (estado, asignación, tarea añadida), con fecha y número de usuario. Los comentarios siguen saliendo del ZIP.
+- La entidad intermedia de (b) puede ser un tipo nuevo, o la carga del ticket enriquecida. Lo decide la spec de la ola B.
+- La forma de `assignment`, `statusChange` y `jobAssignment` debe confirmarse antes del plan ejecutable (anexo §8.3).
+
+Esto convierte la ola B en dependiente de la enmienda de ADR-110 y de la revisión de AI-SEC-ENG, igual que la ola D. Conviene tramitarlas juntas.

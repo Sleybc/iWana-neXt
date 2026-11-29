@@ -1,6 +1,6 @@
 # Spec — Transversal · Importación UISP: ola 0, verificación de la fuente y orden de las olas
 
-**Versión:** 0.3 (2026-11-28: §6, lectura de un ZIP real autorizada por el usuario; §7, segundo ZIP y datos de operación que da el usuario)
+**Versión:** 0.4 (2026-11-28: §6, lectura de un ZIP real autorizada por el usuario; §7, segundo ZIP y datos de operación del usuario; §8, la exportación omite la actividad que no es comentario)
 **Estado:** Borrador. Pendiente de revisión del usuario; no aprueba ninguna decisión. De la parte con datos reales (§3) se ejecutó la lectura del ZIP (§3.2) sobre un cliente; la sonda de la API (§3.3) sigue pendiente.
 **Fecha:** 2026-11-28
 **Emisor:** Claude Code, con criterio de AI-DATA-ENG
@@ -285,4 +285,30 @@ Para distinguirlas: abrir en UISP un ticket de uno de estos clientes y comprobar
 | 0-4 Reembolso | **Sin caso** en dos muestras. Forma sin confirmar. |
 | 0-5 Autor de la factura | **No existe en la fuente.** |
 | 0-11 / 0-12 Cotizaciones y planes de pago | **Sin caso** en dos muestras. |
-| Actividad del ticket (ola B) | Claves confirmadas. **Sin ningún caso de cambio**; queda pendiente §7.3. |
+| Actividad del ticket (ola B) | Claves confirmadas. **La exportación omite la actividad que no es comentario**: ver §8. |
+
+## 8. La exportación omite la actividad que no es comentario (v0.4)
+
+### 8.1 Evidencia
+
+El usuario mostró en UISP el historial de un ticket del segundo cliente (captura de pantalla; sus nombres y textos no se copian aquí). En UISP, ese ticket tiene **seis** entradas:
+
+- tres comentarios (uno con adjuntos);
+- una tarea añadida al ticket;
+- un cambio de estado;
+- una asignación, hecha por una persona del personal que no escribe ningún comentario.
+
+En el ZIP, el mismo ticket tiene **tres** entradas, las tres de tipo `comment`, con dos autores distintos y dos adjuntos. Las otras tres no están: ni como entradas, ni como objetos de cambio con valor. El ticket solo conserva el asignado **actual** (`assignedUserId`), que además no figura como autor de ningún comentario del ZIP.
+
+Se descarta así la explicación 1 de §7.3. **La exportación por cliente de UISP solo incluye los comentarios de la actividad.** Las claves `assignment`, `statusChange`, `jobAssignment` y las demás existen en el esquema, pero la exportación las deja nulas.
+
+### 8.2 La API sí trae la reasignación
+
+El conector en uso recorre `GET /crm/api/v1.0/ticketing/tickets` y lee `activity[].assignment.assignedUserId` para hallar personal eliminado (`uisp-api/uisp-process-user-refs.ts:30-34`; [spec de usuarios](2026-11-15-transversal-importacion-uisp-usuarios.md) l.50, v1.3). Es la única subclave confirmada. No lee `type`, `statusChange` ni `jobAssignment`, y en el repositorio no hay ningún modelo de su forma interna.
+
+### 8.3 Consecuencias
+
+- **Ola B (B5):** el historial de cambios de estado, reasignaciones y tareas añadidas **no puede salir del ZIP**. Necesita leer la actividad del ticket por API. El patrón sería el de la ola D: solo `GET` por id de ticket (`ticketing/tickets/{id}`), en la simulación, guardado cifrado en intermedias, sin llamadas en la promoción. Es tráfico saliente nuevo con datos de clientes: los comentarios traen texto libre. Necesita la misma enmienda de ADR-110 y la misma revisión de AI-SEC-ENG que la ola D, así que conviene una sola enmienda para las dos (spec D §10).
+- **Personal que interviene sin comentar:** quien asigna o cambia el estado solo aparece en esas entradas. Con el ZIP no se puede atribuir ni crear su equivalencia `USUARIO`. Hoy el conector de usuarios ya lo encuentra por la API como fila «sin datos», si su número aparece como asignado de una reasignación. El autor de la reasignación (`activity[].userId` de esa entrada) también entra por la regla «autor de cada actividad».
+- **Ola D:** la fecha y el autor de «tarea añadida» (`jobAssignment`) solo llegan por la API (spec D §14).
+- **Forma pendiente:** la forma interna de `assignment`, `statusChange` y `jobAssignment` (asignado anterior, estado anterior y nuevo, id de tarea) solo se confirma con una lectura por API. La sonda no lee `ticketing/tickets`, así que el seguimiento S-1 debe añadir `GET ticketing/tickets/{id}` a su lista, con la misma política de forma sin valores.
