@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Logger,
   NotFoundException,
   UnprocessableEntityException,
@@ -147,6 +148,8 @@ describe('MigrationUispUsersResolutionService', () => {
     createImportedUser: jest.fn(),
     prepareInvitations: jest.fn(),
     publishCreatedUsers: jest.fn(),
+    canAssignCompanyRoles: jest.fn(),
+    assignCompanyRoles: jest.fn(),
   };
   const service = new MigrationUispUsersResolutionService(
     {} as never,
@@ -205,11 +208,19 @@ describe('MigrationUispUsersResolutionService', () => {
       isOperationalResource: true,
       placeholderEmail: false,
     }));
+    provisioning.canAssignCompanyRoles.mockResolvedValue(true);
+    provisioning.assignCompanyRoles.mockImplementation(async () => {
+      events.push('ASSIGN');
+      return true;
+    });
   });
 
   afterEach(() => jest.restoreAllMocks());
 
-  const resolve = (items: MigrationUispUserResolveItem[]) => service.resolve(scope, items, actorId);
+  const actor = { id: actorId, role: UserRole.ADMIN, ipAddress: '10.0.0.7' };
+  const resolveFull = (items: MigrationUispUserResolveItem[]) =>
+    service.resolve(scope, items, actor);
+  const resolve = async (items: MigrationUispUserResolveItem[]) => (await resolveFull(items)).data;
 
   describe('resolver', () => {
     it('ENLAZAR crea la equivalencia USUARIO sin etiqueta, purga la PII y no crea usuario', async () => {
@@ -592,6 +603,203 @@ describe('MigrationUispUsersResolutionService', () => {
       expect(
         audit.logWithin.mock.calls.filter(([entry]) => entry.entityType === 'MigrationMapping'),
       ).toHaveLength(2);
+    });
+  });
+
+  describe('roles de empresa al crear (spec UISP usuarios v1.5 §2.3)', () => {
+    const PROFILE_A = '69100000-0000-4000-8000-0000000000d1';
+    const PROFILE_B = '69100000-0000-4000-8000-0000000000d2';
+    const SECOND_USER = '69100000-0000-4000-8000-0000000000b4';
+
+    it('sin permiso: 403 FORBIDDEN antes de abrir la transacción ni crear usuarios', async () => {
+      provisioning.canAssignCompanyRoles.mockResolvedValue(false);
+
+      const error = await resolveFull([
+        {
+          id: ROW_ACTIVE,
+          action: 'CREAR',
+          role: UserRole.TECHNICIAN,
+          accessProfileIds: [PROFILE_A],
+        },
+      ]).catch((e) => e);
+
+      expect(error).toBeInstanceOf(ForbiddenException);
+      expect(error.getResponse()).toEqual({
+        code: 'FORBIDDEN',
+        message: 'No tienes autorización para asignar roles de empresa.',
+      });
+      expect(provisioning.canAssignCompanyRoles).toHaveBeenCalledWith({
+        id: actorId,
+        role: UserRole.ADMIN,
+      });
+      expect(events).toEqual([]);
+      expect(provisioning.createImportedUser).not.toHaveBeenCalled();
+      expect(provisioning.assignCompanyRoles).not.toHaveBeenCalled();
+      expect(provisioning.publishCreatedUsers).not.toHaveBeenCalled();
+    });
+
+    it('sin roles en ninguna fila no consulta el permiso ni asigna', async () => {
+      const result = await resolveFull([
+        { id: ROW_ACTIVE, action: 'CREAR', role: UserRole.TECHNICIAN },
+        { id: ROW_MATCHED, action: 'ENLAZAR' },
+      ]);
+
+      expect(provisioning.canAssignCompanyRoles).not.toHaveBeenCalled();
+      expect(provisioning.assignCompanyRoles).not.toHaveBeenCalled();
+      expect(result.companyRolesNotAssigned).toBe(0);
+    });
+
+    it('accessProfileIds vacío no exige permiso ni asigna', async () => {
+      provisioning.canAssignCompanyRoles.mockResolvedValue(false);
+
+      const result = await resolveFull([
+        { id: ROW_ACTIVE, action: 'CREAR', role: UserRole.TECHNICIAN, accessProfileIds: [] },
+      ]);
+
+      expect(result.data[0]).toMatchObject({ status: 'CREADO', targetUserId: NEW_USER });
+      expect(provisioning.canAssignCompanyRoles).not.toHaveBeenCalled();
+      expect(provisioning.assignCompanyRoles).not.toHaveBeenCalled();
+    });
+
+    it('asigna tras el COMMIT, una vez por usuario creado con roles, con el actor y la IP', async () => {
+      let created = 0;
+      provisioning.createImportedUser.mockImplementation(async () => ({
+        userId: created++ === 0 ? NEW_USER : SECOND_USER,
+        status: 'PENDING_VERIFICATION',
+        isOperationalResource: true,
+        placeholderEmail: false,
+      }));
+
+      const result = await resolveFull([
+        {
+          id: ROW_ACTIVE,
+          action: 'CREAR',
+          role: UserRole.TECHNICIAN,
+          accessProfileIds: [PROFILE_A],
+        },
+        { id: ROW_INACTIVE, action: 'CREAR', role: UserRole.SUPPORT }, // sin roles: no se asigna
+        {
+          id: ROW_SIN_DATOS,
+          action: 'CREAR',
+          role: UserRole.SUPPORT,
+          displayName: 'Persona X',
+          accessProfileIds: [PROFILE_A, PROFILE_B],
+        },
+      ]);
+
+      expect(result.companyRolesNotAssigned).toBe(0);
+      expect(result.data).toHaveLength(3);
+      expect(provisioning.canAssignCompanyRoles).toHaveBeenCalledTimes(1);
+      expect(provisioning.assignCompanyRoles).toHaveBeenCalledTimes(2);
+      expect(provisioning.assignCompanyRoles).toHaveBeenNthCalledWith(1, {
+        userId: NEW_USER,
+        profileIds: [PROFILE_A],
+        actorId,
+        ipAddress: '10.0.0.7',
+      });
+      expect(provisioning.assignCompanyRoles).toHaveBeenNthCalledWith(2, {
+        userId: expect.any(String),
+        profileIds: [PROFILE_A, PROFILE_B],
+        actorId,
+        ipAddress: '10.0.0.7',
+      });
+      // Orden: COMMIT antes de asignar (replaceUserProfiles abre su propia transacción).
+      expect(events).toEqual(['BEGIN', 'COMMIT', 'ASSIGN', 'ASSIGN']);
+    });
+
+    it('sin IP del actor no la envía', async () => {
+      await service.resolve(
+        scope,
+        [
+          {
+            id: ROW_ACTIVE,
+            action: 'CREAR',
+            role: UserRole.TECHNICIAN,
+            accessProfileIds: [PROFILE_A],
+          },
+        ],
+        { id: actorId, role: UserRole.ADMIN },
+      );
+
+      expect(provisioning.assignCompanyRoles).toHaveBeenCalledWith({
+        userId: NEW_USER,
+        profileIds: [PROFILE_A],
+        actorId,
+      });
+    });
+
+    it('si la asignación falla, el usuario sigue creado y se cuenta sin sus roles', async () => {
+      let created = 0;
+      provisioning.createImportedUser.mockImplementation(async () => ({
+        userId: created++ === 0 ? NEW_USER : SECOND_USER,
+        status: 'PENDING_VERIFICATION',
+        isOperationalResource: true,
+        placeholderEmail: false,
+      }));
+      provisioning.assignCompanyRoles.mockImplementation(
+        async (input: { userId: string }) => input.userId !== NEW_USER,
+      );
+
+      const result = await resolveFull([
+        {
+          id: ROW_ACTIVE,
+          action: 'CREAR',
+          role: UserRole.TECHNICIAN,
+          accessProfileIds: [PROFILE_A],
+        },
+        {
+          id: ROW_SIN_DATOS,
+          action: 'CREAR',
+          role: UserRole.SUPPORT,
+          displayName: 'Persona X',
+          accessProfileIds: [PROFILE_B],
+        },
+      ]);
+
+      expect(result.companyRolesNotAssigned).toBe(1);
+      expect(provisioning.assignCompanyRoles).toHaveBeenCalledTimes(2);
+      const failed = result.data.find((row) => row.uispUserId === 41);
+      expect(failed).toMatchObject({ status: 'CREADO', targetUserId: NEW_USER });
+      expect(mappings).toContainEqual({ externalValue: '41', targetRef: NEW_USER, label: null });
+      expect(table.get(ROW_ACTIVE)).toMatchObject({ status: 'CREADO', target_user_id: NEW_USER });
+      expect(events).toEqual(['BEGIN', 'COMMIT']);
+      expect(provisioning.publishCreatedUsers).toHaveBeenCalledWith(tenantId, [
+        NEW_USER,
+        SECOND_USER,
+      ]);
+    });
+
+    it('la respuesta y los logs no llevan ids de roles ni PII', async () => {
+      provisioning.assignCompanyRoles.mockResolvedValue(false);
+      const log = jest.spyOn(Logger.prototype, 'log');
+
+      const result = await resolveFull([
+        {
+          id: ROW_ACTIVE,
+          action: 'CREAR',
+          role: UserRole.TECHNICIAN,
+          accessProfileIds: [PROFILE_A],
+        },
+      ]);
+
+      expect(result.companyRolesNotAssigned).toBe(1);
+      expect(JSON.stringify(result)).not.toContain(PROFILE_A);
+      expect(JSON.stringify(log.mock.calls)).not.toContain(PROFILE_A);
+      expect(JSON.stringify(log.mock.calls)).not.toContain(EMAIL_ACTIVE);
+    });
+
+    it('un lote que revierte no asigna roles', async () => {
+      const error = await resolveFull([
+        {
+          id: ROW_ACTIVE,
+          action: 'CREAR',
+          role: UserRole.SUBSCRIBER,
+          accessProfileIds: [PROFILE_A],
+        },
+      ]).catch((e) => e);
+
+      expect(error).toBeInstanceOf(UnprocessableEntityException);
+      expect(provisioning.assignCompanyRoles).not.toHaveBeenCalled();
     });
   });
 

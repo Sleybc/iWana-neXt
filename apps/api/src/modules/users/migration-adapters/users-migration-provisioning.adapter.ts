@@ -1,15 +1,19 @@
 import { randomBytes } from 'node:crypto';
 import {
+  BadRequestException,
   ConflictException,
   Injectable,
   Logger,
+  NotFoundException,
   UnprocessableEntityException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import * as bcrypt from 'bcryptjs';
 import { User, summarizeErrorForLog } from '@iwana/db';
 import {
+  AccessPermissionKey,
   AuditAction,
+  UserRole,
   UserStatus,
   isMigrationImportableUserRole,
   isTenantAssignableRole,
@@ -17,6 +21,8 @@ import {
 import { hashEmail } from '../../../common/crypto/hash-email.util';
 import { resolvePortalUrl } from '../../../common/portal-url';
 import { hashOpaqueToken } from '../../../common/crypto/hash-opaque-token.util';
+import { AccessControlService } from '../../access-control/access-control.service';
+import { EffectivePermissionsService } from '../../access-control/services/effective-permissions.service';
 import { AuditService } from '../../audit/audit.service';
 import { MailerService } from '../../mailer/mailer.service';
 import { isReservedRecipient } from '../../mailer/reserved-recipient';
@@ -113,6 +119,8 @@ export class UsersMigrationProvisioningAdapter extends MigrationUserProvisioning
     private readonly mailerService: MailerService,
     private readonly configService: ConfigService,
     private readonly searchQueueService: SearchQueueService,
+    private readonly effectivePermissionsService: EffectivePermissionsService,
+    private readonly accessControlService: AccessControlService,
   ) {
     super();
   }
@@ -346,6 +354,52 @@ export class UsersMigrationProvisioningAdapter extends MigrationUserProvisioning
       );
     }
     return repaired;
+  }
+
+  async canAssignCompanyRoles(actor: { id: string; role: string }): Promise<boolean> {
+    // Misma regla que `UsersService.bulkCreate`: rol ADMIN del JWT y permiso efectivo.
+    if (actor.role !== UserRole.ADMIN) return false;
+    const permissions = await this.effectivePermissionsService.getEffectivePermissionsForUser(
+      actor.id,
+    );
+    return permissions.includes(AccessPermissionKey.ACCESS_ASSIGNMENTS_MANAGE);
+  }
+
+  async assignCompanyRoles(input: {
+    userId: string;
+    profileIds: string[];
+    actorId: string;
+    ipAddress?: string;
+  }): Promise<boolean> {
+    try {
+      await this.accessControlService.replaceUserProfiles(
+        input.userId,
+        { profileIds: input.profileIds },
+        { userId: input.actorId, ...(input.ipAddress ? { ipAddress: input.ipAddress } : {}) },
+      );
+      return true;
+    } catch (error: unknown) {
+      // Sin PII: solo el id del usuario y el motivo (código fijo o resumen seguro del error).
+      const prefix = `Roles de empresa no asignados a un usuario importado (${input.userId}): `;
+      if (error instanceof NotFoundException) {
+        this.logger.warn(`${prefix}NotFoundException`);
+      } else if (this.isProfileRoleIncompatible(error)) {
+        this.logger.warn(`${prefix}PROFILE_ROLE_INCOMPATIBLE`);
+      } else {
+        this.logger.warn(prefix + summarizeErrorForLog(error));
+      }
+      return false;
+    }
+  }
+
+  private isProfileRoleIncompatible(error: unknown): boolean {
+    if (!(error instanceof BadRequestException)) return false;
+    const response = error.getResponse();
+    return (
+      typeof response === 'object' &&
+      response !== null &&
+      (response as { code?: unknown }).code === 'PROFILE_ROLE_INCOMPATIBLE'
+    );
   }
 
   publishCreatedUsers(tenantId: string, userIds: string[]): void {

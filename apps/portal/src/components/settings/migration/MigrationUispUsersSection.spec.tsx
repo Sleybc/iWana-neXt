@@ -12,8 +12,61 @@ import {
   type MigrationUispUser,
   type MigrationUispUsersListMeta,
 } from '@iwana/shared';
-import { ApiError, migrationApi, usersApi, type InternalUser } from '@/lib/api-client';
+import { AccessPermissionKey } from '@iwana/shared';
+import {
+  accessControlApi,
+  ApiError,
+  migrationApi,
+  usersApi,
+  type AccessProfileView,
+  type InternalUser,
+} from '@/lib/api-client';
 import { MigrationUispUsersSection } from './MigrationUispUsersSection';
+
+/** Sin valor devuelve el contexto sin proveedor (el comportamiento que el resto asume). */
+const mockUsePermissions = jest.fn();
+jest.mock('@/components/access-control/permissions-context', () => {
+  const actual = jest.requireActual<
+    typeof import('@/components/access-control/permissions-context')
+  >('@/components/access-control/permissions-context');
+  return {
+    ...actual,
+    usePermissions: () =>
+      (mockUsePermissions() as ReturnType<typeof actual.usePermissions> | undefined) ??
+      actual.STATIC_FALLBACK_PERMISSIONS_CONTEXT,
+  };
+});
+
+function grantPermissions(...granted: AccessPermissionKey[]) {
+  const set = new Set(granted);
+  mockUsePermissions.mockReturnValue({
+    status: 'ready',
+    effectivePermissions: set,
+    hasPermission: (key: AccessPermissionKey) => set.has(key),
+    hasAnyPermission: (keys: readonly AccessPermissionKey[]) => keys.some((k) => set.has(k)),
+    retry: () => undefined,
+  });
+}
+
+function resolved(companyRolesNotAssigned = 0) {
+  return { data: [] as MigrationUispUser[], companyRolesNotAssigned };
+}
+
+function profile(id: string, overrides: Partial<AccessProfileView> = {}): AccessProfileView {
+  return {
+    id,
+    name: `Rol ${id}`,
+    description: null,
+    baseRoleConstraint: UserRole.TECHNICIAN,
+    scopeSiteId: null,
+    isSystem: false,
+    isActive: true,
+    permissions: [],
+    createdAt: '2026-11-01T00:00:00.000Z',
+    updatedAt: '2026-11-01T00:00:00.000Z',
+    ...overrides,
+  };
+}
 
 const APP_KEY = 'clave-de-prueba-123';
 const TRAYENDO =
@@ -64,6 +117,7 @@ beforeEach(() => {
   listSpy = jest.spyOn(migrationApi, 'listUispUsers').mockResolvedValue(list([]));
 });
 afterEach(() => {
+  mockUsePermissions.mockReset();
   jest.restoreAllMocks();
   jest.useRealTimers();
 });
@@ -335,7 +389,7 @@ describe('Lista de revisión', () => {
   });
 
   it('crear en lote envía el rol y pide el nombre de los «sin datos»', async () => {
-    const resolveSpy = jest.spyOn(migrationApi, 'resolveUispUsers').mockResolvedValue([]);
+    const resolveSpy = jest.spyOn(migrationApi, 'resolveUispUsers').mockResolvedValue(resolved());
     const user = userEvent.setup();
     render(<MigrationUispUsersSection />);
     await user.click(await screen.findByLabelText('Seleccionar todos los usuarios visibles'));
@@ -388,8 +442,196 @@ describe('Lista de revisión', () => {
     expect(listSpy.mock.calls.length).toBeGreaterThanOrEqual(2);
   });
 
+  describe('roles de empresa al crear', () => {
+    const PROFILE_A = '10000000-0000-4000-8000-000000000001';
+    const PROFILE_B = '10000000-0000-4000-8000-000000000002';
+    const PROFILE_C = '10000000-0000-4000-8000-000000000003';
+    const allProfiles = [
+      profile(PROFILE_A, { name: 'Supervisor de zona' }),
+      profile(PROFILE_B, { name: 'Inactivo', isActive: false }),
+      profile(PROFILE_C, { name: 'Solo gerencia', baseRoleConstraint: UserRole.ADMIN }),
+    ];
+
+    async function openCreate(
+      user: ReturnType<typeof userEvent.setup>,
+      role = UserRole.TECHNICIAN,
+    ) {
+      await user.click(await screen.findByLabelText('Seleccionar a Persona 1'));
+      await user.selectOptions(screen.getByLabelText('Rol para crear'), role);
+      await user.click(screen.getByRole('button', { name: 'Crear (1)' }));
+      return screen.findByRole('dialog');
+    }
+
+    it('con permiso muestra solo los roles activos compatibles y los envía', async () => {
+      grantPermissions(
+        AccessPermissionKey.ACCESS_PROFILES_READ,
+        AccessPermissionKey.ACCESS_ASSIGNMENTS_MANAGE,
+      );
+      const profilesSpy = jest
+        .spyOn(accessControlApi, 'listProfiles')
+        .mockResolvedValue(allProfiles);
+      const resolveSpy = jest.spyOn(migrationApi, 'resolveUispUsers').mockResolvedValue(resolved());
+      const user = userEvent.setup();
+      render(<MigrationUispUsersSection />);
+      const dialog = await openCreate(user);
+      expect(await within(dialog).findByLabelText('Supervisor de zona')).not.toBeChecked();
+      expect(within(dialog).queryByLabelText('Inactivo')).not.toBeInTheDocument();
+      expect(within(dialog).queryByLabelText('Solo gerencia')).not.toBeInTheDocument();
+      expect(
+        within(dialog).getByRole('group', { name: 'Roles de empresa (opcional)' }),
+      ).toBeInTheDocument();
+
+      await user.click(within(dialog).getByLabelText('Supervisor de zona'));
+      await user.click(within(dialog).getByRole('button', { name: 'Crear' }));
+      await waitFor(() =>
+        expect(resolveSpy).toHaveBeenCalledWith({
+          items: [
+            {
+              id: rows[0]!.id,
+              action: 'CREAR',
+              role: UserRole.TECHNICIAN,
+              accessProfileIds: [PROFILE_A],
+              isOperationalResource: true,
+            },
+          ],
+        }),
+      );
+      expect(profilesSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it('cambiar el rol vacía la elección y sin elegidos no envía accessProfileIds', async () => {
+      grantPermissions(
+        AccessPermissionKey.ACCESS_PROFILES_READ,
+        AccessPermissionKey.ACCESS_ASSIGNMENTS_MANAGE,
+      );
+      jest.spyOn(accessControlApi, 'listProfiles').mockResolvedValue([
+        ...allProfiles,
+        profile('10000000-0000-4000-8000-000000000004', {
+          name: 'Gerente de sede',
+          baseRoleConstraint: UserRole.ADMIN,
+        }),
+      ]);
+      const resolveSpy = jest.spyOn(migrationApi, 'resolveUispUsers').mockResolvedValue(resolved());
+      const user = userEvent.setup();
+      render(<MigrationUispUsersSection />);
+      let dialog = await openCreate(user);
+      await user.click(await within(dialog).findByLabelText('Supervisor de zona'));
+      await user.click(within(dialog).getByRole('button', { name: 'Cancelar' }));
+      await user.selectOptions(screen.getByLabelText('Rol para crear'), UserRole.ADMIN);
+      await user.selectOptions(screen.getByLabelText('Rol para crear'), UserRole.TECHNICIAN);
+      await user.click(screen.getByRole('button', { name: 'Crear (1)' }));
+      dialog = await screen.findByRole('dialog');
+      expect(await within(dialog).findByLabelText('Supervisor de zona')).not.toBeChecked();
+      await user.click(within(dialog).getByRole('button', { name: 'Crear' }));
+      await waitFor(() => expect(resolveSpy).toHaveBeenCalled());
+      expect(JSON.stringify(resolveSpy.mock.calls[0]![0])).not.toContain('accessProfileIds');
+    });
+
+    it('sin roles compatibles lo dice', async () => {
+      grantPermissions(
+        AccessPermissionKey.ACCESS_PROFILES_READ,
+        AccessPermissionKey.ACCESS_ASSIGNMENTS_MANAGE,
+      );
+      jest.spyOn(accessControlApi, 'listProfiles').mockResolvedValue([allProfiles[2]!]);
+      const user = userEvent.setup();
+      render(<MigrationUispUsersSection />);
+      const dialog = await openCreate(user);
+      expect(
+        await within(dialog).findByText('No hay roles de empresa para este rol'),
+      ).toBeInTheDocument();
+    });
+
+    it('si no cargan los roles lo explica y permite reintentar', async () => {
+      grantPermissions(
+        AccessPermissionKey.ACCESS_PROFILES_READ,
+        AccessPermissionKey.ACCESS_ASSIGNMENTS_MANAGE,
+      );
+      const profilesSpy = jest
+        .spyOn(accessControlApi, 'listProfiles')
+        .mockRejectedValueOnce(new Error('fallo'))
+        .mockResolvedValue(allProfiles);
+      const user = userEvent.setup();
+      render(<MigrationUispUsersSection />);
+      const dialog = await openCreate(user);
+      expect(
+        await within(dialog).findByText(/No pudimos cargar los roles de empresa/),
+      ).toBeInTheDocument();
+      await user.click(within(dialog).getByRole('button', { name: 'Reintentar' }));
+      expect(await within(dialog).findByLabelText('Supervisor de zona')).toBeInTheDocument();
+      expect(profilesSpy).toHaveBeenCalledTimes(2);
+    });
+
+    it('sin permiso de asignar no hay selector, ni consulta de roles ni accessProfileIds', async () => {
+      grantPermissions(AccessPermissionKey.ACCESS_PROFILES_READ);
+      const profilesSpy = jest
+        .spyOn(accessControlApi, 'listProfiles')
+        .mockResolvedValue(allProfiles);
+      const resolveSpy = jest.spyOn(migrationApi, 'resolveUispUsers').mockResolvedValue(resolved());
+      const user = userEvent.setup();
+      render(<MigrationUispUsersSection />);
+      const dialog = await openCreate(user);
+      expect(within(dialog).queryByText('Roles de empresa (opcional)')).not.toBeInTheDocument();
+      await user.click(within(dialog).getByRole('button', { name: 'Crear' }));
+      await waitFor(() => expect(resolveSpy).toHaveBeenCalled());
+      expect(JSON.stringify(resolveSpy.mock.calls[0]![0])).not.toContain('accessProfileIds');
+      expect(profilesSpy).not.toHaveBeenCalled();
+    });
+
+    it('avisa cuántos usuarios quedaron sin sus roles de empresa', async () => {
+      grantPermissions(
+        AccessPermissionKey.ACCESS_PROFILES_READ,
+        AccessPermissionKey.ACCESS_ASSIGNMENTS_MANAGE,
+      );
+      jest.spyOn(accessControlApi, 'listProfiles').mockResolvedValue(allProfiles);
+      const resolveSpy = jest.spyOn(migrationApi, 'resolveUispUsers');
+      resolveSpy.mockResolvedValueOnce(resolved(2));
+      const user = userEvent.setup();
+      render(<MigrationUispUsersSection />);
+      let dialog = await openCreate(user);
+      await user.click(await within(dialog).findByLabelText('Supervisor de zona'));
+      await user.click(within(dialog).getByRole('button', { name: 'Crear' }));
+      expect(
+        await screen.findByText(
+          '2 usuarios quedaron creados sin sus roles de empresa: asígnalos al editar el usuario.',
+        ),
+      ).toBeInTheDocument();
+      expect(screen.getByText(/1 usuario creado sin acceso/)).toBeInTheDocument();
+
+      resolveSpy.mockResolvedValueOnce(resolved(1));
+      await user.click(await screen.findByLabelText('Seleccionar a Persona 1'));
+      await user.click(screen.getByRole('button', { name: 'Crear (1)' }));
+      dialog = await screen.findByRole('dialog');
+      await user.click(within(dialog).getByRole('button', { name: 'Crear' }));
+      expect(
+        await screen.findByText(
+          '1 usuario quedó creado sin sus roles de empresa: asígnalos al editar el usuario.',
+        ),
+      ).toBeInTheDocument();
+    });
+
+    it('si falta permiso para asignar roles lo dice sin códigos', async () => {
+      grantPermissions(
+        AccessPermissionKey.ACCESS_PROFILES_READ,
+        AccessPermissionKey.ACCESS_ASSIGNMENTS_MANAGE,
+      );
+      jest.spyOn(accessControlApi, 'listProfiles').mockResolvedValue(allProfiles);
+      jest
+        .spyOn(migrationApi, 'resolveUispUsers')
+        .mockRejectedValue(new ApiError(403, 'FORBIDDEN', 'x'));
+      const user = userEvent.setup();
+      render(<MigrationUispUsersSection />);
+      const dialog = await openCreate(user);
+      await user.click(await within(dialog).findByLabelText('Supervisor de zona'));
+      await user.click(within(dialog).getByRole('button', { name: 'Crear' }));
+      expect(
+        await screen.findByText('No tienes permiso para asignar roles de empresa.'),
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/FORBIDDEN/)).not.toBeInTheDocument();
+    });
+  });
+
   it('enlazar envía solo las filas con coincidencia', async () => {
-    const resolveSpy = jest.spyOn(migrationApi, 'resolveUispUsers').mockResolvedValue([]);
+    const resolveSpy = jest.spyOn(migrationApi, 'resolveUispUsers').mockResolvedValue(resolved());
     const user = userEvent.setup();
     render(<MigrationUispUsersSection />);
     await user.click(await screen.findByLabelText('Seleccionar a Persona 1'));
@@ -436,7 +678,7 @@ describe('Lista de revisión', () => {
   });
 
   it('descartar pide confirmación y envía las filas pendientes', async () => {
-    const resolveSpy = jest.spyOn(migrationApi, 'resolveUispUsers').mockResolvedValue([]);
+    const resolveSpy = jest.spyOn(migrationApi, 'resolveUispUsers').mockResolvedValue(resolved());
     const user = userEvent.setup();
     render(<MigrationUispUsersSection />);
     await user.click(await screen.findByLabelText('Seleccionar a Persona 2'));
@@ -684,7 +926,7 @@ describe('Enlazar con… un usuario de iWana existente', () => {
   });
 
   it('confirma y envía el usuario elegido con ENLAZAR', async () => {
-    const resolveSpy = jest.spyOn(migrationApi, 'resolveUispUsers').mockResolvedValue([]);
+    const resolveSpy = jest.spyOn(migrationApi, 'resolveUispUsers').mockResolvedValue(resolved());
     const user = userEvent.setup();
     const dialog = await openLinkDialog(user);
     await user.click(await within(dialog).findByRole('button', { name: /Ana Gómez/ }));

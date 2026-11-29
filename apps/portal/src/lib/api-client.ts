@@ -152,6 +152,7 @@ import {
   type MigrationUispUsersInviteResult,
   type MigrationUispUsersReopenResult,
   type MigrationUispUsersResolve,
+  type MigrationUispUsersResolveResult,
   type SubscriberDocument,
   type CreateSubscriberTag,
   type SubscriberTag,
@@ -7291,9 +7292,9 @@ export const migrationApi = {
     ),
 
   resolveUispUsers: (payload: MigrationUispUsersResolve, tenantSlug?: string) =>
-    request<MigrationUispUser[]>(
+    request<MigrationUispUsersResolveResult>(
       '/migration/uisp-users/resolve',
-      { method: 'POST', body: JSON.stringify(payload) },
+      { method: 'POST', body: JSON.stringify(payload), returnFullResponse: true },
       tenantSlug,
     ),
 

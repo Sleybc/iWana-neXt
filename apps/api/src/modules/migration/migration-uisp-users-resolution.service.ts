@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   Logger,
   NotFoundException,
@@ -17,6 +18,7 @@ import {
   type MigrationUispUserResolveItem,
   type MigrationUispUsersInviteResult,
   type MigrationUispUsersReopenResult,
+  type MigrationUispUsersResolveResult,
   type UserRole,
 } from '@iwana/shared';
 import { AuditService } from '../audit/audit.service';
@@ -135,6 +137,11 @@ function roleNotAllowed(id: string): UnprocessableEntityException {
  *   no. Las tres purgan el nombre y el correo de la fila (CHECK de la 211).
  * - Los usuarios se crean e invitan solo por `MigrationUserProvisioningPort` (Usuarios): la
  *   migración no escribe en `users`. Los correos de invitación salen tras el COMMIT.
+ * - **Roles de empresa al crear** (spec v1.5 §2.3): si alguna fila `CREAR` trae
+ *   `accessProfileIds`, se exige antes de escribir `ADMIN` + `access.assignments.manage` (403
+ *   `FORBIDDEN`). Se asignan por el puerto de Usuarios **después del COMMIT**, en serie: la
+ *   asignación abre su propia transacción y no vería un usuario sin confirmar. Un fallo no
+ *   deshace el alta; se cuenta en `companyRolesNotAssigned` (sin ids ni PII).
  * - Auditoría en la misma transacción, solo con ids, números de UISP, rol y conteos.
  */
 @Injectable()
@@ -153,9 +160,20 @@ export class MigrationUispUsersResolutionService {
   async resolve(
     scope: MigrationTenantScope,
     items: MigrationUispUserResolveItem[],
-    actorId: string,
-  ): Promise<MigrationUispUser[]> {
+    actor: { id: string; role: string; ipAddress?: string },
+  ): Promise<MigrationUispUsersResolveResult> {
+    const actorId = actor.id;
+    // Permiso antes de abrir la transacción: sin él no se crea nada (403, como el alta por archivo).
+    if (items.some((item) => item.action === 'CREAR' && (item.accessProfileIds?.length ?? 0) > 0)) {
+      if (!(await this.provisioning.canAssignCompanyRoles({ id: actor.id, role: actor.role }))) {
+        throw new ForbiddenException({
+          code: 'FORBIDDEN',
+          message: 'No tienes autorización para asignar roles de empresa.',
+        });
+      }
+    }
     const created: string[] = [];
+    const companyRoles: Array<{ userId: string; profileIds: string[] }> = [];
     const data = await runInTenantSchema(this.dataSource, scope.schemaName, async (qr) => {
       const ctx: MigrationWriteContext = {
         manager: qr.manager,
@@ -214,6 +232,9 @@ export class MigrationUispUsersResolutionService {
           });
           targetUserId = result.userId;
           created.push(result.userId);
+          if (item.accessProfileIds && item.accessProfileIds.length > 0) {
+            companyRoles.push({ userId: result.userId, profileIds: item.accessProfileIds });
+          }
         }
         if (targetUserId) {
           await this.upsertUserMapping(qr.manager, scope, ctx, row, targetUserId);
@@ -224,11 +245,25 @@ export class MigrationUispUsersResolutionService {
       return this.readRows(qr.manager, scope.tenantId, ids);
     });
 
+    // Tras el COMMIT y en serie: `replaceUserProfiles` abre su propia transacción. El puerto no
+    // lanza; si lo hiciera, el alta ya está confirmada y se cuenta igual como no asignada.
+    let companyRolesNotAssigned = 0;
+    for (const assignment of companyRoles) {
+      const assigned = await this.provisioning
+        .assignCompanyRoles({
+          ...assignment,
+          actorId,
+          ...(actor.ipAddress ? { ipAddress: actor.ipAddress } : {}),
+        })
+        .catch(() => false);
+      if (!assigned) companyRolesNotAssigned += 1;
+    }
+
     this.provisioning.publishCreatedUsers(scope.tenantId, created);
     this.logger.log(
-      `[migration] Usuarios de UISP resueltos (tenant=${scope.tenantId}, filas=${items.length}, creados=${created.length}).`,
+      `[migration] Usuarios de UISP resueltos (tenant=${scope.tenantId}, filas=${items.length}, creados=${created.length}, rolesDeEmpresaSinAsignar=${companyRolesNotAssigned}).`,
     );
-    return data;
+    return { data, companyRolesNotAssigned };
   }
 
   /**
