@@ -52,10 +52,11 @@
  * 2026-11-16 §2.4): filename es texto libre del titular CUBIERTO por
  * AssuranceTitularErasureParticipant junto con la fila y el archivo (participante: bloque B del
  * plan); content_type es un dominio con CHECK y external_id el identificador de UISP.
- * Las tres de work_orders.external_id, work_orders.import_batch_id y
- * ticket_work_order_links.import_batch_id son de las órdenes de trabajo importadas de UISP
- * (migración 222, spec ola D): identificadores técnicos de importación, sin PII; el summary de la
+ * work_orders.external_id es el identificador de UISP de las órdenes de trabajo importadas
+ * (migración 222, spec ola D): identificador técnico de importación, sin PII; el summary de la
  * orden importada es texto fijo y notes es nulo, y ambos ya los cubre WfmTitularErasureParticipant.
+ * work_orders.import_batch_id y ticket_work_order_links.import_batch_id (222) son uuid: quedan
+ * fuera del predicado textual, como el resto de columnas import_batch_id, y no se declaran.
  */
 export type TextErasureManifestKind = 'CUBIERTA' | 'EXCLUIDA' | 'PENDIENTE-MOD14';
 
@@ -3798,12 +3799,6 @@ export const TEXT_ERASURE_MANIFEST: readonly TextErasureManifestEntry[] = [
   },
   {
     t: 'ticket_work_order_links',
-    c: 'import_batch_id',
-    k: 'EXCLUIDA',
-    d: 'CODIGO: identificador técnico de importación, sin PII',
-  },
-  {
-    t: 'ticket_work_order_links',
     c: 'notes',
     k: 'CUBIERTA',
     d: 'apps/api/src/modules/assurance/privacy/assurance-titular-erasure.participant.ts (R-6 B3)',
@@ -3982,12 +3977,6 @@ export const TEXT_ERASURE_MANIFEST: readonly TextErasureManifestEntry[] = [
   {
     t: 'work_orders',
     c: 'external_id',
-    k: 'EXCLUIDA',
-    d: 'CODIGO: identificador técnico de importación, sin PII',
-  },
-  {
-    t: 'work_orders',
-    c: 'import_batch_id',
     k: 'EXCLUIDA',
     d: 'CODIGO: identificador técnico de importación, sin PII',
   },

@@ -30,6 +30,8 @@ export interface UispFixtureOptions {
   extraContacts?: Array<Record<string, unknown>>;
   /** `assignedUserId` del primer ticket (número de usuario de UISP). */
   ticketAssignedUserId?: number | null;
+  /** `assignedJobIds` del primer ticket (ids de tareas de UISP); por defecto `[71, 72, 73]`. */
+  ticketJobIds?: number[];
   /** `activity` del primer ticket; por defecto, un comentario privado sin usuario. */
   ticketActivity?: Array<Record<string, unknown>>;
   /** `userId` de cada pago, en orden (número de usuario de UISP que lo registró). */
@@ -332,7 +334,7 @@ export async function buildSyntheticUispZip(options: UispFixtureOptions = {}): P
         status: 2,
         public: true,
         createdAt: '2023-03-01T00:00:00-0500',
-        assignedJobIds: [71, 72, 73],
+        assignedJobIds: options.ticketJobIds ?? [71, 72, 73],
         ...(options.ticketAssignedUserId !== undefined
           ? { assignedUserId: options.ticketAssignedUserId }
           : {}),

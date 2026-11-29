@@ -87,7 +87,7 @@ describe('222_work_order_import_columns', () => {
     expect(sql).toContain('DROP INDEX IF EXISTS idx_work_orders_import_batch');
     expect(sql).toContain('DROP COLUMN IF EXISTS import_batch_id');
     expect(sql).toContain('DROP COLUMN IF EXISTS external_id');
-    expect(sql).toContain("'CRM', 'ASSURANCE', 'PROVISIONING', 'TASKS', 'MANUAL'");
+    expect(sql).toContain("'CRM', 'ASSURANCE', 'PROVISIONING', 'MANUAL', 'TASKS'");
     expect(sql).not.toMatch(/CREATE TYPE[\s\S]*'MIGRATION'/);
     expect(sql).toContain(
       "'SUSCRIPTOR','CONTRATO','DOCUMENTO_COBRO','PAGO','TICKET','SOPORTE_DOCUMENTAL')",

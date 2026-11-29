@@ -655,6 +655,8 @@ describeDb('Importación UISP — promoción, conciliación y reversión sobre P
         DOCUMENTO_COBRO: 3,
         PAGO: 2,
         TICKET: 2,
+        // Ola D: la reversión siempre informa las OT importadas retiradas; este ZIP no trae tareas.
+        TAREA: 0,
         SOPORTE_DOCUMENTAL: 2,
       },
       etiquetasRetiradas: 1,

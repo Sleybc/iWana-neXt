@@ -128,7 +128,7 @@ export class WorkOrderImportColumns2220000000222 implements MigrationInterface {
     `);
     await queryRunner.query(`
       CREATE TYPE work_order_source_context AS ENUM (
-        'CRM', 'ASSURANCE', 'PROVISIONING', 'TASKS', 'MANUAL'
+        'CRM', 'ASSURANCE', 'PROVISIONING', 'MANUAL', 'TASKS'
       )
     `);
     await queryRunner.query(`

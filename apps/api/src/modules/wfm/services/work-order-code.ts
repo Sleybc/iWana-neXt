@@ -8,6 +8,9 @@ import type { EntityManager } from 'typeorm';
  * creaciones concurrentes del mismo tenant y día dentro de la transacción del llamador y se
  * libera al commit/rollback (compatible con pgBouncer en modo transaction).
  *
+ * El consecutivo es `MAX + 1` (no `COUNT + 1`): un hueco por una OT retirada no puede hacer que
+ * se repita el código de otra vigente.
+ *
  * `date` es la fecha cuyo AAAAMMDD entra al código; por defecto, ahora. La importación
  * histórica (ADR-110) pasa la fecha de cierre (spec ola D, E4).
  */
@@ -24,11 +27,18 @@ export async function generateWorkOrderCode(
     datePart,
   ]);
 
+  // Mayor consecutivo ya usado ese día (no el conteo): al retirar OT importadas (reversión de un
+  // lote) el conteo cae por debajo del mayor consecutivo y repetiría un código vigente. El alias
+  // sigue siendo `count`: sin huecos, ambos valores coinciden.
   const { count } = await manager
     .createQueryBuilder()
-    .select('COUNT(*)', 'count')
+    .select(
+      `COALESCE(MAX(CAST(SUBSTRING(wo.code FROM ${prefix.length + 1}) AS integer)), 0)`,
+      'count',
+    )
     .from('work_orders', 'wo')
     .where('wo.code LIKE :prefix', { prefix: `${prefix}%` })
+    .andWhere('wo.code ~ :shape', { shape: `^WO-${datePart}-[0-9]{1,9}$` })
     .andWhere('wo.tenant_id = :tenantId', { tenantId })
     .getRawOne();
 
