@@ -45,7 +45,6 @@ test('guard-paths: bloquea rutas reservadas y deja pasar el resto', () => {
     'C:/appiw/secrets/jwt.key',
     'C:/appiw/pnpm-lock.yaml',
     'C:/appiw/.mcp.json',
-    'C:/appiw/.claude/skills/postgresql/SKILL.md',
     'C:/appiw/.opencode/agents/sr-qa.md',
     'C:/appiw/tmp/PROMPT-MOD11-X-v1.0.md',
   ]) {
@@ -57,6 +56,22 @@ test('guard-paths: bloquea rutas reservadas y deja pasar el resto', () => {
     'C:/appiw/apps/api/src/main.ts',
   ]) {
     assert.equal(runHook('guard-paths.mjs', edit(path)).code, 0, path);
+  }
+});
+
+test('guard-paths: los punteros de .claude/skills/ solo se bloquean dentro del repo', () => {
+  const dir = fixture({});
+  try {
+    const run = (path) => runHook('guard-paths.mjs', edit(path), dir).code;
+    assert.equal(run(join(dir, '.claude/skills/postgresql/SKILL.md')), 2, 'puntero del repo');
+    assert.equal(run('.claude\\skills\\postgresql\\SKILL.md'), 2, 'ruta relativa con \\');
+    assert.equal(
+      run(`${dir}-home/.claude/skills/graphify/SKILL.md`),
+      0,
+      'skill personal fuera del repo',
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });
 

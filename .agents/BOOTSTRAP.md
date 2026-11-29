@@ -31,7 +31,7 @@ Si dos artefactos chocan en multi-tenancy, seguridad, boundaries o stack, no sin
 - Las reglas por archivo viven en `.github/instructions/*.instructions.md` y son complementos, no fuentes maestras.
 - **Todos** los prompts viven en `docs/prompts/`, sin excepcion: los de ejecucion por fase (`PROMPT-{MODULO}-{FASE}-v{VERSION}.md`) y los operativos reutilizables (`PROMPT-OPERATIVO-{NOMBRE}-v{VERSION}.md`). Depositar un prompt en cualquier otra carpeta es defecto bloqueante.
 - OpenCode, Codex y Claude Code quedan en paridad documental; los tres leen `AGENTS.md` y este bootstrap.
-- Las skills del repo viven en `.agents/skills/` y deben reutilizarse desde cualquier cliente que soporte ese catalogo; no dupliques reglas en un sistema paralelo de agentes. Claude Code, al no tener `skills.paths`, las consume via `CLAUDE.md` leyendo el `SKILL.md` correspondiente por descripcion.
+- Las skills del repo viven en `.agents/skills/` y deben reutilizarse desde cualquier cliente que soporte ese catalogo; no dupliques reglas en un sistema paralelo de agentes. Claude Code las descubre por los punteros generados de `.claude/skills/`: al activarse uno, lee y aplica el `SKILL.md` canonico al que remite.
 
 ## Recordatorios de alto riesgo
 

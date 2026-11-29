@@ -30,14 +30,25 @@ printf 'AUTH %s\nLLEN bull:<cola>:wait\n' "$REDIS_PASSWORD" | docker exec -i iwa
 Prefijo por defecto de BullMQ: `bull` (el repo no define otro; confírmalo con
 `SCAN 0 MATCH bull:*:meta COUNT 1000`).
 
-`assurance-field-service`, `evidence-analysis`, `evidence-orphan-detection`,
-`inventory-execution-requests`, `operations-execution-events`,
-`operations-execution-relay`, `operations-execution-tombstone`, `refresh-token-purge`,
-`schedule-events-sweep`, `search-index`, `tenant-provisioning`, `tenant-schema-purge`,
-`users-bulk-create`.
+No hay lista fija: las colas cambian con cada módulo. Localiza la cola en el código, desde la raíz del repo:
 
-Si una cola nueva no está en esta lista, búscala con
-`grep -rhoE "QUEUE[A-Z_]*\s*=\s*'[a-z0-9:-]+'" packages/shared/src apps`.
+1. **Nombres compartidos entre API y worker:** `packages/shared/src/constants/queue-names.ts`.
+2. **Nombres definidos junto a su módulo** (en `*.constants.ts`, en el propio procesador o en un contrato de `packages/shared/src/contracts/`):
+
+   ```bash
+   git grep -nE "(QUEUE|DLQ)[A-Z_]* *= *'[a-z0-9:-]+'" -- apps packages ':!*.spec.ts' ':!*.spec.tsx'
+   ```
+
+   Devuelve `ruta:línea:export const <CONSTANTE> = '<nombre efectivo>'`. Incluye los del archivo compartido. Descarta las constantes que no son colas (nombres o ids de job, anclas de UI). Usa `git grep`, no `grep -r`: este último recorre `node_modules` y no termina.
+3. **Confirma que la cola se registra o se consume** antes de inspeccionarla:
+
+   ```bash
+   git grep -nE "(registerQueue|@Processor|InjectQueue).*<CONSTANTE>" -- apps packages ':!*.spec.ts'
+   ```
+
+   Algunas colas del worker se registran en bloque desde una lista de `queue-names.ts`; si el segundo comando no muestra `registerQueue`, busca la constante en ese archivo.
+
+El nombre efectivo es el literal entre comillas: es la `Q` de `bull:Q:*`. Una misma cola puede estar declarada en más de un archivo (API y worker); el literal debe coincidir.
 
 ## Pasos
 

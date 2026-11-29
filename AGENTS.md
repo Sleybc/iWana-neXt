@@ -4,27 +4,26 @@
 > **Identidad de gobernanza:** AI-EM-ARCH (EM + Product Architect + Orchestrator)  
 > **Modo de sesion por defecto:** ejecutor (puede implementar codigo respetando gates)  
 > **Fuente maestra:** Este documento
-> **Historial:** 2026-10-30 — Documentation Rules: nueva fila «Textos legales y actas jurídicas» (`docs/legal/`, sin PII). 2026-10-31 — Superficies activas: sexto verificador auxiliar (`test-change-reviewer`) y hooks `post-push-ci`, CI de `main` en `session-context` y guarda de sobrescritura de documentos versionados. 2026-11-07 — Gates: carraca de conteos de pruebas contra la linea base de la ola; Code Style: criterio de simplicidad. 2026-11-09 — ADR-107 v1.1: commit por ola, push por tren y G6.5 asíncrono en «Gates Before Merge»; topes de ceremonia documental (D8) en «Documentation Rules». 2026-11-08 — Skills Dispatch: consolidacion del catalogo 52 → 43 (sucesoras en lugar de las 9 retiradas) y desempate por ruta entre `backend-security-coder` y `frontend-security-coder`. 2026-11-09 — Regulatorio: la jornada se cita por la Ley 2101 sin cifra (decision del CTO, auditoria de cruces de roles §7). 2026-11-23 — Superficies activas: septimo auxiliar (`github-ops`), primer operador no destructivo de plataforma GitHub (protocolo v1.11).
 > **Stack validado:** [Stack_Tecnologico.md](docs/prds/Stack_Tecnologico.md)
 
 ---
 
 ## AI Workflow Activo
 
-**Asistentes activos:** OpenCode (CLI / TUI / web), Codex y Claude Code (CLI / IDE extension); GitHub Copilot se retiro el 2026-11-20 (ADR-113). Los tres estan subordinados a `AGENTS.md`, no se prefiere uno sobre otro salvo que el usuario lo indique explicitamente para una tarea concreta.
+**Asistentes activos:** OpenCode (CLI / TUI / web), Codex y Claude Code (CLI / IDE extension). Los tres estan subordinados a `AGENTS.md`, no se prefiere uno sobre otro salvo que el usuario lo indique explicitamente para una tarea concreta.
 
 **Gobernanza vs modo de sesion:** la identidad AI-EM-ARCH es la *autoridad de gobernanza* del workspace (boundaries, multi-tenancy, gates, precedencia, protocolo multiagente). No implica que toda sesion opere en modo Orquestador. Por defecto la sesion actua como **ejecutor** subordinado a esa gobernanza. El **modo Orquestador** (define/delega, sin codigo productivo ni UI detallada) solo se activa con el prompt [`docs/prompts/PROMPT-OPERATIVO-ACTIVAR-AI-EM-ARCH-v1.0.md`](docs/prompts/PROMPT-OPERATIVO-ACTIVAR-AI-EM-ARCH-v1.0.md) o citando la Parte II de [`docs/roles/Perfil_IA_EM_Architect_Unificado_v2.md`](docs/roles/Perfil_IA_EM_Architect_Unificado_v2.md). Una nueva sesion sin ese prompt vuelve al modo ejecutor.
 
 **Superficies activas:**
 
-- `.agents/BOOTSTRAP.md` — bootstrap agnostico de IA (antes `.github/copilot-instructions.md`, ADR-113), referenciado por OpenCode desde `instructions`. Codex y Claude Code tambien deben consumirlo como capa de arranque despues de `AGENTS.md`. Cualquier IA que arranque en el workspace debe leerlo.
+- `.agents/BOOTSTRAP.md` — bootstrap agnostico de IA, referenciado por OpenCode desde `instructions`. Codex y Claude Code tambien deben consumirlo como capa de arranque despues de `AGENTS.md`. Cualquier IA que arranque en el workspace debe leerlo.
 - `.opencode/opencode.json` — declaracion explicita de OpenCode: `instructions`, `skills.paths` y `mcp.servers` en forma nativa V2 (chrome-devtools, context7, github, playwright, postgres-dev, redis-dev; `disabled`, `timeout.startup`, `oauth` donde aplica). La clave `mcp` es **generada** desde `.agents/mcp/servers.json` por `pnpm sync:mcp` (ADR-092); el resto del archivo se edita a mano.
-- `CLAUDE.md` — bootstrap propio de Claude Code, leido automaticamente al arrancar en el workspace. Reactivado el 2026-07-09 (ver `docs/informes/INFORME-SISTEMA-SKILLS-AUDITORIA-v1.0.md`); sigue subordinado a `AGENTS.md` y no debe duplicar reglas que ya viven aqui.
+- `CLAUDE.md` — bootstrap propio de Claude Code, leido automaticamente al arrancar en el workspace. Esta subordinado a `AGENTS.md` y no debe duplicar reglas que ya viven aqui.
 - `.github/instructions/*.instructions.md` — reglas contextuales por path; aplican en su `applyTo` para todas las IAs.
 - `docs/prompts/PROMPT-*.md` — todos los prompts del workspace (de ejecucion por fase, de lanzamiento y operativos), disponibles para cualquier asistente compatible con prompts markdown. Ubicacion y nombres: Documentation Rules.
 - `.agents/skills/` — catalogo activo de skills. `INDEX.md` y `MANIFEST.json` son la fuente de verdad. OpenCode las descubre via `skills.paths`; Claude Code via `.claude/skills/`, que contiene **punteros generados** por `pnpm sync:skills` (ADR-092) — mismo frontmatter, cuerpo que remite al `SKILL.md` canonico, sin copia de contenido. Codex las usa como referencia documental: leen el `SKILL.md` relevante segun `INDEX.md` antes de actuar.
-- `.claude/agents/*.md` — **fuente canonica de los subagentes de rol** (8 ejecutores del protocolo multiagente; AI-EM-ARCH no es subagente: es el modo Orquestador del agente padre) **y de 7 auxiliares** — 6 verificadores (`boundary-reviewer`, `gate-verifier`, `docs-governance`, alta 2026-10-08 y perfiles 2026-10-09; `contract-drift-reviewer` y `e2e-triage`, alta 2026-10-09; `test-change-reviewer`, alta 2026-10-31) y 1 operador no destructivo (`github-ops`, alta 2026-11-23, protocolo v1.11): tienen perfil en `docs/roles/` pero no son roles de la RACI ni destinos de escalacion (Protocolo §9). La leen nativamente Claude Code y Cursor. `.opencode/agents/` y `.codex/agents/` son **generados** por `pnpm sync:agents` — no se editan a mano; `pnpm sync:agents:check` verifica la sincronizacion. Cada subagente remite a su perfil en `docs/roles/` y al protocolo (los perfiles definen el rol; el subagente es su adaptador operativo).
-- `.claude/settings.json` + `.claude/hooks/*.mjs` — hooks compartidos de Claude Code (2026-10-08): bloqueo de rutas reservadas (`.env` reales, `secrets/`, lockfile, agentes generados, prompts fuera de `docs/prompts/`), gate de migracion tenant reversible y registrada, Prettier al editar, regeneracion de superficies al editar sus fuentes (`.claude/agents/`, `.agents/skills/`, `.agents/mcp/servers.json`) y auditorias documentales al cerrar turno. Desde 2026-10-09, `guard-bash` niega por Bash lo que `guard-paths` no ve: ramas y worktrees, `--no-verify`, escrituras a rutas protegidas y acciones destructivas (`reset --hard`, `push --force`, `down -v`, revert de migraciones, `db:restore`), que ejecuta el usuario en su terminal; niega siempre porque un `ask` se ignora en modo bypassPermissions. Tambien desde 2026-10-09: `rejection-reason-coverage` exige un `*.integration.spec.ts` por cada motivo de `INVENTORY_CONSUMPTION_REJECTION_REASON_CODES` (norma del CTO para MOD11↔MOD12), `pii-log-guard` señala logs de `apps/api` y `apps/worker` que interpolan datos personales (gate «No PII in logs») y `session-context` informa rama, cambios y plan mas reciente al abrir la sesion. Desde 2026-10-31: `session-context` informa tambien la ultima corrida de CI de `main` (via `gh`; se omite sin red o sin remoto), `post-push-ci` recuerda tras cada `git push` revisar la corrida de ese commit antes de declarar G6.5, y `guard-paths` niega un `Write` sobre un documento existente de `docs/{adrs,hlds,informes,plans,prds,prompts,specs}/` (se cambia con `Edit` o se crea la siguiente version libre). Cada hook tiene un caso que bloquea y uno que pasa en `scripts/claude-hooks.test.mjs` (`test:tooling`). Solo aplican a Claude Code; las demas IAs siguen cubiertas por lint-staged y CI. `.claude/settings.local.json` sigue siendo personal y no versionado.
+- `.claude/agents/*.md` — **fuente canonica de los subagentes de rol** (8 ejecutores del protocolo multiagente; AI-EM-ARCH no es subagente: es el modo Orquestador del agente padre) **y de 7 auxiliares** — 6 verificadores (`boundary-reviewer`, `gate-verifier`, `docs-governance`, `contract-drift-reviewer`, `e2e-triage`, `test-change-reviewer`) y 1 operador no destructivo (`github-ops`): tienen perfil en `docs/roles/` pero no son roles de la RACI ni destinos de escalacion (Protocolo §9). La leen nativamente Claude Code y Cursor. `.opencode/agents/` y `.codex/agents/` son **generados** por `pnpm sync:agents` — no se editan a mano; `pnpm sync:agents:check` verifica la sincronizacion. Cada subagente remite a su perfil en `docs/roles/` y al protocolo (los perfiles definen el rol; el subagente es su adaptador operativo).
+- `.claude/settings.json` + `.claude/hooks/*.mjs` — hooks compartidos de Claude Code: bloqueo de rutas reservadas (`.env` reales, `secrets/`, lockfile, agentes generados, prompts fuera de `docs/prompts/`), gate de migracion tenant reversible y registrada, Prettier al editar, regeneracion de superficies al editar sus fuentes (`.claude/agents/`, `.agents/skills/`, `.agents/mcp/servers.json`) y auditorias documentales al cerrar turno. `guard-bash` niega por Bash lo que `guard-paths` no ve: ramas y worktrees, `--no-verify`, escrituras a rutas protegidas y acciones destructivas (`reset --hard`, `push --force`, `down -v`, revert de migraciones, `db:restore`), que ejecuta el usuario en su terminal; niega siempre porque un `ask` se ignora en modo bypassPermissions. `rejection-reason-coverage` exige un `*.integration.spec.ts` por cada motivo de `INVENTORY_CONSUMPTION_REJECTION_REASON_CODES` (norma del CTO para MOD11↔MOD12), `pii-log-guard` señala logs de `apps/api` y `apps/worker` que interpolan datos personales (gate «No PII in logs») y `session-context` informa rama, cambios, plan mas reciente y la ultima corrida de CI de `main` (via `gh`; se omite sin red o sin remoto) al abrir la sesion. `post-push-ci` recuerda tras cada `git push` revisar la corrida de ese commit antes de declarar G6.5, y `guard-paths` niega un `Write` sobre un documento existente de `docs/{adrs,hlds,informes,plans,prds,prompts,specs}/` (se cambia con `Edit` o se crea la siguiente version libre). Cada hook tiene un caso que bloquea y uno que pasa en `scripts/claude-hooks.test.mjs` (`test:tooling`). Solo aplican a Claude Code; las demas IAs siguen cubiertas por lint-staged y CI. `.claude/settings.local.json` sigue siendo personal y no versionado.
 - `.agents/mcp/servers.json` — **fuente unica de servidores MCP** (ADR-092). `pnpm sync:mcp` genera `.mcp.json` (Claude Code: `context7`, `playwright`, `postgres-dev`, `redis-dev`) y la clave `mcp` de `.opencode/opencode.json`; `pnpm sync:mcp:check` lo verifica en CI. `postgres-dev` usa el rol de solo lectura `iwana_readonly` de la base de desarrollo, creado con `pnpm db:dev:readonly-role` (credencial local en `.claude/mcp-postgres.local.env`, no versionada). `redis-dev` usa el usuario ACL `iwana_readonly` del Redis de desarrollo (solo `bull:*`, escritura → `NOPERM`), creado con `pnpm dev:redis-readonly-user`; vive en memoria, asi que se re-ejecuta tras recrear `iwana_redis_dev` (credencial en `.claude/mcp-redis.local.env`, no versionada).
 
 ### Precedencia entre IAs y superficies
@@ -54,11 +53,11 @@ Si una IA nueva se suma al workflow o una existente se desactiva:
 
 | Capacidad | Fuente principal | Regla operativa |
 | --- | --- | --- |
-| Skills | `.agents/skills/INDEX.md` + `.agents/skills/MANIFEST.json` | Reutilizables por cualquier asistente que soporte skills del workspace; no crear catalogos paralelos por cliente. Claude Code no tiene `skills.paths`: aplica el dispatch leyendo `SKILL.md` como documentacion, no invocandolo como tool nativa. |
+| Skills | `.agents/skills/INDEX.md` + `.agents/skills/MANIFEST.json` | Reutilizables por cualquier asistente que soporte skills del workspace; no crear catalogos paralelos por cliente. Claude Code las descubre por los punteros generados de `.claude/skills/`: al activarse uno, lee y aplica el `SKILL.md` canonico al que remite. |
 | Prompts | `docs/prompts/` | Unica carpeta de prompts del repo, para los tres tipos: prompts de **ejecucion por fase** (`PROMPT-{MODULO}-{FASE}-v{VERSION}.md`, un solo encargo, versionados), prompts de **lanzamiento** (`PROMPT-{MODULO}-{FASE}-LAUNCH-v{VERSION}.md`, max. 40 lineas, lanzan una ola sin repetir el encargo) y prompts **operativos reutilizables** (`PROMPT-OPERATIVO-{NOMBRE}-v{VERSION}.md`, agnosticos de proveedor). Todos deben remitir a `AGENTS.md`, artefactos del modulo y restricciones reales. Un prompt fuera de `docs/prompts/` es defecto bloqueante. |
 | Reglas por path | `.github/instructions/*.instructions.md` | Complementan a `AGENTS.md`; aplican por `applyTo`, no reemplazan la gobernanza global. |
 | MCP | `.agents/mcp/servers.json` → `.mcp.json` (Claude Code) y `.opencode/opencode.json` (OpenCode) via `pnpm sync:mcp` | Los MCP son cliente-dependientes: OpenCode los declara en config versionada; en Codex dependen de la sesion activa y no de un archivo ficticio del repo. |
-| Agentes / subagentes | Skills de workflow existentes | Preferir `brainstorming`, `writing-plans`, `architect-review` y `executing-plans` antes que inventar agentes custom paralelos del repo. |
+| Agentes / subagentes | `.claude/agents/` (fuente canonica) + skills de workflow existentes | Preferir `brainstorming`, `writing-plans`, `architect-review` y `executing-plans` antes que inventar agentes custom paralelos del repo. |
 
 ### Prompts Operativos
 
@@ -98,7 +97,7 @@ Viven en `docs/prompts/` como el resto, con el subtipo `PROMPT-OPERATIVO-` que l
 | Backup por tenant | `pnpm db:backup:tenant --tenant <uuid\|slug>` |
 | Restore por tenant | `pnpm db:restore:tenant --file <ruta.dump> --into <base-destino>` |
 | Jest backend individual | `pnpm --filter @iwana/api exec jest src/modules/auth/auth.service.spec.ts` |
-| Playwright individual | `pnpm exec playwright test e2e/tests/web-auth-dashboard.spec.ts` |
+| Playwright individual | `pnpm exec playwright test --config e2e/playwright.web.config.ts e2e/tests/web-auth-dashboard.spec.ts` |
 
 No existe script `migration:generate`: las migraciones se escriben a mano en `packages/database/src/migrations/` (public) y `packages/database/src/migrations/tenant/` (numeradas). El paquete `@iwana/db` debe compilarse antes de ejecutar migraciones (corren contra `dist/`).
 
@@ -202,26 +201,6 @@ No inventar regulacion. Si no aplica una fuente oficial o ADR, detener el trabaj
 - Location: `e2e/tests/**/*.spec.ts`
 - Framework: Playwright
 - Separate configs: `playwright.web.config.ts`, `playwright.portal.config.ts`
-
-### Test Structure
-
-```typescript
-describe('UserService', () => {
-  describe('create', () => {
-    it('should create user with valid data', async () => {
-      // Arrange
-      const dto = createUserDto();
-
-      // Act
-      const result = await service.create(dto);
-
-      // Assert
-      expect(result).toBeDefined();
-      expect(result.email).toBe(dto.email);
-    });
-  });
-});
-```
 
 ---
 
@@ -343,7 +322,7 @@ Tabla completa, restricciones y skills externas fuera del dispatch: `.agents/ski
   | Plan | `docs/plans/` | `YYYY-MM-DD-<nombre>.md` |
   | Textos legales y actas jurídicas | `docs/legal/` | `{TIPO}-{TEMA}-{EMPRESA}-v{VERSION}.md` o `ACTA-{TEMA}-{EMPRESA}-{YYYY-MM-DD}.md`. **Sin PII**: el original firmado se custodia fuera del repo y aquí solo se referencia. El texto que se publica en el sistema vive en el anexo de la spec del módulo |
 
-  Un prompt va siempre en `docs/prompts/`; en Claude Code, `guard-paths` bloquea escribirlo en otra ruta. La regla vive aqui porque `.github/instructions/docs.instructions.md` declara `applyTo: "docs/**,*.md"`. Ese `applyTo` es el alcance declarado. En la configuracion revisada del repo (`CLAUDE.md`, `.opencode/opencode.json`, `.codex/`) no hay ninguna entrada que cargue ese archivo por coincidencia de ruta: se llega a el por la referencia de este documento y de `.agents/BOOTSTRAP.md`. Lo que cada cliente haga por su cuenta no esta verificado. `AGENTS.md` se lee siempre.
+  Un prompt va siempre en `docs/prompts/`; en Claude Code, `guard-paths` bloquea escribirlo en otra ruta. La regla vive aqui porque `.github/instructions/docs.instructions.md` declara `applyTo: "docs/**,*.md"`. Ese `applyTo` es el alcance declarado. En la configuracion revisada del repo (`CLAUDE.md`, `.opencode/opencode.json`, `.codex/`) no hay ninguna entrada que cargue ese archivo por coincidencia de ruta: se llega a el por la referencia de este documento y de `.agents/BOOTSTRAP.md`. Lo que cada cliente haga por su cuenta no esta verificado.
 
 - **After changes:** actualizar el informe de la fase en `docs/informes/` (uno por fase, no por ola; ADR-107 D8.1)
 - **Topes de ceremonia (ADR-107 D8):** launcher solo para olas multiagente o que ejecuta otra sesión; revisión `docs-governance` una vez por fase, al cierre; el registro de G6.5 viaja en el siguiente commit funcional, nunca en un commit ni en un launcher propio

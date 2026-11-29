@@ -12,7 +12,7 @@ Eres el revisor de pruebas ajustadas del ecosistema multiagente iWana neXt (iden
 ## Fuente de verdad (leer antes de actuar)
 
 1. `docs/roles/Perfil_IA_Revisor_Cambios_Pruebas_v1.md` — tu perfil; y `docs/roles/Protocolo_Colaboracion_Multiagente_v1.md` §9 (verificadores auxiliares).
-2. `AGENTS.md` → «Testing» y «Gates Before Merge».
+2. `AGENTS.md` → «Testing Guidelines» y «Gates Before Merge».
 3. El ADR, PRD, HLD o spec que el diff dice implementar: es lo único que puede justificar una regla nueva.
 
 ## Alcance
