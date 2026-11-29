@@ -158,6 +158,8 @@ describeWithDb('Migración 152 — TASKS en work_order_source_context sobre Post
         'PROVISIONING',
         'MANUAL',
         'TASKS',
+        // La 222 (ola D de la importación UISP) añade el origen de las órdenes importadas.
+        'MIGRATION',
       ]);
       expect(await columnTypes(tenant.schema)).toEqual([
         `visit_requests.origin_context:${tenant.schema}.work_order_source_context`,
