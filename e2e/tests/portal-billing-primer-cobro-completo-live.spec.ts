@@ -974,7 +974,8 @@ async function seedBusinessContract(
       legalRepresentative: {
         fullName: `Representante QA ${RUN_ID}`,
         documentType: 'CC',
-        documentNumber: `RL${RUN_ID.slice(0, 8)}`,
+        // Cédula: solo dígitos. Con «RL» + hex podía quedar sin dígitos y la API la rechazaba.
+        documentNumber: String(Number.parseInt(RUN_ID.slice(0, 8), 16)).padStart(10, '1'),
       },
       email: `qa-${tag}-${RUN_ID}@example.invalid`,
       address: `Dirección sintética ${RUN_ID}`,
