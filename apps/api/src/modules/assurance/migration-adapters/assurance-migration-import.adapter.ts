@@ -11,6 +11,7 @@ import {
   type ImportedTicketAttachmentResult,
   type ImportedAuthorsRefreshContext,
   type ImportedTicketAuthors,
+  type ImportedTicketEvent,
   type ImportedTicketAuthorsResult,
   type ImportedTicketCreated,
   type ImportedTicketInput,
@@ -115,31 +116,71 @@ export class AssuranceMigrationImportAdapter extends MigrationSupportImportPort 
     const commentIds: Array<string | null> = [];
     // El mapeo solo entrega texto vacío en comentarios con adjuntos (D4): se insertan igual.
     for (const comment of input.comments) {
+      const customer = comment.authorKind === 'CUSTOMER';
       const inserted = rowsOf<{ id: string }>(
         await ctx.manager.query(
-          `INSERT INTO ticket_comments (ticket_id, tenant_id, body, is_internal, author_user_id, created_at)
-           VALUES ($1, $2, $3, $4, $5, COALESCE($6::timestamptz, now()))
+          `INSERT INTO ticket_comments (
+             ticket_id, tenant_id, body, is_internal, author_user_id, created_at, author_kind)
+           VALUES ($1, $2, $3, $4, $5::uuid, COALESCE($6::timestamptz, now()), $7)
            RETURNING id::text AS id`,
           [
             ticketId,
             ctx.tenantId,
             comment.body,
             comment.internal,
-            comment.authorUserId ?? ctx.actorId,
+            // CUSTOMER: sin usuario (CHECK de la 220); nunca cae en quien importa.
+            customer ? null : (comment.authorUserId ?? ctx.actorId),
             comment.createdAt,
+            customer ? 'CUSTOMER' : 'STAFF',
           ],
         ),
       );
       commentIds.push(inserted[0]?.id ?? null);
     }
+    await this.insertImportedEvents(
+      ctx.manager,
+      ctx.tenantId,
+      ctx.batchId,
+      ticketId,
+      input.history ?? [],
+    );
     return { ticketId, commentIds };
+  }
+
+  /** Historial importado: SQL directo a la línea de tiempo, sin notificar; marcado con el lote. */
+  private async insertImportedEvents(
+    manager: MigrationWriteContext['manager'],
+    tenantId: string,
+    batchId: string,
+    ticketId: string,
+    events: readonly ImportedTicketEvent[],
+  ): Promise<number> {
+    for (const event of events) {
+      await manager.query(
+        `INSERT INTO ticket_timeline_events (
+           ticket_id, tenant_id, event_type, payload, actor_user_id, occurred_at, import_batch_id)
+         VALUES ($1, $2, $3::ticket_timeline_event_type, $4::jsonb, $5::uuid, $6::timestamptz, $7)`,
+        [
+          ticketId,
+          tenantId,
+          event.type,
+          JSON.stringify(event.payload),
+          event.actorUserId,
+          event.occurredAt,
+          batchId,
+        ],
+      );
+    }
+    return events.length;
   }
 
   /**
    * «Actualizar autores» (spec «usuarios» §2.7). Solo tickets de este lote. El asignado se fija
    * solo si sigue vacío (la importación lo dejaba vacío); creador y autores, solo si siguen a
-   * nombre de quien importó. Lo que alguien cambió después se respeta y se cuenta. Sin eventos,
-   * timeline ni notificaciones; `updated_at` no cambia (es atribución histórica).
+   * nombre de quien importó. Lo que alguien cambió después se respeta y se cuenta. Sin
+   * notificaciones; `updated_at` no cambia (es atribución histórica). Los eventos importados del
+   * ticket (`import_batch_id` del lote) se reconstruyen siempre desde `history`; los demás no se
+   * tocan. Un comentario esperado del cliente pasa a `author_kind = 'CUSTOMER'` sin usuario.
    */
   async refreshImportedAuthors(
     ctx: ImportedAuthorsRefreshContext,
@@ -150,6 +191,7 @@ export class AssuranceMigrationImportAdapter extends MigrationSupportImportPort 
       tickets: 0,
       comments: 0,
       respected: 0,
+      events: 0,
       changes: [],
     };
     for (const item of tickets) {
@@ -201,13 +243,32 @@ export class AssuranceMigrationImportAdapter extends MigrationSupportImportPort 
         }
       }
 
-      if (!item.comments.some((comment) => comment.authorUserId !== null)) continue;
+      await ctx.manager.query(
+        `DELETE FROM ticket_timeline_events
+          WHERE ticket_id = $1 AND tenant_id = $2 AND import_batch_id = $3`,
+        [item.ticketId, ctx.tenantId, ctx.batchId],
+      );
+      result.events += await this.insertImportedEvents(
+        ctx.manager,
+        ctx.tenantId,
+        ctx.batchId,
+        item.ticketId,
+        item.history,
+      );
+
+      if (
+        !item.comments.some(
+          (comment) => comment.authorUserId !== null || comment.authorKind === 'CUSTOMER',
+        )
+      ) {
+        continue;
+      }
       const stored = (await ctx.manager.query(
         `SELECT id::text, body, created_at, author_user_id::text AS author
            FROM ticket_comments WHERE ticket_id = $1 AND tenant_id = $2
           FOR UPDATE`,
         [item.ticketId, ctx.tenantId],
-      )) as Array<{ id: string; body: string; created_at: Date; author: string }>;
+      )) as Array<{ id: string; body: string; created_at: Date; author: string | null }>;
       const matches = matchImportedComments(
         stored.map((row) => ({
           id: row.id,
@@ -220,8 +281,25 @@ export class AssuranceMigrationImportAdapter extends MigrationSupportImportPort 
       );
       for (const match of matches) {
         if (match.current === match.target) continue;
-        if (!importers.has(match.current)) {
+        if (match.current === null || !importers.has(match.current)) {
           result.respected += 1;
+          continue;
+        }
+        if (match.target === null) {
+          await ctx.manager.query(
+            `UPDATE ticket_comments SET author_kind = 'CUSTOMER', author_user_id = NULL
+              WHERE id = $1 AND tenant_id = $2`,
+            [match.id, ctx.tenantId],
+          );
+          result.comments += 1;
+          result.changes.push({
+            entity: 'TICKET_COMMENT',
+            id: match.id,
+            field: 'author_user_id',
+            from: match.current,
+            to: null,
+          });
+          // Los adjuntos no tienen «cliente» como autor: `uploaded_by_user_id` se deja como está.
           continue;
         }
         await ctx.manager.query(
@@ -312,7 +390,8 @@ export class AssuranceMigrationImportAdapter extends MigrationSupportImportPort 
             WHERE t.tenant_id = $1 AND t.import_batch_id = $3)
         + (SELECT COUNT(*) FROM ticket_timeline_events e
              JOIN support_tickets t ON t.id = e.ticket_id
-            WHERE t.tenant_id = $1 AND t.import_batch_id = $3))::int AS activity`,
+            WHERE t.tenant_id = $1 AND t.import_batch_id = $3
+              AND e.import_batch_id IS NULL))::int AS activity`,
       [ctx.tenantId, refs, batchId],
     )) as Array<{ tickets: number; work_orders: number; activity: number }>;
     const row = rows[0] ?? { tickets: 0, work_orders: 0, activity: 0 };
@@ -434,6 +513,10 @@ export class AssuranceMigrationImportAdapter extends MigrationSupportImportPort 
   }
 
   async revertBatch(ctx: MigrationWriteContext): Promise<{ tickets: number }> {
+    await ctx.manager.query(
+      `DELETE FROM ticket_timeline_events WHERE tenant_id = $1 AND import_batch_id = $2`,
+      [ctx.tenantId, ctx.batchId],
+    );
     await ctx.manager.query(
       `DELETE FROM ticket_comments c
         USING support_tickets t

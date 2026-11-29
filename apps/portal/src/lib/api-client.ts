@@ -3543,7 +3543,9 @@ export interface AssuranceTicketComment extends TicketCommentAttachmentsField {
   tenantId: string;
   body: string;
   isInternal: boolean;
-  authorUserId: string;
+  /** `null` solo en comentarios del cliente importados de UISP. */
+  authorUserId: string | null;
+  authorKind: 'STAFF' | 'CUSTOMER';
   createdAt: string;
 }
 

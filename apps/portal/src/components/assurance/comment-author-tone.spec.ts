@@ -1,4 +1,8 @@
-import { COMMENT_AUTHOR_TONES, buildCommentAuthorTones } from './comment-author-tone';
+import {
+  COMMENT_AUTHOR_TONES,
+  buildCommentAuthorTones,
+  commentAuthorToneKey,
+} from './comment-author-tone';
 
 describe('buildCommentAuthorTones', () => {
   it('da un tono distinto a cada persona, en orden de aparición', () => {
@@ -29,5 +33,13 @@ describe('buildCommentAuthorTones', () => {
       expect(tone.mark).toMatch(/bg-.+ text-.+ dark:bg-.+ dark:text-.+/);
       expect(tone.border).toMatch(/border-l-.+ dark:border-l-.+/);
     }
+  });
+});
+
+describe('commentAuthorToneKey', () => {
+  it('agrupa al cliente en una sola clave y al personal por usuario', () => {
+    expect(commentAuthorToneKey({ authorKind: 'CUSTOMER', authorUserId: null })).toBe('customer');
+    expect(commentAuthorToneKey({ authorKind: 'STAFF', authorUserId: 'u1' })).toBe('u1');
+    expect(commentAuthorToneKey({ authorKind: 'STAFF', authorUserId: null })).toBe('');
   });
 });

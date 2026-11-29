@@ -121,6 +121,7 @@ const COMMENTS: AssuranceTicketComment[] = [
     body: 'Comentario sintético con evidencia.',
     isInternal: false,
     authorUserId: AGENT.id,
+    authorKind: 'STAFF',
     createdAt: '2026-11-02T10:00:00.000Z',
     attachments: [attachment('a1', 'foto-a.jpg'), attachment('a2', 'foto-b.jpg')],
   },

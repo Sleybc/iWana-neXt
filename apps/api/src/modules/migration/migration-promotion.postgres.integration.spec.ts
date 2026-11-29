@@ -1773,7 +1773,7 @@ describeDb('Importación UISP — promoción, conciliación y reversión sobre P
            FROM support_tickets WHERE import_batch_id = $1 AND subject = 'Ticket sintético con tareas'`,
         [batchId],
       );
-      const comments = await sql<{ body: string; author: string }>(
+      const comments = await sql<{ body: string; author: string | null }>(
         `SELECT body, author_user_id::text AS author FROM ticket_comments
           WHERE ticket_id = $1 ORDER BY body`,
         [ticket!.id],
@@ -1857,7 +1857,8 @@ describeDb('Importación UISP — promoción, conciliación y reversión sobre P
       await expect(promoteNow(batchId)).resolves.toBe('CONCILIADO');
       const before = await ticketState(batchId);
       expect(before.ticket).toMatchObject({ assigned: null, created_by: actorId });
-      expect(before.authors).toEqual({ Abre: actorId, Otro: actorId, Cliente: actorId });
+      // Ola B: el comentario sin `userId` es del cliente (`author_user_id` NULL), no del importador.
+      expect(before.authors).toEqual({ Abre: actorId, Otro: actorId, Cliente: null });
       expect(before.payments).toEqual([actorId, actorId]);
       expect(await unlinkedObservation(batchId)).toBe(3);
 
@@ -1888,7 +1889,7 @@ describeDb('Importación UISP — promoción, conciliación y reversión sobre P
       });
       const after = await ticketState(batchId);
       expect(after.ticket).toMatchObject({ assigned: someone, created_by: ana });
-      expect(after.authors).toEqual({ Abre: ana, Otro: luis, Cliente: actorId });
+      expect(after.authors).toEqual({ Abre: ana, Otro: luis, Cliente: null });
       expect(after.payments).toEqual([luis, ana]);
       expect(await unlinkedObservation(batchId)).toBeUndefined();
 
@@ -2017,6 +2018,152 @@ describeDb('Importación UISP — promoción, conciliación y reversión sobre P
           ([entry]) => (entry as { entityType: string }).entityType !== 'MigrationBatch',
         ),
       ).toHaveLength(0);
+    });
+
+    describe('spec ola B «historial del ticket» §3.1–§3.5', () => {
+      const T3 = '2023-03-03T10:00:00-0500';
+      const T4 = '2023-03-03T11:00:00-0500';
+      const iso = (value: string) => new Date(value).toISOString();
+
+      /** Ticket con asignación, reasignación y cierre, y un comentario del cliente (sin `userId`). */
+      const historyActivity = (a: number, b: number) => [
+        { id: 1, userId: a, createdAt: T1, assignment: { assignedUserId: a } },
+        { id: 2, userId: b, createdAt: T2, assignment: { assignedUserId: b } },
+        { id: 3, userId: b, createdAt: T3, statusChange: { status: 3 } },
+        { id: 4, public: true, createdAt: T4, comment: { body: 'Consulta del cliente' } },
+      ];
+
+      async function ticketId(batchId: string): Promise<string> {
+        const [row] = await sql<{ id: string }>(
+          `SELECT id::text FROM support_tickets
+            WHERE import_batch_id = $1 AND subject = 'Ticket sintético con tareas'`,
+          [batchId],
+        );
+        return row!.id;
+      }
+
+      const importedEvents = (batchId: string, ticket: string) =>
+        sql<{
+          type: string;
+          occurred_at: Date;
+          actor: string | null;
+          payload: Record<string, unknown>;
+          batch: string | null;
+        }>(
+          `SELECT event_type::text AS type, occurred_at, actor_user_id::text AS actor, payload,
+                  import_batch_id::text AS batch
+             FROM ticket_timeline_events
+            WHERE ticket_id = $1 AND import_batch_id = $2
+            ORDER BY occurred_at, event_type::text`,
+          [ticket, batchId],
+        );
+
+      it('promueve el historial con actores sin resolver, «Actualizar autores» los completa sin duplicar', async () => {
+        const ana = await seedUser();
+        const luis = await seedUser();
+        // Ana (usuario A) tiene equivalencia al promover; Luis (usuario B) todavía no.
+        await linkUser(uisp(31), ana);
+        const batchId = await simulatedBatch([run * 10 + 23], [], {
+          ticketAssignedUserId: uisp(32),
+          ticketActivity: historyActivity(uisp(31), uisp(32)),
+        });
+        await expect(promoteNow(batchId)).resolves.toBe('CONCILIADO');
+        const ticket = await ticketId(batchId);
+
+        const before = await importedEvents(batchId, ticket);
+        expect(before.map((event) => event.type)).toEqual(['ASSIGNED', 'REASSIGNED', 'CLOSED']);
+        expect(before.map((event) => event.occurred_at.toISOString())).toEqual([
+          iso(T1),
+          iso(T2),
+          iso(T3),
+        ]);
+        expect(before.every((event) => event.batch === batchId)).toBe(true);
+        expect(before.map((event) => event.actor)).toEqual([ana, null, null]);
+        expect(before[0]!.payload).toEqual({ assignedUserId: ana });
+        expect(before[1]!.payload).toEqual({
+          previousAssignedUserId: ana,
+          assignedUserId: null,
+        });
+        // El comentario del cliente nunca cae en quien importó (spec §3.3).
+        const [comment] = await sql<{ kind: string; author: string | null }>(
+          `SELECT author_kind AS kind, author_user_id::text AS author
+             FROM ticket_comments WHERE ticket_id = $1 AND body = 'Consulta del cliente'`,
+          [ticket],
+        );
+        expect(comment).toEqual({ kind: 'CUSTOMER', author: null });
+        // Todo el ticket del lote: solo esos tres eventos, ninguno sin marca de lote.
+        const [all] = await sql<{ n: number }>(
+          `SELECT COUNT(*)::int AS n FROM ticket_timeline_events WHERE ticket_id = $1`,
+          [ticket],
+        );
+        expect(all!.n).toBe(3);
+
+        await linkUser(uisp(32), luis);
+        await promotion.refreshAuthors(scope(), batchId, actorId);
+        const after = await importedEvents(batchId, ticket);
+        // Se reconstruyen, no se duplican: siguen tres, con fecha y tipo iguales.
+        expect(after.map((event) => event.type)).toEqual(['ASSIGNED', 'REASSIGNED', 'CLOSED']);
+        expect(after.map((event) => event.occurred_at.toISOString())).toEqual([
+          iso(T1),
+          iso(T2),
+          iso(T3),
+        ]);
+        expect(after.map((event) => event.actor)).toEqual([ana, luis, luis]);
+        expect(after[0]!.payload).toEqual({ assignedUserId: ana });
+        expect(after[1]!.payload).toEqual({
+          previousAssignedUserId: ana,
+          assignedUserId: luis,
+        });
+        expect((await ticketState(batchId)).ticket.assigned).toBe(luis);
+        expect((await ticketState(batchId)).authors).toEqual({ 'Consulta del cliente': null });
+
+        // Repetir tampoco duplica.
+        await promotion.refreshAuthors(scope(), batchId, actorId);
+        expect(await importedEvents(batchId, ticket)).toHaveLength(3);
+        const [again] = await sql<{ n: number }>(
+          `SELECT COUNT(*)::int AS n FROM ticket_timeline_events WHERE import_batch_id = $1`,
+          [batchId],
+        );
+        expect(again!.n).toBe(3);
+      });
+
+      it('un evento posterior sin lote bloquea la reversión (TICKET_POSTERIOR); sin él, retira los eventos y los tickets', async () => {
+        const ana = await seedUser();
+        await linkUser(uisp(33), ana);
+        const batchId = await simulatedBatch([run * 10 + 24], [], {
+          ticketActivity: historyActivity(uisp(33), uisp(33)),
+        });
+        await expect(promoteNow(batchId)).resolves.toBe('CONCILIADO');
+        const ticket = await ticketId(batchId);
+        expect(await importedEvents(batchId, ticket)).toHaveLength(3);
+
+        // Un evento de iWana (sin `import_batch_id`) sobre el ticket importado.
+        const [manual] = await sql<{ id: string }>(
+          `INSERT INTO ticket_timeline_events (ticket_id, tenant_id, event_type, payload, actor_user_id, occurred_at)
+           VALUES ($1, $2, 'COMMENT_ADDED', '{}'::jsonb, $3, now()) RETURNING id::text`,
+          [ticket, tenantId, ana],
+        );
+        await expect(reversion.revert(scope(), batchId, actorId)).rejects.toMatchObject({
+          response: {
+            code: 'MIGRATION_REVERT_BLOCKED',
+            details: { blockers: [{ motivo: 'TICKET_POSTERIOR', cantidad: 1 }] },
+          },
+        });
+        // Nada se tocó: el ticket y los tres eventos importados siguen.
+        expect((await countsFor(batchId)).tickets).toBe(2);
+        expect(await importedEvents(batchId, ticket)).toHaveLength(3);
+
+        // Los eventos importados por sí solos no bloquean: sin el manual, la reversión retira todo.
+        await sql(`DELETE FROM ticket_timeline_events WHERE id = $1`, [manual!.id]);
+        await reversion.revert(scope(), batchId, actorId);
+        const [events] = await sql<{ n: number }>(
+          `SELECT COUNT(*)::int AS n FROM ticket_timeline_events
+            WHERE import_batch_id = $1 OR ticket_id = $2`,
+          [batchId, ticket],
+        );
+        expect(events!.n).toBe(0);
+        expect((await countsFor(batchId)).tickets).toBe(0);
+      });
     });
   });
 });

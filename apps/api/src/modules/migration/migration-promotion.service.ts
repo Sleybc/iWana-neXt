@@ -667,7 +667,10 @@ export class MigrationPromotionService {
           if (
             attribution.assignedUserId === null &&
             attribution.createdByUserId === null &&
-            attribution.comments.every((comment) => comment.authorUserId === null)
+            attribution.history.length === 0 &&
+            attribution.comments.every(
+              (comment) => comment.authorUserId === null && comment.authorKind !== 'CUSTOMER',
+            )
           ) {
             continue;
           }
@@ -679,7 +682,9 @@ export class MigrationPromotionService {
               body: comment.body,
               createdAt: comment.createdAt,
               authorUserId: comment.authorUserId,
+              authorKind: comment.authorKind ?? 'STAFF',
             })),
+            history: attribution.history,
           });
         } else {
           const { createdBy } = paymentAttribution(record.payload.raw, resolveUser);
@@ -746,7 +751,7 @@ export class MigrationPromotionService {
           userId: actorId,
           tenantId: scope.tenantId,
           schemaName: scope.schemaName,
-          newValue: { action: 'ACTUALIZAR_AUTORES', ...result },
+          newValue: { action: 'ACTUALIZAR_AUTORES', ...result, eventos: support.events },
         },
         qr.manager,
       );
@@ -1063,6 +1068,7 @@ export class MigrationPromotionService {
           comments: attribution.comments,
           assignedUserId: attribution.assignedUserId,
           createdByUserId: attribution.createdByUserId,
+          history: attribution.history,
         });
         const adjuntos = await this.importTicketAttachments(ctx, {
           created,

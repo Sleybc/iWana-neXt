@@ -248,11 +248,87 @@ export function ticketCommentEntries(
         body: (body ?? '').slice(0, 10_000),
         internal: !(ticketPublic && entry?.['public'] === true),
         createdAt: instant(entry?.['createdAt']),
+        authorKind:
+          entry?.['userId'] === undefined || entry?.['userId'] === null ? 'CUSTOMER' : 'STAFF',
       },
       userId: entry?.['userId'],
       // `comment.attachments[]` sin validar (spec MOD09 adjuntos §2.3; lo lee la promoción).
       attachments: comment?.['attachments'],
     });
+  }
+  return result;
+}
+
+type TicketStatusValue = ImportedTicketInput['status'];
+
+/** Entrada de historial de `activity[]` con números de UISP sin resolver (spec ola B §3.1). */
+export type UispTicketHistoryEntry =
+  | {
+      kind: 'STATUS';
+      type: 'STATUS_CHANGED' | 'CLOSED';
+      occurredAt: string;
+      userId: unknown;
+      from: TicketStatusValue | null;
+      to: TicketStatusValue;
+    }
+  | {
+      kind: 'ASSIGNMENT';
+      type: 'ASSIGNED' | 'REASSIGNED';
+      occurredAt: string;
+      userId: unknown;
+      /** `undefined`: sin asignado conocido antes en `activity[]`. */
+      previousAssignee: unknown;
+      assignee: unknown;
+    };
+
+/**
+ * Cambios de estado y reasignaciones de `activity[]` en orden (spec ola B §3.1, supuestos U1–U5
+ * sin confirmar contra el ZIP real): campo ausente = entrada omitida, nunca inventada.
+ */
+export function ticketHistoryEntries(raw: Raw): UispTicketHistoryEntry[] {
+  const rawActivity = Array.isArray(raw?.['activity']) ? (raw['activity'] as Raw[]) : [];
+  // UISP no garantiza el orden de activity[]: `from` y previousAssignee dependen de la cronología (sort estable).
+  const activity = rawActivity
+    .flatMap((entry) => {
+      if (!entry || typeof entry !== 'object') return [];
+      const occurredAt = instant(entry['createdAt']);
+      return occurredAt ? [{ entry, occurredAt }] : [];
+    })
+    .sort((a, b) => Date.parse(a.occurredAt) - Date.parse(b.occurredAt));
+  const result: UispTicketHistoryEntry[] = [];
+  let lastStatus: TicketStatusValue | null = null;
+  let lastAssignee: unknown = undefined;
+  for (const { entry, occurredAt } of activity) {
+    const change = entry['statusChange'] as Raw;
+    const code = change?.['status'];
+    if (typeof code === 'number' || (typeof code === 'string' && /^\d+$/.test(code))) {
+      const to = ticketStatus(code);
+      if (to !== lastStatus) {
+        result.push({
+          kind: 'STATUS',
+          type: to === 'CLOSED' ? 'CLOSED' : 'STATUS_CHANGED',
+          occurredAt,
+          userId: entry['userId'],
+          from: lastStatus,
+          to,
+        });
+      }
+      lastStatus = to;
+    }
+    const assignment = entry['assignment'] as Raw;
+    if (assignment && typeof assignment === 'object' && 'assignedUserId' in assignment) {
+      const assignee = assignment['assignedUserId'] ?? null;
+      const known = lastAssignee !== undefined && lastAssignee !== null;
+      result.push({
+        kind: 'ASSIGNMENT',
+        type: known ? 'REASSIGNED' : 'ASSIGNED',
+        occurredAt,
+        userId: entry['userId'],
+        previousAssignee: lastAssignee,
+        assignee,
+      });
+      lastAssignee = assignee;
+    }
   }
   return result;
 }

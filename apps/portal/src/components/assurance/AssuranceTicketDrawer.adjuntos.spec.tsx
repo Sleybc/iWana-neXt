@@ -96,6 +96,7 @@ function comment(
     body: `Comentario ${id}`,
     isInternal: false,
     authorUserId: 'user-1',
+    authorKind: 'STAFF',
     createdAt: '2026-11-16T11:00:00.000Z',
     attachments,
     ...overrides,

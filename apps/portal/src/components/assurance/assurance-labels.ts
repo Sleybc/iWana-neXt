@@ -15,7 +15,11 @@ import {
 } from '@iwana/shared';
 import { EXECUTION_ORDER_NUMBER_PATTERN, type ExecutionOrderResult } from '@iwana/shared';
 import type { AssuranceWorkQueue } from '@iwana/shared';
-import type { AssuranceTimelineEvent, InternalUser } from '@/lib/api-client';
+import type {
+  AssuranceTicketComment,
+  AssuranceTimelineEvent,
+  InternalUser,
+} from '@/lib/api-client';
 import { EXECUTION_ORDER_RESULT_LABELS } from '@/components/operations/operations-labels';
 import { getSystemBaseRoleLabel } from '@/lib/system-vocabulary';
 
@@ -41,6 +45,7 @@ export const ASSURANCE_UNLINKED_WORK_ORDER_LABEL = 'Sin vincular';
 export const ASSURANCE_UNASSIGNED_LABEL = 'Sin asignar';
 export const ASSURANCE_UNAVAILABLE_ASSIGNEE_LABEL = 'Responsable no disponible';
 export const ASSURANCE_UNKNOWN_AUTHOR_LABEL = 'Usuario no disponible';
+export const ASSURANCE_CUSTOMER_AUTHOR_LABEL = 'Cliente';
 
 export const ASSURANCE_TICKET_TYPE_LABELS: Record<TicketType, string> = {
   [TicketType.CUSTOMER_INCIDENT]: 'Incidente de cliente',
@@ -356,6 +361,17 @@ export function getAssuranceAuthorDisplayName(user: InternalUser | null | undefi
   return user ? formatAssuranceUserName(user) : ASSURANCE_UNKNOWN_AUTHOR_LABEL;
 }
 
+/** Autor de un comentario: «Cliente» si lo escribió el cliente; si no, la persona del personal. */
+export function getAssuranceCommentAuthorName(
+  comment: Pick<AssuranceTicketComment, 'authorKind' | 'authorUserId'>,
+  usersById: Map<string, InternalUser>,
+): string {
+  if (comment.authorKind === 'CUSTOMER') return ASSURANCE_CUSTOMER_AUTHOR_LABEL;
+  return getAssuranceAuthorDisplayName(
+    comment.authorUserId ? usersById.get(comment.authorUserId) : undefined,
+  );
+}
+
 /** Resultado de la orden en el historial: rótulo de Operaciones, nunca el valor crudo. */
 export function getAssuranceExecutionResultLabel(value: unknown): string {
   if (typeof value !== 'string' || !value) return 'Sin resultado';
@@ -370,7 +386,9 @@ export function getAssuranceTimelineDescription(
 
   switch (event.eventType) {
     case TicketTimelineEventType.STATUS_CHANGED:
-      return `${getAssuranceTicketStatusLabel(String(payload.from ?? ''))} → ${getAssuranceTicketStatusLabel(String(payload.to ?? ''))}`;
+      return payload.from
+        ? `${getAssuranceTicketStatusLabel(String(payload.from))} → ${getAssuranceTicketStatusLabel(String(payload.to ?? ''))}`
+        : getAssuranceTicketStatusLabel(String(payload.to ?? ''));
     case TicketTimelineEventType.ASSIGNED:
     case TicketTimelineEventType.REASSIGNED: {
       const assignedUserId =

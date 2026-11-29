@@ -28,9 +28,13 @@ export class TicketComment {
   @Column({ name: 'is_internal', type: 'boolean', default: false })
   isInternal: boolean;
 
-  /** Autor del comentario — referencia logica a users.id */
-  @Column({ name: 'author_user_id', type: 'uuid' })
-  authorUserId: string;
+  /** Origen del comentario: personal de iWana o el cliente (importado, sin usuario) */
+  @Column({ name: 'author_kind', type: 'varchar', length: 16, default: 'STAFF' })
+  authorKind: 'STAFF' | 'CUSTOMER';
+
+  /** Autor del comentario — referencia logica a users.id; null si es del cliente */
+  @Column({ name: 'author_user_id', type: 'uuid', nullable: true })
+  authorUserId: string | null;
 
   @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
   createdAt: Date;

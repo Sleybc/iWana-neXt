@@ -35,4 +35,8 @@ export class TicketTimelineEvent {
 
   @Column({ name: 'occurred_at', type: 'timestamptz' })
   occurredAt: Date;
+
+  /** Lote de importacion que creo el evento; null si no es importado */
+  @Column({ name: 'import_batch_id', type: 'uuid', nullable: true })
+  importBatchId: string | null;
 }

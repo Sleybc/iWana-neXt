@@ -15,24 +15,31 @@
  * intercambia autores. Dos comentarios idénticos en cuerpo e instante son indistinguibles: da
  * igual cuál lleve cada autor. Un comentario sin pareja (cuerpo suprimido por privacidad o
  * comentario nuevo de iWana) no se toca.
+ *
+ * Comentarios del cliente (`authorKind: 'CUSTOMER'`, sin usuario): una fila almacenada sin
+ * `authorUserId` es del cliente. Un esperado CUSTOMER empareja con `target: null` y prefiere la
+ * fila que ya es del cliente; un esperado STAFF nunca ocupa una fila del cliente.
  */
 export interface StoredImportedComment {
   id: string;
   body: string;
   createdAt: Date | string;
-  authorUserId: string;
+  /** `null`: comentario del cliente (`author_kind = 'CUSTOMER'`). */
+  authorUserId: string | null;
 }
 
 export interface ExpectedImportedComment {
   body: string;
   createdAt: string | null;
   authorUserId: string | null;
+  authorKind?: 'STAFF' | 'CUSTOMER';
 }
 
 export interface MatchedImportedComment {
   id: string;
-  target: string;
-  current: string;
+  /** `null`: debe quedar como comentario del cliente. */
+  target: string | null;
+  current: string | null;
 }
 
 const epoch = (value: Date | string) => (value instanceof Date ? value : new Date(value)).getTime();
@@ -51,24 +58,28 @@ export function matchImportedComments(
 
   const claim = (index: number, item: ExpectedImportedComment, timed: boolean) => {
     const time = timed ? epoch(item.createdAt!) : null;
+    const customer = item.authorKind === 'CUSTOMER';
     const candidates = rows.filter(
       (row) =>
         !used.has(row.id) &&
+        (customer || row.authorUserId !== null) &&
         row.body === item.body &&
         (time === null || epoch(row.createdAt) === time),
     );
     const chosen =
-      (item.authorUserId !== null
-        ? candidates.find((row) => row.authorUserId === item.authorUserId)
-        : undefined) ??
-      candidates.find((row) => importers.has(row.authorUserId)) ??
+      (customer
+        ? candidates.find((row) => row.authorUserId === null)
+        : item.authorUserId !== null
+          ? candidates.find((row) => row.authorUserId === item.authorUserId)
+          : undefined) ??
+      candidates.find((row) => row.authorUserId !== null && importers.has(row.authorUserId)) ??
       candidates[0];
     if (!chosen) return;
     used.add(chosen.id);
-    if (item.authorUserId !== null) {
+    if (customer || item.authorUserId !== null) {
       byIndex.set(index, {
         id: chosen.id,
-        target: item.authorUserId,
+        target: customer ? null : item.authorUserId,
         current: chosen.authorUserId,
       });
     }

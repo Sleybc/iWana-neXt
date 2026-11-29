@@ -81,4 +81,48 @@ describe('matchImportedComments', () => {
     const expected = [{ body: 'Original', createdAt: T1, authorUserId: ANA }];
     expect(matchImportedComments(stored, expected, [IMPORTER])).toEqual([]);
   });
+
+  describe('comentarios del cliente (CUSTOMER)', () => {
+    it('un esperado CUSTOMER empareja y devuelve target null con el autor actual', () => {
+      const stored = [{ id: 'a', body: 'Hola', createdAt: new Date(T1), authorUserId: IMPORTER }];
+      const expected = [
+        { body: 'Hola', createdAt: T1, authorUserId: null, authorKind: 'CUSTOMER' as const },
+      ];
+      expect(matchImportedComments(stored, expected, [IMPORTER])).toEqual([
+        { id: 'a', target: null, current: IMPORTER },
+      ]);
+    });
+
+    it('en un empate el esperado CUSTOMER prefiere la fila que ya es del cliente', () => {
+      const stored = [
+        { id: 'a', body: 'X', createdAt: new Date(T1), authorUserId: IMPORTER },
+        { id: 'b', body: 'X', createdAt: new Date(T1), authorUserId: null },
+      ];
+      const expected = [
+        { body: 'X', createdAt: T1, authorUserId: null, authorKind: 'CUSTOMER' as const },
+      ];
+      expect(matchImportedComments(stored, expected, [IMPORTER])).toEqual([
+        { id: 'b', target: null, current: null },
+      ]);
+    });
+
+    it('un esperado STAFF nunca ocupa una fila ya del cliente', () => {
+      const stored = [
+        { id: 'a', body: 'X', createdAt: new Date(T1), authorUserId: null },
+        { id: 'b', body: 'X', createdAt: new Date(T1), authorUserId: IMPORTER },
+      ];
+      const expected = [
+        { body: 'X', createdAt: T1, authorUserId: ANA, authorKind: 'STAFF' as const },
+      ];
+      expect(matchImportedComments(stored, expected, [IMPORTER])).toEqual([
+        { id: 'b', target: ANA, current: IMPORTER },
+      ]);
+    });
+
+    it('un esperado STAFF sin otra fila que la del cliente no empareja nada', () => {
+      const stored = [{ id: 'a', body: 'X', createdAt: new Date(T1), authorUserId: null }];
+      const expected = [{ body: 'X', createdAt: T1, authorUserId: ANA }];
+      expect(matchImportedComments(stored, expected, [IMPORTER])).toEqual([]);
+    });
+  });
 });

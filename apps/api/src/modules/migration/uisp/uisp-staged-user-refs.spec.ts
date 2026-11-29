@@ -11,6 +11,20 @@ describe('stagedUispUserRefs', () => {
     expect([...refs].sort((a, b) => a - b)).toEqual([7, 12]);
   });
 
+  it('lee el asignado de cada reasignación de la actividad', () => {
+    const refs = stagedUispUserRefs('TICKET', {
+      raw: {
+        activity: [
+          { userId: 7, assignment: { assignedUserId: 11 } },
+          { assignment: { assignedUserId: '12' } },
+          { assignment: { assignedUserId: null } },
+          { assignment: null },
+        ],
+      },
+    });
+    expect([...refs].sort((a, b) => a - b)).toEqual([7, 11, 12]);
+  });
+
   it('lee el registrador de un pago', () => {
     expect([...stagedUispUserRefs('PAGO', { raw: { userId: 30 } })]).toEqual([30]);
   });

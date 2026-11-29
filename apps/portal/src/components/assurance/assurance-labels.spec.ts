@@ -32,6 +32,7 @@ import {
   formatAssuranceReference,
   getAssuranceAssigneeLabel,
   getAssuranceAuthorDisplayName,
+  getAssuranceCommentAuthorName,
   getAssuranceExecutionResultLabel,
   getAssuranceFieldDecisionLabel,
   getAssuranceQueueLabel,
@@ -364,5 +365,43 @@ describe('Bandeja colas de trabajo (spec 2026-11-18 §3 B, J, D2)', () => {
       value: SlaBreachStatus.AT_RISK,
       label: 'En riesgo',
     });
+  });
+});
+
+describe('autor de comentario y cambio de estado importado', () => {
+  const users = new Map([[AGENT_USER.id, AGENT_USER]]);
+
+  it('muestra «Cliente» cuando lo escribió el cliente', () => {
+    expect(
+      getAssuranceCommentAuthorName({ authorKind: 'CUSTOMER', authorUserId: null }, users),
+    ).toBe('Cliente');
+  });
+
+  it('muestra el nombre de la persona del personal', () => {
+    expect(
+      getAssuranceCommentAuthorName({ authorKind: 'STAFF', authorUserId: AGENT_USER.id }, users),
+    ).toBe('Agente Sintético');
+  });
+
+  it('muestra «Usuario no disponible» si la persona no está en la lista', () => {
+    expect(
+      getAssuranceCommentAuthorName({ authorKind: 'STAFF', authorUserId: 'ausente' }, users),
+    ).toBe('Usuario no disponible');
+    expect(getAssuranceCommentAuthorName({ authorKind: 'STAFF', authorUserId: null }, users)).toBe(
+      'Usuario no disponible',
+    );
+  });
+
+  it('cambio de estado sin origen muestra solo el estado nuevo; con origen, «A → B»', () => {
+    const describe_ = (payload: Record<string, unknown>) =>
+      getAssuranceTimelineDescription(
+        timelineEvent(TicketTimelineEventType.STATUS_CHANGED, payload),
+        users,
+      );
+    expect(describe_({ from: null, to: TicketStatus.OPEN })).toBe('Abierto');
+    expect(describe_({ to: TicketStatus.OPEN })).toBe('Abierto');
+    expect(describe_({ from: TicketStatus.OPEN, to: TicketStatus.FIELD_SERVICE_REQUESTED })).toBe(
+      'Abierto → Visita técnica solicitada',
+    );
   });
 });

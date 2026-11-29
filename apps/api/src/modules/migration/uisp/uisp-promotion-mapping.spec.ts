@@ -15,7 +15,9 @@ import {
   serviceAlias,
   subscriberContacts,
   suspensionPeriods,
+  ticketCommentEntries,
   ticketComments,
+  ticketHistoryEntries,
   ticketStatus,
 } from './uisp-promotion-mapping';
 
@@ -238,8 +240,13 @@ describe('uisp-promotion-mapping (ADR-110 D3, D5; spec §3.2)', () => {
       ],
     };
     expect(ticketComments(raw)).toEqual([
-      { body: 'Visible', internal: false, createdAt: '2023-03-01T00:00:00.000Z' },
-      { body: 'Privado', internal: true, createdAt: null },
+      {
+        body: 'Visible',
+        internal: false,
+        createdAt: '2023-03-01T00:00:00.000Z',
+        authorKind: 'CUSTOMER',
+      },
+      { body: 'Privado', internal: true, createdAt: null, authorKind: 'CUSTOMER' },
     ]);
     // Un ticket no público deja todos sus comentarios internos.
     expect(ticketComments({ ...raw, public: false }).every((c) => c.internal)).toBe(true);
@@ -255,9 +262,139 @@ describe('uisp-promotion-mapping (ADR-110 D3, D5; spec §3.2)', () => {
       ],
     };
     expect(ticketComments(raw)).toEqual([
-      { body: '', internal: false, createdAt: null },
-      { body: '', internal: false, createdAt: null },
+      { body: '', internal: false, createdAt: null, authorKind: 'CUSTOMER' },
+      { body: '', internal: false, createdAt: null, authorKind: 'CUSTOMER' },
     ]);
+  });
+
+  it('ticketCommentEntries marca CUSTOMER al comentario sin userId y STAFF al que lo trae', () => {
+    const entries = ticketCommentEntries({
+      activity: [
+        { comment: { body: 'a' } },
+        { userId: null, comment: { body: 'b' } },
+        { userId: 5, comment: { body: 'c' } },
+      ],
+    });
+    expect(entries.map((e) => e.comment.authorKind)).toEqual(['CUSTOMER', 'CUSTOMER', 'STAFF']);
+  });
+
+  describe('ticketHistoryEntries', () => {
+    const at = (day: number) => `2024-01-0${day}T10:00:00-0500`;
+    const iso = (day: number) => new Date(at(day)).toISOString();
+    const accept = {
+      activity: [
+        { id: 1, userId: 7, createdAt: at(1), assignment: { assignedUserId: 11 } },
+        { id: 2, userId: 8, createdAt: at(2), assignment: { assignedUserId: 12 } },
+        { id: 3, userId: 8, createdAt: at(3), statusChange: { status: 3 } },
+      ],
+    };
+
+    it('caso de aceptación: asignación, reasignación y cierre en orden', () => {
+      expect(ticketHistoryEntries(accept)).toEqual([
+        {
+          kind: 'ASSIGNMENT',
+          type: 'ASSIGNED',
+          userId: 7,
+          previousAssignee: undefined,
+          assignee: 11,
+          occurredAt: iso(1),
+        },
+        {
+          kind: 'ASSIGNMENT',
+          type: 'REASSIGNED',
+          userId: 8,
+          previousAssignee: 11,
+          assignee: 12,
+          occurredAt: iso(2),
+        },
+        { kind: 'STATUS', type: 'CLOSED', userId: 8, from: null, to: 'CLOSED', occurredAt: iso(3) },
+      ]);
+    });
+
+    it('activity en orden inverso da el mismo resultado que en orden cronológico', () => {
+      const reversed = { activity: [...accept.activity].reverse() };
+      expect(ticketHistoryEntries(reversed)).toEqual(ticketHistoryEntries(accept));
+    });
+
+    it('un empate de fecha conserva el orden de activity', () => {
+      const raw = {
+        activity: [11, 12].map((assignedUserId, i) => ({
+          id: i,
+          userId: i,
+          createdAt: at(1),
+          assignment: { assignedUserId },
+        })),
+      };
+      const entries = ticketHistoryEntries(raw);
+      expect(entries.map((e) => e.type)).toEqual(['ASSIGNED', 'REASSIGNED']);
+      expect(entries[1]).toMatchObject({ previousAssignee: 11, assignee: 12 });
+    });
+
+    it('cadena de estados 0 → 2 → 3', () => {
+      const raw = {
+        activity: [0, 2, 3].map((status, i) => ({
+          userId: 1,
+          createdAt: at(i + 1),
+          statusChange: { status },
+        })),
+      };
+      const entries = ticketHistoryEntries(raw);
+      expect(
+        entries.map((e) => [e.type, (e as { from: unknown }).from, (e as { to: unknown }).to]),
+      ).toEqual([
+        ['STATUS_CHANGED', null, 'OPEN'],
+        ['STATUS_CHANGED', 'OPEN', 'PENDING_CUSTOMER'],
+        ['CLOSED', 'PENDING_CUSTOMER', 'CLOSED'],
+      ]);
+    });
+
+    it('omite el cambio 0 → 1 porque ambos son OPEN', () => {
+      const raw = {
+        activity: [0, 1].map((status, i) => ({ createdAt: at(i + 1), statusChange: { status } })),
+      };
+      expect(ticketHistoryEntries(raw)).toHaveLength(1);
+    });
+
+    it.each([
+      ['statusChange sin status', { createdAt: at(1), statusChange: {} }],
+      ['status no numérico', { createdAt: at(1), statusChange: { status: 'x' } }],
+      ['assignment sin assignedUserId', { createdAt: at(1), assignment: {} }],
+      ['createdAt ausente', { statusChange: { status: 3 }, assignment: { assignedUserId: 1 } }],
+      [
+        'createdAt inválido',
+        { createdAt: 'no-fecha', statusChange: { status: 3 }, assignment: { assignedUserId: 1 } },
+      ],
+      ['solo comentario', { createdAt: at(1), comment: { body: 'hola' } }],
+    ])('omite la entrada: %s', (_name, entry) => {
+      expect(ticketHistoryEntries({ activity: [entry] })).toEqual([]);
+    });
+
+    it('activity ausente o que no es lista da []', () => {
+      expect(ticketHistoryEntries({})).toEqual([]);
+      expect(ticketHistoryEntries(null)).toEqual([]);
+      expect(ticketHistoryEntries({ activity: 'x' })).toEqual([]);
+    });
+
+    it('quitar el asignado da REASSIGNED con null y el siguiente es ASSIGNED', () => {
+      const raw = {
+        activity: [11, null, 12].map((assignedUserId, i) => ({
+          createdAt: at(i + 1),
+          assignment: { assignedUserId },
+        })),
+      };
+      const entries = ticketHistoryEntries(raw);
+      expect(entries.map((e) => e.type)).toEqual(['ASSIGNED', 'REASSIGNED', 'ASSIGNED']);
+      expect(entries[1]).toMatchObject({ previousAssignee: 11, assignee: null });
+      expect(entries[2]).toMatchObject({ previousAssignee: null, assignee: 12 });
+    });
+
+    it('una entrada con comentario y statusChange da el evento y el comentario sigue', () => {
+      const raw = {
+        activity: [{ createdAt: at(1), statusChange: { status: 3 }, comment: { body: 'Cierro' } }],
+      };
+      expect(ticketHistoryEntries(raw)).toHaveLength(1);
+      expect(ticketCommentEntries(raw)).toHaveLength(1);
+    });
   });
 
   it('documentKind decide por la firma del contenido, nunca por el nombre', () => {
