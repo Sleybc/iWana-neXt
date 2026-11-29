@@ -37,6 +37,8 @@ Se ejecutaron las olas 1 a 6. La ola 3 se construyó sobre los archivos de MOD10
 | CA-15 | ✅ (API e integración) | Con NOC (sin `users.read`), `/users` responde 403 y la lista trae el nombre. No se vio la fila en la UI porque NOC no puede abrir la ficha |
 | CA-16 | ✅ | Verificado en navegador el 2026-11-17, después de corregir D1 y D11: TK-20261117-006 muestra «Visita 18 nov, 13:00–17:00 · OTE-20261117-002» y la sección Visitas no la repite. Capturas `d11-ca16-fila-1440x900.png` y `d11-ca16-fila-375x812.png` |
 
+> **Fe de erratas (2026-11-29, auditoría de docs/):** `qa2-ca12-light-1440x900.png`, en la misma carpeta, es byte a byte igual a `qa2-ca2-ca3-lista-1440x900.png`; no sirve como evidencia de CA-12.
+
 ## 3. Conteos reales (jest directo, sin caché)
 
 | Paquete | Resultado |

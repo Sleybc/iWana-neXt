@@ -94,6 +94,8 @@ Recomponer el inicio `/dashboard` de `apps/portal` como centro de trabajo útil 
 | 2026-08-13 | U-B0 · jest `DashboardClient.spec` + `portal-ui.spec` | **2 suites · 77 pass** · `audit-ui` P0/P1 **0** (P2 heurístico lime-50 preexistente en portal-ui, no del delta) |
 | 2026-08-13 | U-B0bis · quitar franja B0 | Jest `DashboardClient.spec` + `portal-ui.spec` · **2 suites · 71 pass** · `audit-ui` P0/P1 **0** |
 
+> **Fe de erratas (2026-11-29, auditoría de docs/):** `viewport-1280.png` y `firmas-iwana-1280.png` son el mismo archivo byte a byte: el viewport 1280 y CA-V2-12 se apoyan en una sola captura.
+
 Carpeta de capturas: `docs/informes/evidencias/portal-dashboard-recomposicion/`.
 
 ## 6. Deuda residual

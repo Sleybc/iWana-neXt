@@ -19,6 +19,8 @@
 | Evidencia E2E 1280/375 claro/oscuro | **Cerrada** (H-E2E-01 · PASS 2026-07-25) — capturas en `docs/informes/evidence/adr065-ola4-subscribers/` |
 | Avance a Ola 5 (cosecha) | **Permitido** tras cerrar o aceptar explícitamente la deuda P1 de evidencia E2E |
 
+> **Fe de erratas (2026-11-29, auditoría de docs/):** en `adr065-ola4-subscribers/`, `1280-page3-partial-dark.png` es byte a byte igual a `-light.png`, y `375-page2-dark.png` igual a `375-page2-light.png`. Esas dos capturas no prueban el tema oscuro; la cobertura oscura de 1280 y 375 queda sin evidencia para esas páginas.
+
 No hay **P0** de producto sobre el patrón de reemplazo de página, estado en URL ni pie numerado. El NO-GO del prompt («solo si falla el patrón de página/URL/pie») **no aplica**.
 
 ---

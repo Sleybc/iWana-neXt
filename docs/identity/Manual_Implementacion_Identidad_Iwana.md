@@ -3,6 +3,9 @@
 **Fecha:** 25 de Enero, 2026  
 **Versión:** 1.0  
 **Propósito:** Guía técnica para implementar la identidad corporativa iWana en aplicaciones digitales
+**Estado:** Vigente con alcance acotado (auditoría de `docs/`, 2026-11-29)
+
+> **Alcance normativo.** Siguen vigentes la personalidad y voz de marca (§1) y la verificación de calidad (§7.3). Los valores de §2 a §4 (colores, tipografía, sombras, efectos) **no son normativos**: los vigentes son los tokens de `packages/ui/src/styles/globals.css`, documentados en `.agents/skills/iwana-identity-ui-review/references/tokens.md`, y la [spec de firma iWana](../specs/2026-07-12-firma-iwana-diseno-visual-design.md). Contradicciones conocidas de este manual con esa norma: elevación al pasar el cursor en tarjetas (solo en elementos accionables), texto `text-iwana-secondary` sobre blanco (usar `iwana-secondary-700`), `@import` de Google Fonts (usar `next/font`), los tokens inexistentes `shadow-iwana-md` y `backdrop-blur-iwana`, y dos valores distintos para el color atenuado. Las reglas del logotipo viven en `Manual de Identidad Iwana.pdf`. Pendiente del CTO: el nombre oficial de la marca, que aquí es «iWana Network» y en el brand book «Iwana Networking».
 
 ---
 

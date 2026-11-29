@@ -12,7 +12,7 @@ Referencia maestra: `AGENTS.md`.
 - i18n segun convenciones del proyecto.
 - Tenant resuelto en servidor cuando aplique — nunca hardcodear tenancy en UI.
 - Sin secretos ni API keys en bundle cliente.
-- Toda nueva interfaz, seccion o modulo debe aplicar la identidad operativa iWana documentada en `docs/identity/Manual_Implementacion_Identidad_Iwana.md`: fresca, minimalista, equilibrada, profesional y clara para trabajo B2B.
+- Toda nueva interfaz, seccion o modulo debe aplicar la identidad operativa iWana: fresca, minimalista, equilibrada, profesional y clara para trabajo B2B. La personalidad (§1) y la verificación de calidad (§7.3) están en `docs/identity/Manual_Implementacion_Identidad_Iwana.md`; los valores (colores, tipografía, sombras) son los tokens de `packages/ui/src/styles/globals.css` y la spec de firma, no los hex del manual.
 - Antes de crear o rediseñar pantallas, usar la skill `iwana-identity-ui-review` junto con `system-vocabulary-review` cuando haya texto visible.
 - Usar tokens del sistema (`iwana-primary`, `iwana-secondary-700`, superficies dark, radios y sombras iWana) antes que estilos arbitrarios. `iwana-secondary` no debe usarse como texto sobre blanco; usar `iwana-secondary-700`.
 - Las pantallas operativas deben priorizar jerarquia, escaneo, densidad controlada y acciones frecuentes visibles. No convertir cada bloque en card ni anidar cards si una seccion sin marco resuelve mejor la lectura.
