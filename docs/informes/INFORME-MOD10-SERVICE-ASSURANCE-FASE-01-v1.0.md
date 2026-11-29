@@ -166,6 +166,7 @@ Spec: [2026-11-29-mod10-pqr-resolucion-registro.md](../specs/2026-11-29-mod10-pq
 
 - **PQR.** Pasar a RESOLVED con nota completa el registro PQR abierto en la misma transacción tenant (`resolved_at` y nota; `PqrService.completeOpenRecords`). Solo CLOSED exige el registro completo, y el portal deja de recibir RESOLVED bloqueado. Archivos: `services/pqr.service.ts`, `services/tickets.service.ts`, `services/ticket-transitions.ts`.
 - **WFM (regla 5, CA-ASS-08).** Sin cola, `ports/assurance-field-service.adapter.ts` lanza 503 y la transacción revierte estado, vínculo e historial, en vez de devolver éxito con solo un aviso.
+- **Mensajes del 503 en la ficha del suscriptor (2026-11-29, publicado en b41728c0 el backend).** `apps/portal/src/components/crm/subscribers/SubscriberSupportTab.tsx`: al solicitar la visita desde el drawer se muestra el mensaje del servidor (`mapAssuranceError`) en vez del genérico; si al crear un ticket con visita esta falla, el aviso dice que el ticket se creó sin la visita y el diálogo solo ofrece «Cerrar», para no duplicar el ticket. Pruebas nuevas en `SubscriberSupportTab.spec.tsx` (dos casos con 503); `crm/subscribers` + `assurance`: 82/82 suites, 1307/1307 tests.
 
 | Evidencia | Comando | Resultado |
 | --- | --- | --- |

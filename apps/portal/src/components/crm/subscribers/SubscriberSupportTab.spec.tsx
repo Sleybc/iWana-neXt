@@ -12,7 +12,8 @@ import {
 } from '@iwana/shared';
 import type { ContractResponse } from '@iwana/shared';
 import type { AssuranceTicket, AssuranceTicketComment, SubscriberRecord } from '@/lib/api-client';
-import { assuranceApi, usersApi, wfmApi } from '@/lib/api-client';
+import { ApiError, assuranceApi, usersApi, wfmApi } from '@/lib/api-client';
+import { createAssuranceVisitRequestAndRoute } from '@/components/scheduling/visit-request-origin-orchestration';
 import { SubscriberSupportTab } from './SubscriberSupportTab';
 
 const mockPermissions = { current: new Set<AccessPermissionKey>() };
@@ -34,7 +35,20 @@ jest.mock('next/navigation', () => ({
   })(),
 }));
 
+jest.mock('@/components/scheduling/visit-request-origin-orchestration', () => ({
+  createAssuranceVisitRequestAndRoute: jest.fn(),
+}));
+
 jest.mock('@/lib/api-client', () => ({
+  ApiError: class ApiError extends Error {
+    constructor(
+      public readonly status: number,
+      public readonly code: string,
+      message: string,
+    ) {
+      super(message);
+    }
+  },
   assuranceApi: {
     tickets: {
       list: jest.fn(),
@@ -369,6 +383,80 @@ describe('SubscriberSupportTab', () => {
       ).toBeInTheDocument();
       expect(screen.queryByText('Internal')).not.toBeInTheDocument();
       expect(assuranceApi.tickets.list).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('visita sin servicio disponible', () => {
+    const VISIT_UNAVAILABLE =
+      'No fue posible enviar la solicitud de visita. Intenta de nuevo en unos minutos.';
+
+    it('muestra el mensaje del servidor al solicitar la visita desde el ticket abierto', async () => {
+      mockPermissions.current = new Set([
+        AccessPermissionKey.ASSURANCE_TICKETS_READ,
+        AccessPermissionKey.ASSURANCE_TICKETS_MANAGE,
+      ]);
+      const ticket = {
+        ...createdTicket(),
+        id: 'ticket-1',
+        ticketNumber: 'TK-1',
+        subject: 'Caso 1',
+        status: TicketStatus.IN_PROGRESS,
+      };
+      (assuranceApi.tickets.list as jest.Mock).mockResolvedValue({ data: [ticket] });
+      (assuranceApi.tickets.get as jest.Mock).mockResolvedValue(ticket);
+      (assuranceApi.tickets.listComments as jest.Mock).mockResolvedValue([]);
+      (assuranceApi.tickets.listTimeline as jest.Mock).mockResolvedValue([]);
+      (assuranceApi.tickets.requestFieldService as jest.Mock).mockRejectedValue(
+        new ApiError(503, 'SERVICE_UNAVAILABLE', VISIT_UNAVAILABLE),
+      );
+      const user = userEvent.setup();
+      render(<SubscriberSupportTab subscriber={subscriber} />);
+
+      await user.click(await screen.findByRole('button', { name: /^Abrir ticket TK-1/u }));
+      const dialog = await screen.findByRole('dialog', { name: 'TK-1' });
+      await user.click(await within(dialog).findByRole('button', { name: 'Solicitar visita' }));
+      await user.click(within(dialog).getByRole('button', { name: 'Confirmar solicitud' }));
+
+      expect(await screen.findByText(VISIT_UNAVAILABLE)).toBeInTheDocument();
+      expect(
+        screen.queryByText('No fue posible guardar los cambios. Intenta de nuevo.'),
+      ).not.toBeInTheDocument();
+      expect(screen.queryByText('Cambios guardados.')).not.toBeInTheDocument();
+    });
+
+    it('al crear un ticket con visita avisa que el ticket se creó y la visita no', async () => {
+      mockPermissions.current = new Set([
+        AccessPermissionKey.ASSURANCE_TICKETS_MANAGE,
+        AccessPermissionKey.WFM_SCHEDULE_MANAGE,
+      ]);
+      (createAssuranceVisitRequestAndRoute as jest.Mock).mockRejectedValue(
+        new ApiError(503, 'SERVICE_UNAVAILABLE', VISIT_UNAVAILABLE),
+      );
+      const user = userEvent.setup();
+      render(<SubscriberSupportTab subscriber={subscriber} />);
+
+      await user.click(screen.getByRole('button', { name: 'Crear ticket' }));
+      const dialog = await screen.findByRole('dialog');
+      await user.type(within(dialog).getByLabelText('Asunto'), 'Sin conexión');
+      await user.click(within(dialog).getByRole('combobox', { name: 'Visita técnica' }));
+      await user.click(await screen.findByRole('option', { name: 'Requerida' }));
+      await user.click(await within(dialog).findByRole('combobox', { name: 'Siguiente paso' }));
+      await user.click(await screen.findByRole('option', { name: 'Enviar a pendientes' }));
+      await user.click(within(dialog).getByRole('button', { name: /^Crear ticket$/u }));
+
+      await waitFor(() => expect(createAssuranceVisitRequestAndRoute).toHaveBeenCalled());
+      expect(
+        await within(dialog).findByText(
+          'El ticket se creó, pero no se pudo solicitar la visita. Cierra esta ventana y pídela de nuevo desde el ticket en unos minutos.',
+        ),
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByText('Revisa la información e inténtalo de nuevo.'),
+      ).not.toBeInTheDocument();
+      // No se puede crear otro ticket desde este diálogo.
+      expect(within(dialog).queryByRole('button', { name: /^Crear ticket$/u })).toBeNull();
+      expect(within(dialog).getByRole('button', { name: 'Cerrar' })).toBeInTheDocument();
+      expect(assuranceApi.tickets.create).toHaveBeenCalledTimes(1);
     });
   });
 });

@@ -21,7 +21,8 @@ import type {
   SubscriberRecord,
   TransitionAssuranceTicketDto,
 } from '@/lib/api-client';
-import { assuranceApi, usersApi } from '@/lib/api-client';
+import { ApiError, assuranceApi, usersApi } from '@/lib/api-client';
+import { mapAssuranceError } from '@/components/assurance/use-assurance-ticket-detail';
 import { usePermissions } from '@/components/access-control/permissions-context';
 import { useOptionalAuth } from '@/components/auth/AuthProvider';
 import { getAssuranceTicketPath } from '@/components/assurance/assurance-routes';
@@ -162,6 +163,8 @@ export function SubscriberSupportTab({
   const [createOpen, setCreateOpen] = useState(false);
   const [createSubmitting, setCreateSubmitting] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
+  // Ticket creado en este diálogo cuya visita falló: el formulario no se ofrece de nuevo (evita duplicarlo).
+  const [createdWithoutVisit, setCreatedWithoutVisit] = useState(false);
   const [createFeedback, setCreateFeedback] = useState('');
   const [refreshTicketsKey, setRefreshTicketsKey] = useState(0);
   const [assignees, setAssignees] = useState<InternalUser[]>([]);
@@ -220,6 +223,7 @@ export function SubscriberSupportTab({
     if (createSubmitting) return;
     setCreateOpen(false);
     setCreateError(null);
+    setCreatedWithoutVisit(false);
   }, [createSubmitting]);
 
   const onCreateTicket = useCallback(
@@ -228,8 +232,9 @@ export function SubscriberSupportTab({
       setCreateError(null);
       setCreateFeedback('');
       setCreateSubmitting(true);
+      let createdTicket: AssuranceTicket | undefined;
       try {
-        const createdTicket = await assuranceApi.tickets.create(ticket);
+        createdTicket = await assuranceApi.tickets.create(ticket);
         if (
           ticket.fieldDecision === TicketFieldDecision.FIELD_SERVICE_REQUIRED &&
           followUpAction !== 'ticket-only' &&
@@ -254,8 +259,18 @@ export function SubscriberSupportTab({
         );
         setCreatedTicketId(createdTicket.id);
         if (canReadTickets) refreshTickets();
-      } catch {
-        setCreateError('Revisa la información e inténtalo de nuevo.');
+      } catch (cause) {
+        if (createdTicket) {
+          // El ticket ya existe: se resalta en la lista y el aviso dice la verdad sobre la visita.
+          setCreatedTicketId(createdTicket.id);
+          if (canReadTickets) refreshTickets();
+          setCreatedWithoutVisit(true);
+          setCreateError(
+            'El ticket se creó, pero no se pudo solicitar la visita. Cierra esta ventana y pídela de nuevo desde el ticket en unos minutos.',
+          );
+        } else {
+          setCreateError('Revisa la información e inténtalo de nuevo.');
+        }
       } finally {
         setCreateSubmitting(false);
       }
@@ -496,9 +511,12 @@ export function SubscriberSupportTab({
         return true;
       } catch (cause) {
         // Un archivo rechazado trae su nombre y el motivo: se muestra tal cual (MOD09 adjuntos).
+        // Un error con mensaje del servidor (p. ej. la solicitud de visita sin servicio) se muestra tal cual.
         setDrawerActionError(
           getTicketCommentAttachmentError(cause) ??
-            'No fue posible guardar los cambios. Intenta de nuevo.',
+            (cause instanceof ApiError
+              ? mapAssuranceError(cause)
+              : 'No fue posible guardar los cambios. Intenta de nuevo.'),
         );
         return false;
       } finally {
@@ -639,6 +657,7 @@ export function SubscriberSupportTab({
                 aria-label="Crear ticket"
                 onClick={() => {
                   setCreateError(null);
+                  setCreatedWithoutVisit(false);
                   dismissCreateFeedback();
                   setCreateOpen(true);
                 }}
@@ -682,7 +701,18 @@ export function SubscriberSupportTab({
               El ticket quedará vinculado a este suscriptor.
             </DialogDescription>
           </DialogHeader>
-          {canManageTickets ? (
+          {canManageTickets && createdWithoutVisit ? (
+            <div className="space-y-4">
+              <p role="alert" className="text-sm text-red-600 dark:text-red-400">
+                {createError}
+              </p>
+              <div className="flex justify-end">
+                <Button type="button" variant="secondary" onClick={closeCreate}>
+                  Cerrar
+                </Button>
+              </div>
+            </div>
+          ) : canManageTickets ? (
             <AssuranceCreateTicketForm
               subscriber={subscriberPickerItem}
               subscriberServices={subscriberServices}
