@@ -1,5 +1,7 @@
 # PROMPT PARA ARCHITECT SOFTWARE — Claude Opus
 
+> **Estado documental:** legado para trazabilidad histórica (nombre anterior a la convención `PROMPT-{MODULO}-{FASE}-v{VERSION}.md`). No se usa para encargos nuevos.
+
 ## Módulo 2: CRM — Subscribers + Contracts
 
 ## Proyecto: iWana neXt Platform

@@ -61,7 +61,7 @@ Un usuario autorizado puede crear una solicitud de compra, registrar cotizacione
 - PRD: docs/prds/PRD-MOD12-INVENTARIO-SCM-v1.0.md
 - HLD: docs/hlds/HLD-MOD12-INVENTARIO-SCM-v1.0.md
 - Plan: docs/plans/2026-06-25-mod12-inventario-scm-fase-01.md
-- Idea de origen: docs/ideas/cadenadesuministros.md
+- Idea de origen: docs/archive/ideas/cadenadesuministros.md
 - Stack: docs/prds/Stack_Tecnologico.md
 - Gobernanza: AGENTS.md, .github/copilot-instructions.md
 - ADRs relacionados: docs/adrs/ADR-040-Configuracion-Control-Plane-Organizacion-Acceso.md, docs/adrs/ADR-046-Bounded-Context-Tasks-Ejecucion-Operativa.md, docs/adrs/ADR-047-Separacion-Programacion-y-OT-Ejecucion.md

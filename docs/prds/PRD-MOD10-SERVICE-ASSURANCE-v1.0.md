@@ -6,7 +6,7 @@
 **Modo activo:** Mixto  
 **Autor:** AI-EM-ARCH  
 **Clasificacion:** Confidencial - Uso Interno  
-**Trazabilidad base:** docs/prds/PRD_Sistema_ISP_Colombia_v2_4.md, docs/ideas/mesa_de_ayuda.md  
+**Trazabilidad base:** docs/prds/PRD_Sistema_ISP_Colombia_v2_4.md, docs/archive/ideas/mesa_de_ayuda.md  
 **Referencias relacionadas:** docs/hlds/HLD-MOD09-PROGRAMACION-WFM-v1.0.md, docs/adrs/ADR-037-Bounded-Context-Programacion-WFM.md, docs/adrs/ADR-046-Bounded-Context-Tasks-Ejecucion-Operativa.md, docs/prds/PRD-MOD11-EJECUCION-OPERATIVA-TAREAS-v1.0.md
 
 > Nota de numeración: el PRD maestro ubica Service Assurance como prioridad 7 del roadmap MVP. El repositorio vigente ya asignó `MOD07` a Taxation y `MOD09` a Programacion / WFM; por consistencia documental este paquete usa `MOD10-SERVICE-ASSURANCE`. Si el CTO decide renumerar módulos, este PRD deberá actualizarse junto con HLD, ADR, plan y prompt.

@@ -1,7 +1,7 @@
 # CHECKLIST — Plataforma · Experiencia de arranque · F4b cableado del proxy en producción
 
 **Fecha de apertura:** 2026-08-09
-**Estado:** **CERRADA — no ejecutar.** Diferida por decisión aprobada
+**Estado:** Deprecado. **CERRADA — no ejecutar.** Diferida por decisión aprobada
 **Prompt:** [PROMPT-PLATAFORMA-ARRANQUE-F4B-v1.0.md](../prompts/PROMPT-PLATAFORMA-ARRANQUE-F4B-v1.0.md)
 **Informe:** `docs/informes/INFORME-PLATAFORMA-ARRANQUE-F4B-v1.0.md`
 **Responsable:** AI-PLAT-OPS

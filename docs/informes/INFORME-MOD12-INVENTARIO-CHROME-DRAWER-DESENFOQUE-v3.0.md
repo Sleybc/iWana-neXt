@@ -166,7 +166,7 @@ apilamiento; `--z-overlay` nombra una *parte* de una capa como si fuera un escal
 enmienda C-DS-04 (descripciones por relación de apilamiento, renombrado de
 `--z-overlay`→`--z-shell-raised` y `--z-drawer`→`--z-shell-panel`, retiro de `--z-base`,
 y §2bis con la regla de decisión de velos) queda redactada como
-[**propuesta no aprobada**](../adrs/ADR-075-ENMIENDA-C-DS-04-PROPUESTA.md): los nombres son
+[**propuesta no aprobada**](../archive/adrs/ENMIENDA-C-DS-04-ADR-075.md): los nombres son
 la decisión del ADR, y AI-DS-OWNER propone, no aprueba. Ningún valor numérico cambia — con
 siete emisores literales aún por encima de la escala, renumerar sería a ciegas.
 

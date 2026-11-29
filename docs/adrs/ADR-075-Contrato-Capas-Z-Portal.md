@@ -6,7 +6,7 @@
 **Última enmienda:** 2026-09-07 — C-DS-04, incorporada a §1 (Adenda A), §2, §2bis y §2ter
 **Modo activo:** Architect
 **Autor:** AI-EM-ARCH
-**Aprobado por:** CTO Humano (2026-08-04), con la enmienda del séptimo escalón ya incorporada; **enmienda C-DS-04 aprobada por el CTO el 2026-09-07** e incorporada a este documento (propuesta trazable en [`ADR-075-ENMIENDA-C-DS-04-PROPUESTA.md`](ADR-075-ENMIENDA-C-DS-04-PROPUESTA.md))
+**Aprobado por:** CTO Humano (2026-08-04), con la enmienda del séptimo escalón ya incorporada; **enmienda C-DS-04 aprobada por el CTO el 2026-09-07** e incorporada a este documento (propuesta trazable en [`ADR-075-ENMIENDA-C-DS-04-PROPUESTA.md`](../archive/adrs/ENMIENDA-C-DS-04-ADR-075.md))
 **Origen:** [`INFORME-MOD02-DASHBOARD-PORTAL-AUDITORIA-UIUX-v1.0.md`](../informes/INFORME-MOD02-DASHBOARD-PORTAL-AUDITORIA-UIUX-v1.0.md) §6, escalación 2 — el CTO eligió la vía de ADR el 2026-08-04
 **Relacionado:** [ADR-056](ADR-056-Integridad-Base-Normativa-Diseno.md) (Aprobado) — precedente de tokenizar una norma huérfana; [ADR-023](ADR-023-Referencia-TailAdmin-Shell-Dashboard.md) (Aprobado) — sistema CSS-first, sin `tailwind.config`
 
@@ -151,4 +151,4 @@ Regla estructural que falle ante valores de z literales en código de aplicació
 | 6 | Auditoría equivalente en `apps/web` | AI-DS-OWNER | **Hecho** (2026-09-07) — `apps/web` auditada; sus dos consumidores (`Sidebar.tsx`, `(protected)/layout.tsx`) figuran en la Adenda A de §1, y su `TopHeader` quedó documentado como caso vivo de §2ter |
 | 7 | Incorporación de la enmienda C-DS-04 (Adenda A, renombrados, §2 ampliado, §2bis, §2ter) y migración de sus seis sitios | AI-FE-PLATFORM | **Hecho** (2026-09-07) — renombrado sin cambio de valores: ningún elemento cambia de escalón |
 
-**Nota de estado:** mientras este ADR esté en **Propuesto**, toda cita suya lleva el marcador `(propuesto)` y **no confiere autoridad normativa** (protocolo §7.4, convención de cita histórica de ADR-056 §5). El gate `pnpm audit:adr-citations` lo bloquea si se cita sin marcador.
+**Nota de estado:** este ADR está **Aprobado** (2026-08-04; enmienda C-DS-04 incorporada el 2026-09-07) y se cita sin marcador. La propuesta de la enmienda se conserva como trazabilidad en [`docs/archive/adrs/ENMIENDA-C-DS-04-ADR-075.md`](../archive/adrs/ENMIENDA-C-DS-04-ADR-075.md), fuera de `docs/adrs/` para no duplicar el número 075.

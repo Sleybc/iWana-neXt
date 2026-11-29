@@ -1,7 +1,7 @@
 # PLAN - MOD05 CRM Sprint 02
 
 **Version:** 1.1  
-**Estado:** Aprobado con cierre extendido  
+**Estado:** Aprobado (con cierre extendido)  
 **Fecha:** 2026-03-26  
 **Modo activo:** EM  
 **Autor:** AI-EM-ARCH  

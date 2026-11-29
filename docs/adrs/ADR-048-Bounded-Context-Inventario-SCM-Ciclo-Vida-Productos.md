@@ -8,7 +8,7 @@
 **Modulo:** MOD12 Inventario / SCM  
 **PRD relacionado:** docs/prds/PRD-MOD12-INVENTARIO-SCM-v1.0.md  
 **HLD relacionado:** docs/hlds/HLD-MOD12-INVENTARIO-SCM-v1.0.md  
-**Idea de origen:** docs/ideas/cadenadesuministros.md
+**Idea de origen:** docs/archive/ideas/cadenadesuministros.md
 
 ---
 
@@ -16,7 +16,7 @@
 
 El PRD maestro de iWana neXt define Inventory / Resource Management como capacidad obligatoria para el dominio ISP: equipos serializados, materiales, bodegas, responsabilidad por tecnico, equipos instalados en cliente, retornos, bajas y compras.
 
-La idea inicial en `docs/ideas/cadenadesuministros.md` proponia `MOD11 - ScmAndAssetsModule`, pero MOD11 ya esta aprobado por ADR-046 como Ejecucion Operativa / Tareas y ampliado por ADR-047 como owner de la OT enriquecida de campo. Por lo tanto, Inventario / SCM no puede reutilizar MOD11 ni absorber sus responsabilidades.
+La idea inicial en `docs/archive/ideas/cadenadesuministros.md` proponia `MOD11 - ScmAndAssetsModule`, pero MOD11 ya esta aprobado por ADR-046 como Ejecucion Operativa / Tareas y ampliado por ADR-047 como owner de la OT enriquecida de campo. Por lo tanto, Inventario / SCM no puede reutilizar MOD11 ni absorber sus responsabilidades.
 
 El nuevo modulo debe cubrir el ciclo de vida completo del producto:
 
@@ -134,7 +134,7 @@ Elegida. Permite implementar el ciclo completo pedido por producto sin abrir mas
 - AGENTS.md
 - docs/prds/Stack_Tecnologico.md
 - docs/prds/PRD_Sistema_ISP_Colombia_v2_4.md
-- docs/ideas/cadenadesuministros.md
+- docs/archive/ideas/cadenadesuministros.md
 - docs/adrs/ADR-040-Configuracion-Control-Plane-Organizacion-Acceso.md
 - docs/adrs/ADR-046-Bounded-Context-Tasks-Ejecucion-Operativa.md
 - docs/adrs/ADR-047-Separacion-Programacion-y-OT-Ejecucion.md

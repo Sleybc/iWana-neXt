@@ -9,7 +9,7 @@
 **Clasificacion:** Confidencial - Uso interno  
 **ADR relacionado:** docs/adrs/ADR-048-Bounded-Context-Inventario-SCM-Ciclo-Vida-Productos.md  
 **HLD relacionado:** docs/hlds/HLD-MOD12-INVENTARIO-SCM-v1.0.md  
-**Idea de origen:** docs/ideas/cadenadesuministros.md  
+**Idea de origen:** docs/archive/ideas/cadenadesuministros.md  
 **Trazabilidad base:** docs/prds/PRD_Sistema_ISP_Colombia_v2_4.md, docs/adrs/ADR-046-Bounded-Context-Tasks-Ejecucion-Operativa.md, docs/adrs/ADR-047-Separacion-Programacion-y-OT-Ejecucion.md
 
 ---

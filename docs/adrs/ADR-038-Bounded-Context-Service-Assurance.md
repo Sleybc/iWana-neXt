@@ -122,7 +122,7 @@ Este ADR fue aprobado en estado **Aprobado** el 2026-05-09.
 - AGENTS.md
 - docs/prds/Stack_Tecnologico.md
 - docs/prds/PRD_Sistema_ISP_Colombia_v2_3.md
-- docs/ideas/mesa_de_ayuda.md
+- docs/archive/ideas/mesa_de_ayuda.md
 - docs/prds/PRD-MOD10-SERVICE-ASSURANCE-v1.0.md
 - docs/specs/SPEC-MOD10-SERVICE-ASSURANCE-DISENO-v1.0.md
 - docs/hlds/HLD-MOD10-SERVICE-ASSURANCE-v1.0.md

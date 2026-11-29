@@ -10,7 +10,7 @@
 **HLD relacionado:** docs/hlds/HLD-MOD09-PROGRAMACION-WFM-v1.0.md  
 **Spec relacionada:** docs/specs/SPEC-MOD09-BANDEJA-VISITAS-PENDIENTES-v1.0.md  
 **ADRs relacionados:** docs/adrs/ADR-037-Bounded-Context-Programacion-WFM.md, docs/adrs/ADR-038-Bounded-Context-Service-Assurance.md  
-**Idea de producto:** docs/ideas/módulo_WFM.md
+**Idea de producto:** docs/archive/ideas/módulo_WFM.md
 
 ---
 
@@ -99,4 +99,4 @@ La aprobacion cubre el cambio de patron de integracion entre CRM, Assurance y WF
 - docs/specs/SPEC-MOD09-PROGRAMACION-WFM-COMMAND-CENTER-v1.0.md
 - docs/adrs/ADR-037-Bounded-Context-Programacion-WFM.md
 - docs/adrs/ADR-038-Bounded-Context-Service-Assurance.md
-- docs/ideas/módulo_WFM.md
+- docs/archive/ideas/módulo_WFM.md

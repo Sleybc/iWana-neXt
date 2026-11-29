@@ -62,7 +62,7 @@ Reglas duras que el script verificó y **pasan**: sin `dark:bg-gray-{700-950}`, 
 
 El HLD-MOD02-DASHBOARD-EMPRESA declara estado **«En revisión»** en su línea 7. Se cita en todo este informe con marcador **(en revisión)**, como referencia de intención y para reportar divergencias, **nunca como norma vinculante** (protocolo §7.4, convención de cita histórica de ADR-056 §5).
 
-Defecto de trazabilidad detectado en el mismo acto: tres componentes citan *«HLD-MOD02-DASHBOARD-EMPRESA-v1.0 §2.2 (BT-DE-07/08/11)»*. Los tags `BT-DE-*` **no están en el HLD**: viven en [`PLAN-MOD02-DASHBOARD-EMPRESA-SPRINT-01-v1.0.md:59`](../sprints/PLAN-MOD02-DASHBOARD-EMPRESA-SPRINT-01-v1.0.md). Quien audite siguiendo la cita no encuentra el criterio. Registrado como H-18.
+Defecto de trazabilidad detectado en el mismo acto: tres componentes citan *«HLD-MOD02-DASHBOARD-EMPRESA-v1.0 §2.2 (BT-DE-07/08/11)»*. Los tags `BT-DE-*` **no están en el HLD**: viven en [`PLAN-MOD02-DASHBOARD-EMPRESA-SPRINT-01-v1.0.md:59`](../archive/sprints/PLAN-MOD02-DASHBOARD-EMPRESA-SPRINT-01-v1.0.md). Quien audite siguiendo la cita no encuentra el criterio. Registrado como H-18.
 
 ---
 
@@ -577,7 +577,7 @@ Todas abiertas y comprobadas antes de citarse (protocolo §7.4, ADR-056 §5).
 - [`2026-07-20-web-dashboard-firma-fase1-contrato.md`](../specs/2026-07-20-web-dashboard-firma-fase1-contrato.md) — §2 barra lima, §7 BLOQUEO-1/2 (alcance `apps/web`)
 - [`2026-07-26-estados-atenuados-contraste-ds-contrato.md`](../specs/2026-07-26-estados-atenuados-contraste-ds-contrato.md) — §3.3 piso de contraste atenuado
 - [`HLD-MOD02-DASHBOARD-EMPRESA-v1.0`](../hlds/HLD-MOD02-DASHBOARD-EMPRESA-v1.0.md) **(en revisión)** — §5.2 matriz de visibilidad por rol, §6.4 observabilidad, §7.2 testing, riesgo HLD-DE-04
-- [`PLAN-MOD02-DASHBOARD-EMPRESA-SPRINT-01-v1.0.md`](../sprints/PLAN-MOD02-DASHBOARD-EMPRESA-SPRINT-01-v1.0.md) — ubicación real de los tags `BT-DE-*`
+- [`PLAN-MOD02-DASHBOARD-EMPRESA-SPRINT-01-v1.0.md`](../archive/sprints/PLAN-MOD02-DASHBOARD-EMPRESA-SPRINT-01-v1.0.md) — ubicación real de los tags `BT-DE-*`
 - `packages/ui/src/styles/globals.css` — fuente primaria de qué token existe
 - `apps/portal/src/components/shared/portal-ui.tsx` — inventario de primitives disponibles
 - `.agents/skills/iwana-identity-ui-review/` — disciplina rectora, script mecánico y referencias

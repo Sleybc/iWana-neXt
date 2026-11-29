@@ -4,9 +4,10 @@
 > **Módulo:** MOD01 — Autenticación, Tenant, Auditoría, Usuarios  
 > **Nivel ASVS:** L2 (aplicación con datos personales y acceso privilegiado)  
 > **Sprint:** Sprint 1  
-> **Fecha evaluación:** 2025-07-14  
+> **Fecha evaluación:** 2025-07-14 (probable errata: el Sprint 1 de MOD01 es de 2026-03; el repo no conserva historia anterior al 2026-06-30)  
 > **Responsable técnico:** AI-EM-ARCH  
-> **Estado:** ✅ APROBADO — sin hallazgos críticos
+> **Estado:** Aprobado — sin hallazgos críticos  
+> **Checklist de controles:** [CHECKLIST-OWASP-ASVS-L2-MOD01-v1.0](../quality/CHECKLIST-OWASP-ASVS-L2-MOD01-v1.0.md) (lista de verificación; este documento es la evaluación)
 
 ---
 

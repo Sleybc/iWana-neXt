@@ -11,7 +11,7 @@ Documento historico de la etapa en la que GitHub Copilot fue la superficie prima
 
 ## Flujo Vigente
 
-Este runbook ya no describe el estado vigente. La superficie activa actual se documenta en `AGENTS.md`, `.agents/BOOTSTRAP.md` y [RUNBOOK-AI-WORKFLOW-MULTIAGENT-v1.1.md](./RUNBOOK-AI-WORKFLOW-MULTIAGENT-v1.1.md).
+Este runbook ya no describe el estado vigente. La superficie activa actual se documenta en `AGENTS.md`, `.agents/BOOTSTRAP.md` y [RUNBOOK-AI-WORKFLOW-MULTIAGENT-v1.1.md](../../runbooks/RUNBOOK-AI-WORKFLOW-MULTIAGENT-v1.1.md).
 
 ## Estado actual
 

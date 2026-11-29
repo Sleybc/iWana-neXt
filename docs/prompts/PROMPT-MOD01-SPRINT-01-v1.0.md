@@ -24,9 +24,9 @@
 - PRD base: `docs/prds/PRD-MOD01-DEFINICION-v1.1.md`
 - PRD detallado: `docs/prds/PRD-MOD01-Auth-Tenant-Audit-v1.0.md`
 - HLD base: `docs/hlds/HLD-MOD01-ARQUITECTURA-v1.0.md`
-- Sprint plan: `docs/sprints/PLAN-MOD01-SPRINT-01-v1.0.md`
-- Prompt arquitectonico origen: `docs/prompts/PROMPT-ARCHITECT-MOD01-Auth-Tenant-Audit.md`
-- Riesgos obligatorios: `docs/quality/CHECKLIST-RIESGOS-SPRINT-01-v1.0.md`
+- Sprint plan: `docs/archive/sprints/PLAN-MOD01-SPRINT-01-v1.0.md`
+- Prompt arquitectonico origen: `docs/prompts/PROMPT-MOD01-ARQUITECTURA-v1.0.md`
+- Riesgos obligatorios: `docs/archive/quality/CHECKLIST-RIESGOS-SPRINT-01-v1.0.md`
 - Informe previo de fase: `docs/informes/INFORME-MOD01-SCAFFOLD-v1.0.md`
 
 ---
@@ -45,9 +45,9 @@
 - PRD detallado del modulo: `docs/prds/PRD-MOD01-Auth-Tenant-Audit-v1.0.md`
 - HLD del modulo: `docs/hlds/HLD-MOD01-ARQUITECTURA-v1.0.md`
 - ADRs aplicables: ADR-002, ADR-017, ADR-018, ADR-020, ADR-022
-- Sprint plan aplicable: `docs/sprints/PLAN-MOD01-SPRINT-01-v1.0.md`
-- Prompt arquitectonico origen: `docs/prompts/PROMPT-ARCHITECT-MOD01-Auth-Tenant-Audit.md`
-- Riesgos tecnicos obligatorios: `docs/quality/CHECKLIST-RIESGOS-SPRINT-01-v1.0.md`
+- Sprint plan aplicable: `docs/archive/sprints/PLAN-MOD01-SPRINT-01-v1.0.md`
+- Prompt arquitectonico origen: `docs/prompts/PROMPT-MOD01-ARQUITECTURA-v1.0.md`
+- Riesgos tecnicos obligatorios: `docs/archive/quality/CHECKLIST-RIESGOS-SPRINT-01-v1.0.md`
 - Stack tecnologico: `docs/prds/Stack_Tecnologico.md`
 - Artefactos faltantes detectados: checklist de salida a produccion de MOD01, informe vivo de Sprint 1 y documentacion puntual futura en `docs/database/` y `docs/security/`
 

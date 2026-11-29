@@ -53,8 +53,8 @@
 - **PRD del módulo:** `docs/prds/PRD-MOD01-DEFINICION-v1.1.md`
 - **HLD del módulo:** `docs/hlds/HLD-MOD01-ARQUITECTURA-v1.0.md`
 - **ADRs aplicables:** ADR-001 (Modulith NestJS), ADR-002 (Multi-tenant por schema), ADR-022 (Política ejecución modular)
-- **Sprint plan aplicable:** `docs/sprints/PLAN-MOD01-SPRINT-01-v1.0.md`
-- **Prompt arquitectónico origen:** `docs/prompts/PROMPT-ARCHITECT-MOD01-Auth-Tenant-Audit.md`
+- **Sprint plan aplicable:** `docs/archive/sprints/PLAN-MOD01-SPRINT-01-v1.0.md`
+- **Prompt arquitectónico origen:** `docs/prompts/PROMPT-MOD01-ARQUITECTURA-v1.0.md`
 - **Stack tecnológico:** `docs/prds/Stack_Tecnologico.md`
 - **Artefactos faltantes detectados:** Ninguno — HLD ya materializado el 2026-03-08.
 

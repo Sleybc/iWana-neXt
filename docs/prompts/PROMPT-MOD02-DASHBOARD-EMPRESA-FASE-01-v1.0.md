@@ -11,7 +11,7 @@
 - PRD base: docs/prds/PRD-MOD02-DASHBOARD-EMPRESA-v1.0.md
 - HLD base: docs/hlds/HLD-MOD02-DASHBOARD-EMPRESA-v1.0.md
 - Backlog técnico base: docs/plans/PLAN-MOD02-DASHBOARD-EMPRESA-BACKLOG-v1.0.md
-- Sprint plan base: docs/sprints/PLAN-MOD02-DASHBOARD-EMPRESA-SPRINT-01-v1.0.md
+- Sprint plan base: docs/archive/sprints/PLAN-MOD02-DASHBOARD-EMPRESA-SPRINT-01-v1.0.md
 - PRD funcional heredado: docs/prds/PRD-MOD02-DEFINICION-v1.0.md
 - HLDs heredados: docs/hlds/HLD-MOD02-ARQUITECTURA-v1.0.md, docs/hlds/HLD-MOD02-FRONTEND-v1.0.md
 - Informe relacionado: docs/informes/INFORME-MOD02-DASHBOARD-EMPRESA-v1.0.md
@@ -51,7 +51,7 @@
 - PRD del modulo: docs/prds/PRD-MOD02-DASHBOARD-EMPRESA-v1.0.md
 - HLD del modulo: docs/hlds/HLD-MOD02-DASHBOARD-EMPRESA-v1.0.md
 - ADRs aplicables: ADR-018, ADR-019, ADR-022, ADR-023
-- Sprint plan aplicable: docs/sprints/PLAN-MOD02-DASHBOARD-EMPRESA-SPRINT-01-v1.0.md
+- Sprint plan aplicable: docs/archive/sprints/PLAN-MOD02-DASHBOARD-EMPRESA-SPRINT-01-v1.0.md
 - Prompt arquitectonico origen: docs/hlds/HLD-MOD02-DASHBOARD-EMPRESA-v1.0.md
 - Artefactos faltantes detectados:
   - endpoints self-service del tenant autenticado,

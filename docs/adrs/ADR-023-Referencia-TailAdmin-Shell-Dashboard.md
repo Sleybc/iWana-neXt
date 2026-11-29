@@ -111,7 +111,7 @@ Se adopta TailAdmin como **referencia de arquitectura visual y de interaccion** 
 La implementacion se ejecuta por fases y queda detallada en:
 
 - `docs/hlds/HLD-TRANSVERSAL-ADOPCION-TAILADMIN-v1.0.md`
-- `docs/sprints/PLAN-TRANSVERSAL-ADOPCION-TAILADMIN-v1.0.md`
+- `docs/archive/sprints/PLAN-TRANSVERSAL-ADOPCION-TAILADMIN-v1.0.md`
 - `docs/prompts/PROMPT-TRANSVERSAL-ADOPCION-TAILADMIN-FASE-01-v1.0.md`
 
 ---

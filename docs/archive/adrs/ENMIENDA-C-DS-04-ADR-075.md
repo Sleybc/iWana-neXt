@@ -5,7 +5,7 @@
 **Autor:** AI-DS-OWNER · **Revisión técnica:** AI-EM-ARCH
 
 > ✅ **Aprobada por el CTO el 2026-09-07 e incorporada** a
-> [`ADR-075-Contrato-Capas-Z-Portal.md`](ADR-075-Contrato-Capas-Z-Portal.md) v1.1 — §1
+> [`ADR-075-Contrato-Capas-Z-Portal.md`](../../adrs/ADR-075-Contrato-Capas-Z-Portal.md) v1.1 — §1
 > (Adenda A), §2 (ampliación), §2bis y §2ter. **La fuente normativa es el ADR**: este
 > documento se conserva como trazabilidad de la decisión (propuesta original de
 > AI-DS-OWNER del 2026-09-07, revisada por AI-EM-ARCH), no como norma paralela. Cítese el

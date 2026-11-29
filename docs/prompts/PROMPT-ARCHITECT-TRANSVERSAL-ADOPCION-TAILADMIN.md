@@ -1,5 +1,7 @@
 # PROMPT PARA ARCHITECT SOFTWARE — Adopcion Transversal de TailAdmin
 
+> **Estado documental:** legado para trazabilidad histórica (nombre anterior a la convención `PROMPT-{MODULO}-{FASE}-v{VERSION}.md`). El prompt de ejecución normalizado es [`PROMPT-TRANSVERSAL-ADOPCION-TAILADMIN-FASE-01-v1.0.md`](PROMPT-TRANSVERSAL-ADOPCION-TAILADMIN-FASE-01-v1.0.md).
+
 **Version:** 1.0
 **Estado:** Generado
 **Fecha:** 2026-03-13

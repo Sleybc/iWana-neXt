@@ -7,6 +7,7 @@
 **Elaborado por:** AI-EM-ARCH
 **Referencia normativa:** OWASP Application Security Verification Standard v4.0.3, Level 2
 **Alcance:** `apps/api`, `apps/worker`, `packages/database`
+**Evaluación resultante:** [OWASP-ASVS-MOD01-v1.0](../security/OWASP-ASVS-MOD01-v1.0.md)
 
 ---
 

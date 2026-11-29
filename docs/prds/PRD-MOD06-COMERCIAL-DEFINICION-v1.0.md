@@ -14,8 +14,8 @@ references:
   - ADR-028-Extraccion-Modulo-Comercial.md
   - HLD-MOD05-ARQUITECTURA-v2.0.md (puertos de integración)
   - PRD-MOD06-COMERCIAL-ADDENDUM-FASE-02-v1.0.md (consolidado en esta versión)
-  - docs/ideas/modulo_comercial.md (PRD semilla)
-  - docs/ideas/actulizacion_prd_base.md (instrucciones de actualización)
+  - docs/archive/ideas/modulo_comercial.md (PRD semilla)
+  - docs/archive/ideas/actulizacion_prd_base.md (instrucciones de actualización)
 ---
 
 ---

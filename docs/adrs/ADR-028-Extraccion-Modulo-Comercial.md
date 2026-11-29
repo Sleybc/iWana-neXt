@@ -9,7 +9,7 @@ references:
   - HLD-MOD06-ARQUITECTURA-v1.0.md
   - PRD_Sistema_ISP_Colombia_v2_3.md (Sección 5.9, 8.1)
   - HLD-MOD05-ARQUITECTURA-v2.0.md (PlanCatalogReadPort)
-  - docs/ideas/modulo_comercial.md
+  - docs/archive/ideas/modulo_comercial.md
   - ADR-024-Migracion-CRM-Expediente-Unico.md (patrón de referencia: migración aditiva)
 ---
 

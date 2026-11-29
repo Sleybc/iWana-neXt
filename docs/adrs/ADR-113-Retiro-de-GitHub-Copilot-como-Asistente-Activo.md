@@ -31,7 +31,7 @@ Claude Code, Codex y OpenCode. Copilot sale de `AGENTS.md` → AI Workflow Activ
 
 ### D3. Se retira lo exclusivo de Copilot
 
-- `docs/runbooks/RUNBOOK-AI-WORKFLOW-COPILOT-v1.0.md` → estado Deprecado, con remisión a este ADR (no se borra).
+- `docs/archive/runbooks/RUNBOOK-AI-WORKFLOW-COPILOT-v1.0.md` → estado Deprecado, con remisión a este ADR (no se borra).
 - `.agents/skills/README.md`: se quita la nota de `skills-lock.json` para Copilot.
 - Comentarios de `.gitignore` y `scripts/sync-agents.mjs`: listan tres asistentes.
 - ADR-092: nota de enmienda en su cabecera; el cuerpo histórico no se reescribe.
@@ -66,4 +66,4 @@ Claude Code, Codex y OpenCode. Copilot sale de `AGENTS.md` → AI Workflow Activ
 - CLAUDE.md
 - ADR-092
 - docs/runbooks/RUNBOOK-AI-WORKFLOW-MULTIAGENT-v1.1.md
-- docs/runbooks/RUNBOOK-AI-WORKFLOW-COPILOT-v1.0.md
+- docs/archive/runbooks/RUNBOOK-AI-WORKFLOW-COPILOT-v1.0.md

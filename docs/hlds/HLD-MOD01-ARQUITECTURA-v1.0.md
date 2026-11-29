@@ -11,7 +11,7 @@
 **PRD detallado:** docs/prds/PRD-MOD01-Auth-Tenant-Audit-v1.0.md
 **Stack tecnológico:** docs/prds/Stack_Tecnologico.md
 **Política de ejecución:** docs/adrs/ADR-022-Politica-Ejecucion-Modular-Por-Fases.md
-**Sprint plan:** docs/sprints/PLAN-MOD01-SPRINT-01-v1.0.md
+**Sprint plan:** docs/archive/sprints/PLAN-MOD01-SPRINT-01-v1.0.md
 
 ---
 
@@ -1028,7 +1028,7 @@ sequenceDiagram
 
 ## 7. Guía de Implementación
 
-### Orden secuencial (alineado con docs/sprints/PLAN-MOD01-SPRINT-01-v1.0.md)
+### Orden secuencial (alineado con docs/archive/sprints/PLAN-MOD01-SPRINT-01-v1.0.md)
 
 | Semana              | Tarea principal                                                                                    |
 | ------------------- | -------------------------------------------------------------------------------------------------- |

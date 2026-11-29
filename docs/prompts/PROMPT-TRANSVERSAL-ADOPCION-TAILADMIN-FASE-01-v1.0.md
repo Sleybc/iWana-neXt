@@ -14,7 +14,7 @@
 - Stack de referencia: `docs/prds/Stack_Tecnologico.md`
 - ADRs aplicables: `docs/adrs/ADR-022-Politica-Ejecucion-Modular-Por-Fases.md`, `docs/adrs/ADR-023-Referencia-TailAdmin-Shell-Dashboard.md`
 - HLD base: `docs/hlds/HLD-TRANSVERSAL-ADOPCION-TAILADMIN-v1.0.md`
-- Plan aplicable: `docs/sprints/PLAN-TRANSVERSAL-ADOPCION-TAILADMIN-v1.0.md`
+- Plan aplicable: `docs/archive/sprints/PLAN-TRANSVERSAL-ADOPCION-TAILADMIN-v1.0.md`
 - Prompt arquitectonico origen: `docs/prompts/PROMPT-ARCHITECT-TRANSVERSAL-ADOPCION-TAILADMIN.md`
 - Referencia prototipo local: `docs/prototipo/tailadmin/src/partials/header.html`, `docs/prototipo/tailadmin/src/partials/sidebar.html`
 
@@ -43,7 +43,7 @@
 - PRD del sistema: `docs/prds/PRD_Sistema_ISP_Colombia_v2_2.md`
 - HLD de la adopcion: `docs/hlds/HLD-TRANSVERSAL-ADOPCION-TAILADMIN-v1.0.md`
 - ADRs aplicables: `docs/adrs/ADR-022-Politica-Ejecucion-Modular-Por-Fases.md`, `docs/adrs/ADR-023-Referencia-TailAdmin-Shell-Dashboard.md`
-- Plan aplicable: `docs/sprints/PLAN-TRANSVERSAL-ADOPCION-TAILADMIN-v1.0.md`
+- Plan aplicable: `docs/archive/sprints/PLAN-TRANSVERSAL-ADOPCION-TAILADMIN-v1.0.md`
 - Prompt arquitectonico origen: `docs/prompts/PROMPT-ARCHITECT-TRANSVERSAL-ADOPCION-TAILADMIN.md`
 - Artefactos de referencia visual: `docs/prototipo/tailadmin/src/partials/header.html`, `docs/prototipo/tailadmin/src/partials/sidebar.html`, `docs/plans/2026-03-12-frontend-prototype-design.md`
 - Artefactos faltantes detectados: ninguno bloqueante para Fase 01

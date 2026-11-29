@@ -3,7 +3,7 @@
 **Fecha:** 2026-09-07
 **Origen:** hallazgo elevado en `docs/informes/INFORME-MOD12-INVENTARIO-CHROME-DRAWER-DESENFOQUE-v3.0.md` §3.4
 **Veredicto de contrato:** AI-DS-OWNER, 2026-09-07 (barrido exhaustivo del árbol, 6.309 líneas)
-**Enmienda asociada:** [`ADR-075-ENMIENDA-C-DS-04-PROPUESTA.md`](../adrs/ADR-075-ENMIENDA-C-DS-04-PROPUESTA.md) — **no aprobada**
+**Enmienda asociada:** [`ADR-075-ENMIENDA-C-DS-04-PROPUESTA.md`](../archive/adrs/ENMIENDA-C-DS-04-ADR-075.md) — **no aprobada**
 
 ---
 
