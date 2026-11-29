@@ -328,10 +328,15 @@ describeWithDb('DT-3 RER: concurrencia de titular anonimizado contra PostgreSQL 
         return { affectedRows: rows.length };
       })
       .catch(async (error: unknown) => {
-        if (runner.isTransactionActive) await runner.rollbackTransaction();
+        // Si la prueba ya falló, el teardown pudo liberar el runner antes de llegar aquí.
+        if (!runner.isReleased && runner.isTransactionActive) {
+          await runner.rollbackTransaction().catch(() => undefined);
+        }
         return { error };
       })
-      .finally(async () => runner.release());
+      .finally(async () => {
+        if (!runner.isReleased) await runner.release();
+      });
     return { pid, result };
   }
 
@@ -339,22 +344,6 @@ describeWithDb('DT-3 RER: concurrencia de titular anonimizado contra PostgreSQL 
     if (typeof error !== 'object' || error === null || !('driverError' in error)) return undefined;
     const driverError = (error as { driverError?: { code?: unknown } }).driverError;
     return typeof driverError?.code === 'string' ? driverError.code : undefined;
-  }
-
-  async function waitForBlockedBackend(queryPattern: string): Promise<number> {
-    const deadline = Date.now() + 15_000;
-    while (Date.now() < deadline) {
-      const rows = (await dataSource.query(
-        `SELECT pid FROM pg_stat_activity
-          WHERE datname = current_database() AND pid <> pg_backend_pid()
-            AND wait_event_type = 'Lock' AND query ILIKE $1
-          ORDER BY query_start LIMIT 1`,
-        [queryPattern],
-      )) as PgActivity[];
-      if (rows[0]) return Number(rows[0].pid);
-      await dataSource.query('SELECT pg_sleep(0.01)');
-    }
-    throw new Error(`PostgreSQL no mostró una conexión esperando por ${queryPattern}.`);
   }
 
   async function waitUntilBlockedBy(blockerPid: number, queryPattern = '%'): Promise<number> {
@@ -374,13 +363,20 @@ describeWithDb('DT-3 RER: concurrencia de titular anonimizado contra PostgreSQL 
     throw new Error(`No apareció una espera bloqueada por el backend ${blockerPid}.`);
   }
 
+  // Acepta la espera transitiva: si otro escritor llegó antes a la fila, el candado de tupla
+  // lo tiene él y pg_blocking_pids solo lo nombra a él, aunque ambos esperan al bloqueador.
   async function waitUntilPidBlockedBy(blockerPid: number, waitingPid: number): Promise<void> {
     const deadline = Date.now() + 15_000;
     while (Date.now() < deadline) {
       const rows = (await dataSource.query(
-        `SELECT $2 = ANY(pg_blocking_pids(pid)) AS blocked
-           FROM pg_stat_activity WHERE pid = $1 AND datname = current_database()
-             AND wait_event_type = 'Lock'`,
+        `WITH RECURSIVE chain(pid) AS (
+           SELECT unnest(pg_blocking_pids(a.pid))
+             FROM pg_stat_activity a
+            WHERE a.pid = $1 AND a.datname = current_database() AND a.wait_event_type = 'Lock'
+           UNION
+           SELECT b.pid FROM chain c CROSS JOIN LATERAL unnest(pg_blocking_pids(c.pid)) AS b(pid)
+         )
+         SELECT EXISTS (SELECT 1 FROM chain WHERE pid = $2) AS blocked`,
         [waitingPid, blockerPid],
       )) as Array<{ blocked: boolean }>;
       if (rows[0]?.blocked) return;
@@ -420,7 +416,10 @@ describeWithDb('DT-3 RER: concurrencia de titular anonimizado contra PostgreSQL 
     const runner = dataSource.createQueryRunner();
     await runner.connect();
     await runner.query('SELECT pg_advisory_lock($1, $2)', [lockNamespace, key]);
+    const rows = (await runner.query('SELECT pg_backend_pid() AS pid')) as PgActivity[];
     return {
+      // Las esperas se buscan por este pid: un patrón de texto suelto puede tomar backends de otra suite.
+      pid: Number(rows[0]?.pid),
       release: async () => {
         await runner.query('SELECT pg_advisory_unlock($1, $2)', [lockNamespace, key]);
         await runner.release();
@@ -907,7 +906,7 @@ describeWithDb('DT-3 RER: concurrencia de titular anonimizado contra PostgreSQL 
     );
     let releaseGate = true;
     try {
-      const writerPid = await waitForBlockedBackend('%UPDATE%contracts%');
+      const writerPid = await waitUntilBlockedBy(gate.pid, '%UPDATE%contracts%');
       const resolver = beginResolve(suppression);
       await waitUntilBlockedBy(writerPid);
       await gate.release();
@@ -1062,7 +1061,7 @@ describeWithDb('DT-3 RER: concurrencia de titular anonimizado contra PostgreSQL 
         );
         let releaseGate = true;
         try {
-          const writerPid = await waitForBlockedBackend('%UPDATE%contracts%');
+          const writerPid = await waitUntilBlockedBy(gate.pid, '%UPDATE%contracts%');
           const resolver = beginResolve(suppression);
           await waitUntilBlockedBy(writerPid, '%FROM subscribers%');
           await gate.release();
@@ -1079,7 +1078,7 @@ describeWithDb('DT-3 RER: concurrencia de titular anonimizado contra PostgreSQL 
         const resolver = beginResolve(suppression);
         let releaseGate = true;
         try {
-          const resolverPid = await waitForBlockedBackend('%UPDATE%subscribers%');
+          const resolverPid = await waitUntilBlockedBy(gate.pid, '%UPDATE%subscribers%');
           const contractWriter = captureResponse(
             authed('patch', `/crm/contracts/${subject.contractId}`).send({
               alias: 'DT3_CONTRACT_AFTER_ERASURE',
