@@ -374,7 +374,8 @@ export class AssuranceMigrationImportAdapter extends MigrationSupportImportPort 
     ids: MigrationBatchEntityIds,
   ): Promise<MigrationRevertBlocker[]> {
     const refs = [...ids.subscriberIds, ...ids.contractIds];
-    if (refs.length === 0) return [];
+    const workOrderIds = ids.workOrderIds ?? [];
+    if (refs.length === 0 && workOrderIds.length === 0) return [];
     const rows = (await ctx.manager.query(
       `SELECT
          (SELECT COUNT(*) FROM support_tickets
@@ -386,7 +387,16 @@ export class AssuranceMigrationImportAdapter extends MigrationSupportImportPort 
         + (SELECT COUNT(*) FROM ticket_work_order_links l
              JOIN support_tickets t ON t.id = l.ticket_id
             WHERE t.tenant_id = $1 AND t.import_batch_id = $3
-              AND l.import_batch_id IS DISTINCT FROM $3))::int AS work_orders,
+              AND l.import_batch_id IS DISTINCT FROM $3)
+        -- Referencias a OT del lote desde tickets ajenos al lote (columna sin FK, M-2); los del
+        -- lote ya cuentan arriba y los enlaces importados del propio lote no bloquean.
+        + (SELECT COUNT(*) FROM support_tickets
+            WHERE tenant_id = $1 AND import_batch_id IS DISTINCT FROM $3
+              AND work_order_id = ANY($4::uuid[]))
+        + (SELECT COUNT(*) FROM ticket_work_order_links l
+             JOIN support_tickets t ON t.id = l.ticket_id
+            WHERE t.tenant_id = $1 AND t.import_batch_id IS DISTINCT FROM $3
+              AND l.work_order_id = ANY($4::uuid[])))::int AS work_orders,
          ((SELECT COUNT(*) FROM ticket_pqr_records r
              JOIN support_tickets t ON t.id = r.ticket_id
             WHERE t.tenant_id = $1 AND t.import_batch_id = $3)
@@ -394,7 +404,7 @@ export class AssuranceMigrationImportAdapter extends MigrationSupportImportPort 
              JOIN support_tickets t ON t.id = e.ticket_id
             WHERE t.tenant_id = $1 AND t.import_batch_id = $3
               AND e.import_batch_id IS NULL))::int AS activity`,
-      [ctx.tenantId, refs, batchId],
+      [ctx.tenantId, refs, batchId, workOrderIds],
     )) as Array<{ tickets: number; work_orders: number; activity: number }>;
     const row = rows[0] ?? { tickets: 0, work_orders: 0, activity: 0 };
     const result: MigrationRevertBlocker[] = [];

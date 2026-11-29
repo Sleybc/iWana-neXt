@@ -29,6 +29,23 @@ describe('Contrato de importación de tareas de UISP (ola D, ADR-110 D18)', () =
     expect(new Set(MIGRATION_OBSERVATIONS).size).toBe(MIGRATION_OBSERVATIONS.length);
   });
 
+  it('declara LECTURA_API_TRUNCADA y TAREAS_SIN_CLIENTE_EN_UISP como observaciones válidas de un informe', () => {
+    for (const observation of ['LECTURA_API_TRUNCADA', 'TAREAS_SIN_CLIENTE_EN_UISP'] as const) {
+      expect(MIGRATION_OBSERVATIONS).toContain(observation);
+      const parsed = MigrationBatchCountsSchema.safeParse({
+        ...baseCounts,
+        observaciones: { [observation]: 3 },
+      });
+      expect(parsed.success).toBe(true);
+    }
+    expect(
+      MigrationBatchCountsSchema.safeParse({
+        ...baseCounts,
+        observaciones: { LECTURA_INVENTADA: 1 },
+      }).success,
+    ).toBe(false);
+  });
+
   it('acepta conteos opcionales de tareas y actividad, y los de lotes viejos sin ellos', () => {
     expect(MigrationBatchCountsSchema.safeParse(baseCounts).success).toBe(true);
     const parsed = MigrationBatchCountsSchema.safeParse({

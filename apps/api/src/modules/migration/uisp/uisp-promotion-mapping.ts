@@ -472,14 +472,15 @@ export function ticketHistoryEntries(raw: Raw, apiActivity?: unknown): UispTicke
       lastStatus = to;
     }
     const assignment = entry['assignment'] as Raw;
-    // Una asignación de tipo distinto de `add` (p. ej. un retiro) no asigna a nadie: se omite.
+    // Decisión de ejecución (anexo ola 0 §9): una asignación con `type` distinto de `add` (p. ej. un
+    // retiro) no asigna a nadie: no emite evento, pero limpia al asignado previo para que un `add`
+    // posterior salga `ASSIGNED` y no `REASSIGNED` con un previo desfasado. Sin `type` (ZIP) es `add`.
     const assignmentType = assignment?.['type'];
-    if (
-      assignment &&
-      typeof assignment === 'object' &&
-      'assignedUserId' in assignment &&
-      (typeof assignmentType !== 'string' || assignmentType === 'add')
-    ) {
+    if (assignment && typeof assignment === 'object' && 'assignedUserId' in assignment) {
+      if (typeof assignmentType === 'string' && assignmentType !== 'add') {
+        lastAssignee = undefined;
+        continue;
+      }
       const assignee = assignment['assignedUserId'] ?? null;
       const known = lastAssignee !== undefined && lastAssignee !== null;
       result.push({

@@ -12,6 +12,7 @@ import {
 } from '../test/fake-uisp-server';
 import { UispApiClient } from './uisp-api.client';
 import { UispApiReadsService } from './uisp-api-reads.service';
+import { UISP_READS_TIME_BUDGET_MS } from './uisp-client-reads';
 
 const SCOPE = { tenantId: '00000000-0000-4000-8000-0000000000a1', schemaName: 'tenant_demo' };
 
@@ -116,5 +117,39 @@ describe('UispApiReadsService (ola D)', () => {
     const summary = logs.filter((line) => line.includes('tareas'));
     expect(summary.length).toBeGreaterThan(0);
     for (const line of summary) expect(line).not.toMatch(/\.\.\/x|71/u);
+  });
+  it('el presupuesto de tiempo es uno solo para tareas y tickets del lote (M-1)', async () => {
+    let now = 0;
+    const getJson = jest.fn().mockImplementation((_connection: unknown, path: string) => {
+      now += 300;
+      const id = Number(path.slice(path.lastIndexOf('/') + 1));
+      return Promise.resolve(
+        path.includes('/scheduling/jobs/') ? fakeUispJob(id) : fakeUispTicket(id),
+      );
+    });
+    const service = new UispApiReadsService(connections() as never, { getJson } as never, {
+      timeBudgetMs: 1_000,
+      now: () => now,
+    });
+    const reads = await service.load(SCOPE, { ticketIds: ['1', '2'], jobIds: ['71', '72'] });
+    // 4 ids a 300 ms: tras 4 lecturas (1200 ms) se pasó, pero el corte se evalúa antes de cada id.
+    expect(getJson).toHaveBeenCalledTimes(4);
+    expect(reads!.jobs.size + reads!.activity.size).toBe(4);
+    expect(reads!.truncated).toBe(0);
+
+    now = 0;
+    getJson.mockClear();
+    const slow = new UispApiReadsService(connections() as never, { getJson } as never, {
+      timeBudgetMs: 700,
+      now: () => now,
+    });
+    const cut = await slow.load(SCOPE, { ticketIds: ['1', '2'], jobIds: ['71', '72'] });
+    // 700 ms: 3 lecturas (900 ms); la cuarta (un ticket) ya no se pide y queda truncada.
+    expect(getJson).toHaveBeenCalledTimes(3);
+    expect(cut!.truncated).toBe(1);
+  });
+
+  it('por defecto el presupuesto es el de la constante exportada', () => {
+    expect(UISP_READS_TIME_BUDGET_MS).toBe(600_000);
   });
 });

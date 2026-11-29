@@ -13,7 +13,10 @@ import {
 import { UispApiClient, UispApiError } from './uisp-api.client';
 import {
   MAX_JOBS_READ_PER_BATCH,
+  MAX_ACTIVITY_ENTRIES_PER_TICKET,
+  MAX_CONSECUTIVE_NETWORK_FAILURES,
   MAX_TICKETS_ACTIVITY_READ_PER_BATCH,
+  UISP_READS_TIME_BUDGET_MS,
   normalizeActivityEntry,
   normalizeJob,
   readJobsById,
@@ -266,6 +269,106 @@ describe('uisp-client-reads', () => {
       });
       const result = await readTicketActivity(client(), connection(), ['1'], { max: 5 });
       expect(result.failed).toEqual(['1']);
+    });
+  });
+
+  describe('presupuesto de tiempo y fallos de red consecutivos (M-1)', () => {
+    const networkError = () => new UispApiError('UNREACHABLE', 'TIEMPO_AGOTADO', true);
+
+    it('constantes: 10 minutos por lote, 1000 entradas por ticket y 5 fallos seguidos', () => {
+      expect(UISP_READS_TIME_BUDGET_MS).toBe(10 * 60_000);
+      expect(MAX_ACTIVITY_ENTRIES_PER_TICKET).toBe(1_000);
+      expect(MAX_CONSECUTIVE_NETWORK_FAILURES).toBe(5);
+    });
+
+    it('corta tras 5 fallos de red consecutivos y deja lo no leído como truncated', async () => {
+      const getJson = jest.fn().mockRejectedValue(networkError());
+      const ids = Array.from({ length: 12 }, (_, index) => String(index + 1));
+      const result = await readJobsById({ getJson } as never, connection(), ids, { max: 500 });
+      expect(getJson).toHaveBeenCalledTimes(5);
+      expect(result.failed).toEqual(['1', '2', '3', '4', '5']);
+      expect(result.truncated).toEqual(ids.slice(5));
+    });
+
+    it('un acierto o un 404 reinicia la racha de fallos de red', async () => {
+      const calls: string[] = [];
+      const getJson = jest.fn().mockImplementation((_c: unknown, path: string) => {
+        const id = path.slice(path.lastIndexOf('/') + 1);
+        calls.push(id);
+        if (id === '5') return Promise.resolve(fakeUispJob(5));
+        if (id === '10') return Promise.reject(new UispApiError('UNREACHABLE', 'HTTP_4XX', false));
+        return Promise.reject(networkError());
+      });
+      const ids = Array.from({ length: 14 }, (_, index) => String(index + 1));
+      const result = await readJobsById({ getJson } as never, connection(), ids, { max: 500 });
+      // 1-4 red, 5 ok (reinicia), 6-9 red, 10 es 404 (reinicia), 11-14 red: nunca 5 seguidos.
+      expect(calls).toHaveLength(14);
+      expect(result.truncated).toEqual([]);
+    });
+
+    it('al agotar el presupuesto de tiempo no pide más y marca el resto como truncated', async () => {
+      let now = 0;
+      const getJson = jest.fn().mockImplementation(() => {
+        now += 400;
+        return Promise.resolve(fakeUispJob(1));
+      });
+      const result = await readJobsById(
+        { getJson } as never,
+        connection(),
+        ['1', '2', '3', '4', '5'],
+        { max: 500, budget: { deadlineAt: 1_000, now: () => now } },
+      );
+      expect(getJson).toHaveBeenCalledTimes(3);
+      expect(result.truncated).toEqual(['4', '5']);
+    });
+
+    it('un deadline ya vencido no hace ninguna petición', async () => {
+      const getJson = jest.fn();
+      const result = await readTicketActivity({ getJson } as never, connection(), ['1', '2'], {
+        max: 500,
+        budget: { deadlineAt: 10, now: () => 11 },
+      });
+      expect(getJson).not.toHaveBeenCalled();
+      expect(result.truncated).toEqual(['1', '2']);
+    });
+
+    it('un error de credencial sigue marcando el resto como fallido (no truncado)', async () => {
+      const getJson = jest
+        .fn()
+        .mockRejectedValue(new UispApiError('UNAUTHORIZED', 'CREDENCIAL_RECHAZADA', false));
+      const result = await readJobsById({ getJson } as never, connection(), ['1', '2', '3'], {
+        max: 500,
+      });
+      expect(result.failed).toEqual(['1', '2', '3']);
+      expect(result.truncated).toEqual([]);
+    });
+  });
+
+  describe('tope de entradas de actividad por ticket (I-2)', () => {
+    it('conserva las primeras 1000 entradas y cuenta el ticket como truncado', async () => {
+      const entries = Array.from({ length: 1_005 }, (_, index) =>
+        fakeUispActivity('status_change', `a${index}`),
+      );
+      const getJson = jest.fn().mockResolvedValue(fakeUispTicket(1, entries));
+      const result = await readTicketActivity({ getJson } as never, connection(), ['1'], {
+        max: 500,
+      });
+      expect(result.activity.get('1')).toHaveLength(MAX_ACTIVITY_ENTRIES_PER_TICKET);
+      expect(result.activity.get('1')![999]!.id).toBe('a999');
+      expect(result.truncated).toEqual(['1']);
+      expect(result.failed).toEqual([]);
+    });
+
+    it('con exactamente 1000 entradas no trunca', async () => {
+      const entries = Array.from({ length: 1_000 }, (_, index) =>
+        fakeUispActivity('status_change', `a${index}`),
+      );
+      const getJson = jest.fn().mockResolvedValue(fakeUispTicket(1, entries));
+      const result = await readTicketActivity({ getJson } as never, connection(), ['1'], {
+        max: 500,
+      });
+      expect(result.activity.get('1')).toHaveLength(1_000);
+      expect(result.truncated).toEqual([]);
     });
   });
 

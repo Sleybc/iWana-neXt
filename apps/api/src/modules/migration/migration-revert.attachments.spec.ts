@@ -19,6 +19,7 @@ function build(
     purge?: jest.Mock;
     orderBlockers?: number;
     ordersRetired?: number;
+    batchOrderIds?: string[];
   } = {},
 ) {
   const events: string[] = [];
@@ -82,6 +83,7 @@ function build(
   };
   const workOrders = { countReferences: jest.fn().mockResolvedValue(0) };
   const workOrderImport = {
+    listBatchWorkOrderIds: jest.fn().mockResolvedValue(options.batchOrderIds ?? []),
     countPostBatchReferences: jest.fn().mockResolvedValue(options.orderBlockers ?? 0),
     revertBatch: jest.fn(async () => {
       events.push('revertOrders');
@@ -101,7 +103,7 @@ function build(
     audit as never,
     workOrderImport as never,
   );
-  return { service, support, crm, billing, audit, events, workOrderImport, qr };
+  return { service, support, crm, billing, audit, events, workOrderImport, workOrders, qr };
 }
 
 describe('MigrationRevertService — adjuntos de tickets (spec MOD09 adjuntos §2.3)', () => {
@@ -229,5 +231,26 @@ describe('MigrationRevertService — órdenes de trabajo importadas (ola D, CA-D
     expect(workOrderImport.revertBatch).not.toHaveBeenCalled();
     expect(support.revertBatch).not.toHaveBeenCalled();
     expect(crm.revertBatch).not.toHaveBeenCalled();
+  });
+
+  it('pasa los ids de las OT del lote a CRM, soporte y tareas para contar referencias posteriores (M-2)', async () => {
+    const ids = ['aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'];
+    const { service, support, workOrders, workOrderImport, qr } = build({ batchOrderIds: ids });
+    await service.revert(scope, batchId, actorId);
+    expect(workOrderImport.listBatchWorkOrderIds).toHaveBeenCalledWith(qr.manager, {
+      tenantId: 't-1',
+      batchId,
+    });
+    expect(support.revertBlockers.mock.calls[0]![2]).toMatchObject({ workOrderIds: ids });
+    expect(workOrders.countReferences.mock.calls[0]![1]).toMatchObject({ workOrderIds: ids });
+  });
+
+  it('una referencia posterior de tareas (conteo de countReferences) bloquea con ORDEN_DE_TRABAJO', async () => {
+    const { service, workOrders, workOrderImport } = build({ batchOrderIds: ['x'] });
+    workOrders.countReferences.mockResolvedValue(1);
+    await expect(service.revert(scope, batchId, actorId)).rejects.toMatchObject({
+      response: { details: { blockers: [{ motivo: 'ORDEN_DE_TRABAJO', cantidad: 1 }] } },
+    });
+    expect(workOrderImport.revertBatch).not.toHaveBeenCalled();
   });
 });

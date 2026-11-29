@@ -18,7 +18,13 @@ import { MigrationBillingImportPort } from './ports/migration-import.ports';
 import { MigrationTitularLookupPort } from './ports/migration-titular-lookup.port';
 import { parseUispPackage, type ParseUispResult } from './uisp/uisp-parser';
 import { UispApiReadsService } from './uisp-api/uisp-api-reads.service';
-import type { UispActivityEntry, UispApiReads, UispJobRead } from './uisp-api/uisp-client-reads';
+import {
+  normalizeActivityEntry,
+  normalizeJob,
+  type UispActivityEntry,
+  type UispApiReads,
+  type UispJobRead,
+} from './uisp-api/uisp-client-reads';
 import { UispPaymentMethodNamesService } from './uisp-api/uisp-payment-methods';
 import { collectApiReadTargets } from './uisp/uisp-job-mapping';
 import {
@@ -294,12 +300,20 @@ export class MigrationSimulationService {
         raw?: unknown;
         derived?: { apiActivity?: unknown } | null;
       }>(row.payload_encrypted);
+      // Lo descifrado se vuelve a normalizar (mismo filtro que la lectura original): una intermedia
+      // alterada o con forma inesperada no introduce campos extra ni texto libre al lote.
+      const sourceId = row.external_id.slice(row.external_id.lastIndexOf(':') + 1);
       if (row.entity === 'TAREA') {
-        const job = payload.raw as UispJobRead | null;
-        if (job && typeof job.id === 'string') jobs.set(job.id, job);
+        const job = normalizeJob(payload.raw, sourceId);
+        if (job) jobs.set(job.id, job);
       } else if (Array.isArray(payload.derived?.apiActivity)) {
-        const ticketId = row.external_id.slice(row.external_id.lastIndexOf(':') + 1);
-        activity.set(ticketId, payload.derived.apiActivity as UispActivityEntry[]);
+        activity.set(
+          sourceId,
+          payload.derived.apiActivity.flatMap((entry: unknown) => {
+            const normalized = normalizeActivityEntry(entry);
+            return normalized ? [normalized] : [];
+          }),
+        );
       }
     }
     return {

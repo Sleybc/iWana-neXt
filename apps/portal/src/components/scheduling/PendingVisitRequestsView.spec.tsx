@@ -377,6 +377,14 @@ describe('PendingVisitRequestsView', () => {
     expect(panelTitle.parentElement?.parentElement?.querySelector('button')).toBeNull();
   });
 
+  it('el filtro de origen no ofrece MIGRATION: las visitas nunca tienen ese origen', async () => {
+    render(<PendingVisitRequestsView />);
+    fireEvent.click(await screen.findByRole('combobox', { name: /Origen/u }));
+    const values = (await screen.findAllByRole('option')).map((option) => option.textContent);
+    expect(values).not.toContain('Importación');
+    expect(values).toContain('Oportunidades');
+  });
+
   it('consolida sectores repetidos entre municipios antes de renderizar el selector', async () => {
     wfmApi.visitRequests.filterOptions.mockResolvedValue({
       municipalities: [],

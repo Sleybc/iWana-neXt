@@ -38,6 +38,12 @@ export interface MigrationBatchEntityIds {
    * `subscriberIds` (no llevan `import_batch_id`); CRM los usa para `DATO_COMPLETADO_MODIFICADO`.
    */
   complements?: ComplementRecord[];
+  /**
+   * Ids de las órdenes de trabajo importadas por el lote (WFM). Los llena la reversión para que
+   * Soporte y Tareas cuenten, en sus propias tablas, los registros posteriores que las referencian
+   * (`work_order_id` sin FK), sin leer `work_orders` (M-2).
+   */
+  workOrderIds?: string[];
 }
 
 // ── Complemento de un titular existente (spec 2026-11-15 §2.3–§2.6) ─────────────────────
@@ -685,7 +691,17 @@ export abstract class MigrationWorkOrderImportPort {
     input: { tenantId: string; batchId: string },
   ): Promise<number>;
 
-  /** Registros posteriores al lote que apuntan a OT del lote (bloquean la reversión). */
+  /** Ids de las OT importadas por el lote (para que otros módulos cuenten sus referencias). */
+  abstract listBatchWorkOrderIds(
+    manager: EntityManager,
+    input: { tenantId: string; batchId: string },
+  ): Promise<string[]>;
+
+  /**
+   * Registros de WFM posteriores al lote que apuntan a OT del lote (`schedule_events`,
+   * `work_order_tasks`, `visit_requests`; bloquean la reversión). Las referencias de Soporte y de
+   * Tareas las cuentan sus adaptadores con `MigrationBatchEntityIds.workOrderIds`.
+   */
   abstract countPostBatchReferences(
     manager: EntityManager,
     input: { tenantId: string; batchId: string },

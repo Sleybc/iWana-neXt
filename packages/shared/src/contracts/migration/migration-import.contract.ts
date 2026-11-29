@@ -210,6 +210,8 @@ export const MIGRATION_OBSERVATIONS = [
   'TAREAS_ABIERTAS_EN_UISP',
   /** La lectura por API llegó al tope por lote: lo no leído cuenta como tarea sin fuente. */
   'LECTURA_API_TRUNCADA',
+  /** Tareas aceptadas sin `clientId` en UISP: se enlazan solo por el ticket. Solo el conteo. */
+  'TAREAS_SIN_CLIENTE_EN_UISP',
 ] as const;
 export type MigrationObservation = (typeof MIGRATION_OBSERVATIONS)[number];
 

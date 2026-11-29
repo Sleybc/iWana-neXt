@@ -79,6 +79,9 @@ export class WfmMigrationWorkOrderImportAdapter extends MigrationWorkOrderImport
     },
   ): Promise<boolean> {
     if (input.fromUserId === input.toUserId) return false;
+    // No toca `updated_at`: la OT importada es histórica (su `updated_at` es la fecha de la tarea
+    // en UISP, igual a `created_at`/`closed_at`); el cambio de asignado queda en la auditoría de
+    // «Actualizar autores», no en la marca de edición de la OT.
     const rows = rowsOf<{ id: string }>(
       await manager.query(
         `UPDATE work_orders
@@ -105,17 +108,45 @@ export class WfmMigrationWorkOrderImportAdapter extends MigrationWorkOrderImport
     return rows.length;
   }
 
+  async listBatchWorkOrderIds(
+    manager: EntityManager,
+    input: { tenantId: string; batchId: string },
+  ): Promise<string[]> {
+    const rows = rowsOf<{ id: string }>(
+      await manager.query(
+        `SELECT id::text AS id FROM work_orders WHERE tenant_id = $1 AND import_batch_id = $2`,
+        [input.tenantId, input.batchId],
+      ),
+    );
+    return rows.map((row) => row.id);
+  }
+
   /**
-   * Siempre 0: `execution_orders` no tiene columna que apunte a `work_orders`
-   * (`packages/database/src/entities/execution-order.entity.ts`: solo `schedule_event_id` :31,
-   * `origin_ref_id` :47, `task_id` :50, `ticket_id` :53, `subscriber_id` :56), y una OT
-   * importada no tiene evento de agenda. Si alguna vez la referencia, este conteo debe cambiar.
+   * Registros de WFM que referencian OT del lote. `work_order_id` no tiene FK en estas tablas:
+   * `schedule_events` (030), `work_order_tasks` (030; una OT importada nace sin tareas, así que
+   * cualquiera es posterior) y `visit_requests` (034). `execution_orders` no tiene columna hacia
+   * `work_orders`. Las referencias de Soporte (`support_tickets`, `ticket_work_order_links`) y de
+   * Tareas (`operational_tasks`) las cuentan sus módulos con `listBatchWorkOrderIds`.
    */
-  countPostBatchReferences(
-    _manager: EntityManager,
-    _input: { tenantId: string; batchId: string },
+  async countPostBatchReferences(
+    manager: EntityManager,
+    input: { tenantId: string; batchId: string },
   ): Promise<number> {
-    return Promise.resolve(0);
+    const batchOrders = `SELECT id FROM work_orders WHERE tenant_id = $1 AND import_batch_id = $2`;
+    const rows = rowsOf<{ total: number | string }>(
+      await manager.query(
+        `SELECT (
+           (SELECT COUNT(*) FROM schedule_events
+             WHERE tenant_id = $1 AND work_order_id IN (${batchOrders}))
+         + (SELECT COUNT(*) FROM work_order_tasks
+             WHERE tenant_id = $1 AND work_order_id IN (${batchOrders}))
+         + (SELECT COUNT(*) FROM visit_requests
+             WHERE tenant_id = $1 AND work_order_id IN (${batchOrders}))
+         )::int AS total`,
+        [input.tenantId, input.batchId],
+      ),
+    );
+    return Number(rows[0]?.total ?? 0);
   }
 
   private async findByExternalId(

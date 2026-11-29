@@ -185,13 +185,46 @@ describe('WfmMigrationWorkOrderImportAdapter', () => {
     });
   });
 
+  describe('listBatchWorkOrderIds', () => {
+    it('devuelve los ids de las OT del lote, acotado por tenant y lote', async () => {
+      const { manager, calls } = setup({});
+      (manager.query as jest.Mock).mockResolvedValueOnce([{ id: workOrderId }, { id: 'otra' }]);
+      await expect(adapter.listBatchWorkOrderIds(manager, { tenantId, batchId })).resolves.toEqual([
+        workOrderId,
+        'otra',
+      ]);
+      void calls;
+      const [sql, params] = (manager.query as jest.Mock).mock.calls[0] as [string, unknown[]];
+      expect(sql).toContain('FROM work_orders');
+      expect(sql).toContain('tenant_id = $1 AND import_batch_id = $2');
+      expect(params).toEqual([tenantId, batchId]);
+    });
+  });
+
   describe('countPostBatchReferences', () => {
-    it('devuelve 0 sin consultar: execution_orders no referencia work_orders', async () => {
+    const flat = (sql: string) => sql.replace(/\s+/g, ' ');
+
+    it('suma las referencias de las tablas de WFM sin FK a las OT del lote (M-2)', async () => {
       const { manager } = setup({});
+      (manager.query as jest.Mock).mockResolvedValueOnce([{ total: 4 }]);
+      await expect(adapter.countPostBatchReferences(manager, { tenantId, batchId })).resolves.toBe(
+        4,
+      );
+      const [sql, params] = (manager.query as jest.Mock).mock.calls[0] as [string, unknown[]];
+      for (const table of ['schedule_events', 'work_order_tasks', 'visit_requests']) {
+        expect(flat(sql)).toMatch(new RegExp(`FROM ${table}[^)]*work_order_id IN`));
+      }
+      // Solo las OT del lote, siempre acotado por tenant.
+      expect(flat(sql)).toContain('FROM work_orders WHERE tenant_id = $1 AND import_batch_id = $2');
+      expect(params).toEqual([tenantId, batchId]);
+    });
+
+    it('sin referencias devuelve 0', async () => {
+      const { manager } = setup({});
+      (manager.query as jest.Mock).mockResolvedValueOnce([{ total: 0 }]);
       await expect(adapter.countPostBatchReferences(manager, { tenantId, batchId })).resolves.toBe(
         0,
       );
-      expect(manager.query).not.toHaveBeenCalled();
     });
   });
 });

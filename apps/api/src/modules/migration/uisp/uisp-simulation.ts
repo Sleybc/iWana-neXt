@@ -674,8 +674,13 @@ function simulatePackage(
         derived: { ...facts },
       };
       const taskExternalId = externalIdOf('TAREA', jobId);
+      const firstSeen = !acc.hasExternalId('TAREA', taskExternalId);
       // No se importa la tarea de otro cliente; una sin cliente en UISP se acepta por el ticket.
       const sameClient = belongs(read!.clientId);
+      // Aceptada sin `clientId` en UISP: solo la ata el ticket; se cuenta aparte (una vez por tarea).
+      if (firstSeen && ticketReason === null && sameClient && read!.clientId === null) {
+        acc.observe('TAREAS_SIN_CLIENTE_EN_UISP');
+      }
       if (ticketReason !== null || !sameClient) {
         acc.add('TAREA', taskExternalId, ticketReason ?? 'DATOS_INVALIDOS', payload);
       } else if (!facts.closed) {

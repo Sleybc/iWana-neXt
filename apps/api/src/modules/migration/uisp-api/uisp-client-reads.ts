@@ -23,6 +23,13 @@ export const MAX_JOBS_READ_PER_BATCH = 500;
 /** Tope por lote de tickets de los que se lee la actividad (plan E5). */
 export const MAX_TICKETS_ACTIVITY_READ_PER_BATCH = 500;
 
+/** Presupuesto de tiempo total por lote para las lecturas por API (M-1): pasado ese tiempo no se pide más. */
+export const UISP_READS_TIME_BUDGET_MS = 10 * 60_000;
+/** Tras tantos fallos consecutivos de red o tiempo agotado se corta la lectura (UISP caído o inalcanzable). */
+export const MAX_CONSECUTIVE_NETWORK_FAILURES = 5;
+/** Tope de entradas de actividad (no comentario) que se conservan por ticket (I-2). */
+export const MAX_ACTIVITY_ENTRIES_PER_TICKET = 1_000;
+
 const API_ID = /^[0-9]{1,18}$/u;
 const SAFE_ACTIVITY_ID = /^[A-Za-z0-9._-]{1,64}$/u;
 const SAFE_TYPE = /^[A-Za-z][A-Za-z0-9_]{0,39}$/u;
@@ -70,6 +77,18 @@ export interface UispApiReads {
   activity: ReadonlyMap<string, readonly UispActivityEntry[]>;
   /** Ids no leídos por el tope por lote (tareas más tickets). */
   truncated: number;
+}
+
+/** Límite de tiempo compartido por todas las lecturas de un lote; `now` es inyectable en pruebas. */
+export interface UispReadBudget {
+  /** Marca de tiempo (misma base que `now`) a partir de la cual no se pide más. */
+  deadlineAt: number;
+  now?: () => number;
+}
+
+interface ReadOptions {
+  max: number;
+  budget?: UispReadBudget;
 }
 
 type Reader = Pick<UispApiClient, 'getJson'>;
@@ -153,6 +172,15 @@ export function normalizeActivityEntry(entry: unknown): UispActivityEntry | null
   return result;
 }
 
+/** Fallo de transporte (sin respuesta del servidor): lo que cuenta para cortar por UISP inalcanzable. */
+function isNetworkFailure(error: unknown): boolean {
+  return (
+    error instanceof UispApiError &&
+    error.kind === 'UNREACHABLE' &&
+    (error.reason === 'RED' || error.reason === 'TIEMPO_AGOTADO')
+  );
+}
+
 /** Errores tras los que insistir con el resto de los ids no tiene sentido. */
 function isFatalForTheRun(error: unknown): boolean {
   if (!(error instanceof UispApiError)) return false;
@@ -174,7 +202,7 @@ async function readById<T>(
   client: Reader,
   connection: UispApiConnection,
   ids: ReadonlyArray<string | number>,
-  max: number,
+  options: ReadOptions,
   pathPrefix: string,
   parse: (body: unknown, id: string) => T | null,
 ): Promise<ReadOutcome<T>> {
@@ -189,17 +217,29 @@ async function readById<T>(
     if (API_ID.test(id)) valid.push(id);
     else outcome.failed.push(id);
   }
-  const limit = Math.max(0, Math.trunc(max));
+  const limit = Math.max(0, Math.trunc(options.max));
   const toRead = valid.slice(0, limit);
   outcome.truncated.push(...valid.slice(limit));
+  const now = options.budget?.now ?? Date.now;
+  let consecutiveNetworkFailures = 0;
   for (let index = 0; index < toRead.length; index += 1) {
     const id = toRead[index]!;
+    // Presupuesto agotado o UISP inalcanzable: lo no leído queda truncado (sin fuente), sin insistir.
+    if (
+      (options.budget && now() >= options.budget.deadlineAt) ||
+      consecutiveNetworkFailures >= MAX_CONSECUTIVE_NETWORK_FAILURES
+    ) {
+      outcome.truncated.push(...toRead.slice(index));
+      break;
+    }
     try {
       const parsed = parse(await client.getJson(connection, `${pathPrefix}/${id}`), id);
+      consecutiveNetworkFailures = 0;
       if (parsed === null) outcome.failed.push(id);
       else outcome.items.set(id, parsed);
     } catch (error) {
       outcome.failed.push(id);
+      consecutiveNetworkFailures = isNetworkFailure(error) ? consecutiveNetworkFailures + 1 : 0;
       if (isFatalForTheRun(error)) {
         outcome.failed.push(...toRead.slice(index + 1));
         break;
@@ -214,13 +254,13 @@ export async function readJobsById(
   client: Reader,
   connection: UispApiConnection,
   ids: ReadonlyArray<string | number>,
-  opts: { max: number },
+  opts: ReadOptions,
 ): Promise<UispJobsRead> {
   const { items, failed, truncated } = await readById(
     client,
     connection,
     ids,
-    opts.max,
+    opts,
     UISP_JOB_PATH,
     normalizeJob,
   );
@@ -232,23 +272,28 @@ export async function readTicketActivity(
   client: Reader,
   connection: UispApiConnection,
   ticketIds: ReadonlyArray<string | number>,
-  opts: { max: number },
+  opts: ReadOptions,
 ): Promise<UispTicketActivityRead> {
+  const oversized: string[] = [];
   const { items, failed, truncated } = await readById(
     client,
     connection,
     ticketIds,
-    opts.max,
+    opts,
     UISP_TICKET_PATH,
     (body, id): UispActivityEntry[] | null => {
       if (!isRecord(body) || String(body['id']) !== id || !Array.isArray(body['activity'])) {
         return null;
       }
-      return (body['activity'] as unknown[]).flatMap((entry) => {
+      const entries = (body['activity'] as unknown[]).flatMap((entry) => {
         const normalized = normalizeActivityEntry(entry);
         return normalized ? [normalized] : [];
       });
+      if (entries.length <= MAX_ACTIVITY_ENTRIES_PER_TICKET) return entries;
+      // I-2: se conservan las primeras entradas y el ticket se cuenta como lectura incompleta.
+      oversized.push(id);
+      return entries.slice(0, MAX_ACTIVITY_ENTRIES_PER_TICKET);
     },
   );
-  return { activity: items, failed, truncated };
+  return { activity: items, failed, truncated: [...truncated, ...oversized] };
 }

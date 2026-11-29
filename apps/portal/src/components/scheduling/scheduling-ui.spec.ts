@@ -19,9 +19,24 @@ import {
   parseLocalDayKey,
   parseOptionalCoordinate,
   parseSchedulingView,
+  WORK_ORDER_SOURCE_CONTEXT_OPTIONS,
 } from './scheduling-ui';
 
 describe('scheduling-ui', () => {
+  it('las opciones de origen de entrada no incluyen MIGRATION (solo lo asigna la importación)', () => {
+    const values = WORK_ORDER_SOURCE_CONTEXT_OPTIONS.map((option) => option.value);
+    expect(values).not.toContain(WorkOrderSourceContext.MIGRATION);
+    expect(values).toEqual(
+      expect.arrayContaining(
+        Object.values(WorkOrderSourceContext).filter(
+          (value) => value !== WorkOrderSourceContext.MIGRATION,
+        ),
+      ),
+    );
+    // La etiqueta sigue disponible para mostrar OT importadas.
+    expect(getWorkOrderSourceContextLabel(WorkOrderSourceContext.MIGRATION)).toBe('Importación');
+  });
+
   it('formatea la referencia corta del expediente para operaciones de campo', () => {
     expect(formatSchedulingExpedienteLabel('fcda817a-6340-4b83-bdd3-8bb4caa6cae9')).toBe(
       'FCDA817A',

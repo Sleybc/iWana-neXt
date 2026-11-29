@@ -123,6 +123,62 @@ describe('ticketHistoryEntries con actividad de la API', () => {
     expect(ticketHistoryEntries({ activity: [] }, [removed])).toEqual([]);
   });
 
+  it('decisión de ejecución: un retiro no emite evento pero limpia al asignado previo (add → remove → add)', () => {
+    const at = (hour: number) => `2026-03-10T${String(hour).padStart(2, '0')}:00:00-05:00`;
+    const entry = (hour: number, assignedUserId: number, type?: string) => ({
+      id: `e${hour}`,
+      createdAt: at(hour),
+      userId: 1,
+      type: 'assignment',
+      assignment: { assignedUserId, ...(type === undefined ? {} : { type }) },
+    });
+    const history = ticketHistoryEntries({ activity: [] }, [
+      entry(10, 11, 'add'),
+      entry(11, 11, 'remove'),
+      entry(12, 12, 'add'),
+    ]);
+    expect(history.map((item) => item.type)).toEqual(['ASSIGNED', 'ASSIGNED']);
+    expect(history[1]).toMatchObject({ previousAssignee: undefined, assignee: 12 });
+    // Cualquier texto distinto de `add` se trata como retiro.
+    const other = ticketHistoryEntries({ activity: [] }, [
+      entry(10, 11, 'add'),
+      entry(11, 11, 'unassign'),
+      entry(12, 12, 'add'),
+    ]);
+    expect(other.map((item) => item.type)).toEqual(['ASSIGNED', 'ASSIGNED']);
+  });
+
+  it('un retiro sin asignación previa tampoco emite nada y el add siguiente es ASSIGNED', () => {
+    const base = { userId: 1, type: 'assignment' };
+    const history = ticketHistoryEntries({ activity: [] }, [
+      {
+        ...base,
+        id: 'r',
+        createdAt: '2026-03-10T10:00:00-05:00',
+        assignment: { assignedUserId: 5, type: 'remove' },
+      },
+      {
+        ...base,
+        id: 'a',
+        createdAt: '2026-03-10T11:00:00-05:00',
+        assignment: { assignedUserId: 6, type: 'add' },
+      },
+    ]);
+    expect(history.map((item) => item.type)).toEqual(['ASSIGNED']);
+  });
+
+  it('las entradas del ZIP sin type se comportan como antes de la ola D (add implícito)', () => {
+    const zip = [11, 12].map((assignedUserId, index) => ({
+      id: index,
+      userId: 1,
+      createdAt: `2026-03-10T1${index}:00:00-05:00`,
+      assignment: { assignedUserId },
+    }));
+    const history = ticketHistoryEntries({ activity: zip });
+    expect(history.map((item) => item.type)).toEqual(['ASSIGNED', 'REASSIGNED']);
+    expect(history[1]).toMatchObject({ previousAssignee: 11, assignee: 12 });
+  });
+
   it('un jobAssignment no produce evento de estado ni de asignación', () => {
     expect(ticketHistoryEntries({ activity: [] }, [jobLink])).toEqual([]);
   });

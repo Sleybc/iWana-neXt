@@ -152,6 +152,12 @@ export class MigrationRevertService {
         // Titulares existentes complementados (spec 2026-11-15 §2.6): nunca se borran.
         const complements = await this.complementRecords(qr, scope.tenantId, batchId);
         if (complements.length > 0) ids.complements = complements;
+        // Ids de las OT del lote: Soporte y Tareas cuentan con ellos sus `work_order_id` sin FK (M-2).
+        const batchWorkOrderIds = await this.workOrderImport.listBatchWorkOrderIds(qr.manager, {
+          tenantId: scope.tenantId,
+          batchId,
+        });
+        if (batchWorkOrderIds.length > 0) ids.workOrderIds = batchWorkOrderIds;
         // Referencias posteriores a OT (ejecución) más las que apuntan a las OT importadas (ola D).
         const workOrders =
           (await this.workOrders.countReferences(read, ids)) +

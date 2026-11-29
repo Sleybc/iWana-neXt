@@ -156,10 +156,13 @@ const statusOptions = Object.values(VisitRequestStatus).map((value) => ({
   label: getVisitRequestStatusLabel(value),
 }));
 
-const originOptions = Object.values(WorkOrderSourceContext).map((value) => ({
-  value,
-  label: getVisitRequestOriginLabel(value),
-}));
+// Las visitas nunca tienen origen `MIGRATION` (solo las OT importadas), así que no se filtra por él.
+const originOptions = Object.values(WorkOrderSourceContext)
+  .filter((value) => value !== WorkOrderSourceContext.MIGRATION)
+  .map((value) => ({
+    value,
+    label: getVisitRequestOriginLabel(value),
+  }));
 
 const priorityOptions = Object.values(WorkOrderPriority).map((value) => ({
   value,

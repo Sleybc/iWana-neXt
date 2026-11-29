@@ -118,6 +118,28 @@ describe('MigrationBatchDetailClient', () => {
     expect(await screen.findByText('Tareas de UISP que no se importan: 9')).toBeInTheDocument();
   });
 
+  it('lista aparte las tareas sin cliente en UISP y la lectura truncada, con su etiqueta', async () => {
+    const base = report();
+    getSpy.mockResolvedValue(
+      report({
+        counts: {
+          ...base.counts,
+          observaciones: { TAREAS_SIN_CLIENTE_EN_UISP: 3, LECTURA_API_TRUNCADA: 2 },
+          tareasImportables: 1,
+          tareasAbiertas: 0,
+        },
+      }),
+    );
+    render(<MigrationBatchDetailClient batchId={BATCH_ID} />);
+    const observations = await screen.findByRole('list', { name: 'Observaciones' });
+    expect(
+      within(observations).getByText('Tareas sin cliente en UISP, enlazadas por el ticket: 3'),
+    ).toBeInTheDocument();
+    expect(
+      within(observations).getByText('Lectura de UISP incompleta por tope: 2'),
+    ).toBeInTheDocument();
+  });
+
   it('un lote simulado con conexión muestra las cifras de tareas y los eventos leídos, sin repetirlas en observaciones', async () => {
     const base = report();
     getSpy.mockResolvedValue(

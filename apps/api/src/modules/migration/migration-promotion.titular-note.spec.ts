@@ -1,4 +1,8 @@
 import { MigrationPromotionService } from './migration-promotion.service';
+import {
+  expectNoWorkOrderPortCalls,
+  workOrderImportPortDouble,
+} from './test/work-order-import-port.double';
 
 /**
  * Nota importada y avisos de facturación en la promoción del titular (spec ola C §13.4, §13.5):
@@ -46,6 +50,7 @@ function build(raw: Record<string, unknown>, complement: boolean) {
       existingHmacs: new Set<string>(),
     }),
   };
+  const workOrders = workOrderImportPortDouble();
   const service = new MigrationPromotionService(
     {} as never,
     {} as never,
@@ -59,7 +64,7 @@ function build(raw: Record<string, unknown>, complement: boolean) {
     { assignForImport: jest.fn().mockResolvedValue({ assigned: true }) } as never,
     {} as never,
     {} as never,
-    {} as never,
+    workOrders as never,
   );
   const qr = { query: jest.fn().mockResolvedValue([]), manager: {} };
   const row = {
@@ -88,13 +93,15 @@ function build(raw: Record<string, unknown>, complement: boolean) {
     (
       service as unknown as { promoteSubscriber: (...args: unknown[]) => Promise<string> }
     ).promoteSubscriber(qr, ctx, row, mappings);
-  return { promote, crm };
+  return { promote, crm, workOrders };
 }
 
 describe('MigrationPromotionService — nota importada del titular', () => {
   it('createSubscriber recibe la nota sin truncated y las banderas de facturación', async () => {
-    const { promote, crm } = build(rawClient, false);
+    const { promote, crm, workOrders } = build(rawClient, false);
     await promote();
+    // Sin tareas en el lote, la promoción no toca el puerto de órdenes de trabajo.
+    expectNoWorkOrderPortCalls(workOrders);
     const input = crm.createSubscriber.mock.calls[0]![1];
     expect(input.importedNote).toEqual(expectedNote);
     expect(Object.keys(input.importedNote).sort()).toEqual(['body', 'externalId']);

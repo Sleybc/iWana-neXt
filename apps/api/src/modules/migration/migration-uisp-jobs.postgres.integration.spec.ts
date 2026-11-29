@@ -814,6 +814,108 @@ describeDb('Importación UISP — tareas y actividad por API sobre PostgreSQL re
     expect(await untouchedCounts()).toEqual(untouchedBefore);
   });
 
+  it('M-2: un registro posterior que apunta a una OT importada bloquea la reversión (una tabla a la vez, sin FK)', async () => {
+    await connect();
+    await mapTechnician();
+    const seed = seedFor(7);
+    registerFakeClient(seed);
+    const batchId = await simulatedBatch([seed]);
+    await promoteNow(batchId);
+    const [order] = await importedOrders(batchId);
+    const orderId = String(order!['id']);
+
+    const references: Array<{ table: string; insert: string; params: unknown[] }> = [
+      {
+        table: 'schedule_events',
+        insert: `INSERT INTO schedule_events
+           (tenant_id, type, title, scheduled_start_at, scheduled_end_at, assigned_user_id,
+            created_by, work_order_id)
+         VALUES ($1, 'SUPPORT', 'Evento ficticio', now(), now() + interval '1 hour', $2, $2, $3)`,
+        params: [tenantId, actorId, orderId],
+      },
+      {
+        table: 'work_order_tasks',
+        insert: `INSERT INTO work_order_tasks (tenant_id, work_order_id, title)
+         VALUES ($1, $2, 'Tarea ficticia')`,
+        params: [tenantId, orderId],
+      },
+      {
+        table: 'visit_requests',
+        insert: `INSERT INTO visit_requests
+           (tenant_id, status, origin_context, work_type, priority, title, requested_by_user_id,
+            work_order_id)
+         VALUES ($1, 'PENDING', 'MANUAL', 'SUPPORT', 'NORMAL', 'Visita ficticia', $2, $3)`,
+        params: [tenantId, actorId, orderId],
+      },
+      {
+        table: 'support_tickets',
+        insert: `INSERT INTO support_tickets
+           (tenant_id, ticket_number, type, subject, requester_type, created_by_user_id,
+            work_order_id)
+         VALUES ($1, $4, 'INTERNAL', 'Ticket ficticio', 'INTERNAL_USER', $2, $3)`,
+        params: [tenantId, actorId, orderId, `OLAD-${run}-M2`],
+      },
+      {
+        table: 'operational_tasks',
+        insert: `INSERT INTO operational_tasks
+           (tenant_id, task_number, type, title, origin_context, responsible_type,
+            responsible_ref_id, recipient_type, execution_mode, work_order_id)
+         VALUES ($1, $4, 'BACKOFFICE', 'Tarea ficticia', 'MANUAL', 'USER', $2, 'INTERNAL_USER',
+                 'IMMEDIATE', $3)`,
+        params: [tenantId, actorId, orderId, `OLAD-${run}-M2T`],
+      },
+    ];
+    const blocked = () =>
+      expect(reversion.revert(scope(), batchId, actorId)).rejects.toMatchObject({
+        response: {
+          code: 'MIGRATION_REVERT_BLOCKED',
+          details: { blockers: [{ motivo: 'ORDEN_DE_TRABAJO', cantidad: 1 }] },
+        },
+      });
+
+    for (const reference of references) {
+      const [created] = await sql<{ id: string }>(
+        `${reference.insert} RETURNING id::text`,
+        reference.params,
+      );
+      try {
+        await blocked();
+        // La reversión bloqueada no tocó nada: las OT del lote siguen ahí.
+        expect(await importedOrders(batchId)).toHaveLength(3);
+      } finally {
+        await sql(`DELETE FROM ${reference.table} WHERE id = $1::uuid`, [created!.id]);
+      }
+    }
+
+    // Un enlace de un ticket ajeno al lote hacia la OT importada también bloquea.
+    const [stranger] = await sql<{ id: string }>(
+      `INSERT INTO support_tickets
+         (tenant_id, ticket_number, type, subject, requester_type, created_by_user_id)
+       VALUES ($1, $2, 'INTERNAL', 'Ticket ficticio', 'INTERNAL_USER', $3) RETURNING id::text`,
+      [tenantId, `OLAD-${run}-M2L`, actorId],
+    );
+    await sql(
+      `INSERT INTO ticket_work_order_links
+         (ticket_id, tenant_id, work_order_id, requested_at, requested_by_user_id)
+       VALUES ($1, $2, $3, now(), $4)`,
+      [stranger!.id, tenantId, orderId, actorId],
+    );
+    try {
+      await blocked();
+    } finally {
+      await sql(`DELETE FROM ticket_work_order_links WHERE ticket_id = $1`, [stranger!.id]);
+      await sql(`DELETE FROM support_tickets WHERE id = $1`, [stranger!.id]);
+    }
+
+    // Sin referencias posteriores, la reversión sigue funcionando (los enlaces importados del
+    // propio lote no cuentan).
+    const result = MigrationRevertResultSchema.parse(
+      await reversion.revert(scope(), batchId, actorId),
+    );
+    expect(result.retirados).toMatchObject({ TAREA: 3 });
+    expect(await importedOrders(batchId)).toHaveLength(0);
+  });
+
   it('CA-D6 (código de OT): tras revertir un lote, otro lote del mismo día sigue importando sin colisión de código', async () => {
     await connect();
     await mapTechnician();

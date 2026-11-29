@@ -172,6 +172,7 @@ export const MIGRATION_OBSERVATION_LABELS: Record<MigrationObservation, string> 
   NOTA_UISP_RECORTADA: `Notas de UISP recortadas a ${SUBSCRIBER_NOTE_BODY_MAX_LENGTH} caracteres`,
   TAREAS_ABIERTAS_EN_UISP: 'Tareas abiertas en UISP: crear a mano',
   LECTURA_API_TRUNCADA: 'Lectura de UISP incompleta por tope',
+  TAREAS_SIN_CLIENTE_EN_UISP: 'Tareas sin cliente en UISP, enlazadas por el ticket',
 };
 
 /**

@@ -592,8 +592,57 @@ describe('AssuranceMigrationImportAdapter', () => {
       expect(flat(sql)).toMatch(
         /FROM ticket_work_order_links l JOIN support_tickets t ON t\.id = l\.ticket_id WHERE t\.tenant_id = \$1 AND t\.import_batch_id = \$3 AND l\.import_batch_id IS DISTINCT FROM \$3/,
       );
-      expect(params).toEqual([TENANT, ['s1'], BATCH]);
+      expect(params).toEqual([TENANT, ['s1'], BATCH, []]);
       expect(blockers).toEqual([]);
+    });
+
+    it('cuenta tickets y enlaces ajenos al lote que apuntan a OT del lote, sin doble conteo (M-2)', async () => {
+      const adapter = new AssuranceMigrationImportAdapter(mediaPort() as never);
+      const query = jest.fn(async () => [{ tickets: 0, work_orders: 2, activity: 0 }]);
+      const ids = [OT, 'dddddddd-dddd-4ddd-8ddd-dddddddddddd'];
+
+      const blockers = await adapter.revertBlockers(
+        { manager: { query }, tenantId: TENANT } as never,
+        BATCH,
+        { subscriberIds: [], contractIds: [], workOrderIds: ids } as never,
+      );
+
+      const [sql, params] = query.mock.calls[0] as unknown as [string, unknown[]];
+      expect(params).toEqual([TENANT, [], BATCH, ids]);
+      // Tickets que no son del lote y llevan work_order_id de una OT del lote.
+      expect(flat(sql)).toMatch(
+        /FROM support_tickets WHERE tenant_id = \$1 AND import_batch_id IS DISTINCT FROM \$3 AND work_order_id = ANY\(\$4::uuid\[\]\)/,
+      );
+      // Enlaces de tickets ajenos al lote (los enlaces importados del propio lote no cuentan).
+      expect(flat(sql)).toMatch(
+        /FROM ticket_work_order_links l JOIN support_tickets t ON t\.id = l\.ticket_id WHERE t\.tenant_id = \$1 AND t\.import_batch_id IS DISTINCT FROM \$3 AND l\.work_order_id = ANY\(\$4::uuid\[\]\)/,
+      );
+      expect(blockers).toEqual([{ motivo: 'ORDEN_DE_TRABAJO', cantidad: 2 }]);
+    });
+
+    it('sin titulares ni contratos pero con OT del lote igual consulta', async () => {
+      const adapter = new AssuranceMigrationImportAdapter(mediaPort() as never);
+      const query = jest.fn(async () => [{ tickets: 0, work_orders: 1, activity: 0 }]);
+      await expect(
+        adapter.revertBlockers({ manager: { query }, tenantId: TENANT } as never, BATCH, {
+          subscriberIds: [],
+          contractIds: [],
+          workOrderIds: [OT],
+        } as never),
+      ).resolves.toEqual([{ motivo: 'ORDEN_DE_TRABAJO', cantidad: 1 }]);
+      expect(query).toHaveBeenCalledTimes(1);
+    });
+
+    it('sin titulares, contratos ni OT del lote no consulta', async () => {
+      const adapter = new AssuranceMigrationImportAdapter(mediaPort() as never);
+      const query = jest.fn();
+      await expect(
+        adapter.revertBlockers({ manager: { query }, tenantId: TENANT } as never, BATCH, {
+          subscriberIds: [],
+          contractIds: [],
+        } as never),
+      ).resolves.toEqual([]);
+      expect(query).not.toHaveBeenCalled();
     });
 
     it('un enlace posterior (sin lote o de otro lote) sigue bloqueando', async () => {

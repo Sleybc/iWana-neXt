@@ -208,6 +208,28 @@ describe('simulateBatch con lecturas por API (ola D)', () => {
     });
   });
 
+  it('cuenta aparte las tareas aceptadas sin clientId (abierta o cerrada), no las de otro cliente', async () => {
+    const result = simulateBatch(
+      [await parsed()],
+      context({
+        apiReads: reads({
+          jobs: new Map([
+            ['71', job(71, { clientId: null })],
+            ['72', job(72, { status: 1, clientId: null })],
+            ['73', job(73, { clientId: 9999 })],
+          ]),
+        }),
+      }),
+    );
+    // La cerrada (71) y la abierta (72) sin cliente; la de otro cliente (73) se rechaza y no cuenta.
+    expect(result.counts.observaciones['TAREAS_SIN_CLIENTE_EN_UISP']).toBe(2);
+  });
+
+  it('sin tareas sin cliente la observación no aparece', async () => {
+    const result = simulateBatch([await parsed()], context({ apiReads: reads() }));
+    expect(result.counts.observaciones['TAREAS_SIN_CLIENTE_EN_UISP']).toBeUndefined();
+  });
+
   it('si el titular se rechaza, sus tareas siguen su suerte y no cuentan como abiertas', async () => {
     const result = simulateBatch(
       [await parsed()],

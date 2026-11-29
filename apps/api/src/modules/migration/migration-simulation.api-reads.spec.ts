@@ -303,6 +303,50 @@ describe('MigrationSimulationService.restageForPromotion — sin llamadas a UISP
     expect(h.counts()!['observaciones']).toMatchObject({ LECTURA_API_TRUNCADA: 1 });
   });
 
+  it('re-normaliza lo descifrado: descarta campos extra, entradas inválidas y comentarios (B-2)', async () => {
+    const dirtyTask: StoredRow = {
+      ...storedTask(71),
+      payload: {
+        source: { fileIndex: 0 },
+        raw: { ...job(71), title: 'TEXTO_LIBRE_SECRETO', status: '2', clientId: -5 },
+        derived: { jobId: '71' },
+      },
+    };
+    const mismatched: StoredRow = {
+      ...storedTask(72),
+      payload: { source: {}, raw: { ...job(99) }, derived: {} },
+    };
+    const dirtyTicket: StoredRow = {
+      ...storedTicket,
+      payload: {
+        source: { fileIndex: 0 },
+        raw: {},
+        derived: {
+          apiActivity: [
+            { ...linkEntry, comment: { body: 'TEXTO_LIBRE_SECRETO' } },
+            { id: 'c1', type: 'comment', createdAt: '2026-03-10T15:00:00Z' },
+            'basura',
+            null,
+          ],
+        },
+      },
+    };
+    const h = await harness({
+      status: 'CARGADO',
+      counts: previous,
+      stored: [dirtyTask, mismatched, dirtyTicket],
+    });
+    await expect(h.service.restageForPromotion(tenant, BATCH_ID)).resolves.toBe(true);
+    const task = h.inserted.find((row) => row.external_id === 'uisp:job:71')!;
+    expect(task.payload['raw']).toEqual({ ...job(71), clientId: null });
+    // La intermedia cuyo id interno no coincide con el de su fila no se reutiliza como fuente.
+    expect(JSON.stringify(h.inserted)).not.toContain('TEXTO_LIBRE_SECRETO');
+    const ticket = h.inserted.find((row) => row.external_id === 'uisp:ticket:90010001')!;
+    expect((ticket.payload['derived'] as Record<string, unknown>)['apiActivity']).toEqual([
+      linkEntry,
+    ]);
+  });
+
   it('lee las intermedias conservadas antes de borrar las del lote', async () => {
     const h = await harness({
       status: 'CARGADO',
