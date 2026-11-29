@@ -4,6 +4,7 @@
 **Módulo:** TRANSVERSAL — Base de datos / auditoría  
 **Versión:** 1.3  
 **Fecha:** 2026-07-19  
+**Estado:** Vigente  
 **Autor:** AI-PLAT-OPS (+ AI-SR-FULL: bloque `$owner$` DDL)  
 **Referencias:** migraciones `014` / `075` (inmutabilidad audit) · INFORME remediación SEC-04 · INFORME PLAT-OPS ejecución SEC-02/04 v1.5  
 **Gate:** implementación de plataforma; **no** auto-aprueba G-SEC (revisión AI-SEC-ENG)

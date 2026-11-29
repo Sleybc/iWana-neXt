@@ -1,6 +1,6 @@
 ---
 title: "ADR-030 — Modelo Party multi-rol y separación de identidad de negocio vs cuenta autenticada (Parties / MOD08)"
-status: "Aprobado"
+status: Aprobado
 date: "2026-04-21"
 approvedAt: "2026-04-21"
 approvedBy: "CTO Humano"

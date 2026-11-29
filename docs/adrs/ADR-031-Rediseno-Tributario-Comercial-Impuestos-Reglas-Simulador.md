@@ -1,6 +1,6 @@
 ---
 title: "ADR-031 — Rediseño tributario comercial: Impuestos + Reglas de aplicación + Simulador"
-status: "Aprobado"
+status: Aprobado
 date: "2026-04-21"
 approvedAt: "2026-04-21"
 approvedBy: "CTO Humano"

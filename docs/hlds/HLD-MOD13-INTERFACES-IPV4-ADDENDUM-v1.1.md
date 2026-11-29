@@ -1,5 +1,7 @@
 ﻿# HLD-MOD13 — Addendum: interfaces, direcciones locales y registro asistido de IPv4
 
+> **Superado por** [HLD-MOD13-INTERFACES-IPV4-ADDENDUM-v1.4](HLD-MOD13-INTERFACES-IPV4-ADDENDUM-v1.4.md).
+
 **Versión:** 1.1
 **Estado:** G1–G4 PASS (2026-10-26), registrados en el [informe vivo](../informes/INFORME-MOD13-ROUTERS-ANALISIS-v1.0.md). G4 congela contract-first shared/Zod/DTO y OpenAPI target v1.12; la paridad runtime y el comportamiento quedan para O2-H/O2-M. Re-sync sobre HLD-MOD13 Fase 01 v1.1 (congelado).
 **Fecha:** 2026-10-26

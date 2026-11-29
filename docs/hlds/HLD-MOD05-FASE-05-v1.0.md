@@ -1,5 +1,7 @@
 # HLD — MOD05 Fase 05: ciclo de vida y avisos de terminación
 
+> **Superado por** [HLD-MOD05-FASE-05-v1.1](HLD-MOD05-FASE-05-v1.1.md).
+
 **Versión:** 1.0  
 **Estado:** Aprobado  
 **Fecha:** 2026-10-19  

@@ -6,6 +6,7 @@
 **Cambios:** v1.3 (2026-11-24) añade la cuenta de servicio limitada al bucket que crea `minio-init` (H8 del plan del entorno estable). v1.2 (2026-11-16) añade `S3_PUBLIC_ENDPOINT`, el vhost de archivos y la respuesta al evento `ticket_attachment_purge_failed` (D2 y D3 del [informe MOD09 adjuntos](../informes/INFORME-MOD09-ADJUNTOS-TICKETS-v1.0.md)). v1.1 (2026-10-30/31) añade «Usos privados» para `stratum_evidence` y `privacy_evidence` (INFORME T9 v1.1) y sustituye las credenciales literales de desarrollo por referencias a `.env.example` (decisión D-CK-4 del CTO).  
 **Ruta estable:** el sufijo `v1.0` del nombre es el del alta; la versión vigente es la de esta cabecera.  
 **Fecha:** 2026-04-30 · **Última actualización:** 2026-11-24 (cuenta de servicio de la API)  
+**Estado:** Vigente  
 **Autor:** AI-SR-FULL
 
 ---

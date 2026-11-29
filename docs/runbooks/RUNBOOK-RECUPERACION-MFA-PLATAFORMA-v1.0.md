@@ -1,6 +1,7 @@
 # Runbook — Recuperación del segundo factor en plataforma
 
 **Versión:** 1.0 · **Fecha:** 2026-11-25
+**Estado:** Vigente
 **Origen:** [spec de MFA en plataforma](../specs/2026-11-25-mfa-plataforma-y-totp-uso-unico-spec.md) §3.3.6
 
 ## Cuándo

@@ -4,6 +4,7 @@
 **Módulo:** MOD01 — Auth + Tenant + Audit
 **Versión:** 1.0
 **Fecha:** 2026-03-15
+**Estado:** En revisión (vigencia por validar frente a MOD13, auditoría de docs/ 2026-11-29)
 **Autor:** AI-EM-ARCH
 **Referencia:** [ADR-017](../adrs/ADR-017-Provisioning-Schema-BullMQ.md) | [ADR-018](../adrs/ADR-018-Ciclo-Vida-Tenant.md)
 

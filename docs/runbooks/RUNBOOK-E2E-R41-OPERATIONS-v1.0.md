@@ -4,6 +4,7 @@
 **Módulo:** MOD09–MOD11 — Órdenes de ejecución
 **Versión:** 1.0
 **Fecha:** 2026-07-31
+**Estado:** En revisión (vigencia por validar, auditoría de docs/ 2026-11-29)
 **Autor:** AI-PLAT-OPS
 **Alcance:** desarrollo local y CI efímero; nunca producción
 

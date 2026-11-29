@@ -1,7 +1,7 @@
 # ADR-059: Costeo promedio móvil y valoración operativa de inventario
 
 **Version:** 1.0  
-**Estado:** ✅ Aprobado  
+**Estado:** Aprobado  
 **Aprobado por:** CTO Humano (2026-07-20)  
 **Fecha:** 2026-07-20  
 **Fecha de aprobación CTO:** 2026-07-20  

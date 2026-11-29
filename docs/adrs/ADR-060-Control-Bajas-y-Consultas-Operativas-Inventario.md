@@ -1,7 +1,7 @@
 # ADR-060: Control de bajas, consultas operativas y ratificación de esquema MOD12
 
 **Version:** 1.0
-**Estado:** ✅ Aprobado
+**Estado:** Aprobado
 **Aprobado por:** CTO Humano (2026-07-21)
 **Fecha:** 2026-07-21
 **Fecha de aprobación CTO:** 2026-07-21

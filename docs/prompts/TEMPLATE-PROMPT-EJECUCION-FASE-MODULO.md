@@ -1,7 +1,7 @@
 # TEMPLATE — Prompt de Ejecucion por Fase de Modulo
 
 **Version:** 1.2
-**Estado:** En revisión — **pendiente de promocion a Aprobado por el CTO** (mientras siga en revision, el protocolo §7.4 obliga a citar esta plantilla como propuesta y la regla de destino que contiene no vincula por si sola; hoy la respalda `AGENTS.md` → Documentation Rules, que si es normativo)
+**Estado:** Aprobado (2026-11-29, decisión del escalado de la auditoría de `docs/`; antes En revisión). Su regla de destino coincide con `AGENTS.md` → Documentation Rules, que prevalece si divergen
 **Fecha:** 2026-07-27
 **Cambio v1.1 → v1.2:** el destino del archivo pasa de "sugerido" a **obligatorio**, alineado con la supresion de `.github/prompts/` del 2026-07-27
 

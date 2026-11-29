@@ -1,5 +1,7 @@
 ﻿# HLD-MOD13 — Addendum: interfaces, direcciones locales y registro asistido de IPv4
 
+> **Superado por** [HLD-MOD13-INTERFACES-IPV4-ADDENDUM-v1.4](HLD-MOD13-INTERFACES-IPV4-ADDENDUM-v1.4.md).
+
 **Versión:** 1.2
 **Estado:** G1–G3 PASS/cerrados. G4 v1.12 y re-sync v1.13 permanecen congelaciones históricas; candidato v1.15 pendiente de revisión independiente final tras su paridad con runtime. O2-H/O2-M y FE están implementados; G6 es parcial, `ipProtection=PENDING` y la captura continúa deshabilitada hasta CA-R12/rollback. Re-sync sobre HLD-MOD13 Fase 01 v1.1 (congelado).
 **Fecha:** 2026-10-27

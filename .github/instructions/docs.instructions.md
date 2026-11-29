@@ -7,8 +7,8 @@ applyTo: "docs/**,*.md"
 Referencia maestra: `AGENTS.md`.
 
 - Cada documento mayor: titulo, version, estado, fecha.
-- Estados de un ADR: solo `Aprobado`, `En revisión`, `Propuesto` o `Superado` (`AGENTS.md` → Documentation Rules). Un ADR nuevo nace `Propuesto`; los ADR históricos conservan el estado que tienen.
-- Estados de los demás documentos: Borrador → En revisión → Aprobado → Deprecado.
+- Estados de un ADR: solo `Aprobado`, `En revisión`, `Propuesto` o `Superado` (`AGENTS.md` → Documentation Rules). Un ADR nuevo nace `Propuesto`; los ADR históricos conservan el estado que tienen. Un ADR sustituido en parte sigue `Aprobado` y lleva bajo el estado la línea `Superado parcialmente por ADR-NNN §…`.
+- Estados de los demás documentos: Borrador → En revisión → Aprobado (o `Vigente`, en perfiles y documentos vivos) → `Superado` (lo reemplaza otra versión o documento) o `Deprecado` (se retira sin reemplazo). Una versión reemplazada conserva su archivo y lleva bajo el título `> **Superado por** [<sucesor>](<ruta>).` (decisión del 2026-11-29, auditoría de `docs/`).
 - PRDs finales en modo Architect, max 10 secciones estandar.
 - ADR obligatorio si cambia stack, boundary, patron de integracion o seguridad.
 - Markdown + Mermaid para diagramas.

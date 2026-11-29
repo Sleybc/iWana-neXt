@@ -1,6 +1,7 @@
 # RUNBOOK — Conectar UISP para traer los usuarios del personal v1.0
 
 **Fecha:** 2026-11-15 · **Spec:** [usuarios de UISP](../specs/2026-11-15-transversal-importacion-uisp-usuarios.md) v1.1 · **ADR:** [ADR-110](../adrs/ADR-110-Importacion-por-Lotes-desde-UISP-y-Portabilidad.md) v1.2 D15
+**Estado:** Vigente
 
 ## 1. Crear la clave de aplicación en UISP
 

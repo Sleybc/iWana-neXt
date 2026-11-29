@@ -1,5 +1,7 @@
 # PRD - MOD05 CRM Módulo Subscriber — Fase 05 (Ciclo de vida suscriptor ↔ contrato y suspensión unificada)
 
+> **Superado por** [PRD-MOD05-CRM-SUBSCRIBERS-FASE-05-v1.2](PRD-MOD05-CRM-SUBSCRIBERS-FASE-05-v1.2.md).
+
 **Version:** 1.1
 **Estado:** Aprobado
 **Fecha:** 2026-10-19

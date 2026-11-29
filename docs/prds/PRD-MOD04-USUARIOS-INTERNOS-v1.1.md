@@ -1,5 +1,7 @@
 # PRD - MOD04 Usuarios Internos
 
+> **Superado por** [PRD-MOD04-USUARIOS-INTERNOS-v1.2](PRD-MOD04-USUARIOS-INTERNOS-v1.2.md).
+
 **Version:** 1.1  
 **Estado:** Aprobado y cerrado  
 **Fecha:** 2026-03-24  

@@ -1,5 +1,7 @@
 ﻿# PRD — MOD13: interfaces y registro asistido de IPv4
 
+> **Superado por** [PRD-MOD13-INTERFACES-IPV4-ADDENDUM-v1.4](PRD-MOD13-INTERFACES-IPV4-ADDENDUM-v1.4.md).
+
 **Versión:** 1.1  
 **Estado:** G1–G4 PASS/cerrados; G4 congela contract-first los tipos shared y el OpenAPI target v1.12. O2-H/O2-M y FE quedan habilitados; la paridad runtime e IPAM protector aún no están implementados.  
 **Fecha:** 2026-10-26  

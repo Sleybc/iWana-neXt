@@ -1,5 +1,7 @@
 ﻿# PRD — MOD13: interfaces y registro asistido de IPv4
 
+> **Superado por** [PRD-MOD13-INTERFACES-IPV4-ADDENDUM-v1.4](PRD-MOD13-INTERFACES-IPV4-ADDENDUM-v1.4.md).
+
 **Versión:** 1.2  
 **Estado:** G1–G3 siguen PASS/cerrados. G4 v1.12 y su re-sync v1.13 son históricos; el candidato v1.15 se encuentra en revisión independiente final tras alinear handlers y Swagger runtime. O2-H/O2-M y FE están implementados con evidencia parcial de calidad; `ipProtection` permanece `PENDING` hasta CA-R12 y rollback.  
 **Fecha:** 2026-10-27  

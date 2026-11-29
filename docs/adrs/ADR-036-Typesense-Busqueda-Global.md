@@ -1,6 +1,6 @@
 ---
 title: "ADR-036 — Incorporar Typesense para busqueda global indexada"
-status: "Aprobado"
+status: Aprobado
 date: "2026-05-02"
 author: "AI-EM-ARCH (Modo Architect)"
 module: "TRANSVERSAL"

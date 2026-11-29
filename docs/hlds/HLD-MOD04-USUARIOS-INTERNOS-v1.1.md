@@ -1,5 +1,7 @@
 # HLD - MOD04 Usuarios Internos
 
+> **Superado por** [HLD-MOD04-USUARIOS-INTERNOS-v1.2](HLD-MOD04-USUARIOS-INTERNOS-v1.2.md).
+
 **Version:** 1.1  
 **Estado:** Aprobado — Fase 3 Frontend completada  
 **Fecha:** 2026-03-26  

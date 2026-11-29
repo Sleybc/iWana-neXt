@@ -4,6 +4,7 @@
 **Módulo:** TRANSVERSAL — PII / hashes con clave / audit trail  
 **Versión:** 1.2  
 **Fecha:** 2026-08-08  
+**Estado:** Aprobado  
 **Autor:** AI-EM-ARCH (plan) · Ejecutor: AI-PLAT-OPS  
 **Estado del plan:** Congelado — secuencia **S1 + A1/A2 + B1** (recomendación EM-ARCH adoptada 2026-08-06)  
 **Estado de ejecución (actualizar casillas al completar cada entorno):**

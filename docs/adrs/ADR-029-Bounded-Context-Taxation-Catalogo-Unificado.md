@@ -1,6 +1,6 @@
 ---
 title: "ADR-029 — Catálogo unificado de impuestos como Bounded Context propio (Taxation / MOD07)"
-status: "Aprobado"
+status: Aprobado
 date: "2026-04-21"
 approvedAt: "2026-04-21"
 approvedBy: "CTO Humano"

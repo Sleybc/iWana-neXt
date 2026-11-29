@@ -1,7 +1,7 @@
 # ADR-054: Conteo físico / inventario cíclico como documento que reconcilia el saldo contra el conteo real
 
 **Version:** 1.0
-**Estado:** ✅ Aprobado
+**Estado:** Aprobado
 **Aprobado por:** CTO Humano (2026-07-18)
 **Fecha:** 2026-07-18
 **Fecha de aprobación CTO:** 2026-07-18

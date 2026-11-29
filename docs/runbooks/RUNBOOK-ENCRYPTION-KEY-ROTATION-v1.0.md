@@ -4,6 +4,7 @@
 **Módulo:** TRANSVERSAL — Secretos / cifrado en reposo  
 **Versión:** 1.0  
 **Fecha:** 2026-07-19  
+**Estado:** Vigente  
 **Autor:** AI-PLAT-OPS  
 **Referencias:** [ADR-058](../adrs/ADR-058-Rotacion-Clave-Cifrado-PII-MFA.md) · [INFORME SEC-02…05](../informes/INFORME-TRANSVERSAL-REMEDIACION-SEC-02-05-v1.0.md) · hallazgo SEC-02  
 **Estado ADR-058:** Aprobado (CTO 2026-07-19) — go ops registrado; ejecutar por entorno con checklist §3

@@ -1,5 +1,7 @@
 # HLD-MOD14 — Facturación · Fase 01: Cartera interna y política de facturación
 
+> **Superado por** [HLD-MOD14-FACTURACION-v1.1](HLD-MOD14-FACTURACION-v1.1.md).
+
 **Versión:** 1.0
 **Estado:** Aprobado — contrato **congelado** desde G0 (CTO, 2026-10-31). Cualquier cambio entra por un re-sync versionado.
 **Fecha:** 2026-10-31

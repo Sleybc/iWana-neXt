@@ -1,6 +1,6 @@
 ---
 title: "ADR-028 — Extracción del Módulo Comercial como Bounded Context Independiente"
-status: "Aprobado"
+status: Aprobado
 date: "2026-04-18"
 author: "AI-EM-ARCH (Modo Architect)"
 module: "MOD06"

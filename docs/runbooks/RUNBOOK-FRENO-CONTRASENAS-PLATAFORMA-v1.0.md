@@ -1,6 +1,7 @@
 # Runbook — Freno de contraseñas en plataforma
 
 **Versión:** 1.0 · **Fecha:** 2026-11-26
+**Estado:** Vigente
 **Origen:** [spec de sesión absoluta y freno](../specs/2026-11-25-sesion-absoluta-y-freno-contrasenas-spec.md) §4 · [ADR-081](../adrs/ADR-081-Modelo-de-Sesion-Cookie-HttpOnly.md) enmienda 4
 
 ## Cómo funciona

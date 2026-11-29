@@ -1,9 +1,12 @@
 # RUNBOOK — Migraciones de Base de Datos
 
+> **Superado por** [RUNBOOK-DB-MIGRATIONS-v1.1](RUNBOOK-DB-MIGRATIONS-v1.1.md).
+
 **Tipo:** Runbook operativo
 **Módulo:** TRANSVERSAL — Base de datos / Tenancy
 **Versión:** 1.1
 **Fecha:** 2026-04-18
+**Estado:** Superado
 **Autor:** AI-EM-ARCH
 **Referencia:** [ADR-017](../adrs/ADR-017-Provisioning-Schema-BullMQ.md) | [ADR-018](../adrs/ADR-018-Ciclo-Vida-Tenant.md)
 

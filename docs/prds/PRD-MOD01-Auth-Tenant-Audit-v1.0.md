@@ -1,5 +1,7 @@
 # PRD — Módulo 1: Auth + Usuarios + Tenant + Audit
 
+> **Superado por** [PRD-MOD01-DEFINICION-v1.1](PRD-MOD01-DEFINICION-v1.1.md).
+
 ## iWana neXt Platform — ISP/OSS/BSS Colombia
 
 **Versión:** 1.1

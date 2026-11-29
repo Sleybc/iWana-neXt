@@ -1,7 +1,7 @@
 # Runbook — Privacidad: bloqueo y supresión manuales (puente hasta la Fase 1b)
 
 **Versión:** 1.1 (reemplaza a [v1.0](RUNBOOK-PRIVACY-BLOQUEO-SUPRESION-MANUAL-v1.0.md)) · **Fecha:** 2026-11-09 · **Autor:** AI-DOCS
-**Estado:** Vigente al aprobarse; es **precondición de G7** del módulo `privacy`. Lo revisa `sec-eng`; el Anexo A lo entrega `data-eng` antes de G7.
+**Estado:** En revisión. Vigente al aprobarse; es **precondición de G7** del módulo `privacy`. Lo revisa `sec-eng`; el Anexo A lo entrega `data-eng` antes de G7.
 **Cambio respecto a v1.0:** §A.4 (H-EXP Fase 1 ya construida): tratamiento de los UUID técnicos del preview y paso de G7 con pgAudit para el ledger y la 179.
 **Decisión que lo origina:** D-1B (CTO, 2026-10-15). La Fase 1b, que automatiza el bloqueo y la anonimización, va **después** de producción, y mientras tanto rige este procedimiento manual con SLA.
 **Referencias:**

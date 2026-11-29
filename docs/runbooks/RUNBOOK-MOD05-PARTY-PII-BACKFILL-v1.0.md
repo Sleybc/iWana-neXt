@@ -3,7 +3,7 @@
 **Versión:** 1.0  
 **Fecha:** 2026-10-12  
 **Propósito:** Procedimiento operativo para cumplir G7 antes de habilitar el código B5.  
-**Estado:** Revisable por `sec-eng`; no autoriza por sí solo una ventana productiva.  
+**Estado:** En revisión. Revisable por `sec-eng`; no autoriza por sí solo una ventana productiva.  
 **Referencias:** [Plan de remediación MOD05 v1.3](../plans/2026-10-11-mod05-subscribers-remediacion-cumplimiento.md) · [PROMPT v1.3, §1 B13](../prompts/PROMPT-MOD05-SUBSCRIBERS-REMEDIACION-v1.3.md) · [Informe B1](../informes/INFORME-MOD05-SUBSCRIBERS-REMEDIACION-B1-v1.0.md) · [Informe B7, B7-02](../informes/INFORME-MOD05-SUBSCRIBERS-REMEDIACION-B7-v1.0.md) · [Rotación de claves](RUNBOOK-ENCRYPTION-KEY-ROTATION-v1.0.md) · [Restore por tenant](RUNBOOK-RELEASE-ROLLBACK-v1.0.md#62-backup-por-tenant)
 
 ## 1. Alcance y reglas de parada

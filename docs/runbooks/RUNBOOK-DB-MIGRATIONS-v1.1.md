@@ -4,6 +4,7 @@
 **Módulo:** TRANSVERSAL — Base de datos / Tenancy
 **Versión:** 1.1
 **Fecha:** 2026-04-18
+**Estado:** Vigente
 **Autor:** AI-EM-ARCH
 **Referencia:** [ADR-017](../adrs/ADR-017-Provisioning-Schema-BullMQ.md) | [ADR-018](../adrs/ADR-018-Ciclo-Vida-Tenant.md)
 

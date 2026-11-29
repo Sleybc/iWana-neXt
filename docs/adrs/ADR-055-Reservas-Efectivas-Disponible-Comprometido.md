@@ -1,7 +1,7 @@
 # ADR-055: Reservas efectivas de stock — el disponible descuenta lo comprometido
 
 **Version:** 1.0
-**Estado:** ✅ Aprobado
+**Estado:** Aprobado
 **Aprobado por:** CTO Humano (2026-07-18)
 **Fecha:** 2026-07-18
 **Fecha de aprobación CTO:** 2026-07-18

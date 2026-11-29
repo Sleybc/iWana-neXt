@@ -1,5 +1,7 @@
 # HLD — `privacy` · Protección de datos personales (Habeas Data)
 
+> **Superado por** [HLD-PRIVACY-HABEAS-DATA-v1.6](HLD-PRIVACY-HABEAS-DATA-v1.6.md).
+
 **Versión:** 1.2 (reemplaza a [v1.1](HLD-PRIVACY-HABEAS-DATA-v1.1.md))
 **Estado:** Aprobado por el CTO el 2026-11-02
 **Fecha:** 2026-11-02
