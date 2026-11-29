@@ -3,7 +3,7 @@
 **Fecha:** 2026-07-12
 **Estado:** Aprobado (dirección visual global, ejecución por fases)
 **Alcance:** `apps/portal`, `apps/web`, `packages/ui` (design system compartido)
-**Fuentes del análisis:** `docs/identity/Manual_Implementacion_Identidad_Iwana.md`, `docs/identity/Manual de Identidad Iwana.md` (brand book), `docs/prototipo/tailadmin/`, `docs/prototipo/*.html`, auditoría del sistema visual vigente (tokens `packages/ui/src/styles/globals.css` + primitives `apps/portal/src/components/shared/portal-ui.tsx`), base de datos `ui-ux-pro-max` e investigación de referentes 2025-2026 (Linear, Stripe, Attio, shadcn/ui, Tremor, Catalyst, Untitled UI).
+**Fuentes del análisis:** `docs/identity/Manual_Implementacion_Identidad_Iwana.md`, `docs/archive/identity/Manual de Identidad Iwana.md` (exportación archivada del brand book; fuente canónica: `docs/identity/Manual de Identidad Iwana.pdf`), `docs/prototipo/tailadmin/`, `docs/prototipo/*.html`, auditoría del sistema visual vigente (tokens `packages/ui/src/styles/globals.css` + primitives `apps/portal/src/components/shared/portal-ui.tsx`), base de datos `ui-ux-pro-max` e investigación de referentes 2025-2026 (Linear, Stripe, Attio, shadcn/ui, Tremor, Catalyst, Untitled UI).
 
 ---
 
