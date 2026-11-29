@@ -378,12 +378,72 @@ export type UispTicketHistoryEntry =
     };
 
 /**
- * Cambios de estado y reasignaciones de `activity[]` en orden (spec ola B §3.1, supuestos U1–U5
- * sin confirmar contra el ZIP real): campo ausente = entrada omitida, nunca inventada.
+ * Tipo de actividad en snake_case minúscula: la API de UISP los entrega así (`status_change`,
+ * `assignment_job`), pero se aceptan también camelCase (`statusChange`, `assignmentJob`).
  */
-export function ticketHistoryEntries(raw: Raw): UispTicketHistoryEntry[] {
-  const rawActivity = Array.isArray(raw?.['activity']) ? (raw['activity'] as Raw[]) : [];
-  // UISP no garantiza el orden de activity[]: `from` y previousAssignee dependen de la cronología (sort estable).
+export function activityTypeKey(type: unknown): string | null {
+  if (typeof type !== 'string' || type.trim() === '') return null;
+  return type
+    .trim()
+    .replace(/([a-z0-9])([A-Z])/gu, '$1_$2')
+    .toLowerCase();
+}
+
+const CHANGE_KEYS = ['statusChange', 'assignment', 'jobAssignment'] as const;
+
+function activityKey(entry: Record<string, unknown>): string {
+  const id = entry['id'];
+  if ((typeof id === 'string' || typeof id === 'number') && String(id) !== '') return `id:${id}`;
+  return `at:${instant(entry['createdAt']) ?? ''}|${activityTypeKey(entry['type']) ?? ''}|${String(entry['userId'] ?? '')}`;
+}
+
+/**
+ * Actividad del ticket: la del ZIP (`raw.activity`, sin tocar) más la leída por API
+ * (`derived.apiActivity`, ola D) sin repetir. Una entrada de la API ya presente en el ZIP (mismo
+ * `id` o, sin id, misma fecha, tipo y usuario) no se duplica; si la del ZIP trae un cambio nulo
+ * y la de la API lo trae con valor, se completa con el de la API.
+ */
+export function mergedActivity(raw: Raw, apiActivity: unknown): Array<Record<string, unknown>> {
+  const isEntry = (value: unknown): value is Record<string, unknown> =>
+    typeof value === 'object' && value !== null && !Array.isArray(value);
+  const zip = (Array.isArray(raw?.['activity']) ? (raw['activity'] as unknown[]) : []).filter(
+    isEntry,
+  );
+  if (!Array.isArray(apiActivity)) return zip;
+  const merged = [...zip];
+  const positions = new Map<string, number>();
+  zip.forEach((entry, index) => {
+    if (!positions.has(activityKey(entry))) positions.set(activityKey(entry), index);
+  });
+  for (const entry of apiActivity.filter(isEntry)) {
+    const key = activityKey(entry);
+    const at = positions.get(key);
+    if (at === undefined) {
+      positions.set(key, merged.length);
+      merged.push(entry);
+      continue;
+    }
+    const existing = merged[at]!;
+    const missing = CHANGE_KEYS.filter(
+      (name) => (existing[name] ?? null) === null && (entry[name] ?? null) !== null,
+    );
+    if (missing.length > 0) {
+      merged[at] = {
+        ...existing,
+        ...Object.fromEntries(missing.map((name) => [name, entry[name]])),
+      };
+    }
+  }
+  return merged;
+}
+
+/**
+ * Cambios de estado y reasignaciones de `activity[]` en orden (spec ola B §3.1, supuestos U1–U5
+ * sin confirmar contra el ZIP real): campo ausente = entrada omitida, nunca inventada. Con
+ * `apiActivity` (ola D) se une la actividad leída por API a la del ZIP (`mergedActivity`).
+ */
+export function ticketHistoryEntries(raw: Raw, apiActivity?: unknown): UispTicketHistoryEntry[] {
+  const rawActivity: Raw[] = mergedActivity(raw, apiActivity);
   const activity = rawActivity
     .flatMap((entry) => {
       if (!entry || typeof entry !== 'object') return [];
@@ -412,7 +472,14 @@ export function ticketHistoryEntries(raw: Raw): UispTicketHistoryEntry[] {
       lastStatus = to;
     }
     const assignment = entry['assignment'] as Raw;
-    if (assignment && typeof assignment === 'object' && 'assignedUserId' in assignment) {
+    // Una asignación de tipo distinto de `add` (p. ej. un retiro) no asigna a nadie: se omite.
+    const assignmentType = assignment?.['type'];
+    if (
+      assignment &&
+      typeof assignment === 'object' &&
+      'assignedUserId' in assignment &&
+      (typeof assignmentType !== 'string' || assignmentType === 'add')
+    ) {
       const assignee = assignment['assignedUserId'] ?? null;
       const known = lastAssignee !== undefined && lastAssignee !== null;
       result.push({
@@ -427,6 +494,46 @@ export function ticketHistoryEntries(raw: Raw): UispTicketHistoryEntry[] {
     }
   }
   return result;
+}
+
+/** Vinculación de una tarea al ticket (`jobAssignment`), con números de UISP sin resolver. */
+export interface UispJobLinkEntry {
+  occurredAt: string;
+  userId: unknown;
+  jobId: string;
+}
+
+const JOB_LINK_TYPES = new Set(['assignment_job', 'job_assignment']);
+
+/**
+ * Datos del futuro evento `WORK_ORDER_LINKED` (ola D, spec §14): fecha, autor y tarea de cada
+ * `assignment_job` del ticket, de la actividad del ZIP y de la leída por API. Solo una vez por
+ * tarea (la primera). `ticketPayload` es la carga descifrada del `TICKET` (`{ raw, derived }`).
+ * Se apoya en el subobjeto `jobAssignment` no nulo; si el tipo viene, debe ser de vinculación
+ * (snake_case o camelCase). Una entrada sin fecha, con id de tarea no numérico o de tipo
+ * distinto de `add` se omite.
+ */
+export function jobLinkEntries(
+  ticketPayload: { raw?: Raw; derived?: Record<string, unknown> | null } | null | undefined,
+): UispJobLinkEntry[] {
+  const entries = mergedActivity(ticketPayload?.raw, ticketPayload?.derived?.['apiActivity'])
+    .flatMap((entry) => {
+      const link = entry['jobAssignment'];
+      if (!link || typeof link !== 'object' || Array.isArray(link)) return [];
+      const typeKey = activityTypeKey(entry['type']);
+      if (typeKey !== null && !JOB_LINK_TYPES.has(typeKey)) return [];
+      const linkType = (link as Record<string, unknown>)['type'];
+      if (typeof linkType === 'string' && linkType !== 'add') return [];
+      const rawJobId = (link as Record<string, unknown>)['assignedJobId'];
+      const jobId =
+        typeof rawJobId === 'string' || typeof rawJobId === 'number' ? String(rawJobId) : '';
+      const occurredAt = instant(entry['createdAt']);
+      if (!/^[0-9]{1,18}$/u.test(jobId) || occurredAt === null) return [];
+      return [{ occurredAt, userId: entry['userId'], jobId }];
+    })
+    .sort((a, b) => Date.parse(a.occurredAt) - Date.parse(b.occurredAt));
+  const seen = new Set<string>();
+  return entries.filter((entry) => !seen.has(entry.jobId) && seen.add(entry.jobId) !== undefined);
 }
 
 /** Comentarios del ticket. Uno privado de UISP —o de un ticket no público— queda interno. */

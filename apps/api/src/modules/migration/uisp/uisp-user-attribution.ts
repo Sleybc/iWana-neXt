@@ -1,6 +1,10 @@
 import type { MigrationEntity } from '@iwana/shared';
 import type { ImportedTicketComment, ImportedTicketEvent } from '../ports/migration-import.ports';
-import { ticketCommentEntries, ticketHistoryEntries } from './uisp-promotion-mapping';
+import {
+  jobLinkEntries,
+  ticketCommentEntries,
+  ticketHistoryEntries,
+} from './uisp-promotion-mapping';
 import { uispUserNumber as stagedUserNumber } from './uisp-staged-user-refs';
 
 /**
@@ -36,7 +40,12 @@ export interface TicketAttribution {
  * ticket queda a nombre de quien importa (no se toma el autor de un comentario posterior, que
  * no abrió el ticket).
  */
-export function ticketAttribution(raw: Raw, resolve: UispUserResolver): TicketAttribution {
+export function ticketAttribution(
+  raw: Raw,
+  resolve: UispUserResolver,
+  /** Actividad leída por API (`derived.apiActivity`, ola D); se une a la del ZIP. */
+  apiActivity?: unknown,
+): TicketAttribution {
   const lookup = (value: unknown) => {
     const number = uispUserNumber(value);
     return number === null ? null : resolve(number);
@@ -46,7 +55,7 @@ export function ticketAttribution(raw: Raw, resolve: UispUserResolver): TicketAt
     // El comentario del cliente (D-B1) nunca lleva usuario, aunque haya equivalencia.
     authorUserId: comment.authorKind === 'CUSTOMER' ? null : lookup(userId),
   }));
-  const history = ticketHistoryEntries(raw).map((entry): ImportedTicketEvent => {
+  const history = ticketHistoryEntries(raw, apiActivity).map((entry): ImportedTicketEvent => {
     const base = {
       type: entry.type,
       occurredAt: entry.occurredAt,
@@ -81,7 +90,11 @@ export function paymentAttribution(
 }
 
 /** Números de UISP de un registro que atribuyen algo al importarlo (sin repetir). */
-export function referencedUserNumbers(entity: MigrationEntity, raw: Raw): string[] {
+export function referencedUserNumbers(
+  entity: MigrationEntity,
+  raw: Raw,
+  apiActivity?: unknown,
+): string[] {
   const numbers = new Set<string>();
   const add = (value: unknown) => {
     const number = uispUserNumber(value);
@@ -90,13 +103,17 @@ export function referencedUserNumbers(entity: MigrationEntity, raw: Raw): string
   if (entity === 'TICKET') {
     add(raw?.['assignedUserId']);
     for (const entry of ticketCommentEntries(raw)) add(entry.userId);
-    for (const entry of ticketHistoryEntries(raw)) {
+    for (const entry of ticketHistoryEntries(raw, apiActivity)) {
       add(entry.userId);
       if (entry.kind === 'ASSIGNMENT') {
         add(entry.assignee);
         add(entry.previousAssignee);
       }
     }
+    // Autor de «tarea añadida» (`WORK_ORDER_LINKED`, ola D).
+    for (const link of jobLinkEntries({ raw, derived: { apiActivity } })) add(link.userId);
+  } else if (entity === 'TAREA') {
+    add(raw?.['assignedUserId']);
   } else if (entity === 'PAGO') {
     add(raw?.['userId']);
   }
