@@ -93,13 +93,13 @@ describe('ticket-transitions — destinos de estado para quien consulta', () => 
     );
   });
 
-  it('PQR incompleta: RESOLVED y CLOSED salen con PQR_RECORD_INCOMPLETE; el resto sin motivo', () => {
+  it('PQR incompleta: solo CLOSED sale con PQR_RECORD_INCOMPLETE; RESOLVED la completa', () => {
     const pqr = { type: TicketType.PQR };
     expect(
       allowedTicketTransitions(ticket(TicketStatus.PENDING_CUSTOMER, pqr), support, MANAGE, false),
     ).toEqual([
       { status: 'IN_PROGRESS', requiresNote: false, blockedReason: null },
-      { status: 'RESOLVED', requiresNote: true, blockedReason: 'PQR_RECORD_INCOMPLETE' },
+      { status: 'RESOLVED', requiresNote: true, blockedReason: null },
       { status: 'CANCELLED', requiresNote: false, blockedReason: null },
     ]);
     expect(
@@ -112,7 +112,9 @@ describe('ticket-transitions — destinos de estado para quien consulta', () => 
   });
 
   it('el registro PQR se consulta solo si algún destino lo exige', () => {
-    expect(needsPqrCompletionCheck(TicketType.PQR, TicketStatus.IN_PROGRESS)).toBe(true);
+    // Solo CLOSED lo exige, y CLOSED solo se alcanza desde RESOLVED.
+    expect(needsPqrCompletionCheck(TicketType.PQR, TicketStatus.RESOLVED)).toBe(true);
+    expect(needsPqrCompletionCheck(TicketType.PQR, TicketStatus.IN_PROGRESS)).toBe(false);
     expect(needsPqrCompletionCheck(TicketType.PQR, TicketStatus.OPEN)).toBe(false);
     expect(needsPqrCompletionCheck(TicketType.CUSTOMER_INCIDENT, TicketStatus.IN_PROGRESS)).toBe(
       false,

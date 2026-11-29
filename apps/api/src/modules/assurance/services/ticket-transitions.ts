@@ -66,11 +66,11 @@ export const TICKET_TRANSITIONS_NOT_OFFERED: readonly TicketStatus[] = [
   TicketStatus.FIELD_SERVICE_REQUESTED,
 ];
 
-/** Los destinos que exigen registro PQR completo. */
-const PQR_COMPLETION_TARGETS: readonly TicketStatus[] = [
-  TicketStatus.RESOLVED,
-  TicketStatus.CLOSED,
-];
+/**
+ * Los destinos que exigen registro PQR completo. RESOLVED no: resolver la PQR completa su
+ * registro (spec 2026-11-29-mod10-pqr-resolucion-registro).
+ */
+const PQR_COMPLETION_TARGETS: readonly TicketStatus[] = [TicketStatus.CLOSED];
 
 /** Regla única de transición: la usan el `PATCH` y la lista de destinos del detalle. */
 export function isValidTicketTransition(from: TicketStatus, to: TicketStatus): boolean {

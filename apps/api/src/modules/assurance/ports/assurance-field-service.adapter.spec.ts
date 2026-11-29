@@ -1,3 +1,4 @@
+import { ServiceUnavailableException } from '@nestjs/common';
 import { BUSINESS_JOB_REMOVE_ON_FAIL } from '@iwana/shared';
 import { AssuranceFieldServiceAdapter } from './assurance-field-service.adapter';
 
@@ -16,5 +17,14 @@ describe('AssuranceFieldServiceAdapter — retención B(b)', () => {
         removeOnFail: BUSINESS_JOB_REMOVE_ON_FAIL,
       }),
     );
+  });
+
+  it('sin cola rechaza la solicitud en vez de dar un falso éxito (HLD-MOD10 regla 5)', async () => {
+    await expect(
+      new AssuranceFieldServiceAdapter(undefined).requestFieldService({
+        tenantId: 't-1',
+        ticketId: 'k-1',
+      } as never),
+    ).rejects.toThrow(ServiceUnavailableException);
   });
 });

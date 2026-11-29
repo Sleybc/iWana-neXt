@@ -130,6 +130,7 @@ describe('TicketsService', () => {
       createInitialPqrRecord: jest.fn(),
       listPqrRecords: jest.fn(),
       isPqrRecordComplete: jest.fn().mockResolvedValue(true),
+      completeOpenRecords: jest.fn().mockResolvedValue(0),
     } as unknown as jest.Mocked<PqrService>;
 
     timelineService = {
@@ -921,7 +922,7 @@ describe('TicketsService', () => {
   });
 
   describe('PQR regulatory completion checks', () => {
-    it('rejects PQR transition to RESOLVED when record is incomplete', async () => {
+    it('rejects PQR transition to RESOLVED when there is no open record and none is complete', async () => {
       pqrService.isPqrRecordComplete = jest.fn().mockResolvedValue(false);
 
       mockRunInTenantSchema.mockImplementationOnce(async (_ds, _schemaName, fn) => {
@@ -985,7 +986,7 @@ describe('TicketsService', () => {
       ).rejects.toThrow('No se puede cerrar un ticket PQR sin completar el registro regulatorio');
     });
 
-    it('allows PQR transition to RESOLVED when record is complete', async () => {
+    it('allows PQR transition to RESOLVED after reopening when a record is already complete', async () => {
       pqrService.isPqrRecordComplete = jest.fn().mockResolvedValue(true);
 
       mockRunInTenantSchema.mockImplementationOnce(async (_ds, _schemaName, fn) => {
@@ -1030,6 +1031,50 @@ describe('TicketsService', () => {
         'ticket-pqr-003',
         'tenant-001',
       );
+    });
+
+    it('completes the open PQR record with the resolution note when resolving', async () => {
+      pqrService.completeOpenRecords = jest.fn().mockResolvedValue(1);
+      pqrService.isPqrRecordComplete = jest.fn().mockResolvedValue(false);
+
+      mockRunInTenantSchema.mockImplementationOnce(async (_ds, _schemaName, fn) => {
+        const mockQr = {
+          manager: {
+            findOne: jest.fn().mockResolvedValue({
+              id: 'ticket-pqr-004',
+              tenantId: 'tenant-001',
+              type: TicketType.PQR,
+              status: TicketStatus.IN_PROGRESS,
+              assignedUserId: actor.sub,
+              createdAt: new Date('2026-05-10T10:00:00Z'),
+              firstRespondedAt: new Date('2026-05-10T11:00:00Z'),
+              resolvedAt: null,
+              slaFirstResponseAt: null,
+              slaResolveByAt: null,
+            }),
+            update: jest.fn(),
+            findOneByOrFail: jest.fn().mockResolvedValue({
+              id: 'ticket-pqr-004',
+              status: TicketStatus.RESOLVED,
+            }),
+          },
+        };
+        return fn(mockQr as any);
+      });
+
+      await service.transitionStatus(
+        'ticket-pqr-004',
+        { status: TicketStatus.RESOLVED, notes: 'Respuesta al usuario' },
+        actor,
+      );
+
+      expect(pqrService.completeOpenRecords).toHaveBeenCalledWith(
+        expect.anything(),
+        'ticket-pqr-004',
+        'tenant-001',
+        { resolvedAt: expect.any(Date), notes: 'Respuesta al usuario' },
+      );
+      expect(pqrService.isPqrRecordComplete).not.toHaveBeenCalled();
     });
   });
 

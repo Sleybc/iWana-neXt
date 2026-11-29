@@ -1,7 +1,7 @@
 # CHECKLIST - MOD10 Service Assurance / Mesa de Ayuda Fase 01
 
 **Version:** 1.0  
-**Estado:** En revisión  
+**Estado:** En revisión (2026-11-29). El contraste con el código encontró que CA-ASS-03 (un ticket PQR no podía pasar a RESOLVED ni CLOSED) y CA-ASS-08 (la solicitud a WFM degradaba en silencio) no se cumplían; ambos están corregidos en el árbol con pruebas en verde, pendientes de commit y CI (§10.1 del [informe de la fase](../informes/INFORME-MOD10-SERVICE-ASSURANCE-FASE-01-v1.0.md)). La fase sigue abierta por las decisiones regulatorias D-1 a D-7 de la spec  
 **Fecha:** 2026-05-09  
 **Modo activo:** EM  
 **Modulo:** MOD10 Service Assurance / Mesa de Ayuda  

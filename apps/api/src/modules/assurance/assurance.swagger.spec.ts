@@ -107,6 +107,11 @@ describe('AssuranceController Swagger', () => {
       'Solicitar trabajo de campo hacia WFM (alias REST de fase 01)',
     );
 
+    expect(Object.keys(requestFieldService?.responses ?? {})).toContain('503');
+    expect(
+      Object.keys(document.paths['/assurance/tickets/{id}/field-service']?.post?.responses ?? {}),
+    ).toContain('503');
+
     expect(linkWorkOrder).toBeDefined();
     expect(linkWorkOrder?.summary).toBe('Asociar una Work Order existente al ticket');
   });

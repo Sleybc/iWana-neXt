@@ -1013,17 +1013,29 @@ export class TicketsService {
 
       // D-BT-7 (ampliada): el cambio de estado queda abierto con titular suprimido, con o sin nota.
 
-      // Verificar completitud regulatoria PQR para transiciones a RESOLVED o CLOSED
-      if (requiresPqrCompletion(ticket.type, validated.status)) {
-        const isComplete = await this.pqrService.isPqrRecordComplete(qr.manager, id, tenantId);
-        if (!isComplete) {
-          throw new BadRequestException(
-            'No se puede cerrar un ticket PQR sin completar el registro regulatorio',
-          );
-        }
-      }
-
       const now = new Date();
+
+      // Resolver una PQR completa su registro abierto con la nota (exigida por el esquema).
+      // Si no había ninguno abierto (reapertura), debe existir uno ya completo.
+      const resolvesPqr =
+        ticket.type === TicketType.PQR && validated.status === TicketStatus.RESOLVED;
+      const completedRecords = resolvesPqr
+        ? await this.pqrService.completeOpenRecords(qr.manager, id, tenantId, {
+            resolvedAt: now,
+            notes: validated.notes ?? '',
+          })
+        : 0;
+
+      // Verificar completitud regulatoria PQR antes de CLOSED (y de RESOLVED sin registro abierto)
+      if (
+        (requiresPqrCompletion(ticket.type, validated.status) ||
+          (resolvesPqr && completedRecords === 0)) &&
+        !(await this.pqrService.isPqrRecordComplete(qr.manager, id, tenantId))
+      ) {
+        throw new BadRequestException(
+          'No se puede cerrar un ticket PQR sin completar el registro regulatorio',
+        );
+      }
       const updates: Partial<SupportTicket> = { status: validated.status };
 
       if (

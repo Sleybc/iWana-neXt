@@ -676,7 +676,7 @@ describeWithDb('Assurance detalle del ticket — PostgreSQL real, adaptadores re
   });
 
   describe('destinos de estado', () => {
-    it('PQR sin registro completo: RESOLVED bloqueado; nunca «Visita técnica solicitada»', async () => {
+    it('PQR sin registro completo: RESOLVED ofrecido (lo completa); nunca «Visita técnica solicitada»', async () => {
       const ticketId = await insertTicket({
         requesterRefId: ids.plainSubscriber,
         type: TicketType.PQR,
@@ -686,7 +686,7 @@ describeWithDb('Assurance detalle del ticket — PostgreSQL real, adaptadores re
       expect(result.allowedTransitions).toEqual([
         { status: 'PENDING_CUSTOMER', requiresNote: false, blockedReason: null },
         { status: 'PENDING_INTERNAL', requiresNote: false, blockedReason: null },
-        { status: 'RESOLVED', requiresNote: true, blockedReason: 'PQR_RECORD_INCOMPLETE' },
+        { status: 'RESOLVED', requiresNote: true, blockedReason: null },
         { status: 'CANCELLED', requiresNote: false, blockedReason: null },
       ]);
     });

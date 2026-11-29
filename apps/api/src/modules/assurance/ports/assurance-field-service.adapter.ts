@@ -1,5 +1,5 @@
 import { InjectQueue } from '@nestjs/bullmq';
-import { Injectable, Logger, Optional } from '@nestjs/common';
+import { Injectable, Logger, Optional, ServiceUnavailableException } from '@nestjs/common';
 import { Queue } from 'bullmq';
 import {
   ASSURANCE_FIELD_SERVICE_QUEUE,
@@ -21,11 +21,14 @@ export class AssuranceFieldServiceAdapter extends AssuranceFieldServicePort {
   }
 
   async requestFieldService(req: FieldServiceRequest): Promise<void> {
+    // HLD-MOD10 regla 5: sin cola se rechaza; la transacción del ticket revierte estado y vínculo.
     if (!this.queue) {
-      this.logger.warn(
-        `[${ASSURANCE_FIELD_SERVICE_QUEUE}] DEGRADED MODE: queue unavailable, request NOT sent to WFM consumer. ticketId=${req.ticketId} tenant=${req.tenantId}`,
+      this.logger.error(
+        `[${ASSURANCE_FIELD_SERVICE_QUEUE}] queue unavailable, field service request rejected. ticketId=${req.ticketId} tenant=${req.tenantId}`,
       );
-      return;
+      throw new ServiceUnavailableException(
+        'No fue posible enviar la solicitud de visita. Intenta de nuevo en unos minutos.',
+      );
     }
 
     await this.queue.add('request-field-service', req, {

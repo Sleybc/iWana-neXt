@@ -1,7 +1,7 @@
 # PRD - MOD10 Service Assurance / Mesa de Ayuda
 
 **Version:** 1.1  
-**Estado:** En revisión  
+**Estado:** En revisión — no aprobable as-built (contraste con el código, 2026-11-29): diverge en estados, tipos, SLA, registro PQR y roles. El defecto del cierre de tickets PQR está corregido en el árbol (§10.1 del [informe de la fase](../informes/INFORME-MOD10-SERVICE-ASSURANCE-FASE-01-v1.0.md)); el registro regulatorio completo depende de las decisiones D-1 a D-7 de la [spec](../specs/2026-11-29-mod10-pqr-resolucion-registro.md)  
 **Fecha:** 2026-06-22  
 **Modo activo:** Mixto  
 **Autor:** AI-EM-ARCH  

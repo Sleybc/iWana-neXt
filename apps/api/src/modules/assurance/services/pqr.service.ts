@@ -47,6 +47,29 @@ export class PqrService {
   }
 
   /**
+   * Completa los registros PQR abiertos del ticket al resolverlo: `resolvedAt` y la nota de
+   * resolución. `notifiedAt` queda nulo: el sistema no notifica al usuario (spec 2026-11-29, D-1).
+   * Corre con el manager de la transacción tenant. Devuelve cuántos registros completó.
+   */
+  async completeOpenRecords(
+    manager: EntityManager,
+    ticketId: string,
+    tenantId: string,
+    completion: { resolvedAt: Date; notes: string },
+  ): Promise<number> {
+    const result = await manager
+      .createQueryBuilder()
+      .update(TicketPqrRecord)
+      .set({ resolvedAt: completion.resolvedAt, notes: completion.notes })
+      .where('ticket_id = :ticketId', { ticketId })
+      .andWhere('tenant_id = :tenantId', { tenantId })
+      .andWhere('resolved_at IS NULL')
+      .execute();
+
+    return result.affected ?? 0;
+  }
+
+  /**
    * Verifica si el registro regulatorio PQR está completo.
    * Completo = existe al menos un registro PQR con `resolvedAt` no nulo.
    */

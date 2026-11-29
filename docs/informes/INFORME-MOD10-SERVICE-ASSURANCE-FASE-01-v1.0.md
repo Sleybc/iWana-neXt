@@ -1,7 +1,7 @@
 # INFORME - MOD10 Service Assurance / Mesa de Ayuda Fase 01
 
 **Version:** 1.0  
-**Estado:** En revisión  
+**Estado:** En revisión — cierre bloqueado, ver §10  
 **Fecha:** 2026-05-11  
 **Modo activo:** Mixto  
 **Modulo:** MOD10 Service Assurance / Mesa de Ayuda  
@@ -149,3 +149,31 @@ La documentación viva de MOD10 Fase 01 queda actualizada con evidencia real del
 - 2026-05-09: **Nuevo valor de enum y endpoint idempotente para instalaciones CRM** — Se extendió Assurance para soportar el flujo de ticket de instalación originado en expedientes CRM. Cambios aplicados: (1) `packages/shared/src/enums/assurance/ticket-subject-type.enum.ts` agrega `EXPEDIENTE = 'EXPEDIENTE'` y `apps/portal/src/components/assurance/assurance-labels.ts` agrega el label `'Expediente'`; (2) nuevo esquema Zod `FindOrCreateInstallationTicketSchema` en `apps/api/src/modules/assurance/dto/index.ts`; (3) método `findOrCreateInstallationTicket(dto, actorUserId)` en `apps/api/src/modules/assurance/services/tickets.service.ts` con constante `INSTALLATION_OPEN_STATUSES` para reutilización idempotente (busca ticket abierto mismo expediente antes de crear); (4) endpoint `POST /api/v1/assurance/tickets/find-or-create-installation` con roles `ADMIN`, `NOC`, `SUPPORT`, `SYSTEM_ADMIN`; (5) el parámetro `actorUserId` es explícito en el servicio porque `TenantContextPayload` no expone `userId` y `created_by_user_id` es NOT NULL en `SupportTicket`. Validación: `pnpm --filter @iwana/api test -- tickets.service.spec.ts` en verde (20/20), `pnpm --filter @iwana/api typecheck` en verde.
 - 2026-05-11: **Corrección de navegación portal para Mesa de ayuda** — Se restauró la visibilidad de MOD10 en la navegación del portal empresarial. Cambios aplicados: (1) se agregó `'/dashboard/assurance'` con label `Mesa de ayuda` en `apps/portal/src/components/layout/Sidebar.tsx`; (2) se agregó el mismo acceso en `quickLinks` de `apps/portal/src/components/search/GlobalSearchOverlay.tsx` para acceso rápido consistente; (3) se reforzó la cobertura con regresión en `apps/portal/src/components/layout/Sidebar.spec.tsx` validando presencia del enlace y `href` correcto. Validación: `pnpm --filter @iwana/portal test -- --runInBand src/components/layout/Sidebar.spec.tsx` en verde (1 suite, 2 pruebas).
 - 2026-05-11: **Corrección de carga de vista en Mesa de ayuda (404 runtime)** — Se corrigió el error `No fue posible cargar la vista` con detalle `El ticket consultado ya no está disponible` que aparecía al abrir `/dashboard/assurance`. Causa raíz: `AssuranceModule` existía en `apps/api/src/modules/assurance/`, pero no estaba registrado en `apps/api/src/app.module.ts`, por lo que `/api/v1/assurance/tickets` respondía `404` en runtime del API principal. Cambios aplicados: (1) import y registro explícito de `AssuranceModule` en `AppModule`; (2) ajuste de UX en `apps/portal/src/components/assurance/AssuranceClient.tsx` para mapear `404` de carga global a mensaje de disponibilidad del servicio, evitando texto engañoso de ticket puntual. Validación: `pnpm --filter @iwana/api typecheck` en verde y `pnpm --filter @iwana/portal test -- --runInBand src/components/layout/Sidebar.spec.tsx src/components/assurance/AssuranceCreateTicketForm.spec.tsx src/components/assurance/assurance-labels.spec.ts` en verde (3 suites, 6 pruebas).
+
+## 10. Cierre de la fase: bloqueado
+
+El 2026-11-29 se intentó cerrar la fase y el contraste con el código lo impidió:
+
+- **Defecto PQR (bloqueante, regulatorio).** Un ticket PQR no puede llegar a RESOLVED ni CLOSED: `tickets.service.ts` exige un registro PQR con `resolvedAt`, y ninguna ruta de producción lo escribe (`pqr.service.ts` lo crea a null). Tampoco hay fecha de recepción, plazo de recurso ni estado regulatorio, y el plazo de 15 días hábiles no descuenta festivos (`sla.service.ts`).
+- **Solicitud a WFM.** Sin cola configurada, `assurance-field-service.adapter.ts` solo registra un aviso y no deja el bloqueo de integración que pide la regla 5 del HLD.
+- **SLA.** No hay SLA por cola ni pausa en espera del cliente (HLD regla 9).
+
+Las fases posteriores sí publicaron con CI verde (detalle del ticket `d479261e`, CI 44306173759; bandeja con colas `ea2853ff`, CI 44356011807), pero no tocan el cierre PQR. El defecto PQR y la solicitud a WFM se corrigieron el mismo día (§10.1, pendiente de commit y CI). La fase se cierra cuando ese arreglo publique en verde y el CTO decida el alcance regulatorio del registro PQR.
+
+### 10.1 Corrección del defecto PQR y de la solicitud a WFM (2026-11-29, sin commit)
+
+Spec: [2026-11-29-mod10-pqr-resolucion-registro.md](../specs/2026-11-29-mod10-pqr-resolucion-registro.md), G0 del CTO el 2026-11-29 (opción A, `notified_at` nulo).
+
+- **PQR.** Pasar a RESOLVED con nota completa el registro PQR abierto en la misma transacción tenant (`resolved_at` y nota; `PqrService.completeOpenRecords`). Solo CLOSED exige el registro completo, y el portal deja de recibir RESOLVED bloqueado. Archivos: `services/pqr.service.ts`, `services/tickets.service.ts`, `services/ticket-transitions.ts`.
+- **WFM (regla 5, CA-ASS-08).** Sin cola, `ports/assurance-field-service.adapter.ts` lanza 503 y la transacción revierte estado, vínculo e historial, en vez de devolver éxito con solo un aviso.
+
+| Evidencia | Comando | Resultado |
+| --- | --- | --- |
+| Rojo antes del arreglo | `DB_NAME=test DB_PORT=5433 pnpm exec jest --config jest.integration.config.js src/modules/assurance/tests/pqr-resolution` con el código original | 1 suite; 2 fallan (`No se puede cerrar un ticket PQR…`), 2 pasan, 4 en total |
+| Verde, integración | Lo mismo, más `ticket-detail.postgres`, con el arreglo | 2 suites; 37 pasan de 37 |
+| Suite unitaria `@iwana/api` sin Turbo | `pnpm --filter @iwana/api exec jest` (Windows, 2026-11-29 13:34) | 667 suites (665 pasan); 9217 pruebas: 9204 pasan, 2 fallan, 11 omitidas |
+| Línea base | CI de `main` 46290306789 (bf02d2ef, sin cambios en `apps/api` hasta HEAD), job Unit tests (api) | 667 suites; 9215 pruebas: 9204 pasan, 11 omitidas |
+
+Hay 2 pruebas nuevas, y ambas pasan. Las 2 que fallan son ajenas a MOD10 y solo fallan en Windows: `common/portal-url.spec.ts` compara una ruta con `/` y recibe `\`, y `cli/bootstrap-platform-admin.spec.ts` espera el modo POSIX `0600`. Las dos pasan en el CI Linux de la línea base. El G6.5 queda pendiente del CI.
+
+Sigue abierto (spec §3, contrastado con la Res. CRC 5050 de 2016, Sección 24): el CTO aprobó el 2026-11-29 el orden D-6 CUN y D-2 recepción → D-1 comunicación y D-7 prórroga por pruebas → D-3 recurso y D-4 estado regulatorio → D-5 festivos, cada uno en su propio encargo. Antes, un abogado debe confirmar J-1 (suspensión temporal de 2.1.24.2, 2.1.24.5 y 2.1.24.7), J-2 (plazo de la reposición) y J-3 (festivos). El CUN obligatorio de 2.1.24.2 no existe hoy (`pqr_number` siempre nulo). Además, la bandeja no ve el plazo legal de la PQR: queda solo en `ticket_pqr_records.deadline_at` y la PQR aparece siempre «en plazo» (spec §3.2, se corrige con D-2). Mientras D-3 siga abierto, la retención de privacidad cuenta toda PQR como «sin responder», porque nada crea el registro `FINAL_RESOLUTION`. También queda pendiente el SLA por cola y en pausa (HLD regla 9). CA-ASS-03 y CA-ASS-08 ya se sostienen en el código; el cierre de la fase espera esas decisiones.

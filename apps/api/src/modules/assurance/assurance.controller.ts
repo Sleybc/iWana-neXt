@@ -457,6 +457,11 @@ export class AssuranceController {
   @Roles(UserRole.ADMIN, UserRole.NOC, UserRole.SUPPORT, UserRole.TECHNICIAN, UserRole.CONTRACTOR)
   @Permissions(AccessPermissionKey.ASSURANCE_TICKETS_MANAGE)
   @ApiOperation({ summary: 'Solicitar trabajo de campo hacia WFM' })
+  @ApiResponse({
+    status: HttpStatus.SERVICE_UNAVAILABLE,
+    description:
+      'No fue posible enviar la solicitud de visita (cola de campo no disponible). La transacción del ticket se revierte.',
+  })
   requestFieldService(
     @Param('id', ParseUUIDPipe) id: string,
     @Body(new ZodValidationPipe(RequestFieldServiceSchema)) dto: RequestFieldServiceDto,
@@ -469,6 +474,11 @@ export class AssuranceController {
   @Roles(UserRole.ADMIN, UserRole.NOC, UserRole.SUPPORT, UserRole.TECHNICIAN, UserRole.CONTRACTOR)
   @Permissions(AccessPermissionKey.ASSURANCE_TICKETS_MANAGE)
   @ApiOperation({ summary: 'Solicitar trabajo de campo hacia WFM (alias REST de fase 01)' })
+  @ApiResponse({
+    status: HttpStatus.SERVICE_UNAVAILABLE,
+    description:
+      'No fue posible enviar la solicitud de visita (cola de campo no disponible). La transacción del ticket se revierte.',
+  })
   requestFieldServiceAlias(
     @Param('id', ParseUUIDPipe) id: string,
     @Body(new ZodValidationPipe(RequestFieldServiceSchema)) dto: RequestFieldServiceDto,
