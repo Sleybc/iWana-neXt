@@ -117,6 +117,7 @@ export const MIGRATION_ENTITY_LABELS: Record<MigrationEntity, string> = {
   PAGO: 'Pagos',
   TICKET: 'Tickets',
   SOPORTE_DOCUMENTAL: 'Soportes documentales',
+  TAREA: 'Tareas',
 };
 
 export const MIGRATION_REJECTION_REASON_LABELS: Record<MigrationRejectionReason, string> = {
@@ -169,6 +170,8 @@ export const MIGRATION_OBSERVATION_LABELS: Record<MigrationObservation, string> 
   FACTURA_PROFORMA:
     'Facturas proforma que se dejan fuera (este lote necesita la importación completa de facturación)',
   NOTA_UISP_RECORTADA: `Notas de UISP recortadas a ${SUBSCRIBER_NOTE_BODY_MAX_LENGTH} caracteres`,
+  TAREAS_ABIERTAS_EN_UISP: 'Tareas abiertas en UISP: crear a mano',
+  LECTURA_API_TRUNCADA: 'Lectura de UISP incompleta por tope',
 };
 
 export const MIGRATION_MAPPING_KIND_LABELS: Record<MigrationMappingKind, string> = {

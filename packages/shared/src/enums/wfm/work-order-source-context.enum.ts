@@ -4,4 +4,5 @@ export enum WorkOrderSourceContext {
   PROVISIONING = 'PROVISIONING',
   TASKS = 'TASKS',
   MANUAL = 'MANUAL',
+  MIGRATION = 'MIGRATION',
 }

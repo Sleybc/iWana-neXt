@@ -178,6 +178,7 @@ import { AddUserMfaLastUsedStep2180000000218 } from './218_add_user_mfa_last_use
 import { AddRefreshTokenFamilyStartedAt2190000000219 } from './219_add_refresh_token_family_started_at';
 import { TicketHistoryImportAndCustomerComments2200000000220 } from './220_ticket_history_import_and_customer_comments';
 import { SubscriberNoteImportColumns2210000000221 } from './221_subscriber_note_import_columns';
+import { WorkOrderImportColumns2220000000222 } from './222_work_order_import_columns';
 import { DataSource, MigrationInterface, QueryRunner } from 'typeorm';
 import { SafeTypeOrmLogger } from '../../safe-typeorm.logger';
 import { isMigrationDeferred, type DeferrableMigration } from '../shared/deferred-migration.util';
@@ -437,6 +438,7 @@ export const TENANT_MIGRATIONS: (new () => MigrationInterface)[] = [
   AddRefreshTokenFamilyStartedAt2190000000219,
   TicketHistoryImportAndCustomerComments2200000000220,
   SubscriberNoteImportColumns2210000000221,
+  WorkOrderImportColumns2220000000222,
 ];
 
 const MIGRATION_LOCK_NAMESPACE = 42;

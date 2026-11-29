@@ -270,6 +270,7 @@ const sourceContextLabels: Record<WorkOrderSourceContext, string> = {
   [WorkOrderSourceContext.PROVISIONING]: 'Provisionamiento',
   [WorkOrderSourceContext.TASKS]: 'Tareas',
   [WorkOrderSourceContext.MANUAL]: 'Manual',
+  [WorkOrderSourceContext.MIGRATION]: 'Importación',
 };
 
 const availabilityMeta: Record<

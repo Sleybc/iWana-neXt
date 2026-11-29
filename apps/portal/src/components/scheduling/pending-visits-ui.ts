@@ -163,6 +163,7 @@ const visitRequestOriginLabels: Record<WorkOrderSourceContext, string> = {
   [WorkOrderSourceContext.PROVISIONING]: 'Provisionamiento',
   [WorkOrderSourceContext.TASKS]: 'Tareas',
   [WorkOrderSourceContext.MANUAL]: 'Manual',
+  [WorkOrderSourceContext.MIGRATION]: 'Importación',
 };
 
 const PENDING_VISIT_ROLES = new Set<string>([
