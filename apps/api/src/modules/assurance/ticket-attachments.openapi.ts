@@ -29,14 +29,24 @@ export const TICKET_COMMENT_ATTACHMENT_OPENAPI: SchemaObject = {
 
 export const TICKET_COMMENT_WITH_ATTACHMENTS_OPENAPI: SchemaObject = {
   type: 'object',
-  required: ['id', 'ticketId', 'body', 'isInternal', 'authorUserId', 'createdAt', 'attachments'],
+  required: [
+    'id',
+    'ticketId',
+    'body',
+    'isInternal',
+    'authorUserId',
+    'authorKind',
+    'createdAt',
+    'attachments',
+  ],
   properties: {
     id: { type: 'string', format: 'uuid' },
     ticketId: { type: 'string', format: 'uuid' },
     tenantId: { type: 'string', format: 'uuid' },
     body: { type: 'string' },
     isInternal: { type: 'boolean' },
-    authorUserId: { type: 'string', format: 'uuid' },
+    authorUserId: { type: 'string', format: 'uuid', nullable: true },
+    authorKind: { type: 'string', enum: ['STAFF', 'CUSTOMER'] },
     createdAt: { type: 'string', format: 'date-time' },
     attachments: {
       type: 'array',

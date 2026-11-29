@@ -1,6 +1,6 @@
 import type { MigrationEntity } from '@iwana/shared';
-import type { ImportedTicketComment } from '../ports/migration-import.ports';
-import { ticketCommentEntries } from './uisp-promotion-mapping';
+import type { ImportedTicketComment, ImportedTicketEvent } from '../ports/migration-import.ports';
+import { ticketCommentEntries, ticketHistoryEntries } from './uisp-promotion-mapping';
 import { uispUserNumber as stagedUserNumber } from './uisp-staged-user-refs';
 
 /**
@@ -26,6 +26,8 @@ export interface TicketAttribution {
   /** Autor del primer comentario (en el orden de UISP) si tiene equivalencia. */
   createdByUserId: string | null;
   comments: Array<ImportedTicketComment & { authorUserId: string | null }>;
+  /** Cambios de estado y reasignaciones con actor y asignados resueltos (spec ola B §3.1). */
+  history: ImportedTicketEvent[];
 }
 
 /**
@@ -41,12 +43,32 @@ export function ticketAttribution(raw: Raw, resolve: UispUserResolver): TicketAt
   };
   const comments = ticketCommentEntries(raw).map(({ comment, userId }) => ({
     ...comment,
-    authorUserId: lookup(userId),
+    // El comentario del cliente (D-B1) nunca lleva usuario, aunque haya equivalencia.
+    authorUserId: comment.authorKind === 'CUSTOMER' ? null : lookup(userId),
   }));
+  const history = ticketHistoryEntries(raw).map((entry): ImportedTicketEvent => {
+    const base = {
+      type: entry.type,
+      occurredAt: entry.occurredAt,
+      actorUserId: lookup(entry.userId),
+    };
+    if (entry.kind === 'STATUS') return { ...base, payload: { from: entry.from, to: entry.to } };
+    return {
+      ...base,
+      payload:
+        entry.type === 'ASSIGNED'
+          ? { assignedUserId: lookup(entry.assignee) }
+          : {
+              previousAssignedUserId: lookup(entry.previousAssignee),
+              assignedUserId: lookup(entry.assignee),
+            },
+    };
+  });
   return {
     assignedUserId: lookup(raw?.['assignedUserId']),
     createdByUserId: comments[0]?.authorUserId ?? null,
     comments,
+    history,
   };
 }
 
@@ -68,6 +90,13 @@ export function referencedUserNumbers(entity: MigrationEntity, raw: Raw): string
   if (entity === 'TICKET') {
     add(raw?.['assignedUserId']);
     for (const entry of ticketCommentEntries(raw)) add(entry.userId);
+    for (const entry of ticketHistoryEntries(raw)) {
+      add(entry.userId);
+      if (entry.kind === 'ASSIGNMENT') {
+        add(entry.assignee);
+        add(entry.previousAssignee);
+      }
+    }
   } else if (entity === 'PAGO') {
     add(raw?.['userId']);
   }

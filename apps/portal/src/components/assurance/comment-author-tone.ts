@@ -45,3 +45,11 @@ export function buildCommentAuthorTones(authorIds: readonly string[]): Map<strin
   }
   return tones;
 }
+
+/** Clave de tono de un comentario: el cliente es una sola «persona»; el personal, por usuario. */
+export function commentAuthorToneKey(comment: {
+  authorKind: 'STAFF' | 'CUSTOMER';
+  authorUserId: string | null;
+}): string {
+  return comment.authorKind === 'CUSTOMER' ? 'customer' : (comment.authorUserId ?? '');
+}

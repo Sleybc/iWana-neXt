@@ -136,7 +136,15 @@ describe('AssuranceMigrationImportAdapter', () => {
             ticketId: TICKET,
             assignedUserId: null,
             createdByUserId: null,
-            comments: [{ body: 'Abre', createdAt: '2023-03-01T00:00:00Z', authorUserId: ANA }],
+            comments: [
+              {
+                body: 'Abre',
+                createdAt: '2023-03-01T00:00:00Z',
+                authorUserId: ANA,
+                authorKind: 'STAFF',
+              },
+            ],
+            history: [],
           },
         ],
       );
@@ -175,7 +183,15 @@ describe('AssuranceMigrationImportAdapter', () => {
             ticketId: TICKET,
             assignedUserId: null,
             createdByUserId: null,
-            comments: [{ body: 'Abre', createdAt: '2023-03-01T00:00:00Z', authorUserId: ANA }],
+            comments: [
+              {
+                body: 'Abre',
+                createdAt: '2023-03-01T00:00:00Z',
+                authorUserId: ANA,
+                authorKind: 'STAFF',
+              },
+            ],
+            history: [],
           },
         ],
       );
@@ -219,6 +235,267 @@ describe('AssuranceMigrationImportAdapter', () => {
       ).resolves.toEqual({ status: 'SKIPPED', reason });
       expect(media.store).not.toHaveBeenCalled();
       expect(query).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe('historial y comentarios del cliente (ola B)', () => {
+    const EVENTS = [
+      {
+        type: 'STATUS_CHANGED' as const,
+        occurredAt: '2023-03-01T00:00:00Z',
+        actorUserId: ANA,
+        payload: { from: 'OPEN', to: 'PENDING_CUSTOMER' },
+      },
+      {
+        type: 'ASSIGNED' as const,
+        occurredAt: '2023-03-02T00:00:00Z',
+        actorUserId: null,
+        payload: { assignedUserId: ANA },
+      },
+      {
+        type: 'CLOSED' as const,
+        occurredAt: '2023-03-03T00:00:00Z',
+        actorUserId: null,
+        payload: { from: 'PENDING_CUSTOMER', to: 'CLOSED' },
+      },
+    ];
+    const baseInput = {
+      externalId: 'uisp:ticket:9',
+      sourceId: '9',
+      subscriberId: 'sub-1',
+      subject: 'Sin servicio',
+      status: 'CLOSED' as const,
+      createdAt: null,
+      comments: [],
+    };
+    const calls = (query: jest.Mock, needle: string) =>
+      query.mock.calls.filter(([sql]) => String(sql).includes(needle)) as Array<
+        [string, unknown[]]
+      >;
+
+    function createQuery() {
+      return jest.fn(async (sql: string) => {
+        if (sql.includes('INSERT INTO support_tickets')) return [{ id: TICKET }];
+        if (sql.includes('INSERT INTO ticket_comments')) return [{ id: COMMENT }];
+        return [];
+      });
+    }
+
+    it('createImportedTicket inserta un evento por cada entrada de history con el lote', async () => {
+      const adapter = new AssuranceMigrationImportAdapter(mediaPort() as never);
+      const query = createQuery();
+      await adapter.createImportedTicket(writeCtx(query), { ...baseInput, history: EVENTS });
+      const inserts = calls(query, 'INSERT INTO ticket_timeline_events');
+      expect(inserts).toHaveLength(3);
+      expect(inserts[0]![0].replace(/\s+/g, ' ')).toMatch(
+        /\( ticket_id, tenant_id, event_type, payload, actor_user_id, occurred_at, import_batch_id\)/,
+      );
+      expect(inserts[0]![0]).toMatch(/\$3::ticket_timeline_event_type/);
+      expect(inserts.map(([, params]) => params)).toEqual([
+        [
+          TICKET,
+          TENANT,
+          'STATUS_CHANGED',
+          JSON.stringify(EVENTS[0]!.payload),
+          ANA,
+          EVENTS[0]!.occurredAt,
+          BATCH,
+        ],
+        [
+          TICKET,
+          TENANT,
+          'ASSIGNED',
+          JSON.stringify(EVENTS[1]!.payload),
+          null,
+          EVENTS[1]!.occurredAt,
+          BATCH,
+        ],
+        [
+          TICKET,
+          TENANT,
+          'CLOSED',
+          JSON.stringify(EVENTS[2]!.payload),
+          null,
+          EVENTS[2]!.occurredAt,
+          BATCH,
+        ],
+      ]);
+    });
+
+    it('createImportedTicket sin history no inserta eventos', async () => {
+      const adapter = new AssuranceMigrationImportAdapter(mediaPort() as never);
+      const query = createQuery();
+      await adapter.createImportedTicket(writeCtx(query), baseInput);
+      expect(calls(query, 'INSERT INTO ticket_timeline_events')).toHaveLength(0);
+    });
+
+    it('comentario CUSTOMER: author_kind CUSTOMER y sin autor (no cae en quien importa); STAFF sin autor sí', async () => {
+      const adapter = new AssuranceMigrationImportAdapter(mediaPort() as never);
+      const query = createQuery();
+      await adapter.createImportedTicket(writeCtx(query), {
+        ...baseInput,
+        comments: [
+          { body: 'Del cliente', internal: false, createdAt: null, authorKind: 'CUSTOMER' },
+          { body: 'Del personal', internal: false, createdAt: null, authorKind: 'STAFF' },
+          { body: 'Sin tipo', internal: true, createdAt: null },
+        ],
+      });
+      const inserts = calls(query, 'INSERT INTO ticket_comments');
+      expect(inserts[0]![0]).toMatch(/author_kind/);
+      expect(inserts[0]![1]).toEqual([
+        TICKET,
+        TENANT,
+        'Del cliente',
+        false,
+        null,
+        null,
+        'CUSTOMER',
+      ]);
+      expect(inserts[1]![1]).toEqual([
+        TICKET,
+        TENANT,
+        'Del personal',
+        false,
+        IMPORTER,
+        null,
+        'STAFF',
+      ]);
+      expect(inserts[2]![1]).toEqual([TICKET, TENANT, 'Sin tipo', true, IMPORTER, null, 'STAFF']);
+    });
+
+    function refreshQuery(stored: Array<{ id: string; body: string; author: string | null }> = []) {
+      return jest.fn(async (sql: string, _params?: unknown[]) => {
+        if (sql.includes('FROM support_tickets')) return [{ assigned: ANA, created_by: ANA }];
+        if (sql.includes('FROM ticket_comments')) {
+          return stored.map((row) => ({
+            ...row,
+            created_at: new Date('2023-03-01T00:00:00Z'),
+          }));
+        }
+        return [];
+      });
+    }
+    const refreshCtx = (query: jest.Mock) =>
+      ({ ...(writeCtx(query) as object), importerIds: [IMPORTER] }) as never;
+    const noChange = {
+      ticketId: TICKET,
+      assignedUserId: null,
+      createdByUserId: null,
+      comments: [],
+    };
+
+    it('refresh reconstruye los eventos del lote aunque no haya autores que cambiar', async () => {
+      const adapter = new AssuranceMigrationImportAdapter(mediaPort() as never);
+      const query = refreshQuery();
+      const result = await adapter.refreshImportedAuthors(refreshCtx(query), [
+        { ...noChange, history: EVENTS },
+      ]);
+      const [del] = calls(query, 'DELETE FROM ticket_timeline_events');
+      expect(del![0].replace(/\s+/g, ' ')).toMatch(
+        /WHERE ticket_id = \$1 AND tenant_id = \$2 AND import_batch_id = \$3/,
+      );
+      expect(del![1]).toEqual([TICKET, TENANT, BATCH]);
+      expect(calls(query, 'INSERT INTO ticket_timeline_events')).toHaveLength(3);
+      // El borrado va antes de la reinserción.
+      const order = query.mock.calls.map(([sql]) => String(sql));
+      expect(
+        order.findIndex((sql) => sql.includes('DELETE FROM ticket_timeline_events')),
+      ).toBeLessThan(order.findIndex((sql) => sql.includes('INSERT INTO ticket_timeline_events')));
+      expect(result.events).toBe(3);
+      expect(result.tickets).toBe(0);
+      expect(result.comments).toBe(0);
+      expect(result.changes).toEqual([]);
+    });
+
+    it('refresh con history vacío borra los eventos del lote y no inserta', async () => {
+      const adapter = new AssuranceMigrationImportAdapter(mediaPort() as never);
+      const query = refreshQuery();
+      const result = await adapter.refreshImportedAuthors(refreshCtx(query), [
+        { ...noChange, history: [] },
+      ]);
+      expect(calls(query, 'DELETE FROM ticket_timeline_events')).toHaveLength(1);
+      expect(calls(query, 'INSERT INTO ticket_timeline_events')).toHaveLength(0);
+      expect(result.events).toBe(0);
+    });
+
+    const customerItem = {
+      ...noChange,
+      history: [],
+      comments: [
+        {
+          body: 'Hola',
+          createdAt: '2023-03-01T00:00:00Z',
+          authorUserId: null,
+          authorKind: 'CUSTOMER' as const,
+        },
+      ],
+    };
+
+    it('esperado CUSTOMER a nombre de quien importó: pasa a CUSTOMER sin usuario y lo registra', async () => {
+      const adapter = new AssuranceMigrationImportAdapter(mediaPort() as never);
+      const query = refreshQuery([{ id: COMMENT, body: 'Hola', author: IMPORTER }]);
+      const result = await adapter.refreshImportedAuthors(refreshCtx(query), [customerItem]);
+      const [update] = calls(query, 'UPDATE ticket_comments');
+      expect(update![0]).toMatch(/author_kind = 'CUSTOMER'/);
+      expect(update![0]).toMatch(/author_user_id = NULL/);
+      expect(update![0]).toMatch(/tenant_id = \$2/);
+      expect(update![1]).toEqual([COMMENT, TENANT]);
+      expect(result.comments).toBe(1);
+      expect(result.respected).toBe(0);
+      expect(result.changes).toEqual([
+        {
+          entity: 'TICKET_COMMENT',
+          id: COMMENT,
+          field: 'author_user_id',
+          from: IMPORTER,
+          to: null,
+        },
+      ]);
+      // Los adjuntos no tienen autor del cliente: no se tocan.
+      expect(calls(query, 'ticket_comment_attachments')).toHaveLength(0);
+    });
+
+    it('esperado CUSTOMER que ya es CUSTOMER: no hace nada ni lo cuenta como respetado', async () => {
+      const adapter = new AssuranceMigrationImportAdapter(mediaPort() as never);
+      const query = refreshQuery([{ id: COMMENT, body: 'Hola', author: null }]);
+      const result = await adapter.refreshImportedAuthors(refreshCtx(query), [customerItem]);
+      expect(calls(query, 'UPDATE ticket_comments')).toHaveLength(0);
+      expect(result).toMatchObject({ comments: 0, respected: 0, changes: [] });
+    });
+
+    it('esperado CUSTOMER a nombre de otra persona: se respeta', async () => {
+      const adapter = new AssuranceMigrationImportAdapter(mediaPort() as never);
+      const query = refreshQuery([{ id: COMMENT, body: 'Hola', author: OTRO }]);
+      const result = await adapter.refreshImportedAuthors(refreshCtx(query), [customerItem]);
+      expect(calls(query, 'UPDATE ticket_comments')).toHaveLength(0);
+      expect(result).toMatchObject({ comments: 0, respected: 1, changes: [] });
+    });
+  });
+
+  describe('revertBatch y revertBlockers (ola B)', () => {
+    it('revertBatch borra primero los eventos importados del lote, acotado por tenant', async () => {
+      const adapter = new AssuranceMigrationImportAdapter(mediaPort() as never);
+      const query = jest.fn(async (sql: string, _params?: unknown[]) =>
+        sql.includes('DELETE FROM support_tickets') ? [[{ id: TICKET }], 1] : [],
+      );
+      await expect(adapter.revertBatch(writeCtx(query))).resolves.toEqual({ tickets: 1 });
+      const [first, second] = query.mock.calls as unknown as Array<[string, unknown[]]>;
+      expect(first![0].replace(/\s+/g, ' ')).toMatch(
+        /DELETE FROM ticket_timeline_events WHERE tenant_id = \$1 AND import_batch_id = \$2/,
+      );
+      expect(first![1]).toEqual([TENANT, BATCH]);
+      expect(second![0]).toMatch(/DELETE FROM ticket_comments/);
+    });
+
+    it('revertBlockers solo cuenta como actividad los eventos sin import_batch_id', async () => {
+      const adapter = new AssuranceMigrationImportAdapter(mediaPort() as never);
+      const query = jest.fn(async () => [{ tickets: 0, work_orders: 0, activity: 0 }]);
+      await adapter.revertBlockers({ manager: { query }, tenantId: TENANT } as never, BATCH, {
+        subscriberIds: ['s1'],
+        contractIds: [],
+      } as never);
+      const [sql] = query.mock.calls[0] as unknown as [string];
+      expect(sql).toMatch(/FROM ticket_timeline_events e[\s\S]*AND e\.import_batch_id IS NULL/);
     });
   });
 });

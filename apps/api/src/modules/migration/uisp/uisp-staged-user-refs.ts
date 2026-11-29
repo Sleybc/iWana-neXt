@@ -34,7 +34,10 @@ export function stagedUispUserRefs(entity: string, payload: unknown): Set<number
     add(raw['assignedUserId']);
     const activity = Array.isArray(raw['activity']) ? (raw['activity'] as Raw[]) : [];
     for (const entry of activity) {
-      if (entry && typeof entry === 'object') add(entry['userId']);
+      if (entry && typeof entry === 'object') {
+        add(entry['userId']);
+        add((entry['assignment'] as Raw)?.['assignedUserId']);
+      }
     }
   } else if (entity === 'PAGO') {
     add(raw['userId']);

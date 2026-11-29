@@ -24,19 +24,7 @@ export const UISP_PROCESS_SOURCES: readonly ProcessSource[] = [
     process: 'TICKETS',
     path: '/crm/api/v1.0/ticketing/tickets',
     pageSize: 100,
-    refs: (item) => {
-      const refs = stagedUispUserRefs('TICKET', { raw: item });
-      // Reasignaciones dentro de la actividad: el asignado anterior también es personal.
-      const activity = Array.isArray(item['activity']) ? (item['activity'] as unknown[]) : [];
-      for (const entry of activity) {
-        const assignment = (entry as { assignment?: unknown } | null)?.assignment;
-        if (assignment && typeof assignment === 'object') {
-          const id = uispUserNumber((assignment as Record<string, unknown>)['assignedUserId']);
-          if (id !== null) refs.add(id);
-        }
-      }
-      return refs;
-    },
+    refs: (item) => stagedUispUserRefs('TICKET', { raw: item }),
   },
   {
     process: 'PAGOS',

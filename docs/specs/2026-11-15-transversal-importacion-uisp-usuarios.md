@@ -1,6 +1,6 @@
 # Spec — Transversal · Importación UISP: usuarios del personal
 
-**Versión:** 1.4 (2026-11-15: §2.4 invitación para crear la contraseña; §2.3 «Enlazar con…» un usuario existente. 2026-11-26: §2.2 personal eliminado desde los procesos de UISP; v1.4 §2.3 «Recuperar» descartados y §2.2 duración y fecha de la lectura)
+**Versión:** 1.4 (2026-11-15: §2.4 invitación para crear la contraseña; §2.3 «Enlazar con…» un usuario existente. 2026-11-26: §2.2 personal eliminado desde los procesos de UISP; v1.4 §2.3 «Recuperar» descartados y §2.2 duración y fecha de la lectura. 2026-11-28: v1.5 §2.3 roles de empresa al crear)
 **Estado:** G0 aprobado por el usuario el 2026-11-15 («Apruebo el G0»). [ADR-110](../adrs/ADR-110-Importacion-por-Lotes-desde-UISP-y-Portabilidad.md) enmendado en v1.2 (D15)
 **Fecha:** 2026-11-15
 **Emisor:** Claude Code, con criterio de AI-DATA-ENG
@@ -73,6 +73,11 @@ Acciones por fila o en lote:
 
 - **Correo:** si UISP no trae correo o el correo ya está tomado por otro usuario (que no es coincidencia), se usa `uisp-<id>@importado.invalid`. Nunca recibe mensajes, y el dominio `.invalid` lo bloquea el mailer.
 - **Rol obligatorio** para crear. No se permite `SUBSCRIBER` ni roles externos (`PARTNER`, `INVESTOR`).
+- **Roles de empresa** (v1.5, opcional). Al crear se pueden elegir también roles de empresa, con la regla de la [importación de usuarios por archivo](2026-11-28-mod04-importacion-usuarios-estado-roles-despacho.md) §2.3 y §3.2:
+  - El selector lista los roles de empresa **activos** compatibles con el rol elegido (`baseRoleConstraint`) y solo aparece si quien crea puede verlos (`ACCESS_PROFILES_READ`) y asignarlos (`ACCESS_ASSIGNMENTS_MANAGE`). Cambiar el rol vacía la elección.
+  - La petición lleva `accessProfileIds` por fila (uuid, máximo 20, sin repetidos; solo con `CREAR`). Si alguna fila los trae y quien crea no es `ADMIN` con `ACCESS_ASSIGNMENTS_MANAGE`, la API responde 403 antes de crear nada.
+  - La asignación usa `AccessControlService.replaceUserProfiles` en nombre de quien crea, a través del puerto de aprovisionamiento de Usuarios, **después** de confirmar el alta: aplica sus validaciones y su auditoría de `user_access_profiles`.
+  - Si la asignación falla (rol desactivado entretanto, incompatible), el usuario **queda creado**; la respuesta cuenta los usuarios sin sus roles (`companyRolesNotAssigned`) y el portal lo avisa para asignarlos al editar el usuario.
 
 ### 2.4 Invitar
 
@@ -123,7 +128,7 @@ Al promover un lote, con la equivalencia `USUARIO`:
 | Contrato (`packages/shared`) | kind `USUARIO`; esquemas de conexión (sin la clave en respuestas), fila de revisión, acciones y resultados; observación `USUARIO_UISP_SIN_ENLAZAR`; códigos `MIGRATION_SOURCE_UNREACHABLE`, `MIGRATION_SOURCE_UNAUTHORIZED`, `MIGRATION_USER_ROLE_NOT_ALLOWED`. |
 | Base de datos (tenant) | `migration_source_connections`: URL, clave cifrada, huella TLS, actor y fechas. `migration_uisp_users`: número de UISP, nombre, `email_encrypted` + `email_hash`, activo, estado de revisión, rol propuesto; las columnas PII se vacían al resolver la fila. `chk_migration_mappings_kind` admite `USUARIO`. Manifiesto de supresión e inventario K2 para las columnas cifradas. |
 | API migración | Conexión (guardar, probar, retirar); job de lectura (BullMQ, payload solo con ids); lista de revisión; enlazar, crear, descartar e invitar en lote; atribución en la promoción; «Actualizar autores». |
-| Puertos | Usuarios: crear usuario importado e invitar, reusando la validación del alta. Soporte y Facturación: atribuir y re-atribuir filas importadas. Sin SQL de la migración sobre tablas ajenas. |
+| Puertos | Usuarios: crear usuario importado e invitar, reusando la validación del alta; asignar sus roles de empresa con el servicio de control de acceso (v1.5). Soporte y Facturación: atribuir y re-atribuir filas importadas. Sin SQL de la migración sobre tablas ajenas. |
 | Worker | Cliente HTTP de UISP con tiempo de espera, reintentos acotados, huella TLS fijada y sin registrar la clave ni datos personales. |
 | Portal | Sección «Usuarios de UISP»: conexión, traer, lista de revisión con selección múltiple, invitar; botón «Actualizar autores» en el lote; conteo de no enlazados en el informe. |
 | Documentación | Enmienda de ADR-110 (D15: conector de lectura por API para usuarios); runbook breve para crear la clave de aplicación en UISP. |
@@ -134,7 +139,7 @@ Al promover un lote, con la equivalencia `USUARIO`:
 - Ningún usuario importado puede entrar hasta que se le invite. Los inactivos nunca pueden.
 - Los correos se guardan como en Usuarios (cifrado + HMAC); en la revisión se muestran enmascarados.
 - Sin PII en `migration_mappings`, `counts`, payloads de cola ni auditoría (solo ids, conteos y nombres de campo).
-- Crear o enlazar usuarios exige ADMIN con `migration.import.manage` y queda auditado en la misma transacción.
+- Crear o enlazar usuarios exige ADMIN con `migration.import.manage` y queda auditado en la misma transacción. Asignar roles de empresa al crear exige además `access.assignments.manage` (v1.5).
 - Personal que ya no trabaja: sus datos (nombre y correo) se tratan como datos personales de empleados; entran en el inventario de supresión.
 
 ## 5. Criterios de aceptación
@@ -148,13 +153,15 @@ Al promover un lote, con la equivalencia `USUARIO`:
 7. Un número de UISP que aparece en un lote pero no en la API se muestra como «sin datos» y se puede crear, enlazar o descartar.
 8. La clave de UISP no aparece en ninguna respuesta, log ni auditoría.
 9. Revertir un lote no borra usuarios.
+10. (v1.5) Crear con un rol de empresa deja su fila en `user_access_profiles` con auditoría; sin `access.assignments.manage` el selector no aparece y la API responde 403.
 
 ## 6. Pruebas
 
 - Unitarias: mapeo de la respuesta de la API, coincidencia por correo, reglas de creación por estado, atribución en la promoción y re-atribución que respeta cambios posteriores.
 - Integración contra Postgres (`DB_NAME=test`): conexión cifrada; traer con un servidor UISP falso (incluye un usuario inactivo y un número «sin datos»); crear y enlazar; promover con atribución; «Actualizar autores» idempotente.
 - Cliente HTTP: tiempo de espera, 401, certificado con huella distinta (rechazo).
-- Portal: lista de revisión, selección múltiple de rol, invitar, botón por lote.
+- Portal: lista de revisión, selección múltiple de rol, invitar, botón por lote; selector de roles de empresa con y sin permiso (v1.5).
+- (v1.5) Servicio y adaptador: 403 sin permiso, asignación tras el alta y fallo de la asignación que no deshace el alta. Integración: crear con un rol de empresa deja `user_access_profiles` y su auditoría.
 - E2E con el aprovisionador y un UISP falso: conectar, traer, crear, promover un ZIP sintético y ver los autores en la ficha.
 
 ## 7. Riesgos

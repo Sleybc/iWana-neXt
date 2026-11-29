@@ -39,6 +39,18 @@ export interface UispFixtureOptions {
    * adjuntos §2.3). Se referencian desde `ticketActivity[].comment.attachments[]`.
    */
   ticketFiles?: Record<string, Buffer>;
+  /** Facturas extra al final de `invoices.json` (spec 2026-11-28 §13: impuesto, descuento, proforma). */
+  extraInvoices?: Array<Record<string, unknown>>;
+  /** Pagos extra al final de `payments.json` (coberturas con nota crédito o reembolso). */
+  extraPayments?: Array<Record<string, unknown>>;
+  /** Contenido de `refunds.json` (por defecto, vacío). Su forma real no está confirmada. */
+  refunds?: unknown;
+  /** `note` del cliente (spec ola C); ausente por defecto: el cliente no trae la clave. */
+  note?: string;
+  /** Atributos adicionales de UISP, después de «Cédula» y «Estrato» (spec ola C). */
+  extraAttributes?: Array<{ key: string; name: string; value: unknown }>;
+  /** `isBilling` del contacto principal; por defecto `true` (comportamiento histórico). */
+  primaryIsBilling?: boolean;
 }
 
 /** Id de UISP del primer ticket del fixture (su carpeta de adjuntos es `tickets/<id>/`). */
@@ -177,6 +189,15 @@ export function syntheticUispClient(options: UispFixtureOptions = {}): Record<st
       clientZoneVisible: false,
     });
   }
+  (options.extraAttributes ?? []).forEach((attribute, index) => {
+    attributes.push({
+      id: 100 + index,
+      clientId,
+      customAttributeId: 100 + index,
+      ...attribute,
+      clientZoneVisible: false,
+    });
+  });
   return {
     id: clientId,
     userIdent: `SINT-${clientId}`,
@@ -194,6 +215,7 @@ export function syntheticUispClient(options: UispFixtureOptions = {}): Record<st
     addressGpsLat: options.lat === undefined ? 4.6 : options.lat,
     addressGpsLon: options.lon === undefined ? -74.08 : options.lon,
     registrationDate: '2022-01-10T00:00:00-0500',
+    ...(options.note !== undefined ? { note: options.note } : {}),
     contacts: [
       {
         id: 1,
@@ -201,7 +223,7 @@ export function syntheticUispClient(options: UispFixtureOptions = {}): Record<st
         email: 'titular@example.invalid',
         phone: '3000000000',
         name: null,
-        isBilling: true,
+        isBilling: options.primaryIsBilling ?? true,
         isContact: true,
         types: [{ id: 1, name: 'Billing' }],
       },
@@ -280,13 +302,13 @@ export async function buildSyntheticUispZip(options: UispFixtureOptions = {}): P
         ? []
         : [{ id: n, paymentId: clientId * 1000 + n, invoiceId: clientId * 100 + n, amount: 80 }],
   }));
-  put('invoices.json', json(invoices));
+  put('invoices.json', json([...invoices, ...(options.extraInvoices ?? [])]));
   put(`invoices/${clientId * 100 + 1}.pdf`, Buffer.from('%PDF-1.4\n% sintético 1\n'));
   put(`invoices/${clientId * 100 + 2}.pdf`, Buffer.from('%PDF-1.4\n% sintético 2\n'));
   put(
     'payments.json',
-    json(
-      [1, 2].map((n) => ({
+    json([
+      ...[1, 2].map((n) => ({
         id: clientId * 1000 + n,
         clientId,
         methodId: options.methodId ?? SYNTHETIC_METHOD_ID,
@@ -297,7 +319,8 @@ export async function buildSyntheticUispZip(options: UispFixtureOptions = {}): P
         paymentCovers: [{ invoiceId: clientId * 100 + n, amount: 80 }],
         ...(options.paymentUserIds ? { userId: options.paymentUserIds[n - 1] ?? null } : {}),
       })),
-    ),
+      ...(options.extraPayments ?? []),
+    ]),
   );
   put(
     'tickets.json',
@@ -336,7 +359,7 @@ export async function buildSyntheticUispZip(options: UispFixtureOptions = {}): P
   put('documents/contrato-firmado.pdf', Buffer.from('%PDF-1.4\n% documento sintético\n'));
   put('documents/foto-fachada.jpg', Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]));
   put('quotes.json', '[]');
-  put('refunds.json', '[]');
+  put('refunds.json', json(options.refunds ?? []));
   put('payment_plans.json', '[]');
   put('jobs.json', '[]');
   return zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });

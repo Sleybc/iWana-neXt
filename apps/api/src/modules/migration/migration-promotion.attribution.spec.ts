@@ -27,6 +27,18 @@ const ticketRaw = {
     { userId: 404, public: true, comment: { body: 'Sin enlazar' } },
   ],
 };
+/** Sin `userId` en la actividad: comentario del cliente (D-B1); con `statusChange`: historial. */
+const historyRaw = {
+  public: true,
+  activity: [
+    { public: true, comment: { body: 'Hola' }, createdAt: '2023-03-01T00:00:00Z' },
+    { userId: 7, statusChange: { status: 3 }, createdAt: '2023-03-02T00:00:00Z' },
+  ],
+};
+const customerOnlyRaw = {
+  public: true,
+  activity: [{ public: true, comment: { body: 'Hola' }, createdAt: '2023-03-01T00:00:00Z' }],
+};
 const paymentRaw = { userId: 8, methodId: 'm-1', amount: 80, createdDate: '2023-01-10' };
 
 /** Usuarios de UISP: 7 → Ana, 8 → Luis, 9 → usuario borrado; 404 sin equivalencia. */
@@ -88,6 +100,7 @@ function build(
       ),
   };
   const billing = {
+    findDocuments: jest.fn().mockResolvedValue(new Map()),
     findPayments: jest.fn().mockResolvedValue(new Map()),
     createImportedPayment: jest.fn().mockResolvedValue('payment-1'),
     allocateImported: jest.fn(),
@@ -104,6 +117,7 @@ function build(
       tickets: 1,
       comments: 1,
       respected: 2,
+      events: 3,
       changes: [
         { entity: 'TICKET', id: 'ticket-1', field: 'assigned_user_id', from: null, to: LUIS },
         {
@@ -238,6 +252,53 @@ describe('MigrationPromotionService — atribución por equivalencia USUARIO', (
     });
   });
 
+  it('la creación pasa history y el authorKind de cada comentario al puerto', async () => {
+    const { service, qr, support } = build();
+    const internals = service as unknown as Internals;
+    const mappings = await internals.loadMappings(tenant);
+    const resolve = await internals.userResolver(qr, TENANT, mappings);
+    const { payload_encrypted, ...rest } = staged('TICKET', historyRaw);
+    const group = {
+      subscriber: {
+        ...(() => {
+          const { payload_encrypted: p, ...r } = staged(
+            'SUSCRIPTOR',
+            {},
+            {
+              external_id: 'uisp:client:1',
+            },
+          );
+          return { ...r, payload: JSON.parse(p) };
+        })(),
+      },
+      rows: [{ ...rest, payload: JSON.parse(payload_encrypted) }],
+    };
+    await internals.promoteTitular(
+      qr,
+      tenant,
+      BATCH,
+      ACTOR,
+      group,
+      mappings,
+      new Map(),
+      [],
+      resolve,
+    );
+
+    const [, ticket] = support.createImportedTicket.mock.calls[0]!;
+    expect(ticket.comments).toEqual([
+      expect.objectContaining({ body: 'Hola', authorKind: 'CUSTOMER', authorUserId: null }),
+    ]);
+    expect(ticket.history).toEqual([
+      {
+        type: 'CLOSED',
+        occurredAt: '2023-03-02T00:00:00.000Z',
+        actorUserId: ANA,
+        payload: { from: null, to: 'CLOSED' },
+      },
+    ]);
+  });
+
   describe('refreshAuthors («Actualizar autores»)', () => {
     const scope = { tenantId: TENANT, schemaName: SCHEMA };
     const promoted = [
@@ -274,10 +335,16 @@ describe('MigrationPromotionService — atribución por equivalencia USUARIO', (
           assignedUserId: LUIS,
           createdByUserId: ANA,
           comments: [
-            { body: 'Abre', createdAt: '2023-03-01T00:00:00.000Z', authorUserId: ANA },
-            { body: 'Borrado', createdAt: null, authorUserId: null },
-            { body: 'Sin enlazar', createdAt: null, authorUserId: null },
+            {
+              body: 'Abre',
+              createdAt: '2023-03-01T00:00:00.000Z',
+              authorUserId: ANA,
+              authorKind: 'STAFF',
+            },
+            { body: 'Borrado', createdAt: null, authorUserId: null, authorKind: 'STAFF' },
+            { body: 'Sin enlazar', createdAt: null, authorUserId: null, authorKind: 'STAFF' },
           ],
+          history: [],
         },
       ]);
       // Solo pagos con registrador enlazado.
@@ -317,10 +384,46 @@ describe('MigrationPromotionService — atribución por equivalencia USUARIO', (
       expect(entry).toMatchObject({
         entityId: BATCH,
         userId: ACTOR,
-        newValue: { action: 'ACTUALIZAR_AUTORES', tickets: 1, pagos: 1, sinEnlazar: 2 },
+        newValue: {
+          action: 'ACTUALIZAR_AUTORES',
+          tickets: 1,
+          pagos: 1,
+          sinEnlazar: 2,
+          eventos: 3,
+        },
       });
       expect(JSON.stringify(entry)).not.toContain('Abre');
       expect(qr.commitTransaction).toHaveBeenCalled();
+    });
+
+    it('incluye un ticket que solo tiene historial o comentarios del cliente', async () => {
+      const { service, support } = build({
+        stagedRows: [
+          staged('TICKET', historyRaw, { status: 'PROMOVIDO', promoted_id: 'ticket-h' }),
+          staged('TICKET', customerOnlyRaw, { status: 'PROMOVIDO', promoted_id: 'ticket-c' }),
+          staged(
+            'TICKET',
+            { public: true, activity: [] },
+            { status: 'PROMOVIDO', promoted_id: 'ticket-v' },
+          ),
+        ],
+      });
+      await service.refreshAuthors(scope, BATCH, ACTOR);
+      const [, tickets] = support.refreshImportedAuthors.mock.calls[0]!;
+      expect(tickets.map((t: { ticketId: string }) => t.ticketId)).toEqual([
+        'ticket-h',
+        'ticket-c',
+      ]);
+      expect(tickets[0].history).toHaveLength(1);
+      expect(tickets[1].history).toEqual([]);
+      expect(tickets[1].comments).toEqual([
+        {
+          body: 'Hola',
+          createdAt: '2023-03-01T00:00:00.000Z',
+          authorUserId: null,
+          authorKind: 'CUSTOMER',
+        },
+      ]);
     });
 
     it('lote inexistente → 404', async () => {
@@ -344,5 +447,62 @@ describe('MigrationPromotionService — atribución por equivalencia USUARIO', (
       expect(support.refreshImportedAuthors).not.toHaveBeenCalled();
       expect(billing.refreshImportedPaymentAuthors).not.toHaveBeenCalled();
     });
+  });
+});
+
+/**
+ * Coberturas de un pago con nota crédito o reembolso (spec 2026-11-28 §13, CA-A4): nunca se
+ * aplican como pago a la factura, aunque la cobertura traiga `invoiceId`.
+ */
+describe('MigrationPromotionService — coberturas con nota crédito o reembolso', () => {
+  const tenant = { tenantId: TENANT, schemaName: SCHEMA, tenantSlug: 'prueba' };
+
+  async function promoteWithCovers(paymentCovers: Array<Record<string, unknown>>) {
+    const { service, qr, billing } = build();
+    // La factura ya existe en iWana: la cobertura sí encuentra documento al que aplicarse.
+    billing.findDocuments.mockResolvedValue(new Map([['uisp:documento_cobro:1', 'document-1']]));
+    const internals = service as unknown as Internals;
+    const mappings = await internals.loadMappings(tenant);
+    const parse = (row: ReturnType<typeof staged>) => {
+      const { payload_encrypted, ...rest } = row;
+      return { ...rest, payload: JSON.parse(payload_encrypted) };
+    };
+    const group = {
+      subscriber: parse(staged('SUSCRIPTOR', {}, { external_id: 'uisp:client:1' })),
+      rows: [
+        parse(staged('DOCUMENTO_COBRO', { id: 1, total: 80 })),
+        parse(staged('PAGO', { ...paymentRaw, paymentCovers })),
+      ],
+    };
+    await internals.promoteTitular(
+      qr,
+      tenant,
+      BATCH,
+      ACTOR,
+      group,
+      mappings,
+      new Map(),
+      [],
+      () => null,
+    );
+    return billing;
+  }
+
+  it('una cobertura normal sí aplica el pago a la factura (control)', async () => {
+    const billing = await promoteWithCovers([{ invoiceId: 1, amount: 80 }]);
+    expect(billing.allocateImported).toHaveBeenCalledTimes(1);
+    expect(billing.allocateImported).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ paymentId: 'payment-1', documentId: 'document-1', amount: 80 }),
+    );
+  });
+
+  it('con creditNoteId o refundId junto a invoiceId no llama a allocateImported', async () => {
+    const billing = await promoteWithCovers([
+      { invoiceId: 1, creditNoteId: 9, amount: 10 },
+      { invoiceId: 1, refundId: 4, amount: 5 },
+    ]);
+    expect(billing.createImportedPayment).toHaveBeenCalledTimes(1);
+    expect(billing.allocateImported).not.toHaveBeenCalled();
   });
 });

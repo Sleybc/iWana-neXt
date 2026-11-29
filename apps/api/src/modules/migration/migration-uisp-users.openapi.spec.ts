@@ -14,6 +14,7 @@ import {
   MIGRATION_UISP_USER_OPENAPI,
   MIGRATION_UISP_USERS_RESOLVE_ERROR_DESCRIPTIONS,
   MIGRATION_UISP_USERS_RESOLVE_OPENAPI,
+  MIGRATION_UISP_USERS_RESOLVE_RESULT_OPENAPI,
 } from './migration-uisp-users.openapi';
 
 type Schema = {
@@ -83,5 +84,32 @@ describe('OpenAPI de usuarios de UISP (correcciones de revisión)', () => {
     expect(MIGRATION_UISP_USERS_RESOLVE_ERROR_DESCRIPTIONS.unprocessable).toMatch(
       /details\.reason = USUARIO_NO_VALIDO/u,
     );
+  });
+
+  it('documenta accessProfileIds (solo CREAR, máx. 20, únicos), el 403 y el conteo sin asignar', () => {
+    const profiles = prop(MIGRATION_UISP_USERS_RESOLVE_OPENAPI, 'items', '[]', 'accessProfileIds');
+    expect(profiles).toMatchObject({
+      type: 'array',
+      maxItems: 20,
+      uniqueItems: true,
+      items: { type: 'string', format: 'uuid' },
+    });
+    expect(profiles.description).toMatch(/CREAR/u);
+    expect(profiles.description).toMatch(/access\.assignments\.manage/u);
+    expect(profiles.description).toMatch(/403/u);
+    expect(prop(MIGRATION_UISP_USERS_RESOLVE_OPENAPI, 'items', '[]').required).toEqual([
+      'id',
+      'action',
+    ]);
+    expect(MIGRATION_UISP_USERS_RESOLVE_ERROR_DESCRIPTIONS.forbidden).toMatch(
+      /access\.assignments\.manage/u,
+    );
+    expect(MIGRATION_UISP_USERS_RESOLVE_RESULT_OPENAPI.required).toEqual([
+      'data',
+      'companyRolesNotAssigned',
+    ]);
+    expect(
+      prop(MIGRATION_UISP_USERS_RESOLVE_RESULT_OPENAPI, 'companyRolesNotAssigned'),
+    ).toMatchObject({ type: 'integer', minimum: 0 });
   });
 });

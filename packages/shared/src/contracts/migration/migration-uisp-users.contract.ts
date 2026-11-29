@@ -164,6 +164,18 @@ export const MigrationUispUserResolveItemSchema = z
      * sin coincidencia por correo. Sin él, ENLAZAR usa la coincidencia por correo.
      */
     targetUserId: z.string().uuid().optional(),
+    /**
+     * Solo con CREAR (spec v1.5 §2.3): roles de empresa (perfiles de acceso) que se asignan al
+     * usuario creado. Misma regla que el alta por archivo. Exige ADMIN con
+     * `access.assignments.manage`; si no, la API responde 403.
+     */
+    accessProfileIds: z
+      .array(z.string().uuid('Rol de empresa inválido'))
+      .max(20, 'Máximo 20 roles de empresa por usuario')
+      .refine((ids) => new Set(ids).size === ids.length, {
+        message: 'Roles de empresa repetidos',
+      })
+      .optional(),
   })
   .strict()
   .superRefine((item, ctx) => {
@@ -180,7 +192,12 @@ export const MigrationUispUserResolveItemSchema = z
       }
       return;
     }
-    for (const field of ['role', 'displayName', 'isOperationalResource'] as const) {
+    for (const field of [
+      'role',
+      'displayName',
+      'isOperationalResource',
+      'accessProfileIds',
+    ] as const) {
       if (item[field] !== undefined) {
         ctx.addIssue({ code: 'custom', path: [field], message: 'Solo se admite al crear.' });
       }
@@ -198,6 +215,16 @@ export const MigrationUispUsersResolveSchema = z
   })
   .strict();
 export type MigrationUispUsersResolve = z.infer<typeof MigrationUispUsersResolveSchema>;
+
+/**
+ * Respuesta de resolver (spec v1.5 §2.3). `companyRolesNotAssigned`: usuarios que quedaron
+ * creados pero sin sus roles de empresa (la asignación falló tras confirmar el alta). Solo un
+ * conteo, sin PII.
+ */
+export interface MigrationUispUsersResolveResult {
+  data: MigrationUispUser[];
+  companyRolesNotAssigned: number;
+}
 
 const rowIdsSchema = z
   .array(z.string().uuid())

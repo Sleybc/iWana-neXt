@@ -3310,6 +3310,12 @@ export const TEXT_ERASURE_MANIFEST: readonly TextErasureManifestEntry[] = [
     d: 'CrmTitularErasureParticipant (encrypted-marker; MOD05 D3, nota manual del suscriptor)',
   },
   {
+    t: 'subscriber_note',
+    c: 'external_id',
+    k: 'EXCLUIDA',
+    d: 'CODIGO: referencia de origen uisp:client_note:<id> (ADR-110 D3; migracion 221, Ola C); valor técnico generado por el importador, sin nombres ni texto de la nota; el texto libre vive en body_encrypted (CUBIERTA)',
+  },
+  {
     t: 'subscriber_tax_assignments',
     c: 'rate_source',
     k: 'EXCLUIDA',
@@ -3718,6 +3724,12 @@ export const TEXT_ERASURE_MANIFEST: readonly TextErasureManifestEntry[] = [
   },
   { t: 'technician_availability', c: 'reason', k: 'EXCLUIDA', d: 'OPERADOR: personal del ISP' },
   { t: 'technician_availability', c: 'type', k: 'EXCLUIDA', d: 'OPERADOR: personal del ISP' },
+  {
+    t: 'ticket_comments',
+    c: 'author_kind',
+    k: 'EXCLUIDA',
+    d: 'CODIGO: dominio cerrado STAFF|CUSTOMER con CHECK (migración 220, ola B; spec 2026-11-28 ola B D-B1); sin texto libre ni PII',
+  },
   {
     t: 'ticket_comments',
     c: 'body',

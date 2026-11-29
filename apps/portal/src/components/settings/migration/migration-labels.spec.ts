@@ -125,6 +125,22 @@ describe('vocabulario de importaciones', () => {
     expect(migrationErrorMessage(new ApiError(400, code, 'x'), 'RESPALDO')).not.toBe('RESPALDO');
   });
 
+  it('las observaciones de facturación de UISP avisan que hace falta la importación completa', () => {
+    const codes = [
+      'FACTURA_CON_IMPUESTO',
+      'FACTURA_CON_DESCUENTO',
+      'COBERTURA_NOTA_CREDITO',
+      'REEMBOLSO_SIN_IMPORTAR',
+      'FACTURA_PROFORMA',
+    ] as const;
+    for (const code of codes) {
+      expect(MIGRATION_OBSERVATION_LABELS[code]).toContain('importación completa de facturación');
+    }
+    expect(MIGRATION_OBSERVATION_LABELS.FACTURA_CON_IMPUESTO).toBe(
+      'Facturas con impuesto (este lote necesita la importación completa de facturación)',
+    );
+  });
+
   it('usuarios de UISP: tipo, observación y errores con vocabulario sin tecnicismos', () => {
     expect(MIGRATION_MAPPING_KIND_LABELS.USUARIO).toBe('Usuario');
     expect(MIGRATION_OBSERVATION_LABELS.USUARIO_UISP_SIN_ENLAZAR).toBe(

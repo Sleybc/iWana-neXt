@@ -82,7 +82,11 @@ export abstract class IPartyWritePort {
    */
   abstract addContactsIfAbsent(
     partyId: string,
-    contacts: Array<{ type: PartyContactType; value: string }>,
+    contacts: Array<{
+      type: PartyContactType;
+      value: string;
+      metadata?: Record<string, unknown> | null;
+    }>,
     ctx: PartyWriteContext,
   ): Promise<string[]>;
 

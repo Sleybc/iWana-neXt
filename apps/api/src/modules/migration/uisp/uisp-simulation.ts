@@ -13,7 +13,14 @@ import {
   type MigrationRejectionReason,
 } from '@iwana/shared';
 import type { ParseUispResult, ParsedUispPackage, UispClient } from './uisp-parser';
-import { civilDate } from './uisp-promotion-mapping';
+import {
+  amount,
+  civilDate,
+  DOCUMENT_KEY,
+  importedClientNote,
+  SAFE_ID,
+  STRATUM_KEY,
+} from './uisp-promotion-mapping';
 import { titularPersonFields } from './uisp-titular-required';
 
 /**
@@ -98,10 +105,7 @@ export interface TitularFacts {
   stratum: number | null;
 }
 
-const SAFE_ID = /^[A-Za-z0-9._-]{1,64}$/u;
 const COLOMBIA_BOUNDS = { minLat: -4.3, maxLat: 13.6, minLon: -82.0, maxLon: -66.8 };
-const DOCUMENT_KEY = /c[eé]dula|documento|identificaci[oó]n|^nit$|\bnit\b/iu;
-const STRATUM_KEY = /estrato/iu;
 
 export function externalIdOf(entity: MigrationEntity, id: string): string {
   return `uisp:${MIGRATION_EXTERNAL_ID_PREFIX[entity]}:${id}`;
@@ -198,6 +202,42 @@ export function collectTitularKeys(results: ParseUispResult[]): {
     if (facts.documentNumber) documents.add(facts.documentNumber);
   }
   return { documents: [...documents], externalIds: [...externalIds] };
+}
+
+const positive = (value: unknown): boolean => (amount(value) ?? 0) > 0;
+const present = (value: unknown): boolean => value !== null && value !== undefined;
+
+/**
+ * Impuesto y descuento de una factura (spec 2026-11-28 §13): una observación por factura, sin
+ * cambiar su estado. Los montos pueden venir como número o texto.
+ */
+function observeInvoiceBilling(acc: SimulationAccumulator, record: Record<string, unknown>): void {
+  if (positive(record['totalTaxAmount'])) acc.observe('FACTURA_CON_IMPUESTO');
+  const items = Array.isArray(record['items']) ? (record['items'] as unknown[]) : [];
+  const lineDiscount = items.some(
+    (item) =>
+      typeof item === 'object' &&
+      item !== null &&
+      positive((item as Record<string, unknown>)['discountTotal']),
+  );
+  if (positive(record['totalDiscount']) || lineDiscount) acc.observe('FACTURA_CON_DESCUENTO');
+}
+
+/**
+ * Coberturas de un pago con nota crédito o reembolso: una observación por cobertura. Solo se
+ * cuentan las de `payments[].paymentCovers`; la misma cobertura aparece también en
+ * `invoices[].paymentCovers` y contarla ahí la duplicaría.
+ */
+function observePaymentCovers(acc: SimulationAccumulator, record: Record<string, unknown>): void {
+  const covers = Array.isArray(record['paymentCovers'])
+    ? (record['paymentCovers'] as unknown[])
+    : [];
+  for (const cover of covers) {
+    if (typeof cover !== 'object' || cover === null) continue;
+    const { creditNoteId, refundId } = cover as Record<string, unknown>;
+    if (present(creditNoteId)) acc.observe('COBERTURA_NOTA_CREDITO');
+    if (present(refundId)) acc.observe('REEMBOLSO_SIN_IMPORTAR');
+  }
 }
 
 class SimulationAccumulator {
@@ -377,16 +417,18 @@ function simulatePackage(
     complementSubscriberId = resolution.complementSubscriberId;
     if (resolution.pendingCandidate) {
       // Resumen para el diálogo de confirmación (spec 2026-11-15 §2.7): conteos sin PII.
+      // Las proformas se omiten de la importación (spec 2026-11-28 §13): tampoco se cuentan aquí.
+      const importable = pkg.invoices.filter(({ record }) => record?.['proforma'] !== true);
       const ownFrom = ctx.firstOwnIssueDates?.get(resolution.pendingCandidate) ?? null;
       const cruces = ownFrom
-        ? pkg.invoices.filter(({ record }) => {
+        ? importable.filter(({ record }) => {
             const issued = record ? civilDate(record.createdDate) : null;
             return issued !== null && issued >= ownFrom;
           }).length
         : 0;
       acc.pendingValue('TITULAR', clientId, null, resolution.pendingCandidate, {
         servicios: pkg.services.length,
-        facturas: pkg.invoices.length,
+        facturas: importable.length,
         pagos: pkg.payments.length,
         tickets: pkg.tickets.length,
         cruces,
@@ -423,6 +465,10 @@ function simulatePackage(
       acc.pendingValue('ETIQUETA', tagId, tag.name ?? null);
       titularReason ??= 'ETIQUETA_SIN_EQUIVALENCIA';
     }
+  }
+  // Ola C: la nota importada se recorta al tope de una nota interna; solo cuenta si el titular entra.
+  if (!alreadyImported && titularReason === null && importedClientNote(pkg.client)?.truncated) {
+    acc.observe('NOTA_UISP_RECORTADA');
   }
   acc.add('SUSCRIPTOR', clientExternalId, titularReason, {
     source,
@@ -488,6 +534,13 @@ function simulatePackage(
     ? (ctx.firstOwnIssueDates?.get(complementSubscriberId) ?? null)
     : null;
   for (const { record, index, pdfPath } of pkg.invoices) {
+    // Proforma: no es cartera ni un dato inválido. Se cuenta y se omite (spec 2026-11-28 §13):
+    // sin intermedia, sin `leidos` y sin rechazo; tampoco se observan sus impuestos ni descuentos.
+    if (record && record['proforma'] === true) {
+      acc.observe('FACTURA_PROFORMA');
+      continue;
+    }
+    if (record) observeInvoiceBilling(acc, record);
     const id = safeId(record?.id) ?? `sin-id-${fileIndex}-${index}`;
     const invalid = !record || !safeId(record.id) || !belongs(record.clientId);
     if (record && !pdfPath) acc.observe('FACTURA_SIN_PDF');
@@ -507,8 +560,12 @@ function simulatePackage(
     );
   }
 
+  // ── Reembolsos: `refunds.json` solo se cuenta; su forma no está confirmada ──
+  if (pkg.refundsCount > 0) acc.observe('REEMBOLSO_SIN_IMPORTAR', pkg.refundsCount);
+
   // ── Pagos ──
   for (const { record, index } of pkg.payments) {
+    if (record) observePaymentCovers(acc, record);
     const id = safeId(record?.id) ?? `sin-id-${fileIndex}-${index}`;
     let reason: MigrationRejectionReason | null = null;
     if (!record || !safeId(record.id) || !belongs(record.clientId)) reason = 'DATOS_INVALIDOS';

@@ -96,6 +96,26 @@ export abstract class MigrationUserProvisioningPort {
     fixes: MigrationImportedUserNameFix[],
   ): Promise<string[]>;
 
+  /**
+   * ¿Puede el actor asignar roles de empresa al crear? Solo un `ADMIN` con
+   * `access.assignments.manage` efectivo (el mismo criterio de la importación por archivo; spec
+   * «usuarios por archivo» §3.2). El rol llega del JWT verificado: así no hay consulta de más.
+   */
+  abstract canAssignCompanyRoles(actor: { id: string; role: string }): Promise<boolean>;
+
+  /**
+   * Asigna roles de empresa a un usuario ya confirmado, en nombre del actor (con las
+   * validaciones y la auditoría de Control de Acceso). Corre en su propia transacción, así que
+   * el llamador lo invoca solo tras el COMMIT. Nunca lanza: devuelve `false` si no se pudo y el
+   * alta sigue en pie. Un reintento no duplica (reemplaza el conjunto).
+   */
+  abstract assignCompanyRoles(input: {
+    userId: string;
+    profileIds: string[];
+    actorId: string;
+    ipAddress?: string;
+  }): Promise<boolean>;
+
   /** Tras el COMMIT: refresca el índice de búsqueda de los usuarios creados. Nunca lanza. */
   abstract publishCreatedUsers(tenantId: string, userIds: string[]): void;
 }

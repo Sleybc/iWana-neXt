@@ -68,13 +68,28 @@ export interface ComplementFilled {
   original?: string | null;
 }
 
+/** Nota interna importada del suscriptor (spec ola C §13.4). Sin PII en `externalId`. */
+export interface ImportedSubscriberNote {
+  externalId: string;
+  body: string;
+}
+
+/** Correo o teléfono secundario de UISP; `receivesBillingNotices` solo viaja cuando es `true`. */
+export interface ImportedAdditionalContact {
+  type: 'EMAIL' | 'PHONE';
+  value: string;
+  receivesBillingNotices?: boolean;
+}
+
 export interface ComplementSubscriberInput {
   subscriberId: string;
   email: string | null;
   phone: string | null;
   altContactName: string | null;
   altContactPhone: string | null;
-  additionalContacts: Array<{ type: 'EMAIL' | 'PHONE'; value: string }>;
+  additionalContacts: ImportedAdditionalContact[];
+  /** Nota importada: se agrega solo si no existe ya una con el mismo `externalId`. */
+  importedNote?: ImportedSubscriberNote | null;
   address: string | null;
   city: string | null;
   latitude: number | null;
@@ -117,7 +132,11 @@ export interface ImportedSubscriberInput {
   altContactName?: string | null;
   altContactPhone?: string | null;
   /** Correos y teléfonos de los demás contactos de UISP: `party_contact` no principal (D-CONT). */
-  additionalContacts?: Array<{ type: 'EMAIL' | 'PHONE'; value: string }>;
+  additionalContacts?: ImportedAdditionalContact[];
+  /** El correo y el teléfono principales reciben avisos de facturación (`isBilling` en UISP). */
+  primaryReceivesBillingNotices?: boolean;
+  /** Nota interna cifrada con la nota y los atributos de UISP; se crea tras el suscriptor. */
+  importedNote?: ImportedSubscriberNote | null;
   address: string | null;
   city: string | null;
   latitude: number | null;
@@ -323,7 +342,8 @@ export interface ImportedAuthorChange {
     | 'uploaded_by_user_id'
     | 'created_by';
   from: string | null;
-  to: string;
+  /** `null`: el comentario pasó a ser del cliente (`author_kind = 'CUSTOMER'`, sin usuario). */
+  to: string | null;
 }
 
 /**
@@ -428,6 +448,17 @@ export interface ImportedTicketComment {
   createdAt: string | null;
   /** Autor por la equivalencia `USUARIO` (spec «usuarios» §2.6); `null`/ausente: quien importa. */
   authorUserId?: string | null;
+  /** `CUSTOMER`: escrito por el cliente (D-B1), sin usuario. */
+  authorKind?: 'STAFF' | 'CUSTOMER';
+}
+
+/** Evento histórico importado (spec ola B §3.1): SQL directo, sin notificar. */
+export interface ImportedTicketEvent {
+  type: 'STATUS_CHANGED' | 'CLOSED' | 'ASSIGNED' | 'REASSIGNED';
+  occurredAt: string;
+  /** Por la equivalencia `USUARIO`; `null`: automático, del cliente o sin equivalencia. */
+  actorUserId: string | null;
+  payload: Record<string, unknown>;
 }
 
 export interface ImportedTicketInput {
@@ -442,6 +473,8 @@ export interface ImportedTicketInput {
   assignedUserId?: string | null;
   /** Creador = autor del primer comentario si tiene equivalencia; `null`/ausente: quien importa. */
   createdByUserId?: string | null;
+  /** Historial de UISP como eventos de la línea de tiempo del ticket (spec ola B §3.1). */
+  history?: ImportedTicketEvent[];
 }
 
 export interface ImportedTicketCreated {
@@ -456,7 +489,14 @@ export interface ImportedTicketAuthors {
   assignedUserId: string | null;
   createdByUserId: string | null;
   /** Comentarios del ticket en UISP, en el orden en que se importaron. */
-  comments: Array<{ body: string; createdAt: string | null; authorUserId: string | null }>;
+  comments: Array<{
+    body: string;
+    createdAt: string | null;
+    authorUserId: string | null;
+    authorKind: 'STAFF' | 'CUSTOMER';
+  }>;
+  /** Historial esperado: reemplaza los eventos importados del ticket. */
+  history: ImportedTicketEvent[];
 }
 
 /** Filas cambiadas y respetadas (alguien las cambió después de importar). Solo conteos. */
@@ -464,6 +504,8 @@ export interface ImportedTicketAuthorsResult {
   tickets: number;
   comments: number;
   respected: number;
+  /** Eventos de historial reinsertados (no son «cambios» de autor: solo se cuentan). */
+  events: number;
   /** Columnas cambiadas, para la auditoría por fila (S-4). */
   changes: ImportedAuthorChange[];
 }
@@ -476,7 +518,8 @@ export abstract class MigrationSupportImportPort {
   ): Promise<Map<string, string>>;
 
   /**
-   * Crea el ticket y sus comentarios. `commentIds[i]` es el id del comentario creado para
+   * Crea el ticket, sus comentarios y su historial (`input.history`, eventos con
+   * `import_batch_id`). `commentIds[i]` es el id del comentario creado para
    * `input.comments[i]` o `null` si no se creó (cuerpo vacío): la promoción cuelga de él los
    * adjuntos importados (spec MOD09 adjuntos §2.3).
    */
@@ -497,13 +540,15 @@ export abstract class MigrationSupportImportPort {
   /**
    * Re-atribuye asignado, creador y autores de comentarios de tickets del lote
    * (`import_batch_id = ctx.batchId`) solo donde el valor sigue siendo el importado. Sin eventos
-   * ni notificaciones. Idempotente.
+   * ni notificaciones. Reconstruye los eventos importados del ticket (los de `import_batch_id`
+   * del lote) con `history`; los eventos sin lote no se tocan. Idempotente.
    */
   abstract refreshImportedAuthors(
     ctx: ImportedAuthorsRefreshContext,
     tickets: ImportedTicketAuthors[],
   ): Promise<ImportedTicketAuthorsResult>;
 
+  /** Borra los eventos importados del lote, luego sus comentarios y tickets. */
   abstract revertBatch(ctx: MigrationWriteContext): Promise<{ tickets: number }>;
 
   /**

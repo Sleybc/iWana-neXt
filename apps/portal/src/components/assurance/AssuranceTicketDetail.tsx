@@ -35,7 +35,11 @@ import {
   type TicketPartyRef,
   getInitials,
 } from '@iwana/shared';
-import { COMMENT_AUTHOR_TONES, buildCommentAuthorTones } from './comment-author-tone';
+import {
+  COMMENT_AUTHOR_TONES,
+  buildCommentAuthorTones,
+  commentAuthorToneKey,
+} from './comment-author-tone';
 import type {
   AssuranceCommentSubmission,
   AssuranceTicket,
@@ -76,7 +80,7 @@ import {
   formatAssuranceDateTime,
   formatAssuranceReference,
   getAssuranceAssigneeLabel,
-  getAssuranceAuthorDisplayName,
+  getAssuranceCommentAuthorName,
   getAssuranceFieldDecisionLabel,
   getAssuranceQueueLabel,
   getAssuranceRequesterTypeLabel,
@@ -414,7 +418,7 @@ export function AssuranceTicketDetail({
       buildCommentAuthorTones(
         [...comments]
           .sort((left, right) => left.createdAt.localeCompare(right.createdAt))
-          .map((comment) => comment.authorUserId ?? ''),
+          .map(commentAuthorToneKey),
       ),
     [comments],
   );
@@ -655,7 +659,7 @@ export function AssuranceTicketDetail({
   const allItems: PortalTimelineItem[] = [
     ...comments.map((comment) => ({
       id: `comment-${comment.id}`,
-      title: `Comentario de ${getAssuranceAuthorDisplayName(usersById.get(comment.authorUserId))}`,
+      title: `Comentario de ${getAssuranceCommentAuthorName(comment, usersById)}`,
       at: comment.createdAt,
       meta: renderVisibilityBadge(comment),
       detail: renderCommentBody(comment),
@@ -1466,10 +1470,8 @@ export function AssuranceTicketDetail({
                       );
                     }
                     const { comment } = entry;
-                    const authorName = getAssuranceAuthorDisplayName(
-                      usersById.get(comment.authorUserId),
-                    );
-                    const toneIndex = authorTones.get(comment.authorUserId ?? '') ?? 0;
+                    const authorName = getAssuranceCommentAuthorName(comment, usersById);
+                    const toneIndex = authorTones.get(commentAuthorToneKey(comment)) ?? 0;
                     const tone = COMMENT_AUTHOR_TONES[toneIndex] ?? COMMENT_AUTHOR_TONES[0]!;
                     return (
                       <article

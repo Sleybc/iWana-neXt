@@ -1,3 +1,4 @@
+import { SUBSCRIBER_NOTE_BODY_MAX_LENGTH } from '@iwana/shared';
 import type {
   ImportedBillingLine,
   ImportedContractInput,
@@ -71,14 +72,22 @@ export interface UispSubscriberContacts {
   phone: string | null;
   altContactName: string | null;
   altContactPhone: string | null;
-  additionalContacts: Array<{ type: 'EMAIL' | 'PHONE'; value: string }>;
+  /** El contacto principal está marcado en UISP para recibir avisos de facturación. */
+  primaryReceivesBillingNotices: boolean;
+  /** `receivesBillingNotices` solo aparece cuando es `true`. */
+  additionalContacts: Array<{
+    type: 'EMAIL' | 'PHONE';
+    value: string;
+    receivesBillingNotices?: true;
+  }>;
 }
 
 /**
  * Contactos del cliente de UISP. El principal (`isContact` o el primero) da el correo y el
  * teléfono del titular; el primer secundario con teléfono, el contacto alternativo de la
  * ficha; y todos los correos y teléfonos secundarios distintos del principal viajan como
- * contactos no principales del party, para no perder ninguno.
+ * contactos no principales del party, para no perder ninguno. `isBilling` se traslada como
+ * aviso de facturación; ningún otro nombre de contacto sale de aquí (spec ola C D-C2).
  */
 export function subscriberContacts(raw: Raw): UispSubscriberContacts {
   const list = Array.isArray(raw?.['contacts'])
@@ -95,8 +104,9 @@ export function subscriberContacts(raw: Raw): UispSubscriberContacts {
     return value !== null && value !== phone;
   });
   const seen = new Set<string>([`EMAIL:${email?.toLowerCase()}`, `PHONE:${phone}`]);
-  const additionalContacts: UispSubscriberContacts['additionalContacts'] = [];
+  const entries = new Map<string, UispSubscriberContacts['additionalContacts'][number]>();
   for (const item of others) {
+    const billing = item['isBilling'] === true;
     const candidates: Array<['EMAIL' | 'PHONE', string | null]> = [
       ['EMAIL', capped(item['email'], 254)],
       ['PHONE', capped(item['phone'], 30)],
@@ -104,9 +114,13 @@ export function subscriberContacts(raw: Raw): UispSubscriberContacts {
     for (const [type, value] of candidates) {
       if (value === null) continue;
       const key = `${type}:${type === 'EMAIL' ? value.toLowerCase() : value}`;
-      if (seen.has(key)) continue;
+      if (seen.has(key)) {
+        const existing = entries.get(key);
+        if (existing && billing) existing.receivesBillingNotices = true;
+        continue;
+      }
       seen.add(key);
-      additionalContacts.push({ type, value });
+      entries.set(key, billing ? { type, value, receivesBillingNotices: true } : { type, value });
     }
   }
   return {
@@ -114,7 +128,81 @@ export function subscriberContacts(raw: Raw): UispSubscriberContacts {
     phone,
     altContactName: alternate ? capped(alternate['name'], 160) : null,
     altContactPhone: alternate ? capped(alternate['phone'], 30) : null,
-    additionalContacts,
+    primaryReceivesBillingNotices: principal?.['isBilling'] === true,
+    additionalContacts: [...entries.values()],
+  };
+}
+
+/** Primera línea de la nota interna que reúne la nota y los atributos importados de UISP. */
+export const UISP_IMPORTED_NOTE_HEADER = 'Importada de UISP';
+
+/** Forma segura de un id de UISP dentro de un `external_id`. */
+export const SAFE_ID = /^[A-Za-z0-9._-]{1,64}$/u;
+/** Atributo que la importación usa como documento del titular. */
+export const DOCUMENT_KEY = /c[eé]dula|documento|identificaci[oó]n|^nit$|\bnit\b/iu;
+/**
+ * Otros rótulos de documento de identidad que solo la nota excluye (la simulación no los toma
+ * como documento): palabra completa, para no atrapar «Acceso», «Recepción» ni «Cerca de».
+ */
+export const NOTE_EXTRA_DOCUMENT_LABEL =
+  /(?<![\p{L}\p{N}])(?:c\.?\s?c\.?|pasaporte|nuip|tarjeta de identidad|t\.?\s?i\.?|rut|c[eé]dula de extranjer[ií]a|ce)(?![\p{L}\p{N}])/iu;
+/** Atributo que la importación usa como estrato. */
+export const STRATUM_KEY = /estrato/iu;
+
+function attributeText(value: unknown): string | null {
+  if (typeof value === 'string') return text(value);
+  if (typeof value === 'number' && Number.isFinite(value)) return String(value);
+  if (typeof value === 'boolean') return String(value);
+  return null;
+}
+
+/**
+ * Nota interna importada del cliente: encabezado, la nota (`client.json` → `note`) y, tras una
+ * línea en blanco, cada atributo restante como «Nombre: valor» (spec ola C §13). Sin nota ni
+ * atributos útiles, o sin id del cliente, devuelve `null`. El cuerpo se corta al tope de una
+ * nota de suscriptor y `truncated` lo señala para la simulación.
+ */
+export function importedClientNote(
+  raw: Raw,
+): { externalId: string; body: string; truncated: boolean } | null {
+  const rawId = raw?.['id'];
+  const id = rawId === null || rawId === undefined ? null : String(rawId);
+  if (id === null || !SAFE_ID.test(id)) return null;
+  const note = text(raw?.['note']);
+  const attributes = Array.isArray(raw?.['attributes']) ? (raw['attributes'] as unknown[]) : [];
+  const lines: Array<{ name: string; value: string }> = [];
+  for (const attribute of attributes) {
+    if (!attribute || typeof attribute !== 'object') continue;
+    const item = attribute as Record<string, unknown>;
+    // Documento y estrato (misma prueba que la simulación) y otros rótulos de identidad: no se copian.
+    const label = `${typeof item['key'] === 'string' ? item['key'] : ''} ${
+      typeof item['name'] === 'string' ? item['name'] : ''
+    }`.trim();
+    if (
+      DOCUMENT_KEY.test(label) ||
+      STRATUM_KEY.test(label) ||
+      NOTE_EXTRA_DOCUMENT_LABEL.test(label)
+    ) {
+      continue;
+    }
+    const name = text(item['name']);
+    const value = attributeText(item['value']);
+    if (name === null || value === null) continue;
+    lines.push({ name, value });
+  }
+  if (note === null && lines.length === 0) return null;
+  lines.sort((a, b) => a.name.localeCompare(b.name, 'es'));
+  const parts = [UISP_IMPORTED_NOTE_HEADER];
+  if (note !== null) parts.push(note);
+  const head = parts.join('\n');
+  const attributeBlock = lines.map(({ name, value }) => `${name}: ${value}`).join('\n');
+  const full =
+    attributeBlock === '' ? head : `${head}${note !== null ? '\n\n' : '\n'}${attributeBlock}`;
+  const truncated = full.length > SUBSCRIBER_NOTE_BODY_MAX_LENGTH;
+  return {
+    externalId: `uisp:client_note:${id}`,
+    body: truncated ? full.slice(0, SUBSCRIBER_NOTE_BODY_MAX_LENGTH) : full,
+    truncated,
   };
 }
 
@@ -200,13 +288,21 @@ export function invoiceServiceId(raw: Raw): string | null {
   return null;
 }
 
-/** Coberturas de un pago: `invoiceId` → monto. Ignora notas crédito y montos inválidos. */
+/**
+ * Coberturas de un pago: `invoiceId` → monto. Ignora montos inválidos y toda cobertura con
+ * `creditNoteId` o `refundId` no nulos, aunque traiga `invoiceId`: esa cobertura aplica una
+ * nota crédito o un reembolso, no dinero del pago a la factura (spec 2026-11-28 §13, CA-A4).
+ */
 export function paymentCovers(raw: Raw): Array<{ invoiceId: string; amount: number }> {
   const covers = Array.isArray(raw?.['paymentCovers']) ? (raw['paymentCovers'] as Raw[]) : [];
   const result: Array<{ invoiceId: string; amount: number }> = [];
   for (const cover of covers) {
     const invoiceId = cover?.['invoiceId'];
     const value = amount(cover?.['amount']);
+    const creditNoteId = cover?.['creditNoteId'];
+    const refundId = cover?.['refundId'];
+    if (creditNoteId !== null && creditNoteId !== undefined) continue;
+    if (refundId !== null && refundId !== undefined) continue;
     if (invoiceId === null || invoiceId === undefined || value === null || value <= 0) continue;
     result.push({ invoiceId: String(invoiceId), amount: value });
   }
@@ -248,11 +344,87 @@ export function ticketCommentEntries(
         body: (body ?? '').slice(0, 10_000),
         internal: !(ticketPublic && entry?.['public'] === true),
         createdAt: instant(entry?.['createdAt']),
+        authorKind:
+          entry?.['userId'] === undefined || entry?.['userId'] === null ? 'CUSTOMER' : 'STAFF',
       },
       userId: entry?.['userId'],
       // `comment.attachments[]` sin validar (spec MOD09 adjuntos §2.3; lo lee la promoción).
       attachments: comment?.['attachments'],
     });
+  }
+  return result;
+}
+
+type TicketStatusValue = ImportedTicketInput['status'];
+
+/** Entrada de historial de `activity[]` con números de UISP sin resolver (spec ola B §3.1). */
+export type UispTicketHistoryEntry =
+  | {
+      kind: 'STATUS';
+      type: 'STATUS_CHANGED' | 'CLOSED';
+      occurredAt: string;
+      userId: unknown;
+      from: TicketStatusValue | null;
+      to: TicketStatusValue;
+    }
+  | {
+      kind: 'ASSIGNMENT';
+      type: 'ASSIGNED' | 'REASSIGNED';
+      occurredAt: string;
+      userId: unknown;
+      /** `undefined`: sin asignado conocido antes en `activity[]`. */
+      previousAssignee: unknown;
+      assignee: unknown;
+    };
+
+/**
+ * Cambios de estado y reasignaciones de `activity[]` en orden (spec ola B §3.1, supuestos U1–U5
+ * sin confirmar contra el ZIP real): campo ausente = entrada omitida, nunca inventada.
+ */
+export function ticketHistoryEntries(raw: Raw): UispTicketHistoryEntry[] {
+  const rawActivity = Array.isArray(raw?.['activity']) ? (raw['activity'] as Raw[]) : [];
+  // UISP no garantiza el orden de activity[]: `from` y previousAssignee dependen de la cronología (sort estable).
+  const activity = rawActivity
+    .flatMap((entry) => {
+      if (!entry || typeof entry !== 'object') return [];
+      const occurredAt = instant(entry['createdAt']);
+      return occurredAt ? [{ entry, occurredAt }] : [];
+    })
+    .sort((a, b) => Date.parse(a.occurredAt) - Date.parse(b.occurredAt));
+  const result: UispTicketHistoryEntry[] = [];
+  let lastStatus: TicketStatusValue | null = null;
+  let lastAssignee: unknown = undefined;
+  for (const { entry, occurredAt } of activity) {
+    const change = entry['statusChange'] as Raw;
+    const code = change?.['status'];
+    if (typeof code === 'number' || (typeof code === 'string' && /^\d+$/.test(code))) {
+      const to = ticketStatus(code);
+      if (to !== lastStatus) {
+        result.push({
+          kind: 'STATUS',
+          type: to === 'CLOSED' ? 'CLOSED' : 'STATUS_CHANGED',
+          occurredAt,
+          userId: entry['userId'],
+          from: lastStatus,
+          to,
+        });
+      }
+      lastStatus = to;
+    }
+    const assignment = entry['assignment'] as Raw;
+    if (assignment && typeof assignment === 'object' && 'assignedUserId' in assignment) {
+      const assignee = assignment['assignedUserId'] ?? null;
+      const known = lastAssignee !== undefined && lastAssignee !== null;
+      result.push({
+        kind: 'ASSIGNMENT',
+        type: known ? 'REASSIGNED' : 'ASSIGNED',
+        occurredAt,
+        userId: entry['userId'],
+        previousAssignee: lastAssignee,
+        assignee,
+      });
+      lastAssignee = assignee;
+    }
   }
   return result;
 }

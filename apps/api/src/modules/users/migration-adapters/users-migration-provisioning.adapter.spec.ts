@@ -1,6 +1,19 @@
-import { ConflictException, Logger, UnprocessableEntityException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  InternalServerErrorException,
+  Logger,
+  NotFoundException,
+  UnprocessableEntityException,
+} from '@nestjs/common';
 import * as bcrypt from 'bcryptjs';
-import { AuditAction, UserRole, UserStatus, type MigrationImportableUserRole } from '@iwana/shared';
+import {
+  AccessPermissionKey,
+  AuditAction,
+  UserRole,
+  UserStatus,
+  type MigrationImportableUserRole,
+} from '@iwana/shared';
 import { hashEmail } from '../../../common/crypto/hash-email.util';
 import { hashOpaqueToken } from '../../../common/crypto/hash-opaque-token.util';
 import {
@@ -24,6 +37,8 @@ describe('UsersMigrationProvisioningAdapter', () => {
   const mailer = { sendMail: jest.fn().mockResolvedValue(undefined) };
   const config = { get: jest.fn((_key: string, fallback?: string) => fallback) };
   const search = { enqueueUserUpsert: jest.fn().mockResolvedValue(undefined) };
+  const effectivePermissions = { getEffectivePermissionsForUser: jest.fn() };
+  const accessControl = { replaceUserProfiles: jest.fn() };
   /** Correos (o sus HMAC) que ya tiene algún usuario del schema. */
   let taken: Set<string>;
   let saved: Array<Record<string, unknown>>;
@@ -64,6 +79,8 @@ describe('UsersMigrationProvisioningAdapter', () => {
     mailer as never,
     config as never,
     search as never,
+    effectivePermissions as never,
+    accessControl as never,
   );
 
   const input = (overrides: Partial<Parameters<typeof adapter.createImportedUser>[1]> = {}) => ({
@@ -490,5 +507,112 @@ describe('UsersMigrationProvisioningAdapter', () => {
     const long = splitImportedDisplayName(`${'a'.repeat(120)} ${'b'.repeat(120)}`);
     expect(long.firstName).toHaveLength(100);
     expect(long.lastName).toHaveLength(100);
+  });
+
+  describe('roles de empresa (spec UISP usuarios v1.5 §2.3)', () => {
+    const PROFILE = '69200000-0000-4000-8000-0000000000d1';
+    const USER = '69200000-0000-4000-8000-0000000000e1';
+
+    describe('canAssignCompanyRoles', () => {
+      it('es true solo si el actor es ADMIN y tiene access.assignments.manage', async () => {
+        effectivePermissions.getEffectivePermissionsForUser.mockResolvedValue([
+          AccessPermissionKey.ACCESS_ASSIGNMENTS_MANAGE,
+        ]);
+
+        await expect(
+          adapter.canAssignCompanyRoles({ id: ACTOR, role: UserRole.ADMIN }),
+        ).resolves.toBe(true);
+        expect(effectivePermissions.getEffectivePermissionsForUser).toHaveBeenCalledWith(ACTOR);
+      });
+
+      it('es false si el actor es ADMIN sin el permiso', async () => {
+        effectivePermissions.getEffectivePermissionsForUser.mockResolvedValue([
+          AccessPermissionKey.ACCESS_PROFILES_READ,
+        ]);
+
+        await expect(
+          adapter.canAssignCompanyRoles({ id: ACTOR, role: UserRole.ADMIN }),
+        ).resolves.toBe(false);
+      });
+
+      it('es false si no es ADMIN, aunque tenga el permiso, y ni consulta permisos', async () => {
+        effectivePermissions.getEffectivePermissionsForUser.mockResolvedValue([
+          AccessPermissionKey.ACCESS_ASSIGNMENTS_MANAGE,
+        ]);
+
+        await expect(
+          adapter.canAssignCompanyRoles({ id: ACTOR, role: UserRole.TECHNICIAN }),
+        ).resolves.toBe(false);
+        expect(effectivePermissions.getEffectivePermissionsForUser).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('assignCompanyRoles', () => {
+      let warnSpy: jest.SpyInstance<void, [message: unknown, ...optionalParams: unknown[]]>;
+      const call = () =>
+        adapter.assignCompanyRoles({
+          userId: USER,
+          profileIds: [PROFILE],
+          actorId: ACTOR,
+          ipAddress: '10.0.0.7',
+        });
+
+      beforeEach(() => {
+        warnSpy = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      });
+
+      it('reemplaza los roles en nombre del actor y devuelve true', async () => {
+        accessControl.replaceUserProfiles.mockResolvedValue({
+          userId: USER,
+          role: UserRole.TECHNICIAN,
+          profileIds: [PROFILE],
+        });
+
+        await expect(call()).resolves.toBe(true);
+        expect(accessControl.replaceUserProfiles).toHaveBeenCalledWith(
+          USER,
+          { profileIds: [PROFILE] },
+          { userId: ACTOR, ipAddress: '10.0.0.7' },
+        );
+        expect(warnSpy).not.toHaveBeenCalled();
+      });
+
+      it('sin IP, el contexto de auditoría lleva solo al actor', async () => {
+        accessControl.replaceUserProfiles.mockResolvedValue({});
+
+        await adapter.assignCompanyRoles({ userId: USER, profileIds: [PROFILE], actorId: ACTOR });
+
+        expect(accessControl.replaceUserProfiles).toHaveBeenCalledWith(
+          USER,
+          { profileIds: [PROFILE] },
+          { userId: ACTOR },
+        );
+      });
+
+      it.each([
+        ['perfil inexistente o inactivo', new NotFoundException('no existe'), 'NotFoundException'],
+        [
+          'perfil incompatible con el rol',
+          new BadRequestException({ code: 'PROFILE_ROLE_INCOMPATIBLE', message: 'x' }),
+          'PROFILE_ROLE_INCOMPATIBLE',
+        ],
+      ])('%s: devuelve false y registra un aviso sin PII', async (_name, error, marker) => {
+        accessControl.replaceUserProfiles.mockRejectedValue(error);
+
+        await expect(call()).resolves.toBe(false);
+        expect(warnSpy).toHaveBeenCalledTimes(1);
+        const message = String(warnSpy.mock.calls[0]?.[0]);
+        expect(message).toContain(USER);
+        expect(message).toContain(marker);
+        expect(message).not.toContain(EMAIL);
+      });
+
+      it('cualquier otro fallo también devuelve false: el alta sigue en pie', async () => {
+        accessControl.replaceUserProfiles.mockRejectedValue(new InternalServerErrorException('bd'));
+
+        await expect(call()).resolves.toBe(false);
+        expect(warnSpy).toHaveBeenCalledTimes(1);
+      });
+    });
   });
 });

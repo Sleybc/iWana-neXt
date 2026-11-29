@@ -13,6 +13,7 @@ import {
 } from '@iwana/ui';
 import { Users } from 'lucide-react';
 import {
+  AccessPermissionKey,
   MIGRATION_UISP_USER_STATUSES,
   isMigrationImportableUserRole,
   type MigrationImportableUserRole,
@@ -37,7 +38,9 @@ import {
   portalSelectTriggerClassName,
   portalWellClassName,
 } from '@/components/shared/portal-ui';
-import { migrationApi } from '@/lib/api-client';
+import { usePermissions } from '@/components/access-control/permissions-context';
+import { accessControlApi, ApiError, migrationApi, type AccessProfileView } from '@/lib/api-client';
+import { getAccessProfileDisplayName } from '@/lib/system-vocabulary';
 import { getDefaultOperationalResource, getPortalUserRoleLabel } from '@/lib/user-labels';
 import {
   UISP_IMPORTABLE_ROLE_OPTIONS,
@@ -51,6 +54,7 @@ import { MigrationUispUserLinkDialog } from './MigrationUispUserLinkDialog';
 
 type Filter = MigrationUispUserStatus | 'TODOS';
 type Dialogs = 'create' | 'discard' | null;
+type ProfilesStatus = 'idle' | 'loading' | 'ready' | 'error';
 type Busy = 'create' | 'link' | 'discard' | 'reopen' | 'invite' | null;
 
 /** Zona táctil de 44 px alrededor de la casilla (WCAG 2.5.8). */
@@ -90,6 +94,16 @@ export function MigrationUispUsersReview({
   const [notice, setNotice] = useState<string | null>(null);
   /** Fila pendiente abierta en «Enlazar con…». */
   const [linkRow, setLinkRow] = useState<MigrationUispUser | null>(null);
+  const [warning, setWarning] = useState<string | null>(null);
+  const { hasPermission, status: permissionsStatus } = usePermissions();
+  // Roles de empresa al crear: exigen verlos y asignarlos (spec 2026-11-15 §2.3, v1.5).
+  const canAssignCompanyRoles =
+    permissionsStatus === 'ready' &&
+    hasPermission(AccessPermissionKey.ACCESS_PROFILES_READ) &&
+    hasPermission(AccessPermissionKey.ACCESS_ASSIGNMENTS_MANAGE);
+  const [profiles, setProfiles] = useState<AccessProfileView[]>([]);
+  const [profilesStatus, setProfilesStatus] = useState<ProfilesStatus>('idle');
+  const [profileIds, setProfileIds] = useState<string[]>([]);
 
   const counts = useMemo(() => {
     const result = { TODOS: users.length } as Record<Filter, number>;
@@ -141,10 +155,39 @@ export function MigrationUispUsersReview({
     return true;
   }
 
-  async function run(kind: Exclude<Busy, null>, action: () => Promise<string>) {
+  async function loadProfiles() {
+    setProfilesStatus('loading');
+    try {
+      setProfiles(await accessControlApi.listProfiles());
+      setProfilesStatus('ready');
+    } catch {
+      setProfilesStatus('error');
+    }
+  }
+
+  const compatibleProfiles = useMemo(
+    () =>
+      role
+        ? profiles.filter((profile) => profile.isActive && profile.baseRoleConstraint === role)
+        : [],
+    [profiles, role],
+  );
+
+  function toggleProfile(id: string) {
+    setProfileIds((current) =>
+      current.includes(id) ? current.filter((value) => value !== id) : [...current, id],
+    );
+  }
+
+  async function run(
+    kind: Exclude<Busy, null>,
+    action: () => Promise<string>,
+    mapError?: (actionError: unknown) => string | null,
+  ) {
     setBusy(kind);
     setError(null);
     setNotice(null);
+    setWarning(null);
     try {
       const message = await action();
       setSelected(new Set());
@@ -152,10 +195,11 @@ export function MigrationUispUsersReview({
       await onChanged();
     } catch (actionError) {
       setError(
-        uispUsersActionErrorMessage(
-          actionError,
-          'No pudimos completar la acción. Intenta de nuevo.',
-        ),
+        mapError?.(actionError) ??
+          uispUsersActionErrorMessage(
+            actionError,
+            'No pudimos completar la acción. Intenta de nuevo.',
+          ),
       );
     } finally {
       setBusy(null);
@@ -166,6 +210,9 @@ export function MigrationUispUsersReview({
     if (!role || pendingRows.length === 0 || tooMany(pendingRows.length)) return;
     setNameErrors({});
     setOperational(getDefaultOperationalResource(role));
+    if (canAssignCompanyRoles && (profilesStatus === 'idle' || profilesStatus === 'error')) {
+      void loadProfiles();
+    }
     setDialog('create');
   }
 
@@ -179,19 +226,37 @@ export function MigrationUispUsersReview({
     }
     setNameErrors(missing);
     if (Object.keys(missing).length > 0) return;
+    const accessProfileIds = canAssignCompanyRoles
+      ? compatibleProfiles.filter((profile) => profileIds.includes(profile.id)).map((p) => p.id)
+      : [];
     const items: MigrationUispUserResolveItem[] = pendingRows.map((user) => ({
       id: user.id,
       action: 'CREAR',
       role,
+      ...(accessProfileIds.length > 0 ? { accessProfileIds } : {}),
       ...(user.source === 'SIN_DATOS' ? { displayName: (names[user.id] ?? '').trim() } : {}),
       ...(user.isActiveInUisp === true ? { isOperationalResource: operational } : {}),
     }));
     setDialog(null);
-    void run('create', async () => {
-      await migrationApi.resolveUispUsers({ items });
-      setNames({});
-      return `${countCopy(items.length, 'usuario creado', 'usuarios creados')} sin acceso. Los activos en UISP podrán entrar cuando les envíes la invitación.`;
-    });
+    void run(
+      'create',
+      async () => {
+        const result = await migrationApi.resolveUispUsers({ items });
+        setNames({});
+        setProfileIds([]);
+        const missing = result.companyRolesNotAssigned;
+        if (missing > 0) {
+          setWarning(
+            `${countCopy(missing, 'usuario quedó creado', 'usuarios quedaron creados')} sin sus roles de empresa: asígnalos al editar el usuario.`,
+          );
+        }
+        return `${countCopy(items.length, 'usuario creado', 'usuarios creados')} sin acceso. Los activos en UISP podrán entrar cuando les envíes la invitación.`;
+      },
+      (actionError) =>
+        accessProfileIds.length > 0 && actionError instanceof ApiError && actionError.status === 403
+          ? 'No tienes permiso para asignar roles de empresa.'
+          : null,
+    );
   }
 
   function link() {
@@ -323,6 +388,7 @@ export function MigrationUispUsersReview({
             onChange={(event) => {
               const value = event.target.value as UserRole | '';
               setRole(value && isMigrationImportableUserRole(value) ? value : '');
+              setProfileIds([]);
             }}
           >
             <option value="">Elige un rol</option>
@@ -393,6 +459,7 @@ export function MigrationUispUsersReview({
       </div>
 
       {notice ? <PortalAlert variant="success" title={notice} /> : null}
+      {warning ? <PortalAlert variant="warning" title={warning} /> : null}
       {error ? <PortalAlert variant="error" live="assertive" title={error} /> : null}
 
       {visible.length === 0 ? (
@@ -550,6 +617,55 @@ export function MigrationUispUsersReview({
                     </div>
                   );
                 })}
+              </fieldset>
+            ) : null}
+            {canAssignCompanyRoles ? (
+              <fieldset className="space-y-2">
+                <legend className="text-sm font-medium text-gray-900 dark:text-white">
+                  Roles de empresa (opcional)
+                </legend>
+                {profilesStatus === 'loading' || profilesStatus === 'idle' ? (
+                  <p className="text-sm text-gray-600 dark:text-gray-300" role="status">
+                    Cargando roles de empresa…
+                  </p>
+                ) : profilesStatus === 'error' ? (
+                  <div className="space-y-2">
+                    <p className="text-sm text-red-700 dark:text-red-300" role="alert">
+                      No pudimos cargar los roles de empresa. Puedes crear los usuarios sin ellos o
+                      intentarlo de nuevo.
+                    </p>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      className="min-h-11"
+                      onClick={() => void loadProfiles()}
+                    >
+                      Reintentar
+                    </Button>
+                  </div>
+                ) : compatibleProfiles.length === 0 ? (
+                  <p className="text-sm text-gray-600 dark:text-gray-300">
+                    No hay roles de empresa para este rol
+                  </p>
+                ) : (
+                  compatibleProfiles.map((profile) => {
+                    const profileName = getAccessProfileDisplayName(profile);
+                    return (
+                      <label
+                        key={profile.id}
+                        className="flex min-h-11 items-start gap-3 text-sm text-gray-700 dark:text-gray-200"
+                      >
+                        <input
+                          type="checkbox"
+                          className={`${portalCheckboxClassName} mt-1`}
+                          checked={profileIds.includes(profile.id)}
+                          onChange={() => toggleProfile(profile.id)}
+                        />
+                        <span>{profileName}</span>
+                      </label>
+                    );
+                  })
+                )}
               </fieldset>
             ) : null}
             {activeRows.length > 0 ? (
