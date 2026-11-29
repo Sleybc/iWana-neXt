@@ -59,6 +59,7 @@ function build(raw: Record<string, unknown>, complement: boolean) {
     { assignForImport: jest.fn().mockResolvedValue({ assigned: true }) } as never,
     {} as never,
     {} as never,
+    {} as never,
   );
   const qr = { query: jest.fn().mockResolvedValue([]), manager: {} };
   const row = {

@@ -30,6 +30,7 @@ import { Party } from '../parties/entities/party.entity';
 import { PartyContact } from '../parties/entities/party-contact.entity';
 import { PartyRole } from '../parties/entities/party-role.entity';
 import { TasksMigrationReferencesAdapter } from '../tasks/migration-adapters/tasks-migration-references.adapter';
+import { WfmMigrationWorkOrderImportAdapter } from '../wfm/migration-adapters/wfm-migration-work-order-import.adapter';
 import { MigrationBatchesService } from './migration-batches.service';
 import { MigrationCrypto } from './migration-crypto';
 import { MigrationPromotionService } from './migration-promotion.service';
@@ -284,6 +285,7 @@ describeDb('Importación UISP — promoción, conciliación y reversión sobre P
       titularLookup,
       billing,
     );
+    const workOrderImport = new WfmMigrationWorkOrderImportAdapter();
     promotion = new MigrationPromotionService(
       ds,
       storage as never,
@@ -297,6 +299,7 @@ describeDb('Importación UISP — promoción, conciliación y reversión sobre P
       tags,
       audit as never,
       new UsersMigrationDirectoryAdapter(),
+      workOrderImport,
     );
     reversion = new MigrationRevertService(
       ds,
@@ -307,6 +310,7 @@ describeDb('Importación UISP — promoción, conciliación y reversión sobre P
       new TasksMigrationReferencesAdapter(),
       tags,
       audit as never,
+      workOrderImport,
     );
   });
 

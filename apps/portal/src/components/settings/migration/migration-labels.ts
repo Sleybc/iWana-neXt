@@ -174,6 +174,23 @@ export const MIGRATION_OBSERVATION_LABELS: Record<MigrationObservation, string> 
   LECTURA_API_TRUNCADA: 'Lectura de UISP incompleta por tope',
 };
 
+/**
+ * Cifras de tareas del informe de un lote simulado con conexión a UISP (ola D). Vocabulario de
+ * producto: «tareas» (no órdenes de trabajo) y «eventos del ticket» (la línea de tiempo).
+ */
+export const MIGRATION_TASK_FIGURE_LABELS = {
+  importadas: 'Tareas importadas',
+  abiertas: 'Tareas abiertas en UISP: crear a mano',
+  sinFuente: 'Tareas sin fuente',
+  actividad: 'Eventos del ticket leídos de UISP',
+} as const;
+
+/** Observaciones que el informe ya muestra como cifra de tareas (no se repiten en la lista). */
+export const MIGRATION_TASK_OBSERVATIONS: readonly MigrationObservation[] = [
+  'TAREAS_ABIERTAS_EN_UISP',
+  'TAREAS_SIN_FUENTE',
+];
+
 export const MIGRATION_MAPPING_KIND_LABELS: Record<MigrationMappingKind, string> = {
   PLAN: 'Plan',
   METODO_PAGO: 'Método de pago',

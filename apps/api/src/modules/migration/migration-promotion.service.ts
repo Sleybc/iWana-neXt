@@ -54,6 +54,7 @@ import {
   MigrationBillingImportPort,
   MigrationCrmImportPort,
   MigrationSupportImportPort,
+  MigrationWorkOrderImportPort,
   type ImportedAuthorChange,
   type ImportedPaymentAuthor,
   type ImportedTicketAuthors,
@@ -90,6 +91,7 @@ import {
 import {
   paymentAttribution,
   referencedUserNumbers,
+  taskAttribution,
   ticketAttribution,
   type UispUserResolver,
 } from './uisp/uisp-user-attribution';
@@ -235,6 +237,7 @@ export class MigrationPromotionService {
     private readonly tags: SubscriberTagAssignmentPort,
     private readonly audit: AuditService,
     private readonly users: MigrationUserDirectoryPort,
+    private readonly workOrders: MigrationWorkOrderImportPort,
   ) {}
 
   // ── Solicitud (HTTP) ────────────────────────────────────────────────────────────────
@@ -431,6 +434,8 @@ export class MigrationPromotionService {
             promovidos: promotion.promovidos,
             existentes: promotion.existentes,
             adjuntosTickets: promotion.adjuntosTickets,
+            // Órdenes de trabajo históricas creadas por el lote (ola D); solo el conteo.
+            ordenesTrabajo: promotion.promovidos.TAREA ?? 0,
           },
         },
         qr.manager,
@@ -662,9 +667,25 @@ export class MigrationPromotionService {
 
       const tickets: ImportedTicketAuthors[] = [];
       const payments: ImportedPaymentAuthor[] = [];
+      const tasks: Array<{ externalId: string; workOrderId: string; toUserId: string }> = [];
       for (const record of records) {
-        if (record.entity === 'TICKET') {
-          const attribution = ticketAttribution(record.payload.raw, resolveUser);
+        if (record.entity === 'TAREA') {
+          // CA-D7: solo con equivalencia vigente del técnico; el puerto exige que siga a nombre de
+          // quien importó.
+          const { assignedUserId } = taskAttribution(record.payload.derived, null, resolveUser);
+          if (assignedUserId !== null) {
+            tasks.push({
+              externalId: record.external_id,
+              workOrderId: record.promotedId,
+              toUserId: assignedUserId,
+            });
+          }
+        } else if (record.entity === 'TICKET') {
+          const attribution = ticketAttribution(
+            record.payload.raw,
+            resolveUser,
+            record.payload.derived?.['apiActivity'],
+          );
           if (
             attribution.assignedUserId === null &&
             attribution.createdByUserId === null &&
@@ -714,6 +735,42 @@ export class MigrationPromotionService {
       };
       const support = await this.support.refreshImportedAuthors(ctx, tickets);
       const billing = await this.billing.refreshImportedPaymentAuthors(ctx, payments);
+      const orderChanges: Array<{ id: string; from: string; to: string }> = [];
+      for (const task of tasks) {
+        for (const fromUserId of importerIds) {
+          if (fromUserId === task.toUserId) continue;
+          const changed = await this.workOrders.refreshImportedAssignee(qr.manager, {
+            tenantId: scope.tenantId,
+            batchId,
+            externalId: task.externalId,
+            fromUserId,
+            toUserId: task.toUserId,
+          });
+          if (changed) {
+            orderChanges.push({ id: task.workOrderId, from: fromUserId, to: task.toUserId });
+            break;
+          }
+        }
+      }
+      for (const change of orderChanges) {
+        await this.audit.logWithin(
+          {
+            action: AuditAction.UPDATE,
+            entityType: 'WorkOrder',
+            entityId: change.id,
+            userId: actorId,
+            tenantId: scope.tenantId,
+            schemaName: scope.schemaName,
+            oldValue: { assigned_user_id: change.from },
+            newValue: {
+              assigned_user_id: change.to,
+              origen: 'ACTUALIZAR_AUTORES',
+              batchId,
+            },
+          },
+          qr.manager,
+        );
+      }
       // S-4: cada fila cambiada queda auditada con su valor anterior y nuevo (solo ids).
       for (const change of [...support.changes, ...billing.changes]) {
         await this.audit.logWithin(
@@ -752,7 +809,12 @@ export class MigrationPromotionService {
           userId: actorId,
           tenantId: scope.tenantId,
           schemaName: scope.schemaName,
-          newValue: { action: 'ACTUALIZAR_AUTORES', ...result, eventos: support.events },
+          newValue: {
+            action: 'ACTUALIZAR_AUTORES',
+            ...result,
+            eventos: support.events,
+            ordenes: orderChanges.length,
+          },
         },
         qr.manager,
       );
@@ -787,7 +849,7 @@ export class MigrationPromotionService {
   }
 
   /**
-   * Intermedias de tickets y pagos que este lote creó (promovidas y no `existing`): las únicas
+   * Intermedias de tickets, pagos y tareas que este lote creó (promovidas y no `existing`): las únicas
    * cuya atribución decide el lote.
    */
   private async attributedRecords(
@@ -800,7 +862,7 @@ export class MigrationPromotionService {
               promoted_entity_id::text AS promoted_id, promotion_meta->>'importedBy' AS imported_by
          FROM migration_staging_records
         WHERE tenant_id = $1 AND batch_id = $2 AND status = 'PROMOVIDO'
-          AND entity IN ('TICKET', 'PAGO') AND promoted_entity_id IS NOT NULL
+          AND entity IN ('TICKET', 'PAGO', 'TAREA') AND promoted_entity_id IS NOT NULL
           AND NOT COALESCE((promotion_meta->>'existing')::boolean, false)
         ORDER BY created_at, id`,
       [tenantId, batchId],
@@ -834,7 +896,11 @@ export class MigrationPromotionService {
   ): Promise<number> {
     const unlinked = new Set<string>();
     for (const record of records) {
-      for (const number of referencedUserNumbers(record.entity, record.payload.raw)) {
+      for (const number of referencedUserNumbers(
+        record.entity,
+        record.payload.raw,
+        record.payload.derived?.['apiActivity'],
+      )) {
         if (resolveUser(number) === null) unlinked.add(number);
       }
     }
@@ -1049,8 +1115,9 @@ export class MigrationPromotionService {
       }
     }
 
+    const ticketIds = new Map<string, string>();
     for (const row of byEntity('TICKET')) {
-      await this.apply(qr, row, async () => {
+      const ticketId = await this.apply(qr, row, async () => {
         const raw = row.payload.raw ?? {};
         const plan = ticketAttachmentPlan(raw);
         const existing = await known(row, (ids) => this.support.findTickets(read, ids));
@@ -1058,7 +1125,7 @@ export class MigrationPromotionService {
           const adjuntos = await this.existingTicketAttachments(read, plan);
           return { kind: 'existing', id: existing, meta: withAttachments({}, adjuntos) };
         }
-        const attribution = ticketAttribution(raw, resolveUser);
+        const attribution = ticketAttribution(raw, resolveUser, row.payload.derived['apiActivity']);
         const created = await this.support.createImportedTicket(ctx, {
           externalId: row.external_id,
           sourceId: sourceId(row),
@@ -1084,6 +1151,50 @@ export class MigrationPromotionService {
           id: created.ticketId,
           meta: withAttachments({ importedBy: ctx.actorId }, adjuntos),
         };
+      });
+      if (ticketId) ticketIds.set(row.external_id, ticketId);
+    }
+
+    // Tareas cerradas del ticket → órdenes de trabajo históricas (ola D; spec §3, D-D3, D-D4),
+    // en la misma transacción del titular. Las abiertas ya vienen `RECHAZADO` y `apply` las salta.
+    for (const row of byEntity('TAREA')) {
+      await this.apply(qr, row, async () => {
+        const derived = row.payload.derived;
+        const ticketExternalId = String(derived['ticketExternalId'] ?? '');
+        const ticketId = ticketIds.get(ticketExternalId);
+        const closedAt = instant(derived['closedAt']);
+        const startedAt = instant(derived['startedAt']);
+        if (!ticketId || !closedAt || !startedAt) {
+          return { kind: 'rejected', reason: 'DATOS_INVALIDOS' };
+        }
+        const ticketRow = group.rows.find(
+          (candidate) =>
+            candidate.entity === 'TICKET' && candidate.external_id === ticketExternalId,
+        );
+        const attribution = taskAttribution(derived, ticketRow?.payload, resolveUser);
+        // D-D3: sin equivalencia del técnico, la orden queda a nombre de quien promueve.
+        const assignedUserId = attribution.assignedUserId ?? ctx.actorId;
+        const order = await this.workOrders.createImportedWorkOrder(qr.manager, {
+          tenantId: ctx.tenantId,
+          batchId: ctx.batchId,
+          externalId: row.external_id,
+          closedAt: new Date(closedAt),
+          createdAt: new Date(startedAt),
+          assignedUserId,
+          promotedBy: ctx.actorId,
+        });
+        await this.support.linkImportedWorkOrder(qr.manager, {
+          tenantId: ctx.tenantId,
+          batchId: ctx.batchId,
+          ticketId,
+          workOrderId: order.workOrderId,
+          occurredAt: new Date(attribution.link?.occurredAt ?? closedAt),
+          actorUserId: attribution.link?.actorUserId ?? assignedUserId,
+        });
+        const meta = { importedBy: ctx.actorId };
+        return order.created
+          ? { kind: 'created', id: order.workOrderId, meta }
+          : { kind: 'existing', id: order.workOrderId, meta };
       });
     }
 

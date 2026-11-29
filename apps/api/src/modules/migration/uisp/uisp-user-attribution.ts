@@ -89,6 +89,34 @@ export function paymentAttribution(
   return { createdBy: number === null ? null : resolve(number) };
 }
 
+export interface TaskAttribution {
+  /** Técnico con equivalencia vigente, o `null` (la orden queda a nombre de quien promueve). */
+  assignedUserId: string | null;
+  /** Fecha y autor del `assignment_job` de esta tarea en el ticket; `null` si no existe. */
+  link: { occurredAt: string; actorUserId: string | null } | null;
+}
+
+/**
+ * Atribución de una tarea (ola D): el técnico (`derived.assignedUserId`) y, si la actividad del
+ * ticket (ZIP y API) trae el `assignment_job` de esa tarea, su fecha y autor.
+ */
+export function taskAttribution(
+  derived: Raw,
+  ticketPayload: { raw?: Raw; derived?: Record<string, unknown> | null } | null | undefined,
+  resolve: UispUserResolver,
+): TaskAttribution {
+  const lookup = (value: unknown) => {
+    const number = uispUserNumber(value);
+    return number === null ? null : resolve(number);
+  };
+  const jobId = String(derived?.['jobId'] ?? '');
+  const entry = jobLinkEntries(ticketPayload).find((candidate) => candidate.jobId === jobId);
+  return {
+    assignedUserId: lookup(derived?.['assignedUserId']),
+    link: entry ? { occurredAt: entry.occurredAt, actorUserId: lookup(entry.userId) } : null,
+  };
+}
+
 /** Números de UISP de un registro que atribuyen algo al importarlo (sin repetir). */
 export function referencedUserNumbers(
   entity: MigrationEntity,

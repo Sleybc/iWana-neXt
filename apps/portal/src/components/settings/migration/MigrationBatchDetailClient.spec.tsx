@@ -118,6 +118,65 @@ describe('MigrationBatchDetailClient', () => {
     expect(await screen.findByText('Tareas de UISP que no se importan: 9')).toBeInTheDocument();
   });
 
+  it('un lote simulado con conexión muestra las cifras de tareas y los eventos leídos, sin repetirlas en observaciones', async () => {
+    const base = report();
+    getSpy.mockResolvedValue(
+      report({
+        counts: {
+          ...base.counts,
+          observaciones: { TAREAS_ABIERTAS_EN_UISP: 2, TAREAS_SIN_FUENTE: 1, FACTURA_SIN_PDF: 4 },
+          tareasImportables: 7,
+          tareasAbiertas: 2,
+          tareasSinFuente: 5,
+          actividadImportada: 12,
+        },
+      }),
+    );
+    render(<MigrationBatchDetailClient batchId={BATCH_ID} />);
+    const figures = await screen.findByRole('list', { name: 'Tareas de UISP' });
+    expect(
+      within(figures)
+        .getAllByRole('listitem')
+        .map((item) => item.textContent),
+    ).toEqual([
+      'Tareas importadas: 7',
+      'Tareas abiertas en UISP: crear a mano: 2',
+      'Tareas sin fuente: 5',
+    ]);
+    expect(screen.getByText('Eventos del ticket leídos de UISP: 12')).toBeInTheDocument();
+    // Las dos observaciones de tareas ya son cifras: no se listan otra vez.
+    const observations = screen.getByRole('list', { name: 'Observaciones' });
+    expect(within(observations).getByText('Facturas sin PDF: 4')).toBeInTheDocument();
+    expect(within(observations).queryByText(/Tareas/)).not.toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/TAREA|apiActivity|tareasImportables/);
+  });
+
+  it('con conexión y sin eventos leídos no muestra la línea de eventos y deja las cifras en cero', async () => {
+    const base = report();
+    getSpy.mockResolvedValue(
+      report({
+        counts: {
+          ...base.counts,
+          tareasImportables: 0,
+          tareasAbiertas: 0,
+          tareasSinFuente: 0,
+          actividadImportada: 0,
+        },
+      }),
+    );
+    render(<MigrationBatchDetailClient batchId={BATCH_ID} />);
+    expect(await screen.findByText('Tareas importadas: 0')).toBeInTheDocument();
+    expect(screen.queryByText(/Eventos del ticket leídos de UISP/)).not.toBeInTheDocument();
+  });
+
+  it('un lote anterior, sin cifras de tareas, se ve como antes', async () => {
+    render(<MigrationBatchDetailClient batchId={BATCH_ID} />);
+    await screen.findByRole('table', { name: 'Registros por entidad' });
+    expect(screen.queryByRole('list', { name: 'Tareas de UISP' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Tareas importadas/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Eventos del ticket leídos de UISP/)).not.toBeInTheDocument();
+  });
+
   it('Promover pide confirmación y no llama al API si se cancela', async () => {
     const promoteSpy = jest
       .spyOn(migrationApi, 'promote')

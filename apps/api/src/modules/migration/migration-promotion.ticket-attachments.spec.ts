@@ -54,6 +54,7 @@ describe('MigrationPromotionService — adjuntos de tickets por motivo (M4)', ()
       {} as never,
       {} as never,
       {} as never,
+      {} as never,
     );
     const entries = new Map<string, Buffer>([
       ['tickets/41/acta.pdf', Buffer.from('%PDF-1.7')],
