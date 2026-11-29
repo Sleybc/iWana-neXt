@@ -1,7 +1,7 @@
 # Spec — Transversal · Importación UISP: ola E, cotizaciones y planes de pago
 
-**Versión:** 0.2 (2026-11-28: §8, muestra real del ZIP)
-**Estado:** Borrador. Pendiente de la ola 0 con datos reales y de la decisión D-E1 del usuario; no está aprobada.
+**Versión:** 0.3 (2026-11-28: §9, cierre sin código)
+**Estado:** Cerrada sin código (CA-E4). El usuario confirmó el 2026-11-28 que el ISP no usa cotizaciones ni cobro automático con tarjeta en UISP; B10 queda como «no existe en la fuente».
 **Fecha:** 2026-11-28
 **Emisor:** Claude Code, con criterio de AI-DATA-ENG
 **Módulos:** plataforma (migración) · MOD05 CRM · MOD14 Facturación
@@ -78,3 +78,12 @@ Según el [anexo de la ola 0](2026-11-28-transversal-importacion-uisp-ola-0-veri
 - `quotes.json` y `payment_plans.json` existen en la exportación, sin registros en la muestra.
 - El cliente trae `hasPaymentSubscription` y `hasAutopayCreditCard`, lo que confirma que el plan de pago de UISP es la suscripción de cobro automático con la pasarela.
 - Una muestra vacía no prueba que no haya registros en producción. Para cerrar B10 sin código hace falta el conteo por API (seguimiento S-1 del anexo) o la confirmación del usuario de que el ISP no usa cotizaciones ni pagos automáticos.
+
+## 9. Cierre sin código (v0.3)
+
+El 2026-11-28 el usuario confirmó que el ISP no usa cotizaciones ni cobro automático con tarjeta en UISP: «No los usamos, cierra la ola E». Con la muestra vacía de §8 se cumple CA-E4:
+
+- La brecha B10 se cierra como «no existe en la fuente».
+- No hay plan ejecutable ni cambios de código. El importador sigue sin leer `quotes.json` ni `payment_plans.json`.
+- La decisión D-E1 no se toma: deja de ser necesaria.
+- Si el ISP empieza a usar cotizaciones o cobro automático antes de migrar, esta spec se reabre desde §3.

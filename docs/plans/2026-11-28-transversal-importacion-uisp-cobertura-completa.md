@@ -1,7 +1,7 @@
 # Plan — Transversal · Importación desde UISP: cobertura completa
 
 **Estado:** Propuesto (pedido del usuario el 2026-11-28: «haz un plan para importar lo que falta»). No aprobado.
-**Avance (2026-11-28):** hechas e integradas en la rama local `claude/uisp-integracion-olas-8e56cf` (sin push ni merge a `main`): ola A mínima (guardas de facturación), ola B (historial del ticket, migración 220), ola C (titular completo, migración 221) y ola F (roles de empresa). Integración contra Postgres desechable en verde. **Pendientes:** ola D (tareas de Programación → órdenes de trabajo) y ola E.
+**Avance (2026-11-28):** plan terminado. Hechas y unidas a `main` local (sin push ni despliegue): ola A mínima (guardas de facturación), ola B (historial del ticket, migración 220), ola C (titular completo, migración 221), ola D (tareas de Programación → órdenes de trabajo y actividad del ticket por API, migración 222) y ola F (roles de empresa). **Ola E cerrada sin código:** el usuario confirmó el 2026-11-28 que el ISP no usa cotizaciones ni cobro automático con tarjeta en UISP («No los usamos, cierra la ola E»); la brecha B10 queda como «no existe en la fuente».
 **Base:** `main` = `a9e3bb07`. Análisis por lectura de código; no se ejecutó ninguna importación.
 **Decisiones vigentes:** [ADR-110](../adrs/ADR-110-Importacion-por-Lotes-desde-UISP-y-Portabilidad.md) v1.4 · [spec base](../specs/2026-11-10-transversal-exportacion-importacion-suscriptor-uisp.md) v1.1 · [spec de usuarios](../specs/2026-11-15-transversal-importacion-uisp-usuarios.md) v1.4 · [HLD as-built](../hlds/HLD-TRANSVERSAL-IMPORTACION-UISP-v1.0.md)
 
@@ -82,6 +82,7 @@ La más grande. El ZIP no trae tareas, así que es la primera entidad de cliente
 - **Alcance:** depende de la ola 0. iWana no tiene cotización al cliente ni plan de pago como entidad.
 - **Recomendación:** no construir modelo nuevo para historial. Si la ola 0 encuentra registros, guardarlos como soporte documental de solo lectura del suscriptor; si no hay, cerrar la brecha como «no existe en la fuente».
 - **Decisión que necesita:** D-E1.
+- **Cierre (2026-11-28):** cerrada sin código. El ISP no usa cotizaciones ni cobro automático con tarjeta en UISP; D-E1 deja de ser necesaria. Ver la [spec de la ola E](../specs/2026-11-28-transversal-importacion-uisp-cotizaciones-planes-pago.md) §9.
 
 ### Ola F — Roles de empresa en la revisión de personal (B11)
 
