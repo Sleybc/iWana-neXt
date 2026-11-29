@@ -10,6 +10,7 @@ import { BillingMigrationImportModule } from '../billing/migration-adapters/bill
 import { CrmMigrationImportModule } from '../crm/migration-adapters/crm-migration-import.module';
 import { CrmMigrationTitularLookupModule } from '../crm/migration-adapters/crm-migration-titular-lookup.module';
 import { TasksMigrationReferencesModule } from '../tasks/migration-adapters/tasks-migration-references.module';
+import { WfmMigrationWorkOrderImportModule } from '../wfm/migration-adapters/wfm-migration-work-order-import.module';
 import { UsersMigrationDirectoryModule } from '../users/migration-adapters/users-migration-directory.module';
 import { MediaModule } from '../media/media.module';
 import { TenantModule } from '../tenant/tenant.module';
@@ -33,6 +34,7 @@ import { MigrationMappingsService } from './migration-mappings.service';
 import { MigrationPromotionService } from './migration-promotion.service';
 import { MigrationPurgeService } from './migration-purge.service';
 import { UispPaymentMethodNamesService } from './uisp-api/uisp-payment-methods';
+import { UispApiReadsService } from './uisp-api/uisp-api-reads.service';
 import { MigrationRevertService } from './migration-revert.service';
 import { MigrationSimulationService } from './migration-simulation.service';
 
@@ -42,8 +44,8 @@ import { MigrationSimulationService } from './migration-simulation.service';
  * idempotente, conciliación por titular y reversión por lote.
  *
  * Boundaries: CRM, Billing y Soporte solo por los puertos de `ports/` (adaptadores en cada
- * módulo dueño) y la lectura de OT por `MigrationWorkOrderReferencesPort`; storage por
- * `STORAGE_PORT` de MediaModule. No lee ni escribe tablas de otros módulos.
+ * módulo dueño) y la lectura de OT por `MigrationWorkOrderReferencesPort`; la escritura de OT
+ * históricas (ola D) por `MigrationWorkOrderImportPort` (WFM); storage por `STORAGE_PORT` de MediaModule. No lee ni escribe tablas de otros módulos.
  *
  * Usuarios del personal desde la API de UISP (D15): conexión cifrada, cliente HTTP de solo
  * lectura con huella TLS fijada, lectura en cola y lista de revisión; la coincidencia con
@@ -63,6 +65,7 @@ import { MigrationSimulationService } from './migration-simulation.service';
     BillingMigrationImportModule,
     AssuranceMigrationImportModule,
     TasksMigrationReferencesModule,
+    WfmMigrationWorkOrderImportModule,
     UsersMigrationDirectoryModule,
     BullModule.registerQueue({ name: MIGRATION_IMPORT_QUEUE }),
   ],
@@ -89,6 +92,7 @@ import { MigrationSimulationService } from './migration-simulation.service';
     },
     UispApiClient,
     UispPaymentMethodNamesService,
+    UispApiReadsService,
     MigrationSourceConnectionService,
     MigrationUispUsersService,
     MigrationUispUsersResolutionService,

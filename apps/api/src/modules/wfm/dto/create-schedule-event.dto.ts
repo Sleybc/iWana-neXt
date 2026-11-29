@@ -2,6 +2,7 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   IsDateString,
   IsEnum,
+  IsIn,
   IsNotEmpty,
   IsNumber,
   IsOptional,
@@ -13,6 +14,10 @@ import {
 import { Type } from 'class-transformer';
 import { z } from 'zod';
 import { WfmWorkType, WorkOrderPriority, WorkOrderSourceContext } from '@iwana/shared';
+import {
+  CLIENT_WORK_ORDER_SOURCE_CONTEXTS,
+  clientWorkOrderSourceContextSchema,
+} from './work-order-source-context-input';
 
 // --- Zod schemas ---
 
@@ -20,8 +25,7 @@ import { WfmWorkType, WorkOrderPriority, WorkOrderSourceContext } from '@iwana/s
 export const CreateWorkOrderEmbeddedSchema = z.object({
   type: z.nativeEnum(WfmWorkType).optional(),
   priority: z.nativeEnum(WorkOrderPriority).optional().default(WorkOrderPriority.NORMAL),
-  sourceContext: z
-    .nativeEnum(WorkOrderSourceContext)
+  sourceContext: clientWorkOrderSourceContextSchema
     .optional()
     .default(WorkOrderSourceContext.MANUAL),
   sourceRef: z.string().max(160).optional().nullable(),
@@ -95,9 +99,12 @@ export class CreateWorkOrderEmbeddedDto {
   @IsEnum(WorkOrderPriority)
   priority?: WorkOrderPriority;
 
-  @ApiPropertyOptional({ enum: WorkOrderSourceContext, default: WorkOrderSourceContext.MANUAL })
+  @ApiPropertyOptional({
+    enum: CLIENT_WORK_ORDER_SOURCE_CONTEXTS,
+    default: WorkOrderSourceContext.MANUAL,
+  })
   @IsOptional()
-  @IsEnum(WorkOrderSourceContext)
+  @IsIn(CLIENT_WORK_ORDER_SOURCE_CONTEXTS as WorkOrderSourceContext[])
   sourceContext?: WorkOrderSourceContext;
 
   @ApiPropertyOptional({ example: 'EXP-2026-001', maxLength: 160 })

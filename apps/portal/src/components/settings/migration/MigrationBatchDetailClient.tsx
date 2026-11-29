@@ -36,6 +36,8 @@ import {
   MIGRATION_ENTITY_LABELS,
   MIGRATION_FILE_REJECTION_LABELS,
   MIGRATION_OBSERVATION_LABELS,
+  MIGRATION_TASK_FIGURE_LABELS,
+  MIGRATION_TASK_OBSERVATIONS,
   MIGRATION_REJECTION_REASON_LABELS,
   MIGRATION_REVERT_BLOCK_LABELS,
   MIGRATION_SETTINGS_HREF,
@@ -230,6 +232,19 @@ function FileAndObservationReport({ report }: { report: MigrationBatchReport }) 
   const observations = countEntries(report.counts.observaciones);
   // Informes anteriores al complemento de titulares no traen el conteo.
   const complemented = report.counts.titulares?.complementados ?? 0;
+  // Lotes simulados con conexión a UISP traen las cifras de tareas; los anteriores se ven como antes.
+  const withTaskFigures = report.counts.tareasImportables !== undefined;
+  const taskFigures = withTaskFigures
+    ? ([
+        [MIGRATION_TASK_FIGURE_LABELS.importadas, report.counts.tareasImportables ?? 0],
+        [MIGRATION_TASK_FIGURE_LABELS.abiertas, report.counts.tareasAbiertas ?? 0],
+        [MIGRATION_TASK_FIGURE_LABELS.sinFuente, report.counts.tareasSinFuente],
+      ] as const)
+    : [];
+  const importedActivity = report.counts.actividadImportada ?? 0;
+  const listedObservations = withTaskFigures
+    ? observations.filter(([observation]) => !MIGRATION_TASK_OBSERVATIONS.includes(observation))
+    : observations;
   return (
     <div className="space-y-3 text-sm text-gray-700 dark:text-gray-200">
       <p>
@@ -237,6 +252,20 @@ function FileAndObservationReport({ report }: { report: MigrationBatchReport }) 
         {report.counts.archivos.leidos}
       </p>
       {complemented > 0 ? <p>Titulares complementados: {complemented}</p> : null}
+      {taskFigures.length > 0 ? (
+        <ul aria-label="Tareas de UISP" className="ml-4 list-disc">
+          {taskFigures.map(([label, count]) => (
+            <li key={label}>
+              {label}: {count}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {importedActivity > 0 ? (
+        <p>
+          {MIGRATION_TASK_FIGURE_LABELS.actividad}: {importedActivity}
+        </p>
+      ) : null}
       {fileRejections.length > 0 ? (
         <ul aria-label="Archivos rechazados" className="ml-4 list-disc">
           {fileRejections.map(([reason, count]) => (
@@ -246,11 +275,11 @@ function FileAndObservationReport({ report }: { report: MigrationBatchReport }) 
           ))}
         </ul>
       ) : null}
-      {observations.length > 0 ? (
+      {listedObservations.length > 0 ? (
         <>
           <p className="font-medium text-gray-900 dark:text-white">Observaciones</p>
           <ul aria-label="Observaciones" className="ml-4 list-disc">
-            {observations.map(([observation, count]) => (
+            {listedObservations.map(([observation, count]) => (
               <li key={observation}>
                 {MIGRATION_OBSERVATION_LABELS[observation]}:{' '}
                 {/* Las tareas se cuentan una a una, no por ticket que las referencia. */}

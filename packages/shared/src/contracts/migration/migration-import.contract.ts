@@ -95,6 +95,8 @@ export const MIGRATION_ENTITIES = [
   'PAGO',
   'TICKET',
   'SOPORTE_DOCUMENTAL',
+  /** Tarea de UISP leída por API (ola D, ADR-110 D18). */
+  'TAREA',
 ] as const;
 export type MigrationEntity = (typeof MIGRATION_ENTITIES)[number];
 
@@ -106,6 +108,7 @@ export const MIGRATION_EXTERNAL_ID_PREFIX: Record<MigrationEntity, string> = {
   PAGO: 'payment',
   TICKET: 'ticket',
   SOPORTE_DOCUMENTAL: 'document',
+  TAREA: 'job',
 };
 
 /**
@@ -203,6 +206,12 @@ export const MIGRATION_OBSERVATIONS = [
   'FACTURA_PROFORMA',
   /** Nota del cliente de UISP más sus atributos superan el tope de una nota interna y se recortan. Solo el conteo. */
   'NOTA_UISP_RECORTADA',
+  /** Tareas de UISP todavía abiertas: no se importan, se crean a mano en iWana. Solo el conteo. */
+  'TAREAS_ABIERTAS_EN_UISP',
+  /** La lectura por API llegó al tope por lote: lo no leído cuenta como tarea sin fuente. */
+  'LECTURA_API_TRUNCADA',
+  /** Tareas aceptadas sin `clientId` en UISP: se enlazan solo por el ticket. Solo el conteo. */
+  'TAREAS_SIN_CLIENTE_EN_UISP',
 ] as const;
 export type MigrationObservation = (typeof MIGRATION_OBSERVATIONS)[number];
 
@@ -324,6 +333,10 @@ export const MigrationBatchCountsSchema = z
     entidades: z.record(z.enum(MIGRATION_ENTITIES), MigrationEntityCountsSchema),
     observaciones: z.record(z.enum(MIGRATION_OBSERVATIONS), countSchema),
     tareasSinFuente: countSchema,
+    /** Ola D: opcionales para no invalidar lotes anteriores. */
+    tareasImportables: countSchema.optional(),
+    tareasAbiertas: countSchema.optional(),
+    actividadImportada: countSchema.optional(),
     pendientesEquivalencia: z.array(MigrationPendingValueSchema),
     /** Titulares de UISP que completarán un suscriptor existente; los counts previos traen 0. */
     titulares: z.object({ complementados: countSchema }).strict().default({ complementados: 0 }),

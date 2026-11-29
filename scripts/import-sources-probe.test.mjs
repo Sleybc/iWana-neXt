@@ -43,6 +43,7 @@ const SECRETS = {
   SIIGO_USERNAME: 'api-usuario@siigo-falso.test',
   SIIGO_ACCESS_KEY: 'siigo-access-key-sintetica-0004',
 };
+const TICKET_TEXT = 'Cliente reporta corte total frente al parque';
 const SIIGO_TOKEN = 'siigo-jwt-sintetico-0005';
 
 const FAST = { siigoIntervalMs: 1, timeoutMs: 5_000, siigoTimeoutMs: 5_000 };
@@ -216,6 +217,33 @@ function uispHandler(method, path, q, headers) {
   if (path === `${base}/scheduling/jobs/tasks`) return [200, []];
   if (path === `${base}/custom-attributes`)
     return [200, [{ id: 1, name: 'Cédula', key: 'cedula', attributeType: 'client' }]];
+  if (path === `${base}/ticketing/tickets`)
+    return [
+      200,
+      [
+        { id: 31, clientId: 22, subject: PII.nombre, status: 1, assignedJobIds: [7] },
+        { id: 32, clientId: 23, subject: PII.direccion, status: 3, assignedJobIds: [] },
+        { id: 33, clientId: 24, subject: PII.email, status: 1 },
+      ],
+    ];
+  if (/^\/crm\/api\/v1\.0\/ticketing\/tickets\/\d+$/u.test(path))
+    return [
+      200,
+      {
+        id: Number(path.split('/').pop()),
+        clientId: 22,
+        status: 1,
+        assignedJobIds: [7],
+        activity: [
+          { id: 1, type: 'comment', comment: { body: TICKET_TEXT, userId: 5 }, createdDate: 'x' },
+          { id: 2, type: 'comment', comment: { body: PII.telefono } },
+          { id: 3, type: 'statusChange', from: 0, to: 1 },
+          { id: 4, type: 'jobAdd', jobId: 7 },
+          { id: 5, type: PII.email },
+          { id: 6, type: 'texto libre con espacios que no es un tipo' },
+        ],
+      },
+    ];
   if (path === `${base}/clients`)
     return [
       200,
@@ -315,6 +343,7 @@ function adminoltCsv(dir) {
 }
 
 function assertNoLeak(text) {
+  assert.ok(!text.includes(TICKET_TEXT), 'fuga de texto de ticket');
   for (const [k, v] of Object.entries({ ...PII, ...SECRETS, SIIGO_TOKEN }))
     assert.ok(!text.includes(v), `fuga de ${k}`);
   assert.ok(!/password_/u.test(text), 'aparece un campo password_*');
@@ -501,6 +530,54 @@ test('corrida completa: V2–V9 con hallazgos y sin PII ni credenciales en el in
   } finally {
     await Promise.all([wh.close(), uisp.close(), siigo.close()]);
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('V7: forma de tickets y activity[] con conteos, sin texto libre y dentro del tope', async () => {
+  const fake = await startFake(uispHandler);
+  try {
+    const { report, secrets } = await runProbe({
+      env: { UISP_BASE_URL: fake.url, UISP_APP_KEY: SECRETS.UISP_APP_KEY },
+      only: ['uisp'],
+      options: FAST,
+    });
+    const v7 = report.verificaciones.V7;
+    assert.equal(v7.estado, 'OK');
+    assert.deepEqual(v7.hallazgos.tickets, {
+      enLista: 3,
+      detallesLeidos: 2,
+      conAssignedJobIds: 1,
+      conAssignedJobIdsVacio: 1,
+      sinAssignedJobIds: 1,
+      actividadPorTipoLista: {},
+      actividadPorTipoDetalle: { comment: 4, statusChange: 2, jobAdd: 2, '(otro)': 4 },
+    });
+    const gets = fake.requests.filter((r) => r.path.includes('/ticketing/tickets'));
+    assert.deepEqual(
+      gets.map((r) => r.path),
+      [
+        '/crm/api/v1.0/ticketing/tickets',
+        '/crm/api/v1.0/ticketing/tickets/31',
+        '/crm/api/v1.0/ticketing/tickets/32',
+      ],
+    );
+    assert.equal(gets[0].query.get('limit'), '5');
+    assert.equal(fake.requests.length, 10);
+    assert.ok(fake.requests.length <= 30, 'tope global de 30 llamadas');
+
+    const detail = report.llamadas.find((c) => c.etiqueta === 'ticket detalle');
+    assert.deepEqual(detail.forma.campos['activity[].type'].valores, {
+      comment: 2,
+      statusChange: 1,
+      jobAdd: 1,
+    });
+    assert.equal(detail.forma.campos['activity[].comment.body'].valores, undefined);
+    const text = JSON.stringify(report);
+    assert.ok(!text.includes('texto libre'), 'fuga de texto libre');
+    assertNoLeak(text);
+    for (const s of secrets) assert.ok(!text.includes(s));
+  } finally {
+    await fake.close();
   }
 });
 

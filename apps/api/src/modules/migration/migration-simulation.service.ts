@@ -17,7 +17,16 @@ import {
 import { MigrationBillingImportPort } from './ports/migration-import.ports';
 import { MigrationTitularLookupPort } from './ports/migration-titular-lookup.port';
 import { parseUispPackage, type ParseUispResult } from './uisp/uisp-parser';
+import { UispApiReadsService } from './uisp-api/uisp-api-reads.service';
+import {
+  normalizeActivityEntry,
+  normalizeJob,
+  type UispActivityEntry,
+  type UispApiReads,
+  type UispJobRead,
+} from './uisp-api/uisp-client-reads';
 import { UispPaymentMethodNamesService } from './uisp-api/uisp-payment-methods';
+import { collectApiReadTargets } from './uisp/uisp-job-mapping';
 import {
   buildMappingIndex,
   collectTitularKeys,
@@ -32,6 +41,28 @@ export interface ResolvedTenant {
   schemaName: string;
   /** Para abrir el `TenantContext` de los puertos que lo exigen dentro de un job (D3). */
   tenantSlug?: string;
+}
+
+/**
+ * Nombres de los métodos de pago que la simulación dejó como etiqueta de un pendiente `METODO_PAGO`
+ * (ADR-110 v1.4 D17): al revalidar se reaprovechan en vez de volver a pedirlos a UISP.
+ */
+function paymentMethodLabelsFrom(
+  counts: {
+    pendientesEquivalencia: Array<{
+      kind: string;
+      externalValue: string;
+      externalLabel: string | null;
+    }>;
+  } | null,
+): Map<string, string> {
+  const names = new Map<string, string>();
+  for (const pending of counts?.pendientesEquivalencia ?? []) {
+    if (pending.kind === 'METODO_PAGO' && pending.externalLabel) {
+      names.set(pending.externalValue, pending.externalLabel);
+    }
+  }
+  return names;
 }
 
 /** Error que no se resuelve reintentando (el processor lo marca como fallo definitivo). */
@@ -74,6 +105,7 @@ export class MigrationSimulationService {
     private readonly titularLookup: MigrationTitularLookupPort,
     private readonly billing: MigrationBillingImportPort,
     @Optional() private readonly paymentMethods?: UispPaymentMethodNamesService,
+    @Optional() private readonly apiReads?: UispApiReadsService,
   ) {}
 
   async resolveTenant(tenantId: string): Promise<ResolvedTenant> {
@@ -157,6 +189,10 @@ export class MigrationSimulationService {
    * su primera promoción (D4): el operador resuelve las equivalencias pendientes después de la
    * simulación, y un registro rechazado entonces por falta de equivalencia no debe quedar
    * excluido. No actúa si alguna fila ya se promovió (reintento de una promoción parcial).
+   *
+   * Nunca llama a UISP (ola D, CA-D4): conserva las tareas (`TAREA`), la actividad por API de los
+   * tickets (`derived.apiActivity`), el aviso de tope y las etiquetas de los métodos de pago
+   * (D17) que la simulación guardó, y las vuelve a aplicar sobre las intermedias nuevas.
    */
   async restageForPromotion(tenant: ResolvedTenant, batchId: string): Promise<boolean> {
     return this.stage(tenant, batchId, 'CARGADO');
@@ -180,10 +216,18 @@ export class MigrationSimulationService {
     const files = counts.success ? counts.data.archivos.recibidos : 0;
     const packages = await this.readPackages(expectedPrefix, files);
     // Fuera de la transacción: la lectura a UISP no debe sostener el bloqueo del lote.
+    // Al revalidar no se llama a UISP: las etiquetas D17 salen de los pendientes ya guardados.
     const paymentMethodNames =
-      expectedStatus === 'SIMULADO' && this.paymentMethods
-        ? await this.paymentMethods.load(tenant)
-        : new Map<string, string>();
+      expectedStatus === 'SIMULADO'
+        ? this.paymentMethods
+          ? await this.paymentMethods.load(tenant)
+          : new Map<string, string>()
+        : paymentMethodLabelsFrom(counts.success ? counts.data : null);
+    // Ola D: tareas y actividad por API, solo en la simulación y también fuera de la transacción.
+    const simulatedReads =
+      expectedStatus === 'SIMULADO' && this.apiReads
+        ? ((await this.apiReads.load(tenant, collectApiReadTargets(packages))) ?? undefined)
+        : undefined;
 
     const staged = await runInTenantSchema(this.dataSource, tenant.schemaName, async (qr) => {
       const locked = (await qr.query(
@@ -200,7 +244,12 @@ export class MigrationSimulationService {
         )) as unknown[];
         if (promoted.length > 0) return false;
       }
-      const result = await this.buildResult(qr, tenant, packages, paymentMethodNames);
+      // Antes del DELETE: lo leído por API no se puede volver a pedir al revalidar.
+      const apiReads =
+        expectedStatus === 'CARGADO'
+          ? await this.preservedApiReads(qr, tenant.tenantId, batchId, counts)
+          : simulatedReads;
+      const result = await this.buildResult(qr, tenant, packages, paymentMethodNames, apiReads);
       await qr.query(`DELETE FROM migration_staging_records WHERE batch_id = $1`, [batchId]);
       await this.insertRecords(qr, tenant.tenantId, batchId, result.records);
       await qr.query(
@@ -226,11 +275,60 @@ export class MigrationSimulationService {
     return staged;
   }
 
+  /**
+   * Lo que la simulación leyó por API, reconstruido de las intermedias del lote: las tareas
+   * (`TAREA`, de cualquier estado) y la actividad de cada `TICKET`. Solo si el lote se simuló con
+   * conexión (`tareasImportables` presente); si no, `undefined` y la revalidación es la de antes.
+   */
+  private async preservedApiReads(
+    qr: QueryRunner,
+    tenantId: string,
+    batchId: string,
+    counts: ReturnType<typeof MigrationBatchCountsSchema.safeParse>,
+  ): Promise<UispApiReads | undefined> {
+    if (!counts.success || counts.data.tareasImportables === undefined) return undefined;
+    const rows = (await qr.query(
+      `SELECT entity, external_id, payload_encrypted
+         FROM migration_staging_records
+        WHERE tenant_id = $1 AND batch_id = $2 AND entity = ANY($3::varchar[])`,
+      [tenantId, batchId, ['TAREA', 'TICKET']],
+    )) as Array<{ entity: string; external_id: string; payload_encrypted: string }>;
+    const jobs = new Map<string, UispJobRead>();
+    const activity = new Map<string, readonly UispActivityEntry[]>();
+    for (const row of rows) {
+      const payload = this.crypto.decryptPayload<{
+        raw?: unknown;
+        derived?: { apiActivity?: unknown } | null;
+      }>(row.payload_encrypted);
+      // Lo descifrado se vuelve a normalizar (mismo filtro que la lectura original): una intermedia
+      // alterada o con forma inesperada no introduce campos extra ni texto libre al lote.
+      const sourceId = row.external_id.slice(row.external_id.lastIndexOf(':') + 1);
+      if (row.entity === 'TAREA') {
+        const job = normalizeJob(payload.raw, sourceId);
+        if (job) jobs.set(job.id, job);
+      } else if (Array.isArray(payload.derived?.apiActivity)) {
+        activity.set(
+          sourceId,
+          payload.derived.apiActivity.flatMap((entry: unknown) => {
+            const normalized = normalizeActivityEntry(entry);
+            return normalized ? [normalized] : [];
+          }),
+        );
+      }
+    }
+    return {
+      jobs,
+      activity,
+      truncated: counts.data.observaciones['LECTURA_API_TRUNCADA'] ?? 0,
+    };
+  }
+
   private async buildResult(
     qr: QueryRunner,
     tenant: ResolvedTenant,
     packages: ParseUispResult[],
     paymentMethodNames: ReadonlyMap<string, string>,
+    apiReads?: UispApiReads,
   ): Promise<SimulationResult> {
     const mappingRows = (await qr.query(
       `SELECT kind, external_value, action, target_ref FROM migration_mappings
@@ -263,6 +361,7 @@ export class MigrationSimulationService {
       titularLinks,
       firstOwnIssueDates,
       paymentMethodNames,
+      ...(apiReads ? { apiReads } : {}),
       mappings: buildMappingIndex(
         mappingRows.map((row) => ({
           kind: row.kind,

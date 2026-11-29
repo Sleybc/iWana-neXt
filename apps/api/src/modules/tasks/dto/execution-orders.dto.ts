@@ -1027,11 +1027,16 @@ export const DispatchExecutionOrderSchema = z
     // a mano» de «nadie declaró nada» (spec §3.8). Ausente = 400.
     originContext: z
       .nativeEnum(WorkOrderSourceContext)
-      .refine((value) => value !== WorkOrderSourceContext.PROVISIONING, {
-        message:
-          'PROVISIONING no tiene camino de despacho: retire la etiqueta o abra consulta de producto (MOD11-ORIGEN-OT §3.8).',
-        params: { code: 'ORIGIN_WITHOUT_PATH' },
-      }),
+      .refine(
+        (value): boolean =>
+          value !== WorkOrderSourceContext.PROVISIONING &&
+          value !== WorkOrderSourceContext.MIGRATION,
+        {
+          message:
+            'PROVISIONING y MIGRATION no tienen camino de despacho: PROVISIONING se retira (MOD11-ORIGEN-OT §3.8) y MIGRATION solo lo declara la importación.',
+          params: { code: 'ORIGIN_WITHOUT_PATH' },
+        },
+      ),
     originRefId: z.string().trim().max(160).optional().nullable(),
     workType: z.nativeEnum(WfmWorkType),
     // Obligatoria (spec §3.6.1): sin sede la OT nace muerta —visible pero

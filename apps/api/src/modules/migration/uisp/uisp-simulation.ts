@@ -12,6 +12,8 @@ import {
   type MigrationPendingValue,
   type MigrationRejectionReason,
 } from '@iwana/shared';
+import type { UispApiReads, UispJobRead } from '../uisp-api/uisp-client-reads';
+import { OPEN_TASK_REASON, taskFacts } from './uisp-job-mapping';
 import type { ParseUispResult, ParsedUispPackage, UispClient } from './uisp-parser';
 import {
   amount,
@@ -82,13 +84,23 @@ export interface SimulationContext extends TitularLookupFacts {
   firstOwnIssueDates?: ReadonlyMap<string, string>;
   /** Nombres de los métodos de pago de UISP por `methodId` (ADR-110 v1.4 D17). */
   paymentMethodNames?: ReadonlyMap<string, string>;
+  /**
+   * Tareas y actividad de tickets leídas por API (ola D, ADR-110 v1.5 D18) o conservadas de la
+   * simulación al revalidar. Ausente = sin conexión: la simulación es exactamente la de antes.
+   */
+  apiReads?: UispApiReads;
 }
 
 export interface StagedRecord {
   entity: MigrationEntity;
   externalId: string;
   status: 'VALIDO' | 'RECHAZADO';
-  reason: MigrationRejectionReason | null;
+  /**
+   * `TAREA_ABIERTA_EN_UISP`: tarea abierta que no se importa. Se guarda como `RECHAZADO` (el
+   * CHECK de la intermedia no admite otro estado) pero no es un rechazo del informe: no entra a
+   * `rejections` ni a los conteos por entidad, solo a `tareasAbiertas`.
+   */
+  reason: MigrationRejectionReason | typeof OPEN_TASK_REASON | null;
   /** Carga útil para la promoción; se cifra antes de persistir. */
   payload: Record<string, unknown>;
 }
@@ -246,8 +258,14 @@ class SimulationAccumulator {
   readonly rejections: MigrationBatchRejections = {};
   private readonly seen = new Set<string>();
   private readonly pending = new Map<string, MigrationPendingValue>();
+  /** Ola D: tareas abiertas y entradas de actividad por API (solo con lecturas por API). */
+  private openTasks = 0;
+  private activityEntries = 0;
 
-  constructor(filesReceived: number) {
+  constructor(
+    filesReceived: number,
+    private readonly withApiReads = false,
+  ) {
     this.counts = {
       procesamiento: 'COMPLETADO',
       archivos: { recibidos: filesReceived, leidos: 0, rechazados: {} },
@@ -291,6 +309,33 @@ class SimulationAccumulator {
         ...(titularSummary ? { titularSummary } : {}),
       });
     }
+  }
+
+  /**
+   * Tarea abierta en UISP: no se importa (se crea a mano en iWana). Queda como intermedia
+   * `RECHAZADO` con su motivo para que la revalidación la conserve, pero no cuenta como
+   * rechazo (`rejections`) ni en `entidades`: solo en `tareasAbiertas` y su observación.
+   */
+  addOpenTask(externalId: string, payload: Record<string, unknown>): void {
+    const key = `TAREA\u0000${externalId}`;
+    if (this.seen.has(key)) {
+      this.add('TAREA', externalId, null, payload);
+      return;
+    }
+    this.seen.add(key);
+    this.openTasks += 1;
+    this.observe('TAREAS_ABIERTAS_EN_UISP');
+    this.records.push({
+      entity: 'TAREA',
+      externalId,
+      status: 'RECHAZADO',
+      reason: OPEN_TASK_REASON,
+      payload,
+    });
+  }
+
+  addApiActivity(count: number): void {
+    this.activityEntries += count;
   }
 
   hasExternalId(entity: MigrationEntity, externalId: string): boolean {
@@ -337,6 +382,11 @@ class SimulationAccumulator {
     this.counts.pendientesEquivalencia = [...this.pending.values()].sort(
       (a, b) => a.kind.localeCompare(b.kind) || a.externalValue.localeCompare(b.externalValue),
     );
+    if (this.withApiReads) {
+      this.counts.tareasImportables = this.counts.entidades.TAREA?.validos ?? 0;
+      this.counts.tareasAbiertas = this.openTasks;
+      this.counts.actividadImportada = this.activityEntries;
+    }
     return { records: this.records, counts: this.counts, rejections: this.rejections };
   }
 }
@@ -589,18 +639,56 @@ function simulatePackage(
   for (const { record, index, attachmentPaths } of pkg.tickets) {
     const id = safeId(record?.id) ?? `sin-id-${fileIndex}-${index}`;
     const invalid = !record || !safeId(record.id) || !belongs(record.clientId);
-    const missingJobs = (record?.assignedJobIds ?? []).filter(
-      (jobId) => !pkg.jobIds.has(String(jobId)),
-    ).length;
+    const ticketReason: MigrationRejectionReason | null = invalid ? 'DATOS_INVALIDOS' : dependency;
+    const ticketExternalId = externalIdOf('TICKET', id);
+    const apiReads = ctx.apiReads;
+    // Tareas que no viajan en `jobs.json`: las leídas por API se importan; el resto, sin fuente.
+    const jobs: Array<{ id: string; read: UispJobRead | undefined }> = [];
+    let missingJobs = 0;
+    for (const jobId of record?.assignedJobIds ?? []) {
+      if (pkg.jobIds.has(String(jobId))) continue;
+      const read = apiReads?.jobs.get(String(jobId));
+      if (read) jobs.push({ id: String(jobId), read });
+      else missingJobs += 1;
+    }
     if (missingJobs > 0) {
       acc.observe('TAREAS_SIN_FUENTE');
       acc.counts.tareasSinFuente += missingJobs;
     }
-    acc.add('TICKET', externalIdOf('TICKET', id), invalid ? 'DATOS_INVALIDOS' : dependency, {
+    const apiActivity = apiReads && !invalid ? (apiReads.activity.get(id) ?? []) : [];
+    acc.add('TICKET', ticketExternalId, ticketReason, {
       source: { ...source, index, attachmentPaths },
       raw: record,
-      derived: { clientExternalId, tasksWithoutSource: missingJobs },
+      derived: {
+        clientExternalId,
+        tasksWithoutSource: missingJobs,
+        ...(apiActivity.length > 0 ? { apiActivity } : {}),
+      },
     });
+    if (ticketReason === null) acc.addApiActivity(apiActivity.length);
+    for (const { id: jobId, read } of jobs) {
+      const facts = taskFacts(read!, ticketExternalId, clientExternalId);
+      const payload = {
+        source: { ...source },
+        raw: read,
+        derived: { ...facts },
+      };
+      const taskExternalId = externalIdOf('TAREA', jobId);
+      const firstSeen = !acc.hasExternalId('TAREA', taskExternalId);
+      // No se importa la tarea de otro cliente; una sin cliente en UISP se acepta por el ticket.
+      const sameClient = belongs(read!.clientId);
+      // Aceptada sin `clientId` en UISP: solo la ata el ticket; se cuenta aparte (una vez por tarea).
+      if (firstSeen && ticketReason === null && sameClient && read!.clientId === null) {
+        acc.observe('TAREAS_SIN_CLIENTE_EN_UISP');
+      }
+      if (ticketReason !== null || !sameClient) {
+        acc.add('TAREA', taskExternalId, ticketReason ?? 'DATOS_INVALIDOS', payload);
+      } else if (!facts.closed) {
+        acc.addOpenTask(taskExternalId, payload);
+      } else {
+        acc.add('TAREA', taskExternalId, facts.startedAt ? null : 'DATOS_INVALIDOS', payload);
+      }
+    }
   }
 
   // ── Documentos: código estable por contenido, nunca el nombre del archivo ──
@@ -627,7 +715,11 @@ export function simulateBatch(
   results: Array<ParseUispResult>,
   ctx: SimulationContext,
 ): SimulationResult {
-  const acc = new SimulationAccumulator(results.length);
+  const acc = new SimulationAccumulator(results.length, ctx.apiReads !== undefined);
+  if (ctx.apiReads && ctx.apiReads.truncated > 0) {
+    // La lectura llegó al tope por lote: lo no leído ya cuenta como tarea sin fuente.
+    acc.observe('LECTURA_API_TRUNCADA', ctx.apiReads.truncated);
+  }
   results.forEach((result, fileIndex) => {
     if (!result.ok) {
       acc.rejectFile(result.reason);

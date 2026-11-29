@@ -1,6 +1,10 @@
 import type { MigrationEntity } from '@iwana/shared';
 import type { ImportedTicketComment, ImportedTicketEvent } from '../ports/migration-import.ports';
-import { ticketCommentEntries, ticketHistoryEntries } from './uisp-promotion-mapping';
+import {
+  jobLinkEntries,
+  ticketCommentEntries,
+  ticketHistoryEntries,
+} from './uisp-promotion-mapping';
 import { uispUserNumber as stagedUserNumber } from './uisp-staged-user-refs';
 
 /**
@@ -36,7 +40,12 @@ export interface TicketAttribution {
  * ticket queda a nombre de quien importa (no se toma el autor de un comentario posterior, que
  * no abrió el ticket).
  */
-export function ticketAttribution(raw: Raw, resolve: UispUserResolver): TicketAttribution {
+export function ticketAttribution(
+  raw: Raw,
+  resolve: UispUserResolver,
+  /** Actividad leída por API (`derived.apiActivity`, ola D); se une a la del ZIP. */
+  apiActivity?: unknown,
+): TicketAttribution {
   const lookup = (value: unknown) => {
     const number = uispUserNumber(value);
     return number === null ? null : resolve(number);
@@ -46,7 +55,7 @@ export function ticketAttribution(raw: Raw, resolve: UispUserResolver): TicketAt
     // El comentario del cliente (D-B1) nunca lleva usuario, aunque haya equivalencia.
     authorUserId: comment.authorKind === 'CUSTOMER' ? null : lookup(userId),
   }));
-  const history = ticketHistoryEntries(raw).map((entry): ImportedTicketEvent => {
+  const history = ticketHistoryEntries(raw, apiActivity).map((entry): ImportedTicketEvent => {
     const base = {
       type: entry.type,
       occurredAt: entry.occurredAt,
@@ -80,8 +89,40 @@ export function paymentAttribution(
   return { createdBy: number === null ? null : resolve(number) };
 }
 
+export interface TaskAttribution {
+  /** Técnico con equivalencia vigente, o `null` (la orden queda a nombre de quien promueve). */
+  assignedUserId: string | null;
+  /** Fecha y autor del `assignment_job` de esta tarea en el ticket; `null` si no existe. */
+  link: { occurredAt: string; actorUserId: string | null } | null;
+}
+
+/**
+ * Atribución de una tarea (ola D): el técnico (`derived.assignedUserId`) y, si la actividad del
+ * ticket (ZIP y API) trae el `assignment_job` de esa tarea, su fecha y autor.
+ */
+export function taskAttribution(
+  derived: Raw,
+  ticketPayload: { raw?: Raw; derived?: Record<string, unknown> | null } | null | undefined,
+  resolve: UispUserResolver,
+): TaskAttribution {
+  const lookup = (value: unknown) => {
+    const number = uispUserNumber(value);
+    return number === null ? null : resolve(number);
+  };
+  const jobId = String(derived?.['jobId'] ?? '');
+  const entry = jobLinkEntries(ticketPayload).find((candidate) => candidate.jobId === jobId);
+  return {
+    assignedUserId: lookup(derived?.['assignedUserId']),
+    link: entry ? { occurredAt: entry.occurredAt, actorUserId: lookup(entry.userId) } : null,
+  };
+}
+
 /** Números de UISP de un registro que atribuyen algo al importarlo (sin repetir). */
-export function referencedUserNumbers(entity: MigrationEntity, raw: Raw): string[] {
+export function referencedUserNumbers(
+  entity: MigrationEntity,
+  raw: Raw,
+  apiActivity?: unknown,
+): string[] {
   const numbers = new Set<string>();
   const add = (value: unknown) => {
     const number = uispUserNumber(value);
@@ -90,13 +131,17 @@ export function referencedUserNumbers(entity: MigrationEntity, raw: Raw): string
   if (entity === 'TICKET') {
     add(raw?.['assignedUserId']);
     for (const entry of ticketCommentEntries(raw)) add(entry.userId);
-    for (const entry of ticketHistoryEntries(raw)) {
+    for (const entry of ticketHistoryEntries(raw, apiActivity)) {
       add(entry.userId);
       if (entry.kind === 'ASSIGNMENT') {
         add(entry.assignee);
         add(entry.previousAssignee);
       }
     }
+    // Autor de «tarea añadida» (`WORK_ORDER_LINKED`, ola D).
+    for (const link of jobLinkEntries({ raw, derived: { apiActivity } })) add(link.userId);
+  } else if (entity === 'TAREA') {
+    add(raw?.['assignedUserId']);
   } else if (entity === 'PAGO') {
     add(raw?.['userId']);
   }

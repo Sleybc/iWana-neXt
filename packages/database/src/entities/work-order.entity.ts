@@ -77,6 +77,14 @@ export class WorkOrder {
   @Column({ name: 'source_ref', type: 'varchar', length: 160, nullable: true })
   sourceRef: string | null;
 
+  /** Identificador de importación `uisp:job:<id>` (migración 222); null fuera de importaciones. */
+  @Column({ name: 'external_id', type: 'varchar', length: 64, nullable: true })
+  externalId: string | null;
+
+  /** Lote de importación que creó la OT (migración 222). */
+  @Column({ name: 'import_batch_id', type: 'uuid', nullable: true })
+  importBatchId: string | null;
+
   @Column({ type: 'varchar', length: 200 })
   summary: string;
 

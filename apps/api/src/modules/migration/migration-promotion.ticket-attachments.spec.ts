@@ -1,4 +1,8 @@
 import { MigrationPromotionService } from './migration-promotion.service';
+import {
+  expectNoWorkOrderPortCalls,
+  workOrderImportPortDouble,
+} from './test/work-order-import-port.double';
 import { migrationTicketAttachmentExternalId } from '@iwana/shared';
 import type { UispTicketAttachmentPlan } from './uisp/uisp-ticket-attachments';
 
@@ -41,6 +45,7 @@ describe('MigrationPromotionService — adjuntos de tickets por motivo (M4)', ()
         .mockResolvedValueOnce({ status: 'SKIPPED', reason: 'EXCEDE_MAXIMO_POR_COMENTARIO' })
         .mockResolvedValueOnce({ status: 'SKIPPED', reason: 'TAMANO_EXCEDIDO' }),
     };
+    const workOrders = workOrderImportPortDouble();
     const service = new MigrationPromotionService(
       {} as never,
       {} as never,
@@ -54,6 +59,7 @@ describe('MigrationPromotionService — adjuntos de tickets por motivo (M4)', ()
       {} as never,
       {} as never,
       {} as never,
+      workOrders as never,
     );
     const entries = new Map<string, Buffer>([
       ['tickets/41/acta.pdf', Buffer.from('%PDF-1.7')],
@@ -94,6 +100,8 @@ describe('MigrationPromotionService — adjuntos de tickets por motivo (M4)', ()
       },
     });
     expect(attachmentAssets).toEqual(['asset-1']);
+    // Sin tareas en el lote, la promoción no toca el puerto de órdenes de trabajo.
+    expectNoWorkOrderPortCalls(workOrders);
     expect(support.createImportedAttachment).toHaveBeenCalledTimes(3);
     expect(support.createImportedAttachment).toHaveBeenCalledWith(
       expect.anything(),

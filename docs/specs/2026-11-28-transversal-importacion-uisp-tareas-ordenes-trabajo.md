@@ -1,7 +1,7 @@
 # Spec — Transversal · Importación UISP: ola D, tareas de Programación como órdenes de trabajo
 
-**Versión:** 0.3 (2026-11-28: §14, muestra real del ZIP; §15, actividad del ticket por API para la ola B)
-**Estado:** Borrador. Pendiente de la ola 0 con datos reales, de las decisiones D-D1 a D-D4 del usuario, de la enmienda de ADR-110 (§10) y de la revisión de AI-SEC-ENG; nada está aprobado.
+**Versión:** 1.0 (2026-11-28: aprobada; 2026-11-28: §14, muestra real del ZIP; §15, actividad del ticket por API para la ola B)
+**Estado:** Aprobada el 2026-11-28 por el usuario: «Apruebo la ola D, lánzala» (recomendaciones de D-D1 a D-D4 y enmienda de §10). En la tanda de preguntas del mismo día: actividad del ticket por API «Sí, incluirla» (§15 entra en el alcance); sonda de solo lectura «Sí, ejecútala»; F5 de la spec multifuente «OT históricas»; hallazgos A-1 y M-4 del HLD «Fuera de la ola». Enmienda aplicada en ADR-110 v1.5 (D18). Revisión de AI-SEC-ENG: en la ola, sobre el diff.
 **Fecha:** 2026-11-28
 **Emisor:** Claude Code, con criterio de AI-DATA-ENG
 **Módulos:** plataforma (migración) · MOD09 Soporte · MOD13 Tareas (órdenes de trabajo)

@@ -3,6 +3,7 @@ import {
   IsBoolean,
   IsDateString,
   IsEnum,
+  IsIn,
   IsNotEmpty,
   IsNumber,
   IsOptional,
@@ -13,12 +14,16 @@ import {
 } from 'class-validator';
 import { z } from 'zod';
 import { WorkOrderSourceContext, WfmWorkType, WorkOrderPriority } from '@iwana/shared';
+import {
+  CLIENT_WORK_ORDER_SOURCE_CONTEXTS,
+  clientWorkOrderSourceContextSchema,
+} from './work-order-source-context-input';
 
 // --- Zod schema ---
 
 /** Schema Zod para la creacion de una solicitud de visita. SPEC-MOD09 §6.2 */
 export const CreateVisitRequestSchema = z.object({
-  originContext: z.nativeEnum(WorkOrderSourceContext),
+  originContext: clientWorkOrderSourceContextSchema,
   originRef: z.string().max(160).optional().nullable(),
   originLabel: z.string().max(160).optional().nullable(),
   workType: z.nativeEnum(WfmWorkType),
@@ -59,8 +64,11 @@ export function toCreateVisitRequestInput(dto: CreateVisitRequestDto): CreateVis
 
 /** DTO para crear una solicitud de visita operativa. */
 export class CreateVisitRequestDto {
-  @ApiProperty({ enum: WorkOrderSourceContext, description: 'Sistema que solicita la visita' })
-  @IsEnum(WorkOrderSourceContext)
+  @ApiProperty({
+    enum: CLIENT_WORK_ORDER_SOURCE_CONTEXTS,
+    description: 'Sistema que solicita la visita',
+  })
+  @IsIn(CLIENT_WORK_ORDER_SOURCE_CONTEXTS as WorkOrderSourceContext[])
   originContext: WorkOrderSourceContext;
 
   @ApiPropertyOptional({

@@ -152,6 +152,8 @@ pnpm probe:import-sources --only uisp --out "$(mktemp -d)"
 
 Hace solo `GET` sobre las rutas fijas de la sonda, con un tope de 30 llamadas, y escribe un único `informe-sonda-fuentes.json` (permisos 0600) con status, tiempos, tamaños, paginación y la **forma** de cada respuesta; los valores solo aparecen para una lista blanca de enumerados (`import-sources-probe.mjs:287-343`). Interesa la verificación V6: claves de `scheduling/jobs` y `scheduling/jobs/{id}` (¿`clientId`?, ¿`ticketId`?, fechas, duración), de `scheduling/jobs/tasks` y de los adjuntos.
 
+V7 (tickets): además lee `ticketing/tickets` con `limit=5` y `ticketing/tickets/{id}` para 1-2 ids de esa respuesta (3 llamadas más; máximo 10 con `--only uisp` sin `UISP_NMS_TOKEN`, 12 con él, bajo el tope de 30) y registra la forma del ticket y de `activity[]`: claves y tipos, `status` y `activity[].type` como enumerados (los tipos que no son cadenas cortas alfanuméricas cuentan como `(otro)`), conteo de entradas de actividad por tipo y cuántos tickets traen `assignedJobIds` no vacío. Nunca texto de comentarios, asuntos, nombres ni ids de cliente.
+
 ### 3.4 Qué se registra después
 
 Una versión 0.2 de este anexo con: por archivo, las rutas de clave relevantes y el conteo; por punto de §1, su clasificación final. Sin valores, sin números de cliente, sin nombres. El ZIP y el informe de la sonda no se commitean.
@@ -312,3 +314,15 @@ El conector en uso recorre `GET /crm/api/v1.0/ticketing/tickets` y lee `activity
 - **Personal que interviene sin comentar:** quien asigna o cambia el estado solo aparece en esas entradas. Con el ZIP no se puede atribuir ni crear su equivalencia `USUARIO`. Hoy el conector de usuarios ya lo encuentra por la API como fila «sin datos», si su número aparece como asignado de una reasignación. El autor de la reasignación (`activity[].userId` de esa entrada) también entra por la regla «autor de cada actividad».
 - **Ola D:** la fecha y el autor de «tarea añadida» (`jobAssignment`) solo llegan por la API (spec D §14).
 - **Forma pendiente:** la forma interna de `assignment`, `statusChange` y `jobAssignment` (asignado anterior, estado anterior y nuevo, id de tarea) solo se confirma con una lectura por API. La sonda no lee `ticketing/tickets`, así que el seguimiento S-1 debe añadir `GET ticketing/tickets/{id}` a su lista, con la misma política de forma sin valores.
+
+## 9. Resultado de la sonda contra el UISP del ISP (2026-11-28, V6 y V7)
+
+Ejecutada por el usuario en su terminal, solo `GET`, 10 llamadas, huella TLS fijada. Solo formas y conteos.
+
+**Tarea (`scheduling/jobs`, `scheduling/jobs/{id}`):** claves `id`, `title`, `description` (texto libre), `assignedUserId` (número, nunca nulo en la muestra), `assignedUserFullName`, `clientId` (número o nulo), `date` (ISO con zona), `duration` (número, minutos), `status` (número; `2` en las 5 de la muestra), `address`, `gpsLat`, `gpsLon`, `attachments[]` (vacío), `tasks[]` (`id`, `jobId`, `label` texto libre, `closed`). **No hay `ticketId`** (`ticketIdEnJob: false`) ni fecha de cierre: el vínculo con el ticket solo sale de `tickets[].assignedJobIds` y el cierre se aproxima con `date + duration`. `scheduling/jobs/tasks` y `…/attachments` por tarea vuelven vacíos.
+
+**Ticket (`ticketing/tickets`, `…/{id}`):** `status` numérico (0 y 1 en la muestra), `assignedJobIds[]` numérico (4 de 5 con tareas), `activity[]` con `id`, `ticketId`, `userId` (nunca nulo), `public`, `createdAt` y **`type` en snake_case**: `comment`, `status_change`, `assignment`, `assignment_job`. Subobjetos: `statusChange.{previousStatus,status}` (números), `assignment.{assignedUserId,type:"add"}`, `jobAssignment.{assignedJobId,type:"add"}`; `clientAssignment`, `subjectChange`, `groupAssignment`, `tagAssignment` nulos en la muestra. La lista ya trae `activity[]` completa (15 entradas en 5 tickets), igual que el detalle.
+
+Consecuencias para la ola D: estado cerrado de tarea = `status === 2` (el único visto; los demás valores se tratan como abiertos); `closedAt = date + duration`; el mapeo de actividad debe aceptar los tipos en snake_case y apoyarse en el subobjeto no nulo; `assignment_job` da fecha y autor del `WORK_ORDER_LINKED`. Sin confirmar: valores de `status` distintos de 2 en tareas, `assignment` de tipo distinto de `add`, y entradas con `userId` nulo.
+
+**Decisión de ejecución (ola D):** una asignación de ticket con `assignment.type` distinto de `add` (p. ej. `remove`) no emite evento pero limpia al asignado previo, para que un `add` posterior sea `ASSIGNED` y no `REASSIGNED` con un previo desfasado; sin `type` (ZIP) se trata como `add`, igual que antes de la ola D.

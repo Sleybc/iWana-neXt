@@ -17,6 +17,9 @@ function build(
     retired?: { attachments: number; manual: number; mediaAssetIds: string[] };
     revertBatch?: jest.Mock;
     purge?: jest.Mock;
+    orderBlockers?: number;
+    ordersRetired?: number;
+    batchOrderIds?: string[];
   } = {},
 ) {
   const events: string[] = [];
@@ -79,6 +82,14 @@ function build(
       }),
   };
   const workOrders = { countReferences: jest.fn().mockResolvedValue(0) };
+  const workOrderImport = {
+    listBatchWorkOrderIds: jest.fn().mockResolvedValue(options.batchOrderIds ?? []),
+    countPostBatchReferences: jest.fn().mockResolvedValue(options.orderBlockers ?? 0),
+    revertBatch: jest.fn(async () => {
+      events.push('revertOrders');
+      return options.ordersRetired ?? 0;
+    }),
+  };
   const tags = { removeImportBatch: jest.fn().mockResolvedValue({ removed: 0 }) };
   const audit = { logWithin: jest.fn() };
   const service = new MigrationRevertService(
@@ -90,8 +101,9 @@ function build(
     workOrders as never,
     tags as never,
     audit as never,
+    workOrderImport as never,
   );
-  return { service, support, crm, audit, events };
+  return { service, support, crm, billing, audit, events, workOrderImport, workOrders, qr };
 }
 
 describe('MigrationRevertService — adjuntos de tickets (spec MOD09 adjuntos §2.3)', () => {
@@ -101,7 +113,7 @@ describe('MigrationRevertService — adjuntos de tickets (spec MOD09 adjuntos §
     });
     const result = MigrationRevertResultSchema.parse(await service.revert(scope, batchId, actorId));
     expect(result.adjuntosTicketsRetirados).toBe(3);
-    expect(events).toEqual(['retire', 'revertBatch', 'commit', 'purge']);
+    expect(events).toEqual(['retire', 'revertBatch', 'revertOrders', 'commit', 'purge']);
     expect(support.purgeImportedAttachmentFiles).toHaveBeenCalledWith('tenant_test', [
       'a1',
       'a2',
@@ -176,5 +188,69 @@ describe('MigrationRevertService — adjuntos de tickets (spec MOD09 adjuntos §
       status: 'REVERTIDO',
       adjuntosTicketsRetirados: 1,
     });
+  });
+});
+
+describe('MigrationRevertService — órdenes de trabajo importadas (ola D, CA-D6)', () => {
+  it('retira las órdenes tras el soporte (enlaces y eventos) y antes de facturación y CRM', async () => {
+    const { service, billing, crm, events, workOrderImport, qr } = build({ ordersRetired: 3 });
+    billing.revertBatch.mockImplementation(async () => {
+      events.push('billing');
+      return { documents: 0, payments: 0, allocations: 0, pdfKeys: [] };
+    });
+    crm.revertBatch.mockImplementation(async () => {
+      events.push('crm');
+      return { subscribers: 1, contracts: 0, documents: 0, suspensionRows: 0, storageKeys: [] };
+    });
+    await service.revert(scope, batchId, actorId);
+    expect(events).toEqual(['retire', 'revertBatch', 'revertOrders', 'billing', 'crm', 'commit']);
+    expect(workOrderImport.revertBatch).toHaveBeenCalledWith(qr.manager, {
+      tenantId: 't-1',
+      batchId,
+    });
+  });
+
+  it('informa TAREA en retirados y audita el conteo sin valores de UISP', async () => {
+    const { service, audit } = build({ ordersRetired: 3 });
+    const result = MigrationRevertResultSchema.parse(await service.revert(scope, batchId, actorId));
+    expect(result.retirados).toMatchObject({ TICKET: 2, TAREA: 3 });
+    expect(audit.logWithin.mock.calls[0]![0].newValue).toMatchObject({
+      retirados: { TAREA: 3 },
+    });
+  });
+
+  it('una orden de ejecución posterior sobre una orden del lote bloquea con ORDEN_DE_TRABAJO', async () => {
+    const { service, support, crm, workOrderImport } = build({ orderBlockers: 2 });
+    support.revertBlockers.mockResolvedValue([{ motivo: 'ORDEN_DE_TRABAJO', cantidad: 1 }]);
+    await expect(service.revert(scope, batchId, actorId)).rejects.toMatchObject({
+      response: {
+        code: 'MIGRATION_REVERT_BLOCKED',
+        details: { blockers: [{ motivo: 'ORDEN_DE_TRABAJO', cantidad: 3 }] },
+      },
+    });
+    expect(workOrderImport.revertBatch).not.toHaveBeenCalled();
+    expect(support.revertBatch).not.toHaveBeenCalled();
+    expect(crm.revertBatch).not.toHaveBeenCalled();
+  });
+
+  it('pasa los ids de las OT del lote a CRM, soporte y tareas para contar referencias posteriores (M-2)', async () => {
+    const ids = ['aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'];
+    const { service, support, workOrders, workOrderImport, qr } = build({ batchOrderIds: ids });
+    await service.revert(scope, batchId, actorId);
+    expect(workOrderImport.listBatchWorkOrderIds).toHaveBeenCalledWith(qr.manager, {
+      tenantId: 't-1',
+      batchId,
+    });
+    expect(support.revertBlockers.mock.calls[0]![2]).toMatchObject({ workOrderIds: ids });
+    expect(workOrders.countReferences.mock.calls[0]![1]).toMatchObject({ workOrderIds: ids });
+  });
+
+  it('una referencia posterior de tareas (conteo de countReferences) bloquea con ORDEN_DE_TRABAJO', async () => {
+    const { service, workOrders, workOrderImport } = build({ batchOrderIds: ['x'] });
+    workOrders.countReferences.mockResolvedValue(1);
+    await expect(service.revert(scope, batchId, actorId)).rejects.toMatchObject({
+      response: { details: { blockers: [{ motivo: 'ORDEN_DE_TRABAJO', cantidad: 1 }] } },
+    });
+    expect(workOrderImport.revertBatch).not.toHaveBeenCalled();
   });
 });

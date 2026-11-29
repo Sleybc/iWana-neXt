@@ -38,6 +38,12 @@ export interface MigrationBatchEntityIds {
    * `subscriberIds` (no llevan `import_batch_id`); CRM los usa para `DATO_COMPLETADO_MODIFICADO`.
    */
   complements?: ComplementRecord[];
+  /**
+   * Ids de las órdenes de trabajo importadas por el lote (WFM). Los llena la reversión para que
+   * Soporte y Tareas cuenten, en sus propias tablas, los registros posteriores que las referencian
+   * (`work_order_id` sin FK), sin leer `work_orders` (M-2).
+   */
+  workOrderIds?: string[];
 }
 
 // ── Complemento de un titular existente (spec 2026-11-15 §2.3–§2.6) ─────────────────────
@@ -510,6 +516,16 @@ export interface ImportedTicketAuthorsResult {
   changes: ImportedAuthorChange[];
 }
 
+export interface ImportedWorkOrderLinkInput {
+  tenantId: string;
+  batchId: string;
+  ticketId: string;
+  workOrderId: string;
+  /** Fecha del evento y del enlace (la de la asignación o cierre en UISP). */
+  occurredAt: Date;
+  actorUserId: string;
+}
+
 @Injectable()
 export abstract class MigrationSupportImportPort {
   abstract findTickets(
@@ -548,7 +564,18 @@ export abstract class MigrationSupportImportPort {
     tickets: ImportedTicketAuthors[],
   ): Promise<ImportedTicketAuthorsResult>;
 
-  /** Borra los eventos importados del lote, luego sus comentarios y tickets. */
+  /**
+   * Enlaza el ticket con una OT importada (ola D, E3): fila de `ticket_work_order_links` con
+   * `import_batch_id` y evento `WORK_ORDER_LINKED` importado (payload `{ workOrderId }`).
+   * SQL directo, sin notificar. Idempotente por ticket + OT: si ya hay enlace (o evento) no
+   * lo duplica. Devuelve si se creó el enlace.
+   */
+  abstract linkImportedWorkOrder(
+    manager: EntityManager,
+    input: ImportedWorkOrderLinkInput,
+  ): Promise<{ linked: boolean }>;
+
+  /** Borra enlaces y eventos importados del lote, luego sus comentarios y tickets. */
   abstract revertBatch(ctx: MigrationWriteContext): Promise<{ tickets: number }>;
 
   /**
@@ -613,5 +640,70 @@ export abstract class MigrationWorkOrderReferencesPort {
   abstract countReferences(
     ctx: MigrationReadContext,
     ids: MigrationBatchEntityIds,
+  ): Promise<number>;
+}
+
+// ── Órdenes de trabajo importadas (escritura, ola D) ────────────────────────────────────
+
+export interface ImportedWorkOrderInput {
+  tenantId: string;
+  batchId: string;
+  /** `uisp:job:<id>`. */
+  externalId: string;
+  closedAt: Date;
+  createdAt: Date;
+  assignedUserId: string;
+  /** Quien promueve el lote: queda como `created_by`. */
+  promotedBy: string;
+}
+
+/**
+ * Escritura de OT históricas por su dueño (WFM; ADR-110 D3, ola D E1). Corre en la
+ * transacción del llamador. La OT importada nace cerrada (`DONE`, origen `MIGRATION`), sin
+ * tareas, sin agenda y sin outbox.
+ */
+@Injectable()
+export abstract class MigrationWorkOrderImportPort {
+  /** Idempotente por `(tenant_id, external_id)`: si existe, devuelve su id con `created: false`. */
+  abstract createImportedWorkOrder(
+    manager: EntityManager,
+    input: ImportedWorkOrderInput,
+  ): Promise<{ workOrderId: string; created: boolean }>;
+
+  /**
+   * «Actualizar autores»: cambia asignado y `closed_by` solo si el asignado sigue siendo
+   * `fromUserId`. Devuelve si cambió algo.
+   */
+  abstract refreshImportedAssignee(
+    manager: EntityManager,
+    input: {
+      tenantId: string;
+      batchId: string;
+      externalId: string;
+      fromUserId: string;
+      toUserId: string;
+    },
+  ): Promise<boolean>;
+
+  /** Borra las OT del lote y devuelve cuántas. */
+  abstract revertBatch(
+    manager: EntityManager,
+    input: { tenantId: string; batchId: string },
+  ): Promise<number>;
+
+  /** Ids de las OT importadas por el lote (para que otros módulos cuenten sus referencias). */
+  abstract listBatchWorkOrderIds(
+    manager: EntityManager,
+    input: { tenantId: string; batchId: string },
+  ): Promise<string[]>;
+
+  /**
+   * Registros de WFM posteriores al lote que apuntan a OT del lote (`schedule_events`,
+   * `work_order_tasks`, `visit_requests`; bloquean la reversión). Las referencias de Soporte y de
+   * Tareas las cuentan sus adaptadores con `MigrationBatchEntityIds.workOrderIds`.
+   */
+  abstract countPostBatchReferences(
+    manager: EntityManager,
+    input: { tenantId: string; batchId: string },
   ): Promise<number>;
 }

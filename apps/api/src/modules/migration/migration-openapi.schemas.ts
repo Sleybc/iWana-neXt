@@ -282,6 +282,10 @@ export const MIGRATION_BATCH_REPORT_OPENAPI: SchemaObject = {
         },
         observaciones: countsBy(MIGRATION_OBSERVATIONS),
         tareasSinFuente: count,
+        // Solo en lotes simulados con conexión a UISP (ola D); los anteriores no los traen.
+        tareasImportables: count,
+        tareasAbiertas: count,
+        actividadImportada: count,
         pendientesEquivalencia: { type: 'array', items: MIGRATION_PENDING_VALUE_OPENAPI },
         titulares: {
           type: 'object',

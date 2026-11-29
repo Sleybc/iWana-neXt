@@ -17,6 +17,7 @@ import {
   MigrationBillingImportPort,
   MigrationCrmImportPort,
   MigrationSupportImportPort,
+  MigrationWorkOrderImportPort,
   MigrationWorkOrderReferencesPort,
   type ComplementRecord,
   type MigrationWriteContext,
@@ -52,7 +53,7 @@ function mergeBlockers(blockers: MigrationRevertBlocker[]): MigrationRevertBlock
  * Reversión por lote (ADR-110 D7; spec §3.3 paso 5). En una sola transacción: comprueba que
  * nada creado después referencie lo del lote (pago, aplicación, documento o periodo, contrato
  * o cambio de estado, ticket, soporte, nota, etiqueta, OT) y, si nada lo bloquea, retira en
- * orden inverso de dependencias: etiquetas → tickets → aplicaciones, documentos y pagos →
+ * orden inverso de dependencias: etiquetas → tickets (con sus enlaces y eventos) → órdenes de trabajo importadas → aplicaciones, documentos y pagos →
  * soportes, historial y contratos → suscriptores → party creados por el lote y huérfanos.
  * Si algo lo bloquea responde 409 con los motivos y no toca nada.
  *
@@ -75,6 +76,7 @@ export class MigrationRevertService {
     private readonly workOrders: MigrationWorkOrderReferencesPort,
     private readonly tags: SubscriberTagAssignmentPort,
     private readonly audit: AuditService,
+    private readonly workOrderImport: MigrationWorkOrderImportPort,
   ) {}
 
   /** `promotion_meta` de los titulares complementados del lote (solo ids, campos y HMAC). */
@@ -150,7 +152,19 @@ export class MigrationRevertService {
         // Titulares existentes complementados (spec 2026-11-15 §2.6): nunca se borran.
         const complements = await this.complementRecords(qr, scope.tenantId, batchId);
         if (complements.length > 0) ids.complements = complements;
-        const workOrders = await this.workOrders.countReferences(read, ids);
+        // Ids de las OT del lote: Soporte y Tareas cuentan con ellos sus `work_order_id` sin FK (M-2).
+        const batchWorkOrderIds = await this.workOrderImport.listBatchWorkOrderIds(qr.manager, {
+          tenantId: scope.tenantId,
+          batchId,
+        });
+        if (batchWorkOrderIds.length > 0) ids.workOrderIds = batchWorkOrderIds;
+        // Referencias posteriores a OT (ejecución) más las que apuntan a las OT importadas (ola D).
+        const workOrders =
+          (await this.workOrders.countReferences(read, ids)) +
+          (await this.workOrderImport.countPostBatchReferences(qr.manager, {
+            tenantId: scope.tenantId,
+            batchId,
+          }));
         // Antes que los comentarios (FK RESTRICT). Si algo bloquea, el throw revierte la
         // transacción: filas y activos vuelven y ningún objeto se purga (eso es tras el commit).
         const attachments = await this.support.retireBatchAttachments(ctx);
@@ -200,6 +214,11 @@ export class MigrationRevertService {
             details: { blockers: [{ motivo: 'TICKET_POSTERIOR', cantidad: 1 }] },
           });
         }
+        // Soporte ya retiró enlaces y eventos importados: la OT del lote ya no tiene referencias.
+        const orders = await this.workOrderImport.revertBatch(qr.manager, {
+          tenantId: scope.tenantId,
+          batchId,
+        });
         const billing = await this.billing.revertBatch(ctx);
         if (complements.length > 0) await this.crm.revertComplement(ctx, complements);
         const crm = await this.crm.revertBatch(
@@ -223,6 +242,7 @@ export class MigrationRevertService {
           DOCUMENTO_COBRO: billing.documents,
           PAGO: billing.payments,
           TICKET: support.tickets,
+          TAREA: orders,
           SOPORTE_DOCUMENTAL: crm.documents,
         };
         await this.audit.logWithin(

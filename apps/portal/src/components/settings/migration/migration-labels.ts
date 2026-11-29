@@ -117,6 +117,7 @@ export const MIGRATION_ENTITY_LABELS: Record<MigrationEntity, string> = {
   PAGO: 'Pagos',
   TICKET: 'Tickets',
   SOPORTE_DOCUMENTAL: 'Soportes documentales',
+  TAREA: 'Tareas',
 };
 
 export const MIGRATION_REJECTION_REASON_LABELS: Record<MigrationRejectionReason, string> = {
@@ -169,7 +170,27 @@ export const MIGRATION_OBSERVATION_LABELS: Record<MigrationObservation, string> 
   FACTURA_PROFORMA:
     'Facturas proforma que se dejan fuera (este lote necesita la importación completa de facturación)',
   NOTA_UISP_RECORTADA: `Notas de UISP recortadas a ${SUBSCRIBER_NOTE_BODY_MAX_LENGTH} caracteres`,
+  TAREAS_ABIERTAS_EN_UISP: 'Tareas abiertas en UISP: crear a mano',
+  LECTURA_API_TRUNCADA: 'Lectura de UISP incompleta por tope',
+  TAREAS_SIN_CLIENTE_EN_UISP: 'Tareas sin cliente en UISP, enlazadas por el ticket',
 };
+
+/**
+ * Cifras de tareas del informe de un lote simulado con conexión a UISP (ola D). Vocabulario de
+ * producto: «tareas» (no órdenes de trabajo) y «eventos del ticket» (la línea de tiempo).
+ */
+export const MIGRATION_TASK_FIGURE_LABELS = {
+  importadas: 'Tareas importadas',
+  abiertas: 'Tareas abiertas en UISP: crear a mano',
+  sinFuente: 'Tareas sin fuente',
+  actividad: 'Eventos del ticket leídos de UISP',
+} as const;
+
+/** Observaciones que el informe ya muestra como cifra de tareas (no se repiten en la lista). */
+export const MIGRATION_TASK_OBSERVATIONS: readonly MigrationObservation[] = [
+  'TAREAS_ABIERTAS_EN_UISP',
+  'TAREAS_SIN_FUENTE',
+];
 
 export const MIGRATION_MAPPING_KIND_LABELS: Record<MigrationMappingKind, string> = {
   PLAN: 'Plan',

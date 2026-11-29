@@ -35,6 +35,10 @@ export class TicketWorkOrderLink {
   @Column({ type: 'text', nullable: true })
   notes: string | null;
 
+  /** Lote de importación que creó el enlace (migración 222). */
+  @Column({ name: 'import_batch_id', type: 'uuid', nullable: true })
+  importBatchId: string | null;
+
   @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
   createdAt: Date;
 }

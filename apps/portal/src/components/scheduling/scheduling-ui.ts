@@ -270,6 +270,7 @@ const sourceContextLabels: Record<WorkOrderSourceContext, string> = {
   [WorkOrderSourceContext.PROVISIONING]: 'Provisionamiento',
   [WorkOrderSourceContext.TASKS]: 'Tareas',
   [WorkOrderSourceContext.MANUAL]: 'Manual',
+  [WorkOrderSourceContext.MIGRATION]: 'Importación',
 };
 
 const availabilityMeta: Record<
@@ -307,11 +308,17 @@ export const WORK_ORDER_PRIORITY_OPTIONS: SelectOption<WorkOrderPriority>[] = Ob
   workOrderPriorityMeta,
 ).map(([value, meta]) => ({ value: value as WorkOrderPriority, label: meta.label }));
 
+/**
+ * Orígenes que se pueden elegir al crear. `MIGRATION` solo lo asigna la importación de UISP: no es
+ * una opción de entrada (su etiqueta sigue en `sourceContextLabels` para mostrar OT importadas).
+ */
 export const WORK_ORDER_SOURCE_CONTEXT_OPTIONS: SelectOption<WorkOrderSourceContext>[] =
-  Object.entries(sourceContextLabels).map(([value, label]) => ({
-    value: value as WorkOrderSourceContext,
-    label,
-  }));
+  Object.entries(sourceContextLabels)
+    .filter(([value]) => value !== WorkOrderSourceContext.MIGRATION)
+    .map(([value, label]) => ({
+      value: value as WorkOrderSourceContext,
+      label,
+    }));
 
 export const TECHNICIAN_AVAILABILITY_OPTIONS: SelectOption<TechnicianAvailabilityType>[] =
   Object.entries(availabilityMeta).map(([value, meta]) => ({

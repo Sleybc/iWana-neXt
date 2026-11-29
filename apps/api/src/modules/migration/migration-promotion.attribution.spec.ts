@@ -130,6 +130,10 @@ function build(
       ],
     }),
   };
+  const workOrders = {
+    createImportedWorkOrder: jest.fn(),
+    refreshImportedAssignee: jest.fn().mockResolvedValue(false),
+  };
   const audit = { logWithin: jest.fn().mockResolvedValue(undefined) };
   const service = new MigrationPromotionService(
     dataSource as never,
@@ -144,6 +148,7 @@ function build(
     {} as never,
     audit as never,
     users as never,
+    workOrders as never,
   );
   return { service, qr, users, billing, support, audit };
 }

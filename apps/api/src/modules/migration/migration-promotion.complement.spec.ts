@@ -1,4 +1,8 @@
 import { MigrationPromotionService } from './migration-promotion.service';
+import {
+  expectNoWorkOrderPortCalls,
+  workOrderImportPortDouble,
+} from './test/work-order-import-port.double';
 
 /**
  * Revalidación del complemento dentro del savepoint del titular (spec 2026-11-15 §2.3). El
@@ -35,6 +39,7 @@ function build(overrides: {
     createSubscriber: jest.fn(),
   };
   const tags = { assignForImport: jest.fn().mockResolvedValue({ assigned: true }) };
+  const workOrders = workOrderImportPortDouble();
   const service = new MigrationPromotionService(
     {} as never,
     {} as never,
@@ -48,6 +53,7 @@ function build(overrides: {
     tags as never,
     {} as never,
     {} as never,
+    workOrders as never,
   );
   const qr = { query: jest.fn().mockResolvedValue([]), manager: {} };
   const row = {
@@ -74,13 +80,15 @@ function build(overrides: {
         promoteComplement: (...args: unknown[]) => Promise<string>;
       }
     ).promoteComplement(qr, ctx, row, mappings, subscriberId);
-  return { promote, crm, qr, tags };
+  return { promote, crm, qr, tags, workOrders };
 }
 
 describe('MigrationPromotionService — complemento de titular existente', () => {
   it('pasa la revalidación: enlaza, completa, asigna etiquetas y registra meta sin valores', async () => {
-    const { promote, crm, qr, tags } = build({});
+    const { promote, crm, qr, tags, workOrders } = build({});
     await expect(promote()).resolves.toBe(subscriberId);
+    // Sin tareas en el lote, la promoción no toca el puerto de órdenes de trabajo.
+    expectNoWorkOrderPortCalls(workOrders);
     expect(crm.createSubscriber).not.toHaveBeenCalled();
     expect(crm.linkComplement).toHaveBeenCalledWith(
       expect.anything(),
