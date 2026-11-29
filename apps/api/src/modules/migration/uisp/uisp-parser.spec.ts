@@ -89,6 +89,35 @@ describe('parseUispPackage — anatomía del ZIP de UISP (spec §1)', () => {
     ).toEqual({ ok: false, reason: 'JSON_INVALIDO' });
   });
 
+  it('refundsCount cuenta los registros de refunds.json sin tipar su forma', () => {
+    const count = (refunds?: string): number | null => {
+      const entries = new Map<string, Buffer>([['client.json', Buffer.from('{"id":1}')]]);
+      if (refunds !== undefined) entries.set('refunds.json', Buffer.from(refunds));
+      const result = parseUispPackage(entries);
+      return result.ok ? result.value.refundsCount : null;
+    };
+    expect(count('[{"id":1,"forma":"x"},{"otra":true},7]')).toBe(3);
+    expect(count('[]')).toBe(0);
+    expect(count()).toBe(0);
+    expect(count('{"id":1}')).toBe(0);
+    expect(count('null')).toBe(0);
+  });
+
+  it('refunds.json con JSON inválido no rechaza el ZIP: cuenta 1 para avisar', () => {
+    const result = parseUispPackage(
+      new Map([
+        ['client.json', Buffer.from('{"id":1}')],
+        ['refunds.json', Buffer.from('{no json')],
+      ]),
+    );
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.value.refundsCount).toBe(1);
+  });
+
+  it('la fixture por defecto trae refunds.json vacío', async () => {
+    expect((await parsedFixture()).refundsCount).toBe(0);
+  });
+
   it('tolera BOM al inicio del JSON', () => {
     const result = parseUispPackage(new Map([['client.json', Buffer.from('﻿{"id":3}')]]));
     expect(result.ok).toBe(true);

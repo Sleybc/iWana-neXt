@@ -157,6 +157,16 @@ export const MIGRATION_OBSERVATION_LABELS: Record<MigrationObservation, string> 
   CRUCE_CON_FACTURACION_IWANA: 'Facturas que se cruzan con la facturación de iWana',
   DATO_DISTINTO_EN_UISP: 'Datos distintos en UISP (se conservó el de iWana)',
   USUARIO_UISP_SIN_ENLAZAR: 'Usuarios de UISP sin enlazar',
+  FACTURA_CON_IMPUESTO:
+    'Facturas con impuesto (este lote necesita la importación completa de facturación)',
+  FACTURA_CON_DESCUENTO:
+    'Facturas con descuento (este lote necesita la importación completa de facturación)',
+  COBERTURA_NOTA_CREDITO:
+    'Pagos aplicados con nota crédito (este lote necesita la importación completa de facturación)',
+  REEMBOLSO_SIN_IMPORTAR:
+    'Reembolsos que no se importan (este lote necesita la importación completa de facturación)',
+  FACTURA_PROFORMA:
+    'Facturas proforma que se dejan fuera (este lote necesita la importación completa de facturación)',
 };
 
 export const MIGRATION_MAPPING_KIND_LABELS: Record<MigrationMappingKind, string> = {

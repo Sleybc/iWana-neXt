@@ -200,13 +200,21 @@ export function invoiceServiceId(raw: Raw): string | null {
   return null;
 }
 
-/** Coberturas de un pago: `invoiceId` → monto. Ignora notas crédito y montos inválidos. */
+/**
+ * Coberturas de un pago: `invoiceId` → monto. Ignora montos inválidos y toda cobertura con
+ * `creditNoteId` o `refundId` no nulos, aunque traiga `invoiceId`: esa cobertura aplica una
+ * nota crédito o un reembolso, no dinero del pago a la factura (spec 2026-11-28 §13, CA-A4).
+ */
 export function paymentCovers(raw: Raw): Array<{ invoiceId: string; amount: number }> {
   const covers = Array.isArray(raw?.['paymentCovers']) ? (raw['paymentCovers'] as Raw[]) : [];
   const result: Array<{ invoiceId: string; amount: number }> = [];
   for (const cover of covers) {
     const invoiceId = cover?.['invoiceId'];
     const value = amount(cover?.['amount']);
+    const creditNoteId = cover?.['creditNoteId'];
+    const refundId = cover?.['refundId'];
+    if (creditNoteId !== null && creditNoteId !== undefined) continue;
+    if (refundId !== null && refundId !== undefined) continue;
     if (invoiceId === null || invoiceId === undefined || value === null || value <= 0) continue;
     result.push({ invoiceId: String(invoiceId), amount: value });
   }

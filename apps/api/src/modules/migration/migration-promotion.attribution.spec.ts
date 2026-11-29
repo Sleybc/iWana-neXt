@@ -100,6 +100,7 @@ function build(
       ),
   };
   const billing = {
+    findDocuments: jest.fn().mockResolvedValue(new Map()),
     findPayments: jest.fn().mockResolvedValue(new Map()),
     createImportedPayment: jest.fn().mockResolvedValue('payment-1'),
     allocateImported: jest.fn(),
@@ -446,5 +447,62 @@ describe('MigrationPromotionService — atribución por equivalencia USUARIO', (
       expect(support.refreshImportedAuthors).not.toHaveBeenCalled();
       expect(billing.refreshImportedPaymentAuthors).not.toHaveBeenCalled();
     });
+  });
+});
+
+/**
+ * Coberturas de un pago con nota crédito o reembolso (spec 2026-11-28 §13, CA-A4): nunca se
+ * aplican como pago a la factura, aunque la cobertura traiga `invoiceId`.
+ */
+describe('MigrationPromotionService — coberturas con nota crédito o reembolso', () => {
+  const tenant = { tenantId: TENANT, schemaName: SCHEMA, tenantSlug: 'prueba' };
+
+  async function promoteWithCovers(paymentCovers: Array<Record<string, unknown>>) {
+    const { service, qr, billing } = build();
+    // La factura ya existe en iWana: la cobertura sí encuentra documento al que aplicarse.
+    billing.findDocuments.mockResolvedValue(new Map([['uisp:documento_cobro:1', 'document-1']]));
+    const internals = service as unknown as Internals;
+    const mappings = await internals.loadMappings(tenant);
+    const parse = (row: ReturnType<typeof staged>) => {
+      const { payload_encrypted, ...rest } = row;
+      return { ...rest, payload: JSON.parse(payload_encrypted) };
+    };
+    const group = {
+      subscriber: parse(staged('SUSCRIPTOR', {}, { external_id: 'uisp:client:1' })),
+      rows: [
+        parse(staged('DOCUMENTO_COBRO', { id: 1, total: 80 })),
+        parse(staged('PAGO', { ...paymentRaw, paymentCovers })),
+      ],
+    };
+    await internals.promoteTitular(
+      qr,
+      tenant,
+      BATCH,
+      ACTOR,
+      group,
+      mappings,
+      new Map(),
+      [],
+      () => null,
+    );
+    return billing;
+  }
+
+  it('una cobertura normal sí aplica el pago a la factura (control)', async () => {
+    const billing = await promoteWithCovers([{ invoiceId: 1, amount: 80 }]);
+    expect(billing.allocateImported).toHaveBeenCalledTimes(1);
+    expect(billing.allocateImported).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ paymentId: 'payment-1', documentId: 'document-1', amount: 80 }),
+    );
+  });
+
+  it('con creditNoteId o refundId junto a invoiceId no llama a allocateImported', async () => {
+    const billing = await promoteWithCovers([
+      { invoiceId: 1, creditNoteId: 9, amount: 10 },
+      { invoiceId: 1, refundId: 4, amount: 5 },
+    ]);
+    expect(billing.createImportedPayment).toHaveBeenCalledTimes(1);
+    expect(billing.allocateImported).not.toHaveBeenCalled();
   });
 });

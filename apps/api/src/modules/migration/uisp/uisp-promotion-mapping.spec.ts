@@ -226,6 +226,19 @@ describe('uisp-promotion-mapping (ADR-110 D3, D5; spec §3.2)', () => {
     ).toEqual([{ invoiceId: '10', amount: 80 }]);
   });
 
+  it('paymentCovers salta toda cobertura con creditNoteId o refundId, aunque traiga invoiceId (CA-A4)', () => {
+    expect(
+      paymentCovers({
+        paymentCovers: [
+          { invoiceId: 10, creditNoteId: 9, amount: 10 },
+          { invoiceId: 11, refundId: 4, amount: 20 },
+          { invoiceId: 12, creditNoteId: null, refundId: null, amount: 30 },
+          { invoiceId: 13, creditNoteId: 0, amount: 40 },
+        ],
+      }),
+    ).toEqual([{ invoiceId: '12', amount: 30 }]);
+  });
+
   it('ticketStatus y ticketComments respetan public (privado → interno)', () => {
     expect(ticketStatus(2)).toBe('PENDING_CUSTOMER');
     expect(ticketStatus(3)).toBe('CLOSED');

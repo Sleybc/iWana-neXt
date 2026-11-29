@@ -153,6 +153,8 @@ El ZIP se cifra (IWE1) y se sube bajo `<schema>/migration/<id>/`; el alta del lo
 
 Entidades: `SUSCRIPTOR`, `CONTRATO`, `DOCUMENTO_COBRO`, `PAGO`, `TICKET`, `SOPORTE_DOCUMENTAL`, con `external_id = uisp:<prefijo>:<id>` (D3). La simulación es una función pura (`uisp/uisp-simulation.ts`) que produce las intermedias, los conteos, los rechazos por motivo y los **pendientes de equivalencia**. Anticipa los rechazos de la promoción (titular anonimizado, conflicto por HMAC del documento, datos obligatorios por `uisp-titular-required.ts`, equivalencia faltante). Con conexión D15, nombra los métodos de pago desde `GET /crm/api/v1.0/payment-methods` (D17).
 
+**Ola A mínima** ([spec de facturación fiel](../specs/2026-11-28-transversal-importacion-uisp-facturacion-fiel.md) §13, D-A5): la simulación observa, sin rechazar, `FACTURA_CON_IMPUESTO`, `FACTURA_CON_DESCUENTO`, `COBERTURA_NOTA_CREDITO`, `REEMBOLSO_SIN_IMPORTAR` (registros de `refunds.json`, que solo se cuentan, más coberturas con `refundId`) y `FACTURA_PROFORMA`. Las proformas se omiten: no quedan como intermedias, no suman a `leidos` y no entran en la conciliación.
+
 ## 7. Equivalencias
 
 | Kind                           | Origen                  | Destino                                                                | Quién la crea                                                                                               |
@@ -229,7 +231,7 @@ Tickets, comentarios y pagos van a nombre del usuario de la equivalencia `USUARI
 
 ## 9. Conciliación, reversión y borrado
 
-- **Conciliación (D6):** compara por titular saldo, facturado y pagado con UISP; con diferencias el lote queda `PROMOVIDO` con informe.
+- **Conciliación (D6):** compara por titular saldo, facturado y pagado con UISP; con diferencias el lote queda `PROMOVIDO` con informe. Una cobertura con `creditNoteId` o `refundId` nunca genera aplicación de pago (`paymentCovers`, CA-A4).
 - **Reversión (D7):** una transacción. Bloquean, sumados por motivo, los contratos, soportes, etiquetas, documentos, pagos, aplicaciones, tickets, actividad y OT creados después (los eventos con `import_batch_id` no cuentan como actividad posterior); con bloqueos responde 409 `MIGRATION_REVERT_BLOCKED` y no toca nada. Borra en orden inverso de dependencias, empezando por los eventos importados de la línea de tiempo, y retira los objetos después del commit.
 - **Borrado (D16):** `DELETE /migration/batches/:id` solo en `SIMULADO` terminado o `REVERTIDO`; borra primero los ZIP y luego la fila (las intermedias caen en cascada).
 

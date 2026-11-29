@@ -184,6 +184,23 @@ export const MIGRATION_OBSERVATIONS = [
    * usuario borrado): su historial queda a nombre de quien importa. Solo el conteo, sin nombres.
    */
   'USUARIO_UISP_SIN_ENLAZAR',
+  /*
+   * Facturación de UISP que la importación mínima no reproduce (spec 2026-11-28 §13). Ninguna
+   * rechaza ni frena la promoción: avisan que el lote necesita la importación completa.
+   */
+  /** Factura con `totalTaxAmount` > 0. */
+  'FACTURA_CON_IMPUESTO',
+  /** Factura con `totalDiscount` > 0 o algún renglón con `discountTotal` > 0. */
+  'FACTURA_CON_DESCUENTO',
+  /** Cobertura de pago con `creditNoteId`: no se aplica como pago. */
+  'COBERTURA_NOTA_CREDITO',
+  /**
+   * No se importa. Suma los registros de `refunds.json` (1 si el archivo es ilegible) más las
+   * coberturas de pago con `refundId`, sin deduplicar: es un aviso, no un conteo de reembolsos únicos.
+   */
+  'REEMBOLSO_SIN_IMPORTAR',
+  /** Factura proforma: se omite, no entra como cartera ni se rechaza. */
+  'FACTURA_PROFORMA',
 ] as const;
 export type MigrationObservation = (typeof MIGRATION_OBSERVATIONS)[number];
 

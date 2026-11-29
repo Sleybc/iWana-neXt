@@ -504,3 +504,154 @@ describe('simulateBatch — complemento de titular existente (spec 2026-11-15 §
     expect(result.counts.observaciones.CRUCE_CON_FACTURACION_IWANA).toBe(2);
   });
 });
+
+describe('simulateBatch — observaciones de facturación de la ola A mínima (spec 2026-11-28 §13)', () => {
+  const billingItem = (discountTotal: unknown = 0) => ({
+    id: 1,
+    type: 'service',
+    label: 'Servicio sintético',
+    price: 80,
+    quantity: 1,
+    total: 80,
+    discountTotal,
+  });
+  const invoice = (id: number, extra: Record<string, unknown> = {}) => ({
+    id,
+    clientId: 9001,
+    number: `SINT-X-${id}`,
+    createdDate: '2023-06-01T00:00:00-0500',
+    total: 80,
+    items: [billingItem()],
+    paymentCovers: [],
+    ...extra,
+  });
+
+  it('cuenta impuesto, descuento, nota crédito, reembolso y proforma, y omite la proforma', async () => {
+    const result = simulateBatch(
+      [
+        await parsed({
+          extraInvoices: [
+            // Impuesto como texto: una vez, aunque el renglón no traiga descuento.
+            invoice(900104, { totalTaxAmount: '19.00' }),
+            // Descuento de cabecera.
+            invoice(900105, { totalDiscount: 5 }),
+            // Descuento solo en un renglón.
+            invoice(900106, { items: [billingItem(0), billingItem('3')] }),
+            // Impuesto y descuento (cabecera y dos renglones): una vez cada código.
+            invoice(900107, {
+              totalTaxAmount: 10,
+              totalDiscount: 2,
+              items: [billingItem(1), billingItem(1)],
+              // La misma cobertura vive en el pago: aquí no se cuenta de nuevo.
+              paymentCovers: [{ paymentId: 9001003, creditNoteId: 9, amount: 10 }],
+            }),
+            // Proforma con impuesto: se omite y sus datos no se observan.
+            invoice(900108, { proforma: true, totalTaxAmount: 5, totalDiscount: 5 }),
+            // `proforma: false` es una factura normal.
+            invoice(900109, { proforma: false }),
+          ],
+          extraPayments: [
+            {
+              id: 9001003,
+              clientId: 9001,
+              methodId: SYNTHETIC_METHOD_ID,
+              createdDate: '2023-06-10T00:00:00-0500',
+              amount: 30,
+              paymentCovers: [
+                { invoiceId: 900107, creditNoteId: 9, amount: 10 },
+                { creditNoteId: 10, amount: 1 },
+                { invoiceId: 900101, refundId: 4, amount: 5 },
+                { invoiceId: 900102, creditNoteId: null, refundId: null, amount: 14 },
+              ],
+            },
+          ],
+          refunds: [{ id: 1 }, { id: 2 }],
+        }),
+      ],
+      context(),
+    );
+    expect(result.counts.observaciones).toEqual({
+      TAREAS_SIN_FUENTE: 1,
+      ESTRATO_PENDIENTE_EVIDENCIA: 1,
+      FACTURA_SIN_PDF: 1 + 5,
+      FACTURA_CON_IMPUESTO: 2,
+      FACTURA_CON_DESCUENTO: 3,
+      COBERTURA_NOTA_CREDITO: 2,
+      REEMBOLSO_SIN_IMPORTAR: 3,
+      FACTURA_PROFORMA: 1,
+    });
+    // 3 de la fixture + 5 normales; la proforma no suma a `leidos`.
+    expect(result.counts.entidades.DOCUMENTO_COBRO).toEqual({
+      leidos: 8,
+      validos: 8,
+      rechazados: 0,
+    });
+    expect(result.counts.entidades.PAGO).toEqual({ leidos: 3, validos: 3, rechazados: 0 });
+    const staged = result.records
+      .filter((record) => record.entity === 'DOCUMENTO_COBRO')
+      .map((record) => record.externalId);
+    expect(staged).toHaveLength(8);
+    expect(staged).not.toContain('uisp:invoice:900108');
+    expect(result.rejections).toEqual({});
+    // Las observaciones no cambian el estado de nada.
+    expect(result.records.every((record) => record.status === 'VALIDO')).toBe(true);
+  });
+
+  it('el resumen del titular existente pendiente no cuenta las proformas (facturas ni cruces)', async () => {
+    const CANDIDATE = '11111111-2222-4333-8444-555555555555';
+    const docHmac = hmacOf('1000000001');
+    const result = simulateBatch(
+      [
+        await parsed({
+          extraInvoices: [
+            invoice(900104, { proforma: true, createdDate: '2023-06-01T00:00:00-0500' }),
+          ],
+        }),
+      ],
+      context({
+        existingHmacs: new Set([docHmac]),
+        subscriberIdByHmac: new Map([[docHmac, CANDIDATE]]),
+        restrictedSubscriberIds: new Set(),
+        externalIdBySubscriber: new Map([[CANDIDATE, null]]),
+        titularLinks: new Map(),
+        firstOwnIssueDates: new Map([[CANDIDATE, '2023-02-01']]),
+      }),
+    );
+    const pending = result.counts.pendientesEquivalencia.find((p) => p.kind === 'TITULAR');
+    expect(pending?.titularSummary).toMatchObject({ facturas: 3, cruces: 2 });
+  });
+
+  it('un paquete sin facturación especial no suma observaciones nuevas ni cambia los registros', async () => {
+    const result = simulateBatch([await parsed()], context());
+    for (const code of [
+      'FACTURA_CON_IMPUESTO',
+      'FACTURA_CON_DESCUENTO',
+      'COBERTURA_NOTA_CREDITO',
+      'REEMBOLSO_SIN_IMPORTAR',
+      'FACTURA_PROFORMA',
+    ]) {
+      expect(result.counts.observaciones).not.toHaveProperty(code);
+    }
+    expect(result.records).toHaveLength(1 + 2 + 3 + 2 + 2 + 2);
+    expect(result.counts.entidades.DOCUMENTO_COBRO).toEqual({
+      leidos: 3,
+      validos: 3,
+      rechazados: 0,
+    });
+  });
+
+  it('refunds.json sin arreglo no cuenta reembolsos', async () => {
+    const result = simulateBatch([await parsed({ refunds: { id: 1 } })], context());
+    expect(result.counts.observaciones).not.toHaveProperty('REEMBOLSO_SIN_IMPORTAR');
+  });
+
+  it('una proforma de otro cliente también se omite sin rechazarla', async () => {
+    const result = simulateBatch(
+      [await parsed({ extraInvoices: [invoice(900110, { proforma: true, clientId: 777 })] })],
+      context(),
+    );
+    expect(result.counts.observaciones.FACTURA_PROFORMA).toBe(1);
+    expect(result.counts.entidades.DOCUMENTO_COBRO?.leidos).toBe(3);
+    expect(result.rejections).toEqual({});
+  });
+});

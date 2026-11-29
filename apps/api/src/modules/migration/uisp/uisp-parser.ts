@@ -9,6 +9,9 @@ import type { MigrationFileRejectionReason } from '@iwana/shared';
  *
  * Esquemas tolerantes (`passthrough`): solo se exige lo que hace falta para identificar el
  * registro; el resto viaja sin tocar a la carga útil cifrada para la promoción (bloque C).
+ * Los campos de facturación que solo se observan (`proforma`, `totalTaxAmount`, `totalDiscount`,
+ * `items[].discountTotal`, `creditNoteId`, `refundId`) se leen del registro crudo en la
+ * simulación, sin tipar, para que una forma inesperada no cree un rechazo nuevo.
  */
 const idSchema = z.union([z.number().int().nonnegative(), z.string().min(1).max(64)]);
 const looseNumber = z.union([z.number(), z.string()]).nullable().optional();
@@ -121,6 +124,8 @@ export interface ParsedUispPackage {
   documents: UispDocumentEntry[];
   /** Ids de tareas presentes en `jobs.json` (vacío en la muestra). */
   jobIds: Set<string>;
+  /** Registros de `refunds.json` (0 si falta o no es arreglo; 1 si es ilegible). Solo se cuentan: su forma no se tipa. */
+  refundsCount: number;
 }
 
 export type ParseUispResult =
@@ -194,6 +199,16 @@ export function parseUispPackage(rawEntries: Map<string, Buffer>): ParseUispResu
     return { ok: false, reason: 'JSON_INVALIDO' };
   }
 
+  // `refunds.json` solo avisa (spec 2026-11-28 §13): nunca rechaza el ZIP. Si no se puede leer,
+  // cuenta 1 (hay un archivo de reembolsos que no se pudo leer).
+  let refundsCount = 0;
+  try {
+    const refundsRaw = parseJson(entries.get('refunds.json'));
+    refundsCount = Array.isArray(refundsRaw) ? refundsRaw.length : 0;
+  } catch {
+    refundsCount = 1;
+  }
+
   const client = UispClientSchema.safeParse(clientRaw);
   if (!client.success) return { ok: false, reason: 'CLIENTE_AUSENTE' };
 
@@ -245,6 +260,7 @@ export function parseUispPackage(rawEntries: Map<string, Buffer>): ParseUispResu
         tickets,
         documents,
         jobIds,
+        refundsCount,
       },
     };
   } catch {

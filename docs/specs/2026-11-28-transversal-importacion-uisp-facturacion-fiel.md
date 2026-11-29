@@ -1,7 +1,7 @@
 # Spec — Transversal · Importación UISP: ola A, facturación fiel
 
-**Versión:** 0.3 (2026-11-28: §11 claves confirmadas con un ZIP real y B4 cerrada; §12 alcance reducido según los datos de operación del usuario)
-**Estado:** Borrador. Pendiente de la ola 0 con datos reales y de las decisiones D-A1 a D-A4 del usuario; ninguna está aprobada.
+**Versión:** 0.4 (2026-11-28: §13 definición de la ola A mínima aprobada)
+**Estado:** Aprobada **solo** en §12, §13 y D-A5 (ola A mínima). El usuario, el 2026-11-28, textual: «Apruebo la ola A mínima, lánzala cuando cierre la B». D-A1, D-A2, D-A3 y §1–§10 no se aprueban y quedan como diseño de reserva.
 **Fecha:** 2026-11-28
 **Emisor:** Claude Code, con criterio de AI-DATA-ENG
 **Módulos:** plataforma (migración) · MOD14 Facturación
@@ -171,3 +171,21 @@ El usuario informa que su ISP no usa impuestos en UISP y que no encontró client
   3. Las facturas con `proforma = true` se observan y no entran como cartera.
 - La ola A completa (§1–§10) queda como diseño de reserva, para un tenant que sí use estas funciones.
 - **Decisión nueva D-A5:** ¿se aprueba la ola A mínima en lugar de la completa? Recomendación: sí.
+
+## 13. Definición ejecutable de la ola A mínima (v0.4, aprobada con D-A5)
+
+**Guarda de coberturas (CA-A4).** Una cobertura de `paymentCovers[]` con `creditNoteId` o `refundId` no nulos nunca genera una aplicación de pago, aunque traiga `invoiceId`.
+
+**Observaciones nuevas.** Ninguna rechaza el registro ni frena la promoción. Todas avisan que el lote necesita la importación completa de facturación (ola A completa):
+
+| Código | Se cuenta una vez por |
+|---|---|
+| `FACTURA_CON_IMPUESTO` | factura con `totalTaxAmount` > 0 |
+| `FACTURA_CON_DESCUENTO` | factura con `totalDiscount` > 0 o algún renglón con `discountTotal` > 0 |
+| `COBERTURA_NOTA_CREDITO` | cobertura con `creditNoteId` |
+| `REEMBOLSO_SIN_IMPORTAR` | registro de `refunds.json` o cobertura con `refundId` |
+| `FACTURA_PROFORMA` | factura con `proforma = true` |
+
+`refunds.json` solo se cuenta; su forma no está confirmada y no se tipa. Si su JSON es inválido no rechaza el ZIP: cuenta 1. `REEMBOLSO_SIN_IMPORTAR` suma los registros de `refunds.json` más las coberturas con `refundId`, sin deduplicar: es un aviso, no un conteo de reembolsos únicos. El resumen del diálogo de titular existente (facturas y cruces) tampoco cuenta las proformas.
+
+**Proformas: se omiten, no se rechazan.** Se deduce de §12 («se observan y no entran como cartera») y de §11 («su exclusión debería ser regla de la simulación»). Una proforma no es un dato inválido que el operador deba corregir, así que no lleva motivo de rechazo. La simulación la cuenta en `FACTURA_PROFORMA` y no la guarda como intermedia: no suma a los `leidos` de `DOCUMENTO_COBRO`, no se promueve y no entra en la conciliación. **Conciliación:** no cambia. UISP no suma las proformas a `accountBalance`, y ahora tampoco las suma el lado UISP del facturado (que se calcula desde las intermedias), ni el de iWana. Una cobertura que apunte a una proforma omitida no encuentra documento y se salta, como ya ocurre con cualquier factura ausente.
