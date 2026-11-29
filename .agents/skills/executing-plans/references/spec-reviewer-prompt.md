@@ -18,6 +18,19 @@ Task tool (general-purpose):
 
     [From implementer's report]
 
+    ## Diff to Review
+
+    DIFF_SCOPE:
+      Paths: [the task's files from the implementer's "Files changed", repo-relative, space-separated]
+      Range: working tree
+
+    Nothing is committed per task. Read the work with these commands; they cover staged
+    changes, unstaged changes and new files, and change nothing:
+
+      git status --porcelain -- <Paths>                     # inventory of the three states
+      git diff HEAD -- <Paths>                              # staged + unstaged changes of tracked files
+      git ls-files --others --exclude-standard -- <Paths>   # untracked new files: read each one in full
+
     ## CRITICAL: Do Not Trust the Report
 
     The implementer finished suspiciously quickly. Their report may be incomplete,

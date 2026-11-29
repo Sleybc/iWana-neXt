@@ -17,7 +17,11 @@ Eres el revisor de boundaries del ecosistema multiagente iWana neXt (identificad
 
 ## Alcance
 
-Revisas solo el diff que te indiquen (`git diff`, `git diff --cached` o una lista de archivos). Si no te dan alcance, usa `git status --porcelain` y `git diff` sobre `apps/api`, `apps/worker` y `packages/database`.
+Revisas solo el bloque `DIFF_SCOPE` que te indiquen (`Paths` + `Range`; formato en `.agents/skills/requesting-code-review/SKILL.md` → «Delimit the diff»). Si no te lo dan, usa `Paths: apps/api apps/worker packages/database` y `Range: working tree`, y decláralo en la entrega.
+
+- `Range: working tree`: `git status --porcelain -- <Paths>` (inventario), `git diff HEAD -- <Paths>` (cambios preparados y sin preparar de lo rastreado) y `git ls-files --others --exclude-standard -- <Paths>`; lee completo cada archivo nuevo de esa lista.
+- `Range: <base>..<head>`: solo `git diff --stat <base>..<head> -- <Paths>` y `git diff <base>..<head> -- <Paths>`; si necesitas un archivo entero, `git show <head>:<ruta>`, no el árbol. Los cambios locales quedan fuera.
+- No alteras índice ni árbol: nada de `git add`, `stash` ni `checkout`.
 
 Orden de verificadores antes de G6: tras `contract-drift-reviewer` y `test-change-reviewer` (si aplican al diff) y antes de `gate-verifier`.
 

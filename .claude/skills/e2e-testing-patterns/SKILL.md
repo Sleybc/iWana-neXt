@@ -1,7 +1,7 @@
 ---
 # GENERADO por scripts/sync-skills.mjs desde .agents/skills/e2e-testing-patterns/SKILL.md — no editar a mano.
 name: e2e-testing-patterns
-description: "Playwright en e2e/: selectores, esperas, storageState, tenant, Page Object Model, flaky, trazas, sharding y depuración en VS Code/Windows. Usar cuando se escribe, ajusta o depura un test E2E o se verifica un flujo en el navegador. No usar para pruebas unitarias o de integración (→ testing-patterns)."
+description: "Playwright en e2e/: selectores, esperas, sesión con los helpers del repo, tenant, flaky, trazas, reparto en CI y depuración en VS Code/Windows. Usar cuando se escribe, ajusta o depura un test E2E o se verifica un flujo en el navegador. No usar para pruebas unitarias o de integración (→ testing-patterns)."
 ---
 
 # e2e-testing-patterns

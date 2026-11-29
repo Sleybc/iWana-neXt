@@ -7,19 +7,17 @@ description: "Pruebas unitarias y de integración con Jest y Supertest: pirámid
 
 ## Proposito
 
-Este skill aterriza la estrategia de pruebas del proyecto sobre Jest, Supertest y Playwright. Su objetivo es producir pruebas utiles para el stack real de iWana neXt: backend NestJS, frontend web y flujos E2E.
+Este skill aterriza las pruebas unitarias y de integracion del proyecto sobre Jest y Supertest. Su objetivo es producir pruebas utiles para el stack real de iWana neXt: backend NestJS y componentes web. Los E2E con Playwright van en `e2e-testing-patterns`.
 
 ## Usar este skill cuando
 
 - se escriban unit tests en TypeScript
 - se implementen integration tests de NestJS
-- se preparen pruebas E2E con Playwright
 - se corrija un bug y se necesite reproducirlo antes del fix
 
 ## No usar este skill cuando
 
 - la tarea sea solo exploracion sin necesidad de pruebas
-- se trate de mobile o React Native
 - la validacion requerida sea exclusivamente manual
 
 ## Piramide de pruebas del proyecto
@@ -99,7 +97,7 @@ describe('CustomerStatusBadge', () => {
 
 ### E2E con Playwright
 
-Los tests E2E se escriben con `e2e-testing-patterns` (selectores, storageState, tenant, flaky, sharding).
+Los tests E2E se escriben con `e2e-testing-patterns` (selectores, sesión, tenant, flaky, reparto en CI).
 
 ## Mocking
 
@@ -110,7 +108,6 @@ Los tests E2E se escriben con `e2e-testing-patterns` (selectores, storageState, 
 
 ## Anti-patrones
 
-- usar ejemplos de `@testing-library/react-native` en este repo
 - testear solo que un mock fue llamado si el comportamiento visible importa mas
 - snapshots masivos sin criterio
 - fixtures duplicados e inconsistentes entre archivos
@@ -119,11 +116,13 @@ Los tests E2E se escriben con `e2e-testing-patterns` (selectores, storageState, 
 ## Ejecucion recomendada
 
 ```bash
-pnpm test
-pnpm test -- --runInBand
-pnpm exec jest path/to/file.spec.ts
-pnpm exec playwright test
+pnpm test                                          # monorepo completo (Turbo; un verde puede venir de cache → iwana-test-evidence)
+pnpm --filter <paquete> test                       # un paquete, p. ej. @iwana/api
+pnpm --filter <paquete> exec jest <ruta>.spec.ts   # un archivo, ruta relativa al paquete
+pnpm test:coverage                                 # cobertura por paquete; evalua los umbrales de Jest
 ```
+
+Los E2E se ejecutan con sus propios comandos y configuracion: `e2e-testing-patterns`.
 
 ## Integracion con otras skills
 
@@ -132,23 +131,14 @@ pnpm exec playwright test
 - `frontend-dev-guidelines` para componentes y pantallas web
 - `e2e-testing-patterns` para automatizacion y validacion de flujos reales
 
-## Umbrales de cobertura del proyecto
+## Cobertura: gate y umbrales
 
-```json
-// Configuración Jest esperada en jest.config.ts de cada app/package:
-{
-  "coverageThreshold": {
-    "global": {
-      "lines": 85,
-      "functions": 85,
-      "branches": 80,
-      "statements": 85
-    }
-  }
-}
-```
+Son dos controles distintos y ninguno sustituye al otro:
 
-La cobertura mínima del 80% (branches) y 85% (lines/functions) aplica a todos los módulos core. Los tests deben ejecutarse con `--coverage` en CI.
+- **Gate de merge:** ≥ 80 % en modulos core (`AGENTS.md` → «Gates Before Merge»; protocolo §4, gate 4). No lo hace cumplir Jest: la evidencia la reune `gate-verifier` desde `coverage/coverage-summary.json` y decide AI-EM-ARCH.
+- **Umbrales de Jest:** el `coverageThreshold` del `jest.config.js` de cada paquete, global en unos y por ruta en otros. Es un piso por paquete que impide retroceder y puede estar por debajo del gate donde la cobertura global aun no llega. El CI lo evalua con `pnpm test:coverage`. Los valores viven solo en esos archivos: no se copian aqui ni se bajan para hacer pasar un cambio.
+
+Un paquete que pasa su umbral de Jest no cumple por eso el gate de modulos core. El conteo real y la cobertura se obtienen con `iwana-test-evidence`.
 
 ## Tests de integración con contexto multi-tenant
 

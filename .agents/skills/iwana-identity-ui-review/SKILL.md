@@ -75,7 +75,7 @@ Cada construccion o refinamiento de UI sigue estos pasos — es lo que garantiza
 
 1. **Clasifica la pantalla**: dashboard · tabla operativa · formulario · detalle/expediente · auth · settings · modal/drawer · estado (empty/error). Define la tarea principal del usuario en una frase.
 2. **Lee la receta del patron** en `references/component-recipes.md` y usa las primitives/class-tokens reales que indica (`portal-ui.tsx`, `@iwana/ui`). Estilar a mano lo que ya existe como primitive es el error mas caro.
-3. **Aplica ≥2 elementos de firma con funcion real** de `references/firma-elements.md` (barra lima activa, sombra dual, par tonal, gramatica de 3 estados, mono tecnico, etc.). Verifica las reglas semanticas del lima: nunca urgencia, nunca fondo base, texto siempre `-700+`.
+3. **Aplica ≥2 elementos de firma con funcion real** de `references/firma-elements.md` (barra lima activa, sombra dual, par tonal, gramatica de 3 estados, mono tecnico, etc.). Verifica las reglas semanticas del lima: nunca urgencia, nunca fondo base, y texto lima segun el fondo: `-700` sobre blanco o `iwana-surface-soft`, `-800` sobre `iwana-primary-50`, `-400` o mas claro sobre oscuro (ADR-056 §2; tabla en `references/tokens.md`).
 4. **Verifica cada token contra `references/tokens.md`** (y ante la duda, contra `globals.css`): superficies, dark con `dark-surface-*`, radios (2xl superficie / xl control / full pill), sombra dual como unica profundidad.
 5. **Corre el script de auditoria** sobre los archivos tocados (seccion siguiente) y corrige los hallazgos deterministas antes de entregar.
 6. **Checklist de cierre** (seccion "Validacion antes de cerrar"): reconocible sin logo, tarea visible en primer viewport, AA, estados completos, patron promovible identificado.
@@ -84,7 +84,7 @@ Si el patron que necesitas no tiene receta ni token: no lo inventes en la pantal
 
 ## Script de auditoria mecanica
 
-`scripts/audit-ui.mjs` detecta violaciones de reglas duras con archivo:linea, sin depender del juicio del agente. Usalo en ambos modos: en diseño sobre los archivos tocados antes de entregar; en review como primer barrido de evidencia.
+`scripts/audit-ui.mjs` detecta violaciones de reglas duras con archivo:linea, sin depender del juicio del agente. Usalo en los modos diseño y review: en diseño sobre los archivos tocados antes de entregar; en review como primer barrido de evidencia.
 
 ```bash
 node .agents/skills/iwana-identity-ui-review/scripts/audit-ui.mjs [rutas...] [--json]
@@ -103,8 +103,8 @@ Orden de prioridad al construir o revisar (el detalle vive en las referencias):
 
 | # | Categoria | Checks clave | Anti-patron tipico |
 | --- | --- | --- | --- |
-| 1 | Accesibilidad | AA (lima solo `-700+` en texto), foco visible (`interactiveFocusClassName`), teclado, labels, no-solo-color | `text-iwana-secondary` sobre blanco; foco invisible |
-| 2 | Identidad / firma | ≥2 elementos de firma con funcion; lima = avance/accion, nunca urgencia ni fondo base; duo azul→lima solo progreso | Lima en alertas; degradado decorativo; pantalla "de template" |
+| 1 | Accesibilidad | AA (texto lima: `-700` sobre blanco o `iwana-surface-soft`, `-800` sobre `iwana-primary-50`, `-400` o mas claro en oscuro), foco visible (`interactiveFocusClassName`), teclado, labels, no-solo-color | `text-iwana-secondary` sobre blanco; foco invisible |
+| 2 | Identidad / firma | ≥2 elementos de firma con funcion; lima = avance/exito/señal de interaccion, nunca urgencia ni fondo base; duo azul→lima solo progreso | Lima en alertas; degradado decorativo; pantalla "de template" |
 | 3 | Superficie y profundidad | Card blanca + `iwana-surface-soft` de apoyo; sombra dual unica profundidad; dark solo `dark-surface-*` | `dark:bg-gray-800`; glass en tablas; cards anidadas |
 | 4 | Primitives y tokens | Receta del patron antes que estilo manual; tokens antes que hex; promocion de repetidos | Reimplementar `PortalPanel`; hex `#17163A` en codigo |
 | 5 | Tipografia y datos | Escala dual title/UI; mono/tabular en IDs y cifras; eyebrows del sistema; nada <12px operativo | Cifras que saltan; eyebrow manual |
@@ -140,21 +140,21 @@ Estas reglas son mecanicamente comprobables en el codigo (el script cubre las ma
 
 | Regla | Como detectarla | Severidad base |
 | --- | --- | --- |
-| ⚙ Texto `text-iwana-secondary` (sin sufijo 700+) sobre fondo claro — no pasa AA | grep `text-iwana-secondary[^-]` en superficie clara; usar `iwana-secondary-700` | P1 |
+| ⚙ Texto `text-iwana-secondary` (sin sufijo 700+) sobre fondo claro — no pasa AA | grep `text-iwana-secondary[^-]` en superficie clara; usar `iwana-secondary-700` sobre blanco o `iwana-surface-soft` y `iwana-secondary-800` sobre `iwana-primary-50` | P1 |
 | ⚙ `dark:bg-gray-{700,800,900,950}` en codigo nuevo — prohibido por ADR-056 §2; usar `dark-surface-*` / `dark-border-*` | grep `dark:bg-gray-(700|800|900|950)` | P1 |
 | ⚙ `tailwind.config.{js,ts}` presente en apps/packages — el sistema es CSS-first por ADR | existencia del archivo | P0 |
 | Interactivo custom sin foco visible — usar `interactiveFocusClassName` o `focus-visible:ring` | elementos clickeables sin `focus-visible:` | P1 |
 | ⚙ Enum crudo o `UPPER_SNAKE_CASE` visible al usuario | render directo de valores de enum | P1 (derivar a `system-vocabulary-review`) |
 | Acciones frecuentes ocultas o comprimidas en mobile | breakpoints que esconden acciones primarias | P1 |
 | Estados loading / empty / error ausentes en vistas con datos remotos | falta `PortalSkeletonBlock`, `PortalEmptyState`, `PortalAlert` o equivalente | P1-P2 segun flujo |
-| Lima usado como señal de urgencia, prioridad alta o alerta — el lima significa avance/exito/accion (spec Firma iWana §3); urgencia usa escalas `warning`/`error` | tinte `iwana-secondary*` en badges/textos de prioridad alta, alertas o riesgos | P1 |
-| ⚙ Hex de marca sin tokenizar (`#17163A`, `#A5C330`, `#F8F8FB`, `#EDF8CC`, ...) fuera de `globals.css`/`tokens/` | grep de hex de marca en codigo de apps | P2 |
+| Lima usado como señal de urgencia, prioridad alta o alerta — el lima significa avance, exito, completitud o señal de interaccion (spec Firma iWana §3 → «Reglas semanticas del lima»); urgencia usa escalas `warning`/`error` | tinte `iwana-secondary*` en badges/textos de prioridad alta, alertas o riesgos | P1 |
+| ⚙ Hex de marca sin tokenizar (`#17163A`, `#A5C330`, `#F8F8FB`, `#EDF8CC`, ...) fuera de `globals.css` | grep de hex de marca en codigo de apps | P2 |
 | ⚙ `iwana-secondary-50` como fondo base de paneles, toolbars o empty states — reservado a acentos de interaccion; el fondo suave es `iwana-surface-soft` | grep `bg-iwana-secondary-50` en contenedores | P2 |
 | Valores arbitrarios repetidos (`tracking-[...]`, hex, sombras locales) sin promocion a utility o primitive | grep de valores arbitrarios duplicados | P2 |
 | Cards dentro de cards sin funcion (superficies anidadas) | `rounded-2xl` + borde/sombra anidados | P2 |
 | Glass, gradiente o blur masivo en tablas o formularios — glassmorphism es selectivo (overlays, drawers, controles flotantes) | `.iwana-glass` / `backdrop-blur` fuera de overlays | P2 |
 | ⚙ Degradado azul→lima fuera de indicadores de progreso — es firma de avance, no decoracion | `from-iwana-primary to-iwana-secondary` (o `.iwana-gradient`) en fondos, headers o cards sin semantica de progreso | P2 |
-| ⚙ Guerra de z-index heredada de template (`z-9999+`) — la escala iWana es corta (0/10/20/40/100/1000) | grep `z-[9]{3,}` | P2 |
+| ⚙ Guerra de z-index heredada de template (`z-9999+`) — la escala son los tokens `--z-*` de `globals.css` (ADR-075); el z literal esta prohibido | grep `z-[9]{3,}` | P2 |
 | Variante local nueva de un patron firma ya unificado (KPI card, tabla, page header, sidebar) en vez del primitive/contrato vigente | componente ad hoc que duplica un patron cubierto por `portal-ui.tsx` / `@iwana/ui` | P2 |
 | ⚙ Tabla operativa sin cota de pagina / listado unbounded (ADR-064 §8, vigente) — o pie ornamental «Fin de resultados» / conteo duplicado | fetch sin `limit` materializado en grilla; conteo repetido en strip y pie | P1 |
 | Tabla que monta los dos pies a la vez, o que decide el modo en el frontend en vez de leer `meta.capabilities.randomAccess` (ADR-065) | `PortalTablePagination` y `PortalTablePager` en el mismo shell; condicional por modulo | P1 |
@@ -245,16 +245,16 @@ Ejemplo de hallazgo bien formado:
 
 ### [P1][Accesibilidad] Acento de marca ilegible en KPIs
 
-- **Evidencia:** `apps/portal/src/components/inventory/StockKpis.tsx:48` — `text-iwana-secondary` sobre card blanca (contraste ~1.9:1).
+- **Evidencia:** `apps/portal/src/components/inventory/StockKpis.tsx:48` — `text-iwana-secondary` sobre card blanca (no pasa AA; ver el comentario de accesibilidad de `globals.css`).
 - **Impacto:** Los valores de KPI del dashboard de inventario son ilegibles para baja vision; es el primer dato que lee el operador.
-- **Recomendacion:** Cambiar a `text-iwana-secondary-700` (6.2:1, AA), regla documentada en `globals.css`.
+- **Recomendacion:** Cambiar a `text-iwana-secondary-700`, que pasa AA sobre blanco (regla documentada en `globals.css`).
 - **Esfuerzo:** S
 
-## Validacion antes de cerrar (ambos modos)
+## Validacion antes de cerrar (modos diseño y review)
 
 - La primera vista muestra que se puede hacer y donde actuar.
 - La pantalla se reconoce como iWana sin depender del logo (≥2 elementos de firma de `references/firma-elements.md` presentes **con funcion**: barra lima activa, sombra dual, badge tonal de completitud, degradado de progreso, mono tecnico, gramatica de estados).
-- El lima solo comunica avance, exito o accion principal; nunca urgencia ni fondo base.
+- El lima solo comunica avance, exito o señal de interaccion; nunca urgencia ni fondo base, ni el boton principal de una pagina operativa.
 - Mobile y desktop mantienen jerarquia y acciones operables.
 - Contraste y foco pasan revision basica WCAG AA.
 - El patron reusable quedo en primitive, utility o instruccion si puede repetirse.

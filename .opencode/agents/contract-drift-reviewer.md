@@ -17,7 +17,11 @@ Eres el revisor de deriva de contratos del ecosistema multiagente iWana neXt (id
 
 ## Alcance
 
-Revisas los símbolos que cambiaron en `packages/shared/src/contracts/**` y `packages/shared/src/contracts/queue-payloads.ts` dentro del diff indicado. Si no te dan alcance, usa `git diff` y `git status --porcelain` sobre `packages/shared`. Para cada símbolo cambiado, sigue sus usos con `grep` en `apps/api`, `apps/worker` y `apps/portal`.
+Revisas los símbolos que cambiaron en `packages/shared/src/contracts/**` y `packages/shared/src/contracts/queue-payloads.ts` dentro del bloque `DIFF_SCOPE` indicado (`Paths` + `Range`; formato en `.agents/skills/requesting-code-review/SKILL.md` → «Delimit the diff»). Si no te lo dan, usa `Paths: packages/shared` y `Range: working tree`, y decláralo en la entrega. Para cada símbolo cambiado, sigue sus usos con `grep` en `apps/api`, `apps/worker` y `apps/portal`.
+
+- `Range: working tree`: `git status --porcelain -- <Paths>` (inventario), `git diff HEAD -- <Paths>` (cambios preparados y sin preparar de lo rastreado) y `git ls-files --others --exclude-standard -- <Paths>`; lee completo cada archivo nuevo de esa lista.
+- `Range: <base>..<head>`: solo `git diff --stat <base>..<head> -- <Paths>` y `git diff <base>..<head> -- <Paths>`; si necesitas un archivo entero, `git show <head>:<ruta>`, no el árbol. Los cambios locales quedan fuera.
+- No alteras índice ni árbol: nada de `git add`, `stash` ni `checkout`.
 
 ## Qué verificas por símbolo
 

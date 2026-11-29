@@ -3,9 +3,9 @@ name: core-components
 description: "API e inventario real de @iwana/ui y criterios para nuevas primitives; dueña única de los tokens. Usar cuando se crea o cambia una primitive de packages/ui o se define un token. No usar para estilos de una pantalla (→ tailwind-patterns) ni para su aspecto visual (→ iwana-identity-ui-review)."
 ---
 
-## Inventario real de @iwana/ui (verificado 2026-11-21)
+## Inventario real de @iwana/ui (verificado 2026-11-29)
 
-> Fuente única: `packages/ui/src/index.ts` (150 exportaciones públicas: 95 valores y 55 tipos). Importar solo desde `@iwana/ui`; el paquete expone además `@iwana/ui/styles/globals.css` y `@iwana/ui/chart` (`ChartPlot`, único módulo con Recharts; en las apps solo por `import()` dinámico vía `PortalChart`, ADR-112) (`packages/ui/package.json`). Si este inventario discrepa de `index.ts`, manda `index.ts`.
+> Fuente única: `packages/ui/src/index.ts` (172 exportaciones públicas: 103 valores y 69 tipos). Importar solo desde `@iwana/ui`; el paquete expone además `@iwana/ui/styles/globals.css` y `@iwana/ui/chart` (`ChartPlot`, único módulo con Recharts; en las apps solo por `import()` dinámico vía `PortalChart`, ADR-112) (`packages/ui/package.json`). Si este inventario discrepa de `index.ts`, manda `index.ts`.
 
 ### Componentes (por archivo de `packages/ui/src/components/`)
 
@@ -103,23 +103,26 @@ Este skill gobierna el uso del sistema de componentes del frontend web de iWana 
 
 | Qué | Dónde vive (fuente) |
 |---|---|
-| Tokens vivos (Tailwind 4 CSS-first, `@theme`) | `packages/ui/src/styles/globals.css:25` |
-| Escalas de marca: primario `--color-iwana-primary-*` (l.27), secundario `--color-iwana-secondary-*` (l.41), neutral `--color-iwana-neutral-*` (l.58) | `globals.css:27-70` |
-| Superficie y semánticos (`--color-iwana-background`, `-foreground`, `-success`, `-warning`, `-error`); escalas `success-*`, `error-*` y `warning-*` (U-5, G0-4 2026-11-21) | `globals.css:72-100` |
-| Radios (`--radius-sm` a `--radius-full`) | `globals.css:102-108` |
-| Superficies y bordes oscuros (`--color-dark-surface*`, `--color-dark-border*`) | `globals.css:127-133` |
-| Sombras (`--shadow-iwana*`) | `globals.css:137-142` |
-| Capas de apilamiento (`--z-*`, ADR-075 Adenda A) | `globals.css:144-181` |
-| Series de gráficas (`--chart-1..4`, alias de la escala de marca; contrato `2026-11-17-portal-graficas-ds-contrato.md` §1) | `globals.css`, al final de `@theme` (claro) y en la regla `.dark` (oscuro), junto a `--color-veil` |
-| Velo modal (`--color-veil`) | `globals.css:188` (claro) y `globals.css:218` (oscuro, regla `.dark` de la l.217) |
-| Tipografía (`--font-sans`, `--font-display`, `--font-mono`) | `globals.css:192-194`; fuentes en `packages/ui/src/styles/fonts/` |
-| Variante `dark` (clase `.dark` en `<html>`) | `globals.css:318`; arranque en `packages/ui/src/theme-bootstrap.ts` |
+| Tokens vivos (Tailwind 4 CSS-first) | `packages/ui/src/styles/globals.css`, bloque `@theme { … }` |
+| Escalas de marca: primario `--color-iwana-primary-*`, secundario `--color-iwana-secondary-*`, neutral `--color-iwana-neutral-*` | bloque `@theme` |
+| Superficie y semánticos (`--color-iwana-background`, `-foreground`, `-success`, `-warning`, `-error`); escalas `--color-success-*`, `--color-error-*` y `--color-warning-*` (U-5, G0-4 2026-11-21) | bloque `@theme` |
+| Radios (`--radius-sm` a `--radius-full`) | bloque `@theme` |
+| Superficies y bordes oscuros (`--color-dark-surface*`, `--color-dark-border*`) | bloque `@theme` |
+| Sombras (`--shadow-iwana*`) | bloque `@theme` |
+| Capas de apilamiento (`--z-sticky` a `--z-toast`, ADR-075 Adenda A) | bloque `@theme` |
+| Series de gráficas (`--chart-1..4`, alias de la escala de marca; contrato `2026-11-17-portal-graficas-ds-contrato.md` §1) | al final del bloque `@theme` (claro) y en la regla `.dark { … }` (oscuro), junto a `--color-veil` |
+| Velo modal (`--color-veil`) | bloque `@theme` (claro) y regla `.dark { … }` (oscuro) |
+| Tipografía (`--font-sans`, `--font-display`, `--font-mono`) | bloque `@theme inline { … }`; fuentes en `packages/ui/src/styles/fonts/` |
+| Variante `dark` (clase `.dark` en `<html>`) | directiva `@variant dark (…)`, al final de `globals.css`; arranque en `packages/ui/src/theme-bootstrap.ts` |
+| Utilidades de marca (`.iwana-glass`, `.iwana-gradient`, `.portal-eyebrow`…) | bloque `@layer components { … }` |
+
+Las ubicaciones se dan por bloque, selector o nombre de token, nunca por número de línea: `globals.css` cambia y las líneas se corren.
 
 Reglas:
 
 - No hay tokens en TypeScript: `packages/ui/src/tokens/` se retiró el 2026-11-08 (spec `2026-11-08-ui-tokens-fuente-unica-spec.md`, D1). Un valor de token se lee de `globals.css`; si alguien necesita un espejo TS, es un contrato nuevo de esta skill, generado desde `globals.css`, nunca una copia a mano.
 - El hex de marca no aparece en código de pantalla ni en otras skills: se cita el token por nombre. Única excepción: la tabla hex → token de `iwana-identity-ui-review/references/tokens.md`, copia derivada de `globals.css` que usa `scripts/audit-ui.mjs` para detectar hex sin tokenizar; si diverge, manda `globals.css`.
-- La regla de contraste del lima sobre fondo claro está en el comentario de accesibilidad de `globals.css:18-23` y en `iwana-identity-ui-review/references/tokens.md`.
+- La regla de contraste del lima sobre fondo claro está en el comentario de accesibilidad que precede al bloque `@theme` de `globals.css` y en `iwana-identity-ui-review/references/tokens.md`.
 - Las categorías abstractas (`space-*`, `fg-*`, `bg-surface`, `accent-primary`) que citaba la versión anterior no existen como tokens; usar los nombres reales de la tabla.
 
 ## Primitives objetivo (roadmap; NO exportadas hoy)
@@ -139,67 +142,82 @@ Solo las del inventario real existen. La lista siguiente es intencion de diseno;
 - `Heading`
 - `Label`
 
-### Acciones y formularios
+### Formularios
 
-- `Button`
-- `Input`
-- `Select`
 - `Textarea`
-- `Checkbox`
-- `FormField`
+- `Checkbox` (hoy solo existe `CheckboxCard`)
 
-### Superficies y feedback
-
-- `Card`
-- `Badge`
-- `Alert`
-- `EmptyState`
-- `Skeleton`
+`Button`, `Input`, `Select`, `FormField`, `Card`, `Badge`, `Alert` y `EmptyState` salieron de esta lista porque ya se exportan: estan en el inventario. El esqueleto de carga existe como `SkeletonBlock`, no como `Skeleton`.
 
 ## Patrones recomendados
 
-> Los ejemplos usan primitives objetivo (`Section`, `Stack`, `Heading`, `Text`, `EmptyState`) que aun no existen y un import `@/components/ui` inexistente: ilustran la forma de la API, no codigo ejecutable. El import real es `@iwana/ui`.
+Los ejemplos usan la API real de `@iwana/ui`. Si un ejemplo y el componente discrepan, manda el componente (`packages/ui/src/components/`).
 
-### Layout de seccion
+### Encabezado de seccion en una tarjeta
+
+`SectionHeader` exige `icon` (un icono de `lucide-react`), `title` y `headingLevel` (2 o 3, sin valor por defecto: el orden de encabezados es una decision de accesibilidad).
 
 ```tsx
-import { Section, Stack, Heading, Text } from "@/components/ui";
+import { Card, CardContent, SectionHeader } from '@iwana/ui';
+import { FileText } from 'lucide-react';
 
 export function CustomerSummary() {
   return (
-    <Section>
-      <Stack gap="space-3">
-        <Heading level={2}>Resumen del cliente</Heading>
-        <Text tone="muted">Informacion consolidada del contrato activo.</Text>
-      </Stack>
-    </Section>
+    <Card>
+      <CardContent>
+        <SectionHeader
+          icon={FileText}
+          headingLevel={2}
+          title="Resumen del cliente"
+          description="Informacion consolidada del contrato activo."
+        />
+      </CardContent>
+    </Card>
   );
 }
 ```
 
 ### Accion primaria
 
+`variant`: `primary` (por defecto), `lime`, `secondary`, `outline`, `ghost`, `destructive`, `softDestructive`, `link`. `size`: `sm`, `default`, `lg`, `icon`; no existe `md`. `loading` deshabilita el boton y marca `aria-busy`.
+
 ```tsx
-<Button variant="primary" size="md">
+<Button variant="primary" loading={isSaving}>
   Guardar cambios
 </Button>
 ```
 
 ### Campo de formulario
 
+`Input` trae su propia etiqueta: `label`, `helperText` y `error` son props suyas, y es el patron habitual en las apps. Con `react-hook-form`, `error` es el mensaje, no el objeto de error.
+
 ```tsx
-<FormField label="Correo" error={errors.email} hint="Usa el correo corporativo">
-  <Input name="email" type="email" autoComplete="email" />
+<Input
+  label="Correo"
+  type="email"
+  autoComplete="email"
+  helperText="Usa el correo corporativo"
+  error={errors.email?.message}
+  {...register('email')}
+/>
+```
+
+`FormField` envuelve un control que no es `Input` (un `textarea`, un `input` de archivo): recibe `label`, `hint` y `error` como texto y un unico hijo, al que inyecta `id`, `aria-describedby` y `aria-invalid`. Su `error` no admite `undefined` (el repo compila con `exactOptionalPropertyTypes`): se pasa solo cuando existe.
+
+```tsx
+<FormField label="Notas de instalacion" {...(notesError ? { error: notesError } : {})}>
+  <textarea rows={2} {...register('installationNotes')} />
 </FormField>
 ```
 
 ### Estado vacio
 
+`EmptyState` recibe `message` y, opcional, `action`. No tiene `title`, `description` ni icono.
+
 ```tsx
 <EmptyState
-  title="No hay contratos"
-  description="Crea el primer contrato para este suscriptor."
-  action={<Button variant="primary">Crear contrato</Button>}
+  message="No hay contratos. Crea el primer contrato para este suscriptor."
+  action={<Button>Crear contrato</Button>}
 />
 ```
 
@@ -209,14 +227,17 @@ export function CustomerSummary() {
 // MAL - hardcode visual
 <div style={{ padding: 16, color: '#202020' }} />
 
-// BIEN - tokens y primitive compartida
-<Section padding="space-4" tone="default" />
+// BIEN - primitive compartida y clases de token
+<Card className="p-4 text-iwana-foreground" />
 
 // MAL - primitive mobile ajena al stack
 import { View, Text } from 'react-native';
 
+// MAL - ruta de import que no existe
+import { Card } from '@/components/ui';
+
 // BIEN - primitives del sistema web
-import { Section, Text } from '@/components/ui';
+import { Card, CardContent } from '@iwana/ui';
 ```
 
 ## Criterios de calidad para nuevas primitives
@@ -231,6 +252,6 @@ import { Section, Text } from '@/components/ui';
 ## Integracion con otras skills
 
 - `frontend-dev-guidelines` para arquitectura de pantalla y composicion
-- `tailwind-patterns` para estrategia de tokens y clases utilitarias
+- `tailwind-patterns` para clases utilitarias y variantes (cita los tokens; no los define)
 - `testing-patterns` para pruebas de variantes y estados
 - `wcag-audit-patterns` para accesibilidad y semantica

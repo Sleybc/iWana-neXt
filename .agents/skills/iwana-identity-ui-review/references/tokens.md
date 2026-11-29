@@ -6,11 +6,11 @@ Referencia de valores exactos para afirmar o negar con evidencia. **Fuente de ve
 
 ## Colores de marca
 
-### `--color-iwana-primary` — Azul noche (estructura, confianza, texto, acciones de sección)
+### `--color-iwana-primary` — Azul noche (estructura, confianza, texto, acción principal de página y de sección)
 
 | Paso | Hex | Uso típico |
 | --- | --- | --- |
-| DEFAULT / 900 | `#17163A` | Texto principal, sidebar, botones sólidos de sección |
+| DEFAULT / 900 | `#17163A` | Texto principal y botones sólidos (acción principal de página y de sección) |
 | 50 | `#F8F8FB` | (histórico de prototipo — para fondo suave usar `iwana-surface-soft`) |
 | 100 | `#E8E7F0` | Fondos de acento primario suaves |
 | 200 | `#D1CFE1` | Bordes suaves |
@@ -22,9 +22,19 @@ Referencia de valores exactos para afirmar o negar con evidencia. **Fuente de ve
 | 800 | `#342E52` | — |
 | 950 | `#0F0E24` | Fondos oscuros de marca |
 
-### `--color-iwana-secondary` — Lima (acento, acción principal, avance/éxito)
+### `--color-iwana-secondary` — Lima (acento, avance/éxito, señal de interacción)
 
-**Regla AA documentada en `globals.css`: el lima DEFAULT `#A5C330` NO pasa WCAG AA sobre blanco. Para texto usar siempre `iwana-secondary-700`.**
+**Regla AA documentada en `globals.css`: el lima DEFAULT `#A5C330` NO pasa WCAG AA sobre blanco.** El texto lima depende del fondo:
+
+| Fondo | Texto lima (tamaño normal) |
+| --- | --- |
+| Blanco, `iwana-surface-soft` | `iwana-secondary-700` |
+| `iwana-primary-50` | `iwana-secondary-800` — `-700` está prohibida como texto sobre este fondo (`globals.css`) |
+| `iwana-secondary-100` (par tonal) | `iwana-secondary-900` |
+| Otro fondo claro tintado | Mide el par antes de usar `-700`; no la des por válida |
+| `dark-surface`, `-2`, `-3`, `-4` | La regla se invierte: ver «Dark mode» |
+
+Las relaciones de contraste medidas viven en el comentario de accesibilidad de `globals.css` y en ADR-056 §2; esta referencia no las repite.
 
 | Paso | Hex | Uso típico |
 | --- | --- | --- |
@@ -35,8 +45,8 @@ Referencia de valores exactos para afirmar o negar con evidencia. **Fuente de ve
 | 300 | `#C5E668` | — |
 | 400 | `#B2D93C` | — |
 | 600 | `#8BA020` | — |
-| **700** | **`#6A7A1C`** | **Texto lima accesible (6.2:1 sobre blanco)** |
-| 800 | `#55621C` | — |
+| **700** | **`#6A7A1C`** | **Texto lima sobre blanco e `iwana-surface-soft`** |
+| 800 | `#55621C` | Texto lima sobre `iwana-primary-50` |
 | 900 | `#48531D` | Texto del par tonal de completitud |
 | 950 | `#252E0B` | — |
 
@@ -64,14 +74,16 @@ Base: success `#22C55E` · warning `#F59E0B` · error `#EF4444` · info `#3B82F6
 Escalas OKLCH (heredadas de TailAdmin, para pills/trend badges y estados — existen en `globals.css`):
 
 ```
---color-success-{50,400,500,600,700}  hue 145
---color-error-{50,400,500,600,700}    hue 25
---color-warning-{50,400,500,600,700}  hue 80
+--color-success-{50,400,500,600,700}
+--color-error-{50,400,500,600,700}
+--color-warning-{50,200,400,500,600,700}
 ```
+
+Para texto de aviso sobre claro se usa `warning-700`; `warning-600` no pasa como texto (comentario de la escala en `globals.css`).
 
 **El lima nunca sustituye a `warning`/`error`: urgencia, prioridad alta y alerta usan estas escalas, no `iwana-secondary`.**
 
-## Dark mode (ADR-056 §2 — norma dura; valores en `globals.css` L121-124)
+## Dark mode (ADR-056 §2 — norma dura; valores en el bloque `@theme` de `globals.css`)
 
 | Token | Valor | Rol |
 | --- | --- | --- |
@@ -84,12 +96,17 @@ Escalas OKLCH (heredadas de TailAdmin, para pills/trend badges y estados — exi
 
 **Prohibido `dark:bg-gray-{700,800,900,950}` en código nuevo.** El dark mode se activa por clase `.dark` (`@variant dark`).
 
+Emparejamiento (ADR-056 §2): estas superficies definen el fondo, no lo que va encima. El texto lima sobre oscuro usa `iwana-secondary-400` o más claro; `iwana-secondary-700` es exclusiva de claro.
+
 ## Tipografía
 
 | Token | Valor |
 | --- | --- |
-| `--font-sans` / `--font-display` | `'Exo 2'` (→ SF Pro Display → system-ui) |
-| `--font-mono` | JetBrains Mono (→ Fira Code) |
+| `--font-sans` | `var(--font-exo-2)` (Exo 2, cargada por cada app) → SF Pro Display → system-ui |
+| `--font-display` | `var(--font-exo-2)` |
+| `--font-mono` | `var(--font-jetbrains-mono)` → JetBrains Mono → Fira Code |
+
+Los tres se declaran en el bloque `@theme inline` de `globals.css`.
 
 - **Escala dual (Firma iWana §3):** rol *title* (títulos y cifras grandes, Exo 2, hasta peso Thin `.font-thin-exo` en dashboards) separado del rol *UI/theme* (12–14 px, line-height fijo para densidad).
 - IDs, SKUs, coordenadas, timestamps y columnas numéricas: `font-mono` o `tabular-nums`.
@@ -118,5 +135,7 @@ Toda sombra deriva del azul noche. Glass (`.iwana-glass`) es excepcional: overla
 ## Divergencias conocidas (no citar como si no existieran)
 
 1. `packages/ui/src/tokens/` (`iwanaColors`, `iwanaSpacing`, `iwanaTypography`) se retiró el 2026-11-08 (spec `2026-11-08-ui-tokens-fuente-unica-spec.md`, D1): no hay tokens en TypeScript. Si reaparece un espejo TS de los tokens en código, es hallazgo de deriva (P2) — **manda `globals.css`**.
-2. Los tokens `--chart-*` de la spec Firma iWana (Fase 3.1) **aún no existen** en `globals.css` — citarlos solo como dirección aprobada pendiente, nunca como token disponible.
-3. `Login-prototipo.html` usa una config antigua (lima como `primary`, dark `#181818` plano) — no es canónica; ver `prototype-map.md`.
+2. `Login-prototipo.html` usa una config antigua (lima como `primary`, dark `#181818` plano) — no es canónica; ver `prototype-map.md`.
+3. **Lima como texto en oscuro — conflicto abierto.** ADR-056 §2 (regla 2) fija `iwana-secondary-400` o más claro; el código usa además `dark:text-iwana-secondary` (lima base), entre otros sitios en el icono activo del aside de `apps/web/src/components/layout/Sidebar.tsx`, y la receta #1 de `firma-elements.md` lo refleja. La decisión —alinear el código o enmendar la regla— es de DS-OWNER; no la resuelvas en una pantalla. En código nuevo sigue el ADR.
+
+Los tokens `--chart-1..4` ya existen (alias de la escala de marca; ADR-112): su fuente y su guía de uso están en `core-components`.

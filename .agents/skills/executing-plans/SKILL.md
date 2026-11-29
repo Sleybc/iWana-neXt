@@ -26,7 +26,7 @@ Load plan, review critically, execute all tasks, report when complete. Two modes
 
 For each task:
 1. Mark as in_progress
-2. Follow each step exactly (plan has bite-sized steps)
+2. Follow each step exactly (plan has bite-sized steps). Exception: skip any `git commit`, `git stash`, branch or worktree step an older plan may carry; commits follow Step 3
 3. Run verifications as specified
 4. Mark as completed
 
@@ -95,7 +95,7 @@ digraph process {
 }
 ```
 
-El implementador **implementa, prueba y se autorrevisa; no commitea**. El commit es de `iwana-checkpoint-commit` y solo a pedido del usuario. Como no hay commit por tarea, los revisores trabajan sobre el diff del árbol de trabajo.
+El implementador **implementa, prueba y se autorrevisa; no commitea**. El commit es de `iwana-checkpoint-commit` y solo a pedido del usuario. Como no hay commit por tarea, los revisores trabajan sobre el árbol de trabajo: cada uno recibe el bloque `DIFF_SCOPE` que define `requesting-code-review` (las rutas de la tarea y `Range: working tree`), que cubre cambios preparados, sin preparar y archivos nuevos.
 
 ### Estados del implementador
 

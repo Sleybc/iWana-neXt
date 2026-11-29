@@ -12,10 +12,13 @@ Task tool (general-purpose):
   (or the repo reviewer that applies, see requesting-code-review)
 
   WHAT_WAS_IMPLEMENTED: [from implementer's report]
-  PLAN_OR_REQUIREMENTS: Task N from [plan-file]
-  BASE_SHA: [HEAD before the task]
-  HEAD_SHA: working tree (nothing is committed per task: review `git diff` of the task's files)
   DESCRIPTION: [task summary]
+  PLAN_OR_REQUIREMENTS: Task N from [plan-file]
+  DIFF_SCOPE:
+    Paths: [the task's files from the implementer's "Files changed", repo-relative, space-separated]
+    Range: working tree
 ```
+
+Nothing is committed per task, so `Range` is always `working tree` here. The format and the commands the reviewer runs are in `requesting-code-review` → «Delimit the diff».
 
 **Code reviewer returns:** Strengths, Issues (Critical/Important/Minor), Assessment

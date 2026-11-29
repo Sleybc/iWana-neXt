@@ -16,17 +16,32 @@ You are reviewing code changes for production readiness.
 
 ## Requirements/Plan
 
-{PLAN_REFERENCE}
+{PLAN_OR_REQUIREMENTS}
 
-## Git Range to Review
+## Diff to Review
 
-**Base:** {BASE_SHA}
-**Head:** {HEAD_SHA}
+{DIFF_SCOPE}
+
+Read the scope with the commands for its `Range`. None of them changes the index or the tree.
+
+`Range: working tree` covers staged changes, unstaged changes and new files:
 
 ```bash
-git diff --stat {BASE_SHA}..{HEAD_SHA}
-git diff {BASE_SHA}..{HEAD_SHA}
+git status --porcelain -- <Paths>                     # inventory of the three states
+git diff HEAD -- <Paths>                              # staged + unstaged changes of tracked files
+git ls-files --others --exclude-standard -- <Paths>   # untracked new files: read each one in full
 ```
+
+`Range: <base>..<head>` covers only that range and those paths. The working tree is not part of the review, because it may hold later local changes: read a whole file from the commit, never from disk.
+
+```bash
+git diff --stat <base>..<head> -- <Paths>
+git diff <base>..<head> -- <Paths>
+git show <head>:<path>     # a whole file, as of the end of the range
+git show <base>:<path>     # a file the range deleted: its previous content
+```
+
+Review only what is inside `Paths`: the rest of the tree may hold other sessions' work.
 
 ## Review Checklist
 
@@ -109,7 +124,7 @@ Number issues continuously across the three groups, so the user can say "fix 2 a
 
 ### Assessment
 
-**Ready to merge?** [Yes/No/With fixes]
+**Ready to commit the wave?** [Yes/No/With fixes]
 
 **Reasoning:** [Technical assessment in 1-2 sentences]
 
@@ -168,7 +183,7 @@ Number issues continuously across the three groups, so the user can say "fix 2 a
 
 ### Assessment
 
-**Ready to merge: With fixes**
+**Ready to commit the wave: With fixes**
 
 **Reasoning:** Core implementation is solid with good architecture and tests. Important issues (help text, date validation) are easily fixed and don't affect core functionality.
 ```

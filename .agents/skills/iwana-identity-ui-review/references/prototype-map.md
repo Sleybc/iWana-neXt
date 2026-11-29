@@ -18,7 +18,7 @@ Los referentes externos **ya están dentro del canon**, destilados en decisiones
 | Stripe / Tremor | anatomía de KPI card (delta como badge tonal + hueco de sparkline) | §2.1 |
 | Attio / Airtable | side peek desde fila, expandible a página completa | §2.7 |
 | TailAdmin | tabla-en-card, sticky header, shell colapsable | §2.3 (ver §TailAdmin abajo) |
-| shadcn/ui | wrapper `Chart` + theming por `--chart-*` | §3.1 (Fase 3 — tokens aún inexistentes) |
+| shadcn/ui | wrapper `Chart` + theming por `--chart-*` | §3.1 (Fase 3) — ejecutado: `Chart` en `@iwana/ui` y `--chart-1..4` en `globals.css` (ADR-112) |
 | Tremor | tracker bars de salud tipo uptime para OLT/nodos | §3.4 (Fase 3) |
 
 Esta referencia dice qué aporta cada pieza de la capa 2 y qué está prohibido copiar. Para el detalle de los elementos de firma ver `firma-elements.md`; para veredictos de tendencias no cubiertas por la spec, `trends-2026.md` (apoyo, no normativo).
@@ -68,7 +68,7 @@ Template TailAdmin Free completo (HTML + Alpine.js + Tailwind v4), **sin identid
 | Patrón | Dónde vive hoy |
 | --- | --- |
 | Shell: sidebar colapsable + header sticky | `partials/sidebar.html`, `header.html` → shells de portal/web |
-| MetricCard con trend badge (pill success/error con flecha) | `partials/metric-group/` → `portalMetricCard*` |
+| MetricCard con trend badge (pill success/error con flecha) | `partials/metric-group/` → `MetricCard` de `@iwana/ui` y `PortalDashboardMetric` de `portal-ui.tsx` |
 | Escalas semánticas OKLCH (`success/error/warning-*`) | Adoptadas en `globals.css` |
 | Tabla-en-card, breadcrumb, badges/avatars | Referencia de composición para `portal-ui.tsx` |
 | Dark mode por clase | Adoptado con tokens `dark-surface-*` (ADR-056 §2) |
@@ -78,7 +78,7 @@ Template TailAdmin Free completo (HTML + Alpine.js + Tailwind v4), **sin identid
 - **HTML + Alpine.js como código productivo** — la implementación es React nativa (App Router).
 - **Paleta literal de TailAdmin** (`#465FFF`, fuente Outfit) — la identidad iWana prevalece.
 - **Expand-on-hover del sidebar por CSS** — interacción no aprobada.
-- **Guerra de z-index** (`z-99999`) — la escala iWana es corta (0/10/20/40/100/1000).
+- **Guerra de z-index** (`z-99999`) — la escala son los tokens `--z-*` de `globals.css` (`--z-sticky` a `--z-toast`, ADR-075); el z literal está prohibido.
 - **Preloader manual** — el sistema usa skeletons con forma.
 - Riesgo señalado por el ADR: implementar clases del prototipo que **no existen** en el tema real — verifica todo token contra `globals.css` (`references/tokens.md`).
 
@@ -90,4 +90,4 @@ Template TailAdmin Free completo (HTML + Alpine.js + Tailwind v4), **sin identid
 | Iconos Phosphor | lucide-react en el portal | código real |
 | Hover lift/scale en cards | micro-elevación solo en accionables, nunca en cards informativas | Firma §6 |
 | `@import` Google Fonts | `next/font` (dirección Fase 1.5) | Firma §6 |
-| Dark `#181818` plano (login) | escala `dark-surface-{1..4}` | ADR-056 §2 |
+| Dark `#181818` plano (login) | escala `dark-surface`, `-2`, `-3`, `-4` | ADR-056 §2 |

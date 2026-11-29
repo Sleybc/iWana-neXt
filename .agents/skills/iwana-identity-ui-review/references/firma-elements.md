@@ -18,6 +18,8 @@ Postura de la marca: **visualmente sobrio, interactivamente denso**. El color co
 // ítems inactivos: text-gray-600 hover:bg-iwana-surface-soft
 ```
 
+El `dark:text-iwana-secondary` del icono es lo que hace hoy el código; ADR-056 §2 pide `-400` o más claro sobre oscuro. Conflicto abierto: `tokens.md` → «Divergencias conocidas».
+
 ## 2. Sombra dual azulada
 
 Dos niveles con intención, siempre derivados de `#17163A`. Es la **única técnica de profundidad** del sistema (glass es excepción acotada).
@@ -37,7 +39,7 @@ Badge de éxito/completitud accesible por construcción:
 
 ```
 bg-iwana-secondary-100 text-iwana-secondary-900   (≈ #EDF8CC / #48531D)
-// texto lima suelto: siempre iwana-secondary-700+ (#6A7A1C, 6.2:1)
+// texto lima suelto: -700 sobre blanco o surface-soft; -800 sobre iwana-primary-50 (tokens.md)
 ```
 
 ## 5. Gramática de 3 estados de workflow
@@ -81,7 +83,7 @@ Blob lima al 5% (`bg-iwana-secondary/5 rounded-full blur-3xl`) o patrón de punt
 - Lima **≠** botón filled de CTA de página del portal operativo (enmienda CTO 2026-07-23).
 - Lima **nunca =** urgencia, prioridad alta, alerta → eso usa las escalas `warning`/`error`.
 - Lima **nunca** como fondo base de paneles, toolbars o empty states → el fondo suave es `iwana-surface-soft`.
-- Texto lima siempre `iwana-secondary-700+` sobre claro (AA).
+- Texto lima: `iwana-secondary-700` sobre blanco o `iwana-surface-soft`; `iwana-secondary-800` sobre `iwana-primary-50`, donde `-700` está prohibida como texto (`globals.css`); sobre oscuro, `iwana-secondary-400` o más claro (ADR-056 §2). Tabla por fondo en `tokens.md`.
 
 ## Jerarquía de botones
 
@@ -93,3 +95,5 @@ Blob lima al 5% (`bg-iwana-secondary/5 rounded-full blur-3xl`) o patrón de punt
 | Marca / auth / avance explícito (no default operativo) | `<Button variant="lime">` — API conservada; no es el opener de header/empty del portal |
 
 Manda el CVA de `packages/ui/src/components/Button.tsx` — verifica las variantes ahí antes de citar; esta tabla no redefine el contrato.
+
+El Manual de identidad (`docs/identity/Manual_Implementacion_Identidad_Iwana.md` §4.1) todavía describe el botón primario como lima. Lo sustituye la enmienda del CTO del 2026-07-23, recogida en la spec Firma §3 → «Reglas semánticas del lima» (viñeta «Jerarquía de botones» y nota «Enmienda CTO 2026-07-23») y en el CVA de `Button`; el Manual sigue sin actualizarse. No cites el Manual para la jerarquía de botones.

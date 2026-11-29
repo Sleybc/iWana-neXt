@@ -1,6 +1,6 @@
 ---
 name: frontend-dev-guidelines
-description: Código de pantalla de apps/web y apps/portal en iWana neXt. Cubre Next.js App Router, Server/Client Components, carga de datos, formularios, estados de UI y estructura por feature. Usar cuando se escribe o cambia código de una página, layout, componente o flujo frontend. No usar para el aspecto visual (→ iwana-identity-ui-review), tokens o primitives (→ core-components) ni para backend.
+description: Código de pantalla de apps/web y apps/portal en iWana neXt. Cubre Next.js App Router, Server/Client Components, carga de datos, formularios, estados de UI y estructura por dominio. Usar cuando se escribe o cambia código de una página, layout, componente o flujo frontend. No usar para el aspecto visual (→ iwana-identity-ui-review), tokens o primitives (→ core-components) ni para backend.
 ---
 
 # Frontend Development Guidelines
@@ -44,13 +44,18 @@ Este skill define como debe implementarse el frontend de iWana neXt dentro de un
 - si los datos se pueden resolver en servidor, hacerlo en el arbol server-first
 - usar Client Components para interacciones enriquecidas o estados efimeros, no por costumbre
 - evitar trasladar fetches al cliente sin una razon clara de UX o reactividad
+- hoy los datos que dependen de la sesion se cargan en cliente con `src/lib/api-client.ts`: ninguna de las dos apps lee la cookie de sesion en el servidor (ver «Autenticación frontend»)
 
 ### 3. Boundaries explicitos
 
-- `features/` para logica de dominio de frontend
-- `components/` para primitivas compartidas y composicion reutilizable
-- `lib/` o `shared/` para utilidades transversales
-- evitar imports cruzados arbitrarios entre features
+Las dos apps comparten la misma forma bajo `src/` (alias `@/` → `src/`). No existen `features/` ni `components/ui/`.
+
+- `src/app/` solo para rutas del App Router. Las protegidas van bajo `src/app/(protected)/` en la consola de plataforma (`apps/web`) y bajo `src/app/dashboard/` en el portal (`apps/portal`); las de sesion, bajo `src/app/auth/` en ambas
+- `src/components/<dominio>/` para la UI de cada dominio (por ejemplo `tenants` en web; `billing` o `crm` en portal)
+- `src/components/shared/` para lo que comparten varios dominios de la misma app y `src/components/layout/` para el shell. El portal concentra ahi sus primitives propias (`shared/portal-ui.tsx`: `PortalPanel`, `PortalAlert`, `PortalEmptyState`…); la web tiene un `shared/` minimo (`ConfirmDialog`, `PlatformTenantPicker`, `web-chart`)
+- lo que sirve a las dos apps vive en `@iwana/ui` (→ `core-components`) y no se copia de una a otra
+- `src/lib/` para el cliente API (`api-client.ts`) y utilidades transversales; `src/architecture/` para los gates de arquitectura (`*.arch.spec.ts`)
+- evitar imports cruzados arbitrarios entre dominios
 
 ### 4. Sistema visual consistente
 
@@ -79,7 +84,7 @@ Este skill define como debe implementarse el frontend de iWana neXt dentro de un
 
 ### Nueva feature
 
-- [ ] estructura por feature coherente
+- [ ] UI en `src/components/<dominio>/` y ruta en `src/app/`, como los dominios vecinos
 - [ ] contratos de datos tipados
 - [ ] formularios con validacion consistente
 - [ ] feedback de error y exito claro
@@ -89,14 +94,14 @@ Este skill define como debe implementarse el frontend de iWana neXt dentro de un
 
 ### Server Component por defecto
 
+La pagina es un Server Component delgado que monta el componente de su dominio. Los datos que dependen de la sesion los carga ese componente en cliente.
+
 ```tsx
-import { getCustomers } from "@/features/customers/server/get-customers";
-import { CustomerTable } from "@/features/customers/components/customer-table";
+// apps/portal/src/app/dashboard/actividad/page.tsx
+import { DashboardActivityHistory } from '@/components/dashboard/DashboardActivityHistory';
 
-export default async function CustomersPage() {
-  const customers = await getCustomers();
-
-  return <CustomerTable customers={customers} />;
+export default function DashboardActivityPage() {
+  return <DashboardActivityHistory />;
 }
 ```
 
@@ -106,6 +111,7 @@ export default async function CustomersPage() {
 "use client";
 
 import { useState } from "react";
+import { Input } from "@iwana/ui";
 
 interface SearchBoxProps {
   initialValue?: string;
@@ -115,7 +121,7 @@ export function SearchBox({ initialValue = "" }: SearchBoxProps) {
   const [value, setValue] = useState(initialValue);
 
   return (
-    <input
+    <Input
       aria-label="Buscar clientes"
       value={value}
       onChange={(event) => setValue(event.target.value)}
@@ -124,28 +130,22 @@ export function SearchBox({ initialValue = "" }: SearchBoxProps) {
 }
 ```
 
-### Estructura sugerida
+### Estructura real
 
 ```text
-app/
-  clientes/
-    page.tsx
-    loading.tsx
-    error.tsx
-
-features/
-  clientes/
-    components/
-    server/
-    hooks/
-    schemas/
-    types/
-    index.ts
-
-components/
-  ui/
-  feedback/
-  layout/
+apps/<web|portal>/src/
+  app/
+    layout.tsx               # monta AuthProvider
+    auth/<paso>/page.tsx
+    (protected)/<ruta>/      # web: rutas protegidas
+    dashboard/<modulo>/      # portal: rutas protegidas
+  components/
+    <dominio>/               # UI del dominio
+    auth/                    # AuthProvider, AuthReadyGate, formularios de sesion
+    layout/                  # shell
+    shared/                  # compartidos de la app (portal: portal-ui.tsx)
+  lib/                       # api-client.ts y utilidades
+  architecture/              # gates *.arch.spec.ts
 ```
 
 ## Accesibilidad e i18n
@@ -170,7 +170,7 @@ components/
 - usar TanStack Router u otro router paralelo a App Router
 - introducir MUI como supuesto por defecto del skill
 - trasladar toda la data al cliente por comodidad
-- duplicar componentes compartidos dentro de features
+- duplicar dentro de un dominio un componente que ya esta en `shared/` o en `@iwana/ui`
 - usar cualquier estilo hardcodeado si ya existe token equivalente
 - mezclar logica de datos, presentacion y side effects sin boundaries claros
 - depender de patrones mobile o React Native en el frontend web del repo
@@ -188,9 +188,9 @@ Checklist de revision y heuristica de senales de App Router: [`references/app-ro
 
 ## Integracion con otras skills
 
-- `core-components` para el sistema visual y primitives
-- `tailwind-patterns` para tokens y estrategia de estilos cuando aplique
-- `testing-patterns` para pruebas unitarias, integracion y E2E
+- `core-components` para primitives y para la guia de uso de los tokens (los valores viven en `packages/ui/src/styles/globals.css`)
+- `tailwind-patterns` para clases y variantes; cita los tokens, no los define
+- `testing-patterns` para pruebas unitarias y de integracion; `e2e-testing-patterns` para E2E con Playwright
 - `wcag-audit-patterns` para validacion de accesibilidad
 - `i18n-localization` para internacionalizacion y localizacion
 
@@ -226,12 +226,24 @@ export function LoginForm() {
 }
 ```
 
-## Autenticación frontend — Patrón híbrido (sin ADR — decisión de implementación)
+## Autenticación frontend
 
-El modelo de auth es híbrido:
+La sesión vive en cookies httpOnly que emite la API. Ninguna de las dos apps guarda tokens en `localStorage` ni `sessionStorage`: lo impide el gate `src/architecture/c3-no-token-storage.arch.spec.ts` de cada app (ADR-081).
 
-1. **Proxy cookie check (servidor)** — Next.js middleware o layout verifica la cookie httpOnly antes de renderizar.
-2. **AuthProvider (cliente)** — Contexto React que expone `{ user, isLoading, logout }` via `useAuth()`.
+- **Cliente API:** `src/lib/api-client.ts` envía las cookies con `credentials: 'include'` y encapsula el refresh (`/auth/refresh`).
+- **Contexto:** `AuthProvider` (`src/components/auth/AuthProvider.tsx`) se monta en `src/app/layout.tsx` y expone `useAuth()` con `user`, `isLoading`, `login`, `logout` y `refreshProfile`.
+- **Protección de rutas:** no hay `middleware.ts` ni `proxy.ts`, y nada lee la cookie en el servidor. El layout protegido declara `instant = false` y delega en su `layout-client.tsx`, que envuelve el contenido en `AuthReadyGate`: no lo renderiza hasta que `AuthProvider` valida la sesión en el navegador y redirige a `/auth/login` si no hay usuario. Por eso los datos autenticados se cargan en cliente.
+
+Diferencias entre las dos apps:
+
+| | `apps/web` (plataforma) | `apps/portal` (tenant) |
+| --- | --- | --- |
+| Layout protegido | `src/app/(protected)/layout.tsx` | `src/app/dashboard/layout.tsx` |
+| Redirección sin sesión | `/auth/login?next=<ruta>` | `/auth/login` |
+| Tenant | `X-Tenant-Slug` solo en las llamadas que operan sobre un tenant concreto | `X-Tenant-Slug` en cada petición; el slug sale de `src/lib/tenant-resolution.ts` (clave `iwana.portal.tenant-slug`, que no es un token) |
+| `useAuth()` | `login(email, password)` | `login`, `logout` y `refreshProfile` aceptan `tenantSlug`; existe además `useOptionalAuth()` |
+
+Cada app sirve en su propio origen y no comparte cookies con la otra (`AGENTS.md` → Critical Gotchas, 14).
 
 ```typescript
 // Usar useAuth() en Client Components para acceder al usuario actual
@@ -245,4 +257,4 @@ export function UserMenu() {
 }
 ```
 
-No reimplementar lógica de sesión fuera del `AuthProvider` — toda la gestión de tokens y refresh está encapsulada en `src/lib/api-client.ts`.
+No reimplementar lógica de sesión fuera del `AuthProvider`: el envío de cookies y el refresh están encapsulados en `src/lib/api-client.ts`.

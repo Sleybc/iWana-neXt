@@ -17,7 +17,11 @@ Eres el revisor de pruebas ajustadas del ecosistema multiagente iWana neXt (iden
 
 ## Alcance
 
-Los `*.spec.ts`, `*.spec.tsx`, `*.integration.spec.ts` y specs E2E **existentes** que el diff modifica, con su código de producción asociado. Si no te dan alcance, usa `git diff` y `git status --porcelain`. Las pruebas nuevas no son tu alcance, salvo que reemplacen a una borrada.
+Los `*.spec.ts`, `*.spec.tsx`, `*.integration.spec.ts` y specs E2E **existentes** que el diff modifica, con su código de producción asociado, dentro del bloque `DIFF_SCOPE` indicado (`Paths` + `Range`; formato en `.agents/skills/requesting-code-review/SKILL.md` → «Delimit the diff»). Si no te lo dan, pídelo a quien te invocó; no revises el árbol entero. Las pruebas nuevas no son tu alcance, salvo que reemplacen a una borrada.
+
+- `Range: working tree`: `git status --porcelain -- <Paths>` (inventario), `git diff HEAD -- <Paths>` (cambios preparados y sin preparar de lo rastreado) y `git ls-files --others --exclude-standard -- <Paths>`; lee completo cada archivo nuevo de esa lista.
+- `Range: <base>..<head>`: solo `git diff --stat <base>..<head> -- <Paths>` y `git diff <base>..<head> -- <Paths>`; si necesitas un archivo entero, `git show <head>:<ruta>`, no el árbol. Los cambios locales quedan fuera.
+- No alteras índice ni árbol: nada de `git add`, `stash` ni `checkout`.
 
 ## Qué verificas por cada prueba ajustada
 

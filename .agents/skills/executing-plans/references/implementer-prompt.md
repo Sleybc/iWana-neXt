@@ -72,7 +72,7 @@ Task tool (general-purpose):
     When done, report:
     - What you implemented
     - What you tested and test results
-    - Files changed
+    - Files changed: every file created, modified or deleted, as repo-relative paths (they become the reviewers' DIFF_SCOPE)
     - Self-review findings (if any)
     - Any issues or concerns
 ```

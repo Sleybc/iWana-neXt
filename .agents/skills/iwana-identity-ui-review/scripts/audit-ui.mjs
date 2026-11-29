@@ -55,14 +55,14 @@ const LINE_RULES = [
     id: 'z-war',
     kind: 'D',
     sev: 'P2',
-    desc: 'z-index tipo template (z-999+) — la escala iWana es corta (0/10/20/40/100/1000)',
+    desc: 'z-index tipo template (z-999+) — la escala son los tokens --z-* de globals.css (ADR-075)',
     test: (line) => /\bz-\[?9{3,}/.test(line),
   },
   {
     id: 'lime-text-aa',
     kind: 'H',
     sev: 'P1',
-    desc: 'Texto lima sin sufijo AA (usar text-iwana-secondary-700+ sobre fondo claro)',
+    desc: 'Texto lima sin sufijo AA (text-iwana-secondary-700 sobre blanco o surface-soft; -800 sobre iwana-primary-50)',
     test: (line) => {
       const matches = line.matchAll(/((?:[a-z-]+:)*)text-iwana-secondary(?:-(\d{2,3}))?\b/g);
       for (const m of matches) {

@@ -10,18 +10,14 @@ description: "Mecánica de Tailwind v4 CSS-first: clases, variantes con CVA y da
 
 ### Cómo funciona Tailwind 4 en este repo
 
-Los tokens se definen en `packages/ui/src/styles/globals.css` con `@theme {}`:
+Los tokens viven en el bloque `@theme { … }` de `packages/ui/src/styles/globals.css`. Esta skill no copia sus valores: un valor se lee en ese archivo, y qué token usar y cuándo lo dice `core-components`.
 
 ```css
 /* globals.css */
-@import "tailwindcss";   /* Activa Tailwind 4 */
+@import 'tailwindcss';   /* Activa Tailwind 4 */
 
 @theme {
-  --color-iwana-primary: #17163A;
-  --color-iwana-secondary: #A5C330;
-  --color-iwana-secondary-700: #6A7A1C; /* Usar para texto — contraste 6.2:1 */
-  --font-sans: 'Exo 2', system-ui, sans-serif;
-  /* ... más tokens ... */
+  /* --color-iwana-*, --radius-*, --shadow-iwana*, --z-*, … */
 }
 ```
 
@@ -30,12 +26,14 @@ El CSS global se importa en el layout raíz:
 import '@iwana/ui/styles/globals.css';
 ```
 
-### Regla de contraste obligatoria
+### Regla de contraste del lima
 
-| Token | Valor | Contraste sobre blanco | Usar para |
-|---|---|---|---|
-| `iwana-secondary` | `#A5C330` | 2.3:1 ❌ FAIL WCAG AA | Solo decorativo (fondos, bordes) |
-| `iwana-secondary-700` | `#6A7A1C` | 6.2:1 ✅ PASS WCAG AA | Texto sobre fondo blanco |
+- Sobre fondo claro, `iwana-secondary` no pasa AA como texto ni como icono: solo decorativo (fondos, bordes, barras).
+- Texto con acento sobre blanco o `iwana-surface-soft`: `iwana-secondary-700`.
+- Sobre `iwana-primary-50`, `iwana-secondary-700` está prohibida como texto (`globals.css`): usa `iwana-secondary-800`. Sobre otro fondo claro tintado, mide el par antes de usar `-700`.
+- Sobre `dark-surface-*` la regla se invierte: `iwana-secondary-700` falla y el texto lima usa `iwana-secondary-400` o más claro (ADR-056 §2).
+
+Las relaciones medidas están en el comentario de accesibilidad que precede al bloque `@theme` de `globals.css` y en ADR-056 §2; no se repiten aquí.
 
 ### Dark mode
 
@@ -85,7 +83,7 @@ Activa esta skill para tareas como:
 
 - Nuevas pantallas o componentes en apps web.
 - Limpieza de classNames largas o repetidas.
-- Definicion de tokens y estilos reutilizables.
+- Uso de los tokens existentes en clases y variantes reutilizables.
 - Layouts responsive, estados interactivos y jerarquia visual.
 - Revisión de consistencia visual entre features.
 
@@ -136,7 +134,7 @@ Los tokens los define `core-components` (fuente: `packages/ui/src/styles/globals
 ### Identidad operativa iWana
 
 - Usa `iwana-primary` para estructura y confianza; usa `iwana-secondary` como acento visual, no como texto sobre blanco.
-- Para texto con acento sobre fondo claro, usa `iwana-secondary-700` por contraste AA.
+- Para texto con acento, el paso del lima depende del fondo: ver «Regla de contraste del lima».
 - Mantén superficies limpias y suaves: radios iWana, sombras sutiles y bordes de baja intensidad.
 - Usa `iwana-glass` o `backdrop-blur` solo en overlays, drawers, controles flotantes o capas sobre contenido. No lo apliques masivamente en tablas, formularios o paneles estaticos.
 - Evita proliferar valores arbitrarios como `tracking-[0.22em]`; si el patron se repite, conviertelo en utility o primitive compartida.

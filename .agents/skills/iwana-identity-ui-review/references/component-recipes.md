@@ -4,11 +4,11 @@ Qué usar (y qué nunca) al construir cada patrón de pantalla. Fuentes reales: 
 
 ## Índice
 
-1. [KPI / metric cards](#1-kpi--metric-cards) · 2. [Tabla operativa](#2-tabla-operativa-datatable) · 3. [Panel / card de contenido](#3-panel--card-de-contenido) · 4. [Tabs de módulo](#4-tabs-de-módulo) · 5. [Empty states](#5-empty-states) · 6. [Loading](#6-loading) · 7. [Alertas y feedback](#7-alertas-y-feedback) · 8. [Formularios](#8-formularios) · 9. [Side peek / drawer de detalle](#9-side-peek--drawer-de-detalle) · 10. [Shell (sidebar/header)](#10-shell-sidebarheader) · 11. [Eyebrows y headers de sección](#11-eyebrows-y-headers-de-sección) · 12. [Auth](#12-auth) · 13. [Timeline de actividad](#13-timeline-de-actividad) · 14. [Chip de salud de módulo](#14-chip-de-salud-de-módulo) · 15. [Foco de hoy](#15-foco-de-hoy-inicio)
+1. [KPI / metric cards](#1-kpi--metric-cards) · 2. [Tabla operativa](#2-tabla-operativa-datatable) · 3. [Panel / card de contenido](#3-panel--card-de-contenido) · 4. [Tabs de módulo](#4-tabs-de-módulo) · 5. [Empty states](#5-empty-states) · 6. [Loading](#6-loading) · 7. [Alertas y feedback](#7-alertas-y-feedback) · 8. [Formularios](#8-formularios) · 9. [Side peek / drawer de detalle](#9-side-peek--drawer-de-detalle) · 10. [Shell (sidebar/header)](#10-shell-sidebarheader) · 11. [Eyebrows y headers de sección](#11-eyebrows-y-headers-de-sección) · 12. [Auth](#12-auth) · 13. [Timeline de actividad](#13-timeline-de-actividad) · 14. [Chip de salud de módulo](#14-chip-de-salud-de-módulo)
 
 ## 1. KPI / metric cards
 
-- **Usa:** `PortalDashboardMetric` en el home; `portalMetricCardShellClassName` + acentos `neutral/primary/warning/danger` en otras métricas.
+- **Usa:** `PortalDashboardMetric` de `portal-ui.tsx` en el home del portal (props `label`, `value`, `accent`, `delta`, `state`…); en las demás métricas, `MetricCard` de `@iwana/ui` (props `label`, `value`, `tone` — `neutral`, `primary`, `success`, `warning` o `error` —, `eyebrow`, `total`, `description`, `size`).
 - **Anatomía (Firma §4/2.1 + elevación 2026-09-04):** eyebrow opcional + cifra rol *title* en compact (`font-thin-exo text-3xl text-iwana-primary`) o mono `text-2xl` en default + icono neutro + **delta como badge tonal** (lima solo `tone: progress`) + sparkline **solo si** hay ≥2 puntos reales.
 - **Límite: 5–9 métricas núcleo por vista**; el resto va tras progressive disclosure. >12 KPIs por vista es anti-patrón.
 - **Nunca:** inventar una card de métrica local; usar lima para deltas negativos o alertas; pintar un trazo de sparkline sin serie; % YoY ficticio.
@@ -69,7 +69,7 @@ Qué usar (y qué nunca) al construir cada patrón de pantalla. Fuentes reales: 
 
 ## 4. Tabs de módulo
 
-- **Usa:** `portalModuleTabsShellClassName` / `-GroupClassName` / `-DividerClassName` / `-TrackClassName` / `-TriggerClassName`.
+- **Usa** (class-tokens de `portal-ui.tsx`): `portalModuleTabsShellClassName`, `portalModuleTabsGroupClassName`, `portalModuleTabsDividerClassName`, `portalModuleTabsTrackClassName` y `portalModuleTabTriggerClassName` (el del trigger va sin la «s» de `Tabs`).
 - Pista: `rounded-xl p-1 items-center`. Trigger: píldora inset `rounded-lg min-h-11` (activo = `bg-iwana-primary text-white`). Lima no marca la sección actual — el subrayado lima es de `portalResourceTabTriggerClassName` / `PortalModuleSubnav`, no de esta pista.
 - Volver a una tab no pierde el estado de filtros (dirección: filtros en URL).
 
@@ -91,7 +91,7 @@ Qué usar (y qué nunca) al construir cada patrón de pantalla. Fuentes reales: 
 
 ## 8. Formularios
 
-- **Usa:** `FormField`/`FormSection`, `Input`, `Select`, `MultiSelect`, `DatePicker`, `CheckboxCard`, `OtpInput` de `@iwana/ui`; superficies de input con `.portal-input-surface`; textarea con `portalTextareaClassName`.
+- **Usa** de `@iwana/ui`: `Input` (trae `label`, `helperText` y `error` propios), `FormField` para envolver un control que no es `Input`, `FormFieldset`/`FormPanel`/`FormSectionTitle` para agrupar (no existe `FormSection`), `Select`, `MultiSelect`, `DatePicker`, `CheckboxCard` y `OtpInput`; superficies de input con `.portal-input-surface`; textarea con `portalTextareaClassName`.
 - En `apps/web`, el formulario **no** va dentro de un Card de página: tabs en canvas + un panel `shadow-iwana-card` por sección (receta §3).
 - Labels: patrón `PortalSearchField` (label asociado o `sr-only`); agrupar por decisión de negocio.
 - Validación en blur; error junto al campo en español claro (el error global no reemplaza al de campo); auto-foco al primer inválido.
@@ -101,7 +101,7 @@ Qué usar (y qué nunca) al construir cada patrón de pantalla. Fuentes reales: 
 
 - Panel lateral desde la fila (clic en fila o menú) con edición inline, expandible a página completa (patrón Attio/Airtable; Firma §2.7 — generaliza `SupplierFormDrawer`).
 - Regla de edición: cambios de un solo campo → inline; ediciones estructurales o multi-campo → drawer/página con guardado deliberado.
-- Base: `Dialog` de `@iwana/ui` o drawer del módulo; glass permitido aquí (overlay).
+- Base: `PortalSidePeek` de `portal-ui.tsx` (`open`, `onClose`, `title`, `description`, `eyebrow`, `footer`) u `OperationalSidePeek` de `@iwana/ui` (`open`, `onOpenChange`, `title`, `size`, `footer`, `busy`); usa el que ya use el módulo vecino antes de componer un panel propio sobre `Dialog`. Glass permitido aquí (overlay).
 
 ## 10. Shell (sidebar/header)
 
@@ -130,12 +130,6 @@ Qué usar (y qué nunca) al construir cada patrón de pantalla. Fuentes reales: 
 - **Dónde:** banda B1b del inicio (`Salud de la operación`). Mapa de estado por módulo, no KPI.
 - **Anatomía:** rótulo de producto + badge (Al día lima AA / Atención warning / En riesgo error / Sin dato neutral) + cifra opcional de **señal** en `font-mono tabular-nums` + chevron. Cáscara blanca `rounded-2xl` `min-h-11` `shadow-iwana-soft`.
 - **Nunca:** `PortalDashboardMetric` para salud de módulo; lima en Atención o En riesgo; cifra `0` cuando la fuente falló; tinte de cáscara de urgencia; card-dentro-de-card.
-
-## 15. Foco de hoy (inicio)
-
-- **Usa:** `PortalPanel` + `ProgressMeter` de `@iwana/ui`. Ratio derivado de contratos existentes (`dashboard-today-focus.ts`).
-- **Degradado azul→lima:** solo el relleno de la barra (firma §3). Porcentaje `text-iwana-secondary-700`.
-- **Nunca:** gauge radial, 0 % si no hay denominador o la fuente falló, serie inventada.
 
 ---
 
