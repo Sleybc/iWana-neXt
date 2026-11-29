@@ -40,3 +40,7 @@ Los tenants vienen de UISP con clientes, servicios, facturas, pagos, tickets y d
 - Columnas nuevas de texto o cifradas → manifiesto de supresión e inventario K2 en la misma ola.
 - `billing_documents` gana un estado que la emisión, la numeración, los eventos y la anulación deben excluir.
 - El conector por API de UISP queda para una fase siguiente; esta fase cubre ZIP por cliente (uno o varios por lote). Excepción desde v1.2: el conector de lectura de usuarios del personal (D15); los clientes siguen entrando por ZIP.
+
+## Enmienda (2026-11-28, ola C)
+
+D3 suma la **nota importada del suscriptor** (`subscriber_note`, `external_id` = `uisp:client_note:<id>`, índice único parcial, `import_batch_id`) a las entidades con `external_id`. Para que la reversión de D7 pueda retirarla, la guarda de solo inserción de `subscriber_note` admite, con el GUC `iwana.migration_revert = 'on'`, solo el `DELETE` de filas con `import_batch_id` (migración tenant 221). La aprobó el usuario el 2026-11-28 al aprobar D-C3 de la [spec de la ola C](../specs/2026-11-28-transversal-importacion-uisp-titular-completo.md) («Apruebo las recomendaciones de la ola C, arráncala»). La revisión de AI-SEC-ENG de ese día la dio por aceptable para producción.

@@ -184,6 +184,8 @@ export const MIGRATION_OBSERVATIONS = [
    * usuario borrado): su historial queda a nombre de quien importa. Solo el conteo, sin nombres.
    */
   'USUARIO_UISP_SIN_ENLAZAR',
+  /** Nota del cliente de UISP más sus atributos superan el tope de una nota interna y se recortan. Solo el conteo. */
+  'NOTA_UISP_RECORTADA',
 ] as const;
 export type MigrationObservation = (typeof MIGRATION_OBSERVATIONS)[number];
 

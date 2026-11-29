@@ -354,6 +354,20 @@ Severidad de quien investigó. Ninguno está corregido en este documento.
 - La spec de complemento pide `linkedExternalId: boolean`, contactos con `import_batch_id` y barrio; el código guarda el texto, retira contactos por id y no completa barrio.
 - La spec de estado v1.1 cita `crm-migration-import.adapter.ts:195`; está en la 226.
 
+
+## 19. Ola C — titular completo (as-built, 2026-11-28)
+
+Spec: [ola C](../specs/2026-11-28-transversal-importacion-uisp-titular-completo.md) v1.0 (D-C1 a D-C3 aprobadas por el usuario el 2026-11-28). Plan: [`docs/plans/2026-11-28-transversal-importacion-uisp-titular-completo.md`](../plans/2026-11-28-transversal-importacion-uisp-titular-completo.md).
+
+- **Nota importada (D-C1):** `importedClientNote` (`uisp/uisp-promotion-mapping.ts`) arma una nota interna con la línea «Importada de UISP», `client.json` → `note` y cada atributo que no sea documento ni estrato como «Nombre: valor», ordenados por nombre. Excluye los atributos que la importación usa como documento o estrato (`DOCUMENT_KEY`, `STRATUM_KEY`, compartidos con la simulación) y otras etiquetas de documento (`NOTE_EXTRA_DOCUMENT_LABEL`). El tope es de 2000 caracteres: si se supera, se corta y la simulación cuenta `NOTA_UISP_RECORTADA` (solo para titulares que se crean o complementan). `external_id` = `uisp:client_note:<id>`, con el id validado por `SAFE_ID`.
+- **Escritura:** el puerto `MigrationCrmImportPort` recibe `importedNote` en `createSubscriber` y en `fillEmptyFields`. El adaptador de CRM la inserta en `subscriber_note` cifrada con AES-256-GCM, con `created_by` = quien promueve, `external_id` e `import_batch_id`, en la misma transacción y después del suscriptor. En el complemento usa `ON CONFLICT (external_id) … DO NOTHING` y nunca edita una nota existente.
+- **Avisos de facturación (D-C2):** `isBilling` de UISP se convierte en `party_contact.metadata = {"avisosFacturacion": true}` en las filas que el lote crea (principal incluido), por el puerto de Parties (`ensurePartyWithRole`, `addContactsIfAbsent`). No se guarda el nombre de ningún contacto distinto del alterno.
+- **Migración tenant 221 (D-C3):** `subscriber_note` gana `external_id text` (índice único parcial) e `import_batch_id uuid` (índice parcial). `subscriber_note_guard()` añade, después del rechazo de titular anonimizado, la excepción `iwana.migration_revert = 'on'`, que solo permite `DELETE` de filas con `import_batch_id`; cualquier otra operación bajo ese GUC falla con `SUBSCRIBER_NOTE_REVERT_ONLY`. Las excepciones `titular_erasure` y `pii_reencrypt` no cambian. El `down()` restaura la función de la 181 y se bloquea si hay notas importadas.
+- **Reversión:** `revertBatch` borra las notas del lote antes de `subscribers`, y `revertComplement` borra la nota que el lote importó en cada titular complementado. Ambos activan el GUC solo alrededor de su `DELETE`. `revertBlockers` excluye del bloqueo `SOPORTE_POSTERIOR` las notas del propio lote; una nota escrita en iWana o importada por otro lote sigue bloqueando.
+- **Supresión y K2:** el cuerpo ya estaba `CUBIERTA` por `CrmTitularErasureParticipant` y en K2. `subscriber_note.external_id` entra al manifiesto como `EXCLUIDA` (825 entradas); `import_batch_id` es uuid y no se clasifica.
+- **Pruebas:** integración 221 (9 casos de la guarda), promoción contra Postgres (CA-C1 a CA-C6, supresión incluida), unitarias del mapeo, la simulación, el adaptador y la promoción.
+- **Pendiente:** S-C1, decidir si `types[].name` del contacto entra en `metadata`. Los hallazgos de la revisión de seguridad que siguen abiertos (M-1, B-1, B-3) están en la spec §14.
+
 ---
 
 Se omitió: ADR-111 (propuesto), multi-fuente, y la portabilidad D12, que no están construidos. No se verificó: ninguna corrida de pruebas ni de CI; los conteos son por lectura del código. Riesgo: A-1, M-1 y M-2 tocan datos personales y deberían decidirse antes de G7.

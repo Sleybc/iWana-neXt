@@ -2,6 +2,7 @@ import {
   MIGRATION_ERROR_CODES,
   MIGRATION_IMPORT_LIMITS,
   MigrationRevertBlockerSchema,
+  SUBSCRIBER_NOTE_BODY_MAX_LENGTH,
   TICKET_ATTACHMENTS_MAX_PER_COMMENT,
   type MigrationBatchStatus,
   type MigrationBatchSummary,
@@ -157,6 +158,7 @@ export const MIGRATION_OBSERVATION_LABELS: Record<MigrationObservation, string> 
   CRUCE_CON_FACTURACION_IWANA: 'Facturas que se cruzan con la facturación de iWana',
   DATO_DISTINTO_EN_UISP: 'Datos distintos en UISP (se conservó el de iWana)',
   USUARIO_UISP_SIN_ENLAZAR: 'Usuarios de UISP sin enlazar',
+  NOTA_UISP_RECORTADA: `Notas de UISP recortadas a ${SUBSCRIBER_NOTE_BODY_MAX_LENGTH} caracteres`,
 };
 
 export const MIGRATION_MAPPING_KIND_LABELS: Record<MigrationMappingKind, string> = {

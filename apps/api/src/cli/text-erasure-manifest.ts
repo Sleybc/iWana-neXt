@@ -3310,6 +3310,12 @@ export const TEXT_ERASURE_MANIFEST: readonly TextErasureManifestEntry[] = [
     d: 'CrmTitularErasureParticipant (encrypted-marker; MOD05 D3, nota manual del suscriptor)',
   },
   {
+    t: 'subscriber_note',
+    c: 'external_id',
+    k: 'EXCLUIDA',
+    d: 'CODIGO: referencia de origen uisp:client_note:<id> (ADR-110 D3; migracion 221, Ola C); valor técnico generado por el importador, sin nombres ni texto de la nota; el texto libre vive en body_encrypted (CUBIERTA)',
+  },
+  {
     t: 'subscriber_tax_assignments',
     c: 'rate_source',
     k: 'EXCLUIDA',
