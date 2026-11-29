@@ -24,6 +24,7 @@ import { PlanDetail } from '../commercial/entities/plan-detail.entity';
 import { CommercialCatalogReadAdapter } from '../commercial/ports/commercial-catalog-read.adapter';
 import { CrmMigrationTitularLookupAdapter } from '../crm/migration-adapters/crm-migration-titular-lookup.adapter';
 import { SubscriberTagsService } from '../crm/subscribers/tags/subscriber-tags.service';
+import { CrmTitularErasureParticipant } from '../crm/privacy-adapters/titular-erasure/crm-titular-erasure.participant';
 import { PartyWriteAdapter } from '../parties/adapters/party-write.adapter';
 import { Party } from '../parties/entities/party.entity';
 import { PartyContact } from '../parties/entities/party-contact.entity';
@@ -2164,6 +2165,452 @@ describeDb('Importación UISP — promoción, conciliación y reversión sobre P
         expect(events!.n).toBe(0);
         expect((await countsFor(batchId)).tickets).toBe(0);
       });
+    });
+  });
+
+  describe('spec 2026-11-28 ola C — titular completo', () => {
+    const noteBody = 'Cliente con cobro por visita; llamar por la tarde.';
+    const extraAttributes = [
+      { key: 'referencia', name: 'Referencia', value: 'Vecino de la tienda' },
+      { key: 'visitas', name: 'Visitas', value: 3 },
+      { key: 'vacio', name: 'Vacío', value: '   ' },
+    ];
+    const importedBody = [
+      'Importada de UISP',
+      noteBody,
+      '',
+      'Referencia: Vecino de la tienda',
+      'Visitas: 3',
+    ].join('\n');
+
+    const importedNotes = (batchId: string) =>
+      sql<{
+        subscriber_id: string;
+        body_encrypted: string;
+        created_by: string;
+        external_id: string;
+        import_batch_id: string;
+      }>(
+        `SELECT subscriber_id::text, body_encrypted, created_by::text, external_id,
+                import_batch_id::text
+           FROM subscriber_note WHERE import_batch_id = $1`,
+        [batchId],
+      );
+    const notesOf = (subscriberId: string) =>
+      sql<{ body_encrypted: string; external_id: string | null; import_batch_id: string | null }>(
+        `SELECT body_encrypted, external_id, import_batch_id::text
+           FROM subscriber_note WHERE subscriber_id = $1 ORDER BY created_at, id`,
+        [subscriberId],
+      );
+    const decrypt = (blob: string) => {
+      const { activeKey, previousKey } = loadPiiAesGcmKeyPair(config);
+      return decryptAes256Gcm(blob, activeKey, previousKey);
+    };
+    /** Nota escrita «en iWana»: sin lote ni `external_id`. */
+    const insertManualNote = async (subscriberId: string, body: string) => {
+      const { activeKey } = loadPiiAesGcmKeyPair(config);
+      const [row] = await sql<{ body_encrypted: string }>(
+        `INSERT INTO subscriber_note (subscriber_id, body_encrypted, created_by)
+         VALUES ($1, $2, $3) RETURNING body_encrypted`,
+        [subscriberId, encryptAes256Gcm(body, activeKey), actorId],
+      );
+      return row!.body_encrypted;
+    };
+    /** Limpieza de prueba: las notas escritas a mano solo se borran por la vía de la supresión. */
+    const purgeNotes = async (subscriberId: string) => {
+      await runInTenantSchema(ds, schemaName, async (qr) => {
+        await qr.startTransaction();
+        try {
+          await qr.query(`SELECT set_config('iwana.titular_erasure', 'on', true)`);
+          await qr.query(`DELETE FROM subscriber_note WHERE subscriber_id = $1`, [subscriberId]);
+          await qr.commitTransaction();
+        } catch (error) {
+          await qr.rollbackTransaction();
+          throw error;
+        }
+      });
+    };
+    const subscriberOf = async (batchId: string) =>
+      (
+        await sql<{ id: string; party_id: string }>(
+          `SELECT id::text, party_id::text FROM subscribers WHERE import_batch_id = $1`,
+          [batchId],
+        )
+      )[0]!;
+
+    it('CA-C1: la nota y los atributos entran como una nota interna cifrada del lote', async () => {
+      const clientId = run * 10 + 40;
+      const batchId = await simulatedBatch([clientId], [], { note: noteBody, extraAttributes });
+      await expect(promoteNow(batchId)).resolves.toBe('CONCILIADO');
+      const subscriber = await subscriberOf(batchId);
+
+      const rows = await importedNotes(batchId);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({
+        subscriber_id: subscriber.id,
+        external_id: `uisp:client_note:${clientId}`,
+        import_batch_id: batchId,
+        created_by: actorId,
+      });
+      expect(rows[0]!.body_encrypted).not.toContain('Importada');
+      expect(decrypt(rows[0]!.body_encrypted)).toBe(importedBody);
+      // Documento y estrato no se copian a la nota.
+      expect(decrypt(rows[0]!.body_encrypted)).not.toMatch(
+        new RegExp(`${documentFor(40)}|Estrato|Cédula`, 'u'),
+      );
+      expect((await notesOf(subscriber.id)).map((note) => note.external_id)).toEqual([
+        `uisp:client_note:${clientId}`,
+      ]);
+    });
+
+    it('CA-C1: sin nota ni atributos extra no se escribe nota; solo atributos también la crea', async () => {
+      const plain = await simulatedBatch([run * 10 + 41]);
+      await promoteNow(plain);
+      expect(await importedNotes(plain)).toHaveLength(0);
+
+      const onlyAttribute = await simulatedBatch([run * 10 + 42], [], {
+        extraAttributes: [{ key: 'referencia', name: 'Referencia', value: 'Solo atributo' }],
+      });
+      await promoteNow(onlyAttribute);
+      const rows = await importedNotes(onlyAttribute);
+      expect(rows).toHaveLength(1);
+      expect(decrypt(rows[0]!.body_encrypted)).toBe('Importada de UISP\nReferencia: Solo atributo');
+    });
+
+    it('CA-C2: el aviso de facturación queda en metadata y ningún nombre de contacto nuevo se guarda', async () => {
+      const clientId = run * 10 + 43;
+      const billingEmail = `facturacion-${run}@example.invalid`;
+      const billingName = `Persona Facturacion ${run}`;
+      const alternateName = `Persona Alterna ${run}`;
+      const batchId = await simulatedBatch([clientId], [], {
+        extraContacts: [
+          // Alterno: el primer secundario con teléfono (su nombre ya se guardaba antes de la ola).
+          { phone: `313${run}`, name: alternateName, isBilling: false },
+          // Secundario no alterno y con aviso de facturación: solo el correo viaja.
+          { email: billingEmail, name: billingName, isBilling: true },
+        ],
+      });
+      await expect(promoteNow(batchId)).resolves.toBe('CONCILIADO');
+      const subscriber = await subscriberOf(batchId);
+      const { activeKey, previousKey } = loadPiiAesGcmKeyPair(config);
+
+      const contacts = await sql<{
+        type: string;
+        is_primary: boolean;
+        value_encrypted: string;
+        metadata: unknown;
+      }>(
+        `SELECT type, is_primary, value_encrypted, metadata
+           FROM party_contact WHERE party_id = $1 ORDER BY is_primary DESC, type, created_at`,
+        [subscriber.party_id],
+      );
+      const byValue = new Map(
+        contacts.map((row) => [
+          decryptAes256Gcm(row.value_encrypted, activeKey, previousKey),
+          row.metadata,
+        ]),
+      );
+      // Principal (correo y teléfono) con isBilling y el correo secundario con la bandera.
+      expect(byValue.get('titular@example.invalid')).toEqual({ avisosFacturacion: true });
+      expect(byValue.get('3000000000')).toEqual({ avisosFacturacion: true });
+      expect(byValue.get(billingEmail)).toEqual({ avisosFacturacion: true });
+      // El teléfono del alterno no lleva bandera.
+      expect(byValue.get(`313${run}`) ?? null).toBeNull();
+      // metadata no guarda nada más que la bandera.
+      for (const row of contacts) {
+        expect(JSON.stringify(row.metadata ?? {})).not.toMatch(/Persona|example\.invalid|3000/u);
+      }
+
+      // `party_contact` no tiene columna de nombre y el nombre no alterno no está en ninguna fila.
+      const columns = await sql<{ column_name: string }>(
+        `SELECT column_name FROM information_schema.columns
+          WHERE table_schema = $1 AND table_name = 'party_contact'`,
+        [schemaName],
+      );
+      expect(columns.map((column) => column.column_name).filter((n) => /name/iu.test(n))).toEqual(
+        [],
+      );
+      const partyContactDump = await sql<{ dump: string }>(
+        `SELECT row_to_json(c)::text AS dump FROM party_contact c WHERE party_id = $1`,
+        [subscriber.party_id],
+      );
+      const [subscriberDump] = await sql<{ dump: string; alt: string | null }>(
+        `SELECT row_to_json(s)::text AS dump, alt_contact_name AS alt
+           FROM subscribers s WHERE id = $1`,
+        [subscriber.id],
+      );
+      expect(partyContactDump.map((row) => row.dump).join('\n')).not.toContain(billingName);
+      expect(subscriberDump!.dump).not.toContain(billingName);
+      expect(subscriberDump!.alt).toBe(alternateName);
+    });
+
+    it('CA-C2: sin isBilling en el principal no se escribe metadata', async () => {
+      const batchId = await simulatedBatch([run * 10 + 44], [], { primaryIsBilling: false });
+      await promoteNow(batchId);
+      const subscriber = await subscriberOf(batchId);
+      const contacts = await sql<{ metadata: unknown }>(
+        `SELECT metadata FROM party_contact WHERE party_id = $1`,
+        [subscriber.party_id],
+      );
+      expect(contacts.length).toBeGreaterThan(0);
+      for (const row of contacts) expect(row.metadata ?? null).toBeNull();
+    });
+
+    it('CA-C3: promover otra vez el mismo cliente no crea otra nota', async () => {
+      const clientId = run * 10 + 45;
+      const first = await simulatedBatch([clientId], [], { note: noteBody, extraAttributes });
+      await promoteNow(first);
+      const subscriber = await subscriberOf(first);
+      expect(await notesOf(subscriber.id)).toHaveLength(1);
+
+      // Reintento del job sobre el mismo lote.
+      await sql(
+        `UPDATE migration_batches
+            SET status = 'CARGADO', promotion = jsonb_set(promotion, '{procesamiento}', '"FALLIDO"'::jsonb),
+                reconciled_at = NULL
+          WHERE id = $1`,
+        [first],
+      );
+      await expect(promoteNow(first)).resolves.toBe('CONCILIADO');
+      expect(await notesOf(subscriber.id)).toHaveLength(1);
+
+      // Segundo lote con el mismo cliente: el titular ya existe por external_id.
+      const second = await simulatedBatch([clientId], [], { note: noteBody, extraAttributes });
+      await expect(promoteNow(second)).resolves.toBe('CONCILIADO');
+      expect(await importedNotes(second)).toHaveLength(0);
+      const total = await sql<{ total: number }>(
+        `SELECT COUNT(*)::int AS total FROM subscriber_note WHERE external_id = $1`,
+        [`uisp:client_note:${clientId}`],
+      );
+      expect(total[0]!.total).toBe(1);
+      await expect(reversion.revert(scope(), second, actorId)).resolves.toBeDefined();
+      expect(await notesOf(subscriber.id)).toHaveLength(1);
+    });
+
+    it('CA-C4: revertir el lote borra la nota importada', async () => {
+      const batchId = await simulatedBatch([run * 10 + 46], [], { note: noteBody });
+      await promoteNow(batchId);
+      const subscriber = await subscriberOf(batchId);
+      expect(await notesOf(subscriber.id)).toHaveLength(1);
+      await expect(reversion.revert(scope(), batchId, actorId)).resolves.toMatchObject({
+        status: 'REVERTIDO',
+      });
+      expect(await notesOf(subscriber.id)).toHaveLength(0);
+      expect(await importedNotes(batchId)).toHaveLength(0);
+      await expect(
+        sql(`SELECT 1 FROM subscribers WHERE id = $1`, [subscriber.id]),
+      ).resolves.toHaveLength(0);
+    });
+
+    it('CA-C4: fuera de la reversión el DELETE sigue fallando y una nota posterior bloquea', async () => {
+      const batchId = await simulatedBatch([run * 10 + 47], [], { note: noteBody });
+      await promoteNow(batchId);
+      const subscriber = await subscriberOf(batchId);
+      const appendOnly = {
+        driverError: expect.objectContaining({ hint: 'SUBSCRIBER_NOTE_APPEND_ONLY' }),
+      };
+
+      // Nota escrita «a mano» sobre el titular del lote: el DELETE directo sin GUC falla.
+      await insertManualNote(subscriber.id, 'Nota escrita en iWana después de importar');
+      await expect(
+        sql(`DELETE FROM subscriber_note WHERE subscriber_id = $1 AND import_batch_id IS NULL`, [
+          subscriber.id,
+        ]),
+      ).rejects.toMatchObject(appendOnly);
+      // Tampoco la importada se puede borrar sin el GUC de la reversión.
+      await expect(
+        sql(`DELETE FROM subscriber_note WHERE import_batch_id = $1`, [batchId]),
+      ).rejects.toMatchObject(appendOnly);
+      await expect(
+        sql(`UPDATE subscriber_note SET body_encrypted = 'x' WHERE import_batch_id = $1`, [
+          batchId,
+        ]),
+      ).rejects.toMatchObject(appendOnly);
+      expect(await notesOf(subscriber.id)).toHaveLength(2);
+
+      // La nota posterior es la única que bloquea: la importada del propio lote no cuenta.
+      await expect(reversion.revert(scope(), batchId, actorId)).rejects.toMatchObject({
+        response: {
+          code: 'MIGRATION_REVERT_BLOCKED',
+          details: { blockers: [{ motivo: 'SOPORTE_POSTERIOR', cantidad: 1 }] },
+        },
+      });
+      expect(await notesOf(subscriber.id)).toHaveLength(2);
+      expect((await countsFor(batchId)).subscribers).toBe(1);
+
+      // Retirada la nota posterior (vía de supresión) la reversión procede.
+      await runInTenantSchema(ds, schemaName, async (qr) => {
+        await qr.startTransaction();
+        try {
+          await qr.query(`SELECT set_config('iwana.titular_erasure', 'on', true)`);
+          await qr.query(
+            `DELETE FROM subscriber_note WHERE subscriber_id = $1 AND import_batch_id IS NULL`,
+            [subscriber.id],
+          );
+          await qr.commitTransaction();
+        } catch (error) {
+          await qr.rollbackTransaction();
+          throw error;
+        }
+      });
+      await expect(reversion.revert(scope(), batchId, actorId)).resolves.toMatchObject({
+        status: 'REVERTIDO',
+      });
+      expect(await notesOf(subscriber.id)).toHaveLength(0);
+    });
+
+    it('CA-C5: suprimir el titular reemplaza el cuerpo de la nota importada por el marcador', async () => {
+      const batchId = await simulatedBatch([run * 10 + 48], [], { note: noteBody });
+      await promoteNow(batchId);
+      const subscriber = await subscriberOf(batchId);
+      const [before] = await importedNotes(batchId);
+      expect(decrypt(before!.body_encrypted)).toBe('Importada de UISP\n' + noteBody);
+
+      const { activeKey, previousKey } = loadPiiAesGcmKeyPair(config);
+      const participant = new CrmTitularErasureParticipant(config, storage as never);
+      const erasureScope = {
+        partyId: null,
+        subscriberIds: [subscriber.id],
+        expedienteIds: [],
+        userIds: [],
+        cryptoKeys: {
+          hashKey: resolvePiiHashKey(config),
+          activeEncryptionKey: activeKey,
+          previousEncryptionKey: previousKey ?? null,
+        },
+        requestId: randomUUID(),
+      };
+      // La supresión es irreversible (titular anonimizado, filas de solo lectura): se aplica
+      // dentro de una transacción que se revierte, para no dejar un titular inservible en la
+      // base compartida; el cuerpo se lee antes del ROLLBACK.
+      const { applied, after } = await TenantContext.run(
+        { tenantId, schemaName, tenantSlug: tenantSlug! },
+        () =>
+          runInTenantSchema(ds, schemaName, async (qr) => {
+            await qr.startTransaction();
+            try {
+              await qr.query(`SELECT set_config('iwana.titular_erasure', 'on', true)`);
+              const result = await participant.apply(erasureScope, qr, 'apply');
+              const rows = (await qr.query(
+                `SELECT body_encrypted, external_id, import_batch_id::text
+                   FROM subscriber_note WHERE import_batch_id = $1`,
+                [batchId],
+              )) as Array<{
+                body_encrypted: string;
+                external_id: string;
+                import_batch_id: string;
+              }>;
+              return { applied: result, after: rows[0]! };
+            } finally {
+              await qr.rollbackTransaction();
+            }
+          }),
+      );
+      expect(applied.find((row) => row.table === 'subscriber_note')).toMatchObject({
+        changed: 1,
+        residual: 0,
+      });
+      expect(after.body_encrypted).not.toBe(before!.body_encrypted);
+      expect(decrypt(after.body_encrypted)).toBe('ANONIMIZADO');
+      // La fila conserva su identidad de importación.
+      expect(after).toMatchObject({
+        external_id: before!.external_id,
+        import_batch_id: batchId,
+      });
+      // Tras el ROLLBACK la nota sigue intacta y el lote se puede revertir.
+      expect(decrypt((await importedNotes(batchId))[0]!.body_encrypted)).toContain('Importada');
+    });
+
+    it('CA-C6: un titular complementado recibe la nota y conserva las suyas; revertir borra solo la importada', async () => {
+      const clientId = run * 10 + 49;
+      const document = documentFor(49);
+      const ownPhone = `314${run}`;
+      const { activeKey } = loadPiiAesGcmKeyPair(config);
+      const hashKey = resolvePiiHashKey(config);
+      const party = new PartyWriteAdapter(config);
+      const subscriberId = randomUUID();
+      const partyId = await runInTenantSchema(ds, schemaName, async (qr) => {
+        const ensured = await party.ensurePartyWithRole(
+          {
+            partyType: 'NATURAL' as never,
+            documentType: 'CC' as never,
+            documentNumber: document,
+            displayName: 'Titular Propio',
+          },
+          'CUSTOMER' as never,
+          { manager: qr.manager, actorUserId: actorId },
+        );
+        await qr.query(
+          `INSERT INTO subscribers (
+             id, tenant_id, party_id, person_type, customer_segment, document_type,
+             document_number_encrypted, document_number_hmac, first_name, last_name, stratum,
+             phone_encrypted, phone_hmac, vat_treatment, address, status, created_by)
+           VALUES ($1, $2, $3, 'NATURAL', 'RESIDENTIAL', 'CC', $4, $5, 'Titular', 'Propio', 3,
+             $6, $7, 'EXCLUDED', 'Sin dirección registrada', 'PROSPECT', $8)`,
+          [
+            subscriberId,
+            tenantId,
+            ensured.partyId,
+            encryptAes256Gcm(document, activeKey),
+            crypto.documentHmac(document),
+            encryptAes256Gcm(ownPhone, activeKey),
+            hmacPii(ownPhone, hashKey),
+            actorId,
+          ],
+        );
+        return ensured.partyId;
+      });
+      await sql(
+        `INSERT INTO migration_mappings
+           (tenant_id, source_system, kind, external_value, action, target_ref, created_by)
+         VALUES ($1, 'UISP', 'TITULAR', $2, 'EQUIVALE', $3, $4)`,
+        [tenantId, String(clientId), subscriberId, actorId],
+      );
+      const ownBody = await insertManualNote(subscriberId, 'Nota propia escrita en iWana');
+
+      try {
+        const batchId = await simulatedBatch([clientId], [], { note: noteBody, extraAttributes });
+        await expect(promoteNow(batchId)).resolves.toBe('CONCILIADO');
+        expect((await countsFor(batchId)).subscribers).toBe(0);
+
+        const notes = await notesOf(subscriberId);
+        expect(notes).toHaveLength(2);
+        // La previa queda intacta: mismo cuerpo cifrado, sin lote ni external_id.
+        expect(notes[0]).toEqual({
+          body_encrypted: ownBody,
+          external_id: null,
+          import_batch_id: null,
+        });
+        expect(notes[1]).toMatchObject({
+          external_id: `uisp:client_note:${clientId}`,
+          import_batch_id: batchId,
+        });
+        expect(decrypt(notes[1]!.body_encrypted)).toBe(importedBody);
+
+        // Reimportar el mismo ZIP no duplica la nota importada ni toca la previa.
+        const again = await simulatedBatch([clientId], [], { note: noteBody, extraAttributes });
+        await expect(promoteNow(again)).resolves.toBe('CONCILIADO');
+        expect(await notesOf(subscriberId)).toHaveLength(2);
+        await expect(reversion.revert(scope(), again, actorId)).resolves.toBeDefined();
+        expect(await notesOf(subscriberId)).toHaveLength(2);
+
+        // Revertir el lote que complementó borra solo la importada.
+        await expect(reversion.revert(scope(), batchId, actorId)).resolves.toMatchObject({
+          status: 'REVERTIDO',
+        });
+        const after = await notesOf(subscriberId);
+        expect(after).toEqual([
+          { body_encrypted: ownBody, external_id: null, import_batch_id: null },
+        ]);
+      } finally {
+        await purgeNotes(subscriberId);
+        await sql(`DELETE FROM subscribers WHERE id = $1`, [subscriberId]);
+        await runInTenantSchema(ds, schemaName, (qr) =>
+          party.removeOrphanImportedParties([partyId], 'CUSTOMER' as never, {
+            manager: qr.manager,
+          }),
+        );
+      }
     });
   });
 });

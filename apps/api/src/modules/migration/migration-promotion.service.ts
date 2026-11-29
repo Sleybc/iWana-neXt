@@ -78,6 +78,7 @@ import {
   instant,
   invoiceLines,
   invoiceServiceId,
+  importedClientNote,
   isPdf,
   paymentCovers,
   serviceAddress,
@@ -1170,6 +1171,7 @@ export class MigrationPromotionService {
         throw new TitularRejected('ETIQUETA_SIN_EQUIVALENCIA');
     }
     const contacts = subscriberContacts(raw);
+    const note = importedClientNote(raw);
     const coordinatesDiscarded = derived['coordinatesDiscarded'] === true;
     const juridica = derived['documentType'] === 'NIT';
     const stratum = (derived['stratum'] as { value: number } | null)?.value ?? null;
@@ -1194,6 +1196,8 @@ export class MigrationPromotionService {
       altContactName: contacts.altContactName,
       altContactPhone: contacts.altContactPhone,
       additionalContacts: contacts.additionalContacts,
+      primaryReceivesBillingNotices: contacts.primaryReceivesBillingNotices,
+      importedNote: note ? { externalId: note.externalId, body: note.body } : null,
       address: text(raw['fullAddress'], 500) ?? text(raw['street1'], 500),
       city: text(raw['city'], 100),
       latitude: coordinatesDiscarded ? null : coordinate(raw['addressGpsLat']),
@@ -1253,6 +1257,7 @@ export class MigrationPromotionService {
 
     const linked = await this.crm.linkComplement(ctx, subscriberId, row.external_id);
     const contacts = subscriberContacts(raw);
+    const note = importedClientNote(raw);
     const coordinatesDiscarded = derived['coordinatesDiscarded'] === true;
     const fill = await this.crm.fillEmptyFields(ctx, {
       subscriberId,
@@ -1261,6 +1266,7 @@ export class MigrationPromotionService {
       altContactName: contacts.altContactName,
       altContactPhone: contacts.altContactPhone,
       additionalContacts: contacts.additionalContacts,
+      importedNote: note ? { externalId: note.externalId, body: note.body } : null,
       address: text(raw['fullAddress'], 500) ?? text(raw['street1'], 500),
       city: text(raw['city'], 100),
       latitude: coordinatesDiscarded ? null : coordinate(raw['addressGpsLat']),

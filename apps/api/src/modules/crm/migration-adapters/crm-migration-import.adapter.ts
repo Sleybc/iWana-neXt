@@ -29,6 +29,7 @@ import {
   type ImportedContractInput,
   type ImportedSubscriberDocumentInput,
   type ImportedSubscriberInput,
+  type ImportedSubscriberNote,
   type ImportedSubscriberResult,
   type ImportedSuspensionPeriod,
   type MigrationBatchEntityIds,
@@ -56,6 +57,20 @@ const COMPLEMENT_FIELDS = Object.keys(COMPLEMENT_COLUMNS) as ComplementField[];
 const COMPLEMENT_SELECT = COMPLEMENT_FIELDS.map(
   (field) => `${COMPLEMENT_COLUMNS[field]}::text AS "${field}"`,
 ).join(', ');
+
+/**
+ * `metadata` de `party_contact` para un contacto de UISP con `isBilling`: solo el propósito,
+ * sin PII (spec ola C D-C2). `undefined` si no hay bandera, para no escribir `metadata`.
+ */
+function withMetadata(metadata: { avisosFacturacion: true } | undefined): {
+  metadata?: { avisosFacturacion: true };
+} {
+  return metadata ? { metadata } : {};
+}
+
+function billingNoticeMetadata(flag: boolean | undefined): { avisosFacturacion: true } | undefined {
+  return flag ? { avisosFacturacion: true } : undefined;
+}
 
 type ComplementSnapshot = Record<ComplementField, string | null>;
 /** Campos guardados cifrados: su HMAC de complemento se calcula sobre el valor en claro. */
@@ -159,16 +174,31 @@ export class CrmMigrationImportAdapter extends MigrationCrmImportPort {
           legalName: displayName,
           contacts: [
             ...(input.email
-              ? [{ type: PartyContactType.EMAIL, value: input.email, isPrimary: true }]
+              ? [
+                  {
+                    type: PartyContactType.EMAIL,
+                    value: input.email,
+                    isPrimary: true,
+                    ...withMetadata(billingNoticeMetadata(input.primaryReceivesBillingNotices)),
+                  },
+                ]
               : []),
             ...(input.phone
-              ? [{ type: PartyContactType.PHONE, value: input.phone, isPrimary: true }]
+              ? [
+                  {
+                    type: PartyContactType.PHONE,
+                    value: input.phone,
+                    isPrimary: true,
+                    ...withMetadata(billingNoticeMetadata(input.primaryReceivesBillingNotices)),
+                  },
+                ]
               : []),
             // Los demás contactos de UISP: no principales, cifrados y con HMAC por Parties.
             ...(input.additionalContacts ?? []).map((contact) => ({
               type: contact.type === 'EMAIL' ? PartyContactType.EMAIL : PartyContactType.PHONE,
               value: contact.value,
               isPrimary: false,
+              ...withMetadata(billingNoticeMetadata(contact.receivesBillingNotices)),
             })),
           ],
           address: input.address,
@@ -234,7 +264,57 @@ export class CrmMigrationImportAdapter extends MigrationCrmImportPort {
         this.altPhoneCiphertext(input.altContactPhone ?? null),
       ],
     )) as Array<{ id: string }>;
-    return { subscriberId: rows[0]!.id, partyId, partyCreated };
+    const subscriberId = rows[0]!.id;
+    if (input.importedNote) {
+      await this.insertImportedNote(ctx, subscriberId, input.importedNote, false);
+    }
+    return { subscriberId, partyId, partyCreated };
+  }
+
+  /**
+   * Nota interna importada (spec ola C): cifrada igual que las notas de la ficha, con el lote y
+   * el `external_id` que la reversión y la idempotencia necesitan. En el complemento no se
+   * repite si ya existe una con ese `external_id` (nunca se edita una nota existente).
+   * `subscriber_note` no tiene `tenant_id`: el schema del tenant ya aísla la tabla.
+   */
+  private async insertImportedNote(
+    ctx: MigrationWriteContext,
+    subscriberId: string,
+    note: ImportedSubscriberNote,
+    onConflictDoNothing: boolean,
+  ): Promise<void> {
+    await ctx.manager.query(
+      `INSERT INTO subscriber_note
+         (subscriber_id, body_encrypted, created_by, external_id, import_batch_id)
+       VALUES ($1, $2, $3, $4, $5)${
+         onConflictDoNothing
+           ? ' ON CONFLICT (external_id) WHERE external_id IS NOT NULL DO NOTHING'
+           : ''
+       }`,
+      [
+        subscriberId,
+        encryptAes256Gcm(note.body, this.activeKey),
+        ctx.actorId,
+        note.externalId,
+        ctx.batchId,
+      ],
+    );
+  }
+
+  /**
+   * Activa la excepción de la guarda de `subscriber_note` (migración 221) solo alrededor de `fn`.
+   * Sin `finally` a propósito: si `fn` falla la transacción queda abortada y un SELECT más
+   * lanzaría 25P02 ocultando el error real. Con `is_local = true` el valor se deshace solo al
+   * abortar la transacción o el savepoint.
+   */
+  private async withMigrationRevertGuc<T>(
+    ctx: MigrationWriteContext,
+    fn: () => Promise<T>,
+  ): Promise<T> {
+    await ctx.manager.query(`SELECT set_config('iwana.migration_revert', 'on', true)`);
+    const result = await fn();
+    await ctx.manager.query(`SELECT set_config('iwana.migration_revert', 'off', true)`);
+    return result;
   }
 
   /**
@@ -515,9 +595,13 @@ export class CrmMigrationImportAdapter extends MigrationCrmImportPort {
         input.additionalContacts.map((contact) => ({
           type: contact.type === 'EMAIL' ? PartyContactType.EMAIL : PartyContactType.PHONE,
           value: contact.value,
+          ...withMetadata(billingNoticeMetadata(contact.receivesBillingNotices)),
         })),
         { manager: ctx.manager, actorUserId: ctx.actorId },
       );
+    }
+    if (input.importedNote) {
+      await this.insertImportedNote(ctx, input.subscriberId, input.importedNote, true);
     }
     return { filled, differing, contactIds };
   }
@@ -560,6 +644,13 @@ export class CrmMigrationImportAdapter extends MigrationCrmImportPort {
           });
         }
       }
+      // La nota importada por este lote (la de otro lote o la escrita en iWana no se toca).
+      await this.withMigrationRevertGuc(ctx, () =>
+        ctx.manager.query(
+          `DELETE FROM subscriber_note WHERE subscriber_id = $1 AND import_batch_id = $2`,
+          [record.subscriberId, ctx.batchId],
+        ),
+      );
       reverted += 1;
     }
     return reverted;
@@ -661,7 +752,9 @@ export class CrmMigrationImportAdapter extends MigrationCrmImportPort {
          ((SELECT COUNT(*) FROM subscriber_documents
             WHERE tenant_id = $1 AND subscriber_id = ANY($2::uuid[])
               AND import_batch_id IS DISTINCT FROM $4)
-        + (SELECT COUNT(*) FROM subscriber_note WHERE subscriber_id = ANY($2::uuid[])))::int
+        + (SELECT COUNT(*) FROM subscriber_note
+            WHERE subscriber_id = ANY($2::uuid[])
+              AND import_batch_id IS DISTINCT FROM $4))::int
            AS documents,
          (SELECT COUNT(*) FROM subscriber_tag_assignments
            WHERE tenant_id = $1 AND subscriber_id = ANY($2::uuid[])
@@ -706,6 +799,17 @@ export class CrmMigrationImportAdapter extends MigrationCrmImportPort {
         WHERE tenant_id = $1
           AND subscriber_id IN (SELECT id FROM subscribers WHERE tenant_id = $1 AND import_batch_id = $2)`,
       [ctx.tenantId, ctx.batchId],
+    );
+    // Las notas importadas del lote van antes que los suscriptores (FK); solo esta sentencia
+    // corre con la excepción de la guarda de solo inserción.
+    await this.withMigrationRevertGuc(ctx, () =>
+      ctx.manager.query(
+        `DELETE FROM subscriber_note
+          WHERE import_batch_id = $2
+            AND subscriber_id IN (
+              SELECT id FROM subscribers WHERE tenant_id = $1 AND import_batch_id = $2)`,
+        [ctx.tenantId, ctx.batchId],
+      ),
     );
     const subscribers = await ctx.manager.query(
       `DELETE FROM subscribers WHERE tenant_id = $1 AND import_batch_id = $2 RETURNING id`,

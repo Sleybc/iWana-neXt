@@ -187,6 +187,43 @@ describe('simulateBatch — validación y rechazos por motivo (ADR-110 D4, D11)'
     expect(result.rejections.SUSCRIPTOR).toEqual({ TITULAR_ANONIMIZADO: 1 });
   });
 
+  describe('nota de UISP recortada (spec ola C §13.3)', () => {
+    async function withNote(note: string): Promise<ParseUispResult> {
+      const result = await parsed();
+      if (!result.ok) throw new Error('paquete sintético ilegible');
+      (result.value.client as Record<string, unknown>)['note'] = note;
+      return result;
+    }
+
+    it('cuenta una vez al titular aceptado cuyo cuerpo supera el tope', async () => {
+      const result = simulateBatch([await withNote('n'.repeat(2100))], context());
+      expect(result.counts.observaciones.NOTA_UISP_RECORTADA).toBe(1);
+    });
+
+    it('con nota corta no hay observación', async () => {
+      const result = simulateBatch([await withNote('Cliente con portón azul')], context());
+      expect(result.counts.observaciones.NOTA_UISP_RECORTADA).toBeUndefined();
+    });
+
+    it('un titular ya importado no cuenta la observación', async () => {
+      const result = simulateBatch(
+        [await withNote('n'.repeat(2100))],
+        context({ importedExternalIds: new Set(['uisp:client:9001']) }),
+      );
+      expect(result.counts.observaciones.YA_IMPORTADO).toBe(1);
+      expect(result.counts.observaciones.NOTA_UISP_RECORTADA).toBeUndefined();
+    });
+
+    it('un titular rechazado no cuenta la observación', async () => {
+      const result = simulateBatch(
+        [await withNote('n'.repeat(2100))],
+        context({ anonymizedExternalIds: new Set(['uisp:client:9001']) }),
+      );
+      expect(result.rejections.SUSCRIPTOR).toEqual({ TITULAR_ANONIMIZADO: 1 });
+      expect(result.counts.observaciones.NOTA_UISP_RECORTADA).toBeUndefined();
+    });
+  });
+
   it('estrato entra pendiente de evidencia y no fija IVA', async () => {
     const result = simulateBatch([await parsed({ stratum: '2' })], context());
     const titular = result.records.find((record) => record.entity === 'SUSCRIPTOR')!;

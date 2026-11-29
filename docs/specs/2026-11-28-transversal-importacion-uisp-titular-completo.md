@@ -1,7 +1,7 @@
 # Spec — Transversal · Importación UISP: ola C, titular completo
 
-**Versión:** 0.2 (2026-11-28: §12, clave `note` confirmada con un ZIP real)
-**Estado:** Borrador. Pendiente de las decisiones D-C1 a D-C3 del usuario; ninguna está aprobada.
+**Versión:** 1.0 (2026-11-28: aprobada, §13)
+**Estado:** Aprobada el 2026-11-28. D-C1, D-C2 y D-C3 aprobadas tal como las recomienda §2 (§13).
 **Fecha:** 2026-11-28
 **Emisor:** Claude Code, con criterio de AI-DATA-ENG
 **Módulos:** plataforma (migración) · MOD05 CRM
@@ -83,7 +83,7 @@ Ninguno: la ola no toca cartera.
 ## 8. Supresión del titular e inventario K2
 
 - `subscriber_note.body_encrypted` ya está en el manifiesto como `CUBIERTA` por `CrmTitularErasureParticipant` (`text-erasure-manifest.ts:3307-3311`) y en K2 (`reencrypt-aes.pii.ts:92`). La nota importada queda cubierta sin cambios: la supresión reemplaza el cuerpo por un marcador cifrado.
-- Columnas nuevas `external_id` e `import_batch_id`: sin PII; entran al manifiesto como `EXCLUIDA` con motivo. Sin cambios en K2.
+- Columnas nuevas, sin PII: `external_id` (texto) entra al manifiesto como `EXCLUIDA` con motivo; `import_batch_id` es `uuid` y no entra, porque el manifiesto solo clasifica columnas de texto (igual que los demás `import_batch_id`). Sin cambios en K2.
 - `party_contact.metadata` ya es `CUBIERTA` (`text-erasure-manifest.ts:2529-2543`).
 
 ## 9. Criterios de aceptación
@@ -114,6 +114,35 @@ Pruebas: unitarias del mapeo de nota y atributos; integración contra Postgres d
 Según el [anexo de la ola 0](2026-11-28-transversal-importacion-uisp-ola-0-verificacion-fuente.md) §6:
 
 - La nota del cliente es `client.json` → `note`. Viene vacía en la muestra, que trae un solo atributo (`estrato`).
-- Los contactos traen además `types[].name` (en la muestra, «Cliente» y «General»). Junto con `isBilling`, es el propósito del contacto. La regla de §4 se amplía: `metadata` guarda los nombres de `types[]`, que son configuración del ISP y no PII.
+- Los contactos traen además `types[].name` (en la muestra, «Cliente» y «General»). Junto con `isBilling`, es el propósito del contacto. La regla de §4 se amplía: `metadata` guarda los nombres de `types[]`, que son configuración del ISP y no PII. **No aprobada ni implementada** (ver §13, seguimiento S-C1).
 - En la muestra ningún contacto tiene nombre, así que la alternativa (b) de D-C2 aportaría poco con estos datos.
 - `client.json` trae también `companyContactFirstName`, `companyContactLastName`, `previousIsp`, `referral` y `username`. Quedan fuera de esta spec. Si el usuario quiere alguno, se decide aparte, porque son datos personales o comerciales nuevos.
+
+## 13. Aprobación y precisiones de implementación (v1.0)
+
+**Aprobación del usuario, 2026-11-28, textual:** «Apruebo las recomendaciones de la ola C, arráncala». Aprueba D-C1 (nota y atributos como nota interna importada en `subscriber_note`), D-C2 (no guardar nombres de otras personas de contacto; solo el aviso de facturación, sin PII, en `party_contact.metadata`) y D-C3 (`external_id` e `import_batch_id` en `subscriber_note` y excepción estrecha de borrado con `iwana.migration_revert = 'on'` solo para filas con `import_batch_id`), tal como las recomienda §2. No aprueba nada más.
+
+**Fuera de la aprobación:** la ampliación de §12 que guardaría `types[].name` en `metadata` es posterior a la recomendación de D-C2 y no se implementa en esta ola. Queda como decisión pendiente del usuario (seguimiento S-C1).
+
+Precisiones que no cambian lo aprobado y que fija el plan ejecutable:
+
+1. **Clave de la nota:** `client.json` → `note` (anexo de la ola 0 §6). Se lee de forma tolerante: si falta, no es texto o queda vacía tras recortar espacios, se omite.
+2. **Atributos:** cada `attributes[]` que la importación no use ya como documento ni estrato, con `name` y `value` no vacíos tras recortar espacios. La regla es la misma de la simulación: `key` y `name` contra los patrones de documento y estrato, que cubren `cedula` y `estrato`; así el documento no se copia a la nota. Valores numéricos o booleanos se escriben como texto; otros tipos se omiten. Orden por `name` con `localeCompare('es')`.
+3. **Cuerpo:** línea «Importada de UISP», luego la nota, luego una línea en blanco y los atributos (la línea en blanco solo si hay ambas partes). Sin nota ni atributos, o si el id del cliente no tiene la forma segura de los demás `external_id`, no se escribe nota. Tope de 2000 caracteres (`SUBSCRIBER_NOTE_BODY_MAX_LENGTH`): si se supera, se corta en 2000 y la simulación cuenta la observación `NOTA_UISP_RECORTADA`, solo para titulares que se van a crear o complementar (no para los ya importados ni los rechazados).
+4. **Forma en el puerto:** `importedNote?: { externalId: string; body: string }` en `ImportedSubscriberInput` y en `ComplementSubscriberInput`. El `external_id` (`uisp:client_note:<id>`) lo arma el módulo de migración, dueño del espacio `uisp:`; CRM no lo deriva.
+5. **Aviso de facturación:** `{"avisosFacturacion": true}` en `metadata` de cada fila de `party_contact` que el lote **crea** a partir de un contacto UISP con `isBilling === true`, incluido el correo y el teléfono principales (`primaryReceivesBillingNotices?: boolean` en `ImportedSubscriberInput`). Si dos contactos comparten un valor, basta que uno tenga la bandera. En el complemento no se modifica la `metadata` de contactos que ya existían: como `revertComplement` ya retira los contactos que agregó el lote, la reversión no tiene que quitar la clave de ninguna fila.
+6. **Bloqueo de reversión:** el conteo de notas de `revertBlockers` excluye las que tengan `import_batch_id` igual al lote que se revierte. Cualquier otra nota (escrita en iWana o importada por otro lote) sigue bloqueando con `SOPORTE_POSTERIOR`.
+7. **Guarda (D-C3):** la excepción de `iwana.migration_revert` se evalúa después de la comprobación de titular anonimizado, solo admite `DELETE` y solo de filas con `import_batch_id` no nulo; con el GUC activo, cualquier otra operación falla con `SUBSCRIBER_NOTE_REVERT_ONLY`. El adaptador activa el GUC con `set_config(..., true)` inmediatamente antes del `DELETE` y lo desactiva inmediatamente después.
+8. **Titular anonimizado (§5.3):** la simulación ya lo rechaza con `TITULAR_ANONIMIZADO`, y el complemento exige un titular vigente, así que no se llega a insertar la nota. Se cubre con una prueba, sin código nuevo.
+9. **Complemento (§5.2):** la nota se inserta con `ON CONFLICT (external_id) WHERE external_id IS NOT NULL DO NOTHING`; nunca se edita una nota existente. `revertComplement` borra la nota importada por el lote de cada titular complementado.
+
+Seguimientos: **S-C1**, decidir si `types[].name` entra en `metadata` (§12).
+
+## 14. Revisión de seguridad (AI-SEC-ENG, 2026-11-28)
+
+Sin hallazgos críticos ni altos; D-C3 queda aceptable para producción.
+
+- **B-2 y B-4, aplicados.** El GUC se desactiva solo en el camino exitoso, para que un fallo no quede oculto por `25P02`. La nota excluye además otras etiquetas de documento (`NOTE_EXTRA_DOCUMENT_LABEL`: CC, C.C., pasaporte, NUIP, tarjeta de identidad, RUT, cédula de extranjería, CE), sin cambiar la detección del documento.
+- **M-1 (medio), aceptado por el usuario como riesgo conocido (S-C2 cerrado).** Decisión del 2026-11-28, textual: «Dejarlos visibles», en respuesta a «¿Se excluyen de la nota importada los atributos de UISP que guardan claves (PPPoE, WiFi, equipo)?». No se filtran; §5.4 se mantiene. Los atributos personalizados de UISP pueden traer claves PPPoE, WiFi o del equipo del cliente, y la nota la lee cualquier rol del tenant con `CRM_SUBSCRIBERS_READ`. Esta spec (§5.4) no filtra atributos por nombre. La recomendación de AI-SEC-ENG es excluir los que casen un patrón de credenciales y contarlos en una observación sin valores.
+- **B-1 (bajo), seguimiento S-C3.** Atar el GUC al uuid del lote y que la guarda lo compare con `OLD.import_batch_id`. Cambiaría el texto aprobado de D-C3, así que no se aplica sin decisión.
+- **B-3 (bajo), no aplicado.** El conteo de notas borradas no entra en `retirados` de la auditoría de reversión, porque `retirados` es la respuesta HTTP tipada (`MigrationRevertResult`, enum cerrado `MIGRATION_ENTITIES` en `@iwana/shared`). Sumarlo exige versionar ese contrato (S-C4).

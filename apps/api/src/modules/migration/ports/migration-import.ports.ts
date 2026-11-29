@@ -68,13 +68,28 @@ export interface ComplementFilled {
   original?: string | null;
 }
 
+/** Nota interna importada del suscriptor (spec ola C §13.4). Sin PII en `externalId`. */
+export interface ImportedSubscriberNote {
+  externalId: string;
+  body: string;
+}
+
+/** Correo o teléfono secundario de UISP; `receivesBillingNotices` solo viaja cuando es `true`. */
+export interface ImportedAdditionalContact {
+  type: 'EMAIL' | 'PHONE';
+  value: string;
+  receivesBillingNotices?: boolean;
+}
+
 export interface ComplementSubscriberInput {
   subscriberId: string;
   email: string | null;
   phone: string | null;
   altContactName: string | null;
   altContactPhone: string | null;
-  additionalContacts: Array<{ type: 'EMAIL' | 'PHONE'; value: string }>;
+  additionalContacts: ImportedAdditionalContact[];
+  /** Nota importada: se agrega solo si no existe ya una con el mismo `externalId`. */
+  importedNote?: ImportedSubscriberNote | null;
   address: string | null;
   city: string | null;
   latitude: number | null;
@@ -117,7 +132,11 @@ export interface ImportedSubscriberInput {
   altContactName?: string | null;
   altContactPhone?: string | null;
   /** Correos y teléfonos de los demás contactos de UISP: `party_contact` no principal (D-CONT). */
-  additionalContacts?: Array<{ type: 'EMAIL' | 'PHONE'; value: string }>;
+  additionalContacts?: ImportedAdditionalContact[];
+  /** El correo y el teléfono principales reciben avisos de facturación (`isBilling` en UISP). */
+  primaryReceivesBillingNotices?: boolean;
+  /** Nota interna cifrada con la nota y los atributos de UISP; se crea tras el suscriptor. */
+  importedNote?: ImportedSubscriberNote | null;
   address: string | null;
   city: string | null;
   latitude: number | null;

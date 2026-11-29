@@ -13,7 +13,14 @@ import {
   type MigrationRejectionReason,
 } from '@iwana/shared';
 import type { ParseUispResult, ParsedUispPackage, UispClient } from './uisp-parser';
-import { amount, civilDate } from './uisp-promotion-mapping';
+import {
+  amount,
+  civilDate,
+  DOCUMENT_KEY,
+  importedClientNote,
+  SAFE_ID,
+  STRATUM_KEY,
+} from './uisp-promotion-mapping';
 import { titularPersonFields } from './uisp-titular-required';
 
 /**
@@ -98,10 +105,7 @@ export interface TitularFacts {
   stratum: number | null;
 }
 
-const SAFE_ID = /^[A-Za-z0-9._-]{1,64}$/u;
 const COLOMBIA_BOUNDS = { minLat: -4.3, maxLat: 13.6, minLon: -82.0, maxLon: -66.8 };
-const DOCUMENT_KEY = /c[eé]dula|documento|identificaci[oó]n|^nit$|\bnit\b/iu;
-const STRATUM_KEY = /estrato/iu;
 
 export function externalIdOf(entity: MigrationEntity, id: string): string {
   return `uisp:${MIGRATION_EXTERNAL_ID_PREFIX[entity]}:${id}`;
@@ -461,6 +465,10 @@ function simulatePackage(
       acc.pendingValue('ETIQUETA', tagId, tag.name ?? null);
       titularReason ??= 'ETIQUETA_SIN_EQUIVALENCIA';
     }
+  }
+  // Ola C: la nota importada se recorta al tope de una nota interna; solo cuenta si el titular entra.
+  if (!alreadyImported && titularReason === null && importedClientNote(pkg.client)?.truncated) {
+    acc.observe('NOTA_UISP_RECORTADA');
   }
   acc.add('SUSCRIPTOR', clientExternalId, titularReason, {
     source,

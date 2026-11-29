@@ -45,6 +45,12 @@ export interface UispFixtureOptions {
   extraPayments?: Array<Record<string, unknown>>;
   /** Contenido de `refunds.json` (por defecto, vacío). Su forma real no está confirmada. */
   refunds?: unknown;
+  /** `note` del cliente (spec ola C); ausente por defecto: el cliente no trae la clave. */
+  note?: string;
+  /** Atributos adicionales de UISP, después de «Cédula» y «Estrato» (spec ola C). */
+  extraAttributes?: Array<{ key: string; name: string; value: unknown }>;
+  /** `isBilling` del contacto principal; por defecto `true` (comportamiento histórico). */
+  primaryIsBilling?: boolean;
 }
 
 /** Id de UISP del primer ticket del fixture (su carpeta de adjuntos es `tickets/<id>/`). */
@@ -183,6 +189,15 @@ export function syntheticUispClient(options: UispFixtureOptions = {}): Record<st
       clientZoneVisible: false,
     });
   }
+  (options.extraAttributes ?? []).forEach((attribute, index) => {
+    attributes.push({
+      id: 100 + index,
+      clientId,
+      customAttributeId: 100 + index,
+      ...attribute,
+      clientZoneVisible: false,
+    });
+  });
   return {
     id: clientId,
     userIdent: `SINT-${clientId}`,
@@ -200,6 +215,7 @@ export function syntheticUispClient(options: UispFixtureOptions = {}): Record<st
     addressGpsLat: options.lat === undefined ? 4.6 : options.lat,
     addressGpsLon: options.lon === undefined ? -74.08 : options.lon,
     registrationDate: '2022-01-10T00:00:00-0500',
+    ...(options.note !== undefined ? { note: options.note } : {}),
     contacts: [
       {
         id: 1,
@@ -207,7 +223,7 @@ export function syntheticUispClient(options: UispFixtureOptions = {}): Record<st
         email: 'titular@example.invalid',
         phone: '3000000000',
         name: null,
-        isBilling: true,
+        isBilling: options.primaryIsBilling ?? true,
         isContact: true,
         types: [{ id: 1, name: 'Billing' }],
       },

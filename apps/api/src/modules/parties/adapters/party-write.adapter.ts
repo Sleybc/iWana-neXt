@@ -197,7 +197,11 @@ export class PartyWriteAdapter extends IPartyWritePort {
 
   async addContactsIfAbsent(
     partyId: string,
-    contacts: Array<{ type: PartyContactType; value: string }>,
+    contacts: Array<{
+      type: PartyContactType;
+      value: string;
+      metadata?: Record<string, unknown> | null;
+    }>,
     ctx: PartyWriteContext,
   ): Promise<string[]> {
     const created: string[] = [];
@@ -217,7 +221,7 @@ export class PartyWriteAdapter extends IPartyWritePort {
           valueEncrypted: this.pii.encrypt(input.value),
           valueHmac,
           isPrimary: false,
-          metadata: null,
+          metadata: input.metadata ?? null,
         }),
       );
       created.push(saved.id);

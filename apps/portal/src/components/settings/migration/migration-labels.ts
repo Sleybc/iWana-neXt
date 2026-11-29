@@ -2,6 +2,7 @@ import {
   MIGRATION_ERROR_CODES,
   MIGRATION_IMPORT_LIMITS,
   MigrationRevertBlockerSchema,
+  SUBSCRIBER_NOTE_BODY_MAX_LENGTH,
   TICKET_ATTACHMENTS_MAX_PER_COMMENT,
   type MigrationBatchStatus,
   type MigrationBatchSummary,
@@ -167,6 +168,7 @@ export const MIGRATION_OBSERVATION_LABELS: Record<MigrationObservation, string> 
     'Reembolsos que no se importan (este lote necesita la importación completa de facturación)',
   FACTURA_PROFORMA:
     'Facturas proforma que se dejan fuera (este lote necesita la importación completa de facturación)',
+  NOTA_UISP_RECORTADA: `Notas de UISP recortadas a ${SUBSCRIBER_NOTE_BODY_MAX_LENGTH} caracteres`,
 };
 
 export const MIGRATION_MAPPING_KIND_LABELS: Record<MigrationMappingKind, string> = {

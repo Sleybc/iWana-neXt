@@ -427,4 +427,50 @@ describe('PartyWriteAdapter', () => {
       expect(adapter).not.toHaveProperty('dataSource');
     });
   });
+
+  describe('addContactsIfAbsent — metadata del contacto (spec ola C D-C2)', () => {
+    it('guarda la metadata recibida y null cuando no se envía', async () => {
+      mockManager.query.mockResolvedValue([]);
+      const created = await adapter.addContactsIfAbsent(
+        'party-uuid-existing',
+        [
+          {
+            type: PartyContactType.EMAIL,
+            value: 'facturas@ejemplo.test',
+            metadata: { avisosFacturacion: true },
+          },
+          { type: PartyContactType.PHONE, value: '3000000000' },
+        ],
+        ctx,
+      );
+      expect(created).toHaveLength(2);
+      const rows = mockManager.create.mock.calls
+        .filter(([entity]) => entity === PartyContact)
+        .map(([, data]) => data as { type: string; metadata: unknown; isPrimary: boolean });
+      expect(rows).toHaveLength(2);
+      expect(rows[0]).toMatchObject({
+        type: PartyContactType.EMAIL,
+        metadata: { avisosFacturacion: true },
+        isPrimary: false,
+      });
+      expect(rows[1]).toMatchObject({ type: PartyContactType.PHONE, metadata: null });
+    });
+
+    it('no crea el contacto que ya existe por HMAC', async () => {
+      mockManager.query.mockResolvedValue([{ '?column?': 1 }]);
+      const created = await adapter.addContactsIfAbsent(
+        'party-uuid-existing',
+        [
+          {
+            type: PartyContactType.EMAIL,
+            value: 'a@ejemplo.test',
+            metadata: { avisosFacturacion: true },
+          },
+        ],
+        ctx,
+      );
+      expect(created).toEqual([]);
+      expect(mockManager.save).not.toHaveBeenCalled();
+    });
+  });
 });

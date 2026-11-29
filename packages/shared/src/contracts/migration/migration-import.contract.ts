@@ -201,6 +201,8 @@ export const MIGRATION_OBSERVATIONS = [
   'REEMBOLSO_SIN_IMPORTAR',
   /** Factura proforma: se omite, no entra como cartera ni se rechaza. */
   'FACTURA_PROFORMA',
+  /** Nota del cliente de UISP más sus atributos superan el tope de una nota interna y se recortan. Solo el conteo. */
+  'NOTA_UISP_RECORTADA',
 ] as const;
 export type MigrationObservation = (typeof MIGRATION_OBSERVATIONS)[number];
 
