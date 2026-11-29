@@ -1,6 +1,6 @@
 # Spec — Transversal · Importación UISP: ola A, facturación fiel
 
-**Versión:** 0.2 (2026-11-28: §11, claves confirmadas con un ZIP real; B4 cerrada)
+**Versión:** 0.3 (2026-11-28: §11 claves confirmadas con un ZIP real y B4 cerrada; §12 alcance reducido según los datos de operación del usuario)
 **Estado:** Borrador. Pendiente de la ola 0 con datos reales y de las decisiones D-A1 a D-A4 del usuario; ninguna está aprobada.
 **Fecha:** 2026-11-28
 **Emisor:** Claude Code, con criterio de AI-DATA-ENG
@@ -159,3 +159,15 @@ Lectura de un ZIP real autorizada por el usuario ([anexo de la ola 0](2026-11-28
 - **Conciliación:** en la muestra, −`accountBalance` = Σ facturas − Σ pagos, sin notas crédito ni reembolsos. La fórmula de §5 sigue por verificar con un caso que los tenga.
 - **Campos de texto libre no previstos:** la factura trae `notes` y `adminNotes`, y el pago trae `note`. **No se importan**: son texto libre que puede tener PII y no aportan a la cartera.
 - **Banderas por decidir en el plan ejecutable:** `proforma`, `uncollectible` y `generatedInvoiceId`. La muestra no tiene proformas. Una proforma no es cartera, y su exclusión debería ser regla de la simulación.
+
+## 12. Alcance reducido (v0.3)
+
+El usuario informa que su ISP no usa impuestos en UISP y que no encontró clientes con nota crédito. Dos exportaciones reales no traen impuestos, descuentos, notas crédito ni reembolsos ([anexo de la ola 0](2026-11-28-transversal-importacion-uisp-ola-0-verificacion-fuente.md) §7). Con eso, la recomendación cambia:
+
+- **No construir** el modelo de notas crédito y reembolsos (§3.2–§3.3) ni el mapeo de impuestos (§3.1). D-A1, D-A2 y D-A3 dejan de hacer falta para este ISP.
+- **Ola A mínima**, en su lugar:
+  1. Una cobertura con `creditNoteId` o `refundId` **nunca** se toma como aplicación de pago (CA-A4). Hoy, si trajera también `invoiceId`, se tomaría como pago.
+  2. La simulación **observa** cualquier factura con `totalTaxAmount`, `totalDiscount` o `discountTotal` mayores que cero, cualquier cobertura con `creditNoteId` o `refundId`, y cualquier registro en `refunds.json`. La promoción sigue: la observación avisa de que ese lote necesita la ola A completa.
+  3. Las facturas con `proforma = true` se observan y no entran como cartera.
+- La ola A completa (§1–§10) queda como diseño de reserva, para un tenant que sí use estas funciones.
+- **Decisión nueva D-A5:** ¿se aprueba la ola A mínima en lugar de la completa? Recomendación: sí.

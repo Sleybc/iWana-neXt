@@ -1,6 +1,6 @@
 # Spec — Transversal · Importación UISP: ola 0, verificación de la fuente y orden de las olas
 
-**Versión:** 0.2 (2026-11-28: §6, resultado de la lectura de un ZIP real, autorizada por el usuario)
+**Versión:** 0.3 (2026-11-28: §6, lectura de un ZIP real autorizada por el usuario; §7, segundo ZIP y datos de operación que da el usuario)
 **Estado:** Borrador. Pendiente de revisión del usuario; no aprueba ninguna decisión. De la parte con datos reales (§3) se ejecutó la lectura del ZIP (§3.2) sobre un cliente; la sonda de la API (§3.3) sigue pendiente.
 **Fecha:** 2026-11-28
 **Emisor:** Claude Code, con criterio de AI-DATA-ENG
@@ -246,3 +246,43 @@ Raíz: `client.json`, `invoices.json`, `payments.json`, `refunds.json`, `quotes.
 - **Un ZIP de otro cliente** con al menos una factura con impuesto o descuento, una nota crédito, un reembolso y un ticket con reasignación o cambio de estado. Esta muestra no tiene ninguno de esos casos.
 - **La sonda** (§3.3), para la forma de la tarea y los conteos de producción.
 - Una muestra sin registros no prueba que no los haya en producción. Los conteos globales de notas crédito, reembolsos, cotizaciones y planes de pago necesitan la API (seguimiento S-1).
+
+## 7. Segundo ZIP y datos de operación del usuario (v0.3)
+
+### 7.1 Lo que dice el usuario (2026-11-28)
+
+- El ISP **no usa impuestos en UISP**; solo maneja estratos.
+- El usuario **no encontró ningún cliente con nota crédito**.
+- Las reasignaciones existen solo en los tickets.
+
+Son datos de operación de este ISP, no del contrato de UISP. Un ISP que sí use impuestos o notas crédito necesitaría de nuevo la ola A completa.
+
+### 7.2 Segundo ZIP
+
+El usuario autorizó la lectura de una segunda exportación real, con el mismo método de §6: solo claves y conteos.
+
+- Archivos de la raíz: los mismos de §6.1, sin `credit_notes.json`.
+- Registros: 32 facturas, 32 pagos, 2 tickets, 1 número de tarea. `refunds.json`, `quotes.json`, `payment_plans.json` y `jobs.json` vienen sin registros.
+- No hay facturas con impuesto ni con descuento, ni coberturas con `creditNoteId` o `refundId`.
+- Actividad: 5 entradas, todas de tipo `comment`, todas con `userId`. Los objetos `assignment`, `statusChange` y `jobAssignment` vienen nulos.
+
+### 7.3 Hallazgo para la ola B
+
+Entre las dos exportaciones hay 32 entradas de actividad, **todas comentarios**. Las claves de cambio (`assignment`, `statusChange`, `jobAssignment`…) existen, pero vienen siempre nulas. Hay dos explicaciones posibles, y solo el usuario puede decir cuál es:
+
+1. Los tickets de estos clientes no tuvieron reasignaciones ni cambios de estado.
+2. **La exportación por cliente no incluye esa actividad**, aunque UISP la registre. En ese caso, la ola B no puede sacar el historial del ZIP: necesitaría leer la actividad por API, por el mismo camino que la ola D.
+
+Para distinguirlas: abrir en UISP un ticket de uno de estos clientes y comprobar si su historial muestra una reasignación o un cambio de estado.
+
+### 7.4 Clasificación final
+
+| # | Clasificación final |
+| --- | --- |
+| 0-1 Impuesto | **No se usa en este ISP** (lo dice el usuario). Los campos existen en la fuente (§6.2). |
+| 0-2 Descuento | Los campos existen. **Sin caso** en dos muestras. |
+| 0-3 Nota crédito | **No se usa en este ISP** según el usuario. El documento no viaja en el ZIP. |
+| 0-4 Reembolso | **Sin caso** en dos muestras. Forma sin confirmar. |
+| 0-5 Autor de la factura | **No existe en la fuente.** |
+| 0-11 / 0-12 Cotizaciones y planes de pago | **Sin caso** en dos muestras. |
+| Actividad del ticket (ola B) | Claves confirmadas. **Sin ningún caso de cambio**; queda pendiente §7.3. |
