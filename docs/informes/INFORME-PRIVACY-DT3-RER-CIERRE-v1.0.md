@@ -82,3 +82,16 @@ La revisión B4 se entregó en la sesión y no tenía informe propio; se registr
 | `boundary-reviewer` | Sin hallazgos. `privacy` consulta CRM por su puerto tipado y conserva el `manager` de la transacción del tenant |
 | `docs-governance` | 13 documentos revisados: nombres y carpetas conformes, lanzadores dentro de 40 líneas, auditorías sin bloqueantes. Tres P3 (referencia a la spec v1.0, estado del plan y enlace a la plantilla) que corrigió AI-EM-ARCH |
 | `gate-verifier` | No corrió en B4: lo sustituyó C4d |
+
+## 8. Estabilización de CA-RER-10 (2026-11-29)
+
+CA-RER-10 falló en CI dos veces con «El backend N no quedó bloqueado por M»: [44189267390](https://github.com/Sleybc/iWana-neXt/actions/runs/44189267390) sobre `954f274a` y [46301123731](https://github.com/Sleybc/iWana-neXt/actions/runs/46301123731) sobre `b41728c0`. Ninguno de esos commits tocaba `crm`, `privacy` ni `packages/database`. Fallaba la prueba, no el bloqueo de producción.
+
+| Tema | Detalle |
+| --- | --- |
+| Causa | En las iteraciones impares, el PATCH de contrato toma `FOR SHARE OF s` (`contracts.service.ts:2101`). Si llega a la ficha antes que el escritor SQL, queda con el candado de tupla y espera al resolutor. El escritor queda en cola detrás del PATCH, y `pg_blocking_pids` solo nombra al PATCH. Se reprodujo forzando ese orden: el mismo mensaje del CI |
+| Cambio (`26e51993`, solo la prueba) | La espera sigue la cadena de `pg_blocking_pids` de forma transitiva. Los backends en espera se buscan por el pid del que tiene la compuerta consultiva, no por un patrón de texto en toda la base. El `catch` del escritor tolera un runner ya liberado (`QueryRunnerAlreadyReleasedError`). Lo que verifica CA-RER-10 no cambia: 0 deadlocks, resolve 201, ficha bloqueada o 55000 |
+| Evidencia local (`DB_NAME=test`) | Orden forzado: falla antes del cambio y pasa después. CA-RER-10: 20/20 corridas seguidas, 9 de ellas con la suite de `crm` en paralelo. Suite de integración `crm`: 31 suites aprobadas y 1 omitida (`contract-signature`, exige Redis); 245 tests aprobados y 6 omitidos |
+| G6.5 | ✅ 2026-11-29 sobre `26e51993`: `CI` [46306951644](https://github.com/Sleybc/iWana-neXt/actions/runs/46306951644) `success` en 12/12 jobs y `E2E Web Admin Smoke` [46306951616](https://github.com/Sleybc/iWana-neXt/actions/runs/46306951616) `success`. En el job de integración pasó el archivo (119,77 s); la API sumó 133 suites aprobadas y 5 omitidas, y 1089 tests aprobados y 34 omitidos |
+
+Riesgo que queda: antes fallaba unas 2 veces de cada 60 corridas, así que una corrida verde no prueba que la intermitencia se acabó; lo confirman las próximas corridas de `main`. Las claves consultivas 728173/41001-41002 son fijas, y por eso el archivo no admite dos instancias en paralelo; en CI corre una sola.
