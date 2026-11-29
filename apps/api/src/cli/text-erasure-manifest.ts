@@ -3726,6 +3726,12 @@ export const TEXT_ERASURE_MANIFEST: readonly TextErasureManifestEntry[] = [
   { t: 'technician_availability', c: 'type', k: 'EXCLUIDA', d: 'OPERADOR: personal del ISP' },
   {
     t: 'ticket_comments',
+    c: 'author_kind',
+    k: 'EXCLUIDA',
+    d: 'CODIGO: dominio cerrado STAFF|CUSTOMER con CHECK (migración 220, ola B; spec 2026-11-28 ola B D-B1); sin texto libre ni PII',
+  },
+  {
+    t: 'ticket_comments',
     c: 'body',
     k: 'CUBIERTA',
     d: 'apps/api/src/modules/assurance/privacy/assurance-titular-erasure.participant.ts (R-4 B3)',

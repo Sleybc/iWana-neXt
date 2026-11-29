@@ -87,7 +87,7 @@ Una migración tenant nueva (skill `iwana-tenant-migration`):
 | `ticket_comments`        | `author_kind varchar(16) NOT NULL DEFAULT 'STAFF'` con CHECK `IN ('STAFF','CUSTOMER')`; `author_user_id` pasa a NULL; CHECK `(author_kind = 'CUSTOMER') = (author_user_id IS NULL)` |
 
 - `down()` borra el índice y la columna de eventos. Si hay comentarios `CUSTOMER`, se niega con un error claro, porque no puede restaurar el NOT NULL sin inventar un autor. Si no los hay, restaura el NOT NULL y quita `author_kind`.
-- No hay columnas de texto nuevas, así que el manifiesto de supresión y el inventario K2 no cambian.
+- La única columna de texto nueva es `ticket_comments.author_kind` (`varchar(16)`, dominio cerrado `STAFF | CUSTOMER`): entra al manifiesto de supresión como `EXCLUIDA` (código, sin texto libre). El inventario K2 no cambia. Corregido en la integración de olas del 2026-11-28, cuando la prueba contra Postgres real lo detectó.
 - Es una migración con NOT NULL y CHECK, así que su G6.5 se exige antes de lanzar la ola siguiente (ADR-107).
 
 ## 5. Contratos y boundaries
