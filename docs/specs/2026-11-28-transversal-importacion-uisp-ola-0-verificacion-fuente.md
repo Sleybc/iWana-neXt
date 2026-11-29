@@ -1,7 +1,7 @@
 # Spec — Transversal · Importación UISP: ola 0, verificación de la fuente y orden de las olas
 
-**Versión:** 0.1
-**Estado:** Borrador. Pendiente de revisión del usuario; no aprueba ninguna decisión. La parte con datos reales (§3) no se ha ejecutado.
+**Versión:** 0.2 (2026-11-28: §6, resultado de la lectura de un ZIP real, autorizada por el usuario)
+**Estado:** Borrador. Pendiente de revisión del usuario; no aprueba ninguna decisión. De la parte con datos reales (§3) se ejecutó la lectura del ZIP (§3.2) sobre un cliente; la sonda de la API (§3.3) sigue pendiente.
 **Fecha:** 2026-11-28
 **Emisor:** Claude Code, con criterio de AI-DATA-ENG
 **Módulos:** plataforma (migración) · MOD05 CRM · MOD09 Soporte · MOD13 Tareas · MOD14 Facturación
@@ -102,7 +102,7 @@ Por eso la clasificación usa tres valores:
 
 La sonda (`scripts/import-sources-probe.mjs`) **no lee ZIP** y su lista de rutas UISP no incluye `credit-notes`, `refunds`, `quotes`, `payment-plans` ni `scheduling/jobs/comments`. Por eso §3 tiene dos partes: la sonda para las tareas, y una lectura local del ZIP para lo demás. Ampliar la lista de la sonda es un cambio de código fuera de esta sesión (§5, seguimiento S-1).
 
-## 3. Parte con datos reales — procedimiento (no ejecutado)
+## 3. Parte con datos reales — procedimiento (§3.2 ejecutado sobre un cliente, ver §6; §3.3 pendiente)
 
 **Requiere autorización expresa del usuario.** Lo ejecuta el usuario en su terminal, o esta sesión si el usuario lo autoriza y entrega el ZIP. Ninguna salida contiene valores: solo nombres de clave, tipos y conteos.
 
@@ -192,3 +192,57 @@ Regla para cualquier solapamiento: una ola por vez sobre `migration-promotion.se
 - **S-1:** ampliar la lista de rutas de la sonda con `credit-notes`, `refunds`, `quotes`, `payment-plans` y `scheduling/jobs/comments`, solo `GET`, con la misma política de forma sin valores. Es código; no es parte de esta ola documental.
 - **S-2:** la referencia de APIs (l.57) escribe `/jobs/tasks` sin el prefijo `/scheduling`; corregir al publicar su siguiente versión.
 - **S-3:** `TasksMigrationReferencesAdapter.countReferences` cuenta `execution_orders`, no `work_orders` (`tasks/migration-adapters/tasks-migration-references.adapter.ts:13-19`). Lo usa el bloqueo `ORDEN_DE_TRABAJO` de la reversión; la ola D lo revisa (spec D §6).
+
+## 6. Resultado de la lectura del ZIP real (v0.2)
+
+El usuario autorizó la lectura de **una** exportación real de cliente, custodiada fuera del repositorio. Se ejecutó §3.2 sin descomprimir en disco y se imprimieron solo nombres de clave, conteos y valores de enumerados. No se listaron nombres de adjuntos. El ZIP no se copió ni se commiteó.
+
+### 6.1 Archivos
+
+Raíz: `client.json`, `invoices.json`, `payments.json`, `refunds.json`, `quotes.json`, `payment_plans.json`, `services.json`, `tickets.json`, `jobs.json`, más las carpetas `invoices/`, `tickets/` y `documents/`. **No hay `credit_notes.json`**: la exportación no trae el documento de la nota crédito.
+
+| Archivo | Registros en este cliente |
+| --- | --- |
+| `invoices.json` | 53 |
+| `payments.json` | 69 |
+| `tickets.json` | 11 (8 con tareas; 9 números de tarea distintos) |
+| `services.json` | 1 |
+| `refunds.json`, `quotes.json`, `payment_plans.json`, `jobs.json` | 0 |
+
+### 6.2 Claves encontradas (sin valores)
+
+- **Factura:** `subtotal`, `totalUntaxed`, `totalTaxAmount`, `taxes` (arreglo), `discount`, `discountLabel`, `totalDiscount`, `total`, `amountPaid`, `amountToPay`, `status`, `proforma`, `uncollectible`, `notes`, `adminNotes`, `attributes`, datos del cliente copiados (`clientFirstName`, `clientCompanyTaxId`…). Renglón: `type` (`service`, `product`, `fee`), `label`, `price`, `quantity`, `total`, `unit`, `serviceId`, `tax1Id`, `tax2Id`, `tax3Id`, `discountPrice`, `discountQuantity`, `discountTotal`. Cobertura: `id`, `paymentId`, `invoiceId`, `creditNoteId`, `refundId`, `amount`. **Ninguna clave de autor** (ni `userId` ni `createdBy`).
+- **Pago:** `userId`, `methodId`, `amount`, `creditAmount`, `note`, `checkNumber`, `providerName`, `providerPaymentId`, `providerPaymentTime`, y la misma cobertura.
+- **Cliente:** `note`, `attributes[]` (`key`, `name`, `value`, `customAttributeId`, `clientZoneVisible`), `contacts[]` (`name`, `email`, `phone`, `isBilling`, `isContact`, `types[].name`), `tax1Id` a `tax3Id`, `hasPaymentSubscription`, `hasAutopayCreditCard`, `accountBalance`, `accountCredit`, `accountOutstanding`.
+- **Actividad del ticket:** `type`, `userId`, `createdAt`, `public`, `ticketId`, `comment` (con `body`, `attachments[]`, `emailFromAddress`, `emailFromName`, `phoneFrom`), y los objetos de cambio `assignment`, `statusChange`, `jobAssignment`, `groupAssignment`, `clientAssignment`, `subjectChange`, `tagAssignment`.
+
+### 6.3 Conteos con valor
+
+- Facturas con impuesto: 0; con descuento: 0; renglones con `tax1Id`: 0; `taxes` vacío en todas.
+- Coberturas con `creditNoteId`: 0; con `refundId`: 0.
+- Pagos con `userId`: 69 de 69.
+- Cliente: `note` vacía; un solo atributo (`estrato`); 2 contactos, ninguno con nombre, uno con `isBilling`.
+- Actividad: 27 entradas, todas de tipo `comment`, todas con `userId`; los objetos de cambio vienen siempre nulos.
+- Estado de factura y de ticket: un solo valor en cada uno.
+- Saldo: −`accountBalance` = Σ facturas − Σ pagos, **cuadra**; Σ `amountToPay` también cuadra con el saldo.
+
+### 6.4 Clasificación final por punto
+
+| # | Antes | Ahora |
+| --- | --- | --- |
+| 0-1 Impuesto | Solo con datos reales | **Campos confirmados** por la muestra (`totalTaxAmount`, `taxes`, `items[].tax1Id`–`tax3Id`, `subtotal`, `totalUntaxed`). **Sin caso con valor**: falta un cliente con impuesto para la forma de `taxes[]` |
+| 0-2 Descuento | Ídem | **Campos confirmados** en cabecera (`discount`, `discountLabel`, `totalDiscount`) y en renglón (`discountPrice`, `discountQuantity`, `discountTotal`). Sin caso con valor |
+| 0-3 Nota crédito | Solo con datos reales | **El documento no viaja en el ZIP**; solo la cobertura (`creditNoteId`). La ola A necesita la API o reconstruirla desde las coberturas (spec A §3.4) |
+| 0-4 Reembolso | Ídem | `refunds.json` existe; **forma sin confirmar** (0 registros). La cobertura trae `refundId` |
+| 0-5 Autor de la factura | Ídem | **No existe en la fuente**: la factura no tiene clave de usuario. B4 se cierra |
+| 0-8 / 0-9 Tareas | Solo con datos reales | `jobs.json` vacío confirmado; los números viajan en `assignedJobIds`. `clientId` y `ticketId` de la tarea siguen pendientes de la sonda (§3.3) |
+| 0-11 Cotizaciones | Ídem | `quotes.json` existe; **forma sin confirmar** (0 registros) |
+| 0-12 Planes de pago | No existe como plan de cuotas | Se mantiene. El cliente trae `hasPaymentSubscription` y `hasAutopayCreditCard`, que confirman que es la suscripción de pago con la pasarela. `payment_plans.json` sin registros |
+| 0-13 Nota del cliente | Solo con datos reales | **Confirmado: `note`** (vacía en la muestra) |
+| 0-14 Contactos | Confirmado | Confirmado; además `types[].name` da el propósito del contacto |
+
+### 6.5 Lo que sigue pendiente
+
+- **Un ZIP de otro cliente** con al menos una factura con impuesto o descuento, una nota crédito, un reembolso y un ticket con reasignación o cambio de estado. Esta muestra no tiene ninguno de esos casos.
+- **La sonda** (§3.3), para la forma de la tarea y los conteos de producción.
+- Una muestra sin registros no prueba que no los haya en producción. Los conteos globales de notas crédito, reembolsos, cotizaciones y planes de pago necesitan la API (seguimiento S-1).

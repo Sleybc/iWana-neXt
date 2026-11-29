@@ -1,6 +1,6 @@
 # Spec — Transversal · Importación UISP: ola A, facturación fiel
 
-**Versión:** 0.1
+**Versión:** 0.2 (2026-11-28: §11, claves confirmadas con un ZIP real; B4 cerrada)
 **Estado:** Borrador. Pendiente de la ola 0 con datos reales y de las decisiones D-A1 a D-A4 del usuario; ninguna está aprobada.
 **Fecha:** 2026-11-28
 **Emisor:** Claude Code, con criterio de AI-DATA-ENG
@@ -37,7 +37,7 @@ La conciliación (`reconcileTenant`, `migration-promotion.service.ts:491`) compa
 
 ## 3. Correspondencia campo a campo
 
-Los nombres de campo de UISP de esta tabla son **candidatos** a confirmar con el procedimiento del [anexo de la ola 0](2026-11-28-transversal-importacion-uisp-ola-0-verificacion-fuente.md) §3; ninguno está verificado en el repositorio. El plan ejecutable no se escribe hasta tenerlos.
+Desde la v0.2 los nombres de campo de la factura están **confirmados** por la muestra real (§11); los de la nota crédito y el reembolso siguen siendo **candidatos** a confirmar con el procedimiento del [anexo de la ola 0](2026-11-28-transversal-importacion-uisp-ola-0-verificacion-fuente.md) §3; ninguno está verificado en el repositorio. El plan ejecutable no se escribe hasta tenerlos.
 
 ### 3.1 Factura e impuestos
 
@@ -48,7 +48,6 @@ Los nombres de campo de UISP de esta tabla son **candidatos** a confirmar con el
 | — | `billing_document_lines.vat_treatment` | Siempre `IMPORTADO` (D-A2). |
 | cabecera: subtotal y total de impuestos | `billing_documents.subtotal`, `tax_total` | Si UISP los trae; si no, suma de renglones. `total` no cambia: sigue siendo el de UISP. |
 | descuento (renglón o cabecera) | descripción o renglón negativo | D-A3. |
-| autor (clave de usuario, si existe) | `billing_documents.created_by` | Por la equivalencia `USUARIO`; sin equivalencia, quien importa (HLD §8.3). |
 
 Hoy el puerto `ImportedBillingLine` (`ports/migration-import.ports.ts:274-279`) solo tiene `description`, `quantity`, `unitPrice`, `total`, y `ImportedBillingDocumentInput` (`:281-291`) no tiene impuesto ni autor. La ola añade campos **opcionales**: `taxAmount`, `vatRate`, `baseAmount` en el renglón; `subtotal`, `taxTotal`, `createdBy` en el documento.
 
@@ -131,7 +130,7 @@ Que `accountBalance` de UISP siga exactamente esa fórmula es **solo verificable
 - **CA-A4:** una cobertura con `creditNoteId` e `invoiceId` no crea aplicación de pago.
 - **CA-A5:** ninguna fila importada consume numeración ni aparece como documento fiscal (CA-4 de la spec base).
 - **CA-A6:** revertir el lote borra movimientos y aplicaciones; con un pago posterior sobre una factura del lote, la reversión responde 409 `MIGRATION_REVERT_BLOCKED`.
-- **CA-A7:** si la ola 0 encuentra autor de factura, una factura con autor equivalente queda a su nombre; si no, B4 se registra cerrada como «no existe en la fuente».
+- **CA-A7:** B4 queda cerrada como «no existe en la fuente» (la factura de UISP no tiene clave de usuario; anexo de la ola 0 §6.4). `billing_documents.created_by` sigue a nombre de quien importa.
 
 Pruebas: unitarias del mapeo; integración contra Postgres de promoción, conciliación y reversión con un caso de cada tipo; ampliación del E2E `e2e/tests/portal-importacion-uisp-live.spec.ts`. En serie y con `--maxWorkers=2`.
 
@@ -147,3 +146,16 @@ Pruebas: unitarias del mapeo; integración contra Postgres de promoción, concil
 - Choque con [ADR-111 (propuesto)](../adrs/ADR-111-Importacion-Multi-Fuente.md): asigna la cartera a WispHub y deja a UISP sin facturación (su D7 haría de las facturas de UISP una referencia fiscal, no cartera). Esta spec se apoya en ADR-110 D5, D6 y D14, vigentes. Si ADR-111 se aprueba tal como está, la ola A se reduce a datos informativos y la conciliación de cartera deja de aplicar a UISP. El usuario decide antes de aprobar esta spec.
 - Migración tenant con `iwana-tenant-migration`; revisión de `boundary-reviewer` y `contract-drift-reviewer`.
 - Siguiente paso: ola 0 §3 → v0.2 de esta spec con los campos reales → aprobación del usuario → plan ejecutable con `writing-plans`.
+
+## 11. Actualización con la muestra real (v0.2)
+
+Lectura de un ZIP real autorizada por el usuario ([anexo de la ola 0](2026-11-28-transversal-importacion-uisp-ola-0-verificacion-fuente.md) §6). Cambia lo siguiente:
+
+- **Impuesto, claves confirmadas:** cabecera `subtotal`, `totalUntaxed`, `totalTaxAmount`, `taxes[]`; renglón `tax1Id`, `tax2Id`, `tax3Id`. El renglón no trae el monto del impuesto, solo hasta tres referencias a impuestos del catálogo. El monto por renglón se calcula con la tasa del impuesto referido, o se reparte `totalTaxAmount` por base. La forma de `taxes[]` y del catálogo de impuestos se confirma con un cliente que tenga impuesto: la muestra no tiene ninguno.
+- **Descuento, claves confirmadas en los dos niveles:** cabecera `discount`, `discountLabel`, `totalDiscount`; renglón `discountPrice`, `discountQuantity`, `discountTotal`. D-A3 aplica a los dos casos. Hace falta un cliente con descuento para saber si son excluyentes.
+- **Nota crédito:** la exportación **no trae** `credit_notes.json`. Solo viaja la cobertura con `creditNoteId`. La decisión de §3.4 pasa a ser obligatoria: leer por API en la simulación, o reconstruir desde las coberturas.
+- **Reembolso:** `refunds.json` existe, sin registros en la muestra. La cobertura trae `refundId`, y el pago trae `creditAmount`.
+- **Autor:** no existe en la fuente. B4 se cierra.
+- **Conciliación:** en la muestra, −`accountBalance` = Σ facturas − Σ pagos, sin notas crédito ni reembolsos. La fórmula de §5 sigue por verificar con un caso que los tenga.
+- **Campos de texto libre no previstos:** la factura trae `notes` y `adminNotes`, y el pago trae `note`. **No se importan**: son texto libre que puede tener PII y no aportan a la cartera.
+- **Banderas por decidir en el plan ejecutable:** `proforma`, `uncollectible` y `generatedInvoiceId`. La muestra no tiene proformas. Una proforma no es cartera, y su exclusión debería ser regla de la simulación.

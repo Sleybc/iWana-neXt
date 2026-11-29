@@ -1,6 +1,6 @@
 # Spec — Transversal · Importación UISP: ola C, titular completo
 
-**Versión:** 0.1
+**Versión:** 0.2 (2026-11-28: §12, clave `note` confirmada con un ZIP real)
 **Estado:** Borrador. Pendiente de las decisiones D-C1 a D-C3 del usuario; ninguna está aprobada.
 **Fecha:** 2026-11-28
 **Emisor:** Claude Code, con criterio de AI-DATA-ENG
@@ -52,7 +52,7 @@ No se guardan el `name` de cada contacto (salvo el del alterno) ni `isBilling`, 
 
 | UISP | iWana | Regla |
 | --- | --- | --- |
-| nota del cliente (clave a confirmar) | `subscriber_note.body_encrypted` | Primera parte del cuerpo. Vacía o solo espacios: no se escribe nota salvo que haya atributos. |
+| `note` (confirmada) | `subscriber_note.body_encrypted` | Primera parte del cuerpo. Vacía o solo espacios: no se escribe nota salvo que haya atributos. |
 | `attributes[]` con `key` distinto de `cedula` y `estrato` | misma nota, una línea por atributo | `name: value`. Sin valor: se omite. Orden por `name`. |
 | — | `subscriber_note.created_by` | Quien promueve el lote (NOT NULL; UISP no trae autor de la nota). |
 | — | `subscriber_note.external_id` | `uisp:client_note:<id del cliente>`; índice único parcial por tenant. Una sola nota importada por cliente. |
@@ -108,3 +108,12 @@ Pruebas: unitarias del mapeo de nota y atributos; integración contra Postgres d
 - D-C2, tal como se recomienda, **no reabre D-CONT**: no guarda personas nuevas. Si el usuario elige la alternativa (b), hace falta escalar al CTO porque D-CONT es suya.
 - Migración tenant con `iwana-tenant-migration`; revisión de AI-SEC-ENG (D-C3), `boundary-reviewer` y `contract-drift-reviewer`.
 - Siguiente paso: aprobación de D-C1 a D-C3 → confirmar la clave de la nota con la ola 0 §3 → plan ejecutable con `writing-plans`.
+
+## 12. Actualización con la muestra real (v0.2)
+
+Según el [anexo de la ola 0](2026-11-28-transversal-importacion-uisp-ola-0-verificacion-fuente.md) §6:
+
+- La nota del cliente es `client.json` → `note`. Viene vacía en la muestra, que trae un solo atributo (`estrato`).
+- Los contactos traen además `types[].name` (en la muestra, «Cliente» y «General»). Junto con `isBilling`, es el propósito del contacto. La regla de §4 se amplía: `metadata` guarda los nombres de `types[]`, que son configuración del ISP y no PII.
+- En la muestra ningún contacto tiene nombre, así que la alternativa (b) de D-C2 aportaría poco con estos datos.
+- `client.json` trae también `companyContactFirstName`, `companyContactLastName`, `previousIsp`, `referral` y `username`. Quedan fuera de esta spec. Si el usuario quiere alguno, se decide aparte, porque son datos personales o comerciales nuevos.

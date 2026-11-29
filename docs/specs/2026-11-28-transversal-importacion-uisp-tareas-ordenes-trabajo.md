@@ -1,6 +1,6 @@
 # Spec — Transversal · Importación UISP: ola D, tareas de Programación como órdenes de trabajo
 
-**Versión:** 0.1
+**Versión:** 0.2 (2026-11-28: §14, muestra real del ZIP)
 **Estado:** Borrador. Pendiente de la ola 0 con datos reales, de las decisiones D-D1 a D-D4 del usuario, de la enmienda de ADR-110 (§10) y de la revisión de AI-SEC-ENG; nada está aprobado.
 **Fecha:** 2026-11-28
 **Emisor:** Claude Code, con criterio de AI-DATA-ENG
@@ -156,3 +156,11 @@ Pruebas: unitarias del mapeo y del tope; integración contra Postgres de simulac
 - Revisión de `boundary-reviewer` (puerto nuevo en `wfm`) y `contract-drift-reviewer` (contrato compartido y enum).
 - Depende de la ola B (eventos de línea de tiempo importados) y, recomendado, de la ola A integrada (archivos compartidos).
 - Siguiente paso: ola 0 §3.3 → v0.2 con los campos reales → decisiones → enmienda → plan ejecutable con `writing-plans`.
+
+## 14. Actualización con la muestra real (v0.2)
+
+Según el [anexo de la ola 0](2026-11-28-transversal-importacion-uisp-ola-0-verificacion-fuente.md) §6:
+
+- `jobs.json` llega vacío. Los 9 números de tarea viajan en `assignedJobIds` de 8 tickets, sin repetirse.
+- La actividad del ticket trae un objeto `jobAssignment`, nulo en la muestra, que puede dar la fecha y el autor de cada asignación de tarea. Si la ola B lo importa como evento, el `WORK_ORDER_LINKED` de §4 debe usar su fecha y su autor en vez de la fecha de creación de la tarea.
+- La forma de la tarea (`clientId`, `ticketId`, fechas) sigue pendiente de la sonda (§3.3 del anexo).

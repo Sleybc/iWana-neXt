@@ -1,6 +1,6 @@
 # Spec — Transversal · Importación UISP: ola E, cotizaciones y planes de pago
 
-**Versión:** 0.1
+**Versión:** 0.2 (2026-11-28: §8, muestra real del ZIP)
 **Estado:** Borrador. Pendiente de la ola 0 con datos reales y de la decisión D-E1 del usuario; no está aprobada.
 **Fecha:** 2026-11-28
 **Emisor:** Claude Code, con criterio de AI-DATA-ENG
@@ -70,3 +70,11 @@ El plan maestro recomendaba «soporte documental si existen; nada si no». Esta 
 
 - Sin enmienda de ADR: la recomendación no añade entidades a ADR-110 D3; el PDF usa el `external_id` de soporte documental de D13.
 - Siguiente paso: ola 0 §3. Si confirma que no hay registros, esta spec se cierra en v0.2 sin plan ejecutable. Si los hay, aprobación de D-E1 y plan pequeño (parser, simulación, soporte documental).
+
+## 8. Actualización con la muestra real (v0.2)
+
+Según el [anexo de la ola 0](2026-11-28-transversal-importacion-uisp-ola-0-verificacion-fuente.md) §6:
+
+- `quotes.json` y `payment_plans.json` existen en la exportación, sin registros en la muestra.
+- El cliente trae `hasPaymentSubscription` y `hasAutopayCreditCard`, lo que confirma que el plan de pago de UISP es la suscripción de cobro automático con la pasarela.
+- Una muestra vacía no prueba que no haya registros en producción. Para cerrar B10 sin código hace falta el conteo por API (seguimiento S-1 del anexo) o la confirmación del usuario de que el ISP no usa cotizaciones ni pagos automáticos.
