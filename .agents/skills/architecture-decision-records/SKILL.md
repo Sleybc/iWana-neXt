@@ -64,12 +64,14 @@ Ejemplos:
 
 ### 2. Estado
 
-Usa uno de estos estados:
+Usa solo el vocabulario canónico de `AGENTS.md` → Documentation Rules, con esta grafía:
 
-- Propuesto
-- Aprobado
-- Reemplazado
-- Deprecado
+- `Propuesto`: estado con el que nace todo ADR nuevo.
+- `En revisión`: la decisión está en discusión.
+- `Aprobado`: solo cuando quien decide lo aprobó; no lo pongas tú al redactar.
+- `Superado`: otro ADR lo reemplaza; cita cuál.
+
+Escríbelo en la cabecera como `**Estado:** <estado>`, dentro de las primeras líneas: `pnpm audit:adr-citations` lo lee de ahí y marca cualquier otro valor como fuera del vocabulario. No uses `Reemplazado`, `Deprecado` ni `Borrador` en un ADR. No cambies el estado de un ADR histórico al enmendarlo.
 
 ### 3. Contexto
 
@@ -100,11 +102,10 @@ Incluye PRD, HLD, ADRs previos, informes o planes relacionados.
 ## Plantilla breve sugerida
 
 ```md
-# ADR-XXX-Titulo-De-La-Decision
+# ADR-NNN: Titulo de la decision
 
-## Estado
-
-Aprobado
+**Fecha:** YYYY-MM-DD
+**Estado:** Propuesto
 
 ## Contexto
 

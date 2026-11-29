@@ -195,7 +195,7 @@ No inventar regulacion. Si no aplica una fuente oficial o ADR, detener el trabaj
 
 ### Integration Tests
 
-- Location: `src/**/*.integration.spec.ts` or `tests/**/*.spec.ts`
+- Location: `src/**/*.integration.spec.ts`, usually in the module's own folder or its `src/**/tests/` subfolder. Jest runs with `rootDir: 'src'`, so a package-level `tests/` folder is not discovered
 - Use Supertest for HTTP endpoints
 - Test database transactions with rollback
 
@@ -278,7 +278,7 @@ Skills externas de plugin (solo Claude Code; siempre **de apoyo**, nunca obligat
 
 Tabla completa, restricciones y skills externas fuera del dispatch: `.agents/skills/INDEX.md` → «Skills externas de plugin (solo Claude Code)».
 
-**Este mapa se resuelve por bloque, no por modulo.** Al cerrar la definicion de una fase, AI-EM-ARCH emite la **matriz de dispatch** dentro del plan de orquestacion (perfil v2.5 §3.6): una fila por bloque con su subagente de `.claude/agents/` y tres listas de skills — **obligatorias** (leer antes de escribir codigo), **de apoyo** con su condicion, y **descartadas con su motivo**. **El mapa de arriba es un atajo por dominio, no el limite de lo citable:** la matriz puede asignar cualquier skill del catalogo de `.agents/skills/INDEX.md`, que es la lista autoritativa. Cada skill se verifica contra disco (`ls .agents/skills/<nombre>/SKILL.md`) antes de citarse: el `INDEX.md` puede ir por delante del filesystem. Las skills externas de plugin (`plugin:skill`) son la excepcion: se verifican contra la lista de skills de la sesion y solo entran en la lista **de apoyo**, con el sufijo `(solo Claude Code)`. Procedimiento: `docs/prompts/PROMPT-OPERATIVO-ANALISIS-DISPATCH-v1.0.md`.
+**Este mapa se resuelve por bloque, no por modulo.** Al cerrar la definicion de una fase, AI-EM-ARCH emite la **matriz de dispatch** dentro del plan de orquestacion (perfil AI-EM-ARCH, apartado «Análisis de dispatch (agente × skill) y prompt de lanzamiento»): una fila por bloque con su subagente de `.claude/agents/` y tres listas de skills — **obligatorias** (leer antes de escribir codigo), **de apoyo** con su condicion, y **descartadas con su motivo**. **El mapa de arriba es un atajo por dominio, no el limite de lo citable:** la matriz puede asignar cualquier skill del catalogo de `.agents/skills/INDEX.md`, que es la lista autoritativa. Cada skill se verifica contra disco (`ls .agents/skills/<nombre>/SKILL.md`) antes de citarse: el `INDEX.md` puede ir por delante del filesystem. Las skills externas de plugin (`plugin:skill`) son la excepcion: se verifican contra la lista de skills de la sesion y solo entran en la lista **de apoyo**, con el sufijo `(solo Claude Code)`. Procedimiento: `docs/prompts/PROMPT-OPERATIVO-ANALISIS-DISPATCH-v1.0.md`.
 
 ---
 
@@ -320,7 +320,7 @@ Tabla completa, restricciones y skills externas fuera del dispatch: `.agents/ski
 7. **Auth controller flags** → Propagar explicitamente `mfaRequired` y `mfaSetupRequired`; NestJS no serializa campos omitidos
 8. **Tailwind v4** → CSS-first; don't add `tailwind.config.js`
 9. **Color contrast** → Use `iwana-secondary-700` for text on white (AA compliance)
-10. **Portal localStorage — two tokens** → `iwana.portal.access-token` (full session) and `iwana.portal.mfa-setup-token` (limited scope, MFA setup only); `mfaSetup()` and `mfaVerifySetup()` read the second token directly, bypassing `request()`
+10. **No tokens in browser storage (web and portal, ADR-081)** → never write or read a session or limited-scope token through `localStorage`/`sessionStorage`. The session travels in `httpOnly` cookies (`credentials: 'include'`); the portal's limited-scope `mfa-setup` token lives in memory only (`apps/portal/src/lib/api-client.ts`). The gate `src/architecture/c3-no-token-storage.arch.spec.ts` of each app fails on any production line that combines `localStorage` with a token key; specs are excluded from its sweep. Non-token preferences (tenant slug, theme, sidebar, table columns) may still use browser storage
 11. **TenantContext.getOrThrow()** → Throws a generic `Error` (→ 500), not `UnauthorizedException` (→ 401); a missing context on a protected route surfaces as 500, not 401
 12. **InventoryItem SKU inmutable** → El `sku` de `InventoryItem` no se modifica tras la creacion; `PATCH /inventory/items/:id` ignora cualquier valor de `sku` enviado. Si se omite el `sku` en `POST /inventory/items`, se autogenera como `{CAT}-{TIPO}-{NOMBRE}-{MARCA}-{MODELO}` (segmentos normalizados, marca/modelo opcionales, max 60 chars) con sufijo `-001` ante colision `23505`.
 13. **InventoryCategory codePrefix controlado** → El `codePrefix` de `InventoryCategory` (varchar(3), regex `^[A-Z0-9]{2,3}$`, unico por tenant) alimenta nuevas emisiones de SKU. No recalcular SKUs existentes cuando cambie una regla de prefijo; documentar cualquier migracion de prefijos como compatibilidad v2.
@@ -345,7 +345,7 @@ Tabla completa, restricciones y skills externas fuera del dispatch: `.agents/ski
   | Plan | `docs/plans/` | `YYYY-MM-DD-<nombre>.md` |
   | Textos legales y actas jurídicas | `docs/legal/` | `{TIPO}-{TEMA}-{EMPRESA}-v{VERSION}.md` o `ACTA-{TEMA}-{EMPRESA}-{YYYY-MM-DD}.md`. **Sin PII**: el original firmado se custodia fuera del repo y aquí solo se referencia. El texto que se publica en el sistema vive en el anexo de la spec del módulo |
 
-  **Ningun prompt se deposita fuera de `docs/prompts/`.** No existe `.github/prompts/` ni ninguna otra carpeta de prompts: fue suprimida el 2026-07-27 y sus 33 archivos migrados. Esta regla vive aqui, y no solo en `.github/instructions/docs.instructions.md`, precisamente porque aquel archivo solo se activa en su `applyTo: docs/**` — es decir, no se aplicaba a quien se equivocaba de carpeta. `AGENTS.md` se lee siempre.
+  **Ningun prompt se deposita fuera de `docs/prompts/`.** No existe `.github/prompts/` ni ninguna otra carpeta de prompts: fue suprimida el 2026-07-27 y sus 33 archivos migrados. La regla vive aqui porque `.github/instructions/docs.instructions.md` declara `applyTo: "docs/**,*.md"`. Ese `applyTo` es el alcance declarado. En la configuracion revisada del repo (`CLAUDE.md`, `.opencode/opencode.json`, `.codex/`) no hay ninguna entrada que cargue ese archivo por coincidencia de ruta: se llega a el por la referencia de este documento y de `.agents/BOOTSTRAP.md`. Lo que cada cliente haga por su cuenta no esta verificado. `AGENTS.md` se lee siempre.
 
 - **After changes:** actualizar el informe de la fase en `docs/informes/` (uno por fase, no por ola; ADR-107 D8.1)
 - **Topes de ceremonia (ADR-107 D8):** launcher solo para olas multiagente o que ejecuta otra sesión; revisión `docs-governance` una vez por fase, al cierre; el registro de G6.5 viaja en el siguiente commit funcional, nunca en un commit ni en un launcher propio
