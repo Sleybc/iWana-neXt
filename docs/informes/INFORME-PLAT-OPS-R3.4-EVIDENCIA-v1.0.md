@@ -121,7 +121,7 @@ Datos sintéticos insertados en `tenant_r34_a.execution_order_evidence_upload_in
 |---|---|
 | Commit del árbol ensayado | `11d6e4cc4b316e9e0e6878a03c0eb51831d3160c` (`main`, HEAD en la corrida) |
 | Verificación de contenido | `git diff 846c268a..HEAD -- packages/database/src/migrations/tenant/099_extend_evidence_upload_intent_status.ts packages/database/src/migrations/tenant/revert.ts` → **vacío** (099 y el código de revert idénticos al commit donde nació la migración) |
-| Árbol de trabajo | Worktree limpio en `C:\Users\SLEYB\AppData\Local\Temp\opencode\r34-worktree` (detached HEAD en el commit real); `git status --short` → **vacío** |
+| Árbol de trabajo | Worktree limpio en `%USERPROFILE%\AppData\Local\Temp\opencode\r34-worktree` (detached HEAD en el commit real); `git status --short` → **vacío** |
 | Base de datos | Aislada y desechable: contenedor `postgres:18.3-alpine` (`iwana_postgres_r34`) en red `iwana_r34_net`, `127.0.0.1:15434`, DB `dbiw`; infra dev intacta |
 | Provisioning | Roles `iwana_app`/`iwana_migrator` + grants (patrón `scripts/db/apply-least-privilege.sql`); schemas `tenant_r34_a` y `tenant_r34_b`; tenants `r34-a`/`r34-b` ACTIVE (emails `.invalid`, sin PII) |
 | Build | `pnpm --filter @iwana/shared build` EXIT=0; `pnpm --filter @iwana/db build` EXIT=0 (node_modules frescos del worktree) |
@@ -144,15 +144,15 @@ Resultados reproducidos (los mismos de §4.2–4.4, ahora sobre el árbol correc
 **Receta de reproducibilidad** (válida en Windows / PowerShell; en Linux adaptar el wrapper de pnpm):
 
 ```powershell
-git worktree add "C:\Users\SLEYB\AppData\Local\Temp\opencode\r34-worktree" 11d6e4cc4b316e9e0e6878a03c0eb51831d3160c
+git worktree add "%USERPROFILE%\AppData\Local\Temp\opencode\r34-worktree" 11d6e4cc4b316e9e0e6878a03c0eb51831d3160c
 docker network create iwana_r34_net
 docker run -d --name iwana_postgres_r34 --network iwana_r34_net -p 127.0.0.1:15434:5432 `
-  -e POSTGRES_USER=iwana -e POSTGRES_PASSWORD=r34-lab-bootstrap -e POSTGRES_DB=dbiw postgres:18.3-alpine
+  -e POSTGRES_USER=iwana -e POSTGRES_PASSWORD=<lab> -e POSTGRES_DB=dbiw postgres:18.3-alpine
 # roles/grants/schemas/tenants segun scripts/db/apply-least-privilege.sql + seeds sinteticos
 # desde el worktree:
 pnpm install --offline  # lockfile sincronizado
 pnpm --filter @iwana/shared build; pnpm --filter @iwana/db build
-$env:DB_PORT='15434'; $env:DB_NAME='dbiw'; $env:DB_MIGRATOR_USER='iwana_migrator'; $env:DB_MIGRATOR_PASSWORD='r34-lab-migrator'
+$env:DB_PORT='15434'; $env:DB_NAME='dbiw'; $env:DB_MIGRATOR_USER='iwana_migrator'; $env:DB_MIGRATOR_PASSWORD='<lab>'
 pnpm --filter @iwana/db migration:run; pnpm --filter @iwana/db migration:tenant:run
 # pasos 1–7 de la tabla anterior
 docker rm -f iwana_postgres_r34; docker network rm iwana_r34_net

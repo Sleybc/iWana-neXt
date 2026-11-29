@@ -284,8 +284,8 @@ El [snapshot v1.16](../prompts/PROMPT-MOD13-INTERFACES-IPV4-EJECUCION-LAUNCH-v1.
 # Lanzamiento — MOD13 · E7_resume v1.3: fixture alineado al helper histórico y reanudación
 
 **Versión:** 1.16 · **Estado:** vigente; sustituye a v1.15 · **Fecha:** 2026-10-27
-**Plan:** [orquestación v3.8](../plans/2026-10-26-mod13-interfaces-ipv4-orquestacion.md) · **Encargo:** [E7_resume v1.3](PROMPT-MOD13-INTERFACES-IPV4-E7-RESUME-v1.3.md) · **Matriz:** [QA v2.7 §13.13](../quality/2026-10-26-mod13-interfaces-matriz.md)
-**Evidencia:** [helper histórico](../quality/evidence-mod13-ca-r12-e1/e7-match-insert-helper.cjs.txt) · [R-0b(d) v1.2](../quality/evidence-mod13-ca-r12-e1/e7-resume-v1.2-r0bd.json) · [E-7](../quality/evidence-mod13-ca-r12-e1/e7-rollback.md) · **ADR:** [ADR-101 v1.1](../adrs/ADR-101-Enmienda-ADR-098-Proteccion-IP-Infraestructura-MOD13-v1.1.md) · **Plantilla:** [TEMPLATE-PROMPT-LANZAMIENTO.md](TEMPLATE-PROMPT-LANZAMIENTO.md)
+**Plan:** [orquestación v3.8](../plans/2026-10-26-mod13-interfaces-ipv4-orquestacion.md) · **Encargo:** [E7_resume v1.3](../prompts/PROMPT-MOD13-INTERFACES-IPV4-E7-RESUME-v1.3.md) · **Matriz:** [QA v2.7 §13.13](../quality/2026-10-26-mod13-interfaces-matriz.md)
+**Evidencia:** [helper histórico](../quality/evidence-mod13-ca-r12-e1/e7-match-insert-helper.cjs.txt) · [R-0b(d) v1.2](../quality/evidence-mod13-ca-r12-e1/e7-resume-v1.2-r0bd.json) · [E-7](../quality/evidence-mod13-ca-r12-e1/e7-rollback.md) · **ADR:** [ADR-101 v1.1](../adrs/ADR-101-Enmienda-ADR-098-Proteccion-IP-Infraestructura-MOD13-v1.1.md) · **Plantilla:** [TEMPLATE-PROMPT-LANZAMIENTO.md](../prompts/TEMPLATE-PROMPT-LANZAMIENTO.md)
 
 **Estado:** G6 NO PASS. v1.2 se detuvo en R-0b(d): el fixture no copió la fila de E7_match (difieren `customer_display_label`, `work_summary` y `started_at`). La fuente histórica es el helper de E7_match, ya preservado como evidencia (SHA `2398d360…7004`). Se reutilizan E1 y la semilla; no se vuelve a correr el generador. `NETWORK_IP_PROTECTION=PENDING`.
 
@@ -324,8 +324,8 @@ El archivo [launcher vigente v1.19](../prompts/PROMPT-MOD13-INTERFACES-IPV4-EJEC
 # Lanzamiento — MOD13 · E7_resume v1.5: re-revisión de G6 sin re-ejecutar
 
 **Versión:** 1.19 · **Estado:** vigente; sustituye a v1.18 · **Fecha:** 2026-10-27
-**Plan:** [orquestación v3.12](../plans/2026-10-26-mod13-interfaces-ipv4-orquestacion.md) · **Encargo:** [E7_resume v1.5](PROMPT-MOD13-INTERFACES-IPV4-E7-RESUME-v1.5.md) · **Matriz:** [QA v2.11 §13.17](../quality/2026-10-26-mod13-interfaces-matriz.md)
-**Evidencia:** [R-1 a R-9 v1.4](../quality/evidence-mod13-ca-r12-e1/e7-resume-v1.4-r1-r9.json) · [probe de captura](../quality/evidence-mod13-ca-r12-e1/e7-auth-capture-probe.json) · [E-7](../quality/evidence-mod13-ca-r12-e1/e7-rollback.md) · **Plantilla:** [TEMPLATE-PROMPT-LANZAMIENTO.md](TEMPLATE-PROMPT-LANZAMIENTO.md)
+**Plan:** [orquestación v3.12](../plans/2026-10-26-mod13-interfaces-ipv4-orquestacion.md) · **Encargo:** [E7_resume v1.5](../prompts/PROMPT-MOD13-INTERFACES-IPV4-E7-RESUME-v1.5.md) · **Matriz:** [QA v2.11 §13.17](../quality/2026-10-26-mod13-interfaces-matriz.md)
+**Evidencia:** [R-1 a R-9 v1.4](../quality/evidence-mod13-ca-r12-e1/e7-resume-v1.4-r1-r9.json) · [probe de captura](../quality/evidence-mod13-ca-r12-e1/e7-auth-capture-probe.json) · [E-7](../quality/evidence-mod13-ca-r12-e1/e7-rollback.md) · **Plantilla:** [TEMPLATE-PROMPT-LANZAMIENTO.md](../prompts/TEMPLATE-PROMPT-LANZAMIENTO.md)
 
 **Estado:** G6 NO PASS tras v1.4 por P1-1 (R-7 sin huellas persistidas) y P1-2 (entrega documental). Decisión humana: re-revisión sin re-ejecutar. R-7a se apoya en R-8; R-7b, en el probe de captura con el mismo build y en la guarda estática; 3002 se retira del criterio y MFA queda fuera de alcance. `NETWORK_IP_PROTECTION=PENDING`.
 
@@ -343,8 +343,8 @@ El archivo [launcher vigente v1.19](../prompts/PROMPT-MOD13-INTERFACES-IPV4-EJEC
 # Lanzamiento — MOD13 · E7_resume v1.4: E1 persistente y corrida única hasta el teardown
 
 **Versión:** 1.18 · **Estado:** vigente; sustituye a v1.17 · **Fecha:** 2026-10-27
-**Plan:** [orquestación v3.10](../plans/2026-10-26-mod13-interfaces-ipv4-orquestacion.md) · **Encargo:** [E7_resume v1.4](PROMPT-MOD13-INTERFACES-IPV4-E7-RESUME-v1.4.md) · **Matriz:** [QA v2.9 §13.15](../quality/2026-10-26-mod13-interfaces-matriz.md)
-**Evidencia:** [helper histórico](../quality/evidence-mod13-ca-r12-e1/e7-match-insert-helper.cjs.txt) · [E2/E5](../quality/evidence-mod13-ca-r12-e1/e2-e5.json) · [E-7](../quality/evidence-mod13-ca-r12-e1/e7-rollback.md) · **ADR:** [ADR-101 v1.1](../adrs/ADR-101-Enmienda-ADR-098-Proteccion-IP-Infraestructura-MOD13-v1.1.md) · **Plantilla:** [TEMPLATE-PROMPT-LANZAMIENTO.md](TEMPLATE-PROMPT-LANZAMIENTO.md)
+**Plan:** [orquestación v3.10](../plans/2026-10-26-mod13-interfaces-ipv4-orquestacion.md) · **Encargo:** [E7_resume v1.4](../prompts/PROMPT-MOD13-INTERFACES-IPV4-E7-RESUME-v1.4.md) · **Matriz:** [QA v2.9 §13.15](../quality/2026-10-26-mod13-interfaces-matriz.md)
+**Evidencia:** [helper histórico](../quality/evidence-mod13-ca-r12-e1/e7-match-insert-helper.cjs.txt) · [E2/E5](../quality/evidence-mod13-ca-r12-e1/e2-e5.json) · [E-7](../quality/evidence-mod13-ca-r12-e1/e7-rollback.md) · **ADR:** [ADR-101 v1.1](../adrs/ADR-101-Enmienda-ADR-098-Proteccion-IP-Infraestructura-MOD13-v1.1.md) · **Plantilla:** [TEMPLATE-PROMPT-LANZAMIENTO.md](../prompts/TEMPLATE-PROMPT-LANZAMIENTO.md)
 
 **Estado:** G6 NO PASS. Un reinicio de Docker Engine (21:59:20Z) borró por tercera vez el E1 en tmpfs. v1.4 recrea E1 con volúmenes nombrados y `--restart unless-stopped`, y ejecuta de V-0 a R-9 en una sola corrida con checkpoints. Los intentos `NOT_EXECUTED` solo se anotan en E-7, sin versionar plan ni matriz. `NETWORK_IP_PROTECTION=PENDING`.
 
@@ -364,7 +364,7 @@ El archivo [launcher vigente v1.19](../prompts/PROMPT-MOD13-INTERFACES-IPV4-EJEC
 # Lanzamiento — MOD13 · E7_resume v1.3: preflight E1 no saludable
 
 **Versión:** 1.17 · **Estado:** vigente; sustituye a v1.16 · **Fecha:** 2026-10-27
-**Plan:** [orquestación v3.9](../plans/2026-10-26-mod13-interfaces-ipv4-orquestacion.md) · **Encargo:** [E7_resume v1.3](PROMPT-MOD13-INTERFACES-IPV4-E7-RESUME-v1.3.md) · **Matriz:** [QA v2.8 §13.14](../quality/2026-10-26-mod13-interfaces-matriz.md)
+**Plan:** [orquestación v3.9](../plans/2026-10-26-mod13-interfaces-ipv4-orquestacion.md) · **Encargo:** [E7_resume v1.3](../prompts/PROMPT-MOD13-INTERFACES-IPV4-E7-RESUME-v1.3.md) · **Matriz:** [QA v2.8 §13.14](../quality/2026-10-26-mod13-interfaces-matriz.md)
 **Evidencia:** [H-0](../quality/evidence-mod13-ca-r12-e1/e7-resume-v1.3-h0.json) · [helper preservado](../quality/evidence-mod13-ca-r12-e1/e7-match-insert-helper.cjs.txt) · [E-7](../quality/evidence-mod13-ca-r12-e1/e7-rollback.md) · **ADR:** [ADR-101 v1.1](../adrs/ADR-101-Enmienda-ADR-098-Proteccion-IP-Infraestructura-MOD13-v1.1.md)
 
 **Estado:** H-0 `NOT_EXECUTED`: Docker 29.9.2 responde, pero PostgreSQL y Redis E1 están `exited`/`starting`. No se iniciaron ni reconfiguraron; las DB y el helper temporal no se verificaron. H-1–H-3/R-1–R-9 no ejecutados. G1–G4 PASS; G6 NO PASS; tmpfs no se da por preservado; `NETWORK_IP_PROTECTION=PENDING`.
@@ -390,7 +390,7 @@ El [snapshot v1.16](../prompts/PROMPT-MOD13-INTERFACES-IPV4-EJECUCION-LAUNCH-v1.
 # Lanzamiento — MOD13 · E7_resume v1.2: bloqueo de equivalencia histórica
 
 **Versión:** 1.15 · **Estado:** vigente; sustituye a v1.14 · **Fecha:** 2026-10-27
-**Plan:** [orquestación v3.7](../plans/2026-10-26-mod13-interfaces-ipv4-orquestacion.md) · **Encargo:** [E7_resume v1.2](PROMPT-MOD13-INTERFACES-IPV4-E7-RESUME-v1.2.md) · **Matriz:** [QA v2.6 §13.12](../quality/2026-10-26-mod13-interfaces-matriz.md)
+**Plan:** [orquestación v3.7](../plans/2026-10-26-mod13-interfaces-ipv4-orquestacion.md) · **Encargo:** [E7_resume v1.2](../prompts/PROMPT-MOD13-INTERFACES-IPV4-E7-RESUME-v1.2.md) · **Matriz:** [QA v2.6 §13.12](../quality/2026-10-26-mod13-interfaces-matriz.md)
 **Evidencia:** [R-0b(c/d)](../quality/evidence-mod13-ca-r12-e1/e7-resume-v1.2-r0bd.json) · [reconstrucción](../quality/evidence-mod13-ca-r12-e1/e7-resume-rebuild-e2-e5.json) · [E-7](../quality/evidence-mod13-ca-r12-e1/e7-rollback.md) · **ADR:** [ADR-101 v1.1](../adrs/ADR-101-Enmienda-ADR-098-Proteccion-IP-Infraestructura-MOD13-v1.1.md)
 
 **Estado:** R-0b(b2)/R-0b(c) PASS; en R-0b(d), 6/6 hashes legacy y conteos PASS, `execution_orders` bloqueado: SHA histórico `42e4c46e…` ≠ actual `9f6329fa…`, sin proyección histórica comparable. E1 no contiene DB `e7_match` (catálogo leído, exit 0). SEC PASS acotado a artefactos; data-eng y SR-QA: no iniciar R-1. G6 NO PASS; E1/E7_final preservados; `NETWORK_IP_PROTECTION=PENDING`.
@@ -415,7 +415,7 @@ El [snapshot v1.14](../prompts/PROMPT-MOD13-INTERFACES-IPV4-EJECUCION-LAUNCH-v1.
 # Lanzamiento — MOD13 · E7_resume v1.2: bootstrap público, reconstrucción y reanudación
 
 **Versión:** 1.14 · **Estado:** vigente; sustituye a v1.13 · **Fecha:** 2026-10-27
-**Plan:** [orquestación v3.6](../plans/2026-10-26-mod13-interfaces-ipv4-orquestacion.md) · **Encargo:** [E7_resume v1.2](PROMPT-MOD13-INTERFACES-IPV4-E7-RESUME-v1.2.md) · **Matriz:** [QA v2.5 §13.11](../quality/2026-10-26-mod13-interfaces-matriz.md)
+**Plan:** [orquestación v3.6](../plans/2026-10-26-mod13-interfaces-ipv4-orquestacion.md) · **Encargo:** [E7_resume v1.2](../prompts/PROMPT-MOD13-INTERFACES-IPV4-E7-RESUME-v1.2.md) · **Matriz:** [QA v2.5 §13.11](../quality/2026-10-26-mod13-interfaces-matriz.md)
 **Evidencia:** [intento v1.1](../quality/evidence-mod13-ca-r12-e1/e7-resume-v1.1-attempt2.json) · [E-7](../quality/evidence-mod13-ca-r12-e1/e7-rollback.md) · [E2/E5](../quality/evidence-mod13-ca-r12-e1/e2-e5.json) · **ADR:** [ADR-101 v1.1](../adrs/ADR-101-Enmienda-ADR-098-Proteccion-IP-Infraestructura-MOD13-v1.1.md)
 
 **Estado:** G1–G4 PASS; G6 NO PASS. E7_resume v1.1 se detuvo porque E1 no tenía `public.typeorm_migrations`; E1 está preservado. v1.2 aplica primero las 27 migraciones públicas solo en E1 y luego ejecuta el generador. Docker Desktop debe permanecer abierto. `NETWORK_IP_PROTECTION=PENDING`.
@@ -440,8 +440,8 @@ El [snapshot v1.13](../prompts/PROMPT-MOD13-INTERFACES-IPV4-EJECUCION-LAUNCH-v1.
 # Lanzamiento — MOD13 · E7_resume v1.1: reconstrucción, reanudación y teardown
 
 **Versión:** 1.13 · **Estado:** vigente; sustituye a v1.12 · **Fecha:** 2026-10-27
-**Plan:** [orquestación v3.3](../plans/2026-10-26-mod13-interfaces-ipv4-orquestacion.md) · **Encargo:** [E7_resume v1.1](PROMPT-MOD13-INTERFACES-IPV4-E7-RESUME-v1.1.md) · **Matriz:** [QA v2.3 §13.8](../quality/2026-10-26-mod13-interfaces-matriz.md)
-**Evidencia:** [E-7](../quality/evidence-mod13-ca-r12-e1/e7-rollback.md) · [E2/E5](../quality/evidence-mod13-ca-r12-e1/e2-e5.json) · **ADR:** [ADR-101 v1.1](../adrs/ADR-101-Enmienda-ADR-098-Proteccion-IP-Infraestructura-MOD13-v1.1.md) · **Plantilla:** [TEMPLATE-PROMPT-LANZAMIENTO.md](TEMPLATE-PROMPT-LANZAMIENTO.md)
+**Plan:** [orquestación v3.3](../plans/2026-10-26-mod13-interfaces-ipv4-orquestacion.md) · **Encargo:** [E7_resume v1.1](../prompts/PROMPT-MOD13-INTERFACES-IPV4-E7-RESUME-v1.1.md) · **Matriz:** [QA v2.3 §13.8](../quality/2026-10-26-mod13-interfaces-matriz.md)
+**Evidencia:** [E-7](../quality/evidence-mod13-ca-r12-e1/e7-rollback.md) · [E2/E5](../quality/evidence-mod13-ca-r12-e1/e2-e5.json) · **ADR:** [ADR-101 v1.1](../adrs/ADR-101-Enmienda-ADR-098-Proteccion-IP-Infraestructura-MOD13-v1.1.md) · **Plantilla:** [TEMPLATE-PROMPT-LANZAMIENTO.md](../prompts/TEMPLATE-PROMPT-LANZAMIENTO.md)
 
 **Estado:** G1–G4 PASS. G6 NO PASS: E7_resume v1.0 terminó `NOT_EXECUTED` en R-0 y el tmpfs de E-1 se perdió con el engine. v1.1 reconstruye E1/E7_final con el generador (SHA `91b78e32…ed9`) y exige huellas iguales antes de reanudar. Requisito previo: el usuario abre Docker Desktop. `NETWORK_IP_PROTECTION=PENDING`.
 
@@ -463,8 +463,8 @@ El [launcher v1.12](../prompts/PROMPT-MOD13-INTERFACES-IPV4-EJECUCION-LAUNCH-v1.
 # Lanzamiento — MOD13 · E7_resume: reanudación tras rollback y teardown de E1
 
 **Versión:** 1.12 · **Estado:** vigente; sustituye a v1.11 · **Fecha:** 2026-10-27
-**Plan:** [orquestación v3.1](../plans/2026-10-26-mod13-interfaces-ipv4-orquestacion.md) · **Encargo:** [E7_resume v1.0](PROMPT-MOD13-INTERFACES-IPV4-E7-RESUME-v1.0.md) · **Matriz:** [QA v2.1 §13.7](../quality/2026-10-26-mod13-interfaces-matriz.md)
-**Evidencia previa:** [E-7](../quality/evidence-mod13-ca-r12-e1/e7-rollback.md) · **ADR:** [ADR-101 v1.1](../adrs/ADR-101-Enmienda-ADR-098-Proteccion-IP-Infraestructura-MOD13-v1.1.md) · **Plantilla:** [TEMPLATE-PROMPT-LANZAMIENTO.md](TEMPLATE-PROMPT-LANZAMIENTO.md)
+**Plan:** [orquestación v3.1](../plans/2026-10-26-mod13-interfaces-ipv4-orquestacion.md) · **Encargo:** [E7_resume v1.0](../prompts/PROMPT-MOD13-INTERFACES-IPV4-E7-RESUME-v1.0.md) · **Matriz:** [QA v2.1 §13.7](../quality/2026-10-26-mod13-interfaces-matriz.md)
+**Evidencia previa:** [E-7](../quality/evidence-mod13-ca-r12-e1/e7-rollback.md) · **ADR:** [ADR-101 v1.1](../adrs/ADR-101-Enmienda-ADR-098-Proteccion-IP-Infraestructura-MOD13-v1.1.md) · **Plantilla:** [TEMPLATE-PROMPT-LANZAMIENTO.md](../prompts/TEMPLATE-PROMPT-LANZAMIENTO.md)
 
 **Estado al lanzamiento:** G1–G4 PASS. G6 PASS **condicionado** a E7_resume: E7_final probó el rollback y la protección, pero no la reanudación (17/17 colas pausadas, admisión cerrada, reserva solo transaccional). Si E7_resume falla o no puede ejecutarse, G6 se reabre. El R-0 de este intento terminó `NOT_EXECUTED`; el estado vigente está en §10. `NETWORK_IP_PROTECTION=PENDING`.
 
@@ -485,7 +485,7 @@ El [launcher v1.12](../prompts/PROMPT-MOD13-INTERFACES-IPV4-EJECUCION-LAUNCH-v1.
 **Versión:** 1.11 · **Estado:** vigente; sustituye a v1.10 y aclara el aislamiento que soporta el runtime · **Fecha:** 2026-10-27
 **Plan:** [orquestación v2.5](../plans/2026-10-26-mod13-interfaces-ipv4-orquestacion.md) · **PRD:** [v1.4](../prds/PRD-MOD13-INTERFACES-IPV4-ADDENDUM-v1.4.md) · **HLD:** [v1.4](../hlds/HLD-MOD13-INTERFACES-IPV4-ADDENDUM-v1.4.md)
 **Spec:** [API v1.16 congelada](../specs/2026-10-26-mod13-interfaces-api.md) · **Modelo:** [v1.7 E-2/E-5](../specs/2026-10-26-mod13-interfaces-modelo.md) · **Matriz:** [QA v1.8 §13.7](../quality/2026-10-26-mod13-interfaces-matriz.md)
-**Plantilla:** [TEMPLATE-PROMPT-LANZAMIENTO.md](TEMPLATE-PROMPT-LANZAMIENTO.md) · **Encargo:** [ejecución v1.0](PROMPT-MOD13-INTERFACES-IPV4-EJECUCION-v1.0.md)
+**Plantilla:** [TEMPLATE-PROMPT-LANZAMIENTO.md](../prompts/TEMPLATE-PROMPT-LANZAMIENTO.md) · **Encargo:** [ejecución v1.0](../prompts/PROMPT-MOD13-INTERFACES-IPV4-EJECUCION-v1.0.md)
 
 **Estado:** G1–G4 PASS; G4 v1.16 congelado (`f38785c9a6615b69b28510cc64b8afed04a9ec15e6ab1f5db2e4b417f329ae70`). E-1/E-2/E-5 PASS; E-6/E-8 y E-7 en ejecución; G6 NO PASS; `NETWORK_IP_PROTECTION=PENDING`. SR-QA dio PASS documental a v1.7 y a la aclaración v1.8 (Redis DB/procesos por clon); no cambia gates de ejecución.
 

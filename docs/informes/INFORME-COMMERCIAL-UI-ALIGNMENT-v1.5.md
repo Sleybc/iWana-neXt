@@ -20,9 +20,9 @@ Auditoría multiagente del módulo Comercial tras el cierre de H19. La superfici
 
 | Dimensión | Agente | Puntaje | Veredicto |
 | --- | --- | --- | --- |
-| Identidad / DS | [DS-OWNER](cc89b67a-ac47-4b31-b1ad-7371d2af1db7) | **91/100** | Aprobada con cambios menores |
-| Ingeniería FE | [FE-PLATFORM](b6085b2a-fb0a-4c52-b950-4e838f412be7) | **~85/100** | Aceptable; deuda DRY |
-| UX / IA operativa | [PROD-UX](3b49865f-efdd-46fc-8cb0-1dc297ad95e1) | **53/100** | Aprobada con cambios (3 P1) |
+| Identidad / DS | DS-OWNER (sesión `cc89b67a-ac47-4b31-b1ad-7371d2af1db7`) | **91/100** | Aprobada con cambios menores |
+| Ingeniería FE | FE-PLATFORM (sesión `b6085b2a-fb0a-4c52-b950-4e838f412be7`) | **~85/100** | Aceptable; deuda DRY |
+| UX / IA operativa | PROD-UX (sesión `3b49865f-efdd-46fc-8cb0-1dc297ad95e1`) | **53/100** | Aprobada con cambios (3 P1) |
 | Script `audit-ui.mjs` | mecánico | 0 det. / 0 heur. | Sin violaciones |
 
 Los puntajes **no se promedian**. El gate de cierre operativo exige Wave 1 GO.
@@ -33,9 +33,9 @@ Los puntajes **no se promedian**. El gate de cierre operativo exige Wave 1 GO.
 
 | Etapa | Rol | Agente | Resultado |
 | --- | --- | --- | --- |
-| UX / IA | AI-PROD-UX | [PROD-UX](3b49865f-efdd-46fc-8cb0-1dc297ad95e1) | 3 P1 + 5 P2 + 2 P3; remediación operativa |
-| Contrato DS | AI-DS-OWNER | [DS-OWNER](cc89b67a-ac47-4b31-b1ad-7371d2af1db7) | Firma OK; P2 thead + CTA primary; propuesta `portalDataTableHeadRowClassName` |
-| Ingeniería FE | AI-FE-PLATFORM | [FE-PLATFORM](b6085b2a-fb0a-4c52-b950-4e838f412be7) | Sin P0/P1 ingeniería; DRY/god-files/code-split |
+| UX / IA | AI-PROD-UX | PROD-UX (sesión `3b49865f-efdd-46fc-8cb0-1dc297ad95e1`) | 3 P1 + 5 P2 + 2 P3; remediación operativa |
+| Contrato DS | AI-DS-OWNER | DS-OWNER (sesión `cc89b67a-ac47-4b31-b1ad-7371d2af1db7`) | Firma OK; P2 thead + CTA primary; propuesta `portalDataTableHeadRowClassName` |
+| Ingeniería FE | AI-FE-PLATFORM | FE-PLATFORM (sesión `b6085b2a-fb0a-4c52-b950-4e838f412be7`) | Sin P0/P1 ingeniería; DRY/god-files/code-split |
 | Consolidación | AI-EM-ARCH | esta sesión | informe v1.5 + plan remediación + prompts Wave 1 |
 
 **Desempates EM-ARCH**

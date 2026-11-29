@@ -125,10 +125,10 @@ WHERE (payload ? 'latitude'  AND jsonb_typeof(payload->'latitude')  IN ('string'
 
 | Agente | Rol | Resultado |
 | --- | --- | --- |
-| [AI-SR-QA](fdc92bee-c7d9-4fcc-814e-8a4a8911b086) | E0 red | DONE |
-| [AI-SR-FULL](69b5775d-9e87-47a4-b7f2-68b6a95480ea) | E1–E6 + H-1..H-7 | DONE |
-| [AI-SR-QA](d1e07b9f-717e-42d6-9e22-362b7a8d6749) | E7 + re-verificación | GO_WITH_CONCERNS → mitigado |
-| [AI-SEC-ENG](bd0bcfd9-a27d-49e5-a755-90b6872715b4) → [re-review](43e011ff-e64d-4b4d-b77d-11818fad7e2e) | Auditor hallazgo | S-1/S-2 **CERRADOS**; GO_WITH_CONCERNS (residuales no bloqueantes) |
+| AI-SR-QA (sesión `fdc92bee-c7d9-4fcc-814e-8a4a8911b086`) | E0 red | DONE |
+| AI-SR-FULL (sesión `69b5775d-9e87-47a4-b7f2-68b6a95480ea`) | E1–E6 + H-1..H-7 | DONE |
+| AI-SR-QA (sesión `d1e07b9f-717e-42d6-9e22-362b7a8d6749`) | E7 + re-verificación | GO_WITH_CONCERNS → mitigado |
+| AI-SEC-ENG (sesión `bd0bcfd9-a27d-49e5-a755-90b6872715b4`) → re-review (sesión `43e011ff-e64d-4b4d-b77d-11818fad7e2e`) | Auditor hallazgo | S-1/S-2 **CERRADOS**; GO_WITH_CONCERNS (residuales no bloqueantes) |
 
 | Gate | Estado | Nota |
 | --- | --- | --- |
@@ -167,12 +167,12 @@ Ventana 1 + evidencia §5.6 en **dev local** completadas el 2026-08-06 (cierre G
 | **D2** | Quitar fallback `email_hash` | `users.service.ts` `mapUserRow`: solo `email_hmac` / `emailHash`. Comentario soft-delete → `email_hmac`. Spec de filas crudas → `email_hmac`. |
 | **D3** | Scripts/probes mod04 | `mod04-h05-search-bench.{sql,mjs}`, `mod04-ola-c-083-reversibility.sql`, `mod04-ola-c-convergence-probe.sql`: columna/constraint `email_hmac` / `uq_users_email_hmac`; placeholders 64-hex sintéticos (`lpad(to_hex(i),64,'0')` / `padStart(64,'0')`). Grep `scripts/`: sin `email_hash` operativo (solo mención histórica en header de `dev-reset`). |
 | **D4** | Comentario auth | `auth.service.ts` login: «HMAC-SHA-256 del email en minusculas + trim». |
-| **H-4+** | Trigger en Postgres vivo | [AI-SR-QA](4450ceb4-8213-483e-b485-3a381df5e564): `075_enforce_audit_immutability.integration.spec.ts` — UPDATE/DELETE sin escotilla → `42501`; con `SET LOCAL iwana.audit_maintenance = 'on'` → UPDATE de redacción permitido. **4/4 PASS** contra PostgreSQL (`IWANA_DB_INTEGRATION_AVAILABLE`). |
+| **H-4+** | Trigger en Postgres vivo | AI-SR-QA (sesión `4450ceb4-8213-483e-b485-3a381df5e564`): `075_enforce_audit_immutability.integration.spec.ts` — UPDATE/DELETE sin escotilla → `42501`; con `SET LOCAL iwana.audit_maintenance = 'on'` → UPDATE de redacción permitido. **4/4 PASS** contra PostgreSQL (`IWANA_DB_INTEGRATION_AVAILABLE`). |
 
 ### Consolidación AI-EM-ARCH — cierre deuda
 
 **Modo:** EM + Orchestrator · **Fecha:** 2026-08-05  
-**Agentes:** [AI-SR-FULL](ab9a0945-698e-4db9-a12a-ca3ac4dad625) (D1–D4) · [AI-SR-QA](4450ceb4-8213-483e-b485-3a381df5e564) (H-4+)
+**Agentes:** AI-SR-FULL (sesión `ab9a0945-698e-4db9-a12a-ca3ac4dad625`) (D1–D4) · AI-SR-QA (sesión `4450ceb4-8213-483e-b485-3a381df5e564`) (H-4+)
 
 | Ítem | Estado |
 | --- | --- |
@@ -278,7 +278,7 @@ A partir del paso 4 no quedan hashes SHA-256 enumerables y el rollback vuelve a 
 **Fecha:** 2026-08-06 (medición inicial) · **re-medida con método corregido el 2026-08-06** tras auditoría de método de AI-EM-ARCH (defectos D-2 y D-3).
 **Entorno:** docker `iwana_postgres_dev` / DB `dbiw`.
 **Método (v2):** `ANALYZE` previo de las tablas objetivo **con verificación de post-condición** (`pg_stat_all_tables.last_analyze`) + `COUNT(*)` exacto de respaldo en toda celda con `reltuples < 0`, `relpages = 0` o `ANALYZE` sin efecto. Solo conteos y nombres de schema/tabla; sin PII.
-**Protocolo:** AI-EM-ARCH orquesta y es Accountable · [AI-DATA-ENG](246f9f56-1395-48df-9842-ec19b6648af3) Responsible del diseño de la medición · AI-SR-FULL factibilidad · AI-SEC-ENG `[SEC-REVIEW]`.
+**Protocolo:** AI-EM-ARCH orquesta y es Accountable · AI-DATA-ENG (sesión `246f9f56-1395-48df-9842-ec19b6648af3`) Responsible del diseño de la medición · AI-SR-FULL factibilidad · AI-SEC-ENG `[SEC-REVIEW]`.
 
 #### Universo medido (declaración explícita)
 
@@ -330,7 +330,7 @@ Si alguna vez se necesita evidencia **de tiempo** de la 108, hay que producirla 
 
 ### Evidencia ventana 1 — migraciones + SQL criterio 6 (cierre G6)
 
-**Fecha:** 2026-08-06 · **Entorno:** docker `iwana_postgres_dev` / DB `dbiw` · **Protocolo:** AI-EM-ARCH ejecuta la operación; [AI-SR-QA](097f4775-b9cf-479e-b868-9263e8fa62ab) y [AI-SEC-ENG](c2082052-9813-4e2a-814a-c802194c7d03) re-verifican en paralelo.
+**Fecha:** 2026-08-06 · **Entorno:** docker `iwana_postgres_dev` / DB `dbiw` · **Protocolo:** AI-EM-ARCH ejecuta la operación; AI-SR-QA (sesión `097f4775-b9cf-479e-b868-9263e8fa62ab`) y AI-SEC-ENG (sesión `c2082052-9813-4e2a-814a-c802194c7d03`) re-verifican en paralelo.
 
 #### 1. Corrida de migraciones (ventana 1)
 
@@ -383,7 +383,7 @@ Si alguna vez se necesita evidencia **de tiempo** de la 108, hay que producirla 
 
 ### Evidencia ventana 2 — contract aplicado en dev (cierre SEC-P1 en dev)
 
-**Fecha:** 2026-08-06 · **Entorno:** docker `iwana_postgres_dev` / DB `dbiw` · **Protocolo:** AI-EM-ARCH ejecuta la operación; [AI-SR-QA](f5f72dc1-c726-416a-8410-e7f271dd0873) (GO) y [AI-SEC-ENG](ec1a3ce9-8cd9-4a0d-991f-6f6710927a9d) (GO_WITH_CONCERNS) re-verifican en paralelo.
+**Fecha:** 2026-08-06 · **Entorno:** docker `iwana_postgres_dev` / DB `dbiw` · **Protocolo:** AI-EM-ARCH ejecuta la operación; AI-SR-QA (sesión `f5f72dc1-c726-416a-8410-e7f271dd0873`) (GO) y AI-SEC-ENG (sesión `ec1a3ce9-8cd9-4a0d-991f-6f6710927a9d`) (GO_WITH_CONCERNS) re-verifican en paralelo.
 
 #### 1. Corrida de migraciones (ventana 2)
 
@@ -440,9 +440,9 @@ La re-verificación multiagente de la primera ronda dejó QA=GO, AppSec=GO_WITH_
 
 | Agente | Veredicto | Notas |
 | --- | --- | --- |
-| [AI-SR-QA](3befa1f5-b3a0-4632-b541-958e587a914c) | **GO** | db 25/156 · worker 15/103 · en vivo paridad 106/106 + aviso F-3 con `TRUE` · sin hallazgos bloqueantes |
-| [AI-SEC-ENG](61798207-cd87-401d-8b72-779a6a0f070a) | **GO_WITH_CONCERNS** | Env truthy / F-3 / N-1 / compose aceptables. Concerns: **R2-1** (fail-open ante error de consulta) y **R2-2** (`LIMIT 1` representativo). Pendientes humanos F-1 + QA-c |
-| [AI-PLAT-OPS](85a119e2-e6ae-4f97-8fea-86ef6865f13b) | **LISTO** | Compose + runbook §0/§2.2/§4.2/§5 + CLI coherentes; secuencia staging→prod ejecutable |
+| AI-SR-QA (sesión `3befa1f5-b3a0-4632-b541-958e587a914c`) | **GO** | db 25/156 · worker 15/103 · en vivo paridad 106/106 + aviso F-3 con `TRUE` · sin hallazgos bloqueantes |
+| AI-SEC-ENG (sesión `61798207-cd87-401d-8b72-779a6a0f070a`) | **GO_WITH_CONCERNS** | Env truthy / F-3 / N-1 / compose aceptables. Concerns: **R2-1** (fail-open ante error de consulta) y **R2-2** (`LIMIT 1` representativo). Pendientes humanos F-1 + QA-c |
+| AI-PLAT-OPS (sesión `85a119e2-e6ae-4f97-8fea-86ef6865f13b`) | **LISTO** | Compose + runbook §0/§2.2/§4.2/§5 + CLI coherentes; secuencia staging→prod ejecutable |
 
 **Accionados tras AppSec (mismo día):**
 - **R2-1:** `resolvePiiContractEnv` ahora es fail-closed — la excepción de consulta sube a `process()` / BullMQ reintenta; ya no asume pre-contract.
@@ -493,9 +493,9 @@ Fases del prompt: `g65` → `staging-clave` → `staging-ventana-1` → `staging
 
 | Agente | Ámbito | Veredicto |
 | --- | --- | --- |
-| [AI-PLAT-OPS](4d4b4391-b604-4fdd-b7c7-098c5543f557) | Ejecución completa del prompt | **NO_GO** |
-| [AI-SR-QA](c3734057-c23b-4eab-8d12-2e75cd032846) | Dev local post-ventana-2 (evidencia fresca) | **GO** — 25/156 PASS; paridad 10×106; criterio 6 = 0; `email_hash` ausente; 0 `*_hash` búsqueda PII ACTIVE |
-| [AI-SEC-ENG](57f9542b-f0d1-482e-acbe-b916fcb72559) | (a) cierre local / (b) avance staging→prod | **GO_WITH_CONCERNS** / **NO_GO** |
+| AI-PLAT-OPS (sesión `4d4b4391-b604-4fdd-b7c7-098c5543f557`) | Ejecución completa del prompt | **NO_GO** |
+| AI-SR-QA (sesión `c3734057-c23b-4eab-8d12-2e75cd032846`) | Dev local post-ventana-2 (evidencia fresca) | **GO** — 25/156 PASS; paridad 10×106; criterio 6 = 0; `email_hash` ausente; 0 `*_hash` búsqueda PII ACTIVE |
+| AI-SEC-ENG (sesión `57f9542b-f0d1-482e-acbe-b916fcb72559`) | (a) cierre local / (b) avance staging→prod | **GO_WITH_CONCERNS** / **NO_GO** |
 
 **Bloqueos (preflight):**
 - Solo stack `*_dev` arriba; **sin** staging/prod operativos.
@@ -531,7 +531,7 @@ Fases del prompt: `g65` → `staging-clave` → `staging-ventana-1` → `staging
 
 **Desbloqueo humano (orden):** `gh auth login` (o token `actions:read`) → archivar run CI del SHA en informe → provisionar staging + `PII_HASH_KEY` distinta → `staging-clave` → `staging-ventana-1` → criterio 6 → consolidar.
 
-**PLAT-OPS:** [AI-PLAT-OPS](2268bcfa-ae4e-4db2-aa60-ad2204605d0b) — nada del prompt G65 ejecutable ahora.
+**PLAT-OPS:** AI-PLAT-OPS (sesión `2268bcfa-ae4e-4db2-aa60-ad2204605d0b`) — nada del prompt G65 ejecutable ahora.
 
 **Reintento 2026-08-08:** `gh` sigue sin auth; sin `.env.staging`/`.env.production`; Docker Desktop **apagado** en esta máquina. G6.5 y staging **siguen NO_GO**. Se aterriza en `main` el código de la auditoría D-4/H-1 (migración 023 + `revert-data-source`) — ver sección «Auditoría de método y de estado».
 
@@ -666,7 +666,7 @@ Evidencia adicional que AI-SR-QA aportó sin que se le pidiera, y que vale regis
 
 ### Task 2 — S-6 escotilla del audit trail (cerrado)
 
-**Fecha:** 2026-08-08 · **Commit:** `729a35b1` · **Agente:** [AI-SR-FULL](b50ac1b6-25bf-413a-9449-9d65e3165738) (implementador, TDD red→green real) · [AI-SR-QA](04ea63a7-43b4-4815-a239-e068eb6afe4f) (spec review: **SPEC COMPLIANT**) · [AI-SEC-ENG](b279aa50-19ee-4e08-9402-ce29afcd4702) (**GO**).
+**Fecha:** 2026-08-08 · **Commit:** `729a35b1` · **Agente:** AI-SR-FULL (sesión `b50ac1b6-25bf-413a-9449-9d65e3165738`) (implementador, TDD red→green real) · AI-SR-QA (sesión `04ea63a7-43b4-4815-a239-e068eb6afe4f`) (spec review: **SPEC COMPLIANT**) · AI-SEC-ENG (sesión `b279aa50-19ee-4e08-9402-ce29afcd4702`) (**GO**).
 
 | Ítem | Evidencia |
 | --- | --- |
@@ -757,7 +757,7 @@ E2E operativo R4.1 — API + storage + BullMQ reales        :: FAILURE
 
 ### Task 3 — Endurecer el gate del contract destructivo (cerrado)
 
-**Fecha:** 2026-08-08 · **Commit:** `131414d8` · **Agente:** [AI-SR-FULL](8cb27c77-d105-42cf-8a74-1fc8297088fc) (TDD red→green) · [AI-SR-QA](c60f2698-47c7-4f2a-873a-6ddac0344d2a) (**SPEC COMPLIANT**).
+**Fecha:** 2026-08-08 · **Commit:** `131414d8` · **Agente:** AI-SR-FULL (sesión `8cb27c77-d105-42cf-8a74-1fc8297088fc`) (TDD red→green) · AI-SR-QA (sesión `c60f2698-47c7-4f2a-873a-6ddac0344d2a`) (**SPEC COMPLIANT**).
 
 | Ítem | Evidencia |
 | --- | --- |
@@ -770,7 +770,7 @@ Nota de gobernanza: el commit `131414d8` incluyó 40 líneas del informe vivo (e
 
 ### Task 4 — Validaciones que el bootstrap limpio no pudo ejercer (cerrado)
 
-**Fecha:** 2026-08-08 · **Commit:** `99f6dc98` · **Agente:** [AI-SR-FULL](8cb27c77-d105-42cf-8a74-1fc8297088fc) · [AI-SR-QA](c60f2698-47c7-4f2a-873a-6ddac0344d2a) (**SPEC COMPLIANT**).
+**Fecha:** 2026-08-08 · **Commit:** `99f6dc98` · **Agente:** AI-SR-FULL (sesión `8cb27c77-d105-42cf-8a74-1fc8297088fc`) · AI-SR-QA (sesión `c60f2698-47c7-4f2a-873a-6ddac0344d2a`) (**SPEC COMPLIANT**).
 
 | Ítem | Evidencia |
 | --- | --- |
@@ -783,7 +783,7 @@ Nota de gobernanza: el commit `131414d8` incluyó 40 líneas del informe vivo (e
 
 ### Task 5 — Tenants no-ACTIVE, decisión única (cerrado)
 
-**Fecha:** 2026-08-08 · **Commit:** `4ffb7280` · **Agente:** [AI-SR-FULL](88e5b3b3-6889-4b79-9945-034ae4ee181e) (TDD, 11 casos) · [AI-SR-QA](ef94a5e0-14a4-4993-b3ae-f42d033209c6) (**SPEC COMPLIANT**).
+**Fecha:** 2026-08-08 · **Commit:** `4ffb7280` · **Agente:** AI-SR-FULL (sesión `88e5b3b3-6889-4b79-9945-034ae4ee181e`) (TDD, 11 casos) · AI-SR-QA (sesión `ef94a5e0-14a4-4993-b3ae-f42d033209c6`) (**SPEC COMPLIANT**).
 
 | Ítem | Evidencia |
 | --- | --- |
@@ -796,7 +796,7 @@ Nota: el commit incluyó `cli/tenant-migrate.ts` (ajuste del comentario de deuda
 
 ### Task 6 — Declarar el gate auto-propagante (cerrado)
 
-**Fecha:** 2026-08-08 · **Commit:** `a44dd723` · **Agente:** [AI-SR-FULL](88e5b3b3-6889-4b79-9945-034ae4ee181e) · [AI-SR-QA](ef94a5e0-14a4-4993-b3ae-f42d033209c6) (**SPEC COMPLIANT**).
+**Fecha:** 2026-08-08 · **Commit:** `a44dd723` · **Agente:** AI-SR-FULL (sesión `88e5b3b3-6889-4b79-9945-034ae4ee181e`) · AI-SR-QA (sesión `ef94a5e0-14a4-4993-b3ae-f42d033209c6`) (**SPEC COMPLIANT**).
 
 - `resolvePiiContractEnv` (worker): comentario declara el flag como gate de **primera aplicación**, no por corrida; propagación automática tras el primer contract.
 - Runbook alineado: el contract se habilita **solo** con el literal `true` (fail-closed; `envValueIsTrue` solo alimenta el aviso F-3); §4.2 paso 3 aclara el literal.
@@ -806,7 +806,7 @@ Nota: el commit incluyó `cli/tenant-migrate.ts` (ajuste del comentario de deuda
 
 ### Task 7 — Backup y restore con ensayo verificado (cerrado)
 
-**Fecha:** 2026-08-08 · **Commit:** `5930b580` · **Agente:** [AI-PLAT-OPS](23a26177-14f0-4392-9400-d97f400d861f) (implementador) · [AI-SR-QA](ed195eb8-e5ae-4b87-ae62-007cf197244e) (**SPEC COMPLIANT**, reverificó el ensayo en vivo).
+**Fecha:** 2026-08-08 · **Commit:** `5930b580` · **Agente:** AI-PLAT-OPS (sesión `23a26177-14f0-4392-9400-d97f400d861f`) (implementador) · AI-SR-QA (sesión `ed195eb8-e5ae-4b87-ae62-007cf197244e`) (**SPEC COMPLIANT**, reverificó el ensayo en vivo).
 
 | Ítem | Evidencia |
 | --- | --- |

@@ -20,7 +20,7 @@ Ambos documentos son solidos, pero presentan fricciones operativas cuando se usa
 
 1. Duplican responsabilidades de revision, escalacion y definicion.
 2. Mezclan autoridad operativa y autoridad arquitectonica sin una matriz unica de decisiones.
-3. Fijan stack y versiones con distintos niveles de precision, lo que puede entrar en conflicto con el baseline real de sprint y con [docs/prds/Stack_Tecnologico.md](docs/prds/Stack_Tecnologico.md).
+3. Fijan stack y versiones con distintos niveles de precision, lo que puede entrar en conflicto con el baseline real de sprint y con [docs/prds/Stack_Tecnologico.md](../prds/Stack_Tecnologico.md).
 4. No dejan una fuente primaria unica para sesiones mixtas de planificacion + arquitectura + control de calidad.
 
 Esto incrementa el riesgo de interpretaciones inconsistentes al redactar PRDs, emitir prompts de ejecucion, revisar PRs o escalar decisiones al CTO.
@@ -29,7 +29,7 @@ Esto incrementa el riesgo de interpretaciones inconsistentes al redactar PRDs, e
 
 ## Decision
 
-Se propone adoptar [docs/roles/_historico/Perfil_IA_EM_Architect_Unificado_v1.md](docs/roles/_historico/Perfil_IA_EM_Architect_Unificado_v1.md) como **fuente primaria de gobernanza tecnico-operativa** para:
+Se propone adoptar docs/roles/_historico/Perfil_IA_EM_Architect_Unificado_v1.md (perfil retirado en `6770730c`; `git show 6770730c^:docs/roles/_historico/Perfil_IA_EM_Architect_Unificado_v1.md`) como **fuente primaria de gobernanza tecnico-operativa** para:
 
 - definicion de modulos,
 - diseno arquitectonico,
@@ -41,14 +41,14 @@ Se propone adoptar [docs/roles/_historico/Perfil_IA_EM_Architect_Unificado_v1.md
 
 Los documentos historicos se conservan, pero pasan a estado de **referencia historica**:
 
-- [docs/roles/_historico/Perfil_IA_Engineering_Manager_Senior_v1.md](docs/roles/_historico/Perfil_IA_Engineering_Manager_Senior_v1.md)
-- [docs/roles/_historico/Perfil_IA_Lead_Software_Architect_Senior_v1.md](docs/roles/_historico/Perfil_IA_Lead_Software_Architect_Senior_v1.md)
+- docs/roles/_historico/Perfil_IA_Engineering_Manager_Senior_v1.md (perfil retirado en `6770730c`; `git show 6770730c^:docs/roles/_historico/Perfil_IA_Engineering_Manager_Senior_v1.md`)
+- docs/roles/_historico/Perfil_IA_Lead_Software_Architect_Senior_v1.md (perfil retirado en `6770730c`; `git show 6770730c^:docs/roles/_historico/Perfil_IA_Lead_Software_Architect_Senior_v1.md`)
 
 Reglas de adopcion:
 
 1. El perfil unificado define la matriz de decision y los modos EM, Architect y Mixto.
 2. El perfil unificado no reemplaza la autoridad del CTO ni la aprobacion formal de ADRs.
-3. El perfil unificado no fija versiones operativas del stack; remite al baseline de sprint y a [docs/prds/Stack_Tecnologico.md](docs/prds/Stack_Tecnologico.md).
+3. El perfil unificado no fija versiones operativas del stack; remite al baseline de sprint y a [docs/prds/Stack_Tecnologico.md](../prds/Stack_Tecnologico.md).
 4. Toda sesion de trabajo nueva de gobierno, definicion o revision debe usar el perfil unificado como documento base.
 
 ---
@@ -93,7 +93,7 @@ Mitigaciones:
 
 ## Dependencias
 
-- [docs/prds/PRD_Sistema_ISP_Colombia_v2_2.md](docs/prds/PRD_Sistema_ISP_Colombia_v2_2.md)
-- [docs/prds/Stack_Tecnologico.md](docs/prds/Stack_Tecnologico.md)
-- [docs/roles/_historico/Perfil_IA_EM_Architect_Unificado_v1.md](docs/roles/_historico/Perfil_IA_EM_Architect_Unificado_v1.md)
+- docs/prds/PRD_Sistema_ISP_Colombia_v2_2.md (`PRD_Sistema_ISP_Colombia_v2_2.md` no está en el repo; vigente: [v2.4](../prds/PRD_Sistema_ISP_Colombia_v2_4.md))
+- [docs/prds/Stack_Tecnologico.md](../prds/Stack_Tecnologico.md)
+- docs/roles/_historico/Perfil_IA_EM_Architect_Unificado_v1.md (perfil retirado en `6770730c`; `git show 6770730c^:docs/roles/_historico/Perfil_IA_EM_Architect_Unificado_v1.md`)
 - ADR-002, ADR-013, ADR-016 y ADRs vigentes ya citados por el proyecto

@@ -7,7 +7,7 @@
 **Roles:** AI-PROD-UX · AI-DS-OWNER · AI-SR-QA  
 **Consolidó:** AI-EM-ARCH  
 **Entrada:** G5 `…FASE-04-AUDITORIA-ARCH…` · ADR-059 · spec D-F4  
-**Agentes:** [PROD-UX](48b81c39-7087-454d-8971-3a442653b652) · [DS-OWNER](67cfe0c4-59b5-48d4-8311-fd02e8a94bd0) · [SR-QA](673464d6-d44a-470f-b5f1-8bf7a7d46048) · FE [tabla](62f7278c-30fd-4be6-9d94-ede1a0f128ba) · FE [drawers](dc20dcdd-1121-44c6-b314-d95dc9df82d4)
+**Agentes:** PROD-UX (sesión `48b81c39-7087-454d-8971-3a442653b652`) · DS-OWNER (sesión `67cfe0c4-59b5-48d4-8311-fd02e8a94bd0`) · SR-QA (sesión `673464d6-d44a-470f-b5f1-8bf7a7d46048`) · FE tabla (sesión `62f7278c-30fd-4be6-9d94-ede1a0f128ba`) · FE drawers (sesión `dc20dcdd-1121-44c6-b314-d95dc9df82d4`)
 
 ---
 

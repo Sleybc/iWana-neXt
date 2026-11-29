@@ -4,7 +4,7 @@
 **Estado:** Congelado para Fase E MOD06  
 **Fecha:** 2026-07-22  
 **Dueño de contrato:** AI-DS-OWNER  
-**Congelado por:** AI-EM-ARCH (consulta [DS-OWNER](2ec5de81-f240-433c-9411-cd576fddf294) + desempate)  
+**Congelado por:** AI-EM-ARCH (consulta DS-OWNER (sesión `2ec5de81-f240-433c-9411-cd576fddf294`) + desempate)  
 **Prompt de fase:** [PROMPT-MOD06-UI-FASE-E-v1.0](../prompts/PROMPT-MOD06-UI-FASE-E-v1.0.md)  
 **Carril:** rápido (sin cambio de marca, alcance ni boundary)
 

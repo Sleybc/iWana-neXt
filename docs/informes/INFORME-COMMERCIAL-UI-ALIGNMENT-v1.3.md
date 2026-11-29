@@ -30,8 +30,8 @@ Fase E dejó alertas operativas útiles **dentro** del tab Resumen (H13). Fase F
 
 | Rol | Agente | Resultado |
 | --- | --- | --- |
-| FE Tareas 1–6 | [FE-PLATFORM](5189d7d7-a1e1-4f8b-9414-09a570041c9c) | commits H13–H16 |
-| G6 | [SR-QA](3df0e024-4403-47bb-b2dd-f2f3225e2708) | GO con deuda; **no sustituye** gate de navegador |
+| FE Tareas 1–6 | FE-PLATFORM (sesión `5189d7d7-a1e1-4f8b-9414-09a570041c9c`) | commits H13–H16 |
+| G6 | SR-QA (sesión `3df0e024-4403-47bb-b2dd-f2f3225e2708`) | GO con deuda; **no sustituye** gate de navegador |
 | Residual test H13 | FE | `8b77665e` |
 | Docs | `aa353af9` | informe + plan + prompt |
 
@@ -65,7 +65,7 @@ Fase E dejó alertas operativas útiles **dentro** del tab Resumen (H13). Fase F
 
 | ID | Sev. | Estado | Resumen |
 | --- | --- | --- | --- |
-| **H17** | P2 a11y | **Cerrado** (`7d7549d1`) — `PortalAlert.live` default polite; tira `live="off"` ([DS-OWNER](474a4ed2-5093-4f42-b623-e7769ea39fb8)) |
+| **H17** | P2 a11y | **Cerrado** (`7d7549d1`) — `PortalAlert.live` default polite; tira `live="off"` (DS-OWNER (sesión `474a4ed2-5093-4f42-b623-e7769ea39fb8`)) |
 | **H18** | P2 UX | **Cerrado** (`61cb63bf`) — skeleton con `isLoading` |
 
 ---
@@ -111,7 +111,7 @@ npx playwright test e2e/tests/portal-commercial-alerts-gate.spec.ts --config=e2e
 
 **Veredicto:** **GO identidad** tras gate real + fix H19.
 
-- Código H13–H18: [SR-QA](500e561e-5360-4d95-adba-fc9660e89bd4) · 100/100  
+- Código H13–H18: SR-QA (sesión `500e561e-5360-4d95-adba-fc9660e89bd4`) · 100/100  
 - Gate navegador: PASS (E2E + sesión real)  
 - H19: corregido en cliente (no era fallo del summary API)
 

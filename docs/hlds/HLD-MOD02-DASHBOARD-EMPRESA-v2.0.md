@@ -14,7 +14,7 @@
 **Sucede a:** [`HLD-MOD02-DASHBOARD-EMPRESA-v1.0.md`](HLD-MOD02-DASHBOARD-EMPRESA-v1.0.md) **(superado)** — el CTO autorizó la reapertura en etapa 1 el 2026-08-04
 **Origen:** [`INFORME-MOD02-DASHBOARD-PORTAL-AUDITORIA-UIUX-v1.0.md`](../informes/INFORME-MOD02-DASHBOARD-PORTAL-AUDITORIA-UIUX-v1.0.md) — auditoría multiagente, escalación 4
 **PRD de referencia:** [`PRD-MOD02-DASHBOARD-EMPRESA-v1.0.md`](../prds/PRD-MOD02-DASHBOARD-EMPRESA-v1.0.md)
-**ADRs aplicables:** [ADR-018](../adrs/ADR-018-Ciclo-Vida-Tenant.md), [ADR-019](../adrs/ADR-019-Estrategia-Autenticacion-JWT.md), [ADR-022](../adrs/ADR-022-Politica-Ejecucion-Modular-Por-Fases.md), [ADR-023](../adrs/ADR-023-Referencia-TailAdmin-Shell-Dashboard.md), [ADR-056](../adrs/ADR-056-Integridad-Base-Normativa-Diseno.md), [ADR-075](../adrs/ADR-075-Contrato-Capas-Z-Portal.md)
+**ADRs aplicables:** [ADR-018](../adrs/ADR-018-Ciclo-Vida-Tenant.md), [ADR-019](../adrs/ADR-019-JWT-RS256-Refresh-Rotation.md), [ADR-022](../adrs/ADR-022-Politica-Ejecucion-Modular-Por-Fases.md), [ADR-023](../adrs/ADR-023-Referencia-TailAdmin-Shell-Dashboard.md), [ADR-056](../adrs/ADR-056-Integridad-Base-Normativa-Diseno.md), [ADR-075](../adrs/ADR-075-Contrato-Capas-Z-Portal.md)
 
 ---
 

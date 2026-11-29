@@ -7,7 +7,7 @@ agent: "agent"
 
 # Prompt de ejecución — Wave 2 · DS-OWNER → FE-PLATFORM
 
-**Precondición:** Wave 1 **GO** ([commercial-ui-wave1-sr-qa](./commercial-ui-wave1-sr-qa.prompt.md)).  
+**Precondición:** Wave 1 **GO** (commercial-ui-wave1-sr-qa (no existe en el repo)).  
 **Plan:** [2026-07-23-commercial-ui-audit-remediation](../../docs/plans/2026-07-23-commercial-ui-audit-remediation.md) · W2.1–W2.6  
 **Informe:** v1.5 hallazgos H26–H31, H34.
 

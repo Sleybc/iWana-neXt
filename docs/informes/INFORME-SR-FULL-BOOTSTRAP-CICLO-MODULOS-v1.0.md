@@ -170,7 +170,7 @@ Ninguno. El ciclo no reveló un boundary mal trazado que exija ADR nuevo: la dep
 
 **Modo:** Architect + Orchestrator + EM  
 **Fecha:** 2026-08-05  
-**Agentes:** [AI-SR-FULL](ebdefec9-eec7-4f73-ab2d-2b2cc06d5eb9) · [AI-SR-QA](2595aeb3-1d82-460f-a056-2ea510015d4e)
+**Agentes:** AI-SR-FULL (sesión `ebdefec9-eec7-4f73-ab2d-2b2cc06d5eb9`) · AI-SR-QA (sesión `2595aeb3-1d82-460f-a056-2ea510015d4e`)
 
 | Gate | Estado | Nota |
 | --- | --- | --- |

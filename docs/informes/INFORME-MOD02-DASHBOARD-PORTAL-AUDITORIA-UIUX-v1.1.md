@@ -9,7 +9,7 @@
 **Autor consolidación:** AI-EM-ARCH
 **Etapa del workflow:** 6 — review de experiencia y calidad ([protocolo v1.5](../roles/Protocolo_Colaboracion_Multiagente_v1.md) §3, gate G6) + red de consulta §6.1
 **Superficie:** `apps/portal` → `/dashboard` (home empresarial post-recomposición) y shell de layout (sidebar, header, menú de usuario)
-**Agentes desplegados:** [AI-PROD-UX](c8357a66-9248-41c0-93f2-23e2ae58dffb) · [AI-DS-OWNER](5a28f40d-fff7-4f8e-9d9f-a1647002271d) · [AI-FE-PLATFORM](1d773d37-fe44-471d-8248-e2214885d8fc) (consulta §6.1)
+**Agentes desplegados:** AI-PROD-UX (sesión `c8357a66-9248-41c0-93f2-23e2ae58dffb`) · AI-DS-OWNER (sesión `5a28f40d-fff7-4f8e-9d9f-a1647002271d`) · AI-FE-PLATFORM (sesión `1d773d37-fe44-471d-8248-e2214885d8fc`) (consulta §6.1)
 **Skills:** `iwana-identity-ui-review` (modo review, disciplina rectora) · `ui-ux-pro-max` (subordinada) · `system-vocabulary-review` · `docs-architect`
 
 **Relación con el informe vivo de recomposición:** [INFORME-MOD02-DASHBOARD-PORTAL-RECOMPOSICION-v1.0](INFORME-MOD02-DASHBOARD-PORTAL-RECOMPOSICION-v1.0.md) permanece el tracker de ejecución (G6 GO 2026-08-11). Esta pieza no lo reemplaza: es una re-auditoría de identidad y copy sobre el código ya entregado.

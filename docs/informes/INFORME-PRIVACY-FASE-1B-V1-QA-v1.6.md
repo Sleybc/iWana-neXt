@@ -6,7 +6,7 @@
 
 ## Bloqueo
 
-La API inició contra `dbiw` y `/api/v1/health` respondió HTTP 200. Al iniciar `pnpm --filter @iwana/worker dev`, stdout mostró el registro del job de purga de schemas. El código de `SchedulerService.onApplicationBootstrap` agrega `purge-marked-tenant-schemas` en cada arranque y registra el mensaje correspondiente ([scheduler.service.ts](C:/appiw/apps/worker/src/services/scheduler.service.ts:47), [scheduler.service.ts](C:/appiw/apps/worker/src/services/scheduler.service.ts:56)). Apliqué la condición explícita del prompt: detuve el worker y no continué con portal, seed ni Playwright.
+La API inició contra `dbiw` y `/api/v1/health` respondió HTTP 200. Al iniciar `pnpm --filter @iwana/worker dev`, stdout mostró el registro del job de purga de schemas. El código de `SchedulerService.onApplicationBootstrap` agrega `purge-marked-tenant-schemas` en cada arranque y registra el mensaje correspondiente ([scheduler.service.ts](../../apps/worker/src/services/scheduler.service.ts), [scheduler.service.ts](../../apps/worker/src/services/scheduler.service.ts)). Apliqué la condición explícita del prompt: detuve el worker y no continué con portal, seed ni Playwright.
 
 ## Evidencia
 

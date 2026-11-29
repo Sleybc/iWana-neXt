@@ -2038,7 +2038,7 @@ Completado el class-token existente: trigger `inline-flex items-center rounded-l
 
 ### v1.91 — 2026-08-29 — Peek Perfiles sugeridos (momento lista)
 
-**Autor:** AI-EM-ARCH · Review: [DS-OWNER](e754bee2-e2e4-4dd0-ac82-2002cdb1afc5) GO CON CONDICIONES (94/100) · [PROD-UX](4d6e42b9-f843-42ab-b46e-1f645ae85a95) bump v1.11 · [FE-PLATFORM](ac756a77-8e68-41c4-ab2e-fe08ada1e820) composición
+**Autor:** AI-EM-ARCH · Review: DS-OWNER (sesión `e754bee2-e2e4-4dd0-ac82-2002cdb1afc5`) GO CON CONDICIONES (94/100) · PROD-UX (sesión `4d6e42b9-f843-42ab-b46e-1f645ae85a95`) bump v1.11 · FE-PLATFORM (sesión `ac756a77-8e68-41c4-ab2e-fe08ada1e820`) composición
 **Tipo:** Remediación visual + copy de presentación (sin API)
 **Desempate lima ×9:** DS-OWNER conserva `Ver lo que permite` en lima AA (señal de interacción). PROD-UX pedía gris; no se aplica. No chevron. No eyebrow simulado en children.
 

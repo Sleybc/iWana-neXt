@@ -104,7 +104,7 @@ Running 4 tests using 1 worker
 
 ### Trace del fallo
 
-- Prospecto: [trace](../../e2e/test-results/v1.8/portal-privacy-fase-1b-liv-14ee9-expediente-visita-y-%C3%B3rdenes-chromium/trace.zip)
+- Prospecto: trace (`e2e/test-results/v1.8/portal-privacy-fase-1b-liv-14ee9-expediente-visita-y-órdenes-chromium/trace.zip`, artefacto local no versionado)
 
 Saneamiento:
 
@@ -166,7 +166,7 @@ Running 4 tests using 1 worker
 
 **Avance respecto de la primera corrida:** las tres correcciones de la P2 pasaron en Playwright. Visita con `title = ANONIMIZADO` y `address = null`, evento con `title = ANONIMIZADO` y `address = null`, y orden de trabajo con `summary = ANONIMIZADO`.
 
-**Trace del fallo:** [trace](../../e2e/test-results/v1.8-confirm/portal-privacy-fase-1b-liv-14ee9-expediente-visita-y-%C3%B3rdenes-chromium/trace.zip). Se aplicó el mismo saneamiento: sin captura ni vídeo, 55 archivos internos redactados, y el escaneo posterior dio 0 correos, 0 JWT, 0 UUID reales, 0 cadenas de 64 hex y 0 contraseñas.
+**Trace del fallo:** trace (`e2e/test-results/v1.8-confirm/portal-privacy-fase-1b-liv-14ee9-expediente-visita-y-órdenes-chromium/trace.zip`, artefacto local no versionado). Se aplicó el mismo saneamiento: sin captura ni vídeo, 55 archivos internos redactados, y el escaneo posterior dio 0 correos, 0 JWT, 0 UUID reales, 0 cadenas de 64 hex y 0 contraseñas.
 
 ### [P2-bis] Defecto del test: campos que el detalle de la orden de ejecución no publica
 

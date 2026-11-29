@@ -1,0 +1,153 @@
+
+[089-integration] PostgreSQL alcanzable en 127.0.0.1:55432/test. La suite de integraci├│n se ejecutar├í.
+
+088 backfill document_number_hash: processed=0 updated=0 skipped=0
+  console.log
+    [089] All 17 pagination indexes verified valid.
+
+      at PaginationOrderingIndexes0890000000000.up (../../../packages/database/src/migrations/tenant/089_pagination_ordering_indexes.ts:265:15)
+
+108 backfill users.email_hmac: processed=0 updated=0 skipped=0
+108 backfill expediente.document_number_hmac: processed=0 updated=0 skipped=0
+108 backfill subscribers.*_hmac: processed=0 updated=0 skipped=0 failed=0
+  console.log
+    [128] Backfill: 0 solicitud(es) CONVERTED_TO_PO con l├¡neas vivas vuelven a APPROVED.
+
+      at HardenPurchaseRequestLineAwards1280000000000.backfillStrandedConvertedRequests (../../../packages/database/src/migrations/tenant/128_harden_purchase_request_line_awards.ts:263:13)
+
+  console.log
+    [129] Backfill serialÔåölote: 0 activo(s) sin lote; 0 recuperable(s) desde el movimiento de recepci├│n del kardex. El resto queda en NULL (sin movimiento de entrada con lote).
+
+      at AddSerializedAssetLot1290000000000.backfillLotFromReceiptMovements (../../../packages/database/src/migrations/tenant/129_add_serialized_asset_lot.ts:140:13)
+
+  console.log
+    [130] All 2 execution-orders indexes verified valid.
+
+      at ExecutionOrdersListOrdering1300000000000.up (../../../packages/database/src/migrations/tenant/130_execution_orders_list_ordering.ts:163:15)
+
+  console.log
+    [132] All 1 transition indexes verified valid.
+
+      at CreateExecutionOrderStatusTransitions1320000000000.up (../../../packages/database/src/migrations/tenant/132_create_execution_order_status_transitions.ts:170:15)
+
+  console.log
+    [144] Preflight contratos: RESIDENTIAL=0; estrato copiable=0; RESIDENTIAL sin estrato=0; NON_RESIDENTIAL por otra regla=0; total=0.
+
+      at VatServicePoint1440000000000.up (../../../packages/database/src/migrations/tenant/144_vat_service_point.ts:67:13)
+
+  console.log
+    [144] Preflight cat├ílogo por tipo: sin ├¡tems.
+
+      at VatServicePoint1440000000000.up (../../../packages/database/src/migrations/tenant/144_vat_service_point.ts:74:13)
+
+  console.log
+    [144] ├ìtems sin concepto fiscal (requieren clasificaci├│n del operador): 0.
+
+      at VatServicePoint1440000000000.up (../../../packages/database/src/migrations/tenant/144_vat_service_point.ts:159:13)
+
+  console.info
+    [146] backfill consent_records: origen=0 resueltos=0 no_resueltos=0 filas_destino=0
+
+      at PrivacyModule1460000000000.countBackfill (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:68:13)
+
+  console.info
+    [146] backfill consent_records: no_resueltos_revisados=0; las filas fuente se conservaron para reconciliaci├│n
+
+      at PrivacyModule1460000000000.backfillConsentRecords (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:182:13)
+
+  console.info
+    [146] backfill habeas_data_consents: origen no disponible; 0 filas revisadas
+
+      at PrivacyModule1460000000000.backfillSubscriberOrigin (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:194:15)
+
+  console.info
+    [146] backfill arco_requests: origen no disponible; 0 filas revisadas
+
+      at PrivacyModule1460000000000.backfillSubscriberOrigin (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:194:15)
+
+  console.log
+    [170] O1 backfill candidate=1 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+  console.log
+    [170] O1 backfill candidate=2 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+  console.log
+    [170] O1 backfill candidate=3 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+  console.log
+    [170] O1 backfill candidate=4 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+  console.log
+    [172] privacy denuncia backfill inserted=0
+
+      at PrivacyDenunciaOperador1720000000172.up (../../../packages/database/src/migrations/tenant/172_privacy_denuncia_operador.ts:60:13)
+
+  console.log
+    [175] billing price backfill excluded_anonymized=0 updated=0
+
+      at BillingContractPriceBackfill1750000000175.up (../../../packages/database/src/migrations/tenant/175_billing_contract_price_backfill.ts:72:13)
+
+[33m[Nest] 30952  - [39m06/11/2026, 11:19:54 a. m. [33m   WARN[39m [38;5;3m[PiiAesGcmKeyPair] [39m[33mPII_ENCRYPTION_KEY no est├í definida; se usa MFA_ENCRYPTION_KEY como fallback no productivo.[39m
+[33m[Nest] 30952  - [39m06/11/2026, 11:19:54 a. m. [33m   WARN[39m [38;5;3m[SubscribersService] [39m[33mNo se pudo descifrar documentNumber para suscriptor e7ce7350-92f3-4770-99ef-9d7979879d17[39m
+[33m[Nest] 30952  - [39m06/11/2026, 11:19:54 a. m. [33m   WARN[39m [38;5;3m[SubscribersService] [39m[33mNo se pudo descifrar email para suscriptor e7ce7350-92f3-4770-99ef-9d7979879d17[39m
+[33m[Nest] 30952  - [39m06/11/2026, 11:19:54 a. m. [33m   WARN[39m [38;5;3m[SubscribersService] [39m[33mNo se pudo descifrar phone para suscriptor e7ce7350-92f3-4770-99ef-9d7979879d17[39m
+  console.error
+    TYPEORM_QUERY_ERROR operation=SELECT sqlstate=22P02
+
+    [0m [90m  9 |[39m
+     [90m 10 |[39m [36mconst[39m consoleSink[33m:[39m [33mSafeTypeOrmLogSink[39m [33m=[39m {
+    [31m[1m>[22m[39m[90m 11 |[39m   error[33m:[39m (message) [33m=>[39m console[33m.[39merror(message)[33m,[39m
+     [90m    |[39m                               [31m[1m^[22m[39m
+     [90m 12 |[39m   warn[33m:[39m (message) [33m=>[39m console[33m.[39mwarn(message)[33m,[39m
+     [90m 13 |[39m   info[33m:[39m (message) [33m=>[39m console[33m.[39minfo(message)[33m,[39m
+     [90m 14 |[39m }[33m;[39m[0m
+
+      at Object.error (../../../packages/database/src/safe-typeorm.logger.ts:11:31)
+      at SafeTypeOrmLogger.logQueryError (../../../packages/database/src/safe-typeorm.logger.ts:35:15)
+      at PostgresQueryRunner.query (../../../node_modules/.pnpm/typeorm@0.3.31_ioredis@5.10.0_pg@8.20.0/src/driver/postgres/PostgresQueryRunner.ts:309:43)
+      at SelectQueryBuilder.loadRawResults (../../../node_modules/.pnpm/typeorm@0.3.31_ioredis@5.10.0_pg@8.20.0/src/query-builder/SelectQueryBuilder.ts:3818:25)
+      at SelectQueryBuilder.executeEntitiesAndRawResults (../../../node_modules/.pnpm/typeorm@0.3.31_ioredis@5.10.0_pg@8.20.0/src/query-builder/SelectQueryBuilder.ts:3564:26)
+      at SelectQueryBuilder.getRawAndEntities (../../../node_modules/.pnpm/typeorm@0.3.31_ioredis@5.10.0_pg@8.20.0/src/query-builder/SelectQueryBuilder.ts:1617:29)
+      at SelectQueryBuilder.getOne (../../../node_modules/.pnpm/typeorm@0.3.31_ioredis@5.10.0_pg@8.20.0/src/query-builder/SelectQueryBuilder.ts:1644:25)
+      at CommercialCatalogReadAdapter.loadPlanById (modules/commercial/ports/commercial-catalog-read.adapter.ts:105:18)
+      at modules/crm/contracts/contracts.service.ts:1020:16
+      at runInTenantSchema (../../../packages/database/src/data-source.ts:213:20)
+      at Object.<anonymous> (modules/crm/contracts/tests/crm-privacy-marks-in-transaction.postgres.integration.spec.ts:695:7)
+
+PASS src/modules/crm/contracts/tests/crm-privacy-marks-in-transaction.postgres.integration.spec.ts (7.917 s)
+  CRM ┬À marcas de privacidad dentro de la transacci├│n (PostgreSQL real)
+    CA-1 ┬À pool de una sola conexi├│n
+      ÔêÜ CA-1 ┬À la agenda de corte responde sin pedir otra conexi├│n (29 ms)
+      ÔêÜ CA-1 ┬À el listado de contratos responde sin pedir otra conexi├│n (11 ms)
+      ÔêÜ CA-1 ┬À el detalle de contrato responde sin pedir otra conexi├│n (9 ms)
+      ÔêÜ CA-1 ┬À la ficha 360┬░ responde sin pedir otra conexi├│n (24 ms)
+      ÔêÜ CA-1 ┬À el alta de contrato responde sin pedir otra conexi├│n (29 ms)
+      ÔêÜ CA-1 ┬À el cambio de plan responde sin pedir otra conexi├│n (cat├ílogo real) (56 ms)
+      ÔêÜ CA-1 ┬À el punto de servicio con evidencia de estrato responde sin pedir otra conexi├│n (46 ms)
+      ÔêÜ CA-1 ┬À la actualizaci├│n de contrato responde sin pedir otra conexi├│n (14 ms)
+    CA-2 ┬À titular con DATOS_BLOQUEADOS conserva el bloqueo y el enmascarado
+      ÔêÜ CA-2 ┬À la mutaci├│n responde 409 PRIVACY_DATA_BLOCKED (14 ms)
+      ÔêÜ CA-2 ┬À la lectura enmascara el contrato del titular bloqueado (8 ms)
+      ÔêÜ CA-2 ┬À la auditor├¡a de blockedServed registra el acceso servido (9 ms)
+    CA-3 ┬À el fallo de la proyecci├│n revierte la escritura ya hecha
+      ÔêÜ CA-3 ┬À el alta: la proyecci├│n falla despu├®s del save y no queda fila nueva (60 ms)
+      ÔêÜ CA-3 ┬À la mutaci├│n: la proyecci├│n falla despu├®s del save y el contrato no cambia (26 ms)
+      ÔêÜ CA-3 ┬À PLAN_UNAVAILABLE ante 22P02 con la misma conexi├│n y sin otra consulta (83 ms)
+    CA-4 ┬À concurrencia del listado con pool de producci├│n
+      ÔêÜ CA-4 ┬À 20 listados simult├íneos con pool de 10 terminan sin error (54 ms)
+
+Test Suites: 1 passed, 1 total
+Tests:       15 passed, 15 total
+Snapshots:   0 total
+Time:        7.956 s, estimated 11 s
+Ran all test suites within paths "src/modules/crm/contracts/tests/crm-privacy-marks-in-transaction.postgres.integration.spec.ts".
+Force exiting Jest: Have you considered using `--detectOpenHandles` to detect async operations that kept running after all tests finished?
+

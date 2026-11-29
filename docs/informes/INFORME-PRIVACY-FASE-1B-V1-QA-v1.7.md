@@ -97,38 +97,38 @@ Los traces de abajo se conservaron sin capturas ni vídeo. Se redactaron credenc
 
 **`v1.3-legal-text-precondition` — 4 fallos:**
 
-- Ex suscriptor: [trace](../../e2e/test-results/v1.3-legal-text-precondition/portal-privacy-fase-1b-liv-07998-excluida-y-seis-subrecursos-chromium/trace.zip)
-- Prospecto: [trace](../../e2e/test-results/v1.3-legal-text-precondition/portal-privacy-fase-1b-liv-14ee9-expediente-visita-y-%C3%B3rdenes-chromium/trace.zip)
-- Contrato vigente: [trace](../../e2e/test-results/v1.3-legal-text-precondition/portal-privacy-fase-1b-liv-5de69-actual-sin-marca-de-bloqueo-chromium/trace.zip)
-- Traslado tardío: [trace](../../e2e/test-results/v1.3-legal-text-precondition/portal-privacy-fase-1b-liv-cc525-nia-%E2%80%9CTraslado-extempor%C3%A1neo%E2%80%9D-chromium/trace.zip)
+- Ex suscriptor: trace (`e2e/test-results/v1.3-legal-text-precondition/portal-privacy-fase-1b-liv-07998-excluida-y-seis-subrecursos-chromium/trace.zip`, artefacto local no versionado)
+- Prospecto: trace (`e2e/test-results/v1.3-legal-text-precondition/portal-privacy-fase-1b-liv-14ee9-expediente-visita-y-órdenes-chromium/trace.zip`, artefacto local no versionado)
+- Contrato vigente: trace (`e2e/test-results/v1.3-legal-text-precondition/portal-privacy-fase-1b-liv-5de69-actual-sin-marca-de-bloqueo-chromium/trace.zip`, artefacto local no versionado)
+- Traslado tardío: trace (`e2e/test-results/v1.3-legal-text-precondition/portal-privacy-fase-1b-liv-cc525-nia-“Traslado-extemporáneo”-chromium/trace.zip`, artefacto local no versionado)
 
 **`v1.3-final` — 4 fallos:**
 
-- Ex suscriptor: [trace](../../e2e/test-results/v1.3-final/portal-privacy-fase-1b-liv-07998-excluida-y-seis-subrecursos-chromium/trace.zip)
-- Prospecto: [trace](../../e2e/test-results/v1.3-final/portal-privacy-fase-1b-liv-14ee9-expediente-visita-y-%C3%B3rdenes-chromium/trace.zip)
-- Contrato vigente: [trace](../../e2e/test-results/v1.3-final/portal-privacy-fase-1b-liv-5de69-actual-sin-marca-de-bloqueo-chromium/trace.zip)
-- Traslado tardío: [trace](../../e2e/test-results/v1.3-final/portal-privacy-fase-1b-liv-cc525-nia-%E2%80%9CTraslado-extempor%C3%A1neo%E2%80%9D-chromium/trace.zip)
+- Ex suscriptor: trace (`e2e/test-results/v1.3-final/portal-privacy-fase-1b-liv-07998-excluida-y-seis-subrecursos-chromium/trace.zip`, artefacto local no versionado)
+- Prospecto: trace (`e2e/test-results/v1.3-final/portal-privacy-fase-1b-liv-14ee9-expediente-visita-y-órdenes-chromium/trace.zip`, artefacto local no versionado)
+- Contrato vigente: trace (`e2e/test-results/v1.3-final/portal-privacy-fase-1b-liv-5de69-actual-sin-marca-de-bloqueo-chromium/trace.zip`, artefacto local no versionado)
+- Traslado tardío: trace (`e2e/test-results/v1.3-final/portal-privacy-fase-1b-liv-cc525-nia-“Traslado-extemporáneo”-chromium/trace.zip`, artefacto local no versionado)
 
 **`v1.3-rerun-1` — 3 fallos:**
 
-- Ex suscriptor: [trace](../../e2e/test-results/v1.3-rerun-1/portal-privacy-fase-1b-liv-07998-excluida-y-seis-subrecursos-chromium/trace.zip)
-- Prospecto: [trace](../../e2e/test-results/v1.3-rerun-1/portal-privacy-fase-1b-liv-14ee9-expediente-visita-y-%C3%B3rdenes-chromium/trace.zip)
-- Contrato vigente: [trace](../../e2e/test-results/v1.3-rerun-1/portal-privacy-fase-1b-liv-5de69-actual-sin-marca-de-bloqueo-chromium/trace.zip)
+- Ex suscriptor: trace (`e2e/test-results/v1.3-rerun-1/portal-privacy-fase-1b-liv-07998-excluida-y-seis-subrecursos-chromium/trace.zip`, artefacto local no versionado)
+- Prospecto: trace (`e2e/test-results/v1.3-rerun-1/portal-privacy-fase-1b-liv-14ee9-expediente-visita-y-órdenes-chromium/trace.zip`, artefacto local no versionado)
+- Contrato vigente: trace (`e2e/test-results/v1.3-rerun-1/portal-privacy-fase-1b-liv-5de69-actual-sin-marca-de-bloqueo-chromium/trace.zip`, artefacto local no versionado)
 
 **`v1.3-rerun-2` — 3 fallos:**
 
-- Ex suscriptor: [trace](../../e2e/test-results/v1.3-rerun-2/portal-privacy-fase-1b-liv-07998-excluida-y-seis-subrecursos-chromium/trace.zip)
-- Prospecto: [trace](../../e2e/test-results/v1.3-rerun-2/portal-privacy-fase-1b-liv-14ee9-expediente-visita-y-%C3%B3rdenes-chromium/trace.zip)
-- Contrato vigente: [trace](../../e2e/test-results/v1.3-rerun-2/portal-privacy-fase-1b-liv-5de69-actual-sin-marca-de-bloqueo-chromium/trace.zip)
+- Ex suscriptor: trace (`e2e/test-results/v1.3-rerun-2/portal-privacy-fase-1b-liv-07998-excluida-y-seis-subrecursos-chromium/trace.zip`, artefacto local no versionado)
+- Prospecto: trace (`e2e/test-results/v1.3-rerun-2/portal-privacy-fase-1b-liv-14ee9-expediente-visita-y-órdenes-chromium/trace.zip`, artefacto local no versionado)
+- Contrato vigente: trace (`e2e/test-results/v1.3-rerun-2/portal-privacy-fase-1b-liv-5de69-actual-sin-marca-de-bloqueo-chromium/trace.zip`, artefacto local no versionado)
 
 **`v1.3-rerun-3` — 2 fallos:**
 
-- Ex suscriptor: [trace](../../e2e/test-results/v1.3-rerun-3/portal-privacy-fase-1b-liv-07998-excluida-y-seis-subrecursos-chromium/trace.zip)
-- Prospecto: [trace](../../e2e/test-results/v1.3-rerun-3/portal-privacy-fase-1b-liv-14ee9-expediente-visita-y-%C3%B3rdenes-chromium/trace.zip)
+- Ex suscriptor: trace (`e2e/test-results/v1.3-rerun-3/portal-privacy-fase-1b-liv-07998-excluida-y-seis-subrecursos-chromium/trace.zip`, artefacto local no versionado)
+- Prospecto: trace (`e2e/test-results/v1.3-rerun-3/portal-privacy-fase-1b-liv-14ee9-expediente-visita-y-órdenes-chromium/trace.zip`, artefacto local no versionado)
 
 **`v1.3-rerun-4` — 1 fallo:**
 
-- Prospecto: [trace](../../e2e/test-results/v1.3-rerun-4/portal-privacy-fase-1b-liv-14ee9-expediente-visita-y-%C3%B3rdenes-chromium/trace.zip)
+- Prospecto: trace (`e2e/test-results/v1.3-rerun-4/portal-privacy-fase-1b-liv-14ee9-expediente-visita-y-órdenes-chromium/trace.zip`, artefacto local no versionado)
 
 ## Matriz R1–R16 ↔ test
 

@@ -16,7 +16,7 @@
 2. Se trabaja en `main`, sin ramas. **Prohibido el staging parcial** (`git add -p`, `git apply --cached` y hunks editados) y **prohibido `git stash`**. Nada se descarta, revierte ni borra.
 3. Nadie commitea salvo C1. Nadie edita fuera de su encargo mientras corre una ola (regla 7).
 4. Solo `pnpm`. Las pruebas corren sin caché de turbo y con conteo real (`iwana-test-evidence`). Una integración `skipped` no cuenta.
-5. **Conserva** los respaldos de R3-bis (`C:\Users\SLEYB\AppData\Local\Temp\claude\C--appiw\b60f3c31-486c-4691-a929-24e34eee366f\scratchpad\contracts.service.ts.pre-R3bis.bak`) y R3-ter (`C:\Users\SLEYB\AppData\Local\Temp\iwana-r3ter-contracts-service-spec-bcccd7038a0e4e8db5601e7515916ff4.bak`) hasta G6.5.
+5. **Conserva** los respaldos de R3-bis (`%USERPROFILE%\AppData\Local\Temp\claude\C--appiw\b60f3c31-486c-4691-a929-24e34eee366f\scratchpad\contracts.service.ts.pre-R3bis.bak`) y R3-ter (`%USERPROFILE%\AppData\Local\Temp\iwana-r3ter-contracts-service-spec-bcccd7038a0e4e8db5601e7515916ff4.bak`) hasta G6.5.
 6. Ante un hallazgo que cambie alcance o contradiga un ADR: `[BLOQUEO]` y parar.
 
 ---

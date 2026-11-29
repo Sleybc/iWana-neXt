@@ -25,7 +25,7 @@ $env:DB_HOST = '127.0.0.1'
 $env:DB_PORT = '5433'
 $env:DB_NAME = 'dbiw'
 $env:E2E_TENANT_SLUG = 'test-s2-live'
-pnpm --filter @iwana/api exec jest --config jest.integration.config.js subscriber-lifecycle.service.postgres.integration.spec.ts contracts.service.postgres.integration.spec.ts --runInBand --no-cache --json --outputFile=C:/Users/SLEYB/AppData/Local/Temp/iwana-mod05-k1-integration-results.json
+pnpm --filter @iwana/api exec jest --config jest.integration.config.js subscriber-lifecycle.service.postgres.integration.spec.ts contracts.service.postgres.integration.spec.ts --runInBand --no-cache --json --outputFile=%USERPROFILE%/AppData/Local/Temp/iwana-mod05-k1-integration-results.json
 ```
 
 | Suite                            | Aprobadas | Fallidas | Omitidas |
@@ -41,7 +41,7 @@ Test Suites: 2 passed, 2 total
 Tests:       34 passed, 34 total
 ```
 
-Log local: `C:/Users/SLEYB/AppData/Local/Temp/iwana-mod05-k1-integration.log`.
+Log local: `%USERPROFILE%/AppData/Local/Temp/iwana-mod05-k1-integration.log`.
 El JSON de la corrida confirma `success=true`, 0 fallidas y 0 pendientes. Ambos archivos de K1 ya cumplían Prettier al cerrar K1 y permanecieron idénticos durante K2.
 
 ## K2 — Solo formato
@@ -96,8 +96,8 @@ Se comparó cada archivo con una copia inmediatamente anterior a Prettier, inclu
 Copias previas, manifiestos, scripts reproducibles y word diffs locales:
 
 ```text
-C:/Users/SLEYB/AppData/Local/Temp/iwana-k2-portal-91175751e0d64021bbc98a9e64a0ef50/
-C:/Users/SLEYB/AppData/Local/Temp/iwana-k2-backend-X99aB4/
+%USERPROFILE%/AppData/Local/Temp/iwana-k2-portal-91175751e0d64021bbc98a9e64a0ef50/
+%USERPROFILE%/AppData/Local/Temp/iwana-k2-backend-X99aB4/
 ```
 
 Desde la raíz del repo se pueden ejecutar `node <directorio-portal>/verify.cjs`, `node <directorio-backend>/verify.cjs` y `node <directorio-backend>/audit-tokens.cjs`.

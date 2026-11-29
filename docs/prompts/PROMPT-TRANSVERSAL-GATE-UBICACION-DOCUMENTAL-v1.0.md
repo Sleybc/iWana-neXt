@@ -6,7 +6,7 @@
 **Generado por:** AI-EM-ARCH (modo Architect)
 **Archivo destino:** `docs/prompts/PROMPT-TRANSVERSAL-GATE-UBICACION-DOCUMENTAL-v1.0.md`
 **Ejecutor previsto:** AI-PLAT-OPS
-**Plan que lo gobierna:** fase 3 de `C:\Users\SLEYB\.claude\plans\los-prompt-se-dejan-jaunty-blanket.md`
+**Plan que lo gobierna:** fase 3 de `%USERPROFILE%\.claude\plans\los-prompt-se-dejan-jaunty-blanket.md`
 **Entrada obligatoria:** `AGENTS.md` → Documentation Rules (tabla TIPO → carpeta), reescrita el 2026-07-27
 **Skills:** `docs-architect`, `monorepo-architect`
 

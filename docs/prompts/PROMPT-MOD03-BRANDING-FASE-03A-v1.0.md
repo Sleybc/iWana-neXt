@@ -40,7 +40,7 @@
 - PRD: [docs/prds/PRD-MOD03-BRANDING-EMPRESARIAL-v2.0.md](../prds/PRD-MOD03-BRANDING-EMPRESARIAL-v2.0.md)
 - HLD: [docs/hlds/HLD-TRANSVERSAL-MEDIA-ASSETS-v1.0.md](../hlds/HLD-TRANSVERSAL-MEDIA-ASSETS-v1.0.md)
 - ADRs aplicables: [ADR-035](../adrs/ADR-035-Storage-MinIO-StoragePort.md), [ADR-034](../adrs/ADR-034-Bounded-Context-Media-Assets.md)
-- Plan: [docs/plans/PLAN-MOD03-BRANDING-EMPRESARIAL-FASE-03-v1.0.md](../plans/PLAN-MOD03-BRANDING-EMPRESARIAL-FASE-03-v1.0.md)
+- Plan: docs/plans/PLAN-MOD03-BRANDING-EMPRESARIAL-FASE-03-v1.0.md (no existe en el repo)
 - Skills aplicables: `nestjs-expert`, `postgresql`, `database-migration`, `backend-security-coder`, `testing-patterns`.
 
 ## 3. Instrucciones para Sr. Dev Fullstack

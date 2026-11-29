@@ -27,10 +27,10 @@ Tras Fase F las alertas viven encima de los tabs; el tab **Resumen** quedó redu
 
 | Etapa | Rol | Agente | Resultado |
 | --- | --- | --- | --- |
-| Producto | AI-PROD-UX | [PROD-UX](f3af45c0-e5fa-4966-90be-78485148111e) | GO con deuda (P2 mobile · P3 discoverabilidad) |
-| Contrato | AI-DS-OWNER | [DS-OWNER](69298ca9-96eb-4ce3-a6a7-4e75bc46b494) | REUTILIZAR `PortalSidePeek`; omitir eyebrow «Operación» |
-| Implementación | AI-FE-PLATFORM | [FE-PLATFORM](59fff39e-a82c-4eb5-85c1-20cb62247d3f) | Tareas 1–4 · 4 commits |
-| Verificación | AI-SR-QA | [SR-QA](496fcbe9-b740-48c8-980a-d8356e201b99) | **GO** · gate navegador completo |
+| Producto | AI-PROD-UX | PROD-UX (sesión `f3af45c0-e5fa-4966-90be-78485148111e`) | GO con deuda (P2 mobile · P3 discoverabilidad) |
+| Contrato | AI-DS-OWNER | DS-OWNER (sesión `69298ca9-96eb-4ce3-a6a7-4e75bc46b494`) | REUTILIZAR `PortalSidePeek`; omitir eyebrow «Operación» |
+| Implementación | AI-FE-PLATFORM | FE-PLATFORM (sesión `59fff39e-a82c-4eb5-85c1-20cb62247d3f`) | Tareas 1–4 · 4 commits |
+| Verificación | AI-SR-QA | SR-QA (sesión `496fcbe9-b740-48c8-980a-d8356e201b99`) | **GO** · gate navegador completo |
 | Cierre | AI-EM-ARCH | esta sesión | informe v1.4 + push `main` |
 
 **Desempate EM-ARCH:** peek sin eyebrow «Operación» (alinea H12 + DS-OWNER).
@@ -73,7 +73,7 @@ Tras Fase F las alertas viven encima de los tabs; el tab **Resumen** quedó redu
 
 | Sev. | Ítem | Dueño | Estado |
 | --- | --- | --- | --- |
-| P3 | Discoverabilidad post-retiro del tab | PROD-UX → FE | **Cerrado** — `Actividad` usa `variant="secondary"` si `attentionCount > 0` ([PROD-UX](1207b268-7498-466c-aa56-ce000afb3e8a) opción B) |
+| P3 | Discoverabilidad post-retiro del tab | PROD-UX → FE | **Cerrado** — `Actividad` usa `variant="secondary"` si `attentionCount > 0` (PROD-UX (sesión `1207b268-7498-466c-aa56-ce000afb3e8a`) opción B) |
 | P3 | URL `?tab=summary` no se normaliza | FE | **Cerrado** — `needsCommercialUrlCanonicalization` + `router.replace` canónico |
 | — | Mismo patrón de tab Resumen en Inventario | pendiente | Fuera de alcance MOD06 |
 

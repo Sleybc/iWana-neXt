@@ -552,7 +552,7 @@ Se ejecutó una pasada final de cierre sobre la consola de plataforma para elimi
 
 ### Ajuste operativo local validado
 
-- En este workspace existe una vía local compatible basada en la documentación oficial de Playwright para branded browsers: [e2e/playwright.local.config.ts](e2e/playwright.local.config.ts) usa `channel: 'chrome'` sobre Google Chrome instalado en el sistema, en vez de `executablePath` manual o de Chromium descargado por Playwright.
+- En este workspace existe una vía local compatible basada en la documentación oficial de Playwright para branded browsers: [e2e/playwright.local.config.ts](../../e2e/playwright.local.config.ts) usa `channel: 'chrome'` sobre Google Chrome instalado en el sistema, en vez de `executablePath` manual o de Chromium descargado por Playwright.
 - El mismo config local desactiva `video` para evitar dependencia de `ffmpeg`, ya que `Playwright 1.58.2` tampoco soporta descargar `ffmpeg` en Ubuntu 26.04.
 - Con ese ajuste, Playwright supera la fase de instalación/arranque de navegador y el smoke crítico `web/admin-bootstrap.spec.ts` ya pasa completo en esta máquina.
 

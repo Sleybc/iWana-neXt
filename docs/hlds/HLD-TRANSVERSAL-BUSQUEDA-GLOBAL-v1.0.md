@@ -17,8 +17,8 @@
 |-----------|-----------|
 | ADR Typesense | [docs/adrs/ADR-036-Typesense-Busqueda-Global.md](../adrs/ADR-036-Typesense-Busqueda-Global.md) |
 | Stack Tecnologico | [docs/prds/Stack_Tecnologico.md](../prds/Stack_Tecnologico.md) |
-| Spec de diseno | [docs/specs/2026-05-02-busqueda-global-typesense-design.md](../specs/2026-05-02-busqueda-global-typesense-design.md) |
-| Plan de ejecucion | [docs/plans/PLAN-TRANSVERSAL-BUSQUEDA-GLOBAL-TYPESENSE-v1.0.md](../plans/PLAN-TRANSVERSAL-BUSQUEDA-GLOBAL-TYPESENSE-v1.0.md) |
+| Spec de diseno | docs/specs/2026-05-02-busqueda-global-typesense-design.md (no existe en el repo) |
+| Plan de ejecucion | docs/plans/PLAN-TRANSVERSAL-BUSQUEDA-GLOBAL-TYPESENSE-v1.0.md (no existe en el repo) |
 | Prompt de ejecucion | [docs/prompts/PROMPT-TRANSVERSAL-BUSQUEDA-GLOBAL-TYPESENSE-v1.0.md](../prompts/PROMPT-TRANSVERSAL-BUSQUEDA-GLOBAL-TYPESENSE-v1.0.md) |
 
 ---

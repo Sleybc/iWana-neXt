@@ -24,7 +24,7 @@
 | --- | --- | --- | --- |
 | **HLD** | [`HLD-MOD02-DASHBOARD-EMPRESA-v2.0.md`](../hlds/HLD-MOD02-DASHBOARD-EMPRESA-v2.0.md) | v2.0.1 G1 firmado | Sin cambio |
 | **UX spec** | [`2026-08-04-portal-dashboard-recomposicion-ux-spec.md`](../specs/2026-08-04-portal-dashboard-recomposicion-ux-spec.md) | v1.0 + **adenda B1 §A** (este prompt) | Re-sync composición B1 |
-| **DS contrato** | [`2026-08-04-portal-dashboard-recomposicion-ds-contrato.md`](../specs/2026-08-04-portal-dashboard-recomposicion-ds-contrato.md) | **v1.3 — Congelado** (2026-08-11, [DS-OWNER](f16e14a3-6316-485f-a1c1-bb8b9a40f79d)) | `eyebrow` opcional + grupo B1 |
+| **DS contrato** | [`2026-08-04-portal-dashboard-recomposicion-ds-contrato.md`](../specs/2026-08-04-portal-dashboard-recomposicion-ds-contrato.md) | **v1.3 — Congelado** (2026-08-11, DS-OWNER (sesión `f16e14a3-6316-485f-a1c1-bb8b9a40f79d`)) | `eyebrow` opcional + grupo B1 |
 | **Informe recomposición** | [`INFORME-MOD02-DASHBOARD-PORTAL-RECOMPOSICION-v1.0.md`](../informes/INFORME-MOD02-DASHBOARD-PORTAL-RECOMPOSICION-v1.0.md) | v1.0 G6 GO | Actualizar §10 al cerrar |
 | **ADR-075** | capas z | Aprobado | Sin cambio |
 
@@ -106,7 +106,7 @@ Registro: este §2bis · informe vivo §10.
 
 | Dictamen | Acción |
 | --- | --- |
-| **GO condicionado (2026-08-11)** — [SEC-ENG](986c06de-ce31-42a5-a4ea-7bb9cde5a34d) | Controles: list +AUDITOR; export sin AUDITOR; sanitize read; FE minimizado; tests. **A-3 en curso** ([SR-FULL A-3](c88c2f63-bd6d-406f-9cd2-2a5e3c6db47a)). C-13 FE tras A-3. HLD §5.2 actualizado a Sí. |
+| **GO condicionado (2026-08-11)** — SEC-ENG (sesión `986c06de-ce31-42a5-a4ea-7bb9cde5a34d`) | Controles: list +AUDITOR; export sin AUDITOR; sanitize read; FE minimizado; tests. **A-3 en curso** (SR-FULL A-3 (sesión `c88c2f63-bd6d-406f-9cd2-2a5e3c6db47a`)). C-13 FE tras A-3. HLD §5.2 actualizado a Sí. |
 
 ---
 

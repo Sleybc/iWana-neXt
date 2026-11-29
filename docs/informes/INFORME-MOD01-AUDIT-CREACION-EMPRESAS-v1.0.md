@@ -26,9 +26,9 @@ Se auditó el flujo end-to-end de **creación de empresas** desde la consola de 
 
 | Capa | Artefactos revisados |
 |---|---|
-| Frontend `apps/web` | [tenants/page.tsx](apps/web/src/app/(protected)/tenants/page.tsx), [tenants/new/page.tsx](apps/web/src/app/(protected)/tenants/new/page.tsx), [TenantCreateForm.tsx](apps/web/src/components/tenants/TenantCreateForm.tsx), [TenantCreateSummary.tsx](apps/web/src/components/tenants/TenantCreateSummary.tsx), [TenantSettingsForm.tsx](apps/web/src/components/tenants/TenantSettingsForm.tsx), [CredentialsModal.tsx](apps/web/src/components/tenants/CredentialsModal.tsx), [api-client.ts](apps/web/src/lib/api-client.ts) |
-| Backend `apps/api` | [tenant.controller.ts](apps/api/src/modules/tenant/tenant.controller.ts), [tenant.service.ts](apps/api/src/modules/tenant/tenant.service.ts), [tenant-provisioning.service.ts](apps/api/src/modules/tenant/tenant-provisioning.service.ts), [tenant.dto.ts](apps/api/src/modules/tenant/dto/tenant.dto.ts) |
-| Worker | [tenant-provisioning.processor.ts](apps/worker/src/processors/tenant-provisioning.processor.ts) |
+| Frontend `apps/web` | [tenants/page.tsx](apps/web/src/app/(protected)/tenants/page.tsx), [tenants/new/page.tsx](apps/web/src/app/(protected)/tenants/new/page.tsx), [TenantCreateForm.tsx](../../apps/web/src/components/tenants/TenantCreateForm.tsx), [TenantCreateSummary.tsx](../../apps/web/src/components/tenants/TenantCreateSummary.tsx), [TenantSettingsForm.tsx](../../apps/web/src/components/tenants/TenantSettingsForm.tsx), [CredentialsModal.tsx](../../apps/web/src/components/tenants/CredentialsModal.tsx), [api-client.ts](../../apps/web/src/lib/api-client.ts) |
+| Backend `apps/api` | [tenant.controller.ts](../../apps/api/src/modules/tenant/tenant.controller.ts), [tenant.service.ts](../../apps/api/src/modules/tenant/tenant.service.ts), [tenant-provisioning.service.ts](../../apps/api/src/modules/tenant/tenant-provisioning.service.ts), [tenant.dto.ts](../../apps/api/src/modules/tenant/dto/tenant.dto.ts) |
+| Worker | [tenant-provisioning.processor.ts](../../apps/worker/src/processors/tenant-provisioning.processor.ts) |
 
 Fuera de alcance: dashboard empresarial (`/me/*`), MOD03 cobertura comercial, planes y productos adicionales (revisados solo para detectar acoplamiento indebido con el flujo de creación).
 
@@ -69,13 +69,13 @@ sequenceDiagram
 ### 4.1 Deuda crítica (bloquea merge / cierre de módulo)
 
 #### DC-01 — Idempotency-Key mal generada en regeneración de credenciales
-**Archivo:** [TenantCreateForm.tsx](apps/web/src/components/tenants/TenantCreateForm.tsx#L437)
+**Archivo:** [TenantCreateForm.tsx](../../apps/web/src/components/tenants/TenantCreateForm.tsx#L437)
 
 ```ts
 const creds = await tenantApi.regenerateCredentials(createdTenant.id, crypto.randomUUID());
 ```
 
-Cada clic genera una `Idempotency-Key` nueva. El backend ([tenant.controller.ts](apps/api/src/modules/tenant/tenant.controller.ts#L674-L703)) valida solo presencia, pero el contrato declara explícitamente que reintentos deben producir el mismo password. Si un SYSTEM_ADMIN hace doble clic o pierde la red, **se generan passwords distintos sin trazabilidad**, ambos válidos hasta expiración → riesgo operativo y de auditoría.
+Cada clic genera una `Idempotency-Key` nueva. El backend ([tenant.controller.ts](../../apps/api/src/modules/tenant/tenant.controller.ts#L674-L703)) valida solo presencia, pero el contrato declara explícitamente que reintentos deben producir el mismo password. Si un SYSTEM_ADMIN hace doble clic o pierde la red, **se generan passwords distintos sin trazabilidad**, ambos válidos hasta expiración → riesgo operativo y de auditoría.
 
 **Severidad:** Crítica (rompe contrato de seguridad declarado en el endpoint).
 
@@ -84,7 +84,7 @@ Cada clic genera una `Idempotency-Key` nueva. El backend ([tenant.controller.ts]
 ### 4.2 Deuda alta
 
 #### DA-01 — `CreateTenantDto.settings` sin validación profunda en boundary
-**Archivo:** [tenant.dto.ts](apps/api/src/modules/tenant/dto/tenant.dto.ts#L52-L57)
+**Archivo:** [tenant.dto.ts](../../apps/api/src/modules/tenant/dto/tenant.dto.ts#L52-L57)
 
 ```ts
 @IsOptional()
@@ -96,14 +96,14 @@ settings?: Record<string, unknown>;
 **Severidad:** Alta (riesgo de polución de JSON, exposición a inyección de flags futuros).
 
 #### DA-02 — Race condition en `refreshAccessToken()` para llamadas paralelas
-**Archivo:** [api-client.ts](apps/web/src/lib/api-client.ts#L122-L135)
+**Archivo:** [api-client.ts](../../apps/web/src/lib/api-client.ts#L122-L135)
 
 No hay singleton de refresh en vuelo. En la página `/tenants` se disparan llamadas paralelas (`list`, `me`, `dashboard summary`); si dos retornan 401 simultáneo, ambas invocan `/auth/refresh`, generando rotación doble de refresh token y posible logout espurio según política RS256 del ADR-019.
 
 **Severidad:** Alta (impacta UX y trazabilidad de sesiones).
 
 #### DA-03 — Validación de formulario reentrante y stale (UX rota en submit)
-**Archivo:** [TenantCreateForm.tsx](apps/web/src/components/tenants/TenantCreateForm.tsx#L221-L259)
+**Archivo:** [TenantCreateForm.tsx](../../apps/web/src/components/tenants/TenantCreateForm.tsx#L221-L259)
 
 `handleFormSubmit` hace `await trigger()` y luego lee `errors[field]` síncronamente. `errors` es estado de React y **no se actualiza inmediatamente tras `trigger()`**, por lo que el `Set` de `validationErrors` puede quedar vacío en el primer submit con errores. Para forzarlo el efecto reasigna `activeSection` con `setTimeout(...,0)`. Esto:
 
@@ -114,7 +114,7 @@ No hay singleton de refresh en vuelo. En la página `/tenants` se disparan llama
 **Severidad:** Alta (falla intermitente de UX en formulario crítico de plataforma).
 
 #### DA-04 — Polling sin cancelación ni backoff
-**Archivo:** [TenantCreateForm.tsx](apps/web/src/components/tenants/TenantCreateForm.tsx#L408-L427)
+**Archivo:** [TenantCreateForm.tsx](../../apps/web/src/components/tenants/TenantCreateForm.tsx#L408-L427)
 
 `pollProvisioning` usa `while (attempts < 20)` con `setTimeout` sin `AbortController` ni cleanup en unmount. Si el usuario navega antes de que termine, la promesa sigue corriendo y mutando estado → warning de React + leak. Tampoco hace backoff: 20×3s fijos. Si el provisioning toma 65s (no anómalo en cold start), termina con mensaje "está tomando más tiempo del esperado" aunque el job haya finalizado correctamente.
 
@@ -134,12 +134,12 @@ Las constantes `TIMEZONE_OPTIONS`, `CURRENCY_OPTIONS`, `LANGUAGE_OPTIONS`, `COUN
 - `economicSector`: regex CIIU no se valida en frontend (solo `max(10)`); el backend tampoco lo restringe. El placeholder "6110" sugiere formato pero no se exige.
 
 #### DM-03 — Constante `DEFAULT_TENANT_SETTINGS` duplicada con defaults inline
-**Archivo:** [tenant.service.ts](apps/api/src/modules/tenant/tenant.service.ts#L55-L64)
+**Archivo:** [tenant.service.ts](../../apps/api/src/modules/tenant/tenant.service.ts#L55-L64)
 
 `DEFAULT_TENANT_SETTINGS` se define una vez pero los defaults también están escritos a mano dentro de `create()` (`timezone: 'America/Bogota', currency: 'COP'` líneas 117-119). Drift latente.
 
 #### DM-04 — `tenantApi.create` no envuelve la respuesta de provisioning
-**Archivo:** [api-client.ts](apps/web/src/lib/api-client.ts#L422-L426)
+**Archivo:** [api-client.ts](../../apps/web/src/lib/api-client.ts#L422-L426)
 
 El cliente desempaqueta `body.data` global, pero no sabe que el tenant recién creado siempre viene en `PROVISIONING`. El componente lo descubre por su cuenta y arranca polling ad-hoc. Sería preferible exponer `tenantApi.createAndWaitForProvisioning(payload, { signal, timeoutMs, onTick })` en la lib y dejar el componente sin lógica de control de tiempo.
 
@@ -147,12 +147,12 @@ El cliente desempaqueta `body.data` global, pero no sabe que el tenant recién c
 UI muestra "0 = sin límite", pero la entidad y el DTO usan `@Min(0)` sin diferenciar. Si en el futuro se agrega un plan que prohíba creación, `0` quedará ambiguo. Sugerencia: usar `null` para "sin límite" y reservar `0` para "bloqueado".
 
 #### DM-06 — `findAll` sin filtros operativos
-**Archivo:** [tenant.controller.ts](apps/api/src/modules/tenant/tenant.controller.ts#L516-L528)
+**Archivo:** [tenant.controller.ts](../../apps/api/src/modules/tenant/tenant.controller.ts#L516-L528)
 
 Solo soporta `limit/offset`. La tabla en `/tenants` ya pide acciones por `status` (suspender, reactivar, retry). No hay filtro `?status=PROVISIONING_FAILED` ni `?search=slug`. Para bases con cientos de tenants será imposible operar.
 
 #### DM-07 — `delete()` ejecuta `DROP SCHEMA CASCADE` sin soft-delete previo
-**Archivo:** [tenant.service.ts](apps/api/src/modules/tenant/tenant.service.ts#L1513-L1535)
+**Archivo:** [tenant.service.ts](../../apps/api/src/modules/tenant/tenant.service.ts#L1513-L1535)
 
 A pesar de validar `isValidSchemaName`, no existe un estado intermedio `DELETED` ni periodo de retención. Cualquier error de UI o doble clic borra datos productivos. Para Colombia (Habeas Data + retención DIAN) el borrado debe ser **lógico primero, físico tras ventana**. Este endpoint no debería estar disponible en MVP sin ventana de gracia (mínimo 7 días).
 
@@ -260,13 +260,13 @@ Estos riesgos se documentan aquí pero no se incorporan al sprint correctivo sal
 
 ## 8. Referencias
 
-- [PRD Sistema](docs/prds/PRD_Sistema_ISP_Colombia_v2_2.md)
-- [HLD MOD01](docs/hlds/) — `HLD-MOD01-ARQUITECTURA-v1.0` Sección 1 (@iwana/tenant)
-- [ADR-017 Provisioning Schema BullMQ](docs/adrs/ADR-017-Provisioning-Schema-BullMQ.md)
-- [ADR-018 Ciclo de Vida Tenant](docs/adrs/ADR-018-Ciclo-Vida-Tenant.md)
-- [ADR-019 JWT RS256 Refresh Rotation](docs/adrs/ADR-019-JWT-RS256-Refresh-Rotation.md)
-- [ADR-020 Seed Inicial Credenciales Temporales](docs/adrs/ADR-020-Seed-Inicial-Credenciales-Temporales.md)
-- [Stack Tecnológico](docs/prds/Stack_Tecnologico.md)
+- PRD Sistema (`PRD_Sistema_ISP_Colombia_v2_2.md` no está en el repo; vigente: [v2.4](../prds/PRD_Sistema_ISP_Colombia_v2_4.md))
+- [HLD MOD01](../hlds/) — `HLD-MOD01-ARQUITECTURA-v1.0` Sección 1 (@iwana/tenant)
+- [ADR-017 Provisioning Schema BullMQ](../adrs/ADR-017-Provisioning-Schema-BullMQ.md)
+- [ADR-018 Ciclo de Vida Tenant](../adrs/ADR-018-Ciclo-Vida-Tenant.md)
+- [ADR-019 JWT RS256 Refresh Rotation](../adrs/ADR-019-JWT-RS256-Refresh-Rotation.md)
+- [ADR-020 Seed Inicial Credenciales Temporales](../adrs/ADR-020-Seed-Inicial-Credenciales-Temporales.md)
+- [Stack Tecnológico](../prds/Stack_Tecnologico.md)
 
 ---
 
@@ -280,12 +280,12 @@ Se ejecutó el sprint correctivo aprobado para cerrar los hallazgos bloqueantes 
 
 | Hallazgo | Estado | Evidencia |
 |---|---|---|
-| DC-01 — Idempotency-Key inestable | Cerrado | `TenantCreateForm` usa estado estable por tenant mediante `getTenantCredentialIdempotencyKey`; prueba unitaria en [tenant-idempotency.spec.ts](apps/web/src/lib/tenant-idempotency.spec.ts). |
+| DC-01 — Idempotency-Key inestable | Cerrado | `TenantCreateForm` usa estado estable por tenant mediante `getTenantCredentialIdempotencyKey`; prueba unitaria en [tenant-idempotency.spec.ts](../../apps/web/src/lib/tenant-idempotency.spec.ts). |
 | DA-01 — `settings` sin validación profunda | Cerrado | `CreateTenantDto.settings` ahora usa `@ValidateNested()` + `@Type(() => CreateTenantSettingsDto)` y `TenantService.create()` normaliza contra `DEFAULT_TENANT_SETTINGS`. |
-| DA-02 — refresh token race condition | Cerrado | `api-client` reutiliza una promesa única de refresh en vuelo; prueba en [api-client.spec.ts](apps/web/src/lib/api-client.spec.ts). |
+| DA-02 — refresh token race condition | Cerrado | `api-client` reutiliza una promesa única de refresh en vuelo; prueba en [api-client.spec.ts](../../apps/web/src/lib/api-client.spec.ts). |
 | DA-03 — validación stale del formulario | Cerrado | `TenantCreateForm` usa `handleSubmit(onSubmit, onInvalid)` y elimina `trigger()` + lectura stale de `errors`. |
 | DA-04 — polling sin cancelación/backoff | Cerrado | `tenantApi.waitForProvisioning()` centraliza polling con backoff y `AbortSignal`; el componente cancela en unmount. |
-| DM-01 — duplicación de opciones/validadores | Cerrado | Opciones y validadores movidos a [tenant-form-options.ts](apps/web/src/lib/tenant-form-options.ts) y [tenant-form-validation.ts](apps/web/src/lib/tenant-form-validation.ts). |
+| DM-01 — duplicación de opciones/validadores | Cerrado | Opciones y validadores movidos a [tenant-form-options.ts](../../apps/web/src/lib/tenant-form-options.ts) y [tenant-form-validation.ts](../../apps/web/src/lib/tenant-form-validation.ts). |
 | DM-02 — validadores inconsistentes | Cerrado parcial | `phone` unificado a 50 caracteres y CIIU validado en frontend; backend mantiene `MaxLength(10)` para `economicSector` y debe endurecer regex si CTO lo exige. |
 | DM-03 — defaults duplicados | Cerrado | `TenantService.create()` usa `DEFAULT_TENANT_SETTINGS` para timezone, currency, language, country y features. |
 | DM-04 — polling acoplado al componente | Cerrado | Nueva API cliente `tenantApi.waitForProvisioning()`. |
@@ -296,7 +296,7 @@ Se ejecutó el sprint correctivo aprobado para cerrar los hallazgos bloqueantes 
 
 - Frontend `apps/web`: idempotencia de credenciales, polling cancelable, refresh singleton, validadores compartidos, opciones compartidas, mejoras de primitives UI (`Alert`, `Tabs`, `DropdownMenu`, `CheckboxCard`, `FormPanel`, `FormFieldset`) y formularios migrados a componentes del sistema.
 - Backend `apps/api`: DTO de creación endurecido, defaults consistentes, filtros operativos de listado, OpenAPI actualizada, soft-delete lógico de tenants y auditoría de eliminación.
-- Base de datos `packages/database`: `Tenant.deletedAt`, `phone VARCHAR(50)` y migración pública reversible [006_soft_delete_tenants_and_phone_length.ts](packages/database/src/migrations/public/006_soft_delete_tenants_and_phone_length.ts).
+- Base de datos `packages/database`: `Tenant.deletedAt`, `phone VARCHAR(50)` y migración pública reversible [006_soft_delete_tenants_and_phone_length.ts](../../packages/database/src/migrations/public/006_soft_delete_tenants_and_phone_length.ts).
 - Tests: unitarios focalizados para `TenantService`, `TenantController`, `api-client` e idempotencia de credenciales.
 
 ### 9.3 Evidencia de verificación
@@ -343,7 +343,7 @@ El flujo queda **apto para cierre técnico de hallazgos críticos y altos** del 
 
 **Modo activo:** Mixto (Architect + Sr. Developer Fullstack)
 
-Se ejecutó el cierre de los tres pendientes residuales mediante [ADR-033](../adrs/ADR-033-Ciclo-Vida-Tenant-Purga-Diferida-Limites-Nullable.md) y [PLAN-MOD01-CIERRE-PENDIENTES-CTO-v1.0](../plans/PLAN-MOD01-CIERRE-PENDIENTES-CTO-v1.0.md).
+Se ejecutó el cierre de los tres pendientes residuales mediante [ADR-033](../adrs/ADR-033-Ciclo-Vida-Tenant-Purga-Diferida-Limites-Nullable.md) y PLAN-MOD01-CIERRE-PENDIENTES-CTO-v1.0 (no existe en el repo).
 
 ### 10.1 Fases ejecutadas
 
@@ -356,7 +356,7 @@ Se ejecutó el cierre de los tres pendientes residuales mediante [ADR-033](../ad
 ### 10.2 Nuevos artefactos
 
 - [ADR-033-Ciclo-Vida-Tenant-Purga-Diferida-Limites-Nullable.md](../adrs/ADR-033-Ciclo-Vida-Tenant-Purga-Diferida-Limites-Nullable.md)
-- [PLAN-MOD01-CIERRE-PENDIENTES-CTO-v1.0.md](../plans/PLAN-MOD01-CIERRE-PENDIENTES-CTO-v1.0.md)
+- PLAN-MOD01-CIERRE-PENDIENTES-CTO-v1.0.md (no existe en el repo)
 - [007_tenant_lifecycle_purge_and_nullable_limits.ts](../../packages/database/src/migrations/public/007_tenant_lifecycle_purge_and_nullable_limits.ts)
 - [tenant-schema-purge.processor.ts](../../apps/worker/src/processors/tenant-schema-purge.processor.ts)
 - [tenant-provisioning.processor.ts](../../apps/worker/src/processors/tenant-provisioning.processor.ts)

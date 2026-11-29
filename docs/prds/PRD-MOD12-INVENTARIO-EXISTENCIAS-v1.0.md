@@ -45,7 +45,7 @@ La brecha no es de modelo sino de **consulta y operación**: el tenant no tiene 
 | **Fase 1 — Kardex, ajustes y vista Existencias** | `GET /inventory/movements` (+ detalle), `POST /inventory/adjustments`, pestaña Existencias con subvistas Por producto / Por bodega / Kardex, drawer de detalle por ítem, diálogo de ajuste; pestaña Bodegas reducida a gestión de bodegas | **Cerrada** — G7 GO (`1e0e1368` + `609861ef`); ver cierre G7 F1 |
 | **Fase 2 — Reorden y valor básico** | Ítems bajo `reorderPoint` → generación de solicitud de compra prellenada (conexión con purchasing existente); indicadores básicos de valor de inventario | **Cerrada** — G7 GO confirmado CTO 2026-07-18 (`33cd6ecd`) |
 | **Fase 3A — Conteo físico / inventario cíclico** | Documento de conteo (congelar esperado, contar, ver diferencias → cierre que reconcilia el saldo contra lo contado vía ledger). Aditivo, no toca rutas existentes. Ver [ADR-054](../adrs/ADR-054-Conteo-Fisico-Inventario-Ciclico.md) y [spec 3A](../specs/2026-07-18-mod12-existencias-conteo-fisico-fase03A-design.md) | **Cerrada** — G7 GO (`1de09b62`); ADR-054 aprobado CTO |
-| **Fase 3B — Reservas efectivas** | Activar `quantityReserved` en el ciclo de salidas; migrar validaciones de disponible (`onHand → onHand − reserved`) en despacho/transferencia y el guardado anti-negativo. Ver [ADR-055](adrs/ADR-055-Reservas-Efectivas-Disponible-Comprometido.md) y [spec 3B](../specs/2026-07-18-mod12-existencias-reservas-fase03B-design.md) | **Cerrada** — G7 GO confirmado CTO 2026-07-20 (`d5f72cd1`, `635c2a4d`) |
+| **Fase 3B — Reservas efectivas** | Activar `quantityReserved` en el ciclo de salidas; migrar validaciones de disponible (`onHand → onHand − reserved`) en despacho/transferencia y el guardado anti-negativo. Ver [ADR-055](../adrs/ADR-055-Reservas-Efectivas-Disponible-Comprometido.md) y [spec 3B](../specs/2026-07-18-mod12-existencias-reservas-fase03B-design.md) | **Cerrada** — G7 GO confirmado CTO 2026-07-20 (`d5f72cd1`, `635c2a4d`) |
 | **Fase 4 — Costeo y valoración** | Costo promedio móvil (actualizar `lastPurchaseCost` y costo promedio en recepción, costear salidas), valoración de inventario y reportes | **Cerrada** — G7 GO confirmado CTO 2026-07-20 (mig 080) |
 
 **Split de Fase 3 (decisión CTO 2026-07-18):** la verificación de factibilidad mostró asimetría de riesgo — conteos aditivo/limpio vs. reservas que modifican el guardado anti-negativo del despacho (riesgo de sobre-venta). Se dividió en 3A (conteos, esta definición) y 3B (reservas, gate propio con ADR propio).
@@ -156,7 +156,7 @@ interface ReplenishmentSuggestionRecord {
 }
 ```
 
-### Fase 3A (contrato congelado 2026-07-18; detalle en [ADR-054](adrs/ADR-054-Conteo-Fisico-Inventario-Ciclico.md) y [spec 3A](../specs/2026-07-18-mod12-existencias-conteo-fisico-fase03A-design.md))
+### Fase 3A (contrato congelado 2026-07-18; detalle en [ADR-054](../adrs/ADR-054-Conteo-Fisico-Inventario-Ciclico.md) y [spec 3A](../specs/2026-07-18-mod12-existencias-conteo-fisico-fase03A-design.md))
 
 Documento de conteo (`stock_counts` + `stock_count_lines`, migración tenant 071). El cierre reconcilia el saldo contra lo contado (`delta = countedQty − onHand vivo`) emitiendo un `StockMovement` `origin=ADJUSTMENT` / `originContext='inventory.cycle-count'` / `reason=CYCLE_COUNT`.
 
@@ -169,7 +169,7 @@ Documento de conteo (`stock_counts` + `stock_count_lines`, migración tenant 071
 | `POST /inventory/counts/:id/close` | **ADMIN** | Cerrar y aplicar ajuste (idempotente) |
 | `POST /inventory/counts/:id/cancel` | ADMIN, NOC, SUPPORT | Cancelar sin efecto |
 
-### Fase 3B (contrato congelado 2026-07-18; detalle en [ADR-055](adrs/ADR-055-Reservas-Efectivas-Disponible-Comprometido.md) y [spec 3B](../specs/2026-07-18-mod12-existencias-reservas-fase03B-design.md))
+### Fase 3B (contrato congelado 2026-07-18; detalle en [ADR-055](../adrs/ADR-055-Reservas-Efectivas-Disponible-Comprometido.md) y [spec 3B](../specs/2026-07-18-mod12-existencias-reservas-fase03B-design.md))
 
 **Sin endpoints nuevos.** La fase cambia el *comportamiento* de rutas existentes al activar `quantity_reserved`. Invariante central: `0 ≤ reserved ≤ onHand`, con `disponible = onHand − reserved`, verificado en el único punto de mutación de saldos (`StockBalanceService.applyDeltaWithManager`, extendido con `reservedDelta`).
 

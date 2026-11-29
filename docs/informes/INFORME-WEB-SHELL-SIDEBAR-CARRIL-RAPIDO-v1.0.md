@@ -187,5 +187,5 @@ Sin `[BLOQUEO]`. Sin `[CONSULTA]` nueva: deuda residual (medición px + visual a
 | Re-verificación Jest | web 7/7 + portal 4/4 PASS |
 | G5 T1 | GO (clases + audit-ui + typecheck FE) |
 | G6 | **GO condicional** — `h-11`/`min-h-11` = 44 px contractuales a root 16 px; browser/capturas = deuda no bloqueante |
-| Tracks | [DS-OWNER](681c3375-1089-4b18-8a0f-b464591909e4) · [FE-PLATFORM](ac4b76cf-f94a-4240-ad1d-57b30c58a6e9) · [SR-QA](991d6c87-0806-4554-8652-60eba259708c) |
+| Tracks | DS-OWNER (sesión `681c3375-1089-4b18-8a0f-b464591909e4`) · FE-PLATFORM (sesión `ac4b76cf-f94a-4240-ad1d-57b30c58a6e9`) · SR-QA (sesión `991d6c87-0806-4554-8652-60eba259708c`) |
 | ADR / CTO | No requeridos |

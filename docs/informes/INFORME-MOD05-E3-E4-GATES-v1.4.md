@@ -34,7 +34,7 @@ Resultado: exit 0; `Test Suites: 4 skipped, 376 passed, 376 of 380 total`; `Test
 Se obtuvo un mapa nuevo con Jest, `--runInBand` y `--no-cache`, usando el alcance y reporteros de GATES v1.3:
 
 ```powershell
-$coverageDirectory = 'C:\Users\SLEYB\AppData\Local\Temp\mod05-e3-h6-coverage-9b8164deed8447f5b7379841dc449f9f'
+$coverageDirectory = '%USERPROFILE%\AppData\Local\Temp\mod05-e3-h6-coverage-9b8164deed8447f5b7379841dc449f9f'
 pnpm --filter @iwana/api exec jest --coverage --runInBand --no-cache --coverageDirectory="$coverageDirectory" --coverageReporters=text-summary --coverageReporters=json-summary
 ```
 
@@ -58,7 +58,7 @@ Se conserva el método de GATES v1.3: líneas añadidas por `git diff --unified=
 Comando de cobertura H5 ejecutado en este delta:
 
 ```powershell
-$coverageDirectory = 'C:\Users\SLEYB\AppData\Local\Temp\mod05-e3-h6-retry-lines-1cb6da77221f4b198f6ae0477819ef77'
+$coverageDirectory = '%USERPROFILE%\AppData\Local\Temp\mod05-e3-h6-retry-lines-1cb6da77221f4b198f6ae0477819ef77'
 pnpm --filter @iwana/api exec jest --runInBand --no-cache --coverage --runTestsByPath src/modules/crm/expedientes/tests/expediente.service.spec.ts --testNamePattern='audita sin evento ni reintento|audita el evento sin reintento' --coverageDirectory="$coverageDirectory" --coverageReporters=json --collectCoverageFrom='modules/crm/expedientes/expediente.service.ts' --coverageThreshold='{"global":{"statements":0,"branches":0,"functions":0,"lines":0}}'
 ```
 

@@ -5,7 +5,7 @@
 **Estado:** ✅ **G5 GO** — pasa a G6  
 **Modo activo:** Architect (review de segunda capa)  
 **Auditor:** AI-EM-ARCH (aprobador ≠ productor)  
-**Entrega:** [backend](77ff51b4-aa6b-4952-89b2-27321889a6ea) + [portal](4eb898b6-94a4-49da-aa15-87eda6447b94)  
+**Entrega:** backend (sesión `77ff51b4-aa6b-4952-89b2-27321889a6ea`) + portal (sesión `4eb898b6-94a4-49da-aa15-87eda6447b94`)  
 **ADR:** ADR-059 (Aprobado CTO) · Spec D-F4 · Prompt F4 EJECUTABLE
 
 ---

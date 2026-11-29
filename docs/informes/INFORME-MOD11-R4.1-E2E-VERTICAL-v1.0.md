@@ -107,14 +107,14 @@ Regresión declarada por AI-SR-FULL: test de regresión 9/9, suite wfm 162 passe
 
 | Artefacto | Ruta |
 | --- | --- |
-| Salida run6 (oficial, listado `ok 1..26` + sumario) | `C:\Users\SLEYB\AppData\Local\Temp\opencode\provision-run6.txt` |
-| Salida run5 (diagnóstico, listado `ok 1..26` + sumario) | `C:\Users\SLEYB\AppData\Local\Temp\opencode\provision-run5.txt` |
-| Log API run6 | `C:\Users\SLEYB\AppData\Local\Temp\opencode\api-e2e-r44.log` |
-| Log API run5 | `C:\Users\SLEYB\AppData\Local\Temp\opencode\api-e2e-r43.log` |
-| Salida run4 (pre-fix, defecto 8b) | `C:\Users\SLEYB\AppData\Local\Temp\opencode\provision-run4.txt` (x26, x52; sumario `1 failed · 25 passed`) |
-| Log API run4 (stacks 23505) | `C:\Users\SLEYB\AppData\Local\Temp\opencode\api-e2e-r42.log` (L638-642, L735-739) |
-| Salida run3 (pre-fix, flaky 8a / did-not-run 8b) | `C:\Users\SLEYB\AppData\Local\Temp\opencode\provision-run3.txt` |
-| Traza 1f run3 (422 HTML) | `C:\Users\SLEYB\AppData\Local\Temp\opencode\trace1f\resources\9fe6...html` |
+| Salida run6 (oficial, listado `ok 1..26` + sumario) | `%USERPROFILE%\AppData\Local\Temp\opencode\provision-run6.txt` |
+| Salida run5 (diagnóstico, listado `ok 1..26` + sumario) | `%USERPROFILE%\AppData\Local\Temp\opencode\provision-run5.txt` |
+| Log API run6 | `%USERPROFILE%\AppData\Local\Temp\opencode\api-e2e-r44.log` |
+| Log API run5 | `%USERPROFILE%\AppData\Local\Temp\opencode\api-e2e-r43.log` |
+| Salida run4 (pre-fix, defecto 8b) | `%USERPROFILE%\AppData\Local\Temp\opencode\provision-run4.txt` (x26, x52; sumario `1 failed · 25 passed`) |
+| Log API run4 (stacks 23505) | `%USERPROFILE%\AppData\Local\Temp\opencode\api-e2e-r42.log` (L638-642, L735-739) |
+| Salida run3 (pre-fix, flaky 8a / did-not-run 8b) | `%USERPROFILE%\AppData\Local\Temp\opencode\provision-run3.txt` |
+| Traza 1f run3 (422 HTML) | `%USERPROFILE%\AppData\Local\Temp\opencode\trace1f\resources\9fe6...html` |
 | DB E2E (volumen `iwana_postgres_data_e2e`) | Reciclado por el `down -v` inicial de run6 (política de corrida limpia); la evidencia final se conserva en los artefactos de salida/log anteriores |
 | Fix backend 8b (working tree, sin commit) | `apps/api/src/modules/wfm/services/work-orders.service.ts` (advisory lock + savepoint) |
 

@@ -399,10 +399,10 @@ Si durante la implementacion el equipo detecta que la agenda central necesita da
 
 ## 19. Referencias
 
-1. [docs/hlds/HLD-MOD09-PROGRAMACION-WFM-v1.0.md](/home/sley/Documentos/appiw/docs/hlds/HLD-MOD09-PROGRAMACION-WFM-v1.0.md)
-2. [docs/specs/SPEC-WFM-PENDING-VISITS-ACTO-OPERATIVO-v1.0.md](/home/sley/Documentos/appiw/docs/specs/SPEC-WFM-PENDING-VISITS-ACTO-OPERATIVO-v1.0.md)
-3. [docs/specs/SPEC-WFM-PENDING-VISITS-DESPACHO-VISUAL-v1.0.md](/home/sley/Documentos/appiw/docs/specs/SPEC-WFM-PENDING-VISITS-DESPACHO-VISUAL-v1.0.md)
-4. [docs/specs/SPEC-WFM-PENDING-VISITS-AGENDA-MANUAL-v1.0.md](/home/sley/Documentos/appiw/docs/specs/SPEC-WFM-PENDING-VISITS-AGENDA-MANUAL-v1.0.md)
-5. [apps/portal/src/components/scheduling/PendingVisitRequestsView.tsx](/home/sley/Documentos/appiw/apps/portal/src/components/scheduling/PendingVisitRequestsView.tsx)
-6. [apps/portal/src/components/scheduling/WeeklyTechnicianMatrix.tsx](/home/sley/Documentos/appiw/apps/portal/src/components/scheduling/WeeklyTechnicianMatrix.tsx)
-7. [apps/portal/src/components/scheduling/VisitRequestRecommendationPanel.tsx](/home/sley/Documentos/appiw/apps/portal/src/components/scheduling/VisitRequestRecommendationPanel.tsx)
+1. [docs/hlds/HLD-MOD09-PROGRAMACION-WFM-v1.0.md](../hlds/HLD-MOD09-PROGRAMACION-WFM-v1.0.md)
+2. [docs/specs/SPEC-WFM-PENDING-VISITS-ACTO-OPERATIVO-v1.0.md](./SPEC-WFM-PENDING-VISITS-ACTO-OPERATIVO-v1.0.md)
+3. [docs/specs/SPEC-WFM-PENDING-VISITS-DESPACHO-VISUAL-v1.0.md](./SPEC-WFM-PENDING-VISITS-DESPACHO-VISUAL-v1.0.md)
+4. [docs/specs/SPEC-WFM-PENDING-VISITS-AGENDA-MANUAL-v1.0.md](./SPEC-WFM-PENDING-VISITS-AGENDA-MANUAL-v1.0.md)
+5. [apps/portal/src/components/scheduling/PendingVisitRequestsView.tsx](../../apps/portal/src/components/scheduling/PendingVisitRequestsView.tsx)
+6. [apps/portal/src/components/scheduling/WeeklyTechnicianMatrix.tsx](../../apps/portal/src/components/scheduling/WeeklyTechnicianMatrix.tsx)
+7. [apps/portal/src/components/scheduling/VisitRequestRecommendationPanel.tsx](../../apps/portal/src/components/scheduling/VisitRequestRecommendationPanel.tsx)

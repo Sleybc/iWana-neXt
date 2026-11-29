@@ -1,0 +1,1081 @@
+PASS src/modules/crm/expedientes/tests/expediente.service.spec.ts (14.425 s)
+FAIL src/modules/auth/auth.service.spec.ts (14.696 s)
+  ÔùÅ AuthService ÔÇ║ login() ÔÇ║ incrementa (atomico) failedLoginAttempts cuando la contrasena es incorrecta
+
+    expect(received).rejects.toThrow(expected)
+
+    Expected constructor: UnauthorizedException
+    Received constructor: Error
+
+    Received message: "registerFailedAttempt: el usuario user-uuid-1 no se actualiz├│ dentro de la transacci├│n."
+
+          1624 |     const row = rows[0];
+          1625 |     if (!row) {
+        > 1626 |       throw new Error(
+               |             ^
+          1627 |         `registerFailedAttempt: el usuario ${userId} no se actualiz├│ dentro de la transacci├│n.`,
+          1628 |       );
+          1629 |     }
+
+      at AuthService.registerFailedAttempt (modules/auth/auth.service.ts:1626:13)
+      at modules/auth/auth.service.ts:429:30
+      at AuthService.login (modules/auth/auth.service.ts:387:21)
+      at Object.<anonymous> (modules/auth/auth.service.spec.ts:371:7)
+      at Object.toThrow (../../../node_modules/.pnpm/expect@29.7.0/node_modules/expect/build/index.js:218:22)
+      at Object.<anonymous> (modules/auth/auth.service.spec.ts:371:48)
+
+  ÔùÅ AuthService ÔÇ║ login() ÔÇ║ CA-7 ÔÇö usuario inexistente y contrase├▒a err├│nea responden el mismo mensaje
+
+    expect(received).toBeInstanceOf(expected)
+
+    Expected constructor: UnauthorizedException
+    Received constructor: Error
+
+      404 |         .login({ email: 'test@example.com', password: 'WrongPass1!' })
+      405 |         .catch((e: unknown) => e);
+    > 406 |       expect(wrongError).toBeInstanceOf(UnauthorizedException);
+          |                          ^
+      407 |       expect((wrongError as Error).message).toBe('Credenciales invalidas.');
+      408 |       expect((wrongError as Error).message).toBe((missingError as Error).message);
+      409 |     });
+
+      at Object.<anonymous> (modules/auth/auth.service.spec.ts:406:26)
+
+  ÔùÅ AuthService ÔÇ║ changePassword() ÔÇ║ lanza UnauthorizedException cuando la contrasena actual es incorrecta
+
+    expect(received).rejects.toThrow(expected)
+
+    Expected substring: "La contrase├▒a actual no coincide con la que usas para iniciar sesi├│n."
+    Received message:   "registerFailedAttempt: el usuario user-uuid-1 no se actualiz├│ dentro de la transacci├│n."
+
+          1624 |     const row = rows[0];
+          1625 |     if (!row) {
+        > 1626 |       throw new Error(
+               |             ^
+          1627 |         `registerFailedAttempt: el usuario ${userId} no se actualiz├│ dentro de la transacci├│n.`,
+          1628 |       );
+          1629 |     }
+
+      at AuthService.registerFailedAttempt (modules/auth/auth.service.ts:1626:13)
+      at modules/auth/auth.service.ts:1134:30
+      at AuthService.changePassword (modules/auth/auth.service.ts:1116:56)
+      at Object.<anonymous> (modules/auth/auth.service.spec.ts:1714:7)
+      at Object.toThrow (../../../node_modules/.pnpm/expect@29.7.0/node_modules/expect/build/index.js:218:22)
+      at Object.<anonymous> (modules/auth/auth.service.spec.ts:1719:17)
+
+  ÔùÅ AuthService ÔÇ║ changePassword() ÔÇ║ P-09: cuenta el fallo de currentPassword en change-password
+
+    expect(received).rejects.toThrow(expected)
+
+    Expected constructor: UnauthorizedException
+    Received constructor: Error
+
+    Received message: "registerFailedAttempt: el usuario user-uuid-1 no se actualiz├│ dentro de la transacci├│n."
+
+          1624 |     const row = rows[0];
+          1625 |     if (!row) {
+        > 1626 |       throw new Error(
+               |             ^
+          1627 |         `registerFailedAttempt: el usuario ${userId} no se actualiz├│ dentro de la transacci├│n.`,
+          1628 |       );
+          1629 |     }
+
+      at AuthService.registerFailedAttempt (modules/auth/auth.service.ts:1626:13)
+      at modules/auth/auth.service.ts:1134:30
+      at AuthService.changePassword (modules/auth/auth.service.ts:1116:56)
+      at Object.<anonymous> (modules/auth/auth.service.spec.ts:1779:7)
+      at Object.toThrow (../../../node_modules/.pnpm/expect@29.7.0/node_modules/expect/build/index.js:218:22)
+      at Object.<anonymous> (modules/auth/auth.service.spec.ts:1784:17)
+
+  ÔùÅ AuthService ÔÇ║ registerFailedAttempt() ÔÇö audit ACCOUNT_LOCKED (MOD02) ÔÇ║ emite audit ACCOUNT_LOCKED cuando se alcanza el limite de intentos fallidos
+
+    expect(jest.fn()).toHaveBeenCalledWith(...expected)
+
+    Expected: ObjectContaining {"action": "ACCOUNT_LOCKED"}
+
+    Number of calls: 0
+
+      2366 |       ).rejects.toThrow();
+      2367 |
+    > 2368 |       expect(auditService.log).toHaveBeenCalledWith(
+           |                                ^
+      2369 |         expect.objectContaining({ action: 'ACCOUNT_LOCKED' }),
+      2370 |       );
+      2371 |     });
+
+      at Object.<anonymous> (modules/auth/auth.service.spec.ts:2368:32)
+
+PASS src/modules/billing/documents/billing-documents.pdf.spec.ts (18.349 s)
+PASS src/modules/tasks/tests/execution-orders.evidence.service.spec.ts (21.574 s)
+[32m[Nest] 11020  - [39m06/11/2026, 11:35:13 a. m. [32m    LOG[39m [38;5;3m[ExecutionOrdersService] [39m[32mOT eo-001 cancelada desde agenda. Evento: 22222222-2222-4222-8222-222222222222. Actor: support-001[39m
+[32m[Nest] 11020  - [39m06/11/2026, 11:35:13 a. m. [32m    LOG[39m [38;5;3m[ExecutionOrdersService] [39m[32mOT eo-001 cancelada desde agenda. Evento: 22222222-2222-4222-8222-222222222222. Actor: support-001[39m
+[32m[Nest] 6900  - [39m06/11/2026, 11:35:13 a. m. [32m    LOG[39m [38;5;3m[EvidenceAssetProvider] [39m[32mAsset de evidencia creado [id=b28ab6cd-60cd-4b77-9b5e-24f2e4dc026c tenant=tenant_001 mime=image/jpeg bytes=1024][39m
+[32m[Nest] 6900  - [39m06/11/2026, 11:35:13 a. m. [32m    LOG[39m [38;5;3m[EvidenceAssetProvider] [39m[32mAsset reclamado [id=b28ab6cd-60cd-4b77-9b5e-24f2e4dc026c claimRef=tenant_001:22222222-2222-4222-8222-222222222222][39m
+PASS src/modules/tasks/tests/execution-orders.service.spec.ts (21.58 s)
+PASS src/modules/inventory/tests/purchase-order-pdf.service.spec.ts (22.601 s)
+PASS src/modules/tasks/tests/execution-orders.controller.http.spec.ts (22.688 s)
+PASS src/modules/crm/crm-subrecursos.controller.fase2.http.spec.ts (5.764 s)
+PASS src/modules/crm/tests/crm-blocked-mutations.http.spec.ts
+PASS src/common/dto-allow-array.architecture.spec.ts (16.674 s)
+PASS src/app.bootstrap.spec.ts (16.84 s)
+PASS src/app.module.boot.spec.ts (10.29 s)
+PASS src/modules/crm/subscribers/tests/subscribers.service.spec.ts
+PASS src/modules/inventory/tests/rfq-pdf.service.spec.ts (11.025 s)
+PASS src/modules/billing/billing-br4.container.spec.ts (14.358 s)
+PASS src/modules/wfm/services/visit-requests.service.spec.ts
+PASS src/modules/inventory/tests/inventory.controller.http.spec.ts
+[Nest] 24716  - 06/11/2026, 11:35:25 a. m.   ERROR [UsersService] Fallo inesperado al crear usuario en lote: class=Error sqlstate=none
+PASS src/modules/crm/subscribers/tests/subscribers.controller.spec.ts
+PASS src/modules/crm/contracts/tests/contracts.controller.spec.ts
+[Nest] 24716  - 06/11/2026, 11:35:26 a. m.   ERROR [UsersService] Fallo inesperado al crear usuario en lote: class=Error sqlstate=none
+PASS src/common/pagination/clamp-page-endpoints.controller.http.spec.ts
+PASS src/modules/tasks/tasks.swagger.spec.ts
+PASS src/modules/inventory/tests/purchasing.service.spec.ts
+PASS src/modules/inventory/tests/inventory.module.spec.ts
+PASS src/modules/network/service-provisioning.service.spec.ts
+PASS src/modules/auth/guards/roles.guard.token-type.spec.ts
+PASS src/modules/crm/subscribers/tests/subscribers.module.spec.ts
+PASS src/modules/tenant/tenant-self.spec.ts
+PASS src/modules/wfm/tests/visit-requests.controller.http.spec.ts
+PASS src/modules/crm/crm.module.spec.ts (5.843 s)
+[Nest] 24716  - 06/11/2026, 11:35:30 a. m.   ERROR [UsersService] Fallo inesperado al crear usuario en lote: class=Error sqlstate=none
+[Nest] 24716  - 06/11/2026, 11:35:30 a. m.   ERROR [UsersService] Contexto de job bulk incoherente para tenant ten-00000000-0000-4000-a000-00000000000a: el schema del payload no corresponde al registro.
+[Nest] 24716  - 06/11/2026, 11:35:30 a. m.   ERROR [UsersService] Contexto de job bulk incoherente para tenant ten-00000000-0000-4000-a000-00000000000a: el schema del payload no corresponde al registro.
+[Nest] 24716  - 06/11/2026, 11:35:30 a. m.   ERROR [UsersService] Contexto de job bulk incoherente para tenant ten-00000000-0000-4000-a000-0000000000ff: el schema del payload no corresponde al registro.
+PASS src/modules/crm/contracts/tests/contracts.service.spec.ts
+PASS src/modules/users/tests/users.service.bulk-create.ola-f.spec.ts (17.313 s)
+PASS src/modules/wfm/tests/wfm.controller.http.spec.ts
+[33m[Nest] 30352  - [39m14/10/2026, 11:00:00 a. m. [33m   WARN[39m [38;5;3m[PiiAesGcmKeyPair] [39m[33mPII_ENCRYPTION_KEY no est├í definida; se usa MFA_ENCRYPTION_KEY como fallback no productivo.[39m
+PASS src/modules/crm/expedientes/tests/expedientes.controller.spec.ts
+PASS src/modules/privacy/requests/requests.service.coverage.spec.ts
+PASS src/modules/users/users.controller.http.spec.ts
+PASS src/modules/users/users.service.login-email.spec.ts
+PASS src/common/log-error-safety.architecture.spec.ts (41.171 s)
+PASS src/modules/users/users-bulk.controller.http.spec.ts
+[33m[Nest] 30352  - [39m06/11/2026, 11:35:33 a. m. [33m   WARN[39m [38;5;3m[PiiAesGcmKeyPair] [39m[33mPII_ENCRYPTION_KEY no est├í definida; se usa MFA_ENCRYPTION_KEY como fallback no productivo.[39m
+PASS src/modules/inventory/tests/supplier-profile.http.integration.spec.ts
+PASS src/modules/inventory/tests/purchasing.http.integration.spec.ts
+PASS src/modules/privacy/privacy.roles-guard.http.spec.ts
+PASS src/modules/crm/contracts/tests/contracts.controller.http.spec.ts
+PASS src/modules/crm/tests/crm-blocked-mutations.arch.spec.ts
+PASS src/modules/tasks/tests/execution-orders.ola1-regression.spec.ts
+[Nest] 11020  - 06/11/2026, 11:35:34 a. m.   ERROR [UsersService] Contexto de job bulk incoherente para tenant ten-00000000-0000-4000-a000-00000000000a: el schema del payload no corresponde al registro.
+PASS src/modules/users/tests/users.service.bulk-create.spec.ts
+PASS src/modules/tasks/tests/execution-orders.service-list.spec.ts
+PASS src/modules/tenant/tenant.middleware.spec.ts
+[33m[Nest] 6900  - [39m06/11/2026, 11:35:35 a. m. [33m   WARN[39m [38;5;3m[TenantMiddleware] [39m[33mResolucion de tenant no operable [slug=isp-test estado=SUSPENDED].[39m
+[33m[Nest] 6900  - [39m06/11/2026, 11:35:35 a. m. [33m   WARN[39m [38;5;3m[TenantMiddleware] [39m[33mResolucion de tenant no operable [slug=isp-test estado=MARKED_FOR_DELETION].[39m
+[33m[Nest] 6900  - [39m06/11/2026, 11:35:35 a. m. [33m   WARN[39m [38;5;3m[TenantMiddleware] [39m[33mResolucion de tenant inexistente [slug=empresa-inexistente ruta=/auth/login].[39m
+[33m[Nest] 6900  - [39m06/11/2026, 11:35:35 a. m. [33m   WARN[39m [38;5;3m[TenantMiddleware] [39m[33mResolucion de tenant inexistente [slug=empresa-inexistente ruta=/auth/login].[39m
+[33m[Nest] 6900  - [39m06/11/2026, 11:35:35 a. m. [33m   WARN[39m [38;5;3m[TenantMiddleware] [39m[33mResolucion de tenant no operable [slug=isp-test estado=SUSPENDED].[39m
+PASS src/modules/privacy/ports/privacy-adapters.spec.ts
+PASS src/modules/network/network-catalog.service.spec.ts
+PASS src/modules/tenant/tenant.service.spec.ts
+PASS src/modules/inventory/tests/purchase-order-pdf.http.integration.spec.ts
+[32m[Nest] 30352  - [39m06/11/2026, 11:35:36 a. m. [32m    LOG[39m [38;5;3m[PlatformBootstrapService] [39m[32mBootstrap de superusuario de plataforma completado.[39m
+PASS src/modules/auth/platform-bootstrap.service.spec.ts
+[32m[Nest] 30352  - [39m06/11/2026, 11:35:36 a. m. [32m    LOG[39m [38;5;3m[PlatformBootstrapService] [39m[32mBootstrap de superusuario de plataforma completado.[39m
+PASS src/modules/crm/expedientes/expedientes.controller.fase2.http.spec.ts
+PASS src/modules/tenant/tenant.controller.http.spec.ts
+PASS src/modules/billing/billing-br4.composition.spec.ts
+PASS src/modules/auth/auth.tenant-context.http.spec.ts
+PASS src/modules/tenant/tenant.controller.spec.ts
+PASS src/modules/billing/documents/billing-documents.controller.http.spec.ts
+PASS src/modules/tasks/tests/execution-orders.task3.spec.ts
+PASS src/modules/tasks/tests/execution-orders.task8.spec.ts (6.071 s)
+[32m[Nest] 9900  - [39m06/11/2026, 11:35:38 a. m. [32m    LOG[39m [38;5;3m[ExecutionOrderInventoryReconciliationService] [39m[32m[inv-reconciliation] Consumo confirmado: inventoryRequestId=inv-req-001 stockMovementId=stock-mov-001[39m
+[32m[Nest] 9900  - [39m06/11/2026, 11:35:38 a. m. [32m    LOG[39m [38;5;3m[ExecutionOrderInventoryReconciliationService] [39m[32m[inv-reconciliation] Consumo rechazado: inventoryRequestId=inv-req-001 reasonCode=STOCK_UNAVAILABLE[39m
+[95m[Nest] 9900  - [39m06/11/2026, 11:35:38 a. m. [95m  DEBUG[39m [38;5;3m[ExecutionOrderInventoryReconciliationService] [39m[95m[inv-reconciliation] Duplicado idempotente ignorado para inventoryRequestId=inv-req-001[39m
+[33m[Nest] 9900  - [39m06/11/2026, 11:35:38 a. m. [33m   WARN[39m [38;5;3m[ExecutionOrderInventoryReconciliationService] [39m[33m[inv-reconciliation] Usage no encontrado para inventoryRequestId=inv-req-002. Se reintentar├í.[39m
+PASS src/modules/tasks/tests/execution-orders.correction.service.spec.ts
+PASS src/modules/network/network-runtime-config.spec.ts
+[32m[Nest] 28632  - [39m06/11/2026, 11:35:39 a. m. [32m    LOG[39m [38;5;3m[ExecutionOrdersService] [39m[32mOT 11111111-1111-4111-8111-111111111111 asiento 22222222-2222-4222-8222-222222222222 corregido con asiento 66666666-6666-4666-8666-666666666666. Actor: 77777777-7777-4777-8777-777777777777[39m
+[32m[Nest] 28632  - [39m06/11/2026, 11:35:39 a. m. [32m    LOG[39m [38;5;3m[ExecutionOrdersService] [39m[32mOT 11111111-1111-4111-8111-111111111111 asiento 22222222-2222-4222-8222-222222222222 corregido con asiento 66666666-6666-4666-8666-666666666666. Actor: 77777777-7777-4777-8777-777777777777[39m
+[32m[Nest] 28632  - [39m06/11/2026, 11:35:39 a. m. [32m    LOG[39m [38;5;3m[ExecutionOrdersService] [39m[32mOT 11111111-1111-4111-8111-111111111111 asiento 22222222-2222-4222-8222-222222222222 corregido con asiento 66666666-6666-4666-8666-666666666666. Actor: 77777777-7777-4777-8777-777777777777[39m
+[32m[Nest] 28632  - [39m06/11/2026, 11:35:39 a. m. [32m    LOG[39m [38;5;3m[ExecutionOrdersService] [39m[32mOT 11111111-1111-4111-8111-111111111111 asiento 22222222-2222-4222-8222-222222222222 corregido con asiento 66666666-6666-4666-8666-666666666666. Actor: 77777777-7777-4777-8777-777777777777[39m
+[32m[Nest] 28632  - [39m06/11/2026, 11:35:39 a. m. [32m    LOG[39m [38;5;3m[ExecutionOrdersService] [39m[32mOT 11111111-1111-4111-8111-111111111111 asiento 22222222-2222-4222-8222-222222222222 corregido con asiento 66666666-6666-4666-8666-666666666666. Actor: 77777777-7777-4777-8777-777777777777[39m
+PASS src/modules/users/users.service.spec.ts
+PASS src/modules/crm/subscribers/subscribers.controller.fase2.http.spec.ts
+PASS src/modules/crm/contracts/tests/billing-cycles.controller.http.spec.ts
+PASS src/modules/crm/subscribers/tests/subscriber-tax.controller.http.spec.ts
+PASS src/modules/tasks/tests/execution-orders.provisioning-gate.spec.ts
+PASS src/modules/wfm/tests/wfm-organization-sites.controller.http.spec.ts
+PASS src/modules/tasks/tests/tasks.controller.http.spec.ts
+PASS src/modules/crm/subscribers/tests/subscriber-lifecycle.service.spec.ts
+PASS src/modules/inventory/tests/inventory-item.service.spec.ts (5.007 s)
+[32m[Nest] 12836  - [39m06/11/2026, 11:35:41 a. m. [32m    LOG[39m [38;5;3m[InventoryItemService] [39mObject(5) {
+  msg: [32m'inventory.item-created'[39m,
+  tenantId: [32m'tenant-001'[39m,
+  inventoryItemId: [32m'item-001'[39m,
+  actorUserId: [32m'support-001'[39m,
+  operation: [32m'create'[39m
+}
+[32m[Nest] 12836  - [39m06/11/2026, 11:35:41 a. m. [32m    LOG[39m [38;5;3m[InventoryItemService] [39mObject(5) {
+  msg: [32m'inventory.item-updated'[39m,
+  tenantId: [32m'tenant-001'[39m,
+  inventoryItemId: [32m'item-001'[39m,
+  actorUserId: [32m'support-001'[39m,
+  operation: [32m'update'[39m
+}
+[32m[Nest] 12836  - [39m06/11/2026, 11:35:41 a. m. [32m    LOG[39m [38;5;3m[InventoryItemService] [39mObject(5) {
+  msg: [32m'inventory.catalog-option-requested'[39m,
+  tenantId: [32m'tenant-001'[39m,
+  actorUserId: [32m'support-001'[39m,
+  resultCount: [33m1[39m,
+  operation: [32m'catalog-options'[39m
+}
+[32m[Nest] 12836  - [39m06/11/2026, 11:35:41 a. m. [32m    LOG[39m [38;5;3m[InventoryItemService] [39mObject(5) {
+  msg: [32m'inventory.item-deleted'[39m,
+  tenantId: [32m'tenant-001'[39m,
+  inventoryItemId: [32m'item-delete'[39m,
+  actorUserId: [32m'support-001'[39m,
+  operation: [32m'delete'[39m
+}
+[32m[Nest] 12836  - [39m06/11/2026, 11:35:41 a. m. [32m    LOG[39m [38;5;3m[InventoryItemService] [39mObject(5) {
+  msg: [32m'inventory.item-created'[39m,
+  tenantId: [90mundefined[39m,
+  inventoryItemId: [32m'item-001'[39m,
+  actorUserId: [32m'support-001'[39m,
+  operation: [32m'create'[39m
+}
+[32m[Nest] 12836  - [39m06/11/2026, 11:35:41 a. m. [32m    LOG[39m [38;5;3m[InventoryItemService] [39mObject(5) {
+  msg: [32m'inventory.item-created'[39m,
+  tenantId: [90mundefined[39m,
+  inventoryItemId: [32m'item-001'[39m,
+  actorUserId: [32m'support-001'[39m,
+  operation: [32m'create'[39m
+}
+[32m[Nest] 12836  - [39m06/11/2026, 11:35:41 a. m. [32m    LOG[39m [38;5;3m[InventoryItemService] [39mObject(5) {
+  msg: [32m'inventory.item-created'[39m,
+  tenantId: [90mundefined[39m,
+  inventoryItemId: [32m'item-001'[39m,
+  actorUserId: [32m'support-001'[39m,
+  operation: [32m'create'[39m
+}
+[32m[Nest] 12836  - [39m06/11/2026, 11:35:41 a. m. [32m    LOG[39m [38;5;3m[InventoryItemService] [39mObject(5) {
+  msg: [32m'inventory.item-created'[39m,
+  tenantId: [90mundefined[39m,
+  inventoryItemId: [32m'item-001'[39m,
+  actorUserId: [32m'support-001'[39m,
+  operation: [32m'create'[39m
+}
+[32m[Nest] 12836  - [39m06/11/2026, 11:35:41 a. m. [32m    LOG[39m [38;5;3m[InventoryItemService] [39mObject(5) {
+  msg: [32m'inventory.item-updated'[39m,
+  tenantId: [32m'tenant-001'[39m,
+  inventoryItemId: [32m'item-001'[39m,
+  actorUserId: [32m'support-001'[39m,
+  operation: [32m'update'[39m
+}
+[32m[Nest] 12836  - [39m06/11/2026, 11:35:41 a. m. [32m    LOG[39m [38;5;3m[InventoryItemService] [39mObject(5) {
+  msg: [32m'inventory.catalog-option-requested'[39m,
+  tenantId: [32m'tenant-001'[39m,
+  actorUserId: [32m'support-001'[39m,
+  resultCount: [33m0[39m,
+  operation: [32m'catalog-options'[39m
+}
+PASS src/modules/tasks/tests/tasks.boundary.spec.ts
+PASS src/modules/wfm/tests/wfm-calendar-operating-window.http.spec.ts
+PASS src/modules/inventory/tests/stock-ledger.service.spec.ts
+PASS src/modules/privacy/privacy.swagger.spec.ts
+[Nest] 6860  - 06/11/2026, 11:35:42 a. m.   ERROR [ExceptionsHandler] TypeError: this.tenantService.findAll is not a function
+    at TenantController.findAll (C:\appiw\apps\api\src\modules\tenant\tenant.controller.ts:759:45)
+    at C:\appiw\node_modules\.pnpm\@nestjs+core@11.1.28_@nestj_3d55e341f3a36a3de28efe53d82c9667\node_modules\@nestjs\core\router\router-execution-context.js:38:29
+    at processTicksAndRejections (node:internal/process/task_queues:103:5)
+    at C:\appiw\node_modules\.pnpm\@nestjs+core@11.1.28_@nestj_3d55e341f3a36a3de28efe53d82c9667\node_modules\@nestjs\core\router\router-execution-context.js:47:62
+    at C:\appiw\node_modules\.pnpm\@nestjs+core@11.1.28_@nestj_3d55e341f3a36a3de28efe53d82c9667\node_modules\@nestjs\core\router\router-proxy.js:9:17
+[Nest] 6860  - 06/11/2026, 11:35:42 a. m.   ERROR [ExceptionsHandler] TypeError: this.platformAuditService.query is not a function
+    at PlatformAuditController.findAll (C:\appiw\apps\api\src\modules\audit\platform-audit.controller.ts:36:38)
+    at C:\appiw\node_modules\.pnpm\@nestjs+core@11.1.28_@nestj_3d55e341f3a36a3de28efe53d82c9667\node_modules\@nestjs\core\router\router-execution-context.js:38:29
+    at processTicksAndRejections (node:internal/process/task_queues:103:5)
+    at C:\appiw\node_modules\.pnpm\@nestjs+core@11.1.28_@nestj_3d55e341f3a36a3de28efe53d82c9667\node_modules\@nestjs\core\router\router-execution-context.js:47:62
+    at C:\appiw\node_modules\.pnpm\@nestjs+core@11.1.28_@nestj_3d55e341f3a36a3de28efe53d82c9667\node_modules\@nestjs\core\router\router-proxy.js:9:17
+[Nest] 6860  - 06/11/2026, 11:35:42 a. m.   ERROR [ExceptionsHandler] TypeError: this.platformBrandingService.getAdminBranding is not a function
+    at PlatformBrandingController.getBranding (C:\appiw\apps\api\src\modules\platform-branding\platform-branding.controller.ts:68:53)
+    at C:\appiw\node_modules\.pnpm\@nestjs+core@11.1.28_@nestj_3d55e341f3a36a3de28efe53d82c9667\node_modules\@nestjs\core\router\router-execution-context.js:38:29
+    at InterceptorsConsumer.intercept (C:\appiw\node_modules\.pnpm\@nestjs+core@11.1.28_@nestj_3d55e341f3a36a3de28efe53d82c9667\node_modules\@nestjs\core\interceptors\interceptors-consumer.js:12:20)
+    at C:\appiw\node_modules\.pnpm\@nestjs+core@11.1.28_@nestj_3d55e341f3a36a3de28efe53d82c9667\node_modules\@nestjs\core\router\router-execution-context.js:46:64
+    at processTicksAndRejections (node:internal/process/task_queues:103:5)
+    at C:\appiw\node_modules\.pnpm\@nestjs+core@11.1.28_@nestj_3d55e341f3a36a3de28efe53d82c9667\node_modules\@nestjs\core\router\router-proxy.js:9:17
+PASS src/modules/network/network-controllers.spec.ts
+[Nest] 6860  - 06/11/2026, 11:35:42 a. m.   ERROR [ExceptionsHandler] TypeError: this.searchService.searchGlobal is not a function
+    at SearchController.searchGlobal (C:\appiw\apps\api\src\modules\search\search.controller.ts:38:43)
+    at C:\appiw\node_modules\.pnpm\@nestjs+core@11.1.28_@nestj_3d55e341f3a36a3de28efe53d82c9667\node_modules\@nestjs\core\router\router-execution-context.js:38:29
+    at processTicksAndRejections (node:internal/process/task_queues:103:5)
+    at C:\appiw\node_modules\.pnpm\@nestjs+core@11.1.28_@nestj_3d55e341f3a36a3de28efe53d82c9667\node_modules\@nestjs\core\router\router-execution-context.js:47:62
+    at C:\appiw\node_modules\.pnpm\@nestjs+core@11.1.28_@nestj_3d55e341f3a36a3de28efe53d82c9667\node_modules\@nestjs\core\router\router-proxy.js:9:17
+[Nest] 6860  - 06/11/2026, 11:35:42 a. m.   ERROR [ExceptionsHandler] TypeError: this.platformUsersService.getProfile is not a function
+    at PlatformUsersController.getMyProfile (C:\appiw\apps\api\src\modules\platform-users\platform-users.controller.ts:93:50)
+    at C:\appiw\node_modules\.pnpm\@nestjs+core@11.1.28_@nestj_3d55e341f3a36a3de28efe53d82c9667\node_modules\@nestjs\core\router\router-execution-context.js:38:29
+    at processTicksAndRejections (node:internal/process/task_queues:103:5)
+    at C:\appiw\node_modules\.pnpm\@nestjs+core@11.1.28_@nestj_3d55e341f3a36a3de28efe53d82c9667\node_modules\@nestjs\core\router\router-execution-context.js:47:62
+    at C:\appiw\node_modules\.pnpm\@nestjs+core@11.1.28_@nestj_3d55e341f3a36a3de28efe53d82c9667\node_modules\@nestjs\core\router\router-proxy.js:9:17
+PASS src/modules/parties/parties.controller.http.spec.ts
+PASS src/modules/auth/tests/platform-surfaces.token-type.http.spec.ts
+PASS src/modules/users/tests/users.service.principal-admin.spec.ts
+PASS src/modules/inventory/purchasing.swagger.spec.ts
+PASS src/modules/commercial/bundle.controller.http.spec.ts
+PASS src/modules/crm/responsibilities/tests/responsibilities.service.spec.ts
+PASS src/modules/network/network.swagger.spec.ts
+PASS src/modules/tasks/tests/execution-order-etag-representation.spec.ts
+[32m[Nest] 6860  - [39m06/11/2026, 11:35:44 a. m. [32m    LOG[39m [38;5;3m[ExecutionOrdersService] [39m[32mOT 11111111-1111-4111-8111-111111111111 cancelada desde agenda. Evento: 22222222-2222-4222-8222-222222222222. Actor: 44444444-4444-4444-8444-444444444444[39m
+PASS src/modules/tasks/tests/execution-orders.timeline.service.spec.ts
+PASS src/modules/wfm/services/visit-requests.fase3-guarda-unicidad.spec.ts
+PASS src/modules/privacy/privacy.module.spec.ts
+PASS src/modules/inventory/tests/counter-purchase.http.integration.spec.ts
+PASS src/modules/wfm/services/visit-requests.fase0-red-seguridad.spec.ts
+PASS src/modules/network/tests/network-catalog.controller.http.spec.ts
+PASS src/modules/tenant/tenant-settings.spec.ts (5.025 s)
+PASS src/modules/network/network-adapters.spec.ts
+PASS src/modules/auth/auth.controller.http.spec.ts
+PASS src/modules/wfm/services/visit-requests.remediacion-auditoria.spec.ts
+PASS src/modules/users/tests/users.service.create.resurrection.spec.ts
+PASS src/modules/audit/tests/platform-audit-invariants.arch.spec.ts
+PASS src/modules/tasks/tests/execution-orders.h6-unblock-parity.spec.ts
+PASS src/modules/tenant/tenant-migration-revert.spec.ts
+PASS src/modules/privacy/alerts/privacy-due-alerts.processor.spec.ts
+[32m[Nest] 11020  - [39m06/11/2026, 11:35:47 a. m. [32m    LOG[39m [38;5;3m[PrivacyDueAlertsProcessor] [39m[32m[privacy-due-alerts] Job repetible registrado (07:00 America/Bogota).[39m
+PASS src/modules/tasks/tests/execution-orders.completion-requirements.spec.ts
+PASS src/modules/users/users.module.spec.ts
+PASS src/modules/audit/tests/audit.interceptor.sanitize.spec.ts
+PASS src/modules/inventory/inventory.swagger.spec.ts
+PASS src/modules/network/network-provisioning.controller.http.spec.ts
+PASS src/modules/billing/payments/billing-payments.errors.spec.ts
+PASS src/modules/privacy/requests/requests.controller.detail.spec.ts
+PASS src/modules/access-control/access-control.controller.http.spec.ts
+PASS src/modules/tenant/tenant.swagger.spec.ts
+PASS src/modules/search/search.controller.http.spec.ts
+PASS src/modules/inventory/tests/inventory-category.service.spec.ts
+[32m[Nest] 6860  - [39m06/11/2026, 11:35:49 a. m. [32m    LOG[39m [38;5;3m[InventoryCategoryService] [39mObject(5) {
+  msg: [32m'inventory.category-created'[39m,
+  tenantId: [32m'tenant-001'[39m,
+  categoryId: [32m'cat-002'[39m,
+  actorUserId: [32m'admin-001'[39m,
+  operation: [32m'create'[39m
+}
+[32m[Nest] 6860  - [39m06/11/2026, 11:35:49 a. m. [32m    LOG[39m [38;5;3m[InventoryCategoryService] [39mObject(5) {
+  msg: [32m'inventory.category-status-changed'[39m,
+  tenantId: [32m'tenant-001'[39m,
+  categoryId: [32m'cat-001'[39m,
+  actorUserId: [32m'admin-001'[39m,
+  operation: [32m'status-change'[39m
+}
+PASS src/modules/inventory/tests/inventory-ola6-filters.spec.ts
+[Nest] 24716  - 06/11/2026, 11:35:49 a. m.   ERROR [ExceptionsHandler] Error: fallo de infraestructura
+    at Object.<anonymous> (C:\appiw\apps\api\src\modules\auth\tests\auth.controller.refresh.http.spec.ts:343:53)
+    at Promise.then.completed (C:\appiw\node_modules\.pnpm\jest-circus@29.7.0\node_modules\jest-circus\build\utils.js:298:28)
+    at new Promise (<anonymous>)
+    at callAsyncCircusFn (C:\appiw\node_modules\.pnpm\jest-circus@29.7.0\node_modules\jest-circus\build\utils.js:231:10)
+    at _callCircusTest (C:\appiw\node_modules\.pnpm\jest-circus@29.7.0\node_modules\jest-circus\build\run.js:316:40)
+    at processTicksAndRejections (node:internal/process/task_queues:103:5)
+    at _runTest (C:\appiw\node_modules\.pnpm\jest-circus@29.7.0\node_modules\jest-circus\build\run.js:252:3)
+    at _runTestsForDescribeBlock (C:\appiw\node_modules\.pnpm\jest-circus@29.7.0\node_modules\jest-circus\build\run.js:126:9)
+    at _runTestsForDescribeBlock (C:\appiw\node_modules\.pnpm\jest-circus@29.7.0\node_modules\jest-circus\build\run.js:121:9)
+    at run (C:\appiw\node_modules\.pnpm\jest-circus@29.7.0\node_modules\jest-circus\build\run.js:71:3)
+    at runAndTransformResultsToJestFormat (C:\appiw\node_modules\.pnpm\jest-circus@29.7.0\node_modules\jest-circus\build\legacy-code-todo-rewrite\jestAdapterInit.js:122:21)
+    at jestAdapter (C:\appiw\node_modules\.pnpm\jest-circus@29.7.0\node_modules\jest-circus\build\legacy-code-todo-rewrite\jestAdapter.js:79:19)
+    at runTestInternal (C:\appiw\node_modules\.pnpm\jest-runner@29.7.0\node_modules\jest-runner\build\runTest.js:367:16)
+    at runTest (C:\appiw\node_modules\.pnpm\jest-runner@29.7.0\node_modules\jest-runner\build\runTest.js:444:34)
+    at Object.worker (C:\appiw\node_modules\.pnpm\jest-runner@29.7.0\node_modules\jest-runner\build\testWorker.js:106:12)
+PASS src/modules/auth/tests/auth.controller.refresh.http.spec.ts
+PASS src/modules/platform-users/platform-users.controller.spec.ts
+PASS src/modules/privacy/requests/requests.service.detail.spec.ts
+PASS src/modules/network/network-execution-event.processor.spec.ts
+[33m[Nest] 9900  - [39m06/11/2026, 11:35:50 a. m. [33m   WARN[39m [38;5;3m[PiiAesGcmKeyPair] [39m[33mPII_ENCRYPTION_KEY no est├í definida; se usa MFA_ENCRYPTION_KEY como fallback no productivo.[39m
+[33m[Nest] 11020  - [39m06/11/2026, 11:35:50 a. m. [33m   WARN[39m [38;5;3m[PiiAesGcmKeyPair] [39m[33mPII_ENCRYPTION_KEY no est├í definida; se usa MFA_ENCRYPTION_KEY como fallback no productivo.[39m
+PASS src/modules/privacy/requests/requests.controller.http.spec.ts
+PASS src/modules/billing/ports/tenant-billing-issuer-read.adapter.spec.ts
+PASS src/modules/crm/contracts/billing-cycles.controller.spec.ts
+PASS src/modules/tasks/tests/execution-orders.dispatch.spec.ts
+PASS src/modules/privacy/requests/requests.controller.spec.ts
+PASS src/modules/crm/prospects/tests/prospects.controller.spec.ts
+PASS src/modules/inventory/tests/stock-issue-serial-groups.service.spec.ts
+PASS src/modules/crm/tests/adr065-ola7-sin-cota.spec.ts
+PASS src/modules/tasks/guards/tenant-aware-throttler.guard.spec.ts
+PASS src/modules/tasks/tests/execution-order-inventory.service.spec.ts
+PASS src/common/pipes/global-validation-pipes.http.spec.ts
+PASS src/modules/inventory/tests/inventory.controller.fase2.http.spec.ts
+PASS src/modules/tenant/ports/settings-priority-tenant-read.adapter.spec.ts
+PASS src/modules/crm/contracts/tests/contract-plan-change.service.spec.ts
+PASS src/modules/inventory/tests/executor-custody.controller.http.spec.ts
+PASS src/modules/users/tests/users.service.update.profile-fields.spec.ts
+PASS src/modules/tasks/tests/closure-gate-material-disposition.spec.ts
+PASS src/modules/users/users.service.update-me.spec.ts
+PASS src/modules/taxation/tax-rules.controller.http.spec.ts
+PASS src/modules/tasks/tests/execution-orders.annulment.spec.ts
+PASS src/modules/privacy/requests/requests.service.a22.spec.ts
+[32m[Nest] 6860  - [39m06/11/2026, 11:35:55 a. m. [32m    LOG[39m [38;5;3m[ExecutionOrdersService] [39m[32mOT eo-001 anulada por error. Motivo registrado. Actor: coord-001[39m
+[32m[Nest] 6860  - [39m06/11/2026, 11:35:55 a. m. [32m    LOG[39m [38;5;3m[ExecutionOrdersService] [39m[32mOT eo-001 cancelada desde agenda. Evento: 33333333-3333-4333-8333-333333333333. Actor: coord-001[39m
+[32m[Nest] 6860  - [39m06/11/2026, 11:35:55 a. m. [32m    LOG[39m [38;5;3m[ExecutionOrdersService] [39m[32mOT eo-001 anulada por error. Motivo registrado. Actor: coord-001[39m
+[32m[Nest] 6860  - [39m06/11/2026, 11:35:55 a. m. [32m    LOG[39m [38;5;3m[ExecutionOrdersService] [39m[32mOT eo-001 cancelada desde agenda. Evento: 33333333-3333-4333-8333-333333333333. Actor: coord-001[39m
+[32m[Nest] 6860  - [39m06/11/2026, 11:35:55 a. m. [32m    LOG[39m [38;5;3m[ExecutionOrdersService] [39m[32mOT eo-001 anulada por error. Motivo registrado. Actor: coord-001[39m
+[33m[Nest] 11020  - [39m06/11/2026, 11:35:55 a. m. [33m   WARN[39m [38;5;3m[PiiAesGcmKeyPair] [39m[33mPII_ENCRYPTION_KEY no est├í definida; se usa MFA_ENCRYPTION_KEY como fallback no productivo.[39m
+PASS src/modules/privacy/evidence/privacy-evidence.controller.spec.ts
+PASS src/modules/crm/potentials/tests/potentials.controller.spec.ts
+PASS src/modules/commercial/promotion.controller.http.spec.ts
+PASS src/modules/inventory/tests/stock-issue-picking.controller.http.spec.ts
+PASS src/cli/reencrypt-aes.spec.ts
+PASS src/modules/commercial/catalog.tenant-isolation.spec.ts
+PASS src/modules/inventory/tests/purchasing.controller.fase2.http.spec.ts
+PASS src/modules/billing/billing-br10.controllers.spec.ts
+PASS src/modules/commercial/picker.controller.http.spec.ts
+PASS src/modules/search/search-indexer.service.spec.ts
+PASS src/modules/billing/payments/billing-payments.service.spec.ts
+PASS src/modules/billing/generation/billing-generation.processor.spec.ts
+[32m[Nest] 24716  - [39m06/11/2026, 11:35:57 a. m. [32m    LOG[39m [38;5;3m[BillingGenerationProcessor] [39m[32mGeneraci├│n de facturaci├│n finalizada: undefined[39m
+[33m[Nest] 24716  - [39m06/11/2026, 11:35:57 a. m. [33m   WARN[39m [38;5;3m[BillingGenerationProcessor] [39m[33mNo se pudo programar la generaci├│n de un tenant.[39m
+PASS src/modules/billing/billing-br5.controller.http.spec.ts
+PASS src/modules/inventory/tests/inventory-picker-search.spec.ts
+PASS src/modules/crm/responsibilities/tests/responsibilities.controller.spec.ts
+PASS src/modules/tasks/tests/task-assignment.service.spec.ts
+PASS src/modules/users/tests/users-bulk-create.processor.process.spec.ts
+PASS src/modules/tasks/tests/execution-orders.read-port.spec.ts
+[32m[Nest] 12836  - [39m06/11/2026, 11:35:58 a. m. [32m    LOG[39m [38;5;3m[UsersBulkCreateProcessor] [39m[32mProcesando bulk create job=users-bulk-1 tenant=ten-00000000-0000-4000-a000-00000000000a items=1[39m
+[33m[Nest] 12836  - [39m06/11/2026, 11:35:58 a. m. [33m   WARN[39m [38;5;3m[UsersBulkCreateProcessor] [39m[33mJob de bulk users no soportado: otro.job.desconocido[39m
+[32m[Nest] 12836  - [39m06/11/2026, 11:35:58 a. m. [32m    LOG[39m [38;5;3m[UsersBulkCreateProcessor] [39m[32mProcesando bulk create job=users-bulk-1 tenant=ten-00000000-0000-4000-a000-00000000000a items=1[39m
+PASS src/modules/tasks/tests/execution-orders.assign-persistence.spec.ts
+PASS src/modules/inventory/tests/stock-issue.service.spec.ts
+PASS src/modules/crm/habeas-data/tests/habeas-data.controller.spec.ts
+PASS src/modules/wfm/tests/schedule-events.service.spec.ts
+PASS src/modules/inventory/tests/goods-receipt-uom-conversion.spec.ts
+PASS src/modules/crm/subscribers/tests/subscriber-tax.security.http.spec.ts
+PASS src/modules/commercial/catalog.controller.http.spec.ts
+PASS src/modules/tasks/guards/execution-order-access.guard.spec.ts
+PASS src/modules/tasks/tests/tasks-routing.spec.ts
+PASS src/modules/crm/opportunities/tests/opportunities.service.spec.ts
+PASS src/modules/wfm/tests/wfm.tenant-isolation.spec.ts
+PASS src/modules/commercial/commercial.controllers.fase2.http.spec.ts
+PASS src/modules/crm/quotes/tests/quotes.controller.spec.ts
+PASS src/modules/crm/subscribers/tests/subscriber-status-transition.service.spec.ts
+PASS src/modules/audit/tests/audit.interceptor.omit-response-fields.spec.ts
+PASS src/modules/crm/subscribers/tests/subscriber-tax-profile.service.spec.ts
+PASS src/modules/privacy/legal-texts/legal-texts.controller.spec.ts
+PASS src/modules/assurance/tests/comments.service.spec.ts
+PASS src/modules/assurance/tests/tickets.service.spec.ts
+PASS src/modules/billing/documents/billing-documents.service.spec.ts
+[33m[Nest] 6900  - [39m06/11/2026, 11:36:01 a. m. [33m   WARN[39m [38;5;3m[PiiAesGcmKeyPair] [39m[33mPII_ENCRYPTION_KEY no est├í definida; se usa MFA_ENCRYPTION_KEY como fallback no productivo.[39m
+PASS src/modules/network/network-interface-catalog.service.spec.ts
+PASS src/modules/privacy/legal-texts/legal-texts.controller.http.spec.ts
+PASS src/modules/commercial/commercial-dashboard.controller.http.spec.ts
+PASS src/modules/inventory/tests/tenant-contact.port.spec.ts
+PASS src/modules/access-control/access-control.v1-lockout-remap.spec.ts
+PASS src/modules/commercial/commercial-resources.tenant-isolation.spec.ts
+PASS src/modules/billing/policy/billing-policy.service.spec.ts
+PASS src/modules/inventory/tests/rfq.http.integration.spec.ts
+PASS src/modules/inventory/tests/inventory-item.service.kind-tracking.spec.ts
+PASS src/modules/commercial/compatibility.controller.http.spec.ts
+PASS src/modules/inventory/dto/add-supplier-quote.schema.spec.ts
+PASS src/modules/crm/expedientes/tests/expedientes.swagger.spec.ts
+[32m[Nest] 24716  - [39m06/11/2026, 11:36:03 a. m. [32m    LOG[39m [38;5;3m[InventoryItemService] [39mObject(5) {
+  msg: [32m'inventory.item-updated'[39m,
+  tenantId: [32m'tenant-001'[39m,
+  inventoryItemId: [32m'item-001'[39m,
+  actorUserId: [32m'support-001'[39m,
+  operation: [32m'update'[39m
+}
+[32m[Nest] 24716  - [39m06/11/2026, 11:36:03 a. m. [32m    LOG[39m [38;5;3m[InventoryItemService] [39mObject(5) {
+  msg: [32m'inventory.item-updated'[39m,
+  tenantId: [32m'tenant-001'[39m,
+  inventoryItemId: [32m'item-001'[39m,
+  actorUserId: [32m'support-001'[39m,
+  operation: [32m'update'[39m
+}
+[32m[Nest] 24716  - [39m06/11/2026, 11:36:03 a. m. [32m    LOG[39m [38;5;3m[InventoryItemService] [39mObject(5) {
+  msg: [32m'inventory.item-updated'[39m,
+  tenantId: [32m'tenant-001'[39m,
+  inventoryItemId: [32m'item-001'[39m,
+  actorUserId: [32m'support-001'[39m,
+  operation: [32m'update'[39m
+}
+PASS src/modules/privacy/authorizations/authorizations.controller.spec.ts
+PASS src/modules/network/network-execution-event.processor.process.spec.ts
+PASS src/modules/commercial/tests/bundle.service.spec.ts
+[33m[Nest] 6860  - [39m06/11/2026, 11:36:03 a. m. [33m   WARN[39m [38;5;3m[NetworkExecutionEventProcessor] [39m[33m[network-execution-events] retry code=omitted event=omitted tenant=omitted[39m
+PASS src/modules/wfm/tests/schedule-recommendations.service.spec.ts
+PASS src/modules/inventory/tests/write-off.service.spec.ts
+[Nest] 12836  - 06/11/2026, 11:36:04 a. m.   ERROR [InventoryExecutionRequestProcessor] [inventory-execution-request] dlq_enqueue_failed error_type=INVENTORY_EXECUTION_REQUEST_FAILURE attempts=8 failed_at=2026-11-06T16:36:04.469Z
+PASS src/modules/inventory/tests/inventory-execution-request.processor.spec.ts
+PASS src/modules/audit/platform-audit.service.spec.ts
+PASS src/modules/access-control/access-control.service.spec.ts
+PASS src/modules/tasks/tests/execution-orders.controller.contract.spec.ts
+PASS src/modules/tasks/tests/execution-orders.origin-identity.spec.ts
+PASS src/modules/network/tests/network-errors-and-boundary.arch.spec.ts
+PASS src/modules/inventory/tests/supplier-profile.service.spec.ts
+PASS src/modules/inventory/tests/counter-purchase.service.spec.ts
+[Nest] 6900  - 06/11/2026, 11:36:05 a. m.   ERROR [MediaService] Fallo al subir objeto a storage [assetId=00000000-0000-0000-0000-000000000001]: class=Error sqlstate=none
+PASS src/modules/media/media.service.spec.ts
+PASS src/modules/organization/organization.controller.http.spec.ts
+PASS src/modules/wfm/tests/work-orders.service.spec.ts
+PASS src/modules/billing/billing-payments.openapi.spec.ts
+PASS src/modules/assurance/tests/assurance.controller.fase2.http.spec.ts
+PASS src/modules/privacy/incidents/incidents.controller.spec.ts
+PASS src/modules/billing/billing.swagger.spec.ts
+PASS src/modules/crm/contacts/tests/contacts.controller.spec.ts
+PASS src/modules/wfm/services/visit-requests.scope-actionable.spec.ts
+PASS src/modules/privacy/legal-texts/legal-texts.service.spec.ts
+PASS src/modules/inventory/tests/supplier-profile.isolation.spec.ts
+[33m[Nest] 6860  - [39m06/11/2026, 11:36:06 a. m. [33m   WARN[39m [38;5;3m[PiiAesGcmKeyPair] [39m[33mPII_ENCRYPTION_KEY no est├í definida; se usa MFA_ENCRYPTION_KEY como fallback no productivo.[39m
+[32m[Nest] 6860  - [39m06/11/2026, 11:36:06 a. m. [32m    LOG[39m [38;5;3m[PartyWriteAdapter] [39m[32m[PartyWriteAdapter] Party creado id=party-000001 tipo=ORGANIZATION rol=SUPPLIER[39m
+[32m[Nest] 6860  - [39m06/11/2026, 11:36:06 a. m. [32m    LOG[39m [38;5;3m[PartyWriteAdapter] [39m[32m[PartyWriteAdapter] Rol SUPPLIER asignado a party=party-000001[39m
+[32m[Nest] 6860  - [39m06/11/2026, 11:36:06 a. m. [32m    LOG[39m [38;5;3m[PartyWriteAdapter] [39m[32m[PartyWriteAdapter] Party creado id=party-000004 tipo=ORGANIZATION rol=SUPPLIER[39m
+[32m[Nest] 6860  - [39m06/11/2026, 11:36:06 a. m. [32m    LOG[39m [38;5;3m[PartyWriteAdapter] [39m[32m[PartyWriteAdapter] Rol SUPPLIER asignado a party=party-000004[39m
+PASS src/modules/crm/prospects/tests/prospects.service.spec.ts
+PASS src/modules/inventory/tests/stock-issue-picking.service.spec.ts
+PASS src/modules/inventory/tests/asset-loan.service.spec.ts
+PASS src/modules/crm/contracts/billing-cycles.swagger.spec.ts
+PASS src/modules/media/media.module.spec.ts
+PASS src/modules/privacy/purposes/purposes.controller.http.spec.ts
+PASS src/modules/assurance/tests/assurance.tenant-isolation.spec.ts
+PASS src/modules/commercial/tests/catalog.service.spec.ts
+PASS src/modules/inventory/tests/serialized-asset-list-status.spec.ts
+PASS src/modules/parties/services/party.service.spec.ts
+[33m[Nest] 12836  - [39m06/11/2026, 11:36:08 a. m. [33m   WARN[39m [38;5;3m[PiiAesGcmKeyPair] [39m[33mPII_ENCRYPTION_KEY no est├í definida; se usa MFA_ENCRYPTION_KEY como fallback no productivo.[39m
+[32m[Nest] 12836  - [39m06/11/2026, 11:36:08 a. m. [32m    LOG[39m [38;5;3m[PartyService] [39m[32m[PartyService] Party creado id=party-uuid-001 tipo=NATURAL[39m
+[33m[Nest] 12836  - [39m06/11/2026, 11:36:08 a. m. [33m   WARN[39m [38;5;3m[PartyService] [39m[33m[PartyService] Conflicto de documento tipo=CC ÔÇö party ya existe[39m
+[33m[Nest] 12836  - [39m06/11/2026, 11:36:08 a. m. [33m   WARN[39m [38;5;3m[PartyService] [39m[33m[PartyService] Conflicto de documento tipo=CC ÔÇö party ya existe[39m
+[32m[Nest] 12836  - [39m06/11/2026, 11:36:08 a. m. [32m    LOG[39m [38;5;3m[PartyService] [39m[32m[PartyService] Party creado id=party-uuid-001 tipo=ORGANIZATION[39m
+[32m[Nest] 12836  - [39m06/11/2026, 11:36:08 a. m. [32m    LOG[39m [38;5;3m[PartyService] [39m[32m[PartyService] Party creado id=party-uuid-001 tipo=NATURAL[39m
+[32m[Nest] 12836  - [39m06/11/2026, 11:36:08 a. m. [32m    LOG[39m [38;5;3m[PartyService] [39m[32m[PartyService] Party actualizado id=party-uuid-001[39m
+[32m[Nest] 12836  - [39m06/11/2026, 11:36:08 a. m. [32m    LOG[39m [38;5;3m[PartyService] [39m[32m[PartyService] Party actualizado id=party-uuid-001[39m
+[32m[Nest] 12836  - [39m06/11/2026, 11:36:08 a. m. [32m    LOG[39m [38;5;3m[PartyService] [39m[32m[PartyService] Party actualizado id=party-uuid-001[39m
+[32m[Nest] 12836  - [39m06/11/2026, 11:36:08 a. m. [32m    LOG[39m [38;5;3m[PartyService] [39m[32m[PartyService] Party actualizado id=party-uuid-001[39m
+[32m[Nest] 12836  - [39m06/11/2026, 11:36:08 a. m. [32m    LOG[39m [38;5;3m[PartyService] [39m[32m[PartyService] Party actualizado id=party-uuid-001[39m
+[32m[Nest] 12836  - [39m06/11/2026, 11:36:08 a. m. [32m    LOG[39m [38;5;3m[PartyService] [39m[32m[PartyService] Party soft-deleted id=party-uuid-001[39m
+PASS src/modules/inventory/tests/cycle-count.service.spec.ts
+PASS src/modules/privacy/incidents/incidents.service.spec.ts
+PASS src/modules/organization/organization.service.spec.ts
+PASS src/modules/assurance/tests/assurance.controller.http.spec.ts
+PASS src/modules/privacy/authorizations/authorizations.controller.http.spec.ts
+PASS src/modules/crm/subscribers/listeners/service-provisioning-activation.listener.spec.ts
+PASS src/modules/inventory/tests/stock-issue-serial-integrity.service.spec.ts
+PASS src/modules/tasks/tests/execution-orders.schema.spec.ts
+PASS src/modules/audit/audit.controller.http.spec.ts
+PASS src/modules/platform-branding/platform-branding.service.spec.ts
+PASS src/modules/inventory/dto/stock-issue-line.schema.spec.ts
+PASS src/modules/crm/potentials/tests/potentials.service.spec.ts
+PASS src/modules/privacy/authorizations/privacy-authorization.adapter.coverage.spec.ts
+PASS src/modules/inventory/tests/serialized-asset-detail.service.spec.ts
+PASS src/modules/inventory/tests/inventory-item.sku-generator.spec.ts
+[32m[Nest] 11020  - [39m06/11/2026, 11:36:09 a. m. [32m    LOG[39m [38;5;3m[InventoryItemService] [39mObject(5) {
+  msg: [32m'inventory.item-created'[39m,
+  tenantId: [32m'tenant-001'[39m,
+  inventoryItemId: [32m'item-1'[39m,
+  actorUserId: [32m'support-001'[39m,
+  operation: [32m'create'[39m
+}
+[32m[Nest] 11020  - [39m06/11/2026, 11:36:09 a. m. [32m    LOG[39m [38;5;3m[InventoryItemService] [39mObject(5) {
+  msg: [32m'inventory.item-created'[39m,
+  tenantId: [32m'tenant-001'[39m,
+  inventoryItemId: [32m'item-2'[39m,
+  actorUserId: [32m'support-001'[39m,
+  operation: [32m'create'[39m
+}
+[32m[Nest] 11020  - [39m06/11/2026, 11:36:09 a. m. [32m    LOG[39m [38;5;3m[InventoryItemService] [39mObject(5) {
+  msg: [32m'inventory.item-created'[39m,
+  tenantId: [32m'tenant-001'[39m,
+  inventoryItemId: [32m'item-3'[39m,
+  actorUserId: [32m'support-001'[39m,
+  operation: [32m'create'[39m
+}
+[32m[Nest] 11020  - [39m06/11/2026, 11:36:09 a. m. [32m    LOG[39m [38;5;3m[InventoryItemService] [39mObject(5) {
+  msg: [32m'inventory.item-created'[39m,
+  tenantId: [32m'tenant-001'[39m,
+  inventoryItemId: [32m'item-4'[39m,
+  actorUserId: [32m'support-001'[39m,
+  operation: [32m'create'[39m
+}
+PASS src/modules/inventory/tests/stock-balance.service.spec.ts
+PASS src/modules/inventory/tests/stock-location.service.spec.ts
+PASS src/modules/inventory/tests/asset-loan.isolation.spec.ts
+PASS src/modules/inventory/tests/executor-custody.service.spec.ts
+PASS src/modules/taxation/tests/tax.controller.http.spec.ts
+PASS src/modules/inventory/tests/useful-life-alerts.isolation.spec.ts
+PASS src/app.config.production-urls.spec.ts
+PASS src/modules/inventory/tests/purchasing.flow.integration.spec.ts
+PASS src/modules/inventory/tests/counter-purchase-uom-conversion.spec.ts
+PASS src/modules/privacy/marks/privacy-marks.adapter.ctx.spec.ts
+PASS src/modules/inventory/tests/inventory-movement.port.spec.ts
+PASS src/app.config.cookie-secure.spec.ts
+PASS src/modules/taxation/tests/tax-definition.service.spec.ts
+PASS src/modules/search/search.service.spec.ts
+PASS src/modules/crm/subscribers/tests/subscriber-creation.service.spec.ts
+PASS src/modules/inventory/tests/stock-issue-picking.isolation.spec.ts
+PASS src/modules/platform-users/platform-users.service.spec.ts
+PASS src/app.module.config.spec.ts
+PASS src/cli/reencrypt-aes-migrations.invariant.spec.ts
+PASS src/cli/anonymize-titular.spec.ts
+PASS src/modules/media/evidence-asset.provider.spec.ts
+PASS src/modules/tasks/tests/tasks.service.spec.ts
+PASS src/common/filters/tenant-context-missing.filter.spec.ts
+[33m[Nest] 9900  - [39m06/11/2026, 11:36:12 a. m. [33m   WARN[39m [38;5;3m[EvidenceAssetProvider] [39m[33mMagic bytes mismatch: declared=image/png size=16[39m
+[32m[Nest] 9900  - [39m06/11/2026, 11:36:12 a. m. [32m    LOG[39m [38;5;3m[EvidenceAssetProvider] [39m[32mAsset de evidencia creado [id=c7d84817-d6dd-46da-9002-009a84966195 tenant=tenant_test mime=image/jpeg bytes=16][39m
+[33m[Nest] 9900  - [39m06/11/2026, 11:36:12 a. m. [33m   WARN[39m [38;5;3m[EvidenceAssetProvider] [39m[33mMagic bytes mismatch: declared=application/pdf size=16[39m
+[33m[Nest] 9900  - [39m06/11/2026, 11:36:12 a. m. [33m   WARN[39m [38;5;3m[EvidenceAssetProvider] [39m[33mMagic bytes mismatch: declared=image/webp size=13[39m
+[33m[Nest] 9900  - [39m06/11/2026, 11:36:12 a. m. [33m   WARN[39m [38;5;3m[EvidenceAssetProvider] [39m[33mMagic bytes mismatch: declared=image/webp size=13[39m
+[33m[Nest] 9900  - [39m06/11/2026, 11:36:12 a. m. [33m   WARN[39m [38;5;3m[EvidenceAssetProvider] [39m[33mMagic bytes mismatch: declared=image/gif size=16[39m
+[33m[Nest] 9900  - [39m06/11/2026, 11:36:12 a. m. [33m   WARN[39m [38;5;3m[EvidenceAssetProvider] [39m[33mMagic bytes mismatch: declared=image/jpeg size=2[39m
+[32m[Nest] 9900  - [39m06/11/2026, 11:36:12 a. m. [32m    LOG[39m [38;5;3m[EvidenceAssetProvider] [39m[32mSigned URL generada [assetId=asset-001 ttl=600s][39m
+[32m[Nest] 9900  - [39m06/11/2026, 11:36:12 a. m. [32m    LOG[39m [38;5;3m[EvidenceAssetProvider] [39m[32mAsset reclamado [id=asset-001 claimRef=tenant_test:eo-001][39m
+PASS src/modules/billing/billing-br4.openapi.spec.ts
+PASS src/modules/audit/audit.interceptor.spec.ts
+[33m[Nest] 28632  - [39m06/11/2026, 11:36:12 a. m. [33m   WARN[39m [38;5;3m[AuditInterceptor] [39m[33mOperacion POST auditada sin destino resoluble [entity=Users tokenType=tenant][39m
+PASS src/modules/access-control/services/access-governance.service.spec.ts
+PASS src/modules/inventory/tests/inventory-item.kind-tracking.spec.ts
+PASS src/modules/privacy/authorizations/authorizations.service.coverage.spec.ts
+PASS src/modules/privacy/authorizations/authorizations.service.spec.ts
+PASS src/modules/crm/subscribers/tests/subscriber-pipeline-listeners.spec.ts
+PASS src/cli/report-subscriber-phone-readiness.spec.ts
+[32m[Nest] 12836  - [39m06/11/2026, 11:36:13 a. m. [32m    LOG[39m [38;5;3m[SubscriberActivationListener] [39m[32mSubscriber sub-1 activado autom├íticamente para expediente exp-1[39m
+[32m[Nest] 12836  - [39m06/11/2026, 11:36:13 a. m. [32m    LOG[39m [38;5;3m[SubscriberCancellationListener] [39m[32mSubscriber sub-2 cancelado autom├íticamente por descarte del expediente exp-2[39m
+PASS src/modules/inventory/tests/rfq.service.spec.ts
+PASS src/modules/crm/contacts/tests/contacts.service.spec.ts
+PASS src/cli/backfill-fiscal-document.spec.ts
+PASS src/modules/assurance/services/sla.service.spec.ts
+PASS src/modules/commercial/tests/promotion.service.spec.ts
+PASS src/modules/crm/expedientes/tests/status-transition.service.spec.ts
+PASS src/modules/network/network-provisioning-reconciler.processor.spec.ts
+PASS src/modules/crm/potentials/tests/mod05-tenant-isolation.spec.ts
+PASS src/modules/health/health.controller.spec.ts
+[33m[Nest] 6900  - [39m06/11/2026, 11:36:14 a. m. [33m   WARN[39m [38;5;3m[NetworkProvisioningReconcilerProcessor] [39m[33m[network-provisioning-reconcile] Se omiti├│ un tenant activo con contexto inv├ílido.[39m
+[33m[Nest] 11020  - [39m06/11/2026, 11:36:14 a. m. [33m   WARN[39m [38;5;3m[PiiAesGcmKeyPair] [39m[33mPII_ENCRYPTION_KEY no est├í definida; se usa MFA_ENCRYPTION_KEY como fallback no productivo.[39m
+PASS src/modules/privacy/inventory/inventory.controller.http.spec.ts
+PASS src/modules/media/media.controller.spec.ts
+PASS src/app.config.bootstrap-credential.spec.ts
+PASS src/modules/crm/contracts/dto/create-contract.dto.spec.ts
+PASS src/modules/taxation/tests/tax-application.service.spec.ts
+PASS src/modules/assurance/assurance.swagger.spec.ts
+PASS src/modules/crm/expedientes/tests/expediente-detail-bootstrap.service.spec.ts
+PASS src/modules/privacy/incidents/incidents.service.coverage.spec.ts
+PASS src/modules/privacy/marks/marks.service.spec.ts
+PASS src/modules/crm/reviews/tests/review-coordination.service.spec.ts
+PASS src/modules/privacy/purposes/purposes.service.spec.ts
+PASS src/modules/network/network.contracts.dto.spec.ts
+PASS src/modules/crm/opportunities/tests/opportunities.controller.spec.ts
+PASS src/modules/crm/tests/crm-flow.integration.spec.ts
+PASS src/modules/network/network-audit-privacy.spec.ts
+PASS src/modules/network/tests/ipam.service.spec.ts
+PASS src/modules/inventory/tests/create-supplier.pipes.spec.ts
+PASS src/modules/inventory/tests/useful-life-alerts.service.spec.ts
+PASS src/modules/media/media.service.ctx.spec.ts
+PASS src/modules/commercial/tests/compatibility.service.spec.ts
+PASS src/modules/inventory/tests/asset-loan-read-port.spec.ts
+PASS src/modules/privacy/authorizations/privacy-authorization.adapter.ctx.spec.ts
+PASS src/modules/inventory/tests/serialized-asset.service.spec.ts
+PASS src/modules/organization/ports/settings-priority-organization-read.adapter.spec.ts
+PASS src/modules/taxation/dto/tax-rule.dto.spec.ts
+PASS src/modules/crm/reviews/tests/customer-overview.service.spec.ts
+PASS src/modules/audit/audit.service.spec.ts
+PASS src/modules/inventory/tests/stock-movement-query.service.spec.ts
+PASS src/modules/access-control/ports/effective-permission-scope.adapter.spec.ts
+PASS src/modules/inventory/dto/create-purchase-order.schema.spec.ts
+PASS src/modules/privacy/inventory/inventory.service.spec.ts
+PASS src/modules/privacy/requests/ports/privacy-requests-read.adapter.spec.ts
+PASS src/modules/commercial/catalog.persistence-tenant-isolation.spec.ts
+PASS src/modules/crm/habeas-data/tests/habeas-data.service.spec.ts
+PASS src/modules/wfm/tests/operational-eventualities.service.spec.ts
+PASS src/modules/crm/subscribers/tests/party-multi-role.spec.ts
+PASS src/modules/audit/audit-query.service.spec.ts
+PASS src/modules/access-control/guards/permissions.guard.spec.ts
+PASS src/modules/parties/services/party-contact.service.spec.ts
+PASS src/modules/crm/quotes/tests/quotes.service.spec.ts
+[33m[Nest] 11020  - [39m06/11/2026, 11:36:18 a. m. [33m   WARN[39m [38;5;3m[PiiAesGcmKeyPair] [39m[33mPII_ENCRYPTION_KEY no est├í definida; se usa MFA_ENCRYPTION_KEY como fallback no productivo.[39m
+[32m[Nest] 11020  - [39m06/11/2026, 11:36:18 a. m. [32m    LOG[39m [38;5;3m[PartyContactService] [39m[32m[PartyContactService] Contacto tipo=EMAIL creado para party=party-uuid-001[39m
+[32m[Nest] 11020  - [39m06/11/2026, 11:36:18 a. m. [32m    LOG[39m [38;5;3m[PartyContactService] [39m[32m[PartyContactService] Contacto tipo=EMAIL actualizado para party=party-uuid-001[39m
+[32m[Nest] 11020  - [39m06/11/2026, 11:36:18 a. m. [32m    LOG[39m [38;5;3m[PartyContactService] [39m[32m[PartyContactService] Contacto tipo=PHONE creado para party=party-uuid-001[39m
+[32m[Nest] 11020  - [39m06/11/2026, 11:36:18 a. m. [32m    LOG[39m [38;5;3m[PartyContactService] [39m[32m[PartyContactService] Contacto tipo=EMAIL creado para party=party-uuid-001[39m
+[32m[Nest] 11020  - [39m06/11/2026, 11:36:18 a. m. [32m    LOG[39m [38;5;3m[PartyContactService] [39m[32m[PartyContactService] Contacto tipo=EMAIL actualizado para party=party-uuid-001[39m
+[32m[Nest] 11020  - [39m06/11/2026, 11:36:18 a. m. [32m    LOG[39m [38;5;3m[PartyContactService] [39m[32m[PartyContactService] Contacto tipo=EMAIL eliminado de party=party-uuid-001[39m
+PASS src/modules/crm/expedientes/tests/pipeline-recommendation.service.spec.ts
+PASS src/modules/inventory/tests/serialized-asset.isolation.spec.ts
+PASS src/modules/crm/attributions/tests/attributions.controller.spec.ts
+PASS src/modules/taxation/commercial-tax-alias.controller.spec.ts
+PASS src/cli/reencrypt-aes.pii.spec.ts
+PASS src/modules/inventory/tests/inventory-domain-event-publisher.service.spec.ts
+PASS src/modules/privacy/privacy-domain-rules.spec.ts
+PASS src/modules/privacy/retention/retention.controller.spec.ts
+[Nest] 24716  - 06/11/2026, 11:36:19 a. m.   ERROR [CompletenessCalculator] Error calculating completeness for expediente exp-1: class=Error sqlstate=42703
+[Nest] 24716  - 06/11/2026, 11:36:19 a. m.   ERROR [CompletenessCalculator] Error calculating completeness for expediente exp-1: class=Error sqlstate=none
+[Nest] 24716  - 06/11/2026, 11:36:19 a. m.   ERROR [CompletenessCalculator] Error calculating completeness for expediente exp-1: class=UnknownError sqlstate=none
+PASS src/modules/crm/expedientes/tests/completeness-calculator.service.spec.ts
+PASS src/modules/billing/privacy/billing-titular-erasure.participant.spec.ts
+PASS src/modules/commercial/tests/price-history.service.spec.ts
+PASS src/modules/network/guards/network-tenant.guard.spec.ts
+PASS src/modules/crm/contracts/billing-contract-read.adapter.spec.ts
+PASS src/modules/privacy/marks/privacy-marks.adapter.spec.ts
+PASS src/modules/crm/attributions/tests/attributions.service.spec.ts
+PASS src/modules/commercial/dto/catalog-query.dto.spec.ts
+PASS src/modules/network/network.interfaces.mocks.spec.ts
+PASS src/modules/crm/privacy-adapters/crm-personal-data-erasure.adapter.spec.ts
+PASS src/modules/configuration/configuration.controller.http.spec.ts
+PASS src/cli/report-ticket-subscriber-links.spec.ts
+PASS src/modules/wfm/tests/schedule-conflict.service.spec.ts
+PASS src/modules/privacy/authorizations/privacy-authorization.adapter.spec.ts
+PASS src/modules/privacy/retention/retention.service.spec.ts
+PASS src/modules/inventory/tests/create-purchase-request.pipes.spec.ts
+PASS src/modules/inventory/tests/inventory-item-uom-dimensional.spec.ts
+PASS src/modules/commercial/tests/commercial-catalog-read.adapter.spec.ts
+PASS src/modules/parties/adapters/party-read.adapter.spec.ts
+PASS src/modules/access-control/services/effective-permissions.service.spec.ts
+[33m[Nest] 6860  - [39m06/11/2026, 11:36:20 a. m. [33m   WARN[39m [38;5;3m[PiiAesGcmKeyPair] [39m[33mPII_ENCRYPTION_KEY no est├í definida; se usa MFA_ENCRYPTION_KEY como fallback no productivo.[39m
+PASS src/modules/inventory/tests/inventory-costing.service.spec.ts
+PASS src/modules/commercial/tests/commercial-dashboard.service.spec.ts
+PASS src/modules/access-control/services/effective-permissions.cache.spec.ts
+PASS src/modules/crm/subscribers/tests/create-subscriber-contact.contract.spec.ts
+PASS src/modules/tasks/tests/tasks.entity-metadata.spec.ts
+PASS src/cli/backfill-placeholder-contacts.spec.ts
+PASS src/modules/audit/helpers/audit-export.helper.spec.ts
+PASS src/modules/parties/services/party-role.service.spec.ts
+PASS src/app.config.jwt-ttl.spec.ts
+[32m[Nest] 28632  - [39m06/11/2026, 11:36:21 a. m. [32m    LOG[39m [38;5;3m[PartyRoleService] [39m[32m[PartyRoleService] Rol CUSTOMER asignado a party=party-uuid-001[39m
+[32m[Nest] 28632  - [39m06/11/2026, 11:36:21 a. m. [32m    LOG[39m [38;5;3m[PartyRoleService] [39m[32m[PartyRoleService] Rol CUSTOMER reactivado para party=party-uuid-001[39m
+[32m[Nest] 28632  - [39m06/11/2026, 11:36:21 a. m. [32m    LOG[39m [38;5;3m[PartyRoleService] [39m[32m[PartyRoleService] Rol SUPPLIER asignado a party=party-uuid-001[39m
+[32m[Nest] 28632  - [39m06/11/2026, 11:36:21 a. m. [32m    LOG[39m [38;5;3m[PartyRoleService] [39m[32m[PartyRoleService] Rol EMPLOYEE asignado a party=party-uuid-001[39m
+[32m[Nest] 28632  - [39m06/11/2026, 11:36:21 a. m. [32m    LOG[39m [38;5;3m[PartyRoleService] [39m[32m[PartyRoleService] Rol role-uuid-001 desactivado para party=party-uuid-001[39m
+PASS src/modules/taxation/ports/tax-catalog-read.adapter.spec.ts
+PASS src/modules/crm/expedientes/tests/expediente-boundary-dto.spec.ts
+PASS src/common/sanitize-failed-reason.decorator.spec.ts
+PASS src/modules/tasks/tests/execution-order-reliability.service.spec.ts
+PASS src/cli/erasure-coverage.invariant.spec.ts
+PASS src/modules/billing/generation/billing-generation.math.spec.ts
+PASS src/modules/tenant/ports/tenant-lifecycle-read.adapter.spec.ts
+PASS src/modules/crm/tests/crm-privacy-marks-tx.arch.spec.ts
+PASS src/modules/network/ports/network-actor-read.adapter.spec.ts
+PASS src/modules/inventory/listeners/service-provisioning-activation.listener.spec.ts
+PASS src/modules/crm/quotes/tests/crm-quote-read.adapter.spec.ts
+PASS src/modules/crm/expedientes/tests/crm-actor-read.adapter.spec.ts
+PASS src/modules/tenant/tenant-schema-isolation.spec.ts
+PASS src/modules/parties/adapters/party-write.adapter.spec.ts
+[33m[Nest] 11020  - [39m06/11/2026, 11:36:22 a. m. [33m   WARN[39m [38;5;3m[PiiAesGcmKeyPair] [39m[33mPII_ENCRYPTION_KEY no est├í definida; se usa MFA_ENCRYPTION_KEY como fallback no productivo.[39m
+[32m[Nest] 11020  - [39m06/11/2026, 11:36:22 a. m. [32m    LOG[39m [38;5;3m[PartyWriteAdapter] [39m[32m[PartyWriteAdapter] Party creado id=party-uuid-new tipo=ORGANIZATION rol=SUPPLIER[39m
+[32m[Nest] 11020  - [39m06/11/2026, 11:36:22 a. m. [32m    LOG[39m [38;5;3m[PartyWriteAdapter] [39m[32m[PartyWriteAdapter] Rol SUPPLIER asignado a party=party-uuid-new[39m
+[32m[Nest] 11020  - [39m06/11/2026, 11:36:22 a. m. [32m    LOG[39m [38;5;3m[PartyWriteAdapter] [39m[32m[PartyWriteAdapter] Party creado id=party-uuid-new tipo=ORGANIZATION rol=SUPPLIER[39m
+[32m[Nest] 11020  - [39m06/11/2026, 11:36:22 a. m. [32m    LOG[39m [38;5;3m[PartyWriteAdapter] [39m[32m[PartyWriteAdapter] Rol SUPPLIER asignado a party=party-uuid-new[39m
+[32m[Nest] 11020  - [39m06/11/2026, 11:36:22 a. m. [32m    LOG[39m [38;5;3m[PartyWriteAdapter] [39m[32m[PartyWriteAdapter] Party reutilizado id=party-uuid-existing tipo=ORGANIZATION rol=SUPPLIER[39m
+[32m[Nest] 11020  - [39m06/11/2026, 11:36:22 a. m. [32m    LOG[39m [38;5;3m[PartyWriteAdapter] [39m[32m[PartyWriteAdapter] Rol SUPPLIER asignado a party=party-uuid-existing[39m
+[32m[Nest] 11020  - [39m06/11/2026, 11:36:22 a. m. [32m    LOG[39m [38;5;3m[PartyWriteAdapter] [39m[32m[PartyWriteAdapter] Party reutilizado id=party-uuid-existing tipo=ORGANIZATION rol=SUPPLIER[39m
+[32m[Nest] 11020  - [39m06/11/2026, 11:36:22 a. m. [32m    LOG[39m [38;5;3m[PartyWriteAdapter] [39m[32m[PartyWriteAdapter] Rol SUPPLIER asignado a party=party-uuid-existing[39m
+[32m[Nest] 11020  - [39m06/11/2026, 11:36:22 a. m. [32m    LOG[39m [38;5;3m[PartyWriteAdapter] [39m[32m[PartyWriteAdapter] Party reutilizado id=party-uuid-existing tipo=ORGANIZATION rol=SUPPLIER[39m
+[32m[Nest] 11020  - [39m06/11/2026, 11:36:22 a. m. [32m    LOG[39m [38;5;3m[PartyWriteAdapter] [39m[32m[PartyWriteAdapter] Rol SUPPLIER ya activo para party=party-uuid-existing ÔÇö idempotente[39m
+[32m[Nest] 11020  - [39m06/11/2026, 11:36:22 a. m. [32m    LOG[39m [38;5;3m[PartyWriteAdapter] [39m[32m[PartyWriteAdapter] Party reutilizado id=party-uuid-existing tipo=ORGANIZATION rol=SUPPLIER[39m
+[32m[Nest] 11020  - [39m06/11/2026, 11:36:22 a. m. [32m    LOG[39m [38;5;3m[PartyWriteAdapter] [39m[32m[PartyWriteAdapter] Rol SUPPLIER reactivado para party=party-uuid-existing[39m
+[32m[Nest] 11020  - [39m06/11/2026, 11:36:22 a. m. [32m    LOG[39m [38;5;3m[PartyWriteAdapter] [39m[32m[PartyWriteAdapter] Party creado id=party-uuid-tx tipo=ORGANIZATION rol=SUPPLIER[39m
+[32m[Nest] 11020  - [39m06/11/2026, 11:36:22 a. m. [32m    LOG[39m [38;5;3m[PartyWriteAdapter] [39m[32m[PartyWriteAdapter] Party creado id=party-uuid-new tipo=ORGANIZATION rol=SUPPLIER[39m
+[32m[Nest] 11020  - [39m06/11/2026, 11:36:22 a. m. [32m    LOG[39m [38;5;3m[PartyWriteAdapter] [39m[32m[PartyWriteAdapter] Rol SUPPLIER asignado a party=party-uuid-new[39m
+[32m[Nest] 11020  - [39m06/11/2026, 11:36:22 a. m. [32m    LOG[39m [38;5;3m[PartyWriteAdapter] [39m[32m[PartyWriteAdapter] Party reutilizado id=party-uuid-existing tipo=ORGANIZATION rol=SUPPLIER[39m
+[32m[Nest] 11020  - [39m06/11/2026, 11:36:22 a. m. [32m    LOG[39m [38;5;3m[PartyWriteAdapter] [39m[32m[PartyWriteAdapter] Rol SUPPLIER asignado a party=party-uuid-existing[39m
+[32m[Nest] 11020  - [39m06/11/2026, 11:36:22 a. m. [32m    LOG[39m [38;5;3m[PartyWriteAdapter] [39m[32m[PartyWriteAdapter] Party reutilizado id=party-uuid-existing tipo=ORGANIZATION rol=SUPPLIER[39m
+[32m[Nest] 11020  - [39m06/11/2026, 11:36:22 a. m. [32m    LOG[39m [38;5;3m[PartyWriteAdapter] [39m[32m[PartyWriteAdapter] Rol SUPPLIER asignado a party=party-uuid-existing[39m
+[32m[Nest] 11020  - [39m06/11/2026, 11:36:22 a. m. [32m    LOG[39m [38;5;3m[PartyWriteAdapter] [39m[32m[PartyWriteAdapter] Party creado id=party-tenant-a tipo=ORGANIZATION rol=SUPPLIER[39m
+[32m[Nest] 11020  - [39m06/11/2026, 11:36:22 a. m. [32m    LOG[39m [38;5;3m[PartyWriteAdapter] [39m[32m[PartyWriteAdapter] Rol SUPPLIER asignado a party=party-tenant-a[39m
+PASS src/modules/taxation/services/tax-presets.seeder.spec.ts
+PASS src/modules/inventory/dto/stock-issue-dispatch.schema.spec.ts
+[32m[Nest] 28632  - [39m06/11/2026, 11:36:22 a. m. [32m    LOG[39m [38;5;3m[TaxPresetsSeeder] [39m[32m[TaxPresetsSeeder] Sembrando presets Colombia en schema tenant_test[39m
+[95m[Nest] 28632  - [39m06/11/2026, 11:36:22 a. m. [95m  DEBUG[39m [38;5;3m[TaxPresetsSeeder] [39m[95m[TaxPresetsSeeder] Preset IVA_19 sembrado[39m
+[95m[Nest] 28632  - [39m06/11/2026, 11:36:22 a. m. [95m  DEBUG[39m [38;5;3m[TaxPresetsSeeder] [39m[95m[TaxPresetsSeeder] Preset IVA_EXENTO ya existe ÔÇö omitiendo[39m
+[95m[Nest] 28632  - [39m06/11/2026, 11:36:22 a. m. [95m  DEBUG[39m [38;5;3m[TaxPresetsSeeder] [39m[95m[TaxPresetsSeeder] Preset IVA_EXCLUIDO ya existe ÔÇö omitiendo[39m
+[95m[Nest] 28632  - [39m06/11/2026, 11:36:22 a. m. [95m  DEBUG[39m [38;5;3m[TaxPresetsSeeder] [39m[95m[TaxPresetsSeeder] Preset RETE_FUENTE_SERVICIOS ya existe ÔÇö omitiendo[39m
+[95m[Nest] 28632  - [39m06/11/2026, 11:36:22 a. m. [95m  DEBUG[39m [38;5;3m[TaxPresetsSeeder] [39m[95m[TaxPresetsSeeder] Preset RETE_ICA ya existe ÔÇö omitiendo[39m
+[95m[Nest] 28632  - [39m06/11/2026, 11:36:22 a. m. [95m  DEBUG[39m [38;5;3m[TaxPresetsSeeder] [39m[95m[TaxPresetsSeeder] Preset RETE_IVA ya existe ÔÇö omitiendo[39m
+[95m[Nest] 28632  - [39m06/11/2026, 11:36:22 a. m. [95m  DEBUG[39m [38;5;3m[TaxPresetsSeeder] [39m[95m[TaxPresetsSeeder] Preset ESTAMPILLA_DEPARTAMENTAL ya existe ÔÇö omitiendo[39m
+[32m[Nest] 28632  - [39m06/11/2026, 11:36:22 a. m. [32m    LOG[39m [38;5;3m[TaxPresetsSeeder] [39m[32m[TaxPresetsSeeder] Presets Colombia completados para tenant_test[39m
+PASS src/modules/audit/audit-actor.resolver.spec.ts
+PASS src/modules/tasks/tests/task-timeline.service.spec.ts
+PASS src/modules/billing/privacy/billing-standing-read.adapter.spec.ts
+PASS src/modules/assurance/tests/assurance-execution-order-notifier.adapter.spec.ts
+PASS src/modules/users/ports/settings-priority-users-read.adapter.spec.ts
+PASS src/modules/inventory/tests/inventory-dashboard.service.spec.ts
+PASS src/modules/organization/ports/organization-operational-access.adapter.spec.ts
+PASS src/modules/inventory/tests/replenishment.service.spec.ts
+PASS src/modules/tasks/tests/execution-order-templates.service.spec.ts
+PASS src/common/crypto/reencrypt-aes.db-adapter.spec.ts
+PASS src/modules/users/dto/users.dto.spec.ts
+PASS src/modules/commercial/ports/commercial-catalog-read.adapter.ctx.spec.ts
+PASS src/modules/crm/privacy-adapters/crm-contract-standing-read.adapter.spec.ts
+PASS src/modules/tenant/tenant-migration-transactional.spec.ts
+PASS src/common/crypto/fiscal-document.util.spec.ts
+PASS src/modules/wfm/tests/wfm-dashboard.service.spec.ts
+PASS src/modules/inventory/tests/serialized-group.validator.spec.ts
+PASS src/cli/report-lifecycle-inconsistencies.spec.ts
+PASS src/modules/commercial/tests/commercial-pagination.spec.ts
+PASS src/modules/wfm/tests/operating-window-resolver.service.spec.ts
+PASS src/modules/assurance/dto/list-tickets-query.dto.spec.ts
+PASS src/modules/tasks/tests/execution-order-projection-convergence.service.spec.ts
+PASS src/modules/inventory/tests/inventory-pagination.spec.ts
+PASS src/modules/crm/subscribers/vat-treatment.service.spec.ts
+PASS src/modules/mailer/mailer.service.spec.ts
+PASS src/modules/inventory/tests/pdf-layout-pagination.spec.ts
+PASS src/modules/crm/subscribers/tests/subscriber-projection.spec.ts
+PASS src/modules/taxation/dto/list-tax-definition-query.dto.spec.ts
+PASS src/modules/configuration/services/settings-registry.service.spec.ts
+PASS src/modules/users/dto/bulk-create-users.dto.spec.ts
+PASS src/modules/tasks/tests/execution-orders.evidence-intent-status.spec.ts
+PASS src/modules/network/authorization/network-authorization.facade.spec.ts
+PASS src/modules/auth/dto/auth.dto.spec.ts
+PASS src/modules/crm/expedientes/tests/expediente-timeline.dto.spec.ts
+PASS src/common/crypto/aes-gcm.util.spec.ts
+PASS src/modules/wfm/services/non-realization-sla.service.spec.ts
+PASS src/modules/configuration/services/settings-priority-evaluator.spec.ts
+PASS src/modules/crm/privacy-adapters/titular-erasure/crm-titular-erasure.participant.spec.ts
+PASS src/common/rate-limit-tracker.spec.ts
+PASS src/modules/access-control/access-permission-catalog.invariant.spec.ts
+PASS src/modules/network/network.openapi-contract.spec.ts
+PASS src/modules/tenant/tests/postgres-integration-hermeticity.arch.spec.ts
+PASS src/common/pagination/clamp-limit.spec.ts
+PASS src/common/pagination/picker-search.spec.ts
+PASS src/modules/crm/pipes/crm-list-pagination.pipe.spec.ts
+PASS src/modules/tasks/tests/closure-gate-evaluator.service.spec.ts
+PASS src/modules/tenant/tests/tenant-public-routes.spec.ts
+PASS src/modules/taxation/tests/internet-vat-resolver.spec.ts
+PASS src/modules/parties/party-pii.util.spec.ts
+PASS src/modules/auth/guards/jwt-auth.guard.scope-path-match.spec.ts
+PASS src/modules/auth/guards/jwt-auth.guard.scope.spec.ts
+PASS src/modules/crm/subscribers/tests/subscriber-fiscal-completeness.service.spec.ts
+PASS src/modules/inventory/tests/inventory-domain-events.listener.spec.ts
+PASS src/common/crypto/reencrypt-aes.orchestrator.spec.ts
+PASS src/modules/crm/contracts/tests/contract-retention-serialization.spec.ts
+PASS src/modules/configuration/services/settings-priority.service.spec.ts
+PASS src/modules/crm/potentials/tests/qualify-potential.schema.spec.ts
+PASS src/modules/auth/guards/csrf.guard.spec.ts
+PASS src/modules/privacy/requests/requests-domain.spec.ts
+PASS src/modules/wfm/services/wfm-organization-sites.adapter.spec.ts
+PASS src/common/crypto/hash-document.enumerability.spec.ts
+PASS src/common/crypto/nit-verification-digit.adapter.spec.ts
+PASS src/common/crypto/hash-document.util.spec.ts
+PASS src/modules/access-control/ports/permission-holders-read.adapter.spec.ts
+PASS src/modules/auth/strategies/jwt.strategy.validate.spec.ts
+PASS src/modules/crm/subscribers/tests/subscriber-lifecycle.util.spec.ts
+PASS src/modules/crm/contracts/guards/reject-client-stratum-evidence.guard.spec.ts
+PASS src/common/crypto/pii-hash-key.util.spec.ts
+PASS src/modules/inventory/tests/inventory-postgres.util.spec.ts
+PASS src/modules/media/privacy/media-titular-erasure.participant.spec.ts
+PASS src/common/crypto/hash-email.util.spec.ts
+PASS src/modules/crm/expedientes/tests/expediente-section-completeness.service.spec.ts
+PASS src/modules/crm/contracts/ports/contracts-tenant-settings-read.adapter.spec.ts
+PASS src/modules/inventory/tests/serial-group.utils.spec.ts
+PASS src/common/pagination/cursor-codec.spec.ts
+PASS src/modules/audit/audit-direct-log-pii-keys.arch.spec.ts
+PASS src/modules/inventory/tests/executor-custody.contract.spec.ts
+PASS src/modules/inventory/utils/purchase-request-fulfillment.spec.ts
+PASS src/modules/inventory/utils/quote-tax-calc.spec.ts
+PASS src/common/pagination/clamp-page.spec.ts
+PASS src/modules/billing/payments/allocation.spec.ts
+PASS src/modules/users/tests/migration-085-narrow-users-role.spec.ts
+PASS src/modules/crm/tests/provisioning-readiness.spec.ts
+PASS src/modules/inventory/utils/purchase-request-award-coverage.spec.ts
+PASS src/modules/inventory/tests/stock-issue-serial.constants.spec.ts
+PASS src/modules/crm/expedientes/tests/migration-013-consolidate-pipeline.spec.ts
+PASS src/modules/crm/expedientes/tests/expediente-list-view.spec.ts
+PASS src/modules/crm/subscribers/tests/subscriber-360.contract.spec.ts
+PASS src/modules/billing/billing-text-encoding.spec.ts
+PASS src/modules/commercial/tests/tax-boundary.spec.ts
+PASS src/modules/tenant/migration-000-initial-tenant-schema.spec.ts
+PASS src/modules/taxation/tests/tax-application-consumers-boundary.spec.ts
+PASS src/common/pagination/build-page-meta.spec.ts
+PASS src/modules/crm/subscribers/tests/migration-024-backfill.spec.ts
+PASS src/modules/inventory/tests/inventory-tax-boundary.spec.ts
+PASS src/modules/audit/audit-sanitize.policy.spec.ts
+PASS src/modules/network/network-reservations-state.spec.ts
+PASS src/modules/auth/session-cookies.constants.spec.ts
+PASS src/common/pagination/apply-sort.spec.ts
+PASS src/modules/inventory/tests/inventory-parties-boundary.arch.spec.ts
+PASS src/modules/auth/tests/token-ttl.constants.spec.ts
+PASS src/modules/inventory/tests/serialized-asset-useful-life.util.spec.ts
+PASS src/modules/commercial/tests/commercial-offer-filters.spec.ts
+PASS src/modules/crm/subscribers/tests/subscriber-contact.util.spec.ts
+PASS src/modules/crm/contracts/billing-cycle-date.util.spec.ts
+PASS src/modules/media/magic-bytes.spec.ts
+-------------------------------------------------------------|---------|----------|---------|---------|-----------------------------------------------------------------------------------
+File                                                         | % Stmts | % Branch | % Funcs | % Lines | Uncovered Line #s                                                                 
+-------------------------------------------------------------|---------|----------|---------|---------|-----------------------------------------------------------------------------------
+All files                                                    |   56.15 |    63.91 |      50 |   55.37 |                                                                                   
+ privacy                                                     |     100 |      100 |     100 |     100 |                                                                                   
+  privacy-openapi.schemas.ts                                 |     100 |      100 |     100 |     100 |                                                                                   
+  privacy.module.ts                                          |     100 |      100 |     100 |     100 |                                                                                   
+ privacy/alerts                                              |   55.43 |    47.05 |   66.66 |   55.17 |                                                                                   
+  privacy-due-alerts.constants.ts                            |     100 |      100 |     100 |     100 |                                                                                   
+  privacy-due-alerts.metrics.ts                              |   83.33 |      100 |       0 |      75 | 9                                                                                 
+  privacy-due-alerts.processor.postgres.integration.spec.ts  |       0 |        0 |       0 |       0 | 1-211                                                                             
+  privacy-due-alerts.processor.ts                            |      90 |       75 |     100 |   92.47 | 78,166,180-181,200,205,225                                                        
+ privacy/authorizations                                      |   75.59 |    80.55 |   76.92 |   74.05 |                                                                                   
+  authorizations.controller.ts                               |     100 |      100 |     100 |     100 |                                                                                   
+  authorizations.service.ts                                  |     100 |      100 |     100 |     100 |                                                                                   
+  privacy-authorization.adapter.postgres.integration.spec.ts |       0 |        0 |       0 |       0 | 1-102                                                                             
+  privacy-authorization.adapter.ts                           |     100 |      100 |     100 |     100 |                                                                                   
+ privacy/entities                                            |   94.48 |      100 |       0 |   93.69 |                                                                                   
+  data-authorization.entity.ts                               |   94.44 |      100 |       0 |   93.75 | 50                                                                                
+  data-subject-request-event.entity.ts                       |   91.66 |      100 |       0 |      90 | 24                                                                                
+  data-subject-request-task.entity.ts                        |     100 |      100 |     100 |     100 |                                                                                   
+  data-subject-request.entity.ts                             |    92.5 |      100 |       0 |    92.1 | 96,99,129                                                                         
+  legal-text.entity.ts                                       |     100 |      100 |     100 |     100 |                                                                                   
+  party-privacy-mark.entity.ts                               |   91.66 |      100 |       0 |      90 | 27                                                                                
+  privacy-incident.entity.ts                                 |    92.3 |      100 |       0 |    90.9 | 15                                                                                
+  retention-policy.entity.ts                                 |     100 |      100 |     100 |     100 |                                                                                   
+ privacy/evidence                                            |     100 |      100 |     100 |     100 |                                                                                   
+  privacy-evidence.controller.ts                             |     100 |      100 |     100 |     100 |                                                                                   
+ privacy/incidents                                           |     100 |      100 |     100 |     100 |                                                                                   
+  incidents.controller.ts                                    |     100 |      100 |     100 |     100 |                                                                                   
+  incidents.service.ts                                       |     100 |      100 |     100 |     100 |                                                                                   
+ privacy/inventory                                           |     100 |       50 |     100 |     100 |                                                                                   
+  inventory.controller.ts                                    |     100 |      100 |     100 |     100 |                                                                                   
+  inventory.service.ts                                       |     100 |       50 |     100 |     100 | 111                                                                               
+ privacy/legal-texts                                         |     100 |     92.3 |     100 |     100 |                                                                                   
+  legal-texts.controller.ts                                  |     100 |      100 |     100 |     100 |                                                                                   
+  legal-texts.service.ts                                     |     100 |    91.66 |     100 |     100 | 54                                                                                
+ privacy/marks                                               |   97.29 |      100 |    92.3 |   96.96 |                                                                                   
+  marks.controller.ts                                        |   88.23 |      100 |      50 |   86.66 | 36-37                                                                             
+  marks.service.ts                                           |     100 |      100 |     100 |     100 |                                                                                   
+  privacy-marks.adapter.ts                                   |     100 |      100 |     100 |     100 |                                                                                   
+ privacy/ports                                               |     100 |       50 |     100 |     100 |                                                                                   
+  contract-impersonation.port.ts                             |     100 |      100 |     100 |     100 |                                                                                   
+  index.ts                                                   |     100 |      100 |     100 |     100 |                                                                                   
+  personal-data-erasure.port.ts                              |     100 |      100 |     100 |     100 |                                                                                   
+  privacy-authorization-read.port.ts                         |     100 |      100 |     100 |     100 |                                                                                   
+  privacy-authorization-write.port.ts                        |     100 |      100 |     100 |     100 |                                                                                   
+  privacy-legal-text-read.port.ts                            |     100 |      100 |     100 |     100 |                                                                                   
+  privacy-marks-read.port.ts                                 |     100 |      100 |     100 |     100 |                                                                                   
+  privacy-purpose-read.port.ts                               |     100 |      100 |     100 |     100 |                                                                                   
+  privacy-tenant-query.ts                                    |     100 |       50 |     100 |     100 | 21                                                                                
+  unavailable-privacy-ports.adapters.ts                      |     100 |      100 |     100 |     100 |                                                                                   
+ privacy/purposes                                            |   35.87 |    13.04 |      50 |   33.33 |                                                                                   
+  privacy-purposes.postgres.integration.spec.ts              |       0 |        0 |       0 |       0 | 1-202                                                                             
+  purposes.controller.ts                                     |     100 |      100 |     100 |     100 |                                                                                   
+  purposes.service.ts                                        |     100 |      100 |     100 |     100 |                                                                                   
+ privacy/requests                                            |    36.3 |    61.51 |   28.99 |   36.22 |                                                                                   
+  billing-fiscal-erasure.postgres.integration.spec.ts        |       0 |        0 |       0 |       0 | 1-461                                                                             
+  erasure-errors.ts                                          |   70.58 |      100 |    37.5 |   70.58 | 11,32,41,49,67                                                                    
+  index.ts                                                   |     100 |      100 |     100 |     100 |                                                                                   
+  privacy-erasure-api.postgres.integration.spec.ts           |       0 |        0 |       0 |       0 | 1-761                                                                             
+  requests-domain.ts                                         |   96.66 |    85.71 |     100 |   96.66 | 95                                                                                
+  requests.controller.ts                                     |   96.22 |      100 |   92.85 |      96 | 190-191                                                                           
+  requests.service.postgres.integration.spec.ts              |       0 |        0 |       0 |       0 | 1-985                                                                             
+  requests.service.ts                                        |   92.82 |    83.14 |   95.65 |    94.4 | 139,217,356,464,510,521,846-852,926,931,937,950,989,1060,1063,1200-1207,1217,1224 
+  retention-clock.postgres.integration.spec.ts               |       0 |        0 |       0 |       0 | 1-430                                                                             
+ privacy/requests/ports                                      |   97.67 |       88 |      90 |   97.36 |                                                                                   
+  billing-standing-read.port.ts                              |     100 |      100 |     100 |     100 |                                                                                   
+  contract-standing-read.port.ts                             |     100 |      100 |     100 |     100 |                                                                                   
+  index.ts                                                   |     100 |      100 |     100 |     100 |                                                                                   
+  privacy-requests-read.adapter.ts                           |   96.77 |       88 |   88.88 |   96.42 | 50                                                                                
+  privacy-requests-read.port.ts                              |     100 |      100 |     100 |     100 |                                                                                   
+  unavailable-contract-standing.adapter.ts                   |     100 |      100 |     100 |     100 |                                                                                   
+ privacy/retention                                           |     100 |      100 |     100 |     100 |                                                                                   
+  retention.controller.ts                                    |     100 |      100 |     100 |     100 |                                                                                   
+  retention.service.ts                                       |     100 |      100 |     100 |     100 |                                                                                   
+-------------------------------------------------------------|---------|----------|---------|---------|-----------------------------------------------------------------------------------
+Jest: Coverage data for **/serialized-asset-useful-life.util.ts was not found.
+
+Summary of all failing tests
+FAIL modules/auth/auth.service.spec.ts (14.696 s)
+  ÔùÅ AuthService ÔÇ║ login() ÔÇ║ incrementa (atomico) failedLoginAttempts cuando la contrasena es incorrecta
+
+    expect(received).rejects.toThrow(expected)
+
+    Expected constructor: UnauthorizedException
+    Received constructor: Error
+
+    Received message: "registerFailedAttempt: el usuario user-uuid-1 no se actualiz├│ dentro de la transacci├│n."
+
+          1624 |     const row = rows[0];
+          1625 |     if (!row) {
+        > 1626 |       throw new Error(
+               |             ^
+          1627 |         `registerFailedAttempt: el usuario ${userId} no se actualiz├│ dentro de la transacci├│n.`,
+          1628 |       );
+          1629 |     }
+
+      at AuthService.registerFailedAttempt (modules/auth/auth.service.ts:1626:13)
+      at modules/auth/auth.service.ts:429:30
+      at AuthService.login (modules/auth/auth.service.ts:387:21)
+      at Object.<anonymous> (modules/auth/auth.service.spec.ts:371:7)
+      at Object.toThrow (../../../node_modules/.pnpm/expect@29.7.0/node_modules/expect/build/index.js:218:22)
+      at Object.<anonymous> (modules/auth/auth.service.spec.ts:371:48)
+
+  ÔùÅ AuthService ÔÇ║ login() ÔÇ║ CA-7 ÔÇö usuario inexistente y contrase├▒a err├│nea responden el mismo mensaje
+
+    expect(received).toBeInstanceOf(expected)
+
+    Expected constructor: UnauthorizedException
+    Received constructor: Error
+
+      404 |         .login({ email: 'test@example.com', password: 'WrongPass1!' })
+      405 |         .catch((e: unknown) => e);
+    > 406 |       expect(wrongError).toBeInstanceOf(UnauthorizedException);
+          |                          ^
+      407 |       expect((wrongError as Error).message).toBe('Credenciales invalidas.');
+      408 |       expect((wrongError as Error).message).toBe((missingError as Error).message);
+      409 |     });
+
+      at Object.<anonymous> (modules/auth/auth.service.spec.ts:406:26)
+
+  ÔùÅ AuthService ÔÇ║ changePassword() ÔÇ║ lanza UnauthorizedException cuando la contrasena actual es incorrecta
+
+    expect(received).rejects.toThrow(expected)
+
+    Expected substring: "La contrase├▒a actual no coincide con la que usas para iniciar sesi├│n."
+    Received message:   "registerFailedAttempt: el usuario user-uuid-1 no se actualiz├│ dentro de la transacci├│n."
+
+          1624 |     const row = rows[0];
+          1625 |     if (!row) {
+        > 1626 |       throw new Error(
+               |             ^
+          1627 |         `registerFailedAttempt: el usuario ${userId} no se actualiz├│ dentro de la transacci├│n.`,
+          1628 |       );
+          1629 |     }
+
+      at AuthService.registerFailedAttempt (modules/auth/auth.service.ts:1626:13)
+      at modules/auth/auth.service.ts:1134:30
+      at AuthService.changePassword (modules/auth/auth.service.ts:1116:56)
+      at Object.<anonymous> (modules/auth/auth.service.spec.ts:1714:7)
+      at Object.toThrow (../../../node_modules/.pnpm/expect@29.7.0/node_modules/expect/build/index.js:218:22)
+      at Object.<anonymous> (modules/auth/auth.service.spec.ts:1719:17)
+
+  ÔùÅ AuthService ÔÇ║ changePassword() ÔÇ║ P-09: cuenta el fallo de currentPassword en change-password
+
+    expect(received).rejects.toThrow(expected)
+
+    Expected constructor: UnauthorizedException
+    Received constructor: Error
+
+    Received message: "registerFailedAttempt: el usuario user-uuid-1 no se actualiz├│ dentro de la transacci├│n."
+
+          1624 |     const row = rows[0];
+          1625 |     if (!row) {
+        > 1626 |       throw new Error(
+               |             ^
+          1627 |         `registerFailedAttempt: el usuario ${userId} no se actualiz├│ dentro de la transacci├│n.`,
+          1628 |       );
+          1629 |     }
+
+      at AuthService.registerFailedAttempt (modules/auth/auth.service.ts:1626:13)
+      at modules/auth/auth.service.ts:1134:30
+      at AuthService.changePassword (modules/auth/auth.service.ts:1116:56)
+      at Object.<anonymous> (modules/auth/auth.service.spec.ts:1779:7)
+      at Object.toThrow (../../../node_modules/.pnpm/expect@29.7.0/node_modules/expect/build/index.js:218:22)
+      at Object.<anonymous> (modules/auth/auth.service.spec.ts:1784:17)
+
+  ÔùÅ AuthService ÔÇ║ registerFailedAttempt() ÔÇö audit ACCOUNT_LOCKED (MOD02) ÔÇ║ emite audit ACCOUNT_LOCKED cuando se alcanza el limite de intentos fallidos
+
+    expect(jest.fn()).toHaveBeenCalledWith(...expected)
+
+    Expected: ObjectContaining {"action": "ACCOUNT_LOCKED"}
+
+    Number of calls: 0
+
+      2366 |       ).rejects.toThrow();
+      2367 |
+    > 2368 |       expect(auditService.log).toHaveBeenCalledWith(
+           |                                ^
+      2369 |         expect.objectContaining({ action: 'ACCOUNT_LOCKED' }),
+      2370 |       );
+      2371 |     });
+
+      at Object.<anonymous> (modules/auth/auth.service.spec.ts:2368:32)
+
+
+Test Suites: 1 failed, 473 passed, 474 total
+Tests:       5 failed, 6279 passed, 6284 total
+Snapshots:   0 total
+Time:        106.951 s, estimated 153 s
+Ran all test suites.
+undefined
+C:\appiw\apps\api:
+ÔÇëERR_PNPM_RECURSIVE_EXEC_FIRST_FAILÔÇë Command failed with exit code 1: jest --coverage --collectCoverageFrom=modules/privacy/**/*.ts
+

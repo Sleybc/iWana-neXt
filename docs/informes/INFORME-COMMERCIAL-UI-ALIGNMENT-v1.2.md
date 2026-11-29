@@ -13,7 +13,7 @@
 
 ## Resumen ejecutivo
 
-Segunda capa de auditoría (pasadas cumplimiento → managers → tarea del operador) dejó el módulo en **51/100**. Fase E remedió H1–H12 con protocolo multiagente. [SR-QA](2f29e3f5-21e6-4826-908f-927c1097fffb) recalculó **100/100** (aprobador ≠ productor) y recomienda **GO Fase E**.
+Segunda capa de auditoría (pasadas cumplimiento → managers → tarea del operador) dejó el módulo en **51/100**. Fase E remedió H1–H12 con protocolo multiagente. SR-QA (sesión `2f29e3f5-21e6-4826-908f-927c1097fffb`) recalculó **100/100** (aprobador ≠ productor) y recomienda **GO Fase E**.
 
 | Métrica | Pre-Fase E | Post-Fase E |
 | --- | --- | --- |
@@ -30,13 +30,13 @@ Segunda capa de auditoría (pasadas cumplimiento → managers → tarea del oper
 
 | Ola | Agentes | Resultado |
 | --- | --- | --- |
-| 1 Design | [DS-OWNER](2ec5de81-f240-433c-9411-cd576fddf294) · [PROD-UX](332301ef-7c52-4b0e-90f5-d74c50094be4) | Contrato SidePeek/DataTableHead; UX H8–H12 |
+| 1 Design | DS-OWNER (sesión `2ec5de81-f240-433c-9411-cd576fddf294`) · PROD-UX (sesión `332301ef-7c52-4b0e-90f5-d74c50094be4`) | Contrato SidePeek/DataTableHead; UX H8–H12 |
 | Desempates EM-ARCH | — | H1: **no Radix** (Dialog custom). H8 tributario: **G2b** alineado ADR-031 |
-| 2a FE | [FE-PLATFORM](b580aea5-80f8-40a1-8495-e42cf66dd155) | H1–7 + H11 |
+| 2a FE | FE-PLATFORM (sesión `b580aea5-80f8-40a1-8495-e42cf66dd155`) | H1–7 + H11 |
 | 2b FE | mismo | H9 + H12 navegación |
-| 2 API | [SR-FULL](ea577c93-5540-4dc8-b1e1-6367bd847d90) | Extensión aditiva `GET /commercial/dashboard/summary` |
-| 2c FE | [FE-PLATFORM](ddbacc08-551a-46f3-8884-e2660d6cf91e) | H8 + H10 Resumen (re-lanzada tras stall) |
-| 3 QA | [SR-QA](2f29e3f5-21e6-4826-908f-927c1097fffb) | G6 GO · 100/100 |
+| 2 API | SR-FULL (sesión `ea577c93-5540-4dc8-b1e1-6367bd847d90`) | Extensión aditiva `GET /commercial/dashboard/summary` |
+| 2c FE | FE-PLATFORM (sesión `ddbacc08-551a-46f3-8884-e2660d6cf91e`) | H8 + H10 Resumen (re-lanzada tras stall) |
+| 3 QA | SR-QA (sesión `2f29e3f5-21e6-4826-908f-927c1097fffb`) | G6 GO · 100/100 |
 
 **Consultas DS registradas:** H1/H3 (SPEC congelada); H7 promoción `PortalSuccessAlert` → **diferir Fase F**.
 
@@ -73,7 +73,7 @@ Segunda capa de auditoría (pasadas cumplimiento → managers → tarea del oper
 
 ## Deuda post-G7 — remediada (2026-07-23)
 
-Verificación [SR-QA](2ab91d44-d83f-4218-8c43-8e94a842d505) + residual tests [FE-PLATFORM](770dba51-4919-4c7d-b4ed-273312d76626).
+Verificación SR-QA (sesión `2ab91d44-d83f-4218-8c43-8e94a842d505`) + residual tests FE-PLATFORM (sesión `770dba51-4919-4c7d-b4ed-273312d76626`).
 
 | Deuda | Estado |
 | --- | --- |

@@ -1060,6 +1060,8 @@ sequenceDiagram
 
 ### Variables de entorno (.env.example completo)
 
+> **Fe de erratas (2026-11-29).** El bloque siguiente es el diseño de 2026-03 y ya no coincide con el código. La fuente vigente es [`.env.example`](../../.env.example). Nombres que cambiaron: `DATABASE_*` → `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME` (`apps/api/src/app.config.ts`); `JWT_*_KEY_PATH` → `JWT_PRIVATE_KEY` y `JWT_PUBLIC_KEY`, con la llave en el valor; `ENCRYPTION_KEY` → `PII_ENCRYPTION_KEY`. No existen `BULL_REDIS_*` (BullMQ usa `REDIS_*`) ni `THROTTLE_*` (el límite está fijo en `app.module.ts`).
+
 ```dotenv
 # Runtime
 NODE_ENV=development

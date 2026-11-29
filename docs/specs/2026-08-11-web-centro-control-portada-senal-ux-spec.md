@@ -24,7 +24,7 @@ El operador SYSTEM_ADMIN abre el Centro de control para resolver, en menos de 30
 
 > ¿Qué está bien, qué requiere acción y a dónde voy?
 
-La spec 2026-07-20 resolvió detección + filtro *en sitio* montando el mismo [`TenantsTable`](../../apps/web/src/components/dashboard/TenantsTable.tsx) que ya vive en `/tenants`. Eso duplica el directorio, infla el resumen con prosa fija y deja «Directorio por estado» como filtro de una tabla que no debería estar en el home.
+La spec 2026-07-20 resolvió detección + filtro *en sitio* montando el mismo [`TenantsTable`](../../apps/web/src/components/tenants/TenantsTable.tsx) que ya vive en `/tenants`. Eso duplica el directorio, infla el resumen con prosa fija y deja «Directorio por estado» como filtro de una tabla que no debería estar en el home.
 
 | Enfoque | Veredicto |
 | --- | --- |

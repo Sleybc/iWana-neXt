@@ -248,7 +248,7 @@ Se ejecutó una auditoría estática de diseño sobre `apps/portal` usando el ro
 - `Portal operativo sobrio`: superficies sólidas, bordes grises semánticos, radios moderados, sombras mínimas, foco visible consistente, copy operativo y densidad adecuada para sesiones largas de trabajo.
 
 **Documentos generados para ejecución:**
-- [PLAN-TRANSVERSAL-PORTAL-REFINAMIENTO-UI-FASE-02-v1.0.md](../plans/PLAN-TRANSVERSAL-PORTAL-REFINAMIENTO-UI-FASE-02-v1.0.md)
+- PLAN-TRANSVERSAL-PORTAL-REFINAMIENTO-UI-FASE-02-v1.0.md (no existe en el repo)
 - [PROMPT-TRANSVERSAL-PORTAL-REFINAMIENTO-UI-FASE-02-v1.0.md](../prompts/PROMPT-TRANSVERSAL-PORTAL-REFINAMIENTO-UI-FASE-02-v1.0.md)
 
 **Criterios de salida definidos para Fullstack:**
@@ -266,9 +266,9 @@ Se ejecutó una auditoría estática de diseño sobre `apps/portal` usando el ro
 Se ejecutó el refinamiento UI sistémico aprobado para `apps/portal` con alcance **local al frontend del portal**, sin cambios en contratos API, tenancy, auth, roles ni stack. La dirección aplicada fue **portal operativo sobrio**, priorizando consistencia de shell, estados reutilizables, foco visible y reducción de drift visual entre dashboard, CRM, comercial, configuración, usuarios, perfil y login.
 
 **Documentos base de ejecución:**
-- [PLAN-TRANSVERSAL-PORTAL-REFINAMIENTO-UI-FASE-02-v1.0.md](../plans/PLAN-TRANSVERSAL-PORTAL-REFINAMIENTO-UI-FASE-02-v1.0.md)
+- PLAN-TRANSVERSAL-PORTAL-REFINAMIENTO-UI-FASE-02-v1.0.md (no existe en el repo)
 - [PROMPT-TRANSVERSAL-PORTAL-REFINAMIENTO-UI-FASE-02-v1.0.md](../prompts/PROMPT-TRANSVERSAL-PORTAL-REFINAMIENTO-UI-FASE-02-v1.0.md)
-- [2026-05-04-portal-ui-refinamiento-fase-02-design.md](../specs/2026-05-04-portal-ui-refinamiento-fase-02-design.md)
+- 2026-05-04-portal-ui-refinamiento-fase-02-design.md (no existe en el repo)
 
 **Cambios ejecutados:**
 1. Se creó la primitive local `apps/portal/src/components/shared/portal-ui.tsx` con `PortalPanel`, `PortalSectionHeader`, `PortalAlert`, `PortalEmptyState`, `PortalSkeletonBlock` e `interactiveFocusClassName`.
@@ -491,8 +491,8 @@ Se aprobó una nueva dirección transversal de diseño para `apps/portal`: **Por
 > Cada pantalla presenta el módulo una sola vez. Después de eso, todo debe ser navegación, estado, acción o contenido operativo.
 
 **Documentos generados para ejecución:**
-- [SPEC-TRANSVERSAL-PORTAL-COMPACTA-OPERATIVA-FASE-03-v1.0.md](../specs/SPEC-TRANSVERSAL-PORTAL-COMPACTA-OPERATIVA-FASE-03-v1.0.md)
-- [PLAN-TRANSVERSAL-PORTAL-COMPACTA-OPERATIVA-FASE-03-v1.0.md](../plans/PLAN-TRANSVERSAL-PORTAL-COMPACTA-OPERATIVA-FASE-03-v1.0.md)
+- SPEC-TRANSVERSAL-PORTAL-COMPACTA-OPERATIVA-FASE-03-v1.0.md (no existe en el repo)
+- PLAN-TRANSVERSAL-PORTAL-COMPACTA-OPERATIVA-FASE-03-v1.0.md (no existe en el repo)
 - [PROMPT-TRANSVERSAL-PORTAL-COMPACTA-OPERATIVA-FASE-03-v1.0.md](../prompts/PROMPT-TRANSVERSAL-PORTAL-COMPACTA-OPERATIVA-FASE-03-v1.0.md)
 
 **Alcance previsto:**
@@ -524,10 +524,10 @@ Se aprobó una nueva dirección transversal de diseño para `apps/portal`: **Por
 Se ejecutó el cierre operativo de la Fase 03 sobre el worktree actual de `apps/portal`, manteniendo la dirección aprobada **Portal compacta operativa: header único + workspace** y evitando reabrir contratos, tenancy, auth o stack.
 
 **Artefactos de soporte:**
-- [SPEC-TRANSVERSAL-PORTAL-COMPACTA-OPERATIVA-FASE-03-v1.0.md](../specs/SPEC-TRANSVERSAL-PORTAL-COMPACTA-OPERATIVA-FASE-03-v1.0.md)
-- [PLAN-TRANSVERSAL-PORTAL-COMPACTA-OPERATIVA-FASE-03-v1.0.md](../plans/PLAN-TRANSVERSAL-PORTAL-COMPACTA-OPERATIVA-FASE-03-v1.0.md)
+- SPEC-TRANSVERSAL-PORTAL-COMPACTA-OPERATIVA-FASE-03-v1.0.md (no existe en el repo)
+- PLAN-TRANSVERSAL-PORTAL-COMPACTA-OPERATIVA-FASE-03-v1.0.md (no existe en el repo)
 - [PROMPT-TRANSVERSAL-PORTAL-COMPACTA-OPERATIVA-FASE-03-v1.0.md](../prompts/PROMPT-TRANSVERSAL-PORTAL-COMPACTA-OPERATIVA-FASE-03-v1.0.md)
-- [2026-05-04-portal-compacta-operativa-fase-03-design.md](../specs/2026-05-04-portal-compacta-operativa-fase-03-design.md)
+- 2026-05-04-portal-compacta-operativa-fase-03-design.md (no existe en el repo)
 
 **Correcciones aplicadas:**
 - se eliminó el banner introductorio permanente de `CommercialClient`;

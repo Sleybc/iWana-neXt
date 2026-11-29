@@ -4,7 +4,7 @@
 **Destinatario:** AI-FE-PLATFORM  
 **Fecha:** 2026-07-24  
 **Precondición:** ADR-064 aprobado por CTO (o go condicionado del CTO)  
-**Contrato DS:** [DS-OWNER](89b2e45a-85bd-464e-853f-c5959c91cc00) · **UX:** [PROD-UX](61b340c7-4300-429f-a02b-4fb5f08afa71)
+**Contrato DS:** DS-OWNER (sesión `89b2e45a-85bd-464e-853f-c5959c91cc00`) · **UX:** PROD-UX (sesión `61b340c7-4300-429f-a02b-4fb5f08afa71`)
 
 ## Alcance
 

@@ -40,18 +40,18 @@
 ## 2. Artefactos de entrada obligatorios
 
 - Plantilla base: [TEMPLATE-PROMPT-EJECUCION-FASE-MODULO.md](TEMPLATE-PROMPT-EJECUCION-FASE-MODULO.md)
-- Spec de diseño: [2026-05-07-portal-settings-redesign-design.md](../specs/2026-05-07-portal-settings-redesign-design.md)
-- Plan de implementación: [PLAN-TRANSVERSAL-PORTAL-SETTINGS-REDISENO-UI-v1.0.md](../plans/PLAN-TRANSVERSAL-PORTAL-SETTINGS-REDISENO-UI-v1.0.md)
-- Perfil Senior UI: [Perfil_IA_Senior_UI_Systems_Designer_v1.md](../roles/_historico/Perfil_IA_Senior_UI_Systems_Designer_v1.md)
+- Spec de diseño: 2026-05-07-portal-settings-redesign-design.md (no existe en el repo)
+- Plan de implementación: PLAN-TRANSVERSAL-PORTAL-SETTINGS-REDISENO-UI-v1.0.md (no existe en el repo)
+- Perfil Senior UI: Perfil_IA_Senior_UI_Systems_Designer_v1.md (perfil retirado en `6770730c`; `git show 6770730c^:docs/roles/_historico/Perfil_IA_Senior_UI_Systems_Designer_v1.md`)
 - Stack base: [Stack_Tecnologico.md](../prds/Stack_Tecnologico.md)
 - Informe vivo actualizado: [INFORME-TRANSVERSAL-ENABLEMENT-OPERATIVO-v1.0.md](../informes/INFORME-TRANSVERSAL-ENABLEMENT-OPERATIVO-v1.0.md)
 - Referencias de implementación actuales:
   - [apps/portal/src/components/settings/SettingsClient.tsx](../../apps/portal/src/components/settings/SettingsClient.tsx)
-  - [apps/portal/src/components/settings/SettingsOverviewPanel.tsx](../../apps/portal/src/components/settings/SettingsOverviewPanel.tsx)
+  - apps/portal/src/components/settings/SettingsOverviewPanel.tsx (no existe en el repo)
   - [apps/portal/src/components/settings/BrandingForm.tsx](../../apps/portal/src/components/settings/BrandingForm.tsx)
-  - [apps/portal/src/components/settings/PlanCatalogManager.tsx](../../apps/portal/src/components/settings/PlanCatalogManager.tsx)
-  - [apps/portal/src/components/settings/AdditionalProductsManager.tsx](../../apps/portal/src/components/settings/AdditionalProductsManager.tsx)
-  - [apps/portal/src/components/settings/AdditionalServicesManager.tsx](../../apps/portal/src/components/settings/AdditionalServicesManager.tsx)
+  - apps/portal/src/components/settings/PlanCatalogManager.tsx (no existe en el repo)
+  - apps/portal/src/components/settings/AdditionalProductsManager.tsx (no existe en el repo)
+  - apps/portal/src/components/settings/AdditionalServicesManager.tsx (no existe en el repo)
   - [apps/portal/src/components/settings/CoverageCheckSection.tsx](../../apps/portal/src/components/settings/CoverageCheckSection.tsx)
 - Artefactos faltantes detectados: no hay HLD específico para este correctivo visual; la fase se ejecuta como rediseño transversal gobernado por el spec y plan de esta entrega.
 

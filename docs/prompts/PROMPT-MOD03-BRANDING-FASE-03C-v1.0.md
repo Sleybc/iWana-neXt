@@ -38,7 +38,7 @@
 
 - PRD: [docs/prds/PRD-MOD03-BRANDING-EMPRESARIAL-v2.0.md](../prds/PRD-MOD03-BRANDING-EMPRESARIAL-v2.0.md)
 - HLD: [docs/hlds/HLD-TRANSVERSAL-MEDIA-ASSETS-v1.0.md](../hlds/HLD-TRANSVERSAL-MEDIA-ASSETS-v1.0.md)
-- Plan: [docs/plans/PLAN-MOD03-BRANDING-EMPRESARIAL-FASE-03-v1.0.md](../plans/PLAN-MOD03-BRANDING-EMPRESARIAL-FASE-03-v1.0.md)
+- Plan: docs/plans/PLAN-MOD03-BRANDING-EMPRESARIAL-FASE-03-v1.0.md (no existe en el repo)
 - Contratos: OpenAPI estable de 03B.
 - ADR-023 TailAdmin: [docs/adrs/ADR-023-Referencia-TailAdmin-Shell-Dashboard.md](../adrs/ADR-023-Referencia-TailAdmin-Shell-Dashboard.md)
 - Skills: `nextjs-app-router-patterns`, `frontend-dev-guidelines`, `core-components`, `tailwind-patterns`, `wcag-audit-patterns`, `i18n-localization`, `playwright-skill`, `e2e-testing-patterns`, `frontend-security-coder`.

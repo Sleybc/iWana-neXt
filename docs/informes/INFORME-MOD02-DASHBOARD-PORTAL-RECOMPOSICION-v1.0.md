@@ -561,15 +561,15 @@ Ninguno se infiere de este GO (ADR-069).
 
 | Track | Agente | ID sesión |
 | --- | --- | --- |
-| E · SEC-ENG | [SEC-ENG consulta AUDITOR](986c06de-ce31-42a5-a4ea-7bb9cde5a34d) | **GO condicionado** (2026-08-11) |
-| B · DS-OWNER | [DS-OWNER contrato v1.3](f16e14a3-6316-485f-a1c1-bb8b9a40f79d) | **Hecho** — DS v1.3 congelado |
-| UX · PROD-UX | [PROD-UX adendas Ver más](203c093e-d92a-4685-9463-f09b39411f4e) | **Hecho** — U-1/U-2/U-3 en UX spec |
-| A · SR-FULL MFA | [SR-FULL copy MFA](551e9811-0f18-4426-8c20-b64f79711f96) | **Hecho** — A-1/A-2 · tenant-self 17/17 |
-| A · SR-FULL A-3 | [SR-FULL A-3 audit AUDITOR](c88c2f63-bd6d-406f-9cd2-2a5e3c6db47a) | **Hecho** — list +AUDITOR; export sin AUDITOR; sanitize read; 37 tests |
-| C · FE-PLATFORM | [FE-PLATFORM delta C-1…C-12](ab543119-ee15-4587-a608-ebb8446a8d99) | **Hecho** — C-1…C-12 · jest 99/99 · audit-ui P0/P1=0 |
-| C · FE C-13 | [FE C-13 historial AUDITOR](57644670-bf0d-41b1-9fed-f5a90ebdd13f) | **Hecho** — change-history AUDITOR · 68/68 |
+| E · SEC-ENG | SEC-ENG consulta AUDITOR (sesión `986c06de-ce31-42a5-a4ea-7bb9cde5a34d`) | **GO condicionado** (2026-08-11) |
+| B · DS-OWNER | DS-OWNER contrato v1.3 (sesión `f16e14a3-6316-485f-a1c1-bb8b9a40f79d`) | **Hecho** — DS v1.3 congelado |
+| UX · PROD-UX | PROD-UX adendas Ver más (sesión `203c093e-d92a-4685-9463-f09b39411f4e`) | **Hecho** — U-1/U-2/U-3 en UX spec |
+| A · SR-FULL MFA | SR-FULL copy MFA (sesión `551e9811-0f18-4426-8c20-b64f79711f96`) | **Hecho** — A-1/A-2 · tenant-self 17/17 |
+| A · SR-FULL A-3 | SR-FULL A-3 audit AUDITOR (sesión `c88c2f63-bd6d-406f-9cd2-2a5e3c6db47a`) | **Hecho** — list +AUDITOR; export sin AUDITOR; sanitize read; 37 tests |
+| C · FE-PLATFORM | FE-PLATFORM delta C-1…C-12 (sesión `ab543119-ee15-4587-a608-ebb8446a8d99`) | **Hecho** — C-1…C-12 · jest 99/99 · audit-ui P0/P1=0 |
+| C · FE C-13 | FE C-13 historial AUDITOR (sesión `57644670-bf0d-41b1-9fed-f5a90ebdd13f`) | **Hecho** — change-history AUDITOR · 68/68 |
 
-**Oleada 2 (QA):** [SR-QA verificar delta UX](fc16160a-2913-47a7-93f6-f0cd8c479858) → **GO condicionado**
+**Oleada 2 (QA):** SR-QA verificar delta UX (sesión `fc16160a-2913-47a7-93f6-f0cd8c479858`) → **GO condicionado**
 
 | CA | Resultado |
 | --- | --- |
@@ -578,9 +578,9 @@ Ninguno se infiere de este GO (ADR-069).
 | Cov dashboard | stmts **81,95%** / lines **85,05%** (sin retroceso) |
 | E2E | no corrido (Chromium ausente); mock aún «MFA no obligatorio» |
 
-**Oleada 2b (remediación QA):** [FE tests D-1 D-3 + E2E MFA](ad0373fe-8026-4bcf-a184-188a5b30a974) → **Hecho** (DashboardClient 21/21; mocks E2E MFA alineados)
+**Oleada 2b (remediación QA):** FE tests D-1 D-3 + E2E MFA (sesión `ad0373fe-8026-4bcf-a184-188a5b30a974`) → **Hecho** (DashboardClient 21/21; mocks E2E MFA alineados)
 
-**Oleada 2c (re-dictamen QA):** [SR-QA re-dictamen CA-03-05](fc16160a-2913-47a7-93f6-f0cd8c479858) → **GO condicionado** (solo E2E Chromium no ejecutado en sandbox; patrón G6)
+**Oleada 2c (re-dictamen QA):** SR-QA re-dictamen CA-03-05 (sesión `fc16160a-2913-47a7-93f6-f0cd8c479858`) → **GO condicionado** (solo E2E Chromium no ejecutado en sandbox; patrón G6)
 
 | Métrica | Valor |
 | --- | --- |
@@ -600,7 +600,7 @@ Tracks cerrados: SEC · DS v1.3 · PROD-UX · SR-FULL A-1…A-3 · FE C-1…C-13
 
 ### Dictamen SEC (pista E) — 2026-08-11
 
-**Veredicto:** GO condicionado · agente [SEC-ENG consulta AUDITOR](986c06de-ce31-42a5-a4ea-7bb9cde5a34d)
+**Veredicto:** GO condicionado · agente SEC-ENG consulta AUDITOR (sesión `986c06de-ce31-42a5-a4ea-7bb9cde5a34d`)
 
 **Controles mínimos (merge):**
 1. `@Roles` list `GET /audit-logs` + `UserRole.AUDITOR`; tenant solo JWT.
@@ -610,7 +610,7 @@ Tracks cerrados: SEC · DS v1.3 · PROD-UX · SR-FULL A-1…A-3 · FE C-1…C-13
 5. Tests: AUDITOR 200; otros 403; aislamiento tenant; sanitize read.
 6. HLD-MOD02 §5.2 casilla AUDITOR «Actividad reciente» → Sí, citando este dictamen.
 
-| A · SR-FULL A-3 | [SR-FULL A-3 audit AUDITOR](c88c2f63-bd6d-406f-9cd2-2a5e3c6db47a) | desbloqueado tras SEC GO |
+| A · SR-FULL A-3 | SR-FULL A-3 audit AUDITOR (sesión `c88c2f63-bd6d-406f-9cd2-2a5e3c6db47a`) | desbloqueado tras SEC GO |
 
 ### Actualización de ejecución local — 2026-08-11
 
@@ -859,4 +859,4 @@ Nota de cobertura: el `collectCoverageFrom=src/components/dashboard/**/*.{ts,tsx
 
 **Calidad de la remediación: GO.** Los tres P1 del review §11 quedan cerrados. El delta UX v1.2 queda **ratificado en superficie UI** (ya no bloqueado por §11). **G6.5 y G7 siguen abiertos** (ADR-069): no se infieren de este GO.
 
-Tracks: [PROD-UX](012d9363-fc34-4756-8b04-87a26d75aa20) · [DS-OWNER](fef0bc22-dc62-4e67-add7-175ce5dd7ef9) · [FE-PLATFORM](e1bf430d-0841-4de3-8a65-695d917a74ea) · [SR-QA](a3326c86-8e04-47cc-82ab-912496ce1f4c).
+Tracks: PROD-UX (sesión `012d9363-fc34-4756-8b04-87a26d75aa20`) · DS-OWNER (sesión `fef0bc22-dc62-4e67-add7-175ce5dd7ef9`) · FE-PLATFORM (sesión `e1bf430d-0841-4de3-8a65-695d917a74ea`) · SR-QA (sesión `a3326c86-8e04-47cc-82ab-912496ce1f4c`).

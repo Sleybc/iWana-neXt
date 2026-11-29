@@ -28,7 +28,7 @@ No se modificaron contratos de API, componentes, schemas, topología Docker, sec
 
 | Comando o comprobación | Resultado real |
 | --- | --- |
-| Tres renders `docker compose ... config --quiet` (base, base+dev y base+prod con `.env.production.example`) | PASS, código 0 y sin volcar configuración ni valores. Docker emitió avisos de permiso al leer `C:\\Users\\SLEYB\\.docker\\config.json`; no alteraron el código de salida. |
+| Tres renders `docker compose ... config --quiet` (base, base+dev y base+prod con `.env.production.example`) | PASS, código 0 y sin volcar configuración ni valores. Docker emitió avisos de permiso al leer `%USERPROFILE%\\.docker\\config.json`; no alteraron el código de salida. |
 | Comprobación estática de exclusiones y ausencia de los seis artefactos retirados | PASS. Incluye `.backups`, `apps/api/storage`, payload de login, HAR/trace, `.pnpm-store`, `.eslintcache`, `__pycache__` y `*.pyc`. |
 | `pnpm install --frozen-lockfile --ignore-scripts --offline --lockfile-only` | PASS no destructivo. |
 | `pnpm turbo run build --dry=json` | El wrapper local no resolvió; el binario local directo se ejecutó con código 0 y confirmó inputs/variables de build. |

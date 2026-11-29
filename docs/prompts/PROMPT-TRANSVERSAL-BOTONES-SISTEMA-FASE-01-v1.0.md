@@ -36,10 +36,10 @@
 
 ## 2. Artefactos de entrada obligatorios
 
-- Spec visual: [SPEC-TRANSVERSAL-BOTONES-SISTEMA-FASE-01-v1.0.md](../specs/SPEC-TRANSVERSAL-BOTONES-SISTEMA-FASE-01-v1.0.md)
-- Plan de fase: [PLAN-TRANSVERSAL-BOTONES-SISTEMA-FASE-01-v1.0.md](../plans/PLAN-TRANSVERSAL-BOTONES-SISTEMA-FASE-01-v1.0.md)
+- Spec visual: SPEC-TRANSVERSAL-BOTONES-SISTEMA-FASE-01-v1.0.md (no existe en el repo)
+- Plan de fase: PLAN-TRANSVERSAL-BOTONES-SISTEMA-FASE-01-v1.0.md (no existe en el repo)
 - Plantilla base: [TEMPLATE-PROMPT-EJECUCION-FASE-MODULO.md](TEMPLATE-PROMPT-EJECUCION-FASE-MODULO.md)
-- Perfil Senior UI: [Perfil_IA_Senior_UI_Systems_Designer_v1.md](../roles/_historico/Perfil_IA_Senior_UI_Systems_Designer_v1.md)
+- Perfil Senior UI: Perfil_IA_Senior_UI_Systems_Designer_v1.md (perfil retirado en `6770730c`; `git show 6770730c^:docs/roles/_historico/Perfil_IA_Senior_UI_Systems_Designer_v1.md`)
 - Stack: [Stack_Tecnologico.md](../prds/Stack_Tecnologico.md)
 - Primitive base: [Button.tsx](../../packages/ui/src/components/Button.tsx)
 - Informe de trazabilidad: [INFORME-TRANSVERSAL-BOTONES-SISTEMA-FASE-01-v1.0.md](../informes/INFORME-TRANSVERSAL-BOTONES-SISTEMA-FASE-01-v1.0.md)

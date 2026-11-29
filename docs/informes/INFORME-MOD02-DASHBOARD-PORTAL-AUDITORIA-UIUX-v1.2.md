@@ -10,7 +10,7 @@
 **Etapa:** 6 — review de experiencia ([protocolo v1.5](../roles/Protocolo_Colaboracion_Multiagente_v1.md) §3bis)
 **Prompt:** [`PROMPT-MOD02-DASHBOARD-PORTAL-AUDITORIA-DISENO-v1.2.md`](../prompts/PROMPT-MOD02-DASHBOARD-PORTAL-AUDITORIA-DISENO-v1.2.md)
 **Superficie:** `apps/portal` → `/dashboard` — eje B1 tarjetas + retícula; chrome/copy residuales v1.1 no se reabren
-**Agentes:** [AI-PROD-UX](c220f137-0c01-4f21-a213-dcf378ad539b) · [AI-DS-OWNER](068dab95-73c3-4686-a44d-63d03938177d)
+**Agentes:** AI-PROD-UX (sesión `c220f137-0c01-4f21-a213-dcf378ad539b`) · AI-DS-OWNER (sesión `068dab95-73c3-4686-a44d-63d03938177d`)
 **Skills:** `iwana-identity-ui-review` (modo review) · `ui-ux-pro-max` (subordinada) · `docs-architect`
 
 **Relación:** [INFORME-MOD02-DASHBOARD-PORTAL-RECOMPOSICION-v1.0](INFORME-MOD02-DASHBOARD-PORTAL-RECOMPOSICION-v1.0.md) sigue el tracker G6 GO. Esta pieza no lo revierte.

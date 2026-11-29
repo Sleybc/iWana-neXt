@@ -29,7 +29,7 @@
 
 ## 2. Trazabilidad de la verificación (todo en modo solo lectura)
 
-Método: scripts auxiliares fuera del repo (`C:\Users\SLEYB\AppData\Local\Temp\opencode\`, no versionados), rol de lectura `iwana_app`, credenciales tomadas del `.env` del workspace (**no reproducidas aquí ni en ningún artefacto**). Cada consulta de tenant corrió en `BEGIN TRANSACTION READ ONLY` + `SET LOCAL search_path` + `ROLLBACK` (compatible pgBouncer). Consultas efectivamente ejecutadas y su resultado:
+Método: scripts auxiliares fuera del repo (`%USERPROFILE%\AppData\Local\Temp\opencode\`, no versionados), rol de lectura `iwana_app`, credenciales tomadas del `.env` del workspace (**no reproducidas aquí ni en ningún artefacto**). Cada consulta de tenant corrió en `BEGIN TRANSACTION READ ONLY` + `SET LOCAL search_path` + `ROLLBACK` (compatible pgBouncer). Consultas efectivamente ejecutadas y su resultado:
 
 1. **Enumeración de tenants** (`SELECT schema_name, status FROM public.tenants`) → 1 fila: `tenant_iwana`, `ACTIVE`.
 2. **Conteo total de productos por tenant** → `0`.

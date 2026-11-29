@@ -17,10 +17,10 @@
 
 | Ítem | Estado |
 | --- | --- |
-| Filtros comercial + TaxCatalog + categorías (API) | **Cerrada** — [SR-FULL](93b4db07-d6c7-4eb1-b85e-7a723bf5ce31) |
-| FE adoptar filtros/TaxCatalog/categorías | **Cerrada** — [FE-PLATFORM](ca19a34f-81da-4e45-bd9c-9f5f0590f17b) |
-| Matriz balances + homogeneizar + pickers | **Cerrada** — [FE-PLATFORM](9b8a54c4-d009-44e1-be3a-1ea59883486e) |
-| Sort comercial servidor `?sort=` | **Cerrada** — [FE-PLATFORM](127c9f64-31d8-48fd-99cf-360e00fe21fa) |
+| Filtros comercial + TaxCatalog + categorías (API) | **Cerrada** — SR-FULL (sesión `93b4db07-d6c7-4eb1-b85e-7a723bf5ce31`) |
+| FE adoptar filtros/TaxCatalog/categorías | **Cerrada** — FE-PLATFORM (sesión `ca19a34f-81da-4e45-bd9c-9f5f0590f17b`) |
+| Matriz balances + homogeneizar + pickers | **Cerrada** — FE-PLATFORM (sesión `9b8a54c4-d009-44e1-be3a-1ea59883486e`) |
+| Sort comercial servidor `?sort=` | **Cerrada** — FE-PLATFORM (sesión `127c9f64-31d8-48fd-99cf-360e00fe21fa`) |
 
 ## Excepciones / residual menor (no bloquean)
 

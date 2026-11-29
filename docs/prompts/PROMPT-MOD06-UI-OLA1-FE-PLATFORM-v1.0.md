@@ -9,7 +9,7 @@ agent: "fe-platform"
 
 **Modo:** Frontend Platform (implementa portal; no inventa tokens ni flujos).  
 **Orquestador:** AI-EM-ARCH.  
-**Precondición:** GO de [commercial-ui-wave1-prod-ux](./commercial-ui-wave1-prod-ux.prompt.md) + plan [2026-07-23-commercial-ui-audit-remediation](../../docs/plans/2026-07-23-commercial-ui-audit-remediation.md).
+**Precondición:** GO de commercial-ui-wave1-prod-ux (no existe en el repo) + plan [2026-07-23-commercial-ui-audit-remediation](../../docs/plans/2026-07-23-commercial-ui-audit-remediation.md).
 
 **Entradas:**
 - Spec delta Wave 1 (salida PROD-UX)
@@ -52,5 +52,5 @@ agent: "fe-platform"
 
 ## Stop / go
 
-- **GO interno FE** → disparar [commercial-ui-wave1-sr-qa](./commercial-ui-wave1-sr-qa.prompt.md).  
+- **GO interno FE** → disparar commercial-ui-wave1-sr-qa (no existe en el repo).  
 - **NO-GO** → tests fallan, focus no abre entidad, o `$0` sigue visible con precio null.

@@ -37,10 +37,10 @@
 
 ## 2. Artefactos de entrada obligatorios
 
-- Plan de fase: [PLAN-TRANSVERSAL-PORTAL-REFINAMIENTO-UI-FASE-02-v1.0.md](../plans/PLAN-TRANSVERSAL-PORTAL-REFINAMIENTO-UI-FASE-02-v1.0.md)
+- Plan de fase: PLAN-TRANSVERSAL-PORTAL-REFINAMIENTO-UI-FASE-02-v1.0.md (no existe en el repo)
 - Plantilla base: [TEMPLATE-PROMPT-EJECUCION-FASE-MODULO.md](TEMPLATE-PROMPT-EJECUCION-FASE-MODULO.md)
-- Perfil Senior UI: [Perfil_IA_Senior_UI_Systems_Designer_v1.md](../roles/_historico/Perfil_IA_Senior_UI_Systems_Designer_v1.md)
-- Skill activa: [.agents/skills/senior-ui-systems-designer/SKILL.md](../../.agents/skills/senior-ui-systems-designer/SKILL.md)
+- Perfil Senior UI: Perfil_IA_Senior_UI_Systems_Designer_v1.md (perfil retirado en `6770730c`; `git show 6770730c^:docs/roles/_historico/Perfil_IA_Senior_UI_Systems_Designer_v1.md`)
+- Skill activa: .agents/skills/senior-ui-systems-designer/SKILL.md (no existe en el repo)
 - Stack: [Stack_Tecnologico.md](../prds/Stack_Tecnologico.md)
 - ADR UI: [ADR-023-Referencia-TailAdmin-Shell-Dashboard.md](../adrs/ADR-023-Referencia-TailAdmin-Shell-Dashboard.md)
 - HLD dashboard empresa: [HLD-MOD02-DASHBOARD-EMPRESA-v1.0.md](../hlds/HLD-MOD02-DASHBOARD-EMPRESA-v1.0.md)

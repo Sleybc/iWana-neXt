@@ -280,7 +280,7 @@ Estado actual (`commercial-tab-params.ts`):
 
 ## Enmienda G2b — desempate EM-ARCH (factibilidad SR-FULL · ADR-031)
 
-Fecha: 2026-07-22. Fuente: dictamen [SR-FULL](ea577c93-5540-4dc8-b1e1-6367bd847d90) + [ADR-031](../adrs/ADR-031-Rediseno-Tributario-Comercial-Impuestos-Reglas-Simulador.md).
+Fecha: 2026-07-22. Fuente: dictamen SR-FULL (sesión `ea577c93-5540-4dc8-b1e1-6367bd847d90`) + [ADR-031](../adrs/ADR-031-Rediseno-Tributario-Comercial-Impuestos-Reglas-Simulador.md).
 
 | Punto | Decisión |
 | --- | --- |

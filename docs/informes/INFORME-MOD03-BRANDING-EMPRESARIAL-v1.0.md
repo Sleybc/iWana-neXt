@@ -21,7 +21,7 @@
 | HLD Media               | [HLD-TRANSVERSAL-MEDIA-ASSETS-v1.0.md](../hlds/HLD-TRANSVERSAL-MEDIA-ASSETS-v1.0.md)                        | **Aprobado**                                     |
 | ADR-035 Storage         | [ADR-035-Storage-MinIO-StoragePort.md](../adrs/ADR-035-Storage-MinIO-StoragePort.md)                        | **Aprobado**                                     |
 | ADR-034 Bounded Context | [ADR-034-Bounded-Context-Media-Assets.md](../adrs/ADR-034-Bounded-Context-Media-Assets.md)                  | **Aprobado**                                     |
-| Plan                    | [PLAN-MOD03-BRANDING-EMPRESARIAL-FASE-03-v1.0.md](../plans/PLAN-MOD03-BRANDING-EMPRESARIAL-FASE-03-v1.0.md) | **v1.2 en revisión — agrega 03E**                |
+| Plan                    | PLAN-MOD03-BRANDING-EMPRESARIAL-FASE-03-v1.0.md (no existe en el repo) | **v1.2 en revisión — agrega 03E**                |
 | Runbook MinIO           | [RUNBOOK-MEDIA-MINIO-v1.0.md](../runbooks/RUNBOOK-MEDIA-MINIO-v1.0.md)                                      | **Creado**                                       |
 | PROMPT 03A              | [PROMPT-MOD03-BRANDING-FASE-03A-v1.0.md](../prompts/PROMPT-MOD03-BRANDING-FASE-03A-v1.0.md)                 | **Ejecutado**                                    |
 | PROMPT 03B              | [PROMPT-MOD03-BRANDING-FASE-03B-v1.0.md](../prompts/PROMPT-MOD03-BRANDING-FASE-03B-v1.0.md)                 | **Ejecutado (backend)**                          |
@@ -483,7 +483,7 @@
 **Validación ejecutada:**
 
 - `pnpm exec tsc --noEmit` en `apps/web` → **sin errores**.
-- `npx jest --runInBand --runTestsByPath /home/sley/Documentos/appiw/apps/web/src/app/(protected)/settings/page.spec.tsx` → **PASS**.
+- `npx jest --runInBand --runTestsByPath apps/web/src/app/(protected)/settings/page.spec.tsx` → **PASS**.
 - Verificación manual autenticada en `http://localhost:3001/settings` → pestaña **Branding** muestra campos editables, previsualización, acción **Guardar borrador** y acción **Restaurar base**.
 
 ### 2026-04-30 — Cierre ejecutivo final

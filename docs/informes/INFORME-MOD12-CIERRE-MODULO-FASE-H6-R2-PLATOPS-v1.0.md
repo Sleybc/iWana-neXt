@@ -53,7 +53,7 @@ pnpm exec playwright install chromium
 | --- | --- |
 | Exit code install | `0` |
 | Descarga | Chrome for Testing 145.0.7632.6 (playwright chromium v1208) — 172.8 MiB |
-| Destino | `C:\Users\SLEYB\AppData\Local\ms-playwright\chromium-1208` |
+| Destino | `%USERPROFILE%\AppData\Local\ms-playwright\chromium-1208` |
 | Duración aproximada | ~42 s (descarga real, no no-op) |
 
 También instalados: `ffmpeg-1011`, `chromium_headless_shell-1208`, `winldd-1007`.
@@ -67,7 +67,7 @@ node -e "const {chromium}=require(...); const fs=require('fs'); (async()=>{const
 
 | Campo | Valor |
 | --- | --- |
-| `PATH` | `C:\Users\SLEYB\AppData\Local\ms-playwright\chromium-1208\chrome-win64\chrome.exe` |
+| `PATH` | `%USERPROFILE%\AppData\Local\ms-playwright\chromium-1208\chrome-win64\chrome.exe` |
 | `exists` | **true** |
 | `LAUNCH_OK` | **145.0.7632.6** |
 | Exit code | `0` |

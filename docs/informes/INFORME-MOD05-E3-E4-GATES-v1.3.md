@@ -25,7 +25,7 @@ Se ejecutó cada comando indicado individualmente. En cada salida, Turbo report�
 | `@iwana/portal` | `pnpm exec turbo run lint --filter=@iwana/portal --force` — exit 0; 3 tareas; 0 errores, 46 warnings                        | `pnpm exec turbo run typecheck --filter=@iwana/portal --force` — exit 0; 3 tareas | `pnpm exec turbo run test --filter=@iwana/portal --force` — exit 0; 299 suites aprobadas; 3.024 tests aprobados, 1 omitido/3.025; 2 tareas                |
 | `@iwana/worker` | `pnpm exec turbo run lint --filter=@iwana/worker --force` — exit 0; 4 tareas; 0 errores, 1 warning de Worker y 5 de DB      | `pnpm exec turbo run typecheck --filter=@iwana/worker --force` — exit 0; 4 tareas | `pnpm exec turbo run test --filter=@iwana/worker --force` — exit 0; 20 suites, 169 tests aprobados; 4 tareas                                              |
 
-Las líneas `Test Suites:` y `Tests:` de API y Portal incluyen los conteos de omitidos, no solo los aprobados. Los demás paquetes reportaron el total de suites y tests sin skips. Las salidas completas quedaron en `C:\Users\SLEYB\AppData\Local\Temp\mod05-e3-h4-gates-799166fc3af24977a30a630a06ee5a37`.
+Las líneas `Test Suites:` y `Tests:` de API y Portal incluyen los conteos de omitidos, no solo los aprobados. Los demás paquetes reportaron el total de suites y tests sin skips. Las salidas completas quedaron en `%USERPROFILE%\AppData\Local\Temp\mod05-e3-h4-gates-799166fc3af24977a30a630a06ee5a37`.
 
 ## Integración API y migración 148
 
@@ -70,7 +70,7 @@ $covDir = '<directorio temporal nuevo>'
 pnpm --filter @iwana/api exec jest --coverage --runInBand --no-cache --coverageDirectory="$covDir" --coverageReporters=text-summary --coverageReporters=json-summary
 ```
 
-Resultado: exit 0; 376 suites aprobadas, 4 omitidas; 5.000 tests aprobados, 15 omitidos; 289,609 s. Resumen API global: statements 23.738/36.759 (64,57 %), branches 7.936/15.028 (52,80 %), functions 3.281/5.295 (61,96 %), lines 22.476/30.628 (73,38 %). La salida `coverage-summary.json` quedó en `C:\Users\SLEYB\AppData\Local\Temp\mod05-e3-h4-coverage-5272bcc571ef41b5acb0b3afa48d0196\coverage-summary.json`.
+Resultado: exit 0; 376 suites aprobadas, 4 omitidas; 5.000 tests aprobados, 15 omitidos; 289,609 s. Resumen API global: statements 23.738/36.759 (64,57 %), branches 7.936/15.028 (52,80 %), functions 3.281/5.295 (61,96 %), lines 22.476/30.628 (73,38 %). La salida `coverage-summary.json` quedó en `%USERPROFILE%\AppData\Local\Temp\mod05-e3-h4-coverage-5272bcc571ef41b5acb0b3afa48d0196\coverage-summary.json`.
 
 | Métrica `crm/expedientes` |   Baseline `fb3d41ee` |    Working tree bruto | Working tree comparable, sin el spec no ejecutado | Diferencia comparable |
 | ------------------------- | --------------------: | --------------------: | ------------------------------------------------: | --------------------: |

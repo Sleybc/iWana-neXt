@@ -9,7 +9,7 @@
 **Autorización CTO:** ciclo G6→G7 2026-07-20  
 **Entrada:** `INFORME-MOD12-INVENTARIO-EXISTENCIAS-FASE-03B-v1.0.md` (v1.1, EV-1) + ADR-055 + spec D-F3B / CA-F3B  
 **Prompt G6:** `docs/prompts/PROMPT-MOD12-EXISTENCIAS-RESERVAS-G6-FASE-03B-v1.0.md`  
-**Agentes:** [PROD-UX](f721b88d-1f2b-4eda-9601-0df50a475083) · [DS-OWNER](0f48145e-b354-4b16-9982-aff078576120) · [SR-QA](09895680-dab6-4cd8-87d7-aec81a42231e) · remediación [FE-PLATFORM](d2e14630-4408-406f-b9be-9eb2ba8d6794)  
+**Agentes:** PROD-UX (sesión `f721b88d-1f2b-4eda-9601-0df50a475083`) · DS-OWNER (sesión `0f48145e-b354-4b16-9982-aff078576120`) · SR-QA (sesión `09895680-dab6-4cd8-87d7-aec81a42231e`) · remediación FE-PLATFORM (sesión `d2e14630-4408-406f-b9be-9eb2ba8d6794`)  
 **Skills:** `iwana-identity-ui-review` (review), `wcag-audit-patterns`, `system-vocabulary-review`, `testing-patterns`
 
 ---

@@ -79,8 +79,8 @@ Separación explícita, agnóstica al proveedor:
 
 - [`AGENTS.md`](../../AGENTS.md) — cabecera + párrafo gobernanza vs modo de sesión; prompt listado en Prompts Operativos.
 - [`docs/prompts/PROMPT-OPERATIVO-ACTIVAR-AI-EM-ARCH-v1.0.md`](../prompts/PROMPT-OPERATIVO-ACTIVAR-AI-EM-ARCH-v1.0.md) — activación multi-IDE (fuente operativa compartida; remite a Parte II del perfil + protocolo).
-- [`.cursor/rules/ai-em-arch.mdc`](../../.cursor/rules/ai-em-arch.mdc) — adaptador Cursor (`alwaysApply: false`); no es fuente de verdad.
-- [`.github/copilot-instructions.md`](../../.github/copilot-instructions.md) — nota de paridad para Copilot/OpenCode/Codex/Claude.
+- `.cursor/rules/ai-em-arch.mdc` (no existe en el repo) — adaptador Cursor (`alwaysApply: false`); no es fuente de verdad.
+- `.github/copilot-instructions.md` (no existe en el repo) — nota de paridad para Copilot/OpenCode/Codex/Claude.
 
 No se reescribió el perfil AI-EM-ARCH v2 ni el protocolo RACI; no se requiere ADR (cambio operativo de sesión, no de autoridad). `CLAUDE.md` y `.opencode/opencode.json` no duplican el prompt: ya apuntan a `AGENTS.md` / bootstrap. *(Nota v1.2: la doctrina quedó además incorporada al protocolo §1 en su v1.3.)*
 
