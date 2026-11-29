@@ -70,6 +70,8 @@ export const ALLOWLIST = Object.freeze({
     rule('GET', '/crm/api/v1\\.0/scheduling/jobs/attachments'),
     rule('GET', '/crm/api/v1\\.0/scheduling/jobs/tasks'),
     rule('GET', `/crm/api/v1\\.0/scheduling/jobs/[0-9]{1,18}`),
+    rule('GET', '/crm/api/v1\\.0/ticketing/tickets'),
+    rule('GET', '/crm/api/v1\\.0/ticketing/tickets/[0-9]{1,18}'),
     rule('GET', '/crm/api/v1\\.0/custom-attributes'),
     rule('GET', '/crm/api/v1\\.0/clients'),
     rule('GET', '/nms/api/v2\\.1/sites'),
@@ -299,6 +301,7 @@ const ENUM_PATHS = [
   'version',
   'attributeType',
   'status',
+  'activity.type',
 ];
 const COUNT_PATHS = [
   'count',
@@ -849,6 +852,8 @@ async function probeUisp(ctx, env) {
   );
   v6.devueltosConLimit1000 = clients.ok ? results(clients.json).length : null;
 
+  await probeTickets(ctx, crm);
+
   note(
     ctx,
     'V7',
@@ -871,6 +876,68 @@ async function probeUisp(ctx, env) {
     sitios: sites.ok ? results(sites.json).length : null,
     equipos: devices.ok ? results(devices.json).length : null,
   });
+}
+
+const ACTIVITY_TYPE = /^[A-Za-z][A-Za-z0-9]{0,31}$/u;
+
+/** Conteo de entradas de `activity[]` por tipo; un tipo que no sea corto y alfanumérico cuenta como «(otro)». */
+export function countActivityTypes(tickets, into = {}) {
+  for (const t of tickets)
+    for (const a of Array.isArray(t?.activity) ? t.activity : []) {
+      const type = typeof a?.type === 'string' && ACTIVITY_TYPE.test(a.type) ? a.type : '(otro)';
+      bump(into, type);
+    }
+  return into;
+}
+
+/** V7: forma de los tickets y de su `activity[]` (solo GET, 1 lista + hasta 2 detalles). */
+async function probeTickets(ctx, crm) {
+  const list = await call(
+    ctx,
+    crm,
+    'V7',
+    'tickets limit=5',
+    'GET',
+    '/crm/api/v1.0/ticketing/tickets',
+    { query: { limit: 5 } },
+  );
+  const v7 = finding(ctx, 'V7');
+  const items = list.ok ? results(list.json) : [];
+  const ids = [];
+  for (const t of items) {
+    const id = String(t?.id ?? '');
+    if (/^\d{1,18}$/u.test(id) && !ids.includes(id)) ids.push(id);
+    if (ids.length === 2) break;
+  }
+  const details = [];
+  for (const id of ids) {
+    const d = await call(
+      ctx,
+      crm,
+      'V7',
+      'ticket detalle',
+      'GET',
+      '/crm/api/v1.0/ticketing/tickets/{id}',
+      {
+        params: { id },
+        required: false,
+      },
+    );
+    if (d.ok && d.json && typeof d.json === 'object') details.push(d.json);
+  }
+  const assigned = (t) => (Array.isArray(t?.assignedJobIds) ? t.assignedJobIds.length : null);
+  v7.tickets = list.ok
+    ? {
+        enLista: items.length,
+        detallesLeidos: details.length,
+        conAssignedJobIds: items.filter((t) => assigned(t) > 0).length,
+        conAssignedJobIdsVacio: items.filter((t) => assigned(t) === 0).length,
+        sinAssignedJobIds: items.filter((t) => assigned(t) === null).length,
+        actividadPorTipoLista: countActivityTypes(items),
+        actividadPorTipoDetalle: countActivityTypes(details),
+      }
+    : null;
+  if (!ids.length) note(ctx, 'V7', 'Sin tickets: no se probó el detalle ni activity[].');
 }
 
 async function probeSiigo(ctx, env) {
