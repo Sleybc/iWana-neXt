@@ -1,0 +1,194 @@
+# Spec — Transversal · Importación UISP: ola 0, verificación de la fuente y orden de las olas
+
+**Versión:** 0.1
+**Estado:** Borrador. Pendiente de revisión del usuario; no aprueba ninguna decisión. La parte con datos reales (§3) no se ha ejecutado.
+**Fecha:** 2026-11-28
+**Emisor:** Claude Code, con criterio de AI-DATA-ENG
+**Módulos:** plataforma (migración) · MOD05 CRM · MOD09 Soporte · MOD13 Tareas · MOD14 Facturación
+**Relacionado:** plan maestro `docs/plans/2026-11-28-transversal-importacion-uisp-cobertura-completa.md` (sin commitear en el checkout principal) · [spec base](2026-11-10-transversal-exportacion-importacion-suscriptor-uisp.md) · [spec de usuarios](2026-11-15-transversal-importacion-uisp-usuarios.md) · [HLD as-built](../hlds/HLD-TRANSVERSAL-IMPORTACION-UISP-v1.0.md) · [ADR-110](../adrs/ADR-110-Importacion-por-Lotes-desde-UISP-y-Portabilidad.md) · [referencia de APIs](../referencias/REFERENCIA-APIS-FUENTES-IMPORTACION-v1.0.md) · [referencia UISP CRM](../referencias/REFERENCIA-UISP-CRM-MOD05-v1.1.md)
+**Specs de ola que usan este anexo:** [A facturación fiel](2026-11-28-transversal-importacion-uisp-facturacion-fiel.md) · [C titular completo](2026-11-28-transversal-importacion-uisp-titular-completo.md) · [D tareas como órdenes de trabajo](2026-11-28-transversal-importacion-uisp-tareas-ordenes-trabajo.md) · [E cotizaciones y planes de pago](2026-11-28-transversal-importacion-uisp-cotizaciones-planes-pago.md)
+
+---
+
+## 0. Qué cubre
+
+La ola 0 del plan maestro resuelve los «Por confirmar» de su tabla §1 antes de diseñar las olas A, C, D y E. Tiene dos partes:
+
+- **Sin credenciales (§2):** lo que se puede afirmar leyendo el contrato documentado en el repositorio, los fixtures, el parser, el cliente de API y la sonda. Hecho en esta versión.
+- **Con datos reales (§3):** lo que solo una exportación real y una lectura de la API cerrarían. Solo procedimiento; requiere autorización expresa del usuario.
+
+### 0.1 Límite de las fuentes leídas
+
+- Las dos referencias de UISP describen **conceptos, estados y rutas**, casi nunca nombres de campo. La [referencia UISP CRM](../referencias/REFERENCIA-UISP-CRM-MOD05-v1.1.md) se apoya en el contrato público v1.0 (Blueprint), que no está en el repositorio.
+- Los fixtures (`apps/api/src/modules/migration/test/uisp-zip.fixture.ts`, `test/fake-uisp-server.ts`) son **sintéticos**: muestran lo que iWana modeló, no prueban lo que UISP exporta. Un campo ausente en el fixture no demuestra que no exista en la fuente.
+- El código del conector **en uso** (`uisp-api/uisp-process-user-refs.ts`) sí es evidencia de forma: lee `scheduling/jobs` en producción desde la v1.3 de ADR-110 D15.
+
+Por eso la clasificación usa tres valores:
+
+| Clasificación | Significa |
+| --- | --- |
+| **Confirmado por contrato** | La referencia documentada o el conector en uso lo afirman. Se puede diseñar sobre ello. |
+| **No existe en la fuente** | La referencia lo descarta o lo describe como otra cosa. La brecha se cierra o cambia de forma. |
+| **Solo verificable con datos reales** | El concepto puede existir, pero el nombre del campo, si viaja en el ZIP o su forma no constan. Bloquea el detalle de la correspondencia, no el diseño. |
+
+## 1. Resumen
+
+| # | Punto | Clasificación | Consecuencia para la ola |
+| --- | --- | --- | --- |
+| 0-1 | Impuesto de la factura | Concepto **confirmado por contrato**; campo y presencia en el ZIP **solo con datos reales** | A diseña con campo a confirmar (§2.1) |
+| 0-2 | Descuento de la factura | Ídem | A, ídem |
+| 0-3 | Nota crédito como documento | Entidad **confirmada por contrato**; forma y si viaja en el ZIP **solo con datos reales** | A diseña el movimiento; la carga depende de §3 |
+| 0-4 | Reembolso | Entidad **confirmada por contrato**; forma de `refunds.json` **solo con datos reales** | A, ídem |
+| 0-5 | Autor de la factura | **Solo con datos reales**; ningún indicio en contrato ni fixture | A deja el autor fuera salvo que §3 lo encuentre |
+| 0-6 | Tareas: existencia y ruta | **Confirmado por contrato** y por el conector en uso | D se puede diseñar |
+| 0-7 | Tareas: técnico asignado (`assignedUserId`) | **Confirmado** por el conector en uso | D atribuye por la equivalencia `USUARIO` |
+| 0-8 | Tareas: `ticketId` en la tarea | **Solo con datos reales** (la referencia lo marca NV); **no hace falta**: el vínculo viaja en el ZIP como `tickets[].assignedJobIds` | D enlaza desde el ticket |
+| 0-9 | Tareas: `clientId` en la tarea | **Solo con datos reales** | D lee por id, no por cliente (§2.6) |
+| 0-10 | Tareas: subtareas y comentarios | Rutas **confirmadas** (la sonda las tiene en su lista); forma **solo con datos reales** | D las deja como opcionales |
+| 0-11 | Cotizaciones | Entidad **confirmada por contrato**; forma de `quotes.json` y si existen registros **solo con datos reales** | E |
+| 0-12 | Planes de pago | **No existe en la fuente** como plan de cuotas: en UISP es el pago recurrente con la pasarela | E recomienda no importarlos |
+| 0-13 | Nota del cliente (`client.json`) | **Solo con datos reales**: el fixture no la trae y la referencia solo documenta la bitácora `client-logs`, que es otra cosa | C confirma el nombre de la clave |
+| 0-14 | Atributos y contactos del cliente | **Confirmado** por el mapeo en uso: `attributes[]` (`key`, `name`, `value`) y `contacts[]` (`isContact`, `isBilling`, `name`, correo, teléfono) | C no depende de §3 para esto |
+
+## 2. Parte sin credenciales
+
+### 2.1 Impuestos y descuentos de la factura (0-1, 0-2)
+
+- **Contrato:** UISP maneja impuestos por defecto del cliente heredables a la factura ([referencia UISP CRM](../referencias/REFERENCIA-UISP-CRM-MOD05-v1.1.md) l.71), configuración con o sin impuesto incluido (l.645) y descuento porcentual o fijo con vigencia en el servicio (l.104). No da nombres de campo de la factura ni de sus renglones.
+- **Fixture:** `invoices.json` trae `total`, `amountPaid`, `amountToPay`, `status` e `items[]` con `id`, `type`, `label`, `price`, `quantity`, `total` (`uisp-zip.fixture.ts:265-283`); sin impuesto ni descuento.
+- **Parser:** `UispInvoiceSchema` exige solo `id` y deja pasar el resto (`uisp/uisp-parser.ts:62-70`). Lo que traiga el ZIP real ya queda en la carga cifrada de las intermedias.
+- **Mapeo:** `invoiceLines` toma `label`, `quantity`, `price`, `total` (`uisp/uisp-promotion-mapping.ts:170-189`). No hay un impuesto «fijo en 0» en el mapeo: el puerto `ImportedBillingLine` no tiene campo de impuesto (`ports/migration-import.ports.ts:274-279`) y el adaptador inserta `tax_amount = 0`, `vat_treatment = 'IMPORTADO'`, `vat_rate = 0` (`billing/migration-adapters/billing-migration-import.adapter.ts:84-92`).
+- **Clasificación:** el concepto existe; el nombre y la ubicación (cabecera o renglón) son **solo verificables con datos reales**. Se busca en §3: cualquier clave que contenga `tax`, `discount`, `subtotal`.
+
+### 2.2 Nota crédito (0-3)
+
+- **Contrato:** las notas crédito «son documentos propios» y una cobertura toma su monto de un pago o de una nota crédito (l.190, l.192). No hay `/credit-notes` de UISP en las referencias (la ruta citada en la [referencia de APIs](../referencias/REFERENCIA-APIS-FUENTES-IMPORTACION-v1.0.md) l.101 es de Siigo).
+- **Código:** el esquema de cobertura del parser ya prevé `creditNoteId` (`uisp-parser.ts:56`), pero `paymentCovers` del mapeo lee solo `invoiceId` y `amount` (`uisp-promotion-mapping.ts:204-214`). Hoy una cobertura con `creditNoteId` y sin `invoiceId` se omite; si trajera ambos, se tomaría como aplicación de pago, que sería un error.
+- **ZIP:** ni el parser ni el fixture conocen un `credit_notes.json`. No consta si la exportación trae el documento o solo la cobertura.
+- **Clasificación:** la entidad **existe por contrato**; su forma y si viaja en el ZIP son **solo verificables con datos reales**. Si el ZIP no la trae, la ola A necesita leerla por API (misma vía de la ola D) o reconstruirla desde las coberturas.
+
+### 2.3 Reembolsos (0-4)
+
+- **Contrato:** el reembolso contable del CRM es distinto de la devolución en el medio de pago, y una cobertura puede asignarse a una factura o a un reembolso (l.190, l.192). No hay campos.
+- **Código:** el parser no lee `refunds.json`; el fixture lo deja en `[]` (`uisp-zip.fixture.ts:338-341`). El plan registra que llegó vacío en la muestra.
+- **Clasificación:** **existe por contrato**; la forma es **solo verificable con datos reales** y necesita un cliente que tenga al menos uno.
+
+### 2.4 Autor de la factura (0-5)
+
+- Ni las referencias ni el fixture tienen autor de factura. El autor sí existe en pagos (`payments[].userId`, usado en `uisp-user-attribution.ts:55-59`) y en tickets.
+- **Clasificación:** **solo verificable con datos reales**. Si §3 no encuentra una clave de usuario en `invoices.json`, B4 se cierra como «no existe en la fuente» y `billing_documents.created_by` sigue a nombre de quien importa.
+
+### 2.5 Tareas de Programación (0-6 a 0-10)
+
+- **Rutas confirmadas:** `/scheduling/jobs` ([referencia de APIs](../referencias/REFERENCIA-APIS-FUENTES-IMPORTACION-v1.0.md) l.57); el conector en uso la recorre por páginas de 500 (`uisp-api/uisp-process-user-refs.ts:49`). La sonda tiene en su lista `scheduling/jobs?limit=5`, `scheduling/jobs/{id}`, `scheduling/jobs/attachments?jobId=` y `scheduling/jobs/tasks` (`scripts/import-sources-probe.mjs:67-75`, l.789-817). La tabla de la referencia escribe `/jobs/tasks` sin prefijo: la ruta válida es la de la sonda.
+- **Técnico asignado:** `assignedUserId` en la tarea es lo que el conector de usuarios ya consume para hallar personal eliminado (ADR-110 D15 v1.3); la prueba de integración modela `[{id, assignedUserId}]` (`migration-uisp-users.postgres.integration.spec.ts:423-436`). **Confirmado.**
+- **Estado:** Abierto / En progreso / Cerrado ([referencia UISP CRM](../referencias/REFERENCIA-UISP-CRM-MOD05-v1.1.md) l.234). Fechas, duración, dirección, tareas, comentarios y adjuntos se nombran sin campos.
+- **Vínculo con el ticket:** la referencia de APIs marca `ticketId` como NV. No hace falta: el ZIP trae `tickets[].assignedJobIds` (validado por `UispTicketSchema`, `uisp-parser.ts:84-91`), y la simulación ya cuenta como «tareas sin fuente» los ids que no están en `jobs.json` (`uisp/uisp-simulation.ts:535-545`). El enlace ticket → tarea sale del ZIP.
+- **`clientId`:** no documentado. Para no depender de él ni de un filtro por cliente, la ola D lee **por id** (`GET scheduling/jobs/{id}`) cada número de `assignedJobIds`. Consecuencia: una tarea del cliente que no cuelga de ningún ticket no entra; §3 dice si son frecuentes.
+- **Comentarios:** la referencia cita `/jobs/comments`; la sonda no la tiene en su lista. Forma desconocida.
+
+### 2.6 Cotizaciones (0-11)
+
+- **Contrato:** numeración propia, plantilla, notas visibles e internas, ítems, descuento, impuestos y estado Abierta / Aceptada / Rechazada, con posible vínculo a la factura; servicio en estado «Cotizado» (l.87-88, l.130). No hay ruta ni campos.
+- **Código:** el parser no lee `quotes.json`; el fixture lo deja vacío.
+- **Clasificación:** **existe por contrato**; la forma y si hay registros son **solo verificables con datos reales**.
+
+### 2.7 Planes de pago (0-12)
+
+- **Contrato:** la referencia solo menciona «planes de pago recurrente con el proveedor», ligados a tarjetas con autopago (l.193). Es una suscripción de cobro automático en la pasarela, no un acuerdo de cuotas sobre deuda.
+- **Clasificación:** **no existe en la fuente** como plan de cuotas. Lo que UISP llame plan de pago es configuración de la pasarela, sin destino en iWana y con posibles identificadores del proveedor de pagos. §3 solo confirma la forma y el conteo para cerrar la brecha.
+
+### 2.8 Lo que la sonda no cubre
+
+La sonda (`scripts/import-sources-probe.mjs`) **no lee ZIP** y su lista de rutas UISP no incluye `credit-notes`, `refunds`, `quotes`, `payment-plans` ni `scheduling/jobs/comments`. Por eso §3 tiene dos partes: la sonda para las tareas, y una lectura local del ZIP para lo demás. Ampliar la lista de la sonda es un cambio de código fuera de esta sesión (§5, seguimiento S-1).
+
+## 3. Parte con datos reales — procedimiento (no ejecutado)
+
+**Requiere autorización expresa del usuario.** Lo ejecuta el usuario en su terminal, o esta sesión si el usuario lo autoriza y entrega el ZIP. Ninguna salida contiene valores: solo nombres de clave, tipos y conteos.
+
+### 3.1 Qué ZIP hace falta
+
+La exportación de **un cliente** desde UISP (la misma que acepta `/dashboard/settings/imports`), elegido para cubrir el máximo de casos:
+
+- al menos una factura con impuesto y otra con descuento;
+- al menos una nota crédito y un reembolso;
+- un ticket con dos o más reasignaciones, un cambio de estado y una tarea de Programación asociada;
+- si existen en la instancia, una cotización y un plan de pago.
+
+Si ningún cliente reúne todo, dos o tres ZIP. El archivo se guarda **fuera del repositorio** (por ejemplo, en un directorio nuevo del temporal del sistema) y se borra al terminar.
+
+### 3.2 Lectura del ZIP: solo nombres de clave
+
+Con `unzip` y `jq` instalados, y `ZIP` apuntando al archivo:
+
+```bash
+unzip -Z1 "$ZIP" | grep -v '/' | sort
+```
+
+Lista solo los archivos de la raíz (los de `tickets/<id>/` y `documents/` llevan nombres de adjunto, que pueden tener PII; no se listan).
+
+```bash
+for f in client invoices payments refunds quotes payment_plans tickets jobs credit_notes; do echo "== $f"; unzip -p "$ZIP" "$f.json" 2>/dev/null | jq -r '(if type=="array" then "registros: \(length)" else "objeto" end), ([paths | map(if type=="number" then "[]" else . end) | join(".")] | unique[])'; done
+```
+
+Imprime, por archivo, el número de registros y las **rutas de clave** sin valores (`items.[].total`, `activity.[].type`…). Un archivo que no existe sale vacío.
+
+Opcional, solo si las rutas anteriores muestran una clave de tipo enumerado (por ejemplo, `activity.[].type`) y el usuario lo aprueba: `jq '[.. | .type? // empty] | unique'` sobre ese archivo, que imprime los valores distintos del enumerado y nada más.
+
+Opcional, para la conciliación de la ola A, una vez conocidos los nombres de campo: un `jq` local que sume facturas, pagos, notas crédito y reembolsos, aplique la fórmula de la spec A §5 y compare con `accountBalance`, imprimiendo **solo** «cuadra» o «no cuadra». La expresión exacta se escribe con los nombres reales; no se imprime ningún monto.
+
+### 3.3 Lectura de la API: forma de las tareas
+
+Variables, en la terminal del usuario y nunca en el chat ni en archivos del repositorio:
+
+- `UISP_BASE_URL`: la URL de la instancia (en la LAN).
+- `UISP_APP_KEY`: una clave de aplicación de **solo lectura**.
+- `UISP_TLS_SHA256`: opcional, la huella del certificado (64 hexadecimales).
+- No definir `UISP_NMS_TOKEN`: evita las lecturas de la red de radio, que no hacen falta.
+
+```bash
+pnpm probe:import-sources --only uisp --out "$(mktemp -d)"
+```
+
+Hace solo `GET` sobre las rutas fijas de la sonda, con un tope de 30 llamadas, y escribe un único `informe-sonda-fuentes.json` (permisos 0600) con status, tiempos, tamaños, paginación y la **forma** de cada respuesta; los valores solo aparecen para una lista blanca de enumerados (`import-sources-probe.mjs:287-343`). Interesa la verificación V6: claves de `scheduling/jobs` y `scheduling/jobs/{id}` (¿`clientId`?, ¿`ticketId`?, fechas, duración), de `scheduling/jobs/tasks` y de los adjuntos.
+
+### 3.4 Qué se registra después
+
+Una versión 0.2 de este anexo con: por archivo, las rutas de clave relevantes y el conteo; por punto de §1, su clasificación final. Sin valores, sin números de cliente, sin nombres. El ZIP y el informe de la sonda no se commitean.
+
+## 4. Orden de implementación y paralelismo
+
+### 4.1 Dependencias
+
+| Ola | Necesita antes | Por qué |
+| --- | --- | --- |
+| A | §3 (0-1 a 0-5); D-A1, D-A2 | Sin el campo de impuesto ni la forma de la nota crédito no hay correspondencia |
+| C | D-C1, D-C2 | Casi no depende de §3: `attributes[]` y `contacts[]` ya están en el fixture y el mapeo los lee; solo el nombre de la clave de la nota del cliente se confirma con §3 (el fixture no la trae) |
+| D | §3 (0-9, 0-10); D-D1, D-D2; enmienda de ADR-110; revisión AI-SEC-ENG; A-1 y M-4 del HLD | Primera entidad por API y primera escritura en Tareas |
+| E | §3 (0-11, 0-12); D-E1 | Puede cerrarse sin código |
+
+### 4.2 Archivos compartidos
+
+Casi todas las olas tocan `migration-promotion.service.ts`, `ports/migration-import.ports.ts`, `uisp/uisp-promotion-mapping.ts`, `migration-revert.service.ts` y `apps/api/src/cli/text-erasure-manifest.ts`. Las olas F y B, ya en curso, también tocan el mapeo, la atribución y la reversión.
+
+| Ola | Archivos propios | Archivos compartidos |
+| --- | --- | --- |
+| A | `billing/migration-adapters/*`, entidades y migración de Facturación, `uisp-parser.ts` (refunds) | puertos (puerto de Facturación), mapeo (`invoiceLines`, `paymentCovers`), promoción (conciliación), reversión, manifiesto |
+| C | `crm/migration-adapters/crm-migration-import.adapter.ts` | puertos (`ImportedSubscriberInput`), mapeo (titular), manifiesto |
+| D | `uisp-api/*` (lectura de tareas), `tasks/migration-adapters/*` nuevo, entidad y migración de `work_orders`, CHECK de intermedias, contrato compartido de migración | puertos (puerto nuevo), promoción (paso nuevo), reversión, simulación, manifiesto |
+| E | según D-E1; si se cierra sin código, ninguno | — |
+
+### 4.3 Recomendación
+
+1. **Ahora, en paralelo con F y B:** ejecutar §3 (si el usuario lo autoriza) y escribir el código de la **ola C**, que es la única que no depende de §3. C toca el puerto de CRM y el bloque del titular del mapeo; F y B no tocan esas zonas. Riesgo de conflicto bajo y de texto, no de lógica.
+2. **Después de §3 y de cerrar F y B:** ola **A**. Cambia la conciliación; conviene que sea la única ola abierta sobre `migration-promotion.service.ts` mientras se escribe.
+3. **Después de A:** ola **D**, tras aprobar la enmienda de ADR-110 y resolver A-1 y M-4. Su paso de promoción va al final del bucle por titular, así que no choca con A si A ya está integrada.
+4. **E** se decide con §3: si se cierra sin código, se registra al cerrar A; si no, va con o después de D.
+
+Regla para cualquier solapamiento: una ola por vez sobre `migration-promotion.service.ts` y `migration-revert.service.ts`; los puertos admiten olas simultáneas si cada una solo **añade** su interfaz o sus campos opcionales y se integra con rebase antes de commitear. El manifiesto de supresión y la numeración de migraciones tenant se toman en el momento de integrar, no al planificar (hoy la última es `219_add_refresh_token_family_started_at.ts`).
+
+## 5. Seguimientos fuera de esta spec
+
+- **S-1:** ampliar la lista de rutas de la sonda con `credit-notes`, `refunds`, `quotes`, `payment-plans` y `scheduling/jobs/comments`, solo `GET`, con la misma política de forma sin valores. Es código; no es parte de esta ola documental.
+- **S-2:** la referencia de APIs (l.57) escribe `/jobs/tasks` sin el prefijo `/scheduling`; corregir al publicar su siguiente versión.
+- **S-3:** `TasksMigrationReferencesAdapter.countReferences` cuenta `execution_orders`, no `work_orders` (`tasks/migration-adapters/tasks-migration-references.adapter.ts:13-19`). Lo usa el bloqueo `ORDEN_DE_TRABAJO` de la reversión; la ola D lo revisa (spec D §6).
