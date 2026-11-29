@@ -1,7 +1,7 @@
 # CHECKLIST — Plataforma · Experiencia de arranque · F6 calidad y evidencia
 
 **Fecha de apertura:** 2026-08-09
-**Estado:** Abierto — bloqueado por F1, F2, F3, F4a y F5. **F4b está diferida y no entra en el alcance de verificación**
+**Estado:** Vigente — sin ejecución: 0 casillas marcadas, sin informe ni commit de cierre desde la apertura (auditoría de docs/, 2026-11-29). Bloqueado por F1, F2, F3, F4a y F5. **F4b está diferida y no entra en el alcance de verificación**
 **Prompt:** [PROMPT-PLATAFORMA-ARRANQUE-F6-v1.0.md](../prompts/PROMPT-PLATAFORMA-ARRANQUE-F6-v1.0.md)
 **Informe:** `docs/informes/INFORME-PLATAFORMA-ARRANQUE-F6-v1.0.md`
 **Responsable:** AI-SR-QA

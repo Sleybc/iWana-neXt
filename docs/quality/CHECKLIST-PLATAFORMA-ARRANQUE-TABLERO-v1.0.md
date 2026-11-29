@@ -1,7 +1,7 @@
 # TABLERO — Plataforma · Experiencia de arranque e instalación
 
 **Versión:** 1.0
-**Estado:** **Abierto — no autoriza merge ni producción**
+**Estado:** Vigente — **sin ejecución desde la apertura (2026-08-09); no autoriza merge ni producción**. Pendiente del CTO: pausar el frente hasta la beta mínima (ADR-095) o darlo por Deprecado (auditoría de docs/, 2026-11-29)
 **Fecha de apertura:** 2026-08-09
 **Mantenedor del tablero:** AI-EM-ARCH
 **HLD:** [HLD-PLATAFORMA-ARRANQUE-EXPERIENCIA-v1.0.md](../hlds/HLD-PLATAFORMA-ARRANQUE-EXPERIENCIA-v1.0.md)
@@ -29,7 +29,7 @@
 | **F3** pantalla | AI-FE-PLATFORM · AI-DS-OWNER · AI-PROD-UX | Abierta | [F3](CHECKLIST-PLATAFORMA-ARRANQUE-F3-v1.0.md) | pendiente | F0 (C1, C3, C4) | 2026-08-09 |
 | **F4a** proxy desarrollo | AI-PLAT-OPS | Abierta | [F4a](CHECKLIST-PLATAFORMA-ARRANQUE-F4A-v1.0.md) | pendiente | F3 | 2026-08-09 |
 | **F4b** proxy producción | AI-PLAT-OPS | **Cerrada — diferida** | [F4b](CHECKLIST-PLATAFORMA-ARRANQUE-F4B-v1.0.md) | no aplica | Disparador de [ADR-070](../adrs/ADR-070-Diferimiento-Dominio-Productivo.md) (superado) | 2026-08-09 |
-| **F5** instalador | AI-PLAT-OPS · AI-SEC-ENG | **Bloqueada** | [F5](CHECKLIST-PLATAFORMA-ARRANQUE-F5-v1.0.md) | pendiente | Bloqueo B-01 (cierre) | 2026-08-09 |
+| **F5** instalador | AI-PLAT-OPS · AI-SEC-ENG | Abierta | [F5](CHECKLIST-PLATAFORMA-ARRANQUE-F5-v1.0.md) | pendiente | — (B-01 resuelto por [ADR-116](../adrs/ADR-116-Alta-del-Primer-Administrador-de-Plataforma.md), 2026-11-24) | 2026-11-29 |
 | **F6** calidad | AI-SR-QA | Abierta | [F6](CHECKLIST-PLATAFORMA-ARRANQUE-F6-v1.0.md) | pendiente | F1–F5 | 2026-08-09 |
 | **F7** cierre | AI-EM-ARCH | Abierta | — | consolidado | F6 | 2026-08-09 |
 
@@ -127,3 +127,4 @@ Se repiten aquí porque son las que más probablemente se erosionen bajo presió
 | 2026-08-09 | AI-EM-ARCH | Apertura del frente. HLD, ADR-079, 7 prompts, 7 checklists y este tablero emitidos. G4 cumplido. B-01 escalado al CTO |
 | 2026-08-09 | CTO + AI-EM-ARCH | **G1 CUMPLIDO — ADR-079 Aprobado** con la Decisión 4 de ejecución diferida al disparador de ADR-070 (superado). Motivo: `docker-compose.e2e.yml` no incluye proxy ni aplicaciones, y los marcadores de dominio deben conservarse intactos, así que tres criterios de la fase no son observables hoy. **F4 se parte en F4a (abierta) y F4b (cerrada).** Retirados los artefactos F4 unificados, recuperables desde `89c44ad4`. Retirado el marcador `(propuesto)` de las citas a ADR-079 en todo el corpus. Fechas corregidas a 2026-08-09. **F0 queda desbloqueada** |
 | 2026-08-09 | AI-EM-ARCH | **DES-01 resuelto.** Detectado que el latido del worker ya estaba encargado a `PROMPT-SR-FULL-WORKER-HEARTBEAT-v1.0.md`: F2 pasa de definirlo a consumirlo, y se cierra la elección de medio a favor de la caché. Corregidos HLD §5 y §7.2, ADR-079 §Consecuencias, prompt y checklist de F2, y deuda D-02 |
+| 2026-11-29 | Auditoría de `docs/` | Revisión de estado: ninguna fase tiene casillas marcadas, informe ni commit de cierre. Estados de F0–F6 y del tablero pasan a `Vigente — sin ejecución`. F5 deja de estar bloqueada: B-01 resuelto por ADR-116 (2026-11-24). Contexto vigente: ADR-070 (superado) lo sucede ADR-078 (2026-09-12) y ADR-095 difiere producción hasta la beta mínima; reabrir F4b (DIF-01) sigue siendo decisión del CTO. Pendiente del CTO: pausar el frente hasta la beta o darlo por Deprecado |

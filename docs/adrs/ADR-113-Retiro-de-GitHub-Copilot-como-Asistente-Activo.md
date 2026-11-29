@@ -57,7 +57,7 @@ Claude Code, Codex y OpenCode. Copilot sale de `AGENTS.md` → AI Workflow Activ
 ### Verificación
 
 - `pnpm sync:agents:check`, `pnpm sync:skills:check` y `pnpm sync:mcp:check` en verde.
-- `grep -ri copilot` sobre superficies vigentes (excluye `docs/informes`, `docs/plans`, `docs/prompts` y `api.githubcopilot.com`) devuelve solo este ADR, la nota de ADR-092 y el runbook deprecado.
+- `grep -ri copilot` sobre superficies vigentes (excluye `docs/informes`, `docs/plans`, `docs/prompts` y `api.githubcopilot.com`) devuelve este ADR, la nota de ADR-092 y el runbook deprecado (hoy en `docs/archive/runbooks/`), más cuatro menciones históricas o genéricas que no son configuración activa: la remisión de `.agents/BOOTSTRAP.md`, la nota de retiro de `RUNBOOK-AI-WORKFLOW-MULTIAGENT-v1.1.md`, «Copilot para soporte» en la idea archivada `mesa_de_ayuda.md` y «Copilots» en el PRD ISP v2.4 (comprobado el 2026-11-29).
 - OpenCode arranca y carga `.agents/BOOTSTRAP.md` desde `instructions`.
 
 ## Referencias

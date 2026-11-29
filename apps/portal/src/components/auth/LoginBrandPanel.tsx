@@ -84,7 +84,7 @@ export function LoginBrandPanel({
       </div>
 
       <div className="relative z-10 text-sm text-slate-500">
-        © 2026 iWana Network Inc. Todos los derechos reservados.
+        © 2026 iwana. Todos los derechos reservados.
       </div>
     </div>
   );

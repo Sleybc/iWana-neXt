@@ -100,4 +100,4 @@ Esta decisión se revisará si: el volumen de trabajo de UI no justifica un rol 
 
 ## Estado de aprobación
 
-**Aprobado por el CTO Humano el 2026-07-10.** Quedan vigentes: los perfiles `AI-PROD-UX`, `AI-DS-OWNER`, `AI-FE-PLATFORM`, los `AI-EM-ARCH` / `AI-SR-FULL` v2 y el Protocolo v1.1. Los perfiles superados (`AI-SR-UI-SYS` v1/v2, `AI-SR-FULL` v1, `AI-EM-ARCH` v1, Engineering Manager Senior v1 y Lead Software Architect Senior v1) pasan a **archivo histórico** en `docs/roles/_historico/`; sus referencias se migran a esa ruta o al perfil sucesor.
+**Aprobado por el CTO Humano el 2026-07-10.** Quedan vigentes: los perfiles `AI-PROD-UX`, `AI-DS-OWNER`, `AI-FE-PLATFORM`, los `AI-EM-ARCH` / `AI-SR-FULL` v2 y el Protocolo v1.1. Los perfiles superados (`AI-SR-UI-SYS` v1/v2, `AI-SR-FULL` v1, `AI-EM-ARCH` v1, Engineering Manager Senior v1 y Lead Software Architect Senior v1) pasan a **archivo histórico** en `docs/roles/_historico/`; sus referencias se migran a esa ruta o al perfil sucesor. (retirado en `6770730c`; recuperable con `git show 6770730c^:docs/roles/_historico/`)

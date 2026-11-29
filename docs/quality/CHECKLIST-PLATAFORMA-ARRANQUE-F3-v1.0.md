@@ -1,7 +1,7 @@
 # CHECKLIST — Plataforma · Experiencia de arranque · F3 pantalla de arranque
 
 **Fecha de apertura:** 2026-08-09
-**Estado:** Abierto — bloqueado por F0 (contratos C1, C3, C4)
+**Estado:** Vigente — sin ejecución: 0 casillas marcadas, sin informe ni commit de cierre desde la apertura (auditoría de docs/, 2026-11-29). Bloqueado por F0 (contratos C1, C3, C4)
 **Prompt:** [PROMPT-PLATAFORMA-ARRANQUE-F3-v1.0.md](../prompts/PROMPT-PLATAFORMA-ARRANQUE-F3-v1.0.md)
 **Informe:** `docs/informes/INFORME-PLATAFORMA-ARRANQUE-F3-v1.0.md`
 **Responsables:** AI-FE-PLATFORM (ejecuta) · AI-DS-OWNER (firma equivalencia) · AI-PROD-UX (firma copy y accesibilidad)

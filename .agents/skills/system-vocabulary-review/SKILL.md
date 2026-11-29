@@ -64,6 +64,8 @@ Cuando el termino tecnico sea necesario, traduce sin perder precision:
 
 ## Diccionario Inicial
 
+**Nombres oficiales (decisión del CTO, 2026-11-29):** marca **iWana**; sistema **iWana neXt**; empresas **Iwana Network** e **iwana**. No usar «Iwana Networking» ni «iWana Network» como nombre de marca o de sistema.
+
 | Termino tecnico/interno | Usar en producto |
 | --- | --- |
 | tenant | empresa u organizacion |

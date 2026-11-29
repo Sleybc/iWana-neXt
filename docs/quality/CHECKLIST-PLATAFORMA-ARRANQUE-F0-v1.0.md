@@ -1,7 +1,7 @@
 # CHECKLIST — Plataforma · Experiencia de arranque · F0 congelar contratos
 
 **Fecha de apertura:** 2026-08-09
-**Estado:** Abierto
+**Estado:** Vigente — sin ejecución: 0 casillas marcadas, sin informe ni commit de cierre desde la apertura (auditoría de docs/, 2026-11-29)
 **Prompt:** [PROMPT-PLATAFORMA-ARRANQUE-F0-v1.0.md](../prompts/PROMPT-PLATAFORMA-ARRANQUE-F0-v1.0.md)
 **Informe:** `docs/informes/INFORME-PLATAFORMA-ARRANQUE-F0-v1.0.md`
 **Responsables:** AI-SR-FULL (C1) · AI-DS-OWNER (C3) · AI-PROD-UX (C4) · AI-SEC-ENG (dictamen)

@@ -1,7 +1,7 @@
 # CHECKLIST — Plataforma · Experiencia de arranque · F5 instalador on-premise
 
 **Fecha de apertura:** 2026-08-09
-**Estado:** Abierto — **con bloqueo declarado abierto** sobre el cierre de la fase
+**Estado:** Vigente — sin ejecución: 0 casillas marcadas, sin informe ni commit de cierre (auditoría de docs/, 2026-11-29). El bloqueo B-01 sobre el cierre quedó resuelto por [ADR-116](../adrs/ADR-116-Alta-del-Primer-Administrador-de-Plataforma.md) (CTO, 2026-11-24): la fase ya no está bloqueada, pero el instalador no está implementado
 **Prompt:** [PROMPT-PLATAFORMA-ARRANQUE-F5-v1.0.md](../prompts/PROMPT-PLATAFORMA-ARRANQUE-F5-v1.0.md)
 **Informe:** `docs/informes/INFORME-PLATAFORMA-ARRANQUE-F5-v1.0.md`
 **Responsables:** AI-PLAT-OPS (ejecuta) · **AI-SEC-ENG (revisión obligatoria)**

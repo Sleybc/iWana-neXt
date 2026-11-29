@@ -4,7 +4,7 @@
 **Módulo:** MOD01 — Auth + Tenant + Audit
 **Versión:** 1.0
 **Fecha:** 2026-03-15
-**Estado:** En revisión (vigencia por validar frente a MOD13, auditoría de docs/ 2026-11-29)
+**Estado:** Vigente (contrastado con el processor y el controller el 2026-11-29)
 **Autor:** AI-EM-ARCH
 **Referencia:** [ADR-017](../adrs/ADR-017-Provisioning-Schema-BullMQ.md) | [ADR-018](../adrs/ADR-018-Ciclo-Vida-Tenant.md)
 
@@ -35,10 +35,10 @@ El tenant aparece con `status: PROVISIONING_FAILED` en `GET /api/v1/tenants/:id`
 | Causa | Indicador en logs |
 |-------|------------------|
 | PostgreSQL no disponible al momento del job | `Error: connect ECONNREFUSED` o `getaddrinfo ENOTFOUND` |
-| `schemaName` con formato inválido | `UnrecoverableError: Invalid schema name` — no genera reintentos |
-| Tenant no encontrado en DB al consumir el job | `UnrecoverableError: Tenant not found` — no genera reintentos |
+| `schemaName` con formato inválido | `UnrecoverableError: schemaName "<schema>" no pasa la validacion de seguridad. Job abortado.` — no genera reintentos |
+| Tenant no encontrado en DB al consumir el job | `UnrecoverableError: Tenant <tenantId> no encontrado en public.tenants.` — no genera reintentos |
 | DDL parcialmente ejecutado (schema corrupto) | `Error: relation "users" already exists` o similar en el template SQL |
-| Gap SEC-04: app sin `USAGE` en schema nuevo (pre-fix) | `relation "users" does not exist` en `TenantSeedService` tras migraciones OK |
+| Gap SEC-04: app sin `USAGE` en schema nuevo (corregido: el processor otorga los privilegios antes del seed) | Solo en versiones anteriores al fix: `relation "users" does not exist` en `TenantSeedService` tras migraciones OK |
 | Fallo al otorgar privilegios app post-DDL | `rol app … ausente` / error en `grantTenantSchemaAppPrivileges` |
 | Timeout de conexión PostgreSQL | `Error: Connection terminated unexpectedly` |
 | Redis no disponible (imposible ACK al worker) | Job queda en `active` sin mover a `completed` o `failed` |
@@ -94,10 +94,10 @@ docker compose --env-file .env -f docker-compose.yml exec redis redis-cli
 KEYS "bull:tenant-provisioning:*"
 
 # Ver los jobs en estado "failed"
-LRANGE "bull:tenant-provisioning:failed" 0 -1
+ZREVRANGE "bull:tenant-provisioning:failed" 0 -1
 
 # Ver los jobs en estado "completed"
-LRANGE "bull:tenant-provisioning:completed" 0 -1
+ZREVRANGE "bull:tenant-provisioning:completed" 0 -1
 
 # Ver detalle de un job específico (reemplazar <jobId>)
 HGETALL "bull:tenant-provisioning:<jobId>"
@@ -114,8 +114,7 @@ Los campos relevantes del job son:
 El worker registra en consola los eventos `completed`, `failed` y `error` de BullMQ. Buscar en los logs:
 
 ```
-[TenantProvisioningProcessor] Job <jobId> failed: <mensaje de error>
-[TenantProvisioningProcessor] Attempt <N> of 3 for tenant <tenantId>
+[provisioning] <mensaje>   (prefijo real del processor; los fallos marcan el tenant como PROVISIONING_FAILED)
 ```
 
 ---
@@ -124,7 +123,7 @@ El worker registra en consola los eventos `completed`, `failed` y `error` de Bul
 
 ### Cuándo usarlo
 
-- El tenant está en estado `PROVISIONING_FAILED`.
+- El tenant está en estado `PROVISIONING_FAILED` o `PROVISIONING` (job atascado). Si el estado no es reintentable o ya hay un job en curso, el endpoint responde `409` (`TENANT_NOT_RETRYABLE` o `TENANT_PROVISIONING_IN_PROGRESS`).
 - Los logs del worker muestran un error transitorio (PostgreSQL temporalmente no disponible, timeout de red, etc.).
 - Se ha verificado que el error no era estructural (schema name inválido, tenant inexistente).
 
@@ -146,10 +145,12 @@ curl -X PATCH "$API_BASE_URL/tenants/<tenantId>/retry-provisioning" \
 Respuesta esperada:
 ```json
 {
-  "id": "<tenantId>",
-  "status": "PROVISIONING",
-  "slug": "<slug>",
-  ...
+  "data": {
+    "id": "<tenantId>",
+    "status": "PROVISIONING",
+    "slug": "<slug>",
+    ...
+  }
 }
 ```
 
@@ -217,9 +218,9 @@ Tambien es esperable ver `typeorm_migrations` y tablas adicionales de los modulo
 SET search_path TO tenant_<slug>;
 
 -- Verificar usuario ADMIN
-SELECT id, email, role, "passwordResetRequired", "createdAt"
+SELECT id, email, role, password_reset_required, created_at
 FROM users
-WHERE role = 'admin'
+WHERE role = 'ADMIN'
 LIMIT 5;
 
 -- Restaurar search_path
@@ -296,7 +297,7 @@ ORDER BY table_name;
 DROP SCHEMA IF EXISTS tenant_<slug> CASCADE;
 ```
 
-Usar este paso solo como reparación manual extraordinaria. La operación destructiva del sistema ya no debe interpretarse como simple eliminación del registro en `public.tenants`; cuando se elimine un tenant debe esperarse también limpieza del schema asociado.
+Usar este paso solo como reparación manual extraordinaria: el reintento ya completa un schema existente con migraciones incompletas (DEF-08 en el processor), así que normalmente basta con reintentar. La operación destructiva del sistema ya no debe interpretarse como simple eliminación del registro en `public.tenants`; cuando se elimine un tenant debe esperarse también limpieza del schema asociado.
 
 **Paso 2 — Verificar que el schema fue eliminado:**
 
@@ -341,7 +342,7 @@ curl -X PATCH "$API_BASE_URL/tenants/<tenantId>/retry-provisioning" \
 
 - [ADR-017 — Provisioning de Schema PostgreSQL vía BullMQ Worker](../adrs/ADR-017-Provisioning-Schema-BullMQ.md)
 - [ADR-018 — Ciclo de Vida del Tenant](../adrs/ADR-018-Ciclo-Vida-Tenant.md)
-- [ADR-020 — Seed Inicial + Credenciales Temporales](../adrs/ADR-020-Seed-Inicial-Credenciales-Temporales.md)
+- [ADR-020 — Seed Inicial + Credenciales Temporales](../adrs/ADR-020-Seed-Inicial-Credenciales-Temporales.md) (superado parcialmente por [ADR-057](../adrs/ADR-057-Credenciales-Iniciales-Por-Tenant.md): credenciales iniciales por tenant)
 - [INFORME-MOD01-MIGRATION-LIFECYCLE-v1.0.md](../informes/INFORME-MOD01-MIGRATION-LIFECYCLE-v1.0.md)
 - `apps/worker/src/processors/tenant-provisioning.processor.ts`
 - `packages/database/src/migrations/tenant/runner.ts`
