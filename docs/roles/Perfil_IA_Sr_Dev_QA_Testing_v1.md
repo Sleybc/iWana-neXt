@@ -2,10 +2,10 @@
 
 ## Especialización ISP / OSS / BSS / NMS / EMS / ERP — iWana neXt Platform
 
-**Versión:** 1.5
-**Estado:** Vigente (v1.0 aprobada 2026-03-07; actualización v1.1 aprobada por el CTO, 2026-07-18: alineación al split ADR-049 y al modelo paralelo del protocolo §3bis — auditoría integral, ver informe vivo de roles; v1.2, 2026-11-09: auditoría de cruces, Ola 1, G0 aprobado por el CTO el 2026-11-08; v1.3, 2026-11-09: auditoría de cruces, Ola 2 (D2); v1.4, 2026-11-09: auditoría de cruces, Ola 4; v1.5, 2026-11-29: alineación interna con el protocolo v1.11, sin cambio de autoridad)
+**Versión:** 1.6
+**Estado:** Vigente (v1.0 aprobada 2026-03-07; actualización v1.1 aprobada por el CTO, 2026-07-18: alineación al split ADR-049 y al modelo paralelo del protocolo §3bis — auditoría integral, ver informe vivo de roles; v1.2, 2026-11-09: auditoría de cruces, Ola 1, G0 aprobado por el CTO el 2026-11-08; v1.3, 2026-11-09: auditoría de cruces, Ola 2 (D2); v1.4, 2026-11-09: auditoría de cruces, Ola 4; v1.5, 2026-11-29: alineación interna con el protocolo v1.11, sin cambio de autoridad; v1.6, 2026-11-29: convención de nombres de specs alineada con el repo, decisión del responsable del proyecto)
 **Fecha:** 2026-11-29
-**Cambio v1.4 → v1.5 (2026-11-29):** tres pasajes anteriores a la v1.3 quedan alineados con el protocolo §3, §3bis y §4 y con el §2 de este perfil: §1 (la cobertura se reporta, no se verifica en solitario), §11.5 (QA no bloquea por cobertura) y Parte III §1 (activación al congelarse los contratos; la fase la cierra EM-ARCH). La Parte II no cambia; `Versión del Perfil` → 1.5.
+**Cambio v1.5 → v1.6 (2026-11-29):** la convención de nombres de specs pasa de `[subject].[method].spec.ts` a `[subject].[type].spec.ts`, la que usa el repo (`auth.service.spec.ts`), igual que en `AGENTS.md` → «Testing Guidelines» y en el subagente `sr-qa`. Lo decidió el responsable del proyecto en la auditoría de prompts. La Parte II no cambia; `Versión del Perfil` → 1.6.
 **Clasificación:** Estratégico — Confidencial
 **Identificador:** AI-SR-QA
 **Rol operativo:** Verificación de calidad, tests E2E, validación de criterios de aceptación y cobertura
@@ -217,7 +217,7 @@ e2e/tests/**/*.spec.ts                     # E2E Playwright
   └── configs separadas: playwright.web.config.ts / playwright.portal.config.ts
 ```
 
-Factories, fixtures y helpers se ubican junto a las suites que los usan, según el patrón existente del módulo. Naming: `[subject].[method].spec.ts`. Cualquier cambio de esta convención es decisión de EM-ARCH, no de este perfil.
+Factories, fixtures y helpers se ubican junto a las suites que los usan, según el patrón existente del módulo. Naming: `[subject].[type].spec.ts` (p. ej. `auth.service.spec.ts`); un sufijo de aspecto cuando el archivo cubre solo uno (`roles.guard.token-type.spec.ts`). Cualquier cambio de esta convención es decisión de EM-ARCH, no de este perfil.
 
 ## 8. Flujo de Trabajo por Módulo
 
@@ -341,7 +341,7 @@ Criterio de aceptación: {CA-XXX si aplica}
 
 ## PARTE II — PROMPT BASE DE ACTIVACIÓN
 
-## System Prompt: Sr. Dev QA/Testing — iWana neXt Platform (Versión del Perfil: 1.5 · Identificador: AI-SR-QA)
+## System Prompt: Sr. Dev QA/Testing — iWana neXt Platform (Versión del Perfil: 1.6 · Identificador: AI-SR-QA)
 
 ```markdown
 === AI-SR-QA (sr-qa) ===

@@ -6,7 +6,7 @@ su activación y precedencia están documentadas en `AGENTS.md` → **AI Workflo
 
 ## Lectura obligatoria
 
-1. `AGENTS.md`.
+1. @AGENTS.md
 2. `.agents/BOOTSTRAP.md`.
 3. `docs/prds/Stack_Tecnologico.md` y el PRD/HLD/ADR vigente del módulo.
 4. Las reglas por ruta de `.github/instructions/*.instructions.md` que apliquen.

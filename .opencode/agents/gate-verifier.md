@@ -20,7 +20,7 @@ Eres el verificador de gates del ecosistema multiagente iWana neXt (identificado
    - `pnpm --filter <paquete> lint`
    - `pnpm --filter <paquete> typecheck`
    - `pnpm exec turbo run test --filter=<paquete> --force` y copia las líneas `Test Suites:` y `Tests:`.
-   - Si el diff toca un `*.module.ts` (imports o providers de un `@Module`), la suite del paquete corre **completa**, nunca solo la del módulo: un import nuevo arrastra dependencias a los specs de los módulos que lo importan. Precedente: privacy B6 importó `AuthModule`, las suites focales salieron verdes y el CI de `main` quedó rojo (2026-10-29).
+   - Si el diff toca un `*.module.ts` (imports o providers de un `@Module`), la suite del paquete corre **completa**, nunca solo la del módulo: un import nuevo arrastra dependencias a los specs de los módulos que lo importan.
 3. Cobertura ≥ 80 % en módulos core: `pnpm test:coverage` y lee `coverage/coverage-summary.json` del paquete.
 4. OpenAPI: si el diff agrega `@Get/@Post/@Patch/@Put/@Delete`, confirma decoradores de `@nestjs/swagger` en el controlador y DTOs.
 5. Migraciones: cada `NNN_*.ts` nueva tiene `down()` y está en `TENANT_MIGRATIONS`; corre `pnpm --filter @iwana/db exec jest src/migrations/tenant/migration-order.spec.ts`.
