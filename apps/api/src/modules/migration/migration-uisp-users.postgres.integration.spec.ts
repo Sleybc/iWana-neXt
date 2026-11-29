@@ -2,6 +2,7 @@ import { randomBytes, randomInt, randomUUID } from 'node:crypto';
 import {
   BadGatewayException,
   ConflictException,
+  ForbiddenException,
   Logger,
   UnauthorizedException,
   UnprocessableEntityException,
@@ -10,9 +11,13 @@ import { ConfigService } from '@nestjs/config';
 import * as bcrypt from 'bcryptjs';
 import { DataSource } from 'typeorm';
 import {
+  AccessPermissionCatalog,
+  AccessProfile,
+  AccessProfilePermission,
   AuditLog,
   RefreshToken,
   TenantContext,
+  UserAccessProfile,
   User,
   dataSourceOptions,
   isValidSchemaName,
@@ -25,6 +30,10 @@ import {
 } from '@iwana/shared';
 import { hashEmail } from '../../common/crypto/hash-email.util';
 import { hashOpaqueToken } from '../../common/crypto/hash-opaque-token.util';
+import { AccessControlService } from '../access-control/access-control.service';
+import { CreateAccessProfileDto } from '../access-control/dto/access-control.dto';
+import { AccessGovernanceService } from '../access-control/services/access-governance.service';
+import { EffectivePermissionsService } from '../access-control/services/effective-permissions.service';
 import { AuditService } from '../audit/audit.service';
 import { AuthService } from '../auth/auth.service';
 import {
@@ -198,6 +207,8 @@ describeDb('Usuarios de UISP — conexión y lectura sobre PostgreSQL real', () 
         { sendMail: jest.fn() } as never,
         config,
         search as never,
+        {} as never,
+        {} as never,
       ),
     );
   });
@@ -633,7 +644,13 @@ describeTenant('Usuarios de UISP — resolver e invitar sobre el tenant de prueb
   let tenantId: string;
   let schemaName: string;
   let resolution: MigrationUispUsersResolutionService;
+  let accessControl: AccessControlService;
   const actorId = randomUUID();
+  /** Actor de las resoluciones sin roles de empresa: no consulta permisos. */
+  const adminActor = { id: actorId, role: UserRole.ADMIN };
+  /** ADMIN real del schema: sus permisos efectivos se calculan con la base (roles de empresa). */
+  const realAdminId = randomUUID();
+  const createdProfileIds: string[] = [];
   const run = randomInt(10_000_000, 99_999_999);
   const uispId = (offset: number) => run * 10 + offset;
   const mailer = { sendMail: jest.fn().mockResolvedValue(undefined) };
@@ -671,6 +688,8 @@ describeTenant('Usuarios de UISP — resolver e invitar sobre el tenant de prueb
   const matchedUserId = randomUUID();
   /** Enlace elegido a mano (2026-11-15): filas SIN_DATOS y usuarios no enlazables (S-5). */
   const manualRows = { first: randomUUID(), second: randomUUID() };
+  /** Fila que se crea con un rol de empresa (spec v1.5 §2.3). */
+  const companyRolesRow = randomUUID();
   const externalUserId = randomUUID();
   const deletedUserId = randomUUID();
   const createdUserIds: string[] = [];
@@ -717,7 +736,15 @@ describeTenant('Usuarios de UISP — resolver e invitar sobre el tenant de prueb
     process.env['PII_HASH_KEY'] = hashKey;
     ds = new DataSource({
       ...dataSourceOptions,
-      entities: [User, AuditLog, RefreshToken],
+      entities: [
+        User,
+        AuditLog,
+        RefreshToken,
+        AccessPermissionCatalog,
+        AccessProfile,
+        AccessProfilePermission,
+        UserAccessProfile,
+      ],
       migrations: [],
       logging: false,
       extra: { max: 4, connectionTimeoutMillis: 5000 },
@@ -764,6 +791,17 @@ describeTenant('Usuarios de UISP — resolver e invitar sobre el tenant de prueb
         [id, email, hashEmail(email), '!'.repeat(60), role, tenantId, deleted],
       );
     }
+    const adminEmail = `uisp-admin-real-${tag}@example.test`;
+    await sql(
+      `INSERT INTO users (
+         id, email, email_hmac, password_hash, role, status, tenant_id,
+         mfa_enabled, mfa_required, is_operational_resource,
+         password_reset_required, failed_login_attempts, email_verified, first_name,
+         created_at, updated_at
+       ) VALUES ($1, $2, $3, $4, 'ADMIN', 'ACTIVE', $5,
+                 false, false, false, false, 0, true, 'Admin', now(), now())`,
+      [realAdminId, adminEmail, hashEmail(adminEmail), '!'.repeat(60), tenantId],
+    );
     await insertRow(manualRows.first, uispId(7), null);
     await insertRow(manualRows.second, uispId(8), null);
     await insertRow(rows.active, uispId(1), {
@@ -798,6 +836,15 @@ describeTenant('Usuarios de UISP — resolver e invitar sobre el tenant de prueb
 
     const audit = new AuditService(ds, {} as never);
     const config = new ConfigService({ PORTAL_URL: 'https://portal.example.test' });
+    // Caché de permisos en memoria: el spec no levanta Redis.
+    const cache = { get: async () => null, set: async () => 'OK', del: async () => 0 };
+    const effectivePermissions = new EffectivePermissionsService(ds, cache as never);
+    accessControl = new AccessControlService(
+      ds,
+      new AuditService(ds, { log: jest.fn(), logWithin: jest.fn() } as never),
+      new AccessGovernanceService(),
+      effectivePermissions,
+    );
     resolution = new MigrationUispUsersResolutionService(
       ds,
       crypto,
@@ -813,7 +860,14 @@ describeTenant('Usuarios de UISP — resolver e invitar sobre el tenant de prueb
         {} as never,
       ),
       new UsersMigrationDirectoryAdapter(),
-      new UsersMigrationProvisioningAdapter(audit, mailer as never, config, search as never),
+      new UsersMigrationProvisioningAdapter(
+        audit,
+        mailer as never,
+        config,
+        search as never,
+        effectivePermissions,
+        accessControl,
+      ),
     );
   });
 
@@ -821,7 +875,7 @@ describeTenant('Usuarios de UISP — resolver e invitar sobre el tenant de prueb
     if (previousHashKey === undefined) delete process.env['PII_HASH_KEY'];
     else process.env['PII_HASH_KEY'] = previousHashKey;
     if (!ds?.isInitialized) return;
-    const numbers = [1, 2, 3, 4, 5, 6, 7, 8].map((offset) => String(uispId(offset)));
+    const numbers = [1, 2, 3, 4, 5, 6, 7, 8, 9].map((offset) => String(uispId(offset)));
     await sql(
       `DELETE FROM migration_mappings
         WHERE tenant_id = $1 AND kind = 'USUARIO' AND external_value = ANY($2::varchar[])`,
@@ -829,11 +883,16 @@ describeTenant('Usuarios de UISP — resolver e invitar sobre el tenant de prueb
     );
     await sql(`DELETE FROM migration_uisp_users WHERE tenant_id = $1 AND id = ANY($2::uuid[])`, [
       tenantId,
-      [...Object.values(rows), ...Object.values(manualRows)],
+      [...Object.values(rows), ...Object.values(manualRows), companyRolesRow],
     ]);
+    await sql(`DELETE FROM user_access_profiles WHERE user_id = ANY($1::uuid[])`, [createdUserIds]);
+    await sql(`DELETE FROM access_profile_permissions WHERE profile_id = ANY($1::uuid[])`, [
+      createdProfileIds,
+    ]);
+    await sql(`DELETE FROM access_profiles WHERE id = ANY($1::uuid[])`, [createdProfileIds]);
     await sql(`DELETE FROM refresh_tokens WHERE user_id = ANY($1::uuid[])`, [createdUserIds]);
     await sql(`DELETE FROM users WHERE id = ANY($1::uuid[])`, [
-      [...createdUserIds, matchedUserId, externalUserId, deletedUserId],
+      [...createdUserIds, matchedUserId, externalUserId, deletedUserId, realAdminId],
     ]);
     await ds.destroy();
   });
@@ -852,7 +911,7 @@ describeTenant('Usuarios de UISP — resolver e invitar sobre el tenant de prueb
           { id: rows.discard, action: 'DESCARTAR' },
           { id: rows.active, action: 'CREAR', role: UserRole.SUBSCRIBER },
         ],
-        actorId,
+        adminActor,
       )
       .catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(UnprocessableEntityException);
@@ -868,7 +927,7 @@ describeTenant('Usuarios de UISP — resolver e invitar sobre el tenant de prueb
       `SELECT updated_at, role, status FROM users WHERE id = $1`,
       [matchedUserId],
     );
-    const result = await resolution.resolve(
+    const { data: result } = await resolution.resolve(
       { tenantId, schemaName },
       [
         { id: rows.active, action: 'CREAR', role: UserRole.TECHNICIAN },
@@ -888,7 +947,7 @@ describeTenant('Usuarios de UISP — resolver e invitar sobre el tenant de prueb
         },
         { id: rows.discard, action: 'DESCARTAR' },
       ],
-      actorId,
+      adminActor,
     );
 
     expect(result.map((row) => MigrationUispUserSchema.parse(row).status).sort()).toEqual(
@@ -998,7 +1057,7 @@ describeTenant('Usuarios de UISP — resolver e invitar sobre el tenant de prueb
         .resolve(
           { tenantId, schemaName },
           [{ id: manualRows.first, action: 'ENLAZAR', targetUserId: target() }],
-          actorId,
+          adminActor,
         )
         .catch((caught: unknown) => caught);
       expect(error).toBeInstanceOf(UnprocessableEntityException);
@@ -1019,13 +1078,13 @@ describeTenant('Usuarios de UISP — resolver e invitar sobre el tenant de prueb
                            FROM users WHERE id = $1`;
     const before = await sql(userColumns, [matchedUserId]);
     // Dos cuentas de UISP de la misma persona; la fila de la API ya la enlazó por correo.
-    const result = await resolution.resolve(
+    const { data: result } = await resolution.resolve(
       { tenantId, schemaName },
       [
         { id: manualRows.first, action: 'ENLAZAR', targetUserId: matchedUserId },
         { id: manualRows.second, action: 'ENLAZAR', targetUserId: matchedUserId.toUpperCase() },
       ],
-      actorId,
+      adminActor,
     );
 
     expect(result.map((row) => MigrationUispUserSchema.parse(row))).toEqual([
@@ -1080,6 +1139,77 @@ describeTenant('Usuarios de UISP — resolver e invitar sobre el tenant de prueb
     }
   });
 
+  it('crear con un rol de empresa: 403 sin permiso; con permiso deja user_access_profiles y su auditoría', async () => {
+    const context = { tenantId, schemaName, tenantSlug: String(tenantSlug) };
+    await insertRow(companyRolesRow, uispId(9), {
+      name: `Persona Con Rol ${tag}`,
+      email: `uisp-con-rol-${tag}@example.test`,
+      active: true,
+    });
+    const profile = await TenantContext.run(context, () =>
+      accessControl.createProfile(
+        Object.assign(new CreateAccessProfileDto(), {
+          name: `Técnico UISP ${tag}`,
+          baseRoleConstraint: UserRole.TECHNICIAN,
+          permissionKeys: [],
+        }),
+        { userId: realAdminId, ipAddress: '10.0.0.1' },
+      ),
+    );
+    createdProfileIds.push(profile.id);
+    const item = {
+      id: companyRolesRow,
+      action: 'CREAR' as const,
+      role: UserRole.TECHNICIAN,
+      accessProfileIds: [profile.id],
+    };
+
+    // Sin ADMIN con access.assignments.manage: 403 y no se crea nada.
+    const denied = await TenantContext.run(context, () =>
+      resolution.resolve({ tenantId, schemaName }, [item], {
+        id: realAdminId,
+        role: UserRole.TECHNICIAN,
+      }),
+    ).catch((caught: unknown) => caught);
+    expect(denied).toBeInstanceOf(ForbiddenException);
+    const [pending] = await sql<{ status: string }>(
+      `SELECT status FROM migration_uisp_users WHERE id = $1`,
+      [companyRolesRow],
+    );
+    expect(pending?.status).toBe('PENDIENTE');
+
+    const result = await TenantContext.run(context, () =>
+      resolution.resolve({ tenantId, schemaName }, [item], {
+        id: realAdminId,
+        role: UserRole.ADMIN,
+        ipAddress: '10.0.0.1',
+      }),
+    );
+
+    expect(result.companyRolesNotAssigned).toBe(0);
+    const created = MigrationUispUserSchema.parse(result.data[0]);
+    expect(created.status).toBe('CREADO');
+    const userId = created.targetUserId!;
+    createdUserIds.push(userId);
+
+    expect(
+      await sql(`SELECT profile_id FROM user_access_profiles WHERE user_id = $1 AND is_active`, [
+        userId,
+      ]),
+    ).toEqual([{ profile_id: profile.id }]);
+    const audits = await sql<{ user_id: string | null; new_value: Record<string, unknown> }>(
+      `SELECT user_id, new_value FROM audit_logs
+        WHERE entity_type = 'user_access_profiles' AND entity_id = $1`,
+      [userId],
+    );
+    expect(audits).toEqual([
+      expect.objectContaining({
+        user_id: realAdminId,
+        new_value: expect.objectContaining({ profileIds: [profile.id] }),
+      }),
+    ]);
+  });
+
   it('el CHECK de la 211 impide reponer PII en una fila resuelta', async () => {
     const error = await sql(
       `UPDATE migration_uisp_users SET display_name_encrypted = 'x' WHERE id = $1`,
@@ -1093,7 +1223,7 @@ describeTenant('Usuarios de UISP — resolver e invitar sobre el tenant de prueb
       resolution.resolve(
         { tenantId, schemaName },
         [{ id: rows.discard, action: 'DESCARTAR' }],
-        actorId,
+        adminActor,
       ),
     ).rejects.toBeInstanceOf(ConflictException);
   });

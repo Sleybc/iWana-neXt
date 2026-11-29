@@ -23,6 +23,7 @@ import {
   MigrationUispUsersReopenResultSchema,
   MigrationUispUsersReopenSchema,
   MigrationUispUsersResolveSchema,
+  type MigrationUispUsersResolveResult,
   isMigrationImportableUserRole,
   MIGRATION_IMPORT_FETCH_UISP_USERS_JOB,
   MigrationFetchUispUsersJobSchema,
@@ -264,6 +265,56 @@ describe('Contrato de usuarios de UISP (spec 2026-11-15 usuarios, ADR-110 D15)',
         0,
         'targetUserId',
       ]);
+    });
+
+    describe('roles de empresa al crear (spec v1.5 §2.3)', () => {
+      const create = (accessProfileIds: unknown) => ({
+        items: [{ id: uuid, action: 'CREAR', role: UserRole.TECHNICIAN, accessProfileIds }],
+      });
+
+      it('acepta CREAR con accessProfileIds y con la lista vacía', () => {
+        const parsed = MigrationUispUsersResolveSchema.safeParse(create([uuid2]));
+        expect(parsed.success && parsed.data.items[0]?.accessProfileIds).toEqual([uuid2]);
+        expect(MigrationUispUsersResolveSchema.safeParse(create([])).success).toBe(true);
+      });
+
+      it('acepta exactamente 20 roles', () => {
+        const ids = Array.from(
+          { length: 20 },
+          (_, i) => `69000000-0000-4000-8000-${String(i).padStart(12, '0')}`,
+        );
+        expect(MigrationUispUsersResolveSchema.safeParse(create(ids)).success).toBe(true);
+      });
+
+      it.each([
+        [
+          'más de 20',
+          Array.from(
+            { length: 21 },
+            (_, i) => `69000000-0000-4000-8000-${String(i).padStart(12, '0')}`,
+          ),
+        ],
+        ['repetidos', [uuid2, uuid2]],
+        ['no uuid', ['no-uuid']],
+      ])('rechaza %s', (_name, ids) => {
+        expect(MigrationUispUsersResolveSchema.safeParse(create(ids)).success).toBe(false);
+      });
+
+      it.each(['ENLAZAR', 'DESCARTAR'])('rechaza accessProfileIds con %s', (action) => {
+        const parsed = MigrationUispUsersResolveSchema.safeParse({
+          items: [{ id: uuid, action, accessProfileIds: [uuid2] }],
+        });
+        expect(parsed.success).toBe(false);
+        expect(!parsed.success && parsed.error.issues[0]).toMatchObject({
+          path: ['items', 0, 'accessProfileIds'],
+          message: 'Solo se admite al crear.',
+        });
+      });
+
+      it('el resultado de resolver lleva los datos y el conteo sin roles asignados', () => {
+        const result: MigrationUispUsersResolveResult = { data: [], companyRolesNotAssigned: 0 };
+        expect(result.companyRolesNotAssigned).toBe(0);
+      });
     });
 
     it('un rol no importable pasa el contrato y lo rechaza la API con su código', () => {

@@ -1,6 +1,7 @@
 import { generateKeyPairSync, randomUUID } from 'node:crypto';
 import {
   ConflictException,
+  ForbiddenException,
   INestApplication,
   NotFoundException,
   UnprocessableEntityException,
@@ -45,6 +46,7 @@ const APP_KEY = 'clave-sintetica-http-77aa';
 const ROW_ID = '68000000-0000-4000-8000-0000000001a1';
 const ROW_ID_2 = '68000000-0000-4000-8000-0000000001a2';
 const ROW_ID_3 = '68000000-0000-4000-8000-0000000001a3';
+const PROFILE_ID = '68000000-0000-4000-8000-0000000001d1';
 
 /**
  * Seguridad HTTP de la conexión con UISP y de la lista de usuarios (ADR-110 D15): solo ADMIN
@@ -74,7 +76,7 @@ describe('Usuarios de UISP — seguridad HTTP', () => {
     list: jest.fn().mockResolvedValue({ data: [], meta: { total: 0, lastFetchedAt: null } }),
   };
   const resolution = {
-    resolve: jest.fn().mockResolvedValue([]),
+    resolve: jest.fn().mockResolvedValue({ data: [], companyRolesNotAssigned: 0 }),
     invite: jest.fn().mockResolvedValue({ invitados: 1, omitidos: 0 }),
     reopen: jest.fn().mockResolvedValue({ recuperados: 2, omitidos: 0 }),
   };
@@ -310,8 +312,62 @@ describe('Usuarios de UISP — seguridad HTTP', () => {
         .set(as(adminId))
         .send({ items })
         .expect(200);
-      expect(response.body).toEqual({ data: [] });
-      expect(resolution.resolve).toHaveBeenCalledWith({ tenantId, schemaName }, items, adminId);
+      expect(response.body).toEqual({ data: [], companyRolesNotAssigned: 0 });
+      expect(resolution.resolve).toHaveBeenCalledWith({ tenantId, schemaName }, items, {
+        id: adminId,
+        role: UserRole.ADMIN,
+        ipAddress: expect.any(String),
+      });
+    });
+
+    it('resolver con roles de empresa pasa accessProfileIds y devuelve el conteo sin asignar', async () => {
+      resolution.resolve.mockResolvedValueOnce({ data: [], companyRolesNotAssigned: 1 });
+      const items = [
+        {
+          id: ROW_ID,
+          action: 'CREAR',
+          role: UserRole.TECHNICIAN,
+          accessProfileIds: [PROFILE_ID],
+        },
+      ];
+      const response = await request(app.getHttpServer())
+        .post('/migration/uisp-users/resolve')
+        .set(as(adminId))
+        .send({ items })
+        .expect(200);
+      expect(response.body).toEqual({ data: [], companyRolesNotAssigned: 1 });
+      expect(resolution.resolve).toHaveBeenCalledWith(
+        { tenantId, schemaName },
+        items,
+        expect.objectContaining({ id: adminId, role: UserRole.ADMIN }),
+      );
+    });
+
+    it('resolver con roles de empresa sin permiso de asignación responde 403 FORBIDDEN', async () => {
+      resolution.resolve.mockRejectedValueOnce(
+        new ForbiddenException({
+          code: 'FORBIDDEN',
+          message: 'No tienes autorización para asignar roles de empresa.',
+        }),
+      );
+      const response = await request(app.getHttpServer())
+        .post('/migration/uisp-users/resolve')
+        .set(as(adminId))
+        .send({
+          items: [
+            {
+              id: ROW_ID,
+              action: 'CREAR',
+              role: UserRole.TECHNICIAN,
+              accessProfileIds: [PROFILE_ID],
+            },
+          ],
+        })
+        .expect(403);
+      expect(response.body).toMatchObject({
+        code: 'FORBIDDEN',
+        message: 'No tienes autorización para asignar roles de empresa.',
+      });
     });
 
     it.each([
@@ -321,6 +377,23 @@ describe('Usuarios de UISP — seguridad HTTP', () => {
       [
         'targetUserId fuera de ENLAZAR',
         { items: [{ id: ROW_ID, action: 'DESCARTAR', targetUserId: adminId }] },
+      ],
+      [
+        'accessProfileIds fuera de CREAR',
+        { items: [{ id: ROW_ID, action: 'ENLAZAR', accessProfileIds: [PROFILE_ID] }] },
+      ],
+      [
+        'accessProfileIds repetidos',
+        {
+          items: [
+            {
+              id: ROW_ID,
+              action: 'CREAR',
+              role: UserRole.NOC,
+              accessProfileIds: [PROFILE_ID, PROFILE_ID],
+            },
+          ],
+        },
       ],
       ['targetUserId no uuid', { items: [{ id: ROW_ID, action: 'ENLAZAR', targetUserId: 'x' }] }],
       [

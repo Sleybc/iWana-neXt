@@ -163,6 +163,14 @@ export const MIGRATION_UISP_USERS_RESOLVE_OPENAPI: SchemaObject = {
             description:
               'Solo con CREAR; se fuerza a false si el usuario está inactivo o sin datos.',
           },
+          accessProfileIds: {
+            type: 'array',
+            maxItems: 20,
+            uniqueItems: true,
+            items: { type: 'string', format: 'uuid' },
+            description:
+              'Solo con CREAR (otra acción responde 400): roles de empresa (perfiles de acceso) que se asignan al usuario creado, hasta 20 sin repetir. Exige ADMIN con access.assignments.manage; si no, 403 FORBIDDEN antes de crear nada. Se asignan tras confirmar el alta: si alguno ya no existe, está inactivo o no corresponde al rol, el usuario queda creado y se cuenta en companyRolesNotAssigned. Lista vacía = sin roles.',
+          },
           targetUserId: {
             type: 'string',
             format: 'uuid',
@@ -177,8 +185,16 @@ export const MIGRATION_UISP_USERS_RESOLVE_OPENAPI: SchemaObject = {
 
 export const MIGRATION_UISP_USERS_RESOLVE_RESULT_OPENAPI: SchemaObject = {
   type: 'object',
-  required: ['data'],
-  properties: { data: { type: 'array', items: MIGRATION_UISP_USER_OPENAPI } },
+  required: ['data', 'companyRolesNotAssigned'],
+  properties: {
+    data: { type: 'array', items: MIGRATION_UISP_USER_OPENAPI },
+    companyRolesNotAssigned: {
+      type: 'integer',
+      minimum: 0,
+      description:
+        'Usuarios creados cuyos roles de empresa no se pudieron asignar (el alta sigue en pie; se asignan al editar el usuario). Solo un conteo.',
+    },
+  },
 };
 
 /** `POST /migration/uisp-users/invite` (bloque C). */
@@ -221,6 +237,8 @@ export const MIGRATION_UISP_USERS_REOPEN_RESULT_OPENAPI: SchemaObject = {
 };
 
 export const MIGRATION_UISP_USERS_RESOLVE_ERROR_DESCRIPTIONS = {
+  forbidden:
+    'Se requiere ADMIN con migration.import.manage. Con accessProfileIds en alguna fila CREAR, además access.assignments.manage; si falta: FORBIDDEN, "No tienes autorización para asignar roles de empresa."; no se aplicó nada.',
   notFound: 'MIGRATION_UISP_USER_NOT_FOUND: alguna fila no existe en el tenant (details.ids).',
   resolved:
     'MIGRATION_UISP_USER_ALREADY_RESOLVED: alguna fila ya está ENLAZADO, CREADO o DESCARTADO (details.ids); no se aplicó nada.',

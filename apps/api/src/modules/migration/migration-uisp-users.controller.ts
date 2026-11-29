@@ -5,6 +5,7 @@ import {
   Get,
   HttpCode,
   HttpStatus,
+  Ip,
   Post,
   Put,
   UseGuards,
@@ -39,6 +40,7 @@ import {
   type MigrationUispUsersInvite,
   type MigrationUispUsersReopen,
   type MigrationUispUsersResolve,
+  type MigrationUispUsersResolveResult,
 } from '@iwana/shared';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
 import { resolveRouteRateLimit } from '../../common/rate-limit-env';
@@ -206,6 +208,7 @@ export class MigrationUispUsersController {
     description:
       'VALIDATION_ERROR: cuerpo inválido, CREAR sin rol, nombre ausente en una fila SIN_DATOS o presente en una fila de la API.',
   })
+  @ApiForbiddenResponse({ description: MIGRATION_UISP_USERS_RESOLVE_ERROR_DESCRIPTIONS.forbidden })
   @ApiNotFoundResponse({ description: MIGRATION_UISP_USERS_RESOLVE_ERROR_DESCRIPTIONS.notFound })
   @ApiConflictResponse({ description: MIGRATION_UISP_USERS_RESOLVE_ERROR_DESCRIPTIONS.resolved })
   @ApiUnprocessableEntityResponse({
@@ -214,8 +217,14 @@ export class MigrationUispUsersController {
   async resolve(
     @CurrentUser() user: JwtPayload,
     @Body(new ZodValidationPipe(MigrationUispUsersResolveSchema)) body: MigrationUispUsersResolve,
-  ) {
-    return { data: await this.resolution.resolve(scope(), body.items, user.sub) };
+    @Ip() ip: string | undefined,
+  ): Promise<MigrationUispUsersResolveResult> {
+    // El rol del JWT decide si puede asignar roles de empresa (spec v1.5 §2.3).
+    return this.resolution.resolve(scope(), body.items, {
+      id: user.sub,
+      role: user.role,
+      ...(ip ? { ipAddress: ip } : {}),
+    });
   }
 
   @Post('reopen')
