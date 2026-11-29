@@ -1,8 +1,10 @@
 # PRD — MOD02 Dashboard Empresa
 
+> **Superado por** [HLD-MOD02-DASHBOARD-EMPRESA-v3.0](../hlds/HLD-MOD02-DASHBOARD-EMPRESA-v3.0.md).
+
 **Versión:** 1.0
 **Fecha:** 2026-03-17
-**Estado:** En revisión
+**Estado:** Superado (2026-11-29) por [HLD-MOD02-DASHBOARD-EMPRESA-v2.0](../hlds/HLD-MOD02-DASHBOARD-EMPRESA-v2.0.md) y [v3.0](../hlds/HLD-MOD02-DASHBOARD-EMPRESA-v3.0.md): sus contratos (`/dashboard/summary`, `/audit-logs/me/recent`) y sus 4 roles ya no son la implementación (hoy `/tenants/me/summary`, `/audit-logs` y composición para 12 roles)
 **Modo activo:** Architect
 **Autor:** AI-EM-ARCH
 **Trazabilidad base:** docs/prds/PRD-MOD02-DEFINICION-v1.0.md

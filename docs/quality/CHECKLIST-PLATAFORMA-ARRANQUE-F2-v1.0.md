@@ -1,7 +1,7 @@
 # CHECKLIST — Plataforma · Experiencia de arranque · F2 API de estado de arranque
 
 **Fecha de apertura:** 2026-08-09
-**Estado:** Vigente — sin ejecución: 0 casillas marcadas, sin informe ni commit de cierre desde la apertura (auditoría de docs/, 2026-11-29). Bloqueado por F0 (contrato C1)
+**Estado:** Vigente — **en pausa hasta la beta mínima** (decisión del CTO, 2026-11-29; ver [ADR-095](../adrs/ADR-095-Topologia-Productiva-Dominio-TLS-Hosting.md)). Sin ejecución: 0 casillas marcadas, sin informe ni commit de cierre desde la apertura (auditoría de docs/, 2026-11-29). Bloqueado por F0 (contrato C1)
 **Prompt:** [PROMPT-PLATAFORMA-ARRANQUE-F2-v1.0.md](../prompts/PROMPT-PLATAFORMA-ARRANQUE-F2-v1.0.md)
 **Informe:** `docs/informes/INFORME-PLATAFORMA-ARRANQUE-F2-v1.0.md`
 **Responsable:** AI-SR-FULL · **revisión reforzada obligatoria de AI-SEC-ENG**

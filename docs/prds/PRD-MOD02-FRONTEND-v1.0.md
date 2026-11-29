@@ -4,7 +4,10 @@
 
 **Versión:** 1.0
 **Fecha:** 2026-03-16
-**Estado:** En revisión
+**Estado:** Aprobado as-built (2026-11-29, CTO). El código construido es la referencia; divergencias conocidas:
+- El token de MFA setup vive solo en memoria, no en `localStorage` (RF-FE-AUTH-05, RF-FE-SEC-03, §6.2), como exige [ADR-081](../adrs/ADR-081-Modelo-de-Sesion-Cookie-HttpOnly.md).
+- Existe además un token de cambio de contraseña en memoria con alcance `password-change` ([ADR-117](../adrs/ADR-117-Ingreso-con-Contrasena-Temporal-en-el-Portal.md)), que este PRD no recoge.
+- La escalación R-FE-MOD02-05 (paridad de MFA setup en `apps/web`) queda resuelta en el código: `apps/web/src/app/auth/mfa/setup/page.tsx` existe.
 **Modo activo:** Architect
 **Autor:** AI-EM-ARCH (Lead Software Architect Senior)
 **Trazabilidad base:** docs/prds/PRD-MOD02-DEFINICION-v1.0.md

@@ -1,7 +1,7 @@
 # RUNBOOK — Rotación de la clave de firma de colas internas
 
 **Versión:** 1.0  
-**Estado:** En revisión  
+**Estado:** Vigente — aprobado por el CTO el 2026-11-29: el mecanismo coincide con el código (`INTERNAL_QUEUE_SIGNING_KEY` y `_PREVIOUS`, verificación con ambas, firma con la activa); su primera ejecución real será en la beta (ADR-095)  
 **Fecha:** 2026-10-06
 
 ## Alcance

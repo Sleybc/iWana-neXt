@@ -1,0 +1,3196 @@
+
+[089-integration] PostgreSQL alcanzable en 127.0.0.1:55432/test. La suite de integración se ejecutará.
+
+088 backfill document_number_hash: processed=0 updated=0 skipped=0
+108 backfill users.email_hmac: processed=0 updated=0 skipped=0
+108 backfill expediente.document_number_hmac: processed=0 updated=0 skipped=0
+108 backfill subscribers.*_hmac: processed=0 updated=0 skipped=0 failed=0
+PASS src/modules/network/tests/network-execution-event.wiring.postgres.integration.spec.ts (10.643 s)
+  ● Console
+
+    console.log
+      [089] All 17 pagination indexes verified valid.
+
+      at PaginationOrderingIndexes0890000000000.up (../../../packages/database/src/migrations/tenant/089_pagination_ordering_indexes.ts:265:15)
+
+    console.log
+      [128] Backfill: 0 solicitud(es) CONVERTED_TO_PO con líneas vivas vuelven a APPROVED.
+
+      at HardenPurchaseRequestLineAwards1280000000000.backfillStrandedConvertedRequests (../../../packages/database/src/migrations/tenant/128_harden_purchase_request_line_awards.ts:263:13)
+
+    console.log
+      [129] Backfill serial↔lote: 0 activo(s) sin lote; 0 recuperable(s) desde el movimiento de recepción del kardex. El resto queda en NULL (sin movimiento de entrada con lote).
+
+      at AddSerializedAssetLot1290000000000.backfillLotFromReceiptMovements (../../../packages/database/src/migrations/tenant/129_add_serialized_asset_lot.ts:140:13)
+
+    console.log
+      [130] All 2 execution-orders indexes verified valid.
+
+      at ExecutionOrdersListOrdering1300000000000.up (../../../packages/database/src/migrations/tenant/130_execution_orders_list_ordering.ts:163:15)
+
+    console.log
+      [132] All 1 transition indexes verified valid.
+
+      at CreateExecutionOrderStatusTransitions1320000000000.up (../../../packages/database/src/migrations/tenant/132_create_execution_order_status_transitions.ts:170:15)
+
+    console.log
+      [144] Preflight contratos: RESIDENTIAL=0; estrato copiable=0; RESIDENTIAL sin estrato=0; NON_RESIDENTIAL por otra regla=0; total=0.
+
+      at VatServicePoint1440000000000.up (../../../packages/database/src/migrations/tenant/144_vat_service_point.ts:67:13)
+
+    console.log
+      [144] Preflight catálogo por tipo: sin ítems.
+
+      at VatServicePoint1440000000000.up (../../../packages/database/src/migrations/tenant/144_vat_service_point.ts:74:13)
+
+    console.log
+      [144] Ítems sin concepto fiscal (requieren clasificación del operador): 0.
+
+      at VatServicePoint1440000000000.up (../../../packages/database/src/migrations/tenant/144_vat_service_point.ts:159:13)
+
+    console.info
+      [146] backfill consent_records: origen=0 resueltos=0 no_resueltos=0 filas_destino=0
+
+      at PrivacyModule1460000000000.countBackfill (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:68:13)
+
+    console.info
+      [146] backfill consent_records: no_resueltos_revisados=0; las filas fuente se conservaron para reconciliación
+
+      at PrivacyModule1460000000000.backfillConsentRecords (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:182:13)
+
+    console.info
+      [146] backfill habeas_data_consents: origen no disponible; 0 filas revisadas
+
+      at PrivacyModule1460000000000.backfillSubscriberOrigin (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:194:15)
+
+    console.info
+      [146] backfill arco_requests: origen no disponible; 0 filas revisadas
+
+      at PrivacyModule1460000000000.backfillSubscriberOrigin (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:194:15)
+
+    console.log
+      [170] O1 backfill candidate=1 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [170] O1 backfill candidate=2 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [170] O1 backfill candidate=3 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [170] O1 backfill candidate=4 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [172] privacy denuncia backfill inserted=0
+
+      at PrivacyDenunciaOperador1720000000172.up (../../../packages/database/src/migrations/tenant/172_privacy_denuncia_operador.ts:60:13)
+
+    console.log
+      [175] billing price backfill excluded_anonymized=0 updated=0
+
+      at BillingContractPriceBackfill1750000000175.up (../../../packages/database/src/migrations/tenant/175_billing_contract_price_backfill.ts:72:13)
+
+PASS src/modules/tasks/tests/execution-orders.assign-persistence.postgres.integration.spec.ts
+PASS src/modules/tasks/tests/execution-orders.postgres.integration.spec.ts
+[Nest] 29736  - 06/11/2026, 10:29:37 a. m.     LOG [ExecutionOrdersService] OT 3f2b257a-d1d7-4b98-9da6-a30623a9f4c6 cancelada desde agenda. Evento: 8a5229a3-9727-4d56-bd5e-606eafbb2e32. Actor: 00000000-0000-4000-8000-000000000031
+PASS src/modules/wfm/tests/schedule-events.execution-order.postgres.integration.spec.ts
+PASS src/modules/tasks/tests/execution-orders.origin-identity.postgres.integration.spec.ts
+[Nest] 29736  - 06/11/2026, 10:29:38 a. m.     LOG [ExecutionOrdersService] OT 460ecf77-5efb-4d99-852f-ea268ba02213 cancelada desde agenda. Evento: e73bc85f-9e34-402d-9826-9a659f265254. Actor: 00000000-0000-4000-8000-000000000001
+PASS src/modules/tasks/tests/execution-orders.close-by-result.postgres.integration.spec.ts
+PASS src/modules/tasks/tests/execution-orders.annulment.postgres.integration.spec.ts
+[Nest] 29736  - 06/11/2026, 10:29:39 a. m.     LOG [ExecutionOrdersService] OT 5777ab0f-fd46-4ca9-8e1b-aac1aeff0f77 anulada por error. Motivo registrado. Actor: 00000000-0000-4000-8000-000000000021
+[Nest] 29736  - 06/11/2026, 10:29:39 a. m.     LOG [ExecutionOrdersService] OT 161eb720-05d1-4069-90ca-104cb6686168 anulada por error. Motivo registrado. Actor: 00000000-0000-4000-8000-000000000021
+PASS src/modules/tasks/tests/execution-orders.dispatch.postgres.integration.spec.ts
+PASS src/modules/crm/subscribers/subscriber-rut-responsibilities.postgres.integration.spec.ts
+[Nest] 29736  - 06/11/2026, 10:29:40 a. m.     LOG [SubscriberStatusTransitionService] Suscriptor 6e4e76d8-7fc3-4f22-9baa-f234c9aa1b29: PROSPECT → ACTIVE [actor: 976089cb-992d-4479-b000-b6e2edcb8a99]
+088 backfill document_number_hash: processed=0 updated=0 skipped=0
+108 backfill users.email_hmac: processed=0 updated=0 skipped=0
+108 backfill expediente.document_number_hmac: processed=0 updated=0 skipped=0
+108 backfill subscribers.*_hmac: processed=0 updated=0 skipped=0 failed=0
+PASS src/modules/crm/tests/titular-anonymized-concurrency.postgres.integration.spec.ts (26.688 s)
+  ● Console
+
+    console.log
+      [089] All 17 pagination indexes verified valid.
+
+      at PaginationOrderingIndexes0890000000000.up (../../../packages/database/src/migrations/tenant/089_pagination_ordering_indexes.ts:265:15)
+
+    console.log
+      [128] Backfill: 0 solicitud(es) CONVERTED_TO_PO con líneas vivas vuelven a APPROVED.
+
+      at HardenPurchaseRequestLineAwards1280000000000.backfillStrandedConvertedRequests (../../../packages/database/src/migrations/tenant/128_harden_purchase_request_line_awards.ts:263:13)
+
+    console.log
+      [129] Backfill serial↔lote: 0 activo(s) sin lote; 0 recuperable(s) desde el movimiento de recepción del kardex. El resto queda en NULL (sin movimiento de entrada con lote).
+
+      at AddSerializedAssetLot1290000000000.backfillLotFromReceiptMovements (../../../packages/database/src/migrations/tenant/129_add_serialized_asset_lot.ts:140:13)
+
+    console.log
+      [130] All 2 execution-orders indexes verified valid.
+
+      at ExecutionOrdersListOrdering1300000000000.up (../../../packages/database/src/migrations/tenant/130_execution_orders_list_ordering.ts:163:15)
+
+    console.log
+      [132] All 1 transition indexes verified valid.
+
+      at CreateExecutionOrderStatusTransitions1320000000000.up (../../../packages/database/src/migrations/tenant/132_create_execution_order_status_transitions.ts:170:15)
+
+    console.log
+      [144] Preflight contratos: RESIDENTIAL=0; estrato copiable=0; RESIDENTIAL sin estrato=0; NON_RESIDENTIAL por otra regla=0; total=0.
+
+      at VatServicePoint1440000000000.up (../../../packages/database/src/migrations/tenant/144_vat_service_point.ts:67:13)
+
+    console.log
+      [144] Preflight catálogo por tipo: sin ítems.
+
+      at VatServicePoint1440000000000.up (../../../packages/database/src/migrations/tenant/144_vat_service_point.ts:74:13)
+
+    console.log
+      [144] Ítems sin concepto fiscal (requieren clasificación del operador): 0.
+
+      at VatServicePoint1440000000000.up (../../../packages/database/src/migrations/tenant/144_vat_service_point.ts:159:13)
+
+    console.info
+      [146] backfill consent_records: origen=0 resueltos=0 no_resueltos=0 filas_destino=0
+
+      at PrivacyModule1460000000000.countBackfill (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:68:13)
+
+    console.info
+      [146] backfill consent_records: no_resueltos_revisados=0; las filas fuente se conservaron para reconciliación
+
+      at PrivacyModule1460000000000.backfillConsentRecords (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:182:13)
+
+    console.info
+      [146] backfill habeas_data_consents: origen no disponible; 0 filas revisadas
+
+      at PrivacyModule1460000000000.backfillSubscriberOrigin (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:194:15)
+
+    console.info
+      [146] backfill arco_requests: origen no disponible; 0 filas revisadas
+
+      at PrivacyModule1460000000000.backfillSubscriberOrigin (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:194:15)
+
+    console.log
+      [170] O1 backfill candidate=1 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [170] O1 backfill candidate=2 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [170] O1 backfill candidate=3 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [170] O1 backfill candidate=4 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [172] privacy denuncia backfill inserted=0
+
+      at PrivacyDenunciaOperador1720000000172.up (../../../packages/database/src/migrations/tenant/172_privacy_denuncia_operador.ts:60:13)
+
+    console.log
+      [175] billing price backfill excluded_anonymized=0 updated=0
+
+      at BillingContractPriceBackfill1750000000175.up (../../../packages/database/src/migrations/tenant/175_billing_contract_price_backfill.ts:72:13)
+
+    console.error
+      TYPEORM_QUERY_ERROR operation=UPDATE sqlstate=55000
+
+       9 |
+      10 | const consoleSink: SafeTypeOrmLogSink = {
+    > 11 |   error: (message) => console.error(message),
+         |                               ^
+      12 |   warn: (message) => console.warn(message),
+      13 |   info: (message) => console.info(message),
+      14 | };
+
+      at Object.error (../../../packages/database/src/safe-typeorm.logger.ts:11:31)
+      at SafeTypeOrmLogger.logQueryError (../../../packages/database/src/safe-typeorm.logger.ts:35:15)
+      at PostgresQueryRunner.query (../../../node_modules/.pnpm/typeorm@0.3.31_ioredis@5.10.0_pg@8.20.0/src/driver/postgres/PostgresQueryRunner.ts:309:43)
+          at async Promise.all (index 2)
+      at Object.<anonymous> (modules/crm/tests/titular-anonymized-concurrency.postgres.integration.spec.ts:1086:65)
+
+    console.error
+      TYPEORM_QUERY_ERROR operation=UPDATE sqlstate=55000
+
+       9 |
+      10 | const consoleSink: SafeTypeOrmLogSink = {
+    > 11 |   error: (message) => console.error(message),
+         |                               ^
+      12 |   warn: (message) => console.warn(message),
+      13 |   info: (message) => console.info(message),
+      14 | };
+
+      at Object.error (../../../packages/database/src/safe-typeorm.logger.ts:11:31)
+      at SafeTypeOrmLogger.logQueryError (../../../packages/database/src/safe-typeorm.logger.ts:35:15)
+      at PostgresQueryRunner.query (../../../node_modules/.pnpm/typeorm@0.3.31_ioredis@5.10.0_pg@8.20.0/src/driver/postgres/PostgresQueryRunner.ts:309:43)
+          at async Promise.all (index 2)
+      at Object.<anonymous> (modules/crm/tests/titular-anonymized-concurrency.postgres.integration.spec.ts:1086:65)
+
+    console.error
+      TYPEORM_QUERY_ERROR operation=UPDATE sqlstate=55000
+
+       9 |
+      10 | const consoleSink: SafeTypeOrmLogSink = {
+    > 11 |   error: (message) => console.error(message),
+         |                               ^
+      12 |   warn: (message) => console.warn(message),
+      13 |   info: (message) => console.info(message),
+      14 | };
+
+      at Object.error (../../../packages/database/src/safe-typeorm.logger.ts:11:31)
+      at SafeTypeOrmLogger.logQueryError (../../../packages/database/src/safe-typeorm.logger.ts:35:15)
+      at PostgresQueryRunner.query (../../../node_modules/.pnpm/typeorm@0.3.31_ioredis@5.10.0_pg@8.20.0/src/driver/postgres/PostgresQueryRunner.ts:309:43)
+          at async Promise.all (index 2)
+      at Object.<anonymous> (modules/crm/tests/titular-anonymized-concurrency.postgres.integration.spec.ts:1086:65)
+
+    console.error
+      TYPEORM_QUERY_ERROR operation=UPDATE sqlstate=55000
+
+       9 |
+      10 | const consoleSink: SafeTypeOrmLogSink = {
+    > 11 |   error: (message) => console.error(message),
+         |                               ^
+      12 |   warn: (message) => console.warn(message),
+      13 |   info: (message) => console.info(message),
+      14 | };
+
+      at Object.error (../../../packages/database/src/safe-typeorm.logger.ts:11:31)
+      at SafeTypeOrmLogger.logQueryError (../../../packages/database/src/safe-typeorm.logger.ts:35:15)
+      at PostgresQueryRunner.query (../../../node_modules/.pnpm/typeorm@0.3.31_ioredis@5.10.0_pg@8.20.0/src/driver/postgres/PostgresQueryRunner.ts:309:43)
+          at async Promise.all (index 2)
+      at Object.<anonymous> (modules/crm/tests/titular-anonymized-concurrency.postgres.integration.spec.ts:1086:65)
+
+    console.error
+      TYPEORM_QUERY_ERROR operation=UPDATE sqlstate=55000
+
+       9 |
+      10 | const consoleSink: SafeTypeOrmLogSink = {
+    > 11 |   error: (message) => console.error(message),
+         |                               ^
+      12 |   warn: (message) => console.warn(message),
+      13 |   info: (message) => console.info(message),
+      14 | };
+
+      at Object.error (../../../packages/database/src/safe-typeorm.logger.ts:11:31)
+      at SafeTypeOrmLogger.logQueryError (../../../packages/database/src/safe-typeorm.logger.ts:35:15)
+      at PostgresQueryRunner.query (../../../node_modules/.pnpm/typeorm@0.3.31_ioredis@5.10.0_pg@8.20.0/src/driver/postgres/PostgresQueryRunner.ts:309:43)
+          at async Promise.all (index 2)
+      at Object.<anonymous> (modules/crm/tests/titular-anonymized-concurrency.postgres.integration.spec.ts:1086:65)
+
+    console.error
+      TYPEORM_QUERY_ERROR operation=UPDATE sqlstate=55000
+
+       9 |
+      10 | const consoleSink: SafeTypeOrmLogSink = {
+    > 11 |   error: (message) => console.error(message),
+         |                               ^
+      12 |   warn: (message) => console.warn(message),
+      13 |   info: (message) => console.info(message),
+      14 | };
+
+      at Object.error (../../../packages/database/src/safe-typeorm.logger.ts:11:31)
+      at SafeTypeOrmLogger.logQueryError (../../../packages/database/src/safe-typeorm.logger.ts:35:15)
+      at PostgresQueryRunner.query (../../../node_modules/.pnpm/typeorm@0.3.31_ioredis@5.10.0_pg@8.20.0/src/driver/postgres/PostgresQueryRunner.ts:309:43)
+          at async Promise.all (index 2)
+      at Object.<anonymous> (modules/crm/tests/titular-anonymized-concurrency.postgres.integration.spec.ts:1086:65)
+
+    console.error
+      TYPEORM_QUERY_ERROR operation=UPDATE sqlstate=55000
+
+       9 |
+      10 | const consoleSink: SafeTypeOrmLogSink = {
+    > 11 |   error: (message) => console.error(message),
+         |                               ^
+      12 |   warn: (message) => console.warn(message),
+      13 |   info: (message) => console.info(message),
+      14 | };
+
+      at Object.error (../../../packages/database/src/safe-typeorm.logger.ts:11:31)
+      at SafeTypeOrmLogger.logQueryError (../../../packages/database/src/safe-typeorm.logger.ts:35:15)
+      at PostgresQueryRunner.query (../../../node_modules/.pnpm/typeorm@0.3.31_ioredis@5.10.0_pg@8.20.0/src/driver/postgres/PostgresQueryRunner.ts:309:43)
+          at async Promise.all (index 2)
+      at Object.<anonymous> (modules/crm/tests/titular-anonymized-concurrency.postgres.integration.spec.ts:1086:65)
+
+    console.error
+      TYPEORM_QUERY_ERROR operation=UPDATE sqlstate=55000
+
+       9 |
+      10 | const consoleSink: SafeTypeOrmLogSink = {
+    > 11 |   error: (message) => console.error(message),
+         |                               ^
+      12 |   warn: (message) => console.warn(message),
+      13 |   info: (message) => console.info(message),
+      14 | };
+
+      at Object.error (../../../packages/database/src/safe-typeorm.logger.ts:11:31)
+      at SafeTypeOrmLogger.logQueryError (../../../packages/database/src/safe-typeorm.logger.ts:35:15)
+      at PostgresQueryRunner.query (../../../node_modules/.pnpm/typeorm@0.3.31_ioredis@5.10.0_pg@8.20.0/src/driver/postgres/PostgresQueryRunner.ts:309:43)
+          at async Promise.all (index 2)
+      at Object.<anonymous> (modules/crm/tests/titular-anonymized-concurrency.postgres.integration.spec.ts:1086:65)
+
+    console.error
+      TYPEORM_QUERY_ERROR operation=UPDATE sqlstate=55000
+
+       9 |
+      10 | const consoleSink: SafeTypeOrmLogSink = {
+    > 11 |   error: (message) => console.error(message),
+         |                               ^
+      12 |   warn: (message) => console.warn(message),
+      13 |   info: (message) => console.info(message),
+      14 | };
+
+      at Object.error (../../../packages/database/src/safe-typeorm.logger.ts:11:31)
+      at SafeTypeOrmLogger.logQueryError (../../../packages/database/src/safe-typeorm.logger.ts:35:15)
+      at PostgresQueryRunner.query (../../../node_modules/.pnpm/typeorm@0.3.31_ioredis@5.10.0_pg@8.20.0/src/driver/postgres/PostgresQueryRunner.ts:309:43)
+          at async Promise.all (index 2)
+      at Object.<anonymous> (modules/crm/tests/titular-anonymized-concurrency.postgres.integration.spec.ts:1086:65)
+
+    console.error
+      TYPEORM_QUERY_ERROR operation=UPDATE sqlstate=55000
+
+       9 |
+      10 | const consoleSink: SafeTypeOrmLogSink = {
+    > 11 |   error: (message) => console.error(message),
+         |                               ^
+      12 |   warn: (message) => console.warn(message),
+      13 |   info: (message) => console.info(message),
+      14 | };
+
+      at Object.error (../../../packages/database/src/safe-typeorm.logger.ts:11:31)
+      at SafeTypeOrmLogger.logQueryError (../../../packages/database/src/safe-typeorm.logger.ts:35:15)
+      at PostgresQueryRunner.query (../../../node_modules/.pnpm/typeorm@0.3.31_ioredis@5.10.0_pg@8.20.0/src/driver/postgres/PostgresQueryRunner.ts:309:43)
+          at async Promise.all (index 2)
+      at Object.<anonymous> (modules/crm/tests/titular-anonymized-concurrency.postgres.integration.spec.ts:1086:65)
+
+088 backfill document_number_hash: processed=0 updated=0 skipped=0
+108 backfill users.email_hmac: processed=0 updated=0 skipped=0
+108 backfill expediente.document_number_hmac: processed=0 updated=0 skipped=0
+108 backfill subscribers.*_hmac: processed=0 updated=0 skipped=0 failed=0
+PASS src/modules/crm/contracts/tests/contract-plan-change.postgres.integration.spec.ts (7.777 s)
+  ● Console
+
+    console.log
+      [089] All 17 pagination indexes verified valid.
+
+      at PaginationOrderingIndexes0890000000000.up (../../../packages/database/src/migrations/tenant/089_pagination_ordering_indexes.ts:265:15)
+
+    console.log
+      [128] Backfill: 0 solicitud(es) CONVERTED_TO_PO con líneas vivas vuelven a APPROVED.
+
+      at HardenPurchaseRequestLineAwards1280000000000.backfillStrandedConvertedRequests (../../../packages/database/src/migrations/tenant/128_harden_purchase_request_line_awards.ts:263:13)
+
+    console.log
+      [129] Backfill serial↔lote: 0 activo(s) sin lote; 0 recuperable(s) desde el movimiento de recepción del kardex. El resto queda en NULL (sin movimiento de entrada con lote).
+
+      at AddSerializedAssetLot1290000000000.backfillLotFromReceiptMovements (../../../packages/database/src/migrations/tenant/129_add_serialized_asset_lot.ts:140:13)
+
+    console.log
+      [130] All 2 execution-orders indexes verified valid.
+
+      at ExecutionOrdersListOrdering1300000000000.up (../../../packages/database/src/migrations/tenant/130_execution_orders_list_ordering.ts:163:15)
+
+    console.log
+      [132] All 1 transition indexes verified valid.
+
+      at CreateExecutionOrderStatusTransitions1320000000000.up (../../../packages/database/src/migrations/tenant/132_create_execution_order_status_transitions.ts:170:15)
+
+    console.log
+      [144] Preflight contratos: RESIDENTIAL=0; estrato copiable=0; RESIDENTIAL sin estrato=0; NON_RESIDENTIAL por otra regla=0; total=0.
+
+      at VatServicePoint1440000000000.up (../../../packages/database/src/migrations/tenant/144_vat_service_point.ts:67:13)
+
+    console.log
+      [144] Preflight catálogo por tipo: sin ítems.
+
+      at VatServicePoint1440000000000.up (../../../packages/database/src/migrations/tenant/144_vat_service_point.ts:74:13)
+
+    console.log
+      [144] Ítems sin concepto fiscal (requieren clasificación del operador): 0.
+
+      at VatServicePoint1440000000000.up (../../../packages/database/src/migrations/tenant/144_vat_service_point.ts:159:13)
+
+    console.info
+      [146] backfill consent_records: origen=0 resueltos=0 no_resueltos=0 filas_destino=0
+
+      at PrivacyModule1460000000000.countBackfill (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:68:13)
+
+    console.info
+      [146] backfill consent_records: no_resueltos_revisados=0; las filas fuente se conservaron para reconciliación
+
+      at PrivacyModule1460000000000.backfillConsentRecords (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:182:13)
+
+    console.info
+      [146] backfill habeas_data_consents: origen no disponible; 0 filas revisadas
+
+      at PrivacyModule1460000000000.backfillSubscriberOrigin (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:194:15)
+
+    console.info
+      [146] backfill arco_requests: origen no disponible; 0 filas revisadas
+
+      at PrivacyModule1460000000000.backfillSubscriberOrigin (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:194:15)
+
+    console.log
+      [170] O1 backfill candidate=1 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [170] O1 backfill candidate=2 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [170] O1 backfill candidate=3 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [170] O1 backfill candidate=4 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [172] privacy denuncia backfill inserted=0
+
+      at PrivacyDenunciaOperador1720000000172.up (../../../packages/database/src/migrations/tenant/172_privacy_denuncia_operador.ts:60:13)
+
+    console.log
+      [175] billing price backfill excluded_anonymized=0 updated=0
+
+      at BillingContractPriceBackfill1750000000175.up (../../../packages/database/src/migrations/tenant/175_billing_contract_price_backfill.ts:72:13)
+
+088 backfill document_number_hash: processed=0 updated=0 skipped=0
+108 backfill users.email_hmac: processed=0 updated=0 skipped=0
+108 backfill expediente.document_number_hmac: processed=0 updated=0 skipped=0
+108 backfill subscribers.*_hmac: processed=0 updated=0 skipped=0 failed=0
+088 backfill document_number_hash: processed=0 updated=0 skipped=0
+108 backfill users.email_hmac: processed=0 updated=0 skipped=0
+108 backfill expediente.document_number_hmac: processed=0 updated=0 skipped=0
+108 backfill subscribers.*_hmac: processed=0 updated=0 skipped=0 failed=0
+PASS src/modules/tenant/tenant-migrations-second-schema.postgres.integration.spec.ts (7.367 s)
+  ● Console
+
+    console.log
+      [089] All 17 pagination indexes verified valid.
+
+      at PaginationOrderingIndexes0890000000000.up (../../../packages/database/src/migrations/tenant/089_pagination_ordering_indexes.ts:265:15)
+
+    console.log
+      [128] Backfill: 0 solicitud(es) CONVERTED_TO_PO con líneas vivas vuelven a APPROVED.
+
+      at HardenPurchaseRequestLineAwards1280000000000.backfillStrandedConvertedRequests (../../../packages/database/src/migrations/tenant/128_harden_purchase_request_line_awards.ts:263:13)
+
+    console.log
+      [129] Backfill serial↔lote: 0 activo(s) sin lote; 0 recuperable(s) desde el movimiento de recepción del kardex. El resto queda en NULL (sin movimiento de entrada con lote).
+
+      at AddSerializedAssetLot1290000000000.backfillLotFromReceiptMovements (../../../packages/database/src/migrations/tenant/129_add_serialized_asset_lot.ts:140:13)
+
+    console.log
+      [130] All 2 execution-orders indexes verified valid.
+
+      at ExecutionOrdersListOrdering1300000000000.up (../../../packages/database/src/migrations/tenant/130_execution_orders_list_ordering.ts:163:15)
+
+    console.log
+      [132] All 1 transition indexes verified valid.
+
+      at CreateExecutionOrderStatusTransitions1320000000000.up (../../../packages/database/src/migrations/tenant/132_create_execution_order_status_transitions.ts:170:15)
+
+    console.log
+      [144] Preflight contratos: RESIDENTIAL=0; estrato copiable=0; RESIDENTIAL sin estrato=0; NON_RESIDENTIAL por otra regla=0; total=0.
+
+      at VatServicePoint1440000000000.up (../../../packages/database/src/migrations/tenant/144_vat_service_point.ts:67:13)
+
+    console.log
+      [144] Preflight catálogo por tipo: sin ítems.
+
+      at VatServicePoint1440000000000.up (../../../packages/database/src/migrations/tenant/144_vat_service_point.ts:74:13)
+
+    console.log
+      [144] Ítems sin concepto fiscal (requieren clasificación del operador): 0.
+
+      at VatServicePoint1440000000000.up (../../../packages/database/src/migrations/tenant/144_vat_service_point.ts:159:13)
+
+    console.info
+      [146] backfill consent_records: origen=0 resueltos=0 no_resueltos=0 filas_destino=0
+
+      at PrivacyModule1460000000000.countBackfill (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:68:13)
+
+    console.info
+      [146] backfill consent_records: no_resueltos_revisados=0; las filas fuente se conservaron para reconciliación
+
+      at PrivacyModule1460000000000.backfillConsentRecords (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:182:13)
+
+    console.info
+      [146] backfill habeas_data_consents: origen no disponible; 0 filas revisadas
+
+      at PrivacyModule1460000000000.backfillSubscriberOrigin (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:194:15)
+
+    console.info
+      [146] backfill arco_requests: origen no disponible; 0 filas revisadas
+
+      at PrivacyModule1460000000000.backfillSubscriberOrigin (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:194:15)
+
+    console.log
+      [170] O1 backfill candidate=1 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [170] O1 backfill candidate=2 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [170] O1 backfill candidate=3 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [170] O1 backfill candidate=4 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [172] privacy denuncia backfill inserted=0
+
+      at PrivacyDenunciaOperador1720000000172.up (../../../packages/database/src/migrations/tenant/172_privacy_denuncia_operador.ts:60:13)
+
+    console.log
+      [175] billing price backfill excluded_anonymized=0 updated=0
+
+      at BillingContractPriceBackfill1750000000175.up (../../../packages/database/src/migrations/tenant/175_billing_contract_price_backfill.ts:72:13)
+
+    console.log
+      [089] All 17 pagination indexes verified valid.
+
+      at PaginationOrderingIndexes0890000000000.up (../../../packages/database/src/migrations/tenant/089_pagination_ordering_indexes.ts:265:15)
+
+    console.log
+      [128] Backfill: 0 solicitud(es) CONVERTED_TO_PO con líneas vivas vuelven a APPROVED.
+
+      at HardenPurchaseRequestLineAwards1280000000000.backfillStrandedConvertedRequests (../../../packages/database/src/migrations/tenant/128_harden_purchase_request_line_awards.ts:263:13)
+
+    console.log
+      [129] Backfill serial↔lote: 0 activo(s) sin lote; 0 recuperable(s) desde el movimiento de recepción del kardex. El resto queda en NULL (sin movimiento de entrada con lote).
+
+      at AddSerializedAssetLot1290000000000.backfillLotFromReceiptMovements (../../../packages/database/src/migrations/tenant/129_add_serialized_asset_lot.ts:140:13)
+
+    console.log
+      [130] All 2 execution-orders indexes verified valid.
+
+      at ExecutionOrdersListOrdering1300000000000.up (../../../packages/database/src/migrations/tenant/130_execution_orders_list_ordering.ts:163:15)
+
+    console.log
+      [132] All 1 transition indexes verified valid.
+
+      at CreateExecutionOrderStatusTransitions1320000000000.up (../../../packages/database/src/migrations/tenant/132_create_execution_order_status_transitions.ts:170:15)
+
+    console.log
+      [144] Preflight contratos: RESIDENTIAL=0; estrato copiable=0; RESIDENTIAL sin estrato=0; NON_RESIDENTIAL por otra regla=0; total=0.
+
+      at VatServicePoint1440000000000.up (../../../packages/database/src/migrations/tenant/144_vat_service_point.ts:67:13)
+
+    console.log
+      [144] Preflight catálogo por tipo: sin ítems.
+
+      at VatServicePoint1440000000000.up (../../../packages/database/src/migrations/tenant/144_vat_service_point.ts:74:13)
+
+    console.log
+      [144] Ítems sin concepto fiscal (requieren clasificación del operador): 0.
+
+      at VatServicePoint1440000000000.up (../../../packages/database/src/migrations/tenant/144_vat_service_point.ts:159:13)
+
+    console.info
+      [146] backfill consent_records: origen=0 resueltos=0 no_resueltos=0 filas_destino=0
+
+      at PrivacyModule1460000000000.countBackfill (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:68:13)
+
+    console.info
+      [146] backfill consent_records: no_resueltos_revisados=0; las filas fuente se conservaron para reconciliación
+
+      at PrivacyModule1460000000000.backfillConsentRecords (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:182:13)
+
+    console.info
+      [146] backfill habeas_data_consents: origen no disponible; 0 filas revisadas
+
+      at PrivacyModule1460000000000.backfillSubscriberOrigin (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:194:15)
+
+    console.info
+      [146] backfill arco_requests: origen no disponible; 0 filas revisadas
+
+      at PrivacyModule1460000000000.backfillSubscriberOrigin (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:194:15)
+
+    console.log
+      [170] O1 backfill candidate=1 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [170] O1 backfill candidate=2 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [170] O1 backfill candidate=3 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [170] O1 backfill candidate=4 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [172] privacy denuncia backfill inserted=0
+
+      at PrivacyDenunciaOperador1720000000172.up (../../../packages/database/src/migrations/tenant/172_privacy_denuncia_operador.ts:60:13)
+
+    console.log
+      [175] billing price backfill excluded_anonymized=0 updated=0
+
+      at BillingContractPriceBackfill1750000000175.up (../../../packages/database/src/migrations/tenant/175_billing_contract_price_backfill.ts:72:13)
+
+088 backfill document_number_hash: processed=0 updated=0 skipped=0
+108 backfill users.email_hmac: processed=0 updated=0 skipped=0
+108 backfill expediente.document_number_hmac: processed=0 updated=0 skipped=0
+108 backfill subscribers.*_hmac: processed=0 updated=0 skipped=0 failed=0
+PASS src/cli/anonymize-titular.postgres.integration.spec.ts (6.668 s)
+  ● Console
+
+    console.log
+      [089] All 17 pagination indexes verified valid.
+
+      at PaginationOrderingIndexes0890000000000.up (../../../packages/database/src/migrations/tenant/089_pagination_ordering_indexes.ts:265:15)
+
+    console.log
+      [128] Backfill: 0 solicitud(es) CONVERTED_TO_PO con líneas vivas vuelven a APPROVED.
+
+      at HardenPurchaseRequestLineAwards1280000000000.backfillStrandedConvertedRequests (../../../packages/database/src/migrations/tenant/128_harden_purchase_request_line_awards.ts:263:13)
+
+    console.log
+      [129] Backfill serial↔lote: 0 activo(s) sin lote; 0 recuperable(s) desde el movimiento de recepción del kardex. El resto queda en NULL (sin movimiento de entrada con lote).
+
+      at AddSerializedAssetLot1290000000000.backfillLotFromReceiptMovements (../../../packages/database/src/migrations/tenant/129_add_serialized_asset_lot.ts:140:13)
+
+    console.log
+      [130] All 2 execution-orders indexes verified valid.
+
+      at ExecutionOrdersListOrdering1300000000000.up (../../../packages/database/src/migrations/tenant/130_execution_orders_list_ordering.ts:163:15)
+
+    console.log
+      [132] All 1 transition indexes verified valid.
+
+      at CreateExecutionOrderStatusTransitions1320000000000.up (../../../packages/database/src/migrations/tenant/132_create_execution_order_status_transitions.ts:170:15)
+
+    console.log
+      [144] Preflight contratos: RESIDENTIAL=0; estrato copiable=0; RESIDENTIAL sin estrato=0; NON_RESIDENTIAL por otra regla=0; total=0.
+
+      at VatServicePoint1440000000000.up (../../../packages/database/src/migrations/tenant/144_vat_service_point.ts:67:13)
+
+    console.log
+      [144] Preflight catálogo por tipo: sin ítems.
+
+      at VatServicePoint1440000000000.up (../../../packages/database/src/migrations/tenant/144_vat_service_point.ts:74:13)
+
+    console.log
+      [144] Ítems sin concepto fiscal (requieren clasificación del operador): 0.
+
+      at VatServicePoint1440000000000.up (../../../packages/database/src/migrations/tenant/144_vat_service_point.ts:159:13)
+
+    console.info
+      [146] backfill consent_records: origen=0 resueltos=0 no_resueltos=0 filas_destino=0
+
+      at PrivacyModule1460000000000.countBackfill (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:68:13)
+
+    console.info
+      [146] backfill consent_records: no_resueltos_revisados=0; las filas fuente se conservaron para reconciliación
+
+      at PrivacyModule1460000000000.backfillConsentRecords (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:182:13)
+
+    console.info
+      [146] backfill habeas_data_consents: origen no disponible; 0 filas revisadas
+
+      at PrivacyModule1460000000000.backfillSubscriberOrigin (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:194:15)
+
+    console.info
+      [146] backfill arco_requests: origen no disponible; 0 filas revisadas
+
+      at PrivacyModule1460000000000.backfillSubscriberOrigin (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:194:15)
+
+    console.log
+      [170] O1 backfill candidate=1 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [170] O1 backfill candidate=2 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [170] O1 backfill candidate=3 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [170] O1 backfill candidate=4 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [172] privacy denuncia backfill inserted=0
+
+      at PrivacyDenunciaOperador1720000000172.up (../../../packages/database/src/migrations/tenant/172_privacy_denuncia_operador.ts:60:13)
+
+    console.log
+      [175] billing price backfill excluded_anonymized=0 updated=0
+
+      at BillingContractPriceBackfill1750000000175.up (../../../packages/database/src/migrations/tenant/175_billing_contract_price_backfill.ts:72:13)
+
+PASS src/modules/network/tests/network-interface-ip-protection.races.postgres.integration.spec.ts (5.707 s)
+088 backfill document_number_hash: processed=0 updated=0 skipped=0
+108 backfill users.email_hmac: processed=0 updated=0 skipped=0
+108 backfill expediente.document_number_hmac: processed=0 updated=0 skipped=0
+108 backfill subscribers.*_hmac: processed=0 updated=0 skipped=0 failed=0
+PASS src/modules/privacy/requests/privacy-erasure-api.postgres.integration.spec.ts (5.23 s)
+  ● Console
+
+    console.log
+      [089] All 17 pagination indexes verified valid.
+
+      at PaginationOrderingIndexes0890000000000.up (../../../packages/database/src/migrations/tenant/089_pagination_ordering_indexes.ts:265:15)
+
+    console.log
+      [128] Backfill: 0 solicitud(es) CONVERTED_TO_PO con líneas vivas vuelven a APPROVED.
+
+      at HardenPurchaseRequestLineAwards1280000000000.backfillStrandedConvertedRequests (../../../packages/database/src/migrations/tenant/128_harden_purchase_request_line_awards.ts:263:13)
+
+    console.log
+      [129] Backfill serial↔lote: 0 activo(s) sin lote; 0 recuperable(s) desde el movimiento de recepción del kardex. El resto queda en NULL (sin movimiento de entrada con lote).
+
+      at AddSerializedAssetLot1290000000000.backfillLotFromReceiptMovements (../../../packages/database/src/migrations/tenant/129_add_serialized_asset_lot.ts:140:13)
+
+    console.log
+      [130] All 2 execution-orders indexes verified valid.
+
+      at ExecutionOrdersListOrdering1300000000000.up (../../../packages/database/src/migrations/tenant/130_execution_orders_list_ordering.ts:163:15)
+
+    console.log
+      [132] All 1 transition indexes verified valid.
+
+      at CreateExecutionOrderStatusTransitions1320000000000.up (../../../packages/database/src/migrations/tenant/132_create_execution_order_status_transitions.ts:170:15)
+
+    console.log
+      [144] Preflight contratos: RESIDENTIAL=0; estrato copiable=0; RESIDENTIAL sin estrato=0; NON_RESIDENTIAL por otra regla=0; total=0.
+
+      at VatServicePoint1440000000000.up (../../../packages/database/src/migrations/tenant/144_vat_service_point.ts:67:13)
+
+    console.log
+      [144] Preflight catálogo por tipo: sin ítems.
+
+      at VatServicePoint1440000000000.up (../../../packages/database/src/migrations/tenant/144_vat_service_point.ts:74:13)
+
+    console.log
+      [144] Ítems sin concepto fiscal (requieren clasificación del operador): 0.
+
+      at VatServicePoint1440000000000.up (../../../packages/database/src/migrations/tenant/144_vat_service_point.ts:159:13)
+
+    console.info
+      [146] backfill consent_records: origen=0 resueltos=0 no_resueltos=0 filas_destino=0
+
+      at PrivacyModule1460000000000.countBackfill (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:68:13)
+
+    console.info
+      [146] backfill consent_records: no_resueltos_revisados=0; las filas fuente se conservaron para reconciliación
+
+      at PrivacyModule1460000000000.backfillConsentRecords (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:182:13)
+
+    console.info
+      [146] backfill habeas_data_consents: origen no disponible; 0 filas revisadas
+
+      at PrivacyModule1460000000000.backfillSubscriberOrigin (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:194:15)
+
+    console.info
+      [146] backfill arco_requests: origen no disponible; 0 filas revisadas
+
+      at PrivacyModule1460000000000.backfillSubscriberOrigin (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:194:15)
+
+    console.log
+      [170] O1 backfill candidate=1 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [170] O1 backfill candidate=2 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [170] O1 backfill candidate=3 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [170] O1 backfill candidate=4 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [172] privacy denuncia backfill inserted=0
+
+      at PrivacyDenunciaOperador1720000000172.up (../../../packages/database/src/migrations/tenant/172_privacy_denuncia_operador.ts:60:13)
+
+    console.log
+      [175] billing price backfill excluded_anonymized=0 updated=0
+
+      at BillingContractPriceBackfill1750000000175.up (../../../packages/database/src/migrations/tenant/175_billing_contract_price_backfill.ts:72:13)
+
+[Nest] 29736  - 06/11/2026, 10:30:41 a. m.    WARN [BillingGenerationService] Falló la generación de un contrato; el lote continúa.
+PASS src/modules/billing/billing-br2.postgres.integration.spec.ts (5.104 s)
+088 backfill document_number_hash: processed=0 updated=0 skipped=0
+108 backfill users.email_hmac: processed=0 updated=0 skipped=0
+108 backfill expediente.document_number_hmac: processed=0 updated=0 skipped=0
+108 backfill subscribers.*_hmac: processed=0 updated=0 skipped=0 failed=0
+[Nest] 29736  - 06/11/2026, 10:30:49 a. m.    WARN [PiiAesGcmKeyPair] PII_ENCRYPTION_KEY no está definida; se usa MFA_ENCRYPTION_KEY como fallback no productivo.
+[Nest] 29736  - 06/11/2026, 10:30:49 a. m.     LOG [PartyWriteAdapter] [PartyWriteAdapter] Party creado id=076e8511-3d5d-483d-8610-1a33cededbfd tipo=ORGANIZATION rol=CUSTOMER
+[Nest] 29736  - 06/11/2026, 10:30:49 a. m.     LOG [PartyWriteAdapter] [PartyWriteAdapter] Rol CUSTOMER asignado a party=076e8511-3d5d-483d-8610-1a33cededbfd
+[Nest] 29736  - 06/11/2026, 10:30:49 a. m.     LOG [SubscribersService] Suscriptor creado: d035392a-0fdc-4766-acff-6cab84319c35 [JURIDICA/PYME]
+[Nest] 29736  - 06/11/2026, 10:30:49 a. m.     LOG [SubscriberCreationService] Subscriber d035392a-0fdc-4766-acff-6cab84319c35 creado desde expediente ed2a0462-f6eb-4cec-866c-6a17b76746e7 [JURIDICA/PYME]
+[Nest] 29736  - 06/11/2026, 10:30:49 a. m.     LOG [PartyWriteAdapter] [PartyWriteAdapter] Party creado id=34a8f2c7-7391-4bc0-afe7-77c4c96ca0a2 tipo=NATURAL rol=CUSTOMER
+[Nest] 29736  - 06/11/2026, 10:30:49 a. m.     LOG [PartyWriteAdapter] [PartyWriteAdapter] Rol CUSTOMER asignado a party=34a8f2c7-7391-4bc0-afe7-77c4c96ca0a2
+[Nest] 29736  - 06/11/2026, 10:30:49 a. m.     LOG [SubscribersService] Suscriptor creado: 0507d255-240f-4000-b8e3-81cb10fa8369 [NATURAL/RESIDENTIAL]
+[Nest] 29736  - 06/11/2026, 10:30:49 a. m.     LOG [SubscriberCreationService] Subscriber 0507d255-240f-4000-b8e3-81cb10fa8369 creado desde expediente fde55b05-21a5-49e9-ac32-294e49c323fc [NATURAL/RESIDENTIAL]
+[Nest] 29736  - 06/11/2026, 10:30:49 a. m.     LOG [PartyWriteAdapter] [PartyWriteAdapter] Party reutilizado id=34a8f2c7-7391-4bc0-afe7-77c4c96ca0a2 tipo=NATURAL rol=CUSTOMER
+[Nest] 29736  - 06/11/2026, 10:30:49 a. m.     LOG [PartyWriteAdapter] [PartyWriteAdapter] Rol CUSTOMER ya activo para party=34a8f2c7-7391-4bc0-afe7-77c4c96ca0a2 — idempotente
+[Nest] 29736  - 06/11/2026, 10:30:49 a. m.     LOG [SubscribersService] Suscriptor creado: 216c55f6-4abf-4995-9737-be33dde58fc6 [NATURAL/RESIDENTIAL]
+[Nest] 29736  - 06/11/2026, 10:30:49 a. m.     LOG [SubscriberCreationService] Subscriber 216c55f6-4abf-4995-9737-be33dde58fc6 creado desde expediente 6bb7865e-c99e-4052-8fc4-87e216697a6c [NATURAL/RESIDENTIAL]
+[Nest] 29736  - 06/11/2026, 10:30:49 a. m.     LOG [PartyService] [PartyService] Party creado id=c96b166d-2b9c-41f7-a2cd-90264a65332b tipo=NATURAL
+[Nest] 29736  - 06/11/2026, 10:30:49 a. m.    WARN [PartyService] [PartyService] Conflicto de documento tipo=CC — party ya existe
+[Nest] 29736  - 06/11/2026, 10:30:49 a. m.     LOG [PartyWriteAdapter] [PartyWriteAdapter] Party reutilizado id=8730b16e-c86f-4b55-bb83-fe4a5edf5d4a tipo=NATURAL rol=CUSTOMER
+[Nest] 29736  - 06/11/2026, 10:30:49 a. m.     LOG [PartyWriteAdapter] [PartyWriteAdapter] Rol CUSTOMER asignado a party=8730b16e-c86f-4b55-bb83-fe4a5edf5d4a
+[Nest] 29736  - 06/11/2026, 10:30:49 a. m.     LOG [SubscribersService] Suscriptor creado: efe718b3-f45b-4b77-8850-a47d32b61c57 [NATURAL/RESIDENTIAL]
+[Nest] 29736  - 06/11/2026, 10:30:49 a. m.     LOG [SubscriberCreationService] Subscriber efe718b3-f45b-4b77-8850-a47d32b61c57 creado desde expediente 311940f0-8796-4f21-9450-cb39d975417b [NATURAL/RESIDENTIAL]
+[Nest] 29736  - 06/11/2026, 10:30:49 a. m.     LOG [PartyWriteAdapter] [PartyWriteAdapter] Party creado id=55fddf9d-8f5f-46ac-944e-dd8ecb2ea317 tipo=NATURAL rol=CUSTOMER
+[Nest] 29736  - 06/11/2026, 10:30:49 a. m.     LOG [PartyWriteAdapter] [PartyWriteAdapter] Rol CUSTOMER asignado a party=55fddf9d-8f5f-46ac-944e-dd8ecb2ea317
+[Nest] 29736  - 06/11/2026, 10:30:49 a. m.     LOG [SubscribersService] Suscriptor creado: 8f45727a-05c7-49c8-ad17-ae20dd06024b [NATURAL/RESIDENTIAL]
+[Nest] 29736  - 06/11/2026, 10:30:49 a. m.     LOG [SubscriberCreationService] Subscriber 8f45727a-05c7-49c8-ad17-ae20dd06024b creado desde expediente 267cdbe0-c1d2-42de-b1ec-de6339ed291a [NATURAL/RESIDENTIAL]
+[Nest] 29736  - 06/11/2026, 10:30:49 a. m.     LOG [PartyWriteAdapter] [PartyWriteAdapter] Party creado id=fe316dbd-682e-4e7c-b7dc-8e9bd7e59e8c tipo=NATURAL rol=CUSTOMER
+[Nest] 29736  - 06/11/2026, 10:30:49 a. m.     LOG [PartyWriteAdapter] [PartyWriteAdapter] Rol CUSTOMER asignado a party=fe316dbd-682e-4e7c-b7dc-8e9bd7e59e8c
+[Nest] 29736  - 06/11/2026, 10:30:49 a. m.     LOG [SubscribersService] Suscriptor creado: 120ccf3a-e88c-45b3-9e7c-14f522c93763 [NATURAL/RESIDENTIAL]
+[Nest] 29736  - 06/11/2026, 10:30:49 a. m.     LOG [PartyWriteAdapter] [PartyWriteAdapter] Party reutilizado id=fe316dbd-682e-4e7c-b7dc-8e9bd7e59e8c tipo=NATURAL rol=CUSTOMER
+[Nest] 29736  - 06/11/2026, 10:30:49 a. m.     LOG [SubscriberCreationService] Subscriber 120ccf3a-e88c-45b3-9e7c-14f522c93763 creado desde expediente 50787f7a-9174-4158-a6b4-a61b5ba5701b [NATURAL/RESIDENTIAL]
+[Nest] 29736  - 06/11/2026, 10:30:49 a. m.     LOG [PartyWriteAdapter] [PartyWriteAdapter] Rol CUSTOMER ya activo para party=fe316dbd-682e-4e7c-b7dc-8e9bd7e59e8c — idempotente
+[Nest] 29736  - 06/11/2026, 10:30:49 a. m.     LOG [SubscriberCreationService] Subscriber 120ccf3a-e88c-45b3-9e7c-14f522c93763 creado desde expediente 50787f7a-9174-4158-a6b4-a61b5ba5701b [NATURAL/RESIDENTIAL]
+[Nest] 29736  - 06/11/2026, 10:30:49 a. m.     LOG [PartyWriteAdapter] [PartyWriteAdapter] Party creado id=8e1d263e-3a95-434d-ba8f-ebbaf76f8ce7 tipo=NATURAL rol=CUSTOMER
+[Nest] 29736  - 06/11/2026, 10:30:49 a. m.     LOG [PartyWriteAdapter] [PartyWriteAdapter] Rol CUSTOMER asignado a party=8e1d263e-3a95-434d-ba8f-ebbaf76f8ce7
+[Nest] 29736  - 06/11/2026, 10:30:49 a. m.     LOG [SubscribersService] Suscriptor creado: bfd9c29a-9dc7-4b21-933b-963888f00bfc [NATURAL/RESIDENTIAL]
+[Nest] 29736  - 06/11/2026, 10:30:49 a. m.     LOG [SubscriberStatusTransitionService] Suscriptor bfd9c29a-9dc7-4b21-933b-963888f00bfc: CANCELLED → PROSPECT por reactivación del expediente
+[Nest] 29736  - 06/11/2026, 10:30:49 a. m.     LOG [SubscriberStatusTransitionService] Suscriptor bfd9c29a-9dc7-4b21-933b-963888f00bfc: PROSPECT → ACTIVE [actor: 00000000-0000-4000-8000-0000000000b5]
+[Nest] 29736  - 06/11/2026, 10:30:49 a. m.     LOG [SubscriberActivationListener] Subscriber bfd9c29a-9dc7-4b21-933b-963888f00bfc activado automáticamente para expediente 8d7bce14-4d61-4e28-a53e-d1632f4b95b7
+[Nest] 29736  - 06/11/2026, 10:30:49 a. m.     LOG [PartyWriteAdapter] [PartyWriteAdapter] Party creado id=614c1c59-f768-4088-a298-cf8cdd17198d tipo=NATURAL rol=CUSTOMER
+[Nest] 29736  - 06/11/2026, 10:30:49 a. m.     LOG [PartyWriteAdapter] [PartyWriteAdapter] Rol CUSTOMER asignado a party=614c1c59-f768-4088-a298-cf8cdd17198d
+[Nest] 29736  - 06/11/2026, 10:30:49 a. m.     LOG [SubscribersService] Suscriptor creado: 434ae950-d884-43a9-b8cb-4101639d9b3e [NATURAL/RESIDENTIAL]
+[Nest] 29736  - 06/11/2026, 10:30:49 a. m.    WARN [ExpedienteService] [PIPELINE_EVENT] Falló emisión crm.expediente.ready-for-installation para expediente b97485a8-d12f-45dd-bbb5-d8c963b480fe: CONVERSION_FAILED
+[Nest] 29736  - 06/11/2026, 10:30:49 a. m.    WARN [ExpedienteService] [PIPELINE_EVENT] Falló emisión crm.expediente.ready-for-installation para expediente b97485a8-d12f-45dd-bbb5-d8c963b480fe: CONVERSION_FAILED
+[Nest] 29736  - 06/11/2026, 10:30:50 a. m.     LOG [PartyWriteAdapter] [PartyWriteAdapter] Party creado id=002a5db6-0758-42cf-b196-cb755a0e549e tipo=NATURAL rol=CUSTOMER
+[Nest] 29736  - 06/11/2026, 10:30:50 a. m.     LOG [PartyWriteAdapter] [PartyWriteAdapter] Rol CUSTOMER asignado a party=002a5db6-0758-42cf-b196-cb755a0e549e
+[Nest] 29736  - 06/11/2026, 10:30:50 a. m.     LOG [SubscribersService] Suscriptor creado: 37e037d9-ca63-4171-a1d9-1667907828a2 [NATURAL/RESIDENTIAL]
+[Nest] 29736  - 06/11/2026, 10:30:50 a. m.     LOG [SubscriberCreationService] Subscriber 37e037d9-ca63-4171-a1d9-1667907828a2 creado desde expediente b97485a8-d12f-45dd-bbb5-d8c963b480fe [NATURAL/RESIDENTIAL]
+[Nest] 29736  - 06/11/2026, 10:30:50 a. m.     LOG [PartyWriteAdapter] [PartyWriteAdapter] Party creado id=ac0713df-f52d-457b-9ed1-4e3ea9c07005 tipo=NATURAL rol=CUSTOMER
+[Nest] 29736  - 06/11/2026, 10:30:50 a. m.     LOG [PartyWriteAdapter] [PartyWriteAdapter] Rol CUSTOMER asignado a party=ac0713df-f52d-457b-9ed1-4e3ea9c07005
+[Nest] 29736  - 06/11/2026, 10:30:50 a. m.     LOG [PartyWriteAdapter] [PartyWriteAdapter] Party creado id=1b989e62-a028-4829-bcd4-88d4a95b18d3 tipo=NATURAL rol=CUSTOMER
+[Nest] 29736  - 06/11/2026, 10:30:50 a. m.     LOG [PartyWriteAdapter] [PartyWriteAdapter] Rol CUSTOMER asignado a party=1b989e62-a028-4829-bcd4-88d4a95b18d3
+[Nest] 29736  - 06/11/2026, 10:30:50 a. m.     LOG [SubscribersService] Suscriptor creado: 0f78eb4e-de5d-49c0-b042-9e22602cd892 [NATURAL/RESIDENTIAL]
+[Nest] 29736  - 06/11/2026, 10:30:50 a. m.     LOG [SubscriberCreationService] Subscriber 0f78eb4e-de5d-49c0-b042-9e22602cd892 creado desde expediente dcc29b6e-13ad-42a7-ac1e-5801b28617dd [NATURAL/RESIDENTIAL]
+[Nest] 29736  - 06/11/2026, 10:30:50 a. m.     LOG [SubscriberCreationService] Conversión idempotente: expediente dcc29b6e-13ad-42a7-ac1e-5801b28617dd ya vinculado a subscriber 0f78eb4e-de5d-49c0-b042-9e22602cd892
+[Nest] 29736  - 06/11/2026, 10:30:50 a. m.     LOG [PartyWriteAdapter] [PartyWriteAdapter] Party creado id=7892e462-f1ba-4ffe-9bcc-0728aea07f63 tipo=NATURAL rol=CUSTOMER
+[Nest] 29736  - 06/11/2026, 10:30:50 a. m.     LOG [PartyWriteAdapter] [PartyWriteAdapter] Rol CUSTOMER asignado a party=7892e462-f1ba-4ffe-9bcc-0728aea07f63
+[Nest] 29736  - 06/11/2026, 10:30:50 a. m.     LOG [SubscribersService] Suscriptor creado: 1f5f5781-8241-4ceb-9e45-e7dd38934d87 [NATURAL/RESIDENTIAL]
+[Nest] 29736  - 06/11/2026, 10:30:50 a. m.     LOG [SubscriberCreationService] Subscriber 1f5f5781-8241-4ceb-9e45-e7dd38934d87 creado desde expediente 55be6d76-edec-403f-a677-7acc1675e6f1 [NATURAL/RESIDENTIAL]
+[Nest] 29736  - 06/11/2026, 10:30:50 a. m.     LOG [PartyWriteAdapter] [PartyWriteAdapter] Party creado id=46b41d27-b794-4b41-8556-92a1d72780c4 tipo=NATURAL rol=CUSTOMER
+[Nest] 29736  - 06/11/2026, 10:30:50 a. m.     LOG [PartyWriteAdapter] [PartyWriteAdapter] Rol CUSTOMER asignado a party=46b41d27-b794-4b41-8556-92a1d72780c4
+[Nest] 29736  - 06/11/2026, 10:30:50 a. m.     LOG [SubscribersService] Suscriptor creado: 7681fba4-b215-4e1f-a277-92881f7ff59a [NATURAL/RESIDENTIAL]
+[Nest] 29736  - 06/11/2026, 10:30:50 a. m.     LOG [SubscriberCreationService] Subscriber 7681fba4-b215-4e1f-a277-92881f7ff59a creado desde expediente e74c5dd9-0b59-4326-b47d-ab4f13b1e44f [NATURAL/RESIDENTIAL]
+[Nest] 29736  - 06/11/2026, 10:30:50 a. m.     LOG [PartyWriteAdapter] [PartyWriteAdapter] Party creado id=553f2d26-6056-4b1f-96b6-f01bffb8d705 tipo=NATURAL rol=CUSTOMER
+[Nest] 29736  - 06/11/2026, 10:30:50 a. m.     LOG [PartyWriteAdapter] [PartyWriteAdapter] Rol CUSTOMER asignado a party=553f2d26-6056-4b1f-96b6-f01bffb8d705
+[Nest] 29736  - 06/11/2026, 10:30:50 a. m.     LOG [SubscribersService] Suscriptor creado: ef45fde2-cef6-46d8-99ca-9bf43e796c2f [NATURAL/RESIDENTIAL]
+[Nest] 29736  - 06/11/2026, 10:30:50 a. m.     LOG [SubscriberCreationService] Subscriber ef45fde2-cef6-46d8-99ca-9bf43e796c2f creado desde expediente 242d40a1-9865-48e4-8a75-ffe3977193a8 [NATURAL/RESIDENTIAL]
+[Nest] 29736  - 06/11/2026, 10:30:50 a. m.     LOG [PartyWriteAdapter] [PartyWriteAdapter] Party reutilizado id=7892e462-f1ba-4ffe-9bcc-0728aea07f63 tipo=NATURAL rol=CUSTOMER
+[Nest] 29736  - 06/11/2026, 10:30:50 a. m.     LOG [PartyWriteAdapter] [PartyWriteAdapter] Rol CUSTOMER ya activo para party=7892e462-f1ba-4ffe-9bcc-0728aea07f63 — idempotente
+[Nest] 29736  - 06/11/2026, 10:30:50 a. m.     LOG [SubscribersService] Suscriptor creado: f37c0e8c-f2d9-4069-84d2-d0be2bcfb070 [NATURAL/RESIDENTIAL]
+[Nest] 29736  - 06/11/2026, 10:30:50 a. m.     LOG [SubscriberCreationService] Subscriber f37c0e8c-f2d9-4069-84d2-d0be2bcfb070 creado desde expediente 10d93c11-8406-4bae-a26b-05e04a3d4dd0 [NATURAL/RESIDENTIAL]
+[Nest] 29736  - 06/11/2026, 10:30:50 a. m.     LOG [PartyWriteAdapter] [PartyWriteAdapter] Party creado id=a7baecb8-b5e8-4660-9d1f-9e95df0c2d23 tipo=NATURAL rol=CUSTOMER
+[Nest] 29736  - 06/11/2026, 10:30:50 a. m.     LOG [PartyWriteAdapter] [PartyWriteAdapter] Rol CUSTOMER asignado a party=a7baecb8-b5e8-4660-9d1f-9e95df0c2d23
+[Nest] 29736  - 06/11/2026, 10:30:50 a. m.     LOG [SubscribersService] Suscriptor creado: 335b5212-6487-4ab9-869e-be033e49209b [NATURAL/RESIDENTIAL]
+[Nest] 29736  - 06/11/2026, 10:30:50 a. m.     LOG [SubscriberCreationService] Subscriber 335b5212-6487-4ab9-869e-be033e49209b creado desde expediente d2e6f420-f425-4d49-9e54-4b7567b9a803 [NATURAL/RESIDENTIAL]
+[Nest] 29736  - 06/11/2026, 10:30:50 a. m.     LOG [PartyWriteAdapter] [PartyWriteAdapter] Party creado id=736184c2-9ef7-4f04-9d78-881cb5630eb2 tipo=NATURAL rol=CUSTOMER
+[Nest] 29736  - 06/11/2026, 10:30:50 a. m.     LOG [PartyWriteAdapter] [PartyWriteAdapter] Rol CUSTOMER asignado a party=736184c2-9ef7-4f04-9d78-881cb5630eb2
+[Nest] 29736  - 06/11/2026, 10:30:50 a. m.     LOG [SubscribersService] Suscriptor creado: f14da80e-92f2-400f-9451-4b1fc3148b2e [NATURAL/RESIDENTIAL]
+[Nest] 29736  - 06/11/2026, 10:30:50 a. m.     LOG [SubscriberCreationService] Subscriber f14da80e-92f2-400f-9451-4b1fc3148b2e creado desde expediente 4103fb93-1565-4d27-928a-6a5b7576a646 [NATURAL/RESIDENTIAL]
+PASS src/modules/crm/subscribers/b5-identity-conversion.postgres.integration.spec.ts (5.037 s)
+  ● Console
+
+    console.log
+      [089] All 17 pagination indexes verified valid.
+
+      at PaginationOrderingIndexes0890000000000.up (../../../packages/database/src/migrations/tenant/089_pagination_ordering_indexes.ts:265:15)
+
+    console.log
+      [128] Backfill: 0 solicitud(es) CONVERTED_TO_PO con líneas vivas vuelven a APPROVED.
+
+      at HardenPurchaseRequestLineAwards1280000000000.backfillStrandedConvertedRequests (../../../packages/database/src/migrations/tenant/128_harden_purchase_request_line_awards.ts:263:13)
+
+    console.log
+      [129] Backfill serial↔lote: 0 activo(s) sin lote; 0 recuperable(s) desde el movimiento de recepción del kardex. El resto queda en NULL (sin movimiento de entrada con lote).
+
+      at AddSerializedAssetLot1290000000000.backfillLotFromReceiptMovements (../../../packages/database/src/migrations/tenant/129_add_serialized_asset_lot.ts:140:13)
+
+    console.log
+      [130] All 2 execution-orders indexes verified valid.
+
+      at ExecutionOrdersListOrdering1300000000000.up (../../../packages/database/src/migrations/tenant/130_execution_orders_list_ordering.ts:163:15)
+
+    console.log
+      [132] All 1 transition indexes verified valid.
+
+      at CreateExecutionOrderStatusTransitions1320000000000.up (../../../packages/database/src/migrations/tenant/132_create_execution_order_status_transitions.ts:170:15)
+
+    console.log
+      [144] Preflight contratos: RESIDENTIAL=0; estrato copiable=0; RESIDENTIAL sin estrato=0; NON_RESIDENTIAL por otra regla=0; total=0.
+
+      at VatServicePoint1440000000000.up (../../../packages/database/src/migrations/tenant/144_vat_service_point.ts:67:13)
+
+    console.log
+      [144] Preflight catálogo por tipo: sin ítems.
+
+      at VatServicePoint1440000000000.up (../../../packages/database/src/migrations/tenant/144_vat_service_point.ts:74:13)
+
+    console.log
+      [144] Ítems sin concepto fiscal (requieren clasificación del operador): 0.
+
+      at VatServicePoint1440000000000.up (../../../packages/database/src/migrations/tenant/144_vat_service_point.ts:159:13)
+
+    console.info
+      [146] backfill consent_records: origen=0 resueltos=0 no_resueltos=0 filas_destino=0
+
+      at PrivacyModule1460000000000.countBackfill (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:68:13)
+
+    console.info
+      [146] backfill consent_records: no_resueltos_revisados=0; las filas fuente se conservaron para reconciliación
+
+      at PrivacyModule1460000000000.backfillConsentRecords (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:182:13)
+
+    console.info
+      [146] backfill habeas_data_consents: origen no disponible; 0 filas revisadas
+
+      at PrivacyModule1460000000000.backfillSubscriberOrigin (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:194:15)
+
+    console.info
+      [146] backfill arco_requests: origen no disponible; 0 filas revisadas
+
+      at PrivacyModule1460000000000.backfillSubscriberOrigin (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:194:15)
+
+    console.log
+      [170] O1 backfill candidate=1 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [170] O1 backfill candidate=2 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [170] O1 backfill candidate=3 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [170] O1 backfill candidate=4 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [172] privacy denuncia backfill inserted=0
+
+      at PrivacyDenunciaOperador1720000000172.up (../../../packages/database/src/migrations/tenant/172_privacy_denuncia_operador.ts:60:13)
+
+    console.log
+      [175] billing price backfill excluded_anonymized=0 updated=0
+
+      at BillingContractPriceBackfill1750000000175.up (../../../packages/database/src/migrations/tenant/175_billing_contract_price_backfill.ts:72:13)
+
+    console.error
+      TYPEORM_QUERY_ERROR operation=INSERT sqlstate=23505
+
+       9 |
+      10 | const consoleSink: SafeTypeOrmLogSink = {
+    > 11 |   error: (message) => console.error(message),
+         |                               ^
+      12 |   warn: (message) => console.warn(message),
+      13 |   info: (message) => console.info(message),
+      14 | };
+
+      at Object.error (../../../packages/database/src/safe-typeorm.logger.ts:11:31)
+      at SafeTypeOrmLogger.logQueryError (../../../packages/database/src/safe-typeorm.logger.ts:35:15)
+      at PostgresQueryRunner.query (../../../node_modules/.pnpm/typeorm@0.3.31_ioredis@5.10.0_pg@8.20.0/src/driver/postgres/PostgresQueryRunner.ts:309:43)
+      at InsertQueryBuilder.execute (../../../node_modules/.pnpm/typeorm@0.3.31_ioredis@5.10.0_pg@8.20.0/src/query-builder/InsertQueryBuilder.ts:164:33)
+      at SubjectExecutor.executeInsertOperations (../../../node_modules/.pnpm/typeorm@0.3.31_ioredis@5.10.0_pg@8.20.0/src/persistence/SubjectExecutor.ts:435:42)
+      at SubjectExecutor.execute (../../../node_modules/.pnpm/typeorm@0.3.31_ioredis@5.10.0_pg@8.20.0/src/persistence/SubjectExecutor.ts:137:9)
+      at EntityPersistExecutor.execute (../../../node_modules/.pnpm/typeorm@0.3.31_ioredis@5.10.0_pg@8.20.0/src/persistence/EntityPersistExecutor.ts:182:21)
+      at runInTenantSchema (../../../packages/database/src/data-source.ts:213:20)
+      at SubscribersService.create (modules/crm/subscribers/subscribers.service.ts:542:15)
+      at SubscribersService.createFromExpediente (modules/crm/subscribers/subscribers.service.ts:1444:24)
+      at SubscriberCreationService.createFromExpediente (modules/crm/subscribers/subscriber-creation.service.ts:139:24)
+          at async Promise.all (index 1)
+      at Object.<anonymous> (modules/crm/subscribers/b5-identity-conversion.postgres.integration.spec.ts:607:17)
+
+088 backfill document_number_hash: processed=0 updated=0 skipped=0
+108 backfill users.email_hmac: processed=0 updated=0 skipped=0
+108 backfill expediente.document_number_hmac: processed=0 updated=0 skipped=0
+108 backfill subscribers.*_hmac: processed=0 updated=0 skipped=0 failed=0
+PASS src/modules/crm/contracts/tests/contracts.service.postgres.integration.spec.ts
+  ● Console
+
+    console.log
+      [089] All 17 pagination indexes verified valid.
+
+      at PaginationOrderingIndexes0890000000000.up (../../../packages/database/src/migrations/tenant/089_pagination_ordering_indexes.ts:265:15)
+
+    console.log
+      [128] Backfill: 0 solicitud(es) CONVERTED_TO_PO con líneas vivas vuelven a APPROVED.
+
+      at HardenPurchaseRequestLineAwards1280000000000.backfillStrandedConvertedRequests (../../../packages/database/src/migrations/tenant/128_harden_purchase_request_line_awards.ts:263:13)
+
+    console.log
+      [129] Backfill serial↔lote: 0 activo(s) sin lote; 0 recuperable(s) desde el movimiento de recepción del kardex. El resto queda en NULL (sin movimiento de entrada con lote).
+
+      at AddSerializedAssetLot1290000000000.backfillLotFromReceiptMovements (../../../packages/database/src/migrations/tenant/129_add_serialized_asset_lot.ts:140:13)
+
+    console.log
+      [130] All 2 execution-orders indexes verified valid.
+
+      at ExecutionOrdersListOrdering1300000000000.up (../../../packages/database/src/migrations/tenant/130_execution_orders_list_ordering.ts:163:15)
+
+    console.log
+      [132] All 1 transition indexes verified valid.
+
+      at CreateExecutionOrderStatusTransitions1320000000000.up (../../../packages/database/src/migrations/tenant/132_create_execution_order_status_transitions.ts:170:15)
+
+    console.log
+      [144] Preflight contratos: RESIDENTIAL=0; estrato copiable=0; RESIDENTIAL sin estrato=0; NON_RESIDENTIAL por otra regla=0; total=0.
+
+      at VatServicePoint1440000000000.up (../../../packages/database/src/migrations/tenant/144_vat_service_point.ts:67:13)
+
+    console.log
+      [144] Preflight catálogo por tipo: sin ítems.
+
+      at VatServicePoint1440000000000.up (../../../packages/database/src/migrations/tenant/144_vat_service_point.ts:74:13)
+
+    console.log
+      [144] Ítems sin concepto fiscal (requieren clasificación del operador): 0.
+
+      at VatServicePoint1440000000000.up (../../../packages/database/src/migrations/tenant/144_vat_service_point.ts:159:13)
+
+    console.info
+      [146] backfill consent_records: origen=0 resueltos=0 no_resueltos=0 filas_destino=0
+
+      at PrivacyModule1460000000000.countBackfill (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:68:13)
+
+    console.info
+      [146] backfill consent_records: no_resueltos_revisados=0; las filas fuente se conservaron para reconciliación
+
+      at PrivacyModule1460000000000.backfillConsentRecords (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:182:13)
+
+    console.info
+      [146] backfill habeas_data_consents: origen no disponible; 0 filas revisadas
+
+      at PrivacyModule1460000000000.backfillSubscriberOrigin (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:194:15)
+
+    console.info
+      [146] backfill arco_requests: origen no disponible; 0 filas revisadas
+
+      at PrivacyModule1460000000000.backfillSubscriberOrigin (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:194:15)
+
+    console.log
+      [170] O1 backfill candidate=1 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [170] O1 backfill candidate=2 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [170] O1 backfill candidate=3 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [170] O1 backfill candidate=4 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [172] privacy denuncia backfill inserted=0
+
+      at PrivacyDenunciaOperador1720000000172.up (../../../packages/database/src/migrations/tenant/172_privacy_denuncia_operador.ts:60:13)
+
+    console.log
+      [175] billing price backfill excluded_anonymized=0 updated=0
+
+      at BillingContractPriceBackfill1750000000175.up (../../../packages/database/src/migrations/tenant/175_billing_contract_price_backfill.ts:72:13)
+
+    console.error
+      TYPEORM_QUERY_ERROR operation=INSERT sqlstate=23505
+
+       9 |
+      10 | const consoleSink: SafeTypeOrmLogSink = {
+    > 11 |   error: (message) => console.error(message),
+         |                               ^
+      12 |   warn: (message) => console.warn(message),
+      13 |   info: (message) => console.info(message),
+      14 | };
+
+      at Object.error (../../../packages/database/src/safe-typeorm.logger.ts:11:31)
+      at SafeTypeOrmLogger.logQueryError (../../../packages/database/src/safe-typeorm.logger.ts:35:15)
+      at PostgresQueryRunner.query (../../../node_modules/.pnpm/typeorm@0.3.31_ioredis@5.10.0_pg@8.20.0/src/driver/postgres/PostgresQueryRunner.ts:309:43)
+      at InsertQueryBuilder.execute (../../../node_modules/.pnpm/typeorm@0.3.31_ioredis@5.10.0_pg@8.20.0/src/query-builder/InsertQueryBuilder.ts:164:33)
+      at SubjectExecutor.executeInsertOperations (../../../node_modules/.pnpm/typeorm@0.3.31_ioredis@5.10.0_pg@8.20.0/src/persistence/SubjectExecutor.ts:435:42)
+      at SubjectExecutor.execute (../../../node_modules/.pnpm/typeorm@0.3.31_ioredis@5.10.0_pg@8.20.0/src/persistence/SubjectExecutor.ts:137:9)
+      at EntityPersistExecutor.execute (../../../node_modules/.pnpm/typeorm@0.3.31_ioredis@5.10.0_pg@8.20.0/src/persistence/EntityPersistExecutor.ts:182:21)
+      at modules/crm/contracts/tests/contracts.service.postgres.integration.spec.ts:208:7
+      at runInTenantSchema (../../../packages/database/src/data-source.ts:213:20)
+      at createContract (modules/crm/contracts/tests/contracts.service.postgres.integration.spec.ts:176:5)
+      at Object.<anonymous> (modules/crm/contracts/tests/contracts.service.postgres.integration.spec.ts:1041:5)
+
+088 backfill document_number_hash: processed=0 updated=0 skipped=0
+108 backfill users.email_hmac: processed=0 updated=0 skipped=0
+108 backfill expediente.document_number_hmac: processed=0 updated=0 skipped=0
+108 backfill subscribers.*_hmac: processed=0 updated=0 skipped=0 failed=0
+PASS src/modules/billing/billing-agenda.postgres.integration.spec.ts
+  ● Console
+
+    console.log
+      [089] All 17 pagination indexes verified valid.
+
+      at PaginationOrderingIndexes0890000000000.up (../../../packages/database/src/migrations/tenant/089_pagination_ordering_indexes.ts:265:15)
+
+    console.log
+      [128] Backfill: 0 solicitud(es) CONVERTED_TO_PO con líneas vivas vuelven a APPROVED.
+
+      at HardenPurchaseRequestLineAwards1280000000000.backfillStrandedConvertedRequests (../../../packages/database/src/migrations/tenant/128_harden_purchase_request_line_awards.ts:263:13)
+
+    console.log
+      [129] Backfill serial↔lote: 0 activo(s) sin lote; 0 recuperable(s) desde el movimiento de recepción del kardex. El resto queda en NULL (sin movimiento de entrada con lote).
+
+      at AddSerializedAssetLot1290000000000.backfillLotFromReceiptMovements (../../../packages/database/src/migrations/tenant/129_add_serialized_asset_lot.ts:140:13)
+
+    console.log
+      [130] All 2 execution-orders indexes verified valid.
+
+      at ExecutionOrdersListOrdering1300000000000.up (../../../packages/database/src/migrations/tenant/130_execution_orders_list_ordering.ts:163:15)
+
+    console.log
+      [132] All 1 transition indexes verified valid.
+
+      at CreateExecutionOrderStatusTransitions1320000000000.up (../../../packages/database/src/migrations/tenant/132_create_execution_order_status_transitions.ts:170:15)
+
+    console.log
+      [144] Preflight contratos: RESIDENTIAL=0; estrato copiable=0; RESIDENTIAL sin estrato=0; NON_RESIDENTIAL por otra regla=0; total=0.
+
+      at VatServicePoint1440000000000.up (../../../packages/database/src/migrations/tenant/144_vat_service_point.ts:67:13)
+
+    console.log
+      [144] Preflight catálogo por tipo: sin ítems.
+
+      at VatServicePoint1440000000000.up (../../../packages/database/src/migrations/tenant/144_vat_service_point.ts:74:13)
+
+    console.log
+      [144] Ítems sin concepto fiscal (requieren clasificación del operador): 0.
+
+      at VatServicePoint1440000000000.up (../../../packages/database/src/migrations/tenant/144_vat_service_point.ts:159:13)
+
+    console.info
+      [146] backfill consent_records: origen=0 resueltos=0 no_resueltos=0 filas_destino=0
+
+      at PrivacyModule1460000000000.countBackfill (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:68:13)
+
+    console.info
+      [146] backfill consent_records: no_resueltos_revisados=0; las filas fuente se conservaron para reconciliación
+
+      at PrivacyModule1460000000000.backfillConsentRecords (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:182:13)
+
+    console.info
+      [146] backfill habeas_data_consents: origen no disponible; 0 filas revisadas
+
+      at PrivacyModule1460000000000.backfillSubscriberOrigin (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:194:15)
+
+    console.info
+      [146] backfill arco_requests: origen no disponible; 0 filas revisadas
+
+      at PrivacyModule1460000000000.backfillSubscriberOrigin (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:194:15)
+
+    console.log
+      [170] O1 backfill candidate=1 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [170] O1 backfill candidate=2 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [170] O1 backfill candidate=3 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [170] O1 backfill candidate=4 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [172] privacy denuncia backfill inserted=0
+
+      at PrivacyDenunciaOperador1720000000172.up (../../../packages/database/src/migrations/tenant/172_privacy_denuncia_operador.ts:60:13)
+
+    console.log
+      [175] billing price backfill excluded_anonymized=0 updated=0
+
+      at BillingContractPriceBackfill1750000000175.up (../../../packages/database/src/migrations/tenant/175_billing_contract_price_backfill.ts:72:13)
+
+    console.error
+      TYPEORM_QUERY_ERROR operation=INSERT sqlstate=23514
+
+       9 |
+      10 | const consoleSink: SafeTypeOrmLogSink = {
+    > 11 |   error: (message) => console.error(message),
+         |                               ^
+      12 |   warn: (message) => console.warn(message),
+      13 |   info: (message) => console.info(message),
+      14 | };
+
+      at Object.error (../../../packages/database/src/safe-typeorm.logger.ts:11:31)
+      at SafeTypeOrmLogger.logQueryError (../../../packages/database/src/safe-typeorm.logger.ts:35:15)
+      at PostgresQueryRunner.query (../../../node_modules/.pnpm/typeorm@0.3.31_ioredis@5.10.0_pg@8.20.0/src/driver/postgres/PostgresQueryRunner.ts:309:43)
+      at InsertQueryBuilder.execute (../../../node_modules/.pnpm/typeorm@0.3.31_ioredis@5.10.0_pg@8.20.0/src/query-builder/InsertQueryBuilder.ts:164:33)
+      at SubjectExecutor.executeInsertOperations (../../../node_modules/.pnpm/typeorm@0.3.31_ioredis@5.10.0_pg@8.20.0/src/persistence/SubjectExecutor.ts:435:42)
+      at SubjectExecutor.execute (../../../node_modules/.pnpm/typeorm@0.3.31_ioredis@5.10.0_pg@8.20.0/src/persistence/SubjectExecutor.ts:137:9)
+      at EntityPersistExecutor.execute (../../../node_modules/.pnpm/typeorm@0.3.31_ioredis@5.10.0_pg@8.20.0/src/persistence/EntityPersistExecutor.ts:182:21)
+      at AuditService.logWithin (modules/audit/audit.service.ts:74:5)
+      at runInTenantSchema (../../../packages/database/src/data-source.ts:213:20)
+      at ContractsService.logBlockedDataAccess (modules/crm/contracts/contracts.service.ts:785:7)
+      at ContractsService.getCutoffAgenda (modules/crm/contracts/contracts.service.ts:630:7)
+      at Object.<anonymous> (modules/billing/billing-agenda.postgres.integration.spec.ts:316:9)
+
+088 backfill document_number_hash: processed=0 updated=0 skipped=0
+108 backfill users.email_hmac: processed=0 updated=0 skipped=0
+108 backfill expediente.document_number_hmac: processed=0 updated=0 skipped=0
+108 backfill subscribers.*_hmac: processed=0 updated=0 skipped=0 failed=0
+PASS src/modules/privacy/requests/billing-fiscal-erasure.postgres.integration.spec.ts
+  ● Console
+
+    console.log
+      [089] All 17 pagination indexes verified valid.
+
+      at PaginationOrderingIndexes0890000000000.up (../../../packages/database/src/migrations/tenant/089_pagination_ordering_indexes.ts:265:15)
+
+    console.log
+      [128] Backfill: 0 solicitud(es) CONVERTED_TO_PO con líneas vivas vuelven a APPROVED.
+
+      at HardenPurchaseRequestLineAwards1280000000000.backfillStrandedConvertedRequests (../../../packages/database/src/migrations/tenant/128_harden_purchase_request_line_awards.ts:263:13)
+
+    console.log
+      [129] Backfill serial↔lote: 0 activo(s) sin lote; 0 recuperable(s) desde el movimiento de recepción del kardex. El resto queda en NULL (sin movimiento de entrada con lote).
+
+      at AddSerializedAssetLot1290000000000.backfillLotFromReceiptMovements (../../../packages/database/src/migrations/tenant/129_add_serialized_asset_lot.ts:140:13)
+
+    console.log
+      [130] All 2 execution-orders indexes verified valid.
+
+      at ExecutionOrdersListOrdering1300000000000.up (../../../packages/database/src/migrations/tenant/130_execution_orders_list_ordering.ts:163:15)
+
+    console.log
+      [132] All 1 transition indexes verified valid.
+
+      at CreateExecutionOrderStatusTransitions1320000000000.up (../../../packages/database/src/migrations/tenant/132_create_execution_order_status_transitions.ts:170:15)
+
+    console.log
+      [144] Preflight contratos: RESIDENTIAL=0; estrato copiable=0; RESIDENTIAL sin estrato=0; NON_RESIDENTIAL por otra regla=0; total=0.
+
+      at VatServicePoint1440000000000.up (../../../packages/database/src/migrations/tenant/144_vat_service_point.ts:67:13)
+
+    console.log
+      [144] Preflight catálogo por tipo: sin ítems.
+
+      at VatServicePoint1440000000000.up (../../../packages/database/src/migrations/tenant/144_vat_service_point.ts:74:13)
+
+    console.log
+      [144] Ítems sin concepto fiscal (requieren clasificación del operador): 0.
+
+      at VatServicePoint1440000000000.up (../../../packages/database/src/migrations/tenant/144_vat_service_point.ts:159:13)
+
+    console.info
+      [146] backfill consent_records: origen=0 resueltos=0 no_resueltos=0 filas_destino=0
+
+      at PrivacyModule1460000000000.countBackfill (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:68:13)
+
+    console.info
+      [146] backfill consent_records: no_resueltos_revisados=0; las filas fuente se conservaron para reconciliación
+
+      at PrivacyModule1460000000000.backfillConsentRecords (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:182:13)
+
+    console.info
+      [146] backfill habeas_data_consents: origen no disponible; 0 filas revisadas
+
+      at PrivacyModule1460000000000.backfillSubscriberOrigin (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:194:15)
+
+    console.info
+      [146] backfill arco_requests: origen no disponible; 0 filas revisadas
+
+      at PrivacyModule1460000000000.backfillSubscriberOrigin (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:194:15)
+
+    console.log
+      [170] O1 backfill candidate=1 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [170] O1 backfill candidate=2 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [170] O1 backfill candidate=3 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [170] O1 backfill candidate=4 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [172] privacy denuncia backfill inserted=0
+
+      at PrivacyDenunciaOperador1720000000172.up (../../../packages/database/src/migrations/tenant/172_privacy_denuncia_operador.ts:60:13)
+
+    console.log
+      [175] billing price backfill excluded_anonymized=0 updated=0
+
+      at BillingContractPriceBackfill1750000000175.up (../../../packages/database/src/migrations/tenant/175_billing_contract_price_backfill.ts:72:13)
+
+088 backfill document_number_hash: processed=0 updated=0 skipped=0
+108 backfill users.email_hmac: processed=0 updated=0 skipped=0
+108 backfill expediente.document_number_hmac: processed=0 updated=0 skipped=0
+108 backfill subscribers.*_hmac: processed=0 updated=0 skipped=0 failed=0
+[Nest] 29736  - 06/11/2026, 10:31:08 a. m.    WARN [PiiAesGcmKeyPair] PII_ENCRYPTION_KEY no está definida; se usa MFA_ENCRYPTION_KEY como fallback no productivo.
+[Nest] 29736  - 06/11/2026, 10:31:08 a. m.    WARN [SubscribersService] No se pudo descifrar documentNumber para suscriptor 6849355f-b56f-4e4d-a8e9-82cfd5f2ebc2
+[Nest] 29736  - 06/11/2026, 10:31:08 a. m.    WARN [SubscribersService] No se pudo descifrar email para suscriptor 6849355f-b56f-4e4d-a8e9-82cfd5f2ebc2
+[Nest] 29736  - 06/11/2026, 10:31:08 a. m.    WARN [SubscribersService] No se pudo descifrar phone para suscriptor 6849355f-b56f-4e4d-a8e9-82cfd5f2ebc2
+PASS src/modules/crm/contracts/tests/crm-privacy-marks-in-transaction.postgres.integration.spec.ts
+  ● Console
+
+    console.log
+      [089] All 17 pagination indexes verified valid.
+
+      at PaginationOrderingIndexes0890000000000.up (../../../packages/database/src/migrations/tenant/089_pagination_ordering_indexes.ts:265:15)
+
+    console.log
+      [128] Backfill: 0 solicitud(es) CONVERTED_TO_PO con líneas vivas vuelven a APPROVED.
+
+      at HardenPurchaseRequestLineAwards1280000000000.backfillStrandedConvertedRequests (../../../packages/database/src/migrations/tenant/128_harden_purchase_request_line_awards.ts:263:13)
+
+    console.log
+      [129] Backfill serial↔lote: 0 activo(s) sin lote; 0 recuperable(s) desde el movimiento de recepción del kardex. El resto queda en NULL (sin movimiento de entrada con lote).
+
+      at AddSerializedAssetLot1290000000000.backfillLotFromReceiptMovements (../../../packages/database/src/migrations/tenant/129_add_serialized_asset_lot.ts:140:13)
+
+    console.log
+      [130] All 2 execution-orders indexes verified valid.
+
+      at ExecutionOrdersListOrdering1300000000000.up (../../../packages/database/src/migrations/tenant/130_execution_orders_list_ordering.ts:163:15)
+
+    console.log
+      [132] All 1 transition indexes verified valid.
+
+      at CreateExecutionOrderStatusTransitions1320000000000.up (../../../packages/database/src/migrations/tenant/132_create_execution_order_status_transitions.ts:170:15)
+
+    console.log
+      [144] Preflight contratos: RESIDENTIAL=0; estrato copiable=0; RESIDENTIAL sin estrato=0; NON_RESIDENTIAL por otra regla=0; total=0.
+
+      at VatServicePoint1440000000000.up (../../../packages/database/src/migrations/tenant/144_vat_service_point.ts:67:13)
+
+    console.log
+      [144] Preflight catálogo por tipo: sin ítems.
+
+      at VatServicePoint1440000000000.up (../../../packages/database/src/migrations/tenant/144_vat_service_point.ts:74:13)
+
+    console.log
+      [144] Ítems sin concepto fiscal (requieren clasificación del operador): 0.
+
+      at VatServicePoint1440000000000.up (../../../packages/database/src/migrations/tenant/144_vat_service_point.ts:159:13)
+
+    console.info
+      [146] backfill consent_records: origen=0 resueltos=0 no_resueltos=0 filas_destino=0
+
+      at PrivacyModule1460000000000.countBackfill (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:68:13)
+
+    console.info
+      [146] backfill consent_records: no_resueltos_revisados=0; las filas fuente se conservaron para reconciliación
+
+      at PrivacyModule1460000000000.backfillConsentRecords (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:182:13)
+
+    console.info
+      [146] backfill habeas_data_consents: origen no disponible; 0 filas revisadas
+
+      at PrivacyModule1460000000000.backfillSubscriberOrigin (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:194:15)
+
+    console.info
+      [146] backfill arco_requests: origen no disponible; 0 filas revisadas
+
+      at PrivacyModule1460000000000.backfillSubscriberOrigin (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:194:15)
+
+    console.log
+      [170] O1 backfill candidate=1 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [170] O1 backfill candidate=2 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [170] O1 backfill candidate=3 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [170] O1 backfill candidate=4 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [172] privacy denuncia backfill inserted=0
+
+      at PrivacyDenunciaOperador1720000000172.up (../../../packages/database/src/migrations/tenant/172_privacy_denuncia_operador.ts:60:13)
+
+    console.log
+      [175] billing price backfill excluded_anonymized=0 updated=0
+
+      at BillingContractPriceBackfill1750000000175.up (../../../packages/database/src/migrations/tenant/175_billing_contract_price_backfill.ts:72:13)
+
+088 backfill document_number_hash: processed=0 updated=0 skipped=0
+108 backfill users.email_hmac: processed=0 updated=0 skipped=0
+108 backfill expediente.document_number_hmac: processed=0 updated=0 skipped=0
+108 backfill subscribers.*_hmac: processed=0 updated=0 skipped=0 failed=0
+[Nest] 29736  - 06/11/2026, 10:31:12 a. m.     LOG [SubscriberLifecycleService] {"event":"crm.subscriber.lifecycle.changed","subscriberId":"12643ffc-bfb7-4a8f-9ede-a0a4f4f9e22a","contractIds":["c6a9a119-8f49-4a1b-88b6-ea6742fdfdaf"],"fromStatuses":["ACTIVE"],"toStatuses":["SUSPENDED"],"subscriberFromStatus":"ACTIVE","subscriberToStatus":"SUSPENDED","reasonCode":"MORA"}
+[Nest] 29736  - 06/11/2026, 10:31:12 a. m.     LOG [SubscriberLifecycleService] {"event":"crm.subscriber.lifecycle.changed","subscriberId":"12643ffc-bfb7-4a8f-9ede-a0a4f4f9e22a","contractIds":["c6a9a119-8f49-4a1b-88b6-ea6742fdfdaf"],"fromStatuses":["SUSPENDED"],"toStatuses":["ACTIVE"],"subscriberFromStatus":"SUSPENDED","subscriberToStatus":"ACTIVE","reasonCode":"PAGO_REGISTRADO"}
+[Nest] 29736  - 06/11/2026, 10:31:12 a. m.     LOG [SubscriberLifecycleService] {"event":"crm.subscriber.lifecycle.changed","subscriberId":"85e4b599-9103-4274-ac48-b9d6d2812bf7","contractIds":["28d66bb1-09bf-4402-807a-5b6d8d375e13","99eee485-594b-41f9-aaa8-398e2023d8cb"],"fromStatuses":["ACTIVE","ACTIVE"],"toStatuses":["TERMINATED","TERMINATED"],"subscriberFromStatus":"ACTIVE","subscriberToStatus":"ACTIVE","reasonCode":"SOLICITUD_TITULAR"}
+[Nest] 29736  - 06/11/2026, 10:31:12 a. m.     LOG [SubscriberLifecycleService] {"event":"crm.subscriber.lifecycle.changed","subscriberId":"395b471b-82f0-406e-84f1-e98125d31aaa","fromStatus":"ACTIVE","toStatus":"CANCELLED","reasonCode":"SOLICITUD_TITULAR"}
+[Nest] 29736  - 06/11/2026, 10:31:12 a. m.     LOG [SubscriberLifecycleService] {"event":"crm.subscriber.lifecycle.changed","subscriberId":"8f977128-9674-4e59-8ced-56971f73bfe5","contractIds":["066190f0-0303-464e-982e-fd9bb69ae3c7","b666b70a-b093-45e2-bf4f-7e950328f11f"],"fromStatuses":["ACTIVE","ACTIVE"],"toStatuses":["SUSPENDED","SUSPENDED"],"subscriberFromStatus":"ACTIVE","subscriberToStatus":"SUSPENDED","reasonCode":"MORA"}
+[Nest] 29736  - 06/11/2026, 10:31:13 a. m.     LOG [SubscriberLifecycleService] {"event":"crm.subscriber.lifecycle.changed","subscriberId":"7d5016a8-6400-47ec-a91b-945f05aaa8d3","contractIds":["e689c7c4-1fdc-4a28-a863-7eefba527cce"],"fromStatuses":["ACTIVE"],"toStatuses":["SUSPENDED"],"subscriberFromStatus":"ACTIVE","subscriberToStatus":"SUSPENDED","reasonCode":"MORA"}
+[Nest] 29736  - 06/11/2026, 10:31:13 a. m.     LOG [SubscriberLifecycleService] {"event":"crm.subscriber.lifecycle.changed","subscriberId":"4dffd903-7e12-4c17-994b-7185c3dabebc","contractIds":["4f3b3de6-6467-4428-a2c1-ffbc65ea3be4"],"fromStatuses":["ACTIVE"],"toStatuses":["SUSPENDED"],"subscriberFromStatus":"ACTIVE","subscriberToStatus":"ACTIVE","reasonCode":"MORA"}
+PASS src/modules/crm/subscribers/tests/subscriber-lifecycle.service.postgres.integration.spec.ts
+  ● Console
+
+    console.log
+      [089] All 17 pagination indexes verified valid.
+
+      at PaginationOrderingIndexes0890000000000.up (../../../packages/database/src/migrations/tenant/089_pagination_ordering_indexes.ts:265:15)
+
+    console.log
+      [128] Backfill: 0 solicitud(es) CONVERTED_TO_PO con líneas vivas vuelven a APPROVED.
+
+      at HardenPurchaseRequestLineAwards1280000000000.backfillStrandedConvertedRequests (../../../packages/database/src/migrations/tenant/128_harden_purchase_request_line_awards.ts:263:13)
+
+    console.log
+      [129] Backfill serial↔lote: 0 activo(s) sin lote; 0 recuperable(s) desde el movimiento de recepción del kardex. El resto queda en NULL (sin movimiento de entrada con lote).
+
+      at AddSerializedAssetLot1290000000000.backfillLotFromReceiptMovements (../../../packages/database/src/migrations/tenant/129_add_serialized_asset_lot.ts:140:13)
+
+    console.log
+      [130] All 2 execution-orders indexes verified valid.
+
+      at ExecutionOrdersListOrdering1300000000000.up (../../../packages/database/src/migrations/tenant/130_execution_orders_list_ordering.ts:163:15)
+
+    console.log
+      [132] All 1 transition indexes verified valid.
+
+      at CreateExecutionOrderStatusTransitions1320000000000.up (../../../packages/database/src/migrations/tenant/132_create_execution_order_status_transitions.ts:170:15)
+
+    console.log
+      [144] Preflight contratos: RESIDENTIAL=0; estrato copiable=0; RESIDENTIAL sin estrato=0; NON_RESIDENTIAL por otra regla=0; total=0.
+
+      at VatServicePoint1440000000000.up (../../../packages/database/src/migrations/tenant/144_vat_service_point.ts:67:13)
+
+    console.log
+      [144] Preflight catálogo por tipo: sin ítems.
+
+      at VatServicePoint1440000000000.up (../../../packages/database/src/migrations/tenant/144_vat_service_point.ts:74:13)
+
+    console.log
+      [144] Ítems sin concepto fiscal (requieren clasificación del operador): 0.
+
+      at VatServicePoint1440000000000.up (../../../packages/database/src/migrations/tenant/144_vat_service_point.ts:159:13)
+
+    console.info
+      [146] backfill consent_records: origen=0 resueltos=0 no_resueltos=0 filas_destino=0
+
+      at PrivacyModule1460000000000.countBackfill (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:68:13)
+
+    console.info
+      [146] backfill consent_records: no_resueltos_revisados=0; las filas fuente se conservaron para reconciliación
+
+      at PrivacyModule1460000000000.backfillConsentRecords (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:182:13)
+
+    console.info
+      [146] backfill habeas_data_consents: origen no disponible; 0 filas revisadas
+
+      at PrivacyModule1460000000000.backfillSubscriberOrigin (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:194:15)
+
+    console.info
+      [146] backfill arco_requests: origen no disponible; 0 filas revisadas
+
+      at PrivacyModule1460000000000.backfillSubscriberOrigin (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:194:15)
+
+    console.log
+      [170] O1 backfill candidate=1 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [170] O1 backfill candidate=2 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [170] O1 backfill candidate=3 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [170] O1 backfill candidate=4 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [172] privacy denuncia backfill inserted=0
+
+      at PrivacyDenunciaOperador1720000000172.up (../../../packages/database/src/migrations/tenant/172_privacy_denuncia_operador.ts:60:13)
+
+    console.log
+      [175] billing price backfill excluded_anonymized=0 updated=0
+
+      at BillingContractPriceBackfill1750000000175.up (../../../packages/database/src/migrations/tenant/175_billing_contract_price_backfill.ts:72:13)
+
+088 backfill document_number_hash: processed=0 updated=0 skipped=0
+108 backfill users.email_hmac: processed=0 updated=0 skipped=0
+108 backfill expediente.document_number_hmac: processed=0 updated=0 skipped=0
+108 backfill subscribers.*_hmac: processed=0 updated=0 skipped=0 failed=0
+[Nest] 29736  - 06/11/2026, 10:31:16 a. m.    WARN [PiiAesGcmKeyPair] PII_ENCRYPTION_KEY no está definida; se usa MFA_ENCRYPTION_KEY como fallback no productivo.
+[Nest] 29736  - 06/11/2026, 10:31:16 a. m.    WARN [SubscriberCreationService] Expediente 7660625d-0032-4b3e-8f21-544c7cbea424 sin correo; el suscriptor quedará con contacto pendiente
+[Nest] 29736  - 06/11/2026, 10:31:16 a. m.    WARN [SubscriberCreationService] Expediente 7660625d-0032-4b3e-8f21-544c7cbea424 sin teléfono; el suscriptor quedará con contacto pendiente
+[Nest] 29736  - 06/11/2026, 10:31:16 a. m.     LOG [PartyWriteAdapter] [PartyWriteAdapter] Party creado id=7d919364-a6a2-46cd-9c7a-3f13578b3d13 tipo=NATURAL rol=CUSTOMER
+[Nest] 29736  - 06/11/2026, 10:31:16 a. m.     LOG [PartyWriteAdapter] [PartyWriteAdapter] Rol CUSTOMER asignado a party=7d919364-a6a2-46cd-9c7a-3f13578b3d13
+[Nest] 29736  - 06/11/2026, 10:31:16 a. m.     LOG [SubscribersService] Suscriptor creado: 8d6119df-fd80-4d28-9f5b-8b883f5f401a [NATURAL/RESIDENTIAL]
+[Nest] 29736  - 06/11/2026, 10:31:16 a. m.     LOG [SubscriberCreationService] Subscriber 8d6119df-fd80-4d28-9f5b-8b883f5f401a creado desde expediente 7660625d-0032-4b3e-8f21-544c7cbea424 [NATURAL/RESIDENTIAL]
+[Nest] 29736  - 06/11/2026, 10:31:17 a. m.     LOG [SubscribersService] Suscriptor actualizado: 8d6119df-fd80-4d28-9f5b-8b883f5f401a [actor: 00000000-0000-4000-8000-0000000000e3]
+[Nest] 29736  - 06/11/2026, 10:31:17 a. m.     LOG [SubscriberStatusTransitionService] Suscriptor 8d6119df-fd80-4d28-9f5b-8b883f5f401a: PROSPECT → ACTIVE [actor: 00000000-0000-4000-8000-0000000000e3]
+[Nest] 29736  - 06/11/2026, 10:31:17 a. m.    WARN [SubscribersService] No se pudo descifrar email para suscriptor 51a5f511-1392-4362-af0d-cf4e0a400920
+[Nest] 29736  - 06/11/2026, 10:31:17 a. m.    WARN [SubscribersService] No se pudo descifrar email para suscriptor 51a5f511-1392-4362-af0d-cf4e0a400920
+PASS src/modules/crm/subscribers/contact-pending.postgres.integration.spec.ts
+  ● Console
+
+    console.log
+      [089] All 17 pagination indexes verified valid.
+
+      at PaginationOrderingIndexes0890000000000.up (../../../packages/database/src/migrations/tenant/089_pagination_ordering_indexes.ts:265:15)
+
+    console.log
+      [128] Backfill: 0 solicitud(es) CONVERTED_TO_PO con líneas vivas vuelven a APPROVED.
+
+      at HardenPurchaseRequestLineAwards1280000000000.backfillStrandedConvertedRequests (../../../packages/database/src/migrations/tenant/128_harden_purchase_request_line_awards.ts:263:13)
+
+    console.log
+      [129] Backfill serial↔lote: 0 activo(s) sin lote; 0 recuperable(s) desde el movimiento de recepción del kardex. El resto queda en NULL (sin movimiento de entrada con lote).
+
+      at AddSerializedAssetLot1290000000000.backfillLotFromReceiptMovements (../../../packages/database/src/migrations/tenant/129_add_serialized_asset_lot.ts:140:13)
+
+    console.log
+      [130] All 2 execution-orders indexes verified valid.
+
+      at ExecutionOrdersListOrdering1300000000000.up (../../../packages/database/src/migrations/tenant/130_execution_orders_list_ordering.ts:163:15)
+
+    console.log
+      [132] All 1 transition indexes verified valid.
+
+      at CreateExecutionOrderStatusTransitions1320000000000.up (../../../packages/database/src/migrations/tenant/132_create_execution_order_status_transitions.ts:170:15)
+
+    console.log
+      [144] Preflight contratos: RESIDENTIAL=0; estrato copiable=0; RESIDENTIAL sin estrato=0; NON_RESIDENTIAL por otra regla=0; total=0.
+
+      at VatServicePoint1440000000000.up (../../../packages/database/src/migrations/tenant/144_vat_service_point.ts:67:13)
+
+    console.log
+      [144] Preflight catálogo por tipo: sin ítems.
+
+      at VatServicePoint1440000000000.up (../../../packages/database/src/migrations/tenant/144_vat_service_point.ts:74:13)
+
+    console.log
+      [144] Ítems sin concepto fiscal (requieren clasificación del operador): 0.
+
+      at VatServicePoint1440000000000.up (../../../packages/database/src/migrations/tenant/144_vat_service_point.ts:159:13)
+
+    console.info
+      [146] backfill consent_records: origen=0 resueltos=0 no_resueltos=0 filas_destino=0
+
+      at PrivacyModule1460000000000.countBackfill (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:68:13)
+
+    console.info
+      [146] backfill consent_records: no_resueltos_revisados=0; las filas fuente se conservaron para reconciliación
+
+      at PrivacyModule1460000000000.backfillConsentRecords (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:182:13)
+
+    console.info
+      [146] backfill habeas_data_consents: origen no disponible; 0 filas revisadas
+
+      at PrivacyModule1460000000000.backfillSubscriberOrigin (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:194:15)
+
+    console.info
+      [146] backfill arco_requests: origen no disponible; 0 filas revisadas
+
+      at PrivacyModule1460000000000.backfillSubscriberOrigin (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:194:15)
+
+    console.log
+      [170] O1 backfill candidate=1 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [170] O1 backfill candidate=2 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [170] O1 backfill candidate=3 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [170] O1 backfill candidate=4 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [172] privacy denuncia backfill inserted=0
+
+      at PrivacyDenunciaOperador1720000000172.up (../../../packages/database/src/migrations/tenant/172_privacy_denuncia_operador.ts:60:13)
+
+    console.log
+      [175] billing price backfill excluded_anonymized=0 updated=0
+
+      at BillingContractPriceBackfill1750000000175.up (../../../packages/database/src/migrations/tenant/175_billing_contract_price_backfill.ts:72:13)
+
+    console.info
+      B0_LIST_EXPLAIN {"query":"subscriber page with primary-service lateral projection","tenantSearchPath":"tenant_mod05_e3_bf1f1dcc154742eb80e45e38d3c15676","parameterizedTenantId":true,"expectedIndex":"idx_contracts_tenant_subscriber","usesExpectedContractIndex":true,"hasContractSeqScan":false}
+
+      at Object.<anonymous> (modules/crm/subscribers/contact-pending.postgres.integration.spec.ts:540:13)
+
+    console.info
+      B0_LIST_QUERY_COUNTS {"total":6,"main":3,"party":1,"privacy":2}
+
+      at Object.<anonymous> (modules/crm/subscribers/contact-pending.postgres.integration.spec.ts:685:15)
+
+088 backfill document_number_hash: processed=0 updated=0 skipped=0
+108 backfill users.email_hmac: processed=0 updated=0 skipped=0
+108 backfill expediente.document_number_hmac: processed=0 updated=0 skipped=0
+108 backfill subscribers.*_hmac: processed=0 updated=0 skipped=0 failed=0
+[Nest] 29736  - 06/11/2026, 10:31:21 a. m.     LOG [SubscriberLifecycleService] {"event":"crm.subscriber.lifecycle.changed","subscriberId":"bb3095ea-75ca-4a86-8b3c-d56d8e97911f","contractIds":["d4223532-e389-4aff-8f84-3598a6125500"],"fromStatuses":["ACTIVE"],"toStatuses":["TERMINATED"],"subscriberFromStatus":"ACTIVE","subscriberToStatus":"ACTIVE","reasonCode":"SOLICITUD_TITULAR"}
+PASS src/modules/privacy/requests/retention-clock.postgres.integration.spec.ts
+  ● Console
+
+    console.log
+      [089] All 17 pagination indexes verified valid.
+
+      at PaginationOrderingIndexes0890000000000.up (../../../packages/database/src/migrations/tenant/089_pagination_ordering_indexes.ts:265:15)
+
+    console.log
+      [128] Backfill: 0 solicitud(es) CONVERTED_TO_PO con líneas vivas vuelven a APPROVED.
+
+      at HardenPurchaseRequestLineAwards1280000000000.backfillStrandedConvertedRequests (../../../packages/database/src/migrations/tenant/128_harden_purchase_request_line_awards.ts:263:13)
+
+    console.log
+      [129] Backfill serial↔lote: 0 activo(s) sin lote; 0 recuperable(s) desde el movimiento de recepción del kardex. El resto queda en NULL (sin movimiento de entrada con lote).
+
+      at AddSerializedAssetLot1290000000000.backfillLotFromReceiptMovements (../../../packages/database/src/migrations/tenant/129_add_serialized_asset_lot.ts:140:13)
+
+    console.log
+      [130] All 2 execution-orders indexes verified valid.
+
+      at ExecutionOrdersListOrdering1300000000000.up (../../../packages/database/src/migrations/tenant/130_execution_orders_list_ordering.ts:163:15)
+
+    console.log
+      [132] All 1 transition indexes verified valid.
+
+      at CreateExecutionOrderStatusTransitions1320000000000.up (../../../packages/database/src/migrations/tenant/132_create_execution_order_status_transitions.ts:170:15)
+
+    console.log
+      [144] Preflight contratos: RESIDENTIAL=0; estrato copiable=0; RESIDENTIAL sin estrato=0; NON_RESIDENTIAL por otra regla=0; total=0.
+
+      at VatServicePoint1440000000000.up (../../../packages/database/src/migrations/tenant/144_vat_service_point.ts:67:13)
+
+    console.log
+      [144] Preflight catálogo por tipo: sin ítems.
+
+      at VatServicePoint1440000000000.up (../../../packages/database/src/migrations/tenant/144_vat_service_point.ts:74:13)
+
+    console.log
+      [144] Ítems sin concepto fiscal (requieren clasificación del operador): 0.
+
+      at VatServicePoint1440000000000.up (../../../packages/database/src/migrations/tenant/144_vat_service_point.ts:159:13)
+
+    console.info
+      [146] backfill consent_records: origen=0 resueltos=0 no_resueltos=0 filas_destino=0
+
+      at PrivacyModule1460000000000.countBackfill (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:68:13)
+
+    console.info
+      [146] backfill consent_records: no_resueltos_revisados=0; las filas fuente se conservaron para reconciliación
+
+      at PrivacyModule1460000000000.backfillConsentRecords (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:182:13)
+
+    console.info
+      [146] backfill habeas_data_consents: origen no disponible; 0 filas revisadas
+
+      at PrivacyModule1460000000000.backfillSubscriberOrigin (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:194:15)
+
+    console.info
+      [146] backfill arco_requests: origen no disponible; 0 filas revisadas
+
+      at PrivacyModule1460000000000.backfillSubscriberOrigin (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:194:15)
+
+    console.log
+      [170] O1 backfill candidate=1 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [170] O1 backfill candidate=2 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [170] O1 backfill candidate=3 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [170] O1 backfill candidate=4 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [172] privacy denuncia backfill inserted=0
+
+      at PrivacyDenunciaOperador1720000000172.up (../../../packages/database/src/migrations/tenant/172_privacy_denuncia_operador.ts:60:13)
+
+    console.log
+      [175] billing price backfill excluded_anonymized=0 updated=0
+
+      at BillingContractPriceBackfill1750000000175.up (../../../packages/database/src/migrations/tenant/175_billing_contract_price_backfill.ts:72:13)
+
+088 backfill document_number_hash: processed=0 updated=0 skipped=0
+108 backfill users.email_hmac: processed=0 updated=0 skipped=0
+108 backfill expediente.document_number_hmac: processed=0 updated=0 skipped=0
+108 backfill subscribers.*_hmac: processed=0 updated=0 skipped=0 failed=0
+[Nest] 29736  - 06/11/2026, 10:31:24 a. m.    WARN [PiiAesGcmKeyPair] PII_ENCRYPTION_KEY no está definida; se usa MFA_ENCRYPTION_KEY como fallback no productivo.
+PASS src/cli/report-subscriber-phone-readiness.postgres.integration.spec.ts
+  ● Console
+
+    console.log
+      [089] All 17 pagination indexes verified valid.
+
+      at PaginationOrderingIndexes0890000000000.up (../../../packages/database/src/migrations/tenant/089_pagination_ordering_indexes.ts:265:15)
+
+    console.log
+      [128] Backfill: 0 solicitud(es) CONVERTED_TO_PO con líneas vivas vuelven a APPROVED.
+
+      at HardenPurchaseRequestLineAwards1280000000000.backfillStrandedConvertedRequests (../../../packages/database/src/migrations/tenant/128_harden_purchase_request_line_awards.ts:263:13)
+
+    console.log
+      [129] Backfill serial↔lote: 0 activo(s) sin lote; 0 recuperable(s) desde el movimiento de recepción del kardex. El resto queda en NULL (sin movimiento de entrada con lote).
+
+      at AddSerializedAssetLot1290000000000.backfillLotFromReceiptMovements (../../../packages/database/src/migrations/tenant/129_add_serialized_asset_lot.ts:140:13)
+
+    console.log
+      [130] All 2 execution-orders indexes verified valid.
+
+      at ExecutionOrdersListOrdering1300000000000.up (../../../packages/database/src/migrations/tenant/130_execution_orders_list_ordering.ts:163:15)
+
+    console.log
+      [132] All 1 transition indexes verified valid.
+
+      at CreateExecutionOrderStatusTransitions1320000000000.up (../../../packages/database/src/migrations/tenant/132_create_execution_order_status_transitions.ts:170:15)
+
+    console.log
+      [144] Preflight contratos: RESIDENTIAL=0; estrato copiable=0; RESIDENTIAL sin estrato=0; NON_RESIDENTIAL por otra regla=0; total=0.
+
+      at VatServicePoint1440000000000.up (../../../packages/database/src/migrations/tenant/144_vat_service_point.ts:67:13)
+
+    console.log
+      [144] Preflight catálogo por tipo: sin ítems.
+
+      at VatServicePoint1440000000000.up (../../../packages/database/src/migrations/tenant/144_vat_service_point.ts:74:13)
+
+    console.log
+      [144] Ítems sin concepto fiscal (requieren clasificación del operador): 0.
+
+      at VatServicePoint1440000000000.up (../../../packages/database/src/migrations/tenant/144_vat_service_point.ts:159:13)
+
+    console.info
+      [146] backfill consent_records: origen=0 resueltos=0 no_resueltos=0 filas_destino=0
+
+      at PrivacyModule1460000000000.countBackfill (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:68:13)
+
+    console.info
+      [146] backfill consent_records: no_resueltos_revisados=0; las filas fuente se conservaron para reconciliación
+
+      at PrivacyModule1460000000000.backfillConsentRecords (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:182:13)
+
+    console.info
+      [146] backfill habeas_data_consents: origen no disponible; 0 filas revisadas
+
+      at PrivacyModule1460000000000.backfillSubscriberOrigin (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:194:15)
+
+    console.info
+      [146] backfill arco_requests: origen no disponible; 0 filas revisadas
+
+      at PrivacyModule1460000000000.backfillSubscriberOrigin (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:194:15)
+
+    console.log
+      [170] O1 backfill candidate=1 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [170] O1 backfill candidate=2 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [170] O1 backfill candidate=3 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [170] O1 backfill candidate=4 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [172] privacy denuncia backfill inserted=0
+
+      at PrivacyDenunciaOperador1720000000172.up (../../../packages/database/src/migrations/tenant/172_privacy_denuncia_operador.ts:60:13)
+
+    console.log
+      [175] billing price backfill excluded_anonymized=0 updated=0
+
+      at BillingContractPriceBackfill1750000000175.up (../../../packages/database/src/migrations/tenant/175_billing_contract_price_backfill.ts:72:13)
+
+088 backfill document_number_hash: processed=0 updated=0 skipped=0
+108 backfill users.email_hmac: processed=0 updated=0 skipped=0
+108 backfill expediente.document_number_hmac: processed=0 updated=0 skipped=0
+108 backfill subscribers.*_hmac: processed=0 updated=0 skipped=0 failed=0
+PASS src/modules/crm/privacy-adapters/titular-erasure/titular-erasure-sql.postgres.integration.spec.ts
+  ● Console
+
+    console.log
+      [089] All 17 pagination indexes verified valid.
+
+      at PaginationOrderingIndexes0890000000000.up (../../../packages/database/src/migrations/tenant/089_pagination_ordering_indexes.ts:265:15)
+
+    console.log
+      [128] Backfill: 0 solicitud(es) CONVERTED_TO_PO con líneas vivas vuelven a APPROVED.
+
+      at HardenPurchaseRequestLineAwards1280000000000.backfillStrandedConvertedRequests (../../../packages/database/src/migrations/tenant/128_harden_purchase_request_line_awards.ts:263:13)
+
+    console.log
+      [129] Backfill serial↔lote: 0 activo(s) sin lote; 0 recuperable(s) desde el movimiento de recepción del kardex. El resto queda en NULL (sin movimiento de entrada con lote).
+
+      at AddSerializedAssetLot1290000000000.backfillLotFromReceiptMovements (../../../packages/database/src/migrations/tenant/129_add_serialized_asset_lot.ts:140:13)
+
+    console.log
+      [130] All 2 execution-orders indexes verified valid.
+
+      at ExecutionOrdersListOrdering1300000000000.up (../../../packages/database/src/migrations/tenant/130_execution_orders_list_ordering.ts:163:15)
+
+    console.log
+      [132] All 1 transition indexes verified valid.
+
+      at CreateExecutionOrderStatusTransitions1320000000000.up (../../../packages/database/src/migrations/tenant/132_create_execution_order_status_transitions.ts:170:15)
+
+    console.log
+      [144] Preflight contratos: RESIDENTIAL=0; estrato copiable=0; RESIDENTIAL sin estrato=0; NON_RESIDENTIAL por otra regla=0; total=0.
+
+      at VatServicePoint1440000000000.up (../../../packages/database/src/migrations/tenant/144_vat_service_point.ts:67:13)
+
+    console.log
+      [144] Preflight catálogo por tipo: sin ítems.
+
+      at VatServicePoint1440000000000.up (../../../packages/database/src/migrations/tenant/144_vat_service_point.ts:74:13)
+
+    console.log
+      [144] Ítems sin concepto fiscal (requieren clasificación del operador): 0.
+
+      at VatServicePoint1440000000000.up (../../../packages/database/src/migrations/tenant/144_vat_service_point.ts:159:13)
+
+    console.info
+      [146] backfill consent_records: origen=0 resueltos=0 no_resueltos=0 filas_destino=0
+
+      at PrivacyModule1460000000000.countBackfill (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:68:13)
+
+    console.info
+      [146] backfill consent_records: no_resueltos_revisados=0; las filas fuente se conservaron para reconciliación
+
+      at PrivacyModule1460000000000.backfillConsentRecords (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:182:13)
+
+    console.info
+      [146] backfill habeas_data_consents: origen no disponible; 0 filas revisadas
+
+      at PrivacyModule1460000000000.backfillSubscriberOrigin (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:194:15)
+
+    console.info
+      [146] backfill arco_requests: origen no disponible; 0 filas revisadas
+
+      at PrivacyModule1460000000000.backfillSubscriberOrigin (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:194:15)
+
+    console.log
+      [170] O1 backfill candidate=1 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [170] O1 backfill candidate=2 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [170] O1 backfill candidate=3 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [170] O1 backfill candidate=4 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [172] privacy denuncia backfill inserted=0
+
+      at PrivacyDenunciaOperador1720000000172.up (../../../packages/database/src/migrations/tenant/172_privacy_denuncia_operador.ts:60:13)
+
+    console.log
+      [175] billing price backfill excluded_anonymized=0 updated=0
+
+      at BillingContractPriceBackfill1750000000175.up (../../../packages/database/src/migrations/tenant/175_billing_contract_price_backfill.ts:72:13)
+
+088 backfill document_number_hash: processed=0 updated=0 skipped=0
+108 backfill users.email_hmac: processed=0 updated=0 skipped=0
+108 backfill expediente.document_number_hmac: processed=0 updated=0 skipped=0
+108 backfill subscribers.*_hmac: processed=0 updated=0 skipped=0 failed=0
+PASS src/modules/wfm/tests/work-order-source-context-tasks.postgres.integration.spec.ts
+  ● Console
+
+    console.log
+      [089] All 17 pagination indexes verified valid.
+
+      at PaginationOrderingIndexes0890000000000.up (../../../packages/database/src/migrations/tenant/089_pagination_ordering_indexes.ts:265:15)
+
+    console.log
+      [128] Backfill: 0 solicitud(es) CONVERTED_TO_PO con líneas vivas vuelven a APPROVED.
+
+      at HardenPurchaseRequestLineAwards1280000000000.backfillStrandedConvertedRequests (../../../packages/database/src/migrations/tenant/128_harden_purchase_request_line_awards.ts:263:13)
+
+    console.log
+      [129] Backfill serial↔lote: 0 activo(s) sin lote; 0 recuperable(s) desde el movimiento de recepción del kardex. El resto queda en NULL (sin movimiento de entrada con lote).
+
+      at AddSerializedAssetLot1290000000000.backfillLotFromReceiptMovements (../../../packages/database/src/migrations/tenant/129_add_serialized_asset_lot.ts:140:13)
+
+    console.log
+      [130] All 2 execution-orders indexes verified valid.
+
+      at ExecutionOrdersListOrdering1300000000000.up (../../../packages/database/src/migrations/tenant/130_execution_orders_list_ordering.ts:163:15)
+
+    console.log
+      [132] All 1 transition indexes verified valid.
+
+      at CreateExecutionOrderStatusTransitions1320000000000.up (../../../packages/database/src/migrations/tenant/132_create_execution_order_status_transitions.ts:170:15)
+
+    console.log
+      [144] Preflight contratos: RESIDENTIAL=0; estrato copiable=0; RESIDENTIAL sin estrato=0; NON_RESIDENTIAL por otra regla=0; total=0.
+
+      at VatServicePoint1440000000000.up (../../../packages/database/src/migrations/tenant/144_vat_service_point.ts:67:13)
+
+    console.log
+      [144] Preflight catálogo por tipo: sin ítems.
+
+      at VatServicePoint1440000000000.up (../../../packages/database/src/migrations/tenant/144_vat_service_point.ts:74:13)
+
+    console.log
+      [144] Ítems sin concepto fiscal (requieren clasificación del operador): 0.
+
+      at VatServicePoint1440000000000.up (../../../packages/database/src/migrations/tenant/144_vat_service_point.ts:159:13)
+
+    console.info
+      [146] backfill consent_records: origen=0 resueltos=0 no_resueltos=0 filas_destino=0
+
+      at PrivacyModule1460000000000.countBackfill (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:68:13)
+
+    console.info
+      [146] backfill consent_records: no_resueltos_revisados=0; las filas fuente se conservaron para reconciliación
+
+      at PrivacyModule1460000000000.backfillConsentRecords (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:182:13)
+
+    console.info
+      [146] backfill habeas_data_consents: origen no disponible; 0 filas revisadas
+
+      at PrivacyModule1460000000000.backfillSubscriberOrigin (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:194:15)
+
+    console.info
+      [146] backfill arco_requests: origen no disponible; 0 filas revisadas
+
+      at PrivacyModule1460000000000.backfillSubscriberOrigin (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:194:15)
+
+    console.log
+      [170] O1 backfill candidate=1 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [170] O1 backfill candidate=2 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [170] O1 backfill candidate=3 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [170] O1 backfill candidate=4 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [172] privacy denuncia backfill inserted=0
+
+      at PrivacyDenunciaOperador1720000000172.up (../../../packages/database/src/migrations/tenant/172_privacy_denuncia_operador.ts:60:13)
+
+    console.log
+      [175] billing price backfill excluded_anonymized=0 updated=0
+
+      at BillingContractPriceBackfill1750000000175.up (../../../packages/database/src/migrations/tenant/175_billing_contract_price_backfill.ts:72:13)
+
+088 backfill document_number_hash: processed=0 updated=0 skipped=0
+108 backfill users.email_hmac: processed=0 updated=0 skipped=0
+108 backfill expediente.document_number_hmac: processed=0 updated=0 skipped=0
+108 backfill subscribers.*_hmac: processed=0 updated=0 skipped=0 failed=0
+PASS src/modules/inventory/tests/asset-loan.transactional.postgres.integration.spec.ts
+  ● Console
+
+    console.log
+      [089] All 17 pagination indexes verified valid.
+
+      at PaginationOrderingIndexes0890000000000.up (../../../packages/database/src/migrations/tenant/089_pagination_ordering_indexes.ts:265:15)
+
+    console.log
+      [128] Backfill: 0 solicitud(es) CONVERTED_TO_PO con líneas vivas vuelven a APPROVED.
+
+      at HardenPurchaseRequestLineAwards1280000000000.backfillStrandedConvertedRequests (../../../packages/database/src/migrations/tenant/128_harden_purchase_request_line_awards.ts:263:13)
+
+    console.log
+      [129] Backfill serial↔lote: 0 activo(s) sin lote; 0 recuperable(s) desde el movimiento de recepción del kardex. El resto queda en NULL (sin movimiento de entrada con lote).
+
+      at AddSerializedAssetLot1290000000000.backfillLotFromReceiptMovements (../../../packages/database/src/migrations/tenant/129_add_serialized_asset_lot.ts:140:13)
+
+    console.log
+      [130] All 2 execution-orders indexes verified valid.
+
+      at ExecutionOrdersListOrdering1300000000000.up (../../../packages/database/src/migrations/tenant/130_execution_orders_list_ordering.ts:163:15)
+
+    console.log
+      [132] All 1 transition indexes verified valid.
+
+      at CreateExecutionOrderStatusTransitions1320000000000.up (../../../packages/database/src/migrations/tenant/132_create_execution_order_status_transitions.ts:170:15)
+
+    console.log
+      [144] Preflight contratos: RESIDENTIAL=0; estrato copiable=0; RESIDENTIAL sin estrato=0; NON_RESIDENTIAL por otra regla=0; total=0.
+
+      at VatServicePoint1440000000000.up (../../../packages/database/src/migrations/tenant/144_vat_service_point.ts:67:13)
+
+    console.log
+      [144] Preflight catálogo por tipo: sin ítems.
+
+      at VatServicePoint1440000000000.up (../../../packages/database/src/migrations/tenant/144_vat_service_point.ts:74:13)
+
+    console.log
+      [144] Ítems sin concepto fiscal (requieren clasificación del operador): 0.
+
+      at VatServicePoint1440000000000.up (../../../packages/database/src/migrations/tenant/144_vat_service_point.ts:159:13)
+
+    console.info
+      [146] backfill consent_records: origen=0 resueltos=0 no_resueltos=0 filas_destino=0
+
+      at PrivacyModule1460000000000.countBackfill (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:68:13)
+
+    console.info
+      [146] backfill consent_records: no_resueltos_revisados=0; las filas fuente se conservaron para reconciliación
+
+      at PrivacyModule1460000000000.backfillConsentRecords (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:182:13)
+
+    console.info
+      [146] backfill habeas_data_consents: origen no disponible; 0 filas revisadas
+
+      at PrivacyModule1460000000000.backfillSubscriberOrigin (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:194:15)
+
+    console.info
+      [146] backfill arco_requests: origen no disponible; 0 filas revisadas
+
+      at PrivacyModule1460000000000.backfillSubscriberOrigin (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:194:15)
+
+    console.log
+      [170] O1 backfill candidate=1 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [170] O1 backfill candidate=2 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [170] O1 backfill candidate=3 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [170] O1 backfill candidate=4 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [172] privacy denuncia backfill inserted=0
+
+      at PrivacyDenunciaOperador1720000000172.up (../../../packages/database/src/migrations/tenant/172_privacy_denuncia_operador.ts:60:13)
+
+    console.log
+      [175] billing price backfill excluded_anonymized=0 updated=0
+
+      at BillingContractPriceBackfill1750000000175.up (../../../packages/database/src/migrations/tenant/175_billing_contract_price_backfill.ts:72:13)
+
+088 backfill document_number_hash: processed=0 updated=0 skipped=0
+108 backfill users.email_hmac: processed=0 updated=0 skipped=0
+108 backfill expediente.document_number_hmac: processed=0 updated=0 skipped=0
+108 backfill subscribers.*_hmac: processed=0 updated=0 skipped=0 failed=0
+[Nest] 29736  - 06/11/2026, 10:31:39 a. m.    WARN [PiiAesGcmKeyPair] PII_ENCRYPTION_KEY no está definida; se usa MFA_ENCRYPTION_KEY como fallback no productivo.
+[Nest] 29736  - 06/11/2026, 10:31:39 a. m.    WARN [ExpedienteService] [PIPELINE_EVENT] Falló emisión crm.expediente.ready-for-installation para expediente 2bfe743b-0d0e-4812-a760-f2c23bb78e8a: CONVERSION_FAILED
+[Nest] 29736  - 06/11/2026, 10:31:39 a. m.    WARN [ExpedienteService] [PIPELINE_EVENT] Falló emisión crm.expediente.ready-for-installation para expediente f69ea462-56c5-4314-9283-26e825f2e4a9: CONVERSION_FAILED
+PASS src/modules/crm/expedientes/tests/g1-conversion-failure.postgres.integration.spec.ts
+  ● Console
+
+    console.log
+      [089] All 17 pagination indexes verified valid.
+
+      at PaginationOrderingIndexes0890000000000.up (../../../packages/database/src/migrations/tenant/089_pagination_ordering_indexes.ts:265:15)
+
+    console.log
+      [128] Backfill: 0 solicitud(es) CONVERTED_TO_PO con líneas vivas vuelven a APPROVED.
+
+      at HardenPurchaseRequestLineAwards1280000000000.backfillStrandedConvertedRequests (../../../packages/database/src/migrations/tenant/128_harden_purchase_request_line_awards.ts:263:13)
+
+    console.log
+      [129] Backfill serial↔lote: 0 activo(s) sin lote; 0 recuperable(s) desde el movimiento de recepción del kardex. El resto queda en NULL (sin movimiento de entrada con lote).
+
+      at AddSerializedAssetLot1290000000000.backfillLotFromReceiptMovements (../../../packages/database/src/migrations/tenant/129_add_serialized_asset_lot.ts:140:13)
+
+    console.log
+      [130] All 2 execution-orders indexes verified valid.
+
+      at ExecutionOrdersListOrdering1300000000000.up (../../../packages/database/src/migrations/tenant/130_execution_orders_list_ordering.ts:163:15)
+
+    console.log
+      [132] All 1 transition indexes verified valid.
+
+      at CreateExecutionOrderStatusTransitions1320000000000.up (../../../packages/database/src/migrations/tenant/132_create_execution_order_status_transitions.ts:170:15)
+
+    console.log
+      [144] Preflight contratos: RESIDENTIAL=0; estrato copiable=0; RESIDENTIAL sin estrato=0; NON_RESIDENTIAL por otra regla=0; total=0.
+
+      at VatServicePoint1440000000000.up (../../../packages/database/src/migrations/tenant/144_vat_service_point.ts:67:13)
+
+    console.log
+      [144] Preflight catálogo por tipo: sin ítems.
+
+      at VatServicePoint1440000000000.up (../../../packages/database/src/migrations/tenant/144_vat_service_point.ts:74:13)
+
+    console.log
+      [144] Ítems sin concepto fiscal (requieren clasificación del operador): 0.
+
+      at VatServicePoint1440000000000.up (../../../packages/database/src/migrations/tenant/144_vat_service_point.ts:159:13)
+
+    console.info
+      [146] backfill consent_records: origen=0 resueltos=0 no_resueltos=0 filas_destino=0
+
+      at PrivacyModule1460000000000.countBackfill (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:68:13)
+
+    console.info
+      [146] backfill consent_records: no_resueltos_revisados=0; las filas fuente se conservaron para reconciliación
+
+      at PrivacyModule1460000000000.backfillConsentRecords (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:182:13)
+
+    console.info
+      [146] backfill habeas_data_consents: origen no disponible; 0 filas revisadas
+
+      at PrivacyModule1460000000000.backfillSubscriberOrigin (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:194:15)
+
+    console.info
+      [146] backfill arco_requests: origen no disponible; 0 filas revisadas
+
+      at PrivacyModule1460000000000.backfillSubscriberOrigin (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:194:15)
+
+    console.log
+      [170] O1 backfill candidate=1 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [170] O1 backfill candidate=2 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [170] O1 backfill candidate=3 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [170] O1 backfill candidate=4 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [172] privacy denuncia backfill inserted=0
+
+      at PrivacyDenunciaOperador1720000000172.up (../../../packages/database/src/migrations/tenant/172_privacy_denuncia_operador.ts:60:13)
+
+    console.log
+      [175] billing price backfill excluded_anonymized=0 updated=0
+
+      at BillingContractPriceBackfill1750000000175.up (../../../packages/database/src/migrations/tenant/175_billing_contract_price_backfill.ts:72:13)
+
+088 backfill document_number_hash: processed=0 updated=0 skipped=0
+108 backfill users.email_hmac: processed=0 updated=0 skipped=0
+108 backfill expediente.document_number_hmac: processed=0 updated=0 skipped=0
+108 backfill subscribers.*_hmac: processed=0 updated=0 skipped=0 failed=0
+PASS src/modules/crm/subscribers/subscribers-update-audit.postgres.integration.spec.ts
+  ● Console
+
+    console.log
+      [089] All 17 pagination indexes verified valid.
+
+      at PaginationOrderingIndexes0890000000000.up (../../../packages/database/src/migrations/tenant/089_pagination_ordering_indexes.ts:265:15)
+
+    console.log
+      [128] Backfill: 0 solicitud(es) CONVERTED_TO_PO con líneas vivas vuelven a APPROVED.
+
+      at HardenPurchaseRequestLineAwards1280000000000.backfillStrandedConvertedRequests (../../../packages/database/src/migrations/tenant/128_harden_purchase_request_line_awards.ts:263:13)
+
+    console.log
+      [129] Backfill serial↔lote: 0 activo(s) sin lote; 0 recuperable(s) desde el movimiento de recepción del kardex. El resto queda en NULL (sin movimiento de entrada con lote).
+
+      at AddSerializedAssetLot1290000000000.backfillLotFromReceiptMovements (../../../packages/database/src/migrations/tenant/129_add_serialized_asset_lot.ts:140:13)
+
+    console.log
+      [130] All 2 execution-orders indexes verified valid.
+
+      at ExecutionOrdersListOrdering1300000000000.up (../../../packages/database/src/migrations/tenant/130_execution_orders_list_ordering.ts:163:15)
+
+    console.log
+      [132] All 1 transition indexes verified valid.
+
+      at CreateExecutionOrderStatusTransitions1320000000000.up (../../../packages/database/src/migrations/tenant/132_create_execution_order_status_transitions.ts:170:15)
+
+    console.log
+      [144] Preflight contratos: RESIDENTIAL=0; estrato copiable=0; RESIDENTIAL sin estrato=0; NON_RESIDENTIAL por otra regla=0; total=0.
+
+      at VatServicePoint1440000000000.up (../../../packages/database/src/migrations/tenant/144_vat_service_point.ts:67:13)
+
+    console.log
+      [144] Preflight catálogo por tipo: sin ítems.
+
+      at VatServicePoint1440000000000.up (../../../packages/database/src/migrations/tenant/144_vat_service_point.ts:74:13)
+
+    console.log
+      [144] Ítems sin concepto fiscal (requieren clasificación del operador): 0.
+
+      at VatServicePoint1440000000000.up (../../../packages/database/src/migrations/tenant/144_vat_service_point.ts:159:13)
+
+    console.info
+      [146] backfill consent_records: origen=0 resueltos=0 no_resueltos=0 filas_destino=0
+
+      at PrivacyModule1460000000000.countBackfill (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:68:13)
+
+    console.info
+      [146] backfill consent_records: no_resueltos_revisados=0; las filas fuente se conservaron para reconciliación
+
+      at PrivacyModule1460000000000.backfillConsentRecords (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:182:13)
+
+    console.info
+      [146] backfill habeas_data_consents: origen no disponible; 0 filas revisadas
+
+      at PrivacyModule1460000000000.backfillSubscriberOrigin (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:194:15)
+
+    console.info
+      [146] backfill arco_requests: origen no disponible; 0 filas revisadas
+
+      at PrivacyModule1460000000000.backfillSubscriberOrigin (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:194:15)
+
+    console.log
+      [170] O1 backfill candidate=1 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [170] O1 backfill candidate=2 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [170] O1 backfill candidate=3 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [170] O1 backfill candidate=4 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [172] privacy denuncia backfill inserted=0
+
+      at PrivacyDenunciaOperador1720000000172.up (../../../packages/database/src/migrations/tenant/172_privacy_denuncia_operador.ts:60:13)
+
+    console.log
+      [175] billing price backfill excluded_anonymized=0 updated=0
+
+      at BillingContractPriceBackfill1750000000175.up (../../../packages/database/src/migrations/tenant/175_billing_contract_price_backfill.ts:72:13)
+
+PASS src/modules/billing/billing-br4.postgres.integration.spec.ts
+088 backfill document_number_hash: processed=0 updated=0 skipped=0
+108 backfill users.email_hmac: processed=0 updated=0 skipped=0
+108 backfill expediente.document_number_hmac: processed=0 updated=0 skipped=0
+108 backfill subscribers.*_hmac: processed=0 updated=0 skipped=0 failed=0
+PASS src/modules/crm/privacy-adapters/titular-erasure/crm-titular-erasure.participant.postgres.integration.spec.ts
+  ● Console
+
+    console.log
+      [089] All 17 pagination indexes verified valid.
+
+      at PaginationOrderingIndexes0890000000000.up (../../../packages/database/src/migrations/tenant/089_pagination_ordering_indexes.ts:265:15)
+
+    console.log
+      [128] Backfill: 0 solicitud(es) CONVERTED_TO_PO con líneas vivas vuelven a APPROVED.
+
+      at HardenPurchaseRequestLineAwards1280000000000.backfillStrandedConvertedRequests (../../../packages/database/src/migrations/tenant/128_harden_purchase_request_line_awards.ts:263:13)
+
+    console.log
+      [129] Backfill serial↔lote: 0 activo(s) sin lote; 0 recuperable(s) desde el movimiento de recepción del kardex. El resto queda en NULL (sin movimiento de entrada con lote).
+
+      at AddSerializedAssetLot1290000000000.backfillLotFromReceiptMovements (../../../packages/database/src/migrations/tenant/129_add_serialized_asset_lot.ts:140:13)
+
+    console.log
+      [130] All 2 execution-orders indexes verified valid.
+
+      at ExecutionOrdersListOrdering1300000000000.up (../../../packages/database/src/migrations/tenant/130_execution_orders_list_ordering.ts:163:15)
+
+    console.log
+      [132] All 1 transition indexes verified valid.
+
+      at CreateExecutionOrderStatusTransitions1320000000000.up (../../../packages/database/src/migrations/tenant/132_create_execution_order_status_transitions.ts:170:15)
+
+    console.log
+      [144] Preflight contratos: RESIDENTIAL=0; estrato copiable=0; RESIDENTIAL sin estrato=0; NON_RESIDENTIAL por otra regla=0; total=0.
+
+      at VatServicePoint1440000000000.up (../../../packages/database/src/migrations/tenant/144_vat_service_point.ts:67:13)
+
+    console.log
+      [144] Preflight catálogo por tipo: sin ítems.
+
+      at VatServicePoint1440000000000.up (../../../packages/database/src/migrations/tenant/144_vat_service_point.ts:74:13)
+
+    console.log
+      [144] Ítems sin concepto fiscal (requieren clasificación del operador): 0.
+
+      at VatServicePoint1440000000000.up (../../../packages/database/src/migrations/tenant/144_vat_service_point.ts:159:13)
+
+    console.info
+      [146] backfill consent_records: origen=0 resueltos=0 no_resueltos=0 filas_destino=0
+
+      at PrivacyModule1460000000000.countBackfill (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:68:13)
+
+    console.info
+      [146] backfill consent_records: no_resueltos_revisados=0; las filas fuente se conservaron para reconciliación
+
+      at PrivacyModule1460000000000.backfillConsentRecords (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:182:13)
+
+    console.info
+      [146] backfill habeas_data_consents: origen no disponible; 0 filas revisadas
+
+      at PrivacyModule1460000000000.backfillSubscriberOrigin (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:194:15)
+
+    console.info
+      [146] backfill arco_requests: origen no disponible; 0 filas revisadas
+
+      at PrivacyModule1460000000000.backfillSubscriberOrigin (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:194:15)
+
+    console.log
+      [170] O1 backfill candidate=1 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [170] O1 backfill candidate=2 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [170] O1 backfill candidate=3 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [170] O1 backfill candidate=4 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [172] privacy denuncia backfill inserted=0
+
+      at PrivacyDenunciaOperador1720000000172.up (../../../packages/database/src/migrations/tenant/172_privacy_denuncia_operador.ts:60:13)
+
+    console.log
+      [175] billing price backfill excluded_anonymized=0 updated=0
+
+      at BillingContractPriceBackfill1750000000175.up (../../../packages/database/src/migrations/tenant/175_billing_contract_price_backfill.ts:72:13)
+
+    console.info
+      [B1c] Tenant migrations applied: 171/171.
+
+      at Object.<anonymous> (modules/crm/privacy-adapters/titular-erasure/crm-titular-erasure.participant.postgres.integration.spec.ts:86:13)
+
+088 backfill document_number_hash: processed=0 updated=0 skipped=0
+108 backfill users.email_hmac: processed=0 updated=0 skipped=0
+108 backfill expediente.document_number_hmac: processed=0 updated=0 skipped=0
+108 backfill subscribers.*_hmac: processed=0 updated=0 skipped=0 failed=0
+(node:29736) DeprecationWarning: Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0. Use async/await or an external async flow control mechanism instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+PASS src/modules/inventory/tests/stock-reservations.transactional.postgres.integration.spec.ts
+  ● Console
+
+    console.log
+      [089] All 17 pagination indexes verified valid.
+
+      at PaginationOrderingIndexes0890000000000.up (../../../packages/database/src/migrations/tenant/089_pagination_ordering_indexes.ts:265:15)
+
+    console.log
+      [128] Backfill: 0 solicitud(es) CONVERTED_TO_PO con líneas vivas vuelven a APPROVED.
+
+      at HardenPurchaseRequestLineAwards1280000000000.backfillStrandedConvertedRequests (../../../packages/database/src/migrations/tenant/128_harden_purchase_request_line_awards.ts:263:13)
+
+    console.log
+      [129] Backfill serial↔lote: 0 activo(s) sin lote; 0 recuperable(s) desde el movimiento de recepción del kardex. El resto queda en NULL (sin movimiento de entrada con lote).
+
+      at AddSerializedAssetLot1290000000000.backfillLotFromReceiptMovements (../../../packages/database/src/migrations/tenant/129_add_serialized_asset_lot.ts:140:13)
+
+    console.log
+      [130] All 2 execution-orders indexes verified valid.
+
+      at ExecutionOrdersListOrdering1300000000000.up (../../../packages/database/src/migrations/tenant/130_execution_orders_list_ordering.ts:163:15)
+
+    console.log
+      [132] All 1 transition indexes verified valid.
+
+      at CreateExecutionOrderStatusTransitions1320000000000.up (../../../packages/database/src/migrations/tenant/132_create_execution_order_status_transitions.ts:170:15)
+
+    console.log
+      [144] Preflight contratos: RESIDENTIAL=0; estrato copiable=0; RESIDENTIAL sin estrato=0; NON_RESIDENTIAL por otra regla=0; total=0.
+
+      at VatServicePoint1440000000000.up (../../../packages/database/src/migrations/tenant/144_vat_service_point.ts:67:13)
+
+    console.log
+      [144] Preflight catálogo por tipo: sin ítems.
+
+      at VatServicePoint1440000000000.up (../../../packages/database/src/migrations/tenant/144_vat_service_point.ts:74:13)
+
+    console.log
+      [144] Ítems sin concepto fiscal (requieren clasificación del operador): 0.
+
+      at VatServicePoint1440000000000.up (../../../packages/database/src/migrations/tenant/144_vat_service_point.ts:159:13)
+
+    console.info
+      [146] backfill consent_records: origen=0 resueltos=0 no_resueltos=0 filas_destino=0
+
+      at PrivacyModule1460000000000.countBackfill (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:68:13)
+
+    console.info
+      [146] backfill consent_records: no_resueltos_revisados=0; las filas fuente se conservaron para reconciliación
+
+      at PrivacyModule1460000000000.backfillConsentRecords (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:182:13)
+
+    console.info
+      [146] backfill habeas_data_consents: origen no disponible; 0 filas revisadas
+
+      at PrivacyModule1460000000000.backfillSubscriberOrigin (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:194:15)
+
+    console.info
+      [146] backfill arco_requests: origen no disponible; 0 filas revisadas
+
+      at PrivacyModule1460000000000.backfillSubscriberOrigin (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:194:15)
+
+    console.log
+      [170] O1 backfill candidate=1 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [170] O1 backfill candidate=2 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [170] O1 backfill candidate=3 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [170] O1 backfill candidate=4 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [172] privacy denuncia backfill inserted=0
+
+      at PrivacyDenunciaOperador1720000000172.up (../../../packages/database/src/migrations/tenant/172_privacy_denuncia_operador.ts:60:13)
+
+    console.log
+      [175] billing price backfill excluded_anonymized=0 updated=0
+
+      at BillingContractPriceBackfill1750000000175.up (../../../packages/database/src/migrations/tenant/175_billing_contract_price_backfill.ts:72:13)
+
+088 backfill document_number_hash: processed=0 updated=0 skipped=0
+108 backfill users.email_hmac: processed=0 updated=0 skipped=0
+108 backfill expediente.document_number_hmac: processed=0 updated=0 skipped=0
+108 backfill subscribers.*_hmac: processed=0 updated=0 skipped=0 failed=0
+PASS src/modules/crm/responsibilities/tests/responsibilities.service.postgres.integration.spec.ts
+  ● Console
+
+    console.log
+      [089] All 17 pagination indexes verified valid.
+
+      at PaginationOrderingIndexes0890000000000.up (../../../packages/database/src/migrations/tenant/089_pagination_ordering_indexes.ts:265:15)
+
+    console.log
+      [128] Backfill: 0 solicitud(es) CONVERTED_TO_PO con líneas vivas vuelven a APPROVED.
+
+      at HardenPurchaseRequestLineAwards1280000000000.backfillStrandedConvertedRequests (../../../packages/database/src/migrations/tenant/128_harden_purchase_request_line_awards.ts:263:13)
+
+    console.log
+      [129] Backfill serial↔lote: 0 activo(s) sin lote; 0 recuperable(s) desde el movimiento de recepción del kardex. El resto queda en NULL (sin movimiento de entrada con lote).
+
+      at AddSerializedAssetLot1290000000000.backfillLotFromReceiptMovements (../../../packages/database/src/migrations/tenant/129_add_serialized_asset_lot.ts:140:13)
+
+    console.log
+      [130] All 2 execution-orders indexes verified valid.
+
+      at ExecutionOrdersListOrdering1300000000000.up (../../../packages/database/src/migrations/tenant/130_execution_orders_list_ordering.ts:163:15)
+
+    console.log
+      [132] All 1 transition indexes verified valid.
+
+      at CreateExecutionOrderStatusTransitions1320000000000.up (../../../packages/database/src/migrations/tenant/132_create_execution_order_status_transitions.ts:170:15)
+
+    console.log
+      [144] Preflight contratos: RESIDENTIAL=0; estrato copiable=0; RESIDENTIAL sin estrato=0; NON_RESIDENTIAL por otra regla=0; total=0.
+
+      at VatServicePoint1440000000000.up (../../../packages/database/src/migrations/tenant/144_vat_service_point.ts:67:13)
+
+    console.log
+      [144] Preflight catálogo por tipo: sin ítems.
+
+      at VatServicePoint1440000000000.up (../../../packages/database/src/migrations/tenant/144_vat_service_point.ts:74:13)
+
+    console.log
+      [144] Ítems sin concepto fiscal (requieren clasificación del operador): 0.
+
+      at VatServicePoint1440000000000.up (../../../packages/database/src/migrations/tenant/144_vat_service_point.ts:159:13)
+
+    console.info
+      [146] backfill consent_records: origen=0 resueltos=0 no_resueltos=0 filas_destino=0
+
+      at PrivacyModule1460000000000.countBackfill (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:68:13)
+
+    console.info
+      [146] backfill consent_records: no_resueltos_revisados=0; las filas fuente se conservaron para reconciliación
+
+      at PrivacyModule1460000000000.backfillConsentRecords (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:182:13)
+
+    console.info
+      [146] backfill habeas_data_consents: origen no disponible; 0 filas revisadas
+
+      at PrivacyModule1460000000000.backfillSubscriberOrigin (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:194:15)
+
+    console.info
+      [146] backfill arco_requests: origen no disponible; 0 filas revisadas
+
+      at PrivacyModule1460000000000.backfillSubscriberOrigin (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:194:15)
+
+    console.log
+      [170] O1 backfill candidate=1 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [170] O1 backfill candidate=2 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [170] O1 backfill candidate=3 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [170] O1 backfill candidate=4 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [172] privacy denuncia backfill inserted=0
+
+      at PrivacyDenunciaOperador1720000000172.up (../../../packages/database/src/migrations/tenant/172_privacy_denuncia_operador.ts:60:13)
+
+    console.log
+      [175] billing price backfill excluded_anonymized=0 updated=0
+
+      at BillingContractPriceBackfill1750000000175.up (../../../packages/database/src/migrations/tenant/175_billing_contract_price_backfill.ts:72:13)
+
+088 backfill document_number_hash: processed=0 updated=0 skipped=0
+108 backfill users.email_hmac: processed=0 updated=0 skipped=0
+108 backfill expediente.document_number_hmac: processed=0 updated=0 skipped=0
+108 backfill subscribers.*_hmac: processed=0 updated=0 skipped=0 failed=0
+[Nest] 29736  - 06/11/2026, 10:32:02 a. m.     LOG [SubscriberStatusTransitionService] Suscriptor 541ae6f1-7d17-4c73-a831-9fcf48a69e4d: ACTIVE → SUSPENDED [actor: 53012e19-764a-4f0b-bcd2-8b60c06c8636]
+[Nest] 29736  - 06/11/2026, 10:32:02 a. m.     LOG [SubscriberStatusTransitionService] Suscriptor ad111a3f-1ff2-4aa6-9a66-302bbbd59c8d: ACTIVE → CANCELLED [actor: 53012e19-764a-4f0b-bcd2-8b60c06c8636]
+PASS src/modules/crm/subscribers/subscriber-status-transition.postgres.integration.spec.ts
+  ● Console
+
+    console.log
+      [089] All 17 pagination indexes verified valid.
+
+      at PaginationOrderingIndexes0890000000000.up (../../../packages/database/src/migrations/tenant/089_pagination_ordering_indexes.ts:265:15)
+
+    console.log
+      [128] Backfill: 0 solicitud(es) CONVERTED_TO_PO con líneas vivas vuelven a APPROVED.
+
+      at HardenPurchaseRequestLineAwards1280000000000.backfillStrandedConvertedRequests (../../../packages/database/src/migrations/tenant/128_harden_purchase_request_line_awards.ts:263:13)
+
+    console.log
+      [129] Backfill serial↔lote: 0 activo(s) sin lote; 0 recuperable(s) desde el movimiento de recepción del kardex. El resto queda en NULL (sin movimiento de entrada con lote).
+
+      at AddSerializedAssetLot1290000000000.backfillLotFromReceiptMovements (../../../packages/database/src/migrations/tenant/129_add_serialized_asset_lot.ts:140:13)
+
+    console.log
+      [130] All 2 execution-orders indexes verified valid.
+
+      at ExecutionOrdersListOrdering1300000000000.up (../../../packages/database/src/migrations/tenant/130_execution_orders_list_ordering.ts:163:15)
+
+    console.log
+      [132] All 1 transition indexes verified valid.
+
+      at CreateExecutionOrderStatusTransitions1320000000000.up (../../../packages/database/src/migrations/tenant/132_create_execution_order_status_transitions.ts:170:15)
+
+    console.log
+      [144] Preflight contratos: RESIDENTIAL=0; estrato copiable=0; RESIDENTIAL sin estrato=0; NON_RESIDENTIAL por otra regla=0; total=0.
+
+      at VatServicePoint1440000000000.up (../../../packages/database/src/migrations/tenant/144_vat_service_point.ts:67:13)
+
+    console.log
+      [144] Preflight catálogo por tipo: sin ítems.
+
+      at VatServicePoint1440000000000.up (../../../packages/database/src/migrations/tenant/144_vat_service_point.ts:74:13)
+
+    console.log
+      [144] Ítems sin concepto fiscal (requieren clasificación del operador): 0.
+
+      at VatServicePoint1440000000000.up (../../../packages/database/src/migrations/tenant/144_vat_service_point.ts:159:13)
+
+    console.info
+      [146] backfill consent_records: origen=0 resueltos=0 no_resueltos=0 filas_destino=0
+
+      at PrivacyModule1460000000000.countBackfill (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:68:13)
+
+    console.info
+      [146] backfill consent_records: no_resueltos_revisados=0; las filas fuente se conservaron para reconciliación
+
+      at PrivacyModule1460000000000.backfillConsentRecords (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:182:13)
+
+    console.info
+      [146] backfill habeas_data_consents: origen no disponible; 0 filas revisadas
+
+      at PrivacyModule1460000000000.backfillSubscriberOrigin (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:194:15)
+
+    console.info
+      [146] backfill arco_requests: origen no disponible; 0 filas revisadas
+
+      at PrivacyModule1460000000000.backfillSubscriberOrigin (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:194:15)
+
+    console.log
+      [170] O1 backfill candidate=1 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [170] O1 backfill candidate=2 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [170] O1 backfill candidate=3 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [170] O1 backfill candidate=4 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [172] privacy denuncia backfill inserted=0
+
+      at PrivacyDenunciaOperador1720000000172.up (../../../packages/database/src/migrations/tenant/172_privacy_denuncia_operador.ts:60:13)
+
+    console.log
+      [175] billing price backfill excluded_anonymized=0 updated=0
+
+      at BillingContractPriceBackfill1750000000175.up (../../../packages/database/src/migrations/tenant/175_billing_contract_price_backfill.ts:72:13)
+
+    console.info
+      [B1c] Tenant migrations applied: 171/171.
+
+      at Object.<anonymous> (modules/crm/subscribers/subscriber-status-transition.postgres.integration.spec.ts:67:13)
+
+088 backfill document_number_hash: processed=0 updated=0 skipped=0
+108 backfill users.email_hmac: processed=0 updated=0 skipped=0
+108 backfill expediente.document_number_hmac: processed=0 updated=0 skipped=0
+108 backfill subscribers.*_hmac: processed=0 updated=0 skipped=0 failed=0
+[Nest] 29736  - 06/11/2026, 10:32:05 a. m.     LOG [SubscriberTaxProfileService] Perfil tributario confirmado [profile=d185dec5-f0ed-402c-94ff-72295d423e2e]
+PASS src/modules/crm/subscribers/tests/subscriber-tax-confirm.postgres.integration.spec.ts
+  ● Console
+
+    console.log
+      [089] All 17 pagination indexes verified valid.
+
+      at PaginationOrderingIndexes0890000000000.up (../../../packages/database/src/migrations/tenant/089_pagination_ordering_indexes.ts:265:15)
+
+    console.log
+      [128] Backfill: 0 solicitud(es) CONVERTED_TO_PO con líneas vivas vuelven a APPROVED.
+
+      at HardenPurchaseRequestLineAwards1280000000000.backfillStrandedConvertedRequests (../../../packages/database/src/migrations/tenant/128_harden_purchase_request_line_awards.ts:263:13)
+
+    console.log
+      [129] Backfill serial↔lote: 0 activo(s) sin lote; 0 recuperable(s) desde el movimiento de recepción del kardex. El resto queda en NULL (sin movimiento de entrada con lote).
+
+      at AddSerializedAssetLot1290000000000.backfillLotFromReceiptMovements (../../../packages/database/src/migrations/tenant/129_add_serialized_asset_lot.ts:140:13)
+
+    console.log
+      [130] All 2 execution-orders indexes verified valid.
+
+      at ExecutionOrdersListOrdering1300000000000.up (../../../packages/database/src/migrations/tenant/130_execution_orders_list_ordering.ts:163:15)
+
+    console.log
+      [132] All 1 transition indexes verified valid.
+
+      at CreateExecutionOrderStatusTransitions1320000000000.up (../../../packages/database/src/migrations/tenant/132_create_execution_order_status_transitions.ts:170:15)
+
+    console.log
+      [144] Preflight contratos: RESIDENTIAL=0; estrato copiable=0; RESIDENTIAL sin estrato=0; NON_RESIDENTIAL por otra regla=0; total=0.
+
+      at VatServicePoint1440000000000.up (../../../packages/database/src/migrations/tenant/144_vat_service_point.ts:67:13)
+
+    console.log
+      [144] Preflight catálogo por tipo: sin ítems.
+
+      at VatServicePoint1440000000000.up (../../../packages/database/src/migrations/tenant/144_vat_service_point.ts:74:13)
+
+    console.log
+      [144] Ítems sin concepto fiscal (requieren clasificación del operador): 0.
+
+      at VatServicePoint1440000000000.up (../../../packages/database/src/migrations/tenant/144_vat_service_point.ts:159:13)
+
+    console.info
+      [146] backfill consent_records: origen=0 resueltos=0 no_resueltos=0 filas_destino=0
+
+      at PrivacyModule1460000000000.countBackfill (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:68:13)
+
+    console.info
+      [146] backfill consent_records: no_resueltos_revisados=0; las filas fuente se conservaron para reconciliación
+
+      at PrivacyModule1460000000000.backfillConsentRecords (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:182:13)
+
+    console.info
+      [146] backfill habeas_data_consents: origen no disponible; 0 filas revisadas
+
+      at PrivacyModule1460000000000.backfillSubscriberOrigin (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:194:15)
+
+    console.info
+      [146] backfill arco_requests: origen no disponible; 0 filas revisadas
+
+      at PrivacyModule1460000000000.backfillSubscriberOrigin (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:194:15)
+
+    console.log
+      [170] O1 backfill candidate=1 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [170] O1 backfill candidate=2 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [170] O1 backfill candidate=3 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [170] O1 backfill candidate=4 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [172] privacy denuncia backfill inserted=0
+
+      at PrivacyDenunciaOperador1720000000172.up (../../../packages/database/src/migrations/tenant/172_privacy_denuncia_operador.ts:60:13)
+
+    console.log
+      [175] billing price backfill excluded_anonymized=0 updated=0
+
+      at BillingContractPriceBackfill1750000000175.up (../../../packages/database/src/migrations/tenant/175_billing_contract_price_backfill.ts:72:13)
+
+088 backfill document_number_hash: processed=0 updated=0 skipped=0
+108 backfill users.email_hmac: processed=0 updated=0 skipped=0
+108 backfill expediente.document_number_hmac: processed=0 updated=0 skipped=0
+108 backfill subscribers.*_hmac: processed=0 updated=0 skipped=0 failed=0
+PASS src/modules/inventory/tests/useful-life-alerts.parity.postgres.integration.spec.ts
+  ● Console
+
+    console.log
+      [089] All 17 pagination indexes verified valid.
+
+      at PaginationOrderingIndexes0890000000000.up (../../../packages/database/src/migrations/tenant/089_pagination_ordering_indexes.ts:265:15)
+
+    console.log
+      [128] Backfill: 0 solicitud(es) CONVERTED_TO_PO con líneas vivas vuelven a APPROVED.
+
+      at HardenPurchaseRequestLineAwards1280000000000.backfillStrandedConvertedRequests (../../../packages/database/src/migrations/tenant/128_harden_purchase_request_line_awards.ts:263:13)
+
+    console.log
+      [129] Backfill serial↔lote: 0 activo(s) sin lote; 0 recuperable(s) desde el movimiento de recepción del kardex. El resto queda en NULL (sin movimiento de entrada con lote).
+
+      at AddSerializedAssetLot1290000000000.backfillLotFromReceiptMovements (../../../packages/database/src/migrations/tenant/129_add_serialized_asset_lot.ts:140:13)
+
+    console.log
+      [130] All 2 execution-orders indexes verified valid.
+
+      at ExecutionOrdersListOrdering1300000000000.up (../../../packages/database/src/migrations/tenant/130_execution_orders_list_ordering.ts:163:15)
+
+    console.log
+      [132] All 1 transition indexes verified valid.
+
+      at CreateExecutionOrderStatusTransitions1320000000000.up (../../../packages/database/src/migrations/tenant/132_create_execution_order_status_transitions.ts:170:15)
+
+    console.log
+      [144] Preflight contratos: RESIDENTIAL=0; estrato copiable=0; RESIDENTIAL sin estrato=0; NON_RESIDENTIAL por otra regla=0; total=0.
+
+      at VatServicePoint1440000000000.up (../../../packages/database/src/migrations/tenant/144_vat_service_point.ts:67:13)
+
+    console.log
+      [144] Preflight catálogo por tipo: sin ítems.
+
+      at VatServicePoint1440000000000.up (../../../packages/database/src/migrations/tenant/144_vat_service_point.ts:74:13)
+
+    console.log
+      [144] Ítems sin concepto fiscal (requieren clasificación del operador): 0.
+
+      at VatServicePoint1440000000000.up (../../../packages/database/src/migrations/tenant/144_vat_service_point.ts:159:13)
+
+    console.info
+      [146] backfill consent_records: origen=0 resueltos=0 no_resueltos=0 filas_destino=0
+
+      at PrivacyModule1460000000000.countBackfill (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:68:13)
+
+    console.info
+      [146] backfill consent_records: no_resueltos_revisados=0; las filas fuente se conservaron para reconciliación
+
+      at PrivacyModule1460000000000.backfillConsentRecords (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:182:13)
+
+    console.info
+      [146] backfill habeas_data_consents: origen no disponible; 0 filas revisadas
+
+      at PrivacyModule1460000000000.backfillSubscriberOrigin (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:194:15)
+
+    console.info
+      [146] backfill arco_requests: origen no disponible; 0 filas revisadas
+
+      at PrivacyModule1460000000000.backfillSubscriberOrigin (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:194:15)
+
+    console.log
+      [170] O1 backfill candidate=1 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [170] O1 backfill candidate=2 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [170] O1 backfill candidate=3 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [170] O1 backfill candidate=4 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [172] privacy denuncia backfill inserted=0
+
+      at PrivacyDenunciaOperador1720000000172.up (../../../packages/database/src/migrations/tenant/172_privacy_denuncia_operador.ts:60:13)
+
+    console.log
+      [175] billing price backfill excluded_anonymized=0 updated=0
+
+      at BillingContractPriceBackfill1750000000175.up (../../../packages/database/src/migrations/tenant/175_billing_contract_price_backfill.ts:72:13)
+
+088 backfill document_number_hash: processed=0 updated=0 skipped=0
+108 backfill users.email_hmac: processed=0 updated=0 skipped=0
+108 backfill expediente.document_number_hmac: processed=0 updated=0 skipped=0
+108 backfill subscribers.*_hmac: processed=0 updated=0 skipped=0 failed=0
+PASS src/modules/crm/subscribers/subscriber-enum-parity.postgres.integration.spec.ts
+  ● Console
+
+    console.log
+      [089] All 17 pagination indexes verified valid.
+
+      at PaginationOrderingIndexes0890000000000.up (../../../packages/database/src/migrations/tenant/089_pagination_ordering_indexes.ts:265:15)
+
+    console.log
+      [128] Backfill: 0 solicitud(es) CONVERTED_TO_PO con líneas vivas vuelven a APPROVED.
+
+      at HardenPurchaseRequestLineAwards1280000000000.backfillStrandedConvertedRequests (../../../packages/database/src/migrations/tenant/128_harden_purchase_request_line_awards.ts:263:13)
+
+    console.log
+      [129] Backfill serial↔lote: 0 activo(s) sin lote; 0 recuperable(s) desde el movimiento de recepción del kardex. El resto queda en NULL (sin movimiento de entrada con lote).
+
+      at AddSerializedAssetLot1290000000000.backfillLotFromReceiptMovements (../../../packages/database/src/migrations/tenant/129_add_serialized_asset_lot.ts:140:13)
+
+    console.log
+      [130] All 2 execution-orders indexes verified valid.
+
+      at ExecutionOrdersListOrdering1300000000000.up (../../../packages/database/src/migrations/tenant/130_execution_orders_list_ordering.ts:163:15)
+
+    console.log
+      [132] All 1 transition indexes verified valid.
+
+      at CreateExecutionOrderStatusTransitions1320000000000.up (../../../packages/database/src/migrations/tenant/132_create_execution_order_status_transitions.ts:170:15)
+
+    console.log
+      [144] Preflight contratos: RESIDENTIAL=0; estrato copiable=0; RESIDENTIAL sin estrato=0; NON_RESIDENTIAL por otra regla=0; total=0.
+
+      at VatServicePoint1440000000000.up (../../../packages/database/src/migrations/tenant/144_vat_service_point.ts:67:13)
+
+    console.log
+      [144] Preflight catálogo por tipo: sin ítems.
+
+      at VatServicePoint1440000000000.up (../../../packages/database/src/migrations/tenant/144_vat_service_point.ts:74:13)
+
+    console.log
+      [144] Ítems sin concepto fiscal (requieren clasificación del operador): 0.
+
+      at VatServicePoint1440000000000.up (../../../packages/database/src/migrations/tenant/144_vat_service_point.ts:159:13)
+
+    console.info
+      [146] backfill consent_records: origen=0 resueltos=0 no_resueltos=0 filas_destino=0
+
+      at PrivacyModule1460000000000.countBackfill (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:68:13)
+
+    console.info
+      [146] backfill consent_records: no_resueltos_revisados=0; las filas fuente se conservaron para reconciliación
+
+      at PrivacyModule1460000000000.backfillConsentRecords (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:182:13)
+
+    console.info
+      [146] backfill habeas_data_consents: origen no disponible; 0 filas revisadas
+
+      at PrivacyModule1460000000000.backfillSubscriberOrigin (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:194:15)
+
+    console.info
+      [146] backfill arco_requests: origen no disponible; 0 filas revisadas
+
+      at PrivacyModule1460000000000.backfillSubscriberOrigin (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:194:15)
+
+    console.log
+      [170] O1 backfill candidate=1 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [170] O1 backfill candidate=2 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [170] O1 backfill candidate=3 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [170] O1 backfill candidate=4 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+    console.log
+      [172] privacy denuncia backfill inserted=0
+
+      at PrivacyDenunciaOperador1720000000172.up (../../../packages/database/src/migrations/tenant/172_privacy_denuncia_operador.ts:60:13)
+
+    console.log
+      [175] billing price backfill excluded_anonymized=0 updated=0
+
+      at BillingContractPriceBackfill1750000000175.up (../../../packages/database/src/migrations/tenant/175_billing_contract_price_backfill.ts:72:13)
+
+(node:29736) DeprecationWarning: Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0. Use async/await or an external async flow control mechanism instead.
+PASS src/modules/billing/billing-br6.postgres.integration.spec.ts
+PASS src/modules/billing/billing-g3-concurrency.postgres.integration.spec.ts
+[Nest] 29736  - 06/11/2026, 10:32:16 a. m.     LOG [BillingGenerationProcessor] Generación de facturación finalizada: {"generated":0,"failed":0,"notDue":0,"existing":1,"omittedImpersonation":0,"omittedTermination":0,"blocked":0,"withoutCycle":0,"unbilledAdditionalDocuments":0}
+[Nest] 29736  - 06/11/2026, 10:32:17 a. m.    WARN [BillingGenerationService] Documento generado con adicionales sin cobrar.
+PASS src/modules/billing/generation/billing-generation.postgres.integration.spec.ts
+PASS src/modules/billing/payments/billing-payments.postgres.integration.spec.ts
+PASS src/modules/network/service-provisioning.audit.postgres.integration.spec.ts
+PASS src/modules/network/tests/ipam.service.postgres.integration.spec.ts
+[Nest] 29736  - 06/11/2026, 10:32:21 a. m.    WARN [PiiAesGcmKeyPair] PII_ENCRYPTION_KEY no está definida; se usa MFA_ENCRYPTION_KEY como fallback no productivo.
+PASS src/modules/privacy/requests/requests.service.postgres.integration.spec.ts
+PASS src/modules/organization/organization-site-code.postgres.integration.spec.ts
+PASS src/modules/network/tests/network-catalog.d23.http.postgres.integration.spec.ts
+PASS src/modules/wfm/tests/subscriber-support.postgres.integration.spec.ts
+PASS src/modules/network/tests/network-catalog.service.postgres.integration.spec.ts
+  ● Console
+
+    console.error
+      TYPEORM_QUERY_ERROR operation=INSERT sqlstate=P0001
+
+       9 |
+      10 | const consoleSink: SafeTypeOrmLogSink = {
+    > 11 |   error: (message) => console.error(message),
+         |                               ^
+      12 |   warn: (message) => console.warn(message),
+      13 |   info: (message) => console.info(message),
+      14 | };
+
+      at Object.error (../../../packages/database/src/safe-typeorm.logger.ts:11:31)
+      at SafeTypeOrmLogger.logQueryError (../../../packages/database/src/safe-typeorm.logger.ts:35:15)
+      at PostgresQueryRunner.query (../../../node_modules/.pnpm/typeorm@0.3.31_ioredis@5.10.0_pg@8.20.0/src/driver/postgres/PostgresQueryRunner.ts:309:43)
+      at InsertQueryBuilder.execute (../../../node_modules/.pnpm/typeorm@0.3.31_ioredis@5.10.0_pg@8.20.0/src/query-builder/InsertQueryBuilder.ts:164:33)
+      at SubjectExecutor.executeInsertOperations (../../../node_modules/.pnpm/typeorm@0.3.31_ioredis@5.10.0_pg@8.20.0/src/persistence/SubjectExecutor.ts:435:42)
+      at SubjectExecutor.execute (../../../node_modules/.pnpm/typeorm@0.3.31_ioredis@5.10.0_pg@8.20.0/src/persistence/SubjectExecutor.ts:137:9)
+      at EntityPersistExecutor.execute (../../../node_modules/.pnpm/typeorm@0.3.31_ioredis@5.10.0_pg@8.20.0/src/persistence/EntityPersistExecutor.ts:182:21)
+      at AuditService.logWithin (modules/audit/audit.service.ts:74:5)
+      at modules/network/network-catalog.service.ts:409:9
+      at runInTenantSchema (../../../packages/database/src/data-source.ts:213:20)
+      at NetworkCatalogService.createRouter (modules/network/network-catalog.service.ts:393:14)
+      at Object.<anonymous> (modules/network/tests/network-catalog.service.postgres.integration.spec.ts:131:5)
+
+PASS src/modules/crm/subscribers/subscriber-birth-date.postgres.integration.spec.ts
+PASS src/cli/report-ticket-subscriber-links.postgres.integration.spec.ts
+PASS src/modules/tasks/tests/execution-orders.read-port.postgres.integration.spec.ts
+PASS src/modules/crm/subscribers/subscriber-360-quotes.postgres.integration.spec.ts
+PASS src/modules/crm/subscribers/crm-subscriber-read.postgres.integration.spec.ts
+PASS src/modules/privacy/purposes/privacy-purposes.postgres.integration.spec.ts
+PASS src/modules/privacy/alerts/privacy-due-alerts.processor.postgres.integration.spec.ts
+[Nest] 29736  - 06/11/2026, 10:32:27 a. m.    WARN [PiiAesGcmKeyPair] PII_ENCRYPTION_KEY no está definida; se usa MFA_ENCRYPTION_KEY como fallback no productivo.
+PASS src/modules/assurance/tests/tickets.subscriber-filter.postgres.integration.spec.ts
+PASS src/modules/crm/contracts/billing-contract-read.adapter.postgres.integration.spec.ts
+PASS src/modules/privacy/authorizations/privacy-authorization.adapter.postgres.integration.spec.ts
+PASS src/modules/audit/audit.service.transaction.postgres.integration.spec.ts
+  ● Console
+
+    console.error
+      TYPEORM_QUERY_ERROR operation=INSERT sqlstate=P0001
+
+       9 |
+      10 | const consoleSink: SafeTypeOrmLogSink = {
+    > 11 |   error: (message) => console.error(message),
+         |                               ^
+      12 |   warn: (message) => console.warn(message),
+      13 |   info: (message) => console.info(message),
+      14 | };
+
+      at Object.error (../../../packages/database/src/safe-typeorm.logger.ts:11:31)
+      at SafeTypeOrmLogger.logQueryError (../../../packages/database/src/safe-typeorm.logger.ts:35:15)
+      at PostgresQueryRunner.query (../../../node_modules/.pnpm/typeorm@0.3.31_ioredis@5.10.0_pg@8.20.0/src/driver/postgres/PostgresQueryRunner.ts:309:43)
+      at InsertQueryBuilder.execute (../../../node_modules/.pnpm/typeorm@0.3.31_ioredis@5.10.0_pg@8.20.0/src/query-builder/InsertQueryBuilder.ts:164:33)
+      at SubjectExecutor.executeInsertOperations (../../../node_modules/.pnpm/typeorm@0.3.31_ioredis@5.10.0_pg@8.20.0/src/persistence/SubjectExecutor.ts:435:42)
+      at SubjectExecutor.execute (../../../node_modules/.pnpm/typeorm@0.3.31_ioredis@5.10.0_pg@8.20.0/src/persistence/SubjectExecutor.ts:137:9)
+      at EntityPersistExecutor.execute (../../../node_modules/.pnpm/typeorm@0.3.31_ioredis@5.10.0_pg@8.20.0/src/persistence/EntityPersistExecutor.ts:182:21)
+      at AuditService.logWithin (modules/audit/audit.service.ts:74:5)
+      at CrmContractImpersonationAdapter.suspendForImpersonation (modules/crm/privacy-adapters/crm-contract-impersonation.adapter.ts:126:7)
+      at runInTenantSchema (../../../packages/database/src/data-source.ts:213:20)
+      at Object.<anonymous> (modules/audit/audit.service.transaction.postgres.integration.spec.ts:154:5)
+
+PASS src/modules/media/privacy/media-titular-erasure.api.postgres.integration.spec.ts
+PASS src/modules/inventory/tests/asset-loan-read-port.postgres.integration.spec.ts
+PASS src/cli/backfill-fiscal-document.postgres.integration.spec.ts
+PASS src/cli/backfill-placeholder-contacts.postgres.integration.spec.ts
+PASS src/cli/backfill-party-pii.postgres.integration.spec.ts
+PASS src/modules/crm/subscribers/subscriber-null-encryption-rotation.postgres.integration.spec.ts
+PASS src/modules/inventory/ports/installed-equipment-read.adapter.postgres.integration.spec.ts
+PASS src/cli/report-lifecycle-inconsistencies.postgres.integration.spec.ts
+
+Test Suites: 4 skipped, 68 passed, 68 of 72 total
+Tests:       23 skipped, 453 passed, 476 total
+Snapshots:   0 total
+Time:        186.509 s, estimated 205 s
+Ran all test suites.
+Force exiting Jest: Have you considered using `--detectOpenHandles` to detect async operations that kept running after all tests finished?

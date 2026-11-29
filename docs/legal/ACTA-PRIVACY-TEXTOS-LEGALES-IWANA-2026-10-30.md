@@ -3,6 +3,8 @@
 > **Fuente para publicar:** los bloques «TEXTO PUBLICABLE» del [anexo v1.1](../specs/2026-10-29-privacy-textos-legales-anexo-iwana-v1.md). El texto que aparece abajo en §III perdió los saltos de línea al pegarse y no se publica tal cual. AI-EM-ARCH verificó que el contenido coincide con el anexo: el Aviso es idéntico y la Autorización solo cambia en el ajuste de la cláusula 1.
 >
 > **Citas normativas** (Decreto 1074 de 2015, art. 2.2.2.25.3.2 y 2.2.2.25.5.2; franjas horarias de la Ley 2300): requieren verificación con fuente oficial. No se comprobaron.
+>
+> **Autoría confirmada (CTO, 2026-11-29).** El abogado confirma que emitió y firmó este dictamen. El original firmado se custodia fuera del repositorio; esta copia sigue sin datos personales.
 
 ## **ACTA DE REVISIÓN Y APROBACIÓN JURÍDICA DE TEXTOS LEGALES (HABEAS DATA)**  
 - **Empresa / Responsable:** IWANA S.A.S. (NIT 901.870.583-2)   

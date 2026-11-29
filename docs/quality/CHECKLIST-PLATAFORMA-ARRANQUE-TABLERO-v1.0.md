@@ -1,7 +1,7 @@
 # TABLERO — Plataforma · Experiencia de arranque e instalación
 
 **Versión:** 1.0
-**Estado:** Vigente — **sin ejecución desde la apertura (2026-08-09); no autoriza merge ni producción**. Pendiente del CTO: pausar el frente hasta la beta mínima (ADR-095) o darlo por Deprecado (auditoría de docs/, 2026-11-29)
+**Estado:** Vigente — **en pausa hasta la beta mínima** (decisión del CTO, 2026-11-29); sin ejecución desde la apertura (2026-08-09); no autoriza merge ni producción. Se reanuda al abrir la beta (ADR-095), con F4b incluida
 **Fecha de apertura:** 2026-08-09
 **Mantenedor del tablero:** AI-EM-ARCH
 **HLD:** [HLD-PLATAFORMA-ARRANQUE-EXPERIENCIA-v1.0.md](../hlds/HLD-PLATAFORMA-ARRANQUE-EXPERIENCIA-v1.0.md)
@@ -128,3 +128,4 @@ Se repiten aquí porque son las que más probablemente se erosionen bajo presió
 | 2026-08-09 | CTO + AI-EM-ARCH | **G1 CUMPLIDO — ADR-079 Aprobado** con la Decisión 4 de ejecución diferida al disparador de ADR-070 (superado). Motivo: `docker-compose.e2e.yml` no incluye proxy ni aplicaciones, y los marcadores de dominio deben conservarse intactos, así que tres criterios de la fase no son observables hoy. **F4 se parte en F4a (abierta) y F4b (cerrada).** Retirados los artefactos F4 unificados, recuperables desde `89c44ad4`. Retirado el marcador `(propuesto)` de las citas a ADR-079 en todo el corpus. Fechas corregidas a 2026-08-09. **F0 queda desbloqueada** |
 | 2026-08-09 | AI-EM-ARCH | **DES-01 resuelto.** Detectado que el latido del worker ya estaba encargado a `PROMPT-SR-FULL-WORKER-HEARTBEAT-v1.0.md`: F2 pasa de definirlo a consumirlo, y se cierra la elección de medio a favor de la caché. Corregidos HLD §5 y §7.2, ADR-079 §Consecuencias, prompt y checklist de F2, y deuda D-02 |
 | 2026-11-29 | Auditoría de `docs/` | Revisión de estado: ninguna fase tiene casillas marcadas, informe ni commit de cierre. Estados de F0–F6 y del tablero pasan a `Vigente — sin ejecución`. F5 deja de estar bloqueada: B-01 resuelto por ADR-116 (2026-11-24). Contexto vigente: ADR-070 (superado) lo sucede ADR-078 (2026-09-12) y ADR-095 difiere producción hasta la beta mínima; reabrir F4b (DIF-01) sigue siendo decisión del CTO. Pendiente del CTO: pausar el frente hasta la beta o darlo por Deprecado |
+| 2026-11-29 | CTO | **Frente en pausa hasta la beta mínima.** No se deprecia: el diseño aprobado (ADR-079 y su HLD) lo necesita la beta. F4b sigue diferida (DIF-01) hasta que exista el entorno de producción de ADR-095. Al abrir la beta se reanuda desde F0 |

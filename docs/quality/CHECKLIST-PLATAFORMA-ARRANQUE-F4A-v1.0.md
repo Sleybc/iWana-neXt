@@ -1,7 +1,7 @@
 # CHECKLIST — Plataforma · Experiencia de arranque · F4a cableado del proxy en desarrollo
 
 **Fecha de apertura:** 2026-08-09
-**Estado:** Vigente — sin ejecución: 0 casillas marcadas, sin informe ni commit de cierre desde la apertura (auditoría de docs/, 2026-11-29). Bloqueado por F3 (artefactos de la pantalla)
+**Estado:** Vigente — **en pausa hasta la beta mínima** (decisión del CTO, 2026-11-29; ver [ADR-095](../adrs/ADR-095-Topologia-Productiva-Dominio-TLS-Hosting.md)). Sin ejecución: 0 casillas marcadas, sin informe ni commit de cierre desde la apertura (auditoría de docs/, 2026-11-29). Bloqueado por F3 (artefactos de la pantalla)
 **Prompt:** [PROMPT-PLATAFORMA-ARRANQUE-F4A-v1.0.md](../prompts/PROMPT-PLATAFORMA-ARRANQUE-F4A-v1.0.md)
 **Informe:** `docs/informes/INFORME-PLATAFORMA-ARRANQUE-F4A-v1.0.md`
 **Responsable:** AI-PLAT-OPS

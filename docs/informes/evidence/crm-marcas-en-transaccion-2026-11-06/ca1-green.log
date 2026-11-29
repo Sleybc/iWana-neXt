@@ -1,0 +1,116 @@
+
+[089-integration] PostgreSQL alcanzable en 127.0.0.1:55432/test. La suite de integración se ejecutará.
+
+  console.log
+    [089] All 17 pagination indexes verified valid.
+
+      at PaginationOrderingIndexes0890000000000.up (../../../packages/database/src/migrations/tenant/089_pagination_ordering_indexes.ts:265:15)
+
+  console.log
+    [128] Backfill: 0 solicitud(es) CONVERTED_TO_PO con líneas vivas vuelven a APPROVED.
+
+      at HardenPurchaseRequestLineAwards1280000000000.backfillStrandedConvertedRequests (../../../packages/database/src/migrations/tenant/128_harden_purchase_request_line_awards.ts:263:13)
+
+  console.log
+    [129] Backfill serial↔lote: 0 activo(s) sin lote; 0 recuperable(s) desde el movimiento de recepción del kardex. El resto queda en NULL (sin movimiento de entrada con lote).
+
+      at AddSerializedAssetLot1290000000000.backfillLotFromReceiptMovements (../../../packages/database/src/migrations/tenant/129_add_serialized_asset_lot.ts:140:13)
+
+  console.log
+    [130] All 2 execution-orders indexes verified valid.
+
+      at ExecutionOrdersListOrdering1300000000000.up (../../../packages/database/src/migrations/tenant/130_execution_orders_list_ordering.ts:163:15)
+
+  console.log
+    [132] All 1 transition indexes verified valid.
+
+      at CreateExecutionOrderStatusTransitions1320000000000.up (../../../packages/database/src/migrations/tenant/132_create_execution_order_status_transitions.ts:170:15)
+
+  console.log
+    [144] Preflight contratos: RESIDENTIAL=0; estrato copiable=0; RESIDENTIAL sin estrato=0; NON_RESIDENTIAL por otra regla=0; total=0.
+
+      at VatServicePoint1440000000000.up (../../../packages/database/src/migrations/tenant/144_vat_service_point.ts:67:13)
+
+  console.log
+    [144] Preflight catálogo por tipo: sin ítems.
+
+      at VatServicePoint1440000000000.up (../../../packages/database/src/migrations/tenant/144_vat_service_point.ts:74:13)
+
+  console.log
+    [144] Ítems sin concepto fiscal (requieren clasificación del operador): 0.
+
+      at VatServicePoint1440000000000.up (../../../packages/database/src/migrations/tenant/144_vat_service_point.ts:159:13)
+
+  console.info
+    [146] backfill consent_records: origen=0 resueltos=0 no_resueltos=0 filas_destino=0
+
+      at PrivacyModule1460000000000.countBackfill (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:68:13)
+
+  console.info
+    [146] backfill consent_records: no_resueltos_revisados=0; las filas fuente se conservaron para reconciliación
+
+      at PrivacyModule1460000000000.backfillConsentRecords (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:182:13)
+
+  console.info
+    [146] backfill habeas_data_consents: origen no disponible; 0 filas revisadas
+
+      at PrivacyModule1460000000000.backfillSubscriberOrigin (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:194:15)
+
+  console.info
+    [146] backfill arco_requests: origen no disponible; 0 filas revisadas
+
+      at PrivacyModule1460000000000.backfillSubscriberOrigin (../../../packages/database/src/migrations/tenant/146_privacy_module.ts:194:15)
+
+  console.log
+    [170] O1 backfill candidate=1 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+  console.log
+    [170] O1 backfill candidate=2 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+  console.log
+    [170] O1 backfill candidate=3 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+  console.log
+    [170] O1 backfill candidate=4 count=0
+
+      at ContractRetentionClock1700000000170.up (../../../packages/database/src/migrations/tenant/170_contract_retention_clock.ts:36:15)
+
+  console.log
+    [172] privacy denuncia backfill inserted=0
+
+      at PrivacyDenunciaOperador1720000000172.up (../../../packages/database/src/migrations/tenant/172_privacy_denuncia_operador.ts:60:13)
+
+  console.log
+    [175] billing price backfill excluded_anonymized=0 updated=0
+
+      at BillingContractPriceBackfill1750000000175.up (../../../packages/database/src/migrations/tenant/175_billing_contract_price_backfill.ts:72:13)
+
+[Nest] 31040  - 06/11/2026, 9:57:07 a. m.    WARN [PiiAesGcmKeyPair] PII_ENCRYPTION_KEY no está definida; se usa MFA_ENCRYPTION_KEY como fallback no productivo.
+[Nest] 31040  - 06/11/2026, 9:57:07 a. m.    WARN [SubscribersService] No se pudo descifrar documentNumber para suscriptor 3f9300c4-8407-4587-9458-4afbde31bac7
+[Nest] 31040  - 06/11/2026, 9:57:07 a. m.    WARN [SubscribersService] No se pudo descifrar email para suscriptor 3f9300c4-8407-4587-9458-4afbde31bac7
+[Nest] 31040  - 06/11/2026, 9:57:07 a. m.    WARN [SubscribersService] No se pudo descifrar phone para suscriptor 3f9300c4-8407-4587-9458-4afbde31bac7
+088 backfill document_number_hash: processed=0 updated=0 skipped=0
+108 backfill users.email_hmac: processed=0 updated=0 skipped=0
+108 backfill expediente.document_number_hmac: processed=0 updated=0 skipped=0
+108 backfill subscribers.*_hmac: processed=0 updated=0 skipped=0 failed=0
+PASS src/modules/crm/contracts/tests/crm-privacy-marks-in-transaction.postgres.integration.spec.ts (7.499 s)
+  CRM · marcas de privacidad dentro de la transacción (PostgreSQL real)
+    CA-1 · pool de una sola conexión
+      √ CA-1 · la agenda de corte responde sin pedir otra conexión (24 ms)
+      √ CA-1 · el listado de contratos responde sin pedir otra conexión (11 ms)
+      √ CA-1 · el detalle de contrato responde sin pedir otra conexión (10 ms)
+      √ CA-1 · la ficha 360° responde sin pedir otra conexión (23 ms)
+      √ CA-1 · el alta de contrato responde sin pedir otra conexión (30 ms)
+      √ CA-1 · la actualización de contrato responde sin pedir otra conexión (17 ms)
+
+Test Suites: 1 passed, 1 total
+Tests:       6 passed, 6 total
+Snapshots:   0 total
+Time:        7.536 s, estimated 8 s
+Ran all test suites within paths "src/modules/crm/contracts/tests/crm-privacy-marks-in-transaction.postgres.integration.spec.ts".

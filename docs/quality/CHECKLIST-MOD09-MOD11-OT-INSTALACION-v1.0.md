@@ -1,7 +1,7 @@
 # Checklist de calidad — OT de instalacion MOD09–MOD11
 
 **Version:** 1.0  
-**Estado:** NO-GO  
+**Estado:** Aprobado (2026-11-29) — G6 y G6.5 GO, como dice el veredicto de §7; G7 de producción diferido hasta la beta mínima (CTO, 2026-10-16). Cierre del gate en [INFORME-MOD11-GATE-CIERRE-RESULTADO-v1.0](../informes/INFORME-MOD11-GATE-CIERRE-RESULTADO-v1.0.md) (`509237fb`, CI verde)  
 **Fecha:** 2026-07-31  
 **Última actualización:** 2026-08-01 — remediación de los seis P0 verificada por rol distinto; re-registro de G6/G7 pendiente de AI-EM-ARCH.  
 **Owner:** AI-SR-QA  

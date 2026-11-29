@@ -3,7 +3,11 @@
 ## iWana neXt Platform — ISP/OSS/BSS Colombia
 
 **Version:** 2.2
-**Estado:** En revisión
+**Estado:** Aprobado as-built (2026-11-29, CTO). El código construido es la referencia; divergencias conocidas:
+- **SVG retirado por seguridad.** `logo` y `seal` no aceptan SVG (`apps/api/src/modules/media/media.service.ts`: png, webp, jpeg). RF-03 y CA-08 quedan enmendados: todo SVG se rechaza con 400, sin sanitización.
+- `favicon` acepta png e ico, no webp.
+- **Deuda:** el reset no hace borrado lógico del `media_assets` de origen `upload` (RF-07); solo deja en null los `*AssetId`.
+- `usage` es el enum `logo|seal|favicon|login_background` y la clave del objeto es `<schema>/<usage>/<id>.<ext>`; existe además `POST /platform/branding/reset`, no listado en RF-02.
 **Fecha:** 2026-05-02
 **Modo activo:** Architect
 **Autor:** AI-EM-ARCH

@@ -4,7 +4,7 @@
 
 **Versión:** 1.0
 **Fecha:** 2026-03-16
-**Estado:** En revisión
+**Estado:** Aprobado as-built (2026-11-29, CTO), con la fe de erratas de §4.2 y §5
 **Modo activo:** Architect
 **Autor:** AI-EM-ARCH (Lead Software Architect Senior)
 **PRD de referencia:** docs/prds/PRD-MOD02-FRONTEND-v1.0.md
@@ -167,7 +167,7 @@ sequenceDiagram
 | /auth/change-password | Existe | Reutilizable como patrón visual y funcional |
 | /auth/forgot-password | Existe | Requiere validar si aplica al dominio de plataforma o tenant |
 | /auth/mfa/verify | Existe | Orientado a MFA de plataforma |
-| /auth/mfa/setup | No existe | Gap actual; no se asume en el scope ejecutable de MOD02 sin decisión adicional |
+| /auth/mfa/setup | MfaSetup (existe) | Fe de erratas 2026-11-29: la ruta ya existe en `apps/web/src/app/auth/mfa/setup/page.tsx` |
 
 ### 4.3 Decisión de composición
 
@@ -178,6 +178,8 @@ sequenceDiagram
 ---
 
 ## 5. Seguridad, Tenancy y Persistencia Local
+
+> **Fe de erratas (2026-11-29).** §5.1 y §5.2 describen tokens en `localStorage` (`iwana.portal.access-token`, `iwana.portal.mfa-setup-token`). No es así ni debe serlo: por [ADR-081](../adrs/ADR-081-Modelo-de-Sesion-Cookie-HttpOnly.md) la sesión viaja en cookies `httpOnly` y los tokens de alcance limitado (`mfa-setup` y `password-change` de [ADR-117](../adrs/ADR-117-Ingreso-con-Contrasena-Temporal-en-el-Portal.md)) viven solo en memoria (`apps/portal/src/lib/api-client.ts`). En el navegador solo se guarda `iwana.portal.tenant-slug`. Lo vigente es ADR-081.
 
 ### 5.1 Controles obligatorios
 

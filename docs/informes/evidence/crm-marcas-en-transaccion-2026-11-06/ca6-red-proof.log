@@ -1,0 +1,36 @@
+undefined
+C:\appiw\apps\api:
+ ERR_PNPM_RECURSIVE_EXEC_FIRST_FAIL  Command failed with exit code 1: jest --runTestsByPath src/modules/crm/tests/crm-privacy-marks-tx.arch.spec.ts
+FAIL src/modules/crm/tests/crm-privacy-marks-tx.arch.spec.ts
+  CRM · lecturas de Privacy dentro de la transacción (CA-6)
+    × toda lectura de marcas o autorizaciones dentro de runInTenantSchema lleva el manager (32 ms)
+    √ la proyección de lectura pasa su manager a activeMarks (listado, detalle y ficha 360°) (2 ms)
+    √ la ficha 360° proyecta contratos con el manager de su transacción (15 ms)
+
+  ● CRM · lecturas de Privacy dentro de la transacción (CA-6) › toda lectura de marcas o autorizaciones dentro de runInTenantSchema lleva el manager
+
+    expect(received).toEqual(expected) // deep equality
+
+    - Expected  - 1
+    + Received  + 3
+
+    - Array []
+    + Array [
+    +   "C:/appiw/apps/api/src/modules/crm/contracts/contracts.service.ts:607 · activeMarks sin manager",
+    + ]
+
+      104 |     });
+      105 |
+    > 106 |     expect(violations).toEqual([]);
+          |                        ^
+      107 |     // Sin este mínimo el caso pasaría por vacuidad si el AST dejara de encontrar nada.
+      108 |     expect(checked.get('activeMarks') ?? 0).toBeGreaterThanOrEqual(1);
+      109 |     expect(checked.get('assertSubscriberNotBlocked') ?? 0).toBeGreaterThanOrEqual(10);
+
+      at Object.<anonymous> (modules/crm/tests/crm-privacy-marks-tx.arch.spec.ts:106:24)
+
+Test Suites: 1 failed, 1 total
+Tests:       1 failed, 2 passed, 3 total
+Snapshots:   0 total
+Time:        3.581 s
+Ran all test suites within paths "src/modules/crm/tests/crm-privacy-marks-tx.arch.spec.ts".
