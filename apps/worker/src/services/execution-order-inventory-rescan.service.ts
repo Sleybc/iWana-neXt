@@ -118,11 +118,13 @@ export class ExecutionOrderInventoryRescanService {
       await client.query('BEGIN');
       await client.query(`SET LOCAL search_path TO "${tenant.schema_name}"`);
 
+      // La re-emisión conserva la `aggregateVersion` de la solicitud original
+      // (primer evento del outbox con ese id); `orders.version` solo si ya no está.
       const pending = await client.query<PendingUsageRow>(
         `SELECT usage.id,
                 usage.tenant_id,
                 usage.execution_order_id,
-                orders.version AS aggregate_version,
+                COALESCE(original.aggregate_version, orders.version) AS aggregate_version,
                 usage.inventory_request_id,
                 usage.item_id,
                 usage.quantity,
@@ -137,6 +139,16 @@ export class ExecutionOrderInventoryRescanService {
            JOIN execution_orders AS orders
              ON orders.id = usage.execution_order_id
             AND orders.tenant_id = usage.tenant_id
+           LEFT JOIN LATERAL (
+             SELECT outbox.aggregate_version
+               FROM execution_order_outbox_events AS outbox
+              WHERE outbox.tenant_id = usage.tenant_id
+                AND outbox.aggregate_id = usage.execution_order_id
+                AND outbox.event_type = 'InventoryConsumptionRequestedV2'
+                AND outbox.payload->>'inventoryRequestId' = usage.inventory_request_id::text
+              ORDER BY outbox.created_at, outbox.id
+              LIMIT 1
+           ) AS original ON TRUE
           WHERE usage.tenant_id = $1
             AND usage.movement_status = 'PENDING'
             AND COALESCE(usage.last_requested_at, usage.created_at)
@@ -248,7 +260,7 @@ export class ExecutionOrderInventoryRescanService {
         `SELECT reversal.id,
                 reversal.tenant_id,
                 reversal.execution_order_id,
-                orders.version AS aggregate_version,
+                COALESCE(original.aggregate_version, orders.version) AS aggregate_version,
                 reversal.reversal_request_id,
                 usage.inventory_request_id,
                 usage.stock_movement_id,
@@ -262,6 +274,16 @@ export class ExecutionOrderInventoryRescanService {
            JOIN execution_order_item_usage AS usage
              ON usage.id = reversal.item_usage_id
             AND usage.tenant_id = reversal.tenant_id
+           LEFT JOIN LATERAL (
+             SELECT outbox.aggregate_version
+               FROM execution_order_outbox_events AS outbox
+              WHERE outbox.tenant_id = reversal.tenant_id
+                AND outbox.aggregate_id = reversal.execution_order_id
+                AND outbox.event_type = 'InventoryConsumptionReversalRequestedV1'
+                AND outbox.payload->>'reversalRequestId' = reversal.reversal_request_id::text
+              ORDER BY outbox.created_at, outbox.id
+              LIMIT 1
+           ) AS original ON TRUE
           WHERE reversal.tenant_id = $1
             AND reversal.status = 'PENDING'
             AND reversal.last_requested_at <= NOW() - ($2::int * INTERVAL '1 minute')

@@ -1237,6 +1237,44 @@ describe('ExecutionOrderEventsProcessor', () => {
       expect(update?.[0]).toContain("SET movement_status = 'CONFIRMED'");
     });
 
+    it('registra el evento de inventario en su propio consumidor para no subir la marca de agua de estado', async () => {
+      poolClient.query
+        .mockResolvedValueOnce({ rows: [{ schema_name: 'tenant_test001' }] } as never)
+        .mockResolvedValueOnce(undefined)
+        .mockResolvedValueOnce(undefined)
+        .mockResolvedValueOnce({ rows: [] })
+        .mockResolvedValueOnce({ rows: [{ id: 'inbox-1' }], rowCount: 1 })
+        .mockResolvedValueOnce({ rowCount: 1 })
+        .mockResolvedValueOnce({ rowCount: 1 })
+        .mockResolvedValueOnce(undefined);
+
+      await processor.process({
+        data: {
+          tenantId: 't0000000-0000-4000-8000-000000000001',
+          envelope: makeEnvelope({
+            aggregateVersion: 4,
+            eventType: 'InventoryMovementConfirmedV1',
+            payload: {
+              executionOrderId: 'a0000000-0000-4000-8000-000000000001',
+              inventoryRequestId: 'i0000000-0000-4000-8000-000000000001',
+              stockMovementId: 'm0000000-0000-4000-8000-000000000001',
+            } as never,
+          }),
+        },
+      } as Job<{ tenantId: string; envelope: OperationalEventEnvelopeV1 }>);
+
+      const calls = poolClient.query.mock.calls as [string, unknown[]?][];
+      const consumerOf = (fragment: string) =>
+        calls.find(([sql]) => String(sql).includes(fragment))?.[1]?.[1];
+      expect(consumerOf('SELECT aggregate_version FROM execution_order_inbox_events')).toBe(
+        'mod11-operation-projection',
+      );
+      expect(consumerOf('INSERT INTO execution_order_inbox_events')).toBe(
+        'mod11-inventory-projection',
+      );
+      expect(consumerOf('SET processed_at = NOW()')).toBe('mod11-inventory-projection');
+    });
+
     it('no sobrescribe un rechazo con una confirmación contradictoria', async () => {
       poolClient.query
         .mockResolvedValueOnce({ rows: [{ schema_name: 'tenant_test001' }] } as never)

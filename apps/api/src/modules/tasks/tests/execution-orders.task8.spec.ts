@@ -309,12 +309,19 @@ describe('Task 8.1 — Inventory consumption request', () => {
       status: ExecutionOrderStatus.COMPLETED,
       version: 3,
     };
+    const orderUpdate = {
+      update: jest.fn().mockReturnThis(),
+      set: jest.fn().mockReturnThis(),
+      where: jest.fn().mockReturnThis(),
+      execute: jest.fn().mockResolvedValue({ affected: 1 }),
+    };
     const manager = {
       findOne: jest.fn().mockResolvedValue(order),
       createQueryBuilder: jest
         .fn()
         .mockReturnValueOnce(usageQuery)
-        .mockReturnValueOnce(activeReversalQuery),
+        .mockReturnValueOnce(activeReversalQuery)
+        .mockReturnValueOnce(orderUpdate),
       create: jest.fn((_entity, payload) => payload),
       save: jest.fn().mockImplementation(async (_entity, payload) => ({
         ...payload,
@@ -364,6 +371,7 @@ describe('Task 8.1 — Inventory consumption request', () => {
       id: '70000000-0000-4000-8000-000000000201',
       status: 'PENDING',
       requestedAt: requestedAt.toISOString(),
+      version: 4,
     });
     expect(manager.create).toHaveBeenCalledWith(
       expect.anything(),
@@ -391,6 +399,169 @@ describe('Task 8.1 — Inventory consumption request', () => {
         correlationId: '90000000-0000-4000-8000-000000000201',
       }),
     );
+  });
+
+  it('la reversa sube la versión de la OT y emite el evento con la versión nueva', async () => {
+    const orderId = '10000000-0000-4000-8000-000000000202';
+    const usageId = '20000000-0000-4000-8000-000000000202';
+    const order = {
+      id: orderId,
+      tenantId: 'tenant-001',
+      organizationSiteId: '60000000-0000-4000-8000-000000000202',
+      status: ExecutionOrderStatus.COMPLETED,
+      version: 7,
+      updatedByUserId: null,
+    };
+    const orderUpdate = {
+      update: jest.fn().mockReturnThis(),
+      set: jest.fn().mockReturnThis(),
+      where: jest.fn().mockReturnThis(),
+      execute: jest.fn().mockResolvedValue({ affected: 1 }),
+    };
+    const manager = {
+      findOne: jest.fn().mockResolvedValue(order),
+      createQueryBuilder: jest
+        .fn()
+        .mockReturnValueOnce({
+          setLock: jest.fn().mockReturnThis(),
+          where: jest.fn().mockReturnThis(),
+          andWhere: jest.fn().mockReturnThis(),
+          getOne: jest.fn().mockResolvedValue({
+            id: usageId,
+            movementStatus: 'CONFIRMED',
+            stockMovementId: '30000000-0000-4000-8000-000000000202',
+            inventoryRequestId: '40000000-0000-4000-8000-000000000202',
+            technicianCustodyId: '50000000-0000-4000-8000-000000000202',
+          }),
+        })
+        .mockReturnValueOnce({
+          where: jest.fn().mockReturnThis(),
+          andWhere: jest.fn().mockReturnThis(),
+          getOne: jest.fn().mockResolvedValue(null),
+        })
+        .mockReturnValueOnce(orderUpdate),
+      create: jest.fn((_entity, payload) => payload),
+      save: jest.fn().mockImplementation(async (_entity, payload) => ({
+        ...payload,
+        id: '70000000-0000-4000-8000-000000000202',
+      })),
+    };
+    service = new ExecutionOrdersService(
+      {} as DataSource,
+      undefined,
+      undefined,
+      undefined,
+      reliabilityService,
+      undefined,
+      undefined,
+      undefined,
+      { canSuperviseExecutionOrder: jest.fn().mockResolvedValue(true) } as never,
+    );
+    mockRunInTenantSchema.mockImplementation(async (_ds, _schema, fn) => fn({ manager } as never));
+    jest.spyOn(reliabilityService, 'beginIdempotent').mockResolvedValue({
+      intentId: '80000000-0000-4000-8000-000000000202',
+      replay: false,
+      resourceRef: null,
+      evidenceUploadIntentId: null,
+      resultStatus: 'PENDING',
+      resourceVersion: null,
+    });
+    const completeIdempotency = jest
+      .spyOn(reliabilityService, 'completeIdempotency')
+      .mockResolvedValue();
+    jest.spyOn(reliabilityService, 'appendAuditIntent').mockResolvedValue();
+    const appendOutbox = jest
+      .spyOn(reliabilityService, 'appendOutbox')
+      .mockResolvedValue(undefined);
+
+    const result = await service.reverseItemUsage(
+      orderId,
+      usageId,
+      { reason: 'Corrección operativa por registro duplicado.' },
+      { ...techActor('support-202'), role: UserRole.SUPPORT },
+      {
+        ifMatch: '7',
+        idempotencyKey: 'item-reversal-request-202',
+        correlationId: '90000000-0000-4000-8000-000000000202',
+      },
+    );
+
+    // UPDATE optimista: escribe 8 solo si la fila sigue en 7.
+    expect(orderUpdate.set).toHaveBeenCalledWith(expect.objectContaining({ version: 8 }));
+    expect(orderUpdate.where).toHaveBeenCalledWith(
+      expect.stringContaining('version = :expectedVersion'),
+      expect.objectContaining({ id: orderId, expectedVersion: 7 }),
+    );
+    expect(appendOutbox).toHaveBeenCalledWith(
+      manager,
+      expect.objectContaining({
+        eventType: 'InventoryConsumptionReversalRequestedV1',
+        aggregateVersion: 8,
+      }),
+    );
+    expect(completeIdempotency).toHaveBeenCalledWith(
+      manager,
+      '80000000-0000-4000-8000-000000000202',
+      expect.objectContaining({ resourceVersion: 8 }),
+    );
+    expect(result.version).toBe(8);
+  });
+
+  it('el replay de la reversa devuelve la versión registrada sin volver a subirla', async () => {
+    const order = {
+      id: 'eo-203',
+      tenantId: 'tenant-001',
+      organizationSiteId: '60000000-0000-4000-8000-000000000203',
+      version: 9,
+    };
+    const manager = {
+      findOne: jest
+        .fn()
+        .mockResolvedValueOnce(order)
+        .mockResolvedValueOnce({
+          id: 'reversal-203',
+          status: 'PENDING',
+          requestedAt: new Date('2026-10-10T12:00:00.000Z'),
+        }),
+      createQueryBuilder: jest.fn(),
+    };
+    service = new ExecutionOrdersService(
+      {} as DataSource,
+      undefined,
+      undefined,
+      undefined,
+      reliabilityService,
+      undefined,
+      undefined,
+      undefined,
+      { canSuperviseExecutionOrder: jest.fn().mockResolvedValue(true) } as never,
+    );
+    mockRunInTenantSchema.mockImplementation(async (_ds, _schema, fn) => fn({ manager } as never));
+    jest.spyOn(reliabilityService, 'beginIdempotent').mockResolvedValue({
+      intentId: '80000000-0000-4000-8000-000000000203',
+      replay: true,
+      resourceRef: 'reversal-203',
+      evidenceUploadIntentId: null,
+      resultStatus: 'COMPLETED',
+      resourceVersion: 8,
+    });
+    const appendOutbox = jest.spyOn(reliabilityService, 'appendOutbox');
+
+    const result = await service.reverseItemUsage(
+      'eo-203',
+      'usage-203',
+      { reason: 'Corrección operativa por registro duplicado.' },
+      { ...techActor('support-203'), role: UserRole.SUPPORT },
+      {
+        ifMatch: '7',
+        idempotencyKey: 'item-reversal-request-203',
+        correlationId: '90000000-0000-4000-8000-000000000203',
+      },
+    );
+
+    expect(result).toMatchObject({ id: 'reversal-203', version: 8 });
+    expect(manager.createQueryBuilder).not.toHaveBeenCalled();
+    expect(appendOutbox).not.toHaveBeenCalled();
   });
 
   it.each(['  ', 'Corrección por CC 1234567890'])(

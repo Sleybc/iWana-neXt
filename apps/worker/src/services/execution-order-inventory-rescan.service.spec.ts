@@ -87,6 +87,101 @@ describe('ExecutionOrderInventoryRescanService', () => {
     ).toBe(1);
   });
 
+  it('reemite consumo y reverso con la aggregateVersion de su evento original, no la actual de la OT', async () => {
+    const lookupClient = { query: jest.fn(), release: jest.fn() };
+    const tenantClient = { query: jest.fn(), release: jest.fn() };
+    const service = new ExecutionOrderInventoryRescanService(mockConfig());
+    (service as unknown as { pool: { connect: jest.Mock } }).pool = {
+      connect: jest.fn().mockResolvedValueOnce(lookupClient).mockResolvedValueOnce(tenantClient),
+    } as never;
+    lookupClient.query.mockResolvedValueOnce({
+      rows: [{ id: TENANT_ID, schema_name: 'tenant_test001' }],
+    });
+    tenantClient.query
+      .mockResolvedValueOnce(undefined) // BEGIN
+      .mockResolvedValueOnce(undefined) // SET LOCAL search_path
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            id: '40000000-0000-4000-8000-000000000001',
+            tenant_id: TENANT_ID,
+            execution_order_id: ORDER_ID,
+            aggregate_version: 2, // versión del InventoryConsumptionRequestedV2 original
+            inventory_request_id: REQUEST_ID,
+            item_id: '50000000-0000-4000-8000-000000000001',
+            quantity: '1',
+            serial_number: null,
+            technician_custody_id: '60000000-0000-4000-8000-000000000001',
+            action: 'CONSUME',
+            final_disposition: 'INTERNAL_CONSUMPTION',
+            subscriber_id: null,
+            actor_user_id: '80000000-0000-4000-8000-000000000001',
+            request_attempts: 1,
+          },
+        ],
+        rowCount: 1,
+      })
+      .mockResolvedValueOnce(undefined) // SAVEPOINT
+      .mockResolvedValueOnce({ rowCount: 1 }) // increment attempt
+      .mockResolvedValueOnce({ rowCount: 1 }) // insert V2 outbox event
+      .mockResolvedValueOnce(undefined) // RELEASE SAVEPOINT
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            id: '90000000-0000-4000-8000-000000000001',
+            tenant_id: TENANT_ID,
+            execution_order_id: ORDER_ID,
+            aggregate_version: 5, // versión del InventoryConsumptionReversalRequestedV1 original
+            reversal_request_id: '90000000-0000-4000-8000-000000000002',
+            inventory_request_id: REQUEST_ID,
+            stock_movement_id: '90000000-0000-4000-8000-000000000003',
+            technician_custody_id: '60000000-0000-4000-8000-000000000001',
+            requested_by: '80000000-0000-4000-8000-000000000001',
+            request_attempts: 1,
+          },
+        ],
+        rowCount: 1,
+      })
+      .mockResolvedValueOnce(undefined) // SAVEPOINT
+      .mockResolvedValueOnce({ rowCount: 1 }) // increment attempt
+      .mockResolvedValueOnce({ rowCount: 1 }) // insert reversal outbox event
+      .mockResolvedValueOnce(undefined) // RELEASE SAVEPOINT
+      .mockResolvedValueOnce({ rows: [{ count: '0' }] }) // prolonged metric
+      .mockResolvedValueOnce({ rows: [{ count: '0' }] }) // prolonged reversal metric
+      .mockResolvedValueOnce(undefined); // COMMIT
+
+    await expect(service.scanPendingRequests()).resolves.toBe(2);
+
+    const sqls = tenantClient.query.mock.calls.map(([sql]) => String(sql).replace(/\s+/g, ' '));
+    const consumptionSelect = sqls.find((sql) => sql.includes('FOR UPDATE OF usage SKIP LOCKED'));
+    const reversalSelect = sqls.find((sql) => sql.includes('FOR UPDATE OF reversal SKIP LOCKED'));
+    for (const [select, eventType, requestKey] of [
+      [consumptionSelect, 'InventoryConsumptionRequestedV2', 'inventoryRequestId'],
+      [reversalSelect, 'InventoryConsumptionReversalRequestedV1', 'reversalRequestId'],
+    ] as const) {
+      // La versión sale del primer evento del outbox de esa solicitud; la de la
+      // OT solo es respaldo si ese evento ya no existe.
+      expect(select).not.toContain('orders.version AS aggregate_version');
+      expect(select).toContain(
+        'COALESCE(original.aggregate_version, orders.version) AS aggregate_version',
+      );
+      expect(select).toContain('FROM execution_order_outbox_events AS outbox');
+      expect(select).toContain(`outbox.event_type = '${eventType}'`);
+      expect(select).toContain(`outbox.payload->>'${requestKey}'`);
+      expect(select).toContain('ORDER BY outbox.created_at, outbox.id LIMIT 1');
+    }
+
+    const inserts = tenantClient.query.mock.calls.filter(([sql]) =>
+      String(sql).includes('INSERT INTO execution_order_outbox_events'),
+    );
+    expect(
+      inserts.map(([, params]) => [(params as unknown[])[4], (params as unknown[])[3]]),
+    ).toEqual([
+      ['InventoryConsumptionRequestedV2', 2],
+      ['InventoryConsumptionReversalRequestedV1', 5],
+    ]);
+  });
+
   it('aparta una fila envenenada primero y reemite la siguiente dentro del mismo tenant', async () => {
     const lookupClient = { query: jest.fn(), release: jest.fn() };
     const tenantClient = { query: jest.fn(), release: jest.fn() };

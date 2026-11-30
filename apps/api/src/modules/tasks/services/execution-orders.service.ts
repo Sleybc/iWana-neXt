@@ -349,6 +349,8 @@ export interface ReverseExecutionOrderItemUsageReceipt {
   id: string;
   status: 'PENDING' | 'CONFIRMED' | 'REJECTED';
   requestedAt: string;
+  /** Versión de la OT tras registrar la solicitud; es el siguiente `If-Match`. */
+  version: number;
 }
 
 @Injectable()
@@ -2208,7 +2210,7 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
           where: { id: receipt.resourceRef, tenantId },
         });
         if (!existing) throw new NotFoundException('Solicitud de reverso no encontrada.');
-        return this.toReversalReceipt(existing);
+        return this.toReversalReceipt(existing, receipt.resourceVersion ?? order.version ?? 1);
       }
 
       this.assertVersion(order, context.ifMatch);
@@ -2241,6 +2243,13 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
         });
       }
 
+      // La reversa muta la OT como todo comando: sube la versión y el evento
+      // sale con la nueva, para no compartir `aggregateVersion` con el cierre.
+      const expectedVersion = order.version ?? 1;
+      order.version = expectedVersion + 1;
+      order.updatedByUserId = actor.sub;
+      const saved = await this.persistOrderOptimistically(qr.manager, order, expectedVersion);
+
       const now = new Date();
       const reversalRequestId = randomUUID();
       const reversal = await qr.manager.save(
@@ -2271,7 +2280,7 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
         actor,
         'execution_order.item_usage.reversal',
         executionOrderId,
-        order.version ?? 1,
+        saved.version,
         context,
         receipt,
         'InventoryConsumptionReversalRequestedV1',
@@ -2285,7 +2294,7 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
         reversal.id,
       );
 
-      return this.toReversalReceipt(reversal);
+      return this.toReversalReceipt(reversal, saved.version);
     });
   }
 
@@ -4158,11 +4167,13 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
 
   private toReversalReceipt(
     reversal: ExecutionOrderItemUsageReversal,
+    version: number,
   ): ReverseExecutionOrderItemUsageReceipt {
     return {
       id: reversal.id,
       status: reversal.status,
       requestedAt: reversal.requestedAt.toISOString(),
+      version,
     };
   }
 

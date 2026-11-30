@@ -65,6 +65,11 @@ const INVENTORY_EVENTS_BYPASSING_AGGREGATE_VERSION: ReadonlySet<OperationalEvent
   'InventoryReversalConfirmedV1',
   'InventoryReversalRejectedV1',
 ]);
+// Solo los eventos de estado fijan la marca de agua de versión. Los de inventario
+// llevan la versión de su solicitud (rescan y respuestas de MOD12), no la del estado,
+// así que se deduplican en un consumidor propio que el filtro de orden no lee.
+const OPERATION_PROJECTION_CONSUMER = 'mod11-operation-projection';
+const INVENTORY_PROJECTION_CONSUMER = 'mod11-inventory-projection';
 const DLQ_RETENTION_SECONDS = 30 * 24 * 60 * 60;
 const SOURCE_JOB_RETENTION_SECONDS = 24 * 60 * 60;
 
@@ -345,7 +350,7 @@ export class ExecutionOrderEventsProcessor extends WorkerHost {
          ORDER BY aggregate_version DESC
          LIMIT 1
          FOR UPDATE`,
-        [tenantId, 'mod11-operation-projection', envelope.aggregateId],
+        [tenantId, OPERATION_PROJECTION_CONSUMER, envelope.aggregateId],
       );
       const latestVersion = current.rows[0]?.aggregate_version ?? 0;
 
@@ -353,6 +358,9 @@ export class ExecutionOrderEventsProcessor extends WorkerHost {
       const bypassAggregateVersion = INVENTORY_EVENTS_BYPASSING_AGGREGATE_VERSION.has(
         envelope.eventType,
       );
+      const inboxConsumer = bypassAggregateVersion
+        ? INVENTORY_PROJECTION_CONSUMER
+        : OPERATION_PROJECTION_CONSUMER;
       if (!bypassAggregateVersion && envelope.aggregateVersion <= latestVersion) {
         await client.query('COMMIT');
         this.logger.debug(
@@ -372,7 +380,7 @@ export class ExecutionOrderEventsProcessor extends WorkerHost {
          RETURNING id`,
         [
           tenantId,
-          'mod11-operation-projection',
+          inboxConsumer,
           envelope.eventId,
           envelope.aggregateId,
           envelope.aggregateVersion,
@@ -522,7 +530,7 @@ export class ExecutionOrderEventsProcessor extends WorkerHost {
          WHERE tenant_id = $1
            AND consumer = $2
            AND event_id = $3`,
-        [tenantId, 'mod11-operation-projection', envelope.eventId],
+        [tenantId, inboxConsumer, envelope.eventId],
       );
 
       await client.query('COMMIT');
