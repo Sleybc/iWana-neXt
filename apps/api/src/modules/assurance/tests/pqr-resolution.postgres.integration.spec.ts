@@ -19,6 +19,7 @@ import type { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
 import type { CrmSubscriberReadPort } from '../../crm/ports/crm-subscriber-read.port';
 import type { AssuranceFieldServicePort } from '../ports/assurance-field-service.port';
 import { PqrService } from '../services/pqr.service';
+import { PqrCunService } from '../services/pqr-cun.service';
 import { SlaService } from '../services/sla.service';
 import { TicketsService } from '../services/tickets.service';
 import { TimelineService } from '../services/timeline.service';
@@ -139,9 +140,12 @@ describeWithDb('Assurance PQR — resolución por la ruta de producción en Post
       dataSource,
       new SlaService(dataSource),
       new PqrService(dataSource),
+      new PqrCunService({ getPqrOperatorCode: async () => null } as never),
       new TimelineService(dataSource),
       fieldService,
       crm,
+      { isSaturdayBusinessDay: async () => false } as never,
+      {} as never,
     );
   }, 180_000);
 

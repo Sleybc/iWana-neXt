@@ -58,6 +58,11 @@ describe('C-CAL-1 v1.0 — calendario civil colombiano', () => {
     ]);
   });
 
+  it('aplica el festivo del 9 de julio (Ley 2578) solo desde 2026', () => {
+    expect(colombiaHolidays(2025)).not.toContain('2025-07-14');
+    expect(colombiaHolidays(2026)).toContain('2026-07-13');
+  });
+
   it('excluye fines de semana y festivos y cuenta desde el día siguiente', () => {
     expect(isColombiaBusinessDay('2026-04-02')).toBe(false);
     expect(isColombiaBusinessDay('2026-04-06')).toBe(true);

@@ -87,6 +87,8 @@ export const MIGRATIONS_REQUIRING_DESTRUCTIVE_FLAG: readonly string[] = [
   'MigrationUispUsers2110000000211',
   'TicketCommentAttachments2120000000212',
   'SubscriberNoteImportColumns2210000000221',
+  'PqrCun2230000000223',
+  'PqrReceivedAt2240000000224',
 ];
 
 /** Migraciones cuyo down() cuenta filas incompatibles y aborta antes de alterar el schema. */

@@ -177,4 +177,35 @@ Spec: [2026-11-29-mod10-pqr-resolucion-registro.md](../specs/2026-11-29-mod10-pq
 
 Hay 2 pruebas nuevas, y ambas pasan. Las 2 que fallan son ajenas a MOD10 y solo fallan en Windows: `common/portal-url.spec.ts` compara una ruta con `/` y recibe `\`, y `cli/bootstrap-platform-admin.spec.ts` espera el modo POSIX `0600`. Las dos pasan en el CI Linux de la línea base. El G6.5 queda pendiente del CI.
 
-Sigue abierto (spec §3, contrastado con la Res. CRC 5050 de 2016, Sección 24): el CTO aprobó el 2026-11-29 el orden D-6 CUN y D-2 recepción → D-1 comunicación y D-7 prórroga por pruebas → D-3 recurso y D-4 estado regulatorio → D-5 festivos, cada uno en su propio encargo. El abogado respondió el 2026-11-30 J-1 (la «suspensión temporal» es una nota histórica de 2020, sin efecto) y J-8 (el consecutivo del CUN se reinicia el 1 de enero en Bogotá); siguen abiertas J-2 (plazo de la reposición) y J-3 (festivos), entre otras. El G0 de D-6 y D-2 está completo: [plan 2026-11-30](../plans/2026-11-30-mod10-pqr-cun-y-fecha-presentacion.md). G6.5 del commit `7f0e31a2` (resolución de PQR solo sobre `INITIAL_RESPONSE`): CI 46416588828 success, con `pqr-resolution.postgres.integration.spec.ts` en PASS. El CUN obligatorio de 2.1.24.2 no existe hoy (`pqr_number` siempre nulo). Además, la bandeja no ve el plazo legal de la PQR: queda solo en `ticket_pqr_records.deadline_at` y la PQR aparece siempre «en plazo» (spec §3.2, se corrige con D-2). Mientras D-3 siga abierto, la retención de privacidad cuenta toda PQR como «sin responder», porque nada crea el registro `FINAL_RESOLUTION`. También queda pendiente el SLA por cola y en pausa (HLD regla 9). CA-ASS-03 y CA-ASS-08 ya se sostienen en el código; el cierre de la fase espera esas decisiones.
+Sigue abierto (spec §3, contrastado con la Res. CRC 5050 de 2016, Sección 24): el CTO aprobó el 2026-11-29 el orden D-6 CUN y D-2 recepción → D-1 comunicación y D-7 prórroga por pruebas → D-3 recurso y D-4 estado regulatorio → D-5 festivos, cada uno en su propio encargo. El abogado respondió el 2026-11-30 J-1 (la «suspensión temporal» es una nota histórica de 2020, sin efecto) y J-8 (el consecutivo del CUN se reinicia el 1 de enero en Bogotá); siguen abiertas J-2 (plazo de la reposición) y J-3 (festivos), entre otras. El G0 de D-6 y D-2 está completo: [plan 2026-11-30](../plans/2026-11-30-mod10-pqr-cun-y-fecha-presentacion.md). G6.5 del commit `7f0e31a2` (resolución de PQR solo sobre `INITIAL_RESPONSE`): CI 46416588828 success, con `pqr-resolution.postgres.integration.spec.ts` en PASS. El CUN obligatorio de 2.1.24.2 no existe hoy (`pqr_number` siempre nulo). Además, la bandeja no ve el plazo legal de la PQR: queda solo en `ticket_pqr_records.deadline_at` y la PQR aparece siempre «en plazo» (spec §3.2, se corrige con D-2). Mientras D-3 siga abierto, la retención de privacidad cuenta toda PQR como «sin responder», porque nada crea el registro `FINAL_RESOLUTION`. También queda pendiente el SLA por cola y en pausa (HLD regla 9). CA-ASS-03 y CA-ASS-08 ya se sostienen en el código; el cierre de la fase espera esas decisiones. El 2026-11-30 la primera revisión de `regulatory-reviewer` detectó que el plan creaba un segundo calendario de festivos sin el del 13 de julio de 2026 (Ley 2578): plan y spec §3.7 reutilizan ahora `colombiaHolidays` de C-CAL-1; sus demás hallazgos (entrega inmediata del CUN, sábado de solo recaudo y opiniones del abogado sin acta en `docs/legal/`) siguen sin decidir.
+
+### 10.2 Ola D-6, D-2 y D-5: CUN, fecha de presentación y días hábiles por empresa (2026-11-30, sin commit)
+
+Ejecuta el [plan 2026-11-30](../plans/2026-11-30-mod10-pqr-cun-y-fecha-presentacion.md), Partes A, B y C (spec §3.1, §3.2 y §3.7). Lo implementaron un ejecutor `sr-backend` por parte, con revisión de spec y de calidad en cada una, y al cierre los revisores `boundary-reviewer`, `contract-drift-reviewer`, `test-change-reviewer`, `regulatory-reviewer` y `sec-eng`. Sus hallazgos están corregidos, salvo los que se listan abajo.
+
+- **CUN (D-6).** Migración tenant 223: `pqr_cun`, `pqr_cun_year`, `pqr_cun_seq`, contador `pqr_cun_counters` por empresa y año, e índice de pendientes. Backfill por orden de creación (G0-4). El IO va en la configuración de la empresa; sin IO, el CUN queda pendiente y se compone en la siguiente creación o al guardar el IO. El CUN se muestra al radicar, también cuando la PQR pasa a agendar una visita; se ve en la bandeja y en el detalle.
+- **Fecha de presentación (D-2).** Migración tenant 224 (`pqr_received_at`, backfill con `created_at` y el `deadline_at` vigente). El plazo se copia a `sla_resolve_by_at`, y la ventana de riesgo mide desde la presentación. `PATCH tickets/:id/pqr-received-at` (ADMIN) exige justificación, no admite una fecha posterior al registro ni la misma fecha, y devuelve 409 con la PQR cerrada o cancelada. Toda transición bloquea la fila del ticket.
+- **Días hábiles (D-5).** Domingos y festivos (`colombiaHolidays`, C-CAL-1) nunca cuentan; el sábado cuenta si el horario de atención de la empresa lo tiene abierto (puerto de `organization`). Cada guardado del horario con el sábado abierto recalcula las PQR abiertas con la regla del menor plazo. La creación y la corrección vuelven a leer el sábado después del commit.
+
+**Gate local (serie, `--maxWorkers=2`, sin Turbo):**
+
+| Paquete | Línea base de la ola | Al cierre |
+| --- | --- | --- |
+| `@iwana/shared` | 65 suites / 853 | 67 / 859 |
+| `@iwana/db` | 93 / 489 | 95 / 498 |
+| `@iwana/api` | 667 / 9206, 11 omitidas | 673 / 9284, 11 omitidas |
+| `@iwana/portal` | 468 / 5403, 1 omitida | 468 / 5451, 1 omitida |
+
+Typecheck de api (`tsconfig.typecheck.json`), portal y db, y eslint `--max-warnings=0` sobre los archivos tocados: sin errores.
+
+**Sin verificar:** las integraciones contra PostgreSQL (`pqr-cun`, `pqr-received-at` y `pqr-business-days` `.postgres.integration.spec.ts`, más las de las migraciones 223 y 224). No hay base de pruebas local, así que las ejecuta el CI. Tampoco hay E2E de la bandeja ni prueba con lector de pantalla.
+
+**Atajos:** offset fijo UTC-5 (`pqr-cun.ts`, `sla.service.ts`, portal); festivos por ley vigente; sin fecha mínima de presentación (`dto/index.ts`); el adaptador del IO ignora en silencio un IO con formato inválido.
+
+**Pendientes y riesgos:**
+- **Acta jurídica.** Borrador en [ACTA-PQR-CONSULTAS-JURIDICAS-IWANA-2026-11-30](../legal/ACTA-PQR-CONSULTAS-JURIDICAS-IWANA-2026-11-30.md), pendiente de validación y firma del abogado. Incluye los puntos por conciliar con la Circular Única: exenciones y reporte periódico.
+- **Ley 2578.** Decisión del responsable del proyecto del 2026-11-30: el festivo del 9 de julio rige desde 2026. `colombiaHolidays` (C-CAL-1) ya no lo aplica a años anteriores, con su prueba. La fecha de vigencia queda por confirmar en el acta.
+- **PQR anteriores al despliegue.** No aplica: no hay PQR reales, porque el sistema aún no está en producción (responsable del proyecto, 2026-11-30).
+- **D-7.** El recálculo por sábado parte de la fecha de presentación. Cuando exista la prórroga por pruebas, debe respetarla.
+- **Fuera de esta ola.** `generateTicketNumber` choca bajo concurrencia: reintenta dentro de una transacción abortada. Es anterior a esta ola y necesita su propio encargo. La PQR reabierta no se recalcula por sábado.
+

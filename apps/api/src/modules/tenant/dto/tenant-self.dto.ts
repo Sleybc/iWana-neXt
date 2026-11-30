@@ -145,6 +145,15 @@ export class TenantSelfSettingsResponseDto {
   fiberInstallationThresholdMeters: number;
 
   @ApiProperty({
+    type: 'string',
+    nullable: true,
+    pattern: '^\\d{4}$',
+    example: '0042',
+    description: 'IO del CUN asignado por la SIC; null si la empresa no lo ha configurado.',
+  })
+  pqrOperatorCode: string | null;
+
+  @ApiProperty({
     type: 'object',
     properties: {
       billing: { type: 'boolean' },

@@ -202,6 +202,49 @@ describe('AssuranceController Swagger', () => {
     expect(Object.keys(upload?.responses ?? {})).toContain('429');
   });
 
+  it('D-6: POST /assurance/tickets declara pqrCun en la respuesta 201', () => {
+    const document = SwaggerModule.createDocument(
+      app,
+      new DocumentBuilder().setTitle('Swagger Assurance Test').setVersion('1.0').build(),
+    );
+    const created = getResponseSchema(
+      document.paths['/assurance/tickets']?.post as unknown as Record<string, unknown>,
+      '201',
+    );
+
+    expect(created).toMatchObject({ required: expect.arrayContaining(['id', 'pqrCun']) });
+    expect((created?.properties as Record<string, unknown>)?.['pqrCun']).toEqual(
+      expect.objectContaining({ type: 'string', nullable: true, pattern: '^\\d{16}$' }),
+    );
+  });
+
+  it('D-2: PATCH /assurance/tickets/{id}/pqr-received-at declara cuerpo, respuesta y rechazos', () => {
+    const document = SwaggerModule.createDocument(
+      app,
+      new DocumentBuilder().setTitle('Swagger Assurance Test').setVersion('1.0').build(),
+    );
+    const operation = document.paths['/assurance/tickets/{id}/pqr-received-at']
+      ?.patch as unknown as Record<string, unknown> | undefined;
+
+    expect(operation).toBeDefined();
+    const body = getRequestSchema(operation as Record<string, unknown>, 'application/json') as
+      | Record<string, unknown>
+      | undefined;
+    const bodyRef = String(body?.['$ref'] ?? '');
+    const bodySchema = document.components?.schemas?.[bodyRef.split('/').pop() ?? ''] as
+      | Record<string, unknown>
+      | undefined;
+    expect(bodySchema).toMatchObject({
+      required: expect.arrayContaining(['receivedAt', 'reason']),
+    });
+    expect(getResponseSchema(operation, '200')).toMatchObject({
+      required: expect.arrayContaining(['pqrReceivedAt', 'slaResolveByAt']),
+    });
+    expect(Object.keys((operation?.['responses'] as Record<string, unknown>) ?? {})).toEqual(
+      expect.arrayContaining(['200', '400', '403', '404', '409']),
+    );
+  });
+
   it('m2: GET y POST de comentarios declaran `attachments`; el listado declara `attachmentCount`', () => {
     const document = SwaggerModule.createDocument(
       app,

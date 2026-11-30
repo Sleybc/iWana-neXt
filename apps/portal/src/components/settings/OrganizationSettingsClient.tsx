@@ -37,6 +37,7 @@ import {
   organizationApi,
   tenantSelfApi,
   type CreateOrganizationSiteDto,
+  type OrganizationCompanyBusinessHoursDay,
   type OrganizationSiteDetail,
   type OrganizationSiteSummary,
   type TenantSelf,
@@ -307,6 +308,9 @@ function OrganizationSettingsClientInner() {
   const { user, isLoading: authLoading } = useAuth();
   const [profile, setProfile] = useState<TenantSelf | null>(null);
   const [settings, setSettings] = useState<TenantSelfSettings | null>(null);
+  const [companyHours, setCompanyHours] = useState<OrganizationCompanyBusinessHoursDay[] | null>(
+    null,
+  );
   const [sites, setSites] = useState<OrganizationSiteSummary[]>([]);
   const [sitesMeta, setSitesMeta] = useState<ListMeta>(EMPTY_LIST_META);
   const [draftCapabilities, setDraftCapabilities] = useState<OrganizationSiteCapability[]>([]);
@@ -417,11 +421,15 @@ function OrganizationSettingsClientInner() {
     setPermissionsState('loading');
 
     try {
-      const [profileResult, settingsResult, permissionsResult] = await Promise.allSettled([
-        tenantSelfApi.getProfile(),
-        tenantSelfApi.getSettings(),
-        canEdit && user ? accessControlApi.getMyEffectivePermissions() : Promise.resolve(null),
-      ]);
+      const [profileResult, settingsResult, permissionsResult, companyHoursResult] =
+        await Promise.allSettled([
+          tenantSelfApi.getProfile(),
+          tenantSelfApi.getSettings(),
+          canEdit && user ? accessControlApi.getMyEffectivePermissions() : Promise.resolve(null),
+          // El mismo horario que carga Calendario; sin permiso, la sección PQR omite los días hábiles.
+          organizationApi.getCompanyHours(),
+        ]);
+      setCompanyHours(companyHoursResult.status === 'fulfilled' ? companyHoursResult.value : null);
 
       if (permissionsResult.status === 'rejected') {
         setPermissionsState('unavailable');
@@ -743,6 +751,7 @@ function OrganizationSettingsClientInner() {
               settings={settings}
               canEdit={canEdit}
               onUpdated={setSettings}
+              companyHours={companyHours}
             />
           </div>
         ) : null}

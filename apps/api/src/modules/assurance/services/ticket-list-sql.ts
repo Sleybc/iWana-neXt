@@ -49,9 +49,9 @@ export const SLA_BREACH_CASE_SQL = `
           CASE
             WHEN st.sla_resolve_by_at <= NOW()
               THEN '${SlaBreachStatus.RESOLUTION_BREACHED}'
-            WHEN EXTRACT(EPOCH FROM (st.sla_resolve_by_at - st.created_at)) > 0
+            WHEN EXTRACT(EPOCH FROM (st.sla_resolve_by_at - COALESCE(st.pqr_received_at, st.created_at))) > 0
               AND EXTRACT(EPOCH FROM (st.sla_resolve_by_at - NOW()))
-                <= EXTRACT(EPOCH FROM (st.sla_resolve_by_at - st.created_at)) * ${AT_RISK_THRESHOLD_RATIO}
+                <= EXTRACT(EPOCH FROM (st.sla_resolve_by_at - COALESCE(st.pqr_received_at, st.created_at))) * ${AT_RISK_THRESHOLD_RATIO}
               THEN '${SlaBreachStatus.AT_RISK}'
             ELSE '${SlaBreachStatus.OK}'
           END

@@ -235,12 +235,15 @@ describeWithDb('Assurance listado de tickets paso 2 — PostgreSQL real', () => 
       single,
       { deriveBreachStatus: () => SlaBreachStatus.OK } as never,
       new PqrService(single),
+      {} as never,
       new TimelineService(single),
       {} as never,
       {
         listContractIds: async () => [],
         findExpedienteId: async () => null,
       } as unknown as CrmSubscriberReadPort,
+      { isSaturdayBusinessDay: async () => false } as never,
+      {} as never,
       new FieldServiceWorkAdapter(),
       executionOrders,
       { getEffectivePermissionsForUser: async () => permissions } as never,
@@ -269,6 +272,20 @@ describeWithDb('Assurance listado de tickets paso 2 — PostgreSQL real', () => 
     await sql('DELETE FROM schedule_events');
     await sql('DELETE FROM execution_orders');
     await sql('DELETE FROM support_tickets');
+  });
+
+  it('D-6: cada fila trae su CUN; null fuera de PQR o con el CUN pendiente', async () => {
+    const withCun = await insertTicket({});
+    const without = await insertTicket({});
+    await admin.query(
+      `UPDATE ${q}.support_tickets
+          SET type = 'PQR', pqr_cun_year = 2026, pqr_cun_seq = 7, pqr_cun = '0042260000000007'
+        WHERE id = $1`,
+      [withCun],
+    );
+    const rows = await byId();
+    expect(rows.get(withCun)?.['pqrCun']).toBe('0042260000000007');
+    expect(rows.get(without)?.['pqrCun']).toBeNull();
   });
 
   describe('B-1 nombre del responsable sin users.read', () => {

@@ -33,6 +33,13 @@ import {
   getAssuranceUserDisplayName,
 } from './assurance-labels';
 import { assuranceTextareaClassName } from './assurance-ui';
+import {
+  PQR_RECEIVED_AT_REASON_MIN_LENGTH,
+  bogotaDateTimeInputToIso,
+  toBogotaDateTimeInputValue,
+} from './assurance-ticket-model';
+
+const fieldLabelClassName = 'text-sm font-medium text-gray-700 dark:text-gray-300';
 
 const assuranceTicketFormSchema = z
   .object({
@@ -66,6 +73,8 @@ const assuranceTicketFormSchema = z
       .enum(['ticket-only', 'schedule-now', 'send-to-pending'])
       .default('ticket-only'),
     slaPolicyId: z.string().optional().default(''),
+    pqrReceivedAt: z.string().optional().default(''),
+    pqrReceivedAtReason: z.string().optional().default(''),
   })
   .superRefine((values, context) => {
     if (values.requesterType === TicketRequesterType.SUBSCRIBER && !values.requesterRefId?.trim()) {
@@ -76,6 +85,39 @@ const assuranceTicketFormSchema = z
       });
     }
   });
+
+/**
+ * Fecha de presentación de una PQR (spec MOD10 2026-11-29 §3.2.1): precargada con «ahora»; si
+ * el agente la cambia, no puede ser futura y exige justificación.
+ */
+function buildTicketFormSchema(defaultReceivedAt: string) {
+  return assuranceTicketFormSchema.superRefine((values, context) => {
+    if (values.type !== TicketType.PQR) return;
+    if (!values.pqrReceivedAt) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['pqrReceivedAt'],
+        message: 'Indica la fecha de presentación.',
+      });
+      return;
+    }
+    if (values.pqrReceivedAt === defaultReceivedAt) return;
+    if (values.pqrReceivedAt > toBogotaDateTimeInputValue(new Date())) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['pqrReceivedAt'],
+        message: 'La fecha de presentación no puede ser futura.',
+      });
+    }
+    if ((values.pqrReceivedAtReason ?? '').trim().length < PQR_RECEIVED_AT_REASON_MIN_LENGTH) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['pqrReceivedAtReason'],
+        message: 'Si cambias la fecha de presentación, escribe la justificación.',
+      });
+    }
+  });
+}
 
 const NO_SUBSCRIBER_SERVICES: ReadonlyArray<{ id: string; label: string }> = [];
 /** «Este suscriptor»: el ticket ya queda vinculado por el solicitante; no envía objeto. */
@@ -109,7 +151,7 @@ interface AssuranceCreateTicketFormProps {
   error: string | null;
 }
 
-function buildDefaultValues(subscriberId?: string): AssuranceTicketFormValues {
+function buildDefaultValues(receivedAt: string, subscriberId?: string): AssuranceTicketFormValues {
   return {
     type: TicketType.CUSTOMER_INCIDENT,
     priority: TicketPriority.NORMAL,
@@ -125,6 +167,8 @@ function buildDefaultValues(subscriberId?: string): AssuranceTicketFormValues {
     fieldDecision: TicketFieldDecision.NOT_REQUIRED,
     followUpAction: 'ticket-only',
     slaPolicyId: '',
+    pqrReceivedAt: receivedAt,
+    pqrReceivedAtReason: '',
   };
 }
 
@@ -161,6 +205,10 @@ export function AssuranceCreateTicketForm({
     [subscriberServices],
   );
 
+  // Se fija al abrir el formulario: compararla después dice si el agente la cambió.
+  const [defaultReceivedAt] = useState(() => toBogotaDateTimeInputValue(new Date()));
+  const formSchema = useMemo(() => buildTicketFormSchema(defaultReceivedAt), [defaultReceivedAt]);
+
   const [selectedSubscriberItem, setSelectedSubscriberItem] = useState<Pick<
     SearchablePickerItem,
     'label' | 'sublabel'
@@ -191,8 +239,8 @@ export function AssuranceCreateTicketForm({
     getValues,
     formState: { errors },
   } = useForm<AssuranceTicketFormValues>({
-    resolver: zodResolver(assuranceTicketFormSchema),
-    defaultValues: buildDefaultValues(subscriber?.id),
+    resolver: zodResolver(formSchema),
+    defaultValues: buildDefaultValues(defaultReceivedAt, subscriber?.id),
   });
 
   const requesterType = watch('requesterType');
@@ -238,6 +286,47 @@ export function AssuranceCreateTicketForm({
       />
     </div>
   );
+
+  const isPqr = watch('type') === TicketType.PQR;
+  const receivedAtChanged = watch('pqrReceivedAt') !== defaultReceivedAt;
+
+  const pqrReceivedAtFields = isPqr ? (
+    <div className="space-y-4">
+      <Input
+        id="assurance-ticket-pqr-received-at"
+        type="datetime-local"
+        label="Fecha de presentación"
+        helperText="Cuándo llegó la PQR, por cualquier canal. El plazo de 15 días hábiles corre desde aquí."
+        max={toBogotaDateTimeInputValue(new Date())}
+        error={errors.pqrReceivedAt?.message}
+        {...register('pqrReceivedAt')}
+      />
+      {receivedAtChanged ? (
+        <div>
+          <label htmlFor="assurance-ticket-pqr-received-at-reason" className={fieldLabelClassName}>
+            Justificación del cambio de fecha
+          </label>
+          <textarea
+            id="assurance-ticket-pqr-received-at-reason"
+            className={assuranceTextareaClassName}
+            maxLength={500}
+            placeholder="Ej. Llegó por la oficina el viernes y se registra hoy."
+            aria-describedby="assurance-ticket-pqr-received-at-reason-hint"
+            {...register('pqrReceivedAtReason')}
+          />
+          <p
+            id="assurance-ticket-pqr-received-at-reason-hint"
+            className="mt-1 text-xs text-gray-600 dark:text-gray-300"
+          >
+            Queda en el historial del caso. No escribas datos personales del titular.
+          </p>
+          {errors.pqrReceivedAtReason?.message && (
+            <p className="mt-1 text-xs text-red-500">{errors.pqrReceivedAtReason.message}</p>
+          )}
+        </div>
+      ) : null}
+    </div>
+  ) : null;
 
   const subjectField = (
     <Input
@@ -406,6 +495,11 @@ export function AssuranceCreateTicketForm({
         if (values.queueName)
           payload.queueName = values.queueName as CreateAssuranceTicketDto['queueName'];
         if (values.slaPolicyId) payload.slaPolicyId = values.slaPolicyId;
+        // Sin cambio, la API toma la creación como fecha de presentación.
+        if (values.type === TicketType.PQR && values.pqrReceivedAt !== defaultReceivedAt) {
+          payload.pqrReceivedAt = bogotaDateTimeInputToIso(values.pqrReceivedAt);
+          payload.pqrReceivedAtReason = values.pqrReceivedAtReason.trim();
+        }
 
         await onSubmit({
           ticket: payload,
@@ -427,6 +521,7 @@ export function AssuranceCreateTicketForm({
       {fromSubscriber ? (
         <>
           {typeAndPriorityFields}
+          {pqrReceivedAtFields}
           {subjectField}
           {descriptionField}
           {fieldDecisionField}
@@ -482,6 +577,7 @@ export function AssuranceCreateTicketForm({
       ) : (
         <>
           {typeAndPriorityFields}
+          {pqrReceivedAtFields}
 
           <div className="grid gap-4 md:grid-cols-2">
             <Controller

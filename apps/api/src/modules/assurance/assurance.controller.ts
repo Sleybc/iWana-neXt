@@ -43,7 +43,9 @@ import {
   EXECUTION_ORDER_NUMBER_QUERY_OPENAPI,
   LINK_EXECUTION_ORDER_BODY_OPENAPI,
   LINK_EXECUTION_ORDER_RESPONSE_OPENAPI,
+  TICKET_CREATED_OPENAPI,
   TICKET_DETAIL_OPENAPI,
+  TICKET_PQR_RECEIVED_AT_CORRECTED_OPENAPI,
 } from './ticket-detail.openapi';
 import { AuditOmitResponseFields } from '../audit/decorators/audit-omit-response-fields.decorator';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
@@ -64,6 +66,8 @@ import {
   type TicketAttachmentLinkQuery,
   AssignTicketDto,
   AssignTicketSchema,
+  CorrectPqrReceivedAtDto,
+  CorrectPqrReceivedAtSchema,
   CreateSlaPolicyDto,
   CreateSlaPolicySchema,
   CreateTicketDto,
@@ -213,7 +217,11 @@ export class AssuranceController {
   @Roles(UserRole.ADMIN, UserRole.NOC, UserRole.SUPPORT)
   @Permissions(AccessPermissionKey.ASSURANCE_TICKETS_MANAGE)
   @ApiOperation({ summary: 'Crear ticket de service assurance' })
-  @ApiResponse({ status: 201, description: 'Ticket creado' })
+  @ApiResponse({
+    status: 201,
+    description: 'Ticket creado. Una PQR trae su CUN, o null si el código de operador falta.',
+    schema: TICKET_CREATED_OPENAPI,
+  })
   createTicket(
     @Body(new ZodValidationPipe(CreateTicketSchema)) dto: CreateTicketDto,
     @CurrentUser() actor: JwtPayload,
@@ -597,6 +605,37 @@ export class AssuranceController {
     @CurrentUser() actor: JwtPayload,
   ) {
     return this.ticketsService.update(id, dto, actor);
+  }
+
+  @Patch('tickets/:id/pqr-received-at')
+  @HttpCode(HttpStatus.OK)
+  @Roles(UserRole.ADMIN)
+  @Permissions(AccessPermissionKey.ASSURANCE_TICKETS_MANAGE)
+  @ApiOperation({
+    summary: 'Corregir la fecha de presentación de una PQR',
+    description:
+      'Solo administrador. Recalcula el plazo legal del ticket y de su registro PQR y deja la ' +
+      'justificación en el historial. No aplica a otro tipo de ticket ni a una PQR cerrada o cancelada.',
+  })
+  @ApiParam({ name: 'id', format: 'uuid' })
+  @ApiOkResponse({ schema: TICKET_PQR_RECEIVED_AT_CORRECTED_OPENAPI })
+  @ApiResponse({
+    status: HttpStatus.BAD_REQUEST,
+    description:
+      'Fecha futura o posterior al registro, igual a la vigente, sin justificación o ticket que no es PQR.',
+  })
+  @ApiResponse({ status: HttpStatus.FORBIDDEN, description: 'Solo el administrador corrige.' })
+  @ApiResponse({ status: HttpStatus.NOT_FOUND, description: 'Ticket no encontrado.' })
+  @ApiResponse({
+    status: HttpStatus.CONFLICT,
+    description: 'TICKET_CLOSED_READ_ONLY: la PQR está cerrada o cancelada.',
+  })
+  correctPqrReceivedAt(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(CorrectPqrReceivedAtSchema)) dto: CorrectPqrReceivedAtDto,
+    @CurrentUser() actor: JwtPayload,
+  ) {
+    return this.ticketsService.correctPqrReceivedAt(id, dto, actor);
   }
 
   @Get('sla-policies')

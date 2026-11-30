@@ -24,23 +24,59 @@ import {
 
 // ─── Zod Schemas ─────────────────────────────────────────────────────────────
 
-export const CreateTicketSchema = z.object({
-  type: z.nativeEnum(TicketType),
-  priority: z.nativeEnum(TicketPriority).optional().default(TicketPriority.NORMAL),
-  source: z.nativeEnum(TicketSource).optional().default(TicketSource.MANUAL),
-  subject: z.string().min(1).max(200),
-  description: z.string().optional().nullable(),
-  requesterType: z.nativeEnum(TicketRequesterType),
-  requesterRefId: z.string().max(160).optional().nullable(),
-  subjectType: z.nativeEnum(TicketSubjectType).optional().nullable(),
-  subjectRefId: z.string().max(160).optional().nullable(),
-  assignedUserId: z.string().uuid().optional().nullable(),
-  queueName: z.nativeEnum(TicketQueue).optional().nullable(),
-  fieldDecision: z
-    .nativeEnum(TicketFieldDecision)
-    .optional()
-    .default(TicketFieldDecision.NOT_REQUIRED),
-  slaPolicyId: z.string().uuid().optional().nullable(),
+export const CreateTicketSchema = z
+  .object({
+    type: z.nativeEnum(TicketType),
+    priority: z.nativeEnum(TicketPriority).optional().default(TicketPriority.NORMAL),
+    source: z.nativeEnum(TicketSource).optional().default(TicketSource.MANUAL),
+    subject: z.string().min(1).max(200),
+    description: z.string().optional().nullable(),
+    requesterType: z.nativeEnum(TicketRequesterType),
+    requesterRefId: z.string().max(160).optional().nullable(),
+    subjectType: z.nativeEnum(TicketSubjectType).optional().nullable(),
+    subjectRefId: z.string().max(160).optional().nullable(),
+    assignedUserId: z.string().uuid().optional().nullable(),
+    queueName: z.nativeEnum(TicketQueue).optional().nullable(),
+    fieldDecision: z
+      .nativeEnum(TicketFieldDecision)
+      .optional()
+      .default(TicketFieldDecision.NOT_REQUIRED),
+    slaPolicyId: z.string().uuid().optional().nullable(),
+    /** Fecha de presentación de la PQR (spec 2026-11-29 §3.2.1); sin ella vale la creación. */
+    // atajo: sin fecha mínima de presentación; agregar una si aparecen fechas absurdas en la operación.
+    pqrReceivedAt: z
+      .string()
+      .datetime({ offset: true, message: 'Fecha de presentación inválida.' })
+      .optional(),
+    pqrReceivedAtReason: z.string().trim().min(5).max(500).optional(),
+  })
+  .refine((v) => !v.pqrReceivedAt || v.type === TicketType.PQR, {
+    message: 'La fecha de presentación solo aplica a una PQR.',
+    path: ['pqrReceivedAt'],
+  })
+  .refine((v) => !v.pqrReceivedAt || new Date(v.pqrReceivedAt).getTime() <= Date.now(), {
+    message: 'La fecha de presentación no puede ser futura.',
+    path: ['pqrReceivedAt'],
+  })
+  .refine((v) => !v.pqrReceivedAt || Boolean(v.pqrReceivedAtReason), {
+    message: 'Si cambias la fecha de presentación, escribe la justificación.',
+    path: ['pqrReceivedAtReason'],
+  })
+  .refine((v) => !v.pqrReceivedAtReason || Boolean(v.pqrReceivedAt), {
+    message: 'La justificación solo aplica si cambias la fecha de presentación.',
+    path: ['pqrReceivedAtReason'],
+  });
+
+/** Corrección posterior de la fecha de presentación de una PQR (spec 2026-11-29 §3.2.2). */
+export const CorrectPqrReceivedAtSchema = z.object({
+  receivedAt: z
+    .string()
+    .datetime({ offset: true, message: 'Fecha de presentación inválida.' })
+    .refine(
+      (v) => new Date(v).getTime() <= Date.now(),
+      'La fecha de presentación no puede ser futura.',
+    ),
+  reason: z.string().trim().min(5).max(500),
 });
 
 export const UpdateTicketSchema = z.object({
@@ -165,6 +201,7 @@ export const ListTicketsQuerySchema = z
   });
 
 export type CreateTicketInput = z.input<typeof CreateTicketSchema>;
+export type CorrectPqrReceivedAtInput = z.input<typeof CorrectPqrReceivedAtSchema>;
 export type UpdateTicketInput = z.input<typeof UpdateTicketSchema>;
 export type TransitionTicketInput = z.input<typeof TransitionTicketSchema>;
 export type AddCommentInput = z.input<typeof AddCommentSchema>;
@@ -232,6 +269,33 @@ export class CreateTicketDto {
   @ApiPropertyOptional({ format: 'uuid' })
   @Allow()
   slaPolicyId?: string | null;
+
+  @ApiPropertyOptional({
+    format: 'date-time',
+    description:
+      'Solo PQR: fecha de presentación, nunca futura. Sin ella vale la creación. Si se envía, ' +
+      'exige pqrReceivedAtReason.',
+  })
+  @Allow()
+  pqrReceivedAt?: string;
+
+  @ApiPropertyOptional({ minLength: 5, maxLength: 500 })
+  @Allow()
+  pqrReceivedAtReason?: string;
+}
+
+/**
+ * DTO clase para NestJS (compatible con class-validator pipe).
+ * La validación real la hace ZodValidationPipe con CorrectPqrReceivedAtSchema.
+ */
+export class CorrectPqrReceivedAtDto {
+  @ApiProperty({ format: 'date-time', description: 'Fecha de presentación; nunca futura.' })
+  @Allow()
+  receivedAt!: string;
+
+  @ApiProperty({ minLength: 5, maxLength: 500, description: 'Justificación; va al historial.' })
+  @Allow()
+  reason!: string;
 }
 
 /**

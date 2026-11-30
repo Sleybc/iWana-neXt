@@ -307,6 +307,31 @@ describe('SubscriberSupportTab — rediseño (spec 2026-11-17)', () => {
     expect(screen.queryByText('Ticket creado y vinculado al suscriptor')).not.toBeInTheDocument();
   });
 
+  it.each([
+    ['0042260000000007', 'PQR radicada con CUN 0042260000000007'],
+    [
+      null,
+      'PQR radicada. El CUN está pendiente porque falta el código de operador; avisa al administrador.',
+    ],
+  ])(
+    'al radicar una PQR el aviso entrega el CUN o advierte que falta (CUN %s)',
+    async (pqrCun, text) => {
+      (assuranceApi.tickets.create as jest.Mock).mockResolvedValue(
+        ticket({ id: 'pqr', subject: 'Cobro', type: TicketType.PQR, pqrCun }),
+      );
+      const user = userEvent.setup();
+      render(<SubscriberSupportTab subscriber={subscriber} />);
+      await waitFor(() => expect(rows()).toHaveLength(3));
+
+      await user.click(screen.getByRole('button', { name: 'Crear ticket' }));
+      const dialog = await screen.findByRole('dialog');
+      await user.type(within(dialog).getByLabelText(/^Asunto/), 'Cobro');
+      await user.click(within(dialog).getByRole('button', { name: 'Crear ticket' }));
+
+      expect(await screen.findByText(text)).toBeVisible();
+    },
+  );
+
   it('cerrar el detalle devuelve el foco a la fila que lo abrió (CA-11)', async () => {
     const user = userEvent.setup();
     render(<SubscriberSupportTab subscriber={subscriber} />);

@@ -8,6 +8,7 @@ import type {
   AssuranceTicketComment,
   AssuranceTimelineEvent,
   AssignAssuranceTicketDto,
+  CorrectPqrReceivedAtDto,
   InternalUser,
   RequestAssuranceFieldServiceDto,
   TransitionAssuranceTicketDto,
@@ -63,6 +64,7 @@ export const ASSURANCE_ACTION_MESSAGES = {
   assignment: 'Asignación actualizada.',
   fieldService: 'Solicitud de visita técnica registrada.',
   workOrder: 'Orden de trabajo vinculada al caso.',
+  pqrReceivedAt: 'Fecha de presentación corregida; el plazo se recalculó.',
 } as const;
 
 interface UseAssuranceTicketDetailOptions {
@@ -89,6 +91,7 @@ export function useAssuranceTicketDetail({ onAfterAction }: UseAssuranceTicketDe
   const [isAssignmentSubmitting, setIsAssignmentSubmitting] = useState(false);
   const [isFieldServiceSubmitting, setIsFieldServiceSubmitting] = useState(false);
   const [isLinkingWorkOrder, setIsLinkingWorkOrder] = useState(false);
+  const [isPqrReceivedAtSubmitting, setIsPqrReceivedAtSubmitting] = useState(false);
   // Solo la última apertura escribe el estado: una respuesta tardía de otro ticket se descarta.
   const requestIdRef = useRef(0);
   const ticketIdRef = useRef<string | null>(null);
@@ -242,6 +245,16 @@ export function useAssuranceTicketDetail({ onAfterAction }: UseAssuranceTicketDe
     [runAction],
   );
 
+  const onCorrectPqrReceivedAt = useCallback(
+    (payload: CorrectPqrReceivedAtDto) =>
+      runAction(
+        setIsPqrReceivedAtSubmitting,
+        (ticketId) => assuranceApi.tickets.correctPqrReceivedAt(ticketId, payload),
+        ASSURANCE_ACTION_MESSAGES.pqrReceivedAt,
+      ),
+    [runAction],
+  );
+
   /** Props de `AssuranceTicketDetail` que dependen de este estado. */
   const detailProps = useMemo(
     () => ({
@@ -257,11 +270,13 @@ export function useAssuranceTicketDetail({ onAfterAction }: UseAssuranceTicketDe
       isAssignmentSubmitting,
       isFieldServiceSubmitting,
       isLinkingWorkOrder,
+      isPqrReceivedAtSubmitting,
       onAddComment,
       onTransitionStatus,
       onAssign,
       onRequestFieldService,
       onLinkWorkOrder,
+      onCorrectPqrReceivedAt,
     }),
     [
       ticket,
@@ -276,11 +291,13 @@ export function useAssuranceTicketDetail({ onAfterAction }: UseAssuranceTicketDe
       isAssignmentSubmitting,
       isFieldServiceSubmitting,
       isLinkingWorkOrder,
+      isPqrReceivedAtSubmitting,
       onAddComment,
       onTransitionStatus,
       onAssign,
       onRequestFieldService,
       onLinkWorkOrder,
+      onCorrectPqrReceivedAt,
     ],
   );
 

@@ -80,6 +80,7 @@ describe('Assurance tenant isolation', () => {
         createInitialPqrRecord: jest.fn(),
         listPqrRecords: jest.fn(),
       } as unknown as PqrService,
+      {} as never,
       {
         recordWithManager: jest.fn(),
         listTimeline: jest.fn(),
@@ -91,6 +92,8 @@ describe('Assurance tenant isolation', () => {
         listContractIds: jest.fn().mockResolvedValue([]),
         findExpedienteId: jest.fn().mockResolvedValue(null),
       } as never,
+      { isSaturdayBusinessDay: async () => false } as never,
+      {} as never,
     );
   });
 

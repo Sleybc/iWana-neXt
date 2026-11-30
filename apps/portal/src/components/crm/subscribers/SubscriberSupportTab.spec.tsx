@@ -14,6 +14,7 @@ import type { ContractResponse } from '@iwana/shared';
 import type { AssuranceTicket, AssuranceTicketComment, SubscriberRecord } from '@/lib/api-client';
 import { ApiError, assuranceApi, usersApi, wfmApi } from '@/lib/api-client';
 import { createAssuranceVisitRequestAndRoute } from '@/components/scheduling/visit-request-origin-orchestration';
+import { useRouter } from 'next/navigation';
 import { SubscriberSupportTab } from './SubscriberSupportTab';
 
 const mockPermissions = { current: new Set<AccessPermissionKey>() };
@@ -457,6 +458,82 @@ describe('SubscriberSupportTab', () => {
       expect(within(dialog).queryByRole('button', { name: /^Crear ticket$/u })).toBeNull();
       expect(within(dialog).getByRole('button', { name: 'Cerrar' })).toBeInTheDocument();
       expect(assuranceApi.tickets.create).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('PQR con visita: el CUN antes de agendar (spec MOD10 2026-11-29 §3.1.7)', () => {
+    const pqr = (pqrCun: string | null) => ({
+      ...createdTicket(),
+      type: TicketType.PQR,
+      pqrCun,
+    });
+
+    async function submitWithVisit() {
+      mockPermissions.current = new Set([
+        AccessPermissionKey.ASSURANCE_TICKETS_MANAGE,
+        AccessPermissionKey.WFM_SCHEDULE_MANAGE,
+      ]);
+      const user = userEvent.setup();
+      render(<SubscriberSupportTab subscriber={subscriber} />);
+      await user.click(screen.getByRole('button', { name: 'Crear ticket' }));
+      const dialog = await screen.findByRole('dialog');
+      await user.type(within(dialog).getByLabelText('Asunto'), 'Cobro');
+      await user.click(within(dialog).getByRole('combobox', { name: 'Visita técnica' }));
+      await user.click(await screen.findByRole('option', { name: 'Requerida' }));
+      await user.click(await within(dialog).findByRole('combobox', { name: 'Siguiente paso' }));
+      await user.click(await screen.findByRole('option', { name: 'Enviar a pendientes' }));
+      await user.click(within(dialog).getByRole('button', { name: /^Crear ticket$/u }));
+      return { user, dialog };
+    }
+
+    it('no navega: muestra el CUN y agenda solo con «Continuar a agendar»', async () => {
+      (assuranceApi.tickets.create as jest.Mock).mockResolvedValue(pqr('0042260000000007'));
+      (createAssuranceVisitRequestAndRoute as jest.Mock).mockResolvedValue({
+        visitRequest: { id: 'vr-1' },
+        href: '/dashboard/scheduling/pending-visits?selectedVisitRequestId=vr-1',
+      });
+      const push = useRouter().push as jest.Mock;
+      push.mockClear();
+      const { user } = await submitWithVisit();
+
+      expect(await screen.findByText('PQR radicada con CUN 0042260000000007')).toBeVisible();
+      expect(push).not.toHaveBeenCalled();
+
+      await user.click(screen.getByRole('button', { name: 'Continuar a agendar' }));
+      expect(push).toHaveBeenCalledWith(
+        '/dashboard/scheduling/pending-visits?selectedVisitRequestId=vr-1',
+      );
+    });
+
+    it('si la visita falla, el diálogo entrega el CUN y no permite radicar otra PQR', async () => {
+      (assuranceApi.tickets.create as jest.Mock).mockResolvedValue(pqr('0042260000000008'));
+      (createAssuranceVisitRequestAndRoute as jest.Mock).mockRejectedValue(
+        new ApiError(503, 'SERVICE_UNAVAILABLE', 'Servicio no disponible'),
+      );
+      const { dialog } = await submitWithVisit();
+
+      expect(
+        await within(dialog).findByText(
+          'PQR radicada con CUN 0042260000000008. No se pudo solicitar la visita: pídela desde el ticket en unos minutos.',
+        ),
+      ).toBeInTheDocument();
+      expect(within(dialog).queryByRole('button', { name: /^Crear ticket$/u })).toBeNull();
+      expect(assuranceApi.tickets.create).toHaveBeenCalledTimes(1);
+    });
+
+    it('la advertencia de CUN pendiente se puede cerrar', async () => {
+      (assuranceApi.tickets.create as jest.Mock).mockResolvedValue(pqr(null));
+      (createAssuranceVisitRequestAndRoute as jest.Mock).mockResolvedValue({
+        visitRequest: { id: 'vr-2' },
+        href: '/dashboard/scheduling/pending-visits?selectedVisitRequestId=vr-2',
+      });
+      const { user } = await submitWithVisit();
+
+      const warning =
+        'PQR radicada. El CUN está pendiente porque falta el código de operador; avisa al administrador.';
+      expect(await screen.findByText(warning)).toBeVisible();
+      await user.click(screen.getByRole('button', { name: 'Cerrar' }));
+      expect(screen.queryByText(warning)).not.toBeInTheDocument();
     });
   });
 });

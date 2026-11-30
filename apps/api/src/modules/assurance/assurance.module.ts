@@ -12,6 +12,8 @@ import {
 } from '@iwana/db';
 import { ASSURANCE_FIELD_SERVICE_QUEUE } from '@iwana/shared';
 import { WfmModule } from '../wfm/wfm.module';
+import { TenantModule } from '../tenant/tenant.module';
+import { OrganizationModule } from '../organization/organization.module';
 import { SubscribersModule } from '../crm/subscribers/subscribers.module';
 import { ExecutionOrderSchedulingModule } from '../tasks/execution-order-scheduling.module';
 import { AssuranceAssigneeNamesModule } from '../users/ports/assurance-assignee-names.module';
@@ -29,6 +31,12 @@ import { ASSURANCE_EXECUTION_ORDER_NOTIFIER_PORT } from '../tasks/ports/assuranc
 import { AssuranceDashboardService } from './services/assurance-dashboard.service';
 import { CommentsService } from './services/comments.service';
 import { PqrService } from './services/pqr.service';
+import { PqrCunService } from './services/pqr-cun.service';
+import { PqrDeadlineShortenService } from './services/pqr-deadline-shorten.service';
+import { PqrOperatorCodeListener } from './listeners/pqr-operator-code.listener';
+import { PqrBusinessDaysListener } from './listeners/pqr-business-days.listener';
+import { AssuranceTenantSettingsReadPort } from './ports/assurance-tenant-settings-read.port';
+import { AssuranceTenantSettingsReadAdapter } from './ports/assurance-tenant-settings-read.adapter';
 import { SlaService } from './services/sla.service';
 import { TicketsService } from './services/tickets.service';
 import { TimelineService } from './services/timeline.service';
@@ -60,6 +68,10 @@ import { AssuranceDashboardSeriesModule } from './dashboard/assurance-dashboard-
     MediaModule,
     // Serie diaria de casos del inicio del portal (HLD-MOD02 v3.0 §3 N3).
     AssuranceDashboardSeriesModule,
+    // Solo por AssuranceTenantSettingsReadPort: IO del CUN de la empresa (spec 2026-11-29 §3.1.4).
+    TenantModule,
+    // Solo por PqrBusinessDaysReadPort: sábado hábil según el horario de la empresa (spec §3.7).
+    OrganizationModule,
   ],
   controllers: [AssuranceController],
   providers: [
@@ -68,6 +80,14 @@ import { AssuranceDashboardSeriesModule } from './dashboard/assurance-dashboard-
     TimelineService,
     SlaService,
     PqrService,
+    PqrCunService,
+    PqrDeadlineShortenService,
+    PqrOperatorCodeListener,
+    PqrBusinessDaysListener,
+    {
+      provide: AssuranceTenantSettingsReadPort,
+      useClass: AssuranceTenantSettingsReadAdapter,
+    },
     AssuranceDashboardService,
     TicketAttachmentsService,
     {

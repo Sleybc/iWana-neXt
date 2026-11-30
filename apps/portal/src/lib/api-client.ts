@@ -1751,6 +1751,8 @@ export interface TenantSelfSettings {
   language: string;
   country: string;
   fiberInstallationThresholdMeters: number;
+  /** IO del CUN asignado por la SIC; null si la empresa no lo ha configurado. */
+  pqrOperatorCode: string | null;
   features: {
     billing: boolean;
     mfa_required_all: boolean;
@@ -2516,6 +2518,7 @@ export interface UpdateTenantSelfSettingsDto {
   currency?: string;
   language?: string;
   country?: string;
+  pqrOperatorCode?: string;
   features?: {
     mfa_required_all?: boolean;
   };
@@ -3519,6 +3522,16 @@ export interface AssuranceTicket {
   createdByUserId: string;
   createdAt: string;
   updatedAt: string;
+  /**
+   * CUN de la PQR (16 dígitos; spec MOD10 2026-11-29 §3.1). Null fuera de PQR o con el código de
+   * operador pendiente. La API siempre lo envía; opcional solo por los fixtures previos.
+   */
+  pqrCun?: string | null;
+  /**
+   * Fecha de presentación de la PQR (spec MOD10 2026-11-29 §3.2); el plazo legal corre desde aquí.
+   * Null fuera de PQR. La API siempre lo envía; opcional solo por los fixtures previos.
+   */
+  pqrReceivedAt?: string | null;
   /** Solo en el listado (`GET /tickets`): adjuntos visibles para quien consulta. */
   attachmentCount?: TicketListAttachmentCountField['attachmentCount'];
   /** Solo en el listado, paso 2 (spec MOD05 Soporte §16 B-1, B-2). */
@@ -3623,6 +3636,16 @@ export interface CreateAssuranceTicketDto {
   queueName?: TicketQueue | null | undefined;
   fieldDecision?: TicketFieldDecision | undefined;
   slaPolicyId?: string | null | undefined;
+  /** Solo PQR: fecha de presentación en ISO con offset; sin ella vale la creación. */
+  pqrReceivedAt?: string | undefined;
+  /** Obligatoria si se envía `pqrReceivedAt`; va al historial. */
+  pqrReceivedAtReason?: string | undefined;
+}
+
+/** Corrección de la fecha de presentación de una PQR (solo administrador, spec §3.2.2). */
+export interface CorrectPqrReceivedAtDto {
+  receivedAt: string;
+  reason: string;
 }
 
 export interface UpdateAssuranceTicketDto {
@@ -3828,6 +3851,13 @@ export const assuranceApi = {
     update: (id: string, dto: UpdateAssuranceTicketDto, tenantSlug?: string) =>
       request<AssuranceTicket>(
         `/assurance/tickets/${id}`,
+        { method: 'PATCH', body: JSON.stringify(dto), returnFullResponse: true },
+        tenantSlug,
+      ),
+
+    correctPqrReceivedAt: (id: string, dto: CorrectPqrReceivedAtDto, tenantSlug?: string) =>
+      request<AssuranceTicket>(
+        `/assurance/tickets/${id}/pqr-received-at`,
         { method: 'PATCH', body: JSON.stringify(dto), returnFullResponse: true },
         tenantSlug,
       ),

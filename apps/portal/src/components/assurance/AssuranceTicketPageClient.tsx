@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { ArrowLeft, SearchX } from 'lucide-react';
+import { UserRole } from '@iwana/shared';
 import type { InternalUser } from '@/lib/api-client';
 import { useAuth } from '@/components/auth/AuthProvider';
 import { PageHeader } from '@/components/layout/PageHeader';
@@ -106,6 +107,8 @@ export function AssuranceTicketPageClient() {
       assignees={assignees}
       canManage={canManage}
       canOperate={canView}
+      canConfigurePqrOperatorCode={user?.role === UserRole.ADMIN}
+      canCorrectPqrReceivedAt={user?.role === UserRole.ADMIN}
       emptyDescription="Vuelve a la mesa de ayuda para elegir otro caso."
       // Ticket cerrado: la creación vive en Mesa de ayuda; se abre allí con su cliente (§2).
       onCreateFollowUpTicket={

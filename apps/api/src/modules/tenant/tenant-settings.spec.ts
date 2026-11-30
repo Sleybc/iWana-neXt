@@ -1,4 +1,6 @@
 import { EventEmitter2 } from '@nestjs/event-emitter';
+import { plainToInstance } from 'class-transformer';
+import { validate } from 'class-validator';
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { Test, TestingModule } from '@nestjs/testing';
@@ -10,6 +12,8 @@ import { REDIS_CLIENT } from '../redis/redis.module';
 import { SearchQueueService } from '../search/search-queue.service';
 import { PlatformAuditService } from '../audit/platform-audit.service';
 import { TenantService } from './tenant.service';
+import { UpdateTenantSelfSettingsDto } from './dto/tenant-self-update.dto';
+import { TENANT_PQR_OPERATOR_CODE_SET_EVENT } from './events/tenant-settings.events';
 
 function buildTenant(overrides: Partial<Tenant> = {}): Tenant {
   return {
@@ -69,6 +73,7 @@ function buildTenant(overrides: Partial<Tenant> = {}): Tenant {
 describe('Tenant settings', () => {
   let service: TenantService;
   let repo: jest.Mocked<Repository<Tenant>>;
+  let eventEmitter: { emitAsync: jest.Mock };
 
   const redisMock = {
     get: jest.fn().mockResolvedValue(null),
@@ -121,6 +126,7 @@ describe('Tenant settings', () => {
 
     service = module.get<TenantService>(TenantService);
     repo = module.get(getRepositoryToken(Tenant));
+    eventEmitter = module.get(EventEmitter2);
     jest.clearAllMocks();
   });
 
@@ -338,5 +344,81 @@ describe('Tenant settings', () => {
       '22222222-2222-4222-8222-222222222222',
       tenant.schemaName,
     );
+  });
+
+  describe('IO del CUN (spec 2026-11-29 §3.1.4)', () => {
+    const actorId = '3a1c5f0e-6b0a-4b8e-9d55-0d1f3a7c2b11';
+
+    it('guarda el IO, lo audita con su autor y emite el evento para componer los CUN pendientes', async () => {
+      const tenant = buildTenant({ settings: {} });
+      repo.findOne.mockResolvedValue(tenant);
+      repo.save.mockImplementation(async (entity) => entity as Tenant);
+
+      const result = await service.updateTenantSelfSettings(
+        tenant.id,
+        { pqrOperatorCode: '0042' },
+        actorId,
+      );
+
+      expect(result.pqrOperatorCode).toBe('0042');
+      expect(tenant.settings).toEqual(expect.objectContaining({ pqrOperatorCode: '0042' }));
+      expect(auditServiceMock.log).toHaveBeenCalledWith(
+        expect.objectContaining({
+          entityType: 'TenantSettings',
+          userId: actorId,
+          oldValue: expect.objectContaining({ pqrOperatorCode: null }),
+          newValue: expect.objectContaining({ pqrOperatorCode: '0042' }),
+        }),
+      );
+      expect(eventEmitter.emitAsync).toHaveBeenCalledWith(TENANT_PQR_OPERATOR_CODE_SET_EVENT, {
+        tenantId: tenant.id,
+        schemaName: tenant.schemaName,
+      });
+    });
+
+    it('no emite el evento si la actualización no toca el IO', async () => {
+      const tenant = buildTenant({ settings: {} });
+      repo.findOne.mockResolvedValue(tenant);
+      repo.save.mockImplementation(async (entity) => entity as Tenant);
+
+      await service.updateTenantSelfSettings(tenant.id, { currency: 'USD' }, actorId);
+
+      expect(eventEmitter.emitAsync).not.toHaveBeenCalled();
+    });
+
+    it('un fallo al componer los CUN pendientes no revierte el IO guardado', async () => {
+      const tenant = buildTenant({ settings: {} });
+      repo.findOne.mockResolvedValue(tenant);
+      repo.save.mockImplementation(async (entity) => entity as Tenant);
+      eventEmitter.emitAsync.mockRejectedValueOnce(new Error('fallo del oyente'));
+
+      const result = await service.updateTenantSelfSettings(
+        tenant.id,
+        { pqrOperatorCode: '0042' },
+        actorId,
+      );
+
+      expect(result.pqrOperatorCode).toBe('0042');
+    });
+
+    it('devuelve null si la empresa no ha configurado el IO', async () => {
+      repo.findOne.mockResolvedValue(buildTenant({ settings: {} }));
+
+      const data = await service.getTenantSelfSettings('9f6e39ec-d756-4447-ad8f-bf6b768feefe');
+
+      expect(data.pqrOperatorCode).toBeNull();
+    });
+
+    it('el DTO rechaza un IO que no tenga 4 dígitos', async () => {
+      const errors = await validate(
+        plainToInstance(UpdateTenantSelfSettingsDto, { pqrOperatorCode: '123' }),
+      );
+      expect(errors[0]?.constraints).toEqual(
+        expect.objectContaining({ matches: 'El código de operador del CUN son 4 dígitos.' }),
+      );
+      expect(
+        await validate(plainToInstance(UpdateTenantSelfSettingsDto, { pqrOperatorCode: ' 0042 ' })),
+      ).toEqual([]);
+    });
   });
 });

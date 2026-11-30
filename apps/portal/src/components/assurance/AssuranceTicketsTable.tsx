@@ -3,7 +3,7 @@
 import type { ReactNode } from 'react';
 import { CalendarClock, ClipboardList, Paperclip } from 'lucide-react';
 import { Badge, Button, Select, cn, interactiveFocusClassName } from '@iwana/ui';
-import { SlaBreachStatus } from '@iwana/shared';
+import { SlaBreachStatus, TicketType } from '@iwana/shared';
 import type { AssuranceTicket, ListAssuranceTicketsParams } from '@/lib/api-client';
 import { formatDueRelative } from '@/lib/format-relative-time';
 import {
@@ -64,8 +64,10 @@ interface DueCell {
 }
 
 function buildDueCell(ticket: AssuranceTicket, now: number): DueCell | null {
-  // Regla E: «Sin plazo» solo cuando el ticket no tiene política de plazo.
-  const hasPolicy = Boolean(ticket.slaPolicyId);
+  // Regla E: «Sin plazo» solo cuando el ticket no tiene plazo: ni política, ni plazo legal de PQR.
+  const hasPolicy =
+    Boolean(ticket.slaPolicyId) ||
+    (ticket.type === TicketType.PQR && Boolean(ticket.slaResolveByAt));
   const breached = BREACHED_STATUSES.has(ticket.slaBreachStatus);
   const atRisk = ticket.slaBreachStatus === SlaBreachStatus.AT_RISK;
   const stateLabel = breached || atRisk ? getAssuranceSlaStatusLabel(ticket.slaBreachStatus) : null;
@@ -422,6 +424,11 @@ export function AssuranceTicketsTable({
                             >
                               {ticket.ticketNumber}
                             </button>
+                            {ticket.pqrCun ? (
+                              <span className="shrink-0 font-mono text-xs text-iwana-secondary-700 dark:text-gray-300">
+                                {`CUN ${ticket.pqrCun}`}
+                              </span>
+                            ) : null}
                             <TicketPriorityBadge priority={ticket.priority} />
                             <span className="text-xs text-gray-600 dark:text-gray-300">
                               {getAssuranceTicketTypeLabel(ticket.type)}

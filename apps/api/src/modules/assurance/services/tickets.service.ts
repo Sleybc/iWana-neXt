@@ -58,6 +58,8 @@ import {
 import {
   AssignTicketInput,
   AssignTicketSchema,
+  CorrectPqrReceivedAtInput,
+  CorrectPqrReceivedAtSchema,
   CreateTicketInput,
   CreateTicketSchema,
   FindOrCreateInstallationTicketDto,
@@ -78,13 +80,16 @@ import { AssuranceFieldServicePort } from '../ports/assurance-field-service.port
 import { FieldServiceWorkPort } from '../ports/field-service-work.port';
 import { AssuranceAssigneeNamesPort } from '../ports/assurance-assignee-names.port';
 import { PqrService } from './pqr.service';
+import { PqrCunService } from './pqr-cun.service';
+import { PqrDeadlineShortenService } from './pqr-deadline-shorten.service';
+import { PqrBusinessDaysReadPort } from '../../organization/ports/pqr-business-days-read.port';
 import {
   escapeLikePattern,
   LIKE_ESCAPE_CLAUSE,
   SLA_BREACH_CASE_SQL,
   WORK_QUEUE_PREDICATE_SQL,
 } from './ticket-list-sql';
-import { AT_RISK_THRESHOLD_RATIO, SlaService } from './sla.service';
+import { AT_RISK_THRESHOLD_RATIO, type PqrBusinessCalendar, SlaService } from './sla.service';
 import { TimelineService } from './timeline.service';
 import {
   CrmSubscriberReadPort,
@@ -231,10 +236,13 @@ export class TicketsService {
     @InjectDataSource() private readonly dataSource: DataSource,
     private readonly slaService: SlaService,
     private readonly pqrService: PqrService,
+    private readonly pqrCunService: PqrCunService,
     private readonly timelineService: TimelineService,
     private readonly fieldServicePort: AssuranceFieldServicePort,
     @Inject(CrmSubscriberReadPort)
     private readonly crmSubscriberReadPort: CrmSubscriberReadPort,
+    private readonly pqrBusinessDays: PqrBusinessDaysReadPort,
+    private readonly deadlineShorten: PqrDeadlineShortenService,
     @Optional()
     @Inject(FieldServiceWorkPort)
     private readonly fieldServiceWorkPort?: FieldServiceWorkPort,
@@ -247,6 +255,40 @@ export class TicketsService {
     @Inject(AssuranceAssigneeNamesPort)
     private readonly assigneeNamesPort?: AssuranceAssigneeNamesPort,
   ) {}
+
+  private async pqrCalendar(tenantId: string, schemaName: string): Promise<PqrBusinessCalendar> {
+    return {
+      saturdayIsBusinessDay: await this.pqrBusinessDays.isSaturdayBusinessDay({
+        tenantId,
+        schemaName,
+      }),
+    };
+  }
+
+  /**
+   * Cierra la carrera con un cambio del sábado: el listener no ve una PQR sin commit. Si el sábado
+   * se abrió mientras se guardaba, se acorta su plazo aquí; un fallo solo deja registro.
+   */
+  private async reconcileSaturday(
+    ticket: SupportTicket,
+    scope: { tenantId: string; schemaName: string },
+    used: PqrBusinessCalendar,
+  ): Promise<void> {
+    if (used.saturdayIsBusinessDay) return;
+    try {
+      const current = await this.pqrCalendar(scope.tenantId, scope.schemaName);
+      if (!current.saturdayIsBusinessDay) return;
+      const shortened = await this.deadlineShorten.shortenTicket(
+        { ...scope, ticketId: ticket.id },
+        current,
+      );
+      if (shortened) Object.assign(ticket, shortened);
+    } catch (error) {
+      this.logger.error(
+        `[assurance] pqr_saturday_reconcile_failed tenantId=${scope.tenantId} ${summarizeErrorForLog(error)}`,
+      );
+    }
+  }
 
   async generateTicketNumber(
     manager: Pick<EntityManager, 'createQueryBuilder'>,
@@ -271,8 +313,14 @@ export class TicketsService {
   async create(input: CreateTicketInput, actor: JwtPayload): Promise<SupportTicket> {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
     const validated = CreateTicketSchema.parse(input);
+    // Fuera de la transacción: el puerto abre su propia conexión al schema del tenant.
+    const pqrCalendar =
+      validated.type === TicketType.PQR ? await this.pqrCalendar(tenantId, schemaName) : null;
+    // Igual que el calendario: el IO se lee antes de abrir la transacción y bloquear el contador.
+    const pqrOperatorCode =
+      validated.type === TicketType.PQR ? await this.pqrCunService.operatorCode(tenantId) : null;
 
-    return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
+    const created = await runInTenantSchema(this.dataSource, schemaName, async (qr) => {
       await this.crmSubscriberReadPort.assertWritableReferences(
         ticketTitularReferences(validated),
         qr,
@@ -295,9 +343,19 @@ export class TicketsService {
             );
       }
 
-      const deadlines = isPqr
-        ? { slaFirstResponseAt: null, slaResolveByAt: null }
-        : this.slaService.calculateDeadlines(appliedPolicy, createdAt);
+      // El plazo legal de la PQR corre desde su presentación, que puede ser anterior al registro.
+      const pqrReceivedAt = isPqr
+        ? validated.pqrReceivedAt
+          ? new Date(validated.pqrReceivedAt)
+          : createdAt
+        : null;
+      const deadlines =
+        pqrReceivedAt && pqrCalendar
+          ? {
+              slaFirstResponseAt: null,
+              slaResolveByAt: this.slaService.calculatePqrDeadline(pqrReceivedAt, pqrCalendar),
+            }
+          : this.slaService.calculateDeadlines(appliedPolicy, createdAt);
 
       let saved: SupportTicket | null = null;
 
@@ -322,6 +380,7 @@ export class TicketsService {
           slaPolicyId: appliedPolicy?.id ?? validated.slaPolicyId ?? null,
           slaFirstResponseAt: deadlines.slaFirstResponseAt,
           slaResolveByAt: deadlines.slaResolveByAt,
+          pqrReceivedAt,
           firstRespondedAt: null,
           resolvedAt: null,
           closedAt: null,
@@ -377,17 +436,43 @@ export class TicketsService {
         });
       }
 
-      if (isPqr) {
+      if (pqrReceivedAt && deadlines.slaResolveByAt) {
         await this.pqrService.createInitialPqrRecord(
           qr.manager,
           saved.id,
           tenantId,
-          this.slaService.calculatePqrDeadline(createdAt),
+          deadlines.slaResolveByAt,
         );
+        await this.timelineService.recordWithManager(qr.manager, {
+          ticketId: saved.id,
+          tenantId,
+          eventType: TicketTimelineEventType.PQR_DEADLINE_SET,
+          payload: {
+            receivedAt: pqrReceivedAt.toISOString(),
+            deadlineAt: deadlines.slaResolveByAt.toISOString(),
+            ...(validated.pqrReceivedAtReason ? { reason: validated.pqrReceivedAtReason } : {}),
+          },
+          actorUserId: actor.sub,
+        });
+        const cun = await this.pqrCunService.reserve(
+          qr.manager,
+          tenantId,
+          saved.id,
+          createdAt,
+          pqrOperatorCode,
+        );
+        saved.pqrCun = cun.cun;
+        saved.pqrCunYear = cun.year;
+        saved.pqrCunSeq = cun.seq;
       }
 
       return saved;
     });
+
+    if (pqrCalendar) {
+      await this.reconcileSaturday(created, { tenantId, schemaName }, pqrCalendar);
+    }
+    return created;
   }
 
   async list(query: ListTicketsQueryInput, actor: JwtPayload): Promise<ListTicketsResponseDto> {
@@ -974,6 +1059,76 @@ export class TicketsService {
     });
   }
 
+  /**
+   * Corrige la fecha de presentación de una PQR abierta y recalcula su plazo legal en el ticket y
+   * en el registro `INITIAL_RESPONSE`, en la misma transacción (spec 2026-11-29 §3.2.2). La
+   * justificación va solo al historial.
+   */
+  async correctPqrReceivedAt(
+    id: string,
+    input: CorrectPqrReceivedAtInput,
+    actor: JwtPayload,
+  ): Promise<SupportTicket> {
+    const { tenantId, schemaName } = TenantContext.getOrThrow();
+    const validated = CorrectPqrReceivedAtSchema.parse(input);
+    const calendar = await this.pqrCalendar(tenantId, schemaName);
+
+    const corrected = await runInTenantSchema(this.dataSource, schemaName, async (qr) => {
+      const ticket = await qr.manager.findOne(SupportTicket, {
+        where: { id, tenantId },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!ticket) {
+        throw new NotFoundException('Ticket no encontrado');
+      }
+      if (ticket.type !== TicketType.PQR) {
+        throw new BadRequestException('Solo una PQR tiene fecha de presentación.');
+      }
+      assertTicketWritable(ticket);
+
+      const receivedAt = new Date(validated.receivedAt);
+      // Una presentación posterior al registro alargaría el plazo legal: no se admite.
+      if (receivedAt.getTime() > ticket.createdAt.getTime()) {
+        throw new BadRequestException(
+          'La fecha de presentación no puede ser posterior al registro.',
+        );
+      }
+      const currentReceivedAt = ticket.pqrReceivedAt ?? ticket.createdAt;
+      if (receivedAt.getTime() === currentReceivedAt.getTime()) {
+        throw new BadRequestException('Es la fecha que ya tiene la PQR.');
+      }
+      const deadlineAt = this.slaService.calculatePqrDeadline(receivedAt, calendar);
+      const updates: Partial<SupportTicket> = {
+        pqrReceivedAt: receivedAt,
+        slaResolveByAt: deadlineAt,
+      };
+      updates.slaBreachStatus = this.slaService.deriveBreachStatus(
+        Object.assign(new SupportTicket(), ticket, updates),
+      );
+
+      await qr.manager.update(SupportTicket, { id, tenantId }, updates);
+      await this.pqrService.moveInitialDeadline(qr.manager, id, tenantId, deadlineAt);
+      await this.timelineService.recordWithManager(qr.manager, {
+        ticketId: id,
+        tenantId,
+        eventType: TicketTimelineEventType.PQR_DEADLINE_SET,
+        payload: {
+          previousReceivedAt: currentReceivedAt.toISOString(),
+          previousDeadlineAt: ticket.slaResolveByAt?.toISOString() ?? null,
+          receivedAt: receivedAt.toISOString(),
+          deadlineAt: deadlineAt.toISOString(),
+          reason: validated.reason,
+        },
+        actorUserId: actor.sub,
+      });
+
+      return qr.manager.findOneByOrFail(SupportTicket, { id, tenantId });
+    });
+
+    await this.reconcileSaturday(corrected, { tenantId, schemaName }, calendar);
+    return corrected;
+  }
+
   async assign(id: string, input: AssignTicketInput, actor: JwtPayload): Promise<SupportTicket> {
     const validated = AssignTicketSchema.parse(input);
 
@@ -997,7 +1152,12 @@ export class TicketsService {
     const validated = TransitionTicketSchema.parse(input);
 
     return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
-      const ticket = await qr.manager.findOne(SupportTicket, { where: { id, tenantId } });
+      // Bloqueo de fila: una corrección de la fecha de presentación concurrente espera y el estado
+      // de plazo se deriva con el plazo vigente.
+      const ticket = await qr.manager.findOne(SupportTicket, {
+        where: { id, tenantId },
+        lock: { mode: 'pessimistic_write' },
+      });
 
       if (!ticket) {
         throw new NotFoundException(`Ticket ${id} no encontrado`);

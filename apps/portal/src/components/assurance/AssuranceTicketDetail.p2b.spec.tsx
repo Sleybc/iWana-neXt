@@ -4,7 +4,7 @@
  * nombres y enlaces contra el contrato del detalle (`ticket-detail.contract.ts`), búsqueda de la
  * orden por número y destinos de estado solo de `allowedTransitions`.
  */
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {
   AccessPermissionKey,
@@ -24,6 +24,7 @@ import {
 import type { AssuranceTicket, InternalUser } from '@/lib/api-client';
 import { ApiError, assuranceApi } from '@/lib/api-client';
 import { AssuranceTicketDrawer } from './AssuranceTicketDrawer';
+import { toBogotaDateTimeInputValue } from './assurance-ticket-model';
 
 const mockGranted: { current: ReadonlySet<AccessPermissionKey> } = { current: new Set() };
 const mockPermissions = {
@@ -691,5 +692,154 @@ describe('P2b · L buscador de orden exige ver órdenes de trabajo', () => {
     expect(row(field, 'Visita técnica')).toHaveTextContent('Requerida');
     expect(row(field, 'Orden de trabajo')).toHaveTextContent('Sin vincular');
     expect(within(field).queryByRole('link')).toBeNull();
+  });
+});
+
+describe('CUN de la PQR (spec MOD10 2026-11-29 §3.1.5 y §3.1.7)', () => {
+  const pqr = { type: TicketType.PQR };
+
+  it('muestra el CUN en Datos del caso', () => {
+    const { dialog } = renderDrawer({
+      ticket: makeTicket({ ...pqr, pqrCun: '0042260000000007' }),
+    });
+    expect(row(card(dialog, 'Datos del caso'), 'CUN')).toHaveTextContent('0042260000000007');
+    expect(
+      within(dialog).queryByText('CUN pendiente: revisa el código de operador en Configuración.'),
+    ).not.toBeInTheDocument();
+  });
+
+  it('avisa al administrador cuando el CUN está pendiente, con enlace a Configuración', () => {
+    const { dialog } = renderDrawer({
+      ticket: makeTicket({ ...pqr, pqrCun: null }),
+      canConfigurePqrOperatorCode: true,
+    });
+
+    expect(row(card(dialog, 'Datos del caso'), 'CUN')).toHaveTextContent('Pendiente');
+    const notice = within(dialog).getByText(
+      'CUN pendiente: revisa el código de operador en Configuración.',
+    );
+    expect(notice).toBeVisible();
+    // Aviso fijo: no se anuncia en cada render.
+    expect(notice.closest('[role="status"], [role="alert"]')).toBeNull();
+    expect(within(dialog).getByRole('link', { name: 'Ir a Configuración' })).toHaveAttribute(
+      'href',
+      '/dashboard/settings/organization',
+    );
+  });
+
+  it('a quien no administra no le pide configurar nada', () => {
+    const { dialog } = renderDrawer({
+      ticket: makeTicket({ ...pqr, pqrCun: null }),
+      canConfigurePqrOperatorCode: false,
+    });
+
+    expect(row(card(dialog, 'Datos del caso'), 'CUN')).toHaveTextContent('Pendiente');
+    expect(within(dialog).queryByText(/CUN pendiente: revisa/u)).not.toBeInTheDocument();
+  });
+
+  it('un ticket que no es PQR no muestra CUN', () => {
+    const { dialog } = renderDrawer();
+    expect(
+      within(card(dialog, 'Datos del caso')).queryByText('CUN', { selector: 'dt' }),
+    ).toBeNull();
+  });
+});
+
+describe('Fecha de presentación de la PQR (spec MOD10 2026-11-29 §3.2)', () => {
+  const pqr = {
+    type: TicketType.PQR,
+    pqrCun: '0042260000000007',
+    createdAt: '2026-11-30T15:00:00.000Z',
+    pqrReceivedAt: '2026-11-27T21:00:00.000Z',
+    slaResolveByAt: '2026-12-19T04:59:59.999Z',
+  };
+
+  it('muestra la presentación y el vencimiento en hora de Bogotá', () => {
+    const { dialog } = renderDrawer({ ticket: makeTicket(pqr) });
+    const dates = card(dialog, 'Fechas');
+
+    // 27-nov 21:00Z = 16:00 en Bogotá; 19-dic 04:59Z = 18-dic 23:59 en Bogotá.
+    expect(row(dates, 'Presentada el')).toHaveTextContent(/27(\/11\/| nov )2026.*4:00/u);
+    expect(row(dates, 'Vence el')).toHaveTextContent(/18(\/12\/| dic )2026.*11:59/u);
+  });
+
+  it('el administrador corrige la fecha con justificación desde el detalle de una PQR abierta', async () => {
+    const user = userEvent.setup();
+    const onCorrectPqrReceivedAt = jest.fn(async () => undefined);
+    const { dialog } = renderDrawer({
+      ticket: makeTicket(pqr),
+      canCorrectPqrReceivedAt: true,
+      onCorrectPqrReceivedAt,
+    });
+
+    await user.click(
+      within(dialog).getByRole('button', { name: 'Corregir fecha de presentación' }),
+    );
+    const date = within(dialog).getByLabelText('Fecha de presentación') as HTMLInputElement;
+    expect(date.value).toBe('2026-11-27T16:00');
+    const save = within(dialog).getByRole('button', { name: 'Guardar fecha' });
+    const reason = within(dialog).getByLabelText('Justificación');
+    expect(reason).toHaveAccessibleDescription(
+      'Mínimo 5 caracteres. Queda en el historial del caso. No escribas datos personales del titular.',
+    );
+    await user.type(reason, 'Fecha del radicado físico');
+
+    // Recién abierto: sin cambio no se guarda, pero tampoco se marca error.
+    expect(save).toBeDisabled();
+    expect(date).not.toHaveAttribute('aria-invalid', 'true');
+    expect(
+      within(dialog).queryByText('Es la fecha que ya tiene la PQR; cámbiala para corregirla.'),
+    ).toBeNull();
+
+    // Si la persona vuelve a la misma fecha, ahora sí se explica.
+    fireEvent.change(date, { target: { value: '2026-11-26T09:30' } });
+    fireEvent.change(date, { target: { value: '2026-11-27T16:00' } });
+    expect(
+      within(dialog).getByText('Es la fecha que ya tiene la PQR; cámbiala para corregirla.'),
+    ).toBeInTheDocument();
+    expect(save).toBeDisabled();
+
+    // Una fecha futura tampoco.
+    fireEvent.change(date, {
+      target: { value: toBogotaDateTimeInputValue(new Date(Date.now() + 2 * 86_400_000)) },
+    });
+    expect(
+      within(dialog).getByText('La fecha de presentación no puede ser futura.'),
+    ).toBeInTheDocument();
+    expect(save).toBeDisabled();
+
+    fireEvent.change(date, { target: { value: '2026-11-26T09:30' } });
+    expect(save).toBeEnabled();
+    await user.click(save);
+
+    expect(onCorrectPqrReceivedAt).toHaveBeenCalledWith({
+      receivedAt: '2026-11-26T09:30:00-05:00',
+      reason: 'Fecha del radicado físico',
+    });
+  });
+
+  it('sin rol de administrador no ofrece corregir', () => {
+    const { dialog } = renderDrawer({
+      ticket: makeTicket(pqr),
+      onCorrectPqrReceivedAt: jest.fn(async () => undefined),
+    });
+    expect(
+      within(dialog).queryByRole('button', { name: 'Corregir fecha de presentación' }),
+    ).toBeNull();
+  });
+
+  it.each([
+    ['cerrada', { ...pqr, status: TicketStatus.CLOSED }],
+    ['cancelada', { ...pqr, status: TicketStatus.CANCELLED }],
+    ['que no es PQR', { type: TicketType.CUSTOMER_INCIDENT }],
+  ])('no ofrece corregir en un ticket %s', (_name, overrides) => {
+    const { dialog } = renderDrawer({
+      ticket: makeTicket(overrides),
+      canCorrectPqrReceivedAt: true,
+      onCorrectPqrReceivedAt: jest.fn(async () => undefined),
+    });
+    expect(
+      within(dialog).queryByRole('button', { name: 'Corregir fecha de presentación' }),
+    ).toBeNull();
   });
 });

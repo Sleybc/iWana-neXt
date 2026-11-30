@@ -5,6 +5,8 @@ import {
   TICKET_LIST_ORDERS,
 } from '@iwana/shared';
 import {
+  PQR_CUN_OPENAPI,
+  PQR_RECEIVED_AT_OPENAPI,
   TICKET_ACTIVE_VISIT_OPENAPI,
   TICKET_EXECUTION_ORDER_OPENAPI,
 } from './ticket-detail.openapi';
@@ -23,6 +25,8 @@ export const TICKET_LIST_OPENAPI: SchemaObject = {
         type: 'object',
         required: [
           'id',
+          'pqrCun',
+          'pqrReceivedAt',
           'attachmentCount',
           'assignedUserDisplayName',
           'activeVisit',
@@ -33,6 +37,8 @@ export const TICKET_LIST_OPENAPI: SchemaObject = {
         ],
         properties: {
           id: { type: 'string', format: 'uuid' },
+          pqrCun: PQR_CUN_OPENAPI,
+          pqrReceivedAt: PQR_RECEIVED_AT_OPENAPI,
           attachmentCount: {
             type: 'integer',
             minimum: 0,

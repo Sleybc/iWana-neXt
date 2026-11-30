@@ -47,6 +47,7 @@ jest.mock('@/lib/api-client', () => ({
   organizationApi: {
     list: jest.fn(),
     get: jest.fn(),
+    getCompanyHours: jest.fn(),
     create: jest.fn(),
     delete: jest.fn(),
     update: jest.fn(),
@@ -167,6 +168,7 @@ describe('OrganizationSettingsClient', () => {
       organizationApi: {
         list: jest.Mock;
         get: jest.Mock;
+        getCompanyHours: jest.Mock;
         create: jest.Mock;
         delete: jest.Mock;
         update: jest.Mock;
@@ -208,6 +210,7 @@ describe('OrganizationSettingsClient', () => {
       }),
     });
     organizationApi.get.mockResolvedValue(organizationDetail);
+    organizationApi.getCompanyHours.mockResolvedValue([]);
     organizationApi.create.mockResolvedValue({
       ...organizationDetail,
       id: 'site-2',
@@ -262,6 +265,45 @@ describe('OrganizationSettingsClient', () => {
 
     const section = await screen.findByTestId('operator-contract-profile');
     expect(section).toHaveAttribute('data-can-edit', 'false');
+  });
+
+  it('deduce los días hábiles de PQR del horario de atención de la empresa (spec MOD10 §3.7)', async () => {
+    const { organizationApi } = jest.requireMock('@/lib/api-client') as {
+      organizationApi: { getCompanyHours: jest.Mock };
+    };
+    organizationApi.getCompanyHours.mockResolvedValue([
+      {
+        weekday: BusinessHoursWeekday.SATURDAY,
+        isOpen: true,
+        opensAt: '08:00:00',
+        closesAt: '12:00:00',
+      },
+    ]);
+
+    render(<OrganizationSettingsClient />);
+
+    expect(
+      await screen.findByText(
+        'Días hábiles para PQR: lunes a sábado, según tu horario de atención.',
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('sin acceso al horario de la empresa muestra la regla general de días hábiles', async () => {
+    const { organizationApi } = jest.requireMock('@/lib/api-client') as {
+      organizationApi: { getCompanyHours: jest.Mock };
+    };
+    organizationApi.getCompanyHours.mockRejectedValue(new Error('Sin permiso'));
+
+    render(<OrganizationSettingsClient />);
+
+    expect(
+      await screen.findByText(
+        'Días hábiles para PQR: según el horario de atención de la empresa. Domingos y festivos nunca cuentan.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/lunes a (sábado|viernes)/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/No pudimos cargar la información/)).not.toBeInTheDocument();
   });
 
   it('mantiene las tarjetas de organización dentro del ancho disponible', async () => {

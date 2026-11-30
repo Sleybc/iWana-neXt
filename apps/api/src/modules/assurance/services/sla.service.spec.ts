@@ -105,4 +105,96 @@ describe('SlaService', () => {
       expect(result).toBe(SlaBreachStatus.OK);
     });
   });
+  describe('deriveBreachStatus — PQR (spec 2026-11-29 §3.2.4)', () => {
+    afterEach(() => jest.useRealTimers());
+
+    it('mide el riesgo de la PQR desde la fecha de presentación', () => {
+      jest.useFakeTimers().setSystemTime(new Date('2026-12-10T12:00:00Z'));
+      const status = service.deriveBreachStatus({
+        createdAt: new Date('2026-12-09T12:00:00Z'), // registrada ayer
+        pqrReceivedAt: new Date('2026-11-20T12:00:00Z'), // presentada antes
+        slaResolveByAt: new Date('2026-12-12T04:59:59.999Z'),
+        slaFirstResponseAt: null,
+        firstRespondedAt: null,
+        resolvedAt: null,
+        status: TicketStatus.IN_PROGRESS,
+      });
+      expect(status).toBe(SlaBreachStatus.AT_RISK);
+    });
+  });
+
+  describe('calculatePqrDeadline con calendario de la empresa (spec §3.7)', () => {
+    // Fechas contadas a mano; el 8-dic-2026, el 6-ene-2027 (Reyes, lunes 11) y el 13 y 20 de julio son festivos.
+    const cases: Array<[string, string, boolean, string]> = [
+      [
+        'lunes, sin sábado; salta el festivo del 8-dic',
+        '2026-11-30T15:00:00Z',
+        false,
+        '2026-12-23T04:59:59.999Z',
+      ],
+      ['lunes, con sábado hábil', '2026-11-30T15:00:00Z', true, '2026-12-19T04:59:59.999Z'],
+      [
+        'viernes 23:30 en Bogotá, sin sábado',
+        '2026-11-28T04:30:00Z',
+        false,
+        '2026-12-22T04:59:59.999Z',
+      ],
+      [
+        'presentada en sábado, sin sábado hábil',
+        '2026-11-28T15:00:00Z',
+        false,
+        '2026-12-22T04:59:59.999Z',
+      ],
+      [
+        'presentada en sábado, con sábado hábil: cuenta desde el lunes',
+        '2026-11-28T15:00:00Z',
+        true,
+        '2026-12-18T04:59:59.999Z',
+      ],
+      ['presentada antes de festivo', '2026-12-07T15:00:00Z', false, '2026-12-31T04:59:59.999Z'],
+      [
+        'cruza el año y el festivo de Reyes',
+        '2026-12-24T15:00:00Z',
+        false,
+        '2027-01-20T04:59:59.999Z',
+      ],
+      [
+        'salta los festivos del 13 y el 20 de julio',
+        '2026-07-01T15:00:00Z',
+        false,
+        '2026-07-25T04:59:59.999Z',
+      ],
+      // Semana Santa temprana (spec §3.7, punto 5): 20, 21 y 24 de marzo de 2008 son festivos.
+      [
+        'Semana Santa temprana de 2008, sin sábado',
+        '2008-03-17T15:00:00Z',
+        false,
+        '2008-04-11T04:59:59.999Z',
+      ],
+      [
+        'Semana Santa temprana de 2008, con sábado hábil',
+        '2008-03-17T15:00:00Z',
+        true,
+        '2008-04-08T04:59:59.999Z',
+      ],
+      // Semana Santa de 2027: 22 (San José), 25 y 26 de marzo son festivos.
+      [
+        'cruza la Semana Santa de 2027, sin sábado',
+        '2027-03-15T15:00:00Z',
+        false,
+        '2027-04-09T04:59:59.999Z',
+      ],
+      [
+        'cruza la Semana Santa de 2027, con sábado hábil',
+        '2027-03-15T15:00:00Z',
+        true,
+        '2027-04-06T04:59:59.999Z',
+      ],
+    ];
+    it.each(cases)('%s', (_name, receivedAt, saturdayIsBusinessDay, expected) => {
+      expect(
+        service.calculatePqrDeadline(new Date(receivedAt), { saturdayIsBusinessDay }).toISOString(),
+      ).toBe(expected);
+    });
+  });
 });

@@ -61,4 +61,11 @@ describe('ticket-list.openapi (spec MOD05 pestaña Soporte §16 B-1 a B-3)', () 
     expect(TICKET_LIST_ORDER_QUERY_OPENAPI.enum).toEqual([...TICKET_LIST_ORDERS]);
     expect(TICKET_LIST_ORDER_QUERY_OPENAPI.default).toBe('recent');
   });
+
+  it('D-6: cada ticket expone pqrCun como string de 16 dígitos o null', () => {
+    expect(item.required).toContain('pqrCun');
+    expect(item.properties['pqrCun']).toEqual(
+      expect.objectContaining({ type: 'string', nullable: true, pattern: '^\\d{16}$' }),
+    );
+  });
 });

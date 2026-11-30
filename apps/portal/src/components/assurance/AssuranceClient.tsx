@@ -18,6 +18,7 @@ import {
   TicketFieldDecision,
   TicketListSearchSchema,
   TicketStatus,
+  UserRole,
 } from '@iwana/shared';
 import type { AssuranceWorkQueue, ListMeta } from '@iwana/shared';
 import type {
@@ -61,7 +62,12 @@ import { AssuranceAccessState } from './assurance-ui';
 import { createAssuranceVisitRequestAndRoute } from '@/components/scheduling/visit-request-origin-orchestration';
 import { ASSURANCE_CREATE_FROM_QUERY_KEY, ASSURANCE_TICKET_QUERY_KEY } from './assurance-routes';
 import type { SearchablePickerItem } from '@/components/shared/SearchablePicker';
-import { getFollowUpSubscriber } from './assurance-ticket-model';
+import {
+  getFollowUpSubscriber,
+  getPqrCreatedNotice,
+  PQR_CONTINUE_TO_SCHEDULE_LABEL,
+  formatPqrCreatedMessage,
+} from './assurance-ticket-model';
 import {
   getAssuranceRoleAccess,
   loadOperationalUsers,
@@ -168,6 +174,15 @@ function AssuranceClientInner() {
   const [error, setError] = useState<string | null>(null);
   const [summaryMessage, setSummaryMessage] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
+  /**
+   * Aviso de PQR radicada (spec MOD10 2026-11-29 §3.1.7): el CUN, o la advertencia si quedó
+   * pendiente. Con visita, agendar es un paso aparte para no navegar sin mostrar el CUN.
+   */
+  const [pqrNotice, setPqrNotice] = useState<{
+    tone: 'success' | 'warning';
+    message: string;
+    continueHref: string | null;
+  } | null>(null);
   const [outOfRangeNotice, setOutOfRangeNotice] = useState<string | null>(null);
 
   const [isCreateOpen, setIsCreateOpen] = useState(false);
@@ -632,6 +647,35 @@ function AssuranceClientInner() {
       {feedback && (
         <PortalAlert variant="success" title="Operación completada" description={feedback} />
       )}
+      {/* Región viva siempre montada: solo cambia su contenido, para que se anuncie el CUN.
+          `contents` evita que, vacía, sume el espacio vertical del contenedor. */}
+      <div role="status" aria-live="polite" aria-atomic="true" className="contents">
+        {pqrNotice ? (
+          <PortalAlert
+            live="off"
+            variant={pqrNotice.tone}
+            title={pqrNotice.tone === 'success' ? 'PQR radicada' : 'CUN pendiente'}
+            description={pqrNotice.message}
+            action={
+              <div className="flex flex-wrap gap-2">
+                {pqrNotice.continueHref ? (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => router.push(pqrNotice.continueHref as string)}
+                  >
+                    {PQR_CONTINUE_TO_SCHEDULE_LABEL}
+                  </Button>
+                ) : null}
+                <Button type="button" variant="ghost" size="sm" onClick={() => setPqrNotice(null)}>
+                  Cerrar
+                </Button>
+              </div>
+            }
+          />
+        ) : null}
+      </div>
       {error && (
         <PortalAlert variant="error" title="No fue posible cargar la vista" description={error} />
       )}
@@ -841,9 +885,14 @@ function AssuranceClientInner() {
               onSubmit={async ({ ticket, followUpAction }: AssuranceCreateTicketSubmitPayload) => {
                 setCreateError(null);
                 setFeedback(null);
+                setPqrNotice(null);
                 setIsCreateSubmitting(true);
+                let createdTicket: AssuranceTicket | undefined;
+                // Fuera del try: un fallo al recargar no es un fallo de la creación ni de la visita.
+                let reload = false;
                 try {
-                  const createdTicket = await assuranceApi.tickets.create(ticket);
+                  createdTicket = await assuranceApi.tickets.create(ticket);
+                  const notice = getPqrCreatedNotice(createdTicket);
 
                   if (
                     ticket.fieldDecision !== TicketFieldDecision.FIELD_SERVICE_REQUIRED ||
@@ -851,10 +900,18 @@ function AssuranceClientInner() {
                     !canManageWfmSchedule
                   ) {
                     setIsCreateOpen(false);
-                    setFeedback(
-                      `El ticket ${createdTicket.ticketNumber ?? createdTicket.id} fue creado.`,
-                    );
-                    await loadData();
+                    if (notice) {
+                      setPqrNotice({
+                        tone: notice.tone,
+                        message: notice.message,
+                        continueHref: null,
+                      });
+                    } else {
+                      setFeedback(
+                        `El ticket ${createdTicket.ticketNumber ?? createdTicket.id} fue creado.`,
+                      );
+                    }
+                    reload = true;
                     return;
                   }
 
@@ -867,11 +924,34 @@ function AssuranceClientInner() {
                   });
 
                   setIsCreateOpen(false);
-                  router.push(result.href);
+                  if (!notice) {
+                    router.push(result.href);
+                    return;
+                  }
+                  setPqrNotice({
+                    tone: notice.tone,
+                    message: notice.message,
+                    continueHref: result.href,
+                  });
+                  reload = true;
                 } catch (createTicketError) {
-                  setCreateError(mapAssuranceError(createTicketError));
+                  const notice = createdTicket ? getPqrCreatedNotice(createdTicket) : null;
+                  if (notice) {
+                    // La PQR ya existe: no se reabre el formulario, que radicaría otra con otro CR.
+                    setIsCreateOpen(false);
+                    setPqrNotice({
+                      tone: notice.tone,
+                      message: formatPqrCreatedMessage(notice, { visitFailed: true }),
+                      continueHref: null,
+                    });
+                    reload = true;
+                  } else {
+                    setCreateError(mapAssuranceError(createTicketError));
+                  }
                 } finally {
                   setIsCreateSubmitting(false);
+                  // En el finally para que el `return` de la rama sin visita no omita la recarga.
+                  if (reload) await loadData();
                 }
               }}
             />
@@ -891,6 +971,8 @@ function AssuranceClientInner() {
         assignees={assignees}
         canManage={canManageAssurance}
         canOperate={canViewAssurance}
+        canConfigurePqrOperatorCode={user?.role === UserRole.ADMIN}
+        canCorrectPqrReceivedAt={user?.role === UserRole.ADMIN}
         onCreateFollowUpTicket={canManageAssurance ? openCreateFromTicket : undefined}
         onCreateLinkedTask={() => {
           const ticketId = ticketDetail.ticketId;

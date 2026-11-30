@@ -149,4 +149,13 @@ describe('ticket-detail.openapi — espejo del contrato compartido (MOD10 paso 2
       expect(JSON.stringify(schema)).not.toMatch(/customerDisplayLabel|subscriberId|address/u);
     }
   });
+
+  it('D-6: el detalle expone pqrCun como string de 16 dígitos o null', () => {
+    const properties = TICKET_DETAIL_OPENAPI.properties as Record<string, SchemaObject>;
+    expect(TICKET_DETAIL_OPENAPI.required).toContain('pqrCun');
+    expect(properties['pqrCun']).toEqual(
+      expect.objectContaining({ type: 'string', nullable: true, pattern: '^\\d{16}$' }),
+    );
+    expect(new RegExp(properties['pqrCun']!.pattern!, 'u').test('0042260000000007')).toBe(true);
+  });
 });

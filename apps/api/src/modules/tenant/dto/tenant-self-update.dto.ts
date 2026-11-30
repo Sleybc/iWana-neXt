@@ -1,3 +1,4 @@
+import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import {
   IsBoolean,
@@ -342,6 +343,18 @@ export class UpdateTenantSelfSettingsDto {
     message: 'country debe estar en formato ISO 3166-1 alpha-2.',
   })
   country?: string;
+
+  /** IO del CUN asignado por la SIC (spec 2026-11-29 §3.1.4). */
+  @ApiPropertyOptional({
+    example: '0042',
+    description: 'IO del CUN asignado por la SIC: 4 dígitos.',
+    pattern: '^\\d{4}$',
+  })
+  @IsOptional()
+  @Transform(trimString)
+  @IsString()
+  @Matches(/^\d{4}$/, { message: 'El código de operador del CUN son 4 dígitos.' })
+  pqrOperatorCode?: string;
 
   @IsOptional()
   @ValidateNested()

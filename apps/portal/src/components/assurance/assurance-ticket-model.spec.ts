@@ -4,6 +4,7 @@ import {
   TicketPriority,
   TicketRequesterType,
   TicketStatus,
+  TicketType,
 } from '@iwana/shared';
 import type { AssuranceTicket } from '@/lib/api-client';
 import {
@@ -15,6 +16,10 @@ import {
   getTicketFieldWork,
   isTerminalTicket,
   needsAttention,
+  getPqrCreatedNotice,
+  formatPqrCreatedMessage,
+  bogotaDateTimeInputToIso,
+  toBogotaDateTimeInputValue,
 } from './assurance-ticket-model';
 
 function ticket(overrides: Partial<AssuranceTicket> = {}): AssuranceTicket {
@@ -370,5 +375,59 @@ describe('getFollowUpSubscriber (spec 2026-11-20 ticket cerrado §2)', () => {
       getFollowUpSubscriber({ ...base, requesterType: TicketRequesterType.INTERNAL_USER }),
     ).toBeNull();
     expect(getFollowUpSubscriber({ ...base, requesterRefId: null })).toBeNull();
+  });
+});
+
+describe('getPqrCreatedNotice (spec MOD10 2026-11-29 §3.1.7)', () => {
+  it('PQR con CUN: confirma la radicación con el CUN', () => {
+    expect(getPqrCreatedNotice({ type: TicketType.PQR, pqrCun: '0042260000000007' })).toEqual({
+      tone: 'success',
+      message: 'PQR radicada con CUN 0042260000000007',
+    });
+  });
+
+  it('PQR sin CUN: advierte que está pendiente', () => {
+    expect(getPqrCreatedNotice({ type: TicketType.PQR, pqrCun: null })).toEqual({
+      tone: 'warning',
+      message:
+        'PQR radicada. El CUN está pendiente porque falta el código de operador; avisa al administrador.',
+    });
+  });
+
+  it('otro tipo de ticket: sin aviso de CUN', () => {
+    expect(getPqrCreatedNotice({ type: TicketType.CUSTOMER_INCIDENT, pqrCun: null })).toBeNull();
+  });
+});
+
+describe('formatPqrCreatedMessage', () => {
+  it('sin fallo de visita devuelve el mensaje tal cual', () => {
+    expect(
+      formatPqrCreatedMessage({ message: 'PQR radicada con CUN 1' }, { visitFailed: false }),
+    ).toBe('PQR radicada con CUN 1');
+  });
+
+  it('con fallo de visita agrega la frase con un solo punto entre ambas', () => {
+    expect(
+      formatPqrCreatedMessage({ message: 'PQR radicada con CUN 1' }, { visitFailed: true }),
+    ).toBe(
+      'PQR radicada con CUN 1. No se pudo solicitar la visita: pídela desde el ticket en unos minutos.',
+    );
+    expect(formatPqrCreatedMessage({ message: 'PQR radicada.' }, { visitFailed: true })).toBe(
+      'PQR radicada. No se pudo solicitar la visita: pídela desde el ticket en unos minutos.',
+    );
+  });
+});
+
+describe('fecha de presentación de la PQR en hora de Bogotá (spec MOD10 2026-11-29 §3.2)', () => {
+  it('convierte un instante al valor del campo en hora de Bogotá, también al cruzar el día', () => {
+    expect(toBogotaDateTimeInputValue(new Date('2026-11-27T21:00:00Z'))).toBe('2026-11-27T16:00');
+    expect(toBogotaDateTimeInputValue(new Date('2026-11-28T04:30:00Z'))).toBe('2026-11-27T23:30');
+  });
+
+  it('devuelve el valor del campo en ISO con el offset de Bogotá', () => {
+    expect(bogotaDateTimeInputToIso('2026-11-27T16:00')).toBe('2026-11-27T16:00:00-05:00');
+    expect(new Date(bogotaDateTimeInputToIso('2026-11-27T23:30')).toISOString()).toBe(
+      '2026-11-28T04:30:00.000Z',
+    );
   });
 });

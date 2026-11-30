@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { BusinessHoursWeekday } from '@iwana/shared';
 import { OperationalSettingsForm } from './OperationalSettingsForm';
 
 const updateSettingsMock = jest.fn();
@@ -23,6 +24,7 @@ describe('OperationalSettingsForm', () => {
           language: 'es-CO',
           country: 'CO',
           fiberInstallationThresholdMeters: 200,
+          pqrOperatorCode: null,
           features: {
             billing: false,
             mfa_required_all: true,
@@ -50,6 +52,7 @@ describe('OperationalSettingsForm', () => {
           language: 'es-CO',
           country: 'CO',
           fiberInstallationThresholdMeters: 200,
+          pqrOperatorCode: null,
           features: {
             billing: false,
             mfa_required_all: true,
@@ -83,6 +86,7 @@ describe('OperationalSettingsForm', () => {
           language: 'es-CO',
           country: 'CO',
           fiberInstallationThresholdMeters: 200,
+          pqrOperatorCode: null,
           features: {
             billing: false,
             mfa_required_all: true,
@@ -110,6 +114,7 @@ describe('OperationalSettingsForm', () => {
       language: 'es-CO',
       country: 'EC',
       fiberInstallationThresholdMeters: 200,
+      pqrOperatorCode: null,
       features: {
         billing: false,
         mfa_required_all: true,
@@ -125,6 +130,7 @@ describe('OperationalSettingsForm', () => {
           language: 'es-CO',
           country: 'CO',
           fiberInstallationThresholdMeters: 200,
+          pqrOperatorCode: null,
           features: {
             billing: false,
             mfa_required_all: true,
@@ -159,6 +165,7 @@ describe('OperationalSettingsForm', () => {
           language: 'es-CO',
           country: 'CO',
           fiberInstallationThresholdMeters: 200,
+          pqrOperatorCode: null,
           features: {
             billing: false,
             mfa_required_all: true,
@@ -190,6 +197,7 @@ describe('OperationalSettingsForm', () => {
           language: 'xx-XX',
           country: 'ZZ',
           fiberInstallationThresholdMeters: 200,
+          pqrOperatorCode: null,
           features: {
             billing: false,
             mfa_required_all: true,
@@ -215,6 +223,7 @@ describe('OperationalSettingsForm', () => {
           language: 'es-CO',
           country: 'CO',
           fiberInstallationThresholdMeters: 200,
+          pqrOperatorCode: null,
           features: {
             billing: false,
             mfa_required_all: true,
@@ -230,5 +239,195 @@ describe('OperationalSettingsForm', () => {
     }
 
     expect(screen.getByRole('button', { name: 'Guardar configuración operativa' })).toBeDisabled();
+  });
+
+  describe('código de operador del CUN (spec 2026-11-29 §3.1.4)', () => {
+    const baseSettings = {
+      timezone: 'America/Bogota',
+      currency: 'COP',
+      language: 'es-CO',
+      country: 'CO',
+      fiberInstallationThresholdMeters: 200,
+      pqrOperatorCode: null,
+      features: { billing: false, mfa_required_all: true },
+    };
+
+    it('rechaza un código que no tenga 4 dígitos y guarda uno válido', async () => {
+      updateSettingsMock.mockResolvedValue({ ...baseSettings, pqrOperatorCode: '0042' });
+      render(
+        <OperationalSettingsForm settings={baseSettings} canEdit={true} onUpdated={jest.fn()} />,
+      );
+      const field = screen.getByLabelText('Código de operador (CUN)');
+      expect(
+        screen.getByText('Lo asigna la SIC. Cambiarlo solo afecta a los CUN nuevos.'),
+      ).toBeVisible();
+
+      fireEvent.change(field, { target: { value: '42' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Guardar configuración operativa' }));
+      expect(await screen.findByText('Son 4 dígitos, tal como los asignó la SIC.')).toBeVisible();
+      expect(updateSettingsMock).not.toHaveBeenCalled();
+
+      fireEvent.change(field, { target: { value: '0042' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Guardar configuración operativa' }));
+      await waitFor(() => {
+        expect(updateSettingsMock).toHaveBeenCalledWith(
+          expect.objectContaining({ pqrOperatorCode: '0042' }),
+        );
+      });
+    });
+
+    it('sin cambiar el código no lo envía, para no recomponer los CUN en cada guardado', async () => {
+      updateSettingsMock.mockResolvedValue({ ...baseSettings, country: 'EC' });
+      render(
+        <OperationalSettingsForm
+          settings={{ ...baseSettings, pqrOperatorCode: '0042' }}
+          canEdit={true}
+          onUpdated={jest.fn()}
+        />,
+      );
+      expect(screen.getByLabelText('Código de operador (CUN)')).toHaveValue('0042');
+
+      fireEvent.click(screen.getByRole('combobox', { name: 'País operativo' }));
+      fireEvent.click(screen.getByRole('option', { name: 'Ecuador' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Guardar configuración operativa' }));
+
+      await waitFor(() => expect(updateSettingsMock).toHaveBeenCalled());
+      expect(updateSettingsMock.mock.calls[0][0]).not.toHaveProperty('pqrOperatorCode');
+    });
+
+    it('una vez configurado no se puede dejar vacío', async () => {
+      render(
+        <OperationalSettingsForm
+          settings={{ ...baseSettings, pqrOperatorCode: '0042' }}
+          canEdit={true}
+          onUpdated={jest.fn()}
+        />,
+      );
+
+      fireEvent.change(screen.getByLabelText('Código de operador (CUN)'), {
+        target: { value: '' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Guardar configuración operativa' }));
+
+      expect(await screen.findByText('Son 4 dígitos, tal como los asignó la SIC.')).toBeVisible();
+      expect(updateSettingsMock).not.toHaveBeenCalled();
+    });
+
+    it.each([true, false])(
+      'sin código avisa que las PQR nuevas quedan sin CUN (edición: %s)',
+      (canEdit) => {
+        const warning =
+          'Sin código de operador, las PQR nuevas quedan con el CUN pendiente y no se puede entregar al usuario.';
+        const { rerender } = render(
+          <OperationalSettingsForm
+            settings={baseSettings}
+            canEdit={canEdit}
+            onUpdated={jest.fn()}
+          />,
+        );
+        expect(screen.getByText(warning)).toBeVisible();
+        expect(screen.getByText(warning).closest('[role="status"], [role="alert"]')).toBeNull();
+
+        rerender(
+          <OperationalSettingsForm
+            settings={{ ...baseSettings, pqrOperatorCode: '0042' }}
+            canEdit={canEdit}
+            onUpdated={jest.fn()}
+          />,
+        );
+        expect(screen.queryByText(warning)).not.toBeInTheDocument();
+      },
+    );
+
+    it('en consulta muestra el código o «Sin configurar»', () => {
+      const { rerender } = render(
+        <OperationalSettingsForm settings={baseSettings} canEdit={false} onUpdated={jest.fn()} />,
+      );
+      expect(screen.getByText('Sin configurar')).toBeInTheDocument();
+
+      rerender(
+        <OperationalSettingsForm
+          settings={{ ...baseSettings, pqrOperatorCode: '0042' }}
+          canEdit={false}
+          onUpdated={jest.fn()}
+        />,
+      );
+      expect(screen.getByText('0042')).toBeInTheDocument();
+    });
+  });
+
+  describe('días hábiles para PQR (spec MOD10 2026-11-29 §3.7)', () => {
+    const settings = {
+      timezone: 'America/Bogota',
+      currency: 'COP',
+      language: 'es-CO',
+      country: 'CO',
+      fiberInstallationThresholdMeters: 200,
+      pqrOperatorCode: '0042',
+      features: { billing: false, mfa_required_all: true },
+    };
+    const withSaturday = (isOpen: boolean) => [
+      {
+        weekday: BusinessHoursWeekday.MONDAY,
+        isOpen: true,
+        opensAt: '08:00:00',
+        closesAt: '17:00:00',
+      },
+      {
+        weekday: BusinessHoursWeekday.SATURDAY,
+        isOpen,
+        opensAt: isOpen ? '08:00:00' : null,
+        closesAt: isOpen ? '12:00:00' : null,
+      },
+    ];
+
+    it('muestra los días hábiles de PQR según el horario de atención', () => {
+      render(
+        <OperationalSettingsForm
+          settings={settings}
+          canEdit={true}
+          onUpdated={jest.fn()}
+          companyHours={withSaturday(true)}
+        />,
+      );
+      expect(
+        screen.getByText('Días hábiles para PQR: lunes a sábado, según tu horario de atención.'),
+      ).toBeVisible();
+      expect(
+        screen.getByText(
+          'Domingos y festivos nunca cuentan. Si cambias el horario del sábado, se recalculan los plazos de las PQR abiertas; un plazo en curso nunca se alarga.',
+        ),
+      ).toBeVisible();
+      expect(screen.getByRole('link', { name: 'Cambiar horario de atención' })).toHaveAttribute(
+        'href',
+        '/dashboard/settings/calendar',
+      );
+    });
+
+    it('sin atención el sábado, lunes a viernes, también en solo lectura', () => {
+      render(
+        <OperationalSettingsForm
+          settings={settings}
+          canEdit={false}
+          onUpdated={jest.fn()}
+          companyHours={withSaturday(false)}
+        />,
+      );
+      expect(
+        screen.getByText('Días hábiles para PQR: lunes a viernes, según tu horario de atención.'),
+      ).toBeVisible();
+    });
+
+    it('sin horario cargado muestra la regla general, sin enlace', () => {
+      render(<OperationalSettingsForm settings={settings} canEdit={true} onUpdated={jest.fn()} />);
+      expect(
+        screen.getByText(
+          'Días hábiles para PQR: según el horario de atención de la empresa. Domingos y festivos nunca cuentan.',
+        ),
+      ).toBeVisible();
+      expect(
+        screen.queryByRole('link', { name: 'Cambiar horario de atención' }),
+      ).not.toBeInTheDocument();
+    });
   });
 });

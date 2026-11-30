@@ -106,6 +106,30 @@ export class SupportTicket {
   @Column({ name: 'sla_resolve_by_at', type: 'timestamptz', nullable: true })
   slaResolveByAt: Date | null;
 
+  /** Fecha de presentación de la PQR (2.1.24.3); el plazo legal corre desde aquí. Nulo fuera de PQR. */
+  @Column({ name: 'pqr_received_at', type: 'timestamptz', nullable: true })
+  pqrReceivedAt: Date | null;
+
+  /** CUN de la PQR (16 dígitos); nulo fuera de PQR o mientras falte el IO de la empresa. */
+  @Column({ name: 'pqr_cun', type: 'varchar', length: 16, nullable: true })
+  pqrCun: string | null;
+
+  /** Año de radicación (Bogotá) reservado para el CUN. */
+  @Column({ name: 'pqr_cun_year', type: 'smallint', nullable: true })
+  pqrCunYear: number | null;
+
+  /** Consecutivo anual reservado para el CUN; bigint llega como string del driver. */
+  @Column({
+    name: 'pqr_cun_seq',
+    type: 'bigint',
+    nullable: true,
+    transformer: {
+      to: (v: number | null) => v,
+      from: (v: string | null) => (v === null ? null : Number(v)),
+    },
+  })
+  pqrCunSeq: number | null;
+
   @Column({ name: 'first_responded_at', type: 'timestamptz', nullable: true })
   firstRespondedAt: Date | null;
 

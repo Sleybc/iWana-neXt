@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Logger } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { runInTenantSchema, TenantContext, TicketWorkOrderLink } from '@iwana/db';
 import {
@@ -18,7 +18,12 @@ import { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
 import { ListTicketsQuerySchema } from '../dto';
 import { AssuranceFieldServicePort } from '../ports/assurance-field-service.port';
 import { PqrService } from '../services/pqr.service';
-import { AT_RISK_THRESHOLD_RATIO, SlaService } from '../services/sla.service';
+import { PqrCunService } from '../services/pqr-cun.service';
+import {
+  AT_RISK_THRESHOLD_RATIO,
+  type PqrBusinessCalendar,
+  SlaService,
+} from '../services/sla.service';
 import { TicketsService } from '../services/tickets.service';
 import { TimelineService } from '../services/timeline.service';
 
@@ -63,6 +68,7 @@ jest.mock('@iwana/db', () => ({
     }),
   },
   runInTenantSchema: jest.fn(),
+  summarizeErrorForLog: (error: unknown) => `error=${(error as Error).name}`,
   SupportTicket: class SupportTicket {},
   TicketSlaPolicy: class TicketSlaPolicy {},
   TicketWorkOrderLink: class TicketWorkOrderLink {},
@@ -73,8 +79,11 @@ describe('TicketsService', () => {
   let mockRunInTenantSchema: jest.MockedFunction<typeof runInTenantSchema>;
   let slaService: jest.Mocked<SlaService>;
   let pqrService: jest.Mocked<PqrService>;
+  let pqrCunService: jest.Mocked<PqrCunService>;
   let timelineService: jest.Mocked<TimelineService>;
   let fieldServicePort: jest.Mocked<AssuranceFieldServicePort>;
+  let pqrBusinessDays: { isSaturdayBusinessDay: jest.Mock };
+  let deadlineShorten: { shortenTicket: jest.Mock };
   let crmSubscriberReadPort: {
     listContractIds: jest.Mock;
     findExpedienteId: jest.Mock;
@@ -108,19 +117,9 @@ describe('TicketsService', () => {
       calculateDeadlines: jest
         .fn()
         .mockReturnValue({ slaFirstResponseAt: null, slaResolveByAt: null }),
-      calculatePqrDeadline: jest.fn().mockImplementation((createdAt: Date) => {
-        // Implementación real para tests: calcular 15 días hábiles
-        let businessDaysRemaining = 15;
-        let current = new Date(createdAt);
-        while (businessDaysRemaining > 0) {
-          current.setDate(current.getDate() + 1);
-          const dayOfWeek = current.getDay();
-          if (dayOfWeek !== 0 && dayOfWeek !== 6) {
-            businessDaysRemaining -= 1;
-          }
-        }
-        return current;
-      }),
+      calculatePqrDeadline: jest.fn((receivedAt: Date, calendar: PqrBusinessCalendar) =>
+        new SlaService({} as never).calculatePqrDeadline(receivedAt, calendar),
+      ),
       deriveBreachStatus: jest.fn().mockReturnValue(SlaBreachStatus.OK),
       listPolicies: jest.fn(),
       createPolicy: jest.fn(),
@@ -132,6 +131,12 @@ describe('TicketsService', () => {
       isPqrRecordComplete: jest.fn().mockResolvedValue(true),
       completeOpenRecord: jest.fn().mockResolvedValue(0),
     } as unknown as jest.Mocked<PqrService>;
+
+    pqrCunService = {
+      reserve: jest.fn().mockResolvedValue({ year: 2026, seq: 1, cun: '0042260000000001' }),
+      operatorCode: jest.fn().mockResolvedValue('0042'),
+      composePending: jest.fn(),
+    } as unknown as jest.Mocked<PqrCunService>;
 
     timelineService = {
       recordWithManager: jest.fn().mockResolvedValue(undefined),
@@ -147,13 +152,19 @@ describe('TicketsService', () => {
       assertWritableReferences: jest.fn().mockResolvedValue(undefined),
     };
 
+    pqrBusinessDays = { isSaturdayBusinessDay: jest.fn().mockResolvedValue(false) };
+    deadlineShorten = { shortenTicket: jest.fn().mockResolvedValue(null) };
+
     service = new TicketsService(
       {} as DataSource,
       slaService,
       pqrService,
+      pqrCunService,
       timelineService,
       fieldServicePort,
       crmSubscriberReadPort as never,
+      pqrBusinessDays as never,
+      deadlineShorten as never,
     );
   });
 
@@ -1079,37 +1090,6 @@ describe('TicketsService', () => {
   });
 
   describe('PQR business day deadline calculation', () => {
-    it('calculates 15 business days correctly for PQR tickets', async () => {
-      // Viernes 9 de mayo de 2026 a las 10:00
-      const createdAt = new Date('2026-05-09T10:00:00Z');
-      const expectedDeadline = slaService.calculatePqrDeadline(createdAt);
-
-      // 15 días hábiles desde viernes 9 mayo:
-      // Semana 1: lun 11, mar 12, mié 13, jue 14, vie 15 (5)
-      // Semana 2: lun 18, mar 19, mié 20, jue 21, vie 22 (5)
-      // Semana 3: lun 25, mar 26, mié 27, jue 28, vie 29 (5)
-      // Total: 15 días hábiles -> viernes 29 de mayo 2026
-      const expected = new Date('2026-05-29T10:00:00Z');
-
-      expect(expectedDeadline.toISOString().slice(0, 10)).toBe(expected.toISOString().slice(0, 10));
-    });
-
-    it('skips weekends when calculating PQR deadline', async () => {
-      // Lunes 11 de mayo de 2026 a las 08:00
-      const createdAt = new Date('2026-05-11T08:00:00Z');
-      const deadline = slaService.calculatePqrDeadline(createdAt);
-
-      // 15 días hábiles desde lunes 11 mayo:
-      // Semana 1: mar 12, mié 13, jue 14, vie 15 (4)
-      // Semana 2: lun 18, mar 19, mié 20, jue 21, vie 22 (5)
-      // Semana 3: lun 25, mar 26, mié 27, jue 28, vie 29 (5)
-      // Semana 4: lun 1 jun (1)
-      // Total: 15 días hábiles -> lunes 1 de junio 2026
-      const expected = new Date('2026-06-01T08:00:00Z');
-
-      expect(deadline.toISOString().slice(0, 10)).toBe(expected.toISOString().slice(0, 10));
-    });
-
     it('PQR tickets are created with business-day deadline', async () => {
       const createdAt = new Date('2026-05-12T14:30:00Z'); // Martes
       slaService.calculatePqrDeadline = jest.fn().mockReturnValue(new Date('2026-06-02T14:30:00Z'));
@@ -1147,13 +1127,566 @@ describe('TicketsService', () => {
         actor,
       );
 
-      expect(slaService.calculatePqrDeadline).toHaveBeenCalledWith(expect.any(Date));
+      expect(slaService.calculatePqrDeadline).toHaveBeenCalledWith(expect.any(Date), {
+        saturdayIsBusinessDay: false,
+      });
       expect(pqrService.createInitialPqrRecord).toHaveBeenCalledWith(
         expect.anything(),
         'ticket-pqr-100',
         'tenant-001',
         expect.any(Date),
       );
+    });
+
+    describe('CUN (spec 2026-11-29 §3.1)', () => {
+      function mockCreateTransaction(ticketId: string) {
+        const manager = {
+          createQueryBuilder: () => ({
+            select: jest.fn().mockReturnThis(),
+            from: jest.fn().mockReturnThis(),
+            where: jest.fn().mockReturnThis(),
+            andWhere: jest.fn().mockReturnThis(),
+            getRawOne: jest.fn().mockResolvedValue({ count: '0' }),
+          }),
+          create: jest.fn((_entity, payload) => payload),
+          save: jest.fn(async (_entity, payload) => ({ id: ticketId, ...payload })),
+          update: jest.fn(),
+        };
+        mockRunInTenantSchema.mockImplementationOnce(async (_ds, _schemaName, fn) =>
+          fn({ manager } as never),
+        );
+        return manager;
+      }
+
+      it('reserva el CUN en la transacción que crea la PQR y lo devuelve', async () => {
+        const manager = mockCreateTransaction('ticket-pqr-cun');
+
+        const result = await service.create(
+          {
+            type: TicketType.PQR,
+            subject: 'PQR',
+            requesterType: TicketRequesterType.INTERNAL_USER,
+          },
+          actor,
+        );
+
+        expect(pqrCunService.reserve).toHaveBeenCalledWith(
+          manager,
+          'tenant-001',
+          'ticket-pqr-cun',
+          expect.any(Date),
+          '0042',
+        );
+        expect(result).toEqual(
+          expect.objectContaining({ pqrCun: '0042260000000001', pqrCunYear: 2026, pqrCunSeq: 1 }),
+        );
+      });
+
+      it('lee el IO antes de abrir la transacción, no con el contador bloqueado', async () => {
+        mockCreateTransaction('ticket-pqr-cun-order');
+
+        await service.create(
+          {
+            type: TicketType.PQR,
+            subject: 'PQR',
+            requesterType: TicketRequesterType.INTERNAL_USER,
+          },
+          actor,
+        );
+
+        expect(pqrCunService.operatorCode).toHaveBeenCalledWith('tenant-001');
+        expect(pqrCunService.operatorCode.mock.invocationCallOrder.at(-1)).toBeLessThan(
+          mockRunInTenantSchema.mock.invocationCallOrder.at(-1)!,
+        );
+      });
+
+      it('no reserva CUN para un ticket que no es PQR', async () => {
+        mockCreateTransaction('ticket-incident');
+
+        await service.create(
+          {
+            type: TicketType.CUSTOMER_INCIDENT,
+            subject: 'Falla',
+            requesterType: TicketRequesterType.INTERNAL_USER,
+          },
+          actor,
+        );
+
+        expect(pqrCunService.reserve).not.toHaveBeenCalled();
+        expect(pqrCunService.operatorCode).not.toHaveBeenCalled();
+      });
+    });
+  });
+
+  describe('fecha de presentación de la PQR (spec 2026-11-29 §3.2)', () => {
+    const realSla = new SlaService({} as never);
+    const noSaturday = { saturdayIsBusinessDay: false };
+    const pqrInput = (extra: Record<string, unknown> = {}) => ({
+      type: TicketType.PQR,
+      subject: 'PQR',
+      requesterType: TicketRequesterType.INTERNAL_USER,
+      ...extra,
+    });
+
+    beforeEach(() => {
+      slaService.calculatePqrDeadline = jest.fn((receivedAt: Date, calendar: PqrBusinessCalendar) =>
+        realSla.calculatePqrDeadline(receivedAt, calendar),
+      );
+      pqrService.moveInitialDeadline = jest.fn().mockResolvedValue(undefined);
+      mockRunInTenantSchema.mockClear();
+    });
+
+    function mockCreateTransaction(ticketId: string) {
+      mockRunInTenantSchema.mockImplementationOnce(async (_ds, _schemaName, fn) =>
+        fn({
+          manager: {
+            createQueryBuilder: () => ({
+              select: jest.fn().mockReturnThis(),
+              from: jest.fn().mockReturnThis(),
+              where: jest.fn().mockReturnThis(),
+              andWhere: jest.fn().mockReturnThis(),
+              getRawOne: jest.fn().mockResolvedValue({ count: '0' }),
+            }),
+            create: jest.fn((_entity, payload) => payload),
+            save: jest.fn(async (_entity, payload) => ({ id: ticketId, ...payload })),
+            update: jest.fn(),
+          },
+        } as never),
+      );
+    }
+
+    /** Transacción de la corrección: el ticket guardado refleja los `update`. */
+    function mockStoredTicket(stored: Record<string, unknown>) {
+      const ticket = { ...stored };
+      const update = jest.fn(async (_entity, _where, changes: Record<string, unknown>) => {
+        Object.assign(ticket, changes);
+      });
+      const manager = {
+        findOne: jest.fn().mockResolvedValue({ ...stored }),
+        update,
+        findOneByOrFail: jest.fn(async () => ticket),
+      };
+      mockRunInTenantSchema.mockImplementationOnce(async (_ds, _schemaName, fn) =>
+        fn({ manager } as never),
+      );
+      return { manager, update };
+    }
+
+    const openPqr = {
+      id: 'ticket-pqr-201',
+      tenantId: 'tenant-001',
+      type: TicketType.PQR,
+      status: TicketStatus.IN_PROGRESS,
+      createdAt: new Date(Date.now() - 60_000),
+      pqrReceivedAt: new Date(Date.now() - 60_000),
+      slaResolveByAt: new Date('2026-12-22T04:59:59.999Z'),
+      slaFirstResponseAt: null,
+      firstRespondedAt: null,
+      resolvedAt: null,
+      assignedUserId: null,
+    };
+
+    it('la PQR sin fecha de presentación la toma de la creación y fija el plazo en el ticket', async () => {
+      mockCreateTransaction('ticket-pqr-200');
+
+      const t = await service.create(pqrInput(), actor);
+
+      expect(t.pqrReceivedAt).toEqual(t.createdAt);
+      expect(t.slaResolveByAt).toEqual(realSla.calculatePqrDeadline(t.createdAt, noSaturday));
+      expect(pqrService.createInitialPqrRecord).toHaveBeenCalledWith(
+        expect.anything(),
+        'ticket-pqr-200',
+        'tenant-001',
+        t.slaResolveByAt,
+      );
+      expect(timelineService.recordWithManager).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          eventType: TicketTimelineEventType.PQR_DEADLINE_SET,
+          payload: {
+            receivedAt: t.createdAt.toISOString(),
+            deadlineAt: t.slaResolveByAt!.toISOString(),
+          },
+        }),
+      );
+    });
+
+    it('acepta una fecha de presentación anterior con justificación y la deja en el historial', async () => {
+      mockCreateTransaction('ticket-pqr-201');
+      const receivedAt = new Date(Date.now() - 3 * 86_400_000).toISOString();
+
+      const t = await service.create(
+        pqrInput({
+          pqrReceivedAt: receivedAt,
+          pqrReceivedAtReason: 'Llegó por oficina el viernes',
+        }),
+        actor,
+      );
+
+      expect(t.pqrReceivedAt?.toISOString()).toBe(receivedAt);
+      expect(t.createdAt.getTime()).toBeGreaterThan(t.pqrReceivedAt!.getTime());
+      expect(t.slaResolveByAt).toEqual(
+        realSla.calculatePqrDeadline(new Date(receivedAt), noSaturday),
+      );
+      expect(timelineService.recordWithManager).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          eventType: TicketTimelineEventType.PQR_DEADLINE_SET,
+          payload: expect.objectContaining({ receivedAt, reason: 'Llegó por oficina el viernes' }),
+        }),
+      );
+    });
+
+    it('rechaza una fecha futura, una anterior sin justificación y la fecha en un ticket que no es PQR', async () => {
+      const future = new Date(Date.now() + 3_600_000).toISOString();
+      await expect(
+        service.create(
+          pqrInput({ pqrReceivedAt: future, pqrReceivedAtReason: 'Fecha errada' }),
+          actor,
+        ),
+      ).rejects.toThrow(/futura/u);
+      const past = new Date(Date.now() - 86_400_000).toISOString();
+      await expect(service.create(pqrInput({ pqrReceivedAt: past }), actor)).rejects.toThrow(
+        /justific/u,
+      );
+      await expect(
+        service.create(
+          pqrInput({
+            type: TicketType.CUSTOMER_INCIDENT,
+            pqrReceivedAt: past,
+            pqrReceivedAtReason: 'No aplica aquí',
+          }),
+          actor,
+        ),
+      ).rejects.toThrow(/solo aplica a una PQR/u);
+      await expect(
+        service.create(pqrInput({ pqrReceivedAtReason: 'Sin fecha que justificar' }), actor),
+      ).rejects.toThrow('La justificación solo aplica si cambias la fecha de presentación.');
+      expect(mockRunInTenantSchema).not.toHaveBeenCalled();
+    });
+
+    it('un ticket que no es PQR no lleva fecha de presentación ni evento de plazo', async () => {
+      mockCreateTransaction('ticket-incident-200');
+
+      const t = await service.create(
+        pqrInput({ type: TicketType.CUSTOMER_INCIDENT, subject: 'Falla' }),
+        actor,
+      );
+
+      expect(t.pqrReceivedAt).toBeNull();
+      expect(timelineService.recordWithManager).not.toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ eventType: TicketTimelineEventType.PQR_DEADLINE_SET }),
+      );
+    });
+
+    it('con el sábado abierto en el horario de la empresa, el plazo lo cuenta como hábil (spec §3.7)', async () => {
+      pqrBusinessDays.isSaturdayBusinessDay.mockResolvedValue(true);
+      mockCreateTransaction('ticket-pqr-202');
+
+      const t = await service.create(pqrInput(), actor);
+
+      expect(pqrBusinessDays.isSaturdayBusinessDay).toHaveBeenCalledWith({
+        tenantId: 'tenant-001',
+        schemaName: 'tenant_001',
+      });
+      expect(t.slaResolveByAt).toEqual(
+        realSla.calculatePqrDeadline(t.createdAt, { saturdayIsBusinessDay: true }),
+      );
+    });
+
+    it('la corrección de la fecha recalcula con el sábado de la empresa', async () => {
+      pqrBusinessDays.isSaturdayBusinessDay.mockResolvedValue(true);
+      const { manager } = mockStoredTicket(openPqr);
+      const receivedAt = new Date(Date.now() - 5 * 86_400_000).toISOString();
+
+      await service.correctPqrReceivedAt(
+        openPqr.id,
+        { receivedAt, reason: 'Fecha del radicado físico' },
+        adminActor,
+      );
+
+      expect(pqrService.moveInitialDeadline).toHaveBeenCalledWith(
+        manager,
+        openPqr.id,
+        'tenant-001',
+        realSla.calculatePqrDeadline(new Date(receivedAt), { saturdayIsBusinessDay: true }),
+      );
+    });
+
+    it('un ticket que no es PQR no consulta el horario de la empresa', async () => {
+      mockCreateTransaction('ticket-inc-203');
+
+      await service.create({ ...pqrInput(), type: TicketType.CUSTOMER_INCIDENT }, actor);
+
+      expect(pqrBusinessDays.isSaturdayBusinessDay).not.toHaveBeenCalled();
+    });
+
+    describe('carrera con el cambio del sábado (spec §3.7)', () => {
+      const shortened = {
+        slaResolveByAt: new Date('2026-12-19T04:59:59.999Z'),
+        slaBreachStatus: SlaBreachStatus.OK,
+      };
+
+      it('si el sábado se abrió mientras se guardaba, acorta la PQR recién creada', async () => {
+        pqrBusinessDays.isSaturdayBusinessDay
+          .mockResolvedValueOnce(false)
+          .mockResolvedValueOnce(true);
+        deadlineShorten.shortenTicket.mockResolvedValue(shortened);
+        mockCreateTransaction('ticket-pqr-210');
+
+        const t = await service.create(pqrInput(), actor);
+
+        expect(deadlineShorten.shortenTicket).toHaveBeenCalledWith(
+          { tenantId: 'tenant-001', schemaName: 'tenant_001', ticketId: 'ticket-pqr-210' },
+          { saturdayIsBusinessDay: true },
+        );
+        expect(t.slaResolveByAt).toEqual(shortened.slaResolveByAt);
+      });
+
+      it('si el sábado sigue cerrado, no toca la PQR', async () => {
+        mockCreateTransaction('ticket-pqr-211');
+
+        await service.create(pqrInput(), actor);
+
+        expect(pqrBusinessDays.isSaturdayBusinessDay).toHaveBeenCalledTimes(2);
+        expect(deadlineShorten.shortenTicket).not.toHaveBeenCalled();
+      });
+
+      it('si ya se usó el sábado hábil, no vuelve a leer el horario', async () => {
+        pqrBusinessDays.isSaturdayBusinessDay.mockResolvedValue(true);
+        mockCreateTransaction('ticket-pqr-212');
+
+        await service.create(pqrInput(), actor);
+
+        expect(pqrBusinessDays.isSaturdayBusinessDay).toHaveBeenCalledTimes(1);
+        expect(deadlineShorten.shortenTicket).not.toHaveBeenCalled();
+      });
+
+      it('un fallo al acortar solo deja registro y no rompe la creación', async () => {
+        const logError = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+        pqrBusinessDays.isSaturdayBusinessDay
+          .mockResolvedValueOnce(false)
+          .mockResolvedValueOnce(true);
+        deadlineShorten.shortenTicket.mockRejectedValue(new Error('bloqueo'));
+        mockCreateTransaction('ticket-pqr-213');
+
+        await expect(service.create(pqrInput(), actor)).resolves.toMatchObject({
+          id: 'ticket-pqr-213',
+        });
+        expect(logError).toHaveBeenCalledWith(
+          expect.stringContaining('pqr_saturday_reconcile_failed tenantId=tenant-001'),
+        );
+        logError.mockRestore();
+      });
+
+      it('la corrección de la fecha también acorta si el sábado se abrió en medio', async () => {
+        pqrBusinessDays.isSaturdayBusinessDay
+          .mockResolvedValueOnce(false)
+          .mockResolvedValueOnce(true);
+        deadlineShorten.shortenTicket.mockResolvedValue(shortened);
+        mockStoredTicket(openPqr);
+
+        const updated = await service.correctPqrReceivedAt(
+          openPqr.id,
+          {
+            receivedAt: new Date(Date.now() - 86_400_000).toISOString(),
+            reason: 'Fecha del radicado físico',
+          },
+          adminActor,
+        );
+
+        expect(deadlineShorten.shortenTicket).toHaveBeenCalledWith(
+          { tenantId: 'tenant-001', schemaName: 'tenant_001', ticketId: openPqr.id },
+          { saturdayIsBusinessDay: true },
+        );
+        expect(updated.slaResolveByAt).toEqual(shortened.slaResolveByAt);
+      });
+    });
+
+    it('el administrador corrige la fecha, se recalcula el plazo y queda en el historial', async () => {
+      const { manager, update } = mockStoredTicket(openPqr);
+      const receivedAt = new Date(Date.now() - 5 * 86_400_000).toISOString();
+
+      const updated = await service.correctPqrReceivedAt(
+        openPqr.id,
+        { receivedAt, reason: 'Fecha del radicado físico' },
+        adminActor,
+      );
+
+      const expectedDeadline = realSla.calculatePqrDeadline(new Date(receivedAt), noSaturday);
+      expect(updated.pqrReceivedAt?.toISOString()).toBe(receivedAt);
+      expect(updated.slaResolveByAt).toEqual(expectedDeadline);
+      expect(update).toHaveBeenCalledWith(
+        expect.anything(),
+        { id: openPqr.id, tenantId: 'tenant-001' },
+        expect.objectContaining({ slaBreachStatus: SlaBreachStatus.OK }),
+      );
+      expect(manager.findOne).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ where: { id: openPqr.id, tenantId: 'tenant-001' } }),
+      );
+      expect(pqrService.moveInitialDeadline).toHaveBeenCalledWith(
+        manager,
+        openPqr.id,
+        'tenant-001',
+        expectedDeadline,
+      );
+      expect(timelineService.recordWithManager).toHaveBeenCalledWith(
+        manager,
+        expect.objectContaining({
+          eventType: TicketTimelineEventType.PQR_DEADLINE_SET,
+          actorUserId: adminActor.sub,
+          payload: {
+            previousReceivedAt: openPqr.pqrReceivedAt.toISOString(),
+            previousDeadlineAt: openPqr.slaResolveByAt.toISOString(),
+            receivedAt,
+            deadlineAt: expectedDeadline.toISOString(),
+            reason: 'Fecha del radicado físico',
+          },
+        }),
+      );
+    });
+
+    it('corrige una PQR resuelta y mueve también su registro (spec §3.2.2)', async () => {
+      const { manager } = mockStoredTicket({
+        ...openPqr,
+        status: TicketStatus.RESOLVED,
+        resolvedAt: new Date('2026-12-01T15:00:00Z'),
+      });
+      const receivedAt = new Date(Date.now() - 2 * 86_400_000).toISOString();
+
+      await service.correctPqrReceivedAt(
+        openPqr.id,
+        { receivedAt, reason: 'Fecha del radicado físico' },
+        adminActor,
+      );
+
+      expect(pqrService.moveInitialDeadline).toHaveBeenCalledWith(
+        manager,
+        openPqr.id,
+        'tenant-001',
+        realSla.calculatePqrDeadline(new Date(receivedAt), noSaturday),
+      );
+    });
+
+    it('no corrige una PQR cerrada o cancelada, un ticket que no es PQR ni uno inexistente', async () => {
+      const validBody = {
+        receivedAt: new Date(Date.now() - 86_400_000).toISOString(),
+        reason: 'Fecha del radicado físico',
+      };
+
+      for (const status of [TicketStatus.CLOSED, TicketStatus.CANCELLED]) {
+        mockStoredTicket({ ...openPqr, status });
+        await expect(
+          service.correctPqrReceivedAt(openPqr.id, validBody, adminActor),
+        ).rejects.toMatchObject({
+          status: 409,
+          response: expect.objectContaining({ code: 'TICKET_CLOSED_READ_ONLY' }),
+        });
+      }
+
+      mockStoredTicket({ ...openPqr, type: TicketType.CUSTOMER_INCIDENT, pqrReceivedAt: null });
+      await expect(service.correctPqrReceivedAt(openPqr.id, validBody, adminActor)).rejects.toThrow(
+        /PQR/u,
+      );
+
+      mockRunInTenantSchema.mockImplementationOnce(async (_ds, _schemaName, fn) =>
+        fn({ manager: { findOne: jest.fn().mockResolvedValue(null) } } as never),
+      );
+      await expect(service.correctPqrReceivedAt(openPqr.id, validBody, adminActor)).rejects.toThrow(
+        /no encontrado/u,
+      );
+
+      expect(pqrService.moveInitialDeadline).not.toHaveBeenCalled();
+      expect(timelineService.recordWithManager).not.toHaveBeenCalled();
+    });
+
+    it('no corrige a una fecha posterior al registro ni a la misma fecha vigente', async () => {
+      const stored = {
+        ...openPqr,
+        createdAt: new Date('2026-11-30T15:00:00Z'),
+        pqrReceivedAt: new Date('2026-11-27T15:00:00Z'),
+      };
+
+      mockStoredTicket(stored);
+      await expect(
+        service.correctPqrReceivedAt(
+          openPqr.id,
+          { receivedAt: '2026-11-30T15:00:01Z', reason: 'Fecha del radicado físico' },
+          adminActor,
+        ),
+      ).rejects.toThrow('La fecha de presentación no puede ser posterior al registro.');
+
+      mockStoredTicket(stored);
+      await expect(
+        service.correctPqrReceivedAt(
+          openPqr.id,
+          { receivedAt: '2026-11-27T15:00:00Z', reason: 'Fecha del radicado físico' },
+          adminActor,
+        ),
+      ).rejects.toThrow('Es la fecha que ya tiene la PQR.');
+
+      // Sin presentación guardada vale el registro: corregir a esa misma fecha tampoco cambia nada.
+      mockStoredTicket({ ...stored, pqrReceivedAt: null });
+      await expect(
+        service.correctPqrReceivedAt(
+          openPqr.id,
+          { receivedAt: '2026-11-30T15:00:00Z', reason: 'Fecha del radicado físico' },
+          adminActor,
+        ),
+      ).rejects.toThrow('Es la fecha que ya tiene la PQR.');
+
+      expect(pqrService.moveInitialDeadline).not.toHaveBeenCalled();
+      expect(timelineService.recordWithManager).not.toHaveBeenCalled();
+    });
+
+    it('transitionStatus lee el ticket con bloqueo de fila: no compite con una corrección', async () => {
+      const { manager } = mockStoredTicket({ ...openPqr, assignedUserId: actor.sub });
+
+      await service.transitionStatus(openPqr.id, { status: TicketStatus.PENDING_CUSTOMER }, actor);
+
+      expect(manager.findOne).toHaveBeenCalledWith(expect.anything(), {
+        where: { id: openPqr.id, tenantId: 'tenant-001' },
+        lock: { mode: 'pessimistic_write' },
+      });
+    });
+
+    it('una fecha de presentación con formato inválido responde en español', async () => {
+      await expect(
+        service.create(
+          pqrInput({ pqrReceivedAt: '27/11/2026', pqrReceivedAtReason: 'Radicado físico' }),
+          actor,
+        ),
+      ).rejects.toThrow('Fecha de presentación inválida.');
+      await expect(
+        service.correctPqrReceivedAt(
+          openPqr.id,
+          { receivedAt: 'ayer', reason: 'Fecha del radicado físico' },
+          adminActor,
+        ),
+      ).rejects.toThrow('Fecha de presentación inválida.');
+    });
+
+    it('rechaza la corrección sin justificación o con fecha futura antes de abrir la transacción', async () => {
+      await expect(
+        service.correctPqrReceivedAt(
+          openPqr.id,
+          { receivedAt: new Date().toISOString(), reason: '' },
+          adminActor,
+        ),
+      ).rejects.toThrow();
+      await expect(
+        service.correctPqrReceivedAt(
+          openPqr.id,
+          {
+            receivedAt: new Date(Date.now() + 3_600_000).toISOString(),
+            reason: 'Fecha del radicado físico',
+          },
+          adminActor,
+        ),
+      ).rejects.toThrow(/futura/u);
+      expect(mockRunInTenantSchema).not.toHaveBeenCalled();
     });
   });
 

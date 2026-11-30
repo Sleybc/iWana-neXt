@@ -16,6 +16,7 @@ import type {
   AssuranceTicketComment,
   AssuranceTimelineEvent,
   AssignAssuranceTicketDto,
+  CorrectPqrReceivedAtDto,
   InternalUser,
   RequestAssuranceFieldServiceDto,
   SubscriberRecord,
@@ -47,7 +48,12 @@ import {
 import type { AssuranceTicketDetailProps } from '@/components/assurance/AssuranceTicketDetail';
 import { getTicketCommentAttachmentError } from '@/components/assurance/ticket-attachments';
 import { createAssuranceVisitRequestAndRoute } from '@/components/scheduling/visit-request-origin-orchestration';
-import { PortalSuccessAlert, useMinWidth } from '@/components/shared/portal-ui';
+import { PortalAlert, PortalSuccessAlert, useMinWidth } from '@/components/shared/portal-ui';
+import {
+  getPqrCreatedNotice,
+  PQR_CONTINUE_TO_SCHEDULE_LABEL,
+  formatPqrCreatedMessage,
+} from '@/components/assurance/assurance-ticket-model';
 import { getAssuranceTicketStatusLabel } from '@/components/assurance/assurance-labels';
 import {
   Button,
@@ -68,12 +74,53 @@ type AssuranceTicketSharedProps = Omit<AssuranceTicketDetailProps, 'children' | 
 
 const NO_CONTRACTS: ContractResponse[] = [];
 
+/**
+ * Aviso de creación: advertencia si la PQR quedó con el CUN pendiente. Con visita solicitada
+ * para una PQR, ofrece seguir a agendar en vez de navegar sin mostrar el CUN (§3.1.7).
+ */
+function CreateFeedbackAlert({
+  message,
+  warning,
+  onDismiss,
+  onContinue,
+}: {
+  message: string;
+  warning: boolean;
+  onDismiss: () => void;
+  onContinue?: (() => void) | undefined;
+}) {
+  const continueAction = onContinue ? (
+    <Button type="button" variant="secondary" size="sm" onClick={onContinue}>
+      {PQR_CONTINUE_TO_SCHEDULE_LABEL}
+    </Button>
+  ) : null;
+  if (!warning && !continueAction) {
+    return <PortalSuccessAlert message={message} onDismiss={onDismiss} />;
+  }
+  return (
+    <PortalAlert
+      variant={warning ? 'warning' : 'success'}
+      title={warning ? 'CUN pendiente' : 'PQR radicada'}
+      description={message}
+      action={
+        <div className="flex flex-wrap gap-2">
+          {continueAction}
+          <Button type="button" variant="ghost" size="sm" onClick={onDismiss}>
+            Cerrar
+          </Button>
+        </div>
+      }
+    />
+  );
+}
+
 type DrawerAction =
   | 'comment'
   | 'transition'
   | 'assignment'
   | 'field-service'
   | 'link-work-order'
+  | 'pqr-received-at'
   | null;
 
 async function loadOperationalUsers(): Promise<InternalUser[]> {
@@ -166,6 +213,10 @@ export function SubscriberSupportTab({
   // Ticket creado en este diálogo cuya visita falló: el formulario no se ofrece de nuevo (evita duplicarlo).
   const [createdWithoutVisit, setCreatedWithoutVisit] = useState(false);
   const [createFeedback, setCreateFeedback] = useState('');
+  /** PQR radicada sin CUN: el aviso de creación es advertencia (spec MOD10 2026-11-29 §3.1.7). */
+  const [createFeedbackIsWarning, setCreateFeedbackIsWarning] = useState(false);
+  /** Agenda pendiente de una PQR con visita: se navega cuando quien radica ya vio el CUN. */
+  const [createContinueHref, setCreateContinueHref] = useState<string | null>(null);
   const [refreshTicketsKey, setRefreshTicketsKey] = useState(0);
   const [assignees, setAssignees] = useState<InternalUser[]>([]);
   const [usersPending, setUsersPending] = useState(shouldLoadUsers);
@@ -216,6 +267,7 @@ export function SubscriberSupportTab({
 
   const dismissCreateFeedback = useCallback(() => {
     setCreateFeedback('');
+    setCreateContinueHref(null);
     setCreatedTicketId(null);
   }, []);
 
@@ -231,10 +283,12 @@ export function SubscriberSupportTab({
       if (!canManageTickets || subscriber.privacyRestricted) return;
       setCreateError(null);
       setCreateFeedback('');
+      setCreateContinueHref(null);
       setCreateSubmitting(true);
       let createdTicket: AssuranceTicket | undefined;
       try {
         createdTicket = await assuranceApi.tickets.create(ticket);
+        const pqrNotice = getPqrCreatedNotice(createdTicket);
         if (
           ticket.fieldDecision === TicketFieldDecision.FIELD_SERVICE_REQUIRED &&
           followUpAction !== 'ticket-only' &&
@@ -248,25 +302,36 @@ export function SubscriberSupportTab({
             nextAction: followUpAction,
           });
           setCreateOpen(false);
-          if (canReadTickets) refreshTickets();
-          router.push(result.href);
-          return;
+          if (!pqrNotice) {
+            if (canReadTickets) refreshTickets();
+            router.push(result.href);
+            return;
+          }
+          // PQR: primero el CUN en pantalla (spec MOD10 2026-11-29 §3.1.7); agendar es un paso aparte.
+          setCreateContinueHref(result.href);
+        } else {
+          setCreateOpen(false);
         }
 
-        setCreateOpen(false);
+        setCreateFeedbackIsWarning(pqrNotice?.tone === 'warning');
         setCreateFeedback(
-          canReadTickets ? 'Ticket creado y vinculado al suscriptor' : 'Ticket creado',
+          pqrNotice?.message ??
+            (canReadTickets ? 'Ticket creado y vinculado al suscriptor' : 'Ticket creado'),
         );
         setCreatedTicketId(createdTicket.id);
         if (canReadTickets) refreshTickets();
       } catch (cause) {
         if (createdTicket) {
           // El ticket ya existe: se resalta en la lista y el aviso dice la verdad sobre la visita.
+          // El formulario no vuelve: reintentar radicaría otra PQR con otro consecutivo.
+          const pqrNotice = getPqrCreatedNotice(createdTicket);
           setCreatedTicketId(createdTicket.id);
           if (canReadTickets) refreshTickets();
           setCreatedWithoutVisit(true);
           setCreateError(
-            'El ticket se creó, pero no se pudo solicitar la visita. Cierra esta ventana y pídela de nuevo desde el ticket en unos minutos.',
+            pqrNotice
+              ? formatPqrCreatedMessage(pqrNotice, { visitFailed: true })
+              : 'El ticket se creó, pero no se pudo solicitar la visita. Cierra esta ventana y pídela de nuevo desde el ticket en unos minutos.',
           );
         } else {
           setCreateError('Revisa la información e inténtalo de nuevo.');
@@ -564,8 +629,11 @@ export function SubscriberSupportTab({
     isAssignmentSubmitting: drawerAction === 'assignment',
     isFieldServiceSubmitting: drawerAction === 'field-service',
     isLinkingWorkOrder: drawerAction === 'link-work-order',
+    isPqrReceivedAtSubmitting: drawerAction === 'pqr-received-at',
     canManage: canManageTickets,
     canOperate: canManageTickets,
+    canConfigurePqrOperatorCode: role === UserRole.ADMIN,
+    canCorrectPqrReceivedAt: role === UserRole.ADMIN,
     // Ticket cerrado o cancelado: crear otro del mismo titular con el diálogo de la ficha
     // (spec 2026-11-20 ticket cerrado §2). El panel modal se cierra para no apilar capas.
     onCreateFollowUpTicket: canManageTickets
@@ -598,13 +666,22 @@ export function SubscriberSupportTab({
       runDrawerAction('link-work-order', () =>
         assuranceApi.tickets.linkExecutionOrder(drawerTicket!.id, payload),
       ),
+    onCorrectPqrReceivedAt: (payload: CorrectPqrReceivedAtDto) =>
+      runDrawerAction('pqr-received-at', () =>
+        assuranceApi.tickets.correctPqrReceivedAt(drawerTicket!.id, payload),
+      ),
   };
 
   return (
     <div className="space-y-4">
       {/* Sin lectura de tickets no hay lista: el aviso va arriba (con lectura va sobre la lista, §7). */}
       {createFeedback && !canReadTickets ? (
-        <PortalSuccessAlert message={createFeedback} onDismiss={dismissCreateFeedback} />
+        <CreateFeedbackAlert
+          message={createFeedback}
+          warning={createFeedbackIsWarning}
+          onDismiss={dismissCreateFeedback}
+          onContinue={createContinueHref ? () => router.push(createContinueHref) : undefined}
+        />
       ) : null}
 
       {/* Franja única de visitas pendientes, sobre la lista (spec v1.1 bloque I). */}
@@ -644,7 +721,12 @@ export function SubscriberSupportTab({
           onTicketsLoaded={onTicketsLoaded}
           notice={
             createFeedback && canReadTickets ? (
-              <PortalSuccessAlert message={createFeedback} onDismiss={dismissCreateFeedback} />
+              <CreateFeedbackAlert
+                message={createFeedback}
+                warning={createFeedbackIsWarning}
+                onDismiss={dismissCreateFeedback}
+                onContinue={createContinueHref ? () => router.push(createContinueHref) : undefined}
+              />
             ) : null
           }
           actions={

@@ -159,6 +159,7 @@ describe('AssuranceController HTTP', () => {
     assign: jest.fn(),
     linkWorkOrder: jest.fn(),
     linkExecutionOrder: jest.fn(),
+    correctPqrReceivedAt: jest.fn(),
   };
 
   const commentsServiceMock = {
@@ -475,5 +476,62 @@ describe('AssuranceController HTTP', () => {
         expect(body).toHaveProperty('message');
         expect(body).toHaveProperty('details');
       });
+  });
+  describe('PATCH /tickets/:id/pqr-received-at (spec 2026-11-29 §3.2.2)', () => {
+    const url = `/api/v1/assurance/tickets/${TICKET_UUID}/pqr-received-at`;
+    const body = { receivedAt: '2026-11-27T16:00:00-05:00', reason: 'Fecha del radicado físico' };
+
+    it('responde 200 al administrador y pasa la fecha y la justificación al servicio', async () => {
+      ticketsServiceMock.correctPqrReceivedAt.mockResolvedValue({ id: TICKET_UUID });
+
+      await request(app.getHttpServer())
+        .patch(url)
+        .set('Authorization', 'Bearer admin-token')
+        .send(body)
+        .expect(200);
+
+      expect(ticketsServiceMock.correctPqrReceivedAt).toHaveBeenCalledWith(
+        TICKET_UUID,
+        body,
+        expect.objectContaining({ sub: 'admin-001' }),
+      );
+    });
+
+    it('responde 403 a SUPPORT', async () => {
+      await request(app.getHttpServer())
+        .patch(url)
+        .set('Authorization', 'Bearer support-token')
+        .send(body)
+        .expect(403);
+      expect(ticketsServiceMock.correctPqrReceivedAt).not.toHaveBeenCalled();
+    });
+
+    it('responde 400 al administrador sin justificación o con fecha futura', async () => {
+      await request(app.getHttpServer())
+        .patch(url)
+        .set('Authorization', 'Bearer admin-token')
+        .send({ receivedAt: body.receivedAt })
+        .expect(400);
+      await request(app.getHttpServer())
+        .patch(url)
+        .set('Authorization', 'Bearer admin-token')
+        .send({ ...body, receivedAt: new Date(Date.now() + 3_600_000).toISOString() })
+        .expect(400);
+      expect(ticketsServiceMock.correctPqrReceivedAt).not.toHaveBeenCalled();
+    });
+  });
+
+  it('responde 400 al crear una PQR con fecha de presentación anterior sin justificación', async () => {
+    await request(app.getHttpServer())
+      .post('/api/v1/assurance/tickets')
+      .set('Authorization', 'Bearer support-token')
+      .send({
+        type: 'PQR',
+        subject: 'Queja',
+        requesterType: 'INTERNAL_USER',
+        pqrReceivedAt: '2026-11-27T16:00:00-05:00',
+      })
+      .expect(400);
+    expect(ticketsServiceMock.create).not.toHaveBeenCalled();
   });
 });

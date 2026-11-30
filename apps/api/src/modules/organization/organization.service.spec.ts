@@ -1,4 +1,4 @@
-import { ConflictException } from '@nestjs/common';
+import { ConflictException, Logger } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getDataSourceToken } from '@nestjs/typeorm';
 import {
@@ -7,8 +7,15 @@ import {
   TenantContext,
   runInTenantSchema,
 } from '@iwana/db';
-import { AuditAction, OrganizationSiteCapability, OrganizationSiteType } from '@iwana/shared';
+import {
+  AuditAction,
+  BusinessHoursWeekday,
+  OrganizationSiteCapability,
+  OrganizationSiteType,
+} from '@iwana/shared';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { AuditService } from '../audit/audit.service';
+import { COMPANY_SATURDAY_CHANGED_EVENT } from './events/company-business-hours.events';
 import { OrganizationService } from './organization.service';
 import type { OrganizationSiteSummary } from './ports/organization-site-read.port';
 
@@ -24,6 +31,7 @@ jest.mock('@iwana/db', () => {
 describe('OrganizationService', () => {
   let service: OrganizationService;
   const auditServiceMock = { log: jest.fn() };
+  const eventEmitterMock = { emitAsync: jest.fn().mockResolvedValue([]) };
 
   beforeEach(async () => {
     const moduleRef: TestingModule = await Test.createTestingModule({
@@ -31,6 +39,7 @@ describe('OrganizationService', () => {
         OrganizationService,
         { provide: getDataSourceToken(), useValue: {} },
         { provide: AuditService, useValue: auditServiceMock },
+        { provide: EventEmitter2, useValue: eventEmitterMock },
       ],
     }).compile();
 
@@ -529,5 +538,91 @@ describe('OrganizationService', () => {
 
     expect(result.contactName).toBe('Mesa tecnica actualizada');
     expect(result.contactPhone).toBe('+573009998877');
+  });
+
+  describe('replaceCompanyHours — sábado hábil para PQR (spec 2026-11-29 §3.7)', () => {
+    const saturday = (isOpen: boolean) => ({
+      tenantId: 'tenant-test',
+      weekday: BusinessHoursWeekday.SATURDAY,
+      isOpen,
+      opensAt: isOpen ? '08:00:00' : null,
+      closesAt: isOpen ? '12:00:00' : null,
+    });
+    const monday = {
+      tenantId: 'tenant-test',
+      weekday: BusinessHoursWeekday.MONDAY,
+      isOpen: true,
+      opensAt: '08:00:00',
+      closesAt: '17:00:00',
+    };
+
+    function mockHours(previous: object[], after: object[]) {
+      const find = jest.fn().mockResolvedValueOnce(previous).mockResolvedValueOnce(after);
+      mockTenantRun({
+        find,
+        delete: jest.fn(),
+        save: jest.fn(),
+        create: jest.fn((_entity, payload) => payload),
+      });
+    }
+
+    // La decisión sale del horario leído antes y después de guardar, no del DTO.
+    const dto = { businessHours: [] } as never;
+
+    it('emite el cambio del sábado tras guardar cuando pasa de cerrado a abierto', async () => {
+      mockHours([monday, saturday(false)], [monday, saturday(true)]);
+
+      await service.replaceCompanyHours(dto);
+
+      expect(eventEmitterMock.emitAsync).toHaveBeenCalledWith(COMPANY_SATURDAY_CHANGED_EVENT, {
+        tenantId: 'tenant-test',
+        schemaName: 'tenant_test',
+      });
+    });
+
+    it('emite también al cerrar el sábado', async () => {
+      mockHours([monday, saturday(true)], [monday]);
+
+      await service.replaceCompanyHours(dto);
+
+      expect(eventEmitterMock.emitAsync).toHaveBeenCalledTimes(1);
+    });
+
+    it('emite con el sábado abierto aunque no cambie: guardar de nuevo repara un evento perdido', async () => {
+      mockHours([monday, saturday(true)], [{ ...monday, closesAt: '18:00:00' }, saturday(true)]);
+
+      await service.replaceCompanyHours(dto);
+
+      expect(eventEmitterMock.emitAsync).toHaveBeenCalledWith(COMPANY_SATURDAY_CHANGED_EVENT, {
+        tenantId: 'tenant-test',
+        schemaName: 'tenant_test',
+      });
+    });
+
+    it('no emite si el sábado sigue cerrado', async () => {
+      mockHours([monday, saturday(false)], [{ ...monday, closesAt: '18:00:00' }]);
+
+      await service.replaceCompanyHours(dto);
+
+      expect(eventEmitterMock.emitAsync).not.toHaveBeenCalled();
+    });
+
+    it('un fallo del recálculo no revierte el horario guardado', async () => {
+      mockHours([monday], [monday, saturday(true)]);
+      eventEmitterMock.emitAsync.mockRejectedValueOnce(new Error('fallo'));
+
+      const logError = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+
+      await expect(service.replaceCompanyHours(dto)).resolves.toHaveLength(2);
+      expect(logError).toHaveBeenCalledWith(
+        expect.stringContaining(
+          'organization.company_saturday_listener_failed tenantId=tenant-test',
+        ),
+      );
+      logError.mockRestore();
+      expect(auditServiceMock.log).toHaveBeenCalledWith(
+        expect.objectContaining({ entityType: 'organization_company_business_hours' }),
+      );
+    });
   });
 });

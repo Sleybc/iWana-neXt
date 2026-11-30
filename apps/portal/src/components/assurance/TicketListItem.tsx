@@ -31,6 +31,7 @@ export type TicketListItemTicket = Pick<
   | 'type'
   | 'slaBreachStatus'
   | 'createdAt'
+  | 'pqrCun'
 > & {
   attachmentCount?: number | undefined;
   description?: string | null | undefined;
@@ -105,6 +106,7 @@ export function TicketListItem({
 
   const accessibleName = [
     `Abrir ticket ${ticket.ticketNumber}: ${ticket.subject}`,
+    ticket.pqrCun ? `CUN ${ticket.pqrCun}` : null,
     getAssuranceTicketStatusLabel(ticket.status),
     `prioridad ${getAssuranceTicketPriorityLabel(ticket.priority).toLowerCase()}`,
     overdue ? 'vencido' : null,
@@ -153,6 +155,11 @@ export function TicketListItem({
             <span className="shrink-0 font-mono text-xs font-semibold text-iwana-secondary-700 dark:text-gray-300">
               {ticket.ticketNumber}
             </span>
+            {ticket.pqrCun ? (
+              <span className="shrink-0 font-mono text-xs text-iwana-secondary-700 dark:text-gray-300">
+                {`CUN ${ticket.pqrCun}`}
+              </span>
+            ) : null}
             <span className="min-w-0 flex-1 truncate text-sm font-medium text-gray-900 dark:text-white">
               {ticket.subject}
             </span>
@@ -243,6 +250,11 @@ export function TicketListItem({
           <span className="order-1 shrink-0 font-mono text-xs font-semibold text-iwana-secondary-700 dark:text-gray-300">
             {ticket.ticketNumber}
           </span>
+          {ticket.pqrCun ? (
+            <span className="order-1 shrink-0 font-mono text-xs text-iwana-secondary-700 dark:text-gray-300">
+              {`CUN ${ticket.pqrCun}`}
+            </span>
+          ) : null}
           <span className="order-3 block min-w-0 basis-full truncate text-sm font-medium text-gray-900 dark:text-white @lg:order-2 @lg:flex-1 @lg:basis-auto">
             {ticket.subject}
           </span>

@@ -4,6 +4,7 @@ import {
   TicketPriority,
   TicketRequesterType,
   TicketStatus,
+  TicketType,
 } from '@iwana/shared';
 import type { AssuranceTicket, InternalUser } from '@/lib/api-client';
 import { EXECUTION_ORDER_STATUS_LABELS } from '@/components/operations/operations-labels';
@@ -248,4 +249,65 @@ export function getTicketStory(ticket: {
 /** «1 comentario» / «N comentarios». */
 export function formatTicketCommentCount(count: number): string {
   return count === 1 ? '1 comentario' : `${count} comentarios`;
+}
+
+/**
+ * Aviso al radicar una PQR (spec MOD10 2026-11-29 §3.1.7): el CUN se entrega al usuario en ese
+ * momento. Sin código de operador queda pendiente y el aviso es de advertencia. Null si no es PQR.
+ */
+export function getPqrCreatedNotice(
+  ticket: Pick<AssuranceTicket, 'type' | 'pqrCun'>,
+): { tone: 'success' | 'warning'; message: string } | null {
+  if (ticket.type !== TicketType.PQR) return null;
+  return ticket.pqrCun
+    ? { tone: 'success', message: `PQR radicada con CUN ${ticket.pqrCun}` }
+    : {
+        tone: 'warning',
+        message:
+          'PQR radicada. El CUN está pendiente porque falta el código de operador; avisa al administrador.',
+      };
+}
+
+/** Acción del aviso de PQR cuando la visita quedó solicitada: se agenda después de ver el CUN. */
+export const PQR_CONTINUE_TO_SCHEDULE_LABEL = 'Continuar a agendar';
+
+/** La PQR existe pero la visita no: el formulario no se reabre para no radicar otra. */
+export const PQR_VISIT_REQUEST_FAILED_MESSAGE =
+  'No se pudo solicitar la visita: pídela desde el ticket en unos minutos.';
+
+/** Mensaje final del aviso de PQR; si la visita falló, lo dice sin reabrir el formulario. */
+export function formatPqrCreatedMessage(
+  notice: { message: string },
+  { visitFailed }: { visitFailed: boolean },
+): string {
+  if (!visitFailed) return notice.message;
+  const sentence = notice.message.endsWith('.') ? notice.message : `${notice.message}.`;
+  return `${sentence} ${PQR_VISIT_REQUEST_FAILED_MESSAGE}`;
+}
+
+/** Mínimo de la justificación de la fecha de presentación de una PQR, igual que la API. */
+export const PQR_RECEIVED_AT_REASON_MIN_LENGTH = 5;
+
+/** Bogotá no tiene horario de verano: UTC-5 todo el año (anexo SIC 4.1.2.3, hora legal). */
+const BOGOTA_OFFSET_MS = 5 * 60 * 60 * 1000;
+
+/** Valor de un `datetime-local` (`AAAA-MM-DDTHH:mm`) con la hora de Bogotá del instante dado. */
+export function toBogotaDateTimeInputValue(date: Date): string {
+  return new Date(date.getTime() - BOGOTA_OFFSET_MS).toISOString().slice(0, 16);
+}
+
+/** Hora de Bogotá de un `datetime-local` en ISO con offset, como la espera la API. */
+export function bogotaDateTimeInputToIso(value: string): string {
+  return `${value}:00-05:00`;
+}
+
+const pqrDateTimeFormatter = new Intl.DateTimeFormat('es-CO', {
+  dateStyle: 'medium',
+  timeStyle: 'short',
+  timeZone: 'America/Bogota',
+});
+
+/** Fecha de presentación y vencimiento de una PQR, siempre en hora de Bogotá (spec §3.2.3). */
+export function formatPqrDateTime(value: string | Date): string {
+  return pqrDateTimeFormatter.format(new Date(value));
 }

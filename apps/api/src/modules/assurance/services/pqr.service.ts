@@ -73,6 +73,28 @@ export class PqrService {
   }
 
   /**
+   * Mueve el plazo del registro `INITIAL_RESPONSE` al corregir la fecha de presentación, aunque la
+   * PQR ya esté resuelta: el plazo se deriva de esa fecha (spec 2026-11-29 §3.2.2).
+   */
+  async moveInitialDeadline(
+    manager: EntityManager,
+    ticketId: string,
+    tenantId: string,
+    deadlineAt: Date,
+  ): Promise<void> {
+    await manager
+      .createQueryBuilder()
+      .update(TicketPqrRecord)
+      .set({ deadlineAt })
+      .where('ticket_id = :ticketId', { ticketId })
+      .andWhere('tenant_id = :tenantId', { tenantId })
+      .andWhere('deadline_type = :deadlineType', {
+        deadlineType: PqrDeadlineType.INITIAL_RESPONSE,
+      })
+      .execute();
+  }
+
+  /**
    * Verifica si el registro regulatorio PQR está completo.
    * Completo = existe al menos un registro PQR con `resolvedAt` no nulo.
    */

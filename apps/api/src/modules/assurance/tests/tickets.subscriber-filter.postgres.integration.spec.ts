@@ -156,7 +156,10 @@ describeWithDb('Assurance tickets por suscriptor — PostgreSQL real', () => {
       {} as never,
       {} as never,
       {} as never,
+      {} as never,
       crmSubscriberReadPort as never,
+      { isSaturdayBusinessDay: async () => false } as never,
+      {} as never,
     );
   }, 180_000);
 

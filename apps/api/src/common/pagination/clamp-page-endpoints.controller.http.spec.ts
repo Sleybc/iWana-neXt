@@ -29,6 +29,9 @@ import { CommentsService } from '../../modules/assurance/services/comments.servi
 import { TimelineService } from '../../modules/assurance/services/timeline.service';
 import { SlaService } from '../../modules/assurance/services/sla.service';
 import { PqrService } from '../../modules/assurance/services/pqr.service';
+import { PqrBusinessDaysReadPort } from '../../modules/organization/ports/pqr-business-days-read.port';
+import { PqrCunService } from '../../modules/assurance/services/pqr-cun.service';
+import { PqrDeadlineShortenService } from '../../modules/assurance/services/pqr-deadline-shorten.service';
 import { AssuranceDashboardService } from '../../modules/assurance/services/assurance-dashboard.service';
 import { TicketAttachmentsService } from '../../modules/assurance/services/ticket-attachments.service';
 import { AssuranceFieldServicePort } from '../../modules/assurance/ports/assurance-field-service.port';
@@ -311,6 +314,9 @@ describe('clampPage en endpoints de listado paginado (HTTP)', () => {
         { provide: TimelineService, useValue: stubProvider() },
         { provide: SlaService, useValue: stubProvider() },
         { provide: PqrService, useValue: stubProvider() },
+        { provide: PqrCunService, useValue: stubProvider() },
+        { provide: PqrBusinessDaysReadPort, useValue: stubProvider() },
+        { provide: PqrDeadlineShortenService, useValue: stubProvider() },
         { provide: AssuranceDashboardService, useValue: stubProvider() },
         {
           provide: TicketAttachmentsService,

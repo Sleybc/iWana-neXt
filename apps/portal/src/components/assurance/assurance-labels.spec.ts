@@ -233,6 +233,48 @@ describe('assurance-labels — tabla §4 v1.1 completa', () => {
     expect(describeEvent(TicketTimelineEventType.PQR_DEADLINE_SET)).toBe(
       'Se registró el control regulatorio inicial de la PQR.',
     );
+    expect(
+      describeEvent(TicketTimelineEventType.PQR_DEADLINE_SET, {
+        receivedAt: '2026-11-27T21:00:00.000Z',
+        reason: 'Llegó por la oficina',
+      }),
+    ).toBe(
+      'Se registró con una fecha de presentación anterior. Justificación: Llegó por la oficina',
+    );
+    expect(
+      describeEvent(TicketTimelineEventType.PQR_DEADLINE_SET, {
+        previousReceivedAt: '2026-11-30T15:00:00.000Z',
+        receivedAt: '2026-11-27T21:00:00.000Z',
+        reason: 'Fecha del radicado físico',
+      }),
+    ).toBe(
+      'Se corrigió la fecha de presentación y se recalculó el plazo. Justificación: Fecha del radicado físico',
+    );
+    // La corrección de fecha también trae el plazo anterior y no se confunde con el del sábado.
+    expect(
+      describeEvent(TicketTimelineEventType.PQR_DEADLINE_SET, {
+        previousReceivedAt: '2026-11-30T15:00:00.000Z',
+        previousDeadlineAt: '2026-12-23T04:59:59.999Z',
+        receivedAt: '2026-11-27T21:00:00.000Z',
+        reason: 'Fecha del radicado físico',
+      }),
+    ).toBe(
+      'Se corrigió la fecha de presentación y se recalculó el plazo. Justificación: Fecha del radicado físico',
+    );
+    expect(
+      describeEvent(TicketTimelineEventType.PQR_DEADLINE_SET, {
+        previousDeadlineAt: '2026-12-23T04:59:59.999Z',
+        deadlineAt: '2026-12-19T04:59:59.999Z',
+        reason: 'Cambio del horario de atención del sábado',
+      }),
+    ).toBe('Se adelantó el plazo por el cambio del horario de atención del sábado.');
+    expect(
+      describeEvent(TicketTimelineEventType.PQR_DEADLINE_SET, {
+        previousDeadlineAt: null,
+        deadlineAt: '2026-12-19T04:59:59.999Z',
+        reason: 'Cambio del horario de atención del sábado',
+      }),
+    ).toBe('Se adelantó el plazo por el cambio del horario de atención del sábado.');
     // Sin carga útil y con estados vacíos: no rompe ni muestra «undefined».
     expect(describeEvent(TicketTimelineEventType.STATUS_CHANGED, null)).not.toContain('undefined');
     expect(describeEvent(TicketTimelineEventType.PRIORITY_CHANGED, null)).not.toContain(

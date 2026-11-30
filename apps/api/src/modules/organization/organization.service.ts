@@ -2,8 +2,11 @@ import {
   BadRequestException,
   ConflictException,
   Injectable,
+  Logger,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { InjectDataSource } from '@nestjs/typeorm';
 import {
   OrganizationBusinessHoursException,
@@ -15,6 +18,7 @@ import {
   OrganizationSiteResponsibilityEntity,
   TenantContext,
   runInTenantSchema,
+  summarizeErrorForLog,
 } from '@iwana/db';
 import {
   AuditAction,
@@ -23,10 +27,15 @@ import {
   OrganizationSiteCapability,
   OrganizationSiteResponsibility,
   OrganizationSiteType,
+  isPqrSaturdayBusinessDay,
   type ListResponse,
 } from '@iwana/shared';
 import { DataSource, EntityManager, In, IsNull } from 'typeorm';
 import { AuditService } from '../audit/audit.service';
+import {
+  COMPANY_SATURDAY_CHANGED_EVENT,
+  type CompanySaturdayChangedEvent,
+} from './events/company-business-hours.events';
 import { buildPageMeta, clampLimit } from '../../common/pagination';
 import { clampPage } from '../../common/pagination/clamp-page';
 import {
@@ -109,10 +118,14 @@ export interface OrganizationSiteDetail extends OrganizationSiteSummary {
 
 @Injectable()
 export class OrganizationService {
+  private readonly logger = new Logger(OrganizationService.name);
+
   constructor(
     @InjectDataSource()
     private readonly dataSource: DataSource,
     private readonly auditService: AuditService,
+    @Optional()
+    private readonly eventEmitter?: EventEmitter2,
   ) {}
 
   async findAll(
@@ -823,69 +836,97 @@ export class OrganizationService {
   ): Promise<OrganizationSiteBusinessHourSnapshot[]> {
     const ctx = TenantContext.getOrThrow();
 
-    return runInTenantSchema(this.dataSource, ctx.schemaName, async (qr) => {
-      const previous = await qr.manager.find(OrganizationCompanyBusinessHours, {
-        where: { tenantId: ctx.tenantId },
-        order: { weekday: 'ASC' },
-      });
+    const { hours, notifyPqr } = await runInTenantSchema(
+      this.dataSource,
+      ctx.schemaName,
+      async (qr) => {
+        const previous = await qr.manager.find(OrganizationCompanyBusinessHours, {
+          where: { tenantId: ctx.tenantId },
+          order: { weekday: 'ASC' },
+        });
 
-      await qr.manager.delete(OrganizationCompanyBusinessHours, { tenantId: ctx.tenantId });
+        await qr.manager.delete(OrganizationCompanyBusinessHours, { tenantId: ctx.tenantId });
 
-      if (dto.businessHours.length > 0) {
-        await qr.manager.save(
-          OrganizationCompanyBusinessHours,
-          dto.businessHours.map((entry) =>
-            qr.manager.create(OrganizationCompanyBusinessHours, {
-              tenantId: ctx.tenantId,
-              weekday: entry.weekday,
-              isOpen: entry.isOpen,
-              opensAt: entry.isOpen ? (entry.opensAt ?? null) : null,
-              closesAt: entry.isOpen ? (entry.closesAt ?? null) : null,
-            }),
-          ),
-        );
-      }
+        if (dto.businessHours.length > 0) {
+          await qr.manager.save(
+            OrganizationCompanyBusinessHours,
+            dto.businessHours.map((entry) =>
+              qr.manager.create(OrganizationCompanyBusinessHours, {
+                tenantId: ctx.tenantId,
+                weekday: entry.weekday,
+                isOpen: entry.isOpen,
+                opensAt: entry.isOpen ? (entry.opensAt ?? null) : null,
+                closesAt: entry.isOpen ? (entry.closesAt ?? null) : null,
+              }),
+            ),
+          );
+        }
 
-      const after = await qr.manager.find(OrganizationCompanyBusinessHours, {
-        where: { tenantId: ctx.tenantId },
-        order: { weekday: 'ASC' },
-      });
+        const after = await qr.manager.find(OrganizationCompanyBusinessHours, {
+          where: { tenantId: ctx.tenantId },
+          order: { weekday: 'ASC' },
+        });
 
-      await this.auditService.log({
-        tenantId: ctx.tenantId,
-        schemaName: ctx.schemaName,
-        userId: auditContext?.userId ?? null,
-        action: AuditAction.UPDATE,
-        entityType: 'organization_company_business_hours',
-        entityId: ctx.tenantId,
-        oldValue: {
-          businessHours: previous.map((e) => ({
-            weekday: e.weekday,
-            isOpen: e.isOpen,
-            opensAt: e.opensAt,
-            closesAt: e.closesAt,
+        await this.auditService.log({
+          tenantId: ctx.tenantId,
+          schemaName: ctx.schemaName,
+          userId: auditContext?.userId ?? null,
+          action: AuditAction.UPDATE,
+          entityType: 'organization_company_business_hours',
+          entityId: ctx.tenantId,
+          oldValue: {
+            businessHours: previous.map((e) => ({
+              weekday: e.weekday,
+              isOpen: e.isOpen,
+              opensAt: e.opensAt,
+              closesAt: e.closesAt,
+            })),
+          },
+          newValue: {
+            businessHours: after.map((e) => ({
+              weekday: e.weekday,
+              isOpen: e.isOpen,
+              opensAt: e.opensAt,
+              closesAt: e.closesAt,
+            })),
+          },
+          ipAddress: auditContext?.ipAddress ?? null,
+          userAgent: auditContext?.userAgent ?? null,
+          requestId: auditContext?.requestId ?? null,
+        });
+
+        return {
+          hours: after.map((entry) => ({
+            weekday: entry.weekday,
+            isOpen: entry.isOpen,
+            opensAt: entry.opensAt,
+            closesAt: entry.closesAt,
           })),
-        },
-        newValue: {
-          businessHours: after.map((e) => ({
-            weekday: e.weekday,
-            isOpen: e.isOpen,
-            opensAt: e.opensAt,
-            closesAt: e.closesAt,
-          })),
-        },
-        ipAddress: auditContext?.ipAddress ?? null,
-        userAgent: auditContext?.userAgent ?? null,
-        requestId: auditContext?.requestId ?? null,
-      });
+          // Con el sábado abierto se emite aunque no cambie: volver a guardar repara un evento perdido;
+          // el listener solo acorta plazos, así que repetirlo no cambia nada.
+          notifyPqr:
+            isPqrSaturdayBusinessDay(after) ||
+            isPqrSaturdayBusinessDay(previous) !== isPqrSaturdayBusinessDay(after),
+        };
+      },
+    );
 
-      return after.map((entry) => ({
-        weekday: entry.weekday,
-        isOpen: entry.isOpen,
-        opensAt: entry.opensAt,
-        closesAt: entry.closesAt,
-      }));
-    });
+    // Tras el commit: el listener lee el horario nuevo con su propia conexión.
+    if (notifyPqr) {
+      await this.emitSaturdayChanged({ tenantId: ctx.tenantId, schemaName: ctx.schemaName });
+    }
+    return hours;
+  }
+
+  /** Un fallo al recalcular plazos PQR no revierte el horario ya guardado y auditado. */
+  private async emitSaturdayChanged(payload: CompanySaturdayChangedEvent): Promise<void> {
+    try {
+      await this.eventEmitter?.emitAsync(COMPANY_SATURDAY_CHANGED_EVENT, payload);
+    } catch (error) {
+      this.logger.error(
+        `organization.company_saturday_listener_failed tenantId=${payload.tenantId} ${summarizeErrorForLog(error)}`,
+      );
+    }
   }
 
   // ─── Override semanal de sede ──────────────────────────────────────────────

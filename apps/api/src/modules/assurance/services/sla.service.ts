@@ -3,9 +3,18 @@ import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource, EntityManager } from 'typeorm';
 import { SupportTicket, TenantContext, TicketSlaPolicy, runInTenantSchema } from '@iwana/db';
 import { CreateSlaPolicyInput, CreateSlaPolicySchema } from '../dto';
-import { SlaBreachStatus, TicketPriority, TicketStatus, TicketType } from '@iwana/shared';
+import {
+  SlaBreachStatus,
+  TicketPriority,
+  TicketStatus,
+  TicketType,
+  colombiaHolidays,
+} from '@iwana/shared';
 
-const PQR_INITIAL_RESPONSE_MINUTES = 15 * 24 * 60;
+/** Calendario de la empresa para el plazo PQR (spec 2026-11-29 §3.7). */
+export interface PqrBusinessCalendar {
+  saturdayIsBusinessDay: boolean;
+}
 
 /** Fracción restante de la ventana SLA que marca AT_RISK (espejo SQL en tickets.list). */
 export const AT_RISK_THRESHOLD_RATIO = 0.2;
@@ -82,25 +91,27 @@ export class SlaService {
   }
 
   /**
-   * Calcula el plazo regulatorio PQR de 15 días hábiles (lunes a viernes).
-   * No considera festivos nacionales en esta fase inicial.
-   * @param createdAt Fecha de creación del ticket PQR
-   * @returns Fecha límite tras agregar 15 días hábiles
+   * Plazo de 15 días hábiles «siguientes a su presentación» (2.1.24.3), en America/Bogota, desde
+   * el día hábil siguiente y hasta el final del día 15. Domingos y festivos nacionales nunca son
+   * hábiles; el sábado, según el horario de atención de la empresa (spec 2026-11-29 §3.7).
    */
-  calculatePqrDeadline(createdAt: Date): Date {
-    let businessDaysRemaining = 15;
-    let current = new Date(createdAt);
-
-    while (businessDaysRemaining > 0) {
-      current.setDate(current.getDate() + 1);
-      const dayOfWeek = current.getDay();
-      // 0 = domingo, 6 = sábado — omitir
-      if (dayOfWeek !== 0 && dayOfWeek !== 6) {
-        businessDaysRemaining -= 1;
-      }
+  // atajo: festivos por ley vigente (C-CAL-1); revisar si el Congreso crea uno nuevo.
+  calculatePqrDeadline(receivedAt: Date, calendar: PqrBusinessCalendar): Date {
+    const offsetMs = 5 * 60 * 60 * 1000; // Bogotá = UTC-5, sin horario de verano
+    const local = new Date(receivedAt.getTime() - offsetMs);
+    const day = new Date(Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate()));
+    let remaining = 15;
+    while (remaining > 0) {
+      day.setUTCDate(day.getUTCDate() + 1);
+      const dow = day.getUTCDay();
+      const businessDay =
+        dow !== 0 &&
+        (dow !== 6 || calendar.saturdayIsBusinessDay) &&
+        !colombiaHolidays(day.getUTCFullYear()).includes(day.toISOString().slice(0, 10));
+      if (businessDay) remaining -= 1;
     }
-
-    return current;
+    // Fin del día en Bogotá = 23:59:59.999 locales = día siguiente 04:59:59.999Z.
+    return new Date(day.getTime() + 24 * 60 * 60 * 1000 - 1 + offsetMs);
   }
 
   deriveBreachStatus(
@@ -112,7 +123,8 @@ export class SlaService {
       | 'slaResolveByAt'
       | 'firstRespondedAt'
       | 'resolvedAt'
-    >,
+    > &
+      Partial<Pick<SupportTicket, 'pqrReceivedAt'>>,
   ): SlaBreachStatus {
     if (
       ticket.status === TicketStatus.CANCELLED ||
@@ -145,8 +157,9 @@ export class SlaService {
     }
 
     if (!ticket.resolvedAt && ticket.slaResolveByAt) {
+      // El plazo de una PQR corre desde su presentación, que puede ser anterior al registro.
       return this._deriveWindowStatus(
-        ticket.createdAt,
+        ticket.pqrReceivedAt ?? ticket.createdAt,
         ticket.slaResolveByAt,
         now,
         SlaBreachStatus.RESOLUTION_BREACHED,

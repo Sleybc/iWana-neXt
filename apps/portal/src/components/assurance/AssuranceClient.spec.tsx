@@ -1,7 +1,13 @@
 import type { ChangeEvent } from 'react';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { TicketFieldDecision, TicketPriority, TicketStatus, UserRole } from '@iwana/shared';
+import {
+  TicketFieldDecision,
+  TicketPriority,
+  TicketStatus,
+  TicketType,
+  UserRole,
+} from '@iwana/shared';
 import { AssuranceClient } from './AssuranceClient';
 import { assuranceApi, wfmApi } from '@/lib/api-client';
 import type { ListAssuranceTicketsParams } from '@/lib/api-client';
@@ -213,6 +219,144 @@ describe('AssuranceClient', () => {
       expect(mockRouterPush).toHaveBeenCalledWith(
         '/dashboard/scheduling/pending-visits?selectedVisitRequestId=vr-001',
       );
+    });
+  });
+
+  it('recarga la bandeja tras crear un ticket sin visita', async () => {
+    const user = userEvent.setup();
+    createTicketMock.mockResolvedValue({
+      id: 'TK-002',
+      ticketNumber: 'TK-002',
+      subject: 'Sin visita',
+      priority: TicketPriority.NORMAL,
+      fieldDecision: TicketFieldDecision.NOT_REQUIRED,
+      description: null,
+    } as never);
+
+    render(<AssuranceClient />);
+
+    await user.click(await screen.findByRole('button', { name: 'Nuevo ticket' }));
+    await user.type(screen.getByRole('combobox', { name: 'Suscriptor' }), 'Acme');
+    await user.click(await screen.findByRole('option', { name: 'Acme Colombia — Bogotá' }));
+    await user.type(screen.getByLabelText('Asunto'), 'Sin visita');
+    await waitFor(() => expect(listTicketsMock).toHaveBeenCalled());
+    const callsBeforeCreate = listTicketsMock.mock.calls.length;
+    await user.click(screen.getByRole('button', { name: 'Crear ticket' }));
+
+    expect(await screen.findByText('El ticket TK-002 fue creado.')).toBeVisible();
+    await waitFor(() =>
+      expect(listTicketsMock.mock.calls.length).toBeGreaterThan(callsBeforeCreate),
+    );
+    expect(createAssuranceVisitRequestAndRouteMock).not.toHaveBeenCalled();
+  });
+
+  describe('CUN al radicar una PQR (spec MOD10 2026-11-29 §3.1.7)', () => {
+    async function submitPqr() {
+      const user = userEvent.setup();
+      render(<AssuranceClient />);
+      await user.click(await screen.findByRole('button', { name: 'Nuevo ticket' }));
+      await user.selectOptions(screen.getByLabelText('Tipo de ticket'), TicketType.PQR);
+      await user.type(screen.getByRole('combobox', { name: 'Suscriptor' }), 'Acme');
+      await user.click(await screen.findByRole('option', { name: 'Acme Colombia — Bogotá' }));
+      await user.type(screen.getByLabelText('Asunto'), 'Cobro no reconocido');
+      await user.click(screen.getByRole('button', { name: 'Crear ticket' }));
+    }
+
+    async function submitPqrWithVisit() {
+      const user = userEvent.setup();
+      render(<AssuranceClient />);
+      await user.click(await screen.findByRole('button', { name: 'Nuevo ticket' }));
+      await user.selectOptions(screen.getByLabelText('Tipo de ticket'), TicketType.PQR);
+      await user.type(screen.getByRole('combobox', { name: 'Suscriptor' }), 'Acme');
+      await user.click(await screen.findByRole('option', { name: 'Acme Colombia — Bogotá' }));
+      await user.type(screen.getByLabelText('Asunto'), 'Cobro no reconocido');
+      await user.selectOptions(
+        screen.getByLabelText('Visita técnica'),
+        TicketFieldDecision.FIELD_SERVICE_REQUIRED,
+      );
+      await user.selectOptions(screen.getByLabelText('Siguiente paso'), 'send-to-pending');
+      await user.click(screen.getByRole('button', { name: 'Crear ticket' }));
+      return user;
+    }
+
+    it('con visita no navega: muestra el CUN y agenda con «Continuar a agendar»', async () => {
+      createTicketMock.mockResolvedValue({
+        id: 'TK-PQR-3',
+        ticketNumber: 'TK-PQR-3',
+        type: TicketType.PQR,
+        pqrCun: '0042260000000009',
+        fieldDecision: TicketFieldDecision.FIELD_SERVICE_REQUIRED,
+      } as never);
+      createAssuranceVisitRequestAndRouteMock.mockResolvedValue({
+        visitRequest: { id: 'vr-009' } as never,
+        href: '/dashboard/scheduling/pending-visits?selectedVisitRequestId=vr-009',
+      });
+
+      const user = await submitPqrWithVisit();
+
+      expect(await screen.findByText('PQR radicada con CUN 0042260000000009')).toBeVisible();
+      expect(mockRouterPush).not.toHaveBeenCalledWith(expect.stringContaining('pending-visits'));
+      await user.click(screen.getByRole('button', { name: 'Continuar a agendar' }));
+      expect(mockRouterPush).toHaveBeenCalledWith(
+        '/dashboard/scheduling/pending-visits?selectedVisitRequestId=vr-009',
+      );
+    });
+
+    it('si la visita falla, cierra el formulario y entrega el CUN sin radicar otra PQR', async () => {
+      createTicketMock.mockResolvedValue({
+        id: 'TK-PQR-4',
+        ticketNumber: 'TK-PQR-4',
+        type: TicketType.PQR,
+        pqrCun: '0042260000000010',
+        fieldDecision: TicketFieldDecision.FIELD_SERVICE_REQUIRED,
+      } as never);
+      createAssuranceVisitRequestAndRouteMock.mockRejectedValue(new Error('visita no disponible'));
+
+      await submitPqrWithVisit();
+
+      expect(
+        await screen.findByText(
+          'PQR radicada con CUN 0042260000000010. No se pudo solicitar la visita: pídela desde el ticket en unos minutos.',
+        ),
+      ).toBeVisible();
+      expect(screen.queryByRole('button', { name: 'Crear ticket' })).not.toBeInTheDocument();
+      expect(createTicketMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('muestra el CUN en el mismo instante de la radicación', async () => {
+      createTicketMock.mockResolvedValue({
+        id: 'TK-PQR-1',
+        ticketNumber: 'TK-PQR-1',
+        type: TicketType.PQR,
+        pqrCun: '0042260000000007',
+        fieldDecision: TicketFieldDecision.NOT_REQUIRED,
+      } as never);
+
+      await submitPqr();
+
+      const notice = await screen.findByText('PQR radicada con CUN 0042260000000007');
+      expect(notice).toBeVisible();
+      // Se anuncia por la región viva montada desde antes, no por un contenedor nuevo.
+      expect(notice.closest('[role="status"][aria-live="polite"]')).toHaveClass('contents');
+    });
+
+    it('sin código de operador advierte que el CUN quedó pendiente', async () => {
+      createTicketMock.mockResolvedValue({
+        id: 'TK-PQR-2',
+        ticketNumber: 'TK-PQR-2',
+        type: TicketType.PQR,
+        pqrCun: null,
+        fieldDecision: TicketFieldDecision.NOT_REQUIRED,
+      } as never);
+
+      await submitPqr();
+
+      expect(
+        await screen.findByText(
+          'PQR radicada. El CUN está pendiente porque falta el código de operador; avisa al administrador.',
+        ),
+      ).toBeVisible();
+      expect(screen.queryByText('Operación completada')).not.toBeInTheDocument();
     });
   });
 

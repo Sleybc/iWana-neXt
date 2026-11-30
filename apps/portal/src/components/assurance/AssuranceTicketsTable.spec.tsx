@@ -241,6 +241,46 @@ describe('Bandeja paso 1 · tabla (spec 2026-11-18 §3 D, E, G)', () => {
     expect(row).not.toHaveTextContent('En tiempo');
   });
 
+  it('una PQR sin política con plazo abierto dice «Vence», no «Sin plazo», y muestra su CUN', () => {
+    renderTable({
+      now,
+      tickets: [
+        {
+          ...baseTicket,
+          type: 'PQR',
+          slaPolicyId: null,
+          slaResolveByAt: '2026-11-18T15:00:00.000Z',
+          slaBreachStatus: 'OK',
+          pqrCun: '0042260000000007',
+        } as unknown as AssuranceTicket,
+      ],
+    });
+    const row = screen.getByText('TK-001').closest('tr') as HTMLElement;
+    expect(row).toHaveTextContent('Vence en 3 h');
+    expect(row).not.toHaveTextContent('Sin plazo');
+    expect(row).toHaveTextContent('CUN 0042260000000007');
+  });
+
+  it('una PQR sin política con el plazo vencido dice «Vencido hace …»', () => {
+    renderTable({
+      now,
+      tickets: [
+        {
+          ...baseTicket,
+          type: 'PQR',
+          slaPolicyId: null,
+          slaResolveByAt: '2026-11-16T12:00:00.000Z',
+          slaBreachStatus: 'RESOLUTION_BREACHED',
+          pqrCun: null,
+        } as unknown as AssuranceTicket,
+      ],
+    });
+    const row = screen.getByText('TK-001').closest('tr') as HTMLElement;
+    expect(row).toHaveTextContent('Vencido hace 2 días');
+    expect(row).not.toHaveTextContent('Sin plazo');
+    expect(row).not.toHaveTextContent('CUN');
+  });
+
   it('CA-6: «Asignarme» en un ticket sin responsable con permiso de asignación', () => {
     const onAssignToMe = jest.fn();
     renderTable({ now, canManage: true, onAssignToMe });

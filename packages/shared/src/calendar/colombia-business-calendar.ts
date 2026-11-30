@@ -17,12 +17,13 @@ const EMILIANI_HOLIDAYS = [
   { month: 1, day: 6 },
   { month: 3, day: 19 },
   { month: 6, day: 29 },
-  { month: 7, day: 9 },
   { month: 8, day: 15 },
   { month: 10, day: 12 },
   { month: 11, day: 1 },
   { month: 11, day: 11 },
 ] as const;
+
+const LEY_2578_FIRST_YEAR = 2026;
 
 const MONTH_OFFSETS = [0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4] as const;
 
@@ -134,6 +135,10 @@ export function colombiaHolidays(year: number): ReadonlyArray<string> {
   }
   for (const date of EMILIANI_HOLIDAYS) {
     holidays.add(formatCivilDate(followingMonday({ year, ...date })));
+  }
+  // Ley 2578 de 2026: el festivo del 9 de julio rige desde 2026 (decisión del 2026-11-30).
+  if (year >= LEY_2578_FIRST_YEAR) {
+    holidays.add(formatCivilDate(followingMonday({ year, month: 7, day: 9 })));
   }
 
   const easter = easterSunday(year);

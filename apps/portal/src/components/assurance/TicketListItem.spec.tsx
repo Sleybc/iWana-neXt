@@ -135,4 +135,24 @@ describe('TicketListItem · relato y comentarios (spec 2026-11-20 §3 F, CA-9, C
     const { row } = renderItem({ ticket: item({ commentCount: 0 }) });
     expect(row).not.toHaveTextContent(/comentario/);
   });
+
+  describe('CUN de la PQR (spec MOD10 2026-11-29 §3.1.7)', () => {
+    const pqr = { type: TicketType.PQR, pqrCun: '0042260000000007' };
+
+    it('muestra el CUN junto al número y lo dice en el nombre accesible', () => {
+      const { row } = renderItem({ ticket: item(pqr) });
+      expect(within(row).getByText('CUN 0042260000000007')).toBeVisible();
+      expect(row).toHaveAccessibleName(expect.stringContaining('CUN 0042260000000007'));
+    });
+
+    it('en la vista dividida también se ve', () => {
+      const { row } = renderItem({ ticket: item(pqr), dense: true });
+      expect(within(row).getByText('CUN 0042260000000007')).toBeVisible();
+    });
+
+    it('sin CUN no pinta nada', () => {
+      const { row } = renderItem({ ticket: item({ type: TicketType.PQR, pqrCun: null }) });
+      expect(row).not.toHaveTextContent('CUN');
+    });
+  });
 });

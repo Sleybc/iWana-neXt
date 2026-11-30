@@ -1,27 +1,61 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import Link from 'next/link';
+import { useEffect, useMemo, useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { Button, Card, CardContent, CardHeader, FormStatus, Select } from '@iwana/ui';
-import { tenantSelfApi, type TenantSelfSettings } from '@/lib/api-client';
-import { PortalSectionHeader } from '@/components/shared/portal-ui';
+import { isPqrSaturdayBusinessDay, isValidPqrOperatorCode } from '@iwana/shared';
+import { Button, Card, CardContent, CardHeader, FormStatus, Input, Select } from '@iwana/ui';
+import {
+  tenantSelfApi,
+  type OrganizationCompanyBusinessHoursDay,
+  type TenantSelfSettings,
+} from '@/lib/api-client';
+import {
+  PortalAlert,
+  PortalSectionHeader,
+  portalInlineTextLinkClassName,
+} from '@/components/shared/portal-ui';
 import { ORGANIZATION_SETTINGS_COPY } from './mod00-settings-labels';
 
-const operationalSettingsSchema = z.object({
-  timezone: z.string().min(1, 'Selecciona una zona horaria.'),
-  currency: z.string().regex(/^[A-Z]{3}$/, 'Usa un código de moneda de 3 letras, por ejemplo COP.'),
-  language: z.string().min(2, 'Selecciona un idioma.'),
-  country: z.string().regex(/^[A-Z]{2}$/, 'Usa un código de país de 2 letras, por ejemplo CO.'),
-});
+/** El IO del CUN no se puede borrar una vez configurado: vacío solo mientras no exista. */
+function buildOperationalSettingsSchema(hasOperatorCode: boolean) {
+  return z.object({
+    timezone: z.string().min(1, 'Selecciona una zona horaria.'),
+    currency: z
+      .string()
+      .regex(/^[A-Z]{3}$/, 'Usa un código de moneda de 3 letras, por ejemplo COP.'),
+    language: z.string().min(2, 'Selecciona un idioma.'),
+    country: z.string().regex(/^[A-Z]{2}$/, 'Usa un código de país de 2 letras, por ejemplo CO.'),
+    pqrOperatorCode: z
+      .string()
+      .trim()
+      .refine(
+        (value) => (!hasOperatorCode && value === '') || isValidPqrOperatorCode(value),
+        ORGANIZATION_SETTINGS_COPY.operationalPqrOperatorCodeError,
+      ),
+  });
+}
 
-type OperationalSettingsFormValues = z.infer<typeof operationalSettingsSchema>;
+type OperationalSettingsFormValues = z.infer<ReturnType<typeof buildOperationalSettingsSchema>>;
+
+function toFormValues(settings: TenantSelfSettings): OperationalSettingsFormValues {
+  return {
+    timezone: settings.timezone,
+    currency: settings.currency,
+    language: settings.language,
+    country: settings.country,
+    pqrOperatorCode: settings.pqrOperatorCode ?? '',
+  };
+}
 
 interface OperationalSettingsFormProps {
   settings: TenantSelfSettings;
   canEdit: boolean;
   onUpdated: (updated: TenantSelfSettings) => void;
+  /** Horario de atención de la empresa; sin él (sin permiso o con error) se muestra solo la regla. */
+  companyHours?: ReadonlyArray<OrganizationCompanyBusinessHoursDay> | null;
 }
 
 // Opciones con etiquetas legibles para el usuario
@@ -71,40 +105,73 @@ export function OperationalSettingsForm({
   settings,
   canEdit,
   onUpdated,
+  companyHours = null,
 }: OperationalSettingsFormProps) {
   const [serverError, setServerError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
+  const hasOperatorCode = settings.pqrOperatorCode !== null;
+  const schema = useMemo(() => buildOperationalSettingsSchema(hasOperatorCode), [hasOperatorCode]);
   const {
     control,
+    register,
     handleSubmit,
     reset,
     formState: { errors, isDirty, isSubmitting },
   } = useForm<OperationalSettingsFormValues>({
-    resolver: zodResolver(operationalSettingsSchema),
-    defaultValues: {
-      timezone: settings.timezone,
-      currency: settings.currency,
-      language: settings.language,
-      country: settings.country,
-    },
+    resolver: zodResolver(schema),
+    defaultValues: toFormValues(settings),
   });
 
   useEffect(() => {
-    reset({
-      timezone: settings.timezone,
-      currency: settings.currency,
-      language: settings.language,
-      country: settings.country,
-    });
+    reset(toFormValues(settings));
   }, [reset, settings]);
 
-  const onSubmit = async (values: OperationalSettingsFormValues) => {
+  // Spec MOD10 2026-11-29 §3.1.5: sin IO, cada PQR nueva queda sin CUN y se impide entregarlo al radicar (§3.1.7).
+  const pqrOperatorCodeWarning = hasOperatorCode ? null : (
+    <PortalAlert
+      variant="warning"
+      density="compact"
+      live="off"
+      title={ORGANIZATION_SETTINGS_COPY.operationalPqrOperatorCodeMissingWarning}
+    />
+  );
+
+  // Spec MOD10 2026-11-29 §3.7: el sábado cuenta si el horario de atención lo tiene abierto.
+  const pqrBusinessDays = companyHours ? (
+    <div className="space-y-1 rounded-xl border border-gray-100 bg-gray-50 px-4 py-3 dark:border-dark-border dark:bg-dark-surface-3">
+      <p className="text-sm font-medium text-gray-900 dark:text-white">
+        {isPqrSaturdayBusinessDay(companyHours)
+          ? ORGANIZATION_SETTINGS_COPY.operationalPqrBusinessDaysWithSaturday
+          : ORGANIZATION_SETTINGS_COPY.operationalPqrBusinessDaysWithoutSaturday}
+      </p>
+      <p className="text-xs text-gray-500 dark:text-gray-400">
+        {ORGANIZATION_SETTINGS_COPY.operationalPqrBusinessDaysHelp}
+      </p>
+      <Link
+        href="/dashboard/settings/calendar"
+        className={`${portalInlineTextLinkClassName} inline-flex min-h-11 items-center text-sm`}
+      >
+        {ORGANIZATION_SETTINGS_COPY.operationalPqrBusinessDaysAction}
+      </Link>
+    </div>
+  ) : (
+    <p className="rounded-xl border border-gray-100 bg-gray-50 px-4 py-3 text-sm text-gray-700 dark:border-dark-border dark:bg-dark-surface-3 dark:text-gray-300">
+      {ORGANIZATION_SETTINGS_COPY.operationalPqrBusinessDaysUnknown}
+    </p>
+  );
+
+  const onSubmit = async ({ pqrOperatorCode, ...values }: OperationalSettingsFormValues) => {
     setServerError(null);
     setSuccess(null);
 
     try {
-      const updated = await tenantSelfApi.updateSettings(values);
+      // Solo se envía si cambió: cada guardado del IO recompone los CUN pendientes.
+      const updated = await tenantSelfApi.updateSettings(
+        pqrOperatorCode !== '' && pqrOperatorCode !== settings.pqrOperatorCode
+          ? { ...values, pqrOperatorCode }
+          : values,
+      );
       onUpdated(updated);
       setSuccess(ORGANIZATION_SETTINGS_COPY.operationalSaveSuccess);
     } catch {
@@ -173,6 +240,25 @@ export function OperationalSettingsForm({
                 </span>
               </div>
             </div>
+
+            <hr className="my-4 border-gray-100 dark:border-dark-border" />
+
+            <p className={`mb-3 ${SUBSECTION_LABEL}`}>
+              {ORGANIZATION_SETTINGS_COPY.operationalPqrSection}
+            </p>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="rounded-xl border border-gray-100 bg-gray-50 px-4 py-3 dark:border-dark-border dark:bg-dark-surface-3">
+                <span className={`block ${READONLY_FIELD_LABEL}`}>
+                  {ORGANIZATION_SETTINGS_COPY.operationalPqrOperatorCodeLabel}
+                </span>
+                <span className="mt-0.5 block text-sm font-medium text-gray-900 dark:text-white">
+                  {settings.pqrOperatorCode ??
+                    ORGANIZATION_SETTINGS_COPY.operationalPqrOperatorCodeMissing}
+                </span>
+              </div>
+            </div>
+            {pqrBusinessDays}
+            {pqrOperatorCodeWarning}
 
             <p className="text-xs text-gray-500 dark:text-gray-400">
               {ORGANIZATION_SETTINGS_COPY.operationalReadOnlyHint}
@@ -294,6 +380,27 @@ export function OperationalSettingsForm({
                 )}
               </div>
             </div>
+
+            <hr className="my-4 border-gray-100 dark:border-dark-border" />
+
+            <p className={`mb-3 ${SUBSECTION_LABEL}`}>
+              {ORGANIZATION_SETTINGS_COPY.operationalPqrSection}
+            </p>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <Input
+                id="pqrOperatorCode"
+                label={ORGANIZATION_SETTINGS_COPY.operationalPqrOperatorCodeLabel}
+                helperText={ORGANIZATION_SETTINGS_COPY.operationalPqrOperatorCodeHelp}
+                inputMode="numeric"
+                autoComplete="off"
+                maxLength={4}
+                error={errors.pqrOperatorCode?.message}
+                className="h-11"
+                {...register('pqrOperatorCode')}
+              />
+            </div>
+            {pqrBusinessDays}
+            {pqrOperatorCodeWarning}
 
             {/* Feedback de servidor */}
             <FormStatus

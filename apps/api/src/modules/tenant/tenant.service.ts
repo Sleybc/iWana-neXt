@@ -81,6 +81,10 @@ import {
   tenantStatusTransitionConflict,
   type TenantStatusRoute,
 } from './tenant-status-transitions';
+import {
+  TENANT_PQR_OPERATOR_CODE_SET_EVENT,
+  type TenantPqrOperatorCodeSetEvent,
+} from './events/tenant-settings.events';
 
 const TENANT_CACHE_TTL_SECONDS = 5 * 60;
 
@@ -613,6 +617,7 @@ export class TenantService {
       ...(dto.currency !== undefined ? { currency: dto.currency } : {}),
       ...(dto.language !== undefined ? { language: dto.language } : {}),
       ...(dto.country !== undefined ? { country: dto.country } : {}),
+      ...(dto.pqrOperatorCode !== undefined ? { pqrOperatorCode: dto.pqrOperatorCode } : {}),
       ...(dto.features
         ? {
             features: {
@@ -641,6 +646,10 @@ export class TenantService {
       oldValue: oldValue as unknown as Record<string, unknown>,
       newValue: newValue as unknown as Record<string, unknown>,
     });
+
+    if (dto.pqrOperatorCode !== undefined) {
+      await this.emitPqrOperatorCodeSet(saved);
+    }
 
     return newValue;
   }
@@ -1488,6 +1497,8 @@ export class TenantService {
     dto.fiberInstallationThresholdMeters = Number(
       settings['fiberInstallationThresholdMeters'] ?? 50,
     );
+    dto.pqrOperatorCode =
+      typeof settings['pqrOperatorCode'] === 'string' ? settings['pqrOperatorCode'] : null;
     dto.features = {
       billing: Boolean(features['billing'] ?? false),
       mfa_required_all: Boolean(features['mfa_required_all'] ?? false),
@@ -2287,6 +2298,24 @@ export class TenantService {
 
     this.logger.log(`Tenant marcado para eliminacion: id=${id} schema=${tenant.schemaName}`);
     await this.emitLifecycle(TENANT_RETIRED_EVENT, saved);
+  }
+
+  /**
+   * Assurance compone los CUN pendientes con el IO nuevo. Un fallo del oyente no revierte el IO
+   * guardado: los pendientes se componen en la siguiente creación de PQR.
+   */
+  private async emitPqrOperatorCodeSet(tenant: Tenant): Promise<void> {
+    const payload: TenantPqrOperatorCodeSetEvent = {
+      tenantId: tenant.id,
+      schemaName: tenant.schemaName,
+    };
+    try {
+      await this.eventEmitter?.emitAsync(TENANT_PQR_OPERATOR_CODE_SET_EVENT, payload);
+    } catch (error) {
+      this.logger.warn(
+        `tenant_settings.pqr_operator_code_listener_failed tenantId=${tenant.id} ${summarizeErrorForLog(error)}`,
+      );
+    }
   }
 
   /**

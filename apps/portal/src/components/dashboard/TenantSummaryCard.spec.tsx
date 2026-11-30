@@ -38,6 +38,7 @@ const settings: TenantSelfSettings = {
   language: 'es-CO',
   country: 'CO',
   fiberInstallationThresholdMeters: 50,
+  pqrOperatorCode: null,
   features: { billing: true, mfa_required_all: false },
 };
 

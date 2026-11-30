@@ -354,7 +354,10 @@ describeWithDb('B4 — barrido de texto libre por la API sobre migraciones reale
       {} as never,
       {} as never,
       {} as never,
+      {} as never,
       crmPort,
+      { isSaturdayBusinessDay: async () => false } as never,
+      {} as never,
     );
     commentsService = new CommentsService(
       dataSource,
@@ -1340,9 +1343,12 @@ describeWithDb('B4 — barrido de texto libre por la API sobre migraciones reale
         deriveBreachStatus: jest.fn().mockReturnValue(SlaBreachStatus.OK),
       } as never,
       { isPqrRecordComplete: jest.fn().mockResolvedValue(true) } as never,
+      {} as never,
       { recordWithManager: jest.fn().mockResolvedValue(undefined) } as never,
       { requestFieldService: fieldServiceRequest } as never,
       crmPort,
+      { isSaturdayBusinessDay: async () => false } as never,
+      {} as never,
     );
     const linksBefore = (await dataSource.query(
       `SELECT COUNT(*)::int AS count FROM ${q}.ticket_work_order_links WHERE ticket_id = $1`,

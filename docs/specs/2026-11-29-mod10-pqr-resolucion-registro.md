@@ -1,6 +1,6 @@
 # MOD10 — Resolución de la PQR y su registro regulatorio
 
-**Estado:** Aprobada — G0 del CTO 2026-11-29: opción A con `notified_at` nulo (D-1, reemplazada después por §3.3); orden de D-2 a D-7 aprobado, cada uno con su propio encargo
+**Estado:** Aprobada — G0 del CTO 2026-11-29: opción A con `notified_at` nulo (D-1, reemplazada después por §3.3); orden de D-2 a D-7 aprobado, cada uno con su propio encargo. §3.1 (D-6), §3.2 (D-2) y §3.7 (D-5) implementadas el 2026-11-30, sin commit ([informe MOD10 §10.2](../informes/INFORME-MOD10-SERVICE-ASSURANCE-FASE-01-v1.0.md))
 **Fecha:** 2026-11-29
 **Módulo:** MOD10 Service Assurance (`apps/api/src/modules/assurance/`)
 **Origen:** [INFORME-MOD10-SERVICE-ASSURANCE-FASE-01-v1.0.md](../informes/INFORME-MOD10-SERVICE-ASSURANCE-FASE-01-v1.0.md) §10; PRD-MOD10 RF-ASS-08; HLD-MOD10 regla 5
@@ -40,7 +40,7 @@ RF-ASS-08 pide «fechas de recepción, respuesta, recurso y cierre». Fuente: Re
 
 **Validación jurídica previa (bloquea cada encargo que dependa de ella).** Esta tabla no es un dictamen; un abogado confirma:
 
-- J-1: la «suspensión temporal» que el normograma marca en 2.1.24.2, 2.1.24.5 y 2.1.24.7 (Res. CRC 7811 de 2025 y 8171 de 2026), y si cambia lo de abajo. **Respondida por el abogado el 2026-11-30:** es una nota editorial histórica de las medidas transitorias de la emergencia sanitaria de 2020 (Res. CRC 5930 de 2020 y concordantes), que ya perdieron vigencia. No hay suspensión vigente sobre el CUN ni sobre el cómputo de términos de PQR, ni estados de suspensión que modelar. La 7811 de 2025 ajustó 2.1.24.2 y 2.1.24.7 (radicación y consulta digital, datos mínimos, consulta por CUN); la 8171 de 2026 ajustó 2.1.24.5 (informar siempre la procedencia de los recursos) y 2.1.24.6 (envío al correo del contrato).
+- J-1: la «suspensión temporal» que el normograma marca en 2.1.24.2, 2.1.24.5 y 2.1.24.7 (Res. CRC 7811 de 2025 y 8171 de 2026), y si cambia lo de abajo. **Respondida por el abogado el 2026-11-30** (borrador de [acta](../legal/ACTA-PQR-CONSULTAS-JURIDICAS-IWANA-2026-11-30.md), pendiente de firma)**:** es una nota editorial histórica de las medidas transitorias de la emergencia sanitaria de 2020 (Res. CRC 5930 de 2020 y concordantes), que ya perdieron vigencia. No hay suspensión vigente sobre el CUN ni sobre el cómputo de términos de PQR, ni estados de suspensión que modelar. La 7811 de 2025 ajustó 2.1.24.2 y 2.1.24.7 (radicación y consulta digital, datos mínimos, consulta por CUN); la 8171 de 2026 ajustó 2.1.24.5 (informar siempre la procedencia de los recursos) y 2.1.24.6 (envío al correo del contrato).
 - J-2: el plazo del ISP para resolver la reposición (no aparece en 2.1.24.5).
 - J-3: confirmar que los «días hábiles» de 2.1.24.3 descuentan festivos (Ley 4 de 1913, art. 62, §3.7) y si el sábado es hábil. **Respondida el 2026-11-30:** festivos y domingos nunca; el sábado según la jornada de atención al usuario de cada empresa (§3.7).
 - J-9: si una empresa que abre el sábado solo para recaudo debe contarlo como hábil (§3.7). **Respondida el 2026-11-30:** jurídicamente no es hábil, porque el día hábil depende de que estén abiertos los canales de recepción y trámite de PQR, no la caja. Pero contarlo como hábil es la postura defensiva correcta: si en ventanilla se recibe una carta o un aviso de falla, o el horario publicado no aclara que es solo caja, la SIC cuenta el sábado. Se mantiene la regla de §3.7: sábado abierto en el horario de atención = hábil.
@@ -93,7 +93,7 @@ RF-ASS-08 pide «fechas de recepción, respuesta, recurso y cierre». Fuente: Re
 
 **Fuera de este encargo:** anulación con reporte a la SIC (3.10), traslado por competencia con CUN propio (3.5) y la integración con el Sistema CUN de la SIC.
 
-**Sin verificar** (la página de la SIC falló por certificado y la Circular Única no se leyó completa): la lista de solicitudes exentas de CUN, el momento de entrega por canal y si hay reporte periódico de CUN a la SIC. Mientras tanto se asigna CUN a toda PQR; la propia 3.10 prevé anular por «error involuntario en tipologías exentas».
+**Verificado el 2026-11-30** (antes «sin verificar»): la lista de solicitudes exentas de CUN y la ausencia de reporte periódico están en la tabla de la Circular Única de abajo; el momento de entrega por canal, en el anexo técnico (§3.2, numeral 4.1.2.1). Sigue sin leerse el estado de vigencia de la Circular. Se asigna CUN a toda PQR; la propia 3.10 prevé anular por «error involuntario en tipologías exentas».
 
 **Requisitos antes del G0:** el ISP ya tiene su IO asignado por la SIC y ninguna empresa emite hoy CUN en otro sistema (CTO, 2026-11-29), así que B y C quedan descartadas. El punto 5 está decidido. J-1 respondida el 2026-11-30: sin bloqueos.
 
@@ -151,7 +151,7 @@ RF-ASS-08 pide «fechas de recepción, respuesta, recurso y cierre». Fuente: Re
 | La constancia al usuario lleva fecha y hora, el CUN y los datos del solicitante; la de la Circular (1.3.1), además, la fecha límite de respuesta | 3.3 |
 | La hora de asignación se sincroniza con la hora legal y queda en el log de auditoría | 4.1.2.3 y 4.1.1.4 |
 
-**No aparece:** reglas por canal (teléfono, oficina, correo) ni por horario, fin de semana o festivo, ni diferencia entre la hora de presentación y la de registro. Nada contradice el diseño de abajo: G0-2 cerrado. Dos hallazgos van a otros encargos: la constancia con CUN y fecha límite (D-1, opción C) y la lista de tipologías exentas, que remite a la Circular Única (no leída). J-8 (reinicio del consecutivo) quedó respondida: 1 de enero en Bogotá.
+**No aparece:** reglas por canal (teléfono, oficina, correo) ni por horario, fin de semana o festivo, ni diferencia entre la hora de presentación y la de registro. Nada contradice el diseño de abajo: G0-2 cerrado. Dos hallazgos van a otros encargos: la constancia con CUN y fecha límite (D-1, opción C) y la lista de tipologías exentas, que remite a la Circular Única (leída el 2026-11-30, §3.1). J-8 (reinicio del consecutivo) quedó respondida: 1 de enero en Bogotá.
 
 **Fecha de presentación (abogado, 2026-11-30):** el plazo se cuenta desde la presentación real aunque sea anterior a `created_at`: es la fecha que obliga al ISP y la que cruza la SIC ante un silencio positivo. Contar desde el registro tardío le regalaría días al operador. Dos reglas: conservar por separado la fecha de presentación y la de creación del registro (para auditoría y tiempos de digitación), y si la presentación cae en sábado, domingo o festivo, contar desde el primer día hábil siguiente.
 
@@ -198,7 +198,7 @@ RF-ASS-08 pide «fechas de recepción, respuesta, recurso y cierre». Fuente: Re
 1. Solo antes del vencimiento: después ya corrió el silencio positivo.
 2. Una sola vez, hasta que J-5 diga otra cosa.
 3. Pide motivo (obligatorio), fecha del aviso al usuario y medio del aviso (las mismas opciones de D-1).
-4. Mueve el plazo 15 días hábiles contados desde el vencimiento original, sin festivos (D-5).
+4. Mueve el plazo 15 días hábiles contados desde el vencimiento original, con el calendario de días hábiles de la empresa (§3.7).
 5. El plazo original queda en el registro PQR, sin sobrescribirse; el vigente se copia a `sla_resolve_by_at` (D-2).
 6. Evento de historial con plazo anterior, plazo nuevo y motivo.
 7. Lo puede hacer quien hoy puede cambiar el estado del ticket.
@@ -263,7 +263,7 @@ Se muestra en el detalle y como filtro de la bandeja, con etiquetas en español 
 | --- | --- | --- |
 | 15 días hábiles, desde el primer día hábil siguiente a la presentación, vencen al final del día 15 | No | Código (2.1.24.3) |
 | Domingo inhábil | No | Código |
-| Festivos nacionales inhábiles, aunque la empresa abra | No | `colombianHolidays(year)` |
+| Festivos nacionales inhábiles, aunque la empresa abra | No | `colombiaHolidays(year)` (C-CAL-1) |
 | Hora legal de Colombia (America/Bogota) | No | Código (anexo SIC 4.1.2.3) |
 | Sábado hábil | **Sí, por empresa** | Sale del horario de atención de la empresa en MOD00 (`organization_company_business_hours`, sábado con `is_open`). No hay un parámetro aparte que pueda desalinearse del horario publicado |
 | Cierres propios (excepciones de horario de MOD00) | No cuentan | La ley solo suprime feriados; contarlos dejaría a la empresa alargar plazos cerrando |
@@ -271,7 +271,7 @@ Se muestra en el detalle y como filtro de la bandeja, con etiquetas en español 
 
 **Diseño**
 
-1. `colombianHolidays(year)` en `@iwana/shared`: festivos fijos, los trasladados al lunes por la Ley 51 de 1983 y los que dependen de la Pascua. Sin configuración: la regla es nacional.
+1. `colombiaHolidays(year)` en `@iwana/shared`, el calendario C-CAL-1 que ya existe (`packages/shared/src/calendar/colombia-business-calendar.ts`): festivos fijos, los trasladados al lunes por la Ley 51 de 1983, los que dependen de la Pascua y el de la Ley 2578 de 2026. No se crea otro. Sin configuración: la regla es nacional.
 2. `calculatePqrDeadline(receivedAt, { saturdayIsBusinessDay })`. Assurance pregunta si el sábado está abierto a un puerto de `organization`, sin leer sus tablas.
 3. El portal muestra en la configuración de la empresa, junto al código de operador del CUN, de solo lectura: «Días hábiles para PQR: lunes a sábado, según tu horario de atención», con enlace al horario. Así quien cambia el horario ve que mueve los plazos de las PQR.
 4. **Cambio del sábado con PQR abiertas:** se recalcula su plazo y se queda con el **menor** entre el vigente y el recalculado. Abrir los sábados adelanta los plazos; cerrarlos no los alarga, porque los sábados ya transcurridos con atención contaron como hábiles. Cada PQR afectada lleva un evento en el historial. Los cambios de horario ya quedan auditados en MOD00.

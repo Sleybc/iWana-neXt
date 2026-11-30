@@ -30,6 +30,7 @@ import {
   TicketStatus,
   TicketSubjectType,
   TicketTimelineEventType,
+  TicketType,
   type ExecutionOrderLookupResponse,
   type LinkExecutionOrderBody,
   type TicketPartyRef,
@@ -46,12 +47,14 @@ import type {
   AssuranceTicketComment,
   AssuranceTimelineEvent,
   AssignAssuranceTicketDto,
+  CorrectPqrReceivedAtDto,
   InternalUser,
   RequestAssuranceFieldServiceDto,
   TransitionAssuranceTicketDto,
 } from '@/lib/api-client';
 import { ApiError, assuranceApi } from '@/lib/api-client';
 import { usePermissions } from '@/components/access-control/permissions-context';
+import { ORGANIZATION_SETTINGS_COPY } from '@/components/settings/mod00-settings-labels';
 import {
   EXECUTION_ORDER_RESULT_LABELS,
   EXECUTION_ORDER_STATUS_LABELS,
@@ -98,7 +101,14 @@ import {
   getAssuranceTimelineEventLabel,
   getAssuranceUserDisplayName,
 } from './assurance-labels';
-import { formatTicketVisitWindow, isTerminalTicket } from './assurance-ticket-model';
+import {
+  PQR_RECEIVED_AT_REASON_MIN_LENGTH,
+  bogotaDateTimeInputToIso,
+  formatPqrDateTime,
+  formatTicketVisitWindow,
+  isTerminalTicket,
+  toBogotaDateTimeInputValue,
+} from './assurance-ticket-model';
 import {
   getTicketExecutionOrderHref,
   getTicketPartyProfileHref,
@@ -159,10 +169,46 @@ export interface AssuranceTicketDetailProps {
    * está relacionado con ese mismo titular, «Relacionado con» no se repite (spec 2026-11-20 CA-5).
    */
   contextSubscriberId?: string | undefined;
+  /**
+   * Quien consulta puede fijar el código de operador del CUN (administrador): con el CUN
+   * pendiente ve el aviso con el enlace a Configuración (spec MOD10 2026-11-29 §3.1.5).
+   */
+  canConfigurePqrOperatorCode?: boolean | undefined;
+  /**
+   * Quien consulta corrige la fecha de presentación de una PQR abierta (administrador, spec MOD10
+   * 2026-11-29 §3.2.2). El botón aparece solo si además llega `onCorrectPqrReceivedAt`.
+   */
+  canCorrectPqrReceivedAt?: boolean | undefined;
+  onCorrectPqrReceivedAt?: ((payload: CorrectPqrReceivedAtDto) => Promise<unknown>) | undefined;
+  isPqrReceivedAtSubmitting?: boolean | undefined;
 }
 
+/** Motivo para no guardar la corrección: fecha vacía, futura o igual a la vigente. */
+function getPqrReceivedAtInputError(
+  value: string,
+  ticket: Pick<AssuranceTicket, 'pqrReceivedAt' | 'createdAt'>,
+): string | null {
+  if (!value) return 'Indica la fecha de presentación.';
+  if (value > toBogotaDateTimeInputValue(new Date())) {
+    return 'La fecha de presentación no puede ser futura.';
+  }
+  if (value === toBogotaDateTimeInputValue(new Date(ticket.pqrReceivedAt ?? ticket.createdAt))) {
+    return 'Es la fecha que ya tiene la PQR; cámbiala para corregirla.';
+  }
+  return null;
+}
+
+/** Configuración de la empresa, donde vive el código de operador del CUN. */
+const PQR_OPERATOR_CODE_SETTINGS_HREF = '/dashboard/settings/organization';
+
 /** Control que disparó la última acción: su mensaje se pinta a su lado (spec MOD10 §3 H). */
-type ActionSource = 'status' | 'assignment' | 'fieldService' | 'workOrder' | 'comment';
+type ActionSource =
+  | 'status'
+  | 'assignment'
+  | 'fieldService'
+  | 'workOrder'
+  | 'comment'
+  | 'pqrReceivedAt';
 
 /** Búsqueda de la orden por número (spec §3 L). */
 type OrderLookup =
@@ -377,6 +423,10 @@ export function AssuranceTicketDetail({
   onRequestFieldService,
   onLinkWorkOrder,
   contextSubscriberId,
+  canConfigurePqrOperatorCode = false,
+  canCorrectPqrReceivedAt = false,
+  onCorrectPqrReceivedAt,
+  isPqrReceivedAtSubmitting = false,
 }: AssuranceTicketDetailProps) {
   const { hasPermission } = usePermissions();
   const [commentBody, setCommentBody] = useState('');
@@ -394,6 +444,11 @@ export function AssuranceTicketDetail({
   const [workOrderNotes, setWorkOrderNotes] = useState('');
   const [visitFormOpen, setVisitFormOpen] = useState(false);
   const [workOrderFormOpen, setWorkOrderFormOpen] = useState(false);
+  const [pqrReceivedAtFormOpen, setPqrReceivedAtFormOpen] = useState(false);
+  const [pqrReceivedAt, setPqrReceivedAt] = useState('');
+  // El error de la fecha solo se marca después de que la persona la cambie.
+  const [pqrReceivedAtTouched, setPqrReceivedAtTouched] = useState(false);
+  const [pqrReceivedAtReason, setPqrReceivedAtReason] = useState('');
   const [actionSource, setActionSource] = useState<ActionSource | null>(null);
   const composerRef = useRef<HTMLDivElement>(null);
   const lookupRequestRef = useRef(0);
@@ -401,6 +456,7 @@ export function AssuranceTicketDetail({
   const idPrefix = useId();
   const visitFormId = `${idPrefix}-visit-form`;
   const workOrderFormId = `${idPrefix}-work-order-form`;
+  const pqrReceivedAtFormId = `${idPrefix}-pqr-received-at-form`;
   const linkedTaskHintId = `${idPrefix}-linked-task-hint`;
   const visitHintId = `${idPrefix}-visit-hint`;
   const workOrderHintId = `${idPrefix}-work-order-hint`;
@@ -444,6 +500,8 @@ export function AssuranceTicketDetail({
     setStatusNotes('');
     setFieldServiceNotes('');
     setWorkOrderNotes('');
+    setPqrReceivedAtFormOpen(false);
+    setPqrReceivedAtReason('');
   }, [ticket]);
 
   // El consumidor recarga el ticket tras cada acción (objeto nuevo, mismo id): el origen del
@@ -453,6 +511,7 @@ export function AssuranceTicketDetail({
     setActionSource(null);
     setVisitFormOpen(false);
     setWorkOrderFormOpen(false);
+    setPqrReceivedAtFormOpen(false);
     setOrderNumber('');
     setOrderLookup({ kind: 'idle' });
     lookupRequestRef.current += 1;
@@ -532,6 +591,13 @@ export function AssuranceTicketDetail({
   // Vincular orden también queda bloqueado en un ticket terminal (spec ticket cerrado §2; la API responde 409).
   const workOrderBlocked = !canManage || !canLookupOrders || terminal;
   const workOrderFormVisible = workOrderFormOpen && !workOrderBlocked;
+  // Corrección de la fecha de presentación: solo PQR abierta y administrador (spec §3.2.2).
+  const canCorrectReceivedAt =
+    canCorrectPqrReceivedAt &&
+    Boolean(onCorrectPqrReceivedAt) &&
+    ticket?.type === TicketType.PQR &&
+    !terminal;
+  const pqrReceivedAtFormVisible = pqrReceivedAtFormOpen && canCorrectReceivedAt;
   // Un mensaje se pinta junto a su control mientras ese control siga montado. Si la acción lo
   // retiró (p. ej. el estado pasó a terminal y ya no hay formulario de estado), cae al inicio del
   // panel para que nunca se pierda (spec §0 y §3 H).
@@ -539,6 +605,8 @@ export function AssuranceTicketDetail({
     switch (source) {
       case 'status':
         return !terminal;
+      case 'pqrReceivedAt':
+        return canCorrectReceivedAt;
       case 'comment':
         return showComposer;
       default:
@@ -927,6 +995,26 @@ export function AssuranceTicketDetail({
                     ) : null}
                     {statusMessages}
                   </div>
+                ) : null}
+
+                {/* Spec MOD10 2026-11-29 §3.1.5 y §3.1.7: sin CUN se impide entregar el CUN al radicar. */}
+                {current.type === TicketType.PQR &&
+                !current.pqrCun &&
+                canConfigurePqrOperatorCode ? (
+                  <PortalAlert
+                    variant="warning"
+                    density="compact"
+                    live="off"
+                    title={ORGANIZATION_SETTINGS_COPY.operationalPqrCunPendingNotice}
+                    action={
+                      <Link
+                        href={PQR_OPERATOR_CODE_SETTINGS_HREF}
+                        className={portalPanelDenseActionClassName}
+                      >
+                        Ir a Configuración
+                      </Link>
+                    }
+                  />
                 ) : null}
 
                 {current.slaBreachStatus !== SlaBreachStatus.OK ? (
@@ -1322,6 +1410,15 @@ export function AssuranceTicketDetail({
                   Datos del caso
                 </h3>
                 <PortalFieldList>
+                  {current.type === TicketType.PQR ? (
+                    <PortalFieldRow className={railFieldRowClassName} label="CUN">
+                      {current.pqrCun ? (
+                        <span className="font-mono tabular-nums">{current.pqrCun}</span>
+                      ) : (
+                        <span className={portalFieldEmptyValueClassName}>Pendiente</span>
+                      )}
+                    </PortalFieldRow>
+                  ) : null}
                   <PortalFieldRow className={railFieldRowClassName} label="Solicitante">
                     <TicketPartyValue
                       party={current.requester}
@@ -1380,6 +1477,19 @@ export function AssuranceTicketDetail({
                         {formatAssuranceDateTime(current.closedAt)}
                       </TicketDate>
                     ) : null}
+                    {/* PQR: el plazo legal corre desde la presentación, en hora de Bogotá (§3.2). */}
+                    {current.type === TicketType.PQR ? (
+                      <>
+                        <TicketDate label="Presentada el">
+                          {formatPqrDateTime(current.pqrReceivedAt ?? current.createdAt)}
+                        </TicketDate>
+                        <TicketDate label="Vence el" emptyLabel="Sin plazo">
+                          {current.slaResolveByAt
+                            ? formatPqrDateTime(current.slaResolveByAt)
+                            : null}
+                        </TicketDate>
+                      </>
+                    ) : null}
                     {current.slaPolicyId ? (
                       <>
                         <TicketDate label="Responder antes de">
@@ -1392,6 +1502,94 @@ export function AssuranceTicketDetail({
                     ) : null}
                   </dl>
                 </div>
+                {canCorrectReceivedAt ? (
+                  <div className="space-y-2">
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      className={railActionButtonClassName}
+                      aria-expanded={pqrReceivedAtFormVisible}
+                      aria-controls={pqrReceivedAtFormId}
+                      onClick={() => {
+                        // Al abrir, parte de la fecha vigente.
+                        if (!pqrReceivedAtFormOpen) {
+                          setPqrReceivedAtTouched(false);
+                          setPqrReceivedAt(
+                            toBogotaDateTimeInputValue(
+                              new Date(current.pqrReceivedAt ?? current.createdAt),
+                            ),
+                          );
+                        }
+                        setPqrReceivedAtFormOpen((open) => !open);
+                      }}
+                    >
+                      Corregir fecha de presentación
+                    </Button>
+                    {pqrReceivedAtFormVisible ? (
+                      <div id={pqrReceivedAtFormId} className={inlineFormClassName}>
+                        <Input
+                          id={`${idPrefix}-pqr-received-at`}
+                          type="datetime-local"
+                          label="Fecha de presentación"
+                          helperText="Hora de Bogotá. El plazo de 15 días hábiles se recalcula desde aquí."
+                          value={pqrReceivedAt}
+                          max={toBogotaDateTimeInputValue(new Date())}
+                          error={
+                            pqrReceivedAtTouched
+                              ? (getPqrReceivedAtInputError(pqrReceivedAt, current) ?? undefined)
+                              : undefined
+                          }
+                          onChange={(event) => {
+                            setPqrReceivedAtTouched(true);
+                            setPqrReceivedAt(event.target.value);
+                          }}
+                        />
+                        <div>
+                          <label
+                            htmlFor={`${idPrefix}-pqr-received-at-reason`}
+                            className={fieldLabelClassName}
+                          >
+                            Justificación
+                          </label>
+                          <textarea
+                            id={`${idPrefix}-pqr-received-at-reason`}
+                            value={pqrReceivedAtReason}
+                            maxLength={500}
+                            onChange={(event) => setPqrReceivedAtReason(event.target.value)}
+                            aria-describedby={`${idPrefix}-pqr-received-at-reason-hint`}
+                            className={cn(assuranceTextareaClassName, 'min-h-20')}
+                            placeholder="Ej. La fecha del radicado físico es anterior al registro."
+                          />
+                          <p
+                            id={`${idPrefix}-pqr-received-at-reason-hint`}
+                            className={supportTextClassName}
+                          >
+                            {`Mínimo ${PQR_RECEIVED_AT_REASON_MIN_LENGTH} caracteres. Queda en el historial del caso. No escribas datos personales del titular.`}
+                          </p>
+                        </div>
+                        <Button
+                          type="button"
+                          loading={isPqrReceivedAtSubmitting}
+                          disabled={
+                            getPqrReceivedAtInputError(pqrReceivedAt, current) !== null ||
+                            pqrReceivedAtReason.trim().length < PQR_RECEIVED_AT_REASON_MIN_LENGTH
+                          }
+                          onClick={async () => {
+                            setActionSource('pqrReceivedAt');
+                            await onCorrectPqrReceivedAt?.({
+                              receivedAt: bogotaDateTimeInputToIso(pqrReceivedAt),
+                              reason: pqrReceivedAtReason.trim(),
+                            });
+                          }}
+                        >
+                          Guardar fecha
+                        </Button>
+                      </div>
+                    ) : null}
+                    {messagesFor('pqrReceivedAt')}
+                  </div>
+                ) : null}
               </section>
             </PortalPanel>
           </section>

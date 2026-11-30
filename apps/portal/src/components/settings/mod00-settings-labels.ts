@@ -577,6 +577,26 @@ export const ORGANIZATION_SETTINGS_COPY = {
   operationalErrorTitle: 'No fue posible guardar la configuración',
   operationalSuccessTitle: 'Configuración actualizada',
   operationalSaveAction: 'Guardar configuración operativa',
+  operationalPqrSection: 'Peticiones, quejas y reclamos',
+  operationalPqrOperatorCodeLabel: 'Código de operador (CUN)',
+  operationalPqrOperatorCodeHelp: 'Lo asigna la SIC. Cambiarlo solo afecta a los CUN nuevos.',
+  operationalPqrOperatorCodeError: 'Son 4 dígitos, tal como los asignó la SIC.',
+  operationalPqrOperatorCodeMissing: 'Sin configurar',
+  /** Aviso del detalle de una PQR con el CUN pendiente; neutro: el IO puede ya existir. */
+  operationalPqrCunPendingNotice: 'CUN pendiente: revisa el código de operador en Configuración.',
+  /** Días hábiles del plazo PQR según el horario de atención de la empresa (spec MOD10 §3.7). */
+  operationalPqrBusinessDaysWithSaturday:
+    'Días hábiles para PQR: lunes a sábado, según tu horario de atención.',
+  operationalPqrBusinessDaysWithoutSaturday:
+    'Días hábiles para PQR: lunes a viernes, según tu horario de atención.',
+  operationalPqrBusinessDaysHelp:
+    'Domingos y festivos nunca cuentan. Si cambias el horario del sábado, se recalculan los plazos de las PQR abiertas; un plazo en curso nunca se alarga.',
+  operationalPqrBusinessDaysAction: 'Cambiar horario de atención',
+  /** Sin acceso al horario de la empresa (permiso o red): la regla, sin el día concreto. */
+  operationalPqrBusinessDaysUnknown:
+    'Días hábiles para PQR: según el horario de atención de la empresa. Domingos y festivos nunca cuentan.',
+  operationalPqrOperatorCodeMissingWarning:
+    'Sin código de operador, las PQR nuevas quedan con el CUN pendiente y no se puede entregar al usuario.',
   sitesPanelTitle: 'Sedes registradas',
   sitesPanelDescription: 'Revisa y administra las sedes de tu empresa.',
   emptySitesTitle: 'Sin sedes registradas',

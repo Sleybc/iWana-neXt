@@ -12,6 +12,7 @@ import {
 } from '@iwana/shared';
 import { subscribersApi } from '@/lib/api-client';
 import { AssuranceCreateTicketForm } from './AssuranceCreateTicketForm';
+import { toBogotaDateTimeInputValue } from './assurance-ticket-model';
 
 jest.mock('@/lib/api-client', () => ({
   subscribersApi: { list: jest.fn() },
@@ -459,6 +460,111 @@ describe('AssuranceCreateTicketForm', () => {
           followUpAction: 'ticket-only',
         });
       });
+    });
+  });
+  describe('fecha de presentación de la PQR (spec MOD10 2026-11-29 §3.2.1)', () => {
+    function renderForm(onSubmit = jest.fn().mockResolvedValue(undefined)) {
+      render(
+        <AssuranceCreateTicketForm
+          assignees={[buildAssignee()]}
+          slaPolicies={[]}
+          onSubmit={onSubmit}
+          onCancel={jest.fn()}
+          isSubmitting={false}
+          error={null}
+        />,
+      );
+      return onSubmit;
+    }
+
+    function choosePqrForInternalUser() {
+      fireEvent.change(screen.getByLabelText('Tipo de ticket'), {
+        target: { value: TicketType.PQR },
+      });
+      fireEvent.change(screen.getByLabelText('Tipo de solicitante'), {
+        target: { value: TicketRequesterType.INTERNAL_USER },
+      });
+      fillSubject();
+    }
+
+    it('no muestra la fecha de presentación si el ticket no es PQR', () => {
+      renderForm();
+      expect(screen.queryByLabelText('Fecha de presentación')).toBeNull();
+    });
+
+    it('en una PQR precarga la fecha con la hora de Bogotá y sin cambios no envía fecha ni justificación', async () => {
+      const before = toBogotaDateTimeInputValue(new Date());
+      const onSubmit = renderForm();
+      choosePqrForInternalUser();
+
+      const date = screen.getByLabelText('Fecha de presentación') as HTMLInputElement;
+      expect([before, toBogotaDateTimeInputValue(new Date())]).toContain(date.value);
+      expect(
+        screen.getByText(
+          'Cuándo llegó la PQR, por cualquier canal. El plazo de 15 días hábiles corre desde aquí.',
+        ),
+      ).toBeInTheDocument();
+      expect(screen.queryByLabelText('Justificación del cambio de fecha')).toBeNull();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Crear ticket' }));
+
+      await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+      const { ticket } = onSubmit.mock.calls[0][0];
+      expect(ticket.type).toBe(TicketType.PQR);
+      expect(ticket).not.toHaveProperty('pqrReceivedAt');
+      expect(ticket).not.toHaveProperty('pqrReceivedAtReason');
+    });
+
+    it('exige justificación si cambias la fecha', async () => {
+      const onSubmit = renderForm();
+      choosePqrForInternalUser();
+
+      fireEvent.change(screen.getByLabelText('Fecha de presentación'), {
+        target: { value: '2026-11-27T16:00' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Crear ticket' }));
+
+      expect(
+        await screen.findByText('Si cambias la fecha de presentación, escribe la justificación.'),
+      ).toBeVisible();
+      expect(onSubmit).not.toHaveBeenCalled();
+    });
+
+    it('rechaza una fecha futura', async () => {
+      const onSubmit = renderForm();
+      choosePqrForInternalUser();
+
+      fireEvent.change(screen.getByLabelText('Fecha de presentación'), {
+        target: { value: toBogotaDateTimeInputValue(new Date(Date.now() + 2 * 86_400_000)) },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Crear ticket' }));
+
+      expect(
+        await screen.findByText('La fecha de presentación no puede ser futura.'),
+      ).toBeInTheDocument();
+      expect(onSubmit).not.toHaveBeenCalled();
+    });
+
+    it('con fecha anterior y justificación envía la hora de Bogotá con offset', async () => {
+      const onSubmit = renderForm();
+      choosePqrForInternalUser();
+
+      fireEvent.change(screen.getByLabelText('Fecha de presentación'), {
+        target: { value: '2026-11-27T16:00' },
+      });
+      fireEvent.change(screen.getByLabelText('Justificación del cambio de fecha'), {
+        target: { value: '  Llegó por la oficina el viernes  ' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Crear ticket' }));
+
+      await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+      expect(onSubmit.mock.calls[0][0].ticket).toEqual(
+        expect.objectContaining({
+          type: TicketType.PQR,
+          pqrReceivedAt: '2026-11-27T16:00:00-05:00',
+          pqrReceivedAtReason: 'Llegó por la oficina el viernes',
+        }),
+      );
     });
   });
 });

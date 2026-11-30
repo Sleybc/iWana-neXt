@@ -24,6 +24,27 @@ import {
  */
 const dateTimeOrNull: SchemaObject = { type: 'string', format: 'date-time', nullable: true };
 
+/** CUN de la PQR (spec 2026-11-29 §3.1; Circular SIC 5 de 2022, 3.1.1). */
+export const PQR_CUN_OPENAPI: SchemaObject = {
+  type: 'string',
+  nullable: true,
+  pattern: '^\\d{16}$',
+  example: '0042260000000007',
+  description: 'CUN de la PQR; null si no es PQR o el código de operador está pendiente.',
+};
+
+/** Fecha de presentación de la PQR (spec 2026-11-29 §3.2); el plazo legal corre desde aquí. */
+export const PQR_RECEIVED_AT_OPENAPI: SchemaObject = {
+  ...dateTimeOrNull,
+  description: 'Fecha de presentación de la PQR; null si no es PQR.',
+};
+
+/** Vencimiento de resolución; en una PQR, el plazo legal de 15 días hábiles. */
+const SLA_RESOLVE_BY_AT_OPENAPI: SchemaObject = {
+  ...dateTimeOrNull,
+  description: 'Vencimiento de resolución. En una PQR, el plazo legal desde su presentación.',
+};
+
 export const TICKET_PARTY_REF_OPENAPI: SchemaObject = {
   type: 'object',
   additionalProperties: false,
@@ -117,12 +138,49 @@ export const TICKET_ALLOWED_TRANSITION_OPENAPI: SchemaObject = {
   },
 };
 
+/**
+ * Respuesta de `POST /assurance/tickets`: la entidad creada, sin las extensiones del detalle.
+ * Trae `pqrCun` para entregar el CUN al radicar (spec MOD10 2026-11-29 §3.1.7).
+ */
+export const TICKET_CREATED_OPENAPI: SchemaObject = {
+  type: 'object',
+  required: [
+    'id',
+    'ticketNumber',
+    'pqrCun',
+    'pqrReceivedAt',
+    'slaResolveByAt',
+    'status',
+    'type',
+    'slaBreachStatus',
+  ],
+  properties: {
+    id: { type: 'string', format: 'uuid' },
+    ticketNumber: { type: 'string' },
+    pqrCun: PQR_CUN_OPENAPI,
+    pqrReceivedAt: PQR_RECEIVED_AT_OPENAPI,
+    slaResolveByAt: SLA_RESOLVE_BY_AT_OPENAPI,
+    status: { type: 'string', enum: Object.values(TicketStatus) },
+    type: { type: 'string', enum: Object.values(TicketType) },
+    slaBreachStatus: { type: 'string', enum: Object.values(SlaBreachStatus) },
+  },
+};
+
+/**
+ * Respuesta de `PATCH /assurance/tickets/:id/pqr-received-at`: la PQR con su fecha de presentación
+ * y su plazo recalculados (spec MOD10 2026-11-29 §3.2.2).
+ */
+export const TICKET_PQR_RECEIVED_AT_CORRECTED_OPENAPI: SchemaObject = TICKET_CREATED_OPENAPI;
+
 /** `GET /assurance/tickets/:id`: la entidad del ticket más los campos del detalle. */
 export const TICKET_DETAIL_OPENAPI: SchemaObject = {
   type: 'object',
   required: [
     'id',
     'ticketNumber',
+    'pqrCun',
+    'pqrReceivedAt',
+    'slaResolveByAt',
     'status',
     'type',
     'slaBreachStatus',
@@ -136,6 +194,9 @@ export const TICKET_DETAIL_OPENAPI: SchemaObject = {
   properties: {
     id: { type: 'string', format: 'uuid' },
     ticketNumber: { type: 'string' },
+    pqrCun: PQR_CUN_OPENAPI,
+    pqrReceivedAt: PQR_RECEIVED_AT_OPENAPI,
+    slaResolveByAt: SLA_RESOLVE_BY_AT_OPENAPI,
     status: { type: 'string', enum: Object.values(TicketStatus) },
     type: { type: 'string', enum: Object.values(TicketType) },
     slaBreachStatus: { type: 'string', enum: Object.values(SlaBreachStatus) },

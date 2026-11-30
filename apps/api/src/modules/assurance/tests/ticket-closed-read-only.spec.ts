@@ -41,7 +41,7 @@ const support: JwtPayload = {
 const run = runInTenantSchema as jest.MockedFunction<typeof runInTenantSchema>;
 
 function managerFor(status: TicketStatus) {
-  const ticket = { id: TICKET, tenantId: 'tenant-001', status, assignedUserId: null };
+  const ticket = { id: TICKET, tenantId: 'tenant-001', type: 'PQR', status, assignedUserId: null };
   return {
     findOne: jest.fn().mockResolvedValue(ticket),
     findOneByOrFail: jest.fn().mockResolvedValue(ticket),
@@ -104,9 +104,12 @@ function setup(status: TicketStatus) {
       {} as DataSource,
       sla as never,
       {} as never,
+      {} as never,
       timeline as never,
       fieldService as never,
       crm as never,
+      { isSaturdayBusinessDay: async () => false } as never,
+      {} as never,
       undefined,
       executionOrders as never,
     ),
@@ -191,6 +194,24 @@ describe('Ticket cerrado en solo lectura (spec 2026-11-20, CA-1/CA-2)', () => {
       },
     );
   });
+
+  it.each([TicketStatus.CLOSED, TicketStatus.CANCELLED])(
+    'en %s corregir la fecha de presentación responde 409 sin escribir',
+    async (status) => {
+      const ctx = setup(status);
+      await expect(
+        ctx.tickets.correctPqrReceivedAt(
+          TICKET,
+          {
+            receivedAt: new Date(Date.now() - 86_400_000).toISOString(),
+            reason: 'Fecha del radicado físico',
+          },
+          support,
+        ),
+      ).rejects.toMatchObject({ response: { code: 'TICKET_CLOSED_READ_ONLY' } });
+      expect(ctx.manager.update).not.toHaveBeenCalled();
+    },
+  );
 
   it.each([TicketStatus.CLOSED, TicketStatus.CANCELLED])(
     'en %s solicitar visita responde 409 antes de la validación de estado, con bloqueo',

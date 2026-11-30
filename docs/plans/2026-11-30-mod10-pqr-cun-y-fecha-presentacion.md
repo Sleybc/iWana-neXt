@@ -808,6 +808,7 @@ describe('calculatePqrDeadline (spec §3.2.3)', () => {
 
   it('cuenta desde el día hábil siguiente y vence al final del día hábil 15, en Bogotá', () => {
     // Lunes 2026-11-30 10:00 Bogotá → día hábil 1 = martes 1-dic; día 15 = lunes 21-dic.
+    // Valor transitorio sin festivos: la Task C3 lo reemplaza por el 22-dic (el 8-dic es festivo).
     const deadline = sla.calculatePqrDeadline(new Date('2026-11-30T15:00:00Z'));
     expect(deadline.toISOString()).toBe('2026-12-22T04:59:59.999Z'); // 21-dic 23:59:59.999 Bogotá
   });
@@ -1250,103 +1251,18 @@ Run: `pnpm --filter @iwana/portal exec jest src/components/assurance/AssuranceCr
 
 Lo que fija la ley queda en código; lo que decide cada empresa sale de su horario de atención en MOD00, que ya se configura y audita en el portal. No hay un parámetro de PQR aparte que pueda desalinearse del horario publicado.
 
-### Task C1: festivos nacionales
+### Task C1: festivos nacionales — se reutiliza C-CAL-1, sin código nuevo
 
-**Files:**
-- Create: `packages/shared/src/calendar/colombian-holidays.ts`
-- Test: `packages/shared/src/calendar/colombian-holidays.spec.ts`
-- Modify: `packages/shared/src/index.ts` (export)
+Los festivos ya existen en `packages/shared/src/calendar/colombia-business-calendar.ts` (contrato C-CAL-1, [ADR-094](../adrs/ADR-094-Modelo-Proteccion-Datos-Personales-Habeas-Data.md); Ley 51 de 1983, Pascua y Ley 2578 de 2026) y se exportan desde `@iwana/shared` como `colombiaHolidays(year)`. No se crea un segundo calendario: dos listas darían plazos distintos. La primera versión de este plan proponía `colombian-holidays.ts`, cuya lista de 2026 no traía el festivo del 13 de julio (corregido el 2026-11-30 tras la revisión de `regulatory-reviewer`).
 
-- [ ] **Step 1: Write the failing test** (fechas calculadas con la regla de la Ley 51 de 1983; contrastarlas con el calendario oficial publicado de cada año antes de dar la tarea por cerrada)
+`addColombiaBusinessDays` no sirve aquí porque trata todo sábado como inhábil; el sábado según la empresa se resuelve en la Task C3.
 
-```ts
-import { colombianHolidays, isColombianHoliday } from './colombian-holidays';
+**Files:** ninguno.
 
-describe('Festivos de Colombia (Ley 51 de 1983)', () => {
-  it('2026', () => {
-    expect(colombianHolidays(2026)).toEqual([
-      '2026-01-01', '2026-01-12', '2026-03-23', '2026-04-02', '2026-04-03', '2026-05-01',
-      '2026-05-18', '2026-06-08', '2026-06-15', '2026-06-29', '2026-07-20', '2026-08-07',
-      '2026-08-17', '2026-10-12', '2026-11-02', '2026-11-16', '2026-12-08', '2026-12-25',
-    ]);
-  });
+- [ ] **Step 1: Confirmar la línea base del calendario**
 
-  it('2027', () => {
-    expect(colombianHolidays(2027)).toEqual([
-      '2027-01-01', '2027-01-11', '2027-03-22', '2027-03-25', '2027-03-26', '2027-05-01',
-      '2027-05-10', '2027-05-31', '2027-06-07', '2027-07-05', '2027-07-20', '2027-08-07',
-      '2027-08-16', '2027-10-18', '2027-11-01', '2027-11-15', '2027-12-08', '2027-12-25',
-    ]);
-  });
-
-  it('Semana Santa temprana (2008: Pascua el 23 de marzo)', () => {
-    expect(colombianHolidays(2008)).toEqual(
-      expect.arrayContaining(['2008-03-20', '2008-03-21', '2008-03-24']),
-    );
-  });
-
-  it('consulta por fecha local YYYY-MM-DD', () => {
-    expect(isColombianHoliday('2026-12-08')).toBe(true);
-    expect(isColombianHoliday('2026-12-09')).toBe(false);
-  });
-});
-```
-
-- [ ] **Step 2: Run test to verify it fails**
-
-Run: `pnpm --filter @iwana/shared exec jest src/calendar/colombian-holidays.spec.ts`
-Expected: FAIL with "Cannot find module './colombian-holidays'"
-
-- [ ] **Step 3: Write minimal implementation**
-
-```ts
-// atajo: festivos por ley vigente; revisar si el Congreso crea uno nuevo.
-
-/** Domingo de Pascua (algoritmo gregoriano anónimo), en UTC a medianoche. */
-function easterSunday(year: number): Date {
-  const a = year % 19, b = Math.floor(year / 100), c = year % 100;
-  const d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25);
-  const g = Math.floor((b - f + 1) / 3), h = (19 * a + b - d - g + 15) % 30;
-  const i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7;
-  const m = Math.floor((a + 11 * h + 22 * l) / 451);
-  const month = Math.floor((h + l - 7 * m + 114) / 31);
-  const day = ((h + l - 7 * m + 114) % 31) + 1;
-  return new Date(Date.UTC(year, month - 1, day));
-}
-
-const addDays = (d: Date, n: number): Date => new Date(d.getTime() + n * 86_400_000);
-/** Traslado al lunes siguiente (Ley 51 de 1983); si ya es lunes, queda igual. */
-const toMonday = (d: Date): Date => addDays(d, (8 - d.getUTCDay()) % 7);
-const iso = (d: Date): string => d.toISOString().slice(0, 10);
-
-const cache = new Map<number, string[]>();
-
-/** Festivos nacionales del año, como fechas locales YYYY-MM-DD ordenadas. */
-export function colombianHolidays(year: number): string[] {
-  const cached = cache.get(year);
-  if (cached) return cached;
-  const on = (month: number, day: number) => new Date(Date.UTC(year, month - 1, day));
-  const easter = easterSunday(year);
-  const dates = [
-    on(1, 1), on(5, 1), on(7, 20), on(8, 7), on(12, 8), on(12, 25),
-    toMonday(on(1, 6)), toMonday(on(3, 19)), toMonday(on(6, 29)), toMonday(on(8, 15)),
-    toMonday(on(10, 12)), toMonday(on(11, 1)), toMonday(on(11, 11)),
-    addDays(easter, -3), addDays(easter, -2),
-    toMonday(addDays(easter, 39)), toMonday(addDays(easter, 60)), toMonday(addDays(easter, 68)),
-  ];
-  const result = [...new Set(dates.map(iso))].sort();
-  cache.set(year, result);
-  return result;
-}
-
-export function isColombianHoliday(localDate: string): boolean {
-  return colombianHolidays(Number(localDate.slice(0, 4))).includes(localDate);
-}
-```
-
-Add to `packages/shared/src/index.ts`: `export * from './calendar/colombian-holidays';`
-
-- [ ] **Step 4: Run test to verify it passes** (mismo comando) — Expected: PASS (4 tests)
+Run: `pnpm --filter @iwana/shared exec jest src/calendar/colombia-business-calendar.spec.ts`
+Expected: PASS
 
 ### Task C2: puerto «¿el sábado es hábil?» desde `organization`
 
@@ -1433,6 +1349,7 @@ describe('calculatePqrDeadline con calendario de la empresa (spec §3.7)', () =>
     ['presentada en sábado, con sábado hábil: cuenta desde el lunes', '2026-11-28T15:00:00Z', true, '2026-12-18T04:59:59.999Z'],
     ['presentada antes de festivo', '2026-12-07T15:00:00Z', false, '2026-12-31T04:59:59.999Z'],
     ['cruza el año y el festivo de Reyes', '2026-12-24T15:00:00Z', false, '2027-01-20T04:59:59.999Z'],
+    ['salta los festivos del 13 y el 20 de julio', '2026-07-01T15:00:00Z', false, '2026-07-25T04:59:59.999Z'],
   ];
   it.each(cases)('%s', (_name, receivedAt, saturdayIsBusinessDay, expected) => {
     expect(
@@ -1444,7 +1361,7 @@ describe('calculatePqrDeadline con calendario de la empresa (spec §3.7)', () =>
 
 - [ ] **Step 2: Run, verify FAIL** — `pnpm --filter @iwana/api exec jest src/modules/assurance/services/sla.service.spec.ts -t "calendario"`
 
-- [ ] **Step 3: Implement** (reemplaza el cuerpo de la Task B1)
+- [ ] **Step 3: Implement** (reemplaza el cuerpo de la Task B1; `colombiaHolidays` se importa de `@iwana/shared`)
 
 ```ts
   /**
@@ -1463,7 +1380,7 @@ describe('calculatePqrDeadline con calendario de la empresa (spec §3.7)', () =>
       const businessDay =
         dow !== 0 &&
         (dow !== 6 || calendar.saturdayIsBusinessDay) &&
-        !isColombianHoliday(day.toISOString().slice(0, 10));
+        !colombiaHolidays(day.getUTCFullYear()).includes(day.toISOString().slice(0, 10));
       if (businessDay) remaining -= 1;
     }
     return new Date(day.getTime() + 24 * 60 * 60 * 1000 - 1 + offsetMs);
@@ -1572,4 +1489,4 @@ Texto de ayuda: «Domingos y festivos nunca cuentan. Si cambias el horario del s
 - [ ] Documentos vivos: spec §3.1 y §3.2 en «implementada» con el SHA; INFORME de la fase MOD10 §10 (incluye el G6.5 pendiente del commit `7f0e31a2`, corrida 46416588828); HLD-MOD10 si cambia el modelo de datos.
 - [ ] E2E de la bandeja: una PQR presentada en una fecha anterior aparece con su plazo y su CUN (`e2e-testing-patterns`).
 
-**Omitido:** canal de presentación y fecha automática por canal (§3.2, fuera de alcance), anulación del CUN y su reporte a la SIC (§3.1), y régimen PQR para empresas fuera de Colombia (G0-7). **No verificado en texto literal:** las notas de vigencia de la Circular Única (su capítulo del CUN se leyó el 2026-11-30, spec §3.1) y las citas del Consejo de Estado y la SSPD sobre el sábado. **Riesgo:** si A y B salen sin la Parte C, el plazo se cuenta de lunes a viernes sin festivos: para una empresa que atiende los sábados vence **después** del legal. Por eso C sale con B o justo después, nunca más tarde. Un festivo nuevo creado por ley exige actualizar `colombianHolidays`.
+**Omitido:** canal de presentación y fecha automática por canal (§3.2, fuera de alcance), anulación del CUN y su reporte a la SIC (§3.1), y régimen PQR para empresas fuera de Colombia (G0-7). **No verificado en texto literal:** las notas de vigencia de la Circular Única (su capítulo del CUN se leyó el 2026-11-30, spec §3.1) y las citas del Consejo de Estado y la SSPD sobre el sábado. **Riesgo:** si A y B salen sin la Parte C, el plazo se cuenta de lunes a viernes sin festivos: para una empresa que atiende los sábados vence **después** del legal. Por eso C sale con B o justo después, nunca más tarde. Un festivo nuevo creado por ley exige actualizar `colombiaHolidays` (C-CAL-1), que también usa privacidad.

@@ -427,8 +427,20 @@ export function getAssuranceTimelineDescription(
       return 'Caso creado y disponible para operación.';
     case TicketTimelineEventType.SLA_BREACHED:
       return 'Se venció un plazo de atención de este caso.';
-    case TicketTimelineEventType.PQR_DEADLINE_SET:
-      return 'Se registró el control regulatorio inicial de la PQR.';
+    case TicketTimelineEventType.PQR_DEADLINE_SET: {
+      // Recálculo por el sábado del horario de la empresa (spec MOD10 2026-11-29 §3.7).
+      // `previousDeadlineAt` puede ser null (PQR sin plazo previo): basta con que la clave exista.
+      // La corrección de fecha también lo trae, pero se distingue por `previousReceivedAt`.
+      if ('previousDeadlineAt' in payload && !('previousReceivedAt' in payload)) {
+        return 'Se adelantó el plazo por el cambio del horario de atención del sábado.';
+      }
+      // La justificación de la fecha de presentación queda en el historial (spec MOD10 2026-11-29 §3.2).
+      const reason = typeof payload.reason === 'string' ? payload.reason.trim() : '';
+      if (!reason) return 'Se registró el control regulatorio inicial de la PQR.';
+      return payload.previousReceivedAt
+        ? `Se corrigió la fecha de presentación y se recalculó el plazo. Justificación: ${reason}`
+        : `Se registró con una fecha de presentación anterior. Justificación: ${reason}`;
+    }
     default:
       return getAssuranceTimelineEventLabel(event.eventType);
   }
