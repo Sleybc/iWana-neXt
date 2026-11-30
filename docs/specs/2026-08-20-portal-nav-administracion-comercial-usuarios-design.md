@@ -31,6 +31,8 @@ Orden canónico de Administración:
 
 ### 3.1 Menú (sin Comercial)
 
+> Enmendado el 2026-11-30: el grupo «Menú» se reparte por área de trabajo y los iconos de Usuarios y Comercial cambian ([spec](./2026-11-30-portal-sidebar-reagrupacion-ux.md)). Comercial sigue en Administración.
+
 ```text
 Menú
   Inicio

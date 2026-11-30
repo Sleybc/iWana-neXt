@@ -2,6 +2,7 @@ import React from 'react';
 import { act, render, screen, within } from '@testing-library/react';
 import { AccessPermissionKey, UserRole } from '@iwana/shared';
 import { Sidebar } from './Sidebar';
+import { navGroups } from './portal-nav';
 
 const usePathnameMock = jest.fn();
 
@@ -231,6 +232,11 @@ describe('Sidebar', () => {
     expect(activeLink).toHaveAttribute('aria-current', 'page');
     expect(screen.getAllByRole('link', { current: 'page' })).toEqual([activeLink]);
     expect(activeLink.className).toMatch(/relative/);
+    // CA-6: semibold y icono con contraste ≥ 3:1 (secondary-700 sobre surface-soft = 4,53:1).
+    expect(activeLink.className).toMatch(/font-semibold/);
+    expect(activeLink.querySelector('svg')?.getAttribute('class')).toMatch(
+      /text-iwana-secondary-700/,
+    );
 
     const limeBar = activeLink.querySelector('span.absolute.left-0');
     expect(limeBar).not.toBeNull();
@@ -350,7 +356,7 @@ describe('Sidebar', () => {
     expect(screen.queryByText('Programacion')).not.toBeInTheDocument();
     expect(screen.queryByText('Reportes')).not.toBeInTheDocument();
     expect(screen.queryByText(/Siguiente fase/i)).not.toBeInTheDocument();
-    expect(screen.getByText('Menú')).toBeInTheDocument();
+    expect(screen.getByText('Ventas y atención')).toBeInTheDocument();
     expect(screen.getByText('Administración')).toBeInTheDocument();
 
     const adminHeading = screen.getByText('Administración');
@@ -362,6 +368,113 @@ describe('Sidebar', () => {
       '/dashboard/users',
       '/dashboard/commercial',
     ]);
+  });
+
+  describe('reagrupación por área de trabajo (spec 2026-11-30)', () => {
+    const ALL_PERMISSIONS = Object.values(AccessPermissionKey);
+    const headings = () =>
+      Array.from(
+        screen.getByRole('navigation', { name: 'Menú principal' }).querySelectorAll('p'),
+      ).map((heading) => heading.textContent);
+
+    it('CA-1: ADMIN ve Inicio y los cinco grupos en orden, con los href de siempre', () => {
+      useAuthMock.mockReturnValue({ user: { role: UserRole.ADMIN } });
+      mockPermissionsReady(ALL_PERMISSIONS);
+
+      renderSidebar();
+
+      expect(headings()).toEqual([
+        'Ventas y atención',
+        'Campo',
+        'Red',
+        'Facturación',
+        'Administración',
+      ]);
+      const nav = screen.getByRole('navigation', { name: 'Menú principal' });
+      expect(
+        within(nav)
+          .getAllByRole('link')
+          .map((link) => link.getAttribute('href')),
+      ).toEqual([
+        '/dashboard',
+        '/dashboard/crm/expedientes',
+        '/dashboard/crm/subscribers',
+        '/dashboard/assurance',
+        '/dashboard/scheduling',
+        '/dashboard/operations',
+        '/dashboard/inventory',
+        '/dashboard/network/provisioning',
+        '/dashboard/network/routers',
+        '/dashboard/network/ipv4-networks',
+        '/dashboard/network/settings',
+        '/dashboard/billing/documents',
+        '/dashboard/billing/payments',
+        '/dashboard/settings',
+        '/dashboard/users',
+        '/dashboard/commercial',
+        '/dashboard/privacy',
+      ]);
+    });
+
+    it('CA-2: con solo Programación y Operaciones el único encabezado es Campo', () => {
+      useAuthMock.mockReturnValue({ user: { role: UserRole.TECHNICIAN } });
+      mockPermissionsReady([
+        AccessPermissionKey.WFM_SCHEDULE_READ,
+        AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ,
+      ]);
+
+      renderSidebar();
+
+      expect(headings()).toEqual(['Campo']);
+    });
+
+    it('Privacidad vive en Administración: con solo privacy.read ese es el único encabezado', () => {
+      useAuthMock.mockReturnValue({ user: { role: UserRole.SUPPORT } });
+      mockPermissionsReady([AccessPermissionKey.PRIVACY_READ]);
+
+      renderSidebar();
+
+      expect(headings()).toEqual(['Administración']);
+      expect(screen.getByRole('link', { name: 'Privacidad' })).toHaveAttribute(
+        'href',
+        '/dashboard/privacy',
+      );
+    });
+
+    it('CA-6: el ícono inactivo usa gray-500 y no gray-400', () => {
+      renderSidebar();
+
+      const inactiveIcon = screen.getByRole('link', { name: 'Mesa de ayuda' }).querySelector('svg')
+        ?.className.baseVal;
+      expect(inactiveIcon).toMatch(/(^|\s)text-gray-500(\s|$)/);
+      expect(inactiveIcon).not.toMatch(/(^|\s)text-gray-400(\s|$)/);
+    });
+
+    it('CA-4: ningún ícono del menú se repite', () => {
+      const icons = navGroups.flatMap((navGroup) => navGroup.items.map((item) => item.icon));
+
+      expect(new Set(icons).size).toBe(icons.length);
+    });
+
+    it('CA-5: colapsado hay un separador entre grupos y cada ítem conserva su nombre', () => {
+      useAuthMock.mockReturnValue({ user: { role: UserRole.ADMIN } });
+      mockPermissionsReady(ALL_PERMISSIONS);
+
+      renderSidebar({ desktopCollapsed: true });
+
+      const nav = screen.getByRole('navigation', { name: 'Menú principal' });
+      const groups = Array.from(nav.children).filter((child) => child.tagName === 'DIV');
+      expect(groups).toHaveLength(6);
+      expect(groups.filter((group) => /lg:border-t/.test(group.className))).toHaveLength(5);
+      expect(groups[0]?.className).not.toMatch(/lg:border-t/);
+      nav
+        .querySelectorAll('p')
+        .forEach((heading) => expect(heading.className).toMatch(/lg:hidden/));
+      expect(screen.getByRole('link', { name: 'Suscriptores' })).toHaveAttribute(
+        'title',
+        'Suscriptores',
+      );
+    });
   });
 
   describe('gating por permisos efectivos (spec MOD00 §1)', () => {
@@ -484,7 +597,7 @@ describe('Sidebar', () => {
 
       renderSidebar();
 
-      expect(screen.getByText('Menú')).toBeInTheDocument();
+      expect(screen.getByText('Ventas y atención')).toBeInTheDocument();
       expect(screen.queryByText('Administración')).not.toBeInTheDocument();
     });
   });

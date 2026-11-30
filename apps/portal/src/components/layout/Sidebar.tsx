@@ -1,32 +1,14 @@
 // apps/portal/src/components/layout/Sidebar.tsx
 'use client';
-import React, { Suspense, useEffect, useRef, useState, type ComponentType } from 'react';
+import React, { Suspense, useEffect, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import Link from 'next/link';
-import { AccessPermissionKey, UserRole } from '@iwana/shared';
-import {
-  CalendarClock,
-  LayoutDashboard,
-  Settings,
-  Users,
-  BriefcaseBusiness,
-  HandCoins,
-  ReceiptText,
-  LifeBuoy,
-  ClipboardList,
-  Package,
-  Router,
-  Network,
-  ListChecks,
-  Settings2,
-  ShieldCheck,
-  X,
-} from 'lucide-react';
+import { X } from 'lucide-react';
 import { cn, interactiveFocusClassName } from '@iwana/ui';
-import { useAuth } from '@/components/auth/AuthProvider';
 import { usePermissions } from '@/components/access-control/permissions-context';
 import { trackEvent } from '@/lib/analytics';
 import { TenantSeal } from './TenantSeal';
+import { navGroups, useNavVisibility } from './portal-nav';
 import type { TenantSelf } from '@/lib/api-client';
 
 interface SidebarProps {
@@ -44,28 +26,6 @@ interface SidebarProps {
   modalDrawerOpen?: boolean;
 }
 
-interface NavItem {
-  href: string;
-  label: string;
-  icon: ComponentType<{ className?: string; 'aria-hidden'?: boolean }>;
-  disabled?: boolean;
-  badge?: string;
-  allowedRoles?: UserRole[];
-  /**
-   * Permiso efectivo requerido — mapeo congelado (plan §2 / spec MOD00 §1.2).
-   * Un array expresa semántica OR (ítem Operaciones). `undefined` = sin gate
-   * (Inicio, siempre visible).
-   */
-  permission?: AccessPermissionKey | readonly AccessPermissionKey[];
-}
-
-interface NavGroup {
-  group: string;
-  items: NavItem[];
-}
-
-type ItemVisibility = 'visible' | 'hidden' | 'skeleton';
-
 const DESKTOP_STORAGE_KEY = 'iwana-portal-sidebar-collapsed';
 const MOBILE_DRAWER_QUERY = '(max-width: 1023px)';
 
@@ -81,151 +41,6 @@ function resolveTenantDisplayName(profile?: TenantSelf | null): string {
   return profile?.name ?? 'iWana Empresa';
 }
 
-/**
- * Ítems de navegación del portal empresarial del tenant.
- *
- * Visibilidad por ítem: (techo estático `allowedRoles`) AND (permisos
- * efectivos del contexto compartido). Mapeo congelado en el plan §2 y la
- * spec MOD00 §1.2; `crm.customers.*` (deprecadas) no aparecen.
- * HLD-MOD02-DASHBOARD-EMPRESA-v1.0 §4.3
- */
-const navGroups: NavGroup[] = [
-  {
-    group: 'Menú',
-    items: [
-      { href: '/dashboard', label: 'Inicio', icon: LayoutDashboard },
-      {
-        href: '/dashboard/crm/expedientes',
-        label: 'Oportunidades',
-        icon: BriefcaseBusiness,
-        permission: AccessPermissionKey.CRM_EXPEDIENTES_READ,
-      },
-      {
-        href: '/dashboard/crm/subscribers',
-        label: 'Suscriptores',
-        icon: Users,
-        permission: AccessPermissionKey.CRM_SUBSCRIBERS_READ,
-      },
-      {
-        href: '/dashboard/privacy',
-        label: 'Privacidad',
-        icon: ShieldCheck,
-        permission: AccessPermissionKey.PRIVACY_READ,
-      },
-      {
-        href: '/dashboard/scheduling',
-        label: 'Programación',
-        icon: CalendarClock,
-        permission: AccessPermissionKey.WFM_SCHEDULE_READ,
-      },
-      {
-        href: '/dashboard/assurance',
-        label: 'Mesa de ayuda',
-        icon: LifeBuoy,
-        permission: AccessPermissionKey.ASSURANCE_TICKETS_READ,
-      },
-      {
-        href: '/dashboard/operations',
-        label: 'Operaciones',
-        icon: ClipboardList,
-        allowedRoles: [
-          UserRole.ADMIN,
-          UserRole.NOC,
-          UserRole.SUPPORT,
-          UserRole.SALES,
-          UserRole.TECHNICIAN,
-          UserRole.CONTRACTOR,
-        ],
-        permission: [
-          AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ,
-          AccessPermissionKey.OPERATIONS_TASKS_READ,
-          AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_EXECUTE,
-        ],
-      },
-      {
-        href: '/dashboard/inventory',
-        label: 'Inventario',
-        icon: Package,
-        allowedRoles: [UserRole.ADMIN, UserRole.NOC, UserRole.SUPPORT],
-        permission: AccessPermissionKey.INVENTORY_STOCK_READ,
-      },
-    ],
-  },
-  {
-    group: 'Red',
-    items: [
-      {
-        href: '/dashboard/network/routers',
-        label: 'Routers',
-        icon: Router,
-        allowedRoles: [UserRole.ADMIN, UserRole.NOC],
-        permission: AccessPermissionKey.NETWORK_CATALOG_READ,
-      },
-      {
-        href: '/dashboard/network/ipv4-networks',
-        label: 'Redes IPv4',
-        icon: Network,
-        allowedRoles: [UserRole.ADMIN, UserRole.NOC],
-        permission: AccessPermissionKey.NETWORK_CATALOG_READ,
-      },
-      {
-        href: '/dashboard/network/provisioning',
-        label: 'Aprovisionamiento',
-        icon: ListChecks,
-        allowedRoles: [UserRole.ADMIN, UserRole.NOC],
-        permission: AccessPermissionKey.NETWORK_PROVISIONING_READ,
-      },
-      {
-        href: '/dashboard/network/settings',
-        label: 'Ajustes de red',
-        icon: Settings2,
-        allowedRoles: [UserRole.ADMIN, UserRole.NOC],
-        permission: AccessPermissionKey.NETWORK_CATALOG_READ,
-      },
-    ],
-  },
-  {
-    group: 'Facturación',
-    items: [
-      {
-        href: '/dashboard/billing/documents',
-        label: 'Facturas',
-        icon: ReceiptText,
-        permission: AccessPermissionKey.BILLING_INVOICES_READ,
-      },
-      {
-        href: '/dashboard/billing/payments',
-        label: 'Pagos',
-        icon: HandCoins,
-        permission: AccessPermissionKey.BILLING_PAYMENTS_READ,
-      },
-    ],
-  },
-  {
-    group: 'Administración',
-    items: [
-      {
-        href: '/dashboard/settings',
-        label: 'Configuración',
-        icon: Settings,
-        permission: AccessPermissionKey.SETTINGS_READ,
-      },
-      {
-        href: '/dashboard/users',
-        label: 'Usuarios',
-        icon: Users,
-        permission: AccessPermissionKey.USERS_READ,
-      },
-      {
-        href: '/dashboard/commercial',
-        label: 'Comercial',
-        icon: HandCoins,
-        permission: AccessPermissionKey.COMMERCIAL_CATALOG_READ,
-      },
-    ],
-  },
-];
-
 interface NavItemsProps {
   desktopCollapsed: boolean;
 }
@@ -237,40 +52,7 @@ interface NavItemsProps {
  */
 const NavItems = ({ desktopCollapsed }: NavItemsProps) => {
   const pathname = usePathname();
-  const { user } = useAuth();
-  const { status, effectivePermissions, hasAnyPermission } = usePermissions();
-
-  // Tripwire anti-nav vacía (spec MOD00 §1.5 / CA-DEP-02): fetch exitoso con
-  // set vacío en no-ADMIN ("tenant sin corte") → filtrado estático. La nav
-  // vacía para no-ADMIN es inaceptable en cualquier estado.
-  const isTripwireActive =
-    status === 'ready' && effectivePermissions.size === 0 && user?.role !== UserRole.ADMIN;
-  const useStaticFiltering = status === 'degraded' || isTripwireActive;
-
-  const resolveVisibility = (item: NavItem): ItemVisibility => {
-    if (!item.permission) {
-      return 'visible';
-    }
-
-    // Techo estático (espejo del @Roles estructural): un permiso efectivo
-    // jamás muestra un ítem cuyo techo de rol no lo contempla.
-    if (item.allowedRoles) {
-      if (!user?.role || !item.allowedRoles.includes(user.role as UserRole)) {
-        return 'hidden';
-      }
-    }
-
-    if (useStaticFiltering) {
-      return 'visible';
-    }
-
-    if (status === 'loading') {
-      return 'skeleton';
-    }
-
-    const required = Array.isArray(item.permission) ? item.permission : [item.permission];
-    return hasAnyPermission(required) ? 'visible' : 'hidden';
-  };
+  const resolveVisibility = useNavVisibility();
 
   return (
     <>
@@ -286,16 +68,26 @@ const NavItems = ({ desktopCollapsed }: NavItemsProps) => {
         }
 
         return (
-          <div key={navGroup.group} className="mb-2">
-            <p
-              className={cn(
-                'mt-6 mb-2 px-4 text-xs font-semibold text-gray-600 dark:text-gray-300',
-                groupIndex === 0 && 'mt-0',
-                desktopCollapsed && 'lg:hidden',
-              )}
-            >
-              {navGroup.group}
-            </p>
+          <div
+            key={navGroup.group ?? 'inicio'}
+            className={cn(
+              'mb-2',
+              // Colapsado no hay encabezado: un separador marca el cambio de grupo.
+              groupIndex > 0 &&
+                desktopCollapsed &&
+                'lg:mt-4 lg:border-t lg:border-gray-200 lg:pt-4 dark:lg:border-dark-border-2',
+            )}
+          >
+            {navGroup.group ? (
+              <p
+                className={cn(
+                  'mt-6 mb-2 px-5 text-xs font-semibold text-gray-500 dark:text-gray-400',
+                  desktopCollapsed && 'lg:hidden',
+                )}
+              >
+                {navGroup.group}
+              </p>
+            ) : null}
 
             <ul className="flex flex-col gap-1 px-2">
               {resolvedItems.map(({ item, visibility }) => {
@@ -330,39 +122,8 @@ const NavItems = ({ desktopCollapsed }: NavItemsProps) => {
                 }
 
                 const isActive =
-                  !item.disabled &&
-                  (pathname === item.href ||
-                    (item.href !== '/dashboard' && pathname.startsWith(`${item.href}/`)));
-
-                if (item.disabled) {
-                  return (
-                    <li key={item.href}>
-                      <span
-                        title={desktopCollapsed ? item.label : undefined}
-                        className={cn(
-                          'flex min-h-11 cursor-not-allowed items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-gray-400 dark:text-gray-400',
-                          desktopCollapsed && 'lg:justify-center lg:px-2',
-                        )}
-                        aria-disabled="true"
-                      >
-                        <item.icon
-                          className="h-5 w-5 shrink-0 text-gray-400 dark:text-gray-400"
-                          aria-hidden
-                        />
-                        <span
-                          className={cn('flex items-center gap-2', desktopCollapsed && 'lg:hidden')}
-                        >
-                          {item.label}
-                          {item.badge && (
-                            <span className="rounded-full border border-gray-200 bg-gray-50 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.16em] text-gray-500 dark:border-dark-border dark:bg-dark-surface-3 dark:text-gray-400">
-                              {item.badge}
-                            </span>
-                          )}
-                        </span>
-                      </span>
-                    </li>
-                  );
-                }
+                  pathname === item.href ||
+                  (item.href !== '/dashboard' && pathname.startsWith(`${item.href}/`));
 
                 return (
                   <li key={item.href}>
@@ -385,8 +146,8 @@ const NavItems = ({ desktopCollapsed }: NavItemsProps) => {
                         'group flex min-h-11 items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors duration-150',
                         interactiveFocusClassName,
                         isActive
-                          ? 'relative bg-iwana-primary-50 font-medium text-iwana-primary-700 dark:bg-iwana-primary-800/30 dark:text-iwana-primary-200'
-                          : 'text-gray-600 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-dark-surface-3',
+                          ? 'relative bg-iwana-surface-soft font-semibold text-iwana-primary dark:bg-iwana-primary-800/30 dark:text-iwana-primary-200'
+                          : 'text-gray-600 hover:bg-iwana-surface-soft hover:text-iwana-primary dark:text-gray-400 dark:hover:bg-dark-surface-3 dark:hover:text-white',
                         desktopCollapsed && 'lg:justify-center lg:px-2',
                       )}
                       aria-current={isActive ? 'page' : undefined}
@@ -401,8 +162,8 @@ const NavItems = ({ desktopCollapsed }: NavItemsProps) => {
                         className={cn(
                           'h-5 w-5 shrink-0',
                           isActive
-                            ? 'text-iwana-primary-600 dark:text-iwana-primary-300'
-                            : 'text-gray-400 group-hover:text-gray-600 dark:text-gray-400 dark:group-hover:text-gray-300',
+                            ? 'text-iwana-secondary-700 dark:text-iwana-secondary-400'
+                            : 'text-gray-500 group-hover:text-iwana-primary dark:text-gray-400 dark:group-hover:text-white',
                         )}
                         aria-hidden
                       />
@@ -490,7 +251,7 @@ export const Sidebar = ({
         // al colapsar y el desplazamiento del drawer mobile. `transition-all`
         // arrastra cualquier propiedad futura —`z-index` incluido, que es
         // interpolable— y convierte un cambio de capa en una animación.
-        'fixed left-0 top-0 z-(--z-shell-panel) flex h-screen flex-col overflow-y-hidden border-r border-transparent bg-white transition-[width,transform] duration-200 ease-linear dark:border-transparent dark:bg-dark-surface-2',
+        'fixed left-0 top-0 z-(--z-shell-panel) flex h-screen flex-col overflow-y-hidden border-r border-gray-200 bg-white transition-[width,transform] duration-200 ease-linear dark:border-dark-border-2 dark:bg-dark-surface-2',
         // El escalón del sidebar NO cambia al abrirse un drawer modal: es la
         // capa del drawer (`--z-modal`) la que se monta por encima y lo atenúa
         // con su velo (`ModalLayer`). Degradar el chrome exigía un

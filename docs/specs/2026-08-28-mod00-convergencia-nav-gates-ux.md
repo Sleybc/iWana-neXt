@@ -71,7 +71,7 @@ Notas:
 
 - El mapeo es el contrato congelado del plan §2; un cambio de claves o de agrupaciones reabre §3bis vía orquestador.
 - ADMIN no lleva caso especial cliente: su baseline la calcula el backend (`EffectivePermissionsService`) y llega en el mismo response.
-- Los grupos «Menú» y «Administración» se conservan; un grupo sin items visibles no renderiza su encabezado.
+- Un grupo sin items visibles no renderiza su encabezado. Desde el 2026-11-30, los grupos son los de la [reagrupación por área de trabajo](./2026-11-30-portal-sidebar-reagrupacion-ux.md). El mapeo permiso → ítem no cambia.
 - `crm.customers.*` (deprecadas) no aparecen en ningún mapeo; prohibido usarlas en frontend.
 
 ### 1.3 Ubicación del contexto `usePermissions()`
@@ -353,7 +353,7 @@ Mecanismo congelado para esta spec (variante **sin cambio de contrato backend**)
 | CA-NAV-06 | No-ADMIN con set vacío de permisos efectivos (`ready`) → nav en filtrado estático (tripwire), nunca vacía. |
 | CA-NAV-07 | El contexto `usePermissions()` vive en el layout del dashboard y genera **una sola** llamada a `/access-control/me/effective-permissions` por carga del dashboard, compartida por Sidebar y gates (verificable en test con contador de fetch). |
 | CA-NAV-08 | En desktop colapsado (≥ 1024 px, `lg:w-[90px]`) los skeletons y items adoptan forma circular centrada; en drawer mobile el filtrado es idéntico al desktop expandido. |
-| CA-NAV-09 | Los grupos («Menú», «Administración») sin items visibles no renderizan su encabezado. |
+| CA-NAV-09 | Los grupos del menú sin items visibles no renderizan su encabezado. |
 
 ### 6.2 Gates de página (CA-GATE)
 

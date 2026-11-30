@@ -1,6 +1,7 @@
 import '@testing-library/jest-dom';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { AccessPermissionKey, UserRole } from '@iwana/shared';
 import { GlobalSearch } from './GlobalSearch';
 import { globalSearchApi } from '@/lib/api-client';
 
@@ -33,12 +34,33 @@ jest.mock('@/lib/api-client', () => ({
   },
 }));
 
+const useAuthMock = jest.fn();
+jest.mock('@/components/auth/AuthProvider', () => ({
+  useAuth: () => useAuthMock(),
+}));
+
+const usePermissionsMock = jest.fn();
+jest.mock('@/components/access-control/permissions-context', () => ({
+  usePermissions: () => usePermissionsMock(),
+}));
+
+function mockAccess(role: UserRole, permissions: AccessPermissionKey[]) {
+  useAuthMock.mockReturnValue({ user: { role } });
+  usePermissionsMock.mockReturnValue({
+    status: 'ready',
+    effectivePermissions: new Set(permissions),
+    hasAnyPermission: (required: readonly AccessPermissionKey[]) =>
+      required.some((permission) => permissions.includes(permission)),
+  });
+}
+
 describe('GlobalSearch', () => {
   beforeEach(() => {
     jest.useFakeTimers();
     jest.clearAllMocks();
     pathnameMock = '/dashboard';
     searchParamsMock = new URLSearchParams();
+    mockAccess(UserRole.ADMIN, Object.values(AccessPermissionKey));
   });
 
   afterEach(() => {
@@ -149,5 +171,40 @@ describe('GlobalSearch', () => {
     await waitFor(() => {
       expect(input).toHaveValue('');
     });
+  });
+
+  it('CA-8: los atajos salen del menú y omiten los ítems que el rol no ve', async () => {
+    const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
+    mockAccess(UserRole.SUPPORT, [
+      AccessPermissionKey.CRM_SUBSCRIBERS_READ,
+      AccessPermissionKey.SETTINGS_READ,
+    ]);
+
+    render(<GlobalSearch />);
+    await user.click(screen.getByLabelText('Buscar en el portal empresarial'));
+
+    const shortcuts = screen
+      .getAllByRole('link')
+      .map((link) => [link.textContent, link.getAttribute('href')]);
+    expect(shortcuts).toEqual([
+      ['Inicio', '/dashboard'],
+      ['Suscriptores', '/dashboard/crm/subscribers'],
+      ['Configuración', '/dashboard/settings'],
+    ]);
+    expect(screen.queryByRole('link', { name: 'Usuarios' })).not.toBeInTheDocument();
+  });
+
+  it('CA-8: con permisos en carga solo muestra el atajo que el menú ya muestra', async () => {
+    const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
+    usePermissionsMock.mockReturnValue({
+      status: 'loading',
+      effectivePermissions: new Set(),
+      hasAnyPermission: () => false,
+    });
+
+    render(<GlobalSearch />);
+    await user.click(screen.getByLabelText('Buscar en el portal empresarial'));
+
+    expect(screen.getAllByRole('link').map((link) => link.textContent)).toEqual(['Inicio']);
   });
 });

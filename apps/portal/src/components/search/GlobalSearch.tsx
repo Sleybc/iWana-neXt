@@ -5,6 +5,7 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { Search } from 'lucide-react';
 import { GlobalSearchOverlay } from './GlobalSearchOverlay';
 import { useGlobalSearch } from './useGlobalSearch';
+import { useVisibleNavLinks } from '@/components/layout/portal-nav';
 import type { GlobalSearchItem } from '@/lib/api-client';
 
 export type GlobalSearchProps = {
@@ -25,6 +26,7 @@ export function GlobalSearch({ openRequestId = 0, onOpenChange }: GlobalSearchPr
   const [activeIndex, setActiveIndex] = useState(0);
   const [shortcutMod, setShortcutMod] = useState('Ctrl');
   const { results, isLoading, error } = useGlobalSearch(query, isOpen);
+  const quickLinks = useVisibleNavLinks();
   const routeKey = `${pathname}?${searchParams.toString()}`;
 
   const flatItems = useMemo(
@@ -182,6 +184,7 @@ export function GlobalSearch({ openRequestId = 0, onOpenChange }: GlobalSearchPr
 
       <GlobalSearchOverlay
         isOpen={isOpen}
+        quickLinks={quickLinks}
         query={query}
         isLoading={isLoading}
         error={error}

@@ -6,18 +6,9 @@ import { FormStatus } from '@iwana/ui';
 import { GlobalSearchResultItem } from './GlobalSearchResultItem';
 import type { GlobalSearchGroup, GlobalSearchItem } from '@/lib/api-client';
 
-const quickLinks: Array<{ href: string; label: string }> = [
-  { href: '/dashboard', label: 'Inicio' },
-  { href: '/dashboard/commercial', label: 'Comercial' },
-  { href: '/dashboard/crm/expedientes', label: 'Oportunidades' },
-  { href: '/dashboard/crm/subscribers', label: 'Suscriptores' },
-  { href: '/dashboard/assurance', label: 'Mesa de ayuda' },
-  { href: '/dashboard/settings', label: 'Configuración' },
-  { href: '/dashboard/users', label: 'Usuarios' },
-];
-
 export function GlobalSearchOverlay({
   isOpen,
+  quickLinks,
   query,
   isLoading,
   error,
@@ -28,6 +19,8 @@ export function GlobalSearchOverlay({
   onClose,
 }: {
   isOpen: boolean;
+  /** Atajos del menú que el rol ve (misma lista y etiquetas que el menú lateral). */
+  quickLinks: ReadonlyArray<{ href: string; label: string }>;
   query: string;
   isLoading: boolean;
   error: string | null;
