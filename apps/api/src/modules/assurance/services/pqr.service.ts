@@ -47,11 +47,11 @@ export class PqrService {
   }
 
   /**
-   * Completa los registros PQR abiertos del ticket al resolverlo: `resolvedAt` y la nota de
-   * resolución. `notifiedAt` queda nulo: el sistema no notifica al usuario (spec 2026-11-29, D-1).
-   * Corre con el manager de la transacción tenant. Devuelve cuántos registros completó.
+   * Completa el registro PQR `INITIAL_RESPONSE` abierto del ticket al resolverlo: `resolvedAt`
+   * y la nota de resolución. Los plazos de recurso (D-3) se completan por su propia acción. `notifiedAt` queda nulo: el sistema no notifica al usuario (spec 2026-11-29, D-1).
+   * Corre con el manager de la transacción tenant. Devuelve cuántos registros completó (0 o 1).
    */
-  async completeOpenRecords(
+  async completeOpenRecord(
     manager: EntityManager,
     ticketId: string,
     tenantId: string,
@@ -63,6 +63,9 @@ export class PqrService {
       .set({ resolvedAt: completion.resolvedAt, notes: completion.notes })
       .where('ticket_id = :ticketId', { ticketId })
       .andWhere('tenant_id = :tenantId', { tenantId })
+      .andWhere('deadline_type = :deadlineType', {
+        deadlineType: PqrDeadlineType.INITIAL_RESPONSE,
+      })
       .andWhere('resolved_at IS NULL')
       .execute();
 

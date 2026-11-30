@@ -1020,7 +1020,7 @@ export class TicketsService {
       const resolvesPqr =
         ticket.type === TicketType.PQR && validated.status === TicketStatus.RESOLVED;
       const completedRecords = resolvesPqr
-        ? await this.pqrService.completeOpenRecords(qr.manager, id, tenantId, {
+        ? await this.pqrService.completeOpenRecord(qr.manager, id, tenantId, {
             resolvedAt: now,
             notes: validated.notes ?? '',
           })

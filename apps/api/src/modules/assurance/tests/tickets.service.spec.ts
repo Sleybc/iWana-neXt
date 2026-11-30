@@ -130,7 +130,7 @@ describe('TicketsService', () => {
       createInitialPqrRecord: jest.fn(),
       listPqrRecords: jest.fn(),
       isPqrRecordComplete: jest.fn().mockResolvedValue(true),
-      completeOpenRecords: jest.fn().mockResolvedValue(0),
+      completeOpenRecord: jest.fn().mockResolvedValue(0),
     } as unknown as jest.Mocked<PqrService>;
 
     timelineService = {
@@ -1034,7 +1034,7 @@ describe('TicketsService', () => {
     });
 
     it('completes the open PQR record with the resolution note when resolving', async () => {
-      pqrService.completeOpenRecords = jest.fn().mockResolvedValue(1);
+      pqrService.completeOpenRecord = jest.fn().mockResolvedValue(1);
       pqrService.isPqrRecordComplete = jest.fn().mockResolvedValue(false);
 
       mockRunInTenantSchema.mockImplementationOnce(async (_ds, _schemaName, fn) => {
@@ -1068,7 +1068,7 @@ describe('TicketsService', () => {
         actor,
       );
 
-      expect(pqrService.completeOpenRecords).toHaveBeenCalledWith(
+      expect(pqrService.completeOpenRecord).toHaveBeenCalledWith(
         expect.anything(),
         'ticket-pqr-004',
         'tenant-001',

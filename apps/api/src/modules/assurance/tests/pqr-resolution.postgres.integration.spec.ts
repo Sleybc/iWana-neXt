@@ -183,6 +183,28 @@ describeWithDb('Assurance PQR — resolución por la ruta de producción en Post
     expect(records[0]!.notes).toBe('Se ajustó la factura y se informó al usuario');
   });
 
+  it('al resolver solo completa el registro de respuesta inicial', async () => {
+    const id = await createPqr();
+    await dataSource.query(
+      `INSERT INTO ${q}.ticket_pqr_records (ticket_id, tenant_id, deadline_type, deadline_at)
+       VALUES ($1, $2, 'FINAL_RESOLUTION', now() + interval '15 days')`,
+      [id, tenantId],
+    );
+    await inTenant(() => service.transitionStatus(id, { status: TicketStatus.IN_PROGRESS }, actor));
+    await inTenant(() =>
+      service.transitionStatus(
+        id,
+        { status: TicketStatus.RESOLVED, notes: 'Respuesta dada' },
+        actor,
+      ),
+    );
+
+    const records = await pqrRecords(id);
+    const byType = Object.fromEntries(records.map((r) => [r.deadline_type, r.resolved_at]));
+    expect(byType['INITIAL_RESPONSE']).toBeInstanceOf(Date);
+    expect(byType['FINAL_RESOLUTION']).toBeNull();
+  });
+
   it('cierra la PQR resuelta', async () => {
     const id = await createPqr();
     await inTenant(() => service.transitionStatus(id, { status: TicketStatus.IN_PROGRESS }, actor));

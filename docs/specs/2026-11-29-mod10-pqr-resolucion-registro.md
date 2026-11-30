@@ -23,12 +23,12 @@ La transición a RESOLVED de una PQR, que ya exige nota, **completa el registro 
 | --- | --- |
 | `resolved_at` | instante de la transición |
 | `notes` | la nota de resolución |
-| `notified_at` | ver D-1 |
+| `notified_at` | nulo (D-1 de esta spec; §3.3 lo reemplaza en un encargo aparte) |
 
 Cambios:
 
 1. `requiresPqrCompletion` deja de bloquear RESOLVED; solo CLOSED exige el registro completo. Si al resolver no hay registro abierto (PQR reabierta), basta uno ya completo; si no hay ninguno, 400 como hoy. Toda PQR nace con registro (`create`); la importación UISP solo crea `CUSTOMER_INCIDENT`.
-2. `PqrService.completeOpenRecord(manager, ticketId, tenantId, { resolvedAt, notes })` hace el `UPDATE` con `tenant_id` en el `WHERE`, dentro del `runInTenantSchema` (`SET LOCAL search_path`) de `transitionStatus`.
+2. `PqrService.completeOpenRecord(manager, ticketId, tenantId, { resolvedAt, notes })` hace el `UPDATE` solo del registro `INITIAL_RESPONSE` abierto, con `tenant_id` en el `WHERE`, dentro del `runInTenantSchema` (`SET LOCAL search_path`) de `transitionStatus`.
 3. El evento de historial `STATUS_CHANGED` ya guarda la nota; no se agrega evento nuevo.
 4. Portal: sin cambios de código; el destino RESOLVED deja de llegar bloqueado.
 
@@ -238,7 +238,7 @@ Se muestra en el detalle y como filtro de la bandeja, con etiquetas en español 
 
 Consecuencia en privacidad, sin cambio aquí: `privacy/pqr-retention-read.adapter.ts` solo da por respondida una PQR con registro `FINAL_RESOLUTION` contestado. Como nada lo crea, toda PQR sigue contando como «sin responder» para la retención aunque se resuelva con esta spec. Se resuelve con D-3.
 
-Esta spec solo destraba el cierre (opción A + D-1 nulo); D-2 a D-7 no se implementan aquí.
+Esta spec solo destraba el cierre: implementa la opción A con `notified_at` nulo. §3.3 (D-1 opción B) y D-2 a D-7 no se implementan aquí; cada uno es un encargo aparte con su G0.
 
 ## 4. Solicitud de campo sin cola (HLD regla 5, CA-ASS-08)
 
@@ -248,8 +248,8 @@ Propuesta: sin cola, el adaptador lanza `ServiceUnavailableException`; `requestF
 
 ## 5. Criterios de aceptación
 
-- CA-1: una PQR pasa OPEN → IN_PROGRESS → RESOLVED (con nota) → CLOSED por `transitionStatus`, contra Postgres real.
-- CA-2: tras RESOLVED, el registro `INITIAL_RESPONSE` tiene `resolved_at` y `notes`; `notified_at` según D-1.
+- CA-1: una PQR pasa OPEN → IN_PROGRESS → RESOLVED (con nota) → CLOSED por `transitionStatus`, contra Postgres real. D-3 (§3.5.1) bloqueará RESOLVED → CLOSED durante la ventana de recurso: ese encargo ajusta esta prueba, no es una regresión.
+- CA-2: tras RESOLVED, el registro `INITIAL_RESPONSE` tiene `resolved_at` y `notes`, y `notified_at` queda nulo; un registro de otro tipo sigue abierto.
 - CA-3: CLOSED sigue bloqueado si el registro no está completo.
 - CA-4: otro tenant no lee ni completa el registro.
 - CA-5: sin cola, `requestFieldService` responde error y el ticket no cambia de estado.
@@ -257,4 +257,4 @@ Propuesta: sin cola, el adaptador lanza `ServiceUnavailableException`; `requestF
 
 ## 6. Fuera de alcance
 
-D-2 a D-7, UI nueva en el portal, migraciones.
+§3.3 (D-1 opción B), D-2 a D-7, UI nueva en el portal, migraciones.
