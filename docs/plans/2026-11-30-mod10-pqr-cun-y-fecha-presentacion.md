@@ -2,9 +2,9 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use `executing-plans` (subagent mode recommended) to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Cada PQR recibe su CUN de 16 dígitos (Circular SIC 5 de 2022, 3.1.1) y su plazo legal de 15 días hábiles se cuenta desde la fecha de presentación y se ve en la bandeja.
+**Goal:** Cada PQR recibe su CUN de 16 dígitos (Circular SIC 5 de 2022, 3.1.1) y su plazo legal de 15 días hábiles se cuenta desde la fecha de presentación, con el calendario de días hábiles de su empresa (festivos nacionales y sábado según su horario de atención), y se ve en la bandeja.
 
-**Architecture:** Dos partes que salen por separado, cada una con su migración tenant: A (D-6, migración 223) y B (D-2, migración 224). El consecutivo del CUN se reserva en la transacción que crea la PQR con un contador por `(tenant_id, año)`. El CUN se compone cuando la empresa tiene su IO. El IO vive en `tenants.settings` (portal → Configuración) y llega a assurance por un puerto de lectura, como `WfmTenantSettingsReadPort`. El plazo PQR se copia a `support_tickets.sla_resolve_by_at`, así que la bandeja, el estado «en riesgo / vencido» y los avisos funcionan sin otro cambio.
+**Architecture:** Tres partes: A (D-6, migración 223) y B (D-2, migración 224) salen por separado; C (D-5, sin migración) va con B o justo después, porque cambia la misma función de plazo. El consecutivo del CUN se reserva en la transacción que crea la PQR con un contador por `(tenant_id, año)`. El CUN se compone cuando la empresa tiene su IO. El IO vive en `tenants.settings` (portal → Configuración) y llega a assurance por un puerto de lectura, como `WfmTenantSettingsReadPort`. El plazo PQR se copia a `support_tickets.sla_resolve_by_at`, así que la bandeja, el estado «en riesgo / vencido» y los avisos funcionan sin otro cambio.
 
 **Tech Stack:** NestJS + TypeORM (PostgreSQL por schema), Zod, Jest, Next.js App Router (portal), Playwright.
 
@@ -23,9 +23,10 @@
 | G0-3 | **Quién es «supervisor»** para corregir la fecha de presentación (spec §3.2.2). No existe ese rol en `UserRole`. Propuesta: `UserRole.ADMIN`. | B, Tarea B5 | CTO |
 | G0-4 | **CUN de las PQR existentes.** La spec no lo dice. Propuesta: la migración 223 les reserva año y consecutivo por orden de `created_at`, porque toda PQR presentada debe tener CUN (2.1.24.2). Alternativa: dejarlas sin CUN, rotuladas «anterior al CUN». | A, Tarea A1 | CTO |
 | G0-5 | **Desviación de diseño en el CUN pendiente** (spec §3.1.5). El consecutivo se reserva **al crear la PQR**, aunque falte el IO; al configurarlo solo se compone `IO + AA + CR`. Así el orden ascendente de SIC 3.1.1 sigue el orden de radicación, no el de asignación tardía. La spec dice «se asigna al configurar el IO», con el mismo resultado visible. | A | CTO (aprobar o volver a la letra de la spec) |
+| G0-7 | **Empresas fuera de Colombia.** La configuración admite otros países, pero el régimen CRC es colombiano. Propuesta: este encargo lo aplica a toda empresa y un régimen por país queda como encargo propio (spec §3.7). | C | CTO |
 | G0-6 | Sin `CHECK` de formato en `pqr_cun`: la validación queda en código. Con un `CHECK`, la migración pasaría a excepción síncrona de ADR-107 D3. | A | CTO, solo si quiere el `CHECK` |
 
-**Aprobado por el CTO el 2026-11-30:** G0-3 (`UserRole.ADMIN`), G0-4 (backfill de CUN a las PQR existentes), G0-5 (consecutivo reservado al crear) y G0-6 (sin `CHECK`). G0-2 cerrado el 2026-11-30: el anexo técnico no contradice la spec §3.2 (ver la tabla de la spec). Sigue abierto G0-1 (J-1); J-8 (reinicio del consecutivo) no bloquea: el plan usa el 1 de enero y cambiarlo es una línea en `PqrCunService.reserve`.
+**Aprobado por el CTO el 2026-11-30:** G0-3 (`UserRole.ADMIN`), G0-4 (backfill de CUN a las PQR existentes), G0-5 (consecutivo reservado al crear) y G0-6 (sin `CHECK`). G0-2 cerrado el 2026-11-30: el anexo técnico no contradice la spec §3.2 (ver la tabla de la spec). J-8 respondida por el abogado el 2026-11-30: el consecutivo se reinicia el 1 de enero a las 00:00 en Bogotá, como ya hace `bogotaYear`. G0-1 cerrado el 2026-11-30: según el abogado, la «suspensión temporal» es una nota histórica de 2020 sin efecto vigente (spec §3, J-1). **G0 de A y B completo.** J-3 respondida el 2026-11-30 (spec §3.7): domingos y festivos nunca son hábiles; el sábado, según el horario de atención de cada empresa. G0-7 aprobado por el CTO el 2026-11-30: el régimen CRC se aplica a toda empresa y un régimen por país queda como encargo propio. **G0 completo para A, B y C: el plan se puede ejecutar.** El abogado confirmó además que el plazo corre desde la presentación aunque sea anterior al registro, y pidió conservar ambas fechas por separado: `pqr_received_at` y `created_at` (Task B2).
 
 Línea base de pruebas al iniciar la ola (skill `iwana-test-evidence`): `@iwana/api`, `@iwana/db`, `@iwana/shared` y `@iwana/portal`, sin caché. Las corridas van en serie y con pocos workers: el equipo se satura.
 
@@ -777,6 +778,15 @@ Run: `pnpm --filter @iwana/portal exec jest src/components/settings/OperationalS
   - Formulario: `Input` con etiqueta «Código de operador (CUN)», `inputMode="numeric"`, `maxLength={4}`, ayuda «Lo asigna la SIC. Cambiarlo solo afecta a los CUN nuevos.» y validación `/^\d{4}$/`.
   - `TicketListItem`: junto a `ticket.ticketNumber`, si `pqrCun` existe, `<span>CUN {pqrCun}</span>` con el mismo estilo secundario del número.
   - Detalle: fila «CUN» con el valor, o «Pendiente»; si el CUN es nulo y el rol es `ADMIN`, el aviso con un enlace a la ruta de Configuración.
+  - **Confirmación al crear (spec §3.1.7, abogado 2026-11-30):** al crear una PQR, el mensaje de éxito muestra «PQR radicada con CUN {pqrCun}», para entregárselo al usuario en ese momento. Si el CUN quedó pendiente, el mensaje es de advertencia: «PQR radicada. El CUN está pendiente porque falta el código de operador; avisa al administrador». `create` ya devuelve `pqrCun` (Task A6), así que no hace falta otra llamada. Prueba en `AssuranceCreateTicketForm.spec.tsx` o en la del cliente que maneja el envío:
+
+    ```tsx
+    it('al radicar una PQR muestra el CUN en el mismo instante', async () => {
+      onSubmit.mockResolvedValue({ ...pqrTicket, pqrCun: '0042260000000007' });
+      await submitPqr();
+      expect(await screen.findByText('PQR radicada con CUN 0042260000000007')).toBeVisible();
+    });
+    ```
 
 - [ ] **Step 4: Run tests to verify they pass** (mismo comando del Step 2) — Expected: PASS
 
@@ -807,10 +817,16 @@ describe('calculatePqrDeadline (spec §3.2.3)', () => {
     const deadline = sla.calculatePqrDeadline(new Date('2026-11-28T04:30:00Z'));
     expect(deadline.toISOString()).toBe('2026-12-19T04:59:59.999Z');
   });
+
+  it('una PQR presentada en sábado cuenta desde el primer día hábil siguiente (abogado, 2026-11-30)', () => {
+    // Sábado 2026-11-28 10:00 Bogotá. Día 1 = lunes 30-nov; día 15 = viernes 18-dic.
+    const deadline = sla.calculatePqrDeadline(new Date('2026-11-28T15:00:00Z'));
+    expect(deadline.toISOString()).toBe('2026-12-19T04:59:59.999Z');
+  });
 });
 ```
 
-Revisar las pruebas existentes de `calculatePqrDeadline` en ese spec: esperan la misma hora del día. Se ajustan a la regla nueva de §3.2.3 (cambio de regla explícito; pasar `test-change-reviewer`).
+La Parte C (Task C3) reemplaza estas expectativas por la tabla con festivos y sábado. Revisar las pruebas existentes de `calculatePqrDeadline` en ese spec: esperan la misma hora del día. Se ajustan a la regla nueva de §3.2.3 (cambio de regla explícito; pasar `test-change-reviewer`).
 
 - [ ] **Step 2: Run test to verify it fails**
 
@@ -825,7 +841,7 @@ Expected: FAIL (vence a la hora de presentación, en la zona del servidor)
    * desde el día hábil siguiente y vence al final del día hábil 15. Lunes a viernes, sin
    * festivos hasta D-5 (spec §3.7).
    */
-  // atajo: sin festivos (D-5); el plazo vence igual o antes que el legal.
+  // atajo: lunes a viernes sin festivos hasta la Parte C; para quien atiende sábados vence después del legal.
   calculatePqrDeadline(receivedAt: Date): Date {
     const offsetMs = 5 * 60 * 60 * 1000; // Bogotá = UTC-5, sin horario de verano
     const local = new Date(receivedAt.getTime() - offsetMs);
@@ -1230,6 +1246,325 @@ Run: `pnpm --filter @iwana/portal exec jest src/components/assurance/AssuranceCr
 
 ---
 
+## Parte C — Calendario de días hábiles por empresa (D-5, spec §3.7)
+
+Lo que fija la ley queda en código; lo que decide cada empresa sale de su horario de atención en MOD00, que ya se configura y audita en el portal. No hay un parámetro de PQR aparte que pueda desalinearse del horario publicado.
+
+### Task C1: festivos nacionales
+
+**Files:**
+- Create: `packages/shared/src/calendar/colombian-holidays.ts`
+- Test: `packages/shared/src/calendar/colombian-holidays.spec.ts`
+- Modify: `packages/shared/src/index.ts` (export)
+
+- [ ] **Step 1: Write the failing test** (fechas calculadas con la regla de la Ley 51 de 1983; contrastarlas con el calendario oficial publicado de cada año antes de dar la tarea por cerrada)
+
+```ts
+import { colombianHolidays, isColombianHoliday } from './colombian-holidays';
+
+describe('Festivos de Colombia (Ley 51 de 1983)', () => {
+  it('2026', () => {
+    expect(colombianHolidays(2026)).toEqual([
+      '2026-01-01', '2026-01-12', '2026-03-23', '2026-04-02', '2026-04-03', '2026-05-01',
+      '2026-05-18', '2026-06-08', '2026-06-15', '2026-06-29', '2026-07-20', '2026-08-07',
+      '2026-08-17', '2026-10-12', '2026-11-02', '2026-11-16', '2026-12-08', '2026-12-25',
+    ]);
+  });
+
+  it('2027', () => {
+    expect(colombianHolidays(2027)).toEqual([
+      '2027-01-01', '2027-01-11', '2027-03-22', '2027-03-25', '2027-03-26', '2027-05-01',
+      '2027-05-10', '2027-05-31', '2027-06-07', '2027-07-05', '2027-07-20', '2027-08-07',
+      '2027-08-16', '2027-10-18', '2027-11-01', '2027-11-15', '2027-12-08', '2027-12-25',
+    ]);
+  });
+
+  it('Semana Santa temprana (2008: Pascua el 23 de marzo)', () => {
+    expect(colombianHolidays(2008)).toEqual(
+      expect.arrayContaining(['2008-03-20', '2008-03-21', '2008-03-24']),
+    );
+  });
+
+  it('consulta por fecha local YYYY-MM-DD', () => {
+    expect(isColombianHoliday('2026-12-08')).toBe(true);
+    expect(isColombianHoliday('2026-12-09')).toBe(false);
+  });
+});
+```
+
+- [ ] **Step 2: Run test to verify it fails**
+
+Run: `pnpm --filter @iwana/shared exec jest src/calendar/colombian-holidays.spec.ts`
+Expected: FAIL with "Cannot find module './colombian-holidays'"
+
+- [ ] **Step 3: Write minimal implementation**
+
+```ts
+// atajo: festivos por ley vigente; revisar si el Congreso crea uno nuevo.
+
+/** Domingo de Pascua (algoritmo gregoriano anónimo), en UTC a medianoche. */
+function easterSunday(year: number): Date {
+  const a = year % 19, b = Math.floor(year / 100), c = year % 100;
+  const d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25);
+  const g = Math.floor((b - f + 1) / 3), h = (19 * a + b - d - g + 15) % 30;
+  const i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7;
+  const m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const month = Math.floor((h + l - 7 * m + 114) / 31);
+  const day = ((h + l - 7 * m + 114) % 31) + 1;
+  return new Date(Date.UTC(year, month - 1, day));
+}
+
+const addDays = (d: Date, n: number): Date => new Date(d.getTime() + n * 86_400_000);
+/** Traslado al lunes siguiente (Ley 51 de 1983); si ya es lunes, queda igual. */
+const toMonday = (d: Date): Date => addDays(d, (8 - d.getUTCDay()) % 7);
+const iso = (d: Date): string => d.toISOString().slice(0, 10);
+
+const cache = new Map<number, string[]>();
+
+/** Festivos nacionales del año, como fechas locales YYYY-MM-DD ordenadas. */
+export function colombianHolidays(year: number): string[] {
+  const cached = cache.get(year);
+  if (cached) return cached;
+  const on = (month: number, day: number) => new Date(Date.UTC(year, month - 1, day));
+  const easter = easterSunday(year);
+  const dates = [
+    on(1, 1), on(5, 1), on(7, 20), on(8, 7), on(12, 8), on(12, 25),
+    toMonday(on(1, 6)), toMonday(on(3, 19)), toMonday(on(6, 29)), toMonday(on(8, 15)),
+    toMonday(on(10, 12)), toMonday(on(11, 1)), toMonday(on(11, 11)),
+    addDays(easter, -3), addDays(easter, -2),
+    toMonday(addDays(easter, 39)), toMonday(addDays(easter, 60)), toMonday(addDays(easter, 68)),
+  ];
+  const result = [...new Set(dates.map(iso))].sort();
+  cache.set(year, result);
+  return result;
+}
+
+export function isColombianHoliday(localDate: string): boolean {
+  return colombianHolidays(Number(localDate.slice(0, 4))).includes(localDate);
+}
+```
+
+Add to `packages/shared/src/index.ts`: `export * from './calendar/colombian-holidays';`
+
+- [ ] **Step 4: Run test to verify it passes** (mismo comando) — Expected: PASS (4 tests)
+
+### Task C2: puerto «¿el sábado es hábil?» desde `organization`
+
+El puerto vive en el módulo dueño de los datos y se exporta, como `SettingsPriorityOrganizationReadPort`.
+
+**Files:**
+- Create: `apps/api/src/modules/organization/ports/pqr-business-days-read.port.ts` y `.adapter.ts` (+ `.adapter.spec.ts`)
+- Modify: `apps/api/src/modules/organization/organization.module.ts` (provider + `exports`)
+- Modify: `apps/api/src/modules/assurance/assurance.module.ts` (importar `OrganizationModule` si no está)
+
+- [ ] **Step 1: Write the failing test** (`.adapter.spec.ts`, con un `DataSource` simulado como en `settings-priority-organization-read.adapter.spec.ts`)
+
+```ts
+it('el sábado es hábil si el horario de la empresa lo tiene abierto con horas válidas', async () => {
+  hoursRepository.findOne.mockResolvedValue({ isOpen: true, opensAt: '08:00:00', closesAt: '12:00:00' });
+  await expect(adapter.isSaturdayBusinessDay({ tenantId, schemaName })).resolves.toBe(true);
+});
+
+it('sin fila o cerrado, el sábado no es hábil', async () => {
+  hoursRepository.findOne.mockResolvedValue(null);
+  await expect(adapter.isSaturdayBusinessDay({ tenantId, schemaName })).resolves.toBe(false);
+  hoursRepository.findOne.mockResolvedValue({ isOpen: false, opensAt: null, closesAt: null });
+  await expect(adapter.isSaturdayBusinessDay({ tenantId, schemaName })).resolves.toBe(false);
+});
+```
+
+- [ ] **Step 2: Run, verify FAIL** — `pnpm --filter @iwana/api exec jest src/modules/organization/ports/pqr-business-days-read.adapter.spec.ts`
+
+- [ ] **Step 3: Implement**
+
+```ts
+/** Días hábiles de la PQR que dependen de la empresa (spec 2026-11-29 §3.7). */
+export abstract class PqrBusinessDaysReadPort {
+  /** El sábado es hábil si el horario de atención de la empresa lo tiene abierto. */
+  abstract isSaturdayBusinessDay(input: { tenantId: string; schemaName: string }): Promise<boolean>;
+}
+```
+
+```ts
+import { Injectable } from '@nestjs/common';
+import { OrganizationCompanyBusinessHours, runInTenantSchema } from '@iwana/db';
+import { BusinessHoursWeekday } from '@iwana/shared';
+import { DataSource } from 'typeorm';
+import { PqrBusinessDaysReadPort } from './pqr-business-days-read.port';
+
+@Injectable()
+export class PqrBusinessDaysReadAdapter extends PqrBusinessDaysReadPort {
+  constructor(private readonly dataSource: DataSource) {
+    super();
+  }
+
+  async isSaturdayBusinessDay(input: { tenantId: string; schemaName: string }): Promise<boolean> {
+    const saturday = await runInTenantSchema(this.dataSource, input.schemaName, (qr) =>
+      qr.manager.getRepository(OrganizationCompanyBusinessHours).findOne({
+        where: { tenantId: input.tenantId, weekday: BusinessHoursWeekday.SATURDAY },
+      }),
+    );
+    return Boolean(
+      saturday?.isOpen && saturday.opensAt && saturday.closesAt && saturday.opensAt < saturday.closesAt,
+    );
+  }
+}
+```
+
+- [ ] **Step 4: Run test** (mismo comando) — Expected: PASS
+
+### Task C3: plazo con festivos y sábado según la empresa
+
+**Files:**
+- Modify: `apps/api/src/modules/assurance/services/sla.service.ts` (`calculatePqrDeadline`, de la Task B1)
+- Modify: `apps/api/src/modules/assurance/services/tickets.service.ts` (cada llamada a `calculatePqrDeadline`: `create` y `correctPqrReceivedAt`)
+- Test: `sla.service.spec.ts`, `tests/tickets.service.spec.ts`
+
+- [ ] **Step 1: Replace the B1 tests with this table** (cambio de regla explícito de §3.7: las expectativas de B1 sin festivos dejan de valer; pasar `test-change-reviewer`). Fechas verificadas contando a mano; el 8 de diciembre de 2026 es festivo.
+
+```ts
+describe('calculatePqrDeadline con calendario de la empresa (spec §3.7)', () => {
+  const sla = new SlaService({} as never);
+  const cases: Array<[string, string, boolean, string]> = [
+    ['lunes, sin sábado; salta el festivo del 8-dic', '2026-11-30T15:00:00Z', false, '2026-12-23T04:59:59.999Z'],
+    ['lunes, con sábado hábil', '2026-11-30T15:00:00Z', true, '2026-12-19T04:59:59.999Z'],
+    ['viernes 23:30 en Bogotá, sin sábado', '2026-11-28T04:30:00Z', false, '2026-12-22T04:59:59.999Z'],
+    ['presentada en sábado, sin sábado hábil', '2026-11-28T15:00:00Z', false, '2026-12-22T04:59:59.999Z'],
+    ['presentada en sábado, con sábado hábil: cuenta desde el lunes', '2026-11-28T15:00:00Z', true, '2026-12-18T04:59:59.999Z'],
+    ['presentada antes de festivo', '2026-12-07T15:00:00Z', false, '2026-12-31T04:59:59.999Z'],
+    ['cruza el año y el festivo de Reyes', '2026-12-24T15:00:00Z', false, '2027-01-20T04:59:59.999Z'],
+  ];
+  it.each(cases)('%s', (_name, receivedAt, saturdayIsBusinessDay, expected) => {
+    expect(
+      sla.calculatePqrDeadline(new Date(receivedAt), { saturdayIsBusinessDay }).toISOString(),
+    ).toBe(expected);
+  });
+});
+```
+
+- [ ] **Step 2: Run, verify FAIL** — `pnpm --filter @iwana/api exec jest src/modules/assurance/services/sla.service.spec.ts -t "calendario"`
+
+- [ ] **Step 3: Implement** (reemplaza el cuerpo de la Task B1)
+
+```ts
+  /**
+   * Plazo de 15 días hábiles «siguientes a su presentación» (2.1.24.3), en America/Bogota, desde
+   * el día hábil siguiente y hasta el final del día 15. Domingos y festivos nacionales nunca son
+   * hábiles; el sábado, según el horario de atención de la empresa (spec §3.7).
+   */
+  calculatePqrDeadline(receivedAt: Date, calendar: { saturdayIsBusinessDay: boolean }): Date {
+    const offsetMs = 5 * 60 * 60 * 1000; // Bogotá = UTC-5, sin horario de verano
+    const local = new Date(receivedAt.getTime() - offsetMs);
+    const day = new Date(Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate()));
+    let remaining = 15;
+    while (remaining > 0) {
+      day.setUTCDate(day.getUTCDate() + 1);
+      const dow = day.getUTCDay();
+      const businessDay =
+        dow !== 0 &&
+        (dow !== 6 || calendar.saturdayIsBusinessDay) &&
+        !isColombianHoliday(day.toISOString().slice(0, 10));
+      if (businessDay) remaining -= 1;
+    }
+    return new Date(day.getTime() + 24 * 60 * 60 * 1000 - 1 + offsetMs);
+  }
+```
+
+En `TicketsService`, inyectar `PqrBusinessDaysReadPort` y, antes de calcular el plazo de una PQR:
+
+```ts
+      const calendar = {
+        saturdayIsBusinessDay: await this.pqrBusinessDays.isSaturdayBusinessDay({ tenantId, schemaName }),
+      };
+```
+
+Pasar `calendar` en cada `calculatePqrDeadline(...)`. En los specs, el doble del puerto devuelve `false` por defecto.
+
+- [ ] **Step 4: Run tests** — `pnpm --filter @iwana/api exec jest src/modules/assurance` — Expected: PASS, sin bajar de la línea base
+
+### Task C4: recalcular las PQR abiertas cuando cambia el sábado
+
+**Files:**
+- Create: `apps/api/src/modules/organization/events/company-business-hours.events.ts`
+- Modify: `apps/api/src/modules/organization/organization.service.ts` (método que reemplaza el horario de la empresa, cerca de la auditoría `organization_company_business_hours`)
+- Create: `apps/api/src/modules/assurance/listeners/pqr-business-days.listener.ts`
+- Modify: `apps/api/src/modules/assurance/services/pqr.service.ts` (`moveInitialDeadline` de B5 se reutiliza)
+- Test: `organization.service` spec del horario, `apps/api/src/modules/assurance/tests/pqr-business-days.postgres.integration.spec.ts`
+
+- [ ] **Step 1: Write the failing tests**
+
+Organization: al guardar el horario de la empresa con el sábado cambiado (abierto ↔ cerrado), emite `organization.company-business-hours.saturday-changed` con `{ tenantId, schemaName }`; si el sábado no cambió, no emite.
+
+Integración (armado de A7, con el adaptador real de C2):
+
+```ts
+  it('abrir los sábados adelanta el plazo de las PQR abiertas y deja evento en el historial', async () => {
+    const id = await createPqr(); // sábado cerrado
+    const before = await deadlineOf(id);
+    await setSaturday({ isOpen: true, opensAt: '08:00', closesAt: '12:00' });
+    await listener.onSaturdayChanged({ tenantId, schemaName });
+    expect((await deadlineOf(id)).getTime()).toBeLessThan(before.getTime());
+    expect(await timelineTypes(id)).toContain('PQR_DEADLINE_SET');
+  });
+
+  it('cerrar los sábados no alarga un plazo en curso', async () => {
+    await setSaturday({ isOpen: true, opensAt: '08:00', closesAt: '12:00' });
+    const id = await createPqr();
+    const before = await deadlineOf(id);
+    await setSaturday({ isOpen: false, opensAt: null, closesAt: null });
+    await listener.onSaturdayChanged({ tenantId, schemaName });
+    expect(await deadlineOf(id)).toEqual(before);
+  });
+
+  it('no toca PQR resueltas ni cerradas', async () => {
+    const id = await createResolvedPqr();
+    const before = await deadlineOf(id);
+    await setSaturday({ isOpen: true, opensAt: '08:00', closesAt: '12:00' });
+    await listener.onSaturdayChanged({ tenantId, schemaName });
+    expect(await deadlineOf(id)).toEqual(before);
+  });
+```
+
+`deadlineOf(id)` lee `sla_resolve_by_at`; `setSaturday` escribe la fila `SATURDAY` de `organization_company_business_hours` del schema efímero.
+
+- [ ] **Step 2: Run, verify FAIL**
+
+- [ ] **Step 3: Implement**
+  - `events/company-business-hours.events.ts`: `export const COMPANY_SATURDAY_CHANGED_EVENT = 'organization.company-business-hours.saturday-changed';`
+  - En `organization.service.ts`, al reemplazar el horario de la empresa: leer el estado hábil del sábado antes y después (misma regla de C2) y, si cambió, tras la auditoría: `await this.eventEmitter?.emitAsync(COMPANY_SATURDAY_CHANGED_EVENT, { tenantId, schemaName });` (inyectar `EventEmitter2` como `@Optional()`, igual que `TenantService`).
+  - `PqrBusinessDaysListener.onSaturdayChanged`, con `@OnEvent(COMPANY_SATURDAY_CHANGED_EVENT, { async: true })` y en `runInTenantSchema`:
+    1. Leer `saturdayIsBusinessDay` con el puerto de C2.
+    2. Seleccionar `id, pqr_received_at, sla_resolve_by_at` de las PQR con estado no terminal (`OPEN`, `ASSIGNED`, `IN_PROGRESS` y los demás no terminales de `TERMINAL_STATUSES_SQL`) y `FOR UPDATE`.
+    3. Para cada una, `next = calculatePqrDeadline(receivedAt, calendar)`; si `next < sla_resolve_by_at`, actualizar `sla_resolve_by_at`, llamar `moveInitialDeadline` y registrar `PQR_DEADLINE_SET` con `{ previousDeadlineAt, deadlineAt, reason: 'Cambio del horario de atención del sábado' }`. Si no es menor, no tocar nada: un plazo en curso nunca se alarga.
+    4. Log con el conteo y el `tenantId`, sin PII.
+
+- [ ] **Step 4: Run** — unitarias de `@iwana/api` y la integración contra la base de pruebas (o el CI). Expected: PASS
+
+### Task C5: portal — días hábiles visibles en la configuración
+
+**Files:**
+- Modify: `apps/portal/src/components/settings/OperationalSettingsForm.tsx` (+ `.spec.tsx`), junto al campo del IO de la Task A9
+- Read (sin endpoint nuevo): el horario de la empresa que ya carga la pantalla de horario de atención; el sábado es hábil si está abierto con horas válidas, la misma regla de C2. El dato sale de `organization`, no de la configuración de la empresa en `tenant`.
+
+- [ ] **Step 1: Write the failing test**
+
+```tsx
+it('muestra los días hábiles de PQR según el horario de atención', () => {
+  render(<OperationalSettingsForm {...props} companyHours={withSaturday(true)} />);
+  expect(screen.getByText('Días hábiles para PQR: lunes a sábado, según tu horario de atención.')).toBeVisible();
+  expect(screen.getByRole('link', { name: 'Cambiar horario de atención' })).toBeVisible();
+});
+
+it('sin atención el sábado, lunes a viernes', () => {
+  render(<OperationalSettingsForm {...props} companyHours={withSaturday(false)} />);
+  expect(screen.getByText('Días hábiles para PQR: lunes a viernes, según tu horario de atención.')).toBeVisible();
+});
+```
+
+Texto de ayuda: «Domingos y festivos nunca cuentan. Si cambias el horario del sábado, se recalculan los plazos de las PQR abiertas; un plazo en curso nunca se alarga.»
+
+- [ ] **Step 2: Run, verify FAIL; Step 3: Implement** con el texto y el enlace a la ruta del horario de la empresa (primitives de `@iwana/ui`, solo lectura); **Step 4: Run** — Expected: PASS
+
 ## Cierre de la ola
 
 - [ ] Gates locales en serie, sin caché de Turbo: `pnpm --filter @iwana/shared test`, `pnpm --filter @iwana/db test`, `pnpm --filter @iwana/api test`, `pnpm --filter @iwana/portal test`; después `pnpm lint` y `pnpm typecheck`. Conteo real contra la línea base (skill `iwana-test-evidence`).
@@ -1237,4 +1572,4 @@ Run: `pnpm --filter @iwana/portal exec jest src/components/assurance/AssuranceCr
 - [ ] Documentos vivos: spec §3.1 y §3.2 en «implementada» con el SHA; INFORME de la fase MOD10 §10 (incluye el G6.5 pendiente del commit `7f0e31a2`, corrida 46416588828); HLD-MOD10 si cambia el modelo de datos.
 - [ ] E2E de la bandeja: una PQR presentada en una fecha anterior aparece con su plazo y su CUN (`e2e-testing-patterns`).
 
-**Omitido:** canal de presentación y fecha automática por canal (§3.2, fuera de alcance), anulación del CUN y su reporte a la SIC (§3.1), y festivos (D-5). **No verificado:** el anexo técnico de la SIC (G0-2) ni J-1. **Riesgo:** sin festivos, el plazo vence igual o antes que el legal; eso es conservador, pero una PQR puede mostrarse «vencida» un día antes de tiempo.
+**Omitido:** canal de presentación y fecha automática por canal (§3.2, fuera de alcance), anulación del CUN y su reporte a la SIC (§3.1), y régimen PQR para empresas fuera de Colombia (G0-7). **No verificado en texto literal:** las notas de vigencia de la Circular Única (su capítulo del CUN se leyó el 2026-11-30, spec §3.1) y las citas del Consejo de Estado y la SSPD sobre el sábado. **Riesgo:** si A y B salen sin la Parte C, el plazo se cuenta de lunes a viernes sin festivos: para una empresa que atiende los sábados vence **después** del legal. Por eso C sale con B o justo después, nunca más tarde. Un festivo nuevo creado por ley exige actualizar `colombianHolidays`.
