@@ -315,7 +315,10 @@ describeWithDb('Assurance listado de tickets paso 2 — PostgreSQL real', () => 
   });
 
   describe('B-2 trabajo de campo en lote', () => {
+    // Sufijo único por siembra: derivarlo del UUID del ticket colisiona (uq_execution_orders_tenant_number).
+    let fieldWorkSeq = 0;
     async function seedFieldWork(ticketId: string) {
+      const orderSuffix = String(++fieldWorkSeq).padStart(3, '0');
       const [event] = (await sql(
         `INSERT INTO schedule_events (tenant_id, type, title, scheduled_start_at, scheduled_end_at,
            assigned_user_id, ticket_id, created_by)
@@ -355,7 +358,7 @@ describeWithDb('Assurance listado de tickets paso 2 — PostgreSQL real', () => 
           [
             id,
             tenantId,
-            `${number.slice(0, 13)}${ticketId.slice(0, 3).replace(/\D/gu, '7').padEnd(3, '7')}`,
+            `${number.slice(0, 13)}${orderSuffix}`,
             ticketId,
             annulled ? 'CANCELLED' : 'IN_PROGRESS',
             annulled,
