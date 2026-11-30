@@ -27,6 +27,22 @@ test('sync-mcp: package se lanza con pnpm dlx (lanzador multiplataforma en Claud
   });
 });
 
+test('sync-mcp: args de un package llegan a ambos clientes y se validan', () => {
+  const server = {
+    clients: ['claude', 'opencode'],
+    package: '@playwright/mcp@0.0.82',
+    args: ['--browser', 'chromium'],
+  };
+  validateServer('playwright', server);
+  assert.deepEqual(toClaude(server).args.slice(-2), ['--browser', 'chromium']);
+  assert.deepEqual(toOpencode(server).command.slice(-2), ['--browser', 'chromium']);
+  assert.throws(() => validateServer('x', { ...server, args: ['a; b'] }), /args/);
+  assert.throws(
+    () => validateServer('x', { clients: ['claude'], command: ['x'], args: ['-y'] }),
+    /args/,
+  );
+});
+
 test('sync-mcp: {env:VAR} se traduce a ${VAR} solo para Claude Code', () => {
   const server = {
     clients: ['claude', 'opencode'],

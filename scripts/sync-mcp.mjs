@@ -6,7 +6,8 @@
  *   - .mcp.json                     (Claude Code; archivo completo)
  *   - .opencode/opencode.json → mcp (OpenCode; solo esa clave, el resto se preserva)
  *
- * Cada servidor declara `clients` y exactamente uno de: `package` (npm, vía pnpm dlx),
+ * Cada servidor declara `clients` y exactamente uno de: `package` (npm, vía pnpm dlx;
+ * admite `args`, opciones simples que se pasan al paquete),
  * `command` (argv literal) o `url` (+ `headers`). `{env:VAR}` es la referencia a una
  * variable de entorno; Claude Code la recibe como `${VAR}`.
  *
@@ -45,6 +46,14 @@ export function validateServer(name, server) {
   if (server.package && !/@\d+\.\d+\.\d+$/.test(server.package)) {
     throw new Error(`${name}: package debe fijar una versión exacta (pkg@x.y.z)`);
   }
+  if (
+    server.args !== undefined &&
+    (!server.package ||
+      !Array.isArray(server.args) ||
+      server.args.some((arg) => typeof arg !== 'string' || !/^[\w.=:/-]+$/.test(arg)))
+  ) {
+    throw new Error(`${name}: args solo admite opciones simples de un package`);
+  }
   if (server.timeout !== undefined) {
     const entries = Object.entries(server.timeout);
     const valid = ['startup', 'catalog', 'execution'];
@@ -66,7 +75,10 @@ export function validateServer(name, server) {
 
 export function toClaude(server) {
   if (server.package) {
-    return { command: 'node', args: ['scripts/mcp/pnpm-dlx.mjs', server.package] };
+    return {
+      command: 'node',
+      args: ['scripts/mcp/pnpm-dlx.mjs', server.package, ...(server.args ?? [])],
+    };
   }
   if (server.command) {
     const [command, ...args] = server.command.map(toClaudeEnv);
@@ -92,7 +104,9 @@ export function toOpencode(server) {
       ...(server.oauth !== undefined ? { oauth: server.oauth } : {}),
     };
   }
-  const command = server.package ? ['pnpm', 'dlx', server.package] : server.command;
+  const command = server.package
+    ? ['pnpm', 'dlx', server.package, ...(server.args ?? [])]
+    : server.command;
   return { type: 'local', command, ...extra };
 }
 

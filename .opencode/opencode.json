@@ -27,7 +27,7 @@
       },
       "playwright": {
         "type": "local",
-        "command": ["pnpm", "dlx", "@playwright/mcp@0.0.82"],
+        "command": ["pnpm", "dlx", "@playwright/mcp@0.0.82", "--browser", "chromium"],
         "disabled": false
       },
       "postgres-dev": {

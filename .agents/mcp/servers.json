@@ -1,5 +1,5 @@
 {
-  "$comment": "Fuente única de servidores MCP del repo (ADR-092). Genera .mcp.json (Claude Code) y la clave mcp de .opencode/opencode.json con `pnpm sync:mcp`; nunca editar los generados a mano. `package` = paquete npm ejecutado con pnpm dlx (versión fijada); `command` = comando literal; `{env:VAR}` = variable de entorno. Opcionales solo OpenCode (forma nativa V2 `mcp.servers`): `timeout` = objeto { startup?, catalog?, execution? } en ms; `oauth: false` = remoto con solo header, sin discovery OAuth.",
+  "$comment": "Fuente única de servidores MCP del repo (ADR-092). Genera .mcp.json (Claude Code) y la clave mcp de .opencode/opencode.json con `pnpm sync:mcp`; nunca editar los generados a mano. `package` = paquete npm ejecutado con pnpm dlx (versión fijada; `args` opcional = opciones simples para el paquete); `command` = comando literal; `{env:VAR}` = variable de entorno. Opcionales solo OpenCode (forma nativa V2 `mcp.servers`): `timeout` = objeto { startup?, catalog?, execution? } en ms; `oauth: false` = remoto con solo header, sin discovery OAuth.",
   "servers": {
     "chrome-devtools": {
       "description": "Inspección de navegador vía Chrome DevTools.",
@@ -21,9 +21,10 @@
       "oauth": false
     },
     "playwright": {
-      "description": "Navegación y snapshots de accesibilidad de web (3001) y portal (3002).",
+      "description": "Navegación y snapshots de accesibilidad de web (3001) y portal (3002). Usa el Chromium de Playwright, no Google Chrome: no todos los puestos lo tienen.",
       "clients": ["claude", "opencode"],
-      "package": "@playwright/mcp@0.0.82"
+      "package": "@playwright/mcp@0.0.82",
+      "args": ["--browser", "chromium"]
     },
     "postgres-dev": {
       "description": "Base de desarrollo en solo lectura con iwana_readonly; el launcher mapea IWANA_MCP_DATABASE_URI al contenedor sin ponerla en argv y usa el Engine de Docker de `pnpm dev`.",

@@ -19,6 +19,19 @@ test('dlxCommand: en Windows envuelve con cmd /c', () => {
   });
 });
 
+test('dlxCommand: pasa opciones simples y rechaza las que llevan metacaracteres', () => {
+  assert.deepEqual(dlxCommand('@playwright/mcp@0.0.82', 'linux', ['--browser', 'chromium']).args, [
+    'dlx',
+    '@playwright/mcp@0.0.82',
+    '--browser',
+    'chromium',
+  ]);
+  assert.throws(
+    () => dlxCommand('@playwright/mcp@0.0.82', 'win32', ['--x=a & calc']),
+    /no admitida/u,
+  );
+});
+
 test('dlxCommand: rechaza paquetes sin versión exacta o con metacaracteres de shell', () => {
   for (const pkg of [undefined, '', 'pkg', 'pkg@latest', 'pkg@1.2', 'pkg@1.2.3 & calc', '--help']) {
     assert.throws(() => dlxCommand(pkg, 'win32'), /versión exacta/u);
