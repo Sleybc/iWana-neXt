@@ -135,6 +135,12 @@ test('guard-bash: niega ramas, --no-verify, escrituras protegidas y acciones des
     'pnpm db:restore',
     "cat <<'EOF' > .env.local\nX=1\nEOF",
     "cat > .env <<'EOF'\nX=1\nEOF",
+    'npm install zod',
+    'cd apps/api && yarn add zod',
+    'yarn',
+    'pnpm lint',
+    'pnpm typecheck && pnpm build --concurrency=1',
+    'pnpm exec turbo run test',
   ]) {
     const { code, stdout } = runHook('guard-bash.mjs', { tool_input: { command } });
     assert.equal(code, 0, command);
@@ -151,6 +157,13 @@ test('guard-bash: deja pasar comandos de lectura y trabajo normal', () => {
     'echo x > .env.example',
     'docker compose down',
     'pnpm --filter @iwana/api test',
+    'pnpm install',
+    'pnpm test',
+    'pnpm lint --concurrency=1',
+    'pnpm --filter @iwana/web build',
+    'pnpm typecheck --filter @iwana/api',
+    'git grep -n "npm install" -- docs',
+    'npm view zod version',
     "cat >> docs/informes/INFORME-X-v1.0.md <<'EOF'\n| `git checkout -b` | prohibido |\nEOF",
     'git commit -F - <<EOF\nNo usar git reset --hard ni --no-verify.\nEOF\ngit status',
   ]) {
@@ -311,12 +324,20 @@ test('session-context: informa rama, cambios y plan más reciente sin bloquear n
   });
   try {
     writeFileSync(join(dir, 'pendiente.txt'), 'x');
+    mkdirSync(join(dir, '.claude'));
     const { code, stdout } = runHook('session-context.mjs', {}, dir);
     assert.equal(code, 0);
     assert.match(stdout, /último commit: \w+ base/);
     assert.match(stdout, /Árbol: 1 rutas con cambios sin commitear/);
     assert.match(stdout, /Plan más reciente: docs\/plans\/2026-10-09-nuevo\.md/);
     assert.doesNotMatch(stdout, /CI main/, 'sin upstream no consulta gh');
+    assert.match(stdout, /MCP postgres-dev: .*pnpm db:dev:readonly-role/);
+    assert.match(stdout, /MCP redis-dev: .*pnpm dev:redis-readonly-user/);
+    writeFileSync(join(dir, '.claude/mcp-postgres.local.env'), 'x');
+    assert.doesNotMatch(
+      runHook('session-context.mjs', {}, dir).stdout,
+      /falta la credencial.*db:dev:readonly-role/,
+    );
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

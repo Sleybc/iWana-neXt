@@ -14,11 +14,11 @@ import {
 import { buildClientConfigs, toClaude, toOpencode, validateServer } from './sync-mcp.mjs';
 import { toPointer } from './sync-skills.mjs';
 
-test('sync-mcp: package se lanza con pnpm dlx (cmd /c en Claude Code)', () => {
+test('sync-mcp: package se lanza con pnpm dlx (lanzador multiplataforma en Claude Code)', () => {
   const server = { clients: ['claude', 'opencode'], package: '@playwright/mcp@0.0.82' };
   assert.deepEqual(toClaude(server), {
-    command: 'cmd',
-    args: ['/c', 'pnpm', 'dlx', '@playwright/mcp@0.0.82'],
+    command: 'node',
+    args: ['scripts/mcp/pnpm-dlx.mjs', '@playwright/mcp@0.0.82'],
   });
   assert.deepEqual(toOpencode(server), {
     type: 'local',

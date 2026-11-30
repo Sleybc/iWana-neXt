@@ -23,7 +23,7 @@ Si dos artefactos chocan en multi-tenancy, seguridad, boundaries o stack, no sin
 - `docs/prompts/PROMPT-*.md` — **todos** los prompts del workspace (ejecucion por fase y operativos reutilizables), disponibles para cualquier asistente compatible. Es la unica carpeta de prompts; `.github/prompts/` fue suprimida el 2026-07-27.
 - `.agents/skills/` — catalogo activo de skills; `INDEX.md` y `MANIFEST.json` son la fuente de verdad del catalogo.
 
-**Gobernanza vs modo Orquestador:** la identidad AI-EM-ARCH en `AGENTS.md` es autoridad de gobernanza del workspace, no el modo de sesion por defecto. Por defecto la sesion es **ejecutor**. El modo Orquestador (define/delega, sin codigo productivo) se activa solo con `docs/prompts/PROMPT-OPERATIVO-ACTIVAR-AI-EM-ARCH-v1.0.md`. No crear catalogos paralelos de roles por cliente (p. ej. no duplicar en `.claude/skills/` ni poner la logica solo en `.cursor/rules/`).
+**Modo de sesión:** aplica la regla por superficie y por rol de `AGENTS.md` → «Gobernanza vs modo de sesion». No crear catalogos paralelos de roles por cliente (p. ej. no duplicar en `.claude/skills/` ni poner la logica solo en `.cursor/rules/`).
 
 ## Flujo activo
 

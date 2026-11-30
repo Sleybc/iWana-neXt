@@ -14,8 +14,8 @@
  * `timeout` (objeto { startup?, catalog?, execution? } en ms, enteros positivos) y
  * `oauth: false` (solo remoto con header propio, sin discovery OAuth).
  *
- * Claude Code en Windows nativo no resuelve `pnpm.cmd` sin shell: los `package`
- * se lanzan con `cmd /c`. El repo se opera en Windows; el resto de clientes usa argv.
+ * `.mcp.json` es único y se opera en Windows y Linux: los `package` de Claude Code
+ * pasan por `scripts/mcp/pnpm-dlx.mjs`, que resuelve la diferencia de plataforma.
  *
  * Uso: node scripts/sync-mcp.mjs [--check]
  */
@@ -66,7 +66,7 @@ export function validateServer(name, server) {
 
 export function toClaude(server) {
   if (server.package) {
-    return { command: 'cmd', args: ['/c', 'pnpm', 'dlx', server.package] };
+    return { command: 'node', args: ['scripts/mcp/pnpm-dlx.mjs', server.package] };
   }
   if (server.command) {
     const [command, ...args] = server.command.map(toClaudeEnv);

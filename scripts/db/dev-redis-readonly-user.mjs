@@ -19,10 +19,13 @@ import { dirname, join } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 
+import { applyDockerEnv } from '../mcp/docker-env.mjs';
 import { CliError, loadTenantToolingEnv } from './lib/tenant-tooling.mjs';
 
 const scriptDir = dirname(fileURLToPath(import.meta.url));
 const repoRoot = join(scriptDir, '../..');
+// Mismo Engine de Docker que `pnpm dev` y que los lanzadores MCP.
+applyDockerEnv(repoRoot);
 const credentialPath = join(repoRoot, '.claude', 'mcp-redis.local.env');
 
 const READONLY_USER = 'iwana_readonly';

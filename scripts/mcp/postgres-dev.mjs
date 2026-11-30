@@ -10,6 +10,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import process from 'node:process';
 
+import { dockerEnv } from './docker-env.mjs';
+
 const scriptDir = dirname(fileURLToPath(import.meta.url));
 const repoRoot = join(scriptDir, '../..');
 const credentialPath = join(repoRoot, '.claude', 'mcp-postgres.local.env');
@@ -70,7 +72,7 @@ function main() {
     ],
     {
       stdio: 'inherit',
-      env: { ...process.env, DATABASE_URI: uri },
+      env: { ...dockerEnv(repoRoot), DATABASE_URI: uri },
     },
   );
 

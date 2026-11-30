@@ -5,6 +5,7 @@
 **Aprobado por:** usuario titular del repositorio — 2026-10-09 (decisiones abiertas 2 y 4 de `INFORME-CLAUDE-CODE-AUTOMATIZACIONES-v1.0`)
 **Fecha:** 2026-10-09
 **Enmienda:** 2026-11-20 — Copilot retirado como asistente activo y bootstrap movido a `.agents/BOOTSTRAP.md` ([ADR-113](ADR-113-Retiro-de-GitHub-Copilot-como-Asistente-Activo.md)); el cuerpo se conserva como registro.
+**Enmienda:** 2026-11-30 — lanzador MCP multiplataforma; ver «Enmienda (2026-11-30)», al final. El cuerpo se conserva como registro.
 **Modo activo:** ejecutor
 **Autor:** Claude Code
 **Relacionado:** `scripts/sync-agents.mjs` (precedente: subagentes generados desde `.claude/agents/`) · [INFORME-CLAUDE-CODE-AUTOMATIZACIONES-v1.0](../informes/INFORME-CLAUDE-CODE-AUTOMATIZACIONES-v1.0.md)
@@ -60,3 +61,9 @@ No se copia el contenido: el catálogo sigue teniendo una sola copia. Los punter
 - `scripts/sync-agents.mjs`, `scripts/sync-skills.mjs`, `scripts/sync-mcp.mjs`, `scripts/lib/generated-surface.mjs`
 - `.agents/skills/INDEX.md`, `.agents/mcp/servers.json`
 - `AGENTS.md` → AI Workflow Activo · `CLAUDE.md` → Superficies compartidas
+
+## Enmienda (2026-11-30) — lanzador MCP multiplataforma
+
+**Estado:** aprobada — usuario titular del repositorio, 2026-11-30 ([informe de automatizaciones](../informes/INFORME-CLAUDE-CODE-AUTOMATIZACIONES-v1.0.md) §13).
+
+Precisa la última consecuencia: se sumó un puesto Linux y `cmd /c` dejaba sin arrancar `context7` y `playwright`. En vez de una variante de `.mcp.json` por plataforma, los `package` de Claude Code se lanzan con `node scripts/mcp/pnpm-dlx.mjs <paquete>`, que aplica `cmd /c` solo en Windows nativo. `.mcp.json` sigue siendo un único archivo generado; OpenCode no cambia.

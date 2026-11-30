@@ -33,6 +33,15 @@ const RULES = [
     `borra volúmenes de datos de desarrollo; ${BY_USER}`,
   ],
   [/\bmigration(:tenant)?:revert\b|\bdb:restore/, `revierte esquema o restaura datos; ${BY_USER}`],
+  [
+    /(^|[;&|(]\s*)(npm\s+(install|i|ci|add|remove|uninstall|update|run|test|exec|link)|yarn(\s+(install|add|remove|up|run|test|dlx))?)(\s|$)/m,
+    'el repo usa exclusivamente pnpm',
+  ],
+  [
+    // Turbo sin tope lanza todos los paquetes a la vez y satura el equipo.
+    /(^|[;&|(]\s*)(pnpm\s+(run\s+)?(lint|typecheck|build)|(pnpm\s+(exec\s+)?)?turbo\s+(run\s+)?\w+)\b(?![^\n;&|]*--(concurrency|filter))/m,
+    'tarea de todo el monorepo sin tope: añade --concurrency=1 o acota con --filter',
+  ],
 ];
 
 // El cuerpo de un heredoc es texto (un informe, un mensaje de commit), no comandos.

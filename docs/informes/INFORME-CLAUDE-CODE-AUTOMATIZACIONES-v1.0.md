@@ -1,9 +1,9 @@
 # INFORME — Automatizaciones de Claude Code
 
 **Modo activo:** ejecutor
-**Version:** 1.4
+**Version:** 1.5
 **Estado:** Vigente
-**Fecha:** 2026-10-08 (**v1.1: 2026-10-09 — cierre de las cinco decisiones abiertas**, ver §9; **v1.2: 2026-10-09 — segunda pasada: decisiones de guard-bash, Redis, tests de hooks y commit**, ver §10; **v1.3: 2026-10-09 — segunda ola implementada y diagnóstico de CI**, ver §11; **v1.4: 2026-10-31 — tercera pasada: CI de `main`, documentos versionados, pruebas ajustadas y checkpoint de commits**, ver §12)
+**Fecha:** 2026-10-08 (**v1.1: 2026-10-09 — cierre de las cinco decisiones abiertas**, ver §9; **v1.2: 2026-10-09 — segunda pasada: decisiones de guard-bash, Redis, tests de hooks y commit**, ver §10; **v1.3: 2026-10-09 — segunda ola implementada y diagnóstico de CI**, ver §11; **v1.4: 2026-10-31 — tercera pasada: CI de `main`, documentos versionados, pruebas ajustadas y checkpoint de commits**, ver §12; **v1.5: 2026-11-30 — cuarta pasada: MCP multiplataforma, reglas de `guard-bash`, aviso de MCP y revisor regulatorio**, ver §13)
 **Origen:** analisis `claude-code-setup` (`claude-automation-recommender`) del 2026-10-08; implementacion aprobada por el usuario con 15 recomendaciones.
 **Convencion documental:** {TIPO}-{MODULO}-{FASE}-v{VERSION}.md
 
@@ -40,10 +40,10 @@ Los cinco comparten `.claude/hooks/lib/hook-input.mjs` (lectura de stdin, normal
 | Servidor | Comando | Estado |
 | --- | --- | --- |
 | `postgres-dev` | `docker run -i --rm crystaldba/postgres-mcp --access-mode=restricted` | Declarado, **inactivo** hasta que exista el rol y la variable `IWANA_MCP_DATABASE_URI` (§6) |
-| `playwright` | `cmd /c pnpm dlx @playwright/mcp@0.0.82` | Declarado; requiere aprobacion del servidor en la primera sesion |
-| `context7` | `cmd /c pnpm dlx @upstash/context7-mcp@4.1.1` | Declarado; en la app de escritorio ya existia como conector |
+| `playwright` | `node scripts/mcp/pnpm-dlx.mjs @playwright/mcp@0.0.82` | Declarado; requiere aprobacion del servidor en la primera sesion |
+| `context7` | `node scripts/mcp/pnpm-dlx.mjs @upstash/context7-mcp@4.1.1` | Declarado; en la app de escritorio ya existia como conector |
 
-`DATABASE_URI` usa `${IWANA_MCP_DATABASE_URI:-}`: sin la variable, solo falla ese servidor y no la lectura de `.mcp.json`. El wrapper `cmd /c` es necesario en Windows nativo; en Linux o macOS el comando es `pnpm` directo. Versiones fijadas a publicaciones de mas de dos semanas.
+`DATABASE_URI` usa `${IWANA_MCP_DATABASE_URI:-}`: sin la variable, solo falla ese servidor y no la lectura de `.mcp.json`. El lanzador `scripts/mcp/pnpm-dlx.mjs` aplica `cmd /c` en Windows nativo y `pnpm` directo en Linux o macOS. Versiones fijadas a publicaciones de mas de dos semanas.
 
 ### 3.3 Skills (`.agents/skills/`)
 
@@ -308,3 +308,38 @@ CI de `main` falla desde el 2026-10-06 en tres commits seguidos. Dos causas inde
 | Árbol real | `session-context` en 1,1 s, con la línea `CI main: success · 6dbdda8a … · run 41249281896`; `guard-paths` niega un `Write` sobre este informe (exit 2); `post-push-ci` devuelve el recordatorio con el SHA de `HEAD` |
 | `sync:agents:check` · `sync:skills:check` · `sync:mcp:check` | 14 agentes · 52 skills · 4 + 6 servidores, todos OK |
 | `audit:adr-citations` · `audit:doc-locations` | `BLOQUEANTE: 0` en ambas |
+
+## 13. Actualizacion 2026-11-30 (v1.5) — Cuarta pasada de `claude-code-setup`
+
+**Origen:** análisis del 2026-11-30 en un puesto Linux; el usuario pidió implementar las recomendaciones. La tabla de §3.2 ya refleja el lanzador nuevo.
+
+| Pieza | Tipo | Ubicación | Qué cubre |
+| --- | --- | --- | --- |
+| Lanzador `pnpm-dlx` | Script + generador | `scripts/mcp/pnpm-dlx.mjs`, `scripts/sync-mcp.mjs` | `.mcp.json` fijaba `cmd /c` y `context7` y `playwright` no arrancaban en Linux (`Executable not found in $PATH: cmd`). El lanzador aplica `cmd /c` solo en Windows y rechaza todo argumento que no sea `pkg@x.y.z`. ADR-092 enmendado (sección «Enmienda (2026-11-30)»). |
+| `guard-bash` | Hook PreToolUse (ampliación) | `.claude/hooks/guard-bash.mjs` | Niega `npm`/`yarn` en posición de comando («solo `pnpm`» era texto) y `pnpm lint\|typecheck\|build` o `turbo` de todo el monorepo sin `--concurrency` ni `--filter`: el 2026-11-24 una corrida de gates saturó el equipo y la sesión no terminó. `pnpm test` ya trae `--concurrency=1`. |
+| Aviso de MCP | Hook SessionStart (ampliación) | `.claude/hooks/session-context.mjs` | Una línea por MCP de datos que no podrá conectar (contenedor dev ausente o credencial faltante) con el comando que lo arregla. Calla si todo está listo. |
+| Contexto de Docker | Scripts + hook | `scripts/mcp/docker-env.mjs`, `redis-dev.mjs`, `postgres-dev.mjs`, `session-context.mjs` | `pnpm dev` elige el Engine por el `DOCKER_CONTEXT` del `.env` y descarta el `DOCKER_HOST` del shell; los MCP de datos y los scripts de credenciales no lo hacían y podían mirar otro Engine. Los dos lanzadores, `db:dev:readonly-role`, `dev:redis-readonly-user` y el aviso heredan ese contexto como `scripts/dev.mjs`; del `.env` solo se lee esa clave. Linux trabaja con Docker Engine y Windows con Docker Desktop: el `.env` de cada puesto debe decir el suyo. `redis-dev` pasa de comando `docker` directo a lanzador. Pedido por el usuario el 2026-11-30. |
+| `regulatory-reviewer` | Subagente nuevo | `.claude/agents/regulatory-reviewer.md` + perfil `Perfil_IA_Revisor_Regulatorio_v1.md` (AI-REG-REV) | La regla «no inventar regulación» no tenía verificador. Alta según el protocolo §9 (v1.12) y el informe de roles §18. |
+
+### 13.1 Descartado a propósito
+
+- **Skill `iwana-dev-up`:** recomendada en el análisis y retirada por la política de admisión de INDEX. El aviso de `session-context` ya entrega los comandos, y §9.1, §10.3 e `INFORME-MCP-DEV-POSTGRES-REDIS-v1.0.md` documentan el procedimiento.
+- **Lista `permissions.allow` compartida:** la skill `/fewer-permission-prompts` la ejecuta el usuario; una IA no relaja sus propios permisos.
+- **Plugin `typescript-lsp` y MCP `next-devtools-mcp` (Next.js 16):** quedan como recomendación; instalar un plugin o sumar un servidor es decisión del usuario. Tampoco se sumó un MCP de Typesense: los dos encontrados son de terceros.
+
+### 13.2 Verificación de v1.5
+
+| Prueba | Resultado |
+| --- | --- |
+| Saludo MCP por el lanzador (Linux) | `context7` 4.1.1 y `playwright` responden `initialize` |
+| `scripts/claude-hooks.test.mjs` | 14 tests, 14 pass. Nuevos casos: 6 comandos que `guard-bash` niega y 7 que deja pasar; `session-context` avisa de ambos MCP sin credencial y calla el de Postgres con ella |
+| `scripts/mcp/pnpm-dlx.test.mjs` · `docker-env.test.mjs` | 3 + 2 tests, todos pass |
+| `pnpm test:tooling` | 325 tests, 325 pass, 0 fail, 0 skipped (gate del commit, 2026-11-30). La primera corrida dio 13 fallos de `apply-least-privilege.integration.test.mjs`: el `.env` del puesto Linux apuntaba a Docker Desktop; corregido a `DOCKER_CONTEXT=default` |
+| `sync:agents:check` · `sync:skills:check` · `sync:mcp:check` | 16 agentes · 43 skills · 4 + 6 servidores, todos OK |
+| `audit:adr-citations` · `audit:doc-locations` | `BLOQUEANTE: 0` · sin hallazgos |
+
+### 13.3 Lo que no se verificó
+
+- La rama Windows del lanzador solo tiene prueba unitaria.
+- `postgres-dev` y `redis-dev`: verificados el 2026-11-30 en el puesto Linux con `pnpm dev` arriba; ambos lanzadores responden `initialize`. Antes fallaban porque el `.env` traía `DOCKER_CONTEXT=desktop-linux` (ese puesto usa Docker Engine) y el shell un `DOCKER_HOST` rootless inexistente; el usuario corrigió ambos. Falta verlos conectados dentro de una sesión nueva de Claude Code.
+- Sin G6.5: nada de esta pasada está commiteado. La primera corrida de `regulatory-reviewer` y la revisión `docs-governance` están en el informe de roles §18.

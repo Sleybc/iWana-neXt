@@ -30,3 +30,27 @@ escalar; no sintetizar una solución por conveniencia. Usar exclusivamente `pnpm
 
 Las reglas de arquitectura, seguridad, pruebas, documentación, comandos y gates
 viven en `AGENTS.md`; este bootstrap no las duplica.
+
+## Despacho por modelo y esfuerzo
+
+En un chat principal nuevo de la pestaña Code de Claude Desktop, lee y aplica desde
+el primer turno el prompt siguiente. Un subagente o una sesión secundaria que
+recibe un encargo de la principal actúa con el rol asignado. En CLI e IDE,
+aplica el mismo prompt cuando el usuario pida orquestar o ejecutar una fase
+con su plan multiagente:
+`docs/prompts/PROMPT-OPERATIVO-ACTIVAR-AI-EM-ARCH-v1.0.md`. En cada
+delegación usa la matriz de despacho del §19 de
+`docs/informes/INFORME-ROLES-ECOSISTEMA-MULTIAGENTE-v1.0.md`.
+Ante «revisa esta función», lanza al rol competente con alcance de solo lectura.
+Ante «corrige este error», delega diagnóstico, arreglo y verificación según el bloque.
+Elige y lanza el rol con el modelo y esfuerzo que correspondan al bloque
+sin pedir al usuario que seleccione cada subagente. Respeta las dependencias,
+los gates y el alcance autorizado por la petición.
+
+En los siguientes turnos del mismo chat, conserva el modo activo según
+`AGENTS.md`, también después de una compactación o reanudación. Si el usuario
+confirma una prueba o una corrección propuesta, delega su ejecución antes de
+editar código o pruebas. En Desktop conserva una sesión principal por fase.
+Aplica «Sesión principal por fase» del §19 para elegir entre `Agent` y otra
+sesión, seguir su resultado y cerrar el bloque. Al resumir para continuar,
+incluye la fase, el modo activo y los encargos pendientes con sus destinos.

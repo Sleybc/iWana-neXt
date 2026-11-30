@@ -1,6 +1,6 @@
 ---
 name: requesting-code-review
-description: "Enruta el diff al revisor del repo: boundary-reviewer, contract-drift-reviewer, test-change-reviewer o sec-eng; el revisor genérico solo si ninguno aplica. Usar cuando se termina una tarea u ola o antes de integrar. No usar para procesar feedback recibido (→ receiving-code-review)."
+description: "Enruta el diff al revisor del repo: boundary-reviewer, contract-drift-reviewer, test-change-reviewer, regulatory-reviewer o sec-eng; el revisor genérico solo si ninguno aplica. Usar cuando se termina una tarea u ola o antes de integrar. No usar para procesar feedback recibido (→ receiving-code-review)."
 ---
 
 # Requesting Code Review
@@ -62,9 +62,10 @@ git show <base>:<path>     # a file the range deleted: its previous content
 | Un contrato de `packages/shared` o una proyección que lo expone | `contract-drift-reviewer` |
 | Specs existentes con fixture o expectativa cambiados | `test-change-reviewer` |
 | Auth, PII, aislamiento de tenant o entrada no confiable | `sec-eng` |
+| Plazos, tarifas, compensaciones o citas normativas (Billing, CRM/Portal, PQR, Reporting, HCM) | `regulatory-reviewer` |
 | Ninguna de las anteriores | `general-purpose` con la plantilla `code-reviewer.md` |
 
-Si el diff cumple varias filas, despacha todos los revisores que apliquen. Los cuatro del repo son de solo lectura y reportan hallazgos con `archivo:línea`.
+Si el diff cumple varias filas, despacha todos los revisores que apliquen. Los revisores del repo son de solo lectura y reportan hallazgos con `archivo:línea`.
 
 **3. Dispatch the reviewer:**
 

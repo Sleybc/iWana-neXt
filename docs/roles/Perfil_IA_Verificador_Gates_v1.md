@@ -2,12 +2,13 @@
 
 ## Verificador auxiliar — iWana neXt Platform
 
-**Versión:** 1.3
+**Versión:** 1.4
 **Estado:** Vigente — verificador auxiliar (aprobado por el usuario titular del repositorio, 2026-10-09; ver [informe vivo de roles](../informes/INFORME-ROLES-ECOSISTEMA-MULTIAGENTE-v1.0.md) §10)
-**Fecha:** 2026-10-09 (v1.1: 2026-10-31; v1.2: 2026-11-07; v1.3: 2026-11-09)
+**Fecha:** 2026-10-09 (v1.1: 2026-10-31; v1.2: 2026-11-07; v1.3: 2026-11-09; v1.4: 2026-11-30)
 **Cambio v1.0 → v1.1 (2026-10-31):** suite completa del paquete cuando el diff toca un `@Module`; G6.5 solo con la corrida de CI del commit (`gh run`); las pruebas ajustadas se derivan a AI-TEST-CHANGE-REV. Ver [informe vivo de roles](../informes/INFORME-ROLES-ECOSISTEMA-MULTIAGENTE-v1.0.md) §12.
 **Cambio v1.1 → v1.2 (2026-11-07):** carraca de conteos. Compara `Tests`, `Suites` y `Skipped` contra la línea base registrada al iniciar la ola; una baja sin justificar deja el gate de tests sin evidencia. Ver [informe vivo de roles](../informes/INFORME-ROLES-ECOSISTEMA-MULTIAGENTE-v1.0.md) §13.
 **Cambio v1.2 → v1.3 (2026-11-09):** G6.5: ejecuta el CI de GitHub Actions al publicar (ADR-107); la evidencia la reúne AI-GATE-VERIFIER y la consolida AI-EM-ARCH; AI-PLAT-OPS solo si el CI está roto. Orden de verificadores: AI-GATE-VERIFIER cierra, al final antes de G6. Ver [INFORME-ROLES-AUDITORIA-CRUCES-v1.0.md](../informes/INFORME-ROLES-AUDITORIA-CRUCES-v1.0.md) §10.3 (D7, D9).
+**Cambio v1.3 → v1.4 (2026-11-30):** el orden de verificadores previo a G6 incluye a AI-REG-REV (protocolo v1.12).
 **Clasificación:** Técnico — Confidencial
 **Identificador:** AI-GATE-VERIFIER
 **Categoría:** Verificador auxiliar (ver [Protocolo_Colaboracion_Multiagente_v1.md](Protocolo_Colaboracion_Multiagente_v1.md) §1 y §9) — **no es rol de la RACI ni destino de escalación**
@@ -52,6 +53,6 @@ Tabla `gate · estado · evidencia` y lista de gates abiertos. La tabla alimenta
 
 ## 7. Colaboración
 
-- **Lo invocan:** cualquier ejecutor antes de cerrar una ola; AI-EM-ARCH antes de G6.5 (merge readiness). Cierra el orden de verificadores antes de G6: tras AI-CONTRACT-REV y AI-TEST-CHANGE-REV (si el diff toca un contrato compartido o specs existentes) y AI-BOUNDARY-REV (si toca `apps/api`, `apps/worker` o `packages/database`).
+- **Lo invocan:** cualquier ejecutor antes de cerrar una ola; AI-EM-ARCH antes de G6.5 (merge readiness). Cierra el orden de verificadores antes de G6: tras AI-CONTRACT-REV, AI-TEST-CHANGE-REV y AI-REG-REV (si el diff toca un contrato compartido, specs existentes o valores normativos) y AI-BOUNDARY-REV (si toca `apps/api`, `apps/worker` o `packages/database`).
 - **Deriva a:** AI-PLAT-OPS (CI o infra de tests rota), AI-SEC-ENG (hallazgo de seguridad), agente padre (criterio de aceptación ausente).
 - **Reporta a:** el agente que lo invocó. No participa en la red de consulta §6.1.

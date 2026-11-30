@@ -26,25 +26,15 @@
       "package": "@playwright/mcp@0.0.82"
     },
     "postgres-dev": {
-      "description": "Base de desarrollo en solo lectura con iwana_readonly; el launcher mapea IWANA_MCP_DATABASE_URI al contenedor sin ponerla en argv.",
+      "description": "Base de desarrollo en solo lectura con iwana_readonly; el launcher mapea IWANA_MCP_DATABASE_URI al contenedor sin ponerla en argv y usa el Engine de Docker de `pnpm dev`.",
       "clients": ["claude", "opencode"],
       "command": ["node", "scripts/mcp/postgres-dev.mjs"],
       "timeout": { "startup": 120000 }
     },
     "redis-dev": {
-      "description": "Redis de desarrollo en solo lectura (colas BullMQ, claves bull:*) con el usuario ACL iwana_readonly; credencial generada por `pnpm dev:redis-readonly-user`. La imagen expone escrituras: el ACL del servidor es la barrera.",
+      "description": "Redis de desarrollo en solo lectura (colas BullMQ, claves bull:*) con el usuario ACL iwana_readonly; credencial generada por `pnpm dev:redis-readonly-user`. El launcher usa el Engine de Docker de `pnpm dev`. La imagen expone escrituras: el ACL del servidor es la barrera.",
       "clients": ["claude", "opencode"],
-      "command": [
-        "docker",
-        "run",
-        "-i",
-        "--rm",
-        "--network",
-        "container:iwana_redis_dev",
-        "--env-file",
-        ".claude/mcp-redis.local.env",
-        "mcp/redis@sha256:e886a7e9990a084a20d46adcea8e7c89d539271f1b453ffabdce4c3f96f27fa0"
-      ],
+      "command": ["node", "scripts/mcp/redis-dev.mjs"],
       "timeout": { "startup": 120000 }
     }
   }

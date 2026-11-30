@@ -1,8 +1,8 @@
 # INFORME — Auditoría y optimización del ecosistema multiagente (perfiles IA)
 
-**Versión:** 1.15
+**Versión:** 1.16
 **Estado:** Vigente
-**Fecha:** 2026-07-10 (v1.1: 2026-07-18; v1.2 — auditoría integral y correcciones aplicadas: 2026-07-18; **v1.3 — auditoría del perfil AI-EM-ARCH y emisión de v2.2: 2026-08-02**, ver §6; **v1.4 — auditoría del protocolo y emisión de v1.4: 2026-08-02**, ver §7; **v1.5 — decisiones del CTO que cierran ambos pendientes: 2026-08-02**, ver §8; **v1.6 — diferimiento del dominio productivo vía ADR-070 (superado): 2026-08-02**, ver §9; **v1.7 — alta de tres verificadores auxiliares: 2026-10-08**, ver §10; **v1.8 — sus perfiles y la categoría en el protocolo v1.6: 2026-10-09**, ver §10.3); **v1.9 — dos verificadores auxiliares más (AI-CONTRACT-REV, AI-E2E-TRIAGE): 2026-10-09**, ver §11; **v1.10 — un verificador auxiliar más (AI-TEST-CHANGE-REV) y ajuste de AI-GATE-VERIFIER: 2026-10-31**, ver §12; **v1.11 — carraca de conteos y criterio de simplicidad: 2026-11-07**, ver §13; **v1.12 — auditoría de cruces, Ola 1: 2026-11-09**, ver §14; **v1.13 — auditoría de cruces, Ola 2: 2026-11-09**, ver §15; **v1.14 — auditoría de cruces, Ola 4: 2026-11-09**, ver §16; **v1.15 — alta de AI-GITHUB-OPS, primer auxiliar operador: 2026-11-23**, ver §17
+**Fecha:** 2026-07-10 (v1.1: 2026-07-18; v1.2 — auditoría integral y correcciones aplicadas: 2026-07-18; **v1.3 — auditoría del perfil AI-EM-ARCH y emisión de v2.2: 2026-08-02**, ver §6; **v1.4 — auditoría del protocolo y emisión de v1.4: 2026-08-02**, ver §7; **v1.5 — decisiones del CTO que cierran ambos pendientes: 2026-08-02**, ver §8; **v1.6 — diferimiento del dominio productivo vía ADR-070 (superado): 2026-08-02**, ver §9; **v1.7 — alta de tres verificadores auxiliares: 2026-10-08**, ver §10; **v1.8 — sus perfiles y la categoría en el protocolo v1.6: 2026-10-09**, ver §10.3); **v1.9 — dos verificadores auxiliares más (AI-CONTRACT-REV, AI-E2E-TRIAGE): 2026-10-09**, ver §11; **v1.10 — un verificador auxiliar más (AI-TEST-CHANGE-REV) y ajuste de AI-GATE-VERIFIER: 2026-10-31**, ver §12; **v1.11 — carraca de conteos y criterio de simplicidad: 2026-11-07**, ver §13; **v1.12 — auditoría de cruces, Ola 1: 2026-11-09**, ver §14; **v1.13 — auditoría de cruces, Ola 2: 2026-11-09**, ver §15; **v1.14 — auditoría de cruces, Ola 4: 2026-11-09**, ver §16; **v1.15 — alta de AI-GITHUB-OPS, primer auxiliar operador: 2026-11-23**, ver §17; **v1.16 — alta de AI-REG-REV: 2026-11-30**, ver §18
 **Sin pendientes de gobernanza abiertos.** La decisión menor que abrió v1.7 se cerró en v1.8 (§10.3). El dominio productivo, último asunto que quedaba, se cerró por diferimiento formal con disparador de reactivación ([ADR-070](../adrs/ADR-070-Diferimiento-Dominio-Productivo.md) (superado)) — ver §9.
 **Alcance:** Auditoría de `Perfil_IA_EM_Architect_Unificado_v1`, `Perfil_IA_Sr_Dev_Fullstack_v1` y `Perfil_IA_Senior_UI_Systems_Designer_v1`; emisión de versiones v2 y del protocolo de colaboración compartido.
 **Documentos emitidos:**
@@ -455,3 +455,67 @@ Todos los bloques son literales de §10.5 y caben en el techo de 15 líneas. En 
 Alta en un solo acto según el protocolo §9 (v1.11): perfil, fila en *Verificadores auxiliares*, mención en §1, subagente en `.claude/agents/` con `pnpm sync:agents` y este registro. No entra en la RACI ni recibe escalaciones.
 
 **Revisión `docs-governance` de cierre (2026-11-23):** GO con observaciones — 3 menores corregidas en el mismo acto, antes de publicar: atribución de protection/rulesets en esta §17 (son del usuario/sesión ejecutora, no de AI-PLAT-OPS), columna «Verificador» → «Auxiliar» en el cuadro del protocolo (decisión de vocabulario de EM-ARCH) y riesgo del límite normativo (no técnico) de no-edición declarado en la spec §8. Sin hallazgos bloqueantes.
+
+## 18. Actualización 2026-11-30 — Alta de AI-REG-REV, revisor de trazabilidad regulatoria
+
+**Origen:** análisis `claude-code-setup` del 2026-11-30; el usuario titular del repositorio pidió implementar sus recomendaciones en la misma sesión ([informe de automatizaciones](INFORME-CLAUDE-CODE-AUTOMATIZACIONES-v1.0.md) §13).
+
+| Identificador | Subagente | Perfil | Motivo |
+| --- | --- | --- | --- |
+| AI-REG-REV | `regulatory-reviewer` (sonnet, solo lectura) | [Perfil_IA_Revisor_Regulatorio_v1.md](../roles/Perfil_IA_Revisor_Regulatorio_v1.md) | La regla «no inventar regulación» de `AGENTS.md` no tenía verificador. «ARCO ≤15 días» y «Jornada 42h» llegaron a dos perfiles sin fuente y solo las detectó la [auditoría de cruces](INFORME-ROLES-AUDITORIA-CRUCES-v1.0.md) §7. |
+
+**Alcance:** que cada valor o cita normativa de un diff tenga fuente (norma con artículo, o ADR/PRD aprobado) y sea coherente entre código, seeds, pruebas, textos y documentos. **No interpreta la ley ni consulta la web:** un valor sin fuente se reporta como «requiere decisión del responsable del proyecto».
+
+Alta en un solo acto según el protocolo §9 (v1.12): perfil, fila en *Verificadores auxiliares*, mención en §1, subagente en `.claude/agents/` con `pnpm sync:agents` y este registro. No entra en la RACI ni recibe escalaciones. Sin ADR: no mueve autoridad hacia o desde el CTO.
+
+**Primera corrida (2026-11-30):** sobre `7f0e31a2..8a4c8149` en `docs/` (PQR de MOD10): 17 valores revisados, ninguno sin fuente, 5 incoherencias y 5 fuentes incompletas; resultado entregado al usuario, sin corregir. La fricción que reportó se incorporó al subagente (archivos nuevos extensos, opinión legal sin acta, búsqueda en código, origen del número de línea). El perfil del verificador de gates pasa a v1.4 para incluirlo en el orden previo a G6.
+
+**Revisión `docs-governance` (2026-11-30):** 1 bloqueante y 7 menores, corregidos en el mismo acto: la consecuencia de ADR-092 se restauró y el cambio pasó a una sección de enmienda; orden de verificadores en `gate-verifier`, `boundary-reviewer` y el perfil de gates; descripción y conteo de `requesting-code-review`; precedente dejado solo en este informe.
+
+## 19. Despacho automático en Claude Code (2026-11-30)
+
+En los chats principales nuevos de Claude Desktop (Code), el bootstrap activa al orquestador desde el primer mensaje, también para revisiones y correcciones puntuales. En las sesiones secundarias se conserva el encargo recibido. Pendiente de verificar el primer despacho de un chat nuevo en Desktop. El padre clasifica cada bloque y lanza únicamente los roles que corresponden a la etapa y sus gates. El modelo y esfuerzo de base de cada subagente viven en su frontmatter en `.claude/agents/`. El padre puede cambiarlos por encargo. Las familias Opus, Sonnet y Haiku de la tabla corresponden a 5.5, y Fable a 5.2.
+
+| Responsable | Etapa o entrega | Modelo y esfuerzo inicial | Cuándo ajustar |
+| --- | --- | --- | --- |
+| AI-EM-ARCH (sesión principal) | PRD/HLD, plan, despacho y consolidación de fase | Opus high | Conserva el modelo elegido por el usuario. Para una cuestión transversal pendiente tras Opus high, delega un análisis acotado en el rol competente. |
+| `prod-ux` | Definición y UX | Sonnet medium | high si hay recorridos alternativos y criterios de aceptación en conflicto. |
+| `ds-owner` | Contrato de componentes y carril rápido | Sonnet medium | high si cambia una primitive compartida o sus estados accesibles. |
+| `sr-backend` | Factibilidad, API y backend | Sonnet medium | high para contratos aprobados con varios consumidores. Opus high para decidir transacciones, idempotencia o aislamiento. |
+| `fe-platform` | Factibilidad, pantallas e integración | Sonnet medium | high si el flujo combina permisos, estado de sesión y recuperación de errores. |
+| `data-eng` | Factibilidad de datos y migración | Opus high | xhigh para concurrencia o compatibilidad histórica que la evidencia disponible aún no explica. |
+| `plat-ops` | Infraestructura, CI y despliegue | Sonnet medium | Opus high si cambia el procedimiento de recuperación o hay riesgo de pérdida de datos. |
+| `sr-qa` | Estrategia, integración y regresión | Sonnet high | medium para un caso acotado. Opus high para diseñar una prueba que distinga dos causas plausibles. |
+| `sec-eng` | Revisión de seguridad y tenancy | Opus high | xhigh para resolver una duda de aislamiento entre API, worker y base de datos. |
+| `boundary-reviewer` | Revisión de límites y tenancy | Opus high | Sonnet medium para verificar un cambio de imports de alcance conocido. |
+| `contract-drift-reviewer` | Revisión de contratos | Sonnet high | Opus high si hay versiones coexistentes de un evento o consumidores con reglas incompatibles. |
+| `test-change-reviewer` | Revisión de pruebas modificadas | Sonnet high | Opus high si aceptar una expectativa puede ocultar una regresión de negocio. |
+| `regulatory-reviewer` | Trazabilidad normativa | Sonnet high | medium para una referencia única. Una fuente ausente se eleva al responsable del proyecto. |
+| `e2e-triage` | Diagnóstico de E2E rojos | Sonnet medium | high cuando la traza admite varias explicaciones. |
+| `gate-verifier` | Gates locales y evidencia de CI | Sonnet medium | high si hay divergencias de SHA, cobertura o conteos. |
+| `github-ops` | Seguimiento de PR, CI y release | Haiku medium | low para consultar un estado. Sonnet medium para clasificar un fallo operativo. |
+| `docs-governance` | Revisión documental al cierre | Haiku medium | Sonnet high si hay dos documentos vigentes con decisiones contradictorias. |
+
+En casos de concurrencia con hipótesis comprobables, usa Opus `xhigh` para el bloque. Si persiste una pregunta transversal tras la investigación de Opus, lanza una nueva instancia del rol competente con Fable `high`, la evidencia recogida y un criterio de salida. Usa Fable `xhigh` si la investigación requiere seguir varias hipótesis durante una ejecución larga. Reserva `max` para petición expresa.
+
+Al delegar con la herramienta Agent, selecciona el rol por `subagent_type`. Para la base, usa los valores de su definición. Para ajustar el esfuerzo pasa `effort`; para cambiar de familia pasa el alias `model` (`opus`, `sonnet`, `haiku` o `fable`) y el esfuerzo elegido. Una instancia reanudada conserva su selección. Ante una subida de nivel, entrega a la nueva instancia el hallazgo y los archivos relevantes. En el plan existente registra la selección prevista junto al rol y la razón de cada excepción. Conserva los siete elementos del encargo, el aprobador independiente y los permisos del perfil.
+
+La prueba del 2026-11-30 mostró que, tras dos despachos de investigación, el padre creó la prueba y editó la corrección en turnos de confirmación. Su esfuerzo fue `medium` en los tres turnos. Se explicitó la continuidad del modo en la gobernanza, en el prompt de activación y en el bootstrap de Claude Code. Pendiente de comprobar en Desktop con dos turnos consecutivos: tras aprobar la corrección, el transcript del padre debe mostrar el despacho y el del subagente la edición.
+
+El ajuste de esfuerzo por invocación requiere Claude Code 2.1.292 o posterior. El proveedor resuelve el alias en las excepciones. Si el cliente limita o sustituye una selección, informa lo observable. La vista `/tasks` muestra modelo y esfuerzo del subagente. [Configuración oficial de subagentes](https://code.claude.com/docs/en/sub-agents)
+
+### Sesión principal por fase
+
+Al activar una fase en Desktop, identifica su sesión principal por módulo, fase y ruta del plan vigente cuando exista. Reutiliza la principal al continuar la fase. Si la petición llega a otro chat y la principal es accesible, remítele el encargo. Al reanudar, consulta los encargos pendientes antes de lanzar otro. La principal conserva las decisiones, dependencias, gates y cierre.
+
+| Situación | Acción del orquestador |
+| --- | --- |
+| Pregunta de gobierno, decisión o consolidación | Resuelve en la principal. |
+| Implementación, revisión o prueba acotada cuyo resultado alimenta el siguiente paso | Lanza el rol con `Agent` según la matriz. Puede haber varios subagentes en paralelo. |
+| Trabajo autorizado con objetivo y entrega propios que puede avanzar por separado y necesita seguimiento posterior | Reutiliza una sesión secundaria del mismo encargo o inicia una. Comprueba que las escrituras no se solapen y que el destino disponga de los archivos, servicios y permisos necesarios. |
+
+Para una secundaria, envía el encargo del bloque con fase y principal de retorno, rol, selección de modelo y esfuerzo prevista, alcance y evidencia esperada. La secundaria ejecuta ese bloque. En el plan existente o el resumen de la principal deja el enlace o ID observable y el estado. Al recibir el resultado, coteja la evidencia con el criterio de aceptación y consolida en la principal. Una tarea sugerida queda pendiente hasta que Desktop confirme su inicio.
+
+En una sesión local o SSH, usa la tarjeta de tarea sugerida cuando corresponda. El usuario inicia la nueva sesión con **Start**. Mientras tanto, sigue los bloques disponibles. Si la superficie carece de tarjeta y el trabajo cabe en un subagente, usa `Agent`. En un **Project** ya autorizado para trabajo en la nube, el coordinador puede iniciar y seguir un hilo directamente. Mantén en el entorno local los encargos que dependan de cambios sin publicar, PostgreSQL o Redis de desarrollo. [Sesiones de Desktop](https://code.claude.com/docs/en/desktop#start-a-task-that-claude-suggests) · [Projects](https://code.claude.com/docs/en/claude-projects)
+
+Ejemplo MOD11: delega la regresión del cierre retrasado a un subagente. Si también se autorizó investigar OTs históricas afectadas, esa investigación puede tener una sesión local propia y devolver sus resultados a la principal.

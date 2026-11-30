@@ -48,7 +48,7 @@ Emitir solo 1 y 2 deja el despacho sin resolver y obliga a la sesion siguiente a
 
 ## Desactivacion
 
-Este modo dura solo mientras el prompt este activo en la sesion. Una **nueva sesion sin este prompt** vuelve al modo de sesion por defecto de `AGENTS.md`: **ejecutor** subordinado a la gobernanza AI-EM-ARCH (puede implementar codigo respetando gates).
+Mantén el modo Orquestador al pasar de investigación a pruebas, implementación y cierre, también al reanudar el mismo chat. Ante «sí, escríbela» o «sí, corrígelo», despacha el bloque autorizado al rol correspondiente y verifica su entrega. Sal de este modo cuando el usuario lo pida expresamente. Al abrir otro chat, aplica el modo inicial que establece `AGENTS.md` para su superficie y rol.
 
 ## Anti-patrones
 
