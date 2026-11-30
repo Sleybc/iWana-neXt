@@ -47,6 +47,7 @@ RF-ASS-08 pide «fechas de recepción, respuesta, recurso y cierre». Fuente: Re
 - J-5: si la prórroga por pruebas (2.1.24.3) puede darse más de una vez.
 - J-6: si un recurso presentado después de los 10 días hábiles se rechaza o se tramita.
 - J-7: qué obligaciones tiene el ISP después de remitir el expediente a la SIC.
+- J-8: si el consecutivo del CUN vuelve a 1 el primer día o el primer día hábil del año (Circular SIC 3.1.1 frente a su anexo, Tabla 7).
 
 | Orden | # | Qué dice la fuente | Estado actual del código | Opción recomendada |
 | --- | --- | --- | --- | --- |
@@ -82,7 +83,7 @@ RF-ASS-08 pide «fechas de recepción, respuesta, recurso y cierre». Fuente: Re
 2. **Consecutivo sin huecos:** tabla de contadores por `(tenant_id, año)` incrementada con `INSERT … ON CONFLICT DO UPDATE … RETURNING` en la transacción que crea la PQR. Revertir la creación revierte el contador, y el bloqueo de fila serializa las creaciones simultáneas. Ni `SEQUENCE` de Postgres (deja huecos al revertir: parecerían CUN anulados sin reporte) ni el conteo de filas de `generateTicketNumber` (repite bajo concurrencia).
 3. **Año en America/Bogota.**
 4. **IO configurable por empresa (CTO 2026-11-29):** cada empresa carga su propio IO; nada lo fija en código, seeds ni variables de entorno. Lo carga el administrador de la empresa en su configuración del portal, con validación `^\d{4}$` y registro de quién lo cambió y cuándo. Cambiar el IO solo afecta a los CUN nuevos: los emitidos no se recalculan.
-5. **Sin IO configurado:** la PQR se crea igual (2.1.24.2 prohíbe condicionar la presentación), queda «CUN pendiente» con aviso al administrador y se asigna al configurar el IO, con el AA del año de radicación y el consecutivo de ese año. **Decidido por el CTO el 2026-11-29:** CUN pendiente, no bloquear.
+5. **Sin IO configurado:** la PQR se crea igual (2.1.24.2 prohíbe condicionar la presentación), queda «CUN pendiente» con aviso al administrador y se asigna al configurar el IO, con el AA del año de radicación y el consecutivo de ese año. **Decidido por el CTO el 2026-11-29:** CUN pendiente, no bloquear. **Precisado por el CTO el 2026-11-30** ([plan](../plans/2026-11-30-mod10-pqr-cun-y-fecha-presentacion.md) G0-4 y G0-5): el año y el consecutivo se reservan al crear la PQR aunque falte el IO, y al configurarlo solo se compone el CUN; las PQR anteriores a la migración reciben CUN por orden de creación. La corrección de la fecha de presentación (§3.2.2) la hace `UserRole.ADMIN`.
 6. **Inmutable:** cancelar el ticket conserva el CUN; no hay ruta de borrado ni de reasignación.
 7. **Visible** en la bandeja y el detalle, para dictarlo por teléfono. El envío de la constancia por correo depende de D-1 (envío desde el sistema).
 8. **Migración tenant reversible:** columna, índice y tabla de contadores.
@@ -122,7 +123,19 @@ RF-ASS-08 pide «fechas de recepción, respuesta, recurso y cierre». Fuente: Re
 
 **Fuera de este encargo:** guardar el canal de presentación (teléfono, oficina o web, que `TicketSource` no distingue; tiene obligaciones propias como la grabación telefónica y el CUN por correo en la web) y la fecha automática por canal (opción C).
 
-**Antes del G0:** leer en texto literal el anexo técnico de la SIC (fecha y hora de radicación); J-1 sigue con el abogado.
+**Anexo técnico de la SIC, leído en texto literal el 2026-11-30** ([compilación MinTIC](https://normograma.mintic.gov.co/mintic/compilacion/docs/circular_superindustria_0005_2022.htm), el anexo va en la misma página):
+
+| Regla | Anexo |
+| --- | --- |
+| El registro de CUN asignados contiene «fecha y hora de radicación de la PQR»; se conserva mínimo 3 años y queda a disposición de la SIC, sin reporte periódico | 3.2 |
+| La fecha de asignación del CUN «nace en el momento que nace la PQR» y corresponde a «la fecha de radicación de la PQR» | 6.2.1.2 y 6.2.2.2 |
+| El CUN se entrega al presentar la PQR, o a más tardar el día siguiente si llegó por la web o una red social | 4.1.2.1 |
+| La constancia al usuario lleva fecha y hora, el CUN y los datos del solicitante; la de la Circular (1.3.1), además, la fecha límite de respuesta | 3.3 |
+| La hora de asignación se sincroniza con la hora legal y queda en el log de auditoría | 4.1.2.3 y 4.1.1.4 |
+
+**No aparece:** reglas por canal (teléfono, oficina, correo) ni por horario, fin de semana o festivo, ni diferencia entre la hora de presentación y la de registro. Nada contradice el diseño de abajo: G0-2 cerrado. Dos hallazgos van a otros encargos: la constancia con CUN y fecha límite (D-1, opción C) y la lista de tipologías exentas, que remite a la Circular Única (no leída). **J-8 para el abogado:** el consecutivo vuelve a 1 «el primer día de cada año» según la Circular (3.1.1) y «el primer día hábil» según el anexo (Tabla 7); el plan usa el 1 de enero en Bogotá.
+
+**Antes del G0:** J-1 sigue con el abogado.
 
 ### 3.3 D-1 — Comunicación de la respuesta (opción B y luego C, registradas por el CTO el 2026-11-29, pendientes del G0 de su encargo)
 
