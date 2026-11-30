@@ -57,6 +57,10 @@
  * orden importada es texto fijo y notes es nulo, y ambos ya los cubre WfmTitularErasureParticipant.
  * work_orders.import_batch_id y ticket_work_order_links.import_batch_id (222) son uuid: quedan
  * fuera del predicado textual, como el resto de columnas import_batch_id, y no se declaran.
+ * support_tickets.pqr_cun es el CUN de la PQR (migración 223, spec MOD10 2026-11-29 §3.1): 16 dígitos
+ * (operador, año, consecutivo), sin datos del titular, inmutable y conservado 3 años a disposición de
+ * la SIC; CODIGO. pqr_cun_year (smallint), pqr_cun_seq (bigint), pqr_cun_counters y pqr_received_at
+ * (224, timestamptz) no son texto y no entran.
  */
 export type TextErasureManifestKind = 'CUBIERTA' | 'EXCLUIDA' | 'PENDIENTE-MOD14';
 
@@ -3580,6 +3584,12 @@ export const TEXT_ERASURE_MANIFEST: readonly TextErasureManifestEntry[] = [
     d: 'apps/api/src/modules/assurance/privacy/assurance-titular-erasure.participant.ts (R-3 B3)',
   },
   { t: 'support_tickets', c: 'field_decision', k: 'EXCLUIDA', d: 'ENUM: dominio cerrado' },
+  {
+    t: 'support_tickets',
+    c: 'pqr_cun',
+    k: 'EXCLUIDA',
+    d: 'CODIGO: referencia, código o dominio del sistema',
+  },
   { t: 'support_tickets', c: 'priority', k: 'EXCLUIDA', d: 'ENUM: dominio cerrado' },
   { t: 'support_tickets', c: 'queue_name', k: 'EXCLUIDA', d: 'ENUM: dominio cerrado' },
   {

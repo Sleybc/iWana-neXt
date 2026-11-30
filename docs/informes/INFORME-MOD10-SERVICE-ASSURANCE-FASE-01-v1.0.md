@@ -209,3 +209,22 @@ Typecheck de api (`tsconfig.typecheck.json`), portal y db, y eslint `--max-warni
 - **D-7.** El recálculo por sábado parte de la fecha de presentación. Cuando exista la prórroga por pruebas, debe respetarla.
 - **Fuera de esta ola.** `generateTicketNumber` choca bajo concurrencia: reintenta dentro de una transacción abortada. Es anterior a esta ola y necesita su propio encargo. La PQR reabierta no se recalcula por sábado.
 
+### Corrección del rojo de CI tras publicar el CUN (2026-11-30)
+
+El tren `7b560f72..b49e4abe` dejó `main` en rojo (run CI `46530503591`): `ddb2ef04` añadió `support_tickets.pqr_cun` sin declararla en el manifiesto de borrado de texto libre, y el campo «Código de operador (CUN)» del formulario de configuración sin actualizar dos specs E2E del portal. El plan no listaba ninguna de las dos superficies.
+
+| Job en rojo | Causa | Corrección |
+| --- | --- | --- |
+| Integration (2 pruebas de `text-erasure-coverage`) | 828 columnas de texto contra 827 del manifiesto | `pqr_cun` entra como EXCLUIDA / CODIGO, igual que `ticket_number` y `pqr_number`; `EXPECTED_MANIFEST_SIZE` 828 |
+| E2E portal y E2E operativo R4.1 (1 prueba de `portal-settings-empresa`) | El mock de `/tenants/me/settings` no traía `pqrOperatorCode`; el formulario lo tomaba como ya configurado y no validaba | El mock devuelve `pqrOperatorCode: null`, que es el contrato real |
+| E2E portal y R4.1 (6 capturas de `portal-settings-organization-ui`) | El formulario creció con el bloque de PQR | Mismo ajuste del mock y las seis referencias `-chromium-linux` regeneradas |
+
+Evidencia local: el spec de cobertura, `Tests: 6 passed, 6 total` contra una base temporal; `portal-settings-empresa`, `7 passed`; `portal-settings-organization-ui`, `10 passed` dos veces (regenerando y comparando). Triaje de `e2e-triage` (0 inestables, 0 de entorno) y revisión de `test-change-reviewer`: los tres ajustes, justificados.
+
+Queda pendiente:
+
+- Las seis referencias `-chromium-win32` siguen con el formulario anterior; se regeneran en el puesto Windows.
+- `OperationalSettingsForm` trata un `pqrOperatorCode` ausente como ya configurado (`!== null`). La API nunca lo omite, pero otros cuatro specs E2E sirven esa pantalla con el mock incompleto.
+- Ningún E2E guarda el código de operador, y las capturas solo cubren el estado sin código.
+- G6.5 de esta corrección: se registra con la corrida de su commit.
+

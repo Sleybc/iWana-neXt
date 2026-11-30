@@ -173,6 +173,7 @@ async function setupSettingsMocks(page: Page, role: 'ADMIN' | 'NOC' = 'ADMIN') {
     currency: 'COP',
     language: 'es-CO',
     country: 'CO',
+    pqrOperatorCode: null,
     features: {
       billing: false,
       mfa_required_all: false,
