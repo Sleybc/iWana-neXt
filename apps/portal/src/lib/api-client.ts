@@ -1,6 +1,8 @@
 // apps/portal/src/lib/api-client.ts
 
 import {
+  PORTAL_SEARCH_PATH,
+  PortalSearchResponseSchema,
   TicketListSearchSchema,
   UpdateOperatorContractProfileSchema,
   type ContractDocumentGeneration,
@@ -9,6 +11,8 @@ import {
   type ContractSignatureResponse,
   type OperatorContractProfile,
   type OperatorContractRequiredField,
+  type PortalSearchGroupType,
+  type PortalSearchResult,
   type SignedContractDocument,
   type UpdateOperatorContractProfileInput,
 } from '@iwana/shared';
@@ -5094,23 +5098,9 @@ export interface InternalUser {
   isPrincipalAdmin?: boolean | undefined;
 }
 
-/** Listados remotos de la búsqueda global (capa 0). El grupo «Ir a» es local y no pasa por aquí. */
-export type GlobalSearchRemoteType = 'subscribers' | 'expedientes';
-
-/** Resultado de un listado: datos o fallo. Un 403 no produce entrada (el grupo no existe). */
-export type GlobalSearchRemote<TRecord> =
-  | { status: 'ok'; data: TRecord[]; total: number }
-  | { status: 'error' };
-
-export interface GlobalSearchRemoteResponse {
-  query: string;
-  subscribers?: GlobalSearchRemote<SubscriberListItem>;
-  expedientes?: GlobalSearchRemote<ExpedienteRecord>;
-}
-
 export interface GlobalSearchOptions {
-  /** Listados que el rol puede abrir; no se consulta ningún otro. */
-  groups: ReadonlyArray<GlobalSearchRemoteType>;
+  /** Reintento de un grupo: acota la búsqueda a esos tipos (ADR-119 §2.1). Sin él se piden todos los que el rol lee. */
+  groups?: ReadonlyArray<PortalSearchGroupType>;
   signal?: AbortSignal;
 }
 
@@ -5822,71 +5812,44 @@ function withGlobalSearchTimeout(signal?: AbortSignal): AbortSignal {
 }
 
 /**
- * Un 403 omite el grupo (no hay permiso: ni vacío ni error); un fallo de red, 5xx o tiempo lo marca
- * como error; la cancelación del usuario y el 401 se propagan (sesión y texto obsoleto no se pintan).
+ * Búsqueda global del portal (ADR-119): un solo `POST` por consulta, con el término en el cuerpo y
+ * nunca en la URL. La respuesta se valida con el contrato v2 de `@iwana/shared`: un campo fuera de
+ * contrato (p. ej. un correo) la rechaza entera. El 401 y el 403 llegan como `ApiError`; el 429 con
+ * `code: 'PORTAL_SEARCH_RATE_LIMITED'` trae en `details` la ventana y la espera.
  */
-async function searchGroup<TRecord>(
-  load: () => Promise<{ data: TRecord[]; total: number }>,
-  userSignal: AbortSignal | undefined,
-): Promise<GlobalSearchRemote<TRecord> | undefined> {
-  try {
-    const { data, total } = await load();
-    return { status: 'ok', data, total };
-  } catch (error) {
-    if (userSignal?.aborted || (error instanceof ApiError && error.status === 401)) {
-      throw error;
-    }
-
-    if (error instanceof ApiError && error.status === 403) {
-      return undefined;
-    }
-
-    return { status: 'error' };
-  }
-}
-
 export const globalSearchApi = {
   search: async (
     query: string,
     limit: number,
-    options: GlobalSearchOptions,
+    options: GlobalSearchOptions = {},
     tenantSlug?: string,
-  ): Promise<GlobalSearchRemoteResponse> => {
-    const normalizedQuery = query.trim();
-    const signal = withGlobalSearchTimeout(options.signal);
-    const requested = new Set(options.groups);
-
-    const [subscribers, expedientes] = await Promise.all([
-      requested.has('subscribers')
-        ? searchGroup(async () => {
-            const response = await subscribersApi.list(
-              { search: normalizedQuery, page: 1, limit },
-              tenantSlug,
-              { signal },
-            );
-            return { data: response.data, total: response.total };
-          }, options.signal)
-        : undefined,
-      requested.has('expedientes')
-        ? searchGroup(() => {
-            const searchParams = new URLSearchParams();
-            searchParams.set('search', normalizedQuery);
-            searchParams.set('page', '1');
-            searchParams.set('limit', String(limit));
-            return request<{ data: ExpedienteRecord[]; total: number }>(
-              `/crm/expedientes?${searchParams.toString()}`,
-              { signal, returnFullResponse: true },
-              tenantSlug,
-            );
-          }, options.signal)
-        : undefined,
-    ]);
-
-    return {
-      query: normalizedQuery,
-      ...(subscribers ? { subscribers } : {}),
-      ...(expedientes ? { expedientes } : {}),
+  ): Promise<PortalSearchResult> => {
+    const body = {
+      q: query.trim(),
+      limit,
+      ...(options.groups ? { groups: [...options.groups] } : {}),
     };
+    const response = await request<unknown>(
+      `/${PORTAL_SEARCH_PATH}`,
+      {
+        method: 'POST',
+        body: JSON.stringify(body),
+        signal: withGlobalSearchTimeout(options.signal),
+        returnFullResponse: true,
+      },
+      tenantSlug,
+    );
+    const parsed = PortalSearchResponseSchema.safeParse(response);
+
+    if (!parsed.success) {
+      throw new ApiError(
+        502,
+        'PORTAL_SEARCH_INVALID_RESPONSE',
+        'La respuesta de la búsqueda no cumple el contrato.',
+      );
+    }
+
+    return parsed.data.data;
   },
 };
 

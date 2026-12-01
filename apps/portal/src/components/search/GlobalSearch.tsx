@@ -22,7 +22,7 @@ import {
   type GlobalSearchItem,
   type GlobalSearchSnapshot,
 } from './search-model';
-import { buildSearchView } from './search-view';
+import { buildSearchView, rateLimitMessage } from './search-view';
 
 export type GlobalSearchProps = {
   /** `popover` bajo el campo (escritorio) o `sheet` dentro de `ShellSearchSheet` (móvil). */
@@ -36,6 +36,10 @@ export type GlobalSearchProps = {
 function describeSnapshot(snapshot: GlobalSearchSnapshot): string {
   if (snapshot.sessionExpired) {
     return '';
+  }
+
+  if (snapshot.rateLimit) {
+    return rateLimitMessage(snapshot.rateLimit);
   }
 
   if (snapshot.allFailed) {
@@ -74,6 +78,8 @@ export function GlobalSearch({
   const previousRouteKey = useRef(routeKey);
   const onNavigateRef = useRef(onNavigate);
   onNavigateRef.current = onNavigate;
+  // Texto con el que se pulsó Enter antes de la respuesta: abre la coincidencia exacta de ese texto (DEC-1).
+  const enterPendingRef = useRef<string | null>(null);
 
   const view = buildSearchView({
     text: search.text,
@@ -82,10 +88,15 @@ export function GlobalSearch({
     links: navLinks,
   });
   // Con texto nuevo y sin respuesta las opciones siguen a la vista pero ninguna actúa (spec §6).
+  // Lo mismo pasa con los resultados de un texto anterior que el límite de uso conserva.
   const isPending = search.searchable && !search.settled;
-  const options = isPending ? [] : view.options;
+  const options = isPending
+    ? []
+    : view.options.filter((option) => option.kind !== 'item' || !option.stale);
   const activeIndex = activeKey ? options.findIndex((option) => option.key === activeKey) : -1;
   const activeOption = activeIndex >= 0 ? (options[activeIndex] ?? null) : null;
+  // El id del DOM sale de la lista completa: las opciones inertes también tienen id.
+  const activeDomIndex = activeOption ? view.options.indexOf(activeOption) : -1;
 
   useEffect(() => {
     onOpenChange?.(isOpen);
@@ -139,18 +150,18 @@ export function GlobalSearch({
     onNavigateRef.current?.();
   }, [routeKey]);
 
-  // Una captura nueva reemplaza la lista: ninguna opción queda activa (spec §6).
+  // Una captura nueva reemplaza la lista: solo la «Mejor coincidencia» queda activa (spec §6).
   useEffect(() => {
-    setActiveKey(null);
+    setActiveKey(search.snapshot?.exact?.id ?? null);
   }, [search.snapshot]);
 
   useEffect(() => {
-    if (activeIndex >= 0) {
+    if (activeDomIndex >= 0) {
       document
-        .getElementById(optionDomId(baseId, activeIndex))
+        .getElementById(optionDomId(baseId, activeDomIndex))
         ?.scrollIntoView?.({ block: 'nearest' });
     }
-  }, [activeIndex, baseId]);
+  }, [activeDomIndex, baseId]);
 
   // La región en vivo se actualiza al asentarse la consulta, no por tecla.
   useEffect(() => {
@@ -181,6 +192,22 @@ export function GlobalSearch({
       router.push(item.route);
     });
   };
+
+  const openItemRef = useRef(openItem);
+  openItemRef.current = openItem;
+
+  // Enter pulsado antes de la respuesta: abre solo si llega una coincidencia exacta para ese mismo texto.
+  useEffect(() => {
+    const pendingText = enterPendingRef.current;
+    if (pendingText === null || !search.settled || !search.snapshot) {
+      return;
+    }
+
+    enterPendingRef.current = null;
+    if (search.snapshot.query === pendingText && search.snapshot.exact) {
+      openItemRef.current(search.snapshot.exact, false);
+    }
+  }, [search.settled, search.snapshot]);
 
   const moveActive = (direction: 1 | -1) => {
     if (options.length === 0) {
@@ -224,6 +251,7 @@ export function GlobalSearch({
         event.preventDefault();
         // Enter solo abre lo que se ve para el texto actual: antes pide la búsqueda (spec §8, DEC-1).
         if (isPending) {
+          enterPendingRef.current = search.text;
           search.flush();
         } else if (!activeOption) {
           if (options.length > 0) {
@@ -277,7 +305,7 @@ export function GlobalSearch({
         aria-controls={isOpen ? `${baseId}-listbox` : undefined}
         aria-autocomplete="list"
         aria-activedescendant={
-          activeIndex >= 0 && isOpen ? optionDomId(baseId, activeIndex) : undefined
+          activeDomIndex >= 0 && isOpen ? optionDomId(baseId, activeDomIndex) : undefined
         }
         aria-describedby={isOpen && !isSheet ? `${baseId}-help` : undefined}
         placeholder="Buscar en el portal"
@@ -292,6 +320,7 @@ export function GlobalSearch({
         onChange={(event) => {
           setQuery(sanitizeSearchInput(event.target.value));
           setActiveKey(null);
+          enterPendingRef.current = null;
           setPopoverOpen(true);
         }}
         onKeyDown={handleKeyDown}

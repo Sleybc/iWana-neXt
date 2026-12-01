@@ -36,6 +36,7 @@ import {
 } from '@/lib/api-client';
 import { EMPTY_LIST_META } from '@/lib/list-meta';
 import { InventoryClient } from './InventoryClient';
+import { buildAssetDetail } from './serialized-asset-detail.fixture';
 import { INVENTORY_NAV_GROUPS } from './inventory-nav';
 import {
   CUSTOMER_SITE_TRANSFER_BLOCKED_MESSAGE,
@@ -1166,6 +1167,37 @@ describe('InventoryClient', () => {
     });
 
     expect(screen.getByRole('button', { name: 'Salidas' })).toBeInTheDocument();
+  });
+
+  it('Búsqueda CA-26: el enlace `/dashboard/inventory?abrir={id}` abre la ficha del equipo y deja la URL limpia', async () => {
+    searchParamsMock = new URLSearchParams('abrir=asset-001');
+    inventoryApiMock.getAsset.mockReset();
+    inventoryApiMock.getAsset.mockResolvedValue(buildAssetDetail());
+
+    render(<InventoryClient />);
+
+    const drawer = await screen.findByTestId('serialized-asset-detail-drawer');
+    expect(await within(drawer).findByTestId('asset-detail-section-header')).toBeInTheDocument();
+    expect(inventoryApiMock.getAsset).toHaveBeenCalledTimes(1);
+    expect(inventoryApiMock.getAsset).toHaveBeenCalledWith(
+      'asset-001',
+      expect.objectContaining({ lifecyclePage: 1 }),
+    );
+    expect(replaceMock).toHaveBeenCalledWith('/dashboard/inventory', { scroll: false });
+  });
+
+  it('Búsqueda CA-26: si el equipo ya no existe (404) avisa sin abrir una ficha rota y deja la URL limpia', async () => {
+    searchParamsMock = new URLSearchParams('abrir=asset-gone');
+    inventoryApiMock.getAsset.mockReset();
+    inventoryApiMock.getAsset.mockRejectedValue(new ApiError(404, 'NOT_FOUND', 'No existe'));
+
+    render(<InventoryClient />);
+
+    expect(await screen.findByText('No fue posible abrir el activo')).toBeInTheDocument();
+    expect(screen.getByText('El recurso solicitado ya no está disponible.')).toBeInTheDocument();
+    expect(screen.queryByTestId('serialized-asset-detail-drawer')).not.toBeInTheDocument();
+    expect(inventoryApiMock.getAsset).toHaveBeenCalledTimes(1);
+    expect(replaceMock).toHaveBeenCalledWith('/dashboard/inventory', { scroll: false });
   });
 
   it('abre bodegas cuando tab=locations viene en la URL', async () => {

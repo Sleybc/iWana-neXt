@@ -84,9 +84,9 @@ Aprobado por AI-SEC-ENG (P-1 a P-4, §12). El primer dato de la columna secundar
 | Ticket | Número o CUN (el que coincidió) | Categoría · estado · fecha de radicación. Sin asunto ni titular | `/dashboard/assurance/tickets/{id}` (existe) | 1 |
 | Contrato | Número o alias | Estado · plan · municipio. Se puede buscar por dirección de instalación, pero no se muestra | `/dashboard/crm/subscribers/{subscriberId}/services/{contractId}` (existe) | 1 |
 | Factura | Número | Estado · período · vencimiento. Sin valor | Sin detalle por id (DEC-2) | 1 |
-| Orden de trabajo | Número | Tipo · estado · fecha programada · municipio. Sin dirección ni técnico | Sin detalle por id (DEC-2) | 1 |
-| Equipo | Serial o MAC (el que coincidió) | Marca y modelo · estado · bodega. Sin titular | Sin detalle por id (DEC-2) | 1 |
-| Dirección IP | Dirección IP | Tipo de asignación · estado. Sin titular | Sin detalle por id (DEC-2) | 1 |
+| Orden de trabajo | Número | Tipo · estado · fecha programada · municipio. Sin dirección ni técnico | `/dashboard/operations/execution-orders?executionOrderId={id}` (DEC-2) | 1 |
+| Equipo | Serial o MAC (el que coincidió) | Marca y modelo · estado · bodega. Sin titular | `/dashboard/inventory?abrir={id}` (DEC-2) | 1 |
+| Dirección IP | Dirección IP | Tipo de asignación · estado. Sin titular | Fuera de la fase 1 (ADR-119 §2) | 1 |
 
 **Prohibido en todos los tipos:** documento completo, teléfono, correo, dirección completa, coordenadas, texto libre (asunto, notas) y montos. Los valores de enum siempre salen con su etiqueta.
 
@@ -229,7 +229,7 @@ La UI no define el contrato; estos son los requisitos de experiencia. La consult
 **Decisiones abiertas**
 
 - **DEC-1 (operador / orquestador):** ~~Abierta~~ **Resuelta por AI-EM-ARCH, 2026-11-30: Enter diferido.** Solo navega si la respuesta trae `exactMatch` para el mismo texto, así que no puede abrir un registro de otra consulta; el segundo Enter añadiría un paso al operador sin ganar seguridad.
-- **DEC-2 (fe-platform):** Factura, orden de trabajo, equipo y dirección IP no tienen ruta de detalle por id. Propuesta: abrir el listado con `?abrir={id}`, que abre el side peek de esa fila (patrón aprobado). Hasta que el listado lo soporte, el tipo no se activa en la búsqueda (CA-30).
+- **DEC-2:** **Resuelta en B10 (2026-11-30).** Orden de trabajo abre con `/dashboard/operations/execution-orders?executionOrderId={id}` (enlace que la consola ya soportaba); equipo con `/dashboard/inventory?abrir={id}` (añadido en B10). Factura y usuario quedan sin activar (CA-30): sus listados no abren un registro por id sin rediseño. Se activan cuando lo hagan.
 - **DEC-3 (system-vocabulary-review):** confirmar «Tickets» y «Órdenes de trabajo».
 - **DEC-4:** **Resuelta por AI-EM-ARCH, 2026-11-30: el grupo Usuarios se retira en capa 0.** La lista de Usuarios no lee `?abrir={id}`, así que se cumple la condición prevista. El módulo «Usuarios» sigue en «Ir a» y la ayuda del estado vacío nombra solo lo que el rol puede buscar. El grupo vuelve en capa 1 con destino por id.
 - **DEC-5:** **Resuelta por AI-EM-ARCH, 2026-11-30:** la lectura es correcta y coincide con ADR-119 D1: 30 consultas por minuto en general y 120 por hora con identificadores personales; el servidor responde 429 con la ventana y los segundos restantes.

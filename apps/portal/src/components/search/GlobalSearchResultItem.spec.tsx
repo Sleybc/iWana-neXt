@@ -14,6 +14,7 @@ function buildItem(overrides: Partial<GlobalSearchItem> = {}): GlobalSearchItem 
     typeLabel: 'Suscriptor',
     detail: 'Bogotá',
     status: 'Activo',
+    matchChip: null,
     route: '/dashboard/crm/subscribers/subscriber-1',
     ...overrides,
   };
@@ -48,6 +49,16 @@ describe('GlobalSearchResultItem (portal) — fila', () => {
     expect(option).toHaveAttribute('href', '/dashboard/crm/subscribers/subscriber-1');
     expect(option).toHaveAttribute('tabindex', '-1');
     expect(option.querySelector('a, button')).toBeNull();
+  });
+
+  it('Búsqueda CA-22: el chip «Coincide el teléfono» va en la fila, en el nombre accesible y sin resaltar', () => {
+    const { container } = renderItem(buildItem({ matchChip: 'Coincide el teléfono' }), 'teléfono');
+
+    const option = screen.getByRole('option', {
+      name: 'Empresa Demo, Suscriptor, Bogotá, Activo, Coincide el teléfono',
+    });
+    expect(option).toHaveTextContent('Coincide el teléfono');
+    expect(container.querySelector('mark')).toBeNull();
   });
 
   it('resalta la coincidencia solo en el título, con marca semántica', () => {

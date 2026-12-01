@@ -6,7 +6,7 @@
 | **Decisión** | [ADR-119](../adrs/ADR-119-Busqueda-Global-del-Portal-sobre-PostgreSQL.md) (Aprobado 2026-11-30) |
 | **Spec** | [2026-11-30-portal-busqueda-global-ux](../specs/2026-11-30-portal-busqueda-global-ux.md) v1.1 (Aprobada) |
 | **Plan** | [2026-11-30-portal-busqueda-global](../plans/2026-11-30-portal-busqueda-global.md) |
-| **Estado** | Ola 1 commiteada en `886124c2` y desplegada en el estable (portal) · Ola 2 (backend) en G6: gates de `api`, `shared` y `database` en verde, revisiones B6-B8 cerradas (sec-eng GO), sin commit · Ola 3 pendiente · sin push |
+| **Estado** | Ola 1 en `886124c2` (desplegada en el estable) · Ola 2 en `ddbf2ba1` · Ola 3 en G6, sin commit · sin push · E2E contra API real pendiente |
 
 ## Ola 1 — capa 0
 
@@ -204,3 +204,20 @@ Decisiones en ADR-119 (D4, D5 y §2.1 enmendados). Contrato **sigue en v2**: no 
 | Migraciones | Ninguna |
 | PII en logs | Sin término, hash ni longitud; solo ids |
 | Revisiones | `boundary-reviewer` apto · `contract-drift-reviewer` sin deriva (21 ajustes aplicados) · `sec-eng` GO tras cerrar M-A y N-1 · `test-change-reviewer` sin regresión oculta |
+
+## Ola 3 — portal sobre el endpoint (B10-B12)
+
+**Entrega:** un solo `POST /portal/search` por consulta, validado con el contrato v2; `timeout` como `error` con «Reintentar» que repite solo ese grupo; 429 con ventana: `minute` frena todo, `hour` solo identificadores personales (`// atajo:` heurística de forma en el cliente; decide el servidor); «Mejor coincidencia» y Enter diferido; documento enmascarado, fechas y estados en español, chip «Coincide…». Destinos por id: suscriptor, ticket, contrato, oportunidad, orden (`?executionOrderId=`), equipo (`?abrir=`, añadido en `InventoryClient`). Factura y usuario sin activar (CA-30). Corrección en `@iwana/ui`: la trampa de foco de `ShellSearchSheet` ya no cuenta `tabindex="-1"` (defecto encontrado por la E2E; afecta también a la consola web).
+
+| Gate | Resultado |
+| --- | --- |
+| Lint y typecheck `portal`, `ui`; typecheck `web` | 0 errores (42 avisos previos en portal) |
+| `@iwana/portal`, jest sin Turbo | Suites 472 → 472 · Tests 5543 → 5591 · Skipped 1 → 1 |
+| `@iwana/ui` | 18 suites, 191 tests (3 nuevos de `ShellSearchSheet`) |
+| E2E `portal-busqueda-global.spec.ts`, bloque «API simulada», Chromium, 1 worker | 14/14 |
+| E2E bloque «API real» | Sin ejecutar: requiere el provisionador `scripts/e2e-provision-operational.mjs` con credenciales de plataforma, que corre el usuario |
+| `test-change-reviewer` | Sin regresión; CA-25 se cubre en servidor |
+| PII en logs y storage | 0 coincidencias |
+
+**Omitido y riesgo:** el bloque real de la E2E no tiene evidencia; el spec no está en `e2e/r41-shards.json`; factura y usuario esperan destino por id; IP fuera de la fase 1; la sede del usuario no existe en el modelo; el presupuesto de 1000 ms por grupo está sin medir.
+

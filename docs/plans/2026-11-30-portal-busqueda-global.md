@@ -57,6 +57,7 @@ Restricción local: pruebas y gates en serie y con pocos workers. B4 y B5 son se
 | Paquete | Suites | Tests | Skipped | Fuente |
 | --- | --- | --- | --- | --- |
 | `@iwana/portal` | 468 | 5460 (5459 pasan) | 1 | B0: `pnpm --filter @iwana/portal exec jest --maxWorkers=2` (sin Turbo ni caché), 2026-11-30 19:07, HEAD `b1f4f095`; 0 suites en rojo; 270 s |
+| `@iwana/portal` | 472 | 5543 (5542 pasan) | 1 | B10 (línea base de la ola 3): `pnpm --filter @iwana/portal exec jest --maxWorkers=2` (sin Turbo ni caché), 2026-11-30, HEAD `ddbf2ba1`; 0 suites en rojo; 298 s |
 | `@iwana/api` | 673 | 9297 (9286 pasan) | 11 | B4: `pnpm --filter @iwana/api exec jest --maxWorkers=2` (sin Turbo ni caché; excluye `*.postgres.integration.spec.ts`), 2026-11-30 20:02, HEAD `8389a461`; 0 suites en rojo; 253 s |
 | `@iwana/shared` | 67 | 860 | 0 | B4: `pnpm --filter @iwana/shared exec jest --maxWorkers=2`, 2026-11-30 20:02, HEAD `8389a461`; 0 suites en rojo; 16 s |
 

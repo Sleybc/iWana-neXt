@@ -298,6 +298,20 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
   const [isSubmittingLocation, setIsSubmittingLocation] = useState(false);
 
   const assetDetail = useSerializedAssetDetail(mapInventoryError);
+  // Enlace de la búsqueda global (ADR-119, DEC-2): `?abrir={id}` abre la ficha del equipo y se quita de la URL.
+  const assetToOpen = searchParams.get('abrir')?.trim() ?? '';
+  const openAsset = assetDetail.open;
+  useEffect(() => {
+    if (!assetToOpen) {
+      return;
+    }
+
+    const rest = new URLSearchParams(searchParams.toString());
+    rest.delete('abrir');
+    const restQuery = rest.toString();
+    router.replace(restQuery ? `${pathname}?${restQuery}` : pathname, { scroll: false });
+    void openAsset(assetToOpen);
+  }, [assetToOpen, openAsset, pathname, router, searchParams]);
   const [assetsSubview, setAssetsSubview] = useState<AssetsSubview>('list');
   const [stockSubviewPrefill, setStockSubviewPrefill] = useState<StockSubview | null>(null);
   const [createRequestError, setCreateRequestError] = useState<string | null>(null);

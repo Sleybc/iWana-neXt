@@ -2,20 +2,39 @@
 
 import { Fragment, type MouseEvent } from 'react';
 import Link from 'next/link';
-import { FileText, LayoutDashboard, RotateCw, Users } from 'lucide-react';
+import {
+  ClipboardList,
+  FileSignature,
+  FileText,
+  LayoutDashboard,
+  LifeBuoy,
+  Package,
+  RotateCw,
+  Users,
+  type LucideIcon,
+} from 'lucide-react';
 import { cn } from '@iwana/ui';
 import { navGroups } from '@/components/layout/portal-nav';
 import { splitTitleMatch, type GlobalSearchItem } from './search-model';
 
-/** Icono por tipo: los módulos usan el mismo del menú; suscriptor y oportunidad, uno propio. */
+/** Icono por tipo: los módulos usan el mismo del menú; cada tipo de registro, uno propio sin repetirse. */
 const moduleIconByHref = new Map(
   navGroups.flatMap((navGroup) => navGroup.items).map((item) => [item.href, item.icon] as const),
 );
 
+const recordIconByType: Record<Exclude<GlobalSearchItem['type'], 'module'>, LucideIcon> = {
+  subscriber: Users,
+  ticket: LifeBuoy,
+  contract: FileSignature,
+  opportunity: FileText,
+  execution_order: ClipboardList,
+  equipment: Package,
+};
+
 function resolveIcon(item: GlobalSearchItem) {
-  if (item.type === 'subscriber') return Users;
-  if (item.type === 'expediente') return FileText;
-  return moduleIconByHref.get(item.route) ?? LayoutDashboard;
+  return item.type === 'module'
+    ? (moduleIconByHref.get(item.route) ?? LayoutDashboard)
+    : recordIconByType[item.type];
 }
 
 // Mismo par tonal lima que `SearchHighlight` de @iwana/ui, que solo acepta HTML con `<mark>`:
@@ -54,7 +73,7 @@ export function GlobalSearchResultItem({
   onActivate: () => void;
 }) {
   const Icon = resolveIcon(item);
-  const accessibleName = [item.title, item.typeLabel, item.detail, item.status]
+  const accessibleName = [item.title, item.typeLabel, item.detail, item.status, item.matchChip]
     .filter(Boolean)
     .join(', ');
 
@@ -104,6 +123,14 @@ export function GlobalSearchResultItem({
         {item.detail ? (
           <span className="block truncate text-xs text-gray-600 dark:text-gray-300">
             {item.detail}
+          </span>
+        ) : null}
+        {item.matchChip ? (
+          <span
+            aria-hidden="true"
+            className="mt-0.5 inline-block rounded-full border border-gray-200 px-2 text-xs font-medium text-gray-700 dark:border-dark-border-2 dark:text-gray-200"
+          >
+            {item.matchChip}
           </span>
         ) : null}
       </span>

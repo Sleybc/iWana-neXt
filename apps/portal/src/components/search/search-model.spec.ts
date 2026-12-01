@@ -1,15 +1,31 @@
-import type { SubscriberListItem } from '@iwana/shared';
-import type { ExpedienteRecord } from '@/lib/api-client';
 import {
+  buildFailedSnapshot,
+  buildRateLimitedSnapshot,
   buildSnapshot,
   foldText,
+  mergeGroupRetry,
   normalizeSearchText,
   remoteTypesFor,
   sanitizeSearchInput,
   splitTitleMatch,
+  toGlobalSearchItem,
   type GlobalSearchNavLink,
 } from './search-model';
-import { buildSearchView } from './search-view';
+import {
+  contractItem,
+  equipmentItem,
+  executionOrderItem,
+  failedGroup,
+  fixtureId,
+  invoiceItem,
+  okGroup,
+  opportunityItem,
+  searchResult,
+  subscriberItem,
+  ticketItem,
+  userItem,
+} from './search-test-fixtures';
+import { buildSearchView, rateLimitMessage } from './search-view';
 
 jest.mock('@/components/auth/AuthProvider', () => ({ useAuth: jest.fn() }));
 jest.mock('@/components/access-control/permissions-context', () => ({
@@ -23,168 +39,451 @@ const links: GlobalSearchNavLink[] = [
   { href: '/dashboard/users', label: 'Usuarios', area: 'Administración' },
 ];
 
-function subscriber(overrides: Record<string, unknown> = {}): SubscriberListItem {
-  return {
-    id: 'sub-1',
-    status: 'ACTIVE',
-    personType: 'NATURAL',
-    firstName: 'Ana',
-    lastName: 'Gómez',
-    businessName: null,
-    commercialName: null,
-    anonymizedAt: null,
-    privacyRestricted: false,
-    city: 'Bogotá',
-    documentNumber: '10.000.001',
-    phone: '3000000000',
-    email: 'ana.prueba@example.test',
-    ...overrides,
-  } as unknown as SubscriberListItem;
-}
+const keysOf = (snapshot: ReturnType<typeof buildSnapshot>) =>
+  snapshot.groups.map((group) => group.key);
 
-function expediente(overrides: Record<string, unknown> = {}): ExpedienteRecord {
-  return {
-    id: 'exp-1',
-    fullName: 'Carlos Pérez',
-    status: 'EN_COTIZACION',
-    municipality: 'Medellín',
-    anonymizedAt: null,
-    privacyRestricted: false,
-    documentNumber: '10.000.001',
-    emailPrimary: 'carlos.prueba@example.test',
-    ...overrides,
-  } as unknown as ExpedienteRecord;
-}
-
-describe('search-model', () => {
-  it('Búsqueda CA-1: el subtítulo y el chip solo traen estado y ciudad, nunca documento, teléfono ni correo', () => {
+describe('search-model: filas del servidor', () => {
+  it('Búsqueda CA-1: la fila del suscriptor trae estado, tipo de persona, municipio y documento enmascarado, nunca datos personales', () => {
     const snapshot = buildSnapshot(
       'ana',
-      {
-        query: 'ana',
-        subscribers: { status: 'ok', data: [subscriber()], total: 1 },
-        expedientes: { status: 'ok', data: [expediente()], total: 1 },
-      },
+      searchResult('ana', [
+        okGroup('subscriber', [subscriberItem()]),
+        okGroup('opportunity', [opportunityItem()]),
+      ]),
       links,
     );
 
     const items = snapshot.groups.flatMap((group) => group.items);
     expect(items.map((item) => [item.title, item.detail, item.status])).toEqual([
-      ['Ana Gómez', 'Bogotá', 'Activo'],
-      ['Carlos Pérez', 'Medellín', 'En cotización'],
+      ['Ana Gómez', 'Persona natural · Bogotá · Doc. ···0001', 'Activo'],
+      ['Carlos Pérez', expect.stringMatching(/^WhatsApp · Medellín · /), 'En cotización'],
     ]);
     expect(JSON.stringify(items)).not.toMatch(/10\.000\.001|3000000000|@example/);
   });
 
-  it('Búsqueda CA-1: sin nombre no usa el correo ni el documento como título', () => {
-    const snapshot = buildSnapshot(
-      'ana',
-      {
-        query: 'ana',
-        subscribers: {
-          status: 'ok',
-          data: [subscriber({ firstName: null, lastName: null })],
-          total: 1,
-        },
-      },
-      links,
-    );
+  it('Búsqueda CA-45: el documento sale siempre como «Doc. ···» con los últimos dígitos, sin revelar el largo', () => {
+    const detailOf = (maskedDocument: string | null) =>
+      toGlobalSearchItem(subscriberItem({ maskedDocument }))?.detail;
 
-    expect(snapshot.groups[0]?.items[0]?.title).toBe('Suscriptor sin nombre');
+    expect(detailOf('•••0001')).toContain('Doc. ···0001');
+    expect(detailOf('••••••••••1234')).toContain('Doc. ···1234');
+    expect(detailOf(null)).toContain('Doc. no disponible');
+    expect(detailOf('•••')).toContain('Doc. no disponible');
   });
 
-  it('un titular bloqueado o anonimizado sale sin municipio y el anonimizado con título propio', () => {
-    const snapshot = buildSnapshot(
-      'ana',
-      {
-        query: 'ana',
-        subscribers: {
-          status: 'ok',
-          data: [
-            subscriber({ id: 'sub-b', privacyRestricted: true }),
-            subscriber({ id: 'sub-a', anonymizedAt: '2026-01-01T00:00:00Z' }),
-          ],
-          total: 2,
-        },
-      },
-      links,
+  it('Búsqueda CA-45: un titular bloqueado o anonimizado sale sin municipio, ni siquiera el respaldo', () => {
+    const blocked = toGlobalSearchItem(subscriberItem({ privacy: 'blocked', municipality: null }));
+    const anonymized = toGlobalSearchItem(
+      subscriberItem({ privacy: 'anonymized', title: null, municipality: null }),
     );
 
-    const [blocked, anonymized] = snapshot.groups[0]?.items ?? [];
-    expect(blocked?.detail).toBe('');
-    expect(anonymized?.detail).toBe('');
+    expect(blocked?.detail).toBe('Persona natural · Doc. ···0001');
+    expect(anonymized?.detail).toBe('Persona natural · Doc. ···0001');
     expect(anonymized?.title).toBe('Suscriptor anonimizado');
   });
 
-  it('Búsqueda CA-4: los listados remotos salen del menú que el rol ve', () => {
-    expect(remoteTypesFor(links)).toEqual(['subscribers', 'expedientes']);
-    expect(
-      remoteTypesFor(links.filter((link) => link.href === '/dashboard/crm/expedientes')),
-    ).toEqual(['expedientes']);
-    expect(remoteTypesFor(links.filter((link) => link.href === '/dashboard/users'))).toEqual([]);
+  it('usa respaldos en español cuando faltan título, municipio o plan', () => {
+    expect(toGlobalSearchItem(subscriberItem({ title: null }))?.title).toBe(
+      'Suscriptor sin nombre',
+    );
+    expect(toGlobalSearchItem(subscriberItem({ municipality: null }))?.detail).toContain(
+      'Sin ubicación',
+    );
+    expect(toGlobalSearchItem(opportunityItem({ title: null }))?.title).toBe(
+      'Oportunidad sin nombre',
+    );
+    expect(toGlobalSearchItem(opportunityItem({ privacy: 'anonymized', title: null }))?.title).toBe(
+      'Oportunidad anonimizada',
+    );
+
+    const contract = toGlobalSearchItem(contractItem({ title: null, planName: null }));
+    expect(contract?.title).toBe('Contrato sin alias');
+    expect(contract?.detail).toBe('Sin plan · Bogotá');
   });
 
-  it('«Ir a» sube al primer lugar solo si el texto abre una etiqueta del menú o de un área', () => {
-    const remote = {
-      query: 'usu',
-      subscribers: { status: 'ok' as const, data: [subscriber()], total: 1 },
-    };
+  it('Búsqueda CA-14: estados, categorías, tipos de orden y canales salen con etiquetas en español', () => {
+    const rows = [
+      subscriberItem(),
+      opportunityItem(),
+      ticketItem(),
+      contractItem(),
+      executionOrderItem(),
+      equipmentItem(),
+    ].map((item) => toGlobalSearchItem(item));
 
-    expect(buildSnapshot('usu', remote, links).groups.map((group) => group.key)).toEqual([
-      'goto',
-      'subscribers',
+    expect(rows.map((row) => row?.status)).toEqual([
+      'Activo',
+      'En cotización',
+      'En progreso',
+      'Activo',
+      'Asignada',
+      'Disponible',
     ]);
-    expect(buildSnapshot('dmin', remote, links).groups.map((group) => group.key)).toEqual([
-      'subscribers',
-      'goto',
-    ]);
-    expect(
-      buildSnapshot('ventas', remote, links).groups[0]?.items.map((item) => item.title),
-    ).toEqual(['Oportunidades', 'Suscriptores']);
+    expect(rows[2]?.detail).toMatch(/^PQR · /);
+    expect(rows[4]?.detail).toMatch(/^Instalación · .* · Cali$/);
+    expect(rows[5]?.detail).toBe('Huawei HG8145 · Bodega central');
+    expect(JSON.stringify(rows)).not.toMatch(/[A-Z]+_[A-Z]+|\bADMIN\b|\bINSTALLATION\b/);
   });
 
-  it('un grupo con error se marca y, si fallan todos, la captura lo dice', () => {
+  it('Búsqueda CA-14: las fechas llegan en formato de fecha y hora, no en ISO', () => {
+    const [ticket, order, opportunity] = [
+      toGlobalSearchItem(ticketItem()),
+      toGlobalSearchItem(executionOrderItem({ scheduledAt: null })),
+      toGlobalSearchItem(opportunityItem()),
+    ];
+
+    expect(ticket?.detail).not.toMatch(/\d{4}-\d{2}-\d{2}T/);
+    expect(ticket?.detail).toMatch(/2026/);
+    expect(opportunity?.detail).not.toMatch(/T\d{2}:\d{2}/);
+    expect(order?.detail).toContain('Sin programar');
+  });
+
+  it('Búsqueda CA-26: cada tipo abre por id y la ruta no lleva el texto buscado ni datos personales', () => {
+    const routes = [
+      subscriberItem(),
+      ticketItem(),
+      contractItem(),
+      opportunityItem(),
+      executionOrderItem(),
+      equipmentItem(),
+    ].map((item) => toGlobalSearchItem(item)?.route);
+
+    expect(routes).toEqual([
+      `/dashboard/crm/subscribers/${fixtureId(1)}`,
+      `/dashboard/assurance/tickets/${fixtureId(3)}`,
+      `/dashboard/crm/subscribers/${fixtureId(1)}/services/${fixtureId(4)}`,
+      `/dashboard/crm/expedientes/${fixtureId(2)}`,
+      `/dashboard/operations/execution-orders?executionOrderId=${fixtureId(5)}`,
+      `/dashboard/inventory?abrir=${fixtureId(6)}`,
+    ]);
+    for (const route of routes) {
+      expect(route).not.toMatch(/[?&](q|search|term|text)=|@|ana|gómez/i);
+    }
+  });
+
+  it('Búsqueda CA-30: factura y usuario no tienen destino por id y no se activan', () => {
+    expect(toGlobalSearchItem(invoiceItem())).toBeNull();
+    expect(toGlobalSearchItem(userItem())).toBeNull();
+
+    const snapshot = buildSnapshot(
+      'fac',
+      searchResult(
+        'fac',
+        [
+          okGroup('subscriber', [subscriberItem()]),
+          okGroup('invoice', [invoiceItem()]),
+          failedGroup('user'),
+        ],
+        { exactMatch: { type: 'invoice', id: fixtureId(7), matchedBy: 'invoice_number' } },
+      ),
+      links,
+    );
+
+    expect(keysOf(snapshot)).toEqual(['subscriber']);
+    expect(snapshot.exact).toBeNull();
+    expect(snapshot.allFailed).toBe(false);
+  });
+});
+
+describe('search-model: chips de coincidencia', () => {
+  it('Búsqueda CA-22: suscriptor y oportunidad dicen qué identificador coincidió', () => {
+    const chipOf = (item: Parameters<typeof toGlobalSearchItem>[0]) =>
+      toGlobalSearchItem(item)?.matchChip;
+
+    expect(chipOf(subscriberItem({ matchedBy: 'phone' }))).toBe('Coincide el teléfono');
+    expect(chipOf(subscriberItem({ matchedBy: 'document' }))).toBe('Coincide el documento');
+    expect(chipOf(subscriberItem({ matchedBy: 'document', personType: 'JURIDICA' as never }))).toBe(
+      'Coincide el NIT',
+    );
+    expect(chipOf(subscriberItem({ matchedBy: 'email' }))).toBe('Coincide el correo');
+    expect(chipOf(opportunityItem({ matchedBy: 'phone' }))).toBe('Coincide el teléfono');
+    expect(chipOf(subscriberItem())).toBeNull();
+  });
+
+  it('el contrato dice «Coincide la dirección» solo con matchedField address, y ticket, equipo y orden no llevan chip', () => {
+    const chipOf = (item: Parameters<typeof toGlobalSearchItem>[0]) =>
+      toGlobalSearchItem(item)?.matchChip;
+
+    expect(chipOf(contractItem({ matchedField: 'address' }))).toBe('Coincide la dirección');
+    expect(chipOf(contractItem({ matchedField: 'alias' }))).toBeNull();
+    expect(chipOf(contractItem({ matchedField: null }))).toBeNull();
+    expect(chipOf(ticketItem())).toBeNull();
+    expect(chipOf(equipmentItem())).toBeNull();
+    expect(chipOf(executionOrderItem())).toBeNull();
+  });
+});
+
+describe('search-model: grupos y «Mejor coincidencia»', () => {
+  it('Búsqueda CA-18: la coincidencia exacta visible sale en su grupo propio, activa, y no se repite en el suyo', () => {
+    const snapshot = buildSnapshot(
+      '10000001',
+      searchResult(
+        '10000001',
+        [okGroup('subscriber', [subscriberItem({ matchedBy: 'document' })])],
+        { exactMatch: { type: 'subscriber', id: fixtureId(1), matchedBy: 'document' } },
+      ),
+      links,
+    );
+
+    expect(keysOf(snapshot)).toEqual(['best']);
+    expect(snapshot.groups[0]).toMatchObject({ label: 'Mejor coincidencia', total: 1 });
+    expect(snapshot.exact?.id).toBe(`subscriber:${fixtureId(1)}`);
+    expect(snapshot.exact?.matchChip).toBe('Coincide el documento');
+  });
+
+  it('Búsqueda CA-29: el orden es el de la spec, con 5 filas por grupo, y la mejor coincidencia no cambia el «Hay N más»', () => {
+    const many = Array.from({ length: 8 }, (_, index) =>
+      ticketItem({ id: fixtureId(100 + index), title: `TCK-${index}` }),
+    );
+    const snapshot = buildSnapshot(
+      'ana',
+      searchResult(
+        'ana',
+        [
+          okGroup('subscriber', [
+            subscriberItem({ id: fixtureId(11) }),
+            subscriberItem({ id: fixtureId(12) }),
+          ]),
+          okGroup('ticket', many, 12),
+          okGroup('contract', [contractItem()]),
+          okGroup('opportunity', [opportunityItem()]),
+          okGroup('execution_order', [executionOrderItem()]),
+          okGroup('equipment', [equipmentItem()]),
+        ],
+        { exactMatch: { type: 'subscriber', id: fixtureId(11), matchedBy: 'phone' } },
+      ),
+      links,
+    );
+
+    expect(keysOf(snapshot)).toEqual([
+      'best',
+      'subscriber',
+      'ticket',
+      'contract',
+      'opportunity',
+      'execution_order',
+      'equipment',
+    ]);
+    expect(snapshot.groups[1]?.items.map((item) => item.id)).toEqual([
+      `subscriber:${fixtureId(12)}`,
+    ]);
+    expect(snapshot.groups[2]).toMatchObject({ total: 12 });
+    expect(snapshot.groups[2]?.items).toHaveLength(5);
+    expect(
+      buildSearchView({ text: 'ana', searchable: true, snapshot, links }).sections[2],
+    ).toMatchObject({
+      counter: '5 de 12',
+      extra: 7,
+    });
+  });
+
+  it('Búsqueda CA-47: el total y el «Hay N más» salen del servidor, que ya cuenta solo lo visible', () => {
+    const snapshot = buildSnapshot(
+      '3000000000',
+      searchResult(
+        '3000000000',
+        [okGroup('subscriber', [subscriberItem({ matchedBy: 'phone' })], 1)],
+        { exactMatch: { type: 'subscriber', id: fixtureId(1), matchedBy: 'phone' } },
+      ),
+      links,
+    );
+
+    expect(snapshot.exact).not.toBeNull();
+    expect(snapshot.groups.every((group) => group.total <= 1)).toBe(true);
+    expect(
+      buildSearchView({ text: '3000000000', searchable: true, snapshot, links }).sections.every(
+        (section) => section.extra === 0,
+      ),
+    ).toBe(true);
+  });
+
+  it('Búsqueda CA-22: sin coincidencia exacta (teléfono compartido) no hay «Mejor coincidencia» y todas las filas dicen «Coincide el teléfono»', () => {
+    const snapshot = buildSnapshot(
+      '3000000000',
+      searchResult('3000000000', [
+        okGroup('subscriber', [
+          subscriberItem({ id: fixtureId(11), matchedBy: 'phone' }),
+          subscriberItem({ id: fixtureId(12), matchedBy: 'phone' }),
+        ]),
+      ]),
+      links,
+    );
+
+    expect(snapshot.exact).toBeNull();
+    expect(keysOf(snapshot)).toEqual(['subscriber']);
+    expect(snapshot.groups[0]?.items.map((item) => item.matchChip)).toEqual([
+      'Coincide el teléfono',
+      'Coincide el teléfono',
+    ]);
+  });
+
+  it('Búsqueda CA-21: tres homónimos se distinguen por tipo de persona, municipio y documento, y ninguno es la mejor coincidencia', () => {
+    const snapshot = buildSnapshot(
+      'carlos perez',
+      searchResult('carlos perez', [
+        okGroup('subscriber', [
+          subscriberItem({ id: fixtureId(11), title: 'Carlos Pérez', maskedDocument: '•••1111' }),
+          subscriberItem({
+            id: fixtureId(12),
+            title: 'Carlos Pérez',
+            maskedDocument: '•••2222',
+            status: 'SUSPENDED' as never,
+            municipality: 'Cali',
+          }),
+          subscriberItem({
+            id: fixtureId(13),
+            title: 'Carlos Pérez',
+            maskedDocument: '•••3333',
+            privacy: 'blocked',
+            municipality: null,
+          }),
+        ]),
+      ]),
+      links,
+    );
+
+    expect(snapshot.exact).toBeNull();
+    const rows = snapshot.groups[0]?.items.map((item) => `${item.status} | ${item.detail}`);
+    expect(new Set(rows).size).toBe(3);
+    expect(rows).toEqual([
+      'Activo | Persona natural · Bogotá · Doc. ···1111',
+      'Suspendido | Persona natural · Cali · Doc. ···2222',
+      'Activo | Persona natural · Doc. ···3333',
+    ]);
+    expect(JSON.stringify(rows)).not.toMatch(/Alta|servicios|desde \d{4}/i);
+  });
+
+  it('Búsqueda CA-5: un grupo en error o en timeout se marca como error y, si fallan todos, la captura lo dice', () => {
     const partial = buildSnapshot(
       'ana',
-      {
-        query: 'ana',
-        subscribers: { status: 'error' },
-        expedientes: { status: 'ok', data: [], total: 0 },
-      },
+      searchResult('ana', [failedGroup('subscriber', 'timeout'), okGroup('opportunity', [])]),
       links,
     );
     expect(partial.allFailed).toBe(false);
     expect(partial.groups).toEqual([
-      { key: 'subscribers', label: 'Suscriptores', total: 0, state: 'error', items: [] },
+      { key: 'subscriber', label: 'Suscriptores', total: 0, state: 'error', items: [] },
     ]);
 
     const all = buildSnapshot(
       'ana',
-      { query: 'ana', subscribers: { status: 'error' }, expedientes: { status: 'error' } },
+      searchResult('ana', [failedGroup('subscriber'), failedGroup('ticket', 'timeout')]),
       links,
     );
     expect(all.allFailed).toBe(true);
   });
 
-  it('el total real se conserva cuando supera lo mostrado y el grupo se recorta a 5 filas', () => {
-    const snapshot = buildSnapshot(
+  it('Búsqueda CA-5: una consulta que falla entera es error total y nunca «sin resultados»', () => {
+    const snapshot = buildFailedSnapshot('ana', links);
+
+    expect(snapshot.allFailed).toBe(true);
+    expect(snapshot.searchedRemote).toBe(true);
+    expect(buildSearchView({ text: 'ana', searchable: true, snapshot, links }).notice).toBe(
+      'error',
+    );
+  });
+
+  it('«Ir a» sube al primer lugar solo si el texto abre una etiqueta del menú o de un área', () => {
+    const remote = searchResult('usu', [okGroup('subscriber', [subscriberItem()])]);
+
+    expect(keysOf(buildSnapshot('usu', remote, links))).toEqual(['goto', 'subscriber']);
+    expect(keysOf(buildSnapshot('dmin', remote, links))).toEqual(['subscriber', 'goto']);
+    expect(
+      buildSnapshot('ventas', remote, links).groups[0]?.items.map((item) => item.title),
+    ).toEqual(['Oportunidades', 'Suscriptores']);
+  });
+
+  it('sin respuesta del servidor (rol sin búsqueda) solo queda «Ir a» y no cuenta como búsqueda', () => {
+    const snapshot = buildSnapshot('usu', null, links);
+
+    expect(snapshot.searchedRemote).toBe(false);
+    expect(keysOf(snapshot)).toEqual(['goto']);
+  });
+});
+
+describe('search-model: reintento de un grupo y límite de uso', () => {
+  it('Búsqueda CA-24: reintentar un grupo lo reemplaza y deja los demás intactos', () => {
+    const base = searchResult('ana', [
+      okGroup('subscriber', [subscriberItem()]),
+      failedGroup('ticket', 'timeout'),
+    ]);
+    const retried = searchResult('ana', [okGroup('ticket', [ticketItem()])]);
+
+    const merged = mergeGroupRetry(base, retried, 'ticket');
+
+    expect(merged.groups.map((group) => [group.type, group.status])).toEqual([
+      ['subscriber', 'ok'],
+      ['ticket', 'ok'],
+    ]);
+  });
+
+  it('un grupo reintentado que trae registros deja de ser único: sin «Mejor coincidencia»; vacío o con error la conserva', () => {
+    const exactMatch = { type: 'subscriber', id: fixtureId(1), matchedBy: 'phone' } as const;
+    const base = searchResult(
+      '3000000000',
+      [okGroup('subscriber', [subscriberItem()]), failedGroup('ticket')],
+      { exactMatch },
+    );
+
+    expect(
+      mergeGroupRetry(
+        base,
+        searchResult('3000000000', [okGroup('ticket', [ticketItem()])]),
+        'ticket',
+      ).exactMatch,
+    ).toBeNull();
+    expect(
+      mergeGroupRetry(base, searchResult('3000000000', [okGroup('ticket', [])]), 'ticket')
+        .exactMatch,
+    ).toEqual(exactMatch);
+    expect(
+      mergeGroupRetry(base, searchResult('3000000000', [failedGroup('ticket')]), 'ticket')
+        .exactMatch,
+    ).toEqual(exactMatch);
+    expect(mergeGroupRetry(base, searchResult('3000000000', []), 'ticket').groups).toHaveLength(1);
+  });
+
+  it('Búsqueda CA-46: el límite conserva los resultados previos sin teclado ni mejor coincidencia y deja «Ir a» al día', () => {
+    const previous = buildSnapshot(
       'ana',
-      {
-        query: 'ana',
-        subscribers: {
-          status: 'ok',
-          data: Array.from({ length: 8 }, (_, index) => subscriber({ id: `sub-${index}` })),
-          total: 12,
-        },
-      },
+      searchResult('ana', [okGroup('subscriber', [subscriberItem()]), failedGroup('ticket')]),
       links,
     );
 
-    expect(snapshot.groups[0]).toMatchObject({ total: 12 });
-    expect(snapshot.groups[0]?.items).toHaveLength(5);
+    const snapshot = buildRateLimitedSnapshot('usu', previous, links, {
+      window: 'minute',
+      seconds: 42,
+    });
+
+    expect(snapshot.exact).toBeNull();
+    expect(snapshot.rateLimit).toEqual({ window: 'minute', seconds: 42 });
+    expect(snapshot.groups.map((group) => [group.key, group.stale ?? false])).toEqual([
+      ['goto', false],
+      ['subscriber', true],
+    ]);
+    expect(buildSearchView({ text: 'usu', searchable: true, snapshot, links }).notice).toBe(
+      'rate-limit',
+    );
+  });
+
+  it('Búsqueda CA-46: el mensaje dice la ventana y la espera, en segundos o en minutos', () => {
+    expect(rateLimitMessage({ window: 'minute', seconds: 42 })).toBe(
+      'Hiciste muchas búsquedas seguidas. Podrás volver a buscar en 42 segundos.',
+    );
+    expect(rateLimitMessage({ window: 'minute', seconds: 1 })).toContain('en 1 segundo.');
+    expect(rateLimitMessage({ window: 'hour', seconds: 1800 })).toBe(
+      'Llegaste al límite de búsquedas por documento, teléfono o correo. Podrás volver a buscar en 30 minutos. Mientras tanto, «Ir a» sigue disponible.',
+    );
+    expect(rateLimitMessage({ window: 'hour', seconds: 61 })).toContain('en 2 minutos.');
+  });
+});
+
+describe('search-model: menú, texto y ayuda', () => {
+  it('Búsqueda CA-4: los tipos que se ofrecen salen del menú que el rol ve', () => {
+    expect(remoteTypesFor(links)).toEqual(['subscriber', 'contract', 'opportunity']);
     expect(
-      buildSearchView({ text: 'ana', searchable: true, snapshot, links }).sections[0],
-    ).toMatchObject({ counter: '5 de 12', extra: 7 });
+      remoteTypesFor(links.filter((link) => link.href === '/dashboard/crm/expedientes')),
+    ).toEqual(['opportunity']);
+    expect(remoteTypesFor(links.filter((link) => link.href === '/dashboard/users'))).toEqual([]);
   });
 
   it('Búsqueda CA-44: sanea caracteres de control, recorta y limita a 80', () => {
@@ -204,7 +503,7 @@ describe('search-model', () => {
     ]);
   });
 
-  it('el estado vacío agrupa los módulos por área como el menú', () => {
+  it('el estado vacío agrupa los módulos por área como el menú y la ayuda nombra solo lo que el rol busca', () => {
     const view = buildSearchView({ text: '', searchable: false, snapshot: null, links });
 
     expect(view.notice).toBe('help');
@@ -214,5 +513,18 @@ describe('search-model', () => {
       'Ir a, Administración',
     ]);
     expect(view.helpText).toBe('Busca suscriptores y oportunidades, o ve directo a un módulo.');
+  });
+
+  it('la ayuda enumera con comas y «y» cuando el rol busca varios tipos', () => {
+    const wide: GlobalSearchNavLink[] = [
+      { href: '/dashboard/crm/subscribers', label: 'Suscriptores', area: 'Ventas y atención' },
+      { href: '/dashboard/assurance', label: 'Mesa de ayuda', area: 'Ventas y atención' },
+      { href: '/dashboard/operations', label: 'Operaciones', area: 'Campo' },
+      { href: '/dashboard/inventory', label: 'Inventario', area: 'Campo' },
+    ];
+
+    expect(
+      buildSearchView({ text: '', searchable: false, snapshot: null, links: wide }).helpText,
+    ).toBe('Busca suscriptores, tickets, órdenes de trabajo y equipos, o ve directo a un módulo.');
   });
 });

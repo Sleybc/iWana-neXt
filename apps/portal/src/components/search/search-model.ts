@@ -1,16 +1,31 @@
-import { navGroups } from '@/components/layout/portal-nav';
-import { formatExpedienteStatus } from '@/components/crm/expedientes/expediente-ui';
+import type {
+  PortalSearchGroup,
+  PortalSearchGroupType,
+  PortalSearchItem,
+  PortalSearchResult,
+} from '@iwana/shared';
 import {
+  getAssuranceTicketStatusLabel,
+  getAssuranceTicketTypeLabel,
+  formatAssuranceDateTime,
+} from '@/components/assurance/assurance-labels';
+import { navGroups } from '@/components/layout/portal-nav';
+import {
+  formatAcquisitionChannel,
+  formatExpedienteStatus,
+} from '@/components/crm/expedientes/expediente-ui';
+import {
+  CONTRACT_STATUS_META,
+  formatContractAlias,
   formatLocationLabel,
+  PERSON_TYPE_META,
   SUBSCRIBER_STATUS_META,
 } from '@/components/crm/subscribers/subscriber-ui';
-import type { SubscriberListItem } from '@iwana/shared';
-import type {
-  ExpedienteRecord,
-  GlobalSearchRemote,
-  GlobalSearchRemoteResponse,
-  GlobalSearchRemoteType,
-} from '@/lib/api-client';
+import { getSerializedAssetStatusLabel } from '@/components/inventory/inventory-labels';
+import {
+  EXECUTION_ORDER_STATUS_LABELS,
+  EXECUTION_ORDER_WORK_TYPE_LABELS,
+} from '@/components/operations/operations-labels';
 
 /** Spec 2026-11-30 §4.2 y §8: mínimo de caracteres, espera y tope del campo. */
 export const SEARCH_MIN_CHARS = 3;
@@ -20,11 +35,24 @@ export const SEARCH_MAX_CHARS = 80;
 export const SEARCH_ROWS_PER_GROUP = 5;
 export const SEARCH_GOTO_ROWS = 3;
 
-const SUBSCRIBERS_HREF = '/dashboard/crm/subscribers';
-const EXPEDIENTES_HREF = '/dashboard/crm/expedientes';
+/**
+ * Tipos del servidor que el portal sabe abrir por id (spec §4.4 y CA-30). Un tipo que falta aquí no
+ * se pinta: ni sus filas, ni su error, ni su «Mejor coincidencia».
+ * Factura y usuario esperan un destino por id (DEC-2); equipo y orden abren su ficha con `?abrir=`
+ * y `?executionOrderId=` respectivamente. Se ordenan como en §6.1.
+ */
+const SEARCHABLE_TYPES = [
+  'subscriber',
+  'ticket',
+  'contract',
+  'opportunity',
+  'execution_order',
+  'equipment',
+] as const satisfies readonly PortalSearchGroupType[];
+type SearchableType = (typeof SEARCHABLE_TYPES)[number];
 
-export type GlobalSearchGroupKey = 'goto' | GlobalSearchRemoteType;
-export type GlobalSearchItemType = 'module' | 'subscriber' | 'expediente';
+export type GlobalSearchGroupKey = 'best' | 'goto' | PortalSearchGroupType;
+export type GlobalSearchItemType = 'module' | SearchableType;
 
 /** Fila de resultado: solo datos aprobados para mostrarse (spec §4.4), nunca PII. */
 export interface GlobalSearchItem {
@@ -36,6 +64,8 @@ export interface GlobalSearchItem {
   detail: string;
   /** Etiqueta de estado en español (chip a la derecha). */
   status: string | null;
+  /** «Coincide el teléfono»: solo cuando lo que coincidió no es el título (spec §4.3). */
+  matchChip: string | null;
   /** Ruta por id: sin texto de búsqueda ni PII. */
   route: string;
 }
@@ -45,19 +75,30 @@ export interface GlobalSearchGroup {
   label: string;
   total: number;
   state: 'ok' | 'error';
+  /** Resultado de un texto anterior que se conserva bajo el límite de uso: no se opera con teclado. */
+  stale?: boolean;
   items: GlobalSearchItem[];
+}
+
+export interface GlobalSearchRateLimit {
+  window: 'minute' | 'hour';
+  /** Segundos que faltan para poder volver a buscar. */
+  seconds: number;
 }
 
 export interface GlobalSearchSnapshot {
   /** Texto normalizado al que responde esta captura. */
   query: string;
   groups: GlobalSearchGroup[];
-  /** ¿Se consultó algún listado remoto? Distingue «sin resultados» de «solo navegación». */
+  /** ¿Se consultó al servidor? Distingue «sin resultados» de «solo navegación». */
   searchedRemote: boolean;
-  /** Todos los listados consultados fallaron. */
+  /** Todos los grupos consultados fallaron o la consulta entera falló. */
   allFailed: boolean;
   /** Sesión vencida: la resuelve el shell; la búsqueda no pinta nada propio (spec §6). */
   sessionExpired?: boolean;
+  /** «Mejor coincidencia»: el único registro visible que coincide por identificador (DEC-1). */
+  exact: GlobalSearchItem | null;
+  rateLimit?: GlobalSearchRateLimit;
 }
 
 export interface GlobalSearchNavLink {
@@ -70,6 +111,22 @@ export interface GlobalSearchNavLink {
 /** Quita caracteres de control (pegado) y recorta al tope del campo. */
 export function sanitizeSearchInput(value: string): string {
   return value.replace(/\p{Cc}/gu, '').slice(0, SEARCH_MAX_CHARS);
+}
+
+const EMAIL_SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/u;
+const NUMERIC_SHAPE = /^\+?[\d\s().,-]+$/u;
+
+/**
+ * ¿Parece documento, teléfono o correo? Solo decide si un límite por hora retiene la consulta (ADR-119 D1).
+ * // atajo: aproxima la forma del clasificador del servidor, que es quien decide; ajustar si divergen.
+ */
+export function looksLikePersonalIdentifier(text: string): boolean {
+  if (EMAIL_SHAPE.test(text)) {
+    return true;
+  }
+
+  const digits = text.replace(/\D/gu, '').length;
+  return NUMERIC_SHAPE.test(text) && digits >= 5 && digits <= 15;
 }
 
 export function normalizeSearchText(value: string): string {
@@ -124,21 +181,47 @@ export function withNavAreas(links: ReadonlyArray<{ href: string; label: string 
   );
 }
 
-/** Listados remotos que el rol puede abrir: los mismos que el menú le muestra. */
-export function remoteTypesFor(
-  links: ReadonlyArray<GlobalSearchNavLink>,
-): GlobalSearchRemoteType[] {
+/** Módulo del menú que da acceso a cada tipo: sin él, el rol no tiene nada que buscar ahí. */
+const NAV_HREF_BY_TYPE: Record<SearchableType, string> = {
+  subscriber: '/dashboard/crm/subscribers',
+  ticket: '/dashboard/assurance',
+  contract: '/dashboard/crm/subscribers',
+  opportunity: '/dashboard/crm/expedientes',
+  execution_order: '/dashboard/operations',
+  equipment: '/dashboard/inventory',
+};
+
+/**
+ * Tipos que el menú del rol deja buscar. Solo decide si se consulta y qué nombra la ayuda: el
+ * permiso real lo aplica el servidor y manda su lista de grupos (spec §2.4). Los contratos viajan con
+ * los suscriptores y no se nombran aparte.
+ */
+export function remoteTypesFor(links: ReadonlyArray<GlobalSearchNavLink>): SearchableType[] {
   const hrefs = new Set(links.map((link) => link.href));
-  const types: GlobalSearchRemoteType[] = [];
-  if (hrefs.has(SUBSCRIBERS_HREF)) types.push('subscribers');
-  if (hrefs.has(EXPEDIENTES_HREF)) types.push('expedientes');
-  return types;
+  return SEARCHABLE_TYPES.filter((type) => hrefs.has(NAV_HREF_BY_TYPE[type]));
 }
 
 export const GLOBAL_SEARCH_GROUP_LABELS: Record<GlobalSearchGroupKey, string> = {
+  best: 'Mejor coincidencia',
   goto: 'Ir a',
-  subscribers: 'Suscriptores',
-  expedientes: 'Oportunidades',
+  subscriber: 'Suscriptores',
+  ticket: 'Tickets',
+  contract: 'Contratos',
+  invoice: 'Facturas',
+  opportunity: 'Oportunidades',
+  execution_order: 'Órdenes de trabajo',
+  equipment: 'Equipos',
+  ip_assignment: 'Direcciones IP',
+  user: 'Usuarios',
+};
+
+const TYPE_LABELS: Record<SearchableType, string> = {
+  subscriber: 'Suscriptor',
+  ticket: 'Ticket',
+  contract: 'Contrato',
+  opportunity: 'Oportunidad',
+  execution_order: 'Orden de trabajo',
+  equipment: 'Equipo',
 };
 
 function moduleItem(link: GlobalSearchNavLink): GlobalSearchItem {
@@ -149,6 +232,7 @@ function moduleItem(link: GlobalSearchNavLink): GlobalSearchItem {
     typeLabel: 'Módulo',
     detail: link.area ?? '',
     status: null,
+    matchChip: null,
     route: link.href,
   };
 }
@@ -204,106 +288,293 @@ function gotoLeads(links: ReadonlyArray<GlobalSearchNavLink>, query: string): bo
   );
 }
 
-const SUBSCRIBER_FALLBACK_TITLE = 'Suscriptor sin nombre';
+const NO_LOCATION_LABEL = 'Sin ubicación';
 
-function subscriberItem(subscriber: SubscriberListItem): GlobalSearchItem {
-  const anonymized = Boolean(subscriber.anonymizedAt);
-  const name =
-    subscriber.commercialName?.trim() ||
-    subscriber.businessName?.trim() ||
-    [subscriber.firstName, subscriber.lastName].filter(Boolean).join(' ').trim() ||
-    SUBSCRIBER_FALLBACK_TITLE;
-  // Titular bloqueado o anonimizado: sin municipio (spec §4.4, P-7).
-  const hidesLocation = anonymized || subscriber.privacyRestricted;
-  const location = hidesLocation ? '' : formatLocationLabel(subscriber.city);
-
-  return {
-    id: `subscriber:${subscriber.id}`,
-    type: 'subscriber',
-    title: anonymized ? 'Suscriptor anonimizado' : name,
-    typeLabel: 'Suscriptor',
-    detail: location,
-    status: SUBSCRIBER_STATUS_META[subscriber.status]?.label ?? null,
-    route: `/dashboard/crm/subscribers/${subscriber.id}`,
-  };
+/** Municipio con respaldo; un titular bloqueado o anonimizado no lleva ni el respaldo (P-7). */
+function locationOf(municipality: string | null, protectedHolder = false): string {
+  return protectedHolder ? '' : formatLocationLabel(municipality) || NO_LOCATION_LABEL;
 }
 
-function expedienteItem(expediente: ExpedienteRecord): GlobalSearchItem {
-  const anonymized = Boolean(expediente.anonymizedAt);
-  const hidesLocation = anonymized || expediente.privacyRestricted;
-
-  return {
-    id: `expediente:${expediente.id}`,
-    type: 'expediente',
-    title: anonymized
-      ? 'Oportunidad anonimizada'
-      : expediente.fullName?.trim() || 'Oportunidad sin nombre',
-    typeLabel: 'Oportunidad',
-    detail:
-      hidesLocation || !expediente.municipality ? '' : formatLocationLabel(expediente.municipality),
-    status: formatExpedienteStatus(expediente.status),
-    route: `/dashboard/crm/expedientes/${expediente.id}`,
-  };
+/** «Doc. ···1234»: solo los últimos dígitos y siempre tres puntos, sin revelar el largo (CA-45). */
+function maskedDocumentLabel(masked: string | null): string {
+  const tail = masked?.replace(/^•+/u, '') ?? '';
+  return tail ? `Doc. ···${tail}` : 'Doc. no disponible';
 }
 
-function remoteGroup<TRecord>(
-  key: GlobalSearchRemoteType,
-  remote: GlobalSearchRemote<TRecord> | undefined,
-  toItem: (record: TRecord) => GlobalSearchItem,
-): GlobalSearchGroup | null {
-  if (!remote) {
+const CONTACT_CHIPS: Partial<Record<NonNullable<PortalSearchItem['matchedBy']>, string>> = {
+  document: 'Coincide el documento',
+  phone: 'Coincide el teléfono',
+  email: 'Coincide el correo',
+};
+
+function matchChipOf(item: PortalSearchItem): string | null {
+  if (item.type === 'contract') {
+    return item.matchedField === 'address' ? 'Coincide la dirección' : null;
+  }
+
+  if (item.type !== 'subscriber' && item.type !== 'opportunity') {
     return null;
   }
 
+  if (
+    item.type === 'subscriber' &&
+    item.matchedBy === 'document' &&
+    item.personType === 'JURIDICA'
+  ) {
+    return 'Coincide el NIT';
+  }
+
+  return item.matchedBy ? (CONTACT_CHIPS[item.matchedBy] ?? null) : null;
+}
+
+function joinDetail(parts: ReadonlyArray<string>): string {
+  return parts.filter(Boolean).join(' · ');
+}
+
+interface ItemView {
+  title: string;
+  detail: string;
+  status: string;
+  route: string;
+}
+
+function itemView(item: PortalSearchItem): ItemView | null {
+  switch (item.type) {
+    case 'subscriber': {
+      const protectedHolder = item.privacy !== 'none';
+      return {
+        title:
+          item.privacy === 'anonymized'
+            ? 'Suscriptor anonimizado'
+            : item.title?.trim() || 'Suscriptor sin nombre',
+        detail: joinDetail([
+          PERSON_TYPE_META[item.personType]?.label ?? '',
+          locationOf(item.municipality, protectedHolder),
+          maskedDocumentLabel(item.maskedDocument),
+        ]),
+        status: SUBSCRIBER_STATUS_META[item.status]?.label ?? '',
+        route: `/dashboard/crm/subscribers/${item.id}`,
+      };
+    }
+    case 'opportunity':
+      return {
+        title:
+          item.privacy === 'anonymized'
+            ? 'Oportunidad anonimizada'
+            : item.title?.trim() || 'Oportunidad sin nombre',
+        detail: joinDetail([
+          formatAcquisitionChannel(item.channel),
+          locationOf(item.municipality, item.privacy !== 'none'),
+          formatAssuranceDateTime(item.createdAt),
+        ]),
+        status: formatExpedienteStatus(item.status),
+        route: `/dashboard/crm/expedientes/${item.id}`,
+      };
+    case 'ticket':
+      return {
+        title: item.title,
+        detail: joinDetail([
+          getAssuranceTicketTypeLabel(item.category),
+          formatAssuranceDateTime(item.filedAt),
+        ]),
+        status: getAssuranceTicketStatusLabel(item.status),
+        route: `/dashboard/assurance/tickets/${item.id}`,
+      };
+    case 'contract':
+      return {
+        title: formatContractAlias(item.title) || 'Contrato sin alias',
+        detail: joinDetail([
+          item.planName?.trim() || 'Sin plan',
+          locationOf(item.municipality, item.privacy !== 'none'),
+        ]),
+        status: CONTRACT_STATUS_META[item.status]?.label ?? '',
+        route: `/dashboard/crm/subscribers/${item.subscriberId}/services/${item.id}`,
+      };
+    case 'execution_order':
+      return {
+        title: item.title,
+        detail: joinDetail([
+          EXECUTION_ORDER_WORK_TYPE_LABELS[item.orderType] ?? '',
+          item.scheduledAt ? formatAssuranceDateTime(item.scheduledAt) : 'Sin programar',
+          locationOf(item.municipality),
+        ]),
+        status: EXECUTION_ORDER_STATUS_LABELS[item.status] ?? '',
+        route: `/dashboard/operations/execution-orders?executionOrderId=${item.id}`,
+      };
+    case 'equipment':
+      return {
+        title: item.title,
+        detail: joinDetail([
+          [item.brand, item.model].filter(Boolean).join(' '),
+          item.warehouse ?? '',
+        ]),
+        status: getSerializedAssetStatusLabel(item.status),
+        route: `/dashboard/inventory?abrir=${item.id}`,
+      };
+    default:
+      return null;
+  }
+}
+
+/** Fila de un resultado del servidor; `null` si su tipo aún no tiene destino por id (CA-30). */
+export function toGlobalSearchItem(item: PortalSearchItem): GlobalSearchItem | null {
+  const view = itemView(item);
+  if (!view || !isSearchableType(item.type)) {
+    return null;
+  }
+
+  return {
+    id: `${item.type}:${item.id}`,
+    type: item.type,
+    title: view.title,
+    typeLabel: TYPE_LABELS[item.type],
+    detail: view.detail,
+    status: view.status || null,
+    matchChip: matchChipOf(item),
+    route: view.route,
+  };
+}
+
+export function isSearchableType(type: string): type is SearchableType {
+  return (SEARCHABLE_TYPES as readonly string[]).includes(type);
+}
+
+interface BuiltGroup {
+  group: GlobalSearchGroup | null;
+  best: GlobalSearchItem | null;
+}
+
+/**
+ * Un grupo del servidor. El registro de «Mejor coincidencia» sale de su grupo y de su total, así no
+ * se repite ni cambia el «Hay N más» (CA-29).
+ */
+function remoteGroup(group: PortalSearchGroup, exactId: string | null): BuiltGroup {
+  const key = group.type;
   const label = GLOBAL_SEARCH_GROUP_LABELS[key];
 
-  if (remote.status === 'error') {
-    return { key, label, total: 0, state: 'error', items: [] };
+  // `timeout` se trata como `error`: en ambos casos solo se puede reintentar.
+  if (group.status !== 'ok') {
+    return { group: { key, label, total: 0, state: 'error', items: [] }, best: null };
   }
 
-  if (remote.data.length === 0) {
-    return null;
+  const mapped = group.items.flatMap((item) => toGlobalSearchItem(item) ?? []);
+  const best = exactId ? (mapped.find((item) => item.id === `${key}:${exactId}`) ?? null) : null;
+  const rest = mapped.filter((item) => item !== best);
+
+  if (rest.length === 0) {
+    return { group: null, best };
   }
 
   return {
-    key,
-    label,
-    total: Math.max(remote.total, remote.data.length),
-    state: 'ok',
-    items: remote.data.slice(0, SEARCH_ROWS_PER_GROUP).map(toItem),
+    group: {
+      key,
+      label,
+      total: Math.max(group.total ?? 0, mapped.length) - (best ? 1 : 0),
+      state: 'ok',
+      items: rest.slice(0, SEARCH_ROWS_PER_GROUP),
+    },
+    best,
   };
 }
 
 /** Captura vacía para un texto cuya consulta terminó con 401: cierra el estado pendiente sin pintar. */
 export function buildSessionExpiredSnapshot(query: string): GlobalSearchSnapshot {
-  return { query, groups: [], searchedRemote: false, allFailed: false, sessionExpired: true };
+  return {
+    query,
+    groups: [],
+    searchedRemote: false,
+    allFailed: false,
+    exact: null,
+    sessionExpired: true,
+  };
 }
 
-/** Orden fijo de §6.1: Suscriptores, Oportunidades, Ir a (que sube si el texto abre un módulo). */
-export function buildSnapshot(
+/** La consulta entera falló (red, 5xx, tiempo o respuesta fuera de contrato): error total. */
+export function buildFailedSnapshot(
   query: string,
-  remote: GlobalSearchRemoteResponse | null,
   links: ReadonlyArray<GlobalSearchNavLink>,
 ): GlobalSearchSnapshot {
   const goto = buildModuleGroup(links, query);
-  const remoteGroups = [
-    remoteGroup('subscribers', remote?.subscribers, subscriberItem),
-    remoteGroup('expedientes', remote?.expedientes, expedienteItem),
-  ].filter((group): group is GlobalSearchGroup => group !== null);
-  const requested = [remote?.subscribers, remote?.expedientes].filter(
-    (entry): entry is NonNullable<typeof entry> => entry !== undefined,
-  );
+  return {
+    query,
+    groups: goto ? [goto] : [],
+    searchedRemote: true,
+    allFailed: true,
+    exact: null,
+  };
+}
 
-  const groups = goto
-    ? gotoLeads(links, query)
-      ? [goto, ...remoteGroups]
-      : [...remoteGroups, goto]
-    : remoteGroups;
+/**
+ * Límite de uso: se conservan los resultados del texto anterior (sin «Mejor coincidencia» y sin
+ * teclado) y «Ir a» sigue disponible para el texto actual (spec §6, CA-46).
+ */
+export function buildRateLimitedSnapshot(
+  query: string,
+  previous: GlobalSearchSnapshot | null,
+  links: ReadonlyArray<GlobalSearchNavLink>,
+  rateLimit: GlobalSearchRateLimit,
+): GlobalSearchSnapshot {
+  const goto = buildModuleGroup(links, query);
+  const kept = (previous?.groups ?? [])
+    .filter((group) => group.key !== 'goto' && group.state === 'ok')
+    .map((group): GlobalSearchGroup => ({ ...group, stale: true }));
 
   return {
     query,
-    groups,
-    searchedRemote: requested.length > 0,
-    allFailed: requested.length > 0 && requested.every((entry) => entry.status === 'error'),
+    groups: [...(goto ? [goto] : []), ...kept],
+    searchedRemote: false,
+    allFailed: false,
+    exact: null,
+    rateLimit,
   };
+}
+
+/** Orden fijo de §6.1: Mejor coincidencia, grupos del servidor y «Ir a» (que sube si el texto abre un módulo). */
+export function buildSnapshot(
+  query: string,
+  result: PortalSearchResult | null,
+  links: ReadonlyArray<GlobalSearchNavLink>,
+): GlobalSearchSnapshot {
+  const goto = buildModuleGroup(links, query);
+  const served = (result?.groups ?? []).filter((group) => isSearchableType(group.type));
+  const built = served.map((group) =>
+    remoteGroup(group, result?.exactMatch?.type === group.type ? result.exactMatch.id : null),
+  );
+  const exact = built.find((entry) => entry.best)?.best ?? null;
+  const remoteGroups = built.flatMap((entry) => entry.group ?? []);
+  const bestGroup: GlobalSearchGroup[] = exact
+    ? [
+        {
+          key: 'best',
+          label: GLOBAL_SEARCH_GROUP_LABELS.best,
+          total: 1,
+          state: 'ok',
+          items: [exact],
+        },
+      ]
+    : [];
+  const middle = [...bestGroup, ...remoteGroups];
+
+  return {
+    query,
+    groups: goto ? (gotoLeads(links, query) ? [goto, ...middle] : [...middle, goto]) : middle,
+    searchedRemote: result !== null,
+    allFailed: served.length > 0 && served.every((group) => group.status !== 'ok'),
+    exact,
+  };
+}
+
+/** Reemplaza un grupo reintentado. Un grupo nuevo con registros deja de ser «único»: sin «Mejor coincidencia». */
+export function mergeGroupRetry(
+  base: PortalSearchResult,
+  retried: PortalSearchResult,
+  type: PortalSearchGroupType,
+): PortalSearchResult {
+  const replacement = retried.groups.find((group) => group.type === type);
+  const groups = base.groups.flatMap((group) =>
+    group.type !== type ? [group] : replacement ? [replacement] : [],
+  );
+  const addsRecords = replacement?.status === 'ok' && replacement.items.length > 0;
+
+  return { ...base, groups, exactMatch: addsRecords ? null : base.exactMatch };
 }

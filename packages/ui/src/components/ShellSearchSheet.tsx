@@ -7,7 +7,18 @@ import { cn } from '../lib/utils';
 import { headerIconControlClassName, interactiveFocusClassName } from '../focus';
 
 const FOCUSABLE_SELECTOR =
-  'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+  'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]';
+
+/**
+ * Controles a los que Tab llega de verdad. El buscador pinta filas `<a role="option" tabindex="-1">`
+ * que reciben el foco por `aria-activedescendant` y nunca por Tab: contarlas como «último» dejaba
+ * escapar el Tab desde el último control real.
+ */
+function tabbableIn(container: HTMLElement): HTMLElement[] {
+  return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
+    (element) => element.tabIndex >= 0 && !element.closest('[hidden], [inert]'),
+  );
+}
 
 interface ShellSearchSheetProps {
   open: boolean;
@@ -102,7 +113,7 @@ export function ShellSearchSheet({
         return;
       }
 
-      const focusables = Array.from(sheet.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR));
+      const focusables = tabbableIn(sheet);
       const first = focusables[0];
       const last = focusables[focusables.length - 1];
       if (!first || !last) {

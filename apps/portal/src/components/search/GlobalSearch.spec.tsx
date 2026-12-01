@@ -2,9 +2,22 @@ import '@testing-library/jest-dom';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { axe } from 'jest-axe';
-import { AccessPermissionKey, UserRole, type SubscriberListItem } from '@iwana/shared';
+import { AccessPermissionKey, UserRole, type PortalSearchResult } from '@iwana/shared';
 import { GlobalSearch } from './GlobalSearch';
-import { ApiError, globalSearchApi, type ExpedienteRecord } from '@/lib/api-client';
+import { ApiError, globalSearchApi } from '@/lib/api-client';
+import {
+  contractItem,
+  equipmentItem,
+  executionOrderItem,
+  failedGroup,
+  fixtureId,
+  invoiceItem,
+  okGroup,
+  opportunityItem,
+  searchResult,
+  subscriberItem,
+  ticketItem,
+} from './search-test-fixtures';
 
 const pushMock = jest.fn();
 let pathnameMock = '/dashboard';
@@ -28,6 +41,7 @@ jest.mock('@/lib/api-client', () => ({
       public readonly status: number,
       public readonly code: string,
       message: string,
+      public readonly details?: unknown,
     ) {
       super(message);
       this.name = 'ApiError';
@@ -65,40 +79,17 @@ const PII = {
   email: 'ana.prueba@example.test',
 };
 
-const subscriberFixture = {
-  id: 'sub-1',
-  status: 'ACTIVE',
-  personType: 'NATURAL',
-  firstName: 'Ana',
-  lastName: 'Gómez',
-  businessName: null,
-  commercialName: null,
-  anonymizedAt: null,
-  privacyRestricted: false,
-  city: 'Bogotá',
-  documentNumber: PII.document,
-  phone: PII.phone,
-  email: PII.email,
-} as unknown as SubscriberListItem;
+/** Respuesta con un suscriptor y una oportunidad, con la forma del contrato v2. */
+function remoteResponse(query: string): PortalSearchResult {
+  return searchResult(query, [
+    okGroup('subscriber', [subscriberItem()]),
+    okGroup('opportunity', [opportunityItem()]),
+  ]);
+}
 
-const expedienteFixture = {
-  id: 'exp-1',
-  fullName: 'Carlos Pérez',
-  status: 'EN_COTIZACION',
-  municipality: 'Medellín',
-  anonymizedAt: null,
-  privacyRestricted: false,
-  documentNumber: PII.document,
-  phonePrimary: PII.phone,
-  emailPrimary: PII.email,
-} as unknown as ExpedienteRecord;
-
-function remoteResponse(query: string) {
-  return {
-    query,
-    subscribers: { status: 'ok', data: [subscriberFixture], total: 1 },
-    expedientes: { status: 'ok', data: [expedienteFixture], total: 1 },
-  };
+/** Respuesta con los grupos dados, para el texto buscado. */
+function respondWith(...groups: Parameters<typeof searchResult>[1]) {
+  searchMock.mockImplementation(async (query: string) => searchResult(query, groups));
 }
 
 async function expectNoAxeViolations() {
@@ -170,7 +161,7 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
       expect(searchMock).toHaveBeenCalledWith(
         'ana',
         5,
-        expect.objectContaining({ groups: ['subscribers', 'expedientes'] }),
+        expect.objectContaining({ signal: expect.any(AbortSignal) }),
       );
     });
 
@@ -237,31 +228,25 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
       expect(document.body.textContent).toContain('↑ ↓ para moverte · Enter para abrir');
     });
 
-    it('Búsqueda CA-4: solo consulta los listados cuyo menú ve el rol', async () => {
+    it('Búsqueda CA-4: el servidor manda solo los grupos que el rol puede leer y el portal no pide ninguno más', async () => {
       mockAccess(UserRole.SUPPORT, [AccessPermissionKey.CRM_EXPEDIENTES_READ]);
-      searchMock.mockImplementation(async (query: string) => ({
-        query,
-        expedientes: { status: 'ok', data: [expedienteFixture], total: 1 },
-      }));
+      searchMock.mockImplementation(async (query: string) =>
+        searchResult(query, [okGroup('opportunity', [opportunityItem()])]),
+      );
       const user = setup();
       render(<GlobalSearch />);
       await typeAndSettle(user, 'carlos');
 
       await screen.findByRole('option', { name: /Carlos Pérez/ });
-      expect(searchMock).toHaveBeenCalledWith(
-        'carlos',
-        5,
-        expect.objectContaining({ groups: ['expedientes'] }),
-      );
+      expect(searchMock.mock.calls[0]?.[2]).not.toHaveProperty('groups');
       expect(screen.queryByRole('group', { name: /Suscriptores/ })).not.toBeInTheDocument();
     });
 
     it('Búsqueda CA-4: un grupo sin permiso no deja ni aviso ni grupo vacío', async () => {
       mockAccess(UserRole.SUPPORT, [AccessPermissionKey.CRM_EXPEDIENTES_READ]);
-      searchMock.mockImplementation(async (query: string) => ({
-        query,
-        expedientes: { status: 'ok', data: [expedienteFixture], total: 1 },
-      }));
+      searchMock.mockImplementation(async (query: string) =>
+        searchResult(query, [okGroup('opportunity', [opportunityItem()])]),
+      );
       const user = setup();
       render(<GlobalSearch />);
       await user.click(input());
@@ -274,12 +259,21 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
       expect(screen.queryByText(/acceso|permiso/i)).not.toBeInTheDocument();
     });
 
-    it('Búsqueda CA-5: un listado que falla pinta su fila con «Reintentar» y deja visibles los demás', async () => {
-      searchMock.mockImplementation(async (query: string) => ({
-        query,
-        subscribers: { status: 'ok', data: [subscriberFixture], total: 1 },
-        expedientes: { status: 'error' },
-      }));
+    it('Búsqueda CA-4: un 403 de la búsqueda no deja error ni «sin resultados»: solo «Ir a»', async () => {
+      searchMock.mockRejectedValue(new ApiError(403, 'FORBIDDEN', 'Sin acceso'));
+      const user = setup();
+      render(<GlobalSearch />);
+      await typeAndSettle(user, 'ventas');
+
+      await screen.findByRole('option', { name: /Oportunidades/ });
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(
+        screen.queryByText(/No pudimos|No encontramos|acceso|permiso/i),
+      ).not.toBeInTheDocument();
+    });
+
+    it('Búsqueda CA-5: un grupo que falla pinta su fila con «Reintentar» y deja visibles los demás', async () => {
+      respondWith(okGroup('subscriber', [subscriberItem()]), failedGroup('opportunity'));
       const user = setup();
       render(<GlobalSearch />);
       await typeAndSettle(user, 'ana');
@@ -290,24 +284,56 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
       });
       expect(failed).toBeInTheDocument();
       expect(screen.queryByText(/No encontramos resultados/)).not.toBeInTheDocument();
+    });
 
+    it('Búsqueda CA-5: un grupo en timeout se trata igual que uno en error', async () => {
+      respondWith(okGroup('subscriber', [subscriberItem()]), failedGroup('ticket', 'timeout'));
+      const user = setup();
+      render(<GlobalSearch />);
+      await typeAndSettle(user, 'ana');
+
+      expect(
+        await screen.findByRole('option', { name: 'No pudimos buscar en Tickets. Reintentar' }),
+      ).toBeInTheDocument();
+      expect(screen.getByRole('option', { name: /Ana Gómez/ })).toBeInTheDocument();
+    });
+
+    it('Búsqueda CA-24: «Reintentar» pide solo ese grupo y lo reemplaza sin tocar los demás', async () => {
+      let attempt = 0;
+      searchMock.mockImplementation(async (query: string, _limit: number, options: object) => {
+        attempt += 1;
+        return 'groups' in options
+          ? searchResult(query, [okGroup('opportunity', [opportunityItem()])])
+          : searchResult(query, [
+              okGroup('subscriber', [subscriberItem()]),
+              failedGroup('opportunity'),
+            ]);
+      });
+      const user = setup();
+      render(<GlobalSearch />);
+      await typeAndSettle(user, 'ana');
+      const failed = await screen.findByRole('option', {
+        name: 'No pudimos buscar en Oportunidades. Reintentar',
+      });
       searchMock.mockClear();
+
       await user.click(failed);
       await waitDebounce(0);
+
+      expect(attempt).toBe(2);
       expect(searchMock).toHaveBeenCalledTimes(1);
       expect(searchMock).toHaveBeenCalledWith(
         'ana',
         5,
-        expect.objectContaining({ groups: ['expedientes'] }),
+        expect.objectContaining({ groups: ['opportunity'] }),
       );
+      expect(await screen.findByRole('option', { name: /Carlos Pérez/ })).toBeInTheDocument();
+      expect(screen.getByRole('option', { name: /Ana Gómez/ })).toBeInTheDocument();
+      expect(screen.queryByText(/No pudimos buscar/)).not.toBeInTheDocument();
     });
 
     it('Búsqueda CA-5: si fallan todos se ve el error total y nunca «sin resultados»', async () => {
-      searchMock.mockImplementation(async (query: string) => ({
-        query,
-        subscribers: { status: 'error' },
-        expedientes: { status: 'error' },
-      }));
+      respondWith(failedGroup('subscriber'), failedGroup('opportunity', 'timeout'));
       const user = setup();
       render(<GlobalSearch />);
       await typeAndSettle(user, 'ana');
@@ -320,11 +346,7 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
     });
 
     it('sin coincidencias muestra el mensaje y la sugerencia según lo escrito', async () => {
-      searchMock.mockImplementation(async (query: string) => ({
-        query,
-        subscribers: { status: 'ok', data: [], total: 0 },
-        expedientes: { status: 'ok', data: [], total: 0 },
-      }));
+      respondWith();
       const user = setup();
       render(<GlobalSearch />);
       await typeAndSettle(user, 'zzzq');
@@ -342,14 +364,11 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
       await screen.findByRole('option', { name: /Ana Gómez/ });
 
       const hrefs = screen.getAllByRole('option').map((option) => option.getAttribute('href'));
-      expect(hrefs).toContain('/dashboard/crm/subscribers/sub-1');
-      expect(hrefs).toContain('/dashboard/crm/expedientes/exp-1');
+      expect(hrefs).toContain(`/dashboard/crm/subscribers/${fixtureId(1)}`);
+      expect(hrefs).toContain(`/dashboard/crm/expedientes/${fixtureId(2)}`);
       for (const href of hrefs) {
         expect(href).not.toMatch(/@|search=|\?|ana/i);
       }
-      expect(
-        searchMock.mock.calls.every(([, , options]) => !options.groups.includes('users')),
-      ).toBe(true);
     });
 
     it('Búsqueda CA-14: muestra etiquetas en español y no valores crudos', async () => {
@@ -481,21 +500,13 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
       await user.click(input());
       await expectNoAxeViolations();
 
-      searchMock.mockImplementation(async (query: string) => ({
-        query,
-        subscribers: { status: 'ok', data: [], total: 0 },
-        expedientes: { status: 'ok', data: [], total: 0 },
-      }));
+      respondWith();
       await user.type(input(), 'zzzq');
       await waitDebounce();
       await screen.findByText(/No encontramos resultados/);
       await expectNoAxeViolations();
 
-      searchMock.mockImplementation(async (query: string) => ({
-        query,
-        subscribers: { status: 'error' },
-        expedientes: { status: 'error' },
-      }));
+      respondWith(failedGroup('subscriber'), failedGroup('opportunity'));
       await user.type(input(), 'x');
       await waitDebounce();
       await screen.findByRole('alert');
@@ -557,12 +568,8 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
       expect(screen.getByRole('status')).toBeEmptyDOMElement();
     });
 
-    it('Enter sobre «Reintentar» reintenta solo ese listado', async () => {
-      searchMock.mockImplementation(async (query: string) => ({
-        query,
-        subscribers: { status: 'ok', data: [subscriberFixture], total: 1 },
-        expedientes: { status: 'error' },
-      }));
+    it('Enter sobre «Reintentar» reintenta solo ese grupo', async () => {
+      respondWith(okGroup('subscriber', [subscriberItem()]), failedGroup('opportunity'));
       const user = setup();
       render(<GlobalSearch />);
       await typeAndSettle(user, 'ana');
@@ -575,7 +582,7 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
       expect(searchMock).toHaveBeenCalledWith(
         'ana',
         5,
-        expect.objectContaining({ groups: ['expedientes'] }),
+        expect.objectContaining({ groups: ['opportunity'] }),
       );
     });
 
@@ -620,7 +627,7 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
       expect(input()).not.toHaveAttribute('aria-activedescendant');
 
       await user.keyboard('{ArrowDown}{Enter}');
-      expect(pushMock).toHaveBeenCalledWith('/dashboard/crm/subscribers/sub-1');
+      expect(pushMock).toHaveBeenCalledWith(`/dashboard/crm/subscribers/${fixtureId(1)}`);
       await waitFor(() => expect(input()).toHaveValue(''));
     });
 
@@ -646,7 +653,7 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
       await user.keyboard('{ArrowDown}{Control>}{Enter}{/Control}');
 
       expect(openMock).toHaveBeenCalledWith(
-        '/dashboard/crm/subscribers/sub-1',
+        `/dashboard/crm/subscribers/${fixtureId(1)}`,
         '_blank',
         'noopener',
       );
@@ -691,17 +698,13 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
     });
 
     it('Búsqueda CA-15: un grupo con más resultados dice «5 de 12» y «Hay 7 más…»', async () => {
-      searchMock.mockImplementation(async (query: string) => ({
-        query,
-        subscribers: {
-          status: 'ok',
-          data: Array.from({ length: 5 }, (_, index) => ({
-            ...subscriberFixture,
-            id: `sub-${index}`,
-          })),
-          total: 12,
-        },
-      }));
+      respondWith(
+        okGroup(
+          'subscriber',
+          Array.from({ length: 5 }, (_, index) => subscriberItem({ id: fixtureId(20 + index) })),
+          12,
+        ),
+      );
       const user = setup();
       render(<GlobalSearch />);
       await typeAndSettle(user, 'ana');
@@ -826,6 +829,499 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
       }
       const clear = screen.getByRole('button', { name: 'Borrar búsqueda' });
       expect(clear).toHaveClass('h-11', 'w-11', 'lg:h-8', 'lg:w-8');
+    });
+  });
+
+  describe('capa 1: POST /portal/search', () => {
+    const exact = (type: 'subscriber' | 'ticket', id: string, matchedBy = 'document' as const) => ({
+      type,
+      id,
+      matchedBy,
+    });
+
+    it('Búsqueda CA-16: una sola consulta por texto, con el término y el límite, sin pedir grupos', async () => {
+      const user = setup();
+      render(<GlobalSearch />);
+      await typeAndSettle(user, 'ana');
+      await screen.findByRole('option', { name: /Ana Gómez/ });
+
+      expect(searchMock).toHaveBeenCalledTimes(1);
+      expect(searchMock).toHaveBeenCalledWith('ana', 5, { signal: expect.any(AbortSignal) });
+    });
+
+    it('Búsqueda CA-19: el portal envía el teléfono tal como se escribió; el servidor lo normaliza', async () => {
+      const user = setup();
+      render(<GlobalSearch />);
+      await typeAndSettle(user, '300 000 0000');
+
+      expect(searchMock).toHaveBeenCalledWith('300 000 0000', 5, expect.any(Object));
+    });
+
+    it('Búsqueda CA-18: un identificador exacto deja «Mejor coincidencia» con un solo registro activo y Enter lo abre por id', async () => {
+      searchMock.mockImplementation(async (query: string) =>
+        searchResult(query, [okGroup('subscriber', [subscriberItem({ matchedBy: 'document' })])], {
+          queryKind: 'document',
+          exactMatch: exact('subscriber', fixtureId(1)),
+        }),
+      );
+      const user = setup();
+      render(<GlobalSearch />);
+      await typeAndSettle(user, '10.000.001');
+
+      const best = await screen.findByRole('group', { name: 'Mejor coincidencia' });
+      const option = within(best).getByRole('option', { name: /Ana Gómez/ });
+      expect(option).toHaveAttribute('aria-selected', 'true');
+      expect(input()).toHaveAttribute('aria-activedescendant', option.id);
+      expect(screen.queryByRole('group', { name: /^Suscriptores/ })).not.toBeInTheDocument();
+      expect(option).toHaveTextContent('Coincide el documento');
+      expect(document.body.textContent).not.toContain(PII.document);
+
+      await user.keyboard('{Enter}');
+      expect(pushMock).toHaveBeenCalledWith(`/dashboard/crm/subscribers/${fixtureId(1)}`);
+    });
+
+    it('Búsqueda CA-27: un CUN exacto abre el ticket y el título muestra el CUN', async () => {
+      searchMock.mockImplementation(async (query: string) =>
+        searchResult(
+          query,
+          [okGroup('ticket', [ticketItem({ title: 'CUN-2026-0001', matchedBy: 'cun' })])],
+          { queryKind: 'cun', exactMatch: exact('ticket', fixtureId(3), 'cun' as never) },
+        ),
+      );
+      const user = setup();
+      render(<GlobalSearch />);
+      await typeAndSettle(user, 'CUN-2026-0001');
+
+      expect(await screen.findByRole('option', { name: /CUN-2026-0001, Ticket/ })).toBeVisible();
+      await user.keyboard('{Enter}');
+      expect(pushMock).toHaveBeenCalledWith(`/dashboard/assurance/tickets/${fixtureId(3)}`);
+    });
+
+    it('Búsqueda CA-20: un documento incompleto no encuentra nada y explica que se busca con el número completo', async () => {
+      respondWith();
+      const user = setup();
+      render(<GlobalSearch />);
+      await typeAndSettle(user, '1000');
+
+      expect(
+        await screen.findByText('Los documentos y teléfonos se buscan con el número completo.'),
+      ).toBeInTheDocument();
+    });
+
+    it('Búsqueda CA-21: tres homónimos no activan ninguno, Enter no navega y cada fila se distingue sin datos personales', async () => {
+      respondWith(
+        okGroup('subscriber', [
+          subscriberItem({ id: fixtureId(11), title: 'Carlos Pérez', maskedDocument: '•••1111' }),
+          subscriberItem({
+            id: fixtureId(12),
+            title: 'Carlos Pérez',
+            maskedDocument: '•••2222',
+            municipality: 'Cali',
+          }),
+          subscriberItem({
+            id: fixtureId(13),
+            title: 'Carlos Pérez',
+            maskedDocument: '•••3333',
+            privacy: 'blocked',
+            municipality: null,
+          }),
+        ]),
+      );
+      const user = setup();
+      render(<GlobalSearch />);
+      await typeAndSettle(user, 'carlos perez');
+
+      const rows = await screen.findAllByRole('option', { name: /Carlos Pérez/ });
+      expect(new Set(rows.map((row) => row.getAttribute('aria-label'))).size).toBe(3);
+      expect(rows.map((row) => row.getAttribute('aria-label'))).toEqual([
+        'Carlos Pérez, Suscriptor, Persona natural · Bogotá · Doc. ···1111, Activo',
+        'Carlos Pérez, Suscriptor, Persona natural · Cali · Doc. ···2222, Activo',
+        'Carlos Pérez, Suscriptor, Persona natural · Doc. ···3333, Activo',
+      ]);
+      expect(screen.queryByRole('option', { selected: true })).not.toBeInTheDocument();
+      expect(screen.queryByRole('group', { name: 'Mejor coincidencia' })).not.toBeInTheDocument();
+
+      await user.keyboard('{Enter}');
+      expect(pushMock).not.toHaveBeenCalled();
+      await user.keyboard('{ArrowDown}{ArrowDown}{Enter}');
+      expect(pushMock).toHaveBeenCalledWith(`/dashboard/crm/subscribers/${fixtureId(12)}`);
+    });
+
+    it('Búsqueda CA-22: un teléfono compartido no tiene «Mejor coincidencia» y cada fila dice «Coincide el teléfono»', async () => {
+      respondWith(
+        okGroup('subscriber', [
+          subscriberItem({ id: fixtureId(11), matchedBy: 'phone' }),
+          subscriberItem({ id: fixtureId(12), matchedBy: 'phone' }),
+        ]),
+      );
+      const user = setup();
+      render(<GlobalSearch />);
+      await typeAndSettle(user, '3000000000');
+
+      const rows = await screen.findAllByRole('option', { name: /Ana Gómez/ });
+      expect(rows).toHaveLength(2);
+      for (const row of rows) {
+        expect(row).toHaveTextContent('Coincide el teléfono');
+      }
+      expect(screen.queryByRole('group', { name: 'Mejor coincidencia' })).not.toBeInTheDocument();
+      expect(document.body.textContent).not.toContain(PII.phone);
+    });
+
+    it('Búsqueda CA-23: sin permiso de tickets o suscriptores el servidor no manda el grupo y no queda ni aviso ni error', async () => {
+      mockAccess(UserRole.TECHNICIAN, [AccessPermissionKey.CRM_SUBSCRIBERS_READ]);
+      respondWith(okGroup('opportunity', [opportunityItem()]));
+      const user = setup();
+      render(<GlobalSearch />);
+      await typeAndSettle(user, 'carlos');
+
+      await screen.findByRole('option', { name: /Carlos Pérez/ });
+      expect(
+        screen.queryByRole('group', { name: /Tickets|^Suscriptores/ }),
+      ).not.toBeInTheDocument();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(screen.queryByText(/acceso|permiso|ocult/i)).not.toBeInTheDocument();
+    });
+
+    it('Búsqueda CA-7: sin violaciones de ARIA (axe) con mejor coincidencia, chip y límite de uso', async () => {
+      searchMock.mockImplementation(async (query: string) =>
+        searchResult(query, [okGroup('subscriber', [subscriberItem({ matchedBy: 'phone' })])], {
+          exactMatch: exact('subscriber', fixtureId(1), 'phone' as never),
+        }),
+      );
+      const user = setup();
+      render(<GlobalSearch />);
+      await typeAndSettle(user, '3000000000');
+      await screen.findByRole('group', { name: 'Mejor coincidencia' });
+      await expectNoAxeViolations();
+
+      searchMock.mockRejectedValue(
+        new ApiError(429, 'PORTAL_SEARCH_RATE_LIMITED', 'Límite.', {
+          window: 'minute',
+          retryAfterSeconds: 30,
+        }),
+      );
+      await user.type(input(), '1');
+      await waitDebounce();
+      await screen.findAllByText(/Podrás volver a buscar en 30 segundos\./);
+      await expectNoAxeViolations();
+    });
+
+    it('Búsqueda CA-45: un titular anonimizado sale sin municipio, con su título propio y solo los últimos dígitos del documento', async () => {
+      respondWith(
+        okGroup('subscriber', [
+          subscriberItem({
+            privacy: 'anonymized',
+            title: null,
+            municipality: null,
+            maskedDocument: '•••••0001',
+          }),
+        ]),
+      );
+      const user = setup();
+      render(<GlobalSearch />);
+      await typeAndSettle(user, 'ana');
+
+      const row = await screen.findByRole('option', { name: /Suscriptor anonimizado/ });
+      expect(row).toHaveAttribute(
+        'aria-label',
+        'Suscriptor anonimizado, Suscriptor, Persona natural · Doc. ···0001, Activo',
+      );
+      const rendered = `${row.textContent} ${row.innerHTML}`;
+      expect(rendered).not.toMatch(/Bogotá|Sin ubicación|10\.?000\.?001|•/);
+    });
+
+    it('Búsqueda CA-26: cada tipo abre por id y ninguna ruta lleva el texto, el correo, el documento ni el teléfono', async () => {
+      respondWith(
+        okGroup('subscriber', [subscriberItem()]),
+        okGroup('ticket', [ticketItem()]),
+        okGroup('contract', [contractItem()]),
+        okGroup('opportunity', [opportunityItem()]),
+        okGroup('execution_order', [executionOrderItem()]),
+        okGroup('equipment', [equipmentItem()]),
+      );
+      const user = setup();
+      render(<GlobalSearch />);
+      await typeAndSettle(user, 'ana');
+      await screen.findByRole('option', { name: /Ana Gómez/ });
+
+      const hrefs = screen.getAllByRole('option').map((option) => option.getAttribute('href'));
+      expect(hrefs).toEqual([
+        `/dashboard/crm/subscribers/${fixtureId(1)}`,
+        `/dashboard/assurance/tickets/${fixtureId(3)}`,
+        `/dashboard/crm/subscribers/${fixtureId(1)}/services/${fixtureId(4)}`,
+        `/dashboard/crm/expedientes/${fixtureId(2)}`,
+        `/dashboard/operations/execution-orders?executionOrderId=${fixtureId(5)}`,
+        `/dashboard/inventory?abrir=${fixtureId(6)}`,
+      ]);
+      for (const href of hrefs) {
+        expect(href).not.toMatch(/[?&](q|search|term|text)=|@|ana|3000000000|10\.?000\.?001/i);
+      }
+    });
+
+    it('Búsqueda CA-29: los grupos salen en el orden de la spec, con 5 filas por grupo, y la mejor coincidencia no se repite', async () => {
+      searchMock.mockImplementation(async (query: string) =>
+        searchResult(
+          query,
+          [
+            okGroup('subscriber', [
+              subscriberItem({ id: fixtureId(11) }),
+              subscriberItem({ id: fixtureId(12), title: 'Ana Ruiz' }),
+            ]),
+            okGroup(
+              'ticket',
+              Array.from({ length: 5 }, (_, index) =>
+                ticketItem({ id: fixtureId(30 + index), title: `TCK-00${index}` }),
+              ),
+              12,
+            ),
+            okGroup('contract', [contractItem()]),
+            okGroup('opportunity', [opportunityItem()]),
+            okGroup('execution_order', [executionOrderItem()]),
+            okGroup('equipment', [equipmentItem()]),
+          ],
+          { exactMatch: exact('subscriber', fixtureId(11), 'phone' as never) },
+        ),
+      );
+      const user = setup();
+      render(<GlobalSearch />);
+      await typeAndSettle(user, 'ana');
+      await screen.findByRole('group', { name: 'Mejor coincidencia' });
+
+      expect(
+        screen.getAllByRole('group').map((group) => group.querySelector('[id]')?.textContent),
+      ).toEqual([
+        'Mejor coincidencia',
+        'Suscriptores',
+        'Tickets, 5 de 12',
+        'Contratos',
+        'Oportunidades',
+        'Órdenes de trabajo',
+        'Equipos',
+      ]);
+      expect(screen.getAllByRole('option', { name: /^Ana Gómez/ })).toHaveLength(1);
+      expect(screen.getByText('Hay 7 más. Afina la búsqueda para verlos.')).toBeInTheDocument();
+    });
+
+    it('Búsqueda CA-30: un tipo sin destino por id no aparece, ni su error, ni como mejor coincidencia', async () => {
+      searchMock.mockImplementation(async (query: string) =>
+        searchResult(
+          query,
+          [
+            okGroup('subscriber', [subscriberItem()]),
+            okGroup('invoice', [invoiceItem()]),
+            failedGroup('user', 'timeout'),
+          ],
+          { exactMatch: { type: 'invoice', id: fixtureId(7), matchedBy: 'invoice_number' } },
+        ),
+      );
+      const user = setup();
+      render(<GlobalSearch />);
+      await typeAndSettle(user, 'FAC-0001');
+
+      await screen.findByRole('option', { name: /Ana Gómez/ });
+      expect(
+        screen.queryByText(/FAC-0001|Facturas|Usuarios|Laura|No pudimos/),
+      ).not.toBeInTheDocument();
+      expect(screen.queryByRole('group', { name: 'Mejor coincidencia' })).not.toBeInTheDocument();
+      await user.keyboard('{Enter}');
+      expect(pushMock).not.toHaveBeenCalled();
+    });
+
+    it('Búsqueda CA-28: Enter antes de la respuesta pide la búsqueda ya y abre la coincidencia exacta de ese texto', async () => {
+      let release: (value: PortalSearchResult) => void = () => undefined;
+      searchMock.mockImplementation(
+        () => new Promise<PortalSearchResult>((resolve) => (release = resolve)),
+      );
+      const user = setup();
+      render(<GlobalSearch />);
+      await user.click(input());
+      await user.type(input(), '10000001');
+      await user.keyboard('{Enter}');
+      await waitDebounce(0);
+
+      expect(searchMock).toHaveBeenCalledTimes(1);
+      expect(pushMock).not.toHaveBeenCalled();
+
+      await act(async () =>
+        release(
+          searchResult(
+            '10000001',
+            [okGroup('subscriber', [subscriberItem({ matchedBy: 'document' })])],
+            {
+              exactMatch: exact('subscriber', fixtureId(1)),
+            },
+          ),
+        ),
+      );
+
+      await waitFor(() =>
+        expect(pushMock).toHaveBeenCalledWith(`/dashboard/crm/subscribers/${fixtureId(1)}`),
+      );
+    });
+
+    it('Búsqueda CA-28: si el texto cambió antes de la respuesta, no navega aunque llegue una coincidencia', async () => {
+      const exactFor = (query: string) =>
+        searchResult(query, [okGroup('subscriber', [subscriberItem({ matchedBy: 'document' })])], {
+          exactMatch: exact('subscriber', fixtureId(1)),
+        });
+      let releaseFirst: (value: PortalSearchResult) => void = () => undefined;
+      searchMock
+        .mockImplementationOnce(
+          () => new Promise<PortalSearchResult>((resolve) => (releaseFirst = resolve)),
+        )
+        .mockImplementation(async (query: string) => remoteResponse(query));
+      const user = setup();
+      render(<GlobalSearch />);
+      await user.click(input());
+      await user.type(input(), '10000001');
+      await user.keyboard('{Enter}');
+      await waitDebounce(0);
+
+      await user.type(input(), '2');
+      await act(async () => releaseFirst(exactFor('10000001')));
+      await waitDebounce();
+      await screen.findByRole('option', { name: /Ana Gómez/ });
+
+      expect(pushMock).not.toHaveBeenCalled();
+    });
+
+    it('Búsqueda CA-46: el límite por minuto avisa con la espera, conserva los resultados previos y no reintenta solo', async () => {
+      const user = setup();
+      render(<GlobalSearch />);
+      await typeAndSettle(user, 'ana');
+      await screen.findByRole('option', { name: /Ana Gómez/ });
+
+      searchMock.mockRejectedValue(
+        new ApiError(429, 'PORTAL_SEARCH_RATE_LIMITED', 'Hiciste muchas búsquedas.', {
+          code: 'PORTAL_SEARCH_RATE_LIMITED',
+          window: 'minute',
+          retryAfterSeconds: 42,
+        }),
+      );
+      searchMock.mockClear();
+      await user.type(input(), 'x');
+      await waitDebounce();
+
+      const message = 'Hiciste muchas búsquedas seguidas. Podrás volver a buscar en 42 segundos.';
+      // Una vez a la vista y otra en la región en vivo.
+      expect(await screen.findAllByText(message)).toHaveLength(2);
+      expect(screen.getByRole('status')).toHaveTextContent(message);
+      expect(screen.getByRole('option', { name: /Ana Gómez/ })).toBeInTheDocument();
+      expect(screen.getByRole('listbox')).toHaveAttribute('aria-busy', 'false');
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+      // Los previos son de otro texto: se ven y se pueden abrir con el ratón, pero el teclado no los toma.
+      await user.keyboard('{ArrowDown}');
+      expect(input()).not.toHaveAttribute('aria-activedescendant');
+
+      await waitDebounce(5000);
+      expect(searchMock).toHaveBeenCalledTimes(1);
+
+      await user.type(input(), 'y');
+      await waitDebounce();
+      expect(searchMock).toHaveBeenCalledTimes(1);
+      expect(screen.getAllByText(/Podrás volver a buscar en \d+ segundos\./)).toHaveLength(2);
+    });
+
+    it('Búsqueda CA-46: el límite por hora dice minutos y recuerda que «Ir a» sigue disponible', async () => {
+      searchMock.mockRejectedValue(
+        new ApiError(429, 'PORTAL_SEARCH_RATE_LIMITED', 'Límite.', {
+          code: 'PORTAL_SEARCH_RATE_LIMITED',
+          window: 'hour',
+          retryAfterSeconds: 1800,
+        }),
+      );
+      const user = setup();
+      render(<GlobalSearch />);
+      await typeAndSettle(user, 'ventas');
+
+      expect(
+        await screen.findAllByText(
+          'Llegaste al límite de búsquedas por documento, teléfono o correo. Podrás volver a buscar en 30 minutos. Mientras tanto, «Ir a» sigue disponible.',
+        ),
+      ).toHaveLength(2);
+      expect(screen.getByRole('option', { name: /Oportunidades, Módulo/ })).toBeInTheDocument();
+      await user.keyboard('{ArrowDown}{Enter}');
+      expect(pushMock).toHaveBeenCalledWith('/dashboard/crm/expedientes');
+    });
+
+    it('Búsqueda CA-46: tras el límite por hora el texto libre sigue buscando y solo se frena lo que parece documento, teléfono o correo', async () => {
+      searchMock.mockRejectedValueOnce(
+        new ApiError(429, 'PORTAL_SEARCH_RATE_LIMITED', 'Límite.', {
+          window: 'hour',
+          retryAfterSeconds: 1800,
+        }),
+      );
+      const user = setup();
+      render(<GlobalSearch />);
+      await typeAndSettle(user, '3000000000');
+      const hourMessage = /Podrás volver a buscar en 30 minutos\./;
+      expect(await screen.findAllByText(hourMessage)).toHaveLength(2);
+      expect(searchMock).toHaveBeenCalledTimes(1);
+
+      // Otro documento o teléfono: sin consulta y con el aviso a la vista.
+      await user.type(input(), '1');
+      await waitDebounce();
+      expect(searchMock).toHaveBeenCalledTimes(1);
+      expect(screen.getAllByText(hourMessage)).toHaveLength(2);
+
+      // Texto libre: el límite por hora no aplica y busca con normalidad.
+      await user.clear(input());
+      await user.type(input(), 'ana');
+      await waitDebounce();
+      expect(await screen.findByRole('option', { name: /Ana Gómez/ })).toBeInTheDocument();
+      expect(searchMock).toHaveBeenCalledTimes(2);
+      expect(screen.queryByText(hourMessage)).not.toBeInTheDocument();
+
+      // Un correo vuelve a ser identificador personal: se frena de nuevo.
+      await user.clear(input());
+      await user.type(input(), 'ana@example.test');
+      await waitDebounce();
+      expect(searchMock).toHaveBeenCalledTimes(2);
+      expect(screen.getAllByText(hourMessage)).toHaveLength(2);
+    });
+
+    it('un 429 que no es de la búsqueda, o sin ventana legible, y un 503 son un error genérico con «Reintentar»', async () => {
+      for (const failure of [
+        new ApiError(429, 'THROTTLED', 'ThrottlerException: Too Many Requests'),
+        new ApiError(429, 'PORTAL_SEARCH_RATE_LIMITED', 'Límite.', { window: 'semana' }),
+        new ApiError(503, 'UNAVAILABLE', 'No disponible'),
+      ]) {
+        searchMock.mockRejectedValue(failure);
+        const user = setup();
+        const { unmount } = render(<GlobalSearch />);
+        await typeAndSettle(user, 'ana');
+
+        expect(await screen.findByRole('alert')).toHaveTextContent(
+          'No pudimos completar la búsqueda.',
+        );
+        expect(screen.queryByText(/Podrás volver a buscar/)).not.toBeInTheDocument();
+        expect(screen.getByRole('option', { name: 'Reintentar' })).toBeInTheDocument();
+        unmount();
+      }
+    });
+
+    it('«Reintentar» del error total repite la consulta completa, sin acotar grupos', async () => {
+      searchMock.mockRejectedValueOnce(new Error('boom'));
+      const user = setup();
+      render(<GlobalSearch />);
+      await typeAndSettle(user, 'ana');
+      await user.click(await screen.findByRole('option', { name: 'Reintentar' }));
+      await waitDebounce(0);
+
+      expect(searchMock).toHaveBeenCalledTimes(2);
+      expect(searchMock.mock.calls[1]?.[2]).not.toHaveProperty('groups');
+      expect(await screen.findByRole('option', { name: /Ana Gómez/ })).toBeInTheDocument();
+    });
+
+    it('una respuesta que no corresponde al texto buscado no se pinta como si lo fuera', async () => {
+      searchMock.mockResolvedValue(remoteResponse('otro texto'));
+      const user = setup();
+      render(<GlobalSearch />);
+      await typeAndSettle(user, 'ana');
+
+      expect(await screen.findByRole('alert')).toBeInTheDocument();
+      expect(screen.queryByRole('option', { name: /Ana Gómez/ })).not.toBeInTheDocument();
     });
   });
 });

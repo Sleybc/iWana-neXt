@@ -2,25 +2,50 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ApiError,
-  globalSearchApi,
-  type GlobalSearchRemoteResponse,
-  type GlobalSearchRemoteType,
-} from '@/lib/api-client';
+  PortalSearchRateLimitedSchema,
+  type PortalSearchGroupType,
+  type PortalSearchResult,
+} from '@iwana/shared';
+import { ApiError, globalSearchApi } from '@/lib/api-client';
 import {
+  buildFailedSnapshot,
+  buildRateLimitedSnapshot,
   buildSessionExpiredSnapshot,
   buildSnapshot,
+  looksLikePersonalIdentifier,
+  mergeGroupRetry,
   normalizeSearchText,
   remoteTypesFor,
   SEARCH_DEBOUNCE_MS,
   SEARCH_MIN_CHARS,
   SEARCH_ROWS_PER_GROUP,
   type GlobalSearchNavLink,
+  type GlobalSearchRateLimit,
   type GlobalSearchSnapshot,
 } from './search-model';
 
 /** Spec §6: el esqueleto y el aviso «Buscando» solo aparecen pasados 300 ms. */
 const BUSY_DELAY_MS = 300;
+
+/** Solo importan la ventana y la espera: lo demás del cuerpo del 429 se descarta. */
+const RateLimitBodySchema = PortalSearchRateLimitedSchema.pick({
+  window: true,
+  retryAfterSeconds: true,
+}).strip();
+
+/** 429 propio de la búsqueda (ADR-119 D1). Cualquier otro 429 (throttler global) es un error genérico. */
+function readRateLimit(error: unknown): GlobalSearchRateLimit | null {
+  if (!(error instanceof ApiError) || error.status !== 429) {
+    return null;
+  }
+
+  if (error.code !== 'PORTAL_SEARCH_RATE_LIMITED') {
+    return null;
+  }
+
+  const body = RateLimitBodySchema.safeParse(error.details);
+  return body.success ? { window: body.data.window, seconds: body.data.retryAfterSeconds } : null;
+}
 
 export interface UseGlobalSearchResult {
   /** Última captura recibida; puede ser de un texto anterior mientras se escribe. */
@@ -36,26 +61,13 @@ export interface UseGlobalSearchResult {
   isBusy: boolean;
   /** Pide la búsqueda ya (Enter adelanta la espera). */
   flush: () => void;
-  /** Reintenta un listado o, sin argumento, toda la búsqueda. */
-  retry: (group?: GlobalSearchRemoteType) => void;
-}
-
-function mergeRemote(
-  base: GlobalSearchRemoteResponse | null,
-  partial: GlobalSearchRemoteResponse | null,
-  groups: ReadonlyArray<GlobalSearchRemoteType>,
-  text: string,
-): GlobalSearchRemoteResponse {
-  const merged: GlobalSearchRemoteResponse = { ...(base ?? { query: text }) };
-  for (const group of groups) {
-    delete merged[group];
-  }
-  return { ...merged, ...(partial ? { ...partial, query: text } : {}) };
+  /** Reintenta un grupo o, sin argumento, toda la búsqueda. */
+  retry: (group?: PortalSearchGroupType) => void;
 }
 
 /**
- * Consulta los listados que el rol puede abrir, con espera de 250 ms y una sola petición activa:
- * cada texto nuevo cancela la anterior y las respuestas de textos que ya no son el actual se descartan.
+ * Consulta `POST /portal/search` con espera de 250 ms y una sola petición activa: cada texto nuevo
+ * cancela la anterior y las respuestas de textos que ya no son el actual se descartan.
  */
 export function useGlobalSearch(
   query: string,
@@ -64,8 +76,9 @@ export function useGlobalSearch(
 ): UseGlobalSearchResult {
   const text = normalizeSearchText(query);
   const searchable = text.length >= SEARCH_MIN_CHARS;
+  // Sin un módulo con algo que buscar no se consulta: el menú ya dice que el rol no ve nada ahí.
+  const canSearch = remoteTypesFor(links).length > 0;
   const active = enabled && searchable;
-  const sourcesKey = links.map((link) => link.href).join('|');
 
   const [snapshot, setSnapshot] = useState<GlobalSearchSnapshot | null>(null);
   const [isLoading, setIsLoading] = useState(false);
@@ -74,10 +87,12 @@ export function useGlobalSearch(
 
   const linksRef = useRef(links);
   linksRef.current = links;
-  const remoteRef = useRef<GlobalSearchRemoteResponse | null>(null);
+  const resultRef = useRef<PortalSearchResult | null>(null);
   const immediateRef = useRef(false);
-  const retryGroupsRef = useRef<GlobalSearchRemoteType[] | null>(null);
+  const retryGroupRef = useRef<PortalSearchGroupType | null>(null);
   const loadingTextRef = useRef<string | null>(null);
+  // Mientras dura el límite de uso no se consulta lo que frena: no hay reintento automático (CA-46).
+  const blockRef = useRef<{ until: number; window: GlobalSearchRateLimit['window'] } | null>(null);
   const settled = snapshot?.query === text;
   const settledRef = useRef(settled);
   settledRef.current = settled;
@@ -88,39 +103,63 @@ export function useGlobalSearch(
     if (!active) {
       setSnapshot(null);
       setIsLoading(false);
-      remoteRef.current = null;
+      resultRef.current = null;
       return undefined;
     }
 
     const controller = new AbortController();
     const delay = immediateRef.current ? 0 : SEARCH_DEBOUNCE_MS;
-    const retryGroups = retryGroupsRef.current;
+    const retryGroup = retryGroupRef.current;
     immediateRef.current = false;
-    retryGroupsRef.current = null;
+    retryGroupRef.current = null;
+
+    const keepPreviousUnderLimit = (rateLimit: GlobalSearchRateLimit) =>
+      setSnapshot((previous) =>
+        buildRateLimitedSnapshot(text, previous, linksRef.current, rateLimit),
+      );
 
     const timeoutId = window.setTimeout(async () => {
-      const allGroups = remoteTypesFor(linksRef.current);
-      const groups = retryGroups ?? allGroups;
+      if (!canSearch) {
+        resultRef.current = null;
+        setSnapshot(buildSnapshot(text, null, linksRef.current));
+        return;
+      }
+
+      // La ventana por minuto frena toda consulta; la de por hora, solo las de documento, teléfono o correo.
+      const block = blockRef.current;
+      if (
+        block &&
+        block.until > Date.now() &&
+        (block.window === 'minute' || looksLikePersonalIdentifier(text))
+      ) {
+        keepPreviousUnderLimit({
+          window: block.window,
+          seconds: Math.ceil((block.until - Date.now()) / 1000),
+        });
+        return;
+      }
+
       loadingTextRef.current = text;
       setIsLoading(true);
 
       try {
-        const partial =
-          groups.length > 0
-            ? await globalSearchApi.search(text, SEARCH_ROWS_PER_GROUP, {
-                groups,
-                signal: controller.signal,
-              })
-            : null;
+        const response = await globalSearchApi.search(text, SEARCH_ROWS_PER_GROUP, {
+          signal: controller.signal,
+          ...(retryGroup ? { groups: [retryGroup] } : {}),
+        });
 
         if (controller.signal.aborted) {
           return;
         }
 
-        const base = remoteRef.current?.query === text ? remoteRef.current : null;
-        const remote = retryGroups ? mergeRemote(base, partial, groups, text) : partial;
-        remoteRef.current = remote;
-        setSnapshot(buildSnapshot(text, remote, linksRef.current));
+        if (response.q !== text) {
+          throw new Error('La respuesta no corresponde al texto buscado.');
+        }
+
+        const base = resultRef.current?.q === text ? resultRef.current : null;
+        const result = retryGroup && base ? mergeGroupRetry(base, response, retryGroup) : response;
+        resultRef.current = result;
+        setSnapshot(buildSnapshot(text, result, linksRef.current));
       } catch (error) {
         if (controller.signal.aborted) {
           return;
@@ -128,19 +167,36 @@ export function useGlobalSearch(
 
         if (error instanceof ApiError && error.status === 401) {
           // El shell resuelve la sesión: se asienta el texto sin pintar nada, para que no quede `aria-busy`.
-          remoteRef.current = null;
+          resultRef.current = null;
           setSnapshot(buildSessionExpiredSnapshot(text));
           return;
         }
 
-        const failedGroups = retryGroups ?? allGroups;
-        const base = retryGroups && remoteRef.current?.query === text ? remoteRef.current : null;
-        const failed = mergeRemote(base, null, failedGroups, text);
-        for (const group of failedGroups) {
-          failed[group] = { status: 'error' };
+        if (error instanceof ApiError && error.status === 403) {
+          // Rol sin búsqueda: no existe ni el aviso; solo «Ir a» (spec §2.4).
+          resultRef.current = null;
+          setSnapshot(buildSnapshot(text, null, linksRef.current));
+          return;
         }
-        remoteRef.current = failed;
-        setSnapshot(buildSnapshot(text, failed, linksRef.current));
+
+        const rateLimit = readRateLimit(error);
+        if (rateLimit) {
+          blockRef.current = {
+            until: Date.now() + rateLimit.seconds * 1000,
+            window: rateLimit.window,
+          };
+          keepPreviousUnderLimit(rateLimit);
+          return;
+        }
+
+        // Un grupo que no se pudo reintentar sigue marcado con error; sin base, es error total.
+        const base = retryGroup && resultRef.current?.q === text ? resultRef.current : null;
+        resultRef.current = base;
+        setSnapshot(
+          base
+            ? buildSnapshot(text, base, linksRef.current)
+            : buildFailedSnapshot(text, linksRef.current),
+        );
       } finally {
         if (!controller.signal.aborted) {
           loadingTextRef.current = null;
@@ -156,7 +212,7 @@ export function useGlobalSearch(
         loadingTextRef.current = null;
       }
     };
-  }, [active, text, sourcesKey, runId]);
+  }, [active, text, canSearch, runId]);
 
   useEffect(() => {
     if (!isLoading) {
@@ -177,9 +233,9 @@ export function useGlobalSearch(
     setRunId((current) => current + 1);
   }, [active]);
 
-  const retry = useCallback((group?: GlobalSearchRemoteType) => {
+  const retry = useCallback((group?: PortalSearchGroupType) => {
     immediateRef.current = true;
-    retryGroupsRef.current = group ? [group] : null;
+    retryGroupRef.current = group ?? null;
     setRunId((current) => current + 1);
   }, []);
 

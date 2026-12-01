@@ -1,9 +1,9 @@
 'use client';
 
 import { cn } from '@iwana/ui';
-import type { GlobalSearchRemoteType } from '@/lib/api-client';
+import type { PortalSearchGroupType } from '@iwana/shared';
 import { GlobalSearchResultItem, GlobalSearchRetryRow } from './GlobalSearchResultItem';
-import { emptySuggestion, type SearchView } from './search-view';
+import { emptySuggestion, rateLimitMessage, type SearchView } from './search-view';
 
 export type GlobalSearchOverlayProps = {
   /** Prefijo de ids: el listbox y cada opción cuelgan de él. */
@@ -19,7 +19,7 @@ export type GlobalSearchOverlayProps = {
   activeKey: string | null;
   onNavigate: () => void;
   onActivate: (key: string) => void;
-  onRetry: (group: GlobalSearchRemoteType | null) => void;
+  onRetry: (group: PortalSearchGroupType | null) => void;
 };
 
 export function optionDomId(baseId: string, index: number): string {
@@ -59,6 +59,10 @@ function Notice({ view, text }: { view: SearchView; text: string }) {
           <p className="mt-1">{emptySuggestion(text)}</p>
         </div>
       );
+    case 'rate-limit':
+      return view.rateLimit ? (
+        <p className={className}>{rateLimitMessage(view.rateLimit)}</p>
+      ) : null;
     case 'error':
       return (
         <p role="alert" className={className}>
