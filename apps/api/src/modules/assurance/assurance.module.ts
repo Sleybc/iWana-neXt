@@ -40,6 +40,9 @@ import { AssuranceTenantSettingsReadAdapter } from './ports/assurance-tenant-set
 import { SlaService } from './services/sla.service';
 import { TicketsService } from './services/tickets.service';
 import { TimelineService } from './services/timeline.service';
+import { TicketsPortalSearchProvider } from './tickets-portal-search.provider';
+import { AssuranceTicketTitularReadAdapter } from './ports/assurance-ticket-titular-read.adapter';
+import { AssuranceTicketTitularReadPort } from './ports/assurance-ticket-titular-read.port';
 import { TicketAttachmentsService } from './services/ticket-attachments.service';
 import { AssuranceDashboardSeriesModule } from './dashboard/assurance-dashboard-series.module';
 
@@ -76,6 +79,9 @@ import { AssuranceDashboardSeriesModule } from './dashboard/assurance-dashboard-
   controllers: [AssuranceController],
   providers: [
     TicketsService,
+    // Proveedor de la búsqueda del portal; SearchModule lo descubre (ADR-119 D3).
+    TicketsPortalSearchProvider,
+    { provide: AssuranceTicketTitularReadPort, useClass: AssuranceTicketTitularReadAdapter },
     CommentsService,
     TimelineService,
     SlaService,
@@ -112,6 +118,7 @@ import { AssuranceDashboardSeriesModule } from './dashboard/assurance-dashboard-
     ASSURANCE_EXECUTION_ORDER_NOTIFIER_PORT,
     AssuranceSubscriberTicketLinksReadPort,
     AssuranceTicketReferenceReadPort,
+    AssuranceTicketTitularReadPort,
   ],
 })
 export class AssuranceModule {}

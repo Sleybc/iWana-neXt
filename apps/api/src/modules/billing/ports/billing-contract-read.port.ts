@@ -133,6 +133,8 @@ export abstract class BillingContractReadPort {
   /** Referencias sin PII: un ID ausente no existe en el tenant; máximo 200 IDs. */
   abstract findTitularRefs(
     subscriberIds: string[],
+    /** Con `ctx` reutiliza la transacción del llamante (misma conexión y `statement_timeout`). */
+    ctx?: { manager: EntityManager },
   ): Promise<Array<{ subscriberId: string; partyId: string | null; anonymized: boolean }>>;
 
   /** Nombres para la lista de pagos (RS-22): máximo 200 IDs, sin bloqueo; nulo para anonimizado. */

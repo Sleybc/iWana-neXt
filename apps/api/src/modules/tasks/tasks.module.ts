@@ -47,6 +47,8 @@ import { EVIDENCE_ASSET_PORT } from './ports/evidence-asset.port';
 import { TaskAssignmentService } from './services/task-assignment.service';
 import { TaskTimelineService } from './services/task-timeline.service';
 import { TasksService } from './services/tasks.service';
+import { ExecutionOrdersPortalSearchProvider } from './execution-orders-portal-search.provider';
+import { WfmVisitRequestTitularReadModule } from '../wfm/wfm-visit-request-titular-read.module';
 import { TasksPrivacyModule } from './privacy/tasks-privacy.module';
 import { NetworkProvisioningReadModule } from '../network/network-provisioning-read.module';
 
@@ -57,6 +59,8 @@ import { NetworkProvisioningReadModule } from '../network/network-provisioning-r
     AssuranceModule,
     // Solo por CrmSubscriberReadPort: cliente y enlace de la consola de la OT (v1.8).
     SubscribersModule,
+    // Solo por WfmVisitRequestTitularReadPort: titular de la visita en la búsqueda del portal.
+    WfmVisitRequestTitularReadModule,
     UsersModule,
     AccessControlModule,
     MediaModule,
@@ -101,6 +105,8 @@ import { NetworkProvisioningReadModule } from '../network/network-provisioning-r
   controllers: [ExecutionOrdersController, ExecutionOrderTemplatesController, TasksController],
   providers: [
     TasksService,
+    // Proveedor de la búsqueda del portal; SearchModule lo descubre (ADR-119 D3).
+    ExecutionOrdersPortalSearchProvider,
     TaskTimelineService,
     TaskAssignmentService,
     ExecutionOrderInventoryService,

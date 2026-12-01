@@ -39,10 +39,15 @@ export class PrivacyMarksAdapter implements IPrivacyMarksReadPort {
     return result;
   }
 
-  async partyIdsWithActiveMark(mark: PrivacyMark): Promise<string[]> {
-    const rows = await withPrivacyTenant(this.dataSource, (manager) =>
-      this.loadMarkRowsByMark(mark, manager),
-    );
+  async partyIdsWithActiveMark(
+    mark: PrivacyMark,
+    ctx?: { manager: EntityManager },
+  ): Promise<string[]> {
+    const rows = ctx
+      ? await this.loadMarkRowsByMark(mark, ctx.manager)
+      : await withPrivacyTenant(this.dataSource, (manager) =>
+          this.loadMarkRowsByMark(mark, manager),
+        );
     const latest = new Map<string, PartyPrivacyMarkEntity>();
     for (const row of rows) {
       if (!latest.has(`${row.partyId}:${row.mark}`)) {

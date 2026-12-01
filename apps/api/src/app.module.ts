@@ -34,6 +34,7 @@ import { SearchQueueModule } from './modules/search/search-queue.module';
 import { SearchModule } from './modules/search/search.module';
 import { AssuranceModule } from './modules/assurance/assurance.module';
 import { InventoryModule } from './modules/inventory/inventory.module';
+import { InventoryPortalSearchModule } from './modules/inventory/portal-search/inventory-portal-search.module';
 import { BillingModule } from './modules/billing/billing.module';
 import { TasksModule } from './modules/tasks/tasks.module';
 import { PrivacyModule } from './modules/privacy/privacy.module';
@@ -240,6 +241,8 @@ function preloadDevelopmentLocalEnv(filePath: string): void {
 
     // Modulo Inventario / SCM (MOD12): compras, stock, seriales y ledger
     InventoryModule,
+    // Búsqueda del portal (ADR-119 D3): el proveedor de equipos necesita el puerto del CRM.
+    InventoryPortalSearchModule,
 
     // Modulo Tasks (MOD11): ejecucion operativa transversal
     TasksModule,

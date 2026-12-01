@@ -333,11 +333,12 @@ export class BillingContractReadAdapter extends BillingContractReadPort {
 
   async findTitularRefs(
     subscriberIds: string[],
+    ctx?: { manager: EntityManager },
   ): Promise<Array<{ subscriberId: string; partyId: string | null; anonymized: boolean }>> {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
     if (subscriberIds.length > 200) throw new RangeError('Máximo 200 suscriptores');
     if (subscriberIds.length === 0) return [];
-    return this.withTenant(schemaName, async (manager) => {
+    const read = async (manager: EntityManager) => {
       const rows = (await manager.query(
         `SELECT id::text AS subscriber_id, party_id::text AS party_id,
                 anonymized_at, anonymized_request_id
@@ -355,7 +356,8 @@ export class BillingContractReadAdapter extends BillingContractReadPort {
         partyId: row.party_id,
         anonymized: this.isAnonymized(row),
       }));
-    });
+    };
+    return ctx ? read(ctx.manager) : this.withTenant(schemaName, read);
   }
 
   async findTitularDisplayNames(

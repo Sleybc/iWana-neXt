@@ -13,6 +13,7 @@ import { ExecutionPolicyMode } from './enums/execution-policy-mode.enum';
 import { AttributionsModule } from './attributions/attributions.module';
 import { ResponsibilitiesModule } from './responsibilities/responsibilities.module';
 import { SubscribersModule } from './subscribers/subscribers.module';
+import { CrmPortalSearchModule } from './portal-search/crm-portal-search.module';
 import { NetworkCommercialStatusModule } from '../network/network-commercial-status.module';
 import { ContractPendingSignatureReadModule } from './pending-signature/contract-pending-signature-read.module';
 import { ContractPendingSignatureAlertsModule } from './pending-signature/contract-pending-signature-alerts.module';
@@ -51,6 +52,7 @@ class TenantExecutionPolicyReadAdapter extends ExecutionPolicyReadPort {
     AttributionsModule,
     ResponsibilitiesModule,
     SubscribersModule,
+    CrmPortalSearchModule,
     NetworkCommercialStatusModule,
     ContractPendingSignatureReadModule,
     ContractPendingSignatureAlertsModule,

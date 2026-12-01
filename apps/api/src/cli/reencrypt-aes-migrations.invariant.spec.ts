@@ -198,6 +198,8 @@ const PII_KEY_CONSUMERS: Readonly<Record<string, readonly string[]>> = {
   // Solo descifra subscribers.email_encrypted para los correos de Facturación (spec 2026-11-13 B).
   'apps/api/src/modules/crm/contracts/billing-titular-contact-read.adapter.ts': [],
   'apps/api/src/modules/migration/privacy/migration-titular-erasure.participant.ts': [],
+  // Solo descifra subscribers.document_number_encrypted para enmascararlo (ADR-119 §2.1).
+  'apps/api/src/modules/crm/portal-search/subscribers-portal-search.provider.ts': [],
   // Importación UISP (ADR-110 D2): ZIP en storage (no es columna) y carga útil de intermedias.
   'apps/api/src/modules/migration/migration-crypto.ts': [
     'migration_staging_records.payload_encrypted',

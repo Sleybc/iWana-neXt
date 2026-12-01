@@ -14,6 +14,7 @@ import { UsersService } from './users.service';
 import { SettingsPriorityUsersReadAdapter } from './ports/settings-priority-users-read.adapter';
 import { SettingsPriorityUsersReadPort } from './ports/settings-priority-users-read.port';
 import { UsersPrivacyModule } from './privacy/users-privacy.module';
+import { UsersPortalSearchProvider } from './users-portal-search.provider';
 
 /**
  * Modulo de gestion de usuarios por tenant.
@@ -39,6 +40,8 @@ import { UsersPrivacyModule } from './privacy/users-privacy.module';
   controllers: [UsersController, UsersBulkController],
   providers: [
     UsersService,
+    // Proveedor de la búsqueda del portal; SearchModule lo descubre (ADR-119 D3).
+    UsersPortalSearchProvider,
     UsersBulkCreateProcessor,
     SettingsPriorityUsersReadAdapter,
     { provide: SettingsPriorityUsersReadPort, useExisting: SettingsPriorityUsersReadAdapter },

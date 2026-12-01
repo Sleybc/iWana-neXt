@@ -28,6 +28,7 @@ import { BILLING_GENERATION_QUEUE } from './generation/billing-generation.consta
 import { ContractActivatedProcessor } from './generation/contract-activated.processor';
 import { BillingDocumentsController } from './documents/billing-documents.controller';
 import { BillingDocumentsService } from './documents/billing-documents.service';
+import { BillingDocumentsPortalSearchProvider } from './billing-documents-portal-search.provider';
 import { BillingImportedPdfService } from './documents/billing-imported-pdf.service';
 import { MediaModule } from '../media/media.module';
 import { BillingIssuerReadPort } from './ports/billing-issuer-read.port';
@@ -91,6 +92,8 @@ import { BillingDashboardService } from './dashboard/billing-dashboard.service';
     BillingPaymentsService,
     BillingReceiptsService,
     BillingDocumentsService,
+    // Proveedor de la búsqueda del portal; SearchModule lo descubre (ADR-119 D3).
+    BillingDocumentsPortalSearchProvider,
     BillingCourtesiesService,
     BillingWithholdingOptionsService,
     BillingImportedPdfService,

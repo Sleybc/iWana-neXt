@@ -157,7 +157,7 @@ const TERMINAL_ORIGIN_STATUSES = new Set([
  * Roles con alcance restringido en el listado de OT (réplica de
  * `RESTRICTED_ROLES` de `TasksService.list()`).
  */
-const LIST_RESTRICTED_ROLES: UserRole[] = [UserRole.TECHNICIAN, UserRole.CONTRACTOR];
+export const LIST_RESTRICTED_ROLES: UserRole[] = [UserRole.TECHNICIAN, UserRole.CONTRACTOR];
 
 /**
  * Campos ordenables del listado de OT. Vacío en v1 (ADR-065 §22-bis punto 1:

@@ -25,7 +25,7 @@ Alcance: capas 0 y 1 de la spec. Las capas 2 (recientes, prefijos) y 3 (página 
 | B3 | Gates del portal y conteo contra la línea base | `gate-verifier` | B2 | Gates de merge en verde |
 | **Ola 2 — capa 1, backend** | | | | |
 | B4 | Contrato Zod en `@iwana/shared` (incluye 429), puerto `PortalSearchProvider`, tabla proveedor → roles y permiso, `POST /portal/search` (orquestador, clasificador de identificadores, presupuesto por grupo, auditoría D9, throttle), proveedores de `crm` (suscriptores, contratos, oportunidades) y `users`; OpenAPI | `sr-backend` | G-C | Pruebas de integración: permisos, Habeas Data, `exactMatch`, fallo parcial, sin PII en respuesta |
-| B5 | Proveedores de `assurance` (ticket, CUN), `tasks` (orden de ejecución), `billing` (factura), `inventory` (serial, MAC), `network` (IP); migraciones tenant de índice y `unaccent` si faltan | `sr-backend` | B4 (puerto congelado) | Una prueba de integración por proveedor y tipo de identificador |
+| B5 | Proveedores de `assurance` (ticket, CUN), `tasks` (orden de ejecución), `billing` (factura), `inventory` (serial, MAC) (IP fuera de la fase 1, ver ADR-119 §2); contrato v2 aditivo con los cuatro ítems nuevos; migraciones tenant de índice y `unaccent` si faltan | `sr-backend` | B4 (puerto congelado) | Una prueba de integración por proveedor y tipo de identificador |
 | B6 | Revisión de boundaries y tenancy del diff de B4-B5 | `boundary-reviewer` | B5 | Sin violaciones |
 | B7 | Revisión de deriva del contrato compartido | `contract-drift-reviewer` | B5 | Sin deriva |
 | B8 | Revisión de seguridad del diff (enumeración por `exactMatch`, auditoría, throttle) | `sec-eng` | B5 | GO |
@@ -57,8 +57,8 @@ Restricción local: pruebas y gates en serie y con pocos workers. B4 y B5 son se
 | Paquete | Suites | Tests | Skipped | Fuente |
 | --- | --- | --- | --- | --- |
 | `@iwana/portal` | 468 | 5460 (5459 pasan) | 1 | B0: `pnpm --filter @iwana/portal exec jest --maxWorkers=2` (sin Turbo ni caché), 2026-11-30 19:07, HEAD `b1f4f095`; 0 suites en rojo; 270 s |
-| `@iwana/api` | — | — | — | Primer paso de B4 |
-| `@iwana/shared` | — | — | — | Primer paso de B4 |
+| `@iwana/api` | 673 | 9297 (9286 pasan) | 11 | B4: `pnpm --filter @iwana/api exec jest --maxWorkers=2` (sin Turbo ni caché; excluye `*.postgres.integration.spec.ts`), 2026-11-30 20:02, HEAD `8389a461`; 0 suites en rojo; 253 s |
+| `@iwana/shared` | 67 | 860 | 0 | B4: `pnpm --filter @iwana/shared exec jest --maxWorkers=2`, 2026-11-30 20:02, HEAD `8389a461`; 0 suites en rojo; 16 s |
 
 ## Lanzamiento
 

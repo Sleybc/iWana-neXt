@@ -23,7 +23,7 @@
 
 ## §B5 — Proveedores restantes
 
-`assurance` (número de ticket, CUN), `tasks` (número de orden de ejecución), `billing` (número de factura), `inventory` (serial y MAC normalizados), `network` (IP). Exclusión de titulares bloqueados y anonimizados en el SQL en todo proveedor ligado a una parte (D5). Migración tenant reversible solo si falta índice o `unaccent`.
+`assurance` (número de ticket, CUN), `tasks` (número de orden de ejecución), `billing` (número de factura), `inventory` (serial y MAC normalizados). IP fuera de la fase 1 (ADR-119 §2). Amplía el contrato de forma aditiva a la versión 2 con los ítems de estos cuatro tipos. Exclusión de titulares bloqueados y anonimizados en el SQL en todo proveedor ligado a una parte (D5). Migración tenant reversible solo si falta índice o `unaccent`.
 
 ## §B6-B9 — Revisión y gates
 

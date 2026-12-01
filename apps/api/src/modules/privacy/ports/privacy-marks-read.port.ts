@@ -13,5 +13,9 @@ export abstract class IPrivacyMarksReadPort {
     partyIds: string[],
     ctx?: { manager: EntityManager },
   ): Promise<Record<string, PrivacyMark[]>>;
-  abstract partyIdsWithActiveMark(mark: PrivacyMark): Promise<string[]>;
+  /** Con `ctx` reutiliza la transacción del llamante, igual que `activeMarks`. */
+  abstract partyIdsWithActiveMark(
+    mark: PrivacyMark,
+    ctx?: { manager: EntityManager },
+  ): Promise<string[]>;
 }

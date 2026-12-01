@@ -86,6 +86,8 @@ export * from './contracts/assurance/assurance-dashboard-series.contract';
 export * from './assurance/pqr-cun';
 export * from './assurance/pqr-business-days';
 export * from './contracts/dashboard-series.schema';
+// Búsqueda global del portal (ADR-119), contrato congelado v2
+export * from './contracts/search/portal-search.contract';
 
 // Operations
 export * from './operations/task-type-to-wfm-work-type';
