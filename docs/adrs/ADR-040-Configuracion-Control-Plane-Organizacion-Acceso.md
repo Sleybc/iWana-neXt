@@ -2,6 +2,7 @@
 
 **Version:** 1.2
 **Estado:** Aprobado  
+**Enmienda parcial:** D4 a D6 y, de D7, la compatibilidad de permisos con el rol base y el bypass de `RolesGuard` quedan sustituidos por [ADR-120](ADR-120-Permiso-Unica-Autoridad-de-Acceso-en-el-Tenant.md) (2026-12-01). El gobierno exclusivo de ADMIN sigue vigente.
 **Fecha:** 2026-05-22
 **Modo activo:** Architect  
 **Autor:** AI-EM-ARCH  

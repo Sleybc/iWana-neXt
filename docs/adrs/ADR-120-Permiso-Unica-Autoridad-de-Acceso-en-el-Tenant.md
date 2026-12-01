@@ -1,7 +1,8 @@
 # ADR-120: El permiso asignado por el administrador es la única autoridad de acceso dentro del tenant
 
 **Versión:** 1.1
-**Estado:** Propuesto
+**Estado:** Aprobado
+**Aprobación:** CTO, 2026-12-01 («Apruebo el ADR-120»), sobre la versión 1.1 con las revisiones de §7 incorporadas.
 **Fecha:** 2026-12-01
 **Autor:** AI-EM-ARCH (modo Architect)
 **Aprobador requerido:** CTO.
@@ -11,7 +12,7 @@
 - El detalle está en §7.
 **Origen:** pedido del usuario responsable del proyecto, 2026-12-01: «un rol que se crea desde cero le pueda dar los permisos que se crean necesarios, no importa el rol, el administrador decide quién ve qué». Dirección aprobada en el chat el mismo día.
 **Módulos:** `apps/api` (`auth`, `access-control`, todos los controladores de tenant) · `packages/shared` · `apps/portal` · `packages/database` (perfiles)
-**Sustituye, si se aprueba:**
+**Sustituye:**
 - ADR-040 D4 a D6: el rol base como techo y `baseRoleConstraint`.
 - ADR-040 D7, solo dos puntos: la tercera viñeta, «permisos compatibles con el rol base del usuario destino», y el segundo párrafo, sobre el bypass de `RolesGuard`. El gobierno exclusivo de ADMIN sigue vigente y lo refuerza D3.
 - ADR-083 D2, el techo `@Roles`, y D3, la matriz de compatibilidad como restricción.
@@ -184,7 +185,7 @@ El orden lo fija el plan de fase. La ola 0 es la base común y no retira techos.
 
 ## 6. Plan de ejecución (resumen)
 
-1. Aprobación del CTO.
+1. Aprobación del CTO: hecha el 2026-12-01.
 2. Addendum del PRD-MOD00: catálogo de permisos de PII y de gobierno, finalidades, alcance «asignados», plantillas equivalentes y la decisión sobre `CONTRACTOR`.
 3. Plan de fase en `docs/plans/`, con este orden propuesto por AI-DATA-ENG (rutas aproximadas):
 

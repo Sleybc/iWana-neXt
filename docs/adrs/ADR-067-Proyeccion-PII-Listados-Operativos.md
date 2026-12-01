@@ -2,6 +2,7 @@
 
 **Versión:** 1.0
 **Estado:** **Aprobado**
+**Enmienda parcial:** §9 (mapa campo × rol) queda sustituido por grupos de campos por permiso en [ADR-120](ADR-120-Permiso-Unica-Autoridad-de-Acceso-en-el-Tenant.md) D4 (2026-12-01). §2, §6 y §7 siguen vigentes.
 **Fecha:** 2026-07-25
 **Modo activo:** Architect
 **Autor:** AI-EM-ARCH

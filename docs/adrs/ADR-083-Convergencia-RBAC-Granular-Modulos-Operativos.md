@@ -2,6 +2,7 @@
 
 **Version:** 1.0
 **Estado:** Aprobado
+**Enmienda parcial:** D2 (techo `@Roles`) y D3 (matriz de compatibilidad como restricción) quedan sustituidos por [ADR-120](ADR-120-Permiso-Unica-Autoridad-de-Acceso-en-el-Tenant.md) (2026-12-01). La matriz se conserva como fuente de plantillas.
 **Fecha:** 2026-08-28
 **Aprobado por:** CTO Humano (2026-08-28)
 **Modo activo:** Architect

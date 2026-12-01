@@ -332,7 +332,7 @@ El resto del PRD Fase 03 **permanece vigente**.
 | --- | --- |
 | **D1** | Emitir este PRD Fase 04, levantando la exclusión y resolviendo los dos PRDs en `Propuesto` |
 | **D2** | Adoptar la arquitectura de información de AI-PROD-UX: 7 tabs, equipos dentro de Servicios, Tributario absorbido en Financiero |
-| **D3** | Estrechar el listado a los cinco roles de ADR-067 §9, **sin** enmienda del ADR |
+| **D3** | Estrechar el listado a los cinco roles de ADR-067 §9, **sin** enmienda del ADR. **Sustituida por [ADR-120](../adrs/ADR-120-Permiso-Unica-Autoridad-de-Acceso-en-el-Tenant.md) (2026-12-01):** el listado lo decide el permiso; la plantilla estándar de técnico y auditor conserva este efecto por defecto. |
 | **D4** | Ejecutar en dos olas: A visible sin migración, B integración cross-módulo |
 
 ### 9.5 Orden por columna — no es deuda de este módulo
