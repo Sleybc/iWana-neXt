@@ -16,7 +16,13 @@
 import { randomUUID } from 'node:crypto';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { api, login, TENANT_SLUG as LIVE_TENANT_SLUG } from './helpers/cierre-venta-live';
+import {
+  api,
+  login,
+  raw,
+  TENANT_SLUG as LIVE_TENANT_SLUG,
+  unwrap,
+} from './helpers/cierre-venta-live';
 import { seedPortalSession } from './helpers/portal-session';
 
 // ── Sesión sintética (modo simulado) ─────────────────────────────────────────
@@ -872,6 +878,29 @@ function trackLiveSearch(page: Page): SearchCall[] {
   return calls;
 }
 
+/**
+ * Texto de autorización vigente del tenant operativo. Un tenant recién creado (R4.1) no trae
+ * ninguno y el alta de suscriptores lo exige: si la consulta responde 404 con
+ * PRIVACY_LEGAL_TEXT_NOT_PUBLISHED se publica uno sintético (publicar lo deja vigente); si existe, se
+ * reutiliza. No depende de que otra spec lo haya sembrado antes.
+ */
+async function ensureAuthorizationText(page: Page, token: string): Promise<{ id: string }> {
+  const path = '/privacy/legal-texts/current?type=AUTORIZACION';
+  const current = await raw(page, token, 'GET', path);
+  const body: unknown = await current.json().catch(() => ({}));
+  if (current.ok()) return unwrap<{ id: string }>(body);
+  const code = (body as { code?: unknown }).code;
+  expect(
+    current.status() === 404 && code === 'PRIVACY_LEGAL_TEXT_NOT_PUBLISHED',
+    `API GET ${path}: HTTP ${current.status()} code=${typeof code === 'string' ? code : '-'}`,
+  ).toBe(true);
+  return api<{ id: string }>(page, token, 'POST', '/privacy/legal-texts', {
+    type: 'AUTORIZACION',
+    version: `qa-busq-${randomUUID().replace(/-/gu, '').slice(0, 12)}`,
+    content: 'Texto de autorización sintético para la prueba E2E de búsqueda global.',
+  });
+}
+
 async function seedLiveWorld(page: Page): Promise<LiveWorld> {
   const admin = await login(
     page,
@@ -879,12 +908,7 @@ async function seedLiveWorld(page: Page): Promise<LiveWorld> {
     LIVE_ENV.E2E_TENANT_ADMIN_PASSWORD!,
   );
   const tech = await login(page, LIVE_ENV.E2E_TECH_EMAIL!, LIVE_ENV.E2E_TECH_PASSWORD!);
-  const legal = await api<{ id: string }>(
-    page,
-    admin.token,
-    'GET',
-    '/privacy/legal-texts/current?type=AUTORIZACION',
-  );
+  const legal = await ensureAuthorizationText(page, admin.token);
 
   // Identificadores ficticios derivados de la corrida: documento de 8 dígitos y teléfono móvil de 10.
   const tag = randomUUID().replace(/-/gu, '').slice(0, 6);
