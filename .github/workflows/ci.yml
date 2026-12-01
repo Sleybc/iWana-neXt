@@ -1312,6 +1312,11 @@ jobs:
       NEXT_TELEMETRY_DISABLED: '1'
       E2E_CLEANUP: 'true'
       E2E_API_LOG: /tmp/iwana-e2e-api.log
+      # Log del worker (lo vuelca el provisionador antes de borrar el contenedor);
+      # se sube en «Upload E2E R4.1 debug artifact».
+      E2E_WORKER_LOG: /tmp/iwana-e2e-worker.log
+      # Capturas y error-context.md de Playwright en fallo (sin trazas ni video).
+      E2E_FAILURE_ARTIFACTS_DIR: /tmp/iwana-e2e-test-results
       # El provisionador valida la parte contra el manifiesto, ejecuta solo sus
       # specs y deja aquí los resultados saneados por prueba (spec §4.3).
       E2E_R41_SHARD: ${{ matrix.shard }}
@@ -1600,6 +1605,23 @@ jobs:
           path: /tmp/e2e-summary/
           if-no-files-found: error
           retention-days: 14
+
+      # Evidencia de depuración, solo en fallo (failure(): en verde
+      # no aportan). Capturas, error-context.md y logs de la API,
+      # el worker y el provisionador; nunca trazas ni video (repo público: llevan
+      # tokens y contraseñas). Antes del safety-net cleanup.
+      - name: Upload E2E R4.1 debug artifact
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-r41-debug-${{ matrix.shard }}
+          path: |
+            /tmp/iwana-e2e-test-results/
+            /tmp/iwana-e2e-api.log
+            /tmp/iwana-e2e-worker.log
+            /tmp/e2e-provision.log
+          if-no-files-found: ignore
+          retention-days: 7
 
       # ── Safety-net cleanup ───────────────────────────────────────────────
       # El provision script hace su propia limpieza en el bloque finally, pero

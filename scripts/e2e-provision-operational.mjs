@@ -7,7 +7,15 @@
  * cuando E2E_CLEANUP no se desactiva explícitamente.
  */
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import net from 'node:net';
 import process from 'node:process';
 import crypto from 'node:crypto';
@@ -758,7 +766,25 @@ function startWorker() {
   });
 }
 
+// Los logs del worker se vuelcan antes de borrar el contenedor para que el CI
+// pueda adjuntarlos al fallar. Best-effort: nunca altera el resultado del E2E.
+function saveWorkerLog() {
+  const target = process.env.E2E_WORKER_LOG?.trim();
+  if (!target) return;
+  try {
+    const logs = spawnSync('docker', ['logs', workerContainer], {
+      cwd: process.cwd(),
+      encoding: 'utf8',
+      maxBuffer: 64 * 1024 * 1024,
+    });
+    writeFileSync(target, `${logs.stdout ?? ''}${logs.stderr ?? ''}`);
+  } catch {
+    // Diagnóstico opcional.
+  }
+}
+
 function stopWorker() {
+  saveWorkerLog();
   try {
     dockerCompose(['rm', '--force', '--stop', 'worker-e2e'], {
       label: 'Limpieza del worker BullMQ E2E',
@@ -1965,6 +1991,22 @@ function writeShardResults(listedTests, executedTests) {
   );
 }
 
+// Con E2E_FAILURE_ARTIFACTS_DIR, un fallo conserva capturas y error-context.md
+// del --output (que vive en un tmp efímero). Trazas (.zip) y video (.webm) se
+// omiten: llevan tokens, contraseñas o el formulario de credenciales.
+function saveFailureArtifacts(outputPath, result) {
+  const target = process.env.E2E_FAILURE_ARTIFACTS_DIR?.trim();
+  if (!target || !result || (!result.error && result.status === 0)) return;
+  try {
+    cpSync(outputPath, target, {
+      recursive: true,
+      filter: (source) => !/\.(zip|webm)$/iu.test(source),
+    });
+  } catch {
+    // Diagnóstico opcional.
+  }
+}
+
 function runPlaywright(env, quarantineCount) {
   const command = process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm';
   const startedAt = Date.now();
@@ -2048,6 +2090,7 @@ function runPlaywright(env, quarantineCount) {
       shardResultsError = 'reporte JSON de la parte no legible';
     }
   } finally {
+    saveFailureArtifacts(outputPath, result);
     if (!retainFailedReport) {
       rmSync(reporterDirectory, { recursive: true, force: true });
     }
