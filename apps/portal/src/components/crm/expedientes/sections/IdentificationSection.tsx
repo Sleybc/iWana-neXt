@@ -9,17 +9,24 @@ import {
   getIdentificationRelevantFields,
 } from './constants';
 import type { DraftValues } from './types';
+import {
+  DOCUMENT_RESTRICTED_CREATE_HELP,
+  DOCUMENT_RESTRICTED_EDIT_HELP,
+} from '../../subscribers/subscriber-document-access';
 
 interface IdentificationSectionProps {
   draftValues: DraftValues;
   onChange: (field: string, value: string) => void;
   saving: boolean;
   onSave: () => void;
+  /** Sin acceso al documento: llega enmascarado, es de solo lectura y no se envía. */
+  documentRestricted?: boolean;
 }
 
 export function IdentificationSection({
   draftValues,
   onChange,
+  documentRestricted = false,
 }: IdentificationSectionProps) {
   const effectivePersonType = draftValues.personType || null;
 
@@ -55,6 +62,14 @@ export function IdentificationSection({
           value={draftValues.documentNumber ?? EMPTY_VALUE}
           onChange={(event) => onChange('documentNumber', event.target.value)}
           placeholder={FIELD_PLACEHOLDERS.documentNumber!}
+          readOnly={documentRestricted}
+          helperText={
+            documentRestricted
+              ? draftValues.documentNumber
+                ? DOCUMENT_RESTRICTED_EDIT_HELP
+                : DOCUMENT_RESTRICTED_CREATE_HELP
+              : undefined
+          }
         />
       </div>
       {effectivePersonType === 'PERSONA_JURIDICA' ? (

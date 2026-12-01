@@ -1138,7 +1138,11 @@ export class ExpedienteService {
     const { schemaName } = TenantContext.getOrThrow();
     const result = await runInTenantSchema(this.dataSource, schemaName, async (qr) => {
       const entity = await this.lockExpedienteForMutation(qr, id);
-      const updateData = this.buildSectionUpdate(dto.section, dto.data);
+      const updateData = this.buildSectionUpdate(
+        dto.section,
+        dto.data,
+        Boolean(entity.documentNumberEncrypted),
+      );
       const effectiveUpdateData = this.extractMeaningfulUpdateData(entity, updateData);
       if (Object.keys(effectiveUpdateData).length === 0) {
         return { updated: entity, changedFields: effectiveUpdateData, changed: false };
@@ -2344,12 +2348,13 @@ export class ExpedienteService {
   private buildSectionUpdate(
     section: string,
     data: Record<string, unknown>,
+    hasStoredDocument = false,
   ): Record<string, unknown> {
     const result: Record<string, unknown> = {};
 
     switch (section) {
       case ExpedienteSection.IDENTIFICATION:
-        return this.buildIdentificationSectionUpdate(data);
+        return this.buildIdentificationSectionUpdate(data, hasStoredDocument);
 
       case ExpedienteSection.CONTACT:
         if (data.phonePrimary)
@@ -2619,7 +2624,10 @@ export class ExpedienteService {
     });
   }
 
-  private buildIdentificationSectionUpdate(data: Record<string, unknown>): Record<string, unknown> {
+  private buildIdentificationSectionUpdate(
+    data: Record<string, unknown>,
+    hasStoredDocument: boolean,
+  ): Record<string, unknown> {
     const personType = this.requireAllowedValue(
       data.personType,
       ['PERSONA_NATURAL', 'PERSONA_JURIDICA'],
@@ -2630,9 +2638,13 @@ export class ExpedienteService {
       DOCUMENT_TYPE_OPTIONS,
       'Tipo de documento',
     );
-    const documentNumber = this.requireNonEmptyText(data.documentNumber, 'Numero de documento');
-
-    const documentNumberHash = hashDocumentNumber(String(documentNumber), this.piiHashKey);
+    // Sin `crm.subscribers.document.read` el portal no reenvía el documento: se conserva (S-13).
+    const documentFields =
+      data.documentNumber === undefined && hasStoredDocument
+        ? {}
+        : this.buildDocumentNumberFields(
+            this.requireNonEmptyText(data.documentNumber, 'Numero de documento'),
+          );
 
     if (personType === 'PERSONA_NATURAL') {
       const firstName = this.requireNonEmptyText(data.firstName, 'Nombres');
@@ -2645,8 +2657,7 @@ export class ExpedienteService {
         primaryContactName: null,
         primaryContactRole: null,
         documentType,
-        documentNumberEncrypted: this.encryptValue(String(documentNumber)),
-        documentNumberHash,
+        ...documentFields,
         fullName: `${firstName} ${lastName}`.trim(),
       };
     }
@@ -2668,9 +2679,15 @@ export class ExpedienteService {
       primaryContactName: this.sanitizePlainText(String(primaryContactName)),
       primaryContactRole: this.sanitizePlainText(String(primaryContactRole)),
       documentType,
-      documentNumberEncrypted: this.encryptValue(String(documentNumber)),
-      documentNumberHash,
+      ...documentFields,
       fullName: String(companyName),
+    };
+  }
+
+  private buildDocumentNumberFields(documentNumber: string): Record<string, unknown> {
+    return {
+      documentNumberEncrypted: this.encryptValue(documentNumber),
+      documentNumberHash: hashDocumentNumber(documentNumber, this.piiHashKey),
     };
   }
 

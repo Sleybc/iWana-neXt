@@ -3,6 +3,7 @@ import type { QueryRunner } from 'typeorm';
 import { assertTitularWritable } from './guards/assert-titular-writable';
 import {
   BadRequestException,
+  ForbiddenException,
   Inject,
   Injectable,
   Logger,
@@ -1062,6 +1063,7 @@ export class SubscribersService implements CrmSubscriberReadPort {
       manualOverrideReason?: string | null | undefined;
     },
     actorId: string,
+    options: { canWriteDocument?: boolean } = {},
   ): Promise<Subscriber> {
     const { schemaName, tenantId } = TenantContext.getOrThrow();
     let pendingAutoContractExpedienteId: string | null = null;
@@ -1151,6 +1153,16 @@ export class SubscribersService implements CrmSubscriberReadPort {
       if (dto.stratum !== undefined) entity.stratum = dto.stratum;
       if (dto.birthDate !== undefined) entity.birthDate = dto.birthDate || null;
       if (dto.nit !== undefined || dto.nitVerificationDigit !== undefined) {
+        // S-13: el NIT de persona natural es su cédula; cambiarlo exige el permiso del documento.
+        if (
+          options.canWriteDocument === false &&
+          (dto.personType ?? entity.personType) !== PersonType.JURIDICA
+        ) {
+          throw new ForbiddenException({
+            code: 'SUBSCRIBER_DOCUMENT_WRITE_FORBIDDEN',
+            message: 'No tienes autorización para registrar o cambiar el número de documento.',
+          });
+        }
         const parsedNit = dto.nit !== undefined ? parseExpedienteNit(dto.nit) : null;
         const nextNit = parsedNit?.nit ?? dto.nit ?? entity.nit;
         const nextDigit =
@@ -2002,6 +2014,7 @@ export class SubscribersService implements CrmSubscriberReadPort {
     section: string,
     payload: Record<string, unknown>,
     actorId: string,
+    options: { canWriteDocument?: boolean } = {},
   ): Promise<Subscriber> {
     const schema =
       SUBSCRIBER_SECTION_SCHEMAS[section as keyof typeof SUBSCRIBER_SECTION_SCHEMAS] ?? null;
@@ -2019,7 +2032,7 @@ export class SubscribersService implements CrmSubscriberReadPort {
       });
     }
 
-    const updated = await this.update(id, parsed.data, actorId);
+    const updated = await this.update(id, parsed.data, actorId, options);
     await this.auditService.log({
       action: AuditAction.UPDATE,
       entityType: 'Subscriber',

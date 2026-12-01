@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { Badge, Button, Input, ModalLayer, Select, overlayEdgeClassName, cn } from '@iwana/ui';
 import {
+  AccessPermissionKey,
   CustomerSegment,
   PersonType,
   ServiceUsage,
@@ -47,6 +48,8 @@ import { CUTOFF_LABEL, findBillingCycle, formatBillingDate } from './billing-cyc
 import { PrivacyAnonymizedBadge } from '@/components/privacy/PrivacyAnonymizedBadge';
 import { privacyDisplayValue } from '@/components/privacy/privacy-display';
 import { ServicePointFields } from './CreateContractDialog';
+import { usePermissions } from '@/components/access-control/permissions-context';
+import { DOCUMENT_RESTRICTED_EDIT_HELP } from './subscriber-document-access';
 import { stratumEvidenceUploadErrorMessage } from './stratum-evidence';
 import { usePortalModalDrawerBroadcast } from '@/components/shared/use-portal-modal-drawer-broadcast';
 import { usePortalSideDrawerA11y } from '@/components/shared/use-portal-side-drawer-a11y';
@@ -376,6 +379,11 @@ export function ContractDetailView({
   onRemove,
 }: ContractDetailViewProps) {
   const isPage = layout === 'page';
+  // Sin `crm.subscribers.document.read` el documento fiscal llega enmascarado y la API
+  // rechaza cambiarlo: solo lectura (S-13).
+  const fiscalDocumentRestricted = !usePermissions().hasPermission(
+    AccessPermissionKey.CRM_SUBSCRIBERS_DOCUMENT_READ,
+  );
   const [changingPlan, setChangingPlan] = useState(false);
   // La secuencia remonta el texto dentro de la región viva: un segundo éxito con
   // el mismo mensaje también se anuncia (el texto por sí solo no cambiaría).
@@ -1258,7 +1266,12 @@ export function ContractDetailView({
             type="text"
             value={form.fiscalDocument}
             onChange={handleField('fiscalDocument')}
-            readOnly={Boolean(currentContract.titularAnonymizedAt)}
+            readOnly={Boolean(currentContract.titularAnonymizedAt) || fiscalDocumentRestricted}
+            helperText={
+              fiscalDocumentRestricted && !currentContract.titularAnonymizedAt
+                ? DOCUMENT_RESTRICTED_EDIT_HELP
+                : undefined
+            }
             placeholder={currentContract.titularAnonymizedAt ? 'Anonimizado' : 'Documento fiscal'}
             className={inputCls}
           />

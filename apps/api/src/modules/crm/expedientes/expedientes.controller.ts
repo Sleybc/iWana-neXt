@@ -100,6 +100,7 @@ import {
   type ExpedienteTimelineQueryDto,
 } from './dto/expediente-timeline.dto';
 import { GuardBlockedTitular } from './guards/guard-blocked-titular.decorator';
+import { ExpedienteDocumentAccessInterceptor } from './expediente-document-access.interceptor';
 
 /**
  * Roles administrativos que pueden ver la IP registrada en un consentimiento.
@@ -119,6 +120,7 @@ interface UploadedDocumentFile {
 @ApiTags('crm')
 @ApiBearerAuth('access-token')
 @UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
+@UseInterceptors(ExpedienteDocumentAccessInterceptor)
 @Controller('crm/expedientes')
 export class ExpedientesController {
   constructor(
@@ -273,7 +275,12 @@ export class ExpedientesController {
     ]);
     const blocked = this.isBlocked(privacyMarks, data.anonymizedAt);
     const privacyRestricted = blocked && !readAccess.canSeeBlocked;
-    Object.assign(data, { privacyMarks, privacyRestricted });
+    // El portal deja el documento en solo lectura y no lo reenvía al guardar (S-13).
+    Object.assign(data, {
+      privacyMarks,
+      privacyRestricted,
+      documentNumberRestricted: !readAccess.canReadDocument,
+    });
     if (user) await this.auditRecordAccess(id, user, blocked, readAccess.grantedBy);
     const completeness = await this.completenessCalculator.calculate(id);
     const pipelineRecommendation = await this.pipelineRecommendationService.getRecommendation(id);
@@ -756,13 +763,17 @@ export class ExpedientesController {
 
   private async resolveBlockedReadAccess(actorId?: string): Promise<{
     canSeeBlocked: boolean;
+    canReadDocument: boolean;
     grantedBy?: 'PRIVACY_READ' | 'CRM_BLOCKED_DATA_READ';
   }> {
-    if (!actorId) return { canSeeBlocked: false };
+    if (!actorId) return { canSeeBlocked: false, canReadDocument: false };
     const permissions = new Set(
       await this.effectivePermissionsService.getEffectivePermissionsForUser(actorId),
     );
-    return this.blockedReadAccess(permissions);
+    return {
+      ...this.blockedReadAccess(permissions),
+      canReadDocument: permissions.has(AccessPermissionKey.CRM_SUBSCRIBERS_DOCUMENT_READ),
+    };
   }
 
   private blockedReadAccess(permissions: ReadonlySet<AccessPermissionKey>): {

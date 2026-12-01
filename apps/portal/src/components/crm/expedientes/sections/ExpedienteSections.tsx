@@ -181,6 +181,7 @@ export function ExpedienteSections({
             onChange={onDraftChange}
             saving={savingSection === 'identification'}
             onSave={() => onSaveSection('identification')}
+            documentRestricted={expediente.documentNumberRestricted === true}
           />
         );
       case 'contact':

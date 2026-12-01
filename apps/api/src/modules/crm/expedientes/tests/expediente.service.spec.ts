@@ -3451,6 +3451,70 @@ describe('ExpedienteService', () => {
     expect(updated.documentNumberEncrypted).toBeTruthy();
   });
 
+  describe('documento sin reenviar en identificación (S-13)', () => {
+    const naturalData = {
+      personType: 'PERSONA_NATURAL',
+      firstName: 'Laura',
+      lastName: 'Perez',
+      documentType: 'CC',
+    };
+    const mockTenantWith = (expediente: ExpedienteRecord) =>
+      mockRunInTenantSchema.mockImplementation(async (_ds, _schema, callback) =>
+        callback({
+          manager: {
+            save: async (_entity: unknown, data: ExpedienteRecord) => data,
+            update: jest.fn().mockResolvedValue(undefined),
+            findOne: async () => expediente,
+          },
+        }),
+      );
+
+    it('conserva el documento guardado cuando la sección no lo reenvía', async () => {
+      mockTenantWith(buildExpediente({ id: 'exp-keep' }));
+      completenessCalculatorMock.calculate.mockResolvedValue({
+        commercial: 0,
+        legal: 0,
+        technical: 0,
+        operational: 0,
+        overall: 0,
+      });
+      const first = await service.updateSection(
+        'exp-keep',
+        {
+          section: ExpedienteSection.IDENTIFICATION,
+          data: { ...naturalData, documentNumber: '1012345678' },
+        },
+        'user-1',
+      );
+      const storedCipher = first.documentNumberEncrypted;
+
+      const second = await service.updateSection(
+        'exp-keep',
+        {
+          section: ExpedienteSection.IDENTIFICATION,
+          data: { ...naturalData, firstName: 'Lucía' },
+        },
+        'user-1',
+      );
+
+      expect(second.firstName).toBe('Lucía');
+      expect(second.documentNumberEncrypted).toBe(storedCipher);
+      expect(second.documentNumberHash).toBe(hashDocumentNumber('1012345678', testPiiHashKey));
+    });
+
+    it('sigue exigiendo el documento si el expediente aún no tiene uno', async () => {
+      mockTenantWith(buildExpediente({ id: 'exp-empty', documentNumberEncrypted: null }));
+
+      await expect(
+        service.updateSection(
+          'exp-empty',
+          { section: ExpedienteSection.IDENTIFICATION, data: naturalData },
+          'user-1',
+        ),
+      ).rejects.toThrow('Numero de documento');
+    });
+  });
+
   it('rechaza persona juridica sin contacto principal ni cargo', async () => {
     const expediente = buildExpediente({ id: 'exp-invalid' });
 

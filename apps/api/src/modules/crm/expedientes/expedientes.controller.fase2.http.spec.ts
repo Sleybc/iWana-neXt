@@ -114,6 +114,7 @@ describe('ExpedientesController Fase2', () => {
     findAll: jest.fn().mockResolvedValue({ data: [], meta: {} }),
     create: jest.fn().mockResolvedValue({ id: '1' }),
     findById: jest.fn().mockResolvedValue({ id: '1' }),
+    updateSection: jest.fn().mockResolvedValue({ id: '1' }),
     getPrivacyMarksForExpediente: jest.fn().mockResolvedValue([]),
     retryConversionEvent: jest.fn().mockResolvedValue({ retried: true, resolved: true }),
     getTimelineSummary: jest.fn().mockResolvedValue({ changes: [], activities: [], metadata: {} }),
@@ -457,6 +458,125 @@ describe('ExpedientesController Fase2', () => {
 
     await route.expect(409).expect(({ body: responseBody }) => {
       expect(responseBody.code).toBe('PRIVACY_DATA_BLOCKED');
+    });
+  });
+
+  describe('documento según crm.subscribers.document.read (S-13)', () => {
+    const id = '00000000-0000-4000-8000-000000000013';
+    const stored = {
+      id,
+      anonymizedAt: null,
+      documentNumber: '12345678',
+      fiscalDocument: '12345678',
+    };
+    const grant = (withDocument: boolean) =>
+      permsMock.getEffectivePermissionsForUser.mockResolvedValue([
+        AccessPermissionKey.CRM_EXPEDIENTES_READ,
+        AccessPermissionKey.CRM_EXPEDIENTES_MANAGE,
+        ...(withDocument ? [AccessPermissionKey.CRM_SUBSCRIBERS_DOCUMENT_READ] : []),
+      ]);
+    const patchSection = (data: Record<string, unknown>) =>
+      request(app.getHttpServer())
+        .patch(`/api/v1/crm/expedientes/${id}/sections/identification`)
+        .set('Authorization', 'Bearer sales-token')
+        .send({ data });
+
+    beforeEach(() => {
+      expedienteServiceMock.findById.mockResolvedValue({ ...stored });
+      expedienteServiceMock.getPrivacyMarksForExpediente.mockResolvedValue([]);
+      expedienteServiceMock.updateSection.mockResolvedValue({ ...stored });
+    });
+
+    it('GET :id — sin el permiso enmascara documento y documento fiscal', async () => {
+      grant(false);
+      const response = await request(app.getHttpServer())
+        .get(`/api/v1/crm/expedientes/${id}`)
+        .set('Authorization', 'Bearer sales-token')
+        .expect(200);
+
+      expect(response.body.data).toMatchObject({
+        documentNumber: '••••5678',
+        fiscalDocument: '••••5678',
+        documentNumberRestricted: true,
+      });
+      expect(JSON.stringify(response.body)).not.toContain('12345678');
+    });
+
+    it('GET :id — con el permiso los entrega completos', async () => {
+      grant(true);
+      const response = await request(app.getHttpServer())
+        .get(`/api/v1/crm/expedientes/${id}`)
+        .set('Authorization', 'Bearer sales-token')
+        .expect(200);
+
+      expect(response.body.data).toMatchObject({
+        documentNumber: '12345678',
+        fiscalDocument: '12345678',
+        documentNumberRestricted: false,
+      });
+    });
+
+    it.each([false, true])(
+      'GET :id — nunca devuelve el cifrado ni la huella del documento (permiso: %s)',
+      async (withDocument) => {
+        grant(withDocument);
+        expedienteServiceMock.findById.mockResolvedValue({
+          ...stored,
+          documentNumberEncrypted: 'cipher-sintetico',
+          documentNumberHash: 'hash-sintetico',
+        });
+        const response = await request(app.getHttpServer())
+          .get(`/api/v1/crm/expedientes/${id}`)
+          .set('Authorization', 'Bearer sales-token')
+          .expect(200);
+
+        expect(response.body.data).not.toHaveProperty('documentNumberEncrypted');
+        expect(response.body.data).not.toHaveProperty('documentNumberHash');
+      },
+    );
+
+    it('GET lista — sin el permiso enmascara el documento fiscal', async () => {
+      grant(false);
+      expedienteServiceMock.findAll.mockResolvedValue({
+        data: [{ id, fiscalDocument: '12345678', privacyMarks: [] }],
+        total: 1,
+        meta: {},
+      });
+      const response = await request(app.getHttpServer())
+        .get('/api/v1/crm/expedientes')
+        .set('Authorization', 'Bearer sales-token')
+        .expect(200);
+
+      expect(response.body.data[0].fiscalDocument).toBe('••••5678');
+    });
+
+    it.each([{ documentNumber: '••••5678' }, { fiscalDocument: '87654321' }])(
+      'PATCH sección — sin el permiso rechaza escribir %j',
+      async (data) => {
+        grant(false);
+        const response = await patchSection({ personType: 'PERSONA_NATURAL', ...data });
+
+        expect(response.status).toBe(403);
+        expect(response.body.code).toBe('SUBSCRIBER_DOCUMENT_WRITE_FORBIDDEN');
+        expect(expedienteServiceMock.updateSection).not.toHaveBeenCalled();
+      },
+    );
+
+    it('PATCH sección — sin el permiso guarda sin el documento y responde enmascarado', async () => {
+      grant(false);
+      const response = await patchSection({ personType: 'PERSONA_NATURAL', firstName: 'Lucía' });
+
+      expect(response.status).toBe(200);
+      expect(response.body.data.documentNumber).toBe('••••5678');
+      expect(expedienteServiceMock.updateSection).toHaveBeenCalled();
+    });
+
+    it('PATCH sección — con el permiso escribe el documento', async () => {
+      grant(true);
+      const response = await patchSection({ documentNumber: '87654321' });
+
+      expect(response.status).toBe(200);
+      expect(response.body.data.documentNumber).toBe('12345678');
     });
   });
 });

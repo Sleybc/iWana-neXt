@@ -8,6 +8,7 @@ import {
 } from '../../../common/crypto/fiscal-document.util';
 import { IPrivacyMarksReadPort } from '../../privacy/ports/privacy-marks-read.port';
 import { Subscriber } from '../subscribers/entities/subscriber.entity';
+import { maskDocumentNumber } from '../subscribers/subscriber-projection';
 import { ContractStatus } from '../enums/contract-status.enum';
 import { Contract } from './entities/contract.entity';
 
@@ -120,6 +121,19 @@ export async function projectContractsForRead(
     return projected;
   });
   return { data, blockedServed };
+}
+
+/**
+ * Documento fiscal del contrato con la regla de `crm.subscribers.document.read` (S-13).
+ * Se enmascara sin mirar el tipo de persona: el contrato no guarda `personType` y el campo
+ * suele llevar la cédula del titular, así que ante la duda queda cerrado.
+ */
+export function maskContractFiscalDocument<T extends { fiscalDocument?: string | null }>(
+  contract: T,
+  canReadDocument: boolean,
+): T {
+  if (canReadDocument || !contract.fiscalDocument) return contract;
+  return { ...contract, fiscalDocument: maskDocumentNumber(contract.fiscalDocument) };
 }
 
 export async function hydrateContractFiscalDocuments(

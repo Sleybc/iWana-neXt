@@ -115,6 +115,9 @@ jest.mock('@/components/crm/expedientes/sections/ExpedienteSections', () => ({
       <button type="button" onClick={() => onSaveSection('contact')}>
         Guardar sección
       </button>
+      <button type="button" onClick={() => onSaveSection('identification')}>
+        Guardar identificación
+      </button>
     </div>
   ),
 }));
@@ -1121,6 +1124,43 @@ describe('ExpedienteDetailPage', () => {
     });
     expect(invalidateExpedienteTimelineCache).toHaveBeenCalledWith('tenant-id:tenant-1', 'exp-1');
   });
+
+  it.each([
+    { restricted: true, sendsDocument: false },
+    { restricted: false, sendsDocument: true },
+  ])(
+    'al guardar identificación con documentNumberRestricted=$restricted envía el documento: $sendsDocument',
+    async ({ restricted, sendsDocument }) => {
+      crmApiMock.getExpediente.mockResolvedValue(
+        buildExpedienteResponse({
+          data: buildExpediente({
+            personType: 'PERSONA_NATURAL',
+            documentType: 'CC',
+            documentNumber: restricted ? '••••5678' : '12345678',
+            documentNumberRestricted: restricted,
+            firstName: 'Laura',
+            lastName: 'Prueba',
+          }),
+        }),
+      );
+      render(<ExpedienteDetailPage />);
+
+      await waitFor(() =>
+        expect(screen.getByRole('button', { name: 'Gestión' })).toBeInTheDocument(),
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Gestión' }));
+      await waitFor(() => expect(screen.getByText('Contenido gestión')).toBeInTheDocument());
+      fireEvent.click(screen.getByRole('button', { name: 'Guardar identificación' }));
+
+      await waitFor(() => expect(crmApiMock.updateExpedienteSection).toHaveBeenCalled());
+      const payload = crmApiMock.updateExpedienteSection.mock.calls.at(-1)?.[2] as Record<
+        string,
+        unknown
+      >;
+      expect(payload).toMatchObject({ firstName: 'Laura', lastName: 'Prueba' });
+      expect('documentNumber' in payload).toBe(sendsDocument);
+    },
+  );
 
   it('invalida el timeline al reactivar una oportunidad descartada', async () => {
     crmApiMock.getExpedienteBootstrap.mockResolvedValue(

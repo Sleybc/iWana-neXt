@@ -6,6 +6,11 @@ import { ContractDetailDrawer } from './ContractDetailDrawer';
 import { ConvertExpedienteToContractDialog } from './ConvertExpedienteToContractDialog';
 import { CreateContractDialog } from './CreateContractDialog';
 
+let mockCanReadDocument = true;
+jest.mock('@/components/access-control/permissions-context', () => ({
+  usePermissions: () => ({ hasPermission: () => mockCanReadDocument }),
+}));
+
 jest.mock('./use-billing-cycles', () => ({
   useBillingCycles: () => ({ cycles: [], loading: false, error: false, retry: jest.fn() }),
 }));
@@ -402,5 +407,49 @@ describe('Datos fiscales del contrato según el tipo de persona', () => {
     renderDrawer({ ...CONTRACT, status: 'DRAFT' }, { personType: PersonType.JURIDICA });
     fireEvent.click(screen.getByRole('button', { name: 'Editar contrato' }));
     expect(screen.getByText('Datos fiscales')).toBeInTheDocument();
+  });
+});
+
+describe('Documento fiscal del contrato según crm.subscribers.document.read (S-13)', () => {
+  afterEach(() => {
+    mockCanReadDocument = true;
+  });
+
+  it('sin el permiso el documento fiscal queda en solo lectura al editar', () => {
+    mockCanReadDocument = false;
+    renderDrawer(
+      { ...CONTRACT, status: 'DRAFT', fiscalDocument: '••••5678' },
+      { personType: PersonType.JURIDICA },
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Editar contrato' }));
+
+    const input = screen.getByLabelText('Documento / NIT');
+    expect(input).toHaveAttribute('readonly');
+    expect(input).toHaveValue('••••5678');
+    expect(screen.getByText(/restringido por tu rol/i)).toBeInTheDocument();
+  });
+
+  it('con el permiso el documento fiscal es editable', () => {
+    renderDrawer({ ...CONTRACT, status: 'DRAFT' }, { personType: PersonType.JURIDICA });
+    fireEvent.click(screen.getByRole('button', { name: 'Editar contrato' }));
+
+    expect(screen.getByLabelText('Documento / NIT')).not.toHaveAttribute('readonly');
+    expect(screen.queryByText(/restringido por tu rol/i)).toBeNull();
+  });
+
+  it('sin el permiso el alta no deja registrar el documento fiscal', () => {
+    mockCanReadDocument = false;
+    render(
+      <CreateContractDialog
+        subscriberId="subscriber-test"
+        personType={PersonType.JURIDICA}
+        onClose={jest.fn()}
+        onSuccess={jest.fn(async () => undefined)}
+      />,
+    );
+
+    const input = screen.getByLabelText('Documento / NIT');
+    expect(input).toHaveAttribute('readonly');
+    expect(input).toHaveAccessibleDescription(/restringido por tu rol/i);
   });
 });

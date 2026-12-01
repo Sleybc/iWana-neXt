@@ -815,6 +815,11 @@ export default function ExpedienteDetailPage() {
       return accumulator;
     }, {});
 
+    // Sin acceso al documento llega enmascarado: nunca se reenvía y el API conserva el guardado.
+    if (section === 'identification' && detailExpediente?.documentNumberRestricted === true) {
+      delete payload.documentNumber;
+    }
+
     try {
       setSavingSection(section);
       setActionMessageTone('info');

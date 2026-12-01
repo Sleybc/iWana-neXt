@@ -922,7 +922,9 @@ describe('SubscribersController', () => {
       const dto = { personType: PersonType.JURIDICA };
       const result = await controller.update('sub-001', dto, mockUser);
 
-      expect(subscribersServiceMock.update).toHaveBeenCalledWith('sub-001', dto, 'user-001');
+      expect(subscribersServiceMock.update).toHaveBeenCalledWith('sub-001', dto, 'user-001', {
+        canWriteDocument: false,
+      });
       expect(result.data.personType).toBe(PersonType.JURIDICA);
       expect(result.data.vatTreatment).toBe(VatTreatment.STANDARD);
     });
@@ -938,7 +940,9 @@ describe('SubscribersController', () => {
       const dto = { city: 'Medellín' };
       const result = await controller.update('sub-001', dto, mockUser);
 
-      expect(subscribersServiceMock.update).toHaveBeenCalledWith('sub-001', dto, 'user-001');
+      expect(subscribersServiceMock.update).toHaveBeenCalledWith('sub-001', dto, 'user-001', {
+        canWriteDocument: false,
+      });
       expect(result.data.city).toBe('Medellín');
     });
 
@@ -976,6 +980,7 @@ describe('SubscribersController', () => {
         'contact',
         { email: 'contact-test@example.invalid' },
         'user-001',
+        { canWriteDocument: false },
       );
       expect(result.data.id).toBe('sub-001');
     });
@@ -1235,6 +1240,33 @@ describe('SubscribersController', () => {
         '2026-04-16T00:00:00.000Z',
       );
     });
+
+    it.each([
+      { permissions: [] as string[], expected: '••••5678' },
+      { permissions: [AccessPermissionKey.CRM_SUBSCRIBERS_DOCUMENT_READ], expected: '12345678' },
+    ])(
+      'aplica crm.subscribers.document.read al documento fiscal de los contratos (S-13) $permissions',
+      async ({ permissions, expected }) => {
+        effectivePermissionsServiceMock.getEffectivePermissionsForUser.mockResolvedValue(
+          permissions,
+        );
+        subscribersServiceMock.get360View.mockResolvedValue({
+          subscriber: mockSubscriber,
+          contacts: [],
+          contracts: [{ ...mockContractResponse, fiscalDocument: '12345678' }],
+          quotes: [],
+          habeasData: [],
+          arcoRequests: [],
+          expedienteSummary: null,
+          timelineSeed: [],
+          provisioningReadiness: mockProvisioningReadiness,
+        });
+
+        const { data } = await withTenantContext(() => controller.get360View('sub-001', mockUser));
+
+        expect(data.contracts[0]).toHaveProperty('fiscalDocument', expected);
+      },
+    );
 
     it('conserva partyId nulo en la ficha 360° sin incorporarlo a auditoría', async () => {
       subscribersServiceMock.get360View.mockResolvedValue({

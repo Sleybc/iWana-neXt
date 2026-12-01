@@ -77,6 +77,7 @@ import { RejectClientStratumEvidenceGuard } from './guards/reject-client-stratum
 import { SkipAudit } from '../../audit/decorators/skip-audit.decorator';
 import { GuardBlockedTitular } from './guards/guard-blocked-titular.decorator';
 import { ZodBodyValidationPipe } from '../pipes/zod-body-validation.pipe';
+import { ContractFiscalDocumentAccessInterceptor } from './contract-fiscal-document-access.interceptor';
 
 const rejectClientStratumEvidenceGuard = new RejectClientStratumEvidenceGuard();
 
@@ -142,6 +143,7 @@ function lifecyclePreviewBodySchema() {
 @ApiTags('contracts')
 @ApiBearerAuth('access-token')
 @UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
+@UseInterceptors(ContractFiscalDocumentAccessInterceptor)
 @Controller()
 export class ContractsController {
   constructor(

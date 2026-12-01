@@ -1,6 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import {
   BadRequestException,
+  ForbiddenException,
   ServiceUnavailableException,
   UnprocessableEntityException,
 } from '@nestjs/common';
@@ -1628,6 +1629,37 @@ describe('SubscribersService', () => {
 
       expect(existing.nit).toBe('900111222');
       expect(auditServiceMock.log).not.toHaveBeenCalled();
+    });
+
+    describe('NIT sin el permiso del documento (S-13)', () => {
+      it('rechaza cambiar el NIT de persona natural y no lo toca', async () => {
+        const existing = buildSubscriber({ personType: PersonType.NATURAL, nit: null });
+        mockSave(existing);
+
+        await expect(
+          service.update(existing.id, { nit: '12345678', nitVerificationDigit: '9' }, 'actor-1', {
+            canWriteDocument: false,
+          }),
+        ).rejects.toThrow(ForbiddenException);
+        expect(existing.nit).toBeNull();
+        expect(auditServiceMock.log).not.toHaveBeenCalled();
+      });
+
+      it('permite llegar a la validación del NIT de persona jurídica', async () => {
+        const existing = buildSubscriber({ personType: PersonType.JURIDICA });
+        mockSave(existing);
+        const expectedDigit = calculateNitVerificationDigit('900111222');
+        const wrongDigit = expectedDigit === '0' ? '1' : '0';
+
+        await expect(
+          service.update(
+            existing.id,
+            { nit: '900111222', nitVerificationDigit: wrongDigit },
+            'actor-1',
+            { canWriteDocument: false },
+          ),
+        ).rejects.toThrow('El dígito de verificación del NIT no coincide.');
+      });
     });
 
     it('rechaza un motivo manual corto antes de guardar', async () => {

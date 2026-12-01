@@ -487,6 +487,102 @@ describe('SubscribersController Fase 2 — doble guard', () => {
     );
   });
 
+  describe('NIT de persona natural según crm.subscribers.document.read (S-13)', () => {
+    const id = '00000000-0000-4000-a000-000000000013';
+    // Persona natural con RUT: el NIT coincide con la cédula.
+    const naturalWithRut = {
+      ...listSubscriber,
+      id,
+      nit: '12345678',
+      nitVerificationDigit: '9',
+    } as Subscriber;
+    const grant = (withDocument: boolean) =>
+      effectivePermissionsMock.getEffectivePermissionsForUser.mockResolvedValue([
+        AccessPermissionKey.CRM_SUBSCRIBERS_READ,
+        ...(withDocument ? [AccessPermissionKey.CRM_SUBSCRIBERS_DOCUMENT_READ] : []),
+      ]);
+
+    it('GET /crm/subscribers/:id — sin el permiso enmascara el NIT y su dígito', async () => {
+      grant(false);
+      subscribersServiceMock.findById.mockResolvedValue({ ...naturalWithRut });
+
+      const response = await request(app.getHttpServer())
+        .get(`/api/v1/crm/subscribers/${id}`)
+        .set('Authorization', 'Bearer admin-token')
+        .expect(200);
+
+      expect(response.body.data).toMatchObject({
+        documentNumber: '••••5678',
+        nit: '••••5678',
+        nitVerificationDigit: '•',
+        documentNumberRestricted: true,
+      });
+      expect(JSON.stringify(response.body)).not.toContain('12345678');
+    });
+
+    it('GET /crm/subscribers/:id — con el permiso entrega el NIT completo', async () => {
+      grant(true);
+      subscribersServiceMock.findById.mockResolvedValue({ ...naturalWithRut });
+
+      const response = await request(app.getHttpServer())
+        .get(`/api/v1/crm/subscribers/${id}`)
+        .set('Authorization', 'Bearer admin-token')
+        .expect(200);
+
+      expect(response.body.data).toMatchObject({ nit: '12345678', nitVerificationDigit: '9' });
+    });
+
+    it('GET /crm/subscribers — sin el permiso el listado enmascara el NIT', async () => {
+      grant(false);
+      subscribersServiceMock.findAll.mockResolvedValue({
+        data: [{ ...naturalWithRut }],
+        total: 1,
+        meta: { page: 1, limit: 20, total: 1 },
+      });
+
+      const response = await request(app.getHttpServer())
+        .get('/api/v1/crm/subscribers')
+        .set('Authorization', 'Bearer accountant-token')
+        .expect(200);
+
+      expect(response.body.data[0]).toMatchObject({ nit: '••••5678', nitVerificationDigit: '•' });
+      expect(JSON.stringify(response.body)).not.toContain('12345678');
+    });
+
+    it('GET /crm/subscribers — con el permiso el listado entrega el NIT completo', async () => {
+      grant(true);
+      subscribersServiceMock.findAll.mockResolvedValue({
+        data: [{ ...naturalWithRut }],
+        total: 1,
+        meta: { page: 1, limit: 20, total: 1 },
+      });
+
+      const response = await request(app.getHttpServer())
+        .get('/api/v1/crm/subscribers')
+        .set('Authorization', 'Bearer accountant-token')
+        .expect(200);
+
+      expect(response.body.data[0]).toMatchObject({ nit: '12345678', nitVerificationDigit: '9' });
+    });
+
+    it('GET /crm/subscribers/:id — el NIT de persona jurídica viaja completo sin el permiso', async () => {
+      grant(false);
+      subscribersServiceMock.findById.mockResolvedValue({
+        ...naturalWithRut,
+        personType: PersonType.JURIDICA,
+        nit: '900111222',
+        nitVerificationDigit: '3',
+      });
+
+      const response = await request(app.getHttpServer())
+        .get(`/api/v1/crm/subscribers/${id}`)
+        .set('Authorization', 'Bearer admin-token')
+        .expect(200);
+
+      expect(response.body.data).toMatchObject({ nit: '900111222', nitVerificationDigit: '3' });
+    });
+  });
+
   it('PATCH /crm/subscribers/:id — responde 409 y no ejecuta la edición si está bloqueado', async () => {
     const id = '00000000-0000-4000-a000-000000000003';
     effectivePermissionsMock.getEffectivePermissionsForUser.mockResolvedValue([
@@ -745,6 +841,36 @@ describe('SubscribersController Fase 2 — doble guard', () => {
     expect(response.body).toMatchObject({ code: 'SUBSCRIBER_DOCUMENT_WRITE_FORBIDDEN' });
     expect(subscribersServiceMock.create).not.toHaveBeenCalled();
   });
+
+  it.each([
+    { permissions: [], canWriteDocument: false },
+    { permissions: [AccessPermissionKey.CRM_SUBSCRIBERS_DOCUMENT_READ], canWriteDocument: true },
+  ])(
+    'PATCH /crm/subscribers/:id/section/:section — pasa canWriteDocument=$canWriteDocument al servicio',
+    async ({ permissions, canWriteDocument }) => {
+      effectivePermissionsMock.getEffectivePermissionsForUser.mockResolvedValue([
+        AccessPermissionKey.CRM_SUBSCRIBERS_MANAGE,
+        ...permissions,
+      ]);
+      subscribersServiceMock.updateSection.mockResolvedValue({ ...listSubscriber });
+
+      await request(app.getHttpServer())
+        .patch(
+          '/api/v1/crm/subscribers/00000000-0000-4000-a000-000000000014/section/identification',
+        )
+        .set('Authorization', 'Bearer sales-token')
+        .send({ nit: '12345678', nitVerificationDigit: '9' })
+        .expect(200);
+
+      expect(subscribersServiceMock.updateSection).toHaveBeenCalledWith(
+        '00000000-0000-4000-a000-000000000014',
+        'identification',
+        { nit: '12345678', nitVerificationDigit: '9' },
+        'sales-001',
+        { canWriteDocument },
+      );
+    },
+  );
 
   it('POST /crm/subscribers — 201 con permiso crm.subscribers.manage y rol SALES', async () => {
     effectivePermissionsMock.getEffectivePermissionsForUser.mockResolvedValue([

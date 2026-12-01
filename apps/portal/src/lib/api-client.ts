@@ -6025,8 +6025,9 @@ export interface ExpedienteRecord {
   discardReason: string | null;
   fullName: string;
   documentType: string | null;
-  documentNumberEncrypted?: string | null;
   documentNumber?: string | null;
+  /** true sin `crm.subscribers.document.read`: el documento llega enmascarado y no se envía. */
+  documentNumberRestricted?: boolean;
   personType?: string | null;
   firstName?: string | null;
   lastName?: string | null;

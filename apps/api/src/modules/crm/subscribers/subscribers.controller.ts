@@ -79,7 +79,12 @@ import { AuditService } from '../../audit/audit.service';
 import { EffectivePermissionsService } from '../../access-control/services/effective-permissions.service';
 import { IPrivacyMarksReadPort } from '../../privacy/ports/privacy-marks-read.port';
 import { AuditAction } from '@iwana/shared';
-import { maskDocumentNumber, projectSubscriberForList } from './subscriber-projection';
+import {
+  maskDocumentNumber,
+  projectSubscriberForList,
+  projectSubscriberNit,
+} from './subscriber-projection';
+import { maskContractFiscalDocument } from '../contracts/contract-read-projection';
 import type { Request } from 'express';
 import { DataSource } from 'typeorm';
 import { runInTenantSchema, TenantContext } from '@iwana/db';
@@ -745,7 +750,9 @@ export class SubscribersController {
   ) {
     const readAccess = await this.resolveBlockedReadAccess(user.sub);
     this.assertDocumentWriteAllowed(dto.documentNumber, readAccess.canReadDocument);
-    const subscriber = await this.subscribersService.update(id, dto, user.sub);
+    const subscriber = await this.subscribersService.update(id, dto, user.sub, {
+      canWriteDocument: readAccess.canReadDocument,
+    });
     const privacyMarks = await this.getPrivacyMarks(subscriber.partyId);
     return {
       data: this.sanitizeResponse(
@@ -777,7 +784,9 @@ export class SubscribersController {
     if (payload !== null && typeof payload === 'object' && 'documentNumber' in payload) {
       this.assertDocumentWriteAllowed(payload['documentNumber'], readAccess.canReadDocument);
     }
-    const updated = await this.subscribersService.updateSection(id, section, payload, user.sub);
+    const updated = await this.subscribersService.updateSection(id, section, payload, user.sub, {
+      canWriteDocument: readAccess.canReadDocument,
+    });
     const privacyMarks = await this.getPrivacyMarks(updated.partyId);
     return {
       data: this.sanitizeResponse(
@@ -1002,7 +1011,9 @@ export class SubscribersController {
         subscriberResponse,
         await this.pendingSignatureFor([view360.subscriber]),
       ),
-      contracts: view360.contracts,
+      contracts: view360.contracts.map((contract) =>
+        maskContractFiscalDocument(contract, readAccess.canReadDocument),
+      ),
       expedienteSummary: privacyRestricted
         ? this.redactExpedienteSummary(view360.expedienteSummary)
         : view360.expedienteSummary,
@@ -1210,8 +1221,7 @@ export class SubscribersController {
       lastName: subscriber.lastName,
       stratum: subscriber.stratum,
       birthDate: this.toDateOnlyOrNull(subscriber.birthDate),
-      nit: subscriber.nit,
-      nitVerificationDigit: subscriber.nitVerificationDigit,
+      ...projectSubscriberNit(subscriber, canReadDocument),
       businessName: subscriber.businessName,
       commercialName: subscriber.commercialName,
       legalRepresentative:

@@ -7,7 +7,11 @@ import {
   VatTreatment,
 } from '@iwana/shared';
 import { Subscriber } from '../entities/subscriber.entity';
-import { maskDocumentNumber, projectSubscriberForList } from '../subscriber-projection';
+import {
+  maskDocumentNumber,
+  projectSubscriberForList,
+  projectSubscriberNit,
+} from '../subscriber-projection';
 import type { SubscriberListItem } from '@iwana/shared';
 
 const subscriber = {
@@ -370,6 +374,43 @@ describe('projectSubscriberForList', () => {
       expect(blocked.documentNumber).toBeNull();
       expect(blocked.documentNumberRestricted).toBe(false);
     });
+  });
+});
+
+describe('projectSubscriberNit (S-13)', () => {
+  // Persona natural con RUT: el NIT es la cédula.
+  const natural = { personType: PersonType.NATURAL, nit: '12345678', nitVerificationDigit: '9' };
+
+  it('sin el permiso enmascara el NIT y el dígito de persona natural', () => {
+    expect(projectSubscriberNit(natural, false)).toEqual({
+      nit: '••••5678',
+      nitVerificationDigit: '•',
+    });
+  });
+
+  it('con el permiso entrega el NIT y el dígito completos', () => {
+    expect(projectSubscriberNit(natural, true)).toEqual({
+      nit: '12345678',
+      nitVerificationDigit: '9',
+    });
+  });
+
+  it('el NIT de persona jurídica viaja completo aun sin el permiso', () => {
+    expect(
+      projectSubscriberNit(
+        { personType: PersonType.JURIDICA, nit: '900111222', nitVerificationDigit: '3' },
+        false,
+      ),
+    ).toEqual({ nit: '900111222', nitVerificationDigit: '3' });
+  });
+
+  it('el listado aplica la misma regla al NIT de persona natural', () => {
+    const projected = projectSubscriberForList(
+      { ...subscriber, ...natural } as Subscriber,
+      UserRole.ACCOUNTANT,
+    );
+    expect(projected).toMatchObject({ nit: '••••5678', nitVerificationDigit: '•' });
+    expect(JSON.stringify(projected)).not.toContain('12345678');
   });
 });
 

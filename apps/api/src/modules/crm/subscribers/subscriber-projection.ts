@@ -1,4 +1,4 @@
-import { SubscriberListItem, UserRole, type PrivacyMark } from '@iwana/shared';
+import { PersonType, SubscriberListItem, UserRole, type PrivacyMark } from '@iwana/shared';
 import { Subscriber } from './entities/subscriber.entity';
 import { hasRealContact } from './subscriber-contact.util';
 
@@ -95,6 +95,25 @@ export function maskDocumentNumber<T extends string | null | undefined>(value: T
   return `${DOCUMENT_MASK_CHAR.repeat(characters.length - DOCUMENT_VISIBLE_TAIL)}${visible}` as T;
 }
 
+/**
+ * NIT y dígito con la regla de `crm.subscribers.document.read` (S-13): en persona natural
+ * el NIT es la cédula, así que sin el permiso se enmascara igual que `documentNumber`.
+ * El de persona jurídica identifica a la empresa (dato público del RUES, fuera de la Ley
+ * 1581) y viaja completo, como ya asume el portal al mostrarlo y editarlo.
+ */
+export function projectSubscriberNit(
+  subscriber: Pick<Subscriber, 'personType' | 'nit' | 'nitVerificationDigit'>,
+  canReadDocument: boolean,
+): Pick<Subscriber, 'nit' | 'nitVerificationDigit'> {
+  if (canReadDocument || subscriber.personType === PersonType.JURIDICA) {
+    return { nit: subscriber.nit, nitVerificationDigit: subscriber.nitVerificationDigit };
+  }
+  return {
+    nit: maskDocumentNumber(subscriber.nit),
+    nitVerificationDigit: maskDocumentNumber(subscriber.nitVerificationDigit),
+  };
+}
+
 /** Construye una lista cerrada; roles desconocidos solo reciben campos base. */
 export function projectSubscriberForList(
   subscriber: SubscriberWithDecryptedFields,
@@ -187,8 +206,7 @@ export function projectSubscriberForList(
     documentNumber: canReadDocument
       ? subscriber.documentNumber
       : maskDocumentNumber(subscriber.documentNumber),
-    nit: subscriber.nit,
-    nitVerificationDigit: subscriber.nitVerificationDigit,
+    ...projectSubscriberNit(subscriber, canReadDocument),
     phone: subscriber.phone,
     altContactPhone: subscriber.altContactPhone,
     whatsapp: subscriber.whatsapp,

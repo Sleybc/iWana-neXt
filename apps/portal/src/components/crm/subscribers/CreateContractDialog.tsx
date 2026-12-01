@@ -3,6 +3,7 @@
 import { useCallback, useId, useRef, useState } from 'react';
 import { Plus, X } from 'lucide-react';
 import {
+  AccessPermissionKey,
   CustomerSegment,
   PersonType,
   ServiceUsage,
@@ -29,6 +30,8 @@ import {
   portalPanelDenseClassName,
 } from '@/components/shared/portal-ui';
 import { PageHeader } from '@/components/layout/PageHeader';
+import { usePermissions } from '@/components/access-control/permissions-context';
+import { DOCUMENT_RESTRICTED_CREATE_HELP } from './subscriber-document-access';
 import { FirstChargePreview } from './FirstChargePreview';
 import { FiscalDataIncompleteAlert } from './FiscalDataIncompleteAlert';
 import { readFiscalDataIncompleteError } from './subscriber-fiscal';
@@ -150,6 +153,10 @@ export function CreateContractForm({
 }: CreateContractFormProps) {
   const isPage = layout === 'page';
   const fieldId = useId();
+  // Sin `crm.subscribers.document.read` la API rechaza registrar el documento fiscal (S-13).
+  const fiscalDocumentRestricted = !usePermissions().hasPermission(
+    AccessPermissionKey.CRM_SUBSCRIBERS_DOCUMENT_READ,
+  );
   const [form, setForm] = useState<FormState>(INITIAL_FORM);
   const billingCycles = useBillingCycles();
   // Estos diálogos se montan/desmontan desde el padre, así que su apertura es su
@@ -651,8 +658,18 @@ export function CreateContractForm({
           value={form.fiscalDocument}
           onChange={set('fiscalDocument')}
           placeholder="900.123.456-7"
+          readOnly={fiscalDocumentRestricted}
+          aria-describedby={fiscalDocumentRestricted ? `${fieldId}-fiscalDocument-help` : undefined}
           className={inputCls}
         />
+        {fiscalDocumentRestricted ? (
+          <p
+            id={`${fieldId}-fiscalDocument-help`}
+            className="mt-1.5 text-xs text-gray-500 dark:text-gray-400"
+          >
+            {DOCUMENT_RESTRICTED_CREATE_HELP}
+          </p>
+        ) : null}
       </div>
       <div className="sm:col-span-2">
         <label htmlFor={`${fieldId}-fiscalAddress`} className={labelCls}>

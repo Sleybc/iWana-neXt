@@ -53,6 +53,8 @@ class LifecycleHarnessJwtGuard implements CanActivate {
       'Bearer expedientes-only-token': { sub: 'user-expedientes-only' },
       'Bearer subscribers-manage-token': { sub: 'user-subscribers-manage' },
       'Bearer archive-admin-token': { sub: 'user-archive-admin' },
+      'Bearer contracts-reader-token': { sub: 'user-contracts-reader' },
+      'Bearer document-reader-token': { sub: 'user-document-reader' },
     };
     const matchedUser = authorization ? userByToken[authorization] : undefined;
 
@@ -84,6 +86,8 @@ describe('ContractsController lifecycle permissions over HTTP (RF-LO-20)', () =>
     archive: jest.fn(),
     update: jest.fn(),
     changePlan: jest.fn(),
+    findOneForRead: jest.fn(),
+    findAll: jest.fn(),
   };
   const effectivePermissionsServiceMock = {
     getEffectivePermissionsForUser: jest.fn(),
@@ -122,6 +126,15 @@ describe('ContractsController lifecycle permissions over HTTP (RF-LO-20)', () =>
           return [
             AccessPermissionKey.CRM_EXPEDIENTES_MANAGE,
             AccessPermissionKey.CRM_SUBSCRIBERS_MANAGE,
+          ];
+        }
+        if (userId === 'user-contracts-reader' || userId === 'user-document-reader') {
+          return [
+            AccessPermissionKey.CRM_EXPEDIENTES_READ,
+            AccessPermissionKey.CRM_EXPEDIENTES_MANAGE,
+            ...(userId === 'user-document-reader'
+              ? [AccessPermissionKey.CRM_SUBSCRIBERS_DOCUMENT_READ]
+              : []),
           ];
         }
         if (userId === 'user-expedientes-only') {
@@ -314,6 +327,75 @@ describe('ContractsController lifecycle permissions over HTTP (RF-LO-20)', () =>
       expect(response.body.code).toBe('PRIVACY_TITULAR_ANONYMIZED');
       expect(contractsServiceMock.assertContractNotBlocked).toHaveBeenCalledWith(CONTRACT_ID);
       expect(contractsServiceMock.update).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('documento fiscal según crm.subscribers.document.read (S-13)', () => {
+    const contract = { id: CONTRACT_ID, status: ContractStatus.ACTIVE, fiscalDocument: '12345678' };
+    const get = (path: string, token: string) =>
+      request(app.getHttpServer()).get(`${API_PREFIX}${path}`).set('Authorization', token);
+
+    beforeEach(() => {
+      contractsServiceMock.findOneForRead.mockResolvedValue({ ...contract });
+      contractsServiceMock.findAll.mockResolvedValue({
+        data: [{ ...contract }],
+        meta: { page: 1, limit: 20, total: 1 },
+      });
+    });
+
+    it('GET /crm/contracts/:id — sin el permiso enmascara el documento fiscal', async () => {
+      const response = await get(`/crm/contracts/${CONTRACT_ID}`, 'Bearer contracts-reader-token');
+      expect(response.status).toBe(200);
+      expect(response.body.data.fiscalDocument).toBe('••••5678');
+      expect(JSON.stringify(response.body)).not.toContain('12345678');
+    });
+
+    it('GET /crm/contracts/:id — con el permiso entrega el documento completo', async () => {
+      const response = await get(`/crm/contracts/${CONTRACT_ID}`, 'Bearer document-reader-token');
+      expect(response.status).toBe(200);
+      expect(response.body.data.fiscalDocument).toBe('12345678');
+    });
+
+    it('GET /crm/contracts — sin el permiso el listado lo enmascara y conserva meta', async () => {
+      const response = await get('/crm/contracts', 'Bearer contracts-reader-token');
+      expect(response.status).toBe(200);
+      expect(response.body.data[0].fiscalDocument).toBe('••••5678');
+      expect(response.body.meta).toEqual({ page: 1, limit: 20, total: 1 });
+    });
+
+    it('GET /crm/contracts — con el permiso el listado lo entrega completo', async () => {
+      const response = await get('/crm/contracts', 'Bearer document-reader-token');
+      expect(response.body.data[0].fiscalDocument).toBe('12345678');
+    });
+
+    it('PATCH /crm/contracts/:id — sin el permiso rechaza cambiar el documento fiscal', async () => {
+      const response = await request(app.getHttpServer())
+        .patch(`${API_PREFIX}/crm/contracts/${CONTRACT_ID}`)
+        .set('Authorization', 'Bearer contracts-reader-token')
+        .send({ fiscalDocument: '••••5678' });
+      expect(response.status).toBe(403);
+      expect(response.body.code).toBe('SUBSCRIBER_DOCUMENT_WRITE_FORBIDDEN');
+      expect(contractsServiceMock.update).not.toHaveBeenCalled();
+    });
+
+    it('PATCH /crm/contracts/:id — sin el permiso edita otros campos y responde enmascarado', async () => {
+      contractsServiceMock.update.mockResolvedValue({ ...contract, fiscalName: 'Nombre fiscal' });
+      const response = await request(app.getHttpServer())
+        .patch(`${API_PREFIX}/crm/contracts/${CONTRACT_ID}`)
+        .set('Authorization', 'Bearer contracts-reader-token')
+        .send({ fiscalName: 'Nombre fiscal' });
+      expect(response.status).toBe(200);
+      expect(response.body.data.fiscalDocument).toBe('••••5678');
+    });
+
+    it('PATCH /crm/contracts/:id — con el permiso cambia el documento fiscal', async () => {
+      contractsServiceMock.update.mockResolvedValue({ ...contract, fiscalDocument: '87654321' });
+      const response = await request(app.getHttpServer())
+        .patch(`${API_PREFIX}/crm/contracts/${CONTRACT_ID}`)
+        .set('Authorization', 'Bearer document-reader-token')
+        .send({ fiscalDocument: '87654321' });
+      expect(response.status).toBe(200);
+      expect(response.body.data.fiscalDocument).toBe('87654321');
     });
   });
 });
