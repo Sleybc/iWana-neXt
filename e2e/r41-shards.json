@@ -2,10 +2,10 @@
   "version": 1,
   "shards": 2,
   "balance": {
-    "method": "Duración real por parte de la corrida 46199596213 (intento 1, agregador): parte 1 = 477,9 s y parte 2 = 413,1 s de pruebas (desvío 13,6 %). Después se movió MOD13 (≈54 s) a la parte 2 y cierre de venta f2 (≈8 s estimados) a la parte 1. La estimación de partida era la duración por prueba de «E2E portal» en 46192195601 más 8,2 s por caso con API real. Se reequilibra con la duración por archivo del consolidado cuando el desvío supere el 20 %.",
+    "method": "Duración real por parte de la corrida 46537880506 (main, be439517, agregador): parte 1 = 357,4 s y parte 2 = 436,3 s de pruebas (desvío 18,1 %). A la parte 1, la más corta, se asignó portal-busqueda-global (≈45 s estimados: 17,5 s medidos del bloque simulado en «E2E portal» 46621257169 más ≈28 s del bloque con API real, a ≈3,1 s por prueba como los specs vivos comparables de esa corrida; rango 28-60 s). Estimado resultante: parte 1 ≈ 403 s, parte 2 = 436 s (desvío ≈ 7,7 %); en la parte 2 daría ≈ 25,8 %. Se reequilibra con la duración por archivo del consolidado cuando el desvío supere el 20 %.",
     "estimatedSeconds": {
-      "1": 432,
-      "2": 459
+      "1": 403,
+      "2": 436
     }
   },
   "baseline": {

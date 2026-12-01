@@ -22,7 +22,6 @@
     "clean": "node ../../scripts/clean-paths.mjs dist"
   },
   "dependencies": {
-    "@hapi/joi": "^17.1.1",
     "@iwana/db": "workspace:*",
     "@iwana/shared": "workspace:*",
     "@iwana/storage": "workspace:*",
@@ -46,7 +45,7 @@
     "helmet": "^8.1.0",
     "image-size": "^2.0.3",
     "ioredis": "^5.10.0",
-    "joi": "^18.2.9",
+    "joi": "^18.3.2",
     "jszip": "^3.10.1",
     "multer": "^2.5.0",
     "nodemailer": "^10.0.9",
