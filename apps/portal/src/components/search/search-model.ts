@@ -188,7 +188,9 @@ export function withNavAreas(links: ReadonlyArray<{ href: string; label: string 
 const NAV_HREF_BY_TYPE: Record<SearchableType, string> = {
   subscriber: '/dashboard/crm/subscribers',
   ticket: '/dashboard/assurance',
-  contract: '/dashboard/crm/subscribers',
+  // Contratos exige `crm.expedientes.read` en el servidor (no el de suscriptores) y lo sirve también a auditoría,
+  // que no ve Suscriptores en el menú.
+  contract: '/dashboard/crm/expedientes',
   opportunity: '/dashboard/crm/expedientes',
   execution_order: '/dashboard/operations',
   equipment: '/dashboard/inventory',
@@ -196,26 +198,12 @@ const NAV_HREF_BY_TYPE: Record<SearchableType, string> = {
 };
 
 /**
- * Tipos cuyo techo de rol (`PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP`, el mismo que usan los proveedores)
- * se aplica en el cliente. El menú muestra «Usuarios» a quien tiene `users.read` (soporte, talento
- * humano, auditor), pero solo el administrador puede buscarlos: sin el techo la ayuda los nombraría y
- * la consulta saldría sin nada que buscar.
- * // atajo: los demás tipos no lo aplican porque cambiaría la ayuda de auditor y técnico (suscriptores)
- * // y de ventas (órdenes de trabajo); ampliarlo con aprobación de prod-ux.
- */
-const ROLE_CEILING_TYPES: ReadonlySet<SearchableType> = new Set<SearchableType>(['user']);
-
-function roleCanSearch(type: SearchableType, role: string | null | undefined): boolean {
-  return (
-    !ROLE_CEILING_TYPES.has(type) ||
-    (PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP[type] as readonly string[]).includes(role ?? '')
-  );
-}
-
-/**
- * Tipos que el menú del rol deja buscar. Solo decide si se consulta y qué nombra la ayuda: el
- * permiso real lo aplica el servidor y manda su lista de grupos (spec §2.4). Los contratos viajan con
- * los suscriptores y no se nombran aparte. Sin rol conocido no se ofrece un tipo con techo de rol.
+ * Tipos que el menú del rol deja buscar y que el servidor sirve a ese rol: la intersección del menú
+ * con `PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP`, la misma constante que usan los proveedores. El menú
+ * muestra módulos que el servidor no busca para ese rol (ventas ve Operaciones): sin el techo la
+ * ayuda los nombraría y la consulta saldría sin nada que buscar.
+ * Solo decide si se consulta y qué nombra la ayuda; el permiso real lo aplica el servidor y manda su
+ * lista de grupos (spec §2.4). Sin rol conocido no se ofrece ningún tipo.
  */
 export function remoteTypesFor(
   links: ReadonlyArray<GlobalSearchNavLink>,
@@ -223,7 +211,9 @@ export function remoteTypesFor(
 ): SearchableType[] {
   const hrefs = new Set(links.map((link) => link.href));
   return SEARCHABLE_TYPES.filter(
-    (type) => hrefs.has(NAV_HREF_BY_TYPE[type]) && roleCanSearch(type, role),
+    (type) =>
+      hrefs.has(NAV_HREF_BY_TYPE[type]) &&
+      (PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP[type] as readonly string[]).includes(role ?? ''),
   );
 }
 

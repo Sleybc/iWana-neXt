@@ -990,8 +990,44 @@ test.describe('Búsqueda global — API simulada: grupo Usuarios (B11)', () => {
     expectNoTermInRequests(world.api.calls, [USER_TERM, encodeURIComponent(USER_TERM), USER_EMAIL]);
   });
 
-  for (const role of ['SUPPORT', 'HR', 'AUDITOR'] as const) {
-    test(`${role}: ve el módulo Usuarios en «Ir a» pero el grupo «Usuarios» no existe en la búsqueda`, async ({
+  // Qué busca cada rol con los permisos de su perfil: la intersección de su menú con los grupos que el
+  // servidor le sirve (`PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP`). Todos tienen `users.read`, pero `GET
+  // /users` es solo del administrador: ninguno ve Usuarios en el menú ni lo busca. Auditoría y talento
+  // humano tienen `crm.subscribers.read` y `GET /crm/subscribers` los rechaza: sin Suscriptores tampoco.
+  const rolesWithUsersModule = [
+    {
+      role: 'SUPPORT',
+      permissions: ['users.read', 'crm.subscribers.read'],
+      subscribersInMenu: true,
+      searches: true,
+      help: /^Busca suscriptores, o ve directo a un módulo\.$/u,
+    },
+    {
+      // Auditoría busca contratos (cuelgan de Oportunidades) y oportunidades, no suscriptores.
+      role: 'AUDITOR',
+      permissions: ['users.read', 'crm.subscribers.read', 'crm.expedientes.read'],
+      subscribersInMenu: false,
+      searches: true,
+      help: /^Busca contratos y oportunidades, o ve directo a un módulo\.$/u,
+    },
+    {
+      // Talento humano se queda sin módulos que ver: no consulta y la ayuda solo ofrece «Ir a».
+      role: 'HR',
+      permissions: ['users.read', 'crm.subscribers.read'],
+      subscribersInMenu: false,
+      searches: false,
+      help: /^Ve directo a un módulo\.$/u,
+    },
+  ] as const;
+
+  for (const {
+    role,
+    permissions,
+    subscribersInMenu,
+    searches,
+    help: expectedHelp,
+  } of rolesWithUsersModule) {
+    test(`${role}: sin el módulo Usuarios en «Ir a» ni el grupo «Usuarios» en la búsqueda`, async ({
       page,
     }) => {
       const world = await setupMock(page);
@@ -1019,28 +1055,37 @@ test.describe('Búsqueda global — API simulada: grupo Usuarios (B11)', () => {
       await mockEffectivePermissions(page, {
         userId: 'user-uuid-admin-test',
         role,
-        effectivePermissions: ['users.read', 'crm.subscribers.read'],
+        effectivePermissions: [...permissions],
       });
       const input = await openDashboard(page);
 
-      // Precondición: el menú del rol sí incluye Usuarios, y la ayuda no lo ofrece como búsqueda.
+      // Tiene `users.read`, pero el menú no le ofrece el módulo Usuarios.
       await input.fill('usu');
+      await expect(listbox(page).getByRole('option', { name: /^Usuarios/u })).toHaveCount(0);
+
+      await input.fill('suscri');
       await expect(
-        groupOf(page, /Administración|^Ir a/u).getByRole('option', { name: /Usuarios/u }),
-      ).toBeVisible();
+        groupOf(page, /^Ir a/u).getByRole('option', { name: /^Suscriptores/u }),
+      ).toHaveCount(subscribersInMenu ? 1 : 0);
 
-      // El servidor real omite el grupo a quien no es administrador; la lista tampoco lo pinta.
       await input.fill('Carlos Pérez');
-      await expect(groupOf(page, /^Suscriptores/u)).toBeVisible();
-      await expect(groupOf(page, /^Usuarios/u)).toHaveCount(0);
-      expect((await exposedByList(page)).toLowerCase()).not.toContain('/dashboard/users?abrir=');
-      expect(world.api.calls.length).toBeGreaterThanOrEqual(1);
+      if (searches) {
+        // El servidor real omite el grupo a quien no es administrador; la lista tampoco lo pinta.
+        await expect.poll(() => world.api.calls.length).toBeGreaterThanOrEqual(1);
+        await expect(groupOf(page, /^Usuarios/u)).toHaveCount(0);
+        expect((await exposedByList(page)).toLowerCase()).not.toContain('/dashboard/users?abrir=');
+      } else {
+        // Sin nada que buscar para el rol: no hay petición y el texto se resuelve solo con «Ir a».
+        await expect(page.getByRole('status')).toContainText(/Sin resultados|resultado/u);
+        expect(world.api.calls).toHaveLength(0);
+        await expect(groupOf(page, /^Suscriptores|^Usuarios/u)).toHaveCount(0);
+      }
 
-      // La ayuda (campo vacío) no nombra «usuarios» como algo que se pueda buscar.
+      // La ayuda (campo vacío) nombra solo lo que el rol puede buscar, nunca «usuarios».
       await input.fill('');
-      const help = searchRoot(page).locator('p', { hasText: /^Busca / });
-      await expect(help).toContainText('suscriptores');
-      await expect(help).not.toContainText(/usuarios/iu);
+      await expect(searchRoot(page).locator('p', { hasText: /^(Busca|Ve directo)/u })).toHaveText(
+        expectedHelp,
+      );
     });
   }
 });

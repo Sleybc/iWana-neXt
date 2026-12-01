@@ -253,7 +253,10 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
       await user.click(input());
 
       expect(document.body.textContent).not.toMatch(/suscriptores/i);
-      expect(screen.getByText('Busca oportunidades, o ve directo a un módulo.')).toBeVisible();
+      // Contratos cuelga de `crm.expedientes.read`: quien ve Oportunidades sin Suscriptores también los busca.
+      expect(
+        screen.getByText('Busca contratos y oportunidades, o ve directo a un módulo.'),
+      ).toBeVisible();
       await user.type(input(), 'carlos');
       await waitDebounce();
       await screen.findByRole('option', { name: /Carlos Pérez/ });
@@ -982,7 +985,10 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
     });
 
     it('Búsqueda CA-23: sin permiso de tickets o suscriptores el servidor no manda el grupo y no queda ni aviso ni error', async () => {
-      mockAccess(UserRole.TECHNICIAN, [AccessPermissionKey.CRM_SUBSCRIBERS_READ]);
+      mockAccess(UserRole.SUPPORT, [
+        AccessPermissionKey.CRM_SUBSCRIBERS_READ,
+        AccessPermissionKey.CRM_EXPEDIENTES_READ,
+      ]);
       respondWith(okGroup('opportunity', [opportunityItem()]));
       const user = setup();
       render(<GlobalSearch />);
@@ -994,6 +1000,21 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
       ).not.toBeInTheDocument();
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
       expect(screen.queryByText(/acceso|permiso|ocult/i)).not.toBeInTheDocument();
+    });
+
+    it('Búsqueda CA-23: un técnico que solo ve un módulo que el servidor no busca para su rol no consulta, la ayuda no lo nombra y «Ir a» sigue', async () => {
+      mockAccess(UserRole.TECHNICIAN, [AccessPermissionKey.CRM_EXPEDIENTES_READ]);
+      const user = setup();
+      render(<GlobalSearch />);
+      await user.click(input());
+
+      expect(screen.getByText('Ve directo a un módulo.')).toBeVisible();
+      await user.type(input(), 'opor');
+      await waitDebounce();
+
+      expect(searchMock).not.toHaveBeenCalled();
+      expect(screen.getByRole('option', { name: /^Oportunidades, Módulo/ })).toBeVisible();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     });
 
     it('Búsqueda CA-7: sin violaciones de ARIA (axe) con mejor coincidencia, chip y límite de uso', async () => {
@@ -1198,14 +1219,16 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
       expect(searchMock).toHaveBeenCalledTimes(1);
     });
 
-    it('Búsqueda DEC-4: la ayuda nombra usuarios solo si el rol puede buscarlos, aunque el menú muestre el módulo', async () => {
+    it('Búsqueda DEC-4: la ayuda nombra usuarios solo al administrador; talento humano, sin módulo Usuarios ni nada que buscar, no consulta', async () => {
       mockAccess(UserRole.HR, [AccessPermissionKey.USERS_READ]);
       const user = setup();
       const { unmount } = render(<GlobalSearch />);
       await user.click(input());
 
       expect(screen.getByText('Ve directo a un módulo.')).toBeVisible();
-      expect(screen.getByRole('option', { name: 'Usuarios, Módulo' })).toBeVisible();
+      // `GET /users` es solo del administrador: el menú no ofrece Usuarios aunque el perfil traiga `users.read`.
+      expect(screen.queryByRole('option', { name: /^Usuarios/ })).not.toBeInTheDocument();
+      expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(['Inicio']);
       await user.type(input(), 'laura');
       await waitDebounce();
       expect(searchMock).not.toHaveBeenCalled();

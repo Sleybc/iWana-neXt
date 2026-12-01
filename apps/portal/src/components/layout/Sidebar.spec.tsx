@@ -358,6 +358,8 @@ describe('Sidebar', () => {
   });
 
   it('alinea el nav: Comercial en Administración; Usuarios; sin Reportes', () => {
+    // Usuarios es solo del administrador (techo de rol del ítem): el menú alineado es el suyo.
+    useAuthMock.mockReturnValue({ user: { role: UserRole.ADMIN } });
     renderSidebar();
 
     expect(screen.getByRole('link', { name: 'Oportunidades' })).toHaveAttribute(
@@ -766,7 +768,27 @@ describe('Sidebar', () => {
       expect(screen.queryByText('Suscriptores')).not.toBeInTheDocument();
     });
 
-    it('CA-NAV-02: el permiso efectivo muestra el ítem aunque el rol no esté en listas previas', () => {
+    it.each([
+      [UserRole.ADMIN, true],
+      [UserRole.SUPPORT, false],
+      [UserRole.HR, false],
+      [UserRole.AUDITOR, false],
+    ])('Usuarios con el permiso efectivo para %s: visible=%s', (role, visible) => {
+      useAuthMock.mockReturnValue({ user: { role } });
+      mockPermissionsReady([AccessPermissionKey.USERS_READ]);
+
+      renderSidebar();
+
+      const link = screen.queryByRole('link', { name: 'Usuarios' });
+      if (visible) {
+        expect(link).toHaveAttribute('href', '/dashboard/users');
+      } else {
+        // `GET /users` es solo del administrador: el perfil trae `users.read`, el menú no lo ofrece.
+        expect(link).not.toBeInTheDocument();
+      }
+    });
+
+    it('CA-NAV-02: el permiso efectivo no muestra un ítem cuyo techo de rol excluye al rol, y sí los que no tienen techo', () => {
       useAuthMock.mockReturnValue({ user: { role: UserRole.TECHNICIAN } });
       mockPermissionsReady([
         AccessPermissionKey.CRM_SUBSCRIBERS_READ,
@@ -775,12 +797,31 @@ describe('Sidebar', () => {
 
       renderSidebar();
 
-      expect(screen.getByRole('link', { name: 'Suscriptores' })).toHaveAttribute(
-        'href',
-        '/dashboard/crm/subscribers',
-      );
-      // Sin techo estático que lo excluya, otros ítems con permiso también aparecen
+      // `GET /crm/subscribers` rechaza al técnico: el perfil trae el permiso, pero el menú no lo ofrece.
+      expect(screen.queryByRole('link', { name: 'Suscriptores' })).not.toBeInTheDocument();
       expect(screen.getByRole('link', { name: 'Configuración' })).toBeInTheDocument();
+    });
+
+    it.each([
+      [UserRole.ADMIN, true],
+      [UserRole.NOC, true],
+      [UserRole.SALES, true],
+      [UserRole.SUPPORT, true],
+      [UserRole.ACCOUNTANT, true],
+      [UserRole.AUDITOR, false],
+      [UserRole.TECHNICIAN, false],
+    ])('Suscriptores con el permiso efectivo para %s: visible=%s', (role, visible) => {
+      useAuthMock.mockReturnValue({ user: { role } });
+      mockPermissionsReady([AccessPermissionKey.CRM_SUBSCRIBERS_READ]);
+
+      renderSidebar();
+
+      const link = screen.queryByRole('link', { name: 'Suscriptores' });
+      if (visible) {
+        expect(link).toHaveAttribute('href', '/dashboard/crm/subscribers');
+      } else {
+        expect(link).not.toBeInTheDocument();
+      }
     });
 
     it.each([
@@ -811,7 +852,8 @@ describe('Sidebar', () => {
       // Skeletons con forma de ítem: un li aria-hidden por slot gateado (incluye ambos accesos de Facturación)
       const nav = screen.getByRole('navigation', { name: 'Menú principal' });
       const skeletonRows = nav.querySelectorAll('li[aria-hidden="true"]');
-      expect(skeletonRows).toHaveLength(12);
+      // Soporte: Usuarios (solo administrador) no deja esqueleto, el techo de rol se resuelve antes de la carga.
+      expect(skeletonRows).toHaveLength(11);
       const focusablePlaceholders = Array.from(skeletonRows).filter(
         (element) => element.querySelector('a, button, [tabindex]:not([tabindex="-1"])') !== null,
       );

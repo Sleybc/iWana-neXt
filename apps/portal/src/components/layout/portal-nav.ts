@@ -72,6 +72,15 @@ export const navGroups: NavGroup[] = [
         href: '/dashboard/crm/subscribers',
         label: 'Suscriptores',
         icon: UserRound,
+        // Espejo del @Roles de `GET /crm/subscribers` (subscribers.controller.ts): auditor y técnico
+        // tienen el permiso en sus perfiles, pero el listado los rechaza con 403.
+        allowedRoles: [
+          UserRole.ADMIN,
+          UserRole.NOC,
+          UserRole.SALES,
+          UserRole.SUPPORT,
+          UserRole.ACCOUNTANT,
+        ],
         permission: AccessPermissionKey.CRM_SUBSCRIBERS_READ,
       },
       {
@@ -185,6 +194,9 @@ export const navGroups: NavGroup[] = [
         href: '/dashboard/users',
         label: 'Usuarios',
         icon: UserCog,
+        // Espejo del @Roles de `GET /users` (users.controller.ts): soporte, talento humano y auditoría
+        // tienen el permiso en sus perfiles, pero el listado solo lo abre el administrador.
+        allowedRoles: [UserRole.ADMIN],
         permission: AccessPermissionKey.USERS_READ,
       },
       {

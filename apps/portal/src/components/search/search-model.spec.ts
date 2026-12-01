@@ -1,3 +1,4 @@
+import { PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP, UserRole } from '@iwana/shared';
 import {
   buildFailedSnapshot,
   buildRateLimitedSnapshot,
@@ -572,22 +573,156 @@ describe('search-model: menú, texto y ayuda', () => {
         links.filter((link) => link.href === '/dashboard/crm/expedientes'),
         'ADMIN',
       ),
-    ).toEqual(['opportunity']);
+    ).toEqual(['contract', 'opportunity']);
   });
 
-  it('Búsqueda DEC-4: usuarios solo se ofrecen al rol que el servidor deja buscarlos, aunque el menú muestre el módulo', () => {
-    const onlyUsers = links.filter((link) => link.href === '/dashboard/users');
+  describe('techo de rol por grupo', () => {
+    const SUBSCRIBERS = '/dashboard/crm/subscribers';
+    const OPPORTUNITIES = '/dashboard/crm/expedientes';
+    const TICKETS = '/dashboard/assurance';
+    const OPERATIONS = '/dashboard/operations';
+    const INVENTORY = '/dashboard/inventory';
+    const USERS = '/dashboard/users';
+    const menuOf = (...hrefs: string[]): GlobalSearchNavLink[] =>
+      hrefs.map((href) => ({ href, label: href, area: null }));
 
-    expect(remoteTypesFor(onlyUsers, 'ADMIN')).toEqual(['user']);
-    for (const role of ['SUPPORT', 'HR', 'AUDITOR', '', null, undefined]) {
-      expect(remoteTypesFor(onlyUsers, role)).toEqual([]);
-      expect(remoteTypesFor(links, role)).not.toContain('user');
-      // El techo de rol solo recorta usuarios: los demás tipos siguen el menú, como antes.
-      expect(remoteTypesFor(links, role)).toContain('subscriber');
-    }
-    expect(
-      buildSearchView({ text: '', searchable: false, snapshot: null, links, role: 'HR' }).helpText,
-    ).toBe('Busca suscriptores y oportunidades, o ve directo a un módulo.');
+    // Menú que cada rol ve con sus permisos por defecto y el grupo que el servidor le sirve: lo que se
+    // ofrece es la intersección de ambos, en el orden de la spec §6.1.
+    const cases: Array<{
+      role: string;
+      menu: GlobalSearchNavLink[];
+      types: string[];
+      help: string;
+    }> = [
+      {
+        role: 'ADMIN',
+        menu: menuOf(SUBSCRIBERS, OPPORTUNITIES, TICKETS, OPERATIONS, INVENTORY, USERS),
+        types: [
+          'subscriber',
+          'ticket',
+          'contract',
+          'opportunity',
+          'execution_order',
+          'equipment',
+          'user',
+        ],
+        help: 'Busca suscriptores, tickets, oportunidades, órdenes de trabajo, equipos y usuarios, o ve directo a un módulo.',
+      },
+      {
+        role: 'NOC',
+        menu: menuOf(SUBSCRIBERS, OPPORTUNITIES, TICKETS, OPERATIONS, INVENTORY),
+        types: ['subscriber', 'ticket', 'opportunity', 'execution_order', 'equipment'],
+        help: 'Busca suscriptores, tickets, oportunidades, órdenes de trabajo y equipos, o ve directo a un módulo.',
+      },
+      {
+        role: 'SUPPORT',
+        menu: menuOf(SUBSCRIBERS, OPPORTUNITIES, TICKETS, OPERATIONS, INVENTORY),
+        types: ['subscriber', 'ticket', 'contract', 'opportunity', 'execution_order', 'equipment'],
+        help: 'Busca suscriptores, tickets, oportunidades, órdenes de trabajo y equipos, o ve directo a un módulo.',
+      },
+      {
+        // Ventas ve Operaciones, pero el servidor no le sirve órdenes de trabajo.
+        role: 'SALES',
+        menu: menuOf(SUBSCRIBERS, OPPORTUNITIES, OPERATIONS),
+        types: ['subscriber', 'contract', 'opportunity'],
+        help: 'Busca suscriptores y oportunidades, o ve directo a un módulo.',
+      },
+      {
+        // El técnico no ve Suscriptores (el listado lo rechaza): busca tickets y órdenes.
+        role: 'TECHNICIAN',
+        menu: menuOf(TICKETS, OPERATIONS),
+        types: ['ticket', 'execution_order'],
+        help: 'Busca tickets y órdenes de trabajo, o ve directo a un módulo.',
+      },
+      {
+        // Contabilidad ve Suscriptores y busca suscriptores, no contratos.
+        role: 'ACCOUNTANT',
+        menu: menuOf(SUBSCRIBERS),
+        types: ['subscriber'],
+        help: 'Busca suscriptores, o ve directo a un módulo.',
+      },
+      {
+        // Auditoría no ve Suscriptores pero el servidor le sirve contratos, que cuelgan de Oportunidades
+        // (`crm.expedientes.read`): la ayuda los nombra.
+        role: 'AUDITOR',
+        menu: menuOf(OPPORTUNITIES, TICKETS),
+        types: ['ticket', 'contract', 'opportunity'],
+        help: 'Busca tickets, contratos y oportunidades, o ve directo a un módulo.',
+      },
+      {
+        role: 'CONTRACTOR',
+        menu: menuOf(TICKETS, OPERATIONS),
+        types: ['ticket', 'execution_order'],
+        help: 'Busca tickets y órdenes de trabajo, o ve directo a un módulo.',
+      },
+      {
+        // Talento humano tiene `users.read` pero el menú no le ofrece Usuarios (solo administrador): sin
+        // módulos ni tipos, solo «Ir a».
+        role: 'HR',
+        menu: menuOf(),
+        types: [],
+        help: 'Ve directo a un módulo.',
+      },
+      {
+        // Un técnico con un módulo que el servidor no busca para su rol: nada que buscar.
+        role: 'TECHNICIAN',
+        menu: menuOf(OPPORTUNITIES),
+        types: [],
+        help: 'Ve directo a un módulo.',
+      },
+    ];
+
+    it.each(cases)(
+      'Búsqueda: $role con $menu.length módulos ofrece $types.length grupos y su ayuda los nombra',
+      ({ role, menu, types, help }) => {
+        expect(remoteTypesFor(menu, role)).toEqual(types);
+        expect(
+          buildSearchView({ text: '', searchable: false, snapshot: null, links: menu, role })
+            .helpText,
+        ).toBe(help);
+      },
+    );
+
+    it('Búsqueda: con todos los módulos a la vista, cada rol ofrece exactamente los grupos del contrato', () => {
+      const everything = menuOf(SUBSCRIBERS, OPPORTUNITIES, TICKETS, OPERATIONS, INVENTORY, USERS);
+      const searchable = [
+        'subscriber',
+        'ticket',
+        'contract',
+        'opportunity',
+        'execution_order',
+        'equipment',
+        'user',
+      ] as const;
+
+      for (const role of Object.values(UserRole)) {
+        expect(remoteTypesFor(everything, role)).toEqual(
+          searchable.filter((type) =>
+            (PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP[type] as readonly string[]).includes(role),
+          ),
+        );
+      }
+    });
+
+    it('Búsqueda: sin rol conocido no se ofrece ningún grupo, y el menú de «Ir a» no cambia', () => {
+      const menu = menuOf(SUBSCRIBERS, USERS);
+
+      for (const role of ['', null, undefined]) {
+        expect(remoteTypesFor(menu, role)).toEqual([]);
+        const view = buildSearchView({
+          text: '',
+          searchable: false,
+          snapshot: null,
+          links: menu,
+          role,
+        });
+        expect(view.helpText).toBe('Ve directo a un módulo.');
+        expect(view.options.map((option) => option.key)).toEqual([
+          `module:${SUBSCRIBERS}`,
+          `module:${USERS}`,
+        ]);
+      }
+    });
   });
 
   it('Búsqueda CA-44: sanea caracteres de control, recorta y limita a 80', () => {
@@ -636,7 +771,8 @@ describe('search-model: menú, texto y ayuda', () => {
     ];
 
     expect(
-      buildSearchView({ text: '', searchable: false, snapshot: null, links: wide }).helpText,
+      buildSearchView({ text: '', searchable: false, snapshot: null, links: wide, role: 'ADMIN' })
+        .helpText,
     ).toBe('Busca suscriptores, tickets, órdenes de trabajo y equipos, o ve directo a un módulo.');
   });
 });
