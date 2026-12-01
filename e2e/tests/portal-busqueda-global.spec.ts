@@ -918,8 +918,38 @@ async function seedLiveWorld(page: Page): Promise<LiveWorld> {
   const email = `qa-busqueda-${tag}@example.invalid`;
   const surname = `Qa${tag}`;
 
-  const create = (data: Record<string, unknown>) =>
-    api<{ id: string }>(page, admin.token, 'POST', '/crm/subscribers', {
+  // `POST /crm/subscribers` deja al suscriptor en LEAD sin servicio y la búsqueda solo lista a quien
+  // ya tuvo uno (LISTED_SUBSCRIBER_SCOPE_SQL): cada alta recibe un contrato activo por HTTP, como
+  // en portal-network-provisioning-live (plan del catálogo, ciclo activo y `/activate`).
+  const plan = await api<{ id: string; name: string }>(
+    page,
+    admin.token,
+    'POST',
+    '/commercial/catalog/plans',
+    {
+      name: `Plan QA búsqueda ${tag}`,
+      vatConcept: 'INTERNET_ACCESS',
+      technology: 'FTTH',
+      downloadSpeedMbps: 300,
+      uploadSpeedMbps: 100,
+      installationRule: 'ON_DEMAND',
+    },
+  );
+  const cycles = await api<Array<{ active?: unknown; cycleDay?: unknown }>>(
+    page,
+    admin.token,
+    'GET',
+    '/crm/billing-cycles',
+  );
+  const billingCycleDay = cycles.find(
+    (cycle) => cycle.active === true && Number.isInteger(cycle.cycleDay),
+  )?.cycleDay;
+  if (typeof billingCycleDay !== 'number') {
+    throw new Error('El catálogo no contiene un ciclo de facturación activo para el fixture.');
+  }
+
+  const create = async (data: Record<string, unknown>) => {
+    const subscriber = await api<{ id: string }>(page, admin.token, 'POST', '/crm/subscribers', {
       personType: 'NATURAL',
       customerSegment: 'RESIDENTIAL',
       documentType: 'CC',
@@ -933,6 +963,35 @@ async function seedLiveWorld(page: Page): Promise<LiveWorld> {
       ],
       ...data,
     });
+    const contract = await api<{ id: string }>(
+      page,
+      admin.token,
+      'POST',
+      `/crm/subscribers/${subscriber.id}/contracts`,
+      {
+        subscriberId: subscriber.id,
+        planId: plan.id,
+        planSnapshotJson: { id: plan.id, name: plan.name, vatConcept: 'INTERNET_ACCESS' },
+        alias: `Servicio QA búsqueda ${tag}`,
+        serviceUsage: 'RESIDENTIAL',
+        installationStratum: 3,
+        customerSegment: 'RESIDENTIAL',
+        installationAddress: `Dirección sintética ${tag}`,
+        installationCity: 'Bogotá',
+        installationDepartment: 'Cundinamarca',
+        installationPostalCode: '110111',
+      },
+    );
+    const active = await api<{ status: string }>(
+      page,
+      admin.token,
+      'POST',
+      `/crm/contracts/${contract.id}/activate`,
+      { billingCycleDay },
+    );
+    expect(active.status).toBe('ACTIVE');
+    return subscriber;
+  };
 
   const exact = await create({
     firstName: 'Exacta',
