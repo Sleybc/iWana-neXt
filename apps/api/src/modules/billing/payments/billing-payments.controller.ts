@@ -81,7 +81,7 @@ const PaymentListQuerySchema = z
   .object({
     page: z.coerce.number().int().min(1).max(Number.MAX_SAFE_INTEGER).default(1),
     limit: z.coerce.number().int().min(1).max(100).default(20),
-    subscriberId: z.string().uuid().optional(),
+    subscriberId: z.string().guid().optional(),
     method: z.enum(BILLING_PAYMENT_METHODS).optional(),
     status: z.enum(BILLING_PAYMENT_STATUSES).optional(),
     from: CIVIL_DATE_QUERY,

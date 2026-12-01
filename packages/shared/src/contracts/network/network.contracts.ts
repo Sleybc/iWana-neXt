@@ -71,13 +71,13 @@ export const ControlParamsSchema = z.discriminatedUnion('method', [
 export type ControlParams = z.infer<typeof ControlParamsSchema>;
 
 export const NetworkExecutionEventSchema = z.object({
-  eventId: z.string().uuid(),
+  eventId: z.string().guid(),
   eventType: z.enum([
     'ExecutionOrderClosedV1',
     'ExecutionOrderCancelledV1',
     'ExecutionOrderAnnulledV1',
   ]),
-  executionOrderId: z.string().uuid(),
+  executionOrderId: z.string().guid(),
   aggregateVersion: z.number().int().positive(),
   result: z
     .enum(['EXECUTED', 'EXECUTED_WITH_OBSERVATIONS', 'NOT_EXECUTED', 'CANCELLED'])
@@ -88,7 +88,7 @@ export const NetworkExecutionEventSchema = z.object({
 export type NetworkExecutionEvent = z.infer<typeof NetworkExecutionEventSchema>;
 
 export const SignedNetworkExecutionEventSchema = z.object({
-  tenantId: z.string().uuid(),
+  tenantId: z.string().guid(),
   envelope: NetworkExecutionEventSchema,
   signature: z.string().regex(/^[0-9a-f]{64}$/),
 });

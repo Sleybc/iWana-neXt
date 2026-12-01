@@ -46,7 +46,7 @@ const optionalUuidField = z
   .optional()
   .or(z.literal(''))
   .refine(
-    (value) => !value || z.string().uuid().safeParse(value).success,
+    (value) => !value || z.string().guid().safeParse(value).success,
     'Ingresa un identificador válido.',
   );
 
@@ -103,17 +103,19 @@ function formatRecommendationRange(recommendation: WfmScheduleRecommendation): s
 
 const scheduleEventFormSchema = z
   .object({
-    type: z.nativeEnum(WfmWorkType, { required_error: 'Selecciona un tipo de trabajo.' }),
+    type: z.nativeEnum(WfmWorkType, {
+      error: (issue) => (issue.input === undefined ? 'Selecciona un tipo de trabajo.' : undefined),
+    }),
     title: z.string().trim().min(1, 'El título es obligatorio.').max(160, 'Máximo 160 caracteres.'),
     description: z.string().trim().max(500, 'Máximo 500 caracteres.').optional().or(z.literal('')),
     scheduledDateLocal: z.string().min(1, 'Selecciona la fecha de visita.'),
     scheduledStartTimeLocal: z.string().min(1, 'Selecciona la hora de llegada.'),
     durationMinutes: z.coerce
-      .number({ invalid_type_error: 'Ingresa una duración válida.' })
+      .number<number>({ error: 'Ingresa una duración válida.' })
       .int('Ingresa una duración válida.')
       .min(15, 'La duración mínima es de 15 minutos.')
       .max(12 * 60, 'La duración máxima es de 12 horas.'),
-    assignedUserId: z.string().uuid('Selecciona un responsable válido.'),
+    assignedUserId: z.string().guid('Selecciona un responsable válido.'),
     address: z.string().trim().max(255, 'Máximo 255 caracteres.').optional().or(z.literal('')),
     municipality: z.string().trim().max(120, 'Máximo 120 caracteres.').optional().or(z.literal('')),
     sector: z.string().trim().max(120, 'Máximo 120 caracteres.').optional().or(z.literal('')),

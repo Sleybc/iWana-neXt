@@ -27,13 +27,13 @@ import {
 
 type AnyObject = z.ZodObject<z.ZodRawShape>;
 
-/** Quita refinamientos para leer el `shape` (TicketPartyRefSchema lleva `.refine`). */
+/** Quita nulabilidad y transformaciones para leer el `shape` (en zod 4 `.refine` no envuelve). */
 function objectOf(schema: z.ZodTypeAny): AnyObject {
   let current = schema;
-  while (current instanceof z.ZodEffects || current instanceof z.ZodNullable) {
+  while (current instanceof z.ZodPipe || current instanceof z.ZodNullable) {
     current =
-      current instanceof z.ZodEffects
-        ? (current._def.schema as z.ZodTypeAny)
+      current instanceof z.ZodPipe
+        ? (current.in as z.ZodTypeAny)
         : (current.unwrap() as z.ZodTypeAny);
   }
   return current as AnyObject;
@@ -50,10 +50,8 @@ function base(field: z.ZodTypeAny): z.ZodTypeAny {
 /** Valores admitidos por un campo enumerado de Zod; null si no es enumerado. */
 function enumValues(field: z.ZodTypeAny): string[] | null {
   const inner = base(field);
+  // En zod 4 `z.nativeEnum` también es `ZodEnum`; `options` trae sus valores.
   if (inner instanceof z.ZodEnum) return [...(inner.options as string[])];
-  if (inner instanceof z.ZodNativeEnum) {
-    return Object.values(inner.enum as Record<string, string>);
-  }
   if (inner instanceof z.ZodUnion) {
     const values = (inner.options as z.ZodTypeAny[]).map(enumValues);
     return values.every(Boolean) ? [...new Set(values.flat() as string[])] : null;
@@ -94,7 +92,8 @@ function expectMirrors(zodSchema: z.ZodTypeAny, openapi: SchemaObject): void {
       });
     }
   }
-  if (objectOf(zodSchema)._def.unknownKeys === 'strict') {
+  // En zod 4 `.strict()` deja `catchall: ZodNever`.
+  if (objectOf(zodSchema)._def.catchall instanceof z.ZodNever) {
     expect(openapi.additionalProperties).toBe(false);
   }
 }

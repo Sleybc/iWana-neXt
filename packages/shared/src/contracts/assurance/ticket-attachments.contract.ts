@@ -94,7 +94,7 @@ export const TicketAttachmentFilenameSchema = z
 /** Adjunto tal como lo expone la API dentro de un comentario o en el resumen del ticket. */
 export const TicketCommentAttachmentSchema = z
   .object({
-    id: z.string().uuid(),
+    id: z.string().guid(),
     filename: TicketAttachmentFilenameSchema,
     contentType: z.enum(TICKET_ATTACHMENT_CONTENT_TYPES),
     sizeBytes: z.number().int().positive(),

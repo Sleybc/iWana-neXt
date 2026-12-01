@@ -19,7 +19,7 @@ export const GrantCourtesyCommandSchema = z
   .object({
     target: z.enum(BILLING_COURTESY_TARGETS),
     amount: billingMoneyInputSchema().optional(),
-    lineId: z.string().uuid().optional(),
+    lineId: z.string().guid().optional(),
     reasonCode: z.enum(BILLING_COURTESY_REASONS),
     note: z.string().trim().min(1).max(NOTE_MAX).optional(),
   })
@@ -55,19 +55,19 @@ export type VoidCourtesyCommand = z.infer<typeof VoidCourtesyCommandSchema>;
 /** Cortesía serializada (spec MOD14 2026-11-12 R4-R6). */
 export const BillingCourtesyResponseSchema = z
   .object({
-    id: z.string().uuid(),
-    documentId: z.string().uuid(),
-    subscriberId: z.string().uuid(),
+    id: z.string().guid(),
+    documentId: z.string().guid(),
+    subscriberId: z.string().guid(),
     application: z.enum(BILLING_COURTESY_APPLICATIONS),
     target: z.enum(BILLING_COURTESY_TARGETS),
     /** Línea regalada cuando `target` es `LINEA`. */
-    sourceLineId: z.string().uuid().nullable(),
+    sourceLineId: z.string().guid().nullable(),
     /**
      * Línea negativa «Cortesía» creada en el borrador; null en un ajuste sobre emitido. Al anular
      * la cortesía de un borrador la línea se retira y pasa a null, también en la respuesta de la
      * anulación (igual que en las lecturas posteriores).
      */
-    lineId: z.string().uuid().nullable(),
+    lineId: z.string().guid().nullable(),
     amount: billingMoneyStringSchema,
     reasonCode: z.enum(BILLING_COURTESY_REASONS),
     note: z.string().nullable(),
@@ -75,8 +75,8 @@ export const BillingCourtesyResponseSchema = z
     voidReasonCode: z.enum(BILLING_COURTESY_VOID_REASONS).nullable(),
     voidNote: z.string().nullable(),
     voidedAt: z.string().nullable(),
-    voidedBy: z.string().uuid().nullable(),
-    createdBy: z.string().uuid(),
+    voidedBy: z.string().guid().nullable(),
+    createdBy: z.string().guid(),
     createdAt: z.string(),
   })
   .strict();

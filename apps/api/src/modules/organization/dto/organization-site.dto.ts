@@ -205,7 +205,7 @@ export const replaceSiteBusinessHoursSchema = z
 
 const assignmentItemSchema = z
   .object({
-    userId: z.string().uuid(),
+    userId: z.string().guid(),
     assignmentType: z.nativeEnum(OrganizationSiteAssignmentType),
     validFrom: z.string().regex(datePattern).optional(),
     validTo: z.string().regex(datePattern).nullable().optional(),
@@ -238,7 +238,7 @@ export const replaceSiteAssignmentsSchema = z
 
 const responsibilityItemSchema = z
   .object({
-    userId: z.string().uuid(),
+    userId: z.string().guid(),
     responsibility: z.nativeEnum(OrganizationSiteResponsibility),
     validFrom: z.string().regex(datePattern).optional(),
     validTo: z.string().regex(datePattern).nullable().optional(),
@@ -327,7 +327,7 @@ export type ReplaceCompanyBusinessHoursDto = z.infer<typeof replaceCompanyBusine
 // ─── Excepciones de horario por fecha ───────────────────────────────────────
 
 const businessHoursExceptionBaseSchema = z.object({
-  organizationSiteId: z.string().uuid().nullable().optional(),
+  organizationSiteId: z.string().guid().nullable().optional(),
   exceptionDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/u, 'Formato YYYY-MM-DD requerido.'),
   isRecurring: z.boolean().default(false),
   isOpen: z.boolean(),

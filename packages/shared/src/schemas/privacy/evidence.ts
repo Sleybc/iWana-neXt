@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 export const privacyEvidenceResponseSchema = z
   .object({
-    mediaId: z.string().uuid(),
+    mediaId: z.string().guid(),
     mimeType: z.enum(['application/pdf', 'image/jpeg', 'image/png', 'image/webp']),
     sizeBytes: z
       .number()

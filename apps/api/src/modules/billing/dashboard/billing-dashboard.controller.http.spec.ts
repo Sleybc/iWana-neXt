@@ -190,7 +190,7 @@ describe('HTTP GET /billing/dashboard/summary', () => {
       >
     )['data']!;
     expect(Object.keys(data.properties).sort()).toEqual(
-      Object.keys(BillingDashboardSummarySchema.innerType().shape).sort(),
+      Object.keys(BillingDashboardSummarySchema.shape).sort(),
     );
   });
 });

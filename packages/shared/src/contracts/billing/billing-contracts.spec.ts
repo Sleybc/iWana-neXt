@@ -113,7 +113,7 @@ describe('Billing Shared Contracts (HLD v1.1 §4, CA-FAC-02, RS-6, RS-7)', () =>
       const result = BillingPolicySchema.safeParse(invalidPolicy);
       expect(result.success).toBe(false);
       if (!result.success) {
-        const error = result.error.errors[0];
+        const error = result.error.issues[0];
         expect(error?.message).toContain(BILLING_ERROR_CODES.BILLING_POLICY_INCOMPATIBLE);
         expect(error?.path).toContain('cutoffMode');
       }
@@ -141,7 +141,7 @@ describe('Billing Shared Contracts (HLD v1.1 §4, CA-FAC-02, RS-6, RS-7)', () =>
       const result = BillingPolicyUpdateSchema.safeParse(updatePayload);
       expect(result.success).toBe(false);
       if (!result.success) {
-        expect(result.error.errors[0]?.message).toContain(
+        expect(result.error.issues[0]?.message).toContain(
           BILLING_ERROR_CODES.BILLING_POLICY_INCOMPATIBLE,
         );
       }

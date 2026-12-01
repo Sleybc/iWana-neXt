@@ -25,9 +25,9 @@ export const ScheduleVisitRequestSchema = z
   .object({
     scheduledStartAt: z.string().datetime({ offset: true }),
     scheduledEndAt: z.string().datetime({ offset: true }),
-    assignedUserId: z.string().uuid(),
-    operatingSiteId: z.string().uuid().optional().nullable(),
-    organizationSiteId: z.string().uuid().optional().nullable(),
+    assignedUserId: z.string().guid(),
+    operatingSiteId: z.string().guid().optional().nullable(),
+    organizationSiteId: z.string().guid().optional().nullable(),
     createWorkOrder: z.boolean().optional(),
     workOrderSummary: z.string().trim().max(160).optional(),
     workOrderNotes: z.string().trim().max(4000).nullable().optional(),

@@ -126,7 +126,7 @@ export type PortalSearchRequestInput = z.input<typeof PortalSearchRequestSchema>
 /** Campos del contrato por los que se busca texto (la dirección no se devuelve). */
 export const PORTAL_SEARCH_CONTRACT_MATCHED_FIELDS = ['alias', 'address'] as const;
 
-const idSchema = z.string().uuid();
+const idSchema = z.string().guid();
 const shortTextSchema = z.string().min(1).max(200);
 /** Vocabularios existentes: estado del contrato (`ContractResponseSchema`), canal y estado de factura. */
 const contractStatusSchema = ContractResponseSchema.shape.status;

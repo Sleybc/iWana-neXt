@@ -10,11 +10,9 @@ export const BulkCreateUserItemSchema = z
   .object({
     email: z.string().email('Email inválido').max(USER_FIELD_MAX.email),
     // Los roles de plataforma no son asignables desde el CRUD del tenant (H-01).
-    role: z
-      .nativeEnum(UserRole, { errorMap: () => ({ message: 'Rol inválido' }) })
-      .refine(isTenantAssignableRole, {
-        message: 'El rol indicado no puede asignarse a un usuario del tenant.',
-      }),
+    role: z.nativeEnum(UserRole, { error: 'Rol inválido' }).refine(isTenantAssignableRole, {
+      message: 'El rol indicado no puede asignarse a un usuario del tenant.',
+    }),
     firstName: z.string().max(USER_FIELD_MAX.firstName).optional(),
     lastName: z.string().max(USER_FIELD_MAX.lastName).optional(),
     phone: z
@@ -30,7 +28,7 @@ export const BulkCreateUserItemSchema = z
     status: z.enum(['PENDING_VERIFICATION', 'INACTIVE']).optional(),
     // Spec 2026-11-28 §2.3: ids ya traducidos por el portal; el job no resuelve nombres.
     accessProfileIds: z
-      .array(z.string().uuid('Rol de empresa inválido'))
+      .array(z.string().guid('Rol de empresa inválido'))
       .max(20, 'Máximo 20 roles de empresa por usuario')
       .refine((ids) => new Set(ids).size === ids.length, {
         message: 'Roles de empresa repetidos',

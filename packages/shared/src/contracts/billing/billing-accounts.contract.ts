@@ -13,7 +13,7 @@ import { BillingCourtesyResponseSchema } from './billing-courtesies.contract';
 
 export const ContractBillingSummarySchema = z
   .object({
-    contractId: z.string().uuid(),
+    contractId: z.string().guid(),
     totalInvoiced: billingMoneyStringSchema,
     totalPaid: billingMoneyStringSchema,
     /**
@@ -38,7 +38,7 @@ export type ContractBillingSummary = z.infer<typeof ContractBillingSummarySchema
 /** Estado de cuenta consolidado del suscriptor (HLD §4, §6.5, RS-21, RS-22). */
 export const BillingAccountStatementSchema = z
   .object({
-    subscriberId: z.string().uuid(),
+    subscriberId: z.string().guid(),
     buyerProtected: z.boolean(),
     impersonationHold: z.boolean(),
     totalInvoiced: billingMoneyStringSchema,
@@ -144,8 +144,8 @@ export const BillingStatementLedgerRowSchema = z
     credit: billingMoneyStringSchema,
     /** Saldo corrido: cargos − abonos. Negativo = saldo a favor del titular. */
     balance: ledgerSignedMoneySchema,
-    documentId: z.string().uuid().nullable(),
-    paymentId: z.string().uuid().nullable(),
+    documentId: z.string().guid().nullable(),
+    paymentId: z.string().guid().nullable(),
     /** Vencimiento del documento (solo filas `DOCUMENTO`). */
     dueDate: billingCivilDateSchema.nullable(),
     /** Documento vencido con saldo, o saldado con un pago posterior al vencimiento. */
@@ -165,7 +165,7 @@ export type BillingStatementLedgerRow = z.infer<typeof BillingStatementLedgerRow
  */
 export const BillingStatementLedgerSchema = z
   .object({
-    subscriberId: z.string().uuid(),
+    subscriberId: z.string().guid(),
     from: billingCivilDateSchema.nullable(),
     to: billingCivilDateSchema,
     openingBalance: ledgerSignedMoneySchema,

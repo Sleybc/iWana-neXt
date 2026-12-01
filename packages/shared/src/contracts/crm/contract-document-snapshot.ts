@@ -22,9 +22,9 @@ const itemVat = {
 export const ContractDocumentSnapshotSchema = z
   .object({
     snapshotVersion: z.literal(CONTRACT_DOCUMENT_SNAPSHOT_VERSION),
-    contractId: z.string().uuid(),
-    executionOrderId: z.string().uuid().nullable(),
-    template: z.object({ legalTextId: z.string().uuid(), version: text(32) }).strict(),
+    contractId: z.string().guid(),
+    executionOrderId: z.string().guid().nullable(),
+    template: z.object({ legalTextId: z.string().guid(), version: text(32) }).strict(),
     operator: z
       .object({
         legalName: text(300),
@@ -122,7 +122,7 @@ export type ContractDocumentSnapshot = z.infer<typeof ContractDocumentSnapshotSc
 
 /** Cuerpo de `POST crm/contracts/:id/document-generations` (consola de OT). */
 export const ContractDocumentGenerationRequestSchema = z
-  .object({ executionOrderId: z.string().uuid() })
+  .object({ executionOrderId: z.string().guid() })
   .strict();
 export type ContractDocumentGenerationRequest = z.infer<
   typeof ContractDocumentGenerationRequestSchema

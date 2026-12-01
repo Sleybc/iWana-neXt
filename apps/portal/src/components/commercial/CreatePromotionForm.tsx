@@ -26,7 +26,7 @@ const createPromotionFormSchema = z
       .regex(/^[A-Za-z0-9_-]+$/, 'Solo letras, números, guion y guion bajo.'),
     description: z.string().trim().max(400, 'Máximo 400 caracteres.').optional(),
     discountType: z.nativeEnum(DiscountType),
-    discountValue: z.coerce.number().min(0, 'No puede ser negativo.'),
+    discountValue: z.coerce.number<number>().min(0, 'No puede ser negativo.'),
     appliesTo: z.nativeEnum(PromotionScope),
     targetItemId: z.string().optional(),
     targetBundleId: z.string().optional(),
@@ -86,7 +86,7 @@ const editPromotionFormSchema = z.object({
   code: z.string(),
   description: z.string().trim().max(400, 'Máximo 400 caracteres.').optional(),
   discountType: z.nativeEnum(DiscountType),
-  discountValue: z.coerce.number().min(0, 'No puede ser negativo.'),
+  discountValue: z.coerce.number<number>().min(0, 'No puede ser negativo.'),
   appliesTo: z.nativeEnum(PromotionScope),
   targetItemId: z.string().optional(),
   targetBundleId: z.string().optional(),
@@ -187,7 +187,7 @@ export function CreatePromotionForm({
     setValue,
     control,
     formState: { errors },
-  } = useForm<PromotionFormValues>({
+  } = useForm<z.input<typeof createPromotionFormSchema>, unknown, PromotionFormValues>({
     resolver: zodResolver(isEditMode ? editPromotionFormSchema : createPromotionFormSchema),
     defaultValues: getDefaultPromotionFormValues(),
   });

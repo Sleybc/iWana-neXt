@@ -23,9 +23,9 @@ export const RecommendVisitRequestSchema = z
       .int()
       .min(15)
       .max(12 * 60),
-    candidateUserIds: z.array(z.string().uuid()).min(1).max(100),
-    operatingSiteId: z.string().uuid().optional().nullable(),
-    organizationSiteId: z.string().uuid().optional().nullable(),
+    candidateUserIds: z.array(z.string().guid()).min(1).max(100),
+    operatingSiteId: z.string().guid().optional().nullable(),
+    organizationSiteId: z.string().guid().optional().nullable(),
     windowStartAt: z.string().datetime({ offset: true }).optional(),
     windowEndAt: z.string().datetime({ offset: true }).optional(),
     searchHorizonDays: z.number().int().min(1).max(14).optional(),

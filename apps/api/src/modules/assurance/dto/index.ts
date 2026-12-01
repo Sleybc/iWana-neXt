@@ -35,13 +35,13 @@ export const CreateTicketSchema = z
     requesterRefId: z.string().max(160).optional().nullable(),
     subjectType: z.nativeEnum(TicketSubjectType).optional().nullable(),
     subjectRefId: z.string().max(160).optional().nullable(),
-    assignedUserId: z.string().uuid().optional().nullable(),
+    assignedUserId: z.string().guid().optional().nullable(),
     queueName: z.nativeEnum(TicketQueue).optional().nullable(),
     fieldDecision: z
       .nativeEnum(TicketFieldDecision)
       .optional()
       .default(TicketFieldDecision.NOT_REQUIRED),
-    slaPolicyId: z.string().uuid().optional().nullable(),
+    slaPolicyId: z.string().guid().optional().nullable(),
     /** Fecha de presentación de la PQR (spec 2026-11-29 §3.2.1); sin ella vale la creación. */
     // atajo: sin fecha mínima de presentación; agregar una si aparecen fechas absurdas en la operación.
     pqrReceivedAt: z
@@ -87,7 +87,7 @@ export const UpdateTicketSchema = z.object({
   requesterRefId: z.string().max(160).optional().nullable(),
   subjectType: z.nativeEnum(TicketSubjectType).optional().nullable(),
   subjectRefId: z.string().max(160).optional().nullable(),
-  assignedUserId: z.string().uuid().optional().nullable(),
+  assignedUserId: z.string().guid().optional().nullable(),
   queueName: z.nativeEnum(TicketQueue).optional().nullable(),
   fieldDecision: z.nativeEnum(TicketFieldDecision).optional(),
 });
@@ -153,7 +153,7 @@ export const ASSIGNMENT_NOTE_MAX_LENGTH = 2000;
 
 export const AssignTicketSchema = z
   .object({
-    assignedUserId: z.string().uuid().optional().nullable(),
+    assignedUserId: z.string().guid().optional().nullable(),
     queueName: z.nativeEnum(TicketQueue).optional().nullable(),
     /** Nota opcional de la (re)asignación; se guarda en el payload del historial (CA-6). */
     note: z.string().trim().max(ASSIGNMENT_NOTE_MAX_LENGTH).optional().nullable(),
@@ -164,7 +164,7 @@ export const AssignTicketSchema = z
   );
 
 export const LinkWorkOrderSchema = z.object({
-  workOrderId: z.string().uuid(),
+  workOrderId: z.string().guid(),
   notes: z.string().optional().nullable(),
 });
 
@@ -176,8 +176,8 @@ export const ListTicketsQuerySchema = z
     slaBreachStatus: z.nativeEnum(SlaBreachStatus).optional(),
     queueName: z.nativeEnum(TicketQueue).optional(),
     requesterRefId: z.string().max(160).optional(),
-    subscriberId: z.string().uuid().optional(),
-    assignedUserId: z.string().uuid().optional(),
+    subscriberId: z.string().guid().optional(),
+    assignedUserId: z.string().guid().optional(),
     page: z.coerce.number().int().min(1).optional().default(1),
     limit: z.coerce.number().int().min(1).max(100).optional().default(20),
     sortBy: z.string().optional(),
@@ -560,7 +560,7 @@ export interface ListTicketsResponseDto {
 }
 
 export const FindOrCreateInstallationTicketSchema = z.object({
-  expedienteId: z.string().uuid({ message: 'expedienteId debe ser UUID válido' }),
+  expedienteId: z.string().guid({ message: 'expedienteId debe ser UUID válido' }),
   expedienteFullName: z.string().min(1).max(200),
 });
 

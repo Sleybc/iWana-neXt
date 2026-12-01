@@ -7,11 +7,11 @@ import { z } from 'zod';
  */
 export const ContractSignedPdfJobPayloadSchema = z
   .object({
-    tenantId: z.string().uuid(),
-    contractId: z.string().uuid(),
-    generationId: z.string().uuid(),
+    tenantId: z.string().guid(),
+    contractId: z.string().guid(),
+    generationId: z.string().guid(),
     /** idempotencyKey de la firma: fija las claves de los objetos y el jobId. */
-    signingKey: z.string().uuid(),
+    signingKey: z.string().guid(),
   })
   .strict();
 export type ContractSignedPdfJobPayload = z.infer<typeof ContractSignedPdfJobPayloadSchema>;

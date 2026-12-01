@@ -16,20 +16,6 @@ import type { MigrationFileRejectionReason } from '@iwana/shared';
 /** Registros máximos por archivo JSON de un cliente (un ISP real tiene decenas de servicios y cientos de facturas; el tope es una defensa, no una regla de negocio). */
 export const UISP_MAX_RECORDS_PER_FILE = 10_000;
 
-/**
- * Arreglo con tope que corta por longitud ANTES de validar elementos: en zod 3 `.max()` solo se
- * evalúa tras recorrer todos los elementos, y un JSON de 50 MB descomprimido agotaría la memoria.
- * Un arreglo sobredimensionado produce un único issue.
- */
-function boundedArray<T extends z.ZodTypeAny>(item: T, max: number) {
-  return z
-    .unknown()
-    .refine((value) => !Array.isArray(value) || value.length <= max, {
-      message: `Máximo ${max} elementos.`,
-    })
-    .pipe(z.array(item).max(max));
-}
-
 const idSchema = z.union([z.number().int().nonnegative(), z.string().min(1).max(64)]);
 const looseNumber = z.union([z.number(), z.string()]).nullable().optional();
 
@@ -47,8 +33,8 @@ export const UispClientSchema = z
   .object({
     id: idSchema,
     clientType: z.number().int().nullable().optional(),
-    attributes: boundedArray(attributeSchema, 500).nullable().optional(),
-    tags: boundedArray(tagSchema, 200).nullable().optional(),
+    attributes: z.array(attributeSchema).max(500).nullable().optional(),
+    tags: z.array(tagSchema).max(200).nullable().optional(),
     addressGpsLat: looseNumber,
     addressGpsLon: looseNumber,
     accountBalance: looseNumber,
@@ -85,7 +71,7 @@ export const UispInvoiceSchema = z
     clientId: idSchema.nullable().optional(),
     number: z.union([z.string(), z.number()]).nullable().optional(),
     total: looseNumber,
-    paymentCovers: boundedArray(coverSchema, 1000).nullable().optional(),
+    paymentCovers: z.array(coverSchema).max(1000).nullable().optional(),
   })
   .passthrough();
 export type UispInvoice = z.infer<typeof UispInvoiceSchema>;
@@ -96,7 +82,7 @@ export const UispPaymentSchema = z
     clientId: idSchema.nullable().optional(),
     methodId: z.string().min(1).max(120).nullable().optional(),
     amount: looseNumber,
-    paymentCovers: boundedArray(coverSchema, 1000).nullable().optional(),
+    paymentCovers: z.array(coverSchema).max(1000).nullable().optional(),
   })
   .passthrough();
 export type UispPayment = z.infer<typeof UispPaymentSchema>;
@@ -106,7 +92,7 @@ export const UispTicketSchema = z
     id: idSchema,
     clientId: idSchema.nullable().optional(),
     public: z.boolean().nullable().optional(),
-    assignedJobIds: boundedArray(idSchema, 1000).nullable().optional(),
+    assignedJobIds: z.array(idSchema).max(1000).nullable().optional(),
   })
   .passthrough();
 export type UispTicket = z.infer<typeof UispTicketSchema>;
@@ -165,7 +151,7 @@ function parseJson(buffer: Buffer | undefined): unknown | undefined {
 
 function parseArray<T>(
   value: unknown,
-  schema: z.ZodType<T, z.ZodTypeDef, unknown>,
+  schema: z.ZodType<T, unknown>,
 ): Array<{ record: T | null; index: number }> {
   if (value === undefined || value === null) return [];
   if (!Array.isArray(value)) throw new SyntaxError('Se esperaba un arreglo.');

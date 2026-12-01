@@ -27,7 +27,7 @@ function isCivilDate(value: string): boolean {
 /** Esquema de la política de facturación del tenant (HLD §3.1, §4). */
 export const BillingPolicySchema = z
   .object({
-    tenantId: z.string().uuid(),
+    tenantId: z.string().guid(),
     periodTiming: z.enum(BILLING_PERIOD_TIMINGS).default('ANTICIPADO'),
     generationLeadDays: z.number().int().min(0).max(15).default(0),
     cutoffMode: z.enum(BILLING_CUTOFF_MODES).default('DIA_FIJO_CICLO'),
@@ -42,7 +42,7 @@ export const BillingPolicySchema = z
     autoApplyCredit: z.boolean().default(true),
     generationHour: z.number().int().min(0).max(23).default(6),
     documentPrefix: z.string().min(1).max(10).default('DC'),
-    updatedBy: z.string().uuid().nullable().optional(),
+    updatedBy: z.string().guid().nullable().optional(),
     updatedAt: z.union([z.string().datetime(), z.date()]).optional(),
   })
   .strict()
@@ -104,8 +104,8 @@ export type BillingContractPolicyUpdate = z.infer<typeof BillingContractPolicyUp
 
 export const BillingContractPolicySchema = contractPolicyOverrides
   .extend({
-    contractId: z.string().uuid(),
-    updatedBy: z.string().uuid().nullable(),
+    contractId: z.string().guid(),
+    updatedBy: z.string().guid().nullable(),
     updatedAt: z.string().datetime().nullable(),
   })
   .strict();
@@ -119,7 +119,7 @@ export type BillingContractPolicyResponse = z.infer<typeof BillingContractPolicy
 /** Solicitud de vista previa de fechas de facturación (HLD §4, RS-10). */
 export const BillingPolicyPreviewRequestSchema = z
   .object({
-    contractId: z.string().uuid().optional(),
+    contractId: z.string().guid().optional(),
     policy: z
       .object({
         periodTiming: z.enum(BILLING_PERIOD_TIMINGS).optional(),

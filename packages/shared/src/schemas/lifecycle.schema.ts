@@ -46,7 +46,7 @@ export const LIFECYCLE_ERROR_CODES = [
 export type LifecycleErrorCode = (typeof LIFECYCLE_ERROR_CODES)[number];
 
 const lifecycleContractIdsSchema = z
-  .array(z.string().uuid())
+  .array(z.string().guid())
   .min(1, 'Selecciona al menos un servicio')
   .max(100)
   .refine((ids) => new Set(ids).size === ids.length, 'No repitas servicios');
@@ -111,7 +111,7 @@ export const LifecyclePreviewResponseSchema = z
     affectedContracts: z.array(
       z
         .object({
-          id: z.string().uuid(),
+          id: z.string().guid(),
           fromStatus: lifecycleContractStatusSchema,
           toStatus: lifecycleContractStatusSchema,
         })
@@ -128,7 +128,7 @@ export const LifecyclePreviewResponseSchema = z
       z
         .object({
           code: z.enum(['EQUIPMENT_ON_LOAN', 'OPEN_WITHDRAWAL_ORDERS']),
-          contractIds: z.array(z.string().uuid()),
+          contractIds: z.array(z.string().guid()),
         })
         .strict(),
     ),

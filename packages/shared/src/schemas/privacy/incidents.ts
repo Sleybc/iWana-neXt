@@ -22,7 +22,7 @@ export const reportPrivacyIncidentSchema = z
 
 export const privacyIncidentSchema = z
   .object({
-    id: z.string().uuid(),
+    id: z.string().guid(),
     detectedAt: z.string().datetime({ offset: true }),
     description: z.string(),
     affectedCategories: z.array(z.string()),

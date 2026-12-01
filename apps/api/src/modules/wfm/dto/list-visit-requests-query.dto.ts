@@ -33,9 +33,9 @@ export const ListVisitRequestsQuerySchema = z.object({
   /** ADR-076: pre-buscar por unidad de origen antes de POST create. */
   originRef: z.string().max(160).optional(),
   /** Filtro por expediente CRM (columna dedicada; complementa originRef). */
-  expedienteId: z.string().uuid().optional(),
+  expedienteId: z.string().guid().optional(),
   /** Filtra por el suscriptor directamente vinculado o por su expediente CRM. */
-  subscriberId: z.string().uuid().optional(),
+  subscriberId: z.string().guid().optional(),
   from: z.string().datetime({ offset: true }).optional(),
   to: z.string().datetime({ offset: true }).optional(),
   /** Alcance del listado. actionable: bandeja "Pendientes por programar" sin trabajo ya agendado. */

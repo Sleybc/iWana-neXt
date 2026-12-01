@@ -24,10 +24,10 @@ export const ContractPlanChangeSchema = z
 export type ContractPlanChangeInput = z.infer<typeof ContractPlanChangeSchema>;
 
 const contractCreateFields = {
-  quoteId: z.string().uuid().optional(),
-  subscriberId: z.string().uuid(),
+  quoteId: z.string().guid().optional(),
+  subscriberId: z.string().guid(),
   planId: z.string().min(1).max(120),
-  planSnapshotJson: z.record(z.unknown()),
+  planSnapshotJson: z.record(z.string(), z.unknown()),
   alias: z.string().max(120).optional(),
   installationAddress: z.string().max(255).optional(),
   installationCity: z.string().max(120).optional(),
@@ -79,7 +79,7 @@ export const ContractCreateSchema = z
 /** C-API-3: body para crear un contrato DRAFT desde un expediente. */
 export const ContractFromExpedienteCreateSchema = z
   .object({
-    expedienteId: z.string().uuid().optional(),
+    expedienteId: z.string().guid().optional(),
     alias: contractCreateFields.alias,
     installationAddress: contractCreateFields.installationAddress,
     installationCity: contractCreateFields.installationCity,
@@ -149,7 +149,7 @@ export const ContractServicePointSnapshotSchema = z
   .object({
     serviceUsage: z.nativeEnum(ServiceUsage).nullable(),
     installationStratum: z.number().int().min(1).max(6).nullable(),
-    stratumEvidenceMediaId: z.string().uuid().nullable(),
+    stratumEvidenceMediaId: z.string().guid().nullable(),
     vatSnapshot: ContractVatSnapshotSchema.nullable(),
   })
   .strict();
@@ -157,12 +157,12 @@ export const ContractServicePointSnapshotSchema = z
 /** Respuesta JSON del recurso contrato con la instantánea fiscal por servicio. */
 export const ContractResponseSchema = z
   .object({
-    id: z.string().uuid(),
-    tenantId: z.string().uuid(),
-    quoteId: z.string().uuid().nullable(),
-    subscriberId: z.string().uuid(),
+    id: z.string().guid(),
+    tenantId: z.string().guid(),
+    quoteId: z.string().guid().nullable(),
+    subscriberId: z.string().guid(),
     planId: z.string(),
-    planSnapshotJson: z.record(z.unknown()),
+    planSnapshotJson: z.record(z.string(), z.unknown()),
     status: z.enum(['DRAFT', 'ACTIVE', 'SUSPENDED', 'TERMINATED', 'ARCHIVED']),
     statusReasonCode: z.string().max(40).nullable(),
     statusChangedAt: z.string().datetime().nullable(),
@@ -175,7 +175,7 @@ export const ContractResponseSchema = z
     customerSegment: z.nativeEnum(CustomerSegment).nullable(),
     serviceUsage: z.nativeEnum(ServiceUsage).nullable(),
     installationStratum: z.number().int().min(1).max(6).nullable(),
-    stratumEvidenceMediaId: z.string().uuid().nullable(),
+    stratumEvidenceMediaId: z.string().guid().nullable(),
     vatSnapshot: ContractVatSnapshotSchema.nullable(),
     additionalProductIds: z.array(z.string()),
     additionalServiceIds: z.array(z.string()),
@@ -202,7 +202,7 @@ export const ContractResponseSchema = z
      */
     billingCycleMissing: z.boolean().optional(),
     /** Expediente de origen del contrato automático (fase 2, bloque A). Null en los manuales. */
-    sourceExpedienteId: z.string().uuid().nullable().optional(),
+    sourceExpedienteId: z.string().guid().nullable().optional(),
     /** @deprecated Mantener para leer contratos heredados. */
     billingCycle: z.string().nullable(),
     fiscalName: z.string().nullable(),

@@ -3,7 +3,7 @@ import { AcquisitionChannel, UserRole } from '@iwana/shared';
 import { z } from 'zod';
 
 export const CreateAttributionSchema = z.object({
-  actorId: z.string().uuid(),
+  actorId: z.string().guid(),
   actorRole: z.nativeEnum(UserRole).optional(),
   acquisitionChannel: z.nativeEnum(AcquisitionChannel),
   notes: z.string().max(500).optional(),

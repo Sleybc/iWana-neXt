@@ -81,6 +81,7 @@ describe('parseUispPackage — anatomía del ZIP de UISP (spec §1)', () => {
     expect(record(1001)).toBeNull();
   });
 
+  // zod >= 4.6.6 evalúa `.max()` de un arreglo antes de validar sus elementos (GHSA-mrhx-c7xc-m3w5).
   it('un arreglo anidado sobredimensionado da un único issue sin validar sus elementos', () => {
     const parsed = UispPaymentSchema.safeParse({
       id: 1,

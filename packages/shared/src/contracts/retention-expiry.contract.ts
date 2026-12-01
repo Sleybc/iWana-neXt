@@ -11,8 +11,8 @@ import { z } from 'zod';
 export const PrivacyRetentionExpiryTenantJobSchema = z
   .object({
     version: z.literal(1),
-    tenantId: z.string().uuid(),
-    runId: z.string().uuid(),
+    tenantId: z.string().guid(),
+    runId: z.string().guid(),
   })
   .strict();
 

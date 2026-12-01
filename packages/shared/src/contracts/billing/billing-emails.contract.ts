@@ -37,11 +37,11 @@ export type SendStatementEmailCommand = z.infer<typeof SendStatementEmailCommand
 /** Una fila del registro de correos, sin texto libre. */
 export const BillingEmailLogEntrySchema = z
   .object({
-    id: z.string().uuid(),
-    subscriberId: z.string().uuid(),
+    id: z.string().guid(),
+    subscriberId: z.string().guid(),
     kind: z.enum(BILLING_EMAIL_KINDS),
-    documentId: z.string().uuid().nullable(),
-    paymentId: z.string().uuid().nullable(),
+    documentId: z.string().guid().nullable(),
+    paymentId: z.string().guid().nullable(),
     periodFrom: billingCivilDateSchema.nullable(),
     periodTo: billingCivilDateSchema.nullable(),
     /**
@@ -54,7 +54,7 @@ export const BillingEmailLogEntrySchema = z
     reasonCode: z.enum(BILLING_EMAIL_REASON_CODES).nullable(),
     /** Hubo un envío `ENVIADO` anterior del mismo documento, pago o periodo. */
     resend: z.boolean(),
-    requestedBy: z.string().uuid(),
+    requestedBy: z.string().guid(),
     createdAt: z.string(),
     processedAt: z.string().nullable(),
   })
@@ -65,7 +65,7 @@ export type BillingEmailLogEntry = z.infer<typeof BillingEmailLogEntrySchema>;
 /** Registro de correos del titular, del más reciente al más antiguo (máximo 200 filas). */
 export const BillingEmailLogResponseSchema = z
   .object({
-    subscriberId: z.string().uuid(),
+    subscriberId: z.string().guid(),
     entries: z.array(BillingEmailLogEntrySchema),
   })
   .strict();

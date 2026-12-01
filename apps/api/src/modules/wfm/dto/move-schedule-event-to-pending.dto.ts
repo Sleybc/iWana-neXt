@@ -15,7 +15,7 @@ export const MoveScheduleEventToPendingSchema = z.object({
   reason: z.string().trim().min(1).max(200).optional().nullable(),
   failureReason: z.string().trim().min(1).max(500).optional().nullable(),
   failureCause: FailureCause.optional().nullable(),
-  nonRealizationCauseId: z.string().uuid().optional().nullable(),
+  nonRealizationCauseId: z.string().guid().optional().nullable(),
   evidenceSubmitted: z.boolean().optional(),
 });
 
