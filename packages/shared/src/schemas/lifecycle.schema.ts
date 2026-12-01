@@ -48,6 +48,7 @@ export type LifecycleErrorCode = (typeof LIFECYCLE_ERROR_CODES)[number];
 const lifecycleContractIdsSchema = z
   .array(z.string().uuid())
   .min(1, 'Selecciona al menos un servicio')
+  .max(100)
   .refine((ids) => new Set(ids).size === ids.length, 'No repitas servicios');
 
 const lifecycleCommandFields = {

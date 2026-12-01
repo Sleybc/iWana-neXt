@@ -71,4 +71,14 @@ describe('PUT /privacy/purposes — autorización HTTP', () => {
         expect(body.code).toBe('PRIVACY_PURPOSE_REQUIRED');
       });
   });
+
+  it('responde 400 si items supera las finalidades existentes', async () => {
+    effectivePermissions.getEffectivePermissionsForUser.mockResolvedValueOnce(['privacy.manage']);
+    const item = { purpose: 'CONTACTO_COMERCIAL', enabled: true };
+
+    await request(app.getHttpServer())
+      .put('/privacy/purposes')
+      .send({ items: Array(5).fill(item) })
+      .expect(400);
+  });
 });

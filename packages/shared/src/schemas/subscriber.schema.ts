@@ -21,10 +21,15 @@ const subscriberAuthorizationSchema = z
   })
   .strict();
 
-const authorizationsSchema = z.array(subscriberAuthorizationSchema).optional();
+// Una autorización por finalidad.
+const authorizationsSchema = z
+  .array(subscriberAuthorizationSchema)
+  .max(dataPurposeSchema.options.length)
+  .optional();
 
 export const rutResponsibilitiesSchema = z
   .array(z.enum(RUT_RESPONSIBILITIES))
+  .max(RUT_RESPONSIBILITIES.length)
   .refine((responsibilities) => new Set(responsibilities).size === responsibilities.length, {
     message: 'No repitas responsabilidades del RUT',
   });

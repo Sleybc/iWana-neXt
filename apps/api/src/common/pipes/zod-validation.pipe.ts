@@ -1,5 +1,5 @@
 import { BadRequestException, Injectable, PipeTransform } from '@nestjs/common';
-import type { ZodType, ZodTypeDef } from 'zod';
+import { ZodError, type ZodType, type ZodTypeDef } from 'zod';
 
 /**
  * Pipe genérico para validación Zod en boundaries HTTP.
@@ -21,7 +21,8 @@ export class ZodValidationPipe<T> implements PipeTransform<unknown, T> {
       throw new BadRequestException({
         code: 'VALIDATION_ERROR',
         message: 'Los datos enviados no cumplen con las reglas de validación.',
-        details: result.error.flatten(),
+        // Tope de issues: sin él, un cuerpo con miles de elementos inválidos amplifica la respuesta.
+        details: new ZodError(result.error.issues.slice(0, 50)).flatten(),
       });
     }
 

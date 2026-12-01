@@ -1095,6 +1095,7 @@ export const ListSerializedAssetsQuerySchema = z.object({
         }),
       )
       .min(1, 'Debe indicar al menos un estado de activo válido.')
+      .max(Object.keys(SerializedAssetStatus).length)
       .optional(),
   ),
   locationId: z.string().trim().min(1).max(160).optional(),
@@ -1389,6 +1390,7 @@ export class ListExecutorCustodyQueryDto {
 const serializedAssetIdsSchema = z
   .array(z.string().uuid('Hay un serial no válido en el grupo de seriales de la línea.'))
   .min(1, 'Si se envía serializedAssetIds debe incluir al menos un serial.')
+  .max(5000)
   .refine((ids) => new Set(ids).size === ids.length, {
     message: 'Los seriales no deben repetirse dentro de la línea.',
   });
@@ -1543,7 +1545,7 @@ export const CreateStockIssueSchema = z
     commercialRefId: optionalTrimmedString(160),
     reason: optionalTrimmedString(2000),
     costCenter: optionalTrimmedString(80),
-    lines: z.array(StockIssueLineSchema).min(1, 'Debe enviar al menos una línea.'),
+    lines: z.array(StockIssueLineSchema).min(1, 'Debe enviar al menos una línea.').max(200),
   })
   .superRefine((value, ctx) => {
     if (value.type === StockIssueType.SALE_DISPATCH) {
@@ -1694,7 +1696,7 @@ export const UpdateStockIssueSchema = z
     commercialRefId: optionalTrimmedString(160),
     reason: optionalTrimmedString(2000),
     costCenter: optionalTrimmedString(80),
-    lines: z.array(StockIssueLineSchema).min(1).optional(),
+    lines: z.array(StockIssueLineSchema).min(1).max(200).optional(),
   })
   .refine((value) => Object.keys(value).length > 0, {
     message: 'Debe enviar al menos un campo para actualizar.',
@@ -1768,7 +1770,7 @@ const HandoffAttachmentSchema = z
 export const DispatchStockIssueSchema = z.object({
   handoffMethod: z.string().trim().min(1).max(32),
   handoffNotes: optionalTrimmedString(1000),
-  handoffAttachments: z.array(HandoffAttachmentSchema).optional().default([]),
+  handoffAttachments: z.array(HandoffAttachmentSchema).max(20).optional().default([]),
 });
 
 export type DispatchStockIssueInput = z.infer<typeof DispatchStockIssueSchema>;
@@ -2196,7 +2198,7 @@ export const CreatePurchaseRequestSchema = z.object({
   operationalRefId: z.string().trim().min(1).max(160).optional().nullable(),
   neededByDate: optionalDateString,
   notes: optionalTrimmedString(4000),
-  lines: z.array(PurchaseRequestLineSchema).min(1),
+  lines: z.array(PurchaseRequestLineSchema).min(1).max(200),
 });
 
 export type CreatePurchaseRequestInput = z.infer<typeof CreatePurchaseRequestSchema>;
@@ -2275,8 +2277,8 @@ export const AddSupplierQuoteSchema = z
     validUntil: optionalDateString,
     notes: optionalTrimmedString(4000),
     rfqInvitationId: z.string().uuid().optional().nullable(),
-    lines: z.array(AddSupplierQuoteLineSchema).min(1).optional(),
-    taxes: z.array(AddSupplierQuoteTaxSchema).optional(),
+    lines: z.array(AddSupplierQuoteLineSchema).min(1).max(200).optional(),
+    taxes: z.array(AddSupplierQuoteTaxSchema).max(20).optional(),
   })
   .superRefine((value, ctx) => {
     if ((!value.lines || value.lines.length === 0) && value.amount === undefined) {
@@ -2323,8 +2325,8 @@ export const UpdateSupplierQuoteSchema = z
       .transform((value) => value.toUpperCase()),
     validUntil: optionalDateString,
     notes: optionalTrimmedString(4000),
-    lines: z.array(AddSupplierQuoteLineSchema).min(1).optional(),
-    taxes: z.array(AddSupplierQuoteTaxSchema).optional(),
+    lines: z.array(AddSupplierQuoteLineSchema).min(1).max(200).optional(),
+    taxes: z.array(AddSupplierQuoteTaxSchema).max(20).optional(),
   })
   .superRefine((value, ctx) => {
     if ((!value.lines || value.lines.length === 0) && value.amount === undefined) {
@@ -2672,7 +2674,7 @@ export const UpdatePurchaseRequestSchema = z.object({
   justification: z.string().trim().min(10).max(4000).optional(),
   neededByDate: optionalDateString,
   notes: optionalTrimmedString(4000),
-  lines: z.array(PurchaseRequestLineSchema).min(1).optional(),
+  lines: z.array(PurchaseRequestLineSchema).min(1).max(200).optional(),
 });
 
 export type UpdatePurchaseRequestInput = z.infer<typeof UpdatePurchaseRequestSchema>;
@@ -2768,6 +2770,7 @@ export type PurchaseOrderLineInput = z.infer<typeof PurchaseOrderLineSchema>;
 const noDuplicateRequestLines = z
   .array(PurchaseOrderLineSchema)
   .min(1)
+  .max(200)
   .refine(
     (lines) => {
       const seen = new Set<string>();
@@ -2841,7 +2844,7 @@ export const CreatePurchaseOrderSchema = z
     expectedDeliveryDate: optionalDateString,
     notes: optionalTrimmedString(4000),
     lines: noDuplicateRequestLines.optional(),
-    orders: z.array(PurchaseOrderBatchSchema).min(1).optional(),
+    orders: z.array(PurchaseOrderBatchSchema).min(1).max(50).optional(),
     status: z
       .enum([PurchaseOrderStatus.APPROVED, PurchaseOrderStatus.PENDING_APPROVAL] as [
         PurchaseOrderStatus,
@@ -3007,7 +3010,7 @@ export class PurchaseRequestLineAwardDto {
 }
 
 export const CreatePurchaseRequestAwardsSchema = z.object({
-  awards: z.array(PurchaseRequestLineAwardSchema).min(1),
+  awards: z.array(PurchaseRequestLineAwardSchema).min(1).max(500),
 }) satisfies z.ZodType<CreateAwardsRequest, z.ZodTypeDef, unknown>;
 
 export type CreatePurchaseRequestAwardsInput = z.infer<typeof CreatePurchaseRequestAwardsSchema>;
@@ -3028,7 +3031,7 @@ export const ReceivePurchaseOrderLineSchema = z.object({
   quantityDamaged: nonNegativeNumber.optional().default(0),
   lotNumber: z.string().trim().min(1).max(80).optional().nullable(),
   expiryDate: optionalDateString,
-  serialNumbers: z.array(z.string().trim().min(1).max(160)).optional().default([]),
+  serialNumbers: z.array(z.string().trim().min(1).max(160)).max(5000).optional().default([]),
   unitCost: nonNegativeNumber.optional().nullable(),
   condition: z.nativeEnum(StockBalanceCondition).optional().default(StockBalanceCondition.NEW),
 });
@@ -3081,7 +3084,7 @@ export const ReceivePurchaseOrderSchema = z.object({
   destinationLocationId: z.string().trim().min(1).max(160),
   receivedAt: z.string().datetime().optional().nullable(),
   notes: optionalTrimmedString(4000),
-  lines: z.array(ReceivePurchaseOrderLineSchema).min(1),
+  lines: z.array(ReceivePurchaseOrderLineSchema).min(1).max(200),
   status: z.nativeEnum(GoodsReceiptStatus).optional(),
 });
 
@@ -3416,7 +3419,7 @@ export const CreateCounterPurchaseLineSchema = z.object({
   quantityReceived: positiveNumber,
   unitCost: nonNegativeNumber,
   lotNumber: z.string().trim().min(1).max(80).optional().nullable(),
-  serialNumbers: z.array(z.string().trim().min(1).max(160)).optional().default([]),
+  serialNumbers: z.array(z.string().trim().min(1).max(160)).max(5000).optional().default([]),
   condition: z.nativeEnum(StockBalanceCondition).optional().default(StockBalanceCondition.NEW),
 });
 
@@ -3464,8 +3467,8 @@ export const CreateCounterPurchaseSchema = z
     destinationLocationId: z.string().uuid(),
     notes: optionalTrimmedString(4000),
     idempotencyKey: optionalTrimmedString(160),
-    lines: z.array(CreateCounterPurchaseLineSchema).min(1),
-    taxes: z.array(AddCounterPurchaseTaxSchema).optional(),
+    lines: z.array(CreateCounterPurchaseLineSchema).min(1).max(200),
+    taxes: z.array(AddCounterPurchaseTaxSchema).max(20).optional(),
   })
   .superRefine((value, ctx) => {
     if (!value.taxes?.length) {
@@ -3620,7 +3623,7 @@ export const CreateSupplierSchema = z.object({
   documentNumber: z.string().trim().min(1).max(500),
   displayName: z.string().trim().min(1).max(160),
   legalName: optionalTrimmedString(200),
-  contacts: z.array(supplierContactSchema).optional(),
+  contacts: z.array(supplierContactSchema).max(20).optional(),
   address: optionalTrimmedString(255),
   latitude: z.number().min(-90).max(90).optional().nullable(),
   longitude: z.number().min(-180).max(180).optional().nullable(),
@@ -4042,7 +4045,7 @@ export const UpdateStockCountLineSchema = z.object({
 });
 
 export const UpdateStockCountSchema = z.object({
-  lines: z.array(UpdateStockCountLineSchema).min(1, 'Debe enviar al menos una línea.'),
+  lines: z.array(UpdateStockCountLineSchema).min(1, 'Debe enviar al menos una línea.').max(5000),
 });
 
 export type UpdateStockCountInput = z.infer<typeof UpdateStockCountSchema>;

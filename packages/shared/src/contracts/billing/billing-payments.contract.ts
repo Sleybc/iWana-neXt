@@ -123,7 +123,7 @@ export const RegisterPaymentCommandSchema = z
       .refine(isCivilDate, 'La fecha de pago debe ser una fecha civil válida.'),
     reference: z.string().max(80).optional(),
     note: z.string().max(500).optional(),
-    allocations: z.array(PaymentAllocationInputSchema).optional(),
+    allocations: z.array(PaymentAllocationInputSchema).max(1000).optional(),
     /**
      * Retenciones practicadas por el cliente (spec MOD14 2026-11-13 R6, R7): solo para titulares
      * agentes de retención (O-23 en el RUT, decisión D3). `amount` (valor recibido) + retenciones es lo que
@@ -174,7 +174,7 @@ export type CreditAllocationItem = z.infer<typeof CreditAllocationItemSchema>;
 export const AllocateCreditCommandSchema = z
   .object({
     subscriberId: z.string().uuid(),
-    allocations: z.array(CreditAllocationItemSchema).min(1),
+    allocations: z.array(CreditAllocationItemSchema).min(1).max(1000),
   })
   .strict();
 

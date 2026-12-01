@@ -281,3 +281,27 @@ describe('StockIssueLineSchema mensajes del borde en español (paridad portal)',
     }
   });
 });
+
+describe('CreateStockIssueSchema topes de arreglos (GHSA-mrhx-c7xc-m3w5)', () => {
+  const line = { itemId: ITEM_ID, requestedQty: 1 };
+
+  it('admite 200 líneas y rechaza 201', () => {
+    expect(
+      CreateStockIssueSchema.safeParse(buildCreatePayload(Array(200).fill(line))).success,
+    ).toBe(true);
+    const result = CreateStockIssueSchema.safeParse(buildCreatePayload(Array(201).fill(line)));
+    expect(result.success).toBe(false);
+    if (!result.success) expect(result.error.issues.some((i) => i.code === 'too_big')).toBe(true);
+  });
+
+  it('rechaza un grupo de más de 5000 seriales por línea', () => {
+    const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+    const group = (count: number) => Array.from({ length: count }, (_, i) => uuid(i + 1));
+    const build = (count: number) =>
+      CreateStockIssueSchema.safeParse(
+        buildCreatePayload([{ ...line, requestedQty: count, serializedAssetIds: group(count) }]),
+      );
+    expect(build(5000).success).toBe(true);
+    expect(build(5001).success).toBe(false);
+  });
+});

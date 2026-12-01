@@ -12,6 +12,7 @@ export const updatePurposeSettingsSchema = z
   .object({
     items: z
       .array(purposeSettingSchema)
+      .max(dataPurposeSchema.options.length)
       .refine(
         (items) => new Set(items.map((item) => item.purpose)).size === items.length,
         'Las finalidades no pueden repetirse.',

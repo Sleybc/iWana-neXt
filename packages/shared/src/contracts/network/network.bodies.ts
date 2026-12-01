@@ -56,6 +56,7 @@ const nonWhitespaceNameSchema = z
 const supportedControlMethodsSchema = z
   .array(controlMethodSchema)
   .min(1)
+  .max(CONTROL_METHODS.length)
   .superRefine((methods, context) => {
     if (new Set(methods).size !== methods.length) {
       context.addIssue({

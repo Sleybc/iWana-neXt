@@ -1,5 +1,5 @@
 import { BadRequestException, Injectable, PipeTransform } from '@nestjs/common';
-import type { ZodSchema } from 'zod';
+import { ZodError, type ZodSchema } from 'zod';
 
 @Injectable()
 export class ZodBodyValidationPipe<T> implements PipeTransform<unknown, T> {
@@ -11,7 +11,8 @@ export class ZodBodyValidationPipe<T> implements PipeTransform<unknown, T> {
       throw new BadRequestException({
         code: 'VALIDATION_ERROR',
         message: 'Payload invalido para el boundary externo de CRM.',
-        details: result.error.flatten(),
+        // Tope de issues: sin él, un cuerpo con miles de elementos inválidos amplifica la respuesta.
+        details: new ZodError(result.error.issues.slice(0, 50)).flatten(),
       });
     }
 

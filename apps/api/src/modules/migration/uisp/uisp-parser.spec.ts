@@ -1,6 +1,11 @@
 import { buildSyntheticUispZip } from '../test/uisp-zip.fixture';
 import { readZipEntries } from '../zip/safe-zip-reader';
-import { parseUispPackage, type ParsedUispPackage } from './uisp-parser';
+import {
+  parseUispPackage,
+  UISP_MAX_RECORDS_PER_FILE,
+  UispPaymentSchema,
+  type ParsedUispPackage,
+} from './uisp-parser';
 
 async function parsedFixture(options = {}): Promise<ParsedUispPackage> {
   const result = parseUispPackage(await readZipEntries(await buildSyntheticUispZip(options)));
@@ -57,6 +62,47 @@ describe('parseUispPackage — anatomía del ZIP de UISP (spec §1)', () => {
         false,
         true,
       ]);
+  });
+
+  it('marca como null un registro con un arreglo anidado por encima del tope', () => {
+    const covers = (count: number) => JSON.stringify(Array.from({ length: count }, () => ({})));
+    const parse = (count: number) =>
+      parseUispPackage(
+        new Map<string, Buffer>([
+          ['client.json', Buffer.from('{"id":1}')],
+          ['payments.json', Buffer.from(`[{"id":2,"paymentCovers":${covers(count)}}]`)],
+        ]),
+      );
+    const record = (count: number) => {
+      const result = parse(count);
+      return result.ok ? result.value.payments[0]!.record : undefined;
+    };
+    expect(record(1000)).not.toBeNull();
+    expect(record(1001)).toBeNull();
+  });
+
+  it('un arreglo anidado sobredimensionado da un único issue sin validar sus elementos', () => {
+    const parsed = UispPaymentSchema.safeParse({
+      id: 1,
+      paymentCovers: Array.from({ length: 50_000 }, () => 'no-es-un-objeto'),
+    });
+    expect(parsed.success).toBe(false);
+    expect(parsed.success ? [] : parsed.error.issues).toHaveLength(1);
+  });
+
+  it('rechaza el ZIP si un archivo supera el tope de registros', () => {
+    const parse = (count: number) =>
+      parseUispPackage(
+        new Map<string, Buffer>([
+          ['client.json', Buffer.from('{"id":1}')],
+          [
+            'invoices.json',
+            Buffer.from(JSON.stringify(Array.from({ length: count }, () => ({ id: 1 })))),
+          ],
+        ]),
+      );
+    expect(parse(UISP_MAX_RECORDS_PER_FILE).ok).toBe(true);
+    expect(parse(UISP_MAX_RECORDS_PER_FILE + 1)).toEqual({ ok: false, reason: 'JSON_INVALIDO' });
   });
 
   it('rechaza el paquete sin client.json o con dos raíces', () => {

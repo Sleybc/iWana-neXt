@@ -264,3 +264,36 @@ En `main` actual (`b6c50fef`, corrida 39517623987) el contador ya no aparece: el
 
 ## 12. Evidencia
 Scratchpad de la sesión, fuera del repositorio: logs `b0-*`, `b1-*`, `b2-*`, `b2c-*`, `b4-*`, `b5-*`, `b6-*` y `b7-*` (reintento del gate 10: `b7-gate10-retry.meta`, `b7-gate10-health-code.txt` y `b7-gate10-retry-control.txt`), los de `b0-*`, `b4-*`, `b5-*` y `b7-*` con su `.meta` de código de salida; el resto (`b1-*`, `b2-*`, `b2c-*` y `b6-*`) con la salida del comando registrada en la sesión.
+
+## 13. Actualización 2026-12-01 · lote de avisos de `pnpm audit --prod`
+
+Commits locales `01384b7c` y `2d30ab65`, más los cambios de csv-parse y js-yaml de esta fecha (sin commitear al redactar). `pnpm audit --prod` pasa de 12 avisos al inicio del día a 3: 1 alto y 2 moderados, todos aceptados abajo. Este lote cubre el punto 5 de §11, salvo nodemailer, los `.catch` de `sendMail` y el detalle de `/api/v1/health`.
+
+### 13.1 Resueltos
+
+| Paquete | Aviso | Cambio | Ruta |
+| --- | --- | --- | --- |
+| cross-spawn | GHSA-ghv9-86vm-4v8m (crítico) | override `cross-spawn@>=7.0.0 <7.1.0` → `>=7.1.0 <8.0.0` | `01384b7c` |
+| joi / `@hapi/joi` | joi 18.2.x y paquete `@hapi/joi` sin uso | `joi` `^18.3.2`; se retira `@hapi/joi` de `apps/api` | `2d30ab65` |
+| qs | rango `>=2.2.5 <6.16.1` | override → `>=6.16.1 <7.0.0` | `2d30ab65` |
+| fast-xml-parser | `<=5.11.2` | override → `>=5.12.0 <6.0.0` | `2d30ab65` |
+| csv-parse | GHSA-8cw4-87c7-c6xx (moderado, `<7.0.2`) | `apps/portal` `^6.2.1` → `^7.0.3`; el import `csv-parse/browser/esm/sync` y las opciones `bom`, `delimiter`, `skip_empty_lines` y `relax_column_count` siguen igual | `apps/portal` |
+| js-yaml | GHSA-r3ph-w7gj-g6xm (moderado, `>=5.0.0 <=5.4.0`) | override acotado `'@nestjs/swagger>js-yaml': '>=5.4.1 <6.0.0'` → 5.5.0; sin subir `@nestjs/swagger` | `api > @nestjs/swagger` |
+
+### 13.2 Aceptados
+
+| Paquete | Aviso | Motivo | Disparador de revisión |
+| --- | --- | --- | --- |
+| minimatch | GHSA-g3hv-75wg-m249 (moderado) | Llega por `typeorm@0.3 > glob`. No es alcanzable: la configuración de TypeORM pasa clases de entidad y migración, no patrones glob | Migrar a TypeORM 1.x |
+| glob | GHSA-3g3m-2fjr-6pw4 (moderado) | Misma ruta y mismo motivo que minimatch | Migrar a TypeORM 1.x |
+| zod | GHSA-mrhx-c7xc-m3w5 (alto) | **Mitigado parcialmente; aceptación pendiente del CTO** (excepción de seguridad, no la decide la ola). Rutas JSON: el cuerpo de 100 KB acota a ~51k elementos (~23 MB y 48 ms por petición, medido por sec-eng), tras autenticación y throttler. `.max()` en 33 arreglos de entrada acota el trabajo posterior, no la acumulación de issues de zod 3. ZIP de UISP (entradas de hasta 50 MB): cerrado con guardia de longitud previa a validar (1 issue) y tope de 10 000 registros por archivo. Respuestas 400 recortadas a 50 issues | Migración a zod 4 como fase propia; antes, si sube el límite de cuerpo, aparece una ruta de entrada fuera de JSON (multipart, archivos) que llegue a un `z.array`, o un `z.array` de entrada sin guardia |
+
+### 13.3 Verificación
+
+- `pnpm audit --prod`: 5 avisos antes (1 alto, 4 moderados) → 3 después (1 alto, 2 moderados).
+- Specs de importación CSV del portal (`src/components/users`): 14 suites y 147 tests en verde; `users-import-csv.spec.ts`: 13 de 13. `pnpm --filter @iwana/portal typecheck` sin errores.
+- Specs `swagger|openapi` de `apps/api`: 25 suites y 129 tests en verde.
+- `pnpm install --frozen-lockfile --lockfile-only` termina bien; el lockfile se formatea con Prettier para mantener el diff mínimo.
+- Overrides de js-yaml acotados por major (`<4` y `<5`): la cadena de jest queda en 3.15.2, commitlint en 4.3.2 y swagger en 5.5.0; js-yaml ya no aparece en `pnpm audit`. `jest --coverage` carga `load-nyc-config` sin error.
+- Revisión sec-eng 2026-12-01: GO. Pendiente de endurecimiento (bajo): `limits.fields`/`fieldSize` en las rutas multipart con `FileInterceptor`.
+- Tests: `@iwana/api` 680 suites / 9394 tests (11 omitidos); `@iwana/shared` 69 / 939.
