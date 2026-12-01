@@ -18,6 +18,8 @@ references:
 
 Aprobado. El CTO autorizo la incorporacion de Typesense y la ejecucion de cambios de infraestructura, dependencias y codigo productivo para la busqueda global.
 
+> **Enmienda (2026-11-30):** [ADR-119](ADR-119-Busqueda-Global-del-Portal-sobre-PostgreSQL.md) D2 retira de este ADR la extension a CRM, tickets, pagos y suscriptores: esos dominios del portal se buscan en PostgreSQL. Aprobada por el CTO el 2026-11-30.
+
 ## Contexto
 
 La consola administrativa `apps/web` tiene hoy una barra de busqueda en `TopHeader`, pero su comportamiento es limitado:

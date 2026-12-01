@@ -1,35 +1,46 @@
 import React from 'react';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { TopHeader } from './TopHeader';
 
-const globalSearchOpenChange = jest.fn();
-
 jest.mock('@/components/search/GlobalSearch', () => ({
   GlobalSearch: ({
-    openRequestId = 0,
-    onOpenChange,
+    variant = 'popover',
+    onNavigate,
   }: {
-    openRequestId?: number;
-    onOpenChange?: (open: boolean) => void;
-  }) => {
-    React.useEffect(() => {
-      if (openRequestId > 0) {
-        onOpenChange?.(true);
-        globalSearchOpenChange(openRequestId);
-      }
-    }, [openRequestId, onOpenChange]);
-
-    return (
-      <div data-testid="global-search">
-        <input aria-label="Buscar en el portal empresarial" />
-        <button type="button" onClick={() => onOpenChange?.(false)}>
-          Cerrar búsqueda interna
-        </button>
-      </div>
-    );
-  },
+    variant?: 'popover' | 'sheet';
+    onNavigate?: () => void;
+  }) => (
+    <div data-testid="global-search" data-variant={variant}>
+      <input role="combobox" aria-label="Buscar en el portal" />
+      <button type="button" onClick={onNavigate}>
+        Abrir resultado
+      </button>
+    </div>
+  ),
 }));
+
+/** Simula `matchMedia` con un único corte (1024 px) que se puede cruzar en la prueba. */
+function mockViewport(isDesktop: boolean) {
+  const listeners = new Set<() => void>();
+  const mediaQuery = {
+    matches: isDesktop,
+    addEventListener: (_type: string, listener: () => void) => listeners.add(listener),
+    removeEventListener: (_type: string, listener: () => void) => listeners.delete(listener),
+  };
+  Object.defineProperty(window, 'matchMedia', {
+    configurable: true,
+    writable: true,
+    value: jest.fn().mockReturnValue(mediaQuery),
+  });
+
+  return {
+    setDesktop: (value: boolean) => {
+      mediaQuery.matches = value;
+      act(() => listeners.forEach((listener) => listener()));
+    },
+  };
+}
 
 jest.mock('./DropdownUser', () => ({
   DropdownUser: () => <div data-testid="dropdown-user" />,
@@ -70,27 +81,123 @@ describe('TopHeader', () => {
     expect(searchTrigger.className).toMatch(/h-11|min-h-11/);
   });
 
-  it('expone un control táctil Buscar bajo 1024 px que abre la misma instancia de GlobalSearch', async () => {
-    const user = userEvent.setup();
+  describe('hoja de búsqueda móvil (ShellSearchSheet)', () => {
+    const renderHeader = () =>
+      render(
+        <TopHeader
+          desktopCollapsed={false}
+          setDesktopCollapsed={jest.fn()}
+          mobileOpen={false}
+          setMobileOpen={jest.fn()}
+        />,
+      );
 
-    render(
-      <TopHeader
-        desktopCollapsed={false}
-        setDesktopCollapsed={jest.fn()}
-        mobileOpen={false}
-        setMobileOpen={jest.fn()}
-      />,
-    );
+    afterEach(() => {
+      Reflect.deleteProperty(window, 'matchMedia');
+    });
 
-    expect(screen.getAllByTestId('global-search')).toHaveLength(1);
+    it('en escritorio hay una sola instancia de búsqueda en el encabezado y ninguna hoja', () => {
+      mockViewport(true);
+      renderHeader();
 
-    const searchTrigger = screen.getByRole('button', { name: 'Buscar' });
-    expect(searchTrigger.className).toMatch(/h-11|min-h-11/);
+      expect(screen.getAllByTestId('global-search')).toHaveLength(1);
+      expect(screen.getByTestId('global-search')).toHaveAttribute('data-variant', 'popover');
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
 
-    await user.click(searchTrigger);
+    it('Búsqueda CA-10: bajo 1024 px abre una hoja modal con foco en el campo y una sola instancia', async () => {
+      const user = userEvent.setup();
+      mockViewport(false);
+      renderHeader();
+      expect(screen.queryByTestId('global-search')).not.toBeInTheDocument();
 
-    expect(globalSearchOpenChange).toHaveBeenCalled();
-    expect(screen.getAllByTestId('global-search')).toHaveLength(1);
+      await user.click(screen.getByRole('button', { name: 'Buscar' }));
+
+      const dialog = screen.getByRole('dialog', { name: 'Buscar' });
+      expect(dialog).toHaveAttribute('aria-modal', 'true');
+      expect(screen.getByRole('button', { name: 'Cerrar búsqueda' }).className).toMatch(/h-11/);
+      expect(screen.getAllByTestId('global-search')).toHaveLength(1);
+      expect(screen.getByTestId('global-search')).toHaveAttribute('data-variant', 'sheet');
+      await waitFor(() => expect(screen.getByRole('combobox')).toHaveFocus());
+    });
+
+    it('Búsqueda CA-10: Tab y Shift+Tab no salen de la hoja', async () => {
+      const user = userEvent.setup();
+      mockViewport(false);
+      renderHeader();
+      await user.click(screen.getByRole('button', { name: 'Buscar' }));
+      await waitFor(() => expect(screen.getByRole('combobox')).toHaveFocus());
+
+      screen.getByRole('button', { name: 'Abrir resultado' }).focus();
+      await user.tab();
+      expect(screen.getByRole('button', { name: 'Cerrar búsqueda' })).toHaveFocus();
+
+      await user.tab({ shift: true });
+      expect(screen.getByRole('button', { name: 'Abrir resultado' })).toHaveFocus();
+    });
+
+    it('Búsqueda CA-10: Esc cierra la hoja y el foco vuelve al botón Buscar', async () => {
+      const user = userEvent.setup();
+      mockViewport(false);
+      renderHeader();
+      const trigger = screen.getByRole('button', { name: 'Buscar' });
+      await user.click(trigger);
+      await waitFor(() => expect(screen.getByRole('combobox')).toHaveFocus());
+
+      await user.keyboard('{Escape}');
+
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(trigger).toHaveFocus();
+    });
+
+    it('Búsqueda CA-10: al llegar a 1024 px la hoja se cierra y queda el campo del encabezado', async () => {
+      const user = userEvent.setup();
+      const viewport = mockViewport(false);
+      renderHeader();
+      await user.click(screen.getByRole('button', { name: 'Buscar' }));
+      expect(screen.getByRole('dialog')).toBeInTheDocument();
+
+      viewport.setDesktop(true);
+
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+      expect(screen.getAllByTestId('global-search')).toHaveLength(1);
+      expect(screen.getByTestId('global-search')).toHaveAttribute('data-variant', 'popover');
+    });
+
+    it('abrir un resultado cierra la hoja', async () => {
+      const user = userEvent.setup();
+      mockViewport(false);
+      renderHeader();
+      await user.click(screen.getByRole('button', { name: 'Buscar' }));
+
+      await user.click(screen.getByRole('button', { name: 'Abrir resultado' }));
+
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+
+    it('Ctrl+K abre la hoja cuando el campo del encabezado no se ve', async () => {
+      mockViewport(false);
+      renderHeader();
+
+      act(() => {
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true }));
+      });
+
+      expect(await screen.findByRole('dialog', { name: 'Buscar' })).toBeInTheDocument();
+    });
+
+    it('el botón Buscar declara la hoja que controla', async () => {
+      const user = userEvent.setup();
+      mockViewport(false);
+      renderHeader();
+      const trigger = screen.getByRole('button', { name: 'Buscar' });
+      expect(trigger).toHaveAttribute('aria-expanded', 'false');
+
+      await user.click(trigger);
+
+      expect(trigger).toHaveAttribute('aria-expanded', 'true');
+      expect(trigger).toHaveAttribute('aria-controls', 'shell-search-sheet');
+    });
   });
 
   it('al cerrar el menú móvil el disparador hamburger recupera el foco', async () => {

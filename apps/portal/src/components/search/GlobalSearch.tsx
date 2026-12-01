@@ -1,38 +1,91 @@
 'use client';
 
-import { startTransition, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  startTransition,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type FocusEvent,
+  type KeyboardEvent,
+} from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { Search } from 'lucide-react';
-import { GlobalSearchOverlay } from './GlobalSearchOverlay';
-import { useGlobalSearch } from './useGlobalSearch';
+import { Search, X } from 'lucide-react';
+import { cn, interactiveFocusClassName } from '@iwana/ui';
 import { useVisibleNavLinks } from '@/components/layout/portal-nav';
-import type { GlobalSearchItem } from '@/lib/api-client';
+import { GlobalSearchOverlay, optionDomId } from './GlobalSearchOverlay';
+import { useGlobalSearch } from './useGlobalSearch';
+import {
+  SEARCH_MAX_CHARS,
+  sanitizeSearchInput,
+  withNavAreas,
+  type GlobalSearchItem,
+  type GlobalSearchSnapshot,
+} from './search-model';
+import { buildSearchView } from './search-view';
 
 export type GlobalSearchProps = {
-  /** Incrementar para pedir apertura desde un disparador externo (p. ej. móvil). */
-  openRequestId?: number;
+  /** `popover` bajo el campo (escritorio) o `sheet` dentro de `ShellSearchSheet` (móvil). */
+  variant?: 'popover' | 'sheet';
   onOpenChange?: (open: boolean) => void;
+  /** Se llama al abrir un resultado o cambiar de ruta (cierra la hoja móvil). */
+  onNavigate?: () => void;
 };
 
-export function GlobalSearch({ openRequestId = 0, onOpenChange }: GlobalSearchProps = {}) {
+/** Mensaje de la región en vivo cuando una consulta se asienta (spec §8). */
+function describeSnapshot(snapshot: GlobalSearchSnapshot): string {
+  if (snapshot.sessionExpired) {
+    return '';
+  }
+
+  if (snapshot.allFailed) {
+    return 'No pudimos completar la búsqueda.';
+  }
+
+  const groups = snapshot.groups.filter((group) => group.items.length > 0);
+  const total = groups.reduce((sum, group) => sum + group.items.length, 0);
+
+  if (total === 0) return 'Sin resultados';
+  if (total === 1) return '1 resultado';
+  return `${total} resultados en ${groups.length} ${groups.length === 1 ? 'grupo' : 'grupos'}`;
+}
+
+export function GlobalSearch({
+  variant = 'popover',
+  onOpenChange,
+  onNavigate,
+}: GlobalSearchProps = {}) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
+  const baseId = useId();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
-  const lastOpenRequestId = useRef(openRequestId);
+  const isSheet = variant === 'sheet';
   const [query, setQuery] = useState('');
-  const [isOpen, setIsOpen] = useState(false);
-  const [activeIndex, setActiveIndex] = useState(0);
+  const [popoverOpen, setPopoverOpen] = useState(false);
+  const [activeKey, setActiveKey] = useState<string | null>(null);
+  const [liveMessage, setLiveMessage] = useState('');
   const [shortcutMod, setShortcutMod] = useState('Ctrl');
-  const { results, isLoading, error } = useGlobalSearch(query, isOpen);
-  const quickLinks = useVisibleNavLinks();
+  const isOpen = isSheet || popoverOpen;
+  const navLinks = withNavAreas(useVisibleNavLinks());
+  const search = useGlobalSearch(query, isOpen, navLinks);
   const routeKey = `${pathname}?${searchParams.toString()}`;
+  const previousRouteKey = useRef(routeKey);
+  const onNavigateRef = useRef(onNavigate);
+  onNavigateRef.current = onNavigate;
 
-  const flatItems = useMemo(
-    () => (results?.groups ?? []).flatMap((group) => group.items),
-    [results?.groups],
-  );
+  const view = buildSearchView({
+    text: search.text,
+    searchable: search.searchable,
+    snapshot: search.snapshot,
+    links: navLinks,
+  });
+  // Con texto nuevo y sin respuesta las opciones siguen a la vista pero ninguna actúa (spec §6).
+  const isPending = search.searchable && !search.settled;
+  const options = isPending ? [] : view.options;
+  const activeIndex = activeKey ? options.findIndex((option) => option.key === activeKey) : -1;
+  const activeOption = activeIndex >= 0 ? (options[activeIndex] ?? null) : null;
 
   useEffect(() => {
     onOpenChange?.(isOpen);
@@ -45,51 +98,12 @@ export function GlobalSearch({ openRequestId = 0, onOpenChange }: GlobalSearchPr
   }, []);
 
   useEffect(() => {
-    if (openRequestId === lastOpenRequestId.current) {
-      return;
-    }
-
-    lastOpenRequestId.current = openRequestId;
-    if (openRequestId <= 0) {
-      return;
-    }
-
-    setIsOpen(true);
-    queueMicrotask(() => {
-      inputRef.current?.focus();
-      inputRef.current?.select();
-    });
-  }, [openRequestId]);
-
-  useEffect(() => {
-    if (!isOpen) {
-      return;
-    }
-
-    const handlePointerDown = (event: MouseEvent) => {
-      if (containerRef.current?.contains(event.target as Node)) {
-        return;
-      }
-
-      setIsOpen(false);
-    };
-
-    document.addEventListener('mousedown', handlePointerDown);
-    return () => document.removeEventListener('mousedown', handlePointerDown);
-  }, [isOpen]);
-
-  useEffect(() => {
-    const handleShortcut = (event: KeyboardEvent) => {
+    const handleShortcut = (event: globalThis.KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();
-        setIsOpen(true);
+        setPopoverOpen(true);
         inputRef.current?.focus();
         inputRef.current?.select();
-        return;
-      }
-
-      if (event.key === 'Escape') {
-        setIsOpen(false);
       }
     };
 
@@ -98,31 +112,158 @@ export function GlobalSearch({ openRequestId = 0, onOpenChange }: GlobalSearchPr
   }, []);
 
   useEffect(() => {
-    setActiveIndex(0);
-  }, [results?.groups]);
+    if (!popoverOpen) {
+      return undefined;
+    }
 
+    const handlePointerDown = (event: MouseEvent) => {
+      if (!containerRef.current?.contains(event.target as Node)) {
+        setPopoverOpen(false);
+      }
+    };
+
+    document.addEventListener('mousedown', handlePointerDown);
+    return () => document.removeEventListener('mousedown', handlePointerDown);
+  }, [popoverOpen]);
+
+  // Un cambio de ruta cierra la búsqueda y limpia el texto (spec §8).
   useEffect(() => {
+    if (previousRouteKey.current === routeKey) {
+      return;
+    }
+
+    previousRouteKey.current = routeKey;
     setQuery('');
-    setIsOpen(false);
-    setActiveIndex(0);
+    setPopoverOpen(false);
+    setActiveKey(null);
+    onNavigateRef.current?.();
   }, [routeKey]);
 
-  const activeItem = flatItems[activeIndex] ?? null;
+  // Una captura nueva reemplaza la lista: ninguna opción queda activa (spec §6).
+  useEffect(() => {
+    setActiveKey(null);
+  }, [search.snapshot]);
 
-  const navigateToItem = (item: GlobalSearchItem) => {
+  useEffect(() => {
+    if (activeIndex >= 0) {
+      document
+        .getElementById(optionDomId(baseId, activeIndex))
+        ?.scrollIntoView?.({ block: 'nearest' });
+    }
+  }, [activeIndex, baseId]);
+
+  // La región en vivo se actualiza al asentarse la consulta, no por tecla.
+  useEffect(() => {
+    if (!isOpen || !search.searchable) {
+      setLiveMessage('');
+    } else if (search.settled && search.snapshot) {
+      setLiveMessage(describeSnapshot(search.snapshot));
+    } else if (search.isBusy && !search.snapshot) {
+      setLiveMessage('Buscando');
+    }
+  }, [isOpen, search.searchable, search.settled, search.snapshot, search.isBusy]);
+
+  const finishNavigation = () => {
     setQuery('');
-    setIsOpen(false);
-    setActiveIndex(0);
+    setPopoverOpen(false);
+    setActiveKey(null);
+    onNavigate?.();
+  };
+
+  const openItem = (item: GlobalSearchItem, inNewTab: boolean) => {
+    if (inNewTab) {
+      window.open(item.route, '_blank', 'noopener');
+      return;
+    }
+
+    finishNavigation();
     startTransition(() => {
       router.push(item.route);
     });
   };
 
+  const moveActive = (direction: 1 | -1) => {
+    if (options.length === 0) {
+      return;
+    }
+
+    let next: number | null;
+    if (direction === 1) {
+      next = activeIndex + 1 >= options.length ? 0 : activeIndex + 1;
+    } else if (activeIndex < 0) {
+      next = options.length - 1;
+    } else {
+      next = activeIndex === 0 ? null : activeIndex - 1;
+    }
+
+    setActiveKey(next === null ? null : (options[next]?.key ?? null));
+  };
+
+  const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.nativeEvent.isComposing) {
+      return;
+    }
+
+    switch (event.key) {
+      case 'ArrowDown':
+        event.preventDefault();
+        setPopoverOpen(true);
+        if (!event.altKey) {
+          moveActive(1);
+        }
+        break;
+      case 'ArrowUp':
+        event.preventDefault();
+        moveActive(-1);
+        break;
+      case 'Enter':
+        if (!isOpen) {
+          break;
+        }
+
+        event.preventDefault();
+        // Enter solo abre lo que se ve para el texto actual: antes pide la búsqueda (spec §8, DEC-1).
+        if (isPending) {
+          search.flush();
+        } else if (!activeOption) {
+          if (options.length > 0) {
+            setLiveMessage('Elige un resultado con las flechas');
+          }
+        } else if (activeOption.kind === 'retry') {
+          search.retry(activeOption.group ?? undefined);
+        } else {
+          openItem(activeOption.item, event.ctrlKey || event.metaKey);
+        }
+        break;
+      case 'Escape':
+        // En la hoja móvil Esc lo atiende la hoja y cierra todo.
+        if (isSheet) {
+          break;
+        }
+
+        event.preventDefault();
+        if (popoverOpen) {
+          setPopoverOpen(false);
+        } else {
+          setQuery('');
+        }
+        break;
+      default:
+    }
+  };
+
+  const handleBlur = (event: FocusEvent<HTMLDivElement>) => {
+    const next = event.relatedTarget as Node | null;
+    if (!isSheet && next && !event.currentTarget.contains(next)) {
+      setPopoverOpen(false);
+    }
+  };
+
   return (
-    <div ref={containerRef} className="relative">
+    <div ref={containerRef} className="relative" onBlur={handleBlur}>
       <span
         aria-hidden="true"
-        className="pointer-events-none absolute top-1/2 left-3 z-10 -translate-y-1/2 text-gray-500 dark:text-gray-400"
+        className="pointer-events-none absolute top-1/2 left-3 z-10 -translate-y-1/2 text-gray-500 dark:text-gray-300"
       >
         <Search className="h-4 w-4" />
       </span>
@@ -131,74 +272,85 @@ export function GlobalSearch({ openRequestId = 0, onOpenChange }: GlobalSearchPr
         ref={inputRef}
         type="text"
         role="combobox"
-        aria-label="Buscar en el portal empresarial"
+        aria-label="Buscar en el portal"
         aria-expanded={isOpen}
-        aria-controls="global-search-results"
-        placeholder="Buscar en el portal empresarial..."
+        aria-controls={isOpen ? `${baseId}-listbox` : undefined}
+        aria-autocomplete="list"
+        aria-activedescendant={
+          activeIndex >= 0 && isOpen ? optionDomId(baseId, activeIndex) : undefined
+        }
+        aria-describedby={isOpen && !isSheet ? `${baseId}-help` : undefined}
+        placeholder="Buscar en el portal"
+        autoComplete="off"
+        spellCheck={false}
+        autoCapitalize="off"
+        enterKeyHint="search"
+        maxLength={SEARCH_MAX_CHARS}
         value={query}
-        onFocus={() => setIsOpen(true)}
-        onClick={() => setIsOpen(true)}
+        onFocus={() => setPopoverOpen(true)}
+        onClick={() => setPopoverOpen(true)}
         onChange={(event) => {
-          setQuery(event.target.value);
-          if (!isOpen) {
-            setIsOpen(true);
-          }
+          setQuery(sanitizeSearchInput(event.target.value));
+          setActiveKey(null);
+          setPopoverOpen(true);
         }}
-        onKeyDown={(event) => {
-          if (!isOpen) {
-            return;
-          }
-
-          if (event.key === 'ArrowDown') {
-            event.preventDefault();
-            setActiveIndex((current) =>
-              flatItems.length === 0 ? 0 : Math.min(current + 1, flatItems.length - 1),
-            );
-          }
-
-          if (event.key === 'ArrowUp') {
-            event.preventDefault();
-            setActiveIndex((current) => (flatItems.length === 0 ? 0 : Math.max(current - 1, 0)));
-          }
-
-          if (event.key === 'Enter' && activeItem) {
-            event.preventDefault();
-            navigateToItem(activeItem);
-          }
-
-          if (event.key === 'Escape') {
-            event.preventDefault();
-            setIsOpen(false);
-          }
-        }}
-        className="h-11 w-full rounded-2xl border border-gray-100 bg-gray-50 pl-10 pr-16 text-sm text-gray-700 shadow-[var(--shadow-iwana-card)] placeholder:text-gray-400 focus:border-iwana-primary focus:outline-none focus:ring-2 focus:ring-iwana-primary/20 dark:border-iwana-neutral-600 dark:bg-dark-surface-3 dark:text-gray-200 dark:placeholder:text-gray-400 dark:focus:border-iwana-primary-300"
+        onKeyDown={handleKeyDown}
+        className={cn(
+          'h-11 w-full rounded-2xl border border-gray-100 bg-gray-50 pl-10 pr-16 text-sm text-gray-700 shadow-[var(--shadow-iwana-card)] placeholder:text-gray-500 focus:border-iwana-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-iwana-primary dark:border-iwana-neutral-600 dark:bg-dark-surface-3 dark:text-gray-200 dark:placeholder:text-gray-300 dark:focus:border-iwana-primary-300 dark:focus-visible:ring-iwana-primary-300',
+        )}
       />
 
-      <span
-        aria-hidden="true"
-        className="pointer-events-none absolute top-1/2 right-2.5 flex -translate-y-1/2 items-center gap-0.5 rounded-lg border border-gray-100 bg-white px-1.5 py-0.5 text-xs text-gray-500 shadow-[var(--shadow-iwana-card)] dark:border-dark-border-2 dark:bg-dark-surface-3 dark:text-gray-400"
-      >
-        <span>{shortcutMod}</span>
-        <span>K</span>
-      </span>
+      {query ? (
+        <button
+          type="button"
+          aria-label="Borrar búsqueda"
+          onClick={() => {
+            setQuery('');
+            setActiveKey(null);
+            inputRef.current?.focus();
+          }}
+          className={cn(
+            'absolute top-1/2 right-1 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-xl text-gray-600 hover:bg-iwana-surface-soft lg:right-2 lg:h-8 lg:w-8 dark:text-gray-300 dark:hover:bg-dark-surface-4',
+            interactiveFocusClassName,
+          )}
+        >
+          <X className="h-4 w-4" aria-hidden="true" />
+        </button>
+      ) : isSheet ? null : (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute top-1/2 right-2.5 hidden -translate-y-1/2 items-center gap-0.5 rounded-lg border border-gray-100 bg-white px-1.5 py-0.5 text-xs text-gray-600 shadow-[var(--shadow-iwana-card)] lg:flex dark:border-dark-border-2 dark:bg-dark-surface-3 dark:text-gray-300"
+        >
+          <span>{shortcutMod}</span>
+          <span>K</span>
+        </span>
+      )}
 
-      <GlobalSearchOverlay
-        isOpen={isOpen}
-        quickLinks={quickLinks}
-        query={query}
-        isLoading={isLoading}
-        error={error}
-        groups={results?.groups ?? []}
-        activeItemId={activeItem?.id ?? null}
-        onSelect={navigateToItem}
-        onHover={(item) => {
-          const nextIndex = flatItems.findIndex((candidate) => candidate.id === item.id);
-          if (nextIndex >= 0) {
-            setActiveIndex(nextIndex);
-          }
-        }}
-        onClose={() => setIsOpen(false)}
-      />
+      {isOpen ? (
+        <GlobalSearchOverlay
+          baseId={baseId}
+          variant={variant}
+          view={view}
+          text={search.text}
+          isPending={isPending}
+          showSkeleton={isPending && search.isBusy && !search.snapshot}
+          activeKey={activeOption?.key ?? null}
+          onNavigate={finishNavigation}
+          onActivate={(key) => {
+            if (!isPending) {
+              setActiveKey(key);
+            }
+          }}
+          onRetry={(group) => {
+            search.retry(group ?? undefined);
+            inputRef.current?.focus();
+          }}
+        />
+      ) : null}
+
+      <div role="status" className="sr-only">
+        {liveMessage}
+      </div>
     </div>
   );
 }

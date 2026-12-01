@@ -1,94 +1,168 @@
 'use client';
 
-import {
-  BriefcaseBusiness,
-  FileText,
-  HandCoins,
-  LayoutDashboard,
-  Settings,
-  UserRound,
-  Users,
-} from 'lucide-react';
-import { cn, SearchSnippetPill } from '@iwana/ui';
-import type { GlobalSearchItem } from '@/lib/api-client';
+import { Fragment, type MouseEvent } from 'react';
+import Link from 'next/link';
+import { FileText, LayoutDashboard, RotateCw, Users } from 'lucide-react';
+import { cn } from '@iwana/ui';
+import { navGroups } from '@/components/layout/portal-nav';
+import { splitTitleMatch, type GlobalSearchItem } from './search-model';
 
-const moduleIconByRoute: Record<string, typeof LayoutDashboard> = {
-  '/dashboard': LayoutDashboard,
-  '/dashboard/commercial': HandCoins,
-  '/dashboard/crm/expedientes': BriefcaseBusiness,
-  '/dashboard/crm/subscribers': Users,
-  '/dashboard/settings': Settings,
-  '/dashboard/users': UserRound,
-};
+/** Icono por tipo: los módulos usan el mismo del menú; suscriptor y oportunidad, uno propio. */
+const moduleIconByHref = new Map(
+  navGroups.flatMap((navGroup) => navGroup.items).map((item) => [item.href, item.icon] as const),
+);
+
+function resolveIcon(item: GlobalSearchItem) {
+  if (item.type === 'subscriber') return Users;
+  if (item.type === 'expediente') return FileText;
+  return moduleIconByHref.get(item.route) ?? LayoutDashboard;
+}
+
+// Mismo par tonal lima que `SearchHighlight` de @iwana/ui, que solo acepta HTML con `<mark>`:
+// el título es dato y no debe pasar por ese parseo. Candidato a primitive con ds-owner.
+const titleMarkClassName =
+  'bg-iwana-secondary-100 text-iwana-secondary-900 dark:bg-iwana-secondary-700/20 dark:text-iwana-secondary-400';
+
+const activeOptionClassName =
+  'bg-iwana-surface-soft ring-2 ring-inset ring-iwana-primary dark:bg-iwana-primary-800/30 dark:ring-iwana-primary-300';
+const idleOptionClassName = 'hover:bg-iwana-surface-soft dark:hover:bg-dark-surface-3';
+
+function ActiveBar() {
+  return (
+    <span
+      aria-hidden="true"
+      className="absolute top-1/2 left-0 h-6 w-1 -translate-y-1/2 rounded-r-full bg-iwana-secondary dark:bg-iwana-secondary-400"
+    />
+  );
+}
 
 export function GlobalSearchResultItem({
+  id,
   item,
+  query,
   isActive,
-  onClick,
-  onMouseEnter,
+  onNavigate,
+  onActivate,
 }: {
+  /** Id del `option` (lo referencia `aria-activedescendant`). */
+  id: string;
   item: GlobalSearchItem;
+  /** Texto buscado: solo el título se resalta. */
+  query: string;
   isActive: boolean;
-  onClick: () => void;
-  onMouseEnter: () => void;
+  onNavigate: () => void;
+  onActivate: () => void;
 }) {
-  const Icon =
-    item.type === 'user'
-      ? UserRound
-      : item.type === 'subscriber'
-        ? Users
-        : item.type === 'expediente'
-          ? FileText
-          : (moduleIconByRoute[item.route] ?? LayoutDashboard);
+  const Icon = resolveIcon(item);
+  const accessibleName = [item.title, item.typeLabel, item.detail, item.status]
+    .filter(Boolean)
+    .join(', ');
+
+  const handleClick = (event: MouseEvent<HTMLAnchorElement>) => {
+    // Ctrl/⌘+clic y clic central abren pestaña nueva: la búsqueda se queda como está.
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+      return;
+    }
+    onNavigate();
+  };
 
   return (
-    <button
-      type="button"
+    <Link
+      id={id}
+      href={item.route}
       role="option"
-      aria-selected={isActive}
-      onClick={onClick}
-      onMouseEnter={onMouseEnter}
+      tabIndex={-1}
+      aria-selected={isActive ? 'true' : undefined}
+      aria-label={accessibleName}
+      onClick={handleClick}
+      onMouseMove={isActive ? undefined : onActivate}
       className={cn(
-        'flex w-full items-start gap-3 rounded-2xl border px-3 py-3 text-left transition-colors',
-        isActive
-          ? 'border-iwana-primary-200 bg-iwana-primary-50 text-iwana-primary-900 dark:border-iwana-primary-700/70 dark:bg-iwana-primary-900/30 dark:text-iwana-primary-100'
-          : 'border-transparent bg-white text-gray-800 hover:border-gray-200 hover:bg-gray-50 dark:bg-dark-surface-2 dark:text-gray-100 dark:hover:border-dark-border-2 dark:hover:bg-dark-surface-3',
+        'relative flex min-h-11 w-full items-center gap-3 rounded-2xl px-3 py-2 text-left transition-colors',
+        isActive ? activeOptionClassName : idleOptionClassName,
       )}
     >
+      {isActive ? <ActiveBar /> : null}
       <span
-        className={cn(
-          'mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl',
-          isActive
-            ? 'bg-iwana-primary-100 text-iwana-primary-700 dark:bg-iwana-primary-800/60 dark:text-iwana-primary-200'
-            : 'bg-gray-100 text-gray-500 dark:bg-dark-surface-3 dark:text-gray-300',
-        )}
+        aria-hidden="true"
+        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gray-100 text-gray-600 dark:bg-dark-surface-3 dark:text-gray-300"
       >
-        <Icon className="h-4 w-4" aria-hidden="true" />
+        <Icon className="h-4 w-4" aria-hidden />
       </span>
 
       <span className="min-w-0 flex-1">
-        <span className="flex items-start justify-between gap-3">
-          <span className="min-w-0">
-            <span className="block truncate text-sm font-semibold">{item.title}</span>
-            <span className="mt-0.5 block truncate text-xs text-gray-500 dark:text-gray-400">
-              {item.subtitle}
-            </span>
-          </span>
-          {item.meta ? (
-            <span className="rounded-full bg-gray-100 px-2 py-0.5 text-[11px] font-medium text-gray-500 dark:bg-dark-surface-3 dark:text-gray-300">
-              {item.meta}
-            </span>
-          ) : null}
+        <span className="block truncate text-sm font-semibold text-gray-900 dark:text-gray-100">
+          {splitTitleMatch(item.title, query).map((segment, index) =>
+            segment.isMatch ? (
+              <mark key={index} className={titleMarkClassName}>
+                {segment.text}
+              </mark>
+            ) : (
+              <Fragment key={index}>{segment.text}</Fragment>
+            ),
+          )}
         </span>
-
-        {item.highlights.length > 0 ? (
-          <span className="mt-2 flex flex-wrap gap-2">
-            {item.highlights.slice(0, 2).map((highlight) => (
-              <SearchSnippetPill key={`${item.id}-${highlight}`} snippet={highlight} />
-            ))}
+        {item.detail ? (
+          <span className="block truncate text-xs text-gray-600 dark:text-gray-300">
+            {item.detail}
           </span>
         ) : null}
       </span>
-    </button>
+
+      {item.status ? (
+        <span
+          aria-hidden="true"
+          className="shrink-0 rounded-full bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-700 dark:bg-dark-surface-3 dark:text-gray-200"
+        >
+          {item.status}
+        </span>
+      ) : null}
+    </Link>
+  );
+}
+
+/** Fila de error de un grupo: «No pudimos buscar en X. Reintentar». También es una opción. */
+export function GlobalSearchRetryRow({
+  id,
+  text,
+  isActive,
+  onRetry,
+  onActivate,
+}: {
+  id: string;
+  /** Vacío cuando fallaron todos los listados (el mensaje va en la alerta). */
+  text: string;
+  isActive: boolean;
+  onRetry: () => void;
+  onActivate: () => void;
+}) {
+  return (
+    <div
+      id={id}
+      role="option"
+      aria-selected={isActive ? 'true' : undefined}
+      aria-label={text ? `${text} Reintentar` : 'Reintentar'}
+      onClick={onRetry}
+      onMouseMove={isActive ? undefined : onActivate}
+      className={cn(
+        'relative flex min-h-11 w-full cursor-pointer items-center gap-3 rounded-2xl px-3 py-2 text-sm text-gray-700 dark:text-gray-200',
+        isActive ? activeOptionClassName : idleOptionClassName,
+      )}
+    >
+      {isActive ? <ActiveBar /> : null}
+      {text ? (
+        <span aria-hidden="true" className="min-w-0 flex-1">
+          {text}
+        </span>
+      ) : (
+        <span className="flex-1" aria-hidden="true" />
+      )}
+      <span
+        aria-hidden="true"
+        className="inline-flex items-center gap-1.5 font-semibold text-iwana-primary dark:text-iwana-primary-200"
+      >
+        <RotateCw className="h-4 w-4" aria-hidden="true" />
+        Reintentar
+      </span>
+    </div>
   );
 }

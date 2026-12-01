@@ -4,7 +4,7 @@
 
 **Version:** 1.0
 **Estado:** En revision
-**Fecha:** 2026-05-02
+**Fecha:** 2026-05-02 · **Cambio 2026-11-30:** §13, búsqueda del portal tenant (ADR-119)
 **Modo activo:** Architect
 **Autor:** AI-EM-ARCH
 **Aprobador requerido:** CTO Humano
@@ -264,3 +264,32 @@ Eventos tecnicos no sensibles:
 - [ ] Plan de ejecucion aprobado.
 - [ ] Prompt de ejecucion entregado al Sr. Dev Fullstack.
 - [ ] Criterios de seguridad cross-tenant aceptados por CTO/Architect.
+
+## 13. Búsqueda del portal tenant (2026-11-30)
+
+Decisión: [ADR-119](../adrs/ADR-119-Busqueda-Global-del-Portal-sobre-PostgreSQL.md) (Aprobado 2026-11-30). Spec UX: [2026-11-30-portal-busqueda-global-ux](../specs/2026-11-30-portal-busqueda-global-ux.md). Plan: [2026-11-30-portal-busqueda-global](../plans/2026-11-30-portal-busqueda-global.md). Las secciones 1 a 12 describen la consola de plataforma y siguen vigentes para ella.
+
+```mermaid
+flowchart LR
+    P[apps/portal GlobalSearch] -->|POST /api/v1/portal/search| C[PortalSearchController]
+    C --> O[PortalSearchService: clasifica, presupuesto, arma grupos]
+    O -->|puerto PortalSearchProvider| CRM[crm: suscriptores, contratos, oportunidades]
+    O --> ASU[assurance: tickets, CUN]
+    O --> TSK[tasks: órdenes de ejecución]
+    O --> BIL[billing: facturas]
+    O --> INV[inventory: serial, MAC]
+    O --> NET[network: IP]
+    O --> USR[users: usuarios internos]
+    CRM & ASU & TSK & BIL & INV & NET & USR --> PG[(PostgreSQL schema tenant)]
+    P --> NAV[portal-nav.ts filtrado por permisos]
+```
+
+| Aspecto | Portal (ADR-119) | Plataforma (ADR-036) |
+| --- | --- | --- |
+| Motor | PostgreSQL del schema tenant | Typesense, colecciones globales |
+| Aislamiento | JWT de tenant + `SET LOCAL search_path` | Rol de plataforma |
+| Identificadores | Exactos por igualdad o HMAC, con salto directo | No aplica |
+| PII en la respuesta | Ninguna en claro; dato secundario de lista cerrada | Correo de usuario |
+| Fallo parcial | Estado por grupo | 503 global |
+| Navegación | `portal-nav.ts` en el cliente | Catálogo en API y worker |
+| Telemetría y auditoría | Sin término, sin hash ni longitud; una entrada `LIST_ACCESS` por consulta | §9 de este HLD |

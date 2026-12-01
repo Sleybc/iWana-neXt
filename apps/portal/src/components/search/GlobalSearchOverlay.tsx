@@ -1,130 +1,189 @@
 'use client';
 
-import Link from 'next/link';
-import { Loader2, Search } from 'lucide-react';
-import { FormStatus } from '@iwana/ui';
-import { GlobalSearchResultItem } from './GlobalSearchResultItem';
-import type { GlobalSearchGroup, GlobalSearchItem } from '@/lib/api-client';
+import { cn } from '@iwana/ui';
+import type { GlobalSearchRemoteType } from '@/lib/api-client';
+import { GlobalSearchResultItem, GlobalSearchRetryRow } from './GlobalSearchResultItem';
+import { emptySuggestion, type SearchView } from './search-view';
+
+export type GlobalSearchOverlayProps = {
+  /** Prefijo de ids: el listbox y cada opción cuelgan de él. */
+  baseId: string;
+  variant: 'popover' | 'sheet';
+  view: SearchView;
+  /** Texto buscado (normalizado): resalta el título y se repite en «sin resultados». */
+  text: string;
+  /** Hay una consulta pendiente para el texto actual. */
+  isPending: boolean;
+  /** Primera carga pasados 300 ms: esqueleto con la forma de la fila. */
+  showSkeleton: boolean;
+  activeKey: string | null;
+  onNavigate: () => void;
+  onActivate: (key: string) => void;
+  onRetry: (group: GlobalSearchRemoteType | null) => void;
+};
+
+export function optionDomId(baseId: string, index: number): string {
+  return `${baseId}-option-${index}`;
+}
+
+function SkeletonRows() {
+  return (
+    <div aria-hidden="true" className="space-y-2 px-2 py-2">
+      {[0, 1, 2].map((row) => (
+        <div key={row} className="flex min-h-11 items-center gap-3">
+          <span className="h-9 w-9 shrink-0 rounded-xl bg-gray-100 motion-safe:animate-pulse dark:bg-dark-surface-3" />
+          <span className="flex-1 space-y-1.5">
+            <span className="block h-3 w-2/5 rounded bg-gray-100 motion-safe:animate-pulse dark:bg-dark-surface-3" />
+            <span className="block h-2.5 w-1/4 rounded bg-gray-100 motion-safe:animate-pulse dark:bg-dark-surface-3" />
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function Notice({ view, text }: { view: SearchView; text: string }) {
+  const className = 'px-2 py-3 text-sm text-gray-600 dark:text-gray-300';
+
+  switch (view.notice) {
+    case 'help':
+      return <p className={className}>{view.helpText}</p>;
+    case 'min-chars':
+      return <p className={className}>Escribe al menos 3 caracteres.</p>;
+    case 'empty':
+      return (
+        <div className={className}>
+          <p className="font-medium text-gray-800 dark:text-gray-100">
+            No encontramos resultados para “{text}”.
+          </p>
+          <p className="mt-1">{emptySuggestion(text)}</p>
+        </div>
+      );
+    case 'error':
+      return (
+        <p role="alert" className={className}>
+          No pudimos completar la búsqueda. Revisa tu conexión e inténtalo de nuevo.
+        </p>
+      );
+    default:
+      return null;
+  }
+}
 
 export function GlobalSearchOverlay({
-  isOpen,
-  quickLinks,
-  query,
-  isLoading,
-  error,
-  groups,
-  activeItemId,
-  onSelect,
-  onHover,
-  onClose,
-}: {
-  isOpen: boolean;
-  /** Atajos del menú que el rol ve (misma lista y etiquetas que el menú lateral). */
-  quickLinks: ReadonlyArray<{ href: string; label: string }>;
-  query: string;
-  isLoading: boolean;
-  error: string | null;
-  groups: GlobalSearchGroup[];
-  activeItemId: string | null;
-  onSelect: (item: GlobalSearchItem) => void;
-  onHover: (item: GlobalSearchItem) => void;
-  onClose: () => void;
-}) {
-  if (!isOpen) {
-    return null;
-  }
-
-  const hasResults = groups.some((group) => group.items.length > 0);
-  const trimmedQuery = query.trim();
+  baseId,
+  variant,
+  view,
+  text,
+  isPending,
+  showSkeleton,
+  activeKey,
+  onNavigate,
+  onActivate,
+  onRetry,
+}: GlobalSearchOverlayProps) {
+  const isPopover = variant === 'popover';
 
   return (
-    <div className="absolute top-full left-0 right-0 z-(--z-popover) mt-3">
-      <div className="overflow-hidden rounded-[28px] border border-gray-200 bg-white shadow-[0_24px_80px_rgba(15,23,42,0.18)] dark:border-dark-border-2 dark:bg-dark-surface-2">
-        <div className="flex items-center justify-between border-b border-gray-100 px-4 py-3 dark:border-dark-border-2">
-          <div>
-            <p className="text-sm font-semibold text-gray-800 dark:text-gray-100">
-              Búsqueda global
-            </p>
-            <p className="text-xs text-gray-500 dark:text-gray-400">
-              Usuarios, suscriptores, oportunidades y módulos del portal.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-full border border-gray-200 px-2.5 py-1 text-xs text-gray-500 hover:bg-gray-50 dark:border-dark-border-2 dark:text-gray-300 dark:hover:bg-dark-surface-3"
+    <div
+      className={cn(isPopover ? 'absolute top-full right-0 left-0 z-(--z-popover) mt-2' : 'mt-3')}
+    >
+      <div
+        // Sin el clic en blanco robando el foco del campo: el foco DOM nunca sale del combobox.
+        onMouseDown={(event) => event.preventDefault()}
+        className={cn(
+          'relative overflow-hidden border border-gray-200 bg-white dark:border-dark-border-2 dark:bg-dark-surface-2',
+          isPopover ? 'rounded-[28px] shadow-[0_24px_80px_rgba(15,23,42,0.18)]' : 'rounded-2xl',
+        )}
+      >
+        {isPending && view.options.length > 0 ? (
+          <div
+            aria-hidden="true"
+            className="absolute inset-x-0 top-0 h-0.5 bg-iwana-secondary motion-safe:animate-pulse dark:bg-iwana-secondary-400"
+          />
+        ) : null}
+
+        <div className={cn('px-3 py-3', isPopover && 'max-h-[min(70vh,480px)] overflow-y-auto')}>
+          <Notice view={view} text={text} />
+
+          {showSkeleton ? <SkeletonRows /> : null}
+
+          <div
+            id={`${baseId}-listbox`}
+            role="listbox"
+            aria-label="Resultados de búsqueda"
+            aria-busy={isPending}
+            className="space-y-3"
           >
-            Esc
-          </button>
-        </div>
-
-        <div className="max-h-[70vh] overflow-y-auto px-3 py-3">
-          {trimmedQuery.length < 2 ? (
-            <div className="space-y-4 px-2 py-2">
-              <div className="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400">
-                <Search className="h-4 w-4" aria-hidden="true" />
-                <span>Escribe al menos 2 caracteres</span>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                {quickLinks.map((link) => (
-                  <Link
-                    key={link.href}
-                    href={link.href}
-                    className="rounded-full border border-gray-200 px-3 py-2 text-sm text-gray-700 hover:bg-gray-50 dark:border-dark-border-2 dark:text-gray-200 dark:hover:bg-dark-surface-3"
-                    onClick={onClose}
+            {view.sections.map((section) => (
+              <div
+                key={section.key}
+                role="group"
+                aria-labelledby={
+                  section.heading === section.name ? `${baseId}-heading-${section.key}` : undefined
+                }
+                aria-label={section.heading === section.name ? undefined : section.name}
+                className="space-y-1"
+              >
+                {section.heading ? (
+                  <div
+                    id={`${baseId}-heading-${section.key}`}
+                    className="flex items-baseline justify-between px-2 text-xs font-semibold text-gray-600 dark:text-gray-300"
                   >
-                    {link.label}
-                  </Link>
-                ))}
+                    <span>{section.heading}</span>
+                    {section.counter ? (
+                      <>
+                        <span className="sr-only">, </span>
+                        <span className="font-normal">{section.counter}</span>
+                      </>
+                    ) : null}
+                  </div>
+                ) : null}
+
+                {section.options.map((option) => {
+                  const id = optionDomId(baseId, view.options.indexOf(option));
+                  const isActive = activeKey === option.key;
+
+                  return option.kind === 'item' ? (
+                    <GlobalSearchResultItem
+                      key={option.key}
+                      id={id}
+                      item={option.item}
+                      query={text}
+                      isActive={isActive}
+                      onNavigate={onNavigate}
+                      onActivate={() => onActivate(option.key)}
+                    />
+                  ) : (
+                    <GlobalSearchRetryRow
+                      key={option.key}
+                      id={id}
+                      text={option.text}
+                      isActive={isActive}
+                      onRetry={() => onRetry(option.group)}
+                      onActivate={() => onActivate(option.key)}
+                    />
+                  );
+                })}
+
+                {section.extra > 0 ? (
+                  <p className="px-2 py-1 text-xs text-gray-600 dark:text-gray-300">
+                    Hay {section.extra} más. Afina la búsqueda para verlos.
+                  </p>
+                ) : null}
               </div>
-            </div>
-          ) : null}
-
-          {isLoading ? (
-            <div className="flex items-center gap-2 px-2 py-5 text-sm text-gray-500 dark:text-gray-400">
-              <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-              <span>Buscando coincidencias...</span>
-            </div>
-          ) : null}
-
-          <FormStatus status={error ? 'error' : 'idle'} message={error ?? undefined} />
-
-          {!isLoading && !error && trimmedQuery.length >= 2 && !hasResults ? (
-            <div className="px-2 py-5 text-sm text-gray-500 dark:text-gray-400">
-              No hubo resultados para <strong>{trimmedQuery}</strong>.
-            </div>
-          ) : null}
-
-          {!isLoading && !error && hasResults ? (
-            <div className="space-y-4">
-              {groups.map((group) => (
-                <section key={group.type} aria-label={group.label} className="space-y-2">
-                  <div className="flex items-center justify-between px-2">
-                    <h3 className="text-xs font-semibold uppercase tracking-[0.18em] text-gray-400 dark:text-gray-400">
-                      {group.label}
-                    </h3>
-                    <span className="text-xs text-gray-400 dark:text-gray-400">{group.total}</span>
-                  </div>
-                  <div role="listbox" aria-label={group.label} className="space-y-2">
-                    {group.items.map((item) => (
-                      <GlobalSearchResultItem
-                        key={item.id}
-                        item={item}
-                        isActive={activeItemId === item.id}
-                        onClick={() => onSelect(item)}
-                        onMouseEnter={() => onHover(item)}
-                      />
-                    ))}
-                  </div>
-                </section>
-              ))}
-            </div>
-          ) : null}
+            ))}
+          </div>
         </div>
 
-        <div className="border-t border-gray-100 px-4 py-2 text-xs text-gray-500 dark:border-dark-border-2 dark:text-gray-400">
-          Flechas para navegar. Enter para abrir. Esc para cerrar.
-        </div>
+        {isPopover ? (
+          <p
+            id={`${baseId}-help`}
+            className="border-t border-gray-100 px-4 py-2 text-xs text-gray-600 dark:border-dark-border-2 dark:text-gray-300"
+          >
+            ↑ ↓ para moverte · Enter para abrir · Esc para cerrar
+          </p>
+        ) : null}
       </div>
     </div>
   );

@@ -325,7 +325,6 @@ import type {
   BillingPolicyPreviewRequest,
   BillingPolicyUpdate,
 } from '@iwana/shared';
-import { formatFullName } from '@iwana/shared';
 import { persistTenantSlug, resolveTenantSlug } from './tenant-resolution';
 import { PICKER_SOFT_CAP } from './picker-soft-cap';
 import {
@@ -5095,29 +5094,24 @@ export interface InternalUser {
   isPrincipalAdmin?: boolean | undefined;
 }
 
-export type GlobalSearchItemType = 'module' | 'user' | 'subscriber' | 'expediente';
+/** Listados remotos de la búsqueda global (capa 0). El grupo «Ir a» es local y no pasa por aquí. */
+export type GlobalSearchRemoteType = 'subscribers' | 'expedientes';
 
-export interface GlobalSearchItem {
-  id: string;
-  type: GlobalSearchItemType;
-  title: string;
-  subtitle: string;
-  meta: string;
-  route: string;
-  highlights: string[];
-}
+/** Resultado de un listado: datos o fallo. Un 403 no produce entrada (el grupo no existe). */
+export type GlobalSearchRemote<TRecord> =
+  | { status: 'ok'; data: TRecord[]; total: number }
+  | { status: 'error' };
 
-export interface GlobalSearchGroup {
-  type: 'modules' | 'users' | 'subscribers' | 'expedientes';
-  label: string;
-  total: number;
-  items: GlobalSearchItem[];
-}
-
-export interface GlobalSearchResponse {
+export interface GlobalSearchRemoteResponse {
   query: string;
-  groups: GlobalSearchGroup[];
-  tookMs: number;
+  subscribers?: GlobalSearchRemote<SubscriberListItem>;
+  expedientes?: GlobalSearchRemote<ExpedienteRecord>;
+}
+
+export interface GlobalSearchOptions {
+  /** Listados que el rol puede abrir; no se consulta ningún otro. */
+  groups: ReadonlyArray<GlobalSearchRemoteType>;
+  signal?: AbortSignal;
 }
 
 /** Usuario exportado: todos sus datos más los nombres de sus roles de empresa. */
@@ -5150,307 +5144,6 @@ export interface ListUsersParams {
 export type UsersPaginationMeta = ListMeta;
 
 export type ListUsersResponse = ListResponse<InternalUser>;
-
-interface PortalSearchModule {
-  id: string;
-  title: string;
-  description: string;
-  keywords: string[];
-  route: string;
-}
-
-const PORTAL_SEARCH_MODULES: PortalSearchModule[] = [
-  {
-    id: 'dashboard',
-    title: 'Inicio',
-    description: 'Resumen operativo del portal empresarial',
-    keywords: ['dashboard', 'inicio', 'panel', 'resumen'],
-    route: '/dashboard',
-  },
-  {
-    id: 'commercial',
-    title: 'Comercial',
-    description: 'Promociones, bundles, reglas y cat?logo comercial',
-    keywords: ['comercial', 'ofertas', 'promociones', 'bundles', 'catalogo'],
-    route: '/dashboard/commercial',
-  },
-  {
-    id: 'crm',
-    title: 'CRM',
-    description: 'Pipeline y oportunidades comerciales de la empresa',
-    keywords: ['crm', 'oportunidades', 'pipeline', 'expedientes'],
-    route: '/dashboard/crm/expedientes',
-  },
-  {
-    id: 'subscribers',
-    title: 'Suscriptores',
-    description: 'Gesti?n comercial y postventa de suscriptores',
-    keywords: ['suscriptores', 'clientes', 'postventa', 'subscriber'],
-    route: '/dashboard/crm/subscribers',
-  },
-  {
-    id: 'scheduling',
-    title: 'Programación',
-    description: 'Agenda operativa, eventos t?cnicos y work orders del tenant',
-    keywords: ['programacion', 'agenda', 'wfm', 'ordenes de trabajo', 'tecnicos'],
-    route: '/dashboard/scheduling',
-  },
-  {
-    id: 'operations',
-    title: 'Operaciones',
-    description: 'Tareas operativas transversales con responsable y destinatario',
-    keywords: ['operaciones', 'tareas', 'ejecucion', 'tasks', 'handoff'],
-    route: '/dashboard/operations',
-  },
-  {
-    id: 'settings',
-    title: 'Configuraci?n',
-    description: 'Branding, par?metros operativos y ajustes del tenant',
-    keywords: ['configuracion', 'branding', 'ajustes', 'parametros'],
-    route: '/dashboard/settings',
-  },
-  {
-    id: 'users',
-    title: 'Usuarios',
-    description: 'Gesti?n de accesos internos de la empresa',
-    keywords: ['usuarios', 'roles', 'accesos', 'mfa'],
-    route: '/dashboard/users',
-  },
-];
-
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
-
-function highlightMatch(value: string | null | undefined, query: string): string | null {
-  const source = value?.trim();
-  const normalizedQuery = query.trim();
-
-  if (!source || !normalizedQuery) {
-    return null;
-  }
-
-  const lowerSource = source.toLowerCase();
-  const lowerQuery = normalizedQuery.toLowerCase();
-  const index = lowerSource.indexOf(lowerQuery);
-
-  if (index < 0) {
-    return null;
-  }
-
-  const before = escapeHtml(source.slice(0, index));
-  const match = escapeHtml(source.slice(index, index + normalizedQuery.length));
-  const after = escapeHtml(source.slice(index + normalizedQuery.length));
-
-  return `${before}<mark>${match}</mark>${after}`;
-}
-
-function compactHighlights(values: Array<string | null | undefined>): string[] {
-  return values.filter((value): value is string => Boolean(value)).slice(0, 2);
-}
-
-function formatPortalUserTitle(user: InternalUser): string {
-  return formatFullName(user.firstName, user.lastName).trim() || user.email;
-}
-
-function formatPortalSubscriberTitle(subscriber: SubscriberListItem): string {
-  return (
-    subscriber.commercialName?.trim() ||
-    subscriber.businessName?.trim() ||
-    formatFullName(subscriber.firstName, subscriber.lastName).trim() ||
-    subscriber.email?.trim() ||
-    subscriber.documentNumber?.trim() ||
-    'Suscriptor'
-  );
-}
-
-function formatPortalSubscriberSubtitle(subscriber: SubscriberListItem): string {
-  const parts = [
-    subscriber.city,
-    subscriber.email,
-    subscriber.documentNumber,
-    subscriber.phone,
-  ].filter((value): value is string => Boolean(value?.trim()));
-
-  return parts.join(' ? ') || 'Registro comercial del suscriptor';
-}
-
-function formatPortalExpedienteSubtitle(expediente: ExpedienteRecord): string {
-  const parts = [
-    expediente.municipality,
-    expediente.emailPrimary,
-    expediente.documentNumber,
-    expediente.source,
-  ].filter((value): value is string => Boolean(value?.trim()));
-
-  return parts.join(' ? ') || 'Oportunidad comercial';
-}
-
-function buildUsersSearchRoute(user: InternalUser): string {
-  return `/dashboard/users?search=${encodeURIComponent(user.email)}`;
-}
-
-function searchPortalModules(query: string, limit: number): GlobalSearchGroup | null {
-  const normalizedQuery = query.trim().toLowerCase();
-
-  const matches = PORTAL_SEARCH_MODULES.filter((item) => {
-    const haystack = [item.title, item.description, ...item.keywords].join(' ').toLowerCase();
-    return haystack.includes(normalizedQuery);
-  });
-
-  if (matches.length === 0) {
-    return null;
-  }
-
-  return {
-    type: 'modules',
-    label: 'M?dulos',
-    total: matches.length,
-    items: matches.slice(0, limit).map((item) => ({
-      id: item.id,
-      type: 'module',
-      title: item.title,
-      subtitle: item.description,
-      meta: 'Navegaci?n',
-      route: item.route,
-      highlights: compactHighlights([
-        highlightMatch(item.title, query),
-        highlightMatch(item.description, query),
-      ]),
-    })),
-  };
-}
-
-function emptyUsersResponse(): ListUsersResponse {
-  return {
-    data: [],
-    meta: EMPTY_LIST_META,
-  };
-}
-
-function emptyCollectionResponse<TRecord>(): { data: TRecord[]; total: number } {
-  return {
-    data: [],
-    total: 0,
-  };
-}
-
-function emptySubscribersResponse(): ListSubscribersResponse {
-  return {
-    data: [],
-    meta: EMPTY_LIST_META,
-    total: 0,
-  };
-}
-
-async function withSearchFallback<T>(executor: () => Promise<T>, fallback: T): Promise<T> {
-  try {
-    return await executor();
-  } catch (error) {
-    if (error instanceof DOMException && error.name === 'AbortError') {
-      throw error;
-    }
-
-    if (error instanceof ApiError) {
-      return fallback;
-    }
-
-    return fallback;
-  }
-}
-
-function mapUsersGroup(
-  users: InternalUser[],
-  total: number,
-  query: string,
-): GlobalSearchGroup | null {
-  if (users.length === 0) {
-    return null;
-  }
-
-  return {
-    type: 'users',
-    label: 'Usuarios',
-    total,
-    items: users.map((user) => ({
-      id: user.id,
-      type: 'user',
-      title: formatPortalUserTitle(user),
-      subtitle: [user.email, user.jobTitle]
-        .filter((value): value is string => Boolean(value))
-        .join(' ? '),
-      meta: user.role.replace(/_/g, ' '),
-      route: buildUsersSearchRoute(user),
-      highlights: compactHighlights([
-        highlightMatch(formatPortalUserTitle(user), query),
-        highlightMatch(user.email, query),
-      ]),
-    })),
-  };
-}
-
-function mapSubscribersGroup(
-  subscribers: SubscriberListItem[],
-  total: number,
-  query: string,
-): GlobalSearchGroup | null {
-  if (subscribers.length === 0) {
-    return null;
-  }
-
-  return {
-    type: 'subscribers',
-    label: 'Suscriptores',
-    total,
-    items: subscribers.map((subscriber) => ({
-      id: subscriber.id,
-      type: 'subscriber',
-      title: formatPortalSubscriberTitle(subscriber),
-      subtitle: formatPortalSubscriberSubtitle(subscriber),
-      meta: 'Suscriptor',
-      route: `/dashboard/crm/subscribers/${subscriber.id}`,
-      highlights: compactHighlights([
-        highlightMatch(formatPortalSubscriberTitle(subscriber), query),
-        highlightMatch(subscriber.email, query),
-        highlightMatch(subscriber.documentNumber, query),
-      ]),
-    })),
-  };
-}
-
-function mapExpedientesGroup(
-  expedientes: ExpedienteRecord[],
-  total: number,
-  query: string,
-): GlobalSearchGroup | null {
-  if (expedientes.length === 0) {
-    return null;
-  }
-
-  return {
-    type: 'expedientes',
-    label: 'Oportunidades',
-    total,
-    items: expedientes.map((expediente) => ({
-      id: expediente.id,
-      type: 'expediente',
-      title: expediente.fullName,
-      subtitle: formatPortalExpedienteSubtitle(expediente),
-      meta: 'CRM',
-      route: `/dashboard/crm/expedientes/${expediente.id}`,
-      highlights: compactHighlights([
-        highlightMatch(expediente.fullName, query),
-        highlightMatch(expediente.emailPrimary, query),
-        highlightMatch(expediente.documentNumber, query),
-      ]),
-    })),
-  };
-}
 
 export interface CreateInternalUserDto {
   email: string;
@@ -6102,63 +5795,97 @@ export const usersApi = {
     ),
 };
 
+const GLOBAL_SEARCH_TIMEOUT_MS = 12_000;
+
+/** Suma el tiempo máximo a la cancelación del llamador: pasar `signal` no debe quitarlo. */
+function withGlobalSearchTimeout(signal?: AbortSignal): AbortSignal {
+  const timeout = AbortSignal.timeout(GLOBAL_SEARCH_TIMEOUT_MS);
+
+  if (!signal) {
+    return timeout;
+  }
+
+  if (typeof AbortSignal.any === 'function') {
+    return AbortSignal.any([signal, timeout]);
+  }
+
+  const combined = new AbortController();
+  const abort = () => combined.abort();
+  for (const source of [signal, timeout]) {
+    if (source.aborted) {
+      combined.abort();
+    } else {
+      source.addEventListener('abort', abort, { once: true });
+    }
+  }
+  return combined.signal;
+}
+
+/**
+ * Un 403 omite el grupo (no hay permiso: ni vacío ni error); un fallo de red, 5xx o tiempo lo marca
+ * como error; la cancelación del usuario y el 401 se propagan (sesión y texto obsoleto no se pintan).
+ */
+async function searchGroup<TRecord>(
+  load: () => Promise<{ data: TRecord[]; total: number }>,
+  userSignal: AbortSignal | undefined,
+): Promise<GlobalSearchRemote<TRecord> | undefined> {
+  try {
+    const { data, total } = await load();
+    return { status: 'ok', data, total };
+  } catch (error) {
+    if (userSignal?.aborted || (error instanceof ApiError && error.status === 401)) {
+      throw error;
+    }
+
+    if (error instanceof ApiError && error.status === 403) {
+      return undefined;
+    }
+
+    return { status: 'error' };
+  }
+}
+
 export const globalSearchApi = {
   search: async (
     query: string,
-    limit = 5,
-    options?: Pick<RequestOptions, 'signal'>,
+    limit: number,
+    options: GlobalSearchOptions,
     tenantSlug?: string,
-  ): Promise<GlobalSearchResponse> => {
+  ): Promise<GlobalSearchRemoteResponse> => {
     const normalizedQuery = query.trim();
-    const startedAt = Date.now();
+    const signal = withGlobalSearchTimeout(options.signal);
+    const requested = new Set(options.groups);
 
-    if (normalizedQuery.length < 2) {
-      return { query: normalizedQuery, groups: [], tookMs: 0 };
-    }
-
-    const [usersResponse, subscribersResponse, expedientesResponse] = await Promise.all([
-      withSearchFallback(() => {
-        const searchParams = new URLSearchParams();
-        searchParams.set('limit', String(limit));
-        searchParams.set('search', normalizedQuery);
-        return request<ListUsersResponse>(`/users?${searchParams.toString()}`, options, tenantSlug);
-      }, emptyUsersResponse()),
-      withSearchFallback(
-        () => subscribersApi.list({ search: normalizedQuery, page: 1, limit }, tenantSlug, options),
-        emptySubscribersResponse(),
-      ),
-      withSearchFallback(() => {
-        const searchParams = new URLSearchParams();
-        searchParams.set('search', normalizedQuery);
-        searchParams.set('page', '1');
-        searchParams.set('limit', String(limit));
-        return request<{ data: ExpedienteRecord[]; total: number }>(
-          `/crm/expedientes?${searchParams.toString()}`,
-          { ...options, returnFullResponse: true },
-          tenantSlug,
-        );
-      }, emptyCollectionResponse<ExpedienteRecord>()),
+    const [subscribers, expedientes] = await Promise.all([
+      requested.has('subscribers')
+        ? searchGroup(async () => {
+            const response = await subscribersApi.list(
+              { search: normalizedQuery, page: 1, limit },
+              tenantSlug,
+              { signal },
+            );
+            return { data: response.data, total: response.total };
+          }, options.signal)
+        : undefined,
+      requested.has('expedientes')
+        ? searchGroup(() => {
+            const searchParams = new URLSearchParams();
+            searchParams.set('search', normalizedQuery);
+            searchParams.set('page', '1');
+            searchParams.set('limit', String(limit));
+            return request<{ data: ExpedienteRecord[]; total: number }>(
+              `/crm/expedientes?${searchParams.toString()}`,
+              { signal, returnFullResponse: true },
+              tenantSlug,
+            );
+          }, options.signal)
+        : undefined,
     ]);
-
-    const groups = [
-      searchPortalModules(normalizedQuery, limit),
-      mapUsersGroup(usersResponse.data, usersResponse.meta.total, normalizedQuery),
-      mapSubscribersGroup(
-        subscribersResponse.data.slice(0, limit),
-        subscribersResponse.total,
-        normalizedQuery,
-      ),
-      mapExpedientesGroup(
-        expedientesResponse.data.slice(0, limit),
-        expedientesResponse.total,
-        normalizedQuery,
-      ),
-    ].filter((group): group is GlobalSearchGroup => Boolean(group));
 
     return {
       query: normalizedQuery,
-      groups,
-      tookMs: Date.now() - startedAt,
+      ...(subscribers ? { subscribers } : {}),
+      ...(expedientes ? { expedientes } : {}),
     };
   },
 };

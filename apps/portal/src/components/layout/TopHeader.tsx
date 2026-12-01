@@ -2,12 +2,18 @@
 'use client';
 import Link from 'next/link';
 import { Suspense, useEffect, useRef, useState } from 'react';
-import { Menu, Search, X } from 'lucide-react';
-import { cn, headerIconControlClassName, interactiveFocusClassName } from '@iwana/ui';
+import { Menu, Search } from 'lucide-react';
+import {
+  cn,
+  headerIconControlClassName,
+  interactiveFocusClassName,
+  ShellSearchSheet,
+} from '@iwana/ui';
 import { DropdownUser } from './DropdownUser';
 import { ThemeToggle } from './ThemeToggle';
 import { NotificationBell } from './NotificationBell';
 import { GlobalSearch } from '@/components/search/GlobalSearch';
+import { useMinWidth } from '@/lib/useMinWidth';
 
 interface TopHeaderProps {
   desktopCollapsed: boolean;
@@ -33,10 +39,10 @@ export const TopHeader = ({
   const mobileMenuButtonRef = useRef<HTMLButtonElement>(null);
   const searchTriggerRef = useRef<HTMLButtonElement>(null);
   const wasMobileOpen = useRef(mobileOpen);
-  const openedSearchFromTrigger = useRef(false);
-  const wasSearchOpen = useRef(false);
-  const [searchOpenRequestId, setSearchOpenRequestId] = useState(0);
+  const isDesktop = useMinWidth(1024);
+  // Escritorio: el popover abierto eleva el header. Móvil: la hoja a pantalla completa.
   const [searchOpen, setSearchOpen] = useState(false);
+  const [sheetOpen, setSheetOpen] = useState(false);
 
   const menuToggleAriaProps = {
     'aria-controls': 'sidebar',
@@ -57,23 +63,23 @@ export const TopHeader = ({
     wasMobileOpen.current = mobileOpen;
   }, [mobileOpen]);
 
+  // La hoja solo existe bajo 1024 px: al ensanchar se cierra, y Ctrl/⌘+K la abre sin campo visible.
   useEffect(() => {
-    if (wasSearchOpen.current && !searchOpen && openedSearchFromTrigger.current) {
-      openedSearchFromTrigger.current = false;
-      searchTriggerRef.current?.focus();
+    if (isDesktop) {
+      setSheetOpen(false);
+      return undefined;
     }
-    wasSearchOpen.current = searchOpen;
-  }, [searchOpen]);
 
-  const requestMobileSearchOpen = () => {
-    openedSearchFromTrigger.current = true;
-    setSearchOpenRequestId((current) => current + 1);
-  };
+    const openSheet = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        setSheetOpen(true);
+      }
+    };
 
-  const closeMobileSearch = () => {
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-    setSearchOpen(false);
-  };
+    document.addEventListener('keydown', openSheet);
+    return () => document.removeEventListener('keydown', openSheet);
+  }, [isDesktop]);
 
   return (
     <header
@@ -81,15 +87,13 @@ export const TopHeader = ({
       aria-hidden={modalDrawerOpen ? true : undefined}
       className={cn(
         'sticky top-0 flex w-full border-b border-transparent bg-white dark:border-transparent dark:bg-dark-surface-2',
-        // La búsqueda global abierta eleva el header un escalón (sticky 100 →
-        // shell-raised 200) para que su panel pinte sobre el subnav del módulo, que
-        // vive en sticky 100 y va después en el DOM. Al cerrar vuelve a sticky.
+        // El popover de búsqueda abierto eleva el header un escalón (sticky 100 →
+        // shell-raised 200) para que pinte sobre el subnav del módulo, que vive en
+        // sticky 100 y va después en el DOM. Al cerrar vuelve a sticky. La hoja móvil
+        // va portalada a `body` con su propio escalón y no depende de este.
         //
-        // El --z-shell-raised del contenedor interior de la hoja es ordenación local
-        // dentro del contexto de apilamiento que crea este header `sticky`: el escalón
-        // real lo fija esta línea. El gemelo de apps/web se queda en --z-sticky por no
-        // tener subnav con el que competir; no unificar los dos números — lo que debe
-        // unificarse es el constructo (anatomía y estados), no el escalón.
+        // El gemelo de apps/web se queda en --z-sticky por no tener subnav con el que
+        // competir; no unificar los dos números.
         //
         // Un drawer modal no altera este escalón: su capa (`--z-modal`) pinta
         // por encima de ambos. `modalDrawerOpen` aquí solo gobierna la inercia.
@@ -141,37 +145,15 @@ export const TopHeader = ({
           </Link>
         </div>
 
-        {/* CENTRO: una sola instancia de GlobalSearch — hoja móvil cuando abre */}
-        <div
-          className={cn(
-            'mx-6 flex-1 max-w-lg',
-            searchOpen
-              ? 'max-lg:fixed max-lg:inset-0 max-lg:z-(--z-shell-raised) max-lg:mx-0 max-lg:flex max-lg:max-w-none max-lg:flex-col max-lg:bg-white max-lg:p-4 dark:max-lg:bg-dark-surface'
-              : 'max-lg:hidden',
+        {/* CENTRO: una sola instancia de GlobalSearch; bajo 1024 px vive en la hoja ShellSearchSheet */}
+        <div className="mx-6 flex-1 max-w-lg max-lg:hidden">
+          {isDesktop ? (
+            <Suspense fallback={<SearchFieldFallback />}>
+              <GlobalSearch onOpenChange={setSearchOpen} />
+            </Suspense>
+          ) : (
+            <SearchFieldFallback />
           )}
-        >
-          {searchOpen ? (
-            <div className="mb-3 flex items-center gap-2 lg:hidden">
-              <button
-                type="button"
-                aria-label="Cerrar"
-                onClick={closeMobileSearch}
-                className={cn(headerIconControlClassName, interactiveFocusClassName)}
-              >
-                <X className="h-5 w-5" aria-hidden="true" />
-              </button>
-              <p className="truncate text-sm font-semibold text-iwana-primary dark:text-white">
-                Buscar
-              </p>
-            </div>
-          ) : null}
-          <Suspense
-            fallback={
-              <div className="h-11 rounded-lg border border-gray-200 bg-white dark:border-dark-border-2 dark:bg-dark-surface-3" />
-            }
-          >
-            <GlobalSearch openRequestId={searchOpenRequestId} onOpenChange={setSearchOpen} />
-          </Suspense>
         </div>
 
         {/* DERECHA: acciones + usuario */}
@@ -180,8 +162,9 @@ export const TopHeader = ({
             ref={searchTriggerRef}
             type="button"
             aria-label="Buscar"
-            aria-expanded={searchOpen}
-            onClick={requestMobileSearchOpen}
+            aria-expanded={sheetOpen}
+            aria-controls="shell-search-sheet"
+            onClick={() => setSheetOpen(true)}
             className={cn(headerIconControlClassName, interactiveFocusClassName, 'lg:hidden')}
           >
             <Search className="h-5 w-5" aria-hidden="true" />
@@ -194,6 +177,22 @@ export const TopHeader = ({
           <DropdownUser />
         </div>
       </div>
+
+      <ShellSearchSheet
+        open={sheetOpen}
+        onClose={() => setSheetOpen(false)}
+        title="Buscar"
+        closeLabel="Cerrar búsqueda"
+        triggerRef={searchTriggerRef}
+      >
+        <Suspense fallback={<SearchFieldFallback />}>
+          <GlobalSearch variant="sheet" onNavigate={() => setSheetOpen(false)} />
+        </Suspense>
+      </ShellSearchSheet>
     </header>
   );
 };
+
+const SearchFieldFallback = () => (
+  <div className="h-11 rounded-lg border border-gray-200 bg-white dark:border-dark-border-2 dark:bg-dark-surface-3" />
+);
