@@ -109,6 +109,7 @@ describe('search-model: filas del servidor', () => {
       contractItem(),
       executionOrderItem(),
       equipmentItem(),
+      userItem(),
     ].map((item) => toGlobalSearchItem(item));
 
     expect(rows.map((row) => row?.status)).toEqual([
@@ -118,10 +119,16 @@ describe('search-model: filas del servidor', () => {
       'Activo',
       'Asignada',
       'Disponible',
+      'Activo',
     ]);
     expect(rows[2]?.detail).toMatch(/^PQR · /);
     expect(rows[4]?.detail).toMatch(/^Instalación · .* · Cali$/);
     expect(rows[5]?.detail).toBe('Huawei HG8145 · Bodega central');
+    expect(rows[6]).toMatchObject({
+      title: 'Laura Ríos',
+      typeLabel: 'Usuario',
+      detail: 'Administrador',
+    });
     expect(JSON.stringify(rows)).not.toMatch(/[A-Z]+_[A-Z]+|\bADMIN\b|\bINSTALLATION\b/);
   });
 
@@ -146,6 +153,7 @@ describe('search-model: filas del servidor', () => {
       opportunityItem(),
       executionOrderItem(),
       equipmentItem(),
+      userItem(),
     ].map((item) => toGlobalSearchItem(item)?.route);
 
     expect(routes).toEqual([
@@ -155,25 +163,21 @@ describe('search-model: filas del servidor', () => {
       `/dashboard/crm/expedientes/${fixtureId(2)}`,
       `/dashboard/operations/execution-orders?executionOrderId=${fixtureId(5)}`,
       `/dashboard/inventory?abrir=${fixtureId(6)}`,
+      `/dashboard/users?abrir=${fixtureId(8)}`,
     ]);
     for (const route of routes) {
       expect(route).not.toMatch(/[?&](q|search|term|text)=|@|ana|gómez/i);
     }
   });
 
-  it('Búsqueda CA-30: factura y usuario no tienen destino por id y no se activan', () => {
+  it('Búsqueda CA-30: factura no tiene destino por id y no se activa ni como mejor coincidencia', () => {
     expect(toGlobalSearchItem(invoiceItem())).toBeNull();
-    expect(toGlobalSearchItem(userItem())).toBeNull();
 
     const snapshot = buildSnapshot(
       'fac',
       searchResult(
         'fac',
-        [
-          okGroup('subscriber', [subscriberItem()]),
-          okGroup('invoice', [invoiceItem()]),
-          failedGroup('user'),
-        ],
+        [okGroup('subscriber', [subscriberItem()]), okGroup('invoice', [invoiceItem()])],
         { exactMatch: { type: 'invoice', id: fixtureId(7), matchedBy: 'invoice_number' } },
       ),
       links,
@@ -182,6 +186,84 @@ describe('search-model: filas del servidor', () => {
     expect(keysOf(snapshot)).toEqual(['subscriber']);
     expect(snapshot.exact).toBeNull();
     expect(snapshot.allFailed).toBe(false);
+  });
+
+  it('Búsqueda CA-30: el error de factura, sin destino por id, no se pinta ni cuenta como fallo total', () => {
+    const snapshot = buildSnapshot(
+      'fac',
+      searchResult('fac', [okGroup('subscriber', [subscriberItem()]), failedGroup('invoice')]),
+      links,
+    );
+
+    expect(keysOf(snapshot)).toEqual(['subscriber']);
+    expect(snapshot.allFailed).toBe(false);
+  });
+
+  it('Búsqueda DEC-4: el usuario abre su ficha por id, sin correo ni nombre en la ruta, y el rol sale en español', () => {
+    const row = toGlobalSearchItem(userItem({ title: 'Laura Ríos', role: 'ADMIN' as never }));
+
+    expect(row).toMatchObject({
+      id: `user:${fixtureId(8)}`,
+      type: 'user',
+      typeLabel: 'Usuario',
+      title: 'Laura Ríos',
+      detail: 'Administrador',
+      status: 'Activo',
+      matchChip: null,
+      route: `/dashboard/users?abrir=${fixtureId(8)}`,
+    });
+    expect(row?.route).not.toMatch(/@|laura|ríos|rios|[?&](q|search|term|text)=/i);
+    expect(JSON.stringify(row)).not.toMatch(/\bADMIN\b|\bACTIVE\b/);
+  });
+
+  it('Búsqueda DEC-4: sin nombre el usuario sale como «Usuario sin nombre», nunca con el correo', () => {
+    for (const title of [null, '', '   ']) {
+      const row = toGlobalSearchItem(userItem({ title }));
+      expect(row?.title).toBe('Usuario sin nombre');
+      expect(JSON.stringify(row)).not.toMatch(/@/);
+    }
+  });
+
+  it('Búsqueda DEC-4: el estado y el rol de usuario salen en español para todos sus valores', () => {
+    const rows = ['ACTIVE', 'PENDING_VERIFICATION', 'SUSPENDED', 'INACTIVE'].map((status) =>
+      toGlobalSearchItem(userItem({ status: status as never, role: 'TECHNICIAN' as never })),
+    );
+
+    expect(rows.map((row) => row?.status)).toEqual([
+      'Activo',
+      'Pendiente de verificación',
+      'Suspendido',
+      'Inactivo',
+    ]);
+    expect(rows.every((row) => row?.detail === 'Técnico de campo')).toBe(true);
+  });
+
+  it('Búsqueda DEC-4: el grupo Usuarios se pinta con los del servidor y «Ir a» queda después si el texto no abre un módulo', () => {
+    const snapshot = buildSnapshot(
+      'suar',
+      searchResult('suar', [
+        okGroup('subscriber', [subscriberItem()]),
+        okGroup('user', [userItem()]),
+      ]),
+      links,
+    );
+
+    expect(keysOf(snapshot)).toEqual(['subscriber', 'user', 'goto']);
+    expect(snapshot.groups[1]).toMatchObject({ label: 'Usuarios', total: 1, state: 'ok' });
+  });
+
+  it('Búsqueda DEC-4: un identificador de usuario coincidente sube a «Mejor coincidencia» con su ruta por id', () => {
+    const snapshot = buildSnapshot(
+      'laura@empresa.com',
+      searchResult('laura@empresa.com', [okGroup('user', [userItem({ matchedBy: 'email' })])], {
+        exactMatch: { type: 'user', id: fixtureId(8), matchedBy: 'email' },
+      }),
+      links,
+    );
+
+    expect(keysOf(snapshot)).toEqual(['best']);
+    expect(snapshot.exact?.route).toBe(`/dashboard/users?abrir=${fixtureId(8)}`);
+    expect(snapshot.exact?.matchChip).toBeNull();
   });
 });
 
@@ -479,11 +561,33 @@ describe('search-model: reintento de un grupo y límite de uso', () => {
 
 describe('search-model: menú, texto y ayuda', () => {
   it('Búsqueda CA-4: los tipos que se ofrecen salen del menú que el rol ve', () => {
-    expect(remoteTypesFor(links)).toEqual(['subscriber', 'contract', 'opportunity']);
+    expect(remoteTypesFor(links, 'ADMIN')).toEqual([
+      'subscriber',
+      'contract',
+      'opportunity',
+      'user',
+    ]);
     expect(
-      remoteTypesFor(links.filter((link) => link.href === '/dashboard/crm/expedientes')),
+      remoteTypesFor(
+        links.filter((link) => link.href === '/dashboard/crm/expedientes'),
+        'ADMIN',
+      ),
     ).toEqual(['opportunity']);
-    expect(remoteTypesFor(links.filter((link) => link.href === '/dashboard/users'))).toEqual([]);
+  });
+
+  it('Búsqueda DEC-4: usuarios solo se ofrecen al rol que el servidor deja buscarlos, aunque el menú muestre el módulo', () => {
+    const onlyUsers = links.filter((link) => link.href === '/dashboard/users');
+
+    expect(remoteTypesFor(onlyUsers, 'ADMIN')).toEqual(['user']);
+    for (const role of ['SUPPORT', 'HR', 'AUDITOR', '', null, undefined]) {
+      expect(remoteTypesFor(onlyUsers, role)).toEqual([]);
+      expect(remoteTypesFor(links, role)).not.toContain('user');
+      // El techo de rol solo recorta usuarios: los demás tipos siguen el menú, como antes.
+      expect(remoteTypesFor(links, role)).toContain('subscriber');
+    }
+    expect(
+      buildSearchView({ text: '', searchable: false, snapshot: null, links, role: 'HR' }).helpText,
+    ).toBe('Busca suscriptores y oportunidades, o ve directo a un módulo.');
   });
 
   it('Búsqueda CA-44: sanea caracteres de control, recorta y limita a 80', () => {
@@ -504,7 +608,13 @@ describe('search-model: menú, texto y ayuda', () => {
   });
 
   it('el estado vacío agrupa los módulos por área como el menú y la ayuda nombra solo lo que el rol busca', () => {
-    const view = buildSearchView({ text: '', searchable: false, snapshot: null, links });
+    const view = buildSearchView({
+      text: '',
+      searchable: false,
+      snapshot: null,
+      links,
+      role: 'ADMIN',
+    });
 
     expect(view.notice).toBe('help');
     expect(view.sections.map((section) => section.name)).toEqual([
@@ -512,7 +622,9 @@ describe('search-model: menú, texto y ayuda', () => {
       'Ir a, Ventas y atención',
       'Ir a, Administración',
     ]);
-    expect(view.helpText).toBe('Busca suscriptores y oportunidades, o ve directo a un módulo.');
+    expect(view.helpText).toBe(
+      'Busca suscriptores, oportunidades y usuarios, o ve directo a un módulo.',
+    );
   });
 
   it('la ayuda enumera con comas y «y» cuando el rol busca varios tipos', () => {

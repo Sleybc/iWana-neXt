@@ -4,11 +4,11 @@ import { DataSource, type QueryRunner } from 'typeorm';
 import { runInTenantSchema, TenantContext } from '@iwana/db';
 import {
   AccessPermissionKey,
-  UserRole,
   type ExecutionOrderStatus,
   type PortalSearchIdentifierKind,
   type PortalSearchItem,
   type WfmWorkType,
+  PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP,
 } from '@iwana/shared';
 import { AssuranceTicketTitularReadPort } from '../assurance/ports/assurance-ticket-titular-read.port';
 import {
@@ -63,13 +63,7 @@ interface ExecutionOrderRow {
 @Injectable()
 export class ExecutionOrdersPortalSearchProvider implements PortalSearchProvider {
   readonly group = 'execution_order' as const;
-  readonly requiredRoles = [
-    UserRole.ADMIN,
-    UserRole.NOC,
-    UserRole.SUPPORT,
-    UserRole.TECHNICIAN,
-    UserRole.CONTRACTOR,
-  ];
+  readonly requiredRoles = PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP.execution_order;
   readonly requiredPermission = AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ;
   readonly identifierKinds: PortalSearchIdentifierKind[] = ['order_number'];
   readonly searchesText = false;

@@ -23,6 +23,7 @@ import {
   TENANT_SLUG as LIVE_TENANT_SLUG,
   unwrap,
 } from './helpers/cierre-venta-live';
+import { mockEffectivePermissions } from './helpers/effective-permissions';
 import { seedPortalSession } from './helpers/portal-session';
 
 // ── Sesión sintética (modo simulado) ─────────────────────────────────────────
@@ -846,6 +847,202 @@ test.describe('Búsqueda global — API simulada: estados que el servidor real n
     ).toBeVisible();
     expect(world.api.calls).toHaveLength(3);
   });
+});
+
+// ── Grupo «Usuarios» (ADR-119 D5, spec §4.4, B11) ────────────────────────────
+
+const USER_ID = uuid(41);
+const USER_EMAIL = 'marta.sintetica@example.invalid';
+const USER_TERM = 'Marta Operadora';
+
+const userItem = () => ({
+  type: 'user',
+  id: USER_ID,
+  title: 'Marta Operadora Sintética',
+  role: 'ADMIN',
+  status: 'ACTIVE',
+  matchedBy: null,
+});
+
+/** Rutas que solo necesita la pantalla de usuarios; se registran después de `setupMock`, que quedan primero. */
+async function installUsersScreenMocks(page: Page): Promise<void> {
+  await page.route('**/api/v1/**', async (route) => {
+    const { pathname } = new URL(route.request().url());
+    const method = route.request().method();
+    const json = (body: unknown) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+
+    if (method === 'GET' && pathname.endsWith(`/users/${USER_ID}`)) {
+      await json({
+        data: {
+          id: USER_ID,
+          email: USER_EMAIL,
+          role: 'ADMIN',
+          status: 'ACTIVE',
+          firstName: 'Marta',
+          lastName: 'Operadora Sintética',
+          mfaEnabled: false,
+          mfaRequired: false,
+          emailVerified: true,
+          lastLoginAt: null,
+          createdAt: '2026-01-15T10:00:00Z',
+        },
+      });
+      return;
+    }
+    if (
+      method === 'GET' &&
+      pathname.endsWith(`/access-control/users/${USER_ID}/effective-permissions`)
+    ) {
+      await json({
+        data: {
+          userId: USER_ID,
+          role: 'ADMIN',
+          effectivePermissions: [],
+          recoveryPermissions: [],
+          profileSources: [],
+        },
+      });
+      return;
+    }
+    if (method === 'GET' && pathname.endsWith('/users')) {
+      await json({
+        data: {
+          data: [],
+          meta: {
+            nextCursor: null,
+            total: 0,
+            totalIsEstimate: false,
+            page: null,
+            limit: 20,
+            totalPages: null,
+            hasMore: false,
+            mode: 'cursor',
+            capabilities: { randomAccess: false, sortableFields: [] },
+            sort: null,
+          },
+        },
+      });
+      return;
+    }
+    if (method === 'GET' && /\/access-control\/(permissions|profiles)$/u.test(pathname)) {
+      await json({
+        data: pathname.endsWith('/profiles')
+          ? []
+          : { version: 'MOD00_ACCESS_V1', permissions: [], compatibilityMatrix: {} },
+      });
+      return;
+    }
+    await route.fallback();
+  });
+}
+
+test.describe('Búsqueda global — API simulada: grupo Usuarios (B11)', () => {
+  test.setTimeout(90_000);
+
+  test('un administrador busca un usuario interno, lo elige con flechas y Enter y se abre su ficha sin PII en la URL', async ({
+    page,
+  }) => {
+    const world = await setupMock(page);
+    await installUsersScreenMocks(page);
+    world.api.respond = (body) => result(body.q, [group('user', [userItem()])]);
+    const input = await openDashboard(page);
+
+    await input.fill(USER_TERM);
+
+    const usuarios = groupOf(page, /^Usuarios/u);
+    await expect(usuarios).toBeVisible();
+    const option = usuarios.getByRole('option', { name: /Marta Operadora Sintética/u });
+    await expect(option).toHaveCount(1);
+    await expect(option).toContainText('Administrador');
+    await expect(option).toContainText('Activo');
+
+    // La fila no expone correo ni valores crudos del enum, ni en el texto ni en atributos.
+    const exposed = await exposedByList(page);
+    expect(exposed).not.toContain(USER_EMAIL);
+    expect(exposed).not.toContain('@');
+    expect(exposed).not.toMatch(/\bADMIN\b/u);
+    expect(exposed).not.toMatch(/\bACTIVE\b/u);
+
+    // Teclado: con un homónimo de «Ir a» antes o después, se avanza hasta la opción de usuario.
+    await expect(input).toBeFocused();
+    const total = await listbox(page).getByRole('option').count();
+    for (let step = 0; step < total; step += 1) {
+      await input.press('ArrowDown');
+      if ((await option.getAttribute('aria-selected')) === 'true') break;
+    }
+    await expect(option).toHaveAttribute('aria-selected', 'true');
+    await expect(input).toHaveAttribute(
+      'aria-activedescendant',
+      (await option.getAttribute('id')) ?? '',
+    );
+    await expect(input).toBeFocused();
+    await input.press('Enter');
+
+    // Se abre la ficha de ese usuario y `?abrir=` no queda en la URL.
+    const dialog = page.getByRole('dialog', { name: 'Editar usuario' });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByText(USER_EMAIL)).toBeVisible();
+    await expect(page).toHaveURL(/\/dashboard\/users$/u);
+    for (const value of [USER_EMAIL, 'Marta', encodeURIComponent(USER_TERM), 'abrir', USER_ID]) {
+      expect(page.url()).not.toContain(value);
+    }
+    expectNoTermInRequests(world.api.calls, [USER_TERM, encodeURIComponent(USER_TERM), USER_EMAIL]);
+  });
+
+  for (const role of ['SUPPORT', 'HR', 'AUDITOR'] as const) {
+    test(`${role}: ve el módulo Usuarios en «Ir a» pero el grupo «Usuarios» no existe en la búsqueda`, async ({
+      page,
+    }) => {
+      const world = await setupMock(page);
+      await seedPortalSession(page, {
+        token: buildAccessToken(role),
+        tenantSlug: MOCK_TENANT_SLUG,
+      });
+      await page.route('**/api/v1/auth/me', async (route) => {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            data: {
+              sub: 'user-uuid-admin-test',
+              email: 'aabbccdd11223344',
+              role,
+              tenantId: 'tenant-uuid-test',
+              schemaName: 'tenant_test_isp',
+              jti: `jti-busqueda-${role.toLowerCase()}`,
+              type: 'tenant',
+            },
+          }),
+        });
+      });
+      await mockEffectivePermissions(page, {
+        userId: 'user-uuid-admin-test',
+        role,
+        effectivePermissions: ['users.read', 'crm.subscribers.read'],
+      });
+      const input = await openDashboard(page);
+
+      // Precondición: el menú del rol sí incluye Usuarios, y la ayuda no lo ofrece como búsqueda.
+      await input.fill('usu');
+      await expect(
+        groupOf(page, /Administración|^Ir a/u).getByRole('option', { name: /Usuarios/u }),
+      ).toBeVisible();
+
+      // El servidor real omite el grupo a quien no es administrador; la lista tampoco lo pinta.
+      await input.fill('Carlos Pérez');
+      await expect(groupOf(page, /^Suscriptores/u)).toBeVisible();
+      await expect(groupOf(page, /^Usuarios/u)).toHaveCount(0);
+      expect((await exposedByList(page)).toLowerCase()).not.toContain('/dashboard/users?abrir=');
+      expect(world.api.calls.length).toBeGreaterThanOrEqual(1);
+
+      // La ayuda (campo vacío) no nombra «usuarios» como algo que se pueda buscar.
+      await input.fill('');
+      const help = searchRoot(page).locator('p', { hasText: /^Busca / });
+      await expect(help).toContainText('suscriptores');
+      await expect(help).not.toContainText(/usuarios/iu);
+    });
+  }
 });
 
 // ── Modo real ────────────────────────────────────────────────────────────────

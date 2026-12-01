@@ -131,9 +131,11 @@ export function buildSearchView(params: {
   searchable: boolean;
   snapshot: GlobalSearchSnapshot | null;
   links: ReadonlyArray<GlobalSearchNavLink>;
+  /** Rol de la sesión: algunos tipos solo los busca un rol (p. ej. usuarios). */
+  role?: string | null | undefined;
 }): SearchView {
-  const { text, searchable, snapshot, links } = params;
-  const helpText = buildHelpText(remoteTypesFor(links));
+  const { text, searchable, snapshot, links, role } = params;
+  const helpText = buildHelpText(remoteTypesFor(links, role));
 
   if (!searchable) {
     const sections = moduleSections(links);

@@ -7,9 +7,9 @@ import {
   AccessPermissionKey,
   type AcquisitionChannel,
   ExpedienteStatus,
-  UserRole,
   type PortalSearchIdentifierKind,
   type PortalSearchItem,
+  PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP,
 } from '@iwana/shared';
 import { hashDocumentNumber } from '../../../common/crypto/hash-document.util';
 import { resolvePiiHashKey } from '../../../common/crypto/pii-hash-key.util';
@@ -50,13 +50,7 @@ interface OpportunityRow {
 @Injectable()
 export class OpportunitiesPortalSearchProvider implements PortalSearchProvider {
   readonly group = 'opportunity' as const;
-  readonly requiredRoles = [
-    UserRole.ADMIN,
-    UserRole.NOC,
-    UserRole.SALES,
-    UserRole.SUPPORT,
-    UserRole.AUDITOR,
-  ];
+  readonly requiredRoles = PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP.opportunity;
   readonly requiredPermission = AccessPermissionKey.CRM_EXPEDIENTES_READ;
   readonly identifierKinds: PortalSearchIdentifierKind[] = ['document'];
   readonly searchesText = true;

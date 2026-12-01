@@ -554,3 +554,112 @@ test('regresion ownership — /dashboard/users expone tabla editable; la asignac
   await expect(dialog).toBeVisible();
   await expect(dialog.getByLabel('Categoría base')).toBeVisible();
 });
+
+// ---------------------------------------------------------------------------
+// Enlace de la búsqueda global: /dashboard/users?abrir={id} (ADR-119, DEC-4)
+// ---------------------------------------------------------------------------
+const REMOTE_USER_ID = '00000000-0000-4000-8000-000000000077';
+const MISSING_USER_ID = '00000000-0000-4000-8000-000000000099';
+
+/** Usuario que el listado mockeado (dos filas) no trae: equivale a uno de otra página. */
+const REMOTE_USER = {
+  id: REMOTE_USER_ID,
+  email: 'remota@prueba.local',
+  firstName: 'Patricia',
+  lastName: 'Remota',
+  role: 'SUPPORT',
+  status: 'ACTIVE',
+  mfaEnabled: false,
+  mfaRequired: false,
+  emailVerified: true,
+  lastLoginAt: null,
+  createdAt: '2026-02-10T09:00:00Z',
+};
+
+/** Rutas por id, registradas después de las comunes (las últimas tienen prioridad). */
+async function mockOpenLinkLookups(page: import('@playwright/test').Page) {
+  const lookups: string[] = [];
+  await page.route('**/api/v1/users/*', async (route) => {
+    const id = new URL(route.request().url()).pathname.split('/').pop() ?? '';
+    if (route.request().method() !== 'GET' || ![REMOTE_USER_ID, MISSING_USER_ID].includes(id)) {
+      await route.fallback();
+      return;
+    }
+    lookups.push(id);
+    await route.fulfill({
+      status: id === REMOTE_USER_ID ? 200 : 404,
+      contentType: 'application/json',
+      body: JSON.stringify(
+        id === REMOTE_USER_ID
+          ? { data: REMOTE_USER }
+          : { code: 'USER_NOT_FOUND', message: 'Usuario no encontrado' },
+      ),
+    });
+  });
+  await page.route('**/api/v1/access-control/users/*/effective-permissions', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        data: {
+          userId: REMOTE_USER_ID,
+          role: 'SUPPORT',
+          effectivePermissions: [],
+          recoveryPermissions: [],
+          profileSources: [],
+        },
+      }),
+    });
+  });
+  return lookups;
+}
+
+test('abrir — un usuario fuera de la página del listado abre su ficha y el parámetro sale de la URL', async ({
+  page,
+}) => {
+  await setupAuthenticatedAdminMocks(page);
+  const lookups = await mockOpenLinkLookups(page);
+
+  await page.goto(`/dashboard/users?abrir=${REMOTE_USER_ID}`);
+
+  const dialog = page.getByRole('dialog', { name: 'Editar usuario' });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByText('remota@prueba.local')).toBeVisible();
+  // El resumen «Datos de perfil» muestra el nombre del usuario cargado por id.
+  await expect(dialog.getByText('Patricia Remota')).toBeVisible();
+  await expect(page).toHaveURL(/\/dashboard\/users$/);
+  // Se cargó por id: el listado no la trae y la consulta ocurre una sola vez.
+  await expect(page.getByRole('table').getByText('Patricia Remota')).toHaveCount(0);
+  expect(lookups).toEqual([REMOTE_USER_ID]);
+  await expect(page.getByText('No fue posible abrir el usuario')).toHaveCount(0);
+});
+
+test('abrir — un UUID inexistente avisa «No fue posible abrir el usuario» y no abre nada', async ({
+  page,
+}) => {
+  await setupAuthenticatedAdminMocks(page);
+  const lookups = await mockOpenLinkLookups(page);
+
+  await page.goto(`/dashboard/users?abrir=${MISSING_USER_ID}`);
+
+  await expect(page.getByText('No fue posible abrir el usuario')).toBeVisible();
+  await expect(page.getByText('No encontramos ese usuario. Puede que ya no exista.')).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page).toHaveURL(/\/dashboard\/users$/);
+  expect(lookups).toEqual([MISSING_USER_ID]);
+
+  await page.getByRole('button', { name: 'Cerrar aviso' }).click();
+  await expect(page.getByText('No fue posible abrir el usuario')).toHaveCount(0);
+});
+
+test('abrir — un valor que no es UUID avisa sin consultar la API', async ({ page }) => {
+  await setupAuthenticatedAdminMocks(page);
+  const lookups = await mockOpenLinkLookups(page);
+
+  await page.goto('/dashboard/users?abrir=no-es-un-uuid');
+
+  await expect(page.getByText('No fue posible abrir el usuario')).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page).toHaveURL(/\/dashboard\/users$/);
+  expect(lookups).toEqual([]);
+});

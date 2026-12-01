@@ -7,9 +7,9 @@ import {
   AccessPermissionKey,
   PersonType,
   SubscriberStatus,
-  UserRole,
   type PortalSearchIdentifierKind,
   type PortalSearchItem,
+  PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP,
 } from '@iwana/shared';
 import { decryptAes256Gcm, loadPiiAesGcmKeyPair } from '../../../common/crypto/aes-gcm.util';
 import { hashDocumentNumber } from '../../../common/crypto/hash-document.util';
@@ -58,13 +58,7 @@ interface SubscriberRow {
 @Injectable()
 export class SubscribersPortalSearchProvider implements PortalSearchProvider {
   readonly group = 'subscriber' as const;
-  readonly requiredRoles = [
-    UserRole.ADMIN,
-    UserRole.NOC,
-    UserRole.SALES,
-    UserRole.SUPPORT,
-    UserRole.ACCOUNTANT,
-  ];
+  readonly requiredRoles = PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP.subscriber;
   readonly requiredPermission = AccessPermissionKey.CRM_SUBSCRIBERS_READ;
   readonly identifierKinds: PortalSearchIdentifierKind[] = ['document', 'phone', 'email'];
   readonly searchesText = true;

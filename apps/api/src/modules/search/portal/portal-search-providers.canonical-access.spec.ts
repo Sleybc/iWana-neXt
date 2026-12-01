@@ -1,4 +1,4 @@
-import { UserRole } from '@iwana/shared';
+import { PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP, UserRole } from '@iwana/shared';
 import { PERMISSIONS_KEY } from '../../access-control/decorators/permissions.decorator';
 import { AssuranceController } from '../../assurance/assurance.controller';
 import { TicketsPortalSearchProvider } from '../../assurance/tickets-portal-search.provider';
@@ -96,6 +96,11 @@ describe('Proveedores de búsqueda del portal ↔ listado canónico (ADR-119 D5)
       roles.filter((role) => tenantRoles.has(role)).sort(),
     );
     expect(permissions).toEqual([provider.requiredPermission]);
+  });
+
+  it.each(cases)('%s: requiredRoles es el contrato compartido', (_label, provider) => {
+    const shared = PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP as Record<string, readonly UserRole[]>;
+    expect(provider.requiredRoles).toBe(shared[provider.group]);
   });
 
   it('TECHNICIAN y AUDITOR no tienen el grupo de suscriptores', () => {

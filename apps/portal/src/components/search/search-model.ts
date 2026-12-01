@@ -1,3 +1,4 @@
+import { PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP } from '@iwana/shared';
 import type {
   PortalSearchGroup,
   PortalSearchGroupType,
@@ -21,6 +22,7 @@ import {
   PERSON_TYPE_META,
   SUBSCRIBER_STATUS_META,
 } from '@/components/crm/subscribers/subscriber-ui';
+import { PORTAL_USER_ROLE_LABELS, PORTAL_USER_STATUS_LABELS } from '@/lib/user-labels';
 import { getSerializedAssetStatusLabel } from '@/components/inventory/inventory-labels';
 import {
   EXECUTION_ORDER_STATUS_LABELS,
@@ -38,8 +40,8 @@ export const SEARCH_GOTO_ROWS = 3;
 /**
  * Tipos del servidor que el portal sabe abrir por id (spec §4.4 y CA-30). Un tipo que falta aquí no
  * se pinta: ni sus filas, ni su error, ni su «Mejor coincidencia».
- * Factura y usuario esperan un destino por id (DEC-2); equipo y orden abren su ficha con `?abrir=`
- * y `?executionOrderId=` respectivamente. Se ordenan como en §6.1.
+ * Factura espera un destino por id (DEC-2); equipo, orden y usuario abren su ficha con `?abrir=`,
+ * `?executionOrderId=` y `?abrir=` respectivamente (DEC-4). Se ordenan como en §6.1.
  */
 const SEARCHABLE_TYPES = [
   'subscriber',
@@ -48,6 +50,7 @@ const SEARCHABLE_TYPES = [
   'opportunity',
   'execution_order',
   'equipment',
+  'user',
 ] as const satisfies readonly PortalSearchGroupType[];
 type SearchableType = (typeof SEARCHABLE_TYPES)[number];
 
@@ -189,16 +192,39 @@ const NAV_HREF_BY_TYPE: Record<SearchableType, string> = {
   opportunity: '/dashboard/crm/expedientes',
   execution_order: '/dashboard/operations',
   equipment: '/dashboard/inventory',
+  user: '/dashboard/users',
 };
+
+/**
+ * Tipos cuyo techo de rol (`PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP`, el mismo que usan los proveedores)
+ * se aplica en el cliente. El menú muestra «Usuarios» a quien tiene `users.read` (soporte, talento
+ * humano, auditor), pero solo el administrador puede buscarlos: sin el techo la ayuda los nombraría y
+ * la consulta saldría sin nada que buscar.
+ * // atajo: los demás tipos no lo aplican porque cambiaría la ayuda de auditor y técnico (suscriptores)
+ * // y de ventas (órdenes de trabajo); ampliarlo con aprobación de prod-ux.
+ */
+const ROLE_CEILING_TYPES: ReadonlySet<SearchableType> = new Set<SearchableType>(['user']);
+
+function roleCanSearch(type: SearchableType, role: string | null | undefined): boolean {
+  return (
+    !ROLE_CEILING_TYPES.has(type) ||
+    (PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP[type] as readonly string[]).includes(role ?? '')
+  );
+}
 
 /**
  * Tipos que el menú del rol deja buscar. Solo decide si se consulta y qué nombra la ayuda: el
  * permiso real lo aplica el servidor y manda su lista de grupos (spec §2.4). Los contratos viajan con
- * los suscriptores y no se nombran aparte.
+ * los suscriptores y no se nombran aparte. Sin rol conocido no se ofrece un tipo con techo de rol.
  */
-export function remoteTypesFor(links: ReadonlyArray<GlobalSearchNavLink>): SearchableType[] {
+export function remoteTypesFor(
+  links: ReadonlyArray<GlobalSearchNavLink>,
+  role?: string | null,
+): SearchableType[] {
   const hrefs = new Set(links.map((link) => link.href));
-  return SEARCHABLE_TYPES.filter((type) => hrefs.has(NAV_HREF_BY_TYPE[type]));
+  return SEARCHABLE_TYPES.filter(
+    (type) => hrefs.has(NAV_HREF_BY_TYPE[type]) && roleCanSearch(type, role),
+  );
 }
 
 export const GLOBAL_SEARCH_GROUP_LABELS: Record<GlobalSearchGroupKey, string> = {
@@ -222,6 +248,7 @@ const TYPE_LABELS: Record<SearchableType, string> = {
   opportunity: 'Oportunidad',
   execution_order: 'Orden de trabajo',
   equipment: 'Equipo',
+  user: 'Usuario',
 };
 
 function moduleItem(link: GlobalSearchNavLink): GlobalSearchItem {
@@ -410,6 +437,14 @@ function itemView(item: PortalSearchItem): ItemView | null {
         ]),
         status: getSerializedAssetStatusLabel(item.status),
         route: `/dashboard/inventory?abrir=${item.id}`,
+      };
+    case 'user':
+      // Nunca el correo: el contrato ni lo trae. Sin sede: el servidor no la envía (spec §4.4).
+      return {
+        title: item.title?.trim() || 'Usuario sin nombre',
+        detail: PORTAL_USER_ROLE_LABELS[item.role] ?? '',
+        status: PORTAL_USER_STATUS_LABELS[item.status] ?? '',
+        route: `/dashboard/users?abrir=${item.id}`,
       };
     default:
       return null;

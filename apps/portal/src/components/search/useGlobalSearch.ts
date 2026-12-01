@@ -74,13 +74,14 @@ export function useGlobalSearch(
   enabled: boolean,
   links: ReadonlyArray<GlobalSearchNavLink>,
   linksReady = true,
+  role?: string | null,
 ): UseGlobalSearchResult {
   const text = normalizeSearchText(query);
   const searchable = text.length >= SEARCH_MIN_CHARS;
   // Sin un módulo con algo que buscar no se consulta: el menú ya dice que el rol no ve nada ahí.
-  const canSearch = remoteTypesFor(links).length > 0;
-  // Con los permisos en carga el menú aún no muestra módulos: asentar ahora un texto sin consulta
-  // gastaría el Enter diferido. El texto queda sin asentar hasta que `links` sea el definitivo.
+  const canSearch = remoteTypesFor(links, role).length > 0;
+  // Con los permisos o la sesión en carga el menú y el rol aún no son definitivos: asentar ahora un
+  // texto sin consulta gastaría el Enter diferido. El texto queda sin asentar hasta que lo sean.
   const active = enabled && searchable && linksReady;
 
   const [snapshot, setSnapshot] = useState<GlobalSearchSnapshot | null>(null);

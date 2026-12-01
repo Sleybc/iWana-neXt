@@ -80,6 +80,46 @@ export const PORTAL_SEARCH_GROUP_TYPES = [
 ] as const;
 export type PortalSearchGroupType = (typeof PORTAL_SEARCH_GROUP_TYPES)[number];
 
+/**
+ * Roles de tenant que pueden buscar cada grupo (ADR-119 D5): única fuente para los proveedores del
+ * API y para el portal. `ip_assignment` no figura: ningún proveedor lo produce en la fase 1.
+ */
+export const PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP = {
+  subscriber: [UserRole.ADMIN, UserRole.NOC, UserRole.SALES, UserRole.SUPPORT, UserRole.ACCOUNTANT],
+  ticket: [
+    UserRole.ADMIN,
+    UserRole.NOC,
+    UserRole.SUPPORT,
+    UserRole.TECHNICIAN,
+    UserRole.CONTRACTOR,
+    UserRole.AUDITOR,
+  ],
+  contract: [UserRole.ADMIN, UserRole.SALES, UserRole.SUPPORT, UserRole.AUDITOR],
+  invoice: [
+    UserRole.ADMIN,
+    UserRole.ACCOUNTANT,
+    UserRole.SUPPORT,
+    UserRole.SALES,
+    UserRole.AUDITOR,
+  ],
+  opportunity: [UserRole.ADMIN, UserRole.NOC, UserRole.SALES, UserRole.SUPPORT, UserRole.AUDITOR],
+  execution_order: [
+    UserRole.ADMIN,
+    UserRole.NOC,
+    UserRole.SUPPORT,
+    UserRole.TECHNICIAN,
+    UserRole.CONTRACTOR,
+  ],
+  equipment: [
+    UserRole.ADMIN,
+    UserRole.NOC,
+    UserRole.SUPPORT,
+    UserRole.TECHNICIAN,
+    UserRole.AUDITOR,
+  ],
+  user: [UserRole.ADMIN],
+} as const satisfies Partial<Record<PortalSearchGroupType, readonly UserRole[]>>;
+
 export const PORTAL_SEARCH_GROUP_STATUSES = ['ok', 'error', 'timeout'] as const;
 export type PortalSearchGroupStatus = (typeof PORTAL_SEARCH_GROUP_STATUSES)[number];
 

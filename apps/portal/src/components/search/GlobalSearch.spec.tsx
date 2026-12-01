@@ -17,6 +17,7 @@ import {
   searchResult,
   subscriberItem,
   ticketItem,
+  userItem,
 } from './search-test-fixtures';
 
 const pushMock = jest.fn();
@@ -296,6 +297,19 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
         await screen.findByRole('option', { name: 'No pudimos buscar en Tickets. Reintentar' }),
       ).toBeInTheDocument();
       expect(screen.getByRole('option', { name: /Ana Gómez/ })).toBeInTheDocument();
+    });
+
+    it('Búsqueda CA-5: un grupo Usuarios que falla pinta «No pudimos buscar en Usuarios» con «Reintentar» y deja visibles los demás', async () => {
+      respondWith(okGroup('subscriber', [subscriberItem()]), failedGroup('user'));
+      const user = setup();
+      render(<GlobalSearch />);
+      await typeAndSettle(user, 'ana');
+
+      await screen.findByRole('option', { name: /Ana Gómez/ });
+      expect(
+        screen.getByRole('option', { name: 'No pudimos buscar en Usuarios. Reintentar' }),
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/No encontramos resultados/)).not.toBeInTheDocument();
     });
 
     it('Búsqueda CA-24: «Reintentar» pide solo ese grupo y lo reemplaza sin tocar los demás', async () => {
@@ -1038,6 +1052,7 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
         okGroup('opportunity', [opportunityItem()]),
         okGroup('execution_order', [executionOrderItem()]),
         okGroup('equipment', [equipmentItem()]),
+        okGroup('user', [userItem()]),
       );
       const user = setup();
       render(<GlobalSearch />);
@@ -1052,6 +1067,7 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
         `/dashboard/crm/expedientes/${fixtureId(2)}`,
         `/dashboard/operations/execution-orders?executionOrderId=${fixtureId(5)}`,
         `/dashboard/inventory?abrir=${fixtureId(6)}`,
+        `/dashboard/users?abrir=${fixtureId(8)}`,
       ]);
       for (const href of hrefs) {
         expect(href).not.toMatch(/[?&](q|search|term|text)=|@|ana|3000000000|10\.?000\.?001/i);
@@ -1078,6 +1094,7 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
             okGroup('opportunity', [opportunityItem()]),
             okGroup('execution_order', [executionOrderItem()]),
             okGroup('equipment', [equipmentItem()]),
+            okGroup('user', [userItem()]),
           ],
           { exactMatch: exact('subscriber', fixtureId(11), 'phone' as never) },
         ),
@@ -1097,20 +1114,17 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
         'Oportunidades',
         'Órdenes de trabajo',
         'Equipos',
+        'Usuarios',
       ]);
       expect(screen.getAllByRole('option', { name: /^Ana Gómez/ })).toHaveLength(1);
       expect(screen.getByText('Hay 7 más. Afina la búsqueda para verlos.')).toBeInTheDocument();
     });
 
-    it('Búsqueda CA-30: un tipo sin destino por id no aparece, ni su error, ni como mejor coincidencia', async () => {
+    it('Búsqueda CA-30: factura, que no tiene destino por id, no aparece ni como mejor coincidencia', async () => {
       searchMock.mockImplementation(async (query: string) =>
         searchResult(
           query,
-          [
-            okGroup('subscriber', [subscriberItem()]),
-            okGroup('invoice', [invoiceItem()]),
-            failedGroup('user', 'timeout'),
-          ],
+          [okGroup('subscriber', [subscriberItem()]), okGroup('invoice', [invoiceItem()])],
           { exactMatch: { type: 'invoice', id: fixtureId(7), matchedBy: 'invoice_number' } },
         ),
       );
@@ -1119,12 +1133,88 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
       await typeAndSettle(user, 'FAC-0001');
 
       await screen.findByRole('option', { name: /Ana Gómez/ });
-      expect(
-        screen.queryByText(/FAC-0001|Facturas|Usuarios|Laura|No pudimos/),
-      ).not.toBeInTheDocument();
+      expect(screen.queryByText(/FAC-0001|Facturas/)).not.toBeInTheDocument();
       expect(screen.queryByRole('group', { name: 'Mejor coincidencia' })).not.toBeInTheDocument();
       await user.keyboard('{Enter}');
       expect(pushMock).not.toHaveBeenCalled();
+    });
+
+    it('Búsqueda CA-30: el error de factura, que no tiene destino por id, no se pinta', async () => {
+      respondWith(okGroup('subscriber', [subscriberItem()]), failedGroup('invoice', 'timeout'));
+      const user = setup();
+      render(<GlobalSearch />);
+      await typeAndSettle(user, 'FAC-0001');
+
+      await screen.findByRole('option', { name: /Ana Gómez/ });
+      expect(screen.queryByText(/Facturas|No pudimos/)).not.toBeInTheDocument();
+    });
+
+    it('Búsqueda DEC-4: el grupo Usuarios se pinta con rol y estado en español, sin correo ni valores crudos, y abre por id', async () => {
+      respondWith(
+        okGroup('user', [
+          userItem({ title: 'Laura Ríos' }),
+          userItem({
+            id: fixtureId(9),
+            title: null,
+            role: 'TECHNICIAN' as never,
+            status: 'SUSPENDED' as never,
+          }),
+        ]),
+      );
+      const user = setup();
+      render(<GlobalSearch />);
+      await typeAndSettle(user, 'laura');
+
+      expect(await screen.findByRole('group', { name: 'Usuarios' })).toBeVisible();
+      const row = screen.getByRole('option', {
+        name: /Laura Ríos.*Usuario.*Administrador.*Activo/,
+      });
+      const unnamed = screen.getByRole('option', {
+        name: /Usuario sin nombre.*Usuario.*Técnico de campo.*Suspendido/,
+      });
+      expect(row).toHaveAttribute('href', `/dashboard/users?abrir=${fixtureId(8)}`);
+      expect(unnamed).toHaveAttribute('href', `/dashboard/users?abrir=${fixtureId(9)}`);
+      expect(screen.getByRole('listbox').textContent).not.toMatch(
+        /@|ADMIN|TECHNICIAN|SUSPENDED|ACTIVE/,
+      );
+    });
+
+    it('Búsqueda DEC-4: con la sesión sin cargar el texto no se asienta sin consulta y, al llegar el administrador, se busca', async () => {
+      mockAccess(UserRole.ADMIN, [AccessPermissionKey.USERS_READ]);
+      useAuthMock.mockReturnValue({ user: null, isLoading: true });
+      respondWith(okGroup('user', [userItem()]));
+      const user = setup();
+      const { rerender } = render(<GlobalSearch />);
+      await typeAndSettle(user, 'laura');
+
+      expect(searchMock).not.toHaveBeenCalled();
+      expect(screen.queryByText(/No encontramos resultados/)).not.toBeInTheDocument();
+
+      useAuthMock.mockReturnValue({ user: { role: UserRole.ADMIN }, isLoading: false });
+      rerender(<GlobalSearch />);
+      await waitDebounce();
+
+      expect(await screen.findByRole('option', { name: /Laura Ríos/ })).toBeVisible();
+      expect(searchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('Búsqueda DEC-4: la ayuda nombra usuarios solo si el rol puede buscarlos, aunque el menú muestre el módulo', async () => {
+      mockAccess(UserRole.HR, [AccessPermissionKey.USERS_READ]);
+      const user = setup();
+      const { unmount } = render(<GlobalSearch />);
+      await user.click(input());
+
+      expect(screen.getByText('Ve directo a un módulo.')).toBeVisible();
+      expect(screen.getByRole('option', { name: 'Usuarios, Módulo' })).toBeVisible();
+      await user.type(input(), 'laura');
+      await waitDebounce();
+      expect(searchMock).not.toHaveBeenCalled();
+      unmount();
+
+      mockAccess(UserRole.ADMIN, [AccessPermissionKey.USERS_READ]);
+      render(<GlobalSearch />);
+      await user.click(input());
+      expect(screen.getByText('Busca usuarios, o ve directo a un módulo.')).toBeVisible();
     });
 
     it('Búsqueda CA-28: Enter antes de la respuesta pide la búsqueda ya y abre la coincidencia exacta de ese texto', async () => {

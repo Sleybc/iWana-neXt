@@ -4,11 +4,11 @@ import { DataSource } from 'typeorm';
 import { runInTenantSchema, TenantContext } from '@iwana/db';
 import {
   AccessPermissionKey,
-  UserRole,
   type PortalSearchIdentifierKind,
   type PortalSearchItem,
   type TicketStatus,
   type TicketType,
+  PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP,
 } from '@iwana/shared';
 import { CrmSubscriberReadPort } from '../crm/ports/crm-subscriber-read.port';
 import { withoutProtectedTitulars } from '../crm/ports/without-protected-titulars';
@@ -45,14 +45,7 @@ interface TicketRow {
 @Injectable()
 export class TicketsPortalSearchProvider implements PortalSearchProvider {
   readonly group = 'ticket' as const;
-  readonly requiredRoles = [
-    UserRole.ADMIN,
-    UserRole.NOC,
-    UserRole.SUPPORT,
-    UserRole.TECHNICIAN,
-    UserRole.CONTRACTOR,
-    UserRole.AUDITOR,
-  ];
+  readonly requiredRoles = PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP.ticket;
   readonly requiredPermission = AccessPermissionKey.ASSURANCE_TICKETS_READ;
   readonly identifierKinds: PortalSearchIdentifierKind[] = ['ticket_number', 'cun'];
   readonly searchesText = false;

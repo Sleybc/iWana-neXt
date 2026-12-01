@@ -2,6 +2,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { AlertTriangle, Copy, ShieldAlert } from 'lucide-react';
 import {
   Button,
@@ -11,6 +12,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@iwana/ui';
+import { isUuid } from '@/components/assurance/assurance-ticket-links';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { UsersTable } from './UsersTable';
 import { CreateUserModal } from './CreateUserModal';
@@ -50,6 +52,7 @@ const PARTIAL_EDIT_PROFILES_ERROR =
   'El usuario se actualizó, pero no se pudieron asignar los roles de empresa. Reintenta solo la asignación de roles; no hace falta volver a editar el resto de datos.';
 
 const GENERIC_OPERATION_ERROR = 'No fue posible completar la operación. Intenta de nuevo.';
+const OPEN_LINK_NOT_FOUND = 'No encontramos ese usuario. Puede que ya no exista.';
 
 /** Status HTTP cuyos mensajes de API son seguros para mostrar al usuario (FE-16). */
 const USER_FACING_API_STATUSES = new Set([400, 409, 422]);
@@ -92,6 +95,10 @@ export function UsersClient() {
   const [isResetPasswordOpen, setIsResetPasswordOpen] = useState(false);
   const [selectedUser, setSelectedUser] = useState<InternalUser | null>(null);
   const [preparingEditUserId, setPreparingEditUserId] = useState<string | null>(null);
+  const [openLinkError, setOpenLinkError] = useState<string | null>(null);
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
 
   const [actionError, setActionError] = useState<string | null>(null);
   const [catalogError, setCatalogError] = useState<string | null>(null);
@@ -514,6 +521,48 @@ export function UsersClient() {
     setIsEditOpen(true);
   };
 
+  // Enlace de la búsqueda global (ADR-119, DEC-4): `?abrir={id}` abre la edición de ese usuario y se
+  // quita de la URL. El usuario puede no estar en la página del listado, así que se carga por id.
+  const userToOpen = searchParams.get('abrir')?.trim() ?? '';
+  const handledOpenRef = useRef('');
+  // `openEdit` se redefine en cada render; el efecto del enlace solo debe correr por el parámetro.
+  const openEditRef = useRef(openEdit);
+  useEffect(() => {
+    openEditRef.current = openEdit;
+  });
+  useEffect(() => {
+    if (!userToOpen) {
+      handledOpenRef.current = '';
+      return;
+    }
+    if (!isAdmin || handledOpenRef.current === userToOpen) {
+      return;
+    }
+
+    handledOpenRef.current = userToOpen;
+    const rest = new URLSearchParams(searchParams.toString());
+    rest.delete('abrir');
+    const restQuery = rest.toString();
+    router.replace(restQuery ? `${pathname}?${restQuery}` : pathname, { scroll: false });
+    setOpenLinkError(null);
+
+    // El id viene de la URL: solo un UUID llega a la ruta de la API.
+    if (!isUuid(userToOpen)) {
+      setOpenLinkError(OPEN_LINK_NOT_FOUND);
+      return;
+    }
+    usersApi.getById(userToOpen).then(
+      (found) => openEditRef.current(found),
+      (err: unknown) => {
+        setOpenLinkError(
+          err instanceof ApiError && (err.status === 400 || err.status === 404)
+            ? OPEN_LINK_NOT_FOUND
+            : mapError(err),
+        );
+      },
+    );
+  }, [isAdmin, pathname, router, searchParams, userToOpen]);
+
   const openDelete = (userToDelete: InternalUser) => {
     captureActionTrigger();
     setSelectedUser(userToDelete);
@@ -663,6 +712,25 @@ export function UsersClient() {
         <PortalSuccessAlert
           message={exportNotice.message}
           onDismiss={() => setExportNotice(null)}
+        />
+      )}
+
+      {openLinkError && (
+        <PortalAlert
+          variant="warning"
+          title="No fue posible abrir el usuario"
+          description={openLinkError}
+          icon={AlertTriangle}
+          action={
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setOpenLinkError(null)}
+            >
+              Cerrar aviso
+            </Button>
+          }
         />
       )}
 

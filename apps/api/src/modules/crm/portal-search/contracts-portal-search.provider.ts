@@ -4,10 +4,10 @@ import { DataSource } from 'typeorm';
 import { runInTenantSchema, TenantContext } from '@iwana/db';
 import {
   AccessPermissionKey,
-  UserRole,
   type ContractResponse,
   type PortalSearchIdentifierKind,
   type PortalSearchItem,
+  PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP,
 } from '@iwana/shared';
 import { IPrivacyMarksReadPort } from '../../privacy/ports/privacy-marks-read.port';
 import {
@@ -47,7 +47,7 @@ interface ContractRow {
 @Injectable()
 export class ContractsPortalSearchProvider implements PortalSearchProvider {
   readonly group = 'contract' as const;
-  readonly requiredRoles = [UserRole.ADMIN, UserRole.SALES, UserRole.SUPPORT, UserRole.AUDITOR];
+  readonly requiredRoles = PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP.contract;
   readonly requiredPermission = AccessPermissionKey.CRM_EXPEDIENTES_READ;
   readonly identifierKinds: PortalSearchIdentifierKind[] = [];
   readonly searchesText = true;

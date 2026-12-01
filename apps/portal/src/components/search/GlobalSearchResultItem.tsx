@@ -10,6 +10,7 @@ import {
   LifeBuoy,
   Package,
   RotateCw,
+  UserRound,
   Users,
   type LucideIcon,
 } from 'lucide-react';
@@ -29,6 +30,7 @@ const recordIconByType: Record<Exclude<GlobalSearchItem['type'], 'module'>, Luci
   opportunity: FileText,
   execution_order: ClipboardList,
   equipment: Package,
+  user: UserRound,
 };
 
 function resolveIcon(item: GlobalSearchItem) {

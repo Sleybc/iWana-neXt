@@ -13,6 +13,7 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { Search, X } from 'lucide-react';
 import { cn, interactiveFocusClassName } from '@iwana/ui';
 import { usePermissions } from '@/components/access-control/permissions-context';
+import { useAuth } from '@/components/auth/AuthProvider';
 import { useVisibleNavLinks } from '@/components/layout/portal-nav';
 import { GlobalSearchOverlay, optionDomId } from './GlobalSearchOverlay';
 import { useGlobalSearch } from './useGlobalSearch';
@@ -75,7 +76,16 @@ export function GlobalSearch({
   const isOpen = isSheet || popoverOpen;
   const navLinks = withNavAreas(useVisibleNavLinks());
   const { status: permissionsStatus } = usePermissions();
-  const search = useGlobalSearch(query, isOpen, navLinks, permissionsStatus !== 'loading');
+  const { user: sessionUser, isLoading: sessionLoading } = useAuth();
+  const role = sessionUser?.role;
+  // Con la sesión o los permisos en carga el rol y el menú no son los definitivos (ver `useGlobalSearch`).
+  const search = useGlobalSearch(
+    query,
+    isOpen,
+    navLinks,
+    permissionsStatus !== 'loading' && !sessionLoading,
+    role,
+  );
   const routeKey = `${pathname}?${searchParams.toString()}`;
   const previousRouteKey = useRef(routeKey);
   const onNavigateRef = useRef(onNavigate);
@@ -88,6 +98,7 @@ export function GlobalSearch({
     searchable: search.searchable,
     snapshot: search.snapshot,
     links: navLinks,
+    role,
   });
   // Con texto nuevo y sin respuesta las opciones siguen a la vista pero ninguna actúa (spec §6).
   // Lo mismo pasa con los resultados de un texto anterior que el límite de uso conserva.

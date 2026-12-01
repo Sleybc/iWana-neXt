@@ -4,6 +4,7 @@ import { UsersClient } from './UsersClient';
 import { EMPTY_LIST_META } from '@/lib/list-meta';
 
 const listMock = jest.fn();
+const getByIdMock = jest.fn();
 const createMock = jest.fn();
 const updateMock = jest.fn();
 const replaceUserProfilesMock = jest.fn();
@@ -59,6 +60,7 @@ jest.mock('@/lib/api-client', () => {
     ApiError,
     usersApi: {
       list: (...args: unknown[]) => listMock(...args),
+      getById: (...args: unknown[]) => getByIdMock(...args),
       exportAll: (...args: unknown[]) => exportAllMock(...args),
       create: (...args: unknown[]) => createMock(...args),
       update: (...args: unknown[]) => updateMock(...args),
@@ -102,15 +104,18 @@ jest.mock('./CreateUserModal', () => ({
 jest.mock('./EditUserModal', () => ({
   EditUserModal: ({
     isOpen,
+    user,
     onSubmit,
     error,
   }: {
     isOpen: boolean;
+    user: { id: string };
     onSubmit: (dto: { firstName: string }, companyRoleIds: string[]) => Promise<void>;
     error: string | null;
   }) =>
     isOpen ? (
       <div>
+        <p>{`Editando ${user.id}`}</p>
         <button type="button" onClick={() => void onSubmit({ firstName: 'Ada' }, ['profile-2'])}>
           Confirmar edición mock
         </button>
@@ -198,6 +203,7 @@ describe('UsersClient Ola B1', () => {
     mockReplace.mockReset();
     mockPush.mockReset();
     listMock.mockReset().mockResolvedValue(emptyList);
+    getByIdMock.mockReset();
     exportAllMock.mockReset();
     triggerBlobDownloadMock.mockReset();
     createMock.mockReset();
@@ -664,6 +670,68 @@ describe('UsersClient Ola B1', () => {
       await waitFor(() => expect(listProfilesMock).toHaveBeenCalled());
 
       expect(ultimasProps().companyRolesAccess).toBe('loading');
+    });
+  });
+  describe('Enlace ?abrir={id} de la búsqueda global (DEC-4)', () => {
+    const OPENED_ID = '5b0c3f4e-7d1a-4c2b-9e8f-0a1b2c3d4e5f';
+
+    it('abre la edición de ese usuario aunque no esté en la página del listado y quita el parámetro', async () => {
+      mockSearchParams = new URLSearchParams(`abrir=${OPENED_ID}&size=20`);
+      getByIdMock.mockResolvedValue({ ...sampleUser, id: OPENED_ID });
+
+      render(<UsersClient />);
+
+      expect(await screen.findByText(`Editando ${OPENED_ID}`)).toBeInTheDocument();
+      expect(getByIdMock).toHaveBeenCalledTimes(1);
+      expect(getByIdMock).toHaveBeenCalledWith(OPENED_ID);
+      expect(getEffectivePermissionsMock).toHaveBeenCalledWith(OPENED_ID);
+      expect(listMock).not.toHaveBeenCalledWith(expect.objectContaining({ search: OPENED_ID }));
+      expect(mockReplace).toHaveBeenCalledWith('/dashboard/users?size=20');
+      expect(mockSearchParams.has('abrir')).toBe(false);
+    });
+
+    it('con un id inexistente avisa sin abrir nada ni romper el listado', async () => {
+      const { ApiError } = jest.requireMock<{
+        ApiError: new (message: string, status: number) => Error;
+      }>('@/lib/api-client');
+      mockSearchParams = new URLSearchParams(`abrir=${OPENED_ID}`);
+      getByIdMock.mockRejectedValue(new ApiError('Not Found', 404));
+
+      render(<UsersClient />);
+
+      expect(await screen.findByText('No fue posible abrir el usuario')).toBeInTheDocument();
+      expect(screen.getByText('No encontramos ese usuario. Puede que ya no exista.')).toBeVisible();
+      expect(screen.queryByText(/Editando/)).not.toBeInTheDocument();
+      expect(screen.getByRole('heading', { level: 1, name: 'Usuarios internos' })).toBeVisible();
+      expect(mockReplace).toHaveBeenCalledWith('/dashboard/users');
+    });
+
+    it('un id que no es UUID no llega a la API y se trata como inexistente', async () => {
+      mockSearchParams = new URLSearchParams('abrir=../auth/me');
+
+      render(<UsersClient />);
+
+      expect(await screen.findByText('No fue posible abrir el usuario')).toBeInTheDocument();
+      expect(getByIdMock).not.toHaveBeenCalled();
+      expect(screen.queryByText(/Editando/)).not.toBeInTheDocument();
+    });
+
+    it('sin el parámetro no pide ningún usuario por id', async () => {
+      render(<UsersClient />);
+      await waitFor(() => expect(listMock).toHaveBeenCalled());
+
+      expect(getByIdMock).not.toHaveBeenCalled();
+      expect(screen.queryByText('No fue posible abrir el usuario')).not.toBeInTheDocument();
+    });
+
+    it('quien no es administrador no abre nada', async () => {
+      useAuthMock.mockReturnValue({ user: { id: 'op-1', role: UserRole.NOC } });
+      mockSearchParams = new URLSearchParams(`abrir=${OPENED_ID}`);
+
+      render(<UsersClient />);
+
+      expect(await screen.findByText('Permisos insuficientes')).toBeInTheDocument();
+      expect(getByIdMock).not.toHaveBeenCalled();
     });
   });
 });

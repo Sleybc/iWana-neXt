@@ -4,10 +4,10 @@ import { DataSource } from 'typeorm';
 import { runInTenantSchema, TenantContext } from '@iwana/db';
 import {
   AccessPermissionKey,
-  UserRole,
   type PortalSearchIdentifierKind,
   type PortalSearchItem,
   type SerializedAssetStatus,
+  PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP,
 } from '@iwana/shared';
 import { CrmSubscriberReadPort } from '../../crm/ports/crm-subscriber-read.port';
 import { withoutProtectedTitulars } from '../../crm/ports/without-protected-titulars';
@@ -55,13 +55,7 @@ export function macVariants(colonMac: string): string[] {
 @Injectable()
 export class SerializedAssetsPortalSearchProvider implements PortalSearchProvider {
   readonly group = 'equipment' as const;
-  readonly requiredRoles = [
-    UserRole.ADMIN,
-    UserRole.NOC,
-    UserRole.SUPPORT,
-    UserRole.TECHNICIAN,
-    UserRole.AUDITOR,
-  ];
+  readonly requiredRoles = PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP.equipment;
   readonly requiredPermission = AccessPermissionKey.INVENTORY_STOCK_READ;
   readonly identifierKinds: PortalSearchIdentifierKind[] = ['serial', 'mac'];
   readonly searchesText = false;

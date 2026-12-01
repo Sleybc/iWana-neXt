@@ -9,6 +9,7 @@ import {
   UserStatus,
   type PortalSearchIdentifierKind,
   type PortalSearchItem,
+  PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP,
 } from '@iwana/shared';
 import { hashEmail } from '../../common/crypto/hash-email.util';
 import { resolvePiiHashKey } from '../../common/crypto/pii-hash-key.util';
@@ -39,7 +40,7 @@ interface UserRow {
 @Injectable()
 export class UsersPortalSearchProvider implements PortalSearchProvider {
   readonly group = 'user' as const;
-  readonly requiredRoles = [UserRole.ADMIN];
+  readonly requiredRoles = PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP.user;
   readonly requiredPermission = AccessPermissionKey.USERS_READ;
   readonly identifierKinds: PortalSearchIdentifierKind[] = ['email'];
   readonly searchesText = true;
