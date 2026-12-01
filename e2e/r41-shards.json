@@ -92,6 +92,10 @@
       "shard": 1
     },
     {
+      "file": "portal-busqueda-global.spec.ts",
+      "shard": 1
+    },
+    {
       "file": "portal-commercial-alerts-gate.spec.ts",
       "shard": 1
     },
