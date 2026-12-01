@@ -2,7 +2,9 @@
 'use client';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
+import { TooltipProvider } from '@iwana/ui';
 import { PermissionsProvider } from '@/components/access-control/permissions-context';
+import { NavCountersProvider } from '@/components/layout/nav-counters';
 import { Sidebar } from '@/components/layout/Sidebar';
 import { TopHeader } from '@/components/layout/TopHeader';
 import { tenantSelfApi, type TenantSelf } from '@/lib/api-client';
@@ -210,49 +212,53 @@ export default function PortalDashboardLayout({ children }: { children: ReactNod
   return (
     <AuthReadyGate>
       <PermissionsProvider>
-        <div className="flex min-h-screen overflow-x-hidden bg-white dark:bg-dark-surface-2">
-          {/* OVERLAY para mobile — cierra el drawer al hacer click externo.
+        <NavCountersProvider>
+          <TooltipProvider>
+            <div className="flex min-h-screen overflow-x-hidden bg-white dark:bg-dark-surface-2">
+              {/* OVERLAY para mobile — cierra el drawer al hacer click externo.
               Adopta el token `--color-veil` (/45 en claro, /60 en oscuro) y gana
               así el valor de modo oscuro que no tenía. NO consume `ModalLayer`:
               es la excepción de §2bis —su panel es el `Sidebar`, chrome que no
               puede portalarse—, así que sigue siendo un constructo de dos
               escalones con el velo por DEBAJO del panel. Sin desenfoque a
               propósito: es el único velo de la familia que no debe desenfocar. */}
-          {sidebarMobileOpen && (
-            <div
-              className="fixed inset-0 z-(--z-shell-raised) bg-(--color-veil) lg:hidden"
-              onClick={() => setSidebarMobileOpen(false)}
-              aria-hidden="true"
-            />
-          )}
+              {sidebarMobileOpen && (
+                <div
+                  className="fixed inset-0 z-(--z-shell-raised) bg-(--color-veil) lg:hidden"
+                  onClick={() => setSidebarMobileOpen(false)}
+                  aria-hidden="true"
+                />
+              )}
 
-          {/* COMPONENTE SIDEBAR */}
-          <Sidebar
-            desktopCollapsed={sidebarDesktopCollapsed}
-            setDesktopCollapsed={setSidebarDesktopCollapsed}
-            mobileOpen={sidebarMobileOpen}
-            setMobileOpen={setSidebarMobileOpen}
-            profile={tenantProfile}
-            modalDrawerOpen={modalDrawerOpen}
-          />
+              {/* COMPONENTE SIDEBAR */}
+              <Sidebar
+                desktopCollapsed={sidebarDesktopCollapsed}
+                setDesktopCollapsed={setSidebarDesktopCollapsed}
+                mobileOpen={sidebarMobileOpen}
+                setMobileOpen={setSidebarMobileOpen}
+                profile={tenantProfile}
+                modalDrawerOpen={modalDrawerOpen}
+              />
 
-          {/* ÁREA DE CONTENIDO PRINCIPAL */}
-          <div className="relative flex min-h-screen flex-1 flex-col overflow-x-hidden">
-            {/* HEADER */}
-            <TopHeader
-              desktopCollapsed={sidebarDesktopCollapsed}
-              setDesktopCollapsed={setSidebarDesktopCollapsed}
-              mobileOpen={sidebarMobileOpen}
-              setMobileOpen={setSidebarMobileOpen}
-              modalDrawerOpen={modalDrawerOpen}
-            />
+              {/* ÁREA DE CONTENIDO PRINCIPAL */}
+              <div className="relative flex min-h-screen flex-1 flex-col overflow-x-hidden">
+                {/* HEADER */}
+                <TopHeader
+                  desktopCollapsed={sidebarDesktopCollapsed}
+                  setDesktopCollapsed={setSidebarDesktopCollapsed}
+                  mobileOpen={sidebarMobileOpen}
+                  setMobileOpen={setSidebarMobileOpen}
+                  modalDrawerOpen={modalDrawerOpen}
+                />
 
-            {/* CONTENIDO DE LA PÁGINA */}
-            <main className="flex-1 bg-iwana-neutral-50 dark:bg-dark-surface lg:rounded-3xl">
-              <div className="mx-auto max-w-screen-2xl p-4 md:p-6 2xl:p-10">{children}</div>
-            </main>
-          </div>
-        </div>
+                {/* CONTENIDO DE LA PÁGINA */}
+                <main className="flex-1 bg-iwana-neutral-50 dark:bg-dark-surface lg:rounded-3xl">
+                  <div className="mx-auto max-w-screen-2xl p-4 md:p-6 2xl:p-10">{children}</div>
+                </main>
+              </div>
+            </div>
+          </TooltipProvider>
+        </NavCountersProvider>
       </PermissionsProvider>
     </AuthReadyGate>
   );

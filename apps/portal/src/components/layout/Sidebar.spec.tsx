@@ -1,6 +1,7 @@
 import React from 'react';
 import { act, render, screen, within } from '@testing-library/react';
 import { AccessPermissionKey, UserRole } from '@iwana/shared';
+import { TooltipProvider } from '@iwana/ui';
 import { Sidebar } from './Sidebar';
 import { navGroups } from './portal-nav';
 
@@ -118,7 +119,11 @@ function renderSidebar(overrides: Partial<React.ComponentProps<typeof Sidebar>> 
     ...overrides,
   };
 
-  return render(<Sidebar {...props} />);
+  return render(
+    <TooltipProvider>
+      <Sidebar {...props} />
+    </TooltipProvider>,
+  );
 }
 
 describe('Sidebar', () => {
@@ -456,6 +461,34 @@ describe('Sidebar', () => {
       expect(new Set(icons).size).toBe(icons.length);
     });
 
+    it('CA-7: colapsado, el foco por teclado abre el tooltip y Escape lo cierra sin perder el foco', async () => {
+      useAuthMock.mockReturnValue({ user: { role: UserRole.ADMIN } });
+      mockPermissionsReady(ALL_PERMISSIONS);
+      renderSidebar({ desktopCollapsed: true });
+
+      const link = screen.getByRole('link', { name: 'Suscriptores' });
+      act(() => link.focus());
+
+      expect(await screen.findByRole('tooltip')).toHaveTextContent('Suscriptores');
+      expect(link).not.toHaveAttribute('title');
+      expect(link).not.toHaveAccessibleDescription();
+
+      act(() => {
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      });
+
+      expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+      expect(link).toHaveFocus();
+    });
+
+    it('expandido no hay tooltip: el nombre ya está a la vista', () => {
+      renderSidebar();
+
+      act(() => screen.getByRole('link', { name: 'Inicio' }).focus());
+
+      expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+    });
+
     it('CA-5: colapsado hay un separador entre grupos y cada ítem conserva su nombre', () => {
       useAuthMock.mockReturnValue({ user: { role: UserRole.ADMIN } });
       mockPermissionsReady(ALL_PERMISSIONS);
@@ -470,10 +503,7 @@ describe('Sidebar', () => {
       nav
         .querySelectorAll('p')
         .forEach((heading) => expect(heading.className).toMatch(/lg:hidden/));
-      expect(screen.getByRole('link', { name: 'Suscriptores' })).toHaveAttribute(
-        'title',
-        'Suscriptores',
-      );
+      expect(screen.getByRole('link', { name: 'Suscriptores' })).not.toHaveAttribute('title');
     });
   });
 

@@ -997,7 +997,7 @@ describe('DashboardClient', () => {
       'Atención: 2 casos en riesgo de incumplir. Mesa de ayuda',
       'Atención: 5 servicios entran a corte hoy. Suscriptores',
     ]);
-    expect(rows[0]).toHaveAttribute('href', '/dashboard/assurance?slaBreachStatus=AT_RISK');
+    expect(rows[0]).toHaveAttribute('href', '/dashboard/assurance?queue=breached');
 
     await user.click(screen.getByRole('button', { name: 'Ver los 2 restantes' }));
     expect(attentionRows()).toHaveLength(8);

@@ -1,4 +1,9 @@
-import { resolveAttentionQueue, type DashboardAttentionInput } from './dashboard-attention-queue';
+import {
+  attentionCounts,
+  describeAttention,
+  resolveAttentionQueue,
+  type DashboardAttentionInput,
+} from './dashboard-attention-queue';
 import type {
   DashboardDataSourceId,
   DashboardMetricSourceStatus,
@@ -148,5 +153,41 @@ describe('resolveAttentionQueue', () => {
       rows: [],
       failedSources: [],
     });
+  });
+
+  it('CA-8: «superaron su tiempo de atención» abre la cola de vencidos, no la de en riesgo', () => {
+    const queue = resolveAttentionQueue(
+      input({
+        allowedIds: ['cases-breached', 'cases-at-risk'],
+        counts: { 'cases-breached': 3, 'cases-at-risk': 2 },
+      }),
+    );
+
+    expect(Object.fromEntries(queue.rows.map((row) => [row.id, row.href]))).toEqual({
+      'cases-breached': '/dashboard/assurance?queue=breached',
+      'cases-at-risk': '/dashboard/assurance?slaBreachStatus=AT_RISK',
+    });
+  });
+
+  it('CA-1: la cola y el menú salen de la misma función de conteo y de título', () => {
+    const counts = attentionCounts(
+      { assurance: { data: { breachedCount: 3, atRiskCount: 2 } as never } },
+      '2026-11-16',
+    );
+    const queue = resolveAttentionQueue(input({ allowedIds: ['cases-breached'], counts }));
+
+    expect(counts['cases-breached']).toBe(3);
+    expect(queue.rows[0]?.count).toBe(counts['cases-breached']);
+    expect(queue.rows[0]?.title).toBe(describeAttention('cases-breached', 3));
+    expect(describeAttention('cases-breached', 1)).toBe('1 caso superó su tiempo de atención');
+  });
+
+  it('una fuente ausente o sin dato no entrega cifra', () => {
+    expect(attentionCounts({}, '2026-11-16')['cases-breached']).toBeNull();
+    expect(
+      attentionCounts({ cutoff: { data: { day: '2026-11-15', total: 5 } } }, '2026-11-16')[
+        'cutoff-today'
+      ],
+    ).toBeNull();
   });
 });

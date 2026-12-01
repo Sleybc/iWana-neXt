@@ -12,6 +12,13 @@ export interface DashboardSessionCacheKey {
 }
 
 let entry: { key: DashboardSessionCacheKey; value: unknown } | null = null;
+const listeners = new Set<() => void>();
+
+/** Avisa cuando el inicio guarda una lectura nueva (el menú adopta sus cifras sin pedirlas otra vez). */
+export function subscribeDashboardSessionCache(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
 
 function sameKey(left: DashboardSessionCacheKey, right: DashboardSessionCacheKey): boolean {
   return left.userId === right.userId && left.role === right.role && left.slug === right.slug;
@@ -27,6 +34,7 @@ export function writeDashboardSessionCache<T>(key: DashboardSessionCacheKey, val
   // Sin persona identificada no se guarda nada.
   if (!key.userId) return;
   entry = { key, value };
+  listeners.forEach((listener) => listener());
 }
 
 /** Vacía la lectura guardada. Se llama al cerrar sesión. */

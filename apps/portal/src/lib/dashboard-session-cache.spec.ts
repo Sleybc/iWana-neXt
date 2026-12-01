@@ -1,6 +1,7 @@
 import {
   clearDashboardSessionCache,
   readDashboardSessionCache,
+  subscribeDashboardSessionCache,
   writeDashboardSessionCache,
 } from './dashboard-session-cache';
 
@@ -26,5 +27,16 @@ describe('dashboard-session-cache (P2-2)', () => {
     writeDashboardSessionCache(key, { cifra: 1 });
     clearDashboardSessionCache();
     expect(readDashboardSessionCache(key)).toBeNull();
+  });
+
+  it('avisa a quien se suscribe al guardar y deja de avisar al cancelar', () => {
+    const listener = jest.fn();
+    const unsubscribe = subscribeDashboardSessionCache(listener);
+
+    writeDashboardSessionCache(key, { cifra: 1 });
+    unsubscribe();
+    writeDashboardSessionCache(key, { cifra: 2 });
+
+    expect(listener).toHaveBeenCalledTimes(1);
   });
 });

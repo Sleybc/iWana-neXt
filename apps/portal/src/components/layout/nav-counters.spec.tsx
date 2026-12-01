@@ -1,0 +1,318 @@
+import React from 'react';
+import { act, render, screen } from '@testing-library/react';
+import { AccessPermissionKey, UserRole } from '@iwana/shared';
+import { TooltipProvider } from '@iwana/ui';
+import { attentionCounts } from '@/components/dashboard/dashboard-attention-queue';
+import {
+  clearDashboardSessionCache,
+  writeDashboardSessionCache,
+} from '@/lib/dashboard-session-cache';
+import { NavCountersProvider } from './nav-counters';
+import { Sidebar } from './Sidebar';
+
+const usePathnameMock = jest.fn();
+jest.mock('next/navigation', () => ({ usePathname: () => usePathnameMock() }));
+
+const useAuthMock = jest.fn();
+jest.mock('@/components/auth/AuthProvider', () => ({ useAuth: () => useAuthMock() }));
+
+const usePermissionsMock = jest.fn();
+jest.mock('@/components/access-control/permissions-context', () => ({
+  usePermissions: () => usePermissionsMock(),
+}));
+
+jest.mock('@/lib/tenant-resolution', () => ({ resolveTenantSlug: () => ({ slug: 'demo-isp' }) }));
+
+const getAssuranceSummary = jest.fn();
+const getWfmSummary = jest.fn();
+const getCommercialSummary = jest.fn();
+const listProvisioningInbox = jest.fn();
+jest.mock('@/lib/api-client', () => ({
+  assuranceApi: { dashboard: { getSummary: (...args: unknown[]) => getAssuranceSummary(...args) } },
+  wfmApi: { dashboard: { getSummary: (...args: unknown[]) => getWfmSummary(...args) } },
+  commercialApi: { getDashboardSummary: (...args: unknown[]) => getCommercialSummary(...args) },
+  networkApi: { listProvisioningInbox: (...args: unknown[]) => listProvisioningInbox(...args) },
+}));
+
+jest.mock('next/link', () => {
+  return function MockLink({
+    children,
+    href,
+    ...props
+  }: React.PropsWithChildren<{ href: string }>) {
+    return (
+      <a href={href} {...props}>
+        {children}
+      </a>
+    );
+  };
+});
+jest.mock('./TenantSeal', () => ({ TenantSeal: () => null }));
+
+const ALL_PERMISSIONS = Object.values(AccessPermissionKey);
+const SUMMARIES = {
+  assurance: { breachedCount: 3, atRiskCount: 1 },
+  wfm: { overdueCount: 2 },
+  commercial: { offersAtRiskCount: 4 },
+  provisioningTotal: 1,
+};
+
+function signIn(role: UserRole, permissions: AccessPermissionKey[] = ALL_PERMISSIONS) {
+  useAuthMock.mockReturnValue({ user: { id: 'user-1', role } });
+  usePermissionsMock.mockReturnValue({
+    status: 'ready',
+    effectivePermissions: new Set(permissions),
+    hasAnyPermission: (required: readonly AccessPermissionKey[]) =>
+      required.some((permission) => permissions.includes(permission)),
+  });
+}
+
+function renderMenu(desktopCollapsed = false) {
+  return render(
+    <TooltipProvider>
+      <NavCountersProvider>
+        <Sidebar
+          desktopCollapsed={desktopCollapsed}
+          setDesktopCollapsed={jest.fn()}
+          mobileOpen={false}
+          setMobileOpen={jest.fn()}
+          profile={null}
+        />
+      </NavCountersProvider>
+    </TooltipProvider>,
+  );
+}
+
+const requestedSources = () =>
+  Object.entries({
+    assurance: getAssuranceSummary,
+    wfm: getWfmSummary,
+    commercial: getCommercialSummary,
+    provisioning: listProvisioningInbox,
+  })
+    .filter(([, mock]) => mock.mock.calls.length > 0)
+    .map(([source]) => source);
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  clearDashboardSessionCache();
+  usePathnameMock.mockReturnValue('/dashboard/settings');
+  getAssuranceSummary.mockResolvedValue(SUMMARIES.assurance);
+  getWfmSummary.mockResolvedValue(SUMMARIES.wfm);
+  getCommercialSummary.mockResolvedValue(SUMMARIES.commercial);
+  listProvisioningInbox.mockResolvedValue({
+    data: [],
+    meta: { total: SUMMARIES.provisioningTotal },
+  });
+  window.matchMedia = jest.fn().mockReturnValue({
+    matches: false,
+    addEventListener: jest.fn(),
+    removeEventListener: jest.fn(),
+  });
+});
+
+describe('contadores del menú (spec 2026-11-30 §2)', () => {
+  it('CA-1 y CA-5: ADMIN ve las cifras de la cola y el nombre accesible las incluye', async () => {
+    signIn(UserRole.ADMIN);
+
+    renderMenu();
+
+    const link = await screen.findByRole('link', {
+      name: 'Mesa de ayuda, 3 casos superaron su tiempo de atención',
+    });
+    // Misma función que la cola del inicio: el número del menú es el que ella calcula.
+    const expected = attentionCounts(
+      {
+        assurance: { data: SUMMARIES.assurance as never },
+        wfm: { data: SUMMARIES.wfm as never },
+        commercial: { data: SUMMARIES.commercial as never },
+        provisioning: { data: { failed: SUMMARIES.provisioningTotal } },
+      },
+      '',
+    );
+    expect(link).toHaveTextContent(String(expected['cases-breached']));
+    expect(
+      screen.getByRole('link', { name: 'Programación, 2 visitas vencidas sin cerrar' }),
+    ).toHaveTextContent(String(expected['visits-overdue']));
+    expect(
+      screen.getByRole('link', { name: 'Aprovisionamiento, 1 servicio quedó sin aprovisionar' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('link', { name: 'Comercial, 4 ofertas en riesgo' }),
+    ).toBeInTheDocument();
+    expect(screen.getByText('3')).toHaveAttribute('aria-hidden', 'true');
+    expect(requestedSources().sort()).toEqual(['assurance', 'commercial', 'provisioning', 'wfm']);
+    expect(listProvisioningInbox).toHaveBeenCalledWith({ queue: 'FAILED', limit: 1 }, 'demo-isp');
+  });
+
+  it('tope «99+» en el badge sin recortar la cifra del nombre accesible', async () => {
+    signIn(UserRole.ADMIN);
+    getAssuranceSummary.mockResolvedValue({ breachedCount: 120, atRiskCount: 0 });
+
+    renderMenu();
+
+    const link = await screen.findByRole('link', {
+      name: 'Mesa de ayuda, 120 casos superaron su tiempo de atención',
+    });
+    expect(link).toHaveTextContent('99+');
+  });
+
+  it('CA-2: con cero, error o sin respuesta aún no hay badge ni «0»', async () => {
+    signIn(UserRole.ADMIN);
+    getAssuranceSummary.mockResolvedValue({ breachedCount: 0, atRiskCount: 0 });
+    getWfmSummary.mockRejectedValue(new Error('403'));
+    getCommercialSummary.mockReturnValue(new Promise(() => undefined));
+
+    renderMenu();
+
+    expect(
+      await screen.findByRole('link', {
+        name: 'Aprovisionamiento, 1 servicio quedó sin aprovisionar',
+      }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Mesa de ayuda' })).toHaveTextContent(
+      /^Mesa de ayuda$/,
+    );
+    expect(screen.getByRole('link', { name: 'Programación' })).toHaveTextContent(/^Programación$/);
+    expect(screen.getByRole('link', { name: 'Comercial' })).toHaveTextContent(/^Comercial$/);
+    expect(screen.queryByText('0')).not.toBeInTheDocument();
+  });
+
+  it('CA-3: SUPPORT no pide las fuentes de Aprovisionamiento ni Comercial', async () => {
+    signIn(UserRole.SUPPORT);
+
+    renderMenu();
+
+    await screen.findByRole('link', {
+      name: 'Mesa de ayuda, 3 casos superaron su tiempo de atención',
+    });
+    expect(requestedSources().sort()).toEqual(['assurance', 'wfm']);
+    expect(screen.queryByRole('link', { name: /Aprovisionamiento/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Comercial' })).toHaveTextContent(/^Comercial$/);
+  });
+
+  it.each([
+    [UserRole.NOC, ['assurance', 'provisioning', 'wfm']],
+    [UserRole.SALES, ['commercial']],
+  ])('CA-3: %s solo pide las fuentes de sus filas', async (role, sources) => {
+    signIn(role);
+
+    renderMenu();
+    await act(async () => undefined);
+
+    expect(requestedSources().sort()).toEqual(sources);
+  });
+
+  it('CA-3: sin el permiso del ítem no se pide su fuente', async () => {
+    signIn(UserRole.ADMIN, [AccessPermissionKey.ASSURANCE_TICKETS_READ]);
+
+    renderMenu();
+
+    await screen.findByRole('link', {
+      name: 'Mesa de ayuda, 3 casos superaron su tiempo de atención',
+    });
+    expect(requestedSources()).toEqual(['assurance']);
+  });
+
+  it.each([UserRole.TECHNICIAN, UserRole.CONTRACTOR, UserRole.AUDITOR])(
+    'CA-4: %s no ve contadores ni dispara peticiones',
+    async (role) => {
+      signIn(role);
+
+      renderMenu();
+      await act(async () => undefined);
+
+      expect(requestedSources()).toEqual([]);
+      expect(screen.queryByText(/\d/)).not.toBeInTheDocument();
+    },
+  );
+
+  it('con permisos en carga no pide nada', async () => {
+    signIn(UserRole.ADMIN);
+    usePermissionsMock.mockReturnValue({
+      status: 'loading',
+      effectivePermissions: new Set(),
+      hasAnyPermission: () => false,
+    });
+
+    renderMenu();
+    await act(async () => undefined);
+
+    expect(requestedSources()).toEqual([]);
+  });
+
+  it('CA-6: colapsado muestra un punto sin número y conserva la cifra en el nombre', async () => {
+    signIn(UserRole.ADMIN);
+
+    renderMenu(true);
+
+    const link = await screen.findByRole('link', {
+      name: 'Mesa de ayuda, 3 casos superaron su tiempo de atención',
+    });
+    const dot = link.querySelector('span.rounded-full');
+    expect(dot).toHaveAttribute('aria-hidden', 'true');
+    expect(dot?.textContent).toBe('');
+    expect(dot?.className).toMatch(/ring-white/);
+    expect(link.querySelector('[aria-hidden="true"].ml-auto')?.className).toMatch(/lg:hidden/);
+  });
+
+  describe('ciclo de vida', () => {
+    it('en el inicio no pide nada y adopta lo que el inicio ya leyó', async () => {
+      signIn(UserRole.ADMIN);
+      usePathnameMock.mockReturnValue('/dashboard');
+      writeDashboardSessionCache(
+        { userId: 'user-1', role: UserRole.ADMIN, slug: 'demo-isp' },
+        {
+          sources: {
+            assurance: {
+              status: 'success',
+              data: { breachedCount: 7, atRiskCount: 0 },
+              lastSuccessAt: new Date().toISOString(),
+            },
+            wfm: { status: 'error', data: null, lastSuccessAt: null },
+          },
+        },
+      );
+
+      renderMenu();
+
+      expect(
+        await screen.findByRole('link', {
+          name: 'Mesa de ayuda, 7 casos superaron su tiempo de atención',
+        }),
+      ).toBeInTheDocument();
+      expect(requestedSources()).toEqual([]);
+      expect(screen.getByRole('link', { name: 'Programación' })).toHaveTextContent(
+        /^Programación$/,
+      );
+    });
+
+    it('al volver a la pestaña revalida solo si el dato tiene más de 60 s', async () => {
+      signIn(UserRole.SUPPORT);
+      const now = jest.spyOn(Date, 'now');
+      now.mockReturnValue(1_000_000);
+
+      renderMenu();
+      await screen.findByRole('link', { name: /^Mesa de ayuda, 3 casos/ });
+      expect(getAssuranceSummary).toHaveBeenCalledTimes(1);
+
+      now.mockReturnValue(1_030_000);
+      await act(async () => {
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+      expect(getAssuranceSummary).toHaveBeenCalledTimes(1);
+
+      getAssuranceSummary.mockResolvedValue({ breachedCount: 5, atRiskCount: 0 });
+      now.mockReturnValue(1_061_000);
+      await act(async () => {
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+      expect(getAssuranceSummary).toHaveBeenCalledTimes(2);
+      // Mientras revalida conserva el último valor y luego pasa al nuevo.
+      expect(
+        await screen.findByRole('link', { name: /^Mesa de ayuda, 5 casos/ }),
+      ).toBeInTheDocument();
+      now.mockRestore();
+    });
+  });
+});

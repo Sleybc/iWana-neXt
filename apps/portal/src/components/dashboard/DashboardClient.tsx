@@ -103,7 +103,7 @@ import {
   type DashboardRoleComposition,
 } from './dashboard-role-composition';
 import { resolveModuleHealthChip, type ModuleHealthSnapshot } from './dashboard-module-health';
-import { resolveAttentionQueue } from './dashboard-attention-queue';
+import { attentionCounts, resolveAttentionQueue } from './dashboard-attention-queue';
 import {
   DashboardAreaCards,
   casePrioritySegments,
@@ -557,31 +557,6 @@ function buildModuleHealthSnapshot(
     configurationAlertCount: sources['tenant-summary'].data
       ? sources['tenant-summary'].data.alerts.length
       : null,
-  };
-}
-
-/** Cifra de cada fila de la cola de atención; `null` = la fuente no entregó el dato. */
-function attentionCounts(
-  sources: DashboardSourcesState,
-  today: string,
-): Partial<Record<DashboardAttentionId, number | null>> {
-  const wfm = sources.wfm.data;
-  const assurance = sources.assurance.data;
-  const commercial = sources.commercial.data;
-  return {
-    'cases-breached': assurance?.breachedCount ?? null,
-    'cases-at-risk': assurance?.atRiskCount ?? null,
-    'visits-overdue': wfm?.overdueCount ?? null,
-    'requests-overdue': wfm?.pendingInbox?.overdueSlaCount ?? null,
-    'requests-ready': wfm?.pendingInbox?.readyToScheduleCount ?? null,
-    'offers-at-risk': commercial?.offersAtRiskCount ?? null,
-    'plans-without-price': commercial?.missingCurrentPriceCount ?? null,
-    'cutoff-today': sources.cutoff.data?.day === today ? sources.cutoff.data.total : null,
-    'provisioning-failed': sources.provisioning.data?.failed ?? null,
-    'provisioning-unfinished': sources.provisioning.data?.closedUnprovisioned ?? null,
-    'fiscal-incomplete': sources.subscribers.data?.fiscalIncomplete ?? null,
-    'stock-below-minimum': sources.replenishment.data,
-    'configuration-pending': sources['tenant-summary'].data?.alerts.length ?? null,
   };
 }
 

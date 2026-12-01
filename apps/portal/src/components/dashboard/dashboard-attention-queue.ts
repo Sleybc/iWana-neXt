@@ -4,6 +4,11 @@
  *
  * Dirección: docs/specs/2026-11-16-portal-dashboard-pulso-y-atencion-direccion.md §5.2
  */
+import type {
+  AssuranceDashboardSummary,
+  CommercialDashboardSummary,
+  WfmDashboardSummary,
+} from '@/lib/api-client';
 import {
   DASHBOARD_ATTENTION_SOURCES,
   type DashboardAttentionId,
@@ -43,6 +48,8 @@ interface AttentionDefinition {
 
 const READY_TO_SCHEDULE_HREF = '/dashboard/scheduling/pending-visits?status=READY_TO_SCHEDULE';
 const CASES_AT_RISK_HREF = '/dashboard/assurance?slaBreachStatus=AT_RISK';
+/** La cola «Vencidos» de la bandeja cuenta lo mismo que `breachedCount`. */
+const CASES_BREACHED_HREF = '/dashboard/assurance?queue=breached';
 
 /** El orden del arreglo es el orden de la cola: primero En riesgo, luego Atención. */
 const ATTENTION_DEFINITIONS: readonly AttentionDefinition[] = [
@@ -52,7 +59,7 @@ const ATTENTION_DEFINITIONS: readonly AttentionDefinition[] = [
     area: 'Mesa de ayuda',
     one: '1 caso superó su tiempo de atención',
     many: (n) => `${n} casos superaron su tiempo de atención`,
-    href: () => CASES_AT_RISK_HREF,
+    href: () => CASES_BREACHED_HREF,
   },
   {
     id: 'visits-overdue',
@@ -155,6 +162,58 @@ const ATTENTION_DEFINITIONS: readonly AttentionDefinition[] = [
 const formatCount = (value: number) =>
   new Intl.NumberFormat('es-CO', { maximumFractionDigits: 0 }).format(value);
 
+/** Título de una fila con su cifra, singular o plural. El menú lo reutiliza en el nombre accesible. */
+export function describeAttention(id: DashboardAttentionId, count: number): string {
+  const definition = ATTENTION_DEFINITIONS.find((candidate) => candidate.id === id);
+  if (!definition) return '';
+  return count === 1 ? definition.one : definition.many(formatCount(count));
+}
+
+interface CountSource<T> {
+  data: T | null;
+}
+
+/** Fuentes que cada fila lee; todas opcionales, porque el menú solo pide las que su rol autoriza. */
+export interface AttentionCountSources {
+  wfm?: CountSource<WfmDashboardSummary>;
+  assurance?: CountSource<AssuranceDashboardSummary>;
+  commercial?: CountSource<CommercialDashboardSummary>;
+  cutoff?: CountSource<{ day: string; total: number }>;
+  provisioning?: CountSource<{ failed?: number; closedUnprovisioned?: number }>;
+  subscribers?: CountSource<{ fiscalIncomplete: number }>;
+  replenishment?: CountSource<number>;
+  'tenant-summary'?: CountSource<{ alerts: readonly unknown[] }>;
+}
+
+/**
+ * Cifra de cada fila de la cola de atención; `null` = la fuente no entregó el dato.
+ * La cola del inicio y los contadores del menú calculan sus números con esta función.
+ */
+export function attentionCounts(
+  sources: AttentionCountSources,
+  today: string,
+): Partial<Record<DashboardAttentionId, number | null>> {
+  const wfm = sources.wfm?.data;
+  const assurance = sources.assurance?.data;
+  const commercial = sources.commercial?.data;
+  const cutoff = sources.cutoff?.data;
+  return {
+    'cases-breached': assurance?.breachedCount ?? null,
+    'cases-at-risk': assurance?.atRiskCount ?? null,
+    'visits-overdue': wfm?.overdueCount ?? null,
+    'requests-overdue': wfm?.pendingInbox?.overdueSlaCount ?? null,
+    'requests-ready': wfm?.pendingInbox?.readyToScheduleCount ?? null,
+    'offers-at-risk': commercial?.offersAtRiskCount ?? null,
+    'plans-without-price': commercial?.missingCurrentPriceCount ?? null,
+    'cutoff-today': cutoff?.day === today ? cutoff.total : null,
+    'provisioning-failed': sources.provisioning?.data?.failed ?? null,
+    'provisioning-unfinished': sources.provisioning?.data?.closedUnprovisioned ?? null,
+    'fiscal-incomplete': sources.subscribers?.data?.fiscalIncomplete ?? null,
+    'stock-below-minimum': sources.replenishment?.data ?? null,
+    'configuration-pending': sources['tenant-summary']?.data?.alerts.length ?? null,
+  };
+}
+
 export interface DashboardAttentionInput {
   /** Filas que la composición del rol autoriza. */
   allowedIds: readonly DashboardAttentionId[];
@@ -190,7 +249,7 @@ export function resolveAttentionQueue(
       id: definition.id,
       severity: definition.severity,
       area: definition.area,
-      title: count === 1 ? definition.one : definition.many(formatCount(count)),
+      title: describeAttention(definition.id, count),
       href: definition.href(input.todayLocalDate),
       count,
     });

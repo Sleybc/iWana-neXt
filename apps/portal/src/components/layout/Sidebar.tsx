@@ -4,10 +4,11 @@ import React, { Suspense, useEffect, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import Link from 'next/link';
 import { X } from 'lucide-react';
-import { cn, interactiveFocusClassName } from '@iwana/ui';
+import { Badge, cn, interactiveFocusClassName, Tooltip } from '@iwana/ui';
 import { usePermissions } from '@/components/access-control/permissions-context';
 import { trackEvent } from '@/lib/analytics';
 import { TenantSeal } from './TenantSeal';
+import { useNavCounters } from './nav-counters';
 import { navGroups, useNavVisibility } from './portal-nav';
 import type { TenantSelf } from '@/lib/api-client';
 
@@ -53,6 +54,7 @@ interface NavItemsProps {
 const NavItems = ({ desktopCollapsed }: NavItemsProps) => {
   const pathname = usePathname();
   const resolveVisibility = useNavVisibility();
+  const counters = useNavCounters();
 
   return (
     <>
@@ -125,57 +127,79 @@ const NavItems = ({ desktopCollapsed }: NavItemsProps) => {
                   pathname === item.href ||
                   (item.href !== '/dashboard' && pathname.startsWith(`${item.href}/`));
 
-                return (
-                  <li key={item.href}>
-                    <Link
-                      href={item.href}
-                      title={desktopCollapsed ? item.label : undefined}
-                      onClick={() => {
-                        if (item.href === '/dashboard/inventory') {
-                          trackEvent('inventory.tab.view', { tab: 'overview' });
-                        }
-                        if (item.href === '/dashboard/settings') {
-                          trackEvent('inventory.tab.view', { tab: 'settings' });
-                        }
-                        if (item.href.startsWith('/dashboard/inventory?tab=')) {
-                          const tab = item.href.split('tab=')[1]?.split('&')[0] ?? 'overview';
-                          trackEvent('inventory.tab.view', { tab });
-                        }
-                      }}
-                      className={cn(
-                        'group flex min-h-11 items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors duration-150',
-                        interactiveFocusClassName,
-                        isActive
-                          ? 'relative bg-iwana-surface-soft font-semibold text-iwana-primary dark:bg-iwana-primary-800/30 dark:text-iwana-primary-200'
-                          : 'text-gray-600 hover:bg-iwana-surface-soft hover:text-iwana-primary dark:text-gray-400 dark:hover:bg-dark-surface-3 dark:hover:text-white',
-                        desktopCollapsed && 'lg:justify-center lg:px-2',
-                      )}
-                      aria-current={isActive ? 'page' : undefined}
-                    >
-                      {isActive && (
-                        <span
-                          aria-hidden="true"
-                          className="absolute left-0 top-1/2 h-6 w-1 -translate-y-1/2 rounded-r-full bg-iwana-secondary dark:bg-iwana-secondary-400"
-                        />
-                      )}
+                const counter = counters[item.href];
+                const link = (
+                  <Link
+                    href={item.href}
+                    aria-label={counter?.accessibleName}
+                    onClick={() => {
+                      if (item.href === '/dashboard/inventory') {
+                        trackEvent('inventory.tab.view', { tab: 'overview' });
+                      }
+                      if (item.href === '/dashboard/settings') {
+                        trackEvent('inventory.tab.view', { tab: 'settings' });
+                      }
+                      if (item.href.startsWith('/dashboard/inventory?tab=')) {
+                        const tab = item.href.split('tab=')[1]?.split('&')[0] ?? 'overview';
+                        trackEvent('inventory.tab.view', { tab });
+                      }
+                    }}
+                    className={cn(
+                      'group flex min-h-11 items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors duration-150',
+                      interactiveFocusClassName,
+                      isActive
+                        ? 'relative bg-iwana-surface-soft font-semibold text-iwana-primary dark:bg-iwana-primary-800/30 dark:text-iwana-primary-200'
+                        : 'text-gray-600 hover:bg-iwana-surface-soft hover:text-iwana-primary dark:text-gray-400 dark:hover:bg-dark-surface-3 dark:hover:text-white',
+                      desktopCollapsed && 'lg:justify-center lg:px-2',
+                    )}
+                    aria-current={isActive ? 'page' : undefined}
+                  >
+                    {isActive && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute left-0 top-1/2 h-6 w-1 -translate-y-1/2 rounded-r-full bg-iwana-secondary dark:bg-iwana-secondary-400"
+                      />
+                    )}
+                    <span className="relative shrink-0">
                       <item.icon
                         className={cn(
-                          'h-5 w-5 shrink-0',
+                          'h-5 w-5',
                           isActive
                             ? 'text-iwana-secondary-700 dark:text-iwana-secondary-400'
                             : 'text-gray-500 group-hover:text-iwana-primary dark:text-gray-400 dark:group-hover:text-white',
                         )}
                         aria-hidden
                       />
-                      <span
-                        className={cn(
-                          'whitespace-nowrap overflow-hidden transition-all duration-200',
-                          desktopCollapsed ? 'lg:w-0 lg:opacity-0' : 'w-auto opacity-100',
-                        )}
+                      {counter && desktopCollapsed ? (
+                        <span
+                          aria-hidden="true"
+                          className="absolute -right-0.5 -top-0.5 hidden h-2 w-2 rounded-full bg-iwana-primary-500 ring-2 ring-white lg:block dark:bg-iwana-primary-300 dark:ring-dark-surface-2"
+                        />
+                      ) : null}
+                    </span>
+                    <span
+                      className={cn(
+                        'whitespace-nowrap overflow-hidden transition-all duration-200',
+                        desktopCollapsed ? 'lg:w-0 lg:opacity-0' : 'w-auto opacity-100',
+                      )}
+                    >
+                      {item.label}
+                    </span>
+                    {counter ? (
+                      <Badge
+                        variant="primary"
+                        aria-hidden="true"
+                        className={cn('ml-auto tabular-nums', desktopCollapsed && 'lg:hidden')}
                       >
-                        {item.label}
-                      </span>
-                    </Link>
+                        {counter.count > 99 ? '99+' : counter.count}
+                      </Badge>
+                    ) : null}
+                  </Link>
+                );
+
+                return (
+                  <li key={item.href}>
+                    {desktopCollapsed ? <Tooltip label={item.label}>{link}</Tooltip> : link}
                   </li>
                 );
               })}

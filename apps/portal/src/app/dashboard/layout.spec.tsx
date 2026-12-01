@@ -52,6 +52,20 @@ jest.mock('@/components/layout/Sidebar', () => ({
   },
 }));
 
+// Los contadores del menú tienen su propia spec; aquí el layout solo los monta.
+jest.mock('@/components/layout/nav-counters', () => ({
+  NavCountersProvider: ({ children }: { children: React.ReactNode }) => (
+    <div data-testid="nav-counters-provider">{children}</div>
+  ),
+}));
+
+jest.mock('@iwana/ui', () => ({
+  ...jest.requireActual('@iwana/ui'),
+  TooltipProvider: ({ children }: { children: React.ReactNode }) => (
+    <div data-testid="tooltip-provider">{children}</div>
+  ),
+}));
+
 jest.mock('@/components/layout/TopHeader', () => ({
   TopHeader: (props: { modalDrawerOpen?: boolean }) => {
     latestTopHeaderProps = props;
@@ -68,6 +82,16 @@ describe('PortalDashboardLayout', () => {
     latestSidebarProps = {};
     latestTopHeaderProps = {};
     document.title = 'Inicial';
+  });
+
+  it('monta el menú dentro de NavCountersProvider y TooltipProvider', async () => {
+    getMeMock.mockResolvedValue({ name: 'iWana', slug: 'demo' });
+
+    render(<PortalDashboardLayout>contenido</PortalDashboardLayout>);
+
+    const sidebar = await screen.findByTestId('sidebar');
+    expect(screen.getByTestId('nav-counters-provider')).toContainElement(sidebar);
+    expect(screen.getByTestId('tooltip-provider')).toContainElement(sidebar);
   });
 
   it('mientras se valida la sesión renderiza el fallback y NO monta chrome ni hijos', () => {
