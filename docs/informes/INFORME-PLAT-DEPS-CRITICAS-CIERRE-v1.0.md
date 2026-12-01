@@ -338,6 +338,6 @@ Las respuestas 400 conservan `{ code, message, details: { formErrors, fieldError
 | `@iwana/portal` | `jest --maxWorkers=2` | 472          | 5591           | 1        | 472 / 5591                     |
 | `@iwana/web`    | `jest --maxWorkers=2` | 46           | 408            | 0        | 46 / 408                       |
 
-- Los 6 rojos de api son previos y deterministas: `expedientes.controller.fase2.http.spec.ts`, «GET archivo de soporte» responde 404 donde espera 200. No tocan zod; quedan fuera de esta rama.
+- Los 6 rojos de api eran previos y ajenos a zod: `expedientes.controller.fase2.http.spec.ts`, «GET archivo de soporte» respondía 404 donde espera 200. Causa: `response.download()` de Express ignora por defecto rutas con un directorio que empieza por punto, y este checkout vive en `.claude/worktrees/`; en producción pasaría igual si `EXPEDIENTE_DOCUMENTS_DIR` o el `cwd` cuelgan de uno. Se corrige con `{ dotfiles: 'allow' }` (la ruta la arma el servicio, no el cliente) y el fixture de la spec pasa a un directorio con punto para que el CI lo detecte (sin el arreglo vuelven los 6 rojos). Tras el arreglo, `@iwana/api`: 680 / 680 suites, 9394 tests, 11 omitidos, 0 rojos.
 - `typecheck` de shared, api, portal y web sin errores; `lint` sin errores (solo avisos previos). Specs `swagger|openapi|uisp-parser|zod-*-pipe` de api: 27 suites / 146 tests.
 - `pnpm audit --prod`: 2 moderados (minimatch y glob, §13.2). `pnpm install --frozen-lockfile --lockfile-only` termina bien; el lockfile no contiene zod 3.

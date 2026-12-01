@@ -1,5 +1,8 @@
 import { ForbiddenException, INestApplication, UnauthorizedException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getDataSourceToken } from '@nestjs/typeorm';
 import request from 'supertest';
@@ -100,6 +103,12 @@ jest.mock('../../auth/guards/roles.guard', () => ({
 
 describe('ExpedientesController Fase2', () => {
   let app: INestApplication;
+  // El soporte vive bajo un directorio con punto: la descarga no debe depender de que la
+  // ruta de almacenamiento (p. ej. `.claude/worktrees/`, `~/.local/`) no tenga uno.
+  const supportFixtureRoot = mkdtempSync(join(tmpdir(), 'iwana-expediente-'));
+  const supportFixturePath = join(supportFixtureRoot, '.almacen', 'fixture.txt');
+  mkdirSync(join(supportFixtureRoot, '.almacen'));
+  writeFileSync(supportFixturePath, 'soporte de prueba');
   const permsMock = { getEffectivePermissionsForUser: jest.fn() };
   const expedienteServiceMock = {
     findAll: jest.fn().mockResolvedValue({ data: [], meta: {} }),
@@ -111,7 +120,7 @@ describe('ExpedientesController Fase2', () => {
     getTimelinePage: jest.fn().mockResolvedValue({ data: [], meta: { totalItems: 0 } }),
     getDocumentSupports: jest.fn().mockResolvedValue([]),
     getDocumentSupportFile: jest.fn().mockResolvedValue({
-      filePath: __filename,
+      filePath: supportFixturePath,
       fileName: 'fixture.txt',
       mimeType: 'text/plain',
     }),
@@ -178,6 +187,7 @@ describe('ExpedientesController Fase2', () => {
   });
   afterAll(async () => {
     await app.close();
+    rmSync(supportFixtureRoot, { recursive: true, force: true });
   });
   beforeEach(() => {
     jest.restoreAllMocks();
