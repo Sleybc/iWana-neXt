@@ -7,8 +7,12 @@ import { ConvertExpedienteToContractDialog } from './ConvertExpedienteToContract
 import { CreateContractDialog } from './CreateContractDialog';
 
 let mockCanReadDocument = true;
+// Identidad estable entre renders; `hasPermission` lee el valor de cada prueba.
 jest.mock('@/components/access-control/permissions-context', () => ({
-  usePermissions: () => ({ hasPermission: () => mockCanReadDocument }),
+  usePermissions: (() => {
+    let ctx: { hasPermission: () => boolean } | undefined;
+    return () => (ctx ??= { hasPermission: () => mockCanReadDocument });
+  })(),
 }));
 
 jest.mock('./use-billing-cycles', () => ({

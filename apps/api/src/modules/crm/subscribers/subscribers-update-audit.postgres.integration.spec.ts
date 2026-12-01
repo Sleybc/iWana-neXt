@@ -6,6 +6,7 @@ import { DataSource } from 'typeorm';
 import request from 'supertest';
 import { AuditLog, dataSourceOptions, runInTenantSchema, TenantContext } from '@iwana/db';
 import {
+  AccessPermissionKey,
   CustomerSegment,
   DocumentType,
   PersonType,
@@ -136,7 +137,12 @@ describeWithDb('B2 — PATCH subscriber audit PII en PostgreSQL real', () => {
         },
         {
           provide: EffectivePermissionsService,
-          useValue: { getEffectivePermissionsForUser: jest.fn().mockResolvedValue([]) },
+          // La suite escribe documentos del titular: el actor necesita el permiso (S-13).
+          useValue: {
+            getEffectivePermissionsForUser: jest
+              .fn()
+              .mockResolvedValue([AccessPermissionKey.CRM_SUBSCRIBERS_DOCUMENT_READ]),
+          },
         },
         {
           provide: IPrivacyMarksReadPort,

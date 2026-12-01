@@ -17,6 +17,7 @@ import {
 import { STORAGE_PORT } from '@iwana/storage';
 import {
   AuditAction,
+  AccessPermissionKey,
   CustomerSegment,
   DocumentTypeParty,
   NetworkType,
@@ -320,7 +321,12 @@ describeWithDb('Contratos: IVA por punto de servicio con PostgreSQL real', () =>
         { provide: IPrivacyAuthorizationReadPort, useValue: privacyAuthorizationReadPort },
         {
           provide: EffectivePermissionsService,
-          useValue: { getEffectivePermissionsForUser: jest.fn().mockResolvedValue([]) },
+          // La suite escribe documentos del titular: el actor necesita el permiso (S-13).
+          useValue: {
+            getEffectivePermissionsForUser: jest
+              .fn()
+              .mockResolvedValue([AccessPermissionKey.CRM_SUBSCRIBERS_DOCUMENT_READ]),
+          },
         },
         {
           provide: IPrivacyMarksReadPort,
