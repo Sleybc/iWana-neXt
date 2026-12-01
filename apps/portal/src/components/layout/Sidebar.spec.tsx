@@ -1,6 +1,7 @@
 import React from 'react';
 import { act, render, screen, within } from '@testing-library/react';
 import { AccessPermissionKey, UserRole } from '@iwana/shared';
+import userEvent from '@testing-library/user-event';
 import { TooltipProvider } from '@iwana/ui';
 import { Sidebar } from './Sidebar';
 import { navGroups } from './portal-nav';
@@ -9,6 +10,12 @@ const usePathnameMock = jest.fn();
 
 jest.mock('next/navigation', () => ({
   usePathname: () => usePathnameMock(),
+}));
+
+const useNavCountersMock = jest.fn();
+
+jest.mock('./nav-counters', () => ({
+  useNavCounters: () => useNavCountersMock(),
 }));
 
 const useAuthMock = jest.fn();
@@ -126,8 +133,21 @@ function renderSidebar(overrides: Partial<React.ComponentProps<typeof Sidebar>> 
   );
 }
 
+const GROUPS_KEY = 'iwana-portal-sidebar-groups';
+const groupIds = navGroups.flatMap((navGroup) => (navGroup.id ? [navGroup.id] : []));
+const seedGroups = (open: boolean) =>
+  localStorage.setItem(
+    GROUPS_KEY,
+    JSON.stringify(Object.fromEntries(groupIds.map((id) => [id, open]))),
+  );
+
 describe('Sidebar', () => {
   beforeEach(() => {
+    // Spec §5: los grupos nacen recogidos salvo el actual; estas specs verifican ítems de todos
+    // los grupos, así que parten con la preferencia «todo abierto».
+    localStorage.clear();
+    seedGroups(true);
+    useNavCountersMock.mockReturnValue({});
     usePathnameMock.mockReturnValue('/dashboard');
     useAuthMock.mockReturnValue({
       user: { role: UserRole.SUPPORT },
@@ -377,9 +397,10 @@ describe('Sidebar', () => {
 
   describe('reagrupación por área de trabajo (spec 2026-11-30)', () => {
     const ALL_PERMISSIONS = Object.values(AccessPermissionKey);
+    // Spec §5: el encabezado del grupo es un button con aria-expanded (antes un <p>).
     const headings = () =>
       Array.from(
-        screen.getByRole('navigation', { name: 'Menú principal' }).querySelectorAll('p'),
+        screen.getByRole('navigation', { name: 'Menú principal' }).querySelectorAll('button'),
       ).map((heading) => heading.textContent);
 
     it('CA-1: ADMIN ve Inicio y los cinco grupos en orden, con los href de siempre', () => {
@@ -501,9 +522,235 @@ describe('Sidebar', () => {
       expect(groups.filter((group) => /lg:border-t/.test(group.className))).toHaveLength(5);
       expect(groups[0]?.className).not.toMatch(/lg:border-t/);
       nav
-        .querySelectorAll('p')
+        .querySelectorAll('button')
         .forEach((heading) => expect(heading.className).toMatch(/lg:hidden/));
       expect(screen.getByRole('link', { name: 'Suscriptores' })).not.toHaveAttribute('title');
+    });
+  });
+
+  describe('grupos plegables y aside sin borde (spec 2026-11-30 §5)', () => {
+    const ADMIN_PERMISSIONS = Object.values(AccessPermissionKey);
+    const header = (name: string) => screen.getByRole('button', { name });
+
+    beforeEach(() => {
+      localStorage.clear();
+      useAuthMock.mockReturnValue({ user: { role: UserRole.ADMIN } });
+      mockPermissionsReady(ADMIN_PERMISSIONS);
+    });
+
+    it('CA-9: sin preferencia solo está abierto el grupo de la ruta actual', () => {
+      usePathnameMock.mockReturnValue('/dashboard/network/routers');
+
+      renderSidebar();
+
+      expect(header('Red')).toHaveAttribute('aria-expanded', 'true');
+      for (const name of ['Ventas y atención', 'Campo', 'Facturación', 'Administración']) {
+        expect(header(name)).toHaveAttribute('aria-expanded', 'false');
+      }
+      expect(screen.getByRole('link', { name: 'Routers' })).toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: 'Mesa de ayuda' })).not.toBeInTheDocument();
+      expect(header('Red')).toHaveAttribute('aria-controls', 'sidebar-group-red');
+      expect(document.getElementById('sidebar-group-red')).not.toHaveAttribute('hidden');
+      for (const id of ['ventas-atencion', 'campo', 'facturacion', 'administracion']) {
+        expect(document.getElementById(`sidebar-group-${id}`)).toHaveAttribute('hidden');
+      }
+    });
+
+    it('en Inicio todos los grupos están recogidos e Inicio sigue visible', () => {
+      renderSidebar();
+
+      expect(screen.getAllByRole('button', { expanded: false })).toHaveLength(5);
+      expect(screen.queryAllByRole('button', { expanded: true })).toHaveLength(0);
+      expect(screen.getByRole('link', { name: 'Inicio' })).toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: 'Routers' })).not.toBeInTheDocument();
+    });
+
+    it('CA-10: clic, Enter y Espacio abren sin cerrar los demás y se recuerdan al recargar', async () => {
+      const user = userEvent.setup();
+      usePathnameMock.mockReturnValue('/dashboard/network/routers');
+      const { unmount } = renderSidebar();
+
+      await user.click(header('Campo'));
+      header('Ventas y atención').focus();
+      await user.keyboard('{Enter}');
+      header('Facturación').focus();
+      await user.keyboard(' ');
+
+      for (const name of ['Red', 'Campo', 'Ventas y atención', 'Facturación']) {
+        expect(header(name)).toHaveAttribute('aria-expanded', 'true');
+      }
+      expect(header('Administración')).toHaveAttribute('aria-expanded', 'false');
+
+      unmount();
+      renderSidebar();
+
+      expect(header('Campo')).toHaveAttribute('aria-expanded', 'true');
+      expect(header('Facturación')).toHaveAttribute('aria-expanded', 'true');
+      expect(header('Administración')).toHaveAttribute('aria-expanded', 'false');
+      expect(screen.getByRole('link', { name: 'Inventario' })).toBeInTheDocument();
+    });
+
+    it('un grupo abierto se puede recoger, incluido el actual, y se reabre en la siguiente carga', async () => {
+      const user = userEvent.setup();
+      usePathnameMock.mockReturnValue('/dashboard/network/routers');
+      const { unmount } = renderSidebar();
+
+      await user.click(header('Red'));
+
+      expect(header('Red')).toHaveAttribute('aria-expanded', 'false');
+      expect(screen.queryByRole('link', { name: 'Routers' })).not.toBeInTheDocument();
+
+      unmount();
+      renderSidebar();
+
+      expect(header('Red')).toHaveAttribute('aria-expanded', 'true');
+      expect(screen.getByRole('link', { name: 'Routers' })).toBeInTheDocument();
+    });
+
+    it('CA-11: navegar a un ítem de un grupo recogido por el usuario lo abre', () => {
+      localStorage.setItem(GROUPS_KEY, JSON.stringify({ campo: false }));
+      usePathnameMock.mockReturnValue('/dashboard');
+      const { rerender } = renderSidebar();
+      expect(header('Campo')).toHaveAttribute('aria-expanded', 'false');
+
+      usePathnameMock.mockReturnValue('/dashboard/operations');
+      rerender(
+        <TooltipProvider>
+          <Sidebar
+            desktopCollapsed={false}
+            setDesktopCollapsed={jest.fn()}
+            mobileOpen={false}
+            setMobileOpen={jest.fn()}
+          />
+        </TooltipProvider>,
+      );
+
+      expect(header('Campo')).toHaveAttribute('aria-expanded', 'true');
+      expect(screen.getByRole('link', { name: 'Operaciones' })).toHaveAttribute(
+        'aria-current',
+        'page',
+      );
+    });
+
+    it('CA-11: al cargar directo en un grupo guardado como recogido, el ítem activo es visible', () => {
+      localStorage.setItem(GROUPS_KEY, JSON.stringify({ campo: false }));
+      usePathnameMock.mockReturnValue('/dashboard/operations');
+
+      renderSidebar();
+
+      expect(screen.getByRole('link', { name: 'Operaciones' })).toBeInTheDocument();
+    });
+
+    it('CA-12: un grupo recogido con contador muestra el punto y su nombre lo dice', () => {
+      localStorage.setItem(GROUPS_KEY, JSON.stringify({ 'ventas-atencion': false }));
+      useNavCountersMock.mockReturnValue({
+        '/dashboard/assurance': {
+          count: 3,
+          accessibleName: 'Mesa de ayuda, 3 casos superaron su tiempo de atención',
+        },
+      });
+
+      renderSidebar();
+
+      const grouped = header('Ventas y atención, con pendientes');
+      const dot = grouped.querySelector('span.rounded-full');
+      expect(dot).toHaveAttribute('aria-hidden', 'true');
+      expect(dot?.textContent).toBe('');
+      // Recogidos sin pendientes conservan su nombre simple.
+      expect(header('Campo')).not.toHaveAccessibleName(/con pendientes/);
+    });
+
+    it('CA-12: con el grupo abierto el contador vive en su ítem y no hay punto en el encabezado', () => {
+      localStorage.setItem(GROUPS_KEY, JSON.stringify({ 'ventas-atencion': true }));
+      useNavCountersMock.mockReturnValue({
+        '/dashboard/assurance': { count: 3, accessibleName: 'Mesa de ayuda, 3 casos' },
+      });
+
+      renderSidebar();
+
+      expect(header('Ventas y atención')).toBeInTheDocument();
+      expect(header('Ventas y atención').querySelector('span.rounded-full')).toBeNull();
+      expect(screen.getByRole('link', { name: 'Mesa de ayuda, 3 casos' })).toBeInTheDocument();
+    });
+
+    it('CA-13: colapsado en escritorio se ven todos los iconos aunque el grupo esté recogido', () => {
+      seedGroups(false);
+
+      renderSidebar({ desktopCollapsed: true });
+
+      const nav = screen.getByRole('navigation', { name: 'Menú principal' });
+      expect(within(nav).getAllByRole('link')).toHaveLength(17);
+      nav.querySelectorAll('ul').forEach((list) => expect(list).not.toHaveAttribute('hidden'));
+      // jsdom no evalúa Tailwind: la visibilidad en escritorio se afirma por la clase.
+      const lists = nav.querySelectorAll('ul[id^="sidebar-group-"]');
+      expect(lists).toHaveLength(5);
+      lists.forEach((list) => expect(list.className).toMatch(/(^|\s)lg:flex(\s|$)/));
+      nav
+        .querySelectorAll('button')
+        .forEach((button) => expect(button.className).toMatch(/lg:hidden/));
+    });
+
+    it('CA-13: en el drawer móvil con el colapso de escritorio guardado, el grupo recogido sigue oculto', () => {
+      mockMatchMedia(true);
+      seedGroups(false);
+
+      renderSidebar({ desktopCollapsed: true, mobileOpen: true });
+
+      const nav = screen.getByRole('navigation', { name: 'Menú principal' });
+      nav.querySelectorAll('ul[id^="sidebar-group-"]').forEach((list) => {
+        // `hidden` sin prefijo aplica en móvil; `lg:flex` solo lo revierte desde escritorio.
+        expect(list.className).toMatch(/(^|\s)hidden(\s|$)/);
+        expect(list.className).toMatch(/(^|\s)lg:flex(\s|$)/);
+      });
+      // Los encabezados siguen visibles en móvil: `lg:hidden` solo los quita en escritorio.
+      nav.querySelectorAll('button').forEach((button) => {
+        expect(button.className).not.toMatch(/(^|\s)hidden(\s|$)/);
+        expect(button).toHaveAttribute('aria-expanded', 'false');
+      });
+    });
+
+    it('un contador de un ítem oculto por permisos no enciende el punto del grupo', () => {
+      localStorage.setItem(GROUPS_KEY, JSON.stringify({ 'ventas-atencion': false }));
+      mockPermissionsReady(
+        ADMIN_PERMISSIONS.filter((key) => key !== AccessPermissionKey.ASSURANCE_TICKETS_READ),
+      );
+      useNavCountersMock.mockReturnValue({
+        '/dashboard/assurance': { count: 3, accessibleName: 'Mesa de ayuda, 3 casos' },
+      });
+
+      renderSidebar();
+
+      expect(header('Ventas y atención')).toBeInTheDocument();
+      expect(header('Ventas y atención').querySelector('span.rounded-full')).toBeNull();
+    });
+
+    it('CA-14: el borde derecho del aside es transparente en claro y oscuro', () => {
+      renderSidebar();
+
+      const aside = screen.getByRole('complementary');
+      expect(aside.className).toMatch(/(^|\s)border-r(\s|$)/);
+      expect(aside.className).toMatch(/(^|\s)border-transparent(\s|$)/);
+      expect(aside.className).not.toMatch(/border-gray-200|dark:border-dark-border-2/);
+    });
+
+    it('el chevron gira solo con motion-safe y no hay animación de altura', () => {
+      renderSidebar();
+
+      const chevron = header('Campo').querySelector('svg');
+      expect(chevron?.getAttribute('class')).toMatch(/motion-safe:transition-transform/);
+      document
+        .querySelectorAll('ul[id^="sidebar-group-"]')
+        .forEach((list) => expect(list.className).not.toMatch(/transition/));
+    });
+
+    it('con la preferencia guardada corrupta usa el estado inicial sin fallar', () => {
+      localStorage.setItem(GROUPS_KEY, '{no es json');
+      usePathnameMock.mockReturnValue('/dashboard/network/routers');
+
+      renderSidebar();
+
+      expect(header('Red')).toHaveAttribute('aria-expanded', 'true');
+      expect(header('Campo')).toHaveAttribute('aria-expanded', 'false');
     });
   });
 

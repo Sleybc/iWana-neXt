@@ -37,6 +37,8 @@ export interface NavItem {
 }
 
 export interface NavGroup {
+  /** Identificador estable del grupo (preferencia de plegado); Inicio no lo lleva. */
+  id?: string;
   /** Sin encabezado = Inicio, que va solo arriba del menú. */
   group?: string;
   items: NavItem[];
@@ -57,6 +59,7 @@ export type ItemVisibility = 'visible' | 'hidden' | 'skeleton';
 export const navGroups: NavGroup[] = [
   { items: [{ href: '/dashboard', label: 'Inicio', icon: LayoutDashboard }] },
   {
+    id: 'ventas-atencion',
     group: 'Ventas y atención',
     items: [
       {
@@ -80,6 +83,7 @@ export const navGroups: NavGroup[] = [
     ],
   },
   {
+    id: 'campo',
     group: 'Campo',
     items: [
       {
@@ -116,6 +120,7 @@ export const navGroups: NavGroup[] = [
     ],
   },
   {
+    id: 'red',
     group: 'Red',
     items: [
       {
@@ -149,6 +154,7 @@ export const navGroups: NavGroup[] = [
     ],
   },
   {
+    id: 'facturacion',
     group: 'Facturación',
     items: [
       {
@@ -166,6 +172,7 @@ export const navGroups: NavGroup[] = [
     ],
   },
   {
+    id: 'administracion',
     group: 'Administración',
     items: [
       {

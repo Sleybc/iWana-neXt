@@ -3,7 +3,7 @@
 import React, { Suspense, useEffect, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import Link from 'next/link';
-import { X } from 'lucide-react';
+import { ChevronDown, X } from 'lucide-react';
 import { Badge, cn, interactiveFocusClassName, Tooltip } from '@iwana/ui';
 import { usePermissions } from '@/components/access-control/permissions-context';
 import { trackEvent } from '@/lib/analytics';
@@ -28,6 +28,7 @@ interface SidebarProps {
 }
 
 const DESKTOP_STORAGE_KEY = 'iwana-portal-sidebar-collapsed';
+const GROUPS_STORAGE_KEY = 'iwana-portal-sidebar-groups';
 const MOBILE_DRAWER_QUERY = '(max-width: 1023px)';
 
 const NAV_LOADING_ANNOUNCEMENT = 'Cargando navegación';
@@ -41,6 +42,33 @@ function resolveTenantDisplayName(profile?: TenantSelf | null): string {
 
   return profile?.name ?? 'iWana Empresa';
 }
+
+/** Preferencia de plegado por id de grupo; solo guarda lo que el usuario abrió o cerró. */
+type GroupPrefs = Record<string, boolean>;
+
+// Preferencia sin token (ADR-081 lo admite). JSON corrupto o storage bloqueado = sin preferencia.
+function readGroupPrefs(): GroupPrefs {
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem(GROUPS_STORAGE_KEY) ?? '{}');
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return {};
+    return Object.fromEntries(
+      Object.entries(parsed).filter(([, open]) => typeof open === 'boolean'),
+    );
+  } catch {
+    return {};
+  }
+}
+
+function writeGroupPrefs(prefs: GroupPrefs) {
+  try {
+    localStorage.setItem(GROUPS_STORAGE_KEY, JSON.stringify(prefs));
+  } catch {
+    // Sin storage la preferencia vive solo en esta sesión.
+  }
+}
+
+const isItemActive = (pathname: string, href: string) =>
+  pathname === href || (href !== '/dashboard' && pathname.startsWith(`${href}/`));
 
 interface NavItemsProps {
   desktopCollapsed: boolean;
@@ -56,6 +84,31 @@ const NavItems = ({ desktopCollapsed }: NavItemsProps) => {
   const resolveVisibility = useNavVisibility();
   const counters = useNavCounters();
 
+  // El estado inicial sale solo de la ruta (igual en servidor y cliente); la preferencia guardada
+  // se aplica tras montar para evitar un desajuste de hidratación.
+  const activeGroupId = navGroups.find((navGroup) =>
+    navGroup.items.some((item) => isItemActive(pathname, item.href)),
+  )?.id;
+  const [prefs, setPrefs] = useState<GroupPrefs>({});
+
+  useEffect(() => {
+    setPrefs(readGroupPrefs());
+  }, []);
+
+  // Al navegar a un grupo recogido se abre: el ítem activo nunca queda oculto.
+  useEffect(() => {
+    if (!activeGroupId) return;
+    setPrefs((previous) =>
+      previous[activeGroupId] === false ? { ...previous, [activeGroupId]: true } : previous,
+    );
+  }, [activeGroupId]);
+
+  const toggleGroup = (id: string, open: boolean) => {
+    const next = { ...prefs, [id]: !open };
+    setPrefs(next);
+    writeGroupPrefs(next);
+  };
+
   return (
     <>
       {navGroups.map((navGroup, groupIndex) => {
@@ -69,9 +122,20 @@ const NavItems = ({ desktopCollapsed }: NavItemsProps) => {
           return null;
         }
 
+        const groupId = navGroup.id;
+        const open = !groupId || (prefs[groupId] ?? groupId === activeGroupId);
+        // Colapsado en escritorio no hay plegado; un grupo recogido solo se oculta en el drawer.
+        const foldedAway = !open && !desktopCollapsed;
+        const hasPending =
+          !open &&
+          resolvedItems.some(
+            ({ item, visibility }) => visibility === 'visible' && counters[item.href],
+          );
+        const listId = `sidebar-group-${groupId}`;
+
         return (
           <div
-            key={navGroup.group ?? 'inicio'}
+            key={groupId ?? 'inicio'}
             className={cn(
               'mb-2',
               // Colapsado no hay encabezado: un separador marca el cambio de grupo.
@@ -80,18 +144,44 @@ const NavItems = ({ desktopCollapsed }: NavItemsProps) => {
                 'lg:mt-4 lg:border-t lg:border-gray-200 lg:pt-4 dark:lg:border-dark-border-2',
             )}
           >
-            {navGroup.group ? (
-              <p
+            {groupId && navGroup.group ? (
+              <button
+                type="button"
+                aria-expanded={open}
+                aria-controls={listId}
+                aria-label={hasPending ? `${navGroup.group}, con pendientes` : undefined}
+                onClick={() => toggleGroup(groupId, open)}
                 className={cn(
-                  'mt-6 mb-2 px-5 text-xs font-semibold text-gray-500 dark:text-gray-400',
+                  'mx-2 mt-2 flex min-h-11 w-[calc(100%-1rem)] items-center gap-2 rounded-lg px-3 text-left text-xs font-semibold text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-white',
+                  interactiveFocusClassName,
                   desktopCollapsed && 'lg:hidden',
                 )}
               >
                 {navGroup.group}
-              </p>
+                {hasPending ? (
+                  <span
+                    aria-hidden="true"
+                    className="h-2 w-2 shrink-0 rounded-full bg-iwana-primary-500 dark:bg-iwana-primary-300"
+                  />
+                ) : null}
+                <ChevronDown
+                  aria-hidden="true"
+                  className={cn(
+                    'ml-auto h-4 w-4 shrink-0 motion-safe:transition-transform',
+                    !open && '-rotate-90',
+                  )}
+                />
+              </button>
             ) : null}
 
-            <ul className="flex flex-col gap-1 px-2">
+            <ul
+              id={groupId ? listId : undefined}
+              hidden={foldedAway || undefined}
+              className={cn(
+                'flex-col gap-1 px-2',
+                open ? 'flex' : desktopCollapsed ? 'hidden lg:flex' : 'hidden',
+              )}
+            >
               {resolvedItems.map(({ item, visibility }) => {
                 if (visibility === 'hidden') {
                   return null;
@@ -123,9 +213,7 @@ const NavItems = ({ desktopCollapsed }: NavItemsProps) => {
                   );
                 }
 
-                const isActive =
-                  pathname === item.href ||
-                  (item.href !== '/dashboard' && pathname.startsWith(`${item.href}/`));
+                const isActive = isItemActive(pathname, item.href);
 
                 const counter = counters[item.href];
                 const link = (
@@ -275,7 +363,7 @@ export const Sidebar = ({
         // al colapsar y el desplazamiento del drawer mobile. `transition-all`
         // arrastra cualquier propiedad futura —`z-index` incluido, que es
         // interpolable— y convierte un cambio de capa en una animación.
-        'fixed left-0 top-0 z-(--z-shell-panel) flex h-screen flex-col overflow-y-hidden border-r border-gray-200 bg-white transition-[width,transform] duration-200 ease-linear dark:border-dark-border-2 dark:bg-dark-surface-2',
+        'fixed left-0 top-0 z-(--z-shell-panel) flex h-screen flex-col overflow-y-hidden border-r border-transparent bg-white transition-[width,transform] duration-200 ease-linear dark:bg-dark-surface-2',
         // El escalón del sidebar NO cambia al abrirse un drawer modal: es la
         // capa del drawer (`--z-modal`) la que se monta por encima y lo atenúa
         // con su velo (`ModalLayer`). Degradar el chrome exigía un

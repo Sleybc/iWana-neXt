@@ -46,7 +46,7 @@ Administración             Configuración · Usuarios · Comercial · Privacida
 | Activo              | `bg-iwana-surface-soft font-semibold text-iwana-primary`, barra lima, icono `text-iwana-secondary-700`, `aria-current="page"` |
 | Foco                | `interactiveFocusClassName`                                                                                                   |
 | Encabezado de grupo | `text-gray-500`, alineado con el contenido del ítem                                                                           |
-| Aside               | borde derecho `border-gray-200` / `dark:border-dark-border-2`                                                                 |
+| Aside               | borde derecho `border-transparent` (enmienda §5; la fase 1 lo dejó en `border-gray-200`)                                      |
 | Colapsado           | separador `border-gray-200` entre grupos en lugar del encabezado                                                              |
 
 Si hace falta, el radio pasa a `rounded-xl`, el valor de la consola de plataforma.
@@ -72,3 +72,33 @@ Si hace falta, el radio pasa a `rounded-xl`, el valor de la consola de plataform
 6. Given el ítem activo, When se mide, Then el texto va en semibold y el icono contrasta ≥ 3:1 con su fondo. El icono inactivo contrasta ≥ 3:1 sobre blanco.
 7. Given un viewport menor a 1024 px o uso de teclado, When se navega, Then Tab sigue el orden visual, los objetivos miden ≥ 44 px y Escape cierra el drawer.
 8. Given un rol sin `users.read`, When abre la búsqueda global, Then no ve el atajo Usuarios. Todo atajo visible usa la misma etiqueta que el menú.
+
+## 5. Enmienda 2026-12-01 — Grupos plegables y aside sin borde
+
+Aprobada por el operador tras revisar el estable (`1215d995`).
+
+**Aside.** Vuelve a `border-transparent` en claro y oscuro: la línea gris separaba el menú del contenido y se veía peor que antes.
+
+**Grupos plegables** (opción «abierto solo el actual»):
+
+| Aspecto | Regla |
+| --- | --- |
+| Alcance | Los cinco grupos con encabezado. Inicio queda siempre visible |
+| Estado inicial | Sin preferencia guardada, solo está abierto el grupo que contiene la ruta actual. En Inicio, todos recogidos |
+| Interacción | El encabezado es un `button` con chevron, `aria-expanded` y `aria-controls`. Clic, Enter o Espacio alterna el grupo. Los grupos son independientes: abrir uno no cierra otro |
+| Preferencia | Los grupos que el usuario abre o cierra se recuerdan en `localStorage` (preferencia sin token, ADR-081 lo admite) |
+| Ruta actual | Al cargar o al navegar a un ítem de un grupo recogido, por enlace o búsqueda, ese grupo se abre: el sistema nunca oculta el ítem activo. El usuario sí puede recoger el grupo actual a mano; se reabre en la siguiente carga o navegación a ese grupo |
+| Contadores | Un grupo recogido con un ítem con contador > 0 muestra el punto de la fase 2 en su encabezado, y su nombre accesible es «{grupo}, con pendientes» |
+| Menú colapsado (`lg:`) | No hay plegado: se ven todos los iconos con el separador entre grupos, como hasta ahora |
+| Drawer móvil | Mismo comportamiento que el menú expandido |
+| Movimiento | Solo gira el chevron, con `motion-safe`. Sin animación de altura |
+| Sin permisos | Un grupo sin ítems visibles no se pinta, igual que antes |
+
+**Criterios de aceptación**
+
+9. Given un ADMIN sin preferencia guardada en `/dashboard/network/routers`, When carga el menú, Then solo «Red» está abierto y los demás encabezados tienen `aria-expanded="false"`.
+10. Given un grupo recogido, When se pulsa su encabezado, o se enfoca y se pulsa Enter o Espacio, Then se abre sin cerrar los demás, y tras recargar sigue abierto.
+11. Given «Campo» recogido por el usuario, When navega a `/dashboard/operations`, Then «Campo» se abre y el ítem activo es visible.
+12. Given «Ventas y atención» recogido y Mesa de ayuda con contador 3, When se pinta el menú, Then el encabezado muestra el punto y su nombre accesible es «Ventas y atención, con pendientes».
+13. Given el menú colapsado en escritorio, When se muestra, Then todos los iconos visibles están presentes aunque su grupo esté recogido en la preferencia.
+14. Given el aside, When se mide su borde derecho, Then es transparente en claro y oscuro.

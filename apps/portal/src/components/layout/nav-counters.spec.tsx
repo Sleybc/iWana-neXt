@@ -8,6 +8,7 @@ import {
   writeDashboardSessionCache,
 } from '@/lib/dashboard-session-cache';
 import { NavCountersProvider } from './nav-counters';
+import { navGroups } from './portal-nav';
 import { Sidebar } from './Sidebar';
 
 const usePathnameMock = jest.fn();
@@ -95,6 +96,15 @@ const requestedSources = () =>
 
 beforeEach(() => {
   jest.clearAllMocks();
+  // Spec §5: los grupos nacen recogidos salvo el actual; estas specs leen ítems de todos.
+  localStorage.setItem(
+    'iwana-portal-sidebar-groups',
+    JSON.stringify(
+      Object.fromEntries(
+        navGroups.flatMap((navGroup) => (navGroup.id ? [[navGroup.id, true]] : [])),
+      ),
+    ),
+  );
   clearDashboardSessionCache();
   usePathnameMock.mockReturnValue('/dashboard/settings');
   getAssuranceSummary.mockResolvedValue(SUMMARIES.assurance);

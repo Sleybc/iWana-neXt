@@ -94,6 +94,38 @@ Detalle de las 4 suites rojas del portal:
 
 ### Omitido, sin verificar y riesgo
 
-- **Sin verificar:** contraste del punto en modo oscuro en el navegador, E2E y lector de pantalla real.
+- **Despliegue al estable:** commit `8389a461`. Solo se actualizó el portal (`886124c2` → `8389a461`). API, worker y web siguen en `b1f4f095`. Backup y acta en `/var/backups/iwana/pre-8389a461/`.
+- **Despliegue de `1215d995` (2026-12-01):** api, worker, web, portal y migrador pasan a `1215d995`. El estable corría `1325c205`, de otra sesión. Sin migraciones pendientes. Backup y acta en `/var/backups/iwana/pre-1215d995/`. CA-11: 93/93. En Chrome, el menú de la fase 2 se mantiene y la búsqueda global responde.
+- **Revisión en el navegador** (ADMIN):
+  - Ningún ítem muestra contador, porque el estable no tiene pendientes «En riesgo». Es el comportamiento esperado con 0.
+  - Con el menú colapsado, el tooltip aparece al pasar el ratón.
+- **Sin verificar:**
+  - Badge y punto con datos reales, porque el estable no tiene pendientes.
+  - El enlace de `cases-breached` en el navegador.
+  - Contraste del punto en modo oscuro, E2E y lector de pantalla real.
 - **Dependencia:** se instaló la 1.2.8 y no la 1.4.1, para no traer 21 paquetes Radix nuevos. Revisarlo cuando se actualice la familia Radix.
 - **Pendiente:** el `NavItem` compartido con `apps/web` (requiere ADR) y la migración de los tooltips hechos a mano de `Select` y `DailyTimelineHoverHint`.
+
+## Enmienda 2026-12-01 — Grupos plegables y aside sin borde
+
+[Spec §5](../specs/2026-11-30-portal-sidebar-reagrupacion-ux.md). Pedida por el operador al revisar el estable.
+
+- **Aside:** vuelve a `border-transparent`. La fase 1 lo había dejado en `border-gray-200`.
+- **Grupos plegables:**
+  - Opción «abierto solo el actual». El encabezado es un `button` con `aria-expanded`.
+  - La preferencia se guarda en `localStorage` con la clave `iwana-portal-sidebar-groups`.
+  - El grupo de la ruta activa se abre al cargar y al navegar. El usuario puede recogerlo a mano.
+  - Si un grupo recogido tiene pendientes, muestra el punto.
+  - Con el menú colapsado no hay plegado.
+- **Ids de grupo:** `portal-nav.ts` añade un `id` estable a cada grupo. Es solo una adición.
+
+| Gate | Resultado |
+| --- | --- |
+| Lint y typecheck de `@iwana/portal` | 0 errores (42 avisos previos, ninguno en `layout/`) |
+| Pruebas de `@iwana/portal`, sin caché | 471/5528 → 472/5603, 1 skipped (línea base). Después, +2 pruebas en `Sidebar.spec` |
+| `test-change-reviewer` | Sin regresión. Los 4 refuerzos pedidos están aplicados; la regla del grupo actual quedó decidida en la spec |
+| E2E | Ninguno navega por los grupos del menú; no se ejecutaron |
+
+**Sin verificar y riesgo:**
+- La ocultación real y el borde solo se comprueban en jsdom por clase. Faltan el navegador y un E2E que los mida.
+- Al recargar con una preferencia guardada, el grupo se abre un instante después de hidratar. Así se evita el desajuste de hidratación.
