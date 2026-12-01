@@ -1,0 +1,125 @@
+# Plan — El permiso como única autoridad de acceso en el tenant
+
+**Versión:** 1.0 · **Estado:** Aprobado (CTO, 2026-12-01, con el addendum) · **Fecha:** 2026-12-01
+
+ADR: [ADR-120](../adrs/ADR-120-Permiso-Unica-Autoridad-de-Acceso-en-el-Tenant.md) (Aprobado) · PRD: [PRD-MOD00 §4.3.5](../prds/PRD-MOD00-CONFIGURACION-CONTROL-PLANE-v1.0.md) (RF-ACC-22 a RF-ACC-35).
+
+Alcance de este plan:
+- **Ola 0:** base común, sin retirar techos. Su encargo es [PROMPT-MOD00-PERMISO-UNICO-OLA0-v1.0](../prompts/PROMPT-MOD00-PERMISO-UNICO-OLA0-v1.0.md).
+- **Olas 1 a 8:** cada una abre su propia sección al cerrar la anterior, con su foto congelada y sus diferencias listadas.
+
+## Gates de entrada
+
+| Gate | Condición | Estado |
+| --- | --- | --- |
+| G-A | ADR-120 `Aprobado` | Cerrado (CTO, 2026-12-01, `02479c8e`) |
+| G-B | Addendum PRD-MOD00 §4.3.5 aprobado por el CTO, con P-5 reconocida | Cerrado (CTO, 2026-12-01: «Apruebo y reconozco P-5»). AI-SEC-ENG: GO condicionado, con las correcciones incorporadas |
+| G-C | S-13: NIT y documento fiscal sin `crm.subscribers.document.read`. Requisito de la ola 1, no de la ola 0 | Cerrado: `4ad431b7`, desplegado en el estable con CA-11 93/93. Su CI salió en rojo por tres pruebas; la corrección `074728dd` está publicada y su CI corre |
+| G-D | S-10 (alcance por sede) y S-12 (auditoría del delta). Requisitos de la ola 1 | S-12 lo cierra la ola 0 (B3); S-10 abierto |
+
+## Hallazgos que el plan absorbe
+
+| # | Hallazgo | Dónde se trata |
+| --- | --- | --- |
+| H-1 | `network-catalog.controller.ts:270` y `network-provisioning.controller.ts:143` declaran 34 `@Permissions` sin `PermissionsGuard`: hoy solo decide `@Roles` | Ola 2, con su foto congelada. El gate de B1 los lista como excepción cerrada |
+| H-2 | `users.manage` y `access.assignments.manage` se pueden meter en un rol de empresa propio. Hoy las neutraliza `@Roles(ADMIN)` | B2 (`ADMIN_ONLY`) |
+| H-3 | `create()` no asigna la plantilla de la categoría: un usuario nuevo que no es ADMIN queda sin permisos | B3 (RF-ACC-26) |
+| H-4 | `document-fields-access.interceptor.ts:40-42` y `subscribers.controller.ts:1103-1112` vuelven a leer los permisos efectivos; ADR-120 D4 exige usar los del request | Ola 1 |
+| H-5 | `transferPrincipalAdmin` no comprueba que el actor sea el principal (`users.service.ts:1761`) | Fuera de este plan (ADR-120 §5) |
+
+## Ola 0 — base común
+
+**Diferencias de acceso admitidas.** Fuera de estas cuatro, la foto congelada de B1 no cambia:
+1. Un usuario nuevo recibe su plantilla (RF-ACC-26).
+2. Un ADMIN ya no cambia su propia categoría (RF-ACC-25).
+3. Las claves `ADMIN_ONLY` salen de los roles de empresa (RF-ACC-24). Para un usuario que no es ADMIN no tienen efecto, porque el techo ya lo excluye.
+4. Las asignaciones entre categorías distintas pasan a contar (RF-ACC-22). En el estable hay 0, pero solo se contó `tenant_iwana`, el 2026-12-01; los demás tenants los cuenta B4. El techo sigue vigente en todos los módulos.
+
+Los usuarios creados antes sin plantilla (H-3) no se rellenan: el administrador se la asigna.
+
+### Bloques
+
+| # | Bloque | Responsable | Depende de | Gate de salida |
+| --- | --- | --- | --- | --- |
+| B0 | Línea base de pruebas de `@iwana/api`, `@iwana/shared`, `@iwana/db` y `@iwana/portal` | `gate-verifier` | G-B | Conteo real en la sección «Línea base» |
+| B1 | Foto congelada y gate de arquitectura, con el código actual | `sr-backend` | B0 | Fixture versionado y gate en verde con la lista de pendientes actual |
+| B2 | Catálogo e implementación del contrato congelado | `sr-backend` | B1 | Contrato v1.0 implementado; migraciones `up`/`down` probadas |
+| B3 | Guard de audiencia, gobierno de usuarios y auditoría | `sr-backend` | B2 | CA 2 a 5 del addendum cubiertos por pruebas |
+| B4 | Predicado único en el API | `sr-backend` | B3 | Todos los sitios del API usan el predicado; foto con solo las diferencias admitidas |
+| B5 | Portal | `fe-platform` | B2 (contrato v1.0 ya implementado en `@iwana/shared`) | Pantallas sin la regla de compatibilidad; pruebas del portal en verde |
+| B6 | Revisión de las pruebas ajustadas | `test-change-reviewer` | B4, B5 | Ningún ajuste oculta una regresión |
+| B7 | Revisión de boundaries y tenancy | `boundary-reviewer` | B4 | Sin violaciones |
+| B8 | Revisión de deriva del contrato compartido | `contract-drift-reviewer` | B4, B5 | Sin deriva |
+| B9 | Revisión de seguridad | `sec-eng` | B4, B5 | GO |
+| B10 | Gates de merge y comparación contra la línea base | `gate-verifier` | B6 a B9 | Gates en verde, migraciones reversibles y foto con solo las diferencias admitidas |
+
+El encargo de cada bloque, el contrato congelado y las pruebas obligatorias están en [PROMPT-MOD00-PERMISO-UNICO-OLA0-v1.0](../prompts/PROMPT-MOD00-PERMISO-UNICO-OLA0-v1.0.md).
+
+### Cierre de la ola 0
+
+- **G6.** En B10, con commit local.
+- **Push y G6.5.** Las migraciones con CHECK obligan al push y a G6.5 antes de lanzar la ola 1 (ADR-107). El push lo ordena el usuario.
+- **Despliegue.** B2 y B3 salen en el mismo despliegue al estable (SR-6). Antes se corre el conteo de B4 por tenant, el usuario hace la copia de `stable.env` y después se pasa CA-11.
+
+## Olas 1 a 8
+
+El alcance y las rutas de cada ola están en [ADR-120 §6](../adrs/ADR-120-Permiso-Unica-Autoridad-de-Acceso-en-el-Tenant.md#6-plan-de-ejecución-resumen). Cada ola sigue ADR-120 D7 y abre aquí su propia sección. Requisitos que este plan añade:
+
+| Ola | Requisitos |
+| --- | --- |
+| 1 | Ola 0 en G6.5; G-D (S-10); P-1 a P-4; H-4; grupos de campos y claves por superficie de §4.3.5 |
+| 2 | H-1, con la foto de la ola 0 como base; separar la importación de clientes de la de usuarios (SR-11) |
+| 4 | Decisiones por rol dentro de servicios (`tasks.service.ts`, `comment-visibility.ts`) |
+| 6 | Verificar los roles de 34 rutas de commercial |
+| 7 | Separar el alta de datos de `users.manage`; permiso propio para `GET /users/export` y minimizar sus campos de seguridad (SR-10); clasificar `PATCH tenants/me/settings` (SR-13); cerrar P-5 |
+
+## Dispatch de agentes y skills (ola 0)
+
+| Bloque | Subagente (modelo/esfuerzo) | Obligatorias | De apoyo (condición) | Descartadas y por qué | Gate ejecutable |
+| --- | --- | --- | --- | --- | --- |
+| B0, B10 | `gate-verifier` (Sonnet medium) | `iwana-test-evidence` | — | Skills de implementación: solo ejecuta gates | `pnpm --filter <pkg> exec jest --maxWorkers=2` por paquete, en serie |
+| B1 | `sr-backend` (Sonnet medium: lectura de metadatos sin cambio productivo) | `nestjs-expert`, `testing-patterns`, `typescript-expert` | `auth-implementation-patterns` (si duda de la semántica de `RolesGuard` o `PermissionsGuard`) | `iwana-tenant-migration`: B1 no migra. `openapi-spec-generation`: sin contrato nuevo | `pnpm --filter @iwana/api exec jest --maxWorkers=2 --testPathPattern 'arch\.spec'` |
+| B2 | `sr-backend` (Opus high: migración que quita claves de gobierno y debe restaurarlas fila a fila, y contrato con varios consumidores) | `iwana-tenant-migration`, `auth-implementation-patterns`, `openapi-spec-generation` | `postgresql` (columnas y CHECK); `typescript-expert` (esquemas Zod del contrato) | `database-migration`: no toca el schema `public`. `bullmq-specialist`: sin colas | `pnpm --filter @iwana/db exec jest --maxWorkers=2 migrations/tenant/migration-order` y prueba `up`/`down` |
+| B3 | `sr-backend` (Opus high: escalada, transacción y caché) | `auth-implementation-patterns`, `backend-security-coder`, `nestjs-expert` | `test-driven-development` (anti escalada, regla nueva sin ruta que la dispare) | `openapi-spec-generation`: el contrato es el v1.0 del prompt y B2 ya lo publicó | `pnpm --filter @iwana/api exec jest --maxWorkers=2 src/modules/users src/modules/access-control` |
+| B4 | `sr-backend` (Opus high: SQL directo y caché de permisos) | `nestjs-expert`, `postgresql`, `testing-patterns` | `backend-security-coder` (si el SQL del predicado toma parámetros) | `iwana-tenant-migration`: sin migración propia | foto congelada de B1 con solo las diferencias admitidas |
+| B5 | `fe-platform` (Sonnet high: contrato aprobado con varios consumidores en formularios de acceso) | `frontend-dev-guidelines`, `system-vocabulary-review`, `testing-patterns` | `frontend-security-coder` (si cambia el render de los permisos) | `core-components`: sin primitive nueva. `iwana-identity-ui-review`: sin patrón visual nuevo | `pnpm --filter @iwana/portal exec jest --maxWorkers=2 src/components/users src/components/settings` |
+| B6 | `test-change-reviewer` (Sonnet high) | — (solo lectura) | — | Todas: no escribe código | — |
+| B7 | `boundary-reviewer` (Opus high) | — (solo lectura) | `nestjs-expert` (si duda de un patrón de módulo) | Skills de implementación: no corrige | — |
+| B8 | `contract-drift-reviewer` (Sonnet high) | — (solo lectura) | `typescript-expert` (deriva de tipos) | Skills de implementación: no corrige | — |
+| B9 | `sec-eng` (Opus high) | `security-auditor` | — | `backend-security-coder`: audita, no implementa | — |
+
+Restricciones de ejecución:
+- Las pruebas y los gates corren en serie y con pocos workers.
+- B1 a B4 son secuenciales y los ejecuta el mismo agente.
+- B5 empieza cuando B2 publica el contrato v1.0 en `@iwana/shared` y corre en paralelo con B3 y B4. No toca `apps/api`.
+- B6 a B9 corren en paralelo, porque son de solo lectura.
+
+## Línea base de pruebas
+
+La llena B0 antes de tocar código.
+
+| Paquete | Suites | Tests | Skipped | Fuente |
+| --- | --- | --- | --- | --- |
+| `@iwana/api` | | | | |
+| `@iwana/shared` | | | | |
+| `@iwana/db` | | | | |
+| `@iwana/portal` | | | | |
+
+## Cierre
+
+INFORME de la fase: `docs/informes/INFORME-MOD00-PERMISO-UNICO-v1.0.md`. Lo crea B10 y se actualiza por ola. Lleva:
+- el conteo antes → después por paquete;
+- las líneas agregadas y quitadas;
+- los atajos con límite;
+- lo omitido y el riesgo que queda;
+- el cierre de S-13 (`4ad431b7`) y su G6.5.
+
+## Lanzamiento
+
+La ola 0 es multiagente. Su launcher, [PROMPT-MOD00-PERMISO-UNICO-OLA0-LAUNCH-v1.0](../prompts/PROMPT-MOD00-PERMISO-UNICO-OLA0-LAUNCH-v1.0.md), es la fuente y prevalece si diverge de este espejo.
+
+> Actúa como `sr-backend`. Lee `AGENTS.md`, `docs/adrs/ADR-120-Permiso-Unica-Autoridad-de-Acceso-en-el-Tenant.md`, PRD-MOD00 §4.3.5 y tu encargo `docs/prompts/PROMPT-MOD00-PERMISO-UNICO-OLA0-v1.0.md` §B1 a §B4, en orden.
+> Antes de escribir código, lee los `SKILL.md` que la matriz de dispatch del plan asigna a cada bloque, en `.agents/skills/<nombre>/SKILL.md`, como documentación. Confirma que B0 anotó la línea base.
+> Consumes el contrato congelado v1.0 del encargo: no lo modifiques; si necesitas cambiarlo, emite `[BLOQUEO]` y para.
+> Alcance: solo B1 a B4. Fuera de alcance: retirar techos `@Roles`, `allowedRoles` del portal, grupos de campos del suscriptor y la consola de plataforma.
+> Cierras cuando la foto congelada solo muestre las cuatro diferencias admitidas y pasen tus pruebas. Reporta entregables con ruta, conteo real de pruebas y deuda nueva por severidad.

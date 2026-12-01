@@ -1,14 +1,15 @@
 # PRD - MOD00 Configuracion Control Plane
 
-**Version:** 1.7
-**Estado:** Aprobado  
-**Fecha:** 2026-08-28
+**Version:** 1.8
+**Estado:** Aprobado (v1.8: addendum §4.3.5 aprobado por el CTO el 2026-12-01)  
+**Fecha:** 2026-12-01 (v1.7: 2026-08-28)
 **Modo activo:** Mixto  
 **Autor:** AI-EM-ARCH  
 **Modulo:** MOD00 Configuracion Control Plane  
 **ADR aprobado:** docs/adrs/ADR-040-Configuracion-Control-Plane-Organizacion-Acceso.md  
 **ADR relacionado:** ADR-082 (propuesto) — docs/adrs/ADR-082-Reglas-Federadas-Taxation-Settings.md  
 **ADR aprobado:** ADR-083 — docs/adrs/ADR-083-Convergencia-RBAC-Granular-Modulos-Operativos.md (aprobado por el CTO el 2026-08-28); gobierna el addendum §4.3.4  
+**ADR aprobado:** ADR-120 — docs/adrs/ADR-120-Permiso-Unica-Autoridad-de-Acceso-en-el-Tenant.md (aprobado por el CTO el 2026-12-01); gobierna el addendum §4.3.5 y sustituye partes de §4.3 y §4.3.4  
 **HLD relacionado:** docs/hlds/HLD-MOD00-CONFIGURACION-CONTROL-PLANE-v1.0.md  
 **Antecedente historico:** docs/prds/PRD-MOD03-CONFIGURACION-EMPRESA-v1.0.md  
 **PRDs relacionados:** docs/prds/PRD-MOD04-USUARIOS-INTERNOS-v1.1.md, docs/prds/PRD-MOD09-PROGRAMACION-WFM-v1.0.md, docs/prds/PRD-MOD06-COMERCIAL-DEFINICION-v1.0.md
@@ -138,13 +139,13 @@ Este addendum queda sujeto a `docs/adrs/ADR-044-Separacion-OrganizationSite-NmsN
 - `RF-ACC-01` — Configuracion debe mostrar roles base del sistema como solo lectura operacional. Prioridad: `MVP`.
 - `RF-ACC-02` — El tenant puede crear roles de empresa configurables, implementados sobre perfiles configurables y basados en permisos permitidos. Prioridad: `MVP`.
 - `RF-ACC-03` — Un rol de empresa debe tener nombre, descripcion, categoria base compatible, estado, permisos y alcance opcional por sede. Prioridad: `MVP`.
-- `RF-ACC-04` — Un usuario puede tener uno o mas roles de empresa dentro del tenant, siempre que sean compatibles con su categoria base. Prioridad: `MVP`.
+- `RF-ACC-04` — Un usuario puede tener uno o mas roles de empresa dentro del tenant, siempre que sean compatibles con su categoria base. Prioridad: `MVP`. *(Sustituido por §4.3.5, ADR-120.)*
 - `RF-ACC-05` — Los permisos deben declararse por modulo con claves estables tipo `wfm.schedule.manage`. Prioridad: `MVP`.
-- `RF-ACC-06` — El backend debe impedir asignar permisos incompatibles con el rol base del usuario. Prioridad: `MVP`.
+- `RF-ACC-06` — El backend debe impedir asignar permisos incompatibles con el rol base del usuario. Prioridad: `MVP`. *(Sustituido por §4.3.5, ADR-120.)*
 - `RF-ACC-07` — Cambios de perfiles y asignaciones deben auditar `oldValue/newValue`. Prioridad: `MVP`.
 - `RF-ACC-08` — La UI no debe permitir crear roles backend dinamicos equivalentes a `UserRole`. Prioridad: `MVP`.
 - `RF-ACC-09` — El catalogo inicial de permisos debe versionarse como `MOD00_ACCESS_V1` y distinguir permisos asignables de permisos reservados. Prioridad: `MVP`.
-- `RF-ACC-10` — En Fase 01, todo rol de empresa tenant-created debe declarar `baseRoleConstraint`; el backend valida permisos contra esa categoria y contra la categoria real del usuario al asignarlo. Prioridad: `MVP`.
+- `RF-ACC-10` — En Fase 01, todo rol de empresa tenant-created debe declarar `baseRoleConstraint`; el backend valida permisos contra esa categoria y contra la categoria real del usuario al asignarlo. Prioridad: `MVP`. *(Sustituido por §4.3.5, ADR-120.)*
 - `RF-ACC-11` — El sistema debe exponer plantillas iniciales de roles de empresa para que el tenant no empiece desde cero. Prioridad: `MVP+`.
 - `RF-ACC-12` — La pantalla de Usuarios debe consumir roles de empresa compatibles al crear o editar usuarios y permitir asignarlos sin salir del flujo operativo. Prioridad: `MVP+`.
 - `RF-ACC-13` — La UI debe presentar `UserRole` como categoria base y `AccessProfile` como rol de empresa; no debe reutilizar el termino rol base para las plantillas iniciales. Prioridad: `MVP`.
@@ -159,8 +160,8 @@ Reglas de seguridad para Fase 01:
 
 - Un permiso desconocido o no incluido en `MOD00_ACCESS_V1` se rechaza con error de validacion.
 - Un permiso en estado `RESERVED` puede mostrarse como ruta futura, pero no puede asignarse a perfiles.
-- Un perfil solo puede contener permisos compatibles con su `baseRoleConstraint`.
-- Un usuario solo puede recibir perfiles cuyo `baseRoleConstraint` coincida con su `UserRole` base.
+- Un perfil solo puede contener permisos compatibles con su `baseRoleConstraint`. *(Sustituido por §4.3.5, ADR-120.)*
+- Un usuario solo puede recibir perfiles cuyo `baseRoleConstraint` coincida con su `UserRole` base. *(Sustituido por §4.3.5, ADR-120.)*
 - Un perfil configurable no sustituye el rol base `ADMIN` en endpoints de gobierno del tenant.
 - `SYSTEM_ADMIN` e `IWANA_SUPPORT` son roles de plataforma y no se asignan desde portal tenant.
 - `SUBSCRIBER`, `PARTNER` e `INVESTOR` quedan fuera de perfiles administrativos MOD00 en Fase 01.
@@ -187,7 +188,7 @@ Consecuencias de este refinamiento:
 Tras revisar la ejecucion de Fase 01-05 y validar la aclaracion de negocio, se fija la siguiente lectura operativa para Fullstack:
 
 - `ADMIN` es el gobernador operativo del tenant para usuarios, perfiles y acceso modular.
-- Los perfiles configurables refinan el acceso dentro del rol base compatible; no reemplazan RBAC base.
+- Los perfiles configurables refinan el acceso dentro del rol base compatible; no reemplazan RBAC base. *(Sustituido por §4.3.5, ADR-120.)*
 - La asignacion de acceso a usuarios debe considerarse una operacion distinta del CRUD del catalogo de perfiles en el siguiente hardening aprobado.
 - El shell federado de settings debe exponer solo superficies operables para el usuario segun permisos efectivos o estado no operable explicito.
 - El alcance por sede de perfiles (`scope_site_id`) debe aplicarse en la resolucion efectiva de permisos antes de considerar cerrada la capacidad.
@@ -199,10 +200,10 @@ Gobernado por ADR-083 (aprobado por el CTO el 2026-08-28): docs/adrs/ADR-083-Con
 Nuevos requerimientos:
 
 - `RF-ACC-14` — El catalogo pasa a `MOD00_ACCESS_V2`: claves nuevas por recurso real (`crm.subscribers.*`, `crm.expedientes.*`, `inventory.purchasing.*`), promocion a ASSIGNABLE de `commercial.catalog.*`, `assurance.tickets.*` e `inventory.stock.*`, deprecacion de `crm.customers.*` (nunca asignadas) y permanencia de `billing.*` en RESERVED hasta que exista el modulo backend. Prioridad: `MVP`.
-- `RF-ACC-15` — La matriz de compatibilidad `UserRole` -> permisos asignables se amplia segun la tabla de este addendum. Las ampliaciones marcadas con † no conceden acceso automatico: exigen perfil asignado por el ADMIN del tenant. Prioridad: `MVP`.
+- `RF-ACC-15` — La matriz de compatibilidad `UserRole` -> permisos asignables se amplia segun la tabla de este addendum. Las ampliaciones marcadas con † no conceden acceso automatico: exigen perfil asignado por el ADMIN del tenant. Prioridad: `MVP`. *(La matriz deja de ser restricción y queda como fuente de plantillas: §4.3.5, ADR-120 D2.)*
 - `RF-ACC-16` — El sistema siembra plantillas iniciales **"Acceso estandar {Categoria}"** por cada categoria base con perfiles, replicando la union de accesos vigentes por `@Roles`. En la migracion del corte, todo usuario activo no-ADMIN sin perfiles activos recibe automaticamente la plantilla estandar de su categoria: nadie pierde acceso que tenga vigente el dia del corte. Prioridad: `MVP`.
 - `RF-ACC-17` — El flujo de personalizacion del administrador se conserva: crear a partir de una plantilla (estandar o sugerida) y adaptarla, o crear un perfil desde cero. Las plantillas estandar no se mutan in place. Prioridad: `MVP`.
-- `RF-ACC-18` — Los modulos operativos (Suscriptores, Oportunidades/CRM, Assurance, Inventario, Compras, Comercial) se cablean con doble guard `@Roles` + `@Permissions` segun el mapeo del HLD §6.6. Los endpoints de escritura conservan `@Roles` estricto. Excepciones de este ciclo: datos tributarios de suscriptor (`@Roles`-only) y lectura acotada de expediente por tecnico (fase posterior con scoping por asignacion). Prioridad: `MVP`.
+- `RF-ACC-18` — Los modulos operativos (Suscriptores, Oportunidades/CRM, Assurance, Inventario, Compras, Comercial) se cablean con doble guard `@Roles` + `@Permissions` segun el mapeo del HLD §6.6. Los endpoints de escritura conservan `@Roles` estricto *(el techo `@Roles` se retira por módulo según §4.3.5 y ADR-120 D7)*. Excepciones de este ciclo: datos tributarios de suscriptor (`@Roles`-only) y lectura acotada de expediente por tecnico (fase posterior con scoping por asignacion). Prioridad: `MVP`.
 - `RF-ACC-19` — Los permisos efectivos se sirven con cache Redis por usuario con invalidacion inmediata al mutar perfiles, permisos o asignaciones. Prioridad: `MVP`.
 - `RF-ACC-20` — La navegacion del portal y los gates de pagina se derivan de permisos efectivos (patron `requiredPermissions` del hub de Configuracion), reemplazando los roles estaticos del Sidebar. Prioridad: `MVP`.
 - `RF-ACC-21` — La vista de accesos efectivos de un usuario distingue el origen de cada permiso: plantilla estandar o perfil personalizado. Prioridad: `MVP+`.
@@ -246,6 +247,97 @@ Criterios de aceptacion del addendum:
 3. Los invariantes del catalogo cubren las claves V2, la matriz y las plantillas estandar.
 
 
+
+### 4.3.5 Addendum de autoridad por permiso 2026-12-01 — ADR-120
+
+**Estado:** Aprobado por el CTO el 2026-12-01 («Apruebo y reconozco P-5»), que reconoce también P-5. AI-SEC-ENG dio GO condicionado el mismo día, y sus correcciones de texto (SR-1, SR-4, SR-7, SR-8 y SR-9) están incorporadas. Gobernado por [ADR-120](../adrs/ADR-120-Permiso-Unica-Autoridad-de-Acceso-en-el-Tenant.md) (aprobado por el CTO el 2026-12-01). Plan: [2026-12-01-adr120-permiso-autoridad-unica](../plans/2026-12-01-adr120-permiso-autoridad-unica.md).
+
+Sustituye RF-ACC-04, RF-ACC-06, RF-ACC-10, las dos reglas de `baseRoleConstraint` de «Reglas de seguridad para Fase 01», la segunda viñeta de §4.3.1 y el carácter restrictivo de RF-ACC-15. El techo `@Roles` de RF-ACC-18 se retira por módulo según ADR-120 D7.
+
+**Requerimientos**
+
+| Id | Requerimiento | Ola | Prioridad |
+| --- | --- | --- | --- |
+| `RF-ACC-22` | El administrador asigna cualquier rol de empresa activo a cualquier usuario interno, sin importar su categoría base. Un rol de empresa nuevo no exige categoría; si la tiene, es informativa. Los usuarios externos (`SUBSCRIBER`, `PARTNER`, `INVESTOR`) siguen sin recibir roles de empresa, como en la Fase 01. Es más estricto que el mínimo de ADR-120 D2, que solo les excluye permisos de datos personales y de gobierno. | 0 | `MVP` |
+| `RF-ACC-23` | Un único predicado compartido (`@iwana/shared`) decide si un rol de empresa cuenta para un usuario. Lo usan el cálculo de permisos efectivos, la asignación, el resumen, el alcance por sede, los avisos, la supervisión de órdenes, el bloqueo del último administrador y el portal. | 0 | `MVP` |
+| `RF-ACC-24` | El catálogo agrega la disponibilidad `ADMIN_ONLY`. Esos permisos no se asignan a roles de empresa, solo los da el acceso completo de `ADMIN` y el cálculo de permisos los descarta para quien no es `ADMIN` antes de guardar en caché. Sus endpoints conservan `@Roles(UserRole.ADMIN)`. | 0 | `MVP` |
+| `RF-ACC-25` | Solo un `ADMIN` escribe la categoría `ADMIN`, en el alta, la edición, el alta masiva y la importación UISP. Nadie cambia su propia categoría. Quitar `ADMIN` sigue la barrera E-01. El rol del actor se vuelve a comprobar al procesar el alta masiva y la importación. Los tokens de plataforma conservan lo que hoy admite cada endpoint (P-5). | 0 | `MVP` |
+| `RF-ACC-26` | Al crear un usuario interno, el sistema le asigna la plantilla «Acceso estándar {Categoría}». Al cambiar su categoría, en la misma transacción y con auditoría, sustituye la plantilla anterior por la nueva, conserva los roles de empresa propios e invalida la caché de permisos del usuario. La invalidación va después del commit; si falla, se registra un aviso y se reintenta, sin deshacer el cambio, con el TTL de 60 s como tope. Se aplica también en el alta masiva y en la importación UISP. Los usuarios creados antes sin plantilla no se rellenan: el administrador se la asigna. | 0 | `MVP` |
+| `RF-ACC-27` | Anti escalada: ninguna operación de un actor que no sea `ADMIN` deja a un usuario, incluido el propio actor, con permisos efectivos fuera de los del actor (ADR-120 D3.5). Cubre también las asignaciones y responsabilidades de sede que dan alcance: el actor no se las asigna a sí mismo ni concede un alcance que no tiene. | 0 | `MVP` |
+| `RF-ACC-28` | El bloqueo del último administrador se calcula sobre usuarios activos con categoría `ADMIN`, sin depender de `baseRoleConstraint`. | 0 | `MVP` |
+| `RF-ACC-29` | Cada permiso que expone datos personales lo declara en el catálogo, junto con su finalidad a nivel de producto. Un rol de empresa que contenga alguno exige una finalidad escrita por el administrador (entre 20 y 500 caracteres). | 0 | `MVP` |
+| `RF-ACC-30` | Al crear, editar o asignar un rol de empresa, la auditoría registra, por cada usuario afectado, las claves de permiso efectivo que gana y las que pierde, también en la auditoría del tenant cuando el actor es de plataforma. | 0 | `MVP` |
+| `RF-ACC-31` | Cada endpoint de tenant declara su audiencia: tenant y, si aplica, el conjunto exacto de roles de plataforma que hoy admite. Un guard la aplica con denegación por defecto. Todo endpoint de tenant declara `@Permissions`, salvo la lista blanca cerrada de ADR-120 D1. Mientras duren las olas, las rutas que aún no lo declaran forman la lista de pendientes de ADR-120 D7.1. Esa lista solo baja (línea base: 104 rutas) y queda vacía al cerrar la ola 8. Una prueba de arquitectura lo verifica. | 0 | `MVP` |
+| `RF-ACC-32` | Los datos personales del suscriptor se ven por grupo de campos con permiso propio (tabla siguiente), en toda superficie que los devuelva: ficha, 360, listado, búsqueda del portal, exportación y lo que incrustan órdenes y tickets. | 1 | `MVP` |
+| `RF-ACC-33` | La búsqueda de suscriptores por cédula, teléfono o correo es un permiso propio. Responde solo id y nombre visible, y registra cada consulta, también las que no encuentran nada. | 1 | `MVP` |
+| `RF-ACC-34` | Un umbral de lecturas de ficha (`RECORD_ACCESS`) por actor y por ventana de tiempo genera una alerta. No bloquea. | 1 | `MVP+` |
+| `RF-ACC-35` | El menú y la búsqueda global del portal se derivan solo de los permisos efectivos. Se retiran a la vez que el techo del API de cada módulo, nunca antes. | 1-8 | `MVP` |
+
+**Catálogo de gobierno (`ADMIN_ONLY`)**
+
+| Clave | Motivo |
+| --- | --- |
+| `access.profiles.manage` | Crea y edita roles de empresa |
+| `access.assignments.manage` | Asigna roles de empresa. Hoy se puede meter en un rol de empresa propio (`access-control.service.ts:940` solo bloquea `access.profiles.manage`) |
+| `users.manage` | Alta, rol, estado, MFA, correo de acceso, clave, borrado y administrador principal (`users.controller.ts`, `users-bulk.controller.ts`). Hoy también se puede meter en un rol de empresa propio. Separar el alta de datos del gobierno queda para la ola 7 |
+| `migration.import.manage` | La importación UISP crea usuarios con categoría, incluida `ADMIN`, y asigna roles de empresa. También deja solo para ADMIN la importación de clientes, que es más restrictivo; separarlas queda para la ola 2 |
+| `organization.assignments.manage` | Asigna supervisores y responsables de sede, y eso da alcance: la supervisión de órdenes depende de ello (`organization-operational-access.adapter.ts:66-86`) |
+
+- **Siguen asignables:** `users.read`, `access.permissions.read` y `access.profiles.read`. La matriz ya los da a SUPPORT, HR y AUDITOR. La exportación de usuarios y sus campos de seguridad se separan en la ola 7.
+- **Acceso completo de `ADMIN`:** son las claves `ASSIGNABLE` más las `ADMIN_ONLY`. Las plantillas solo llevan `ASSIGNABLE`.
+- **Migración:** quita las claves `ADMIN_ONLY` de todos los roles de empresa, incluido «Administrador general», y guarda las filas quitadas para que el `down` las restaure.
+
+**Permisos con datos personales en la ola 0**
+
+Llevan la marca de dato personal y su finalidad de producto:
+- CRM: `crm.subscribers.read`, `crm.subscribers.manage`, `crm.subscribers.document.read`, `crm.blocked_data.read`, `crm.expedientes.read` y `crm.expedientes.manage`;
+- usuarios e importación: `users.read`, `users.manage` y `migration.import.manage`;
+- `privacy.*`, `assurance.tickets.read`, `assurance.tickets.manage` y `billing.*`;
+- operaciones y compras: `operations.execution_orders.*`, `wfm.schedule.read` e `inventory.purchasing.*`;
+- por verificar: `network.provisioning.*`, `operations.tasks.*` y `crm.contracts.pending_signature.notify`.
+
+AI-SR-FULL verifica cada clave contra sus endpoints y reporta como `[BLOQUEO]` las que no cuadren, sin decidirlas. El texto de cada finalidad *requiere verificación con fuente oficial o asesoría jurídica* (ADR-120 D5).
+
+**Grupos de campos del suscriptor (ola 1)**
+
+| Grupo | Permiso | Campos |
+| --- | --- | --- |
+| Identidad básica | El de la superficie (`crm.subscribers.read` o `crm.subscribers.list`) | `firstName`, `lastName`, `businessName`, `commercialName`, `documentType`, `legalRepresentative`, `externalId`, y en la 360 `expedienteSummary.fullName` |
+| Documento | `crm.subscribers.document.read` (existe) | `documentNumber`, y `nit` y `nitVerificationDigit` de persona natural (`4ad431b7`) |
+| Contacto | `crm.subscribers.contact.read` | `email`, `phone`, `whatsapp`, `altContactName`, `altContactPhone` |
+| Dirección | `crm.subscribers.address.read` | `address`, `neighborhood`, `city`, `department`, `postalCode`, `latitude`, `longitude`, `coverageNodeId` |
+| Datos complementarios | `crm.subscribers.personal.read` | `birthDate`, `stratum`, `tags`, `manualOverrideReason`, y en la 360 `commercialNotes` |
+| Datos tributarios | `crm.subscribers.tax.read` | `taxRegime`, `vatResponsibility`, `rutResponsibilities`, `vatTreatment` |
+
+- **Lectura dividida.** `crm.subscribers.read` queda para la ficha y la 360 por id. `crm.subscribers.list` cubre el listado y la búsqueda por texto. `crm.subscribers.lookup` cubre la búsqueda por identificador.
+- **Grupo por superficie (P-3).** Contacto y dirección se dividen en una clave de ficha (`.read`) y otra de listado (`.list`). Así cada plantilla conserva exactamente lo que ve hoy en cada superficie.
+- **Alcance.** La ficha, el contacto y la dirección se ofrecen también en alcance «asignados» (OT o visita activa del usuario), con el sufijo `_assigned`.
+- **Escrituras.** `crm.subscribers.manage` se divide con la regla de ADR-120 D7.1. La división exacta la fija el plan de la ola 1 contra la foto congelada.
+- **Prueba de cierre.** Una prueba falla si un campo personal de `SubscriberRecord` queda sin grupo.
+- **Equivalencia.** La migración traduce `crm.subscribers.read` según los roles que hoy admite cada techo:
+  - recibe `list`, `read` y `lookup`: ADMIN, SALES, SUPPORT, ACCOUNTANT;
+  - recibe `list` y `lookup`: NOC, porque hoy no tiene ficha ni 360;
+  - recibe solo `read`: TECHNICIAN, AUDITOR.
+
+**Decisiones del CTO** (P-5 reconocida el 2026-12-01; P-1 a P-4 siguen abiertas y no frenan la ola 0)
+
+| # | Decisión | Recomendación | Bloquea |
+| --- | --- | --- | --- |
+| P-1 | Datos personales para `CONTRACTOR`, que actúa como encargado del tratamiento. *Requiere verificación con fuente oficial: transferencia a terceros, Ley 1581.* | Ninguno por defecto; solo con alcance «asignados». Mientras siga abierta, ningún corte retira un techo que hoy excluye a `CONTRACTOR` de un endpoint con datos personales | Ola 1 para CONTRACTOR |
+| P-2 | La plantilla del técnico y del contratista mantiene la ficha con alcance «todos» (ADR-120 D4) | Ratificarlo para la ola 1 y pasar a «asignados» en una decisión aparte | Ola 1 |
+| P-3 | Hoy la ficha muestra contacto y dirección a todo rol con acceso. El listado oculta contacto y dirección a NOC, SALES y ACCOUNTANT, y el correo a todos salvo ADMIN. Un único permiso por grupo no puede conservar las dos cosas | Claves por superficie (`.read` para ficha y `.list` para listado): conserva la equivalencia sin ampliar la exposición masiva. La alternativa, un permiso por grupo, abre el listado a NOC, SALES y ACCOUNTANT, y el correo a SUPPORT, contra el motivo de SUB-A05 | Ola 1 |
+| P-4 | Si la finalidad escrita por el tenant satisface los principios de finalidad y de acceso restringido, en especial para la auditoría interna (ADR-120 D5). *Requiere verificación con fuente oficial o asesoría jurídica.* | Implementar el campo en la ola 0 y validar el texto antes de la ola 1 | Ola 1 |
+| P-5 | Excepción a ADR-120 D3.2: los tokens de plataforma (`SYSTEM_ADMIN`) siguen pudiendo crear y promover a ADMIN y saltar E-01. Su auditoría hoy solo queda en plataforma | Reconocerla para las olas 0 a 6, con el delta de permisos también en la auditoría del tenant, y cerrarla en la ola 7 con una ruta propia de recuperación de plataforma | Reconocida por el CTO el 2026-12-01 |
+
+**Criterios de aceptación**
+
+1. Un ADMIN crea un rol de empresa sin categoría, con «Ver Suscriptores» y una finalidad, y lo asigna a un técnico y a un contador. Ambos reciben esos permisos dentro de lo que el techo del módulo admita mientras siga vigente.
+2. Un rol de empresa con `users.manage`, `access.profiles.manage`, `access.assignments.manage`, `migration.import.manage` u `organization.assignments.manage` se rechaza al crearlo o editarlo. Un usuario que no es ADMIN no recibe esas claves aunque una migración antigua las haya dejado en un perfil.
+3. Un ADMIN no puede cambiar su propia categoría. Un actor que no es ADMIN no puede escribir la categoría `ADMIN` por ninguna ruta.
+4. Al pasar de SUPPORT a NOC, el usuario pierde «Acceso estándar Soporte», recibe «Acceso estándar NOC», conserva sus roles de empresa propios y la auditoría registra el delta de claves.
+5. Un usuario creado como TECHNICIAN tiene desde el alta los permisos de «Acceso estándar Técnico».
+6. Un controlador de tenant sin audiencia declarada, o un handler sin `@Permissions` fuera de la lista blanca, hace fallar la prueba de arquitectura. Lo mismo ocurre si la lista de pendientes crece.
+7. La foto congelada de acceso (ruta × categoría, campos y modos de búsqueda) solo cambia en las diferencias listadas en el plan de la ola.
 
 ### 4.4 Integracion con WFM
 
@@ -386,6 +478,8 @@ MVP recomendado:
 Fase 01 es la unica autorizada para ejecucion inmediata. Las fases posteriores requieren validacion de alcance antes de tocar codigo.
 
 Nota v1.7 (2026-08-28): el alcance de la Fase 04 en permisos granulares por pantalla queda definido y extendido por el addendum §4.3.4 y por ADR-083 (aprobado por el CTO el 2026-08-28): docs/adrs/ADR-083-Convergencia-RBAC-Granular-Modulos-Operativos.md.
+
+Nota v1.8 (2026-12-01): ADR-120 hace del permiso la única autoridad de acceso dentro del tenant. Requerimientos en §4.3.5; ejecución en olas en `docs/plans/2026-12-01-adr120-permiso-autoridad-unica.md`.
 
 Para aprobacion CTO:
 
