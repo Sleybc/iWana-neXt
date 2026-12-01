@@ -48,7 +48,7 @@ Los casos A y B no congelan a las demás sesiones: la regla 2 solo aplica en el 
 ```bash
 git add <rutas explícitas de la ola>
 git diff --cached --name-only
-git diff --cached --name-only | grep -E '(^|/)\.cache/|next-env\.d\.ts$|\.tmp-' && echo "ABORTAR"
+git diff --cached --name-only | grep -E '(^|/)\.cache/|\.tmp-' && echo "ABORTAR"
 ```
 
 Si la guarda imprime algo: saca esas rutas del índice con `git restore --staged <ruta>` y vuelve a revisar.
@@ -69,12 +69,8 @@ En los casos A y B, un archivo parcialmente en el índice obliga a pasar al caso
 
 ### 3. Aislar el índice (caso C)
 
-Excluye siempre los archivos generados que el gate reescribe. `next typegen` reescribe `next-env.d.ts` en
-el typecheck del portal, y eso hace fallar el `pop`:
-
 ```bash
-git stash push --keep-index --include-untracked -m checkpoint-<ola> -- . \
-  ":(exclude)apps/portal/next-env.d.ts" ":(exclude)apps/web/next-env.d.ts"
+git stash push --keep-index --include-untracked -m checkpoint-<ola>
 git stash list
 ```
 

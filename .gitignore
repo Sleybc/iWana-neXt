@@ -78,6 +78,8 @@ e2e/tests/**/*-google-chrome-local-*.png
 # Next.js
 .next/
 out/
+# Next lo regenera en cada dev y build (ruta y comillas distintas); ningún tsconfig lo incluye
+next-env.d.ts
 
 # Cache
 *.tsbuildinfo
