@@ -126,6 +126,12 @@ Detalle de las 4 suites rojas del portal:
 | `test-change-reviewer` | Sin regresión. Los 4 refuerzos pedidos están aplicados; la regla del grupo actual quedó decidida en la spec |
 | E2E | Ninguno navega por los grupos del menú; no se ejecutaron |
 
+**Despliegue:** solo se actualizó el portal, que pasó de `1215d995` a `a849b8e2`. api, worker, web y migrador recibieron también el tag `a849b8e2` sobre la misma imagen. En Chrome (ADMIN, `/dashboard/network/routers`):
+
+- solo «Red» abierto;
+- borde derecho `rgba(0, 0, 0, 0)`;
+- «Campo» se abre y se recoge con un clic, y la preferencia se guarda.
+
 **Sin verificar y riesgo:**
-- La ocultación real y el borde solo se comprueban en jsdom por clase. Faltan el navegador y un E2E que los mida.
+- Falta un E2E que mida la ocultación y el borde; hoy solo están verificados en Chrome a mano. Tampoco se verificó el punto de un grupo recogido con datos reales.
 - Al recargar con una preferencia guardada, el grupo se abre un instante después de hidratar. Así se evita el desajuste de hidratación.
