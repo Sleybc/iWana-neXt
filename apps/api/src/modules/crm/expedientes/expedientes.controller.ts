@@ -598,7 +598,9 @@ export class ExpedientesController {
     const file = await this.expedienteService.getDocumentSupportFile(id, documentKey, versionId);
     if (access.blocked) await this.auditRecordAccess(id, user, true, access.grantedBy);
     response.setHeader('Content-Type', file.mimeType);
-    return response.download(file.filePath, file.fileName);
+    // La ruta la arma el servicio (no el cliente); sin `allow`, Express responde 404 si un
+    // directorio padre empieza por punto (p. ej. `.claude/worktrees/` o `~/.local/`).
+    return response.download(file.filePath, file.fileName, { dotfiles: 'allow' });
   }
 
   @Post(':id/contact-attempts')
