@@ -438,6 +438,10 @@ function registerScenarios(
       const options = suscriptores.getByRole('option', { name: world.homonymTitle });
       await expect(options).toHaveCount(3);
       await expect(groupOf(page, /^Mejor coincidencia/u)).toHaveCount(0);
+      // Las flechas recorren todas las opciones en orden de lectura, no solo los homónimos: con la API
+      // real el suscriptor «Exacta» comparte el apellido y el servidor lo ordena antes (por nombre).
+      const reading = listbox(page).getByRole('option');
+      expect(await reading.count()).toBeGreaterThanOrEqual(3);
 
       // Un solo listbox, apuntado por aria-controls, y ninguna opción activa.
       await expect(listbox(page)).toHaveCount(1);
@@ -458,27 +462,28 @@ function registerScenarios(
 
       // ↓ ↓ activa la segunda; ↑ la primera; ↑ ninguna. El foco DOM nunca sale del campo.
       await input.press('ArrowDown');
-      await expect(options.nth(0)).toHaveAttribute('aria-selected', 'true');
+      await expect(reading.nth(0)).toHaveAttribute('aria-selected', 'true');
       await input.press('ArrowDown');
-      await expect(options.nth(1)).toHaveAttribute('aria-selected', 'true');
+      await expect(reading.nth(1)).toHaveAttribute('aria-selected', 'true');
       await expect(input).toHaveAttribute(
         'aria-activedescendant',
-        (await options.nth(1).getAttribute('id')) ?? '',
+        (await reading.nth(1).getAttribute('id')) ?? '',
       );
       await expect(page.locator('[role="option"][aria-selected="true"]')).toHaveCount(1);
       await input.press('ArrowUp');
-      await expect(options.nth(0)).toHaveAttribute('aria-selected', 'true');
+      await expect(reading.nth(0)).toHaveAttribute('aria-selected', 'true');
       await input.press('ArrowUp');
       await expect(input).not.toHaveAttribute('aria-activedescendant', /.+/u);
       await expect(input).toBeFocused();
 
       // La opción activa siempre es visible (CA-13).
       await input.press('ArrowDown');
-      await expect(options.nth(0)).toBeInViewport();
+      await expect(reading.nth(0)).toBeInViewport();
 
       // ↓ Enter abre la elegida por id, sin texto ni PII en la URL.
       await input.press('ArrowDown');
-      const chosen = options.nth(1);
+      const chosen = reading.nth(1);
+      await expect(chosen).toHaveAttribute('aria-selected', 'true');
       const href = await chosen.getAttribute('href');
       expect(href).toMatch(/^\/dashboard\/crm\/subscribers\/[0-9a-f-]{36}$/u);
       await input.press('Enter');
