@@ -1159,6 +1159,36 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
       );
     });
 
+    it('Búsqueda CA-28: Enter con los permisos aún en carga espera a que se resuelvan y abre la coincidencia exacta', async () => {
+      searchMock.mockImplementation(async (query: string) =>
+        searchResult(query, [okGroup('subscriber', [subscriberItem({ matchedBy: 'document' })])], {
+          exactMatch: exact('subscriber', fixtureId(1)),
+        }),
+      );
+      usePermissionsMock.mockReturnValue({
+        status: 'loading',
+        effectivePermissions: new Set(),
+        hasAnyPermission: () => false,
+      });
+      const user = setup();
+      const { rerender } = render(<GlobalSearch />);
+      await user.click(input());
+      await user.type(input(), '10000001');
+      await user.keyboard('{Enter}');
+      await waitDebounce(1000);
+
+      expect(searchMock).not.toHaveBeenCalled();
+      expect(pushMock).not.toHaveBeenCalled();
+
+      mockAccess(UserRole.ADMIN, Object.values(AccessPermissionKey));
+      rerender(<GlobalSearch />);
+      await waitDebounce(1000);
+
+      await waitFor(() =>
+        expect(pushMock).toHaveBeenCalledWith(`/dashboard/crm/subscribers/${fixtureId(1)}`),
+      );
+    });
+
     it('Búsqueda CA-28: si el texto cambió antes de la respuesta, no navega aunque llegue una coincidencia', async () => {
       const exactFor = (query: string) =>
         searchResult(query, [okGroup('subscriber', [subscriberItem({ matchedBy: 'document' })])], {

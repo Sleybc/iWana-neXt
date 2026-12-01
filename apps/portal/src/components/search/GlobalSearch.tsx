@@ -12,6 +12,7 @@ import {
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { Search, X } from 'lucide-react';
 import { cn, interactiveFocusClassName } from '@iwana/ui';
+import { usePermissions } from '@/components/access-control/permissions-context';
 import { useVisibleNavLinks } from '@/components/layout/portal-nav';
 import { GlobalSearchOverlay, optionDomId } from './GlobalSearchOverlay';
 import { useGlobalSearch } from './useGlobalSearch';
@@ -73,7 +74,8 @@ export function GlobalSearch({
   const [shortcutMod, setShortcutMod] = useState('Ctrl');
   const isOpen = isSheet || popoverOpen;
   const navLinks = withNavAreas(useVisibleNavLinks());
-  const search = useGlobalSearch(query, isOpen, navLinks);
+  const { status: permissionsStatus } = usePermissions();
+  const search = useGlobalSearch(query, isOpen, navLinks, permissionsStatus !== 'loading');
   const routeKey = `${pathname}?${searchParams.toString()}`;
   const previousRouteKey = useRef(routeKey);
   const onNavigateRef = useRef(onNavigate);
