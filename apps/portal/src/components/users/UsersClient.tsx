@@ -20,6 +20,7 @@ import { readActiveBulkJobId } from './bulk-import-job-storage';
 import { buildUsersExportCsv, buildUsersExportFilename } from './users-export';
 import { EditUserModal } from './EditUserModal';
 import { DeleteUserDialog } from './DeleteUserDialog';
+import { getForbiddenUsersMessage } from './users-api-error';
 import { ResetPasswordDialog } from './ResetPasswordDialog';
 import {
   accessControlApi,
@@ -57,7 +58,7 @@ const USERS_FILTER_KEYS = ['search', 'status', 'role'] as const;
 function mapError(error: unknown): string {
   if (error instanceof ApiError) {
     if (error.status === 401) return 'Tu sesión expiró. Inicia sesión nuevamente.';
-    if (error.status === 403) return 'No tienes permisos para gestionar usuarios.';
+    if (error.status === 403) return getForbiddenUsersMessage(error);
     if (USER_FACING_API_STATUSES.has(error.status)) return error.message;
     return GENERIC_OPERATION_ERROR;
   }

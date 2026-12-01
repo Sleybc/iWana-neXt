@@ -149,14 +149,19 @@ jest.mock('./ResetPasswordDialog', () => ({
   ResetPasswordDialog: ({
     isOpen,
     onConfirm,
+    error,
   }: {
     isOpen: boolean;
     onConfirm: () => Promise<void>;
+    error: string | null;
   }) =>
     isOpen ? (
-      <button type="button" onClick={() => void onConfirm()}>
-        Confirmar reset mock
-      </button>
+      <div>
+        <button type="button" onClick={() => void onConfirm()}>
+          Confirmar reset mock
+        </button>
+        {error ? <p>{error}</p> : null}
+      </div>
     ) : null,
 }));
 
@@ -563,6 +568,44 @@ describe('UsersClient Ola B1', () => {
       expect(screen.getByRole('button', { name: 'Exportar' })).toBeEnabled();
     });
   });
+  describe('Reiniciar contraseña: rechazo 403 del API', () => {
+    async function rejectResetWith(message: string) {
+      const { ApiError } = jest.requireMock('@/lib/api-client') as {
+        ApiError: new (message: string, status: number) => Error;
+      };
+      listMock.mockResolvedValue({
+        data: [sampleUser],
+        meta: { ...EMPTY_LIST_META, nextCursor: null, total: 1 },
+      });
+      resetPasswordMock.mockRejectedValue(new ApiError(message, 403));
+
+      render(<UsersClient />);
+      fireEvent.click(
+        await screen.findByRole('button', { name: 'Reiniciar contraseña de page@test.com' }),
+      );
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Confirmar reset mock' }));
+      });
+    }
+
+    it('muestra el motivo que devuelve el API', async () => {
+      await rejectResetWith('No es posible reiniciar la contraseña de otro administrador.');
+
+      expect(
+        await screen.findByText('No es posible reiniciar la contraseña de otro administrador.'),
+      ).toBeInTheDocument();
+      expect(screen.queryByText('No tienes permisos para gestionar usuarios.')).toBeNull();
+    });
+
+    it('usa el mensaje genérico solo cuando el API no trae motivo', async () => {
+      await rejectResetWith('  ');
+
+      expect(
+        await screen.findByText('No tienes permisos para gestionar usuarios.'),
+      ).toBeInTheDocument();
+    });
+  });
+
   describe('Importar: roles de empresa', () => {
     const PERFIL = { id: 'p1', name: 'Técnico', baseRoleConstraint: UserRole.TECHNICIAN };
 

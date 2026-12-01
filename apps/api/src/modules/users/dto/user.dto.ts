@@ -61,7 +61,7 @@ export class CreateUserDto {
    */
   @ApiProperty({ enum: TENANT_ASSIGNABLE_ROLES, description: 'Rol del usuario en el tenant' })
   @IsIn(TENANT_ASSIGNABLE_ROLES, {
-    message: 'El rol indicado no puede asignarse a un usuario del tenant.',
+    message: 'El rol indicado no puede asignarse a un usuario de la empresa.',
   })
   role: UserRole;
 

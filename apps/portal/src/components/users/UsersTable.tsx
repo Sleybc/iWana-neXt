@@ -40,6 +40,7 @@ import {
   portalTableRowHoverClassName,
 } from '@/components/shared/portal-ui';
 import { canDeleteUser, getDeleteUserBlockedReason } from './can-delete-user';
+import { getResetPasswordBlockedReason } from './can-reset-user-password';
 
 const TABLE_HEADERS = [
   { id: 'user', label: 'Usuario', className: 'min-w-[180px]' },
@@ -117,6 +118,8 @@ interface UserRowActionsProps {
   deleteAllowed: boolean;
   deleteBlockedReason: string | null;
   deleteBlockedId: string;
+  resetBlockedReason: string | null;
+  resetBlockedId: string;
   preparingEditUserId: string | null;
   isPreparingEdit: boolean;
   onEdit: (user: InternalUser) => void;
@@ -129,6 +132,8 @@ function UserRowActions({
   deleteAllowed,
   deleteBlockedReason,
   deleteBlockedId,
+  resetBlockedReason,
+  resetBlockedId,
   preparingEditUserId,
   isPreparingEdit,
   onEdit,
@@ -164,13 +169,19 @@ function UserRowActions({
         variant="ghost"
         size="icon"
         onClick={() => onResetPassword(user)}
-        disabled={rowBusy}
+        disabled={Boolean(resetBlockedReason) || rowBusy}
         className="hover:bg-amber-50 hover:text-amber-600 dark:hover:bg-amber-900/20 dark:hover:text-amber-400"
         aria-label={`Reiniciar contraseña de ${user.email}`}
-        title="Reiniciar contraseña"
+        title={resetBlockedReason ?? 'Reiniciar contraseña'}
+        aria-describedby={resetBlockedReason ? resetBlockedId : undefined}
       >
         <KeyRound className="h-4 w-4" aria-hidden="true" />
       </Button>
+      {resetBlockedReason ? (
+        <span id={resetBlockedId} className="sr-only">
+          {resetBlockedReason}
+        </span>
+      ) : null}
       <Button
         type="button"
         variant="ghost"
@@ -459,6 +470,11 @@ export function UsersTable({
                 const deleteBlockedReason = getDeleteUserBlockedReason(deleteRuleParams);
                 const isPreparingEdit = preparingEditUserId === user.id;
                 const deleteBlockedId = `delete-blocked-${user.id}`;
+                const resetBlockedReason = getResetPasswordBlockedReason({
+                  targetRole: user.role,
+                  actorRole: currentUserRole,
+                });
+                const resetBlockedId = `reset-blocked-${user.id}`;
 
                 return (
                   <tr
@@ -551,6 +567,8 @@ export function UsersTable({
                         deleteAllowed={deleteAllowed}
                         deleteBlockedReason={deleteBlockedReason}
                         deleteBlockedId={deleteBlockedId}
+                        resetBlockedReason={resetBlockedReason}
+                        resetBlockedId={resetBlockedId}
                         preparingEditUserId={preparingEditUserId}
                         isPreparingEdit={isPreparingEdit}
                         onEdit={onEdit}

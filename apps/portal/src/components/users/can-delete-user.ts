@@ -75,7 +75,7 @@ export function getDeleteUserBlockedReason(params: {
   }
 
   if (params.targetRole === UserRole.ADMIN && params.actorRole !== PlatformRole.SYSTEM_ADMIN) {
-    return 'No puedes eliminar a otro administrador del tenant';
+    return 'No puedes eliminar a otro administrador de la empresa';
   }
 
   if (params.targetIsPrincipalAdmin === true) {

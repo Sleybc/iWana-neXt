@@ -41,6 +41,7 @@ import {
 import { EffectivePermissionsPanel } from '@/components/access-control/EffectivePermissionsPanel';
 import { CompanyRolesAssignmentSection } from './CompanyRolesAssignmentSection';
 import { UserProfileFields } from './UserProfileFields';
+import { getForbiddenUsersMessage } from './users-api-error';
 
 const editUserSchema = z.object({
   email: z.string().trim().email('Ingresa un correo válido.'),
@@ -88,7 +89,7 @@ interface EditUserModalProps {
 function mapError(err: unknown): string {
   if (err instanceof ApiError) {
     if (err.status === 401) return 'Tu sesión expiró. Inicia sesión nuevamente.';
-    if (err.status === 403) return 'No tienes permisos para gestionar usuarios.';
+    if (err.status === 403) return getForbiddenUsersMessage(err);
     if (err.status === 409) return err.message;
     return err.message;
   }

@@ -284,7 +284,9 @@ export class UsersService {
    */
   private assertTenantAssignableRole(role: UserRole): void {
     if (!isTenantAssignableRole(role)) {
-      throw new ForbiddenException('El rol indicado no puede asignarse a un usuario del tenant.');
+      throw new ForbiddenException(
+        'El rol indicado no puede asignarse a un usuario de la empresa.',
+      );
     }
   }
 
@@ -822,7 +824,7 @@ export class UsersService {
       });
       if (existing && !existing.deletedAt) {
         // Usuario activo con ese email — conflicto real
-        throw new ConflictException('Ya existe un usuario con ese email en este tenant.');
+        throw new ConflictException('Ya existe un usuario con ese email en esta empresa.');
       }
 
       // Generar o usar el password provisto
@@ -1307,7 +1309,7 @@ export class UsersService {
         user.role === UserRole.ADMIN &&
         actorRole !== PlatformRole.SYSTEM_ADMIN
       ) {
-        throw new ForbiddenException('No es posible modificar a otro administrador del tenant.');
+        throw new ForbiddenException('No es posible modificar a otro administrador de la empresa.');
       }
 
       // E-01: barrera del principal solo ante cambio real de status/role
@@ -1457,7 +1459,7 @@ export class UsersService {
         });
 
         if (existingUser && existingUser.id !== user.id) {
-          throw new ConflictException('Ya existe un usuario con ese email en este tenant.');
+          throw new ConflictException('Ya existe un usuario con ese email en esta empresa.');
         }
 
         user.email = normalizedEmail;
@@ -1610,7 +1612,7 @@ export class UsersService {
       // E-01: ADMIN peer barrier — mismo modelo que remove().
       if (user.role === UserRole.ADMIN && actorRole !== PlatformRole.SYSTEM_ADMIN) {
         throw new ForbiddenException(
-          'No es posible modificar el email de otro administrador del tenant.',
+          'No es posible modificar el email de otro administrador de la empresa.',
         );
       }
 
@@ -1633,7 +1635,7 @@ export class UsersService {
         });
 
         if (existingUser && existingUser.id !== user.id) {
-          throw new ConflictException('Ya existe un usuario con ese email en este tenant.');
+          throw new ConflictException('Ya existe un usuario con ese email en esta empresa.');
         }
 
         user.email = normalizedEmail;
@@ -1712,7 +1714,7 @@ export class UsersService {
 
       // RF-RBAC-04: solo aplica para ADMIN de tenant — SYSTEM_ADMIN puede eliminar ADMINs
       if (user.role === UserRole.ADMIN && actorRole !== PlatformRole.SYSTEM_ADMIN) {
-        throw new ForbiddenException('No es posible eliminar a otro administrador del tenant.');
+        throw new ForbiddenException('No es posible eliminar a otro administrador de la empresa.');
       }
 
       if (await this.isPrincipalAdminUser(user.tenantId, user.id)) {
@@ -1850,7 +1852,7 @@ export class UsersService {
       // ADR-063 no cubre reset de clave por soporte de plataforma: SYSTEM_ADMIN puede.
       if (user.role === UserRole.ADMIN && actorRole !== PlatformRole.SYSTEM_ADMIN) {
         throw new ForbiddenException(
-          'No es posible reiniciar la contraseña de otro administrador del tenant.',
+          'No es posible reiniciar la contraseña de otro administrador de la empresa.',
         );
       }
 

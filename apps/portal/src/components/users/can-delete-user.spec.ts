@@ -37,7 +37,7 @@ describe('canDeleteUser (RF-RBAC-04 / FE-03)', () => {
         actorUserId: 'admin-1',
         actorRole: UserRole.ADMIN,
       }),
-    ).toBe('No puedes eliminar a otro administrador del tenant');
+    ).toBe('No puedes eliminar a otro administrador de la empresa');
   });
 
   it('permite que SYSTEM_ADMIN elimine a un ADMIN', () => {

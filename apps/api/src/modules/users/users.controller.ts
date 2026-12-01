@@ -557,7 +557,7 @@ export class UsersController {
   @ApiResponse({ status: 401, description: 'Token invalido o expirado.' })
   @ApiResponse({
     status: 403,
-    description: 'No se puede eliminar a otro administrador del tenant.',
+    description: 'No se puede eliminar a otro administrador de la empresa.',
   })
   @ApiResponse({ status: 404, description: 'Usuario no encontrado.' })
   @ApiResponse({

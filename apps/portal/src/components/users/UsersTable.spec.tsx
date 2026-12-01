@@ -206,10 +206,10 @@ describe('UsersTable', () => {
     expect(deleteAsAdmin).toBeDisabled();
     expect(deleteAsAdmin).toHaveAttribute(
       'title',
-      'No puedes eliminar a otro administrador del tenant',
+      'No puedes eliminar a otro administrador de la empresa',
     );
     expect(deleteAsAdmin).toHaveAttribute('aria-describedby', 'delete-blocked-admin-2');
-    expect(screen.getByText('No puedes eliminar a otro administrador del tenant')).toHaveClass(
+    expect(screen.getByText('No puedes eliminar a otro administrador de la empresa')).toHaveClass(
       'sr-only',
     );
     unmount();
@@ -242,6 +242,50 @@ describe('UsersTable', () => {
     });
     expect(deleteAsSystemAdmin).not.toBeDisabled();
     expect(deleteAsSystemAdmin).toHaveAttribute('title', 'Eliminar usuario');
+  });
+
+  describe('Reiniciar contraseña de un administrador', () => {
+    const resetName = 'Reiniciar contraseña de admin2@example.com';
+    const blockedReason =
+      'Solo un administrador de plataforma puede reiniciar la contraseña de otro administrador.';
+
+    it('queda desactivado con su motivo cuando el actor es un administrador de empresa', () => {
+      const { props } = renderTable({ users: [adminUser] });
+
+      const reset = screen.getByRole('button', { name: resetName });
+      expect(reset).toBeDisabled();
+      expect(reset).toHaveAttribute('title', blockedReason);
+      expect(reset).toHaveAttribute('aria-describedby', 'reset-blocked-admin-2');
+      expect(screen.getByText(blockedReason)).toHaveClass('sr-only');
+
+      fireEvent.click(reset);
+      expect(props.onResetPassword).not.toHaveBeenCalled();
+    });
+
+    it('queda habilitado cuando el actor es un administrador de plataforma', () => {
+      const { props } = renderTable({
+        users: [adminUser],
+        currentUserId: 'sys-1',
+        currentUserRole: PlatformRole.SYSTEM_ADMIN,
+      });
+
+      const reset = screen.getByRole('button', { name: resetName });
+      expect(reset).toBeEnabled();
+      expect(reset).toHaveAttribute('title', 'Reiniciar contraseña');
+      expect(reset).not.toHaveAttribute('aria-describedby');
+      expect(screen.queryByText(blockedReason)).toBeNull();
+
+      fireEvent.click(reset);
+      expect(props.onResetPassword).toHaveBeenCalledWith(adminUser);
+    });
+
+    it('sigue habilitado para un usuario que no es administrador', () => {
+      renderTable();
+
+      expect(
+        screen.getByRole('button', { name: 'Reiniciar contraseña de ana@example.com' }),
+      ).toBeEnabled();
+    });
   });
 
   describe('ADR-065: PortalTablePager (page-based)', () => {

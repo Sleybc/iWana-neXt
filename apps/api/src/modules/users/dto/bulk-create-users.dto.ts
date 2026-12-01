@@ -11,7 +11,7 @@ export const BulkCreateUserItemSchema = z
     email: z.string().email('Email inválido').max(USER_FIELD_MAX.email),
     // Los roles de plataforma no son asignables desde el CRUD del tenant (H-01).
     role: z.nativeEnum(UserRole, { error: 'Rol inválido' }).refine(isTenantAssignableRole, {
-      message: 'El rol indicado no puede asignarse a un usuario del tenant.',
+      message: 'El rol indicado no puede asignarse a un usuario de la empresa.',
     }),
     firstName: z.string().max(USER_FIELD_MAX.firstName).optional(),
     lastName: z.string().max(USER_FIELD_MAX.lastName).optional(),
