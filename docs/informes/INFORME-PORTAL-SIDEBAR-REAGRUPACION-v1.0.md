@@ -135,3 +135,5 @@ Detalle de las 4 suites rojas del portal:
 **Sin verificar y riesgo:**
 - Falta un E2E que mida la ocultación y el borde; hoy solo están verificados en Chrome a mano. Tampoco se verificó el punto de un grupo recogido con datos reales.
 - Al recargar con una preferencia guardada, el grupo se abre un instante después de hidratar. Así se evita el desajuste de hidratación.
+- **G6.5 de `38fcad31`: rojo.** Run CI `46682037533`; E2E Web Admin Smoke `46682037540` en success. Fallan 8 capturas `toHaveScreenshot` de `portal-settings-access-ui` y `portal-settings-organization-ui` (tablet y desktop, claro y oscuro), con ~840 px distintos, todos en la columna del aside. Es el cambio visual aprobado del menú; la revisión de pruebas no había incluido las capturas. Corrección: baselines Linux tomados de los artefactos del CI, igual que en `01384b7c`. En local pasan 22/22 dos veces con la configuración del CI.
+- **Pendiente:** las 8 referencias `-chromium-win32` equivalentes se regeneran en el puesto Windows.
