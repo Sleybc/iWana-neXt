@@ -31,6 +31,11 @@ interface FieldShape {
   itemEnumValues: string[] | null;
 }
 
+/** Esquema validado de un pipe: `preprocess` lo deja en `out`; `transform`, en `in`. */
+function innerOfPipe(pipe: z.ZodPipe): z.ZodTypeAny {
+  return (pipe.in instanceof z.ZodTransform ? pipe.out : pipe.in) as z.ZodTypeAny;
+}
+
 function fieldShape(schema: z.ZodTypeAny): FieldShape {
   const shape: FieldShape = {
     optional: false,
@@ -42,21 +47,20 @@ function fieldShape(schema: z.ZodTypeAny): FieldShape {
   for (;;) {
     if (current instanceof z.ZodOptional) {
       shape.optional = true;
-      current = current.unwrap();
+      current = current.unwrap() as z.ZodTypeAny;
     } else if (current instanceof z.ZodDefault) {
       shape.optional = true;
-      current = current.removeDefault();
+      current = current.removeDefault() as z.ZodTypeAny;
     } else if (current instanceof z.ZodNullable) {
       shape.nullable = true;
-      current = current.unwrap();
-    } else if (current instanceof z.ZodEffects) {
-      current = current.innerType();
+      current = current.unwrap() as z.ZodTypeAny;
+    } else if (current instanceof z.ZodPipe) {
+      current = innerOfPipe(current);
     } else break;
   }
+  // En zod 4 `z.nativeEnum` también es `ZodEnum`; `options` trae sus valores.
   if (current instanceof z.ZodEnum) shape.enumValues = [...(current.options as string[])];
-  else if (current instanceof z.ZodNativeEnum) {
-    shape.enumValues = Object.values(current.enum as Record<string, string>);
-  } else if (current instanceof z.ZodLiteral) shape.enumValues = [current.value as string];
+  else if (current instanceof z.ZodLiteral) shape.enumValues = [current.value as string];
   else if (current instanceof z.ZodArray) {
     const item = fieldShape(current.element as z.ZodTypeAny);
     shape.itemEnumValues = item.enumValues;
@@ -65,7 +69,7 @@ function fieldShape(schema: z.ZodTypeAny): FieldShape {
 }
 
 function objectShape(schema: z.ZodTypeAny): Record<string, z.ZodTypeAny> {
-  const inner = schema instanceof z.ZodEffects ? schema.innerType() : schema;
+  const inner = schema instanceof z.ZodPipe ? innerOfPipe(schema) : schema;
   return (inner as z.ZodObject<Record<string, z.ZodTypeAny>>).shape;
 }
 

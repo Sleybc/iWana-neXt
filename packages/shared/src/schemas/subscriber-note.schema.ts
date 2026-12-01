@@ -10,10 +10,10 @@ import { ListMetaSchema } from './list-meta.schema';
 export const SUBSCRIBER_NOTE_BODY_MAX_LENGTH = 2000;
 
 export const SubscriberNoteSchema = z.object({
-  id: z.string().uuid(),
-  subscriberId: z.string().uuid(),
+  id: z.string().guid(),
+  subscriberId: z.string().guid(),
   body: z.string().min(1).max(SUBSCRIBER_NOTE_BODY_MAX_LENGTH),
-  createdBy: z.string().uuid(),
+  createdBy: z.string().guid(),
   /** ISO 8601. */
   createdAt: z.string().datetime({ offset: true }),
 });

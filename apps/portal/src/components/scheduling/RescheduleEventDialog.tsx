@@ -39,7 +39,7 @@ const rescheduleSchema = z
     scheduledDateLocal: z.string().min(1, 'Selecciona la fecha de visita.'),
     scheduledStartTimeLocal: z.string().min(1, 'Selecciona la hora de llegada.'),
     durationMinutes: z.coerce
-      .number({ invalid_type_error: 'Ingresa una duración válida.' })
+      .number<number>({ error: 'Ingresa una duración válida.' })
       .int('Ingresa una duración válida.')
       .min(15, 'La duración mínima es de 15 minutos.')
       .max(12 * 60, 'La duración máxima es de 12 horas.'),

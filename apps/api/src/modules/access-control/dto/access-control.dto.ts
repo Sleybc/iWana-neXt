@@ -73,7 +73,7 @@ export const replaceProfilePermissionsSchema = z
 
 export const replaceUserProfilesSchema = z
   .object({
-    profileIds: z.array(z.string().uuid()).max(64),
+    profileIds: z.array(z.string().guid()).max(64),
   })
   .superRefine((value, ctx) => {
     if (hasDuplicates(value.profileIds)) {

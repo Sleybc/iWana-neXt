@@ -308,7 +308,7 @@ export class TransitionTaskDto {
 }
 
 export const LinkScheduleEventSchema = z.object({
-  scheduleEventId: z.string().uuid(),
+  scheduleEventId: z.string().guid(),
 });
 
 export type LinkScheduleEventInput = z.infer<typeof LinkScheduleEventSchema>;
@@ -320,7 +320,7 @@ export class LinkScheduleEventDto {
 }
 
 export const LinkTaskWorkOrderSchema = z.object({
-  workOrderId: z.string().uuid(),
+  workOrderId: z.string().guid(),
 });
 
 export type LinkTaskWorkOrderInput = z.infer<typeof LinkTaskWorkOrderSchema>;

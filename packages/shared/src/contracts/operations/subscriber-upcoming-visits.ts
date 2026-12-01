@@ -106,8 +106,8 @@ export const SubscriberUpcomingVisitOriginSchema = z
     type: z.enum(SUBSCRIBER_UPCOMING_VISIT_ORIGIN_TYPES),
     ticketId: z.string().min(1).nullable(),
     ticketNumber: z.string().nullable(),
-    expedienteId: z.string().uuid().nullable(),
-    contractId: z.string().uuid().nullable(),
+    expedienteId: z.string().guid().nullable(),
+    contractId: z.string().guid().nullable(),
   })
   .strict()
   .refine((origin) => (origin.type === 'TICKET') === (origin.ticketId !== null), {
@@ -118,9 +118,9 @@ export const SubscriberUpcomingVisitItemSchema = z
   .object({
     key: z.string().regex(/^(REQUEST|EVENT):/u),
     kind: z.enum(SUBSCRIBER_UPCOMING_VISIT_KINDS),
-    id: z.string().uuid(),
-    visitRequestId: z.string().uuid().nullable(),
-    scheduleEventId: z.string().uuid().nullable(),
+    id: z.string().guid(),
+    visitRequestId: z.string().guid().nullable(),
+    scheduleEventId: z.string().guid().nullable(),
     status: z.union([z.nativeEnum(VisitRequestStatus), z.nativeEnum(ScheduleEventStatus)]),
     workType: z.nativeEnum(WfmWorkType),
     scheduledAt: isoString.nullable(),

@@ -267,7 +267,7 @@ export class AnnulExecutionOrderDto {
 export const AssignExecutionOrderSchema = z
   .object({
     assigneeType: z.enum(['TECHNICIAN', 'CREW']),
-    assigneeId: z.string().uuid(),
+    assigneeId: z.string().guid(),
     reason: safeTextField(1000).optional().nullable(),
   })
   .strict();
@@ -306,7 +306,7 @@ export const UnblockExecutionOrderSchema = z
 
 export const RegisterEvidenceSchema = z
   .object({
-    mediaAssetId: z.string().uuid(),
+    mediaAssetId: z.string().guid(),
     evidenceType: z.enum(['PHOTO', 'DOCUMENT', 'SIGNATURE']),
     requirementKey: z.string().trim().min(1).max(128),
     expiresAt: z
@@ -789,8 +789,8 @@ export const ListExecutionOrdersQuerySchema = z
     status: z.nativeEnum(ExecutionOrderStatus).optional(),
     result: z.nativeEnum(ExecutionOrderResult).optional(),
     workType: z.nativeEnum(WfmWorkType).optional(),
-    assigneeId: z.string().uuid().optional(),
-    organizationSiteId: z.string().uuid().optional(),
+    assigneeId: z.string().guid().optional(),
+    organizationSiteId: z.string().guid().optional(),
     ticketId: z.string().trim().max(160).optional(),
     taskId: z.string().trim().max(160).optional(),
     visitRequestId: z.string().trim().max(160).optional(),
@@ -1041,7 +1041,7 @@ export const DispatchExecutionOrderSchema = z
     workType: z.nativeEnum(WfmWorkType),
     // Obligatoria (spec §3.6.1): sin sede la OT nace muerta —visible pero
     // inasignable por el fail-closed de `assertSupervisionScope`—.
-    organizationSiteId: z.string().uuid(),
+    organizationSiteId: z.string().guid(),
     customerDisplayLabel: z.string().trim().min(1).max(160),
     serviceAddress: z.string().trim().max(500).optional().nullable(),
     municipality: z.string().trim().max(160).optional().nullable(),
@@ -1050,7 +1050,7 @@ export const DispatchExecutionOrderSchema = z
     workInstructions: safeTextField(4000).optional().nullable(),
     ticketId: z.string().trim().max(160).optional().nullable(),
     taskId: z.string().trim().max(160).optional().nullable(),
-    subscriberId: z.string().uuid().optional().nullable(),
+    subscriberId: z.string().guid().optional().nullable(),
   })
   .strict()
   .superRefine((value, ctx) => {

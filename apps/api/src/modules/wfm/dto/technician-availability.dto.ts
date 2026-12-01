@@ -16,7 +16,7 @@ import { TechnicianAvailabilityType } from '@iwana/shared';
 
 /** Schema Zod para crear disponibilidad/bloqueo de responsable operativo. */
 export const CreateTechnicianAvailabilitySchema = z.object({
-  userId: z.string().uuid(),
+  userId: z.string().guid(),
   type: z.nativeEnum(TechnicianAvailabilityType),
   startsAt: z.string().datetime({ offset: true }),
   endsAt: z.string().datetime({ offset: true }),

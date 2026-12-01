@@ -16,8 +16,8 @@ export type SubscriberDocumentKind = (typeof SUBSCRIBER_DOCUMENT_KINDS)[number];
 
 export const SubscriberDocumentSchema = z
   .object({
-    id: z.string().uuid(),
-    subscriberId: z.string().uuid(),
+    id: z.string().guid(),
+    subscriberId: z.string().guid(),
     kind: z.enum(SUBSCRIBER_DOCUMENT_KINDS),
     contentType: z.string().max(100),
     sizeBytes: z.number().int().min(0),

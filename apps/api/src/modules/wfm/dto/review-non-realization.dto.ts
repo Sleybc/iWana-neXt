@@ -17,7 +17,7 @@ export type ReviewNonRealizationDecisionType = z.infer<typeof ReviewNonRealizati
  * La clasificación original del técnico se conserva (ADR-077 D2).
  */
 export const ReviewNonRealizationSchema = z.object({
-  nonRealizationCauseId: z.string().uuid(),
+  nonRealizationCauseId: z.string().guid(),
   notes: z.string().trim().max(500).optional().nullable(),
   decision: ReviewNonRealizationDecision.optional(),
 });

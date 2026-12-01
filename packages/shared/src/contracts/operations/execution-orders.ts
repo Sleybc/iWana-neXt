@@ -673,31 +673,31 @@ export const ReverseItemUsageCommandSchema = z
 
 export const InventoryConsumptionReversalRequestedV1Schema = z
   .object({
-    executionOrderId: z.string().uuid(),
-    eventId: z.string().uuid().optional(),
+    executionOrderId: z.string().guid(),
+    eventId: z.string().guid().optional(),
     intentId: z.string().optional(),
-    reversalRequestId: z.string().uuid(),
-    inventoryRequestId: z.string().uuid(),
+    reversalRequestId: z.string().guid(),
+    inventoryRequestId: z.string().guid(),
     originalStockMovementId: z.string().trim().min(1).max(160),
     technicianCustodyId: z.string().trim().min(1).max(160),
-    actorUserId: z.string().uuid(),
+    actorUserId: z.string().guid(),
   })
   .strict();
 
 export const InventoryReversalConfirmedV1Schema = z
   .object({
-    executionOrderId: z.string().uuid(),
+    executionOrderId: z.string().guid(),
     intentId: z.string().optional(),
-    reversalRequestId: z.string().uuid(),
+    reversalRequestId: z.string().guid(),
     stockMovementId: z.string().trim().min(1).max(160),
   })
   .strict();
 
 export const InventoryReversalRejectedV1Schema = z
   .object({
-    executionOrderId: z.string().uuid(),
+    executionOrderId: z.string().guid(),
     intentId: z.string().optional(),
-    reversalRequestId: z.string().uuid(),
+    reversalRequestId: z.string().guid(),
     reasonCode: z.enum(INVENTORY_REVERSAL_REJECTION_REASON_CODES),
   })
   .strict();
@@ -705,10 +705,10 @@ export const InventoryReversalRejectedV1Schema = z
 /** Payload validado en runtime al cruzar el límite Redis/API. */
 export const InventoryConsumptionRequestedV2Schema = z
   .object({
-    executionOrderId: z.string().uuid(),
-    eventId: z.string().uuid().optional(),
+    executionOrderId: z.string().guid(),
+    eventId: z.string().guid().optional(),
     intentId: z.string().optional(),
-    inventoryRequestId: z.string().uuid(),
+    inventoryRequestId: z.string().guid(),
     itemId: z.string().trim().min(1).max(160),
     quantity: z.number().finite().positive(),
     serial: z.string().trim().min(1).max(160).optional(),
@@ -716,7 +716,7 @@ export const InventoryConsumptionRequestedV2Schema = z
     action: z.nativeEnum(ExecutionOrderItemAction),
     finalDisposition: z.nativeEnum(InventoryDisposition),
     subscriberId: z.string().trim().min(1).max(160).nullable(),
-    actorUserId: z.string().uuid(),
+    actorUserId: z.string().guid(),
   })
   .strict()
   .superRefine((payload, context) => {
@@ -743,13 +743,13 @@ export const InventoryConsumptionRequestedV2Schema = z
 /** Envelope V2 validado antes de seleccionar tenant o invocar el ledger. */
 export const InventoryConsumptionRequestedV2EnvelopeSchema = z
   .object({
-    eventId: z.string().uuid(),
+    eventId: z.string().guid(),
     eventType: z.literal('InventoryConsumptionRequestedV2'),
-    tenantId: z.string().uuid(),
-    aggregateId: z.string().uuid(),
+    tenantId: z.string().guid(),
+    aggregateId: z.string().guid(),
     aggregateVersion: z.number().int().positive(),
     occurredAt: z.string().datetime({ offset: true }),
-    correlationId: z.string().uuid(),
+    correlationId: z.string().guid(),
     payload: InventoryConsumptionRequestedV2Schema,
   })
   .strict()
@@ -780,13 +780,13 @@ export const InventoryConsumptionRequestedV2EnvelopeSchema = z
 /** Envelope tipado de la solicitud; el motivo no pertenece a este contrato. */
 export const InventoryConsumptionReversalRequestedV1EnvelopeSchema = z
   .object({
-    eventId: z.string().uuid(),
+    eventId: z.string().guid(),
     eventType: z.literal('InventoryConsumptionReversalRequestedV1'),
-    tenantId: z.string().uuid(),
-    aggregateId: z.string().uuid(),
+    tenantId: z.string().guid(),
+    aggregateId: z.string().guid(),
     aggregateVersion: z.number().int().positive(),
     occurredAt: z.string().datetime({ offset: true }),
-    correlationId: z.string().uuid(),
+    correlationId: z.string().guid(),
     payload: InventoryConsumptionReversalRequestedV1Schema,
   })
   .strict()
@@ -810,7 +810,7 @@ export const InventoryConsumptionReversalRequestedV1EnvelopeSchema = z
 /** Job interno firmado que cruza Redis; el HMAC cubre tenantId y envelope. */
 export const SignedInventoryExecutionRequestSchema = z
   .object({
-    tenantId: z.string().uuid(),
+    tenantId: z.string().guid(),
     envelope: InventoryConsumptionRequestedV2EnvelopeSchema,
     signature: z.string().regex(/^[a-f0-9]{64}$/iu),
   })
@@ -830,7 +830,7 @@ export type SignedInventoryExecutionRequest = z.infer<typeof SignedInventoryExec
 /** Job firmado para la variante de reverso, con el mismo HMAC y aislamiento tenant. */
 export const SignedInventoryExecutionReversalRequestSchema = z
   .object({
-    tenantId: z.string().uuid(),
+    tenantId: z.string().guid(),
     envelope: InventoryConsumptionReversalRequestedV1EnvelopeSchema,
     signature: z.string().regex(/^[a-f0-9]{64}$/iu),
   })

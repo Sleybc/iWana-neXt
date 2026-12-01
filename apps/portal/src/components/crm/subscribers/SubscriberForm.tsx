@@ -142,10 +142,15 @@ function resolveIssueField(path: readonly PropertyKey[]): keyof SubscriberFormVa
   return typeof root === 'string' ? (root as keyof SubscriberFormValues) : null;
 }
 
-function flattenZodIssues(error: z.ZodError): z.ZodIssue[] {
-  return error.issues.flatMap((issue) =>
-    issue.code === z.ZodIssueCode.invalid_union
-      ? issue.unionErrors.flatMap(flattenZodIssues)
+// En zod 4 las ramas de `invalid_union` traen rutas relativas a la unión: se les antepone la suya.
+function flattenZodIssues(issues: readonly z.core.$ZodIssue[]): z.core.$ZodIssue[] {
+  return issues.flatMap((issue) =>
+    issue.code === 'invalid_union'
+      ? issue.errors.flatMap((branch) =>
+          flattenZodIssues(
+            branch.map((inner) => ({ ...inner, path: [...issue.path, ...inner.path] })),
+          ),
+        )
       : [issue],
   );
 }
@@ -395,7 +400,7 @@ export function SubscriberForm({ initialData, onSave, onCancel }: SubscriberForm
         setError('phone', { type: 'contact-required', message });
       }
 
-      const issues = flattenZodIssues(result.error);
+      const issues = flattenZodIssues(result.error.issues);
       issues.forEach((issue) => {
         const field = resolveIssueField(issue.path);
         if (!field || (field === 'nitVerificationDigit' && digitError)) return;

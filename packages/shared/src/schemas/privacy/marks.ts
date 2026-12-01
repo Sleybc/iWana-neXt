@@ -10,11 +10,11 @@ export const privacyMarkEventSchema = z.enum(['OPEN', 'CLOSE']);
 
 export const partyPrivacyMarkSchema = z
   .object({
-    id: z.string().uuid(),
-    partyId: z.string().uuid(),
+    id: z.string().guid(),
+    partyId: z.string().guid(),
     mark: privacyMarkSchema,
     event: privacyMarkEventSchema,
-    requestId: z.string().uuid().nullable(),
+    requestId: z.string().guid().nullable(),
     occurredAt: z.string().datetime({ offset: true }),
   })
   .strict();

@@ -108,7 +108,7 @@ export function isMigrationImportableUserRole(role: UserRole): role is Migration
 
 export const MigrationUispUserSchema = z
   .object({
-    id: z.string().uuid(),
+    id: z.string().guid(),
     uispUserId: z.number().int().positive(),
     /** `null` si la fila es `SIN_DATOS` o ya se resolvió (PII purgada). */
     displayName: z.string().nullable(),
@@ -119,9 +119,9 @@ export const MigrationUispUserSchema = z
     source: z.enum(MIGRATION_UISP_USER_SOURCES),
     status: z.enum(MIGRATION_UISP_USER_STATUSES),
     /** Usuario de iWana con el mismo correo (HMAC); propuesta para enlazar. */
-    matchedUserId: z.string().uuid().nullable(),
+    matchedUserId: z.string().guid().nullable(),
     /** Usuario enlazado o creado; `null` mientras esté `PENDIENTE` o si se descartó. */
-    targetUserId: z.string().uuid().nullable(),
+    targetUserId: z.string().guid().nullable(),
     proposedRole: z.nativeEnum(UserRole).nullable(),
     /** Lotes con intermedias vigentes que mencionan este número. */
     referencedInBatches: z.number().int().min(0),
@@ -148,7 +148,7 @@ function hasUniqueValues(values: readonly string[]): boolean {
  */
 export const MigrationUispUserResolveItemSchema = z
   .object({
-    id: z.string().uuid(),
+    id: z.string().guid(),
     action: z.enum(MIGRATION_UISP_USER_ACTIONS),
     role: z.nativeEnum(UserRole).optional(),
     displayName: z
@@ -163,14 +163,14 @@ export const MigrationUispUserResolveItemSchema = z
      * Solo con ENLAZAR: usuario de iWana elegido a mano (2026-11-15), para filas «sin datos» o
      * sin coincidencia por correo. Sin él, ENLAZAR usa la coincidencia por correo.
      */
-    targetUserId: z.string().uuid().optional(),
+    targetUserId: z.string().guid().optional(),
     /**
      * Solo con CREAR (spec v1.5 §2.3): roles de empresa (perfiles de acceso) que se asignan al
      * usuario creado. Misma regla que el alta por archivo. Exige ADMIN con
      * `access.assignments.manage`; si no, la API responde 403.
      */
     accessProfileIds: z
-      .array(z.string().uuid('Rol de empresa inválido'))
+      .array(z.string().guid('Rol de empresa inválido'))
       .max(20, 'Máximo 20 roles de empresa por usuario')
       .refine((ids) => new Set(ids).size === ids.length, {
         message: 'Roles de empresa repetidos',
@@ -227,7 +227,7 @@ export interface MigrationUispUsersResolveResult {
 }
 
 const rowIdsSchema = z
-  .array(z.string().uuid())
+  .array(z.string().guid())
   .min(1)
   .max(MAX_BATCH_ITEMS)
   .refine(hasUniqueValues, 'Filas repetidas.');
@@ -296,8 +296,8 @@ export const MIGRATION_IMPORT_FETCH_UISP_USERS_JOB = 'fetch-uisp-users';
 export const MigrationFetchUispUsersJobSchema = z
   .object({
     version: z.literal(1),
-    tenantId: z.string().uuid(),
-    actorId: z.string().uuid(),
+    tenantId: z.string().guid(),
+    actorId: z.string().guid(),
   })
   .strict();
 export type MigrationFetchUispUsersJob = z.infer<typeof MigrationFetchUispUsersJobSchema>;

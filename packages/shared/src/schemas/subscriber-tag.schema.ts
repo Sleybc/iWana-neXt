@@ -28,7 +28,7 @@ const tagColorSchema = z
 
 /** Chip que viaja en la lista, el detalle y la ficha del suscriptor. */
 export const SubscriberTagChipSchema = z.object({
-  id: z.string().uuid(),
+  id: z.string().guid(),
   name: z.string().min(1).max(SUBSCRIBER_TAG_NAME_MAX_LENGTH),
   color: z.string().regex(SUBSCRIBER_TAG_COLOR_PATTERN),
 });

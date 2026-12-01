@@ -87,10 +87,10 @@ export const createDataSubjectRequestSchema = z
     requesterDocumentType: z.nativeEnum(DocumentTypeParty),
     requesterDocument: z.string().trim().min(1).max(100),
     requesterContact: z.string().trim().min(1).max(220),
-    requesterEvidenceMediaId: z.string().uuid().nullable().optional(),
+    requesterEvidenceMediaId: z.string().guid().nullable().optional(),
     identityVerificationMethod: identityVerificationMethodSchema.optional(),
-    partyId: z.string().uuid().optional(),
-    disputedContractIds: z.array(z.string().uuid()).min(1).max(20).optional(),
+    partyId: z.string().guid().optional(),
+    disputedContractIds: z.array(z.string().guid()).min(1).max(20).optional(),
     receivedAt: civilDateSchema.optional(),
   })
   .strict()
@@ -183,7 +183,7 @@ export const createDataSubjectRequestSchema = z
 export const verifyIdentityRequestSchema = z
   .object({
     identityVerificationMethod: identityVerificationMethodSchema,
-    requesterEvidenceMediaId: z.string().uuid().nullable().optional(),
+    requesterEvidenceMediaId: z.string().guid().nullable().optional(),
   })
   .strict()
   .superRefine((input, context) => {
@@ -204,7 +204,7 @@ export const listDataSubjectRequestsQuerySchema = z
     status: requestStatusSchema.optional(),
     kind: requestKindSchema.optional(),
     dueWithinDays: z.coerce.number().int().min(0).max(365).optional(),
-    cursor: z.string().uuid().optional(),
+    cursor: z.string().guid().optional(),
     limit: z.coerce.number().int().min(1).max(100).default(50),
   })
   .strict();
@@ -224,7 +224,7 @@ export const resolveRequestSchema = z
     erasure: z
       .object({
         confirm: z.literal(true),
-        expedienteIds: z.array(z.string().uuid()).max(500),
+        expedienteIds: z.array(z.string().guid()).max(500),
       })
       .strict()
       .optional(),
@@ -265,15 +265,15 @@ export const erasurePreviewSchema = z
   .object({
     eligible: z.boolean(),
     blockers: z.array(erasureBlockerSchema),
-    candidateExpedienteIds: z.array(z.string().uuid()).max(500),
-    counts: z.record(erasureCategorySchema, z.number().int().nonnegative()),
+    candidateExpedienteIds: z.array(z.string().guid()).max(500),
+    counts: z.partialRecord(erasureCategorySchema, z.number().int().nonnegative()),
     categories: z.array(erasureCategorySchema),
   })
   .strict();
 
 export const requestEventSchema = z
   .object({
-    id: z.string().uuid(),
+    id: z.string().guid(),
     fromStatus: requestStatusSchema.nullable(),
     toStatus: requestStatusSchema,
     reason: z.string().nullable(),
@@ -283,18 +283,18 @@ export const requestEventSchema = z
 
 export const requestTaskSchema = z
   .object({
-    id: z.string().uuid(),
+    id: z.string().guid(),
     kind: requestTaskKindSchema,
     dueAt: civilDateSchema,
     doneAt: z.string().datetime({ offset: true }).nullable(),
-    doneBy: z.string().uuid().nullable(),
+    doneBy: z.string().guid().nullable(),
     note: z.string().nullable(),
   })
   .strict();
 
 export const dataSubjectRequestSummarySchema = z
   .object({
-    id: z.string().uuid(),
+    id: z.string().guid(),
     kind: requestKindSchema,
     right: requestRightSchema,
     purpose: dataPurposeSchema.nullable(),
@@ -321,8 +321,8 @@ const requesterIdentitySchema = z
 
 export const dataSubjectRequestDetailRequestSchema = z
   .object({
-    id: z.string().uuid(),
-    partyId: z.string().uuid().nullable(),
+    id: z.string().guid(),
+    partyId: z.string().guid().nullable(),
     requesterKind: requesterKindSchema,
     kind: requestKindSchema,
     right: requestRightSchema,
@@ -332,14 +332,14 @@ export const dataSubjectRequestDetailRequestSchema = z
     completeAt: z.string().datetime({ offset: true }).nullable(),
     dueAt: civilDateSchema,
     impersonationComplaintDueAt: civilDateSchema.nullable(),
-    suspendedContractIds: z.array(z.string().uuid()),
+    suspendedContractIds: z.array(z.string().guid()),
     extendedUntil: civilDateSchema.nullable(),
     infoRequiredAt: z.string().datetime({ offset: true }).nullable(),
     desistAt: civilDateSchema.nullable(),
     responseText: z.string().nullable(),
     responseChannel: responseChannelSchema.nullable(),
     resolvedAt: z.string().datetime({ offset: true }).nullable(),
-    resolvedBy: z.string().uuid().nullable(),
+    resolvedBy: z.string().guid().nullable(),
     transferredTo: z.string().nullable(),
     legalBasis: requestLegalBasisSchema.nullable(),
     transferDueAt: civilDateSchema,

@@ -38,7 +38,7 @@ export const TicketPartyRefSchema = z
     displayName: z.string().max(300).nullable(),
     nameState: z.enum(TICKET_PARTY_NAME_STATES),
     profile: z
-      .object({ kind: z.enum(TICKET_PARTY_PROFILE_KINDS), id: z.string().uuid() })
+      .object({ kind: z.enum(TICKET_PARTY_PROFILE_KINDS), id: z.string().guid() })
       .strict()
       .nullable(),
   })
@@ -70,12 +70,12 @@ export type TicketActiveVisitStatus = (typeof TICKET_ACTIVE_VISIT_STATUSES)[numb
 /** Visita activa: estado en `TICKET_ACTIVE_VISIT_STATUSES`, la más reciente. Sin datos personales. */
 export const TicketActiveVisitSchema = z
   .object({
-    id: z.string().uuid(),
+    id: z.string().guid(),
     status: z.enum(TICKET_ACTIVE_VISIT_STATUSES),
     windowKind: z.enum(TICKET_VISIT_WINDOW_KINDS).nullable(),
     windowStartAt: z.string().datetime().nullable(),
     windowEndAt: z.string().datetime().nullable(),
-    scheduleEventId: z.string().uuid().nullable(),
+    scheduleEventId: z.string().guid().nullable(),
   })
   .strict();
 export type TicketActiveVisit = z.infer<typeof TicketActiveVisitSchema>;
@@ -83,7 +83,7 @@ export type TicketActiveVisit = z.infer<typeof TicketActiveVisitSchema>;
 /** Orden de ejecución (D4): la más reciente no anulada con `ticket_id` = ticket. Sin datos del cliente. */
 export const TicketExecutionOrderSchema = z
   .object({
-    id: z.string().uuid(),
+    id: z.string().guid(),
     number: z.string().max(40),
     status: z.nativeEnum(ExecutionOrderStatus),
     result: z.nativeEnum(ExecutionOrderResult).nullable(),
@@ -138,7 +138,7 @@ export const ExecutionOrderLookupQuerySchema = z
   .object({
     number: z.string().trim().toUpperCase().pipe(z.string().regex(EXECUTION_ORDER_NUMBER_PATTERN)),
     /** Ticket desde el que se busca: con él la respuesta distingue THIS de OTHER. */
-    ticketId: z.string().uuid().optional(),
+    ticketId: z.string().guid().optional(),
   })
   .strict();
 export type ExecutionOrderLookupQuery = z.output<typeof ExecutionOrderLookupQuerySchema>;
@@ -169,7 +169,7 @@ export type LinkExecutionOrderResponse = z.infer<typeof LinkExecutionOrderRespon
 
 export const LinkExecutionOrderBodySchema = z
   .object({
-    executionOrderId: z.string().uuid(),
+    executionOrderId: z.string().guid(),
     notes: z.string().max(TICKET_LINK_NOTES_MAX_LENGTH).nullable().optional(),
   })
   .strict();

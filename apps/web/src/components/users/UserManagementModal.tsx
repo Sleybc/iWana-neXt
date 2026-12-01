@@ -147,7 +147,7 @@ export function UserManagementModal({
     watch,
     control,
     formState: { errors },
-  } = useForm<UpdateUserFormValues>({
+  } = useForm<z.input<typeof updateUserSchema>, unknown, UpdateUserFormValues>({
     resolver: zodResolver(updateUserSchema),
     defaultValues: {
       role: user ? normalizeWebUserRole(user.role) : 'NOC',

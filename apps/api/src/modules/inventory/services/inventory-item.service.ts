@@ -24,6 +24,7 @@ import {
 import { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
 import {
   CreateInventoryItemInput,
+  CreateInventoryItemRequest,
   CreateInventoryItemSchema,
   InventoryPickerSearchQueryInput,
   InventoryPickerSearchQuerySchema,
@@ -812,7 +813,10 @@ export class InventoryItemService {
     return mapItemToResponse(item, category);
   }
 
-  async create(input: CreateInventoryItemInput, actor: JwtPayload): Promise<InventoryItemResponse> {
+  async create(
+    input: CreateInventoryItemRequest,
+    actor: JwtPayload,
+  ): Promise<InventoryItemResponse> {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
     const validated = CreateInventoryItemSchema.parse(input);
     await this.assertCommercialReferenceValid(validated.commercialReferenceId);

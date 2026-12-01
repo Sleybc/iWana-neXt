@@ -17,7 +17,7 @@ const subscriberAuthorizationSchema = z
   .object({
     purpose: dataPurposeSchema,
     granted: z.boolean(),
-    legalTextId: z.string().uuid(),
+    legalTextId: z.string().guid(),
   })
   .strict();
 
@@ -120,7 +120,7 @@ export type SearchSubscribersInput = z.infer<typeof SearchSubscribersSchema>;
 /** Servicio elegido por la regla determinista de la lista operativa. */
 export const SubscriberPrimaryServiceSchema = z
   .object({
-    contractId: z.string().uuid(),
+    contractId: z.string().guid(),
     planName: z.string().nullable(),
     status: z.enum(['ACTIVE', 'SUSPENDED', 'DRAFT']),
     city: z.string().nullable(),
@@ -150,7 +150,7 @@ export const SubscriberListFiltersSchema = z
     fiscalIncomplete: z.boolean().optional(),
     withoutLiveServices: z.boolean().optional(),
     /** Etiqueta manual (ADR-110 D8): solo suscriptores que la tienen asignada. */
-    tagId: z.string().uuid().optional(),
+    tagId: z.string().guid().optional(),
   })
   .strict();
 
@@ -264,7 +264,10 @@ export const naturalSubscriberSchema = z.object({
   firstName: z.string().min(1, 'El nombre es requerido').max(300),
   lastName: z.string().min(1, 'El apellido es requerido').max(300),
   stratum: z
-    .number({ required_error: 'El estrato es requerido para persona natural' })
+    .number({
+      error: (issue) =>
+        issue.input === undefined ? 'El estrato es requerido para persona natural' : undefined,
+    })
     .int()
     .min(1, 'El estrato debe estar entre 1 y 6')
     .max(6, 'El estrato debe estar entre 1 y 6'),
@@ -286,9 +289,9 @@ export const naturalSubscriberSchema = z.object({
   postalCode: z.string().max(20).optional(),
   latitude: z.number().min(-90).max(90).optional(),
   longitude: z.number().min(-180).max(180).optional(),
-  coverageNodeId: z.string().uuid().optional(),
+  coverageNodeId: z.string().guid().optional(),
   externalId: z.string().max(160).optional(),
-  expedienteId: z.string().uuid().optional(),
+  expedienteId: z.string().guid().optional(),
   manualOverrideReason: z.string().min(10).max(500).optional(),
   authorizations: authorizationsSchema,
   authorizationChannel: z.nativeEnum(ConsentChannel).optional(),
@@ -325,9 +328,9 @@ export const juridicaSubscriberSchema = z.object({
   postalCode: z.string().max(20).optional(),
   latitude: z.number().min(-90).max(90).optional(),
   longitude: z.number().min(-180).max(180).optional(),
-  coverageNodeId: z.string().uuid().optional(),
+  coverageNodeId: z.string().guid().optional(),
   externalId: z.string().max(160).optional(),
-  expedienteId: z.string().uuid().optional(),
+  expedienteId: z.string().guid().optional(),
   manualOverrideReason: z.string().min(10).max(500).optional(),
   authorizations: authorizationsSchema,
   authorizationChannel: z.nativeEnum(ConsentChannel).optional(),
@@ -388,9 +391,9 @@ export const UpdateSubscriberSchema = z.object({
   postalCode: z.string().max(20).optional(),
   latitude: z.number().min(-90).max(90).optional(),
   longitude: z.number().min(-180).max(180).optional(),
-  coverageNodeId: z.string().uuid().optional(),
+  coverageNodeId: z.string().guid().optional(),
   externalId: z.string().max(160).optional(),
-  expedienteId: z.string().uuid().nullable().optional(),
+  expedienteId: z.string().guid().nullable().optional(),
   manualOverrideReason: z.string().min(10).max(500).nullable().optional(),
   vatResponsibility: z.nativeEnum(VatResponsibility).optional(),
   rutResponsibilities: rutResponsibilitiesSchema.optional(),

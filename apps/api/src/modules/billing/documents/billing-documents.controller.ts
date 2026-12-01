@@ -152,7 +152,7 @@ const DocumentListQuerySchema = z
     status: z.enum(BILLING_DOCUMENT_STATUSES).optional(),
     paymentState: z.enum(BILLING_PERIOD_PAYMENT_STATES).optional(),
     cycleDay: z.coerce.number().int().min(1).max(28).optional(),
-    subscriberId: z.string().uuid().optional(),
+    subscriberId: z.string().guid().optional(),
     from: z
       .string()
       .regex(/^\d{4}-\d{2}-\d{2}$/u)

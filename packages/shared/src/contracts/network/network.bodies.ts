@@ -39,7 +39,7 @@ function isFqdn(value: string): boolean {
   );
 }
 
-const uuidSchema = z.string().uuid();
+const uuidSchema = z.string().guid();
 const ipv4AddressSchema = Ipv4AddressSchema;
 const ipv4CidrSchema = z.string().refine(isIpv4Cidr, 'Debe ser una red IPv4 en formato CIDR');
 const controlMethodSchema = z.enum(CONTROL_METHODS);

@@ -17,7 +17,7 @@ import type {
   RouterInterfaceIpv4AddressDto,
 } from '@iwana/shared';
 import { Button, Input, RadioCardGroup } from '@iwana/ui';
-import { useForm } from 'react-hook-form';
+import { useForm, type Resolver } from 'react-hook-form';
 import { z } from 'zod';
 import { PortalAlert, PortalSkeletonBlock } from '@/components/shared/portal-ui';
 import { collectListPages } from '@/lib/list-meta';
@@ -188,7 +188,11 @@ export function AssistedIpv4NetworkDrawer({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const { register, handleSubmit, reset, setValue, setError, clearErrors, watch, formState } =
-    useForm<FormValues>({ resolver: zodResolver(formSchema), defaultValues: INITIAL_VALUES });
+    useForm<FormValues>({
+      // `defaultControlMethod` es `ControlMethod | ''` en el formulario y cadena en el esquema.
+      resolver: zodResolver(formSchema) as Resolver<FormValues>,
+      defaultValues: INITIAL_VALUES,
+    });
   const values = watch();
   const routerFieldId = `${formId}-router`;
   const interfaceFieldId = `${formId}-interface`;

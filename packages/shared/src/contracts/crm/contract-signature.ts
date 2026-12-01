@@ -46,9 +46,9 @@ export const ContractActivationSourceSchema = z.enum(CONTRACT_ACTIVATION_SOURCES
 /** Solo identificadores y fechas: sin PII (spec §6). */
 export const ContractActivatedPayloadSchema = z
   .object({
-    tenantId: z.string().uuid(),
-    contractId: z.string().uuid(),
-    subscriberId: z.string().uuid(),
+    tenantId: z.string().guid(),
+    contractId: z.string().guid(),
+    subscriberId: z.string().guid(),
     activatedAt: instantSchema,
     billingStartDate: civilDateSchema,
     source: ContractActivationSourceSchema,
@@ -59,10 +59,10 @@ export type ContractActivatedPayload = z.infer<typeof ContractActivatedPayloadSc
 /** Envelope de outbox; el consumidor valida antes de fijar el tenant. */
 export const ContractActivatedEnvelopeSchema = z
   .object({
-    eventId: z.string().uuid(),
+    eventId: z.string().guid(),
     eventType: z.literal(CONTRACT_ACTIVATED_EVENT_TYPE),
-    tenantId: z.string().uuid(),
-    aggregateId: z.string().uuid(),
+    tenantId: z.string().guid(),
+    aggregateId: z.string().guid(),
     occurredAt: instantSchema,
     payload: ContractActivatedPayloadSchema,
   })
@@ -121,10 +121,10 @@ export type ContractDocumentFailureReason = (typeof CONTRACT_DOCUMENT_FAILURE_RE
 
 export const ContractDocumentGenerationSchema = z
   .object({
-    generationId: z.string().uuid(),
-    contractId: z.string().uuid(),
+    generationId: z.string().guid(),
+    contractId: z.string().guid(),
     status: z.enum(CONTRACT_DOCUMENT_GENERATION_STATUSES),
-    templateLegalTextId: z.string().uuid().nullable(),
+    templateLegalTextId: z.string().guid().nullable(),
     templateVersion: z.string().min(1).max(32).nullable(),
     /** Huella del PDF sin firmar; obligatoria en READY. */
     documentSha256: sha256Schema.nullable(),
@@ -166,9 +166,9 @@ export type ContractDocumentGeneration = z.infer<typeof ContractDocumentGenerati
 /** Payload del trabajo BullMQ del worker: solo identificadores (bullmq-specialist, ADR-109 D5). */
 export const ContractPdfJobPayloadSchema = z
   .object({
-    tenantId: z.string().uuid(),
-    contractId: z.string().uuid(),
-    generationId: z.string().uuid(),
+    tenantId: z.string().guid(),
+    contractId: z.string().guid(),
+    generationId: z.string().guid(),
   })
   .strict();
 export type ContractPdfJobPayload = z.infer<typeof ContractPdfJobPayloadSchema>;
@@ -239,7 +239,7 @@ export type ContractSigner = z.infer<typeof ContractSignerSchema>;
  */
 export const ExecutionOrderContractSchema = z
   .object({
-    contractId: z.string().uuid(),
+    contractId: z.string().guid(),
     status: z.string().min(1),
     /**
      * Borrador sin ciclo de facturación: la firma responde 409 `BILLING_CYCLE_REQUIRED`
@@ -263,10 +263,10 @@ export type ExecutionOrderContract = z.infer<typeof ExecutionOrderContractSchema
  */
 export const ContractSignatureRequestSchema = z
   .object({
-    idempotencyKey: z.string().uuid(),
-    generationId: z.string().uuid(),
+    idempotencyKey: z.string().guid(),
+    generationId: z.string().guid(),
     documentSha256: sha256Schema,
-    executionOrderId: z.string().uuid(),
+    executionOrderId: z.string().guid(),
     signatureImage: signatureImageSchema,
     signer: ContractSignerSchema,
     /** null si el dispositivo negó la ubicación. */
@@ -280,7 +280,7 @@ export type ContractSignatureCommand = z.output<typeof ContractSignatureRequestS
 /** Respuesta al técnico: sin URL ni documento (CA-12). */
 export const ContractSignatureResponseSchema = z
   .object({
-    contractId: z.string().uuid(),
+    contractId: z.string().guid(),
     status: z.literal('ACTIVE'),
     signedAt: instantSchema,
     billingStartDate: civilDateSchema,
@@ -297,14 +297,14 @@ export const ContractSignatureRecordSchema = z
   .object({
     signedAt: instantSchema,
     signedBy: ContractSignerSchema,
-    technicianId: z.string().uuid(),
-    executionOrderId: z.string().uuid(),
-    templateLegalTextId: z.string().uuid(),
+    technicianId: z.string().guid(),
+    executionOrderId: z.string().guid(),
+    templateLegalTextId: z.string().guid(),
     templateVersion: z.string().min(1).max(32),
     unsignedDocumentSha256: sha256Schema,
     signedDocumentSha256: sha256Schema,
-    signatureAssetId: z.string().uuid(),
-    signedDocumentAssetId: z.string().uuid(),
+    signatureAssetId: z.string().guid(),
+    signedDocumentAssetId: z.string().guid(),
     location: ContractSignatureLocationSchema.nullable(),
     device: ContractSignatureDeviceSchema,
   })
@@ -461,7 +461,7 @@ export const SIGNED_CONTRACT_DOCUMENT_RESTRICTED_CODE = 'SIGNED_CONTRACT_DOCUMEN
 /** Fila «Contrato firmado» de la pestaña Documentos. Sin URL: la descarga es por contrato. */
 export const SignedContractDocumentSchema = z
   .object({
-    contractId: z.string().uuid(),
+    contractId: z.string().guid(),
     signedAt: instantSchema,
     templateVersion: z.string().min(1).max(32),
     downloadable: z.boolean(),

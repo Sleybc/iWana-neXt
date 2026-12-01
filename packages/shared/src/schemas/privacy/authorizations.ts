@@ -12,24 +12,24 @@ export const dataAuthorizationKindSchema = z.enum(['GRANT', 'REVOCATION', 'LEGAC
 
 export const createDataAuthorizationSchema = z
   .object({
-    partyId: z.string().uuid(),
+    partyId: z.string().guid(),
     purpose: dataPurposeSchema,
     granted: z.boolean(),
     channel: z.nativeEnum(ConsentChannel),
-    legalTextId: z.string().uuid(),
-    evidenceMediaId: z.string().uuid().optional(),
+    legalTextId: z.string().guid(),
+    evidenceMediaId: z.string().guid().optional(),
   })
   .strict();
 
 export const dataAuthorizationViewSchema = z
   .object({
-    id: z.string().uuid(),
-    partyId: z.string().uuid(),
+    id: z.string().guid(),
+    partyId: z.string().guid(),
     purpose: dataPurposeSchema,
     kind: dataAuthorizationKindSchema,
     granted: z.boolean(),
     channel: z.string(),
-    legalTextId: z.string().uuid().nullable(),
+    legalTextId: z.string().guid().nullable(),
     capturedAt: z.string().datetime({ offset: true }),
   })
   .strict();

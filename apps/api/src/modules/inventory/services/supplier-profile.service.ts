@@ -16,12 +16,14 @@ import {
 import { IPartyWritePort, EnsurePartyInput } from '../../parties/ports/party-write.port';
 import {
   CreateSupplierInput,
+  CreateSupplierRequest,
   CreateSupplierSchema,
   ListSuppliersQueryInput,
   ListSuppliersQuerySchema,
   SetSupplierStatusInput,
   SetSupplierStatusSchema,
   UpdateSupplierInput,
+  UpdateSupplierRequest,
   UpdateSupplierSchema,
 } from '../dto';
 import { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
@@ -72,7 +74,7 @@ export class SupplierProfileService {
     private readonly supplierPartyPort: SupplierPartyPort,
   ) {}
 
-  async create(input: CreateSupplierInput, actor: JwtPayload): Promise<SupplierProfileRecord> {
+  async create(input: CreateSupplierRequest, actor: JwtPayload): Promise<SupplierProfileRecord> {
     const validated = CreateSupplierSchema.parse(input);
     const { tenantId, schemaName } = TenantContext.getOrThrow();
 
@@ -276,7 +278,7 @@ export class SupplierProfileService {
 
   async update(
     partyRefId: string,
-    input: UpdateSupplierInput,
+    input: UpdateSupplierRequest,
     _actor: JwtPayload,
   ): Promise<SupplierProfileRecord> {
     const validated = UpdateSupplierSchema.parse(input);

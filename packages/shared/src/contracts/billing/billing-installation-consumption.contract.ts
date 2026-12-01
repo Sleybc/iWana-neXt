@@ -11,8 +11,8 @@ export const BILLING_INSTALLATION_CLOSED_JOB_NAME = 'capture-installation-consum
 
 export const BillingInstallationClosedEventSchema = z
   .object({
-    eventId: z.string().uuid(),
-    executionOrderId: z.string().uuid(),
+    eventId: z.string().guid(),
+    executionOrderId: z.string().guid(),
     aggregateVersion: z.number().int().positive(),
     occurredAt: z.string().datetime(),
   })
@@ -22,7 +22,7 @@ export type BillingInstallationClosedEvent = z.infer<typeof BillingInstallationC
 
 export const SignedBillingInstallationClosedEventSchema = z
   .object({
-    tenantId: z.string().uuid(),
+    tenantId: z.string().guid(),
     envelope: BillingInstallationClosedEventSchema,
     signature: z.string().regex(/^[0-9a-f]{64}$/),
   })

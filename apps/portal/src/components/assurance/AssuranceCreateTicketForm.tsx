@@ -238,7 +238,7 @@ export function AssuranceCreateTicketForm({
     clearErrors,
     getValues,
     formState: { errors },
-  } = useForm<AssuranceTicketFormValues>({
+  } = useForm<z.input<typeof formSchema>, unknown, AssuranceTicketFormValues>({
     resolver: zodResolver(formSchema),
     defaultValues: buildDefaultValues(defaultReceivedAt, subscriber?.id),
   });

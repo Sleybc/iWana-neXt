@@ -21,8 +21,8 @@ export const MIGRATION_IMPORT_PROMOTE_JOB = 'promote-batch';
 export const MigrationSimulateJobSchema = z
   .object({
     version: z.literal(1),
-    tenantId: z.string().uuid(),
-    batchId: z.string().uuid(),
+    tenantId: z.string().guid(),
+    batchId: z.string().guid(),
   })
   .strict();
 export type MigrationSimulateJob = z.infer<typeof MigrationSimulateJobSchema>;
@@ -31,8 +31,8 @@ export type MigrationSimulateJob = z.infer<typeof MigrationSimulateJobSchema>;
 export const MigrationPurgeTenantJobSchema = z
   .object({
     version: z.literal(1),
-    tenantId: z.string().uuid(),
-    runId: z.string().uuid(),
+    tenantId: z.string().guid(),
+    runId: z.string().guid(),
   })
   .strict();
 export type MigrationPurgeTenantJob = z.infer<typeof MigrationPurgeTenantJobSchema>;
@@ -41,9 +41,9 @@ export type MigrationPurgeTenantJob = z.infer<typeof MigrationPurgeTenantJobSche
 export const MigrationPromoteJobSchema = z
   .object({
     version: z.literal(1),
-    tenantId: z.string().uuid(),
-    batchId: z.string().uuid(),
-    actorId: z.string().uuid(),
+    tenantId: z.string().guid(),
+    batchId: z.string().guid(),
+    actorId: z.string().guid(),
   })
   .strict();
 export type MigrationPromoteJob = z.infer<typeof MigrationPromoteJobSchema>;
@@ -295,7 +295,7 @@ export const MigrationPendingValueSchema = z
     externalLabel: z.string().max(120).nullable(),
     occurrences: countSchema,
     /** Solo `TITULAR`: id del suscriptor candidato (identificador, no PII). */
-    candidateRef: z.string().uuid().optional(),
+    candidateRef: z.string().guid().optional(),
     /**
      * Solo `TITULAR`: lo que traería ese cliente de UISP si se complementa (conteos, sin PII);
      * `cruces` = facturas emitidas desde la primera factura propia de iWana del candidato.
@@ -317,7 +317,7 @@ export type MigrationPendingValue = z.infer<typeof MigrationPendingValueSchema>;
 /**
  * Forma de `migration_batches.counts` (jsonb sin PII).
  *
- * Deuda Zod 4: `z.record(z.enum(...), ...)` pasa a exigir todas las claves del enum
+ * Deuda Zod 4: `z.partialRecord(z.enum(...), ...)` pasa a exigir todas las claves del enum
  * (registro exhaustivo); al migrar, usar `z.partialRecord` para conservar la semántica parcial.
  */
 export const MigrationBatchCountsSchema = z
@@ -327,11 +327,11 @@ export const MigrationBatchCountsSchema = z
       .object({
         recibidos: countSchema,
         leidos: countSchema,
-        rechazados: z.record(z.enum(MIGRATION_FILE_REJECTION_REASONS), countSchema),
+        rechazados: z.partialRecord(z.enum(MIGRATION_FILE_REJECTION_REASONS), countSchema),
       })
       .strict(),
-    entidades: z.record(z.enum(MIGRATION_ENTITIES), MigrationEntityCountsSchema),
-    observaciones: z.record(z.enum(MIGRATION_OBSERVATIONS), countSchema),
+    entidades: z.partialRecord(z.enum(MIGRATION_ENTITIES), MigrationEntityCountsSchema),
+    observaciones: z.partialRecord(z.enum(MIGRATION_OBSERVATIONS), countSchema),
     tareasSinFuente: countSchema,
     /** Ola D: opcionales para no invalidar lotes anteriores. */
     tareasImportables: countSchema.optional(),
@@ -346,15 +346,15 @@ export const MigrationBatchCountsSchema = z
 export type MigrationBatchCounts = z.infer<typeof MigrationBatchCountsSchema>;
 
 /** Forma de `migration_batches.rejections`: entidad → motivo → cantidad. */
-export const MigrationBatchRejectionsSchema = z.record(
+export const MigrationBatchRejectionsSchema = z.partialRecord(
   z.enum(MIGRATION_ENTITIES),
-  z.record(z.enum(MIGRATION_REJECTION_REASONS), countSchema),
+  z.partialRecord(z.enum(MIGRATION_REJECTION_REASONS), countSchema),
 );
 export type MigrationBatchRejections = z.infer<typeof MigrationBatchRejectionsSchema>;
 
 export const MigrationBatchSummarySchema = z
   .object({
-    id: z.string().uuid(),
+    id: z.string().guid(),
     source: z.enum(MIGRATION_BATCH_SOURCES),
     status: z.enum(MIGRATION_BATCH_STATUSES),
     processing: z.enum(MIGRATION_PROCESSING_STATES),
@@ -365,7 +365,7 @@ export const MigrationBatchSummarySchema = z
      */
     promotionProcessing: z.enum(MIGRATION_PROCESSING_STATES).nullable(),
     filesReceived: countSchema,
-    createdBy: z.string().uuid(),
+    createdBy: z.string().guid(),
     createdAt: z.string().datetime(),
     purgeAfter: z.string().datetime(),
     purgedAt: z.string().datetime().nullable(),
@@ -383,7 +383,7 @@ export const MigrationTicketAttachmentsReportSchema = z
     importados: countSchema,
     /** Ya existían por `external_id` (idempotencia): no se duplican. */
     existentes: countSchema,
-    noImportados: z.record(z.enum(MIGRATION_TICKET_ATTACHMENT_SKIP_REASONS), countSchema),
+    noImportados: z.partialRecord(z.enum(MIGRATION_TICKET_ATTACHMENT_SKIP_REASONS), countSchema),
   })
   .strict();
 export type MigrationTicketAttachmentsReport = z.infer<
@@ -395,9 +395,9 @@ export const MigrationPromotionReportSchema = z
   .object({
     procesamiento: z.enum(MIGRATION_PROCESSING_STATES),
     /** Filas creadas por entidad. */
-    promovidos: z.record(z.enum(MIGRATION_ENTITIES), countSchema),
+    promovidos: z.partialRecord(z.enum(MIGRATION_ENTITIES), countSchema),
     /** Ya existían por `external_id` (idempotencia): no se duplican. */
-    existentes: z.record(z.enum(MIGRATION_ENTITIES), countSchema),
+    existentes: z.partialRecord(z.enum(MIGRATION_ENTITIES), countSchema),
     /** Rechazos detectados al promover: entidad → motivo → cantidad. */
     rechazados: MigrationBatchRejectionsSchema,
     etiquetasAsignadas: countSchema,
@@ -420,7 +420,7 @@ const totalsSchema = z.object({ uisp: moneySchema, iwana: moneySchema }).strict(
 /** Diferencia de un titular: identificadores y montos; nunca nombre ni documento. */
 export const MigrationReconciliationDifferenceSchema = z
   .object({
-    subscriberId: z.string().uuid(),
+    subscriberId: z.string().guid(),
     externalId: z.string().max(160),
     facturado: totalsSchema,
     pagado: totalsSchema,
@@ -466,9 +466,9 @@ export type MigrationRevertBlocker = z.infer<typeof MigrationRevertBlockerSchema
 /** Resultado de la reversión: filas retiradas por entidad. */
 export const MigrationRevertResultSchema = z
   .object({
-    id: z.string().uuid(),
+    id: z.string().guid(),
     status: z.literal('REVERTIDO'),
-    retirados: z.record(z.enum(MIGRATION_ENTITIES), countSchema),
+    retirados: z.partialRecord(z.enum(MIGRATION_ENTITIES), countSchema),
     etiquetasRetiradas: countSchema,
     /** Adjuntos de tickets retirados con su archivo; los resultados previos leen 0. */
     adjuntosTicketsRetirados: countSchema.default(0),
@@ -542,7 +542,7 @@ export type MigrationMappingListQuery = z.infer<typeof MigrationMappingListQuery
 
 export const MigrationMappingSchema = z
   .object({
-    id: z.string().uuid(),
+    id: z.string().guid(),
     sourceSystem: z.enum(MIGRATION_SOURCE_SYSTEMS),
     kind: z.enum(MIGRATION_MAPPING_KINDS),
     externalValue: z.string(),
@@ -576,6 +576,6 @@ export function migrationMappingTargetError(
 
 /** Respuesta 202 de `POST .../promote`: el lote queda `CARGADO` y el job encolado. */
 export const MigrationPromoteAcceptedSchema = z
-  .object({ id: z.string().uuid(), status: z.literal('CARGADO') })
+  .object({ id: z.string().guid(), status: z.literal('CARGADO') })
   .strict();
 export type MigrationPromoteAccepted = z.infer<typeof MigrationPromoteAcceptedSchema>;

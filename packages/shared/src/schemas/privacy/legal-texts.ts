@@ -25,7 +25,7 @@ export const legalApprovalDeclarationSchema = z.literal(LEGAL_APPROVAL_DECLARATI
 export const legalTextApprovalSchema = z
   .object({
     declaration: legalApprovalDeclarationSchema,
-    approvedByUserId: z.string().uuid(),
+    approvedByUserId: z.string().guid(),
     approvedAt: z.string().datetime({ offset: true }),
   })
   .strict();
@@ -67,7 +67,7 @@ export const createLegalTextSchema = z
 
 export const legalTextSchema = z
   .object({
-    id: z.string().uuid(),
+    id: z.string().guid(),
     type: legalTextTypeSchema,
     version: z.string(),
     sha256: z.string().regex(/^[a-f0-9]{64}$/i),

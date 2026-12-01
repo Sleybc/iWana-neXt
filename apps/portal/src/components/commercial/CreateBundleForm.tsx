@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo } from 'react';
-import { useForm, Controller } from 'react-hook-form';
+import { useForm, Controller, type Resolver } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { CircleAlert } from 'lucide-react';
@@ -22,7 +22,7 @@ const createBundleFormSchema = z
     name: z.string().trim().min(2, 'Mínimo 2 caracteres.').max(200, 'Máximo 200 caracteres.'),
     description: z.string().trim().max(400, 'Máximo 400 caracteres.').optional(),
     discountType: z.enum([DiscountType.PERCENTAGE, DiscountType.FIXED_AMOUNT]),
-    discountValue: z.coerce.number().min(0, 'No puede ser negativo.'),
+    discountValue: z.coerce.number<number>().min(0, 'No puede ser negativo.'),
     validFrom: z.string().min(1, 'Ingresa la fecha inicial.'),
     validTo: z.string().optional(),
     itemIds: z.array(z.string()).min(2, 'Selecciona al menos 2 ítems.'),
@@ -51,7 +51,7 @@ const editBundleFormSchema = z
     name: z.string().trim().min(2, 'Mínimo 2 caracteres.').max(200, 'Máximo 200 caracteres.'),
     description: z.string().trim().max(400, 'Máximo 400 caracteres.').optional(),
     discountType: z.enum([DiscountType.PERCENTAGE, DiscountType.FIXED_AMOUNT]),
-    discountValue: z.coerce.number().min(0, 'No puede ser negativo.'),
+    discountValue: z.coerce.number<number>().min(0, 'No puede ser negativo.'),
     validFrom: z.string().min(1, 'Ingresa la fecha inicial.'),
     validTo: z.string().optional(),
     itemIds: z.array(z.string()).default([]),
@@ -159,7 +159,10 @@ export function CreateBundleForm({
     control,
     formState: { errors },
   } = useForm<BundleFormValues>({
-    resolver: zodResolver(isEditMode ? editBundleFormSchema : createBundleFormSchema),
+    // Los valores iniciales siempre traen los arreglos que `.default([])` completa.
+    resolver: zodResolver(
+      isEditMode ? editBundleFormSchema : createBundleFormSchema,
+    ) as Resolver<BundleFormValues>,
     defaultValues: getDefaultBundleFormValues(),
   });
 

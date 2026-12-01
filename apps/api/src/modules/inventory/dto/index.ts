@@ -151,18 +151,18 @@ const optionalQueryBoolean = z
 
 export const ListInventoryItemsQuerySchema = z.object({
   search: z.string().trim().min(1).max(200).optional(),
-  categoryId: z.string().uuid().optional(),
+  categoryId: z.string().guid().optional(),
   category: z.nativeEnum(InventoryItemCategory).optional(),
   itemKind: z.nativeEnum(InventoryItemKind).optional(),
   trackingMode: z.nativeEnum(InventoryTrackingMode).optional(),
   status: z.nativeEnum(InventoryItemStatus).optional(),
   purchasable: optionalQueryBoolean,
-  preferredSupplierRefId: z.string().uuid().optional(),
-  commercialReferenceId: z.string().uuid().optional(),
+  preferredSupplierRefId: z.string().guid().optional(),
+  commercialReferenceId: z.string().guid().optional(),
   /** ADR-065 Ola 6: equivalentes a «solo bajo mínimo» del overview (agotado ∪ bajo mínimo). */
   belowMinimum: optionalQueryBoolean,
   /** Alcance de agregación de saldos para `belowMinimum` (bodega opcional). */
-  stockLocationId: z.string().uuid().optional(),
+  stockLocationId: z.string().guid().optional(),
   ...inventoryHybridPaginationZod,
 });
 
@@ -278,7 +278,7 @@ const inventoryItemMasterFields = {
   brand: optionalTrimmedString(120),
   model: optionalTrimmedString(120),
   itemKind: z.nativeEnum(InventoryItemKind).optional().default(InventoryItemKind.STOCK),
-  categoryId: z.string().uuid().optional(),
+  categoryId: z.string().guid().optional(),
   category: z.nativeEnum(InventoryItemCategory).optional(),
   trackingMode: z.nativeEnum(InventoryTrackingMode),
   unitOfMeasure: inventoryUnitOfMeasureSchema,
@@ -287,7 +287,7 @@ const inventoryItemMasterFields = {
   purchasable: z.boolean().optional().default(true),
   inventoryControlled: z.boolean().optional().default(true),
   assetControlled: z.boolean().optional(),
-  preferredSupplierRefId: z.string().uuid().optional().nullable(),
+  preferredSupplierRefId: z.string().guid().optional().nullable(),
   supplierSku: optionalTrimmedString(80),
   purchaseUnitOfMeasure: optionalInventoryUnitOfMeasureSchema,
   purchaseToBaseUomFactor: positiveNumber.optional().nullable(),
@@ -503,6 +503,8 @@ export const CreateInventoryItemSchema = refineInventoryItemMaster(
 );
 
 export type CreateInventoryItemInput = z.infer<typeof CreateInventoryItemSchema>;
+/** Entrada sin validar: en zod 4 un campo con `transform`/`preprocess` es clave obligatoria en la salida. */
+export type CreateInventoryItemRequest = z.input<typeof CreateInventoryItemSchema>;
 
 export const UpdateInventoryItemSchema = refineInventoryItemMaster(
   z
@@ -512,7 +514,7 @@ export const UpdateInventoryItemSchema = refineInventoryItemMaster(
       brand: inventoryItemMasterFields.brand,
       model: inventoryItemMasterFields.model,
       itemKind: z.nativeEnum(InventoryItemKind).optional(),
-      categoryId: z.string().uuid().optional(),
+      categoryId: z.string().guid().optional(),
       category: z.nativeEnum(InventoryItemCategory).optional(),
       trackingMode: z.nativeEnum(InventoryTrackingMode).optional(),
       unitOfMeasure: inventoryItemMasterFields.unitOfMeasure.optional(),
@@ -521,7 +523,7 @@ export const UpdateInventoryItemSchema = refineInventoryItemMaster(
       purchasable: z.boolean().optional(),
       inventoryControlled: z.boolean().optional(),
       assetControlled: z.boolean().optional(),
-      preferredSupplierRefId: z.string().uuid().optional().nullable(),
+      preferredSupplierRefId: z.string().guid().optional().nullable(),
       supplierSku: inventoryItemMasterFields.supplierSku,
       purchaseUnitOfMeasure: inventoryItemMasterFields.purchaseUnitOfMeasure,
       purchaseToBaseUomFactor: positiveNumber.optional().nullable(),
@@ -678,7 +680,7 @@ export class UpdateInventoryCategoryDto {
 export const SuggestInventoryCategoryPrefixQuerySchema = z.object({
   name: z.string().trim().min(1).max(160),
   codePrefix: z.string().trim().max(3).optional(),
-  excludeCategoryId: z.string().uuid().optional(),
+  excludeCategoryId: z.string().guid().optional(),
 });
 
 export type SuggestInventoryCategoryPrefixQueryInput = z.infer<
@@ -880,7 +882,7 @@ export const ListStockLocationsQuerySchema = z.object({
   status: z.nativeEnum(StockLocationStatus).optional(),
   /** Grupo INACTIVE + ARCHIVED (matriz de ubicaciones). Excluyente con `status` puntual. */
   statusGroup: z.enum(['inactive_group']).optional(),
-  responsibleRefId: z.string().uuid().optional(),
+  responsibleRefId: z.string().guid().optional(),
   search: z.string().trim().min(1).max(200).optional(),
   /** Solo ubicaciones móviles (técnico / cuadrilla). */
   custody: z.enum(['mobile']).optional(),
@@ -979,7 +981,7 @@ export const CreateStockLocationSchema = z.object({
   name: z.string().trim().min(1).max(200),
   type: z.nativeEnum(StockLocationType),
   status: z.nativeEnum(StockLocationStatus).optional().default(StockLocationStatus.ACTIVE),
-  responsibleRefId: z.string().uuid().optional().nullable(),
+  responsibleRefId: z.string().guid().optional().nullable(),
   maxCapacity: nonNegativeNumber.optional().nullable(),
 });
 
@@ -1017,7 +1019,7 @@ export const UpdateStockLocationSchema = z
   .object({
     name: z.string().trim().min(1).max(200).optional(),
     status: z.nativeEnum(StockLocationStatus).optional(),
-    responsibleRefId: z.string().uuid().optional().nullable(),
+    responsibleRefId: z.string().guid().optional().nullable(),
     maxCapacity: nonNegativeNumber.optional().nullable(),
   })
   .refine(
@@ -1089,11 +1091,7 @@ export const ListSerializedAssetsQuerySchema = z.object({
   status: z.preprocess(
     parseSerializedAssetStatusList,
     z
-      .array(
-        z.nativeEnum(SerializedAssetStatus, {
-          errorMap: () => ({ message: SERIALIZED_ASSET_STATUS_LIST_ERROR }),
-        }),
-      )
+      .array(z.nativeEnum(SerializedAssetStatus, { error: SERIALIZED_ASSET_STATUS_LIST_ERROR }))
       .min(1, 'Debe indicar al menos un estado de activo válido.')
       .max(Object.keys(SerializedAssetStatus).length)
       .optional(),
@@ -1242,7 +1240,7 @@ export const GetSubscriberEquipmentQuerySchema = z.object({
     .max(SUBSCRIBER_EQUIPMENT_MAX_LIMIT)
     .optional()
     .default(SUBSCRIBER_EQUIPMENT_DEFAULT_LIMIT),
-  historyAssetId: z.string().uuid().optional(),
+  historyAssetId: z.string().guid().optional(),
 });
 
 export type GetSubscriberEquipmentQueryInput = z.infer<typeof GetSubscriberEquipmentQuerySchema>;
@@ -1353,7 +1351,7 @@ export class ListStockBalancesQueryDto {
 
 export const ListExecutorCustodyQuerySchema = z.object({
   /** ID del responsable (usuario técnico o cuadrilla) cuya custodia se consulta. */
-  responsibleRefId: z.string().uuid(),
+  responsibleRefId: z.string().guid(),
   page: z.coerce.number().int().min(1).optional().default(1),
   limit: z.coerce.number().int().min(1).max(100).optional().default(25),
 });
@@ -1388,7 +1386,7 @@ export class ListExecutorCustodyQueryDto {
 
 /** Grupo de seriales de una línea (MOD12 S2 · D2): uuids, no vacío y sin repetidos. */
 const serializedAssetIdsSchema = z
-  .array(z.string().uuid('Hay un serial no válido en el grupo de seriales de la línea.'))
+  .array(z.string().guid('Hay un serial no válido en el grupo de seriales de la línea.'))
   .min(1, 'Si se envía serializedAssetIds debe incluir al menos un serial.')
   .max(5000)
   .refine((ids) => new Set(ids).size === ids.length, {
@@ -1402,7 +1400,7 @@ const serializedAssetIdsSchema = z
  * el operador no identificaba la causa del rechazo).
  */
 const stockIssueRequestedQty = z.coerce
-  .number({ invalid_type_error: 'La cantidad solicitada debe ser un número válido.' })
+  .number({ error: 'La cantidad solicitada debe ser un número válido.' })
   .positive({ message: 'La cantidad solicitada debe ser mayor a cero.' });
 
 /**
@@ -1413,16 +1411,16 @@ const stockIssueRequestedQty = z.coerce
  */
 const StockIssueLineSchema = z
   .object({
-    itemId: z.string().uuid('El ítem de la línea no es válido. Vuelve a seleccionarlo.'),
+    itemId: z.string().guid('El ítem de la línea no es válido. Vuelve a seleccionarlo.'),
     requestedQty: stockIssueRequestedQty,
     lotId: z
       .string()
-      .uuid('El lote de la línea no es válido. Vuelve a seleccionarlo.')
+      .guid('El lote de la línea no es válido. Vuelve a seleccionarlo.')
       .optional()
       .nullable(),
     serializedAssetId: z
       .string()
-      .uuid('El serial de la línea no es válido. Vuelve a seleccionarlo.')
+      .guid('El serial de la línea no es válido. Vuelve a seleccionarlo.')
       .optional()
       .nullable(),
     serializedAssetIds: serializedAssetIdsSchema.optional(),
@@ -1534,10 +1532,10 @@ function refineStockIssueDestinationRules(
 export const CreateStockIssueSchema = z
   .object({
     type: z.nativeEnum(StockIssueType),
-    sourceLocationId: z.string().uuid('La bodega de origen no es válida. Vuelve a seleccionarla.'),
+    sourceLocationId: z.string().guid('La bodega de origen no es válida. Vuelve a seleccionarla.'),
     destinationLocationId: z
       .string()
-      .uuid('La ubicación de destino no es válida. Vuelve a seleccionarla.')
+      .guid('La ubicación de destino no es válida. Vuelve a seleccionarla.')
       .optional()
       .nullable(),
     destinationRefId: optionalTrimmedString(160),
@@ -1684,11 +1682,11 @@ export const UpdateStockIssueSchema = z
       ),
     sourceLocationId: z
       .string()
-      .uuid('La bodega de origen no es válida. Vuelve a seleccionarla.')
+      .guid('La bodega de origen no es válida. Vuelve a seleccionarla.')
       .optional(),
     destinationLocationId: z
       .string()
-      .uuid('La ubicación de destino no es válida. Vuelve a seleccionarla.')
+      .guid('La ubicación de destino no es válida. Vuelve a seleccionarla.')
       .optional()
       .nullable(),
     destinationRefId: optionalTrimmedString(160),
@@ -1822,8 +1820,8 @@ export class CancelStockIssueDto {
 export const ListStockIssuesQuerySchema = z.object({
   type: z.nativeEnum(StockIssueType).optional(),
   status: z.nativeEnum(StockIssueStatus).optional(),
-  sourceLocationId: z.string().uuid().optional(),
-  destinationLocationId: z.string().uuid().optional(),
+  sourceLocationId: z.string().guid().optional(),
+  destinationLocationId: z.string().guid().optional(),
   search: z.string().trim().min(1).max(200).optional(),
   ...inventoryHybridPaginationZod,
 });
@@ -1895,7 +1893,7 @@ export const STOCK_ISSUE_PICKABLE_ITEMS_DEFAULT_LIMIT = 25;
  * genérico que retorna vacío sin `q`.
  */
 export const ListStockIssuePickableItemsQuerySchema = z.object({
-  sourceLocationId: z.string().uuid(),
+  sourceLocationId: z.string().guid(),
   q: z.string().trim().max(200).optional(),
   scope: z.enum(['with-stock', 'catalog']).optional().default('with-stock'),
   ...inventoryHybridPaginationZod,
@@ -2250,7 +2248,7 @@ export class CreatePurchaseRequestDto {
 }
 
 export const AddSupplierQuoteLineSchema = z.object({
-  purchaseRequestLineId: z.string().uuid(),
+  purchaseRequestLineId: z.string().guid(),
   unitCost: positiveNumber,
 });
 
@@ -2276,7 +2274,7 @@ export const AddSupplierQuoteSchema = z
       .transform((value) => value.toUpperCase()),
     validUntil: optionalDateString,
     notes: optionalTrimmedString(4000),
-    rfqInvitationId: z.string().uuid().optional().nullable(),
+    rfqInvitationId: z.string().guid().optional().nullable(),
     lines: z.array(AddSupplierQuoteLineSchema).min(1).max(200).optional(),
     taxes: z.array(AddSupplierQuoteTaxSchema).max(20).optional(),
   })
@@ -2618,7 +2616,7 @@ export const MAX_RFQ_INVITED_SUPPLIERS = 50;
 
 export const InviteSuppliersSchema = z.object({
   partyRefIds: z
-    .array(z.string().uuid())
+    .array(z.string().guid())
     .min(1)
     .max(MAX_RFQ_INVITED_SUPPLIERS)
     // La deduplicación es idempotente para el llamador: invitar dos veces al mismo proveedor
@@ -2968,7 +2966,7 @@ export const PurchaseRequestLineAwardSchema = z
       award.unitCost = value.unitCost;
     }
     return award;
-  }) satisfies z.ZodType<PurchaseRequestLineAwardContractInput, z.ZodTypeDef, unknown>;
+  }) satisfies z.ZodType<PurchaseRequestLineAwardContractInput, unknown>;
 
 export type PurchaseRequestLineAwardInput = z.infer<typeof PurchaseRequestLineAwardSchema>;
 
@@ -3011,7 +3009,7 @@ export class PurchaseRequestLineAwardDto {
 
 export const CreatePurchaseRequestAwardsSchema = z.object({
   awards: z.array(PurchaseRequestLineAwardSchema).min(1).max(500),
-}) satisfies z.ZodType<CreateAwardsRequest, z.ZodTypeDef, unknown>;
+}) satisfies z.ZodType<CreateAwardsRequest, unknown>;
 
 export type CreatePurchaseRequestAwardsInput = z.infer<typeof CreatePurchaseRequestAwardsSchema>;
 
@@ -3415,7 +3413,7 @@ export class ReturnAssetDto {
 }
 
 export const CreateCounterPurchaseLineSchema = z.object({
-  itemId: z.string().uuid(),
+  itemId: z.string().guid(),
   quantityReceived: positiveNumber,
   unitCost: nonNegativeNumber,
   lotNumber: z.string().trim().min(1).max(80).optional().nullable(),
@@ -3461,10 +3459,10 @@ export type AddCounterPurchaseTaxInput = z.infer<typeof AddCounterPurchaseTaxSch
 
 export const CreateCounterPurchaseSchema = z
   .object({
-    partyRefId: z.string().uuid(),
+    partyRefId: z.string().guid(),
     invoiceNumber: z.string().trim().min(1).max(120),
     purchaseDate: optionalDateString,
-    destinationLocationId: z.string().uuid(),
+    destinationLocationId: z.string().guid(),
     notes: optionalTrimmedString(4000),
     idempotencyKey: optionalTrimmedString(160),
     lines: z.array(CreateCounterPurchaseLineSchema).min(1).max(200),
@@ -3597,7 +3595,7 @@ const supplierContactSchema = z.object({
   type: z.nativeEnum(PartyContactType),
   value: z.string().trim().min(1).max(500),
   isPrimary: z.boolean().optional(),
-  metadata: z.record(z.unknown()).optional().nullable(),
+  metadata: z.record(z.string(), z.unknown()).optional().nullable(),
 });
 
 const supplierCommercialFields = {
@@ -3633,6 +3631,7 @@ export const CreateSupplierSchema = z.object({
 });
 
 export type CreateSupplierInput = z.infer<typeof CreateSupplierSchema>;
+export type CreateSupplierRequest = z.input<typeof CreateSupplierSchema>;
 
 /** DTO anidado: evita que enableImplicitConversion vacíe `contacts` a `[]`. */
 export class SupplierContactDto {
@@ -3740,6 +3739,7 @@ export const UpdateSupplierSchema = z
   });
 
 export type UpdateSupplierInput = z.infer<typeof UpdateSupplierSchema>;
+export type UpdateSupplierRequest = z.input<typeof UpdateSupplierSchema>;
 
 export class UpdateSupplierDto {
   @ApiPropertyOptional({ minimum: 0 })
@@ -3828,9 +3828,9 @@ export type ListSuppliersQueryInput = z.infer<typeof ListSuppliersQuerySchema>;
 
 export const ListLoansQuerySchema = z.object({
   status: z.enum(['abierto', 'cerrado']).optional(),
-  subscriberRefId: z.string().uuid().optional(),
-  contractRefId: z.string().uuid().optional(),
-  serializedAssetId: z.string().uuid().optional(),
+  subscriberRefId: z.string().guid().optional(),
+  contractRefId: z.string().guid().optional(),
+  serializedAssetId: z.string().guid().optional(),
   page: z.preprocess(
     (value) => (value === '' || value === null ? undefined : value),
     z.coerce.number().int().min(1).optional().default(1),
@@ -3897,9 +3897,9 @@ export class ListSuppliersQueryDto {
 }
 
 export const ListStockMovementsQuerySchema = z.object({
-  itemId: z.string().uuid().optional(),
-  locationId: z.string().uuid().optional(),
-  serializedAssetId: z.string().uuid().optional(),
+  itemId: z.string().guid().optional(),
+  locationId: z.string().guid().optional(),
+  serializedAssetId: z.string().guid().optional(),
   origin: z.nativeEnum(StockMovementOrigin).optional(),
   dateFrom: z.coerce.date().optional(),
   dateTo: z.coerce.date().optional(),
@@ -3965,8 +3965,8 @@ export class ListStockMovementsQueryDto {
 }
 
 export const CreateStockAdjustmentSchema = z.object({
-  itemId: z.string().uuid(),
-  locationId: z.string().uuid(),
+  itemId: z.string().guid(),
+  locationId: z.string().guid(),
   lotId: optionalUuidLike(),
   condition: z.nativeEnum(StockBalanceCondition).optional(),
   quantityDelta: z.coerce
@@ -4014,8 +4014,8 @@ export class CreateStockAdjustmentDto {
 }
 
 export const CreateStockCountSchema = z.object({
-  locationId: z.string().uuid(),
-  categoryId: z.string().uuid().optional().nullable(),
+  locationId: z.string().guid(),
+  categoryId: z.string().guid().optional().nullable(),
   notes: optionalTrimmedString(4000),
 });
 
@@ -4036,8 +4036,8 @@ export class CreateStockCountDto {
 }
 
 export const UpdateStockCountLineSchema = z.object({
-  id: z.string().uuid().optional(),
-  itemId: z.string().uuid().optional(),
+  id: z.string().guid().optional(),
+  itemId: z.string().guid().optional(),
   lotId: optionalUuidLike(),
   condition: z.nativeEnum(StockBalanceCondition).optional(),
   expectedQty: nonNegativeNumber.optional(),
@@ -4098,7 +4098,7 @@ export class CloseStockCountDto {
 
 export const ListStockCountsQuerySchema = z.object({
   status: z.nativeEnum(StockCountStatus).optional(),
-  locationId: z.string().uuid().optional(),
+  locationId: z.string().guid().optional(),
   ...inventoryHybridPaginationZod,
 });
 
@@ -4144,8 +4144,8 @@ export class ListStockCountsQueryDto {
 export const ListWriteOffsQuerySchema = z.object({
   status: z.nativeEnum(WriteOffStatus).optional(),
   reason: z.nativeEnum(WriteOffReason).optional(),
-  itemId: z.string().uuid().optional(),
-  serializedAssetId: z.string().uuid().optional(),
+  itemId: z.string().guid().optional(),
+  serializedAssetId: z.string().guid().optional(),
   createdFrom: z.string().datetime({ offset: true }).optional(),
   createdTo: z.string().datetime({ offset: true }).optional(),
   page: z.preprocess(

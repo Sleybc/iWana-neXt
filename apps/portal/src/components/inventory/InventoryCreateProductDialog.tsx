@@ -252,7 +252,7 @@ export function InventoryCreateProductDialog({
     watch,
     control,
     formState: { errors, submitCount, isDirty },
-  } = useForm<InventoryCreateProductDialogValues>({
+  } = useForm<z.input<typeof createProductSchema>, unknown, InventoryCreateProductDialogValues>({
     resolver: zodResolver(createProductSchema),
     defaultValues: DEFAULT_VALUES,
   });

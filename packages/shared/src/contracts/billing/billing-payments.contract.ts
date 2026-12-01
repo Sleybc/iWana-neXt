@@ -23,7 +23,7 @@ function isCivilDate(value: string): boolean {
 
 export const PaymentAllocationInputSchema = z
   .object({
-    documentId: z.string().uuid(),
+    documentId: z.string().guid(),
     amount: billingMoneyInputSchema(),
   })
   .strict();
@@ -86,7 +86,7 @@ export const PaymentWithholdingInputSchema = z
     rate: billingWithholdingRateInputSchema,
     amount: billingMoneyInputSchema(),
     certificateNumber: z.string().trim().min(1).max(60),
-    documentId: z.string().uuid().optional(),
+    documentId: z.string().guid().optional(),
   })
   .strict()
   .superRefine((line, ctx) => {
@@ -114,7 +114,7 @@ export type PaymentWithholdingInput = z.infer<typeof PaymentWithholdingInputSche
 /** Comando para registrar un pago manual (HLD §4, §6.3). */
 export const RegisterPaymentCommandSchema = z
   .object({
-    subscriberId: z.string().uuid(),
+    subscriberId: z.string().guid(),
     method: z.enum(BILLING_PAYMENT_METHODS),
     amount: billingMoneyInputSchema(),
     paidAt: z
@@ -162,8 +162,8 @@ export type UnlinkAllocationCommand = z.infer<typeof UnlinkAllocationCommandSche
 
 export const CreditAllocationItemSchema = z
   .object({
-    paymentId: z.string().uuid(),
-    documentId: z.string().uuid(),
+    paymentId: z.string().guid(),
+    documentId: z.string().guid(),
     amount: billingMoneyInputSchema(),
   })
   .strict();
@@ -173,7 +173,7 @@ export type CreditAllocationItem = z.infer<typeof CreditAllocationItemSchema>;
 /** Comando para aplicar saldo a favor a documentos emitidos (HLD §4, §6.3). */
 export const AllocateCreditCommandSchema = z
   .object({
-    subscriberId: z.string().uuid(),
+    subscriberId: z.string().guid(),
     allocations: z.array(CreditAllocationItemSchema).min(1).max(1000),
   })
   .strict();
@@ -183,16 +183,16 @@ export type AllocateCreditCommand = z.infer<typeof AllocateCreditCommandSchema>;
 /** Cobertura de pago a un documento de cobro (HLD §3.1, §4). */
 export const BillingPaymentAllocationResponseSchema = z
   .object({
-    id: z.string().uuid(),
-    tenantId: z.string().uuid(),
-    paymentId: z.string().uuid(),
-    documentId: z.string().uuid(),
+    id: z.string().guid(),
+    tenantId: z.string().guid(),
+    paymentId: z.string().guid(),
+    documentId: z.string().guid(),
     amount: billingMoneyStringSchema,
     reversedAt: z.string().nullable().optional(),
-    reversedBy: z.string().uuid().nullable().optional(),
+    reversedBy: z.string().guid().nullable().optional(),
     /** Motivo de una desasociación manual; nulo en las reversiones por anulación del pago. */
     reversalReasonCode: z.enum(BILLING_ALLOCATION_UNLINK_REASONS).nullable().optional(),
-    createdBy: z.string().uuid().nullable(),
+    createdBy: z.string().guid().nullable(),
     createdAt: z.string(),
   })
   .strict();
@@ -213,9 +213,9 @@ export type BillingPaymentAllocationResponse = z.infer<
  */
 export const BillingPaymentWithholdingResponseSchema = z
   .object({
-    id: z.string().uuid(),
-    paymentId: z.string().uuid(),
-    documentId: z.string().uuid(),
+    id: z.string().guid(),
+    paymentId: z.string().guid(),
+    documentId: z.string().guid(),
     taxCode: z.enum(BILLING_WITHHOLDING_TAX_CODES),
     base: billingMoneyStringSchema,
     /** Porcentaje con cuatro decimales, p. ej. `4.0000`. */
@@ -223,7 +223,7 @@ export const BillingPaymentWithholdingResponseSchema = z
     amount: billingMoneyStringSchema,
     certificateNumber: z.string().nullable(),
     voidedAt: z.string().nullable(),
-    createdBy: z.string().uuid(),
+    createdBy: z.string().guid(),
     createdAt: z.string(),
   })
   .strict();
@@ -249,7 +249,7 @@ export type BillingWithholdingOption = z.infer<typeof BillingWithholdingOptionSc
 /** Opciones de retención para registrar un pago del titular (spec MOD14 2026-11-13 R7). */
 export const BillingWithholdingOptionsResponseSchema = z
   .object({
-    subscriberId: z.string().uuid(),
+    subscriberId: z.string().guid(),
     eligible: z.boolean(),
     /**
      * Por qué puede retener: solo la responsabilidad O-23 del RUT (decisión D3 de la spec MOD14
@@ -267,9 +267,9 @@ export type BillingWithholdingOptionsResponse = z.infer<
 /** Respuesta serializada de un pago (HLD §4, RS-22). */
 export const BillingPaymentResponseSchema = z
   .object({
-    id: z.string().uuid(),
-    tenantId: z.string().uuid(),
-    subscriberId: z.string().uuid(),
+    id: z.string().guid(),
+    tenantId: z.string().guid(),
+    subscriberId: z.string().guid(),
     subscriberDisplayName: z.string().nullable().optional(),
     subscriberProtected: z.boolean().optional(),
     method: z.enum(BILLING_PAYMENT_METHODS),
@@ -282,8 +282,8 @@ export const BillingPaymentResponseSchema = z
     voidReasonCode: z.enum(BILLING_PAYMENT_VOID_REASONS).nullable().optional(),
     voidNote: z.string().nullable().optional(),
     voidedAt: z.string().nullable().optional(),
-    voidedBy: z.string().uuid().nullable().optional(),
-    createdBy: z.string().uuid(),
+    voidedBy: z.string().guid().nullable().optional(),
+    createdBy: z.string().guid(),
     createdAt: z.string(),
     allocatedAmount: billingMoneyStringSchema.optional(),
     unallocatedAmount: billingMoneyStringSchema.optional(),

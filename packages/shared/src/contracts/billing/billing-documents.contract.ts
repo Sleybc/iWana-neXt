@@ -25,7 +25,7 @@ function isCivilDate(value: string): boolean {
 /** Comando para generar documentos manualmente (HLD §4). */
 export const GenerateDocumentsCommandSchema = z
   .object({
-    contractId: z.string().uuid().optional(),
+    contractId: z.string().guid().optional(),
     date: z
       .string()
       .regex(/^\d{4}-\d{2}-\d{2}$/u)
@@ -39,7 +39,7 @@ export type GenerateDocumentsCommand = z.infer<typeof GenerateDocumentsCommandSc
 /** Comando para emitir un lote de borradores (HLD §4). */
 export const IssueDocumentsCommandSchema = z
   .object({
-    documentIds: z.array(z.string().uuid()).min(1).max(100),
+    documentIds: z.array(z.string().guid()).min(1).max(100),
   })
   .strict();
 
@@ -58,8 +58,8 @@ export type VoidDocumentCommand = z.infer<typeof VoidDocumentCommandSchema>;
 /** Línea de un documento de cobro (HLD §3.1, §4). */
 export const BillingDocumentLineSchema = z
   .object({
-    id: z.string().uuid(),
-    documentId: z.string().uuid(),
+    id: z.string().guid(),
+    documentId: z.string().guid(),
     kind: z.enum(BILLING_DOCUMENT_LINE_KINDS),
     description: z.string().min(1).max(200),
     quantity: z.string().regex(/^\d+(\.\d{1,4})?$/u),
@@ -121,12 +121,12 @@ export type BillingIssuerSnapshot = z.infer<typeof BillingIssuerSnapshotSchema>;
 /** Respuesta serializada de un documento de cobro (HLD §4, RS-21, RS-22). */
 export const BillingDocumentResponseSchema = z
   .object({
-    id: z.string().uuid(),
-    tenantId: z.string().uuid(),
+    id: z.string().guid(),
+    tenantId: z.string().guid(),
     /** `null` solo en un documento `IMPORTADO` (ADR-110 D5): no pertenece a un periodo de iWana. */
-    periodId: z.string().uuid().nullable(),
-    contractId: z.string().uuid(),
-    subscriberId: z.string().uuid(),
+    periodId: z.string().guid().nullable(),
+    contractId: z.string().guid(),
+    subscriberId: z.string().guid(),
     status: z.enum(BILLING_DOCUMENT_STATUSES),
     number: z.string().nullable().optional(),
     /** Número del sistema de origen; solo en un documento `IMPORTADO`. */
@@ -162,8 +162,8 @@ export const BillingDocumentResponseSchema = z
     voidReasonCode: z.enum(BILLING_DOCUMENT_VOID_REASONS).nullable().optional(),
     voidNote: z.string().nullable().optional(),
     voidedAt: z.string().nullable().optional(),
-    voidedBy: z.string().uuid().nullable().optional(),
-    createdBy: z.string().uuid().nullable().optional(),
+    voidedBy: z.string().guid().nullable().optional(),
+    createdBy: z.string().guid().nullable().optional(),
     createdAt: z.string(),
     updatedAt: z.string(),
     lines: z.array(BillingDocumentLineSchema).optional(),
@@ -200,7 +200,7 @@ export type BillingDocumentResponse = z.infer<typeof BillingDocumentResponseSche
  */
 export const BillingSubscriberDocumentsSummarySchema = z
   .object({
-    subscriberId: z.string().uuid(),
+    subscriberId: z.string().guid(),
     displayName: z.string().nullable(),
     buyerProtected: z.boolean(),
     documentCount: z.number().int().nonnegative(),
@@ -236,7 +236,7 @@ export type BillingGenerationSummary = z.infer<typeof BillingGenerationSummarySc
 /** Comando «Generar primer cobro» de un contrato activo sin periodos (spec 2026-11-11 R3). */
 export const GenerateFirstChargeCommandSchema = z
   .object({
-    contractId: z.string().uuid(),
+    contractId: z.string().guid(),
   })
   .strict();
 
@@ -282,7 +282,7 @@ export type BillingFirstChargeFiscalField = (typeof BILLING_FIRST_CHARGE_FISCAL_
 
 export const BillingFirstChargeResultSchema = z
   .object({
-    contractId: z.string().uuid(),
+    contractId: z.string().guid(),
     /** Fecha civil de activación usada como ancla; null si el contrato ya tenía periodos. */
     anchorDate: z
       .string()

@@ -58,7 +58,7 @@ const optionalUuidField = z
   .optional()
   .or(z.literal(''))
   .refine(
-    (value) => !value || z.string().uuid().safeParse(value).success,
+    (value) => !value || z.string().guid().safeParse(value).success,
     'Ingresa un identificador válido.',
   );
 
@@ -77,7 +77,7 @@ const createTaskSchedulingSchema = z
     scheduleWorkType: z.nativeEnum(WfmWorkType),
     scheduledDateLocal: z.string().optional().or(z.literal('')),
     scheduledStartTimeLocal: z.string().optional().or(z.literal('')),
-    durationMinutes: z.coerce.number().int().min(15).max(720).optional(),
+    durationMinutes: z.coerce.number<number>().int().min(15).max(720).optional(),
     agendaResponsibleRefId: z.string().optional().or(z.literal('')),
     address: z.string().trim().max(255).optional().or(z.literal('')),
     municipality: z.string().trim().max(120).optional().or(z.literal('')),

@@ -92,7 +92,7 @@ const productFormSchema = z.object({
   name: z.string().trim().min(2, 'Mínimo 2 caracteres.').max(100, 'Máximo 100 caracteres.'),
   description: z.string().trim().max(240, 'Máximo 240 caracteres.').optional(),
   category: z.enum(PRODUCT_CATEGORY_VALUES),
-  basePrice: z.coerce.number().min(0, 'No puede ser negativo.'),
+  basePrice: z.coerce.number<number>().min(0, 'No puede ser negativo.'),
   isLoan: z.boolean(),
   requiresInventory: z.boolean(),
   isActive: z.boolean(),

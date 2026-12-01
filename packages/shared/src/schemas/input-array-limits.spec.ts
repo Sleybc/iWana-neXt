@@ -13,7 +13,7 @@ import { rutResponsibilitiesSchema } from './subscriber.schema';
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const ids = (count: number) => Array.from({ length: count }, (_, i) => uuid(i + 1));
 
-function expectTooBig(result: z.SafeParseReturnType<unknown, unknown>) {
+function expectTooBig(result: z.ZodSafeParseResult<unknown>) {
   expect(result.success).toBe(false);
   if (!result.success) expect(result.error.issues.some((i) => i.code === 'too_big')).toBe(true);
 }

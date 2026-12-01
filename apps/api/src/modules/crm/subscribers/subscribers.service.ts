@@ -151,7 +151,7 @@ const SUBSCRIBER_SECTION_SCHEMAS = {
       postalCode: z.string().max(20).optional(),
       latitude: z.number().min(-90).max(90).optional(),
       longitude: z.number().min(-180).max(180).optional(),
-      coverageNodeId: z.string().uuid().optional(),
+      coverageNodeId: z.string().guid().optional(),
     })
     .strict(),
   segmentFiscal: z

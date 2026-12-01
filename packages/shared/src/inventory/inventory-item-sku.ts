@@ -23,8 +23,8 @@ export interface CompositeSkuInput {
   categoryCodePrefix: string;
   itemKind: InventoryItemKind;
   name: string;
-  brand?: string | null;
-  model?: string | null;
+  brand?: string | null | undefined;
+  model?: string | null | undefined;
 }
 
 function abbreviateToken(token: string, maxLength: number): string {

@@ -7,8 +7,8 @@ import { z } from 'zod';
 /** Schema Zod para actualizar contexto adicional de una solicitud de visita. SPEC-MOD09 §6.2 */
 export const UpdateVisitRequestContextSchema = z.object({
   description: z.string().optional().nullable(),
-  operatingSiteId: z.string().uuid().optional().nullable(),
-  organizationSiteId: z.string().uuid().optional().nullable(),
+  operatingSiteId: z.string().guid().optional().nullable(),
+  organizationSiteId: z.string().guid().optional().nullable(),
   requestedWindowStartAt: z.string().datetime({ offset: true }).optional().nullable(),
   requestedWindowEndAt: z.string().datetime({ offset: true }).optional().nullable(),
   slaDueAt: z.string().datetime({ offset: true }).optional().nullable(),
@@ -17,10 +17,10 @@ export const UpdateVisitRequestContextSchema = z.object({
   sector: z.string().max(120).optional().nullable(),
   latitude: z.number().min(-90).max(90).optional().nullable(),
   longitude: z.number().min(-180).max(180).optional().nullable(),
-  expedienteId: z.string().uuid().optional().nullable(),
-  subscriberId: z.string().uuid().optional().nullable(),
+  expedienteId: z.string().guid().optional().nullable(),
+  subscriberId: z.string().guid().optional().nullable(),
   ticketId: z.string().max(160).optional().nullable(),
-  contractId: z.string().uuid().optional().nullable(),
+  contractId: z.string().guid().optional().nullable(),
 });
 
 export type UpdateVisitRequestContextInput = z.infer<typeof UpdateVisitRequestContextSchema>;
