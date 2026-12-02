@@ -16,6 +16,8 @@ import {
   ContractPermanenceService,
   type ContractPermanenceView,
 } from './contract-permanence.service';
+import { AudienceGuard } from '../../auth/guards/audience.guard';
+import { TenantAudience } from '../../auth/decorators/audience.decorator';
 
 /** El cliente solo decide aceptar o no; montos y meses salen del plan. */
 export const SetContractPermanenceBodySchema = z.object({ accepted: z.boolean() }).strict();
@@ -23,8 +25,9 @@ type SetContractPermanenceBody = z.infer<typeof SetContractPermanenceBodySchema>
 
 @ApiTags('crm-contracts')
 @ApiBearerAuth('access-token')
-@UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
+@UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard, PermissionsGuard)
 @Controller('crm/contracts/:id/permanence')
+@TenantAudience(PlatformRole.SYSTEM_ADMIN)
 export class ContractPermanenceController {
   constructor(private readonly permanenceService: ContractPermanenceService) {}
 

@@ -21,12 +21,15 @@ import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { JwtPayload } from '../auth/interfaces/jwt-payload.interface';
 import { SubscriberUpcomingVisitsService } from './services/subscriber-upcoming-visits.service';
 import { SUBSCRIBER_UPCOMING_VISITS_OPENAPI } from './subscriber-upcoming-visits.openapi';
+import { AudienceGuard } from '../auth/guards/audience.guard';
+import { TenantAudience } from '../auth/decorators/audience.decorator';
 
 /** Visitas del suscriptor para la pestaña Soporte (spec 2026-11-20 v1.1, bloque I, H13). */
 @ApiTags('wfm')
 @ApiBearerAuth('access-token')
 @Controller('wfm/subscribers')
-@UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
+@UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard, PermissionsGuard)
+@TenantAudience()
 export class WfmSubscriberVisitsController {
   constructor(private readonly upcomingVisitsService: SubscriberUpcomingVisitsService) {}
 

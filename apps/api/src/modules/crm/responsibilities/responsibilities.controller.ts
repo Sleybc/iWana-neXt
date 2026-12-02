@@ -19,11 +19,14 @@ import { ZodBodyValidationPipe } from '../pipes/zod-body-validation.pipe';
 import { CrmListLimitPipe, CrmListPagePipe } from '../pipes/crm-list-pagination.pipe';
 import { ResponsibilitiesService } from './responsibilities.service';
 import { UpdateResponsibilityDto, UpdateResponsibilitySchema } from './dto';
+import { AudienceGuard } from '../../auth/guards/audience.guard';
+import { TenantAudience } from '../../auth/decorators/audience.decorator';
 
 @ApiTags('crm')
 @ApiBearerAuth('access-token')
-@UseGuards(JwtAuthGuard, RolesGuard)
+@UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard)
 @Controller('crm/expedientes')
+@TenantAudience(PlatformRole.SYSTEM_ADMIN)
 export class ResponsibilitiesController {
   constructor(private readonly responsibilitiesService: ResponsibilitiesService) {}
 

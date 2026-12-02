@@ -46,6 +46,8 @@ import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../../auth/guards/roles.guard';
 import { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
 import { BillingCourtesiesService } from './billing-courtesies.service';
+import { AudienceGuard } from '../../auth/guards/audience.guard';
+import { TenantAudience } from '../../auth/decorators/audience.decorator';
 
 const MONEY = { type: 'string', pattern: '^\\d{1,12}(\\.\\d{1,2})?$' };
 const NULLABLE_UUID = { type: 'string', format: 'uuid', nullable: true };
@@ -122,8 +124,9 @@ function actorId(request: AuthenticatedRequest): string {
 /** Cortesías sobre cobros (spec MOD14 2026-11-12 D4, D5, R4-R6). */
 @ApiTags('billing')
 @ApiBearerAuth('access-token')
-@UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
+@UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard, PermissionsGuard)
 @Controller('billing')
+@TenantAudience()
 export class BillingCourtesiesController {
   constructor(private readonly courtesies: BillingCourtesiesService) {}
 

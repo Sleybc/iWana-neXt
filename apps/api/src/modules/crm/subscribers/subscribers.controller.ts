@@ -94,6 +94,8 @@ import { ContractStatus } from '../enums/contract-status.enum';
 import { ContractPendingSignatureService } from '../pending-signature/contract-pending-signature.service';
 import { SubscriberTagsService } from './tags/subscriber-tags.service';
 import type { SubscriberTagChip } from '@iwana/shared';
+import { AudienceGuard } from '../../auth/guards/audience.guard';
+import { TenantAudience } from '../../auth/decorators/audience.decorator';
 
 /**
  * Roles administrativos habilitados para el alta manual fuera de flujo.
@@ -259,8 +261,9 @@ const SUBSCRIBER_LIST_ITEM_OPENAPI_SCHEMA: SchemaObject = {
 
 @ApiTags('crm')
 @ApiBearerAuth('access-token')
-@UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
+@UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard, PermissionsGuard)
 @Controller('crm/subscribers')
+@TenantAudience()
 export class SubscribersController {
   constructor(
     private readonly subscribersService: SubscribersService,
@@ -328,6 +331,7 @@ export class SubscribersController {
    * Crear un nuevo suscriptor.
    * Roles: ADMIN, SALES
    */
+  @TenantAudience(PlatformRole.SYSTEM_ADMIN, PlatformRole.IWANA_SUPPORT)
   @Post()
   @Roles(UserRole.ADMIN, UserRole.SALES, PlatformRole.SYSTEM_ADMIN, PlatformRole.IWANA_SUPPORT)
   @Permissions(AccessPermissionKey.CRM_SUBSCRIBERS_MANAGE)
@@ -768,6 +772,7 @@ export class SubscribersController {
    * PATCH /crm/subscribers/:id/section/:section
    * Guardado parcial por sección para la vista 360°.
    */
+  @TenantAudience(PlatformRole.SYSTEM_ADMIN, PlatformRole.IWANA_SUPPORT)
   @Patch(':id/section/:section')
   @GuardBlockedTitular()
   @Roles(UserRole.ADMIN, UserRole.SALES, PlatformRole.SYSTEM_ADMIN, PlatformRole.IWANA_SUPPORT)

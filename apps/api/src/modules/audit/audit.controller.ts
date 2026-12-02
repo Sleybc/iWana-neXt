@@ -10,6 +10,8 @@ import { SkipAudit } from './decorators/skip-audit.decorator';
 import { PlatformRole, UserRole } from '@iwana/shared';
 import { AuditLogListResponseDto } from './dto/audit-log-response.dto';
 import { AUDIT_EXPORT_TRUNCATED_HEADER } from './helpers/audit-export.helper';
+import { AudienceGuard } from '../auth/guards/audience.guard';
+import { TenantAudience } from '../auth/decorators/audience.decorator';
 
 /**
  * Controlador de consulta del audit log del tenant.
@@ -26,10 +28,11 @@ import { AUDIT_EXPORT_TRUNCATED_HEADER } from './helpers/audit-export.helper';
  * PROMPT-MOD02-DASHBOARD-PORTAL-DELTA-UX A-3 / D-SEC-01
  */
 @Controller('audit-logs')
-@UseGuards(JwtAuthGuard, RolesGuard)
+@UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard)
 @SkipAudit()
 @ApiTags('audit-logs')
 @ApiBearerAuth('access-token')
+@TenantAudience(PlatformRole.SYSTEM_ADMIN)
 export class AuditController {
   constructor(private readonly auditQueryService: AuditQueryService) {}
 

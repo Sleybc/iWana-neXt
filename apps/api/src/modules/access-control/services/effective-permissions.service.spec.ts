@@ -59,6 +59,8 @@ describe('EffectivePermissionsService', () => {
             userId: 'user-1',
             tenantId: 'tenant-test',
             isActive: true,
+            validFrom: '2026-01-01',
+            validTo: null,
           },
         ])
         .mockResolvedValueOnce([
@@ -91,7 +93,7 @@ describe('EffectivePermissionsService', () => {
     ]);
   });
 
-  it('omite perfiles incompatibles con el rol base del usuario', async () => {
+  it('cuenta un perfil de otra categoría para un usuario interno (RF-ACC-22, predicado único)', async () => {
     const manager = {
       findOne: jest.fn().mockResolvedValue({
         id: 'user-2',
@@ -107,6 +109,8 @@ describe('EffectivePermissionsService', () => {
             userId: 'user-2',
             tenantId: 'tenant-test',
             isActive: true,
+            validFrom: '2026-01-01',
+            validTo: null,
           },
         ])
         .mockResolvedValueOnce([
@@ -115,6 +119,13 @@ describe('EffectivePermissionsService', () => {
             tenantId: 'tenant-test',
             baseRoleConstraint: UserRole.NOC,
             isActive: true,
+          },
+        ])
+        .mockResolvedValueOnce([
+          {
+            profileId: 'profile-2',
+            tenantId: 'tenant-test',
+            permissionKey: AccessPermissionKey.SETTINGS_READ,
           },
         ]),
     };
@@ -127,7 +138,28 @@ describe('EffectivePermissionsService', () => {
       ) => callback({ manager }),
     );
 
-    await expect(service.getEffectivePermissionsForUser('user-2')).resolves.toEqual([]);
+    await expect(service.getEffectivePermissionsForUser('user-2')).resolves.toEqual([
+      AccessPermissionKey.SETTINGS_READ,
+    ]);
+  });
+
+  it('no cuenta ningún perfil para un usuario externo (SUBSCRIBER)', async () => {
+    const manager = {
+      findOne: jest.fn().mockResolvedValue({ id: 'user-x', role: UserRole.SUBSCRIBER }),
+      find: jest
+        .fn()
+        .mockResolvedValueOnce([
+          { profileId: 'profile-x', isActive: true, validFrom: '2026-01-01', validTo: null },
+        ])
+        .mockResolvedValueOnce([{ id: 'profile-x', isActive: true, baseRoleConstraint: null }]),
+    };
+    (runInTenantSchema as jest.Mock).mockImplementation(
+      async (_ds, _schema, callback: (qr: { manager: typeof manager }) => unknown) =>
+        callback({ manager }),
+    );
+
+    await expect(service.getEffectivePermissionsForUser('user-x')).resolves.toEqual([]);
+    expect(manager.find).toHaveBeenCalledTimes(2);
   });
 
   it('otorga a ADMIN el baseline tenant completo aun sin perfiles activos', async () => {
@@ -175,6 +207,8 @@ describe('EffectivePermissionsService', () => {
         userId: 'user-4',
         tenantId: 'tenant-test',
         isActive: true,
+        validFrom: '2026-01-01',
+        validTo: null,
       },
       {
         id: 'assignment-5',
@@ -182,6 +216,8 @@ describe('EffectivePermissionsService', () => {
         userId: 'user-4',
         tenantId: 'tenant-test',
         isActive: true,
+        validFrom: '2026-01-01',
+        validTo: null,
       },
     ];
     const profiles = [
@@ -248,24 +284,39 @@ describe('EffectivePermissionsService', () => {
   });
 
   describe('listAssignedProfileNamesByUser()', () => {
-    it('agrupa por usuario solo perfiles activos y compatibles con su rol base', async () => {
+    it('agrupa por usuario toda asignación activa según el predicado único, sin mirar su categoría', async () => {
       const manager = {
         find: jest
           .fn()
-          .mockResolvedValueOnce([
-            { userId: 'user-1', profileId: 'profile-soporte' },
-            { userId: 'user-1', profileId: 'profile-coord' },
-            { userId: 'user-1', profileId: 'profile-noc' },
-            { userId: 'user-2', profileId: 'profile-inactivo' },
-          ])
+          .mockResolvedValueOnce(
+            [
+              { userId: 'user-1', profileId: 'profile-soporte' },
+              { userId: 'user-1', profileId: 'profile-coord' },
+              { userId: 'user-1', profileId: 'profile-noc' },
+              { userId: 'user-1', profileId: 'profile-futuro', validFrom: '2999-01-01' },
+              { userId: 'user-2', profileId: 'profile-inactivo' },
+            ].map((row) => ({ isActive: true, validFrom: '2026-01-01', validTo: null, ...row })),
+          )
           .mockResolvedValueOnce([
             {
               id: 'profile-soporte',
               name: 'Soporte nivel 2',
               baseRoleConstraint: UserRole.SUPPORT,
+              isActive: true,
             },
-            { id: 'profile-coord', name: 'Coordinación', baseRoleConstraint: UserRole.SUPPORT },
-            { id: 'profile-noc', name: 'Monitoreo', baseRoleConstraint: UserRole.NOC },
+            {
+              id: 'profile-coord',
+              name: 'Coordinación',
+              baseRoleConstraint: UserRole.SUPPORT,
+              isActive: true,
+            },
+            {
+              id: 'profile-noc',
+              name: 'Monitoreo',
+              baseRoleConstraint: UserRole.NOC,
+              isActive: true,
+            },
+            { id: 'profile-futuro', name: 'Futuro', baseRoleConstraint: null, isActive: true },
           ]),
       };
       (runInTenantSchema as jest.Mock).mockImplementation(
@@ -278,7 +329,14 @@ describe('EffectivePermissionsService', () => {
         { id: 'user-2', role: UserRole.NOC },
       ]);
 
-      expect(result.get('user-1')).toEqual(['Coordinación', 'Soporte nivel 2']);
+      // «Monitoreo» es de otra categoría y cuenta (RF-ACC-22); «Futuro» se lista aunque aún no
+      // esté vigente, como la ficha de edición (B6-3).
+      expect(result.get('user-1')).toEqual([
+        'Coordinación',
+        'Futuro',
+        'Monitoreo',
+        'Soporte nivel 2',
+      ]);
       expect(result.has('user-2')).toBe(false);
       expect(manager.find).toHaveBeenCalledTimes(2);
     });

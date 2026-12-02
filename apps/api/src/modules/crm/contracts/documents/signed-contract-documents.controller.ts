@@ -23,6 +23,8 @@ import { Permissions } from '../../../access-control/decorators/permissions.deco
 import { PermissionsGuard } from '../../../access-control/guards/permissions.guard';
 import { SkipAudit } from '../../../audit/decorators/skip-audit.decorator';
 import { SignedContractDocumentsService } from './signed-contract-documents.service';
+import { AudienceGuard } from '../../../auth/guards/audience.guard';
+import { TenantAudience } from '../../../auth/decorators/audience.decorator';
 
 /** Roles que leen la pestaña Documentos del suscriptor (sin técnico: CA-12). */
 const DOCUMENT_TAB_ROLES = [
@@ -40,8 +42,9 @@ const DOCUMENT_TAB_ROLES = [
  */
 @ApiTags('contracts')
 @ApiBearerAuth('access-token')
-@UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
+@UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard, PermissionsGuard)
 @Controller()
+@TenantAudience()
 export class SignedContractDocumentsController {
   constructor(private readonly service: SignedContractDocumentsService) {}
 

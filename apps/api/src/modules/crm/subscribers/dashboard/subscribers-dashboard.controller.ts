@@ -22,6 +22,8 @@ import { PermissionsGuard } from '../../../access-control/guards/permissions.gua
 import { ZodValidationPipe } from '../../../../common/pipes/zod-validation.pipe';
 import { SubscribersDashboardService } from './subscribers-dashboard.service';
 import { SUBSCRIBERS_DASHBOARD_SUMMARY_OPENAPI_SCHEMA } from './subscribers-dashboard.openapi';
+import { AudienceGuard } from '../../../auth/guards/audience.guard';
+import { TenantAudience } from '../../../auth/decorators/audience.decorator';
 
 /**
  * N2 · Altas y bajas del inicio del portal (HLD-MOD02 v3.0 §3 N2 y §8.5).
@@ -31,8 +33,9 @@ import { SUBSCRIBERS_DASHBOARD_SUMMARY_OPENAPI_SCHEMA } from './subscribers-dash
  */
 @ApiTags('crm')
 @ApiBearerAuth('access-token')
-@UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
+@UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard, PermissionsGuard)
 @Controller('crm/subscribers/dashboard')
+@TenantAudience()
 export class SubscribersDashboardController {
   constructor(private readonly dashboardService: SubscribersDashboardService) {}
 

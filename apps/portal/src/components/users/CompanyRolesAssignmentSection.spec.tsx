@@ -20,6 +20,8 @@ const catalog: AccessPermissionsCatalog = {
       description: 'Ver centro de Configuración',
       catalogVersion: AccessPermissionCatalogVersion.MOD00_ACCESS_V2,
       availability: AccessPermissionAvailability.ASSIGNABLE,
+      personalData: false,
+      purpose: null,
       isSystem: true,
       isActive: true,
     },
@@ -34,6 +36,8 @@ const suggestedProfile: AccessProfileView = {
   name: 'Técnico de campo',
   description: 'Perfil sugerido de campo',
   baseRoleConstraint: UserRole.TECHNICIAN,
+  purpose: null,
+  standardTemplateRole: UserRole.TECHNICIAN,
   scopeSiteId: null,
   isSystem: true,
   isActive: true,
@@ -47,6 +51,8 @@ const customProfile: AccessProfileView = {
   name: 'Técnico propio',
   description: 'Perfil de la empresa',
   baseRoleConstraint: UserRole.TECHNICIAN,
+  purpose: null,
+  standardTemplateRole: null,
   scopeSiteId: null,
   isSystem: false,
   isActive: true,
@@ -56,6 +62,60 @@ const customProfile: AccessProfileView = {
 };
 
 describe('CompanyRolesAssignmentSection', () => {
+  it('RF-ACC-22: ofrece perfiles activos de cualquier categoría base y no los inactivos', () => {
+    const nocProfile: AccessProfileView = {
+      ...customProfile,
+      id: 'profile-noc',
+      name: 'Monitoreo propio',
+      baseRoleConstraint: UserRole.NOC,
+    };
+    const freeProfile: AccessProfileView = {
+      ...customProfile,
+      id: 'profile-free',
+      name: 'Sin categoría propia',
+      baseRoleConstraint: null,
+    };
+    const inactiveProfile: AccessProfileView = {
+      ...customProfile,
+      id: 'profile-off',
+      name: 'Perfil inactivo',
+      isActive: false,
+    };
+
+    render(
+      <CompanyRolesAssignmentSection
+        layout="flat"
+        baseRole={UserRole.TECHNICIAN}
+        availableProfiles={[nocProfile, freeProfile, inactiveProfile]}
+        selectedProfileIds={[]}
+        compatibilityMatrix={catalog.compatibilityMatrix}
+        catalog={catalog}
+        onToggleProfile={jest.fn()}
+      />,
+    );
+
+    expect(screen.getByRole('checkbox', { name: 'Monitoreo propio' })).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: 'Sin categoría propia' })).toBeInTheDocument();
+    expect(screen.queryByRole('checkbox', { name: 'Perfil inactivo' })).not.toBeInTheDocument();
+  });
+
+  it('no ofrece perfiles a una categoría externa y lo explica', () => {
+    render(
+      <CompanyRolesAssignmentSection
+        layout="flat"
+        baseRole={UserRole.SUBSCRIBER}
+        availableProfiles={[customProfile]}
+        selectedProfileIds={[]}
+        compatibilityMatrix={catalog.compatibilityMatrix}
+        catalog={catalog}
+        onToggleProfile={jest.fn()}
+      />,
+    );
+
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+    expect(screen.getByText('Sin perfiles de acceso activos')).toBeInTheDocument();
+  });
+
   it('CA-ACC-POST-06: shows help and access link when a suggested profile is selected', () => {
     const onToggleProfile = jest.fn();
 
@@ -94,6 +154,8 @@ describe('CompanyRolesAssignmentSection', () => {
           description: 'Ejecutar órdenes de trabajo asignadas',
           catalogVersion: AccessPermissionCatalogVersion.MOD00_ACCESS_V2,
           availability: AccessPermissionAvailability.ASSIGNABLE,
+          personalData: false,
+          purpose: null,
           isSystem: true,
           isActive: true,
         },

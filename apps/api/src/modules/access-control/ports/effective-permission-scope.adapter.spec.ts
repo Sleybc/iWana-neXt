@@ -90,11 +90,16 @@ describe('EffectivePermissionScopeAdapter', () => {
       findOne: jest.fn().mockResolvedValue({ id: 'actor-id', role: UserRole.NOC }),
       find: jest.fn(async (entity: unknown) => {
         if (entity === UserAccessProfile)
-          return [{ profileId: 'profile-a' }, { profileId: 'profile-b' }];
+          return ['profile-a', 'profile-b'].map((profileId) => ({
+            profileId,
+            isActive: true,
+            validFrom: '2026-01-01',
+            validTo: null,
+          }));
         if (entity === AccessProfile) {
           return [
-            { id: 'profile-a', scopeSiteId: 'site-a' },
-            { id: 'profile-b', scopeSiteId: 'site-b' },
+            { id: 'profile-a', scopeSiteId: 'site-a', isActive: true },
+            { id: 'profile-b', scopeSiteId: 'site-b', isActive: true },
           ];
         }
         if (entity === AccessProfilePermission) return [{ profileId: 'profile-a' }];

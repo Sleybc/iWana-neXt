@@ -8,7 +8,11 @@ import {
   UserAccessProfile,
   runInTenantSchema,
 } from '@iwana/db';
-import { AccessPermissionKey } from '@iwana/shared';
+import {
+  AccessPermissionKey,
+  bogotaCivilDate,
+  isAccessProfileEffectiveForUser,
+} from '@iwana/shared';
 import { DataSource, In, IsNull, LessThanOrEqual, MoreThanOrEqual } from 'typeorm';
 import {
   EffectivePermissionScopePort,
@@ -67,7 +71,8 @@ export class EffectivePermissionScopeAdapter extends EffectivePermissionScopePor
     if (await this.authorizeTenantWide(input)) return { kind: 'TENANT_WIDE' };
 
     const { tenantId, schemaName } = TenantContext.getOrThrow();
-    const today = new Date().toISOString().slice(0, 10);
+    // Fecha civil de Bogotá, la del predicado (ADR-120 B8-4).
+    const today = bogotaCivilDate();
     const siteIds = await runInTenantSchema(this.dataSource, schemaName, async (qr) => {
       const user = await qr.manager.findOne(User, {
         where: { tenantId, id: input.actorId },
@@ -92,7 +97,7 @@ export class EffectivePermissionScopeAdapter extends EffectivePermissionScopePor
             validTo: MoreThanOrEqual(today),
           },
         ],
-        select: ['profileId'],
+        select: ['profileId', 'isActive', 'validFrom', 'validTo'],
       });
       if (assignments.length === 0) return [];
 
@@ -101,12 +106,21 @@ export class EffectivePermissionScopeAdapter extends EffectivePermissionScopePor
           tenantId,
           id: In(assignments.map((assignment) => assignment.profileId)),
           isActive: true,
-          baseRoleConstraint: user.role,
         },
-        select: ['id', 'scopeSiteId'],
+        select: ['id', 'scopeSiteId', 'isActive'],
       });
+      // Predicado único (RF-ACC-23): la categoría del perfil ya no decide si cuenta.
+      const assignmentByProfile = new Map(assignments.map((entry) => [entry.profileId, entry]));
       const scopedProfiles = profiles.filter(
-        (profile) => profile.scopeSiteId !== null && profile.scopeSiteId !== undefined,
+        (profile) =>
+          profile.scopeSiteId !== null &&
+          profile.scopeSiteId !== undefined &&
+          isAccessProfileEffectiveForUser({
+            profile,
+            user,
+            assignment: assignmentByProfile.get(profile.id) ?? null,
+            asOf: today,
+          }),
       );
       if (scopedProfiles.length === 0) return [];
 

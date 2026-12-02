@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import request from 'supertest';
+import { AudienceGuard } from '../auth/guards/audience.guard';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { TenantAwareThrottlerGuard } from '../tasks/guards/tenant-aware-throttler.guard';
@@ -47,6 +48,8 @@ describe('NetworkProvisioningController — ficha reducida del técnico (HTTP)',
       .overrideGuard(TenantAwareThrottlerGuard)
       .useValue({ canActivate: (_context: ExecutionContext) => true })
       .overrideGuard(RolesGuard)
+      .useValue({ canActivate: (_context: ExecutionContext) => true })
+      .overrideGuard(AudienceGuard)
       .useValue({ canActivate: (_context: ExecutionContext) => true })
       .compile();
 

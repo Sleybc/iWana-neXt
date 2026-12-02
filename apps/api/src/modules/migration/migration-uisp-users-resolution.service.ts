@@ -160,7 +160,7 @@ export class MigrationUispUsersResolutionService {
   async resolve(
     scope: MigrationTenantScope,
     items: MigrationUispUserResolveItem[],
-    actor: { id: string; role: string; ipAddress?: string },
+    actor: { id: string; role: string; type?: 'tenant' | 'platform'; ipAddress?: string },
   ): Promise<MigrationUispUsersResolveResult> {
     const actorId = actor.id;
     // Permiso antes de abrir la transacción: sin él no se crea nada (403, como el alta por archivo).
@@ -180,6 +180,7 @@ export class MigrationUispUsersResolutionService {
         tenantId: scope.tenantId,
         schemaName: scope.schemaName,
         actorId,
+        actorType: actor.type ?? 'tenant',
       };
       const ids = items.map((item) => item.id);
       const rows = (await qr.query(
@@ -253,6 +254,7 @@ export class MigrationUispUsersResolutionService {
         .assignCompanyRoles({
           ...assignment,
           actorId,
+          actorType: actor.type ?? 'tenant',
           ...(actor.ipAddress ? { ipAddress: actor.ipAddress } : {}),
         })
         .catch(() => false);

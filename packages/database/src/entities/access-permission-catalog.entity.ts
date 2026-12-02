@@ -35,6 +35,14 @@ export class AccessPermissionCatalog {
   @Column({ type: 'varchar', length: 20 })
   availability: AccessPermissionAvailability;
 
+  /** El permiso expone o escribe datos personales (RF-ACC-29, migración tenant 225). */
+  @Column({ name: 'personal_data', type: 'boolean', default: false })
+  personalData: boolean;
+
+  /** Finalidad de producto; obligatoria si `personalData`. */
+  @Column({ type: 'varchar', length: 500, nullable: true })
+  purpose: string | null;
+
   @Column({ name: 'is_system', type: 'boolean', default: true })
   isSystem: boolean;
 

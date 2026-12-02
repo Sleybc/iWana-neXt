@@ -25,6 +25,8 @@ import { PermissionsGuard } from '../../access-control/guards/permissions.guard'
 import { ZodValidationPipe } from '../../../common/pipes/zod-validation.pipe';
 import { AssuranceDashboardSeriesService } from './assurance-dashboard-series.service';
 import { ASSURANCE_DASHBOARD_SERIES_OPENAPI_SCHEMA } from './assurance-dashboard-series.openapi';
+import { AudienceGuard } from '../../auth/guards/audience.guard';
+import { TenantAudience } from '../../auth/decorators/audience.decorator';
 
 /**
  * N3 · Casos creados y resueltos por día para el inicio del portal (HLD-MOD02 v3.0 §3 N3).
@@ -32,8 +34,9 @@ import { ASSURANCE_DASHBOARD_SERIES_OPENAPI_SCHEMA } from './assurance-dashboard
  */
 @ApiTags('assurance')
 @ApiBearerAuth('access-token')
-@UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
+@UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard, PermissionsGuard)
 @Controller('assurance/dashboard')
+@TenantAudience()
 export class AssuranceDashboardSeriesController {
   constructor(private readonly seriesService: AssuranceDashboardSeriesService) {}
 

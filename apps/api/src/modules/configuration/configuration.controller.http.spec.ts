@@ -341,11 +341,12 @@ describe('ConfigurationController HTTP', () => {
       .expect(403);
   });
 
-  it('rechaza una sesión de plataforma sin contexto tenant', async () => {
+  it('rechaza una sesión de plataforma en una ruta solo del tenant', async () => {
+    // ADR-120 SR-3: el guard de audiencia la rechaza (403) antes de buscar el contexto tenant.
     await request(app.getHttpServer())
       .get('/api/v1/configuration/settings-priority')
       .set('Authorization', 'Bearer platform-admin-token')
-      .expect(401);
+      .expect(403);
   });
 
   it('rechaza settings-priority sin token', async () => {

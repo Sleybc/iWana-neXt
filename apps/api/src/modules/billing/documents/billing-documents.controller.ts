@@ -60,6 +60,8 @@ import { BillingDocumentsService } from './billing-documents.service';
 import { renderBillingDocumentPdf } from './billing-documents.pdf';
 import { BillingImportedPdfService } from './billing-imported-pdf.service';
 import { DOCUMENT_DETAIL_OPENAPI_SCHEMA } from '../installation/billing-installation-breakdown.openapi';
+import { AudienceGuard } from '../../auth/guards/audience.guard';
+import { TenantAudience } from '../../auth/decorators/audience.decorator';
 
 const generationSummaryFields = BillingGenerationSummarySchema.keyof().options;
 
@@ -174,8 +176,9 @@ function actorId(request: AuthenticatedRequest): string {
 
 @ApiTags('billing')
 @ApiBearerAuth('access-token')
-@UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
+@UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard, PermissionsGuard)
 @Controller('billing/documents')
+@TenantAudience()
 export class BillingDocumentsController {
   constructor(
     private readonly documents: BillingDocumentsService,

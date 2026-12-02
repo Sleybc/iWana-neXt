@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { INestApplication } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import request from 'supertest';
+import { AudienceGuard } from '../../auth/guards/audience.guard';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../../auth/guards/roles.guard';
 import { PermissionsGuard } from '../../access-control/guards/permissions.guard';
@@ -112,6 +113,8 @@ describe('Módulo tasks — orden de registro de rutas (regresión DEF-F6-01)', 
       .overrideGuard(ExecutionOrderAccessGuard)
       .useValue({ canActivate: () => true })
       .overrideGuard(TenantAwareThrottlerGuard)
+      .useValue({ canActivate: () => true })
+      .overrideGuard(AudienceGuard)
       .useValue({ canActivate: () => true })
       .overrideInterceptor(ExecutionOrderResponseHeadersInterceptor)
       .useValue({

@@ -28,6 +28,8 @@ import { UpsertContactDto } from './dto/upsert-contact.dto';
 import { Party } from './entities/party.entity';
 import { PartyRole } from './entities/party-role.entity';
 import { PartyContact } from './entities/party-contact.entity';
+import { AudienceGuard } from '../auth/guards/audience.guard';
+import { TenantAudience } from '../auth/decorators/audience.decorator';
 
 /**
  * Controlador de gestión de parties (terceros) — MOD08.
@@ -43,8 +45,9 @@ import { PartyContact } from './entities/party-contact.entity';
  */
 @ApiTags('Parties')
 @ApiBearerAuth()
-@UseGuards(JwtAuthGuard, RolesGuard)
+@UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard)
 @Controller('parties')
+@TenantAudience()
 export class PartiesController {
   constructor(
     private readonly partyService: PartyService,

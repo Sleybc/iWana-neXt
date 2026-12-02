@@ -52,6 +52,7 @@ import { SearchQueueService } from '../../search/search-queue.service';
 import { TenantService } from '../../tenant/tenant.service';
 import { UsersService } from '../users.service';
 import { CreateUserDto } from '../dto/user.dto';
+import { accessControlServiceMock } from './access-control-service.mock';
 
 const TENANT_A = {
   tenantId: 'ten-00000000-0000-4000-a000-00000000000a',
@@ -110,7 +111,7 @@ describe('UsersService — campos de importación de usuarios (spec 2026-11-28)'
   let redis: FakeRedis;
   let queue: FakeQueue;
   /** Doble del servicio de control de acceso: la asignación de roles de empresa pasa por él. */
-  let accessControlMock: { replaceUserProfiles: jest.Mock };
+  let accessControlMock: ReturnType<typeof accessControlServiceMock>;
   /** Doble de permisos efectivos: decide si quien importa puede asignar roles de empresa. */
   let effectivePermissionsMock: {
     invalidateUserPermissions: jest.Mock;
@@ -125,7 +126,8 @@ describe('UsersService — campos de importación de usuarios (spec 2026-11-28)'
   beforeEach(async () => {
     redis = new FakeRedis();
     queue = new FakeQueue();
-    accessControlMock = { replaceUserProfiles: jest.fn().mockResolvedValue(undefined) };
+    accessControlMock = accessControlServiceMock();
+    accessControlMock.addUserProfiles.mockResolvedValue(undefined);
     effectivePermissionsMock = {
       invalidateUserPermissions: jest.fn().mockResolvedValue(undefined),
       getEffectivePermissionsForUser: jest.fn().mockResolvedValue([]),
@@ -518,7 +520,7 @@ describe('UsersService — campos de importación de usuarios (spec 2026-11-28)'
   // ---------------------------------------------------------------------------
   describe('executeBulkCreateJob — campos de importación (spec 2026-11-28 §3.3)', () => {
     const PROFILE = '22222222-2222-4222-8222-222222222222';
-    const AVISO = 'Creado sin sus roles de empresa: alguno ya no existe o no corresponde a su rol.';
+    const AVISO = 'Creado sin sus roles de empresa: alguno ya no existe o está inactivo.';
     const AVISO_GENERICO =
       'Creado sin sus roles de empresa: no se pudieron asignar; asígnalos al editar el usuario.';
     const payload = (users: UsersBulkCreateJobUserItem[]): UsersBulkCreateJobPayload => ({
@@ -549,16 +551,17 @@ describe('UsersService — campos de importación de usuarios (spec 2026-11-28)'
       expect(store.succeeded[0]).toMatchObject({ email: 'a@b.test', status: 'INACTIVE' });
       expect(store.succeeded[0]).not.toHaveProperty('temporaryPassword');
       expect(store.succeeded[0]).not.toHaveProperty('warning');
-      expect(accessControlMock.replaceUserProfiles).toHaveBeenCalledWith(
-        'usr-generado-1',
-        { profileIds: [PROFILE] },
-        { userId: ACTOR_ID, ipAddress: '10.0.0.1' },
-      );
+      // Se suman a la plantilla estándar del alta (RF-ACC-26), en nombre de quien importa.
+      expect(accessControlMock.addUserProfiles).toHaveBeenCalledWith('usr-generado-1', [PROFILE], {
+        userId: ACTOR_ID,
+        actorType: 'tenant',
+        ipAddress: '10.0.0.1',
+      });
     });
 
     it('si la asignación falla, la fila queda creada con aviso y el log no lleva PII', async () => {
       const warnSpy = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
-      accessControlMock.replaceUserProfiles.mockRejectedValueOnce(
+      accessControlMock.addUserProfiles.mockRejectedValueOnce(
         new NotFoundException('Uno o más perfiles no existen o no están activos.'),
       );
 
@@ -586,7 +589,7 @@ describe('UsersService — campos de importación de usuarios (spec 2026-11-28)'
     it('el log del fallo lleva job y fila para rastrearlo, sin email ni nombres', async () => {
       const warnSpy = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
       // Solo falla la segunda fila: el log debe señalarla a ella y no a la primera.
-      accessControlMock.replaceUserProfiles
+      accessControlMock.addUserProfiles
         .mockResolvedValueOnce(undefined)
         .mockRejectedValueOnce(new Error('fallo de base de datos'));
 
@@ -625,35 +628,23 @@ describe('UsersService — campos de importación de usuarios (spec 2026-11-28)'
         AVISO,
       ],
       [
-        'perfil incompatible con el rol base',
-        new BadRequestException({
-          code: 'PROFILE_ROLE_INCOMPATIBLE',
-          message: 'El perfil no es compatible con el rol base del usuario.',
-        }),
-        AVISO,
-      ],
-      [
         'error genérico (p. ej. de base de datos)',
         new Error('connection terminated'),
         AVISO_GENERICO,
       ],
       [
-        'rechazo de gobernanza',
+        'usuario externo (RF-ACC-22)',
         new ForbiddenException({
-          code: 'LAST_ADMIN_ACCESS_LOCKOUT',
-          message: 'No se puede remover el último acceso admin efectivo.',
+          code: 'FORBIDDEN',
+          message: 'Los usuarios externos no reciben roles de empresa.',
         }),
         AVISO_GENERICO,
       ],
-      [
-        'otra validación sin el código de incompatibilidad',
-        new BadRequestException('Datos inválidos'),
-        AVISO_GENERICO,
-      ],
+      ['otra validación de datos', new BadRequestException('Datos inválidos'), AVISO_GENERICO],
       ['un conflicto', new ConflictException('Conflicto'), AVISO_GENERICO],
     ])('aviso por causa — %s', async (_caso, error, esperado) => {
       const warnSpy = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
-      accessControlMock.replaceUserProfiles.mockRejectedValueOnce(error);
+      accessControlMock.addUserProfiles.mockRejectedValueOnce(error);
 
       await service.executeBulkCreateJob(
         payload([{ email: 'e@b.test', role: UserRole.TECHNICIAN, accessProfileIds: [PROFILE] }]),
@@ -675,7 +666,7 @@ describe('UsersService — campos de importación de usuarios (spec 2026-11-28)'
       const store = readStoredResult('job-3');
       expect(store.succeeded[0]).toMatchObject({ status: 'PENDING_VERIFICATION' });
       expect(store.succeeded[0]).not.toHaveProperty('warning');
-      expect(accessControlMock.replaceUserProfiles).not.toHaveBeenCalled();
+      expect(accessControlMock.addUserProfiles).not.toHaveBeenCalled();
     });
 
     it('una lista vacía de roles de empresa tampoco llama a la asignación', async () => {
@@ -684,7 +675,7 @@ describe('UsersService — campos de importación de usuarios (spec 2026-11-28)'
         'job-4',
       );
 
-      expect(accessControlMock.replaceUserProfiles).not.toHaveBeenCalled();
+      expect(accessControlMock.addUserProfiles).not.toHaveBeenCalled();
     });
 
     it('en el reintento repite la asignación sobre el mismo usuario y sin crear otro', async () => {
@@ -698,8 +689,8 @@ describe('UsersService — campos de importación de usuarios (spec 2026-11-28)'
       const reintento = readStoredResult('job-5');
 
       expect(savedUsers).toHaveLength(1);
-      expect(accessControlMock.replaceUserProfiles).toHaveBeenCalledTimes(2);
-      for (const call of accessControlMock.replaceUserProfiles.mock.calls) {
+      expect(accessControlMock.addUserProfiles).toHaveBeenCalledTimes(2);
+      for (const call of accessControlMock.addUserProfiles.mock.calls) {
         expect(call[0]).toBe('usr-generado-1');
       }
       // La contraseña de la primera vuelta se arrastra: no se puede recuperar de la base.

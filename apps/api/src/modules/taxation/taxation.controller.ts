@@ -26,6 +26,8 @@ import {
 } from './dto';
 import { TaxDefinition } from './entities/tax-definition.entity';
 import { TaxationPaginatedResult } from '../../common/pagination';
+import { AudienceGuard } from '../auth/guards/audience.guard';
+import { TenantAudience } from '../auth/decorators/audience.decorator';
 
 /**
  * Controlador de gestión de definiciones tributarias por tenant.
@@ -44,8 +46,9 @@ import { TaxationPaginatedResult } from '../../common/pagination';
 @ApiTags('taxation')
 @ApiBearerAuth('access-token')
 @ApiExtraModels(TaxationListMetaDto)
-@UseGuards(JwtAuthGuard, RolesGuard)
+@UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard)
 @Controller('taxation')
+@TenantAudience(PlatformRole.SYSTEM_ADMIN)
 export class TaxationController {
   constructor(private readonly taxDefinitionService: TaxDefinitionService) {}
 

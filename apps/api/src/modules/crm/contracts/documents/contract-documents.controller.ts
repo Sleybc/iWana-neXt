@@ -41,6 +41,8 @@ import { PermissionsGuard } from '../../../access-control/guards/permissions.gua
 import { SkipAudit } from '../../../audit/decorators/skip-audit.decorator';
 import { ZodBodyValidationPipe } from '../../pipes/zod-body-validation.pipe';
 import { ContractDocumentGenerationService } from './contract-document-generation.service';
+import { AudienceGuard } from '../../../auth/guards/audience.guard';
+import { TenantAudience } from '../../../auth/decorators/audience.decorator';
 
 const GENERATION_SCHEMA: SchemaObject = {
   type: 'object',
@@ -81,8 +83,9 @@ const GENERATION_SCHEMA: SchemaObject = {
  */
 @ApiTags('contracts')
 @ApiBearerAuth('access-token')
-@UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
+@UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard, PermissionsGuard)
 @Controller('crm/contracts/:id/document-generations')
+@TenantAudience(PlatformRole.SYSTEM_ADMIN)
 export class ContractDocumentsController {
   constructor(private readonly generationService: ContractDocumentGenerationService) {}
 
@@ -179,8 +182,9 @@ const EXECUTION_ORDER_CONTRACT_SCHEMA: SchemaObject = {
  */
 @ApiTags('contracts')
 @ApiBearerAuth('access-token')
-@UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
+@UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard, PermissionsGuard)
 @Controller('crm/execution-orders/:executionOrderId/contract')
+@TenantAudience(PlatformRole.SYSTEM_ADMIN)
 export class ExecutionOrderContractController {
   constructor(private readonly generationService: ContractDocumentGenerationService) {}
 

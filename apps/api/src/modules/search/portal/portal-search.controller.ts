@@ -30,6 +30,8 @@ import {
   PORTAL_SEARCH_RESPONSE_OPENAPI_SCHEMA,
 } from './portal-search.openapi';
 import { PortalSearchService } from './portal-search.service';
+import { AudienceGuard } from '../../auth/guards/audience.guard';
+import { TenantAudience } from '../../auth/decorators/audience.decorator';
 
 /**
  * Unión de los roles de los proveedores (D5): un rol que ningún listado canónico admite no llega
@@ -49,8 +51,9 @@ export const PORTAL_SEARCH_ROLES: readonly UserRole[] = [
 
 @ApiTags('portal-search')
 @ApiBearerAuth('access-token')
-@UseGuards(JwtAuthGuard, RolesGuard)
+@UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard)
 @Controller('portal')
+@TenantAudience()
 export class PortalSearchController {
   constructor(private readonly portalSearchService: PortalSearchService) {}
 

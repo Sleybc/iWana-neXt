@@ -1,6 +1,6 @@
 import { Controller, Get, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { AccessPermissionKey, UserRole } from '@iwana/shared';
+import { PlatformRole, AccessPermissionKey, UserRole } from '@iwana/shared';
 import { Roles } from '../../auth/decorators/roles.decorator';
 import { Permissions } from '../../access-control/decorators/permissions.decorator';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
@@ -9,11 +9,14 @@ import { RolesGuard } from '../../auth/guards/roles.guard';
 import { CommercialDashboardSummaryDto } from '../dto/dashboard-summary.dto';
 import { CommercialDashboardService } from '../services/commercial-dashboard.service';
 import { COMMERCIAL_CATALOG_READ_ROLES } from '../utils/commercial-roles';
+import { AudienceGuard } from '../../auth/guards/audience.guard';
+import { TenantAudience } from '../../auth/decorators/audience.decorator';
 
 @ApiTags('commercial-dashboard')
 @ApiBearerAuth('access-token')
-@UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
+@UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard, PermissionsGuard)
 @Controller('commercial/dashboard')
+@TenantAudience(PlatformRole.SYSTEM_ADMIN)
 export class CommercialDashboardController {
   constructor(private readonly commercialDashboardService: CommercialDashboardService) {}
 

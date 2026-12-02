@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import {
   AccessProfile,
   AccessProfilePermission,
+  effectiveAccessProfileSql,
   OrganizationSite,
   OrganizationSiteAssignment,
   OrganizationSiteResponsibilityEntity,
@@ -10,6 +11,7 @@ import {
 } from '@iwana/db';
 import {
   AccessPermissionKey,
+  bogotaCivilDate,
   OrganizationSiteAssignmentType,
   OrganizationSiteResponsibility,
   UserStatus,
@@ -20,32 +22,36 @@ import {
   OrganizationOperationalAccessPort,
 } from './organization-operational-access.port';
 
+/** Predicado único en SQL (RF-ACC-23): perfil y asignación vigentes y usuario interno. */
+const EFFECTIVE_PROFILE_SQL = effectiveAccessProfileSql({
+  profile: 'profile',
+  assignment: 'assignment',
+  userRole: '"user"."role"',
+  asOf: ':today',
+});
+
 @Injectable()
 export class OrganizationOperationalAccessAdapter extends OrganizationOperationalAccessPort {
   async canSuperviseExecutionOrder(
     manager: EntityManager,
     input: OrganizationOperationalAccessInput,
   ): Promise<boolean> {
-    const today = new Date().toISOString().slice(0, 10);
+    // Fecha civil de Bogotá, la del predicado (ADR-120 B8-4).
+    const today = bogotaCivilDate();
     const result = await manager
       .createQueryBuilder(User, 'user')
       .innerJoin(
         UserAccessProfile,
         'assignment',
         `assignment.tenant_id = :tenantId
-         AND assignment.user_id = "user"."id"
-         AND assignment.is_active = true
-         AND assignment.valid_from <= :today
-         AND (assignment.valid_to IS NULL OR assignment.valid_to >= :today)`,
+         AND assignment.user_id = "user"."id"`,
       )
       .innerJoin(
         AccessProfile,
         'profile',
         `profile.id = assignment.profile_id
          AND profile.tenant_id = :tenantId
-         AND profile.is_active = true
-         AND profile.deleted_at IS NULL
-         AND profile.base_role_constraint = "user"."role"
+         AND ${EFFECTIVE_PROFILE_SQL}
          AND (profile.scope_site_id IS NULL OR profile.scope_site_id = :siteId)`,
       )
       .innerJoin(

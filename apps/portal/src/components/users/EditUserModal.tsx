@@ -9,6 +9,7 @@ import { ChevronDown, ShieldAlert } from 'lucide-react';
 import {
   type AccessPermissionKey,
   formatFullName,
+  isAccessProfileEffectiveForUser,
   PLATFORM_ONLY_ROLES,
   TENANT_ASSIGNABLE_ROLES,
   UserRole,
@@ -40,6 +41,7 @@ import {
 } from '@/components/shared/portal-ui';
 import { EffectivePermissionsPanel } from '@/components/access-control/EffectivePermissionsPanel';
 import { CompanyRolesAssignmentSection } from './CompanyRolesAssignmentSection';
+import { swapStandardTemplate } from './standard-template';
 import { UserProfileFields } from './UserProfileFields';
 import { getForbiddenUsersMessage } from './users-api-error';
 
@@ -281,8 +283,7 @@ export function EditUserModal({
         availableProfiles.some(
           (profile) =>
             profile.id === profileId &&
-            profile.isActive &&
-            profile.baseRoleConstraint === selectedBaseRole,
+            isAccessProfileEffectiveForUser({ profile, user: { role: selectedBaseRole } }),
         ),
       ),
     );
@@ -301,9 +302,17 @@ export function EditUserModal({
 
     const discarded = selectedCompanyRoleIdsRef.current.filter((profileId) => {
       const profile = availableProfiles.find((entry) => entry.id === profileId);
-      return !profile || !profile.isActive || profile.baseRoleConstraint !== selectedBaseRole;
+      return (
+        !profile || !isAccessProfileEffectiveForUser({ profile, user: { role: selectedBaseRole } })
+      );
     });
     setDiscardedProfileIds(discarded);
+
+    // RF-ACC-26: desmarca el acceso estándar de la categoría anterior y marca el de la nueva;
+    // los roles de empresa propios se conservan.
+    setSelectedCompanyRoleIds((current) =>
+      swapStandardTemplate(current, availableProfiles, previousRole, selectedBaseRole),
+    );
   }, [availableProfiles, selectedBaseRole]);
 
   const onFormSubmit = async (values: EditUserFormValues) => {

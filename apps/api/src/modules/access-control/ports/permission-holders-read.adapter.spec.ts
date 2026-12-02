@@ -1,5 +1,10 @@
-import { AccessPermissionKey, UserRole, UserStatus } from '@iwana/shared';
-import { ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2 } from '../access-control.constants';
+import {
+  ADMIN_ONLY_PERMISSION_KEYS,
+  AccessPermissionKey,
+  UserRole,
+  UserStatus,
+} from '@iwana/shared';
+import { ADMIN_FULL_ACCESS_PERMISSIONS } from '../access-control.constants';
 import { PermissionHoldersReadAdapter } from './permission-holders-read.adapter';
 
 describe('PermissionHoldersReadAdapter', () => {
@@ -23,12 +28,14 @@ describe('PermissionHoldersReadAdapter', () => {
     expect(query).toContain('users.deleted_at IS NULL');
     expect(query).toContain('assignment.valid_from <= $5::date');
     expect(query).toContain('profile.scope_site_id IS NULL');
+    expect(query).toContain('NOT ($1 = ANY($6::text[]))');
     expect(parameters).toEqual([
       AccessPermissionKey.PRIVACY_MANAGE,
       UserStatus.ACTIVE,
       UserRole.ADMIN,
-      ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2[UserRole.ADMIN],
+      [...ADMIN_FULL_ACCESS_PERMISSIONS],
       expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/u),
+      [...ADMIN_ONLY_PERMISSION_KEYS],
     ]);
   });
 });

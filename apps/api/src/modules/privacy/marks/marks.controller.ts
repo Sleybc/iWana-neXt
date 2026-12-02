@@ -16,11 +16,14 @@ import { RolesGuard } from '../../auth/guards/roles.guard';
 import { Roles } from '../../auth/decorators/roles.decorator';
 import { MarksService } from './marks.service';
 import { privacyMarksResponseSchema } from '../privacy-openapi.schemas';
+import { AudienceGuard } from '../../auth/guards/audience.guard';
+import { TenantAudience } from '../../auth/decorators/audience.decorator';
 
 @ApiTags('privacy')
 @ApiBearerAuth('access-token')
-@UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
+@UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard, PermissionsGuard)
 @Controller('privacy/parties/:partyId/marks')
+@TenantAudience()
 export class MarksController {
   constructor(private readonly marksService: MarksService) {}
 

@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  HttpException,
   Inject,
   Injectable,
   Logger,
@@ -27,6 +28,7 @@ import {
   AccessPermissionKey,
   AuditAction,
   DocumentType,
+  isInternalUserRole,
   isPlatformOnlyRole,
   isTenantAssignableRole,
   PlatformRole,
@@ -76,6 +78,11 @@ import {
   type UsersExportResult,
 } from './dto/user.dto';
 import type { BulkCreateUserItem } from './dto/bulk-create-users.dto';
+import {
+  assertMayWriteAdminCategory,
+  assertNotOwnCategoryChange,
+  type UserWriteActorType,
+} from './user-category-write';
 import {
   USER_PASSWORD_BCRYPT_ROUNDS,
   defaultOperationalResourceForRole,
@@ -138,6 +145,8 @@ interface BulkResultStore {
 export interface CreateUserOptions {
   /** Solo la creación masiva la usa (spec 2026-11-28 §2.2). */
   initialStatus?: UserStatus.PENDING_VERIFICATION | UserStatus.INACTIVE;
+  /** Tipo del token del actor (RF-ACC-25, SR-4); ausente = actor del tenant. */
+  actorType?: UserWriteActorType;
 }
 
 export interface SearchIndexUserRecord {
@@ -815,6 +824,9 @@ export class UsersService {
     }
 
     return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
+      if (dto.role === UserRole.ADMIN) {
+        await assertMayWriteAdminCategory(qr.manager, tenantId, actorUserId, options.actorType);
+      }
       const emailHash = hashEmail(dto.email);
 
       const normalizedEmail = dto.email.toLowerCase().trim();
@@ -882,6 +894,14 @@ export class UsersService {
         await qr.manager.save(User, user);
       }
 
+      // RF-ACC-26: la plantilla «Acceso estándar {Categoría}» nace con el usuario.
+      const standardTemplateId = await this.accessControlService.assignStandardTemplateWithin(
+        qr.manager,
+        tenantId,
+        user.id,
+        user.role,
+      );
+
       // Audit trail — actor real (H-02); sin PII en newValue.
       await this.auditService.log({
         action: AuditAction.CREATE,
@@ -893,6 +913,8 @@ export class UsersService {
           status: user.status,
           tenantId: user.tenantId,
           isOperationalResource: user.isOperationalResource,
+          standardTemplateId,
+          actorType: options.actorType ?? 'tenant',
         },
         ipAddress: ipAddress || null,
       });
@@ -926,7 +948,7 @@ export class UsersService {
    */
   async bulkCreate(
     users: BulkCreateUserItem[],
-    actor: { sub: string; role: string },
+    actor: { sub: string; role: string; type?: UserWriteActorType },
     ipAddress: string = 'unknown',
     idempotencyKey?: string,
   ): Promise<UsersBulkCreateAcceptedResponse> {
@@ -995,6 +1017,8 @@ export class UsersService {
       schemaName,
       tenantSlug: tenantSlug ?? schemaName.replace(/^tenant_/, ''),
       actorUserId,
+      // RF-ACC-25: viaja el tipo del actor; su categoría se vuelve a comprobar al procesar.
+      actorType: actor.type ?? 'tenant',
       ipAddress: ipAddress || 'unknown',
       idempotencyKey: key,
       users: users.map((u) => {
@@ -1192,7 +1216,7 @@ export class UsersService {
               // duplicadas las filas que el intento anterior si creo — y sus
               // contrasenas temporales quedaban irrecuperables.
               this.buildBulkRowIdempotencyKey(payload.idempotencyKey, rowIndex),
-              { initialStatus },
+              { initialStatus, actorType: payload.actorType ?? 'tenant' },
             );
 
             // §3.3: en un replay `create` devuelve el usuario ya creado (con su id) y la
@@ -1227,10 +1251,12 @@ export class UsersService {
                   : String(result.createdAt),
             });
           } catch (error: unknown) {
+            const code = this.businessErrorCode(error);
             failed.push({
               rowIndex,
               email: item.email,
               reason: this.describeBulkRowFailure(error),
+              ...(code ? { code } : {}),
             });
           }
         }
@@ -1264,6 +1290,7 @@ export class UsersService {
     actorUserId: string,
     actorRole: string,
     idempotencyKey?: string,
+    actorType?: UserWriteActorType,
   ): Promise<UserResponseDto> {
     const { schemaName, tenantId } = TenantContext.getOrThrow();
 
@@ -1327,6 +1354,32 @@ export class UsersService {
         }
       }
 
+      const previousRole = user.role;
+      const roleChanging = dto.role !== undefined && dto.role !== previousRole;
+      const statusChanging = dto.status !== undefined && dto.status !== user.status;
+      const actor = { id: actorUserId, type: actorType ?? ('tenant' as const) };
+      if (roleChanging) {
+        assertNotOwnCategoryChange(actorUserId, id);
+        if (dto.role === UserRole.ADMIN) {
+          await assertMayWriteAdminCategory(qr.manager, tenantId, actorUserId, actorType);
+        }
+      }
+      // RF-ACC-27: reactivar a quien tiene más permisos que el actor es escalada.
+      if (statusChanging && dto.status === UserStatus.ACTIVE) {
+        await this.accessControlService.assertTargetWithinActor(qr.manager, tenantId, actor, id);
+      }
+      // RF-ACC-28: el último administrador activo no se degrada ni se desactiva. Plataforma: P-5.
+      if ((roleChanging || statusChanging) && actor.type === 'tenant') {
+        await this.accessControlService.assertAdminRemainsWithin(qr.manager, tenantId, {
+          userId: id,
+          ...(dto.role !== undefined ? { nextRole: dto.role } : {}),
+          ...(dto.status !== undefined ? { nextStatus: dto.status } : {}),
+        });
+      }
+      const keysBefore = roleChanging
+        ? await this.accessControlService.effectiveByUser(qr.manager, tenantId, [id])
+        : null;
+
       const oldValue = {
         status: user.status,
         role: user.role,
@@ -1350,6 +1403,37 @@ export class UsersService {
 
       await qr.manager.save(User, user);
 
+      // RF-ACC-26: al cambiar de categoría se sustituye la plantilla estándar en esta misma
+      // transacción y se conservan los roles de empresa propios; la auditoría lleva el delta.
+      let categoryChange: Record<string, unknown> = {};
+      if (roleChanging && keysBefore) {
+        // B6-1: una categoría externa no conserva roles de empresa (RF-ACC-22); una interna
+        // sustituye solo su plantilla estándar.
+        const template = isInternalUserRole(user.role)
+          ? await this.accessControlService.replaceStandardTemplateWithin(
+              qr.manager,
+              tenantId,
+              id,
+              previousRole,
+              user.role,
+            )
+          : {
+              deactivatedProfileIds: await this.accessControlService.deactivateUserProfilesWithin(
+                qr.manager,
+                tenantId,
+                id,
+              ),
+            };
+        const keysAfter = await this.accessControlService.effectiveByUser(qr.manager, tenantId, [
+          id,
+        ]);
+        categoryChange = {
+          standardTemplate: template,
+          permissionDelta: this.accessControlService.permissionDelta(keysBefore, keysAfter),
+          actorType: actor.type,
+        };
+      }
+
       await this.auditService.log({
         action: AuditAction.UPDATE,
         entityType: 'User',
@@ -1360,6 +1444,7 @@ export class UsersService {
           status: user.status,
           role: user.role,
           isOperationalResource: user.isOperationalResource,
+          ...categoryChange,
         },
       });
 
@@ -1374,13 +1459,9 @@ export class UsersService {
       // Conservar isPrincipalAdmin en la respuesta de escritura (misma semántica que findOne).
       return this.toDto(user, principalAdminUserId);
     }).then(async (result) => {
-      // G1 SR-FULL (3): invalidación de caché en cambio de role/status
+      // Tras el commit (RF-ACC-26): si Redis falla, el servicio avisa y reintenta; no deshace.
       if (dto.role !== undefined || dto.status !== undefined) {
-        try {
-          await this.effectivePermissionsService.invalidateUserPermissions(tenantId, id);
-        } catch {
-          // degrade silencioso — nunca denegar
-        }
+        await this.effectivePermissionsService.invalidateUserPermissions(tenantId, id);
       }
       return result;
     });
@@ -1573,8 +1654,9 @@ export class UsersService {
     actorUserId: string,
     actorRole: string,
     idempotencyKey?: string,
+    actorType?: UserWriteActorType,
   ): Promise<UserResponseDto> {
-    const { schemaName } = TenantContext.getOrThrow();
+    const { schemaName, tenantId: contextTenantId } = TenantContext.getOrThrow();
 
     const fingerprint = this.fingerprintPayload({
       id,
@@ -1615,6 +1697,13 @@ export class UsersService {
           'No es posible modificar el email de otro administrador de la empresa.',
         );
       }
+      // RF-ACC-27: el correo de acceso de quien tiene más permisos que el actor no se toca.
+      await this.accessControlService.assertTargetWithinActor(
+        qr.manager,
+        contextTenantId,
+        { id: actorUserId, type: actorType ?? 'tenant' },
+        id,
+      );
 
       if (await this.isPrincipalAdminUser(user.tenantId, user.id)) {
         throw new ConflictException(
@@ -1814,8 +1903,9 @@ export class UsersService {
     ipAddress: string,
     password?: string,
     idempotencyKey?: string,
+    actorType?: UserWriteActorType,
   ): Promise<{ temporaryPassword: string }> {
-    const { schemaName } = TenantContext.getOrThrow();
+    const { schemaName, tenantId: contextTenantId } = TenantContext.getOrThrow();
 
     const fingerprint = this.fingerprintPayload({
       id,
@@ -1855,6 +1945,13 @@ export class UsersService {
           'No es posible reiniciar la contraseña de otro administrador de la empresa.',
         );
       }
+      // RF-ACC-27: no se reinicia la clave de quien tiene más permisos que el actor.
+      await this.accessControlService.assertTargetWithinActor(
+        qr.manager,
+        contextTenantId,
+        { id: actorId, type: actorType ?? 'tenant' },
+        id,
+      );
 
       const temporaryPassword = password ?? crypto.randomBytes(TEMP_PASSWORD_BYTES).toString('hex');
       user.passwordHash = await bcrypt.hash(temporaryPassword, BCRYPT_ROUNDS);
@@ -2187,11 +2284,12 @@ export class UsersService {
   ): Promise<string | undefined> {
     if (!item.accessProfileIds?.length) return undefined;
     try {
-      await this.accessControlService.replaceUserProfiles(
-        userId,
-        { profileIds: item.accessProfileIds },
-        { userId: payload.actorUserId, ipAddress: payload.ipAddress },
-      );
+      // Se suman a la plantilla estándar del alta (RF-ACC-26), no la sustituyen.
+      await this.accessControlService.addUserProfiles(userId, item.accessProfileIds, {
+        userId: payload.actorUserId,
+        actorType: payload.actorType ?? 'tenant',
+        ipAddress: payload.ipAddress,
+      });
       return undefined;
     } catch (error: unknown) {
       // Sin PII: job y numero de fila para rastrear el fallo, nunca email ni nombres.
@@ -2205,26 +2303,15 @@ export class UsersService {
   /**
    * Aviso de la fila cuando sus roles de empresa no se asignaron.
    *
-   * Solo se afirma que "alguno ya no existe o no corresponde a su rol" cuando
-   * replaceUserProfiles lo dice de verdad: NotFoundException (perfil inexistente o
-   * inactivo) o PROFILE_ROLE_INCOMPATIBLE (choque con baseRoleConstraint). Cualquier
-   * otra causa —base de datos, gobernanza, rol de plataforma— recibe un aviso neutro.
+   * Solo se afirma que "alguno ya no existe o está inactivo" cuando replaceUserProfiles
+   * lo dice de verdad (NotFoundException). Desde ADR-120 la categoría del perfil no
+   * restringe a quién se asigna. Cualquier otra causa recibe un aviso neutro.
    */
   private describeBulkProfilesFailure(error: unknown): string {
-    if (error instanceof NotFoundException || this.isProfileRoleIncompatible(error)) {
-      return 'Creado sin sus roles de empresa: alguno ya no existe o no corresponde a su rol.';
+    if (error instanceof NotFoundException) {
+      return 'Creado sin sus roles de empresa: alguno ya no existe o está inactivo.';
     }
     return 'Creado sin sus roles de empresa: no se pudieron asignar; asígnalos al editar el usuario.';
-  }
-
-  private isProfileRoleIncompatible(error: unknown): boolean {
-    if (!(error instanceof BadRequestException)) return false;
-    const response = error.getResponse();
-    return (
-      typeof response === 'object' &&
-      response !== null &&
-      (response as { code?: unknown }).code === 'PROFILE_ROLE_INCOMPATIBLE'
-    );
   }
 
   /**
@@ -2235,6 +2322,17 @@ export class UsersService {
    * schema invalido devolvia por HTTP el nombre del schema y la regla interna
    * de aislamiento.
    */
+  /** Código de negocio de un rechazo HTTP, p. ej. `USER_ROLE_ADMIN_WRITE_FORBIDDEN`. */
+  private businessErrorCode(error: unknown): string | undefined {
+    if (!(error instanceof HttpException)) return undefined;
+    const response = error.getResponse();
+    const code =
+      typeof response === 'object' && response !== null
+        ? (response as { code?: unknown }).code
+        : undefined;
+    return typeof code === 'string' ? code : undefined;
+  }
+
   private describeBulkRowFailure(error: unknown): string {
     if (error instanceof ConflictException) {
       return 'El email ya existe en este tenant.';

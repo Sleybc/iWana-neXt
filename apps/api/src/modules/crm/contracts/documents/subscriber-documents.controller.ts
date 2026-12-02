@@ -25,6 +25,8 @@ import { JwtAuthGuard } from '../../../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../../../auth/guards/roles.guard';
 import type { JwtPayload } from '../../../auth/interfaces/jwt-payload.interface';
 import { SubscriberDocumentsService } from './subscriber-documents.service';
+import { AudienceGuard } from '../../../auth/guards/audience.guard';
+import { TenantAudience } from '../../../auth/decorators/audience.decorator';
 
 /** Mismos roles que leen la pestaña Documentos (sin técnico: CA-12 del cierre de venta). */
 const DOCUMENT_TAB_ROLES = [
@@ -65,8 +67,9 @@ const SUBSCRIBER_DOCUMENT_OPENAPI = {
 /** Soportes documentales del suscriptor en la pestaña Documentos (ADR-110 D13). */
 @ApiTags('crm')
 @ApiBearerAuth('access-token')
-@UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
+@UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard, PermissionsGuard)
 @Controller('crm/subscribers/:subscriberId/documents')
+@TenantAudience()
 export class SubscriberDocumentsController {
   constructor(private readonly service: SubscriberDocumentsService) {}
 

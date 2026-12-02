@@ -1,7 +1,14 @@
 import { Injectable } from '@nestjs/common';
 import { EntityManager } from 'typeorm';
-import { AccessPermissionKey, UserRole, UserStatus } from '@iwana/shared';
-import { ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2 } from '../access-control.constants';
+import {
+  ADMIN_ONLY_PERMISSION_KEYS,
+  AccessPermissionKey,
+  bogotaCivilDate,
+  UserRole,
+  UserStatus,
+} from '@iwana/shared';
+import { effectiveAccessProfileSql } from '@iwana/db';
+import { ADMIN_FULL_ACCESS_PERMISSIONS } from '../access-control.constants';
 import { IPermissionHoldersReadPort, PermissionHolder } from './permission-holders-read.port';
 
 interface PermissionHolderRow {
@@ -9,16 +16,13 @@ interface PermissionHolderRow {
   email: string;
 }
 
-function bogotaCivilDate(now: Date): string {
-  const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'America/Bogota',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).formatToParts(now);
-  const part = (type: string): string => parts.find((item) => item.type === type)?.value ?? '';
-  return `${part('year')}-${part('month')}-${part('day')}`;
-}
+/** Predicado único en SQL (RF-ACC-23): perfil y asignación vigentes y usuario interno. */
+const EFFECTIVE_PROFILE_SQL = effectiveAccessProfileSql({
+  profile: 'profile',
+  assignment: 'assignment',
+  userRole: 'users.role',
+  asOf: '$5::date',
+});
 
 @Injectable()
 export class PermissionHoldersReadAdapter implements IPermissionHoldersReadPort {
@@ -27,7 +31,9 @@ export class PermissionHoldersReadAdapter implements IPermissionHoldersReadPort 
     manager: EntityManager,
   ): Promise<PermissionHolder[]> {
     const rows = (await manager.query(
-      `SELECT DISTINCT users.id::text AS "userId", users.email
+      // Sin DISTINCT: cada usuario sale una vez (las condiciones van en EXISTS), y PostgreSQL
+      // rechaza DISTINCT con un ORDER BY por LOWER(email) fuera de la lista del SELECT.
+      `SELECT users.id::text AS "userId", users.email
        FROM users
        WHERE users.status = $2
          AND users.deleted_at IS NULL
@@ -46,14 +52,10 @@ export class PermissionHoldersReadAdapter implements IPermissionHoldersReadPort 
               AND profile_permission.tenant_id = users.tenant_id
              WHERE assignment.tenant_id = users.tenant_id
                AND assignment.user_id = users.id
-               AND assignment.is_active = TRUE
-               AND assignment.valid_from <= $5::date
-               AND (assignment.valid_to IS NULL OR assignment.valid_to >= $5::date)
-               AND profile.is_active = TRUE
-               AND profile.deleted_at IS NULL
-               AND profile.base_role_constraint = users.role
+               AND ${EFFECTIVE_PROFILE_SQL}
                AND profile.scope_site_id IS NULL
                AND profile_permission.permission_key = $1
+               AND NOT ($1 = ANY($6::text[]))
            )
          )
        ORDER BY LOWER(users.email), users.id`,
@@ -61,8 +63,10 @@ export class PermissionHoldersReadAdapter implements IPermissionHoldersReadPort 
         permission,
         UserStatus.ACTIVE,
         UserRole.ADMIN,
-        ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2[UserRole.ADMIN],
-        bogotaCivilDate(new Date()),
+        [...ADMIN_FULL_ACCESS_PERMISSIONS],
+        bogotaCivilDate(),
+        // Una clave ADMIN_ONLY no llega por perfil: solo por el acceso completo de ADMIN.
+        [...ADMIN_ONLY_PERMISSION_KEYS],
       ],
     )) as PermissionHolderRow[];
 

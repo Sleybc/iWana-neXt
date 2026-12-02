@@ -31,6 +31,7 @@ import { SearchQueueService } from '../../search/search-queue.service';
 import { TenantService } from '../../tenant/tenant.service';
 import { CreateUserDto, UpdateUserDto } from '../dto/user.dto';
 import { UsersService } from '../users.service';
+import { accessControlServiceMock } from './access-control-service.mock';
 
 jest.mock('bcryptjs', () => ({
   hash: jest.fn(async (value: string) => `hashed:${value}`),
@@ -174,7 +175,7 @@ describe('UsersService.create() — resurreccion de un usuario soft-deleted', ()
           provide: EffectivePermissionsService,
           useValue: { invalidateUserPermissions: jest.fn().mockResolvedValue(undefined) },
         },
-        { provide: AccessControlService, useValue: { replaceUserProfiles: jest.fn() } },
+        { provide: AccessControlService, useValue: accessControlServiceMock() },
         {
           provide: MailerService,
           useValue: { sendMail: jest.fn().mockResolvedValue(undefined) },
@@ -277,7 +278,7 @@ describe('UsersService — allowlist de roles asignables desde el tenant (H-01)'
           provide: EffectivePermissionsService,
           useValue: { invalidateUserPermissions: jest.fn().mockResolvedValue(undefined) },
         },
-        { provide: AccessControlService, useValue: { replaceUserProfiles: jest.fn() } },
+        { provide: AccessControlService, useValue: accessControlServiceMock() },
         {
           provide: MailerService,
           useValue: { sendMail: jest.fn().mockResolvedValue(undefined) },

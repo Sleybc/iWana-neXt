@@ -5,6 +5,7 @@ import {
   AccessPermissionKey,
   UserRole,
 } from '@iwana/shared';
+import type { AccessProfileView } from '@/lib/api-client';
 import { CreateUserModal } from './CreateUserModal';
 
 const compatibilityMatrix: Record<UserRole, AccessPermissionKey[]> = {
@@ -263,6 +264,8 @@ describe('CreateUserModal', () => {
               description: 'Ver centro de Configuración',
               catalogVersion: AccessPermissionCatalogVersion.MOD00_ACCESS_V1,
               availability: AccessPermissionAvailability.ASSIGNABLE,
+              personalData: false,
+              purpose: null,
               isSystem: true,
               isActive: true,
             },
@@ -275,6 +278,8 @@ describe('CreateUserModal', () => {
             name: 'Técnico de campo',
             description: 'Plantilla de campo',
             baseRoleConstraint: UserRole.TECHNICIAN,
+            purpose: null,
+            standardTemplateRole: UserRole.TECHNICIAN,
             scopeSiteId: null,
             isSystem: true,
             isActive: true,
@@ -291,8 +296,9 @@ describe('CreateUserModal', () => {
     });
     fireEvent.click(screen.getByRole('combobox', { name: 'Categoría base' }));
     fireEvent.click(await screen.findByRole('option', { name: 'Técnico de campo' }));
-    expect(await screen.findByText('Perfiles de acceso')).toBeInTheDocument();
-    fireEvent.click(await screen.findByRole('checkbox', { name: 'Técnico de campo' }));
+    expect(await screen.findByRole('heading', { name: 'Perfiles de acceso' })).toBeInTheDocument();
+    // RF-ACC-26: el acceso estándar de la categoría llega marcado.
+    expect(await screen.findByRole('checkbox', { name: 'Técnico de campo' })).toBeChecked();
     expect(screen.getByRole('link', { name: 'Perfiles de acceso' })).toHaveAttribute(
       'href',
       '/dashboard/settings/access',
@@ -335,51 +341,92 @@ describe('CreateUserModal', () => {
     expect(screen.getByLabelText(/disponible para despacho operativo/i)).toBeInTheDocument();
   });
 
-  it('CA-USR-07: no muestra la alerta de descarte al cambiar el tipo de usuario', async () => {
-    const onSubmit = jest.fn().mockResolvedValue(undefined);
+  describe('acceso estándar (RF-ACC-26)', () => {
+    const buildProfile = (
+      id: string,
+      name: string,
+      role: UserRole,
+      overrides: Partial<AccessProfileView> = {},
+    ): AccessProfileView => ({
+      id,
+      name,
+      description: null,
+      baseRoleConstraint: role,
+      purpose: null,
+      standardTemplateRole: role,
+      scopeSiteId: null,
+      isSystem: true,
+      isActive: true,
+      permissions: [],
+      createdAt: '2026-05-25T00:00:00.000Z',
+      updatedAt: '2026-05-25T00:00:00.000Z',
+      ...overrides,
+    });
     // Referencias estables para efectos con dependencias de array
-    const techProfiles = [
-      {
-        id: 'tpl-tech',
-        name: 'Técnico de campo',
-        description: 'Plantilla de campo',
-        baseRoleConstraint: UserRole.TECHNICIAN,
-        scopeSiteId: null,
-        isSystem: true,
-        isActive: true,
-        permissions: [AccessPermissionKey.WFM_SCHEDULE_READ],
-        createdAt: '2026-05-25T00:00:00.000Z',
-        updatedAt: '2026-05-25T00:00:00.000Z',
-      },
+    const profiles = [
+      buildProfile('tpl-tech', 'Técnico de campo', UserRole.TECHNICIAN),
+      buildProfile('tpl-noc', 'Monitoreo operativo', UserRole.NOC),
+      buildProfile('own-1', 'Cobertura de zona', UserRole.TECHNICIAN, {
+        isSystem: false,
+        standardTemplateRole: null,
+      }),
     ];
 
-    render(
-      <CreateUserModal
-        isOpen={true}
-        onClose={jest.fn()}
-        onSubmit={onSubmit}
-        isSubmitting={false}
-        error={null}
-        accessCatalog={null}
-        availableProfiles={techProfiles}
-      />,
-    );
+    async function openAs(role: string, onSubmit = jest.fn().mockResolvedValue(undefined)) {
+      render(
+        <CreateUserModal
+          isOpen={true}
+          onClose={jest.fn()}
+          onSubmit={onSubmit}
+          isSubmitting={false}
+          error={null}
+          accessCatalog={null}
+          availableProfiles={profiles}
+        />,
+      );
+      await screen.findByRole('dialog', { name: 'Crear usuario interno' });
+      fireEvent.click(screen.getByRole('combobox', { name: 'Categoría base' }));
+      fireEvent.click(await screen.findByRole('option', { name: role }));
+      return onSubmit;
+    }
 
-    await screen.findByRole('dialog', { name: 'Crear usuario interno' });
+    it('CA-USR-07: al cambiar la categoría intercambia el acceso estándar y conserva los perfiles propios', async () => {
+      await openAs('Técnico de campo');
+      expect(await screen.findByRole('checkbox', { name: 'Técnico de campo' })).toBeChecked();
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Cobertura de zona' }));
 
-    // Selecciona Técnico de campo y marca su perfil, luego cambia el tipo
-    fireEvent.click(screen.getByRole('combobox', { name: 'Categoría base' }));
-    fireEvent.click(await screen.findByRole('option', { name: 'Técnico de campo' }));
-    fireEvent.click(await screen.findByRole('checkbox', { name: 'Técnico de campo' }));
+      fireEvent.click(screen.getByRole('combobox', { name: 'Categoría base' }));
+      fireEvent.click(await screen.findByRole('option', { name: 'Monitoreo operativo' }));
 
-    fireEvent.click(screen.getByRole('combobox', { name: 'Categoría base' }));
-    fireEvent.click(await screen.findByRole('option', { name: 'Monitoreo operativo' }));
+      await waitFor(() =>
+        expect(screen.getByRole('checkbox', { name: 'Monitoreo operativo' })).toBeChecked(),
+      );
+      expect(screen.getByRole('checkbox', { name: 'Técnico de campo' })).not.toBeChecked();
+      expect(screen.getByRole('checkbox', { name: 'Cobertura de zona' })).toBeChecked();
+      // Como antes, no hay alerta de descarte: esa advertencia solo existe en edición.
+      expect(
+        screen.queryByText('Perfiles descartados por el cambio de tipo de usuario'),
+      ).not.toBeInTheDocument();
+    });
 
-    // La selección se descarta en el formulario (sin perfiles compatibles con
-    // el nuevo tipo), pero SIN alerta: la advertencia solo existe en edición.
-    expect(await screen.findByText('Sin perfiles compatibles')).toBeInTheDocument();
-    expect(
-      screen.queryByText('Perfiles descartados por el cambio de tipo de usuario'),
-    ).not.toBeInTheDocument();
+    it('desmarcar el acceso estándar lo avisa y se envía sin él', async () => {
+      const onSubmit = await openAs('Técnico de campo');
+      expect(screen.queryByText('Sin el acceso estándar')).not.toBeInTheDocument();
+
+      fireEvent.click(await screen.findByRole('checkbox', { name: 'Técnico de campo' }));
+
+      expect(await screen.findByText('Sin el acceso estándar')).toBeInTheDocument();
+      expect(
+        screen.getByText(
+          /«Técnico de campo» no está marcado\. Al guardar, esta persona quedará sin/,
+        ),
+      ).toBeInTheDocument();
+
+      fireEvent.change(screen.getByLabelText(/correo electrónico/i), {
+        target: { value: 'nuevo@empresa.com' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Crear usuario' }));
+      await waitFor(() => expect(onSubmit).toHaveBeenCalledWith(expect.anything(), []));
+    });
   });
 });

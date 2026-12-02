@@ -75,7 +75,8 @@ describeWithDb('Organization site code allocation (PostgreSQL concurrency)', () 
     }
 
     const auditService = { log: jest.fn().mockResolvedValue(undefined) } as unknown as AuditService;
-    service = new OrganizationService(AppDataSource, auditService);
+    // Las altas de sede no pasan por la anti escalada; solo asignaciones y responsables.
+    service = new OrganizationService(AppDataSource, auditService, {} as never);
 
     const detailLoader = service as unknown as SiteDetailLoader;
     jest.spyOn(detailLoader, 'loadSiteDetail').mockImplementation(async (manager, idTenant, id) => {

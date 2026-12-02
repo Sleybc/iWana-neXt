@@ -1,6 +1,6 @@
 import { Controller, Get, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiExtraModels, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
-import { AccessPermissionKey, CatalogItemType, UserRole } from '@iwana/shared';
+import { PlatformRole, AccessPermissionKey, CatalogItemType, UserRole } from '@iwana/shared';
 import { CatalogPickerSearchQueryDto, PickerSearchResponseDto } from '../../../common/pagination';
 import { Roles } from '../../auth/decorators/roles.decorator';
 import { Permissions } from '../../access-control/decorators/permissions.decorator';
@@ -9,6 +9,8 @@ import { PermissionsGuard } from '../../access-control/guards/permissions.guard'
 import { RolesGuard } from '../../auth/guards/roles.guard';
 import { CatalogService } from '../services/catalog.service';
 import { COMMERCIAL_CATALOG_READ_ROLES } from '../utils/commercial-roles';
+import { AudienceGuard } from '../../auth/guards/audience.guard';
+import { TenantAudience } from '../../auth/decorators/audience.decorator';
 
 /**
  * Lookups typeahead E-4 del catálogo comercial.
@@ -18,8 +20,9 @@ import { COMMERCIAL_CATALOG_READ_ROLES } from '../utils/commercial-roles';
 @ApiTags('commercial-picker-search')
 @ApiExtraModels(PickerSearchResponseDto)
 @ApiBearerAuth('access-token')
-@UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
+@UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard, PermissionsGuard)
 @Controller('commercial')
+@TenantAudience(PlatformRole.SYSTEM_ADMIN)
 export class CommercialPickerSearchController {
   constructor(private readonly catalogService: CatalogService) {}
 

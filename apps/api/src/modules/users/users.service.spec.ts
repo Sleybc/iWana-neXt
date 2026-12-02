@@ -50,6 +50,7 @@ import { TenantService } from '../tenant/tenant.service';
 import { REDIS_CLIENT } from '../redis/redis.module';
 import { AccessControlService } from '../access-control/access-control.service';
 import { EffectivePermissionsService } from '../access-control/services/effective-permissions.service';
+import { accessControlServiceMock } from './tests/access-control-service.mock';
 
 jest.mock('bcryptjs', () => {
   const actual = jest.requireActual('bcryptjs') as Record<string, unknown>;
@@ -253,7 +254,7 @@ describe('UsersService', () => {
         { provide: TenantService, useValue: tenantServiceMock },
         { provide: SearchQueueService, useValue: searchQueueServiceMock },
         { provide: EffectivePermissionsService, useValue: effectivePermissionsMock },
-        { provide: AccessControlService, useValue: { replaceUserProfiles: jest.fn() } },
+        { provide: AccessControlService, useValue: accessControlServiceMock() },
         { provide: REDIS_CLIENT, useValue: redisMock },
         { provide: MailerService, useValue: mailerServiceMock },
         { provide: ConfigService, useValue: configServiceMock },

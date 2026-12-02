@@ -10,7 +10,7 @@
 - **Revisión de seguridad:** las condiciones SR-2 a SR-6 y SR-12 de AI-SEC-ENG (2026-12-01) están escritas abajo, en su bloque.
 - **Diferencias de acceso admitidas:** las cuatro del plan, sección «Ola 0». Ninguna más.
 
-## Contrato congelado (v1.0, desde el inicio de la ola)
+## Contrato congelado (v1.0 desde el inicio de la ola; v1.1 aditiva el 2026-12-01)
 
 B2 lo implementa y B5 lo consume. Un cambio de este contrato es `[BLOQUEO]`: se para y se escala a AI-EM-ARCH.
 
@@ -20,6 +20,7 @@ B2 lo implementa y B5 lo consume. Un cambio de este contrato es `[BLOQUEO]`: se 
 | Claves `ADMIN_ONLY` | `access.profiles.manage`, `access.assignments.manage`, `users.manage`, `migration.import.manage`, `organization.assignments.manage` |
 | Catálogo | Cada entrada expone `personalData: boolean` y `purpose: string \| null`, la finalidad de producto |
 | Rol de empresa | `purpose: string \| null`, de 20 a 500 caracteres, obligatorio si contiene una clave con `personalData`. `baseRoleConstraint` pasa a opcional e informativo |
+| Plantilla estándar (v1.1) | La vista del rol de empresa expone `standardTemplateRole: UserRole \| null` (migración 227), solo de lectura. La pidió B5 para que el reemplazo de roles no quite la plantilla sin aviso |
 | Predicado | `isAccessProfileEffectiveForUser({ profile, user }): boolean` en `@iwana/shared`. Verdadero si el perfil y la asignación están activos y vigentes y el usuario es interno; falso para `SUBSCRIBER`, `PARTNER` e `INVESTOR` |
 | Errores | `PROFILE_ROLE_INCOMPATIBLE` desaparece. Nuevos: `ACCESS_PERMISSION_ADMIN_ONLY` (clave de gobierno en un perfil), `ACCESS_PROFILE_PURPOSE_REQUIRED` y `USER_ROLE_ADMIN_WRITE_FORBIDDEN` |
 
@@ -33,7 +34,7 @@ B2 lo implementa y B5 lo consume. Un cambio de este contrato es `[BLOQUEO]`: se 
 2. **Datos personales en la foto.** Por categoría, los campos del listado de suscriptores (`SUBSCRIBER_LIST_FIELD_ROLE_MAP`) y los grupos de la búsqueda del portal.
 3. **Fixture.** Va versionado, con una lista de diferencias admitidas que empieza vacía. La prueba falla ante cualquier otra diferencia.
 4. **Gate `*.arch.spec.ts`, con tres reglas.**
-   - Todo handler de tenant declara `@Permissions`, o está en la lista blanca cerrada de ADR-120 D1, o en la lista de pendientes. La de pendientes es una línea base de 104 rutas que solo puede bajar (RF-ACC-31).
+   - Todo handler de tenant declara `@Permissions`, o está en la lista blanca cerrada de ADR-120 D1, o en la lista de pendientes. La de pendientes es una línea base de 106 rutas (B1 y B2; ADR-120 estimaba 104) que solo puede bajar (RF-ACC-31).
    - Todo handler con `@Permissions` tiene `PermissionsGuard`, salvo las 34 rutas de H-1, que son excepción cerrada.
    - Todo endpoint de una clave `ADMIN_ONLY` tiene `@Roles` con `UserRole.ADMIN` como único rol de tenant. `SYSTEM_ADMIN` se admite.
    - La regla de audiencia no entra aquí: la añade B3.

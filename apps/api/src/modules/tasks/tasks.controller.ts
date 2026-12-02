@@ -42,12 +42,15 @@ import { TaskAssignmentService } from './services/task-assignment.service';
 import { TaskTimelineService } from './services/task-timeline.service';
 import { TasksService } from './services/tasks.service';
 import { TenantAwareThrottlerGuard } from './guards/tenant-aware-throttler.guard';
+import { AudienceGuard } from '../auth/guards/audience.guard';
+import { TenantAudience } from '../auth/decorators/audience.decorator';
 
 @ApiTags('tasks')
 @ApiBearerAuth('access-token')
 @AuditEntity('OperationalTask')
-@UseGuards(JwtAuthGuard, TenantAwareThrottlerGuard, RolesGuard, PermissionsGuard)
+@UseGuards(JwtAuthGuard, AudienceGuard, TenantAwareThrottlerGuard, RolesGuard, PermissionsGuard)
 @Controller('tasks')
+@TenantAudience()
 export class TasksController {
   constructor(
     private readonly tasksService: TasksService,

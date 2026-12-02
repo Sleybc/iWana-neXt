@@ -13,6 +13,7 @@ import {
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
 import {
+  PlatformRole,
   AccessPermissionKey,
   CreateLegalText,
   CurrentLegalTextQuery,
@@ -40,15 +41,19 @@ import {
   legalTextResponseSchema,
   currentLegalTextResponseSchema,
 } from '../privacy-openapi.schemas';
+import { AudienceGuard } from '../../auth/guards/audience.guard';
+import { TenantAudience } from '../../auth/decorators/audience.decorator';
 
 @ApiTags('privacy')
 @ApiBearerAuth('access-token')
-@UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
+@UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard, PermissionsGuard)
 @AuditEntity('LegalText')
 @Controller('privacy/legal-texts')
+@TenantAudience()
 export class LegalTextsController {
   constructor(private readonly legalTextsService: LegalTextsService) {}
 
+  @TenantAudience(PlatformRole.SYSTEM_ADMIN, PlatformRole.IWANA_SUPPORT)
   @Get('current')
   @ApiOperation({ summary: 'Consultar la versión vigente de un texto legal' })
   @ApiQuery({

@@ -107,6 +107,8 @@ import {
   UpdateRouterInterfaceBodyDto,
   UpdateRouterInterfaceIpv4AddressBodyDto,
 } from './dto/network-interfaces.dto';
+import { AudienceGuard } from '../auth/guards/audience.guard';
+import { TenantAudience } from '../auth/decorators/audience.decorator';
 
 const LIST_META_SCHEMA = {
   type: 'object',
@@ -267,8 +269,9 @@ function badRequestResponse(description: string) {
   description: 'Se requiere autenticación válida y un contexto de empresa autenticado.',
   schema: { $ref: getSchemaPath(UnauthorizedResponseDto) },
 })
-@UseGuards(JwtAuthGuard, NetworkTenantGuard, RolesGuard)
+@UseGuards(JwtAuthGuard, AudienceGuard, NetworkTenantGuard, RolesGuard)
 @Controller('network')
+@TenantAudience()
 export class NetworkCatalogController {
   constructor(
     private readonly networkCatalogService: NetworkCatalogService,

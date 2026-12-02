@@ -22,6 +22,8 @@ import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../../auth/guards/roles.guard';
 import { Roles } from '../../auth/decorators/roles.decorator';
 import { BillingWithholdingOptionsService } from './billing-withholding-options.service';
+import { AudienceGuard } from '../../auth/guards/audience.guard';
+import { TenantAudience } from '../../auth/decorators/audience.decorator';
 
 export const WITHHOLDING_OPTIONS_RESPONSE_SCHEMA: SchemaObject = {
   type: 'object',
@@ -61,8 +63,9 @@ export const WITHHOLDING_OPTIONS_RESPONSE_SCHEMA: SchemaObject = {
 /** Retenciones del registro de pago (spec MOD14 2026-11-13 R6, R7). */
 @ApiTags('billing')
 @ApiBearerAuth('access-token')
-@UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
+@UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard, PermissionsGuard)
 @Controller('billing')
+@TenantAudience()
 export class BillingWithholdingsController {
   constructor(private readonly options: BillingWithholdingOptionsService) {}
 

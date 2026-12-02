@@ -18,6 +18,7 @@ import { UsersTable } from './UsersTable';
 import { CreateUserModal } from './CreateUserModal';
 import { BulkImportUsersModal } from './BulkImportUsersModal';
 import { resolveCompanyRolesAccess, type CompanyRolesLoadStatus } from './users-import-rules';
+import { findStandardTemplate, hasSameIds } from './standard-template';
 import { readActiveBulkJobId } from './bulk-import-job-storage';
 import { buildUsersExportCsv, buildUsersExportFilename } from './users-export';
 import { EditUserModal } from './EditUserModal';
@@ -356,7 +357,10 @@ export function UsersClient() {
     try {
       const result = await usersApi.create(dto, idempotencyKey);
       let profilesFailed = false;
-      if (companyRoleIds.length > 0) {
+      // El API ya asignó el acceso estándar de la categoría: solo se reemplaza el conjunto si
+      // el administrador lo cambió (otros roles o el acceso estándar desmarcado).
+      const assignedByDefault = findStandardTemplate(availableProfiles, dto.role);
+      if (!hasSameIds(companyRoleIds, assignedByDefault ? [assignedByDefault.id] : [])) {
         try {
           await accessControlApi.replaceUserProfiles(result.id, { profileIds: companyRoleIds });
         } catch {

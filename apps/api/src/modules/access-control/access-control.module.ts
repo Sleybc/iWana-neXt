@@ -11,6 +11,7 @@ import { AuditModule } from '../audit/audit.module';
 import { AccessControlController } from './access-control.controller';
 import { AccessControlService } from './access-control.service';
 import { PermissionsGuard } from './guards/permissions.guard';
+import { AccessEscalationService } from './services/access-escalation.service';
 import { AccessGovernanceService } from './services/access-governance.service';
 import { EffectivePermissionsService } from './services/effective-permissions.service';
 import { IPermissionHoldersReadPort } from './ports/permission-holders-read.port';
@@ -38,6 +39,7 @@ import { EffectivePermissionScopePort } from './ports/effective-permission-scope
     EffectivePermissionScopeAdapter,
     { provide: EffectivePermissionScopePort, useExisting: EffectivePermissionScopeAdapter },
     AccessGovernanceService,
+    AccessEscalationService,
     PermissionsGuard,
     PermissionHoldersReadAdapter,
     { provide: IPermissionHoldersReadPort, useExisting: PermissionHoldersReadAdapter },
@@ -49,6 +51,7 @@ import { EffectivePermissionScopePort } from './ports/effective-permission-scope
     EffectivePermissionsService,
     EffectivePermissionScopePort,
     AccessGovernanceService,
+    AccessEscalationService,
     PermissionsGuard,
     IPermissionHoldersReadPort,
     IActiveUserEmailReadPort,

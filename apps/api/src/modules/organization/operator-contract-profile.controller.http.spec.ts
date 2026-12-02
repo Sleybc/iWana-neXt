@@ -12,8 +12,20 @@ import { OperatorContractProfileService } from './operator-contract-profile.serv
 jest.mock('../auth/guards/jwt-auth.guard', () => {
   const { UserRole: Role } = jest.requireActual('@iwana/shared');
   const users: Record<string, object> = {
-    'Bearer admin': { sub: 'usr-admin', role: Role.ADMIN, tenantId: 't', schemaName: 's' },
-    'Bearer support': { sub: 'usr-support', role: Role.SUPPORT, tenantId: 't', schemaName: 's' },
+    'Bearer admin': {
+      sub: 'usr-admin',
+      role: Role.ADMIN,
+      tenantId: 't',
+      schemaName: 's',
+      type: 'tenant',
+    },
+    'Bearer support': {
+      sub: 'usr-support',
+      role: Role.SUPPORT,
+      tenantId: 't',
+      schemaName: 's',
+      type: 'tenant',
+    },
   };
   return {
     JwtAuthGuard: class {

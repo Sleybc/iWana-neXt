@@ -1,0 +1,212 @@
+import { RequestMethod, type Type } from '@nestjs/common';
+import {
+  GUARDS_METADATA,
+  METHOD_METADATA,
+  MODULE_METADATA,
+  PATH_METADATA,
+} from '@nestjs/common/constants';
+import { AccessPermissionKey, UserRole, isPlatformOnlyRole } from '@iwana/shared';
+import { AppModule } from '../../../app.module';
+import { AUDIENCE_KEY, type RouteAudience } from '../../auth/decorators/audience.decorator';
+import { IS_PUBLIC_KEY } from '../../auth/decorators/public.decorator';
+import { ROLES_KEY } from '../../auth/decorators/roles.decorator';
+import { PERMISSIONS_KEY } from '../decorators/permissions.decorator';
+
+/**
+ * Inventario de rutas por metadatos de NestJS, sin levantar el sistema (ADR-120 D7.3).
+ * Lo comparten la foto congelada y el gate de autoridad por permiso.
+ */
+
+export interface RouteRecord {
+  /** `METHOD /ruta` sin el prefijo global `api/v1`. */
+  id: string;
+  controller: string;
+  handler: string;
+  /** `@Roles` efectivo (el del handler pisa al de la clase, como `getAllAndOverride`). */
+  roles: string[] | null;
+  /** `@Permissions` efectivo, con la misma regla. */
+  permissions: string[] | null;
+  /** Guards de clase y de handler, por nombre y ordenados. */
+  guards: string[];
+  /** Guards de clase y de handler en su orden de ejecución (el gate exige el de audiencia). */
+  guardOrder: string[];
+  /** `@TenantAudience`/`@PlatformAudience` efectivo (el del handler pisa al de la clase). */
+  audience: RouteAudience | null;
+  isPublic: boolean;
+}
+
+type ModuleRef = Type<unknown> | { module?: Type<unknown>; forwardRef?: () => Type<unknown> };
+
+const ROLES_GUARD = 'RolesGuard';
+const PERMISSIONS_GUARD = 'PermissionsGuard';
+export const AUDIENCE_GUARD = 'AudienceGuard';
+
+function resolveModule(ref: unknown): Type<unknown> | undefined {
+  if (typeof ref === 'function') return ref as Type<unknown>;
+  if (ref && typeof ref === 'object') {
+    const { module, forwardRef } = ref as {
+      module?: Type<unknown>;
+      forwardRef?: () => Type<unknown>;
+    };
+    return module ?? forwardRef?.();
+  }
+  return undefined;
+}
+
+/** Controladores registrados en el grafo de módulos de `AppModule`. */
+function collectControllers(): Type<unknown>[] {
+  const seen = new Set<Type<unknown>>();
+  const controllers = new Set<Type<unknown>>();
+
+  const visit = (ref: unknown): void => {
+    const moduleClass = resolveModule(ref);
+    if (!moduleClass || seen.has(moduleClass)) return;
+    seen.add(moduleClass);
+    const dynamic = ref as { controllers?: Type<unknown>[]; imports?: ModuleRef[] };
+    const declared = [
+      ...((Reflect.getMetadata(MODULE_METADATA.CONTROLLERS, moduleClass) as Type<unknown>[]) ?? []),
+      ...(dynamic.controllers ?? []),
+    ];
+    for (const controller of declared) controllers.add(controller);
+    const imports = [
+      ...((Reflect.getMetadata(MODULE_METADATA.IMPORTS, moduleClass) as ModuleRef[]) ?? []),
+      ...(dynamic.imports ?? []),
+    ];
+    imports.forEach(visit);
+  };
+
+  visit(AppModule);
+  return [...controllers];
+}
+
+function joinPath(...parts: Array<string | string[] | undefined>): string {
+  const segments = parts.flatMap((part) => (Array.isArray(part) ? part : [part ?? '']));
+  const joined = `/${segments.filter(Boolean).join('/')}`.replace(/\/{2,}/g, '/');
+  return joined.length > 1 ? joined.replace(/\/$/, '') : joined;
+}
+
+function orderedGuardNames(...targets: object[]): string[] {
+  return targets.flatMap((target) => {
+    const guards = (Reflect.getMetadata(GUARDS_METADATA, target) as unknown[] | undefined) ?? [];
+    return guards.map((guard) =>
+      typeof guard === 'function' ? guard.name : (guard as object).constructor.name,
+    );
+  });
+}
+
+function guardNames(...targets: object[]): string[] {
+  return [...new Set(orderedGuardNames(...targets))].sort();
+}
+
+function overriding<T>(handler: object, controller: object, key: string): T | null {
+  const own = Reflect.getMetadata(key, handler) as T | undefined;
+  if (own !== undefined) return own;
+  return (Reflect.getMetadata(key, controller) as T | undefined) ?? null;
+}
+
+function handlerNames(controller: Type<unknown>): string[] {
+  const names = new Set<string>();
+  for (
+    let proto: object | null = controller.prototype as object;
+    proto && proto !== Object.prototype;
+    proto = Object.getPrototypeOf(proto) as object | null
+  ) {
+    for (const name of Object.getOwnPropertyNames(proto)) {
+      if (name !== 'constructor') names.add(name);
+    }
+  }
+  return [...names];
+}
+
+export function collectRoutes(): RouteRecord[] {
+  const routes: RouteRecord[] = [];
+  for (const controller of collectControllers()) {
+    const prefix = Reflect.getMetadata(PATH_METADATA, controller) as string | string[] | undefined;
+    for (const name of handlerNames(controller)) {
+      const handler = (controller.prototype as Record<string, unknown>)[name];
+      if (typeof handler !== 'function') continue;
+      const method = Reflect.getMetadata(METHOD_METADATA, handler) as RequestMethod | undefined;
+      if (method === undefined) continue;
+      const suffix = Reflect.getMetadata(PATH_METADATA, handler) as string | string[] | undefined;
+      const paths =
+        Array.isArray(suffix) && suffix.length > 0 ? suffix : [suffix as string | undefined];
+      for (const path of paths) {
+        routes.push({
+          id: `${RequestMethod[method]} ${joinPath(prefix, path)}`,
+          controller: controller.name,
+          handler: name,
+          roles: overriding<string[]>(handler, controller, ROLES_KEY),
+          permissions: overriding<string[]>(handler, controller, PERMISSIONS_KEY),
+          guards: guardNames(controller, handler),
+          guardOrder: orderedGuardNames(controller, handler),
+          audience: overriding<RouteAudience>(handler, controller, AUDIENCE_KEY),
+          isPublic: overriding<boolean>(handler, controller, IS_PUBLIC_KEY) === true,
+        });
+      }
+    }
+  }
+  return routes.sort((a, b) =>
+    `${a.id}|${a.controller}|${a.handler}`.localeCompare(`${b.id}|${b.controller}|${b.handler}`),
+  );
+}
+
+export const hasRolesGuard = (route: RouteRecord): boolean => route.guards.includes(ROLES_GUARD);
+export const hasAudienceGuard = (route: RouteRecord): boolean =>
+  route.guards.includes(AUDIENCE_GUARD);
+export const hasPermissionsGuard = (route: RouteRecord): boolean =>
+  route.guards.includes(PERMISSIONS_GUARD);
+
+/** Ruta de tenant: pública no, y no exclusiva de roles de plataforma. */
+export function isTenantRoute(route: RouteRecord): boolean {
+  if (route.isPublic) return false;
+  if (route.roles && route.roles.length > 0 && route.roles.every(isPlatformOnlyRole)) return false;
+  return true;
+}
+
+/** Categorías internas del tenant (las externas no reciben permisos de acceso, ADR-120 D2). */
+export const INTERNAL_TENANT_ROLES: readonly UserRole[] = [
+  UserRole.ADMIN,
+  UserRole.NOC,
+  UserRole.SUPPORT,
+  UserRole.SALES,
+  UserRole.TECHNICIAN,
+  UserRole.ACCOUNTANT,
+  UserRole.HR,
+  UserRole.CONTRACTOR,
+  UserRole.AUDITOR,
+];
+export const PLATFORM_ROLES: readonly string[] = ['SYSTEM_ADMIN', 'IWANA_SUPPORT'];
+
+/**
+ * ¿Hoy está permitido? Solo cuenta lo que los guards aplicados realmente deciden:
+ * `@Roles` si hay `RolesGuard` y permisos si hay `PermissionsGuard` (que deja pasar al
+ * token de plataforma). `templateKeys` es null para quien no tiene plantilla.
+ */
+export function isAllowedToday(
+  route: RouteRecord,
+  role: string,
+  templateKeys: ReadonlySet<AccessPermissionKey> | null,
+): boolean {
+  // Guard de audiencia (B3): sin declaración niega; el tenant pasa si la ruta lo admite y la
+  // plataforma solo con un rol del conjunto declarado.
+  if (hasAudienceGuard(route)) {
+    if (!route.audience) return false;
+    const admitted = isPlatformOnlyRole(role)
+      ? (route.audience.platformRoles as readonly string[]).includes(role)
+      : route.audience.tenant;
+    if (!admitted) return false;
+  }
+  if (
+    hasRolesGuard(route) &&
+    route.roles &&
+    route.roles.length > 0 &&
+    !route.roles.includes(role)
+  ) {
+    return false;
+  }
+  if (!hasPermissionsGuard(route) || !route.permissions || route.permissions.length === 0) {
+    return true;
+  }
+  if (isPlatformOnlyRole(role)) return true;
+  return route.permissions.every((key) => templateKeys?.has(key as AccessPermissionKey) === true);
+}

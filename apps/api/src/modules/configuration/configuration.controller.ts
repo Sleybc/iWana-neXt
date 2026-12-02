@@ -19,11 +19,14 @@ import { JwtPayload } from '../auth/interfaces/jwt-payload.interface';
 import { SettingsPriorityApiResponseDto } from './dto/settings-priority.dto';
 import { SettingsRegistryService } from './services/settings-registry.service';
 import { SettingsPriorityService } from './services/settings-priority.service';
+import { AudienceGuard } from '../auth/guards/audience.guard';
+import { TenantAudience } from '../auth/decorators/audience.decorator';
 
 @ApiTags('configuration')
 @ApiBearerAuth('access-token')
-@UseGuards(JwtAuthGuard, RolesGuard)
+@UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard)
 @Controller('configuration')
+@TenantAudience()
 export class ConfigurationController {
   constructor(
     private readonly settingsRegistryService: SettingsRegistryService,

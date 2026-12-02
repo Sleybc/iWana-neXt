@@ -24,6 +24,8 @@ import { SubscriberTaxProfileService } from './subscriber-tax-profile.service';
 import { SaveTaxAssignmentsDto } from './dto/save-tax-assignments.dto';
 import { UpsertTaxAssignmentDto } from './dto/upsert-tax-assignment.dto';
 import { SubscriberTaxProfileSnapshotDto } from './dto/subscriber-tax-profile-snapshot.dto';
+import { AudienceGuard } from '../../auth/guards/audience.guard';
+import { TenantAudience } from '../../auth/decorators/audience.decorator';
 
 /**
  * Controlador REST del perfil tributario por suscriptor.
@@ -42,8 +44,9 @@ import { SubscriberTaxProfileSnapshotDto } from './dto/subscriber-tax-profile-sn
  */
 @ApiTags('subscribers')
 @ApiBearerAuth('access-token')
-@UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
+@UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard, PermissionsGuard)
 @Controller('crm/subscribers/:subscriberId/tax-profile')
+@TenantAudience(PlatformRole.SYSTEM_ADMIN)
 export class SubscriberTaxController {
   constructor(private readonly taxProfileService: SubscriberTaxProfileService) {}
 

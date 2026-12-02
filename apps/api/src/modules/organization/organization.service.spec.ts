@@ -1,4 +1,4 @@
-import { ConflictException, Logger } from '@nestjs/common';
+import { ConflictException, ForbiddenException, Logger } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getDataSourceToken } from '@nestjs/typeorm';
 import {
@@ -10,7 +10,9 @@ import {
 import {
   AuditAction,
   BusinessHoursWeekday,
+  OrganizationSiteAssignmentType,
   OrganizationSiteCapability,
+  OrganizationSiteResponsibility,
   OrganizationSiteType,
 } from '@iwana/shared';
 import { EventEmitter2 } from '@nestjs/event-emitter';
@@ -18,6 +20,7 @@ import { AuditService } from '../audit/audit.service';
 import { COMPANY_SATURDAY_CHANGED_EVENT } from './events/company-business-hours.events';
 import { OrganizationService } from './organization.service';
 import type { OrganizationSiteSummary } from './ports/organization-site-read.port';
+import { AccessEscalationService } from '../access-control/services/access-escalation.service';
 
 jest.mock('@iwana/db', () => {
   const actual = jest.requireActual('@iwana/db');
@@ -32,6 +35,11 @@ describe('OrganizationService', () => {
   let service: OrganizationService;
   const auditServiceMock = { log: jest.fn() };
   const eventEmitterMock = { emitAsync: jest.fn().mockResolvedValue([]) };
+  // Actor ADMIN por defecto: sin techo de anti escalada.
+  const accessEscalationMock = {
+    ceilingFor: jest.fn().mockResolvedValue(null),
+    assertSiteScopeWithin: jest.fn(),
+  };
 
   beforeEach(async () => {
     const moduleRef: TestingModule = await Test.createTestingModule({
@@ -40,6 +48,7 @@ describe('OrganizationService', () => {
         { provide: getDataSourceToken(), useValue: {} },
         { provide: AuditService, useValue: auditServiceMock },
         { provide: EventEmitter2, useValue: eventEmitterMock },
+        { provide: AccessEscalationService, useValue: accessEscalationMock },
       ],
     }).compile();
 
@@ -538,6 +547,84 @@ describe('OrganizationService', () => {
 
     expect(result.contactName).toBe('Mesa tecnica actualizada');
     expect(result.contactPhone).toBe('+573009998877');
+  });
+
+  describe('anti escalada en asignaciones y responsables de sede (RF-ACC-27)', () => {
+    const siteId = 'site-1';
+    function mockTransaction(scopeCount: number) {
+      const manager = {
+        findOne: jest.fn().mockResolvedValue({ id: siteId, tenantId: 'tenant-test' }),
+        find: jest.fn().mockResolvedValue([]),
+        count: jest.fn().mockResolvedValue(scopeCount),
+        save: jest.fn(),
+        create: jest.fn(),
+      };
+      (runInTenantSchema as jest.Mock).mockImplementation(
+        async (_ds, _schema, callback: (qr: { manager: typeof manager }) => unknown) =>
+          callback({ manager }),
+      );
+      return manager;
+    }
+
+    afterEach(() => {
+      accessEscalationMock.ceilingFor.mockResolvedValue(null);
+      accessEscalationMock.assertSiteScopeWithin.mockReset();
+    });
+
+    it('entrega a la regla común el actor, los usuarios y si el actor tiene alcance en la sede', async () => {
+      const manager = mockTransaction(1);
+      const ceiling = new Set(['settings.read']);
+      accessEscalationMock.ceilingFor.mockResolvedValue(ceiling);
+      accessEscalationMock.assertSiteScopeWithin.mockImplementation(() => {
+        throw new ForbiddenException({ code: 'FORBIDDEN' });
+      });
+
+      await expect(
+        service.replaceAssignments(
+          siteId,
+          {
+            assignments: [
+              { userId: 'otro', assignmentType: OrganizationSiteAssignmentType.SUPERVISOR },
+            ],
+          },
+          { userId: 'actor', actorType: 'tenant' },
+        ),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+
+      expect(accessEscalationMock.ceilingFor).toHaveBeenCalledWith(manager, 'tenant-test', {
+        id: 'actor',
+        type: 'tenant',
+      });
+      expect(accessEscalationMock.assertSiteScopeWithin).toHaveBeenCalledWith(ceiling, {
+        actorId: 'actor',
+        userIds: ['otro'],
+        actorHasSiteScope: true,
+      });
+      expect(manager.save).not.toHaveBeenCalled();
+    });
+
+    it('sin alcance propio en la sede, los responsables tampoco se conceden', async () => {
+      mockTransaction(0);
+      accessEscalationMock.ceilingFor.mockResolvedValue(new Set());
+
+      await service
+        .replaceResponsibilities(
+          siteId,
+          {
+            responsibilities: [
+              { userId: 'otro', responsibility: OrganizationSiteResponsibility.FIELD_OPERATIONS },
+            ],
+          },
+          { userId: 'actor', actorType: 'tenant' },
+        )
+        .catch(() => undefined);
+
+      expect(accessEscalationMock.assertSiteScopeWithin).toHaveBeenCalledWith(new Set(), {
+        actorId: 'actor',
+        userIds: ['otro'],
+        actorHasSiteScope: false,
+      });
+    });
   });
 
   describe('replaceCompanyHours — sábado hábil para PQR (spec 2026-11-29 §3.7)', () => {

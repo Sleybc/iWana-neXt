@@ -28,6 +28,7 @@ import type { Redis } from 'ioredis';
 import { hashEmail } from '../../common/crypto/hash-email.util';
 import { AccessControlService } from '../access-control/access-control.service';
 import { CreateAccessProfileDto } from '../access-control/dto/access-control.dto';
+import { AccessEscalationService } from '../access-control/services/access-escalation.service';
 import { AccessGovernanceService } from '../access-control/services/access-governance.service';
 import { EffectivePermissionsService } from '../access-control/services/effective-permissions.service';
 import { AuditService } from '../audit/audit.service';
@@ -194,6 +195,7 @@ describeWithDb('Importación masiva con estado y roles de empresa (PostgreSQL re
       audit,
       new AccessGovernanceService(),
       effectivePermissions,
+      new AccessEscalationService(effectivePermissions),
     );
     // El job valida su contexto contra el registro del tenant: el doble responde solo por este.
     const tenants = {
@@ -255,20 +257,35 @@ describeWithDb('Importación masiva con estado y roles de empresa (PostgreSQL re
     );
     expect(inactivo).toMatchObject({ status: 'INACTIVE', is_operational_resource: false });
 
+    // RF-ACC-26: la plantilla estándar de la categoría nace con el usuario y el rol de empresa
+    // del lote se suma a ella.
     const asignaciones = await sql(
-      `SELECT profile_id FROM user_access_profiles WHERE user_id = $1 AND is_active`,
+      `SELECT a.profile_id, p.standard_template_role AS plantilla
+         FROM user_access_profiles a JOIN access_profiles p ON p.id = a.profile_id
+        WHERE a.user_id = $1 AND a.is_active
+        ORDER BY p.standard_template_role NULLS LAST`,
       [inactivo!.id],
     );
-    expect(asignaciones).toEqual([{ profile_id: perfil.id }]);
+    expect(asignaciones).toEqual([
+      { profile_id: expect.any(String), plantilla: UserRole.TECHNICIAN },
+      { profile_id: perfil.id, plantilla: null },
+    ]);
 
     const [pendiente] = await sql<{ id: string; status: string }>(
       `SELECT id, status FROM users WHERE email = $1`,
       ['pendiente@b.test'],
     );
     expect(pendiente).toMatchObject({ status: 'PENDING_VERIFICATION' });
+    // Sin roles de empresa en el lote: solo su plantilla estándar (RF-ACC-26).
     expect(
-      await sql(`SELECT id FROM user_access_profiles WHERE user_id = $1`, [pendiente!.id]),
-    ).toEqual([]);
+      await sql(
+        `SELECT a.profile_id, p.standard_template_role AS plantilla
+         FROM user_access_profiles a JOIN access_profiles p ON p.id = a.profile_id
+        WHERE a.user_id = $1 AND a.is_active
+        ORDER BY p.standard_template_role NULLS LAST`,
+        [pendiente!.id],
+      ),
+    ).toEqual([{ profile_id: expect.any(String), plantilla: UserRole.ACCOUNTANT }]);
 
     // Las dos auditorías del alta inactiva, ambas a nombre de quien importa.
     const auditorias = await sql<{
@@ -293,7 +310,7 @@ describeWithDb('Importación masiva con estado y roles de empresa (PostgreSQL re
           action: 'UPDATE',
           entity_type: 'user_access_profiles',
           user_id: adminId,
-          new_value: expect.objectContaining({ profileIds: [perfil.id] }),
+          new_value: expect.objectContaining({ profileIds: expect.arrayContaining([perfil.id]) }),
         }),
       ]),
     );
@@ -335,10 +352,16 @@ describeWithDb('Importación masiva con estado y roles de empresa (PostgreSQL re
     // replaceUserProfiles desactiva la asignación previa antes de insertar: el índice único
     // parcial uq_user_access_profiles_active no se viola y queda una sola activa.
     const activas = await sql(
-      `SELECT profile_id FROM user_access_profiles WHERE user_id = $1 AND is_active`,
+      `SELECT a.profile_id, p.standard_template_role AS plantilla
+         FROM user_access_profiles a JOIN access_profiles p ON p.id = a.profile_id
+        WHERE a.user_id = $1 AND a.is_active
+        ORDER BY p.standard_template_role NULLS LAST`,
       [cuentas[0]!.id],
     );
-    expect(activas).toEqual([{ profile_id: perfil.id }]);
+    expect(activas).toEqual([
+      { profile_id: expect.any(String), plantilla: UserRole.TECHNICIAN },
+      { profile_id: perfil.id, plantilla: null },
+    ]);
 
     const resultado = await leerResultado('job-reintento');
     expect(resultado?.summary).toEqual({ total: 1, succeeded: 1, failed: 0 });

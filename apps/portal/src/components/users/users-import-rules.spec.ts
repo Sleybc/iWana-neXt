@@ -78,17 +78,21 @@ describe('resolveImportCompanyRoles', () => {
     });
   });
 
-  it('avisa los que no existen, son incompatibles, inactivos o ambiguos', () => {
-    expect(
-      resolveImportCompanyRoles('Nada; Bodega; Viejo; Doble', UserRole.TECHNICIAN, profiles),
-    ).toEqual({
+  it('avisa los que no existen, están inactivos o son ambiguos', () => {
+    expect(resolveImportCompanyRoles('Nada; Viejo; Doble', UserRole.TECHNICIAN, profiles)).toEqual({
       profileIds: [],
       warnings: [
         '«Nada» no existe en esta empresa',
-        '«Bodega» no es para el rol Técnico de campo',
         '«Viejo» no existe en esta empresa',
         '«Doble» coincide con más de un rol de empresa',
       ],
+    });
+  });
+
+  it('un rol de empresa con otra categoría se asigna igual a cualquier categoría interna', () => {
+    expect(resolveImportCompanyRoles('Bodega', UserRole.TECHNICIAN, profiles)).toEqual({
+      profileIds: ['p2'],
+      warnings: [],
     });
   });
 
@@ -126,15 +130,22 @@ describe('resolveImportCompanyRoles', () => {
     });
   });
 
-  it('un rol sin rol base no es compatible: el API exige el mismo rol base', () => {
+  it('un rol sin categoría base también se asigna a una categoría interna', () => {
     expect(
       resolveImportCompanyRoles('Libre; Técnico', UserRole.TECHNICIAN, [
         ...profiles,
         profile({ id: 'p6', name: 'Libre', baseRoleConstraint: null }),
       ]),
     ).toEqual({
-      profileIds: ['p1'],
-      warnings: ['«Libre» no es para el rol Técnico de campo'],
+      profileIds: ['p6', 'p1'],
+      warnings: [],
+    });
+  });
+
+  it('avisa y no asigna un rol de empresa a una categoría externa', () => {
+    expect(resolveImportCompanyRoles('Técnico', UserRole.SUBSCRIBER, profiles)).toEqual({
+      profileIds: [],
+      warnings: ['«Técnico» no se puede asignar a Suscriptor'],
     });
   });
 

@@ -36,6 +36,7 @@ import { RetentionController } from './retention/retention.controller';
 import { RetentionService } from './retention/retention.service';
 import { MediaService } from '../media/media.service';
 import request from 'supertest';
+import { AudienceGuard } from '../auth/guards/audience.guard';
 
 const keyPair = generateKeyPairSync('rsa', {
   modulusLength: 2048,
@@ -184,6 +185,7 @@ describe('Privacy controller role guard — HTTP', () => {
     for (const controller of controllers) {
       expect(Reflect.getMetadata(GUARDS_METADATA, controller)).toEqual([
         JwtAuthGuard,
+        AudienceGuard,
         RolesGuard,
         PermissionsGuard,
       ]);

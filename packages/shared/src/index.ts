@@ -78,6 +78,7 @@ export * from './contracts/inventory';
 export * from './contracts/network';
 export * from './contracts/crm';
 export * from './contracts/organization';
+export * from './contracts/access-control';
 export * from './contracts/billing';
 export * from './contracts/migration';
 export * from './contracts/assurance';

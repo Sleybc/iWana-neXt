@@ -1,4 +1,5 @@
-import type { UserRole } from '../enums/user-role.enum';
+import { z } from 'zod';
+import { UserRole } from '../enums/user-role.enum';
 
 /**
  * Contratos tipados del flujo async `POST /users/bulk` (MOD04 Ola C / D-3=A).
@@ -35,10 +36,49 @@ export interface UsersBulkCreateJobPayload {
   schemaName: string;
   tenantSlug: string;
   actorUserId: string;
+  /**
+   * Tipo del token de quien encoló (RF-ACC-25, SR-4). Al procesar, un actor del tenant se vuelve
+   * a comprobar en la base; ausente (job anterior a ADR-120) se trata como actor del tenant.
+   */
+  actorType?: 'tenant' | 'platform';
   ipAddress: string;
   idempotencyKey: string;
   users: UsersBulkCreateJobUserItem[];
 }
+
+/**
+ * Esquema del payload que lee el procesador de la cola: el job llega de Redis y se valida en
+ * tiempo de ejecución, nunca con un cast (ADR-120 SEC-1). Sin `actorType` (job anterior a
+ * ADR-120) el actor se trata como del tenant.
+ */
+export const UsersBulkCreateJobUserItemSchema = z
+  .object({
+    email: z.string().min(1).max(255),
+    role: z.nativeEnum(UserRole),
+    firstName: z.string().exactOptional(),
+    lastName: z.string().exactOptional(),
+    phone: z.string().exactOptional(),
+    jobTitle: z.string().exactOptional(),
+    documentType: z.string().exactOptional(),
+    documentNumber: z.string().exactOptional(),
+    isOperationalResource: z.boolean().exactOptional(),
+    status: z.enum(['PENDING_VERIFICATION', 'INACTIVE']).exactOptional(),
+    accessProfileIds: z.array(z.guid()).exactOptional(),
+  })
+  .strict();
+
+export const UsersBulkCreateJobPayloadSchema = z
+  .object({
+    tenantId: z.guid(),
+    schemaName: z.string().min(1),
+    tenantSlug: z.string().min(1),
+    actorUserId: z.guid(),
+    actorType: z.enum(['tenant', 'platform']).exactOptional(),
+    ipAddress: z.string(),
+    idempotencyKey: z.string().min(1).max(128),
+    users: z.array(UsersBulkCreateJobUserItemSchema),
+  })
+  .strict() satisfies z.ZodType<UsersBulkCreateJobPayload>;
 
 /**
  * Respuesta al aceptar (o reconocer) un lote.
@@ -74,6 +114,8 @@ export interface UsersBulkCreateFailedItem {
   rowIndex: number;
   email: string;
   reason: string;
+  /** Código de negocio del rechazo, si lo hay (p. ej. `USER_ROLE_ADMIN_WRITE_FORBIDDEN`). */
+  code?: string;
 }
 
 export interface UsersBulkCreateResultSummary {

@@ -6,9 +6,12 @@ import {
   AccessProfile,
   AccessProfilePermission,
   TenantContext,
+  UserAccessProfile,
   runInTenantSchema,
 } from '@iwana/db';
 import {
+  ACCESS_CONTROL_ERROR_CODES,
+  ADMIN_ONLY_PERMISSION_KEYS,
   AccessPermissionAvailability,
   AccessPermissionCatalogVersion,
   AccessPermissionKey,
@@ -18,6 +21,7 @@ import { AuditService } from '../audit/audit.service';
 import { AccessControlService } from './access-control.service';
 import { AccessGovernanceService } from './services/access-governance.service';
 import { EffectivePermissionsService } from './services/effective-permissions.service';
+import { AccessEscalationService } from './services/access-escalation.service';
 
 jest.mock('@iwana/db', () => {
   const actual = jest.requireActual('@iwana/db');
@@ -37,11 +41,14 @@ describe('AccessControlService', () => {
         AccessControlService,
         { provide: getDataSourceToken(), useValue: {} },
         { provide: AuditService, useValue: { log: jest.fn() } },
+        { provide: AccessGovernanceService, useValue: { assertAdminRemains: jest.fn() } },
         {
-          provide: AccessGovernanceService,
+          // Actor ADMIN: sin techo; las pruebas propias de la anti escalada viven en su spec.
+          provide: AccessEscalationService,
           useValue: {
-            assertUserProfilesMutationAllowed: jest.fn(),
-            assertProfileMutationAllowed: jest.fn(),
+            ceilingFor: jest.fn().mockResolvedValue(null),
+            assertKeysWithin: jest.fn(),
+            assertUsersWithin: jest.fn(),
           },
         },
         {
@@ -51,6 +58,7 @@ describe('AccessControlService', () => {
             invalidateUsersPermissions: jest.fn().mockResolvedValue(undefined),
             invalidateByProfile: jest.fn().mockResolvedValue(undefined),
             invalidateByProfiles: jest.fn().mockResolvedValue(undefined),
+            computeForUserWithin: jest.fn().mockResolvedValue([]),
           },
         },
       ],
@@ -260,6 +268,52 @@ describe('AccessControlService', () => {
     expect(result).toEqual([
       expect.objectContaining({ id: 'profile-active', name: 'Perfil activo', isActive: true }),
     ]);
+    // Contrato v1.1: la lista expone la clave de plantilla estándar (nula en un rol propio).
+    expect(result[0]).toHaveProperty('standardTemplateRole', null);
+  });
+
+  it('contrato v1.1: listProfiles marca la plantilla estándar con su categoría', async () => {
+    const template = {
+      id: 'tpl-tech',
+      tenantId: 'tenant-test',
+      name: 'Acceso estándar Técnico',
+      description: 'Para agenda y trabajo de campo.',
+      baseRoleConstraint: UserRole.TECHNICIAN,
+      standardTemplateRole: UserRole.TECHNICIAN,
+      purpose: 'Ejecutar el trabajo de campo en el domicilio de los clientes.',
+      scopeSiteId: null,
+      isSystem: true,
+      isActive: true,
+      createdAt: new Date('2026-12-01T00:00:00.000Z'),
+      updatedAt: new Date('2026-12-01T00:00:00.000Z'),
+    };
+    const manager = {
+      find: jest.fn(async (entity: unknown, options?: { where?: Record<string, unknown> }) => {
+        if (entity === AccessPermissionCatalog) {
+          return Object.values(AccessPermissionKey).map((permissionKey) => ({
+            permissionKey,
+            availability: AccessPermissionAvailability.ASSIGNABLE,
+            personalData: false,
+            isActive: true,
+          }));
+        }
+        return entity === AccessProfile && options?.where && 'isActive' in options.where
+          ? [template]
+          : [];
+      }),
+      create: jest.fn((_entity, value) => value),
+      delete: jest.fn().mockResolvedValue(undefined),
+      query: jest.fn().mockResolvedValue([]),
+      save: jest.fn(async (_entity, value) => value),
+    };
+    (runInTenantSchema as jest.Mock).mockImplementation(
+      async (_ds, _schema, callback: (qr: { manager: typeof manager }) => unknown) =>
+        callback({ manager }),
+    );
+
+    const [view] = await service.listProfiles();
+
+    expect(view).toMatchObject({ id: 'tpl-tech', standardTemplateRole: UserRole.TECHNICIAN });
   });
 
   it('should seed system templates when listing profiles for a tenant without roles', async () => {
@@ -688,7 +742,7 @@ describe('AccessControlService', () => {
     );
   });
 
-  it('should repair system template permissions even when the template row is already canonical', async () => {
+  it('should repair system template permissions without reinserting ADMIN_ONLY keys', async () => {
     const timestamp = new Date('2026-05-25T00:00:00.000Z');
     const existingTemplates = [
       {
@@ -832,13 +886,16 @@ describe('AccessControlService', () => {
           profileId: 'template-admin',
           permissionKey: AccessPermissionKey.SETTINGS_READ,
         }),
-        expect.objectContaining({
-          tenantId: 'tenant-test',
-          profileId: 'template-admin',
-          permissionKey: AccessPermissionKey.ACCESS_PROFILES_MANAGE,
-        }),
       ]),
     );
+    // «Administrador general» lleva solo ASSIGNABLE: la resincronización no reinserta el gobierno (SR-2).
+    const adminTemplateKeys = manager.save.mock.calls
+      .filter(([entity]) => entity === AccessProfilePermission)
+      .flatMap(([, rows]) => rows as Array<{ profileId: string; permissionKey: string }>)
+      .filter((row) => row.profileId === 'template-admin')
+      .map((row) => row.permissionKey);
+    expect(adminTemplateKeys.length).toBeGreaterThan(0);
+    for (const key of ADMIN_ONLY_PERMISSION_KEYS) expect(adminTemplateKeys).not.toContain(key);
   });
 
   it('should allow assignable permissions outside the base role baseline for custom profiles', async () => {
@@ -862,10 +919,10 @@ describe('AccessControlService', () => {
             return [
               {
                 tenantId: 'tenant-test',
-                permissionKey: AccessPermissionKey.USERS_MANAGE,
-                moduleKey: 'users',
+                permissionKey: AccessPermissionKey.SETTINGS_MANAGE,
+                moduleKey: 'settings',
                 action: 'manage',
-                description: 'Crear, editar y desactivar usuarios internos',
+                description: 'Administrar la configuración general',
                 catalogVersion: AccessPermissionCatalogVersion.MOD00_ACCESS_V1,
                 availability: AccessPermissionAvailability.ASSIGNABLE,
                 isSystem: true,
@@ -882,7 +939,7 @@ describe('AccessControlService', () => {
             {
               tenantId: 'tenant-test',
               profileId: 'profile-custom',
-              permissionKey: AccessPermissionKey.USERS_MANAGE,
+              permissionKey: AccessPermissionKey.SETTINGS_MANAGE,
             },
           ];
         }
@@ -918,33 +975,28 @@ describe('AccessControlService', () => {
     const result = await service.createProfile({
       name: 'Perfil NOC ampliado',
       baseRoleConstraint: UserRole.NOC,
-      permissionKeys: [AccessPermissionKey.USERS_MANAGE],
+      permissionKeys: [AccessPermissionKey.SETTINGS_MANAGE],
     });
 
-    expect(result.permissions).toEqual([AccessPermissionKey.USERS_MANAGE]);
+    expect(result.permissions).toEqual([AccessPermissionKey.SETTINGS_MANAGE]);
     expect(manager.delete).toHaveBeenCalledWith(AccessProfilePermission, {
       tenantId: 'tenant-test',
       profileId: 'profile-custom',
     });
   });
 
-  it('should reject ACCESS_PROFILES_MANAGE for non-admin profiles', async () => {
+  function mockCatalogManager(catalog: Array<Record<string, unknown>>) {
     const manager = {
-      find: jest
-        .fn()
-        .mockResolvedValueOnce([])
-        .mockResolvedValueOnce([
-          {
-            permissionKey: AccessPermissionKey.ACCESS_PROFILES_MANAGE,
-            availability: AccessPermissionAvailability.ASSIGNABLE,
-          },
-        ]),
-      save: jest.fn().mockResolvedValue(undefined),
+      find: jest.fn(async (entity: unknown, options?: { where?: Record<string, unknown> }) =>
+        entity === AccessPermissionCatalog && options?.where && 'isActive' in options.where
+          ? catalog
+          : [],
+      ),
+      save: jest.fn(async (_entity, value) => value),
       findOne: jest.fn().mockResolvedValue(null),
       create: jest.fn((_entity, value) => value),
       delete: jest.fn().mockResolvedValue(undefined),
     };
-
     (runInTenantSchema as jest.Mock).mockImplementation(
       async (
         _dataSource,
@@ -952,14 +1004,213 @@ describe('AccessControlService', () => {
         callback: (queryRunner: { manager: typeof manager }) => unknown,
       ) => callback({ manager }),
     );
+    return manager;
+  }
+
+  it.each([UserRole.ADMIN, UserRole.SUPPORT, null])(
+    'should reject every ADMIN_ONLY key in a company role with ACCESS_PERMISSION_ADMIN_ONLY (category %s)',
+    async (baseRoleConstraint) => {
+      for (const permissionKey of ADMIN_ONLY_PERMISSION_KEYS) {
+        const manager = mockCatalogManager([
+          { permissionKey, availability: AccessPermissionAvailability.ADMIN_ONLY, isActive: true },
+        ]);
+
+        await expect(
+          service.createProfile({
+            name: 'Rol con gobierno',
+            baseRoleConstraint,
+            permissionKeys: [permissionKey],
+            purpose: 'Administrar el acceso de los usuarios internos',
+          }),
+        ).rejects.toMatchObject({
+          response: { code: ACCESS_CONTROL_ERROR_CODES.PERMISSION_ADMIN_ONLY },
+        });
+        expect(manager.save).not.toHaveBeenCalledWith(AccessProfile, expect.anything());
+      }
+    },
+  );
+
+  it('should reject an ADMIN_ONLY key even if a stale catalog row still says ASSIGNABLE', async () => {
+    mockCatalogManager([
+      {
+        permissionKey: AccessPermissionKey.ACCESS_ASSIGNMENTS_MANAGE,
+        availability: AccessPermissionAvailability.ASSIGNABLE,
+        isActive: true,
+      },
+    ]);
 
     await expect(
       service.createProfile({
-        name: 'Perfil soporte sin gobierno',
-        baseRoleConstraint: UserRole.SUPPORT,
-        permissionKeys: [AccessPermissionKey.ACCESS_PROFILES_MANAGE],
+        name: 'Rol con asignación',
+        permissionKeys: [AccessPermissionKey.ACCESS_ASSIGNMENTS_MANAGE],
       }),
-    ).rejects.toBeInstanceOf(BadRequestException);
+    ).rejects.toMatchObject({
+      response: { code: ACCESS_CONTROL_ERROR_CODES.PERMISSION_ADMIN_ONLY },
+    });
+  });
+
+  it('should require a purpose when a company role includes a personal-data permission', async () => {
+    const catalog = [
+      {
+        permissionKey: AccessPermissionKey.CRM_SUBSCRIBERS_READ,
+        availability: AccessPermissionAvailability.ASSIGNABLE,
+        personalData: true,
+        isActive: true,
+      },
+    ];
+    mockCatalogManager(catalog);
+
+    for (const purpose of [undefined, null, '   ']) {
+      await expect(
+        service.createProfile({
+          name: 'Consulta de suscriptores',
+          permissionKeys: [AccessPermissionKey.CRM_SUBSCRIBERS_READ],
+          purpose,
+        }),
+      ).rejects.toMatchObject({
+        response: { code: ACCESS_CONTROL_ERROR_CODES.PROFILE_PURPOSE_REQUIRED },
+      });
+    }
+  });
+
+  it('should create a company role without category when it declares its purpose', async () => {
+    const manager = mockCatalogManager([
+      {
+        permissionKey: AccessPermissionKey.CRM_SUBSCRIBERS_READ,
+        availability: AccessPermissionAvailability.ASSIGNABLE,
+        personalData: true,
+        isActive: true,
+      },
+    ]);
+    const purpose = 'Consultar la ficha de los clientes que atiende la mesa de ayuda';
+    manager.findOne.mockImplementation(async (_entity, options?: { where?: object }) =>
+      options?.where && 'name' in options.where
+        ? null
+        : {
+            id: 'profile-new',
+            name: 'Consulta',
+            baseRoleConstraint: null,
+            purpose,
+            isSystem: false,
+            isActive: true,
+          },
+    );
+
+    const result = await service.createProfile({
+      name: 'Consulta',
+      permissionKeys: [AccessPermissionKey.CRM_SUBSCRIBERS_READ],
+      purpose,
+    });
+
+    expect(manager.save).toHaveBeenCalledWith(
+      AccessProfile,
+      expect.objectContaining({ baseRoleConstraint: null, purpose, isSystem: false }),
+    );
+    expect(result.purpose).toBe(purpose);
+    // Contrato v1.1: un rol propio no es plantilla estándar.
+    expect(result.standardTemplateRole).toBeNull();
+  });
+
+  it('should reject ADMIN_ONLY keys when replacing the permissions of a system template', async () => {
+    const manager = mockCatalogManager([
+      {
+        permissionKey: AccessPermissionKey.USERS_MANAGE,
+        availability: AccessPermissionAvailability.ADMIN_ONLY,
+        isActive: true,
+      },
+    ]);
+    manager.findOne.mockResolvedValue({
+      id: 'template-admin',
+      name: 'Administrador general',
+      baseRoleConstraint: UserRole.ADMIN,
+      purpose: 'Administrar la operación completa de la empresa y su personal.',
+      isSystem: true,
+      isActive: true,
+    });
+
+    await expect(
+      service.replaceProfilePermissions('template-admin', {
+        permissionKeys: [AccessPermissionKey.USERS_MANAGE],
+      }),
+    ).rejects.toMatchObject({
+      response: { code: ACCESS_CONTROL_ERROR_CODES.PERMISSION_ADMIN_ONLY },
+    });
+    expect(manager.delete).not.toHaveBeenCalled();
+  });
+
+  it('RF-ACC-22: rejects company roles for external users (SUBSCRIBER) before touching assignments', async () => {
+    const manager = {
+      find: jest.fn().mockResolvedValue([]),
+      findOne: jest.fn().mockResolvedValue({ id: 'sub-1', role: UserRole.SUBSCRIBER }),
+      save: jest.fn(),
+      create: jest.fn((_entity, value) => value),
+    };
+    (runInTenantSchema as jest.Mock).mockImplementation(
+      async (_ds, _schema, callback: (qr: { manager: typeof manager }) => unknown) =>
+        callback({ manager }),
+    );
+
+    await expect(
+      service.replaceUserProfiles('sub-1', { profileIds: ['profile-1'] }, { userId: 'admin' }),
+    ).rejects.toMatchObject({ response: { code: 'FORBIDDEN' } });
+    expect(manager.save).not.toHaveBeenCalledWith(UserAccessProfile, expect.anything());
+  });
+
+  it('B6-1: an empty list for an external user is accepted and idempotent', async () => {
+    const manager = {
+      find: jest.fn().mockResolvedValue([]),
+      findOne: jest.fn().mockResolvedValue({ id: 'sub-1', role: UserRole.SUBSCRIBER }),
+      save: jest.fn(),
+      create: jest.fn((_entity, value) => value),
+    };
+    (runInTenantSchema as jest.Mock).mockImplementation(
+      async (_ds, _schema, callback: (qr: { manager: typeof manager }) => unknown) =>
+        callback({ manager }),
+    );
+
+    await expect(
+      service.replaceUserProfiles('sub-1', { profileIds: [] }, { userId: 'admin' }),
+    ).resolves.toEqual({ userId: 'sub-1', role: UserRole.SUBSCRIBER, profileIds: [] });
+    expect(manager.save).not.toHaveBeenCalledWith(UserAccessProfile, expect.anything());
+  });
+
+  it('RF-ACC-26: on category change replaces only the standard template and keeps own roles', async () => {
+    const templates: Record<string, { id: string }> = {
+      SUPPORT: { id: 'tpl-support' },
+      NOC: { id: 'tpl-noc' },
+    };
+    const supportAssignment = { profileId: 'tpl-support', isActive: true, validTo: null };
+    const manager = {
+      findOne: jest.fn(async (entity: unknown, options: { where: Record<string, unknown> }) => {
+        if (entity === AccessProfile) {
+          return templates[String(options.where['standardTemplateRole'])] ?? null;
+        }
+        return null;
+      }),
+      find: jest.fn(async (_entity: unknown, options: { where: Record<string, unknown> }) =>
+        options.where['profileId'] === 'tpl-support' ? [supportAssignment] : [],
+      ),
+      save: jest.fn(async (_entity, value) => value),
+      create: jest.fn((_entity, value) => value),
+    };
+
+    await expect(
+      service.replaceStandardTemplateWithin(
+        manager as never,
+        'tenant-test',
+        'user-1',
+        UserRole.SUPPORT,
+        UserRole.NOC,
+      ),
+    ).resolves.toEqual({ removedProfileId: 'tpl-support', addedProfileId: 'tpl-noc' });
+
+    expect(supportAssignment.isActive).toBe(false);
+    // Solo se tocó la plantilla anterior: la consulta de asignaciones filtra por su id.
+    expect(manager.find).toHaveBeenCalledTimes(1);
+    expect(manager.save).toHaveBeenLastCalledWith(
+      UserAccessProfile,
+      expect.objectContaining({ userId: 'user-1', profileId: 'tpl-noc', isActive: true }),
+    );
   });
 
   it('should reject a reserved permission even for custom profiles', async () => {
@@ -1038,5 +1289,44 @@ describe('AccessControlService', () => {
         AccessPermissionKey.ORGANIZATION_SITES_MANAGE,
       ]),
     );
+    // ADMIN conserva las cinco claves de gobierno por su acceso completo (SR-2).
+    expect(result.effectivePermissions).toEqual(
+      expect.arrayContaining([...ADMIN_ONLY_PERMISSION_KEYS]),
+    );
+  });
+
+  it('should drop ADMIN_ONLY keys left in a profile from the summary of a non-admin user', async () => {
+    const manager = {
+      findOne: jest.fn().mockResolvedValue({ id: 'user-support', role: UserRole.SUPPORT }),
+      find: jest
+        .fn()
+        .mockResolvedValueOnce([
+          { profileId: 'legacy', isActive: true, validFrom: '2026-01-01', validTo: null },
+        ])
+        .mockResolvedValueOnce([
+          {
+            id: 'legacy',
+            name: 'Perfil antiguo',
+            baseRoleConstraint: UserRole.SUPPORT,
+            isActive: true,
+          },
+        ])
+        .mockResolvedValueOnce([
+          { profileId: 'legacy', permissionKey: AccessPermissionKey.USERS_MANAGE },
+          { profileId: 'legacy', permissionKey: AccessPermissionKey.USERS_READ },
+        ]),
+    };
+    (runInTenantSchema as jest.Mock).mockImplementation(
+      async (
+        _dataSource,
+        _schemaName,
+        callback: (queryRunner: { manager: typeof manager }) => unknown,
+      ) => callback({ manager }),
+    );
+
+    const result = await service.getEffectivePermissionsSummary('user-support');
+
+    expect(result.effectivePermissions).toEqual([AccessPermissionKey.USERS_READ]);
+    expect(result.profileSources[0]?.permissions).toEqual([AccessPermissionKey.USERS_READ]);
   });
 });

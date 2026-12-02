@@ -27,6 +27,7 @@ import {
 } from '@nestjs/swagger';
 import { z } from 'zod';
 import {
+  PlatformRole,
   AccessPermissionKey,
   CertifyProvisioningBodySchema,
   ReleaseProvisioningBodySchema,
@@ -63,6 +64,8 @@ import {
   TechnicianProvisioningViewResponseDto,
   UnauthorizedResponseDto,
 } from './dto/network-interfaces.dto';
+import { AudienceGuard } from '../auth/guards/audience.guard';
+import { TenantAudience } from '../auth/decorators/audience.decorator';
 
 const PROVISIONING_AUDIT_OMITTED_RESPONSE_FIELDS = [
   'cidr',
@@ -140,7 +143,8 @@ type InboxQuery = z.infer<typeof InboxQuerySchema>;
   schema: { $ref: getSchemaPath(UnauthorizedResponseDto) },
 })
 @Controller('network/provisioning')
-@UseGuards(JwtAuthGuard, NetworkTenantGuard, TenantAwareThrottlerGuard, RolesGuard)
+@UseGuards(JwtAuthGuard, AudienceGuard, NetworkTenantGuard, TenantAwareThrottlerGuard, RolesGuard)
+@TenantAudience()
 export class NetworkProvisioningController {
   constructor(private readonly serviceProvisioningService: ServiceProvisioningService) {}
 
@@ -385,6 +389,7 @@ export class NetworkProvisioningController {
     return this.serviceProvisioningService.listSubscriberProvisionings(subscriberId, actor);
   }
 
+  @TenantAudience(PlatformRole.SYSTEM_ADMIN, PlatformRole.IWANA_SUPPORT)
   @Get('orders/:executionOrderId/context')
   @ApiOperation({ summary: 'Consultar el contexto de aprovisionamiento de una orden' })
   @ApiParam({ name: 'executionOrderId', format: 'uuid' })

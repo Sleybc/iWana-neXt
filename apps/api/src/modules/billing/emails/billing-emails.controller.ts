@@ -48,6 +48,8 @@ import { RolesGuard } from '../../auth/guards/roles.guard';
 import { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
 import type { PaymentReadAccess } from '../payments/billing-payments.service';
 import { BillingEmailsService } from './billing-emails.service';
+import { AudienceGuard } from '../../auth/guards/audience.guard';
+import { TenantAudience } from '../../auth/decorators/audience.decorator';
 
 type AuthenticatedRequest = { user?: JwtPayload };
 
@@ -174,8 +176,9 @@ const INVOICE_SEND_ROLES = [UserRole.ADMIN, UserRole.ACCOUNTANT] as const;
  */
 @ApiTags('billing')
 @ApiBearerAuth('access-token')
-@UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
+@UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard, PermissionsGuard)
 @Controller('billing')
+@TenantAudience()
 export class BillingEmailsController {
   constructor(
     private readonly emails: BillingEmailsService,

@@ -1,12 +1,17 @@
 // apps/portal/src/components/users/CreateUserModal.tsx
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { AlertTriangle, CheckCircle2, ChevronDown, Copy, UserPlus, X } from 'lucide-react';
-import { type AccessPermissionKey, TENANT_ASSIGNABLE_ROLES, UserRole } from '@iwana/shared';
+import {
+  type AccessPermissionKey,
+  isAccessProfileEffectiveForUser,
+  TENANT_ASSIGNABLE_ROLES,
+  UserRole,
+} from '@iwana/shared';
 import {
   Button,
   Dialog,
@@ -29,6 +34,7 @@ import {
   portalFieldClassName,
   portalSelectTriggerClassName,
 } from '@/components/shared/portal-ui';
+import { findStandardTemplate, swapStandardTemplate } from './standard-template';
 import { CompanyRolesAssignmentSection } from './CompanyRolesAssignmentSection';
 import { UserProfileFields } from './UserProfileFields';
 
@@ -78,6 +84,8 @@ export function CreateUserModal({
   const [selectedCompanyRoleIds, setSelectedCompanyRoleIds] = useState<string[]>([]);
   const [secretsSaved, setSecretsSaved] = useState(false);
   const [confirmClose, setConfirmClose] = useState(false);
+  /** Categoría cuyo acceso estándar ya se marcó: evita volver a marcarlo si el administrador lo quitó. */
+  const appliedTemplateRoleRef = useRef<string | undefined>(undefined);
 
   const {
     register,
@@ -120,6 +128,7 @@ export function CreateUserModal({
       setCopied(false);
       setShowSuccess(false);
       setSelectedCompanyRoleIds([]);
+      appliedTemplateRoleRef.current = undefined;
       setSecretsSaved(false);
       setConfirmClose(false);
     }
@@ -172,10 +181,27 @@ export function CreateUserModal({
         availableProfiles.some(
           (profile) =>
             profile.id === profileId &&
-            profile.isActive &&
-            profile.baseRoleConstraint === selectedBaseRole,
+            isAccessProfileEffectiveForUser({ profile, user: { role: selectedBaseRole } }),
         ),
       ),
+    );
+  }, [availableProfiles, selectedBaseRole]);
+
+  // RF-ACC-26: el acceso estándar de la categoría elegida llega marcado y se intercambia si
+  // cambia la categoría. Si los perfiles cargan después, se marca en cuanto estén.
+  useEffect(() => {
+    if (!selectedBaseRole) {
+      appliedTemplateRoleRef.current = undefined;
+      return;
+    }
+
+    if (appliedTemplateRoleRef.current === selectedBaseRole) return;
+    if (!findStandardTemplate(availableProfiles, selectedBaseRole)) return;
+
+    const previousRole = appliedTemplateRoleRef.current;
+    appliedTemplateRoleRef.current = selectedBaseRole;
+    setSelectedCompanyRoleIds((current) =>
+      swapStandardTemplate(current, availableProfiles, previousRole, selectedBaseRole),
     );
   }, [availableProfiles, selectedBaseRole]);
 

@@ -4467,4 +4467,28 @@ export const TEXT_ERASURE_MANIFEST: readonly TextErasureManifestEntry[] = [
     k: 'EXCLUIDA',
     d: 'CODIGO: visit_requests|schedule_events|execution_orders, bitácora técnica de la migración 215; nunca texto de usuario',
   },
+  {
+    t: 'access_permission_catalog',
+    c: 'purpose',
+    k: 'EXCLUIDA',
+    d: 'CATALOGO: finalidad de producto del permiso, sembrada por el sistema (migración 225); sin vínculo con un titular',
+  },
+  {
+    t: 'access_profiles',
+    c: 'purpose',
+    k: 'EXCLUIDA',
+    d: 'CATALOGO: finalidad del rol de empresa escrita por el administrador del ISP (migración 225); configuración sin vínculo con un titular',
+  },
+  {
+    t: 'access_admin_only_backup_226',
+    c: 'permission_key',
+    k: 'EXCLUIDA',
+    d: 'CATALOGO: respaldo reversible de las claves de gobierno quitadas de los roles de empresa (migración 226); sin datos del titular',
+  },
+  {
+    t: 'access_profiles',
+    c: 'standard_template_role',
+    k: 'EXCLUIDA',
+    d: 'ENUM: categoría de usuario que recibe la plantilla estándar (migración 227); configuración sin vínculo con un titular',
+  },
 ];

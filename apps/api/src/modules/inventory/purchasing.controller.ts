@@ -84,6 +84,8 @@ import { PurchaseOrderPdfService } from './services/purchase-order-pdf.service';
 import { RfqPdfService } from './services/rfq-pdf.service';
 import { RfqService } from './services/rfq.service';
 import { SupplierProfileService } from './services/supplier-profile.service';
+import { AudienceGuard } from '../auth/guards/audience.guard';
+import { TenantAudience } from '../auth/decorators/audience.decorator';
 
 @ApiTags('purchasing')
 @ApiExtraModels(
@@ -96,8 +98,9 @@ import { SupplierProfileService } from './services/supplier-profile.service';
   PurchaseRequestAwardCoverageDto,
 )
 @ApiBearerAuth('access-token')
-@UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
+@UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard, PermissionsGuard)
 @Controller('purchasing')
+@TenantAudience()
 export class PurchasingController {
   constructor(
     private readonly purchasingService: PurchasingService,

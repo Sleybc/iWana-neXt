@@ -695,12 +695,14 @@ describe('MigrationUispUsersResolutionService', () => {
         userId: NEW_USER,
         profileIds: [PROFILE_A],
         actorId,
+        actorType: 'tenant',
         ipAddress: '10.0.0.7',
       });
       expect(provisioning.assignCompanyRoles).toHaveBeenNthCalledWith(2, {
         userId: expect.any(String),
         profileIds: [PROFILE_A, PROFILE_B],
         actorId,
+        actorType: 'tenant',
         ipAddress: '10.0.0.7',
       });
       // Orden: COMMIT antes de asignar (replaceUserProfiles abre su propia transacción).
@@ -725,6 +727,7 @@ describe('MigrationUispUsersResolutionService', () => {
         userId: NEW_USER,
         profileIds: [PROFILE_A],
         actorId,
+        actorType: 'tenant',
       });
     });
 

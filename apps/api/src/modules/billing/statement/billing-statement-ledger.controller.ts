@@ -45,6 +45,8 @@ import {
   BillingStatementLedgerService,
   type LedgerReadAccess,
 } from './billing-statement-ledger.service';
+import { AudienceGuard } from '../../auth/guards/audience.guard';
+import { TenantAudience } from '../../auth/decorators/audience.decorator';
 
 type AuthenticatedRequest = { user?: JwtPayload };
 
@@ -146,8 +148,9 @@ const LEDGER_ROLES = [
  */
 @ApiTags('billing')
 @ApiBearerAuth('access-token')
-@UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
+@UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard, PermissionsGuard)
 @Controller('billing')
+@TenantAudience()
 export class BillingStatementLedgerController {
   constructor(
     private readonly ledgers: BillingStatementLedgerService,

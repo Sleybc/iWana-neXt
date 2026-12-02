@@ -74,11 +74,14 @@ import {
   VisitRequestFilterOptionsQueryDto,
   VisitRequestFilterOptionsResponseDto,
 } from './dto';
+import { AudienceGuard } from '../auth/guards/audience.guard';
+import { TenantAudience } from '../auth/decorators/audience.decorator';
 
 @ApiTags('wfm')
 @ApiBearerAuth('access-token')
-@UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
+@UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard, PermissionsGuard)
 @Controller('wfm')
+@TenantAudience()
 export class WfmController {
   constructor(
     private readonly nonRealizationCausesService: NonRealizationCausesService,

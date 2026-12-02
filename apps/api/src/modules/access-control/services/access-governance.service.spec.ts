@@ -1,145 +1,61 @@
 import { ForbiddenException } from '@nestjs/common';
-import { AccessPermissionKey, UserRole, UserStatus } from '@iwana/shared';
+import { UserRole, UserStatus } from '@iwana/shared';
 import { AccessGovernanceService } from './access-governance.service';
 
-describe('AccessGovernanceService', () => {
-  let service: AccessGovernanceService;
+/** Usuarios activos con categoría ADMIN que devuelve la consulta. */
+function managerWithAdmins(ids: string[]) {
+  return { find: jest.fn().mockResolvedValue(ids.map((id) => ({ id }))) };
+}
 
-  beforeEach(() => {
-    service = new AccessGovernanceService();
+describe('AccessGovernanceService — último administrador (RF-ACC-28)', () => {
+  const service = new AccessGovernanceService();
+
+  it('cuenta usuarios activos con categoría ADMIN, sin mirar perfiles', async () => {
+    const manager = managerWithAdmins(['admin-1']);
+    await expect(
+      service.assertAdminRemains(manager as never, 't', {
+        userId: 'admin-1',
+        nextStatus: UserStatus.INACTIVE,
+      }),
+    ).rejects.toMatchObject({ response: { code: 'LAST_ADMIN_ACCESS_LOCKOUT' } });
+    expect(manager.find).toHaveBeenCalledWith(expect.anything(), {
+      where: { tenantId: 't', role: UserRole.ADMIN, status: UserStatus.ACTIVE },
+      select: ['id'],
+    });
   });
 
-  it('rechaza remover el ultimo camino efectivo de admin en replaceUserProfiles', async () => {
-    const manager = {
-      find: jest
-        .fn()
-        .mockResolvedValueOnce([
-          {
-            id: 'admin-1',
-            tenantId: 'tenant-test',
-            role: UserRole.ADMIN,
-            status: UserStatus.ACTIVE,
-          },
-        ])
-        .mockResolvedValueOnce([{ userId: 'admin-1', profileId: 'profile-admin', isActive: true }])
-        .mockResolvedValueOnce([
-          {
-            id: 'profile-admin',
-            tenantId: 'tenant-test',
-            isActive: true,
-            baseRoleConstraint: UserRole.ADMIN,
-          },
-        ])
-        .mockResolvedValueOnce([
-          {
-            profileId: 'profile-admin',
-            permissionKey: AccessPermissionKey.ACCESS_ASSIGNMENTS_MANAGE,
-          },
-        ]),
-    };
-
+  it('rechaza quitar la categoría ADMIN al último administrador activo', async () => {
     await expect(
-      service.assertUserProfilesMutationAllowed(
-        manager as never,
-        'tenant-test',
-        { id: 'admin-1', role: UserRole.ADMIN },
-        [],
-      ),
+      service.assertAdminRemains(managerWithAdmins(['admin-1']) as never, 't', {
+        userId: 'admin-1',
+        nextRole: UserRole.SUPPORT,
+      }),
     ).rejects.toBeInstanceOf(ForbiddenException);
   });
 
-  it('permite la mutacion si otro admin conserva access.assignments.manage', async () => {
-    const manager = {
-      find: jest
-        .fn()
-        .mockResolvedValueOnce([
-          {
-            id: 'admin-1',
-            tenantId: 'tenant-test',
-            role: UserRole.ADMIN,
-            status: UserStatus.ACTIVE,
-          },
-          {
-            id: 'admin-2',
-            tenantId: 'tenant-test',
-            role: UserRole.ADMIN,
-            status: UserStatus.ACTIVE,
-          },
-        ])
-        .mockResolvedValueOnce([
-          { userId: 'admin-1', profileId: 'profile-admin-1', isActive: true },
-          { userId: 'admin-2', profileId: 'profile-admin-2', isActive: true },
-        ])
-        .mockResolvedValueOnce([
-          {
-            id: 'profile-admin-1',
-            tenantId: 'tenant-test',
-            isActive: true,
-            baseRoleConstraint: UserRole.ADMIN,
-          },
-          {
-            id: 'profile-admin-2',
-            tenantId: 'tenant-test',
-            isActive: true,
-            baseRoleConstraint: UserRole.ADMIN,
-          },
-        ])
-        .mockResolvedValueOnce([
-          {
-            profileId: 'profile-admin-1',
-            permissionKey: AccessPermissionKey.ACCESS_ASSIGNMENTS_MANAGE,
-          },
-          {
-            profileId: 'profile-admin-2',
-            permissionKey: AccessPermissionKey.ACCESS_ASSIGNMENTS_MANAGE,
-          },
-        ]),
-    };
-
+  it('permite el cambio si queda otro administrador activo', async () => {
     await expect(
-      service.assertUserProfilesMutationAllowed(
-        manager as never,
-        'tenant-test',
-        { id: 'admin-1', role: UserRole.ADMIN },
-        [],
-      ),
+      service.assertAdminRemains(managerWithAdmins(['admin-1', 'admin-2']) as never, 't', {
+        userId: 'admin-1',
+        nextRole: UserRole.SUPPORT,
+      }),
     ).resolves.toBeUndefined();
   });
 
-  it('rechaza desactivar el ultimo perfil admin con permiso de asignacion', async () => {
-    const manager = {
-      find: jest
-        .fn()
-        .mockResolvedValueOnce([
-          {
-            id: 'admin-1',
-            tenantId: 'tenant-test',
-            role: UserRole.ADMIN,
-            status: UserStatus.ACTIVE,
-          },
-        ])
-        .mockResolvedValueOnce([{ userId: 'admin-1', profileId: 'profile-admin', isActive: true }])
-        .mockResolvedValueOnce([
-          {
-            id: 'profile-admin',
-            tenantId: 'tenant-test',
-            isActive: true,
-            baseRoleConstraint: UserRole.ADMIN,
-          },
-        ])
-        .mockResolvedValueOnce([
-          {
-            profileId: 'profile-admin',
-            permissionKey: AccessPermissionKey.ACCESS_ASSIGNMENTS_MANAGE,
-          },
-        ]),
-    };
-
+  it('no interviene si el usuario no es un administrador activo o sigue siéndolo', async () => {
+    const manager = managerWithAdmins(['admin-1']);
     await expect(
-      service.assertProfileMutationAllowed(manager as never, 'tenant-test', {
-        profileId: 'profile-admin',
-        nextIsActive: false,
+      service.assertAdminRemains(manager as never, 't', {
+        userId: 'soporte',
+        nextStatus: UserStatus.INACTIVE,
       }),
-    ).rejects.toBeInstanceOf(ForbiddenException);
+    ).resolves.toBeUndefined();
+    await expect(
+      service.assertAdminRemains(manager as never, 't', {
+        userId: 'admin-1',
+        nextRole: UserRole.ADMIN,
+        nextStatus: UserStatus.ACTIVE,
+      }),
+    ).resolves.toBeUndefined();
   });
 });

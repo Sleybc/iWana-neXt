@@ -38,7 +38,11 @@ describe('UsersMigrationProvisioningAdapter', () => {
   const config = { get: jest.fn((_key: string, fallback?: string) => fallback) };
   const search = { enqueueUserUpsert: jest.fn().mockResolvedValue(undefined) };
   const effectivePermissions = { getEffectivePermissionsForUser: jest.fn() };
-  const accessControl = { replaceUserProfiles: jest.fn() };
+  const accessControl = {
+    addUserProfiles: jest.fn(),
+    // RF-ACC-26: el importado nace con la plantilla estándar de su categoría.
+    assignStandardTemplateWithin: jest.fn().mockResolvedValue('plantilla-estandar'),
+  };
   /** Correos (o sus HMAC) que ya tiene algún usuario del schema. */
   let taken: Set<string>;
   let saved: Array<Record<string, unknown>>;
@@ -244,6 +248,7 @@ describe('UsersMigrationProvisioningAdapter', () => {
             isOperationalResource: true,
             origen: 'UISP',
             correoProvisional: false,
+            standardTemplateId: 'plantilla-estandar',
           },
         },
         manager,
@@ -561,43 +566,37 @@ describe('UsersMigrationProvisioningAdapter', () => {
         warnSpy = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
       });
 
-      it('reemplaza los roles en nombre del actor y devuelve true', async () => {
-        accessControl.replaceUserProfiles.mockResolvedValue({
+      it('suma los roles a la plantilla en nombre del actor y devuelve true', async () => {
+        accessControl.addUserProfiles.mockResolvedValue({
           userId: USER,
           role: UserRole.TECHNICIAN,
           profileIds: [PROFILE],
         });
 
         await expect(call()).resolves.toBe(true);
-        expect(accessControl.replaceUserProfiles).toHaveBeenCalledWith(
-          USER,
-          { profileIds: [PROFILE] },
-          { userId: ACTOR, ipAddress: '10.0.0.7' },
-        );
+        expect(accessControl.addUserProfiles).toHaveBeenCalledWith(USER, [PROFILE], {
+          userId: ACTOR,
+          actorType: 'tenant',
+          ipAddress: '10.0.0.7',
+        });
         expect(warnSpy).not.toHaveBeenCalled();
       });
 
       it('sin IP, el contexto de auditoría lleva solo al actor', async () => {
-        accessControl.replaceUserProfiles.mockResolvedValue({});
+        accessControl.addUserProfiles.mockResolvedValue({});
 
         await adapter.assignCompanyRoles({ userId: USER, profileIds: [PROFILE], actorId: ACTOR });
 
-        expect(accessControl.replaceUserProfiles).toHaveBeenCalledWith(
-          USER,
-          { profileIds: [PROFILE] },
-          { userId: ACTOR },
-        );
+        expect(accessControl.addUserProfiles).toHaveBeenCalledWith(USER, [PROFILE], {
+          userId: ACTOR,
+          actorType: 'tenant',
+        });
       });
 
       it.each([
         ['perfil inexistente o inactivo', new NotFoundException('no existe'), 'NotFoundException'],
-        [
-          'perfil incompatible con el rol',
-          new BadRequestException({ code: 'PROFILE_ROLE_INCOMPATIBLE', message: 'x' }),
-          'PROFILE_ROLE_INCOMPATIBLE',
-        ],
       ])('%s: devuelve false y registra un aviso sin PII', async (_name, error, marker) => {
-        accessControl.replaceUserProfiles.mockRejectedValue(error);
+        accessControl.addUserProfiles.mockRejectedValue(error);
 
         await expect(call()).resolves.toBe(false);
         expect(warnSpy).toHaveBeenCalledTimes(1);
@@ -608,7 +607,7 @@ describe('UsersMigrationProvisioningAdapter', () => {
       });
 
       it('cualquier otro fallo también devuelve false: el alta sigue en pie', async () => {
-        accessControl.replaceUserProfiles.mockRejectedValue(new InternalServerErrorException('bd'));
+        accessControl.addUserProfiles.mockRejectedValue(new InternalServerErrorException('bd'));
 
         await expect(call()).resolves.toBe(false);
         expect(warnSpy).toHaveBeenCalledTimes(1);

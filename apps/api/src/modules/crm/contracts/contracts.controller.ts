@@ -78,6 +78,8 @@ import { SkipAudit } from '../../audit/decorators/skip-audit.decorator';
 import { GuardBlockedTitular } from './guards/guard-blocked-titular.decorator';
 import { ZodBodyValidationPipe } from '../pipes/zod-body-validation.pipe';
 import { ContractFiscalDocumentAccessInterceptor } from './contract-fiscal-document-access.interceptor';
+import { AudienceGuard } from '../../auth/guards/audience.guard';
+import { TenantAudience } from '../../auth/decorators/audience.decorator';
 
 const rejectClientStratumEvidenceGuard = new RejectClientStratumEvidenceGuard();
 
@@ -142,9 +144,10 @@ function lifecyclePreviewBodySchema() {
 
 @ApiTags('contracts')
 @ApiBearerAuth('access-token')
-@UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
+@UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard, PermissionsGuard)
 @UseInterceptors(ContractFiscalDocumentAccessInterceptor)
 @Controller()
+@TenantAudience(PlatformRole.SYSTEM_ADMIN)
 export class ContractsController {
   constructor(
     private readonly contractsService: ContractsService,
@@ -155,6 +158,7 @@ export class ContractsController {
 
   // ── Endpoints anidados bajo /crm/subscribers/:subscriberId ─────────────────
 
+  @TenantAudience()
   @Post('crm/subscribers/:subscriberId/services/preview')
   @GuardBlockedTitular('params.subscriberId')
   @Roles(UserRole.ADMIN, UserRole.SUPPORT)
@@ -226,6 +230,7 @@ export class ContractsController {
     return { data };
   }
 
+  @TenantAudience()
   @Post('crm/subscribers/:subscriberId/services/suspend')
   @GuardBlockedTitular('params.subscriberId')
   @Roles(UserRole.ADMIN, UserRole.SUPPORT)
@@ -253,6 +258,7 @@ export class ContractsController {
     return { data };
   }
 
+  @TenantAudience()
   @Post('crm/subscribers/:subscriberId/services/reactivate')
   @GuardBlockedTitular('params.subscriberId')
   @Roles(UserRole.ADMIN, UserRole.SUPPORT)
@@ -278,6 +284,7 @@ export class ContractsController {
     return { data };
   }
 
+  @TenantAudience()
   @Post('crm/subscribers/:subscriberId/services/terminate')
   @GuardBlockedTitular('params.subscriberId')
   @Roles(UserRole.ADMIN, UserRole.SUPPORT)
@@ -738,6 +745,7 @@ export class ContractsController {
     return { data };
   }
 
+  @TenantAudience()
   @Post('crm/contracts/:id/suspend')
   @GuardBlockedTitular('params.id')
   @Roles(UserRole.ADMIN, UserRole.SUPPORT)
@@ -757,6 +765,7 @@ export class ContractsController {
     return { data };
   }
 
+  @TenantAudience()
   @Post('crm/contracts/:id/reactivate')
   @GuardBlockedTitular('params.id')
   @Roles(UserRole.ADMIN, UserRole.SUPPORT)
@@ -776,6 +785,7 @@ export class ContractsController {
     return { data };
   }
 
+  @TenantAudience()
   @Post('crm/contracts/:id/terminate')
   @GuardBlockedTitular('params.id')
   @Roles(UserRole.ADMIN, UserRole.SUPPORT)

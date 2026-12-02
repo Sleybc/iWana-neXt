@@ -1,4 +1,6 @@
 import {
+  ACCESS_PROFILE_PURPOSE_MAX_LENGTH,
+  ACCESS_PROFILE_PURPOSE_MIN_LENGTH,
   AccessPermissionAvailability,
   BusinessHoursWeekday,
   OrganizationSiteCapability,
@@ -49,6 +51,7 @@ export const BUSINESS_HOURS_WEEKDAY_ORDER: BusinessHoursWeekday[] = [
 export const ACCESS_PERMISSION_AVAILABILITY_LABELS: Record<AccessPermissionAvailability, string> = {
   [AccessPermissionAvailability.ASSIGNABLE]: 'Disponible',
   [AccessPermissionAvailability.RESERVED]: 'Reservado',
+  [AccessPermissionAvailability.ADMIN_ONLY]: 'Solo administrador',
 };
 
 export const SETTINGS_HUB_COPY = {
@@ -250,15 +253,26 @@ export const ACCESS_SETTINGS_COPY = {
     `Revisa lo que «${profileName}» podrá ver o hacer en cada sección.`,
   noCompatiblePermissionsTitle: 'Sin accesos disponibles',
   noCompatiblePermissionsDescription:
-    'No hay accesos para mostrar en este perfil. Verifica el tipo de usuario o consulta con soporte si esperabas ver opciones aquí.',
+    'No hay accesos para mostrar en este perfil. Consulta con soporte si esperabas ver opciones aquí.',
   noProfileSelectedDescription: 'Elige un perfil de la lista para revisar o cambiar sus accesos.',
   editProfileDescription:
-    'Modifica el nombre, la descripción y el tipo de usuario permitido para este perfil.',
+    'Modifica el nombre, la descripción, el tipo de usuario y la finalidad de este perfil.',
   createProfileDescription:
     'Crea un perfil de acceso para organizar lo que cada equipo puede ver o usar.',
   draftFieldsTitle: 'Datos del nuevo perfil',
-  roleFieldLabel: 'Tipo de usuario permitido',
-  roleFieldHelp: 'Solo las personas de este tipo podrán usar este perfil.',
+  roleFieldLabel: 'Tipo de usuario (opcional)',
+  roleFieldHelp:
+    'Solo es una referencia: este perfil se puede asignar a cualquier persona interna del equipo.',
+  roleFieldEmptyOption: 'Sin tipo de usuario',
+  purposeFieldLabel: 'Finalidad del uso de datos personales',
+  purposeFieldHelpRequired: `Obligatoria porque este perfil incluye accesos con datos personales. Explica para qué los usará el equipo, entre ${ACCESS_PROFILE_PURPOSE_MIN_LENGTH} y ${ACCESS_PROFILE_PURPOSE_MAX_LENGTH} caracteres.`,
+  purposeFieldHelpOptional:
+    'Se pide cuando el perfil incluye accesos con datos personales. Explica para qué los usará el equipo.',
+  purposeRequiredError:
+    'Escribe la finalidad: este perfil incluye accesos con datos personales y hay que explicar para qué se usarán.',
+  personalDataPermissionHint: 'Incluye datos personales: el perfil necesita una finalidad.',
+  adminOnlyPermissionError:
+    'Algunos accesos solo los tiene la categoría Administrador y no se pueden incluir en un perfil. Quítalos e intenta de nuevo.',
   nextStepBannerTitle: 'Perfil creado. Debes asignarlo en Usuarios',
   nextStepBannerFromSuggestedDescription: (name: string) =>
     `Nadie cambió de perfil. En Usuarios, abre a la persona y deja marcado solo «${name}»: quita el perfil sugerido. Si dejas ambos, sumará los accesos de los dos.`,

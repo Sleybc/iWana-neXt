@@ -35,6 +35,7 @@ import { REDIS_CLIENT } from '../../redis/redis.module';
 import { SearchQueueService } from '../../search/search-queue.service';
 import { TenantService } from '../../tenant/tenant.service';
 import { UsersService } from '../users.service';
+import { accessControlServiceMock } from './access-control-service.mock';
 
 jest.mock('bcryptjs', () => {
   const actual = jest.requireActual('bcryptjs') as Record<string, unknown>;
@@ -148,7 +149,7 @@ describe('UsersService — administrador principal y objetivos de plataforma', (
           provide: EffectivePermissionsService,
           useValue: { invalidateUserPermissions: jest.fn().mockResolvedValue(undefined) },
         },
-        { provide: AccessControlService, useValue: { replaceUserProfiles: jest.fn() } },
+        { provide: AccessControlService, useValue: accessControlServiceMock() },
         {
           provide: MailerService,
           useValue: { sendMail: jest.fn().mockResolvedValue(undefined) },

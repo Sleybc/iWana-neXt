@@ -32,12 +32,16 @@ import {
   TAXATION_TAX_SIMULATE_ROLES,
   TAXATION_TAX_WRITE_ROLES,
 } from './utils/taxation-roles';
+import { PlatformRole } from '@iwana/shared';
+import { AudienceGuard } from '../auth/guards/audience.guard';
+import { TenantAudience } from '../auth/decorators/audience.decorator';
 
 @ApiTags('taxation-rules')
 @ApiExtraModels(TaxationListMetaDto)
 @ApiBearerAuth('access-token')
-@UseGuards(JwtAuthGuard, RolesGuard)
+@UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard)
 @Controller('taxation')
+@TenantAudience(PlatformRole.SYSTEM_ADMIN)
 export class TaxRulesController {
   constructor(private readonly taxApplicationService: TaxApplicationService) {}
 

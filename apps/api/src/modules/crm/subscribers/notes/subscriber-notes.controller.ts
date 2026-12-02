@@ -43,6 +43,8 @@ import { CrmListLimitPipe, CrmListPagePipe } from '../../pipes/crm-list-paginati
 import { ListMetaDto } from '../../../../common/pagination/list-meta.dto';
 import { GuardBlockedTitular } from '../guards/guard-blocked-titular.decorator';
 import { SubscriberNotesService } from './subscriber-notes.service';
+import { AudienceGuard } from '../../../auth/guards/audience.guard';
+import { TenantAudience } from '../../../auth/decorators/audience.decorator';
 
 /** Todos los roles de tenant; los de plataforma no son UserRole (ADR-061 §4). */
 const ANY_TENANT_ROLE: readonly UserRole[] = Object.values(UserRole);
@@ -66,8 +68,9 @@ const SUBSCRIBER_NOTE_OPENAPI_SCHEMA: SchemaObject = {
  */
 @ApiTags('subscribers')
 @ApiBearerAuth('access-token')
-@UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
+@UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard, PermissionsGuard)
 @Controller('crm/subscribers/:subscriberId/notes')
+@TenantAudience()
 export class SubscriberNotesController {
   constructor(private readonly notesService: SubscriberNotesService) {}
 

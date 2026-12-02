@@ -11,8 +11,16 @@ import {
   Request,
   UseGuards,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
-import { AccessPermissionKey, UserRole } from '@iwana/shared';
+import { ApiBearerAuth, ApiBody, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import {
+  ACCESS_CONTROL_ERROR_CODES,
+  AccessPermissionKey,
+  createAccessProfileRequestSchema,
+  type CreateAccessProfileRequest,
+  updateAccessProfileRequestSchema,
+  type UpdateAccessProfileRequest,
+  UserRole,
+} from '@iwana/shared';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -21,6 +29,8 @@ import { JwtPayload } from '../auth/interfaces/jwt-payload.interface';
 import { AccessControlService } from './access-control.service';
 import { Permissions } from './decorators/permissions.decorator';
 import {
+  AccessPermissionsCatalogResponseDto,
+  AccessProfileResponseDto,
   CreateAccessProfileDto,
   replaceProfilePermissionsSchema,
   replaceUserProfilesSchema,
@@ -29,6 +39,8 @@ import {
   UpdateAccessProfileDto,
 } from './dto/access-control.dto';
 import { PermissionsGuard } from './guards/permissions.guard';
+import { AudienceGuard } from '../auth/guards/audience.guard';
+import { TenantAudience } from '../auth/decorators/audience.decorator';
 
 type AuthenticatedRequest = {
   user: JwtPayload;
@@ -47,6 +59,7 @@ function getHeader(
 function buildAuditContext(req: AuthenticatedRequest) {
   return {
     userId: req.user.sub,
+    actorType: req.user.type,
     ipAddress: req.ip,
     userAgent: getHeader(req.headers, 'user-agent') ?? null,
     requestId: getHeader(req.headers, 'x-request-id') ?? null,
@@ -55,8 +68,9 @@ function buildAuditContext(req: AuthenticatedRequest) {
 
 @ApiTags('access-control')
 @ApiBearerAuth('access-token')
-@UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
+@UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard, PermissionsGuard)
 @Controller('access-control')
+@TenantAudience()
 export class AccessControlController {
   constructor(private readonly accessControlService: AccessControlService) {}
 
@@ -64,7 +78,12 @@ export class AccessControlController {
   @Roles(UserRole.ADMIN)
   @Permissions(AccessPermissionKey.ACCESS_PERMISSIONS_READ)
   @ApiOperation({ summary: 'Obtener el catálogo tenant-aware de permisos MOD00_ACCESS_V2' })
-  @ApiResponse({ status: 200, description: 'Catálogo de permisos y matriz de compatibilidad.' })
+  @ApiResponse({
+    status: 200,
+    description:
+      'Catálogo de permisos (envuelto en `data`). Cada permiso declara su disponibilidad (ASSIGNABLE, RESERVED o ADMIN_ONLY), si expone datos personales (`personalData`) y su finalidad (`purpose`).',
+    type: AccessPermissionsCatalogResponseDto,
+  })
   async listPermissions() {
     const data = await this.accessControlService.listPermissions();
     return { data };
@@ -74,7 +93,12 @@ export class AccessControlController {
   @Roles(UserRole.ADMIN)
   @Permissions(AccessPermissionKey.ACCESS_PROFILES_READ)
   @ApiOperation({ summary: 'Listar perfiles de acceso configurables del tenant' })
-  @ApiResponse({ status: 200, description: 'Listado de perfiles configurables.' })
+  @ApiResponse({
+    status: 200,
+    description: 'Listado de perfiles configurables (envuelto en `data`).',
+    type: AccessProfileResponseDto,
+    isArray: true,
+  })
   async listProfiles(@Request() req: AuthenticatedRequest) {
     const data = await this.accessControlService.listProfiles(buildAuditContext(req));
     return { data };
@@ -83,9 +107,21 @@ export class AccessControlController {
   @Post('profiles')
   @Roles(UserRole.ADMIN)
   @Permissions(AccessPermissionKey.ACCESS_PROFILES_MANAGE)
-  @ApiOperation({ summary: 'Crear perfil de acceso complementario al rol base' })
-  @ApiResponse({ status: 201, description: 'Perfil creado correctamente.' })
-  async createProfile(@Body() dto: CreateAccessProfileDto, @Request() req: AuthenticatedRequest) {
+  @ApiOperation({ summary: 'Crear un rol de empresa; la categoría es opcional e informativa' })
+  @ApiBody({ type: CreateAccessProfileDto })
+  @ApiResponse({
+    status: 201,
+    description: 'Perfil creado correctamente (envuelto en `data`).',
+    type: AccessProfileResponseDto,
+  })
+  @ApiResponse({
+    status: 400,
+    description: `Datos inválidos. \`${ACCESS_CONTROL_ERROR_CODES.PERMISSION_ADMIN_ONLY}\`: el rol de empresa incluye una clave de gobierno. \`${ACCESS_CONTROL_ERROR_CODES.PROFILE_PURPOSE_REQUIRED}\`: incluye un permiso con datos personales y no declara finalidad.`,
+  })
+  async createProfile(
+    @Body(new ZodValidationPipe(createAccessProfileRequestSchema)) dto: CreateAccessProfileRequest,
+    @Request() req: AuthenticatedRequest,
+  ) {
     const data = await this.accessControlService.createProfile(dto, buildAuditContext(req));
 
     return { data };
@@ -95,10 +131,19 @@ export class AccessControlController {
   @Roles(UserRole.ADMIN)
   @Permissions(AccessPermissionKey.ACCESS_PROFILES_MANAGE)
   @ApiOperation({ summary: 'Editar datos básicos de un perfil de acceso' })
-  @ApiResponse({ status: 200, description: 'Perfil actualizado correctamente.' })
+  @ApiBody({ type: UpdateAccessProfileDto })
+  @ApiResponse({
+    status: 200,
+    description: 'Perfil actualizado correctamente (envuelto en `data`).',
+    type: AccessProfileResponseDto,
+  })
+  @ApiResponse({
+    status: 400,
+    description: `Datos inválidos. \`${ACCESS_CONTROL_ERROR_CODES.PERMISSION_ADMIN_ONLY}\`: el rol de empresa incluye una clave de gobierno. \`${ACCESS_CONTROL_ERROR_CODES.PROFILE_PURPOSE_REQUIRED}\`: incluye un permiso con datos personales y no declara finalidad.`,
+  })
   async updateProfile(
     @Param('id', ParseUUIDPipe) id: string,
-    @Body() dto: UpdateAccessProfileDto,
+    @Body(new ZodValidationPipe(updateAccessProfileRequestSchema)) dto: UpdateAccessProfileRequest,
     @Request() req: AuthenticatedRequest,
   ) {
     const data = await this.accessControlService.updateProfile(id, dto, buildAuditContext(req));
@@ -124,7 +169,15 @@ export class AccessControlController {
   @Roles(UserRole.ADMIN)
   @Permissions(AccessPermissionKey.ACCESS_PROFILES_MANAGE)
   @ApiOperation({ summary: 'Reemplazar permisos activos de un perfil' })
-  @ApiResponse({ status: 200, description: 'Permisos del perfil actualizados.' })
+  @ApiResponse({
+    status: 200,
+    description: 'Permisos del perfil actualizados (envuelto en `data`).',
+    type: AccessProfileResponseDto,
+  })
+  @ApiResponse({
+    status: 400,
+    description: `Datos inválidos. \`${ACCESS_CONTROL_ERROR_CODES.PERMISSION_ADMIN_ONLY}\`: el rol de empresa incluye una clave de gobierno. \`${ACCESS_CONTROL_ERROR_CODES.PROFILE_PURPOSE_REQUIRED}\`: incluye un permiso con datos personales y no declara finalidad.`,
+  })
   async replaceProfilePermissions(
     @Param('id', ParseUUIDPipe) id: string,
     @Body(new ZodValidationPipe(replaceProfilePermissionsSchema)) dto: ReplaceProfilePermissionsDto,

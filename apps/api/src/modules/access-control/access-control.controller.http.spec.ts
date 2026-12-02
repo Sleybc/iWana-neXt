@@ -5,6 +5,7 @@ import {
   ValidationPipe,
 } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
+import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import request from 'supertest';
 import { AccessPermissionKey, UserRole } from '@iwana/shared';
 import { JwtPayload } from '../auth/interfaces/jwt-payload.interface';
@@ -279,6 +280,90 @@ describe('AccessControlController HTTP', () => {
       });
   });
 
+  it('POST /api/v1/access-control/profiles acepta un rol de empresa sin categoría y con finalidad', async () => {
+    accessControlServiceMock.createProfile.mockResolvedValue({ id: 'profile-2' });
+
+    await request(app.getHttpServer())
+      .post('/api/v1/access-control/profiles')
+      .set('Authorization', 'Bearer admin-token')
+      .send({
+        name: 'Consulta de suscriptores',
+        permissionKeys: [AccessPermissionKey.CRM_SUBSCRIBERS_READ],
+        purpose: 'Consultar la ficha de los clientes que atiende la mesa',
+      })
+      .expect(201);
+
+    expect(accessControlServiceMock.createProfile).toHaveBeenLastCalledWith(
+      {
+        name: 'Consulta de suscriptores',
+        permissionKeys: [AccessPermissionKey.CRM_SUBSCRIBERS_READ],
+        purpose: 'Consultar la ficha de los clientes que atiende la mesa',
+      },
+      expect.objectContaining({ userId: expect.any(String) }),
+    );
+  });
+
+  it.each([
+    ['una finalidad de menos de 20 caracteres', { name: 'Rol', purpose: 'muy corta' }],
+    ['un campo fuera del contrato', { name: 'Rol', isSystem: true }],
+    [
+      'la clave de plantilla estándar, que es de solo lectura',
+      { name: 'Rol', standardTemplateRole: 'NOC' },
+    ],
+    ['permisos repetidos', { name: 'Rol', permissionKeys: ['settings.read', 'settings.read'] }],
+  ])('POST /api/v1/access-control/profiles rechaza %s con 400', async (_case, body) => {
+    accessControlServiceMock.createProfile.mockClear();
+
+    await request(app.getHttpServer())
+      .post('/api/v1/access-control/profiles')
+      .set('Authorization', 'Bearer admin-token')
+      .send(body)
+      .expect(400)
+      .expect(({ body: response }) => {
+        expect(response.code).toBe('VALIDATION_ERROR');
+      });
+    expect(accessControlServiceMock.createProfile).not.toHaveBeenCalled();
+  });
+
+  it('OpenAPI documenta la finalidad, la categoría opcional y los códigos nuevos', () => {
+    const document = SwaggerModule.createDocument(
+      app,
+      new DocumentBuilder().setTitle('Access control').setVersion('1.0').build(),
+    );
+    const create = document.paths['/api/v1/access-control/profiles']?.post;
+    const body = create?.requestBody as { content: Record<string, { schema: { $ref: string } }> };
+    const schemaName = body.content['application/json']?.schema.$ref.split('/').pop() ?? '';
+    const schema = document.components?.schemas?.[schemaName] as {
+      required?: string[];
+      properties: Record<string, { minLength?: number; maxLength?: number }>;
+    };
+
+    expect(schema.required).toEqual(['name']);
+    expect(schema.properties['purpose']).toMatchObject({ minLength: 20, maxLength: 500 });
+    expect(JSON.stringify(create?.responses['400'])).toContain('ACCESS_PERMISSION_ADMIN_ONLY');
+    expect(JSON.stringify(create?.responses['400'])).toContain('ACCESS_PROFILE_PURPOSE_REQUIRED');
+  });
+
+  it('OpenAPI v1.1: la vista del rol de empresa expone standardTemplateRole de solo lectura', () => {
+    const document = SwaggerModule.createDocument(
+      app,
+      new DocumentBuilder().setTitle('Access control').setVersion('1.1').build(),
+    );
+    const view = document.components?.schemas?.['AccessProfileResponseDto'] as {
+      properties: Record<string, { readOnly?: boolean; nullable?: boolean }>;
+    };
+    expect(view.properties['standardTemplateRole']).toMatchObject({
+      readOnly: true,
+      nullable: true,
+    });
+    const list = document.paths['/api/v1/access-control/profiles']?.get;
+    expect(JSON.stringify(list?.responses['200'])).toContain('AccessProfileResponseDto');
+    const body = document.components?.schemas?.['CreateAccessProfileDto'] as {
+      properties: Record<string, unknown>;
+    };
+    expect(body.properties['standardTemplateRole']).toBeUndefined();
+  });
+
   it('PATCH /api/v1/access-control/profiles/:id valida enum inválido', async () => {
     await request(app.getHttpServer())
       .patch('/api/v1/access-control/profiles/243f5a18-4adc-4ca5-8cce-f55b70a3412e')
@@ -366,5 +451,22 @@ describe('AccessControlController HTTP', () => {
         expect(body.data.effectivePermissions).toEqual([AccessPermissionKey.SETTINGS_READ]);
         expect(body.data.profileSources[0].profileName).toBe('Perfil NOC lectura');
       });
+  });
+
+  it('OpenAPI: el catálogo declara personalData, purpose y la disponibilidad ADMIN_ONLY (B8-7)', () => {
+    const document = SwaggerModule.createDocument(
+      app,
+      new DocumentBuilder().setTitle('Access control').setVersion('1.1').build(),
+    );
+    const entry = document.components?.schemas?.['AccessPermissionCatalogEntryResponseDto'] as {
+      properties: Record<string, { enum?: string[]; nullable?: boolean; type?: string }>;
+    };
+    expect(entry.properties['availability']?.enum).toEqual(
+      expect.arrayContaining(['ASSIGNABLE', 'RESERVED', 'ADMIN_ONLY']),
+    );
+    expect(entry.properties['personalData']?.type).toBe('boolean');
+    expect(entry.properties['purpose']).toMatchObject({ nullable: true });
+    const list = document.paths['/api/v1/access-control/permissions']?.get;
+    expect(JSON.stringify(list?.responses['200'])).toContain('AccessPermissionsCatalogResponseDto');
   });
 });

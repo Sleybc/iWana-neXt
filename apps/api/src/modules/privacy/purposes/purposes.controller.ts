@@ -8,6 +8,7 @@ import {
   ApiUnprocessableEntityResponse,
 } from '@nestjs/swagger';
 import {
+  PlatformRole,
   AccessPermissionKey,
   UpdatePurposeSettings,
   updatePurposeSettingsSchema,
@@ -27,11 +28,14 @@ import {
   updatePurposeSettingsRequestSchema,
 } from '../privacy-openapi.schemas';
 import { PurposesService } from './purposes.service';
+import { AudienceGuard } from '../../auth/guards/audience.guard';
+import { TenantAudience } from '../../auth/decorators/audience.decorator';
 
 @ApiTags('privacy')
 @ApiBearerAuth('access-token')
-@UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
+@UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard, PermissionsGuard)
 @Controller('privacy/purposes')
+@TenantAudience(PlatformRole.SYSTEM_ADMIN, PlatformRole.IWANA_SUPPORT)
 export class PurposesController {
   constructor(private readonly service: PurposesService) {}
 
@@ -42,6 +46,7 @@ export class PurposesController {
     return { data: await this.service.list() };
   }
 
+  @TenantAudience()
   @Put()
   @Roles(UserRole.ADMIN, UserRole.AUDITOR)
   @Permissions(AccessPermissionKey.PRIVACY_MANAGE)

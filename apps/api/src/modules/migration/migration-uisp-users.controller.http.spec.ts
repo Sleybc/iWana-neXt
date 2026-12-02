@@ -30,6 +30,7 @@ import {
 } from './migration-uisp-users.controller';
 import { MigrationUispUsersResolutionService } from './migration-uisp-users-resolution.service';
 import { MigrationUispUsersService } from './migration-uisp-users.service';
+import { AudienceGuard } from '../auth/guards/audience.guard';
 
 const keyPair = generateKeyPairSync('rsa', {
   modulusLength: 2048,
@@ -160,6 +161,7 @@ describe('Usuarios de UISP — seguridad HTTP', () => {
     for (const controller of [MigrationSourceConnectionController, MigrationUispUsersController]) {
       expect(Reflect.getMetadata(GUARDS_METADATA, controller)).toEqual([
         JwtAuthGuard,
+        AudienceGuard,
         RolesGuard,
         PermissionsGuard,
       ]);
@@ -316,6 +318,7 @@ describe('Usuarios de UISP — seguridad HTTP', () => {
       expect(resolution.resolve).toHaveBeenCalledWith({ tenantId, schemaName }, items, {
         id: adminId,
         role: UserRole.ADMIN,
+        type: 'tenant',
         ipAddress: expect.any(String),
       });
     });

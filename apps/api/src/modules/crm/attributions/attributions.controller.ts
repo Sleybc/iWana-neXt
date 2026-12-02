@@ -19,11 +19,14 @@ import { ZodBodyValidationPipe } from '../pipes/zod-body-validation.pipe';
 import { AttributionsService } from './attributions.service';
 import { CreateAttributionDto, CreateAttributionSchema } from './dto/create-attribution.dto';
 import { RevokeAttributionDto, RevokeAttributionSchema } from './dto/revoke-attribution.dto';
+import { AudienceGuard } from '../../auth/guards/audience.guard';
+import { TenantAudience } from '../../auth/decorators/audience.decorator';
 
 @ApiTags('crm')
 @ApiBearerAuth('access-token')
-@UseGuards(JwtAuthGuard, RolesGuard)
+@UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard)
 @Controller('crm/expedientes/:id/attribution')
+@TenantAudience(PlatformRole.SYSTEM_ADMIN)
 export class AttributionsController {
   constructor(private readonly attributionsService: AttributionsService) {}
 

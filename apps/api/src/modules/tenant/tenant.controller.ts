@@ -101,6 +101,8 @@ import {
 } from './dto/tenant-additional-products.dto';
 import { MediaAssetResponseDto } from '../media/dto/media-asset-response.dto';
 import { resolveRouteRateLimit } from '../../common/rate-limit-env';
+import { AudienceGuard } from '../auth/guards/audience.guard';
+import { PlatformAudience, TenantAudience } from '../auth/decorators/audience.decorator';
 
 const TENANT_PUBLIC_BRANDING_EXAMPLE = {
   displayName: 'ISP Demo',
@@ -161,9 +163,10 @@ const MEDIA_ASSET_RESPONSE_EXAMPLE = {
  */
 
 @Controller('tenants')
-@UseGuards(JwtAuthGuard, RolesGuard)
+@UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard)
 @ApiTags('tenants')
 @ApiBearerAuth('access-token')
+@TenantAudience()
 export class TenantController {
   constructor(
     private readonly tenantService: TenantService,
@@ -726,6 +729,7 @@ export class TenantController {
    * Crea un nuevo tenant e inicia el provisioning del schema PostgreSQL via BullMQ.
    * Solo SYSTEM_ADMIN.
    */
+  @PlatformAudience(PlatformRole.SYSTEM_ADMIN)
   @Post()
   @Roles(PlatformRole.SYSTEM_ADMIN)
   @HttpCode(HttpStatus.CREATED)
@@ -754,6 +758,7 @@ export class TenantController {
    * Lista todos los tenants con paginacion basica.
    * Solo SYSTEM_ADMIN e IWANA_SUPPORT.
    */
+  @PlatformAudience(PlatformRole.SYSTEM_ADMIN, PlatformRole.IWANA_SUPPORT)
   @Get()
   @Roles(PlatformRole.SYSTEM_ADMIN, PlatformRole.IWANA_SUPPORT)
   @ApiOperation({ summary: 'Listar tenants con paginación y filtros operativos' })
@@ -787,6 +792,7 @@ export class TenantController {
    * Resumen de estados de empresas (`TenantStatusSummary` v1.2).
    * Declarado antes de `:id` para que no lo capture ParseUUIDPipe.
    */
+  @PlatformAudience(PlatformRole.SYSTEM_ADMIN, PlatformRole.IWANA_SUPPORT)
   @Get('summary')
   @Roles(PlatformRole.SYSTEM_ADMIN, PlatformRole.IWANA_SUPPORT)
   @ApiOperation({ summary: 'Resumen de estados de empresas para la portada de plataforma' })
@@ -819,6 +825,7 @@ export class TenantController {
    * Ajuste de visibilidad de «Uso por empresa» (ADR-114 v1.3 §9) y `canView` del usuario
    * actual, para que la consola monte el área sin repetir la regla. Roles de plataforma.
    */
+  @PlatformAudience(PlatformRole.SYSTEM_ADMIN, PlatformRole.IWANA_SUPPORT)
   @Get('usage/visibility')
   @Roles(PlatformRole.SYSTEM_ADMIN, PlatformRole.IWANA_SUPPORT)
   @ApiOperation({ summary: 'Quién ve el uso por empresa y si el usuario actual lo ve' })
@@ -836,6 +843,7 @@ export class TenantController {
    * Concede o retira a otros roles de plataforma la vista del uso por empresa. Solo
    * `SYSTEM_ADMIN`; el cambio se audita con valor anterior y nuevo (ADR-114 v1.3 §9).
    */
+  @PlatformAudience(PlatformRole.SYSTEM_ADMIN)
   @Put('usage/visibility')
   @Roles(PlatformRole.SYSTEM_ADMIN)
   @ApiOperation({ summary: 'Cambiar qué roles de plataforma ven el uso por empresa' })
@@ -865,6 +873,7 @@ export class TenantController {
    * plataforma solo si el ajuste guardado lo autoriza, evaluado en cada petición (v1.3 §9).
    * Un JWT de empresa, incluido `ADMIN`, recibe 403. Declarado antes de `:id`.
    */
+  @PlatformAudience(PlatformRole.SYSTEM_ADMIN, PlatformRole.IWANA_SUPPORT)
   @Get('usage')
   @Roles(PlatformRole.SYSTEM_ADMIN, PlatformRole.IWANA_SUPPORT)
   @ApiOperation({ summary: 'Uso por empresa: suscriptores medidos frente al cupo' })
@@ -889,6 +898,7 @@ export class TenantController {
    * Obtiene un tenant por UUID.
    * Solo SYSTEM_ADMIN e IWANA_SUPPORT.
    */
+  @PlatformAudience(PlatformRole.SYSTEM_ADMIN, PlatformRole.IWANA_SUPPORT)
   @Get(':id')
   @Roles(PlatformRole.SYSTEM_ADMIN, PlatformRole.IWANA_SUPPORT)
   @ApiOperation({ summary: 'Obtener tenant por UUID' })
@@ -903,6 +913,7 @@ export class TenantController {
    * PATCH /api/v1/tenants/:id/branding
    * Actualiza branding híbrido del tenant desde consola de plataforma.
    */
+  @PlatformAudience(PlatformRole.SYSTEM_ADMIN)
   @Patch(':id/branding')
   @Roles(PlatformRole.SYSTEM_ADMIN)
   @ApiBody({
@@ -960,6 +971,7 @@ export class TenantController {
    * POST /api/v1/tenants/:id/branding/assets
    * Sube y asigna un asset de branding sobre un tenant objetivo desde plataforma.
    */
+  @PlatformAudience(PlatformRole.SYSTEM_ADMIN)
   @Post(':id/branding/assets')
   @Roles(PlatformRole.SYSTEM_ADMIN)
   @HttpCode(HttpStatus.CREATED)
@@ -1014,6 +1026,7 @@ export class TenantController {
    * GET /api/v1/tenants/:id/settings
    * Retorna la configuracion funcional normalizada del tenant.
    */
+  @PlatformAudience(PlatformRole.SYSTEM_ADMIN)
   @Get(':id/settings')
   @Roles(PlatformRole.SYSTEM_ADMIN)
   @ApiOperation({ summary: 'Obtener configuración funcional del tenant' })
@@ -1028,6 +1041,7 @@ export class TenantController {
    * PATCH /api/v1/tenants/:id/settings
    * Actualiza configuracion funcional del tenant con validacion explicita.
    */
+  @PlatformAudience(PlatformRole.SYSTEM_ADMIN)
   @Patch(':id/settings')
   @Roles(PlatformRole.SYSTEM_ADMIN)
   @ApiOperation({ summary: 'Actualizar configuración funcional del tenant' })
@@ -1046,6 +1060,7 @@ export class TenantController {
    * slug y schemaName son inmutables post-creacion.
    * Solo SYSTEM_ADMIN.
    */
+  @PlatformAudience(PlatformRole.SYSTEM_ADMIN)
   @Patch(':id')
   @Roles(PlatformRole.SYSTEM_ADMIN)
   @ApiOperation({ summary: 'Actualizar datos del tenant (slug y schema son inmutables)' })
@@ -1067,6 +1082,7 @@ export class TenantController {
    * PATCH /api/v1/tenants/:id/suspend
    * Suspende un tenant para bloquear acceso operativo inmediato.
    */
+  @PlatformAudience(PlatformRole.SYSTEM_ADMIN)
   @Patch(':id/suspend')
   @Roles(PlatformRole.SYSTEM_ADMIN)
   @ApiOperation({ summary: 'Suspender tenant — bloquea acceso operativo inmediato' })
@@ -1085,6 +1101,7 @@ export class TenantController {
    * PATCH /api/v1/tenants/:id/activate
    * Reactiva un tenant cuando la operación de plataforma lo autoriza.
    */
+  @PlatformAudience(PlatformRole.SYSTEM_ADMIN)
   @Patch(':id/activate')
   @Roles(PlatformRole.SYSTEM_ADMIN)
   @ApiOperation({ summary: 'Reactivar tenant suspendido, inactivo o marcado para eliminación' })
@@ -1104,6 +1121,7 @@ export class TenantController {
    * Reintenta el provisioning de un tenant en estado PROVISIONING o PROVISIONING_FAILED
    * (DT-4 v1.1 §8.2; la guarda vive en TenantProvisioningService).
    */
+  @PlatformAudience(PlatformRole.SYSTEM_ADMIN)
   @Patch(':id/retry-provisioning')
   @Roles(PlatformRole.SYSTEM_ADMIN)
   @ApiOperation({ summary: 'Reintentar provisioning de tenant fallido' })
@@ -1142,6 +1160,7 @@ export class TenantController {
    * Requiere `Idempotency-Key` para que reintentos operativos no generen
    * passwords distintos si el cliente repite la misma operacion.
    */
+  @PlatformAudience(PlatformRole.SYSTEM_ADMIN)
   @Post(':id/regenerate-admin-credentials')
   @Roles(PlatformRole.SYSTEM_ADMIN)
   // Devuelve la contraseña en claro y no debe apoyarse solo en el saneado del
@@ -1191,6 +1210,7 @@ export class TenantController {
    * Marca el tenant como inactivo y eliminado logicamente.
    * El schema PostgreSQL queda retenido para recuperación/auditoría.
    */
+  @PlatformAudience(PlatformRole.SYSTEM_ADMIN)
   @Delete(':id')
   @Roles(PlatformRole.SYSTEM_ADMIN)
   @HttpCode(HttpStatus.NO_CONTENT)

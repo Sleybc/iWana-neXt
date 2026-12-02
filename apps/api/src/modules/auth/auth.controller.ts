@@ -56,6 +56,9 @@ import { resolveAccessTokenTtlSeconds, resolveRefreshTokenTtlSeconds } from './t
 import { resolveRouteRateLimit } from '../../common/rate-limit-env';
 import { isConsoleSurface } from '../../common/console-surface';
 import { getIpRateLimitTracker } from '../../common/rate-limit-tracker';
+import { PlatformRole } from '@iwana/shared';
+import { AudienceGuard } from './guards/audience.guard';
+import { TenantAudience } from './decorators/audience.decorator';
 
 /** Nombre de la cookie del refresh token del portal (audiencia tenant). */
 const REFRESH_TOKEN_COOKIE = tenantRefreshCookieName();
@@ -78,9 +81,10 @@ const REFRESH_COOKIE_PATH = '/api/v1/auth';
  * HLD-MOD01-ARQUITECTURA-v1.0 Seccion 4 (contratos de API)
  */
 @Controller('auth')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, AudienceGuard)
 @ApiTags('auth')
 @ApiBearerAuth('access-token')
+@TenantAudience(PlatformRole.SYSTEM_ADMIN, PlatformRole.IWANA_SUPPORT)
 export class AuthController {
   /** Reason codes de sesion — nunca tokens, hashes completos, correos ni IPs. */
   private readonly logger = new Logger(AuthController.name);

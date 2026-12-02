@@ -1,4 +1,4 @@
-import type { UserRole } from '@iwana/shared';
+import { isAccessProfileEffectiveForUser, type UserRole } from '@iwana/shared';
 import type { PermissionsStatus } from '@/components/access-control/permissions-context';
 import type { AccessProfileView } from '@/lib/api-client';
 import { getPortalUserRoleLabel } from '@/lib/user-labels';
@@ -35,7 +35,7 @@ export function resolveImportOperationalResource(
   return { error: 'Disponible para despacho: use Sí o No' };
 }
 
-/** Spec 2026-11-28 §2.3: nombres separados por «;» → ids de roles activos y compatibles. */
+/** Spec 2026-11-28 §2.3: nombres separados por «;» → ids de roles de empresa activos. */
 export function resolveImportCompanyRoles(
   raw: string,
   baseRole: UserRole,
@@ -66,10 +66,12 @@ export function resolveImportCompanyRoles(
       warnings.push(`«${name}» no existe en esta empresa`);
     } else if (matches.length > 1) {
       warnings.push(`«${name}» coincide con más de un rol de empresa`);
-    } else if (matches[0]!.baseRoleConstraint !== baseRole) {
-      // El API (replaceUserProfiles) exige el mismo rol base y asigna todo o nada:
-      // un rol sin rol base también lo rechaza, así que aquí se avisa y no se envía.
-      warnings.push(`«${name}» no es para el rol ${getPortalUserRoleLabel(baseRole)}`);
+    } else if (
+      !isAccessProfileEffectiveForUser({ profile: matches[0]!, user: { role: baseRole } })
+    ) {
+      // El API asigna todo o nada: si el rol no cuenta para esta categoría (p. ej. externa),
+      // aquí se avisa y no se envía.
+      warnings.push(`«${name}» no se puede asignar a ${getPortalUserRoleLabel(baseRole)}`);
     } else if (!profileIds.includes(matches[0]!.id)) {
       profileIds.push(matches[0]!.id);
     }

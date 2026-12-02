@@ -7,6 +7,11 @@ export interface MigrationWriteContext extends MigrationReadContext {
   schemaName: string;
   actorId: string;
   /**
+   * Tipo del token del actor (RF-ACC-25, SR-4). Escribir la categoría ADMIN lo comprueba en la
+   * base dentro de la transacción; ausente = actor del tenant.
+   */
+  actorType?: 'tenant' | 'platform';
+  /**
    * Slug del tenant del contexto verificado (nunca del cuerpo). Solo lo usa la invitación: la
    * página del portal necesita la empresa para restablecer la contraseña.
    */
@@ -107,12 +112,14 @@ export abstract class MigrationUserProvisioningPort {
    * Asigna roles de empresa a un usuario ya confirmado, en nombre del actor (con las
    * validaciones y la auditoría de Control de Acceso). Corre en su propia transacción, así que
    * el llamador lo invoca solo tras el COMMIT. Nunca lanza: devuelve `false` si no se pudo y el
-   * alta sigue en pie. Un reintento no duplica (reemplaza el conjunto).
+   * alta sigue en pie. Los roles se suman a los que el usuario ya tiene, empezando por la
+   * plantilla estándar del alta (RF-ACC-26); un reintento no duplica ninguno.
    */
   abstract assignCompanyRoles(input: {
     userId: string;
     profileIds: string[];
     actorId: string;
+    actorType?: 'tenant' | 'platform';
     ipAddress?: string;
   }): Promise<boolean>;
 

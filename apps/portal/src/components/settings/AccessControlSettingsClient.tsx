@@ -7,6 +7,7 @@ import {
   useForm,
   type Control,
   type FieldErrors,
+  type UseFormClearErrors,
   type UseFormRegister,
 } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -26,7 +27,16 @@ import {
   Select,
   cn,
 } from '@iwana/ui';
-import { AccessPermissionAvailability, AccessPermissionKey, UserRole } from '@iwana/shared';
+import {
+  ACCESS_CONTROL_ERROR_CODES,
+  ACCESS_PROFILE_PURPOSE_MAX_LENGTH,
+  AccessPermissionAvailability,
+  AccessPermissionKey,
+  UserRole,
+  accessProfilePurposeSchema,
+  accessProfileRequiresPurpose,
+  isAdminOnlyPermissionKey,
+} from '@iwana/shared';
 import { useAuth } from '@/components/auth/AuthProvider';
 import { PageHeader } from '@/components/layout/PageHeader';
 import {
@@ -49,6 +59,7 @@ import {
   PortalSidePeek,
   PortalSkeletonBlock,
   interactiveFocusClassName,
+  portalTextareaClassName,
   portalDataTableBodyClassName,
   portalDataTableCellClassName,
   portalDataTableHeadRowClassName,
@@ -66,7 +77,14 @@ import { ACCESS_SETTINGS_COPY, getAccessModuleLabel } from './mod00-settings-lab
 const profileFormSchema = z.object({
   name: z.string().trim().min(2, 'Mínimo 2 caracteres.').max(120, 'Máximo 120 caracteres.'),
   description: z.string().trim().max(1000, 'Máximo 1000 caracteres.').optional(),
-  baseRoleConstraint: z.nativeEnum(UserRole),
+  // La categoría es informativa y opcional: '' = sin categoría.
+  baseRoleConstraint: z.union([z.nativeEnum(UserRole), z.literal('')]),
+  purpose: z
+    .string()
+    .max(
+      ACCESS_PROFILE_PURPOSE_MAX_LENGTH,
+      `Máximo ${ACCESS_PROFILE_PURPOSE_MAX_LENGTH} caracteres.`,
+    ),
   isActive: z.boolean(),
 });
 
@@ -84,21 +102,108 @@ type NextStepBannerState = {
   profileName: string;
 };
 
-const roleOptions = PORTAL_TENANT_ASSIGNABLE_ROLES.map((role) => ({
-  value: role,
-  label: getSystemBaseRoleLabel(role),
-}));
+const roleOptions = [
+  { value: '', label: ACCESS_SETTINGS_COPY.roleFieldEmptyOption },
+  ...PORTAL_TENANT_ASSIGNABLE_ROLES.map((role) => ({
+    value: role,
+    label: getSystemBaseRoleLabel(role),
+  })),
+];
+
+/** Mensaje de la finalidad: obligatoria con datos personales; si se escribe, 20 a 500 caracteres. */
+function getPurposeError(rawPurpose: string, required: boolean): string | null {
+  const purpose = rawPurpose.trim();
+  if (!purpose) {
+    return required ? ACCESS_SETTINGS_COPY.purposeRequiredError : null;
+  }
+
+  const parsed = accessProfilePurposeSchema.safeParse(purpose);
+  return parsed.success ? null : (parsed.error.issues[0]?.message ?? null);
+}
+
+/** Las claves de gobierno (`ADMIN_ONLY`) no se envían: el API las rechaza en cualquier rol de empresa. */
+function sendablePermissionKeys(permissionKeys: readonly AccessPermissionKey[]) {
+  return permissionKeys.filter((permissionKey) => !isAdminOnlyPermissionKey(permissionKey));
+}
+
+function ProfilePurposeField({
+  id,
+  control,
+  clearErrors,
+  errors,
+  required,
+}: {
+  id: string;
+  control: Control<ProfileFormValues>;
+  clearErrors: UseFormClearErrors<ProfileFormValues>;
+  errors: FieldErrors<ProfileFormValues>;
+  required: boolean;
+}) {
+  const errorId = `${id}-error`;
+  const helpId = `${id}-help`;
+  const error = errors.purpose?.message;
+
+  return (
+    <div className="space-y-1">
+      <label htmlFor={id} className="text-sm font-medium text-gray-800 dark:text-gray-100">
+        {ACCESS_SETTINGS_COPY.purposeFieldLabel}
+        {required ? (
+          <span className="ml-1 text-iwana-error-700 dark:text-red-300" aria-hidden={true}>
+            *
+          </span>
+        ) : null}
+      </label>
+      <Controller
+        name="purpose"
+        control={control}
+        render={({ field }) => (
+          <textarea
+            id={id}
+            rows={3}
+            maxLength={ACCESS_PROFILE_PURPOSE_MAX_LENGTH}
+            required={required}
+            aria-invalid={error ? true : undefined}
+            aria-describedby={error ? `${helpId} ${errorId}` : helpId}
+            className={portalTextareaClassName}
+            name={field.name}
+            value={field.value}
+            onChange={(event) => {
+              clearErrors('purpose');
+              field.onChange(event.target.value);
+            }}
+            onBlur={field.onBlur}
+            ref={field.ref}
+          />
+        )}
+      />
+      <p id={helpId} className="text-xs text-gray-500 dark:text-gray-400">
+        {required
+          ? ACCESS_SETTINGS_COPY.purposeFieldHelpRequired
+          : ACCESS_SETTINGS_COPY.purposeFieldHelpOptional}
+      </p>
+      {error ? (
+        <p id={errorId} role="alert" className="text-xs text-iwana-error-700 dark:text-red-300">
+          {error}
+        </p>
+      ) : null}
+    </div>
+  );
+}
 
 function ProfileIdentityFields({
   register,
   control,
+  clearErrors,
   errors,
   nameInputRef,
+  purposeRequired,
 }: {
   register: UseFormRegister<ProfileFormValues>;
   control: Control<ProfileFormValues>;
+  clearErrors: UseFormClearErrors<ProfileFormValues>;
   errors: FieldErrors<ProfileFormValues>;
   nameInputRef: MutableRefObject<HTMLInputElement | null>;
+  purposeRequired: boolean;
 }) {
   const nameRegister = register('name');
 
@@ -144,6 +249,14 @@ function ProfileIdentityFields({
         )}
       />
 
+      <ProfilePurposeField
+        id="profile-purpose"
+        control={control}
+        clearErrors={clearErrors}
+        errors={errors}
+        required={purposeRequired}
+      />
+
       <CheckboxCard label={ACCESS_SETTINGS_COPY.keepProfileActiveLabel} {...register('isActive')} />
     </div>
   );
@@ -159,6 +272,9 @@ function mapAccessControlError(
     }
     if (error.status === 403) {
       return ACCESS_SETTINGS_COPY.forbiddenProfilesError;
+    }
+    if (error.code === ACCESS_CONTROL_ERROR_CODES.PERMISSION_ADMIN_ONLY) {
+      return ACCESS_SETTINGS_COPY.adminOnlyPermissionError;
     }
   }
 
@@ -193,7 +309,8 @@ function createDefaultProfileFormValues(): ProfileFormValues {
   return {
     name: '',
     description: '',
-    baseRoleConstraint: UserRole.NOC,
+    baseRoleConstraint: '',
+    purpose: '',
     isActive: true,
   };
 }
@@ -215,7 +332,8 @@ function toProfileFormValues(profile: AccessProfileView): ProfileFormValues {
   return {
     name: profile.name,
     description: profile.description ?? '',
-    baseRoleConstraint: profile.baseRoleConstraint ?? UserRole.NOC,
+    baseRoleConstraint: profile.baseRoleConstraint ?? '',
+    purpose: profile.purpose ?? '',
     isActive: profile.isActive,
   };
 }
@@ -261,6 +379,10 @@ export function AccessControlSettingsClient() {
     handleSubmit,
     reset,
     watch,
+    getValues,
+    setValue,
+    setError: setFieldError,
+    clearErrors,
     formState: { errors },
   } = useForm<ProfileFormValues>({
     resolver: zodResolver(profileFormSchema),
@@ -270,7 +392,9 @@ export function AccessControlSettingsClient() {
   const watchedName = watch('name');
   const watchedDescription = watch('description');
   const watchedBaseRoleConstraint = watch('baseRoleConstraint');
+  const watchedPurpose = watch('purpose');
   const watchedIsActive = watch('isActive');
+  const isFormProfileActive = watchedIsActive !== false;
 
   useEffect(() => {
     creationDraftRef.current = creationDraft;
@@ -430,7 +554,9 @@ export function AccessControlSettingsClient() {
       id: 'draft-profile',
       name: watchedName?.trim() || fallbackName,
       description: watchedDescription?.trim() || null,
-      baseRoleConstraint: watchedBaseRoleConstraint ?? UserRole.NOC,
+      baseRoleConstraint: watchedBaseRoleConstraint || null,
+      purpose: watchedPurpose?.trim() || null,
+      standardTemplateRole: null,
       scopeSiteId: null,
       isSystem: false,
       isActive: watchedIsActive ?? true,
@@ -445,11 +571,46 @@ export function AccessControlSettingsClient() {
     watchedDescription,
     watchedIsActive,
     watchedName,
+    watchedPurpose,
   ]);
 
   const profileForPermissions = draftProfile ?? selectedProfile;
 
   const permissionEntries = catalog?.permissions ?? [];
+  const purposeRequiredFor = useCallback(
+    // Las claves `ADMIN_ONLY` no se envían, así que no cuentan para exigir finalidad.
+    (permissionKeys: readonly AccessPermissionKey[]) =>
+      accessProfileRequiresPurpose(
+        sendablePermissionKeys(permissionKeys),
+        catalog?.permissions ?? [],
+      ),
+    [catalog],
+  );
+  const editingProfile = editingProfileId
+    ? (profiles.find((profile) => profile.id === editingProfileId) ?? null)
+    : null;
+  // Con un perfil ya guardado, los accesos con datos personales piden la finalidad en el mismo panel.
+  const showPanelPurpose =
+    !creationDraft &&
+    !isDialogOpen &&
+    selectedProfile !== null &&
+    (purposeRequiredFor(draftPermissionKeys) || Boolean(errors.purpose));
+
+  useEffect(() => {
+    if (creationDraft || isDialogOpen) {
+      return;
+    }
+
+    setValue('purpose', selectedProfile?.purpose ?? '');
+    clearErrors('purpose');
+  }, [
+    clearErrors,
+    creationDraft,
+    isDialogOpen,
+    selectedProfile?.id,
+    selectedProfile?.purpose,
+    setValue,
+  ]);
 
   const getTemplatePermissionKeys = useCallback(
     (profile: AccessProfileView): AccessPermissionKey[] => {
@@ -467,6 +628,8 @@ export function AccessControlSettingsClient() {
     [catalog],
   );
 
+  // Solo `ASSIGNABLE`: las claves `ADMIN_ONLY` nunca se ofrecen en un rol de empresa (RF-ACC-24) y
+  // la categoría base, que es informativa, no filtra los accesos (RF-ACC-22).
   const assignablePermissionEntries = useMemo(
     () =>
       permissionEntries.filter(
@@ -477,39 +640,6 @@ export function AccessControlSettingsClient() {
     [permissionEntries],
   );
 
-  const canEnablePermission = useCallback(
-    (permissionKey: AccessPermissionKey): boolean => {
-      if (permissionKey !== AccessPermissionKey.ACCESS_PROFILES_MANAGE) {
-        return true;
-      }
-
-      return profileForPermissions?.baseRoleConstraint === UserRole.ADMIN;
-    },
-    [profileForPermissions?.baseRoleConstraint],
-  );
-
-  const selectablePermissionEntries = useMemo(() => {
-    if (!catalog || !profileForPermissions) {
-      return [] as AccessPermissionCatalogEntry[];
-    }
-
-    if (creationDraft || !profileForPermissions.isSystem) {
-      return assignablePermissionEntries;
-    }
-
-    if (!profileForPermissions.baseRoleConstraint) {
-      return [] as AccessPermissionCatalogEntry[];
-    }
-
-    const allowedKeys = new Set(
-      catalog.compatibilityMatrix[profileForPermissions.baseRoleConstraint] ?? [],
-    );
-
-    return assignablePermissionEntries.filter((permission) =>
-      allowedKeys.has(permission.permissionKey),
-    );
-  }, [assignablePermissionEntries, catalog, creationDraft, profileForPermissions]);
-
   const permissionModules = useMemo(() => {
     const groups: Array<{
       moduleKey: string;
@@ -517,7 +647,7 @@ export function AccessControlSettingsClient() {
     }> = [];
     const byModule = new Map<string, AccessPermissionCatalogEntry[]>();
 
-    for (const entry of selectablePermissionEntries) {
+    for (const entry of assignablePermissionEntries) {
       let bucket = byModule.get(entry.moduleKey);
 
       if (!bucket) {
@@ -550,7 +680,7 @@ export function AccessControlSettingsClient() {
       const orderB = sidebarOrder[b.moduleKey] ?? 99;
       return orderA - orderB;
     });
-  }, [selectablePermissionEntries]);
+  }, [assignablePermissionEntries]);
 
   const activePermissionModuleConfig = useMemo(
     () => permissionModules.find((module) => module.moduleKey === activePermissionModule) ?? null,
@@ -671,18 +801,6 @@ export function AccessControlSettingsClient() {
     setPermissionSearch('');
   }, [activePermissionModule, creationDraft, selectedProfileId]);
 
-  useEffect(() => {
-    if (canEnablePermission(AccessPermissionKey.ACCESS_PROFILES_MANAGE)) {
-      return;
-    }
-
-    setDraftPermissionKeys((current) =>
-      current.filter(
-        (permissionKey) => permissionKey !== AccessPermissionKey.ACCESS_PROFILES_MANAGE,
-      ),
-    );
-  }, [canEnablePermission]);
-
   const handleSaveAuthenticationPolicy = useCallback(async () => {
     if (!tenantSettings) {
       return;
@@ -738,7 +856,9 @@ export function AccessControlSettingsClient() {
     reset({
       name: `Basado en ${visibleProfileName}`,
       description: profile.description ?? '',
-      baseRoleConstraint: profile.baseRoleConstraint ?? UserRole.NOC,
+      baseRoleConstraint: profile.baseRoleConstraint ?? '',
+      // La finalidad la escribe el administrador: no se hereda de la plantilla.
+      purpose: '',
       isActive: true,
     });
     setDraftPermissionKeys(initialPermissionKeys);
@@ -788,23 +908,63 @@ export function AccessControlSettingsClient() {
     setIsDialogOpen(true);
   }
 
+  /** Un rol de empresa que ya no puede guardarse por la finalidad deja el error visible en su campo. */
+  function reportSaveError(saveError: unknown) {
+    if (
+      saveError instanceof ApiError &&
+      saveError.code === ACCESS_CONTROL_ERROR_CODES.PROFILE_PURPOSE_REQUIRED
+    ) {
+      setFieldError('purpose', {
+        type: 'server',
+        message: ACCESS_SETTINGS_COPY.purposeRequiredError,
+      });
+      return;
+    }
+
+    setError(mapAccessControlError(saveError, 'save'));
+  }
+
   async function onSubmit(values: ProfileFormValues) {
+    // La finalidad exige los accesos que el perfil tendrá: el borrador al crear y los guardados al editar.
+    const permissionKeysInPlay = editingProfile ? editingProfile.permissions : draftPermissionKeys;
+    const purposeRequired = purposeRequiredFor(permissionKeysInPlay) && values.isActive;
+    const purposeError = getPurposeError(values.purpose, purposeRequired);
+    if (purposeError) {
+      setFieldError('purpose', { type: 'validate', message: purposeError });
+      return;
+    }
+
     setIsSaving(true);
     setError(null);
     setFeedback(null);
 
     try {
+      const nextBaseRole = values.baseRoleConstraint || null;
+      const nextPurpose = values.purpose.trim() || null;
       const basePayload = {
         name: values.name.trim(),
         description: values.description?.trim() || null,
-        baseRoleConstraint: values.baseRoleConstraint,
       };
 
-      const payload: CreateAccessProfileDto | UpdateAccessProfileDto = editingProfileId
-        ? { ...basePayload, isActive: values.isActive }
-        : creationDraft
-          ? { ...basePayload, permissionKeys: draftPermissionKeys }
-          : basePayload;
+      // Al editar solo se envía lo que cambió: el API revalida la finalidad al tocar la
+      // categoría o la finalidad, y un perfil antiguo sin finalidad no debe fallar por renombrarlo.
+      const payload: CreateAccessProfileDto | UpdateAccessProfileDto = editingProfile
+        ? {
+            ...basePayload,
+            ...(nextBaseRole !== editingProfile.baseRoleConstraint
+              ? { baseRoleConstraint: nextBaseRole }
+              : {}),
+            ...(nextPurpose !== (editingProfile.purpose ?? null) ? { purpose: nextPurpose } : {}),
+            isActive: values.isActive,
+          }
+        : {
+            ...basePayload,
+            baseRoleConstraint: nextBaseRole,
+            ...(nextPurpose ? { purpose: nextPurpose } : {}),
+            ...(creationDraft
+              ? { permissionKeys: sendablePermissionKeys(draftPermissionKeys) }
+              : {}),
+          };
 
       const isCreating = !editingProfileId;
       const createdFromSuggested = Boolean(creationDraft?.sourceName);
@@ -827,7 +987,7 @@ export function AccessControlSettingsClient() {
       await loadAccessControl();
     } catch (submitError) {
       setNextStepBanner(null);
-      setError(mapAccessControlError(submitError, 'save'));
+      reportSaveError(submitError);
     } finally {
       setIsSaving(false);
     }
@@ -874,13 +1034,25 @@ export function AccessControlSettingsClient() {
       return;
     }
 
+    const permissionKeys = sendablePermissionKeys(draftPermissionKeys);
+    const purposeError = getPurposeError(getValues('purpose'), purposeRequiredFor(permissionKeys));
+    if (purposeError) {
+      setFieldError('purpose', { type: 'validate', message: purposeError });
+      return;
+    }
+
     setIsSaving(true);
     setError(null);
     setFeedback(null);
 
     try {
+      // El API valida los accesos contra la finalidad ya guardada: primero se guarda la nueva.
+      const nextPurpose = getValues('purpose').trim() || null;
+      if (nextPurpose !== (selectedProfile.purpose ?? null)) {
+        await accessControlApi.updateProfile(selectedProfile.id, { purpose: nextPurpose });
+      }
       const updated = await accessControlApi.replaceProfilePermissions(selectedProfile.id, {
-        permissionKeys: draftPermissionKeys,
+        permissionKeys,
       });
       setProfiles((current) =>
         current.map((profile) => (profile.id === updated.id ? updated : profile)),
@@ -890,7 +1062,7 @@ export function AccessControlSettingsClient() {
       setFeedback('Accesos del perfil actualizados correctamente.');
     } catch (saveError) {
       setNextStepBanner(null);
-      setError(mapAccessControlError(saveError, 'save'));
+      reportSaveError(saveError);
     } finally {
       setIsSaving(false);
     }
@@ -1047,8 +1219,10 @@ export function AccessControlSettingsClient() {
                   <ProfileIdentityFields
                     register={register}
                     control={control}
+                    clearErrors={clearErrors}
                     errors={errors}
                     nameInputRef={profileNameInputRef}
+                    purposeRequired={purposeRequiredFor(draftPermissionKeys) && isFormProfileActive}
                   />
                 </div>
               ) : null}
@@ -1326,6 +1500,15 @@ export function AccessControlSettingsClient() {
             {profileForPermissions ? (
               permissionModules.length > 0 ? (
                 <div className="space-y-4">
+                  {showPanelPurpose ? (
+                    <ProfilePurposeField
+                      id="profile-purpose-panel"
+                      control={control}
+                      clearErrors={clearErrors}
+                      errors={errors}
+                      required={purposeRequiredFor(draftPermissionKeys)}
+                    />
+                  ) : null}
                   <div className="flex flex-wrap items-center gap-3 border-b border-gray-100 bg-transparent py-2 dark:border-dark-border">
                     <div className="min-w-[180px] flex-1 max-w-[260px]">
                       <Select
@@ -1482,24 +1665,19 @@ export function AccessControlSettingsClient() {
 
                       {filteredActivePermissions.length > 0 ? (
                         <div className="grid gap-2">
-                          {filteredActivePermissions.map((permission) => {
-                            const isEnabled = canEnablePermission(permission.permissionKey);
-
-                            return (
-                              <CheckboxCard
-                                key={permission.id}
-                                label={permission.description}
-                                description={
-                                  isEnabled
-                                    ? undefined
-                                    : 'Solo el perfil Administrador general puede crear, editar o desactivar perfiles de acceso.'
-                                }
-                                checked={draftPermissionKeys.includes(permission.permissionKey)}
-                                onChange={() => togglePermission(permission.permissionKey)}
-                                disabled={!isEnabled}
-                              />
-                            );
-                          })}
+                          {filteredActivePermissions.map((permission) => (
+                            <CheckboxCard
+                              key={permission.id}
+                              label={permission.description}
+                              description={
+                                permission.personalData
+                                  ? ACCESS_SETTINGS_COPY.personalDataPermissionHint
+                                  : undefined
+                              }
+                              checked={draftPermissionKeys.includes(permission.permissionKey)}
+                              onChange={() => togglePermission(permission.permissionKey)}
+                            />
+                          ))}
                         </div>
                       ) : (
                         <PortalEmptyState
@@ -1699,8 +1877,12 @@ export function AccessControlSettingsClient() {
               <ProfileIdentityFields
                 register={register}
                 control={control}
+                clearErrors={clearErrors}
                 errors={errors}
                 nameInputRef={profileNameInputRef}
+                purposeRequired={
+                  purposeRequiredFor(editingProfile?.permissions ?? []) && isFormProfileActive
+                }
               />
 
               <div className="flex justify-end gap-3">

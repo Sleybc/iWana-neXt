@@ -30,6 +30,7 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import {
+  ACCESS_CONTROL_ERROR_CODES,
   PlatformRole,
   AccessPermissionKey,
   UserRole,
@@ -65,6 +66,8 @@ import {
   PickerSearchResponseDto,
   UsersPickerSearchQueryDto,
 } from '../../common/pagination';
+import { AudienceGuard } from '../auth/guards/audience.guard';
+import { TenantAudience } from '../auth/decorators/audience.decorator';
 
 /**
  * Controlador de gestion de usuarios por tenant.
@@ -82,8 +85,9 @@ import {
 @ApiTags('users')
 @ApiBearerAuth('access-token')
 @ApiExtraModels(UserListResponseDto, UsersListEnvelopeDto, UsersExportEnvelopeDto, ListMetaDto)
-@UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
+@UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard, PermissionsGuard)
 @Controller('users')
+@TenantAudience(PlatformRole.SYSTEM_ADMIN)
 export class UsersController {
   constructor(private readonly usersService: UsersService) {}
 
@@ -282,7 +286,10 @@ export class UsersController {
   @ApiResponse({ status: 201, description: 'Usuario creado exitosamente.' })
   @ApiResponse({ status: 400, description: 'Datos invalidos o Idempotency-Key faltante.' })
   @ApiResponse({ status: 401, description: 'Token invalido o expirado.' })
-  @ApiResponse({ status: 403, description: 'Sin permisos de administrador.' })
+  @ApiResponse({
+    status: 403,
+    description: `Sin permisos de administrador. \`${ACCESS_CONTROL_ERROR_CODES.USER_ROLE_ADMIN_WRITE_FORBIDDEN}\`: solo un ADMIN activo crea un usuario con la categoría ADMIN (ADR-120 RF-ACC-25).`,
+  })
   @ApiResponse({
     status: 409,
     description: 'Email duplicado o Idempotency-Key reutilizada con otro payload.',
@@ -306,10 +313,12 @@ export class UsersController {
       actor.sub,
       ipAddress || 'unknown',
       idempotencyKey.trim(),
+      { actorType: actor.type },
     );
     return { data: user };
   }
 
+  @TenantAudience(PlatformRole.SYSTEM_ADMIN, PlatformRole.IWANA_SUPPORT)
   @Get('me')
   @UseGuards(JwtAuthGuard)
   @ApiOperation({ summary: 'Obtener perfil propio' })
@@ -322,6 +331,7 @@ export class UsersController {
     return { data: await this.usersService.findMe(actor.sub) };
   }
 
+  @TenantAudience(PlatformRole.SYSTEM_ADMIN, PlatformRole.IWANA_SUPPORT)
   @Patch('me')
   @UseGuards(JwtAuthGuard)
   @SkipAudit()
@@ -384,7 +394,10 @@ export class UsersController {
   @ApiResponse({ status: 200, description: 'Usuario actualizado.', type: UserResponseDto })
   @ApiResponse({ status: 400, description: 'Datos invalidos o Idempotency-Key faltante.' })
   @ApiResponse({ status: 401, description: 'Token invalido o expirado.' })
-  @ApiResponse({ status: 403, description: 'Sin permisos para modificar este usuario.' })
+  @ApiResponse({
+    status: 403,
+    description: `Sin permisos para modificar este usuario. \`${ACCESS_CONTROL_ERROR_CODES.USER_ROLE_ADMIN_WRITE_FORBIDDEN}\`: nadie cambia su propia categoría y solo un ADMIN activo asigna la categoría ADMIN (ADR-120 RF-ACC-25). \`LAST_ADMIN_ACCESS_LOCKOUT\`: no se quita ni desactiva al último ADMIN activo.`,
+  })
   @ApiResponse({ status: 404, description: 'Usuario no encontrado.' })
   @ApiResponse({
     status: 409,
@@ -409,6 +422,7 @@ export class UsersController {
       actor.sub,
       actor.role,
       idempotencyKey.trim(),
+      actor.type,
     );
     return { data: result };
   }
@@ -457,6 +471,7 @@ export class UsersController {
       actor.sub,
       actor.role,
       idempotencyKey.trim(),
+      actor.type,
     );
 
     return { data: result };
@@ -467,6 +482,7 @@ export class UsersController {
    * Requiere contraseña actual para evitar cambios no autorizados sobre una sesión abierta.
    * La regla de ownership vive en el servicio (H-08) → 403 si el actor no es el dueño.
    */
+  @TenantAudience(PlatformRole.SYSTEM_ADMIN, PlatformRole.IWANA_SUPPORT)
   @Patch(':id/login-email')
   @Throttle({ global: { ttl: 60000, limit: resolveRouteRateLimit(10) } })
   @SkipAudit()
@@ -529,6 +545,7 @@ export class UsersController {
         ipAddress || 'unknown',
         dto?.password,
         idempotencyKey.trim(),
+        actor.type,
       ),
     };
   }

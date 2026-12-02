@@ -28,6 +28,7 @@ import { TenantService } from '../tenant/tenant.service';
 import { REDIS_CLIENT } from '../redis/redis.module';
 import { AccessControlService } from '../access-control/access-control.service';
 import { EffectivePermissionsService } from '../access-control/services/effective-permissions.service';
+import { accessControlServiceMock } from './tests/access-control-service.mock';
 
 jest.mock('bcryptjs', () => {
   const actual = jest.requireActual('bcryptjs') as Record<string, unknown>;
@@ -153,7 +154,7 @@ describe('UsersService.changeLoginEmail (Ola 2)', () => {
           provide: EffectivePermissionsService,
           useValue: { invalidateUserPermissions: jest.fn().mockResolvedValue(undefined) },
         },
-        { provide: AccessControlService, useValue: { replaceUserProfiles: jest.fn() } },
+        { provide: AccessControlService, useValue: accessControlServiceMock() },
         { provide: MailerService, useValue: mailerServiceMock },
         { provide: ConfigService, useValue: configServiceMock },
         { provide: REDIS_CLIENT, useValue: { get: jest.fn(), set: jest.fn() } },

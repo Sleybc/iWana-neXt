@@ -1,0 +1,4575 @@
+{
+  "admittedDifferences": [],
+  "planDifferences": [
+    "RF-ACC-26: un usuario nuevo recibe la plantilla de su categoría. Sin efecto en la foto: ya calcula cada categoría con su plantilla estándar.",
+    "RF-ACC-25: un ADMIN ya no cambia su propia categoría. Sin efecto en la foto: es una regla del servicio de usuarios, no de una ruta.",
+    "RF-ACC-24: las claves ADMIN_ONLY salen de los roles de empresa. Sin efecto en la foto: ninguna plantilla de categoría que no sea ADMIN las tenía y ADMIN las conserva por su acceso completo.",
+    "RF-ACC-22: las asignaciones entre categorías distintas pasan a contar. Sin efecto en la foto: modela plantillas, no asignaciones; el conteo previo dio 0 en local."
+  ],
+  "roles": [
+    "ADMIN",
+    "NOC",
+    "SUPPORT",
+    "SALES",
+    "TECHNICIAN",
+    "ACCOUNTANT",
+    "HR",
+    "CONTRACTOR",
+    "AUDITOR",
+    "SYSTEM_ADMIN",
+    "IWANA_SUPPORT"
+  ],
+  "subscriberListFields": {
+    "ADMIN": [
+      "address",
+      "altContactPhone",
+      "city",
+      "department",
+      "documentNumber",
+      "email",
+      "neighborhood",
+      "nit",
+      "nitVerificationDigit",
+      "phone",
+      "whatsapp"
+    ],
+    "NOC": [],
+    "SUPPORT": [
+      "address",
+      "altContactPhone",
+      "city",
+      "department",
+      "documentNumber",
+      "neighborhood",
+      "nit",
+      "nitVerificationDigit",
+      "phone",
+      "whatsapp"
+    ],
+    "SALES": [],
+    "TECHNICIAN": null,
+    "ACCOUNTANT": ["documentNumber", "nit", "nitVerificationDigit"],
+    "HR": null,
+    "CONTRACTOR": null,
+    "AUDITOR": null
+  },
+  "portalSearchGroups": {
+    "ADMIN": [
+      "contract",
+      "equipment",
+      "execution_order",
+      "invoice",
+      "opportunity",
+      "subscriber",
+      "ticket",
+      "user"
+    ],
+    "NOC": ["equipment", "execution_order", "opportunity", "subscriber", "ticket"],
+    "SUPPORT": [
+      "contract",
+      "equipment",
+      "execution_order",
+      "invoice",
+      "opportunity",
+      "subscriber",
+      "ticket"
+    ],
+    "SALES": ["contract", "invoice", "opportunity", "subscriber"],
+    "TECHNICIAN": ["equipment", "execution_order", "ticket"],
+    "ACCOUNTANT": ["invoice", "subscriber"],
+    "HR": [],
+    "CONTRACTOR": ["execution_order", "ticket"],
+    "AUDITOR": ["contract", "equipment", "invoice", "opportunity", "ticket"]
+  },
+  "routes": {
+    "DELETE /access-control/profiles/:id": {
+      "source": "AccessControlController.removeProfile",
+      "roles": ["ADMIN"],
+      "permissions": ["access.profiles.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "DELETE /billing/documents/:id": {
+      "source": "BillingDocumentsController.discard",
+      "roles": ["ACCOUNTANT", "ADMIN"],
+      "permissions": ["billing.invoices.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "ACCOUNTANT"]
+    },
+    "DELETE /commercial/bundles/:id": {
+      "source": "BundleController.deactivate",
+      "roles": ["ADMIN", "SYSTEM_ADMIN"],
+      "permissions": ["commercial.catalog.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SYSTEM_ADMIN"]
+    },
+    "DELETE /commercial/catalog/:id": {
+      "source": "CatalogController.remove",
+      "roles": ["ADMIN", "SYSTEM_ADMIN"],
+      "permissions": ["commercial.catalog.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SYSTEM_ADMIN"]
+    },
+    "DELETE /commercial/compatibility-rules/:id": {
+      "source": "CompatibilityController.deactivate",
+      "roles": ["ADMIN", "SYSTEM_ADMIN"],
+      "permissions": ["commercial.catalog.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SYSTEM_ADMIN"]
+    },
+    "DELETE /commercial/promotions/:id": {
+      "source": "PromotionController.deactivate",
+      "roles": ["ACCOUNTANT", "ADMIN", "SYSTEM_ADMIN"],
+      "permissions": ["commercial.catalog.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "ACCOUNTANT", "SYSTEM_ADMIN"]
+    },
+    "DELETE /commercial/tax-rule-applications/:id": {
+      "source": "CommercialTaxAliasController.deleteApplication",
+      "roles": ["ACCOUNTANT", "ADMIN", "SYSTEM_ADMIN"],
+      "permissions": null,
+      "guards": ["JwtAuthGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "ACCOUNTANT", "SYSTEM_ADMIN"]
+    },
+    "DELETE /crm/contracts/:id/stratum-evidence": {
+      "source": "ContractsController.removeStratumEvidence",
+      "roles": ["ADMIN", "SALES", "SUPPORT", "SYSTEM_ADMIN"],
+      "permissions": ["crm.expedientes.manage"],
+      "guards": ["ContractsBlockedTitularGuard", "JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SUPPORT", "SALES", "SYSTEM_ADMIN"]
+    },
+    "DELETE /crm/contracts/:id": {
+      "source": "ContractsController.remove",
+      "roles": ["ADMIN", "SALES", "SUPPORT", "SYSTEM_ADMIN"],
+      "permissions": ["crm.expedientes.manage"],
+      "guards": ["ContractsBlockedTitularGuard", "JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SUPPORT", "SALES", "SYSTEM_ADMIN"]
+    },
+    "DELETE /crm/expedientes/:id/attribution": {
+      "source": "AttributionsController.revoke",
+      "roles": ["ADMIN", "SYSTEM_ADMIN"],
+      "permissions": null,
+      "guards": ["JwtAuthGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SYSTEM_ADMIN"]
+    },
+    "DELETE /crm/expedientes/:id/document-supports/:documentKey/:versionId": {
+      "source": "ExpedientesController.deleteDocumentSupport",
+      "roles": ["ADMIN", "SALES", "SUPPORT", "SYSTEM_ADMIN"],
+      "permissions": ["crm.expedientes.manage"],
+      "guards": [
+        "ExpedientesBlockedTitularGuard",
+        "JwtAuthGuard",
+        "PermissionsGuard",
+        "RolesGuard"
+      ],
+      "allowed": ["ADMIN", "SUPPORT", "SALES", "SYSTEM_ADMIN"]
+    },
+    "DELETE /crm/subscriber-tags/:tagId": {
+      "source": "SubscriberTagCatalogController.remove",
+      "roles": ["ADMIN"],
+      "permissions": ["crm.subscribers.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "DELETE /crm/subscribers/:id": {
+      "source": "SubscribersController.remove",
+      "roles": ["ADMIN"],
+      "permissions": ["crm.subscribers.manage"],
+      "guards": [
+        "JwtAuthGuard",
+        "PermissionsGuard",
+        "RolesGuard",
+        "SubscribersBlockedTitularGuard"
+      ],
+      "allowed": ["ADMIN"]
+    },
+    "DELETE /crm/subscribers/:subscriberId/tags/:tagId": {
+      "source": "SubscriberTagAssignmentController.unassign",
+      "roles": ["ADMIN", "SALES", "SUPPORT"],
+      "permissions": ["crm.subscribers.manage"],
+      "guards": [
+        "JwtAuthGuard",
+        "PermissionsGuard",
+        "RolesGuard",
+        "SubscribersBlockedTitularGuard"
+      ],
+      "allowed": ["ADMIN", "SUPPORT", "SALES"]
+    },
+    "DELETE /inventory/items/:id": {
+      "source": "InventoryController.deleteItem",
+      "roles": ["ADMIN", "NOC", "SUPPORT"],
+      "permissions": ["inventory.stock.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    "DELETE /media/:id": {
+      "source": "MediaController.remove",
+      "roles": ["ADMIN"],
+      "permissions": null,
+      "guards": ["AbacGuard", "JwtAuthGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "DELETE /migration/batches/:id": {
+      "source": "MigrationBatchesController.remove",
+      "roles": ["ADMIN"],
+      "permissions": ["migration.import.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "DELETE /migration/mappings/:id": {
+      "source": "MigrationMappingsController.remove",
+      "roles": ["ADMIN"],
+      "permissions": ["migration.import.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "DELETE /migration/uisp-connection": {
+      "source": "MigrationSourceConnectionController.remove",
+      "roles": ["ADMIN"],
+      "permissions": ["migration.import.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "DELETE /organization/business-hours/exceptions/:exceptionId": {
+      "source": "OrganizationController.deleteException",
+      "roles": ["ADMIN"],
+      "permissions": ["organization.hours.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "DELETE /organization/sites/:siteId/business-hours": {
+      "source": "OrganizationController.clearSiteOverride",
+      "roles": ["ADMIN"],
+      "permissions": ["organization.hours.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "DELETE /organization/sites/:siteId": {
+      "source": "OrganizationController.remove",
+      "roles": ["ADMIN"],
+      "permissions": ["organization.sites.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "DELETE /parties/:id/contacts/:contactId": {
+      "source": "PartiesController.deleteContact",
+      "roles": ["ADMIN"],
+      "permissions": null,
+      "guards": ["JwtAuthGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "DELETE /parties/:id": {
+      "source": "PartiesController.softDelete",
+      "roles": ["ADMIN"],
+      "permissions": null,
+      "guards": ["JwtAuthGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "DELETE /purchasing/requests/:id/awards/:awardId": {
+      "source": "PurchasingController.revokeAward",
+      "roles": ["ADMIN", "NOC", "SUPPORT"],
+      "permissions": ["inventory.purchasing.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    "DELETE /tasks/execution-orders/:id/activities/:activityId": {
+      "source": "ExecutionOrdersController.deleteFieldWork",
+      "roles": ["ADMIN", "CONTRACTOR", "NOC", "SUPPORT", "TECHNICIAN"],
+      "permissions": ["operations.execution_orders.execute"],
+      "guards": [
+        "ExecutionOrderAccessGuard",
+        "JwtAuthGuard",
+        "PermissionsGuard",
+        "RolesGuard",
+        "TenantAwareThrottlerGuard"
+      ],
+      "allowed": ["ADMIN", "TECHNICIAN", "CONTRACTOR"]
+    },
+    "DELETE /taxation/definitions/:id": {
+      "source": "TaxationController.softDelete",
+      "roles": ["ADMIN", "SYSTEM_ADMIN"],
+      "permissions": null,
+      "guards": ["JwtAuthGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SYSTEM_ADMIN"]
+    },
+    "DELETE /taxation/tax-rule-applications/:id": {
+      "source": "TaxRulesController.deleteApplication",
+      "roles": ["ACCOUNTANT", "ADMIN", "SYSTEM_ADMIN"],
+      "permissions": null,
+      "guards": ["JwtAuthGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "ACCOUNTANT", "SYSTEM_ADMIN"]
+    },
+    "DELETE /tenants/me/additional-products/:productId": {
+      "source": "TenantController.removeAdditionalProduct",
+      "roles": ["ADMIN"],
+      "permissions": null,
+      "guards": ["AbacGuard", "JwtAuthGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "DELETE /tenants/me/coverage/nodes/:nodeId": {
+      "source": "TenantController.removeCoverageNode",
+      "roles": ["ADMIN"],
+      "permissions": null,
+      "guards": ["AbacGuard", "JwtAuthGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "DELETE /tenants/me/coverage/zones/:zoneId": {
+      "source": "TenantController.removeCoverageZone",
+      "roles": ["ADMIN"],
+      "permissions": null,
+      "guards": ["AbacGuard", "JwtAuthGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "DELETE /tenants/me/plans/:planId": {
+      "source": "TenantController.removePlan",
+      "roles": ["ADMIN"],
+      "permissions": null,
+      "guards": ["AbacGuard", "JwtAuthGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "DELETE /users/:id": {
+      "source": "UsersController.remove",
+      "roles": ["ADMIN", "SYSTEM_ADMIN"],
+      "permissions": ["users.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SYSTEM_ADMIN"]
+    },
+    "DELETE /wfm/events/:id": {
+      "source": "WfmController.deleteEvent",
+      "roles": ["ADMIN", "NOC", "SUPPORT"],
+      "permissions": null,
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    "DELETE /wfm/operational-eventualities/:id": {
+      "source": "WfmController.deleteOperationalEventuality",
+      "roles": ["ADMIN"],
+      "permissions": null,
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "GET /access-control/me/effective-permissions": {
+      "source": "AccessControlController.getMyEffectivePermissions",
+      "roles": [
+        "ACCOUNTANT",
+        "ADMIN",
+        "AUDITOR",
+        "CONTRACTOR",
+        "HR",
+        "NOC",
+        "SALES",
+        "SUPPORT",
+        "TECHNICIAN"
+      ],
+      "permissions": null,
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": [
+        "ADMIN",
+        "NOC",
+        "SUPPORT",
+        "SALES",
+        "TECHNICIAN",
+        "ACCOUNTANT",
+        "HR",
+        "CONTRACTOR",
+        "AUDITOR"
+      ]
+    },
+    "GET /access-control/permissions": {
+      "source": "AccessControlController.listPermissions",
+      "roles": ["ADMIN"],
+      "permissions": ["access.permissions.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "GET /access-control/profiles": {
+      "source": "AccessControlController.listProfiles",
+      "roles": ["ADMIN"],
+      "permissions": ["access.profiles.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "GET /access-control/users/:userId/effective-permissions": {
+      "source": "AccessControlController.getEffectivePermissions",
+      "roles": ["ADMIN"],
+      "permissions": ["access.profiles.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "GET /assurance/dashboard/series": {
+      "source": "AssuranceDashboardSeriesController.getSeries",
+      "roles": ["ADMIN", "NOC", "SUPPORT"],
+      "permissions": ["assurance.tickets.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    "GET /assurance/dashboard/summary": {
+      "source": "AssuranceController.getDashboardSummary",
+      "roles": ["ADMIN", "AUDITOR", "NOC", "SUPPORT"],
+      "permissions": ["assurance.tickets.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "AUDITOR"]
+    },
+    "GET /assurance/dashboard": {
+      "source": "AssuranceController.getDashboard",
+      "roles": ["ADMIN", "AUDITOR", "NOC", "SUPPORT"],
+      "permissions": ["assurance.tickets.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "AUDITOR"]
+    },
+    "GET /assurance/execution-orders/lookup": {
+      "source": "AssuranceController.lookupExecutionOrder",
+      "roles": ["ADMIN", "NOC", "SUPPORT"],
+      "permissions": ["assurance.tickets.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    "GET /assurance/sla-policies": {
+      "source": "AssuranceController.listSlaPolicies",
+      "roles": ["ADMIN", "AUDITOR", "NOC", "SUPPORT"],
+      "permissions": ["assurance.tickets.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "AUDITOR"]
+    },
+    "GET /assurance/tickets/:id/attachments/:attachmentId/link": {
+      "source": "AssuranceController.getAttachmentLink",
+      "roles": ["ADMIN", "AUDITOR", "CONTRACTOR", "NOC", "SUPPORT", "TECHNICIAN"],
+      "permissions": ["assurance.tickets.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "TECHNICIAN", "CONTRACTOR", "AUDITOR"]
+    },
+    "GET /assurance/tickets/:id/attachments": {
+      "source": "AssuranceController.listAttachments",
+      "roles": ["ADMIN", "AUDITOR", "CONTRACTOR", "NOC", "SUPPORT", "TECHNICIAN"],
+      "permissions": ["assurance.tickets.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "TECHNICIAN", "CONTRACTOR", "AUDITOR"]
+    },
+    "GET /assurance/tickets/:id/comments": {
+      "source": "AssuranceController.listComments",
+      "roles": ["ADMIN", "AUDITOR", "CONTRACTOR", "NOC", "SUPPORT", "TECHNICIAN"],
+      "permissions": ["assurance.tickets.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "TECHNICIAN", "CONTRACTOR", "AUDITOR"]
+    },
+    "GET /assurance/tickets/:id/timeline": {
+      "source": "AssuranceController.listTimeline",
+      "roles": ["ADMIN", "AUDITOR", "CONTRACTOR", "NOC", "SUPPORT", "TECHNICIAN"],
+      "permissions": ["assurance.tickets.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "TECHNICIAN", "CONTRACTOR", "AUDITOR"]
+    },
+    "GET /assurance/tickets/:id": {
+      "source": "AssuranceController.getTicket",
+      "roles": ["ADMIN", "AUDITOR", "CONTRACTOR", "NOC", "SUPPORT", "TECHNICIAN"],
+      "permissions": ["assurance.tickets.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "TECHNICIAN", "CONTRACTOR", "AUDITOR"]
+    },
+    "GET /assurance/tickets": {
+      "source": "AssuranceController.listTickets",
+      "roles": ["ADMIN", "AUDITOR", "CONTRACTOR", "NOC", "SUPPORT", "TECHNICIAN"],
+      "permissions": ["assurance.tickets.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "TECHNICIAN", "CONTRACTOR", "AUDITOR"]
+    },
+    "GET /audit-logs/export": {
+      "source": "AuditController.export",
+      "roles": ["ADMIN", "SYSTEM_ADMIN"],
+      "permissions": null,
+      "guards": ["JwtAuthGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SYSTEM_ADMIN"]
+    },
+    "GET /audit-logs": {
+      "source": "AuditController.findAll",
+      "roles": ["ADMIN", "AUDITOR", "SYSTEM_ADMIN"],
+      "permissions": null,
+      "guards": ["JwtAuthGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "AUDITOR", "SYSTEM_ADMIN"]
+    },
+    "GET /auth/me": {
+      "source": "AuthController.me",
+      "roles": null,
+      "permissions": null,
+      "guards": ["JwtAuthGuard"],
+      "allowed": [
+        "ADMIN",
+        "NOC",
+        "SUPPORT",
+        "SALES",
+        "TECHNICIAN",
+        "ACCOUNTANT",
+        "HR",
+        "CONTRACTOR",
+        "AUDITOR",
+        "SYSTEM_ADMIN",
+        "IWANA_SUPPORT"
+      ]
+    },
+    "GET /billing/contracts/:contractId/policy": {
+      "source": "BillingPolicyController.getContractPolicy",
+      "roles": ["ACCOUNTANT", "ADMIN", "AUDITOR", "SALES", "SUPPORT"],
+      "permissions": ["billing.invoices.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SUPPORT", "SALES", "ACCOUNTANT", "AUDITOR"]
+    },
+    "GET /billing/dashboard/summary": {
+      "source": "BillingDashboardController.summary",
+      "roles": ["ACCOUNTANT", "ADMIN", "SALES"],
+      "permissions": ["billing.invoices.read", "billing.payments.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SALES", "ACCOUNTANT"]
+    },
+    "GET /billing/documents/:id/pdf": {
+      "source": "BillingDocumentsController.pdf",
+      "roles": ["ACCOUNTANT", "ADMIN", "AUDITOR", "SALES", "SUPPORT"],
+      "permissions": ["billing.invoices.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SUPPORT", "SALES", "ACCOUNTANT", "AUDITOR"]
+    },
+    "GET /billing/documents/:id": {
+      "source": "BillingDocumentsController.findOne",
+      "roles": ["ACCOUNTANT", "ADMIN", "AUDITOR", "SALES", "SUPPORT"],
+      "permissions": ["billing.invoices.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SUPPORT", "SALES", "ACCOUNTANT", "AUDITOR"]
+    },
+    "GET /billing/documents/by-subscriber": {
+      "source": "BillingDocumentsController.listBySubscriber",
+      "roles": ["ACCOUNTANT", "ADMIN", "AUDITOR", "SALES", "SUPPORT"],
+      "permissions": ["billing.invoices.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SUPPORT", "SALES", "ACCOUNTANT", "AUDITOR"]
+    },
+    "GET /billing/documents": {
+      "source": "BillingDocumentsController.list",
+      "roles": ["ACCOUNTANT", "ADMIN", "AUDITOR", "SALES", "SUPPORT"],
+      "permissions": ["billing.invoices.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SUPPORT", "SALES", "ACCOUNTANT", "AUDITOR"]
+    },
+    "GET /billing/payments/:id/receipt/pdf": {
+      "source": "BillingPaymentsController.receiptPdf",
+      "roles": ["ACCOUNTANT", "ADMIN", "AUDITOR", "SALES", "SUPPORT"],
+      "permissions": ["billing.payments.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SUPPORT", "SALES", "ACCOUNTANT", "AUDITOR"]
+    },
+    "GET /billing/payments/:id": {
+      "source": "BillingPaymentsController.get",
+      "roles": ["ACCOUNTANT", "ADMIN", "AUDITOR", "SALES", "SUPPORT"],
+      "permissions": ["billing.payments.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SUPPORT", "SALES", "ACCOUNTANT", "AUDITOR"]
+    },
+    "GET /billing/payments": {
+      "source": "BillingPaymentsController.list",
+      "roles": ["ACCOUNTANT", "ADMIN", "AUDITOR", "SALES", "SUPPORT"],
+      "permissions": ["billing.payments.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SUPPORT", "SALES", "ACCOUNTANT", "AUDITOR"]
+    },
+    "GET /billing/policy": {
+      "source": "BillingPolicyController.getPolicy",
+      "roles": ["ACCOUNTANT", "ADMIN", "AUDITOR", "SALES", "SUPPORT"],
+      "permissions": ["billing.invoices.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SUPPORT", "SALES", "ACCOUNTANT", "AUDITOR"]
+    },
+    "GET /billing/subscribers/:subscriberId/email-log": {
+      "source": "BillingEmailsController.emailLog",
+      "roles": ["ACCOUNTANT", "ADMIN", "AUDITOR", "SALES", "SUPPORT"],
+      "permissions": ["billing.invoices.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SUPPORT", "SALES", "ACCOUNTANT", "AUDITOR"]
+    },
+    "GET /billing/subscribers/:subscriberId/statement/ledger/pdf": {
+      "source": "BillingStatementLedgerController.ledgerPdf",
+      "roles": ["ACCOUNTANT", "ADMIN", "AUDITOR", "SALES", "SUPPORT"],
+      "permissions": ["billing.invoices.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SUPPORT", "SALES", "ACCOUNTANT", "AUDITOR"]
+    },
+    "GET /billing/subscribers/:subscriberId/statement/ledger": {
+      "source": "BillingStatementLedgerController.ledger",
+      "roles": ["ACCOUNTANT", "ADMIN", "AUDITOR", "SALES", "SUPPORT"],
+      "permissions": ["billing.invoices.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SUPPORT", "SALES", "ACCOUNTANT", "AUDITOR"]
+    },
+    "GET /billing/subscribers/:subscriberId/statement": {
+      "source": "BillingPaymentsController.statement",
+      "roles": ["ACCOUNTANT", "ADMIN", "AUDITOR", "SALES", "SUPPORT"],
+      "permissions": ["billing.invoices.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SUPPORT", "SALES", "ACCOUNTANT", "AUDITOR"]
+    },
+    "GET /billing/subscribers/:subscriberId/withholding-options": {
+      "source": "BillingWithholdingsController.withholdingOptions",
+      "roles": ["ACCOUNTANT", "ADMIN", "AUDITOR", "SALES", "SUPPORT"],
+      "permissions": ["billing.payments.register"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "ACCOUNTANT"]
+    },
+    "GET /commercial/additional-products/search": {
+      "source": "CommercialPickerSearchController.searchProducts",
+      "roles": ["ACCOUNTANT", "ADMIN", "AUDITOR", "NOC", "SALES", "SUPPORT", "SYSTEM_ADMIN"],
+      "permissions": ["commercial.catalog.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "SALES", "ACCOUNTANT", "AUDITOR", "SYSTEM_ADMIN"]
+    },
+    "GET /commercial/additional-services/search": {
+      "source": "CommercialPickerSearchController.searchServices",
+      "roles": ["ACCOUNTANT", "ADMIN", "AUDITOR", "NOC", "SALES", "SUPPORT", "SYSTEM_ADMIN"],
+      "permissions": ["commercial.catalog.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "SALES", "ACCOUNTANT", "AUDITOR", "SYSTEM_ADMIN"]
+    },
+    "GET /commercial/bundles/:id/price": {
+      "source": "BundleController.calculatePrice",
+      "roles": ["ACCOUNTANT", "ADMIN", "AUDITOR", "SALES", "SYSTEM_ADMIN"],
+      "permissions": ["commercial.catalog.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SALES", "ACCOUNTANT", "AUDITOR", "SYSTEM_ADMIN"]
+    },
+    "GET /commercial/bundles/:id": {
+      "source": "BundleController.findOne",
+      "roles": ["ACCOUNTANT", "ADMIN", "AUDITOR", "SALES", "SUPPORT", "SYSTEM_ADMIN"],
+      "permissions": ["commercial.catalog.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SUPPORT", "SALES", "ACCOUNTANT", "AUDITOR", "SYSTEM_ADMIN"]
+    },
+    "GET /commercial/bundles": {
+      "source": "BundleController.findAll",
+      "roles": ["ACCOUNTANT", "ADMIN", "AUDITOR", "SALES", "SUPPORT", "SYSTEM_ADMIN"],
+      "permissions": ["commercial.catalog.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SUPPORT", "SALES", "ACCOUNTANT", "AUDITOR", "SYSTEM_ADMIN"]
+    },
+    "GET /commercial/catalog/:id/permanence-offer": {
+      "source": "CatalogController.getPermanenceOffer",
+      "roles": ["ACCOUNTANT", "ADMIN", "AUDITOR", "NOC", "SALES", "SUPPORT", "SYSTEM_ADMIN"],
+      "permissions": ["commercial.catalog.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "SALES", "ACCOUNTANT", "AUDITOR", "SYSTEM_ADMIN"]
+    },
+    "GET /commercial/catalog/:id/price": {
+      "source": "CatalogController.getCurrentPrice",
+      "roles": ["ACCOUNTANT", "ADMIN", "AUDITOR", "SALES", "SYSTEM_ADMIN"],
+      "permissions": ["commercial.catalog.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SALES", "ACCOUNTANT", "AUDITOR", "SYSTEM_ADMIN"]
+    },
+    "GET /commercial/catalog/:id/prices": {
+      "source": "CatalogController.getPriceHistory",
+      "roles": ["ACCOUNTANT", "ADMIN", "AUDITOR", "SALES", "SYSTEM_ADMIN"],
+      "permissions": ["commercial.catalog.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SALES", "ACCOUNTANT", "AUDITOR", "SYSTEM_ADMIN"]
+    },
+    "GET /commercial/catalog/:id": {
+      "source": "CatalogController.findOne",
+      "roles": ["ACCOUNTANT", "ADMIN", "AUDITOR", "NOC", "SALES", "SUPPORT", "SYSTEM_ADMIN"],
+      "permissions": ["commercial.catalog.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "SALES", "ACCOUNTANT", "AUDITOR", "SYSTEM_ADMIN"]
+    },
+    "GET /commercial/catalog": {
+      "source": "CatalogController.findAll",
+      "roles": ["ACCOUNTANT", "ADMIN", "AUDITOR", "NOC", "SALES", "SUPPORT", "SYSTEM_ADMIN"],
+      "permissions": ["commercial.catalog.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "SALES", "ACCOUNTANT", "AUDITOR", "SYSTEM_ADMIN"]
+    },
+    "GET /commercial/compatibility-rules": {
+      "source": "CompatibilityController.findAll",
+      "roles": ["ADMIN", "AUDITOR", "SALES", "SUPPORT", "SYSTEM_ADMIN"],
+      "permissions": ["commercial.catalog.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SUPPORT", "SALES", "AUDITOR", "SYSTEM_ADMIN"]
+    },
+    "GET /commercial/dashboard/summary": {
+      "source": "CommercialDashboardController.getSummary",
+      "roles": ["ACCOUNTANT", "ADMIN", "AUDITOR", "NOC", "SALES", "SUPPORT", "SYSTEM_ADMIN"],
+      "permissions": ["commercial.catalog.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "SALES", "ACCOUNTANT", "AUDITOR", "SYSTEM_ADMIN"]
+    },
+    "GET /commercial/plans/search": {
+      "source": "CommercialPickerSearchController.searchPlans",
+      "roles": ["ACCOUNTANT", "ADMIN", "AUDITOR", "NOC", "SALES", "SUPPORT", "SYSTEM_ADMIN"],
+      "permissions": ["commercial.catalog.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "SALES", "ACCOUNTANT", "AUDITOR", "SYSTEM_ADMIN"]
+    },
+    "GET /commercial/promotions/:id": {
+      "source": "PromotionController.findOne",
+      "roles": ["ACCOUNTANT", "ADMIN", "AUDITOR", "SALES", "SUPPORT", "SYSTEM_ADMIN"],
+      "permissions": ["commercial.catalog.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SUPPORT", "SALES", "ACCOUNTANT", "AUDITOR", "SYSTEM_ADMIN"]
+    },
+    "GET /commercial/promotions": {
+      "source": "PromotionController.findAll",
+      "roles": ["ACCOUNTANT", "ADMIN", "AUDITOR", "SALES", "SUPPORT", "SYSTEM_ADMIN"],
+      "permissions": ["commercial.catalog.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SUPPORT", "SALES", "ACCOUNTANT", "AUDITOR", "SYSTEM_ADMIN"]
+    },
+    "GET /commercial/tax-rule-applications": {
+      "source": "CommercialTaxAliasController.listApplications",
+      "roles": ["ACCOUNTANT", "ADMIN", "SYSTEM_ADMIN"],
+      "permissions": null,
+      "guards": ["JwtAuthGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "ACCOUNTANT", "SYSTEM_ADMIN"]
+    },
+    "GET /commercial/tax-rules": {
+      "source": "CommercialTaxAliasController.findAllRules",
+      "roles": ["ACCOUNTANT", "ADMIN", "SYSTEM_ADMIN"],
+      "permissions": null,
+      "guards": ["JwtAuthGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "ACCOUNTANT", "SYSTEM_ADMIN"]
+    },
+    "GET /configuration/settings-priority": {
+      "source": "ConfigurationController.getSettingsPriority",
+      "roles": ["ADMIN"],
+      "permissions": ["settings.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "GET /configuration/settings-sections": {
+      "source": "ConfigurationController.listSettingsSections",
+      "roles": [
+        "ACCOUNTANT",
+        "ADMIN",
+        "AUDITOR",
+        "CONTRACTOR",
+        "HR",
+        "NOC",
+        "SALES",
+        "SUPPORT",
+        "TECHNICIAN"
+      ],
+      "permissions": null,
+      "guards": ["JwtAuthGuard", "RolesGuard"],
+      "allowed": [
+        "ADMIN",
+        "NOC",
+        "SUPPORT",
+        "SALES",
+        "TECHNICIAN",
+        "ACCOUNTANT",
+        "HR",
+        "CONTRACTOR",
+        "AUDITOR"
+      ]
+    },
+    "GET /crm/billing-cycles/cutoff-agenda": {
+      "source": "BillingCyclesController.getCutoffAgenda",
+      "roles": ["ACCOUNTANT", "ADMIN", "AUDITOR", "NOC", "SALES", "SUPPORT", "SYSTEM_ADMIN"],
+      "permissions": ["crm.subscribers.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "SALES", "ACCOUNTANT", "AUDITOR", "SYSTEM_ADMIN"]
+    },
+    "GET /crm/billing-cycles": {
+      "source": "BillingCyclesController.getActiveBillingCycles",
+      "roles": ["ACCOUNTANT", "ADMIN", "AUDITOR", "NOC", "SALES", "SUPPORT", "SYSTEM_ADMIN"],
+      "permissions": ["crm.subscribers.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "SALES", "ACCOUNTANT", "AUDITOR", "SYSTEM_ADMIN"]
+    },
+    "GET /crm/contracts/:id/document-generations/:generationId/document": {
+      "source": "ContractSignatureController.view",
+      "roles": ["ADMIN", "SUPPORT", "SYSTEM_ADMIN", "TECHNICIAN"],
+      "permissions": ["operations.execution_orders.execute"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "TECHNICIAN", "SYSTEM_ADMIN"]
+    },
+    "GET /crm/contracts/:id/document-generations/latest": {
+      "source": "ContractDocumentsController.latest",
+      "roles": ["ADMIN", "SUPPORT", "SYSTEM_ADMIN", "TECHNICIAN"],
+      "permissions": ["operations.execution_orders.execute"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "TECHNICIAN", "SYSTEM_ADMIN"]
+    },
+    "GET /crm/contracts/:id/permanence": {
+      "source": "ContractPermanenceController.get",
+      "roles": ["ADMIN", "AUDITOR", "SALES", "SUPPORT", "SYSTEM_ADMIN"],
+      "permissions": ["crm.expedientes.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SUPPORT", "SALES", "AUDITOR", "SYSTEM_ADMIN"]
+    },
+    "GET /crm/contracts/:id/signed-document": {
+      "source": "SignedContractDocumentsController.download",
+      "roles": ["ACCOUNTANT", "ADMIN", "AUDITOR", "SALES", "SUPPORT"],
+      "permissions": ["crm.subscribers.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SUPPORT", "SALES", "ACCOUNTANT", "AUDITOR"]
+    },
+    "GET /crm/contracts/:id/stratum-evidence/signed-url": {
+      "source": "ContractsController.getStratumEvidenceSignedUrl",
+      "roles": ["ADMIN", "AUDITOR", "SALES", "SUPPORT", "SYSTEM_ADMIN"],
+      "permissions": ["crm.expedientes.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SUPPORT", "SALES", "AUDITOR", "SYSTEM_ADMIN"]
+    },
+    "GET /crm/contracts/:id": {
+      "source": "ContractsController.findOne",
+      "roles": ["ADMIN", "AUDITOR", "SALES", "SUPPORT", "SYSTEM_ADMIN"],
+      "permissions": ["crm.expedientes.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SUPPORT", "SALES", "AUDITOR", "SYSTEM_ADMIN"]
+    },
+    "GET /crm/contracts": {
+      "source": "ContractsController.findAll",
+      "roles": ["ADMIN", "AUDITOR", "SALES", "SUPPORT", "SYSTEM_ADMIN"],
+      "permissions": ["crm.expedientes.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SUPPORT", "SALES", "AUDITOR", "SYSTEM_ADMIN"]
+    },
+    "GET /crm/execution-orders/:executionOrderId/contract": {
+      "source": "ExecutionOrderContractController.get",
+      "roles": ["ADMIN", "SUPPORT", "SYSTEM_ADMIN", "TECHNICIAN"],
+      "permissions": ["operations.execution_orders.execute"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "TECHNICIAN", "SYSTEM_ADMIN"]
+    },
+    "GET /crm/expedientes/:id/attribution/history": {
+      "source": "AttributionsController.getHistory",
+      "roles": ["ADMIN", "PARTNER", "SALES", "SUPPORT", "SYSTEM_ADMIN"],
+      "permissions": null,
+      "guards": ["JwtAuthGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SUPPORT", "SALES", "SYSTEM_ADMIN"]
+    },
+    "GET /crm/expedientes/:id/attribution": {
+      "source": "AttributionsController.getCurrent",
+      "roles": ["ADMIN", "PARTNER", "SALES", "SUPPORT", "SYSTEM_ADMIN"],
+      "permissions": null,
+      "guards": ["JwtAuthGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SUPPORT", "SALES", "SYSTEM_ADMIN"]
+    },
+    "GET /crm/expedientes/:id/bootstrap": {
+      "source": "ExpedientesController.getBootstrap",
+      "roles": ["ADMIN", "AUDITOR", "SALES", "SUPPORT", "SYSTEM_ADMIN"],
+      "permissions": ["crm.expedientes.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SUPPORT", "SALES", "AUDITOR", "SYSTEM_ADMIN"]
+    },
+    "GET /crm/expedientes/:id/consents": {
+      "source": "ExpedientesController.listConsents",
+      "roles": ["ACCOUNTANT", "ADMIN", "AUDITOR", "SALES", "SUPPORT", "SYSTEM_ADMIN", "TECHNICIAN"],
+      "permissions": null,
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": [
+        "ADMIN",
+        "SUPPORT",
+        "SALES",
+        "TECHNICIAN",
+        "ACCOUNTANT",
+        "AUDITOR",
+        "SYSTEM_ADMIN"
+      ]
+    },
+    "GET /crm/expedientes/:id/contact-attempts": {
+      "source": "ExpedientesController.listContactAttempts",
+      "roles": ["ACCOUNTANT", "ADMIN", "AUDITOR", "SALES", "SUPPORT", "SYSTEM_ADMIN", "TECHNICIAN"],
+      "permissions": null,
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": [
+        "ADMIN",
+        "SUPPORT",
+        "SALES",
+        "TECHNICIAN",
+        "ACCOUNTANT",
+        "AUDITOR",
+        "SYSTEM_ADMIN"
+      ]
+    },
+    "GET /crm/expedientes/:id/coverage-checks": {
+      "source": "ExpedientesController.listCoverageChecks",
+      "roles": ["ACCOUNTANT", "ADMIN", "SALES", "SYSTEM_ADMIN", "TECHNICIAN"],
+      "permissions": null,
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SALES", "TECHNICIAN", "ACCOUNTANT", "SYSTEM_ADMIN"]
+    },
+    "GET /crm/expedientes/:id/document-supports/:documentKey/:versionId/file": {
+      "source": "ExpedientesController.getDocumentSupportFile",
+      "roles": ["ACCOUNTANT", "ADMIN", "AUDITOR", "SALES", "SUPPORT", "SYSTEM_ADMIN", "TECHNICIAN"],
+      "permissions": null,
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": [
+        "ADMIN",
+        "SUPPORT",
+        "SALES",
+        "TECHNICIAN",
+        "ACCOUNTANT",
+        "AUDITOR",
+        "SYSTEM_ADMIN"
+      ]
+    },
+    "GET /crm/expedientes/:id/document-supports": {
+      "source": "ExpedientesController.getDocumentSupports",
+      "roles": ["ACCOUNTANT", "ADMIN", "AUDITOR", "SALES", "SUPPORT", "SYSTEM_ADMIN", "TECHNICIAN"],
+      "permissions": null,
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": [
+        "ADMIN",
+        "SUPPORT",
+        "SALES",
+        "TECHNICIAN",
+        "ACCOUNTANT",
+        "AUDITOR",
+        "SYSTEM_ADMIN"
+      ]
+    },
+    "GET /crm/expedientes/:id/responsibility/history": {
+      "source": "ResponsibilitiesController.getResponsibilityHistory",
+      "roles": ["ADMIN", "PARTNER", "SALES", "SUPPORT", "SYSTEM_ADMIN", "TECHNICIAN"],
+      "permissions": null,
+      "guards": ["JwtAuthGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SUPPORT", "SALES", "TECHNICIAN", "SYSTEM_ADMIN"]
+    },
+    "GET /crm/expedientes/:id/responsibility": {
+      "source": "ResponsibilitiesController.getResponsibility",
+      "roles": ["ADMIN", "PARTNER", "SALES", "SUPPORT", "SYSTEM_ADMIN", "TECHNICIAN"],
+      "permissions": null,
+      "guards": ["JwtAuthGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SUPPORT", "SALES", "TECHNICIAN", "SYSTEM_ADMIN"]
+    },
+    "GET /crm/expedientes/:id/timeline": {
+      "source": "ExpedientesController.getTimeline",
+      "roles": ["ACCOUNTANT", "ADMIN", "AUDITOR", "SALES", "SUPPORT", "SYSTEM_ADMIN", "TECHNICIAN"],
+      "permissions": null,
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": [
+        "ADMIN",
+        "SUPPORT",
+        "SALES",
+        "TECHNICIAN",
+        "ACCOUNTANT",
+        "AUDITOR",
+        "SYSTEM_ADMIN"
+      ]
+    },
+    "GET /crm/expedientes/:id": {
+      "source": "ExpedientesController.findOne",
+      "roles": ["ADMIN", "AUDITOR", "SALES", "SUPPORT", "SYSTEM_ADMIN"],
+      "permissions": ["crm.expedientes.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SUPPORT", "SALES", "AUDITOR", "SYSTEM_ADMIN"]
+    },
+    "GET /crm/expedientes": {
+      "source": "ExpedientesController.findAll",
+      "roles": ["ADMIN", "AUDITOR", "NOC", "SALES", "SUPPORT", "SYSTEM_ADMIN"],
+      "permissions": ["crm.expedientes.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "SALES", "AUDITOR", "SYSTEM_ADMIN"]
+    },
+    "GET /crm/pipeline/summary": {
+      "source": "PipelineController.getSummary",
+      "roles": ["ADMIN", "AUDITOR", "SALES", "SUPPORT", "SYSTEM_ADMIN"],
+      "permissions": ["crm.expedientes.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SUPPORT", "SALES", "AUDITOR", "SYSTEM_ADMIN"]
+    },
+    "GET /crm/subscriber-tags": {
+      "source": "SubscriberTagCatalogController.list",
+      "roles": [
+        "ACCOUNTANT",
+        "ADMIN",
+        "AUDITOR",
+        "CONTRACTOR",
+        "HR",
+        "INVESTOR",
+        "NOC",
+        "PARTNER",
+        "SALES",
+        "SUBSCRIBER",
+        "SUPPORT",
+        "TECHNICIAN"
+      ],
+      "permissions": ["crm.subscribers.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "SALES", "TECHNICIAN", "ACCOUNTANT", "AUDITOR"]
+    },
+    "GET /crm/subscribers/:id/360": {
+      "source": "SubscribersController.get360View",
+      "roles": ["ACCOUNTANT", "ADMIN", "AUDITOR", "SALES", "SUPPORT", "TECHNICIAN"],
+      "permissions": ["crm.subscribers.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SUPPORT", "SALES", "TECHNICIAN", "ACCOUNTANT", "AUDITOR"]
+    },
+    "GET /crm/subscribers/:id/lifecycle-changes": {
+      "source": "SubscribersController.lifecycleChanges",
+      "roles": ["ACCOUNTANT", "ADMIN", "AUDITOR", "SALES", "SUPPORT"],
+      "permissions": ["crm.subscribers.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SUPPORT", "SALES", "ACCOUNTANT", "AUDITOR"]
+    },
+    "GET /crm/subscribers/:id": {
+      "source": "SubscribersController.findById",
+      "roles": ["ACCOUNTANT", "ADMIN", "AUDITOR", "SALES", "SUPPORT", "TECHNICIAN"],
+      "permissions": ["crm.subscribers.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SUPPORT", "SALES", "TECHNICIAN", "ACCOUNTANT", "AUDITOR"]
+    },
+    "GET /crm/subscribers/:subscriberId/contracts": {
+      "source": "ContractsController.findAllBySubscriber",
+      "roles": ["ADMIN", "AUDITOR", "SALES", "SUPPORT", "SYSTEM_ADMIN"],
+      "permissions": ["crm.expedientes.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SUPPORT", "SALES", "AUDITOR", "SYSTEM_ADMIN"]
+    },
+    "GET /crm/subscribers/:subscriberId/documents/:documentId/download": {
+      "source": "SubscriberDocumentsController.download",
+      "roles": ["ACCOUNTANT", "ADMIN", "AUDITOR", "SALES", "SUPPORT"],
+      "permissions": ["crm.subscribers.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SUPPORT", "SALES", "ACCOUNTANT", "AUDITOR"]
+    },
+    "GET /crm/subscribers/:subscriberId/documents": {
+      "source": "SubscriberDocumentsController.list",
+      "roles": ["ACCOUNTANT", "ADMIN", "AUDITOR", "SALES", "SUPPORT"],
+      "permissions": ["crm.subscribers.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SUPPORT", "SALES", "ACCOUNTANT", "AUDITOR"]
+    },
+    "GET /crm/subscribers/:subscriberId/notes": {
+      "source": "SubscriberNotesController.list",
+      "roles": [
+        "ACCOUNTANT",
+        "ADMIN",
+        "AUDITOR",
+        "CONTRACTOR",
+        "HR",
+        "INVESTOR",
+        "NOC",
+        "PARTNER",
+        "SALES",
+        "SUBSCRIBER",
+        "SUPPORT",
+        "TECHNICIAN"
+      ],
+      "permissions": ["crm.subscribers.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "SALES", "TECHNICIAN", "ACCOUNTANT", "AUDITOR"]
+    },
+    "GET /crm/subscribers/:subscriberId/signed-contracts": {
+      "source": "SignedContractDocumentsController.list",
+      "roles": ["ACCOUNTANT", "ADMIN", "AUDITOR", "SALES", "SUPPORT"],
+      "permissions": ["crm.subscribers.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SUPPORT", "SALES", "ACCOUNTANT", "AUDITOR"]
+    },
+    "GET /crm/subscribers/:subscriberId/tax-profile": {
+      "source": "SubscriberTaxController.getProfile",
+      "roles": ["ACCOUNTANT", "ADMIN", "SYSTEM_ADMIN"],
+      "permissions": ["crm.subscribers.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "ACCOUNTANT", "SYSTEM_ADMIN"]
+    },
+    "GET /crm/subscribers/dashboard/summary": {
+      "source": "SubscribersDashboardController.getSummary",
+      "roles": ["ACCOUNTANT", "ADMIN", "SALES"],
+      "permissions": ["crm.subscribers.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SALES", "ACCOUNTANT"]
+    },
+    "GET /crm/subscribers/queue-counts": {
+      "source": "SubscribersController.getQueueCounts",
+      "roles": ["ACCOUNTANT", "ADMIN", "NOC", "SALES", "SUPPORT"],
+      "permissions": ["crm.subscribers.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "SALES", "ACCOUNTANT"]
+    },
+    "GET /crm/subscribers/search": {
+      "source": "SubscribersController.retiredGetSearch",
+      "roles": ["ACCOUNTANT", "ADMIN", "NOC", "SALES", "SUPPORT"],
+      "permissions": ["crm.subscribers.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "SALES", "ACCOUNTANT"]
+    },
+    "GET /crm/subscribers": {
+      "source": "SubscribersController.findAll",
+      "roles": ["ACCOUNTANT", "ADMIN", "NOC", "SALES", "SUPPORT"],
+      "permissions": ["crm.subscribers.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "SALES", "ACCOUNTANT"]
+    },
+    "GET /inventory/assets/:id": {
+      "source": "InventoryController.getAsset",
+      "roles": ["ADMIN", "AUDITOR", "NOC", "SUPPORT", "TECHNICIAN"],
+      "permissions": ["inventory.stock.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "TECHNICIAN", "AUDITOR"]
+    },
+    "GET /inventory/assets/search": {
+      "source": "InventoryController.searchAssets",
+      "roles": ["ADMIN", "AUDITOR", "NOC", "SUPPORT", "TECHNICIAN"],
+      "permissions": ["inventory.stock.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "TECHNICIAN", "AUDITOR"]
+    },
+    "GET /inventory/assets/useful-life-alerts": {
+      "source": "InventoryController.listUsefulLifeAlerts",
+      "roles": ["ADMIN", "AUDITOR", "NOC", "SUPPORT", "TECHNICIAN"],
+      "permissions": ["inventory.stock.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "TECHNICIAN", "AUDITOR"]
+    },
+    "GET /inventory/assets": {
+      "source": "InventoryController.listAssets",
+      "roles": ["ADMIN", "AUDITOR", "NOC", "SUPPORT", "TECHNICIAN"],
+      "permissions": ["inventory.stock.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "TECHNICIAN", "AUDITOR"]
+    },
+    "GET /inventory/balances": {
+      "source": "InventoryController.listBalances",
+      "roles": ["ADMIN", "AUDITOR", "NOC", "SUPPORT", "TECHNICIAN"],
+      "permissions": ["inventory.stock.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "TECHNICIAN", "AUDITOR"]
+    },
+    "GET /inventory/categories/:id": {
+      "source": "InventoryController.getCategory",
+      "roles": ["ADMIN", "AUDITOR", "NOC", "SUPPORT", "TECHNICIAN"],
+      "permissions": ["inventory.stock.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "TECHNICIAN", "AUDITOR"]
+    },
+    "GET /inventory/categories/suggest-prefix": {
+      "source": "InventoryController.suggestCategoryPrefix",
+      "roles": ["ADMIN", "AUDITOR", "NOC", "SUPPORT", "TECHNICIAN"],
+      "permissions": ["inventory.stock.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "TECHNICIAN", "AUDITOR"]
+    },
+    "GET /inventory/categories": {
+      "source": "InventoryController.listCategories",
+      "roles": ["ADMIN", "AUDITOR", "NOC", "SUPPORT", "TECHNICIAN"],
+      "permissions": ["inventory.stock.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "TECHNICIAN", "AUDITOR"]
+    },
+    "GET /inventory/counts/:id": {
+      "source": "InventoryController.getCount",
+      "roles": ["ADMIN", "AUDITOR", "NOC", "SUPPORT", "TECHNICIAN"],
+      "permissions": ["inventory.stock.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "TECHNICIAN", "AUDITOR"]
+    },
+    "GET /inventory/counts": {
+      "source": "InventoryController.listCounts",
+      "roles": ["ADMIN", "AUDITOR", "NOC", "SUPPORT", "TECHNICIAN"],
+      "permissions": ["inventory.stock.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "TECHNICIAN", "AUDITOR"]
+    },
+    "GET /inventory/custody": {
+      "source": "InventoryController.getCustody",
+      "roles": ["ADMIN", "AUDITOR", "NOC", "SUPPORT", "TECHNICIAN"],
+      "permissions": ["inventory.stock.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "TECHNICIAN", "AUDITOR"]
+    },
+    "GET /inventory/dashboard": {
+      "source": "InventoryController.getDashboard",
+      "roles": ["ADMIN", "AUDITOR", "NOC", "SUPPORT", "TECHNICIAN"],
+      "permissions": ["inventory.stock.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "TECHNICIAN", "AUDITOR"]
+    },
+    "GET /inventory/issues/:id": {
+      "source": "InventoryController.getIssue",
+      "roles": ["ADMIN", "AUDITOR", "NOC", "SUPPORT", "TECHNICIAN"],
+      "permissions": ["inventory.stock.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "TECHNICIAN", "AUDITOR"]
+    },
+    "GET /inventory/issues/pickable-items": {
+      "source": "InventoryController.listPickableIssueItems",
+      "roles": ["ADMIN", "AUDITOR", "NOC", "SUPPORT", "TECHNICIAN"],
+      "permissions": ["inventory.stock.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "TECHNICIAN", "AUDITOR"]
+    },
+    "GET /inventory/issues": {
+      "source": "InventoryController.listIssues",
+      "roles": ["ADMIN", "AUDITOR", "NOC", "SUPPORT", "TECHNICIAN"],
+      "permissions": ["inventory.stock.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "TECHNICIAN", "AUDITOR"]
+    },
+    "GET /inventory/items/:id": {
+      "source": "InventoryController.getItem",
+      "roles": ["ADMIN", "AUDITOR", "NOC", "SUPPORT", "TECHNICIAN"],
+      "permissions": ["inventory.stock.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "TECHNICIAN", "AUDITOR"]
+    },
+    "GET /inventory/items/catalog/options": {
+      "source": "InventoryController.listCatalogOptions",
+      "roles": ["ADMIN", "AUDITOR", "NOC", "SUPPORT", "TECHNICIAN"],
+      "permissions": ["inventory.stock.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "TECHNICIAN", "AUDITOR"]
+    },
+    "GET /inventory/items/search": {
+      "source": "InventoryController.searchItems",
+      "roles": ["ADMIN", "AUDITOR", "NOC", "SUPPORT", "TECHNICIAN"],
+      "permissions": ["inventory.stock.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "TECHNICIAN", "AUDITOR"]
+    },
+    "GET /inventory/items": {
+      "source": "InventoryController.listItems",
+      "roles": ["ADMIN", "AUDITOR", "NOC", "SUPPORT", "TECHNICIAN"],
+      "permissions": ["inventory.stock.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "TECHNICIAN", "AUDITOR"]
+    },
+    "GET /inventory/loans": {
+      "source": "InventoryController.listLoans",
+      "roles": ["ADMIN", "AUDITOR", "NOC", "SUPPORT", "TECHNICIAN"],
+      "permissions": ["inventory.stock.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "TECHNICIAN", "AUDITOR"]
+    },
+    "GET /inventory/locations/search": {
+      "source": "InventoryController.searchLocations",
+      "roles": ["ADMIN", "AUDITOR", "NOC", "SUPPORT", "TECHNICIAN"],
+      "permissions": ["inventory.stock.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "TECHNICIAN", "AUDITOR"]
+    },
+    "GET /inventory/locations": {
+      "source": "InventoryController.listLocations",
+      "roles": ["ADMIN", "AUDITOR", "NOC", "SUPPORT", "TECHNICIAN"],
+      "permissions": ["inventory.stock.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "TECHNICIAN", "AUDITOR"]
+    },
+    "GET /inventory/movements/:id": {
+      "source": "InventoryController.getMovement",
+      "roles": ["ADMIN", "AUDITOR", "NOC", "SUPPORT", "TECHNICIAN"],
+      "permissions": ["inventory.stock.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "TECHNICIAN", "AUDITOR"]
+    },
+    "GET /inventory/movements": {
+      "source": "InventoryController.listMovements",
+      "roles": ["ADMIN", "AUDITOR", "NOC", "SUPPORT", "TECHNICIAN"],
+      "permissions": ["inventory.stock.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "TECHNICIAN", "AUDITOR"]
+    },
+    "GET /inventory/replenishment/suggestions": {
+      "source": "InventoryController.listReplenishmentSuggestions",
+      "roles": ["ADMIN", "AUDITOR", "NOC", "SUPPORT", "TECHNICIAN"],
+      "permissions": ["inventory.stock.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "TECHNICIAN", "AUDITOR"]
+    },
+    "GET /inventory/subscribers/:subscriberRefId/equipment": {
+      "source": "InventoryController.getSubscriberEquipment",
+      "roles": ["ADMIN", "AUDITOR", "NOC", "SUPPORT", "TECHNICIAN"],
+      "permissions": ["inventory.stock.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "TECHNICIAN", "AUDITOR"]
+    },
+    "GET /inventory/write-offs/:id": {
+      "source": "InventoryController.getWriteOff",
+      "roles": ["ADMIN", "AUDITOR", "NOC", "SUPPORT", "TECHNICIAN"],
+      "permissions": ["inventory.stock.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "TECHNICIAN", "AUDITOR"]
+    },
+    "GET /inventory/write-offs": {
+      "source": "InventoryController.listWriteOffs",
+      "roles": ["ADMIN", "AUDITOR", "NOC", "SUPPORT", "TECHNICIAN"],
+      "permissions": ["inventory.stock.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "TECHNICIAN", "AUDITOR"]
+    },
+    "GET /media/:id/signed-url": {
+      "source": "MediaController.getSignedUrl",
+      "roles": ["ACCOUNTANT", "ADMIN", "NOC", "SUPPORT"],
+      "permissions": null,
+      "guards": ["AbacGuard", "JwtAuthGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "ACCOUNTANT"]
+    },
+    "GET /migration/batches/:id/pending-mappings": {
+      "source": "MigrationBatchesController.pending",
+      "roles": ["ADMIN"],
+      "permissions": ["migration.import.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "GET /migration/batches/:id": {
+      "source": "MigrationBatchesController.get",
+      "roles": ["ADMIN"],
+      "permissions": ["migration.import.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "GET /migration/batches": {
+      "source": "MigrationBatchesController.list",
+      "roles": ["ADMIN"],
+      "permissions": ["migration.import.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "GET /migration/mappings": {
+      "source": "MigrationMappingsController.list",
+      "roles": ["ADMIN"],
+      "permissions": ["migration.import.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "GET /migration/uisp-connection": {
+      "source": "MigrationSourceConnectionController.get",
+      "roles": ["ADMIN"],
+      "permissions": ["migration.import.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "GET /migration/uisp-users": {
+      "source": "MigrationUispUsersController.list",
+      "roles": ["ADMIN"],
+      "permissions": ["migration.import.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "GET /network/catalog-meta": {
+      "source": "NetworkCatalogController.getCatalogMeta",
+      "roles": ["ADMIN", "NOC"],
+      "permissions": ["network.catalog.read"],
+      "guards": ["JwtAuthGuard", "NetworkTenantGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC"]
+    },
+    "GET /network/ipv4-networks": {
+      "source": "NetworkCatalogController.listIpv4Networks",
+      "roles": ["ADMIN", "NOC"],
+      "permissions": ["network.catalog.read"],
+      "guards": ["JwtAuthGuard", "NetworkTenantGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC"]
+    },
+    "GET /network/plan-profiles": {
+      "source": "NetworkCatalogController.listPlanProfiles",
+      "roles": ["ADMIN", "NOC"],
+      "permissions": ["network.catalog.read"],
+      "guards": ["JwtAuthGuard", "NetworkTenantGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC"]
+    },
+    "GET /network/provisioning/inbox": {
+      "source": "NetworkProvisioningController.listInbox",
+      "roles": ["ADMIN", "NOC"],
+      "permissions": ["network.provisioning.read"],
+      "guards": ["JwtAuthGuard", "NetworkTenantGuard", "RolesGuard", "TenantAwareThrottlerGuard"],
+      "allowed": ["ADMIN", "NOC"]
+    },
+    "GET /network/provisioning/meta": {
+      "source": "NetworkProvisioningController.getProvisioningMeta",
+      "roles": ["ADMIN", "NOC"],
+      "permissions": ["network.provisioning.read"],
+      "guards": ["JwtAuthGuard", "NetworkTenantGuard", "RolesGuard", "TenantAwareThrottlerGuard"],
+      "allowed": ["ADMIN", "NOC"]
+    },
+    "GET /network/provisioning/orders/:executionOrderId/context": {
+      "source": "NetworkProvisioningController.getOrderContext",
+      "roles": null,
+      "permissions": null,
+      "guards": ["JwtAuthGuard", "NetworkTenantGuard", "RolesGuard", "TenantAwareThrottlerGuard"],
+      "allowed": [
+        "ADMIN",
+        "NOC",
+        "SUPPORT",
+        "SALES",
+        "TECHNICIAN",
+        "ACCOUNTANT",
+        "HR",
+        "CONTRACTOR",
+        "AUDITOR",
+        "SYSTEM_ADMIN",
+        "IWANA_SUPPORT"
+      ]
+    },
+    "GET /network/provisioning/subscribers/:subscriberId": {
+      "source": "NetworkProvisioningController.listSubscriberProvisionings",
+      "roles": ["ADMIN", "NOC"],
+      "permissions": ["network.provisioning.read"],
+      "guards": ["JwtAuthGuard", "NetworkTenantGuard", "RolesGuard", "TenantAwareThrottlerGuard"],
+      "allowed": ["ADMIN", "NOC"]
+    },
+    "GET /network/router-site-options": {
+      "source": "NetworkCatalogController.listRouterSiteOptions",
+      "roles": ["ADMIN", "NOC"],
+      "permissions": ["network.catalog.manage"],
+      "guards": ["JwtAuthGuard", "NetworkTenantGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC"]
+    },
+    "GET /network/routers/:id/interfaces/:interfaceId/ipv4-addresses": {
+      "source": "NetworkCatalogController.listInterfaceIpv4Addresses",
+      "roles": ["ADMIN", "NOC"],
+      "permissions": ["network.catalog.read"],
+      "guards": ["JwtAuthGuard", "NetworkTenantGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC"]
+    },
+    "GET /network/routers/:id/interfaces": {
+      "source": "NetworkCatalogController.listRouterInterfaces",
+      "roles": ["ADMIN", "NOC"],
+      "permissions": ["network.catalog.read"],
+      "guards": ["JwtAuthGuard", "NetworkTenantGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC"]
+    },
+    "GET /network/routers/:id": {
+      "source": "NetworkCatalogController.getRouterDetail",
+      "roles": ["ADMIN", "NOC"],
+      "permissions": ["network.catalog.read"],
+      "guards": ["JwtAuthGuard", "NetworkTenantGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC"]
+    },
+    "GET /network/routers": {
+      "source": "NetworkCatalogController.listRouters",
+      "roles": ["ADMIN", "NOC"],
+      "permissions": ["network.catalog.read"],
+      "guards": ["JwtAuthGuard", "NetworkTenantGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC"]
+    },
+    "GET /network/settings": {
+      "source": "NetworkCatalogController.getNetworkSettings",
+      "roles": ["ADMIN", "NOC"],
+      "permissions": ["network.catalog.read"],
+      "guards": ["JwtAuthGuard", "NetworkTenantGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC"]
+    },
+    "GET /organization/business-hours/company": {
+      "source": "OrganizationController.getCompanyHours",
+      "roles": ["ACCOUNTANT", "ADMIN", "NOC", "SUPPORT"],
+      "permissions": ["organization.hours.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "GET /organization/business-hours/exceptions": {
+      "source": "OrganizationController.getExceptions",
+      "roles": ["ACCOUNTANT", "ADMIN", "NOC", "SUPPORT"],
+      "permissions": ["organization.hours.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "GET /organization/contract-profile": {
+      "source": "OperatorContractProfileController.get",
+      "roles": ["ACCOUNTANT", "ADMIN", "HR", "NOC", "SUPPORT"],
+      "permissions": ["organization.sites.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "ACCOUNTANT", "HR"]
+    },
+    "GET /organization/sites/:siteId": {
+      "source": "OrganizationController.findOne",
+      "roles": ["ACCOUNTANT", "ADMIN", "HR", "NOC", "SUPPORT"],
+      "permissions": ["organization.sites.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "ACCOUNTANT", "HR"]
+    },
+    "GET /organization/sites": {
+      "source": "OrganizationController.findAll",
+      "roles": ["ACCOUNTANT", "ADMIN", "HR", "NOC", "SUPPORT"],
+      "permissions": ["organization.sites.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "ACCOUNTANT", "HR"]
+    },
+    "GET /parties/:id/contacts": {
+      "source": "PartiesController.listContacts",
+      "roles": ["ADMIN"],
+      "permissions": null,
+      "guards": ["JwtAuthGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "GET /parties/:id": {
+      "source": "PartiesController.findOne",
+      "roles": ["ADMIN"],
+      "permissions": null,
+      "guards": ["JwtAuthGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "GET /parties": {
+      "source": "PartiesController.findAll",
+      "roles": ["ADMIN"],
+      "permissions": null,
+      "guards": ["JwtAuthGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "GET /privacy/incidents": {
+      "source": "IncidentsController.list",
+      "roles": ["ADMIN", "AUDITOR"],
+      "permissions": ["privacy.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "GET /privacy/inventory": {
+      "source": "PrivacyInventoryController.getInventory",
+      "roles": ["ADMIN", "AUDITOR"],
+      "permissions": ["privacy.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "GET /privacy/legal-texts/current": {
+      "source": "LegalTextsController.current",
+      "roles": null,
+      "permissions": null,
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": [
+        "ADMIN",
+        "NOC",
+        "SUPPORT",
+        "SALES",
+        "TECHNICIAN",
+        "ACCOUNTANT",
+        "HR",
+        "CONTRACTOR",
+        "AUDITOR",
+        "SYSTEM_ADMIN",
+        "IWANA_SUPPORT"
+      ]
+    },
+    "GET /privacy/legal-texts": {
+      "source": "LegalTextsController.list",
+      "roles": ["ADMIN", "AUDITOR"],
+      "permissions": ["privacy.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "GET /privacy/parties/:partyId/authorizations/:id/proof": {
+      "source": "AuthorizationsController.proof",
+      "roles": ["ADMIN", "AUDITOR"],
+      "permissions": ["privacy.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "GET /privacy/parties/:partyId/authorizations": {
+      "source": "AuthorizationsController.listForParty",
+      "roles": ["ADMIN", "AUDITOR"],
+      "permissions": ["privacy.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "GET /privacy/parties/:partyId/marks": {
+      "source": "MarksController.list",
+      "roles": ["ADMIN", "AUDITOR"],
+      "permissions": ["privacy.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "GET /privacy/purposes": {
+      "source": "PurposesController.list",
+      "roles": null,
+      "permissions": null,
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": [
+        "ADMIN",
+        "NOC",
+        "SUPPORT",
+        "SALES",
+        "TECHNICIAN",
+        "ACCOUNTANT",
+        "HR",
+        "CONTRACTOR",
+        "AUDITOR",
+        "SYSTEM_ADMIN",
+        "IWANA_SUPPORT"
+      ]
+    },
+    "GET /privacy/requests/:id/erasure-preview": {
+      "source": "PrivacyRequestsController.erasurePreview",
+      "roles": ["ADMIN", "AUDITOR"],
+      "permissions": ["privacy.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "GET /privacy/requests/:id/evidence": {
+      "source": "PrivacyRequestsController.getEvidence",
+      "roles": ["ADMIN", "AUDITOR"],
+      "permissions": ["privacy.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "GET /privacy/requests/:id": {
+      "source": "PrivacyRequestsController.get",
+      "roles": ["ADMIN", "AUDITOR"],
+      "permissions": ["privacy.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "GET /privacy/requests": {
+      "source": "PrivacyRequestsController.list",
+      "roles": ["ADMIN", "AUDITOR"],
+      "permissions": ["privacy.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "GET /privacy/retention-policies": {
+      "source": "RetentionController.list",
+      "roles": ["ADMIN", "AUDITOR"],
+      "permissions": ["privacy.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "GET /purchasing/orders/:id": {
+      "source": "PurchasingController.getOrder",
+      "roles": ["ADMIN", "AUDITOR", "NOC", "SUPPORT"],
+      "permissions": ["inventory.purchasing.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "AUDITOR"]
+    },
+    "GET /purchasing/orders/:purchaseOrderId/pdf": {
+      "source": "PurchasingController.downloadPurchaseOrderPdf",
+      "roles": ["ADMIN", "AUDITOR", "NOC", "SUPPORT"],
+      "permissions": ["inventory.purchasing.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "AUDITOR"]
+    },
+    "GET /purchasing/orders": {
+      "source": "PurchasingController.listOrders",
+      "roles": ["ADMIN", "AUDITOR", "NOC", "SUPPORT"],
+      "permissions": ["inventory.purchasing.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "AUDITOR"]
+    },
+    "GET /purchasing/providers/:partyRefId/summary": {
+      "source": "PurchasingController.getProviderSummary",
+      "roles": ["ADMIN", "AUDITOR", "NOC", "SUPPORT"],
+      "permissions": ["inventory.purchasing.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "AUDITOR"]
+    },
+    "GET /purchasing/providers": {
+      "source": "PurchasingController.searchProviders",
+      "roles": ["ADMIN", "AUDITOR", "NOC", "SUPPORT"],
+      "permissions": ["inventory.purchasing.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "AUDITOR"]
+    },
+    "GET /purchasing/requests/:id": {
+      "source": "PurchasingController.getRequest",
+      "roles": ["ADMIN", "AUDITOR", "NOC", "SUPPORT"],
+      "permissions": ["inventory.purchasing.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "AUDITOR"]
+    },
+    "GET /purchasing/requests/:requestId/orders/pdf.zip": {
+      "source": "PurchasingController.downloadRequestOrdersZip",
+      "roles": ["ADMIN", "AUDITOR", "NOC", "SUPPORT"],
+      "permissions": ["inventory.purchasing.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "AUDITOR"]
+    },
+    "GET /purchasing/requests": {
+      "source": "PurchasingController.listRequests",
+      "roles": ["ADMIN", "AUDITOR", "NOC", "SUPPORT"],
+      "permissions": ["inventory.purchasing.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "AUDITOR"]
+    },
+    "GET /purchasing/rfqs/:rfqId/invitations/:invitationId/pdf": {
+      "source": "PurchasingController.downloadRfqInvitationPdf",
+      "roles": ["ADMIN", "AUDITOR", "NOC", "SUPPORT"],
+      "permissions": ["inventory.purchasing.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "AUDITOR"]
+    },
+    "GET /purchasing/rfqs/:rfqId/invitations/pdf.zip": {
+      "source": "PurchasingController.downloadRfqInvitationsZip",
+      "roles": ["ADMIN", "AUDITOR", "NOC", "SUPPORT"],
+      "permissions": ["inventory.purchasing.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "AUDITOR"]
+    },
+    "GET /purchasing/rfqs/:rfqId": {
+      "source": "PurchasingController.getRfq",
+      "roles": ["ADMIN", "AUDITOR", "NOC", "SUPPORT"],
+      "permissions": ["inventory.purchasing.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "AUDITOR"]
+    },
+    "GET /purchasing/suppliers/:partyRefId": {
+      "source": "PurchasingController.getSupplier",
+      "roles": ["ADMIN", "AUDITOR", "NOC", "SUPPORT"],
+      "permissions": ["inventory.purchasing.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "AUDITOR"]
+    },
+    "GET /purchasing/suppliers/lookup": {
+      "source": "PurchasingController.lookupSupplierByDocument",
+      "roles": ["ADMIN", "AUDITOR", "NOC", "SUPPORT"],
+      "permissions": ["inventory.purchasing.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "AUDITOR"]
+    },
+    "GET /purchasing/suppliers": {
+      "source": "PurchasingController.listSuppliers",
+      "roles": ["ADMIN", "AUDITOR", "NOC", "SUPPORT"],
+      "permissions": ["inventory.purchasing.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "AUDITOR"]
+    },
+    "GET /purchasing/tax-presets": {
+      "source": "PurchasingController.listTaxPresets",
+      "roles": ["ADMIN", "NOC", "SUPPORT"],
+      "permissions": ["inventory.purchasing.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    "GET /quotes/:id": {
+      "source": "QuotesController.findOne",
+      "roles": ["ADMIN", "AUDITOR", "SALES", "SUPPORT", "SYSTEM_ADMIN"],
+      "permissions": ["crm.expedientes.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SUPPORT", "SALES", "AUDITOR", "SYSTEM_ADMIN"]
+    },
+    "GET /quotes": {
+      "source": "QuotesController.findAll",
+      "roles": ["ADMIN", "AUDITOR", "SALES", "SUPPORT", "SYSTEM_ADMIN"],
+      "permissions": ["crm.expedientes.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SUPPORT", "SALES", "AUDITOR", "SYSTEM_ADMIN"]
+    },
+    "GET /subscribers/:subscriberId/habeas-data/arco": {
+      "source": "HabeasDataController.listArcoRequests",
+      "roles": ["ADMIN", "AUDITOR", "SALES", "SUPPORT", "SYSTEM_ADMIN"],
+      "permissions": ["crm.expedientes.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SUPPORT", "SALES", "AUDITOR", "SYSTEM_ADMIN"]
+    },
+    "GET /subscribers/:subscriberId/habeas-data/consents": {
+      "source": "HabeasDataController.listConsents",
+      "roles": ["ADMIN", "AUDITOR", "SALES", "SUPPORT", "SYSTEM_ADMIN"],
+      "permissions": ["crm.expedientes.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SUPPORT", "SALES", "AUDITOR", "SYSTEM_ADMIN"]
+    },
+    "GET /tasks/:id/assignment-history": {
+      "source": "TasksController.listAssignmentHistory",
+      "roles": ["ADMIN", "CONTRACTOR", "NOC", "SALES", "SUPPORT", "TECHNICIAN"],
+      "permissions": ["operations.tasks.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard", "TenantAwareThrottlerGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "SALES", "TECHNICIAN", "CONTRACTOR"]
+    },
+    "GET /tasks/:id/timeline": {
+      "source": "TasksController.listTimeline",
+      "roles": ["ADMIN", "CONTRACTOR", "NOC", "SALES", "SUPPORT", "TECHNICIAN"],
+      "permissions": ["operations.tasks.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard", "TenantAwareThrottlerGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "SALES", "TECHNICIAN", "CONTRACTOR"]
+    },
+    "GET /tasks/:id": {
+      "source": "TasksController.getById",
+      "roles": ["ADMIN", "CONTRACTOR", "NOC", "SALES", "SUPPORT", "TECHNICIAN"],
+      "permissions": ["operations.tasks.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard", "TenantAwareThrottlerGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "SALES", "TECHNICIAN", "CONTRACTOR"]
+    },
+    "GET /tasks/execution-order-templates/:templateId/versions": {
+      "source": "ExecutionOrderTemplatesController.listVersions",
+      "roles": ["ADMIN", "NOC", "SUPPORT"],
+      "permissions": ["operations.execution_order_templates.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard", "TenantAwareThrottlerGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "GET /tasks/execution-order-templates": {
+      "source": "ExecutionOrderTemplatesController.list",
+      "roles": ["ADMIN", "NOC", "SUPPORT"],
+      "permissions": ["operations.execution_order_templates.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard", "TenantAwareThrottlerGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "GET /tasks/execution-orders/:id/activities": {
+      "source": "ExecutionOrdersController.listActivities",
+      "roles": ["ADMIN", "CONTRACTOR", "NOC", "SUPPORT", "TECHNICIAN"],
+      "permissions": ["operations.execution_orders.read"],
+      "guards": [
+        "ExecutionOrderAccessGuard",
+        "JwtAuthGuard",
+        "PermissionsGuard",
+        "RolesGuard",
+        "TenantAwareThrottlerGuard"
+      ],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "TECHNICIAN", "CONTRACTOR"]
+    },
+    "GET /tasks/execution-orders/:id/evidence-assets/:mediaAssetId/content": {
+      "source": "ExecutionOrdersController.getEvidenceContent",
+      "roles": ["ADMIN", "CONTRACTOR", "NOC", "SUPPORT", "TECHNICIAN"],
+      "permissions": ["operations.execution_orders.read"],
+      "guards": [
+        "ExecutionOrderAccessGuard",
+        "JwtAuthGuard",
+        "PermissionsGuard",
+        "RolesGuard",
+        "TenantAwareThrottlerGuard"
+      ],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "TECHNICIAN", "CONTRACTOR"]
+    },
+    "GET /tasks/execution-orders/:id/evidence-assets/:mediaAssetId": {
+      "source": "ExecutionOrdersController.getEvidenceAsset",
+      "roles": ["ADMIN", "CONTRACTOR", "NOC", "SUPPORT", "TECHNICIAN"],
+      "permissions": ["operations.execution_orders.read"],
+      "guards": [
+        "ExecutionOrderAccessGuard",
+        "JwtAuthGuard",
+        "PermissionsGuard",
+        "RolesGuard",
+        "TenantAwareThrottlerGuard"
+      ],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "TECHNICIAN", "CONTRACTOR"]
+    },
+    "GET /tasks/execution-orders/:id/evidences": {
+      "source": "ExecutionOrdersController.listEvidences",
+      "roles": ["ADMIN", "CONTRACTOR", "NOC", "SUPPORT", "TECHNICIAN"],
+      "permissions": ["operations.execution_orders.read"],
+      "guards": [
+        "ExecutionOrderAccessGuard",
+        "JwtAuthGuard",
+        "PermissionsGuard",
+        "RolesGuard",
+        "TenantAwareThrottlerGuard"
+      ],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "TECHNICIAN", "CONTRACTOR"]
+    },
+    "GET /tasks/execution-orders/:id/item-usage": {
+      "source": "ExecutionOrdersController.listItemUsage",
+      "roles": ["ADMIN", "CONTRACTOR", "NOC", "SUPPORT", "TECHNICIAN"],
+      "permissions": ["operations.execution_orders.read"],
+      "guards": [
+        "ExecutionOrderAccessGuard",
+        "JwtAuthGuard",
+        "PermissionsGuard",
+        "RolesGuard",
+        "TenantAwareThrottlerGuard"
+      ],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "TECHNICIAN", "CONTRACTOR"]
+    },
+    "GET /tasks/execution-orders/:id/reconciliation": {
+      "source": "ExecutionOrdersController.reconcileOrder",
+      "roles": ["ADMIN", "NOC"],
+      "permissions": ["operations.execution_orders.supervise"],
+      "guards": [
+        "ExecutionOrderAccessGuard",
+        "JwtAuthGuard",
+        "PermissionsGuard",
+        "RolesGuard",
+        "TenantAwareThrottlerGuard"
+      ],
+      "allowed": ["ADMIN", "NOC"]
+    },
+    "GET /tasks/execution-orders/:id": {
+      "source": "ExecutionOrdersController.getById",
+      "roles": ["ADMIN", "CONTRACTOR", "NOC", "SUPPORT", "TECHNICIAN"],
+      "permissions": ["operations.execution_orders.read"],
+      "guards": [
+        "ExecutionOrderAccessGuard",
+        "JwtAuthGuard",
+        "PermissionsGuard",
+        "RolesGuard",
+        "TenantAwareThrottlerGuard"
+      ],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "TECHNICIAN", "CONTRACTOR"]
+    },
+    "GET /tasks/execution-orders/health/relay": {
+      "source": "ExecutionOrdersController.getRelayHealth",
+      "roles": ["ADMIN", "NOC"],
+      "permissions": ["operations.execution_orders.read"],
+      "guards": [
+        "ExecutionOrderAccessGuard",
+        "JwtAuthGuard",
+        "PermissionsGuard",
+        "RolesGuard",
+        "TenantAwareThrottlerGuard"
+      ],
+      "allowed": ["ADMIN", "NOC"]
+    },
+    "GET /tasks/execution-orders": {
+      "source": "ExecutionOrdersController.list",
+      "roles": ["ADMIN", "CONTRACTOR", "NOC", "SUPPORT", "TECHNICIAN"],
+      "permissions": ["operations.execution_orders.read"],
+      "guards": [
+        "ExecutionOrderAccessGuard",
+        "JwtAuthGuard",
+        "PermissionsGuard",
+        "RolesGuard",
+        "TenantAwareThrottlerGuard"
+      ],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "TECHNICIAN", "CONTRACTOR"]
+    },
+    "GET /tasks": {
+      "source": "TasksController.list",
+      "roles": ["ADMIN", "CONTRACTOR", "NOC", "SALES", "SUPPORT", "TECHNICIAN"],
+      "permissions": ["operations.tasks.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard", "TenantAwareThrottlerGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "SALES", "TECHNICIAN", "CONTRACTOR"]
+    },
+    "GET /taxation/definitions/:id": {
+      "source": "TaxationController.findOne",
+      "roles": ["ACCOUNTANT", "ADMIN", "SYSTEM_ADMIN"],
+      "permissions": null,
+      "guards": ["JwtAuthGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "ACCOUNTANT", "SYSTEM_ADMIN"]
+    },
+    "GET /taxation/definitions": {
+      "source": "TaxationController.findAll",
+      "roles": ["ACCOUNTANT", "ADMIN", "SYSTEM_ADMIN"],
+      "permissions": null,
+      "guards": ["JwtAuthGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "ACCOUNTANT", "SYSTEM_ADMIN"]
+    },
+    "GET /taxation/tax-rule-applications": {
+      "source": "TaxRulesController.listApplications",
+      "roles": ["ACCOUNTANT", "ADMIN", "SYSTEM_ADMIN"],
+      "permissions": null,
+      "guards": ["JwtAuthGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "ACCOUNTANT", "SYSTEM_ADMIN"]
+    },
+    "GET /taxation/tax-rules": {
+      "source": "TaxRulesController.findAllRules",
+      "roles": ["ACCOUNTANT", "ADMIN", "SYSTEM_ADMIN"],
+      "permissions": null,
+      "guards": ["JwtAuthGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "ACCOUNTANT", "SYSTEM_ADMIN"]
+    },
+    "GET /tenants/me/additional-products": {
+      "source": "TenantController.getAdditionalProducts",
+      "roles": ["ACCOUNTANT", "ADMIN", "NOC", "SUPPORT"],
+      "permissions": null,
+      "guards": ["AbacGuard", "JwtAuthGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "ACCOUNTANT"]
+    },
+    "GET /tenants/me/coverage/check": {
+      "source": "TenantController.checkMeCoverage",
+      "roles": ["ACCOUNTANT", "ADMIN", "NOC", "SUPPORT"],
+      "permissions": null,
+      "guards": ["AbacGuard", "JwtAuthGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "ACCOUNTANT"]
+    },
+    "GET /tenants/me/coverage": {
+      "source": "TenantController.getMeCoverage",
+      "roles": ["ACCOUNTANT", "ADMIN", "NOC", "SUPPORT"],
+      "permissions": null,
+      "guards": ["AbacGuard", "JwtAuthGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "ACCOUNTANT"]
+    },
+    "GET /tenants/me/plans": {
+      "source": "TenantController.getPlans",
+      "roles": ["ACCOUNTANT", "ADMIN", "NOC", "SUPPORT"],
+      "permissions": null,
+      "guards": ["AbacGuard", "JwtAuthGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "ACCOUNTANT"]
+    },
+    "GET /tenants/me/settings": {
+      "source": "TenantController.getMeSettings",
+      "roles": ["ACCOUNTANT", "ADMIN", "NOC", "SUPPORT"],
+      "permissions": null,
+      "guards": ["JwtAuthGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "ACCOUNTANT"]
+    },
+    "GET /tenants/me/summary": {
+      "source": "TenantController.getMeSummary",
+      "roles": ["ADMIN"],
+      "permissions": null,
+      "guards": ["JwtAuthGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "GET /tenants/me": {
+      "source": "TenantController.getMe",
+      "roles": ["ACCOUNTANT", "ADMIN", "NOC", "SUPPORT"],
+      "permissions": null,
+      "guards": ["JwtAuthGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "ACCOUNTANT"]
+    },
+    "GET /users/:id": {
+      "source": "UsersController.findOne",
+      "roles": ["ADMIN", "SYSTEM_ADMIN"],
+      "permissions": ["users.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SYSTEM_ADMIN"]
+    },
+    "GET /users/bulk/jobs/:jobId": {
+      "source": "UsersBulkController.getBulkJobStatus",
+      "roles": ["ADMIN", "SYSTEM_ADMIN"],
+      "permissions": ["users.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SYSTEM_ADMIN"]
+    },
+    "GET /users/export": {
+      "source": "UsersController.exportUsers",
+      "roles": ["ADMIN", "SYSTEM_ADMIN"],
+      "permissions": ["users.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SYSTEM_ADMIN"]
+    },
+    "GET /users/me": {
+      "source": "UsersController.getMe",
+      "roles": null,
+      "permissions": null,
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": [
+        "ADMIN",
+        "NOC",
+        "SUPPORT",
+        "SALES",
+        "TECHNICIAN",
+        "ACCOUNTANT",
+        "HR",
+        "CONTRACTOR",
+        "AUDITOR",
+        "SYSTEM_ADMIN",
+        "IWANA_SUPPORT"
+      ]
+    },
+    "GET /users/search": {
+      "source": "UsersController.searchForPicker",
+      "roles": ["ADMIN", "SYSTEM_ADMIN"],
+      "permissions": ["users.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SYSTEM_ADMIN"]
+    },
+    "GET /users": {
+      "source": "UsersController.findAll",
+      "roles": ["ADMIN", "SYSTEM_ADMIN"],
+      "permissions": ["users.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SYSTEM_ADMIN"]
+    },
+    "GET /wfm/dashboard/summary": {
+      "source": "WfmController.getDashboardSummary",
+      "roles": ["ADMIN", "NOC", "SUPPORT"],
+      "permissions": null,
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    "GET /wfm/dispatch-sites": {
+      "source": "WfmController.listDispatchSites",
+      "roles": ["ADMIN", "NOC", "SUPPORT"],
+      "permissions": null,
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    "GET /wfm/eligible-assignees": {
+      "source": "WfmController.listEligibleOperationalAssignees",
+      "roles": ["ADMIN", "CONTRACTOR", "NOC", "SALES", "SUPPORT", "TECHNICIAN"],
+      "permissions": null,
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "SALES", "TECHNICIAN", "CONTRACTOR"]
+    },
+    "GET /wfm/events/:id": {
+      "source": "WfmController.getEvent",
+      "roles": ["ADMIN", "CONTRACTOR", "NOC", "SUPPORT", "TECHNICIAN"],
+      "permissions": null,
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "TECHNICIAN", "CONTRACTOR"]
+    },
+    "GET /wfm/events": {
+      "source": "WfmController.listEvents",
+      "roles": ["ADMIN", "CONTRACTOR", "NOC", "SUPPORT", "TECHNICIAN"],
+      "permissions": ["wfm.schedule.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "TECHNICIAN", "CONTRACTOR"]
+    },
+    "GET /wfm/non-realization-causes": {
+      "source": "WfmController.listNonRealizationCauses",
+      "roles": ["ADMIN", "CONTRACTOR", "NOC", "SUPPORT", "TECHNICIAN"],
+      "permissions": null,
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "TECHNICIAN", "CONTRACTOR"]
+    },
+    "GET /wfm/operational-eventualities": {
+      "source": "WfmController.listOperationalEventualities",
+      "roles": ["ADMIN", "NOC", "SUPPORT"],
+      "permissions": null,
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    "GET /wfm/subscribers/:subscriberId/upcoming-visits": {
+      "source": "WfmSubscriberVisitsController.listUpcomingVisits",
+      "roles": ["ADMIN", "NOC", "SUPPORT"],
+      "permissions": ["wfm.schedule.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    "GET /wfm/technicians/availability": {
+      "source": "WfmController.listAvailability",
+      "roles": ["ADMIN", "NOC", "SUPPORT"],
+      "permissions": null,
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    "GET /wfm/visit-requests/:id": {
+      "source": "WfmController.getVisitRequest",
+      "roles": ["ADMIN", "NOC", "SALES", "SUPPORT"],
+      "permissions": null,
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "SALES"]
+    },
+    "GET /wfm/visit-requests/filter-options": {
+      "source": "WfmController.getVisitRequestFilterOptions",
+      "roles": ["ADMIN", "NOC", "SUPPORT"],
+      "permissions": null,
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    "GET /wfm/visit-requests": {
+      "source": "WfmController.listVisitRequests",
+      "roles": ["ADMIN", "NOC", "SALES", "SUPPORT"],
+      "permissions": ["wfm.schedule.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    "GET /wfm/work-orders/:id": {
+      "source": "WfmController.getWorkOrder",
+      "roles": ["ADMIN", "CONTRACTOR", "NOC", "SUPPORT", "TECHNICIAN"],
+      "permissions": null,
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "TECHNICIAN", "CONTRACTOR"]
+    },
+    "GET /wfm/work-orders": {
+      "source": "WfmController.listWorkOrders",
+      "roles": ["ADMIN", "CONTRACTOR", "NOC", "SUPPORT", "TECHNICIAN"],
+      "permissions": null,
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "TECHNICIAN", "CONTRACTOR"]
+    },
+    "PATCH /access-control/profiles/:id": {
+      "source": "AccessControlController.updateProfile",
+      "roles": ["ADMIN"],
+      "permissions": ["access.profiles.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "PATCH /assurance/tickets/:id/pqr-received-at": {
+      "source": "AssuranceController.correctPqrReceivedAt",
+      "roles": ["ADMIN"],
+      "permissions": ["assurance.tickets.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "PATCH /assurance/tickets/:id/status": {
+      "source": "AssuranceController.transitionTicketStatus",
+      "roles": ["ADMIN", "CONTRACTOR", "NOC", "SUPPORT", "TECHNICIAN"],
+      "permissions": ["assurance.tickets.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    "PATCH /assurance/tickets/:id": {
+      "source": "AssuranceController.updateTicket",
+      "roles": ["ADMIN", "CONTRACTOR", "NOC", "SUPPORT", "TECHNICIAN"],
+      "permissions": ["assurance.tickets.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    "PATCH /commercial/bundles/:id": {
+      "source": "BundleController.update",
+      "roles": ["ADMIN", "SYSTEM_ADMIN"],
+      "permissions": ["commercial.catalog.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SYSTEM_ADMIN"]
+    },
+    "PATCH /commercial/catalog/:id": {
+      "source": "CatalogController.update",
+      "roles": ["ADMIN", "SYSTEM_ADMIN"],
+      "permissions": ["commercial.catalog.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SYSTEM_ADMIN"]
+    },
+    "PATCH /commercial/compatibility-rules/:id": {
+      "source": "CompatibilityController.update",
+      "roles": ["ADMIN", "SYSTEM_ADMIN"],
+      "permissions": ["commercial.catalog.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SYSTEM_ADMIN"]
+    },
+    "PATCH /commercial/promotions/:id": {
+      "source": "PromotionController.update",
+      "roles": ["ACCOUNTANT", "ADMIN", "SYSTEM_ADMIN"],
+      "permissions": ["commercial.catalog.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "ACCOUNTANT", "SYSTEM_ADMIN"]
+    },
+    "PATCH /commercial/tax-rule-applications/:id": {
+      "source": "CommercialTaxAliasController.updateApplication",
+      "roles": ["ACCOUNTANT", "ADMIN", "SYSTEM_ADMIN"],
+      "permissions": null,
+      "guards": ["JwtAuthGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "ACCOUNTANT", "SYSTEM_ADMIN"]
+    },
+    "PATCH /crm/contracts/:id/service-point": {
+      "source": "ContractsController.updateServicePoint",
+      "roles": ["ADMIN", "SALES", "SUPPORT", "SYSTEM_ADMIN"],
+      "permissions": ["crm.expedientes.manage"],
+      "guards": [
+        "ContractsBlockedTitularGuard",
+        "JwtAuthGuard",
+        "PermissionsGuard",
+        "RejectClientStratumEvidenceGuard",
+        "RolesGuard"
+      ],
+      "allowed": ["ADMIN", "SUPPORT", "SALES", "SYSTEM_ADMIN"]
+    },
+    "PATCH /crm/contracts/:id": {
+      "source": "ContractsController.update",
+      "roles": ["ADMIN", "SALES", "SUPPORT", "SYSTEM_ADMIN"],
+      "permissions": ["crm.expedientes.manage"],
+      "guards": [
+        "ContractsBlockedTitularGuard",
+        "JwtAuthGuard",
+        "PermissionsGuard",
+        "RejectClientStratumEvidenceGuard",
+        "RolesGuard"
+      ],
+      "allowed": ["ADMIN", "SUPPORT", "SALES", "SYSTEM_ADMIN"]
+    },
+    "PATCH /crm/expedientes/:id/consents/:consentId/revoke": {
+      "source": "ExpedientesController.revokeConsent",
+      "roles": ["ADMIN", "SYSTEM_ADMIN"],
+      "permissions": ["crm.expedientes.manage"],
+      "guards": [
+        "ExpedientesBlockedTitularGuard",
+        "JwtAuthGuard",
+        "PermissionsGuard",
+        "RolesGuard"
+      ],
+      "allowed": ["ADMIN", "SYSTEM_ADMIN"]
+    },
+    "PATCH /crm/expedientes/:id/document-supports/:documentKey/:versionId/status": {
+      "source": "ExpedientesController.updateDocumentSupportStatus",
+      "roles": ["ADMIN", "SALES", "SUPPORT", "SYSTEM_ADMIN"],
+      "permissions": ["crm.expedientes.manage"],
+      "guards": [
+        "ExpedientesBlockedTitularGuard",
+        "JwtAuthGuard",
+        "PermissionsGuard",
+        "RolesGuard"
+      ],
+      "allowed": ["ADMIN", "SUPPORT", "SALES", "SYSTEM_ADMIN"]
+    },
+    "PATCH /crm/expedientes/:id/installation-operational-refs": {
+      "source": "ExpedientesController.linkInstallationOperationalRefs",
+      "roles": ["ADMIN", "SALES", "SUPPORT", "SYSTEM_ADMIN"],
+      "permissions": ["crm.expedientes.manage"],
+      "guards": [
+        "ExpedientesBlockedTitularGuard",
+        "JwtAuthGuard",
+        "PermissionsGuard",
+        "RolesGuard"
+      ],
+      "allowed": ["ADMIN", "SUPPORT", "SALES", "SYSTEM_ADMIN"]
+    },
+    "PATCH /crm/expedientes/:id/responsibility": {
+      "source": "ResponsibilitiesController.updateResponsibility",
+      "roles": ["ADMIN", "PARTNER", "SALES", "SUPPORT", "SYSTEM_ADMIN", "TECHNICIAN"],
+      "permissions": null,
+      "guards": ["JwtAuthGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SUPPORT", "SALES", "TECHNICIAN", "SYSTEM_ADMIN"]
+    },
+    "PATCH /crm/expedientes/:id/sections/:section": {
+      "source": "ExpedientesController.updateSection",
+      "roles": ["ADMIN", "SALES", "SUPPORT", "SYSTEM_ADMIN"],
+      "permissions": ["crm.expedientes.manage"],
+      "guards": [
+        "ExpedientesBlockedTitularGuard",
+        "JwtAuthGuard",
+        "PermissionsGuard",
+        "RolesGuard"
+      ],
+      "allowed": ["ADMIN", "SUPPORT", "SALES", "SYSTEM_ADMIN"]
+    },
+    "PATCH /crm/expedientes/:id/status": {
+      "source": "ExpedientesController.transitionStatus",
+      "roles": ["ADMIN", "SALES", "SYSTEM_ADMIN"],
+      "permissions": ["crm.expedientes.manage"],
+      "guards": [
+        "ExpedientesBlockedTitularGuard",
+        "JwtAuthGuard",
+        "PermissionsGuard",
+        "RolesGuard"
+      ],
+      "allowed": ["ADMIN", "SALES", "SYSTEM_ADMIN"]
+    },
+    "PATCH /crm/subscriber-tags/:tagId": {
+      "source": "SubscriberTagCatalogController.update",
+      "roles": ["ADMIN"],
+      "permissions": ["crm.subscribers.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "PATCH /crm/subscribers/:id/section/:section": {
+      "source": "SubscribersController.updateSection",
+      "roles": ["ADMIN", "IWANA_SUPPORT", "SALES", "SYSTEM_ADMIN"],
+      "permissions": ["crm.subscribers.manage"],
+      "guards": [
+        "JwtAuthGuard",
+        "PermissionsGuard",
+        "RolesGuard",
+        "SubscribersBlockedTitularGuard"
+      ],
+      "allowed": ["ADMIN", "SALES", "SYSTEM_ADMIN", "IWANA_SUPPORT"]
+    },
+    "PATCH /crm/subscribers/:id/status": {
+      "source": "SubscribersController.transitionStatus",
+      "roles": ["ADMIN", "SUPPORT"],
+      "permissions": ["crm.subscribers.manage"],
+      "guards": [
+        "JwtAuthGuard",
+        "PermissionsGuard",
+        "RolesGuard",
+        "SubscribersBlockedTitularGuard"
+      ],
+      "allowed": ["ADMIN", "SUPPORT"]
+    },
+    "PATCH /crm/subscribers/:id": {
+      "source": "SubscribersController.update",
+      "roles": ["ADMIN", "SALES"],
+      "permissions": ["crm.subscribers.manage"],
+      "guards": [
+        "JwtAuthGuard",
+        "PermissionsGuard",
+        "RolesGuard",
+        "SubscribersBlockedTitularGuard"
+      ],
+      "allowed": ["ADMIN", "SALES"]
+    },
+    "PATCH /crm/subscribers/:subscriberId/tax-profile/assignments/:assignmentId": {
+      "source": "SubscriberTaxController.updateAssignment",
+      "roles": ["ACCOUNTANT", "ADMIN", "SYSTEM_ADMIN"],
+      "permissions": ["crm.subscribers.manage"],
+      "guards": [
+        "JwtAuthGuard",
+        "PermissionsGuard",
+        "RolesGuard",
+        "SubscribersBlockedTitularGuard"
+      ],
+      "allowed": ["ADMIN", "ACCOUNTANT", "SYSTEM_ADMIN"]
+    },
+    "PATCH /habeas-data/arco/:requestId": {
+      "source": "HabeasDataController.patchArcoStatus",
+      "roles": ["ADMIN", "SUPPORT", "SYSTEM_ADMIN"],
+      "permissions": ["crm.expedientes.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SUPPORT", "SYSTEM_ADMIN"]
+    },
+    "PATCH /inventory/categories/:id": {
+      "source": "InventoryController.updateCategory",
+      "roles": ["ADMIN", "NOC", "SUPPORT"],
+      "permissions": ["inventory.stock.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    "PATCH /inventory/counts/:id": {
+      "source": "InventoryController.updateCount",
+      "roles": ["ADMIN", "NOC", "SUPPORT"],
+      "permissions": ["inventory.stock.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    "PATCH /inventory/issues/:id": {
+      "source": "InventoryController.updateIssue",
+      "roles": ["ADMIN", "NOC", "SUPPORT"],
+      "permissions": ["inventory.stock.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    "PATCH /inventory/items/:id": {
+      "source": "InventoryController.updateItem",
+      "roles": ["ADMIN", "NOC", "SUPPORT"],
+      "permissions": ["inventory.stock.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    "PATCH /inventory/locations/:id": {
+      "source": "InventoryController.updateLocation",
+      "roles": ["ADMIN", "NOC", "SUPPORT"],
+      "permissions": ["inventory.stock.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    "PATCH /migration/mappings/:id": {
+      "source": "MigrationMappingsController.update",
+      "roles": ["ADMIN"],
+      "permissions": ["migration.import.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "PATCH /network/ipv4-networks/:id": {
+      "source": "NetworkCatalogController.updateIpv4Network",
+      "roles": ["ADMIN", "NOC"],
+      "permissions": ["network.catalog.manage"],
+      "guards": ["JwtAuthGuard", "NetworkTenantGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC"]
+    },
+    "PATCH /network/routers/:id/interfaces/:interfaceId/ipv4-addresses/:addressId": {
+      "source": "NetworkCatalogController.updateInterfaceIpv4Address",
+      "roles": ["ADMIN", "NOC"],
+      "permissions": ["network.catalog.manage"],
+      "guards": ["JwtAuthGuard", "NetworkTenantGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC"]
+    },
+    "PATCH /network/routers/:id/interfaces/:interfaceId": {
+      "source": "NetworkCatalogController.updateRouterInterface",
+      "roles": ["ADMIN", "NOC"],
+      "permissions": ["network.catalog.manage"],
+      "guards": ["JwtAuthGuard", "NetworkTenantGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC"]
+    },
+    "PATCH /network/routers/:id": {
+      "source": "NetworkCatalogController.updateRouter",
+      "roles": ["ADMIN", "NOC"],
+      "permissions": ["network.catalog.manage"],
+      "guards": ["JwtAuthGuard", "NetworkTenantGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC"]
+    },
+    "PATCH /network/settings": {
+      "source": "NetworkCatalogController.updateNetworkSettings",
+      "roles": ["ADMIN", "NOC"],
+      "permissions": ["network.catalog.manage"],
+      "guards": ["JwtAuthGuard", "NetworkTenantGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC"]
+    },
+    "PATCH /organization/business-hours/exceptions/:exceptionId": {
+      "source": "OrganizationController.updateException",
+      "roles": ["ADMIN"],
+      "permissions": ["organization.hours.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "PATCH /organization/sites/:siteId": {
+      "source": "OrganizationController.update",
+      "roles": ["ADMIN"],
+      "permissions": ["organization.sites.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "PATCH /parties/:id/roles/:roleId": {
+      "source": "PartiesController.deactivateRole",
+      "roles": ["ADMIN"],
+      "permissions": null,
+      "guards": ["JwtAuthGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "PATCH /parties/:id": {
+      "source": "PartiesController.update",
+      "roles": ["ADMIN"],
+      "permissions": null,
+      "guards": ["JwtAuthGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "PATCH /privacy/retention-policies": {
+      "source": "RetentionController.extend",
+      "roles": ["ADMIN", "AUDITOR"],
+      "permissions": ["privacy.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "PATCH /purchasing/requests/:id/quotes/:quoteId": {
+      "source": "PurchasingController.updateQuote",
+      "roles": ["ADMIN", "NOC", "SUPPORT"],
+      "permissions": ["inventory.purchasing.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    "PATCH /purchasing/requests/:id": {
+      "source": "PurchasingController.updateRequest",
+      "roles": ["ADMIN", "NOC", "SUPPORT"],
+      "permissions": ["inventory.purchasing.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    "PATCH /purchasing/suppliers/:partyRefId": {
+      "source": "PurchasingController.updateSupplier",
+      "roles": ["ADMIN", "NOC", "SUPPORT"],
+      "permissions": ["inventory.purchasing.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    "PATCH /quotes/:id": {
+      "source": "QuotesController.update",
+      "roles": ["ADMIN", "SALES", "SUPPORT", "SYSTEM_ADMIN"],
+      "permissions": ["crm.expedientes.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SUPPORT", "SALES", "SYSTEM_ADMIN"]
+    },
+    "PATCH /tasks/:id": {
+      "source": "TasksController.update",
+      "roles": ["ADMIN", "NOC", "SUPPORT"],
+      "permissions": ["operations.tasks.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard", "TenantAwareThrottlerGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    "PATCH /tasks/execution-orders/:id/activities/:activityId": {
+      "source": "ExecutionOrdersController.updateFieldWork",
+      "roles": ["ADMIN", "CONTRACTOR", "NOC", "SUPPORT", "TECHNICIAN"],
+      "permissions": ["operations.execution_orders.execute"],
+      "guards": [
+        "ExecutionOrderAccessGuard",
+        "JwtAuthGuard",
+        "PermissionsGuard",
+        "RolesGuard",
+        "TenantAwareThrottlerGuard"
+      ],
+      "allowed": ["ADMIN", "TECHNICIAN", "CONTRACTOR"]
+    },
+    "PATCH /taxation/definitions/:id": {
+      "source": "TaxationController.update",
+      "roles": ["ACCOUNTANT", "ADMIN", "SYSTEM_ADMIN"],
+      "permissions": null,
+      "guards": ["JwtAuthGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "ACCOUNTANT", "SYSTEM_ADMIN"]
+    },
+    "PATCH /taxation/tax-rule-applications/:id": {
+      "source": "TaxRulesController.updateApplication",
+      "roles": ["ACCOUNTANT", "ADMIN", "SYSTEM_ADMIN"],
+      "permissions": null,
+      "guards": ["JwtAuthGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "ACCOUNTANT", "SYSTEM_ADMIN"]
+    },
+    "PATCH /tenants/me/additional-products/:productId": {
+      "source": "TenantController.updateAdditionalProduct",
+      "roles": ["ADMIN"],
+      "permissions": null,
+      "guards": ["AbacGuard", "JwtAuthGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "PATCH /tenants/me/branding": {
+      "source": "TenantController.patchMeBranding",
+      "roles": ["ADMIN"],
+      "permissions": null,
+      "guards": ["JwtAuthGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "PATCH /tenants/me/coverage/nodes/:nodeId": {
+      "source": "TenantController.updateCoverageNode",
+      "roles": ["ADMIN"],
+      "permissions": null,
+      "guards": ["AbacGuard", "JwtAuthGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "PATCH /tenants/me/coverage/zones/:zoneId": {
+      "source": "TenantController.updateCoverageZone",
+      "roles": ["ADMIN"],
+      "permissions": null,
+      "guards": ["AbacGuard", "JwtAuthGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "PATCH /tenants/me/plans/:planId": {
+      "source": "TenantController.updatePlan",
+      "roles": ["ADMIN"],
+      "permissions": null,
+      "guards": ["AbacGuard", "JwtAuthGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "PATCH /tenants/me/profile": {
+      "source": "TenantController.patchMeProfile",
+      "roles": ["ADMIN"],
+      "permissions": null,
+      "guards": ["JwtAuthGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "PATCH /tenants/me/settings": {
+      "source": "TenantController.patchMeSettings",
+      "roles": ["ADMIN"],
+      "permissions": null,
+      "guards": ["JwtAuthGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "PATCH /users/:id/login-email/admin": {
+      "source": "UsersController.changeLoginEmailAsAdmin",
+      "roles": ["ADMIN", "SYSTEM_ADMIN"],
+      "permissions": ["users.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SYSTEM_ADMIN"]
+    },
+    "PATCH /users/:id/login-email": {
+      "source": "UsersController.changeLoginEmail",
+      "roles": null,
+      "permissions": null,
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": [
+        "ADMIN",
+        "NOC",
+        "SUPPORT",
+        "SALES",
+        "TECHNICIAN",
+        "ACCOUNTANT",
+        "HR",
+        "CONTRACTOR",
+        "AUDITOR",
+        "SYSTEM_ADMIN",
+        "IWANA_SUPPORT"
+      ]
+    },
+    "PATCH /users/:id/password": {
+      "source": "UsersController.resetPassword",
+      "roles": ["ADMIN", "SYSTEM_ADMIN"],
+      "permissions": ["users.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SYSTEM_ADMIN"]
+    },
+    "PATCH /users/:id": {
+      "source": "UsersController.update",
+      "roles": ["ADMIN", "SYSTEM_ADMIN"],
+      "permissions": ["users.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SYSTEM_ADMIN"]
+    },
+    "PATCH /users/me": {
+      "source": "UsersController.updateMe",
+      "roles": null,
+      "permissions": null,
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": [
+        "ADMIN",
+        "NOC",
+        "SUPPORT",
+        "SALES",
+        "TECHNICIAN",
+        "ACCOUNTANT",
+        "HR",
+        "CONTRACTOR",
+        "AUDITOR",
+        "SYSTEM_ADMIN",
+        "IWANA_SUPPORT"
+      ]
+    },
+    "PATCH /wfm/events/:id/status": {
+      "source": "WfmController.transitionEventStatus",
+      "roles": ["ADMIN", "CONTRACTOR", "NOC", "SUPPORT", "TECHNICIAN"],
+      "permissions": null,
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "TECHNICIAN", "CONTRACTOR"]
+    },
+    "PATCH /wfm/events/:id": {
+      "source": "WfmController.updateEvent",
+      "roles": ["ADMIN", "NOC", "SUPPORT"],
+      "permissions": null,
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    "PATCH /wfm/operational-eventualities/:id/status": {
+      "source": "WfmController.updateOperationalEventualityStatus",
+      "roles": ["ADMIN"],
+      "permissions": null,
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "PATCH /wfm/visit-requests/:id/context": {
+      "source": "WfmController.updateVisitRequestContext",
+      "roles": ["ADMIN", "NOC", "SALES", "SUPPORT"],
+      "permissions": null,
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "SALES"]
+    },
+    "PATCH /wfm/work-orders/:id/status": {
+      "source": "WfmController.transitionWorkOrderStatus",
+      "roles": ["ADMIN", "CONTRACTOR", "NOC", "SUPPORT", "TECHNICIAN"],
+      "permissions": null,
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "TECHNICIAN", "CONTRACTOR"]
+    },
+    "POST /access-control/profiles": {
+      "source": "AccessControlController.createProfile",
+      "roles": ["ADMIN"],
+      "permissions": ["access.profiles.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "POST /assurance/sla-policies": {
+      "source": "AssuranceController.createSlaPolicy",
+      "roles": ["ADMIN"],
+      "permissions": ["assurance.tickets.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "POST /assurance/tickets/:id/assign": {
+      "source": "AssuranceController.assignTicket",
+      "roles": ["ADMIN", "NOC", "SUPPORT"],
+      "permissions": ["assurance.tickets.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    "POST /assurance/tickets/:id/comments/with-attachments": {
+      "source": "AssuranceController.addCommentWithAttachments",
+      "roles": ["ADMIN", "CONTRACTOR", "NOC", "SUPPORT", "TECHNICIAN"],
+      "permissions": ["assurance.tickets.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    "POST /assurance/tickets/:id/comments": {
+      "source": "AssuranceController.addComment",
+      "roles": ["ADMIN", "CONTRACTOR", "NOC", "SUPPORT", "TECHNICIAN"],
+      "permissions": ["assurance.tickets.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    "POST /assurance/tickets/:id/field-service": {
+      "source": "AssuranceController.requestFieldService",
+      "roles": ["ADMIN", "CONTRACTOR", "NOC", "SUPPORT", "TECHNICIAN"],
+      "permissions": ["assurance.tickets.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    "POST /assurance/tickets/:id/link-execution-order": {
+      "source": "AssuranceController.linkExecutionOrder",
+      "roles": ["ADMIN", "NOC", "SUPPORT"],
+      "permissions": ["assurance.tickets.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    "POST /assurance/tickets/:id/link-work-order": {
+      "source": "AssuranceController.linkWorkOrder",
+      "roles": ["ADMIN", "NOC", "SUPPORT"],
+      "permissions": ["assurance.tickets.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    "POST /assurance/tickets/:id/request-field-service": {
+      "source": "AssuranceController.requestFieldServiceAlias",
+      "roles": ["ADMIN", "CONTRACTOR", "NOC", "SUPPORT", "TECHNICIAN"],
+      "permissions": ["assurance.tickets.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    "POST /assurance/tickets/find-or-create-installation": {
+      "source": "AssuranceController.findOrCreateInstallationTicket",
+      "roles": ["ADMIN", "NOC", "SUPPORT"],
+      "permissions": ["assurance.tickets.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    "POST /assurance/tickets": {
+      "source": "AssuranceController.createTicket",
+      "roles": ["ADMIN", "NOC", "SUPPORT"],
+      "permissions": ["assurance.tickets.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    "POST /auth/change-password": {
+      "source": "AuthController.changePassword",
+      "roles": null,
+      "permissions": null,
+      "guards": ["JwtAuthGuard"],
+      "allowed": [
+        "ADMIN",
+        "NOC",
+        "SUPPORT",
+        "SALES",
+        "TECHNICIAN",
+        "ACCOUNTANT",
+        "HR",
+        "CONTRACTOR",
+        "AUDITOR",
+        "SYSTEM_ADMIN",
+        "IWANA_SUPPORT"
+      ]
+    },
+    "POST /auth/logout": {
+      "source": "AuthController.logout",
+      "roles": null,
+      "permissions": null,
+      "guards": ["JwtAuthGuard"],
+      "allowed": [
+        "ADMIN",
+        "NOC",
+        "SUPPORT",
+        "SALES",
+        "TECHNICIAN",
+        "ACCOUNTANT",
+        "HR",
+        "CONTRACTOR",
+        "AUDITOR",
+        "SYSTEM_ADMIN",
+        "IWANA_SUPPORT"
+      ]
+    },
+    "POST /auth/mfa/disable": {
+      "source": "AuthController.disableMfa",
+      "roles": null,
+      "permissions": null,
+      "guards": ["JwtAuthGuard"],
+      "allowed": [
+        "ADMIN",
+        "NOC",
+        "SUPPORT",
+        "SALES",
+        "TECHNICIAN",
+        "ACCOUNTANT",
+        "HR",
+        "CONTRACTOR",
+        "AUDITOR",
+        "SYSTEM_ADMIN",
+        "IWANA_SUPPORT"
+      ]
+    },
+    "POST /auth/mfa/setup": {
+      "source": "AuthController.setupMfa",
+      "roles": null,
+      "permissions": null,
+      "guards": ["JwtAuthGuard"],
+      "allowed": [
+        "ADMIN",
+        "NOC",
+        "SUPPORT",
+        "SALES",
+        "TECHNICIAN",
+        "ACCOUNTANT",
+        "HR",
+        "CONTRACTOR",
+        "AUDITOR",
+        "SYSTEM_ADMIN",
+        "IWANA_SUPPORT"
+      ]
+    },
+    "POST /auth/mfa/verify": {
+      "source": "AuthController.verifyMfa",
+      "roles": null,
+      "permissions": null,
+      "guards": ["JwtAuthGuard"],
+      "allowed": [
+        "ADMIN",
+        "NOC",
+        "SUPPORT",
+        "SALES",
+        "TECHNICIAN",
+        "ACCOUNTANT",
+        "HR",
+        "CONTRACTOR",
+        "AUDITOR",
+        "SYSTEM_ADMIN",
+        "IWANA_SUPPORT"
+      ]
+    },
+    "POST /auth/platform/mfa/self/setup": {
+      "source": "AuthController.setupPlatformSelfMfa",
+      "roles": null,
+      "permissions": null,
+      "guards": ["JwtAuthGuard"],
+      "allowed": [
+        "ADMIN",
+        "NOC",
+        "SUPPORT",
+        "SALES",
+        "TECHNICIAN",
+        "ACCOUNTANT",
+        "HR",
+        "CONTRACTOR",
+        "AUDITOR",
+        "SYSTEM_ADMIN",
+        "IWANA_SUPPORT"
+      ]
+    },
+    "POST /auth/platform/mfa/self/verify": {
+      "source": "AuthController.verifyPlatformSelfMfa",
+      "roles": null,
+      "permissions": null,
+      "guards": ["JwtAuthGuard"],
+      "allowed": [
+        "ADMIN",
+        "NOC",
+        "SUPPORT",
+        "SALES",
+        "TECHNICIAN",
+        "ACCOUNTANT",
+        "HR",
+        "CONTRACTOR",
+        "AUDITOR",
+        "SYSTEM_ADMIN",
+        "IWANA_SUPPORT"
+      ]
+    },
+    "POST /auth/platform/mfa/setup": {
+      "source": "AuthController.setupPlatformMfa",
+      "roles": null,
+      "permissions": null,
+      "guards": ["JwtAuthGuard"],
+      "allowed": [
+        "ADMIN",
+        "NOC",
+        "SUPPORT",
+        "SALES",
+        "TECHNICIAN",
+        "ACCOUNTANT",
+        "HR",
+        "CONTRACTOR",
+        "AUDITOR",
+        "SYSTEM_ADMIN",
+        "IWANA_SUPPORT"
+      ]
+    },
+    "POST /auth/platform/mfa/verify": {
+      "source": "AuthController.verifyPlatformMfa",
+      "roles": null,
+      "permissions": null,
+      "guards": ["JwtAuthGuard"],
+      "allowed": [
+        "ADMIN",
+        "NOC",
+        "SUPPORT",
+        "SALES",
+        "TECHNICIAN",
+        "ACCOUNTANT",
+        "HR",
+        "CONTRACTOR",
+        "AUDITOR",
+        "SYSTEM_ADMIN",
+        "IWANA_SUPPORT"
+      ]
+    },
+    "POST /billing/courtesies/:id/void": {
+      "source": "BillingCourtesiesController.void",
+      "roles": ["ACCOUNTANT", "ADMIN"],
+      "permissions": ["billing.courtesies.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "ACCOUNTANT"]
+    },
+    "POST /billing/documents/:id/courtesies": {
+      "source": "BillingCourtesiesController.grant",
+      "roles": ["ACCOUNTANT", "ADMIN"],
+      "permissions": ["billing.courtesies.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "ACCOUNTANT"]
+    },
+    "POST /billing/documents/:id/send": {
+      "source": "BillingEmailsController.sendDocument",
+      "roles": ["ACCOUNTANT", "ADMIN"],
+      "permissions": ["billing.invoices.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "ACCOUNTANT"]
+    },
+    "POST /billing/documents/:id/void": {
+      "source": "BillingDocumentsController.void",
+      "roles": ["ACCOUNTANT", "ADMIN"],
+      "permissions": ["billing.invoices.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "ACCOUNTANT"]
+    },
+    "POST /billing/documents/generate-first-charge": {
+      "source": "BillingDocumentsController.generateFirstCharge",
+      "roles": ["ACCOUNTANT", "ADMIN"],
+      "permissions": ["billing.invoices.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "ACCOUNTANT"]
+    },
+    "POST /billing/documents/generate": {
+      "source": "BillingDocumentsController.generate",
+      "roles": ["ACCOUNTANT", "ADMIN"],
+      "permissions": ["billing.invoices.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "ACCOUNTANT"]
+    },
+    "POST /billing/documents/issue": {
+      "source": "BillingDocumentsController.issue",
+      "roles": ["ACCOUNTANT", "ADMIN"],
+      "permissions": ["billing.invoices.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "ACCOUNTANT"]
+    },
+    "POST /billing/payments/:id/allocations/:allocationId/unlink": {
+      "source": "BillingPaymentsController.unlink",
+      "roles": ["ACCOUNTANT", "ADMIN", "AUDITOR", "SALES", "SUPPORT"],
+      "permissions": ["billing.payments.register"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "ACCOUNTANT"]
+    },
+    "POST /billing/payments/:id/allocations": {
+      "source": "BillingPaymentsController.allocate",
+      "roles": ["ACCOUNTANT", "ADMIN", "AUDITOR", "SALES", "SUPPORT"],
+      "permissions": ["billing.payments.register"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "ACCOUNTANT"]
+    },
+    "POST /billing/payments/:id/receipt/send": {
+      "source": "BillingEmailsController.sendReceipt",
+      "roles": ["ACCOUNTANT", "ADMIN", "AUDITOR", "SALES", "SUPPORT"],
+      "permissions": ["billing.payments.register"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "ACCOUNTANT"]
+    },
+    "POST /billing/payments/:id/void": {
+      "source": "BillingPaymentsController.void",
+      "roles": ["ACCOUNTANT", "ADMIN", "AUDITOR", "SALES", "SUPPORT"],
+      "permissions": ["billing.payments.register"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "ACCOUNTANT"]
+    },
+    "POST /billing/payments": {
+      "source": "BillingPaymentsController.register",
+      "roles": ["ACCOUNTANT", "ADMIN", "AUDITOR", "SALES", "SUPPORT"],
+      "permissions": ["billing.payments.register"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "ACCOUNTANT"]
+    },
+    "POST /billing/policy/preview": {
+      "source": "BillingPolicyController.preview",
+      "roles": ["ACCOUNTANT", "ADMIN", "AUDITOR", "SALES", "SUPPORT"],
+      "permissions": ["billing.invoices.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SUPPORT", "SALES", "ACCOUNTANT", "AUDITOR"]
+    },
+    "POST /billing/subscribers/:subscriberId/statement/send": {
+      "source": "BillingEmailsController.sendStatement",
+      "roles": ["ACCOUNTANT", "ADMIN"],
+      "permissions": ["billing.invoices.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "ACCOUNTANT"]
+    },
+    "POST /commercial/bundles": {
+      "source": "BundleController.create",
+      "roles": ["ADMIN", "SYSTEM_ADMIN"],
+      "permissions": ["commercial.catalog.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SYSTEM_ADMIN"]
+    },
+    "POST /commercial/catalog/:id/prices": {
+      "source": "CatalogController.createPrice",
+      "roles": ["ACCOUNTANT", "ADMIN", "SYSTEM_ADMIN"],
+      "permissions": ["commercial.catalog.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "ACCOUNTANT", "SYSTEM_ADMIN"]
+    },
+    "POST /commercial/catalog/plans": {
+      "source": "CatalogController.createPlan",
+      "roles": ["ADMIN", "SYSTEM_ADMIN"],
+      "permissions": ["commercial.catalog.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SYSTEM_ADMIN"]
+    },
+    "POST /commercial/catalog/products": {
+      "source": "CatalogController.createProduct",
+      "roles": ["ADMIN", "SYSTEM_ADMIN"],
+      "permissions": ["commercial.catalog.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SYSTEM_ADMIN"]
+    },
+    "POST /commercial/catalog/services": {
+      "source": "CatalogController.createService",
+      "roles": ["ADMIN", "SYSTEM_ADMIN"],
+      "permissions": ["commercial.catalog.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SYSTEM_ADMIN"]
+    },
+    "POST /commercial/catalog": {
+      "source": "CatalogController.create",
+      "roles": ["ADMIN", "SYSTEM_ADMIN"],
+      "permissions": ["commercial.catalog.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SYSTEM_ADMIN"]
+    },
+    "POST /commercial/compatibility-rules": {
+      "source": "CompatibilityController.create",
+      "roles": ["ADMIN", "SYSTEM_ADMIN"],
+      "permissions": ["commercial.catalog.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SYSTEM_ADMIN"]
+    },
+    "POST /commercial/compatibility/validate": {
+      "source": "CompatibilityController.validateCombination",
+      "roles": ["ADMIN", "AUDITOR", "SALES", "SUPPORT", "SYSTEM_ADMIN"],
+      "permissions": ["commercial.catalog.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SUPPORT", "SALES", "AUDITOR", "SYSTEM_ADMIN"]
+    },
+    "POST /commercial/promotions": {
+      "source": "PromotionController.create",
+      "roles": ["ACCOUNTANT", "ADMIN", "SYSTEM_ADMIN"],
+      "permissions": ["commercial.catalog.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "ACCOUNTANT", "SYSTEM_ADMIN"]
+    },
+    "POST /commercial/tax-rule-applications": {
+      "source": "CommercialTaxAliasController.createApplication",
+      "roles": ["ACCOUNTANT", "ADMIN", "SYSTEM_ADMIN"],
+      "permissions": null,
+      "guards": ["JwtAuthGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "ACCOUNTANT", "SYSTEM_ADMIN"]
+    },
+    "POST /commercial/tax-rules": {
+      "source": "CommercialTaxAliasController.createRule",
+      "roles": ["ACCOUNTANT", "ADMIN", "SYSTEM_ADMIN"],
+      "permissions": null,
+      "guards": ["JwtAuthGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "ACCOUNTANT", "SYSTEM_ADMIN"]
+    },
+    "POST /commercial/tax/simulate": {
+      "source": "CommercialTaxAliasController.simulateTax",
+      "roles": ["ACCOUNTANT", "ADMIN", "SALES", "SYSTEM_ADMIN"],
+      "permissions": null,
+      "guards": ["JwtAuthGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SALES", "ACCOUNTANT", "SYSTEM_ADMIN"]
+    },
+    "POST /crm/contracts/:id/activate-manual": {
+      "source": "ContractsController.activateManual",
+      "roles": ["ADMIN", "SYSTEM_ADMIN"],
+      "permissions": ["crm.expedientes.manage"],
+      "guards": ["ContractsBlockedTitularGuard", "JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SYSTEM_ADMIN"]
+    },
+    "POST /crm/contracts/:id/activate": {
+      "source": "ContractsController.activate",
+      "roles": ["ADMIN", "SALES", "SUPPORT", "SYSTEM_ADMIN"],
+      "permissions": ["crm.expedientes.manage"],
+      "guards": ["ContractsBlockedTitularGuard", "JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SUPPORT", "SALES", "SYSTEM_ADMIN"]
+    },
+    "POST /crm/contracts/:id/archive": {
+      "source": "ContractsController.archive",
+      "roles": ["ADMIN", "SYSTEM_ADMIN"],
+      "permissions": ["crm.expedientes.manage"],
+      "guards": ["ContractsBlockedTitularGuard", "JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SYSTEM_ADMIN"]
+    },
+    "POST /crm/contracts/:id/document-generations": {
+      "source": "ContractDocumentsController.request",
+      "roles": ["ADMIN", "SUPPORT", "SYSTEM_ADMIN", "TECHNICIAN"],
+      "permissions": ["operations.execution_orders.execute"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "TECHNICIAN", "SYSTEM_ADMIN"]
+    },
+    "POST /crm/contracts/:id/plan-change": {
+      "source": "ContractsController.changePlan",
+      "roles": ["ADMIN", "SALES", "SUPPORT", "SYSTEM_ADMIN"],
+      "permissions": ["crm.expedientes.manage"],
+      "guards": ["ContractsBlockedTitularGuard", "JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SUPPORT", "SALES", "SYSTEM_ADMIN"]
+    },
+    "POST /crm/contracts/:id/reactivate": {
+      "source": "ContractsController.reactivate",
+      "roles": ["ADMIN", "SUPPORT"],
+      "permissions": ["crm.subscribers.manage"],
+      "guards": ["ContractsBlockedTitularGuard", "JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SUPPORT"]
+    },
+    "POST /crm/contracts/:id/signature": {
+      "source": "ContractSignatureController.sign",
+      "roles": ["ADMIN", "SUPPORT", "SYSTEM_ADMIN", "TECHNICIAN"],
+      "permissions": ["operations.execution_orders.execute"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "TECHNICIAN", "SYSTEM_ADMIN"]
+    },
+    "POST /crm/contracts/:id/stratum-evidence": {
+      "source": "ContractsController.uploadStratumEvidence",
+      "roles": ["ADMIN", "SALES", "SUPPORT", "SYSTEM_ADMIN"],
+      "permissions": ["crm.expedientes.manage"],
+      "guards": ["ContractsBlockedTitularGuard", "JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SUPPORT", "SALES", "SYSTEM_ADMIN"]
+    },
+    "POST /crm/contracts/:id/suspend": {
+      "source": "ContractsController.suspend",
+      "roles": ["ADMIN", "SUPPORT"],
+      "permissions": ["crm.subscribers.manage"],
+      "guards": ["ContractsBlockedTitularGuard", "JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SUPPORT"]
+    },
+    "POST /crm/contracts/:id/terminate": {
+      "source": "ContractsController.terminate",
+      "roles": ["ADMIN", "SUPPORT"],
+      "permissions": ["crm.subscribers.manage"],
+      "guards": ["ContractsBlockedTitularGuard", "JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SUPPORT"]
+    },
+    "POST /crm/contracts": {
+      "source": "ContractsController.create",
+      "roles": ["ADMIN", "SALES", "SUPPORT", "SYSTEM_ADMIN"],
+      "permissions": ["crm.expedientes.manage"],
+      "guards": [
+        "ContractsBlockedTitularGuard",
+        "JwtAuthGuard",
+        "PermissionsGuard",
+        "RejectClientStratumEvidenceGuard",
+        "RolesGuard"
+      ],
+      "allowed": ["ADMIN", "SUPPORT", "SALES", "SYSTEM_ADMIN"]
+    },
+    "POST /crm/expedientes/:id/attribution": {
+      "source": "AttributionsController.create",
+      "roles": ["ADMIN", "SYSTEM_ADMIN"],
+      "permissions": null,
+      "guards": ["JwtAuthGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SYSTEM_ADMIN"]
+    },
+    "POST /crm/expedientes/:id/consents": {
+      "source": "ExpedientesController.createConsent",
+      "roles": ["ADMIN", "SALES", "SYSTEM_ADMIN"],
+      "permissions": ["crm.expedientes.manage"],
+      "guards": [
+        "ExpedientesBlockedTitularGuard",
+        "JwtAuthGuard",
+        "PermissionsGuard",
+        "RolesGuard"
+      ],
+      "allowed": ["ADMIN", "SALES", "SYSTEM_ADMIN"]
+    },
+    "POST /crm/expedientes/:id/contact-attempts": {
+      "source": "ExpedientesController.createContactAttempt",
+      "roles": ["ADMIN", "SALES", "SUPPORT", "SYSTEM_ADMIN"],
+      "permissions": ["crm.expedientes.manage"],
+      "guards": [
+        "ExpedientesBlockedTitularGuard",
+        "JwtAuthGuard",
+        "PermissionsGuard",
+        "RolesGuard"
+      ],
+      "allowed": ["ADMIN", "SUPPORT", "SALES", "SYSTEM_ADMIN"]
+    },
+    "POST /crm/expedientes/:id/coverage-checks": {
+      "source": "ExpedientesController.createCoverageCheck",
+      "roles": ["ADMIN", "SALES", "SYSTEM_ADMIN", "TECHNICIAN"],
+      "permissions": null,
+      "guards": [
+        "ExpedientesBlockedTitularGuard",
+        "JwtAuthGuard",
+        "PermissionsGuard",
+        "RolesGuard"
+      ],
+      "allowed": ["ADMIN", "SALES", "TECHNICIAN", "SYSTEM_ADMIN"]
+    },
+    "POST /crm/expedientes/:id/document-supports/:documentKey/upload": {
+      "source": "ExpedientesController.uploadDocumentSupport",
+      "roles": ["ADMIN", "SALES", "SUPPORT", "SYSTEM_ADMIN"],
+      "permissions": ["crm.expedientes.manage"],
+      "guards": [
+        "ExpedientesBlockedTitularGuard",
+        "JwtAuthGuard",
+        "PermissionsGuard",
+        "RolesGuard"
+      ],
+      "allowed": ["ADMIN", "SUPPORT", "SALES", "SYSTEM_ADMIN"]
+    },
+    "POST /crm/expedientes/:id/reactivate": {
+      "source": "ExpedientesController.reactivate",
+      "roles": ["ADMIN", "SALES", "SYSTEM_ADMIN"],
+      "permissions": ["crm.expedientes.manage"],
+      "guards": [
+        "ExpedientesBlockedTitularGuard",
+        "JwtAuthGuard",
+        "PermissionsGuard",
+        "RolesGuard"
+      ],
+      "allowed": ["ADMIN", "SALES", "SYSTEM_ADMIN"]
+    },
+    "POST /crm/expedientes/:id/retry-conversion": {
+      "source": "ExpedientesController.retryConversion",
+      "roles": ["ADMIN", "SYSTEM_ADMIN"],
+      "permissions": ["crm.subscribers.manage"],
+      "guards": [
+        "ExpedientesBlockedTitularGuard",
+        "JwtAuthGuard",
+        "PermissionsGuard",
+        "RolesGuard"
+      ],
+      "allowed": ["ADMIN", "SYSTEM_ADMIN"]
+    },
+    "POST /crm/expedientes": {
+      "source": "ExpedientesController.create",
+      "roles": ["ADMIN", "SALES", "SUPPORT", "SYSTEM_ADMIN"],
+      "permissions": ["crm.expedientes.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SUPPORT", "SALES", "SYSTEM_ADMIN"]
+    },
+    "POST /crm/subscriber-tags": {
+      "source": "SubscriberTagCatalogController.create",
+      "roles": ["ADMIN"],
+      "permissions": ["crm.subscribers.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "POST /crm/subscribers/:subscriberId/contracts/from-expediente": {
+      "source": "ContractsController.createFromExpediente",
+      "roles": ["ADMIN", "SALES", "SUPPORT", "SYSTEM_ADMIN"],
+      "permissions": ["crm.expedientes.manage"],
+      "guards": [
+        "ContractsBlockedTitularGuard",
+        "JwtAuthGuard",
+        "PermissionsGuard",
+        "RejectClientStratumEvidenceGuard",
+        "RolesGuard"
+      ],
+      "allowed": ["ADMIN", "SUPPORT", "SALES", "SYSTEM_ADMIN"]
+    },
+    "POST /crm/subscribers/:subscriberId/contracts": {
+      "source": "ContractsController.createForSubscriber",
+      "roles": ["ADMIN", "SALES", "SUPPORT", "SYSTEM_ADMIN"],
+      "permissions": ["crm.expedientes.manage"],
+      "guards": [
+        "ContractsBlockedTitularGuard",
+        "JwtAuthGuard",
+        "PermissionsGuard",
+        "RejectClientStratumEvidenceGuard",
+        "RolesGuard"
+      ],
+      "allowed": ["ADMIN", "SUPPORT", "SALES", "SYSTEM_ADMIN"]
+    },
+    "POST /crm/subscribers/:subscriberId/notes": {
+      "source": "SubscriberNotesController.create",
+      "roles": ["ADMIN", "SALES", "SUPPORT"],
+      "permissions": ["crm.subscribers.manage"],
+      "guards": [
+        "JwtAuthGuard",
+        "PermissionsGuard",
+        "RolesGuard",
+        "SubscribersBlockedTitularGuard"
+      ],
+      "allowed": ["ADMIN", "SUPPORT", "SALES"]
+    },
+    "POST /crm/subscribers/:subscriberId/services/preview": {
+      "source": "ContractsController.previewSubscriberServices",
+      "roles": ["ADMIN", "SUPPORT"],
+      "permissions": ["crm.subscribers.manage"],
+      "guards": ["ContractsBlockedTitularGuard", "JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SUPPORT"]
+    },
+    "POST /crm/subscribers/:subscriberId/services/reactivate": {
+      "source": "ContractsController.reactivateSubscriberServices",
+      "roles": ["ADMIN", "SUPPORT"],
+      "permissions": ["crm.subscribers.manage"],
+      "guards": ["ContractsBlockedTitularGuard", "JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SUPPORT"]
+    },
+    "POST /crm/subscribers/:subscriberId/services/suspend": {
+      "source": "ContractsController.suspendSubscriberServices",
+      "roles": ["ADMIN", "SUPPORT"],
+      "permissions": ["crm.subscribers.manage"],
+      "guards": ["ContractsBlockedTitularGuard", "JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SUPPORT"]
+    },
+    "POST /crm/subscribers/:subscriberId/services/terminate": {
+      "source": "ContractsController.terminateSubscriberServices",
+      "roles": ["ADMIN", "SUPPORT"],
+      "permissions": ["crm.subscribers.manage"],
+      "guards": ["ContractsBlockedTitularGuard", "JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SUPPORT"]
+    },
+    "POST /crm/subscribers/:subscriberId/tax-profile/confirm": {
+      "source": "SubscriberTaxController.confirmProfile",
+      "roles": ["ACCOUNTANT", "ADMIN", "SYSTEM_ADMIN"],
+      "permissions": ["crm.subscribers.manage"],
+      "guards": [
+        "JwtAuthGuard",
+        "PermissionsGuard",
+        "RolesGuard",
+        "SubscribersBlockedTitularGuard"
+      ],
+      "allowed": ["ADMIN", "ACCOUNTANT", "SYSTEM_ADMIN"]
+    },
+    "POST /crm/subscribers/:subscriberId/tax-profile/suggest-vat": {
+      "source": "SubscriberTaxController.suggestVat",
+      "roles": ["ACCOUNTANT", "ADMIN", "SYSTEM_ADMIN"],
+      "permissions": ["crm.subscribers.manage"],
+      "guards": [
+        "JwtAuthGuard",
+        "PermissionsGuard",
+        "RolesGuard",
+        "SubscribersBlockedTitularGuard"
+      ],
+      "allowed": ["ADMIN", "ACCOUNTANT", "SYSTEM_ADMIN"]
+    },
+    "POST /crm/subscribers/search": {
+      "source": "SubscribersController.search",
+      "roles": ["ACCOUNTANT", "ADMIN", "NOC", "SALES", "SUPPORT"],
+      "permissions": ["crm.subscribers.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "SALES", "ACCOUNTANT"]
+    },
+    "POST /crm/subscribers": {
+      "source": "SubscribersController.create",
+      "roles": ["ADMIN", "IWANA_SUPPORT", "SALES", "SYSTEM_ADMIN"],
+      "permissions": ["crm.subscribers.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SALES", "SYSTEM_ADMIN", "IWANA_SUPPORT"]
+    },
+    "POST /inventory/adjustments": {
+      "source": "InventoryController.createAdjustment",
+      "roles": ["ADMIN"],
+      "permissions": ["inventory.stock.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "POST /inventory/categories": {
+      "source": "InventoryController.createCategory",
+      "roles": ["ADMIN", "NOC", "SUPPORT"],
+      "permissions": ["inventory.stock.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    "POST /inventory/counter-purchases": {
+      "source": "InventoryController.createCounterPurchase",
+      "roles": ["ADMIN", "NOC", "SUPPORT"],
+      "permissions": ["inventory.stock.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    "POST /inventory/counts/:id/cancel": {
+      "source": "InventoryController.cancelCount",
+      "roles": ["ADMIN", "NOC", "SUPPORT"],
+      "permissions": ["inventory.stock.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    "POST /inventory/counts/:id/close": {
+      "source": "InventoryController.closeCount",
+      "roles": ["ADMIN"],
+      "permissions": ["inventory.stock.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "POST /inventory/counts": {
+      "source": "InventoryController.createCount",
+      "roles": ["ADMIN", "NOC", "SUPPORT"],
+      "permissions": ["inventory.stock.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    "POST /inventory/issues/:id/cancel": {
+      "source": "InventoryController.cancelIssue",
+      "roles": ["ADMIN", "NOC", "SUPPORT"],
+      "permissions": ["inventory.stock.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    "POST /inventory/issues/:id/dispatch": {
+      "source": "InventoryController.dispatchIssue",
+      "roles": ["ADMIN", "NOC", "SUPPORT"],
+      "permissions": ["inventory.stock.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    "POST /inventory/issues": {
+      "source": "InventoryController.createIssue",
+      "roles": ["ADMIN", "NOC", "SUPPORT"],
+      "permissions": ["inventory.stock.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    "POST /inventory/items": {
+      "source": "InventoryController.createItem",
+      "roles": ["ADMIN", "NOC", "SUPPORT"],
+      "permissions": ["inventory.stock.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    "POST /inventory/locations": {
+      "source": "InventoryController.createLocation",
+      "roles": ["ADMIN", "NOC", "SUPPORT"],
+      "permissions": ["inventory.stock.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    "POST /inventory/movements/execution-order": {
+      "source": "InventoryController.movementFromExecutionOrder",
+      "roles": ["ADMIN", "NOC", "SUPPORT"],
+      "permissions": ["inventory.stock.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    "POST /inventory/movements/internal-consumption": {
+      "source": "InventoryController.internalConsumption",
+      "roles": ["ADMIN", "NOC", "SUPPORT"],
+      "permissions": ["inventory.stock.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    "POST /inventory/movements/sale": {
+      "source": "InventoryController.sale",
+      "roles": ["ADMIN", "NOC", "SUPPORT"],
+      "permissions": ["inventory.stock.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    "POST /inventory/returns": {
+      "source": "InventoryController.registerReturn",
+      "roles": ["ADMIN", "NOC", "SUPPORT"],
+      "permissions": ["inventory.stock.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    "POST /inventory/transfers": {
+      "source": "InventoryController.transfer",
+      "roles": ["ADMIN", "NOC", "SUPPORT"],
+      "permissions": ["inventory.stock.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    "POST /inventory/write-offs/:id/approve": {
+      "source": "InventoryController.approveWriteOff",
+      "roles": ["ADMIN"],
+      "permissions": ["inventory.stock.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "POST /inventory/write-offs/:id/reject": {
+      "source": "InventoryController.rejectWriteOff",
+      "roles": ["ADMIN"],
+      "permissions": ["inventory.stock.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "POST /inventory/write-offs": {
+      "source": "InventoryController.createWriteOffRequest",
+      "roles": ["ADMIN", "NOC", "SUPPORT"],
+      "permissions": ["inventory.stock.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    "POST /media/upload": {
+      "source": "MediaController.upload",
+      "roles": ["ADMIN"],
+      "permissions": null,
+      "guards": ["AbacGuard", "JwtAuthGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "POST /migration/batches/:id/promote": {
+      "source": "MigrationBatchesController.promote",
+      "roles": ["ADMIN"],
+      "permissions": ["migration.import.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "POST /migration/batches/:id/reconcile": {
+      "source": "MigrationBatchesController.reconcile",
+      "roles": ["ADMIN"],
+      "permissions": ["migration.import.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "POST /migration/batches/:id/refresh-authors": {
+      "source": "MigrationBatchesController.refreshAuthors",
+      "roles": ["ADMIN"],
+      "permissions": ["migration.import.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "POST /migration/batches/:id/revert": {
+      "source": "MigrationBatchesController.revert",
+      "roles": ["ADMIN"],
+      "permissions": ["migration.import.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "POST /migration/batches": {
+      "source": "MigrationBatchesController.create",
+      "roles": ["ADMIN"],
+      "permissions": ["migration.import.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "POST /migration/mappings": {
+      "source": "MigrationMappingsController.create",
+      "roles": ["ADMIN"],
+      "permissions": ["migration.import.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "POST /migration/uisp-connection/test": {
+      "source": "MigrationSourceConnectionController.test",
+      "roles": ["ADMIN"],
+      "permissions": ["migration.import.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "POST /migration/uisp-users/fetch": {
+      "source": "MigrationUispUsersController.fetch",
+      "roles": ["ADMIN"],
+      "permissions": ["migration.import.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "POST /migration/uisp-users/invite": {
+      "source": "MigrationUispUsersController.invite",
+      "roles": ["ADMIN"],
+      "permissions": ["migration.import.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "POST /migration/uisp-users/reopen": {
+      "source": "MigrationUispUsersController.reopen",
+      "roles": ["ADMIN"],
+      "permissions": ["migration.import.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "POST /migration/uisp-users/resolve": {
+      "source": "MigrationUispUsersController.resolve",
+      "roles": ["ADMIN"],
+      "permissions": ["migration.import.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "POST /network/ipv4-networks/:id/activate": {
+      "source": "NetworkCatalogController.setIpv4NetworkActive",
+      "roles": ["ADMIN", "NOC"],
+      "permissions": ["network.catalog.manage"],
+      "guards": ["JwtAuthGuard", "NetworkTenantGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC"]
+    },
+    "POST /network/ipv4-networks/:id/deactivate": {
+      "source": "NetworkCatalogController.setIpv4NetworkInactive",
+      "roles": ["ADMIN", "NOC"],
+      "permissions": ["network.catalog.manage"],
+      "guards": ["JwtAuthGuard", "NetworkTenantGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC"]
+    },
+    "POST /network/ipv4-networks": {
+      "source": "NetworkCatalogController.createIpv4Network",
+      "roles": ["ADMIN", "NOC"],
+      "permissions": ["network.catalog.manage"],
+      "guards": ["JwtAuthGuard", "NetworkTenantGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC"]
+    },
+    "POST /network/provisioning/:id/certify": {
+      "source": "NetworkProvisioningController.certify",
+      "roles": ["ADMIN", "NOC"],
+      "permissions": ["network.provisioning.certify"],
+      "guards": ["JwtAuthGuard", "NetworkTenantGuard", "RolesGuard", "TenantAwareThrottlerGuard"],
+      "allowed": ["ADMIN", "NOC"]
+    },
+    "POST /network/provisioning/:id/release": {
+      "source": "NetworkProvisioningController.release",
+      "roles": ["ADMIN", "NOC"],
+      "permissions": ["network.provisioning.execute"],
+      "guards": ["JwtAuthGuard", "NetworkTenantGuard", "RolesGuard", "TenantAwareThrottlerGuard"],
+      "allowed": ["ADMIN", "NOC"]
+    },
+    "POST /network/provisioning/regularize": {
+      "source": "NetworkProvisioningController.regularize",
+      "roles": ["ADMIN", "NOC"],
+      "permissions": ["network.provisioning.regularize"],
+      "guards": ["JwtAuthGuard", "NetworkTenantGuard", "RolesGuard", "TenantAwareThrottlerGuard"],
+      "allowed": ["ADMIN", "NOC"]
+    },
+    "POST /network/provisioning/reserve": {
+      "source": "NetworkProvisioningController.reserve",
+      "roles": ["ADMIN", "NOC"],
+      "permissions": ["network.provisioning.execute"],
+      "guards": ["JwtAuthGuard", "NetworkTenantGuard", "RolesGuard", "TenantAwareThrottlerGuard"],
+      "allowed": ["ADMIN", "NOC"]
+    },
+    "POST /network/routers/:id/activate": {
+      "source": "NetworkCatalogController.setRouterActive",
+      "roles": ["ADMIN", "NOC"],
+      "permissions": ["network.catalog.manage"],
+      "guards": ["JwtAuthGuard", "NetworkTenantGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC"]
+    },
+    "POST /network/routers/:id/deactivate": {
+      "source": "NetworkCatalogController.setRouterInactive",
+      "roles": ["ADMIN", "NOC"],
+      "permissions": ["network.catalog.manage"],
+      "guards": ["JwtAuthGuard", "NetworkTenantGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC"]
+    },
+    "POST /network/routers/:id/interfaces/:interfaceId/activate": {
+      "source": "NetworkCatalogController.activateRouterInterface",
+      "roles": ["ADMIN", "NOC"],
+      "permissions": ["network.catalog.manage"],
+      "guards": ["JwtAuthGuard", "NetworkTenantGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC"]
+    },
+    "POST /network/routers/:id/interfaces/:interfaceId/deactivate": {
+      "source": "NetworkCatalogController.deactivateRouterInterface",
+      "roles": ["ADMIN", "NOC"],
+      "permissions": ["network.catalog.manage"],
+      "guards": ["JwtAuthGuard", "NetworkTenantGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC"]
+    },
+    "POST /network/routers/:id/interfaces/:interfaceId/ipv4-addresses/:addressId/correct": {
+      "source": "NetworkCatalogController.correctInterfaceIpv4Address",
+      "roles": ["ADMIN", "NOC"],
+      "permissions": ["network.catalog.manage"],
+      "guards": ["JwtAuthGuard", "NetworkTenantGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC"]
+    },
+    "POST /network/routers/:id/interfaces/:interfaceId/ipv4-addresses": {
+      "source": "NetworkCatalogController.createInterfaceIpv4Address",
+      "roles": ["ADMIN", "NOC"],
+      "permissions": ["network.catalog.manage"],
+      "guards": ["JwtAuthGuard", "NetworkTenantGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC"]
+    },
+    "POST /network/routers/:id/interfaces": {
+      "source": "NetworkCatalogController.createRouterInterface",
+      "roles": ["ADMIN", "NOC"],
+      "permissions": ["network.catalog.manage"],
+      "guards": ["JwtAuthGuard", "NetworkTenantGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC"]
+    },
+    "POST /network/routers/:id/ipv4-networks": {
+      "source": "NetworkCatalogController.createAssistedIpv4Network",
+      "roles": ["ADMIN", "NOC"],
+      "permissions": ["network.catalog.manage"],
+      "guards": ["JwtAuthGuard", "NetworkTenantGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC"]
+    },
+    "POST /network/routers": {
+      "source": "NetworkCatalogController.createRouter",
+      "roles": ["ADMIN", "NOC"],
+      "permissions": ["network.catalog.manage"],
+      "guards": ["JwtAuthGuard", "NetworkTenantGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC"]
+    },
+    "POST /organization/business-hours/exceptions": {
+      "source": "OrganizationController.createException",
+      "roles": ["ADMIN"],
+      "permissions": ["organization.hours.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "POST /organization/sites": {
+      "source": "OrganizationController.create",
+      "roles": ["ADMIN"],
+      "permissions": ["organization.sites.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "POST /parties/:id/contacts": {
+      "source": "PartiesController.upsertContact",
+      "roles": ["ADMIN"],
+      "permissions": null,
+      "guards": ["JwtAuthGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "POST /parties/:id/roles": {
+      "source": "PartiesController.assignRole",
+      "roles": ["ADMIN"],
+      "permissions": null,
+      "guards": ["JwtAuthGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "POST /parties": {
+      "source": "PartiesController.create",
+      "roles": ["ADMIN"],
+      "permissions": null,
+      "guards": ["JwtAuthGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "POST /portal/search": {
+      "source": "PortalSearchController.search",
+      "roles": [
+        "ACCOUNTANT",
+        "ADMIN",
+        "AUDITOR",
+        "CONTRACTOR",
+        "NOC",
+        "SALES",
+        "SUPPORT",
+        "TECHNICIAN"
+      ],
+      "permissions": null,
+      "guards": ["JwtAuthGuard", "RolesGuard"],
+      "allowed": [
+        "ADMIN",
+        "NOC",
+        "SUPPORT",
+        "SALES",
+        "TECHNICIAN",
+        "ACCOUNTANT",
+        "CONTRACTOR",
+        "AUDITOR"
+      ]
+    },
+    "POST /privacy/authorizations": {
+      "source": "AuthorizationsController.create",
+      "roles": ["ADMIN", "AUDITOR"],
+      "permissions": ["privacy.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "POST /privacy/evidence": {
+      "source": "PrivacyEvidenceController.upload",
+      "roles": ["ADMIN", "AUDITOR"],
+      "permissions": ["privacy.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "POST /privacy/incidents/:id/reported": {
+      "source": "IncidentsController.report",
+      "roles": ["ADMIN", "AUDITOR"],
+      "permissions": ["privacy.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "POST /privacy/incidents": {
+      "source": "IncidentsController.create",
+      "roles": ["ADMIN", "AUDITOR"],
+      "permissions": ["privacy.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "POST /privacy/legal-texts": {
+      "source": "LegalTextsController.create",
+      "roles": ["ADMIN", "AUDITOR"],
+      "permissions": ["privacy.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "POST /privacy/requests/:id/complete": {
+      "source": "PrivacyRequestsController.complete",
+      "roles": ["ADMIN", "AUDITOR"],
+      "permissions": ["privacy.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "POST /privacy/requests/:id/extend": {
+      "source": "PrivacyRequestsController.extend",
+      "roles": ["ADMIN", "AUDITOR"],
+      "permissions": ["privacy.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "POST /privacy/requests/:id/reject": {
+      "source": "PrivacyRequestsController.reject",
+      "roles": ["ADMIN", "AUDITOR"],
+      "permissions": ["privacy.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "POST /privacy/requests/:id/require-info": {
+      "source": "PrivacyRequestsController.requireInfo",
+      "roles": ["ADMIN", "AUDITOR"],
+      "permissions": ["privacy.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "POST /privacy/requests/:id/resolve": {
+      "source": "PrivacyRequestsController.resolve",
+      "roles": ["ADMIN", "AUDITOR"],
+      "permissions": ["privacy.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "POST /privacy/requests/:id/tasks/:taskId/complete": {
+      "source": "PrivacyRequestsController.completeTask",
+      "roles": ["ADMIN", "AUDITOR"],
+      "permissions": ["privacy.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "POST /privacy/requests/:id/transfer": {
+      "source": "PrivacyRequestsController.transfer",
+      "roles": ["ADMIN", "AUDITOR"],
+      "permissions": ["privacy.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "POST /privacy/requests/:id/verify-identity": {
+      "source": "PrivacyRequestsController.verifyIdentity",
+      "roles": ["ADMIN", "AUDITOR"],
+      "permissions": ["privacy.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "POST /privacy/requests": {
+      "source": "PrivacyRequestsController.create",
+      "roles": ["ADMIN", "AUDITOR"],
+      "permissions": ["privacy.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "POST /purchasing/orders/:id/approve": {
+      "source": "PurchasingController.approveOrder",
+      "roles": ["ADMIN", "NOC", "SUPPORT"],
+      "permissions": ["inventory.purchasing.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    "POST /purchasing/orders/:id/cancel": {
+      "source": "PurchasingController.cancelOrder",
+      "roles": ["ADMIN", "NOC", "SUPPORT"],
+      "permissions": ["inventory.purchasing.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    "POST /purchasing/orders/:id/close": {
+      "source": "PurchasingController.closeOrder",
+      "roles": ["ADMIN", "NOC", "SUPPORT"],
+      "permissions": ["inventory.purchasing.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    "POST /purchasing/orders/:id/receipts": {
+      "source": "PurchasingController.receiveOrder",
+      "roles": ["ADMIN", "NOC", "SUPPORT"],
+      "permissions": ["inventory.purchasing.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    "POST /purchasing/orders": {
+      "source": "PurchasingController.createOrder",
+      "roles": ["ADMIN", "NOC", "SUPPORT"],
+      "permissions": ["inventory.purchasing.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    "POST /purchasing/requests/:id/approve": {
+      "source": "PurchasingController.approveRequest",
+      "roles": ["ADMIN", "NOC", "SUPPORT"],
+      "permissions": ["inventory.purchasing.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    "POST /purchasing/requests/:id/awards": {
+      "source": "PurchasingController.createAwards",
+      "roles": ["ADMIN", "NOC", "SUPPORT"],
+      "permissions": ["inventory.purchasing.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    "POST /purchasing/requests/:id/cancel": {
+      "source": "PurchasingController.cancelRequest",
+      "roles": ["ADMIN", "NOC", "SUPPORT"],
+      "permissions": ["inventory.purchasing.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    "POST /purchasing/requests/:id/quotes": {
+      "source": "PurchasingController.addQuote",
+      "roles": ["ADMIN", "NOC", "SUPPORT"],
+      "permissions": ["inventory.purchasing.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    "POST /purchasing/requests/:id/reject": {
+      "source": "PurchasingController.rejectRequest",
+      "roles": ["ADMIN", "NOC", "SUPPORT"],
+      "permissions": ["inventory.purchasing.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    "POST /purchasing/requests/:id/rfq": {
+      "source": "PurchasingController.createRfq",
+      "roles": ["ADMIN", "NOC", "SUPPORT"],
+      "permissions": ["inventory.purchasing.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    "POST /purchasing/requests": {
+      "source": "PurchasingController.createRequest",
+      "roles": ["ADMIN", "NOC", "SUPPORT"],
+      "permissions": ["inventory.purchasing.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    "POST /purchasing/rfqs/:rfqId/close": {
+      "source": "PurchasingController.closeRfq",
+      "roles": ["ADMIN", "NOC", "SUPPORT"],
+      "permissions": ["inventory.purchasing.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    "POST /purchasing/rfqs/:rfqId/invitations/:invId/decline": {
+      "source": "PurchasingController.declineInvitation",
+      "roles": ["ADMIN", "NOC", "SUPPORT"],
+      "permissions": ["inventory.purchasing.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    "POST /purchasing/rfqs/:rfqId/invitations": {
+      "source": "PurchasingController.inviteSuppliers",
+      "roles": ["ADMIN", "NOC", "SUPPORT"],
+      "permissions": ["inventory.purchasing.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    "POST /purchasing/rfqs/:rfqId/send": {
+      "source": "PurchasingController.sendRfq",
+      "roles": ["ADMIN", "NOC", "SUPPORT"],
+      "permissions": ["inventory.purchasing.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    "POST /purchasing/suppliers/:partyRefId/status": {
+      "source": "PurchasingController.setSupplierStatus",
+      "roles": ["ADMIN", "NOC", "SUPPORT"],
+      "permissions": ["inventory.purchasing.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    "POST /purchasing/suppliers": {
+      "source": "PurchasingController.createSupplier",
+      "roles": ["ADMIN", "NOC", "SUPPORT"],
+      "permissions": ["inventory.purchasing.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    "POST /quotes/:id/accept": {
+      "source": "QuotesController.accept",
+      "roles": ["ADMIN", "SALES", "SYSTEM_ADMIN"],
+      "permissions": ["crm.expedientes.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SALES", "SYSTEM_ADMIN"]
+    },
+    "POST /quotes": {
+      "source": "QuotesController.create",
+      "roles": ["ADMIN", "SALES", "SUPPORT", "SYSTEM_ADMIN"],
+      "permissions": ["crm.expedientes.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SUPPORT", "SALES", "SYSTEM_ADMIN"]
+    },
+    "POST /subscribers/:subscriberId/habeas-data/arco": {
+      "source": "HabeasDataController.createArcoRequest",
+      "roles": ["ADMIN", "SALES", "SUPPORT", "SYSTEM_ADMIN"],
+      "permissions": ["crm.expedientes.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SUPPORT", "SALES", "SYSTEM_ADMIN"]
+    },
+    "POST /subscribers/:subscriberId/habeas-data/consent": {
+      "source": "HabeasDataController.createConsent",
+      "roles": ["ADMIN", "SALES", "SUPPORT", "SYSTEM_ADMIN"],
+      "permissions": ["crm.expedientes.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SUPPORT", "SALES", "SYSTEM_ADMIN"]
+    },
+    "POST /tasks/:id/assign": {
+      "source": "TasksController.assign",
+      "roles": ["ADMIN", "NOC", "SUPPORT"],
+      "permissions": ["operations.tasks.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard", "TenantAwareThrottlerGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    "POST /tasks/:id/link-schedule-event": {
+      "source": "TasksController.linkScheduleEvent",
+      "roles": ["ADMIN", "NOC", "SUPPORT"],
+      "permissions": ["operations.tasks.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard", "TenantAwareThrottlerGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    "POST /tasks/:id/link-work-order": {
+      "source": "TasksController.linkWorkOrder",
+      "roles": ["ADMIN", "NOC", "SUPPORT"],
+      "permissions": ["operations.tasks.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard", "TenantAwareThrottlerGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    "POST /tasks/:id/transition": {
+      "source": "TasksController.transition",
+      "roles": ["ADMIN", "NOC", "SUPPORT", "TECHNICIAN"],
+      "permissions": ["operations.tasks.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard", "TenantAwareThrottlerGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "TECHNICIAN"]
+    },
+    "POST /tasks/execution-order-templates/:templateId/versions": {
+      "source": "ExecutionOrderTemplatesController.createVersion",
+      "roles": ["ADMIN", "NOC"],
+      "permissions": ["operations.execution_order_templates.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard", "TenantAwareThrottlerGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "POST /tasks/execution-order-templates/versions/:versionId/publish": {
+      "source": "ExecutionOrderTemplatesController.publish",
+      "roles": ["ADMIN", "NOC"],
+      "permissions": ["operations.execution_order_templates.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard", "TenantAwareThrottlerGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "POST /tasks/execution-order-templates/versions/:versionId/retire": {
+      "source": "ExecutionOrderTemplatesController.retire",
+      "roles": ["ADMIN", "NOC"],
+      "permissions": ["operations.execution_order_templates.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard", "TenantAwareThrottlerGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "POST /tasks/execution-order-templates": {
+      "source": "ExecutionOrderTemplatesController.create",
+      "roles": ["ADMIN", "NOC"],
+      "permissions": ["operations.execution_order_templates.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard", "TenantAwareThrottlerGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "POST /tasks/execution-orders/:id/annul": {
+      "source": "ExecutionOrdersController.annul",
+      "roles": ["ADMIN", "NOC", "SUPPORT"],
+      "permissions": ["operations.execution_orders.supervise"],
+      "guards": [
+        "ExecutionOrderAccessGuard",
+        "JwtAuthGuard",
+        "PermissionsGuard",
+        "RolesGuard",
+        "TenantAwareThrottlerGuard"
+      ],
+      "allowed": ["ADMIN", "NOC"]
+    },
+    "POST /tasks/execution-orders/:id/assign": {
+      "source": "ExecutionOrdersController.assign",
+      "roles": ["ADMIN", "NOC", "SUPPORT"],
+      "permissions": ["operations.execution_orders.supervise"],
+      "guards": [
+        "ExecutionOrderAccessGuard",
+        "JwtAuthGuard",
+        "PermissionsGuard",
+        "RolesGuard",
+        "TenantAwareThrottlerGuard"
+      ],
+      "allowed": ["ADMIN", "NOC"]
+    },
+    "POST /tasks/execution-orders/:id/block": {
+      "source": "ExecutionOrdersController.block",
+      "roles": ["ADMIN", "CONTRACTOR", "NOC", "SUPPORT", "TECHNICIAN"],
+      "permissions": ["operations.execution_orders.execute"],
+      "guards": [
+        "ExecutionOrderAccessGuard",
+        "JwtAuthGuard",
+        "PermissionsGuard",
+        "RolesGuard",
+        "TenantAwareThrottlerGuard"
+      ],
+      "allowed": ["ADMIN", "TECHNICIAN", "CONTRACTOR"]
+    },
+    "POST /tasks/execution-orders/:id/close": {
+      "source": "ExecutionOrdersController.close",
+      "roles": ["ADMIN", "CONTRACTOR", "NOC", "SUPPORT", "TECHNICIAN"],
+      "permissions": ["operations.execution_orders.execute"],
+      "guards": [
+        "ExecutionOrderAccessGuard",
+        "JwtAuthGuard",
+        "PermissionsGuard",
+        "RolesGuard",
+        "TenantAwareThrottlerGuard"
+      ],
+      "allowed": ["ADMIN", "TECHNICIAN", "CONTRACTOR"]
+    },
+    "POST /tasks/execution-orders/:id/evidence-assets": {
+      "source": "ExecutionOrdersController.createEvidenceAsset",
+      "roles": ["ADMIN", "CONTRACTOR", "NOC", "SUPPORT", "TECHNICIAN"],
+      "permissions": ["operations.execution_orders.execute"],
+      "guards": [
+        "ExecutionOrderAccessGuard",
+        "JwtAuthGuard",
+        "PermissionsGuard",
+        "RolesGuard",
+        "TenantAwareThrottlerGuard"
+      ],
+      "allowed": ["ADMIN", "TECHNICIAN", "CONTRACTOR"]
+    },
+    "POST /tasks/execution-orders/:id/evidence": {
+      "source": "ExecutionOrdersController.registerEvidence",
+      "roles": ["ADMIN", "CONTRACTOR", "NOC", "SUPPORT", "TECHNICIAN"],
+      "permissions": ["operations.execution_orders.execute"],
+      "guards": [
+        "ExecutionOrderAccessGuard",
+        "JwtAuthGuard",
+        "PermissionsGuard",
+        "RolesGuard",
+        "TenantAwareThrottlerGuard"
+      ],
+      "allowed": ["ADMIN", "TECHNICIAN", "CONTRACTOR"]
+    },
+    "POST /tasks/execution-orders/:id/field-work": {
+      "source": "ExecutionOrdersController.registerFieldWork",
+      "roles": ["ADMIN", "CONTRACTOR", "NOC", "SUPPORT", "TECHNICIAN"],
+      "permissions": ["operations.execution_orders.execute"],
+      "guards": [
+        "ExecutionOrderAccessGuard",
+        "JwtAuthGuard",
+        "PermissionsGuard",
+        "RolesGuard",
+        "TenantAwareThrottlerGuard"
+      ],
+      "allowed": ["ADMIN", "TECHNICIAN", "CONTRACTOR"]
+    },
+    "POST /tasks/execution-orders/:id/follow-ups": {
+      "source": "ExecutionOrdersController.createFollowUp",
+      "roles": ["ADMIN", "NOC", "SUPPORT"],
+      "permissions": ["operations.execution_orders.supervise"],
+      "guards": [
+        "ExecutionOrderAccessGuard",
+        "JwtAuthGuard",
+        "PermissionsGuard",
+        "RolesGuard",
+        "TenantAwareThrottlerGuard"
+      ],
+      "allowed": ["ADMIN", "NOC"]
+    },
+    "POST /tasks/execution-orders/:id/item-usage/:usageId/reversal": {
+      "source": "ExecutionOrdersController.reverseItemUsage",
+      "roles": ["ADMIN", "NOC", "SUPPORT"],
+      "permissions": ["operations.execution_orders.supervise"],
+      "guards": [
+        "ExecutionOrderAccessGuard",
+        "JwtAuthGuard",
+        "PermissionsGuard",
+        "RolesGuard",
+        "TenantAwareThrottlerGuard"
+      ],
+      "allowed": ["ADMIN", "NOC"]
+    },
+    "POST /tasks/execution-orders/:id/item-usage": {
+      "source": "ExecutionOrdersController.registerItemUsage",
+      "roles": ["ADMIN", "CONTRACTOR", "NOC", "SUPPORT", "TECHNICIAN"],
+      "permissions": ["operations.execution_orders.execute"],
+      "guards": [
+        "ExecutionOrderAccessGuard",
+        "JwtAuthGuard",
+        "PermissionsGuard",
+        "RolesGuard",
+        "TenantAwareThrottlerGuard"
+      ],
+      "allowed": ["ADMIN", "TECHNICIAN", "CONTRACTOR"]
+    },
+    "POST /tasks/execution-orders/:id/start": {
+      "source": "ExecutionOrdersController.start",
+      "roles": ["ADMIN", "CONTRACTOR", "NOC", "SUPPORT", "TECHNICIAN"],
+      "permissions": ["operations.execution_orders.execute"],
+      "guards": [
+        "ExecutionOrderAccessGuard",
+        "JwtAuthGuard",
+        "PermissionsGuard",
+        "RolesGuard",
+        "TenantAwareThrottlerGuard"
+      ],
+      "allowed": ["ADMIN", "TECHNICIAN", "CONTRACTOR"]
+    },
+    "POST /tasks/execution-orders/:id/unblock": {
+      "source": "ExecutionOrdersController.unblock",
+      "roles": ["ADMIN", "CONTRACTOR", "NOC", "SUPPORT", "TECHNICIAN"],
+      "permissions": ["operations.execution_orders.execute"],
+      "guards": [
+        "ExecutionOrderAccessGuard",
+        "JwtAuthGuard",
+        "PermissionsGuard",
+        "RolesGuard",
+        "TenantAwareThrottlerGuard"
+      ],
+      "allowed": ["ADMIN", "TECHNICIAN", "CONTRACTOR"]
+    },
+    "POST /tasks/execution-orders/dispatch": {
+      "source": "ExecutionOrdersController.dispatch",
+      "roles": ["ADMIN", "NOC", "SUPPORT"],
+      "permissions": ["operations.execution_orders.supervise"],
+      "guards": [
+        "ExecutionOrderAccessGuard",
+        "JwtAuthGuard",
+        "PermissionsGuard",
+        "RolesGuard",
+        "TenantAwareThrottlerGuard"
+      ],
+      "allowed": ["ADMIN", "NOC"]
+    },
+    "POST /tasks/execution-orders/events/:eventId/redrive": {
+      "source": "ExecutionOrdersController.redrive",
+      "roles": ["ADMIN", "NOC"],
+      "permissions": ["operations.execution_events.redrive"],
+      "guards": [
+        "ExecutionOrderAccessGuard",
+        "JwtAuthGuard",
+        "PermissionsGuard",
+        "RolesGuard",
+        "TenantAwareThrottlerGuard"
+      ],
+      "allowed": ["ADMIN"]
+    },
+    "POST /tasks": {
+      "source": "TasksController.create",
+      "roles": ["ADMIN", "NOC", "SALES", "SUPPORT"],
+      "permissions": ["operations.tasks.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard", "TenantAwareThrottlerGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "SALES"]
+    },
+    "POST /taxation/definitions": {
+      "source": "TaxationController.create",
+      "roles": ["ACCOUNTANT", "ADMIN", "SYSTEM_ADMIN"],
+      "permissions": null,
+      "guards": ["JwtAuthGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "ACCOUNTANT", "SYSTEM_ADMIN"]
+    },
+    "POST /taxation/tax-rule-applications": {
+      "source": "TaxRulesController.createApplication",
+      "roles": ["ACCOUNTANT", "ADMIN", "SYSTEM_ADMIN"],
+      "permissions": null,
+      "guards": ["JwtAuthGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "ACCOUNTANT", "SYSTEM_ADMIN"]
+    },
+    "POST /taxation/tax-rules": {
+      "source": "TaxRulesController.createRule",
+      "roles": ["ACCOUNTANT", "ADMIN", "SYSTEM_ADMIN"],
+      "permissions": null,
+      "guards": ["JwtAuthGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "ACCOUNTANT", "SYSTEM_ADMIN"]
+    },
+    "POST /taxation/tax/simulate": {
+      "source": "TaxRulesController.simulateTax",
+      "roles": ["ACCOUNTANT", "ADMIN", "SALES", "SYSTEM_ADMIN"],
+      "permissions": null,
+      "guards": ["JwtAuthGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SALES", "ACCOUNTANT", "SYSTEM_ADMIN"]
+    },
+    "POST /tenants/me/additional-products": {
+      "source": "TenantController.createAdditionalProduct",
+      "roles": ["ADMIN"],
+      "permissions": null,
+      "guards": ["AbacGuard", "JwtAuthGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "POST /tenants/me/branding/assets": {
+      "source": "TenantController.uploadMeBrandingAsset",
+      "roles": ["ADMIN"],
+      "permissions": null,
+      "guards": ["JwtAuthGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "POST /tenants/me/coverage/nodes": {
+      "source": "TenantController.createCoverageNode",
+      "roles": ["ADMIN"],
+      "permissions": null,
+      "guards": ["AbacGuard", "JwtAuthGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "POST /tenants/me/coverage/zones": {
+      "source": "TenantController.createCoverageZone",
+      "roles": ["ADMIN"],
+      "permissions": null,
+      "guards": ["AbacGuard", "JwtAuthGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "POST /tenants/me/plans": {
+      "source": "TenantController.createPlan",
+      "roles": ["ADMIN"],
+      "permissions": null,
+      "guards": ["AbacGuard", "JwtAuthGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "POST /users/bulk/jobs/:jobId/result": {
+      "source": "UsersBulkController.claimBulkJobResult",
+      "roles": ["ADMIN", "SYSTEM_ADMIN"],
+      "permissions": ["users.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SYSTEM_ADMIN"]
+    },
+    "POST /users/bulk": {
+      "source": "UsersBulkController.bulkCreate",
+      "roles": ["ADMIN", "SYSTEM_ADMIN"],
+      "permissions": ["users.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SYSTEM_ADMIN"]
+    },
+    "POST /users": {
+      "source": "UsersController.create",
+      "roles": ["ADMIN", "SYSTEM_ADMIN"],
+      "permissions": ["users.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SYSTEM_ADMIN"]
+    },
+    "POST /wfm/events/:id/move-to-pending": {
+      "source": "WfmController.moveEventToPending",
+      "roles": ["ADMIN", "NOC", "SUPPORT"],
+      "permissions": null,
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    "POST /wfm/events/:id/reschedule": {
+      "source": "WfmController.rescheduleEvent",
+      "roles": ["ADMIN", "NOC", "SUPPORT"],
+      "permissions": null,
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    "POST /wfm/events/:id/review-cause": {
+      "source": "WfmController.reviewNonRealizationCause",
+      "roles": ["ADMIN", "NOC", "SUPPORT"],
+      "permissions": null,
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    "POST /wfm/events": {
+      "source": "WfmController.createEvent",
+      "roles": ["ADMIN", "NOC", "SALES", "SUPPORT"],
+      "permissions": null,
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "SALES"]
+    },
+    "POST /wfm/operating-window/resolve": {
+      "source": "WfmController.resolveOperatingWindow",
+      "roles": ["ADMIN", "CONTRACTOR", "NOC", "SALES", "SUPPORT", "TECHNICIAN"],
+      "permissions": null,
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "SALES", "TECHNICIAN", "CONTRACTOR"]
+    },
+    "POST /wfm/operational-eventualities": {
+      "source": "WfmController.createOperationalEventuality",
+      "roles": ["ADMIN"],
+      "permissions": null,
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "POST /wfm/schedule-recommendations": {
+      "source": "WfmController.recommendSchedule",
+      "roles": ["ADMIN", "NOC", "SALES", "SUPPORT"],
+      "permissions": null,
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "SALES"]
+    },
+    "POST /wfm/technicians/availability": {
+      "source": "WfmController.createAvailability",
+      "roles": ["ADMIN", "NOC", "SUPPORT"],
+      "permissions": null,
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    "POST /wfm/visit-requests/:id/cancel": {
+      "source": "WfmController.cancelVisitRequest",
+      "roles": ["ADMIN", "NOC", "SALES", "SUPPORT"],
+      "permissions": null,
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "SALES"]
+    },
+    "POST /wfm/visit-requests/:id/reject": {
+      "source": "WfmController.rejectVisitRequest",
+      "roles": ["ADMIN", "NOC", "SALES", "SUPPORT"],
+      "permissions": null,
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "SALES"]
+    },
+    "POST /wfm/visit-requests/:id/schedule-recommendations": {
+      "source": "WfmController.recommendVisitRequest",
+      "roles": ["ADMIN", "NOC", "SALES", "SUPPORT"],
+      "permissions": null,
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "SALES"]
+    },
+    "POST /wfm/visit-requests/:id/schedule": {
+      "source": "WfmController.scheduleVisitRequest",
+      "roles": ["ADMIN", "NOC", "SALES", "SUPPORT"],
+      "permissions": null,
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "SALES"]
+    },
+    "POST /wfm/visit-requests": {
+      "source": "WfmController.createVisitRequest",
+      "roles": ["ADMIN", "NOC", "SALES", "SUPPORT"],
+      "permissions": ["wfm.schedule.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "PUT /access-control/profiles/:id/permissions": {
+      "source": "AccessControlController.replaceProfilePermissions",
+      "roles": ["ADMIN"],
+      "permissions": ["access.profiles.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "PUT /access-control/users/:userId/profiles": {
+      "source": "AccessControlController.replaceUserProfiles",
+      "roles": ["ADMIN"],
+      "permissions": ["access.assignments.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "PUT /billing/contracts/:contractId/policy": {
+      "source": "BillingPolicyController.updateContractPolicy",
+      "roles": ["ADMIN"],
+      "permissions": ["billing.policy.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "PUT /billing/policy": {
+      "source": "BillingPolicyController.updatePolicy",
+      "roles": ["ADMIN"],
+      "permissions": ["billing.policy.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "PUT /commercial/catalog/:id/permanence-offer": {
+      "source": "CatalogController.updatePermanenceOffer",
+      "roles": ["ADMIN", "SYSTEM_ADMIN"],
+      "permissions": ["commercial.catalog.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SYSTEM_ADMIN"]
+    },
+    "PUT /crm/contracts/:id/permanence": {
+      "source": "ContractPermanenceController.set",
+      "roles": ["ADMIN", "SALES", "SUPPORT", "SYSTEM_ADMIN"],
+      "permissions": ["crm.expedientes.manage"],
+      "guards": ["ContractsBlockedTitularGuard", "JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SUPPORT", "SALES", "SYSTEM_ADMIN"]
+    },
+    "PUT /crm/subscribers/:subscriberId/tags/:tagId": {
+      "source": "SubscriberTagAssignmentController.assign",
+      "roles": ["ADMIN", "SALES", "SUPPORT"],
+      "permissions": ["crm.subscribers.manage"],
+      "guards": [
+        "JwtAuthGuard",
+        "PermissionsGuard",
+        "RolesGuard",
+        "SubscribersBlockedTitularGuard"
+      ],
+      "allowed": ["ADMIN", "SUPPORT", "SALES"]
+    },
+    "PUT /crm/subscribers/:subscriberId/tax-profile/assignments": {
+      "source": "SubscriberTaxController.saveAssignments",
+      "roles": ["ACCOUNTANT", "ADMIN", "SYSTEM_ADMIN"],
+      "permissions": ["crm.subscribers.manage"],
+      "guards": [
+        "JwtAuthGuard",
+        "PermissionsGuard",
+        "RolesGuard",
+        "SubscribersBlockedTitularGuard"
+      ],
+      "allowed": ["ADMIN", "ACCOUNTANT", "SYSTEM_ADMIN"]
+    },
+    "PUT /migration/uisp-connection": {
+      "source": "MigrationSourceConnectionController.upsert",
+      "roles": ["ADMIN"],
+      "permissions": ["migration.import.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "PUT /network/plan-profiles/:planId": {
+      "source": "NetworkCatalogController.putPlanProfile",
+      "roles": ["ADMIN", "NOC"],
+      "permissions": ["network.catalog.manage"],
+      "guards": ["JwtAuthGuard", "NetworkTenantGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "NOC"]
+    },
+    "PUT /organization/business-hours/company": {
+      "source": "OrganizationController.replaceCompanyHours",
+      "roles": ["ADMIN"],
+      "permissions": ["organization.hours.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "PUT /organization/contract-profile": {
+      "source": "OperatorContractProfileController.update",
+      "roles": ["ADMIN"],
+      "permissions": ["organization.sites.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "PUT /organization/sites/:siteId/assignments": {
+      "source": "OrganizationController.replaceAssignments",
+      "roles": ["ADMIN"],
+      "permissions": ["organization.assignments.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "PUT /organization/sites/:siteId/business-hours": {
+      "source": "OrganizationController.replaceBusinessHours",
+      "roles": ["ADMIN"],
+      "permissions": ["organization.hours.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "PUT /organization/sites/:siteId/responsibilities": {
+      "source": "OrganizationController.replaceResponsibilities",
+      "roles": ["ADMIN"],
+      "permissions": ["organization.assignments.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "PUT /privacy/purposes": {
+      "source": "PurposesController.update",
+      "roles": ["ADMIN", "AUDITOR"],
+      "permissions": ["privacy.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
+    "PUT /users/:id/principal-admin": {
+      "source": "UsersController.setPrincipalAdmin",
+      "roles": ["ADMIN", "SYSTEM_ADMIN"],
+      "permissions": ["users.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN", "SYSTEM_ADMIN"]
+    }
+  }
+}

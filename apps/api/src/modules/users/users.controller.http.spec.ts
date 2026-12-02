@@ -18,6 +18,7 @@ import { RolesGuard } from '../auth/guards/roles.guard';
 import { UsersController } from './users.controller';
 import { UsersService } from './users.service';
 import { buildCursorMeta } from '../../common/pagination';
+import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 
 jest.mock('../auth/guards/jwt-auth.guard', () => ({
   JwtAuthGuard: class JwtAuthGuard {
@@ -340,6 +341,7 @@ describe('UsersController HTTP', () => {
       'usr-admin',
       '::ffff:127.0.0.1',
       'idem-1',
+      { actorType: 'tenant' },
     );
   });
 
@@ -576,5 +578,19 @@ describe('UsersController HTTP', () => {
       .delete('/api/v1/users/00000000-0000-4000-a000-000000000001')
       .set('Authorization', 'Bearer admin-token')
       .expect(403);
+  });
+
+  it('OpenAPI: alta y edición declaran el 403 USER_ROLE_ADMIN_WRITE_FORBIDDEN (ADR-120 B8-8)', () => {
+    const document = SwaggerModule.createDocument(
+      app,
+      new DocumentBuilder().setTitle('users').setVersion('1').build(),
+    );
+    const create = document.paths['/api/v1/users']?.post;
+    const update = document.paths['/api/v1/users/{id}']?.patch;
+    for (const operation of [create, update]) {
+      expect(JSON.stringify(operation?.responses['403'])).toContain(
+        'USER_ROLE_ADMIN_WRITE_FORBIDDEN',
+      );
+    }
   });
 });

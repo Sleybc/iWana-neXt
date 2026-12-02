@@ -15,30 +15,46 @@ import {
   runInTenantSchema,
 } from '@iwana/db';
 import {
+  ACCESS_CONTROL_ERROR_CODES,
   AccessPermissionAvailability,
   AccessPermissionCatalogVersion,
   AccessPermissionKey,
   AuditAction,
+  bogotaCivilDate,
+  type CreateAccessProfileRequest,
+  isAccessProfileEffectiveForUser,
+  isAdminOnlyPermissionKey,
+  isInternalUserRole,
   isPlatformOnlyRole,
+  type UpdateAccessProfileRequest,
   UserRole,
 } from '@iwana/shared';
-import { DataSource, EntityManager, In } from 'typeorm';
+import { DataSource, EntityManager, In, IsNull } from 'typeorm';
 import { AuditService } from '../audit/audit.service';
+import {
+  AccessEscalationService,
+  type AccessActor,
+  type PermissionCeiling,
+} from './services/access-escalation.service';
 import { AccessGovernanceService } from './services/access-governance.service';
 import { EffectivePermissionsService } from './services/effective-permissions.service';
 import {
+  ADMIN_FULL_ACCESS_PERMISSIONS,
   MOD00_ACCESS_V1_SYSTEM_ROLE_TEMPLATES,
   MOD00_ACCESS_V2_CATALOG,
   MOD00_ACCESS_V2_DEPRECATED_KEYS,
   MOD00_ACCESS_V2_SYSTEM_ROLE_TEMPLATES,
+  PERSONAL_DATA_PERMISSION_PURPOSES,
   ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2,
 } from './access-control.constants';
-import {
-  CreateAccessProfileDto,
-  ReplaceProfilePermissionsDto,
-  ReplaceUserProfilesDto,
-  UpdateAccessProfileDto,
-} from './dto/access-control.dto';
+
+/** Claves que gana y pierde cada usuario afectado por un cambio de acceso (RF-ACC-30). */
+export interface PermissionDeltaEntry {
+  userId: string;
+  added: AccessPermissionKey[];
+  removed: AccessPermissionKey[];
+}
+import { ReplaceProfilePermissionsDto, ReplaceUserProfilesDto } from './dto/access-control.dto';
 
 const LEGACY_V1_TEMPLATE_NAMES: readonly string[] = MOD00_ACCESS_V1_SYSTEM_ROLE_TEMPLATES.filter(
   (template) => template.baseRoleConstraint !== UserRole.ADMIN,
@@ -53,6 +69,8 @@ const V2_TEMPLATE_NAME_BY_ROLE = new Map(
 
 interface MutationAuditContext {
   userId?: string | null;
+  /** Tipo del token del actor; sin él se trata como actor del tenant (anti escalada por BD). */
+  actorType?: 'tenant' | 'platform';
   ipAddress?: string | null;
   userAgent?: string | null;
   requestId?: string | null;
@@ -63,6 +81,9 @@ export interface AccessProfileView {
   name: string;
   description: string | null;
   baseRoleConstraint: UserRole | null;
+  purpose: string | null;
+  /** Solo lectura (contrato v1.1): categoría cuya plantilla estándar es este perfil. */
+  standardTemplateRole: UserRole | null;
   scopeSiteId: string | null;
   isSystem: boolean;
   isActive: boolean;
@@ -93,6 +114,7 @@ export class AccessControlService {
     private readonly auditService: AuditService,
     private readonly accessGovernanceService: AccessGovernanceService,
     private readonly effectivePermissionsService: EffectivePermissionsService,
+    private readonly accessEscalationService: AccessEscalationService,
   ) {}
 
   async listPermissions() {
@@ -176,19 +198,19 @@ export class AccessControlService {
       }
 
       const recoveryPermissions = this.getRecoveryPermissions(user.role);
-      const profileSources = await this.loadEffectivePermissionSources(
-        qr.manager,
-        ctx.tenantId,
-        userId,
-        user.role,
-      );
+      const { sources: profileSources, currentProfileIds } =
+        await this.loadEffectivePermissionSources(qr.manager, ctx.tenantId, userId, user.role);
       const effectivePermissions = new Set<AccessPermissionKey>(recoveryPermissions);
 
-      profileSources.forEach((source) => {
-        source.permissions.forEach((permission) => {
-          effectivePermissions.add(permission);
+      // Las fuentes listan toda asignación activa, también la de vigencia futura (B6-3), para
+      // que el portal no la pierda al guardar; los permisos efectivos solo cuentan las vigentes.
+      profileSources
+        .filter((source) => currentProfileIds.has(source.profileId))
+        .forEach((source) => {
+          source.permissions.forEach((permission) => {
+            effectivePermissions.add(permission);
+          });
         });
-      });
 
       return {
         userId,
@@ -201,23 +223,22 @@ export class AccessControlService {
   }
 
   async createProfile(
-    dto: CreateAccessProfileDto,
+    dto: CreateAccessProfileRequest,
     auditContext?: MutationAuditContext,
   ): Promise<AccessProfileView> {
     const ctx = TenantContext.getOrThrow();
 
     const result = await runInTenantSchema(this.dataSource, ctx.schemaName, async (qr) => {
       await this.ensurePermissionCatalogSeeded(qr.manager, ctx.tenantId);
-      this.ensureRoleAllowedForTenantProfiles(dto.baseRoleConstraint);
 
       const permissionKeys = dto.permissionKeys ?? [];
-      await this.validatePermissionKeys(
-        qr.manager,
-        ctx.tenantId,
+      await this.validatePermissionKeys(qr.manager, ctx.tenantId, {
         permissionKeys,
-        dto.baseRoleConstraint,
-        false,
-      );
+        baseRoleConstraint: dto.baseRoleConstraint ?? null,
+        purpose: dto.purpose ?? null,
+      });
+      const ceiling = await this.ceilingFor(qr.manager, ctx.tenantId, auditContext);
+      this.accessEscalationService.assertKeysWithin(ceiling, permissionKeys);
 
       const existing = await qr.manager.findOne(AccessProfile, {
         where: { tenantId: ctx.tenantId, name: dto.name.trim() },
@@ -233,7 +254,8 @@ export class AccessControlService {
         tenantId: ctx.tenantId,
         name: dto.name.trim(),
         description: dto.description?.trim() ?? null,
-        baseRoleConstraint: dto.baseRoleConstraint,
+        baseRoleConstraint: dto.baseRoleConstraint ?? null,
+        purpose: dto.purpose ?? null,
         scopeSiteId: dto.scopeSiteId ?? null,
         isSystem: false,
         isActive: true,
@@ -271,7 +293,7 @@ export class AccessControlService {
 
   async updateProfile(
     id: string,
-    dto: UpdateAccessProfileDto,
+    dto: UpdateAccessProfileRequest,
     auditContext?: MutationAuditContext,
   ): Promise<AccessProfileView> {
     const ctx = TenantContext.getOrThrow();
@@ -294,52 +316,39 @@ export class AccessControlService {
         }
       }
 
-      const nextBaseRole = dto.baseRoleConstraint ?? profile.baseRoleConstraint;
-      if (!profile.isSystem && !nextBaseRole) {
-        throw new BadRequestException({
-          code: 'PROFILE_BASE_ROLE_REQUIRED',
-          message: 'El perfil debe declarar baseRoleConstraint en Fase 01.',
+      // La categoría es informativa (RF-ACC-22): se puede quitar con `null`.
+      const nextBaseRole =
+        dto.baseRoleConstraint !== undefined ? dto.baseRoleConstraint : profile.baseRoleConstraint;
+      // Se revalida lo que cambia el contenido exigible: categoría, finalidad o reactivación.
+      // Renombrar o desactivar un perfil antiguo sin finalidad no lo exige.
+      if (dto.baseRoleConstraint !== undefined || dto.purpose !== undefined || dto.isActive) {
+        await this.validatePermissionKeys(qr.manager, ctx.tenantId, {
+          permissionKeys: before.permissions,
+          baseRoleConstraint: nextBaseRole,
+          purpose: dto.purpose !== undefined ? dto.purpose : profile.purpose,
         });
       }
 
-      if (nextBaseRole) {
-        this.ensureRoleAllowedForTenantProfiles(nextBaseRole);
-        if (profile.isSystem) {
-          const currentPermissions = await this.loadProfilePermissionKeys(
-            qr.manager,
-            ctx.tenantId,
-            id,
-          );
-          await this.validatePermissionKeys(
-            qr.manager,
-            ctx.tenantId,
-            currentPermissions,
-            nextBaseRole,
-            true,
-          );
-        }
-      }
-
-      if (
-        profile.baseRoleConstraint === UserRole.ADMIN &&
-        ((dto.baseRoleConstraint !== undefined && dto.baseRoleConstraint !== UserRole.ADMIN) ||
-          (dto.isActive !== undefined && dto.isActive === false))
-      ) {
-        await this.accessGovernanceService.assertProfileMutationAllowed(qr.manager, ctx.tenantId, {
-          profileId: id,
-          nextBaseRoleConstraint: dto.baseRoleConstraint ?? profile.baseRoleConstraint,
-          nextIsActive: dto.isActive ?? profile.isActive,
-        });
-      }
+      // Anti escalada: reactivar o ampliar el alcance de sede vuelve a conceder sus claves.
+      const ceiling = await this.ceilingFor(qr.manager, ctx.tenantId, auditContext);
+      const grantsAgain =
+        (dto.isActive === true && !profile.isActive) ||
+        (dto.scopeSiteId !== undefined && dto.scopeSiteId !== profile.scopeSiteId);
+      if (grantsAgain) this.accessEscalationService.assertKeysWithin(ceiling, before.permissions);
+      const assignees = await this.activeAssigneeIds(qr.manager, ctx.tenantId, id);
+      const keysBefore = await this.effectiveByUser(qr.manager, ctx.tenantId, assignees);
 
       if (dto.name !== undefined) profile.name = dto.name.trim();
       if (dto.description !== undefined) profile.description = dto.description?.trim() ?? null;
-      if (dto.baseRoleConstraint !== undefined) profile.baseRoleConstraint = dto.baseRoleConstraint;
+      if (dto.baseRoleConstraint !== undefined) profile.baseRoleConstraint = nextBaseRole;
+      if (dto.purpose !== undefined) profile.purpose = dto.purpose ?? null;
       if (dto.scopeSiteId !== undefined) profile.scopeSiteId = dto.scopeSiteId ?? null;
       if (dto.isActive !== undefined) profile.isActive = dto.isActive;
 
       await qr.manager.save(AccessProfile, profile);
       const after = await this.loadProfileView(qr.manager, ctx.tenantId, id);
+      const keysAfter = await this.effectiveByUser(qr.manager, ctx.tenantId, assignees);
+      if (grantsAgain) this.accessEscalationService.assertUsersWithin(ceiling, keysAfter);
 
       await this.auditService.log({
         tenantId: ctx.tenantId,
@@ -349,7 +358,10 @@ export class AccessControlService {
         entityType: 'access_profile',
         entityId: id,
         oldValue: this.sanitizeProfileForAudit(before),
-        newValue: this.sanitizeProfileForAudit(after),
+        newValue: {
+          ...this.sanitizeProfileForAudit(after),
+          ...this.deltaAuditFields(keysBefore, keysAfter, auditContext),
+        },
         ipAddress: auditContext?.ipAddress ?? null,
         userAgent: auditContext?.userAgent ?? null,
         requestId: auditContext?.requestId ?? null,
@@ -378,10 +390,8 @@ export class AccessControlService {
       }
 
       const before = await this.loadProfileView(qr.manager, ctx.tenantId, id);
-      await this.accessGovernanceService.assertProfileMutationAllowed(qr.manager, ctx.tenantId, {
-        profileId: id,
-        nextIsActive: false,
-      });
+      const assignees = await this.activeAssigneeIds(qr.manager, ctx.tenantId, id);
+      const keysBefore = await this.effectiveByUser(qr.manager, ctx.tenantId, assignees);
       await qr.manager.softDelete(AccessProfile, { tenantId: ctx.tenantId, id });
 
       const assignments = await qr.manager.find(UserAccessProfile, {
@@ -395,6 +405,7 @@ export class AccessControlService {
         });
         await qr.manager.save(UserAccessProfile, assignments);
       }
+      const keysAfter = await this.effectiveByUser(qr.manager, ctx.tenantId, assignees);
 
       await this.auditService.log({
         tenantId: ctx.tenantId,
@@ -404,7 +415,7 @@ export class AccessControlService {
         entityType: 'access_profile',
         entityId: id,
         oldValue: this.sanitizeProfileForAudit(before),
-        newValue: null,
+        newValue: this.deltaAuditFields(keysBefore, keysAfter, auditContext),
         ipAddress: auditContext?.ipAddress ?? null,
         userAgent: auditContext?.userAgent ?? null,
         requestId: auditContext?.requestId ?? null,
@@ -428,26 +439,17 @@ export class AccessControlService {
       await this.ensurePermissionCatalogSeeded(qr.manager, ctx.tenantId);
 
       const profile = await this.findProfileEntity(qr.manager, ctx.tenantId, id);
-      if (!profile.baseRoleConstraint) {
-        throw new BadRequestException({
-          code: 'PROFILE_BASE_ROLE_REQUIRED',
-          message: 'El perfil debe declarar baseRoleConstraint en Fase 01.',
-        });
-      }
-
-      await this.validatePermissionKeys(
-        qr.manager,
-        ctx.tenantId,
-        dto.permissionKeys,
-        profile.baseRoleConstraint,
-        profile.isSystem,
-      );
+      await this.validatePermissionKeys(qr.manager, ctx.tenantId, {
+        permissionKeys: dto.permissionKeys,
+        baseRoleConstraint: profile.baseRoleConstraint,
+        purpose: profile.purpose,
+      });
+      const ceiling = await this.ceilingFor(qr.manager, ctx.tenantId, auditContext);
+      this.accessEscalationService.assertKeysWithin(ceiling, dto.permissionKeys);
 
       const before = await this.loadProfileView(qr.manager, ctx.tenantId, id);
-      await this.accessGovernanceService.assertProfileMutationAllowed(qr.manager, ctx.tenantId, {
-        profileId: id,
-        nextPermissionKeys: dto.permissionKeys,
-      });
+      const assignees = await this.activeAssigneeIds(qr.manager, ctx.tenantId, id);
+      const keysBefore = await this.effectiveByUser(qr.manager, ctx.tenantId, assignees);
       await this.replaceProfilePermissionsInternal(
         qr.manager,
         ctx.tenantId,
@@ -455,6 +457,8 @@ export class AccessControlService {
         dto.permissionKeys,
       );
       const after = await this.loadProfileView(qr.manager, ctx.tenantId, id);
+      const keysAfter = await this.effectiveByUser(qr.manager, ctx.tenantId, assignees);
+      this.accessEscalationService.assertUsersWithin(ceiling, keysAfter);
 
       await this.auditService.log({
         tenantId: ctx.tenantId,
@@ -471,6 +475,7 @@ export class AccessControlService {
           permissions: after.permissions,
           permissionImpact: this.buildCollectionDelta(before.permissions, after.permissions),
           profileName: after.name,
+          ...this.deltaAuditFields(keysBefore, keysAfter, auditContext),
         },
         ipAddress: auditContext?.ipAddress ?? null,
         userAgent: auditContext?.userAgent ?? null,
@@ -491,114 +496,172 @@ export class AccessControlService {
     auditContext?: MutationAuditContext,
   ): Promise<{ userId: string; role: UserRole; profileIds: string[] }> {
     const ctx = TenantContext.getOrThrow();
+    const result = await runInTenantSchema(this.dataSource, ctx.schemaName, (qr) =>
+      this.replaceUserProfilesWithin(qr.manager, ctx, userId, dto.profileIds, auditContext),
+    );
+    await this.effectivePermissionsService.invalidateUserPermissions(ctx.tenantId, userId);
+    return result;
+  }
 
+  /**
+   * Suma roles de empresa a los que el usuario ya tiene: el alta masiva y la importación UISP
+   * los añaden a la plantilla estándar del alta (RF-ACC-26), no la sustituyen. Lee y reemplaza
+   * en la misma transacción (B7-H8), con las reglas y la auditoría de `replaceUserProfiles`.
+   */
+  async addUserProfiles(
+    userId: string,
+    profileIds: readonly string[],
+    auditContext?: MutationAuditContext,
+  ): Promise<{ userId: string; role: UserRole; profileIds: string[] }> {
+    const ctx = TenantContext.getOrThrow();
     const result = await runInTenantSchema(this.dataSource, ctx.schemaName, async (qr) => {
-      await this.ensurePermissionCatalogSeeded(qr.manager, ctx.tenantId);
-
-      const user = await qr.manager.findOne(User, {
-        where: { tenantId: ctx.tenantId, id: userId },
-      });
-      if (!user) {
-        throw new NotFoundException(`Usuario ${userId} no encontrado.`);
-      }
-
-      if (isPlatformOnlyRole(user.role)) {
-        throw new ForbiddenException({
-          code: 'PLATFORM_ROLE_NOT_TENANT_ASSIGNABLE',
-          message: 'No se pueden asignar perfiles tenant a roles de plataforma.',
-        });
-      }
-
-      const profiles = dto.profileIds.length
-        ? await qr.manager.find(AccessProfile, {
-            where: { tenantId: ctx.tenantId, id: In(dto.profileIds), isActive: true },
-          })
-        : [];
-
-      if (profiles.length !== dto.profileIds.length) {
-        throw new NotFoundException('Uno o más perfiles no existen o no están activos.');
-      }
-
-      profiles.forEach((profile) => {
-        if (!profile.baseRoleConstraint || profile.baseRoleConstraint !== user.role) {
-          throw new BadRequestException({
-            code: 'PROFILE_ROLE_INCOMPATIBLE',
-            message: 'El perfil no es compatible con el rol base del usuario.',
-          });
-        }
-      });
-
-      await this.accessGovernanceService.assertUserProfilesMutationAllowed(
-        qr.manager,
-        ctx.tenantId,
-        user,
-        dto.profileIds,
-      );
-
-      const currentAssignments = await qr.manager.find(UserAccessProfile, {
+      const current = await qr.manager.find(UserAccessProfile, {
         where: { tenantId: ctx.tenantId, userId, isActive: true },
       });
-      if (currentAssignments.length > 0) {
-        currentAssignments.forEach((entry) => {
-          entry.isActive = false;
-          entry.validTo = entry.validTo ?? this.currentDate();
-        });
-        await qr.manager.save(UserAccessProfile, currentAssignments);
-      }
-
-      if (profiles.length > 0) {
-        await qr.manager.save(
-          UserAccessProfile,
-          profiles.map((profile) =>
-            qr.manager.create(UserAccessProfile, {
-              tenantId: ctx.tenantId,
-              userId,
-              profileId: profile.id,
-              validFrom: this.currentDate(),
-              validTo: null,
-              isActive: true,
-            }),
-          ),
-        );
-      }
-
-      const newProfileIds = profiles.map((profile) => profile.id);
-      const profileDelta = this.buildCollectionDelta(
-        currentAssignments.map((entry) => entry.profileId),
-        newProfileIds,
-      );
-      await this.auditService.log({
-        tenantId: ctx.tenantId,
-        schemaName: ctx.schemaName,
-        userId: auditContext?.userId ?? null,
-        action: AuditAction.UPDATE,
-        entityType: 'user_access_profiles',
-        entityId: userId,
-        oldValue: {
-          role: user.role,
-          profileIds: currentAssignments.map((entry) => entry.profileId),
-          assignmentImpact: profileDelta,
-        },
-        newValue: {
-          role: user.role,
-          profileIds: newProfileIds,
-          assignmentImpact: profileDelta,
-        },
-        ipAddress: auditContext?.ipAddress ?? null,
-        userAgent: auditContext?.userAgent ?? null,
-        requestId: auditContext?.requestId ?? null,
-      });
-
-      return {
+      return this.replaceUserProfilesWithin(
+        qr.manager,
+        ctx,
         userId,
+        [...new Set([...current.map((entry) => entry.profileId), ...profileIds])],
+        auditContext,
+      );
+    });
+    await this.effectivePermissionsService.invalidateUserPermissions(ctx.tenantId, userId);
+    return result;
+  }
+
+  /**
+   * RF-ACC-22/B6-1: al pasar a una categoría externa, el usuario deja todos sus roles de empresa
+   * en la misma transacción del cambio. Devuelve los perfiles desactivados.
+   */
+  async deactivateUserProfilesWithin(
+    manager: EntityManager,
+    tenantId: string,
+    userId: string,
+  ): Promise<string[]> {
+    const assignments = await manager.find(UserAccessProfile, {
+      where: { tenantId, userId, isActive: true },
+    });
+    if (assignments.length === 0) return [];
+    assignments.forEach((entry) => {
+      entry.isActive = false;
+      entry.validTo = entry.validTo ?? this.currentDate();
+    });
+    await manager.save(UserAccessProfile, assignments);
+    return assignments.map((entry) => entry.profileId).sort();
+  }
+
+  /**
+   * Núcleo de la asignación. Conserva las asignaciones de los perfiles que siguen (con su
+   * vigencia, también la futura: B6-3), desactiva las que salen y crea las nuevas.
+   */
+  private async replaceUserProfilesWithin(
+    manager: EntityManager,
+    ctx: { tenantId: string; schemaName: string },
+    userId: string,
+    profileIds: readonly string[],
+    auditContext?: MutationAuditContext,
+  ): Promise<{ userId: string; role: UserRole; profileIds: string[] }> {
+    await this.ensurePermissionCatalogSeeded(manager, ctx.tenantId);
+
+    const user = await manager.findOne(User, { where: { tenantId: ctx.tenantId, id: userId } });
+    if (!user) {
+      throw new NotFoundException(`Usuario ${userId} no encontrado.`);
+    }
+
+    if (isPlatformOnlyRole(user.role)) {
+      throw new ForbiddenException({
+        code: 'PLATFORM_ROLE_NOT_TENANT_ASSIGNABLE',
+        message: 'No se pueden asignar perfiles tenant a roles de plataforma.',
+      });
+    }
+
+    // RF-ACC-22: los usuarios externos no reciben roles de empresa. Una lista vacía se acepta
+    // (idempotente): deja al externo sin roles, que es su estado correcto (B6-1).
+    if (!isInternalUserRole(user.role) && profileIds.length > 0) {
+      throw new ForbiddenException({
+        code: 'FORBIDDEN',
+        message: 'Los usuarios externos no reciben roles de empresa.',
+      });
+    }
+
+    const profiles = profileIds.length
+      ? await manager.find(AccessProfile, {
+          where: { tenantId: ctx.tenantId, id: In([...profileIds]), isActive: true },
+        })
+      : [];
+
+    if (profiles.length !== profileIds.length) {
+      throw new NotFoundException('Uno o más perfiles no existen o no están activos.');
+    }
+
+    // RF-ACC-22: cualquier rol de empresa activo se asigna a cualquier usuario interno; la
+    // categoría del perfil ya no decide (ADR-120 D2).
+    const ceiling = await this.ceilingFor(manager, ctx.tenantId, auditContext);
+    const keysBefore = await this.effectiveByUser(manager, ctx.tenantId, [userId]);
+
+    const currentAssignments = await manager.find(UserAccessProfile, {
+      where: { tenantId: ctx.tenantId, userId, isActive: true },
+    });
+    const nextIds = new Set(profiles.map((profile) => profile.id));
+    const leaving = currentAssignments.filter((entry) => !nextIds.has(entry.profileId));
+    const staying = new Set(
+      currentAssignments.filter((entry) => nextIds.has(entry.profileId)).map((e) => e.profileId),
+    );
+    if (leaving.length > 0) {
+      leaving.forEach((entry) => {
+        entry.isActive = false;
+        entry.validTo = entry.validTo ?? this.currentDate();
+      });
+      await manager.save(UserAccessProfile, leaving);
+    }
+
+    const arriving = profiles.filter((profile) => !staying.has(profile.id));
+    if (arriving.length > 0) {
+      await manager.save(
+        UserAccessProfile,
+        arriving.map((profile) =>
+          manager.create(UserAccessProfile, {
+            tenantId: ctx.tenantId,
+            userId,
+            profileId: profile.id,
+            validFrom: this.currentDate(),
+            validTo: null,
+            isActive: true,
+          }),
+        ),
+      );
+    }
+
+    const newProfileIds = profiles.map((profile) => profile.id);
+    const keysAfter = await this.effectiveByUser(manager, ctx.tenantId, [userId]);
+    this.accessEscalationService.assertUsersWithin(ceiling, keysAfter);
+    const previousProfileIds = currentAssignments.map((entry) => entry.profileId);
+    const profileDelta = this.buildCollectionDelta(previousProfileIds, newProfileIds);
+    await this.auditService.log({
+      tenantId: ctx.tenantId,
+      schemaName: ctx.schemaName,
+      userId: auditContext?.userId ?? null,
+      action: AuditAction.UPDATE,
+      entityType: 'user_access_profiles',
+      entityId: userId,
+      oldValue: {
+        role: user.role,
+        profileIds: previousProfileIds,
+        assignmentImpact: profileDelta,
+      },
+      newValue: {
         role: user.role,
         profileIds: newProfileIds,
-      };
+        assignmentImpact: profileDelta,
+        ...this.deltaAuditFields(keysBefore, keysAfter, auditContext),
+      },
+      ipAddress: auditContext?.ipAddress ?? null,
+      userAgent: auditContext?.userAgent ?? null,
+      requestId: auditContext?.requestId ?? null,
     });
 
-    await this.effectivePermissionsService.invalidateUserPermissions(ctx.tenantId, userId);
-
-    return result;
+    return { userId, role: user.role, profileIds: newProfileIds };
   }
 
   /**
@@ -606,6 +669,176 @@ export class AccessControlService {
    */
   async invalidateUserCache(tenantId: string, userId: string): Promise<void> {
     await this.effectivePermissionsService.invalidateUserPermissions(tenantId, userId);
+  }
+
+  /**
+   * RF-ACC-26: asigna al usuario la plantilla estándar de su categoría, dentro de la transacción
+   * del alta. La plantilla se identifica por `isSystem` y su clave estable, nunca por el nombre.
+   * Devuelve su id, o `null` si la categoría no tiene plantilla (usuarios externos).
+   */
+  async assignStandardTemplateWithin(
+    manager: EntityManager,
+    tenantId: string,
+    userId: string,
+    role: string,
+  ): Promise<string | null> {
+    const template = await this.findStandardTemplate(manager, tenantId, role);
+    if (!template) return null;
+    const active = await manager.findOne(UserAccessProfile, {
+      where: { tenantId, userId, profileId: template.id, isActive: true },
+    });
+    if (!active) {
+      await manager.save(
+        UserAccessProfile,
+        manager.create(UserAccessProfile, {
+          tenantId,
+          userId,
+          profileId: template.id,
+          validFrom: this.currentDate(),
+          validTo: null,
+          isActive: true,
+        }),
+      );
+    }
+    return template.id;
+  }
+
+  /**
+   * RF-ACC-26: al cambiar de categoría sustituye, en la misma transacción, la plantilla estándar
+   * anterior por la nueva y conserva los roles de empresa propios. Sin esto, un ADMIN degradado
+   * conservaría «Administrador general» (ADR-120 D2).
+   */
+  async replaceStandardTemplateWithin(
+    manager: EntityManager,
+    tenantId: string,
+    userId: string,
+    previousRole: string,
+    nextRole: string,
+  ): Promise<{ removedProfileId: string | null; addedProfileId: string | null }> {
+    const previous = await this.findStandardTemplate(manager, tenantId, previousRole);
+    let removedProfileId: string | null = null;
+    if (previous) {
+      const assignments = await manager.find(UserAccessProfile, {
+        where: { tenantId, userId, profileId: previous.id, isActive: true },
+      });
+      if (assignments.length > 0) {
+        assignments.forEach((entry) => {
+          entry.isActive = false;
+          entry.validTo = entry.validTo ?? this.currentDate();
+        });
+        await manager.save(UserAccessProfile, assignments);
+        removedProfileId = previous.id;
+      }
+    }
+    const addedProfileId = await this.assignStandardTemplateWithin(
+      manager,
+      tenantId,
+      userId,
+      nextRole,
+    );
+    return { removedProfileId, addedProfileId };
+  }
+
+  /** Permisos efectivos de cada usuario leídos en la transacción en curso (RF-ACC-30). */
+  async effectiveByUser(
+    manager: EntityManager,
+    tenantId: string,
+    userIds: readonly string[],
+  ): Promise<Map<string, AccessPermissionKey[]>> {
+    const result = new Map<string, AccessPermissionKey[]>();
+    for (const userId of new Set(userIds)) {
+      try {
+        result.set(
+          userId,
+          await this.effectivePermissionsService.computeForUserWithin(manager, tenantId, userId),
+        );
+      } catch (error) {
+        // Un usuario borrado conserva asignaciones vivas: no tiene permisos que comparar.
+        if (!(error instanceof NotFoundException)) throw error;
+      }
+    }
+    return result;
+  }
+
+  /** Delta de claves por usuario: solo los que cambian, solo claves (RF-ACC-30, sin PII). */
+  permissionDelta(
+    before: ReadonlyMap<string, readonly AccessPermissionKey[]>,
+    after: ReadonlyMap<string, readonly AccessPermissionKey[]>,
+  ): PermissionDeltaEntry[] {
+    return [...new Set([...before.keys(), ...after.keys()])]
+      .sort()
+      .map((userId) => ({
+        userId,
+        ...this.buildCollectionDelta(
+          [...(before.get(userId) ?? [])],
+          [...(after.get(userId) ?? [])],
+        ),
+      }))
+      .filter((entry) => entry.added.length > 0 || entry.removed.length > 0);
+  }
+
+  /** Anti escalada sobre la cuenta de otro usuario (reiniciar clave, correo de acceso, reactivar). */
+  async assertTargetWithinActor(
+    manager: EntityManager,
+    tenantId: string,
+    actor: AccessActor,
+    targetUserId: string,
+  ): Promise<void> {
+    await this.accessEscalationService.assertTargetWithin(manager, tenantId, actor, targetUserId);
+  }
+
+  /** Bloqueo del último administrador ante un cambio de categoría o estado (RF-ACC-28). */
+  async assertAdminRemainsWithin(
+    manager: EntityManager,
+    tenantId: string,
+    change: { userId: string; nextRole?: string; nextStatus?: string },
+  ): Promise<void> {
+    await this.accessGovernanceService.assertAdminRemains(manager, tenantId, change);
+  }
+
+  private async findStandardTemplate(
+    manager: EntityManager,
+    tenantId: string,
+    role: string,
+  ): Promise<AccessProfile | null> {
+    return manager.findOne(AccessProfile, {
+      where: { tenantId, standardTemplateRole: role as UserRole, isSystem: true, isActive: true },
+    });
+  }
+
+  private async activeAssigneeIds(
+    manager: EntityManager,
+    tenantId: string,
+    profileId: string,
+  ): Promise<string[]> {
+    const rows = await manager.find(UserAccessProfile, {
+      where: { tenantId, profileId, isActive: true },
+    });
+    return [...new Set(rows.map((row) => row.userId))];
+  }
+
+  private ceilingFor(
+    manager: EntityManager,
+    tenantId: string,
+    auditContext: MutationAuditContext | undefined,
+  ): Promise<PermissionCeiling> {
+    // Sin actor identificado no se concede nada: techo vacío.
+    if (!auditContext?.userId) return Promise.resolve(new Set<AccessPermissionKey>());
+    return this.accessEscalationService.ceilingFor(manager, tenantId, {
+      id: auditContext.userId,
+      type: auditContext.actorType ?? 'tenant',
+    });
+  }
+
+  private deltaAuditFields(
+    before: ReadonlyMap<string, readonly AccessPermissionKey[]>,
+    after: ReadonlyMap<string, readonly AccessPermissionKey[]>,
+    auditContext: MutationAuditContext | undefined,
+  ): { permissionDelta: PermissionDeltaEntry[]; actorType: 'tenant' | 'platform' } {
+    return {
+      permissionDelta: this.permissionDelta(before, after),
+      actorType: auditContext?.actorType ?? 'tenant',
+    };
   }
 
   private async ensurePermissionCatalogSeeded(
@@ -632,6 +865,9 @@ export class AccessControlService {
         current.description = definition.description;
         current.catalogVersion = definition.catalogVersion;
         current.availability = definition.availability;
+        current.personalData =
+          PERSONAL_DATA_PERMISSION_PURPOSES[definition.permissionKey] !== undefined;
+        current.purpose = PERSONAL_DATA_PERMISSION_PURPOSES[definition.permissionKey] ?? null;
         current.isSystem = true;
         current.isActive = true;
         toSave.push(current);
@@ -645,6 +881,8 @@ export class AccessControlService {
             description: definition.description,
             catalogVersion: definition.catalogVersion,
             availability: definition.availability,
+            personalData: PERSONAL_DATA_PERMISSION_PURPOSES[definition.permissionKey] !== undefined,
+            purpose: PERSONAL_DATA_PERMISSION_PURPOSES[definition.permissionKey] ?? null,
             isSystem: true,
             isActive: true,
           }),
@@ -671,46 +909,66 @@ export class AccessControlService {
     manager: EntityManager,
     tenantId: string,
   ): Promise<{ remappedProfileIds: string[]; remappedAssignmentCount: number }> {
-    // Canon V2: 9 plantillas con nombres canónicos exactos.
-    const templateNames = MOD00_ACCESS_V2_SYSTEM_ROLE_TEMPLATES.map((t) => t.name);
-    const v2NameSet = new Set(templateNames);
-    const definitionsByName = new Map(
-      MOD00_ACCESS_V2_SYSTEM_ROLE_TEMPLATES.map((t) => [t.name, t]),
-    );
+    // Canon V2: 9 plantillas, identificadas por su clave estable `standardTemplateRole`.
+    const templates = MOD00_ACCESS_V2_SYSTEM_ROLE_TEMPLATES;
+    const roles = templates.map((t) => t.baseRoleConstraint);
 
-    // Buscar solo por nombre canónico — no por baseRoleConstraint (G1 condición 1).
-    const existingProfiles = await manager.find(AccessProfile, {
-      where: {
-        tenantId,
-        name: In(templateNames),
-      },
+    // SEC-5: se buscan por la clave, nunca por el nombre: un rol propio renombrado como una
+    // plantilla no se convierte en plantilla de sistema.
+    const keyed = await manager.find(AccessProfile, {
+      where: { tenantId, standardTemplateRole: In(roles), isSystem: true },
     });
+    const byRole = new Map<UserRole, AccessProfile>();
+    for (const profile of keyed) {
+      if (profile.standardTemplateRole) byRole.set(profile.standardTemplateRole, profile);
+    }
+    // Respaldo para un schema sin la clave rellenada: solo perfiles de sistema sin clave.
+    const unresolved = templates.filter((t) => !byRole.has(t.baseRoleConstraint));
+    if (unresolved.length > 0) {
+      const legacy = await manager.find(AccessProfile, {
+        where: {
+          tenantId,
+          name: In(unresolved.map((t) => t.name)),
+          isSystem: true,
+          standardTemplateRole: IsNull(),
+        },
+      });
+      for (const template of unresolved) {
+        const match = legacy.find((profile) => profile.name === template.name);
+        if (match) byRole.set(template.baseRoleConstraint, match);
+      }
+    }
 
-    const existingByName = new Map(existingProfiles.map((p) => [p.name, p]));
     const profilesToUpsert: AccessProfile[] = [];
+    const resolved: Array<{ template: (typeof templates)[number]; profile: AccessProfile }> = [];
 
-    for (const template of MOD00_ACCESS_V2_SYSTEM_ROLE_TEMPLATES) {
-      const current = existingByName.get(template.name);
+    for (const template of templates) {
+      const current = byRole.get(template.baseRoleConstraint);
       if (!current) {
-        profilesToUpsert.push(
-          manager.create(AccessProfile, {
-            tenantId,
-            name: template.name,
-            description: template.description,
-            baseRoleConstraint: template.baseRoleConstraint,
-            scopeSiteId: null,
-            isSystem: true,
-            isActive: true,
-          }),
-        );
+        const created = manager.create(AccessProfile, {
+          tenantId,
+          name: template.name,
+          description: template.description,
+          baseRoleConstraint: template.baseRoleConstraint,
+          standardTemplateRole: template.baseRoleConstraint,
+          purpose: template.purpose ?? null,
+          scopeSiteId: null,
+          isSystem: true,
+          isActive: true,
+        });
+        profilesToUpsert.push(created);
+        resolved.push({ template, profile: created });
         continue;
       }
+      resolved.push({ template, profile: current });
 
-      // Drift-repair determinista hacia el canon V2:
-      // solo repara campos canónicos; no renombra otras plantillas ni reactiva fuera del canon.
+      // Drift-repair determinista hacia el canon V2: solo campos canónicos.
       const hasCanonicalDrift =
+        current.name !== template.name ||
         current.description !== template.description ||
         current.baseRoleConstraint !== template.baseRoleConstraint ||
+        current.purpose !== (template.purpose ?? null) ||
+        current.standardTemplateRole !== template.baseRoleConstraint ||
         current.scopeSiteId !== null ||
         !current.isSystem ||
         !current.isActive;
@@ -719,8 +977,11 @@ export class AccessControlService {
         continue;
       }
 
+      current.name = template.name;
       current.description = template.description;
       current.baseRoleConstraint = template.baseRoleConstraint;
+      current.purpose = template.purpose ?? null;
+      current.standardTemplateRole = template.baseRoleConstraint;
       current.scopeSiteId = null;
       current.isSystem = true;
       current.isActive = true;
@@ -729,20 +990,17 @@ export class AccessControlService {
 
     const savedTemplates = profilesToUpsert.length
       ? await manager.save(AccessProfile, profilesToUpsert)
-      : existingProfiles;
-
-    // Determinar qué plantillas necesitan sync de permisos
-    // Incluye las recién creadas/upsertadas y las existentes que ya estaban canónicas
-    const allCanonicalProfiles = await manager.find(AccessProfile, {
-      where: { tenantId, name: In(templateNames), isSystem: true },
+      : [];
+    // `save` devuelve las mismas entidades con su id: se reconcilian por posición.
+    profilesToUpsert.forEach((profile, index) => {
+      const saved = savedTemplates[index];
+      const entry = resolved.find((item) => item.profile === profile);
+      if (saved && entry) entry.profile = saved;
     });
 
-    const canonicalByName = new Map<string, AccessProfile>();
-    for (const profile of [...allCanonicalProfiles, ...savedTemplates]) {
-      if (v2NameSet.has(profile.name)) {
-        canonicalByName.set(profile.name, profile);
-      }
-    }
+    const canonicalByName = new Map<string, AccessProfile>(
+      resolved.map(({ template, profile }) => [template.name, profile]),
+    );
 
     const remapped = await this.remapLegacyV1AssignmentsToCanonicalV2(
       manager,
@@ -751,17 +1009,12 @@ export class AccessControlService {
     );
 
     const savedIds = new Set(savedTemplates.map((p) => p.id));
-    for (const profile of allCanonicalProfiles) {
-      const definition = definitionsByName.get(profile.name);
-      if (!definition) continue;
-
-      await this.validatePermissionKeys(
-        manager,
-        tenantId,
-        definition.permissionKeys,
-        definition.baseRoleConstraint,
-        true,
-      );
+    for (const { template: definition, profile } of resolved) {
+      await this.validatePermissionKeys(manager, tenantId, {
+        permissionKeys: definition.permissionKeys,
+        baseRoleConstraint: definition.baseRoleConstraint,
+        purpose: definition.purpose ?? null,
+      });
 
       const currentPermissionKeys = await this.loadProfilePermissionKeys(
         manager,
@@ -837,7 +1090,7 @@ export class AccessControlService {
     const insertedRows = (await manager.query(
       `
         INSERT INTO user_access_profiles (tenant_id, user_id, profile_id, valid_from, valid_to, is_active)
-        SELECT uap.tenant_id, uap.user_id, v2.id, CURRENT_DATE, NULL, true
+        SELECT uap.tenant_id, uap.user_id, v2.id, $4::date, NULL, true
         FROM user_access_profiles uap
         INNER JOIN access_profiles v1
           ON v1.id = uap.profile_id
@@ -863,19 +1116,20 @@ export class AccessControlService {
         ON CONFLICT (tenant_id, user_id, profile_id) WHERE is_active = true DO NOTHING
         RETURNING id
       `,
-      [tenantId, [...LEGACY_V1_TEMPLATE_NAMES], v1Ids],
+      // Fecha civil de Bogotá, no la del servidor (ADR-120 B8-4).
+      [tenantId, [...LEGACY_V1_TEMPLATE_NAMES], v1Ids, this.currentDate()],
     )) as Array<{ id: string }> | undefined;
 
     await manager.query(
       `
         UPDATE user_access_profiles
            SET is_active = false,
-               valid_to = COALESCE(valid_to, CURRENT_DATE)
+               valid_to = COALESCE(valid_to, $3::date)
          WHERE tenant_id = $1
            AND is_active = true
            AND profile_id = ANY($2::uuid[])
       `,
-      [tenantId, v1Ids],
+      [tenantId, v1Ids, this.currentDate()],
     );
 
     const stillActiveV1 = remappable.map((pair) => pair.v1).filter((profile) => profile.isActive);
@@ -901,18 +1155,23 @@ export class AccessControlService {
     }
   }
 
+  /**
+   * Reglas del contenido de un rol de empresa: claves del catálogo activo, ni reservadas ni
+   * `ADMIN_ONLY` (RF-ACC-24), y finalidad si alguna expone datos personales (RF-ACC-29). La
+   * matriz por categoría ya no restringe ningún perfil: es fuente de plantillas (ADR-120 D2).
+   */
   private async validatePermissionKeys(
     manager: EntityManager,
     tenantId: string,
-    permissionKeys: AccessPermissionKey[],
-    baseRoleConstraint: UserRole,
-    enforceRoleCompatibility: boolean,
+    input: {
+      permissionKeys: AccessPermissionKey[];
+      baseRoleConstraint: UserRole | null;
+      purpose: string | null;
+    },
   ): Promise<void> {
-    this.ensureRoleAllowedForTenantProfiles(baseRoleConstraint);
+    const { permissionKeys, baseRoleConstraint } = input;
+    if (baseRoleConstraint) this.ensureRoleAllowedForTenantProfiles(baseRoleConstraint);
 
-    const allowedPermissions = new Set(
-      ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2[baseRoleConstraint] ?? [],
-    );
     const permissions = permissionKeys.length
       ? await manager.find(AccessPermissionCatalog, {
           where: { tenantId, permissionKey: In(permissionKeys), isActive: true },
@@ -937,23 +1196,23 @@ export class AccessControlService {
       }
 
       if (
-        permissionKey === AccessPermissionKey.ACCESS_PROFILES_MANAGE &&
-        baseRoleConstraint !== UserRole.ADMIN
+        permission.availability === AccessPermissionAvailability.ADMIN_ONLY ||
+        isAdminOnlyPermissionKey(permissionKey)
       ) {
         throw new BadRequestException({
-          code: 'PERMISSION_ROLE_INCOMPATIBLE',
-          message:
-            'Solo la categoría base Administrador general puede crear, editar o desactivar perfiles de acceso.',
-        });
-      }
-
-      if (enforceRoleCompatibility && !allowedPermissions.has(permissionKey)) {
-        throw new BadRequestException({
-          code: 'PERMISSION_ROLE_INCOMPATIBLE',
-          message: `El permiso ${permissionKey} no es compatible con el rol base ${baseRoleConstraint}.`,
+          code: ACCESS_CONTROL_ERROR_CODES.PERMISSION_ADMIN_ONLY,
+          message: `El permiso ${permissionKey} solo lo tiene la categoría Administrador y no se asigna a roles de empresa.`,
         });
       }
     });
+
+    if (permissions.some((entry) => entry.personalData) && !input.purpose?.trim()) {
+      throw new BadRequestException({
+        code: ACCESS_CONTROL_ERROR_CODES.PROFILE_PURPOSE_REQUIRED,
+        message:
+          'El rol de empresa incluye permisos con datos personales: escribe para qué los usará.',
+      });
+    }
   }
 
   private async replaceProfilePermissionsInternal(
@@ -993,6 +1252,8 @@ export class AccessControlService {
       name: profile.name,
       description: profile.description,
       baseRoleConstraint: profile.baseRoleConstraint,
+      purpose: profile.purpose,
+      standardTemplateRole: profile.standardTemplateRole ?? null,
       scopeSiteId: profile.scopeSiteId,
       isSystem: profile.isSystem,
       isActive: profile.isActive,
@@ -1029,6 +1290,8 @@ export class AccessControlService {
       name: profile.name,
       description: profile.description,
       baseRoleConstraint: profile.baseRoleConstraint,
+      purpose: profile.purpose,
+      standardTemplateRole: profile.standardTemplateRole ?? null,
       scopeSiteId: profile.scopeSiteId,
       isSystem: profile.isSystem,
       isActive: profile.isActive,
@@ -1056,14 +1319,15 @@ export class AccessControlService {
     tenantId: string,
     userId: string,
     userRole: UserRole,
-  ): Promise<EffectivePermissionSourceView[]> {
+  ): Promise<{ sources: EffectivePermissionSourceView[]; currentProfileIds: Set<string> }> {
+    const none = { sources: [], currentProfileIds: new Set<string>() };
     const assignments = await manager.find(UserAccessProfile, {
       where: { tenantId, userId, isActive: true },
       order: { validFrom: 'ASC' },
     });
 
     if (assignments.length === 0) {
-      return [];
+      return none;
     }
 
     const profiles = await manager.find(AccessProfile, {
@@ -1075,12 +1339,28 @@ export class AccessControlService {
       order: { name: 'ASC' },
     });
 
-    const compatibleProfiles = profiles.filter(
-      (profile) => profile.baseRoleConstraint === userRole,
+    // Predicado único (RF-ACC-23): la categoría del perfil ya no decide si cuenta. Sin la
+    // asignación, el predicado no mira su vigencia: la lista incluye las futuras (B6-3).
+    const today = this.currentDate();
+    const assignmentByProfile = new Map(assignments.map((entry) => [entry.profileId, entry]));
+    const compatibleProfiles = profiles.filter((profile) =>
+      isAccessProfileEffectiveForUser({ profile, user: { role: userRole } }),
     );
     if (compatibleProfiles.length === 0) {
-      return [];
+      return none;
     }
+    const currentProfileIds = new Set(
+      compatibleProfiles
+        .filter((profile) =>
+          isAccessProfileEffectiveForUser({
+            profile,
+            user: { role: userRole },
+            assignment: assignmentByProfile.get(profile.id) ?? null,
+            asOf: today,
+          }),
+        )
+        .map((profile) => profile.id),
+    );
 
     const permissions = await manager.find(AccessProfilePermission, {
       where: { tenantId, profileId: In(compatibleProfiles.map((profile) => profile.id)) },
@@ -1089,16 +1369,21 @@ export class AccessControlService {
 
     const groupedPermissions = new Map<string, AccessPermissionKey[]>();
     permissions.forEach((permission) => {
+      // Una clave ADMIN_ONLY de un perfil no cuenta para quien no es ADMIN (RF-ACC-24).
+      if (userRole !== UserRole.ADMIN && isAdminOnlyPermissionKey(permission.permissionKey)) return;
       const current = groupedPermissions.get(permission.profileId) ?? [];
       current.push(permission.permissionKey);
       groupedPermissions.set(permission.profileId, current);
     });
 
-    return compatibleProfiles.map((profile) => ({
-      profileId: profile.id,
-      profileName: profile.name,
-      permissions: groupedPermissions.get(profile.id) ?? [],
-    }));
+    return {
+      sources: compatibleProfiles.map((profile) => ({
+        profileId: profile.id,
+        profileName: profile.name,
+        permissions: groupedPermissions.get(profile.id) ?? [],
+      })),
+      currentProfileIds,
+    };
   }
 
   private async findProfileEntity(
@@ -1119,6 +1404,7 @@ export class AccessControlService {
       name: profile.name,
       description: profile.description,
       baseRoleConstraint: profile.baseRoleConstraint,
+      purpose: profile.purpose,
       scopeSiteId: profile.scopeSiteId,
       isSystem: profile.isSystem,
       isActive: profile.isActive,
@@ -1136,8 +1422,9 @@ export class AccessControlService {
     };
   }
 
+  /** Fecha civil de Bogotá: la misma del predicado y de su gemelo SQL (ADR-120 B8-4). */
   private currentDate(): string {
-    return new Date().toISOString().slice(0, 10);
+    return bogotaCivilDate();
   }
 
   private getRecoveryPermissions(role: UserRole): AccessPermissionKey[] {
@@ -1145,6 +1432,6 @@ export class AccessControlService {
       return [];
     }
 
-    return [...(ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2[UserRole.ADMIN] ?? [])];
+    return [...ADMIN_FULL_ACCESS_PERMISSIONS];
   }
 }

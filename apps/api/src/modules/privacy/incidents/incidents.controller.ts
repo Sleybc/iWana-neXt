@@ -39,14 +39,17 @@ import {
   privacyIncidentResponseSchema,
   privacyIncidentsResponseSchema,
 } from '../privacy-openapi.schemas';
+import { AudienceGuard } from '../../auth/guards/audience.guard';
+import { TenantAudience } from '../../auth/decorators/audience.decorator';
 
 type AuthenticatedRequest = Request & { user: JwtPayload };
 
 @ApiTags('privacy')
 @ApiBearerAuth('access-token')
-@UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
+@UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard, PermissionsGuard)
 @AuditEntity('PrivacyIncident')
 @Controller('privacy/incidents')
+@TenantAudience()
 export class IncidentsController {
   constructor(private readonly incidentsService: IncidentsService) {}
 

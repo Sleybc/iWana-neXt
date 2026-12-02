@@ -12,7 +12,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiExtraModels, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
-import { AccessPermissionKey, UserRole } from '@iwana/shared';
+import { PlatformRole, AccessPermissionKey, UserRole } from '@iwana/shared';
 import { Roles } from '../../auth/decorators/roles.decorator';
 import { Permissions } from '../../access-control/decorators/permissions.decorator';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
@@ -27,12 +27,15 @@ import {
   COMMERCIAL_BILLING_WRITE_ROLES,
   COMMERCIAL_OFFER_READ_ROLES,
 } from '../utils/commercial-roles';
+import { AudienceGuard } from '../../auth/guards/audience.guard';
+import { TenantAudience } from '../../auth/decorators/audience.decorator';
 
 @ApiTags('commercial-promotions')
 @ApiExtraModels(CommercialListMetaDto)
 @ApiBearerAuth('access-token')
-@UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
+@UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard, PermissionsGuard)
 @Controller('commercial/promotions')
+@TenantAudience(PlatformRole.SYSTEM_ADMIN)
 export class PromotionController {
   constructor(private readonly promotionService: PromotionService) {}
 

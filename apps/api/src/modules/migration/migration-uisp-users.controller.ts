@@ -71,6 +71,8 @@ import {
 } from './migration-uisp-users.openapi';
 import { MigrationUispUsersResolutionService } from './migration-uisp-users-resolution.service';
 import { MigrationUispUsersService } from './migration-uisp-users.service';
+import { AudienceGuard } from '../auth/guards/audience.guard';
+import { TenantAudience } from '../auth/decorators/audience.decorator';
 
 /** El tenant sale del contexto verificado por el middleware (JWT), nunca del input. */
 function scope(): MigrationTenantScope {
@@ -90,13 +92,14 @@ const RESOLUTION_THROTTLE = { global: { ttl: 60_000, limit: resolveRouteRateLimi
  */
 @ApiTags('migration')
 @ApiBearerAuth('access-token')
-@UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
+@UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard, PermissionsGuard)
 @Roles(UserRole.ADMIN)
 @Permissions(AccessPermissionKey.MIGRATION_IMPORT_MANAGE)
 @SkipAudit()
 @ApiUnauthorizedResponse({ description: 'La sesión no es válida.' })
 @ApiForbiddenResponse({ description: 'Se requiere ADMIN con migration.import.manage.' })
 @Controller('migration/uisp-connection')
+@TenantAudience()
 export class MigrationSourceConnectionController {
   constructor(private readonly connections: MigrationSourceConnectionService) {}
 
@@ -157,13 +160,14 @@ export class MigrationSourceConnectionController {
 /** Usuarios del personal traídos de UISP: lectura en segundo plano y lista de revisión (§2.2, §2.3). */
 @ApiTags('migration')
 @ApiBearerAuth('access-token')
-@UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
+@UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard, PermissionsGuard)
 @Roles(UserRole.ADMIN)
 @Permissions(AccessPermissionKey.MIGRATION_IMPORT_MANAGE)
 @SkipAudit()
 @ApiUnauthorizedResponse({ description: 'La sesión no es válida.' })
 @ApiForbiddenResponse({ description: 'Se requiere ADMIN con migration.import.manage.' })
 @Controller('migration/uisp-users')
+@TenantAudience()
 export class MigrationUispUsersController {
   constructor(
     private readonly uispUsers: MigrationUispUsersService,
@@ -223,6 +227,7 @@ export class MigrationUispUsersController {
     return this.resolution.resolve(scope(), body.items, {
       id: user.sub,
       role: user.role,
+      type: user.type,
       ...(ip ? { ipAddress: ip } : {}),
     });
   }

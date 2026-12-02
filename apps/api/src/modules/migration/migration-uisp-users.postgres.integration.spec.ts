@@ -32,6 +32,7 @@ import { hashEmail } from '../../common/crypto/hash-email.util';
 import { hashOpaqueToken } from '../../common/crypto/hash-opaque-token.util';
 import { AccessControlService } from '../access-control/access-control.service';
 import { CreateAccessProfileDto } from '../access-control/dto/access-control.dto';
+import { AccessEscalationService } from '../access-control/services/access-escalation.service';
 import { AccessGovernanceService } from '../access-control/services/access-governance.service';
 import { EffectivePermissionsService } from '../access-control/services/effective-permissions.service';
 import { AuditService } from '../audit/audit.service';
@@ -844,6 +845,7 @@ describeTenant('Usuarios de UISP — resolver e invitar sobre el tenant de prueb
       new AuditService(ds, { log: jest.fn(), logWithin: jest.fn() } as never),
       new AccessGovernanceService(),
       effectivePermissions,
+      new AccessEscalationService(effectivePermissions),
     );
     resolution = new MigrationUispUsersResolutionService(
       ds,
@@ -1192,11 +1194,19 @@ describeTenant('Usuarios de UISP — resolver e invitar sobre el tenant de prueb
     const userId = created.targetUserId!;
     createdUserIds.push(userId);
 
+    // RF-ACC-26: el rol de empresa se suma a la plantilla estándar con la que nace el importado.
     expect(
-      await sql(`SELECT profile_id FROM user_access_profiles WHERE user_id = $1 AND is_active`, [
-        userId,
-      ]),
-    ).toEqual([{ profile_id: profile.id }]);
+      await sql(
+        `SELECT a.profile_id, p.standard_template_role AS plantilla
+         FROM user_access_profiles a JOIN access_profiles p ON p.id = a.profile_id
+        WHERE a.user_id = $1 AND a.is_active
+        ORDER BY p.standard_template_role NULLS LAST`,
+        [userId],
+      ),
+    ).toEqual([
+      { profile_id: expect.any(String), plantilla: UserRole.TECHNICIAN },
+      { profile_id: profile.id, plantilla: null },
+    ]);
     const audits = await sql<{ user_id: string | null; new_value: Record<string, unknown> }>(
       `SELECT user_id, new_value FROM audit_logs
         WHERE entity_type = 'user_access_profiles' AND entity_id = $1`,
@@ -1205,7 +1215,7 @@ describeTenant('Usuarios de UISP — resolver e invitar sobre el tenant de prueb
     expect(audits).toEqual([
       expect.objectContaining({
         user_id: realAdminId,
-        new_value: expect.objectContaining({ profileIds: [profile.id] }),
+        new_value: expect.objectContaining({ profileIds: expect.arrayContaining([profile.id]) }),
       }),
     ]);
   });

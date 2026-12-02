@@ -29,6 +29,7 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { UsersBulkController } from './users-bulk.controller';
 import { UsersService } from './users.service';
+import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 
 jest.mock('../auth/guards/jwt-auth.guard', () => ({
   JwtAuthGuard: class JwtAuthGuard {
@@ -173,7 +174,7 @@ describe('UsersBulkController HTTP', () => {
 
       expect(usersServiceMock.bulkCreate).toHaveBeenCalledWith(
         loteValido.users,
-        { sub: 'usr-admin', role: UserRole.ADMIN },
+        { sub: 'usr-admin', role: UserRole.ADMIN, type: 'tenant' },
         '::ffff:127.0.0.1',
         'lote-001',
       );
@@ -201,7 +202,7 @@ describe('UsersBulkController HTTP', () => {
 
       expect(usersServiceMock.bulkCreate).toHaveBeenCalledWith(
         loteConCampos.users,
-        { sub: 'usr-admin', role: UserRole.ADMIN },
+        { sub: 'usr-admin', role: UserRole.ADMIN, type: 'tenant' },
         '::ffff:127.0.0.1',
         'lote-002',
       );
@@ -296,7 +297,7 @@ describe('UsersBulkController HTTP', () => {
 
       expect(usersServiceMock.bulkCreate).toHaveBeenCalledWith(
         loteValido.users,
-        { sub: 'usr-admin', role: UserRole.ADMIN },
+        { sub: 'usr-admin', role: UserRole.ADMIN, type: 'tenant' },
         '::ffff:127.0.0.1',
         'lote-001',
       );
@@ -431,5 +432,15 @@ describe('UsersBulkController HTTP', () => {
 
       expect(usersServiceMock.claimBulkJobResult).not.toHaveBeenCalled();
     });
+  });
+
+  it('OpenAPI: el alta masiva documenta USER_ROLE_ADMIN_WRITE_FORBIDDEN por fila (ADR-120 B8-8)', () => {
+    const document = SwaggerModule.createDocument(
+      app,
+      new DocumentBuilder().setTitle('users-bulk').setVersion('1').build(),
+    );
+    expect(JSON.stringify(document.paths['/api/v1/users/bulk']?.post?.responses['403'])).toContain(
+      'USER_ROLE_ADMIN_WRITE_FORBIDDEN',
+    );
   });
 });

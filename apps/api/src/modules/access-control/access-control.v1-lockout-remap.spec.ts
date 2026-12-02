@@ -23,6 +23,7 @@ import {
 import { AccessControlService } from './access-control.service';
 import { AccessGovernanceService } from './services/access-governance.service';
 import { EffectivePermissionsService } from './services/effective-permissions.service';
+import { AccessEscalationService } from './services/access-escalation.service';
 
 jest.mock('@iwana/db', () => {
   const actual = jest.requireActual('@iwana/db');
@@ -142,14 +143,10 @@ describe('AccessControlService V1 lockout remap', () => {
         AccessControlService,
         { provide: getDataSourceToken(), useValue: {} },
         { provide: AuditService, useValue: auditService },
-        {
-          provide: AccessGovernanceService,
-          useValue: {
-            assertUserProfilesMutationAllowed: jest.fn(),
-            assertProfileMutationAllowed: jest.fn(),
-          },
-        },
+        { provide: AccessGovernanceService, useValue: { assertAdminRemains: jest.fn() } },
         { provide: EffectivePermissionsService, useValue: effectivePermissions },
+        // Listar perfiles no muta asignaciones de usuarios: la anti escalada no interviene aquí.
+        { provide: AccessEscalationService, useValue: {} },
       ],
     }).compile();
 

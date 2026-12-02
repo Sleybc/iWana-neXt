@@ -61,6 +61,8 @@ import {
   requesterEvidenceResponseSchema,
   resolveDataSubjectRequestSchema,
 } from '../privacy-openapi.schemas';
+import { AudienceGuard } from '../../auth/guards/audience.guard';
+import { TenantAudience } from '../../auth/decorators/audience.decorator';
 
 type AuthenticatedRequest = Request & { user: JwtPayload };
 
@@ -91,9 +93,10 @@ const requestTaskListProperty = {
 
 @ApiTags('privacy')
 @ApiBearerAuth('access-token')
-@UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
+@UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard, PermissionsGuard)
 @AuditEntity('DataSubjectRequest')
 @Controller('privacy/requests')
+@TenantAudience()
 export class PrivacyRequestsController {
   constructor(private readonly requestsService: PrivacyRequestsService) {}
 

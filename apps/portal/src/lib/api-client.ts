@@ -5284,6 +5284,9 @@ export interface AccessPermissionCatalogEntry {
   description: string;
   catalogVersion: AccessPermissionCatalogVersion;
   availability: AccessPermissionAvailability;
+  /** Expone o escribe datos personales: un rol de empresa que lo incluya exige finalidad. */
+  personalData: boolean;
+  purpose: string | null;
   isSystem: boolean;
   isActive: boolean;
 }
@@ -5298,7 +5301,12 @@ export interface AccessProfileView {
   id: string;
   name: string;
   description: string | null;
+  /** Categoría informativa: no limita a quién se asigna el rol de empresa. */
   baseRoleConstraint: UserRole | null;
+  /** Finalidad escrita por el administrador; obligatoria si hay claves con datos personales. */
+  purpose: string | null;
+  /** Solo lectura (contrato v1.1): categoría cuya plantilla «Acceso estándar» es este rol; `null` si no lo es. */
+  standardTemplateRole: UserRole | null;
   scopeSiteId: string | null;
   isSystem: boolean;
   isActive: boolean;
@@ -5310,7 +5318,8 @@ export interface AccessProfileView {
 export interface CreateAccessProfileDto {
   name: string;
   description?: string | null;
-  baseRoleConstraint: UserRole;
+  baseRoleConstraint?: UserRole | null;
+  purpose?: string | null;
   scopeSiteId?: string | null;
   permissionKeys?: AccessPermissionKey[];
 }

@@ -28,6 +28,8 @@ import { EffectivePermissionsService } from '../../access-control/services/effec
 import { ListMetaDto } from '../../../common/pagination';
 import { ZodValidationPipe } from '../../../common/pipes/zod-validation.pipe';
 import { ContractsService } from './contracts.service';
+import { AudienceGuard } from '../../auth/guards/audience.guard';
+import { TenantAudience } from '../../auth/decorators/audience.decorator';
 
 const SUBSCRIBER_READ_ROLES = [
   UserRole.ADMIN,
@@ -40,8 +42,9 @@ const SUBSCRIBER_READ_ROLES = [
 
 @ApiTags('crm-billing-cycles')
 @ApiBearerAuth('access-token')
-@UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
+@UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard, PermissionsGuard)
 @Controller()
+@TenantAudience(PlatformRole.SYSTEM_ADMIN)
 export class BillingCyclesController {
   constructor(
     private readonly contractsService: ContractsService,

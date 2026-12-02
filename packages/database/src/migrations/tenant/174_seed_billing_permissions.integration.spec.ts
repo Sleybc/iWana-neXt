@@ -40,7 +40,7 @@ describeWithBillingPostgres('174 — permisos de facturación en PostgreSQL real
         permission_key varchar(120) NOT NULL, module_key varchar(60) NOT NULL,
         action varchar(60) NOT NULL, description varchar(240) NOT NULL,
         catalog_version varchar(40) NOT NULL,
-        availability varchar(20) NOT NULL CHECK (availability IN ('ASSIGNABLE', 'RESERVED')),
+        availability varchar(20) NOT NULL CHECK (availability IN ('ASSIGNABLE', 'RESERVED', 'ADMIN_ONLY')),
         is_system boolean NOT NULL DEFAULT true, is_active boolean NOT NULL DEFAULT true,
         UNIQUE (tenant_id, permission_key)
       );

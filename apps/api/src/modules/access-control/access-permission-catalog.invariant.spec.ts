@@ -1,16 +1,19 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+  ADMIN_ONLY_PERMISSION_KEYS,
   AccessPermissionAvailability,
   AccessPermissionCatalogVersion,
   AccessPermissionKey,
   UserRole,
 } from '@iwana/shared';
 import {
+  ADMIN_FULL_ACCESS_PERMISSIONS,
   MOD00_ACCESS_V1_CATALOG,
   MOD00_ACCESS_V2_CATALOG,
   MOD00_ACCESS_V2_DEPRECATED_KEYS,
   MOD00_ACCESS_V2_SYSTEM_ROLE_TEMPLATES,
+  PERSONAL_DATA_PERMISSION_PURPOSES,
   ROLE_ASSIGNABLE_PERMISSION_MATRIX,
   ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2,
 } from './access-control.constants';
@@ -264,10 +267,17 @@ describe('invariante catálogo MOD00_ACCESS_V2', () => {
   );
   const deprecatedSet = new Set(MOD00_ACCESS_V2_DEPRECATED_KEYS);
 
-  it('toda clave de la matriz V2 es ASSIGNABLE en el catálogo V2', () => {
+  it('toda clave de la matriz V2 es ASSIGNABLE, salvo las ADMIN_ONLY del acceso completo de ADMIN', () => {
+    const adminOnly = new Set<AccessPermissionKey>(ADMIN_ONLY_PERMISSION_KEYS);
     const matrixKeys = new Set(Object.values(ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2).flat());
-    const orphans = [...matrixKeys].filter((k) => !v2Assignable.has(k));
+    const orphans = [...matrixKeys].filter((k) => !v2Assignable.has(k) && !adminOnly.has(k));
     expect(orphans).toEqual([]);
+    for (const role of Object.values(UserRole)) {
+      if (role === UserRole.ADMIN) continue;
+      expect(ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2[role].filter((k) => adminOnly.has(k))).toEqual(
+        [],
+      );
+    }
   });
 
   it('claves deprecadas no aparecen en matriz V2 ni en plantillas V2', () => {
@@ -607,16 +617,16 @@ describe('permiso del número de documento del suscriptor (decisión 2026-11-10)
 describe('permiso de importación por lotes (ADR-110 D9)', () => {
   const key = AccessPermissionKey.MIGRATION_IMPORT_MANAGE;
 
-  it('es ASSIGNABLE en el catálogo V2 del módulo migration', () => {
+  it('es ADMIN_ONLY en el catálogo V2 del módulo migration (ADR-120 D3.1)', () => {
     expect(MOD00_ACCESS_V2_CATALOG.find((entry) => entry.permissionKey === key)).toMatchObject({
       moduleKey: 'migration',
       action: 'import.manage',
-      availability: AccessPermissionAvailability.ASSIGNABLE,
+      availability: AccessPermissionAvailability.ADMIN_ONLY,
       catalogVersion: AccessPermissionCatalogVersion.MOD00_ACCESS_V2,
     });
   });
 
-  it('solo Administración lo puede recibir y solo su plantilla lo trae por defecto', () => {
+  it('solo lo tiene Administración por su acceso completo; ninguna plantilla lo trae', () => {
     const holders = Object.values(UserRole).filter((role) =>
       ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2[role].includes(key),
     );
@@ -624,7 +634,7 @@ describe('permiso de importación por lotes (ADR-110 D9)', () => {
     const templates = MOD00_ACCESS_V2_SYSTEM_ROLE_TEMPLATES.filter((template) =>
       template.permissionKeys.includes(key),
     ).map((template) => template.baseRoleConstraint);
-    expect(templates).toEqual([UserRole.ADMIN]);
+    expect(templates).toEqual([]);
   });
 
   it('la migración 198 siembra la misma clave, módulo, acción y descripción', () => {
@@ -679,5 +689,83 @@ describe('permiso de cortesías (spec MOD14 2026-11-12 D5)', () => {
       .map((template) => template.baseRoleConstraint)
       .sort();
     expect(templates).toEqual([...granted].sort());
+  });
+});
+
+describe('autoridad por permiso: ADMIN_ONLY y datos personales (ADR-120, PRD-MOD00 §4.3.5)', () => {
+  const tenantMigration = (file: string): string =>
+    readFileSync(
+      join(__dirname, '../../../../../packages/database/src/migrations/tenant', file),
+      'utf8',
+    ).replace(/\s+/gu, ' ');
+
+  it('el catálogo V2 marca ADMIN_ONLY exactamente las cinco claves del contrato', () => {
+    const adminOnly = MOD00_ACCESS_V2_CATALOG.filter(
+      (entry) => entry.availability === AccessPermissionAvailability.ADMIN_ONLY,
+    ).map((entry) => entry.permissionKey);
+    expect(adminOnly.sort()).toEqual([...ADMIN_ONLY_PERMISSION_KEYS].sort());
+  });
+
+  it('el acceso completo de ADMIN es ASSIGNABLE ∪ ADMIN_ONLY y es su fila de la matriz', () => {
+    const expected = MOD00_ACCESS_V2_CATALOG.filter(
+      (entry) => entry.availability !== AccessPermissionAvailability.RESERVED,
+    ).map((entry) => entry.permissionKey);
+    expect([...ADMIN_FULL_ACCESS_PERMISSIONS].sort()).toEqual(expected.sort());
+    expect(ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2[UserRole.ADMIN]).toEqual([
+      ...ADMIN_FULL_ACCESS_PERMISSIONS,
+    ]);
+    expect(ADMIN_FULL_ACCESS_PERMISSIONS).toEqual(
+      expect.arrayContaining([...ADMIN_ONLY_PERMISSION_KEYS]),
+    );
+  });
+
+  it('ninguna plantilla de sistema, «Administrador general» incluida, lleva claves ADMIN_ONLY', () => {
+    for (const template of MOD00_ACCESS_V2_SYSTEM_ROLE_TEMPLATES) {
+      expect(
+        template.permissionKeys.filter((key) =>
+          (ADMIN_ONLY_PERMISSION_KEYS as readonly string[]).includes(key),
+        ),
+      ).toEqual([]);
+    }
+  });
+
+  it('cada plantilla de sistema tiene una finalidad sembrada de 20 a 500 caracteres', () => {
+    for (const template of MOD00_ACCESS_V2_SYSTEM_ROLE_TEMPLATES) {
+      expect(template.purpose?.trim().length ?? 0).toBeGreaterThanOrEqual(20);
+      expect(template.purpose?.length ?? 0).toBeLessThanOrEqual(500);
+    }
+  });
+
+  it('marca con dato personal las claves verificadas del addendum, y no el aviso de contratos', () => {
+    const marked = Object.keys(PERSONAL_DATA_PERMISSION_PURPOSES);
+    expect(marked).toHaveLength(31);
+    expect(marked).not.toContain(AccessPermissionKey.CRM_CONTRACTS_PENDING_SIGNATURE_NOTIFY);
+    const catalogKeys = new Set<string>(
+      MOD00_ACCESS_V2_CATALOG.map((entry) => entry.permissionKey),
+    );
+    // crm.blocked_data.read vive en el catálogo por la migración 151, no por la constante.
+    expect(marked.filter((key) => !catalogKeys.has(key))).toEqual([
+      AccessPermissionKey.CRM_BLOCKED_DATA_READ,
+    ]);
+    for (const text of Object.values(PERSONAL_DATA_PERMISSION_PURPOSES)) {
+      expect(text.length).toBeLessThanOrEqual(500);
+    }
+  });
+
+  it('la migración 225 siembra las mismas finalidades que la constante', () => {
+    const source = tenantMigration('225_access_personal_data_purpose.ts');
+    for (const [key, text] of Object.entries(PERSONAL_DATA_PERMISSION_PURPOSES)) {
+      expect(source).toContain(`'${key}', '${text}'`);
+    }
+    for (const template of MOD00_ACCESS_V2_SYSTEM_ROLE_TEMPLATES) {
+      expect(source).toContain(
+        `'${template.name}', '${template.baseRoleConstraint}', '${template.purpose}'`,
+      );
+    }
+  });
+
+  it('la migración 226 pasa a ADMIN_ONLY las mismas cinco claves', () => {
+    const source = tenantMigration('226_access_admin_only_permissions.ts');
+    for (const key of ADMIN_ONLY_PERMISSION_KEYS) expect(source).toContain(`'${key}'`);
   });
 });

@@ -49,6 +49,8 @@ import {
 } from './dto/organization-site.dto';
 import { OrganizationService } from './organization.service';
 import type { OrganizationSiteSummary } from './ports/organization-site-read.port';
+import { AudienceGuard } from '../auth/guards/audience.guard';
+import { TenantAudience } from '../auth/decorators/audience.decorator';
 
 type AuthenticatedRequest = {
   user: JwtPayload;
@@ -67,6 +69,7 @@ function getHeader(
 function buildAuditContext(req: AuthenticatedRequest) {
   return {
     userId: req.user.sub,
+    actorType: req.user.type,
     ipAddress: req.ip,
     userAgent: getHeader(req.headers, 'user-agent') ?? null,
     requestId: getHeader(req.headers, 'x-request-id') ?? null,
@@ -75,8 +78,9 @@ function buildAuditContext(req: AuthenticatedRequest) {
 
 @ApiTags('organization')
 @ApiBearerAuth('access-token')
-@UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
+@UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard, PermissionsGuard)
 @Controller('organization')
+@TenantAudience()
 export class OrganizationController {
   constructor(private readonly organizationService: OrganizationService) {}
 

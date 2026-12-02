@@ -31,12 +31,15 @@ import {
   retentionPolicyResponseSchema,
   updateRetentionPolicyRequestSchema,
 } from '../privacy-openapi.schemas';
+import { AudienceGuard } from '../../auth/guards/audience.guard';
+import { TenantAudience } from '../../auth/decorators/audience.decorator';
 
 @ApiTags('privacy')
 @ApiBearerAuth('access-token')
-@UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
+@UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard, PermissionsGuard)
 @AuditEntity('RetentionPolicy')
 @Controller('privacy/retention-policies')
+@TenantAudience()
 export class RetentionController {
   constructor(private readonly retentionService: RetentionService) {}
 

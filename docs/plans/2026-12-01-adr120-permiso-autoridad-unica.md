@@ -25,6 +25,8 @@ Alcance de este plan:
 | H-2 | `users.manage` y `access.assignments.manage` se pueden meter en un rol de empresa propio. Hoy las neutraliza `@Roles(ADMIN)` | B2 (`ADMIN_ONLY`) |
 | H-3 | `create()` no asigna la plantilla de la categoría: un usuario nuevo que no es ADMIN queda sin permisos | B3 (RF-ACC-26) |
 | H-4 | `document-fields-access.interceptor.ts:40-42` y `subscribers.controller.ts:1103-1112` vuelven a leer los permisos efectivos; ADR-120 D4 exige usar los del request | Ola 1 |
+| H-6 | El detalle de factura descifraría el documento sin `crm.subscribers.document.read` (`billing-documents.service.ts:947-955`). B9 lo confirmó (SEC-2); también el PDF | Corrección propia antes de la ola 1, como S-13 |
+| H-7 | `organization-operational-access.adapter.ts:39-61` une tablas de access-control y users desde Organización (ya existía; B7-H1). La ola 0 solo cambia la regla por el predicado común (`effective-access-profile.sql.ts`) | Atajo aceptado en la ola 0. Pasa a un puerto de access-control en la ola 3 |
 | H-5 | `transferPrincipalAdmin` no comprueba que el actor sea el principal (`users.service.ts:1761`) | Fuera de este plan (ADR-120 §5) |
 
 ## Ola 0 — base común
@@ -78,7 +80,7 @@ El alcance y las rutas de cada ola están en [ADR-120 §6](../adrs/ADR-120-Permi
 | Bloque | Subagente (modelo/esfuerzo) | Obligatorias | De apoyo (condición) | Descartadas y por qué | Gate ejecutable |
 | --- | --- | --- | --- | --- | --- |
 | B0, B10 | `gate-verifier` (Sonnet medium) | `iwana-test-evidence` | — | Skills de implementación: solo ejecuta gates | `pnpm --filter <pkg> exec jest --maxWorkers=2` por paquete, en serie |
-| B1 | `sr-backend` (Sonnet medium: lectura de metadatos sin cambio productivo) | `nestjs-expert`, `testing-patterns`, `typescript-expert` | `auth-implementation-patterns` (si duda de la semántica de `RolesGuard` o `PermissionsGuard`) | `iwana-tenant-migration`: B1 no migra. `openapi-spec-generation`: sin contrato nuevo | `pnpm --filter @iwana/api exec jest --maxWorkers=2 --testPathPattern 'arch\.spec'` |
+| B1 | `sr-backend` (Sonnet medium: lectura de metadatos sin cambio productivo) | `nestjs-expert`, `testing-patterns`, `typescript-expert` | `auth-implementation-patterns` (si duda de la semántica de `RolesGuard` o `PermissionsGuard`) | `iwana-tenant-migration`: B1 no migra. `openapi-spec-generation`: sin contrato nuevo | `pnpm --filter @iwana/api exec jest --maxWorkers=2 --testPathPattern '\.arch\.spec\.ts$'` |
 | B2 | `sr-backend` (Opus high: migración que quita claves de gobierno y debe restaurarlas fila a fila, y contrato con varios consumidores) | `iwana-tenant-migration`, `auth-implementation-patterns`, `openapi-spec-generation` | `postgresql` (columnas y CHECK); `typescript-expert` (esquemas Zod del contrato) | `database-migration`: no toca el schema `public`. `bullmq-specialist`: sin colas | `pnpm --filter @iwana/db exec jest --maxWorkers=2 migrations/tenant/migration-order` y prueba `up`/`down` |
 | B3 | `sr-backend` (Opus high: escalada, transacción y caché) | `auth-implementation-patterns`, `backend-security-coder`, `nestjs-expert` | `test-driven-development` (anti escalada, regla nueva sin ruta que la dispare) | `openapi-spec-generation`: el contrato es el v1.0 del prompt y B2 ya lo publicó | `pnpm --filter @iwana/api exec jest --maxWorkers=2 src/modules/users src/modules/access-control` |
 | B4 | `sr-backend` (Opus high: SQL directo y caché de permisos) | `nestjs-expert`, `postgresql`, `testing-patterns` | `backend-security-coder` (si el SQL del predicado toma parámetros) | `iwana-tenant-migration`: sin migración propia | foto congelada de B1 con solo las diferencias admitidas |
@@ -100,10 +102,30 @@ La llena B0 antes de tocar código.
 
 | Paquete | Suites | Tests | Skipped | Fuente |
 | --- | --- | --- | --- | --- |
-| `@iwana/api` | | | | |
-| `@iwana/shared` | | | | |
-| `@iwana/db` | | | | |
-| `@iwana/portal` | | | | |
+| `@iwana/api` | 680 | 9424 | 11 | `pnpm --filter @iwana/api exec jest --maxWorkers=2 --testPathIgnorePatterns 'postgres\.integration\.spec\.ts$'`, 2026-12-01 17:02 a 17:06 (-05), HEAD `0d7f8708`; 0 suites en rojo; 281,7 s |
+| `@iwana/api` (solo `arch.spec`) | 10 | 68 | 0 | `pnpm --filter @iwana/api exec jest --maxWorkers=2 --testPathPattern 'arch\.spec'`, 2026-12-01 17:06 (-05), HEAD `0d7f8708`; 0 suites en rojo; 5,8 s. El patrón es regex: el punto también casa `search.spec` (3 de las 10 suites no son `*.arch.spec.ts`: `platform-users.search`, `inventory-picker-search`, `picker-search`); B1 compara contra este mismo comando. Subconjunto del conteo de `@iwana/api`, no se suma |
+| `@iwana/shared` | 69 | 939 | 0 | `pnpm --filter @iwana/shared exec jest --maxWorkers=2`, 2026-12-01 17:01 (-05), HEAD `0d7f8708`; 0 suites en rojo; 7,4 s |
+| `@iwana/db` | 95 | 498 | 0 | `pnpm --filter @iwana/db exec jest --maxWorkers=2`, 2026-12-01 17:02 (-05), HEAD `0d7f8708`; 0 suites en rojo; 4,7 s |
+| `@iwana/portal` | 474 | 5663 | 1 | `pnpm --filter @iwana/portal exec jest --maxWorkers=2`, 2026-12-01 17:07 a 17:12 (-05), HEAD `0d7f8708`; 0 suites en rojo; 307,9 s |
+| `@iwana/api` (solo `*.arch.spec.ts`) | 7 | 42 | 0 | B1: `--testPathPattern '\.arch\.spec\.ts$'`, HEAD `0d7f8708`, antes de sus dos suites nuevas. Patrón exacto para comparar en B10 |
+
+`Tests` cuenta solo los que pasan; con los omitidos el total de Jest es api 9435, portal 5664. El `jest.config` del API ya ignora `*.postgres.integration.spec.ts`; el flag de la CLI lo repite con el mismo patrón, así que no pierde ningún ignore.
+
+### Cierre de la ola 0 (B10)
+
+Corrido el 2026-12-01 sobre HEAD `0d7f8708` más el diff sin commitear, `--maxWorkers=2`, en serie. `Tests` cuenta solo los que pasan, como la línea base.
+
+| Paquete | Suites (antes → después) | Tests (antes → después) | Skipped (antes → después) | Rojos | Comando |
+| --- | --- | --- | --- | --- | --- |
+| `@iwana/shared` | 69 → 72 | 939 → 959 | 0 → 0 | 0 | `pnpm --filter @iwana/shared exec jest --maxWorkers=2` |
+| `@iwana/db` | 95 → 95 | 498 → 498 | 0 → 0 | 0 | `pnpm --filter @iwana/db exec jest --maxWorkers=2` |
+| `@iwana/api` | 680 → 685 | 9424 → 9497 | 11 → 11 | Reverificación: 1 suite, 2 tests (`src/modules/migration/uisp-api/uisp-api.client.spec.ts`, fuera del diff; reintentos contados por tiempo, `Expected length: 3, Received length: 4`); aislada, 2 corridas: 35/35. Las dos rojas previas (`log-error-safety.architecture`, `tenant-migration-revert`) pasan | `pnpm --filter @iwana/api exec jest --maxWorkers=2` |
+| `@iwana/api` (solo `*.arch.spec.ts`) | 7 → 9 | 42 → 59 | 0 → 0 | 0 | `--testPathPattern '\.arch\.spec\.ts$'`; pasan `access-route-snapshot` y `permission-authority` |
+| `@iwana/portal` | 474 → 474 | 5663 → 5686 | 1 → 1 | 0 en la reverificación (`SubscriberDocumentsPanel.importados` ya no queda en `aria-busy`; la corrida previa se clasifica como inestable) | `pnpm --filter @iwana/portal exec jest --maxWorkers=2` |
+| `@iwana/api` integración PostgreSQL (base `test`, tenant migrado hasta la 227) | sin base → 35 suites y 1 omitida | sin base → 373 | sin base → 8 | 0 | `jest --config jest.integration.config.js` con `IWANA_DB_INTEGRATION_AVAILABLE=true`, módulos access-control, users, migration, organization, auth, crm contracts y subscribers, `cli/text-erasure-coverage` |
+| `@iwana/db` integración PostgreSQL | sin base → 4 | sin base → 8 | sin base → 0 | 0 | `jest --config jest.integration.config.js`: 174, 226, 227 y `effective-access-profile.sql` |
+
+El skip de integración es `contract-signature.postgres.integration.spec.ts` (8 tests): figura en `apps/api/integration-expected-skips.json`, necesita Redis real. `network-execution-event.wiring` no se corrió.
 
 ## Cierre
 

@@ -99,6 +99,8 @@ import { UsersService } from '../users/users.service';
 import { SkipThrottle } from '@nestjs/throttler';
 import { TenantAwareThrottlerGuard } from './guards/tenant-aware-throttler.guard';
 import { ExecutionOrderResponseHeadersInterceptor } from './interceptors/execution-order-response-headers.interceptor';
+import { AudienceGuard } from '../auth/guards/audience.guard';
+import { TenantAudience } from '../auth/decorators/audience.decorator';
 
 @ApiTags('tasks-execution-orders')
 /**
@@ -124,6 +126,7 @@ import { ExecutionOrderResponseHeadersInterceptor } from './interceptors/executi
 @ApiBearerAuth('access-token')
 @UseGuards(
   JwtAuthGuard,
+  AudienceGuard,
   // JWT debe ejecutarse primero para poblar actor y tenant; este guard queda
   // antes de los guards de permisos/ABAC que pueden consultar la base de datos.
   TenantAwareThrottlerGuard,
@@ -133,6 +136,7 @@ import { ExecutionOrderResponseHeadersInterceptor } from './interceptors/executi
 )
 @UseInterceptors(ExecutionOrderResponseHeadersInterceptor)
 @Controller('tasks/execution-orders')
+@TenantAudience()
 export class ExecutionOrdersController {
   private readonly logger = new Logger(ExecutionOrdersController.name);
 

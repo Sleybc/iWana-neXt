@@ -1,7 +1,8 @@
+import { Logger } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getDataSourceToken } from '@nestjs/typeorm';
 import { TenantContext, runInTenantSchema } from '@iwana/db';
-import { AccessPermissionKey, UserRole } from '@iwana/shared';
+import { ADMIN_ONLY_PERMISSION_KEYS, AccessPermissionKey, UserRole } from '@iwana/shared';
 import { REDIS_CLIENT } from '../../redis/redis.module';
 import { EffectivePermissionsService } from './effective-permissions.service';
 
@@ -74,6 +75,72 @@ describe('EffectivePermissionsService — caché Redis G1 (3)', () => {
     expect(second).toEqual(cached);
   });
 
+  // RF-ACC-24: una clave ADMIN_ONLY que una migración antigua dejó en un perfil no llega a la
+  // caché de quien no es ADMIN; ADMIN conserva las cinco por su acceso completo.
+  function mockUserWithLegacyGovernanceProfile(role: UserRole) {
+    const manager = {
+      findOne: jest.fn().mockResolvedValue({ id: 'u-gov', tenantId: 'tenant-1', role }),
+      find: jest
+        .fn()
+        .mockResolvedValueOnce([
+          { profileId: 'legacy', isActive: true, validFrom: '2026-01-01', validTo: null },
+        ])
+        .mockResolvedValueOnce([
+          { id: 'legacy', baseRoleConstraint: role, scopeSiteId: null, isActive: true },
+        ])
+        .mockResolvedValueOnce([
+          ...ADMIN_ONLY_PERMISSION_KEYS.map((permissionKey) => ({
+            profileId: 'legacy',
+            permissionKey,
+          })),
+          { profileId: 'legacy', permissionKey: AccessPermissionKey.USERS_READ },
+        ]),
+    };
+    (runInTenantSchema as jest.Mock).mockImplementation(
+      async (_ds, _schema, cb: (queryRunner: { manager: typeof manager }) => unknown) =>
+        cb({ manager }),
+    );
+  }
+
+  it('descarta las claves ADMIN_ONLY de un perfil para quien no es ADMIN antes de escribir la caché', async () => {
+    mockUserWithLegacyGovernanceProfile(UserRole.SUPPORT);
+
+    const result = await service.getEffectivePermissionsForUser('u-gov');
+
+    expect(result).toEqual([AccessPermissionKey.USERS_READ]);
+    expect(redisMock.set).toHaveBeenCalledWith(
+      'access:perms:tenant-1:u-gov',
+      JSON.stringify([AccessPermissionKey.USERS_READ]),
+      'EX',
+      60,
+    );
+  });
+
+  it('también las descarta en el cálculo acotado a una sede, que no pasa por la caché', async () => {
+    mockUserWithLegacyGovernanceProfile(UserRole.NOC);
+
+    await expect(service.getEffectivePermissionsForUser('u-gov', 'site-1')).resolves.toEqual([
+      AccessPermissionKey.USERS_READ,
+    ]);
+  });
+
+  it('ADMIN conserva las cinco claves ADMIN_ONLY por su acceso completo', async () => {
+    const manager = {
+      findOne: jest
+        .fn()
+        .mockResolvedValue({ id: 'u-admin', tenantId: 'tenant-1', role: UserRole.ADMIN }),
+      find: jest.fn().mockResolvedValue([]),
+    };
+    (runInTenantSchema as jest.Mock).mockImplementation(
+      async (_ds, _schema, cb: (queryRunner: { manager: typeof manager }) => unknown) =>
+        cb({ manager }),
+    );
+
+    const result = await service.getEffectivePermissionsForUser('u-admin');
+
+    expect(result).toEqual(expect.arrayContaining([...ADMIN_ONLY_PERMISSION_KEYS]));
+  });
+
   it('fan-out por perfil invalida a usuarios con asignación activa', async () => {
     const manager = {
       find: jest.fn().mockResolvedValue([
@@ -96,6 +163,56 @@ describe('EffectivePermissionsService — caché Redis G1 (3)', () => {
   it('invalidateUserPermissions borra la clave del usuario', async () => {
     await service.invalidateUserPermissions('tenant-1', 'u42');
     expect(redisMock.del).toHaveBeenCalledWith('access:perms:tenant-1:u42');
+  });
+
+  it('si Redis falla al invalidar, avisa sin PII y reintenta; nunca lanza (RF-ACC-26)', async () => {
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    redisMock.del.mockRejectedValueOnce(new Error('Redis down')).mockResolvedValueOnce(1);
+
+    await expect(service.invalidateUserPermissions('tenant-1', 'u42')).resolves.toBeUndefined();
+
+    expect(redisMock.del).toHaveBeenCalledTimes(2);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0]?.[0])).toContain('ACCESS_CACHE_INVALIDATION_FAILED');
+    warn.mockRestore();
+  });
+
+  it('SEC-4: el borrado en abanico y por perfiles reintentan con aviso y nunca lanzan', async () => {
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    redisMock.del.mockRejectedValueOnce(new Error('Redis down')).mockResolvedValue(2);
+
+    await expect(
+      service.invalidateUsersPermissions('tenant-1', ['u1', 'u2']),
+    ).resolves.toBeUndefined();
+    expect(redisMock.del).toHaveBeenCalledTimes(2);
+    expect(redisMock.del).toHaveBeenLastCalledWith(
+      'access:perms:tenant-1:u1',
+      'access:perms:tenant-1:u2',
+    );
+
+    const manager = { find: jest.fn().mockResolvedValue([{ userId: 'u3' }]) };
+    (runInTenantSchema as jest.Mock)
+      .mockRejectedValueOnce(new Error('pg down'))
+      .mockImplementation(async (_ds, _schema, cb: (qr: { manager: typeof manager }) => unknown) =>
+        cb({ manager }),
+      );
+    await expect(
+      service.invalidateByProfile('tenant-1', 'tenant_test', 'profile-1'),
+    ).resolves.toBeUndefined();
+    expect(redisMock.del).toHaveBeenLastCalledWith('access:perms:tenant-1:u3');
+    expect(warn).toHaveBeenCalledTimes(2);
+    warn.mockRestore();
+  });
+
+  it('tras agotar los reintentos deja el TTL de 60 s como tope, sin propagar el error', async () => {
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    redisMock.del.mockRejectedValue(new Error('Redis down'));
+
+    await expect(service.invalidateUserPermissions('tenant-1', 'u42')).resolves.toBeUndefined();
+
+    expect(redisMock.del).toHaveBeenCalledTimes(3);
+    expect(warn).toHaveBeenCalledTimes(3);
+    warn.mockRestore();
   });
 
   it('degrade a BD cuando Redis falla en get (nunca deniega)', async () => {

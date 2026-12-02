@@ -19,6 +19,8 @@ interface SystemRoleTemplateDefinition {
   description: string;
   baseRoleConstraint: UserRole;
   permissionKeys: AccessPermissionKey[];
+  /** Finalidad sembrada de la plantilla (RF-ACC-29); la misma que siembra la migración tenant 225. */
+  purpose?: string;
 }
 
 const version = AccessPermissionCatalogVersion.MOD00_ACCESS_V1;
@@ -489,7 +491,7 @@ export const MOD00_ACCESS_V2_CATALOG: PermissionSeedDefinition[] = [
     action: 'manage',
     description: 'Gestionar asignaciones y responsables de sedes',
     catalogVersion: versionV2,
-    availability: AccessPermissionAvailability.ASSIGNABLE,
+    availability: AccessPermissionAvailability.ADMIN_ONLY,
   },
   {
     permissionKey: AccessPermissionKey.USERS_READ,
@@ -505,7 +507,7 @@ export const MOD00_ACCESS_V2_CATALOG: PermissionSeedDefinition[] = [
     action: 'manage',
     description: 'Crear, editar y desactivar usuarios internos',
     catalogVersion: versionV2,
-    availability: AccessPermissionAvailability.ASSIGNABLE,
+    availability: AccessPermissionAvailability.ADMIN_ONLY,
   },
   {
     permissionKey: AccessPermissionKey.ACCESS_PERMISSIONS_READ,
@@ -529,7 +531,7 @@ export const MOD00_ACCESS_V2_CATALOG: PermissionSeedDefinition[] = [
     action: 'manage',
     description: 'Crear, editar y desactivar perfiles de acceso',
     catalogVersion: versionV2,
-    availability: AccessPermissionAvailability.ASSIGNABLE,
+    availability: AccessPermissionAvailability.ADMIN_ONLY,
   },
   {
     permissionKey: AccessPermissionKey.ACCESS_ASSIGNMENTS_MANAGE,
@@ -537,7 +539,7 @@ export const MOD00_ACCESS_V2_CATALOG: PermissionSeedDefinition[] = [
     action: 'manage',
     description: 'Asignar perfiles de acceso a usuarios de la empresa',
     catalogVersion: versionV2,
-    availability: AccessPermissionAvailability.ASSIGNABLE,
+    availability: AccessPermissionAvailability.ADMIN_ONLY,
   },
   {
     permissionKey: AccessPermissionKey.WFM_SCHEDULE_READ,
@@ -862,14 +864,98 @@ export const MOD00_ACCESS_V2_CATALOG: PermissionSeedDefinition[] = [
     action: 'import.manage',
     description: 'Importar clientes desde otro sistema: simular, promover, conciliar y revertir',
     catalogVersion: versionV2,
-    availability: AccessPermissionAvailability.ASSIGNABLE,
+    availability: AccessPermissionAvailability.ADMIN_ONLY,
   },
 ];
 
+const v2KeysWithAvailability = (
+  ...availability: AccessPermissionAvailability[]
+): AccessPermissionKey[] =>
+  MOD00_ACCESS_V2_CATALOG.filter((entry) => availability.includes(entry.availability)).map(
+    (entry) => entry.permissionKey,
+  );
+
+/**
+ * Acceso completo de ADMIN: `ASSIGNABLE ∪ ADMIN_ONLY` (ADR-120 D3.1, SR-2). Las claves
+ * `ADMIN_ONLY` solo llegan por aquí; ninguna plantilla ni rol de empresa las lleva.
+ */
+export const ADMIN_FULL_ACCESS_PERMISSIONS: readonly AccessPermissionKey[] = v2KeysWithAvailability(
+  AccessPermissionAvailability.ASSIGNABLE,
+  AccessPermissionAvailability.ADMIN_ONLY,
+);
+
+/**
+ * Finalidad de producto de cada permiso con datos personales (RF-ACC-29, PRD-MOD00 §4.3.5).
+ * Su validez legal está pendiente (P-4). La migración tenant 225 siembra los mismos textos.
+ */
+export const PERSONAL_DATA_PERMISSION_PURPOSES: Readonly<
+  Partial<Record<AccessPermissionKey, string>>
+> = {
+  [AccessPermissionKey.CRM_SUBSCRIBERS_READ]:
+    'Consultar la ficha del suscriptor para prestar y gestionar el servicio contratado.',
+  [AccessPermissionKey.CRM_SUBSCRIBERS_MANAGE]:
+    'Registrar y actualizar los datos del suscriptor para prestar el servicio contratado.',
+  [AccessPermissionKey.CRM_SUBSCRIBERS_DOCUMENT_READ]:
+    'Ver y registrar el documento del titular para identificarlo en la relación con la empresa.',
+  [AccessPermissionKey.CRM_BLOCKED_DATA_READ]:
+    'Consultar datos de titulares con tratamiento bloqueado cuando la gestión lo exige.',
+  [AccessPermissionKey.CRM_EXPEDIENTES_READ]:
+    'Consultar los datos del prospecto para evaluar y preparar la venta del servicio.',
+  [AccessPermissionKey.CRM_EXPEDIENTES_MANAGE]:
+    'Registrar los datos del prospecto y sus soportes para preparar la venta del servicio.',
+  [AccessPermissionKey.USERS_READ]:
+    'Consultar los datos de contacto del personal interno para coordinar la operación.',
+  [AccessPermissionKey.USERS_MANAGE]:
+    'Crear y administrar las cuentas del personal interno de la empresa.',
+  [AccessPermissionKey.MIGRATION_IMPORT_MANAGE]:
+    'Importar datos de clientes y usuarios desde otro sistema al iniciar la operación.',
+  [AccessPermissionKey.PRIVACY_READ]:
+    'Consultar las autorizaciones y solicitudes de los titulares para responderlas.',
+  [AccessPermissionKey.PRIVACY_MANAGE]:
+    'Tramitar las solicitudes de los titulares sobre sus datos personales.',
+  [AccessPermissionKey.ASSURANCE_TICKETS_READ]:
+    'Consultar los casos de soporte de los clientes para darles seguimiento.',
+  [AccessPermissionKey.ASSURANCE_TICKETS_MANAGE]:
+    'Registrar y atender los casos de soporte de los clientes.',
+  [AccessPermissionKey.BILLING_PAYMENTS_READ]:
+    'Consultar los pagos de los clientes para conciliar su cuenta.',
+  [AccessPermissionKey.BILLING_PAYMENTS_REGISTER]:
+    'Registrar los pagos de los clientes y enviarles su comprobante.',
+  [AccessPermissionKey.BILLING_INVOICES_READ]:
+    'Consultar los documentos de cobro emitidos a los clientes.',
+  [AccessPermissionKey.BILLING_INVOICES_MANAGE]:
+    'Generar, emitir y enviar los documentos de cobro de los clientes.',
+  [AccessPermissionKey.BILLING_POLICY_MANAGE]:
+    'Configurar las reglas de cobro que se aplican a los contratos de los clientes.',
+  [AccessPermissionKey.BILLING_COURTESIES_MANAGE]:
+    'Otorgar y anular cortesías sobre los cobros de los clientes.',
+  [AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ]:
+    'Consultar las órdenes de trabajo con la dirección y el contacto del cliente.',
+  [AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_EXECUTE]:
+    'Ejecutar las órdenes de trabajo en el domicilio del cliente y registrar sus evidencias.',
+  [AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_SUPERVISE]:
+    'Despachar y supervisar las órdenes de trabajo en el domicilio de los clientes.',
+  [AccessPermissionKey.WFM_SCHEDULE_READ]:
+    'Consultar la agenda de visitas con la dirección del cliente.',
+  [AccessPermissionKey.INVENTORY_PURCHASING_READ]:
+    'Consultar los proveedores y sus contactos de compra.',
+  [AccessPermissionKey.INVENTORY_PURCHASING_MANAGE]:
+    'Registrar proveedores y sus contactos para gestionar las compras.',
+  [AccessPermissionKey.NETWORK_PROVISIONING_READ]:
+    'Consultar el aprovisionamiento del servicio del cliente en la red.',
+  [AccessPermissionKey.NETWORK_PROVISIONING_EXECUTE]:
+    'Asignar y liberar los recursos de red del servicio del cliente.',
+  [AccessPermissionKey.NETWORK_PROVISIONING_CERTIFY]:
+    'Certificar la instalación del servicio del cliente con sus evidencias.',
+  [AccessPermissionKey.NETWORK_PROVISIONING_REGULARIZE]:
+    'Regularizar los datos de red del servicio del cliente.',
+  [AccessPermissionKey.OPERATIONS_TASKS_READ]:
+    'Consultar las tareas operativas y a sus responsables.',
+  [AccessPermissionKey.OPERATIONS_TASKS_MANAGE]: 'Crear y asignar tareas operativas al personal.',
+};
+
 export const ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2: Record<UserRole, AccessPermissionKey[]> = {
-  [UserRole.ADMIN]: MOD00_ACCESS_V2_CATALOG.filter(
-    (entry) => entry.availability === AccessPermissionAvailability.ASSIGNABLE,
-  ).map((entry) => entry.permissionKey),
+  [UserRole.ADMIN]: [...ADMIN_FULL_ACCESS_PERMISSIONS],
   [UserRole.NOC]: [
     AccessPermissionKey.SETTINGS_READ,
     AccessPermissionKey.ORGANIZATION_SITES_READ,
@@ -1001,54 +1087,64 @@ export const MOD00_ACCESS_V2_SYSTEM_ROLE_TEMPLATES: SystemRoleTemplateDefinition
   {
     name: 'Administrador general',
     description: 'Acceso completo para administrar toda la empresa.',
+    purpose: 'Administrar la operación completa de la empresa y su personal.',
     baseRoleConstraint: UserRole.ADMIN,
-    permissionKeys: ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2[UserRole.ADMIN],
+    // Solo ASSIGNABLE: las claves ADMIN_ONLY las da el acceso completo, no la plantilla (SR-2).
+    permissionKeys: v2KeysWithAvailability(AccessPermissionAvailability.ASSIGNABLE),
   },
   {
     name: 'Acceso estándar NOC',
     description: 'Para monitoreo y supervisión operativa de la red y el servicio.',
+    purpose: 'Monitorear la red y supervisar la operación del servicio de los clientes.',
     baseRoleConstraint: UserRole.NOC,
     permissionKeys: ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2[UserRole.NOC],
   },
   {
     name: 'Acceso estándar Soporte',
     description: 'Para atención y soporte a clientes.',
+    purpose: 'Atender y dar soporte a los clientes sobre su servicio.',
     baseRoleConstraint: UserRole.SUPPORT,
     permissionKeys: ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2[UserRole.SUPPORT],
   },
   {
     name: 'Acceso estándar Comercial',
     description: 'Para gestión comercial y ventas.',
+    purpose: 'Gestionar la venta y la relación comercial con los clientes.',
     baseRoleConstraint: UserRole.SALES,
     permissionKeys: ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2[UserRole.SALES],
   },
   {
     name: 'Acceso estándar Técnico',
     description: 'Para agenda y trabajo de campo.',
+    purpose: 'Ejecutar el trabajo de campo en el domicilio de los clientes.',
     baseRoleConstraint: UserRole.TECHNICIAN,
     permissionKeys: ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2[UserRole.TECHNICIAN],
   },
   {
     name: 'Acceso estándar Contable',
     description: 'Para gestión contable y facturación.',
+    purpose: 'Gestionar la facturación y los pagos de los clientes.',
     baseRoleConstraint: UserRole.ACCOUNTANT,
     permissionKeys: ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2[UserRole.ACCOUNTANT],
   },
   {
     name: 'Acceso estándar RRHH',
     description: 'Para gestión de talento humano.',
+    purpose: 'Gestionar la información del personal interno de la empresa.',
     baseRoleConstraint: UserRole.HR,
     permissionKeys: ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2[UserRole.HR],
   },
   {
     name: 'Acceso estándar Contratista',
     description: 'Para trabajo de campo externo.',
+    purpose: 'Ejecutar trabajo de campo externo en el domicilio de los clientes.',
     baseRoleConstraint: UserRole.CONTRACTOR,
     permissionKeys: ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2[UserRole.CONTRACTOR],
   },
   {
     name: 'Acceso estándar Auditoría',
     description: 'Para consulta y auditoría.',
+    purpose: 'Consultar la operación para la auditoría interna de la empresa.',
     baseRoleConstraint: UserRole.AUDITOR,
     permissionKeys: ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2[UserRole.AUDITOR].filter(
       (permissionKey) =>

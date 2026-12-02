@@ -28,6 +28,8 @@ import {
   operatorContractProfileResponseSchema,
   updateOperatorContractProfileRequestSchema,
 } from './operator-contract-profile.openapi';
+import { AudienceGuard } from '../auth/guards/audience.guard';
+import { TenantAudience } from '../auth/decorators/audience.decorator';
 
 type AuthenticatedRequest = {
   user: JwtPayload;
@@ -46,8 +48,9 @@ function header(req: AuthenticatedRequest, key: string): string | null {
  */
 @ApiTags('organization')
 @ApiBearerAuth('access-token')
-@UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
+@UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard, PermissionsGuard)
 @Controller('organization/contract-profile')
+@TenantAudience()
 export class OperatorContractProfileController {
   constructor(private readonly service: OperatorContractProfileService) {}
 

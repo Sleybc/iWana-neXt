@@ -21,12 +21,15 @@ import { RolesGuard } from '../../auth/guards/roles.guard';
 import { Roles } from '../../auth/decorators/roles.decorator';
 import { privacyInventoryResponseSchema } from '../privacy-openapi.schemas';
 import { PrivacyInventoryService } from './inventory.service';
+import { AudienceGuard } from '../../auth/guards/audience.guard';
+import { TenantAudience } from '../../auth/decorators/audience.decorator';
 
 @ApiTags('privacy')
 @ApiBearerAuth('access-token')
-@UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
+@UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard, PermissionsGuard)
 @AuditEntity('PrivacyInventory')
 @Controller('privacy/inventory')
+@TenantAudience()
 export class PrivacyInventoryController {
   constructor(private readonly inventoryService: PrivacyInventoryService) {}
 

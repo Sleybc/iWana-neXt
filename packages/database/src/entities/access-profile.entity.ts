@@ -33,6 +33,17 @@ export class AccessProfile {
   @Column({ name: 'base_role_constraint', type: 'varchar', length: 30, nullable: true })
   baseRoleConstraint: UserRole | null;
 
+  /** Finalidad escrita por el administrador; obligatoria si el perfil tiene una clave con dato personal (RF-ACC-29). */
+  @Column({ type: 'varchar', length: 500, nullable: true })
+  purpose: string | null;
+
+  /**
+   * Clave estable de la plantilla «Acceso estándar {Categoría}» (RF-ACC-26, migración tenant 227):
+   * la categoría que la recibe al alta. Solo en perfiles de sistema; nunca se busca por nombre.
+   */
+  @Column({ name: 'standard_template_role', type: 'varchar', length: 30, nullable: true })
+  standardTemplateRole: UserRole | null;
+
   @Column({ name: 'scope_site_id', type: 'uuid', nullable: true })
   scopeSiteId: string | null;
 

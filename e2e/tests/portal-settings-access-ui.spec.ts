@@ -132,7 +132,7 @@ const permissionsCatalog = {
       action: 'manage',
       description: 'Administrar perfiles de acceso',
       catalogVersion: 'MOD00_ACCESS_V2',
-      availability: 'ASSIGNABLE',
+      availability: 'ADMIN_ONLY',
       isSystem: true,
       isActive: true,
     },
@@ -588,7 +588,7 @@ test.describe('Portal settings access UI', () => {
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await expect(page.getByText('Nuevo perfil en preparación')).toBeVisible();
     await expect(page.getByLabel('Nombre')).toBeVisible();
-    await expect(page.getByLabel('Tipo de usuario permitido')).toBeVisible();
+    await expect(page.getByLabel('Tipo de usuario (opcional)')).toBeVisible();
   });
 
   test('con una sola sugerencia no hay galería en página; el peek lista una fila', async ({

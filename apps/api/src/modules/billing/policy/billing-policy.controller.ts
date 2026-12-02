@@ -39,6 +39,8 @@ import {
   BILLING_POLICY_RESPONSE_SCHEMA,
 } from './billing-policy.openapi';
 import { BillingPolicyService } from './billing-policy.service';
+import { AudienceGuard } from '../../auth/guards/audience.guard';
+import { TenantAudience } from '../../auth/decorators/audience.decorator';
 
 const BILLING_POLICY_UPDATE_SCHEMA: SchemaObject = {
   type: 'object',
@@ -126,8 +128,9 @@ function getActorId(request: AuthenticatedRequest): string {
 
 @ApiTags('billing')
 @ApiBearerAuth('access-token')
-@UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
+@UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard, PermissionsGuard)
 @Controller('billing')
+@TenantAudience()
 export class BillingPolicyController {
   constructor(private readonly billingPolicy: BillingPolicyService) {}
 

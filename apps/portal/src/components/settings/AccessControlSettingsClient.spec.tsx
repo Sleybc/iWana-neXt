@@ -18,10 +18,12 @@ jest.mock('@/components/auth/AuthProvider', () => ({
 jest.mock('@/lib/api-client', () => ({
   ApiError: class MockApiError extends Error {
     status: number;
+    code: string;
 
-    constructor(status: number, message: string) {
+    constructor(status: number, message: string, code = 'UNKNOWN') {
       super(message);
       this.status = status;
+      this.code = code;
     }
   },
   accessControlApi: {
@@ -105,7 +107,7 @@ const permissionsCatalog = {
       action: 'manage',
       description: 'Administrar perfiles de acceso',
       catalogVersion: AccessPermissionCatalogVersion.MOD00_ACCESS_V1,
-      availability: AccessPermissionAvailability.ASSIGNABLE,
+      availability: AccessPermissionAvailability.ADMIN_ONLY,
       isSystem: true,
       isActive: true,
     },
@@ -310,7 +312,7 @@ describe('AccessControlSettingsClient', () => {
     fireEvent.change(screen.getByLabelText('Descripción'), {
       target: { value: 'Perfil para soporte' },
     });
-    fireEvent.change(screen.getByLabelText('Tipo de usuario permitido'), {
+    fireEvent.change(screen.getByLabelText('Tipo de usuario (opcional)'), {
       target: { value: UserRole.SUPPORT },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Guardar perfil' }));
@@ -509,7 +511,7 @@ describe('AccessControlSettingsClient', () => {
       expect(nameField).toHaveFocus();
     });
     expect(nameField).toHaveValue('');
-    expect(screen.getByLabelText('Tipo de usuario permitido')).toBeInTheDocument();
+    expect(screen.getByLabelText('Tipo de usuario (opcional)')).toBeInTheDocument();
   });
 
   it('CA-ACC-UX-25: Usar este perfil cierra el peek, no hace POST y deja el borrador', async () => {
@@ -543,7 +545,7 @@ describe('AccessControlSettingsClient', () => {
     expect(screen.getByLabelText('Descripción')).toHaveValue(
       'Perfil sugerido para la administración general de la empresa.',
     );
-    expect(screen.getByLabelText('Tipo de usuario permitido')).toBeInTheDocument();
+    expect(screen.getByLabelText('Tipo de usuario (opcional)')).toBeInTheDocument();
   });
 
   it('el borrador usa eyebrow y sombra activa, sin pozo rounded-2xl anidado', async () => {
@@ -934,10 +936,9 @@ describe('AccessControlSettingsClient', () => {
     });
     const sectionSelect = await screen.findByRole('combobox', { name: 'Sección de accesos' });
     await user.click(sectionSelect);
-    await user.click(await screen.findByRole('option', { name: 'Control de acceso' }));
-    expect(await screen.findByLabelText(/Administrar perfiles de acceso/i)).toBeDisabled();
-    expect(await screen.findByLabelText(/Administrar perfiles de acceso/i)).not.toBeChecked();
-    expect(screen.getByRole('combobox', { name: 'Sección de accesos' })).toBeInTheDocument();
+    // RF-ACC-24: las claves de gobierno (`ADMIN_ONLY`) no se ofrecen en un rol de empresa.
+    expect(screen.queryByRole('option', { name: 'Control de acceso' })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/Administrar perfiles de acceso/i)).not.toBeInTheDocument();
   });
 
   it('creates a new profile from a template with its selected permission keys', async () => {
@@ -959,11 +960,7 @@ describe('AccessControlSettingsClient', () => {
     fireEvent.click(peek.getByRole('button', { name: 'Usar este perfil' }));
 
     expect((await screen.findAllByText(/Basado en Técnico de campo/i)).length).toBeGreaterThan(0);
-    const sectionSelect2 = await screen.findByRole('combobox', { name: 'Sección de accesos' });
-    const user2 = userEvent.setup({ delay: null });
-    await user2.click(sectionSelect2);
-    await user2.click(await screen.findByRole('option', { name: 'Control de acceso' }));
-    expect(await screen.findByLabelText(/Administrar perfiles de acceso/i)).toBeDisabled();
+    await screen.findByRole('combobox', { name: 'Sección de accesos' });
     fireEvent.click(await screen.findByRole('button', { name: 'Guardar perfil' }));
 
     await waitFor(() => {
@@ -1809,7 +1806,7 @@ describe('AccessControlSettingsClient', () => {
 
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(await screen.findByLabelText('Nombre')).toHaveValue('Basado en Técnico de campo');
-    expect(screen.getByLabelText('Tipo de usuario permitido')).toBeInTheDocument();
+    expect(screen.getByLabelText('Tipo de usuario (opcional)')).toBeInTheDocument();
     expect(
       screen.queryByRole('button', { name: 'Editar datos del nuevo perfil' }),
     ).not.toBeInTheDocument();
@@ -2035,5 +2032,337 @@ describe('AccessControlSettingsClient', () => {
         'dark:focus-visible:ring-offset-dark-surface-2',
       );
     }
+  });
+  describe('ADR-120: finalidad, claves de gobierno y categoría opcional', () => {
+    const PURPOSE = 'Atender las consultas de los clientes sobre su servicio.';
+    const personalDataPermission = {
+      id: 'perm-crm-read',
+      tenantId: 'tenant-1',
+      permissionKey: AccessPermissionKey.CRM_SUBSCRIBERS_READ,
+      moduleKey: 'crm',
+      action: 'read',
+      description: 'Ver ficha de suscriptores',
+      catalogVersion: AccessPermissionCatalogVersion.MOD00_ACCESS_V1,
+      availability: AccessPermissionAvailability.ASSIGNABLE,
+      personalData: true,
+      purpose: 'Atender a los suscriptores.',
+      isSystem: true,
+      isActive: true,
+    };
+
+    type ApiMocks = {
+      ApiError: new (status: number, message: string, code?: string) => Error;
+      accessControlApi: {
+        listPermissions: jest.Mock;
+        listProfiles: jest.Mock;
+        createProfile: jest.Mock;
+        updateProfile: jest.Mock;
+        replaceProfilePermissions: jest.Mock;
+      };
+    };
+
+    function mockApi(): ApiMocks {
+      const api = jest.requireMock('@/lib/api-client') as ApiMocks;
+      api.accessControlApi.listPermissions.mockResolvedValue({
+        ...permissionsCatalog,
+        permissions: [...permissionsCatalog.permissions, personalDataPermission],
+      });
+      api.accessControlApi.updateProfile.mockReset();
+      api.accessControlApi.updateProfile.mockResolvedValue(undefined);
+      api.accessControlApi.replaceProfilePermissions.mockReset();
+      return api;
+    }
+
+    async function startDraftWithPersonalData() {
+      useAuthMock.mockReturnValue({
+        user: { id: 'admin-1', role: UserRole.ADMIN },
+        isLoading: false,
+      });
+      render(<AccessControlSettingsClient />);
+      const peek = await openCreationPeek();
+      fireEvent.click(peek.getByRole('button', { name: 'Empezar desde cero' }));
+      fireEvent.change(await screen.findByLabelText('Nombre'), {
+        target: { value: 'Atención al cliente' },
+      });
+      fireEvent.click(await screen.findByLabelText(/Ver ficha de suscriptores/));
+    }
+
+    it('RF-ACC-29: con accesos de datos personales la finalidad es obligatoria y no se guarda sin ella', async () => {
+      const { accessControlApi } = mockApi();
+      await startDraftWithPersonalData();
+
+      const purposeField = screen.getByLabelText(/Finalidad del uso de datos personales/);
+      expect(purposeField).toBeRequired();
+      fireEvent.click(screen.getByRole('button', { name: 'Guardar perfil' }));
+
+      expect(
+        await screen.findByText(
+          'Escribe la finalidad: este perfil incluye accesos con datos personales y hay que explicar para qué se usarán.',
+        ),
+      ).toBeInTheDocument();
+      expect(purposeField).toHaveAttribute('aria-invalid', 'true');
+      expect(accessControlApi.createProfile).not.toHaveBeenCalled();
+    });
+
+    it('RF-ACC-29: una finalidad demasiado corta se rechaza con el mensaje del contrato', async () => {
+      const { accessControlApi } = mockApi();
+      await startDraftWithPersonalData();
+
+      fireEvent.change(screen.getByLabelText(/Finalidad del uso de datos personales/), {
+        target: { value: 'Atender' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Guardar perfil' }));
+
+      expect(
+        await screen.findByText('La finalidad debe tener al menos 20 caracteres.'),
+      ).toBeInTheDocument();
+      expect(accessControlApi.createProfile).not.toHaveBeenCalled();
+    });
+
+    it('RF-ACC-22/29: crea el rol sin categoría, con la finalidad escrita y sin claves de gobierno', async () => {
+      const { accessControlApi } = mockApi();
+      accessControlApi.createProfile.mockResolvedValue({
+        ...profiles[2],
+        id: 'profile-new',
+        name: 'Atención al cliente',
+      });
+      await startDraftWithPersonalData();
+
+      fireEvent.change(screen.getByLabelText(/Finalidad del uso de datos personales/), {
+        target: { value: PURPOSE },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Guardar perfil' }));
+
+      await waitFor(() => {
+        expect(accessControlApi.createProfile).toHaveBeenCalledWith({
+          name: 'Atención al cliente',
+          description: null,
+          baseRoleConstraint: null,
+          purpose: PURPOSE,
+          permissionKeys: [AccessPermissionKey.CRM_SUBSCRIBERS_READ],
+        });
+      });
+    });
+
+    it('sin accesos de datos personales la finalidad es opcional', async () => {
+      const { accessControlApi } = mockApi();
+      accessControlApi.createProfile.mockResolvedValue({ ...profiles[2], id: 'profile-new' });
+      useAuthMock.mockReturnValue({
+        user: { id: 'admin-1', role: UserRole.ADMIN },
+        isLoading: false,
+      });
+      render(<AccessControlSettingsClient />);
+      const peek = await openCreationPeek();
+      fireEvent.click(peek.getByRole('button', { name: 'Empezar desde cero' }));
+      fireEvent.change(await screen.findByLabelText('Nombre'), { target: { value: 'Solo sedes' } });
+
+      expect(screen.getByLabelText(/Finalidad del uso de datos personales/)).not.toBeRequired();
+      fireEvent.click(screen.getByRole('button', { name: 'Guardar perfil' }));
+
+      await waitFor(() => expect(accessControlApi.createProfile).toHaveBeenCalled());
+      expect(accessControlApi.createProfile.mock.calls[0]![0]).not.toHaveProperty('purpose');
+    });
+
+    it('ACCESS_PROFILE_PURPOSE_REQUIRED del API se ve en el campo de finalidad', async () => {
+      const { ApiError, accessControlApi } = mockApi();
+      accessControlApi.createProfile.mockRejectedValue(
+        new ApiError(400, 'detalle interno', 'ACCESS_PROFILE_PURPOSE_REQUIRED'),
+      );
+      await startDraftWithPersonalData();
+
+      fireEvent.change(screen.getByLabelText(/Finalidad del uso de datos personales/), {
+        target: { value: PURPOSE },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Guardar perfil' }));
+
+      expect(
+        await screen.findByText(
+          'Escribe la finalidad: este perfil incluye accesos con datos personales y hay que explicar para qué se usarán.',
+        ),
+      ).toBeInTheDocument();
+      expect(screen.queryByText('detalle interno')).not.toBeInTheDocument();
+      expect(screen.getByLabelText(/Finalidad del uso de datos personales/)).toHaveAttribute(
+        'aria-invalid',
+        'true',
+      );
+    });
+
+    it('ACCESS_PERMISSION_ADMIN_ONLY del API se muestra en lenguaje claro', async () => {
+      const { ApiError, accessControlApi } = mockApi();
+      accessControlApi.replaceProfilePermissions.mockRejectedValue(
+        new ApiError(400, 'users.manage no es asignable', 'ACCESS_PERMISSION_ADMIN_ONLY'),
+      );
+      useAuthMock.mockReturnValue({
+        user: { id: 'admin-1', role: UserRole.ADMIN },
+        isLoading: false,
+      });
+      render(<AccessControlSettingsClient />);
+
+      fireEvent.click(
+        (
+          await screen.findAllByRole('button', { name: 'Gestionar accesos de Perfil Organización' })
+        )[0]!,
+      );
+      fireEvent.click(await screen.findByRole('button', { name: 'Guardar cambios' }));
+
+      expect(
+        await screen.findByText(
+          'Algunos accesos solo los tiene la categoría Administrador y no se pueden incluir en un perfil. Quítalos e intenta de nuevo.',
+        ),
+      ).toBeInTheDocument();
+      expect(screen.queryByText('users.manage no es asignable')).not.toBeInTheDocument();
+    });
+
+    it('RF-ACC-24: una clave de gobierno que traiga la plantilla no se envía al crear el rol', async () => {
+      const { accessControlApi } = mockApi();
+      accessControlApi.listProfiles.mockResolvedValue([
+        {
+          ...profiles[0],
+          permissions: [
+            AccessPermissionKey.SETTINGS_READ,
+            AccessPermissionKey.ACCESS_PROFILES_MANAGE,
+          ],
+        },
+        ...profiles.slice(1),
+      ]);
+      accessControlApi.createProfile.mockResolvedValue({ ...profiles[2], id: 'profile-new' });
+      useAuthMock.mockReturnValue({
+        user: { id: 'admin-1', role: UserRole.ADMIN },
+        isLoading: false,
+      });
+      render(<AccessControlSettingsClient />);
+
+      const peek = await openCreationPeek();
+      fireEvent.click(
+        peek.getByRole('button', { name: 'Ver lo que permite Administrador general' }),
+      );
+      fireEvent.click(peek.getByRole('button', { name: 'Usar este perfil' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Guardar perfil' }));
+
+      await waitFor(() => expect(accessControlApi.createProfile).toHaveBeenCalled());
+      expect(accessControlApi.createProfile.mock.calls[0]![0].permissionKeys).toEqual([
+        AccessPermissionKey.SETTINGS_READ,
+      ]);
+    });
+
+    it('una clave de gobierno con datos personales en la plantilla no exige finalidad porque no se envía', async () => {
+      const { accessControlApi } = mockApi();
+      accessControlApi.listPermissions.mockResolvedValue({
+        ...permissionsCatalog,
+        permissions: [
+          ...permissionsCatalog.permissions,
+          {
+            ...personalDataPermission,
+            id: 'perm-users-manage',
+            permissionKey: AccessPermissionKey.USERS_MANAGE,
+            description: 'Administrar usuarios',
+            availability: AccessPermissionAvailability.ADMIN_ONLY,
+          },
+        ],
+      });
+      accessControlApi.listProfiles.mockResolvedValue([
+        {
+          ...profiles[0],
+          permissions: [AccessPermissionKey.SETTINGS_READ, AccessPermissionKey.USERS_MANAGE],
+        },
+        ...profiles.slice(1),
+      ]);
+      accessControlApi.createProfile.mockResolvedValue({ ...profiles[2], id: 'profile-new' });
+      useAuthMock.mockReturnValue({
+        user: { id: 'admin-1', role: UserRole.ADMIN },
+        isLoading: false,
+      });
+      render(<AccessControlSettingsClient />);
+
+      const peek = await openCreationPeek();
+      fireEvent.click(
+        peek.getByRole('button', { name: 'Ver lo que permite Administrador general' }),
+      );
+      fireEvent.click(peek.getByRole('button', { name: 'Usar este perfil' }));
+
+      expect(
+        await screen.findByLabelText(/Finalidad del uso de datos personales/),
+      ).not.toBeRequired();
+      fireEvent.click(await screen.findByRole('button', { name: 'Guardar perfil' }));
+
+      await waitFor(() => expect(accessControlApi.createProfile).toHaveBeenCalled());
+      expect(accessControlApi.createProfile.mock.calls[0]![0].permissionKeys).toEqual([
+        AccessPermissionKey.SETTINGS_READ,
+      ]);
+    });
+
+    it('en un rol ya guardado, sumar datos personales pide la finalidad y la guarda antes de los accesos', async () => {
+      const { accessControlApi } = mockApi();
+      accessControlApi.replaceProfilePermissions.mockResolvedValue({
+        ...profiles[3],
+        purpose: PURPOSE,
+        permissions: [
+          AccessPermissionKey.ORGANIZATION_SITES_READ,
+          AccessPermissionKey.CRM_SUBSCRIBERS_READ,
+        ],
+      });
+      useAuthMock.mockReturnValue({
+        user: { id: 'admin-1', role: UserRole.ADMIN },
+        isLoading: false,
+      });
+      render(<AccessControlSettingsClient />);
+
+      fireEvent.click(
+        (
+          await screen.findAllByRole('button', { name: 'Gestionar accesos de Perfil Organización' })
+        )[0]!,
+      );
+      expect(screen.queryByLabelText(/Finalidad del uso de datos personales/)).toBeNull();
+
+      const user = userEvent.setup({ delay: null });
+      await user.click(await screen.findByRole('combobox', { name: 'Sección de accesos' }));
+      await user.click(await screen.findByRole('option', { name: 'Oportunidades' }));
+      fireEvent.click(await screen.findByLabelText(/Ver ficha de suscriptores/));
+      const purposeField = await screen.findByLabelText(/Finalidad del uso de datos personales/);
+      fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
+      expect(
+        await screen.findByText(
+          'Escribe la finalidad: este perfil incluye accesos con datos personales y hay que explicar para qué se usarán.',
+        ),
+      ).toBeInTheDocument();
+      expect(accessControlApi.replaceProfilePermissions).not.toHaveBeenCalled();
+
+      fireEvent.change(purposeField, { target: { value: PURPOSE } });
+      fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
+
+      await waitFor(() => expect(accessControlApi.replaceProfilePermissions).toHaveBeenCalled());
+      expect(accessControlApi.updateProfile).toHaveBeenCalledWith('profile-2', {
+        purpose: PURPOSE,
+      });
+      expect(accessControlApi.updateProfile.mock.invocationCallOrder[0]).toBeLessThan(
+        accessControlApi.replaceProfilePermissions.mock.invocationCallOrder[0]!,
+      );
+    });
+
+    it('editar un rol solo envía lo que cambió: renombrar no reenvía la categoría ni la finalidad', async () => {
+      const { accessControlApi } = mockApi();
+      accessControlApi.updateProfile.mockResolvedValue({ ...profiles[2], name: 'Nuevo nombre' });
+      useAuthMock.mockReturnValue({
+        user: { id: 'admin-1', role: UserRole.ADMIN },
+        isLoading: false,
+      });
+      render(<AccessControlSettingsClient />);
+
+      fireEvent.click(
+        (await screen.findAllByRole('button', { name: 'Editar perfil Perfil NOC lectura' }))[0]!,
+      );
+      const nameField = await screen.findByLabelText('Nombre');
+      fireEvent.change(nameField, { target: { value: 'Nuevo nombre' } });
+      fireEvent.click(
+        within(screen.getByRole('dialog')).getByRole('button', { name: 'Guardar cambios' }),
+      );
+
+      await waitFor(() => expect(accessControlApi.updateProfile).toHaveBeenCalled());
+      expect(accessControlApi.updateProfile).toHaveBeenCalledWith('profile-1', {
+        name: 'Nuevo nombre',
+        description: 'Perfil de consulta',
+        isActive: true,
+      });
+    });
   });
 });

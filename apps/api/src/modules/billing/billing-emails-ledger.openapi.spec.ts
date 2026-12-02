@@ -49,7 +49,7 @@ describe('Libro del estado de cuenta y envíos por correo: OpenAPI y HTTP', () =
         canActivate: (context: {
           switchToHttp: () => { getRequest: () => { user?: unknown } };
         }) => {
-          context.switchToHttp().getRequest().user = { sub: ACTOR };
+          context.switchToHttp().getRequest().user = { sub: ACTOR, type: 'tenant' };
           return true;
         },
       })

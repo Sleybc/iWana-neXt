@@ -58,6 +58,8 @@ function profile(id: string, overrides: Partial<AccessProfileView> = {}): Access
     name: `Rol ${id}`,
     description: null,
     baseRoleConstraint: UserRole.TECHNICIAN,
+    purpose: null,
+    standardTemplateRole: null,
     scopeSiteId: null,
     isSystem: false,
     isActive: true,
@@ -462,7 +464,7 @@ describe('Lista de revisión', () => {
       return screen.findByRole('dialog');
     }
 
-    it('con permiso muestra solo los roles activos compatibles y los envía', async () => {
+    it('con permiso muestra los roles activos de cualquier categoría base y los envía', async () => {
       grantPermissions(
         AccessPermissionKey.ACCESS_PROFILES_READ,
         AccessPermissionKey.ACCESS_ASSIGNMENTS_MANAGE,
@@ -476,7 +478,8 @@ describe('Lista de revisión', () => {
       const dialog = await openCreate(user);
       expect(await within(dialog).findByLabelText('Supervisor de zona')).not.toBeChecked();
       expect(within(dialog).queryByLabelText('Inactivo')).not.toBeInTheDocument();
-      expect(within(dialog).queryByLabelText('Solo gerencia')).not.toBeInTheDocument();
+      // ADR-120: la categoría base del rol de empresa es informativa y no lo oculta.
+      expect(within(dialog).getByLabelText('Solo gerencia')).not.toBeChecked();
       expect(
         within(dialog).getByRole('group', { name: 'Roles de empresa (opcional)' }),
       ).toBeInTheDocument();
@@ -527,17 +530,17 @@ describe('Lista de revisión', () => {
       expect(JSON.stringify(resolveSpy.mock.calls[0]![0])).not.toContain('accessProfileIds');
     });
 
-    it('sin roles compatibles lo dice', async () => {
+    it('sin roles activos lo dice', async () => {
       grantPermissions(
         AccessPermissionKey.ACCESS_PROFILES_READ,
         AccessPermissionKey.ACCESS_ASSIGNMENTS_MANAGE,
       );
-      jest.spyOn(accessControlApi, 'listProfiles').mockResolvedValue([allProfiles[2]!]);
+      jest.spyOn(accessControlApi, 'listProfiles').mockResolvedValue([allProfiles[1]!]);
       const user = userEvent.setup();
       render(<MigrationUispUsersSection />);
       const dialog = await openCreate(user);
       expect(
-        await within(dialog).findByText('No hay roles de empresa para este rol'),
+        await within(dialog).findByText('No hay roles de empresa activos para asignar'),
       ).toBeInTheDocument();
     });
 

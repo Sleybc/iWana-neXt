@@ -360,8 +360,9 @@ describe('Tasks guard order', () => {
   it('ejecuta throttling antes de permisos en Tasks y Templates', () => {
     for (const controller of [TasksController, ExecutionOrderTemplatesController]) {
       const guards = Reflect.getMetadata('__guards__', controller) as unknown[];
-      expect(guards.indexOf(TenantAwareThrottlerGuard)).toBe(1);
-      expect(guards.indexOf(PermissionsGuard)).toBe(3);
+      // AudienceGuard (ADR-120 SR-3) va justo después de JwtAuthGuard.
+      expect(guards.indexOf(TenantAwareThrottlerGuard)).toBe(2);
+      expect(guards.indexOf(PermissionsGuard)).toBe(4);
     }
   });
 });

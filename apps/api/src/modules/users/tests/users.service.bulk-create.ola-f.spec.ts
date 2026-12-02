@@ -39,6 +39,7 @@ import { REDIS_CLIENT } from '../../redis/redis.module';
 import { SearchQueueService } from '../../search/search-queue.service';
 import { TenantService } from '../../tenant/tenant.service';
 import { UsersService } from '../users.service';
+import { accessControlServiceMock } from './access-control-service.mock';
 
 const TENANT_A = {
   tenantId: 'ten-00000000-0000-4000-a000-00000000000a',
@@ -265,7 +266,7 @@ describe('UsersService — regresiones de la Ola F (bulkCreate async)', () => {
           provide: EffectivePermissionsService,
           useValue: { invalidateUserPermissions: jest.fn().mockResolvedValue(undefined) },
         },
-        { provide: AccessControlService, useValue: { replaceUserProfiles: jest.fn() } },
+        { provide: AccessControlService, useValue: accessControlServiceMock() },
         {
           provide: MailerService,
           useValue: { sendMail: jest.fn().mockResolvedValue(undefined) },

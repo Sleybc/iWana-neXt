@@ -41,12 +41,15 @@ import type { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
 import { MediaService } from '../../media/media.service';
 import { privacyEvidenceResponseSchema as privacyEvidenceOpenApiSchema } from '../privacy-openapi.schemas';
 import { resolveRouteRateLimit } from '../../../common/rate-limit-env';
+import { AudienceGuard } from '../../auth/guards/audience.guard';
+import { TenantAudience } from '../../auth/decorators/audience.decorator';
 
 @ApiTags('privacy')
 @ApiBearerAuth('access-token')
-@UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
+@UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard, PermissionsGuard)
 @AuditEntity('PrivacyEvidence')
 @Controller('privacy/evidence')
+@TenantAudience()
 export class PrivacyEvidenceController {
   constructor(
     private readonly mediaService: MediaService,

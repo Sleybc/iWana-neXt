@@ -337,7 +337,7 @@ describe('BulkImportUsersModal — estado, roles de empresa y despacho', () => {
     expect(screen.getByRole('button', { name: /importar 3/i })).toBeEnabled();
   });
 
-  it('avisa del rol ambiguo y del rol que no es para el rol base de la fila', async () => {
+  it('avisa del rol ambiguo y asigna un rol de otra categoría base sin avisar', async () => {
     await subir(
       'Correo,Rol,Roles de empresa\n' +
         'a@b.test,Técnico de campo,Técnico; Supervisor NOC; Duplicado\n',
@@ -351,12 +351,18 @@ describe('BulkImportUsersModal — estado, roles de empresa y despacho', () => {
     );
 
     expect(
-      await screen.findByText(/«Supervisor NOC» no es para el rol Técnico de campo/),
+      await screen.findByText(/«Duplicado» coincide con más de un rol de empresa/),
     ).toBeInTheDocument();
-    expect(
-      screen.getByText(/«Duplicado» coincide con más de un rol de empresa/),
-    ).toBeInTheDocument();
+    // Texto de la regla anterior: la categoría base ya no impide asignar un rol de empresa.
+    expect(screen.queryByText(/no es para el rol/)).not.toBeInTheDocument();
     expect(screen.getByText('0 válidas · 1 con aviso · 0 con error')).toBeInTheDocument();
+
+    await userEvent.click(await screen.findByRole('button', { name: /importar 1/i }));
+    await waitFor(() => expect(bulkCreateMock).toHaveBeenCalled());
+    // «Supervisor NOC» es de otra categoría y va en el envío; «Duplicado», ambiguo, se omite.
+    expect(bulkCreateMock.mock.calls[0]?.[0]).toEqual([
+      expect.objectContaining({ email: 'a@b.test', accessProfileIds: ['p1', 'p2'] }),
+    ]);
   });
 
   it('envía status, accessProfileIds e isOperationalResource', async () => {

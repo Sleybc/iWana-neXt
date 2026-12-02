@@ -106,6 +106,8 @@ import {
   TICKET_LIST_OPENAPI,
   TICKET_LIST_ORDER_QUERY_OPENAPI,
 } from './ticket-list.openapi';
+import { AudienceGuard } from '../auth/guards/audience.guard';
+import { TenantAudience } from '../auth/decorators/audience.decorator';
 
 const dashboardSummarySchema = {
   type: 'object',
@@ -157,8 +159,9 @@ const dashboardSummarySchema = {
  */
 @ApiTags('assurance')
 @ApiBearerAuth('access-token')
-@UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
+@UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard, PermissionsGuard)
 @Controller('assurance')
+@TenantAudience()
 export class AssuranceController {
   constructor(
     private readonly ticketsService: TicketsService,

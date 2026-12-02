@@ -15,6 +15,7 @@ import { Users } from 'lucide-react';
 import {
   AccessPermissionKey,
   MIGRATION_UISP_USER_STATUSES,
+  isAccessProfileEffectiveForUser,
   isMigrationImportableUserRole,
   type MigrationImportableUserRole,
   type MigrationUispUser,
@@ -165,10 +166,10 @@ export function MigrationUispUsersReview({
     }
   }
 
-  const compatibleProfiles = useMemo(
+  const assignableProfiles = useMemo(
     () =>
       role
-        ? profiles.filter((profile) => profile.isActive && profile.baseRoleConstraint === role)
+        ? profiles.filter((profile) => isAccessProfileEffectiveForUser({ profile, user: { role } }))
         : [],
     [profiles, role],
   );
@@ -227,7 +228,7 @@ export function MigrationUispUsersReview({
     setNameErrors(missing);
     if (Object.keys(missing).length > 0) return;
     const accessProfileIds = canAssignCompanyRoles
-      ? compatibleProfiles.filter((profile) => profileIds.includes(profile.id)).map((p) => p.id)
+      ? assignableProfiles.filter((profile) => profileIds.includes(profile.id)).map((p) => p.id)
       : [];
     const items: MigrationUispUserResolveItem[] = pendingRows.map((user) => ({
       id: user.id,
@@ -643,12 +644,12 @@ export function MigrationUispUsersReview({
                       Reintentar
                     </Button>
                   </div>
-                ) : compatibleProfiles.length === 0 ? (
+                ) : assignableProfiles.length === 0 ? (
                   <p className="text-sm text-gray-600 dark:text-gray-300">
-                    No hay roles de empresa para este rol
+                    No hay roles de empresa activos para asignar
                   </p>
                 ) : (
-                  compatibleProfiles.map((profile) => {
+                  assignableProfiles.map((profile) => {
                     const profileName = getAccessProfileDisplayName(profile);
                     return (
                       <label

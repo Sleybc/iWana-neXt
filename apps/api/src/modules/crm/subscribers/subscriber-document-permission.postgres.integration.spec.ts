@@ -90,7 +90,7 @@ describeWithDb('Permiso crm.subscribers.document.read: catálogo migrado y API',
       await dataSource.query(
         `INSERT INTO "${schemaName}".user_access_profiles
           (id, tenant_id, user_id, profile_id, valid_from, is_active)
-         SELECT $1, $2, $3, id, CURRENT_DATE, true
+         SELECT $1, $2, $3, id, (now() AT TIME ZONE 'America/Bogota')::date, true
            FROM "${schemaName}".access_profiles
           WHERE tenant_id = $2 AND name = $4 AND deleted_at IS NULL`,
         [randomUUID(), tenantId, id, templateName],

@@ -61,6 +61,8 @@ import { RolesGuard } from '../../auth/guards/roles.guard';
 import { Roles } from '../../auth/decorators/roles.decorator';
 import { BillingPaymentsService, type PaymentReadAccess } from './billing-payments.service';
 import { BillingReceiptsService } from './billing-receipts.service';
+import { AudienceGuard } from '../../auth/guards/audience.guard';
+import { TenantAudience } from '../../auth/decorators/audience.decorator';
 
 type AuthenticatedRequest = { user?: JwtPayload };
 
@@ -311,8 +313,9 @@ const ALLOCATE_CREDIT_REQUEST_SCHEMA: SchemaObject = {
 @ApiTags('billing')
 @ApiExtraModels(ListMetaDto)
 @ApiBearerAuth('access-token')
-@UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
+@UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard, PermissionsGuard)
 @Controller('billing')
+@TenantAudience()
 export class BillingPaymentsController {
   constructor(
     private readonly billingPayments: BillingPaymentsService,

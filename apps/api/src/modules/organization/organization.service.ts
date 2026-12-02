@@ -22,6 +22,7 @@ import {
 } from '@iwana/db';
 import {
   AuditAction,
+  bogotaCivilDate,
   BusinessHoursWeekday,
   OrganizationSiteAssignmentType,
   OrganizationSiteCapability,
@@ -30,8 +31,9 @@ import {
   isPqrSaturdayBusinessDay,
   type ListResponse,
 } from '@iwana/shared';
-import { DataSource, EntityManager, In, IsNull } from 'typeorm';
+import { DataSource, EntityManager, In, IsNull, LessThanOrEqual, MoreThanOrEqual } from 'typeorm';
 import { AuditService } from '../audit/audit.service';
+import { AccessEscalationService } from '../access-control/services/access-escalation.service';
 import {
   COMPANY_SATURDAY_CHANGED_EVENT,
   type CompanySaturdayChangedEvent,
@@ -55,6 +57,8 @@ import {
 
 interface MutationAuditContext {
   userId?: string | null;
+  /** Tipo del token del actor (anti escalada, SR-4); ausente = actor del tenant. */
+  actorType?: 'tenant' | 'platform';
   ipAddress?: string | null;
   userAgent?: string | null;
   requestId?: string | null;
@@ -124,9 +128,54 @@ export class OrganizationService {
     @InjectDataSource()
     private readonly dataSource: DataSource,
     private readonly auditService: AuditService,
+    private readonly accessEscalationService: AccessEscalationService,
     @Optional()
     private readonly eventEmitter?: EventEmitter2,
   ) {}
+
+  /**
+   * RF-ACC-27: las asignaciones y responsabilidades de sede dan alcance (supervisión de órdenes,
+   * `organization-operational-access.adapter.ts`). Quien no es ADMIN no se las asigna a sí mismo
+   * ni concede una sede donde él no tiene alcance. El hecho de la sede se lee aquí, en las tablas
+   * de Organización; la regla es la común de Control de Acceso.
+   */
+  private async assertSiteScopeGrantAllowed(
+    manager: EntityManager,
+    tenantId: string,
+    siteId: string,
+    userIds: readonly string[],
+    auditContext: MutationAuditContext | undefined,
+  ): Promise<void> {
+    const actorId = auditContext?.userId ?? '';
+    const ceiling = actorId
+      ? await this.accessEscalationService.ceilingFor(manager, tenantId, {
+          id: actorId,
+          type: auditContext?.actorType ?? 'tenant',
+        })
+      : new Set<never>();
+    if (ceiling === null || userIds.length === 0) return;
+    const today = this.currentDate();
+    const actorSite = { tenantId, siteId, userId: actorId, validFrom: LessThanOrEqual(today) };
+    const [assignments, responsibilities] = await Promise.all([
+      manager.count(OrganizationSiteAssignment, {
+        where: [
+          { ...actorSite, isActive: true, validTo: IsNull() },
+          { ...actorSite, isActive: true, validTo: MoreThanOrEqual(today) },
+        ],
+      }),
+      manager.count(OrganizationSiteResponsibilityEntity, {
+        where: [
+          { ...actorSite, validTo: IsNull() },
+          { ...actorSite, validTo: MoreThanOrEqual(today) },
+        ],
+      }),
+    ]);
+    this.accessEscalationService.assertSiteScopeWithin(ceiling, {
+      actorId,
+      userIds,
+      actorHasSiteScope: assignments + responsibilities > 0,
+    });
+  }
 
   async findAll(
     filters: {
@@ -381,6 +430,13 @@ export class OrganizationService {
 
     return runInTenantSchema(this.dataSource, ctx.schemaName, async (qr) => {
       await this.findSiteEntity(qr.manager, ctx.tenantId, id);
+      await this.assertSiteScopeGrantAllowed(
+        qr.manager,
+        ctx.tenantId,
+        id,
+        dto.assignments.map((entry) => entry.userId),
+        auditContext,
+      );
 
       const previous = await qr.manager.find(OrganizationSiteAssignment, {
         where: { tenantId: ctx.tenantId, siteId: id, isActive: true },
@@ -442,6 +498,13 @@ export class OrganizationService {
 
     return runInTenantSchema(this.dataSource, ctx.schemaName, async (qr) => {
       await this.findSiteEntity(qr.manager, ctx.tenantId, id);
+      await this.assertSiteScopeGrantAllowed(
+        qr.manager,
+        ctx.tenantId,
+        id,
+        dto.responsibilities.map((entry) => entry.userId),
+        auditContext,
+      );
 
       const previous = await qr.manager.find(OrganizationSiteResponsibilityEntity, {
         where: { tenantId: ctx.tenantId, siteId: id, validTo: IsNull() },
@@ -806,8 +869,9 @@ export class OrganizationService {
     return value === null ? null : Number(value);
   }
 
+  /** Fecha civil de Bogotá: la que evalúa la supervisión por sede (ADR-120 B8-4). */
   private currentDate(): string {
-    return new Date().toISOString().slice(0, 10);
+    return bogotaCivilDate();
   }
 
   // ─── Horario base empresa ──────────────────────────────────────────────────

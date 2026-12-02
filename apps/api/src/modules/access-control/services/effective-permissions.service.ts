@@ -9,18 +9,25 @@ import {
   runInTenantSchema,
   summarizeErrorForLog,
 } from '@iwana/db';
-import { AccessPermissionKey, UserRole } from '@iwana/shared';
-import { DataSource, In, LessThanOrEqual, MoreThanOrEqual, IsNull } from 'typeorm';
+import {
+  AccessPermissionKey,
+  bogotaCivilDate,
+  isAccessProfileEffectiveForUser,
+  isAdminOnlyPermissionKey,
+  UserRole,
+} from '@iwana/shared';
+import { DataSource, EntityManager, In, LessThanOrEqual, MoreThanOrEqual, IsNull } from 'typeorm';
 import Redis from 'ioredis';
 import { REDIS_CLIENT } from '../../redis/redis.module';
-import { ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2 } from '../access-control.constants';
+import { ADMIN_FULL_ACCESS_PERMISSIONS } from '../access-control.constants';
 
-const ADMIN_BASELINE_PERMISSIONS: AccessPermissionKey[] = [
-  ...(ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2[UserRole.ADMIN] ?? []),
-];
+/** Acceso completo de ADMIN: `ASSIGNABLE ∪ ADMIN_ONLY` (ADR-120 D3.1). */
+const ADMIN_BASELINE_PERMISSIONS: AccessPermissionKey[] = [...ADMIN_FULL_ACCESS_PERMISSIONS];
 
 const CACHE_TTL_SECONDS = 60;
 const CACHE_PREFIX = 'access:perms';
+/** Intentos de borrar la clave de caché; si todos fallan, el TTL de 60 s es el tope (RF-ACC-26). */
+const INVALIDATION_ATTEMPTS = 3;
 
 @Injectable()
 export class EffectivePermissionsService {
@@ -82,9 +89,9 @@ export class EffectivePermissionsService {
    * Nombres de los roles de empresa asignados a cada usuario, para lecturas
    * masivas (exportación del directorio de usuarios).
    *
-   * Mismo criterio que la ficha de edición (`getEffectivePermissionsSummary`):
-   * asignación activa, perfil activo y compatible con el rol base del usuario.
-   * Dos consultas para todo el lote, sin una por usuario.
+   * Mismo criterio que la ficha de edición (`getEffectivePermissionsSummary`): el predicado
+   * único `isAccessProfileEffectiveForUser` (RF-ACC-23) sobre toda asignación activa, también
+   * la de vigencia futura (B6-3). Dos consultas para todo el lote.
    */
   async listAssignedProfileNamesByUser(
     users: ReadonlyArray<{ id: string; role: string }>,
@@ -113,7 +120,15 @@ export class EffectivePermissionsService {
 
       for (const assignment of assignments) {
         const profile = profileById.get(assignment.profileId);
-        if (!profile || profile.baseRoleConstraint !== roleByUser.get(assignment.userId)) continue;
+        const role = roleByUser.get(assignment.userId);
+        // Toda asignación activa, también la de vigencia futura (B6-3), como la ficha de edición.
+        if (
+          !profile ||
+          role === undefined ||
+          !isAccessProfileEffectiveForUser({ profile, user: { role } })
+        ) {
+          continue;
+        }
         const names = result.get(assignment.userId) ?? [];
         if (!names.includes(profile.name)) names.push(profile.name);
         result.set(assignment.userId, names);
@@ -129,98 +144,118 @@ export class EffectivePermissionsService {
     userId: string,
     scopedSiteId?: string,
   ): Promise<AccessPermissionKey[]> {
+    return runInTenantSchema(this.dataSource, schemaName, (qr) =>
+      this.computeForUserWithin(qr.manager, tenantId, userId, scopedSiteId),
+    );
+  }
+
+  /**
+   * Permisos efectivos leídos dentro de una transacción ajena, sin caché: lo usan el cálculo
+   * normal y quien necesita el antes y el después de un cambio en la misma transacción
+   * (delta de RF-ACC-30, anti escalada de RF-ACC-27).
+   */
+  async computeForUserWithin(
+    manager: EntityManager,
+    tenantId: string,
+    userId: string,
+    scopedSiteId?: string,
+  ): Promise<AccessPermissionKey[]> {
     const today = this.currentDate();
+    const user = await manager.findOne(User, { where: { tenantId, id: userId } });
+    if (!user) {
+      throw new NotFoundException(`Usuario ${userId} no encontrado.`);
+    }
 
-    return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
-      const user = await qr.manager.findOne(User, {
-        where: { tenantId, id: userId },
-      });
+    const effectivePermissions = new Set<AccessPermissionKey>(
+      this.getBaselinePermissions(user.role),
+    );
 
-      if (!user) {
-        throw new NotFoundException(`Usuario ${userId} no encontrado.`);
-      }
-
-      const effectivePermissions = new Set<AccessPermissionKey>(
-        this.getBaselinePermissions(user.role),
-      );
-
-      const assignments = await qr.manager.find(UserAccessProfile, {
-        where: [
-          {
-            tenantId,
-            userId,
-            isActive: true,
-            validFrom: LessThanOrEqual(today),
-            validTo: IsNull(),
-          },
-          {
-            tenantId,
-            userId,
-            isActive: true,
-            validFrom: LessThanOrEqual(today),
-            validTo: MoreThanOrEqual(today),
-          },
-        ],
-      });
-
-      if (assignments.length === 0) {
-        return [...effectivePermissions].sort();
-      }
-
-      const profiles = await qr.manager.find(AccessProfile, {
-        where: {
+    const assignments = await manager.find(UserAccessProfile, {
+      where: [
+        {
           tenantId,
-          id: In(assignments.map((assignment) => assignment.profileId)),
+          userId,
           isActive: true,
+          validFrom: LessThanOrEqual(today),
+          validTo: IsNull(),
         },
-      });
-
-      const compatibleProfileIds = profiles
-        .filter(
-          (profile) =>
-            profile.baseRoleConstraint === user.role &&
-            (profile.scopeSiteId === null ||
-              profile.scopeSiteId === undefined ||
-              profile.scopeSiteId === scopedSiteId),
-        )
-        .map((profile) => profile.id);
-
-      if (compatibleProfileIds.length === 0) {
-        return [...effectivePermissions].sort();
-      }
-
-      const permissions = await qr.manager.find(AccessProfilePermission, {
-        where: {
+        {
           tenantId,
-          profileId: In(compatibleProfileIds),
+          userId,
+          isActive: true,
+          validFrom: LessThanOrEqual(today),
+          validTo: MoreThanOrEqual(today),
         },
-      });
+      ],
+    });
 
-      permissions.forEach((permission) => {
-        effectivePermissions.add(permission.permissionKey);
-      });
-
+    if (assignments.length === 0) {
       return [...effectivePermissions].sort();
+    }
+
+    const profiles = await manager.find(AccessProfile, {
+      where: {
+        tenantId,
+        id: In(assignments.map((assignment) => assignment.profileId)),
+        isActive: true,
+      },
+    });
+
+    // Predicado único (RF-ACC-23): la categoría del perfil ya no decide si cuenta.
+    const assignmentByProfile = new Map(assignments.map((entry) => [entry.profileId, entry]));
+    const effectiveProfileIds = profiles
+      .filter(
+        (profile) =>
+          isAccessProfileEffectiveForUser({
+            profile,
+            user,
+            assignment: assignmentByProfile.get(profile.id) ?? null,
+            asOf: today,
+          }) &&
+          (profile.scopeSiteId === null ||
+            profile.scopeSiteId === undefined ||
+            profile.scopeSiteId === scopedSiteId),
+      )
+      .map((profile) => profile.id);
+
+    if (effectiveProfileIds.length === 0) {
+      return [...effectivePermissions].sort();
+    }
+
+    const permissions = await manager.find(AccessProfilePermission, {
+      where: { tenantId, profileId: In(effectiveProfileIds) },
+    });
+
+    permissions.forEach((permission) => {
+      // Las claves ADMIN_ONLY solo las da el acceso completo de ADMIN: un perfil no las
+      // concede a nadie más, y se descartan antes de que el resultado llegue a la caché.
+      if (user.role !== UserRole.ADMIN && isAdminOnlyPermissionKey(permission.permissionKey)) {
+        return;
+      }
+      effectivePermissions.add(permission.permissionKey);
+    });
+
+    return [...effectivePermissions].sort();
+  }
+
+  /**
+   * Borra la caché del usuario. Nunca lanza: si Redis falla, avisa (solo ids) y reintenta; tras
+   * el último intento el TTL de 60 s es el tope (RF-ACC-26). Se llama después del commit.
+   */
+  async invalidateUserPermissions(tenantId: string, userId: string): Promise<void> {
+    const key = this.buildCacheKey(tenantId, userId);
+    await this.withRetry(key, async () => {
+      await this.redis.del(key);
     });
   }
 
-  async invalidateUserPermissions(tenantId: string, userId: string): Promise<void> {
-    const key = this.buildCacheKey(tenantId, userId);
-    try {
-      await this.redis.del(key);
-    } catch (error) {
-      this.logger.warn(`Cache del fallo para ${key}: ${summarizeErrorForLog(error)}`);
-    }
-  }
-
+  /** Igual que la individual: aviso y reintento, nunca lanza (SEC-4). */
   async invalidateUsersPermissions(tenantId: string, userIds: string[]): Promise<void> {
     if (userIds.length === 0) return;
     const keys = userIds.map((id) => this.buildCacheKey(tenantId, id));
-    try {
+    await this.withRetry(`fan-out tenant=${tenantId} claves=${keys.length}`, async () => {
       await this.redis.del(...keys);
-    } catch (error) {
-      this.logger.warn(`Cache del fan-out fallo para ${tenantId}: ${summarizeErrorForLog(error)}`);
-    }
+    });
   }
 
   /**
@@ -232,17 +267,7 @@ export class EffectivePermissionsService {
     schemaName: string,
     profileId: string,
   ): Promise<void> {
-    try {
-      const userIds = await runInTenantSchema(this.dataSource, schemaName, async (qr) => {
-        const rows = await qr.manager.find(UserAccessProfile, {
-          where: { tenantId, profileId, isActive: true },
-        });
-        return [...new Set(rows.map((r) => r.userId))];
-      });
-      await this.invalidateUsersPermissions(tenantId, userIds);
-    } catch (error) {
-      this.logger.warn(`Fan-out por perfil ${profileId} fallo: ${summarizeErrorForLog(error)}`);
-    }
+    await this.invalidateByProfiles(tenantId, schemaName, [profileId]);
   }
 
   async invalidateByProfiles(
@@ -251,18 +276,30 @@ export class EffectivePermissionsService {
     profileIds: string[],
   ): Promise<void> {
     if (profileIds.length === 0) return;
-    try {
+    // La lectura de los usuarios afectados y el borrado se reintentan juntos (SEC-4).
+    await this.withRetry(`fan-out por perfiles tenant=${tenantId}`, async () => {
       const userIds = await runInTenantSchema(this.dataSource, schemaName, async (qr) => {
         const rows = await qr.manager.find(UserAccessProfile, {
           where: { tenantId, profileId: In(profileIds), isActive: true },
         });
         return [...new Set(rows.map((r) => r.userId))];
       });
-      await this.invalidateUsersPermissions(tenantId, userIds);
-    } catch (error) {
-      this.logger.warn(
-        `ACCESS_CACHE_FANOUT_FAILED fan-out por perfiles: ${summarizeErrorForLog(error)}`,
-      );
+      if (userIds.length === 0) return;
+      await this.redis.del(...userIds.map((id) => this.buildCacheKey(tenantId, id)));
+    });
+  }
+
+  /** Reintenta una invalidación; cada fallo deja un aviso con ids, nunca PII, y no lanza. */
+  private async withRetry(target: string, operation: () => Promise<void>): Promise<void> {
+    for (let attempt = 1; attempt <= INVALIDATION_ATTEMPTS; attempt++) {
+      try {
+        await operation();
+        return;
+      } catch (error) {
+        this.logger.warn(
+          `ACCESS_CACHE_INVALIDATION_FAILED intento ${attempt}/${INVALIDATION_ATTEMPTS} para ${target}: ${summarizeErrorForLog(error)}`,
+        );
+      }
     }
   }
 
@@ -274,7 +311,8 @@ export class EffectivePermissionsService {
     return [];
   }
 
+  /** Fecha civil de Bogotá: la misma del predicado y de su gemelo SQL (ADR-120 B8-4). */
   private currentDate(): string {
-    return new Date().toISOString().slice(0, 10);
+    return bogotaCivilDate();
   }
 }

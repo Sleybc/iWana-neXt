@@ -101,6 +101,8 @@ import {
 } from './dto/expediente-timeline.dto';
 import { GuardBlockedTitular } from './guards/guard-blocked-titular.decorator';
 import { ExpedienteDocumentAccessInterceptor } from './expediente-document-access.interceptor';
+import { AudienceGuard } from '../../auth/guards/audience.guard';
+import { TenantAudience } from '../../auth/decorators/audience.decorator';
 
 /**
  * Roles administrativos que pueden ver la IP registrada en un consentimiento.
@@ -119,9 +121,10 @@ interface UploadedDocumentFile {
 
 @ApiTags('crm')
 @ApiBearerAuth('access-token')
-@UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
+@UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard, PermissionsGuard)
 @UseInterceptors(ExpedienteDocumentAccessInterceptor)
 @Controller('crm/expedientes')
+@TenantAudience(PlatformRole.SYSTEM_ADMIN)
 export class ExpedientesController {
   constructor(
     private readonly expedienteService: ExpedienteService,
@@ -936,8 +939,9 @@ export class ExpedientesController {
 
 @ApiTags('crm')
 @ApiBearerAuth('access-token')
-@UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
+@UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard, PermissionsGuard)
 @Controller('crm/pipeline')
+@TenantAudience(PlatformRole.SYSTEM_ADMIN)
 export class PipelineController {
   constructor(private readonly expedienteService: ExpedienteService) {}
 

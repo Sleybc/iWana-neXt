@@ -1,13 +1,18 @@
 'use client';
 
 import Link from 'next/link';
-import { type AccessPermissionKey, type UserRole } from '@iwana/shared';
+import {
+  isAccessProfileEffectiveForUser,
+  type AccessPermissionKey,
+  type UserRole,
+} from '@iwana/shared';
 import type { AccessPermissionsCatalog, AccessProfileView } from '@/lib/api-client';
 import { getAccessProfileDisplayName } from '@/lib/system-vocabulary';
 import { interactiveFocusClassName, PortalAlert } from '@/components/shared/portal-ui';
 import { ACCESS_SETTINGS_COPY } from '@/components/settings/mod00-settings-labels';
 import { SectionAccordion, cn } from '@iwana/ui';
 import { buildCompanyRolePreview } from './company-role-preview';
+import { findStandardTemplate } from './standard-template';
 
 interface CompanyRolesAssignmentSectionProps {
   baseRole: UserRole | null | undefined;
@@ -59,23 +64,26 @@ function formatPermissionPreview(
 }
 
 function ProfilesContent({
-  compatibleProfiles,
+  assignableProfiles,
   selectedProfileIds,
   onToggleProfile,
   previewDescription,
   showSuggestedHelp,
+  unmarkedTemplateName,
 }: {
-  compatibleProfiles: AccessProfileView[];
+  assignableProfiles: AccessProfileView[];
   selectedProfileIds: string[];
   onToggleProfile: (profileId: string) => void;
   previewDescription: string;
   showSuggestedHelp: boolean;
+  /** Nombre del acceso estándar de la categoría cuando está desmarcado; `null` si está marcado o no existe. */
+  unmarkedTemplateName: string | null;
 }) {
   return (
     <div className="space-y-3">
-      {compatibleProfiles.length > 0 ? (
+      {assignableProfiles.length > 0 ? (
         <div className="grid gap-2">
-          {compatibleProfiles.map((profile) => {
+          {assignableProfiles.map((profile) => {
             const profileName = getAccessProfileDisplayName(profile);
 
             return (
@@ -107,10 +115,19 @@ function ProfilesContent({
       ) : (
         <PortalAlert
           variant="info"
-          title="Sin perfiles compatibles"
-          description="No hay perfiles de acceso activos para la categoría base seleccionada."
+          title="Sin perfiles de acceso activos"
+          description="No hay perfiles de acceso activos para asignar a esta persona."
         />
       )}
+
+      {unmarkedTemplateName ? (
+        <PortalAlert
+          variant="warning"
+          live="polite"
+          title="Sin el acceso estándar"
+          description={`«${unmarkedTemplateName}» no está marcado. Al guardar, esta persona quedará sin el acceso estándar de su tipo y solo tendrá los accesos de los perfiles que dejes marcados.`}
+        />
+      ) : null}
 
       {showSuggestedHelp ? (
         <p className="text-xs leading-5 text-gray-500 dark:text-gray-400">
@@ -128,7 +145,7 @@ function ProfilesContent({
         </p>
       ) : null}
 
-      {compatibleProfiles.length > 0 ? (
+      {assignableProfiles.length > 0 ? (
         <p className="text-xs leading-5 text-gray-500 dark:text-gray-400">
           <span className="font-medium text-gray-700 dark:text-gray-300">Accesos finales: </span>
           {previewDescription}
@@ -152,33 +169,40 @@ export function CompanyRolesAssignmentSection({
       <PortalAlert
         variant="info"
         title="Selecciona una categoría base"
-        description="Primero elige la categoría base para habilitar perfiles de acceso compatibles."
+        description="Primero elige la categoría base para ver los perfiles de acceso que puedes asignar."
       />
     );
   }
 
-  const compatibleProfiles = availableProfiles.filter(
-    (profile) => profile.isActive && profile.baseRoleConstraint === baseRole,
+  const assignableProfiles = availableProfiles.filter((profile) =>
+    isAccessProfileEffectiveForUser({ profile, user: { role: baseRole } }),
   );
 
   const preview = buildCompanyRolePreview({
     baseRole,
     selectedProfileIds,
-    profiles: compatibleProfiles,
+    profiles: assignableProfiles,
     compatibilityMatrix,
   });
   const previewDescription = formatPermissionPreview(preview.permissionKeys, catalog);
-  const showSuggestedHelp = compatibleProfiles.some(
+  const showSuggestedHelp = assignableProfiles.some(
     (profile) => profile.isSystem && selectedProfileIds.includes(profile.id),
   );
 
+  const standardTemplate = findStandardTemplate(assignableProfiles, baseRole);
+  const unmarkedTemplateName =
+    standardTemplate && !selectedProfileIds.includes(standardTemplate.id)
+      ? getAccessProfileDisplayName(standardTemplate)
+      : null;
+
   const content = (
     <ProfilesContent
-      compatibleProfiles={compatibleProfiles}
+      assignableProfiles={assignableProfiles}
       selectedProfileIds={selectedProfileIds}
       onToggleProfile={onToggleProfile}
       previewDescription={previewDescription}
       showSuggestedHelp={showSuggestedHelp}
+      unmarkedTemplateName={unmarkedTemplateName}
     />
   );
 
@@ -194,7 +218,7 @@ export function CompanyRolesAssignmentSection({
   return (
     <SectionAccordion
       variant="default"
-      {...(compatibleProfiles.length > 0 ? { defaultOpen: 'access-profiles' } : {})}
+      {...(assignableProfiles.length > 0 ? { defaultOpen: 'access-profiles' } : {})}
       items={[
         {
           id: 'access-profiles',

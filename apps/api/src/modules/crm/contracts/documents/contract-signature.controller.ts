@@ -41,6 +41,8 @@ import { PermissionsGuard } from '../../../access-control/guards/permissions.gua
 import { SkipAudit } from '../../../audit/decorators/skip-audit.decorator';
 import { ZodBodyValidationPipe } from '../../pipes/zod-body-validation.pipe';
 import { ContractSignatureService } from './contract-signature.service';
+import { AudienceGuard } from '../../../auth/guards/audience.guard';
+import { TenantAudience } from '../../../auth/decorators/audience.decorator';
 
 const SHA256 = { type: 'string', pattern: '^[a-f0-9]{64}$' } as const;
 
@@ -52,8 +54,9 @@ const SHA256 = { type: 'string', pattern: '^[a-f0-9]{64}$' } as const;
  */
 @ApiTags('contracts')
 @ApiBearerAuth('access-token')
-@UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
+@UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard, PermissionsGuard)
 @Controller('crm/contracts/:id')
+@TenantAudience(PlatformRole.SYSTEM_ADMIN)
 export class ContractSignatureController {
   constructor(private readonly signatureService: ContractSignatureService) {}
 

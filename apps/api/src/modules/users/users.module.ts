@@ -5,6 +5,7 @@ import { User } from '@iwana/db';
 import { USERS_BULK_CREATE_QUEUE } from '@iwana/shared';
 import { AccessControlModule } from '../access-control/access-control.module';
 import { AuditModule } from '../audit/audit.module';
+import { PlatformUsersModule } from '../platform-users/platform-users.module';
 import { SearchQueueModule } from '../search/search-queue.module';
 import { TenantModule } from '../tenant/tenant.module';
 import { UsersController } from './users.controller';
@@ -33,6 +34,8 @@ import { UsersPortalSearchProvider } from './users-portal-search.provider';
     TenantModule,
     SearchQueueModule,
     UsersPrivacyModule,
+    // Puerto que confirma un actor de plataforma del alta masiva (ADR-120 SEC-1).
+    PlatformUsersModule,
     BullModule.registerQueue({
       name: USERS_BULK_CREATE_QUEUE,
     }),

@@ -23,6 +23,8 @@ import { Roles } from '../../auth/decorators/roles.decorator';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../../auth/guards/roles.guard';
 import { BillingDashboardService } from './billing-dashboard.service';
+import { AudienceGuard } from '../../auth/guards/audience.guard';
+import { TenantAudience } from '../../auth/decorators/audience.decorator';
 
 const MONEY_SCHEMA: SchemaObject = { type: 'string', pattern: '^\\d{1,12}(\\.\\d{1,2})?$' };
 const COUNT_SCHEMA: SchemaObject = { type: 'integer', minimum: 0 };
@@ -105,8 +107,9 @@ export const BILLING_DASHBOARD_SUMMARY_RESPONSE_SCHEMA: SchemaObject = {
  */
 @ApiTags('billing')
 @ApiBearerAuth('access-token')
-@UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
+@UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard, PermissionsGuard)
 @Controller('billing/dashboard')
+@TenantAudience()
 export class BillingDashboardController {
   constructor(private readonly dashboard: BillingDashboardService) {}
 

@@ -15,6 +15,7 @@ import {
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiExtraModels, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import {
+  PlatformRole,
   CatalogItemType,
   CustomerSegment,
   PlanPermanenceOfferUpdateSchema,
@@ -49,12 +50,15 @@ import {
   COMMERCIAL_CATALOG_WRITE_ROLES,
   COMMERCIAL_PRICE_READ_ROLES,
 } from '../utils/commercial-roles';
+import { AudienceGuard } from '../../auth/guards/audience.guard';
+import { TenantAudience } from '../../auth/decorators/audience.decorator';
 
 @ApiTags('commercial-catalog')
 @ApiExtraModels(CommercialListMetaDto)
 @ApiBearerAuth('access-token')
-@UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
+@UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard, PermissionsGuard)
 @Controller('commercial/catalog')
+@TenantAudience(PlatformRole.SYSTEM_ADMIN)
 export class CatalogController {
   constructor(
     private readonly catalogService: CatalogService,

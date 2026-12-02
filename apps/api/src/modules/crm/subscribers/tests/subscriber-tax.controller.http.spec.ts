@@ -101,6 +101,7 @@ describe('SubscriberTaxController (HTTP)', () => {
             role: UserRole.ADMIN,
             tenantId: 'tenant-test',
             schemaName: 'tenant_test',
+            type: 'tenant',
           };
           return true;
         },

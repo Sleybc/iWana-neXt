@@ -39,6 +39,8 @@ import { MediaService } from './media.service';
 import { UploadMediaDto } from './dto/upload-media.dto';
 import { MediaAssetResponseDto } from './dto/media-asset-response.dto';
 import { resolveRouteRateLimit } from '../../common/rate-limit-env';
+import { AudienceGuard } from '../auth/guards/audience.guard';
+import { TenantAudience } from '../auth/decorators/audience.decorator';
 
 /**
  * Controlador Media — MOD03 Media/Assets.
@@ -54,9 +56,10 @@ import { resolveRouteRateLimit } from '../../common/rate-limit-env';
  * ADR-034 — Bounded Context Media/Assets
  */
 @Controller('media')
-@UseGuards(JwtAuthGuard, RolesGuard, AbacGuard)
+@UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard, AbacGuard)
 @ApiTags('media')
 @ApiBearerAuth('access-token')
+@TenantAudience()
 export class MediaController {
   constructor(private readonly mediaService: MediaService) {}
 

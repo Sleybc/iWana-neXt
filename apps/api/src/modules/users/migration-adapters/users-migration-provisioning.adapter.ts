@@ -27,6 +27,7 @@ import { AuditService } from '../../audit/audit.service';
 import { MailerService } from '../../mailer/mailer.service';
 import { isReservedRecipient } from '../../mailer/reserved-recipient';
 import { userInvitationTemplate } from '../../mailer/templates/user-invitation.template';
+import { assertMayWriteAdminCategory } from '../user-category-write';
 import {
   MigrationUserProvisioningPort,
   type MigrationImportedUserInput,
@@ -134,6 +135,10 @@ export class UsersMigrationProvisioningAdapter extends MigrationUserProvisioning
     if (!isTenantAssignableRole(input.role) || !isMigrationImportableUserRole(input.role)) {
       throw roleNotAllowed();
     }
+    // RF-ACC-25: crear un ADMIN exige que el actor lo sea, comprobado en esta transacción.
+    if (input.role === UserRole.ADMIN) {
+      await assertMayWriteAdminCategory(ctx.manager, ctx.tenantId, ctx.actorId, ctx.actorType);
+    }
     const { firstName, lastName } = importedUserNames(input);
 
     const candidate = input.email?.toLowerCase().trim() ?? '';
@@ -191,6 +196,13 @@ export class UsersMigrationProvisioningAdapter extends MigrationUserProvisioning
     };
     const user = ctx.manager.create(User, state);
     await ctx.manager.save(User, user);
+    // RF-ACC-26: el importado nace con la plantilla estándar de su categoría.
+    const standardTemplateId = await this.accessControlService.assignStandardTemplateWithin(
+      ctx.manager,
+      ctx.tenantId,
+      user.id,
+      user.role,
+    );
 
     await this.auditService.logWithin(
       {
@@ -207,6 +219,7 @@ export class UsersMigrationProvisioningAdapter extends MigrationUserProvisioning
           isOperationalResource: user.isOperationalResource,
           origen: 'UISP',
           correoProvisional: !usable,
+          standardTemplateId,
         },
       },
       ctx.manager,
@@ -369,37 +382,27 @@ export class UsersMigrationProvisioningAdapter extends MigrationUserProvisioning
     userId: string;
     profileIds: string[];
     actorId: string;
+    actorType?: 'tenant' | 'platform';
     ipAddress?: string;
   }): Promise<boolean> {
     try {
-      await this.accessControlService.replaceUserProfiles(
-        input.userId,
-        { profileIds: input.profileIds },
-        { userId: input.actorId, ...(input.ipAddress ? { ipAddress: input.ipAddress } : {}) },
-      );
+      // Se suman a la plantilla estándar del alta (RF-ACC-26), no la sustituyen.
+      await this.accessControlService.addUserProfiles(input.userId, input.profileIds, {
+        userId: input.actorId,
+        actorType: input.actorType ?? 'tenant',
+        ...(input.ipAddress ? { ipAddress: input.ipAddress } : {}),
+      });
       return true;
     } catch (error: unknown) {
       // Sin PII: solo el id del usuario y el motivo (código fijo o resumen seguro del error).
       const prefix = `Roles de empresa no asignados a un usuario importado (${input.userId}): `;
       if (error instanceof NotFoundException) {
         this.logger.warn(`${prefix}NotFoundException`);
-      } else if (this.isProfileRoleIncompatible(error)) {
-        this.logger.warn(`${prefix}PROFILE_ROLE_INCOMPATIBLE`);
       } else {
         this.logger.warn(prefix + summarizeErrorForLog(error));
       }
       return false;
     }
-  }
-
-  private isProfileRoleIncompatible(error: unknown): boolean {
-    if (!(error instanceof BadRequestException)) return false;
-    const response = error.getResponse();
-    return (
-      typeof response === 'object' &&
-      response !== null &&
-      (response as { code?: unknown }).code === 'PROFILE_ROLE_INCOMPATIBLE'
-    );
   }
 
   publishCreatedUsers(tenantId: string, userIds: string[]): void {

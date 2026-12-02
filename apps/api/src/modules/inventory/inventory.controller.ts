@@ -139,12 +139,15 @@ import { StockIssuePickingService } from './services/stock-issue-picking.service
 import { CounterPurchaseService } from './services/counter-purchase.service';
 import { CycleCountService } from './services/cycle-count.service';
 import { WriteOffService } from './services/write-off.service';
+import { AudienceGuard } from '../auth/guards/audience.guard';
+import { TenantAudience } from '../auth/decorators/audience.decorator';
 
 @ApiTags('inventory')
 @ApiExtraModels(InventoryListMetaDto, PickerSearchResponseDto, AddCounterPurchaseTaxDto)
 @ApiBearerAuth('access-token')
-@UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
+@UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard, PermissionsGuard)
 @Controller('inventory')
+@TenantAudience()
 export class InventoryController {
   constructor(
     private readonly inventoryItemService: InventoryItemService,

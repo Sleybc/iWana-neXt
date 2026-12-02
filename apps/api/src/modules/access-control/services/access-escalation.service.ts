@@ -1,0 +1,95 @@
+import { ForbiddenException, Injectable } from '@nestjs/common';
+import { User } from '@iwana/db';
+import { AccessPermissionKey, UserRole, UserStatus } from '@iwana/shared';
+import type { EntityManager } from 'typeorm';
+import { EffectivePermissionsService } from './effective-permissions.service';
+
+/** Quien ejecuta un cambio de acceso. El tipo sale del token verificado, nunca del rol (SR-4). */
+export interface AccessActor {
+  id: string;
+  type: 'tenant' | 'platform';
+}
+
+/** Permisos que el actor puede conceder; `null` = sin techo (ADMIN del tenant o plataforma). */
+export type PermissionCeiling = ReadonlySet<AccessPermissionKey> | null;
+
+function escalationForbidden(): ForbiddenException {
+  return new ForbiddenException({
+    code: 'FORBIDDEN',
+    message: 'No puedes conceder ni gestionar accesos que tú no tienes.',
+  });
+}
+
+/**
+ * Anti escalada (ADR-120 D3.5, RF-ACC-27): ninguna operación de un actor que no sea ADMIN deja
+ * a un usuario, el propio actor incluido, con permisos efectivos fuera de los del actor, ni le
+ * da alcance por sede que el actor no tiene.
+ *
+ * - El techo se calcula ANTES del cambio, dentro de la misma transacción.
+ * - El actor de plataforma queda exento por su tipo de token: P-5, reconocida por el CTO hasta la
+ *   ola 7. Un ADMIN activo del tenant tampoco tiene techo: ya tiene el acceso completo.
+ * - Las sedes las comprueba el módulo dueño de sus tablas (Organización) y entrega aquí el hecho.
+ */
+@Injectable()
+export class AccessEscalationService {
+  constructor(private readonly effectivePermissions: EffectivePermissionsService) {}
+
+  async ceilingFor(
+    manager: EntityManager,
+    tenantId: string,
+    actor: AccessActor,
+  ): Promise<PermissionCeiling> {
+    if (actor.type === 'platform') return null;
+    const user = await manager.findOne(User, {
+      where: { tenantId, id: actor.id },
+      select: ['id', 'role', 'status'],
+    });
+    // Un actor inactivo o ajeno al tenant no concede nada.
+    if (!user || user.status !== UserStatus.ACTIVE) return new Set();
+    if (user.role === UserRole.ADMIN) return null;
+    return new Set(
+      await this.effectivePermissions.computeForUserWithin(manager, tenantId, actor.id),
+    );
+  }
+
+  assertKeysWithin(ceiling: PermissionCeiling, keys: Iterable<string>): void {
+    if (ceiling === null) return;
+    for (const key of keys) {
+      if (!ceiling.has(key as AccessPermissionKey)) throw escalationForbidden();
+    }
+  }
+
+  assertUsersWithin(
+    ceiling: PermissionCeiling,
+    resultingByUser: ReadonlyMap<string, Iterable<string>>,
+  ): void {
+    for (const keys of resultingByUser.values()) this.assertKeysWithin(ceiling, keys);
+  }
+
+  /** Reiniciar la clave, cambiar el correo de acceso o reactivar exige que el destino no tenga más. */
+  async assertTargetWithin(
+    manager: EntityManager,
+    tenantId: string,
+    actor: AccessActor,
+    targetUserId: string,
+  ): Promise<void> {
+    const ceiling = await this.ceilingFor(manager, tenantId, actor);
+    if (ceiling === null) return;
+    const targetKeys = await this.effectivePermissions.computeForUserWithin(
+      manager,
+      tenantId,
+      targetUserId,
+    );
+    this.assertKeysWithin(ceiling, targetKeys);
+  }
+
+  assertSiteScopeWithin(
+    ceiling: PermissionCeiling,
+    input: { actorId: string; userIds: readonly string[]; actorHasSiteScope: boolean },
+  ): void {
+    if (ceiling === null || input.userIds.length === 0) return;
+    if (input.userIds.includes(input.actorId) || !input.actorHasSiteScope) {
+      throw escalationForbidden();
+    }
+  }
+}

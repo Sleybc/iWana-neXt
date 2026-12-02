@@ -21,6 +21,7 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import {
+  ACCESS_CONTROL_ERROR_CODES,
   PlatformRole,
   AccessPermissionKey,
   UserRole,
@@ -42,11 +43,14 @@ import {
   BulkCreateUsersRequestSchema,
   type BulkCreateUsersRequest,
 } from './dto/bulk-create-users.dto';
+import { AudienceGuard } from '../auth/guards/audience.guard';
+import { TenantAudience } from '../auth/decorators/audience.decorator';
 
 @ApiTags('users')
 @ApiBearerAuth('access-token')
-@UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
+@UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard, PermissionsGuard)
 @Controller('users')
+@TenantAudience(PlatformRole.SYSTEM_ADMIN)
 export class UsersBulkController {
   constructor(private readonly usersService: UsersService) {}
 
@@ -115,8 +119,7 @@ export class UsersBulkController {
   @ApiResponse({ status: 401, description: 'Token inválido o expirado.' })
   @ApiResponse({
     status: 403,
-    description:
-      'Sin permisos de administrador o, si hay roles de empresa, sin permiso para asignarlos.',
+    description: `Sin permisos de administrador o, si hay roles de empresa, sin permiso para asignarlos. Una fila con la categoría ADMIN no da 403 aquí: falla sola en el resultado del lote con \`failed[].code = ${ACCESS_CONTROL_ERROR_CODES.USER_ROLE_ADMIN_WRITE_FORBIDDEN}\` si quien encoló no es un ADMIN activo al procesar (ADR-120 RF-ACC-25).`,
   })
   async bulkCreate(
     @Body(new ZodValidationPipe(BulkCreateUsersRequestSchema))
@@ -131,7 +134,7 @@ export class UsersBulkController {
     const ipAddress = req.ip ?? req.socket?.remoteAddress;
     return this.usersService.bulkCreate(
       dto.users,
-      { sub: actor.sub, role: actor.role },
+      { sub: actor.sub, role: actor.role, type: actor.type },
       ipAddress || 'unknown',
       idempotencyKey.trim(),
     );

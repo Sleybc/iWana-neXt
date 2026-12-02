@@ -36,6 +36,7 @@ import { MigrationMappingsService } from './migration-mappings.service';
 import { MigrationPromotionService } from './migration-promotion.service';
 import { MigrationRevertService } from './migration-revert.service';
 import { buildSyntheticUispZip } from './test/uisp-zip.fixture';
+import { AudienceGuard } from '../auth/guards/audience.guard';
 
 const keyPair = generateKeyPairSync('rsa', {
   modulusLength: 2048,
@@ -191,6 +192,7 @@ describe('Importación UISP — seguridad HTTP', () => {
     for (const controller of [MigrationBatchesController, MigrationMappingsController]) {
       expect(Reflect.getMetadata(GUARDS_METADATA, controller)).toEqual([
         JwtAuthGuard,
+        AudienceGuard,
         RolesGuard,
         PermissionsGuard,
       ]);

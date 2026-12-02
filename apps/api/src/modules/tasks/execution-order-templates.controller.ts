@@ -28,6 +28,8 @@ import {
   CreateTemplateInput,
   CreateVersionInput,
 } from './services/execution-order-templates.service';
+import { AudienceGuard } from '../auth/guards/audience.guard';
+import { TenantAudience } from '../auth/decorators/audience.decorator';
 
 @ApiTags('tasks-execution-orders')
 // Misma razón que en `execution-orders.controller.ts`: la autoridad de cuota
@@ -37,9 +39,10 @@ import {
 // `@SkipThrottle()` sin argumentos marca `default` y NO surtiría efecto.
 @SkipThrottle({ global: true })
 @ApiBearerAuth('access-token')
-@UseGuards(JwtAuthGuard, TenantAwareThrottlerGuard, RolesGuard, PermissionsGuard)
+@UseGuards(JwtAuthGuard, AudienceGuard, TenantAwareThrottlerGuard, RolesGuard, PermissionsGuard)
 @UseInterceptors(ExecutionOrderResponseHeadersInterceptor)
 @Controller('tasks/execution-order-templates')
+@TenantAudience()
 export class ExecutionOrderTemplatesController {
   constructor(private readonly templatesService: ExecutionOrderTemplatesService) {}
 

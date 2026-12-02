@@ -96,6 +96,20 @@ jest.mock('./CreateUserModal', () => ({
         >
           Confirmar alta mock
         </button>
+        <button
+          type="button"
+          onClick={() =>
+            void onSubmit({ email: 'nuevo@empresa.com', role: UserRole.NOC }, ['tpl-noc'])
+          }
+        >
+          Confirmar alta con acceso estándar
+        </button>
+        <button
+          type="button"
+          onClick={() => void onSubmit({ email: 'nuevo@empresa.com', role: UserRole.NOC }, [])}
+        >
+          Confirmar alta sin acceso estándar
+        </button>
         {error ? <p>{error}</p> : null}
       </div>
     ) : null,
@@ -336,6 +350,46 @@ describe('UsersClient Ola B1', () => {
       ).toBeInTheDocument();
     });
     expect(createMock).toHaveBeenCalledTimes(1);
+  });
+
+  describe('RF-ACC-26: acceso estándar en el alta', () => {
+    const nocTemplate = {
+      id: 'tpl-noc',
+      name: 'Acceso estándar Monitoreo operativo',
+      baseRoleConstraint: UserRole.NOC,
+      standardTemplateRole: UserRole.NOC,
+      isSystem: true,
+      isActive: true,
+      permissions: [],
+    };
+
+    async function createWith(buttonName: string) {
+      createMock.mockResolvedValue({ id: 'user-new', temporaryPassword: null });
+      replaceUserProfilesMock.mockResolvedValue(undefined);
+      listProfilesMock.mockResolvedValue([nocTemplate]);
+      render(<UsersClient />);
+      await waitFor(() => expect(listProfilesMock).toHaveBeenCalled());
+      await act(async () => {
+        await Promise.resolve();
+      });
+      fireEvent.click(screen.getAllByRole('button', { name: 'Nuevo usuario' })[0]!);
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: buttonName }));
+      });
+      await waitFor(() => expect(createMock).toHaveBeenCalledTimes(1));
+    }
+
+    it('con solo el acceso estándar marcado no reemplaza los perfiles: el API ya lo asignó', async () => {
+      await createWith('Confirmar alta con acceso estándar');
+      expect(replaceUserProfilesMock).not.toHaveBeenCalled();
+    });
+
+    it('con el acceso estándar desmarcado reemplaza el conjunto, aunque quede vacío', async () => {
+      await createWith('Confirmar alta sin acceso estándar');
+      await waitFor(() =>
+        expect(replaceUserProfilesMock).toHaveBeenCalledWith('user-new', { profileIds: [] }),
+      );
+    });
   });
 
   it('ADR-065: muestra PortalTablePager cuando el API devuelve meta page-based', async () => {

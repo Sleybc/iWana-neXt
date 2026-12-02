@@ -32,13 +32,17 @@ import {
   TAXATION_TAX_SIMULATE_ROLES,
   TAXATION_TAX_WRITE_ROLES,
 } from './utils/taxation-roles';
+import { PlatformRole } from '@iwana/shared';
+import { AudienceGuard } from '../auth/guards/audience.guard';
+import { TenantAudience } from '../auth/decorators/audience.decorator';
 
 /** Alias deprecado una release: mismas rutas bajo `/commercial/tax-*`. */
 @ApiTags('commercial-tax')
 @ApiExtraModels(TaxationListMetaDto)
 @ApiBearerAuth('access-token')
-@UseGuards(JwtAuthGuard, RolesGuard)
+@UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard)
 @Controller('commercial')
+@TenantAudience(PlatformRole.SYSTEM_ADMIN)
 export class CommercialTaxAliasController {
   constructor(private readonly taxApplicationService: TaxApplicationService) {}
 

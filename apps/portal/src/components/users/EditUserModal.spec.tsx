@@ -5,6 +5,7 @@ import {
   AccessPermissionKey,
   UserRole,
 } from '@iwana/shared';
+import type { AccessProfileView } from '@/lib/api-client';
 import { EditUserModal, formatDiscardedProfilesMessage } from './EditUserModal';
 
 const changeLoginEmailAsAdminMock = jest.fn();
@@ -302,6 +303,8 @@ describe('EditUserModal', () => {
               description: 'Ver centro de Configuración',
               catalogVersion: AccessPermissionCatalogVersion.MOD00_ACCESS_V1,
               availability: AccessPermissionAvailability.ASSIGNABLE,
+              personalData: false,
+              purpose: null,
               isSystem: true,
               isActive: true,
             },
@@ -314,6 +317,8 @@ describe('EditUserModal', () => {
             name: 'Técnico de campo',
             description: 'Plantilla de campo',
             baseRoleConstraint: UserRole.TECHNICIAN,
+            purpose: null,
+            standardTemplateRole: UserRole.TECHNICIAN,
             scopeSiteId: null,
             isSystem: true,
             isActive: true,
@@ -356,6 +361,8 @@ describe('EditUserModal', () => {
               description: 'Ver centro de Configuración',
               catalogVersion: AccessPermissionCatalogVersion.MOD00_ACCESS_V2,
               availability: AccessPermissionAvailability.ASSIGNABLE,
+              personalData: false,
+              purpose: null,
               isSystem: true,
               isActive: true,
             },
@@ -368,6 +375,8 @@ describe('EditUserModal', () => {
             name: 'Técnico de campo',
             description: 'Perfil sugerido de campo',
             baseRoleConstraint: UserRole.TECHNICIAN,
+            purpose: null,
+            standardTemplateRole: UserRole.TECHNICIAN,
             scopeSiteId: null,
             isSystem: true,
             isActive: true,
@@ -569,6 +578,8 @@ describe('EditUserModal', () => {
               name: 'Plantilla técnica DB',
               description: null,
               baseRoleConstraint: UserRole.TECHNICIAN,
+              purpose: null,
+              standardTemplateRole: UserRole.TECHNICIAN,
               scopeSiteId: null,
               isSystem: true,
               isActive: true,
@@ -581,6 +592,8 @@ describe('EditUserModal', () => {
               name: 'Perfil a medida',
               description: null,
               baseRoleConstraint: UserRole.TECHNICIAN,
+              purpose: null,
+              standardTemplateRole: null,
               scopeSiteId: null,
               isSystem: false,
               isActive: true,
@@ -641,67 +654,151 @@ describe('EditUserModal', () => {
       });
     });
 
-    it('CA-USR-05/06: alerta al cambiar el tipo de usuario que descarta 1 perfil; desaparece al revertir', async () => {
-      const onSubmit = jest.fn().mockResolvedValue(undefined);
+    describe('acceso estándar (RF-ACC-26)', () => {
+      const buildProfile = (
+        id: string,
+        name: string,
+        role: UserRole,
+        isTemplate: boolean,
+      ): AccessProfileView => ({
+        id,
+        name,
+        description: null,
+        baseRoleConstraint: role,
+        purpose: null,
+        standardTemplateRole: isTemplate ? role : null,
+        scopeSiteId: null,
+        isSystem: isTemplate,
+        isActive: true,
+        permissions: [] as AccessPermissionKey[],
+        createdAt: '2026-05-25T00:00:00.000Z',
+        updatedAt: '2026-05-25T00:00:00.000Z',
+      });
       // Referencias estables: el effect de apertura depende de estas props
-      const initialIds = ['tpl-tech'];
-      const techProfiles = [
-        {
-          id: 'tpl-tech',
-          name: 'Técnico de campo',
-          description: null,
-          baseRoleConstraint: UserRole.TECHNICIAN,
-          scopeSiteId: null,
-          isSystem: true,
-          isActive: true,
-          permissions: [] as AccessPermissionKey[],
-          createdAt: '2026-05-25T00:00:00.000Z',
-          updatedAt: '2026-05-25T00:00:00.000Z',
-        },
+      const profiles = [
+        buildProfile('tpl-tech', 'Técnico de campo', UserRole.TECHNICIAN, true),
+        buildProfile('tpl-noc', 'Monitoreo operativo', UserRole.NOC, true),
+        buildProfile('own-1', 'Cobertura de zona', UserRole.TECHNICIAN, false),
       ];
+      const initialIds = ['tpl-tech', 'own-1'];
 
-      render(
-        <EditUserModal
-          {...defaultModalProps}
-          onSubmit={onSubmit}
-          availableProfiles={techProfiles}
-          initialCompanyRoleIds={initialIds}
-        />,
-      );
+      it('CA-USR-05/06: al cambiar el tipo de usuario intercambia el acceso estándar, conserva los propios y no hay alerta de descarte', async () => {
+        const onSubmit = jest.fn().mockResolvedValue(undefined);
+        render(
+          <EditUserModal
+            {...defaultModalProps}
+            onSubmit={onSubmit}
+            availableProfiles={profiles}
+            initialCompanyRoleIds={initialIds}
+          />,
+        );
 
-      await screen.findByRole('dialog', { name: 'Editar usuario' });
-      // El perfil técnico ya viene seleccionado (initialCompanyRoleIds)
-      expect(screen.getByRole('checkbox', { name: 'Técnico de campo' })).toBeChecked();
+        await screen.findByRole('dialog', { name: 'Editar usuario' });
+        expect(screen.getByRole('checkbox', { name: 'Técnico de campo' })).toBeChecked();
 
-      // Cambiar el tipo de usuario (Select custom: clic en trigger + opción)
-      fireEvent.click(screen.getByRole('combobox', { name: 'Categoría base' }));
-      fireEvent.click(await screen.findByRole('option', { name: 'Monitoreo operativo' }));
+        // Cambiar el tipo de usuario (Select custom: clic en trigger + opción)
+        fireEvent.click(screen.getByRole('combobox', { name: 'Categoría base' }));
+        fireEvent.click(await screen.findByRole('option', { name: 'Monitoreo operativo' }));
 
-      expect(
-        await screen.findByText('Perfiles descartados por el cambio de tipo de usuario'),
-      ).toBeInTheDocument();
-      expect(
-        screen.getByText(
-          'Al cambiar el tipo de usuario, 1 perfil dejó de ser compatible y se desmarcó: Técnico de campo. Al guardar, quedará sin asignar.',
-        ),
-      ).toBeInTheDocument();
-      expect(
-        screen.getByText('Usa Cancelar para descartar todos los cambios de esta edición.'),
-      ).toBeInTheDocument();
-      // La alerta se anuncia como región polite (role="status" + aria-live="polite")
-      const alertRoot = screen
-        .getByText('Perfiles descartados por el cambio de tipo de usuario')
-        .closest('[role="status"]');
-      expect(alertRoot).not.toBeNull();
-      expect(alertRoot).toHaveAttribute('aria-live', 'polite');
-
-      // Revertir a un tipo que no descarta nada oculta la alerta
-      fireEvent.click(screen.getByRole('combobox', { name: 'Categoría base' }));
-      fireEvent.click(await screen.findByRole('option', { name: 'Técnico de campo' }));
-      await waitFor(() => {
+        await waitFor(() =>
+          expect(screen.getByRole('checkbox', { name: 'Monitoreo operativo' })).toBeChecked(),
+        );
+        expect(screen.getByRole('checkbox', { name: 'Técnico de campo' })).not.toBeChecked();
+        expect(screen.getByRole('checkbox', { name: 'Cobertura de zona' })).toBeChecked();
         expect(
           screen.queryByText('Perfiles descartados por el cambio de tipo de usuario'),
         ).not.toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
+        await waitFor(() =>
+          expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ role: UserRole.NOC }), [
+            'own-1',
+            'tpl-noc',
+          ]),
+        );
+      });
+
+      it('pasar a una categoría externa descarta los perfiles, muestra la alerta y se envía con lista vacía', async () => {
+        const onSubmit = jest.fn().mockResolvedValue(undefined);
+        render(
+          <EditUserModal
+            {...defaultModalProps}
+            onSubmit={onSubmit}
+            availableProfiles={profiles}
+            initialCompanyRoleIds={initialIds}
+          />,
+        );
+        await screen.findByRole('dialog', { name: 'Editar usuario' });
+
+        fireEvent.click(screen.getByRole('combobox', { name: 'Categoría base' }));
+        fireEvent.click(await screen.findByRole('option', { name: 'Suscriptor' }));
+
+        expect(
+          await screen.findByText('Perfiles descartados por el cambio de tipo de usuario'),
+        ).toBeInTheDocument();
+        expect(
+          screen.getByText(
+            'Al cambiar el tipo de usuario, 2 perfiles dejaron de ser compatibles y se desmarcaron: Técnico de campo y Cobertura de zona. Al guardar, quedarán sin asignar.',
+          ),
+        ).toBeInTheDocument();
+        expect(
+          screen.queryByRole('checkbox', { name: 'Técnico de campo' }),
+        ).not.toBeInTheDocument();
+        expect(
+          screen.queryByRole('checkbox', { name: 'Cobertura de zona' }),
+        ).not.toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
+        await waitFor(() =>
+          expect(onSubmit).toHaveBeenCalledWith(
+            expect.objectContaining({ role: UserRole.SUBSCRIBER }),
+            [],
+          ),
+        );
+      });
+
+      it('al volver a la categoría original recupera su acceso estándar', async () => {
+        render(
+          <EditUserModal
+            {...defaultModalProps}
+            availableProfiles={profiles}
+            initialCompanyRoleIds={initialIds}
+          />,
+        );
+        await screen.findByRole('dialog', { name: 'Editar usuario' });
+
+        fireEvent.click(screen.getByRole('combobox', { name: 'Categoría base' }));
+        fireEvent.click(await screen.findByRole('option', { name: 'Monitoreo operativo' }));
+        await waitFor(() =>
+          expect(screen.getByRole('checkbox', { name: 'Técnico de campo' })).not.toBeChecked(),
+        );
+        fireEvent.click(screen.getByRole('combobox', { name: 'Categoría base' }));
+        fireEvent.click(await screen.findByRole('option', { name: 'Técnico de campo' }));
+
+        await waitFor(() =>
+          expect(screen.getByRole('checkbox', { name: 'Técnico de campo' })).toBeChecked(),
+        );
+        expect(screen.getByRole('checkbox', { name: 'Monitoreo operativo' })).not.toBeChecked();
+      });
+
+      it('desmarcar el acceso estándar lo avisa y se envía sin él', async () => {
+        const onSubmit = jest.fn().mockResolvedValue(undefined);
+        render(
+          <EditUserModal
+            {...defaultModalProps}
+            onSubmit={onSubmit}
+            availableProfiles={profiles}
+            initialCompanyRoleIds={initialIds}
+          />,
+        );
+        await screen.findByRole('dialog', { name: 'Editar usuario' });
+        expect(screen.queryByText('Sin el acceso estándar')).not.toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole('checkbox', { name: 'Técnico de campo' }));
+
+        expect(await screen.findByText('Sin el acceso estándar')).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
+        await waitFor(() => expect(onSubmit).toHaveBeenCalledWith({}, ['own-1']));
       });
     });
 

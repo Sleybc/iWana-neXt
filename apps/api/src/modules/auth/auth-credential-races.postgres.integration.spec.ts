@@ -379,7 +379,9 @@ describeWithDb('Carreras de credencial (PostgreSQL real)', () => {
       config,
       redis as unknown as Redis,
       unused,
-      unused,
+      // Estas carreras aíslan la credencial: la anti escalada (RF-ACC-27) tiene su propia prueba
+      // contra PostgreSQL en access-control/tests/permission-authority.postgres.integration.spec.ts.
+      { assertTargetWithinActor: async () => undefined } as never,
     );
     platform = new PlatformUsersService(
       dataSource.getRepository(PlatformUser) as Repository<PlatformUser>,

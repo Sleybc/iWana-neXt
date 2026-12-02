@@ -181,6 +181,9 @@ import { SubscriberNoteImportColumns2210000000221 } from './221_subscriber_note_
 import { WorkOrderImportColumns2220000000222 } from './222_work_order_import_columns';
 import { PqrCun2230000000223 } from './223_pqr_cun';
 import { PqrReceivedAt2240000000224 } from './224_pqr_received_at';
+import { AccessPersonalDataPurpose2250000000225 } from './225_access_personal_data_purpose';
+import { AccessAdminOnlyPermissions2260000000226 } from './226_access_admin_only_permissions';
+import { AccessStandardTemplateRole2270000000227 } from './227_access_standard_template_role';
 import { DataSource, MigrationInterface, QueryRunner } from 'typeorm';
 import { SafeTypeOrmLogger } from '../../safe-typeorm.logger';
 import { isMigrationDeferred, type DeferrableMigration } from '../shared/deferred-migration.util';
@@ -443,6 +446,9 @@ export const TENANT_MIGRATIONS: (new () => MigrationInterface)[] = [
   WorkOrderImportColumns2220000000222,
   PqrCun2230000000223,
   PqrReceivedAt2240000000224,
+  AccessPersonalDataPurpose2250000000225,
+  AccessAdminOnlyPermissions2260000000226,
+  AccessStandardTemplateRole2270000000227,
 ];
 
 const MIGRATION_LOCK_NAMESPACE = 42;

@@ -160,7 +160,7 @@ describeWithDb('Network catalog D23 — HTTP real con permisos efectivos en Post
     await dataSource.query(
       `INSERT INTO "${schemaName}".user_access_profiles
         (id, tenant_id, user_id, profile_id, valid_from, is_active)
-       VALUES ($1, $2, $3, $4, CURRENT_DATE, true)`,
+       VALUES ($1, $2, $3, $4, (now() AT TIME ZONE 'America/Bogota')::date, true)`,
       [randomUUID(), tenantId, userId, profileId],
     );
     for (const permission of permissions) {

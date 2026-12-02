@@ -49,7 +49,7 @@ function formatEnumFallback(value: string): string {
 
 export function getSystemBaseRoleLabel(value: string | null | undefined): string {
   if (!value) {
-    return 'Sin restricción';
+    return 'Sin tipo de usuario';
   }
 
   return SYSTEM_BASE_ROLE_LABELS[value as UserRole] ?? formatEnumFallback(value);

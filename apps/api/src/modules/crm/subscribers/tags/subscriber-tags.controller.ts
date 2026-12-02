@@ -37,6 +37,8 @@ import { SkipAudit } from '../../../audit/decorators/skip-audit.decorator';
 import { ZodBodyValidationPipe } from '../../pipes/zod-body-validation.pipe';
 import { GuardBlockedTitular } from '../guards/guard-blocked-titular.decorator';
 import { SubscriberTagsService } from './subscriber-tags.service';
+import { AudienceGuard } from '../../../auth/guards/audience.guard';
+import { TenantAudience } from '../../../auth/decorators/audience.decorator';
 
 /** Todos los roles de tenant; los de plataforma no son UserRole (ADR-061 §4). */
 const ANY_TENANT_ROLE: readonly UserRole[] = Object.values(UserRole);
@@ -78,8 +80,9 @@ const TAG_BODY_PROPERTIES = {
  */
 @ApiTags('subscribers')
 @ApiBearerAuth('access-token')
-@UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
+@UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard, PermissionsGuard)
 @Controller('crm/subscriber-tags')
+@TenantAudience()
 export class SubscriberTagCatalogController {
   constructor(private readonly tagsService: SubscriberTagsService) {}
 
@@ -182,8 +185,9 @@ export class SubscriberTagCatalogController {
 /** Asignación de etiquetas a un suscriptor; mismos roles y permiso que las notas. */
 @ApiTags('subscribers')
 @ApiBearerAuth('access-token')
-@UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
+@UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard, PermissionsGuard)
 @Controller('crm/subscribers/:subscriberId/tags')
+@TenantAudience()
 export class SubscriberTagAssignmentController {
   constructor(private readonly tagsService: SubscriberTagsService) {}
 

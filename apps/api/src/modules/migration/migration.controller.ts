@@ -80,6 +80,8 @@ import {
   envelope,
   listEnvelope,
 } from './migration-openapi.schemas';
+import { AudienceGuard } from '../auth/guards/audience.guard';
+import { TenantAudience } from '../auth/decorators/audience.decorator';
 
 /** El tenant sale del contexto verificado por el middleware (JWT), nunca del input. */
 function scope(): MigrationTenantScope {
@@ -93,13 +95,14 @@ function scope(): MigrationTenantScope {
  */
 @ApiTags('migration')
 @ApiBearerAuth('access-token')
-@UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
+@UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard, PermissionsGuard)
 @Roles(UserRole.ADMIN)
 @Permissions(AccessPermissionKey.MIGRATION_IMPORT_MANAGE)
 @SkipAudit()
 @ApiUnauthorizedResponse({ description: 'La sesión no es válida.' })
 @ApiForbiddenResponse({ description: 'Se requiere ADMIN con migration.import.manage.' })
 @Controller('migration/batches')
+@TenantAudience()
 export class MigrationBatchesController {
   constructor(
     private readonly batches: MigrationBatchesService,
@@ -295,13 +298,14 @@ export class MigrationBatchesController {
 /** Equivalencias por tenant y tipo para la importación (ADR-110 D4). */
 @ApiTags('migration')
 @ApiBearerAuth('access-token')
-@UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
+@UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard, PermissionsGuard)
 @Roles(UserRole.ADMIN)
 @Permissions(AccessPermissionKey.MIGRATION_IMPORT_MANAGE)
 @SkipAudit()
 @ApiUnauthorizedResponse({ description: 'La sesión no es válida.' })
 @ApiForbiddenResponse({ description: 'Se requiere ADMIN con migration.import.manage.' })
 @Controller('migration/mappings')
+@TenantAudience()
 export class MigrationMappingsController {
   constructor(private readonly mappings: MigrationMappingsService) {}
 
