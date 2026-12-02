@@ -84,30 +84,43 @@ const ids = {
   auditor: randomUUID(),
   admin: randomUUID(),
   sales: randomUUID(),
+  supportNoLookup: randomUUID(),
 };
 const permissionsByUser = new Map<string, AccessPermissionKey[]>([
+  // SUPPORT busca por identificador con `lookup`, como su plantilla (ADR-120 ola 1).
   [
     ids.support,
-    [AccessPermissionKey.CRM_SUBSCRIBERS_READ, AccessPermissionKey.CRM_EXPEDIENTES_READ],
+    [
+      AccessPermissionKey.CRM_SUBSCRIBERS_LIST,
+      AccessPermissionKey.CRM_SUBSCRIBERS_LOOKUP,
+      AccessPermissionKey.CRM_EXPEDIENTES_READ,
+    ],
   ],
   [
     ids.supportPrivacy,
     [
-      AccessPermissionKey.CRM_SUBSCRIBERS_READ,
+      AccessPermissionKey.CRM_SUBSCRIBERS_LIST,
+      AccessPermissionKey.CRM_SUBSCRIBERS_LOOKUP,
       AccessPermissionKey.CRM_EXPEDIENTES_READ,
       AccessPermissionKey.PRIVACY_READ,
     ],
   ],
-  // El perfil del técnico y del auditor incluye la lectura de suscriptores; el rol los deja fuera.
+  // El perfil del técnico y del auditor incluye la lectura de suscriptores; sin techo de roles (ADR-120
+  // ola 1) la clave decide, y ambos reciben el grupo.
   [
     ids.technician,
-    [AccessPermissionKey.CRM_SUBSCRIBERS_READ, AccessPermissionKey.CRM_EXPEDIENTES_READ],
+    [AccessPermissionKey.CRM_SUBSCRIBERS_LIST, AccessPermissionKey.CRM_EXPEDIENTES_READ],
   ],
   [
     ids.auditor,
-    [AccessPermissionKey.CRM_SUBSCRIBERS_READ, AccessPermissionKey.CRM_EXPEDIENTES_READ],
+    [AccessPermissionKey.CRM_SUBSCRIBERS_LIST, AccessPermissionKey.CRM_EXPEDIENTES_READ],
   ],
   [ids.admin, [AccessPermissionKey.USERS_READ]],
+  // Rol de empresa con el listado y sin `lookup` (ADR-120 SR-02).
+  [
+    ids.supportNoLookup,
+    [AccessPermissionKey.CRM_SUBSCRIBERS_LIST, AccessPermissionKey.CRM_EXPEDIENTES_READ],
+  ],
   [ids.sales, [AccessPermissionKey.CRM_EXPEDIENTES_READ]],
 ]);
 
@@ -119,7 +132,7 @@ function tenantActor(id: string, role: UserRole): JwtPayload {
 const slowProvider: PortalSearchProvider = {
   group: 'ticket',
   requiredRoles: [UserRole.SUPPORT],
-  requiredPermission: AccessPermissionKey.CRM_SUBSCRIBERS_READ,
+  requiredPermission: AccessPermissionKey.CRM_SUBSCRIBERS_LIST,
   identifierKinds: [],
   searchesText: true,
   async search({ budgetMs }: PortalSearchExecution) {
@@ -297,7 +310,12 @@ describeWithDb('Búsqueda global del portal — PostgreSQL real (ADR-119 B4)', (
       activeMarks: jest.fn(),
     };
     const providers = (): PortalSearchProvider[] => [
-      new SubscribersPortalSearchProvider(dataSource, config, privacyMarks as never),
+      new SubscribersPortalSearchProvider(
+        dataSource,
+        config,
+        privacyMarks as never,
+        new AuditService(dataSource, {} as never),
+      ),
       new ContractsPortalSearchProvider(dataSource, privacyMarks as never),
       new OpportunitiesPortalSearchProvider(dataSource, config, privacyMarks as never),
       new UsersPortalSearchProvider(dataSource, config),
@@ -351,13 +369,17 @@ describeWithDb('Búsqueda global del portal — PostgreSQL real (ADR-119 B4)', (
     expect((await auditRows()).length).toBe(before);
   });
 
-  it('TECHNICIAN y AUDITOR con lectura de suscriptores en el perfil no reciben ese grupo', async () => {
+  it('TECHNICIAN y AUDITOR con crm.subscribers.list en el perfil reciben el grupo: el permiso decide, no la categoría', async () => {
     const technician = await search(tenantActor(ids.technician, UserRole.TECHNICIAN), 'Titular');
-    expect(technician.groups).toEqual([]);
+    expect(technician.groups.map((entry) => entry.type)).toEqual(['subscriber']);
+    expect(group(technician, 'subscriber')).toMatchObject({ status: 'ok', total: 1 });
 
     const auditor = await search(tenantActor(ids.auditor, UserRole.AUDITOR), 'Titular');
-    expect(group(auditor, 'subscriber')).toBeUndefined();
-    expect(auditor.groups.map((entry) => entry.type)).toEqual(['contract', 'opportunity']);
+    expect(auditor.groups.map((entry) => entry.type)).toEqual([
+      'subscriber',
+      'contract',
+      'opportunity',
+    ]);
   });
 
   it('sin canSeeBlocked, bloqueados y anonimizados no aparecen ni cuentan', async () => {
@@ -467,15 +489,14 @@ describeWithDb('Búsqueda global del portal — PostgreSQL real (ADR-119 B4)', (
     const phone = await search(support, '300-000-0001');
     expect(phone.exactMatch).toEqual({ type: 'subscriber', id: visible.id, matchedBy: 'phone' });
     expect(group(phone, 'subscriber')).toMatchObject({ total: 1 });
-    // Con canSeeBlocked hay dos coincidencias: no hay salto directo (CA-22).
+    // ADR-120 SR-12: por identificador, el titular bloqueado responde como inexistente también
+    // con canSeeBlocked; solo coincide el visible y hay salto directo (antes, CA-22: dos y sin salto).
     const shared = await search(
       tenantActor(ids.supportPrivacy, UserRole.SUPPORT),
       '+57 300 000 0001',
     );
-    expect(shared.exactMatch).toBeNull();
-    expect(group(shared, 'subscriber')!.items.every((item) => item.matchedBy === 'phone')).toBe(
-      true,
-    );
+    expect(shared.exactMatch).toEqual({ type: 'subscriber', id: visible.id, matchedBy: 'phone' });
+    expect(group(shared, 'subscriber')!.items.map((item) => item.id)).toEqual([visible.id]);
 
     const opportunity = await search(tenantActor(ids.sales, UserRole.SALES), '40000004');
     expect(opportunity.exactMatch).toEqual({
@@ -526,6 +547,43 @@ describeWithDb('Búsqueda global del portal — PostgreSQL real (ADR-119 B4)', (
     });
     const byAddress = await search(tenantActor(ids.support, UserRole.SUPPORT), 'Calle sintética');
     expect(group(byAddress, 'contract')!.items[0]).toMatchObject({ matchedField: 'address' });
+  });
+
+  it('ADR-120 SR-02/SR-12: sin lookup no compara identificadores; con lookup responde id y nombre, auditado', async () => {
+    const lookupRows = async () =>
+      (await dataSource.query(
+        `SELECT new_value FROM "${schemaName}".audit_logs
+          WHERE entity_type = 'SubscriberLookup' ORDER BY created_at DESC`,
+      )) as Array<{ new_value: Record<string, unknown> }>;
+    const before = (await lookupRows()).length;
+
+    const blind = await search(tenantActor(ids.supportNoLookup, UserRole.SUPPORT), '10000001');
+    expect(group(blind, 'subscriber')).toMatchObject({ total: 0, items: [] });
+    // La oportunidad sigue con su regla hasta la ola 5 (SR-14); el suscriptor no salta.
+    expect(blind.exactMatch?.type).not.toBe('subscriber');
+    expect(await lookupRows()).toHaveLength(before);
+
+    const found = await search(tenantActor(ids.support, UserRole.SUPPORT), '10000001');
+    expect(group(found, 'subscriber')!.items).toEqual([
+      expect.objectContaining({
+        id: visible.id,
+        matchedBy: 'document',
+        municipality: null,
+        maskedDocument: null,
+      }),
+    ]);
+    const missing = await search(tenantActor(ids.support, UserRole.SUPPORT), '10000002');
+    expect(group(missing, 'subscriber')).toMatchObject({ total: 0 });
+    const [last, previous] = await lookupRows();
+    expect(previous!.new_value).toMatchObject({
+      surface: 'portal.search',
+      // Vocabulario único de `SubscriberLookup` (CRM y portal): el documento compara también el NIT.
+      identifierKinds: ['documentNumber', 'nit'],
+      resultCount: 1,
+      subscriberIds: [visible.id],
+    });
+    expect(last!.new_value).toMatchObject({ resultCount: 0, subscriberIds: [] });
+    expect(JSON.stringify([last, previous])).not.toContain('10000001');
   });
 
   it('la auditoría no guarda el término, su hash ni su longitud', async () => {

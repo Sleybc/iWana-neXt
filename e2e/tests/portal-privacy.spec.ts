@@ -1,5 +1,6 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
 import type { Subscriber360Response } from '@iwana/shared';
+import { CRM_SUBSCRIBER_KEYS } from './helpers/crm-subscriber-permissions';
 import { seedPortalSession } from './helpers/portal-session';
 
 const MOCK_TOKEN =
@@ -364,8 +365,7 @@ async function setupMocks(
           effectivePermissions: options.effectivePermissions ?? [
             'privacy.read',
             'privacy.manage',
-            'crm.subscribers.read',
-            'crm.subscribers.manage',
+            ...CRM_SUBSCRIBER_KEYS.ADMIN,
           ],
           recoveryPermissions: [],
           profileSources: [],

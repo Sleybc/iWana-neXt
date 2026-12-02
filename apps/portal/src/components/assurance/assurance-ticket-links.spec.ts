@@ -48,9 +48,30 @@ describe('QA2 CA-12 · isUuid', () => {
 describe('QA2 CA-12 · ficha del solicitante o del relacionado', () => {
   it('cada tipo de ficha exige el permiso de lectura de su módulo', () => {
     expect(TICKET_PARTY_PROFILE_PERMISSION).toEqual({
-      SUBSCRIBER: AccessPermissionKey.CRM_SUBSCRIBERS_READ,
-      EXPEDIENTE: AccessPermissionKey.CRM_EXPEDIENTES_READ,
+      SUBSCRIBER: [
+        AccessPermissionKey.CRM_SUBSCRIBERS_READ,
+        AccessPermissionKey.CRM_SUBSCRIBERS_READ_ASSIGNED,
+      ],
+      EXPEDIENTE: [AccessPermissionKey.CRM_EXPEDIENTES_READ],
     });
+  });
+
+  it('suscriptor con crm.subscribers.read_assigned: enlaza a su ficha (el técnico solo ve asignados)', () => {
+    expect(
+      getTicketPartyProfileHref(
+        { kind: 'SUBSCRIBER', id: SUBSCRIBER_ID },
+        only(AccessPermissionKey.CRM_SUBSCRIBERS_READ_ASSIGNED),
+      ),
+    ).toBe(`/dashboard/crm/subscribers/${SUBSCRIBER_ID}`);
+  });
+
+  it('suscriptor con solo crm.subscribers.list: nombra al solicitante pero no enlaza a una ficha que no abre', () => {
+    expect(
+      getTicketPartyProfileHref(
+        { kind: 'SUBSCRIBER', id: SUBSCRIBER_ID },
+        only(AccessPermissionKey.CRM_SUBSCRIBERS_LIST),
+      ),
+    ).toBeNull();
   });
 
   it('suscriptor con crm.subscribers.read: enlaza a su ficha', () => {

@@ -24,8 +24,12 @@ import { UserStatus } from '../../enums/user-status.enum';
  * estado y canal, `groups` en la petición, `exactMatch` dentro de su grupo y el orden de §6.1.
  * `ip_assignment` queda fuera de la fase 1 (AI-EM-ARCH, 2026-11-30):
  * sigue siendo un tipo de grupo, pero ningún proveedor lo produce.
+ *
+ * v3 (ADR-120 ola 1, RF-ACC-33 y SR-12): un suscriptor que coincide por identificador responde
+ * solo id y nombre visible. En esa fila `status`, `municipality` y `maskedDocument` llegan en
+ * null y `matchedBy` dice por qué identificador coincidió; `status` pasa a admitir null.
  */
-export const PORTAL_SEARCH_CONTRACT_VERSION = '2' as const;
+export const PORTAL_SEARCH_CONTRACT_VERSION = '3' as const;
 /** Ruta bajo el prefijo global `api/v1`. El término viaja solo en el cuerpo, nunca en la URL. */
 export const PORTAL_SEARCH_PATH = 'portal/search' as const;
 
@@ -83,9 +87,9 @@ export type PortalSearchGroupType = (typeof PORTAL_SEARCH_GROUP_TYPES)[number];
 /**
  * Roles de tenant que pueden buscar cada grupo (ADR-119 D5): única fuente para los proveedores del
  * API y para el portal. `ip_assignment` no figura: ningún proveedor lo produce en la fase 1.
+ * `subscriber` tampoco: su grupo lo decide el permiso `crm.subscribers.list` (ADR-120 D4, ola 1).
  */
 export const PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP = {
-  subscriber: [UserRole.ADMIN, UserRole.NOC, UserRole.SALES, UserRole.SUPPORT, UserRole.ACCOUNTANT],
   ticket: [
     UserRole.ADMIN,
     UserRole.NOC,
@@ -186,11 +190,17 @@ export const PortalSearchSubscriberItemSchema = z
     /** Nombre o razón social; null si el titular está anonimizado («Suscriptor anonimizado»). */
     title: shortTextSchema.nullable(),
     privacy: privacySchema,
-    status: z.nativeEnum(SubscriberStatus),
+    /** Estado; null en la fila que coincide por identificador (v3, RF-ACC-33). */
+    status: z.nativeEnum(SubscriberStatus).nullable(),
     personType: z.nativeEnum(PersonType),
-    /** Municipio del servicio principal; null si está bloqueado o anonimizado. */
+    /**
+     * Municipio del servicio principal; null si está bloqueado o anonimizado, o si la fila
+     * coincide por identificador (v3).
+     */
     municipality: shortTextSchema.nullable(),
+    /** Últimos 4 caracteres del documento; null si coincide por identificador (v3). */
     maskedDocument: maskedDocumentSchema.nullable(),
+    /** Identificador por el que coincidió; con él la fila trae solo id y nombre (v3). */
     matchedBy: matchedBySchema,
   })
   .strict();

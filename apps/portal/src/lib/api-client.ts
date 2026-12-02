@@ -163,6 +163,7 @@ import {
   type SubscriberTagChip,
   type UpdateSubscriberTag,
   type SubscriberListItem,
+  type SubscriberLookupItem,
   type SubscriberQueueCounts,
   type StockIssuePickableItem,
   type StockIssueLineSerialRef,
@@ -6169,6 +6170,8 @@ export interface ListSubscribersParams {
 export type ListSubscribersResponse = ListResponse<SubscriberListItem> & {
   /** @deprecated Preferir `meta.total`. Conservado por dual-emit / E-4. */
   total: number;
+  /** Solo con búsqueda libre, `crm.subscribers.lookup` y un término con forma de identificador. */
+  identifierMatches?: SubscriberLookupItem[];
 };
 
 // ?? Contratos / Servicios contratados ????????????????????????????????????????
@@ -7112,6 +7115,14 @@ export const subscriberTagsApi = {
     ),
 };
 
+/** Respuesta de `POST /crm/subscribers/search`; `total` y `meta` solo vienen con búsqueda libre. */
+export interface SubscribersSearchResponse {
+  data: Array<SubscriberListItem | SubscriberLookupItem>;
+  total?: number;
+  meta?: Partial<ListMeta>;
+  identifierMatches?: SubscriberLookupItem[];
+}
+
 export const subscribersApi = {
   create: (payload: CreateSubscriberPayload, tenantSlug?: string) =>
     request<SubscriberRecord>(
@@ -7160,6 +7171,7 @@ export const subscribersApi = {
       data: SubscriberListItem[];
       total?: number;
       meta?: Partial<ListMeta>;
+      identifierMatches?: SubscriberLookupItem[];
     }>(
       `${endpoint}${query ? `?${query}` : ''}`,
       {
@@ -7183,11 +7195,20 @@ export const subscribersApi = {
         total,
       },
       total,
+      ...(response.identifierMatches ? { identifierMatches: response.identifierMatches } : {}),
     };
   },
 
+  /**
+   * Con `search` responde filas del listado, que ya no se comparan por documento, teléfono ni
+   * correo; si el actor tiene `crm.subscribers.lookup` y el término tiene forma de identificador,
+   * esas coincidencias llegan aparte en `identifierMatches` (hasta 5). Con criterios exactos
+   * (documento, NIT, correo o teléfono) `data` trae solo `SubscriberLookupItem`: id y nombre visible.
+   * Errores propios: 429 `SUBSCRIBER_LOOKUP_RATE_LIMITED` (`retryAfterSeconds`) y 503
+   * `RATE_LIMIT_STORE_UNAVAILABLE` o `PRIVACY_AUDIT_UNAVAILABLE`.
+   */
   search: (params: SearchSubscribersInput, tenantSlug?: string) =>
-    request<{ data: SubscriberListItem[] }>(
+    request<SubscribersSearchResponse>(
       '/crm/subscribers/search',
       {
         method: 'POST',

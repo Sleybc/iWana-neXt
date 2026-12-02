@@ -162,10 +162,15 @@ export class ContractsController {
   @Post('crm/subscribers/:subscriberId/services/preview')
   @GuardBlockedTitular('params.subscriberId')
   @Roles(UserRole.ADMIN, UserRole.SUPPORT)
-  @Permissions(AccessPermissionKey.CRM_SUBSCRIBERS_MANAGE)
+  @Permissions(AccessPermissionKey.CRM_SUBSCRIBERS_STATUS_MANAGE)
   @SkipAudit()
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Previsualizar el efecto de un cambio de ciclo de vida' })
+  @ApiResponse({
+    status: 403,
+    description:
+      'Sin crm.subscribers.status.manage (antes crm.subscribers.manage). Hasta la ola 5 conserva además el techo de roles ADMIN y SUPPORT.',
+  })
   @ApiBody({ schema: lifecyclePreviewBodySchema() })
   @ApiResponse({
     status: 200,
@@ -234,10 +239,15 @@ export class ContractsController {
   @Post('crm/subscribers/:subscriberId/services/suspend')
   @GuardBlockedTitular('params.subscriberId')
   @Roles(UserRole.ADMIN, UserRole.SUPPORT)
-  @Permissions(AccessPermissionKey.CRM_SUBSCRIBERS_MANAGE)
+  @Permissions(AccessPermissionKey.CRM_SUBSCRIBERS_STATUS_MANAGE)
   @SkipAudit()
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Suspender servicios de un suscriptor' })
+  @ApiResponse({
+    status: 403,
+    description:
+      'Sin crm.subscribers.status.manage (antes crm.subscribers.manage). Hasta la ola 5 conserva además el techo de roles ADMIN y SUPPORT.',
+  })
   @ApiBody({ schema: lifecycleBodySchema(LIFECYCLE_REASON_CODES_BY_ACTION.suspend, 'optional') })
   @ApiResponse({
     status: 409,
@@ -262,10 +272,15 @@ export class ContractsController {
   @Post('crm/subscribers/:subscriberId/services/reactivate')
   @GuardBlockedTitular('params.subscriberId')
   @Roles(UserRole.ADMIN, UserRole.SUPPORT)
-  @Permissions(AccessPermissionKey.CRM_SUBSCRIBERS_MANAGE)
+  @Permissions(AccessPermissionKey.CRM_SUBSCRIBERS_STATUS_MANAGE)
   @SkipAudit()
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Reactivar servicios de un suscriptor' })
+  @ApiResponse({
+    status: 403,
+    description:
+      'Sin crm.subscribers.status.manage (antes crm.subscribers.manage). Hasta la ola 5 conserva además el techo de roles ADMIN y SUPPORT.',
+  })
   @ApiBody({ schema: lifecycleBodySchema(LIFECYCLE_REASON_CODES_BY_ACTION.reactivate, 'optional') })
   @ApiResponse({ status: 409, description: 'El servicio cambió o el suscriptor está cancelado' })
   async reactivateSubscriberServices(
@@ -288,10 +303,15 @@ export class ContractsController {
   @Post('crm/subscribers/:subscriberId/services/terminate')
   @GuardBlockedTitular('params.subscriberId')
   @Roles(UserRole.ADMIN, UserRole.SUPPORT)
-  @Permissions(AccessPermissionKey.CRM_SUBSCRIBERS_MANAGE)
+  @Permissions(AccessPermissionKey.CRM_SUBSCRIBERS_STATUS_MANAGE)
   @SkipAudit()
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Terminar servicios seleccionados de un suscriptor' })
+  @ApiResponse({
+    status: 403,
+    description:
+      'Sin crm.subscribers.status.manage (antes crm.subscribers.manage). Hasta la ola 5 conserva además el techo de roles ADMIN y SUPPORT.',
+  })
   @ApiBody({ schema: lifecycleBodySchema(LIFECYCLE_REASON_CODES_BY_ACTION.terminate, 'required') })
   @ApiResponse({ status: 409, description: 'El estado de uno o más servicios cambió' })
   async terminateSubscriberServices(
@@ -749,10 +769,15 @@ export class ContractsController {
   @Post('crm/contracts/:id/suspend')
   @GuardBlockedTitular('params.id')
   @Roles(UserRole.ADMIN, UserRole.SUPPORT)
-  @Permissions(AccessPermissionKey.CRM_SUBSCRIBERS_MANAGE)
+  @Permissions(AccessPermissionKey.CRM_SUBSCRIBERS_STATUS_MANAGE)
   @SkipAudit()
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Suspender contrato (ACTIVE → SUSPENDED)' })
+  @ApiResponse({
+    status: 403,
+    description:
+      'Sin crm.subscribers.status.manage (antes crm.subscribers.manage). Hasta la ola 5 conserva además el techo de roles ADMIN y SUPPORT.',
+  })
   @ApiBody({ schema: lifecycleBodySchema(LIFECYCLE_REASON_CODES_BY_ACTION.suspend, 'none') })
   async suspend(
     @Param('id', ParseUUIDPipe) id: string,
@@ -769,10 +794,15 @@ export class ContractsController {
   @Post('crm/contracts/:id/reactivate')
   @GuardBlockedTitular('params.id')
   @Roles(UserRole.ADMIN, UserRole.SUPPORT)
-  @Permissions(AccessPermissionKey.CRM_SUBSCRIBERS_MANAGE)
+  @Permissions(AccessPermissionKey.CRM_SUBSCRIBERS_STATUS_MANAGE)
   @SkipAudit()
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Reactivar contrato (SUSPENDED → ACTIVE)' })
+  @ApiResponse({
+    status: 403,
+    description:
+      'Sin crm.subscribers.status.manage (antes crm.subscribers.manage). Hasta la ola 5 conserva además el techo de roles ADMIN y SUPPORT.',
+  })
   @ApiBody({ schema: lifecycleBodySchema(LIFECYCLE_REASON_CODES_BY_ACTION.reactivate, 'none') })
   async reactivate(
     @Param('id', ParseUUIDPipe) id: string,
@@ -789,10 +819,15 @@ export class ContractsController {
   @Post('crm/contracts/:id/terminate')
   @GuardBlockedTitular('params.id')
   @Roles(UserRole.ADMIN, UserRole.SUPPORT)
-  @Permissions(AccessPermissionKey.CRM_SUBSCRIBERS_MANAGE)
+  @Permissions(AccessPermissionKey.CRM_SUBSCRIBERS_STATUS_MANAGE)
   @SkipAudit()
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Terminar contrato (ACTIVE | SUSPENDED → TERMINATED)' })
+  @ApiResponse({
+    status: 403,
+    description:
+      'Sin crm.subscribers.status.manage (antes crm.subscribers.manage). Hasta la ola 5 conserva además el techo de roles ADMIN y SUPPORT.',
+  })
   @ApiBody({ schema: lifecycleBodySchema(LIFECYCLE_REASON_CODES_BY_ACTION.terminate, 'none') })
   async terminate(
     @Param('id', ParseUUIDPipe) id: string,

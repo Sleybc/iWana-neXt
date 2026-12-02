@@ -24,6 +24,7 @@ import {
 import { EffectivePermissionsService } from '../../access-control/services/effective-permissions.service';
 import type { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
 import { SubscribersController } from './subscribers.controller';
+import { subscriberProjectionAccess } from './subscriber-projection';
 import { ephemeralSchemaName } from '../../../../../../packages/database/test/ephemeral-schema';
 
 const dbAvailable = process.env['IWANA_DB_INTEGRATION_AVAILABLE'] === 'true';
@@ -62,6 +63,15 @@ const subscriber = {
 describeWithDb('Permiso crm.subscribers.document.read: catálogo migrado y API', () => {
   let dataSource: DataSource;
   let controller: SubscribersController;
+  let permissionsService: EffectivePermissionsService;
+  /**
+   * Lo que el request entrega al handler (ADR-120 H-4): los permisos migrados, y el suscriptor
+   * como asignado, que es lo que el interceptor confirmaría para el técnico (SR-03).
+   */
+  const accessOf = async (user: JwtPayload) =>
+    subscriberProjectionAccess(await permissionsService.getEffectivePermissionsForUser(user.sub), {
+      assigned: true,
+    });
   const audit = { log: jest.fn().mockResolvedValue(undefined), logWithin: jest.fn() };
   const subscribersService = {
     findById: jest.fn(async () => ({ ...subscriber })),
@@ -138,10 +148,10 @@ describeWithDb('Permiso crm.subscribers.document.read: catálogo migrado y API',
       get: jest.fn().mockResolvedValue(null),
       set: jest.fn().mockResolvedValue('OK'),
     };
+    permissionsService = new EffectivePermissionsService(dataSource, redis as never);
     controller = new SubscribersController(
       subscribersService as never,
       audit as never,
-      new EffectivePermissionsService(dataSource, redis as never),
       {} as never,
       { activeMarks: jest.fn().mockResolvedValue({}) } as never,
       dataSource,
@@ -189,7 +199,9 @@ describeWithDb('Permiso crm.subscribers.document.read: catálogo migrado y API',
   ])('%s con su plantilla estándar ve el documento completo', async (role, template) => {
     const user = await insertUser(role, template);
 
-    const { data } = await withTenant(() => controller.findById(subscriber.id, user));
+    const { data } = await withTenant(async () =>
+      controller.findById(subscriber.id, user, await accessOf(user)),
+    );
 
     expect(data.documentNumber).toBe('1020304050');
     expect(data.documentNumberRestricted).toBe(false);
@@ -204,7 +216,9 @@ describeWithDb('Permiso crm.subscribers.document.read: catálogo migrado y API',
   it('ADMIN lo recibe por la línea base aunque no tenga plantilla asignada', async () => {
     const user = await insertUser(UserRole.ADMIN, null);
 
-    const { data } = await withTenant(() => controller.findById(subscriber.id, user));
+    const { data } = await withTenant(async () =>
+      controller.findById(subscriber.id, user, await accessOf(user)),
+    );
 
     expect(data.documentNumber).toBe('1020304050');
   });
@@ -212,7 +226,9 @@ describeWithDb('Permiso crm.subscribers.document.read: catálogo migrado y API',
   it('TECHNICIAN con su plantilla estándar lo recibe enmascarado y auditado como MASKED', async () => {
     const user = await insertUser(UserRole.TECHNICIAN, 'Acceso estándar Técnico');
 
-    const { data } = await withTenant(() => controller.findById(subscriber.id, user));
+    const { data } = await withTenant(async () =>
+      controller.findById(subscriber.id, user, await accessOf(user)),
+    );
 
     expect(data.documentNumber).toBe('••••••4050');
     expect(data.documentNumberRestricted).toBe(true);
@@ -233,12 +249,19 @@ describeWithDb('Permiso crm.subscribers.document.read: catálogo migrado y API',
     );
     const user = await insertUser(UserRole.SALES, 'Acceso estándar Comercial');
 
-    const { data } = await withTenant(() => controller.findById(subscriber.id, user));
+    const { data } = await withTenant(async () =>
+      controller.findById(subscriber.id, user, await accessOf(user)),
+    );
     expect(data).toMatchObject({ documentNumber: '••••••4050', documentNumberRestricted: true });
 
     await expect(
-      withTenant(() =>
-        controller.update(subscriber.id, { documentNumber: '5040302010' } as never, user),
+      withTenant(async () =>
+        controller.update(
+          subscriber.id,
+          { documentNumber: '5040302010' } as never,
+          user,
+          await accessOf(user),
+        ),
       ),
     ).rejects.toMatchObject({ response: { code: 'SUBSCRIBER_DOCUMENT_WRITE_FORBIDDEN' } });
     expect(subscribersService.update).not.toHaveBeenCalled();

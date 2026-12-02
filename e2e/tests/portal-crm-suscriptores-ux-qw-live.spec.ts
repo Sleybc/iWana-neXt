@@ -1,5 +1,6 @@
 import { createHmac, randomUUID } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
+import { CRM_SUBSCRIBER_KEYS } from './helpers/crm-subscriber-permissions';
 
 test.use({ trace: 'off', screenshot: 'off', video: 'off', baseURL: 'http://localhost:3002' });
 
@@ -327,12 +328,7 @@ test('V1 controlado: búsqueda exacta, tabs, facturación y móvil', async ({ pa
       };
     else if (path.includes('/effective-permissions'))
       data = {
-        effectivePermissions: [
-          'crm.subscribers.read',
-          'crm.subscribers.manage',
-          'privacy.read',
-          'privacy.manage',
-        ],
+        effectivePermissions: [...CRM_SUBSCRIBER_KEYS.ADMIN, 'privacy.read', 'privacy.manage'],
         isAdmin: true,
       };
     else if (path.includes('/tenants/'))

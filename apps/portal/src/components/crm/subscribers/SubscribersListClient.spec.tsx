@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {
+  AccessPermissionKey,
   CustomerSegment,
   DocumentType,
   PersonType,
@@ -9,7 +10,7 @@ import {
   type ListMeta,
   type SubscriberListItem,
 } from '@iwana/shared';
-import { subscribersApi, tenantSelfApi } from '@/lib/api-client';
+import { ApiError, subscribersApi, tenantSelfApi } from '@/lib/api-client';
 import { PORTAL_DEFAULT_PAGE_SIZE } from '@/lib/portal-page-size';
 import { SubscribersListClient } from './SubscribersListClient';
 
@@ -24,8 +25,10 @@ jest.mock('@/components/auth/AuthProvider', () => ({
   useAuth: () => ({ user: { role: mockAuthRole, tenantId: 'tenant-synthetic' } }),
 }));
 
+let mockDeniedPermission: string | null = null;
 jest.mock('@/components/access-control/permissions-context', () => ({
-  usePermissions: () => ({ hasPermission: () => true }),
+  // ctx-inestable-intencional: el permiso negado cambia por prueba.
+  usePermissions: () => ({ hasPermission: (key: string) => key !== mockDeniedPermission }),
 }));
 
 jest.mock('next/link', () => ({
@@ -160,6 +163,7 @@ describe('SubscribersListClient ADR-065', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockAuthRole = 'ADMIN';
+    mockDeniedPermission = null;
     tenantSelfMock.mockResolvedValue({ countryCode: 'CO' });
     mockMatchMediaSmUp(true);
     Element.prototype.scrollIntoView = jest.fn();
@@ -204,6 +208,78 @@ describe('SubscribersListClient ADR-065', () => {
       window.dispatchEvent(new Event('resize'));
     });
     expect(listMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('sin crm.subscribers.contact.list no consulta el perfil de la empresa: el prefijo solo sirve a los teléfonos (ADR-120)', async () => {
+    mockDeniedPermission = AccessPermissionKey.CRM_SUBSCRIBERS_CONTACT_LIST;
+    mockAuthRole = 'SUPPORT';
+    mockMatchMediaSmUp(false);
+    listMock.mockResolvedValue({
+      data: [subscriberFixture('sub-no-phones', { firstName: 'Ana', lastName: 'Sin teléfonos' })],
+      total: 1,
+      meta: pageMeta({ page: 1, total: 1, totalPages: 1 }),
+    });
+
+    render(<SubscribersListClient />);
+
+    await screen.findByRole('article');
+    expect(tenantSelfMock).not.toHaveBeenCalled();
+  });
+
+  it('B5-H2: un rol sin acceso a GET /tenants/me (SALES) con crm.subscribers.contact.list no consulta el perfil: evita un 403 en cada carga', async () => {
+    mockAuthRole = 'SALES';
+    mockMatchMediaSmUp(false);
+    listMock.mockResolvedValue({
+      data: [subscriberFixture('sub-phones', { firstName: 'Ana', lastName: 'Con teléfonos' })],
+      total: 1,
+      meta: pageMeta({ page: 1, total: 1, totalPages: 1 }),
+    });
+
+    render(<SubscribersListClient />);
+
+    await screen.findByRole('article');
+    expect(tenantSelfMock).not.toHaveBeenCalled();
+  });
+
+  it.each(['ADMIN', 'NOC', 'ACCOUNTANT', 'SUPPORT'])(
+    'B5-H2: el rol %s con crm.subscribers.contact.list consulta el perfil de la empresa',
+    async (role) => {
+      mockAuthRole = role;
+      mockMatchMediaSmUp(false);
+      listMock.mockResolvedValue({
+        data: [subscriberFixture('sub-phones', { firstName: 'Ana', lastName: 'Con teléfonos' })],
+        total: 1,
+        meta: pageMeta({ page: 1, total: 1, totalPages: 1 }),
+      });
+
+      render(<SubscribersListClient />);
+
+      await screen.findByRole('article');
+      await waitFor(() => expect(tenantSelfMock).toHaveBeenCalled());
+    },
+  );
+
+  it('B5-H2: un 403 del perfil de la empresa se trata como prefijo nulo, sin aviso en pantalla', async () => {
+    tenantSelfMock.mockRejectedValue(new ApiError(403, 'FORBIDDEN', 'Acceso denegado'));
+    mockMatchMediaSmUp(false);
+    listMock.mockResolvedValue({
+      data: [
+        subscriberFixture(
+          'sub-403',
+          { firstName: 'Ana', lastName: 'Sin prefijo' },
+          { phone: '3001234567' },
+        ),
+      ],
+      total: 1,
+      meta: pageMeta({ page: 1, total: 1, totalPages: 1 }),
+    });
+
+    render(<SubscribersListClient />);
+
+    const cards = await screen.findByRole('list', { name: 'Suscriptores' });
+    await waitFor(() => expect(tenantSelfMock).toHaveBeenCalled());
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(within(cards).queryByRole('link', { name: 'Llamar a Ana Sin prefijo' })).toBeNull();
   });
 
   it('oculta acciones de teléfono cuando no se pudo confirmar el país del tenant', async () => {
@@ -1066,6 +1142,79 @@ describe('Búsqueda unificada de suscriptores', () => {
       }),
     );
     expect(screen.queryByText('Resultado anterior')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [
+      new ApiError(429, 'SUBSCRIBER_LOOKUP_RATE_LIMITED', 'Límite', { retryAfterSeconds: 601 }),
+      'Hiciste muchas búsquedas por documento, teléfono o correo en la última hora. Podrás volver a buscar en 11 minutos.',
+    ],
+    [
+      new ApiError(429, 'SUBSCRIBER_LOOKUP_RATE_LIMITED', 'Límite', { retryAfterSeconds: 30 }),
+      'Hiciste muchas búsquedas por documento, teléfono o correo en la última hora. Podrás volver a buscar en 1 minuto.',
+    ],
+    [
+      new ApiError(503, 'RATE_LIMIT_STORE_UNAVAILABLE', 'No disponible'),
+      'La búsqueda no está disponible en este momento. Intenta de nuevo en unos minutos.',
+    ],
+    [
+      new ApiError(503, 'PRIVACY_AUDIT_UNAVAILABLE', 'No disponible'),
+      'La búsqueda no está disponible en este momento. Intenta de nuevo en unos minutos.',
+    ],
+  ])(
+    'los errores de la búsqueda por identificador se muestran en español claro, sin códigos (%#)',
+    async (failure, message) => {
+      const user = userEvent.setup();
+      render(<SubscribersListClient />);
+      await screen.findByText('Aún no hay suscriptores');
+      listMock.mockRejectedValueOnce(failure);
+
+      await user.type(screen.getByRole('searchbox'), 'DOC-SYNTHETIC');
+
+      expect(await screen.findByText(message)).toBeInTheDocument();
+      expect(screen.queryByText(/SUBSCRIBER_LOOKUP|RATE_LIMIT|PRIVACY_AUDIT/)).toBeNull();
+    },
+  );
+
+  it('RF-ACC-33: con identifierMatches muestra sus nombres como enlaces a la ficha y no el estado vacío genérico', async () => {
+    const user = userEvent.setup();
+    render(<SubscribersListClient />);
+    await screen.findByText('Aún no hay suscriptores');
+    listMock.mockResolvedValue({
+      data: [],
+      total: 0,
+      meta: pageMeta({ page: 1, total: 0, totalPages: 0 }),
+      identifierMatches: [
+        { id: 'sub-match-1', displayName: 'Titular Sintético' },
+        { id: 'sub-match-2', displayName: null },
+      ],
+    });
+
+    await user.type(screen.getByRole('searchbox'), 'DOC-SYNTHETIC');
+
+    const block = await screen.findByRole('region', {
+      name: 'Coincidencias por documento, teléfono o correo',
+    });
+    const links = within(within(block).getByRole('list')).getAllByRole('link');
+    expect(links.map((link) => [link.textContent, link.getAttribute('href')])).toEqual([
+      ['Titular Sintético', '/dashboard/crm/subscribers/sub-match-1'],
+      ['Suscriptor sin nombre', '/dashboard/crm/subscribers/sub-match-2'],
+    ]);
+    expect(screen.queryByText('No se encontraron resultados')).not.toBeInTheDocument();
+    expect(screen.queryByText('Aún no hay suscriptores')).not.toBeInTheDocument();
+  });
+
+  it('RF-ACC-33: sin identifierMatches (sin crm.subscribers.lookup) no hay bloque y el vacío se explica', async () => {
+    const user = userEvent.setup();
+    render(<SubscribersListClient />);
+    await screen.findByText('Aún no hay suscriptores');
+
+    await user.type(screen.getByRole('searchbox'), 'DOC-SYNTHETIC');
+
+    expect(await screen.findByText('No se encontraron resultados')).toBeInTheDocument();
+    expect(
+      screen.queryByRole('region', { name: 'Coincidencias por documento, teléfono o correo' }),
+    ).not.toBeInTheDocument();
   });
 
   it('permite reintentar una búsqueda fallida y conserva la redacción de resultados restringidos', async () => {

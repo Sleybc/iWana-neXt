@@ -158,6 +158,8 @@ export class BillingDocumentsService {
       to?: string;
     },
     actorId: string,
+    /** Permisos efectivos del request (ADR-120 D4, H-4); sin request, se leen como hasta hoy. */
+    permissions?: readonly string[],
   ): Promise<{
     data: BillingDocumentResponse[];
     meta: {
@@ -235,7 +237,13 @@ export class BillingDocumentsService {
     });
     return {
       ...result,
-      data: await this.hydrate(result.data, 'list', actorId, undefined, localDate),
+      data: await this.hydrate(
+        result.data,
+        'list',
+        { id: actorId, permissions },
+        undefined,
+        localDate,
+      ),
     };
   }
 
@@ -296,6 +304,7 @@ export class BillingDocumentsService {
       to?: string;
     },
     actorId: string,
+    permissions?: readonly string[],
   ): Promise<{
     data: BillingSubscriberDocumentsSummary[];
     meta: ReturnType<typeof buildPageMeta>;
@@ -333,7 +342,13 @@ export class BillingDocumentsService {
       )) as DocumentRow[];
       return { rows: documents, total: counts[0]?.total ?? 0 };
     });
-    const hydrated = await this.hydrate(rows, 'list', actorId, undefined, localDate);
+    const hydrated = await this.hydrate(
+      rows,
+      'list',
+      { id: actorId, permissions },
+      undefined,
+      localDate,
+    );
     const cents = (value: string | null | undefined) => Math.round(Number(value ?? 0) * 100);
     const money = (value: number) => (value / 100).toFixed(2);
     const groups = new Map<
@@ -382,7 +397,11 @@ export class BillingDocumentsService {
     return { data, meta: buildPageMeta({ total, page: input.page, limit: input.limit }) };
   }
 
-  async findOne(documentId: string, actorId: string): Promise<BillingDocumentResponse> {
+  async findOne(
+    documentId: string,
+    actorId: string,
+    permissions?: readonly string[],
+  ): Promise<BillingDocumentResponse> {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
     const rows = (await runInTenantSchema(this.dataSource, schemaName, (qr) =>
       qr.query(`${SELECT_DOCUMENTS} WHERE d.tenant_id=$1 AND d.id=$2`, [tenantId, documentId]),
@@ -392,7 +411,7 @@ export class BillingDocumentsService {
         code: 'BILLING_DOCUMENT_NOT_FOUND',
         message: 'No se encontró la factura.',
       });
-    const [result] = await this.hydrate(rows, 'detail', actorId);
+    const [result] = await this.hydrate(rows, 'detail', { id: actorId, permissions });
     if (!result) throw new NotFoundException();
     return result;
   }
@@ -414,8 +433,8 @@ export class BillingDocumentsService {
     ]);
     return { contract, cycle, issuer, issueDate: this.localDate(new Date(), settings.timezone) };
   }
-  async pdfDocument(documentId: string, actorId: string) {
-    const document = await this.findOne(documentId, actorId);
+  async pdfDocument(documentId: string, actorId: string, permissions?: readonly string[]) {
+    const document = await this.findOne(documentId, actorId, permissions);
     const { tenantId, schemaName } = TenantContext.getOrThrow();
     const rows = (await runInTenantSchema(this.dataSource, schemaName, (qr) =>
       qr.query(
@@ -829,7 +848,11 @@ export class BillingDocumentsService {
   private async hydrate(
     rows: DocumentRow[],
     purpose: 'list' | 'detail',
-    actorId: string,
+    /**
+     * Lector y los permisos efectivos del request (ADR-120 D4, H-4). Sin request (la cola de
+     * correos) no los hay y se leen del usuario, como hasta hoy.
+     */
+    actor: { id: string; permissions?: readonly string[] | undefined },
     suppliedLines?: DocumentLineRow[],
     localDateOverride?: string,
   ): Promise<BillingDocumentResponse[]> {
@@ -861,10 +884,11 @@ export class BillingDocumentsService {
     });
     let mayReadBlocked = false;
     if (blockedRows.length) {
-      const granted = new Set(await this.permissions.getEffectivePermissionsForUser(actorId));
+      const granted =
+        actor.permissions ?? (await this.permissions.getEffectivePermissionsForUser(actor.id));
       mayReadBlocked =
-        granted.has(AccessPermissionKey.CRM_BLOCKED_DATA_READ) ||
-        granted.has(AccessPermissionKey.PRIVACY_READ);
+        granted.includes(AccessPermissionKey.CRM_BLOCKED_DATA_READ) ||
+        granted.includes(AccessPermissionKey.PRIVACY_READ);
       if (mayReadBlocked) {
         // RS-21: una sola auditoría LIST_ACCESS por listado con el conteo de bloqueados,
         // como logListAccess de subscribers.controller.ts; el detalle usa RECORD_ACCESS.
@@ -875,7 +899,7 @@ export class BillingDocumentsService {
                 action: purpose === 'list' ? AuditAction.LIST_ACCESS : AuditAction.RECORD_ACCESS,
                 entityType: 'BillingDocument',
                 entityId: purpose === 'list' ? 'N/A' : blockedRows[0]!.id,
-                userId: actorId,
+                userId: actor.id,
                 newValue:
                   purpose === 'list'
                     ? {

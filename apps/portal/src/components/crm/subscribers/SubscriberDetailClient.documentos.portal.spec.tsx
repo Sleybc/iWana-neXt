@@ -213,7 +213,8 @@ describe('Ficha del suscriptor — pestaña Documentos', () => {
     const tablist = await renderFicha();
     await user.click(screen.getByRole('button', { name: 'Registrar' }));
     const items = await screen.findAllByRole('menuitem');
-    expect(items.map((item) => item.textContent)).toEqual(['Documento']);
+    // Servicio comparte el permiso de contratos (`crm.expedientes.manage`, ADR-120 ola 1).
+    expect(items.map((item) => item.textContent)).toEqual(['Documento', 'Servicio']);
     await user.click(items[0]!);
     expect(within(tablist).getByRole('tab', { name: 'Documentos' })).toHaveAttribute(
       'aria-selected',

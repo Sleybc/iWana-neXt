@@ -7,7 +7,7 @@ import {
 } from '@nestjs/common';
 import { AccessPermissionKey } from '@iwana/shared';
 import { Observable, map } from 'rxjs';
-import { EffectivePermissionsService } from '../access-control/services/effective-permissions.service';
+import type { RequestWithEffectivePermissions } from '../access-control/guards/permissions.guard';
 import { JwtPayload } from '../auth/interfaces/jwt-payload.interface';
 import { maskDocumentNumber } from './subscribers/subscriber-projection';
 
@@ -20,6 +20,10 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
  * controlador. Sin el permiso, la respuesta los entrega enmascarados en `data` (objeto o
  * lista) y escribirlos responde 403, igual que `documentNumber` del suscriptor: así un valor
  * enmascarado nunca se guarda. Plataforma conserva la escritura, como en el alta del suscriptor.
+ *
+ * Decide con los permisos que el `PermissionsGuard` dejó en el request (ADR-120 D4, H-4); sin
+ * ellos (token de plataforma, ruta sin `@Permissions`) enmascara, como
+ * `BillingBuyerDocumentAccessInterceptor`. Ninguna ruta de estos controladores es de sede.
  */
 @Injectable()
 export abstract class DocumentFieldsAccessInterceptor implements NestInterceptor {
@@ -27,20 +31,19 @@ export abstract class DocumentFieldsAccessInterceptor implements NestInterceptor
   /** Campos que nunca salen, tenga o no el permiso (cifrado y huella del documento). */
   protected readonly omittedFields: readonly string[] = [];
 
-  constructor(private readonly effectivePermissionsService: EffectivePermissionsService) {}
-
   /** Registro del body donde llegan los campos que se escriben. */
   protected writtenFields(body: Record<string, unknown>): Record<string, unknown> {
     return body;
   }
 
-  async intercept(context: ExecutionContext, next: CallHandler): Promise<Observable<unknown>> {
-    const request = context.switchToHttp().getRequest<{ user?: JwtPayload; body?: unknown }>();
+  intercept(context: ExecutionContext, next: CallHandler): Observable<unknown> {
+    const request = context
+      .switchToHttp()
+      .getRequest<RequestWithEffectivePermissions & { user?: JwtPayload; body?: unknown }>();
     const user = request.user;
-    const permissions = user?.sub
-      ? await this.effectivePermissionsService.getEffectivePermissionsForUser(user.sub)
-      : [];
-    const canReadDocument = permissions.includes(AccessPermissionKey.CRM_SUBSCRIBERS_DOCUMENT_READ);
+    const canReadDocument = (request.effectivePermissions ?? []).includes(
+      AccessPermissionKey.CRM_SUBSCRIBERS_DOCUMENT_READ,
+    );
 
     if (!canReadDocument && user?.type !== 'platform' && isRecord(request.body)) {
       const written = this.writtenFields(request.body);

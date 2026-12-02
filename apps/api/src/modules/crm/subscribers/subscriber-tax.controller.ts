@@ -15,8 +15,7 @@ import {
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../../auth/guards/roles.guard';
-import { Roles } from '../../auth/decorators/roles.decorator';
-import { AccessPermissionKey, PlatformRole, UserRole } from '@iwana/shared';
+import { AccessPermissionKey, PlatformRole } from '@iwana/shared';
 import { Permissions } from '../../access-control/decorators/permissions.decorator';
 import { PermissionsGuard } from '../../access-control/guards/permissions.guard';
 import { GuardBlockedTitular } from './guards/guard-blocked-titular.decorator';
@@ -33,12 +32,8 @@ import { TenantAudience } from '../../auth/decorators/audience.decorator';
  * Rutas declaradas con prefijo /subscribers/:subscriberId/tax-profile
  * para colgar del bounded context del cliente.
  *
- * Roles autorizados:
- * - ACCOUNTANT: operación completa de facturación (lectura, configuración).
- * - ADMIN: acceso administrativo completo.
- * - SYSTEM_ADMIN: acceso de plataforma.
- *
- * No se expone a roles sin privilegios sobre facturación.
+ * Sin techo de roles (ADR-120 ola 1): lo decide `crm.subscribers.tax.read` o `.tax.manage`,
+ * que traen las plantillas de ADMIN y ACCOUNTANT. SYSTEM_ADMIN entra por la audiencia.
  *
  * Ref: spec-2026-04-22 §9, BT-TAXMVP-06
  */
@@ -56,12 +51,16 @@ export class SubscriberTaxController {
    * Usado por Suscriptor 360 y por el flujo de configuración de facturación.
    */
   @Get()
-  @Permissions(AccessPermissionKey.CRM_SUBSCRIBERS_READ)
-  @Roles(UserRole.ADMIN, UserRole.ACCOUNTANT, PlatformRole.SYSTEM_ADMIN)
-  @ApiOperation({ summary: 'Obtener perfil tributario del suscriptor (Suscriptor 360)' })
+  @Permissions(AccessPermissionKey.CRM_SUBSCRIBERS_TAX_READ)
+  // Fuera de alcance de ADR-120 ola 1: esta lectura escribe (`getOrCreateProfile`); se documenta.
+  @ApiOperation({
+    summary: 'Obtener perfil tributario del suscriptor (Suscriptor 360)',
+    description:
+      'Exige crm.subscribers.tax.read. Si el perfil no existe lo crea y sugiere el IVA por estrato: la lectura escribe. Los campos tributarios de la ficha y del listado siguen con crm.subscribers.read y crm.subscribers.list.',
+  })
   @ApiResponse({ status: 200, description: 'Perfil tributario del suscriptor.' })
   @ApiResponse({ status: 401, description: 'Token inválido o expirado.' })
-  @ApiResponse({ status: 403, description: 'Sin permisos.' })
+  @ApiResponse({ status: 403, description: 'Sin crm.subscribers.tax.read.' })
   @ApiResponse({ status: 404, description: 'Suscriptor no encontrado.' })
   async getProfile(
     @Param('subscriberId', ParseUUIDPipe) subscriberId: string,
@@ -75,9 +74,8 @@ export class SubscriberTaxController {
    * El área de facturación usa este endpoint para confirmar o ajustar el checklist.
    */
   @Put('assignments')
-  @Permissions(AccessPermissionKey.CRM_SUBSCRIBERS_MANAGE)
+  @Permissions(AccessPermissionKey.CRM_SUBSCRIBERS_TAX_MANAGE)
   @GuardBlockedTitular('params.subscriberId')
-  @Roles(UserRole.ADMIN, UserRole.ACCOUNTANT, PlatformRole.SYSTEM_ADMIN)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Guardar asignaciones tributarias del suscriptor (bulk upsert)' })
   @ApiResponse({ status: 200, description: 'Asignaciones guardadas.' })
@@ -103,9 +101,8 @@ export class SubscriberTaxController {
    * Permite confirmar o ajustar manualmente un tributo específico.
    */
   @Patch('assignments/:assignmentId')
-  @Permissions(AccessPermissionKey.CRM_SUBSCRIBERS_MANAGE)
+  @Permissions(AccessPermissionKey.CRM_SUBSCRIBERS_TAX_MANAGE)
   @GuardBlockedTitular('params.subscriberId')
-  @Roles(UserRole.ADMIN, UserRole.ACCOUNTANT, PlatformRole.SYSTEM_ADMIN)
   @ApiOperation({ summary: 'Actualizar una asignación tributaria individual del suscriptor' })
   @ApiResponse({ status: 200, description: 'Asignación actualizada.' })
   @ApiResponse({ status: 400, description: 'Datos inválidos.' })
@@ -133,9 +130,8 @@ export class SubscriberTaxController {
    * Solo actualiza la asignación IVA si está en estado SUGGESTED; no sobreescribe confirmadas.
    */
   @Post('suggest-vat')
-  @Permissions(AccessPermissionKey.CRM_SUBSCRIBERS_MANAGE)
+  @Permissions(AccessPermissionKey.CRM_SUBSCRIBERS_TAX_MANAGE)
   @GuardBlockedTitular('params.subscriberId')
-  @Roles(UserRole.ADMIN, UserRole.ACCOUNTANT, PlatformRole.SYSTEM_ADMIN)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Recalcular sugerencia IVA por estrato para el suscriptor' })
   @ApiResponse({ status: 200, description: 'Sugerencia IVA actualizada.' })
@@ -154,9 +150,8 @@ export class SubscriberTaxController {
    * No crea asignaciones; rechaza si quedan tributos sugeridos sin confirmar.
    */
   @Post('confirm')
-  @Permissions(AccessPermissionKey.CRM_SUBSCRIBERS_MANAGE)
+  @Permissions(AccessPermissionKey.CRM_SUBSCRIBERS_TAX_MANAGE)
   @GuardBlockedTitular('params.subscriberId')
-  @Roles(UserRole.ADMIN, UserRole.ACCOUNTANT, PlatformRole.SYSTEM_ADMIN)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Confirmar el perfil tributario sin otros tributos pendientes' })
   @ApiResponse({ status: 200, description: 'Perfil confirmado (idempotente).' })

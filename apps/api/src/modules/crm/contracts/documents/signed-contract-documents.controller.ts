@@ -11,33 +11,23 @@ import { ApiBearerAuth, ApiOperation, ApiProduces, ApiResponse, ApiTags } from '
 import {
   AccessPermissionKey,
   SIGNED_CONTRACT_DOWNLOAD_RESTRICTIONS,
-  UserRole,
   type SignedContractDocument,
 } from '@iwana/shared';
 import { CurrentUser } from '../../../auth/decorators/current-user.decorator';
-import { Roles } from '../../../auth/decorators/roles.decorator';
 import { JwtAuthGuard } from '../../../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../../../auth/guards/roles.guard';
 import type { JwtPayload } from '../../../auth/interfaces/jwt-payload.interface';
 import { Permissions } from '../../../access-control/decorators/permissions.decorator';
+import { RequestPermissions } from '../../../access-control/decorators/request-permissions.decorator';
 import { PermissionsGuard } from '../../../access-control/guards/permissions.guard';
 import { SkipAudit } from '../../../audit/decorators/skip-audit.decorator';
 import { SignedContractDocumentsService } from './signed-contract-documents.service';
 import { AudienceGuard } from '../../../auth/guards/audience.guard';
 import { TenantAudience } from '../../../auth/decorators/audience.decorator';
 
-/** Roles que leen la pestaña Documentos del suscriptor (sin técnico: CA-12). */
-const DOCUMENT_TAB_ROLES = [
-  UserRole.ADMIN,
-  UserRole.SALES,
-  UserRole.SUPPORT,
-  UserRole.ACCOUNTANT,
-  UserRole.AUDITOR,
-] as const;
-
 /**
  * Contrato firmado en la pestaña Documentos (cierre de venta, bloque G; spec §5 G, CA-9).
- * Listar exige `crm.subscribers.read`; descargar además `crm.subscribers.document.read`
+ * Listar exige `crm.subscribers.documents.read`; descargar además `crm.subscribers.document.read`
  * (lo valida el servicio con 403 `SIGNED_CONTRACT_DOCUMENT_RESTRICTED`).
  */
 @ApiTags('contracts')
@@ -49,8 +39,7 @@ export class SignedContractDocumentsController {
   constructor(private readonly service: SignedContractDocumentsService) {}
 
   @Get('crm/subscribers/:subscriberId/signed-contracts')
-  @Roles(...DOCUMENT_TAB_ROLES)
-  @Permissions(AccessPermissionKey.CRM_SUBSCRIBERS_READ)
+  @Permissions(AccessPermissionKey.CRM_SUBSCRIBERS_DOCUMENTS_READ)
   @Header('Cache-Control', 'no-store')
   @ApiOperation({ summary: 'Contratos firmados del suscriptor (pestaña Documentos)' })
   @ApiResponse({
@@ -93,14 +82,13 @@ export class SignedContractDocumentsController {
   })
   async list(
     @Param('subscriberId', ParseUUIDPipe) subscriberId: string,
-    @CurrentUser() actor: JwtPayload,
+    @RequestPermissions() permissions: readonly string[] | undefined,
   ): Promise<{ data: { items: SignedContractDocument[] } }> {
-    return { data: { items: await this.service.listForSubscriber(subscriberId, actor) } };
+    return { data: { items: await this.service.listForSubscriber(subscriberId, permissions) } };
   }
 
   @Get('crm/contracts/:id/signed-document')
-  @Roles(...DOCUMENT_TAB_ROLES)
-  @Permissions(AccessPermissionKey.CRM_SUBSCRIBERS_READ)
+  @Permissions(AccessPermissionKey.CRM_SUBSCRIBERS_DOCUMENTS_READ)
   @SkipAudit()
   @Header('Cache-Control', 'no-store')
   @ApiOperation({
@@ -120,8 +108,9 @@ export class SignedContractDocumentsController {
   async download(
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser() actor: JwtPayload,
+    @RequestPermissions() permissions: readonly string[] | undefined,
   ): Promise<StreamableFile> {
-    const pdf = await this.service.download(id, actor);
+    const pdf = await this.service.download(id, actor, permissions);
     return new StreamableFile(pdf, {
       type: 'application/pdf',
       disposition: 'attachment; filename="contrato-firmado.pdf"',

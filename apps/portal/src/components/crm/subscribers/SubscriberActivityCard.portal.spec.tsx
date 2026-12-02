@@ -287,7 +287,7 @@ describe('SubscriberActivityCard', () => {
       ['anonimizado', { anonymized: true }],
       ['con datos bloqueados', { restricted: true }],
     ])('no aparece con el titular %s', async (_label, props) => {
-      mockGranted.current.add(AccessPermissionKey.CRM_SUBSCRIBERS_MANAGE);
+      mockGranted.current.add(AccessPermissionKey.CRM_SUBSCRIBERS_ANNOTATE);
       renderCard(props);
       await findList();
       expect(screen.queryByLabelText('Nueva nota')).not.toBeInTheDocument();
@@ -295,7 +295,7 @@ describe('SubscriberActivityCard', () => {
 
     it('cuenta caracteres, avisa de no escribir datos sensibles y guarda la nota', async () => {
       const user = userEvent.setup();
-      mockGranted.current.add(AccessPermissionKey.CRM_SUBSCRIBERS_MANAGE);
+      mockGranted.current.add(AccessPermissionKey.CRM_SUBSCRIBERS_ANNOTATE);
       createSpy.mockResolvedValueOnce(
         note('n-2', 'Prefiere contacto por la tarde.', '2026-11-10T10:00:00.000Z'),
       );
@@ -320,7 +320,7 @@ describe('SubscriberActivityCard', () => {
 
     it('409: retira la caja y explica que el titular está bloqueado o anonimizado', async () => {
       const user = userEvent.setup();
-      mockGranted.current.add(AccessPermissionKey.CRM_SUBSCRIBERS_MANAGE);
+      mockGranted.current.add(AccessPermissionKey.CRM_SUBSCRIBERS_ANNOTATE);
       createSpy.mockRejectedValueOnce(new ApiError(409, 'PRIVACY_DATA_BLOCKED', 'bloqueado'));
       renderCard();
       await findList();
@@ -336,7 +336,7 @@ describe('SubscriberActivityCard', () => {
 
     it('403: informa que el perfil no permite registrar notas sin repetir el texto del servidor', async () => {
       const user = userEvent.setup();
-      mockGranted.current.add(AccessPermissionKey.CRM_SUBSCRIBERS_MANAGE);
+      mockGranted.current.add(AccessPermissionKey.CRM_SUBSCRIBERS_ANNOTATE);
       createSpy.mockRejectedValueOnce(new ApiError(403, 'FORBIDDEN', 'detalle interno'));
       renderCard();
       await findList();

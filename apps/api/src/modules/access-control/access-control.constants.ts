@@ -27,6 +27,167 @@ const version = AccessPermissionCatalogVersion.MOD00_ACCESS_V1;
 const versionV2 = AccessPermissionCatalogVersion.MOD00_ACCESS_V2;
 const networkVersion = AccessPermissionCatalogVersion.MOD13_NETWORK_V1;
 
+/**
+ * Claves congeladas v1.1 de CRM Suscriptores (ADR-120 ola 1, PRD-MOD00 §4.3.5). Riesgo residual
+ * (SR-14): lo que muestran OT, tickets, contratos y expedientes del suscriptor todavía no se rige
+ * por estos grupos; se corta en las olas 4 y 5.
+ */
+const CRM_SUBSCRIBERS_KEYS: ReadonlyArray<readonly [AccessPermissionKey, string, string]> = [
+  [
+    AccessPermissionKey.CRM_SUBSCRIBERS_LIST,
+    'list',
+    'Ver el listado de suscriptores y buscar por nombre, con municipio y alias del servicio y, en la búsqueda global, los últimos 4 dígitos del documento. Aún no limita lo que muestran órdenes de trabajo, tickets, contratos y oportunidades.',
+  ],
+  [
+    AccessPermissionKey.CRM_SUBSCRIBERS_LOOKUP,
+    'lookup',
+    'Buscar suscriptores por documento, teléfono o correo',
+  ],
+  [
+    AccessPermissionKey.CRM_SUBSCRIBERS_READ,
+    'read',
+    'Ver la ficha de cualquier suscriptor. Aún no limita lo que muestran órdenes de trabajo, tickets, contratos y oportunidades.',
+  ],
+  [
+    AccessPermissionKey.CRM_SUBSCRIBERS_READ_ASSIGNED,
+    'read_assigned',
+    'Ver la ficha de los suscriptores con trabajo asignado. Aún no limita lo que muestran órdenes de trabajo, tickets, contratos y oportunidades.',
+  ],
+  [
+    AccessPermissionKey.CRM_SUBSCRIBERS_LIFECYCLE_READ,
+    'lifecycle.read',
+    'Ver el historial de estados del suscriptor',
+  ],
+  [
+    AccessPermissionKey.CRM_SUBSCRIBERS_LIFECYCLE_NOTE_READ,
+    'lifecycle.note.read',
+    'Ver la nota de cancelación en el historial',
+  ],
+  [
+    AccessPermissionKey.CRM_SUBSCRIBERS_DASHBOARD_READ,
+    'dashboard.read',
+    'Ver el resumen de suscriptores',
+  ],
+  [
+    AccessPermissionKey.CRM_SUBSCRIBERS_DOCUMENTS_READ,
+    'documents.read',
+    'Ver y descargar los documentos y contratos firmados del suscriptor',
+  ],
+  [
+    AccessPermissionKey.CRM_SUBSCRIBERS_NOTES_READ,
+    'notes.read',
+    'Ver las notas de cualquier suscriptor',
+  ],
+  [
+    AccessPermissionKey.CRM_SUBSCRIBERS_NOTES_READ_ASSIGNED,
+    'notes.read_assigned',
+    'Ver las notas de los suscriptores con trabajo asignado',
+  ],
+  [
+    AccessPermissionKey.CRM_SUBSCRIBERS_TAGS_READ,
+    'tags.read',
+    'Ver el catálogo de etiquetas de suscriptor',
+  ],
+  [
+    AccessPermissionKey.CRM_SUBSCRIBERS_TAX_READ,
+    'tax.read',
+    'Ver el perfil tributario del suscriptor',
+  ],
+  [AccessPermissionKey.CRM_SUBSCRIBERS_CREATE, 'create', 'Crear y editar suscriptores'],
+  [AccessPermissionKey.CRM_SUBSCRIBERS_DELETE, 'delete', 'Eliminar suscriptores'],
+  [
+    AccessPermissionKey.CRM_SUBSCRIBERS_TAGS_MANAGE,
+    'tags.manage',
+    'Administrar el catálogo de etiquetas de suscriptor',
+  ],
+  [
+    AccessPermissionKey.CRM_SUBSCRIBERS_STATUS_MANAGE,
+    'status.manage',
+    'Cambiar el estado del suscriptor y de sus servicios',
+  ],
+  [
+    AccessPermissionKey.CRM_SUBSCRIBERS_ANNOTATE,
+    'annotate',
+    'Agregar notas y etiquetas a los suscriptores',
+  ],
+  [
+    AccessPermissionKey.CRM_SUBSCRIBERS_TAX_MANAGE,
+    'tax.manage',
+    'Registrar el perfil tributario del suscriptor',
+  ],
+  [
+    AccessPermissionKey.CRM_SUBSCRIBERS_OVERRIDE,
+    'override',
+    'Crear suscriptores fuera del flujo automático',
+  ],
+  [
+    AccessPermissionKey.CRM_BILLING_CYCLES_READ,
+    'billing_cycles.read',
+    'Ver los ciclos de facturación y la agenda de cortes',
+  ],
+  [
+    AccessPermissionKey.CRM_EXPEDIENTES_RETRY_CONVERSION,
+    'retry_conversion',
+    'Reintentar la conversión de una oportunidad en suscriptor',
+  ],
+  [
+    AccessPermissionKey.CRM_SUBSCRIBERS_CONTACT_READ,
+    'contact.read',
+    'Ver el contacto en la ficha de cualquier suscriptor. Aún no limita lo que muestran órdenes de trabajo, tickets, contratos y oportunidades.',
+  ],
+  [
+    AccessPermissionKey.CRM_SUBSCRIBERS_CONTACT_READ_ASSIGNED,
+    'contact.read_assigned',
+    'Ver el contacto en la ficha de los suscriptores con trabajo asignado. Aún no limita lo que muestran órdenes de trabajo, tickets, contratos y oportunidades.',
+  ],
+  [
+    AccessPermissionKey.CRM_SUBSCRIBERS_CONTACT_LIST,
+    'contact.list',
+    'Ver los teléfonos en el listado de suscriptores. Aún no limita lo que muestran órdenes de trabajo, tickets, contratos y oportunidades.',
+  ],
+  [
+    AccessPermissionKey.CRM_SUBSCRIBERS_CONTACT_EMAIL_LIST,
+    'contact.email.list',
+    'Ver el correo en el listado de suscriptores. Aún no limita lo que muestran órdenes de trabajo, tickets, contratos y oportunidades.',
+  ],
+  [
+    AccessPermissionKey.CRM_SUBSCRIBERS_ADDRESS_READ,
+    'address.read',
+    'Ver la dirección en la ficha de cualquier suscriptor. Aún no limita lo que muestran órdenes de trabajo, tickets, contratos y oportunidades.',
+  ],
+  [
+    AccessPermissionKey.CRM_SUBSCRIBERS_ADDRESS_READ_ASSIGNED,
+    'address.read_assigned',
+    'Ver la dirección en la ficha de los suscriptores con trabajo asignado. Aún no limita lo que muestran órdenes de trabajo, tickets, contratos y oportunidades.',
+  ],
+  [
+    AccessPermissionKey.CRM_SUBSCRIBERS_ADDRESS_LIST,
+    'address.list',
+    'Ver la dirección en el listado de suscriptores. Aún no limita lo que muestran órdenes de trabajo, tickets, contratos y oportunidades.',
+  ],
+  [
+    AccessPermissionKey.CRM_SUBSCRIBERS_DOCUMENT_LIST,
+    'document.list',
+    'Ver el documento enmascarado en el listado de suscriptores. Aún no limita lo que muestran órdenes de trabajo, tickets, contratos y oportunidades.',
+  ],
+  [
+    AccessPermissionKey.CRM_SUBSCRIBERS_PERSONAL_READ,
+    'personal.read',
+    'Ver los datos complementarios del suscriptor. Aún no limita lo que muestran órdenes de trabajo, tickets, contratos y oportunidades.',
+  ],
+];
+
+const CRM_SUBSCRIBERS_CATALOG: PermissionSeedDefinition[] = CRM_SUBSCRIBERS_KEYS.map(
+  ([permissionKey, action, description]) => ({
+    permissionKey,
+    moduleKey: 'crm',
+    action,
+    description,
+    catalogVersion: versionV2,
+    availability: AccessPermissionAvailability.ASSIGNABLE,
+  }),
+);
+
 export const MOD00_ACCESS_V1_CATALOG: PermissionSeedDefinition[] = [
   {
     permissionKey: AccessPermissionKey.SETTINGS_READ,
@@ -442,6 +603,8 @@ export const MOD00_ACCESS_V1_SYSTEM_ROLE_TEMPLATES: SystemRoleTemplateDefinition
 export const MOD00_ACCESS_V2_DEPRECATED_KEYS: AccessPermissionKey[] = [
   AccessPermissionKey.CRM_CUSTOMERS_READ,
   AccessPermissionKey.CRM_CUSTOMERS_MANAGE,
+  // Dividida en las claves de escritura de CRM Suscriptores (ADR-120 ola 1, migración 228).
+  AccessPermissionKey.CRM_SUBSCRIBERS_MANAGE,
 ];
 
 export const MOD00_ACCESS_V2_CATALOG: PermissionSeedDefinition[] = [
@@ -630,22 +793,8 @@ export const MOD00_ACCESS_V2_CATALOG: PermissionSeedDefinition[] = [
     availability: AccessPermissionAvailability.ASSIGNABLE,
   },
   // ── Nuevas ASSIGNABLE V2 ──
-  {
-    permissionKey: AccessPermissionKey.CRM_SUBSCRIBERS_READ,
-    moduleKey: 'crm',
-    action: 'read',
-    description: 'Ver Suscriptores',
-    catalogVersion: versionV2,
-    availability: AccessPermissionAvailability.ASSIGNABLE,
-  },
-  {
-    permissionKey: AccessPermissionKey.CRM_SUBSCRIBERS_MANAGE,
-    moduleKey: 'crm',
-    action: 'manage',
-    description: 'Crear y editar Suscriptores',
-    catalogVersion: versionV2,
-    availability: AccessPermissionAvailability.ASSIGNABLE,
-  },
+  // Ola 1 de ADR-120: `crm.subscribers.manage` se divide y `read` pasa a ser la ficha (228).
+  ...CRM_SUBSCRIBERS_CATALOG,
   {
     permissionKey: AccessPermissionKey.CRM_SUBSCRIBERS_DOCUMENT_READ,
     moduleKey: 'crm',
@@ -888,13 +1037,70 @@ export const ADMIN_FULL_ACCESS_PERMISSIONS: readonly AccessPermissionKey[] = v2K
  * Finalidad de producto de cada permiso con datos personales (RF-ACC-29, PRD-MOD00 §4.3.5).
  * Su validez legal está pendiente (P-4). La migración tenant 225 siembra los mismos textos.
  */
+/** Finalidades de producto de las claves de la ola 1 con datos personales (validez legal: P-4). */
+const CRM_SUBSCRIBERS_PERSONAL_DATA_PURPOSES: Readonly<
+  Partial<Record<AccessPermissionKey, string>>
+> = {
+  [AccessPermissionKey.CRM_SUBSCRIBERS_LIST]:
+    'Ubicar al suscriptor en el listado para atender y gestionar su servicio.',
+  [AccessPermissionKey.CRM_SUBSCRIBERS_LOOKUP]:
+    'Identificar al titular por su documento, teléfono o correo cuando contacta a la empresa.',
+  [AccessPermissionKey.CRM_SUBSCRIBERS_READ_ASSIGNED]:
+    'Consultar la ficha del suscriptor al que se presta un trabajo asignado.',
+  [AccessPermissionKey.CRM_SUBSCRIBERS_LIFECYCLE_READ]:
+    'Consultar los cambios de estado del suscriptor para gestionar su servicio.',
+  [AccessPermissionKey.CRM_SUBSCRIBERS_LIFECYCLE_NOTE_READ]:
+    'Consultar el motivo registrado al cancelar el servicio del suscriptor.',
+  [AccessPermissionKey.CRM_SUBSCRIBERS_DOCUMENTS_READ]:
+    'Consultar los documentos y contratos firmados del suscriptor.',
+  [AccessPermissionKey.CRM_SUBSCRIBERS_NOTES_READ]:
+    'Consultar las notas de atención del suscriptor para dar continuidad a su servicio.',
+  [AccessPermissionKey.CRM_SUBSCRIBERS_NOTES_READ_ASSIGNED]:
+    'Consultar las notas del suscriptor al que se presta un trabajo asignado.',
+  [AccessPermissionKey.CRM_SUBSCRIBERS_TAX_READ]:
+    'Consultar los datos tributarios del suscriptor para facturar el servicio.',
+  [AccessPermissionKey.CRM_SUBSCRIBERS_CREATE]:
+    'Registrar y actualizar los datos del suscriptor para prestar el servicio contratado.',
+  [AccessPermissionKey.CRM_SUBSCRIBERS_DELETE]:
+    'Retirar el registro de un suscriptor creado por error o duplicado.',
+  [AccessPermissionKey.CRM_SUBSCRIBERS_STATUS_MANAGE]:
+    'Suspender, reactivar o terminar el servicio del suscriptor.',
+  [AccessPermissionKey.CRM_SUBSCRIBERS_ANNOTATE]:
+    'Registrar notas y etiquetas sobre la atención del suscriptor.',
+  [AccessPermissionKey.CRM_SUBSCRIBERS_TAX_MANAGE]:
+    'Registrar los datos tributarios del suscriptor para facturar el servicio.',
+  [AccessPermissionKey.CRM_SUBSCRIBERS_OVERRIDE]:
+    'Registrar suscriptores fuera del flujo automático cuando la operación lo exige.',
+  [AccessPermissionKey.CRM_BILLING_CYCLES_READ]:
+    'Consultar los cortes programados de los suscriptores para gestionar su cobro.',
+  [AccessPermissionKey.CRM_EXPEDIENTES_RETRY_CONVERSION]:
+    'Completar el alta del suscriptor a partir de los datos de su oportunidad de venta.',
+  [AccessPermissionKey.CRM_SUBSCRIBERS_CONTACT_READ]:
+    'Contactar al suscriptor para atender y gestionar su servicio.',
+  [AccessPermissionKey.CRM_SUBSCRIBERS_CONTACT_READ_ASSIGNED]:
+    'Contactar al suscriptor al que se presta un trabajo asignado.',
+  [AccessPermissionKey.CRM_SUBSCRIBERS_CONTACT_LIST]:
+    'Llamar al suscriptor desde el listado para atender su servicio.',
+  [AccessPermissionKey.CRM_SUBSCRIBERS_CONTACT_EMAIL_LIST]:
+    'Escribir al suscriptor desde el listado para atender su servicio.',
+  [AccessPermissionKey.CRM_SUBSCRIBERS_ADDRESS_READ]:
+    'Ubicar el domicilio del suscriptor para prestar el servicio contratado.',
+  [AccessPermissionKey.CRM_SUBSCRIBERS_ADDRESS_READ_ASSIGNED]:
+    'Ubicar el domicilio del suscriptor al que se presta un trabajo asignado.',
+  [AccessPermissionKey.CRM_SUBSCRIBERS_ADDRESS_LIST]:
+    'Ubicar el domicilio del suscriptor desde el listado para despachar trabajo.',
+  [AccessPermissionKey.CRM_SUBSCRIBERS_DOCUMENT_LIST]:
+    'Distinguir al titular en el listado por los últimos dígitos de su documento.',
+  [AccessPermissionKey.CRM_SUBSCRIBERS_PERSONAL_READ]:
+    'Consultar los datos complementarios del suscriptor para gestionar su servicio.',
+};
+
 export const PERSONAL_DATA_PERMISSION_PURPOSES: Readonly<
   Partial<Record<AccessPermissionKey, string>>
 > = {
   [AccessPermissionKey.CRM_SUBSCRIBERS_READ]:
     'Consultar la ficha del suscriptor para prestar y gestionar el servicio contratado.',
-  [AccessPermissionKey.CRM_SUBSCRIBERS_MANAGE]:
-    'Registrar y actualizar los datos del suscriptor para prestar el servicio contratado.',
+  ...CRM_SUBSCRIBERS_PERSONAL_DATA_PURPOSES,
   [AccessPermissionKey.CRM_SUBSCRIBERS_DOCUMENT_READ]:
     'Ver y registrar el documento del titular para identificarlo en la relación con la empresa.',
   [AccessPermissionKey.CRM_BLOCKED_DATA_READ]:
@@ -954,6 +1160,115 @@ export const PERSONAL_DATA_PERMISSION_PURPOSES: Readonly<
   [AccessPermissionKey.OPERATIONS_TASKS_MANAGE]: 'Crear y asignar tareas operativas al personal.',
 };
 
+const K = AccessPermissionKey;
+
+/**
+ * Claves de CRM Suscriptores de cada plantilla (ADR-120 D7.2, ola 1): cada categoría conserva lo
+ * que hoy le admite cada techo, también en campos. El técnico recibe el alcance «asignados»
+ * (P-2) y `personal.read`, que solo se ve dentro de esa ficha. HR y CONTRACTOR no reciben
+ * ninguna (P-1); el administrador puede darlas en un rol de empresa con su finalidad. La
+ * migración tenant 228 aplica las mismas listas.
+ */
+export const CRM_SUBSCRIBERS_TEMPLATE_KEYS: Readonly<
+  Record<
+    'NOC' | 'SUPPORT' | 'SALES' | 'TECHNICIAN' | 'ACCOUNTANT' | 'AUDITOR',
+    AccessPermissionKey[]
+  >
+> = {
+  [UserRole.NOC]: [
+    K.CRM_SUBSCRIBERS_LIST,
+    K.CRM_SUBSCRIBERS_LOOKUP,
+    K.CRM_SUBSCRIBERS_NOTES_READ,
+    K.CRM_SUBSCRIBERS_TAGS_READ,
+    K.CRM_BILLING_CYCLES_READ,
+  ],
+  [UserRole.SUPPORT]: [
+    K.CRM_SUBSCRIBERS_LIST,
+    K.CRM_SUBSCRIBERS_LOOKUP,
+    K.CRM_SUBSCRIBERS_READ,
+    K.CRM_SUBSCRIBERS_LIFECYCLE_READ,
+    K.CRM_SUBSCRIBERS_LIFECYCLE_NOTE_READ,
+    K.CRM_SUBSCRIBERS_DOCUMENTS_READ,
+    K.CRM_SUBSCRIBERS_NOTES_READ,
+    K.CRM_SUBSCRIBERS_TAGS_READ,
+    K.CRM_BILLING_CYCLES_READ,
+    K.CRM_SUBSCRIBERS_STATUS_MANAGE,
+    K.CRM_SUBSCRIBERS_ANNOTATE,
+    K.CRM_SUBSCRIBERS_CONTACT_READ,
+    K.CRM_SUBSCRIBERS_CONTACT_LIST,
+    K.CRM_SUBSCRIBERS_ADDRESS_READ,
+    K.CRM_SUBSCRIBERS_ADDRESS_LIST,
+    K.CRM_SUBSCRIBERS_DOCUMENT_LIST,
+    K.CRM_SUBSCRIBERS_PERSONAL_READ,
+  ],
+  [UserRole.SALES]: [
+    K.CRM_SUBSCRIBERS_LIST,
+    K.CRM_SUBSCRIBERS_LOOKUP,
+    K.CRM_SUBSCRIBERS_READ,
+    K.CRM_SUBSCRIBERS_LIFECYCLE_READ,
+    K.CRM_SUBSCRIBERS_LIFECYCLE_NOTE_READ,
+    K.CRM_SUBSCRIBERS_DASHBOARD_READ,
+    K.CRM_SUBSCRIBERS_DOCUMENTS_READ,
+    K.CRM_SUBSCRIBERS_NOTES_READ,
+    K.CRM_SUBSCRIBERS_TAGS_READ,
+    K.CRM_BILLING_CYCLES_READ,
+    K.CRM_SUBSCRIBERS_CREATE,
+    K.CRM_SUBSCRIBERS_ANNOTATE,
+    K.CRM_SUBSCRIBERS_CONTACT_READ,
+    K.CRM_SUBSCRIBERS_ADDRESS_READ,
+    K.CRM_SUBSCRIBERS_PERSONAL_READ,
+  ],
+  [UserRole.TECHNICIAN]: [
+    K.CRM_SUBSCRIBERS_READ_ASSIGNED,
+    K.CRM_SUBSCRIBERS_NOTES_READ_ASSIGNED,
+    K.CRM_SUBSCRIBERS_TAGS_READ,
+    K.CRM_SUBSCRIBERS_CONTACT_READ_ASSIGNED,
+    K.CRM_SUBSCRIBERS_ADDRESS_READ_ASSIGNED,
+    K.CRM_SUBSCRIBERS_PERSONAL_READ,
+  ],
+  [UserRole.ACCOUNTANT]: [
+    K.CRM_SUBSCRIBERS_LIST,
+    K.CRM_SUBSCRIBERS_LOOKUP,
+    K.CRM_SUBSCRIBERS_READ,
+    K.CRM_SUBSCRIBERS_LIFECYCLE_READ,
+    K.CRM_SUBSCRIBERS_LIFECYCLE_NOTE_READ,
+    K.CRM_SUBSCRIBERS_DASHBOARD_READ,
+    K.CRM_SUBSCRIBERS_DOCUMENTS_READ,
+    K.CRM_SUBSCRIBERS_NOTES_READ,
+    K.CRM_SUBSCRIBERS_TAGS_READ,
+    K.CRM_SUBSCRIBERS_TAX_READ,
+    K.CRM_SUBSCRIBERS_TAX_MANAGE,
+    K.CRM_BILLING_CYCLES_READ,
+    K.CRM_SUBSCRIBERS_CONTACT_READ,
+    K.CRM_SUBSCRIBERS_ADDRESS_READ,
+    K.CRM_SUBSCRIBERS_DOCUMENT_LIST,
+    K.CRM_SUBSCRIBERS_PERSONAL_READ,
+  ],
+  [UserRole.AUDITOR]: [
+    K.CRM_SUBSCRIBERS_READ,
+    K.CRM_SUBSCRIBERS_LIFECYCLE_READ,
+    K.CRM_SUBSCRIBERS_DOCUMENTS_READ,
+    K.CRM_SUBSCRIBERS_NOTES_READ,
+    K.CRM_SUBSCRIBERS_TAGS_READ,
+    K.CRM_BILLING_CYCLES_READ,
+    K.CRM_SUBSCRIBERS_CONTACT_READ,
+    K.CRM_SUBSCRIBERS_ADDRESS_READ,
+    K.CRM_SUBSCRIBERS_PERSONAL_READ,
+  ],
+};
+
+/**
+ * P-2: la plantilla del técnico solo trae el alcance «asignados», pero el administrador puede
+ * habilitarle «todos» en un rol de empresa: estas claves son asignables al técnico y no van en su
+ * plantilla.
+ */
+export const TECHNICIAN_ASSIGNABLE_ALL_SCOPE_KEYS: readonly AccessPermissionKey[] = [
+  K.CRM_SUBSCRIBERS_READ,
+  K.CRM_SUBSCRIBERS_NOTES_READ,
+  K.CRM_SUBSCRIBERS_CONTACT_READ,
+  K.CRM_SUBSCRIBERS_ADDRESS_READ,
+];
+
 export const ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2: Record<UserRole, AccessPermissionKey[]> = {
   [UserRole.ADMIN]: [...ADMIN_FULL_ACCESS_PERMISSIONS],
   [UserRole.NOC]: [
@@ -964,7 +1279,6 @@ export const ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2: Record<UserRole, AccessPermis
     AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_SUPERVISE,
     AccessPermissionKey.OPERATIONS_TASKS_READ,
     AccessPermissionKey.OPERATIONS_TASKS_MANAGE,
-    AccessPermissionKey.CRM_SUBSCRIBERS_READ,
     AccessPermissionKey.CRM_EXPEDIENTES_READ,
     AccessPermissionKey.ASSURANCE_TICKETS_READ,
     AccessPermissionKey.ASSURANCE_TICKETS_MANAGE,
@@ -980,6 +1294,7 @@ export const ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2: Record<UserRole, AccessPermis
     AccessPermissionKey.NETWORK_PROVISIONING_CERTIFY,
     AccessPermissionKey.NETWORK_PROVISIONING_REGULARIZE,
     AccessPermissionKey.CRM_CONTRACTS_PENDING_SIGNATURE_NOTIFY,
+    ...CRM_SUBSCRIBERS_TEMPLATE_KEYS[UserRole.NOC],
   ],
   [UserRole.SUPPORT]: [
     AccessPermissionKey.SETTINGS_READ,
@@ -991,8 +1306,6 @@ export const ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2: Record<UserRole, AccessPermis
     AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ,
     AccessPermissionKey.OPERATIONS_TASKS_READ,
     AccessPermissionKey.OPERATIONS_TASKS_MANAGE,
-    AccessPermissionKey.CRM_SUBSCRIBERS_READ,
-    AccessPermissionKey.CRM_SUBSCRIBERS_MANAGE,
     AccessPermissionKey.CRM_SUBSCRIBERS_DOCUMENT_READ,
     AccessPermissionKey.CRM_EXPEDIENTES_READ,
     AccessPermissionKey.CRM_EXPEDIENTES_MANAGE,
@@ -1003,6 +1316,7 @@ export const ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2: Record<UserRole, AccessPermis
     AccessPermissionKey.INVENTORY_PURCHASING_READ,
     AccessPermissionKey.INVENTORY_PURCHASING_MANAGE,
     AccessPermissionKey.COMMERCIAL_CATALOG_READ,
+    ...CRM_SUBSCRIBERS_TEMPLATE_KEYS[UserRole.SUPPORT],
   ],
   [UserRole.SALES]: [
     AccessPermissionKey.SETTINGS_READ,
@@ -1011,12 +1325,11 @@ export const ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2: Record<UserRole, AccessPermis
     AccessPermissionKey.BILLING_PAYMENTS_READ,
     AccessPermissionKey.OPERATIONS_TASKS_READ,
     AccessPermissionKey.OPERATIONS_TASKS_MANAGE,
-    AccessPermissionKey.CRM_SUBSCRIBERS_READ,
-    AccessPermissionKey.CRM_SUBSCRIBERS_MANAGE,
     AccessPermissionKey.CRM_SUBSCRIBERS_DOCUMENT_READ,
     AccessPermissionKey.CRM_EXPEDIENTES_READ,
     AccessPermissionKey.CRM_EXPEDIENTES_MANAGE,
     AccessPermissionKey.COMMERCIAL_CATALOG_READ,
+    ...CRM_SUBSCRIBERS_TEMPLATE_KEYS[UserRole.SALES],
   ],
   [UserRole.TECHNICIAN]: [
     AccessPermissionKey.SETTINGS_READ,
@@ -1027,9 +1340,10 @@ export const ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2: Record<UserRole, AccessPermis
     AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_EXECUTE,
     AccessPermissionKey.OPERATIONS_TASKS_READ,
     AccessPermissionKey.OPERATIONS_TASKS_MANAGE,
-    AccessPermissionKey.CRM_SUBSCRIBERS_READ,
     AccessPermissionKey.ASSURANCE_TICKETS_READ,
     AccessPermissionKey.INVENTORY_STOCK_READ,
+    ...CRM_SUBSCRIBERS_TEMPLATE_KEYS[UserRole.TECHNICIAN],
+    ...TECHNICIAN_ASSIGNABLE_ALL_SCOPE_KEYS,
   ],
   [UserRole.ACCOUNTANT]: [
     AccessPermissionKey.SETTINGS_READ,
@@ -1039,12 +1353,11 @@ export const ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2: Record<UserRole, AccessPermis
     AccessPermissionKey.BILLING_PAYMENTS_READ,
     AccessPermissionKey.BILLING_PAYMENTS_REGISTER,
     AccessPermissionKey.BILLING_COURTESIES_MANAGE,
-    AccessPermissionKey.CRM_SUBSCRIBERS_READ,
-    AccessPermissionKey.CRM_SUBSCRIBERS_MANAGE,
     AccessPermissionKey.CRM_SUBSCRIBERS_DOCUMENT_READ,
     AccessPermissionKey.COMMERCIAL_CATALOG_READ,
     AccessPermissionKey.COMMERCIAL_CATALOG_MANAGE,
     AccessPermissionKey.CRM_CONTRACTS_PENDING_SIGNATURE_NOTIFY,
+    ...CRM_SUBSCRIBERS_TEMPLATE_KEYS[UserRole.ACCOUNTANT],
   ],
   [UserRole.HR]: [
     AccessPermissionKey.SETTINGS_READ,
@@ -1071,7 +1384,6 @@ export const ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2: Record<UserRole, AccessPermis
     AccessPermissionKey.ACCESS_PROFILES_READ,
     AccessPermissionKey.BILLING_INVOICES_READ,
     AccessPermissionKey.BILLING_PAYMENTS_READ,
-    AccessPermissionKey.CRM_SUBSCRIBERS_READ,
     AccessPermissionKey.CRM_EXPEDIENTES_READ,
     AccessPermissionKey.ASSURANCE_TICKETS_READ,
     AccessPermissionKey.INVENTORY_STOCK_READ,
@@ -1079,6 +1391,7 @@ export const ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2: Record<UserRole, AccessPermis
     AccessPermissionKey.COMMERCIAL_CATALOG_READ,
     AccessPermissionKey.PRIVACY_READ,
     AccessPermissionKey.PRIVACY_MANAGE,
+    ...CRM_SUBSCRIBERS_TEMPLATE_KEYS[UserRole.AUDITOR],
   ],
   [UserRole.INVESTOR]: [],
 };
@@ -1118,7 +1431,9 @@ export const MOD00_ACCESS_V2_SYSTEM_ROLE_TEMPLATES: SystemRoleTemplateDefinition
     description: 'Para agenda y trabajo de campo.',
     purpose: 'Ejecutar el trabajo de campo en el domicilio de los clientes.',
     baseRoleConstraint: UserRole.TECHNICIAN,
-    permissionKeys: ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2[UserRole.TECHNICIAN],
+    permissionKeys: ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2[UserRole.TECHNICIAN].filter(
+      (permissionKey) => !TECHNICIAN_ASSIGNABLE_ALL_SCOPE_KEYS.includes(permissionKey),
+    ),
   },
   {
     name: 'Acceso estándar Contable',

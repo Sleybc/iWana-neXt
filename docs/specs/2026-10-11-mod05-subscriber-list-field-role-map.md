@@ -1,7 +1,7 @@
 # Spec — Mapa de campos personales del listado de suscriptores por rol
 
 **Versión:** 1.0  
-**Estado:** **Ratificada con cambios** por AI-EM-ARCH el 2026-10-12 — ver §6. La matriz vigente es la de §6, no la de §2  
+**Estado:** **Ratificada con cambios** por AI-EM-ARCH el 2026-10-12 — ver §6. La matriz vigente es la de §6, no la de §2; **§7 (2026-12-02) la sustituye por la proyección por permiso**  
 **Fecha:** 2026-10-12  
 **Autor:** `prod-ux`  
 **Superficie:** listado de suscriptores de MOD05  
@@ -93,3 +93,16 @@ La propuesta dejaba a ADMIN sin ningún campo restringido. Se ratifica con el co
 - No añade la columna de documento a la tabla del portal: es un cambio visible, para una tarea de UI con PROD-UX.
 - No toca la ficha 360°.
 - No crea finalidades distintas de la etiqueta de fila de C-API-2 v1.1.
+
+## 7. Enmienda ADR-120 ola 1 (2026-12-02)
+
+El mapa por rol (§2 y §6.2) y `SUBSCRIBER_LIST_FIELD_ROLE_MAP` **quedan sustituidos** por la proyección por permiso ([ADR-120](../adrs/ADR-120-Permiso-Unica-Autoridad-de-Acceso-en-el-Tenant.md) D4; encargo [PROMPT-MOD00-PERMISO-UNICO-OLA1-v1.0](../prompts/PROMPT-MOD00-PERMISO-UNICO-OLA1-v1.0.md), §B2 y SR-04). El rol ya no decide qué campo sale; las plantillas estándar conservan por equivalencia el efecto de §6.2, con una excepción: el correo pasó de ADMIN-por-rol a la clave propia `contact.email.list`, solo en la plantilla ADMIN. La proyección del listado es la mínima si el request no trae permisos efectivos (SR-09).
+
+| Grupo | Clave `.list` | Campos del listado |
+| --- | --- | --- |
+| Documento | `crm.subscribers.document.list` | `documentNumber`, `nit`, `nitVerificationDigit`, enmascarados; completos solo con además `document.read` |
+| Contacto | `crm.subscribers.contact.list` | `phone`, `altContactPhone`, `whatsapp` |
+| Correo | `crm.subscribers.contact.email.list` | `email` |
+| Dirección | `crm.subscribers.address.list` | `address`, `neighborhood`, `city`, `department` |
+
+`latitude`, `longitude`, `postalCode` y `coverageNodeId` ya no salen en el listado para ninguna categoría: la fila TECHNICIAN de §2 y su acceso al listado (§6.1) quedan sin efecto, porque el técnico estándar recibe la ficha por `read_assigned`, no el listado. Todo requiere antes `crm.subscribers.list`. `primaryService.city`, `alias`, `municipality` y `maskedDocument` siguen con la clave de la superficie (`list`) por equivalencia; es un residual para decisión del CTO en la ola 5 (SEC-05).

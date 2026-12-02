@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { X } from 'lucide-react';
 import { PersonType, ServiceUsage } from '@iwana/shared';
 import { Button, FormStatus, ModalLayer, overlayEdgeClassName, cn } from '@iwana/ui';
@@ -8,6 +8,7 @@ import type { Subscriber360Response } from '@/lib/api-client';
 import { ApiError, commercialApi, contractsApi, mapPickerSearchResponse } from '@/lib/api-client';
 import type { SubscriberFiscalMissingField } from '@iwana/shared';
 import { FiscalDataIncompleteAlert } from './FiscalDataIncompleteAlert';
+import { RestrictedByRole, useSubscriberFieldAccess } from './subscriber-field-access';
 import { readFiscalDataIncompleteError } from './subscriber-fiscal';
 import { ServicePointFields } from './CreateContractDialog';
 import { stratumEvidenceUploadErrorMessage } from './stratum-evidence';
@@ -37,6 +38,7 @@ export function ConvertExpedienteToContractDialog({
   onClose,
   onSuccess,
 }: ConvertExpedienteToContractDialogProps) {
+  const fieldAccess = useSubscriberFieldAccess();
   const [loading, setLoading] = useState(false);
   const billingCycles = useBillingCycles();
   // Estos diálogos se montan/desmontan desde el padre, así que su apertura es su
@@ -259,9 +261,11 @@ export function ConvertExpedienteToContractDialog({
                 value={`${(expedienteSummary.additionalServiceIds ?? []).length} servicio(s)`}
               />
             )}
-            {expedienteSummary.commercialNotes && (
+            {!fieldAccess.personal ? (
+              <SummaryRow label="Notas" value={<RestrictedByRole className="text-xs" />} />
+            ) : expedienteSummary.commercialNotes ? (
               <SummaryRow label="Notas" value={expedienteSummary.commercialNotes} />
-            )}
+            ) : null}
           </dl>
           {expedienteSummary.billingCycle ? (
             <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">
@@ -384,7 +388,7 @@ export function ConvertExpedienteToContractDialog({
 
 // ── Subcomponente fila resumen ────────────────────────────────────────────────
 
-function SummaryRow({ label, value }: { label: string; value: string }) {
+function SummaryRow({ label, value }: { label: string; value: ReactNode }) {
   return (
     <div className="flex items-start justify-between gap-4">
       <dt className="shrink-0 text-xs font-medium text-gray-500 dark:text-gray-400">{label}</dt>

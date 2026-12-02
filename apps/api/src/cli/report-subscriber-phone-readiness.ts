@@ -5,7 +5,7 @@ import type Redis from 'ioredis';
 import {
   COUNTRY_PHONE_PREFIX,
   SubscriberStatus,
-  UserRole,
+  AccessPermissionKey,
   toDialablePhone,
   type SubscriberListItem,
 } from '@iwana/shared';
@@ -328,7 +328,11 @@ async function measureTenant(
       do {
         const result = await subscribersService.findAll({ page, limit: 100, canSeeBlocked: false });
         for (const subscriber of result.data) {
-          const projected = project(subscriber, UserRole.ADMIN, false);
+          // Acceso completo, como ADMIN: el informe cuenta teléfonos, no los muestra.
+          const projected = project(subscriber, {
+            granted: new Set(Object.values(AccessPermissionKey)),
+            canSeeBlocked: false,
+          });
           addSubscriberToReport(mutableReport, projected, countryPrefix);
         }
         totalPages = Math.max(1, result.meta.totalPages ?? Math.ceil(result.total / 100));

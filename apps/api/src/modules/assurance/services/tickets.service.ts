@@ -54,6 +54,7 @@ import {
   type TicketPartyRef,
   type LinkExecutionOrderBody,
   LinkExecutionOrderBodySchema,
+  CRM_SUBSCRIBER_EMBED_READ_PERMISSIONS,
 } from '@iwana/shared';
 import {
   AssignTicketInput,
@@ -113,14 +114,21 @@ import {
 
 const RESTRICTED_ROLES: readonly UserRole[] = TICKET_OWNERSHIP_RESTRICTED_ROLES;
 
-/** Tipos de referencia que CRM sabe nombrar, con el permiso de lectura que exige cada uno. */
-const CRM_PARTY_READ_PERMISSION: Readonly<
-  Record<CrmTicketPartyLookup['type'], AccessPermissionKey>
+/** Tipos de referencia que CRM sabe nombrar, con los permisos de lectura que acepta cada uno. */
+const CRM_PARTY_READ_PERMISSIONS: Readonly<
+  Record<CrmTicketPartyLookup['type'], readonly AccessPermissionKey[]>
 > = {
-  SUBSCRIBER: AccessPermissionKey.CRM_SUBSCRIBERS_READ,
-  CONTRACT: AccessPermissionKey.CRM_SUBSCRIBERS_READ,
-  EXPEDIENTE: AccessPermissionKey.CRM_EXPEDIENTES_READ,
+  SUBSCRIBER: CRM_SUBSCRIBER_EMBED_READ_PERMISSIONS,
+  CONTRACT: CRM_SUBSCRIBER_EMBED_READ_PERMISSIONS,
+  EXPEDIENTE: [AccessPermissionKey.CRM_EXPEDIENTES_READ],
 };
+
+function canReadCrmParty(
+  permissions: ReadonlySet<string>,
+  type: CrmTicketPartyLookup['type'],
+): boolean {
+  return CRM_PARTY_READ_PERMISSIONS[type].some((permission) => permissions.has(permission));
+}
 
 function crmPartyType(type: string | null | undefined): CrmTicketPartyLookup['type'] | null {
   return type === 'SUBSCRIBER' || type === 'CONTRACT' || type === 'EXPEDIENTE' ? type : null;
@@ -496,7 +504,7 @@ export class TicketsService {
       : null;
 
     const slaCaseExpr = SLA_BREACH_CASE_SQL;
-    const canReadSubscribers = permissions.has(AccessPermissionKey.CRM_SUBSCRIBERS_READ);
+    const canReadSubscribers = canReadCrmParty(permissions, 'SUBSCRIBER');
 
     const result = await runInTenantSchema(this.dataSource, schemaName, async (qr) => {
       const qb = qr.manager
@@ -558,7 +566,7 @@ export class TicketsService {
         });
       }
 
-      // Búsqueda (§3 K): número o asunto; cliente solo con crm.subscribers.read y sin titulares
+      // Búsqueda (§3 K): número o asunto; cliente solo con list, read o read_assigned de suscriptores y sin titulares
       // protegidos (los filtra el puerto CRM con la regla del detalle).
       if (validated.search) {
         const requesterIds = canReadSubscribers
@@ -897,12 +905,7 @@ export class TicketsService {
         if (!slot) continue;
         const crmType = crmPartyType(slot.type);
         const key = `${crmType}:${slot.refId}`;
-        if (
-          crmType &&
-          slot.refId &&
-          permissions.has(CRM_PARTY_READ_PERMISSION[crmType]) &&
-          !seen.has(key)
-        ) {
+        if (crmType && slot.refId && canReadCrmParty(permissions, crmType) && !seen.has(key)) {
           seen.add(key);
           lookups.push({ type: crmType, id: slot.refId });
         }
@@ -934,7 +937,7 @@ export class TicketsService {
       if (!slot.refId) {
         return { ...base, displayName: null, nameState: 'NOT_FOUND', profile: null };
       }
-      if (!permissions.has(CRM_PARTY_READ_PERMISSION[crmType])) {
+      if (!canReadCrmParty(permissions, crmType)) {
         return { ...base, displayName: null, nameState: 'NOT_PERMITTED', profile: null };
       }
       if (resolved === null) {

@@ -184,6 +184,29 @@ describe('TicketsService — permisos del detalle y de la búsqueda de orden', (
     });
   });
 
+  describe('nombre del solicitante con las claves divididas (ADR-120 ola 1, SR-07)', () => {
+    it.each([
+      AccessPermissionKey.CRM_SUBSCRIBERS_LIST,
+      AccessPermissionKey.CRM_SUBSCRIBERS_READ,
+      AccessPermissionKey.CRM_SUBSCRIBERS_READ_ASSIGNED,
+    ])('con solo %s consulta a CRM por el nombre', async (permission) => {
+      permissions = [permission];
+      crmPort.resolveTicketParties.mockRejectedValue(new TypeError('sin datos'));
+      const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      const result = await service.getDetail(TICKET_ID, actor);
+      expect(crmPort.resolveTicketParties).toHaveBeenCalled();
+      expect(result.requester).toMatchObject({ nameState: 'UNAVAILABLE' });
+      warn.mockRestore();
+    });
+
+    it('sin ninguna de las tres no consulta a CRM y responde NOT_PERMITTED', async () => {
+      permissions = [AccessPermissionKey.CRM_SUBSCRIBERS_DOCUMENT_READ];
+      const result = await service.getDetail(TICKET_ID, actor);
+      expect(crmPort.resolveTicketParties).not.toHaveBeenCalled();
+      expect(result.requester).toMatchObject({ nameState: 'NOT_PERMITTED', displayName: null });
+    });
+  });
+
   describe('S-2 lookupExecutionOrder', () => {
     it('403 sin operations.execution_orders.read, sin consultar la orden', async () => {
       permissions = [

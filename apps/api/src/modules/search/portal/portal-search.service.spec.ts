@@ -78,6 +78,12 @@ function provider(overrides: Partial<PortalSearchProvider>): PortalSearchProvide
   };
 }
 
+/** Proveedor gobernado solo por permiso: sin la propiedad `requiredRoles` (ADR-120 ola 1). */
+function providerWithoutRoles(): PortalSearchProvider {
+  const { requiredRoles: _roles, ...rest } = provider({});
+  return rest;
+}
+
 function build(providers: PortalSearchProvider[], permissions: AccessPermissionKey[]) {
   const audit = { logWithin: jest.fn().mockResolvedValue(undefined) };
   const service = new PortalSearchService(
@@ -224,6 +230,27 @@ describe('PortalSearchService', () => {
     expect(result.groups).toEqual([]);
     expect(withoutRole.search).not.toHaveBeenCalled();
     expect(withoutPermission.search).not.toHaveBeenCalled();
+  });
+
+  // ADR-120 ola 1: un proveedor sin `requiredRoles` lo gobierna solo el permiso, para cualquier categoría.
+  it('un proveedor sin roles declarados se consulta con el permiso, sea cual sea la categoría', async () => {
+    const byPermission = providerWithoutRoles();
+    const { service } = build([byPermission], [AccessPermissionKey.CRM_SUBSCRIBERS_READ]);
+
+    const result = await run(() => service.search(support, { q: 'Titular', limit: 5 }));
+
+    expect(result.groups).toHaveLength(1);
+    expect(byPermission.search).toHaveBeenCalledTimes(1);
+  });
+
+  it('un proveedor sin roles declarados no se consulta si falta el permiso', async () => {
+    const byPermission = providerWithoutRoles();
+    const { service } = build([byPermission], []);
+
+    const result = await run(() => service.search(support, { q: 'Titular', limit: 5 }));
+
+    expect(result.groups).toEqual([]);
+    expect(byPermission.search).not.toHaveBeenCalled();
   });
 
   it('no consulta un proveedor que no reconoce la clase de la consulta', async () => {
@@ -493,6 +520,14 @@ describe('PortalSearchProviderRegistry (D3, falla cerrado)', () => {
       null,
     ]);
     expect(registered).toEqual([valid]);
+  });
+
+  it('registra un proveedor sin roles (solo permiso) y descarta el que los declara vacíos', () => {
+    const registry = new PortalSearchProviderRegistry({} as DiscoveryService);
+    const byPermission = providerWithoutRoles();
+    expect(
+      registry.register([byPermission, provider({ group: 'user', requiredRoles: [] })]),
+    ).toEqual([byPermission]);
   });
 
   it('descubre los proveedores marcados en cualquier módulo', async () => {

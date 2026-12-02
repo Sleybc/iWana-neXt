@@ -72,15 +72,15 @@ describe('SubscriberTaxController: permisos efectivos y titular bloqueado', () =
     jest.clearAllMocks();
   });
   it.each([
-    ['get', '', AccessPermissionKey.CRM_SUBSCRIBERS_READ],
-    ['put', '/assignments', AccessPermissionKey.CRM_SUBSCRIBERS_MANAGE],
+    ['get', '', AccessPermissionKey.CRM_SUBSCRIBERS_TAX_READ],
+    ['put', '/assignments', AccessPermissionKey.CRM_SUBSCRIBERS_TAX_MANAGE],
     [
       'patch',
       '/assignments/00000000-0000-4000-8000-000000000002',
-      AccessPermissionKey.CRM_SUBSCRIBERS_MANAGE,
+      AccessPermissionKey.CRM_SUBSCRIBERS_TAX_MANAGE,
     ],
-    ['post', '/suggest-vat', AccessPermissionKey.CRM_SUBSCRIBERS_MANAGE],
-    ['post', '/confirm', AccessPermissionKey.CRM_SUBSCRIBERS_MANAGE],
+    ['post', '/suggest-vat', AccessPermissionKey.CRM_SUBSCRIBERS_TAX_MANAGE],
+    ['post', '/confirm', AccessPermissionKey.CRM_SUBSCRIBERS_TAX_MANAGE],
   ] as const)(
     '%s %s rechaza sin permiso y admite la clave correspondiente',
     async (method, path, permission) => {
@@ -94,7 +94,7 @@ describe('SubscriberTaxController: permisos efectivos y titular bloqueado', () =
     },
   );
   it('confirm rechaza titular bloqueado antes de llamar al servicio', async () => {
-    grants = [AccessPermissionKey.CRM_SUBSCRIBERS_MANAGE];
+    grants = [AccessPermissionKey.CRM_SUBSCRIBERS_TAX_MANAGE];
     blocked = true;
     const response = await request(app.getHttpServer())
       .post(base + '/confirm')
@@ -108,7 +108,7 @@ describe('SubscriberTaxController: permisos efectivos y titular bloqueado', () =
     ['post', '/suggest-vat'],
     ['post', '/confirm'],
   ] as const)('%s %s rechaza READ sin MANAGE antes de mutar', async (method, path) => {
-    grants = [AccessPermissionKey.CRM_SUBSCRIBERS_READ];
+    grants = [AccessPermissionKey.CRM_SUBSCRIBERS_TAX_READ];
     await request(app.getHttpServer())
       [method](base + path)
       .send({ assignments: [] })

@@ -186,6 +186,14 @@ const SUBSCRIBER_SECTION_SCHEMAS = {
  */
 const SORTABLE_FIELDS: string[] = [];
 
+/**
+ * 404 de un suscriptor inexistente. El alcance «asignados» responde exactamente el mismo, cuerpo
+ * incluido, para no revelar que el suscriptor existe (ADR-120 SR-03).
+ */
+export function subscriberNotFound(id: string): NotFoundException {
+  return new NotFoundException(`Suscriptor ${id} no encontrado`);
+}
+
 /** Proyección interna antes de serializar el sujeto protegido en el controller. */
 type Subscriber360ServiceView = Omit<
   Subscriber360Response,
@@ -784,6 +792,11 @@ export class SubscribersService implements CrmSubscriberReadPort {
     customerSegment?: CustomerSegment | undefined;
     stratum?: number | undefined;
     search?: string | undefined;
+    /**
+     * Solo con `true` la búsqueda libre compara documento, teléfono, correo y NIT de persona
+     * natural (ADR-120 SR-02, SEC-07). Por defecto no; el NIT de persona jurídica sigue.
+     */
+    matchIdentifiers?: boolean | undefined;
     contactPending?: boolean | undefined;
     fiscalIncomplete?: boolean | undefined;
     withoutLiveServices?: boolean | undefined;
@@ -865,25 +878,36 @@ export class SubscribersService implements CrmSubscriberReadPort {
           const nitWithDigit = /^(\d{5,15})-(\d)$/u.exec(unformattedNit);
           const searchPattern = `%${escapeLikePattern(term)}%`;
           const escapeClause = String.raw`ESCAPE E'\\'`;
+          const nitMatch = `(s.nit ILIKE :search ${escapeClause}
+              OR (s.nit = :nitBase AND (CAST(:nitDigit AS text) IS NULL
+                OR s.nitVerificationDigit IS NULL OR s.nitVerificationDigit = :nitDigit)))`;
+          // SEC-07: comparar identificadores es opt-in explícito (`true`); por defecto, no.
+          const matchIdentifiers = filters.matchIdentifiers === true;
+          // SR-02: sin `lookup` solo sigue el NIT de persona jurídica, que identifica a la empresa.
+          const identifierMatch = matchIdentifiers
+            ? `OR ${nitMatch}
+              OR s.documentNumberHash = :docHash
+              OR s.phoneHash = :phoneHash
+              OR s.emailHash = :emailHash`
+            : `OR (s.personType = :juridica AND ${nitMatch})`;
           query.andWhere(
             `(s.firstName ILIKE :search ${escapeClause}
               OR s.lastName ILIKE :search ${escapeClause}
               OR concat_ws(' ', s.firstName, s.lastName) ILIKE :search ${escapeClause}
               OR s.businessName ILIKE :search ${escapeClause}
               OR s.commercialName ILIKE :search ${escapeClause}
-              OR s.nit ILIKE :search ${escapeClause}
-              OR (s.nit = :nitBase AND (CAST(:nitDigit AS text) IS NULL
-                OR s.nitVerificationDigit IS NULL OR s.nitVerificationDigit = :nitDigit))
-              OR s.documentNumberHash = :docHash
-              OR s.phoneHash = :phoneHash
-              OR s.emailHash = :emailHash)`,
+              ${identifierMatch})`,
             {
               search: searchPattern,
               nitBase: nitWithDigit?.[1] ?? unformattedNit,
               nitDigit: nitWithDigit?.[2] ?? null,
-              docHash: hashDocumentNumber(term, this.piiHashKey),
-              phoneHash: this.hmacPhoneHash(term),
-              emailHash: hashEmail(term, this.piiHashKey),
+              ...(matchIdentifiers
+                ? {
+                    docHash: hashDocumentNumber(term, this.piiHashKey),
+                    phoneHash: this.hmacPhoneHash(term),
+                    emailHash: hashEmail(term, this.piiHashKey),
+                  }
+                : { juridica: PersonType.JURIDICA }),
             },
           );
         }
@@ -1014,7 +1038,7 @@ export class SubscribersService implements CrmSubscriberReadPort {
     );
 
     if (!entity) {
-      throw new NotFoundException(`Suscriptor ${id} no encontrado`);
+      throw subscriberNotFound(id);
     }
 
     const hydrated = this.decryptSubscriberFields(entity);

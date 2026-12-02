@@ -34,6 +34,7 @@ import {
 import { deriveSubscriberBadges } from './subscriber-badges';
 import { SubscriberActivityCard } from './SubscriberActivityCard';
 import { SubscriberIdentityCard } from './SubscriberIdentityCard';
+import { useSubscriberFieldAccess } from './subscriber-field-access';
 import {
   SubscriberActiveTicketsCard,
   SubscriberNextChargeCard,
@@ -169,13 +170,18 @@ export function SubscriberOverviewTab({
   const { subscriber, contracts, expedienteSummary } = subscriber360;
   const anonymizedAt = subscriber.anonymizedAt;
   const { hasPermission } = usePermissions();
+  const fieldAccess = useSubscriberFieldAccess();
   const canReadBilling = hasPermission(AccessPermissionKey.BILLING_INVOICES_READ);
   const canReadTickets = hasPermission(AccessPermissionKey.ASSURANCE_TICKETS_READ);
   const canReadVisits = hasPermission(AccessPermissionKey.WFM_SCHEDULE_READ);
   // Mapa y documento con el mismo criterio con que hoy los muestra la pestaña Datos (CA-4).
   const personalVisible = !anonymizedAt && !subscriber.privacyRestricted;
+  // Sin el grupo Dirección el mapa no se muestra (coordenadas son parte del grupo).
   const mapCoordinates =
-    personalVisible && subscriber.latitude != null && subscriber.longitude != null
+    personalVisible &&
+    fieldAccess.address &&
+    subscriber.latitude != null &&
+    subscriber.longitude != null
       ? { latitude: Number(subscriber.latitude), longitude: Number(subscriber.longitude) }
       : null;
   const activeContract = contracts.find((contract) => contract.status === 'ACTIVE') ?? null;

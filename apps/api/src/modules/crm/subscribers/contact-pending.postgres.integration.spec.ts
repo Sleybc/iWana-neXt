@@ -13,7 +13,6 @@ import {
   TaxRegime,
   VatTreatment,
   VatResponsibility,
-  UserRole,
 } from '@iwana/shared';
 import { encryptAes256Gcm, parseEncryptionKeyHex } from '../../../common/crypto/aes-gcm.util';
 import { hashDocumentNumber } from '../../../common/crypto/hash-document.util';
@@ -40,6 +39,7 @@ import { SubscriberCreationService } from './subscriber-creation.service';
 import { PRIMARY_SERVICE_PROJECTION_SQL, SubscribersService } from './subscribers.service';
 import { VatTreatmentService } from './vat-treatment.service';
 import { projectSubscriberForList } from './subscriber-projection';
+import { ADMIN_FULL_ACCESS_PERMISSIONS } from '../../access-control/access-control.constants';
 import { ExpedienteRecord } from '../expedientes/entities/expediente-record.entity';
 import { ContactAttempt } from '../expedientes/entities/contact-attempt.entity';
 import { ConsentRecord } from '../expedientes/entities/consent-record-v2.entity';
@@ -56,6 +56,12 @@ import {
   applyTenantMigrationsInOrder,
 } from '../../../../../../packages/database/src/migrations/tenant/runner';
 import { ephemeralSchemaName } from '../../../../../../packages/database/test/ephemeral-schema';
+
+/** Proyección del listado con el acceso completo de ADMIN (ADR-120: por permisos, no por rol). */
+const ADMIN_ACCESS = {
+  granted: new Set<string>(ADMIN_FULL_ACCESS_PERMISSIONS),
+  canSeeBlocked: false,
+};
 
 const dbAvailable = process.env['IWANA_DB_INTEGRATION_AVAILABLE'] === 'true';
 const describeWithDb = dbAvailable ? describe : describe.skip;
@@ -268,7 +274,7 @@ describeWithDb('Contacto pendiente de subscriber — PostgreSQL real', () => {
         subscribersService.findAll({ search: 'Persona Sintética E3' }),
       );
     expect((await searchListed()).data.map(({ id }) => id)).not.toContain(subscriberId);
-    expect(projectSubscriberForList(subscriber, UserRole.ADMIN).contactPending).toBe(true);
+    expect(projectSubscriberForList(subscriber, ADMIN_ACCESS).contactPending).toBe(true);
     expect(subscriber.emailEncrypted).toBeNull();
     expect(subscriber.phoneEncrypted).toBeNull();
     if (!subscriber.partyId) throw new Error('La conversión no vinculó Party.');
@@ -342,7 +348,7 @@ describeWithDb('Contacto pendiente de subscriber — PostgreSQL real', () => {
     expect(activated.status).toBe(SubscriberStatus.ACTIVE);
     expect(activated.activatedAt).toBeInstanceOf(Date);
     expect((await searchListed()).data.map(({ id }) => id)).toContain(subscriberId);
-    expect(projectSubscriberForList(activated, UserRole.ADMIN).contactPending).toBe(false);
+    expect(projectSubscriberForList(activated, ADMIN_ACCESS).contactPending).toBe(false);
 
     const visibleBeforeBlock = await TenantContext.run(context(), () =>
       subscribersService.search({ documentNumber: '77000001' }),
@@ -580,7 +586,7 @@ describeWithDb('Contacto pendiente de subscriber — PostgreSQL real', () => {
     expect(suspended?.otherLiveServicesCount).toBe(1);
     expect(cancelled?.primaryService).toBeNull();
     expect(anonymized?.anonymizedAt).not.toBeNull();
-    const anonymizedProjection = projectSubscriberForList(anonymized!, UserRole.ADMIN);
+    const anonymizedProjection = projectSubscriberForList(anonymized!, ADMIN_ACCESS);
     expect(anonymizedProjection.primaryService).toBeNull();
 
     const after = await TenantContext.run(context(), () => subscribersService.getQueueCounts());
@@ -793,8 +799,13 @@ describeWithDb('Contacto pendiente de subscriber — PostgreSQL real', () => {
     );
     expect(await queueCounts()).toEqual(countsBefore);
 
+    // SEC-07: comparar identificadores es opt-in explícito del servicio; por defecto, no.
     const search = (term: string, status?: SubscriberStatus, page = 1, limit = 20) =>
-      TenantContext.run(context(), () => service.findAll({ search: term, status, page, limit }));
+      TenantContext.run(context(), () =>
+        service.findAll({ search: term, status, page, limit, matchIdentifiers: true }),
+      );
+    const byDefault = await TenantContext.run(context(), () => service.findAll({ search: number }));
+    expect(byDefault.total).toBe(0);
 
     const ambiguous = await search(number);
     expect(ambiguous.total).toBe(2);

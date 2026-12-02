@@ -26,6 +26,7 @@ import {
   ApiOkResponse,
   ApiOperation,
   ApiQuery,
+  ApiResponse,
   ApiTags,
   getSchemaPath,
 } from '@nestjs/swagger';
@@ -400,9 +401,14 @@ export class ExpedientesController {
   @Post(':id/retry-conversion')
   @GuardBlockedTitular()
   @Roles(UserRole.ADMIN, PlatformRole.SYSTEM_ADMIN)
-  @Permissions(AccessPermissionKey.CRM_SUBSCRIBERS_MANAGE)
+  @Permissions(AccessPermissionKey.CRM_EXPEDIENTES_RETRY_CONVERSION)
   @SkipAudit()
   @ApiOperation({ summary: 'Reintentar evento de conversión pendiente del expediente' })
+  @ApiResponse({
+    status: 403,
+    description:
+      'Sin crm.expedientes.retry_conversion (antes crm.subscribers.manage). Hasta la ola 5 conserva además el techo de roles.',
+  })
   async retryConversion(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: JwtPayload) {
     const data = await this.expedienteService.retryConversionEvent(id, user.sub);
     return { data };

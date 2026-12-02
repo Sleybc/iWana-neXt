@@ -213,13 +213,7 @@ describeWithDb('Contrato firmado en Documentos y copia por correo: PostgreSQL re
       audit,
       config,
     );
-    documents = new SignedContractDocumentsService(
-      dataSource,
-      contracts,
-      signature,
-      { getEffectivePermissionsForUser: jest.fn(async () => granted) } as never,
-      audit,
-    );
+    documents = new SignedContractDocumentsService(dataSource, contracts, signature, audit);
     processor = new ContractSignedCopyProcessor(
       dataSource,
       signature,
@@ -264,9 +258,7 @@ describeWithDb('Contrato firmado en Documentos y copia por correo: PostgreSQL re
 
   it('CA-9: lista el contrato firmado y marca la descarga según el permiso del documento', async () => {
     const f = await fixture();
-    const without = await inContext(() =>
-      documents.listForSubscriber(f.subscriberId, { sub: reader } as never),
-    );
+    const without = await inContext(() => documents.listForSubscriber(f.subscriberId, granted));
     expect(without).toEqual([
       {
         contractId: f.contractId,
@@ -278,7 +270,7 @@ describeWithDb('Contrato firmado en Documentos y copia por correo: PostgreSQL re
     ]);
     granted = [AccessPermissionKey.CRM_SUBSCRIBERS_DOCUMENT_READ];
     const withPermission = await inContext(() =>
-      documents.listForSubscriber(f.subscriberId, { sub: reader } as never),
+      documents.listForSubscriber(f.subscriberId, granted),
     );
     expect(withPermission[0]).toMatchObject({ downloadable: true, restriction: null });
   });
@@ -286,7 +278,9 @@ describeWithDb('Contrato firmado en Documentos y copia por correo: PostgreSQL re
   it('descarga con permiso: devuelve el PDF verificado y audita el acceso', async () => {
     const f = await fixture();
     granted = [AccessPermissionKey.CRM_SUBSCRIBERS_DOCUMENT_READ];
-    const pdf = await inContext(() => documents.download(f.contractId, { sub: reader } as never));
+    const pdf = await inContext(() =>
+      documents.download(f.contractId, { sub: reader } as never, granted),
+    );
     expect(pdf.equals(f.signed)).toBe(true);
     const audits = await rows<{ action: string; new_value: { purpose?: string } }>(
       `SELECT action, new_value FROM audit_logs WHERE entity_id = $1`,
@@ -305,7 +299,7 @@ describeWithDb('Contrato firmado en Documentos y copia por correo: PostgreSQL re
   it('sin crm.subscribers.document.read: 403 con código propio y sin auditoría de acceso', async () => {
     const f = await fixture();
     const error = await inContext(() =>
-      documents.download(f.contractId, { sub: reader } as never),
+      documents.download(f.contractId, { sub: reader } as never, granted),
     ).catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(ForbiddenException);
     expect((error as ForbiddenException).getResponse()).toMatchObject({
@@ -322,7 +316,7 @@ describeWithDb('Contrato firmado en Documentos y copia por correo: PostgreSQL re
       contentType: 'application/octet-stream',
     });
     const error = await inContext(() =>
-      documents.download(f.contractId, { sub: reader } as never),
+      documents.download(f.contractId, { sub: reader } as never, granted),
     ).catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(ConflictException);
     expect((error as ConflictException).getResponse()).toMatchObject({
@@ -337,12 +331,10 @@ describeWithDb('Contrato firmado en Documentos y copia por correo: PostgreSQL re
       `UPDATE subscribers SET anonymized_at = now(), anonymized_request_id = $2 WHERE id = $1`,
       [f.subscriberId, randomUUID()],
     );
-    const list = await inContext(() =>
-      documents.listForSubscriber(f.subscriberId, { sub: reader } as never),
-    );
+    const list = await inContext(() => documents.listForSubscriber(f.subscriberId, granted));
     expect(list[0]).toMatchObject({ downloadable: false, restriction: 'TITULAR_RESTRICTED' });
     await expect(
-      inContext(() => documents.download(f.contractId, { sub: reader } as never)),
+      inContext(() => documents.download(f.contractId, { sub: reader } as never, granted)),
     ).rejects.toBeInstanceOf(ConflictException);
   });
 

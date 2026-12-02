@@ -114,6 +114,18 @@ describe('ExecutionOrderConsoleLinksService (contrato v1.8, CA-9/CA-10)', () => 
     expect(resolveTicketParties).not.toHaveBeenCalled();
   });
 
+  it.each([
+    AccessPermissionKey.CRM_SUBSCRIBERS_LIST,
+    AccessPermissionKey.CRM_SUBSCRIBERS_READ_ASSIGNED,
+  ])(
+    'con solo %s también emite el enlace al suscriptor (ADR-120 ola 1, SR-07)',
+    async (permission) => {
+      getPermissions.mockResolvedValue([permission]);
+      const links = await build().resolve(order, actor);
+      expect(links.subscriber?.id).toBe(SUBSCRIBER_ID);
+    },
+  );
+
   it('sin assurance.tickets.read el ticket es null y Assurance no se consulta', async () => {
     getPermissions.mockResolvedValue([
       AccessPermissionKey.CRM_SUBSCRIBERS_READ,

@@ -14,7 +14,6 @@ import {
   SignedContractDocumentSchema,
   type SignedContractDocument,
 } from '@iwana/shared';
-import { EffectivePermissionsService } from '../../../access-control/services/effective-permissions.service';
 import { AuditService } from '../../../audit/audit.service';
 import type { JwtPayload } from '../../../auth/interfaces/jwt-payload.interface';
 import { ContractsService } from '../contracts.service';
@@ -40,13 +39,13 @@ export class SignedContractDocumentsService {
     @InjectDataSource() private readonly dataSource: DataSource,
     private readonly contractsService: ContractsService,
     private readonly signatureService: ContractSignatureService,
-    private readonly permissions: EffectivePermissionsService,
     private readonly auditService: AuditService,
   ) {}
 
+  /** `permissions`: los efectivos del request (ADR-120 D4, H-4); ausentes, ninguno. */
   async listForSubscriber(
     subscriberId: string,
-    actor: JwtPayload,
+    permissions: readonly string[] = [],
   ): Promise<SignedContractDocument[]> {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
     const rows = (await runInTenantSchema(this.dataSource, schemaName, (qr) =>
@@ -62,7 +61,7 @@ export class SignedContractDocumentsService {
     if (rows.length === 0) return [];
 
     const titularRestricted = await this.isTitularRestricted(subscriberId);
-    const canReadDocument = await this.canReadDocument(actor);
+    const canReadDocument = this.canReadDocument(permissions);
     const restriction = titularRestricted
       ? 'TITULAR_RESTRICTED'
       : canReadDocument
@@ -79,9 +78,13 @@ export class SignedContractDocumentsService {
     );
   }
 
-  async download(contractId: string, actor: JwtPayload): Promise<Buffer> {
+  async download(
+    contractId: string,
+    actor: JwtPayload,
+    permissions: readonly string[] = [],
+  ): Promise<Buffer> {
     await this.contractsService.findOne(contractId);
-    if (!(await this.canReadDocument(actor))) {
+    if (!this.canReadDocument(permissions)) {
       throw new ForbiddenException({
         code: SIGNED_CONTRACT_DOCUMENT_RESTRICTED_CODE,
         message:
@@ -100,9 +103,8 @@ export class SignedContractDocumentsService {
     return pdf;
   }
 
-  private async canReadDocument(actor: JwtPayload): Promise<boolean> {
-    const granted = await this.permissions.getEffectivePermissionsForUser(actor.sub);
-    return granted.includes(AccessPermissionKey.CRM_SUBSCRIBERS_DOCUMENT_READ);
+  private canReadDocument(permissions: readonly string[]): boolean {
+    return permissions.includes(AccessPermissionKey.CRM_SUBSCRIBERS_DOCUMENT_READ);
   }
 
   private async isTitularRestricted(subscriberId: string): Promise<boolean> {

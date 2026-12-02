@@ -21,6 +21,7 @@ import {
   type Subscriber360Response,
 } from '@iwana/shared';
 import { SubscribersController } from '../subscribers.controller';
+import { subscriberProjectionAccess } from '../subscriber-projection';
 import { SubscribersService } from '../subscribers.service';
 import { AuditService } from '../../../audit/audit.service';
 import { EffectivePermissionsService } from '../../../access-control/services/effective-permissions.service';
@@ -32,6 +33,29 @@ import type { Request } from 'express';
 import { TenantContext } from '@iwana/db';
 import { SubscribersBlockedTitularGuard } from '../guards/subscribers-blocked-titular.guard';
 import { SubscriberLifecycleService } from '../subscriber-lifecycle.service';
+import { PersonalIdentifierLookupLimiter } from '../../../../common/personal-identifier-lookup-limiter';
+import { PERMISSIONS_KEY } from '../../../access-control/decorators/permissions.decorator';
+import { categoriesHoldingAny } from '../../../access-control/tests/category-keys';
+import { ROLES_KEY } from '../../../auth/decorators/roles.decorator';
+
+/**
+ * Equivalentes de `crm.subscribers.read` y `crm.subscribers.manage` anteriores a la migración 228
+ * (ADR-120 ola 1): las pruebas conservan su sentido con las claves divididas.
+ */
+const OLD_READ_EQUIVALENT = [
+  AccessPermissionKey.CRM_SUBSCRIBERS_LIST,
+  AccessPermissionKey.CRM_SUBSCRIBERS_LOOKUP,
+  AccessPermissionKey.CRM_SUBSCRIBERS_READ,
+  AccessPermissionKey.CRM_SUBSCRIBERS_LIFECYCLE_READ,
+];
+const OLD_MANAGE_EQUIVALENT = [
+  AccessPermissionKey.CRM_SUBSCRIBERS_CREATE,
+  AccessPermissionKey.CRM_SUBSCRIBERS_DELETE,
+  AccessPermissionKey.CRM_SUBSCRIBERS_STATUS_MANAGE,
+  AccessPermissionKey.CRM_SUBSCRIBERS_ANNOTATE,
+  AccessPermissionKey.CRM_SUBSCRIBERS_TAX_MANAGE,
+  AccessPermissionKey.CRM_SUBSCRIBERS_LIFECYCLE_NOTE_READ,
+];
 
 type OpenApiSchemaShape = {
   $ref?: string;
@@ -41,6 +65,7 @@ type OpenApiSchemaShape = {
   required?: string[];
   properties?: Record<string, OpenApiSchemaShape>;
   items?: OpenApiSchemaShape;
+  oneOf?: OpenApiSchemaShape[];
 };
 
 /**
@@ -93,6 +118,34 @@ describe('SubscribersController', () => {
   const effectivePermissionsServiceMock = {
     getEffectivePermissionsForUser: jest.fn().mockResolvedValue([]),
   };
+  /**
+   * ADR-120 H-4: el controlador ya no relee los permisos; usa los que el `PermissionsGuard` deja en
+   * el request. `grant` fija los del caso para el guard (pruebas HTTP) y para `access()`, que es lo
+   * que el request entrega al handler en las llamadas directas.
+   */
+  let granted: readonly string[] = [];
+  const grant = (permissions: readonly string[]) => {
+    granted = permissions;
+    effectivePermissionsServiceMock.getEffectivePermissionsForUser.mockResolvedValue([
+      ...permissions,
+    ]);
+  };
+  // Las llamadas directas no pasan por el guard: el lector ya tiene la ficha, el listado y sus
+  // grupos (como ADMIN, la categoría de `mockUser`); cada caso fija aparte el documento, la
+  // privacidad y los bloqueados, que es lo que estas pruebas verifican.
+  const READER_BASE = [
+    AccessPermissionKey.CRM_SUBSCRIBERS_LIST,
+    AccessPermissionKey.CRM_SUBSCRIBERS_LOOKUP,
+    AccessPermissionKey.CRM_SUBSCRIBERS_READ,
+    AccessPermissionKey.CRM_SUBSCRIBERS_CONTACT_READ,
+    AccessPermissionKey.CRM_SUBSCRIBERS_ADDRESS_READ,
+    AccessPermissionKey.CRM_SUBSCRIBERS_PERSONAL_READ,
+    AccessPermissionKey.CRM_SUBSCRIBERS_CONTACT_LIST,
+    AccessPermissionKey.CRM_SUBSCRIBERS_CONTACT_EMAIL_LIST,
+    AccessPermissionKey.CRM_SUBSCRIBERS_ADDRESS_LIST,
+    AccessPermissionKey.CRM_SUBSCRIBERS_DOCUMENT_LIST,
+  ];
+  const access = () => subscriberProjectionAccess([...READER_BASE, ...granted]);
   const subscriberLifecycleServiceMock = {
     cancelSubscriber: jest.fn().mockResolvedValue({
       id: 'sub-001',
@@ -102,6 +155,8 @@ describe('SubscribersController', () => {
     listHistory: jest.fn().mockResolvedValue({ data: [], meta: {} }),
   };
   const mockRequest = { ip: '127.0.0.1', headers: { 'user-agent': 'test-agent' } } as Request;
+  // Contador por hora de la búsqueda por identificador, compartido con el portal (SR-12).
+  const lookupLimiterMock = { consume: jest.fn().mockResolvedValue({ allowed: true }) };
 
   // Usuario autenticado de prueba
   const mockUser = {
@@ -215,7 +270,7 @@ describe('SubscribersController', () => {
   beforeEach(async () => {
     jest.clearAllMocks();
     privacyMarksReadPortMock.activeMarks.mockResolvedValue({});
-    effectivePermissionsServiceMock.getEffectivePermissionsForUser.mockResolvedValue([]);
+    grant([]);
     subscriberLifecycleServiceMock.cancelSubscriber.mockClear();
     subscriberLifecycleServiceMock.listHistory.mockClear();
     subscribersServiceMock.getQueueCounts.mockResolvedValue({
@@ -239,38 +294,40 @@ describe('SubscribersController', () => {
         { provide: SubscriberLifecycleService, useValue: subscriberLifecycleServiceMock },
         { provide: IPrivacyMarksReadPort, useValue: privacyMarksReadPortMock },
         { provide: getDataSourceToken(), useValue: dataSourceMock },
+        { provide: PersonalIdentifierLookupLimiter, useValue: lookupLimiterMock },
       ],
     }).compile();
 
     controller = module.get<SubscribersController>(SubscribersController);
   });
 
-  it('permite rol NOC en el listado de suscriptores para uso operativo', () => {
-    const roles = Reflect.getMetadata('roles', controller.findAll as object) as
-      | UserRole[]
-      | undefined;
-    expect(roles).toEqual([
-      UserRole.ADMIN,
-      UserRole.NOC,
-      UserRole.SALES,
-      UserRole.SUPPORT,
-      UserRole.ACCOUNTANT,
+  // ADR-120 ola 1: el listado y la búsqueda ya no llevan techo de roles; los decide la clave, y la
+  // reciben las mismas cinco categorías que antes pasaban `@Roles`.
+  const LIST_CATEGORIES = [
+    UserRole.ACCOUNTANT,
+    UserRole.ADMIN,
+    UserRole.NOC,
+    UserRole.SALES,
+    UserRole.SUPPORT,
+  ];
+
+  it('el listado no declara techo de roles: lo decide crm.subscribers.list, que trae NOC para uso operativo', () => {
+    expect(Reflect.getMetadata(ROLES_KEY, controller.findAll as object)).toBeUndefined();
+    expect(Reflect.getMetadata(PERMISSIONS_KEY, controller.findAll as object)).toEqual([
+      AccessPermissionKey.CRM_SUBSCRIBERS_LIST,
     ]);
-    expect(roles).not.toContain(UserRole.TECHNICIAN);
-    expect(roles).not.toContain(UserRole.AUDITOR);
+    const holders = categoriesHoldingAny(AccessPermissionKey.CRM_SUBSCRIBERS_LIST);
+    expect(holders).toEqual(LIST_CATEGORIES);
+    expect(holders).not.toContain(UserRole.TECHNICIAN);
+    expect(holders).not.toContain(UserRole.AUDITOR);
   });
 
-  it('permite solo los cinco roles ratificados en la búsqueda de suscriptores', () => {
-    const roles = Reflect.getMetadata('roles', controller.search as object) as
-      | UserRole[]
-      | undefined;
-    expect(roles).toEqual([
-      UserRole.ADMIN,
-      UserRole.NOC,
-      UserRole.SALES,
-      UserRole.SUPPORT,
-      UserRole.ACCOUNTANT,
+  it('la búsqueda no declara techo de roles y la reciben solo las cinco categorías ratificadas', () => {
+    expect(Reflect.getMetadata(ROLES_KEY, controller.search as object)).toBeUndefined();
+    expect(Reflect.getMetadata(PERMISSIONS_KEY, controller.search as object)).toEqual([
+      AccessPermissionKey.CRM_SUBSCRIBERS_LIST,
     ]);
+    expect(categoriesHoldingAny(AccessPermissionKey.CRM_SUBSCRIBERS_LIST)).toEqual(LIST_CATEGORIES);
   });
 
   it('documenta el envelope y el contrato completo de los resultados del listado', async () => {
@@ -297,7 +354,9 @@ describe('SubscribersController', () => {
         | { content?: Record<string, { schema?: OpenApiSchemaShape }> }
         | undefined;
       const responseSchema = searchResponse?.content?.['application/json']?.schema;
-      const itemSchema = responseSchema?.properties?.data?.items;
+      // ADR-120 RF-ACC-33: la búsqueda responde filas del listado o, por identificador, id y nombre.
+      const [itemSchema, lookupSchema] = responseSchema?.properties?.data?.items?.oneOf ?? [];
+      expect(lookupSchema?.required).toEqual(['id', 'displayName']);
 
       expect(itemSchema?.required).toContain('hasLiveContracts');
       expect(itemSchema?.required).toContain('anonymizedAt');
@@ -443,10 +502,7 @@ describe('SubscribersController', () => {
   describe('create', () => {
     it('crea un suscriptor persona natural y delega al servicio', async () => {
       subscribersServiceMock.create.mockResolvedValue(mockSubscriber);
-      effectivePermissionsServiceMock.getEffectivePermissionsForUser.mockResolvedValue([
-        AccessPermissionKey.CRM_SUBSCRIBERS_MANAGE,
-        AccessPermissionKey.CRM_SUBSCRIBERS_DOCUMENT_READ,
-      ]);
+      grant([...OLD_MANAGE_EQUIVALENT, AccessPermissionKey.CRM_SUBSCRIBERS_DOCUMENT_READ]);
 
       const dto = {
         personType: PersonType.NATURAL,
@@ -471,7 +527,7 @@ describe('SubscribersController', () => {
         ],
       };
 
-      const result = await controller.create(dto, mockUser, mockRequest);
+      const result = await controller.create(dto, mockUser, access(), mockRequest);
 
       expect(subscribersServiceMock.create).toHaveBeenCalledWith(dto, 'user-001', {
         ip: '127.0.0.1',
@@ -522,7 +578,7 @@ describe('SubscribersController', () => {
         ],
       };
 
-      const result = await controller.create(dto, mockUser, mockRequest);
+      const result = await controller.create(dto, mockUser, access(), mockRequest);
 
       expect(subscribersServiceMock.create).toHaveBeenCalledWith(dto, 'user-001', {
         ip: '127.0.0.1',
@@ -556,6 +612,7 @@ describe('SubscribersController', () => {
 
       const result = await controller.findAll(
         mockUser,
+        access(),
         SubscriberStatus.LEAD,
         PersonType.NATURAL,
         CustomerSegment.RESIDENTIAL,
@@ -602,6 +659,7 @@ describe('SubscribersController', () => {
 
       const result = await controller.findAll(
         mockUser,
+        access(),
         undefined,
         undefined,
         undefined,
@@ -656,6 +714,7 @@ describe('SubscribersController', () => {
 
       const listResult = await controller.findAll(
         mockUser,
+        access(),
         undefined,
         undefined,
         undefined,
@@ -665,9 +724,13 @@ describe('SubscribersController', () => {
         undefined,
         undefined,
       );
-      const searchResult = await controller.search({ nit: 'NIT-SENTINEL' }, mockUser);
+      const searchResult = await withTenantContext(() =>
+        controller.search({ nit: 'NIT-SENTINEL' }, mockUser, access()),
+      );
+      // SR-12: por identificador, el titular anonimizado responde igual que uno inexistente.
+      expect(searchResult.data).toEqual([]);
 
-      for (const result of [listResult, searchResult]) {
+      for (const result of [listResult]) {
         expect(result.data[0]).toMatchObject({
           privacyRestricted: false,
           anonymizedAt: anonymizedAt.toISOString(),
@@ -690,6 +753,7 @@ describe('SubscribersController', () => {
       subscribersServiceMock.findAll.mockResolvedValue({ data: [], total: 0, meta: {} });
       await controller.findAll(
         mockUser,
+        access(),
         undefined,
         undefined,
         undefined,
@@ -725,7 +789,7 @@ describe('SubscribersController', () => {
     });
     expect(subscribersServiceMock.getQueueCounts).toHaveBeenCalledTimes(1);
     expect(Reflect.getMetadata('permissions', controller.getQueueCounts as object)).toEqual([
-      AccessPermissionKey.CRM_SUBSCRIBERS_READ,
+      AccessPermissionKey.CRM_SUBSCRIBERS_LIST,
     ]);
   });
 
@@ -738,44 +802,51 @@ describe('SubscribersController', () => {
       ]);
       const user = { ...mockUser, role: UserRole.ADMIN } as JwtPayload;
 
-      const result = await controller.search({ nit: '900123456-7' }, user);
+      const result = await withTenantContext(() =>
+        controller.search({ nit: '900123456-7' }, user, access()),
+      );
 
       expect(subscribersServiceMock.search).toHaveBeenCalledWith({
         nit: '900123456-7',
         excludeBlocked: true,
         canSeeBlocked: false,
       });
-      expect(result.data).toHaveLength(1);
-      expect(result.data[0]).toHaveProperty('hasLiveContracts', true);
-      expect(result.data[0]).toHaveProperty('email', 'juan@example.com');
-      expect(result.data[0]).toHaveProperty('tenantId', 'tenant-001');
-      expect(auditServiceMock.log).toHaveBeenCalledWith(
+      // RF-ACC-33: solo id y nombre visible; auditada con el tipo y los ids, sin el término.
+      expect(result.data).toEqual([{ id: 'sub-001', displayName: 'Juan Pérez' }]);
+      expect(lookupLimiterMock.consume).toHaveBeenCalledWith('tenant-001', 'user-001');
+      // SEC-03: auditoría obligatoria en su propia transacción.
+      expect(auditServiceMock.logWithin).toHaveBeenCalledWith(
         expect.objectContaining({
           action: 'LIST_ACCESS',
+          entityType: 'SubscriberLookup',
           newValue: expect.objectContaining({
-            filters: expect.objectContaining({ exactCriteria: '(aplicado)' }),
+            surface: 'crm.subscribers.search',
+            identifierKinds: ['nit'],
+            resultCount: 1,
+            subscriberIds: ['sub-001'],
           }),
         }),
+        expect.anything(),
       );
+      expect(JSON.stringify(auditServiceMock.logWithin.mock.calls)).not.toContain('900123456');
     });
 
     it('busca suscriptor por email', async () => {
       subscribersServiceMock.search.mockResolvedValue([mockSubscriber]);
-      effectivePermissionsServiceMock.getEffectivePermissionsForUser.mockResolvedValue([
-        AccessPermissionKey.CRM_SUBSCRIBERS_DOCUMENT_READ,
-      ]);
+      grant([AccessPermissionKey.CRM_SUBSCRIBERS_DOCUMENT_READ]);
       const user = { ...mockUser, role: UserRole.ACCOUNTANT } as JwtPayload;
 
-      const result = await controller.search({ email: 'juan@example.com' }, user);
+      const result = await withTenantContext(() =>
+        controller.search({ email: 'juan@example.com' }, user, access()),
+      );
 
       expect(subscribersServiceMock.search).toHaveBeenCalledWith({
         email: 'juan@example.com',
         excludeBlocked: true,
         canSeeBlocked: false,
       });
-      expect(result.data).toHaveLength(1);
-      expect(result.data[0]).not.toHaveProperty('email');
-      expect(result.data[0]).toHaveProperty('documentNumber', '12345678');
+      // RF-ACC-33: ni el documento, aunque tenga `document.read`.
+      expect(result.data).toEqual([{ id: 'sub-001', displayName: 'Juan Pérez' }]);
     });
 
     it('busca libremente y registra solo marcador, nunca el texto', async () => {
@@ -786,7 +857,7 @@ describe('SubscribersController', () => {
       });
       const user = { ...mockUser, role: UserRole.ADMIN } as JwtPayload;
 
-      const result = await controller.search({ search: 'Ana Privada' }, user);
+      const result = await controller.search({ search: 'Ana Privada' }, user, access());
 
       expect(subscribersServiceMock.findAll).toHaveBeenCalledWith({
         status: undefined,
@@ -800,10 +871,15 @@ describe('SubscribersController', () => {
         contactPending: undefined,
         fiscalIncomplete: undefined,
         withoutLiveServices: undefined,
+        tagId: undefined,
         search: 'Ana Privada',
+        // SEC-01: el listado nunca compara identificadores.
+        matchIdentifiers: false,
         excludeBlocked: true,
         canSeeBlocked: false,
       });
+      // Un nombre no consume el contador de identificadores (SR-12).
+      expect(lookupLimiterMock.consume).not.toHaveBeenCalled();
       expect(result.data[0]).toHaveProperty('id', 'sub-001');
       const auditEntry = JSON.stringify(auditServiceMock.log.mock.calls.at(-1)?.[0]);
       expect(auditEntry).toContain('(aplicado)');
@@ -817,7 +893,7 @@ describe('SubscribersController', () => {
     it('obtiene suscriptor por ID con PII descifrado', async () => {
       subscribersServiceMock.findById.mockResolvedValue(mockSubscriber);
 
-      const result = await controller.findById('sub-001', mockUser);
+      const result = await controller.findById('sub-001', mockUser, access());
 
       expect(subscribersServiceMock.findById).toHaveBeenCalledWith('sub-001', false);
       expect(auditServiceMock.log).toHaveBeenCalledWith(
@@ -834,7 +910,7 @@ describe('SubscribersController', () => {
     it('incluye partyId nulo para un suscriptor heredado y no lo agrega a auditoría', async () => {
       subscribersServiceMock.findById.mockResolvedValue({ ...mockSubscriber, partyId: null });
 
-      const result = await controller.findById('sub-001', mockUser);
+      const result = await controller.findById('sub-001', mockUser, access());
 
       expect(result.data).toHaveProperty('partyId', null);
       const auditPayload = JSON.stringify(auditServiceMock.log.mock.calls.at(-1)?.[0]);
@@ -846,7 +922,7 @@ describe('SubscribersController', () => {
         'party-test-001': ['DATOS_BLOQUEADOS'],
       });
 
-      const result = await controller.findById('sub-001', mockUser);
+      const result = await controller.findById('sub-001', mockUser, access());
 
       expect(result.data).toMatchObject({
         privacyRestricted: true,
@@ -868,11 +944,11 @@ describe('SubscribersController', () => {
       privacyMarksReadPortMock.activeMarks.mockResolvedValue({
         'party-test-001': ['DATOS_BLOQUEADOS'],
       });
-      effectivePermissionsServiceMock.getEffectivePermissionsForUser.mockResolvedValue([
-        'crm.blocked_data.read',
-      ]);
+      grant(['crm.blocked_data.read']);
 
-      const result = await withTenantContext(() => controller.findById('sub-001', mockUser));
+      const result = await withTenantContext(() =>
+        controller.findById('sub-001', mockUser, access()),
+      );
 
       expect(result.data).toMatchObject({ privacyRestricted: false, firstName: 'Juan' });
       expect(auditServiceMock.logWithin).toHaveBeenCalledWith(
@@ -891,12 +967,10 @@ describe('SubscribersController', () => {
       privacyMarksReadPortMock.activeMarks.mockResolvedValue({
         'party-test-001': ['DATOS_BLOQUEADOS'],
       });
-      effectivePermissionsServiceMock.getEffectivePermissionsForUser.mockResolvedValue([
-        AccessPermissionKey.CRM_BLOCKED_DATA_READ,
-      ]);
+      grant([AccessPermissionKey.CRM_BLOCKED_DATA_READ]);
       auditServiceMock.logWithin.mockRejectedValueOnce(new Error('synthetic audit failure'));
 
-      const request = withTenantContext(() => controller.findById('sub-001', mockUser));
+      const request = withTenantContext(() => controller.findById('sub-001', mockUser, access()));
       const error = await request.catch((reason: unknown) => reason);
       expect(error).toBeInstanceOf(ServiceUnavailableException);
       expect((error as ServiceUnavailableException).getStatus()).toBe(503);
@@ -920,7 +994,7 @@ describe('SubscribersController', () => {
       subscribersServiceMock.update.mockResolvedValue(updatedSubscriber);
 
       const dto = { personType: PersonType.JURIDICA };
-      const result = await controller.update('sub-001', dto, mockUser);
+      const result = await controller.update('sub-001', dto, mockUser, access());
 
       expect(subscribersServiceMock.update).toHaveBeenCalledWith('sub-001', dto, 'user-001', {
         canWriteDocument: false,
@@ -938,7 +1012,7 @@ describe('SubscribersController', () => {
       subscribersServiceMock.update.mockResolvedValue(updatedSubscriber);
 
       const dto = { city: 'Medellín' };
-      const result = await controller.update('sub-001', dto, mockUser);
+      const result = await controller.update('sub-001', dto, mockUser, access());
 
       expect(subscribersServiceMock.update).toHaveBeenCalledWith('sub-001', dto, 'user-001', {
         canWriteDocument: false,
@@ -973,6 +1047,7 @@ describe('SubscribersController', () => {
         'contact',
         { email: 'contact-test@example.invalid' },
         mockUser,
+        access(),
       );
 
       expect(subscribersServiceMock.updateSection).toHaveBeenCalledWith(
@@ -1042,7 +1117,7 @@ describe('SubscribersController', () => {
         reason: 'Documentación completa',
       };
 
-      const result = await controller.transitionStatus('sub-001', dto, mockUser);
+      const result = await controller.transitionStatus('sub-001', dto, mockUser, access());
 
       expect(subscribersServiceMock.transitionStatus).toHaveBeenCalledWith(
         'sub-001',
@@ -1056,7 +1131,9 @@ describe('SubscribersController', () => {
     it('rechaza cambios directos a estados derivados', async () => {
       const dto = { targetStatus: SubscriberStatus.SUSPENDED as const };
 
-      await expect(controller.transitionStatus('sub-001', dto, mockUser)).rejects.toMatchObject({
+      await expect(
+        controller.transitionStatus('sub-001', dto, mockUser, access()),
+      ).rejects.toMatchObject({
         response: expect.objectContaining({ code: 'SUBSCRIBER_STATUS_DERIVED' }),
       });
       expect(subscribersServiceMock.transitionStatus).not.toHaveBeenCalled();
@@ -1066,13 +1143,11 @@ describe('SubscribersController', () => {
   // ── GET /crm/subscribers/:id/lifecycle-changes ──
 
   describe('lifecycleChanges', () => {
-    it('expone la nota a CRM_SUBSCRIBERS_MANAGE para un suscriptor no bloqueado y audita acceso', async () => {
-      effectivePermissionsServiceMock.getEffectivePermissionsForUser.mockResolvedValue([
-        AccessPermissionKey.CRM_SUBSCRIBERS_MANAGE,
-      ]);
+    it('expone la nota a CRM_SUBSCRIBERS_LIFECYCLE_NOTE_READ para un suscriptor no bloqueado y audita acceso', async () => {
+      grant([...OLD_MANAGE_EQUIVALENT]);
 
       const result = await withTenantContext(() =>
-        controller.lifecycleChanges('sub-001', mockUser, 1, 10),
+        controller.lifecycleChanges('sub-001', mockUser, access(), 1, 10),
       );
 
       expect(result).toEqual({ data: [], meta: {} });
@@ -1091,12 +1166,10 @@ describe('SubscribersController', () => {
       privacyMarksReadPortMock.activeMarks.mockResolvedValue({
         'party-test-001': ['DATOS_BLOQUEADOS'],
       });
-      effectivePermissionsServiceMock.getEffectivePermissionsForUser.mockResolvedValue([
-        AccessPermissionKey.CRM_SUBSCRIBERS_MANAGE,
-      ]);
+      grant([...OLD_MANAGE_EQUIVALENT]);
 
       await expect(
-        withTenantContext(() => controller.lifecycleChanges('sub-001', mockUser)),
+        withTenantContext(() => controller.lifecycleChanges('sub-001', mockUser, access())),
       ).rejects.toBeInstanceOf(ForbiddenException);
 
       expect(subscriberLifecycleServiceMock.listHistory).not.toHaveBeenCalled();
@@ -1114,12 +1187,9 @@ describe('SubscribersController', () => {
       privacyMarksReadPortMock.activeMarks.mockResolvedValue({
         'party-test-001': ['DATOS_BLOQUEADOS'],
       });
-      effectivePermissionsServiceMock.getEffectivePermissionsForUser.mockResolvedValue([
-        AccessPermissionKey.CRM_SUBSCRIBERS_MANAGE,
-        AccessPermissionKey.PRIVACY_READ,
-      ]);
+      grant([...OLD_MANAGE_EQUIVALENT, AccessPermissionKey.PRIVACY_READ]);
 
-      await withTenantContext(() => controller.lifecycleChanges('sub-001', mockUser));
+      await withTenantContext(() => controller.lifecycleChanges('sub-001', mockUser, access()));
 
       expect(subscribersServiceMock.findById).toHaveBeenCalledWith('sub-001', true);
       expect(subscriberLifecycleServiceMock.listHistory).toHaveBeenCalledWith('sub-001', {
@@ -1142,12 +1212,9 @@ describe('SubscribersController', () => {
       privacyMarksReadPortMock.activeMarks.mockResolvedValue({
         'party-test-001': ['DATOS_BLOQUEADOS'],
       });
-      effectivePermissionsServiceMock.getEffectivePermissionsForUser.mockResolvedValue([
-        AccessPermissionKey.CRM_SUBSCRIBERS_MANAGE,
-        AccessPermissionKey.CRM_BLOCKED_DATA_READ,
-      ]);
+      grant([...OLD_MANAGE_EQUIVALENT, AccessPermissionKey.CRM_BLOCKED_DATA_READ]);
 
-      await withTenantContext(() => controller.lifecycleChanges('sub-001', mockUser));
+      await withTenantContext(() => controller.lifecycleChanges('sub-001', mockUser, access()));
 
       expect(subscribersServiceMock.findById).toHaveBeenCalledWith('sub-001', true);
       expect(subscriberLifecycleServiceMock.listHistory).toHaveBeenCalledWith('sub-001', {
@@ -1175,7 +1242,7 @@ describe('SubscribersController', () => {
       { permissions: [AccessPermissionKey.CRM_BLOCKED_DATA_READ] },
       { permissions: [AccessPermissionKey.PRIVACY_READ] },
     ])('filtra detalles según permiso efectivo $permissions', async ({ permissions }) => {
-      effectivePermissionsServiceMock.getEffectivePermissionsForUser.mockResolvedValue(permissions);
+      grant(permissions);
       subscribersServiceMock.get360View.mockResolvedValue({
         subscriber: mockSubscriber,
         contacts: [],
@@ -1188,7 +1255,9 @@ describe('SubscribersController', () => {
         timelineSeed: [],
         provisioningReadiness: mockProvisioningReadiness,
       });
-      const { data } = await withTenantContext(() => controller.get360View('sub-001', mockUser));
+      const { data } = await withTenantContext(() =>
+        controller.get360View('sub-001', mockUser, access()),
+      );
       const allowed = permissions.includes(AccessPermissionKey.PRIVACY_READ);
       expect(data).toHaveProperty('privacyDetailsRestricted', !allowed);
       expect(data.habeasData).toHaveLength(allowed ? 1 : 0);
@@ -1209,7 +1278,9 @@ describe('SubscribersController', () => {
         provisioningReadiness: mockProvisioningReadiness,
       });
 
-      const result = await withTenantContext(() => controller.get360View('sub-001', mockUser));
+      const result = await withTenantContext(() =>
+        controller.get360View('sub-001', mockUser, access()),
+      );
       const response: Subscriber360Response = result.data;
 
       expect(subscribersServiceMock.get360View).toHaveBeenCalledWith('sub-001', false);
@@ -1247,9 +1318,7 @@ describe('SubscribersController', () => {
     ])(
       'aplica crm.subscribers.document.read al documento fiscal de los contratos (S-13) $permissions',
       async ({ permissions, expected }) => {
-        effectivePermissionsServiceMock.getEffectivePermissionsForUser.mockResolvedValue(
-          permissions,
-        );
+        grant(permissions);
         subscribersServiceMock.get360View.mockResolvedValue({
           subscriber: mockSubscriber,
           contacts: [],
@@ -1262,7 +1331,9 @@ describe('SubscribersController', () => {
           provisioningReadiness: mockProvisioningReadiness,
         });
 
-        const { data } = await withTenantContext(() => controller.get360View('sub-001', mockUser));
+        const { data } = await withTenantContext(() =>
+          controller.get360View('sub-001', mockUser, access()),
+        );
 
         expect(data.contracts[0]).toHaveProperty('fiscalDocument', expected);
       },
@@ -1281,7 +1352,9 @@ describe('SubscribersController', () => {
         provisioningReadiness: mockProvisioningReadiness,
       });
 
-      const result = await withTenantContext(() => controller.get360View('sub-001', mockUser));
+      const result = await withTenantContext(() =>
+        controller.get360View('sub-001', mockUser, access()),
+      );
       const response: Subscriber360Response = result.data;
 
       expect(response.subscriber).toHaveProperty('partyId', null);
@@ -1336,7 +1409,7 @@ describe('SubscribersController', () => {
         provisioningReadiness: mockProvisioningReadiness,
       });
 
-      const result = await controller.get360View('sub-001', mockUser);
+      const result = await controller.get360View('sub-001', mockUser, access());
       const response: Subscriber360Response = result.data;
 
       expect(response.subscriber).toMatchObject({ privacyRestricted: true, firstName: null });
@@ -1378,9 +1451,7 @@ describe('SubscribersController', () => {
       privacyMarksReadPortMock.activeMarks.mockResolvedValue({
         'party-test-001': ['DATOS_BLOQUEADOS'],
       });
-      effectivePermissionsServiceMock.getEffectivePermissionsForUser.mockResolvedValue([
-        AccessPermissionKey.PRIVACY_READ,
-      ]);
+      grant([AccessPermissionKey.PRIVACY_READ]);
       subscribersServiceMock.get360View.mockResolvedValue({
         subscriber: mockSubscriber,
         privacyMarks: ['DATOS_BLOQUEADOS'],
@@ -1394,7 +1465,9 @@ describe('SubscribersController', () => {
         provisioningReadiness: mockProvisioningReadiness,
       });
 
-      const result = await withTenantContext(() => controller.get360View('sub-001', mockUser));
+      const result = await withTenantContext(() =>
+        controller.get360View('sub-001', mockUser, access()),
+      );
       const response: Subscriber360Response = result.data;
 
       expect(response.subscriber.privacyRestricted).toBe(false);
@@ -1430,7 +1503,9 @@ describe('SubscribersController', () => {
         provisioningReadiness: mockProvisioningReadiness,
       });
 
-      const result = await withTenantContext(() => controller.get360View('sub-001', mockUser));
+      const result = await withTenantContext(() =>
+        controller.get360View('sub-001', mockUser, access()),
+      );
       const response: Subscriber360Response = result.data;
 
       expect(response.subscriber).toMatchObject({
@@ -1582,14 +1657,11 @@ describe('SubscribersController', () => {
 
   describe('número de documento del titular', () => {
     const withDocument = [
-      AccessPermissionKey.CRM_SUBSCRIBERS_READ,
-      AccessPermissionKey.CRM_SUBSCRIBERS_MANAGE,
+      ...OLD_READ_EQUIVALENT,
+      ...OLD_MANAGE_EQUIVALENT,
       AccessPermissionKey.CRM_SUBSCRIBERS_DOCUMENT_READ,
     ];
-    const withoutDocument = [
-      AccessPermissionKey.CRM_SUBSCRIBERS_READ,
-      AccessPermissionKey.CRM_SUBSCRIBERS_MANAGE,
-    ];
+    const withoutDocument = [...OLD_READ_EQUIVALENT, ...OLD_MANAGE_EQUIVALENT];
 
     function lastAuditValue(): Record<string, unknown> | undefined {
       return (auditServiceMock.log.mock.calls.at(-1)?.[0] as { newValue?: Record<string, unknown> })
@@ -1597,12 +1669,10 @@ describe('SubscribersController', () => {
     }
 
     it('detalle sin permiso: enmascarado, indicador en true y auditoría MASKED', async () => {
-      effectivePermissionsServiceMock.getEffectivePermissionsForUser.mockResolvedValue(
-        withoutDocument,
-      );
+      grant(withoutDocument);
       subscribersServiceMock.findById.mockResolvedValue(mockSubscriber);
 
-      const result = await controller.findById('sub-001', mockUser);
+      const result = await controller.findById('sub-001', mockUser, access());
 
       expect(result.data.documentNumber).toBe('••••5678');
       expect(result.data.documentNumberRestricted).toBe(true);
@@ -1611,12 +1681,10 @@ describe('SubscribersController', () => {
     });
 
     it('detalle con permiso: completo, indicador en false y auditoría FULL sin el número', async () => {
-      effectivePermissionsServiceMock.getEffectivePermissionsForUser.mockResolvedValue(
-        withDocument,
-      );
+      grant(withDocument);
       subscribersServiceMock.findById.mockResolvedValue(mockSubscriber);
 
-      const result = await controller.findById('sub-001', mockUser);
+      const result = await controller.findById('sub-001', mockUser, access());
 
       expect(result.data.documentNumber).toBe('12345678');
       expect(result.data.documentNumberRestricted).toBe(false);
@@ -1625,9 +1693,7 @@ describe('SubscribersController', () => {
     });
 
     it('ficha 360° sin permiso enmascara el documento del titular', async () => {
-      effectivePermissionsServiceMock.getEffectivePermissionsForUser.mockResolvedValue(
-        withoutDocument,
-      );
+      grant(withoutDocument);
       subscribersServiceMock.get360View.mockResolvedValue({
         subscriber: mockSubscriber,
         contacts: [],
@@ -1641,7 +1707,7 @@ describe('SubscribersController', () => {
         provisioningReadiness: {},
       });
 
-      const result = await controller.get360View('sub-001', mockUser);
+      const result = await controller.get360View('sub-001', mockUser, access());
 
       expect(result.data.subscriber.documentNumber).toBe('••••5678');
       expect(result.data.subscriber.documentNumberRestricted).toBe(true);
@@ -1649,35 +1715,36 @@ describe('SubscribersController', () => {
       expect(lastAuditValue()).toMatchObject({ documentNumberAccess: 'MASKED' });
     });
 
-    it('lookup exacto por documento sin permiso: encuentra, pero responde enmascarado', async () => {
-      effectivePermissionsServiceMock.getEffectivePermissionsForUser.mockResolvedValue(
-        withoutDocument,
-      );
+    it('lookup exacto por documento: encuentra y responde solo id y nombre, sin el documento (RF-ACC-33)', async () => {
+      grant(withoutDocument);
       subscribersServiceMock.search.mockResolvedValue([mockSubscriber]);
 
-      const result = await controller.search({ documentNumber: '12345678' }, mockUser);
+      const result = await withTenantContext(() =>
+        controller.search({ documentNumber: '12345678' }, mockUser, access()),
+      );
 
       expect(subscribersServiceMock.search).toHaveBeenCalledWith(
         expect.objectContaining({ documentNumber: '12345678' }),
       );
-      expect(result.data[0]).toMatchObject({
-        documentNumber: '••••5678',
-        documentNumberRestricted: true,
+      expect(result.data).toEqual([{ id: 'sub-001', displayName: 'Juan Pérez' }]);
+      expect(JSON.stringify(result)).not.toContain('5678');
+      expect(
+        (auditServiceMock.logWithin.mock.calls.at(-1)?.[0] as { newValue?: unknown })?.newValue,
+      ).toMatchObject({
+        identifierKinds: ['documentNumber'],
+        resultCount: 1,
       });
-      expect(lastAuditValue()).toMatchObject({ documentNumberAccess: 'MASKED' });
     });
 
     it('listado con permiso entrega el documento completo y lo registra como FULL', async () => {
-      effectivePermissionsServiceMock.getEffectivePermissionsForUser.mockResolvedValue(
-        withDocument,
-      );
+      grant(withDocument);
       subscribersServiceMock.findAll.mockResolvedValue({
         data: [mockSubscriber],
         total: 1,
         meta: { page: 1, limit: 20, total: 1 },
       });
 
-      const result = await controller.findAll(mockUser);
+      const result = await controller.findAll(mockUser, access());
 
       expect(result.data[0]).toMatchObject({
         documentNumber: '12345678',
@@ -1687,9 +1754,7 @@ describe('SubscribersController', () => {
     });
 
     it('alta con documento sin permiso: 403 SUBSCRIBER_DOCUMENT_WRITE_FORBIDDEN sin llamar al servicio', async () => {
-      effectivePermissionsServiceMock.getEffectivePermissionsForUser.mockResolvedValue(
-        withoutDocument,
-      );
+      grant(withoutDocument);
 
       await expect(
         controller.create(
@@ -1700,6 +1765,7 @@ describe('SubscribersController', () => {
             documentNumber: '12345678',
           } as never,
           mockUser,
+          access(),
           mockRequest,
         ),
       ).rejects.toMatchObject({
@@ -1709,14 +1775,13 @@ describe('SubscribersController', () => {
     });
 
     it('alta sin documento (persona jurídica) no exige el permiso y responde restringido', async () => {
-      effectivePermissionsServiceMock.getEffectivePermissionsForUser.mockResolvedValue(
-        withoutDocument,
-      );
+      grant(withoutDocument);
       subscribersServiceMock.create.mockResolvedValue({ ...mockSubscriber, documentNumber: null });
 
       const result = await controller.create(
         { personType: PersonType.JURIDICA, nit: '900111222' } as never,
         mockUser,
+        access(),
         mockRequest,
       );
 
@@ -1731,6 +1796,7 @@ describe('SubscribersController', () => {
       const result = await controller.create(
         { personType: PersonType.NATURAL, documentNumber: '12345678' } as never,
         { ...mockUser, type: 'platform' as const, role: 'SYSTEM_ADMIN' },
+        subscriberProjectionAccess(undefined, { platform: true }),
         mockRequest,
       );
 
@@ -1739,43 +1805,40 @@ describe('SubscribersController', () => {
     });
 
     it('edición que cambia el documento sin permiso: 403 y no actualiza', async () => {
-      effectivePermissionsServiceMock.getEffectivePermissionsForUser.mockResolvedValue(
-        withoutDocument,
-      );
+      grant(withoutDocument);
 
       await expect(
-        controller.update('sub-001', { documentNumber: '87654321' } as never, mockUser),
+        controller.update('sub-001', { documentNumber: '87654321' } as never, mockUser, access()),
       ).rejects.toMatchObject({ response: { code: 'SUBSCRIBER_DOCUMENT_WRITE_FORBIDDEN' } });
       expect(subscribersServiceMock.update).not.toHaveBeenCalled();
     });
 
     it('edición que vacía el documento (null) sin permiso también es 403', async () => {
-      effectivePermissionsServiceMock.getEffectivePermissionsForUser.mockResolvedValue(
-        withoutDocument,
-      );
+      grant(withoutDocument);
 
       await expect(
-        controller.update('sub-001', { documentNumber: null } as never, mockUser),
+        controller.update('sub-001', { documentNumber: null } as never, mockUser, access()),
       ).rejects.toBeInstanceOf(ForbiddenException);
       expect(subscribersServiceMock.update).not.toHaveBeenCalled();
     });
 
     it('edición sin tocar el documento sigue permitida sin el permiso y responde enmascarado', async () => {
-      effectivePermissionsServiceMock.getEffectivePermissionsForUser.mockResolvedValue(
-        withoutDocument,
-      );
+      grant(withoutDocument);
       subscribersServiceMock.update.mockResolvedValue(mockSubscriber);
 
-      const result = await controller.update('sub-001', { firstName: 'Juana' } as never, mockUser);
+      const result = await controller.update(
+        'sub-001',
+        { firstName: 'Juana' } as never,
+        mockUser,
+        access(),
+      );
 
       expect(subscribersServiceMock.update).toHaveBeenCalled();
       expect(result.data.documentNumber).toBe('••••5678');
     });
 
     it('guardado por sección de identificación con documento sin permiso: 403', async () => {
-      effectivePermissionsServiceMock.getEffectivePermissionsForUser.mockResolvedValue(
-        withoutDocument,
-      );
+      grant(withoutDocument);
 
       await expect(
         controller.updateSection(
@@ -1783,15 +1846,14 @@ describe('SubscribersController', () => {
           'identification',
           { documentNumber: '87654321' },
           mockUser,
+          access(),
         ),
       ).rejects.toMatchObject({ response: { code: 'SUBSCRIBER_DOCUMENT_WRITE_FORBIDDEN' } });
       expect(subscribersServiceMock.updateSection).not.toHaveBeenCalled();
     });
 
     it('guardado por sección con permiso delega y devuelve el documento completo', async () => {
-      effectivePermissionsServiceMock.getEffectivePermissionsForUser.mockResolvedValue(
-        withDocument,
-      );
+      grant(withDocument);
       subscribersServiceMock.updateSection.mockResolvedValue(mockSubscriber);
 
       const result = await controller.updateSection(
@@ -1799,6 +1861,7 @@ describe('SubscribersController', () => {
         'identification',
         { documentNumber: '12345678' },
         mockUser,
+        access(),
       );
 
       expect(subscribersServiceMock.updateSection).toHaveBeenCalled();
@@ -1815,16 +1878,21 @@ describe('SubscribersController', () => {
     const controllerWithSanitizer = controller as unknown as {
       sanitizeResponse: (
         value: Subscriber,
-        privacyMarks: undefined,
-        canSeeBlocked: boolean,
-        canReadDocument: boolean,
+        access: ReturnType<typeof subscriberProjectionAccess>,
       ) => Record<string, unknown>;
     };
+    // Ficha con todos sus grupos (ADR-120 D4): estas pruebas validan la sanitización.
+    const ficha = [
+      AccessPermissionKey.CRM_SUBSCRIBERS_READ,
+      AccessPermissionKey.CRM_SUBSCRIBERS_CONTACT_READ,
+      AccessPermissionKey.CRM_SUBSCRIBERS_ADDRESS_READ,
+      AccessPermissionKey.CRM_SUBSCRIBERS_PERSONAL_READ,
+    ];
     return controllerWithSanitizer.sanitizeResponse(
       subscriber as unknown as Subscriber,
-      undefined,
-      false,
-      canReadDocument,
+      subscriberProjectionAccess(
+        canReadDocument ? [...ficha, AccessPermissionKey.CRM_SUBSCRIBERS_DOCUMENT_READ] : ficha,
+      ),
     );
   }
 
@@ -1834,6 +1902,8 @@ describe('SubscribersController', () => {
     let tagged: SubscribersController;
 
     beforeEach(async () => {
+      // Las etiquetas van con la superficie (SR-05, SR-09): listado y ficha.
+      grant(OLD_READ_EQUIVALENT);
       tagsServiceMock.tagsFor.mockImplementation(
         async (ids: string[]) => new Map(ids.map((id) => [id, [chip]])),
       );
@@ -1869,22 +1939,32 @@ describe('SubscribersController', () => {
           sort: null,
         },
       });
-      const result = await withTenantContext(() => tagged.findAll(mockUser));
+      const result = await withTenantContext(() => tagged.findAll(mockUser, access()));
       expect(tagsServiceMock.tagsFor).toHaveBeenCalledWith(['sub-001']);
       expect(result.data[0]).toHaveProperty('tags', [chip]);
     });
 
-    it('search agrega las etiquetas', async () => {
-      subscribersServiceMock.search.mockResolvedValue([mockSubscriber]);
+    // ADR-120 RF-ACC-33: la búsqueda por identificador responde solo id y nombre, sin etiquetas;
+    // la búsqueda libre del listado conserva las etiquetas.
+    it('la búsqueda libre agrega las etiquetas', async () => {
+      subscribersServiceMock.findAll.mockResolvedValue({
+        data: [mockSubscriber],
+        total: 1,
+        meta: { page: 1, limit: 20, total: 1 },
+      });
       const result = await withTenantContext(() =>
-        tagged.search({ nit: '900123456-7' }, { ...mockUser, role: UserRole.ADMIN } as JwtPayload),
+        tagged.search(
+          { search: 'Juan' },
+          { ...mockUser, role: UserRole.ADMIN } as JwtPayload,
+          access(),
+        ),
       );
       expect(result.data[0]).toHaveProperty('tags', [chip]);
     });
 
     it('findById agrega las etiquetas', async () => {
       subscribersServiceMock.findById.mockResolvedValue(mockSubscriber);
-      const result = await withTenantContext(() => tagged.findById('sub-001', mockUser));
+      const result = await withTenantContext(() => tagged.findById('sub-001', mockUser, access()));
       expect(result.data).toHaveProperty('tags', [chip]);
     });
 
@@ -1901,7 +1981,9 @@ describe('SubscribersController', () => {
         timelineSeed: [],
         provisioningReadiness: mockProvisioningReadiness,
       });
-      const { data } = await withTenantContext(() => tagged.get360View('sub-001', mockUser));
+      const { data } = await withTenantContext(() =>
+        tagged.get360View('sub-001', mockUser, access()),
+      );
       expect(tagsServiceMock.tagsFor).toHaveBeenCalledWith(['sub-001']);
       expect(JSON.stringify(data)).toContain(chip.id);
     });

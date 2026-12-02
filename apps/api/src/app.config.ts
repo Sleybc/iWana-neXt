@@ -227,6 +227,14 @@ export function createAppConfigurationSchema(): Joi.ObjectSchema {
     // SEC-03 (informe MOD05↔MOD14 v1.0, P-01): envíos de correo de Facturación por titular y hora
     // (EN_COLA + ENVIADO + ERROR) antes de responder 429 BILLING_EMAIL_RATE_LIMITED. Entre 1 y 100.
     BILLING_EMAIL_MAX_PER_SUBSCRIBER_HOUR: Joi.number().integer().min(1).max(100).default(10),
+    // ADR-120 SR-13 (ola 1): avisos de lectura de suscriptores por actor y hora; no bloquean.
+    // Límites iguales a SUBSCRIBER_ACCESS_SETTINGS (crm/subscribers/access).
+    CRM_RECORD_ACCESS_ALERT_PER_HOUR: Joi.number().integer().min(20).max(5000).default(300),
+    CRM_LIST_ACCESS_ROWS_ALERT_PER_HOUR: Joi.number().integer().min(100).max(100000).default(2000),
+    CRM_LOOKUP_ALERT_PER_HOUR: Joi.number().integer().min(5).max(120).default(60),
+    // ADR-120 SR-10: alcance «asignados» de la ficha (OT bloqueada y ventana de la agenda).
+    CRM_ASSIGNED_SCOPE_BLOCKED_MAX_HOURS: Joi.number().integer().min(1).max(720).default(72),
+    CRM_ASSIGNED_SCOPE_EVENT_WINDOW_HOURS: Joi.number().integer().min(1).max(72).default(12),
     // Relajación de los límites de ruta solo para E2E (spec de límites de
     // peticiones §5): `true` multiplica solo los límites de `@Throttle`
     // (x100) para que Playwright, que corre desde una IP, no reciba 429

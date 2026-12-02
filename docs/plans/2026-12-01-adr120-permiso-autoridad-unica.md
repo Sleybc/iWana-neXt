@@ -174,6 +174,23 @@ Corrido el 2026-12-01 sobre HEAD `0d7f8708` más el diff sin commitear, `--maxWo
 
 El skip de integración es `contract-signature.postgres.integration.spec.ts` (8 tests): figura en `apps/api/integration-expected-skips.json`, necesita Redis real. `network-execution-event.wiring` no se corrió.
 
+### Línea base de la ola 1 (B0)
+
+Corrida el 2026-12-02 de 06:46 a 07:03 (-05) sobre HEAD `7a650791`, árbol limpio, en serie, `--maxWorkers=2`, sin Turbo. CI de `7a650791` en verde (runs 46874402790 y 46874402925). `Tests` cuenta solo los que pasan.
+
+| Paquete | Suites | Tests | Skipped | Rojos | Comando |
+| --- | --- | --- | --- | --- | --- |
+| `@iwana/shared` | 72 | 959 | 0 | 0 | `pnpm --filter @iwana/shared exec jest --maxWorkers=2` |
+| `@iwana/db` | 95 | 498 | 0 | 0 | `pnpm --filter @iwana/db exec jest --maxWorkers=2` |
+| `@iwana/api` | 686 | 9532 | 11 | 0 | `pnpm --filter @iwana/api exec jest --maxWorkers=2` |
+| `@iwana/api` (solo `*.arch.spec.ts`) | 9 | 62 | 0 | 0 | `--testPathPattern '\.arch\.spec\.ts$'`; subconjunto, no se suma |
+| `@iwana/portal` | 474 | 5688 | 1 | 0 | `pnpm --filter @iwana/portal exec jest --maxWorkers=2` |
+| `@iwana/api` integración PostgreSQL, todas | 144: 137 verdes, 1 roja, 6 omitidas | 1157 | 36 | 1 suite, 2 tests | `cd apps/api && DB_NAME=test IWANA_DB_INTEGRATION_AVAILABLE=true E2E_TENANT_SLUG=test pnpm exec jest --config jest.integration.config.js --maxWorkers=2 --forceExit` |
+| `@iwana/db` integración PostgreSQL, todas | 94: 92 verdes, 2 rojas | 395 | 0 | 2 suites, 36 tests | mismo comando en `packages/database` |
+
+- **Rojos de entorno local, conocidos:** db 029 y 031 (permisos de la base de desarrollo); api `network-execution-event.wiring.postgres.integration.spec.ts`, 2 tests con `42501` en un SELECT, rojo también aislado. No estaba en la línea base de la ola 0. No se corrigen en esta ola; B9 los compara contra esta tabla.
+- **Omitidas de api:** 5 en `apps/api/integration-expected-skips.json`; la sexta, `cli/reencrypt-aes.pii.postgres.integration.spec.ts`, depende de `IWANA_K2_REENCRYPT_INTEGRATION`, que el runbook prohíbe en local.
+
 ## Cierre
 
 INFORME de la fase: `docs/informes/INFORME-MOD00-PERMISO-UNICO-v1.0.md`. Lo crea B10 y se actualiza por ola. Lleva:

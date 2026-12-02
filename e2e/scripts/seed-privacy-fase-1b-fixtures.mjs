@@ -30,6 +30,19 @@ if (!ROOT) throw new Error('No se encontró la raíz del workspace.');
 // Mutable: R4.1 lo fija al importar el seed, con el prefijo /api/v1 incluido.
 let API = process.env.API_BASE_URL ?? 'http://127.0.0.1:3000/api/v1';
 const ENV_FILE = path.join(ROOT, '.env.development.local');
+// Claves de CRM Suscriptores de la plantilla AUDITOR (ADR-120 ola 1; migración tenant 228): el actor
+// de privacidad lee la ficha y no escribe: el techo de AUDITOR nunca admitió lo que daba `manage`.
+const AUDITOR_CRM_SUBSCRIBER_KEYS = [
+  'crm.subscribers.read',
+  'crm.subscribers.lifecycle.read',
+  'crm.subscribers.documents.read',
+  'crm.subscribers.notes.read',
+  'crm.subscribers.tags.read',
+  'crm.billing_cycles.read',
+  'crm.subscribers.contact.read',
+  'crm.subscribers.address.read',
+  'crm.subscribers.personal.read',
+];
 const MIGRATIONS = [
   'PrivacyErasureRecord1490000000000',
   'TitularAnonymizationMarker1500000000000',
@@ -481,8 +494,7 @@ async function seedUsersAndProfiles(tenant, slug, suffix, adminPassword) {
       ['crm.blocked_data.read'],
     );
     const crmPermissionKeys = [
-      'crm.subscribers.read',
-      'crm.subscribers.manage',
+      ...AUDITOR_CRM_SUBSCRIBER_KEYS,
       'crm.expedientes.read',
       'crm.expedientes.manage',
       'commercial.catalog.read',
@@ -622,12 +634,7 @@ async function seedUsersAndProfiles(tenant, slug, suffix, adminPassword) {
   const privacyAdminPermissions = await verifyEffectivePermissions(slug, privacyAdminToken, [
     'privacy.read',
     'privacy.manage',
-    ...[
-      'crm.subscribers.read',
-      'crm.subscribers.manage',
-      'crm.expedientes.read',
-      'crm.expedientes.manage',
-    ],
+    ...[...AUDITOR_CRM_SUBSCRIBER_KEYS, 'crm.expedientes.read', 'crm.expedientes.manage'],
   ]);
   await ensurePublishedAuthorizationText(slug, privacyAdminToken, suffix);
   const runnerToken = await tenantLogin(

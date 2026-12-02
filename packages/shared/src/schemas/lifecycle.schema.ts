@@ -156,7 +156,7 @@ export interface LifecycleChangeRecord {
   toStatus: string;
   /** `HISTORICO_IMPORTADO` acompaña siempre a `source = 'IMPORTADO'` (DDL 199, ADR-110 D3). */
   reasonCode: string;
-  /** Solo se incluye cuando el actor dispone de CRM_SUBSCRIBERS_MANAGE. */
+  /** Solo se incluye cuando el actor dispone de CRM_SUBSCRIBERS_LIFECYCLE_NOTE_READ. */
   note?: string | null;
   source: LifecycleChangeSource;
   batchId: string;

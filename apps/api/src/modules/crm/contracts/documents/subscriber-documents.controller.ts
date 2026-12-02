@@ -13,29 +13,19 @@ import {
   SUBSCRIBER_DOCUMENT_KINDS,
   SUBSCRIBER_DOCUMENT_ORIGINS,
   SUBSCRIBER_DOCUMENT_VISIBILITIES,
-  UserRole,
   type SubscriberDocument,
 } from '@iwana/shared';
 import { Permissions } from '../../../access-control/decorators/permissions.decorator';
+import { RequestPermissions } from '../../../access-control/decorators/request-permissions.decorator';
 import { PermissionsGuard } from '../../../access-control/guards/permissions.guard';
 import { SkipAudit } from '../../../audit/decorators/skip-audit.decorator';
 import { CurrentUser } from '../../../auth/decorators/current-user.decorator';
-import { Roles } from '../../../auth/decorators/roles.decorator';
 import { JwtAuthGuard } from '../../../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../../../auth/guards/roles.guard';
 import type { JwtPayload } from '../../../auth/interfaces/jwt-payload.interface';
 import { SubscriberDocumentsService } from './subscriber-documents.service';
 import { AudienceGuard } from '../../../auth/guards/audience.guard';
 import { TenantAudience } from '../../../auth/decorators/audience.decorator';
-
-/** Mismos roles que leen la pestaña Documentos (sin técnico: CA-12 del cierre de venta). */
-const DOCUMENT_TAB_ROLES = [
-  UserRole.ADMIN,
-  UserRole.SALES,
-  UserRole.SUPPORT,
-  UserRole.ACCOUNTANT,
-  UserRole.AUDITOR,
-] as const;
 
 const SUBSCRIBER_DOCUMENT_OPENAPI = {
   type: 'object',
@@ -74,8 +64,7 @@ export class SubscriberDocumentsController {
   constructor(private readonly service: SubscriberDocumentsService) {}
 
   @Get()
-  @Roles(...DOCUMENT_TAB_ROLES)
-  @Permissions(AccessPermissionKey.CRM_SUBSCRIBERS_READ)
+  @Permissions(AccessPermissionKey.CRM_SUBSCRIBERS_DOCUMENTS_READ)
   @Header('Cache-Control', 'no-store')
   @ApiOperation({ summary: 'Soportes documentales del suscriptor (sin nombre de archivo)' })
   @ApiResponse({
@@ -100,8 +89,7 @@ export class SubscriberDocumentsController {
   }
 
   @Get(':documentId/download')
-  @Roles(...DOCUMENT_TAB_ROLES)
-  @Permissions(AccessPermissionKey.CRM_SUBSCRIBERS_READ)
+  @Permissions(AccessPermissionKey.CRM_SUBSCRIBERS_DOCUMENTS_READ)
   @SkipAudit()
   @Header('Cache-Control', 'no-store')
   @Header('X-Content-Type-Options', 'nosniff')
@@ -118,8 +106,9 @@ export class SubscriberDocumentsController {
     @Param('subscriberId', ParseUUIDPipe) subscriberId: string,
     @Param('documentId', ParseUUIDPipe) documentId: string,
     @CurrentUser() actor: JwtPayload,
+    @RequestPermissions() permissions: readonly string[] | undefined,
   ): Promise<StreamableFile> {
-    const file = await this.service.download(subscriberId, documentId, actor);
+    const file = await this.service.download(subscriberId, documentId, actor, permissions);
     return new StreamableFile(file.content, {
       type: file.contentType,
       disposition: 'attachment; filename="soporte"',

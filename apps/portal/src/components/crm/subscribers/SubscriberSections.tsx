@@ -19,6 +19,11 @@ import { formatBillingDate } from './billing-cycle-ui';
 import { DOCUMENT_TYPE_OPTIONS, PERSON_TYPE_OPTIONS } from './subscriber-ui';
 import { validateNitVerificationDigit } from './subscriber-fiscal';
 import {
+  RestrictedByRole,
+  useSubscriberActionAccess,
+  useSubscriberFieldAccess,
+} from './subscriber-field-access';
+import {
   DOCUMENT_RESTRICTED_EDIT_HELP,
   DOCUMENT_WRITE_FORBIDDEN_MESSAGE,
   isDocumentNumberRestricted,
@@ -71,7 +76,7 @@ export function SectionCard({
   /** Vista de lectura; sin ella la sección es siempre un formulario (comportamiento previo). */
   readView?: React.ReactNode;
   editing?: boolean;
-  onEdit?: () => void;
+  onEdit?: (() => void) | undefined;
   children: React.ReactNode;
 }) {
   const reading = readView !== undefined && !editing;
@@ -130,6 +135,17 @@ export function SectionCard({
 
 function optionLabel(options: readonly { value: string; label: string }[], value: string) {
   return options.find((option) => option.value === value)?.label ?? value;
+}
+
+/** Sección de un grupo de campos sin permiso: ni datos ni edición (ADR-120 ola 1). */
+function RestrictedSectionCard({ title, description }: { title: string; description: string }) {
+  return (
+    <PortalPanel as="section" labelled title={title} description={description}>
+      <p>
+        <RestrictedByRole className="text-sm" />
+      </p>
+    </PortalPanel>
+  );
 }
 
 /** Mapa de la dirección: el mismo contenedor en lectura y en edición. */
@@ -278,6 +294,8 @@ function differs<T extends Record<string, string>>(draft: T, saved: T): boolean 
 }
 
 export function SubscriberSections({ subscriber, onSave }: SubscriberSectionsProps) {
+  const fieldAccess = useSubscriberFieldAccess();
+  const { edit: canEdit } = useSubscriberActionAccess();
   // ── Estado sección Identificación ────────────────────────────────────────────
   const [ident, setIdent] = useState(() => identFrom(subscriber));
   const [savingIdent, setSavingIdent] = useState(false);
@@ -296,7 +314,7 @@ export function SubscriberSections({ subscriber, onSave }: SubscriberSectionsPro
   // Lectura por defecto; Contacto abre en edición si no hay ningún canal (hay que registrarlo).
   const [editingIdent, setEditingIdent] = useState(false);
   const [editingContact, setEditingContact] = useState(
-    () => !subscriber.email && !subscriber.phone,
+    () => canEdit && fieldAccess.contact && !subscriber.email && !subscriber.phone,
   );
   const [editingAddress, setEditingAddress] = useState(false);
 
@@ -612,7 +630,7 @@ export function SubscriberSections({ subscriber, onSave }: SubscriberSectionsPro
             }}
             readView={identReadView}
             editing={editingIdent}
-            onEdit={() => setEditingIdent(true)}
+            onEdit={canEdit ? () => setEditingIdent(true) : undefined}
           >
             <div className="space-y-4">
               {/* Fila 1: tipo persona + documento */}
@@ -789,163 +807,179 @@ export function SubscriberSections({ subscriber, onSave }: SubscriberSectionsPro
             </div>
           </SectionCard>
 
-          <SectionCard
-            title="Contacto"
-            description="Canales directos para comunicación con el suscriptor."
-            saving={savingContact}
-            onSave={saveContact}
-            error={errorContact}
-            dirty={contactDirty}
-            onDiscard={() => {
-              setErrorContact(null);
-              setContact(contactFrom(subscriber));
-              setEditingContact(false);
-            }}
-            readView={contactReadView}
-            editing={editingContact}
-            onEdit={() => setEditingContact(true)}
-          >
-            <div className="space-y-4">
-              <div className="grid gap-4 md:grid-cols-2">
-                <Input
-                  label="Correo principal"
-                  type="email"
-                  value={contact.email}
-                  placeholder="cliente@empresa.co"
-                  onChange={(e) => setContact((prev) => ({ ...prev, email: e.target.value }))}
-                />
-                <Input
-                  label="Teléfono principal"
-                  type="tel"
-                  value={contact.phone}
-                  placeholder="3001234567"
-                  onChange={(e) => setContact((prev) => ({ ...prev, phone: e.target.value }))}
-                />
+          {fieldAccess.contact ? (
+            <SectionCard
+              title="Contacto"
+              description="Canales directos para comunicación con el suscriptor."
+              saving={savingContact}
+              onSave={saveContact}
+              error={errorContact}
+              dirty={contactDirty}
+              onDiscard={() => {
+                setErrorContact(null);
+                setContact(contactFrom(subscriber));
+                setEditingContact(false);
+              }}
+              readView={contactReadView}
+              editing={editingContact}
+              onEdit={canEdit ? () => setEditingContact(true) : undefined}
+            >
+              <div className="space-y-4">
+                <div className="grid gap-4 md:grid-cols-2">
+                  <Input
+                    label="Correo principal"
+                    type="email"
+                    value={contact.email}
+                    placeholder="cliente@empresa.co"
+                    onChange={(e) => setContact((prev) => ({ ...prev, email: e.target.value }))}
+                  />
+                  <Input
+                    label="Teléfono principal"
+                    type="tel"
+                    value={contact.phone}
+                    placeholder="3001234567"
+                    onChange={(e) => setContact((prev) => ({ ...prev, phone: e.target.value }))}
+                  />
+                </div>
+                <div className="grid gap-4 md:grid-cols-2">
+                  <Input
+                    label="Contacto alternativo"
+                    value={contact.altContactName}
+                    placeholder="Nombre de contacto alternativo"
+                    onChange={(e) =>
+                      setContact((prev) => ({ ...prev, altContactName: e.target.value }))
+                    }
+                  />
+                  <Input
+                    label="Teléfono alternativo"
+                    type="tel"
+                    value={contact.altContactPhone}
+                    placeholder="3001234567"
+                    onChange={(e) =>
+                      setContact((prev) => ({ ...prev, altContactPhone: e.target.value }))
+                    }
+                  />
+                </div>
               </div>
-              <div className="grid gap-4 md:grid-cols-2">
-                <Input
-                  label="Contacto alternativo"
-                  value={contact.altContactName}
-                  placeholder="Nombre de contacto alternativo"
-                  onChange={(e) =>
-                    setContact((prev) => ({ ...prev, altContactName: e.target.value }))
-                  }
-                />
-                <Input
-                  label="Teléfono alternativo"
-                  type="tel"
-                  value={contact.altContactPhone}
-                  placeholder="3001234567"
-                  onChange={(e) =>
-                    setContact((prev) => ({ ...prev, altContactPhone: e.target.value }))
-                  }
-                />
-              </div>
-            </div>
-          </SectionCard>
+            </SectionCard>
+          ) : (
+            <RestrictedSectionCard
+              title="Contacto"
+              description="Canales directos para comunicación con el suscriptor."
+            />
+          )}
         </div>
 
         {/* Columna derecha: Dirección */}
         <div className="space-y-6">
-          <SectionCard
-            title="Dirección"
-            description="Ubicación del suscriptor para servicio e instalación."
-            saving={savingAddress}
-            onSave={saveAddress}
-            error={errorAddress}
-            dirty={addressDirty}
-            onDiscard={() => {
-              setErrorAddress(null);
-              setAddressDraft(addressFrom(subscriber));
-              setEditingAddress(false);
-            }}
-            readView={addressReadView}
-            editing={editingAddress}
-            onEdit={() => setEditingAddress(true)}
-          >
-            <div className="space-y-4">
-              <div className="grid gap-4 md:grid-cols-2">
-                <Select
-                  label="Departamento"
-                  value={addressDraft.department}
-                  onChange={(e) => {
-                    const department = e.target.value;
-                    setAddressDraft((prev) => ({
-                      ...prev,
-                      department,
-                      // El municipio solo se conserva si pertenece al nuevo departamento.
-                      municipality: getMunicipiosByDepartamento(department).some(
-                        (m) => m.value === prev.municipality,
-                      )
-                        ? prev.municipality
-                        : '',
-                    }));
-                  }}
-                >
-                  <option value="">Selecciona un departamento</option>
-                  {departmentOptions.map((depto) => (
-                    <option key={depto.value} value={depto.value}>
-                      {depto.label}
-                    </option>
-                  ))}
-                </Select>
-                <Select
-                  label="Municipio"
-                  value={addressDraft.municipality}
-                  disabled={!addressDraft.department}
-                  onChange={(e) =>
-                    setAddressDraft((prev) => ({ ...prev, municipality: e.target.value }))
-                  }
-                >
-                  <option value="">Selecciona un municipio</option>
-                  {municipalityOptions.map((municipio) => (
-                    <option key={municipio.value} value={municipio.value}>
-                      {municipio.label}
-                    </option>
-                  ))}
-                </Select>
-              </div>
-
-              <Input
-                label="Dirección"
-                value={addressDraft.address}
-                placeholder="Calle, carrera o avenida y número"
-                onChange={(e) => setAddressDraft((prev) => ({ ...prev, address: e.target.value }))}
-              />
-
-              <div className="grid gap-4 md:grid-cols-3">
-                <div className="md:col-span-2">
-                  <Input
-                    label="Barrio o sector"
-                    value={addressDraft.neighborhood}
-                    placeholder="Barrio, vereda o sector"
+          {fieldAccess.address ? (
+            <SectionCard
+              title="Dirección"
+              description="Ubicación del suscriptor para servicio e instalación."
+              saving={savingAddress}
+              onSave={saveAddress}
+              error={errorAddress}
+              dirty={addressDirty}
+              onDiscard={() => {
+                setErrorAddress(null);
+                setAddressDraft(addressFrom(subscriber));
+                setEditingAddress(false);
+              }}
+              readView={addressReadView}
+              editing={editingAddress}
+              onEdit={canEdit ? () => setEditingAddress(true) : undefined}
+            >
+              <div className="space-y-4">
+                <div className="grid gap-4 md:grid-cols-2">
+                  <Select
+                    label="Departamento"
+                    value={addressDraft.department}
+                    onChange={(e) => {
+                      const department = e.target.value;
+                      setAddressDraft((prev) => ({
+                        ...prev,
+                        department,
+                        // El municipio solo se conserva si pertenece al nuevo departamento.
+                        municipality: getMunicipiosByDepartamento(department).some(
+                          (m) => m.value === prev.municipality,
+                        )
+                          ? prev.municipality
+                          : '',
+                      }));
+                    }}
+                  >
+                    <option value="">Selecciona un departamento</option>
+                    {departmentOptions.map((depto) => (
+                      <option key={depto.value} value={depto.value}>
+                        {depto.label}
+                      </option>
+                    ))}
+                  </Select>
+                  <Select
+                    label="Municipio"
+                    value={addressDraft.municipality}
+                    disabled={!addressDraft.department}
                     onChange={(e) =>
-                      setAddressDraft((prev) => ({ ...prev, neighborhood: e.target.value }))
+                      setAddressDraft((prev) => ({ ...prev, municipality: e.target.value }))
+                    }
+                  >
+                    <option value="">Selecciona un municipio</option>
+                    {municipalityOptions.map((municipio) => (
+                      <option key={municipio.value} value={municipio.value}>
+                        {municipio.label}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+
+                <Input
+                  label="Dirección"
+                  value={addressDraft.address}
+                  placeholder="Calle, carrera o avenida y número"
+                  onChange={(e) =>
+                    setAddressDraft((prev) => ({ ...prev, address: e.target.value }))
+                  }
+                />
+
+                <div className="grid gap-4 md:grid-cols-3">
+                  <div className="md:col-span-2">
+                    <Input
+                      label="Barrio o sector"
+                      value={addressDraft.neighborhood}
+                      placeholder="Barrio, vereda o sector"
+                      onChange={(e) =>
+                        setAddressDraft((prev) => ({ ...prev, neighborhood: e.target.value }))
+                      }
+                    />
+                  </div>
+                  <Input
+                    label="Código postal"
+                    value={addressDraft.postalCode}
+                    placeholder="Ej: 110111"
+                    onChange={(e) =>
+                      setAddressDraft((prev) => ({ ...prev, postalCode: e.target.value }))
                     }
                   />
                 </div>
+
                 <Input
-                  label="Código postal"
-                  value={addressDraft.postalCode}
-                  placeholder="Ej: 110111"
+                  label="Coordenadas (latitud, longitud)"
+                  value={addressDraft.coordinates}
+                  placeholder="4.6097100, -74.0817500"
                   onChange={(e) =>
-                    setAddressDraft((prev) => ({ ...prev, postalCode: e.target.value }))
+                    setAddressDraft((prev) => ({ ...prev, coordinates: e.target.value }))
                   }
                 />
+
+                <AddressMapPreview coordinates={parsedMapCoordinates} />
               </div>
-
-              <Input
-                label="Coordenadas (latitud, longitud)"
-                value={addressDraft.coordinates}
-                placeholder="4.6097100, -74.0817500"
-                onChange={(e) =>
-                  setAddressDraft((prev) => ({ ...prev, coordinates: e.target.value }))
-                }
-              />
-
-              <AddressMapPreview coordinates={parsedMapCoordinates} />
-            </div>
-          </SectionCard>
+            </SectionCard>
+          ) : (
+            <RestrictedSectionCard
+              title="Dirección"
+              description="Ubicación del suscriptor para servicio e instalación."
+            />
+          )}
         </div>
       </div>
     </div>

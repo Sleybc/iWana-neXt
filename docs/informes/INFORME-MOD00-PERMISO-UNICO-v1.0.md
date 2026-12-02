@@ -125,3 +125,92 @@ El run 46858514307 sobre `4ea50ed3` falló en `194_198_import_uisp_schema.integr
   - el conteo de asignaciones cruzadas en el estable;
   - la causa de la inestabilidad de `uisp-api.client.spec.ts`.
 - **Riesgo que queda:** S-10. El guard activa perfiles de sede con el `siteId` que envía el cliente, sin comprobar que el recurso pertenece a esa sede. Hay que cerrarlo antes de la ola 1. Además, la comprobación de titular bloqueado de `hydrate` en facturas sigue leyendo la caché (familia H-4, ola 1).
+
+## Ola 1 — CRM Suscriptores
+
+Encargo: [PROMPT-MOD00-PERMISO-UNICO-OLA1-v1.0](../prompts/PROMPT-MOD00-PERMISO-UNICO-OLA1-v1.0.md) (claves congeladas v1.1). Plan: sección «Ola 1». Commit local de la ola, sin push.
+
+### Qué entró
+
+- **B1:** 29 claves nuevas de suscriptores (31 con `read` y `document.read`), `crm.subscribers.manage` deprecada y `read` con significado «ficha, todos». Migración tenant 228: traduce las claves antiguas en plantillas, perfiles de sistema y perfiles propios (SR-01), con respaldo `access_subscriber_keys_backup_228` y `down` que exige `IWANA_ALLOW_DESTRUCTIVE_TENANT_DOWN`. Script de D7.4: `pnpm db:adr120:ola1-pending`. Foto congelada ampliada con campos por superficie (ficha, 360, listado, búsqueda por texto, exacta y del portal) y modos de búsqueda.
+- **B2:** proyección por permiso (`request.effectivePermissions`) en listado, ficha, 360, notas, perfil tributario y búsqueda del portal; H-4 retirado en el módulo, `document-fields-access.interceptor.ts` y `hydrate` de facturas. `lookup` responde solo id y nombre (máximo 5), auditado y con tope de 120 por hora compartido con el portal. Alcance «asignados» con `@ReadScopePermissions`, interceptor y puertos de solo lectura en tasks (OT) y WFM (agenda), 404 idéntico al de id inexistente. Umbral de `RECORD_ACCESS`, `LIST_ACCESS` y `lookup` que avisa sin bloquear. `override` por clave.
+- **B3:** 30 `@Roles` retirados del módulo; `subscriber` fuera de `PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP`; pruebas de techo invertidas; tabla rol × ruta de escritura.
+- **B4:** el portal decide menú, búsqueda, «Restringido por tu rol» por grupo y botones de escritura por permiso. El listado muestra las coincidencias por documento, teléfono o correo (id y nombre).
+- **E2E:** semilla y 17 specs pasan a las claves nuevas; el helper que espeja las plantillas tiene una prueba de paridad en el API.
+- **Enmiendas documentales:** mapa campo × rol, PRD MOD05 Fase 04 §9.4 D3, adenda C-API-1 §5, CA-NAV-02, ADR-119 D5, y CA-25/P-7 de la spec de búsqueda global.
+
+### Decisiones tomadas durante la ola
+
+| Decisión | Motivo |
+| --- | --- |
+| Claves v1.1: `crm.subscribers.contact.email.list`, solo plantilla ADMIN | La foto mostró que ADMIN ve hoy el correo en el listado y SR-04 lo saca de `contact.list`. No se admite como tercera diferencia |
+| `@ReadScopePermissions` («cualquiera de») adelantado a B1 | Sin él, la plantilla del técnico con `_assigned` perdía la ficha antes de B2 |
+| HR y CONTRACTOR con perfil propio y `read` antiguo: `read_assigned` no concedido, respaldado y listado como pendiente | D7.4: el techo de la ficha no los admitía; concederlo sería ganar acceso. Impacto real 0: el estable solo tiene perfiles de sistema. Pierden el nombre del suscriptor en tickets y OT hasta que el administrador lo confirme |
+| TECHNICIAN con perfil propio y `read` antiguo conserva «todos»; la matriz asignable del técnico admite `read`, `notes.read`, `contact.read` y `address.read` | P-2 rige la plantilla; el administrador habilita «todos» en el rol |
+| `primaryService.city`, `alias`, `municipality` y `maskedDocument` con la clave de la superficie (`list`) | Equivalencia D7: NOC, SALES y ACCOUNTANT los ven hoy. `alias` es texto libre y por defecto contiene ciudad y dirección de instalación. Declarado en la descripción visible de `list`. Decisión del CTO en la ola 5 (SEC-05) |
+| Contrato de búsqueda del portal v3: la fila por identificador lleva `municipality`, `maskedDocument` y `status` en null y `matchedBy` presente | B7-H3 y SEC-04 |
+| `lookup` exige también `list` | Aditivo: las plantillas de ambas claves son idénticas |
+| «Servicio» y «Crear contrato» en la ficha usan `crm.expedientes.manage` | Es la clave que exige el API; con `create`, SUPPORT los perdería |
+| El menú «Suscriptores» sale solo de `list`; la ficha se abre con `read`/`read_assigned` por enlace | TECHNICIAN y AUDITOR no veían el menú antes |
+| SR-10: el evento de agenda llega al suscriptor por `schedule_events.subscriber_id` o `expediente_id`, en el puerto de WFM | El encargo suponía que la tabla no tenía `subscriber_id`; sí la tiene (migración 030) |
+
+### Diferencias de acceso (foto congelada)
+
+Solo las dos admitidas, comparadas campo a campo:
+1. **P-2:** `TECHNICIAN.record` y `.record360` pasan a `scope=ASSIGNED`, con los mismos campos; notas igual.
+2. **RF-ACC-33:** la búsqueda exacta y la del portal por identificador de ADMIN, NOC, SUPPORT, SALES y ACCOUNTANT responden solo id y nombre; el modo `list:text:identifier` pasa a `list:text:identifier:lookup`.
+
+### Revisiones
+
+| Bloque | Revisor | Resultado |
+| --- | --- | --- |
+| B5 | `test-change-reviewer` | Sin regresión confirmada. H1 (matriz del técnico) y H2 (`GET /tenants/me` para SALES) corregidos; H10 y H13 corregidos |
+| B6 | `boundary-reviewer` | Sin violaciones. Constante compartida de tickets y OT y comentario obsoleto corregidos |
+| B7 | `contract-drift-reviewer` | Sin bloqueantes. H1 (discriminador `matchedBy`), H3 (v3), H7 (auditoría única), H8 (OpenAPI) y H9 corregidos |
+| B8 | `sec-eng` | GO condicionado. SEC-01 (búsqueda libre por identificador) y SEC-02 (lectura de la plataforma por `PATCH` de sección) corregidos; SEC-03, SEC-06 y SEC-07 corregidos; SEC-04 y SEC-05 aceptados con las condiciones de arriba |
+
+### Pruebas B0 → B9
+
+Corrida B9 el 2026-12-02 de 10:15 a 10:40 (-05) sobre HEAD `07e3be90` con la ola sin commit, en serie, `--maxWorkers=2`. `Tests` cuenta solo los que pasan.
+
+| Paquete | Suites | Tests | Skipped |
+| --- | --- | --- | --- |
+| `@iwana/shared` | 72 → 72 | 959 → 960 | 0 → 0 |
+| `@iwana/db` | 95 → 95 | 498 → 498 | 0 → 0 |
+| `@iwana/api` | 686 → 692 | 9532 → 9666 | 11 → 11 |
+| `@iwana/api`, `*.arch.spec.ts` | 9 → 11 | 62 → 87 | 0 → 0 |
+| `@iwana/portal` | 474 → 476 | 5688 → 5761 | 1 → 1 |
+| Integración PostgreSQL api | 144 → 145 | 1157 → 1169 | 36 → 36 |
+| Integración PostgreSQL db | 94 → 95 | 395 → 399 | 0 → 0 |
+
+- **Rojos de entorno local, los mismos de B0:** db 029 y 031; api `network-execution-event.wiring` (2 tests, `42501`).
+- **Rojo fuera de la ola:** `aria-busy-contrast.structure.spec.ts` del portal, por un cambio sin commit de otra sesión en `portal-row-actions.tsx`. Ese archivo no entra en el commit de la ola.
+- **Cobertura unitaria** de `crm/subscribers`, `access-control` y `crm/portal-search` (sin specs, `tests/` ni DTO; 52 suites, 845 tests): líneas 86,9 %, sentencias 85,7 %, funciones 79,5 %, ramas 75,6 %. No suma la integración PostgreSQL.
+- **Typecheck y lint:** en verde en shared, db, api y portal. **PII en logs:** sin datos personales en los `logger.*` nuevos. **OpenAPI:** 403, 404, 429 y 503 documentados.
+
+**Tamaño del cambio:** 188 archivos (159 modificados, +6415 / −1640; 29 nuevos, 5033 líneas). Unas 1750 líneas son el fixture de la foto.
+
+### Atajos con límite
+
+- `// atajo:` las OT de cuadrilla no cuentan para «asignados»; `updated_at` hace de hora de entrada a `BLOCKED`.
+- `// atajo:` el portal sigue decidiendo por rol las próximas visitas y el código PQR (`SubscriberSupportTab`), el reintento de conversión y `GET /tenants/me`, como espejo de techos que retiran las olas de WFM, Assurance, 5 y organización. Desvío del encargo §B4.4.
+- El umbral de alertas es un valor de despliegue; su cambio se audita solo al arrancar.
+- `POST /portal/search` conserva su techo como unión de roles hasta la ola 8: HR con `list` de un perfil propio usa el listado pero no la búsqueda global.
+- Cada cambio de página u orden en una búsqueda del listado repite el `lookup`, consume el tope y queda auditado.
+- `access_subscriber_keys_backup_228` queda en cada tenant hasta que la 228 ya no necesite revertirse.
+
+### Riesgo residual (SR-14)
+
+Lo que muestran OT, tickets, contratos y expedientes del suscriptor todavía no se rige por los grupos de campos. Está en la descripción visible de las claves de lectura con datos personales. RF-ACC-32 no se declara cumplido hasta la ola 5. Siguen releyendo permisos fuera del módulo: contratos, expedientes, ciclos de facturación, generación de documentos de contrato, pagos, estado de cuenta, correos de facturación y `PortalSearchService`.
+
+### Despliegue al estable (pendiente)
+
+1. Push (lo ordena el usuario) y G6.5 antes de desplegar: la 228 traduce claves.
+2. Antes de migrar, `pnpm db:adr120:cross-category-count` y, después, `pnpm db:adr120:ola1-pending` por tenant.
+3. Tras migrar, vaciar la caché de permisos del tenant o esperar el TTL de 60 s (ADR-120 D8). Después, CA-11.
+
+### Cierre
+
+- **Qué se omitió:** E2E del portal, que no se corrieron; verificación en navegador.
+- **Qué no se verificó:** la 228 contra datos reales del estable; el arranque completo del API con los módulos nuevos cableados.
+- **Riesgo que queda:** SR-14 hasta la ola 5, y la decisión del CTO sobre `alias`, municipio y últimos 4 dígitos en la búsqueda global.

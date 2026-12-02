@@ -7,6 +7,7 @@ import {
   ForbiddenException,
   Get,
   HttpCode,
+  HttpException,
   HttpStatus,
   Headers,
   Inject,
@@ -50,19 +51,24 @@ import {
   SubscriberStatus,
   VatTreatment,
   VatResponsibility,
-  UserRole,
   type PrivacyMark,
   type Subscriber360Response,
+  SUBSCRIBER_LOOKUP_IDENTIFIER_KINDS,
+  type SubscriberListItem,
+  type SubscriberLookupIdentifierKind,
+  type SubscriberLookupItem,
+  type SubscriberLookupSurface,
   type SubscriberRecord,
   type TransitionStatusPayload,
 } from '@iwana/shared';
 import { CurrentUser } from '../../auth/decorators/current-user.decorator';
-import { Roles } from '../../auth/decorators/roles.decorator';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../../auth/guards/roles.guard';
 import { Permissions } from '../../access-control/decorators/permissions.decorator';
+import { ReadScopePermissions } from '../../access-control/decorators/read-scope-permissions.decorator';
 import { PermissionsGuard } from '../../access-control/guards/permissions.guard';
 import { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
+import { PersonalIdentifierLookupLimiter } from '../../../common/personal-identifier-lookup-limiter';
 import { SkipAudit } from '../../audit/decorators/skip-audit.decorator';
 import { ZodBodyValidationPipe } from '../pipes/zod-body-validation.pipe';
 import { SubscribersService } from './subscribers.service';
@@ -76,14 +82,27 @@ import { CrmListLimitPipe, CrmListPagePipe } from '../pipes/crm-list-pagination.
 import { CrmListPaginationDto } from '../dto/crm-list-pagination.dto';
 import { ListMetaDto } from '../../../common/pagination/list-meta.dto';
 import { AuditService } from '../../audit/audit.service';
-import { EffectivePermissionsService } from '../../access-control/services/effective-permissions.service';
 import { IPrivacyMarksReadPort } from '../../privacy/ports/privacy-marks-read.port';
 import { AuditAction } from '@iwana/shared';
 import {
   maskDocumentNumber,
+  nullDeniedFields,
   projectSubscriberForList,
   projectSubscriberNit,
+  recordGroupAccess,
+  recordGroupAllowed,
+  SUBSCRIBER_360_CONTRACT_FIELD_GROUPS,
+  SUBSCRIBER_360_EXPEDIENTE_FIELD_GROUPS,
+  SUBSCRIBER_RECORD_FIELD_GROUPS,
+  subscriberDisplayName,
+  type SubscriberProjectionAccess,
 } from './subscriber-projection';
+import { subscriberNotFound } from './subscribers.service';
+import {
+  AssignedSubscriberScope,
+  SubscriberAccess,
+} from './access/subscriber-assigned-scope.interceptor';
+import { SubscriberAccessMonitor } from './access/subscriber-access-monitor.service';
 import { maskContractFiscalDocument } from '../contracts/contract-read-projection';
 import type { Request } from 'express';
 import { DataSource } from 'typeorm';
@@ -97,13 +116,31 @@ import type { SubscriberTagChip } from '@iwana/shared';
 import { AudienceGuard } from '../../auth/guards/audience.guard';
 import { TenantAudience } from '../../auth/decorators/audience.decorator';
 
+/** Pocos resultados en la búsqueda por identificador (ADR-120 SR-12). */
+export const SUBSCRIBER_LOOKUP_MAX_RESULTS = 5;
+
+/** Criterios de una búsqueda por identificador; se auditan sus nombres, nunca su valor ni HMAC. */
+type LookupCriteria = Partial<Record<SubscriberLookupIdentifierKind, string>>;
+
 /**
- * Roles administrativos habilitados para el alta manual fuera de flujo.
- *
- * Se compara contra `JwtPayload.role`, que es un `string`: tras ADR-061 §4 los
- * dos roles provienen de enums distintos, asi que el tipo comun es el literal.
+ * La búsqueda libre parece un identificador personal: un correo o cinco o más dígitos (cédula,
+ * NIT o teléfono). Con `lookup` va por el camino de la búsqueda por identificador (SEC-01).
  */
-const ADMINISTRATIVE_ROLES: readonly string[] = [UserRole.ADMIN, PlatformRole.SYSTEM_ADMIN];
+function looksLikePersonalIdentifier(term: string): boolean {
+  return term.includes('@') || term.replace(/\D/gu, '').length >= 5;
+}
+
+/**
+ * Criterios de la búsqueda por identificador que salen de un término libre: el correo, o el
+ * documento, el NIT (sin puntos ni dígito de verificación) y el teléfono, cada uno por separado.
+ */
+function lookupCriteriaFromTerm(term: string): LookupCriteria[] {
+  const value = term.trim();
+  if (value.includes('@')) return [{ email: value }];
+  const unformattedNit = value.replace(/\./gu, '');
+  const nit = /^(\d{5,15})-(\d)$/u.exec(unformattedNit)?.[1] ?? unformattedNit;
+  return [{ documentNumber: value }, { nit }, { phone: value }];
+}
 
 /** Lectura del número de documento: completo con el permiso, enmascarado sin él. */
 type DocumentNumberAccess = 'FULL' | 'MASKED';
@@ -238,24 +275,97 @@ const SUBSCRIBER_LIST_ITEM_OPENAPI_SCHEMA: SchemaObject = {
       type: 'string',
       nullable: true,
       description:
-        'Sin crm.subscribers.document.read llega enmascarado: últimos 4 visibles, resto «•».',
+        'Solo con crm.subscribers.document.list. Sin crm.subscribers.document.read llega enmascarado: últimos 4 visibles, resto «•».',
     },
     documentNumberRestricted: {
       type: 'boolean',
       description: 'true si el lector no tiene crm.subscribers.document.read.',
     },
-    nit: { type: 'string', nullable: true },
+    nit: {
+      type: 'string',
+      nullable: true,
+      description:
+        'Solo con crm.subscribers.document.list; el de persona natural, como el documento.',
+    },
     nitVerificationDigit: { type: 'string', nullable: true },
-    phone: { type: 'string', nullable: true },
-    altContactPhone: { type: 'string', nullable: true },
-    whatsapp: { type: 'string', nullable: true },
-    email: { type: 'string', format: 'email', nullable: true },
-    address: { type: 'string', nullable: true },
-    neighborhood: { type: 'string', nullable: true },
-    city: { type: 'string', nullable: true },
-    department: { type: 'string', nullable: true },
-    latitude: { type: 'number', nullable: true },
-    longitude: { type: 'number', nullable: true },
+    phone: {
+      type: 'string',
+      nullable: true,
+      description: 'Solo con crm.subscribers.contact.list.',
+    },
+    altContactPhone: {
+      type: 'string',
+      nullable: true,
+      description: 'Solo con crm.subscribers.contact.list.',
+    },
+    whatsapp: {
+      type: 'string',
+      nullable: true,
+      description: 'Solo con crm.subscribers.contact.list.',
+    },
+    email: {
+      type: 'string',
+      format: 'email',
+      nullable: true,
+      description: 'Solo con crm.subscribers.contact.email.list.',
+    },
+    address: {
+      type: 'string',
+      nullable: true,
+      description: 'Solo con crm.subscribers.address.list.',
+    },
+    neighborhood: {
+      type: 'string',
+      nullable: true,
+      description: 'Solo con crm.subscribers.address.list.',
+    },
+    city: { type: 'string', nullable: true, description: 'Solo con crm.subscribers.address.list.' },
+    department: {
+      type: 'string',
+      nullable: true,
+      description: 'Solo con crm.subscribers.address.list.',
+    },
+    latitude: { type: 'number', nullable: true, description: 'No sale en el listado (SR-04).' },
+    longitude: { type: 'number', nullable: true, description: 'No sale en el listado (SR-04).' },
+  },
+};
+
+const SUBSCRIBER_LOOKUP_ITEM_OPENAPI_SCHEMA: SchemaObject = {
+  type: 'object',
+  title: 'SubscriberLookupItem',
+  description:
+    'Búsqueda por identificador (crm.subscribers.lookup): solo id y nombre visible. Un titular bloqueado o anonimizado no aparece, como uno inexistente.',
+  required: ['id', 'displayName'],
+  properties: {
+    id: { type: 'string', format: 'uuid' },
+    displayName: { type: 'string', nullable: true },
+  },
+  additionalProperties: false,
+};
+
+/** 429 de la búsqueda por identificador: contador por hora compartido con el portal (SR-12). */
+const SUBSCRIBER_LOOKUP_RATE_LIMITED_OPENAPI_SCHEMA: SchemaObject = {
+  type: 'object',
+  title: 'SubscriberLookupRateLimited',
+  required: ['code', 'message', 'retryAfterSeconds'],
+  properties: {
+    code: { type: 'string', enum: ['SUBSCRIBER_LOOKUP_RATE_LIMITED'] },
+    message: { type: 'string' },
+    retryAfterSeconds: { type: 'integer', minimum: 1, maximum: 3600 },
+  },
+};
+
+/** 503 de la búsqueda por identificador: contador o auditoría no disponibles (falla cerrado). */
+const SUBSCRIBER_LOOKUP_UNAVAILABLE_OPENAPI_SCHEMA: SchemaObject = {
+  type: 'object',
+  title: 'SubscriberLookupUnavailable',
+  required: ['code', 'message'],
+  properties: {
+    code: {
+      type: 'string',
+      enum: ['RATE_LIMIT_STORE_UNAVAILABLE', 'PRIVACY_AUDIT_UNAVAILABLE'],
+    },
+    message: { type: 'string' },
   },
 };
 
@@ -268,7 +378,6 @@ export class SubscribersController {
   constructor(
     private readonly subscribersService: SubscribersService,
     private readonly auditService: AuditService,
-    private readonly effectivePermissionsService: EffectivePermissionsService,
     private readonly subscriberLifecycleService: SubscriberLifecycleService,
     @Inject(IPrivacyMarksReadPort) private readonly privacyMarksReadPort: IPrivacyMarksReadPort,
     @InjectDataSource() private readonly dataSource: DataSource,
@@ -277,6 +386,11 @@ export class SubscribersController {
     @Optional() private readonly pendingSignatureService?: ContractPendingSignatureService,
     // Opcional por la misma razón; en la app lo provee este módulo (ADR-110 D8).
     @Optional() private readonly subscriberTagsService?: SubscriberTagsService,
+    // Contador compartido con la búsqueda del portal (ADR-120 SR-12); sin él, la búsqueda por
+    // identificador falla cerrado.
+    @Optional() private readonly lookupLimiter?: PersonalIdentifierLookupLimiter,
+    // Aviso detectivo de lectura (SR-13); sin él no hay aviso, nunca bloqueo.
+    @Optional() private readonly accessMonitor?: SubscriberAccessMonitor,
   ) {}
 
   private withTagsAndSignature<T extends { id: string; privacyRestricted?: boolean }>(
@@ -287,11 +401,13 @@ export class SubscribersController {
     return this.withTags(this.withPendingSignature(item, pending), tags);
   }
 
-  /** Etiquetas manuales por suscriptor; null si no hay lector. */
+  /** Etiquetas manuales por suscriptor; null si no hay lector o el lector no ve la superficie. */
   private async tagsFor(
     subscribers: ReadonlyArray<{ id: string }>,
+    surface = true,
   ): Promise<ReadonlyMap<string, SubscriberTagChip[]> | null> {
-    if (!this.subscriberTagsService) return null;
+    // SR-09: las etiquetas van con la superficie (SR-05); sin ella no se consultan.
+    if (!this.subscriberTagsService || !surface) return null;
     return this.subscriberTagsService.tagsFor(subscribers.map((subscriber) => subscriber.id));
   }
 
@@ -326,31 +442,60 @@ export class SubscribersController {
     return { ...item, pendingSignature: pending.has(item.id) };
   }
 
+  /** Filas del listado proyectadas por permiso, con etiquetas y firma pendiente. */
+  private async listItems(
+    subscribers: Parameters<typeof projectSubscriberForList>[0][],
+    access: SubscriberProjectionAccess,
+  ) {
+    const pendingSignature = await this.pendingSignatureFor(subscribers);
+    const tags = await this.tagsFor(
+      subscribers,
+      access.granted.has(AccessPermissionKey.CRM_SUBSCRIBERS_LIST),
+    );
+    return subscribers.map((subscriber) =>
+      this.withTagsAndSignature(
+        tags,
+        projectSubscriberForList(subscriber, access),
+        pendingSignature,
+      ),
+    );
+  }
+
   /**
    * POST /crm/subscribers
    * Crear un nuevo suscriptor.
-   * Roles: ADMIN, SALES
+   * Permiso: crm.subscribers.create
    */
   @TenantAudience(PlatformRole.SYSTEM_ADMIN, PlatformRole.IWANA_SUPPORT)
   @Post()
-  @Roles(UserRole.ADMIN, UserRole.SALES, PlatformRole.SYSTEM_ADMIN, PlatformRole.IWANA_SUPPORT)
-  @Permissions(AccessPermissionKey.CRM_SUBSCRIBERS_MANAGE)
+  @Permissions(AccessPermissionKey.CRM_SUBSCRIBERS_CREATE)
   // Audit manual limpio en SubscribersService — evita PII en newValue del interceptor (SWEEP-01).
   @SkipAudit()
   @ApiOperation({ summary: 'Crear suscriptor' })
+  @ApiResponse({
+    status: 403,
+    description:
+      'Sin crm.subscribers.create; `manualOverrideReason` sin crm.subscribers.override; o `SUBSCRIBER_DOCUMENT_WRITE_FORBIDDEN`: documento sin crm.subscribers.document.read.',
+  })
   async create(
     @Body(new ZodBodyValidationPipe(CreateSubscriberSchema)) dto: CreateSubscriberDto,
     @CurrentUser() user: JwtPayload,
+    @SubscriberAccess() access: SubscriberProjectionAccess,
     @Req() request: Request,
   ) {
+    // SR-15 (ADR-120 D7.3): el alta fuera de flujo la decide la clave, no el rol. En plataforma
+    // se conserva lo de hoy: solo SYSTEM_ADMIN.
     const isManualOverride = Boolean(dto.manualOverrideReason?.trim());
-    if (isManualOverride && !ADMINISTRATIVE_ROLES.includes(user.role)) {
+    const canOverride = access.platform
+      ? user.role === PlatformRole.SYSTEM_ADMIN
+      : access.granted.has(AccessPermissionKey.CRM_SUBSCRIBERS_OVERRIDE);
+    if (isManualOverride && !canOverride) {
       throw new ForbiddenException(
-        'La creación manual fuera de flujo automático requiere rol administrativo.',
+        'La creación manual fuera de flujo automático requiere autorización expresa.',
       );
     }
 
-    const canReadDocument = await this.resolveDocumentReadForWrite(user);
+    const canReadDocument = recordGroupAccess(access).documentFull;
     this.assertDocumentWriteAllowed(dto.documentNumber, canReadDocument);
 
     const subscriber = await this.subscribersService.create(dto, user.sub, {
@@ -360,18 +505,21 @@ export class SubscribersController {
           ? request.headers['user-agent'].slice(0, 512)
           : null,
     });
-    return { data: this.sanitizeResponse(subscriber, undefined, false, canReadDocument) };
+    return { data: this.sanitizeResponse(subscriber, access) };
   }
 
   /**
    * GET /crm/subscribers
    * Listar suscriptores con filtros y paginación.
-   * Roles: ADMIN, NOC, SALES, SUPPORT, ACCOUNTANT
+   * Permiso: crm.subscribers.list
    */
   @Get()
-  @Roles(UserRole.ADMIN, UserRole.NOC, UserRole.SALES, UserRole.SUPPORT, UserRole.ACCOUNTANT)
-  @Permissions(AccessPermissionKey.CRM_SUBSCRIBERS_READ)
-  @ApiOperation({ summary: 'Listar suscriptores con primera activación y filtros' })
+  @Permissions(AccessPermissionKey.CRM_SUBSCRIBERS_LIST)
+  @ApiOperation({
+    summary: 'Listar suscriptores con primera activación y filtros',
+    description:
+      'Los datos personales salen por grupo de campos según los permisos del lector (ADR-120 D4): documento con crm.subscribers.document.list, teléfonos con crm.subscribers.contact.list, correo con crm.subscribers.contact.email.list y dirección con crm.subscribers.address.list.',
+  })
   @ApiExtraModels(CrmListPaginationDto, ListMetaDto)
   @ApiResponse({
     status: 200,
@@ -388,6 +536,7 @@ export class SubscribersController {
       },
     },
   })
+  @ApiResponse({ status: 403, description: 'Sin crm.subscribers.list.' })
   @ApiQuery({ name: 'page', required: false, type: Number, example: 1, minimum: 1 })
   @ApiQuery({ name: 'limit', required: false, type: Number, example: 20, maximum: 100 })
   @ApiQuery({ name: 'status', required: false, enum: [...ACTIVATED_SUBSCRIBER_STATUSES] })
@@ -402,6 +551,7 @@ export class SubscribersController {
   @ApiQuery({ name: 'tagId', required: false, type: String, format: 'uuid' })
   async findAll(
     @CurrentUser() user: JwtPayload,
+    @SubscriberAccess() access: SubscriberProjectionAccess,
     @Query('status', new ParseEnumPipe(SubscriberStatus, { optional: true }))
     status?: SubscriberStatus,
     @Query('personType') personType?: PersonType,
@@ -432,12 +582,11 @@ export class SubscribersController {
       tagId: tagId ?? undefined,
     };
 
-    const readAccess = await this.resolveBlockedReadAccess(user.sub);
     const result = await this.subscribersService.findAll({
       ...filters,
-      canSeeBlocked: readAccess.canSeeBlocked,
+      canSeeBlocked: access.canSeeBlocked,
     });
-    const blockedServed = readAccess.canSeeBlocked
+    const blockedServed = access.canSeeBlocked
       ? result.data.filter((subscriber) => this.isBlocked(subscriber)).length
       : undefined;
 
@@ -449,24 +598,11 @@ export class SubscribersController {
       result.meta,
       result.data.length,
       blockedServed,
-      this.documentAccess(readAccess.canReadDocument),
+      this.documentAccess(access),
     );
 
-    const pendingSignature = await this.pendingSignatureFor(result.data);
-    const tags = await this.tagsFor(result.data);
     return {
-      data: result.data.map((subscriber) =>
-        this.withTagsAndSignature(
-          tags,
-          projectSubscriberForList(
-            subscriber,
-            user.role,
-            readAccess.canSeeBlocked,
-            readAccess.canReadDocument,
-          ),
-          pendingSignature,
-        ),
-      ),
+      data: await this.listItems(result.data, access),
       total: result.total,
       meta: result.meta,
     };
@@ -474,9 +610,9 @@ export class SubscribersController {
 
   /** Conteos globales de las colas operativas, sin PII en la respuesta. */
   @Get('queue-counts')
-  @Roles(UserRole.ADMIN, UserRole.NOC, UserRole.SALES, UserRole.SUPPORT, UserRole.ACCOUNTANT)
-  @Permissions(AccessPermissionKey.CRM_SUBSCRIBERS_READ)
+  @Permissions(AccessPermissionKey.CRM_SUBSCRIBERS_LIST)
   @ApiOperation({ summary: 'Consultar conteos globales de suscriptores con primera activación' })
+  @ApiResponse({ status: 403, description: 'Sin crm.subscribers.list.' })
   @ApiResponse({
     status: 200,
     schema: {
@@ -505,8 +641,7 @@ export class SubscribersController {
    * Ruta retirada explícitamente para que `/search` no caiga en el ParseUUIDPipe de `:id`.
    */
   @Get('search')
-  @Roles(UserRole.ADMIN, UserRole.NOC, UserRole.SALES, UserRole.SUPPORT, UserRole.ACCOUNTANT)
-  @Permissions(AccessPermissionKey.CRM_SUBSCRIBERS_READ)
+  @Permissions(AccessPermissionKey.CRM_SUBSCRIBERS_LIST)
   @HttpCode(HttpStatus.NOT_FOUND)
   @ApiExcludeEndpoint()
   async retiredGetSearch(): Promise<never> {
@@ -517,13 +652,12 @@ export class SubscribersController {
    * POST /crm/subscribers/search — búsqueda libre del listado o lookup exacto por PII.
    */
   @Post('search')
-  @Roles(UserRole.ADMIN, UserRole.NOC, UserRole.SALES, UserRole.SUPPORT, UserRole.ACCOUNTANT)
-  @Permissions(AccessPermissionKey.CRM_SUBSCRIBERS_READ)
+  @Permissions(AccessPermissionKey.CRM_SUBSCRIBERS_LIST)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'Buscar suscriptores',
     description:
-      'Devuelve suscriptores con primera activación. El campo search admite coincidencias parciales por nombre o razón social y coincidencias exactas por documento, NIT, teléfono o correo. Admite filtros y paginación. Los criterios exactos explícitos se mantienen para consultas sin filtros ni paginación.',
+      'Con `search`: búsqueda libre del listado por nombre o razón social, con filtros y paginación, y la misma proyección por permisos del listado. Con crm.subscribers.lookup y un término con forma de identificador, las coincidencias por documento, NIT, teléfono o correo van aparte en `identifierMatches` (solo id y nombre visible, auditadas y con el contador por hora compartido con la búsqueda del portal); el listado solo compara el NIT de persona jurídica. Con criterios exactos (documentNumber, nit, email, phone): búsqueda por identificador, que exige crm.subscribers.list y crm.subscribers.lookup, responde solo id y nombre visible de hasta 5 titulares, queda auditada también sin resultados y no admite filtros ni paginación.',
   })
   @ApiExtraModels(ListMetaDto)
   @ApiBody({
@@ -559,12 +693,37 @@ export class SubscribersController {
       properties: {
         data: {
           type: 'array',
-          items: SUBSCRIBER_LIST_ITEM_OPENAPI_SCHEMA,
+          items: {
+            oneOf: [SUBSCRIBER_LIST_ITEM_OPENAPI_SCHEMA, SUBSCRIBER_LOOKUP_ITEM_OPENAPI_SCHEMA],
+          },
         },
         total: { type: 'integer', minimum: 0 },
         meta: { $ref: getSchemaPath(ListMetaDto) },
+        identifierMatches: {
+          type: 'array',
+          maxItems: SUBSCRIBER_LOOKUP_MAX_RESULTS,
+          items: SUBSCRIBER_LOOKUP_ITEM_OPENAPI_SCHEMA,
+          description:
+            'Solo en la búsqueda libre con crm.subscribers.lookup y un término con forma de identificador.',
+        },
       },
     },
+  })
+  @ApiResponse({
+    status: 403,
+    description: 'Sin crm.subscribers.list, o criterios exactos sin crm.subscribers.lookup.',
+  })
+  @ApiResponse({
+    status: 429,
+    description:
+      '`SUBSCRIBER_LOOKUP_RATE_LIMITED`: más de 120 búsquedas por identificador en la última hora, sumando las del portal.',
+    schema: SUBSCRIBER_LOOKUP_RATE_LIMITED_OPENAPI_SCHEMA,
+  })
+  @ApiResponse({
+    status: 503,
+    description:
+      '`RATE_LIMIT_STORE_UNAVAILABLE`: el contador por hora no responde; `PRIVACY_AUDIT_UNAVAILABLE`: no se pudo auditar la búsqueda. En ambos casos no se responde ningún resultado.',
+    schema: SUBSCRIBER_LOOKUP_UNAVAILABLE_OPENAPI_SCHEMA,
   })
   @ApiQuery({ name: 'page', required: false, type: Number, example: 1, minimum: 1 })
   @ApiQuery({ name: 'limit', required: false, type: Number, example: 20, maximum: 100 })
@@ -581,6 +740,7 @@ export class SubscribersController {
   async search(
     @Body(new ZodBodyValidationPipe(SearchSubscribersSchema)) body: SearchSubscribersInput,
     @CurrentUser() user: JwtPayload,
+    @SubscriberAccess() access: SubscriberProjectionAccess,
     @Query('status', new ParseEnumPipe(SubscriberStatus, { optional: true }))
     status?: SubscriberStatus,
     @Query('personType') personType?: PersonType,
@@ -595,8 +755,12 @@ export class SubscribersController {
     @Query('withoutLiveServices', new ParseBoolPipe({ optional: true }))
     withoutLiveServices?: boolean,
     @Query('tagId', new ParseUUIDPipe({ optional: true })) tagId?: string,
-  ) {
-    const readAccess = await this.resolveBlockedReadAccess(user.sub);
+  ): Promise<{
+    data: Array<SubscriberListItem | SubscriberLookupItem>;
+    total?: number;
+    meta?: unknown;
+    identifierMatches?: SubscriberLookupItem[];
+  }> {
     const filters = {
       status: status ?? undefined,
       personType: personType ?? undefined,
@@ -611,41 +775,43 @@ export class SubscribersController {
       withoutLiveServices,
       tagId: tagId ?? undefined,
     };
+    const canLookup = access.granted.has(AccessPermissionKey.CRM_SUBSCRIBERS_LOOKUP);
 
     if (body.search !== undefined) {
+      // SEC-01: la búsqueda libre nunca compara identificadores en el listado. Con `lookup` y un
+      // término con forma de identificador, esas coincidencias van por el camino de la búsqueda
+      // exacta: solo id y nombre, en `identifierMatches`.
+      const identifierMatches =
+        canLookup && looksLikePersonalIdentifier(body.search)
+          ? await this.lookup(
+              lookupCriteriaFromTerm(body.search),
+              user,
+              access,
+              'crm.subscribers.search.text',
+            )
+          : undefined;
       const result = await this.subscribersService.findAll({
         ...filters,
         search: body.search,
-        excludeBlocked: !readAccess.canSeeBlocked,
-        canSeeBlocked: readAccess.canSeeBlocked,
+        matchIdentifiers: false,
+        excludeBlocked: !access.canSeeBlocked,
+        canSeeBlocked: access.canSeeBlocked,
       });
       await this.logListAccess(
         user,
         { ...filters, searchApplied: true, exactCriteriaApplied: false },
         result.meta,
         result.data.length,
-        readAccess.canSeeBlocked
+        access.canSeeBlocked
           ? result.data.filter((subscriber) => this.isBlocked(subscriber)).length
           : undefined,
-        this.documentAccess(readAccess.canReadDocument),
+        this.documentAccess(access),
       );
-      const pendingSignature = await this.pendingSignatureFor(result.data);
-      const tags = await this.tagsFor(result.data);
       return {
-        data: result.data.map((subscriber) =>
-          this.withTagsAndSignature(
-            tags,
-            projectSubscriberForList(
-              subscriber,
-              user.role,
-              readAccess.canSeeBlocked,
-              readAccess.canReadDocument,
-            ),
-            pendingSignature,
-          ),
-        ),
+        data: await this.listItems(result.data, access),
         total: result.total,
         meta: result.meta,
+        ...(identifierMatches ? { identifierMatches } : {}),
       };
     }
 
@@ -654,83 +820,144 @@ export class SubscribersController {
         'Los filtros y la paginación solo se admiten con búsqueda libre de listado.',
       );
     }
+    const criteria: LookupCriteria = {};
+    for (const kind of SUBSCRIBER_LOOKUP_IDENTIFIER_KINDS) {
+      const value = body[kind];
+      if (value !== undefined) criteria[kind] = value;
+    }
+    return { data: await this.lookup([criteria], user, access, 'crm.subscribers.search') };
+  }
 
-    const results = await this.subscribersService.search({
-      ...body,
-      excludeBlocked: !readAccess.canSeeBlocked,
-      canSeeBlocked: readAccess.canSeeBlocked,
-    });
-    await this.logListAccess(
-      user,
-      { ...filters, searchApplied: false, exactCriteriaApplied: true },
-      null,
-      results.length,
-      readAccess.canSeeBlocked
-        ? results.filter((subscriber) => this.isBlocked(subscriber)).length
-        : undefined,
-      this.documentAccess(readAccess.canReadDocument),
+  /**
+   * Búsqueda por identificador (RF-ACC-33, SR-12), única para el modo exacto y para el término
+   * libre con forma de identificador (SEC-01): exige `lookup`, consume el contador por hora
+   * compartido con el portal, responde solo id y nombre visible de hasta 5 titulares y se audita
+   * también sin resultados, sin el término ni su HMAC; si la auditoría no se escribe, 503
+   * (SEC-03). Cada criterio se busca por separado y se unen. Un titular bloqueado o anonimizado no
+   * aparece, para cualquier lector: responde igual que uno inexistente.
+   */
+  private async lookup(
+    criteria: readonly LookupCriteria[],
+    user: JwtPayload,
+    access: SubscriberProjectionAccess,
+    surface: SubscriberLookupSurface,
+  ): Promise<SubscriberLookupItem[]> {
+    if (!access.granted.has(AccessPermissionKey.CRM_SUBSCRIBERS_LOOKUP)) {
+      throw new ForbiddenException({
+        code: 'FORBIDDEN',
+        message: 'No tienes autorización para buscar por documento, teléfono o correo.',
+      });
+    }
+    await this.consumeLookup(user);
+    const found = new Map<string, Awaited<ReturnType<SubscribersService['search']>>[number]>();
+    for (const criterion of criteria) {
+      const results = await this.subscribersService.search({
+        ...criterion,
+        excludeBlocked: true,
+        canSeeBlocked: false,
+      });
+      for (const subscriber of results) {
+        if (!subscriber.anonymizedAt && !found.has(subscriber.id)) {
+          found.set(subscriber.id, subscriber);
+        }
+      }
+    }
+    const visible = [...found.values()].slice(0, SUBSCRIBER_LOOKUP_MAX_RESULTS);
+    const identifierKinds = SUBSCRIBER_LOOKUP_IDENTIFIER_KINDS.filter((kind) =>
+      criteria.some((criterion) => criterion[kind] !== undefined),
     );
+    await this.logProtectedAccess({
+      action: AuditAction.LIST_ACCESS,
+      entityType: 'SubscriberLookup',
+      entityId: 'N/A',
+      userId: user.sub,
+      newValue: {
+        role: user.role,
+        surface,
+        identifierKinds,
+        resultCount: visible.length,
+        subscriberIds: visible.map((subscriber) => subscriber.id),
+      },
+    });
+    await this.accessMonitor?.lookup(user.sub);
+    return visible.map((subscriber) => ({
+      id: subscriber.id,
+      displayName: subscriberDisplayName(subscriber),
+    }));
+  }
 
-    const pendingSignature = await this.pendingSignatureFor(results);
-    const tags = await this.tagsFor(results);
-    return {
-      data: results.map((subscriber) =>
-        this.withTagsAndSignature(
-          tags,
-          projectSubscriberForList(
-            subscriber,
-            user.role,
-            readAccess.canSeeBlocked,
-            readAccess.canReadDocument,
-          ),
-          pendingSignature,
-        ),
-      ),
-    };
+  /** Contador por hora de búsquedas por identificador, compartido con el portal (SR-12). */
+  private async consumeLookup(user: JwtPayload): Promise<void> {
+    const { tenantId } = TenantContext.getOrThrow();
+    if (!this.lookupLimiter) {
+      throw new ServiceUnavailableException({
+        code: 'RATE_LIMIT_STORE_UNAVAILABLE',
+        message: 'La búsqueda no está disponible en este momento. Intenta de nuevo.',
+      });
+    }
+    const decision = await this.lookupLimiter.consume(tenantId, user.sub);
+    if (decision.allowed) return;
+    throw new HttpException(
+      {
+        code: 'SUBSCRIBER_LOOKUP_RATE_LIMITED',
+        message: 'Hiciste muchas búsquedas por documento, teléfono o correo en la última hora.',
+        retryAfterSeconds: decision.retryAfterSeconds,
+      },
+      HttpStatus.TOO_MANY_REQUESTS,
+    );
   }
 
   /**
    * GET /crm/subscribers/:id
    * Obtener suscriptor por ID con PII descifrado.
-   * Roles: ADMIN, SALES, SUPPORT, ACCOUNTANT
+   * Permiso: crm.subscribers.read o crm.subscribers.read_assigned
    */
   @Get(':id')
-  @Roles(
-    UserRole.ADMIN,
-    UserRole.SALES,
-    UserRole.SUPPORT,
-    UserRole.ACCOUNTANT,
-    UserRole.TECHNICIAN,
-    UserRole.AUDITOR,
-  )
-  @Permissions(AccessPermissionKey.CRM_SUBSCRIBERS_READ)
-  @ApiOperation({ summary: 'Obtener suscriptor por ID' })
+  @ReadScopePermissions({
+    all: AccessPermissionKey.CRM_SUBSCRIBERS_READ,
+    assigned: AccessPermissionKey.CRM_SUBSCRIBERS_READ_ASSIGNED,
+  })
+  @AssignedSubscriberScope({
+    param: 'id',
+    notFound: subscriberNotFound,
+    projectsGroups: true,
+    resource: 'Subscriber',
+  })
+  @ApiOperation({
+    summary: 'Obtener suscriptor por ID',
+    description:
+      'Con crm.subscribers.read_assigned solo los suscriptores con OT o visita activa del usuario. Los grupos de contacto, dirección y datos complementarios salen con su permiso (ADR-120 D4).',
+  })
+  @ApiResponse({
+    status: 403,
+    description: 'Sin crm.subscribers.read ni crm.subscribers.read_assigned.',
+  })
+  @ApiResponse({
+    status: 404,
+    description:
+      'Suscriptor inexistente, o sin asignación con crm.subscribers.read_assigned (misma respuesta).',
+  })
   async findById(
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser() user: JwtPayload,
+    @SubscriberAccess() access: SubscriberProjectionAccess,
   ): Promise<{ data: SubscriberRecord }> {
-    const readAccess = await this.resolveBlockedReadAccess(user.sub);
-    const subscriber = await this.subscribersService.findById(id, readAccess.canSeeBlocked);
+    const subscriber = await this.subscribersService.findById(id, access.canSeeBlocked);
     const privacyMarks = await this.getPrivacyMarks(subscriber.partyId);
     const enrichedSubscriber = { ...subscriber, privacyMarks };
     await this.auditRecordAccess(
       id,
       user,
       this.isBlocked(enrichedSubscriber),
-      readAccess.grantedBy,
-      this.documentAccess(readAccess.canReadDocument),
+      this.blockedGrant(access),
+      this.documentAccess(access),
     );
     const pendingSignature = await this.pendingSignatureFor([subscriber]);
-    const tags = await this.tagsFor([subscriber]);
+    const tags = await this.tagsFor([subscriber], recordGroupAccess(access).surface);
     return {
       data: this.withTagsAndSignature(
         tags,
-        this.sanitizeResponse(
-          enrichedSubscriber,
-          privacyMarks,
-          readAccess.canSeeBlocked,
-          readAccess.canReadDocument,
-        ),
+        this.sanitizeResponse(enrichedSubscriber, access, privacyMarks),
         pendingSignature,
       ),
     };
@@ -739,33 +966,31 @@ export class SubscribersController {
   /**
    * PATCH /crm/subscribers/:id
    * Actualizar suscriptor. Recalcula IVA si cambia personType o stratum.
-   * Roles: ADMIN, SALES
+   * Permiso: crm.subscribers.create
    */
   @Patch(':id')
   @GuardBlockedTitular()
-  @Roles(UserRole.ADMIN, UserRole.SALES)
-  @Permissions(AccessPermissionKey.CRM_SUBSCRIBERS_MANAGE)
+  @Permissions(AccessPermissionKey.CRM_SUBSCRIBERS_CREATE)
   @SkipAudit()
   @ApiOperation({ summary: 'Actualizar suscriptor' })
+  @ApiResponse({
+    status: 403,
+    description:
+      'Sin crm.subscribers.create, o el cuerpo trae `documentNumber` sin crm.subscribers.document.read (`SUBSCRIBER_DOCUMENT_WRITE_FORBIDDEN`).',
+  })
   async update(
     @Param('id', ParseUUIDPipe) id: string,
     @Body(new ZodBodyValidationPipe(UpdateSubscriberSchema)) dto: UpdateSubscriberDto,
     @CurrentUser() user: JwtPayload,
+    @SubscriberAccess() access: SubscriberProjectionAccess,
   ) {
-    const readAccess = await this.resolveBlockedReadAccess(user.sub);
-    this.assertDocumentWriteAllowed(dto.documentNumber, readAccess.canReadDocument);
+    const canReadDocument = recordGroupAccess(access).documentFull;
+    this.assertDocumentWriteAllowed(dto.documentNumber, canReadDocument);
     const subscriber = await this.subscribersService.update(id, dto, user.sub, {
-      canWriteDocument: readAccess.canReadDocument,
+      canWriteDocument: canReadDocument,
     });
     const privacyMarks = await this.getPrivacyMarks(subscriber.partyId);
-    return {
-      data: this.sanitizeResponse(
-        subscriber,
-        privacyMarks,
-        readAccess.canSeeBlocked,
-        readAccess.canReadDocument,
-      ),
-    };
+    return { data: this.sanitizeResponse(subscriber, access, privacyMarks) };
   }
 
   /**
@@ -775,45 +1000,67 @@ export class SubscribersController {
   @TenantAudience(PlatformRole.SYSTEM_ADMIN, PlatformRole.IWANA_SUPPORT)
   @Patch(':id/section/:section')
   @GuardBlockedTitular()
-  @Roles(UserRole.ADMIN, UserRole.SALES, PlatformRole.SYSTEM_ADMIN, PlatformRole.IWANA_SUPPORT)
-  @Permissions(AccessPermissionKey.CRM_SUBSCRIBERS_MANAGE)
+  @Permissions(AccessPermissionKey.CRM_SUBSCRIBERS_CREATE)
   @SkipAudit()
-  @ApiOperation({ summary: 'Actualizar sección del subscriber' })
+  @ApiOperation({
+    summary: 'Actualizar sección del subscriber',
+    description:
+      'Con token de plataforma (SYSTEM_ADMIN, IWANA_SUPPORT) el documento sale completo solo si `documentNumber` venía en el cuerpo de esta petición, y la lectura queda registrada como RECORD_ACCESS con `documentNumberAccess`.',
+  })
+  @ApiResponse({ status: 400, description: 'Cuerpo vacío (`VALIDATION_ERROR`).' })
+  @ApiResponse({
+    status: 403,
+    description:
+      'Sin crm.subscribers.create, o el cuerpo trae `documentNumber` sin crm.subscribers.document.read (`SUBSCRIBER_DOCUMENT_WRITE_FORBIDDEN`).',
+  })
   async updateSection(
     @Param('id', ParseUUIDPipe) id: string,
     @Param('section') section: string,
     @Body() payload: Record<string, unknown>,
     @CurrentUser() user: JwtPayload,
+    @SubscriberAccess() access: SubscriberProjectionAccess,
   ) {
-    const readAccess = await this.resolveBlockedReadAccess(user.sub);
-    if (payload !== null && typeof payload === 'object' && 'documentNumber' in payload) {
-      this.assertDocumentWriteAllowed(payload['documentNumber'], readAccess.canReadDocument);
+    if (
+      payload === null ||
+      typeof payload !== 'object' ||
+      Array.isArray(payload) ||
+      Object.keys(payload).length === 0
+    ) {
+      throw new BadRequestException({
+        code: 'VALIDATION_ERROR',
+        message: 'La sección no trae campos para guardar.',
+      });
+    }
+    const writesDocument = 'documentNumber' in payload;
+    const canReadDocument = recordGroupAccess(access).documentFull;
+    if (writesDocument) {
+      this.assertDocumentWriteAllowed(payload['documentNumber'], canReadDocument);
     }
     const updated = await this.subscribersService.updateSection(id, section, payload, user.sub, {
-      canWriteDocument: readAccess.canReadDocument,
+      canWriteDocument: canReadDocument,
     });
     const privacyMarks = await this.getPrivacyMarks(updated.partyId);
-    return {
-      data: this.sanitizeResponse(
-        updated,
-        privacyMarks,
-        readAccess.canSeeBlocked,
-        readAccess.canReadDocument,
-      ),
-    };
+    // SEC-02: la plataforma ve el documento completo solo si lo escribió en esta petición, y la
+    // lectura queda registrada con su nivel de documento.
+    const responseAccess: SubscriberProjectionAccess =
+      access.platform && !writesDocument ? { ...access, platformDocumentMasked: true } : access;
+    if (access.platform) {
+      await this.auditRecordAccess(id, user, false, undefined, this.documentAccess(responseAccess));
+    }
+    return { data: this.sanitizeResponse(updated, responseAccess, privacyMarks) };
   }
 
   /**
    * DELETE /crm/subscribers/:id
    * Soft delete de suscriptor.
-   * Roles: ADMIN
+   * Permiso: crm.subscribers.delete
    */
   @Delete(':id')
   @GuardBlockedTitular()
-  @Roles(UserRole.ADMIN)
-  @Permissions(AccessPermissionKey.CRM_SUBSCRIBERS_MANAGE)
+  @Permissions(AccessPermissionKey.CRM_SUBSCRIBERS_DELETE)
   @SkipAudit()
   @ApiOperation({ summary: 'Eliminar suscriptor (soft delete)' })
+  @ApiResponse({ status: 403, description: 'Sin crm.subscribers.delete.' })
   async remove(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: JwtPayload) {
     await this.subscribersService.remove(id, user.sub);
     return { data: { id, deleted: true } };
@@ -822,14 +1069,14 @@ export class SubscribersController {
   /**
    * PATCH /crm/subscribers/:id/status
    * Transición de estado del suscriptor.
-   * Roles: ADMIN, SUPPORT
+   * Permiso: crm.subscribers.status.manage
    */
   @Patch(':id/status')
   @GuardBlockedTitular()
-  @Roles(UserRole.ADMIN, UserRole.SUPPORT)
-  @Permissions(AccessPermissionKey.CRM_SUBSCRIBERS_MANAGE)
+  @Permissions(AccessPermissionKey.CRM_SUBSCRIBERS_STATUS_MANAGE)
   @SkipAudit()
   @ApiOperation({ summary: 'Transición de estado del suscriptor' })
+  @ApiResponse({ status: 403, description: 'Sin crm.subscribers.status.manage.' })
   @ApiBody({
     schema: {
       oneOf: [
@@ -877,9 +1124,9 @@ export class SubscribersController {
     @Body(new ZodBodyValidationPipe(TransitionSubscriberStatusSchema))
     dto: TransitionStatusPayload,
     @CurrentUser() user: JwtPayload,
+    @SubscriberAccess() access: SubscriberProjectionAccess,
     @Headers('idempotency-key') idempotencyKey?: string,
   ) {
-    const readAccess = await this.resolveBlockedReadAccess(user.sub);
     let subscriber: Subscriber;
     if (
       dto.targetStatus === SubscriberStatus.ACTIVE ||
@@ -893,7 +1140,7 @@ export class SubscribersController {
     }
     if (dto.targetStatus === SubscriberStatus.CANCELLED) {
       await this.subscriberLifecycleService.cancelSubscriber(id, dto, user.sub, idempotencyKey);
-      subscriber = await this.subscribersService.findById(id, readAccess.canSeeBlocked);
+      subscriber = await this.subscribersService.findById(id, access.canSeeBlocked);
     } else {
       subscriber = await this.subscribersService.transitionStatus(
         id,
@@ -909,46 +1156,43 @@ export class SubscribersController {
         id,
         user,
         true,
-        readAccess.grantedBy,
-        this.documentAccess(readAccess.canReadDocument),
+        this.blockedGrant(access),
+        this.documentAccess(access),
       );
     }
-    return {
-      data: this.sanitizeResponse(
-        subscriber,
-        privacyMarks,
-        readAccess.canSeeBlocked,
-        readAccess.canReadDocument,
-      ),
-    };
+    return { data: this.sanitizeResponse(subscriber, access, privacyMarks) };
   }
 
   @Get(':id/lifecycle-changes')
-  @Roles(UserRole.ADMIN, UserRole.SALES, UserRole.SUPPORT, UserRole.ACCOUNTANT, UserRole.AUDITOR)
-  @Permissions(AccessPermissionKey.CRM_SUBSCRIBERS_READ)
+  @Permissions(AccessPermissionKey.CRM_SUBSCRIBERS_LIFECYCLE_READ)
   @ApiOperation({ summary: 'Consultar el historial de cambios de ciclo de vida' })
+  @ApiResponse({
+    status: 403,
+    description:
+      'Sin crm.subscribers.lifecycle.read, o titular con datos bloqueados sin permiso para verlos (`BLOCKED_DATA_READ_FORBIDDEN`). La nota de cancelación sale solo con crm.subscribers.lifecycle.note.read.',
+  })
   @ApiQuery({ name: 'page', required: false, type: Number, minimum: 1 })
   @ApiQuery({ name: 'limit', required: false, type: Number, minimum: 1, maximum: 100 })
   async lifecycleChanges(
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser() user: JwtPayload,
+    @SubscriberAccess() access: SubscriberProjectionAccess,
     @Query('page', CrmListPagePipe) page?: number,
     @Query('limit', CrmListLimitPipe) limit?: number,
   ) {
-    const readAccess = await this.resolveBlockedReadAccess(user.sub);
-    const subscriber = await this.subscribersService.findById(id, readAccess.canSeeBlocked);
+    const subscriber = await this.subscribersService.findById(id, access.canSeeBlocked);
     const privacyMarks = await this.getPrivacyMarks(subscriber.partyId);
     const blocked = this.isBlocked({ ...subscriber, privacyMarks });
-    await this.auditRecordAccess(id, user, blocked, readAccess.grantedBy);
-    if (blocked && !readAccess.canSeeBlocked) {
+    await this.auditRecordAccess(id, user, blocked, this.blockedGrant(access));
+    if (blocked && !access.canSeeBlocked) {
       throw new ForbiddenException({
         code: 'BLOCKED_DATA_READ_FORBIDDEN',
         message: 'No tiene permiso para consultar el historial de un titular con datos bloqueados.',
       });
     }
     const canReadNote =
-      readAccess.permissions.has(AccessPermissionKey.CRM_SUBSCRIBERS_MANAGE) &&
-      (!blocked || readAccess.canSeeBlocked);
+      access.granted.has(AccessPermissionKey.CRM_SUBSCRIBERS_LIFECYCLE_NOTE_READ) &&
+      (!blocked || access.canSeeBlocked);
     return {
       ...(await this.subscriberLifecycleService.listHistory(id, {
         ...(page !== undefined ? { page } : {}),
@@ -961,25 +1205,39 @@ export class SubscribersController {
   /**
    * GET /crm/subscribers/:id/360
    * Ficha 360° del suscriptor (datos + contacts + contracts + habeas data).
-   * Roles: ADMIN, SALES, SUPPORT, ACCOUNTANT
+   * Permiso: crm.subscribers.read o crm.subscribers.read_assigned
    */
   @Get(':id/360')
-  @Roles(
-    UserRole.ADMIN,
-    UserRole.SALES,
-    UserRole.SUPPORT,
-    UserRole.ACCOUNTANT,
-    UserRole.TECHNICIAN,
-    UserRole.AUDITOR,
-  )
-  @Permissions(AccessPermissionKey.CRM_SUBSCRIBERS_READ)
-  @ApiOperation({ summary: 'Ficha 360° del suscriptor' })
+  @ReadScopePermissions({
+    all: AccessPermissionKey.CRM_SUBSCRIBERS_READ,
+    assigned: AccessPermissionKey.CRM_SUBSCRIBERS_READ_ASSIGNED,
+  })
+  @AssignedSubscriberScope({
+    param: 'id',
+    notFound: subscriberNotFound,
+    projectsGroups: true,
+    resource: 'Subscriber',
+  })
+  @ApiOperation({
+    summary: 'Ficha 360° del suscriptor',
+    description:
+      'Mismo alcance y grupos que la ficha; también en los contratos y el resumen del expediente incrustados (dirección de instalación y fiscal con el grupo Dirección, notas comerciales con Datos complementarios).',
+  })
+  @ApiResponse({
+    status: 403,
+    description: 'Sin crm.subscribers.read ni crm.subscribers.read_assigned.',
+  })
+  @ApiResponse({
+    status: 404,
+    description:
+      'Suscriptor inexistente, o sin asignación con crm.subscribers.read_assigned (misma respuesta).',
+  })
   async get360View(
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser() user: JwtPayload,
+    @SubscriberAccess() access: SubscriberProjectionAccess,
   ): Promise<{ data: Subscriber360Response }> {
-    const readAccess = await this.resolveBlockedReadAccess(user.sub);
-    const view360 = await this.subscribersService.get360View(id, readAccess.canSeeBlocked);
+    const view360 = await this.subscribersService.get360View(id, access.canSeeBlocked);
     const privacyMarks = view360.privacyMarks ?? [];
     const enrichedSubscriber = { ...view360.subscriber, privacyMarks };
     const blocked = this.isBlocked(enrichedSubscriber);
@@ -987,41 +1245,45 @@ export class SubscribersController {
       id,
       user,
       blocked,
-      readAccess.grantedBy,
-      this.documentAccess(readAccess.canReadDocument),
+      this.blockedGrant(access),
+      this.documentAccess(access),
     );
-    const privacyRestricted = blocked && !readAccess.canSeeBlocked;
+    const groups = recordGroupAccess(access);
+    const allowed = recordGroupAllowed(groups);
+    const privacyRestricted = blocked && !access.canSeeBlocked;
     const hasLiveContracts = view360.contracts.some(
       ({ status }) => status === ContractStatus.ACTIVE || status === ContractStatus.SUSPENDED,
     );
-    const subscriberResponse = this.sanitizeResponse(
-      enrichedSubscriber,
-      privacyMarks,
-      readAccess.canSeeBlocked,
-      readAccess.canReadDocument,
-    );
+    const subscriberResponse = this.sanitizeResponse(enrichedSubscriber, access, privacyMarks);
     subscriberResponse.hasLiveContracts = hasLiveContracts;
+    const canReadPrivacy = access.granted.has(AccessPermissionKey.PRIVACY_READ);
     const response: Subscriber360Response = {
       ...view360,
-      privacyDetailsRestricted: !readAccess.permissions.has(AccessPermissionKey.PRIVACY_READ),
-      habeasData: readAccess.permissions.has(AccessPermissionKey.PRIVACY_READ)
-        ? view360.habeasData
-        : [],
-      arcoRequests: readAccess.permissions.has(AccessPermissionKey.PRIVACY_READ)
-        ? view360.arcoRequests
-        : [],
+      privacyDetailsRestricted: !canReadPrivacy,
+      habeasData: canReadPrivacy ? view360.habeasData : [],
+      arcoRequests: canReadPrivacy ? view360.arcoRequests : [],
       // La ficha lee esta vista: sin el campo, la insignia «Pendiente de firma» no aparece (CA-5).
       subscriber: this.withTagsAndSignature(
-        await this.tagsFor([view360.subscriber]),
+        await this.tagsFor([view360.subscriber], groups.surface),
         subscriberResponse,
         await this.pendingSignatureFor([view360.subscriber]),
       ),
+      // SR-08: contratos incrustados con los mismos grupos que la ficha.
       contracts: view360.contracts.map((contract) =>
-        maskContractFiscalDocument(contract, readAccess.canReadDocument),
+        nullDeniedFields(
+          { ...maskContractFiscalDocument(contract, groups.documentFull) },
+          SUBSCRIBER_360_CONTRACT_FIELD_GROUPS,
+          allowed,
+        ),
       ),
       expedienteSummary: privacyRestricted
         ? this.redactExpedienteSummary(view360.expedienteSummary)
-        : view360.expedienteSummary,
+        : view360.expedienteSummary &&
+          nullDeniedFields(
+            { ...view360.expedienteSummary },
+            SUBSCRIBER_360_EXPEDIENTE_FIELD_GROUPS,
+            allowed,
+          ),
     };
     return { data: response };
   }
@@ -1059,8 +1321,10 @@ export class SubscribersController {
           : { totalServed, ...(blockedServed !== undefined ? { blockedServed } : {}) },
       },
     };
+    // SR-13: segundo aviso, por filas servidas; nunca bloquea.
+    await this.accessMonitor?.listRows(user.sub, totalServed);
     if (blockedServed !== undefined && blockedServed > 0) {
-      await this.logBlockedDataAccess(entry);
+      await this.logProtectedAccess(entry);
       return;
     }
     await this.auditService.log(entry);
@@ -1084,14 +1348,20 @@ export class SubscribersController {
         ...(blocked && grantedBy ? { privacyMark: 'DATOS_BLOQUEADOS', grantedBy } : {}),
       },
     };
+    // SR-13: umbral de suscriptores distintos por actor y hora; nunca bloquea.
+    await this.accessMonitor?.recordAccess(user.sub, id);
     if (blocked && grantedBy) {
-      await this.logBlockedDataAccess(entry);
+      await this.logProtectedAccess(entry);
       return;
     }
     await this.auditService.log(entry);
   }
 
-  private async logBlockedDataAccess(entry: Parameters<AuditService['log']>[0]): Promise<void> {
+  /**
+   * Auditoría obligatoria en su propia transacción: si no se escribe, 503 y la lectura no sale
+   * (titulares bloqueados y búsqueda por identificador, SEC-03).
+   */
+  private async logProtectedAccess(entry: Parameters<AuditService['log']>[0]): Promise<void> {
     try {
       const { schemaName } = TenantContext.getOrThrow();
       await runInTenantSchema(this.dataSource, schemaName, (queryRunner) =>
@@ -1105,40 +1375,15 @@ export class SubscribersController {
     }
   }
 
-  private async resolveBlockedReadAccess(actorId: string): Promise<{
-    canSeeBlocked: boolean;
-    canReadDocument: boolean;
-    permissions: ReadonlySet<string>;
-    grantedBy?: 'PRIVACY_READ' | 'CRM_BLOCKED_DATA_READ';
-  }> {
-    const permissions = new Set(
-      await this.effectivePermissionsService.getEffectivePermissionsForUser(actorId),
-    );
-    const canReadDocument = permissions.has(AccessPermissionKey.CRM_SUBSCRIBERS_DOCUMENT_READ);
-    if (permissions.has(AccessPermissionKey.PRIVACY_READ)) {
-      return { canSeeBlocked: true, canReadDocument, grantedBy: 'PRIVACY_READ', permissions };
+  /** Con qué permiso el lector ve titulares bloqueados (auditoría); el de privacidad primero. */
+  private blockedGrant(
+    access: SubscriberProjectionAccess,
+  ): 'PRIVACY_READ' | 'CRM_BLOCKED_DATA_READ' | undefined {
+    if (access.granted.has(AccessPermissionKey.PRIVACY_READ)) return 'PRIVACY_READ';
+    if (access.granted.has(AccessPermissionKey.CRM_BLOCKED_DATA_READ)) {
+      return 'CRM_BLOCKED_DATA_READ';
     }
-    if (permissions.has(AccessPermissionKey.CRM_BLOCKED_DATA_READ)) {
-      return {
-        canSeeBlocked: true,
-        canReadDocument,
-        grantedBy: 'CRM_BLOCKED_DATA_READ',
-        permissions,
-      };
-    }
-    return { canSeeBlocked: false, canReadDocument, permissions };
-  }
-
-  /**
-   * Permiso del número de documento en el alta. Los usuarios de plataforma ya pasan el
-   * PermissionsGuard sin catálogo tenant; aquí reciben la misma excepción.
-   */
-  private async resolveDocumentReadForWrite(user: JwtPayload): Promise<boolean> {
-    if (user.type === 'platform') return true;
-    const permissions = await this.effectivePermissionsService.getEffectivePermissionsForUser(
-      user.sub,
-    );
-    return permissions.includes(AccessPermissionKey.CRM_SUBSCRIBERS_DOCUMENT_READ);
+    return undefined;
   }
 
   /** Registrar o cambiar el número de documento exige `crm.subscribers.document.read`. */
@@ -1150,8 +1395,8 @@ export class SubscribersController {
     });
   }
 
-  private documentAccess(canReadDocument: boolean): DocumentNumberAccess {
-    return canReadDocument ? 'FULL' : 'MASKED';
+  private documentAccess(access: SubscriberProjectionAccess): DocumentNumberAccess {
+    return recordGroupAccess(access).documentFull ? 'FULL' : 'MASKED';
   }
 
   private async getPrivacyMarks(partyId: string | null): Promise<PrivacyMark[]> {
@@ -1201,18 +1446,20 @@ export class SubscribersController {
   }
 
   /**
-   * Sanitiza la respuesta eliminando campos cifrados internos
-   * y exponiendo solo los campos descifrados.
+   * Proyección de la ficha por grupos de campos (ADR-120 D4, SR-08): elimina los campos cifrados
+   * internos, expone los descifrados y deja en null los grupos sin permiso. El documento sale
+   * enmascarado con la superficie y completo solo con `crm.subscribers.document.read`.
    */
   private sanitizeResponse(
     subscriber: SubscriberWithDecryptedFields,
+    access: SubscriberProjectionAccess,
     privacyMarks: PrivacyMark[] = subscriber.privacyMarks ?? [],
-    canSeeBlocked = false,
-    canReadDocument = false,
   ): SubscriberRecord {
+    const groups = recordGroupAccess(access);
+    const canReadDocument = groups.documentFull;
     const anonymizedAt = this.toIsoOrNull(subscriber.anonymizedAt);
     const privacyRestricted =
-      anonymizedAt === null && privacyMarks.includes('DATOS_BLOQUEADOS') && !canSeeBlocked;
+      anonymizedAt === null && privacyMarks.includes('DATOS_BLOQUEADOS') && !access.canSeeBlocked;
     const result: SubscriberRecord = {
       id: subscriber.id,
       tenantId: subscriber.tenantId,
@@ -1317,8 +1564,10 @@ export class SubscribersController {
       result.email = null;
       result.phone = null;
       result.altContactPhone = null;
+      return result;
     }
 
-    return result;
+    // SR-08/SR-09: cada grupo sin permiso queda en null; sin permisos en el request, la mínima.
+    return nullDeniedFields(result, SUBSCRIBER_RECORD_FIELD_GROUPS, recordGroupAllowed(groups));
   }
 }

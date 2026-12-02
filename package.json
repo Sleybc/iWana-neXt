@@ -19,6 +19,7 @@
     "db:migrate:all": "pnpm --filter @iwana/db build && pnpm --filter @iwana/db migration:run && pnpm --filter @iwana/db migration:tenant:run && pnpm db:apply-least-privilege",
     "db:purge-backups": "node scripts/db/purge-backups.mjs",
     "db:adr120:cross-category-count": "node scripts/db/adr120-cross-category-count.mjs",
+    "db:adr120:ola1-pending": "node scripts/db/adr120-ola1-pending-confirmation.mjs",
     "db:dev:readonly-role": "node scripts/db/dev-readonly-role.mjs",
     "dev:redis-readonly-user": "node scripts/db/dev-redis-readonly-user.mjs",
     "encryption:reencrypt": "pnpm --filter @iwana/api encryption:reencrypt",

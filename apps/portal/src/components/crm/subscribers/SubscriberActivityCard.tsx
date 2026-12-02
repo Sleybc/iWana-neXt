@@ -88,7 +88,7 @@ export function SubscriberActivityCard({
   const { hasPermission } = usePermissions();
   const canReadTickets = hasPermission(AccessPermissionKey.ASSURANCE_TICKETS_READ);
   const canReadVisits = hasPermission(AccessPermissionKey.WFM_SCHEDULE_READ);
-  const canManage = hasPermission(AccessPermissionKey.CRM_SUBSCRIBERS_MANAGE);
+  const canAnnotate = hasPermission(AccessPermissionKey.CRM_SUBSCRIBERS_ANNOTATE);
   const showBilling = canReadBilling && !anonymized;
 
   const loadActivity = useCallback(async (): Promise<ActivitySnapshot> => {
@@ -263,7 +263,7 @@ export function SubscriberActivityCard({
     if (revision === pageRevision.current) setPage(page + 1);
   }
 
-  const canWriteNote = canManage && !anonymized && !restricted;
+  const canWriteNote = canAnnotate && !anonymized && !restricted;
 
   return (
     <RemoteCard

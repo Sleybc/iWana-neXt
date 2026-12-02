@@ -97,10 +97,12 @@ describe('Controladores de facturación — ramas de actor y permisos', () => {
           to: '2026-11-30',
         },
         ACTOR,
+        // ADR-120 H-4/SR-09: sin permisos en el request (la prueba no pasa por el guard), ninguno.
+        [],
       );
 
       await controller.list({ page: 1, limit: 25 } as never, request as never);
-      expect(documents.list).toHaveBeenLastCalledWith({ page: 1, limit: 25 }, ACTOR);
+      expect(documents.list).toHaveBeenLastCalledWith({ page: 1, limit: 25 }, ACTOR, []);
     });
 
     it('emite, anula y descarta pasando el actor de la sesión', async () => {

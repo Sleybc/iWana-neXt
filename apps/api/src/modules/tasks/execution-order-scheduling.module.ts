@@ -8,6 +8,8 @@ import {
 } from '@iwana/db';
 import { EXECUTION_ORDER_SCHEDULING_PORT } from './ports/execution-order-scheduling.port';
 import { EXECUTION_ORDER_READ_PORT } from './ports/execution-order-read.port';
+import { ExecutionOrderAssignmentReadAdapter } from './ports/execution-order-assignment-read.adapter';
+import { ExecutionOrderAssignmentReadPort } from './ports/execution-order-assignment-read.port';
 import { ExecutionOrderTemplatesService } from './services/execution-order-templates.service';
 import { ExecutionOrdersService } from './services/execution-orders.service';
 
@@ -36,7 +38,13 @@ import { ExecutionOrdersService } from './services/execution-orders.service';
     ExecutionOrdersService,
     { provide: EXECUTION_ORDER_SCHEDULING_PORT, useExisting: ExecutionOrdersService },
     { provide: EXECUTION_ORDER_READ_PORT, useExisting: ExecutionOrdersService },
+    // Alcance «asignados» de la ficha del suscriptor (ADR-120 SR-10).
+    { provide: ExecutionOrderAssignmentReadPort, useClass: ExecutionOrderAssignmentReadAdapter },
   ],
-  exports: [EXECUTION_ORDER_SCHEDULING_PORT, EXECUTION_ORDER_READ_PORT],
+  exports: [
+    EXECUTION_ORDER_SCHEDULING_PORT,
+    EXECUTION_ORDER_READ_PORT,
+    ExecutionOrderAssignmentReadPort,
+  ],
 })
 export class ExecutionOrderSchedulingModule {}

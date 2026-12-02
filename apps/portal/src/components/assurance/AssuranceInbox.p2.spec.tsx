@@ -232,6 +232,8 @@ beforeEach(() => {
 afterEach(() => {
   jest.useRealTimers();
   document.documentElement.classList.remove('dark');
+  // Un test que falle a mitad ya no deja el permiso restringido para el siguiente.
+  mockHasPermission.mockReturnValue(true);
 });
 
 afterAll(() => {
@@ -357,6 +359,17 @@ describe('P2 · K búsqueda de servidor', () => {
     expect(await screen.findByText('TK-021')).toBeInTheDocument();
   });
 
+  it('con solo crm.subscribers.list ofrece buscar por cliente (SR-07)', async () => {
+    mockHasPermission.mockImplementation(
+      (key: string) => key === AccessPermissionKey.CRM_SUBSCRIBERS_LIST,
+    );
+    render(<AssuranceClient />);
+    expect(await screen.findByLabelText('Buscar tickets')).toHaveAttribute(
+      'placeholder',
+      'Buscar por número, asunto o cliente…',
+    );
+  });
+
   it('con permiso de clientes ofrece buscar por cliente', async () => {
     render(<AssuranceClient />);
     expect(await screen.findByLabelText('Buscar tickets')).toHaveAttribute(
@@ -365,16 +378,18 @@ describe('P2 · K búsqueda de servidor', () => {
     );
   });
 
-  it('sin crm.subscribers.read solo ofrece número y asunto, sin error', async () => {
-    mockHasPermission.mockImplementation(
-      (key: string) => key !== AccessPermissionKey.CRM_SUBSCRIBERS_READ,
-    );
+  it('sin list, read ni read_assigned de suscriptores solo ofrece número y asunto, sin error', async () => {
+    const clientKeys: string[] = [
+      AccessPermissionKey.CRM_SUBSCRIBERS_LIST,
+      AccessPermissionKey.CRM_SUBSCRIBERS_READ,
+      AccessPermissionKey.CRM_SUBSCRIBERS_READ_ASSIGNED,
+    ];
+    mockHasPermission.mockImplementation((key: string) => !clientKeys.includes(key));
     render(<AssuranceClient />);
     expect(await screen.findByLabelText('Buscar tickets')).toHaveAttribute(
       'placeholder',
       'Buscar por número o asunto…',
     );
     expect(screen.queryByText('No fue posible cargar la vista')).not.toBeInTheDocument();
-    mockHasPermission.mockReturnValue(true);
   });
 });

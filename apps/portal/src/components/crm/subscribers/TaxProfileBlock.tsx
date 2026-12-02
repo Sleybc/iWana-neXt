@@ -24,6 +24,11 @@ import {
   subscriberTaxApi,
 } from '@/lib/api-client';
 import {
+  RestrictedByRole,
+  useSubscriberActionAccess,
+  useSubscriberFieldAccess,
+} from './subscriber-field-access';
+import {
   PortalAlert,
   PortalEmptyState,
   PortalPanel,
@@ -270,11 +275,13 @@ function AddTributosModal({
 
 interface AssignmentRowProps {
   assignment: TaxAssignmentSnapshot;
+  /** Confirmar y ajustar exigen `crm.subscribers.tax.manage`. */
+  canManage: boolean;
   subscriberId: string;
   onUpdated: (profile: SubscriberTaxProfileSnapshot) => void;
 }
 
-function AssignmentRow({ assignment, subscriberId, onUpdated }: AssignmentRowProps) {
+function AssignmentRow({ assignment, canManage, subscriberId, onUpdated }: AssignmentRowProps) {
   const [adjusting, setAdjusting] = useState(false);
   const [savingConfirm, setSavingConfirm] = useState(false);
   const [savingAdjust, setSavingAdjust] = useState(false);
@@ -348,7 +355,7 @@ function AssignmentRow({ assignment, subscriberId, onUpdated }: AssignmentRowPro
           ) : null}
         </div>
 
-        {assignment.status !== 'CONFIRMED' && !adjusting ? (
+        {canManage && assignment.status !== 'CONFIRMED' && !adjusting ? (
           <div className="flex shrink-0 flex-wrap items-center gap-2">
             <Button
               type="button"
@@ -473,7 +480,8 @@ interface TaxProfileBlockProps {
  *
  * Ref: BT-TAXMVP-13, BT-TAXMVP-14, BT-TAXMVP-15
  */
-export function TaxProfileBlock({ subscriberId, onNavigateToServices }: TaxProfileBlockProps) {
+function TaxProfileContent({ subscriberId, onNavigateToServices }: TaxProfileBlockProps) {
+  const { manageTax: canManageTax } = useSubscriberActionAccess();
   const [profile, setProfile] = useState<SubscriberTaxProfileSnapshot | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -568,7 +576,7 @@ export function TaxProfileBlock({ subscriberId, onNavigateToServices }: TaxProfi
             . Aquí se registran solo los otros tributos que le apliquen.
           </>
         }
-        actions={ready && visibleAssignments.length > 0 ? addButton : undefined}
+        actions={ready && canManageTax && visibleAssignments.length > 0 ? addButton : undefined}
         busy={loading}
       >
         {loading ? (
@@ -617,28 +625,30 @@ export function TaxProfileBlock({ subscriberId, onNavigateToServices }: TaxProfi
               )
             }
             action={
-              <div className="space-y-2">
-                <div className="flex flex-wrap gap-2">
-                  {profile.profileStatus !== 'CONFIGURED' ? (
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      className="min-h-11 gap-1.5"
-                      loading={confirming}
-                      onClick={() => void confirmWithoutTaxes()}
-                    >
-                      <Check className="h-4 w-4" aria-hidden="true" />
-                      Confirmar sin otros tributos
-                    </Button>
+              !canManageTax ? undefined : (
+                <div className="space-y-2">
+                  <div className="flex flex-wrap gap-2">
+                    {profile.profileStatus !== 'CONFIGURED' ? (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        className="min-h-11 gap-1.5"
+                        loading={confirming}
+                        onClick={() => void confirmWithoutTaxes()}
+                      >
+                        <Check className="h-4 w-4" aria-hidden="true" />
+                        Confirmar sin otros tributos
+                      </Button>
+                    ) : null}
+                    {addButton}
+                  </div>
+                  {confirmError ? (
+                    <p role="alert" className="text-xs text-rose-600">
+                      {confirmError}
+                    </p>
                   ) : null}
-                  {addButton}
                 </div>
-                {confirmError ? (
-                  <p role="alert" className="text-xs text-rose-600">
-                    {confirmError}
-                  </p>
-                ) : null}
-              </div>
+              )
             }
           />
         ) : null}
@@ -653,6 +663,7 @@ export function TaxProfileBlock({ subscriberId, onNavigateToServices }: TaxProfi
                 <AssignmentRow
                   key={assignment.id}
                   assignment={assignment}
+                  canManage={canManageTax}
                   subscriberId={subscriberId}
                   onUpdated={setProfile}
                 />
@@ -679,4 +690,24 @@ export function TaxProfileBlock({ subscriberId, onNavigateToServices }: TaxProfi
       ) : null}
     </>
   );
+}
+
+/** Sin `crm.subscribers.tax.read` no se consulta el perfil: la API lo rechazaría con 403. */
+export function TaxProfileBlock(props: TaxProfileBlockProps) {
+  const fieldAccess = useSubscriberFieldAccess();
+  if (!fieldAccess.tax) {
+    return (
+      <PortalPanel
+        as="section"
+        labelled
+        title="Otros tributos"
+        description="Tributos adicionales del suscriptor."
+      >
+        <p>
+          <RestrictedByRole className="text-sm" />
+        </p>
+      </PortalPanel>
+    );
+  }
+  return <TaxProfileContent {...props} />;
 }

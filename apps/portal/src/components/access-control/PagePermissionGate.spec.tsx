@@ -84,6 +84,38 @@ describe('PagePermissionGate', () => {
     expect(screen.getByTestId('page-content')).toBeInTheDocument();
   });
 
+  it('con un arreglo de permisos autoriza si el usuario tiene cualquiera de ellos (OR)', () => {
+    mockContext({
+      status: 'ready',
+      permissions: [AccessPermissionKey.CRM_SUBSCRIBERS_READ_ASSIGNED],
+    });
+
+    renderGate({
+      permission: [
+        AccessPermissionKey.CRM_SUBSCRIBERS_LIST,
+        AccessPermissionKey.CRM_SUBSCRIBERS_READ,
+        AccessPermissionKey.CRM_SUBSCRIBERS_READ_ASSIGNED,
+      ],
+    });
+
+    expect(screen.getByTestId('page-content')).toBeInTheDocument();
+  });
+
+  it('con un arreglo de permisos restringe si no tiene ninguno', () => {
+    mockContext({ status: 'ready', permissions: [AccessPermissionKey.CRM_SUBSCRIBERS_TAGS_READ] });
+
+    renderGate({
+      permission: [
+        AccessPermissionKey.CRM_SUBSCRIBERS_LIST,
+        AccessPermissionKey.CRM_SUBSCRIBERS_READ,
+        AccessPermissionKey.CRM_SUBSCRIBERS_READ_ASSIGNED,
+      ],
+    });
+
+    expect(screen.queryByTestId('page-content')).not.toBeInTheDocument();
+    expect(screen.getByText('No tienes acceso a esta sección')).toBeInTheDocument();
+  });
+
   it('CA-GATE-03: restringido muestra copy congelado, Volver a inicio y sin enlace de usuarios sin users.read', () => {
     mockContext({ status: 'ready', permissions: [] });
 

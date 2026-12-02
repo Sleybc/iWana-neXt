@@ -18,7 +18,6 @@ import {
   SubscriberDocumentSchema,
   type SubscriberDocument,
 } from '@iwana/shared';
-import { EffectivePermissionsService } from '../../../access-control/services/effective-permissions.service';
 import { AuditService } from '../../../audit/audit.service';
 import type { JwtPayload } from '../../../auth/interfaces/jwt-payload.interface';
 import { ContractsService } from '../contracts.service';
@@ -38,7 +37,7 @@ interface DocumentRow {
 
 /**
  * Soportes documentales del suscriptor en la pestaña Documentos (ADR-110 D13). Listar exige
- * `crm.subscribers.read`; descargar además `crm.subscribers.document.read` (los soportes de
+ * `crm.subscribers.documents.read`; descargar además `crm.subscribers.document.read` (los soportes de
  * UISP suelen ser copias de la cédula) y que el titular no esté bloqueado ni anonimizado.
  * Cada descarga queda auditada. El archivo sale por la API, nunca por una URL del storage.
  */
@@ -48,7 +47,6 @@ export class SubscriberDocumentsService {
     @InjectDataSource() private readonly dataSource: DataSource,
     @Inject(STORAGE_PORT) private readonly storage: StoragePort,
     private readonly contractsService: ContractsService,
-    private readonly permissions: EffectivePermissionsService,
     private readonly auditService: AuditService,
     private readonly config: ConfigService,
   ) {}
@@ -76,6 +74,8 @@ export class SubscriberDocumentsService {
     subscriberId: string,
     documentId: string,
     actor: JwtPayload,
+    /** Permisos efectivos del request (ADR-120 D4, H-4); ausentes, ninguno. */
+    permissions: readonly string[] = [],
   ): Promise<{ content: Buffer; contentType: string }> {
     const [row] = await this.rows(subscriberId, documentId);
     if (!row) {
@@ -84,8 +84,7 @@ export class SubscriberDocumentsService {
         message: 'El soporte no existe.',
       });
     }
-    const granted = await this.permissions.getEffectivePermissionsForUser(actor.sub);
-    if (!granted.includes(AccessPermissionKey.CRM_SUBSCRIBERS_DOCUMENT_READ)) {
+    if (!permissions.includes(AccessPermissionKey.CRM_SUBSCRIBERS_DOCUMENT_READ)) {
       throw new ForbiddenException({
         code: 'SUBSCRIBER_DOCUMENT_RESTRICTED',
         message: 'No tienes autorización para descargar los soportes del suscriptor.',

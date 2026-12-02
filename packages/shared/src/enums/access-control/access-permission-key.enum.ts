@@ -36,10 +36,65 @@ export enum AccessPermissionKey {
    * Conservada por estabilidad del enum (HLD §6.6).
    */
   CRM_CUSTOMERS_MANAGE = 'crm.customers.manage',
+  /**
+   * Ficha y 360° de cualquier suscriptor (ADR-120 ola 1). Hasta la migración 228 también daba
+   * el listado y la búsqueda; la 228 traduce los perfiles con el significado anterior.
+   */
   CRM_SUBSCRIBERS_READ = 'crm.subscribers.read',
+  /**
+   * @deprecated Dividida en la ola 1 de ADR-120 (migración 228) en las claves de escritura
+   * `crm.subscribers.*`. Conservada por estabilidad del enum; inactiva en el catálogo.
+   */
   CRM_SUBSCRIBERS_MANAGE = 'crm.subscribers.manage',
   /** Ver y escribir el número de documento completo del titular; sin él la API lo enmascara. */
   CRM_SUBSCRIBERS_DOCUMENT_READ = 'crm.subscribers.document.read',
+  // ── Ola 1 de ADR-120: claves congeladas v1.1 de CRM Suscriptores (PRD-MOD00 §4.3.5) ──
+  /** Listado, conteos de colas y búsqueda por texto. */
+  CRM_SUBSCRIBERS_LIST = 'crm.subscribers.list',
+  /** Búsqueda exacta por documento, NIT, correo o teléfono. */
+  CRM_SUBSCRIBERS_LOOKUP = 'crm.subscribers.lookup',
+  /** Ficha y 360° solo de suscriptores con OT o visita activa del usuario. */
+  CRM_SUBSCRIBERS_READ_ASSIGNED = 'crm.subscribers.read_assigned',
+  CRM_SUBSCRIBERS_LIFECYCLE_READ = 'crm.subscribers.lifecycle.read',
+  /** Nota de cancelación en el historial de ciclo de vida. */
+  CRM_SUBSCRIBERS_LIFECYCLE_NOTE_READ = 'crm.subscribers.lifecycle.note.read',
+  CRM_SUBSCRIBERS_DASHBOARD_READ = 'crm.subscribers.dashboard.read',
+  /** Pestaña de documentos y contratos firmados: lectura y descarga. */
+  CRM_SUBSCRIBERS_DOCUMENTS_READ = 'crm.subscribers.documents.read',
+  CRM_SUBSCRIBERS_NOTES_READ = 'crm.subscribers.notes.read',
+  CRM_SUBSCRIBERS_NOTES_READ_ASSIGNED = 'crm.subscribers.notes.read_assigned',
+  CRM_SUBSCRIBERS_TAGS_READ = 'crm.subscribers.tags.read',
+  /** Solo `GET tax-profile`; los campos tributarios de ficha y listado siguen con read y list. */
+  CRM_SUBSCRIBERS_TAX_READ = 'crm.subscribers.tax.read',
+  /** Alta y edición del suscriptor. */
+  CRM_SUBSCRIBERS_CREATE = 'crm.subscribers.create',
+  CRM_SUBSCRIBERS_DELETE = 'crm.subscribers.delete',
+  CRM_SUBSCRIBERS_TAGS_MANAGE = 'crm.subscribers.tags.manage',
+  /** Estado del suscriptor y suspender, reactivar o terminar sus servicios y contratos. */
+  CRM_SUBSCRIBERS_STATUS_MANAGE = 'crm.subscribers.status.manage',
+  /** Alta de notas, asignación y retiro de etiquetas. */
+  CRM_SUBSCRIBERS_ANNOTATE = 'crm.subscribers.annotate',
+  CRM_SUBSCRIBERS_TAX_MANAGE = 'crm.subscribers.tax.manage',
+  /** Alta manual fuera del flujo automático (`manualOverrideReason`). */
+  CRM_SUBSCRIBERS_OVERRIDE = 'crm.subscribers.override',
+  CRM_BILLING_CYCLES_READ = 'crm.billing_cycles.read',
+  CRM_EXPEDIENTES_RETRY_CONVERSION = 'crm.expedientes.retry_conversion',
+  /** Grupo Contacto completo en la ficha. */
+  CRM_SUBSCRIBERS_CONTACT_READ = 'crm.subscribers.contact.read',
+  CRM_SUBSCRIBERS_CONTACT_READ_ASSIGNED = 'crm.subscribers.contact.read_assigned',
+  /** Teléfono, teléfono alterno y WhatsApp en el listado (sin correo ni contacto alterno). */
+  CRM_SUBSCRIBERS_CONTACT_LIST = 'crm.subscribers.contact.list',
+  /** Correo en el listado (v1.1). */
+  CRM_SUBSCRIBERS_CONTACT_EMAIL_LIST = 'crm.subscribers.contact.email.list',
+  /** Grupo Dirección completo en la ficha. */
+  CRM_SUBSCRIBERS_ADDRESS_READ = 'crm.subscribers.address.read',
+  CRM_SUBSCRIBERS_ADDRESS_READ_ASSIGNED = 'crm.subscribers.address.read_assigned',
+  /** Dirección, barrio, ciudad y departamento en el listado. */
+  CRM_SUBSCRIBERS_ADDRESS_LIST = 'crm.subscribers.address.list',
+  /** Documento en el listado: enmascarado, completo solo con `document.read`. */
+  CRM_SUBSCRIBERS_DOCUMENT_LIST = 'crm.subscribers.document.list',
+  /** Fecha de nacimiento, motivo de alta manual y notas comerciales. */
+  CRM_SUBSCRIBERS_PERSONAL_READ = 'crm.subscribers.personal.read',
   CRM_EXPEDIENTES_READ = 'crm.expedientes.read',
   CRM_EXPEDIENTES_MANAGE = 'crm.expedientes.manage',
   /** Recibir el aviso diario de contratos pendientes de firma (spec cierre de venta G5; ADR-109 D3). */
@@ -71,3 +126,14 @@ export enum AccessPermissionKey {
   /** Importar clientes desde otro sistema por lotes (ADR-110 D9): simular, promover, conciliar, revertir. */
   MIGRATION_IMPORT_MANAGE = 'migration.import.manage',
 }
+
+/**
+ * Cualquiera de estas claves deja ver el nombre o el enlace del suscriptor que incrustan tickets y
+ * órdenes de ejecución (ADR-120 ola 1, SR-07): equivale al `crm.subscribers.read` anterior a la
+ * migración 228. Se corta por grupo de campos en la ola 4.
+ */
+export const CRM_SUBSCRIBER_EMBED_READ_PERMISSIONS: readonly AccessPermissionKey[] = [
+  AccessPermissionKey.CRM_SUBSCRIBERS_LIST,
+  AccessPermissionKey.CRM_SUBSCRIBERS_READ,
+  AccessPermissionKey.CRM_SUBSCRIBERS_READ_ASSIGNED,
+];

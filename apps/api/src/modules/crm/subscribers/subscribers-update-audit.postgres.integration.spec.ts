@@ -179,7 +179,20 @@ describeWithDb('B2 — PATCH subscriber audit PII en PostgreSQL real', () => {
       .overrideGuard(RolesGuard)
       .useValue({ canActivate: () => true })
       .overrideGuard(PermissionsGuard)
-      .useValue({ canActivate: () => true })
+      // Como el guard real (ADR-120 H-4): deja en el request los permisos con que decidió; el
+      // controlador ya no los relee.
+      .useValue({
+        canActivate: (context: {
+          switchToHttp: () => {
+            getRequest: () => { effectivePermissions?: readonly AccessPermissionKey[] };
+          };
+        }) => {
+          context.switchToHttp().getRequest().effectivePermissions = [
+            AccessPermissionKey.CRM_SUBSCRIBERS_DOCUMENT_READ,
+          ];
+          return true;
+        },
+      })
       .compile();
 
     app = moduleRef.createNestApplication();

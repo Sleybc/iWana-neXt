@@ -15,12 +15,21 @@ import {
   VisitRequestStatus,
   type BillingAccountStatement,
 } from '@iwana/shared';
-import { assuranceApi, billingApi, subscribersApi, usersApi, wfmApi } from '@/lib/api-client';
+import {
+  assuranceApi,
+  billingApi,
+  subscriberTagsApi,
+  subscribersApi,
+  usersApi,
+  wfmApi,
+} from '@/lib/api-client';
 import type { Contract, Subscriber360Response, SubscriberRecord } from '@/lib/api-client';
 import { SubscriberDetailClient } from './SubscriberDetailClient';
 import { SubscriberDerivedBadges } from './SubscriberDerivedBadges';
 
 const mockGranted = { current: new Set<AccessPermissionKey>() };
+// Sin `ready` los permisos cuentan como sin resolver y la UI no esconde nada (ADR-120 ola 1).
+const mockReady = { current: false };
 const mockRouter = { push: jest.fn(), replace: jest.fn() };
 jest.mock('next/navigation', () => ({
   useParams: () => ({ id: 'subscriber-synthetic' }),
@@ -33,6 +42,12 @@ jest.mock('@/components/access-control/permissions-context', () => ({
     let ctx: Record<string, unknown> | undefined;
     return () =>
       (ctx ??= {
+        get status() {
+          return mockReady.current ? 'ready' : 'degraded';
+        },
+        get effectivePermissions() {
+          return mockGranted.current;
+        },
         hasPermission: (key: AccessPermissionKey) => mockGranted.current.has(key),
       });
   })(),
@@ -215,6 +230,7 @@ async function renderFicha() {
 describe('Ficha del suscriptor — ola 2 (A, B, G)', () => {
   beforeEach(() => {
     mockGranted.current = new Set(READ_PERMISSIONS);
+    mockReady.current = false;
     mockRouter.replace.mockClear();
     mockSubscriber(buildSubscriber());
     jest.spyOn(billingApi, 'statement').mockResolvedValue(STATEMENT);
@@ -450,7 +466,6 @@ describe('Ficha del suscriptor — ola 2 (A, B, G)', () => {
         AccessPermissionKey.CRM_EXPEDIENTES_MANAGE,
         AccessPermissionKey.ASSURANCE_TICKETS_MANAGE,
         AccessPermissionKey.WFM_SCHEDULE_MANAGE,
-        AccessPermissionKey.CRM_SUBSCRIBERS_MANAGE,
       ]);
       await renderFicha();
       await user.click(screen.getByRole('button', { name: 'Registrar' }));
@@ -468,10 +483,6 @@ describe('Ficha del suscriptor — ola 2 (A, B, G)', () => {
       ['Pago', AccessPermissionKey.BILLING_PAYMENTS_REGISTER, 'facturacion'],
       ['Ticket', AccessPermissionKey.ASSURANCE_TICKETS_MANAGE, 'soporte'],
       ['Visita', AccessPermissionKey.WFM_SCHEDULE_MANAGE, 'soporte'],
-      // Decisión del usuario (2026-11-10): «Documentos» es pestaña propia de la ficha (como en
-      // UISP) y Documento exige el permiso que habilita subir soportes, no el de facturación.
-      ['Documento', AccessPermissionKey.CRM_EXPEDIENTES_MANAGE, 'documentos'],
-      ['Servicio', AccessPermissionKey.CRM_SUBSCRIBERS_MANAGE, 'servicios'],
     ])(
       '%s solo con su permiso y lleva a la pestaña que tiene su flujo',
       async (label, key, tab) => {
@@ -487,6 +498,104 @@ describe('Ficha del suscriptor — ola 2 (A, B, G)', () => {
         });
       },
     );
+
+    it('las claves de escritura del suscriptor (create, status.manage, annotate) no ofrecen Servicio: el alta de contrato es de crm.expedientes.manage (ADR-120)', async () => {
+      mockGranted.current = new Set([
+        ...READ_PERMISSIONS,
+        AccessPermissionKey.CRM_SUBSCRIBERS_CREATE,
+        AccessPermissionKey.CRM_SUBSCRIBERS_STATUS_MANAGE,
+        AccessPermissionKey.CRM_SUBSCRIBERS_ANNOTATE,
+      ]);
+      await renderFicha();
+      expect(screen.queryByRole('button', { name: 'Registrar' })).not.toBeInTheDocument();
+    });
+
+    it('con crm.expedientes.manage ofrece Documento y Servicio, y Servicio lleva a la pestaña Servicios', async () => {
+      const user = userEvent.setup();
+      mockGranted.current = new Set([
+        ...READ_PERMISSIONS,
+        AccessPermissionKey.CRM_EXPEDIENTES_MANAGE,
+      ]);
+      await renderFicha();
+      await user.click(screen.getByRole('button', { name: 'Registrar' }));
+      const items = await screen.findAllByRole('menuitem');
+      expect(items.map((item) => item.textContent)).toEqual(['Documento', 'Servicio']);
+      // Decisión del usuario (2026-11-10): «Documentos» es pestaña propia de la ficha (como en
+      // UISP) y Documento exige el permiso que habilita subir soportes, no el de facturación.
+      await user.click(items[0]!);
+      expect(mockRouter.replace).toHaveBeenLastCalledWith(
+        expect.stringContaining('tab=documentos'),
+        { scroll: false },
+      );
+      await user.click(screen.getByRole('button', { name: 'Registrar' }));
+      await user.click((await screen.findAllByRole('menuitem'))[1]!);
+      expect(mockRouter.replace).toHaveBeenLastCalledWith(
+        expect.stringContaining('tab=servicios'),
+        { scroll: false },
+      );
+    });
+
+    it('el editor de etiquetas del encabezado exige crm.subscribers.annotate, no las demás claves de escritura (ADR-120)', async () => {
+      jest.spyOn(subscriberTagsApi, 'list').mockResolvedValue([]);
+      mockGranted.current = new Set([
+        ...READ_PERMISSIONS,
+        AccessPermissionKey.CRM_SUBSCRIBERS_CREATE,
+        AccessPermissionKey.CRM_SUBSCRIBERS_STATUS_MANAGE,
+        AccessPermissionKey.CRM_SUBSCRIBERS_TAGS_MANAGE,
+      ]);
+      const { unmount } = render(<SubscriberDetailClient mode="detail" />);
+      await screen.findByRole('tablist');
+      expect(screen.queryByRole('button', { name: 'Asignar etiqueta' })).not.toBeInTheDocument();
+      unmount();
+
+      mockGranted.current = new Set([
+        ...READ_PERMISSIONS,
+        AccessPermissionKey.CRM_SUBSCRIBERS_ANNOTATE,
+      ]);
+      await renderFicha();
+      expect(screen.getByRole('button', { name: 'Asignar etiqueta' })).toBeInTheDocument();
+    });
+
+    it('estado, suspender y cancelar exigen crm.subscribers.status.manage (ADR-120)', async () => {
+      mockReady.current = true;
+      mockGranted.current = new Set([
+        ...READ_PERMISSIONS,
+        AccessPermissionKey.CRM_SUBSCRIBERS_CREATE,
+      ]);
+      const { unmount } = render(<SubscriberDetailClient mode="detail" />);
+      await screen.findByRole('tablist');
+      expect(screen.queryByRole('button', { name: 'Suspender servicios' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Más acciones' })).not.toBeInTheDocument();
+      unmount();
+
+      mockGranted.current = new Set([
+        ...READ_PERMISSIONS,
+        AccessPermissionKey.CRM_SUBSCRIBERS_STATUS_MANAGE,
+      ]);
+      await renderFicha();
+      expect(screen.getByRole('button', { name: 'Suspender servicios' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Más acciones' })).toBeInTheDocument();
+    });
+
+    it('«Agregar contacto» exige crm.subscribers.create', async () => {
+      mockReady.current = true;
+      mockSubscriber(buildSubscriber({ contactPending: true }));
+      mockGranted.current = new Set([
+        ...READ_PERMISSIONS,
+        AccessPermissionKey.CRM_SUBSCRIBERS_STATUS_MANAGE,
+      ]);
+      const { unmount } = render(<SubscriberDetailClient mode="detail" />);
+      await screen.findByRole('tablist');
+      expect(screen.queryByRole('button', { name: 'Agregar contacto' })).not.toBeInTheDocument();
+      unmount();
+
+      mockGranted.current = new Set([
+        ...READ_PERMISSIONS,
+        AccessPermissionKey.CRM_SUBSCRIBERS_CREATE,
+      ]);
+      await renderFicha();
+      expect(screen.getByRole('button', { name: 'Agregar contacto' })).toBeInTheDocument();
+    });
 
     it('Pago y Documento exigen además la lectura de facturación', async () => {
       mockGranted.current = new Set([

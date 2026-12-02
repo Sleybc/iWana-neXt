@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { CRM_SUBSCRIBER_KEYS } from './helpers/crm-subscriber-permissions';
 
 const TOKEN_PAYLOAD = Buffer.from(
   JSON.stringify({
@@ -53,7 +54,7 @@ test('AuthReadyGate cierra SSR y muestra la ficha después de validar la sesión
       };
     } else if (url.pathname.endsWith('/access-control/me/effective-permissions')) {
       data = {
-        effectivePermissions: ['crm.subscribers.read', 'crm.subscribers.manage', 'privacy.read'],
+        effectivePermissions: [...CRM_SUBSCRIBER_KEYS.ADMIN, 'privacy.read'],
         isAdmin: true,
       };
     } else if (url.pathname.endsWith('/users/qa-user')) {

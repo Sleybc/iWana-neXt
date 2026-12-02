@@ -335,6 +335,8 @@ El resto del PRD Fase 03 **permanece vigente**.
 | **D3** | Estrechar el listado a los cinco roles de ADR-067 §9, **sin** enmienda del ADR. **Sustituida por [ADR-120](../adrs/ADR-120-Permiso-Unica-Autoridad-de-Acceso-en-el-Tenant.md) (2026-12-01):** el listado lo decide el permiso; la plantilla estándar de técnico y auditor conserva este efecto por defecto. |
 | **D4** | Ejecutar en dos olas: A visible sin migración, B integración cross-módulo |
 
+> **Enmienda 2026-12-02 (ADR-120 ola 1, [encargo](../prompts/PROMPT-MOD00-PERMISO-UNICO-OLA1-v1.0.md)).** Sobre D3: se retiró el techo `@Roles` del listado. Lo decide `crm.subscribers.list` y la proyección de cada fila, sus campos por `.list` por grupo (spec del [mapa campo × rol](../specs/2026-10-11-mod05-subscriber-list-field-role-map.md) §7). La plantilla estándar de técnico y auditor sigue sin listado por defecto; un rol de empresa con `list` lo obtiene. El técnico abre la ficha, la 360 y las notas solo de suscriptores asignados (`read_assigned`; OT o visita activa), con 404 si no hay asignación. RNF-S404-02 y la persona de §4 se leen como el efecto de la plantilla estándar, no como un techo, y CA-S404-10 pasa a «responde 403 a quien no tiene `crm.subscribers.list`».
+
 ### 9.5 Orden por columna — no es deuda de este módulo
 
 Cierre de **BL-2**. La auditoría lo encuadró primero como "deuda de ADR-065 a cerrar, midiendo o retirando". **Ese encuadre era incorrecto y se corrige aquí.**

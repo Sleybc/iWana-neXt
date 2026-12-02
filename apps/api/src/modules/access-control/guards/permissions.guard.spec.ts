@@ -7,6 +7,10 @@ import {
   SITE_SCOPED_PERMISSIONS_KEY,
   type SiteScopeInput,
 } from '../decorators/site-scoped-permissions.decorator';
+import {
+  READ_SCOPE_PERMISSIONS_KEY,
+  type ReadScopePermissionsInput,
+} from '../decorators/read-scope-permissions.decorator';
 import { EffectivePermissionsService } from '../services/effective-permissions.service';
 
 /** Reflector que responde por clave: permisos exigidos y, si se da, el marcador de sede. */
@@ -255,5 +259,53 @@ describe('PermissionsGuard', () => {
     };
     await expect(siteGuard.canActivate(contextFor(siteRequest))).resolves.toBe(true);
     expect(siteRequest).not.toHaveProperty('effectivePermissions');
+  });
+
+  describe('«cualquiera de» con alcance (ADR-120 D4, SR-03)', () => {
+    const scope: ReadScopePermissionsInput = {
+      all: AccessPermissionKey.CRM_SUBSCRIBERS_READ,
+      assigned: AccessPermissionKey.CRM_SUBSCRIBERS_READ_ASSIGNED,
+    };
+    const scopedReflector = {
+      getAllAndOverride: jest.fn((key: string) => {
+        if (key === PERMISSIONS_KEY) return [scope.all, scope.assigned];
+        if (key === READ_SCOPE_PERMISSIONS_KEY) return scope;
+        return undefined;
+      }),
+    } as unknown as Reflector;
+    const run = async (granted: AccessPermissionKey[]) => {
+      const guard = new PermissionsGuard(scopedReflector, {
+        getEffectivePermissionsForUser: jest.fn().mockResolvedValue(granted),
+      } as unknown as EffectivePermissionsService);
+      const request: Record<string, unknown> = {
+        user: { sub: 'usr-scope', role: UserRole.TECHNICIAN, type: 'tenant' },
+      };
+      const context = {
+        getHandler: () => ({ name: 'handler' }),
+        getClass: () => ({ name: 'controller' }),
+        switchToHttp: () => ({ getRequest: () => request }),
+      } as any;
+      return { result: guard.canActivate(context), request };
+    };
+
+    it('con la clave «asignados» deja pasar con alcance ASSIGNED', async () => {
+      const { result, request } = await run([scope.assigned]);
+      await expect(result).resolves.toBe(true);
+      expect(request['readAccessScope']).toBe('ASSIGNED');
+    });
+
+    it('con la clave «todos», sola o con la otra, deja alcance ALL', async () => {
+      for (const granted of [[scope.all], [scope.assigned, scope.all]]) {
+        const { result, request } = await run(granted);
+        await expect(result).resolves.toBe(true);
+        expect(request['readAccessScope']).toBe('ALL');
+      }
+    });
+
+    it('sin ninguna de las dos responde 403 y no deja alcance', async () => {
+      const { result, request } = await run([AccessPermissionKey.CRM_SUBSCRIBERS_LIST]);
+      await expect(result).rejects.toBeInstanceOf(ForbiddenException);
+      expect(request).not.toHaveProperty('readAccessScope');
+    });
   });
 });

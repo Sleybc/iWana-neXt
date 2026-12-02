@@ -10,7 +10,9 @@
 - **Base de la ola 0:** foto congelada, gate de autoridad, `@SiteScopedPermissions`, `request.effectivePermissions` y migraciones 225 a 227. Está en `apps/api/src/modules/access-control/tests/` y en el [INFORME](../informes/INFORME-MOD00-PERMISO-UNICO-v1.0.md).
 - **Inventario de rutas, superficies y pruebas del 2026-12-02:** lo resumen las tablas de abajo. Las líneas exactas se confirman contra el código.
 
-## Claves congeladas (v1.0 de la ola 1)
+## Claves congeladas (v1.1 de la ola 1)
+
+v1.1 (2026-12-02, AI-EM-ARCH), aditiva: `crm.subscribers.contact.email.list`, porque la foto de B1 mostró que ADMIN ve hoy el correo en el listado y SR-04 lo saca de `contact.list`. No se admite como tercera diferencia.
 
 Hay una clave por techo actual. Los nombres son el contrato. Si la foto demuestra que dos claves tienen siempre los mismos roles, se pueden unir, y si un techo no cuadra se puede dividir más, pero solo con `[BLOQUEO]` y aprobación de AI-EM-ARCH.
 
@@ -38,6 +40,7 @@ Hay una clave por techo actual. Los nombres son el contrato. Si la foto demuestr
 | `crm.expedientes.retry_conversion` | POST `/crm/expedientes/:id/retry-conversion` (techo hasta la ola 5) (SR-07) | ADMIN |
 | `crm.subscribers.contact.read` / `.contact.read_assigned` | grupo Contacto completo en la ficha | por equivalencia con la ficha actual |
 | `crm.subscribers.contact.list` | solo `phone`, `altContactPhone` y `whatsapp` en el listado; el correo y `altContactName` no salen en el listado (SR-04) | por equivalencia con `SUBSCRIBER_LIST_FIELD_ROLE_MAP` |
+| `crm.subscribers.contact.email.list` (v1.1, aditiva) | solo `email` en el listado: conserva la equivalencia de ADMIN sin romper SR-04 | ADMIN; ninguna otra plantilla. El administrador puede darla en un rol de empresa |
 | `crm.subscribers.address.read` / `.address.read_assigned` | grupo Dirección completo en la ficha | por equivalencia |
 | `crm.subscribers.address.list` | solo `address`, `neighborhood`, `city` y `department` en el listado; coordenadas, `postalCode` y `coverageNodeId` no salen (SR-04) | por equivalencia |
 | `crm.subscribers.document.read` (existe) / `.document.list` | ficha / listado; en el listado el documento sale enmascarado y solo completo si además se tiene `document.read` (SR-04) | ficha: los 4 de hoy; listado: los del mapa (SALES no) |

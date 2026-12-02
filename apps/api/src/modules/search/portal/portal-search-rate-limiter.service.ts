@@ -1,6 +1,7 @@
 import { Inject, Injectable, Optional, ServiceUnavailableException } from '@nestjs/common';
 import type Redis from 'ioredis';
 import { PORTAL_SEARCH_RATE_LIMITS, type PortalSearchRateLimitWindow } from '@iwana/shared';
+import { personalIdentifierHourKey } from '../../../common/personal-identifier-lookup-limiter';
 import { REDIS_CLIENT } from '../../redis/redis.module';
 
 const KEY_PREFIX = 'portal-search';
@@ -48,7 +49,8 @@ export class PortalSearchRateLimiter {
           CONSUME,
           2,
           `${base}:minute`,
-          `${base}:hour-personal`,
+          // Misma cubeta que la búsqueda por identificador del CRM (ADR-120 SR-12).
+          personalIdentifierHourKey(tenantId, actorId),
           String(MINUTE_MS),
           String(HOUR_MS),
           String(PORTAL_SEARCH_RATE_LIMITS.perMinute),

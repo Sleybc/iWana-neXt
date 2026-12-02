@@ -19,7 +19,6 @@ import {
   CreateSubscriberTagSchema,
   SUBSCRIBER_TAG_NAME_MAX_LENGTH,
   UpdateSubscriberTagSchema,
-  UserRole,
   type CreateSubscriberTag,
   type SubscriberTag,
   type SubscriberTagAssignmentResponse,
@@ -27,7 +26,6 @@ import {
   type UpdateSubscriberTag,
 } from '@iwana/shared';
 import { CurrentUser } from '../../../auth/decorators/current-user.decorator';
-import { Roles } from '../../../auth/decorators/roles.decorator';
 import { JwtAuthGuard } from '../../../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../../../auth/guards/roles.guard';
 import { JwtPayload } from '../../../auth/interfaces/jwt-payload.interface';
@@ -39,9 +37,6 @@ import { GuardBlockedTitular } from '../guards/guard-blocked-titular.decorator';
 import { SubscriberTagsService } from './subscriber-tags.service';
 import { AudienceGuard } from '../../../auth/guards/audience.guard';
 import { TenantAudience } from '../../../auth/decorators/audience.decorator';
-
-/** Todos los roles de tenant; los de plataforma no son UserRole (ADR-061 §4). */
-const ANY_TENANT_ROLE: readonly UserRole[] = Object.values(UserRole);
 
 const COLOR_PATTERN = '^#[0-9A-Fa-f]{6}$';
 
@@ -75,7 +70,7 @@ const TAG_BODY_PROPERTIES = {
 
 /**
  * Catálogo de etiquetas manuales del suscriptor (ADR-110 D8).
- * Leer: quien lee suscriptores. Gestionar: ADMIN con crm.subscribers.manage — el catálogo
+ * Leer: quien lee suscriptores. Gestionar: ADMIN con crm.subscribers.tags.manage — el catálogo
  * es configuración del ISP (vive en Ajustes); asignar es trabajo de la ficha.
  */
 @ApiTags('subscribers')
@@ -87,8 +82,7 @@ export class SubscriberTagCatalogController {
   constructor(private readonly tagsService: SubscriberTagsService) {}
 
   @Get()
-  @Roles(...ANY_TENANT_ROLE)
-  @Permissions(AccessPermissionKey.CRM_SUBSCRIBERS_READ)
+  @Permissions(AccessPermissionKey.CRM_SUBSCRIBERS_TAGS_READ)
   @ApiOperation({ summary: 'Listar el catálogo de etiquetas del suscriptor (por nombre)' })
   @ApiResponse({
     status: 200,
@@ -99,14 +93,13 @@ export class SubscriberTagCatalogController {
     },
   })
   @ApiResponse({ status: 401, description: 'Token inválido o expirado.' })
-  @ApiResponse({ status: 403, description: 'Sin el permiso crm.subscribers.read.' })
+  @ApiResponse({ status: 403, description: 'Sin el permiso crm.subscribers.tags.read.' })
   async list(): Promise<SubscriberTagListResponse> {
     return { data: await this.tagsService.listCatalog() };
   }
 
   @Post()
-  @Roles(UserRole.ADMIN)
-  @Permissions(AccessPermissionKey.CRM_SUBSCRIBERS_MANAGE)
+  @Permissions(AccessPermissionKey.CRM_SUBSCRIBERS_TAGS_MANAGE)
   @SkipAudit()
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Crear una etiqueta del suscriptor' })
@@ -126,7 +119,7 @@ export class SubscriberTagCatalogController {
     status: 400,
     description: '`VALIDATION_ERROR`: nombre vacío o largo, color inválido.',
   })
-  @ApiResponse({ status: 403, description: 'Sin rol ADMIN o sin crm.subscribers.manage.' })
+  @ApiResponse({ status: 403, description: 'Sin crm.subscribers.tags.manage.' })
   @ApiResponse({
     status: 409,
     description: '`SUBSCRIBER_TAG_NAME_TAKEN` o `SUBSCRIBER_TAG_CATALOG_FULL`.',
@@ -139,8 +132,7 @@ export class SubscriberTagCatalogController {
   }
 
   @Patch(':tagId')
-  @Roles(UserRole.ADMIN)
-  @Permissions(AccessPermissionKey.CRM_SUBSCRIBERS_MANAGE)
+  @Permissions(AccessPermissionKey.CRM_SUBSCRIBERS_TAGS_MANAGE)
   @SkipAudit()
   @ApiOperation({ summary: 'Cambiar el nombre o el color de una etiqueta' })
   @ApiBody({
@@ -167,8 +159,7 @@ export class SubscriberTagCatalogController {
   }
 
   @Delete(':tagId')
-  @Roles(UserRole.ADMIN)
-  @Permissions(AccessPermissionKey.CRM_SUBSCRIBERS_MANAGE)
+  @Permissions(AccessPermissionKey.CRM_SUBSCRIBERS_TAGS_MANAGE)
   @SkipAudit()
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: 'Eliminar una etiqueta y quitarla de todos los suscriptores' })
@@ -182,7 +173,7 @@ export class SubscriberTagCatalogController {
   }
 }
 
-/** Asignación de etiquetas a un suscriptor; mismos roles y permiso que las notas. */
+/** Asignación de etiquetas a un suscriptor; misma clave que las notas. */
 @ApiTags('subscribers')
 @ApiBearerAuth('access-token')
 @UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard, PermissionsGuard)
@@ -193,8 +184,7 @@ export class SubscriberTagAssignmentController {
 
   @Put(':tagId')
   @GuardBlockedTitular('params.subscriberId')
-  @Roles(UserRole.ADMIN, UserRole.SALES, UserRole.SUPPORT)
-  @Permissions(AccessPermissionKey.CRM_SUBSCRIBERS_MANAGE)
+  @Permissions(AccessPermissionKey.CRM_SUBSCRIBERS_ANNOTATE)
   @SkipAudit()
   @ApiOperation({ summary: 'Asignar una etiqueta al suscriptor (idempotente)' })
   @ApiResponse({
@@ -206,7 +196,7 @@ export class SubscriberTagAssignmentController {
       properties: { data: { type: 'array', items: CHIP_OPENAPI_SCHEMA } },
     },
   })
-  @ApiResponse({ status: 403, description: 'Sin el rol o el permiso crm.subscribers.manage.' })
+  @ApiResponse({ status: 403, description: 'Sin crm.subscribers.annotate.' })
   @ApiResponse({ status: 404, description: 'Suscriptor o `SUBSCRIBER_TAG_NOT_FOUND`.' })
   @ApiResponse({
     status: 409,
@@ -222,8 +212,7 @@ export class SubscriberTagAssignmentController {
 
   @Delete(':tagId')
   @GuardBlockedTitular('params.subscriberId')
-  @Roles(UserRole.ADMIN, UserRole.SALES, UserRole.SUPPORT)
-  @Permissions(AccessPermissionKey.CRM_SUBSCRIBERS_MANAGE)
+  @Permissions(AccessPermissionKey.CRM_SUBSCRIBERS_ANNOTATE)
   @SkipAudit()
   @ApiOperation({ summary: 'Quitar una etiqueta del suscriptor (idempotente)' })
   @ApiResponse({

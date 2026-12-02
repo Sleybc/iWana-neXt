@@ -6,7 +6,7 @@ import { BillingDocumentsPortalSearchProvider } from '../../billing/billing-docu
 import { ContractsPortalSearchProvider } from '../../crm/portal-search/contracts-portal-search.provider';
 import { OpportunitiesPortalSearchProvider } from '../../crm/portal-search/opportunities-portal-search.provider';
 import { SubscribersPortalSearchProvider } from '../../crm/portal-search/subscribers-portal-search.provider';
-import { SUBSCRIBER_LIST_FIELD_ROLE_MAP } from '../../crm/subscribers/subscriber-projection';
+import { subscriberListFieldsFor } from '../../crm/subscribers/subscriber-projection';
 import { SerializedAssetsPortalSearchProvider } from '../../inventory/portal-search/serialized-assets-portal-search.provider';
 import type { PortalSearchProvider } from '../../search/ports/portal-search-provider.port';
 import { ExecutionOrdersPortalSearchProvider } from '../../tasks/execution-orders-portal-search.provider';
@@ -23,6 +23,11 @@ import {
   isAllowedToday,
   isTenantRoute,
 } from './access-route-inventory';
+import {
+  SUBSCRIBER_SURFACE_ROUTES,
+  buildSubscriberSurface,
+  type SubscriberSurfaceSnapshot,
+} from './subscriber-surface-snapshot';
 
 /**
  * Foto congelada de acceso (ADR-120 D7.3): ruta × categoría, campos del listado de
@@ -54,6 +59,8 @@ export interface AccessSnapshot {
   roles: string[];
   subscriberListFields: Record<string, string[] | null>;
   portalSearchGroups: Record<string, string[]>;
+  /** Ola 1 B1: campos por superficie y modos de búsqueda del suscriptor, por categoría. */
+  subscriberSurfaces: Record<string, SubscriberSurfaceSnapshot>;
   routes: Record<string, RouteSnapshot>;
 }
 
@@ -90,10 +97,10 @@ function portalSearchProviders(): PortalSearchProvider[] {
   ];
 }
 
-export function buildAccessSnapshot(
+export async function buildAccessSnapshot(
   admittedDifferences: string[] = [],
   planDifferences: string[] = [],
-): AccessSnapshot {
+): Promise<AccessSnapshot> {
   const templates = new Map(SNAPSHOT_ROLES.map((role) => [role, templateKeys(role)] as const));
 
   const routes: Record<string, RouteSnapshot> = {};
@@ -115,17 +122,35 @@ export function buildAccessSnapshot(
   const subscriberListFields: AccessSnapshot['subscriberListFields'] = {};
   const portalSearchGroups: AccessSnapshot['portalSearchGroups'] = {};
   for (const role of INTERNAL_TENANT_ROLES) {
-    const fields = SUBSCRIBER_LIST_FIELD_ROLE_MAP[role];
+    // Ola 1 B2: campos del listado por las claves `.list` de la plantilla, no por rol.
+    const fields = subscriberListFieldsFor(templates.get(role) ?? new Set());
     subscriberListFields[role] = fields ? [...fields].sort() : null;
-    // Un grupo aparece si el rol está en `requiredRoles` y su plantilla tiene `requiredPermission`.
+    // Un grupo aparece si el rol está en `requiredRoles` (si el proveedor lo declara; suscriptores
+    // ya no, ola 1) y su plantilla tiene `requiredPermission`.
     portalSearchGroups[role] = providers
       .filter(
         (provider) =>
-          provider.requiredRoles.includes(role) &&
+          (provider.requiredRoles?.includes(role) ?? true) &&
           templates.get(role)?.has(provider.requiredPermission) === true,
       )
       .map((provider) => provider.group)
       .sort();
+  }
+
+  const subscriberSurfaces: AccessSnapshot['subscriberSurfaces'] = {};
+  const allows = (id: string, role: string) => routes[id]?.allowed.includes(role) === true;
+  for (const role of INTERNAL_TENANT_ROLES) {
+    subscriberSurfaces[role] = await buildSubscriberSurface(
+      role,
+      [...(templates.get(role) ?? [])],
+      {
+        list: allows(SUBSCRIBER_SURFACE_ROUTES.list, role),
+        search: allows(SUBSCRIBER_SURFACE_ROUTES.search, role),
+        record: allows(SUBSCRIBER_SURFACE_ROUTES.record, role),
+        record360: allows(SUBSCRIBER_SURFACE_ROUTES.record360, role),
+        portalSearch: portalSearchGroups[role]?.includes('subscriber') === true,
+      },
+    );
   }
 
   return {
@@ -134,22 +159,33 @@ export function buildAccessSnapshot(
     roles: [...SNAPSHOT_ROLES],
     subscriberListFields,
     portalSearchGroups,
+    subscriberSurfaces,
     routes,
   };
 }
 
 /** Una línea por ruta: el diff del fixture se lee ruta a ruta. */
 export function serializeSnapshot(snapshot: AccessSnapshot): string {
+  // Una línea por categoría y superficie.
+  const surfaceLines = Object.entries(snapshot.subscriberSurfaces).map(
+    ([role, surface]) =>
+      `    ${JSON.stringify(role)}: {\n${Object.entries(surface)
+        .map(([name, fields]) => `      ${JSON.stringify(name)}: ${JSON.stringify(fields)}`)
+        .join(',\n')}\n    }`,
+  );
   const routeLines = Object.entries(snapshot.routes).map(
     ([id, value]) => `    ${JSON.stringify(id)}: ${JSON.stringify(value)}`,
   );
   return [
     '{',
-    `  "admittedDifferences": ${JSON.stringify(snapshot.admittedDifferences)},`,
+    `  "admittedDifferences": ${JSON.stringify(snapshot.admittedDifferences, null, 2).replace(/\n/g, '\n  ')},`,
     `  "planDifferences": ${JSON.stringify(snapshot.planDifferences, null, 2).replace(/\n/g, '\n  ')},`,
     `  "roles": ${JSON.stringify(snapshot.roles)},`,
     `  "subscriberListFields": ${JSON.stringify(snapshot.subscriberListFields, null, 2).replace(/\n/g, '\n  ')},`,
     `  "portalSearchGroups": ${JSON.stringify(snapshot.portalSearchGroups, null, 2).replace(/\n/g, '\n  ')},`,
+    '  "subscriberSurfaces": {',
+    surfaceLines.join(',\n'),
+    '  },',
     '  "routes": {',
     routeLines.join(',\n'),
     '  }',
@@ -166,8 +202,36 @@ export function writeSnapshotFixture(snapshot: AccessSnapshot): void {
   writeFileSync(SNAPSHOT_FIXTURE_PATH, serializeSnapshot(snapshot));
 }
 
+const SUBSCRIBER_SURFACE_NAMES: ReadonlyArray<keyof SubscriberSurfaceSnapshot> = [
+  'list',
+  'searchText',
+  'searchExact',
+  'record',
+  'record360',
+  'portalSearch',
+  'searchModes',
+];
+
 const sameList = (a: readonly string[] | null, b: readonly string[] | null): boolean =>
   JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * Diferencias de una superficie campo a campo (`:: -campo`, `:: +campo`), o `:: opened` /
+ * `:: closed` si la ruta pasa a admitir o deja de admitir la categoría. Así una diferencia
+ * admitida no tapa otro campo de la misma superficie.
+ */
+function surfaceFieldDiffs(
+  prefix: string,
+  was: readonly string[] | null,
+  now: readonly string[] | null,
+): string[] {
+  if (sameList(was, now)) return [];
+  if (was === null || now === null) return [`${prefix} :: ${now === null ? 'closed' : 'opened'}`];
+  return [
+    ...was.filter((field) => !now.includes(field)).map((field) => `${prefix} :: -${field}`),
+    ...now.filter((field) => !was.includes(field)).map((field) => `${prefix} :: +${field}`),
+  ];
+}
 
 /** Claves de cada diferencia entre dos fotos, ordenadas. */
 export function diffSnapshots(before: AccessSnapshot, after: AccessSnapshot): string[] {
@@ -200,6 +264,17 @@ export function diffSnapshots(before: AccessSnapshot, after: AccessSnapshot): st
     }
     if (!sameList(before.portalSearchGroups[role] ?? [], after.portalSearchGroups[role] ?? [])) {
       diffs.push(`portalSearchGroups[${role}]`);
+    }
+    const wasSurface = before.subscriberSurfaces?.[role];
+    const nowSurface = after.subscriberSurfaces?.[role];
+    for (const name of SUBSCRIBER_SURFACE_NAMES) {
+      diffs.push(
+        ...surfaceFieldDiffs(
+          `subscriberSurfaces[${role}].${name}`,
+          wasSurface?.[name] ?? null,
+          nowSurface?.[name] ?? null,
+        ),
+      );
     }
   }
 

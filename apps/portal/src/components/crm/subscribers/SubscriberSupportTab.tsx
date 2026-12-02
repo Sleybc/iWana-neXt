@@ -169,6 +169,7 @@ function pickEntryTicket(tickets: readonly AssuranceTicket[]): AssuranceTicket |
 }
 
 /** Roles que el endpoint de próximas visitas acepta (contrato v1.0); además del permiso (CA-15). */
+// atajo: espejo del techo @Roles de GET wfm/subscribers/:id/upcoming-visits, se retira en la ola de WFM
 const UPCOMING_VISITS_ROLES = new Set<string>([UserRole.ADMIN, UserRole.NOC, UserRole.SUPPORT]);
 
 /** Resultado cumplido cuya carga es un arreglo: lo demás cuenta como fallo de carga. */
@@ -632,6 +633,7 @@ export function SubscriberSupportTab({
     isPqrReceivedAtSubmitting: drawerAction === 'pqr-received-at',
     canManage: canManageTickets,
     canOperate: canManageTickets,
+    // atajo: espejo del techo @Roles de PATCH assurance/tickets/:id/pqr-received-at, se retira en la ola de Assurance
     canConfigurePqrOperatorCode: role === UserRole.ADMIN,
     canCorrectPqrReceivedAt: role === UserRole.ADMIN,
     // Ticket cerrado o cancelado: crear otro del mismo titular con el diálogo de la ficha

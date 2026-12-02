@@ -163,7 +163,7 @@ export function SettingsClient() {
 
       <SettingsSectionGrid sections={sections} effectivePermissions={effectivePermissions} />
 
-      {effectivePermissions.includes(AccessPermissionKey.CRM_SUBSCRIBERS_READ) ? (
+      {effectivePermissions.includes(AccessPermissionKey.CRM_SUBSCRIBERS_TAGS_READ) ? (
         <PortalPanel
           title="Etiquetas de suscriptor"
           description="Crea etiquetas propias para marcar y filtrar a tus suscriptores."

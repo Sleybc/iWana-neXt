@@ -50,7 +50,7 @@ jest.mock('./TenantSeal', () => ({
 
 const ALL_NAV_PERMISSIONS: AccessPermissionKey[] = [
   AccessPermissionKey.CRM_EXPEDIENTES_READ,
-  AccessPermissionKey.CRM_SUBSCRIBERS_READ,
+  AccessPermissionKey.CRM_SUBSCRIBERS_LIST,
   AccessPermissionKey.WFM_SCHEDULE_READ,
   AccessPermissionKey.ASSURANCE_TICKETS_READ,
   AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ,
@@ -757,9 +757,9 @@ describe('Sidebar', () => {
   });
 
   describe('gating por permisos efectivos (spec MOD00 §1)', () => {
-    it('CA-NAV-01: sin crm.subscribers.read el ítem Suscriptores no existe en el DOM', () => {
+    it('CA-NAV-01: sin crm.subscribers.list el ítem Suscriptores no existe en el DOM', () => {
       mockPermissionsReady(
-        ALL_NAV_PERMISSIONS.filter((key) => key !== AccessPermissionKey.CRM_SUBSCRIBERS_READ),
+        ALL_NAV_PERMISSIONS.filter((key) => key !== AccessPermissionKey.CRM_SUBSCRIBERS_LIST),
       );
 
       renderSidebar();
@@ -788,41 +788,48 @@ describe('Sidebar', () => {
       }
     });
 
-    it('CA-NAV-02: el permiso efectivo no muestra un ítem cuyo techo de rol excluye al rol, y sí los que no tienen techo', () => {
+    it('CA-NAV-02: el permiso efectivo decide el ítem, no el rol (ADR-120 D6): el técnico con el listado lo ve y sin él no', () => {
       useAuthMock.mockReturnValue({ user: { role: UserRole.TECHNICIAN } });
       mockPermissionsReady([
-        AccessPermissionKey.CRM_SUBSCRIBERS_READ,
+        AccessPermissionKey.CRM_SUBSCRIBERS_LIST,
         AccessPermissionKey.SETTINGS_READ,
       ]);
 
+      const { unmount } = renderSidebar();
+
+      expect(screen.getByRole('link', { name: 'Suscriptores' })).toHaveAttribute(
+        'href',
+        '/dashboard/crm/subscribers',
+      );
+      expect(screen.getByRole('link', { name: 'Configuración' })).toBeInTheDocument();
+      unmount();
+
+      // La ficha (`read`, `read_assigned`) no abre el módulo: el menú lleva al listado.
+      mockPermissionsReady([
+        AccessPermissionKey.CRM_SUBSCRIBERS_READ,
+        AccessPermissionKey.CRM_SUBSCRIBERS_READ_ASSIGNED,
+        AccessPermissionKey.SETTINGS_READ,
+      ]);
       renderSidebar();
 
-      // `GET /crm/subscribers` rechaza al técnico: el perfil trae el permiso, pero el menú no lo ofrece.
       expect(screen.queryByRole('link', { name: 'Suscriptores' })).not.toBeInTheDocument();
       expect(screen.getByRole('link', { name: 'Configuración' })).toBeInTheDocument();
     });
 
-    it.each([
-      [UserRole.ADMIN, true],
-      [UserRole.NOC, true],
-      [UserRole.SALES, true],
-      [UserRole.SUPPORT, true],
-      [UserRole.ACCOUNTANT, true],
-      [UserRole.AUDITOR, false],
-      [UserRole.TECHNICIAN, false],
-    ])('Suscriptores con el permiso efectivo para %s: visible=%s', (role, visible) => {
-      useAuthMock.mockReturnValue({ user: { role } });
-      mockPermissionsReady([AccessPermissionKey.CRM_SUBSCRIBERS_READ]);
+    it.each(Object.values(UserRole))(
+      'Suscriptores con crm.subscribers.list para %s: visible, sin techo de rol',
+      (role) => {
+        useAuthMock.mockReturnValue({ user: { role } });
+        mockPermissionsReady([AccessPermissionKey.CRM_SUBSCRIBERS_LIST]);
 
-      renderSidebar();
+        renderSidebar();
 
-      const link = screen.queryByRole('link', { name: 'Suscriptores' });
-      if (visible) {
-        expect(link).toHaveAttribute('href', '/dashboard/crm/subscribers');
-      } else {
-        expect(link).not.toBeInTheDocument();
-      }
-    });
+        expect(screen.getByRole('link', { name: 'Suscriptores' })).toHaveAttribute(
+          'href',
+          '/dashboard/crm/subscribers',
+        );
+      },
+    );
 
     it.each([
       [AccessPermissionKey.BILLING_INVOICES_READ, 'Facturas', 'Pagos'],

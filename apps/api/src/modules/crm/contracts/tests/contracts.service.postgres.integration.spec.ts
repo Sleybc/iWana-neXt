@@ -355,7 +355,20 @@ describeWithDb('Contratos: IVA por punto de servicio con PostgreSQL real', () =>
       .overrideGuard(AbacGuard)
       .useValue({ canActivate: () => true })
       .overrideGuard(PermissionsGuard)
-      .useValue({ canActivate: () => true })
+      // Como el guard real (ADR-120 H-4): deja en el request los permisos con que decidió, que
+      // el interceptor del documento fiscal usa sin releerlos.
+      .useValue({
+        canActivate: (context: {
+          switchToHttp: () => {
+            getRequest: () => { effectivePermissions?: readonly AccessPermissionKey[] };
+          };
+        }) => {
+          context.switchToHttp().getRequest().effectivePermissions = [
+            AccessPermissionKey.CRM_SUBSCRIBERS_DOCUMENT_READ,
+          ];
+          return true;
+        },
+      })
       .compile();
 
     app = moduleRef.createNestApplication();

@@ -206,7 +206,7 @@ async function loginInPortal(
   await expect(page).toHaveURL(/\/dashboard$/u);
 }
 
-async function createSalesUserWithSubscriberPermission(): Promise<{
+async function createSalesUserWithRetryPermission(): Promise<{
   email: string;
   password: string;
 }> {
@@ -240,7 +240,7 @@ async function createSalesUserWithSubscriberPermission(): Promise<{
         'crm.expedientes.read',
         'crm.expedientes.manage',
         'crm.subscribers.read',
-        'crm.subscribers.manage',
+        'crm.expedientes.retry_conversion',
       ],
     },
   });
@@ -266,7 +266,7 @@ async function createSalesUserWithSubscriberPermission(): Promise<{
     200,
     { headers: apiHeaders(salesSession.accessToken, TENANT_SLUG) },
   );
-  expect(permissionSummary.effectivePermissions).toContain('crm.subscribers.manage');
+  expect(permissionSummary.effectivePermissions).toContain('crm.expedientes.retry_conversion');
 
   return { email, password };
 }
@@ -448,7 +448,7 @@ test.describe('MOD05 E3 — fallo de conversión y reintento contra servicios re
     await expect(page.getByRole('button', { name: 'Reintentar conversión' })).toBeVisible();
     await assertNoInternalCodeOrPlaceholder(page);
 
-    const salesCredentials = await createSalesUserWithSubscriberPermission();
+    const salesCredentials = await createSalesUserWithRetryPermission();
     const salesContext = await browser.newContext({
       baseURL: process.env.PORTAL_BASE_URL ?? 'http://127.0.0.1:3002',
     });

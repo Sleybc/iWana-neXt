@@ -4,7 +4,13 @@ import { useCallback, useEffect, useState } from 'react';
 import { isRutResponsibilitiesRequired, PersonType } from '@iwana/shared';
 import type { RutResponsibility, UpdateSubscriberPayload, VatResponsibility } from '@iwana/shared';
 import type { SubscriberRecord } from '@/lib/api-client';
-import { filterRutResponsibilities } from './subscriber-fiscal';
+import { PortalFieldList, PortalFieldRow } from '@/components/shared/portal-ui';
+import {
+  filterRutResponsibilities,
+  RUT_RESPONSIBILITY_LABELS,
+  VAT_RESPONSIBILITY_LABELS,
+} from './subscriber-fiscal';
+import { useSubscriberActionAccess } from './subscriber-field-access';
 import { SectionCard } from './SubscriberSections';
 import { SubscriberFiscalFields } from './SubscriberFiscalFields';
 
@@ -26,6 +32,7 @@ export function SubscriberFiscalSection({
   onSave,
   onDirtyChange,
 }: SubscriberFiscalSectionProps) {
+  const { edit: canEdit } = useSubscriberActionAccess();
   const [fiscal, setFiscal] = useState<{
     vatResponsibility: VatResponsibility | '';
     rutResponsibilities: RutResponsibility[];
@@ -111,6 +118,35 @@ export function SubscriberFiscalSection({
       setSaving(false);
     }
   };
+
+  // Sin `crm.subscribers.create` solo lectura: la API rechaza el cambio con 403.
+  if (!canEdit) {
+    const vatLabel = subscriber.vatResponsibility
+      ? VAT_RESPONSIBILITY_LABELS[subscriber.vatResponsibility]
+      : '';
+    return (
+      <SectionCard
+        title="Datos fiscales"
+        description="Necesarios para crear contratos y facturar a este suscriptor."
+        saving={false}
+        onSave={() => undefined}
+        error={null}
+        editing={false}
+        readView={
+          <PortalFieldList>
+            <PortalFieldRow label="Responsabilidad de IVA" empty={!vatLabel}>
+              {vatLabel}
+            </PortalFieldRow>
+            <PortalFieldRow label="Responsabilidades del RUT" empty={savedRut.length === 0}>
+              {savedRut.map((code) => RUT_RESPONSIBILITY_LABELS[code]).join(', ')}
+            </PortalFieldRow>
+          </PortalFieldList>
+        }
+      >
+        {null}
+      </SectionCard>
+    );
+  }
 
   return (
     <SectionCard

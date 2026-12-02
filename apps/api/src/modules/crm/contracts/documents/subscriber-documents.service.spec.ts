@@ -41,17 +41,13 @@ describe('SubscriberDocumentsService', () => {
   };
   const storage = { getObject: jest.fn() };
   const contracts = { assertSubscriberNotBlockedForMutation: jest.fn() };
-  const permissions = {
-    getEffectivePermissionsForUser: jest.fn(async () => [
-      AccessPermissionKey.CRM_SUBSCRIBERS_DOCUMENT_READ,
-    ]),
-  };
+  // ADR-120 H-4: los permisos llegan del request; aquí, los del lector con el documento.
+  const permissions = [AccessPermissionKey.CRM_SUBSCRIBERS_DOCUMENT_READ];
   const audit = { log: jest.fn() };
   const service = new SubscriberDocumentsService(
     dataSource as never,
     storage as never,
     contracts as never,
-    permissions as never,
     audit as never,
     config,
   );
@@ -67,17 +63,26 @@ describe('SubscriberDocumentsService', () => {
   });
 
   it('descarga descifrando el objeto IWE1', async () => {
-    await expect(inTenant(() => service.download('s-1', 'd-1', actor))).resolves.toEqual({
+    await expect(
+      inTenant(() => service.download('s-1', 'd-1', actor, permissions)),
+    ).resolves.toEqual({
       content: JPG,
       contentType: 'image/jpeg',
     });
   });
 
+  it('sin crm.subscribers.document.read en el request responde 403 y no lee el storage', async () => {
+    await expect(inTenant(() => service.download('s-1', 'd-1', actor, []))).rejects.toMatchObject({
+      response: { code: 'SUBSCRIBER_DOCUMENT_RESTRICTED' },
+    });
+    expect(storage.getObject).not.toHaveBeenCalled();
+  });
+
   it('H6: una clave de otro schema no se pide al storage', async () => {
     rows = [row('tenant_otro/subscriber-documents/a.jpg')];
-    await expect(inTenant(() => service.download('s-1', 'd-1', actor))).rejects.toBeInstanceOf(
-      InternalServerErrorException,
-    );
+    await expect(
+      inTenant(() => service.download('s-1', 'd-1', actor, permissions)),
+    ).rejects.toBeInstanceOf(InternalServerErrorException);
     expect(storage.getObject).not.toHaveBeenCalled();
   });
 

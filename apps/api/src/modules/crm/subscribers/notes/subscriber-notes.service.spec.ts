@@ -65,7 +65,6 @@ describe('SubscriberNotesService', () => {
     service = new SubscriberNotesService(
       {} as DataSource,
       { logWithin, log } as unknown as AuditService,
-      { getEffectivePermissionsForUser: jest.fn(async () => permissions) } as never,
       { activeMarks } as never,
       new ConfigService({
         MFA_ENCRYPTION_KEY: Buffer.alloc(32, 9).toString('hex'),
@@ -153,6 +152,7 @@ describe('SubscriberNotesService', () => {
         SUBSCRIBER_ID,
         { id: ACTOR_ID, role: 'ADMIN' },
         { page: 2, limit: 1 },
+        permissions,
       );
 
       const select = query.mock.calls.find(([sql]) => String(sql).includes('ORDER BY'));
@@ -174,7 +174,7 @@ describe('SubscriberNotesService', () => {
     it('403 con titular bloqueado sin permiso de lectura de bloqueados', async () => {
       activeMarks.mockResolvedValue({ [PARTY_ID]: ['DATOS_BLOQUEADOS'] });
       await expect(
-        service.list(SUBSCRIBER_ID, { id: ACTOR_ID, role: 'SALES' }),
+        service.list(SUBSCRIBER_ID, { id: ACTOR_ID, role: 'SALES' }, {}, permissions),
       ).rejects.toBeInstanceOf(ForbiddenException);
       expect(log).toHaveBeenCalledWith({
         action: AuditAction.RECORD_ACCESS,
@@ -189,7 +189,7 @@ describe('SubscriberNotesService', () => {
     it('con CRM_BLOCKED_DATA_READ lee el bloqueado y deja la marca en la auditoría', async () => {
       permissions = [AccessPermissionKey.CRM_BLOCKED_DATA_READ];
       activeMarks.mockResolvedValue({ [PARTY_ID]: ['DATOS_BLOQUEADOS'] });
-      await service.list(SUBSCRIBER_ID, { id: ACTOR_ID, role: 'ADMIN' });
+      await service.list(SUBSCRIBER_ID, { id: ACTOR_ID, role: 'ADMIN' }, {}, permissions);
       expect(logWithin.mock.calls[0]?.[0].newValue).toEqual({
         role: 'ADMIN',
         resource: 'SubscriberNote',
@@ -200,7 +200,7 @@ describe('SubscriberNotesService', () => {
 
     it('un titular anonimizado se lista sin consultar marcas', async () => {
       subscriberRows = [{ id: SUBSCRIBER_ID, party_id: PARTY_ID, anonymized_at: new Date() }];
-      await service.list(SUBSCRIBER_ID, { id: ACTOR_ID, role: 'ADMIN' });
+      await service.list(SUBSCRIBER_ID, { id: ACTOR_ID, role: 'ADMIN' }, {}, permissions);
       expect(activeMarks).not.toHaveBeenCalled();
     });
   });

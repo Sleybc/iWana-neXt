@@ -24,7 +24,6 @@ import {
   encryptAes256Gcm,
   loadPiiAesGcmKeyPair,
 } from '../../../../common/crypto/aes-gcm.util';
-import { EffectivePermissionsService } from '../../../access-control/services/effective-permissions.service';
 import { IPrivacyMarksReadPort } from '../../../privacy/ports/privacy-marks-read.port';
 import { buildPageMeta, clampLimit, clampPage } from '../../../../common/pagination';
 import { titularAnonymizedConflict } from '../guards/titular-anonymized-conflict';
@@ -46,6 +45,14 @@ interface SubscriberRow {
 type ReadGrant = 'PRIVACY_READ' | 'CRM_BLOCKED_DATA_READ';
 
 /**
+ * 404 de las notas de un suscriptor inexistente; el alcance «asignados» responde exactamente el
+ * mismo (ADR-120 SR-03).
+ */
+export function subscriberNotesNotFound(): NotFoundException {
+  return new NotFoundException('Suscriptor no encontrado.');
+}
+
+/**
  * Notas manuales del suscriptor (MOD05 ficha estilo UISP, D3). Solo se crean y se
  * listan. El cuerpo es texto libre con posible PII: se guarda cifrado (AES-256-GCM,
  * como la nota de ciclo de vida) y nunca va a logs ni a la auditoría.
@@ -55,18 +62,22 @@ export class SubscriberNotesService {
   constructor(
     @InjectDataSource() private readonly dataSource: DataSource,
     private readonly auditService: AuditService,
-    private readonly effectivePermissionsService: EffectivePermissionsService,
     @Inject(IPrivacyMarksReadPort) private readonly privacyMarksReadPort: IPrivacyMarksReadPort,
     private readonly configService: ConfigService,
   ) {}
 
+  /**
+   * `permissions` son los efectivos del request (ADR-120 D4, H-4): deciden si el lector ve las
+   * notas de un titular bloqueado. Ausentes, ninguno (SR-09).
+   */
   async list(
     subscriberId: string,
     actor: { id: string; role: string },
     options: { page?: number; limit?: number } = {},
+    permissions: readonly string[] = [],
   ): Promise<SubscriberNoteListResponse> {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
-    const grant = await this.resolveBlockedReadGrant(actor.id);
+    const grant = blockedReadGrant(permissions);
     const { page, limit } = clampPage(options.page ?? 1, clampLimit(options.limit));
     return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
       const subscriber = await this.findSubscriber(qr, subscriberId, tenantId, false);
@@ -184,7 +195,7 @@ export class SubscriberNotesService {
       [subscriberId, tenantId],
     )) as SubscriberRow[];
     const subscriber = rows[0];
-    if (!subscriber) throw new NotFoundException('Suscriptor no encontrado.');
+    if (!subscriber) throw subscriberNotesNotFound();
     return subscriber;
   }
 
@@ -212,15 +223,14 @@ export class SubscriberNotesService {
       createdAt: toIso(row.created_at),
     };
   }
+}
 
-  private async resolveBlockedReadGrant(actorId: string): Promise<ReadGrant | null> {
-    const permissions = new Set(
-      await this.effectivePermissionsService.getEffectivePermissionsForUser(actorId),
-    );
-    if (permissions.has(AccessPermissionKey.PRIVACY_READ)) return 'PRIVACY_READ';
-    if (permissions.has(AccessPermissionKey.CRM_BLOCKED_DATA_READ)) return 'CRM_BLOCKED_DATA_READ';
-    return null;
+function blockedReadGrant(permissions: readonly string[]): ReadGrant | null {
+  if (permissions.includes(AccessPermissionKey.PRIVACY_READ)) return 'PRIVACY_READ';
+  if (permissions.includes(AccessPermissionKey.CRM_BLOCKED_DATA_READ)) {
+    return 'CRM_BLOCKED_DATA_READ';
   }
+  return null;
 }
 
 function toIso(value: Date | string): string {

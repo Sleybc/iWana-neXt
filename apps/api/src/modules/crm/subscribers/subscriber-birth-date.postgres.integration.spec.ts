@@ -3,6 +3,7 @@ import { getDataSourceToken } from '@nestjs/typeorm';
 import { Test, TestingModule } from '@nestjs/testing';
 import { DataSource } from 'typeorm';
 import {
+  AccessPermissionKey,
   CustomerSegment,
   DocumentType,
   PersonType,
@@ -18,6 +19,7 @@ import { IPrivacyMarksReadPort } from '../../privacy/ports/privacy-marks-read.po
 import { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
 import { SubscriberLifecycleService } from './subscriber-lifecycle.service';
 import { SubscribersController } from './subscribers.controller';
+import { subscriberProjectionAccess } from './subscriber-projection';
 import { SubscribersService } from './subscribers.service';
 import { Contract } from '../contracts/entities/contract.entity';
 import {
@@ -28,6 +30,11 @@ import { Subscriber } from './entities/subscriber.entity';
 import { Quote } from '../quotes/entities/quote.entity';
 import { ephemeralSchemaName } from '../../../../../../packages/database/test/ephemeral-schema';
 
+// La fecha de nacimiento sale con «Datos complementarios» (ADR-120 D4): ficha con su permiso.
+const fichaAccess = subscriberProjectionAccess([
+  AccessPermissionKey.CRM_SUBSCRIBERS_READ,
+  AccessPermissionKey.CRM_SUBSCRIBERS_PERSONAL_READ,
+]);
 const SCHEMA = ephemeralSchemaName('tenant_mod05_birth_date_');
 const dbAvailable = process.env['IWANA_DB_INTEGRATION_AVAILABLE'] === 'true';
 const describeWithDb = dbAvailable ? describe : describe.skip;
@@ -235,10 +242,10 @@ describeWithDb('Fecha de nacimiento 360° — hidratación de columna date en Po
     ).toBe(birthDate);
 
     const detail = await TenantContext.run(tenantContext, () =>
-      controller.findById(subscriberId, actor),
+      controller.findById(subscriberId, actor, fichaAccess),
     );
     const view360 = await TenantContext.run(tenantContext, () =>
-      controller.get360View(subscriberId, actor),
+      controller.get360View(subscriberId, actor, fichaAccess),
     );
 
     expect({

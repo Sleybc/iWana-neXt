@@ -1,6 +1,7 @@
 import { createHmac, randomUUID } from 'node:crypto';
 import { expect, test, type APIResponse, type Page } from '@playwright/test';
 
+import { CRM_SUBSCRIBER_KEYS } from './helpers/crm-subscriber-permissions';
 import { seedPortalSession } from './helpers/portal-session';
 
 const API_PREFIX = '/api/v1';
@@ -204,8 +205,7 @@ async function createSession(page: Page): Promise<TestSession> {
   for (const permission of [
     'privacy.manage',
     'privacy.read',
-    'crm.subscribers.read',
-    'crm.subscribers.manage',
+    ...CRM_SUBSCRIBER_KEYS.AUDITOR,
     'crm.expedientes.read',
     'crm.expedientes.manage',
   ]) {

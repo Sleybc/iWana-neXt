@@ -16,12 +16,25 @@ export function isUuid(value: unknown): value is string {
 
 type HasPermission = (permission: AccessPermissionKey) => boolean;
 
-/** Permiso de lectura de la ficha a la que enlaza una parte del ticket. */
+/**
+ * Claves con las que el servidor nombra al suscriptor del ticket y busca por cliente (ADR-120
+ * SR-07, hasta la ola 4); el listado, la ficha o la ficha asignada bastan.
+ */
+export const TICKET_CLIENT_SEARCH_PERMISSIONS: readonly AccessPermissionKey[] = [
+  AccessPermissionKey.CRM_SUBSCRIBERS_LIST,
+  AccessPermissionKey.CRM_SUBSCRIBERS_READ,
+  AccessPermissionKey.CRM_SUBSCRIBERS_READ_ASSIGNED,
+];
+
+/** Permisos de lectura de la ficha a la que enlaza una parte del ticket: cualquiera abre el enlace. */
 export const TICKET_PARTY_PROFILE_PERMISSION: Readonly<
-  Record<TicketPartyProfileKind, AccessPermissionKey>
+  Record<TicketPartyProfileKind, readonly AccessPermissionKey[]>
 > = {
-  SUBSCRIBER: AccessPermissionKey.CRM_SUBSCRIBERS_READ,
-  EXPEDIENTE: AccessPermissionKey.CRM_EXPEDIENTES_READ,
+  SUBSCRIBER: [
+    AccessPermissionKey.CRM_SUBSCRIBERS_READ,
+    AccessPermissionKey.CRM_SUBSCRIBERS_READ_ASSIGNED,
+  ],
+  EXPEDIENTE: [AccessPermissionKey.CRM_EXPEDIENTES_READ],
 };
 
 const TICKET_PARTY_PROFILE_PATH: Readonly<Record<TicketPartyProfileKind, string>> = {
@@ -36,8 +49,10 @@ export function getTicketPartyProfileHref(
 ): string | null {
   if (!profile || !isUuid(profile.id)) return null;
   const base = TICKET_PARTY_PROFILE_PATH[profile.kind];
-  const permission = TICKET_PARTY_PROFILE_PERMISSION[profile.kind];
-  if (!base || !permission || !hasPermission(permission)) return null;
+  const permissions = TICKET_PARTY_PROFILE_PERMISSION[profile.kind];
+  if (!base || !permissions || !permissions.some((permission) => hasPermission(permission))) {
+    return null;
+  }
   return `${base}/${encodeURIComponent(profile.id)}`;
 }
 

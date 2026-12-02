@@ -125,7 +125,7 @@ describe('ContractsController lifecycle permissions over HTTP (RF-LO-20)', () =>
         if (userId === 'user-archive-admin') {
           return [
             AccessPermissionKey.CRM_EXPEDIENTES_MANAGE,
-            AccessPermissionKey.CRM_SUBSCRIBERS_MANAGE,
+            AccessPermissionKey.CRM_SUBSCRIBERS_STATUS_MANAGE,
           ];
         }
         if (userId === 'user-contracts-reader' || userId === 'user-document-reader') {
@@ -140,7 +140,7 @@ describe('ContractsController lifecycle permissions over HTTP (RF-LO-20)', () =>
         if (userId === 'user-expedientes-only') {
           return [AccessPermissionKey.CRM_EXPEDIENTES_MANAGE];
         }
-        return [AccessPermissionKey.CRM_SUBSCRIBERS_MANAGE];
+        return [AccessPermissionKey.CRM_SUBSCRIBERS_STATUS_MANAGE];
       },
     );
     contractsServiceMock.assertContractNotBlocked.mockResolvedValue(undefined);
@@ -255,7 +255,7 @@ describe('ContractsController lifecycle permissions over HTTP (RF-LO-20)', () =>
   });
 
   it.each(lifecycleRequests)(
-    'permite $action por HTTP con CRM_SUBSCRIBERS_MANAGE',
+    'permite $action por HTTP con CRM_SUBSCRIBERS_STATUS_MANAGE',
     async ({ action, body, resultingStatus }) => {
       const response = await request(app.getHttpServer())
         .post(`${API_PREFIX}/crm/contracts/${CONTRACT_ID}/${action}`)

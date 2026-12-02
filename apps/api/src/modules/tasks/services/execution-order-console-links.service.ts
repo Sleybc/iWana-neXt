@@ -6,6 +6,7 @@ import {
   type ExecutionOrderSourceTicketLink,
   type ExecutionOrderSubscriberLink,
   type ExecutionOrderVisitLink,
+  CRM_SUBSCRIBER_EMBED_READ_PERMISSIONS,
 } from '@iwana/shared';
 import { TenantContext, runInTenantSchema, summarizeErrorForLog } from '@iwana/db';
 import type { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
@@ -77,7 +78,7 @@ export class ExecutionOrderConsoleLinksService {
     const wantsSubscriber =
       Boolean(order.subscriberId) &&
       Boolean(this.crmSubscriberReadPort) &&
-      permissions.has(AccessPermissionKey.CRM_SUBSCRIBERS_READ);
+      CRM_SUBSCRIBER_EMBED_READ_PERMISSIONS.some((permission) => permissions.has(permission));
     const wantsTicket =
       Boolean(order.ticketId) &&
       Boolean(this.ticketReferenceReadPort) &&

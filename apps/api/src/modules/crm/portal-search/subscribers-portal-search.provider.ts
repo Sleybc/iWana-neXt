@@ -1,20 +1,23 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
 import { LISTED_SUBSCRIBER_SCOPE_SQL, runInTenantSchema, TenantContext } from '@iwana/db';
 import {
   AccessPermissionKey,
+  AuditAction,
   PersonType,
   SubscriberStatus,
   type PortalSearchIdentifierKind,
   type PortalSearchItem,
-  PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP,
+  type SubscriberLookupIdentifierKind,
+  type SubscriberLookupSurface,
 } from '@iwana/shared';
 import { decryptAes256Gcm, loadPiiAesGcmKeyPair } from '../../../common/crypto/aes-gcm.util';
 import { hashDocumentNumber } from '../../../common/crypto/hash-document.util';
 import { hashEmail } from '../../../common/crypto/hash-email.util';
 import { hmacPii, resolvePiiHashKey } from '../../../common/crypto/pii-hash-key.util';
+import { AuditService } from '../../audit/audit.service';
 import { IPrivacyMarksReadPort } from '../../privacy/ports/privacy-marks-read.port';
 import {
   applyPortalSearchStatementTimeout,
@@ -26,6 +29,7 @@ import {
 } from '../../search/ports/portal-search-provider.port';
 import { PRIMARY_SERVICE_PROJECTION_SQL } from '../subscribers/subscribers.service';
 import { maskDocumentNumber } from '../subscribers/subscriber-projection';
+import { SubscriberAccessMonitor } from '../subscribers/access/subscriber-access-monitor.service';
 import {
   canSeeBlockedTitulars,
   documentVariants,
@@ -51,15 +55,21 @@ interface SubscriberRow {
 }
 
 /**
- * Suscriptores en la búsqueda del portal (ADR-119 §2.1). Roles y permiso copiados de
- * `GET /crm/subscribers` (`SubscribersController.findAll`).
+ * Suscriptores en la búsqueda del portal (ADR-119 §2.1). Sin techo de roles (ADR-120 ola 1): el
+ * grupo lo decide `crm.subscribers.list`, el mismo permiso de `GET /crm/subscribers`.
+ *
+ * Búsqueda por identificador (ADR-120 RF-ACC-33, SR-02 y SR-12): solo con
+ * `crm.subscribers.lookup`; sin él, la consulta por documento, teléfono o correo no compara
+ * identificadores. Una coincidencia por identificador responde solo id y nombre visible (contrato
+ * v3: estado, municipio y documento en null; tipo, tipo de persona, privacidad y `matchedBy`), excluye al
+ * titular bloqueado o anonimizado para cualquier lector y queda auditada también sin resultados.
+ * El contador por hora lo aplica `PortalSearchService`, en la cubeta compartida con el CRM.
  */
 @PortalSearchProviderMarker()
 @Injectable()
 export class SubscribersPortalSearchProvider implements PortalSearchProvider {
   readonly group = 'subscriber' as const;
-  readonly requiredRoles = PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP.subscriber;
-  readonly requiredPermission = AccessPermissionKey.CRM_SUBSCRIBERS_READ;
+  readonly requiredPermission = AccessPermissionKey.CRM_SUBSCRIBERS_LIST;
   readonly identifierKinds: PortalSearchIdentifierKind[] = ['document', 'phone', 'email'];
   readonly searchesText = true;
 
@@ -70,6 +80,10 @@ export class SubscribersPortalSearchProvider implements PortalSearchProvider {
     @InjectDataSource() private readonly dataSource: DataSource,
     configService: ConfigService,
     @Inject(IPrivacyMarksReadPort) private readonly privacyMarks: IPrivacyMarksReadPort,
+    // Opcional para los armados que solo leen los campos declarativos; sin él, una búsqueda por
+    // identificador falla cerrado (el grupo queda en error).
+    @Optional() private readonly auditService?: AuditService,
+    @Optional() private readonly accessMonitor?: SubscriberAccessMonitor,
   ) {
     this.piiHashKey = resolvePiiHashKey(configService);
     this.encryptionKeys = loadPiiAesGcmKeyPair(configService);
@@ -83,10 +97,24 @@ export class SubscribersPortalSearchProvider implements PortalSearchProvider {
   }: PortalSearchExecution): Promise<PortalSearchProviderResult> {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
     const canSeeBlocked = canSeeBlockedTitulars(actor.permissions);
+    // SR-02: sin `lookup` no se compara ningún identificador.
+    const canLookup = actor.permissions.has(AccessPermissionKey.CRM_SUBSCRIBERS_LOOKUP);
 
-    const document = query.identifiers.get('document');
-    const phone = query.identifiers.get('phone');
-    const email = query.identifiers.get('email');
+    const document = canLookup ? query.identifiers.get('document') : undefined;
+    const phone = canLookup ? query.identifiers.get('phone') : undefined;
+    const email = canLookup ? query.identifiers.get('email') : undefined;
+    const isLookup = Boolean(document || phone || email);
+    // Vocabulario único de la auditoría `SubscriberLookup` (B7-H7): el documento compara también
+    // el NIT.
+    const identifierKinds: SubscriberLookupIdentifierKind[] = [
+      ...(document ? (['documentNumber', 'nit'] as const) : []),
+      ...(email ? (['email'] as const) : []),
+      ...(phone ? (['phone'] as const) : []),
+    ];
+    const lookupAudit = isLookup ? this.auditService : undefined;
+    if (isLookup && !lookupAudit) {
+      throw new Error('Búsqueda por identificador sin auditoría disponible');
+    }
     const [nitBase, nitDigit] = document ? document.split('-') : [];
     const params = (blockedPartyIds: string[]) => [
       tenantId,
@@ -117,9 +145,11 @@ export class SubscribersPortalSearchProvider implements PortalSearchProvider {
       OR s.business_name ILIKE $8 ESCAPE '\\'
       OR s.commercial_name ILIKE $8 ESCAPE '\\'))`;
     // D5: sin canSeeBlocked, bloqueados y anonimizados se excluyen en el SQL (también del total).
-    const visibility = canSeeBlocked
-      ? ''
-      : 'AND s.anonymized_at IS NULL AND (s.party_id IS NULL OR s.party_id <> ALL($2::uuid[]))';
+    const unprotected =
+      's.anonymized_at IS NULL AND (s.party_id IS NULL OR s.party_id <> ALL($2::uuid[]))';
+    const visibility = canSeeBlocked ? '' : `AND ${unprotected}`;
+    // SR-12: por identificador, el titular protegido responde como inexistente para todos.
+    const identifierMatch = `(${unprotected} AND (${documentMatch} OR ${phoneMatch} OR ${emailMatch}))`;
 
     const rows = await runInTenantSchema(this.dataSource, schemaName, async (queryRunner) => {
       await applyPortalSearchStatementTimeout(queryRunner, budgetMs);
@@ -127,13 +157,14 @@ export class SubscribersPortalSearchProvider implements PortalSearchProvider {
       const blockedPartyIds = await this.privacyMarks.partyIdsWithActiveMark('DATOS_BLOQUEADOS', {
         manager: queryRunner.manager,
       });
-      return (await queryRunner.query(
+      const matched = (await queryRunner.query(
         `SELECT * FROM (
            SELECT s.id, s.person_type, s.status, s.first_name, s.last_name, s.business_name,
                   s.nit, s.document_number_encrypted, s.anonymized_at,
                   COALESCE(s.party_id = ANY($2::uuid[]), false) AS blocked,
                   ${PRIMARY_SERVICE_PROJECTION_SQL}->>'city' AS municipality,
-                  CASE WHEN ${documentMatch} THEN 'document'
+                  CASE WHEN NOT (${unprotected}) THEN NULL
+                       WHEN ${documentMatch} THEN 'document'
                        WHEN ${phoneMatch} THEN 'phone'
                        WHEN ${emailMatch} THEN 'email' END AS matched_by,
                   COUNT(*) OVER () AS total
@@ -142,19 +173,56 @@ export class SubscribersPortalSearchProvider implements PortalSearchProvider {
               AND s.deleted_at IS NULL
               AND ${LISTED_SUBSCRIBER_SCOPE_SQL}
               ${visibility}
-              AND (${documentMatch} OR ${phoneMatch} OR ${emailMatch} OR ${textMatch})
+              AND (${identifierMatch} OR ${textMatch})
          ) matched
          ORDER BY matched.matched_by IS NULL, matched.business_name, matched.first_name,
                   matched.last_name, matched.id
          LIMIT $9`,
         params(blockedPartyIds),
       )) as SubscriberRow[];
+      if (lookupAudit) {
+        // SR-12: también sin resultados; sin el término ni su HMAC.
+        const found = matched.filter((row) => row.matched_by !== null).map((row) => row.id);
+        await lookupAudit.logWithin(
+          {
+            action: AuditAction.LIST_ACCESS,
+            entityType: 'SubscriberLookup',
+            entityId: 'N/A',
+            userId: actor.userId,
+            newValue: {
+              role: actor.role,
+              surface: 'portal.search' satisfies SubscriberLookupSurface,
+              identifierKinds,
+              resultCount: found.length,
+              subscriberIds: found,
+            },
+          },
+          queryRunner.manager,
+        );
+      }
+      return matched;
     });
+    if (isLookup) await this.accessMonitor?.lookup(actor.userId);
 
     let blockedServed = 0;
     const items = rows.map((row): PortalSearchItem => {
       const privacy = portalSearchPrivacy(row.anonymized_at, row.blocked);
       if (privacy !== 'none') blockedServed += 1;
+      if (row.matched_by !== null) {
+        // RF-ACC-33: solo id y nombre visible; tipo, tipo de persona, privacidad y `matchedBy`
+        // (contrato v3) no son personales.
+        return {
+          type: 'subscriber' as const,
+          id: row.id,
+          title: this.displayName(row),
+          privacy,
+          status: null,
+          personType: row.person_type,
+          municipality: null,
+          maskedDocument: null,
+          matchedBy: row.matched_by,
+        };
+      }
       return {
         type: 'subscriber' as const,
         id: row.id,

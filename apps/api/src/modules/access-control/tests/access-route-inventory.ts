@@ -1,6 +1,7 @@
 import { RequestMethod, type Type } from '@nestjs/common';
 import {
   GUARDS_METADATA,
+  INTERCEPTORS_METADATA,
   METHOD_METADATA,
   MODULE_METADATA,
   PATH_METADATA,
@@ -11,6 +12,10 @@ import { AUDIENCE_KEY, type RouteAudience } from '../../auth/decorators/audience
 import { IS_PUBLIC_KEY } from '../../auth/decorators/public.decorator';
 import { ROLES_KEY } from '../../auth/decorators/roles.decorator';
 import { PERMISSIONS_KEY } from '../decorators/permissions.decorator';
+import {
+  READ_SCOPE_PERMISSIONS_KEY,
+  type ReadScopePermissionsInput,
+} from '../decorators/read-scope-permissions.decorator';
 import {
   SITE_SCOPED_PERMISSIONS_KEY,
   type SiteScopeInput,
@@ -30,12 +35,16 @@ export interface RouteRecord {
   roles: string[] | null;
   /** `@Permissions` efectivo, con la misma regla. */
   permissions: string[] | null;
+  /** `@ReadScopePermissions` efectivo: basta una de sus dos claves (SR-03). */
+  readScope: ReadScopePermissionsInput | null;
   /** `@SiteScopedPermissions` efectivo (ADR-120 D4); la foto congelada no lo incluye. */
   siteScope: SiteScopeInput | null;
   /** Guards de clase y de handler, por nombre y ordenados. */
   guards: string[];
   /** Guards de clase y de handler en su orden de ejecución (el gate exige el de audiencia). */
   guardOrder: string[];
+  /** Interceptores de clase y de handler, por nombre (el alcance «asignados» va en uno, SR-03). */
+  interceptors: string[];
   /** `@TenantAudience`/`@PlatformAudience` efectivo (el del handler pisa al de la clase). */
   audience: RouteAudience | null;
   isPublic: boolean;
@@ -91,13 +100,17 @@ function joinPath(...parts: Array<string | string[] | undefined>): string {
   return joined.length > 1 ? joined.replace(/\/$/, '') : joined;
 }
 
-function orderedGuardNames(...targets: object[]): string[] {
+function metadataNames(key: string, ...targets: object[]): string[] {
   return targets.flatMap((target) => {
-    const guards = (Reflect.getMetadata(GUARDS_METADATA, target) as unknown[] | undefined) ?? [];
-    return guards.map((guard) =>
-      typeof guard === 'function' ? guard.name : (guard as object).constructor.name,
+    const entries = (Reflect.getMetadata(key, target) as unknown[] | undefined) ?? [];
+    return entries.map((entry) =>
+      typeof entry === 'function' ? entry.name : (entry as object).constructor.name,
     );
   });
+}
+
+function orderedGuardNames(...targets: object[]): string[] {
+  return metadataNames(GUARDS_METADATA, ...targets);
 }
 
 function guardNames(...targets: object[]): string[] {
@@ -143,9 +156,15 @@ export function collectRoutes(): RouteRecord[] {
           handler: name,
           roles: overriding<string[]>(handler, controller, ROLES_KEY),
           permissions: overriding<string[]>(handler, controller, PERMISSIONS_KEY),
+          readScope: overriding<ReadScopePermissionsInput>(
+            handler,
+            controller,
+            READ_SCOPE_PERMISSIONS_KEY,
+          ),
           siteScope: overriding<SiteScopeInput>(handler, controller, SITE_SCOPED_PERMISSIONS_KEY),
           guards: guardNames(controller, handler),
           guardOrder: orderedGuardNames(controller, handler),
+          interceptors: metadataNames(INTERCEPTORS_METADATA, controller, handler),
           audience: overriding<RouteAudience>(handler, controller, AUDIENCE_KEY),
           isPublic: overriding<boolean>(handler, controller, IS_PUBLIC_KEY) === true,
         });
@@ -215,5 +234,11 @@ export function isAllowedToday(
     return true;
   }
   if (isPlatformOnlyRole(role)) return true;
+  if (route.readScope) {
+    return (
+      templateKeys?.has(route.readScope.all) === true ||
+      templateKeys?.has(route.readScope.assigned) === true
+    );
+  }
   return route.permissions.every((key) => templateKeys?.has(key as AccessPermissionKey) === true);
 }

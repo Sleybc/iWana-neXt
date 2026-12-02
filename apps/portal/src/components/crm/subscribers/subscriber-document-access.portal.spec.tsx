@@ -128,7 +128,8 @@ function documentForbiddenError(): ApiError {
 }
 
 beforeEach(() => {
-  grantPermissions([DOCUMENT_READ]);
+  // `create`: editar identificación en la pestaña Datos exige crm.subscribers.create (ADR-120).
+  grantPermissions([DOCUMENT_READ, 'crm.subscribers.create']);
 });
 
 afterEach(() => {

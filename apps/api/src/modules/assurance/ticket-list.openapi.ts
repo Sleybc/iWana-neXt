@@ -71,7 +71,7 @@ export const TICKET_LIST_OPENAPI: SchemaObject = {
             example: 'Cliente Sintético',
             description:
               'Nombre visible del solicitante, con la regla del detalle: nulo si no es un ' +
-              'suscriptor, sin crm.subscribers.read, con titular suprimido o con datos bloqueados, ' +
+              'suscriptor, sin crm.subscribers.list, crm.subscribers.read ni crm.subscribers.read_assigned, con titular suprimido o con datos bloqueados, ' +
               'con referencia no resoluble o si CRM no responde.',
           },
           commentCount: {

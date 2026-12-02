@@ -404,7 +404,7 @@ describe('ExpedienteDetailPage', () => {
       status: 'ready',
       hasPermission: (permission: AccessPermissionKey) =>
         permission === AccessPermissionKey.CRM_EXPEDIENTES_MANAGE ||
-        permission === AccessPermissionKey.CRM_SUBSCRIBERS_MANAGE,
+        permission === AccessPermissionKey.CRM_EXPEDIENTES_RETRY_CONVERSION,
     });
 
     crmApiMock.getExpediente.mockResolvedValue(buildExpedienteResponse());
@@ -580,18 +580,20 @@ describe('ExpedienteDetailPage', () => {
         screen.queryByRole('button', { name: 'Reintentar conversión' }),
       ).not.toBeInTheDocument();
       expect(hasPermission).toHaveBeenCalledWith(AccessPermissionKey.PRIVACY_READ);
-      expect(hasPermission).not.toHaveBeenCalledWith(AccessPermissionKey.CRM_SUBSCRIBERS_MANAGE);
+      expect(hasPermission).not.toHaveBeenCalledWith(
+        AccessPermissionKey.CRM_EXPEDIENTES_RETRY_CONVERSION,
+      );
       expect(crmApiMock.retryExpedienteConversion).not.toHaveBeenCalled();
     },
   );
 
   it.each(['ADMIN', 'SYSTEM_ADMIN'])(
-    'ofrece el reintento a %s cuando tiene crm.subscribers.manage',
+    'ofrece el reintento a %s cuando tiene crm.expedientes.retry_conversion',
     async (role) => {
       currentUserRole = role;
       const hasPermission = jest.fn(
         (permission: AccessPermissionKey) =>
-          permission === AccessPermissionKey.CRM_SUBSCRIBERS_MANAGE,
+          permission === AccessPermissionKey.CRM_EXPEDIENTES_RETRY_CONVERSION,
       );
       mockUsePermissions.mockReturnValue({ status: 'ready', hasPermission });
       crmApiMock.getExpedienteBootstrap.mockResolvedValue(
@@ -613,11 +615,13 @@ describe('ExpedienteDetailPage', () => {
       expect(
         await screen.findByRole('button', { name: 'Reintentar conversión' }),
       ).toBeInTheDocument();
-      expect(hasPermission).toHaveBeenCalledWith(AccessPermissionKey.CRM_SUBSCRIBERS_MANAGE);
+      expect(hasPermission).toHaveBeenCalledWith(
+        AccessPermissionKey.CRM_EXPEDIENTES_RETRY_CONVERSION,
+      );
     },
   );
 
-  it('oculta el reintento al administrador si falta crm.subscribers.manage', async () => {
+  it('oculta el reintento al administrador si falta crm.expedientes.retry_conversion', async () => {
     currentUserRole = 'ADMIN';
     const hasPermission = jest.fn().mockReturnValue(false);
     mockUsePermissions.mockReturnValue({ status: 'ready', hasPermission });
@@ -642,7 +646,9 @@ describe('ExpedienteDetailPage', () => {
       screen.getByText('Pide a un administrador que reintente la conversión.'),
     ).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Reintentar conversión' })).not.toBeInTheDocument();
-    expect(hasPermission).toHaveBeenCalledWith(AccessPermissionKey.CRM_SUBSCRIBERS_MANAGE);
+    expect(hasPermission).toHaveBeenCalledWith(
+      AccessPermissionKey.CRM_EXPEDIENTES_RETRY_CONVERSION,
+    );
     expect(crmApiMock.retryExpedienteConversion).not.toHaveBeenCalled();
   });
 

@@ -15,6 +15,7 @@
 
 import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
+import { crmSubscriberReadKeys } from './helpers/crm-subscriber-permissions';
 import { seedPortalSession } from './helpers/portal-session';
 
 // ────────────────────────────────────────────────────────────────
@@ -443,7 +444,7 @@ async function setupMocks(page: Page, opts: MockOptions = {}) {
             role: 'ADMIN',
             effectivePermissions: [
               'settings.read',
-              'crm.subscribers.read',
+              ...crmSubscriberReadKeys('ADMIN'),
               'operations.tasks.read',
               'operations.tasks.manage',
               'operations.execution_orders.read',

@@ -26,7 +26,7 @@ import {
 } from '@iwana/shared';
 
 /**
- * Espejo OpenAPI del contrato Zod congelado v2 (`@iwana/shared`, portal-search.contract).
+ * Espejo OpenAPI del contrato Zod congelado v3 (`@iwana/shared`, portal-search.contract).
  * `portal-search.controller.http.spec.ts` compara con el esquema Zod las claves, `required`,
  * `nullable` y los enums de cada objeto.
  */
@@ -67,17 +67,28 @@ function item(
 }
 
 export const PORTAL_SEARCH_ITEM_OPENAPI_SCHEMAS: Record<string, SchemaObject> = {
+  // v3 (ADR-120 RF-ACC-33): con `matchedBy` la fila trae solo id y nombre visible; `status`,
+  // `municipality` y `maskedDocument` llegan en null.
   subscriber: item('subscriber', {
     privacy,
-    status: { type: 'string', enum: Object.values(SubscriberStatus) },
+    status: {
+      type: 'string',
+      enum: [...Object.values(SubscriberStatus), null],
+      nullable: true,
+      description: 'Null en la fila que coincide por identificador (v3).',
+    },
     personType: { type: 'string', enum: Object.values(PersonType) },
-    municipality: nullableText,
+    municipality: {
+      ...nullableText,
+      description: 'Municipio del servicio; null si está protegido o coincide por identificador.',
+    },
     maskedDocument: {
       type: 'string',
       nullable: true,
       maxLength: 60,
       pattern: '^•+[^•]{0,4}$',
-      description: 'Documento enmascarado: solo los últimos 4 caracteres visibles.',
+      description:
+        'Documento enmascarado: solo los últimos 4 caracteres visibles; null si coincide por identificador (v3).',
     },
   }),
   contract: item('contract', {

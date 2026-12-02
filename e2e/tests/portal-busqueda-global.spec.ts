@@ -23,6 +23,7 @@ import {
   TENANT_SLUG as LIVE_TENANT_SLUG,
   unwrap,
 } from './helpers/cierre-venta-live';
+import { CRM_SUBSCRIBER_KEYS } from './helpers/crm-subscriber-permissions';
 import { mockEffectivePermissions } from './helpers/effective-permissions';
 import { seedPortalSession } from './helpers/portal-session';
 
@@ -990,14 +991,16 @@ test.describe('Búsqueda global — API simulada: grupo Usuarios (B11)', () => {
     expectNoTermInRequests(world.api.calls, [USER_TERM, encodeURIComponent(USER_TERM), USER_EMAIL]);
   });
 
-  // Qué busca cada rol con los permisos de su perfil: la intersección de su menú con los grupos que el
-  // servidor le sirve (`PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP`). Todos tienen `users.read`, pero `GET
-  // /users` es solo del administrador: ninguno ve Usuarios en el menú ni lo busca. Auditoría y talento
-  // humano tienen `crm.subscribers.read` y `GET /crm/subscribers` los rechaza: sin Suscriptores tampoco.
+  // Qué busca cada rol con los permisos de su plantilla: la intersección de su menú con los grupos que
+  // el servidor le sirve (`PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP`). Todos tienen `users.read`, pero `GET
+  // /users` es solo del administrador: ninguno ve Usuarios en el menú ni lo busca. Suscriptores no pasa
+  // por el techo de rol (ADR-120): el menú y la búsqueda salen de `crm.subscribers.list`. Auditoría
+  // tiene la ficha (`read`) pero no el listado, y talento humano no recibe ninguna clave de
+  // Suscriptores (P-1): sin Suscriptores tampoco.
   const rolesWithUsersModule = [
     {
       role: 'SUPPORT',
-      permissions: ['users.read', 'crm.subscribers.read'],
+      permissions: ['users.read', ...CRM_SUBSCRIBER_KEYS.SUPPORT],
       subscribersInMenu: true,
       searches: true,
       help: /^Busca suscriptores, o ve directo a un módulo\.$/u,
@@ -1005,7 +1008,7 @@ test.describe('Búsqueda global — API simulada: grupo Usuarios (B11)', () => {
     {
       // Auditoría busca contratos (cuelgan de Oportunidades) y oportunidades, no suscriptores.
       role: 'AUDITOR',
-      permissions: ['users.read', 'crm.subscribers.read', 'crm.expedientes.read'],
+      permissions: ['users.read', ...CRM_SUBSCRIBER_KEYS.AUDITOR, 'crm.expedientes.read'],
       subscribersInMenu: false,
       searches: true,
       help: /^Busca contratos y oportunidades, o ve directo a un módulo\.$/u,
@@ -1013,7 +1016,7 @@ test.describe('Búsqueda global — API simulada: grupo Usuarios (B11)', () => {
     {
       // Talento humano se queda sin módulos que ver: no consulta y la ayuda solo ofrece «Ir a».
       role: 'HR',
-      permissions: ['users.read', 'crm.subscribers.read'],
+      permissions: ['users.read'],
       subscribersInMenu: false,
       searches: false,
       help: /^Ve directo a un módulo\.$/u,

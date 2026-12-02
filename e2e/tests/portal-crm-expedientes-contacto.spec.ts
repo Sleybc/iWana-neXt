@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { CRM_SUBSCRIBER_KEYS } from './helpers/crm-subscriber-permissions';
 import { mockEffectivePermissions } from './helpers/effective-permissions';
 import { seedPortalSession } from './helpers/portal-session';
 
@@ -116,8 +117,7 @@ async function setAuthSession(page: import('@playwright/test').Page) {
     effectivePermissions: [
       'crm.expedientes.read',
       'crm.expedientes.manage',
-      'crm.subscribers.read',
-      'crm.subscribers.manage',
+      ...CRM_SUBSCRIBER_KEYS.ADMIN,
     ],
   });
 }

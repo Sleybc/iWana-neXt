@@ -6,6 +6,7 @@ import { Badge, Button } from '@iwana/ui';
 import type { SubscriberListItem } from '@iwana/shared';
 import { privacyDisplayValue } from '@/components/privacy/privacy-display';
 import { SubscriberContactActions } from './SubscriberContactActions';
+import { RestrictedByRole, useSubscriberFieldAccess } from './subscriber-field-access';
 import {
   formatSubscriberListIdentityDetails,
   formatSubscriberName,
@@ -37,7 +38,10 @@ export function SubscriberMobileCard({
       anonymizedAt: subscriber.anonymizedAt,
     },
   );
-  const identityDetails = formatSubscriberListIdentityDetails(subscriber);
+  const fieldAccess = useSubscriberFieldAccess();
+  const identityDetails = formatSubscriberListIdentityDetails(subscriber, {
+    documentRestricted: !fieldAccess.documentList,
+  });
   const service = formatSubscriberPrimaryService(subscriber);
 
   function openSummary() {
@@ -99,7 +103,13 @@ export function SubscriberMobileCard({
           </span>
         </Button>
 
-        {countryPrefix ? (
+        {!fieldAccess.contactList && !privacyRedacted ? (
+          <p className="text-sm text-gray-600 dark:text-gray-300">
+            Contacto: <RestrictedByRole className="text-sm" />
+          </p>
+        ) : null}
+
+        {countryPrefix && fieldAccess.contactList ? (
           <SubscriberContactActions
             name={name}
             phone={subscriber.phone}

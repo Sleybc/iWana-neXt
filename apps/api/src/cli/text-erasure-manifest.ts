@@ -4491,4 +4491,16 @@ export const TEXT_ERASURE_MANIFEST: readonly TextErasureManifestEntry[] = [
     k: 'EXCLUIDA',
     d: 'ENUM: categoría de usuario que recibe la plantilla estándar (migración 227); configuración sin vínculo con un titular',
   },
+  {
+    t: 'access_subscriber_keys_backup_228',
+    c: 'permission_key',
+    k: 'EXCLUIDA',
+    d: 'CATALOGO: respaldo reversible de las claves de suscriptores traducidas en los roles de empresa (migración 228); sin datos del titular',
+  },
+  {
+    t: 'access_subscriber_keys_backup_228',
+    c: 'change',
+    k: 'EXCLUIDA',
+    d: 'ENUM: si la migración 228 quitó o añadió la fila respaldada; sin datos del titular',
+  },
 ];

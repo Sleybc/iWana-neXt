@@ -4,7 +4,12 @@ import Link from 'next/link';
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Badge, Button, cn } from '@iwana/ui';
-import type { ListMeta, SubscriberListItem, SubscriberTag } from '@iwana/shared';
+import type {
+  ListMeta,
+  SubscriberListItem,
+  SubscriberLookupItem,
+  SubscriberTag,
+} from '@iwana/shared';
 import {
   AccessPermissionKey,
   ACTIVATED_SUBSCRIBER_STATUSES,
@@ -13,9 +18,11 @@ import {
   MAX_SUBSCRIBER_SEARCH_LENGTH,
   PersonType,
   SubscriberStatus,
+  UserRole,
 } from '@iwana/shared';
 import { CircleDashed, Plus } from 'lucide-react';
 import {
+  ApiError,
   type ListSubscribersParams,
   subscriberTagsApi,
   subscribersApi,
@@ -57,6 +64,7 @@ import {
   formatSubscriberListIdentityDetails,
   formatSubscriberPrimaryService,
 } from './subscriber-ui';
+import { useSubscriberFieldAccess } from './subscriber-field-access';
 import { SubscriberMobileCard } from './SubscriberMobileCard';
 import { SubscriberDerivedBadges } from './SubscriberDerivedBadges';
 import { deriveSubscriberListBadges } from './subscriber-badges';
@@ -100,8 +108,38 @@ function getSupportedTenantPhonePrefix(countryCode: string | null | undefined): 
   return normalizedCode ? (COUNTRY_PHONE_PREFIX[normalizedCode] ?? null) : null;
 }
 
+/**
+ * Roles de empresa que pueden leer `GET /tenants/me`.
+ * atajo: espejo del techo @Roles de GET /tenants/me, se retira en la ola de tenant/organización
+ */
+const TENANT_PROFILE_ROLES: ReadonlySet<string> = new Set([
+  UserRole.ADMIN,
+  UserRole.NOC,
+  UserRole.ACCOUNTANT,
+  UserRole.SUPPORT,
+]);
+
+/** Errores propios de la búsqueda por identificador (SR-12): 429 con espera y 503 fail-closed. */
 function mapError(error: unknown): string {
-  void error;
+  if (error instanceof ApiError) {
+    if (error.status === 429 && error.code === 'SUBSCRIBER_LOOKUP_RATE_LIMITED') {
+      const retryAfter = (error.details as { retryAfterSeconds?: unknown } | undefined)
+        ?.retryAfterSeconds;
+      const minutes =
+        typeof retryAfter === 'number' ? Math.max(1, Math.ceil(retryAfter / 60)) : null;
+      return `Hiciste muchas búsquedas por documento, teléfono o correo en la última hora.${
+        minutes
+          ? ` Podrás volver a buscar en ${minutes} ${minutes === 1 ? 'minuto' : 'minutos'}.`
+          : ' Intenta de nuevo más tarde.'
+      }`;
+    }
+    if (
+      error.status === 503 &&
+      (error.code === 'RATE_LIMIT_STORE_UNAVAILABLE' || error.code === 'PRIVACY_AUDIT_UNAVAILABLE')
+    ) {
+      return 'La búsqueda no está disponible en este momento. Intenta de nuevo en unos minutos.';
+    }
+  }
   return 'No fue posible cargar los suscriptores. Intenta de nuevo.';
 }
 
@@ -146,6 +184,10 @@ function SubscribersListClientInner() {
   const queueCountsRequestIdRef = useRef(0);
   const { user } = useAuth();
   const { hasPermission } = usePermissions();
+  const canSeeListPhones = hasPermission(AccessPermissionKey.CRM_SUBSCRIBERS_CONTACT_LIST);
+  // El prefijo sale de GET /tenants/me, que sigue con techo de rol: SALES con el permiso lo recibiría 403.
+  const canReadTenantProfile = Boolean(user?.role && TENANT_PROFILE_ROLES.has(user.role));
+  const fieldAccess = useSubscriberFieldAccess();
 
   const {
     page,
@@ -170,6 +212,7 @@ function SubscribersListClientInner() {
   }, [setQuery]);
 
   const [records, setRecords] = useState<SubscriberListItem[]>([]);
+  const [identifierMatches, setIdentifierMatches] = useState<SubscriberLookupItem[]>([]);
   // Catálogo de etiquetas para el filtro; si falla, el filtro simplemente no se muestra.
   const [tagCatalog, setTagCatalog] = useState<SubscriberTag[]>([]);
   useEffect(() => {
@@ -208,9 +251,9 @@ function SubscribersListClientInner() {
   const [appliedSearch, setAppliedSearch] = useState('');
   useEffect(() => {
     let active = true;
-    const canReadTenantProfile = user?.role === 'ADMIN' || user?.role === 'SUPPORT';
-
-    if (!canReadTenantProfile) {
+    // El prefijo solo sirve para los teléfonos del listado: quien no los recibe, o no puede leer el
+    // perfil de la empresa, no lo consulta (sin el prefijo las acciones de teléfono se ocultan).
+    if (!canSeeListPhones || !canReadTenantProfile) {
       setCountryPrefix(null);
       return () => {
         active = false;
@@ -224,13 +267,14 @@ function SubscribersListClientInner() {
         if (active) setCountryPrefix(getSupportedTenantPhonePrefix(tenant.countryCode));
       })
       .catch(() => {
+        // Un 403 (techo de rol) o un fallo se tratan igual: sin prefijo y sin aviso.
         if (active) setCountryPrefix(null);
       });
 
     return () => {
       active = false;
     };
-  }, [user?.role, user?.tenantId]);
+  }, [canSeeListPhones, canReadTenantProfile, user?.tenantId]);
 
   const statusFilter =
     ACTIVATED_SUBSCRIBER_STATUSES.find((status) => status === filters.status) ?? '';
@@ -392,6 +436,7 @@ function SubscribersListClientInner() {
       }
 
       setRecords(response.data);
+      setIdentifierMatches(response.identifierMatches ?? []);
       setMeta(
         buildPageMetaFixture(
           { ...nextMeta, page: nextMeta.page ?? requestedPage },
@@ -405,6 +450,7 @@ function SubscribersListClientInner() {
       setError(mapError(loadError));
       if (!soft) {
         setRecords([]);
+        setIdentifierMatches([]);
         setMeta(EMPTY_LIST_META);
       }
     } finally {
@@ -433,6 +479,7 @@ function SubscribersListClientInner() {
     if (statusIntersectionIsEmpty) {
       ++requestIdRef.current;
       setRecords([]);
+      setIdentifierMatches([]);
       setMeta(buildPageMetaFixture({ page: 1, limit: pageSize, total: 0 }, 0, pageSize));
       setInitialLoading(false);
       setRefreshing(false);
@@ -689,6 +736,23 @@ function SubscribersListClientInner() {
         />
       ) : null}
 
+      {identifierMatches.length > 0 ? (
+        <PortalPanel labelled title="Coincidencias por documento, teléfono o correo">
+          <ul className="flex flex-col gap-1">
+            {identifierMatches.map((match) => (
+              <li key={match.id}>
+                <Link
+                  href={`/dashboard/crm/subscribers/${match.id}`}
+                  className="inline-flex min-h-11 items-center font-medium text-iwana-secondary-700 underline-offset-2 hover:underline md:min-h-8 dark:text-iwana-secondary-400"
+                >
+                  {match.displayName?.trim() || 'Suscriptor sin nombre'}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </PortalPanel>
+      ) : null}
+
       <PortalPanel className="overflow-hidden p-0" contentClassName="p-0">
         <div className="flex flex-col gap-3 px-5 py-3">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
@@ -813,7 +877,7 @@ function SubscribersListClientInner() {
             </div>
           ) : null}
 
-          {!initialLoading && !error && records.length === 0 ? (
+          {!initialLoading && !error && records.length === 0 && identifierMatches.length === 0 ? (
             <PortalEmptyState
               title={hasActiveFilters ? 'No se encontraron resultados' : 'Aún no hay suscriptores'}
               description={
@@ -860,7 +924,9 @@ function SubscribersListClientInner() {
 
                       {!initialLoading &&
                         records.map((subscriber, index) => {
-                          const identityDetails = formatSubscriberListIdentityDetails(subscriber);
+                          const identityDetails = formatSubscriberListIdentityDetails(subscriber, {
+                            documentRestricted: !fieldAccess.documentList,
+                          });
                           const service = formatSubscriberPrimaryService(subscriber);
 
                           return (

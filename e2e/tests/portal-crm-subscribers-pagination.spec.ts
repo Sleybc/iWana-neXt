@@ -9,6 +9,7 @@
 
 import { expect, test, type Page } from '@playwright/test';
 import path from 'node:path';
+import { CRM_SUBSCRIBER_KEYS } from './helpers/crm-subscriber-permissions';
 import { mockEffectivePermissions } from './helpers/effective-permissions';
 import { evidenceDir } from './helpers/evidence';
 import { seedPortalSession } from './helpers/portal-session';
@@ -119,7 +120,7 @@ async function seedSession(page: Page) {
   await mockEffectivePermissions(page, {
     userId: 'user-admin-uuid-001',
     role: 'ADMIN',
-    effectivePermissions: ['crm.subscribers.read', 'crm.subscribers.manage'],
+    effectivePermissions: [...CRM_SUBSCRIBER_KEYS.ADMIN],
   });
 }
 

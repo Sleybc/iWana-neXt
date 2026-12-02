@@ -105,7 +105,12 @@ describe('BR-2.13 HTTP documentos CA-FAC-11', () => {
       .get('/api/v1/billing/documents?page=1&limit=25&status=EMITIDO')
       .set('x-test-role', UserRole.SUPPORT)
       .expect(200);
-    expect(documents.list).toHaveBeenCalledWith({ page: 1, limit: 25, status: 'EMITIDO' }, actor);
+    // ADR-120 H-4: el servicio recibe los permisos del request, sin releerlos.
+    expect(documents.list).toHaveBeenCalledWith(
+      { page: 1, limit: 25, status: 'EMITIDO' },
+      actor,
+      expect.arrayContaining([AccessPermissionKey.BILLING_INVOICES_READ]),
+    );
     await request(app.getHttpServer())
       .get('/api/v1/billing/documents?limit=101')
       .set('x-test-role', UserRole.ADMIN)

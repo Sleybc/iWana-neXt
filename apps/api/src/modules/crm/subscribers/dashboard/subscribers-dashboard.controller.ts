@@ -11,10 +11,8 @@ import {
 import {
   AccessPermissionKey,
   SubscribersDashboardSummaryQuerySchema,
-  UserRole,
   type SubscribersDashboardSummary,
 } from '@iwana/shared';
-import { Roles } from '../../../auth/decorators/roles.decorator';
 import { JwtAuthGuard } from '../../../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../../../auth/guards/roles.guard';
 import { Permissions } from '../../../access-control/decorators/permissions.decorator';
@@ -42,8 +40,7 @@ export class SubscribersDashboardController {
   @Get('summary')
   // Conteos del tenant: ni el navegador ni un proxy deben guardarlos (igual que N1).
   @Header('Cache-Control', 'no-store')
-  @Roles(UserRole.ADMIN, UserRole.SALES, UserRole.ACCOUNTANT)
-  @Permissions(AccessPermissionKey.CRM_SUBSCRIBERS_READ)
+  @Permissions(AccessPermissionKey.CRM_SUBSCRIBERS_DASHBOARD_READ)
   @ApiOperation({
     summary: 'Altas y bajas de suscriptores del mes en curso y de los últimos doce meses',
     description:
@@ -55,7 +52,7 @@ export class SubscribersDashboardController {
   })
   @ApiBadRequestResponse({ description: 'La consulta no admite parámetros.' })
   @ApiUnauthorizedResponse({ description: 'Sin sesión válida.' })
-  @ApiForbiddenResponse({ description: 'Rol o permiso insuficiente.' })
+  @ApiForbiddenResponse({ description: 'Sin crm.subscribers.dashboard.read.' })
   async getSummary(
     @Query(new ZodValidationPipe(SubscribersDashboardSummaryQuerySchema)) _query: unknown,
   ): Promise<{ data: SubscribersDashboardSummary }> {

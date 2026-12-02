@@ -184,6 +184,7 @@ import { PqrReceivedAt2240000000224 } from './224_pqr_received_at';
 import { AccessPersonalDataPurpose2250000000225 } from './225_access_personal_data_purpose';
 import { AccessAdminOnlyPermissions2260000000226 } from './226_access_admin_only_permissions';
 import { AccessStandardTemplateRole2270000000227 } from './227_access_standard_template_role';
+import { AccessSubscriberKeysSplit2280000000228 } from './228_access_subscriber_keys_split';
 import { DataSource, MigrationInterface, QueryRunner } from 'typeorm';
 import { SafeTypeOrmLogger } from '../../safe-typeorm.logger';
 import { isMigrationDeferred, type DeferrableMigration } from '../shared/deferred-migration.util';
@@ -449,6 +450,7 @@ export const TENANT_MIGRATIONS: (new () => MigrationInterface)[] = [
   AccessPersonalDataPurpose2250000000225,
   AccessAdminOnlyPermissions2260000000226,
   AccessStandardTemplateRole2270000000227,
+  AccessSubscriberKeysSplit2280000000228,
 ];
 
 const MIGRATION_LOCK_NAMESPACE = 42;

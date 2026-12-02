@@ -97,9 +97,23 @@ const subscriberItem = {
   matchedBy: 'document',
 };
 
-describe('Contrato de búsqueda del portal v2 (ADR-119)', () => {
+describe('Contrato de búsqueda del portal v3 (ADR-119, ADR-120)', () => {
   it('declara la versión congelada', () => {
-    expect(PORTAL_SEARCH_CONTRACT_VERSION).toBe('2');
+    expect(PORTAL_SEARCH_CONTRACT_VERSION).toBe('3');
+  });
+
+  // v3 (ADR-120 RF-ACC-33): la fila por identificador trae solo id y nombre visible.
+  it('acepta la fila de suscriptor por identificador con estado, municipio y documento en null', () => {
+    const lookupRow = {
+      ...subscriberItem,
+      status: null,
+      municipality: null,
+      maskedDocument: null,
+      matchedBy: 'phone',
+    };
+    const group = { type: 'subscriber', status: 'ok', total: 1, items: [lookupRow] };
+    expect(PortalSearchGroupSchema.safeParse(group).success).toBe(true);
+    expect(findPortalSearchForbiddenKeys(group)).toEqual([]);
   });
 
   describe.each(Object.entries(v2Items))('ítem %s (v2)', (type, valid) => {

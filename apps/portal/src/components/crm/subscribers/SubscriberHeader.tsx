@@ -60,6 +60,10 @@ interface SubscriberHeaderProps {
   registerActions?: SubscriberRegisterAction[];
   /** Editor «Asignar etiqueta» (ADR-110 D8); solo lo pasa quien puede gestionar. */
   tagEditor?: ReactNode;
+  /** Estado, suspender, reactivar y cancelar (`crm.subscribers.status.manage`). */
+  canChangeStatus?: boolean;
+  /** Completar o agregar datos del suscriptor (`crm.subscribers.create`). */
+  canEditData?: boolean;
 }
 
 export function SubscriberHeader({
@@ -74,6 +78,8 @@ export function SubscriberHeader({
   onCompleteFiscalData,
   registerActions = [],
   tagEditor,
+  canChangeStatus = true,
+  canEditData = true,
 }: SubscriberHeaderProps) {
   const name = privacyDisplayValue(
     subscriber.anonymizedAt ? null : formatSubscriberName(subscriber),
@@ -140,70 +146,74 @@ export function SubscriberHeader({
         </div>
 
         <div className="ml-auto flex flex-wrap items-center gap-2">
-          {canEditSubscriber && subscriber.contactPending && (
+          {canEditSubscriber && canEditData && subscriber.contactPending && (
             <Button type="button" variant="secondary" className={touch} onClick={onAddContact}>
               <Plus className="h-4 w-4" aria-hidden="true" />
               Agregar contacto
             </Button>
           )}
-          {canEditSubscriber && subscriber.status === SubscriberStatus.LEAD && (
+          {canEditSubscriber && canChangeStatus && subscriber.status === SubscriberStatus.LEAD && (
             <Button type="button" variant="secondary" className={touch} onClick={onChangeStatus}>
               <RefreshCw className="h-4 w-4" aria-hidden="true" />
               Cambiar estado
             </Button>
           )}
-          {canEditSubscriber && subscriber.status === SubscriberStatus.ACTIVE && (
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-              {/* Suspender corta el servicio: tono de peligro suave, no la acción principal. */}
-              <Button
-                type="button"
-                variant="softDestructive"
-                className={`${touch} gap-1.5`}
-                disabled={!hasActiveServices}
-                aria-describedby={!hasActiveServices ? 'subscriber-suspend-disabled' : undefined}
-                onClick={() => onOpenLifecycle('SUSPEND')}
-              >
-                <PauseCircle className="h-4 w-4" aria-hidden="true" />
-                Suspender servicios
-              </Button>
-              {!hasActiveServices && (
-                <p
-                  id="subscriber-suspend-disabled"
-                  className="max-w-[16rem] text-xs text-gray-600 dark:text-gray-300"
-                  role="status"
+          {canEditSubscriber &&
+            canChangeStatus &&
+            subscriber.status === SubscriberStatus.ACTIVE && (
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                {/* Suspender corta el servicio: tono de peligro suave, no la acción principal. */}
+                <Button
+                  type="button"
+                  variant="softDestructive"
+                  className={`${touch} gap-1.5`}
+                  disabled={!hasActiveServices}
+                  aria-describedby={!hasActiveServices ? 'subscriber-suspend-disabled' : undefined}
+                  onClick={() => onOpenLifecycle('SUSPEND')}
                 >
-                  No hay servicios activos para suspender.
-                </p>
-              )}
-            </div>
-          )}
-          {canEditSubscriber && subscriber.status === SubscriberStatus.SUSPENDED && (
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-              {/* «Registrar» es la única acción principal del encabezado. */}
-              <Button
-                type="button"
-                variant="secondary"
-                className={`${touch} gap-1.5`}
-                disabled={!hasSuspendedServices}
-                aria-describedby={
-                  !hasSuspendedServices ? 'subscriber-reactivate-disabled' : undefined
-                }
-                onClick={() => onOpenLifecycle('REACTIVATE')}
-              >
-                <PlayCircle className="h-4 w-4" aria-hidden="true" />
-                Reactivar servicios
-              </Button>
-              {!hasSuspendedServices && (
-                <p
-                  id="subscriber-reactivate-disabled"
-                  className="max-w-[16rem] text-xs text-gray-600 dark:text-gray-300"
-                  role="status"
+                  <PauseCircle className="h-4 w-4" aria-hidden="true" />
+                  Suspender servicios
+                </Button>
+                {!hasActiveServices && (
+                  <p
+                    id="subscriber-suspend-disabled"
+                    className="max-w-[16rem] text-xs text-gray-600 dark:text-gray-300"
+                    role="status"
+                  >
+                    No hay servicios activos para suspender.
+                  </p>
+                )}
+              </div>
+            )}
+          {canEditSubscriber &&
+            canChangeStatus &&
+            subscriber.status === SubscriberStatus.SUSPENDED && (
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                {/* «Registrar» es la única acción principal del encabezado. */}
+                <Button
+                  type="button"
+                  variant="secondary"
+                  className={`${touch} gap-1.5`}
+                  disabled={!hasSuspendedServices}
+                  aria-describedby={
+                    !hasSuspendedServices ? 'subscriber-reactivate-disabled' : undefined
+                  }
+                  onClick={() => onOpenLifecycle('REACTIVATE')}
                 >
-                  No hay servicios suspendidos para reactivar.
-                </p>
-              )}
-            </div>
-          )}
+                  <PlayCircle className="h-4 w-4" aria-hidden="true" />
+                  Reactivar servicios
+                </Button>
+                {!hasSuspendedServices && (
+                  <p
+                    id="subscriber-reactivate-disabled"
+                    className="max-w-[16rem] text-xs text-gray-600 dark:text-gray-300"
+                    role="status"
+                  >
+                    No hay servicios suspendidos para reactivar.
+                  </p>
+                )}
+              </div>
+            )}
           {registerActions.length > 0 && (
             <DropdownMenu>
               <DropdownMenuTrigger asChild aria-controls="subscriber-register-menu">
@@ -227,43 +237,45 @@ export function SubscriberHeader({
               </DropdownMenuContent>
             </DropdownMenu>
           )}
-          {canEditSubscriber && subscriber.status !== SubscriberStatus.CANCELLED && (
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild aria-controls="subscriber-action-menu">
-                <Button type="button" variant="secondary" className={touch}>
-                  <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
-                  Más acciones
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent
-                id="subscriber-action-menu"
-                width="w-72"
-                align="end"
-                sideOffset={8}
-              >
-                {subscriber.hasLiveContracts && (
-                  <DropdownMenuItem
-                    id="subscriber-cancellation-disabled"
-                    className="min-h-11 cursor-default whitespace-normal text-xs font-normal text-gray-600 dark:text-gray-300"
-                    onClick={(event) => event.preventDefault()}
-                  >
-                    {cancellationDisabledCopy}
-                  </DropdownMenuItem>
-                )}
-                <DropdownMenuItem
-                  variant="danger"
-                  disabled={subscriber.hasLiveContracts}
-                  aria-describedby={
-                    subscriber.hasLiveContracts ? 'subscriber-cancellation-disabled' : undefined
-                  }
-                  className="min-h-11 whitespace-normal"
-                  onClick={onCancelSubscriber}
+          {canEditSubscriber &&
+            canChangeStatus &&
+            subscriber.status !== SubscriberStatus.CANCELLED && (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild aria-controls="subscriber-action-menu">
+                  <Button type="button" variant="secondary" className={touch}>
+                    <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
+                    Más acciones
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent
+                  id="subscriber-action-menu"
+                  width="w-72"
+                  align="end"
+                  sideOffset={8}
                 >
-                  Cancelar suscriptor
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          )}
+                  {subscriber.hasLiveContracts && (
+                    <DropdownMenuItem
+                      id="subscriber-cancellation-disabled"
+                      className="min-h-11 cursor-default whitespace-normal text-xs font-normal text-gray-600 dark:text-gray-300"
+                      onClick={(event) => event.preventDefault()}
+                    >
+                      {cancellationDisabledCopy}
+                    </DropdownMenuItem>
+                  )}
+                  <DropdownMenuItem
+                    variant="danger"
+                    disabled={subscriber.hasLiveContracts}
+                    aria-describedby={
+                      subscriber.hasLiveContracts ? 'subscriber-cancellation-disabled' : undefined
+                    }
+                    className="min-h-11 whitespace-normal"
+                    onClick={onCancelSubscriber}
+                  >
+                    Cancelar suscriptor
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )}
         </div>
       </div>
 
@@ -288,7 +300,7 @@ export function SubscriberHeader({
         <FiscalDataIncompleteAlert
           density="compact"
           missing={subscriber.fiscalCompleteness.missing}
-          onComplete={canEditSubscriber ? onCompleteFiscalData : undefined}
+          onComplete={canEditSubscriber && canEditData ? onCompleteFiscalData : undefined}
         />
       )}
     </div>

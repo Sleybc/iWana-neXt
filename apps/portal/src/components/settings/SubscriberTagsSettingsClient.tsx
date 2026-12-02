@@ -16,10 +16,8 @@ import {
   SUBSCRIBER_TAG_CATALOG_MAX,
   SUBSCRIBER_TAG_COLOR_PATTERN,
   SUBSCRIBER_TAG_NAME_MAX_LENGTH,
-  UserRole,
   type SubscriberTag,
 } from '@iwana/shared';
-import { useAuth } from '@/components/auth/AuthProvider';
 import { usePermissions } from '@/components/access-control/permissions-context';
 import { PageHeader } from '@/components/layout/PageHeader';
 import {
@@ -391,11 +389,9 @@ function sortByName(tags: SubscriberTag[]): SubscriberTag[] {
 }
 
 export function SubscriberTagsSettingsClient() {
-  const { user } = useAuth();
   const { hasPermission } = usePermissions();
-  const canRead = hasPermission(AccessPermissionKey.CRM_SUBSCRIBERS_READ);
-  const canManage =
-    user?.role === UserRole.ADMIN && hasPermission(AccessPermissionKey.CRM_SUBSCRIBERS_MANAGE);
+  const canRead = hasPermission(AccessPermissionKey.CRM_SUBSCRIBERS_TAGS_READ);
+  const canManage = hasPermission(AccessPermissionKey.CRM_SUBSCRIBERS_TAGS_MANAGE);
   const [state, setState] = useState<LoadState>({ status: 'loading' });
   const [toDelete, setToDelete] = useState<SubscriberTag | null>(null);
   const [notice, setNotice] = useState('');

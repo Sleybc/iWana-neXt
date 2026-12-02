@@ -202,8 +202,10 @@ const NAV_HREF_BY_TYPE: Record<SearchableType, string> = {
  * con `PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP`, la misma constante que usan los proveedores. El menú
  * muestra módulos que el servidor no busca para ese rol (ventas ve Operaciones): sin el techo la
  * ayuda los nombraría y la consulta saldría sin nada que buscar.
+ * Suscriptores no pasa por el techo de rol (ADR-120 D6): su grupo sale del permiso, porque el ítem
+ * del menú solo existe con `crm.subscribers.list`.
  * Solo decide si se consulta y qué nombra la ayuda; el permiso real lo aplica el servidor y manda su
- * lista de grupos (spec §2.4). Sin rol conocido no se ofrece ningún tipo.
+ * lista de grupos (spec §2.4). Los grupos con techo no se ofrecen sin rol conocido.
  */
 export function remoteTypesFor(
   links: ReadonlyArray<GlobalSearchNavLink>,
@@ -213,7 +215,8 @@ export function remoteTypesFor(
   return SEARCHABLE_TYPES.filter(
     (type) =>
       hrefs.has(NAV_HREF_BY_TYPE[type]) &&
-      (PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP[type] as readonly string[]).includes(role ?? ''),
+      (type === 'subscriber' ||
+        (PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP[type] as readonly string[]).includes(role ?? '')),
   );
 }
 
@@ -359,6 +362,11 @@ function itemView(item: PortalSearchItem): ItemView | null {
   switch (item.type) {
     case 'subscriber': {
       const protectedHolder = item.privacy !== 'none';
+      // La fila por identificador (v3) no entrega municipio ni documento: se omiten, porque «Sin
+      // ubicación» y «Doc. no disponible» harían pensar que el dato no existe. Se distingue por
+      // `matchedBy`, no por los nulos: una fila de texto legítima también los trae y conserva
+      // sus respaldos (CA-45).
+      const identifierLookupRow = item.matchedBy != null;
       return {
         title:
           item.privacy === 'anonymized'
@@ -366,10 +374,15 @@ function itemView(item: PortalSearchItem): ItemView | null {
             : item.title?.trim() || 'Suscriptor sin nombre',
         detail: joinDetail([
           PERSON_TYPE_META[item.personType]?.label ?? '',
-          locationOf(item.municipality, protectedHolder),
-          maskedDocumentLabel(item.maskedDocument),
+          ...(identifierLookupRow
+            ? []
+            : [
+                locationOf(item.municipality, protectedHolder),
+                maskedDocumentLabel(item.maskedDocument),
+              ]),
         ]),
-        status: SUBSCRIBER_STATUS_META[item.status]?.label ?? '',
+        // En la fila por identificador el estado llega en null (v3): sin chip.
+        status: item.status ? (SUBSCRIBER_STATUS_META[item.status]?.label ?? '') : '',
         route: `/dashboard/crm/subscribers/${item.id}`,
       };
     }

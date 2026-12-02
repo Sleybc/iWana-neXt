@@ -205,7 +205,7 @@ export class AssuranceController {
       'Tickets del tenant. Cada ticket trae `attachmentCount`, `commentCount` y ' +
       '`firstCommentExcerpt` (con la regla de internos del detalle), el nombre del responsable, la ' +
       'visita activa y la orden de ejecución (nulas sin permiso de lectura de su módulo) y el ' +
-      'nombre del solicitante (nulo sin crm.subscribers.read o con titular protegido).',
+      'nombre del solicitante (nulo sin crm.subscribers.list, crm.subscribers.read ni crm.subscribers.read_assigned, o con titular protegido).',
     schema: TICKET_LIST_OPENAPI,
   })
   async listTickets(

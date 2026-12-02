@@ -72,6 +72,39 @@ describe('search-model: filas del servidor', () => {
     expect(detailOf('•••')).toContain('Doc. no disponible');
   });
 
+  it('Búsqueda por identificador: sin municipio ni documento (llegan null) la fila omite ambas piezas en vez de sugerir que no existen', () => {
+    const item = toGlobalSearchItem(
+      subscriberItem({ municipality: null, maskedDocument: null, matchedBy: 'document' }),
+    );
+
+    expect(item?.title).toBe('Ana Gómez');
+    expect(item?.detail).toBe('Persona natural');
+    expect(item?.detail).not.toMatch(/Sin ubicación|no disponible/);
+    expect(item?.route).toContain('/dashboard/crm/subscribers/');
+  });
+
+  it('Búsqueda por identificador (v3): el estado llega en null y la fila sale sin chip de estado', () => {
+    const item = toGlobalSearchItem(
+      subscriberItem({
+        status: null,
+        municipality: null,
+        maskedDocument: null,
+        matchedBy: 'document',
+      }),
+    );
+
+    expect(item?.status).toBeNull();
+  });
+
+  it('Búsqueda CA-45: una fila de texto (matchedBy null) con municipio y documento en null conserva los respaldos', () => {
+    // Titular sin servicio principal y documento corto: ambos nulos sin ser una fila por identificador.
+    const item = toGlobalSearchItem(
+      subscriberItem({ municipality: null, maskedDocument: null, matchedBy: null }),
+    );
+
+    expect(item?.detail).toBe('Persona natural · Sin ubicación · Doc. no disponible');
+  });
+
   it('Búsqueda CA-45: un titular bloqueado o anonimizado sale sin municipio, ni siquiera el respaldo', () => {
     const blocked = toGlobalSearchItem(subscriberItem({ privacy: 'blocked', municipality: null }));
     const anonymized = toGlobalSearchItem(
@@ -683,7 +716,7 @@ describe('search-model: menú, texto y ayuda', () => {
       },
     );
 
-    it('Búsqueda: con todos los módulos a la vista, cada rol ofrece exactamente los grupos del contrato', () => {
+    it('Búsqueda: con todos los módulos a la vista, cada rol ofrece los grupos con techo del contrato y Suscriptores por permiso', () => {
       const everything = menuOf(SUBSCRIBERS, OPPORTUNITIES, TICKETS, OPERATIONS, INVENTORY, USERS);
       const searchable = [
         'subscriber',
@@ -697,18 +730,30 @@ describe('search-model: menú, texto y ayuda', () => {
 
       for (const role of Object.values(UserRole)) {
         expect(remoteTypesFor(everything, role)).toEqual(
-          searchable.filter((type) =>
-            (PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP[type] as readonly string[]).includes(role),
+          searchable.filter(
+            (type) =>
+              // ADR-120 D6: Suscriptores sale del permiso (el ítem del menú), no del techo de rol.
+              type === 'subscriber' ||
+              (PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP[type] as readonly string[]).includes(role),
           ),
         );
       }
     });
 
-    it('Búsqueda: sin rol conocido no se ofrece ningún grupo, y el menú de «Ir a» no cambia', () => {
-      const menu = menuOf(SUBSCRIBERS, USERS);
+    it('Búsqueda: un rol que el techo anterior excluía (técnico) busca suscriptores si el menú los trae por permiso', () => {
+      const menu = menuOf(SUBSCRIBERS, TICKETS);
+
+      expect(remoteTypesFor(menu, 'TECHNICIAN')).toEqual(['subscriber', 'ticket']);
+      expect(remoteTypesFor(menuOf(TICKETS), 'TECHNICIAN')).toEqual(['ticket']);
+    });
+
+    it('Búsqueda: sin rol conocido no se ofrece ningún grupo con techo, y el menú de «Ir a» no cambia', () => {
+      const menu = menuOf(TICKETS, USERS);
 
       for (const role of ['', null, undefined]) {
         expect(remoteTypesFor(menu, role)).toEqual([]);
+        // Suscriptores no depende del rol: lo trae el permiso del menú.
+        expect(remoteTypesFor(menuOf(SUBSCRIBERS), role)).toEqual(['subscriber']);
         const view = buildSearchView({
           text: '',
           searchable: false,
@@ -718,7 +763,7 @@ describe('search-model: menú, texto y ayuda', () => {
         });
         expect(view.helpText).toBe('Ve directo a un módulo.');
         expect(view.options.map((option) => option.key)).toEqual([
-          `module:${SUBSCRIBERS}`,
+          `module:${TICKETS}`,
           `module:${USERS}`,
         ]);
       }

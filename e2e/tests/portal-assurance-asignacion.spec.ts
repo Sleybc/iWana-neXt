@@ -13,6 +13,7 @@
 
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Locator, type Page, type Route } from '@playwright/test';
+import { crmSubscriberReadKeys } from './helpers/crm-subscriber-permissions';
 import { seedPortalSession } from './helpers/portal-session';
 
 const TENANT_SLUG = 'tenant-asignacion-sintetico';
@@ -196,7 +197,7 @@ async function setupMocks(
       ? [
           'assurance.tickets.read',
           'assurance.tickets.manage',
-          'crm.subscribers.read',
+          ...crmSubscriberReadKeys('SUPPORT'),
           'wfm.schedule.read',
         ]
       : ['assurance.tickets.read'];

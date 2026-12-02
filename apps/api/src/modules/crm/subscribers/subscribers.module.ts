@@ -38,6 +38,11 @@ import { ContractPendingSignatureReadModule } from '../pending-signature/contrac
 import { TenantModule } from '../../tenant/tenant.module';
 import { SubscribersDashboardController } from './dashboard/subscribers-dashboard.controller';
 import { SubscribersDashboardService } from './dashboard/subscribers-dashboard.service';
+import { WfmScheduleAssignmentReadModule } from '../../wfm/wfm-schedule-assignment-read.module';
+import { PersonalIdentifierLookupLimiter } from '../../../common/personal-identifier-lookup-limiter';
+import { SubscriberAccessMonitorModule } from './access/subscriber-access-monitor.module';
+import { SubscriberAssignmentScopeService } from './access/subscriber-assignment-scope.service';
+import { SubscriberAssignedScopeInterceptor } from './access/subscriber-assigned-scope.interceptor';
 
 @Module({
   imports: [
@@ -59,6 +64,10 @@ import { SubscribersDashboardService } from './dashboard/subscribers-dashboard.s
     ContractPendingSignatureReadModule,
     // Zona horaria del tenant para el resumen del inicio (HLD-MOD02 v3.0 §3 N2).
     TenantModule,
+    // Alcance «asignados» (ADR-120 SR-10): agenda por puerto; la OT llega por
+    // ExecutionOrderSchedulingModule.
+    WfmScheduleAssignmentReadModule,
+    SubscriberAccessMonitorModule,
   ],
   controllers: [
     // Antes que SubscribersController: `crm/subscribers/:id` no debe capturar `dashboard/summary`.
@@ -83,6 +92,9 @@ import { SubscribersDashboardService } from './dashboard/subscribers-dashboard.s
     SubscriberNotesService,
     SubscriberTagsService,
     SubscribersDashboardService,
+    SubscriberAssignmentScopeService,
+    SubscriberAssignedScopeInterceptor,
+    PersonalIdentifierLookupLimiter,
     { provide: SubscriberTagAssignmentPort, useExisting: SubscriberTagsService },
     { provide: CrmSubscriberReadPort, useExisting: SubscribersService },
   ],

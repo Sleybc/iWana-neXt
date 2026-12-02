@@ -17,6 +17,7 @@ import {
   AuditAction,
   PersonType,
   SubscriberStatus,
+  AccessPermissionKey,
   ServiceUsage,
   computeCutoffDate,
   computeNextCutoffDate,
@@ -2439,7 +2440,11 @@ export class ContractsService {
       hasLiveContracts: true,
       otherLiveServicesCount: 0,
     });
-    const projected: SubscriberListItem = projectSubscriberForList(subscriber, role, canSeeBlocked);
+    // Solo el nombre visible: la agenda de cortes conserva su techo hasta la ola 5 (SR-14).
+    const projected: SubscriberListItem = projectSubscriberForList(subscriber, {
+      granted: new Set([AccessPermissionKey.CRM_SUBSCRIBERS_LIST]),
+      canSeeBlocked,
+    });
     const subscriberDisplayName = projected.anonymizedAt
       ? 'Anonimizado'
       : projected.privacyRestricted

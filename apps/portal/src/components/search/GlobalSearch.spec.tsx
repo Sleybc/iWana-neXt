@@ -407,7 +407,7 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
     it('Búsqueda CA-6: lista los módulos del menú que el rol ve, en su orden y con sus etiquetas', async () => {
       const user = setup();
       mockAccess(UserRole.SUPPORT, [
-        AccessPermissionKey.CRM_SUBSCRIBERS_READ,
+        AccessPermissionKey.CRM_SUBSCRIBERS_LIST,
         AccessPermissionKey.SETTINGS_READ,
       ]);
       render(<GlobalSearch />);
@@ -986,7 +986,7 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
 
     it('Búsqueda CA-23: sin permiso de tickets o suscriptores el servidor no manda el grupo y no queda ni aviso ni error', async () => {
       mockAccess(UserRole.SUPPORT, [
-        AccessPermissionKey.CRM_SUBSCRIBERS_READ,
+        AccessPermissionKey.CRM_SUBSCRIBERS_LIST,
         AccessPermissionKey.CRM_EXPEDIENTES_READ,
       ]);
       respondWith(okGroup('opportunity', [opportunityItem()]));

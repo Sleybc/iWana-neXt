@@ -8,6 +8,7 @@ import { RolesGuard } from '../../../auth/guards/roles.guard';
 import { JwtPayload } from '../../../auth/interfaces/jwt-payload.interface';
 import { PermissionsGuard } from '../../../access-control/guards/permissions.guard';
 import { EffectivePermissionsService } from '../../../access-control/services/effective-permissions.service';
+import { categoriesHoldingAny, categoryKeys } from '../../../access-control/tests/category-keys';
 import { SubscribersBlockedTitularGuard } from '../guards/subscribers-blocked-titular.guard';
 import {
   SubscriberTagAssignmentController,
@@ -17,10 +18,12 @@ import { SubscriberTagsService } from './subscriber-tags.service';
 
 const SUBSCRIBER_ID = '00000000-0000-4000-a000-0000000000a1';
 const TAG_ID = '00000000-0000-4000-a000-0000000000b2';
-const READ = [AccessPermissionKey.CRM_SUBSCRIBERS_READ];
+// ADR-120 ola 1: el catálogo se lee con tags.read, se gestiona con tags.manage y se asigna con annotate.
+const READ = [AccessPermissionKey.CRM_SUBSCRIBERS_TAGS_READ];
 const MANAGE = [
-  AccessPermissionKey.CRM_SUBSCRIBERS_READ,
-  AccessPermissionKey.CRM_SUBSCRIBERS_MANAGE,
+  AccessPermissionKey.CRM_SUBSCRIBERS_TAGS_READ,
+  AccessPermissionKey.CRM_SUBSCRIBERS_TAGS_MANAGE,
+  AccessPermissionKey.CRM_SUBSCRIBERS_ANNOTATE,
 ];
 
 class HeaderJwtGuard implements CanActivate {
@@ -84,7 +87,7 @@ describe('Etiquetas del suscriptor — HTTP (ADR-110 D8)', () => {
   });
 
   it.each([UserRole.ADMIN, UserRole.TECHNICIAN, UserRole.AUDITOR, UserRole.NOC])(
-    'GET catálogo con crm.subscribers.read: %s lo lee',
+    'GET catálogo con crm.subscribers.tags.read: %s lo lee',
     async (role) => {
       permissions.getEffectivePermissionsForUser.mockResolvedValue(READ);
       const res = await request(app.getHttpServer())
@@ -121,10 +124,13 @@ describe('Etiquetas del suscriptor — HTTP (ADR-110 D8)', () => {
     expect(tags.createTag).toHaveBeenCalledWith({ name: 'VIP', color: '#AABBCC' }, 'user-admin');
   });
 
+  // ADR-120 ola 1: sin techo de roles en el catálogo. `tags.manage` solo está en la plantilla de
+  // ADMIN, así que SALES y SUPPORT no lo gestionan con la suya; con la clave de un perfil propio,
+  // sí: el permiso es la autoridad.
   it.each([UserRole.SALES, UserRole.SUPPORT])(
-    'POST/PATCH/DELETE catálogo: %s con manage recibe 403',
+    'POST/PATCH/DELETE catálogo: %s con la plantilla de su categoría recibe 403',
     async (role) => {
-      permissions.getEffectivePermissionsForUser.mockResolvedValue(MANAGE);
+      permissions.getEffectivePermissionsForUser.mockResolvedValue([...categoryKeys(role)]);
       const server = app.getHttpServer();
       const user = tenantUser(role);
       await request(server)
@@ -145,6 +151,35 @@ describe('Etiquetas del suscriptor — HTTP (ADR-110 D8)', () => {
       expect(tags.deleteTag).not.toHaveBeenCalled();
     },
   );
+
+  it.each([UserRole.SALES, UserRole.SUPPORT])(
+    'POST/PATCH/DELETE catálogo: %s con crm.subscribers.tags.manage de un perfil propio gestiona',
+    async (role) => {
+      permissions.getEffectivePermissionsForUser.mockResolvedValue(MANAGE);
+      const server = app.getHttpServer();
+      const user = tenantUser(role);
+      await request(server)
+        .post('/crm/subscriber-tags')
+        .set('x-test-user', user)
+        .send({ name: 'X', color: '#000000' })
+        .expect(201);
+      await request(server)
+        .patch(`/crm/subscriber-tags/${TAG_ID}`)
+        .set('x-test-user', user)
+        .send({ color: '#000000' })
+        .expect(200);
+      await request(server)
+        .delete(`/crm/subscriber-tags/${TAG_ID}`)
+        .set('x-test-user', user)
+        .expect(204);
+    },
+  );
+
+  it('la gestión del catálogo solo la trae la plantilla de ADMIN', () => {
+    expect(categoriesHoldingAny(AccessPermissionKey.CRM_SUBSCRIBERS_TAGS_MANAGE)).toEqual([
+      UserRole.ADMIN,
+    ]);
+  });
 
   it.each([
     [{ name: '', color: '#000000' }],
@@ -199,9 +234,9 @@ describe('Etiquetas del suscriptor — HTTP (ADR-110 D8)', () => {
     },
   );
 
-  it('PUT asignación: NOC con manage o ADMIN sin manage reciben 403; uuid inválido 400', async () => {
+  it('PUT asignación: NOC con su plantilla o ADMIN sin annotate reciben 403; uuid inválido 400', async () => {
     const server = app.getHttpServer();
-    permissions.getEffectivePermissionsForUser.mockResolvedValue(MANAGE);
+    permissions.getEffectivePermissionsForUser.mockResolvedValue([...categoryKeys(UserRole.NOC)]);
     await request(server)
       .put(`/crm/subscribers/${SUBSCRIBER_ID}/tags/${TAG_ID}`)
       .set('x-test-user', tenantUser(UserRole.NOC))
@@ -217,5 +252,16 @@ describe('Etiquetas del suscriptor — HTTP (ADR-110 D8)', () => {
       .set('x-test-user', tenantUser(UserRole.ADMIN))
       .expect(400);
     expect(tags.assign).not.toHaveBeenCalled();
+  });
+
+  it('PUT asignación: NOC con crm.subscribers.annotate de un perfil propio asigna', async () => {
+    permissions.getEffectivePermissionsForUser.mockResolvedValue([
+      AccessPermissionKey.CRM_SUBSCRIBERS_ANNOTATE,
+    ]);
+    await request(app.getHttpServer())
+      .put(`/crm/subscribers/${SUBSCRIBER_ID}/tags/${TAG_ID}`)
+      .set('x-test-user', tenantUser(UserRole.NOC))
+      .expect(200);
+    expect(tags.assign).toHaveBeenCalledWith(SUBSCRIBER_ID, TAG_ID, 'user-noc');
   });
 });

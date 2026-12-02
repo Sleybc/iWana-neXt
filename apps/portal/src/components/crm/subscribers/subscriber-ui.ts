@@ -231,7 +231,11 @@ export function formatDocumentDisplay(
   return typeLabel ? `${typeLabel}: ${subscriber.documentNumber}` : subscriber.documentNumber;
 }
 
-export function formatSubscriberListIdentityDetails(subscriber: SubscriberListItem): string {
+export function formatSubscriberListIdentityDetails(
+  subscriber: SubscriberListItem,
+  /** `documentRestricted`: el rol no tiene `document.list`; el número no llega y se avisa. */
+  options: { documentRestricted?: boolean } = {},
+): string {
   if (subscriber.privacyRestricted || subscriber.anonymizedAt) return '';
 
   const documentAvailable =
@@ -243,9 +247,15 @@ export function formatSubscriberListIdentityDetails(subscriber: SubscriberListIt
   const documentDisplay = showsRestrictedDocument(subscriber)
     ? `${formatDocumentDisplay(subscriber)} (${DOCUMENT_RESTRICTED_LABEL.toLowerCase()})`
     : formatDocumentDisplay(subscriber);
+  // El NIT de persona jurídica no es parte del grupo Documento: no se restringe.
+  const documentRestrictedByRole =
+    options.documentRestricted === true &&
+    subscriber.personType !== PersonType.JURIDICA &&
+    !documentAvailable;
 
   return [
     ...(documentAvailable ? [documentDisplay] : []),
+    ...(documentRestrictedByRole ? [`Documento ${DOCUMENT_RESTRICTED_LABEL.toLowerCase()}`] : []),
     PERSON_TYPE_META[subscriber.personType].label,
     CUSTOMER_SEGMENT_META[subscriber.customerSegment].label,
   ].join(' · ');

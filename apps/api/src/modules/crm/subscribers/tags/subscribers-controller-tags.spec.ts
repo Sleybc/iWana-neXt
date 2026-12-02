@@ -4,7 +4,10 @@ import type { SubscriberTagsService } from './subscriber-tags.service';
 const CHIP = { id: '00000000-0000-4000-a000-0000000000b2', name: 'VIP', color: '#ABCDEF' };
 
 type Enricher = {
-  tagsFor(items: Array<{ id: string }>): Promise<Map<string, (typeof CHIP)[]> | null>;
+  tagsFor(
+    items: Array<{ id: string }>,
+    surface?: boolean,
+  ): Promise<Map<string, (typeof CHIP)[]> | null>;
   withTagsAndSignature<T>(
     tags: Map<string, (typeof CHIP)[]> | null,
     item: T,
@@ -14,7 +17,6 @@ type Enricher = {
 
 function controllerWith(tagsService?: Partial<SubscriberTagsService>): Enricher {
   return new SubscribersController(
-    {} as never,
     {} as never,
     {} as never,
     {} as never,
@@ -50,6 +52,13 @@ describe('SubscribersController — etiquetas en lista, detalle y ficha (ADR-110
     expect(
       controller.withTagsAndSignature(tags, { id: 's1', privacyRestricted: true }, null),
     ).toEqual({ id: 's1', privacyRestricted: true, tags: [] });
+  });
+
+  it('SR-09: sin la superficie (sin read ni list en el request) no consulta las etiquetas', async () => {
+    const tagsFor = jest.fn();
+    const tags = await controllerWith({ tagsFor }).tagsFor([{ id: 's1' }], false);
+    expect(tags).toBeNull();
+    expect(tagsFor).not.toHaveBeenCalled();
   });
 
   it('sin lector de etiquetas no agrega el campo', async () => {

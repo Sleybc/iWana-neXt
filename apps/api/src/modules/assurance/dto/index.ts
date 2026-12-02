@@ -186,7 +186,7 @@ export const ListTicketsQuerySchema = z
     order: ListTicketsOrderSchema,
     /** Spec MOD10 bandeja §3 J: cola de trabajo; se combina con los filtros anteriores. */
     workQueue: AssuranceWorkQueueSchema.optional(),
-    /** Spec MOD10 bandeja §3 K: número, asunto o cliente (este último con crm.subscribers.read). */
+    /** Spec MOD10 bandeja §3 K: número, asunto o cliente (este último con list, read o read_assigned de suscriptores). */
     search: TicketListSearchSchema.optional(),
   })
   .superRefine((value, ctx) => {

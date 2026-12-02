@@ -57,8 +57,11 @@ export interface PortalSearchProviderResult {
 
 export interface PortalSearchProvider {
   readonly group: PortalSearchGroupType;
-  /** Roles de tenant del listado canónico del módulo (D5). */
-  readonly requiredRoles: readonly UserRole[];
+  /**
+   * Roles de tenant del listado canónico del módulo (D5). Ausente cuando el permiso es la única
+   * autoridad del grupo (suscriptores, ADR-120 ola 1); declarado, debe ser no vacío.
+   */
+  readonly requiredRoles?: readonly UserRole[];
   /** Permiso del listado canónico del módulo (D5). */
   readonly requiredPermission: AccessPermissionKey;
   /** Tipos de identificador que reconoce por igualdad. */

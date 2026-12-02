@@ -1,7 +1,12 @@
-import { PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP, UserRole } from '@iwana/shared';
+import {
+  AccessPermissionKey,
+  PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP,
+  UserRole,
+} from '@iwana/shared';
 import { PERMISSIONS_KEY } from '../../access-control/decorators/permissions.decorator';
 import { AssuranceController } from '../../assurance/assurance.controller';
 import { TicketsPortalSearchProvider } from '../../assurance/tickets-portal-search.provider';
+import { categoriesHoldingAny } from '../../access-control/tests/category-keys';
 import { ROLES_KEY } from '../../auth/decorators/roles.decorator';
 import { BillingDocumentsPortalSearchProvider } from '../../billing/billing-documents-portal-search.provider';
 import { BillingDocumentsController } from '../../billing/documents/billing-documents.controller';
@@ -33,12 +38,6 @@ const config = {
  * canónico de su módulo. Si alguien cambia el decorador del listado, esta prueba falla.
  */
 const cases: Array<[string, PortalSearchProvider, object, string]> = [
-  [
-    'subscriber ← GET /crm/subscribers',
-    new SubscribersPortalSearchProvider({} as never, config as never, {} as never),
-    SubscribersController.prototype,
-    'findAll',
-  ],
   [
     'contract ← GET /crm/contracts',
     new ContractsPortalSearchProvider({} as never, {} as never),
@@ -84,6 +83,11 @@ const cases: Array<[string, PortalSearchProvider, object, string]> = [
 ];
 
 const tenantRoles = new Set<string>(Object.values(UserRole));
+const subscribers: PortalSearchProvider = new SubscribersPortalSearchProvider(
+  {} as never,
+  config as never,
+  {} as never,
+);
 
 describe('Proveedores de búsqueda del portal ↔ listado canónico (ADR-119 D5)', () => {
   it.each(cases)('%s', (_label, provider, prototype, method) => {
@@ -92,7 +96,7 @@ describe('Proveedores de búsqueda del portal ↔ listado canónico (ADR-119 D5)
     const permissions = Reflect.getMetadata(PERMISSIONS_KEY, handler) as string[];
 
     // El endpoint del portal solo admite tenant: los roles de plataforma del listado no aplican.
-    expect([...provider.requiredRoles].sort()).toEqual(
+    expect([...(provider.requiredRoles ?? [])].sort()).toEqual(
       roles.filter((role) => tenantRoles.has(role)).sort(),
     );
     expect(permissions).toEqual([provider.requiredPermission]);
@@ -103,14 +107,37 @@ describe('Proveedores de búsqueda del portal ↔ listado canónico (ADR-119 D5)
     expect(provider.requiredRoles).toBe(shared[provider.group]);
   });
 
-  it('TECHNICIAN y AUDITOR no tienen el grupo de suscriptores', () => {
-    const subscribers = cases[0]![1];
-    expect(subscribers.requiredRoles).not.toContain(UserRole.TECHNICIAN);
-    expect(subscribers.requiredRoles).not.toContain(UserRole.AUDITOR);
+  // ADR-120 ola 1: suscriptores sale del techo de roles; lo gobiernan `crm.subscribers.list` y
+  // `lookup`, igual que el listado canónico `GET /crm/subscribers`, que ya no declara @Roles.
+  it('subscriber ← GET /crm/subscribers: sin roles en ninguno de los dos y con el mismo permiso', () => {
+    const handler = (SubscribersController.prototype as unknown as Record<string, object>)[
+      'findAll'
+    ]!;
+    expect(subscribers.requiredRoles).toBeUndefined();
+    expect(Reflect.getMetadata(ROLES_KEY, handler)).toBeUndefined();
+    expect(Reflect.getMetadata(PERMISSIONS_KEY, handler)).toEqual([subscribers.requiredPermission]);
+    expect(subscribers.requiredPermission).toBe(AccessPermissionKey.CRM_SUBSCRIBERS_LIST);
   });
 
-  it('@Roles del endpoint es la unión de los roles de los proveedores (I-1)', () => {
-    const union = new Set(cases.flatMap(([, provider]) => provider.requiredRoles));
+  it('el contrato compartido ya no trae el grupo de suscriptores', () => {
+    expect(Object.keys(PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP)).not.toContain('subscriber');
+  });
+
+  it('TECHNICIAN y AUDITOR no tienen el grupo de suscriptores: su plantilla no trae crm.subscribers.list', () => {
+    const holders = categoriesHoldingAny(subscribers.requiredPermission);
+    expect(holders).not.toContain(UserRole.TECHNICIAN);
+    expect(holders).not.toContain(UserRole.AUDITOR);
+    expect(holders).toEqual([
+      UserRole.ACCOUNTANT,
+      UserRole.ADMIN,
+      UserRole.NOC,
+      UserRole.SALES,
+      UserRole.SUPPORT,
+    ]);
+  });
+
+  it('@Roles del endpoint es la unión de los roles de los proveedores que los declaran (I-1)', () => {
+    const union = new Set(cases.flatMap(([, provider]) => provider.requiredRoles ?? []));
     expect([...PORTAL_SEARCH_ROLES].sort()).toEqual([...union].sort());
     // Ningún rol que ningún listado canónico admite llega al servicio.
     expect(PORTAL_SEARCH_ROLES).not.toContain(UserRole.SUBSCRIBER);

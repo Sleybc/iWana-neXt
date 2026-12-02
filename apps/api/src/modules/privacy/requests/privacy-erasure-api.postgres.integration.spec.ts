@@ -32,6 +32,7 @@ import { ExecutionOrderTitularErasureParticipant } from '../../tasks/privacy/exe
 import { OperationalTaskTitularErasureParticipant } from '../../tasks/privacy/operational-task-titular-erasure.participant';
 import { MediaTitularErasureParticipant } from '../../media/privacy/media-titular-erasure.participant';
 import { SubscribersController } from '../../crm/subscribers/subscribers.controller';
+import { subscriberProjectionAccess } from '../../crm/subscribers/subscriber-projection';
 import { SubscriberLifecycleService } from '../../crm/subscribers/subscriber-lifecycle.service';
 import { IContractImpersonationPort } from '../ports/contract-impersonation.port';
 import { IPersonalDataErasurePort } from '../ports/personal-data-erasure.port';
@@ -116,6 +117,9 @@ describeWithDb('Privacy erasure por la API — adaptador CRM real en PostgreSQL'
       .fn()
       .mockResolvedValue([AccessPermissionKey.PRIVACY_READ, AccessPermissionKey.PRIVACY_MANAGE]),
   };
+  /** Lo que el `PermissionsGuard` deja en el request (ADR-120 H-4): los permisos del mock. */
+  const requestAccess = async () =>
+    subscriberProjectionAccess(await effectivePermissionsService.getEffectivePermissionsForUser());
 
   let dataSource: DataSource;
   let service: PrivacyRequestsService;
@@ -477,7 +481,6 @@ describeWithDb('Privacy erasure por la API — adaptador CRM real en PostgreSQL'
     const subscribersController = new SubscribersController(
       subscriberReadModel as never,
       auditService as never,
-      effectivePermissionsService as never,
       lifecycleService,
       privacyMarksReadPort as never,
       dataSource,
@@ -488,8 +491,12 @@ describeWithDb('Privacy erasure por la API — adaptador CRM real en PostgreSQL'
       AccessPermissionKey.CRM_SUBSCRIBERS_READ,
     ]);
     await expect(
-      inTenant(() =>
-        subscribersController.lifecycleChanges(ids.subscriber, { sub: actorId } as never),
+      inTenant(async () =>
+        subscribersController.lifecycleChanges(
+          ids.subscriber,
+          { sub: actorId } as never,
+          await requestAccess(),
+        ),
       ),
     ).rejects.toBeInstanceOf(ForbiddenException);
     expect(auditService.log).toHaveBeenCalledWith(
@@ -497,11 +504,15 @@ describeWithDb('Privacy erasure por la API — adaptador CRM real en PostgreSQL'
     );
     effectivePermissionsService.getEffectivePermissionsForUser.mockResolvedValueOnce([
       AccessPermissionKey.CRM_SUBSCRIBERS_READ,
-      AccessPermissionKey.CRM_SUBSCRIBERS_MANAGE,
+      AccessPermissionKey.CRM_SUBSCRIBERS_LIFECYCLE_NOTE_READ,
       AccessPermissionKey.PRIVACY_READ,
     ]);
-    const blockedHistory = await inTenant(() =>
-      subscribersController.lifecycleChanges(ids.subscriber, { sub: actorId } as never),
+    const blockedHistory = await inTenant(async () =>
+      subscribersController.lifecycleChanges(
+        ids.subscriber,
+        { sub: actorId } as never,
+        await requestAccess(),
+      ),
     );
     expect(blockedHistory.data.map((event) => event.note)).toEqual(
       expect.arrayContaining([
@@ -661,10 +672,14 @@ describeWithDb('Privacy erasure por la API — adaptador CRM real en PostgreSQL'
     controllerAnonymizedAt = new Date();
     effectivePermissionsService.getEffectivePermissionsForUser.mockResolvedValueOnce([
       AccessPermissionKey.CRM_SUBSCRIBERS_READ,
-      AccessPermissionKey.CRM_SUBSCRIBERS_MANAGE,
+      AccessPermissionKey.CRM_SUBSCRIBERS_LIFECYCLE_NOTE_READ,
     ]);
-    const anonymizedHistory = await inTenant(() =>
-      subscribersController.lifecycleChanges(ids.subscriber, { sub: actorId } as never),
+    const anonymizedHistory = await inTenant(async () =>
+      subscribersController.lifecycleChanges(
+        ids.subscriber,
+        { sub: actorId } as never,
+        await requestAccess(),
+      ),
     );
     expect(anonymizedHistory.data).toHaveLength(4);
     expect(anonymizedHistory.data.every((event) => event.note === null)).toBe(true);

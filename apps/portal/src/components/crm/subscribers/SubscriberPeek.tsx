@@ -24,6 +24,11 @@ import {
 } from './subscriber-lifecycle-ui';
 import { SubscriberLifecycleDialog } from './SubscriberLifecycleDialog';
 import { SubscriberContactActions } from './SubscriberContactActions';
+import {
+  RestrictedByRole,
+  useSubscriberActionAccess,
+  useSubscriberFieldAccess,
+} from './subscriber-field-access';
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -71,6 +76,8 @@ export function SubscriberPeek({
   onChanged,
   onGoToServices,
 }: SubscriberPeekProps) {
+  const fieldAccess = useSubscriberFieldAccess();
+  const actionAccess = useSubscriberActionAccess();
   const requestIdRef = useRef(0);
   const [data, setData] = useState<SubscriberPeekData | null>(null);
   const [loading, setLoading] = useState(false);
@@ -148,10 +155,17 @@ export function SubscriberPeek({
     : [];
   const isAnonymized = Boolean(data?.subscriber.anonymizedAt);
   const canShowLifecycleAction = Boolean(
-    data && !data.subscriber.privacyRestricted && !isAnonymized && action,
+    data &&
+    actionAccess.manageStatus &&
+    !data.subscriber.privacyRestricted &&
+    !isAnonymized &&
+    action,
   );
 
   const statusLabel = data ? SUBSCRIBER_STATUS_META[data.subscriber.status].label : '';
+  const hasContactData = Boolean(
+    data?.subscriber.email || data?.subscriber.phone || data?.subscriber.whatsapp,
+  );
 
   async function handleLifecycleSuccess() {
     await loadDetail();
@@ -225,7 +239,12 @@ export function SubscriberPeek({
                 <h3 id="subscriber-peek-contact-title" className="text-sm font-semibold">
                   Contacto
                 </h3>
-                {countryPrefix ? (
+                {!fieldAccess.contact && !fieldAccess.contactList ? (
+                  <p>
+                    <RestrictedByRole className="text-sm" />
+                  </p>
+                ) : null}
+                {countryPrefix && fieldAccess.contactList ? (
                   <SubscriberContactActions
                     name={getSafeName(data.subscriber)}
                     phone={projectedContact?.phone}
@@ -234,7 +253,7 @@ export function SubscriberPeek({
                     countryPrefix={countryPrefix}
                   />
                 ) : null}
-                {data.subscriber.email || data.subscriber.phone || data.subscriber.whatsapp ? (
+                {fieldAccess.contact && hasContactData ? (
                   <dl className="space-y-2 text-sm">
                     {data.subscriber.email ? (
                       <div>
@@ -255,11 +274,12 @@ export function SubscriberPeek({
                       </div>
                     ) : null}
                   </dl>
-                ) : (
+                ) : null}
+                {fieldAccess.contact && !hasContactData ? (
                   <p className="text-sm text-gray-600 dark:text-gray-300">
                     Sin datos de contacto disponibles.
                   </p>
-                )}
+                ) : null}
               </section>
             ) : null}
 

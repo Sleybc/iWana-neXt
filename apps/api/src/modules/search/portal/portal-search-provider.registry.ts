@@ -24,9 +24,10 @@ export function portalSearchProviderDefect(candidate: unknown): string | null {
     return 'grupo desconocido';
   }
   if (
-    !Array.isArray(provider.requiredRoles) ||
-    provider.requiredRoles.length === 0 ||
-    provider.requiredRoles.some((role) => !TENANT_ROLES.has(role))
+    provider.requiredRoles !== undefined &&
+    (!Array.isArray(provider.requiredRoles) ||
+      provider.requiredRoles.length === 0 ||
+      provider.requiredRoles.some((role) => !TENANT_ROLES.has(role)))
   ) {
     return 'sin roles de tenant declarados';
   }

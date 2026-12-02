@@ -1,4 +1,5 @@
 import { expect, test, type Request, type Response } from '@playwright/test';
+import { CRM_SUBSCRIBER_KEYS, crmSubscriberReadKeys } from './helpers/crm-subscriber-permissions';
 import { mockEffectivePermissions } from './helpers/effective-permissions';
 import { seedPortalSession } from './helpers/portal-session';
 
@@ -149,8 +150,7 @@ async function setAuthSession(
     effectivePermissions: options.effectivePermissions ?? [
       'crm.expedientes.read',
       'crm.expedientes.manage',
-      'crm.subscribers.read',
-      'crm.subscribers.manage',
+      ...CRM_SUBSCRIBER_KEYS.ADMIN,
       'privacy.read',
       'commercial.catalog.read',
       'users.read',
@@ -342,7 +342,7 @@ async function setupCrmMocks(
             role: options.role ?? 'ADMIN',
             effectivePermissions: [
               'crm.expedientes.read',
-              'crm.subscribers.read',
+              ...crmSubscriberReadKeys('ADMIN'),
               'privacy.read',
               'privacy.manage',
             ],

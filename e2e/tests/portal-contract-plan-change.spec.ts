@@ -1,4 +1,5 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
+import { CRM_SUBSCRIBER_KEYS } from './helpers/crm-subscriber-permissions';
 import { seedPortalSession } from './helpers/portal-session';
 
 // UI real con API y sesión interceptadas: no valida persistencia ni autorización del servidor.
@@ -122,7 +123,7 @@ async function installFixture(page: Page, status: 'DRAFT' | 'ACTIVE') {
       });
     if (path.endsWith('/effective-permissions'))
       return fulfill(route, {
-        effectivePermissions: ['crm.subscribers.read', 'crm.subscribers.manage', 'privacy.read'],
+        effectivePermissions: [...CRM_SUBSCRIBER_KEYS.ADMIN, 'privacy.read'],
         isAdmin: true,
       });
     if (path.endsWith('/crm/subscribers/qa-plan-subscriber/360'))

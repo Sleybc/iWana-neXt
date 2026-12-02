@@ -1,5 +1,5 @@
 import { SubscriberStatus } from '@iwana/shared';
-import { subscriberTagsApi, subscribersApi } from './api-client';
+import { ApiError, subscriberTagsApi, subscribersApi } from './api-client';
 
 type MockResponse = {
   ok: boolean;
@@ -53,6 +53,62 @@ describe('subscribersApi.search', () => {
     expect(JSON.parse(String(init?.body))).toEqual(criteria);
   });
 
+  it('acepta la respuesta de búsqueda por identificador: solo id y nombre visible (crm.subscribers.lookup)', async () => {
+    const fetchMock = jest.fn(
+      async (_input: RequestInfo | URL, _init?: RequestInit): Promise<MockResponse> =>
+        createJsonResponse(200, { data: [{ id: 'sub-1', displayName: 'Titular Sintético' }] }),
+    );
+    Reflect.set(globalThis, 'fetch', fetchMock);
+
+    const response = await subscribersApi.search({ documentNumber: 'doc-test-001' }, 'tenant-demo');
+
+    // La unión obliga a distinguir la fila del listado del ítem de búsqueda por identificador.
+    const names = response.data.map((row) =>
+      'displayName' in row ? row.displayName : row.firstName,
+    );
+    expect(names).toEqual(['Titular Sintético']);
+  });
+
+  it('expone identifierMatches de la búsqueda libre aparte de las filas del listado (SEC-01)', async () => {
+    const fetchMock = jest.fn(
+      async (_input: RequestInfo | URL, _init?: RequestInit): Promise<MockResponse> =>
+        createJsonResponse(200, {
+          data: [],
+          total: 0,
+          identifierMatches: [{ id: 'sub-1', displayName: 'Titular Sintético' }],
+        }),
+    );
+    Reflect.set(globalThis, 'fetch', fetchMock);
+
+    const response = await subscribersApi.search({ search: 'doc-test-001' }, 'tenant-demo');
+
+    expect(response.data).toEqual([]);
+    expect(response.identifierMatches).toEqual([{ id: 'sub-1', displayName: 'Titular Sintético' }]);
+  });
+
+  it('el 429 de la búsqueda por identificador llega con su código y retryAfterSeconds', async () => {
+    const fetchMock = jest.fn(
+      async (_input: RequestInfo | URL, _init?: RequestInit): Promise<MockResponse> =>
+        createJsonResponse(429, {
+          code: 'SUBSCRIBER_LOOKUP_RATE_LIMITED',
+          message: 'Hiciste muchas búsquedas por documento, teléfono o correo en la última hora.',
+          retryAfterSeconds: 600,
+        }),
+    );
+    Reflect.set(globalThis, 'fetch', fetchMock);
+
+    const failure: unknown = await subscribersApi
+      .search({ documentNumber: 'doc-test-001' }, 'tenant-demo')
+      .catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(ApiError);
+    expect(failure).toMatchObject({
+      status: 429,
+      code: 'SUBSCRIBER_LOOKUP_RATE_LIMITED',
+      details: expect.objectContaining({ retryAfterSeconds: 600 }),
+    });
+  });
+
   it('envía la búsqueda libre de listados por POST y conserva filtros no personales en query', async () => {
     const fetchMock = jest.fn(
       async (_input: RequestInfo | URL, _init?: RequestInit): Promise<MockResponse> =>
@@ -93,6 +149,30 @@ describe('subscribersApi.search', () => {
     expect(url.searchParams.get('sortDir')).toBe('asc');
     expect(init?.method).toBe('POST');
     expect(JSON.parse(String(init?.body))).toEqual({ search: 'persona@example.test' });
+  });
+
+  it('list propaga identifierMatches de la búsqueda libre y lo omite si no llega', async () => {
+    const responses = [
+      {
+        data: [],
+        total: 0,
+        identifierMatches: [{ id: 'sub-1', displayName: 'Titular Sintético' }],
+      },
+      { data: [], total: 0 },
+    ];
+    const fetchMock = jest.fn(
+      async (_input: RequestInfo | URL, _init?: RequestInit): Promise<MockResponse> =>
+        createJsonResponse(200, responses.shift()),
+    );
+    Reflect.set(globalThis, 'fetch', fetchMock);
+
+    const withMatches = await subscribersApi.list({ search: 'doc-test-001' }, 'tenant-demo');
+    const without = await subscribersApi.list({ search: 'ana' }, 'tenant-demo');
+
+    expect(withMatches.identifierMatches).toEqual([
+      { id: 'sub-1', displayName: 'Titular Sintético' },
+    ]);
+    expect(without).not.toHaveProperty('identifierMatches');
   });
 
   it('envía los filtros de las colas como parámetros no personales', async () => {

@@ -61,6 +61,7 @@ import type { AssuranceInboxQueue } from './assurance-labels';
 import { AssuranceAccessState } from './assurance-ui';
 import { createAssuranceVisitRequestAndRoute } from '@/components/scheduling/visit-request-origin-orchestration';
 import { ASSURANCE_CREATE_FROM_QUERY_KEY, ASSURANCE_TICKET_QUERY_KEY } from './assurance-routes';
+import { TICKET_CLIENT_SEARCH_PERMISSIONS } from './assurance-ticket-links';
 import type { SearchablePickerItem } from '@/components/shared/SearchablePicker';
 import {
   getFollowUpSubscriber,
@@ -142,8 +143,9 @@ function AssuranceClientInner() {
   const { user, isLoading: authLoading } = useAuth();
   const { hasPermission } = usePermissions();
   const canManageWfmSchedule = hasPermission(AccessPermissionKey.WFM_SCHEDULE_MANAGE);
-  // K: sin `crm.subscribers.read` el servidor solo busca por número y asunto (spec §4).
-  const canSearchByClient = hasPermission(AccessPermissionKey.CRM_SUBSCRIBERS_READ);
+  // K: sin `list`, `read` ni `read_assigned` de suscriptores el servidor solo busca por número y
+  // asunto (spec §4; ADR-120 SR-07).
+  const canSearchByClient = TICKET_CLIENT_SEARCH_PERMISSIONS.some((key) => hasPermission(key));
   const outOfRangeShownRef = useRef(false);
   const hasLoadedOnceRef = useRef(false);
 

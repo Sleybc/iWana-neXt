@@ -1,4 +1,5 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
+import { CRM_SUBSCRIBER_KEYS } from './helpers/crm-subscriber-permissions';
 
 type SubscriberStatus = 'PROSPECT' | 'ACTIVE' | 'SUSPENDED';
 type ContractStatus = 'ACTIVE' | 'SUSPENDED';
@@ -199,7 +200,7 @@ async function installSyntheticPortalSession(
     }
     if (pathname.endsWith('/access-control/me/effective-permissions')) {
       await fulfill(route, {
-        effectivePermissions: ['crm.subscribers.read', 'crm.subscribers.manage', 'privacy.read'],
+        effectivePermissions: [...CRM_SUBSCRIBER_KEYS.ADMIN, 'privacy.read'],
         isAdmin: true,
       });
       return;

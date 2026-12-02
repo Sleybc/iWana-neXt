@@ -40,6 +40,7 @@ import AxeBuilder from '@axe-core/playwright';
 import type { BillingDashboardSummary } from '../../packages/shared/src/contracts/billing/billing-dashboard.contract';
 import type { SubscribersDashboardSummary } from '../../packages/shared/src/contracts/crm/subscribers-dashboard.contract';
 import type { AssuranceDashboardSeries } from '../../packages/shared/src/contracts/assurance/assurance-dashboard-series.contract';
+import { crmSubscriberReadKeys } from './helpers/crm-subscriber-permissions';
 import { mockEffectivePermissions } from './helpers/effective-permissions';
 import { evidenceDir } from './helpers/evidence';
 import { seedPortalSession } from './helpers/portal-session';
@@ -726,7 +727,7 @@ async function setAuthSession(page: Page, role: TenantRole = 'ADMIN') {
       'commercial.catalog.read',
       'assurance.tickets.read',
       'crm.expedientes.read',
-      'crm.subscribers.read',
+      ...crmSubscriberReadKeys('ADMIN'),
       'wfm.schedule.read',
       'operations.execution_orders.read',
       'operations.tasks.read',
@@ -745,17 +746,17 @@ async function setAuthSession(page: Page, role: TenantRole = 'ADMIN') {
     SALES: [
       'commercial.catalog.read',
       'crm.expedientes.read',
-      'crm.subscribers.read',
+      ...crmSubscriberReadKeys('SALES'),
       // D4 (CTO 2026-11-17): N1 se amplía a SALES con los mismos dos permisos de facturación.
       'billing.invoices.read',
       'billing.payments.read',
     ],
     TECHNICIAN: ['wfm.schedule.read', 'operations.execution_orders.read', 'operations.tasks.read'],
-    SUPPORT: ['assurance.tickets.read', 'wfm.schedule.read', 'crm.subscribers.read'],
+    SUPPORT: ['assurance.tickets.read', 'wfm.schedule.read', ...crmSubscriberReadKeys('SUPPORT')],
     ACCOUNTANT: [
       'billing.invoices.read',
       'billing.payments.read',
-      'crm.subscribers.read',
+      ...crmSubscriberReadKeys('ACCOUNTANT'),
       'commercial.catalog.read',
     ],
   };

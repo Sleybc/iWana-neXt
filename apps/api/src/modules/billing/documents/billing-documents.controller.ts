@@ -50,7 +50,10 @@ import type { Response } from 'express';
 import { z } from 'zod';
 import { ZodValidationPipe } from '../../../common/pipes/zod-validation.pipe';
 import { Permissions } from '../../access-control/decorators/permissions.decorator';
-import { PermissionsGuard } from '../../access-control/guards/permissions.guard';
+import {
+  PermissionsGuard,
+  type RequestWithEffectivePermissions,
+} from '../../access-control/guards/permissions.guard';
 import { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../../auth/guards/roles.guard';
@@ -168,7 +171,7 @@ const DocumentListQuerySchema = z
   })
   .strict();
 
-type AuthenticatedRequest = { user?: JwtPayload };
+type AuthenticatedRequest = RequestWithEffectivePermissions & { user?: JwtPayload };
 function actorId(request: AuthenticatedRequest): string {
   const id = request.user?.sub;
   if (!id)
@@ -291,6 +294,8 @@ export class BillingDocumentsController {
         ...(input.to !== undefined ? { to: input.to } : {}),
       },
       actorId(request),
+      // SR-09: sin permisos en el request (plataforma), ninguno.
+      request.effectivePermissions ?? [],
     );
   }
 
@@ -321,6 +326,8 @@ export class BillingDocumentsController {
         ...(input.to !== undefined ? { to: input.to } : {}),
       },
       actorId(request),
+      // SR-09: sin permisos en el request (plataforma), ninguno.
+      request.effectivePermissions ?? [],
     );
   }
 
@@ -339,7 +346,9 @@ export class BillingDocumentsController {
     @Param('id', new ParseUUIDPipe()) id: string,
     @Req() request: AuthenticatedRequest,
   ) {
-    return { data: await this.documents.findOne(id, actorId(request)) };
+    return {
+      data: await this.documents.findOne(id, actorId(request), request.effectivePermissions ?? []),
+    };
   }
 
   @Post('issue')
@@ -391,7 +400,9 @@ export class BillingDocumentsController {
   ) {
     const input = new ZodValidationPipe(VoidDocumentCommandSchema).transform(body);
     await this.documents.void(id, input.reasonCode, input.note, actorId(request));
-    return { data: await this.documents.findOne(id, actorId(request)) };
+    return {
+      data: await this.documents.findOne(id, actorId(request), request.effectivePermissions ?? []),
+    };
   }
 
   @Delete(':id')
@@ -429,7 +440,11 @@ export class BillingDocumentsController {
     @Req() request: AuthenticatedRequest,
     @Res() response: Response,
   ): Promise<void> {
-    const document = await this.documents.pdfDocument(id, actorId(request));
+    const document = await this.documents.pdfDocument(
+      id,
+      actorId(request),
+      request.effectivePermissions ?? [],
+    );
     if (document.status === 'IMPORTADO' && this.importedPdf) {
       // ADR-110 D5: el PDF histórico de UISP, sin renderizar como documento de iWana.
       const imported = await this.importedPdf.read(document.id, {

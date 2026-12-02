@@ -64,10 +64,17 @@ function build(options: {
     dataSource as never,
     contracts as never,
     signature as never,
-    { getEffectivePermissionsForUser: jest.fn(async () => options.granted ?? []) } as never,
     audit as never,
   );
-  return { service, contracts, signature, audit, qr };
+  // ADR-120 H-4: el controlador pasa los permisos del request; aquí, los del caso.
+  const granted = options.granted ?? [];
+  const bound = {
+    listForSubscriber: (subscriberId: string, _actor: unknown) =>
+      service.listForSubscriber(subscriberId, granted),
+    download: (contractId: string, actor: Parameters<typeof service.download>[1]) =>
+      service.download(contractId, actor, granted),
+  };
+  return { service: bound, contracts, signature, audit, qr };
 }
 
 const SIGNED_ROW = {

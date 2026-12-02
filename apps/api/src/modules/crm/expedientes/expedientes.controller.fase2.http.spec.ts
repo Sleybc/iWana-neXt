@@ -235,10 +235,10 @@ describe('ExpedientesController Fase2', () => {
     ['SALES', 'sales-token'],
     ['SUPPORT', 'support-token'],
   ])(
-    'POST reintento de conversión — %s con CRM_SUBSCRIBERS_MANAGE recibe 403',
+    'POST reintento de conversión — %s con CRM_EXPEDIENTES_RETRY_CONVERSION recibe 403',
     async (_role, token) => {
       permsMock.getEffectivePermissionsForUser.mockResolvedValue([
-        AccessPermissionKey.CRM_SUBSCRIBERS_MANAGE,
+        AccessPermissionKey.CRM_EXPEDIENTES_RETRY_CONVERSION,
       ]);
       await request(app.getHttpServer())
         .post('/api/v1/crm/expedientes/00000000-0000-4000-8000-000000000001/retry-conversion')
@@ -248,9 +248,9 @@ describe('ExpedientesController Fase2', () => {
     },
   );
 
-  it('POST reintento de conversión — ADMIN con CRM_SUBSCRIBERS_MANAGE pasa', async () => {
+  it('POST reintento de conversión — ADMIN con CRM_EXPEDIENTES_RETRY_CONVERSION pasa', async () => {
     permsMock.getEffectivePermissionsForUser.mockResolvedValue([
-      AccessPermissionKey.CRM_SUBSCRIBERS_MANAGE,
+      AccessPermissionKey.CRM_EXPEDIENTES_RETRY_CONVERSION,
     ]);
     await request(app.getHttpServer())
       .post('/api/v1/crm/expedientes/00000000-0000-4000-8000-000000000001/retry-conversion')

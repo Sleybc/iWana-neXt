@@ -10,6 +10,7 @@
  */
 
 import { expect, test } from '@playwright/test';
+import { crmSubscriberReadKeys } from './helpers/crm-subscriber-permissions';
 import { mockEffectivePermissions } from './helpers/effective-permissions';
 import { seedPortalSession as seedPortalSessionByCookie } from './helpers/portal-session';
 
@@ -132,7 +133,7 @@ async function seedPortalSession(page: import('@playwright/test').Page) {
     effectivePermissions: [
       'assurance.tickets.read',
       'assurance.tickets.manage',
-      'crm.subscribers.read',
+      ...crmSubscriberReadKeys('SUPPORT'),
       // MOD10 §3 L: el buscador de la orden exige ver órdenes de trabajo.
       'operations.execution_orders.read',
     ],

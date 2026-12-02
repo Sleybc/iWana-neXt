@@ -22,6 +22,7 @@ import { JwtAuthGuard } from '../../../auth/guards/jwt-auth.guard';
 import { EffectivePermissionsService } from '../../../access-control/services/effective-permissions.service';
 import { AuditService } from '../../../audit/audit.service';
 import { IPrivacyMarksReadPort } from '../../../privacy/ports/privacy-marks-read.port';
+import { categoriesHoldingAny, categoryKeys } from '../../../access-control/tests/category-keys';
 import { SubscribersController } from '../subscribers.controller';
 import { SubscribersService } from '../subscribers.service';
 import { SubscriberLifecycleService } from '../subscriber-lifecycle.service';
@@ -32,7 +33,7 @@ import { monthsEndingAt } from './subscribers-dashboard.service';
 
 /**
  * Solo se sustituye JwtAuthGuard (como en N1): `Bearer <rol>-token` autentica con ese rol de
- * tenant. RolesGuard y PermissionsGuard son los reales.
+ * tenant. AudienceGuard, RolesGuard y PermissionsGuard son los reales.
  */
 const fakeJwtAuthGuard = {
   canActivate(context: ExecutionContext): boolean {
@@ -104,13 +105,14 @@ describe('SubscribersDashboardController — GET /crm/subscribers/dashboard/summ
   beforeEach(() => {
     jest.clearAllMocks();
     dashboardServiceMock.getSummary.mockResolvedValue(summaryFixture());
+    // ADR-120 ola 1: el resumen tiene clave propia.
     permsMock.getEffectivePermissionsForUser.mockResolvedValue([
-      AccessPermissionKey.CRM_SUBSCRIBERS_READ,
+      AccessPermissionKey.CRM_SUBSCRIBERS_DASHBOARD_READ,
     ]);
   });
 
   it.each(ALLOWED_ROLES.map((role) => role.toLowerCase()))(
-    '200 para %s con crm.subscribers.read y respuesta conforme al contrato',
+    '200 para %s con crm.subscribers.dashboard.read y respuesta conforme al contrato',
     async (role) => {
       const response = await request(app.getHttpServer())
         .get(PATH)
@@ -144,15 +146,39 @@ describe('SubscribersDashboardController — GET /crm/subscribers/dashboard/summ
     );
   });
 
+  // ADR-120 ola 1: sin techo de roles. Las categorías que antes quedaban fuera siguen sin acceso
+  // porque su plantilla no trae `dashboard.read`; el permiso, no la categoría, es la autoridad.
+  it('la reciben con su plantilla solo ADMIN, SALES y ACCOUNTANT, las tres categorías de antes', () => {
+    expect(categoriesHoldingAny(AccessPermissionKey.CRM_SUBSCRIBERS_DASHBOARD_READ)).toEqual(
+      [...ALLOWED_ROLES].sort(),
+    );
+  });
+
   it.each(EXCLUDED_ROLES.map((role) => role.toLowerCase()))(
-    '403 para %s aunque tenga el permiso',
+    '403 para %s con la plantilla de su categoría',
     async (role) => {
+      permsMock.getEffectivePermissionsForUser.mockResolvedValue([
+        ...categoryKeys(role.toUpperCase() as UserRole),
+      ]);
+
       const response = await request(app.getHttpServer())
         .get(PATH)
         .set('Authorization', `Bearer ${role}-token`);
 
       expect(response.status).toBe(403);
       expect(dashboardServiceMock.getSummary).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(EXCLUDED_ROLES.map((role) => role.toLowerCase()))(
+    '200 para %s si un perfil propio le da crm.subscribers.dashboard.read',
+    async (role) => {
+      const response = await request(app.getHttpServer())
+        .get(PATH)
+        .set('Authorization', `Bearer ${role}-token`);
+
+      expect(response.status).toBe(200);
+      expect(dashboardServiceMock.getSummary).toHaveBeenCalledTimes(1);
     },
   );
 

@@ -270,7 +270,7 @@ describeWithDb('ADR-120 ola 0 — autoridad por permiso (PostgreSQL real)', () =
     expect(delta).toHaveLength(1);
     expect(delta[0]?.userId).toBe(support);
     expect(delta[0]?.added).toContain(AccessPermissionKey.NETWORK_PROVISIONING_READ);
-    expect(delta[0]?.removed).toContain(AccessPermissionKey.CRM_SUBSCRIBERS_MANAGE);
+    expect(delta[0]?.removed).toContain(AccessPermissionKey.CRM_SUBSCRIBERS_STATUS_MANAGE);
     expect(delta[0]?.removed).not.toContain(AccessPermissionKey.SETTINGS_MANAGE);
     expect(JSON.stringify(audit?.new_value)).not.toMatch(/@example\.test/u);
   });
@@ -607,7 +607,7 @@ describeWithDb('ADR-120 ola 0 — autoridad por permiso (PostgreSQL real)', () =
       deactivatedProfileIds: [expect.any(String)],
     });
     const delta = audit?.new_value['permissionDelta'] as Array<{ removed: string[] }>;
-    expect(delta[0]?.removed).toContain(AccessPermissionKey.CRM_SUBSCRIBERS_MANAGE);
+    expect(delta[0]?.removed).toContain(AccessPermissionKey.CRM_SUBSCRIBERS_STATUS_MANAGE);
 
     // PUT con lista vacía es idempotente para un externo; con roles sigue siendo 403.
     await expect(

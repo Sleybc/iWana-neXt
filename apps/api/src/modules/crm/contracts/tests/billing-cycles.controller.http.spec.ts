@@ -88,7 +88,7 @@ describe('BillingCyclesController permissions over HTTP', () => {
   it.each([
     '/api/v1/crm/billing-cycles',
     '/api/v1/crm/billing-cycles/cutoff-agenda?date=2026-11-15',
-  ])('CA-CF-09: responde 403 sin CRM_SUBSCRIBERS_READ en %s', async (path) => {
+  ])('CA-CF-09: responde 403 sin CRM_BILLING_CYCLES_READ en %s', async (path) => {
     const response = await request(app.getHttpServer())
       .get(path)
       .set('Authorization', 'Bearer billing-read-denied');
@@ -110,7 +110,7 @@ describe('BillingCyclesController permissions over HTTP', () => {
     ];
     contractsServiceMock.getActiveBillingCycles.mockResolvedValue(options);
     effectivePermissionsServiceMock.getEffectivePermissionsForUser.mockResolvedValue([
-      AccessPermissionKey.CRM_SUBSCRIBERS_READ,
+      AccessPermissionKey.CRM_BILLING_CYCLES_READ,
     ]);
 
     const response = await request(app.getHttpServer())
@@ -121,7 +121,7 @@ describe('BillingCyclesController permissions over HTTP', () => {
     expect(response.body).toEqual(options);
   });
 
-  it('AUDITOR con CRM_SUBSCRIBERS_READ recibe el catálogo por HTTP', async () => {
+  it('AUDITOR con CRM_BILLING_CYCLES_READ recibe el catálogo por HTTP', async () => {
     const options = [
       {
         cycleDay: 1,
@@ -132,7 +132,7 @@ describe('BillingCyclesController permissions over HTTP', () => {
     ];
     contractsServiceMock.getActiveBillingCycles.mockResolvedValue(options);
     effectivePermissionsServiceMock.getEffectivePermissionsForUser.mockResolvedValue([
-      AccessPermissionKey.CRM_SUBSCRIBERS_READ,
+      AccessPermissionKey.CRM_BILLING_CYCLES_READ,
     ]);
 
     const response = await request(app.getHttpServer())

@@ -334,6 +334,33 @@ describe('SettingsClient', () => {
     expect(screen.queryByText('Recomendado ahora')).not.toBeInTheDocument();
   });
 
+  it.each([
+    [AccessPermissionKey.CRM_SUBSCRIBERS_TAGS_READ, true],
+    [AccessPermissionKey.CRM_SUBSCRIBERS_READ, false],
+  ])(
+    'la tarjeta «Etiquetas de suscriptor» la abre %s (ADR-120): visible=%s',
+    async (permission, visible) => {
+      const { accessControlApi } = jest.requireMock('@/lib/api-client');
+      accessControlApi.getMyEffectivePermissions.mockResolvedValue({
+        userId: 'user-1',
+        role: UserRole.ADMIN,
+        effectivePermissions: [AccessPermissionKey.SETTINGS_READ, permission],
+        recoveryPermissions: [],
+        profileSources: [],
+      });
+
+      render(<SettingsClient />);
+
+      expect(await screen.findByText('Secciones de configuración')).toBeInTheDocument();
+      const link = screen.queryByRole('link', { name: 'Abrir etiquetas' });
+      if (visible) {
+        expect(link).toHaveAttribute('href', '/dashboard/settings/subscriber-tags');
+      } else {
+        expect(link).not.toBeInTheDocument();
+      }
+    },
+  );
+
   it('should degrade unavailable links when requiredPermissions are missing', async () => {
     const { accessControlApi } = jest.requireMock('@/lib/api-client');
     accessControlApi.getMyEffectivePermissions.mockResolvedValue({

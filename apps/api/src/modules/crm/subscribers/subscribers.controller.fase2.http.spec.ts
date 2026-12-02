@@ -28,6 +28,47 @@ import { SubscriberLifecycleService } from './subscriber-lifecycle.service';
 import { AuditService } from '../../audit/audit.service';
 import { Subscriber } from './entities/subscriber.entity';
 import { IPrivacyMarksReadPort } from '../../privacy/ports/privacy-marks-read.port';
+import { PersonalIdentifierLookupLimiter } from '../../../common/personal-identifier-lookup-limiter';
+import {
+  ADMIN_FULL_ACCESS_PERMISSIONS,
+  MOD00_ACCESS_V2_SYSTEM_ROLE_TEMPLATES,
+} from '../../access-control/access-control.constants';
+
+/**
+ * Equivalentes de `crm.subscribers.read` y `crm.subscribers.manage` anteriores a la migración 228
+ * (ADR-120 ola 1): las pruebas conservan su sentido con las claves divididas.
+ */
+const OLD_READ_EQUIVALENT = [
+  AccessPermissionKey.CRM_SUBSCRIBERS_LIST,
+  AccessPermissionKey.CRM_SUBSCRIBERS_LOOKUP,
+  AccessPermissionKey.CRM_SUBSCRIBERS_READ,
+  AccessPermissionKey.CRM_SUBSCRIBERS_LIFECYCLE_READ,
+  // B2: los grupos de campos de ADMIN (la categoría de `admin-token`) tras la 228.
+  AccessPermissionKey.CRM_SUBSCRIBERS_CONTACT_READ,
+  AccessPermissionKey.CRM_SUBSCRIBERS_ADDRESS_READ,
+  AccessPermissionKey.CRM_SUBSCRIBERS_PERSONAL_READ,
+  AccessPermissionKey.CRM_SUBSCRIBERS_CONTACT_LIST,
+  AccessPermissionKey.CRM_SUBSCRIBERS_CONTACT_EMAIL_LIST,
+  AccessPermissionKey.CRM_SUBSCRIBERS_ADDRESS_LIST,
+  AccessPermissionKey.CRM_SUBSCRIBERS_DOCUMENT_LIST,
+];
+
+/** Claves de la plantilla estándar de cada categoría (ADR-120 D7.2), como en la foto congelada. */
+function templateKeysOf(role: UserRole): AccessPermissionKey[] {
+  if (role === UserRole.ADMIN) return [...ADMIN_FULL_ACCESS_PERMISSIONS];
+  return [
+    ...(MOD00_ACCESS_V2_SYSTEM_ROLE_TEMPLATES.find((t) => t.baseRoleConstraint === role)
+      ?.permissionKeys ?? []),
+  ];
+}
+const OLD_MANAGE_EQUIVALENT = [
+  AccessPermissionKey.CRM_SUBSCRIBERS_CREATE,
+  AccessPermissionKey.CRM_SUBSCRIBERS_DELETE,
+  AccessPermissionKey.CRM_SUBSCRIBERS_STATUS_MANAGE,
+  AccessPermissionKey.CRM_SUBSCRIBERS_ANNOTATE,
+  AccessPermissionKey.CRM_SUBSCRIBERS_TAX_MANAGE,
+  AccessPermissionKey.CRM_SUBSCRIBERS_LIFECYCLE_NOTE_READ,
+];
 
 jest.mock('../../auth/guards/jwt-auth.guard', () => ({
   JwtAuthGuard: class JwtAuthGuard {
@@ -238,6 +279,11 @@ describe('SubscribersController Fase 2 — doble guard', () => {
           provide: getDataSourceToken(),
           useValue: { createQueryRunner: jest.fn(() => queryRunnerMock) },
         },
+        // Contador por hora de la búsqueda por identificador (ADR-120 SR-12).
+        {
+          provide: PersonalIdentifierLookupLimiter,
+          useValue: { consume: jest.fn().mockResolvedValue({ allowed: true }) },
+        },
         Reflector,
         PermissionsGuard,
         JwtAuthGuard,
@@ -265,59 +311,77 @@ describe('SubscribersController Fase 2 — doble guard', () => {
     });
   });
 
-  it('GET /crm/subscribers — 403 para TECHNICIAN aunque tenga permiso crm.subscribers.read', async () => {
-    effectivePermissionsMock.getEffectivePermissionsForUser.mockResolvedValue([
-      AccessPermissionKey.CRM_SUBSCRIBERS_READ,
-    ]);
-    await request(app.getHttpServer())
-      .get('/api/v1/crm/subscribers')
-      .set('Authorization', 'Bearer tech-token')
-      .expect(403);
-  });
+  // CA-S404-10 invertido (ADR-120 ola 1): ya no hay techo de roles. TECHNICIAN y AUDITOR siguen
+  // sin listado porque su plantilla no trae `crm.subscribers.list`; quien lo tenga por un perfil
+  // propio lo ve, y quien no, 403 aunque su categoría fuera antes de las admitidas.
+  const DENIED_CATEGORIES = [
+    { role: UserRole.TECHNICIAN, token: 'tech-token' },
+    { role: UserRole.AUDITOR, token: 'auditor-token' },
+  ];
 
-  it('GET /crm/subscribers — 403 para TECHNICIAN sin permiso aunque rol pase', async () => {
-    effectivePermissionsMock.getEffectivePermissionsForUser.mockResolvedValue([]);
-    await request(app.getHttpServer())
-      .get('/api/v1/crm/subscribers')
-      .set('Authorization', 'Bearer tech-token')
-      .expect(403);
-  });
+  it.each(DENIED_CATEGORIES)(
+    'GET /crm/subscribers — 403 para $role con la plantilla de su categoría (sin crm.subscribers.list)',
+    async ({ role, token }) => {
+      effectivePermissionsMock.getEffectivePermissionsForUser.mockResolvedValue(
+        templateKeysOf(role),
+      );
+      await request(app.getHttpServer())
+        .get('/api/v1/crm/subscribers')
+        .set('Authorization', `Bearer ${token}`)
+        .expect(403);
+    },
+  );
 
-  it('GET /crm/subscribers — 403 para AUDITOR sin permiso', async () => {
-    effectivePermissionsMock.getEffectivePermissionsForUser.mockResolvedValue([]);
-    await request(app.getHttpServer())
-      .get('/api/v1/crm/subscribers')
-      .set('Authorization', 'Bearer auditor-token')
-      .expect(403);
-  });
+  it.each(DENIED_CATEGORIES)(
+    'GET /crm/subscribers — $role sin permisos recibe 403',
+    async ({ token }) => {
+      effectivePermissionsMock.getEffectivePermissionsForUser.mockResolvedValue([]);
+      await request(app.getHttpServer())
+        .get('/api/v1/crm/subscribers')
+        .set('Authorization', `Bearer ${token}`)
+        .expect(403);
+    },
+  );
 
-  it('GET /crm/subscribers — 403 para AUDITOR aunque tenga permiso', async () => {
-    effectivePermissionsMock.getEffectivePermissionsForUser.mockResolvedValue([
-      AccessPermissionKey.CRM_SUBSCRIBERS_READ,
-    ]);
-    await request(app.getHttpServer())
-      .get('/api/v1/crm/subscribers')
-      .set('Authorization', 'Bearer auditor-token')
-      .expect(403);
-  });
+  it.each(DENIED_CATEGORIES)(
+    'GET /crm/subscribers — $role con crm.subscribers.list de un perfil propio recibe 200: el permiso decide, no la categoría',
+    async ({ token }) => {
+      effectivePermissionsMock.getEffectivePermissionsForUser.mockResolvedValue([
+        AccessPermissionKey.CRM_SUBSCRIBERS_LIST,
+      ]);
+      await request(app.getHttpServer())
+        .get('/api/v1/crm/subscribers')
+        .set('Authorization', `Bearer ${token}`)
+        .expect(200);
+    },
+  );
 
-  it.each([
-    { role: 'TECHNICIAN', token: 'tech-token' },
-    { role: 'AUDITOR', token: 'auditor-token' },
-  ])('POST /crm/subscribers/search — 403 para $role aunque tenga permiso', async ({ token }) => {
-    effectivePermissionsMock.getEffectivePermissionsForUser.mockResolvedValue([
-      AccessPermissionKey.CRM_SUBSCRIBERS_READ,
-    ]);
-    await request(app.getHttpServer())
-      .post('/api/v1/crm/subscribers/search')
-      .set('Authorization', `Bearer ${token}`)
-      .send({ documentNumber: '12345678' })
-      .expect(403);
-  });
+  it.each(DENIED_CATEGORIES)(
+    'POST /crm/subscribers/search — $role: 403 con su plantilla y 200 con crm.subscribers.list',
+    async ({ role, token }) => {
+      effectivePermissionsMock.getEffectivePermissionsForUser.mockResolvedValue(
+        templateKeysOf(role),
+      );
+      await request(app.getHttpServer())
+        .post('/api/v1/crm/subscribers/search')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ search: 'Ana Prueba' })
+        .expect(403);
+
+      effectivePermissionsMock.getEffectivePermissionsForUser.mockResolvedValue([
+        AccessPermissionKey.CRM_SUBSCRIBERS_LIST,
+      ]);
+      await request(app.getHttpServer())
+        .post('/api/v1/crm/subscribers/search')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ search: 'Ana Prueba' })
+        .expect(200);
+    },
+  );
 
   it('GET /crm/subscribers/search — responde 404 tras retirar el GET legacy', async () => {
     effectivePermissionsMock.getEffectivePermissionsForUser.mockResolvedValue([
-      AccessPermissionKey.CRM_SUBSCRIBERS_READ,
+      ...OLD_READ_EQUIVALENT,
     ]);
 
     await request(app.getHttpServer())
@@ -329,7 +393,7 @@ describe('SubscribersController Fase 2 — doble guard', () => {
 
   it('POST /crm/subscribers/search — busca libremente en body y responde proyección paginada', async () => {
     effectivePermissionsMock.getEffectivePermissionsForUser.mockResolvedValue([
-      AccessPermissionKey.CRM_SUBSCRIBERS_READ,
+      ...OLD_READ_EQUIVALENT,
     ]);
     subscribersServiceMock.findAll.mockResolvedValue({
       data: [listSubscriber],
@@ -370,11 +434,17 @@ describe('SubscribersController Fase 2 — doble guard', () => {
     expect(auditPayload).not.toContain('Ana Prueba');
   });
 
-  it('POST /crm/subscribers/search — por documento sin el permiso responde enmascarado', async () => {
+  // ADR-120 RF-ACC-33: por identificador responde solo id y nombre, tenga o no `document.read`.
+  it('POST /crm/subscribers/search — por documento responde solo id y nombre, sin el documento', async () => {
     effectivePermissionsMock.getEffectivePermissionsForUser.mockResolvedValue([
-      AccessPermissionKey.CRM_SUBSCRIBERS_READ,
+      ...OLD_READ_EQUIVALENT,
     ]);
     subscribersServiceMock.search.mockResolvedValue([listSubscriber]);
+    jest.spyOn(TenantContext, 'getOrThrow').mockReturnValue({
+      tenantId: 'tenant-001',
+      schemaName: 'tenant_t001',
+      tenantSlug: 'tenant-001',
+    });
 
     const response = await request(app.getHttpServer())
       .post('/api/v1/crm/subscribers/search')
@@ -382,19 +452,21 @@ describe('SubscribersController Fase 2 — doble guard', () => {
       .send({ documentNumber: '12345678' })
       .expect(200);
 
-    expect(response.body.data[0]).toMatchObject({
-      documentNumber: '••••5678',
-      documentNumberRestricted: true,
-    });
-    expect(JSON.stringify(response.body)).not.toContain('12345678');
+    expect(response.body).toEqual({ data: [{ id: 'sub-001', displayName: 'Ana Prueba' }] });
+    expect(JSON.stringify(response.body)).not.toContain('5678');
   });
 
   it('POST /crm/subscribers/search — criterios exactos llegan solo en el body', async () => {
     effectivePermissionsMock.getEffectivePermissionsForUser.mockResolvedValue([
-      AccessPermissionKey.CRM_SUBSCRIBERS_READ,
+      ...OLD_READ_EQUIVALENT,
       AccessPermissionKey.CRM_SUBSCRIBERS_DOCUMENT_READ,
     ]);
     subscribersServiceMock.search.mockResolvedValue([listSubscriber]);
+    jest.spyOn(TenantContext, 'getOrThrow').mockReturnValue({
+      tenantId: 'tenant-001',
+      schemaName: 'tenant_t001',
+      tenantSlug: 'tenant-001',
+    });
 
     const response = await request(app.getHttpServer())
       .post('/api/v1/crm/subscribers/search')
@@ -407,14 +479,19 @@ describe('SubscribersController Fase 2 — doble guard', () => {
       excludeBlocked: true,
       canSeeBlocked: false,
     });
-    expect(response.body.data[0]).toHaveProperty('documentNumber', '12345678');
-    expect(JSON.stringify(auditMock.log.mock.calls.at(-1)?.[0])).not.toContain('12345678');
+    expect(response.body.data[0]).not.toHaveProperty('documentNumber');
+    // SEC-03: la auditoría de la búsqueda va en su propia transacción, sin el término.
+    expect(auditMock.logWithin).toHaveBeenCalledWith(
+      expect.objectContaining({ entityType: 'SubscriberLookup' }),
+      expect.any(Object),
+    );
+    expect(JSON.stringify(auditMock.logWithin.mock.calls)).not.toContain('12345678');
   });
 
   it('GET /crm/subscribers/:id — devuelve una proyección redactada sin permiso especial', async () => {
     const id = '00000000-0000-4000-a000-000000000001';
     effectivePermissionsMock.getEffectivePermissionsForUser.mockResolvedValue([
-      AccessPermissionKey.CRM_SUBSCRIBERS_READ,
+      ...OLD_READ_EQUIVALENT,
     ]);
     subscribersServiceMock.findById.mockResolvedValue({ ...listSubscriber, id });
     privacyMarksReadPortMock.activeMarks.mockResolvedValue({
@@ -439,7 +516,7 @@ describe('SubscribersController Fase 2 — doble guard', () => {
   it('GET /crm/subscribers/:id — permite y audita el permiso crm.blocked_data.read', async () => {
     const id = '00000000-0000-4000-a000-000000000002';
     effectivePermissionsMock.getEffectivePermissionsForUser.mockResolvedValue([
-      AccessPermissionKey.CRM_SUBSCRIBERS_READ,
+      ...OLD_READ_EQUIVALENT,
       AccessPermissionKey.CRM_BLOCKED_DATA_READ,
       AccessPermissionKey.CRM_SUBSCRIBERS_DOCUMENT_READ,
     ]);
@@ -498,7 +575,7 @@ describe('SubscribersController Fase 2 — doble guard', () => {
     } as Subscriber;
     const grant = (withDocument: boolean) =>
       effectivePermissionsMock.getEffectivePermissionsForUser.mockResolvedValue([
-        AccessPermissionKey.CRM_SUBSCRIBERS_READ,
+        ...OLD_READ_EQUIVALENT,
         ...(withDocument ? [AccessPermissionKey.CRM_SUBSCRIBERS_DOCUMENT_READ] : []),
       ]);
 
@@ -586,7 +663,7 @@ describe('SubscribersController Fase 2 — doble guard', () => {
   it('PATCH /crm/subscribers/:id — responde 409 y no ejecuta la edición si está bloqueado', async () => {
     const id = '00000000-0000-4000-a000-000000000003';
     effectivePermissionsMock.getEffectivePermissionsForUser.mockResolvedValue([
-      AccessPermissionKey.CRM_SUBSCRIBERS_MANAGE,
+      ...OLD_MANAGE_EQUIVALENT,
     ]);
     subscribersServiceMock.findById.mockResolvedValue({ ...listSubscriber, id });
     privacyMarksReadPortMock.activeMarks.mockResolvedValue({
@@ -606,7 +683,7 @@ describe('SubscribersController Fase 2 — doble guard', () => {
   it('PATCH /crm/subscribers/:id/section/:section — devuelve 409 sin datos para un titular bloqueado', async () => {
     const id = '00000000-0000-4000-a000-000000000004';
     effectivePermissionsMock.getEffectivePermissionsForUser.mockResolvedValue([
-      AccessPermissionKey.CRM_SUBSCRIBERS_MANAGE,
+      ...OLD_MANAGE_EQUIVALENT,
     ]);
     subscribersServiceMock.findById.mockResolvedValue({ id, partyId: 'party-001' });
     privacyMarksReadPortMock.activeMarks.mockResolvedValue({
@@ -626,6 +703,7 @@ describe('SubscribersController Fase 2 — doble guard', () => {
     expect(subscribersServiceMock.updateSection).not.toHaveBeenCalled();
   });
 
+  // ADR-120 B2: cada categoría con las claves de su plantilla; los campos coinciden con el mapa.
   it.each([
     {
       role: 'ADMIN',
@@ -669,10 +747,10 @@ describe('SubscribersController Fase 2 — doble guard', () => {
     },
   ])(
     'POST /crm/subscribers/search — $role recibe solo los campos permitidos',
-    async ({ token, allowed }) => {
-      effectivePermissionsMock.getEffectivePermissionsForUser.mockResolvedValue([
-        AccessPermissionKey.CRM_SUBSCRIBERS_READ,
-      ]);
+    async ({ role, token, allowed }) => {
+      effectivePermissionsMock.getEffectivePermissionsForUser.mockResolvedValue(
+        templateKeysOf(role as UserRole),
+      );
       subscribersServiceMock.findAll.mockResolvedValue({
         data: [listSubscriber],
         total: 1,
@@ -711,7 +789,7 @@ describe('SubscribersController Fase 2 — doble guard', () => {
 
   it('POST /crm/subscribers/search — rechaza filtros de listado junto con criterios exactos', async () => {
     effectivePermissionsMock.getEffectivePermissionsForUser.mockResolvedValue([
-      AccessPermissionKey.CRM_SUBSCRIBERS_READ,
+      ...OLD_READ_EQUIVALENT,
     ]);
 
     await request(app.getHttpServer())
@@ -724,7 +802,7 @@ describe('SubscribersController Fase 2 — doble guard', () => {
 
   it('GET list ignora query personal y ningún @Query declara campos personales', async () => {
     effectivePermissionsMock.getEffectivePermissionsForUser.mockResolvedValue([
-      AccessPermissionKey.CRM_SUBSCRIBERS_READ,
+      ...OLD_READ_EQUIVALENT,
     ]);
 
     await request(app.getHttpServer())
@@ -759,7 +837,7 @@ describe('SubscribersController Fase 2 — doble guard', () => {
 
   it('espera LIST_ACCESS antes de responder el listado', async () => {
     effectivePermissionsMock.getEffectivePermissionsForUser.mockResolvedValue([
-      AccessPermissionKey.CRM_SUBSCRIBERS_READ,
+      ...OLD_READ_EQUIVALENT,
     ]);
     let releaseAudit: (() => void) | undefined;
     let responseSettled = false;
@@ -796,19 +874,14 @@ describe('SubscribersController Fase 2 — doble guard', () => {
     expect(response.status).toBe(200);
   });
 
-  it('GET /crm/subscribers — 403 para rol no permitido (SUBSCRIBER simulado como sales sin rol en lista?) — usamos sales sin permiso', async () => {
-    // Sales tiene rol permitido pero sin permiso => 403 ya cubierto; para rol no permitido usamos un rol que no está en @Roles, p. ej., CONTRACTOR no está en lista original
-    // Simulamos con tech sin permiso ya es 403 por permiso; para test de rol inválido usamos un token que no existe -> 401, pero probamos con auditor sin permiso ya es permiso falta
-    // En su lugar probamos que SUPPORT sin permiso también 403
+  it('GET /crm/subscribers — SUPPORT: 200 con crm.subscribers.list y 403 sin permisos', async () => {
     effectivePermissionsMock.getEffectivePermissionsForUser.mockResolvedValue([
-      AccessPermissionKey.CRM_SUBSCRIBERS_READ,
+      ...OLD_READ_EQUIVALENT,
     ]);
-    // SUPPORT tiene rol permitido, con permiso debería 200
     await request(app.getHttpServer())
       .get('/api/v1/crm/subscribers')
       .set('Authorization', 'Bearer support-token')
       .expect(200);
-    // Ahora sin permiso 403
     effectivePermissionsMock.getEffectivePermissionsForUser.mockResolvedValue([]);
     await request(app.getHttpServer())
       .get('/api/v1/crm/subscribers')
@@ -818,7 +891,7 @@ describe('SubscribersController Fase 2 — doble guard', () => {
 
   it('POST /crm/subscribers — 403 SUBSCRIBER_DOCUMENT_WRITE_FORBIDDEN sin el permiso del documento', async () => {
     effectivePermissionsMock.getEffectivePermissionsForUser.mockResolvedValue([
-      AccessPermissionKey.CRM_SUBSCRIBERS_MANAGE,
+      ...OLD_MANAGE_EQUIVALENT,
     ]);
     const response = await request(app.getHttpServer())
       .post('/api/v1/crm/subscribers')
@@ -849,7 +922,7 @@ describe('SubscribersController Fase 2 — doble guard', () => {
     'PATCH /crm/subscribers/:id/section/:section — pasa canWriteDocument=$canWriteDocument al servicio',
     async ({ permissions, canWriteDocument }) => {
       effectivePermissionsMock.getEffectivePermissionsForUser.mockResolvedValue([
-        AccessPermissionKey.CRM_SUBSCRIBERS_MANAGE,
+        ...OLD_MANAGE_EQUIVALENT,
         ...permissions,
       ]);
       subscribersServiceMock.updateSection.mockResolvedValue({ ...listSubscriber });
@@ -872,9 +945,9 @@ describe('SubscribersController Fase 2 — doble guard', () => {
     },
   );
 
-  it('POST /crm/subscribers — 201 con permiso crm.subscribers.manage y rol SALES', async () => {
+  it('POST /crm/subscribers — 201 con crm.subscribers.create y document.read (SALES)', async () => {
     effectivePermissionsMock.getEffectivePermissionsForUser.mockResolvedValue([
-      AccessPermissionKey.CRM_SUBSCRIBERS_MANAGE,
+      ...OLD_MANAGE_EQUIVALENT,
       AccessPermissionKey.CRM_SUBSCRIBERS_DOCUMENT_READ,
     ]);
     await request(app.getHttpServer())
@@ -899,7 +972,7 @@ describe('SubscribersController Fase 2 — doble guard', () => {
 
   it('POST /crm/subscribers — 400 si se envían autorizaciones sin medio', async () => {
     effectivePermissionsMock.getEffectivePermissionsForUser.mockResolvedValue([
-      AccessPermissionKey.CRM_SUBSCRIBERS_MANAGE,
+      ...OLD_MANAGE_EQUIVALENT,
     ]);
     await request(app.getHttpServer())
       .post('/api/v1/crm/subscribers')
@@ -950,27 +1023,41 @@ describe('SubscribersController Fase 2 — doble guard', () => {
       .expect(403);
   });
 
-  it('POST /crm/subscribers — 403 para TECHNICIAN aunque tenga permiso (rol no permitido en escritura)', async () => {
+  const NEW_SUBSCRIBER = {
+    personType: 'NATURAL',
+    customerSegment: 'RESIDENTIAL',
+    documentType: 'CC',
+    documentNumber: '123456789',
+    firstName: 'Test',
+    lastName: 'User',
+    stratum: 3,
+    vatResponsibility: VatResponsibility.RESPONSABLE,
+    rutResponsibilities: ['O-13'],
+    email: 'test@example.com',
+    phone: '3001234567',
+    address: 'Calle 123',
+  };
+
+  // Escritura sin techo de roles: la plantilla del técnico no trae `create`; con la clave de un
+  // perfil propio el alta pasa, porque el permiso es la única autoridad.
+  it('POST /crm/subscribers — TECHNICIAN: 403 con su plantilla y 201 con crm.subscribers.create', async () => {
+    effectivePermissionsMock.getEffectivePermissionsForUser.mockResolvedValue(
+      templateKeysOf(UserRole.TECHNICIAN),
+    );
+    await request(app.getHttpServer())
+      .post('/api/v1/crm/subscribers')
+      .set('Authorization', 'Bearer tech-token')
+      .send(NEW_SUBSCRIBER)
+      .expect(403);
+
     effectivePermissionsMock.getEffectivePermissionsForUser.mockResolvedValue([
-      AccessPermissionKey.CRM_SUBSCRIBERS_MANAGE,
+      AccessPermissionKey.CRM_SUBSCRIBERS_CREATE,
+      AccessPermissionKey.CRM_SUBSCRIBERS_DOCUMENT_READ,
     ]);
     await request(app.getHttpServer())
       .post('/api/v1/crm/subscribers')
       .set('Authorization', 'Bearer tech-token')
-      .send({
-        personType: 'NATURAL',
-        customerSegment: 'RESIDENTIAL',
-        documentType: 'CC',
-        documentNumber: '123456789',
-        firstName: 'Test',
-        lastName: 'User',
-        stratum: 3,
-        vatResponsibility: VatResponsibility.RESPONSABLE,
-        rutResponsibilities: ['O-13'],
-        email: 'test@example.com',
-        phone: '3001234567',
-        address: 'Calle 123',
-      })
-      .expect(403);
+      .send(NEW_SUBSCRIBER)
+      .expect(201);
   });
 });

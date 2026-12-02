@@ -298,10 +298,11 @@ export default function ExpedienteDetailPage() {
   }, [departmentValue, municipalityValue]);
 
   const currentUserDisplayName = getCurrentUserDisplayName(user);
+  // atajo: espejo del techo @Roles(ADMIN) de POST crm/expedientes/:id/retry-conversion, se retira en la ola 5
   const canRetryConversion =
     permissionsStatus === 'ready' &&
     (user?.role === UserRole.ADMIN || user?.role === PlatformRole.SYSTEM_ADMIN) &&
-    hasPermission(AccessPermissionKey.CRM_SUBSCRIBERS_MANAGE);
+    hasPermission(AccessPermissionKey.CRM_EXPEDIENTES_RETRY_CONVERSION);
   const lastEditedByLabel =
     operationalMetadata?.lastEditedBy.name?.trim() ||
     currentUserDisplayName ||

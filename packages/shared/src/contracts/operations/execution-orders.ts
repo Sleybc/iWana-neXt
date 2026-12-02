@@ -229,7 +229,8 @@ export interface ExecutionOrderCompletionView {
 }
 
 /**
- * Cliente de la OT (v1.8). Solo con `crm.subscribers.read` y titular no bloqueado
+ * Cliente de la OT (v1.8). Solo con alguna de `CRM_SUBSCRIBER_EMBED_READ_PERMISSIONS`
+ * (`crm.subscribers.list`, `.read` o `.read_assigned`) y titular no bloqueado
  * ni suprimido; si no, el campo del detalle es `null`. El nombre lo resuelve CRM;
  * dirección del servicio y municipio son los de la propia OT.
  */

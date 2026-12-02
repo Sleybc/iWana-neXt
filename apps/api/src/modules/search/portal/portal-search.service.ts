@@ -158,7 +158,7 @@ export class PortalSearchService {
       .providers()
       .filter(
         (provider) =>
-          provider.requiredRoles.includes(role) &&
+          (provider.requiredRoles?.includes(role) ?? true) &&
           permissions.has(provider.requiredPermission) &&
           (!requested || requested.has(provider.group)) &&
           accepts(provider, query),

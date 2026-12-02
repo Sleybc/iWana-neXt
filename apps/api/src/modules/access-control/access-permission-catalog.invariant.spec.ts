@@ -17,6 +17,7 @@ import {
   ROLE_ASSIGNABLE_PERMISSION_MATRIX,
   ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2,
 } from './access-control.constants';
+import { CRM_SUBSCRIBERS_228_CATALOG } from '../../../../../packages/database/src/migrations/tenant/228_access_subscriber_keys_split';
 
 const MODULES_ROOT = join(__dirname, '..');
 
@@ -336,9 +337,10 @@ describe('invariante catálogo MOD00_ACCESS_V2', () => {
     expect(roles).not.toContain(UserRole.INVESTOR);
   });
 
-  it('ADMIN V2 contiene 52 claves ASSIGNABLE y descripciones promovidas sin "en fase futura"', () => {
+  it('ADMIN V2 contiene 80 claves y descripciones promovidas sin "en fase futura"', () => {
     // 52: +billing.courtesies.manage (spec MOD14 2026-11-12 D5).
-    expect(ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2[UserRole.ADMIN]).toHaveLength(52);
+    // 80: ADR-120 ola 1 suma 29 claves de CRM Suscriptores y retira crm.subscribers.manage.
+    expect(ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2[UserRole.ADMIN]).toHaveLength(80);
     const promoted = [
       AccessPermissionKey.COMMERCIAL_CATALOG_READ,
       AccessPermissionKey.COMMERCIAL_CATALOG_MANAGE,
@@ -359,12 +361,40 @@ describe('invariante catálogo MOD00_ACCESS_V2', () => {
   });
 
   it('ampliaciones deliberadas de matriz V2 contienen los 3 casos †', () => {
+    // ADR-120 ola 1 (P-2): la plantilla del técnico pasa al alcance «asignados»; la matriz
+    // asignable conserva además «todos», que el administrador puede habilitar en el rol.
+    const scopedKeys = [
+      AccessPermissionKey.CRM_SUBSCRIBERS_READ_ASSIGNED,
+      AccessPermissionKey.CRM_SUBSCRIBERS_NOTES_READ_ASSIGNED,
+      AccessPermissionKey.CRM_SUBSCRIBERS_CONTACT_READ_ASSIGNED,
+      AccessPermissionKey.CRM_SUBSCRIBERS_ADDRESS_READ_ASSIGNED,
+    ];
+    const allScopeKeys = [
+      AccessPermissionKey.CRM_SUBSCRIBERS_READ,
+      AccessPermissionKey.CRM_SUBSCRIBERS_NOTES_READ,
+      AccessPermissionKey.CRM_SUBSCRIBERS_CONTACT_READ,
+      AccessPermissionKey.CRM_SUBSCRIBERS_ADDRESS_READ,
+    ];
     expect(ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2[UserRole.TECHNICIAN]).toEqual(
       expect.arrayContaining([
-        AccessPermissionKey.CRM_SUBSCRIBERS_READ,
+        ...scopedKeys,
+        ...allScopeKeys,
         AccessPermissionKey.INVENTORY_STOCK_READ,
       ]),
     );
+    const technicianTemplate = MOD00_ACCESS_V2_SYSTEM_ROLE_TEMPLATES.find(
+      (template) => template.baseRoleConstraint === UserRole.TECHNICIAN,
+    );
+    expect(technicianTemplate?.permissionKeys).toEqual(expect.arrayContaining(scopedKeys));
+    for (const key of allScopeKeys) {
+      expect(technicianTemplate?.permissionKeys).not.toContain(key);
+    }
+    // Fuera de esas cuatro, plantilla y matriz asignable del técnico coinciden.
+    expect(
+      ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2[UserRole.TECHNICIAN].filter(
+        (key) => !allScopeKeys.includes(key),
+      ),
+    ).toEqual(technicianTemplate?.permissionKeys);
     expect(ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2[UserRole.TECHNICIAN]).toEqual(
       expect.arrayContaining([AccessPermissionKey.ASSURANCE_TICKETS_READ]),
     );
@@ -433,6 +463,23 @@ describe('permisos del catálogo de red MOD13', () => {
   });
 });
 
+/**
+ * Controladores de CRM Suscriptores sin techo de roles (ADR-120 ola 1, B3): los decide el permiso.
+ * Lista cerrada; el techo de contratos, expedientes, ciclos, OT, visitas y tickets sigue hasta
+ * sus olas.
+ */
+const CONTROLLERS_WITHOUT_ROLES_CEILING = [
+  'crm/subscribers/subscribers.controller.ts',
+  'crm/subscribers/dashboard/subscribers-dashboard.controller.ts',
+  'crm/subscribers/notes/subscriber-notes.controller.ts',
+  'crm/subscribers/tags/subscriber-tags.controller.ts',
+  'crm/subscribers/subscriber-tax.controller.ts',
+  'crm/contracts/documents/subscriber-documents.controller.ts',
+  'crm/contracts/documents/signed-contract-documents.controller.ts',
+];
+const withoutRolesCeiling = (file: string): boolean =>
+  CONTROLLERS_WITHOUT_ROLES_CEILING.some((suffix) => file.endsWith(suffix));
+
 describe('invariante Fase 2 — doble guard y excepciones D7', () => {
   const controllerFiles = listControllerFiles(MODULES_ROOT);
   const handlers = controllerFiles.flatMap((file) =>
@@ -452,9 +499,22 @@ describe('invariante Fase 2 — doble guard y excepciones D7', () => {
     AccessPermissionKey.BILLING_COURTESIES_MANAGE,
   ];
 
-  it('todo handler con @Permissions declara también @Roles', () => {
-    const violators = handlers.filter((h) => h.permissions.length > 0 && h.roles.length === 0);
+  it('todo handler con @Permissions declara también @Roles, salvo los controladores sin techo (ola 1)', () => {
+    const violators = handlers.filter(
+      (h) => h.permissions.length > 0 && h.roles.length === 0 && !withoutRolesCeiling(h.file),
+    );
     expect(violators).toEqual([]);
+  });
+
+  it('los controladores de CRM Suscriptores sin techo existen, no declaran @Roles y sí un permiso por handler', () => {
+    for (const suffix of CONTROLLERS_WITHOUT_ROLES_CEILING) {
+      const file = controllerFiles.find((candidate) => candidate.endsWith(suffix));
+      expect(file).toBeDefined();
+      const source = readFileSync(file!, 'utf8');
+      expect(source).not.toMatch(/@Roles\(/u);
+      expect(source).not.toMatch(/\bANY_TENANT_ROLE\b|\bDOCUMENT_TAB_ROLES\b/u);
+      expect(source).toMatch(/@(?:Permissions|ReadScopePermissions)\(/u);
+    }
   });
 
   it('toda clave usada en @Permissions() existe en MOD00_ACCESS_V2_CATALOG', () => {
@@ -472,11 +532,13 @@ describe('invariante Fase 2 — doble guard y excepciones D7', () => {
     const orphans = handlers.flatMap((handler) => {
       // Handlers con spread constants no se validan por falta de resolución estática; se cubren por invariante de matriz directa
       if ((handler.roles as any)._isSpread) return [];
+      // Sin techo de roles (ola 1): basta que alguna categoría pueda recibir la clave.
+      const candidateRoles = handler.roles.length === 0 ? Object.values(UserRole) : handler.roles;
       return handler.permissions
         .filter((p) => v2Assignable.has(p))
         .filter(
           (p) =>
-            !handler.roles.some((role) =>
+            !candidateRoles.some((role) =>
               (ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2[role] ?? []).includes(p),
             ),
         )
@@ -500,7 +562,7 @@ describe('invariante Fase 2 — doble guard y excepciones D7', () => {
     );
   });
 
-  it('K3a: subscriber-tax.controller conserva roles y exige la matriz exacta de permisos', () => {
+  it('K3a: subscriber-tax.controller no declara roles y exige la matriz exacta de permisos', () => {
     const taxFiles = controllerFiles.filter((f) => f.includes('subscriber-tax.controller.ts'));
     expect(taxFiles).toHaveLength(1);
     const source = readFileSync(taxFiles[0]!, 'utf8');
@@ -514,31 +576,33 @@ describe('invariante Fase 2 — doble guard y excepciones D7', () => {
         (match) => match[1],
       ),
     }));
-    const roles = ['ADMIN', 'ACCOUNTANT', 'SYSTEM_ADMIN'];
+    // Sin techo de roles (ola 1): SYSTEM_ADMIN entra por `@TenantAudience` de la clase.
+    const roles: string[] = [];
     expect(routes).toEqual([
-      { route: 'Get ', method: 'getProfile', permissions: ['CRM_SUBSCRIBERS_READ'], roles },
+      // ADR-120 ola 1: claves propias del perfil tributario.
+      { route: 'Get ', method: 'getProfile', permissions: ['CRM_SUBSCRIBERS_TAX_READ'], roles },
       {
         route: "Put 'assignments'",
         method: 'saveAssignments',
-        permissions: ['CRM_SUBSCRIBERS_MANAGE'],
+        permissions: ['CRM_SUBSCRIBERS_TAX_MANAGE'],
         roles,
       },
       {
         route: "Patch 'assignments/:assignmentId'",
         method: 'updateAssignment',
-        permissions: ['CRM_SUBSCRIBERS_MANAGE'],
+        permissions: ['CRM_SUBSCRIBERS_TAX_MANAGE'],
         roles,
       },
       {
         route: "Post 'suggest-vat'",
         method: 'suggestVat',
-        permissions: ['CRM_SUBSCRIBERS_MANAGE'],
+        permissions: ['CRM_SUBSCRIBERS_TAX_MANAGE'],
         roles,
       },
       {
         route: "Post 'confirm'",
         method: 'confirmProfile',
-        permissions: ['CRM_SUBSCRIBERS_MANAGE'],
+        permissions: ['CRM_SUBSCRIBERS_TAX_MANAGE'],
         roles,
       },
     ]);
@@ -561,9 +625,9 @@ describe('invariante Fase 2 — doble guard y excepciones D7', () => {
   });
 
   it('GETs cableados incluyen AUDITOR/TECHNICIAN según ampliaciones deliberadas', () => {
-    // Verificación puntual: subscribers, inventory, assurance, commercial y expedientes GET deben tener AUDITOR
+    // Verificación puntual: inventory, assurance, commercial y expedientes GET deben tener AUDITOR.
+    // Suscriptores salió del techo (ola 1): su AUDITOR y su TECHNICIAN los dan las plantillas.
     const checks: Array<{ filePart: string; mustInclude: string }> = [
-      { filePart: 'subscribers.controller.ts', mustInclude: 'AUDITOR' },
       { filePart: 'inventory.controller.ts', mustInclude: 'AUDITOR' },
       { filePart: 'assurance.controller.ts', mustInclude: 'AUDITOR' },
       { filePart: 'expedientes.controller.ts', mustInclude: 'AUDITOR' },
@@ -575,12 +639,24 @@ describe('invariante Fase 2 — doble guard y excepciones D7', () => {
       const src = readFileSync(f!, 'utf8');
       expect(src).toMatch(new RegExp(check.mustInclude));
     }
-    // TECHNICIAN en subscribers e inventory
-    for (const part of ['subscribers.controller.ts', 'inventory.controller.ts']) {
-      const f = controllerFiles.find((cf) => cf.includes(part));
-      const src = readFileSync(f!, 'utf8');
-      expect(src).toMatch(/TECHNICIAN/);
-    }
+    // TECHNICIAN en inventario
+    const inventory = controllerFiles.find((cf) => cf.includes('inventory.controller.ts'));
+    expect(readFileSync(inventory!, 'utf8')).toMatch(/TECHNICIAN/);
+  });
+
+  it('suscriptores: AUDITOR lee la ficha con `read` y TECHNICIAN con `read_assigned`, por plantilla', () => {
+    const templateOf = (role: UserRole): readonly AccessPermissionKey[] =>
+      MOD00_ACCESS_V2_SYSTEM_ROLE_TEMPLATES.find((t) => t.baseRoleConstraint === role)
+        ?.permissionKeys ?? [];
+    expect(templateOf(UserRole.AUDITOR)).toContain(AccessPermissionKey.CRM_SUBSCRIBERS_READ);
+    expect(templateOf(UserRole.TECHNICIAN)).toContain(
+      AccessPermissionKey.CRM_SUBSCRIBERS_READ_ASSIGNED,
+    );
+    expect(templateOf(UserRole.TECHNICIAN)).not.toContain(AccessPermissionKey.CRM_SUBSCRIBERS_READ);
+    const file = controllerFiles.find((cf) =>
+      cf.endsWith('crm/subscribers/subscribers.controller.ts'),
+    );
+    expect(readFileSync(file!, 'utf8')).not.toMatch(/\b(?:AUDITOR|TECHNICIAN)\b/u);
   });
 });
 
@@ -738,7 +814,9 @@ describe('autoridad por permiso: ADMIN_ONLY y datos personales (ADR-120, PRD-MOD
 
   it('marca con dato personal las claves verificadas del addendum, y no el aviso de contratos', () => {
     const marked = Object.keys(PERSONAL_DATA_PERMISSION_PURPOSES);
-    expect(marked).toHaveLength(31);
+    // 56: las 31 de la ola 0, menos crm.subscribers.manage y más 26 de la ola 1 (ADR-120).
+    expect(marked).toHaveLength(56);
+    expect(marked).not.toContain(AccessPermissionKey.CRM_SUBSCRIBERS_MANAGE);
     expect(marked).not.toContain(AccessPermissionKey.CRM_CONTRACTS_PENDING_SIGNATURE_NOTIFY);
     const catalogKeys = new Set<string>(
       MOD00_ACCESS_V2_CATALOG.map((entry) => entry.permissionKey),
@@ -754,7 +832,11 @@ describe('autoridad por permiso: ADMIN_ONLY y datos personales (ADR-120, PRD-MOD
 
   it('la migración 225 siembra las mismas finalidades que la constante', () => {
     const source = tenantMigration('225_access_personal_data_purpose.ts');
+    // Las claves de la ola 1 las siembra la 228: `access-control.subscriber-keys.spec.ts`.
+    const seededBy228 = new Set(CRM_SUBSCRIBERS_228_CATALOG.map(([key]) => key));
+    seededBy228.delete(AccessPermissionKey.CRM_SUBSCRIBERS_READ);
     for (const [key, text] of Object.entries(PERSONAL_DATA_PERMISSION_PURPOSES)) {
+      if (seededBy228.has(key)) continue;
       expect(source).toContain(`'${key}', '${text}'`);
     }
     for (const template of MOD00_ACCESS_V2_SYSTEM_ROLE_TEMPLATES) {

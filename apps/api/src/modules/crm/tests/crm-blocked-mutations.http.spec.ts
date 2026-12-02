@@ -31,8 +31,13 @@ import { SubscriberTaxController } from '../subscribers/subscriber-tax.controlle
 import { SubscriberTaxProfileService } from '../subscribers/subscriber-tax-profile.service';
 
 const TEST_UUID = '7b9c5f44-4fc7-4d10-94f0-6af63c2e15bb';
+// ADR-120 ola 1: las escrituras del suscriptor tienen clave propia por acción.
 const TEST_PERMISSION_SET = [
-  AccessPermissionKey.CRM_SUBSCRIBERS_MANAGE,
+  AccessPermissionKey.CRM_SUBSCRIBERS_CREATE,
+  AccessPermissionKey.CRM_SUBSCRIBERS_DELETE,
+  AccessPermissionKey.CRM_SUBSCRIBERS_STATUS_MANAGE,
+  AccessPermissionKey.CRM_SUBSCRIBERS_ANNOTATE,
+  AccessPermissionKey.CRM_SUBSCRIBERS_TAX_MANAGE,
   AccessPermissionKey.CRM_EXPEDIENTES_MANAGE,
 ];
 

@@ -1,4 +1,5 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
+import { CRM_SUBSCRIBER_KEYS } from './helpers/crm-subscriber-permissions';
 import { seedPortalSession } from './helpers/portal-session';
 
 const TENANT_SLUG = 'tenant-lista-sintetica';
@@ -198,7 +199,7 @@ async function setupMocks(page: Page, options: MockOptions = {}) {
       return route.fulfill({
         json: {
           data: {
-            effectivePermissions: ['crm.subscribers.read', 'crm.subscribers.manage'],
+            effectivePermissions: [...CRM_SUBSCRIBER_KEYS.ADMIN],
             isAdmin: true,
           },
         },

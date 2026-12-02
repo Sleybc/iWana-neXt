@@ -47,8 +47,11 @@ export const restrictedShellClassName =
   'flex flex-col items-start gap-4 rounded-2xl border border-gray-200 bg-white p-6 shadow-iwana-soft dark:border-dark-border dark:bg-dark-surface-2 md:p-8';
 
 interface PagePermissionGateProps {
-  /** Permiso de lectura efectivo requerido (mapeo congelado, plan §2). */
-  permission: AccessPermissionKey;
+  /**
+   * Permiso de lectura efectivo requerido (mapeo congelado, plan §2). Un arreglo exige cualquiera
+   * de ellos (semántica OR, como el menú).
+   */
+  permission: AccessPermissionKey | readonly AccessPermissionKey[];
   /**
    * Techo estático estructural (espejo de `@Roles`, spec §1.2). Se usa SOLO en
    * degradación: techo que permite la ruta → autoriza (continuidad); techo que
@@ -79,7 +82,8 @@ export function PagePermissionGate({
   }
 
   if (status === 'ready') {
-    if (!hasPermission(permission)) {
+    const required = Array.isArray(permission) ? permission : [permission];
+    if (!required.some((item) => hasPermission(item))) {
       return <RestrictedState canViewUsers={hasPermission(AccessPermissionKey.USERS_READ)} />;
     }
     return <>{children}</>;

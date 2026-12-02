@@ -53,8 +53,13 @@ export class BillingCyclesController {
 
   @Get('crm/billing-cycles')
   @Roles(...SUBSCRIBER_READ_ROLES, PlatformRole.SYSTEM_ADMIN)
-  @Permissions(AccessPermissionKey.CRM_SUBSCRIBERS_READ)
+  @Permissions(AccessPermissionKey.CRM_BILLING_CYCLES_READ)
   @ApiOperation({ summary: 'Consultar ciclos de facturación activos' })
+  @ApiResponse({
+    status: 403,
+    description:
+      'Sin crm.billing_cycles.read (antes crm.subscribers.read). Hasta la ola 5 conserva además el techo de roles.',
+  })
   @ApiResponse({
     status: 200,
     schema: {
@@ -77,8 +82,13 @@ export class BillingCyclesController {
 
   @Get('crm/billing-cycles/cutoff-agenda')
   @Roles(...SUBSCRIBER_READ_ROLES, PlatformRole.SYSTEM_ADMIN)
-  @Permissions(AccessPermissionKey.CRM_SUBSCRIBERS_READ)
+  @Permissions(AccessPermissionKey.CRM_BILLING_CYCLES_READ)
   @ApiOperation({ summary: 'Consultar servicios con corte programado en una fecha' })
+  @ApiResponse({
+    status: 403,
+    description:
+      'Sin crm.billing_cycles.read (antes crm.subscribers.read). Hasta la ola 5 conserva además el techo de roles.',
+  })
   @ApiExtraModels(ListMetaDto)
   @ApiQuery({ name: 'date', required: false, type: String, example: '2026-11-15' })
   @ApiQuery({ name: 'page', required: false, type: Number, example: 1, minimum: 1 })

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { ChevronDown, ChevronUp, FileText, Plus, Wifi } from 'lucide-react';
 import { Button } from '@iwana/ui';
@@ -10,6 +10,7 @@ import type { Contract, ContractStatus, Subscriber360Response } from '@/lib/api-
 import { ApiError, commercialApi, contractsApi } from '@/lib/api-client';
 import { ContractCard } from './ContractCard';
 import { ConvertExpedienteToContractDialog } from './ConvertExpedienteToContractDialog';
+import { RestrictedByRole, useSubscriberFieldAccess } from './subscriber-field-access';
 import { ActivateServiceDialog } from './ActivateServiceDialog';
 import { useBillingCycles } from './use-billing-cycles';
 import { contractDetailHref, newContractHref, useOptionalRouter } from './use-subscriber-360';
@@ -71,6 +72,7 @@ interface ServiciosTabProps {
 export function ServiciosTab({ subscriber360, onReload, onOpenLifecycle }: ServiciosTabProps) {
   const { subscriber, contracts, expedienteSummary } = subscriber360;
   const { hasPermission } = usePermissions();
+  const fieldAccess = useSubscriberFieldAccess();
   const canReadPrivacy = hasPermission(AccessPermissionKey.PRIVACY_READ);
   const privacyRestricted = subscriber.privacyRestricted;
 
@@ -431,14 +433,18 @@ export function ServiciosTab({ subscriber360, onReload, onOpenLifecycle }: Servi
                     value={resolveServiceNames(expedienteSummary.additionalServiceIds ?? [])}
                   />
                 )}
-                {expedienteSummary.commercialNotes && (
+                {!fieldAccess.personal ? (
+                  <div className="sm:col-span-2">
+                    <ExpedienteField label="Notas comerciales" value={<RestrictedByRole />} />
+                  </div>
+                ) : expedienteSummary.commercialNotes ? (
                   <div className="sm:col-span-2">
                     <ExpedienteField
                       label="Notas comerciales"
                       value={expedienteSummary.commercialNotes}
                     />
                   </div>
-                )}
+                ) : null}
               </dl>
             )}
           </div>
@@ -544,7 +550,7 @@ export function ServiciosTab({ subscriber360, onReload, onOpenLifecycle }: Servi
 
 // ── Subcomponente campo expediente ────────────────────────────────────────────
 
-function ExpedienteField({ label, value }: { label: string; value: string }) {
+function ExpedienteField({ label, value }: { label: string; value: ReactNode }) {
   return (
     <div>
       <dt className="text-xs font-semibold uppercase tracking-wide text-gray-400 dark:text-gray-400">

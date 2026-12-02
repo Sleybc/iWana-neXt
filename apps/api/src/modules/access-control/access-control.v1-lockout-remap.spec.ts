@@ -42,7 +42,12 @@ const V2_TECH_ID = 'v2-tech';
 const CUSTOM_ID = 'profile-custom';
 const TIMESTAMP = new Date('2026-05-25T00:00:00.000Z');
 
-const V2_TECH_KEYS = ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2[UserRole.TECHNICIAN];
+// Claves de la plantilla del técnico, no de su matriz asignable (P-2: la matriz admite además
+// el alcance «todos», que no va en la plantilla).
+const V2_TECH_KEYS =
+  MOD00_ACCESS_V2_SYSTEM_ROLE_TEMPLATES.find(
+    (template) => template.baseRoleConstraint === UserRole.TECHNICIAN,
+  )?.permissionKeys ?? [];
 
 interface ProfileRow {
   id: string;

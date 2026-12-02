@@ -21,7 +21,8 @@ export const TicketListItemExtensionSchema = z
     executionOrder: TicketExecutionOrderSchema.nullable(),
     /**
      * Nombre visible del solicitante (spec MOD10 bandeja §3 L), con la regla del detalle: nulo si
-     * el solicitante no es un suscriptor, sin `crm.subscribers.read`, con titular suprimido o con
+     * el solicitante no es un suscriptor, sin ninguna de `CRM_SUBSCRIBER_EMBED_READ_PERMISSIONS`
+     * (`crm.subscribers.list`, `.read` o `.read_assigned`), con titular suprimido o con
      * DATOS_BLOQUEADOS, con referencia no resoluble o si CRM falla.
      */
     requesterDisplayName: z.string().max(300).nullable(),

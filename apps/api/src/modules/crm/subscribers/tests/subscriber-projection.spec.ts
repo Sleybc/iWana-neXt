@@ -1,4 +1,5 @@
 import {
+  AccessPermissionKey,
   CustomerSegment,
   DocumentType,
   PersonType,
@@ -6,6 +7,10 @@ import {
   UserRole,
   VatTreatment,
 } from '@iwana/shared';
+import {
+  ADMIN_FULL_ACCESS_PERMISSIONS,
+  MOD00_ACCESS_V2_SYSTEM_ROLE_TEMPLATES,
+} from '../../../access-control/access-control.constants';
 import { Subscriber } from '../entities/subscriber.entity';
 import {
   maskDocumentNumber,
@@ -13,6 +18,31 @@ import {
   projectSubscriberNit,
 } from '../subscriber-projection';
 import type { SubscriberListItem } from '@iwana/shared';
+
+/**
+ * ADR-120 ola 1 B2: la proyección se decide por permisos, no por rol. Cada categoría se proyecta
+ * con las claves de su plantilla estándar (la equivalencia de D7.2); el documento completo y la
+ * vista de bloqueados se fijan aparte, como antes los argumentos del rol.
+ */
+function templateKeys(role: string): Set<string> {
+  if (role === UserRole.ADMIN) return new Set(ADMIN_FULL_ACCESS_PERMISSIONS);
+  const template = MOD00_ACCESS_V2_SYSTEM_ROLE_TEMPLATES.find(
+    (candidate) => candidate.baseRoleConstraint === role,
+  );
+  return new Set(template?.permissionKeys ?? []);
+}
+
+function project(
+  subscriber: Parameters<typeof projectSubscriberForList>[0],
+  role: string,
+  canSeeBlocked = false,
+  canReadDocument = false,
+): SubscriberListItem {
+  const granted = templateKeys(role);
+  granted.delete(AccessPermissionKey.CRM_SUBSCRIBERS_DOCUMENT_READ);
+  if (canReadDocument) granted.add(AccessPermissionKey.CRM_SUBSCRIBERS_DOCUMENT_READ);
+  return projectSubscriberForList(subscriber, { granted, canSeeBlocked });
+}
 
 const subscriber = {
   id: 'sub-1',
@@ -55,7 +85,8 @@ const subscriber = {
 } as unknown as Subscriber;
 
 describe('projectSubscriberForList', () => {
-  const allowed: Record<UserRole, string[]> = {
+  // Solo las categorías con `crm.subscribers.list`: las demás no llegan al listado (403).
+  const allowed: Partial<Record<UserRole, string[]>> = {
     [UserRole.ADMIN]: [
       'documentNumber',
       'nit',
@@ -84,17 +115,10 @@ describe('projectSubscriberForList', () => {
       'department',
     ],
     [UserRole.ACCOUNTANT]: ['documentNumber', 'nit', 'nitVerificationDigit'],
-    [UserRole.TECHNICIAN]: [],
-    [UserRole.AUDITOR]: [],
-    [UserRole.HR]: [],
-    [UserRole.SUBSCRIBER]: [],
-    [UserRole.CONTRACTOR]: [],
-    [UserRole.PARTNER]: [],
-    [UserRole.INVESTOR]: [],
   };
 
   it.each(Object.entries(allowed))('aplica la lista permitida para %s', (role, expected) => {
-    const projected = projectSubscriberForList(subscriber, role);
+    const projected = project(subscriber, role);
     expect(projected.hasLiveContracts).toBe(false);
 
     for (const field of [
@@ -147,7 +171,7 @@ describe('projectSubscriberForList', () => {
   });
 
   it('redacta cada campo fuera de la lista blanca para titulares bloqueados', () => {
-    const projected = projectSubscriberForList(
+    const projected = project(
       {
         ...subscriber,
         anonymizedAt: null,
@@ -214,7 +238,7 @@ describe('projectSubscriberForList', () => {
       city: 'CITY-SENTINEL',
       alias: 'ALIAS-SENTINEL',
     };
-    const projected = projectSubscriberForList(
+    const projected = project(
       {
         ...subscriber,
         documentNumber: 'DOCUMENT-SENTINEL',
@@ -284,7 +308,7 @@ describe('projectSubscriberForList', () => {
       city: 'Ciudad sintética',
       alias: 'Alias sintético',
     };
-    const restricted = projectSubscriberForList(
+    const restricted = project(
       {
         ...subscriber,
         primaryService,
@@ -294,7 +318,7 @@ describe('projectSubscriberForList', () => {
       },
       UserRole.ADMIN,
     );
-    const anonymized = projectSubscriberForList(
+    const anonymized = project(
       {
         ...subscriber,
         primaryService,
@@ -315,33 +339,82 @@ describe('projectSubscriberForList', () => {
     }
   });
 
-  it('fail-closed para un rol sin entrada en el mapa', () => {
-    const projected = projectSubscriberForList(subscriber, 'UNKNOWN_ROLE');
+  it.each([
+    UserRole.TECHNICIAN,
+    UserRole.AUDITOR,
+    UserRole.HR,
+    UserRole.CONTRACTOR,
+    'UNKNOWN_ROLE',
+  ])(
+    'SR-09: sin crm.subscribers.list (%s) la proyección es la mínima, sin identidad ni grupos',
+    (role) => {
+      const projected = project(subscriber, role);
 
-    expect(projected).toHaveProperty('firstName', 'Ana');
-    expect(projected).not.toHaveProperty('documentNumber');
-    expect(projected).not.toHaveProperty('email');
-  });
+      expect(projected).toHaveProperty('firstName', null);
+      expect(projected).toHaveProperty('stratum', null);
+      expect(projected.rutResponsibilities).toEqual([]);
+      expect(projected).not.toHaveProperty('documentNumber');
+      expect(projected).not.toHaveProperty('email');
+      expect(projected).toMatchObject({ id: 'sub-1', status: SubscriberStatus.ACTIVE });
+    },
+  );
 
   it('declara contacto pendiente solo cuando faltan ambos canales cifrados', () => {
-    const noContact = projectSubscriberForList(
+    const noContact = project(
       { ...subscriber, emailEncrypted: null, phoneEncrypted: null },
       UserRole.SALES,
     );
-    const phoneOnly = projectSubscriberForList(
-      { ...subscriber, emailEncrypted: null },
-      UserRole.SALES,
-    );
+    const phoneOnly = project({ ...subscriber, emailEncrypted: null }, UserRole.SALES);
 
     expect(noContact.contactPending).toBe(true);
     expect(phoneOnly.contactPending).toBe(false);
+  });
+
+  // ADR-120 ola 1 (B3): la categoría no cuenta. Un perfil propio con claves sueltas proyecta
+  // exactamente lo que sus claves dan, sea cual sea la categoría del usuario.
+  describe('perfil propio: la proyección sigue las claves y no la categoría', () => {
+    const projectWith = (keys: AccessPermissionKey[]): SubscriberListItem =>
+      projectSubscriberForList(subscriber, { granted: new Set(keys), canSeeBlocked: false });
+    const LIST = AccessPermissionKey.CRM_SUBSCRIBERS_LIST;
+
+    it('con solo list no muestra contacto, dirección ni documento', () => {
+      const projected = projectWith([LIST]);
+      for (const field of ['phone', 'altContactPhone', 'whatsapp', 'email', 'address', 'city']) {
+        expect(projected).not.toHaveProperty(field);
+      }
+      expect(projected).not.toHaveProperty('documentNumber');
+    });
+
+    it('contact.list da los teléfonos y no el correo; contact.email.list agrega el correo', () => {
+      const phones = projectWith([LIST, AccessPermissionKey.CRM_SUBSCRIBERS_CONTACT_LIST]);
+      expect(phones).toHaveProperty('phone');
+      expect(phones).toHaveProperty('whatsapp');
+      expect(phones).not.toHaveProperty('email');
+      const withEmail = projectWith([LIST, AccessPermissionKey.CRM_SUBSCRIBERS_CONTACT_EMAIL_LIST]);
+      expect(withEmail).toHaveProperty('email');
+      expect(withEmail).not.toHaveProperty('phone');
+    });
+
+    it('address.list da la dirección sin coordenadas; document.list sin document.read lo enmascara', () => {
+      const address = projectWith([LIST, AccessPermissionKey.CRM_SUBSCRIBERS_ADDRESS_LIST]);
+      expect(address).toHaveProperty('address');
+      expect(address).not.toHaveProperty('latitude');
+      const masked = projectWith([LIST, AccessPermissionKey.CRM_SUBSCRIBERS_DOCUMENT_LIST]);
+      expect(masked.documentNumber).toBe('••••5678');
+      const full = projectWith([
+        LIST,
+        AccessPermissionKey.CRM_SUBSCRIBERS_DOCUMENT_LIST,
+        AccessPermissionKey.CRM_SUBSCRIBERS_DOCUMENT_READ,
+      ]);
+      expect(full.documentNumber).toBe('12345678');
+    });
   });
 
   describe('número de documento según crm.subscribers.document.read', () => {
     it.each([UserRole.ADMIN, UserRole.SUPPORT, UserRole.ACCOUNTANT])(
       'sin el permiso, %s recibe el documento enmascarado y el indicador en true',
       (role) => {
-        const projected = projectSubscriberForList(subscriber, role, false, false);
+        const projected = project(subscriber, role, false, false);
         expect(projected.documentNumber).toBe('••••5678');
         expect(projected.documentNumberRestricted).toBe(true);
         expect(JSON.stringify(projected)).not.toContain('12345678');
@@ -349,23 +422,23 @@ describe('projectSubscriberForList', () => {
     );
 
     it('con el permiso recibe el documento completo y el indicador en false', () => {
-      const projected = projectSubscriberForList(subscriber, UserRole.SUPPORT, false, true);
+      const projected = project(subscriber, UserRole.SUPPORT, false, true);
       expect(projected.documentNumber).toBe('12345678');
       expect(projected.documentNumberRestricted).toBe(false);
     });
 
     it('por defecto enmascara: quien no declara el permiso no ve el número', () => {
-      expect(projectSubscriberForList(subscriber, UserRole.ADMIN).documentNumber).toBe('••••5678');
+      expect(project(subscriber, UserRole.ADMIN).documentNumber).toBe('••••5678');
     });
 
     it('el rol sin el campo en el mapa sigue sin recibirlo, tenga o no el permiso', () => {
-      const projected = projectSubscriberForList(subscriber, UserRole.SALES, false, true);
+      const projected = project(subscriber, UserRole.SALES, false, true);
       expect(projected).not.toHaveProperty('documentNumber');
       expect(projected.documentNumberRestricted).toBe(false);
     });
 
     it('bloqueado sin acceso lo deja en null aunque tenga el permiso del documento', () => {
-      const blocked = projectSubscriberForList(
+      const blocked = project(
         { ...subscriber, privacyMarks: ['DATOS_BLOQUEADOS'] } as Subscriber,
         UserRole.ADMIN,
         false,
@@ -405,10 +478,7 @@ describe('projectSubscriberNit (S-13)', () => {
   });
 
   it('el listado aplica la misma regla al NIT de persona natural', () => {
-    const projected = projectSubscriberForList(
-      { ...subscriber, ...natural } as Subscriber,
-      UserRole.ACCOUNTANT,
-    );
+    const projected = project({ ...subscriber, ...natural } as Subscriber, UserRole.ACCOUNTANT);
     expect(projected).toMatchObject({ nit: '••••5678', nitVerificationDigit: '•' });
     expect(JSON.stringify(projected)).not.toContain('12345678');
   });

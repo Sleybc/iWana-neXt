@@ -7,6 +7,11 @@ import {
   SITE_SCOPED_PERMISSIONS_KEY,
   type SiteScopeInput,
 } from '../decorators/site-scoped-permissions.decorator';
+import {
+  READ_SCOPE_PERMISSIONS_KEY,
+  type ReadAccessScope,
+  type ReadScopePermissionsInput,
+} from '../decorators/read-scope-permissions.decorator';
 import { EffectivePermissionsService } from '../services/effective-permissions.service';
 
 /**
@@ -19,6 +24,8 @@ import { EffectivePermissionsService } from '../services/effective-permissions.s
  */
 export interface RequestWithEffectivePermissions {
   effectivePermissions?: readonly AccessPermissionKey[];
+  /** Solo en handlers con `@ReadScopePermissions` (SR-03). */
+  readAccessScope?: ReadAccessScope;
 }
 
 @Injectable()
@@ -70,11 +77,16 @@ export class PermissionsGuard implements CanActivate {
       await this.effectivePermissionsService.getEffectivePermissionsForUser(user.sub, scopedSiteId);
 
     const grantedPermissions = new Set(effectivePermissions);
-    const missingPermissions = requiredPermissions.filter(
-      (permission) => !grantedPermissions.has(permission),
+    const readScope = this.reflector.getAllAndOverride<ReadScopePermissionsInput | undefined>(
+      READ_SCOPE_PERMISSIONS_KEY,
+      [context.getHandler(), context.getClass()],
     );
+    // Con «cualquiera de» basta una de las dos claves; sin él, todas (SR-03).
+    const allowed = readScope
+      ? grantedPermissions.has(readScope.all) || grantedPermissions.has(readScope.assigned)
+      : requiredPermissions.every((permission) => grantedPermissions.has(permission));
 
-    if (missingPermissions.length > 0) {
+    if (!allowed) {
       throw new ForbiddenException({
         code: 'FORBIDDEN',
         message: 'No tienes autorización para esta operación.',
@@ -82,6 +94,9 @@ export class PermissionsGuard implements CanActivate {
     }
 
     if (scopedSiteId === undefined) request.effectivePermissions = effectivePermissions;
+    if (readScope) {
+      request.readAccessScope = grantedPermissions.has(readScope.all) ? 'ALL' : 'ASSIGNED';
+    }
     return true;
   }
 

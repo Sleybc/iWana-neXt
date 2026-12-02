@@ -34,9 +34,10 @@ import { AudienceGuard } from '../../auth/guards/audience.guard';
 import { TenantAudience } from '../../auth/decorators/audience.decorator';
 
 /**
- * Unión de los roles de los proveedores (D5): un rol que ningún listado canónico admite no llega
- * al servicio. Solo roles de tenant: un token de plataforma tampoco (D1, H3). La prueba de acceso
- * canónico compara esta lista con la unión real de los proveedores.
+ * Unión de los roles de los proveedores que los declaran (D5): un rol que ningún listado canónico
+ * admite no llega al servicio. Suscriptores no declara roles (ADR-120 ola 1): su grupo lo decide
+ * `crm.subscribers.list`, pero solo dentro de esta unión. Solo roles de tenant: un token de
+ * plataforma tampoco (D1, H3). La prueba de acceso canónico compara esta lista con la unión real.
  */
 export const PORTAL_SEARCH_ROLES: readonly UserRole[] = [
   UserRole.ADMIN,

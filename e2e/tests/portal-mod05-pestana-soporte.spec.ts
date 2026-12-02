@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page, type Route } from '@playwright/test';
+import { CRM_SUBSCRIBER_KEYS } from './helpers/crm-subscriber-permissions';
 import { seedPortalSession } from './helpers/portal-session';
 
 const TENANT_SLUG = 'tenant-soporte-sintetico';
@@ -277,8 +278,7 @@ async function setupMocks(
   } = {},
 ) {
   const permissions = options.permissions ?? [
-    'crm.subscribers.read',
-    'crm.subscribers.manage',
+    ...CRM_SUBSCRIBER_KEYS.SUPPORT,
     'assurance.tickets.read',
     'assurance.tickets.manage',
     'wfm.schedule.read',
@@ -803,7 +803,7 @@ test.describe('MOD05 · pestaña Soporte', () => {
   test('CA-SO-03: cada aviso de permiso evita su petición de lectura', async ({ page }) => {
     await seedSession(page);
     const calls = await setupMocks(page, {
-      permissions: ['crm.subscribers.read', 'crm.subscribers.manage'],
+      permissions: [...CRM_SUBSCRIBER_KEYS.SUPPORT],
     });
 
     await page.goto(`/dashboard/crm/subscribers/${SUBSCRIBER_ID}?tab=soporte`);

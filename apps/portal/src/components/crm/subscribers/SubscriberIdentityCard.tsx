@@ -16,6 +16,7 @@ import { SubscriberContactActions } from './SubscriberContactActions';
 import { SubscriberDerivedBadges } from './SubscriberDerivedBadges';
 import { DOCUMENT_RESTRICTED_LABEL, showsRestrictedDocument } from './subscriber-document-access';
 import type { SubscriberDerivedBadge } from './subscriber-badges';
+import { RestrictedByRole, useSubscriberFieldAccess } from './subscriber-field-access';
 import {
   CUSTOMER_SEGMENT_META,
   DOCUMENT_TYPE_OPTIONS,
@@ -71,6 +72,7 @@ export function SubscriberIdentityCard({
   const nameId = useId();
   const moreId = useId();
   const [expanded, setExpanded] = useState(false);
+  const fieldAccess = useSubscriberFieldAccess();
   const anonymizedAt = subscriber.anonymizedAt;
   // El dato personal se ve con el mismo criterio que la pestaña Datos.
   const personalVisible = !anonymizedAt && !subscriber.privacyRestricted;
@@ -87,6 +89,13 @@ export function SubscriberIdentityCard({
     ) : (
       <PortalFieldRow label={label}>{anonymizedValue}</PortalFieldRow>
     );
+
+  // Grupo sin permiso: una fila que lo dice, en lugar de filas vacías que parecen datos sin registrar.
+  const restrictedRow = (label: string) => (
+    <PortalFieldRow label={label}>
+      <RestrictedByRole className="text-sm" />
+    </PortalFieldRow>
+  );
 
   return (
     <PortalPanel
@@ -128,21 +137,31 @@ export function SubscriberIdentityCard({
         ) : (
           <PortalFieldRow label="Documento">{anonymizedValue}</PortalFieldRow>
         )}
-        {textRow('Correo', subscriber.email)}
-        {textRow('Teléfono', subscriber.phone)}
-        {personalVisible && subscriber.altContactPhone?.trim()
-          ? textRow('Teléfono alternativo', subscriber.altContactPhone)
-          : null}
-        {personalVisible && subscriber.whatsapp?.trim()
-          ? textRow('WhatsApp', subscriber.whatsapp)
-          : null}
-        <PortalFieldRow label="Ubicación">
-          {personalVisible
-            ? formatSubscriberLocation(subscriber.city, subscriber.department)
-            : anonymizedValue}
-        </PortalFieldRow>
+        {personalVisible && !fieldAccess.contact ? (
+          restrictedRow('Correo y teléfonos')
+        ) : (
+          <>
+            {textRow('Correo', subscriber.email)}
+            {textRow('Teléfono', subscriber.phone)}
+            {personalVisible && subscriber.altContactPhone?.trim()
+              ? textRow('Teléfono alternativo', subscriber.altContactPhone)
+              : null}
+            {personalVisible && subscriber.whatsapp?.trim()
+              ? textRow('WhatsApp', subscriber.whatsapp)
+              : null}
+          </>
+        )}
+        {personalVisible && !fieldAccess.address ? (
+          restrictedRow('Ubicación')
+        ) : (
+          <PortalFieldRow label="Ubicación">
+            {personalVisible
+              ? formatSubscriberLocation(subscriber.city, subscriber.department)
+              : anonymizedValue}
+          </PortalFieldRow>
+        )}
       </PortalFieldList>
-      {personalVisible ? (
+      {personalVisible && fieldAccess.contact ? (
         <div className="pt-2">
           <SubscriberContactActions
             name={name}
@@ -156,7 +175,9 @@ export function SubscriberIdentityCard({
       {expanded ? (
         <div id={moreId}>
           <PortalFieldList className="border-t border-gray-100 dark:border-dark-border">
-            {textRow('Dirección', subscriber.address)}
+            {personalVisible && !fieldAccess.address
+              ? restrictedRow('Dirección')
+              : textRow('Dirección', subscriber.address)}
             <PortalFieldRow label="Tipo de persona">
               {PERSON_TYPE_META[subscriber.personType].label}
             </PortalFieldRow>

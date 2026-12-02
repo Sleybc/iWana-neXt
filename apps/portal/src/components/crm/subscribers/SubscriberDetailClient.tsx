@@ -33,6 +33,7 @@ import { useSubscriberEquipment } from './use-subscriber-equipment';
 import { SubscriberDocumentsPanel } from './SubscriberDocumentsPanel';
 import { SubscriberSupportTab } from './SubscriberSupportTab';
 import { isDocumentNumberRestricted } from './subscriber-document-access';
+import { useSubscriberActionAccess } from './subscriber-field-access';
 import { SubscriberTechnicalServiceSection } from './SubscriberTechnicalServiceSection';
 import {
   ContractAutoCreationIssueNotice,
@@ -74,6 +75,7 @@ export function SubscriberDetailClient({ mode }: SubscriberDetailClientProps) {
   const requestedTab = searchParams?.get('tab') ?? 'vista-general';
   const urlTab = SUBSCRIBER_TAB_IDS.includes(requestedTab) ? requestedTab : 'vista-general';
   const { hasPermission } = usePermissions();
+  const actionAccess = useSubscriberActionAccess();
   const canReadBilling = hasPermission(AccessPermissionKey.BILLING_INVOICES_READ);
   // Equipos (spec 2026-11-16 D4): pestaña y tarjeta solo con la lectura de inventario.
   const canReadEquipment = hasPermission(AccessPermissionKey.INVENTORY_STOCK_READ);
@@ -84,7 +86,8 @@ export function SubscriberDetailClient({ mode }: SubscriberDetailClientProps) {
   const canManageExpedientes = hasPermission(AccessPermissionKey.CRM_EXPEDIENTES_MANAGE);
   const canManageTickets = hasPermission(AccessPermissionKey.ASSURANCE_TICKETS_MANAGE);
   const canManageVisits = hasPermission(AccessPermissionKey.WFM_SCHEDULE_MANAGE);
-  const canManageSubscribers = hasPermission(AccessPermissionKey.CRM_SUBSCRIBERS_MANAGE);
+  // Etiquetas de la ficha: asignar y retirar es `annotate` (ADR-120 ola 1).
+  const canAnnotateSubscribers = hasPermission(AccessPermissionKey.CRM_SUBSCRIBERS_ANNOTATE);
   const subscriberId = typeof params?.id === 'string' ? params.id : '';
   const [subscriber360, setSubscriber360] = useState<Subscriber360Response | null>(null);
   const anonymized = Boolean(subscriber360?.subscriber.anonymizedAt);
@@ -231,7 +234,8 @@ export function SubscriberDetailClient({ mode }: SubscriberDetailClientProps) {
       {
         id: 'servicio',
         label: 'Servicio',
-        allowed: canManageSubscribers,
+        // Alta de contrato: la API la exige con `crm.expedientes.manage`, no con claves del suscriptor.
+        allowed: canManageExpedientes,
         onSelect: () => selectSubscriberTab('servicios'),
       },
     ];
@@ -245,7 +249,6 @@ export function SubscriberDetailClient({ mode }: SubscriberDetailClientProps) {
     canManageTickets,
     canManageVisits,
     canManageExpedientes,
-    canManageSubscribers,
     selectSubscriberTab,
   ]);
 
@@ -535,8 +538,10 @@ export function SubscriberDetailClient({ mode }: SubscriberDetailClientProps) {
               onAddContact={() => selectSubscriberTab('datos')}
               onCompleteFiscalData={openFiscalCompletion}
               registerActions={registerActions}
+              canChangeStatus={actionAccess.manageStatus}
+              canEditData={actionAccess.edit}
               tagEditor={
-                canManageSubscribers && !anonymized ? (
+                canAnnotateSubscribers && !anonymized ? (
                   <SubscriberTagEditor
                     subscriberId={subscriber.id}
                     tags={subscriber.tags ?? []}
@@ -563,7 +568,7 @@ export function SubscriberDetailClient({ mode }: SubscriberDetailClientProps) {
                   )
                 }
                 createContractHref={
-                  canManageSubscribers && !anonymized ? newContractHref(subscriber.id) : null
+                  canManageExpedientes && !anonymized ? newContractHref(subscriber.id) : null
                 }
               />
             ) : null}

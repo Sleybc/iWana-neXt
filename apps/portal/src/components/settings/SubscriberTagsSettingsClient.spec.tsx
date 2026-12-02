@@ -3,23 +3,11 @@
  */
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { AccessPermissionKey, UserRole, type SubscriberTag } from '@iwana/shared';
+import { AccessPermissionKey, type SubscriberTag } from '@iwana/shared';
 import { ApiError, subscriberTagsApi } from '@/lib/api-client';
 import { SubscriberTagsSettingsClient } from './SubscriberTagsSettingsClient';
 
-const mockRole = { current: UserRole.ADMIN as UserRole };
 const mockGranted = { current: new Set<AccessPermissionKey>() };
-jest.mock('@/components/auth/AuthProvider', () => ({
-  useAuth: (() => {
-    let ctx: Record<string, unknown> | undefined;
-    return () =>
-      (ctx ??= {
-        get user() {
-          return { role: mockRole.current };
-        },
-      });
-  })(),
-}));
 jest.mock('@/components/access-control/permissions-context', () => ({
   usePermissions: (() => {
     let ctx: Record<string, unknown> | undefined;
@@ -46,14 +34,13 @@ const MOROSO = tag(2, 'Moroso', 1, '#DC2626');
 
 function grantAll() {
   mockGranted.current = new Set([
-    AccessPermissionKey.CRM_SUBSCRIBERS_READ,
-    AccessPermissionKey.CRM_SUBSCRIBERS_MANAGE,
+    AccessPermissionKey.CRM_SUBSCRIBERS_TAGS_READ,
+    AccessPermissionKey.CRM_SUBSCRIBERS_TAGS_MANAGE,
   ]);
 }
 
 describe('SubscriberTagsSettingsClient', () => {
   beforeEach(() => {
-    mockRole.current = UserRole.ADMIN;
     grantAll();
     jest.spyOn(subscriberTagsApi, 'list').mockResolvedValue([MOROSO, VIP]);
   });
@@ -142,8 +129,8 @@ describe('SubscriberTagsSettingsClient', () => {
     expect(screen.queryByRole('button', { name: 'Eliminar etiqueta VIP' })).not.toBeInTheDocument();
   });
 
-  it('para un rol no administrador queda en solo lectura', async () => {
-    mockRole.current = UserRole.SALES;
+  it('con solo tags.read, sin tags.manage, queda en solo lectura (decide el permiso, no el rol)', async () => {
+    mockGranted.current = new Set([AccessPermissionKey.CRM_SUBSCRIBERS_TAGS_READ]);
     render(<SubscriberTagsSettingsClient />);
     await screen.findByRole('list', { name: 'Etiquetas de suscriptor' });
     expect(screen.getByText('Solo lectura')).toBeInTheDocument();
@@ -151,8 +138,8 @@ describe('SubscriberTagsSettingsClient', () => {
     expect(screen.queryByRole('button', { name: /Eliminar etiqueta/ })).not.toBeInTheDocument();
   });
 
-  it('sin acceso a suscriptores no consulta el catálogo', () => {
-    mockGranted.current = new Set();
+  it('sin tags.read no consulta el catálogo ni lo abre la ficha (crm.subscribers.read)', () => {
+    mockGranted.current = new Set([AccessPermissionKey.CRM_SUBSCRIBERS_READ]);
     render(<SubscriberTagsSettingsClient />);
     expect(screen.getByText('No tienes acceso a esta sección')).toBeInTheDocument();
     expect(subscriberTagsApi.list).not.toHaveBeenCalled();

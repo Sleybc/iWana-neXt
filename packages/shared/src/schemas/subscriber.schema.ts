@@ -171,8 +171,9 @@ export interface SubscriberFiscalCompleteness {
 }
 
 /**
- * Frozen, role-filtered list projection contract shared by API and portal.
- * Role-restricted fields are omitted; privacy-restricted and anonymized fields are returned as null.
+ * Proyección congelada del listado, compartida por API y portal. Los campos personales salen por
+ * grupo según los permisos del lector (ADR-120 D4: claves `.list`), no por rol; los de un titular
+ * con datos restringidos o anonimizado llegan en null.
  */
 export interface SubscriberListItem {
   id: string;
@@ -243,6 +244,35 @@ export interface SubscriberListItem {
   latitude?: number | null;
   longitude?: number | null;
 }
+
+/**
+ * Resultado de la búsqueda por identificador (`POST /crm/subscribers/search`, ADR-120 RF-ACC-33):
+ * `data` con criterios exactos, o `identifierMatches` en la búsqueda libre con `lookup` y un
+ * término con forma de identificador (SEC-01). Solo id y nombre visible, hasta 5. Un titular
+ * bloqueado o anonimizado no aparece, como uno inexistente.
+ */
+export interface SubscriberLookupItem {
+  id: string;
+  displayName: string | null;
+}
+
+/**
+ * Vocabulario único de identificadores de la búsqueda por identificador (ADR-120 SR-12): lo usan
+ * la auditoría `SubscriberLookup` del CRM y la del portal (`identifierKinds`).
+ */
+export const SUBSCRIBER_LOOKUP_IDENTIFIER_KINDS = [
+  'documentNumber',
+  'nit',
+  'email',
+  'phone',
+] as const;
+export type SubscriberLookupIdentifierKind = (typeof SUBSCRIBER_LOOKUP_IDENTIFIER_KINDS)[number];
+
+/** Superficie que registra la auditoría `SubscriberLookup`. */
+export type SubscriberLookupSurface =
+  | 'crm.subscribers.search'
+  | 'crm.subscribers.search.text'
+  | 'portal.search';
 
 /** Campos adicionales que el detalle del suscriptor expone para completar o activar. */
 export interface SubscriberDetail extends SubscriberListItem {

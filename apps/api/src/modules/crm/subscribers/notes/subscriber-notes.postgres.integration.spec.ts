@@ -85,7 +85,6 @@ describeWithDb('Notas manuales del suscriptor: PostgreSQL real', () => {
     return new SubscriberNotesService(
       dataSource,
       audit,
-      { getEffectivePermissionsForUser: jest.fn(async () => permissions) } as never,
       {
         activeMarks: jest.fn(async (ids: string[]) =>
           Object.fromEntries(ids.map((id) => [id, marks[id] ?? []])),
@@ -126,7 +125,7 @@ describeWithDb('Notas manuales del suscriptor: PostgreSQL real', () => {
 
   beforeEach(() => {
     marks = {};
-    permissions = [AccessPermissionKey.CRM_SUBSCRIBERS_READ];
+    permissions = [AccessPermissionKey.CRM_SUBSCRIBERS_NOTES_READ];
     service = build();
   });
 
@@ -168,11 +167,15 @@ describeWithDb('Notas manuales del suscriptor: PostgreSQL real', () => {
       );
     });
 
-    const page1 = await withTenant(() => service.list(subscriberId, actor, { page: 1, limit: 1 }));
+    const page1 = await withTenant(() =>
+      service.list(subscriberId, actor, { page: 1, limit: 1 }, permissions),
+    );
     expect(page1.data.map((note) => note.id)).toEqual([second.id]);
     expect(page1.meta).toMatchObject({ total: 2, page: 1, limit: 1, hasMore: true });
     expect(SubscriberNoteListResponseSchema.parse(page1)).toEqual(page1);
-    const page2 = await withTenant(() => service.list(subscriberId, actor, { page: 2, limit: 1 }));
+    const page2 = await withTenant(() =>
+      service.list(subscriberId, actor, { page: 2, limit: 1 }, permissions),
+    );
     expect(page2.data).toEqual([
       expect.objectContaining({ id: first.id, body: 'Primera nota', createdBy: actorId }),
     ]);
@@ -213,18 +216,36 @@ describeWithDb('Notas manuales del suscriptor: PostgreSQL real', () => {
     });
     expect(await noteCount(subscriberId)).toBe(1);
 
-    await expect(withTenant(() => service.list(subscriberId, actor))).rejects.toBeInstanceOf(
-      ForbiddenException,
-    );
+    await expect(
+      withTenant(() => service.list(subscriberId, actor, {}, permissions)),
+    ).rejects.toBeInstanceOf(ForbiddenException);
     const [denied] = (await dataSource.query(
       `SELECT COUNT(*)::int AS total FROM ${qualified('audit_logs')}
         WHERE entity_id = $1 AND action = 'RECORD_ACCESS'`,
       [subscriberId],
     )) as Array<{ total: number }>;
     expect(denied?.total).toBe(1);
-    permissions = [AccessPermissionKey.CRM_SUBSCRIBERS_READ, AccessPermissionKey.PRIVACY_READ];
-    const granted = await withTenant(() => service.list(subscriberId, actor));
+    permissions = [
+      AccessPermissionKey.CRM_SUBSCRIBERS_NOTES_READ,
+      AccessPermissionKey.PRIVACY_READ,
+    ];
+    const granted = await withTenant(() => service.list(subscriberId, actor, {}, permissions));
     expect(granted.data).toHaveLength(1);
+  });
+
+  it('con notes.read_assigned (alcance ya confirmado por el interceptor) lista y el bloqueo rige igual', async () => {
+    const partyId = randomUUID();
+    const subscriberId = await insertSubscriber({ partyId });
+    await withTenant(() => service.create(subscriberId, 'Nota de la visita', actorId));
+    permissions = [AccessPermissionKey.CRM_SUBSCRIBERS_NOTES_READ_ASSIGNED];
+
+    const listed = await withTenant(() => service.list(subscriberId, actor, {}, permissions));
+    expect(listed.data.map((note) => note.body)).toEqual(['Nota de la visita']);
+
+    marks[partyId] = ['DATOS_BLOQUEADOS'];
+    await expect(
+      withTenant(() => service.list(subscriberId, actor, {}, permissions)),
+    ).rejects.toBeInstanceOf(ForbiddenException);
   });
 
   it('rechaza crear notas de un titular anonimizado', async () => {
@@ -274,10 +295,10 @@ describeWithDb('Notas manuales del suscriptor: PostgreSQL real', () => {
       });
     });
 
-    permissions = [AccessPermissionKey.CRM_SUBSCRIBERS_READ];
-    const erased = await withTenant(() => service.list(subscriberId, actor));
+    permissions = [AccessPermissionKey.CRM_SUBSCRIBERS_NOTES_READ];
+    const erased = await withTenant(() => service.list(subscriberId, actor, {}, permissions));
     expect(erased.data.map((note) => note.body)).toEqual([ANONYMIZED]);
-    const kept = await withTenant(() => service.list(other, actor));
+    const kept = await withTenant(() => service.list(other, actor, {}, permissions));
     expect(kept.data.map((note) => note.body)).toEqual(['Nota de otro titular']);
   });
 
@@ -311,7 +332,7 @@ describeWithDb('Notas manuales del suscriptor: PostgreSQL real', () => {
       dataSource.query(`DELETE FROM ${qualified('subscriber_note')} WHERE id = $1`, [note.id]),
     ).rejects.toMatchObject(appendOnly);
     expect(await noteCount(subscriberId)).toBe(1);
-    const listed = await withTenant(() => service.list(subscriberId, actor));
+    const listed = await withTenant(() => service.list(subscriberId, actor, {}, permissions));
     expect(listed.data.map((row) => row.body)).toEqual(['Inmutable']);
   });
 
