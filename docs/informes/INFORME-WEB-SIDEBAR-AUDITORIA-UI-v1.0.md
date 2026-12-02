@@ -410,3 +410,7 @@ Track C ya cubría copy, flatten, z, sólido, Escape y `title`. Track D añadió
 ### Adenda residual Auth (2026-08-11)
 
 El operador pidió cerrar el residual que G6 dejó fuera de alcance. `PlatformAuthExperience` toma el eyebrow del aside desde `PLATFORM_UI_COPY.shell.workspace` (`Plataforma iWana`). Barrera: `PlatformLoginExperience.spec.tsx` niega `/gobierno/i`.
+
+## Avisos de los iconos (2026-12-02)
+
+La consola adopta el aviso de @iwana/ui para los destinos del menú lateral colapsado, el isotipo y el icono de acciones de Empresas. La etiqueta responde al puntero y al foco de teclado. Véase [contrato de navegación v1.2](../specs/2026-08-11-web-sidebar-nav-ux-spec.md).

@@ -1,6 +1,7 @@
 # SPEC — Sidebar nav web: contrato DS (lista plana · aside sólido · z semántico)
 
 > **Enmienda v1.1 · 2026-12-02.** La lista plana muestra «Usuarios de empresa» (`/users`) después de «Usuarios internos» solo para administradores de plataforma (`SYSTEM_ADMIN`). Para soporte y mientras se resuelve la sesión, rige la lista de cinco destinos de la versión 1.0.
+> **Enmienda v1.2 · 2026-12-02.** El menú colapsado y el isotipo usan la etiqueta emergente de iWana con puntero o foco de teclado. Esta regla reemplaza las referencias al atributo title para esos controles. Con el menú expandido, los destinos muestran su nombre en el enlace.
 
 **Fecha de congelación:** 2026-08-11  
 **Versión de contrato:** 1.0 — **Congelado · GO** (carril rápido §3bis.3)  

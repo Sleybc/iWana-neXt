@@ -13,7 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import { PLATFORM_USERS_SEARCH_SECTION, PlatformRole } from '@iwana/shared';
-import { cn, interactiveFocusClassName } from '@iwana/ui';
+import { cn, interactiveFocusClassName, Tooltip } from '@iwana/ui';
 import { useAuth } from '@/components/auth/AuthProvider';
 import { usePlatformBrandingAssets } from '@/components/branding/PlatformBrandingProvider';
 import { PLATFORM_UI_COPY } from '@/lib/platform-ui-copy';
@@ -70,46 +70,48 @@ const NavItems = ({ desktopCollapsed }: NavItemsProps) => {
         const isActive = pathname === item.href || pathname.startsWith(`${item.href}/`);
         const Icon = item.icon;
 
+        const link = (
+          <Link
+            href={item.href}
+            className={cn(
+              'group flex min-h-11 items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors duration-150',
+              isActive
+                ? 'relative bg-iwana-surface-soft text-iwana-primary dark:bg-dark-surface-3 dark:text-white'
+                : 'text-gray-600 hover:bg-iwana-surface-soft hover:text-iwana-primary dark:text-gray-400 dark:hover:bg-dark-surface-3 dark:hover:text-gray-100',
+              desktopCollapsed && 'lg:justify-center lg:px-2',
+              interactiveFocusClassName,
+            )}
+            aria-current={isActive ? 'page' : undefined}
+          >
+            {isActive && (
+              <span
+                aria-hidden="true"
+                className="absolute left-0 top-1/2 h-6 w-1 -translate-y-1/2 rounded-r-full bg-iwana-secondary dark:bg-iwana-secondary-400"
+              />
+            )}
+            <Icon
+              aria-hidden
+              className={cn(
+                'h-5 w-5 shrink-0',
+                isActive
+                  ? 'text-iwana-secondary-700 dark:text-iwana-secondary'
+                  : 'text-gray-400 group-hover:text-iwana-secondary-700 dark:text-gray-400 dark:group-hover:text-iwana-secondary',
+              )}
+            />
+
+            <span
+              className={cn(
+                'whitespace-nowrap overflow-hidden transition-all duration-200',
+                desktopCollapsed ? 'lg:w-0 lg:opacity-0' : 'w-auto opacity-100',
+              )}
+            >
+              {item.label}
+            </span>
+          </Link>
+        );
         return (
           <li key={item.href}>
-            <Link
-              href={item.href}
-              title={desktopCollapsed ? item.label : undefined}
-              className={cn(
-                'group flex min-h-11 items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors duration-150',
-                isActive
-                  ? 'relative bg-iwana-surface-soft text-iwana-primary dark:bg-dark-surface-3 dark:text-white'
-                  : 'text-gray-600 hover:bg-iwana-surface-soft hover:text-iwana-primary dark:text-gray-400 dark:hover:bg-dark-surface-3 dark:hover:text-gray-100',
-                desktopCollapsed && 'lg:justify-center lg:px-2',
-                interactiveFocusClassName,
-              )}
-              aria-current={isActive ? 'page' : undefined}
-            >
-              {isActive && (
-                <span
-                  aria-hidden="true"
-                  className="absolute left-0 top-1/2 h-6 w-1 -translate-y-1/2 rounded-r-full bg-iwana-secondary dark:bg-iwana-secondary-400"
-                />
-              )}
-              <Icon
-                aria-hidden
-                className={cn(
-                  'h-5 w-5 shrink-0',
-                  isActive
-                    ? 'text-iwana-secondary-700 dark:text-iwana-secondary'
-                    : 'text-gray-400 group-hover:text-iwana-secondary-700 dark:text-gray-400 dark:group-hover:text-iwana-secondary',
-                )}
-              />
-
-              <span
-                className={cn(
-                  'whitespace-nowrap overflow-hidden transition-all duration-200',
-                  desktopCollapsed ? 'lg:w-0 lg:opacity-0' : 'w-auto opacity-100',
-                )}
-              >
-                {item.label}
-              </span>
-            </Link>
+            {desktopCollapsed ? <Tooltip label={item.label}>{link}</Tooltip> : link}
           </li>
         );
       })}
@@ -197,18 +199,19 @@ export const Sidebar = ({
           </span>
         </Link>
 
-        <Link
-          href="/dashboard"
-          className={cn(
-            'hidden min-h-11 items-center justify-center',
-            desktopCollapsed && 'lg:flex',
-            interactiveFocusClassName,
-          )}
-          aria-label={PLATFORM_UI_COPY.shell.goHome}
-          title={`${branding.productName} - ${PLATFORM_UI_COPY.navigation.home}`}
-        >
-          <PlatformBrandMark logoUrl={logoUrl} />
-        </Link>
+        <Tooltip label={PLATFORM_UI_COPY.shell.goHome}>
+          <Link
+            href="/dashboard"
+            className={cn(
+              'hidden min-h-11 items-center justify-center',
+              desktopCollapsed && 'lg:flex',
+              interactiveFocusClassName,
+            )}
+            aria-label={PLATFORM_UI_COPY.shell.goHome}
+          >
+            <PlatformBrandMark logoUrl={logoUrl} />
+          </Link>
+        </Tooltip>
 
         <button
           type="button"

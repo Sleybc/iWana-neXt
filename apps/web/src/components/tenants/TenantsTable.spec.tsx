@@ -1,4 +1,6 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render as renderComponent, screen, within } from '@testing-library/react';
+import type { ReactElement } from 'react';
+import { TooltipProvider } from '@iwana/ui';
 import { PLATFORM_UI_COPY } from '@/lib/platform-ui-copy';
 import { TenantsTable } from './TenantsTable';
 
@@ -10,6 +12,9 @@ jest.mock('next/navigation', () => ({
     replace: jest.fn(),
   }),
 }));
+
+const render = (element: ReactElement) =>
+  renderComponent(<TooltipProvider>{element}</TooltipProvider>);
 
 describe('Tabla de empresas de plataforma', () => {
   const tenants = [
@@ -24,6 +29,16 @@ describe('Tabla de empresas de plataforma', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+  });
+
+  it('muestra el aviso de iWana en el botón de acciones', async () => {
+    render(<TenantsTable tenants={tenants} />);
+    const trigger = screen.getByRole('button', { name: 'Abrir menú de acciones' });
+
+    act(() => trigger.focus());
+
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Abrir menú de acciones');
+    expect(trigger).not.toHaveAttribute('title');
   });
 
   it('muestra el trigger accesible del menú y ejecuta la acción de suspender', () => {

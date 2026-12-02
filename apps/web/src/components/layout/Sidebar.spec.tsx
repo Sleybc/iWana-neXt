@@ -1,8 +1,8 @@
 import '@testing-library/jest-dom';
 import React from 'react';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { PlatformRole } from '@iwana/shared';
-import { interactiveFocusClassName } from '@iwana/ui';
+import { interactiveFocusClassName, TooltipProvider } from '@iwana/ui';
 import { Sidebar } from './Sidebar';
 import { PLATFORM_UI_COPY } from '@/lib/platform-ui-copy';
 
@@ -50,13 +50,15 @@ function renderSidebar(overrides?: Partial<React.ComponentProps<typeof Sidebar>>
   const setDesktopCollapsed = jest.fn();
   const setMobileOpen = jest.fn();
   render(
-    <Sidebar
-      desktopCollapsed={false}
-      setDesktopCollapsed={setDesktopCollapsed}
-      mobileOpen
-      setMobileOpen={setMobileOpen}
-      {...overrides}
-    />,
+    <TooltipProvider>
+      <Sidebar
+        desktopCollapsed={false}
+        setDesktopCollapsed={setDesktopCollapsed}
+        mobileOpen
+        setMobileOpen={setMobileOpen}
+        {...overrides}
+      />
+    </TooltipProvider>,
   );
   return { setDesktopCollapsed, setMobileOpen };
 }
@@ -165,13 +167,29 @@ describe('Sidebar (CA-NAV)', () => {
     expect(setMobileOpen).toHaveBeenCalledWith(false);
   });
 
-  it('expone title en ítems cuando el panel está colapsado', () => {
+  it('muestra el aviso de iWana al enfocar el menú colapsado y lo cierra con Escape', async () => {
     renderSidebar({ desktopCollapsed: true, mobileOpen: false });
 
-    expect(
-      within(screen.getByRole('navigation')).getByRole('link', {
-        name: PLATFORM_UI_COPY.navigation.tenants,
-      }),
-    ).toHaveAttribute('title', PLATFORM_UI_COPY.navigation.tenants);
+    const link = within(screen.getByRole('navigation')).getByRole('link', {
+      name: PLATFORM_UI_COPY.navigation.home,
+    });
+    act(() => link.focus());
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(PLATFORM_UI_COPY.navigation.home);
+    expect(link).not.toHaveAttribute('title');
+    expect(link).not.toHaveAccessibleDescription();
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+    expect(link).toHaveFocus();
+  });
+
+  it('usa el texto del enlace como etiqueta cuando el menú está expandido', () => {
+    renderSidebar();
+    const link = within(screen.getByRole('navigation')).getByRole('link', {
+      name: PLATFORM_UI_COPY.navigation.home,
+    });
+    act(() => link.focus());
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+    expect(link).not.toHaveAttribute('title');
   });
 });

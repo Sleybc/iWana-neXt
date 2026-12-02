@@ -14,6 +14,7 @@ import {
   Input,
   Select,
   SkeletonBlock,
+  Tooltip,
   cn,
   interactiveFocusClassName,
 } from '@iwana/ui';
@@ -162,13 +163,11 @@ function ActionsDropdown({
 
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger
-        aria-label="Abrir menú de acciones"
-        title="Abrir menú de acciones"
-        className="min-h-11 min-w-11"
-      >
-        <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
-      </DropdownMenuTrigger>
+      <Tooltip label="Abrir menú de acciones" side="top">
+        <DropdownMenuTrigger aria-label="Abrir menú de acciones" className="min-h-11 min-w-11">
+          <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
+        </DropdownMenuTrigger>
+      </Tooltip>
 
       <DropdownMenuContent align="end">
         <DropdownMenuItem onClick={() => router.push(`/tenants/${tenantId}/settings`)}>

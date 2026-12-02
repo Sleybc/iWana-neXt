@@ -1,11 +1,21 @@
 import '@testing-library/jest-dom';
 import React from 'react';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import {
+  fireEvent,
+  render as renderComponent,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
+import { TooltipProvider } from '@iwana/ui';
 import TenantsPage from './page';
 import { ApiError } from '@/lib/api-client';
 import { PLATFORM_UI_COPY } from '@/lib/platform-ui-copy';
 
 import { makeTenantStatusSummary } from '@/test-utils/tenant-status-summary';
+
+const render = (element: React.ReactElement) =>
+  renderComponent(element, { wrapper: TooltipProvider });
 
 /** El foco está dentro de `element` y no se perdió en `body`. */
 const expectFocusIn = (element: HTMLElement) => {
