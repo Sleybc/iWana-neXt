@@ -113,7 +113,7 @@ Al promover un lote, con la equivalencia `USUARIO`:
 |---|---|
 | `tickets[].assignedUserId` | `support_tickets.assigned_user_id` |
 | `tickets[].activity[].userId` (comentario) | `ticket_comments.author_user_id` |
-| primer comentario del ticket | `support_tickets.created_by_user_id` (sin comentarios: quien importa) |
+| primer comentario del ticket, aunque esté vacío (v1.6, 2026-12-02: el que abre el ticket en UISP suele ir en blanco y no se importa) | `support_tickets.created_by_user_id` (sin comentarios, del cliente o sin equivalencia: quien importa) |
 | `payments[].userId` | `billing_payments.created_by` |
 
 - Un número sin equivalencia, o con una que apunta a un usuario borrado, queda como hoy: a nombre de quien importa.

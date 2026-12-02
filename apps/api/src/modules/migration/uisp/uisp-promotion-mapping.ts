@@ -355,6 +355,20 @@ export function ticketCommentEntries(
   return result;
 }
 
+/**
+ * `userId` de la primera actividad de comentario en el orden de UISP, aunque el comentario esté
+ * vacío (el que abre el ticket suele venir con `body: null` y sin adjuntos, y no se importa).
+ * `null` si no hay ninguna o si es del cliente (`userId` nulo).
+ */
+export function firstCommentActivityUserId(raw: Raw): unknown {
+  const activity = Array.isArray(raw?.['activity']) ? (raw['activity'] as Raw[]) : [];
+  const first = activity.find((entry) => {
+    const comment = entry?.['comment'];
+    return typeof comment === 'object' && comment !== null && !Array.isArray(comment);
+  });
+  return first?.['userId'] ?? null;
+}
+
 type TicketStatusValue = ImportedTicketInput['status'];
 
 /** Entrada de historial de `activity[]` con números de UISP sin resolver (spec ola B §3.1). */

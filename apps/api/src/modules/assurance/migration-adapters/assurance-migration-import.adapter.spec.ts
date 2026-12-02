@@ -407,6 +407,27 @@ describe('AssuranceMigrationImportAdapter', () => {
       expect(result.changes).toEqual([]);
     });
 
+    it('refresh cambia el creador si sigue a nombre del importador y respeta al que alguien cambió', async () => {
+      const adapter = new AssuranceMigrationImportAdapter(mediaPort() as never);
+      const withCreator = (createdBy: string) =>
+        jest.fn(async (sql: string) =>
+          sql.includes('FROM support_tickets') ? [{ assigned: ANA, created_by: createdBy }] : [],
+        );
+      const item = { ...noChange, createdByUserId: ANA, history: [] };
+
+      const imported = withCreator(IMPORTER);
+      const changed = await adapter.refreshImportedAuthors(refreshCtx(imported), [item]);
+      expect(changed.tickets).toBe(1);
+      expect(changed.changes).toEqual([
+        expect.objectContaining({ field: 'created_by_user_id', from: IMPORTER, to: ANA }),
+      ]);
+
+      const edited = withCreator('99999999-9999-4999-8999-999999999999');
+      const respected = await adapter.refreshImportedAuthors(refreshCtx(edited), [item]);
+      expect(respected.tickets).toBe(0);
+      expect(respected.respected).toBe(1);
+    });
+
     it('refresh con history vacío borra los eventos del lote y no inserta', async () => {
       const adapter = new AssuranceMigrationImportAdapter(mediaPort() as never);
       const query = refreshQuery();

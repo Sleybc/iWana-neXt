@@ -84,6 +84,54 @@ describe('uisp-user-attribution', () => {
     expect(result.comments.map((c) => c.authorUserId)).toEqual([null, ANA]);
   });
 
+  describe('creador = primera actividad de comentario, aunque esté vacía (ticket 4555)', () => {
+    it('el comentario vacío que abre el ticket atribuye el creador y no se importa', () => {
+      const raw = {
+        activity: [
+          { userId: 7, comment: { body: null, attachments: [] } },
+          { userId: 8, comment: { body: 'Primero con texto' } },
+        ],
+      };
+      const result = ticketAttribution(raw, resolve);
+      expect(result.createdByUserId).toBe(ANA);
+      expect(result.comments.map((c) => [c.body, c.authorUserId])).toEqual([
+        ['Primero con texto', LUIS],
+      ]);
+    });
+
+    it('un vacío del cliente o sin equivalencia deja al importador, no al siguiente autor', () => {
+      const texto = { userId: 8, comment: { body: 'Texto' } };
+      expect(
+        ticketAttribution({ activity: [{ userId: null, comment: { body: null } }, texto] }, resolve)
+          .createdByUserId,
+      ).toBeNull();
+      expect(
+        ticketAttribution({ activity: [{ userId: 99, comment: { body: null } }, texto] }, resolve)
+          .createdByUserId,
+      ).toBeNull();
+    });
+
+    it('la actividad sin objeto comment no cuenta y el primero con texto sigue igual', () => {
+      const raw = {
+        activity: [
+          { userId: 8 },
+          { userId: 7, comment: { body: 'Abre' } },
+          { userId: 8, comment: { body: 'Otro' } },
+        ],
+      };
+      expect(ticketAttribution(raw, resolve).createdByUserId).toBe(ANA);
+    });
+
+    it('sin comentarios: null', () => {
+      expect(ticketAttribution({ activity: [{ userId: 8 }] }, resolve).createdByUserId).toBeNull();
+    });
+
+    it('referencedUserNumbers incluye el número del comentario vacío', () => {
+      const raw = { activity: [{ userId: 31, comment: { body: null } }] };
+      expect(referencedUserNumbers('TICKET', raw)).toEqual(['31']);
+    });
+  });
+
   it('ticket sin comentarios ni asignado: todo a quien importa', () => {
     expect(ticketAttribution({ activity: [] }, resolve)).toEqual({
       assignedUserId: null,

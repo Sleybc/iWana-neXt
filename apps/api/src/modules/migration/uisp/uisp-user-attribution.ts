@@ -1,6 +1,7 @@
 import type { MigrationEntity } from '@iwana/shared';
 import type { ImportedTicketComment, ImportedTicketEvent } from '../ports/migration-import.ports';
 import {
+  firstCommentActivityUserId,
   jobLinkEntries,
   ticketCommentEntries,
   ticketHistoryEntries,
@@ -27,7 +28,7 @@ export function uispUserNumber(value: unknown): string | null {
 
 export interface TicketAttribution {
   assignedUserId: string | null;
-  /** Autor del primer comentario (en el orden de UISP) si tiene equivalencia. */
+  /** Autor de la primera actividad de comentario (orden de UISP, aunque esté vacía) si tiene equivalencia. */
   createdByUserId: string | null;
   comments: Array<ImportedTicketComment & { authorUserId: string | null }>;
   /** Cambios de estado y reasignaciones con actor y asignados resueltos (spec ola B §3.1). */
@@ -36,7 +37,8 @@ export interface TicketAttribution {
 
 /**
  * Asignado (`assignedUserId`), autor de cada comentario (`activity[].userId`) y creador del
- * ticket. El creador es el autor del **primer** comentario: si ese no tiene equivalencia, el
+ * ticket. El creador es el autor de la **primera actividad de comentario** (la que abre el
+ * ticket, aunque venga vacía y no se importe): si es del cliente o no tiene equivalencia, el
  * ticket queda a nombre de quien importa (no se toma el autor de un comentario posterior, que
  * no abrió el ticket).
  */
@@ -75,7 +77,7 @@ export function ticketAttribution(
   });
   return {
     assignedUserId: lookup(raw?.['assignedUserId']),
-    createdByUserId: comments[0]?.authorUserId ?? null,
+    createdByUserId: lookup(firstCommentActivityUserId(raw)),
     comments,
     history,
   };
@@ -131,6 +133,8 @@ export function referencedUserNumbers(
   if (entity === 'TICKET') {
     add(raw?.['assignedUserId']);
     for (const entry of ticketCommentEntries(raw)) add(entry.userId);
+    // El comentario vacío que abre el ticket no se importa, pero atribuye su creador.
+    add(firstCommentActivityUserId(raw));
     for (const entry of ticketHistoryEntries(raw, apiActivity)) {
       add(entry.userId);
       if (entry.kind === 'ASSIGNMENT') {
