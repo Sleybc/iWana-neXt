@@ -610,7 +610,8 @@ describeWithDb('Migraciones 194–198 — esquema de importación UISP en Postgr
   });
 
   describe('permiso migration.import.manage (198)', () => {
-    it('está en el catálogo como ASSIGNABLE del módulo migration', async () => {
+    // La 198 lo crea ASSIGNABLE; la 226 (ADR-120, RF-ACC-24) lo pasa a ADMIN_ONLY y su spec cubre la transición.
+    it('está en el catálogo como ADMIN_ONLY del módulo migration (estado tras la 226)', async () => {
       const rows = (await qr().query(
         `SELECT module_key, action, availability, catalog_version, is_system, is_active
            FROM access_permission_catalog WHERE tenant_id = $1 AND permission_key = $2`,
@@ -620,7 +621,7 @@ describeWithDb('Migraciones 194–198 — esquema de importación UISP en Postgr
         {
           module_key: 'migration',
           action: 'import.manage',
-          availability: 'ASSIGNABLE',
+          availability: 'ADMIN_ONLY',
           catalog_version: 'MOD00_ACCESS_V2',
           is_system: true,
           is_active: true,
