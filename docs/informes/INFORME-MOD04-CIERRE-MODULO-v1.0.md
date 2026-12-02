@@ -186,3 +186,5 @@ La cobertura de ramas fue de 81,42 % en `AuthService` y 89,79 % en `UsersService
 Lint y typecheck de API y consola web pasaron. Los revisores de seguridad, límites entre módulos y cambios de pruebas verificaron el alcance de la entrega.
 
 Quedan pendientes la verificación en navegador y el despliegue. Los reintentos simultáneos con la misma clave de idempotencia siguen sujetos a la carrera previa de la ruta.
+
+La consola incorpora el acceso «Usuarios de empresa» en el menú lateral para administradores de plataforma. Véase la [enmienda v1.1 del contrato de navegación](../specs/2026-08-11-web-sidebar-nav-ux-spec.md).

@@ -1,9 +1,13 @@
 import '@testing-library/jest-dom';
 import React from 'react';
 import { fireEvent, render, screen, within } from '@testing-library/react';
+import { PlatformRole } from '@iwana/shared';
 import { interactiveFocusClassName } from '@iwana/ui';
 import { Sidebar } from './Sidebar';
 import { PLATFORM_UI_COPY } from '@/lib/platform-ui-copy';
+
+const mockUseAuth = jest.fn();
+jest.mock('@/components/auth/AuthProvider', () => ({ useAuth: () => mockUseAuth() }));
 
 jest.mock('next/navigation', () => ({
   usePathname: () => '/dashboard',
@@ -71,6 +75,8 @@ describe('PLATFORM_UI_COPY.shell', () => {
 });
 
 describe('Sidebar (CA-NAV)', () => {
+  beforeEach(() => mockUseAuth.mockReturnValue({ user: { role: PlatformRole.IWANA_SUPPORT } }));
+
   it('renderiza una lista plana de cinco destinos en orden canónico', () => {
     renderSidebar();
 
@@ -84,6 +90,32 @@ describe('Sidebar (CA-NAV)', () => {
     expect(nav.querySelector('hr')).toBeNull();
     expect(screen.queryByText(/operaci[oó]n/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/gobierno/i)).not.toBeInTheDocument();
+  });
+
+  it('muestra Usuarios de empresa al administrador de plataforma, después de Usuarios internos', () => {
+    mockUseAuth.mockReturnValue({ user: { role: PlatformRole.SYSTEM_ADMIN } });
+    renderSidebar();
+
+    const links = within(screen.getByRole('navigation')).getAllByRole('link');
+    expect(links.map((link) => link.getAttribute('href'))).toEqual([
+      '/dashboard',
+      '/tenants',
+      '/platform-users',
+      '/users',
+      '/audit-logs',
+      '/settings',
+    ]);
+    expect(screen.getByRole('link', { name: 'Usuarios de empresa' })).toHaveAttribute(
+      'href',
+      '/users',
+    );
+  });
+
+  it('oculta Usuarios de empresa mientras la sesión se resuelve', () => {
+    mockUseAuth.mockReturnValue({ user: null });
+    renderSidebar();
+
+    expect(screen.queryByRole('link', { name: 'Usuarios de empresa' })).not.toBeInTheDocument();
   });
 
   it('usa landmarks y cierre desde el catálogo, con aria-current en la ruta activa', () => {

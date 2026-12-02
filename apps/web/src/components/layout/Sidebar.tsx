@@ -3,9 +3,18 @@
 import { Suspense, useEffect, useRef, type ComponentType } from 'react';
 import { usePathname } from 'next/navigation';
 import Link from 'next/link';
-import { Building2, ClipboardList, LayoutDashboard, Settings, Users, X } from 'lucide-react';
-import { PLATFORM_USERS_SEARCH_SECTION } from '@iwana/shared';
+import {
+  Building2,
+  ClipboardList,
+  ContactRound,
+  LayoutDashboard,
+  Settings,
+  Users,
+  X,
+} from 'lucide-react';
+import { PLATFORM_USERS_SEARCH_SECTION, PlatformRole } from '@iwana/shared';
 import { cn, interactiveFocusClassName } from '@iwana/ui';
+import { useAuth } from '@/components/auth/AuthProvider';
 import { usePlatformBrandingAssets } from '@/components/branding/PlatformBrandingProvider';
 import { PLATFORM_UI_COPY } from '@/lib/platform-ui-copy';
 import { PlatformBrandMark } from './PlatformBrandMark';
@@ -19,6 +28,7 @@ interface SidebarProps {
 
 interface NavItem {
   href: string;
+  systemAdminOnly?: boolean;
   label: string;
   icon: ComponentType<{ className?: string; 'aria-hidden'?: boolean }>;
 }
@@ -33,6 +43,12 @@ const navItems: NavItem[] = [
     label: PLATFORM_UI_COPY.navigation.users,
     icon: Users,
   },
+  {
+    href: '/users',
+    label: PLATFORM_UI_COPY.users.title,
+    icon: ContactRound,
+    systemAdminOnly: true,
+  },
   { href: '/audit-logs', label: PLATFORM_UI_COPY.navigation.audit, icon: ClipboardList },
   { href: '/settings', label: PLATFORM_UI_COPY.navigation.settings, icon: Settings },
 ];
@@ -43,10 +59,14 @@ interface NavItemsProps {
 
 const NavItems = ({ desktopCollapsed }: NavItemsProps) => {
   const pathname = usePathname();
+  const { user } = useAuth();
+  const visibleItems = navItems.filter(
+    (item) => !item.systemAdminOnly || user?.role === PlatformRole.SYSTEM_ADMIN,
+  );
 
   return (
     <ul className="flex flex-col gap-1 px-2">
-      {navItems.map((item) => {
+      {visibleItems.map((item) => {
         const isActive = pathname === item.href || pathname.startsWith(`${item.href}/`);
         const Icon = item.icon;
 

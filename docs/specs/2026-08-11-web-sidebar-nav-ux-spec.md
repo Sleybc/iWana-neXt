@@ -1,5 +1,7 @@
 # UX spec — Menú lateral / nav (`apps/web`)
 
+> **Enmienda v1.1 · 2026-12-02.** La lista plana muestra «Usuarios de empresa» (`/users`) después de «Usuarios internos» solo para administradores de plataforma (`SYSTEM_ADMIN`). Para soporte y mientras se resuelve la sesión, rige la lista de cinco destinos de la versión 1.0.
+
 **Versión:** 1.0  
 **Estado:** Congelado  
 **Fecha:** 2026-08-11  
