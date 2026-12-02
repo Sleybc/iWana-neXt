@@ -138,6 +138,7 @@ describe('OrganizationController HTTP', () => {
     replaceBusinessHours: jest.fn(),
     replaceAssignments: jest.fn(),
     replaceResponsibilities: jest.fn(),
+    getExceptions: jest.fn(),
   };
   const effectivePermissionsServiceMock = {
     getEffectivePermissionsForUser: jest.fn(),
@@ -186,7 +187,10 @@ describe('OrganizationController HTTP', () => {
 
         if (userId === 'usr-admin-site-scoped') {
           return siteId === '243f5a18-4adc-4ca5-8cce-f55b70a3412e'
-            ? [AccessPermissionKey.ORGANIZATION_SITES_READ]
+            ? [
+                AccessPermissionKey.ORGANIZATION_SITES_READ,
+                AccessPermissionKey.ORGANIZATION_HOURS_MANAGE,
+              ]
             : [];
         }
 
@@ -368,6 +372,61 @@ describe('OrganizationController HTTP', () => {
       .expect(({ body }) => {
         expect(body.data.id).toBe('243f5a18-4adc-4ca5-8cce-f55b70a3412e');
       });
+  });
+
+  describe('alcance por sede solo en handlers marcados (ADR-120 D4, S-10)', () => {
+    const SITE_A = '243f5a18-4adc-4ca5-8cce-f55b70a3412e';
+
+    it('ruta no marcada: el perfil de la sede A con ?siteId=A recibe 403', async () => {
+      await request(app.getHttpServer())
+        .get(`/api/v1/organization/sites?siteId=${SITE_A}`)
+        .set('Authorization', 'Bearer admin-site-scoped-token')
+        .expect(403);
+      expect(organizationServiceMock.findAll).not.toHaveBeenCalled();
+      expect(effectivePermissionsServiceMock.getEffectivePermissionsForUser).toHaveBeenCalledWith(
+        'usr-admin-site-scoped',
+        undefined,
+      );
+    });
+
+    it('ruta marcada: el mismo perfil con ?siteId=A pasa y el servicio filtra por A', async () => {
+      organizationServiceMock.getExceptions.mockResolvedValue([]);
+
+      await request(app.getHttpServer())
+        .get(`/api/v1/organization/business-hours/exceptions?siteId=${SITE_A}`)
+        .set('Authorization', 'Bearer admin-site-scoped-token')
+        .expect(200);
+      expect(organizationServiceMock.getExceptions).toHaveBeenCalledWith(SITE_A);
+    });
+
+    it('ruta marcada: la sede en un campo que el servicio no usa no cuenta (403)', async () => {
+      await request(app.getHttpServer())
+        .get(`/api/v1/organization/business-hours/exceptions?organizationSiteId=${SITE_A}`)
+        .set('Authorization', 'Bearer admin-site-scoped-token')
+        .expect(403);
+      expect(organizationServiceMock.getExceptions).not.toHaveBeenCalled();
+    });
+
+    it('ruta marcada: un siteId que no es UUID devuelve 400, nunca 500', async () => {
+      await request(app.getHttpServer())
+        .get('/api/v1/organization/business-hours/exceptions?siteId=no-es-uuid')
+        .set('Authorization', 'Bearer admin-token')
+        .expect(400);
+      expect(organizationServiceMock.getExceptions).not.toHaveBeenCalled();
+    });
+
+    it('sin siteId decide como hoy: el perfil sin sede pasa', async () => {
+      organizationServiceMock.getExceptions.mockResolvedValue([]);
+
+      await request(app.getHttpServer())
+        .get('/api/v1/organization/business-hours/exceptions')
+        .set('Authorization', 'Bearer admin-token')
+        .expect(200);
+      expect(effectivePermissionsServiceMock.getEffectivePermissionsForUser).toHaveBeenCalledWith(
+        'usr-admin',
+        undefined,
+      );
+    });
   });
 
   it('PATCH /api/v1/organization/sites/:id acepta capabilities vacío', async () => {

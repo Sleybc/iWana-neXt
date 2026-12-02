@@ -89,6 +89,20 @@ Las tablas con comandos y fuente están en el plan, secciones «Línea base de p
 | SEC-2 | El detalle de factura descifraba el documento del adquirente sin `crm.subscribers.document.read`. **Corregido:** toda respuesta JSON de `BillingDocumentsController` lo enmascara (interceptor a cualquier profundidad, con una prueba que recorre los 8 handlers JSON). `PermissionsGuard` deja los permisos efectivos en el request solo si no hay `siteId`, para que un permiso de sede no desenmascare. El PDF y el correo conservan el documento completo, por decisión del CTO del 2026-12-01. El portal muestra «Restringido por tu rol». sec-eng: GO condicionado, con el hallazgo de sede corregido | `sr-backend` | Cerrado en el commit de SEC-2 |
 | SEC-3 | Por P-5, el actor de plataforma puede degradar al último ADMIN que no es el principal | — | Aceptado hasta la ola 7 |
 
+### S-10: alcance por sede (requisito de la ola 1)
+
+- **Qué pasaba:** `PermissionsGuard` activaba perfiles de sede con el `siteId` del cliente en cualquier ruta.
+- **Corrección:** ahora solo lo hace en los handlers marcados con `@SiteScopedPermissions({ from, key })`, que leen la sede del campo exacto con que filtra su servicio. Son 10: 9 de Organización y la bandeja de órdenes de ejecución. En el resto decide sin sede.
+- **Gate:** la regla 5 del gate de arquitectura mantiene la lista cerrada.
+- **`POST /wfm/visit-requests`:** no se marca, porque su servicio no filtra por sede. Queda para la ola 8.
+- **Impacto en el estable:** ninguno; sus 12 perfiles son de sistema y ninguno tiene sede.
+- **Validación:** `siteId` de `getExceptions` con `ParseUUIDPipe`.
+- **sec-eng:** GO. Las condiciones latentes para retirar `@Roles` de Organización quedan como requisitos de la ola 3 del plan.
+
+### Rojo de CI tras la ola 0
+
+El run 46858514307 sobre `4ea50ed3` falló en `194_198_import_uisp_schema.integration.spec.ts`: esperaba `migration.import.manage` como `ASSIGNABLE`, y la 226 la pasa a `ADMIN_ONLY`. Lo corrige `0041bda0`. B10 había corrido solo 4 suites de integración de db: la próxima ola corre todas.
+
 ### Atajos con límite
 
 - `// atajo:` H-7: Organización sigue leyendo tablas de access-control desde su adaptador. Pasa a un puerto en la ola 3.

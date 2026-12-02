@@ -37,6 +37,7 @@ import { Roles } from '../auth/decorators/roles.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { Permissions } from '../access-control/decorators/permissions.decorator';
+import { SiteScopedPermissions } from '../access-control/decorators/site-scoped-permissions.decorator';
 import { PermissionsGuard } from '../access-control/guards/permissions.guard';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
 import { JwtPayload } from '../auth/interfaces/jwt-payload.interface';
@@ -177,6 +178,7 @@ export class ExecutionOrdersController {
   @ExecutionOrderTenantScoped()
   @Roles(UserRole.ADMIN, UserRole.NOC, UserRole.SUPPORT, UserRole.TECHNICIAN, UserRole.CONTRACTOR)
   @Permissions(AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ)
+  @SiteScopedPermissions({ from: 'query', key: 'organizationSiteId' })
   @ApiOperation({ summary: 'Listar OT de ejecución del tenant (bandeja)' })
   @ApiQuery({ name: 'status', required: false, enum: ExecutionOrderStatus })
   @ApiQuery({ name: 'result', required: false, enum: ExecutionOrderResult })

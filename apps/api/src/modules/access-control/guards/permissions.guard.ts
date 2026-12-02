@@ -3,6 +3,10 @@ import { Reflector } from '@nestjs/core';
 import { AccessPermissionKey } from '@iwana/shared';
 import { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
 import { PERMISSIONS_KEY } from '../decorators/permissions.decorator';
+import {
+  SITE_SCOPED_PERMISSIONS_KEY,
+  type SiteScopeInput,
+} from '../decorators/site-scoped-permissions.decorator';
 import { EffectivePermissionsService } from '../services/effective-permissions.service';
 
 /**
@@ -10,7 +14,8 @@ import { EffectivePermissionsService } from '../services/effective-permissions.s
  * la proyección de campos los use sin una segunda lectura de caché. Solo los del tenant sin sede:
  * el `siteId` lo envía el cliente y activaría perfiles de sede sobre datos de todo el tenant
  * (SEC-2). Ausentes con sede, en tokens de plataforma y en rutas sin `@Permissions`: quien los
- * lea los trata como ninguno y enmascara.
+ * lea los trata como ninguno y enmascara. Con sede solo decide en handlers con
+ * `@SiteScopedPermissions` (S-10).
  */
 export interface RequestWithEffectivePermissions {
   effectivePermissions?: readonly AccessPermissionKey[];
@@ -54,7 +59,12 @@ export class PermissionsGuard implements CanActivate {
       return true;
     }
 
-    const scopedSiteId = this.resolveScopedSiteId(request);
+    // La sede la envía el cliente: solo cuenta en handlers marcados (ADR-120 D4, S-10).
+    const siteScope = this.reflector.getAllAndOverride<SiteScopeInput | undefined>(
+      SITE_SCOPED_PERMISSIONS_KEY,
+      [context.getHandler(), context.getClass()],
+    );
+    const scopedSiteId = siteScope ? this.resolveScopedSiteId(request, siteScope) : undefined;
 
     const effectivePermissions =
       await this.effectivePermissionsService.getEffectivePermissionsForUser(user.sub, scopedSiteId);
@@ -75,22 +85,15 @@ export class PermissionsGuard implements CanActivate {
     return true;
   }
 
-  private resolveScopedSiteId(request: {
-    params?: Record<string, string | undefined>;
-    body?: Record<string, unknown>;
-    query?: Record<string, string | undefined>;
-  }): string | undefined {
-    const body = request.body ?? {};
-
-    const candidates = [
-      request.params?.siteId,
-      request.params?.organizationSiteId,
-      typeof body['siteId'] === 'string' ? body['siteId'] : undefined,
-      typeof body['organizationSiteId'] === 'string' ? body['organizationSiteId'] : undefined,
-      request.query?.siteId,
-      request.query?.organizationSiteId,
-    ];
-
-    return candidates.find((value) => typeof value === 'string' && value.length > 0);
+  private resolveScopedSiteId(
+    request: {
+      params?: Record<string, string | undefined>;
+      body?: Record<string, unknown>;
+      query?: Record<string, string | undefined>;
+    },
+    { from, key }: SiteScopeInput,
+  ): string | undefined {
+    const value: unknown = (request[from] as Record<string, unknown> | undefined)?.[key];
+    return typeof value === 'string' && value.length > 0 ? value : undefined;
   }
 }

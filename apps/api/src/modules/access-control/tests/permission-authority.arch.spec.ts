@@ -172,4 +172,83 @@ describe('Gate de autoridad por permiso en las rutas de tenant', () => {
       expect(appModule).not.toMatch(/APP_GUARD[^}]*AudienceGuard/u);
     });
   });
+
+  describe('regla 5: el alcance por sede solo vale en handlers cuyo servicio filtra por esa sede', () => {
+    /**
+     * Lista cerrada (ADR-120 D4, S-10): `ruta → campo de la sede → porqué filtra`. Añadir un
+     * handler exige que su servicio filtre por esa misma sede y escribir aquí la evidencia.
+     */
+    const SITE_SCOPED_HANDLERS: Record<string, { input: string; reason: string }> = {
+      'DELETE /organization/sites/:siteId': {
+        input: 'params.siteId',
+        reason: 'remove(siteId) da de baja solo esa sede',
+      },
+      'DELETE /organization/sites/:siteId/business-hours': {
+        input: 'params.siteId',
+        reason: 'clearSiteOverride(siteId) borra solo el horario de esa sede',
+      },
+      'GET /organization/business-hours/exceptions': {
+        input: 'query.siteId',
+        reason: 'getExceptions(siteId) lee las de esa sede y las de empresa (sede nula)',
+      },
+      'GET /organization/sites/:siteId': {
+        input: 'params.siteId',
+        reason: 'findOne(siteId) lee solo esa sede',
+      },
+      'GET /tasks/execution-orders': {
+        input: 'query.organizationSiteId',
+        reason: 'list() filtra order.organization_site_id = organizationSiteId, conteos incluidos',
+      },
+      'PATCH /organization/sites/:siteId': {
+        input: 'params.siteId',
+        reason: 'update(siteId) escribe solo esa sede',
+      },
+      'POST /organization/business-hours/exceptions': {
+        input: 'body.organizationSiteId',
+        reason: 'createException() crea la excepción en esa sede',
+      },
+      'PUT /organization/sites/:siteId/assignments': {
+        input: 'params.siteId',
+        reason: 'replaceAssignments(siteId) reemplaza solo las asignaciones de esa sede',
+      },
+      'PUT /organization/sites/:siteId/business-hours': {
+        input: 'params.siteId',
+        reason: 'replaceBusinessHours(siteId) reemplaza solo el horario de esa sede',
+      },
+      'PUT /organization/sites/:siteId/responsibilities': {
+        input: 'params.siteId',
+        reason: 'replaceResponsibilities(siteId) reemplaza solo los responsables de esa sede',
+      },
+    };
+    const marked = allRoutes.filter((route) => route.siteScope !== null);
+
+    it('los handlers marcados son exactamente los de la lista cerrada', () => {
+      expect(sorted(marked.map((route) => route.id))).toEqual(
+        sorted(Object.keys(SITE_SCOPED_HANDLERS)),
+      );
+    });
+
+    it('cada uno lee la sede del campo declarado y documenta su filtro en una línea', () => {
+      for (const route of marked) {
+        const entry = SITE_SCOPED_HANDLERS[route.id];
+        expect(`${route.id} ${route.siteScope?.from}.${route.siteScope?.key}`).toBe(
+          `${route.id} ${entry?.input}`,
+        );
+        expect(entry?.reason.trim().length).toBeGreaterThan(0);
+        expect(entry?.reason).not.toContain('\n');
+      }
+    });
+
+    it('cada uno declara @Permissions, tiene PermissionsGuard y, con params, la ruta trae ese parámetro', () => {
+      const offenders = marked
+        .filter(
+          (route) =>
+            !declaresPermissions(route) ||
+            !hasPermissionsGuard(route) ||
+            (route.siteScope?.from === 'params' && !route.id.includes(`:${route.siteScope.key}`)),
+        )
+        .map((route) => route.id);
+      expect(offenders).toEqual([]);
+    });
+  });
 });

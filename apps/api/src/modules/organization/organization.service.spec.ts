@@ -712,4 +712,19 @@ describe('OrganizationService', () => {
       );
     });
   });
+
+  describe('getExceptions: filtro por la sede que marca @SiteScopedPermissions (S-10)', () => {
+    it('con sede solo lee las de esa sede y las de empresa; nunca las de otra sede', async () => {
+      const find = jest.fn().mockResolvedValue([]);
+      mockTenantRun({ find });
+
+      await service.getExceptions('site-a');
+
+      const where = find.mock.calls[0]?.[1]?.where as Array<Record<string, unknown>>;
+      expect(where).toHaveLength(2);
+      expect(where[0]).toEqual({ tenantId: 'tenant-test', organizationSiteId: 'site-a' });
+      expect(where[1]?.['tenantId']).toBe('tenant-test');
+      expect(where[1]?.['organizationSiteId']).toMatchObject({ _type: 'isNull' });
+    });
+  });
 });

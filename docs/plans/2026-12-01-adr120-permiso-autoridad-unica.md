@@ -15,7 +15,7 @@ Alcance de este plan:
 | G-A | ADR-120 `Aprobado` | Cerrado (CTO, 2026-12-01, `02479c8e`) |
 | G-B | Addendum PRD-MOD00 §4.3.5 aprobado por el CTO, con P-5 reconocida | Cerrado (CTO, 2026-12-01: «Apruebo y reconozco P-5»). AI-SEC-ENG: GO condicionado, con las correcciones incorporadas |
 | G-C | S-13: NIT y documento fiscal sin `crm.subscribers.document.read`. Requisito de la ola 1, no de la ola 0 | Cerrado: `4ad431b7`, desplegado en el estable con CA-11 93/93. Su CI salió en rojo por tres pruebas; la corrección `074728dd` está publicada y su CI corre |
-| G-D | S-10 (alcance por sede) y S-12 (auditoría del delta). Requisitos de la ola 1 | S-12 lo cierra la ola 0 (B3); S-10 abierto |
+| G-D | S-10 (alcance por sede) y S-12 (auditoría del delta). Requisitos de la ola 1 | Cerrado: S-12 en la ola 0 (B3); S-10 con `@SiteScopedPermissions` en 10 handlers (sec-eng: GO) |
 
 ## Hallazgos que el plan absorbe
 
@@ -69,11 +69,13 @@ El alcance y las rutas de cada ola están en [ADR-120 §6](../adrs/ADR-120-Permi
 
 | Ola | Requisitos |
 | --- | --- |
-| 1 | Ola 0 en G6.5; G-D (S-10); P-1 a P-4; H-4; grupos de campos y claves por superficie de §4.3.5 |
+| 1 | Ola 0 en G6.5; P-1 a P-4; H-4; grupos de campos y claves por superficie de §4.3.5 |
 | 2 | H-1, con la foto de la ola 0 como base; separar la importación de clientes de la de usuarios (SR-11) |
+| 3 | Antes de retirar `@Roles` de Organización: la anti escalada con lista vacía (`organization.service.ts:156`, `access-escalation.service.ts:90`) y el 409 que revela códigos de otras sedes (`:755`). Marcar `PATCH .../exceptions/:id` solo si su servicio filtra por sede |
 | 4 | Decisiones por rol dentro de servicios (`tasks.service.ts`, `comment-visibility.ts`) |
 | 6 | Verificar los roles de 34 rutas de commercial |
 | 7 | Separar el alta de datos de `users.manage`; permiso propio para `GET /users/export` y minimizar sus campos de seguridad (SR-10); clasificar `PATCH tenants/me/settings` (SR-13); cerrar P-5 |
+| 8 | `POST /wfm/visit-requests` acota por sede antes de marcarse con `@SiteScopedPermissions` (S-10) |
 
 ## Dispatch de agentes y skills (ola 0)
 

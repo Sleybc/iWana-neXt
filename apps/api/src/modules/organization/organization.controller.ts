@@ -25,6 +25,7 @@ import { ListMetaDto } from '../../common/pagination';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
 import { CrmListLimitPipe, CrmListPagePipe } from '../crm/pipes/crm-list-pagination.pipe';
 import { Permissions } from '../access-control/decorators/permissions.decorator';
+import { SiteScopedPermissions } from '../access-control/decorators/site-scoped-permissions.decorator';
 import { PermissionsGuard } from '../access-control/guards/permissions.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -116,6 +117,7 @@ export class OrganizationController {
   @Get('sites/:siteId')
   @Roles(UserRole.ADMIN, UserRole.NOC, UserRole.SUPPORT, UserRole.ACCOUNTANT, UserRole.HR)
   @Permissions(AccessPermissionKey.ORGANIZATION_SITES_READ)
+  @SiteScopedPermissions({ from: 'params', key: 'siteId' })
   @ApiOperation({ summary: 'Obtener el detalle de una sede' })
   @ApiResponse({ status: 200, description: 'Detalle de la sede.' })
   async findOne(@Param('siteId', ParseUUIDPipe) siteId: string) {
@@ -126,6 +128,7 @@ export class OrganizationController {
   @Patch('sites/:siteId')
   @Roles(UserRole.ADMIN)
   @Permissions(AccessPermissionKey.ORGANIZATION_SITES_MANAGE)
+  @SiteScopedPermissions({ from: 'params', key: 'siteId' })
   @ApiOperation({ summary: 'Actualizar datos básicos de una sede' })
   @ApiResponse({ status: 200, description: 'Sede actualizada correctamente.' })
   async update(
@@ -141,6 +144,7 @@ export class OrganizationController {
   @Delete('sites/:siteId')
   @Roles(UserRole.ADMIN)
   @Permissions(AccessPermissionKey.ORGANIZATION_SITES_MANAGE)
+  @SiteScopedPermissions({ from: 'params', key: 'siteId' })
   @ApiOperation({ summary: 'Dar de baja lógica a una sede organizacional' })
   @ApiResponse({ status: 200, description: 'Sede dada de baja correctamente.' })
   async remove(
@@ -155,6 +159,7 @@ export class OrganizationController {
   @Put('sites/:siteId/business-hours')
   @Roles(UserRole.ADMIN)
   @Permissions(AccessPermissionKey.ORGANIZATION_HOURS_MANAGE)
+  @SiteScopedPermissions({ from: 'params', key: 'siteId' })
   @ApiOperation({ summary: 'Reemplazar el horario institucional de una sede' })
   @ApiResponse({ status: 200, description: 'Horario actualizado.' })
   async replaceBusinessHours(
@@ -174,6 +179,7 @@ export class OrganizationController {
   @Put('sites/:siteId/assignments')
   @Roles(UserRole.ADMIN)
   @Permissions(AccessPermissionKey.ORGANIZATION_ASSIGNMENTS_MANAGE)
+  @SiteScopedPermissions({ from: 'params', key: 'siteId' })
   @ApiOperation({ summary: 'Reemplazar asignaciones activas de usuarios para una sede' })
   @ApiResponse({ status: 200, description: 'Asignaciones actualizadas.' })
   async replaceAssignments(
@@ -193,6 +199,7 @@ export class OrganizationController {
   @Put('sites/:siteId/responsibilities')
   @Roles(UserRole.ADMIN)
   @Permissions(AccessPermissionKey.ORGANIZATION_ASSIGNMENTS_MANAGE)
+  @SiteScopedPermissions({ from: 'params', key: 'siteId' })
   @ApiOperation({ summary: 'Reemplazar responsables activos de una sede' })
   @ApiResponse({ status: 200, description: 'Responsables actualizados.' })
   async replaceResponsibilities(
@@ -241,6 +248,7 @@ export class OrganizationController {
   @Delete('sites/:siteId/business-hours')
   @Roles(UserRole.ADMIN)
   @Permissions(AccessPermissionKey.ORGANIZATION_HOURS_MANAGE)
+  @SiteScopedPermissions({ from: 'params', key: 'siteId' })
   @ApiOperation({ summary: 'Limpiar override semanal de sede y volver a horario base empresa' })
   @ApiResponse({ status: 200, description: 'Override eliminado; la sede usa horario base.' })
   async clearSiteOverride(
@@ -256,9 +264,10 @@ export class OrganizationController {
   @Get('business-hours/exceptions')
   @Roles(UserRole.ADMIN, UserRole.NOC, UserRole.SUPPORT, UserRole.ACCOUNTANT)
   @Permissions(AccessPermissionKey.ORGANIZATION_HOURS_MANAGE)
+  @SiteScopedPermissions({ from: 'query', key: 'siteId' })
   @ApiOperation({ summary: 'Listar excepciones de horario por fecha (festivos y cierres)' })
   @ApiResponse({ status: 200, description: 'Lista de excepciones.' })
-  async getExceptions(@Query('siteId') siteId?: string) {
+  async getExceptions(@Query('siteId', new ParseUUIDPipe({ optional: true })) siteId?: string) {
     const data = await this.organizationService.getExceptions(siteId);
     return { data };
   }
@@ -266,6 +275,7 @@ export class OrganizationController {
   @Post('business-hours/exceptions')
   @Roles(UserRole.ADMIN)
   @Permissions(AccessPermissionKey.ORGANIZATION_HOURS_MANAGE)
+  @SiteScopedPermissions({ from: 'body', key: 'organizationSiteId' })
   @ApiOperation({ summary: 'Crear excepción de horario por fecha' })
   @ApiResponse({ status: 201, description: 'Excepción creada.' })
   async createException(

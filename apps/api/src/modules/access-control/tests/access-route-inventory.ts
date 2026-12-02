@@ -11,6 +11,10 @@ import { AUDIENCE_KEY, type RouteAudience } from '../../auth/decorators/audience
 import { IS_PUBLIC_KEY } from '../../auth/decorators/public.decorator';
 import { ROLES_KEY } from '../../auth/decorators/roles.decorator';
 import { PERMISSIONS_KEY } from '../decorators/permissions.decorator';
+import {
+  SITE_SCOPED_PERMISSIONS_KEY,
+  type SiteScopeInput,
+} from '../decorators/site-scoped-permissions.decorator';
 
 /**
  * Inventario de rutas por metadatos de NestJS, sin levantar el sistema (ADR-120 D7.3).
@@ -26,6 +30,8 @@ export interface RouteRecord {
   roles: string[] | null;
   /** `@Permissions` efectivo, con la misma regla. */
   permissions: string[] | null;
+  /** `@SiteScopedPermissions` efectivo (ADR-120 D4); la foto congelada no lo incluye. */
+  siteScope: SiteScopeInput | null;
   /** Guards de clase y de handler, por nombre y ordenados. */
   guards: string[];
   /** Guards de clase y de handler en su orden de ejecución (el gate exige el de audiencia). */
@@ -137,6 +143,7 @@ export function collectRoutes(): RouteRecord[] {
           handler: name,
           roles: overriding<string[]>(handler, controller, ROLES_KEY),
           permissions: overriding<string[]>(handler, controller, PERMISSIONS_KEY),
+          siteScope: overriding<SiteScopeInput>(handler, controller, SITE_SCOPED_PERMISSIONS_KEY),
           guards: guardNames(controller, handler),
           guardOrder: orderedGuardNames(controller, handler),
           audience: overriding<RouteAudience>(handler, controller, AUDIENCE_KEY),
