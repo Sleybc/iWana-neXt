@@ -2,7 +2,8 @@
  * Documentos solo lista archivos (spec MOD05↔MOD14 2026-11-13 D1, CA-1): ya no recibe el estado de
  * cuenta ni lista documentos de cobro emitidos o importados; viven en Facturación → Facturas.
  */
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
+import { renderWithTooltips as render } from '@/test-utils/render-with-tooltips';
 import { AccessPermissionKey, type SignedContractDocument } from '@iwana/shared';
 import { billingApi, crmApi, subscriberDocumentsApi } from '@/lib/api-client';
 import { SubscriberDocumentsPanel } from './SubscriberDocumentsPanel';

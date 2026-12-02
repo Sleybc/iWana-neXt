@@ -1,4 +1,5 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import { renderWithTooltips as render } from '@/test-utils/render-with-tooltips';
 import { UserRole, UserStatus } from '@iwana/shared';
 import { UsersClient } from './UsersClient';
 import { EMPTY_LIST_META } from '@/lib/list-meta';

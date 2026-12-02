@@ -4,7 +4,8 @@
  * de Facturación. Desde la spec MOD05↔MOD14 2026-11-13 (D1, CA-1) solo lista archivos: los
  * documentos de cobro viven en Facturación → Facturas.
  */
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
+import { renderWithTooltips as render } from '@/test-utils/render-with-tooltips';
 import userEvent from '@testing-library/user-event';
 import { AccessPermissionKey } from '@iwana/shared';
 import { ApiError, billingApi, contractsApi, crmApi } from '@/lib/api-client';
@@ -167,6 +168,9 @@ describe('SubscriberDocumentsPanel', () => {
     const link = within(items[0]!).getByRole('link', { name: 'Abrir Documento de identidad' });
     expect(link).toHaveAttribute('href', '/api/v1/media/v2');
     expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(link).not.toHaveAttribute('title');
+    act(() => link.focus());
+    expect(screen.getByRole('tooltip')).toHaveTextContent('Abrir');
     expect(within(items[1]!).queryByRole('link')).not.toBeInTheDocument();
     expect(safeDocumentHref('//otro.example.test/x')).toBeNull();
     expect(safeDocumentHref('/\\otro.example.test/x')).toBeNull();

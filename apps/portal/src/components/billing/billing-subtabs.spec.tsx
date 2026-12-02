@@ -2,7 +2,8 @@
  * Facturación dividida en Facturas, Pagos y Estado de cuenta (spec MOD05↔MOD14 2026-11-13 D2, R1):
  * subpestañas por URL (`?tab=facturacion&sub=…`), accesibles con teclado y con estado conservado.
  */
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
+import { renderWithTooltips as render } from '@/test-utils/render-with-tooltips';
 import userEvent from '@testing-library/user-event';
 import { AccessPermissionKey, type BillingAccountStatement } from '@iwana/shared';
 import { SubscriberBillingTab, billingSubtab } from './SubscriberBillingTab';

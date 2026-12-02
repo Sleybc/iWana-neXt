@@ -2,7 +2,8 @@
  * Contrato firmado en la pestaña Documentos (cierre de venta, bloque G; spec §5 G, CA-9) e
  * insignia «Pendiente de firma» (bloque F; CA-5).
  */
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
+import { renderWithTooltips as render } from '@/test-utils/render-with-tooltips';
 import userEvent from '@testing-library/user-event';
 import {
   AccessPermissionKey,

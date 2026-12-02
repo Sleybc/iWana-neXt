@@ -1,4 +1,6 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { renderWithTooltips as render } from '@/test-utils/render-with-tooltips';
 import type { ComponentProps } from 'react';
 import { PlatformRole, UserRole, UserStatus } from '@iwana/shared';
 import { UsersTable } from './UsersTable';
@@ -203,12 +205,11 @@ describe('UsersTable', () => {
     const deleteAsAdmin = screen.getByRole('button', {
       name: 'Eliminar usuario admin2@example.com',
     });
-    expect(deleteAsAdmin).toBeDisabled();
-    expect(deleteAsAdmin).toHaveAttribute(
-      'title',
+    expect(deleteAsAdmin).toHaveAttribute('aria-disabled', 'true');
+    expect(deleteAsAdmin).not.toHaveAttribute('title');
+    expect(deleteAsAdmin).toHaveAccessibleDescription(
       'No puedes eliminar a otro administrador de la empresa',
     );
-    expect(deleteAsAdmin).toHaveAttribute('aria-describedby', 'delete-blocked-admin-2');
     expect(screen.getByText('No puedes eliminar a otro administrador de la empresa')).toHaveClass(
       'sr-only',
     );
@@ -241,7 +242,9 @@ describe('UsersTable', () => {
       name: 'Eliminar usuario admin2@example.com',
     });
     expect(deleteAsSystemAdmin).not.toBeDisabled();
-    expect(deleteAsSystemAdmin).toHaveAttribute('title', 'Eliminar usuario');
+    expect(deleteAsSystemAdmin).not.toHaveAttribute('aria-disabled');
+    act(() => deleteAsSystemAdmin.focus());
+    expect(screen.getByRole('tooltip')).toHaveTextContent('Eliminar usuario');
   });
 
   describe('Reiniciar contraseña de un administrador', () => {
@@ -249,17 +252,40 @@ describe('UsersTable', () => {
     const blockedReason =
       'Solo un administrador de plataforma puede reiniciar la contraseña de otro administrador.';
 
-    it('queda desactivado con su motivo cuando el actor es un administrador de empresa', () => {
+    it('Tab revela ambos motivos y Enter, Espacio y clic no ejecutan las acciones bloqueadas', async () => {
       const { props } = renderTable({ users: [adminUser] });
 
       const reset = screen.getByRole('button', { name: resetName });
-      expect(reset).toBeDisabled();
-      expect(reset).toHaveAttribute('title', blockedReason);
-      expect(reset).toHaveAttribute('aria-describedby', 'reset-blocked-admin-2');
-      expect(screen.getByText(blockedReason)).toHaveClass('sr-only');
+      const keyboard = userEvent.setup();
+      const edit = screen.getByRole('button', { name: 'Editar usuario admin2@example.com' });
+      act(() => edit.focus());
 
+      await keyboard.tab();
+      expect(reset).toHaveFocus();
+      expect(reset).toHaveAttribute('aria-disabled', 'true');
+      expect(reset).toHaveAccessibleDescription(blockedReason);
+      expect(screen.getByRole('tooltip')).toHaveTextContent(blockedReason);
+
+      await keyboard.keyboard('{Escape}');
+      expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+      expect(reset).toHaveFocus();
+      await keyboard.keyboard('{Enter} ');
       fireEvent.click(reset);
       expect(props.onResetPassword).not.toHaveBeenCalled();
+
+      const remove = screen.getByRole('button', { name: 'Eliminar usuario admin2@example.com' });
+      await keyboard.tab();
+      expect(remove).toHaveFocus();
+      expect(remove).toHaveAttribute('aria-disabled', 'true');
+      expect(remove).toHaveAccessibleDescription(
+        'No puedes eliminar a otro administrador de la empresa',
+      );
+      expect(screen.getByRole('tooltip')).toHaveTextContent(
+        'No puedes eliminar a otro administrador de la empresa',
+      );
+      await keyboard.keyboard('{Enter} ');
+      fireEvent.click(remove);
+      expect(props.onDelete).not.toHaveBeenCalled();
     });
 
     it('queda habilitado cuando el actor es un administrador de plataforma', () => {
@@ -271,7 +297,7 @@ describe('UsersTable', () => {
 
       const reset = screen.getByRole('button', { name: resetName });
       expect(reset).toBeEnabled();
-      expect(reset).toHaveAttribute('title', 'Reiniciar contraseña');
+      expect(reset).not.toHaveAttribute('title');
       expect(reset).not.toHaveAttribute('aria-describedby');
       expect(screen.queryByText(blockedReason)).toBeNull();
 

@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { renderWithTooltips as render } from '@/test-utils/render-with-tooltips';
 import type { BillingDocumentResponse } from '@iwana/shared';
 import { billingApi } from '@/lib/api-client';
 import { BillingDocumentList } from './BillingDocumentsClient';

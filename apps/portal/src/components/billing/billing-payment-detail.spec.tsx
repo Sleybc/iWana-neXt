@@ -3,7 +3,8 @@
  * CA-5, CA-7): facturas cubiertas, desasociar con motivo, recibo numerado y su registro de envíos.
  */
 import { randomUUID } from 'node:crypto';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
+import { renderWithTooltips as render } from '@/test-utils/render-with-tooltips';
 import userEvent from '@testing-library/user-event';
 import {
   AccessPermissionKey,

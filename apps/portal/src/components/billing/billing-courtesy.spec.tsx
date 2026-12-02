@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { renderWithTooltips as render } from '@/test-utils/render-with-tooltips';
 import type { BillingDocumentLine, BillingDocumentResponse } from '@iwana/shared';
 import { ApiError } from '@/lib/api-client';
 import { BillingCourtesyDialog } from './BillingCourtesyDialog';

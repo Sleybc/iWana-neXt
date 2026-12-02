@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { renderWithTooltips as render } from '@/test-utils/render-with-tooltips';
 import { axe } from 'jest-axe';
 import type { BillingDocumentResponse } from '@iwana/shared';
 import { BillingConfirmation } from './BillingConfirmation';

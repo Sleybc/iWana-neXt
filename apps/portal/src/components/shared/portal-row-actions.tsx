@@ -1,6 +1,8 @@
-import type { ReactNode } from 'react';
+'use client';
+
+import { useId, type ReactNode } from 'react';
 import { Loader2 } from 'lucide-react';
-import { Button } from '@iwana/ui';
+import { Button, cn, Tooltip } from '@iwana/ui';
 import { PortalActionToolbar } from './portal-ui';
 
 /**
@@ -35,28 +37,61 @@ export function PortalRowIconButton({
   disabled = false,
   busy = false,
   tone,
+  className,
+  blockedReason,
   children,
 }: RowIconProps & {
   onClick: () => void;
   disabled?: boolean;
   busy?: boolean;
+  blockedReason?: string | null;
+  className?: string;
   /** Acciones destructivas (anular): resaltan en rojo al pasar el cursor. */
   tone?: 'danger';
 }) {
-  return (
+  const reasonId = useId();
+  const button = (
     <Button
       type="button"
       variant="ghost"
       size="icon"
-      className={tone === 'danger' ? DANGER_CLASS : ICON_CLASS}
+      className={cn(
+        blockedReason
+          ? 'min-h-11 min-w-11 cursor-not-allowed text-gray-500 dark:text-gray-400'
+          : tone === 'danger'
+            ? DANGER_CLASS
+            : ICON_CLASS,
+        !blockedReason && className,
+      )}
       aria-label={label}
       aria-busy={busy || undefined}
-      title={hint}
-      disabled={disabled}
-      onClick={onClick}
+      aria-disabled={Boolean(blockedReason) || undefined}
+      aria-describedby={blockedReason ? reasonId : undefined}
+      disabled={disabled && !blockedReason}
+      onClick={(event) => {
+        if (disabled || blockedReason) {
+          event.preventDefault();
+          event.stopPropagation();
+          return;
+        }
+        onClick();
+      }}
     >
       {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : children}
     </Button>
+  );
+
+  return (
+    <>
+      <Tooltip label={blockedReason ?? hint} side="top">
+        {button}
+      </Tooltip>
+      {blockedReason && (
+        <span id={reasonId} className="sr-only">
+          {blockedReason}
+        </span>
+      )}
+    </>
   );
 }
 
@@ -68,10 +103,12 @@ export function PortalRowIconLink({
   children,
 }: RowIconProps & { href: string }) {
   return (
-    <Button asChild variant="ghost" size="icon" className={ICON_CLASS}>
-      <a href={href} target="_blank" rel="noopener noreferrer" aria-label={label} title={hint}>
-        {children}
-      </a>
-    </Button>
+    <Tooltip label={hint} side="top">
+      <Button asChild variant="ghost" size="icon" className={ICON_CLASS}>
+        <a href={href} target="_blank" rel="noopener noreferrer" aria-label={label}>
+          {children}
+        </a>
+      </Button>
+    </Tooltip>
   );
 }

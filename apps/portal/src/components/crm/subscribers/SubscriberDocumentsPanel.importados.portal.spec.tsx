@@ -3,7 +3,8 @@
  * cobros importados (D5) salieron de Documentos con la spec MOD05↔MOD14 2026-11-13 (D1, CA-1); su
  * PDF se prueba en Facturas (`billing-imported-pdf.spec.tsx`, `billing-document-pdf-name.spec.ts`).
  */
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
+import { renderWithTooltips as render } from '@/test-utils/render-with-tooltips';
 import userEvent from '@testing-library/user-event';
 import { AccessPermissionKey, type SubscriberDocument } from '@iwana/shared';
 import { ApiError, crmApi, subscriberDocumentsApi, type Contract } from '@/lib/api-client';

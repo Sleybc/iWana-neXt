@@ -1,4 +1,5 @@
-import { render, screen } from '@testing-library/react';
+import { screen } from '@testing-library/react';
+import { renderWithTooltips as render } from '@/test-utils/render-with-tooltips';
 import { suggestFifoAllocations } from '@iwana/shared';
 import type { BillingPaymentResponse } from '@iwana/shared';
 import { BillingPaymentTable } from './BillingPaymentsClient';

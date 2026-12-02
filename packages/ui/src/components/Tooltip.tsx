@@ -30,13 +30,13 @@ export interface TooltipProps {
 
 /**
  * Etiqueta visual de un control cuyo nombre accesible ya es `label` (p. ej. un ítem del menú
- * colapsado). No añade `aria-describedby`: leer el mismo texto dos veces sería ruido.
+ * colapsado). Conserva la descripción accesible del control cuando ya la tiene.
  */
 function Tooltip({ label, side = 'right', align = 'center', children }: TooltipProps) {
   return (
     <TooltipPrimitive.Root>
       <TooltipPrimitive.Trigger asChild>
-        {React.cloneElement(children, { 'aria-describedby': undefined })}
+        {React.cloneElement(children, { 'aria-describedby': children.props['aria-describedby'] })}
       </TooltipPrimitive.Trigger>
       <TooltipPrimitive.Portal>
         <TooltipPrimitive.Content
@@ -45,7 +45,7 @@ function Tooltip({ label, side = 'right', align = 'center', children }: TooltipP
           sideOffset={8}
           collisionPadding={8}
           className={cn(
-            'z-(--z-popover) rounded-md bg-iwana-primary px-2.5 py-1.5 text-xs font-medium text-white shadow-(--shadow-iwana-lg) dark:bg-gray-50 dark:text-iwana-primary',
+            'z-(--z-popover) max-w-[min(20rem,var(--radix-tooltip-content-available-width))] rounded-md bg-iwana-primary px-2.5 py-1.5 text-xs font-medium text-white shadow-(--shadow-iwana-lg) dark:bg-gray-50 dark:text-iwana-primary',
             'data-[state=delayed-open]:animate-in data-[state=instant-open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=delayed-open]:fade-in-0 data-[state=instant-open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=delayed-open]:zoom-in-95 data-[state=instant-open]:zoom-in-95 data-[side=right]:slide-in-from-left-2 data-[side=left]:slide-in-from-right-2 data-[side=top]:slide-in-from-bottom-2 data-[side=bottom]:slide-in-from-top-2',
           )}
         >

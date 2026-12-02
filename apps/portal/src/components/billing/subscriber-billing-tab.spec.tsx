@@ -1,4 +1,5 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
+import { renderWithTooltips as render } from '@/test-utils/render-with-tooltips';
 import type { BillingAccountStatement } from '@iwana/shared';
 import { ApiError } from '@/lib/api-client';
 import { SubscriberBillingTab } from './SubscriberBillingTab';

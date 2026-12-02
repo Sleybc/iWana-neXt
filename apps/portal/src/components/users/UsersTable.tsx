@@ -23,7 +23,6 @@ import {
   PORTAL_USER_STATUS_FILTER_OPTIONS,
 } from '@/lib/user-labels';
 import {
-  PortalActionToolbar,
   PortalDataTableHead,
   PortalDataTableSortableHead,
   PortalEmptyState,
@@ -39,7 +38,8 @@ import {
   portalDataTableShellClassName,
   portalTableRowHoverClassName,
 } from '@/components/shared/portal-ui';
-import { canDeleteUser, getDeleteUserBlockedReason } from './can-delete-user';
+import { PortalRowActions, PortalRowIconButton } from '@/components/shared/portal-row-actions';
+import { getDeleteUserBlockedReason } from './can-delete-user';
 import { getResetPasswordBlockedReason } from './can-reset-user-password';
 
 const TABLE_HEADERS = [
@@ -115,11 +115,8 @@ function isInactiveRowStatus(status: string): boolean {
 
 interface UserRowActionsProps {
   user: InternalUser;
-  deleteAllowed: boolean;
   deleteBlockedReason: string | null;
-  deleteBlockedId: string;
   resetBlockedReason: string | null;
-  resetBlockedId: string;
   preparingEditUserId: string | null;
   isPreparingEdit: boolean;
   onEdit: (user: InternalUser) => void;
@@ -129,11 +126,8 @@ interface UserRowActionsProps {
 
 function UserRowActions({
   user,
-  deleteAllowed,
   deleteBlockedReason,
-  deleteBlockedId,
   resetBlockedReason,
-  resetBlockedId,
   preparingEditUserId,
   isPreparingEdit,
   onEdit,
@@ -143,64 +137,37 @@ function UserRowActions({
   const rowBusy = Boolean(preparingEditUserId);
 
   return (
-    <PortalActionToolbar
-      compact={true}
-      align="end"
-      className="ml-auto !inline-flex !w-fit sm:!w-fit"
-    >
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon"
+    <PortalRowActions>
+      <PortalRowIconButton
+        label={`Editar usuario ${user.email}`}
+        hint="Editar usuario"
         onClick={() => onEdit(user)}
         disabled={rowBusy}
-        aria-busy={isPreparingEdit}
-        aria-label={`Editar usuario ${user.email}`}
-        title={`Editar usuario ${user.email}`}
+        busy={isPreparingEdit}
       >
-        {isPreparingEdit ? (
-          <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-        ) : (
-          <Pencil className="h-4 w-4" aria-hidden="true" />
-        )}
-      </Button>
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon"
+        <Pencil className="h-4 w-4" aria-hidden="true" />
+      </PortalRowIconButton>
+      <PortalRowIconButton
+        label={`Reiniciar contraseña de ${user.email}`}
+        hint="Reiniciar contraseña"
         onClick={() => onResetPassword(user)}
-        disabled={Boolean(resetBlockedReason) || rowBusy}
+        disabled={rowBusy}
+        blockedReason={resetBlockedReason}
         className="hover:bg-amber-50 hover:text-amber-600 dark:hover:bg-amber-900/20 dark:hover:text-amber-400"
-        aria-label={`Reiniciar contraseña de ${user.email}`}
-        title={resetBlockedReason ?? 'Reiniciar contraseña'}
-        aria-describedby={resetBlockedReason ? resetBlockedId : undefined}
       >
         <KeyRound className="h-4 w-4" aria-hidden="true" />
-      </Button>
-      {resetBlockedReason ? (
-        <span id={resetBlockedId} className="sr-only">
-          {resetBlockedReason}
-        </span>
-      ) : null}
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon"
+      </PortalRowIconButton>
+      <PortalRowIconButton
+        label={`Eliminar usuario ${user.email}`}
+        hint="Eliminar usuario"
         onClick={() => onDelete(user)}
-        disabled={!deleteAllowed || rowBusy}
-        className="hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-900/20 dark:hover:text-red-400"
-        aria-label={`Eliminar usuario ${user.email}`}
-        title={deleteBlockedReason ?? 'Eliminar usuario'}
-        aria-describedby={!deleteAllowed && deleteBlockedReason ? deleteBlockedId : undefined}
+        disabled={rowBusy}
+        blockedReason={deleteBlockedReason}
+        tone="danger"
       >
         <Trash2 className="h-4 w-4" aria-hidden="true" />
-      </Button>
-      {!deleteAllowed && deleteBlockedReason ? (
-        <span id={deleteBlockedId} className="sr-only">
-          {deleteBlockedReason}
-        </span>
-      ) : null}
-    </PortalActionToolbar>
+      </PortalRowIconButton>
+    </PortalRowActions>
   );
 }
 
@@ -466,15 +433,12 @@ export function UsersTable({
                   actorUserId: currentUserId,
                   actorRole: currentUserRole,
                 };
-                const deleteAllowed = canDeleteUser(deleteRuleParams);
                 const deleteBlockedReason = getDeleteUserBlockedReason(deleteRuleParams);
                 const isPreparingEdit = preparingEditUserId === user.id;
-                const deleteBlockedId = `delete-blocked-${user.id}`;
                 const resetBlockedReason = getResetPasswordBlockedReason({
                   targetRole: user.role,
                   actorRole: currentUserRole,
                 });
-                const resetBlockedId = `reset-blocked-${user.id}`;
 
                 return (
                   <tr
@@ -564,11 +528,8 @@ export function UsersTable({
                     <td className={portalDataTableCellClassName}>
                       <UserRowActions
                         user={user}
-                        deleteAllowed={deleteAllowed}
                         deleteBlockedReason={deleteBlockedReason}
-                        deleteBlockedId={deleteBlockedId}
                         resetBlockedReason={resetBlockedReason}
-                        resetBlockedId={resetBlockedId}
                         preparingEditUserId={preparingEditUserId}
                         isPreparingEdit={isPreparingEdit}
                         onEdit={onEdit}
