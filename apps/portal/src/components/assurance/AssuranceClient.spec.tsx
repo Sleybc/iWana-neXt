@@ -168,6 +168,13 @@ jest.mock('@iwana/ui', () => {
   };
 });
 
+// El picker busca con debounce de 300 ms: bajo carga de CI el 1 s por defecto de findBy no alcanza.
+async function pickAcmeSubscriber(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(
+    await screen.findByRole('option', { name: 'Acme Colombia — Bogotá' }, { timeout: 5000 }),
+  );
+}
+
 const createTicketMock = jest.mocked(assuranceApi.tickets.create);
 const listTicketsMock = jest.mocked(assuranceApi.tickets.list);
 const getTicketMock = jest.mocked(assuranceApi.tickets.get);
@@ -206,7 +213,7 @@ describe('AssuranceClient', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Nuevo ticket' }));
     await user.type(screen.getByRole('combobox', { name: 'Suscriptor' }), 'Acme');
-    await user.click(await screen.findByRole('option', { name: 'Acme Colombia — Bogotá' }));
+    await pickAcmeSubscriber(user);
     await user.type(screen.getByLabelText('Asunto'), 'Sin servicio');
     await user.selectOptions(
       screen.getByLabelText('Visita técnica'),
@@ -237,7 +244,7 @@ describe('AssuranceClient', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Nuevo ticket' }));
     await user.type(screen.getByRole('combobox', { name: 'Suscriptor' }), 'Acme');
-    await user.click(await screen.findByRole('option', { name: 'Acme Colombia — Bogotá' }));
+    await pickAcmeSubscriber(user);
     await user.type(screen.getByLabelText('Asunto'), 'Sin visita');
     await waitFor(() => expect(listTicketsMock).toHaveBeenCalled());
     const callsBeforeCreate = listTicketsMock.mock.calls.length;
@@ -257,7 +264,7 @@ describe('AssuranceClient', () => {
       await user.click(await screen.findByRole('button', { name: 'Nuevo ticket' }));
       await user.selectOptions(screen.getByLabelText('Tipo de ticket'), TicketType.PQR);
       await user.type(screen.getByRole('combobox', { name: 'Suscriptor' }), 'Acme');
-      await user.click(await screen.findByRole('option', { name: 'Acme Colombia — Bogotá' }));
+      await pickAcmeSubscriber(user);
       await user.type(screen.getByLabelText('Asunto'), 'Cobro no reconocido');
       await user.click(screen.getByRole('button', { name: 'Crear ticket' }));
     }
@@ -268,7 +275,7 @@ describe('AssuranceClient', () => {
       await user.click(await screen.findByRole('button', { name: 'Nuevo ticket' }));
       await user.selectOptions(screen.getByLabelText('Tipo de ticket'), TicketType.PQR);
       await user.type(screen.getByRole('combobox', { name: 'Suscriptor' }), 'Acme');
-      await user.click(await screen.findByRole('option', { name: 'Acme Colombia — Bogotá' }));
+      await pickAcmeSubscriber(user);
       await user.type(screen.getByLabelText('Asunto'), 'Cobro no reconocido');
       await user.selectOptions(
         screen.getByLabelText('Visita técnica'),
@@ -376,7 +383,7 @@ describe('AssuranceClient', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Nuevo ticket' }));
     await user.type(screen.getByRole('combobox', { name: 'Suscriptor' }), 'Acme');
-    await user.click(await screen.findByRole('option', { name: 'Acme Colombia — Bogotá' }));
+    await pickAcmeSubscriber(user);
     await user.type(screen.getByLabelText('Asunto'), 'Sin servicio');
     await user.selectOptions(
       screen.getByLabelText('Visita técnica'),

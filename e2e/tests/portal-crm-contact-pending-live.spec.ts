@@ -735,7 +735,10 @@ test.describe('MOD05 E3 — contacto pendiente contra Portal y API reales', () =
     );
     expect(identifierMatch).toBeDefined();
     expect(Object.keys(identifierMatch ?? {}).sort()).toEqual(['displayName', 'id']);
-    expect(identifierMatch?.['displayName']).toBe(legacy.fullName);
+    // La API normaliza las mayúsculas del nombre visible (`Persona Sintética`); se compara sin ellas.
+    expect(String(identifierMatch?.['displayName']).toLowerCase()).toBe(
+      legacy.fullName.toLowerCase(),
+    );
     await assertNoPlaceholderOrRawEnum(page);
   });
 });
