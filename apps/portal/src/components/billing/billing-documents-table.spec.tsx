@@ -6,6 +6,7 @@ import { PROTECTED_LABEL, PROTECTED_NOTICE, additionalNotice } from './billing-c
 
 const mockDocument = jest.fn();
 const mockDocumentPdf = jest.fn();
+let mockCanReadDocument = true;
 
 jest.mock('@/lib/api-client', () => {
   const actual = jest.requireActual<typeof import('@/lib/api-client')>('@/lib/api-client');
@@ -24,7 +25,11 @@ jest.mock('@/lib/api-client', () => {
 jest.mock('@/components/access-control/permissions-context', () => ({
   usePermissions: (() => {
     let ctx: Record<string, unknown> | undefined;
-    return () => (ctx ??= { hasPermission: () => true });
+    return () =>
+      (ctx ??= {
+        hasPermission: (key: string) =>
+          key === 'crm.subscribers.document.read' ? mockCanReadDocument : true,
+      });
   })(),
 }));
 
@@ -69,6 +74,7 @@ function renderTable(documents: BillingDocumentResponse[]) {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockCanReadDocument = true;
 });
 
 describe('BillingDocumentTable (CA-UX-FAC-05, 07, 13)', () => {
@@ -167,6 +173,24 @@ describe('BillingDocumentTable (CA-UX-FAC-05, 07, 13)', () => {
     fireEvent.click(screen.getByRole('button', { name: /^Ver detalle de la factura/u }));
     await waitFor(() => expect(screen.getByText(PROTECTED_NOTICE)).toBeInTheDocument());
     expect(screen.queryByText('Titular Sintético')).not.toBeInTheDocument();
+  });
+
+  it('sin permiso de documento muestra «Restringido por tu rol» en lugar del número enmascarado', async () => {
+    mockCanReadDocument = false;
+    const masked = { ...BASE.buyerSnapshot!, documentNumber: '••••••0001' };
+    mockDocument.mockResolvedValue({ ...BASE, buyerSnapshot: masked });
+    renderTable([{ ...BASE, buyerSnapshot: masked }]);
+    fireEvent.click(screen.getByRole('button', { name: /^Ver detalle de la factura/u }));
+    await waitFor(() => expect(screen.getByText('Restringido por tu rol')).toBeInTheDocument());
+    expect(screen.queryByText('••••••0001')).not.toBeInTheDocument();
+  });
+
+  it('con permiso de documento muestra la identificación como llega', async () => {
+    mockDocument.mockResolvedValue(BASE);
+    renderTable([BASE]);
+    fireEvent.click(screen.getByRole('button', { name: /^Ver detalle de la factura/u }));
+    await waitFor(() => expect(screen.getByText('900000001')).toBeInTheDocument());
+    expect(screen.queryByText('Restringido por tu rol')).not.toBeInTheDocument();
   });
 
   it('muestra el texto de auditoría no disponible ante el 503 de custodia', async () => {

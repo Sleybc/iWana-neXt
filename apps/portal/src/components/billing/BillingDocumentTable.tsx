@@ -11,6 +11,7 @@ import {
 import { Badge, Button } from '@iwana/ui';
 import { Ban, Download, Eye, Gift, Mail } from 'lucide-react';
 import { usePermissions } from '@/components/access-control/permissions-context';
+import { DOCUMENT_RESTRICTED_LABEL } from '@/components/crm/subscribers/subscriber-document-access';
 import {
   formatBillingDate,
   formatBillingShortDate,
@@ -296,6 +297,10 @@ function BillingDocumentDetail({
   onChanged: () => void;
   onClose: () => void;
 }) {
+  // Sin `crm.subscribers.document.read` la API entrega el documento del adquirente enmascarado.
+  const documentRestricted = !usePermissions().hasPermission(
+    AccessPermissionKey.CRM_SUBSCRIBERS_DOCUMENT_READ,
+  );
   const load = useCallback(() => billingApi.document(id), [id]);
   const { data, error, loading, reload } = useBillingLoad(load);
   const [granting, setGranting] = useState(false);
@@ -327,7 +332,7 @@ function BillingDocumentDetail({
             {buyer?.documentNumber ? (
               <div>
                 <dt className="font-medium">Identificación</dt>
-                <dd>{buyer.documentNumber}</dd>
+                <dd>{documentRestricted ? DOCUMENT_RESTRICTED_LABEL : buyer.documentNumber}</dd>
               </div>
             ) : null}
             {buyer?.address ? (

@@ -5,6 +5,17 @@ import { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
 import { PERMISSIONS_KEY } from '../decorators/permissions.decorator';
 import { EffectivePermissionsService } from '../services/effective-permissions.service';
 
+/**
+ * Request tras el guard: guarda los permisos efectivos con que decidió (ADR-120 D4), para que
+ * la proyección de campos los use sin una segunda lectura de caché. Solo los del tenant sin sede:
+ * el `siteId` lo envía el cliente y activaría perfiles de sede sobre datos de todo el tenant
+ * (SEC-2). Ausentes con sede, en tokens de plataforma y en rutas sin `@Permissions`: quien los
+ * lea los trata como ninguno y enmascara.
+ */
+export interface RequestWithEffectivePermissions {
+  effectivePermissions?: readonly AccessPermissionKey[];
+}
+
 @Injectable()
 export class PermissionsGuard implements CanActivate {
   constructor(
@@ -22,12 +33,14 @@ export class PermissionsGuard implements CanActivate {
       return true;
     }
 
-    const request = context.switchToHttp().getRequest<{
-      user?: JwtPayload;
-      params?: Record<string, string | undefined>;
-      body?: Record<string, unknown>;
-      query?: Record<string, string | undefined>;
-    }>();
+    const request = context.switchToHttp().getRequest<
+      RequestWithEffectivePermissions & {
+        user?: JwtPayload;
+        params?: Record<string, string | undefined>;
+        body?: Record<string, unknown>;
+        query?: Record<string, string | undefined>;
+      }
+    >();
     const user = request.user;
 
     if (!user?.sub) {
@@ -58,6 +71,7 @@ export class PermissionsGuard implements CanActivate {
       });
     }
 
+    if (scopedSiteId === undefined) request.effectivePermissions = effectivePermissions;
     return true;
   }
 

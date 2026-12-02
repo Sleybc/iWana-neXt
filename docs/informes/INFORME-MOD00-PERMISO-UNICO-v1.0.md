@@ -86,7 +86,7 @@ Las tablas con comandos y fuente están en el plan, secciones «Línea base de p
 | # | Hallazgo | Responsable | Destino |
 | --- | --- | --- | --- |
 | SEC-1 | La cola `users-bulk-create` no está firmada. La corrección mínima ya está aplicada: Zod y verificación del actor de plataforma. Redis sigue siendo de confianza | `sr-backend` | Ola 7: firma HMAC del payload, junto con el cierre de P-5 |
-| SEC-2 | El detalle y el PDF de factura descifran el documento del adquirente sin `crm.subscribers.document.read` (`billing-documents.service.ts:947-956`, `billing-documents.pdf.ts:121-122`). Es anterior a la ola. *Requiere verificación con fuente oficial:* si la factura impresa debe llevar siempre el documento | `sr-backend` | Corrección propia, como S-13, antes de la ola 1 |
+| SEC-2 | El detalle de factura descifraba el documento del adquirente sin `crm.subscribers.document.read`. **Corregido:** toda respuesta JSON de `BillingDocumentsController` lo enmascara (interceptor a cualquier profundidad, con una prueba que recorre los 8 handlers JSON). `PermissionsGuard` deja los permisos efectivos en el request solo si no hay `siteId`, para que un permiso de sede no desenmascare. El PDF y el correo conservan el documento completo, por decisión del CTO del 2026-12-01. El portal muestra «Restringido por tu rol». sec-eng: GO condicionado, con el hallazgo de sede corregido | `sr-backend` | Cerrado en el commit de SEC-2 |
 | SEC-3 | Por P-5, el actor de plataforma puede degradar al último ADMIN que no es el principal | — | Aceptado hasta la ola 7 |
 
 ### Atajos con límite
@@ -110,4 +110,4 @@ Las tablas con comandos y fuente están en el plan, secciones «Línea base de p
   - los avisos de firma y de privacidad en el estable;
   - el conteo de asignaciones cruzadas en el estable;
   - la causa de la inestabilidad de `uisp-api.client.spec.ts`.
-- **Riesgo que queda:** SEC-2, hasta su corrección.
+- **Riesgo que queda:** S-10. El guard activa perfiles de sede con el `siteId` que envía el cliente, sin comprobar que el recurso pertenece a esa sede. Hay que cerrarlo antes de la ola 1. Además, la comprobación de titular bloqueado de `hydrate` en facturas sigue leyendo la caché (familia H-4, ola 1).

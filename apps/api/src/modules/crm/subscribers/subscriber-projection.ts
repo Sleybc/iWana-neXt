@@ -1,6 +1,10 @@
 import { PersonType, SubscriberListItem, UserRole, type PrivacyMark } from '@iwana/shared';
+import { maskDocumentNumber } from '../../../common/crypto/fiscal-document.util';
 import { Subscriber } from './entities/subscriber.entity';
 import { hasRealContact } from './subscriber-contact.util';
+
+// La máscara vive en common para que billing la use sin importar crm (SEC-2).
+export { maskDocumentNumber };
 
 /** Finalidades declaradas para los campos personales del listado — ADR-067 §2. */
 export const SUBSCRIBER_LIST_FIELD_PURPOSE = {
@@ -75,24 +79,6 @@ type SubscriberWithDecryptedFields = Subscriber & {
 function toIsoOrNull(value: Date | string | null | undefined): string | null {
   if (value == null) return null;
   return value instanceof Date ? value.toISOString() : new Date(value).toISOString();
-}
-
-const DOCUMENT_MASK_CHAR = '•';
-const DOCUMENT_VISIBLE_TAIL = 4;
-
-/**
- * Enmascara el número de documento del titular para quien no tiene
- * `crm.subscribers.document.read`: deja visibles los últimos 4 caracteres y cubre el
- * resto con «•». Con 4 o menos caracteres lo cubre entero, para no revelarlo completo.
- */
-export function maskDocumentNumber<T extends string | null | undefined>(value: T): T {
-  if (typeof value !== 'string' || value.length === 0) return value;
-  const characters = [...value];
-  if (characters.length <= DOCUMENT_VISIBLE_TAIL) {
-    return DOCUMENT_MASK_CHAR.repeat(characters.length) as T;
-  }
-  const visible = characters.slice(-DOCUMENT_VISIBLE_TAIL).join('');
-  return `${DOCUMENT_MASK_CHAR.repeat(characters.length - DOCUMENT_VISIBLE_TAIL)}${visible}` as T;
 }
 
 /**

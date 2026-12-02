@@ -132,4 +132,45 @@ describe('PermissionsGuard', () => {
       'site-norte',
     );
   });
+
+  it('deja en el request los permisos con que decidió; plataforma no recibe ninguno (ADR-120 D4)', async () => {
+    const granted = [
+      AccessPermissionKey.BILLING_INVOICES_READ,
+      AccessPermissionKey.CRM_SUBSCRIBERS_DOCUMENT_READ,
+    ];
+    const reflector = {
+      getAllAndOverride: jest.fn().mockReturnValue([AccessPermissionKey.BILLING_INVOICES_READ]),
+    } as unknown as Reflector;
+    const effectivePermissionsService = {
+      getEffectivePermissionsForUser: jest.fn().mockResolvedValue(granted),
+    } as unknown as EffectivePermissionsService;
+    const guard = new PermissionsGuard(reflector, effectivePermissionsService);
+    const contextFor = (request: Record<string, unknown>) =>
+      ({
+        getHandler: () => ({ name: 'handler' }),
+        getClass: () => ({ name: 'controller' }),
+        switchToHttp: () => ({ getRequest: () => request }),
+      }) as any;
+
+    const tenantRequest: Record<string, unknown> = {
+      user: { sub: 'usr-tenant', role: UserRole.AUDITOR, type: 'tenant' },
+    };
+    await expect(guard.canActivate(contextFor(tenantRequest))).resolves.toBe(true);
+    expect(tenantRequest['effectivePermissions']).toEqual(granted);
+
+    const platformRequest: Record<string, unknown> = {
+      user: { sub: 'usr-platform', role: PlatformRole.SYSTEM_ADMIN, type: 'platform' },
+    };
+    await expect(guard.canActivate(contextFor(platformRequest))).resolves.toBe(true);
+    expect(platformRequest).not.toHaveProperty('effectivePermissions');
+    expect(effectivePermissionsService.getEffectivePermissionsForUser).toHaveBeenCalledTimes(1);
+
+    // Con sede (la envía el cliente) decide, pero no deja permisos: el lector enmascara (SEC-2).
+    const siteRequest: Record<string, unknown> = {
+      user: { sub: 'usr-tenant', role: UserRole.AUDITOR, type: 'tenant' },
+      query: { siteId: 'site-norte' },
+    };
+    await expect(guard.canActivate(contextFor(siteRequest))).resolves.toBe(true);
+    expect(siteRequest).not.toHaveProperty('effectivePermissions');
+  });
 });

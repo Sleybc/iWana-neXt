@@ -15,6 +15,7 @@ import {
   Res,
   UnauthorizedException,
   UseGuards,
+  UseInterceptors,
 } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
@@ -60,6 +61,7 @@ import { BillingDocumentsService } from './billing-documents.service';
 import { renderBillingDocumentPdf } from './billing-documents.pdf';
 import { BillingImportedPdfService } from './billing-imported-pdf.service';
 import { DOCUMENT_DETAIL_OPENAPI_SCHEMA } from '../installation/billing-installation-breakdown.openapi';
+import { BillingBuyerDocumentAccessInterceptor } from './billing-buyer-document-access.interceptor';
 import { AudienceGuard } from '../../auth/guards/audience.guard';
 import { TenantAudience } from '../../auth/decorators/audience.decorator';
 
@@ -177,6 +179,7 @@ function actorId(request: AuthenticatedRequest): string {
 @ApiTags('billing')
 @ApiBearerAuth('access-token')
 @UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard, PermissionsGuard)
+@UseInterceptors(BillingBuyerDocumentAccessInterceptor)
 @Controller('billing/documents')
 @TenantAudience()
 export class BillingDocumentsController {
@@ -326,7 +329,11 @@ export class BillingDocumentsController {
   @Permissions(AccessPermissionKey.BILLING_INVOICES_READ)
   @ApiOperation({ summary: 'Consultar el detalle de una factura' })
   @ApiParam({ name: 'id', format: 'uuid' })
-  @ApiOkResponse({ description: 'Detalle del documento.', schema: DOCUMENT_DETAIL_OPENAPI_SCHEMA })
+  @ApiOkResponse({
+    description:
+      'Detalle del documento. Sin `crm.subscribers.document.read`, `buyerSnapshot.documentNumber` sale enmascarado; el PDF lo lleva completo.',
+    schema: DOCUMENT_DETAIL_OPENAPI_SCHEMA,
+  })
   @ApiNotFoundResponse({ description: 'No se encontró la factura.' })
   async findOne(
     @Param('id', new ParseUUIDPipe()) id: string,

@@ -25,7 +25,7 @@ Alcance de este plan:
 | H-2 | `users.manage` y `access.assignments.manage` se pueden meter en un rol de empresa propio. Hoy las neutraliza `@Roles(ADMIN)` | B2 (`ADMIN_ONLY`) |
 | H-3 | `create()` no asigna la plantilla de la categoría: un usuario nuevo que no es ADMIN queda sin permisos | B3 (RF-ACC-26) |
 | H-4 | `document-fields-access.interceptor.ts:40-42` y `subscribers.controller.ts:1103-1112` vuelven a leer los permisos efectivos; ADR-120 D4 exige usar los del request | Ola 1 |
-| H-6 | El detalle de factura descifraría el documento sin `crm.subscribers.document.read` (`billing-documents.service.ts:947-955`). B9 lo confirmó (SEC-2); también el PDF | Corrección propia antes de la ola 1, como S-13 |
+| H-6 | El detalle de factura descifraría el documento sin `crm.subscribers.document.read` (`billing-documents.service.ts:947-955`). B9 lo confirmó (SEC-2) | Corregido en JSON; el PDF conserva el documento por decisión del CTO |
 | H-7 | `organization-operational-access.adapter.ts:39-61` une tablas de access-control y users desde Organización (ya existía; B7-H1). La ola 0 solo cambia la regla por el predicado común (`effective-access-profile.sql.ts`) | Atajo aceptado en la ola 0. Pasa a un puerto de access-control en la ola 3 |
 | H-5 | `transferPrincipalAdmin` no comprueba que el actor sea el principal (`users.service.ts:1761`) | Fuera de este plan (ADR-120 §5) |
 
