@@ -1261,6 +1261,8 @@ async function provisionCoordinatorSupervisionProfile(token, coordinatorId) {
       name: `E2E Supervisor ${suffix}`,
       description: 'Perfil efímero para validar supervisión de OT en E2E.',
       baseRoleConstraint: 'NOC',
+      // Ambas claves exponen datos personales (RF-ACC-29): el contrato v1.1 exige finalidad (20 a 500).
+      purpose: 'Perfil sintético de prueba E2E para supervisar y despachar órdenes de trabajo.',
       permissionKeys: ['operations.execution_orders.read', 'operations.execution_orders.supervise'],
     }),
     [200, 201],

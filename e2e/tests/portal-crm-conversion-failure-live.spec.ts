@@ -234,6 +234,8 @@ async function createSalesUserWithSubscriberPermission(): Promise<{
       name: `Perfil sintético SALES ${RUN_ID}`,
       description: 'Permisos mínimos sintéticos para verificar el techo de la acción.',
       baseRoleConstraint: 'SALES',
+      // Las claves de CRM exponen datos personales: el contrato v1.1 exige finalidad (RF-ACC-29).
+      purpose: 'Perfil sintético de prueba E2E para verificar el techo de la acción de conversión.',
       permissionKeys: [
         'crm.expedientes.read',
         'crm.expedientes.manage',
