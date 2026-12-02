@@ -1275,10 +1275,22 @@ export const platformAuditApi = {
 export const usersApi = {
   list: (
     tenantSlug: string,
-    params?: { cursor?: string; limit?: number; status?: string; role?: string; search?: string },
+    params?: {
+      cursor?: string;
+      page?: number;
+      limit?: number;
+      sortBy?: string;
+      sortDir?: 'asc' | 'desc';
+      status?: string;
+      role?: string;
+      search?: string;
+    },
   ) => {
     const searchParams = new URLSearchParams();
     if (params?.cursor) searchParams.set('cursor', params.cursor);
+    if (params?.page) searchParams.set('page', String(params.page));
+    if (params?.sortBy) searchParams.set('sortBy', params.sortBy);
+    if (params?.sortDir) searchParams.set('sortDir', params.sortDir);
     if (params?.limit) searchParams.set('limit', String(params.limit));
     if (params?.status) searchParams.set('status', params.status);
     if (params?.role) searchParams.set('role', params.role);

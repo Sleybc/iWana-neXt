@@ -188,3 +188,5 @@ Lint y typecheck de API y consola web pasaron. Los revisores de seguridad, lími
 Quedan pendientes la verificación en navegador y el despliegue. Los reintentos simultáneos con la misma clave de idempotencia siguen sujetos a la carrera previa de la ruta.
 
 La consola incorpora el acceso «Usuarios de empresa» en el menú lateral para administradores de plataforma. Véase la [enmienda v1.1 del contrato de navegación](../specs/2026-08-11-web-sidebar-nav-ux-spec.md).
+
+La tabla «Usuarios de empresa» ordena sus seis columnas de datos sobre el conjunto filtrado, desde el servidor. Al elegir un orden vuelve a la primera página. «Acciones» conserva los botones de cada fila y las cuentas sin acceso previo quedan al final al ordenar por «Último acceso».

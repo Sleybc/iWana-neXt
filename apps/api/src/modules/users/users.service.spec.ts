@@ -373,8 +373,30 @@ describe('UsersService', () => {
       expect(result.meta).toMatchObject({
         page: 2,
         sort: { by: 'created', dir: 'desc' },
-        capabilities: { sortableFields: ['user', 'role', 'created'] },
+        capabilities: {
+          sortableFields: ['user', 'role', 'created', 'status', 'mfa', 'reset', 'lastLogin'],
+        },
       });
+    });
+
+    it.each([
+      ['status', 'status::text', 'asc', 'ASC'],
+      ['mfa', 'NOT mfa_enabled', 'desc', 'DESC'],
+      ['reset', 'password_reset_required', 'asc', 'ASC'],
+      ['lastLogin', 'last_login_at', 'desc', 'DESC NULLS LAST'],
+    ] as const)('ordena la columna %s antes de paginar', async (by, expression, dir, direction) => {
+      const query = jest
+        .fn()
+        .mockResolvedValueOnce([{ total: 42 }])
+        .mockResolvedValueOnce([]);
+      setupRunInTenantSchema({}, query);
+
+      await service.findAll({ page: 2, limit: 20, sort: { by, dir } });
+
+      expect(query).toHaveBeenLastCalledWith(
+        expect.stringContaining(`ORDER BY ${expression} ${direction}, id ASC LIMIT $1 OFFSET $2`),
+        [20, 20],
+      );
     });
 
     it('busca por nombre en SQL (pg_trgm) y pagina después del filtro', async () => {

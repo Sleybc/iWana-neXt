@@ -7,11 +7,13 @@ import { PageHeader } from '@/components/layout/PageHeader';
 import { PlatformTenantPicker } from '@/components/shared/PlatformTenantPicker';
 import { UserCreateModal } from '@/components/users/UserCreateModal';
 import { UserManagementModal } from '@/components/users/UserManagementModal';
-import { UsersTable } from '@/components/users/UsersTable';
+import { UsersTable, type UserTableSort } from '@/components/users/UsersTable';
 import { tenantApi, type TenantListItem, type UserListItem, usersApi } from '@/lib/api-client';
 import { mergeUrlSearchParams, withSearchParams } from '@/lib/merge-url-search-params';
 import { PLATFORM_UI_COPY, getPlatformUsersSubtitle } from '@/lib/platform-ui-copy';
 import { PICKER_SOFT_CAP } from '@/lib/picker-soft-cap';
+
+const PAGE_SIZE = 20;
 
 export default function UsersPage() {
   const router = useRouter();
@@ -22,9 +24,8 @@ export default function UsersPage() {
   const [users, setUsers] = useState<UserListItem[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [totalUsers, setTotalUsers] = useState(0);
-  const [cursor, setCursor] = useState<string | undefined>(undefined);
-  const [cursorHistory, setCursorHistory] = useState<Array<string | undefined>>([]);
-  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [page, setPage] = useState(1);
+  const [sort, setSort] = useState<UserTableSort | null>(null);
   const [openCreateModal, setOpenCreateModal] = useState(false);
   const [selectedUser, setSelectedUser] = useState<UserListItem | null>(null);
   /** Incrementar para forzar recarga del listado desde el servidor. */
@@ -96,48 +97,53 @@ export default function UsersPage() {
     tenantSlug,
   ]);
 
-  const loadUsers = useCallback(async () => {
+  useEffect(() => {
+    setPage(1);
+  }, [tenantSlug, requestedSearch, requestedStatus, requestedRole]);
+
+  useEffect(() => {
     if (!tenantSlug) {
       setUsers([]);
       setTotalUsers(0);
-      setNextCursor(null);
+      setIsLoading(false);
       return;
     }
 
-    setIsLoading(true);
-    setLoadError(null);
-    try {
-      const params: {
-        cursor?: string;
-        limit: number;
-        search?: string;
-        status?: string;
-        role?: string;
-      } = {
-        limit: 20,
-        ...(cursor ? { cursor } : {}),
-        ...(requestedSearch ? { search: requestedSearch } : {}),
-        ...(requestedStatus ? { status: requestedStatus } : {}),
-        ...(requestedRole ? { role: requestedRole } : {}),
-      };
-      const response = await usersApi.list(tenantSlug, params);
-      setUsers(response.data ?? []);
-      setTotalUsers(response.meta?.total ?? 0);
-      setNextCursor(response.meta?.nextCursor ?? null);
-    } catch (err) {
-      const message = err instanceof Error ? err.message : 'Error desconocido al cargar usuarios.';
-      setLoadError(message);
-      setUsers([]);
-      setTotalUsers(0);
-      setNextCursor(null);
-    } finally {
-      setIsLoading(false);
-    }
-  }, [tenantSlug, cursor, refreshKey, requestedSearch, requestedStatus, requestedRole]);
+    let active = true;
+    const loadUsers = async () => {
+      setIsLoading(true);
+      setLoadError(null);
+      try {
+        const response = await usersApi.list(tenantSlug, {
+          page,
+          limit: PAGE_SIZE,
+          ...(sort ? { sortBy: sort.by, sortDir: sort.dir } : {}),
+          ...(requestedSearch ? { search: requestedSearch } : {}),
+          ...(requestedStatus ? { status: requestedStatus } : {}),
+          ...(requestedRole ? { role: requestedRole } : {}),
+        });
+        if (active) {
+          setUsers(response.data ?? []);
+          setTotalUsers(response.meta?.total ?? 0);
+        }
+      } catch (err) {
+        if (active) {
+          setLoadError(
+            err instanceof Error ? err.message : 'Error desconocido al cargar usuarios.',
+          );
+          setUsers([]);
+          setTotalUsers(0);
+        }
+      } finally {
+        if (active) setIsLoading(false);
+      }
+    };
 
-  useEffect(() => {
     void loadUsers();
-  }, [loadUsers]);
+    return () => {
+      active = false;
+    };
+  }, [tenantSlug, page, sort, refreshKey, requestedSearch, requestedStatus, requestedRole]);
 
   useEffect(() => {
     if (closingUserIdRef.current !== null && closingUserIdRef.current !== requestedUserId) {
@@ -214,6 +220,9 @@ export default function UsersPage() {
     tenants.length,
   ]);
 
+  const totalPages = Math.max(1, Math.ceil(totalUsers / PAGE_SIZE));
+  const currentPage = Math.min(page, totalPages);
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -227,9 +236,7 @@ export default function UsersPage() {
           value={tenantSlug}
           onChange={(slug) => {
             setTenantSlug(slug);
-            setCursor(undefined);
-            setCursorHistory([]);
-            setNextCursor(null);
+            setPage(1);
           }}
           ariaLabel={PLATFORM_UI_COPY.shared.selectTenant}
         />
@@ -265,23 +272,18 @@ export default function UsersPage() {
         users={users}
         isLoading={isLoading}
         total={totalUsers}
-        hasNextPage={Boolean(nextCursor)}
-        hasPrevPage={cursorHistory.length > 0}
+        hasNextPage={currentPage < totalPages}
+        hasPrevPage={currentPage > 1}
+        sort={sort}
+        onSortChange={(nextSort) => {
+          setSort(nextSort);
+          setPage(1);
+        }}
         {...(tenantSlug ? { tenantName: selectedTenantName } : {})}
         emptyStateTitle={emptyState.title}
         emptyStateDescription={emptyState.description}
-        onPrev={() => {
-          const previousCursor = cursorHistory[cursorHistory.length - 1];
-          setCursor(previousCursor);
-          setCursorHistory((prev) => prev.slice(0, -1));
-        }}
-        onNext={() => {
-          if (!nextCursor) {
-            return;
-          }
-          setCursorHistory((prev) => [...prev, cursor]);
-          setCursor(nextCursor);
-        }}
+        onPrev={() => setPage(Math.max(1, currentPage - 1))}
+        onNext={() => setPage(currentPage + 1)}
         onManage={(user) => setSelectedUser(user)}
       />
 
@@ -291,8 +293,7 @@ export default function UsersPage() {
         onClose={() => setOpenCreateModal(false)}
         onCreated={() => {
           // Volver a la primera página y recargar desde el servidor
-          setCursor(undefined);
-          setCursorHistory([]);
+          setPage(1);
           setRefreshKey((k) => k + 1);
         }}
       />
@@ -306,11 +307,11 @@ export default function UsersPage() {
         onSaved={(updatedUser) => {
           setUsers((prev) => prev.map((item) => (item.id === updatedUser.id ? updatedUser : item)));
           setSelectedUser(updatedUser);
+          if (sort) setRefreshKey((k) => k + 1);
         }}
         onDeleted={() => {
           // Recargar lista desde el servidor tras eliminar
-          setCursor(undefined);
-          setCursorHistory([]);
+          setPage(1);
           setRefreshKey((k) => k + 1);
         }}
       />

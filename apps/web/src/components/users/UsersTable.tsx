@@ -9,10 +9,21 @@ import {
   CardHeader,
   CardTitle,
   cn,
+  interactiveFocusClassName,
   type BadgeProps,
 } from '@iwana/ui';
 import { formatFullName, UserRole } from '@iwana/shared';
-import { ChevronLeft, ChevronRight, KeyRound, Shield, ShieldOff, UserCog } from 'lucide-react';
+import {
+  ArrowDown,
+  ArrowDownUp,
+  ArrowUp,
+  ChevronLeft,
+  ChevronRight,
+  KeyRound,
+  Shield,
+  ShieldOff,
+  UserCog,
+} from 'lucide-react';
 import type { UserListItem } from '@/lib/api-client';
 import { getWebUserRoleLabel, getWebUserStatusLabel } from '@/lib/user-labels';
 
@@ -25,6 +36,9 @@ const TABLE_HEADERS = [
   { id: 'lastLogin', label: 'Último acceso', className: 'hidden sm:table-cell min-w-[160px]' },
   { id: 'actions', label: 'Acciones', className: 'w-[120px] text-right' },
 ] as const;
+
+type UserSortField = Exclude<(typeof TABLE_HEADERS)[number]['id'], 'actions'>;
+export type UserTableSort = { by: UserSortField; dir: 'asc' | 'desc' };
 
 type BadgeVariant = NonNullable<BadgeProps['variant']>;
 
@@ -116,21 +130,52 @@ function SecurityIndicator({
   );
 }
 
-function TableHeaderRow() {
+function TableHeaderRow({
+  sort,
+  onSortChange,
+}: {
+  sort: UserTableSort | null;
+  onSortChange?: (sort: UserTableSort) => void;
+}) {
   return (
     <tr className="border-b border-gray-100 bg-gray-50 dark:border-dark-border dark:bg-dark-surface-3">
-      {TABLE_HEADERS.map((header) => (
-        <th
-          key={header.id}
-          scope="col"
-          className={cn(
-            'px-6 py-3 text-left text-xs font-medium uppercase tracking-wide text-gray-500 dark:text-gray-400',
-            header.className,
-          )}
-        >
-          {header.label}
-        </th>
-      ))}
+      {TABLE_HEADERS.map((header) => {
+        const field = header.id;
+        const direction = sort?.by === field ? sort.dir : null;
+        const SortIcon =
+          direction === 'asc' ? ArrowUp : direction === 'desc' ? ArrowDown : ArrowDownUp;
+        return (
+          <th
+            key={header.id}
+            scope="col"
+            aria-sort={
+              direction === 'asc' ? 'ascending' : direction === 'desc' ? 'descending' : undefined
+            }
+            className={cn(
+              'px-6 py-3 text-left text-xs font-medium uppercase tracking-wide text-gray-500 dark:text-gray-400',
+              header.className,
+            )}
+          >
+            {field !== 'actions' && onSortChange ? (
+              <button
+                type="button"
+                className={cn(
+                  'inline-flex min-h-8 items-center gap-1 rounded-sm text-left',
+                  interactiveFocusClassName,
+                )}
+                onClick={() =>
+                  onSortChange({ by: field, dir: direction === 'asc' ? 'desc' : 'asc' })
+                }
+              >
+                {header.label}
+                <SortIcon aria-hidden="true" className="h-4 w-4 shrink-0" />
+              </button>
+            ) : (
+              header.label
+            )}
+          </th>
+        );
+      })}
     </tr>
   );
 }
@@ -178,6 +223,8 @@ export function UsersTable({
   onNext,
   onPrev,
   onManage,
+  sort = null,
+  onSortChange,
 }: {
   users: UserListItem[];
   isLoading: boolean;
@@ -190,6 +237,8 @@ export function UsersTable({
   onNext: () => void;
   onPrev: () => void;
   onManage: (user: UserListItem) => void;
+  sort?: UserTableSort | null;
+  onSortChange?: (sort: UserTableSort) => void;
 }) {
   const visibleCount = users.length;
   const cardSubtitle = tenantName
@@ -214,7 +263,7 @@ export function UsersTable({
                   Usuarios de empresa con rol, estado de seguridad y acciones de gestión
                 </caption>
                 <thead>
-                  <TableHeaderRow />
+                  <TableHeaderRow sort={sort} {...(onSortChange ? { onSortChange } : {})} />
                 </thead>
                 <tbody className="divide-y divide-gray-50 bg-white dark:divide-dark-border dark:bg-dark-surface-2">
                   {isLoading ? (

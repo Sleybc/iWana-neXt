@@ -125,6 +125,10 @@ const USER_SORT_EXPRESSIONS = {
   user: "lower(coalesce(nullif(btrim(concat_ws(' ', first_name, last_name)), ''), email))",
   role: `array_position(ARRAY[${USER_ROLES_BY_LABEL.map((role) => `'${role}'`).join(', ')}]::text[], role::text)`,
   created: 'created_at',
+  status: 'status::text',
+  mfa: 'NOT mfa_enabled',
+  reset: 'password_reset_required',
+  lastLogin: 'last_login_at',
 } as const;
 export const USER_SORT_FIELDS = Object.keys(USER_SORT_EXPRESSIONS);
 type UserSortField = keyof typeof USER_SORT_EXPRESSIONS;
@@ -470,8 +474,9 @@ export class UsersService {
         pageSql += ` AND id > $${pageParams.length}`;
       }
       pageParams.push(numbered ? limit : limit + 1);
+      const nullsOrder = sort?.by === 'lastLogin' ? ' NULLS LAST' : '';
       const order = sort
-        ? `${USER_SORT_EXPRESSIONS[sort.by as UserSortField]} ${sort.dir === 'desc' ? 'DESC' : 'ASC'}, id ASC`
+        ? `${USER_SORT_EXPRESSIONS[sort.by as UserSortField]} ${sort.dir === 'desc' ? 'DESC' : 'ASC'}${nullsOrder}, id ASC`
         : 'id ASC';
       pageSql += ` ORDER BY ${order} LIMIT $${pageParams.length}`;
       if (numbered) {

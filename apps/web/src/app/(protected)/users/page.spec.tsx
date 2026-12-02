@@ -132,6 +132,42 @@ describe('UsersPage', () => {
     tenantApi.list.mockResolvedValue([activeTenant]);
   });
 
+  it('ordena todos los resultados desde la página inicial y conserva el filtro al avanzar', async () => {
+    searchParamsMock = new URLSearchParams('tenant=empresa-demo&search=ana');
+    usersApi.list.mockResolvedValue({ data: [], meta: { total: 42 } });
+    render(<UsersPage />);
+
+    await waitFor(() => expect(usersApi.list).toHaveBeenCalled());
+    act(() => usersTableSpy.mock.lastCall![0].onNext());
+    await waitFor(() =>
+      expect(usersApi.list).toHaveBeenLastCalledWith('empresa-demo', {
+        page: 2,
+        limit: 20,
+        search: 'ana',
+      }),
+    );
+    act(() => usersTableSpy.mock.lastCall![0].onSortChange({ by: 'lastLogin', dir: 'desc' }));
+    await waitFor(() =>
+      expect(usersApi.list).toHaveBeenLastCalledWith('empresa-demo', {
+        page: 1,
+        limit: 20,
+        search: 'ana',
+        sortBy: 'lastLogin',
+        sortDir: 'desc',
+      }),
+    );
+    act(() => usersTableSpy.mock.lastCall![0].onNext());
+    await waitFor(() =>
+      expect(usersApi.list).toHaveBeenLastCalledWith('empresa-demo', {
+        page: 2,
+        limit: 20,
+        search: 'ana',
+        sortBy: 'lastLogin',
+        sortDir: 'desc',
+      }),
+    );
+  });
+
   it('explica el estado vacío con contexto de empresa y búsqueda', async () => {
     searchParamsMock = new URLSearchParams('tenant=empresa-demo&search=ana');
     usersApi.list.mockResolvedValue({
@@ -154,7 +190,11 @@ describe('UsersPage', () => {
     expect(
       screen.getByText('Revisa el criterio de búsqueda o crea un usuario interno para continuar.'),
     ).toBeInTheDocument();
-    expect(usersApi.list).toHaveBeenCalledWith('empresa-demo', { limit: 20, search: 'ana' });
+    expect(usersApi.list).toHaveBeenCalledWith('empresa-demo', {
+      page: 1,
+      limit: 20,
+      search: 'ana',
+    });
     // L-12: el selector pide solo empresas activas al servidor.
     expect(tenantApi.list).toHaveBeenCalledWith(expect.objectContaining({ status: 'ACTIVE' }));
   });
