@@ -1,6 +1,7 @@
 import '@testing-library/jest-dom';
 import React from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { TooltipProvider } from '@iwana/ui';
 import { NotificationBell } from './NotificationBell';
 import { TenantStatus } from '@iwana/shared';
 import { PLATFORM_UI_COPY } from '@/lib/platform-ui-copy';
@@ -39,6 +40,22 @@ jest.mock('@/lib/api-client', () => ({
 }));
 
 describe('NotificationBell', () => {
+  it('muestra el aviso de iWana al enfocar la campana y lo cierra sin abrir el panel', async () => {
+    render(<NotificationBell />, { wrapper: TooltipProvider });
+    const button = screen.getByRole('button', {
+      name: PLATFORM_UI_COPY.tenants.notificationsTitle,
+    });
+    act(() => button.focus());
+
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(
+      PLATFORM_UI_COPY.tenants.notificationsTitle,
+    );
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+    expect(button).toHaveAttribute('aria-expanded', 'false');
+    expect(button).toHaveFocus();
+  });
+
   const { tenantApi } = jest.requireMock('@/lib/api-client') as {
     tenantApi: { list: jest.Mock; summary: jest.Mock };
   };
@@ -62,7 +79,7 @@ describe('NotificationBell', () => {
       attention({ id: 't-fail', name: 'Empresa Demo', status: TenantStatus.PROVISIONING_FAILED }),
     ]);
 
-    render(<NotificationBell />);
+    render(<NotificationBell />, { wrapper: TooltipProvider });
     openBell();
 
     expect(await screen.findByText('Empresa Demo')).toBeInTheDocument();
@@ -76,7 +93,7 @@ describe('NotificationBell', () => {
   it('E-2: pinta attention del resumen y no pide la lista de empresas', async () => {
     withAttention([]);
 
-    render(<NotificationBell />);
+    render(<NotificationBell />, { wrapper: TooltipProvider });
     openBell();
 
     expect(
@@ -110,7 +127,7 @@ describe('NotificationBell', () => {
       }),
     ]);
 
-    render(<NotificationBell />);
+    render(<NotificationBell />, { wrapper: TooltipProvider });
     openBell();
 
     expect(await screen.findByText('Suspendida antigua')).toBeInTheDocument();
@@ -127,7 +144,7 @@ describe('NotificationBell', () => {
       attention({ id: 't-fail', name: 'Empresa Demo', status: TenantStatus.PROVISIONING_FAILED }),
     ]);
 
-    render(<NotificationBell />);
+    render(<NotificationBell />, { wrapper: TooltipProvider });
     openBell();
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
@@ -147,7 +164,7 @@ describe('NotificationBell', () => {
       attention({ id: 't-fail', name: 'Empresa Demo', status: TenantStatus.PROVISIONING_FAILED }),
     ]);
 
-    render(<NotificationBell />);
+    render(<NotificationBell />, { wrapper: TooltipProvider });
     const trigger = screen.getByRole('button', {
       name: PLATFORM_UI_COPY.tenants.notificationsTitle,
     });

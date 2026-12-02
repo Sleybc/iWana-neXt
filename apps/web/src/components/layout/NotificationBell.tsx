@@ -7,7 +7,13 @@ import type { TenantStatusSummary } from '@iwana/shared';
 import { tenantApi } from '@/lib/api-client';
 import { PLATFORM_UI_COPY } from '@/lib/platform-ui-copy';
 import { labelForTenantStatus, variantForTenantStatus } from '@/lib/tenant-status-label';
-import { Button, cn, headerIconControlClassName, interactiveFocusClassName } from '@iwana/ui';
+import {
+  Button,
+  cn,
+  headerIconControlClassName,
+  interactiveFocusClassName,
+  Tooltip,
+} from '@iwana/ui';
 
 type AttentionTenant = TenantStatusSummary['attention'][number];
 
@@ -142,26 +148,28 @@ export function NotificationBell() {
 
   return (
     <div className="relative">
-      <button
-        ref={triggerRef}
-        type="button"
-        aria-label={PLATFORM_UI_COPY.tenants.notificationsTitle}
-        aria-haspopup="true"
-        aria-expanded={open}
-        aria-controls="notifications-menu"
-        onClick={() => setOpen((current) => !current)}
-        className={cn('relative', headerIconControlClassName, interactiveFocusClassName)}
-      >
-        {worstAlertTone && (
-          <span
-            className={cn(
-              'absolute top-1 right-1 h-2 w-2 rounded-full',
-              worstAlertTone === 'error' ? 'bg-error-500' : 'bg-amber-500',
-            )}
-          />
-        )}
-        <Bell className={cn('w-5 h-5', iconTone)} />
-      </button>
+      <Tooltip label={PLATFORM_UI_COPY.tenants.notificationsTitle} side="bottom">
+        <button
+          ref={triggerRef}
+          type="button"
+          aria-label={PLATFORM_UI_COPY.tenants.notificationsTitle}
+          aria-haspopup="true"
+          aria-expanded={open}
+          aria-controls="notifications-menu"
+          onClick={() => setOpen((current) => !current)}
+          className={cn('relative', headerIconControlClassName, interactiveFocusClassName)}
+        >
+          {worstAlertTone && (
+            <span
+              className={cn(
+                'absolute top-1 right-1 h-2 w-2 rounded-full',
+                worstAlertTone === 'error' ? 'bg-error-500' : 'bg-amber-500',
+              )}
+            />
+          )}
+          <Bell className={cn('w-5 h-5', iconTone)} />
+        </button>
+      </Tooltip>
 
       <div
         id="notifications-menu"

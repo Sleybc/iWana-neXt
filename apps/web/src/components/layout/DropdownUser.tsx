@@ -12,6 +12,7 @@ import {
   DropdownMenuHeader,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
+  Tooltip,
   cn,
   interactiveFocusClassName,
 } from '@iwana/ui';
@@ -53,30 +54,32 @@ export const DropdownUser = () => {
 
   return (
     <DropdownMenu open={open} onOpenChange={setOpen}>
-      <DropdownMenuTrigger
-        asChild
-        aria-label="Menú de usuario"
-        aria-controls={menuId}
-        className={cn('flex min-h-11 items-center gap-2 rounded-xl', interactiveFocusClassName)}
-      >
-        <button type="button">
-          <span className="hidden text-right lg:block">
-            <span id={nameId} className="block text-sm font-medium text-gray-800 dark:text-white">
-              {displayName}
+      <Tooltip label={'Menú de usuario'} side="bottom">
+        <DropdownMenuTrigger
+          asChild
+          aria-label="Menú de usuario"
+          aria-controls={menuId}
+          className={cn('flex min-h-11 items-center gap-2 rounded-xl', interactiveFocusClassName)}
+        >
+          <button type="button">
+            <span className="hidden text-right lg:block">
+              <span id={nameId} className="block text-sm font-medium text-gray-800 dark:text-white">
+                {displayName}
+              </span>
+              <span className="block text-xs text-gray-500 dark:text-gray-400">{subtitle}</span>
             </span>
-            <span className="block text-xs text-gray-500 dark:text-gray-400">{subtitle}</span>
-          </span>
 
-          <Avatar size="md" variant="soft" name={displayName} labelledById={nameId} />
+            <Avatar size="md" variant="soft" name={displayName} labelledById={nameId} />
 
-          <ChevronDown
-            className={cn(
-              'hidden w-4 h-4 text-gray-500 dark:text-gray-400 transition-transform sm:block',
-              open && 'rotate-180',
-            )}
-          />
-        </button>
-      </DropdownMenuTrigger>
+            <ChevronDown
+              className={cn(
+                'hidden w-4 h-4 text-gray-500 dark:text-gray-400 transition-transform sm:block',
+                open && 'rotate-180',
+              )}
+            />
+          </button>
+        </DropdownMenuTrigger>
+      </Tooltip>
 
       <DropdownMenuContent id={menuId} width="w-64" align="end" sideOffset={12}>
         <DropdownMenuHeader title={displayName} subtitle={subtitle} />

@@ -2,6 +2,7 @@
 'use client';
 import { Moon, Sun } from 'lucide-react';
 import { useTheme } from './ThemeProvider';
+import { Tooltip } from './Tooltip';
 import { cn } from '../lib/utils';
 import { headerIconControlClassName, interactiveFocusClassName } from '../focus';
 
@@ -10,16 +11,27 @@ import { headerIconControlClassName, interactiveFocusClassName } from '../focus'
  * Componente compartido — usa el ThemeProvider de @iwana/ui.
  * Se importa como `import { ThemeToggle } from '@iwana/ui'` en las apps.
  */
-export const ThemeToggle = () => {
+export const ThemeToggle = ({ withTooltip = false }: { withTooltip?: boolean }) => {
   const { theme, toggleTheme } = useTheme();
 
-  return (
+  const label = theme === 'dark' ? 'Cambiar a tema claro' : 'Cambiar a tema oscuro';
+
+  const button = (
     <button
+      type="button"
       onClick={toggleTheme}
-      aria-label={theme === 'dark' ? 'Cambiar a tema claro' : 'Cambiar a tema oscuro'}
+      aria-label={label}
       className={cn(headerIconControlClassName, interactiveFocusClassName)}
     >
       {theme === 'dark' ? <Sun className="w-5 h-5" /> : <Moon className="w-5 h-5" />}
     </button>
+  );
+
+  return withTooltip ? (
+    <Tooltip label={label} side="bottom">
+      {button}
+    </Tooltip>
+  ) : (
+    button
   );
 };

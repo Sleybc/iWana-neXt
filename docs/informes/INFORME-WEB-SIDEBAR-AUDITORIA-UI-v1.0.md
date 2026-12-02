@@ -414,3 +414,5 @@ El operador pidió cerrar el residual que G6 dejó fuera de alcance. `PlatformAu
 ## Avisos de los iconos (2026-12-02)
 
 La consola adopta el aviso de @iwana/ui para los destinos del menú lateral colapsado, el isotipo y el icono de acciones de Empresas. La etiqueta responde al puntero y al foco de teclado. Véase [contrato de navegación v1.2](../specs/2026-08-11-web-sidebar-nav-ux-spec.md).
+
+La barra superior reutiliza la misma etiqueta emergente debajo de los controles de menú, isotipo, búsqueda móvil, tema, notificaciones y usuario. La etiqueta de tema anuncia la acción disponible según el tema activo.

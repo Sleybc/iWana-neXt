@@ -9,6 +9,7 @@
 
 import React from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { TooltipProvider } from '@iwana/ui';
 import userEvent from '@testing-library/user-event';
 import { DropdownUser, platformRoleToLabel } from './DropdownUser';
 import { setLeaveInterceptor } from '@/lib/leave-guard';
@@ -54,13 +55,13 @@ async function openUserMenu(user: ReturnType<typeof userEvent.setup>) {
 
 describe('Avatar del trigger (contrato Avatar v1.0)', () => {
   it('muestra las iniciales canónicas del displayName ("Operador Prueba" → "OP")', () => {
-    render(<DropdownUser />);
+    render(<DropdownUser />, { wrapper: TooltipProvider });
     const trigger = screen.getByRole('button', { name: 'Menú de usuario' });
     expect(trigger).toHaveTextContent('OP');
   });
 
   it('es decorativo porque el nombre visible está adyacente', () => {
-    render(<DropdownUser />);
+    render(<DropdownUser />, { wrapper: TooltipProvider });
     const trigger = screen.getByRole('button', { name: 'Menú de usuario' });
     const avatar = trigger.querySelector('div[aria-hidden="true"]');
     expect(avatar).not.toBeNull();
@@ -87,7 +88,7 @@ describe('DropdownUser (CA-S1-12-R / CA-S1-13-R / CA-S1-ROV / asChild)', () => {
 
   it('CA-S1-12-R: Escape cierra el menú y restaura el foco al trigger', async () => {
     const user = userEvent.setup();
-    render(<DropdownUser />);
+    render(<DropdownUser />, { wrapper: TooltipProvider });
 
     const trigger = await openUserMenu(user);
     expect(trigger).toHaveAttribute('aria-expanded', 'true');
@@ -108,6 +109,7 @@ describe('DropdownUser (CA-S1-12-R / CA-S1-13-R / CA-S1-ROV / asChild)', () => {
         <DropdownUser />
         <button type="button">Fuera del menú</button>
       </div>,
+      { wrapper: TooltipProvider },
     );
 
     await openUserMenu(user);
@@ -125,7 +127,7 @@ describe('DropdownUser (CA-S1-12-R / CA-S1-13-R / CA-S1-ROV / asChild)', () => {
 
   it('CA-S1-ROV: ArrowDown / ArrowUp / Home / End mueven el foco entre menuitems', async () => {
     const user = userEvent.setup();
-    render(<DropdownUser />);
+    render(<DropdownUser />, { wrapper: TooltipProvider });
 
     await openUserMenu(user);
     const profile = screen.getByRole('menuitem', { name: /Editar perfil/i });
@@ -153,7 +155,7 @@ describe('DropdownUser (CA-S1-12-R / CA-S1-13-R / CA-S1-ROV / asChild)', () => {
 
   it('items asChild (Link) conservan role menuitem y href de navegación', async () => {
     const user = userEvent.setup();
-    render(<DropdownUser />);
+    render(<DropdownUser />, { wrapper: TooltipProvider });
 
     await openUserMenu(user);
 
@@ -176,7 +178,7 @@ describe('DropdownUser (CA-S1-12-R / CA-S1-13-R / CA-S1-ROV / asChild)', () => {
       return true;
     });
     try {
-      render(<DropdownUser />);
+      render(<DropdownUser />, { wrapper: TooltipProvider });
       await openUserMenu(user);
       await user.click(screen.getByRole('menuitem', { name: /Cerrar sesión/i }));
       expect(logoutMock).not.toHaveBeenCalled();

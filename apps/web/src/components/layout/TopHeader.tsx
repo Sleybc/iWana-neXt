@@ -9,6 +9,7 @@ import {
   interactiveFocusClassName,
   ShellSearchSheet,
   ThemeToggle,
+  Tooltip,
 } from '@iwana/ui';
 import { DropdownUser } from './DropdownUser';
 import { NotificationBell } from './NotificationBell';
@@ -66,37 +67,47 @@ export const TopHeader = ({
     <header className="sticky top-0 z-(--z-sticky) flex w-full border-b border-transparent bg-white/95 backdrop-blur supports-[backdrop-filter]:bg-white/80 dark:border-transparent dark:bg-dark-surface-2/95">
       <div className="flex flex-grow items-center justify-between px-4 py-3 md:px-6">
         <div className="flex items-center gap-3">
-          <button
-            type="button"
-            {...desktopMenuToggleAriaProps}
-            onClick={(e) => {
-              e.stopPropagation();
-              setDesktopCollapsed(!desktopCollapsed);
-            }}
-            className={cn(headerIconControlClassName, interactiveFocusClassName, 'hidden lg:flex')}
-          >
-            <Menu className="w-5 h-5" />
-          </button>
+          <Tooltip label={desktopMenuToggleAriaProps['aria-label']} side="bottom">
+            <button
+              type="button"
+              {...desktopMenuToggleAriaProps}
+              onClick={(e) => {
+                e.stopPropagation();
+                setDesktopCollapsed(!desktopCollapsed);
+              }}
+              className={cn(
+                headerIconControlClassName,
+                interactiveFocusClassName,
+                'hidden lg:flex',
+              )}
+            >
+              <Menu className="w-5 h-5" />
+            </button>
+          </Tooltip>
 
-          <button
-            type="button"
-            {...menuToggleAriaProps}
-            onClick={(e) => {
-              e.stopPropagation();
-              setMobileOpen(!mobileOpen);
-            }}
-            className={cn(headerIconControlClassName, interactiveFocusClassName, 'lg:hidden')}
-          >
-            <Menu className="w-5 h-5" />
-          </button>
+          <Tooltip label={menuToggleAriaProps['aria-label']} side="bottom">
+            <button
+              type="button"
+              {...menuToggleAriaProps}
+              onClick={(e) => {
+                e.stopPropagation();
+                setMobileOpen(!mobileOpen);
+              }}
+              className={cn(headerIconControlClassName, interactiveFocusClassName, 'lg:hidden')}
+            >
+              <Menu className="w-5 h-5" />
+            </button>
+          </Tooltip>
 
-          <Link
-            className={cn('flex shrink-0 lg:hidden', interactiveFocusClassName)}
-            href="/dashboard"
-            aria-label={PLATFORM_UI_COPY.shell.goHome}
-          >
-            <PlatformBrandMark logoUrl={logoUrl} />
-          </Link>
+          <Tooltip label={PLATFORM_UI_COPY.shell.goHome} side="bottom">
+            <Link
+              className={cn('flex shrink-0 lg:hidden', interactiveFocusClassName)}
+              href="/dashboard"
+              aria-label={PLATFORM_UI_COPY.shell.goHome}
+            >
+              <PlatformBrandMark logoUrl={logoUrl} />
+            </Link>
+          </Tooltip>
 
           <div className="hidden min-w-0 xl:block">
             <p className="portal-eyebrow-muted">{PLATFORM_UI_COPY.shell.workspace}</p>
@@ -116,18 +127,20 @@ export const TopHeader = ({
         </div>
 
         <div className="flex items-center gap-2">
-          <button
-            ref={searchTriggerRef}
-            type="button"
-            aria-label="Buscar en la plataforma"
-            aria-expanded={mobileSearchOpen}
-            aria-controls="shell-search-sheet"
-            onClick={() => setMobileSearchOpen(true)}
-            className={cn(headerIconControlClassName, interactiveFocusClassName, 'lg:hidden')}
-          >
-            <Search className="h-5 w-5" aria-hidden="true" />
-          </button>
-          <ThemeToggle />
+          <Tooltip label={'Buscar en la plataforma'} side="bottom">
+            <button
+              ref={searchTriggerRef}
+              type="button"
+              aria-label="Buscar en la plataforma"
+              aria-expanded={mobileSearchOpen}
+              aria-controls="shell-search-sheet"
+              onClick={() => setMobileSearchOpen(true)}
+              className={cn(headerIconControlClassName, interactiveFocusClassName, 'lg:hidden')}
+            >
+              <Search className="h-5 w-5" aria-hidden="true" />
+            </button>
+          </Tooltip>
+          <ThemeToggle withTooltip />
           <NotificationBell />
           <DropdownUser />
         </div>
