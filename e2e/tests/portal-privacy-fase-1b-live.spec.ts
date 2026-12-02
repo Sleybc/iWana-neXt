@@ -1232,7 +1232,7 @@ test.describe('Privacidad fase 1b contra API real de un tenant', () => {
       firstName: 'Titular',
       documentNumber: party.document,
     });
-    for (const actor of [sales, technician, accountant]) {
+    for (const actor of [sales, accountant]) {
       const view = record(
         await api<JsonRecord>(
           page,
@@ -1249,6 +1249,28 @@ test.describe('Privacidad fase 1b contra API real de un tenant', () => {
         email: null,
       });
     }
+    // ADR-120 P-2: el técnico solo ve suscriptores asignados; sin OT ni agenda activas sobre este
+    // titular recibe un 404 indistinguible de uno inexistente, no la vista redactada.
+    // atajo: la redacción del técnico sobre un titular asignado no se cubre aquí (exige un técnico
+    // operativo con ventana de agenda abierta, más de lo que da este fixture); la cubre
+    // subscriber-access-scope.postgres.integration.spec.ts. Subir a E2E si el fixture WFM lo permite.
+    const unassigned360 = await apiResult(
+      page,
+      session,
+      technician,
+      'GET',
+      `/crm/subscribers/${party.subscriberId}/360`,
+    );
+    expect(unassigned360.status, 'technician no asignado: 360 oculta el titular (P-2)').toBe(404);
+    const missing360 = await apiResult(
+      page,
+      session,
+      technician,
+      'GET',
+      `/crm/subscribers/${randomUUID()}/360`,
+    );
+    expect(missing360.status, 'technician: un id inexistente responde igual').toBe(404);
+    expect(unassigned360.code).toBe(missing360.code);
     const billingAudit = await api<Array<JsonRecord>>(
       page,
       session,

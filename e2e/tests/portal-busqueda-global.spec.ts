@@ -89,6 +89,11 @@ function subscriber(overrides: Record<string, unknown>) {
   };
 }
 
+/** Fila por identificador exacto (contrato v3, P-7): solo id y nombre; sin estado, municipio ni documento. */
+function identifierSubscriber(overrides: Record<string, unknown>) {
+  return subscriber({ status: null, municipality: null, maskedDocument: null, ...overrides });
+}
+
 function ticket(overrides: Record<string, unknown> = {}) {
   return {
     type: 'ticket',
@@ -159,7 +164,7 @@ function defaultReply(body: SearchBody): Reply {
   if (digits === MOCK_DOCUMENT || digits.endsWith(MOCK_PHONE)) {
     const matchedBy = digits === MOCK_DOCUMENT ? 'document' : 'phone';
     const id = matchedBy === 'document' ? EXACT_ID : PHONE_ID;
-    return result(body.q, [group('subscriber', [subscriber({ id, matchedBy })])], {
+    return result(body.q, [group('subscriber', [identifierSubscriber({ id, matchedBy })])], {
       queryKind: matchedBy,
       exactMatch: { type: 'subscriber', id, matchedBy },
     });
@@ -412,7 +417,9 @@ function registerScenarios(
         (await option.getAttribute('id')) ?? '',
       );
       await expect(option).toHaveAccessibleName(/Coincide el teléfono/u);
-      await expect(option).toContainText(/Doc\. ···\d{4}/u);
+      // v3 (P-7, CA-25): la fila por identificador solo trae id y nombre; ni documento ni «Sin ubicación».
+      await expect(option).not.toContainText(/Doc\. /u);
+      await expect(option).not.toContainText(/Sin ubicación|Doc\. no disponible/u);
       // El suscriptor de «Mejor coincidencia» no se repite en el grupo Suscriptores.
       await expect(page.getByRole('option', { name: world.exactTitle })).toHaveCount(1);
       await expect(input).toBeFocused();
@@ -440,6 +447,10 @@ function registerScenarios(
       const options = suscriptores.getByRole('option', { name: world.homonymTitle });
       await expect(options).toHaveCount(3);
       await expect(groupOf(page, /^Mejor coincidencia/u)).toHaveCount(0);
+      // Texto libre (`matchedBy` null): la fila conserva el documento enmascarado (CA-17, CA-45).
+      for (let index = 0; index < 3; index += 1) {
+        await expect(options.nth(index)).toContainText(/Doc\. ···\d{4}/u);
+      }
       // Las flechas recorren todas las opciones en orden de lectura, no solo los homónimos: con la API
       // real el suscriptor «Exacta» comparte el apellido y el servidor lo ordena antes (por nombre).
       const reading = listbox(page).getByRole('option');

@@ -711,13 +711,31 @@ test.describe('MOD05 E3 — contacto pendiente contra Portal y API reales', () =
       '/crm/subscribers/search?status=ACTIVE',
       'POST',
       200,
-      { headers: apiHeaders(tenantAdminToken!, TENANT_SLUG), data: { search: legacyEmail } },
+      { headers: apiHeaders(tenantAdminToken!, TENANT_SLUG), data: { search: legacy.fullName } },
     );
     expect(listed).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ id: legacy.subscriberId, status: 'ACTIVE' }),
       ]),
     );
+    // ADR-120 SR-02: un correo no filtra `data`; con `lookup` sale aparte, solo con id y nombre.
+    const byEmail = await api!.fetch(`${API_PREFIX}/crm/subscribers/search?status=ACTIVE`, {
+      method: 'POST',
+      headers: apiHeaders(tenantAdminToken!, TENANT_SLUG),
+      data: { search: legacyEmail },
+    });
+    expect(byEmail.status()).toBe(200);
+    const byEmailBody = (await byEmail.json()) as {
+      data: Array<{ id: string }>;
+      identifierMatches?: Array<Record<string, unknown>>;
+    };
+    expect(byEmailBody.data.some((row) => row.id === legacy.subscriberId)).toBe(false);
+    const identifierMatch = byEmailBody.identifierMatches?.find(
+      (row) => row['id'] === legacy.subscriberId,
+    );
+    expect(identifierMatch).toBeDefined();
+    expect(Object.keys(identifierMatch ?? {}).sort()).toEqual(['displayName', 'id']);
+    expect(identifierMatch?.['displayName']).toBe(legacy.fullName);
     await assertNoPlaceholderOrRawEnum(page);
   });
 });
