@@ -1,6 +1,7 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { UserRole } from '@iwana/shared';
+import { TooltipProvider } from '@iwana/ui';
 import {
   DashboardClient,
   __resetDashboardSessionCacheForTests,
@@ -811,7 +812,9 @@ describe('DashboardClient', () => {
   it('C-R5: home y campana comparten una sola lectura audit', async () => {
     render(
       <>
-        <NotificationBell />
+        <TooltipProvider>
+          <NotificationBell />
+        </TooltipProvider>
         <DashboardClient />
       </>,
     );

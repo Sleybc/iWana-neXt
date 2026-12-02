@@ -139,3 +139,5 @@ Detalle de las 4 suites rojas del portal:
 - **G6.5 de `529c40b2`: verde.** Run CI `46686278480`, 12 jobs en success; E2E Web Admin Smoke `46686278470` en success. Incluye `d6a44d58` (`next-env.d.ts` fuera de git).
 - **Despliegue de `529c40b2`:** portal y web se reconstruyeron desde un clon limpio, sin `next-env.d.ts`; api, worker y migrador solo se reetiquetaron. API sana y CA-11 93/93. En Chrome, en `/dashboard/settings` solo está abierto «Administración» y el borde es transparente. `stable.env` queda en `IMAGE_TAG=529c40b2`.
 - **Pendiente:** las 8 referencias `-chromium-win32` equivalentes se regeneran en el puesto Windows.
+
+La barra superior adopta el mismo aviso con el proveedor del menú lateral. [Contrato de avisos del portal](../specs/2026-11-30-portal-sidebar-contadores-tooltip-ux.md#6-avisos-en-la-barra-superior-2026-12-02).

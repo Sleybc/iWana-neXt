@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Bell, BellRing } from 'lucide-react';
 import { formatRelativeTime } from '@iwana/shared';
-import { cn, headerIconControlClassName } from '@iwana/ui';
+import { cn, headerIconControlClassName, Tooltip } from '@iwana/ui';
 import { useAuth } from '@/components/auth/AuthProvider';
 import {
   PortalAlert,
@@ -143,25 +143,27 @@ export function NotificationBell() {
 
   return (
     <div className="relative">
-      <button
-        ref={triggerRef}
-        type="button"
-        aria-label="Notificaciones"
-        aria-controls="portal-notifications-menu"
-        aria-expanded={open}
-        onClick={() => setOpen((current) => !current)}
-        className={cn('relative', headerIconControlClassName, interactiveFocusClassName)}
-      >
-        {worstAlertTone && (
-          <span
-            className={cn(
-              'absolute top-1 right-1 h-2 w-2 rounded-full',
-              worstAlertTone === 'error' ? 'bg-error-500' : 'bg-amber-500',
-            )}
-          />
-        )}
-        <Bell className={cn('w-5 h-5', iconTone)} />
-      </button>
+      <Tooltip label="Notificaciones" side="bottom">
+        <button
+          ref={triggerRef}
+          type="button"
+          aria-label="Notificaciones"
+          aria-controls="portal-notifications-menu"
+          aria-expanded={open}
+          onClick={() => setOpen((current) => !current)}
+          className={cn('relative', headerIconControlClassName, interactiveFocusClassName)}
+        >
+          {worstAlertTone && (
+            <span
+              className={cn(
+                'absolute top-1 right-1 h-2 w-2 rounded-full',
+                worstAlertTone === 'error' ? 'bg-error-500' : 'bg-amber-500',
+              )}
+            />
+          )}
+          <Bell className={cn('w-5 h-5', iconTone)} />
+        </button>
+      </Tooltip>
 
       <div
         id="portal-notifications-menu"

@@ -1,7 +1,11 @@
 import React from 'react';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, render as renderComponent, screen, waitFor } from '@testing-library/react';
+import { TooltipProvider } from '@iwana/ui';
+import type { ReactElement } from 'react';
 import userEvent from '@testing-library/user-event';
 import { TopHeader } from './TopHeader';
+
+const render = (element: ReactElement) => renderComponent(element, { wrapper: TooltipProvider });
 
 jest.mock('@/components/search/GlobalSearch', () => ({
   GlobalSearch: ({
@@ -73,7 +77,7 @@ describe('TopHeader', () => {
     expect(openMenu.className).toMatch(/h-11/);
     expect(openMenu.className).toMatch(/w-14/);
 
-    const home = screen.getByRole('link', { name: 'Ir al dashboard' });
+    const home = screen.getByRole('link', { name: 'Ir al inicio' });
     expect(home.className).toMatch(/min-h-11/);
     expect(home.className).toMatch(/min-w-11/);
 
@@ -212,7 +216,7 @@ describe('TopHeader', () => {
     );
 
     const trigger = screen.getByRole('button', { name: 'Abrir menú' });
-    trigger.focus();
+    act(() => trigger.focus());
     expect(trigger).toHaveFocus();
 
     rerender(

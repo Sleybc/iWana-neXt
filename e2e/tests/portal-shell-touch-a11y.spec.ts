@@ -136,7 +136,7 @@ test.describe('Portal shell — touch targets + evidencia visual', () => {
     expect(openBox.width).toBeGreaterThanOrEqual(44);
     expect(openBox.height).toBeGreaterThanOrEqual(44);
 
-    const home = page.getByRole('link', { name: 'Ir al dashboard' });
+    const home = page.getByRole('link', { name: 'Ir al inicio' });
     const homeBox = await measureBox(home);
     expect(homeBox.height).toBeGreaterThanOrEqual(44);
     expect(homeBox.width).toBeGreaterThanOrEqual(44);

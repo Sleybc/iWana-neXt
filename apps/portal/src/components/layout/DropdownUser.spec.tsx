@@ -8,9 +8,13 @@
  */
 
 import React from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render as renderComponent, screen, waitFor } from '@testing-library/react';
+import { TooltipProvider } from '@iwana/ui';
+import type { ReactElement } from 'react';
 import userEvent from '@testing-library/user-event';
 import { DropdownUser } from './DropdownUser';
+
+const render = (element: ReactElement) => renderComponent(element, { wrapper: TooltipProvider });
 
 const logoutMock = jest.fn().mockResolvedValue(undefined);
 const pushMock = jest.fn();

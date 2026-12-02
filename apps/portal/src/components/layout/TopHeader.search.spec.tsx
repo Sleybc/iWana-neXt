@@ -1,8 +1,12 @@
 import '@testing-library/jest-dom';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, render as renderComponent, screen, waitFor } from '@testing-library/react';
+import { TooltipProvider } from '@iwana/ui';
+import type { ReactElement } from 'react';
 import userEvent from '@testing-library/user-event';
 import { AccessPermissionKey } from '@iwana/shared';
 import { TopHeader } from './TopHeader';
+
+const render = (element: ReactElement) => renderComponent(element, { wrapper: TooltipProvider });
 
 // Aquí NO se mockea GlobalSearch: la hoja móvil se prueba con el combobox real.
 jest.mock('next/navigation', () => ({

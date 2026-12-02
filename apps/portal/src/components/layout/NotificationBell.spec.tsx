@@ -1,7 +1,11 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render as renderComponent, screen, waitFor } from '@testing-library/react';
+import { TooltipProvider } from '@iwana/ui';
+import type { ReactElement } from 'react';
 import userEvent from '@testing-library/user-event';
 import { NotificationBell } from './NotificationBell';
 import { __resetAuditFeedCacheForTests } from '@/lib/audit-feed-cache';
+
+const render = (element: ReactElement) => renderComponent(element, { wrapper: TooltipProvider });
 
 const useAuthMock = jest.fn();
 const auditList = jest.fn();
@@ -30,6 +34,18 @@ jest.mock('@/lib/api-client', () => {
 });
 
 describe('NotificationBell', () => {
+  it('muestra el aviso al enfocar y Escape lo cierra sin abrir el panel', async () => {
+    render(<NotificationBell />);
+    const trigger = screen.getByRole('button', { name: 'Notificaciones' });
+    act(() => trigger.focus());
+
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Notificaciones');
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    expect(trigger).toHaveFocus();
+  });
+
   beforeEach(() => {
     jest.clearAllMocks();
     __resetAuditFeedCacheForTests();

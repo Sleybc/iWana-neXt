@@ -8,6 +8,7 @@ import {
   headerIconControlClassName,
   interactiveFocusClassName,
   ShellSearchSheet,
+  Tooltip,
 } from '@iwana/ui';
 import { DropdownUser } from './DropdownUser';
 import { ThemeToggle } from './ThemeToggle';
@@ -104,45 +105,55 @@ export const TopHeader = ({
         {/* IZQUIERDA: botón hamburger + logo mobile */}
         <div className="flex items-center gap-3">
           {/* Hamburger desktop — colapsa/expande sidebar */}
-          <button
-            type="button"
-            {...desktopMenuToggleAriaProps}
-            onClick={(e) => {
-              e.stopPropagation();
-              setDesktopCollapsed(!desktopCollapsed);
-            }}
-            className={cn(headerIconControlClassName, interactiveFocusClassName, 'hidden lg:flex')}
-          >
-            <Menu className="w-5 h-5" aria-hidden="true" />
-          </button>
+          <Tooltip label={desktopMenuToggleAriaProps['aria-label']} side="bottom">
+            <button
+              type="button"
+              {...desktopMenuToggleAriaProps}
+              onClick={(e) => {
+                e.stopPropagation();
+                setDesktopCollapsed(!desktopCollapsed);
+              }}
+              className={cn(
+                headerIconControlClassName,
+                interactiveFocusClassName,
+                'hidden lg:flex',
+              )}
+            >
+              <Menu className="w-5 h-5" aria-hidden="true" />
+            </button>
+          </Tooltip>
 
-          <button
-            ref={mobileMenuButtonRef}
-            type="button"
-            {...menuToggleAriaProps}
-            onClick={(e) => {
-              e.stopPropagation();
-              setMobileOpen(!mobileOpen);
-            }}
-            className={cn(headerIconControlClassName, interactiveFocusClassName, 'lg:hidden')}
-          >
-            <Menu className="w-5 h-5" aria-hidden="true" />
-          </button>
+          <Tooltip label={menuToggleAriaProps['aria-label']} side="bottom">
+            <button
+              ref={mobileMenuButtonRef}
+              type="button"
+              {...menuToggleAriaProps}
+              onClick={(e) => {
+                e.stopPropagation();
+                setMobileOpen(!mobileOpen);
+              }}
+              className={cn(headerIconControlClassName, interactiveFocusClassName, 'lg:hidden')}
+            >
+              <Menu className="w-5 h-5" aria-hidden="true" />
+            </button>
+          </Tooltip>
 
-          <Link
-            className={cn(
-              'flex min-h-11 min-w-11 shrink-0 items-center justify-center lg:hidden',
-              interactiveFocusClassName,
-            )}
-            href="/dashboard"
-            aria-label="Ir al dashboard"
-          >
-            <div className="flex h-8 w-8 items-center justify-center rounded-md bg-iwana-secondary">
-              <span className="text-base font-bold text-iwana-primary" aria-hidden="true">
-                iW
-              </span>
-            </div>
-          </Link>
+          <Tooltip label="Ir al inicio" side="bottom">
+            <Link
+              className={cn(
+                'flex min-h-11 min-w-11 shrink-0 items-center justify-center lg:hidden',
+                interactiveFocusClassName,
+              )}
+              href="/dashboard"
+              aria-label="Ir al inicio"
+            >
+              <div className="flex h-8 w-8 items-center justify-center rounded-md bg-iwana-secondary">
+                <span className="text-base font-bold text-iwana-primary" aria-hidden="true">
+                  iW
+                </span>
+              </div>
+            </Link>
+          </Tooltip>
         </div>
 
         {/* CENTRO: una sola instancia de GlobalSearch; bajo 1024 px vive en la hoja ShellSearchSheet */}
@@ -158,19 +169,21 @@ export const TopHeader = ({
 
         {/* DERECHA: acciones + usuario */}
         <div className="flex items-center gap-2">
-          <button
-            ref={searchTriggerRef}
-            type="button"
-            aria-label="Buscar"
-            aria-expanded={sheetOpen}
-            aria-controls="shell-search-sheet"
-            onClick={() => setSheetOpen(true)}
-            className={cn(headerIconControlClassName, interactiveFocusClassName, 'lg:hidden')}
-          >
-            <Search className="h-5 w-5" aria-hidden="true" />
-          </button>
+          <Tooltip label="Buscar" side="bottom">
+            <button
+              ref={searchTriggerRef}
+              type="button"
+              aria-label="Buscar"
+              aria-expanded={sheetOpen}
+              aria-controls="shell-search-sheet"
+              onClick={() => setSheetOpen(true)}
+              className={cn(headerIconControlClassName, interactiveFocusClassName, 'lg:hidden')}
+            >
+              <Search className="h-5 w-5" aria-hidden="true" />
+            </button>
+          </Tooltip>
 
-          <ThemeToggle />
+          <ThemeToggle withTooltip />
 
           <NotificationBell />
 

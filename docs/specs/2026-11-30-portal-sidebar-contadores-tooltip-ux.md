@@ -88,3 +88,7 @@ Si la lista no admite ese filtro, el enlace queda como está y se reporta. Ampli
 6. Given el menú colapsado con pendientes, When se muestra, Then hay un punto sin número y el nombre accesible conserva la cifra.
 7. Given el menú colapsado, When el ítem recibe foco por teclado, Then el tooltip con su nombre aparece al instante, Escape lo cierra sin perder el foco, y no queda `title` nativo ni descripción duplicada.
 8. Given la fila `cases-breached`, When se pulsa, Then abre la lista filtrada por casos vencidos (o queda reportado por qué no).
+
+## 6. Avisos en la barra superior (2026-12-02)
+
+La barra superior comparte el proveedor y el aviso de iWana del menú lateral. Los avisos de los botones de menú, inicio, búsqueda móvil, tema, notificaciones y menú de usuario se muestran debajo del control. El aviso de tema anuncia la acción disponible y cada control conserva su navegación, panel o cambio de tema.
