@@ -20,6 +20,8 @@ import {
   MigrationUispUserSchema,
   MigrationUispUsersInviteResultSchema,
   MigrationUispUsersInviteSchema,
+  MigrationUispUsersNamesResultSchema,
+  MigrationUispUsersNamesSchema,
   MigrationUispUsersReopenResultSchema,
   MigrationUispUsersReopenSchema,
   MigrationUispUsersResolveSchema,
@@ -381,6 +383,48 @@ describe('Contrato de usuarios de UISP (spec 2026-11-15 usuarios, ADR-110 D15)',
       expect(MigrationUispUsersReopenResultSchema.parse(result)).toEqual(result);
       expect(
         MigrationUispUsersReopenResultSchema.safeParse({ ...result, nombres: ['x'] }).success,
+      ).toBe(false);
+    });
+  });
+
+  describe('importar nombres (v1.6 §2.2.1)', () => {
+    const item = { uispUserId: 3301, displayName: '  Ana Sintetica  ' };
+
+    it('acepta 1..500 ítems y recorta el nombre', () => {
+      const parsed = MigrationUispUsersNamesSchema.parse({ items: [item] });
+      expect(parsed.items[0]!.displayName).toBe('Ana Sintetica');
+      const many = Array.from({ length: 500 }, (_, i) => ({
+        uispUserId: i + 1,
+        displayName: 'x',
+      }));
+      expect(MigrationUispUsersNamesSchema.safeParse({ items: many }).success).toBe(true);
+      expect(
+        MigrationUispUsersNamesSchema.safeParse({
+          items: [...many, { uispUserId: 501, displayName: 'x' }],
+        }).success,
+      ).toBe(false);
+    });
+
+    it.each([
+      ['lista vacía', { items: [] }],
+      ['números repetidos', { items: [item, { uispUserId: 3301, displayName: 'Otro' }] }],
+      ['número cero', { items: [{ uispUserId: 0, displayName: 'x' }] }],
+      ['número fuera de integer', { items: [{ uispUserId: 2_147_483_648, displayName: 'x' }] }],
+      ['número decimal', { items: [{ uispUserId: 1.5, displayName: 'x' }] }],
+      ['nombre vacío tras recortar', { items: [{ uispUserId: 1, displayName: '   ' }] }],
+      ['nombre de 121 caracteres', { items: [{ uispUserId: 1, displayName: 'x'.repeat(121) }] }],
+      ['nombre con control', { items: [{ uispUserId: 1, displayName: 'a\nb' }] }],
+      ['campo extra', { items: [{ ...item, email: 'x' }] }],
+      ['campo extra en la raíz', { items: [item], dryRun: true }],
+    ])('rechaza %s', (_name, input) => {
+      expect(MigrationUispUsersNamesSchema.safeParse(input).success).toBe(false);
+    });
+
+    it('el resultado lleva solo conteos', () => {
+      const result = { aplicados: 3, omitidosApi: 1, omitidosResueltos: 2, desconocidos: 4 };
+      expect(MigrationUispUsersNamesResultSchema.parse(result)).toEqual(result);
+      expect(
+        MigrationUispUsersNamesResultSchema.safeParse({ ...result, nombres: ['x'] }).success,
       ).toBe(false);
     });
   });

@@ -33,11 +33,13 @@ import {
   AccessPermissionKey,
   MigrationSourceConnectionUpsertSchema,
   MigrationUispUsersInviteSchema,
+  MigrationUispUsersNamesSchema,
   MigrationUispUsersReopenSchema,
   MigrationUispUsersResolveSchema,
   UserRole,
   type MigrationSourceConnectionUpsert,
   type MigrationUispUsersInvite,
+  type MigrationUispUsersNames,
   type MigrationUispUsersReopen,
   type MigrationUispUsersResolve,
   type MigrationUispUsersResolveResult,
@@ -63,6 +65,8 @@ import {
   MIGRATION_UISP_USERS_INVITE_OPENAPI,
   MIGRATION_UISP_USERS_INVITE_RESULT_OPENAPI,
   MIGRATION_UISP_USERS_LIST_OPENAPI,
+  MIGRATION_UISP_USERS_NAMES_OPENAPI,
+  MIGRATION_UISP_USERS_NAMES_RESULT_OPENAPI,
   MIGRATION_UISP_USERS_REOPEN_OPENAPI,
   MIGRATION_UISP_USERS_REOPEN_RESULT_OPENAPI,
   MIGRATION_UISP_USERS_RESOLVE_ERROR_DESCRIPTIONS,
@@ -247,6 +251,26 @@ export class MigrationUispUsersController {
     @Body(new ZodValidationPipe(MigrationUispUsersReopenSchema)) body: MigrationUispUsersReopen,
   ) {
     return { data: await this.resolution.reopen(scope(), body.ids, user.sub) };
+  }
+
+  @Post('names')
+  @HttpCode(HttpStatus.OK)
+  @Throttle(RESOLUTION_THROTTLE)
+  @ApiOperation({
+    summary:
+      'Importar nombres del personal eliminado de UISP (spec v1.6 §2.2.1): solo filas «sin datos» pendientes; repetir reemplaza el nombre',
+  })
+  @ApiBody({ schema: MIGRATION_UISP_USERS_NAMES_OPENAPI })
+  @ApiOkResponse({ schema: envelope(MIGRATION_UISP_USERS_NAMES_RESULT_OPENAPI) })
+  @ApiBadRequestResponse({
+    description:
+      'VALIDATION_ERROR: lista vacía o de más de 500, números repetidos o fuera de rango, nombre vacío, de más de 120 caracteres o con caracteres de control.',
+  })
+  async importNames(
+    @CurrentUser() user: JwtPayload,
+    @Body(new ZodValidationPipe(MigrationUispUsersNamesSchema)) body: MigrationUispUsersNames,
+  ) {
+    return { data: await this.resolution.importNames(scope(), body.items, user.sub) };
   }
 
   @Post('invite')

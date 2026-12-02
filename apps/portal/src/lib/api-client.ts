@@ -153,6 +153,8 @@ import {
   type MigrationUispUser,
   type MigrationUispUsersFetchAccepted,
   type MigrationUispUsersListMeta,
+  type MigrationUispUsersNames,
+  type MigrationUispUsersNamesResult,
   type MigrationUispUsersInviteResult,
   type MigrationUispUsersReopenResult,
   type MigrationUispUsersResolve,
@@ -7042,6 +7044,14 @@ export const migrationApi = {
     request<MigrationUispUsersInviteResult>(
       '/migration/uisp-users/invite',
       { method: 'POST', body: JSON.stringify({ ids }) },
+      tenantSlug,
+    ),
+
+  /** Importa nombres del personal eliminado de UISP; la respuesta trae solo conteos. */
+  importUispUserNames: (payload: MigrationUispUsersNames, tenantSlug?: string) =>
+    request<MigrationUispUsersNamesResult>(
+      '/migration/uisp-users/names',
+      { method: 'POST', body: JSON.stringify(payload) },
       tenantSlug,
     ),
 

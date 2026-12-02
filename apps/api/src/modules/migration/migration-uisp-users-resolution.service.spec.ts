@@ -11,13 +11,14 @@ import {
   AuditAction,
   MigrationUispUserSchema,
   MigrationUispUsersInviteResultSchema,
+  MigrationUispUsersNamesResultSchema,
   MigrationUispUsersReopenResultSchema,
   UserRole,
   type MigrationUispUserResolveItem,
 } from '@iwana/shared';
 import { MigrationCrypto } from './migration-crypto';
 import { MigrationUispUsersResolutionService } from './migration-uisp-users-resolution.service';
-import { serializeUispStaffName } from './uisp-api/uisp-admins';
+import { parseStoredUispStaffName, serializeUispStaffName } from './uisp-api/uisp-admins';
 
 const events: string[] = [];
 jest.mock('@iwana/db', () => ({
@@ -90,6 +91,20 @@ function apiRow(id: string, uisp: number, name: string, email: string, active: b
 }
 
 const query = jest.fn(async (sql: string, params: unknown[] = []) => {
+  if (sql.trimStart().startsWith('SELECT uisp_user_id, source, status')) {
+    return [...table.values()]
+      .filter((row) => (params[1] as number[]).includes(row.uisp_user_id))
+      .map(({ uisp_user_id, source, status }) => ({ uisp_user_id, source, status }));
+  }
+  if (sql.includes('unnest($2::int[], $3::text[])')) {
+    (params[1] as number[]).forEach((uisp, index) => {
+      const row = [...table.values()].find((item) => item.uisp_user_id === uisp)!;
+      if (row.source === 'SIN_DATOS' && row.status === 'PENDIENTE') {
+        row.display_name_encrypted = (params[2] as string[])[index]!;
+      }
+    });
+    return [];
+  }
   if (sql.trimStart().startsWith('WITH reopened')) {
     return (params[1] as string[]).flatMap((id) => {
       const row = table.get(id);
@@ -902,6 +917,97 @@ describe('MigrationUispUsersResolutionService', () => {
       audit.logWithin.mockRejectedValueOnce(new Error('fallo de auditoría'));
       await expect(service.invite(scope, [ROW_ACTIVE], actorId)).rejects.toThrow();
       expect(dispatch).not.toHaveBeenCalled();
+    });
+  });
+  describe('importar nombres', () => {
+    const nameOf = (id: string) =>
+      parseStoredUispStaffName(crypto.decryptText(table.get(id)!.display_name_encrypted!));
+
+    it('pone nombre solo a las «sin datos» pendientes y cuenta el resto', async () => {
+      const result = await service.importNames(
+        scope,
+        [
+          { uispUserId: 44, displayName: 'Persona Eliminada' },
+          { uispUserId: 41, displayName: 'No debe cambiar' },
+          { uispUserId: 999, displayName: 'Sin fila' },
+        ],
+        actorId,
+      );
+
+      expect(MigrationUispUsersNamesResultSchema.parse(result)).toEqual({
+        aplicados: 1,
+        omitidosApi: 1,
+        omitidosResueltos: 0,
+        desconocidos: 1,
+      });
+      expect(nameOf(ROW_SIN_DATOS)).toEqual({
+        displayName: 'Persona Eliminada',
+        firstName: null,
+        lastName: null,
+      });
+      expect(crypto.decryptText(table.get(ROW_ACTIVE)!.display_name_encrypted!)).toContain(
+        'Ana Maria Sintetica',
+      );
+      expect(table.size).toBe(5);
+      expect(events).toEqual(['BEGIN', 'COMMIT']);
+    });
+
+    it('cuenta como resueltas las «sin datos» ya revisadas y no las toca', async () => {
+      Object.assign(table.get(ROW_SIN_DATOS)!, { status: 'DESCARTADO' });
+      const result = await service.importNames(
+        scope,
+        [{ uispUserId: 44, displayName: 'Persona' }],
+        actorId,
+      );
+      expect(result).toEqual({
+        aplicados: 0,
+        omitidosApi: 0,
+        omitidosResueltos: 1,
+        desconocidos: 0,
+      });
+      expect(table.get(ROW_SIN_DATOS)!.display_name_encrypted).toBeNull();
+      expect(audit.logWithin).not.toHaveBeenCalled();
+    });
+
+    it('volver a importar reemplaza el nombre', async () => {
+      await service.importNames(scope, [{ uispUserId: 44, displayName: 'Primero' }], actorId);
+      await service.importNames(scope, [{ uispUserId: 44, displayName: 'Segundo' }], actorId);
+      expect(nameOf(ROW_SIN_DATOS).displayName).toBe('Segundo');
+    });
+
+    it('audita solo conteos: ningún nombre en la auditoría ni en el log', async () => {
+      const log = jest.spyOn(Logger.prototype, 'log');
+      await service.importNames(
+        scope,
+        [{ uispUserId: 44, displayName: 'Nombre Secreto Sintetico' }],
+        actorId,
+      );
+      expect(audit.logWithin).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: AuditAction.UPDATE,
+          entityType: 'MigrationUispUsers',
+          entityId: tenantId,
+          userId: actorId,
+          newValue: {
+            accion: 'IMPORTAR_NOMBRES',
+            aplicados: 1,
+            omitidosApi: 0,
+            omitidosResueltos: 0,
+            desconocidos: 0,
+          },
+        }),
+        expect.anything(),
+      );
+      const written = JSON.stringify([audit.logWithin.mock.calls, log.mock.calls]);
+      expect(written).not.toContain('Secreto');
+    });
+
+    it('si la auditoría falla revierte el lote', async () => {
+      audit.logWithin.mockRejectedValueOnce(new Error('auditoría caída'));
+      await expect(
+        service.importNames(scope, [{ uispUserId: 44, displayName: 'Persona' }], actorId),
+      ).rejects.toThrow('auditoría caída');
+      expect(events).toEqual(['BEGIN', 'ROLLBACK']);
     });
   });
 });

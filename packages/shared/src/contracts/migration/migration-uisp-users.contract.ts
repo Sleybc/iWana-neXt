@@ -265,6 +265,59 @@ export const MigrationUispUsersInviteResultSchema = z
   .strict();
 export type MigrationUispUsersInviteResult = z.infer<typeof MigrationUispUsersInviteResultSchema>;
 
+/**
+ * Importar nombres del personal eliminado (spec v1.6 §2.2.1): lista número → nombre sacada de la
+ * base de UISP. Solo se aplica a filas `SIN_DATOS` pendientes; números repetidos invalidan el cuerpo.
+ */
+/**
+ * 500 ítems de hasta 120 caracteres ASCII caben bajo el límite de 100 KB del cuerpo JSON de Nest.
+ * Con tildes (2 bytes en UTF-8) el peor caso puede superarlo y Nest responde 413 antes de Zod;
+ * con nombres reales no ocurre.
+ */
+export const MIGRATION_UISP_USER_NAMES_MAX_ITEMS = 500;
+
+export const MigrationUispUserNameItemSchema = z
+  .object({
+    uispUserId: z.number().int().positive().max(2_147_483_647),
+    displayName: z
+      .string()
+      .trim()
+      .min(1)
+      .max(120)
+      .regex(NO_CONTROL_CHARS, 'Nombre con caracteres de control.'),
+  })
+  .strict();
+export type MigrationUispUserNameItem = z.infer<typeof MigrationUispUserNameItemSchema>;
+
+export const MigrationUispUsersNamesSchema = z
+  .object({
+    items: z
+      .array(MigrationUispUserNameItemSchema)
+      .min(1)
+      .max(MIGRATION_UISP_USER_NAMES_MAX_ITEMS)
+      .refine(
+        (items) => new Set(items.map((item) => item.uispUserId)).size === items.length,
+        'Números de UISP repetidos.',
+      ),
+  })
+  .strict();
+export type MigrationUispUsersNames = z.infer<typeof MigrationUispUsersNamesSchema>;
+
+/**
+ * Solo conteos, sin nombres: `aplicados` = filas «sin datos» pendientes que recibieron nombre;
+ * `omitidosApi` = filas que entrega la API; `omitidosResueltos` = filas «sin datos» ya resueltas;
+ * `desconocidos` = números sin fila.
+ */
+export const MigrationUispUsersNamesResultSchema = z
+  .object({
+    aplicados: z.number().int().min(0),
+    omitidosApi: z.number().int().min(0),
+    omitidosResueltos: z.number().int().min(0),
+    desconocidos: z.number().int().min(0),
+  })
+  .strict();
+export type MigrationUispUsersNamesResult = z.infer<typeof MigrationUispUsersNamesResultSchema>;
+
 // ── «Actualizar autores» de un lote (spec §2.7) ─────────────────────────────────────────
 
 const countSchema = z.number().int().min(0);

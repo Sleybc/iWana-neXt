@@ -236,6 +236,42 @@ export const MIGRATION_UISP_USERS_REOPEN_RESULT_OPENAPI: SchemaObject = {
   },
 };
 
+/** `POST /migration/uisp-users/names` (spec v1.6 §2.2.1). */
+export const MIGRATION_UISP_USERS_NAMES_OPENAPI: SchemaObject = {
+  type: 'object',
+  required: ['items'],
+  additionalProperties: false,
+  properties: {
+    items: {
+      type: 'array',
+      minItems: 1,
+      maxItems: 500,
+      description: 'Sin números de UISP repetidos.',
+      items: {
+        type: 'object',
+        required: ['uispUserId', 'displayName'],
+        additionalProperties: false,
+        properties: {
+          uispUserId: { type: 'integer', minimum: 1, maximum: 2147483647 },
+          displayName: { type: 'string', minLength: 1, maxLength: 120 },
+        },
+      },
+    },
+  },
+};
+
+export const MIGRATION_UISP_USERS_NAMES_RESULT_OPENAPI: SchemaObject = {
+  type: 'object',
+  required: ['aplicados', 'omitidosApi', 'omitidosResueltos', 'desconocidos'],
+  additionalProperties: false,
+  properties: {
+    aplicados: { type: 'integer', minimum: 0 },
+    omitidosApi: { type: 'integer', minimum: 0 },
+    omitidosResueltos: { type: 'integer', minimum: 0 },
+    desconocidos: { type: 'integer', minimum: 0 },
+  },
+};
+
 export const MIGRATION_UISP_USERS_RESOLVE_ERROR_DESCRIPTIONS = {
   forbidden:
     'Se requiere ADMIN con migration.import.manage. Con accessProfileIds en alguna fila CREAR, además access.assignments.manage; si falta: FORBIDDEN, "No tienes autorización para asignar roles de empresa."; no se aplicó nada. USER_ROLE_ADMIN_WRITE_FORBIDDEN: alguna fila CREAR con rol ADMIN y el actor no es un ADMIN activo (ADR-120 RF-ACC-25); no se aplicó nada.',

@@ -36,6 +36,18 @@ iWana rechaza direcciones de redes internas (loopback, rangos privados, link-loc
 3. **Enviar invitación** a quien vaya a usar iWana: recibe «Te invitaron a iWana» con un enlace de 7 días para crear su contraseña.
 4. En cada lote ya promovido, **Actualizar autores** para que tickets, comentarios y pagos queden a nombre de su usuario.
 
+### 4.1 Nombres del personal eliminado
+
+UISP no entrega por su API el nombre del personal eliminado, pero lo conserva en su base interna. **Verificado el 2026-12-02** en la instancia real (acceso `ssh iwana@<servidor UISP>`): contenedor `unms-postgres`, base y usuario `unms`, tabla `ucrm."user"` con `user_id`, `first_name`, `last_name`, `full_name`, `role` y `deleted_at`. La tabla mezcla personal y **clientes** (9 072 `ROLE_CLIENT`, 73 `ROLE_ADMIN`, 3 `ROLE_SUPER_ADMIN`): exporta solo el personal, para no sacar datos de suscriptores ni pasar el tope de 500 filas. Desde el servidor de UISP:
+
+```bash
+sudo docker exec -i unms-postgres psql -U unms -d unms -c "COPY (SELECT user_id AS numero, coalesce(nullif(trim(concat_ws(' ', first_name, last_name)), ''), nullif(trim(full_name), '')) AS nombre FROM ucrm.\"user\" WHERE role IN ('ROLE_ADMIN', 'ROLE_SUPER_ADMIN') ORDER BY 1) TO STDOUT WITH CSV HEADER" > nombres-uisp.csv
+```
+
+Control: el n.º 3301 (eliminado, ticket 4555) debe estar en el archivo. Nunca ejecutes escrituras en esa base. Copia el archivo a tu equipo con `scp` y bórralo del servidor.
+
+En iWana, **Usuarios de UISP → Importar nombres** con ese archivo: solo cambia las filas «sin datos» pendientes. Luego créalas o enlázalas y usa **Actualizar autores** en el lote. Borra `nombres-uisp.csv` al terminar: contiene datos personales.
+
 Las filas sin resolver se borran solas a los 30 días sin volver a traerse, y al retirar la conexión.
 
 ## 5. Desarrollo y pruebas

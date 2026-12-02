@@ -18,6 +18,7 @@ import {
   uispFetchFailureMessage,
 } from './migration-uisp-users-labels';
 import { MigrationUispConnectionPanel } from './MigrationUispConnectionPanel';
+import { MigrationUispUserNamesImport } from './MigrationUispUserNamesImport';
 import { MigrationUispUsersReview } from './MigrationUispUsersReview';
 import { MIGRATION_POLL_INTERVAL_MS } from './useMigrationAccess';
 
@@ -179,16 +180,25 @@ export function MigrationUispUsersSection() {
         }
         labelled
         actions={
-          <Button
-            type="button"
-            className="min-h-11"
-            disabled={!connection || fetching}
-            loading={fetching}
-            onClick={() => void startFetch()}
-          >
-            <Download className="mr-1 h-4 w-4" aria-hidden="true" />
-            Traer usuarios de UISP
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <MigrationUispUserNamesImport
+              disabled={fetching}
+              onOutcome={async (result) => {
+                setOutcome(result);
+                if (result.kind === 'success') await load();
+              }}
+            />
+            <Button
+              type="button"
+              className="min-h-11"
+              disabled={!connection || fetching}
+              loading={fetching}
+              onClick={() => void startFetch()}
+            >
+              <Download className="mr-1 h-4 w-4" aria-hidden="true" />
+              Traer usuarios de UISP
+            </Button>
+          </div>
         }
       >
         <div className="space-y-4">

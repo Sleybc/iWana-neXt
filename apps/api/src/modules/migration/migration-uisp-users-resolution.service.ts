@@ -15,7 +15,9 @@ import {
   isMigrationImportableUserRole,
   type MigrationImportableUserRole,
   type MigrationUispUser,
+  type MigrationUispUserNameItem,
   type MigrationUispUserResolveItem,
+  type MigrationUispUsersNamesResult,
   type MigrationUispUsersInviteResult,
   type MigrationUispUsersReopenResult,
   type MigrationUispUsersResolveResult,
@@ -30,7 +32,7 @@ import { MigrationCrypto } from './migration-crypto';
 import type { MigrationTenantScope } from './migration-batches.service';
 import { MigrationUispUsersService } from './migration-uisp-users.service';
 import { MigrationUserDirectoryPort } from './ports/migration-user-directory.port';
-import { parseStoredUispStaffName } from './uisp-api/uisp-admins';
+import { parseStoredUispStaffName, serializeUispStaffName } from './uisp-api/uisp-admins';
 import {
   MigrationUserProvisioningPort,
   type MigrationImportedUserInput,
@@ -369,6 +371,83 @@ export class MigrationUispUsersResolutionService {
     });
     this.logger.log(
       `[migration] Usuarios de UISP recuperados (tenant=${scope.tenantId}, recuperados=${result.recuperados}, omitidos=${result.omitidos}).`,
+    );
+    return result;
+  }
+
+  /**
+   * Importar nombres del personal eliminado (spec v1.6 §2.2.1). Solo filas `SIN_DATOS` en
+   * `PENDIENTE`: guarda el nombre cifrado (sin partes, UISP no las entrega) y reemplaza uno previo.
+   * Las filas de la API (aunque estén resueltas), las `SIN_DATOS` ya resueltas y los números sin
+   * fila no cambian ni se crean; se cuentan. Auditoría y log solo con conteos.
+   */
+  async importNames(
+    scope: MigrationTenantScope,
+    items: MigrationUispUserNameItem[],
+    actorId: string,
+  ): Promise<MigrationUispUsersNamesResult> {
+    const result = await runInTenantSchema(this.dataSource, scope.schemaName, async (qr) => {
+      const rows = (await qr.query(
+        `SELECT uisp_user_id, source, status
+           FROM migration_uisp_users
+          WHERE tenant_id = $1 AND uisp_user_id = ANY($2::int[])
+          FOR UPDATE`,
+        [scope.tenantId, items.map((item) => item.uispUserId)],
+      )) as Array<{ uisp_user_id: number; source: string; status: string }>;
+      const byNumber = new Map(rows.map((row) => [Number(row.uisp_user_id), row]));
+      const counts: MigrationUispUsersNamesResult = {
+        aplicados: 0,
+        omitidosApi: 0,
+        omitidosResueltos: 0,
+        desconocidos: 0,
+      };
+      const apply: MigrationUispUserNameItem[] = [];
+      for (const item of items) {
+        const row = byNumber.get(item.uispUserId);
+        if (!row) counts.desconocidos += 1;
+        else if (row.source === 'API') counts.omitidosApi += 1;
+        else if (row.status !== 'PENDIENTE') counts.omitidosResueltos += 1;
+        else apply.push(item);
+      }
+      if (apply.length === 0) return counts;
+      // Cada fila se fijó arriba con FOR UPDATE: el UPDATE repite la condición por defensa.
+      await qr.query(
+        `UPDATE migration_uisp_users u
+            SET display_name_encrypted = input.name_encrypted, updated_at = now()
+           FROM unnest($2::int[], $3::text[]) AS input(uisp_user_id, name_encrypted)
+          WHERE u.tenant_id = $1 AND u.uisp_user_id = input.uisp_user_id
+            AND u.source = 'SIN_DATOS' AND u.status = 'PENDIENTE'`,
+        [
+          scope.tenantId,
+          apply.map((item) => item.uispUserId),
+          apply.map((item) =>
+            this.crypto.encryptText(
+              serializeUispStaffName({
+                displayName: item.displayName,
+                firstName: null,
+                lastName: null,
+              }),
+            ),
+          ),
+        ],
+      );
+      counts.aplicados = apply.length;
+      await this.auditService.logWithin(
+        {
+          action: AuditAction.UPDATE,
+          entityType: MIGRATION_UISP_USERS_AUDIT_ENTITY,
+          entityId: scope.tenantId,
+          userId: actorId,
+          tenantId: scope.tenantId,
+          schemaName: scope.schemaName,
+          newValue: { accion: 'IMPORTAR_NOMBRES', ...counts },
+        },
+        qr.manager,
+      );
+      return counts;
+    });
+    this.logger.log(
+      `[migration] Nombres de usuarios de UISP importados (tenant=${scope.tenantId}, aplicados=${result.aplicados}, omitidosApi=${result.omitidosApi}, omitidosResueltos=${result.omitidosResueltos}, desconocidos=${result.desconocidos}).`,
     );
     return result;
   }

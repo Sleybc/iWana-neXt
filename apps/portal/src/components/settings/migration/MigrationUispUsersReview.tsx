@@ -133,6 +133,8 @@ export function MigrationUispUsersReview({
   const linkableRows = pendingRows.filter((user) => user.matchedUserId !== null);
   const invitableRows = selectedRows.filter((user) => user.status === 'CREADO');
   const discardedRows = selectedRows.filter((user) => user.status === 'DESCARTADO');
+  /** Solo lo escrito a mano vive en `names`; el nombre importado se calcula al leer. */
+  const nameFor = (user: MigrationUispUser) => names[user.id] ?? user.displayName ?? '';
   const unnamedRows = pendingRows.filter((user) => user.source === 'SIN_DATOS');
   const activeRows = pendingRows.filter((user) => user.isActiveInUisp === true);
   const allVisibleSelected = visible.length > 0 && selectedRows.length === visible.length;
@@ -221,7 +223,7 @@ export function MigrationUispUsersReview({
     if (!role) return;
     const missing: Record<string, string> = {};
     for (const user of unnamedRows) {
-      const value = (names[user.id] ?? '').trim();
+      const value = nameFor(user).trim();
       if (value === '') missing[user.id] = 'Escribe un nombre para este usuario.';
       else if (value.length > 120) missing[user.id] = 'Usa máximo 120 caracteres.';
     }
@@ -235,7 +237,7 @@ export function MigrationUispUsersReview({
       action: 'CREAR',
       role,
       ...(accessProfileIds.length > 0 ? { accessProfileIds } : {}),
-      ...(user.source === 'SIN_DATOS' ? { displayName: (names[user.id] ?? '').trim() } : {}),
+      ...(user.source === 'SIN_DATOS' ? { displayName: nameFor(user).trim() } : {}),
       ...(user.isActiveInUisp === true ? { isOperationalResource: operational } : {}),
     }));
     setDialog(null);
@@ -587,7 +589,8 @@ export function MigrationUispUsersReview({
             {unnamedRows.length > 0 ? (
               <fieldset className="space-y-3">
                 <legend className="text-sm font-medium text-gray-900 dark:text-white">
-                  UISP no trajo el nombre de estos usuarios. Escríbelo para crearlos.
+                  UISP no trajo el nombre de estos usuarios. Escríbelo, o revisa el que importaste,
+                  para crearlos.
                 </legend>
                 {unnamedRows.map((user) => {
                   const inputId = `${baseId}-nombre-${user.id}`;
@@ -602,7 +605,7 @@ export function MigrationUispUsersReview({
                         type="text"
                         autoComplete="off"
                         maxLength={120}
-                        value={names[user.id] ?? ''}
+                        value={nameFor(user)}
                         aria-invalid={nameErrors[user.id] ? true : undefined}
                         aria-describedby={nameErrors[user.id] ? errorId : undefined}
                         className={`${portalFieldClassName} min-h-11`}

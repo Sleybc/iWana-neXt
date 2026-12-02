@@ -5235,6 +5235,13 @@
       "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
       "allowed": ["ADMIN"]
     },
+    "POST /migration/uisp-users/names": {
+      "source": "MigrationUispUsersController.importNames",
+      "roles": ["ADMIN"],
+      "permissions": ["migration.import.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "allowed": ["ADMIN"]
+    },
     "POST /migration/uisp-users/reopen": {
       "source": "MigrationUispUsersController.reopen",
       "roles": ["ADMIN"],

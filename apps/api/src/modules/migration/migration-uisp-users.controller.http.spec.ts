@@ -80,6 +80,12 @@ describe('Usuarios de UISP — seguridad HTTP', () => {
     resolve: jest.fn().mockResolvedValue({ data: [], companyRolesNotAssigned: 0 }),
     invite: jest.fn().mockResolvedValue({ invitados: 1, omitidos: 0 }),
     reopen: jest.fn().mockResolvedValue({ recuperados: 2, omitidos: 0 }),
+    importNames: jest.fn().mockResolvedValue({
+      aplicados: 2,
+      omitidosApi: 0,
+      omitidosResueltos: 0,
+      desconocidos: 0,
+    }),
   };
   const effectivePermissions = {
     getEffectivePermissionsForUser: jest.fn(async (userId: string) =>
@@ -276,6 +282,7 @@ describe('Usuarios de UISP — seguridad HTTP', () => {
       await request(server).post('/migration/uisp-users/resolve').expect(401);
       await request(server).post('/migration/uisp-users/invite').expect(401);
       await request(server).post('/migration/uisp-users/reopen').expect(401);
+      await request(server).post('/migration/uisp-users/names').expect(401);
     });
 
     it.each([
@@ -298,9 +305,15 @@ describe('Usuarios de UISP — seguridad HTTP', () => {
         .set(as(sub, role))
         .send({ ids: [ROW_ID] })
         .expect(403);
+      await request(server)
+        .post('/migration/uisp-users/names')
+        .set(as(sub, role))
+        .send({ items: [{ uispUserId: 3301, displayName: 'Ana' }] })
+        .expect(403);
       expect(resolution.resolve).not.toHaveBeenCalled();
       expect(resolution.invite).not.toHaveBeenCalled();
       expect(resolution.reopen).not.toHaveBeenCalled();
+      expect(resolution.importNames).not.toHaveBeenCalled();
     });
 
     it('resolver responde 200 con data y pasa el tenant del JWT', async () => {
@@ -484,9 +497,53 @@ describe('Usuarios de UISP — seguridad HTTP', () => {
       expect(resolution.reopen).not.toHaveBeenCalled();
     });
 
+    it('importar nombres responde 200 con los conteos y el tenant del contexto', async () => {
+      const items = [
+        { uispUserId: 3301, displayName: '  Ana Sintetica ' },
+        { uispUserId: 3302, displayName: 'Luis Sintetico' },
+      ];
+      const response = await request(app.getHttpServer())
+        .post('/migration/uisp-users/names')
+        .set(as(adminId))
+        .send({ items })
+        .expect(200);
+      expect(response.body).toEqual({
+        data: { aplicados: 2, omitidosApi: 0, omitidosResueltos: 0, desconocidos: 0 },
+      });
+      expect(resolution.importNames).toHaveBeenCalledWith(
+        { tenantId, schemaName },
+        [
+          { uispUserId: 3301, displayName: 'Ana Sintetica' },
+          { uispUserId: 3302, displayName: 'Luis Sintetico' },
+        ],
+        adminId,
+      );
+    });
+
+    it.each([
+      ['lista vacía', { items: [] }],
+      [
+        'números repetidos',
+        {
+          items: [
+            { uispUserId: 1, displayName: 'A' },
+            { uispUserId: 1, displayName: 'B' },
+          ],
+        },
+      ],
+      ['nombre en blanco', { items: [{ uispUserId: 1, displayName: '   ' }] }],
+    ])('importar nombres rechaza %s con 400', async (_name, body) => {
+      await request(app.getHttpServer())
+        .post('/migration/uisp-users/names')
+        .set(as(adminId))
+        .send(body)
+        .expect(400);
+      expect(resolution.importNames).not.toHaveBeenCalled();
+    });
+
     it('resolver, recuperar e invitar están acotados a 10 por minuto', () => {
       const proto = MigrationUispUsersController.prototype as unknown as Record<string, object>;
-      for (const handler of ['resolve', 'reopen', 'invite']) {
+      for (const handler of ['resolve', 'reopen', 'invite', 'importNames']) {
         const limit = Reflect.getMetadata('THROTTLER:LIMITglobal', proto[handler]!);
         expect(limit).toBe(10);
       }

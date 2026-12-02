@@ -45,6 +45,7 @@ import { MigrationUispUsersResolutionService } from './migration-uisp-users-reso
 import { MigrationImportTables1940000000194 } from '../../../../../packages/database/src/migrations/tenant/194_migration_import_tables';
 import { MigrationMappingKindTitular2100000000210 } from '../../../../../packages/database/src/migrations/tenant/210_migration_mapping_kind_titular';
 import { MigrationUispUsers2110000000211 } from '../../../../../packages/database/src/migrations/tenant/211_migration_uisp_users';
+import { MigrationUispUsersSinDatosName2290000000229 } from '../../../../../packages/database/src/migrations/tenant/229_migration_uisp_users_sin_datos_name';
 import { UsersMigrationDirectoryAdapter } from '../users/migration-adapters/users-migration-directory.adapter';
 import { MigrationCrypto } from './migration-crypto';
 import { MigrationPurgeService } from './migration-purge.service';
@@ -167,6 +168,7 @@ describeDb('Usuarios de UISP — conexión y lectura sobre PostgreSQL real', () 
       await new MigrationImportTables1940000000194().up(qr);
       await new MigrationMappingKindTitular2100000000210().up(qr);
       await new MigrationUispUsers2110000000211().up(qr);
+      await new MigrationUispUsersSinDatosName2290000000229().up(qr);
       // Solo las columnas de `users` que lee el adaptador de Usuarios.
       await qr.query(`
         CREATE TABLE users (
@@ -399,6 +401,109 @@ describeDb('Usuarios de UISP — conexión y lectura sobre PostgreSQL real', () 
 
     const masked = await uispUsers.list(scope, { id: actorId, role: UserRole.NOC });
     expect(masked.data.find((item) => item.uispUserId === 11)!.email).toBe('c***@example.test');
+  });
+
+  it('importar nombres: solo «sin datos» pendientes, se conserva al leer y volver a importar reemplaza', async () => {
+    const resolution = new MigrationUispUsersResolutionService(
+      ds,
+      crypto,
+      audit as never,
+      uispUsers,
+      new UsersMigrationDirectoryAdapter(),
+      {} as never,
+    );
+    // La fila 41 («sin datos») quedó descartada en la prueba anterior de resolución.
+    const nameOf = async (uispUserId: number) =>
+      (await uispUsers.list(scope, { id: actorId, role: UserRole.ADMIN })).data.find(
+        (item) => item.uispUserId === uispUserId,
+      )!.displayName;
+
+    try {
+      await expect(
+        resolution.importNames(
+          scope,
+          [
+            { uispUserId: 40, displayName: 'Persona Eliminada Sintetica' },
+            { uispUserId: 11, displayName: 'No debe cambiar' },
+            { uispUserId: 41, displayName: 'Ya resuelta' },
+            { uispUserId: 9999, displayName: 'Sin fila' },
+          ],
+          actorId,
+        ),
+      ).resolves.toEqual({ aplicados: 1, omitidosApi: 1, omitidosResueltos: 1, desconocidos: 1 });
+      expect(await nameOf(40)).toBe('Persona Eliminada Sintetica');
+      expect(await nameOf(11)).toBe('Nombre Cambiado');
+      expect(await nameOf(41)).toBeNull();
+      expect(await sql(`SELECT 1 FROM migration_uisp_users WHERE uisp_user_id = 9999`)).toEqual([]);
+
+      await uispUsers.fetch(scope, actorId);
+      expect(await nameOf(40)).toBe('Persona Eliminada Sintetica');
+
+      await resolution.importNames(
+        scope,
+        [{ uispUserId: 40, displayName: 'Nombre Nuevo' }],
+        actorId,
+      );
+      expect(await nameOf(40)).toBe('Nombre Nuevo');
+    } finally {
+      await sql(
+        `UPDATE migration_uisp_users SET display_name_encrypted = NULL WHERE uisp_user_id = 40`,
+      );
+    }
+  });
+
+  it('una fila «sin datos» con nombre importado pasa a API con el nombre de UISP si la lectura la entrega', async () => {
+    const resolution = new MigrationUispUsersResolutionService(
+      ds,
+      crypto,
+      audit as never,
+      uispUsers,
+      new UsersMigrationDirectoryAdapter(),
+      {} as never,
+    );
+    await sql(
+      `INSERT INTO migration_uisp_users (tenant_id, uisp_user_id, source, status, last_fetched_at)
+       VALUES ($1, 77, 'SIN_DATOS', 'PENDIENTE', now())`,
+      [tenantId],
+    );
+    try {
+      await resolution.importNames(
+        scope,
+        [{ uispUserId: 77, displayName: 'Nombre Importado' }],
+        actorId,
+      );
+      const row = () =>
+        uispUsers
+          .list(scope, { id: actorId, role: UserRole.ADMIN })
+          .then(({ data }) => data.find((item) => item.uispUserId === 77)!);
+      expect(await row()).toMatchObject({ source: 'SIN_DATOS', displayName: 'Nombre Importado' });
+
+      uisp.routes.set(UISP_ADMINS_PATH, {
+        status: 200,
+        body: [
+          ...admins(),
+          {
+            id: 77,
+            email: null,
+            username: 'eliminado',
+            firstName: 'Nombre',
+            lastName: 'De UISP',
+            isActive: true,
+          },
+        ],
+      });
+      await uispUsers.fetch(scope, actorId);
+
+      expect(await row()).toMatchObject({
+        source: 'API',
+        status: 'PENDIENTE',
+        displayName: 'Nombre De UISP',
+        isActiveInUisp: true,
+      });
+    } finally {
+      uisp.routes.set(UISP_ADMINS_PATH, { status: 200, body: admins() });
+      await sql(`DELETE FROM migration_uisp_users WHERE uisp_user_id = 77`);
+    }
   });
 
   it('recuperar un descartado lo devuelve a pendientes y la lectura repone su nombre', async () => {

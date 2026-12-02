@@ -1,6 +1,6 @@
 # Spec — Transversal · Importación UISP: usuarios del personal
 
-**Versión:** 1.4 (2026-11-15: §2.4 invitación para crear la contraseña; §2.3 «Enlazar con…» un usuario existente. 2026-11-26: §2.2 personal eliminado desde los procesos de UISP; v1.4 §2.3 «Recuperar» descartados y §2.2 duración y fecha de la lectura. 2026-11-28: v1.5 §2.3 roles de empresa al crear)
+**Versión:** 1.4 (2026-11-15: §2.4 invitación para crear la contraseña; §2.3 «Enlazar con…» un usuario existente. 2026-11-26: §2.2 personal eliminado desde los procesos de UISP; v1.4 §2.3 «Recuperar» descartados y §2.2 duración y fecha de la lectura. 2026-11-28: v1.5 §2.3 roles de empresa al crear. 2026-12-02: v1.6 §2.2.1 importar nombres del personal eliminado)
 **Estado:** G0 aprobado por el usuario el 2026-11-15 («Apruebo el G0»). [ADR-110](../adrs/ADR-110-Importacion-por-Lotes-desde-UISP-y-Portabilidad.md) enmendado en v1.2 (D15)
 **Fecha:** 2026-11-15
 **Emisor:** Claude Code, con criterio de AI-DATA-ENG
@@ -48,6 +48,18 @@ Hechos verificados el 2026-11-15:
 - **Coincidencia:** si el correo de UISP pertenece a un usuario de iWana (por HMAC del correo), la fila propone **enlazarlo**.
 - **Huecos:** los números de UISP que aparecen en las intermedias vigentes de algún lote y que la API no devolvió (usuarios eliminados) se agregan como filas «Usuario de UISP n.º 1234 (sin datos)». Se pueden crear igual, con el nombre que escriba el administrador, o dejar sin usuario.
 - **Personal eliminado en los procesos (v1.3, 2026-11-26):** `users/admins` solo devuelve el personal vigente (en producción trajo 28 de unos 66). La misma lectura recorre por páginas `ticketing/tickets` (100 por página), `payments` y `scheduling/jobs` (500) y reúne los números de: asignado del ticket, autor de cada actividad, asignado en una reasignación, quien registró el pago y asignado de la tarea. Los que no están en `users/admins` entran como «sin datos» aunque no haya lotes. Solo se guardan números; nada del contenido. Un proceso que UISP no entrega (4xx, respuesta que no es lista) queda «sin leer» y la lectura sigue; red, tiempo agotado, 5xx o clave rechazada hacen fallar o reintentar el job sin escribir. Tope de 400 páginas por proceso. Una fila «sin datos» pendiente que vuelve a aparecer renueva su fecha de lectura, así la purga de 30 días no se la lleva mientras siga en UISP. La auditoría (`lectura: USERS_ADMINS_Y_PROCESOS`) guarda los conteos por proceso. **v1.4:** con unos 165 000 elementos la lectura tarda de 2 a 5 minutos; el portal sondea hasta 10. La lectura renueva también la fecha de las filas ya resueltas que vuelve a ver (sin tocar estado ni datos), para que «Última lectura» sea la real.
+
+#### 2.2.1 Importar nombres del personal eliminado (v1.6, 2026-12-02)
+
+Verificado el 2026-12-02 contra la instancia real: `GET /users/admins/{id}` responde 404 para personal eliminado (n.º 3301 del ticket 4555), `users/admins` devuelve los mismos 28 con `?deleted=1`, `?includeDeleted=1`, `?isActive=0` y `?withDeleted=true`, y la actividad de tickets y el ZIP solo traen `userId`. La pantalla de UISP muestra esos nombres porque lee su base interna. Decisión del usuario (2026-12-02): importar una lista número → nombre sacada de esa base ([runbook](../runbooks/RUNBOOK-UISP-CLAVE-API-USUARIOS-v1.0.md) §4.1).
+
+- Botón **«Importar nombres»** en Usuarios de UISP (ADMIN con `migration.import.manage`). Archivo CSV UTF-8 con encabezado `numero,nombre` (separador `,` o `;`, BOM tolerado). El portal lo lee en el navegador y envía JSON; el archivo no se sube ni se guarda.
+- En el portal, antes de enviar: un número repetido, un archivo sobre el tope o sin filas válidas bloquean el envío; las filas con número o nombre inválidos se omiten y se informa cuántas.
+- `POST /migration/uisp-users/names` con `{ items: [{ uispUserId, displayName }] }` validado con Zod: `uispUserId` entero positivo que cabe en `integer`, `displayName` recortado de 1 a 120 caracteres, de 1 a 500 ítems (bajo el límite de 100 KB del cuerpo JSON), sin números repetidos (400 si se repiten).
+- Solo toca filas `SIN_DATOS` en `PENDIENTE`: guarda el nombre cifrado en `display_name_encrypted` con el formato de §2.2 (`{ v: 1, displayName, firstName: null, lastName: null }`). Requiere relajar `chk_migration_uisp_users_sin_datos` (migración tenant reversible) para admitir el nombre en filas `SIN_DATOS`; correo, HMAC y estado en UISP siguen prohibidos. Volver a importar reemplaza el nombre de esas filas. Las filas de la API, las resueltas y los números sin fila no cambian ni se crean; se cuentan.
+- Respuesta y auditoría (`accion: IMPORTAR_NOMBRES`, misma transacción) solo con conteos: `aplicados`, `omitidosApi`, `omitidosResueltos`, `desconocidos`. Ningún nombre en logs, auditoría ni errores.
+- «Traer usuarios» conserva el nombre importado (solo renueva la fecha de las filas `SIN_DATOS`); si la API vuelve a entregar ese número, la fila pasa a `API` con el nombre de UISP. «Recuperar» y la purga de 30 días lo borran como el resto de la fila.
+- En la lista, una fila `SIN_DATOS` con nombre muestra ese nombre (columna «En UISP» sigue «Sin datos»). **Crear** la trae prellenada y editable (un nombre reimportado reemplaza el prellenado que nadie editó); la regla de §2.3 (nombre obligatorio en `SIN_DATOS`) no cambia.
 
 ### 2.3 Revisar y elegir el rol
 
@@ -153,6 +165,7 @@ Al promover un lote, con la equivalencia `USUARIO`:
 7. Un número de UISP que aparece en un lote pero no en la API se muestra como «sin datos» y se puede crear, enlazar o descartar.
 8. La clave de UISP no aparece en ninguna respuesta, log ni auditoría.
 9. Revertir un lote no borra usuarios.
+11. (v1.6) «Importar nombres» pone nombre a las filas «sin datos» pendientes, no toca las demás, informa los conteos y «Crear» lo trae prellenado.
 10. (v1.5) Crear con un rol de empresa deja su fila en `user_access_profiles` con auditoría; sin `access.assignments.manage` el selector no aparece y la API responde 403.
 
 ## 6. Pruebas

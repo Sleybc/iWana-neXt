@@ -976,3 +976,147 @@ describe('Enlazar con… un usuario de iWana existente', () => {
     expect(await within(dialog).findByRole('button', { name: /Ana Gómez/ })).toBeInTheDocument();
   });
 });
+
+describe('Importar nombres del personal eliminado (spec v1.6 §2.2.1)', () => {
+  const named = uispUser(3, {
+    uispUserId: 3301,
+    source: 'SIN_DATOS',
+    displayName: 'Ana Prueba',
+    email: null,
+    isActiveInUisp: null,
+  });
+
+  function csvFile(content: string, name = 'nombres.csv') {
+    return new File([content], name, { type: 'text/csv' });
+  }
+
+  // jsdom no implementa Blob.text().
+  beforeAll(() => {
+    Object.defineProperty(File.prototype, 'text', {
+      configurable: true,
+      value(this: File) {
+        return new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result));
+          reader.onerror = () => reject(reader.error);
+          reader.readAsText(this);
+        });
+      },
+    });
+  });
+
+  it('lee el archivo, envía solo el JSON y avisa con los cuatro conteos', async () => {
+    const importSpy = jest.spyOn(migrationApi, 'importUispUserNames').mockResolvedValue({
+      aplicados: 2,
+      omitidosApi: 1,
+      omitidosResueltos: 3,
+      desconocidos: 4,
+    });
+    const user = userEvent.setup();
+    render(<MigrationUispUsersSection />);
+    await screen.findByRole('button', { name: 'Importar nombres' });
+    listSpy.mockClear();
+    await user.upload(
+      screen.getByLabelText(/Archivo CSV con los nombres/),
+      csvFile('numero,nombre\n3301,Ana Prueba\n3302,"Luis, Muestra"\nxx,Mal\n'),
+    );
+    await waitFor(() =>
+      expect(importSpy).toHaveBeenCalledWith({
+        items: [
+          { uispUserId: 3301, displayName: 'Ana Prueba' },
+          { uispUserId: 3302, displayName: 'Luis, Muestra' },
+        ],
+      }),
+    );
+    expect(
+      await screen.findByText(
+        /Nombres aplicados: 2 · Ya traídos de UISP: 1 · Ya resueltos: 3 · No encontrados: 4\. Se omitió 1 fila del archivo/,
+      ),
+    ).toBeInTheDocument();
+    await waitFor(() => expect(listSpy).toHaveBeenCalled());
+  });
+
+  it('no envía un archivo inválido y explica el motivo', async () => {
+    const importSpy = jest.spyOn(migrationApi, 'importUispUserNames');
+    const user = userEvent.setup();
+    render(<MigrationUispUsersSection />);
+    await screen.findByRole('button', { name: 'Importar nombres' });
+    await user.upload(
+      screen.getByLabelText(/Archivo CSV con los nombres/),
+      csvFile('numero,nombre\n1,Ana\n1,Otra\n'),
+    );
+    expect(await screen.findByText(/El archivo repite 1 número de UISP/)).toBeInTheDocument();
+    expect(importSpy).not.toHaveBeenCalled();
+  });
+
+  it('muestra el error del servidor con el manejo de la sección', async () => {
+    jest
+      .spyOn(migrationApi, 'importUispUserNames')
+      .mockRejectedValue(new ApiError(403, 'FORBIDDEN', 'x'));
+    const user = userEvent.setup();
+    render(<MigrationUispUsersSection />);
+    await screen.findByRole('button', { name: 'Importar nombres' });
+    await user.upload(
+      screen.getByLabelText(/Archivo CSV con los nombres/),
+      csvFile('numero,nombre\n1,Ana\n'),
+    );
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(screen.queryByText(/FORBIDDEN/)).not.toBeInTheDocument();
+  });
+
+  it('muestra el nombre importado en la fila y la deja «Sin datos» en UISP', async () => {
+    listSpy.mockResolvedValue(list([named]));
+    render(<MigrationUispUsersSection />);
+    const row = (await screen.findByRole('rowheader', { name: 'Ana Prueba' })).closest('tr')!;
+    expect(within(row).getByText('Sin datos')).toBeInTheDocument();
+    expect(screen.queryByText(/sin datos\)/)).not.toBeInTheDocument();
+  });
+
+  it('Crear trae el nombre importado prellenado y editable', async () => {
+    listSpy.mockResolvedValue(list([named]));
+    const resolveSpy = jest.spyOn(migrationApi, 'resolveUispUsers').mockResolvedValue(resolved());
+    const user = userEvent.setup();
+    render(<MigrationUispUsersSection />);
+    await user.click(await screen.findByLabelText('Seleccionar todos los usuarios visibles'));
+    await user.selectOptions(screen.getByLabelText('Rol para crear'), UserRole.TECHNICIAN);
+    await user.click(screen.getByRole('button', { name: 'Crear (1)' }));
+    const dialog = await screen.findByRole('dialog');
+    const input = within(dialog).getByLabelText('Nombre para el usuario de UISP n.º 3301');
+    expect(input).toHaveValue('Ana Prueba');
+    await user.type(input, ' Gómez');
+    await user.click(within(dialog).getByRole('button', { name: 'Crear' }));
+    await waitFor(() =>
+      expect(resolveSpy).toHaveBeenCalledWith({
+        items: [expect.objectContaining({ action: 'CREAR', displayName: 'Ana Prueba Gómez' })],
+      }),
+    );
+  });
+
+  it('un nombre reimportado gana sobre el prellenado que no se editó', async () => {
+    listSpy.mockResolvedValue(list([named]));
+    jest.spyOn(migrationApi, 'importUispUserNames').mockResolvedValue({
+      aplicados: 1,
+      omitidosApi: 0,
+      omitidosResueltos: 0,
+      desconocidos: 0,
+    });
+    const user = userEvent.setup();
+    render(<MigrationUispUsersSection />);
+    await user.click(await screen.findByLabelText('Seleccionar todos los usuarios visibles'));
+    await user.selectOptions(screen.getByLabelText('Rol para crear'), UserRole.TECHNICIAN);
+    await user.click(screen.getByRole('button', { name: 'Crear (1)' }));
+    let dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByLabelText(/Nombre para el usuario/)).toHaveValue('Ana Prueba');
+    await user.click(within(dialog).getByRole('button', { name: 'Cancelar' }));
+
+    listSpy.mockResolvedValue(list([{ ...named, displayName: 'Ana Corregida' }]));
+    await user.upload(
+      screen.getByLabelText(/Archivo CSV con los nombres/),
+      csvFile('numero,nombre\n3301,Ana Corregida\n'),
+    );
+    await screen.findByText(/Nombres aplicados: 1/);
+    await user.click(screen.getByRole('button', { name: 'Crear (1)' }));
+    dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByLabelText(/Nombre para el usuario/)).toHaveValue('Ana Corregida');
+  });
+});

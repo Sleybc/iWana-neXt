@@ -53,6 +53,17 @@ describe('migrationApi', () => {
     expect(new Headers(init.headers).get('X-Requested-With')).toBe('XMLHttpRequest');
   });
 
+  it('importUispUserNames envía el JSON número → nombre y devuelve los conteos', async () => {
+    const counts = { aplicados: 1, omitidosApi: 0, omitidosResueltos: 0, desconocidos: 0 };
+    fetchMock.mockResolvedValue(jsonResponse(200, { data: counts }));
+    const payload = { items: [{ uispUserId: 3301, displayName: 'Ana Prueba' }] };
+    await expect(migrationApi.importUispUserNames(payload, T)).resolves.toEqual(counts);
+    const [url, init] = lastCall();
+    expect(url).toMatch(/\/migration\/uisp-users\/names$/);
+    expect(init.method).toBe('POST');
+    expect(JSON.parse(init.body as string)).toEqual(payload);
+  });
+
   it('listBatches pagina y devuelve data con meta', async () => {
     const payload = { data: [], meta: { total: 0, page: 2, limit: 10, totalPages: 0 } };
     fetchMock.mockResolvedValue(jsonResponse(200, payload));
