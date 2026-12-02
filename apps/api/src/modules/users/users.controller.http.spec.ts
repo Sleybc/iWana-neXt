@@ -534,6 +534,22 @@ describe('UsersController HTTP', () => {
       });
   });
 
+  it('PATCH /api/v1/users/:id/password devuelve el vencimiento al administrador de plataforma', async () => {
+    const result = {
+      temporaryPassword: 'temporal-de-prueba',
+      expiresAt: '2026-12-02T12:00:00.000Z',
+    };
+    usersServiceMock.resetPassword.mockResolvedValue(result);
+
+    await request(app.getHttpServer())
+      .patch('/api/v1/users/00000000-0000-4000-a000-000000000001/password')
+      .set('Authorization', 'Bearer system-admin-token')
+      .set('Idempotency-Key', 'idem-platform-password')
+      .send({})
+      .expect('Cache-Control', 'private, no-store')
+      .expect(200, { data: result });
+  });
+
   it('PATCH /api/v1/users/:id/password retorna 400 sin Idempotency-Key', async () => {
     await request(app.getHttpServer())
       .patch('/api/v1/users/00000000-0000-4000-a000-000000000001/password')

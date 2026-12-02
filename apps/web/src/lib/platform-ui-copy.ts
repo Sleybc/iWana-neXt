@@ -429,6 +429,8 @@ export const PLATFORM_UI_COPY = {
     title: 'Usuarios de empresa',
     subtitleIdle: 'Selecciona una empresa para revisar accesos internos.',
     createAction: 'Crear usuario interno',
+    temporaryPasswordExpiry: 'Vence el',
+    temporaryPasswordExpiryTimezone: ' (hora de Colombia)',
   },
   audit: {
     title: 'Historial de cambios',

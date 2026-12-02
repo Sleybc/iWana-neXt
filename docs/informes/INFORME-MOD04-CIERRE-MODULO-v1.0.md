@@ -165,3 +165,24 @@ MOD04 queda **cerrado sin condiciones** por decisión del CTO del 2026-07-22, co
 **Deuda al cierre: 0 críticas · 0 altas · 2 medias · 2 bajas**, ninguna sin dueño. La Regla de Completitud (ADR-016) queda levantada: el módulo N+1 puede iniciarse.
 
 **Pendiente operativo de §7 (schema `tenant_bench_h05`):** resuelto 2026-07-22 — schema eliminado; solo queda `tenant_iwana` bajo el patrón `tenant_*`.
+
+## 11. Recuperación de administradores del portal sin correo (2026-12-02)
+
+Desde **Usuarios de empresa**, plataforma emite una contraseña temporal con vigencia de 24 horas y ve la fecha y hora de vencimiento en Colombia. La API comprueba la vigencia al ingresar y al confirmar el cambio obligatorio. La emisión y su auditoría comparten transacción. El asiento excluye la contraseña. Véase [ADR-117 D7](../adrs/ADR-117-Ingreso-con-Contrasena-Temporal-en-el-Portal.md#2-decisión).
+
+### Línea base y evidencia
+
+Inicio en `7a650791`. La [corrida de CI de ese commit](https://github.com/Sleybc/iWana-neXt/actions/runs/46874402925) terminó con éxito. Las pruebas locales se ejecutaron con Jest directamente, sin caché de Turbo.
+
+| Alcance | Suites | Pruebas que pasan | Omitidas |
+| --- | ---: | ---: | ---: |
+| API, Auth y Users | 37 → 37 | 933 → 938 | 11 → 11 |
+| Consola web | 46 → 46 | 408 → 409 | 0 → 0 |
+| Portal, formulario de cambio obligatorio | 1 | 7 | 0 |
+| API, integración de credenciales con PostgreSQL en `test` | 1 | 62 | 0 |
+
+La cobertura de ramas fue de 81,42 % en `AuthService` y 89,79 % en `UsersService`. En los módulos completos fue de 79,77 % en Auth y 82,50 % en Users. La integración cubre el límite exacto, el formulario abierto, la reemisión, MFA y la auditoría sin secreto. Las 11 pruebas omitidas corresponden al freno de ingreso de plataforma con Redis real, que requiere `REDIS_TEST_URL`.
+
+Lint y typecheck de API y consola web pasaron. Los revisores de seguridad, límites entre módulos y cambios de pruebas verificaron el alcance de la entrega.
+
+Quedan pendientes la verificación en navegador y el despliegue. Los reintentos simultáneos con la misma clave de idempotencia siguen sujetos a la carrera previa de la ruta.

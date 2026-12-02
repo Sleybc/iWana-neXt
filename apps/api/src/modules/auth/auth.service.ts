@@ -34,6 +34,10 @@ import type { AuditRequestContext } from '../audit/interfaces/audit-request-cont
 import { hashEmail } from '../../common/crypto/hash-email.util';
 import { resolvePiiHashKey } from '../../common/crypto/pii-hash-key.util';
 import { isAccountLocked, remainingLockoutMinutes } from '../../common/account-lockout.policy';
+import {
+  buildTemporaryPasswordExpiry,
+  TEMPORARY_PASSWORD_TTL_SECONDS,
+} from '../../common/temporary-password-expiry.policy';
 import { MailerService } from '../mailer/mailer.service';
 import { emailVerificationTemplate } from '../mailer/templates/email-verification.template';
 import { forgotPasswordTemplate } from '../mailer/templates/forgot-password.template';
@@ -84,8 +88,6 @@ const MAX_FAILED_ATTEMPTS = 5;
 /** Duracion del token de reset de contrasena (1 hora en ms) */
 const PASSWORD_RESET_TOKEN_TTL_MS = 60 * 60 * 1000;
 
-/** Duracion de las credenciales temporales del ADMIN inicial (24 horas) */
-const TEMPORARY_PASSWORD_TTL_SECONDS = 24 * 60 * 60;
 /** Espera del segundo factor de plataforma: al quinto fallo y en cada fallo posterior. */
 const PLATFORM_MFA_LOCK_SECONDS = 30 * 60;
 
@@ -661,11 +663,7 @@ export class AuthService {
           };
         }
 
-        if (this.hasExpiredTemporaryPassword(user)) {
-          throw new UnauthorizedException(
-            'Las credenciales temporales expiraron. Solicita una regeneracion al administrador de plataforma.',
-          );
-        }
+        this.assertTemporaryPasswordNotExpired(user);
 
         // Verificar MFA si esta habilitado
         let totpStep: number | null = null;
@@ -724,6 +722,7 @@ export class AuthService {
 
         // ADR-117 D1: la contraseña temporal solo sirve para cambiarla, antes de configurar MFA.
         if (user.passwordResetRequired) {
+          this.assertTemporaryPasswordNotExpired(locked);
           const { accessToken } = this.signAccessToken(user, 'password-change');
           void this.auditService.log({
             action: AuditAction.LOGIN,
@@ -1876,6 +1875,8 @@ export class AuthService {
         }
 
         const newHash = await bcrypt.hash(dto.newPassword, 12);
+        // El formulario pudo quedar abierto hasta después del vencimiento.
+        this.assertTemporaryPasswordNotExpired(user);
 
         // ADR-117 D3: el cambio obligatorio activa la cuenta; el correo sigue sin verificar.
         const activatesAccount =
@@ -2195,7 +2196,7 @@ export class AuthService {
 
       const temporaryPassword = this.generateTemporaryPassword();
       const passwordHash = await bcrypt.hash(temporaryPassword, 12);
-      const expiresAt = this.buildTemporaryPasswordExpiry();
+      const expiresAt = buildTemporaryPasswordExpiry();
 
       await qr.manager.update(User, adminUser.id, {
         passwordHash,
@@ -2467,21 +2468,16 @@ export class AuthService {
     return hashOpaqueToken(token);
   }
 
-  /**
-   * Determina si el usuario esta usando una credencial temporal ya vencida.
-   * Solo aplica cuando el flujo de bootstrap exige `passwordResetRequired=true`.
-   */
-  private hasExpiredTemporaryPassword(user: User): boolean {
-    return Boolean(
+  private assertTemporaryPasswordNotExpired(user: User): void {
+    if (
       user.passwordResetRequired &&
       user.passwordResetExpiresAt &&
-      user.passwordResetExpiresAt < new Date(),
-    );
-  }
-
-  /** Construye la expiracion de 24 horas para credenciales temporales. */
-  private buildTemporaryPasswordExpiry(): Date {
-    return new Date(Date.now() + TEMPORARY_PASSWORD_TTL_SECONDS * 1000);
+      user.passwordResetExpiresAt.getTime() <= Date.now()
+    ) {
+      throw new UnauthorizedException(
+        'La contraseña temporal venció. Solicita una nueva al equipo de plataforma.',
+      );
+    }
   }
 
   /**

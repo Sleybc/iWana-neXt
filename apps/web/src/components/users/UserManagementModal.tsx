@@ -15,7 +15,14 @@ import {
   Select,
 } from '@iwana/ui';
 import { formatFullName } from '@iwana/shared';
-import { ApiError, usersApi, type UpdateUserPayload, type UserListItem } from '@/lib/api-client';
+import {
+  ApiError,
+  usersApi,
+  type ResetUserPasswordResponse,
+  type UpdateUserPayload,
+  type UserListItem,
+} from '@/lib/api-client';
+import { PLATFORM_UI_COPY } from '@/lib/platform-ui-copy';
 import {
   getWebUserRoleLabel,
   getWebUserStatusLabel,
@@ -106,6 +113,12 @@ type UpdateUserFormValues = z.infer<typeof updateUserSchema>;
 
 type PendingConfirm = 'delete' | 'resetPassword' | null;
 
+const TEMPORARY_PASSWORD_EXPIRY_FORMAT = new Intl.DateTimeFormat('es-CO', {
+  dateStyle: 'medium',
+  timeStyle: 'medium',
+  timeZone: 'America/Bogota',
+});
+
 const DOCUMENT_TYPE_OPTIONS = [
   { value: '', label: 'Sin definir' },
   ...DOCUMENT_TYPES.map((dt) => ({ value: dt.value, label: dt.label })),
@@ -137,7 +150,8 @@ export function UserManagementModal({
   const [isSavingLoginEmail, setIsSavingLoginEmail] = useState(false);
   const [isResettingPassword, setIsResettingPassword] = useState(false);
   const [loginEmailDraft, setLoginEmailDraft] = useState('');
-  const [generatedTemporaryPassword, setGeneratedTemporaryPassword] = useState<string | null>(null);
+  const [generatedTemporaryPassword, setGeneratedTemporaryPassword] =
+    useState<ResetUserPasswordResponse | null>(null);
   const [pendingConfirm, setPendingConfirm] = useState<PendingConfirm>(null);
 
   const {
@@ -348,7 +362,7 @@ export function UserManagementModal({
       };
 
       setDetail(updated);
-      setGeneratedTemporaryPassword(result.temporaryPassword);
+      setGeneratedTemporaryPassword(result);
       setSuccess('Se generó una contraseña temporal para el usuario.');
       setPendingConfirm(null);
       onSaved(updated);
@@ -741,8 +755,19 @@ export function UserManagementModal({
                       className="mt-2 select-all rounded-xl border border-amber-300/80 bg-white/90 px-4 py-3 font-mono text-base font-semibold tracking-[0.2em] text-amber-900 dark:border-amber-700 dark:bg-dark-surface-3 dark:text-amber-200"
                       aria-label="Contraseña temporal generada"
                     >
-                      {generatedTemporaryPassword}
+                      {generatedTemporaryPassword.temporaryPassword}
                     </p>
+                    {generatedTemporaryPassword.expiresAt && (
+                      <p className="mt-2 text-sm text-amber-900 dark:text-amber-200">
+                        {PLATFORM_UI_COPY.users.temporaryPasswordExpiry}{' '}
+                        <time dateTime={generatedTemporaryPassword.expiresAt}>
+                          {TEMPORARY_PASSWORD_EXPIRY_FORMAT.format(
+                            new Date(generatedTemporaryPassword.expiresAt),
+                          )}
+                        </time>
+                        {PLATFORM_UI_COPY.users.temporaryPasswordExpiryTimezone}
+                      </p>
+                    )}
                   </div>
                 )}
               </div>

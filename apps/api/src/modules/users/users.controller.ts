@@ -52,6 +52,7 @@ import {
   ChangeUserLoginEmailDto,
   CreateUserDto,
   ResetPasswordDto,
+  ResetUserPasswordEnvelopeDto,
   UpdateProfileDto,
   UpdateUserDto,
   UserListResponseDto,
@@ -509,13 +510,18 @@ export class UsersController {
   @Roles(UserRole.ADMIN, PlatformRole.SYSTEM_ADMIN)
   @Permissions(AccessPermissionKey.USERS_MANAGE)
   @SkipAudit()
+  @Header('Cache-Control', 'private, no-store')
   @ApiOperation({ summary: 'Reiniciar password de usuario' })
   @ApiHeader({
     name: 'Idempotency-Key',
     description: 'Clave de idempotencia obligatoria',
     required: true,
   })
-  @ApiResponse({ status: 200, description: 'Password reiniciado exitosamente.' })
+  @ApiResponse({
+    status: 200,
+    description: 'Contraseña reiniciada.',
+    type: ResetUserPasswordEnvelopeDto,
+  })
   @ApiResponse({ status: 400, description: 'Idempotency-Key faltante.' })
   @ApiResponse({ status: 403, description: 'No puedes reiniciar a un SYSTEM_ADMIN.' })
   @ApiResponse({
@@ -528,7 +534,7 @@ export class UsersController {
     @Body() dto: ResetPasswordDto,
     @Req() req: Request,
     @Headers('idempotency-key') idempotencyKey?: string,
-  ): Promise<{ data: { temporaryPassword: string } }> {
+  ): Promise<ResetUserPasswordEnvelopeDto> {
     if (!idempotencyKey?.trim()) {
       throw new BadRequestException('El header Idempotency-Key es obligatorio.');
     }

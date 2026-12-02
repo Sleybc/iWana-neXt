@@ -3,6 +3,7 @@
 **Versión:** 1.0
 **Estado:** Aprobado
 **Aprobación:** CTO, 2026-11-24 («Sí, apruebo»), incluida la activación de la cuenta (D3).
+**Enmienda aprobada el 2026-12-02:** vencimiento de la contraseña temporal emitida por plataforma para recuperar a un administrador de empresa (D7).
 **Fecha:** 2026-11-24
 **Autor:** Claude Code · **Revisión de seguridad:** AI-SEC-ENG (§5)
 **Módulos:** `apps/api` (`auth`) · `apps/portal`
@@ -22,6 +23,7 @@ El HLD de MOD02 entrega una sesión completa a quien entra con la contraseña te
 | D4 | La renovación rechaza una cuenta con cambio pendiente. |
 | D5 | El reuso de un refresh ya usado revoca la familia y la confirma antes de responder 401. Login y renovación bloquean la fila del usuario: un restablecimiento simultáneo no deja sesiones vivas. |
 | D6 | La recuperación de contraseña por enlace exige correo verificado. Evita que D3 abra ese camino a una cuenta cuyo buzón nadie probó (regla U3 de usuarios importados). Añadida por la revisión de seguridad y ratificada por el CTO el 2026-11-24. |
+| D7 | Cuando un administrador de plataforma reinicia la contraseña de un administrador del portal en «Usuarios de empresa», la nueva credencial vence a las 24 horas. La API verifica la vigencia al ingresar y al confirmar el cambio obligatorio. La consola muestra el vencimiento al emitirla. Cada reemisión sustituye la credencial anterior. Se conservan D1 y el bloqueo entre administradores de empresa del [ADR-120](ADR-120-Permiso-Unica-Autoridad-de-Acceso-en-el-Tenant.md). |
 
 ## 3. Alternativas descartadas
 
@@ -37,6 +39,7 @@ El HLD de MOD02 entrega una sesión completa a quien entra con la contraseña te
 - Una cuenta activa con correo sin verificar ya no recupera su contraseña por enlace: la restablece un administrador.
 - Una renovación cuya respuesta se pierde cierra la sesión al repetirla.
 - Una cuenta creada con contraseña elegida por el administrador no tiene cambio obligatorio y sigue pendiente hasta que se active.
+- Las credenciales que ya tenían un vencimiento conservan su fecha. Desde D7, el portal también comprueba esa fecha al confirmar el cambio obligatorio.
 
 ## 5. Revisión de AI-SEC-ENG
 

@@ -245,6 +245,24 @@ export class ResetPasswordDto {
   password?: string;
 }
 
+export class ResetUserPasswordResultDto {
+  @ApiProperty({ description: 'Contraseña temporal que se muestra solo al emitirla.' })
+  temporaryPassword: string;
+
+  @ApiPropertyOptional({
+    type: String,
+    format: 'date-time',
+    description:
+      'Vencimiento a las 24 horas. Se incluye si plataforma reinicia la clave de un administrador de empresa.',
+  })
+  expiresAt?: string;
+}
+
+export class ResetUserPasswordEnvelopeDto {
+  @ApiProperty({ type: ResetUserPasswordResultDto })
+  data: ResetUserPasswordResultDto;
+}
+
 /**
  * `phone` de perfil propio (PATCH /users/me).
  *

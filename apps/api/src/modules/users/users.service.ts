@@ -65,12 +65,14 @@ import {
   nextFailedAttemptUpdate,
   remainingLockoutMinutes,
 } from '../../common/account-lockout.policy';
+import { buildTemporaryPasswordExpiry } from '../../common/temporary-password-expiry.policy';
 import { SearchQueueService } from '../search/search-queue.service';
 import { TenantService } from '../tenant/tenant.service';
 import {
   AdminChangeUserLoginEmailDto,
   ChangeUserLoginEmailDto,
   CreateUserDto,
+  type ResetUserPasswordResultDto,
   UpdateProfileDto,
   UpdateUserDto,
   USERS_EXPORT_MAX_ROWS,
@@ -1887,10 +1889,8 @@ export class UsersService {
    * compuertas del login aunque la contraseña fuera correcta:
    * - `lockedUntil` / `failedLoginAttempts`: la cuenta bloqueada por intentos
    *   fallidos rechaza el login antes de comparar la contraseña.
-   * - `passwordResetExpiresAt`: una expiración vieja (emitida por el bootstrap
-   *   de soporte, único flujo que la fija) ya vencida hacía que el login
-   *   rechazara toda clave temporal nueva como "expirada". En este módulo las
-   *   temporales no expiran, igual que en `create()` — ver `buildInitialUserState`.
+   * - `passwordResetExpiresAt`: reemplaza la expiración heredada. El reinicio
+   *   de un ADMIN por plataforma otorga 24 horas a la nueva contraseña.
    * - `passwordResetToken` / `passwordResetTokenExpiresAt`: un token de
    *   recuperación previo no debe seguir canjeable tras un reset administrativo.
    * Mismo contrato que `buildInitialUserState` (H-04) y que
@@ -1904,7 +1904,7 @@ export class UsersService {
     password?: string,
     idempotencyKey?: string,
     actorType?: UserWriteActorType,
-  ): Promise<{ temporaryPassword: string }> {
+  ): Promise<ResetUserPasswordResultDto> {
     const { schemaName, tenantId: contextTenantId } = TenantContext.getOrThrow();
 
     const fingerprint = this.fingerprintPayload({
@@ -1959,7 +1959,11 @@ export class UsersService {
       // Estado heredado que bloquearía el primer ingreso con la clave nueva.
       user.passwordResetToken = null;
       user.passwordResetTokenExpiresAt = null;
-      user.passwordResetExpiresAt = null;
+      const expiresAt =
+        actorRole === PlatformRole.SYSTEM_ADMIN && user.role === UserRole.ADMIN
+          ? buildTemporaryPasswordExpiry()
+          : null;
+      user.passwordResetExpiresAt = expiresAt;
       user.failedLoginAttempts = 0;
       user.lockedUntil = null;
       await qr.manager.save(User, user);
@@ -1970,13 +1974,19 @@ export class UsersService {
         { revokedAt: new Date(), revokeReason: 'ADMIN' },
       );
 
-      await this.auditService.log({
+      const auditEntry = {
         action: AuditAction.PASSWORD_CHANGED,
         entityType: 'UserPasswordReset',
         entityId: user.id,
         userId: actorId,
         ipAddress,
-      });
+      };
+      if (expiresAt) {
+        // La emisión de plataforma se revierte si no se puede auditar.
+        await this.auditService.logWithin(auditEntry, qr.manager);
+      } else {
+        await this.auditService.log(auditEntry);
+      }
 
       if (idempotencyKey?.trim()) {
         const { tenantId } = TenantContext.getOrThrow();
@@ -1992,7 +2002,9 @@ export class UsersService {
         });
       }
 
-      return { temporaryPassword };
+      return expiresAt
+        ? { temporaryPassword, expiresAt: expiresAt.toISOString() }
+        : { temporaryPassword };
     });
   }
 

@@ -139,7 +139,7 @@ describe('UsersService — administrador principal y objetivos de plataforma', (
       providers: [
         UsersService,
         { provide: DataSource, useValue: {} },
-        { provide: AuditService, useValue: { log: jest.fn() } },
+        { provide: AuditService, useValue: { log: jest.fn(), logWithin: jest.fn() } },
         { provide: TenantService, useValue: tenantServiceMock },
         {
           provide: SearchQueueService,

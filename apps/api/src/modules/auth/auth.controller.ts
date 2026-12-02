@@ -738,7 +738,7 @@ export class AuthController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Cambia la contrasena del usuario autenticado' })
   @ApiResponse({ status: 200, description: 'Contrasena actualizada.' })
-  @ApiResponse({ status: 401, description: 'Contrasena actual incorrecta.' })
+  @ApiResponse({ status: 401, description: 'Contraseña actual incorrecta o temporal vencida.' })
   @ApiResponse({ status: 409, description: 'La contrasena cambio en paralelo.' })
   @ApiResponse({ status: 429, description: 'Demasiadas solicitudes.' })
   async changePassword(

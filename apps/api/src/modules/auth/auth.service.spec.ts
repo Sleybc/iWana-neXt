@@ -2898,6 +2898,31 @@ describe('AuthService', () => {
       expect(jwtService.sign).not.toHaveBeenCalled();
     });
 
+    it('rechaza el ingreso si la temporal vence mientras espera la fila del usuario', async () => {
+      const expiresAt = Date.parse('2026-12-02T12:00:00.000Z');
+      const user = temporary({ passwordResetExpiresAt: new Date(expiresAt) });
+      const clock = jest.spyOn(Date, 'now').mockReturnValue(expiresAt - 1);
+      (bcrypt.compare as jest.Mock).mockResolvedValue(true);
+      setupRunInTenantSchema({
+        findOne: jest
+          .fn()
+          .mockResolvedValueOnce(user)
+          .mockImplementationOnce(async () => {
+            clock.mockReturnValue(expiresAt);
+            return user;
+          }),
+      });
+
+      try {
+        await expect(
+          service.login({ email: 'a@example.test', password: 'Temporal1!' }),
+        ).rejects.toThrow('La contraseña temporal venció.');
+        expect(jwtService.sign).not.toHaveBeenCalled();
+      } finally {
+        clock.mockRestore();
+      }
+    });
+
     it('no emite nada si la contraseña se restableció mientras se validaba', async () => {
       (bcrypt.compare as jest.Mock).mockResolvedValue(true);
       setupRunInTenantSchema({
@@ -2943,6 +2968,23 @@ describe('AuthService', () => {
         }),
       ).rejects.toThrow('diferente de la temporal');
       expect(manager['update']).not.toHaveBeenCalled();
+    });
+
+    it('rechaza el cambio obligatorio si la temporal ya venció', async () => {
+      (bcrypt.compare as jest.Mock).mockResolvedValue(true);
+      const user = temporary({ passwordResetExpiresAt: new Date(Date.now() - 1) });
+      const { manager } = setupRunInTenantSchema({ findOne: jest.fn().mockResolvedValue(user) });
+
+      await expect(
+        service.changePassword(
+          { ...tenantActor(user.id), scope: 'password-change' },
+          {
+            currentPassword: 'Temporal1!',
+            newPassword: 'Definitiva1!',
+          },
+        ),
+      ).rejects.toThrow('La contraseña temporal venció.');
+      expect(manager.update).not.toHaveBeenCalled();
     });
   });
 

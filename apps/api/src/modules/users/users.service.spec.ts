@@ -663,6 +663,7 @@ describe('UsersService', () => {
 
       expect(typeof result.temporaryPassword).toBe('string');
       expect(result.temporaryPassword).toHaveLength(32);
+      expect(result).not.toHaveProperty('expiresAt');
       expect(mgr.save).toHaveBeenCalled();
       // El reset administrativo reinicia el estado de credencial completo,
       // no solo el hash — ver el test de regresion siguiente.
@@ -690,6 +691,58 @@ describe('UsersService', () => {
         { userId: 'usr-target', revokedAt: IsNull() },
         { revokedAt: expect.any(Date), revokeReason: 'ADMIN' },
       );
+    });
+
+    it('emite y registra el vencimiento a las 24 horas cuando plataforma recupera un ADMIN', async () => {
+      const targetUser = buildUserEntity({
+        id: 'usr-target',
+        role: UserRole.ADMIN,
+        mfaEnabled: true,
+        passwordResetExpiresAt: new Date('2026-11-30T12:00:00.000Z'),
+      });
+      const mgr = setupRunInTenantSchema({ findOne: jest.fn().mockResolvedValue(targetUser) });
+      const clock = jest.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-01T12:00:00.000Z'));
+      try {
+        const result = await service.resetPassword(
+          'usr-target',
+          'usr-platform',
+          PlatformRole.SYSTEM_ADMIN,
+          '127.0.0.1',
+        );
+
+        expect(result.expiresAt).toBe('2026-12-02T12:00:00.000Z');
+        expect(mgr.save).toHaveBeenCalledWith(
+          expect.anything(),
+          expect.objectContaining({
+            mfaEnabled: true,
+            passwordResetRequired: true,
+            passwordResetExpiresAt: new Date(result.expiresAt!),
+          }),
+        );
+        expect(auditServiceMock.logWithin).toHaveBeenCalledWith(
+          {
+            action: AuditAction.PASSWORD_CHANGED,
+            entityType: 'UserPasswordReset',
+            entityId: 'usr-target',
+            userId: 'usr-platform',
+            ipAddress: '127.0.0.1',
+          },
+          expect.objectContaining({ save: mgr.save }),
+        );
+      } finally {
+        clock.mockRestore();
+      }
+    });
+
+    it('no entrega la temporal de un ADMIN si falla su auditoría', async () => {
+      setupRunInTenantSchema({
+        findOne: jest.fn().mockResolvedValue(buildUserEntity({ role: UserRole.ADMIN })),
+      });
+      auditServiceMock.logWithin.mockRejectedValueOnce(new Error('auditoría caída'));
+
+      await expect(
+        service.resetPassword('usr-target', 'usr-platform', PlatformRole.SYSTEM_ADMIN, '::1'),
+      ).rejects.toThrow('auditoría caída');
     });
 
     it('bloquea la fila: un cambio simultáneo del titular no deja la temporal como definitiva', async () => {

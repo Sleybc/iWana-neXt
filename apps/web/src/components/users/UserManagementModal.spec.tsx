@@ -210,18 +210,24 @@ describe('UserManagementModal', () => {
     expect(onSaved).toHaveBeenCalledWith(updatedUser);
   });
 
-  it('genera contraseña temporal tras confirmar y la muestra en el modal', async () => {
+  it.each([
+    { role: 'NOC', expiresAt: undefined },
+    { role: 'ADMIN', expiresAt: '2026-12-03T03:34:56.000Z' },
+  ])('muestra la contraseña temporal de $role', async ({ role, expiresAt }) => {
     const onSaved = jest.fn();
+    const user = { ...baseUser, role };
+    usersApiMock.getOne.mockResolvedValue(user as never);
     usersApiMock.resetPassword.mockResolvedValue({
       temporaryPassword: 'temp1234567890abcdef',
-    } as never);
+      ...(expiresAt ? { expiresAt } : {}),
+    });
 
     render(
       <UserManagementModal
         open
         tenantSlug="acme"
         tenantName="Acme"
-        user={baseUser as never}
+        user={user as never}
         onClose={jest.fn()}
         onSaved={onSaved}
         onDeleted={jest.fn()}
@@ -246,6 +252,13 @@ describe('UserManagementModal', () => {
     expect(screen.getByLabelText('Contraseña temporal generada')).toHaveTextContent(
       'temp1234567890abcdef',
     );
+    if (expiresAt) {
+      const expiry = screen.getByText(/Vence el/u);
+      expect(expiry).toHaveTextContent(/2(\/12\/| dic )2026.*10:34:56.*hora de Colombia/u);
+      expect(expiry.querySelector('time')).toHaveAttribute('datetime', expiresAt);
+    } else {
+      expect(screen.queryByText(/Vence el/u)).not.toBeInTheDocument();
+    }
     expect(onSaved).toHaveBeenCalledWith(
       expect.objectContaining({
         id: baseUser.id,

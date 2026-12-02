@@ -26,7 +26,7 @@ import {
   TenantContext,
   User,
 } from '@iwana/db';
-import { PlatformRole, UserRole, UserStatus } from '@iwana/shared';
+import { AuditAction, PlatformRole, UserRole, UserStatus } from '@iwana/shared';
 import { resetPlatformMfa } from '../../cli/reset-platform-mfa';
 import { SessionEndedException } from './auth-errors';
 import { AuthService } from './auth.service';
@@ -671,6 +671,89 @@ describeWithDb('Carreras de credencial (PostgreSQL real)', () => {
       sameStep(10);
       expect((await login(id, OLD, '123456')).value).toMatchObject({ passwordResetRequired: true });
       expect((await login(id, OLD, '123456')).status).toBe(401);
+    });
+
+    it('la temporal emitida por plataforma vence en 24 horas, preserva MFA y puede reemitirse', async () => {
+      const id = await seedUser({
+        role: UserRole.ADMIN,
+        mfa_enabled: true,
+        mfa_required: true,
+        mfa_secret: encrypted(),
+      });
+      const actorId = randomUUID();
+      const issue = () =>
+        inTenant(() =>
+          users.resetPassword(
+            id,
+            actorId,
+            PlatformRole.SYSTEM_ADMIN,
+            '::1',
+            undefined,
+            undefined,
+            'platform',
+          ),
+        );
+      const issuedAt = Date.now();
+      const deadline = issuedAt + 24 * 60 * 60 * 1000;
+      const clock = jest.spyOn(Date, 'now').mockReturnValue(issuedAt);
+
+      try {
+        const first = await issue();
+        expect(first.expiresAt).toBe(new Date(deadline).toISOString());
+        expect((await readUser(id))['password_reset_expires_at']).toEqual(new Date(deadline));
+        const auditEntry = await runInTenantSchema(dataSource, schemaName, (qr) =>
+          qr.manager.findOneBy(AuditLog, { entityId: id, action: AuditAction.PASSWORD_CHANGED }),
+        );
+        expect(auditEntry).toMatchObject({
+          entityType: 'UserPasswordReset',
+          userId: actorId,
+          oldValue: null,
+          newValue: null,
+        });
+
+        clock.mockReturnValue(deadline - 60_000);
+        sameStep(10);
+        expect((await login(id, first.temporaryPassword)).value).toMatchObject({
+          mfaRequired: true,
+        });
+        expect((await login(id, first.temporaryPassword, '123456')).value).toMatchObject({
+          passwordResetRequired: true,
+          refreshToken: '',
+        });
+        const beforeExpiry = lastActor();
+
+        clock.mockReturnValue(deadline);
+        expect((await login(id, first.temporaryPassword, '123456')).status).toBe(401);
+        await expect(
+          inTenant(() =>
+            auth.changePassword(beforeExpiry, {
+              currentPassword: first.temporaryPassword,
+              newPassword: NEW,
+            }),
+          ),
+        ).rejects.toThrow('La contraseña temporal venció.');
+
+        const second = await issue();
+        sameStep(11);
+        expect((await login(id, first.temporaryPassword, '123456')).status).toBe(401);
+        expect((await login(id, second.temporaryPassword, '123456')).value).toMatchObject({
+          passwordResetRequired: true,
+          refreshToken: '',
+        });
+        await inTenant(() =>
+          auth.changePassword(lastActor(), {
+            currentPassword: second.temporaryPassword,
+            newPassword: NEW,
+          }),
+        );
+        expect(await readUser(id)).toMatchObject({
+          mfa_enabled: true,
+          password_reset_required: false,
+          password_reset_expires_at: null,
+        });
+      } finally {
+        clock.mockRestore();
+      }
     });
 
     it('ni la petición sin código ni la contraseña errónea consumen', async () => {

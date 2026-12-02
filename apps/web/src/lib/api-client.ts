@@ -1097,6 +1097,7 @@ export interface ResetUserPasswordPayload {
 
 export interface ResetUserPasswordResponse {
   temporaryPassword: string;
+  expiresAt?: string;
 }
 
 export interface GlobalSearchItem {
