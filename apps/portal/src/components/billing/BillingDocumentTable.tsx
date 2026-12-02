@@ -48,6 +48,7 @@ import {
   documentShortNumber,
   documentStatusBadges,
 } from './billing-copy';
+import { PortalBlockedActionHint } from '@/components/shared/PortalBlockedActionHint';
 import { PortalRowActions, PortalRowIconButton } from '@/components/shared/portal-row-actions';
 import { BillingLoadState, BillingTable, billingError, useBillingLoad } from './billing-ui';
 
@@ -541,12 +542,17 @@ function DocumentRowActions({
           variant="secondary"
           size="sm"
           disabled={issue.disabledReason !== null}
-          title={issue.disabledReason ?? undefined}
           onClick={issue.run}
         >
           Emitir
         </Button>
       ) : null}
+      {issue?.disabledReason && (
+        <PortalBlockedActionHint
+          label={`Por qué no se puede emitir la factura ${reference}`}
+          reason={issue.disabledReason}
+        />
+      )}
       <PortalRowIconButton
         label={`Ver detalle de la factura ${reference}`}
         hint="Ver detalle"

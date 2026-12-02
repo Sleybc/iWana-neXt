@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useForm } from 'react-hook-form';
 import { InstallationRule, NetworkType, VatTreatment } from '@iwana/shared';
@@ -28,7 +28,15 @@ const baseFormValues: PlanFormValues = {
   installationVat: { treatment: VatTreatment.STANDARD, legalBasis: '' },
 };
 
-function RenderFormPeek({ speedMode = 'SYMMETRIC' }: { speedMode?: PlanFormValues['speedMode'] }) {
+function RenderFormPeek({
+  speedMode = 'SYMMETRIC',
+  technologyInUse = false,
+  onClose = () => undefined,
+}: {
+  speedMode?: PlanFormValues['speedMode'];
+  technologyInUse?: boolean;
+  onClose?: () => void;
+}) {
   const { control, register, handleSubmit, setValue, formState } = useForm<PlanFormValues>({
     defaultValues: { ...baseFormValues, speedMode },
   });
@@ -37,7 +45,7 @@ function RenderFormPeek({ speedMode = 'SYMMETRIC' }: { speedMode?: PlanFormValue
   return (
     <PlanCatalogFormPeek
       open
-      onClose={noop}
+      onClose={onClose}
       canEdit
       editingPlan={null}
       editingPlanId={null}
@@ -54,7 +62,7 @@ function RenderFormPeek({ speedMode = 'SYMMETRIC' }: { speedMode?: PlanFormValue
       installationEnabled={false}
       selectTechnologyOptions={['GPON']}
       effectiveTechnologyOptions={['GPON']}
-      technologiesInActivePlans={new Set()}
+      technologiesInActivePlans={new Set(technologyInUse ? ['gpon'] : [])}
       technologyDraft=""
       setTechnologyDraft={noop}
       editingTechnologyOriginal={null}
@@ -102,4 +110,26 @@ describe('PlanCatalogFormPeek — Modalidad de velocidad', () => {
     expect(screen.getByRole('radio', { name: 'Asimétrica' })).toBeChecked();
     expect(screen.getByRole('radio', { name: 'Simétrica' })).not.toBeChecked();
   });
+});
+
+it('permite consultar con teclado el motivo de bloqueo dentro del panel', async () => {
+  const user = userEvent.setup();
+  const onClose = jest.fn();
+  render(<RenderFormPeek technologyInUse onClose={onClose} />);
+  await user.click(screen.getByText('Gestionar tecnologías'));
+  expect(screen.getByRole('button', { name: 'Eliminar tecnología GPON' })).toBeDisabled();
+  const label = 'Por qué no se puede eliminar la tecnología GPON';
+  const trigger = screen.getByRole('button', { name: label });
+  screen.getByRole('button', { name: 'Editar tecnología GPON' }).focus();
+  await user.tab();
+  expect(trigger).toHaveFocus();
+  await user.keyboard('{Enter}');
+  const panel = screen.getByRole('dialog', { name: 'Nuevo plan' });
+  expect(within(panel).getByRole('dialog', { name: label })).toHaveTextContent(
+    'Hay planes activos que usan esta tecnología.',
+  );
+  await user.keyboard('{Escape}');
+  expect(screen.queryByRole('dialog', { name: label })).not.toBeInTheDocument();
+  expect(trigger).toHaveFocus();
+  expect(onClose).not.toHaveBeenCalled();
 });

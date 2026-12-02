@@ -192,3 +192,7 @@ La consola incorpora el acceso «Usuarios de empresa» en el menú lateral para 
 La tabla «Usuarios de empresa» ordena sus seis columnas de datos sobre el conjunto filtrado, desde el servidor. Al elegir un orden vuelve a la primera página. «Acciones» conserva los botones de cada fila y las cuentas sin acceso previo quedan al final al ordenar por «Último acceso».
 
 Las acciones de fila compartidas y las de «Usuarios» en el portal usan el aviso de iWana. Cuando una acción tiene un motivo de bloqueo, Tab enfoca el botón y muestra el motivo. La descripción accesible permanece disponible después de cerrar el aviso con Escape. Enter, Espacio y clic mantienen el bloqueo.
+
+### Motivos de bloqueo en el portal
+
+Facturación, Inventario y Catálogo de planes muestran el motivo en un aviso de iWana que se abre desde el botón de información. Los botones Emitir, Aprobar, Rechazar y Eliminar siguen deshabilitados para los casos descritos. Se comprobó en Chromium con datos simulados que se puede abrir el aviso con Tab y Enter o Espacio, cerrarlo con Escape y consultarlo con un toque en un móvil emulado. En Catálogo de planes, Escape deja abierto el formulario y devuelve el foco al botón de información.

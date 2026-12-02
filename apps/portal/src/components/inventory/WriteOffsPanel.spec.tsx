@@ -111,6 +111,28 @@ describe('WriteOffsPanel historial ADR-065', () => {
     Element.prototype.scrollIntoView = jest.fn();
   });
 
+  it('explica por qué no se puede aprobar ni rechazar una baja propia', async () => {
+    const user = userEvent.setup();
+    listWriteOffsMock.mockResolvedValue({ data: [], total: 0, page: 1, limit: 20 });
+    render(
+      <WriteOffsPanel
+        {...baseProps}
+        pending={[buildWriteOff({ status: WriteOffStatus.PENDING_APPROVAL })]}
+        currentUserId="user-1"
+        canApprove
+      />,
+    );
+    expect(screen.getByRole('button', { name: 'Aprobar' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Rechazar' })).toBeDisabled();
+    const label = 'Por qué no se puede resolver esta solicitud de baja';
+    await user.click(screen.getByRole('button', { name: label }));
+    expect(screen.getByRole('dialog', { name: label })).toHaveTextContent(
+      'No puedes aprobar ni rechazar una solicitud que creaste tú mismo.',
+    );
+    expect(baseProps.onApprove).not.toHaveBeenCalled();
+    expect(baseProps.onReject).not.toHaveBeenCalled();
+  });
+
   it('lista historial y abre movimiento', async () => {
     listWriteOffsMock.mockResolvedValue({
       data: [buildWriteOff()],

@@ -40,6 +40,8 @@ import {
   WRITE_OFF_REASON_LABELS,
   WRITE_OFF_STATUS_LABELS,
 } from './inventory-labels';
+import { PortalBlockedActionHint } from '@/components/shared/PortalBlockedActionHint';
+
 import { InventoryAssetPicker } from './InventoryAssetPicker';
 import { InventoryItemPicker } from './InventoryItemPicker';
 import { InventoryLocationPicker } from './InventoryLocationPicker';
@@ -723,11 +725,6 @@ export function WriteOffsPanel({
                                 size="sm"
                                 loading={isProcessing}
                                 disabled={isSelfRequest || isProcessing}
-                                title={
-                                  isSelfRequest
-                                    ? 'No puedes aprobar una solicitud que creaste tú mismo'
-                                    : undefined
-                                }
                                 onClick={() => onApprove(writeOff.id)}
                               >
                                 Aprobar
@@ -737,15 +734,16 @@ export function WriteOffsPanel({
                                 size="sm"
                                 variant="secondary"
                                 disabled={isSelfRequest || isProcessing}
-                                title={
-                                  isSelfRequest
-                                    ? 'No puedes rechazar una solicitud que creaste tú mismo'
-                                    : undefined
-                                }
                                 onClick={() => handleStartReject(writeOff.id)}
                               >
                                 Rechazar
                               </Button>
+                              {isSelfRequest && (
+                                <PortalBlockedActionHint
+                                  label="Por qué no se puede resolver esta solicitud de baja"
+                                  reason="No puedes aprobar ni rechazar una solicitud que creaste tú mismo."
+                                />
+                              )}
                             </div>
                           )}
                         </td>

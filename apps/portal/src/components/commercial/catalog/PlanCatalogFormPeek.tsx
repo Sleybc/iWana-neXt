@@ -28,6 +28,8 @@ import {
   interactiveFocusClassName,
 } from '@/components/shared/portal-ui';
 
+import { PortalBlockedActionHint } from '@/components/shared/PortalBlockedActionHint';
+
 const SPEED_MODE_OPTIONS = [
   { value: 'SYMMETRIC' as const, label: 'Simétrica' },
   { value: 'ASYMMETRIC' as const, label: 'Asimétrica' },
@@ -316,11 +318,6 @@ export function PlanCatalogFormPeek({
                           <button
                             type="button"
                             aria-label={`Eliminar tecnología ${technology}`}
-                            title={
-                              isUsedByActivePlan
-                                ? 'No se puede eliminar: hay planes activos usando esta tecnología.'
-                                : 'Eliminar tecnología'
-                            }
                             disabled={!canEdit || isSubmitting || isUsedByActivePlan}
                             onClick={() => onDeleteTechnology(technology)}
                             className={cn(
@@ -330,6 +327,12 @@ export function PlanCatalogFormPeek({
                           >
                             <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                           </button>
+                          {isUsedByActivePlan && (
+                            <PortalBlockedActionHint
+                              label={`Por qué no se puede eliminar la tecnología ${technology}`}
+                              reason="Hay planes activos que usan esta tecnología."
+                            />
+                          )}
                         </>
                       )}
                     </div>

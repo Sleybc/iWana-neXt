@@ -146,7 +146,7 @@ describe('BillingDocumentTable (CA-UX-FAC-05, 07, 13)', () => {
     expect(screen.getByRole('columnheader', { name: 'Cliente' })).toBeInTheDocument();
   });
 
-  it('deshabilita la emisión del borrador bloqueado con el motivo visible', () => {
+  it('deshabilita la emisión del borrador y permite abrir el motivo', () => {
     renderTable([
       {
         ...BASE,
@@ -159,6 +159,11 @@ describe('BillingDocumentTable (CA-UX-FAC-05, 07, 13)', () => {
     ]);
     expect(screen.getByText('Falta tarifa vigente en el catálogo comercial')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Emitir' })).toBeDisabled();
+    const reason = screen.getByRole('button', { name: /^Por qué no se puede emitir la factura/u });
+    fireEvent.click(reason);
+    expect(
+      screen.getByRole('dialog', { name: /^Por qué no se puede emitir la factura/u }),
+    ).toHaveTextContent('Falta tarifa vigente en el catálogo comercial');
   });
 
   it('muestra el aviso de adicionales sin cobrar en el detalle', async () => {

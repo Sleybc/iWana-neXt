@@ -1551,7 +1551,7 @@ export function PortalSidePeek({
     }
 
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (!isTopMostSidePeekLayer(layerId)) {
+      if (event.defaultPrevented || !isTopMostSidePeekLayer(layerId)) {
         return;
       }
 
