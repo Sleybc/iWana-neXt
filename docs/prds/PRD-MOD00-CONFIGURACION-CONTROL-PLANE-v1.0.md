@@ -319,14 +319,14 @@ AI-SR-FULL verifica cada clave contra sus endpoints y reporta como `[BLOQUEO]` l
   - recibe `list` y `lookup`: NOC, porque hoy no tiene ficha ni 360;
   - recibe solo `read`: TECHNICIAN, AUDITOR.
 
-**Decisiones del CTO** (P-5 reconocida el 2026-12-01; P-1 a P-4 siguen abiertas y no frenan la ola 0)
+**Decisiones del CTO** (P-5 reconocida el 2026-12-01; P-1 a P-4 decididas el 2026-12-02)
 
 | # | Decisión | Recomendación | Bloquea |
 | --- | --- | --- | --- |
-| P-1 | Datos personales para `CONTRACTOR`, que actúa como encargado del tratamiento. *Requiere verificación con fuente oficial: transferencia a terceros, Ley 1581.* | Ninguno por defecto; solo con alcance «asignados». Mientras siga abierta, ningún corte retira un techo que hoy excluye a `CONTRACTOR` de un endpoint con datos personales | Ola 1 para CONTRACTOR |
-| P-2 | La plantilla del técnico y del contratista mantiene la ficha con alcance «todos» (ADR-120 D4) | Ratificarlo para la ola 1 y pasar a «asignados» en una decisión aparte | Ola 1 |
-| P-3 | Hoy la ficha muestra contacto y dirección a todo rol con acceso. El listado oculta contacto y dirección a NOC, SALES y ACCOUNTANT, y el correo a todos salvo ADMIN. Un único permiso por grupo no puede conservar las dos cosas | Claves por superficie (`.read` para ficha y `.list` para listado): conserva la equivalencia sin ampliar la exposición masiva. La alternativa, un permiso por grupo, abre el listado a NOC, SALES y ACCOUNTANT, y el correo a SUPPORT, contra el motivo de SUB-A05 | Ola 1 |
-| P-4 | Si la finalidad escrita por el tenant satisface los principios de finalidad y de acceso restringido, en especial para la auditoría interna (ADR-120 D5). *Requiere verificación con fuente oficial o asesoría jurídica.* | Implementar el campo en la ola 0 y validar el texto antes de la ola 1 | Ola 1 |
+| P-1 | Datos personales para `CONTRACTOR`, que actúa como encargado del tratamiento | **Decidido por el CTO (2026-12-02): sí.** El administrador puede dar a `CONTRACTOR` permisos de datos personales con un rol de empresa y su finalidad. Su plantilla estándar no los incluye por defecto. *Sigue pendiente la verificación con fuente oficial del contrato de transmisión con el encargado (Ley 1581)* | No |
+| P-2 | Alcance de la ficha del técnico y del contratista | **Decidido por el CTO (2026-12-02): «asignados» por defecto.** La plantilla del técnico recibe `crm.subscribers.read_assigned`. Para un técnico avanzado, el administrador habilita «todos» (`crm.subscribers.read`) en su rol de empresa. Es una diferencia listada de la ola 1: reduce el acceso por defecto que tiene hoy el técnico | No |
+| P-3 | Contacto y dirección: ficha frente a listado | **Decidido por el CTO (2026-12-02): claves por superficie.** `.read` para la ficha y `.list` para el listado. Conserva la equivalencia sin ampliar la exposición masiva | No |
+| P-4 | Validez legal de la finalidad escrita por el tenant | **Decidido por el CTO (2026-12-02):** se mantiene el campo de texto libre (20 a 500 caracteres) y las finalidades de producto del catálogo, redactadas como descripción de uso y sin citar normas. No bloquea el estable con datos de prueba. Antes de producción con tenants reales, asesoría jurídica valida los textos del catálogo y la ayuda del campo | No en el estable; sí antes de producción |
 | P-5 | Excepción a ADR-120 D3.2: los tokens de plataforma (`SYSTEM_ADMIN`) siguen pudiendo crear y promover a ADMIN y saltar E-01. Su auditoría hoy solo queda en plataforma | Reconocerla para las olas 0 a 6, con el delta de permisos también en la auditoría del tenant, y cerrarla en la ola 7 con una ruta propia de recuperación de plataforma | Reconocida por el CTO el 2026-12-01 |
 
 **Criterios de aceptación**

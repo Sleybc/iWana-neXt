@@ -63,13 +63,58 @@ El encargo de cada bloque, el contrato congelado y las pruebas obligatorias est�
 - **Push y G6.5.** Las migraciones con CHECK obligan al push y a G6.5 antes de lanzar la ola 1 (ADR-107). El push lo ordena el usuario.
 - **Despliegue.** B2 y B3 salen en el mismo despliegue al estable (SR-6). Antes se corre el conteo de B4 por tenant, el usuario hace la copia de `stable.env` y después se pasa CA-11.
 
-## Olas 1 a 8
+## Ola 1 — CRM Suscriptores
+
+**Gates de entrada:** ola 0 desplegada (`4ea50ed3`); S-10 cerrado y desplegado (`5d370b5b`); P-1 a P-4 decididos por el CTO el 2026-12-02 (PRD-MOD00 §4.3.5). El G6.5 de `5d370b5b` debe estar en verde antes del primer commit de la ola.
+
+**Alcance.**
+- **Módulo de suscriptores:**
+  - `subscribers.controller`;
+  - dashboard, notas, etiquetas y perfil tributario;
+  - pestaña de documentos y contratos firmados;
+  - proveedor de suscriptores de la búsqueda del portal.
+- **Fuera de alcance:** las rutas de contratos, expedientes y ciclos de facturación que hoy usan `crm.subscribers.manage`. Reciben su clave nueva, pero conservan su techo hasta la ola 5. Lo que OT, visitas, tickets, contratos y expedientes incrustan del suscriptor se corta en las olas 4 y 5.
+
+**Diferencias de acceso admitidas.** Fuera de estas, la foto congelada no cambia en rutas, campos ni modos de búsqueda.
+1. La plantilla del técnico pasa de «todos» a «asignados» en la ficha y en las notas (P-2, SR-11).
+2. La búsqueda por identificador responde solo el id y el nombre visible (RF-ACC-33, SR-12).
+
+sec-eng dio GO condicionado al plan el 2026-12-02. Las condiciones SR-01 a SR-15 están incorporadas en el encargo.
+
+| # | Bloque | Responsable | Depende de | Gate de salida |
+| --- | --- | --- | --- | --- |
+| B0 | Línea base: suites completas y **todas** las de integración PostgreSQL de api y db | `gate-verifier` | Gates de entrada | Conteo real anotado |
+| B1 | Claves por techo, migración 228 de traducción, plantillas, y foto ampliada con campos por clave | `sr-backend` | B0 | Foto sin diferencias; migración `up`/`down` probada |
+| B2 | Proyección por grupos en todas las superficies del módulo, búsqueda por identificador mínima y auditada, alcance «asignados», H-4 y umbral de `RECORD_ACCESS` | `sr-backend` | B1 | Criterios de §B2 del encargo cubiertos por pruebas |
+| B3 | Retiro de `@Roles` del módulo e inversión de las pruebas que fijan techos | `sr-backend` | B2 | Foto con solo la diferencia admitida |
+| B4 | Portal: menú y búsqueda del grupo por permiso, y «Restringido por tu rol» por grupo de campos | `fe-platform` | B1 (claves congeladas) | Pruebas del portal en verde |
+| B5 | Revisión de pruebas ajustadas | `test-change-reviewer` | B3, B4 | Sin ajuste que oculte una regresión |
+| B6 | Revisión de boundaries y tenancy | `boundary-reviewer` | B3 | Sin violaciones |
+| B7 | Revisión de deriva de contratos | `contract-drift-reviewer` | B3, B4 | Sin deriva |
+| B8 | Revisión de seguridad | `sec-eng` | B3, B4 | GO |
+| B9 | Gates de merge, incluidas todas las suites de integración | `gate-verifier` | B5 a B8 | Gates en verde |
+
+Encargo: [PROMPT-MOD00-PERMISO-UNICO-OLA1-v1.0](../prompts/PROMPT-MOD00-PERMISO-UNICO-OLA1-v1.0.md). Lanzador: [PROMPT-MOD00-PERMISO-UNICO-OLA1-LAUNCH-v1.0](../prompts/PROMPT-MOD00-PERMISO-UNICO-OLA1-LAUNCH-v1.0.md).
+
+| Bloque | Subagente (modelo/esfuerzo) | Obligatorias | De apoyo (condición) | Descartadas y por qué |
+| --- | --- | --- | --- | --- |
+| B0, B9 | `gate-verifier` (Sonnet medium) | `iwana-test-evidence` | — | Implementación: solo ejecuta gates |
+| B1 | `sr-backend` (Opus high: traducción de claves en todos los perfiles y equivalencia) | `iwana-tenant-migration`, `auth-implementation-patterns`, `testing-patterns` | `postgresql` (consulta de traducción) | `openapi-spec-generation`: B1 no cambia respuestas |
+| B2 | `sr-backend` (Opus high: datos personales, alcance y caché) | `backend-security-coder`, `nestjs-expert`, `openapi-spec-generation` | `bullmq-specialist` (si el umbral usa cola); `postgresql` (consulta de asignación) | `iwana-tenant-migration`: sin migración propia |
+| B3 | `sr-backend` (Sonnet high: retiro mecánico contra la foto) | `nestjs-expert`, `testing-patterns` | `test-driven-development` (inversión de CA-S404-10) | `openapi-spec-generation`: contrato cerrado en B2 |
+| B4 | `fe-platform` (Sonnet high) | `frontend-dev-guidelines`, `system-vocabulary-review`, `testing-patterns` | `frontend-security-coder` (render de datos personales) | `core-components`: sin primitive nueva |
+| B5, B7 | `test-change-reviewer`, `contract-drift-reviewer` (Sonnet high) | — (solo lectura) | — | Implementación: no corrigen |
+| B6, B8 | `boundary-reviewer`, `sec-eng` (Opus high) | `security-auditor` (solo `sec-eng`) | — | Implementación: no corrigen |
+
+Restricciones: pruebas en serie y con pocos workers. B1 a B3 son secuenciales. B4 corre en paralelo con B2 y B3. B5 a B8 corren en paralelo.
+
+## Olas 2 a 8
 
 El alcance y las rutas de cada ola están en [ADR-120 §6](../adrs/ADR-120-Permiso-Unica-Autoridad-de-Acceso-en-el-Tenant.md#6-plan-de-ejecución-resumen). Cada ola sigue ADR-120 D7 y abre aquí su propia sección. Requisitos que este plan añade:
 
 | Ola | Requisitos |
 | --- | --- |
-| 1 | Ola 0 en G6.5; P-1 a P-4; H-4; grupos de campos y claves por superficie de §4.3.5 |
+| 1 | (Detallada arriba) Ola 0 en G6.5; P-1 a P-4; H-4; grupos de campos y claves por superficie de §4.3.5 |
 | 2 | H-1, con la foto de la ola 0 como base; separar la importación de clientes de la de usuarios (SR-11) |
 | 3 | Antes de retirar `@Roles` de Organización: la anti escalada con lista vacía (`organization.service.ts:156`, `access-escalation.service.ts:90`) y el 409 que revela códigos de otras sedes (`:755`). Marcar `PATCH .../exceptions/:id` solo si su servicio filtra por sede |
 | 4 | Decisiones por rol dentro de servicios (`tasks.service.ts`, `comment-visibility.ts`) |
@@ -147,3 +192,13 @@ La ola 0 es multiagente. Su launcher, [PROMPT-MOD00-PERMISO-UNICO-OLA0-LAUNCH-v1
 > Consumes el contrato congelado v1.0 del encargo: no lo modifiques; si necesitas cambiarlo, emite `[BLOQUEO]` y para.
 > Alcance: solo B1 a B4. Fuera de alcance: retirar techos `@Roles`, `allowedRoles` del portal, grupos de campos del suscriptor y la consola de plataforma.
 > Cierras cuando la foto congelada solo muestre las cuatro diferencias admitidas y pasen tus pruebas. Reporta entregables con ruta, conteo real de pruebas y deuda nueva por severidad.
+
+### Ola 1
+
+La ola 1 es multiagente. Su launcher, [PROMPT-MOD00-PERMISO-UNICO-OLA1-LAUNCH-v1.0](../prompts/PROMPT-MOD00-PERMISO-UNICO-OLA1-LAUNCH-v1.0.md), es la fuente y prevalece si diverge de este espejo.
+
+> Actúa como `sr-backend`. Lee `AGENTS.md`, ADR-120 D4 y D7, PRD-MOD00 §4.3.5 y tu encargo `docs/prompts/PROMPT-MOD00-PERMISO-UNICO-OLA1-v1.0.md` §B1 a §B3, en orden.
+> Antes de escribir código, lee los `SKILL.md` que la matriz del plan (sección «Ola 1») asigna a cada bloque, en `.agents/skills/<nombre>/SKILL.md`, como documentación. Confirma que B0 anotó la línea base.
+> Consumes las claves congeladas v1.0 del encargo. Si un techo no cuadra, emite `[BLOQUEO]` y para.
+> Alcance: solo el módulo de suscriptores. Fuera de alcance: los techos de contratos, expedientes y facturación, y lo que incrustan OT, visitas y tickets.
+> Cierras cuando la foto solo muestre las diferencias admitidas del plan y pasen tus pruebas. Reporta entregables con ruta, conteo real de pruebas y deuda nueva por severidad.
