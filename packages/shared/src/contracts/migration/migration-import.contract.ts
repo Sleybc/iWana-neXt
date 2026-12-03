@@ -288,17 +288,35 @@ export const MigrationEntityCountsSchema = z
   .strict();
 export type MigrationEntityCounts = z.infer<typeof MigrationEntityCountsSchema>;
 
+/**
+ * Por qué `pending-mappings` omitió el candidato de un titular que sí tiene coincidencia
+ * (ADR-120 ola 2, SR2-07): falta `crm.subscribers.lookup`, el contador horario de búsquedas por
+ * identificador (SR-12) está agotado o el limitador no responde. Sin coincidencia no se emite.
+ */
+export const MIGRATION_CANDIDATE_WITHHELD_REASONS = [
+  'LOOKUP_REQUIRED',
+  'RATE_LIMITED',
+  'UNAVAILABLE',
+] as const;
+export type MigrationCandidateWithheldReason =
+  (typeof MIGRATION_CANDIDATE_WITHHELD_REASONS)[number];
+
 export const MigrationPendingValueSchema = z
   .object({
     kind: z.enum(MIGRATION_MAPPING_KINDS),
     externalValue: z.string().min(1).max(120),
     externalLabel: z.string().max(120).nullable(),
     occurrences: countSchema,
-    /** Solo `TITULAR`: id del suscriptor candidato (identificador, no PII). */
+    /**
+     * Solo `TITULAR`: id del suscriptor candidato (identificador, no PII). Revela qué suscriptor
+     * coincide por documento: el informe del lote nunca lo trae y `pending-mappings` solo con
+     * `crm.subscribers.lookup` y contador disponible (SR2-07); si no, va `candidateWithheld`.
+     */
     candidateRef: z.string().guid().optional(),
     /**
      * Solo `TITULAR`: lo que traería ese cliente de UISP si se complementa (conteos, sin PII);
-     * `cruces` = facturas emitidas desde la primera factura propia de iWana del candidato.
+     * `cruces` = facturas emitidas desde la primera factura propia de iWana del candidato. Sale y
+     * se omite junto con `candidateRef`.
      */
     titularSummary: z
       .object({
@@ -310,6 +328,11 @@ export const MigrationPendingValueSchema = z
       })
       .strict()
       .optional(),
+    /**
+     * Solo `TITULAR` en `pending-mappings`: hay candidato pero se omitió `candidateRef` y
+     * `titularSummary` por este motivo. Ausente si se reveló o si no hay coincidencia.
+     */
+    candidateWithheld: z.enum(MIGRATION_CANDIDATE_WITHHELD_REASONS).optional(),
   })
   .strict();
 export type MigrationPendingValue = z.infer<typeof MigrationPendingValueSchema>;

@@ -56,6 +56,13 @@ export class PermissionHoldersReadAdapter implements IPermissionHoldersReadPort 
                AND profile.scope_site_id IS NULL
                AND profile_permission.permission_key = $1
                AND NOT ($1 = ANY($6::text[]))
+               -- D7.4 (SR2-05): una clave suspendida para el usuario no lo hace destinatario.
+               AND NOT EXISTS (
+                 SELECT 1 FROM access_permission_suspensions suspension
+                  WHERE suspension.tenant_id = users.tenant_id
+                    AND suspension.user_id = users.id
+                    AND suspension.permission_key = $1
+               )
            )
          )
        ORDER BY LOWER(users.email), users.id`,

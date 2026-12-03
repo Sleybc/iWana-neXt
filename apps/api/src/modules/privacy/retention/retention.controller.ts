@@ -14,7 +14,6 @@ import {
   AccessPermissionKey,
   RetentionPolicy,
   UpdateRetentionPolicy,
-  UserRole,
   retentionPolicySchema,
   updateRetentionPolicySchema,
 } from '@iwana/shared';
@@ -22,8 +21,6 @@ import { Permissions } from '../../access-control/decorators/permissions.decorat
 import { PermissionsGuard } from '../../access-control/guards/permissions.guard';
 import { AuditEntity } from '../../audit/decorators/audit-entity.decorator';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
-import { RolesGuard } from '../../auth/guards/roles.guard';
-import { Roles } from '../../auth/decorators/roles.decorator';
 import { ZodValidationPipe } from '../../../common/pipes/zod-validation.pipe';
 import { RetentionService } from './retention.service';
 import {
@@ -36,7 +33,7 @@ import { TenantAudience } from '../../auth/decorators/audience.decorator';
 
 @ApiTags('privacy')
 @ApiBearerAuth('access-token')
-@UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard, PermissionsGuard)
+@UseGuards(JwtAuthGuard, AudienceGuard, PermissionsGuard)
 @AuditEntity('RetentionPolicy')
 @Controller('privacy/retention-policies')
 @TenantAudience()
@@ -44,7 +41,6 @@ export class RetentionController {
   constructor(private readonly retentionService: RetentionService) {}
 
   @Get()
-  @Roles(UserRole.ADMIN, UserRole.AUDITOR)
   @Permissions(AccessPermissionKey.PRIVACY_READ)
   @ApiOperation({ summary: 'Consultar el catálogo de periodos de conservación' })
   @ApiOkResponse({
@@ -60,7 +56,6 @@ export class RetentionController {
   }
 
   @Patch()
-  @Roles(UserRole.ADMIN, UserRole.AUDITOR)
   @Permissions(AccessPermissionKey.PRIVACY_MANAGE)
   @ApiOperation({ summary: 'Alargar un periodo de conservación' })
   @ApiBody({ schema: updateRetentionPolicyRequestSchema })

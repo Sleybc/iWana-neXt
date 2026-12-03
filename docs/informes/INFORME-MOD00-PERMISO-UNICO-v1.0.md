@@ -228,3 +228,93 @@ Pasos originales:
 - **Qué se omitió:** verificación en navegador. Los E2E del portal corrieron en el CI de G6.5.
 - **Qué no se verificó:** la 228 contra datos reales del estable; el arranque completo del API con los módulos nuevos cableados.
 - **Riesgo que queda:** SR-14 hasta la ola 5, y la decisión del CTO sobre `alias`, municipio y últimos 4 dígitos en la búsqueda global.
+
+## Ola 2 — Red, migración y privacidad
+
+Encargo: [PROMPT-MOD00-PERMISO-UNICO-OLA2-v1.0](../prompts/PROMPT-MOD00-PERMISO-UNICO-OLA2-v1.0.md). Plan: sección «Ola 2». Migración tenant **230** (la 229 la ocupa `229_migration_uisp_users_sin_datos_name.ts`). Commit local de la ola, sin push. Corrió en paralelo con las olas 3 a 8, con base de integración propia `iwana_it_g7_ola2`.
+
+### Qué entró
+
+- **B1, red (cierra H-1):** marcador `@ServiceAuthorizedPermissions({ keys, mode, reason })` con guard que exige la clave en algún alcance (empresa o cualquier sede) y responde 403 antes del handler, sin bloqueos. 35 handlers marcados (27 de catálogo, 8 de aprovisionamiento); el gate restringe el marcador a `modules/network` y exige `AudienceGuard` y `NetworkTenantGuard`. `network-service-authorization.arch.spec.ts` monta el servicio real con un puerto que deniega y exige consulta antes de cualquier escritura o bloqueo (SR2-04). `listInbox`, `listSubscriberProvisionings` y `getOrderContext` pasan a `NetworkAuthorizationFacade` (SR2-02). `TenantAwareThrottlerGuard` en el catálogo de red.
+- **B2, claves y 230:** `privacy.reference.read`, `privacy.requests.sensitive.read`, `migration.clients.import.manage` (ASSIGNABLE), `migration.users.import.manage` y `migration.uisp_connection.manage` (ADMIN_ONLY); `migration.import.manage` deprecada. Contrato de control de acceso v1.2. La 230 traduce claves, siembra la tabla de suspensiones D7.4 por usuario (SR2-05), da `privacy.reference.read` a todos los perfiles no eliminados, y su `down` exige `IWANA_ALLOW_DESTRUCTIVE_TENANT_DOWN`. Script `pnpm db:adr120:ola2-pending` (solo lectura, sin PII) con prueba en `test:tooling`.
+- **B3:** retirados 34 `@Roles(ADMIN, NOC)` de red, 27 `@Roles(ADMIN, AUDITOR)` de privacidad y el `@Roles(ADMIN)` de lotes y equivalencias. `context` con `anyOf [network.provisioning.read, operations.execution_orders.read]` y 404 uniforme (SR2-01). Solicitante, `erasure-preview` y `evidence` con la lectura sensible (SR2-06). Revelación de candidatos de titular con `crm.subscribers.lookup`, contador SR-12, auditoría `SubscriberLookup` sin documento ni HMAC y aviso al monitor de accesos del CRM por su puerto (SR2-07). `revert` exige además `crm.subscribers.delete` (SR2-08). OpenAPI de red sin `x-required-roles`.
+- **B4, portal:** menú, layouts de red y tarjeta del dashboard por permiso; `useMigrationAccess` separa clientes, usuarios, credencial y revertir por clave; privacidad muestra identidad, evidencia y vista previa de supresión solo con la lectura sensible; mensajes por motivo cuando el API oculta el candidato.
+
+### Decisiones tomadas durante la ola (AI-EM-ARCH)
+
+| Decisión | Motivo |
+| --- | --- |
+| La diferencia admitida 2 incluye ACCOUNTANT, AUDITOR, HR y SALES en `context`, además de la plataforma | Corrección de la foto sin cambio de acceso: el servicio ya les respondía 403 |
+| Sin la clave en ningún alcance responde 403 del marcador, también en `reserve`, `context` y recursos por id; con la clave en otra sede, el servicio conserva el 404 | Rige SR2-03 sobre SR2-05/SR2-01; el 403 no depende del recurso, así que no enumera (sec-eng B8) |
+| Vaciado de la caché `access:perms:*` al arrancar el API, no en la 230 | `@iwana/db` no tiene Redis. ADR-120 D8 admite SCAN + DEL; la API nueva arranca después del migrador. Límite: réplicas mixtas con Redis compartido |
+| Contrato `candidateWithheld` (`LOOKUP_REQUIRED`, `RATE_LIMITED`, `UNAVAILABLE`) en el pendiente de titular | El portal decía «No encontramos el suscriptor» cuando el API ocultaba el candidato (B7) |
+| `GET /migration/mappings` devuelve `targetRef` en null para `TITULAR` sin `lookup` | C3 de sec-eng; null y no omitido, para no cambiar la forma del contrato |
+| Cambiar la categoría de un usuario levanta sus suspensiones cuyo techo admite la nueva categoría | C4: sin esto, un técnico que pasa a NOC no recibía red |
+| El portal no pide los pendientes en el sondeo de 4 s ni tras guardar | El contador de 120 por hora es compartido con la búsqueda del CRM y se agotaba (B7) |
+| Con `crm.subscribers.lookup` y sin `crm.subscribers.read`, el portal deja complementar el titular viendo solo la referencia | `lookup` es el mínimo de RF-ACC-33 para identificar y el API valida el destino |
+| El encargo dice 403, no 404, en `reserve` y en recursos por id sin la clave en ningún alcance | Corrige la contradicción entre SR2-03 y SR2-04/SR2-05 |
+| Riesgo aceptado (SR2-08): la importación de clientes complementa facturas y pagos sin claves de facturación | Por defecto solo ADMIN tiene la clave; delegarla es decisión explícita con finalidad |
+
+### Diferencias de acceso (foto congelada)
+
+`allowed` no cambia en ninguna de las 555 rutas. `admittedDifferences` suma las 6 entradas de `context` y `planDifferences` la D-1. Las suspensiones D7.4 van por usuario y no aparecen en la foto. Pendientes del gate: 106 → 103.
+
+### Revisiones
+
+| Bloque | Revisor | Resultado |
+| --- | --- | --- |
+| B5 | `test-change-reviewer` | Sin regresión confirmada. Corregidos: orden de lecturas en `network-catalog.service.spec`, regex de contadores del menú, pruebas de separación de claves en `uisp-users`, specs de layouts de red y de la tarjeta «Importaciones» |
+| B6 | `boundary-reviewer` | Sin violaciones. Superficies de migración en `SubscriberLookupSurface` y atajo declarado, corregidos |
+| B7 | `contract-drift-reviewer` | Bloqueante (230 fuera de `MIGRATIONS_REQUIRING_DESTRUCTIVE_FLAG`) y mayores (cuota del sondeo, privacidad en el portal, candidato oculto) corregidos; OpenAPI de migración, `role` en la auditoría, 503 y gate por rol del dashboard, corregidos |
+| B8 | `sec-eng` | GO condicionado. C1 (pruebas HTTP de 162 en `reserve` y 147 en privacidad), C2 (listado de suspensiones), C3 y C4 corregidos |
+
+### Pruebas B0 → B9
+
+Corrida B9 el 2026-12-02/03 sobre HEAD `5a93937f` con la ola sin commit, en serie, `--maxWorkers=1`, base de integración `iwana_it_g7_ola2` recreada desde `test` (en la 228) y migrada hasta la 230. Reverificada tras corregir los tres rojos de la primera corrida. `Tests` cuenta solo los que pasan.
+
+| Paquete | Suites | Tests | Skipped |
+| --- | --- | --- | --- |
+| `@iwana/shared` | 72 → 72 | 972 → 972 | 0 → 0 |
+| `@iwana/db` | 95 → 95 | 498 → 498 | 0 → 0 |
+| `@iwana/api` | 692 → 695 | 9681 → 9768 | 11 → 11 |
+| `@iwana/api`, `*.arch.spec.ts` | 11 → 12 | 87 → 126 | 0 → 0 |
+| `@iwana/portal` | 478 → 479 | 5797 → 5837 | 1 → 1 |
+| Integración PostgreSQL api | 145 → 145 | 1163 → 1175 | 36 → 36 |
+| Integración PostgreSQL db | 95 → 96 | 396 → 401 | 0 → 0 |
+| `pnpm test:tooling` | — | 329 | 0 |
+
+- **Rojos de entorno, los mismos de B0:** exigen `DB_NAME=test`: api `platform-access-settings` y `tenant-active-at-close.activation` (2 tests); db 029, 031, 037 y 038. `network-execution-event.wiring` pasó en las dos corridas de B9; se sigue, no se da por arreglado.
+- **Rojos de la primera corrida, corregidos:** mocks de contexto inestables en tres specs del portal; manifiesto de borrado de texto (834 → 837, las tres columnas de texto de la 230 como `EXCLUIDA`); la spec 194_198 afirma `migration.import.manage` inactiva tras la 230.
+- **Después de B9** se añadieron 3 pruebas unitarias y 1 de integración (suspensión por sede, PLAN y USUARIO sin `lookup`, perfil 162 conservado) y 1 del portal; pasaron aisladas (52, 13 y 58 tests).
+- **Cobertura unitaria** de los módulos tocados (sin specs): líneas network 95,8 %, migration 87,1 %, privacy 92,4 %, access-control 89,6 % (total 91,0 %); ramas 80,3 %, 77,9 %, 74,4 % y 73,4 % (total 77,3 %). Mismo criterio que la ola 1: el gate es de líneas y las ramas se reportan. Más bajos: `migration.controller.ts` (ramas 50 %), `migration-batches.service.ts` (64,2 %), `access-control.service.ts` (61,3 %).
+- **Typecheck y lint:** en verde en shared, db, api y portal. **PII en logs:** sin datos personales en los `logger.*` nuevos. **OpenAPI:** red sin `x-required-roles`; migración con 403, 429 y 503 documentados.
+
+### Atajos con límite
+
+- `// atajo:` `pending-mappings` consume el contador SR-12 una vez por candidato dentro de la transacción del tenant (hasta 200 ms cada uno, cuota compartida de 120/h). Pasar a consumo por lote si un lote trae decenas de titulares.
+- La confirmación de una suspensión es reasignar el rol o añadir la clave al rol; añadirla a un rol confirma a todos sus usuarios. No hay botón propio.
+- `access_permission_suspensions` y el respaldo de la 230 quedan en cada tenant.
+
+### Deuda nueva
+
+- **Media:** quien tiene `privacy.manage` sin `privacy.requests.sensitive.read` deja de ver al solicitante y no puede resolver una supresión desde el portal. Afecta solo a roles de empresa con categorías mezcladas; la 230 da la lectura sensible a ADMIN y a los roles AUDITOR con `privacy.manage`.
+- **Media:** al suspender `network.provisioning.read`, los usuarios que no son NOC pierden el contexto de la orden hasta que se confirme; el técnico asignado conserva la vista reducida.
+- **Baja:** `PagePermissionGate` conserva `allowedRoles` por inventario; retirarlo con esa ola.
+- **Baja:** `TenantAwareThrottlerGuard` se importa desde los internos de `tasks` (deuda previa, ahora repetida en red).
+- **Baja:** la 230 solo suspende claves de perfiles activos; reactivar un perfil inactivo da efecto a sus claves sin suspensión (acto de ADMIN con anti escalada).
+- **Baja:** un usuario con permiso de aprovisionamiento que no es ADMIN ni NOC ve el ítem del menú sin cifra (`nav-counters.tsx` no cambió).
+- **Baja:** `CONTROLLERS_WITHOUT_ROLES_CEILING` pasa de 7 a 19 y su invariante solo comprueba que haya algún decorador; lo cubren la foto y `permission-authority.arch`.
+- **Baja:** subtítulo de la página de importaciones con solo la clave de usuarios o de credencial; «Traer usuarios de UISP» activo sin credencial (el API responde 409).
+- **Backlog del encargo:** `legal-texts/current` sin `legalApproval.approvedByUserId`; prueba de suspensión con usuario solo con perfiles propios.
+
+### Despliegue al estable (pendiente)
+
+1. Push (lo ordena el usuario) y G6.5 antes de desplegar: la 230 traduce claves y crea suspensiones.
+2. Tras migrar, `pnpm db:adr120:ola2-pending` por tenant; el administrador confirma o deja las suspensiones.
+3. El API vacía la caché de permisos al arrancar; con réplicas mixtas, esperar el TTL de 60 s.
+
+### Cierre
+
+- **Qué se omitió:** E2E del portal y verificación en navegador.
+- **Qué no se verificó:** la 230 contra datos reales del estable; las suites de integración que exigen `DB_NAME=test` (api `platform-access-settings`, `tenant-active-at-close.activation`; db 029, 031, 037 y 038) no corren en la base propia.
+- **Riesgo que queda:** la deuda media de privacidad y aprovisionamiento hasta que el administrador confirme suspensiones o ajuste roles.

@@ -22,7 +22,7 @@ import {
   ApiTags,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
-import { AccessPermissionKey, AuditAction, CreateDataAuthorization, UserRole } from '@iwana/shared';
+import { AccessPermissionKey, AuditAction, CreateDataAuthorization } from '@iwana/shared';
 import type { Request } from 'express';
 import { Permissions } from '../../access-control/decorators/permissions.decorator';
 import { PermissionsGuard } from '../../access-control/guards/permissions.guard';
@@ -31,8 +31,6 @@ import { SkipAudit } from '../../audit/decorators/skip-audit.decorator';
 import { AuditService } from '../../audit/audit.service';
 import { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
-import { RolesGuard } from '../../auth/guards/roles.guard';
-import { Roles } from '../../auth/decorators/roles.decorator';
 import { ZodValidationPipe } from '../../../common/pipes/zod-validation.pipe';
 import {
   authorizationProofSchema,
@@ -53,7 +51,7 @@ type AuthenticatedRequest = Request & { user: JwtPayload };
 
 @ApiTags('privacy')
 @ApiBearerAuth('access-token')
-@UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard, PermissionsGuard)
+@UseGuards(JwtAuthGuard, AudienceGuard, PermissionsGuard)
 @AuditEntity('DataAuthorization')
 @Controller('privacy')
 @TenantAudience()
@@ -64,7 +62,6 @@ export class AuthorizationsController {
   ) {}
 
   @Post('authorizations')
-  @Roles(UserRole.ADMIN, UserRole.AUDITOR)
   @Permissions(AccessPermissionKey.PRIVACY_MANAGE)
   @SkipAudit()
   @ApiOperation({ summary: 'Registrar una autorización o revocación del titular' })
@@ -90,7 +87,6 @@ export class AuthorizationsController {
   }
 
   @Get('parties/:partyId/authorizations')
-  @Roles(UserRole.ADMIN, UserRole.AUDITOR)
   @Permissions(AccessPermissionKey.PRIVACY_READ)
   @ApiOperation({ summary: 'Consultar autorizaciones del titular' })
   @ApiParam({ name: 'partyId', format: 'uuid' })
@@ -107,7 +103,6 @@ export class AuthorizationsController {
   }
 
   @Get('parties/:partyId/authorizations/:id/proof')
-  @Roles(UserRole.ADMIN, UserRole.AUDITOR)
   @Permissions(AccessPermissionKey.PRIVACY_READ)
   @SkipAudit()
   @Header('Cache-Control', 'no-store')

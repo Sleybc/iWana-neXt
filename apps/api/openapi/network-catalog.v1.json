@@ -177,9 +177,6 @@
         "tags": ["network", "NetworkCatalogController"],
         "x-required-permissions": {
           "allOf": ["network.catalog.manage"]
-        },
-        "x-required-roles": {
-          "anyOf": ["ADMIN", "NOC"]
         }
       }
     },
@@ -244,9 +241,6 @@
         "tags": ["network", "NetworkCatalogController"],
         "x-required-permissions": {
           "allOf": ["network.catalog.read"]
-        },
-        "x-required-roles": {
-          "anyOf": ["ADMIN", "NOC"]
         }
       }
     },
@@ -443,9 +437,6 @@
         "tags": ["network"],
         "x-required-permissions": {
           "allOf": ["network.catalog.read"]
-        },
-        "x-required-roles": {
-          "anyOf": ["ADMIN", "NOC"]
         }
       },
       "post": {
@@ -599,9 +590,6 @@
         "tags": ["network"],
         "x-required-permissions": {
           "allOf": ["network.catalog.manage"]
-        },
-        "x-required-roles": {
-          "anyOf": ["ADMIN", "NOC"]
         }
       }
     },
@@ -711,9 +699,6 @@
         "tags": ["network"],
         "x-required-permissions": {
           "allOf": ["network.catalog.read"]
-        },
-        "x-required-roles": {
-          "anyOf": ["ADMIN", "NOC"]
         }
       },
       "patch": {
@@ -887,9 +872,6 @@
         "tags": ["network"],
         "x-required-permissions": {
           "allOf": ["network.catalog.manage"]
-        },
-        "x-required-roles": {
-          "anyOf": ["ADMIN", "NOC"]
         }
       }
     },
@@ -1102,9 +1084,6 @@
         "tags": ["network"],
         "x-required-permissions": {
           "allOf": ["network.catalog.read"]
-        },
-        "x-required-roles": {
-          "anyOf": ["ADMIN", "NOC"]
         }
       },
       "post": {
@@ -1313,9 +1292,6 @@
         "tags": ["network"],
         "x-required-permissions": {
           "allOf": ["network.catalog.manage"]
-        },
-        "x-required-roles": {
-          "anyOf": ["ADMIN", "NOC"]
         }
       }
     },
@@ -1490,9 +1466,6 @@
         "tags": ["network"],
         "x-required-permissions": {
           "allOf": ["network.catalog.manage"]
-        },
-        "x-required-roles": {
-          "anyOf": ["ADMIN", "NOC"]
         }
       }
     },
@@ -1645,9 +1618,6 @@
         "tags": ["network"],
         "x-required-permissions": {
           "allOf": ["network.catalog.manage"]
-        },
-        "x-required-roles": {
-          "anyOf": ["ADMIN", "NOC"]
         }
       }
     },
@@ -1800,9 +1770,6 @@
         "tags": ["network"],
         "x-required-permissions": {
           "allOf": ["network.catalog.manage"]
-        },
-        "x-required-roles": {
-          "anyOf": ["ADMIN", "NOC"]
         }
       }
     },
@@ -2024,9 +1991,6 @@
         "tags": ["network"],
         "x-required-permissions": {
           "allOf": ["network.catalog.read"]
-        },
-        "x-required-roles": {
-          "anyOf": ["ADMIN", "NOC"]
         }
       },
       "post": {
@@ -2209,9 +2173,6 @@
         "tags": ["network"],
         "x-required-permissions": {
           "allOf": ["network.catalog.manage"]
-        },
-        "x-required-roles": {
-          "anyOf": ["ADMIN", "NOC"]
         }
       }
     },
@@ -2395,9 +2356,6 @@
         "tags": ["network"],
         "x-required-permissions": {
           "allOf": ["network.catalog.manage"]
-        },
-        "x-required-roles": {
-          "anyOf": ["ADMIN", "NOC"]
         }
       }
     },
@@ -2603,9 +2561,6 @@
         "tags": ["network"],
         "x-required-permissions": {
           "allOf": ["network.catalog.manage"]
-        },
-        "x-required-roles": {
-          "anyOf": ["ADMIN", "NOC"]
         }
       }
     },
@@ -2749,9 +2704,6 @@
         "tags": ["network"],
         "x-required-permissions": {
           "allOf": ["network.catalog.manage"]
-        },
-        "x-required-roles": {
-          "anyOf": ["ADMIN", "NOC"]
         }
       }
     },
@@ -2895,9 +2847,6 @@
         "tags": ["network"],
         "x-required-permissions": {
           "allOf": ["network.catalog.manage"]
-        },
-        "x-required-roles": {
-          "anyOf": ["ADMIN", "NOC"]
         }
       }
     },
@@ -3112,9 +3061,6 @@
         "tags": ["network"],
         "x-required-permissions": {
           "allOf": ["network.catalog.read"]
-        },
-        "x-required-roles": {
-          "anyOf": ["ADMIN", "NOC"]
         }
       },
       "post": {
@@ -3268,9 +3214,6 @@
         "tags": ["network"],
         "x-required-permissions": {
           "allOf": ["network.catalog.manage"]
-        },
-        "x-required-roles": {
-          "anyOf": ["ADMIN", "NOC"]
         }
       }
     },
@@ -3465,9 +3408,6 @@
         },
         "x-required-permissions": {
           "allOf": ["network.catalog.manage"]
-        },
-        "x-required-roles": {
-          "anyOf": ["ADMIN", "NOC"]
         }
       }
     },
@@ -3643,9 +3583,6 @@
         "tags": ["network"],
         "x-required-permissions": {
           "allOf": ["network.catalog.manage"]
-        },
-        "x-required-roles": {
-          "anyOf": ["ADMIN", "NOC"]
         }
       }
     },
@@ -3789,9 +3726,6 @@
         "tags": ["network"],
         "x-required-permissions": {
           "allOf": ["network.catalog.manage"]
-        },
-        "x-required-roles": {
-          "anyOf": ["ADMIN", "NOC"]
         }
       }
     },
@@ -3935,9 +3869,6 @@
         "tags": ["network"],
         "x-required-permissions": {
           "allOf": ["network.catalog.manage"]
-        },
-        "x-required-roles": {
-          "anyOf": ["ADMIN", "NOC"]
         }
       }
     },
@@ -4004,9 +3935,6 @@
         "tags": ["network"],
         "x-required-permissions": {
           "allOf": ["network.catalog.read"]
-        },
-        "x-required-roles": {
-          "anyOf": ["ADMIN", "NOC"]
         }
       }
     },
@@ -4100,9 +4028,6 @@
         "tags": ["network"],
         "x-required-permissions": {
           "allOf": ["network.catalog.manage"]
-        },
-        "x-required-roles": {
-          "anyOf": ["ADMIN", "NOC"]
         }
       }
     },
@@ -4166,9 +4091,6 @@
         "tags": ["network"],
         "x-required-permissions": {
           "allOf": ["network.catalog.read"]
-        },
-        "x-required-roles": {
-          "anyOf": ["ADMIN", "NOC"]
         }
       },
       "patch": {
@@ -4250,9 +4172,6 @@
         "tags": ["network"],
         "x-required-permissions": {
           "allOf": ["network.catalog.manage"]
-        },
-        "x-required-roles": {
-          "anyOf": ["ADMIN", "NOC"]
         }
       }
     },
@@ -4317,9 +4236,6 @@
         "tags": ["network-provisioning"],
         "x-required-permissions": {
           "allOf": ["network.provisioning.read"]
-        },
-        "x-required-roles": {
-          "anyOf": ["ADMIN", "NOC"]
         }
       }
     },
@@ -4528,9 +4444,6 @@
         "tags": ["network-provisioning"],
         "x-required-permissions": {
           "allOf": ["network.provisioning.execute"]
-        },
-        "x-required-roles": {
-          "anyOf": ["ADMIN", "NOC"]
         }
       }
     },
@@ -4735,9 +4648,6 @@
         "tags": ["network-provisioning"],
         "x-required-permissions": {
           "allOf": ["network.provisioning.regularize"]
-        },
-        "x-required-roles": {
-          "anyOf": ["ADMIN", "NOC"]
         }
       }
     },
@@ -4936,9 +4846,6 @@
         "tags": ["network-provisioning"],
         "x-required-permissions": {
           "allOf": ["network.provisioning.certify"]
-        },
-        "x-required-roles": {
-          "anyOf": ["ADMIN", "NOC"]
         }
       }
     },
@@ -5129,9 +5036,6 @@
         "tags": ["network-provisioning"],
         "x-required-permissions": {
           "allOf": ["network.provisioning.execute"]
-        },
-        "x-required-roles": {
-          "anyOf": ["ADMIN", "NOC"]
         }
       }
     },
@@ -5254,9 +5158,6 @@
         "tags": ["network-provisioning"],
         "x-required-permissions": {
           "allOf": ["network.provisioning.read"]
-        },
-        "x-required-roles": {
-          "anyOf": ["ADMIN", "NOC"]
         }
       }
     },
@@ -5343,9 +5244,6 @@
         "tags": ["network-provisioning"],
         "x-required-permissions": {
           "allOf": ["network.provisioning.read"]
-        },
-        "x-required-roles": {
-          "anyOf": ["ADMIN", "NOC"]
         }
       }
     },

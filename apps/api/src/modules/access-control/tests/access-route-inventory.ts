@@ -20,6 +20,10 @@ import {
   SITE_SCOPED_PERMISSIONS_KEY,
   type SiteScopeInput,
 } from '../decorators/site-scoped-permissions.decorator';
+import {
+  SERVICE_AUTHORIZED_PERMISSIONS_KEY,
+  type ServiceAuthorizedPermissionsInput,
+} from '../../network/authorization/service-authorized-permissions.decorator';
 
 /**
  * Inventario de rutas por metadatos de NestJS, sin levantar el sistema (ADR-120 D7.3).
@@ -39,6 +43,8 @@ export interface RouteRecord {
   readScope: ReadScopePermissionsInput | null;
   /** `@SiteScopedPermissions` efectivo (ADR-120 D4); la foto congelada no lo incluye. */
   siteScope: SiteScopeInput | null;
+  /** Marcador D-1 de la ola 2: el servicio autoriza con la fachada de red. */
+  serviceAuthorized: ServiceAuthorizedPermissionsInput | null;
   /** Guards de clase y de handler, por nombre y ordenados. */
   guards: string[];
   /** Guards de clase y de handler en su orden de ejecución (el gate exige el de audiencia). */
@@ -55,6 +61,8 @@ type ModuleRef = Type<unknown> | { module?: Type<unknown>; forwardRef?: () => Ty
 const ROLES_GUARD = 'RolesGuard';
 const PERMISSIONS_GUARD = 'PermissionsGuard';
 export const AUDIENCE_GUARD = 'AudienceGuard';
+export const NETWORK_TENANT_GUARD = 'NetworkTenantGuard';
+export const SERVICE_AUTHORIZED_GUARD = 'ServiceAuthorizedPermissionsGuard';
 
 function resolveModule(ref: unknown): Type<unknown> | undefined {
   if (typeof ref === 'function') return ref as Type<unknown>;
@@ -162,6 +170,11 @@ export function collectRoutes(): RouteRecord[] {
             READ_SCOPE_PERMISSIONS_KEY,
           ),
           siteScope: overriding<SiteScopeInput>(handler, controller, SITE_SCOPED_PERMISSIONS_KEY),
+          serviceAuthorized: overriding<ServiceAuthorizedPermissionsInput>(
+            handler,
+            controller,
+            SERVICE_AUTHORIZED_PERMISSIONS_KEY,
+          ),
           guards: guardNames(controller, handler),
           guardOrder: orderedGuardNames(controller, handler),
           interceptors: metadataNames(INTERCEPTORS_METADATA, controller, handler),
@@ -181,6 +194,8 @@ export const hasAudienceGuard = (route: RouteRecord): boolean =>
   route.guards.includes(AUDIENCE_GUARD);
 export const hasPermissionsGuard = (route: RouteRecord): boolean =>
   route.guards.includes(PERMISSIONS_GUARD);
+export const hasServiceAuthorizedGuard = (route: RouteRecord): boolean =>
+  route.serviceAuthorized !== null && route.guards.includes(SERVICE_AUTHORIZED_GUARD);
 
 /** Ruta de tenant: pública no, y no exclusiva de roles de plataforma. */
 export function isTenantRoute(route: RouteRecord): boolean {
@@ -205,8 +220,9 @@ export const PLATFORM_ROLES: readonly string[] = ['SYSTEM_ADMIN', 'IWANA_SUPPORT
 
 /**
  * ¿Hoy está permitido? Solo cuenta lo que los guards aplicados realmente deciden:
- * `@Roles` si hay `RolesGuard` y permisos si hay `PermissionsGuard` (que deja pasar al
- * token de plataforma). `templateKeys` es null para quien no tiene plantilla.
+ * `@Roles` si hay `RolesGuard`, permisos si hay `PermissionsGuard` (que deja pasar al
+ * token de plataforma), `NetworkTenantGuard` y el marcador D-1 de red (ola 2). `templateKeys`
+ * es null para quien no tiene plantilla.
  */
 export function isAllowedToday(
   route: RouteRecord,
@@ -222,6 +238,8 @@ export function isAllowedToday(
       : route.audience.tenant;
     if (!admitted) return false;
   }
+  // Ola 2: `NetworkTenantGuard` solo admite tokens de tenant (la plataforma recibe 401).
+  if (route.guards.includes(NETWORK_TENANT_GUARD) && isPlatformOnlyRole(role)) return false;
   if (
     hasRolesGuard(route) &&
     route.roles &&
@@ -229,6 +247,14 @@ export function isAllowedToday(
     !route.roles.includes(role)
   ) {
     return false;
+  }
+  // Marcador D-1: decide el servicio con la fachada; con la plantilla (de empresa) basta tener
+  // la clave, como en el guard del marcador y en la fachada.
+  if (hasServiceAuthorizedGuard(route) && route.serviceAuthorized) {
+    const has = (key: AccessPermissionKey) => templateKeys?.has(key) === true;
+    return route.serviceAuthorized.mode === 'anyOf'
+      ? route.serviceAuthorized.keys.some(has)
+      : route.serviceAuthorized.keys.every(has);
   }
   if (!hasPermissionsGuard(route) || !route.permissions || route.permissions.length === 0) {
     return true;

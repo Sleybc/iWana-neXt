@@ -76,7 +76,7 @@ describe('EffectivePermissionsService — caché Redis G1 (3)', () => {
   });
 
   // RF-ACC-24: una clave ADMIN_ONLY que una migración antigua dejó en un perfil no llega a la
-  // caché de quien no es ADMIN; ADMIN conserva las cinco por su acceso completo.
+  // caché de quien no es ADMIN; ADMIN conserva las seis por su acceso completo.
   function mockUserWithLegacyGovernanceProfile(role: UserRole) {
     const manager = {
       findOne: jest.fn().mockResolvedValue({ id: 'u-gov', tenantId: 'tenant-1', role }),
@@ -124,7 +124,7 @@ describe('EffectivePermissionsService — caché Redis G1 (3)', () => {
     ]);
   });
 
-  it('ADMIN conserva las cinco claves ADMIN_ONLY por su acceso completo', async () => {
+  it('ADMIN conserva las seis claves ADMIN_ONLY por su acceso completo', async () => {
     const manager = {
       findOne: jest
         .fn()

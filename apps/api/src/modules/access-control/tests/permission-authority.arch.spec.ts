@@ -5,8 +5,8 @@ jest.mock('otplib', () => ({
   ScureBase32Plugin: jest.fn(),
 }));
 
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join, sep } from 'node:path';
 import { AccessPermissionKey, PlatformRole, UserRole } from '@iwana/shared';
 import {
   AUDIENCE_GUARD,
@@ -14,7 +14,9 @@ import {
   hasAudienceGuard,
   hasPermissionsGuard,
   hasRolesGuard,
+  hasServiceAuthorizedGuard,
   isTenantRoute,
+  NETWORK_TENANT_GUARD,
   type RouteRecord,
 } from './access-route-inventory';
 
@@ -31,20 +33,27 @@ interface Baseline {
   selfService: string[];
   /** Línea base de ADR-120 D7.1: tenant sin `@Permissions` fuera de la lista blanca. Solo baja. */
   pending: string[];
-  /** Excepción cerrada H-1: declaran `@Permissions` sin `PermissionsGuard`. Solo baja. */
-  permissionsWithoutGuard: string[];
+  /**
+   * Lista cerrada del marcador D-1 (ADR-120 ola 2, cierra H-1): declaran sus claves con
+   * `@ServiceAuthorizedPermissions` y el servicio decide por la sede del recurso. Solo baja.
+   */
+  serviceAuthorized: string[];
 }
 
 const baseline = JSON.parse(
   readFileSync(join(__dirname, 'permission-authority.baseline.json'), 'utf8'),
 ) as Baseline;
 
-/** Claves que pasarán a `ADMIN_ONLY` (RF-ACC-24). */
+/**
+ * Claves `ADMIN_ONLY` (RF-ACC-24). La ola 2 (D-3, SR2-08) cambia la importación por usuarios y
+ * conexión de UISP; la de clientes pasa a ser asignable y sale de esta regla.
+ */
 const ADMIN_ONLY_KEYS: readonly string[] = [
   AccessPermissionKey.ACCESS_PROFILES_MANAGE,
   AccessPermissionKey.ACCESS_ASSIGNMENTS_MANAGE,
   AccessPermissionKey.USERS_MANAGE,
-  AccessPermissionKey.MIGRATION_IMPORT_MANAGE,
+  AccessPermissionKey.MIGRATION_USERS_IMPORT_MANAGE,
+  AccessPermissionKey.MIGRATION_UISP_CONNECTION_MANAGE,
   AccessPermissionKey.ORGANIZATION_ASSIGNMENTS_MANAGE,
 ];
 /** Único rol de tenant admitido, más el de plataforma que hoy declaran esos endpoints. */
@@ -54,6 +63,12 @@ const allRoutes: RouteRecord[] = collectRoutes();
 const tenantRoutes: RouteRecord[] = allRoutes.filter(isTenantRoute);
 const declaresPermissions = (route: RouteRecord): boolean => (route.permissions?.length ?? 0) > 0;
 const sorted = (ids: string[]): string[] => [...ids].sort();
+const sourceFiles = (dir: string): string[] =>
+  readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) return sourceFiles(path);
+    return entry.name.endsWith('.ts') && !entry.name.endsWith('.spec.ts') ? [path] : [];
+  });
 const isSorted = (ids: string[]): boolean => JSON.stringify(ids) === JSON.stringify(sorted(ids));
 
 describe('Gate de autoridad por permiso en las rutas de tenant', () => {
@@ -81,11 +96,11 @@ describe('Gate de autoridad por permiso en las rutas de tenant', () => {
       expect(baseline.pending.filter((id) => !without.has(id))).toEqual([]);
     });
 
-    // Línea base fijada en B2: 103 de B1 más tres lecturas que no exigen que el actor sea el
-    // propio usuario (`privacy/legal-texts/current`, `privacy/purposes` y el contexto de
-    // aprovisionamiento de una orden), así que no son autoservicio.
-    it('la lista de pendientes no crece sobre su línea base (106)', () => {
-      expect(baseline.pending.length).toBeLessThanOrEqual(106);
+    // Línea base fijada en B2 de la ola 1 (106); la ola 2 sacó el contexto de aprovisionamiento de
+    // una orden (marcador D-1, SR2-01) y los textos legales y finalidades vigentes, que ahora exigen
+    // `privacy.reference.read`.
+    it('la lista de pendientes no crece sobre su línea base (103)', () => {
+      expect(baseline.pending.length).toBeLessThanOrEqual(103);
     });
 
     it('la lista blanca es solo autoservicio: auth, users/me y permisos efectivos propios', () => {
@@ -94,26 +109,54 @@ describe('Gate de autoridad por permiso en las rutas de tenant', () => {
     });
   });
 
-  describe('regla 2: todo handler con @Permissions tiene PermissionsGuard, salvo H-1', () => {
+  describe('regla 2: todo handler con @Permissions tiene PermissionsGuard, o el marcador D-1', () => {
+    const marked = tenantRoutes.filter(hasServiceAuthorizedGuard);
     const missingGuard = tenantRoutes
-      .filter((route) => declaresPermissions(route) && !hasPermissionsGuard(route))
+      .filter(
+        (route) =>
+          declaresPermissions(route) &&
+          !hasPermissionsGuard(route) &&
+          !hasServiceAuthorizedGuard(route),
+      )
       .map((route) => route.id);
 
-    it('solo las 34 rutas de H-1 declaran @Permissions sin PermissionsGuard', () => {
-      expect(sorted(missingGuard)).toEqual(baseline.permissionsWithoutGuard);
+    it('ningún handler declara @Permissions sin PermissionsGuard ni marcador (H-1 cerrada)', () => {
+      expect(missingGuard).toEqual([]);
     });
 
-    it('H-1 está en los dos controladores de red', () => {
-      const controllers = new Set(
-        tenantRoutes
-          .filter((route) => baseline.permissionsWithoutGuard.includes(route.id))
-          .map((route) => route.controller),
-      );
-      expect([...controllers].sort()).toEqual([
+    it('los handlers marcados son exactamente los 35 de la lista cerrada', () => {
+      expect(sorted(marked.map((route) => route.id))).toEqual(baseline.serviceAuthorized);
+      expect(baseline.serviceAuthorized).toHaveLength(35);
+    });
+
+    it('el marcador solo vive en los controladores de red, tras AudienceGuard y NetworkTenantGuard', () => {
+      expect([...new Set(marked.map((route) => route.controller))].sort()).toEqual([
         'NetworkCatalogController',
         'NetworkProvisioningController',
       ]);
-      expect(baseline.permissionsWithoutGuard).toHaveLength(34);
+      for (const route of marked) {
+        expect({ id: route.id, audience: hasAudienceGuard(route) }).toEqual({
+          id: route.id,
+          audience: true,
+        });
+        expect({ id: route.id, tenant: route.guards.includes(NETWORK_TENANT_GUARD) }).toEqual({
+          id: route.id,
+          tenant: true,
+        });
+        expect({ id: route.id, permissionsGuard: hasPermissionsGuard(route) }).toEqual({
+          id: route.id,
+          permissionsGuard: false,
+        });
+        expect(route.serviceAuthorized?.reason.trim().length ?? 0).toBeGreaterThan(0);
+        expect(route.permissions).toEqual([...(route.serviceAuthorized?.keys ?? [])]);
+      }
+    });
+
+    it('ningún archivo fuera de modules/network usa el marcador', () => {
+      const offenders = sourceFiles(join(__dirname, '..', '..'))
+        .filter((file) => !file.includes(`${sep}modules${sep}network${sep}`))
+        .filter((file) => /@ServiceAuthorizedPermissions\(/.test(readFileSync(file, 'utf8')));
+      expect(offenders).toEqual([]);
     });
   });
 

@@ -177,7 +177,7 @@ describe('MOD13 target OpenAPI contract', () => {
       'docs/specs/2026-10-26-mod13-interfaces-api.md v1.16 + re-sync runtime G4 v1.16',
     );
     expect(contract.info.description).toContain('congelado por G4');
-    expect(contract.info.description).toContain('order-context carece de @Roles');
+    expect(contract.info.description).toContain('ninguna x-required-roles');
     expect(contract.info.description).not.toContain('Cada operación declara roles permitidos');
     expect(operations(contract)).toHaveLength(35);
   });
@@ -656,8 +656,9 @@ describe('MOD13 target OpenAPI contract', () => {
       const current = operation(item.path, item.method);
       expect(current.security).toEqual([{ 'access-token': [] }]);
       expect(current['x-required-permissions']).toEqual(item.permission);
+      // ADR-120 ola 2, D-6: el contrato declara permisos, no roles.
+      expect(current['x-required-roles']).toBeUndefined();
       if (item.path === '/network/provisioning/orders/{executionOrderId}/context') {
-        expect(current['x-required-roles']).toBeUndefined();
         expect(current['x-permission-conditions']).toEqual([
           {
             permission: 'operations.execution_orders.read',
@@ -665,8 +666,6 @@ describe('MOD13 target OpenAPI contract', () => {
             projection: 'TechnicianProvisioningViewDto',
           },
         ]);
-      } else {
-        expect(current['x-required-roles']).toEqual({ anyOf: ['ADMIN', 'NOC'] });
       }
       expect(current.responses).toBeDefined();
       expect(current.operationId).toBeTruthy();

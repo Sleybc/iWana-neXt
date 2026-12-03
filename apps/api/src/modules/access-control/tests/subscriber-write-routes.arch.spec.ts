@@ -184,7 +184,8 @@ describe('Escrituras de CRM Suscriptores sin techo de roles (ADR-120 ola 1, B3)'
       AccessPermissionKey.CRM_SUBSCRIBERS_TAX_MANAGE,
     ]);
     // `status.manage` también cuelga de `contracts.controller`, que conserva su techo hasta la ola 5.
-    const outOfScope = new Set(['ContractsController']);
+    // Revertir una importación exige además `delete` (ola 2, SR2-08): lo prueba su spec HTTP.
+    const outOfScope = new Set(['ContractsController', 'MigrationBatchesController']);
     const inScope = routes
       .filter(
         (route) =>

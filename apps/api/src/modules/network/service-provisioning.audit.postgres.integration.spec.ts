@@ -285,7 +285,6 @@ describeWithDb('MOD13 B2: auditoría y rollback de provisioning — PostgreSQL r
       subscriberServiceContextReadPort as never,
       installedEquipmentReadPort as never,
       networkActorReadPort as never,
-      effectivePermissionScope as never,
       new NetworkAuthorizationFacade(effectivePermissionScope as never),
       routerProvisioningPort,
       { emitAsync: jest.fn().mockResolvedValue([]) } as never,

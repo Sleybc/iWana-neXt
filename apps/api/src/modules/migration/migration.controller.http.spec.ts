@@ -9,6 +9,7 @@ import { Test } from '@nestjs/testing';
 import { getDataSourceToken } from '@nestjs/typeorm';
 import type { NextFunction, Request as ExpressRequest, Response } from 'express';
 import JSZip from 'jszip';
+import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import request from 'supertest';
 import { STORAGE_PORT } from '@iwana/storage';
 import {
@@ -26,7 +27,6 @@ import { PermissionsGuard } from '../access-control/guards/permissions.guard';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { JWT_CLAIMS_BY_TOKEN_TYPE } from '../auth/auth.constants';
 import { JwtStrategy } from '../auth/strategies/jwt.strategy';
-import { RolesGuard } from '../auth/guards/roles.guard';
 import { TenantMiddleware } from '../tenant/tenant.middleware';
 import { TenantService } from '../tenant/tenant.service';
 import { MigrationBatchesController, MigrationMappingsController } from './migration.controller';
@@ -35,6 +35,7 @@ import { MigrationCrypto } from './migration-crypto';
 import { MigrationMappingsService } from './migration-mappings.service';
 import { MigrationPromotionService } from './migration-promotion.service';
 import { MigrationRevertService } from './migration-revert.service';
+import { MigrationTitularDisclosure } from './migration-titular-disclosure';
 import { buildSyntheticUispZip } from './test/uisp-zip.fixture';
 import { AudienceGuard } from '../auth/guards/audience.guard';
 
@@ -47,11 +48,13 @@ const tenantId = '68000000-0000-4000-8000-000000000001';
 const schemaName = 'tenant_migration_guard_test';
 const adminId = '68000000-0000-4000-8000-000000000010';
 const adminWithoutPermissionId = '68000000-0000-4000-8000-000000000011';
+/** NOC con la clave de importación, sin `crm.subscribers.delete` ni `lookup` (D-3, SR2-07/08). */
 const nocId = '68000000-0000-4000-8000-000000000012';
 const tenant = { id: tenantId, schemaName, slug: 'migration-guard', status: TenantStatus.ACTIVE };
 
 /**
- * Seguridad HTTP de la importación (ADR-110 D9): solo ADMIN con `migration.import.manage`;
+ * Seguridad HTTP de la importación (ADR-110 D9; ADR-120 ola 2): `migration.clients.import.manage`
+ * en cualquier rol; revertir exige además `crm.subscribers.delete` y revelar titulares, `lookup`;
  * tipo, tamaño, cantidad y ZIP malicioso se rechazan antes de tocar storage o la base.
  */
 describe('Importación UISP — seguridad HTTP', () => {
@@ -66,6 +69,12 @@ describe('Importación UISP — seguridad HTTP', () => {
     refreshAuthors: jest.fn(),
   };
   const reversion = { revert: jest.fn() };
+  const mappings = {
+    list: jest.fn().mockResolvedValue([]),
+    create: jest.fn().mockResolvedValue({}),
+    update: jest.fn().mockResolvedValue({}),
+  };
+  let batchesService: MigrationBatchesService;
   const queries: string[] = [];
   const fakeQueryRunner = {
     connect: jest.fn(),
@@ -96,9 +105,15 @@ describe('Importación UISP — seguridad HTTP', () => {
   };
   const dataSource = { createQueryRunner: () => fakeQueryRunner };
   const effectivePermissions = {
-    getEffectivePermissionsForUser: jest.fn(async (userId: string) =>
-      userId === adminWithoutPermissionId ? [] : [AccessPermissionKey.MIGRATION_IMPORT_MANAGE],
-    ),
+    getEffectivePermissionsForUser: jest.fn(async (userId: string) => {
+      if (userId === adminWithoutPermissionId) return [];
+      if (userId === nocId) return [AccessPermissionKey.MIGRATION_CLIENTS_IMPORT_MANAGE];
+      return [
+        AccessPermissionKey.MIGRATION_CLIENTS_IMPORT_MANAGE,
+        AccessPermissionKey.CRM_SUBSCRIBERS_DELETE,
+        AccessPermissionKey.CRM_SUBSCRIBERS_LOOKUP,
+      ];
+    }),
   };
   const config = new ConfigService({
     PII_ENCRYPTION_KEY: '34'.repeat(32),
@@ -122,7 +137,6 @@ describe('Importación UISP — seguridad HTTP', () => {
       providers: [
         JwtAuthGuard,
         JwtStrategy,
-        RolesGuard,
         PermissionsGuard,
         TenantMiddleware,
         MigrationBatchesService,
@@ -141,13 +155,15 @@ describe('Importación UISP — seguridad HTTP', () => {
         { provide: STORAGE_PORT, useValue: storage },
         { provide: getQueueToken(MIGRATION_IMPORT_QUEUE), useValue: queue },
         { provide: getDataSourceToken(), useValue: dataSource },
-        { provide: MigrationMappingsService, useValue: { list: jest.fn().mockResolvedValue([]) } },
+        { provide: MigrationMappingsService, useValue: mappings },
+        { provide: MigrationTitularDisclosure, useValue: {} },
         { provide: MigrationPromotionService, useValue: promotion },
         { provide: MigrationRevertService, useValue: reversion },
       ],
     }).compile();
 
     jwtService = moduleRef.get(JwtService);
+    batchesService = moduleRef.get(MigrationBatchesService);
     app = moduleRef.createNestApplication();
     const tenantMiddleware = moduleRef.get(TenantMiddleware);
     app.use((req: ExpressRequest, res: Response, next: NextFunction) => {
@@ -188,12 +204,11 @@ describe('Importación UISP — seguridad HTTP', () => {
       .set('X-Tenant-Slug', tenant.slug);
   }
 
-  it('monta JwtAuthGuard, RolesGuard y PermissionsGuard en ambos controladores', () => {
+  it('monta JwtAuthGuard y PermissionsGuard, sin RolesGuard, en ambos controladores (D-3)', () => {
     for (const controller of [MigrationBatchesController, MigrationMappingsController]) {
       expect(Reflect.getMetadata(GUARDS_METADATA, controller)).toEqual([
         JwtAuthGuard,
         AudienceGuard,
-        RolesGuard,
         PermissionsGuard,
       ]);
     }
@@ -203,14 +218,14 @@ describe('Importación UISP — seguridad HTTP', () => {
     await request(app.getHttpServer()).get('/migration/batches').expect(401);
   });
 
-  it('un rol distinto de ADMIN recibe 403 aunque tenga el permiso', async () => {
+  it('un rol distinto de ADMIN con migration.clients.import.manage importa (D-3)', async () => {
     await upload(nocId, UserRole.NOC)
       .attach('files', await buildSyntheticUispZip(), 'cliente.zip')
-      .expect(403);
-    expect(storage.putObject).not.toHaveBeenCalled();
+      .expect(202);
+    expect(storage.putObject).toHaveBeenCalledTimes(1);
   });
 
-  it('ADMIN sin migration.import.manage recibe 403', async () => {
+  it('ADMIN sin migration.clients.import.manage recibe 403', async () => {
     await upload(adminWithoutPermissionId)
       .attach('files', await buildSyntheticUispZip(), 'cliente.zip')
       .expect(403);
@@ -326,16 +341,99 @@ describe('Importación UISP — seguridad HTTP', () => {
       .set('X-Tenant-Slug', tenant.slug);
   }
 
-  it('promover, conciliar y revertir exigen ADMIN con migration.import.manage', async () => {
+  it('promover, conciliar y revertir exigen migration.clients.import.manage', async () => {
     const id = randomUUID();
     for (const action of ['promote', 'reconcile', 'revert']) {
-      await post(`/migration/batches/${id}/${action}`, nocId, UserRole.NOC).expect(403);
       await post(`/migration/batches/${id}/${action}`, adminWithoutPermissionId).expect(403);
       await request(app.getHttpServer()).post(`/migration/batches/${id}/${action}`).expect(401);
     }
     expect(promotion.requestPromotion).not.toHaveBeenCalled();
     expect(promotion.reconcile).not.toHaveBeenCalled();
     expect(reversion.revert).not.toHaveBeenCalled();
+  });
+
+  it('revertir exige además crm.subscribers.delete (SR2-08)', async () => {
+    const id = randomUUID();
+    await post(`/migration/batches/${id}/revert`, nocId, UserRole.NOC).expect(403);
+    expect(reversion.revert).not.toHaveBeenCalled();
+    await post(`/migration/batches/${id}/promote`, nocId, UserRole.NOC).expect(202);
+    expect(promotion.requestPromotion).toHaveBeenCalledWith({ tenantId, schemaName }, id, nocId);
+  });
+
+  it('pasa crm.subscribers.lookup a pendientes y equivalencias de titular (SR2-07)', async () => {
+    const id = randomUUID();
+    const pending = jest.spyOn(batchesService, 'pendingMappings').mockResolvedValue([]);
+    const get = (path: string, sub: string, role: string = UserRole.ADMIN) =>
+      request(app.getHttpServer())
+        .get(path)
+        .set('Authorization', `Bearer ${token(role, sub)}`)
+        .set('X-Tenant-Slug', tenant.slug);
+    await get(`/migration/batches/${id}/pending-mappings`, adminId).expect(200);
+    await get(`/migration/batches/${id}/pending-mappings`, nocId, UserRole.NOC).expect(200);
+    expect(pending.mock.calls).toEqual([
+      [{ tenantId, schemaName }, id, { id: adminId, role: UserRole.ADMIN }, true],
+      [{ tenantId, schemaName }, id, { id: nocId, role: UserRole.NOC }, false],
+    ]);
+
+    const body = { kind: 'TITULAR', externalValue: '9001', action: 'EQUIVALE', targetRef: id };
+    await post('/migration/mappings', nocId, UserRole.NOC).send(body).expect(201);
+    await request(app.getHttpServer())
+      .patch(`/migration/mappings/${id}`)
+      .set('Authorization', `Bearer ${token(UserRole.ADMIN, adminId)}`)
+      .set('X-Tenant-Slug', tenant.slug)
+      .send({ action: 'EQUIVALE', targetRef: id })
+      .expect(200);
+    expect(mappings.create).toHaveBeenCalledWith(
+      { tenantId, schemaName },
+      expect.objectContaining({ kind: 'TITULAR' }),
+      { id: nocId, role: UserRole.NOC },
+      false,
+    );
+    expect(mappings.update).toHaveBeenCalledWith(
+      { tenantId, schemaName },
+      id,
+      expect.objectContaining({ targetRef: id }),
+      { id: adminId, role: UserRole.ADMIN },
+      true,
+    );
+    pending.mockRestore();
+  });
+
+  it('listar equivalencias pasa crm.subscribers.lookup para ocultar el destino de TITULAR (SR2-07, C3)', async () => {
+    const list = (sub: string, role: string) =>
+      request(app.getHttpServer())
+        .get('/migration/mappings?kind=TITULAR')
+        .set('Authorization', `Bearer ${token(role, sub)}`)
+        .set('X-Tenant-Slug', tenant.slug)
+        .expect(200);
+    await list(adminId, UserRole.ADMIN);
+    await list(nocId, UserRole.NOC);
+    expect(mappings.list.mock.calls).toEqual([
+      [{ tenantId, schemaName }, true, 'TITULAR'],
+      [{ tenantId, schemaName }, false, 'TITULAR'],
+    ]);
+  });
+
+  it('OpenAPI documenta los errores de TITULAR y lo condicional de pendientes y equivalencias (SR2-07)', () => {
+    const document = SwaggerModule.createDocument(app, new DocumentBuilder().build());
+    const responses = (path: string, method: 'get' | 'post' | 'patch') =>
+      (document.paths[path]?.[method]?.responses ?? {}) as Record<string, { description: string }>;
+    for (const [path, method] of [
+      ['/migration/mappings', 'post'],
+      ['/migration/mappings/{id}', 'patch'],
+    ] as const) {
+      const byStatus = responses(path, method);
+      expect(byStatus['403']?.description).toMatch(/crm\.subscribers\.lookup/u);
+      expect(byStatus['429']?.description).toMatch(/SUBSCRIBER_LOOKUP_RATE_LIMITED/u);
+      expect(byStatus['503']?.description).toMatch(/RATE_LIMIT_STORE_UNAVAILABLE/u);
+    }
+    expect(
+      responses('/migration/batches/{id}/pending-mappings', 'get')['200']?.description,
+    ).toMatch(/candidateWithheld/u);
+    expect(responses('/migration/mappings', 'get')['200']?.description).toMatch(/targetRef/u);
+    expect(responses('/migration/batches/{id}/pending-mappings', 'get')['403']?.description).toBe(
+      'Se requiere migration.clients.import.manage.',
+    );
   });
 
   it('promover responde 202 con el tenant del JWT y el actor', async () => {
@@ -356,10 +454,9 @@ describe('Importación UISP — seguridad HTTP', () => {
     await post('/migration/batches/no-es-uuid/revert', adminId).expect(400);
   });
 
-  it('actualizar autores exige ADMIN con permiso y delega con el tenant del JWT', async () => {
+  it('actualizar autores exige el permiso y delega con el tenant del JWT', async () => {
     const id = randomUUID();
     const path = `/migration/batches/${id}/refresh-authors`;
-    await post(path, nocId, UserRole.NOC).expect(403);
     await post(path, adminWithoutPermissionId).expect(403);
     await request(app.getHttpServer()).post(path).expect(401);
     expect(promotion.refreshAuthors).not.toHaveBeenCalled();

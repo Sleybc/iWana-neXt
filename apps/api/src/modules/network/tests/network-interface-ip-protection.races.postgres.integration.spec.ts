@@ -325,7 +325,6 @@ describeWithDb('MOD13 interfaces ↔ IPAM — carreras PostgreSQL reales', () =>
       subscriberContextPort,
       installedEquipmentReadPort,
       actorReadPort,
-      effectivePermissionScope,
       authorization,
       routerProvisioningPort,
       new EventEmitter2(),

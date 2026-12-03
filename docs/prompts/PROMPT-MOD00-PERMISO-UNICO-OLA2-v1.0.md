@@ -3,7 +3,7 @@
 **Versión:** 1.0 · **Fecha:** 2026-12-02 · **Generado por:** AI-EM-ARCH
 **Launcher:** [PROMPT-MOD00-PERMISO-UNICO-OLA2-LAUNCH-v1.0](PROMPT-MOD00-PERMISO-UNICO-OLA2-LAUNCH-v1.0.md) · **Plan:** [2026-12-01-adr120-permiso-autoridad-unica](../plans/2026-12-01-adr120-permiso-autoridad-unica.md)
 
-> **Nota de plan.** La sección «Ola 2» se copia al plan al cerrar la ola 1, porque hoy esa sesión edita el archivo. Mientras tanto, este encargo lleva los bloques y la matriz de dispatch.
+> **Nota de plan.** La sección «Ola 2», con bloques y matriz, ya está en el plan; si diverge, manda este encargo. La migración tenant de la ola es la **230**: la 229 la ocupa `229_migration_uisp_users_sin_datos_name.ts`.
 
 ## Entradas
 
@@ -14,7 +14,7 @@
 
 ## Gates de entrada
 
-- **G-1, ola 1 en G6:** la ola 2 comparte la foto, el catálogo, las plantillas y el gate. Consume además el decorador «cualquiera de» de la ola 1 (SR-03).
+- **G-1, ola 1 en G6 (cerrado: `c65764c1`, en el estable):** la ola 2 comparte la foto, el catálogo, las plantillas y el gate. Consume además el decorador «cualquiera de» de la ola 1 (SR-03).
 - **G-2, revisión de seguridad:** cerrado, con GO condicionado de `sec-eng` el 2026-12-02 y las condiciones SR2-01 a SR2-08 incorporadas.
 
 ## Diferencias admitidas
@@ -33,7 +33,7 @@
   - `migration.clients.import.manage` cubre los lotes, las equivalencias y `refresh-authors`. Es `ASSIGNABLE`, con dato personal y finalidad. Solo la tiene ADMIN.
   - `migration.users.import.manage` cubre `uisp-users/*` y es `ADMIN_ONLY`.
   - `migration.uisp_connection.manage` cubre la credencial compartida y es `ADMIN_ONLY`.
-  - `migration.import.manage` se traduce en la migración 229.
+  - `migration.import.manage` se traduce en la migración 230.
   - La decisión por rol de `migration-uisp-users.service.ts:376` se excluye de forma expresa: la ruta es `ADMIN_ONLY`.
 - **D-4 · Privacidad.**
   - `GET legal-texts/current` y `GET purposes` reciben `privacy.reference.read`, sin dato personal, en todas las plantillas internas (hoy las usa cualquier usuario del tenant). Salen de pendientes.
@@ -51,7 +51,7 @@
 | --- | --- | --- | --- | --- |
 | B0 | Línea base: suites completas y todas las de integración (las de Redis, con Redis real si está disponible) | `gate-verifier` | G-1, G-2 | Conteo anotado |
 | B1 | Foto: `NetworkTenantGuard` y autorización en servicio; marcador D-1 con su regla del gate | `sr-backend` | B0 | Foto con solo la diferencia admitida 2 |
-| B2 | Claves D-3 y D-4, migración 229, plantillas y suspensiones D7.4 | `sr-backend` | B1 | Foto sin diferencias nuevas; 229 con `up`/`down` probados |
+| B2 | Claves D-3 y D-4, migración 230, plantillas y suspensiones D7.4 | `sr-backend` | B1 | Foto sin diferencias nuevas; 230 con `up`/`down` probados |
 | B3 | Retiro de `@Roles` en red, privacidad y migración (clientes), D-2, D-6 e inversión de pruebas | `sr-backend` | B2 | Foto con solo las diferencias admitidas |
 | B4 | Portal D-5 | `fe-platform` | B2 (claves) | Pruebas del portal en verde |
 | B5 a B8 | `test-change-reviewer`, `boundary-reviewer`, `contract-drift-reviewer` y `sec-eng` | revisores | B3, B4 | Sin hallazgos abiertos |
@@ -74,7 +74,7 @@
 | Gate: un handler marcado D-1 cuyo servicio no llama a la fachada → falla | B1 |
 | NOC con perfil de sede A: `GET /network/routers` sigue en 200 filtrado tras retirar `@Roles` | B3 |
 | Un rol sin clave de red → 403 en red; con un rol de empresa con la clave → entra | B3 |
-| 229: traducción de `migration.import.manage` y de `privacy.manage`, con su `down` | B2 |
+| 230: traducción de `migration.import.manage` y de `privacy.manage`, con su `down` | B2 |
 | Un no-ADMIN con `migration.clients.import.manage` importa clientes y no ve `uisp-users` | B3, B4 |
 | `privacy.reference.read`: el formulario de suscriptor sigue cargando textos y finalidades para cada categoría | B3 |
 | Suspensión D7.4: un perfil 162 asignado a otra categoría no gana efecto hasta que se confirma | B2 |
@@ -88,7 +88,7 @@ Estas condiciones mandan sobre D-1 a D-6.
   - Decide el servicio:
     - con `provisioning.read` (de empresa o de la sede de la reserva) devuelve el contexto completo;
     - con `execution_orders.read` y técnico asignado devuelve la vista reducida;
-    - sin clave, sin asignación o con una OT que no existe devuelve el mismo 404, con el mismo cuerpo (SR-03).
+    - sin clave, sin asignación o con una OT que no existe devuelve el mismo 404, con el mismo cuerpo (SR-03). Sin ninguna de las dos claves en ningún alcance, el marcador responde 403 antes del servicio (SR2-03).
 - **SR2-02 · Fachada única.** B1 lleva `listInbox`, `listSubscriberProvisionings` y `getOrderContext` a `NetworkAuthorizationFacade` sin cambiar las respuestas. Se añade a la fachada el método que pide `context`. Ningún servicio de red usa `EffectivePermissionScopePort` directamente.
 - **SR2-03 · Marcador.**
   - `@ServiceAuthorizedPermissions({ keys, mode, reason })` escribe también `PERMISSIONS_KEY`.
@@ -102,15 +102,15 @@ Estas condiciones mandan sobre D-1 a D-6.
     - no haya ningún `save`, `insert`, `update`, `delete` ni bloqueo antes de la primera consulta que decide;
     - con denegación responda 403 o 404 y no haga escrituras.
   - El gate restringe el marcador a `modules/network` y exige `AudienceGuard` y `NetworkTenantGuard`.
-  - Códigos: 403 en listados y en acciones de empresa, 404 en recursos por id.
+  - Códigos: 403 en listados, en acciones de empresa y, sin la clave en ningún alcance, también en recursos por id (lo da el marcador, sin depender del recurso). Con la clave en otra sede, el servicio responde 404 en recursos por id. Decisión de AI-EM-ARCH en la ola 2, con GO de sec-eng en B8.
 - **SR2-05 · Suspensión por usuario.**
   - Afecta a las claves de la ola (`network.*`, `privacy.*`, `privacy.requests.sensitive.read`, `migration.clients.import.manage`) que lleguen por cualquier perfil activo. Incluye plantilla, perfil de sistema o propio, y también «Acceso estándar NOC» y «Administrador general».
   - Se suspende cuando la categoría del usuario no está en el techo de hoy: ADMIN y NOC, ADMIN y AUDITOR, o ADMIN.
   - Se filtra en `EffectivePermissionsService`, en el cálculo de empresa y en el de sede.
-  - La 229 vacía la caché de permisos del tenant (ADR-120 D8).
+  - La 230 vacía la caché de permisos del tenant (ADR-120 D8).
   - La confirmación reutiliza el mecanismo de la ola 1.
   - Pruebas:
-    - un técnico con el perfil 162 recibe 403 en `GET /network/routers` y 404 en `reserve` hasta que se confirme;
+    - un técnico con el perfil 162 recibe 403 en `GET /network/routers` y 403 en `reserve`, con el mismo cuerpo que sin la clave, hasta que se confirme (rige SR2-03);
     - un usuario de otra categoría con el perfil 147 recibe 403 en `privacy/requests`.
 - **SR2-06 · Solicitante en privacidad.** La proyección del solicitante en `GET privacy/requests/:id` pasa a `privacy.requests.sensitive.read`, leída de `request.effectivePermissions`. Se actualiza la descripción de OpenAPI.
 - **SR2-07 · Candidatos de titular (alto).**
@@ -131,7 +131,7 @@ Estas condiciones mandan sobre D-1 a D-6.
 ## Restricciones
 
 - Solo pnpm.
-- Pruebas en serie con `--maxWorkers=2`.
+- Pruebas en serie con `--maxWorkers=1`.
 - Sin `any` ni PII.
 - Sin acceso a tablas de otro módulo.
 - No retirar techos fuera del alcance.
@@ -147,7 +147,7 @@ Se detiene y escala a AI-EM-ARCH en cualquiera de estos casos:
 ## Salida
 
 - Gates en verde, sin bajar de la línea base.
-- Migración 229 reversible.
+- Migración 230 reversible.
 - Revisiones sin hallazgos abiertos.
 - Sección de la ola 2 en el plan y en el INFORME.
 - H-1 cerrado en el plan.

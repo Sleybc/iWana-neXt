@@ -11,6 +11,8 @@ import { ServiceProvisioningService } from './service-provisioning.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { TenantAwareThrottlerGuard } from '../tasks/guards/tenant-aware-throttler.guard';
+import { NetworkAuthorizationFacade } from './authorization/network-authorization.facade';
+import { ServiceAuthorizedPermissionsGuard } from './authorization/service-authorized-permissions.decorator';
 import { NetworkTenantGuard } from './guards/network-tenant.guard';
 import { NetworkInterfaceCatalogService } from './network-interface-catalog.service';
 
@@ -173,6 +175,8 @@ describe('MOD13 runtime OpenAPI contract', () => {
         { provide: NetworkTenantGuard, useValue: { canActivate: () => true } },
         { provide: RolesGuard, useValue: { canActivate: () => true } },
         { provide: TenantAwareThrottlerGuard, useValue: { canActivate: () => true } },
+        { provide: ServiceAuthorizedPermissionsGuard, useValue: { canActivate: () => true } },
+        { provide: NetworkAuthorizationFacade, useValue: {} },
       ],
     }).compile();
 

@@ -42,7 +42,6 @@ import {
 } from '@iwana/db';
 import { DataSource, EntityManager, In } from 'typeorm';
 import { buildPageMeta } from '../../common/pagination';
-import { EffectivePermissionScopePort } from '../access-control/ports/effective-permission-scope.port';
 import { AuditService } from '../audit/audit.service';
 import type { JwtPayload } from '../auth/interfaces/jwt-payload.interface';
 import { InstalledEquipmentReadPort } from '../inventory/ports/installed-equipment-read.port';
@@ -94,7 +93,6 @@ export class ServiceProvisioningService {
     private readonly subscriberContextPort: SubscriberServiceContextReadPort,
     private readonly installedEquipmentReadPort: InstalledEquipmentReadPort,
     private readonly actorReadPort: NetworkActorReadPort,
-    private readonly effectivePermissionScope: EffectivePermissionScopePort,
     private readonly networkAuthorization: NetworkAuthorizationFacade,
     @Inject(ROUTER_PROVISIONING_PORT)
     private readonly routerProvisioningPort: RouterProvisioningPort,
@@ -779,33 +777,20 @@ export class ServiceProvisioningService {
     executionOrderId: string,
     actor: JwtPayload,
   ): Promise<ProvisioningOrderContextDto | TechnicianProvisioningViewDto> {
-    const reference = await this.requireExecutionReference(executionOrderId);
-    const provisioningReference =
-      await this.findLatestProvisioningAuthorizationReferenceForOrder(executionOrderId);
-    const [hasTenantProvisioningRead, hasExecutionRead] = await Promise.all([
-      this.effectivePermissionScope.authorizeTenantWide({
-        actorId: actor.sub,
-        permissionKey: AccessPermissionKey.NETWORK_PROVISIONING_READ,
-      }),
-      this.effectivePermissionScope.authorizeTenantWide({
-        actorId: actor.sub,
-        permissionKey: AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ,
-      }),
-    ]);
-    let siteReadDecision: 'OUT_OF_SCOPE' | 'IN_SCOPE_NO_ACTION' | 'ALLOWED' | null = null;
-    let hasProvisioningRead = hasTenantProvisioningRead;
-    if (provisioningReference?.organizationSiteId) {
-      siteReadDecision = await this.effectivePermissionScope.evaluateSite({
-        actorId: actor.sub,
-        siteId: provisioningReference.organizationSiteId,
-        permissionKey: AccessPermissionKey.NETWORK_PROVISIONING_READ,
-      });
-      hasProvisioningRead ||= siteReadDecision === 'ALLOWED';
-    }
+    const reference = await this.executionOrderReadPort.getExecutionReference(executionOrderId);
+    const provisioningReference = reference
+      ? await this.findLatestProvisioningAuthorizationReferenceForOrder(executionOrderId)
+      : null;
+    const access = await this.networkAuthorization.orderContextAccess(
+      actor.sub,
+      provisioningReference?.organizationSiteId ?? null,
+    );
+    // SR2-01: sin clave, sin asignación o con una OT que no existe, el mismo 404.
+    if (!reference) throw this.resourceNotFound();
 
-    if (!hasProvisioningRead) {
-      if (!hasExecutionRead || reference.assignedTechnicianId !== actor.sub) {
-        throw siteReadDecision === 'OUT_OF_SCOPE' ? this.resourceNotFound() : this.forbidden();
+    if (!access.provisioningRead) {
+      if (!access.executionRead || reference.assignedTechnicianId !== actor.sub) {
+        throw this.resourceNotFound();
       }
       const service = provisioningReference
         ? await this.findTechnicianProvisioningProjection(provisioningReference.id)
@@ -841,18 +826,11 @@ export class ServiceProvisioningService {
     const order = await this.requireExecutionSnapshot(executionOrderId);
     const assignment = service ? await this.findAssignment(service.id) : null;
 
-    let hasProvisioningCertify = await this.effectivePermissionScope.authorizeTenantWide({
-      actorId: actor.sub,
-      permissionKey: AccessPermissionKey.NETWORK_PROVISIONING_CERTIFY,
-    });
-    if (provisioningReference?.organizationSiteId && !hasProvisioningCertify) {
-      hasProvisioningCertify =
-        (await this.effectivePermissionScope.evaluateSite({
-          actorId: actor.sub,
-          siteId: provisioningReference.organizationSiteId,
-          permissionKey: AccessPermissionKey.NETWORK_PROVISIONING_CERTIFY,
-        })) === 'ALLOWED';
-    }
+    const hasProvisioningCertify = await this.networkAuthorization.hasSiteOrTenantWideAction(
+      actor.sub,
+      provisioningReference?.organizationSiteId ?? null,
+      AccessPermissionKey.NETWORK_PROVISIONING_CERTIFY,
+    );
 
     if (!order.subscriberId) throw this.orderNotEligible();
     const commercial = await this.subscriberContextPort.getForSubscriber(order.subscriberId);
@@ -945,7 +923,10 @@ export class ServiceProvisioningService {
     subscriberId: string,
     actor: JwtPayload,
   ): Promise<ServiceProvisioningDto[]> {
-    await this.requireTenantPermission(actor, AccessPermissionKey.NETWORK_PROVISIONING_READ);
+    await this.networkAuthorization.requireTenantWideAction(
+      actor.sub,
+      AccessPermissionKey.NETWORK_PROVISIONING_READ,
+    );
     const { tenantId, schemaName } = TenantContext.getOrThrow();
     const rows = await runInTenantSchema(this.dataSource, schemaName, async (qr) =>
       qr.manager.find(ServiceProvisioning, {
@@ -964,7 +945,10 @@ export class ServiceProvisioningService {
     },
     actor: JwtPayload,
   ): Promise<ListResponse<ProvisioningInboxRowDto>> {
-    await this.requireTenantPermission(actor, AccessPermissionKey.NETWORK_PROVISIONING_READ);
+    await this.networkAuthorization.requireTenantWideAction(
+      actor.sub,
+      AccessPermissionKey.NETWORK_PROVISIONING_READ,
+    );
     const { tenantId, schemaName } = TenantContext.getOrThrow();
     const page = Math.max(1, Math.trunc(input.page));
     const limit = Math.min(100, Math.max(1, Math.trunc(input.limit)));
@@ -1457,23 +1441,6 @@ export class ServiceProvisioningService {
     return new Map(actors.map((actor) => [actor.id, actor]));
   }
 
-  private async requireTenantPermission(
-    actor: JwtPayload,
-    permissionKey: AccessPermissionKey,
-  ): Promise<void> {
-    if (
-      !(await this.effectivePermissionScope.authorizeTenantWide({
-        actorId: actor.sub,
-        permissionKey,
-      }))
-    ) {
-      throw new ForbiddenException({
-        code: 'FORBIDDEN',
-        message: 'No tienes autorización para esta operación.',
-      });
-    }
-  }
-
   private async toServiceDtoWithInstruction(
     row: ServiceProvisioning,
   ): Promise<ServiceProvisioningDto> {
@@ -1519,13 +1486,6 @@ export class ServiceProvisioningService {
     return new NotFoundException({
       code: 'RESOURCE_NOT_FOUND',
       message: 'La referencia no está disponible para esta operación.',
-    });
-  }
-
-  private forbidden(): ForbiddenException {
-    return new ForbiddenException({
-      code: 'FORBIDDEN',
-      message: 'No tienes autorización para esta operación.',
     });
   }
 

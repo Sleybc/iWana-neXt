@@ -114,10 +114,12 @@ jest.mock('./PrivacyRequestDetail', () => {
     PrivacyRequestDetail: ({
       open,
       requestId,
+      canViewSensitive,
       onClose,
     }: {
       open: boolean;
       requestId: string | null;
+      canViewSensitive: boolean;
       onClose: () => void;
     }) =>
       open
@@ -125,6 +127,7 @@ jest.mock('./PrivacyRequestDetail', () => {
             'div',
             { role: 'dialog', 'aria-label': 'Detalle sintético' },
             React.createElement('p', null, requestId),
+            React.createElement('p', null, `lectura sensible: ${canViewSensitive ? 'sí' : 'no'}`),
             React.createElement('button', { type: 'button', onClick: onClose }, 'Cerrar detalle'),
           )
         : null,
@@ -571,6 +574,53 @@ describe('PrivacyWorkspace', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Cerrar detalle' }));
     expect(mockRouterReplace).toHaveBeenCalled();
   });
+
+  it.each([
+    [true, 'sí'],
+    [false, 'no'],
+  ])(
+    'entrega al detalle la lectura sensible solo con su clave propia, no con la de gestión (%s)',
+    async (granted, label) => {
+      setMockSearch('view=requests');
+      const keys = new Set([AccessPermissionKey.PRIVACY_READ, AccessPermissionKey.PRIVACY_MANAGE]);
+      if (granted) keys.add(AccessPermissionKey.PRIVACY_REQUESTS_SENSITIVE_READ);
+      mockUsePermissions.mockReturnValue({
+        status: 'ready',
+        effectivePermissions: keys,
+        hasPermission: (key) => keys.has(key),
+        hasAnyPermission: () => true,
+        retry: jest.fn(),
+      });
+      mockPrivacyApi.listRequests.mockResolvedValue({
+        data: [
+          {
+            id: '44444444-4444-4444-8444-444444444444',
+            kind: 'CONSULTA',
+            right: 'CONOCER',
+            purpose: null,
+            status: 'RADICADA',
+            receivedAt: '2026-10-01T10:00:00.000Z',
+            completeAt: null,
+            dueAt: '2026-10-20',
+            extendedUntil: null,
+            impersonationComplaintDueAt: null,
+            suspendedContractIds: [],
+            resolvedAt: null,
+            transferDueAt: null,
+            transferredLate: null,
+            erasedAt: null,
+            erasureCategories: [],
+          },
+        ],
+        meta: { total: 1, nextCursor: null, limit: 20 },
+      });
+      render(<PrivacyWorkspace />);
+      fireEvent.click(await screen.findByRole('button', { name: /Consulta · Conocer los datos/ }));
+      expect(await screen.findByRole('dialog', { name: 'Detalle sintético' })).toHaveTextContent(
+        `lectura sensible: ${label}`,
+      );
+    },
+  );
 
   it('presenta errores de solicitudes y permite reintentar', async () => {
     setMockSearch('view=requests');

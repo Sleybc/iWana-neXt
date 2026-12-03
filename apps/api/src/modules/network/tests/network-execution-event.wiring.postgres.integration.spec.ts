@@ -28,6 +28,7 @@ import {
   TenantContext,
 } from '@iwana/db';
 import {
+  bogotaCivilDate,
   AccessPermissionKey,
   CustomerSegment,
   canonicalizeNetworkExecutionEvent,
@@ -721,9 +722,18 @@ describeWithDb('MOD13 — cableado de NetworkModule en AppModule y PostgreSQL re
       profileId: technicianProfile.id,
       permissionKey: AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ,
     });
+    // La vigencia se compara con la fecha de Bogotá; el default de la columna es la de la sesión
+    // (UTC) y de 19:00 a 24:00 la dejaría en «mañana».
+    const validFrom = bogotaCivilDate();
     await manager.insert(UserAccessProfile, [
-      { tenantId, userId: actorId, profileId: nocProfile.id, isActive: true },
-      { tenantId, userId: technicianId, profileId: technicianProfile.id, isActive: true },
+      { tenantId, userId: actorId, profileId: nocProfile.id, isActive: true, validFrom },
+      {
+        tenantId,
+        userId: technicianId,
+        profileId: technicianProfile.id,
+        isActive: true,
+        validFrom,
+      },
     ]);
   }
 

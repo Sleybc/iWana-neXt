@@ -19,6 +19,10 @@ import {
 import { AuditService } from '../audit/audit.service';
 import { MIGRATION_MAPPING_AUDIT_ENTITY } from './migration.constants';
 import { MigrationCrypto } from './migration-crypto';
+import {
+  MigrationTitularDisclosure,
+  type MigrationLookupActor,
+} from './migration-titular-disclosure';
 import type { MigrationTenantScope } from './migration-batches.service';
 import { MigrationTitularLookupPort } from './ports/migration-titular-lookup.port';
 import { externalIdOf } from './uisp/uisp-simulation';
@@ -110,10 +114,17 @@ export class MigrationMappingsService {
     private readonly auditService: AuditService,
     private readonly titularLookup: MigrationTitularLookupPort,
     private readonly crypto: MigrationCrypto,
+    private readonly disclosure: MigrationTitularDisclosure,
   ) {}
 
+  /**
+   * El `targetRef` de un `TITULAR` dice qué suscriptor coincide por documento con un cliente de
+   * UISP (SR2-07): sin `crm.subscribers.lookup` sale `null`, como una equivalencia sin destino,
+   * para no cambiar la forma del contrato.
+   */
   async list(
     scope: MigrationTenantScope,
+    canLookup: boolean,
     kind?: MigrationMappingKind,
   ): Promise<MigrationMapping[]> {
     return runInTenantSchema(this.dataSource, scope.schemaName, async (qr) => {
@@ -124,22 +135,33 @@ export class MigrationMappingsService {
           ORDER BY kind, external_value`,
         [scope.tenantId, kind ?? null],
       )) as MappingRow[];
-      return rows.map(toMapping);
+      return rows
+        .map(toMapping)
+        .map((mapping) =>
+          canLookup || mapping.kind !== 'TITULAR' ? mapping : { ...mapping, targetRef: null },
+        );
     });
   }
 
   async create(
     scope: MigrationTenantScope,
     input: MigrationMappingCreate,
-    actorId: string,
+    actor: MigrationLookupActor,
+    canLookup: boolean,
   ): Promise<MigrationMapping> {
+    const actorId = actor.id;
     const targetRef = input.action === 'EQUIVALE' ? (input.targetRef ?? null) : null;
     assertTarget(input.kind, input.action, input.targetRef ?? null);
     const titular = input.kind === 'TITULAR';
+    if (titular) {
+      this.disclosure.requireLookup(canLookup);
+      await this.disclosure.consumeOrThrow(scope, actorId);
+    }
     try {
       return await runInTenantSchema(this.dataSource, scope.schemaName, async (qr) => {
         if (titular) {
           await this.assertTitularTarget(qr, scope.tenantId, input.externalValue, targetRef!);
+          await this.disclosure.audit(qr.manager, scope, actor, 'migration.mappings', [targetRef!]);
         }
         const [row] = (await qr.query(
           `INSERT INTO migration_mappings
@@ -177,8 +199,10 @@ export class MigrationMappingsService {
     scope: MigrationTenantScope,
     id: string,
     input: MigrationMappingUpdate,
-    actorId: string,
+    actor: MigrationLookupActor,
+    canLookup: boolean,
   ): Promise<MigrationMapping> {
+    const actorId = actor.id;
     return runInTenantSchema(this.dataSource, scope.schemaName, async (qr) => {
       const [current] = (await qr.query(
         `SELECT ${COLUMNS} FROM migration_mappings WHERE id = $1 AND tenant_id = $2 FOR UPDATE`,
@@ -188,12 +212,19 @@ export class MigrationMappingsService {
       assertTarget(current.kind, input.action, input.targetRef ?? null);
       const titular = current.kind === 'TITULAR';
       if (titular) {
+        // atajo: el contador se consume dentro de la transacción (FOR UPDATE de la fila); una
+        // espera de Redis la alarga hasta 200 ms, el tope del limitador.
+        this.disclosure.requireLookup(canLookup);
+        await this.disclosure.consumeOrThrow(scope, actorId);
         await this.assertTitularTarget(
           qr,
           scope.tenantId,
           current.external_value,
           input.targetRef!,
         );
+        await this.disclosure.audit(qr.manager, scope, actor, 'migration.mappings', [
+          input.targetRef!,
+        ]);
       }
       const [row] = returningRows(
         await qr.query(

@@ -1,6 +1,6 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { UserRole } from '@iwana/shared';
+import { AccessPermissionKey, UserRole } from '@iwana/shared';
 import { TooltipProvider } from '@iwana/ui';
 import {
   DashboardClient,
@@ -21,6 +21,15 @@ const useAuthMock = jest.fn();
 
 jest.mock('@/components/auth/AuthProvider', () => ({
   useAuth: () => useAuthMock(),
+}));
+
+const mockGranted = { current: new Set<AccessPermissionKey>() };
+// Referencia estable entre renders, como el hook real (guarda jest-context-mocks-stable).
+const mockPermissions = {
+  hasPermission: (key: AccessPermissionKey) => mockGranted.current.has(key),
+};
+jest.mock('@/components/access-control/permissions-context', () => ({
+  usePermissions: () => mockPermissions,
 }));
 
 jest.mock('next/link', () => {
@@ -294,6 +303,7 @@ describe('DashboardClient', () => {
     jest.clearAllMocks();
     __resetDashboardSessionCacheForTests();
     __resetAuditFeedCacheForTests();
+    mockGranted.current = new Set();
     useAuthMock.mockReturnValue({
       user: { id: 'u-1', role: UserRole.ADMIN, tenantId: 't-1', displayName: 'Admin' },
       isLoading: false,
@@ -907,6 +917,7 @@ describe('DashboardClient', () => {
   });
 
   it('B0–B3 ADMIN: identidad, pulso en una superficie, cola de atención y áreas', async () => {
+    mockGranted.current = new Set([AccessPermissionKey.NETWORK_CATALOG_READ]);
     render(<DashboardClient />);
 
     expect(await screen.findByRole('heading', { level: 1, name: 'Demo ISP' })).toBeInTheDocument();
@@ -1195,6 +1206,14 @@ describe('DashboardClient', () => {
     expect(
       screen.getByRole('status', { name: 'Atención comercial. Revisa las ofertas en riesgo.' }),
     ).toBeInTheDocument();
+  });
+
+  it('Por área: la tarjeta Red depende de network.catalog.read, no del rol ADMIN', async () => {
+    mockGranted.current = new Set();
+    render(<DashboardClient />);
+    const areas = await screen.findByRole('region', { name: 'Por área' });
+    expect(within(areas).queryByRole('heading', { name: 'Red' })).not.toBeInTheDocument();
+    expect(within(areas).queryByText('Sin medición')).not.toBeInTheDocument();
   });
 
   it('Por área: Mesa de ayuda apila por prioridad y Oportunidades lista solo etapas abiertas', async () => {

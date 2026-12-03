@@ -10,7 +10,7 @@ export function accessControlServiceMock() {
     assignStandardTemplateWithin: jest.fn().mockResolvedValue(null),
     replaceStandardTemplateWithin: jest
       .fn()
-      .mockResolvedValue({ removedProfileId: null, addedProfileId: null }),
+      .mockResolvedValue({ removedProfileId: null, addedProfileId: null, liftedSuspensions: [] }),
     deactivateUserProfilesWithin: jest.fn().mockResolvedValue([]),
     effectiveByUser: jest.fn().mockResolvedValue(new Map()),
     permissionDelta: jest.fn().mockReturnValue([]),

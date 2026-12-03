@@ -1,5 +1,6 @@
 import { UnprocessableEntityException } from '@nestjs/common';
 import { MigrationMappingsService } from './migration-mappings.service';
+import { MigrationTitularDisclosure } from './migration-titular-disclosure';
 import type {
   MigrationTitularLookupPort,
   MigrationTitularTarget,
@@ -8,6 +9,7 @@ import type {
 const TENANT = '00000000-0000-4000-8000-000000000001';
 const CANDIDATE = '11111111-2222-4333-8444-555555555555';
 const ACTOR = '00000000-0000-4000-8000-0000000000aa';
+const LOOKUP_ACTOR = { id: ACTOR, role: 'ADMIN' };
 const scope = { tenantId: TENANT, schemaName: 'tenant_test' };
 
 const qr = { query: jest.fn(), manager: {} };
@@ -42,6 +44,8 @@ describe('MigrationMappingsService — equivalencia TITULAR (spec 2026-11-15 §2
   };
   let service: MigrationMappingsService;
   const audit = { logWithin: jest.fn().mockResolvedValue(undefined) };
+  const limiter = { consume: jest.fn() };
+  const titularMonitor = { recordLookup: jest.fn().mockResolvedValue(undefined) };
 
   /** Respuestas de `qr.query` por SQL: titular en intermedias, INSERT/UPDATE y SELECT FOR UPDATE. */
   function queries(options: { staged: boolean; current?: Record<string, unknown> }) {
@@ -71,11 +75,13 @@ describe('MigrationMappingsService — equivalencia TITULAR (spec 2026-11-15 §2
     lookup = jest.fn(async () => ({
       subscriberIdByHmac: new Map(resolvesTo ? [['HMAC-22', resolvesTo]] : []),
     }));
+    limiter.consume.mockResolvedValue({ allowed: true });
     service = new MigrationMappingsService(
       {} as never,
       audit as never,
       { titularTarget, lookup } as unknown as MigrationTitularLookupPort,
       crypto as never,
+      new MigrationTitularDisclosure(limiter as never, audit as never, titularMonitor as never),
     );
   });
 
@@ -89,7 +95,8 @@ describe('MigrationMappingsService — equivalencia TITULAR (spec 2026-11-15 §2
         action: 'EQUIVALE',
         targetRef: CANDIDATE,
       },
-      ACTOR,
+      LOOKUP_ACTOR,
+      true,
     );
 
   async function expect422(promise: Promise<unknown>): Promise<void> {
@@ -117,6 +124,56 @@ describe('MigrationMappingsService — equivalencia TITULAR (spec 2026-11-15 §2
       externalIds: [],
     });
     expect(titularTarget).toHaveBeenCalledWith(qr, TENANT, CANDIDATE);
+  });
+
+  it('sin crm.subscribers.lookup responde 403 sin consultar ni consumir el contador (SR2-07)', async () => {
+    queries({ staged: true, current: mappingRow() });
+    const body = {
+      kind: 'TITULAR' as const,
+      externalValue: '22',
+      action: 'EQUIVALE' as const,
+      targetRef: CANDIDATE,
+    };
+    await expect(service.create(scope, body, LOOKUP_ACTOR, false)).rejects.toMatchObject({
+      status: 403,
+    });
+    await expect(
+      service.update(
+        scope,
+        mappingRow().id,
+        { action: 'EQUIVALE', targetRef: CANDIDATE },
+        LOOKUP_ACTOR,
+        false,
+      ),
+    ).rejects.toMatchObject({ status: 403 });
+    expect(limiter.consume).not.toHaveBeenCalled();
+    expect(lookup).not.toHaveBeenCalled();
+    expect(qr.query.mock.calls.some(([sql]) => /INSERT|UPDATE migration/u.test(sql))).toBe(false);
+  });
+
+  it('con lookup consume el contador y audita la búsqueda sin documento ni HMAC (SR2-07)', async () => {
+    queries({ staged: true });
+    await create();
+    expect(limiter.consume).toHaveBeenCalledWith(TENANT, ACTOR);
+    const lookupEntry = audit.logWithin.mock.calls
+      .map(([entry]) => entry as { entityType: string; newValue: unknown })
+      .find((entry) => entry.entityType === 'SubscriberLookup');
+    expect(lookupEntry?.newValue).toEqual({
+      role: 'ADMIN',
+      surface: 'migration.mappings',
+      identifierKinds: ['documentNumber'],
+      resultCount: 1,
+      subscriberIds: [CANDIDATE],
+    });
+    expect(JSON.stringify(audit.logWithin.mock.calls)).not.toMatch(/1000000022|HMAC-22/u);
+    expect(titularMonitor.recordLookup).toHaveBeenCalledWith(ACTOR);
+  });
+
+  it('con el contador agotado responde 429 sin consultar CRM (SR2-07)', async () => {
+    queries({ staged: true });
+    limiter.consume.mockResolvedValue({ allowed: false, retryAfterSeconds: 60 });
+    await expect(create()).rejects.toMatchObject({ status: 429 });
+    expect(lookup).not.toHaveBeenCalled();
   });
 
   it('acepta un candidato ya enlazado al mismo cliente de UISP', async () => {
@@ -180,7 +237,8 @@ describe('MigrationMappingsService — equivalencia TITULAR (spec 2026-11-15 §2
       service.create(
         scope,
         { kind: 'TITULAR', externalValue: '22', action: 'DESCARTAR', targetRef: null },
-        ACTOR,
+        LOOKUP_ACTOR,
+        true,
       ),
     ).rejects.toMatchObject({
       response: { code: 'MIGRATION_MAPPING_TARGET_INVALID' },
@@ -193,7 +251,8 @@ describe('MigrationMappingsService — equivalencia TITULAR (spec 2026-11-15 §2
       scope,
       mappingRow().id,
       { action: 'EQUIVALE', targetRef: CANDIDATE, externalLabel: 'Nombre' },
-      ACTOR,
+      LOOKUP_ACTOR,
+      true,
     );
     expect(updated.externalLabel).toBeNull();
     expect(titularTarget).toHaveBeenCalledWith(qr, TENANT, CANDIDATE);
@@ -202,7 +261,13 @@ describe('MigrationMappingsService — equivalencia TITULAR (spec 2026-11-15 §2
   it('update de TITULAR responde 422 si el destino no es válido', async () => {
     queries({ staged: false, current: mappingRow() });
     await expect422(
-      service.update(scope, mappingRow().id, { action: 'EQUIVALE', targetRef: CANDIDATE }, ACTOR),
+      service.update(
+        scope,
+        mappingRow().id,
+        { action: 'EQUIVALE', targetRef: CANDIDATE },
+        LOOKUP_ACTOR,
+        true,
+      ),
     );
   });
 
@@ -213,10 +278,59 @@ describe('MigrationMappingsService — equivalencia TITULAR (spec 2026-11-15 §2
     await service.create(
       scope,
       { kind: 'PLAN', externalValue: '501', action: 'EQUIVALE', targetRef: CANDIDATE },
-      ACTOR,
+      LOOKUP_ACTOR,
+      true,
     );
     expect(titularTarget).not.toHaveBeenCalled();
     expect(lookup).not.toHaveBeenCalled();
+  });
+
+  it('PLAN se crea y se edita sin crm.subscribers.lookup: solo TITULAR lo exige', async () => {
+    queries({
+      staged: false,
+      current: mappingRow({ kind: 'PLAN', external_value: '501', target_ref: CANDIDATE }),
+    });
+    await service.create(
+      scope,
+      { kind: 'PLAN', externalValue: '501', action: 'EQUIVALE', targetRef: CANDIDATE },
+      LOOKUP_ACTOR,
+      false,
+    );
+    await service.update(
+      scope,
+      mappingRow().id,
+      { action: 'EQUIVALE', targetRef: CANDIDATE },
+      LOOKUP_ACTOR,
+      false,
+    );
+    const statements = qr.query.mock.calls.map(([sql]) => String(sql).trimStart().split(/\s/u)[0]);
+    expect(statements).toEqual(expect.arrayContaining(['INSERT', 'UPDATE']));
+    expect(limiter.consume).not.toHaveBeenCalled();
+    expect(titularTarget).not.toHaveBeenCalled();
+  });
+
+  describe('list: destino de TITULAR (ADR-120 ola 2, SR2-07 / C3)', () => {
+    const PLAN = '00000000-0000-4000-8000-0000000000cc';
+    beforeEach(() => {
+      qr.query.mockResolvedValue([
+        mappingRow(),
+        mappingRow({ id: PLAN, kind: 'PLAN', external_value: '501', target_ref: 'plan-10' }),
+      ]);
+    });
+
+    it('sin crm.subscribers.lookup devuelve el TITULAR sin destino y no toca los demás tipos', async () => {
+      const list = await service.list(scope, false);
+      expect(list.map((mapping) => [mapping.kind, mapping.targetRef])).toEqual([
+        ['TITULAR', null],
+        ['PLAN', 'plan-10'],
+      ]);
+      expect(limiter.consume).not.toHaveBeenCalled();
+    });
+
+    it('con crm.subscribers.lookup devuelve el destino del TITULAR', async () => {
+      const list = await service.list(scope, true);
+      expect(list.map((mapping) => mapping.targetRef)).toEqual([CANDIDATE, 'plan-10']);
+    });
   });
 });
 
@@ -225,6 +339,7 @@ describe('MigrationMappingsService — equivalencia USUARIO (spec 2026-11-15 «u
   const service = new MigrationMappingsService(
     {} as never,
     audit as never,
+    {} as never,
     {} as never,
     {} as never,
   );
@@ -244,7 +359,8 @@ describe('MigrationMappingsService — equivalencia USUARIO (spec 2026-11-15 «u
       service.create(
         scope,
         { kind: 'USUARIO', externalValue: '41', action: 'EQUIVALE', targetRef: CANDIDATE },
-        ACTOR,
+        LOOKUP_ACTOR,
+        true,
       ),
     );
     expect(qr.query).not.toHaveBeenCalled();
@@ -256,7 +372,13 @@ describe('MigrationMappingsService — equivalencia USUARIO (spec 2026-11-15 «u
       mappingRow({ kind: 'USUARIO', external_value: '41', target_ref: CANDIDATE }),
     ]);
     await expect400(
-      service.update(scope, mappingRow().id, { action: 'EQUIVALE', targetRef: CANDIDATE }, ACTOR),
+      service.update(
+        scope,
+        mappingRow().id,
+        { action: 'EQUIVALE', targetRef: CANDIDATE },
+        LOOKUP_ACTOR,
+        true,
+      ),
     );
     expect(audit.logWithin).not.toHaveBeenCalled();
     expect(qr.query.mock.calls.some(([sql]) => String(sql).trimStart().startsWith('UPDATE'))).toBe(
@@ -271,6 +393,29 @@ describe('MigrationMappingsService — equivalencia USUARIO (spec 2026-11-15 «u
     expect(audit.logWithin).not.toHaveBeenCalled();
     expect(qr.query.mock.calls.some(([sql]) => String(sql).trimStart().startsWith('DELETE'))).toBe(
       false,
+    );
+  });
+
+  it('USUARIO sin crm.subscribers.lookup responde 400 de destino, no 403: el permiso solo atañe a TITULAR', async () => {
+    qr.query.mockResolvedValue([
+      mappingRow({ kind: 'USUARIO', external_value: '41', target_ref: CANDIDATE }),
+    ]);
+    await expect400(
+      service.create(
+        scope,
+        { kind: 'USUARIO', externalValue: '41', action: 'EQUIVALE', targetRef: CANDIDATE },
+        LOOKUP_ACTOR,
+        false,
+      ),
+    );
+    await expect400(
+      service.update(
+        scope,
+        mappingRow().id,
+        { action: 'EQUIVALE', targetRef: CANDIDATE },
+        LOOKUP_ACTOR,
+        false,
+      ),
     );
   });
 

@@ -68,8 +68,8 @@ describe('PrivacyRequestsController', () => {
     });
     await controller.get(requestId, request, response as never);
     expect(response.setHeader).toHaveBeenCalledWith('Cache-Control', 'no-store');
-    expect(service.get).toHaveBeenNthCalledWith(1, requestId, actorId);
-    expect(service.get).toHaveBeenNthCalledWith(2, requestId, actorId);
+    expect(service.get).toHaveBeenNthCalledWith(1, requestId, actorId, undefined);
+    expect(service.get).toHaveBeenNthCalledWith(2, requestId, actorId, undefined);
   });
 
   it.each([

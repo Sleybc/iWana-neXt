@@ -12,6 +12,12 @@ import {
 import { ApiError, billingCyclesApi, commercialApi, migrationApi } from '@/lib/api-client';
 import { MigrationBatchDetailClient } from './MigrationBatchDetailClient';
 
+const mockGranted = {
+  current: new Set<AccessPermissionKey>([
+    AccessPermissionKey.MIGRATION_CLIENTS_IMPORT_MANAGE,
+    AccessPermissionKey.CRM_SUBSCRIBERS_DELETE,
+  ]),
+};
 jest.mock('@/components/auth/AuthProvider', () => ({
   useAuth: (() => {
     const ctx = { user: { role: UserRole.ADMIN }, isLoading: false };
@@ -21,8 +27,7 @@ jest.mock('@/components/auth/AuthProvider', () => ({
 jest.mock('@/components/access-control/permissions-context', () => ({
   usePermissions: (() => {
     const ctx = {
-      hasPermission: (key: AccessPermissionKey) =>
-        key === AccessPermissionKey.MIGRATION_IMPORT_MANAGE,
+      hasPermission: (key: AccessPermissionKey) => mockGranted.current.has(key),
     };
     return () => ctx;
   })(),
@@ -71,6 +76,10 @@ beforeEach(() => {
   jest.spyOn(migrationApi, 'pendingMappings').mockResolvedValue([]);
 });
 afterEach(() => {
+  mockGranted.current = new Set([
+    AccessPermissionKey.MIGRATION_CLIENTS_IMPORT_MANAGE,
+    AccessPermissionKey.CRM_SUBSCRIBERS_DELETE,
+  ]);
   jest.restoreAllMocks();
   jest.useRealTimers();
 });
@@ -239,6 +248,51 @@ describe('MigrationBatchDetailClient', () => {
     });
     await waitFor(() => expect(screen.queryByText(/Leyendo los archivos/)).not.toBeInTheDocument());
     expect(getSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it('el sondeo solo refresca el informe: pide los pendientes al cargar y una vez al terminar', async () => {
+    jest.useFakeTimers();
+    const pendingSpy = jest.spyOn(migrationApi, 'pendingMappings').mockResolvedValue([]);
+    const processing = report({
+      processing: 'PENDIENTE',
+      counts: { ...report().counts, procesamiento: 'PENDIENTE' },
+    });
+    getSpy
+      .mockResolvedValueOnce(processing)
+      .mockResolvedValueOnce(processing)
+      .mockResolvedValueOnce(processing)
+      .mockResolvedValue(report());
+    render(<MigrationBatchDetailClient batchId={BATCH_ID} />);
+    await screen.findByText(/Leyendo los archivos/);
+    expect(pendingSpy).toHaveBeenCalledTimes(1);
+    for (let turn = 0; turn < 2; turn += 1) {
+      await act(async () => {
+        jest.advanceTimersByTime(4_000);
+      });
+    }
+    expect(getSpy).toHaveBeenCalledTimes(3);
+    expect(pendingSpy).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      jest.advanceTimersByTime(4_000);
+    });
+    await waitFor(() => expect(screen.queryByText(/Leyendo los archivos/)).not.toBeInTheDocument());
+    expect(getSpy).toHaveBeenCalledTimes(4);
+    expect(pendingSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it('sin borrar suscriptores no ofrece Revertir, aunque sí Conciliar', async () => {
+    mockGranted.current = new Set([AccessPermissionKey.MIGRATION_CLIENTS_IMPORT_MANAGE]);
+    getSpy.mockResolvedValue(report({ status: 'PROMOVIDO' }));
+    render(<MigrationBatchDetailClient batchId={BATCH_ID} />);
+    expect(await screen.findByRole('button', { name: 'Conciliar' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Revertir' })).not.toBeInTheDocument();
+  });
+
+  it('sin la clave de clientes no consulta el lote y lo explica, aunque sea ADMIN', () => {
+    mockGranted.current = new Set([AccessPermissionKey.MIGRATION_USERS_IMPORT_MANAGE]);
+    render(<MigrationBatchDetailClient batchId={BATCH_ID} />);
+    expect(screen.getByText('No tienes acceso a las importaciones')).toBeInTheDocument();
+    expect(getSpy).not.toHaveBeenCalled();
   });
 
   it('Revertir bloqueado explica qué lo impide', async () => {
@@ -422,7 +476,7 @@ describe('MigrationBatchDetailClient', () => {
   });
 
   it('avisa de equivalencias pendientes y las guarda con el catálogo real', async () => {
-    jest.spyOn(migrationApi, 'pendingMappings').mockResolvedValue(PENDING);
+    const pendingSpy = jest.spyOn(migrationApi, 'pendingMappings').mockResolvedValue(PENDING);
     jest
       .spyOn(billingCyclesApi, 'list')
       .mockResolvedValue([
@@ -449,6 +503,12 @@ describe('MigrationBatchDetailClient', () => {
     );
     // Solo se piden los catálogos de los tipos pendientes.
     expect(plansSpy).not.toHaveBeenCalled();
+    // Al guardar se quita la fila en local: no se recarga el informe ni los pendientes.
+    await waitFor(() =>
+      expect(screen.queryByLabelText('Equivale en iWana a')).not.toBeInTheDocument(),
+    );
+    expect(getSpy).toHaveBeenCalledTimes(1);
+    expect(pendingSpy).toHaveBeenCalledTimes(1);
   });
 
   it('error de carga con reintento', async () => {

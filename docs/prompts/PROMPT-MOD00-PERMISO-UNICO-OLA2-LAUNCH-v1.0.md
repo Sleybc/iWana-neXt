@@ -1,8 +1,8 @@
 # LAUNCH — MOD00 · Permiso como única autoridad · Ola 2 (red, migración y privacidad)
 
 **Plan:** `docs/plans/2026-12-01-adr120-permiso-autoridad-unica.md` v1.0 · **Encargo:** `docs/prompts/PROMPT-MOD00-PERMISO-UNICO-OLA2-v1.0.md` v1.0 (incluye bloques y matriz hasta que pasen al plan)
-**Gates:** G-1, ola 1 en G6 (abierto) · G-2, revisión de seguridad (cerrado: GO condicionado, SR2-01 a SR2-08 incorporadas)
-**Bloqueos abiertos:** [BLOQUEO] G-1: no lanzar hasta que la ola 1 cierre en G6
+**Gates:** G-1, ola 1 en G6 (cerrado: `c65764c1`, en el estable) · G-2, revisión de seguridad (cerrado: GO condicionado, SR2-01 a SR2-08 incorporadas)
+**Bloqueos abiertos:** ninguno
 
 | # | Subagente | Encargo (prompt · bloque) | Skills a leer antes de codificar | Contrato congelado |
 | --- | --- | --- | --- | --- |
@@ -15,9 +15,9 @@
 **Paralelo:**
 - 3 empieza cuando 2 cierre B2.
 - Los revisores corren en paralelo.
-- Las pruebas, en serie y con `--maxWorkers=2`.
+- Las pruebas, en serie y con `--maxWorkers=1`.
 
-**Cierre de ola:** B9 en verde y la foto solo con las diferencias admitidas → commit local. Push (lo ordena el usuario) y G6.5 antes de desplegar, porque hay migración 229.
+**Cierre de ola:** B9 en verde y la foto solo con las diferencias admitidas → commit local. Push (lo ordena el usuario) y G6.5 antes de desplegar, porque hay migración 230.
 
 ---
 

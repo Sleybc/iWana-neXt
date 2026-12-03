@@ -293,6 +293,21 @@ describe('Sidebar', () => {
     expect(activeLink.querySelector('span.absolute.left-0')).not.toBeNull();
   });
 
+  it.each([UserRole.TECHNICIAN, UserRole.SUPPORT, UserRole.ADMIN])(
+    'Red sigue al permiso y no al rol: %s con la clave de catálogo ve Routers y no Aprovisionamiento',
+    (role) => {
+      usePathnameMock.mockReturnValue('/dashboard/network/routers');
+      useAuthMock.mockReturnValue({ user: { role } });
+      mockPermissionsReady([AccessPermissionKey.NETWORK_CATALOG_READ]);
+
+      renderSidebar();
+
+      expect(screen.getByRole('link', { name: 'Routers' })).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'Redes IPv4' })).toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: 'Aprovisionamiento' })).not.toBeInTheDocument();
+    },
+  );
+
   it('en desktop el sidebar permanece disponible aunque mobileOpen sea false', () => {
     mockMatchMedia(false);
 
@@ -860,7 +875,8 @@ describe('Sidebar', () => {
       const nav = screen.getByRole('navigation', { name: 'Menú principal' });
       const skeletonRows = nav.querySelectorAll('li[aria-hidden="true"]');
       // Soporte: Usuarios (solo administrador) no deja esqueleto, el techo de rol se resuelve antes de la carga.
-      expect(skeletonRows).toHaveLength(11);
+      // Red ya no tiene techo de rol (ADR-120 ola 2): sus cuatro ítems dejan esqueleto como el resto.
+      expect(skeletonRows).toHaveLength(15);
       const focusablePlaceholders = Array.from(skeletonRows).filter(
         (element) => element.querySelector('a, button, [tabindex]:not([tabindex="-1"])') !== null,
       );

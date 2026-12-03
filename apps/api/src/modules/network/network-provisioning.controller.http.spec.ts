@@ -10,6 +10,7 @@ import { AudienceGuard } from '../auth/guards/audience.guard';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { TenantAwareThrottlerGuard } from '../tasks/guards/tenant-aware-throttler.guard';
+import { ServiceAuthorizedPermissionsGuard } from './authorization/service-authorized-permissions.decorator';
 import { NetworkTenantGuard } from './guards/network-tenant.guard';
 import { NetworkProvisioningController } from './network-provisioning.controller';
 import { ServiceProvisioningService } from './service-provisioning.service';
@@ -50,6 +51,8 @@ describe('NetworkProvisioningController — ficha reducida del técnico (HTTP)',
       .overrideGuard(RolesGuard)
       .useValue({ canActivate: (_context: ExecutionContext) => true })
       .overrideGuard(AudienceGuard)
+      .useValue({ canActivate: (_context: ExecutionContext) => true })
+      .overrideGuard(ServiceAuthorizedPermissionsGuard)
       .useValue({ canActivate: (_context: ExecutionContext) => true })
       .compile();
 

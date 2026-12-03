@@ -3,14 +3,14 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
-import { AccessPermissionKey, UserRole, type SettingsPriorityResponse } from '@iwana/shared';
+import { AccessPermissionKey, type SettingsPriorityResponse } from '@iwana/shared';
 import { Button } from '@iwana/ui';
 import type { SettingsSection } from '@/lib/api-client';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { useAuth } from '@/components/auth/AuthProvider';
 import { accessControlApi, ApiError, configurationApi } from '@/lib/api-client';
 import { SETTINGS_HUB_COPY, getAccessModuleLabel } from './mod00-settings-labels';
-import { MIGRATION_SETTINGS_HREF } from './migration/migration-labels';
+import { MIGRATION_PAGE_PERMISSIONS, MIGRATION_SETTINGS_HREF } from './migration/migration-labels';
 import { SettingsSectionGrid } from './SettingsSectionGrid';
 import { PortalAlert, PortalPanel, PortalSkeletonBlock } from '@/components/shared/portal-ui';
 import { getSettingsPriorityPresentation, isSettingsPriorityOperable } from './settings-priority';
@@ -176,8 +176,7 @@ export function SettingsClient() {
         />
       ) : null}
 
-      {user?.role === UserRole.ADMIN &&
-      effectivePermissions.includes(AccessPermissionKey.MIGRATION_IMPORT_MANAGE) ? (
+      {MIGRATION_PAGE_PERMISSIONS.some((key) => effectivePermissions.includes(key)) ? (
         <PortalPanel
           eyebrow={getAccessModuleLabel('migration')}
           title="Importaciones"

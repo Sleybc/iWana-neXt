@@ -143,13 +143,14 @@ export class NetworkInterfaceCatalogService {
     try {
       return await runInTenantSchema(this.dataSource, schemaName, async (qr) => {
         const manager = qr.manager;
-        await this.lockIpv4Catalog(manager, tenantId);
         const convertedLegacy = 'convertLegacyLan' in input;
         const routerSnapshot = await manager.findOne(NetworkRouter, {
           where: { id: routerId, tenantId },
         });
         if (!routerSnapshot) throw this.resourceNotFound();
+        // SR2-04: decide antes de tomar bloqueos.
         await this.authorize(actorId, routerSnapshot, AccessPermissionKey.NETWORK_CATALOG_MANAGE);
+        await this.lockIpv4Catalog(manager, tenantId);
         if (routerSnapshot.status !== 'ACTIVE') throw this.catalogReferenceInactive();
 
         let addressFacts: HostRow | null = null;
@@ -282,6 +283,7 @@ export class NetworkInterfaceCatalogService {
     try {
       return await runInTenantSchema(this.dataSource, schemaName, async (qr) => {
         const manager = qr.manager;
+        await this.preauthorize(manager, tenantId, routerId, actorId);
         await this.lockIpv4Catalog(manager, tenantId);
         const snapshot = await manager.findOne(NetworkRouterInterface, {
           where: { id: interfaceId, routerId, tenantId },
@@ -337,6 +339,7 @@ export class NetworkInterfaceCatalogService {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
     return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
       const manager = qr.manager;
+      await this.preauthorize(manager, tenantId, routerId, actorId);
       await this.lockIpv4Catalog(manager, tenantId);
       const snapshot = await manager.findOne(NetworkRouterInterface, {
         where: { id: interfaceId, routerId, tenantId },
@@ -405,10 +408,11 @@ export class NetworkInterfaceCatalogService {
     try {
       return await runInTenantSchema(this.dataSource, schemaName, async (qr) => {
         const manager = qr.manager;
-        await this.lockIpv4Catalog(manager, tenantId);
         const router = await manager.findOne(NetworkRouter, { where: { id: routerId, tenantId } });
         if (!router) throw this.resourceNotFound();
+        // SR2-04: decide antes de tomar bloqueos.
         await this.authorize(actorId, router, AccessPermissionKey.NETWORK_CATALOG_MANAGE);
+        await this.lockIpv4Catalog(manager, tenantId);
         const snapshot = await manager.findOne(NetworkRouterInterface, {
           where: { id: interfaceId, routerId, tenantId },
         });
@@ -464,6 +468,7 @@ export class NetworkInterfaceCatalogService {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
     return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
       const manager = qr.manager;
+      await this.preauthorize(manager, tenantId, routerId, actorId);
       await this.lockIpv4Catalog(manager, tenantId);
       const snapshot = await manager.findOne(NetworkRouterInterfaceIpv4Address, {
         where: { id: addressId, tenantId, routerId, interfaceId },
@@ -506,6 +511,7 @@ export class NetworkInterfaceCatalogService {
     try {
       return await runInTenantSchema(this.dataSource, schemaName, async (qr) => {
         const manager = qr.manager;
+        await this.preauthorize(manager, tenantId, routerId, actorId);
         await this.lockIpv4Catalog(manager, tenantId);
         const snapshot = await manager.findOne(NetworkRouterInterfaceIpv4Address, {
           where: { id: addressId, tenantId, routerId, interfaceId },
@@ -770,6 +776,21 @@ export class NetworkInterfaceCatalogService {
       },
       manager,
     );
+  }
+
+  /**
+   * SR2-04: decide con la sede del router antes de tomar bloqueos, con una lectura sin bloqueo. La
+   * comprobación bajo bloqueo se conserva por si la sede cambió entre las dos lecturas.
+   */
+  private async preauthorize(
+    manager: EntityManager,
+    tenantId: string,
+    routerId: string,
+    actorId: string,
+  ): Promise<void> {
+    const router = await manager.findOne(NetworkRouter, { where: { id: routerId, tenantId } });
+    if (!router) throw this.resourceNotFound();
+    await this.authorize(actorId, router, AccessPermissionKey.NETWORK_CATALOG_MANAGE);
   }
 
   private async authorize(

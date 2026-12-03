@@ -408,15 +408,28 @@ export function MigrationBatchDetailClient({ batchId }: { batchId: string }) {
   }, [batchId]);
 
   useEffect(() => {
-    if (access.ready && access.allowed) void load();
-  }, [access.ready, access.allowed, load]);
+    if (access.ready && access.clients) void load();
+  }, [access.ready, access.clients, load]);
 
   const inProgress = report ? isReportInProgress(report) : false;
+  // El sondeo solo refresca el informe (cuota de peticiones): los pendientes se piden al cargar y,
+  // una vez, cuando el proceso termina.
+  const refreshReport = useCallback(async () => {
+    try {
+      const next = await migrationApi.getBatch(batchId);
+      setReport(next);
+      setLoadError(null);
+      if (!isReportInProgress(next)) setPending(await migrationApi.pendingMappings(batchId));
+    } catch (error) {
+      setLoadError(migrationErrorMessage(error, 'No pudimos cargar el informe del lote.'));
+    }
+  }, [batchId]);
+
   useEffect(() => {
     if (!inProgress) return;
-    const timer = setInterval(() => void load(), MIGRATION_POLL_INTERVAL_MS);
+    const timer = setInterval(() => void refreshReport(), MIGRATION_POLL_INTERVAL_MS);
     return () => clearInterval(timer);
-  }, [inProgress, load]);
+  }, [inProgress, refreshReport]);
 
   async function runAction(kind: ConfirmKind | 'reconcile' | 'authors') {
     setConfirm(null);
@@ -463,7 +476,7 @@ export function MigrationBatchDetailClient({ batchId }: { batchId: string }) {
     }
   }
 
-  if (!access.ready || (access.allowed && !report && !loadError)) {
+  if (!access.ready || (access.clients && !report && !loadError)) {
     return (
       <div className="space-y-6" aria-busy="true">
         <PageHeader title="Informe del lote" subtitle="Cargando…" />
@@ -472,7 +485,7 @@ export function MigrationBatchDetailClient({ batchId }: { batchId: string }) {
     );
   }
 
-  if (!access.allowed) {
+  if (!access.clients) {
     return (
       <div className="space-y-6">
         <PageHeader title="Informe del lote" subtitle={MIGRATION_COPY.pageSubtitle} />
@@ -527,7 +540,7 @@ export function MigrationBatchDetailClient({ batchId }: { batchId: string }) {
     !purged;
   const canReconcile =
     (report.status === 'PROMOVIDO' || report.status === 'CONCILIADO') && !inProgress;
-  const canRevert = canReconcile;
+  const canRevert = canReconcile && access.canRevert;
   // Re-atribuir lee las intermedias: sin ellas (purgadas) el botón no aparece (spec §2.7).
   const canRefreshAuthors = canReconcile && !purged;
   const progress = progressMessage(report);
@@ -678,7 +691,13 @@ export function MigrationBatchDetailClient({ batchId }: { batchId: string }) {
           <MigrationMappingEditor
             pending={pending}
             counts={report.counts}
-            onSaved={() => void load()}
+            onSaved={(saved) =>
+              setPending((current) =>
+                current.filter(
+                  (item) => item.kind !== saved.kind || item.externalValue !== saved.externalValue,
+                ),
+              )
+            }
           />
         </PortalPanel>
       ) : null}

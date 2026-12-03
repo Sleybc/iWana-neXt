@@ -26,12 +26,17 @@ import {
   type MigrationBatchCounts,
   type MigrationBatchReport,
   type MigrationBatchSummary,
+  type MigrationCandidateWithheldReason,
   type MigrationPendingValue,
   type MigrationSimulateJob,
   BUSINESS_JOB_REMOVE_ON_FAIL,
 } from '@iwana/shared';
 import { AuditService } from '../audit/audit.service';
 import { MigrationCrypto } from './migration-crypto';
+import {
+  MigrationTitularDisclosure,
+  type MigrationLookupActor,
+} from './migration-titular-disclosure';
 import {
   MIGRATION_AUDIT_ENTITY,
   MIGRATION_SIMULATE_ATTEMPTS,
@@ -140,6 +145,7 @@ export class MigrationBatchesService {
     @InjectQueue(MIGRATION_IMPORT_QUEUE) private readonly queue: Queue,
     private readonly crypto: MigrationCrypto,
     private readonly auditService: AuditService,
+    private readonly disclosure: MigrationTitularDisclosure,
   ) {}
 
   /** Valida tamaño, tipo, firma y estructura de cada ZIP antes de tocar storage. */
@@ -302,7 +308,25 @@ export class MigrationBatchesService {
     });
   }
 
+  /**
+   * El informe no revela candidatos de titular (SR2-07): esos salen solo por `pending-mappings`,
+   * con `crm.subscribers.lookup`.
+   */
   async getReport(scope: MigrationTenantScope, batchId: string): Promise<MigrationBatchReport> {
+    const report = await this.readReport(scope, batchId);
+    return {
+      ...report,
+      counts: {
+        ...report.counts,
+        pendientesEquivalencia: report.counts.pendientesEquivalencia.map(withoutCandidate),
+      },
+    };
+  }
+
+  private async readReport(
+    scope: MigrationTenantScope,
+    batchId: string,
+  ): Promise<MigrationBatchReport> {
     const row = await runInTenantSchema(this.dataSource, scope.schemaName, async (qr) => {
       const rows = (await qr.query(
         `SELECT id, source, status, counts, rejections, created_by, created_at, purge_after,
@@ -335,23 +359,60 @@ export class MigrationBatchesService {
     };
   }
 
-  /** Valores del lote que siguen sin equivalencia con el catálogo vigente del tenant. */
+  /**
+   * Valores del lote que siguen sin equivalencia con el catálogo vigente del tenant. El
+   * `candidateRef` de un titular revela qué suscriptor coincide por documento (SR2-07): sale solo
+   * con `crm.subscribers.lookup`, cada uno consume el contador de SR-12 y se audita como
+   * `lookup`; sin la clave, con el contador agotado o sin limitador, ese y los demás salen sin
+   * candidato y con `candidateWithheld` (el motivo).
+   */
   async pendingMappings(
     scope: MigrationTenantScope,
     batchId: string,
+    actor: MigrationLookupActor,
+    canLookup: boolean,
   ): Promise<MigrationPendingValue[]> {
-    const report = await this.getReport(scope, batchId);
-    const mapped = await runInTenantSchema(this.dataSource, scope.schemaName, async (qr) => {
+    const report = await this.readReport(scope, batchId);
+    return runInTenantSchema(this.dataSource, scope.schemaName, async (qr) => {
       const rows = (await qr.query(
         `SELECT kind, external_value FROM migration_mappings
           WHERE tenant_id = $1 AND source_system = 'UISP'`,
         [scope.tenantId],
       )) as Array<{ kind: string; external_value: string }>;
-      return new Set(rows.map((row) => `${row.kind}\u0000${row.external_value}`));
+      const mapped = new Set(rows.map((row) => `${row.kind}\u0000${row.external_value}`));
+      const pending: MigrationPendingValue[] = [];
+      const revealed: string[] = [];
+      let withheld: MigrationCandidateWithheldReason | null = canLookup ? null : 'LOOKUP_REQUIRED';
+      for (const value of report.counts.pendientesEquivalencia) {
+        if (mapped.has(`${value.kind}\u0000${value.externalValue}`)) continue;
+        if (value.candidateRef === undefined) {
+          pending.push(value);
+          continue;
+        }
+        // atajo: un consumo de Redis por candidato dentro de la transacción tenant (hasta 200 ms
+        // cada uno, tope del limitador), y la cuota de 120/h de SR-12 es compartida con la
+        // búsqueda del CRM y del portal: cada lectura de esta lista gasta una por titular con
+        // candidato. Subir a un consumo por lote si un lote trae decenas de titulares pendientes
+        // o si la cuota se agota en uso real.
+        withheld ??= await this.disclosure.tryConsume(scope, actor.id);
+        if (withheld === null) {
+          revealed.push(value.candidateRef);
+          pending.push(value);
+          continue;
+        }
+        pending.push({ ...withoutCandidate(value), candidateWithheld: withheld });
+      }
+      if (revealed.length > 0) {
+        await this.disclosure.audit(
+          qr.manager,
+          scope,
+          actor,
+          'migration.pending-mappings',
+          revealed,
+        );
+      }
+      return pending;
     });
-    return report.counts.pendientesEquivalencia.filter(
-      (value) => !mapped.has(`${value.kind}\u0000${value.externalValue}`),
-    );
   }
 
   /**
@@ -413,6 +474,12 @@ export class MigrationBatchesService {
       );
     });
   }
+}
+
+/** El resumen también describe al candidato (sus cruces de facturas): sale con él. */
+function withoutCandidate(value: MigrationPendingValue): MigrationPendingValue {
+  const { candidateRef: _ref, titularSummary: _summary, ...rest } = value;
+  return rest;
 }
 
 function batchNotFound(): NotFoundException {

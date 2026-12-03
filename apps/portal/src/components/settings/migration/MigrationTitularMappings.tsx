@@ -11,7 +11,12 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@iwana/ui';
-import type { MigrationBatchCounts, MigrationPendingValue } from '@iwana/shared';
+import {
+  AccessPermissionKey,
+  type MigrationBatchCounts,
+  type MigrationPendingValue,
+} from '@iwana/shared';
+import { usePermissions } from '@/components/access-control/permissions-context';
 import { PortalAlert, portalInlineTextLinkClassName } from '@/components/shared/portal-ui';
 import { migrationApi, subscribersApi, type SubscriberRecord } from '@/lib/api-client';
 import { formatBillingDate } from '@/components/crm/subscribers/billing-cycle-ui';
@@ -20,19 +25,34 @@ import {
   SUBSCRIBER_STATUS_META,
   formatSubscriberName,
 } from '@/components/crm/subscribers/subscriber-ui';
-import { externalClientLabel, migrationErrorMessage } from './migration-labels';
+import {
+  TITULAR_LOOKUP_DENIED_MESSAGE,
+  TITULAR_WITHHELD_MESSAGES,
+  externalClientLabel,
+  titularErrorMessage,
+} from './migration-labels';
 
 type CandidateState =
   | { status: 'loading' }
   | { status: 'error' }
+  // Sin `crm.subscribers.read` no se consulta la ficha: solo queda la referencia.
+  | { status: 'restricted'; candidateRef: string }
   | { status: 'ready'; subscriber: SubscriberRecord };
 
-function useCandidate(candidateRef: string | undefined): CandidateState | null {
+function useCandidate(candidateRef: string | undefined, canRead: boolean): CandidateState | null {
   const [state, setState] = useState<CandidateState | null>(
-    candidateRef ? { status: 'loading' } : null,
+    candidateRef
+      ? canRead
+        ? { status: 'loading' }
+        : { status: 'restricted', candidateRef }
+      : null,
   );
   useEffect(() => {
     if (!candidateRef) return;
+    if (!canRead) {
+      setState({ status: 'restricted', candidateRef });
+      return;
+    }
     let active = true;
     setState({ status: 'loading' });
     subscribersApi.getById(candidateRef).then(
@@ -42,12 +62,26 @@ function useCandidate(candidateRef: string | undefined): CandidateState | null {
     return () => {
       active = false;
     };
-  }, [candidateRef]);
+  }, [candidateRef, canRead]);
   return state;
 }
 
 function plural(count: number, one: string, many: string): string {
   return `${count} ${count === 1 ? one : many}`;
+}
+
+function RestrictedCandidate({ candidateRef }: { candidateRef: string }) {
+  return (
+    <div className="space-y-1 text-sm">
+      <p className="text-gray-600 dark:text-gray-300">
+        Tu usuario no puede ver los datos de este suscriptor.
+      </p>
+      <dl className="grid gap-1 sm:grid-cols-[auto_minmax(0,1fr)] sm:gap-x-3">
+        <dt className="text-gray-500 dark:text-gray-400">Referencia del suscriptor en iWana</dt>
+        <dd className="break-all text-gray-900 dark:text-white">{candidateRef}</dd>
+      </dl>
+    </div>
+  );
 }
 
 function CandidateSummary({ subscriber }: { subscriber: SubscriberRecord }) {
@@ -91,11 +125,15 @@ function CandidateSummary({ subscriber }: { subscriber: SubscriberRecord }) {
 interface TitularCardProps {
   value: MigrationPendingValue;
   counts: MigrationBatchCounts | undefined;
-  onSaved: () => void;
+  onSaved: (saved: MigrationPendingValue) => void;
 }
 
 function TitularCard({ value, counts, onSaved }: TitularCardProps) {
-  const candidate = useCandidate(value.candidateRef);
+  const { hasPermission } = usePermissions();
+  const candidate = useCandidate(
+    value.candidateRef,
+    hasPermission(AccessPermissionKey.CRM_SUBSCRIBERS_READ),
+  );
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -104,7 +142,8 @@ function TitularCard({ value, counts, onSaved }: TitularCardProps) {
   const summary = value.titularSummary;
   const crossed = summary?.cruces ?? counts?.observaciones.CRUCE_CON_FACTURACION_IWANA ?? 0;
   const entities = counts?.entidades;
-  const ready = candidate?.status === 'ready' && value.candidateRef;
+  const ready =
+    (candidate?.status === 'ready' || candidate?.status === 'restricted') && value.candidateRef;
 
   async function confirm() {
     if (!value.candidateRef || saving) return;
@@ -119,9 +158,9 @@ function TitularCard({ value, counts, onSaved }: TitularCardProps) {
         targetRef: value.candidateRef,
       });
       setOpen(false);
-      onSaved();
+      onSaved(value);
     } catch (saveError) {
-      setError(migrationErrorMessage(saveError, 'No pudimos complementar el titular.'));
+      setError(titularErrorMessage(saveError, 'No pudimos complementar el titular.'));
     } finally {
       setSaving(false);
     }
@@ -132,12 +171,18 @@ function TitularCard({ value, counts, onSaved }: TitularCardProps) {
       <p className="text-sm font-medium text-gray-900 dark:text-white">{clientLabel}</p>
       {candidate === null ? (
         <p className="text-sm text-gray-600 dark:text-gray-300">
-          No encontramos el suscriptor de iWana que le corresponde.
+          {value.candidateWithheld
+            ? TITULAR_WITHHELD_MESSAGES[value.candidateWithheld]
+            : hasPermission(AccessPermissionKey.CRM_SUBSCRIBERS_LOOKUP)
+              ? 'No encontramos el suscriptor de iWana que le corresponde.'
+              : TITULAR_LOOKUP_DENIED_MESSAGE}
         </p>
       ) : candidate.status === 'loading' ? (
         <p role="status" className="text-sm text-gray-600 dark:text-gray-300">
           Cargando el suscriptor de iWana…
         </p>
+      ) : candidate.status === 'restricted' ? (
+        <RestrictedCandidate candidateRef={candidate.candidateRef} />
       ) : candidate.status === 'error' ? (
         <PortalAlert
           variant="error"
@@ -234,7 +279,7 @@ function TitularCard({ value, counts, onSaved }: TitularCardProps) {
 interface MigrationTitularMappingsProps {
   pending: MigrationPendingValue[];
   counts: MigrationBatchCounts | undefined;
-  onSaved: () => void;
+  onSaved: (saved: MigrationPendingValue) => void;
 }
 
 /** Grupo «Titulares existentes»: clientes de UISP que ya son suscriptores en iWana (§2.7). */

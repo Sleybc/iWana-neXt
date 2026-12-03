@@ -272,6 +272,7 @@ export class NetworkCatalogService {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
     try {
       return await runInTenantSchema(this.dataSource, schemaName, async (qr) => {
+        await this.preauthorizeRouter(qr.manager, tenantId, routerId, actorId);
         await this.lockIpv4Catalog(qr.manager, tenantId);
         const router = await qr.manager.findOne(NetworkRouter, {
           where: { id: routerId, tenantId },
@@ -447,6 +448,7 @@ export class NetworkCatalogService {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
     try {
       return await runInTenantSchema(this.dataSource, schemaName, async (qr) => {
+        await this.preauthorizeRouter(qr.manager, tenantId, id, actorId);
         await this.lockIpv4Catalog(qr.manager, tenantId);
         const poolRows = (await qr.manager.query(
           `SELECT id FROM ipv4_networks WHERE tenant_id = $1 AND router_id = $2 ORDER BY id`,
@@ -541,6 +543,7 @@ export class NetworkCatalogService {
   ): Promise<RouterDto> {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
     return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
+      await this.preauthorizeRouter(qr.manager, tenantId, id, actorId);
       await this.lockIpv4Catalog(qr.manager, tenantId);
       const poolRows = (await qr.manager.query(
         `SELECT id FROM ipv4_networks WHERE tenant_id = $1 AND router_id = $2 ORDER BY id`,
@@ -653,6 +656,7 @@ export class NetworkCatalogService {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
     try {
       return await runInTenantSchema(this.dataSource, schemaName, async (qr) => {
+        await this.preauthorizeRouter(qr.manager, tenantId, input.routerId, actorId);
         await this.lockIpv4Catalog(qr.manager, tenantId);
         const router = await qr.manager.findOne(NetworkRouter, {
           where: { id: input.routerId, tenantId },
@@ -719,9 +723,10 @@ export class NetworkCatalogService {
   ): Promise<Ipv4NetworkExtendedDto> {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
     return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
-      await this.lockIpv4Catalog(qr.manager, tenantId);
       const current = await qr.manager.findOne(Ipv4Network, { where: { id, tenantId } });
       if (!current) throw this.resourceNotFound();
+      await this.preauthorizeRouter(qr.manager, tenantId, current.routerId, actorId);
+      await this.lockIpv4Catalog(qr.manager, tenantId);
       await this.ipamService.lockIpv4Pools(qr.manager, [current.id]);
       const router = await qr.manager.findOne(NetworkRouter, {
         where: { id: current.routerId, tenantId },
@@ -842,9 +847,10 @@ export class NetworkCatalogService {
   ): Promise<Ipv4NetworkExtendedDto> {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
     return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
-      await this.lockIpv4Catalog(qr.manager, tenantId);
       const current = await qr.manager.findOne(Ipv4Network, { where: { id, tenantId } });
       if (!current) throw this.resourceNotFound();
+      await this.preauthorizeRouter(qr.manager, tenantId, current.routerId, actorId);
+      await this.lockIpv4Catalog(qr.manager, tenantId);
       await this.ipamService.lockIpv4Pools(qr.manager, [current.id]);
       const router = await qr.manager.findOne(NetworkRouter, {
         where: { id: current.routerId, tenantId },
@@ -1079,6 +1085,25 @@ export class NetworkCatalogService {
         message: 'Cada exclusión debe pertenecer al bloque IPv4 de la red.',
       });
     }
+  }
+
+  /**
+   * SR2-04: decide con la sede del router antes de tomar bloqueos, con una lectura sin bloqueo. La
+   * comprobación bajo bloqueo se conserva por si la sede cambió entre las dos lecturas.
+   */
+  private async preauthorizeRouter(
+    manager: EntityManager,
+    tenantId: string,
+    routerId: string,
+    actorId: string,
+  ): Promise<void> {
+    const router = await manager.findOne(NetworkRouter, { where: { id: routerId, tenantId } });
+    if (!router) throw this.resourceNotFound();
+    await this.authorization.requireSiteOrTenantWideAction(
+      actorId,
+      router.organizationSiteId,
+      AccessPermissionKey.NETWORK_CATALOG_MANAGE,
+    );
   }
 
   /** L0 serializa el catálogo tenant-local antes de tomar locks L2 o filas L3. */

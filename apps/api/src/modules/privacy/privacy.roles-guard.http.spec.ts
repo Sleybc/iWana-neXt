@@ -14,7 +14,6 @@ import { PermissionsGuard } from '../access-control/guards/permissions.guard';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { JWT_CLAIMS_BY_TOKEN_TYPE } from '../auth/auth.constants';
 import { JwtStrategy } from '../auth/strategies/jwt.strategy';
-import { RolesGuard } from '../auth/guards/roles.guard';
 import { TenantMiddleware } from '../tenant/tenant.middleware';
 import { TenantService } from '../tenant/tenant.service';
 import { AuthorizationsController } from './authorizations/authorizations.controller';
@@ -49,6 +48,8 @@ const platformUserId = '67000000-0000-4000-8000-000000000010';
 const auditorId = '67000000-0000-4000-8000-000000000011';
 const adminId = '67000000-0000-4000-8000-000000000012';
 const supportId = '67000000-0000-4000-8000-000000000013';
+/** SUPPORT con privacy.manage delegado: el rol ya no filtra (ADR-120 ola 2). */
+const delegatedSupportId = '67000000-0000-4000-8000-000000000014';
 const tenant = {
   id: tenantId,
   schemaName,
@@ -114,7 +115,6 @@ describe('Privacy controller role guard — HTTP', () => {
       providers: [
         JwtAuthGuard,
         JwtStrategy,
-        RolesGuard,
         PermissionsGuard,
         TenantMiddleware,
         { provide: ConfigService, useValue: { getOrThrow: () => keyPair.publicKey } },
@@ -169,7 +169,7 @@ describe('Privacy controller role guard — HTTP', () => {
     );
   }
 
-  it('monta los tres guards en el orden requerido en los nueve controladores', () => {
+  it('monta autenticación, audiencia y permisos, sin RolesGuard, en los nueve controladores', () => {
     const controllers = [
       AuthorizationsController,
       PrivacyEvidenceController,
@@ -186,7 +186,6 @@ describe('Privacy controller role guard — HTTP', () => {
       expect(Reflect.getMetadata(GUARDS_METADATA, controller)).toEqual([
         JwtAuthGuard,
         AudienceGuard,
-        RolesGuard,
         PermissionsGuard,
       ]);
     }
@@ -220,6 +219,7 @@ describe('Privacy controller role guard — HTTP', () => {
   it.each([
     [UserRole.AUDITOR, auditorId],
     [UserRole.ADMIN, adminId],
+    [UserRole.SUPPORT, delegatedSupportId],
   ])('permite al rol tenant %s con privacy.manage actualizar finalidades', async (role, sub) => {
     const token = signedToken('tenant', role, sub);
 

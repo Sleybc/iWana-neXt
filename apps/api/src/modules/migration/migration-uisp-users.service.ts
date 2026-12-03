@@ -373,6 +373,8 @@ export class MigrationUispUsersService {
         [scope.tenantId],
       )) as UispUserRow[];
       const references = await this.stagedReferences(qr.manager, scope.tenantId);
+      // Excluida expresamente de ADR-120 (ola 2, D-3): la ruta es `ADMIN_ONLY`, así que la rama
+      // enmascarada solo cubre un portador que no fuera ADMIN.
       const fullEmail = viewer.role === UserRole.ADMIN;
       let lastFetchedAt: string | null = null;
       const data = rows.map((row): MigrationUispUser => {

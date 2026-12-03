@@ -80,4 +80,76 @@ describe('NetworkAuthorizationFacade', () => {
       facade.requireTenantWideAction('actor-id', AccessPermissionKey.NETWORK_CATALOG_READ),
     ).rejects.toBeInstanceOf(ForbiddenException);
   });
+
+  it('reports an action in any scope and propagates non-authorization errors', async () => {
+    port.listAuthorizedSiteScope.mockResolvedValueOnce({ tenantWide: false, siteIds: ['s'] });
+    await expect(
+      facade.hasActionInAnyScope('actor-id', AccessPermissionKey.NETWORK_CATALOG_READ),
+    ).resolves.toBe(true);
+
+    port.listAuthorizedSiteScope.mockRejectedValueOnce(new ForbiddenException());
+    await expect(
+      facade.hasActionInAnyScope('actor-id', AccessPermissionKey.NETWORK_CATALOG_READ),
+    ).resolves.toBe(false);
+
+    port.listAuthorizedSiteScope.mockRejectedValueOnce(new Error('db down'));
+    await expect(
+      facade.hasActionInAnyScope('actor-id', AccessPermissionKey.NETWORK_CATALOG_READ),
+    ).rejects.toThrow('db down');
+  });
+
+  it('grants a site or tenant-wide action without throwing when absent', async () => {
+    port.authorizeTenantWide.mockResolvedValueOnce(true);
+    await expect(
+      facade.hasSiteOrTenantWideAction(
+        'a',
+        'site',
+        AccessPermissionKey.NETWORK_PROVISIONING_CERTIFY,
+      ),
+    ).resolves.toBe(true);
+
+    port.authorizeTenantWide.mockResolvedValueOnce(false);
+    await expect(
+      facade.hasSiteOrTenantWideAction('a', null, AccessPermissionKey.NETWORK_PROVISIONING_CERTIFY),
+    ).resolves.toBe(false);
+    expect(port.evaluateSite).not.toHaveBeenCalled();
+
+    port.authorizeTenantWide.mockResolvedValueOnce(false);
+    port.evaluateSite.mockResolvedValueOnce('ALLOWED');
+    await expect(
+      facade.hasSiteOrTenantWideAction(
+        'a',
+        'site',
+        AccessPermissionKey.NETWORK_PROVISIONING_CERTIFY,
+      ),
+    ).resolves.toBe(true);
+
+    port.authorizeTenantWide.mockResolvedValueOnce(false);
+    port.evaluateSite.mockResolvedValueOnce('IN_SCOPE_NO_ACTION');
+    await expect(
+      facade.hasSiteOrTenantWideAction(
+        'a',
+        'site',
+        AccessPermissionKey.NETWORK_PROVISIONING_CERTIFY,
+      ),
+    ).resolves.toBe(false);
+  });
+
+  it('resolves order context access from the reservation site and the company execution key', async () => {
+    port.authorizeTenantWide.mockImplementation(
+      ({ permissionKey }: { permissionKey: AccessPermissionKey }) =>
+        Promise.resolve(permissionKey === AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ),
+    );
+    port.evaluateSite.mockResolvedValue('OUT_OF_SCOPE');
+
+    await expect(facade.orderContextAccess('a', 'site')).resolves.toEqual({
+      provisioningRead: false,
+      executionRead: true,
+    });
+    expect(port.evaluateSite).toHaveBeenCalledWith({
+      actorId: 'a',
+      siteId: 'site',
+      permissionKey: AccessPermissionKey.NETWORK_PROVISIONING_READ,
+    });
+  });
 });
