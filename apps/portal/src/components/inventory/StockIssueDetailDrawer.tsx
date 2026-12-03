@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Badge,
   Button,
@@ -39,6 +39,7 @@ import {
   getStockIssueTypeLabel,
   STOCK_ISSUE_HANDOFF_METHOD_OPTIONS,
 } from './inventory-labels';
+import { usePortalConfirmation } from '@/components/shared/use-portal-confirmation';
 import { formatSerializedAssetLabel } from './stock-issue-line-utils';
 
 const CANCELLABLE_STATUSES = new Set<StockIssueStatus>([
@@ -78,6 +79,8 @@ export function StockIssueDetailDrawer({
   onCancel,
   onDispatch,
 }: StockIssueDetailDrawerProps) {
+  const { confirm, confirmation } = usePortalConfirmation();
+  const detailTitleRef = useRef<HTMLHeadingElement>(null);
   const [handoffMethod, setHandoffMethod] = useState('ACTA');
   const [handoffNotes, setHandoffNotes] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -131,7 +134,12 @@ export function StockIssueDetailDrawer({
 
   async function cancelIssue() {
     if (!issue || !onCancel) return;
-    const confirmed = window.confirm('¿Confirmas cancelar esta salida?');
+    const confirmed = await confirm({
+      title: 'Cancelar salida',
+      description: 'La salida de inventario quedará cancelada.',
+      confirmLabel: 'Cancelar salida',
+      cancelLabel: 'Volver',
+    });
     if (!confirmed) {
       return;
     }
@@ -252,10 +260,12 @@ export function StockIssueDetailDrawer({
         }
       }}
     >
-      <DialogContent className="sm:max-w-3xl">
+      <DialogContent initialFocusRef={detailTitleRef} className="sm:max-w-3xl">
         <DialogHeader>
           <p className="portal-eyebrow">Salidas</p>
-          <DialogTitle className="mt-1">Detalle de salida</DialogTitle>
+          <DialogTitle ref={detailTitleRef} tabIndex={-1} className="mt-1">
+            Detalle de salida
+          </DialogTitle>
           <DialogDescription>
             {issue
               ? 'Consulta el estado, las líneas y confirma el despacho cuando corresponda.'
@@ -475,6 +485,7 @@ export function StockIssueDetailDrawer({
           />
         )}
       </DialogContent>
+      {confirmation}
     </Dialog>
   );
 }

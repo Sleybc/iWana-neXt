@@ -419,7 +419,6 @@ describe('PrivacyWorkspace', () => {
       { purpose: 'TRATAMIENTO_CONTRACTUAL', enabled: true },
       { purpose: 'CONTACTO_COMERCIAL', enabled: false },
     ]);
-    const confirm = jest.spyOn(window, 'confirm').mockReturnValue(true);
 
     render(<PrivacyWorkspace />);
 
@@ -437,19 +436,33 @@ describe('PrivacyWorkspace', () => {
     fireEvent.change(screen.getByLabelText('Formato'), { target: { value: 'MARKDOWN' } });
     expect(screen.getByRole('heading', { name: 'Texto sintético de prueba' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Publicar versión' }));
-    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('1.0-prueba'));
-    expect(mockPrivacyApi.createLegalText).toHaveBeenCalledWith({
-      type: 'AUTORIZACION',
-      version: '1.0-prueba',
-      content: '# Texto sintético de prueba',
-      format: 'MARKDOWN',
-      url: null,
-    });
+    const dialog = await screen.findByRole('dialog', { name: 'Publicar versión' });
+    expect(dialog).toHaveAccessibleDescription(expect.stringContaining('1.0-prueba'));
+    expect(mockPrivacyApi.createLegalText).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Volver' }));
+    expect(screen.queryByRole('dialog', { name: 'Publicar versión' })).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Versión')).toHaveValue('1.0-prueba');
+    expect(mockPrivacyApi.createLegalText).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Publicar versión' }));
+    fireEvent.click(
+      within(await screen.findByRole('dialog', { name: 'Publicar versión' })).getByRole('button', {
+        name: 'Publicar versión',
+      }),
+    );
+    await waitFor(() =>
+      expect(mockPrivacyApi.createLegalText).toHaveBeenCalledWith({
+        type: 'AUTORIZACION',
+        version: '1.0-prueba',
+        content: '# Texto sintético de prueba',
+        format: 'MARKDOWN',
+        url: null,
+      }),
+    );
+    expect(mockPrivacyApi.createLegalText).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByLabelText('Ofertas y novedades'));
     expect(mockPrivacyApi.updatePurposes).toHaveBeenCalledWith({
       items: [{ purpose: 'CONTACTO_COMERCIAL', enabled: false }],
     });
-    confirm.mockRestore();
   });
 
   it('la plantilla de contrato exige HTML y la declaración de asesoría jurídica', async () => {
@@ -466,7 +479,6 @@ describe('PrivacyWorkspace', () => {
     });
     mockPrivacyApi.listPurposes.mockResolvedValue([]);
     mockPrivacyApi.createLegalText.mockResolvedValue({});
-    const confirm = jest.spyOn(window, 'confirm').mockReturnValue(true);
 
     render(<PrivacyWorkspace />);
 
@@ -495,15 +507,19 @@ describe('PrivacyWorkspace', () => {
     expect(publish).toBeEnabled();
     fireEvent.click(publish);
 
-    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('Los nuevos contratos'));
-    expect(mockPrivacyApi.createLegalText).toHaveBeenCalledWith({
-      type: 'CONTRATO_SERVICIO',
-      version: 'c-1.0',
-      content: '<h1>Contrato sintético</h1><script>alert(1)</script>',
-      format: 'HTML',
-      url: null,
-      legalApprovalDeclaration: 'APROBADO_POR_ASESORIA_JURIDICA',
-    });
+    const dialog = await screen.findByRole('dialog', { name: 'Publicar versión' });
+    expect(dialog).toHaveAccessibleDescription(expect.stringContaining('Los nuevos contratos'));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Publicar versión' }));
+    await waitFor(() =>
+      expect(mockPrivacyApi.createLegalText).toHaveBeenCalledWith({
+        type: 'CONTRATO_SERVICIO',
+        version: 'c-1.0',
+        content: '<h1>Contrato sintético</h1><script>alert(1)</script>',
+        format: 'HTML',
+        url: null,
+        legalApprovalDeclaration: 'APROBADO_POR_ASESORIA_JURIDICA',
+      }),
+    );
     await waitFor(() => expect(mockPrivacyApi.listLegalTexts).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(screen.queryByText('Publicando…')).not.toBeInTheDocument());
 
@@ -513,7 +529,6 @@ describe('PrivacyWorkspace', () => {
     expect(
       screen.queryByRole('checkbox', { name: /Aprobado por asesoría jurídica/ }),
     ).not.toBeInTheDocument();
-    confirm.mockRestore();
   });
 
   it('carga solicitudes, actualiza filtros, pagina y abre o cierra el detalle', async () => {

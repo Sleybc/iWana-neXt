@@ -13,6 +13,7 @@ import {
   type StockLocationRecord,
   type UpdateStockCountDto,
 } from '@/lib/api-client';
+import { usePortalConfirmation } from '@/components/shared/use-portal-confirmation';
 import { EMPTY_LIST_META, listPageWindow, normalizeListMeta } from '@/lib/list-meta';
 import { PORTAL_DEFAULT_PAGE_SIZE } from '@/lib/portal-page-size';
 import { useTableQueryState } from '@/lib/use-table-query-state';
@@ -112,6 +113,7 @@ function StockCountsWorkspaceInner({
   onOpenDetail,
   onRefresh,
 }: StockCountsWorkspaceProps) {
+  const { confirm, confirmation } = usePortalConfirmation();
   const outOfRangeShownRef = useRef(false);
   const hasLoadedOnceRef = useRef(false);
   const tableShellRef = useRef<HTMLDivElement | null>(null);
@@ -393,7 +395,15 @@ function StockCountsWorkspaceInner({
       return;
     }
 
-    if (!window.confirm('¿Cerrar el conteo y aplicar el ajuste de inventario?')) {
+    if (
+      !(await confirm({
+        title: 'Cerrar conteo',
+        description: 'Al cerrar el conteo se aplicará el ajuste de inventario.',
+        confirmLabel: 'Cerrar conteo',
+        cancelLabel: 'Volver',
+        confirmVariant: 'primary',
+      }))
+    ) {
       return;
     }
 
@@ -425,7 +435,14 @@ function StockCountsWorkspaceInner({
       return;
     }
 
-    if (!window.confirm('¿Cancelar este conteo sin afectar el stock?')) {
+    if (
+      !(await confirm({
+        title: 'Cancelar conteo',
+        description: 'El conteo quedará cancelado sin afectar el stock.',
+        confirmLabel: 'Cancelar conteo',
+        cancelLabel: 'Volver',
+      }))
+    ) {
       return;
     }
 
@@ -511,6 +528,7 @@ function StockCountsWorkspaceInner({
         }
       >
         <div className="space-y-4">
+          {confirmation}
           {actionError ? <StockCountErrorAlert message={actionError} /> : null}
           <div className="rounded-2xl border border-gray-200 p-4 dark:border-dark-border">
             <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_auto] md:items-end">

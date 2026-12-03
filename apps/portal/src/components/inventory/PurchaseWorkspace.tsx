@@ -31,6 +31,7 @@ import type {
   UpdateSupplierQuoteDto,
   CreateCounterPurchaseDto,
 } from '@/lib/api-client';
+import { usePortalConfirmation } from '@/components/shared/use-portal-confirmation';
 import { ApiError, purchasingApi } from '@/lib/api-client';
 import { EMPTY_LIST_META, listPageWindow, normalizeListMeta } from '@/lib/list-meta';
 import { PORTAL_DEFAULT_PAGE_SIZE } from '@/lib/portal-page-size';
@@ -241,6 +242,7 @@ function PurchaseWorkspaceInner({
   onCreateInitialValuesConsumed,
   counterPurchaseTaxPresets,
 }: PurchaseWorkspaceProps) {
+  const { confirm, confirmation } = usePortalConfirmation();
   const outOfRangeShownRef = useRef(false);
   const hasLoadedOnceRef = useRef(false);
   const tableShellRef = useRef<HTMLDivElement | null>(null);
@@ -534,11 +536,14 @@ function PurchaseWorkspaceInner({
     setWorkspaceMode('create');
   }
 
-  function closeCreateMode(force = false) {
+  async function closeCreateMode(force = false) {
     if (!force && composerDirty) {
-      const confirmed = window.confirm(
-        'Hay cambios sin guardar en la solicitud. ¿Quieres volver al listado y descartar este borrador?',
-      );
+      const confirmed = await confirm({
+        title: 'Descartar cambios',
+        description: 'Volverás al listado y se perderán los cambios sin guardar en esta solicitud.',
+        confirmLabel: 'Descartar cambios',
+        cancelLabel: 'Seguir editando',
+      });
       if (!confirmed) {
         return;
       }
@@ -590,7 +595,7 @@ function PurchaseWorkspaceInner({
   ): Promise<PurchaseCreateRequestResult> {
     const result = await onCreateRequest(payload);
     if (result.ok) {
-      closeCreateMode(true);
+      await closeCreateMode(true);
       await loadPage({ soft: true });
       if (result.requestId) {
         await openWorkbench(result.requestId);
@@ -604,7 +609,7 @@ function PurchaseWorkspaceInner({
     const requestId = editingDetail.request.id;
     try {
       await onUpdateRequest(requestId, payload);
-      closeCreateMode(true);
+      await closeCreateMode(true);
       setSelectedRequestId(requestId);
       await loadDetail(requestId);
       await onRefresh();
@@ -642,6 +647,7 @@ function PurchaseWorkspaceInner({
 
   return (
     <div className="space-y-6">
+      {confirmation}
       {listError ? (
         <PortalAlert
           variant="error"
@@ -743,7 +749,7 @@ function PurchaseWorkspaceInner({
           header={
             <PurchaseCreateModeHeader
               draftLineCount={draftLineCount}
-              onBack={() => closeCreateMode()}
+              onBack={() => void closeCreateMode()}
             />
           }
         >

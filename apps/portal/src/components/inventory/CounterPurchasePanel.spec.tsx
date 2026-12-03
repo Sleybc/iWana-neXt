@@ -138,7 +138,6 @@ describe('CounterPurchasePanel', () => {
 
   it('volver sin tocar nada no pide confirmación', async () => {
     const user = userEvent.setup();
-    jest.spyOn(window, 'confirm').mockReturnValue(true);
     const onBack = jest.fn();
 
     render(
@@ -156,7 +155,7 @@ describe('CounterPurchasePanel', () => {
 
     await user.click(screen.getByRole('button', { name: /Volver al listado/i }));
 
-    expect(window.confirm).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(onBack).toHaveBeenCalled();
   });
 

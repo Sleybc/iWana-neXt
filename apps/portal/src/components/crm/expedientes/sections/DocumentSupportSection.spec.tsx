@@ -1,6 +1,13 @@
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { renderWithTooltips as render } from '@/test-utils/render-with-tooltips';
 import { DocumentSupportSection } from './DocumentSupportSection';
+
+async function confirmDelete() {
+  const dialog = await screen.findByRole('dialog', { name: 'Eliminar versión' });
+  await act(async () => {
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Eliminar versión' }));
+  });
+}
 
 type CrmApi = typeof import('@/lib/api-client').crmApi;
 type GetDocumentSupports = CrmApi['getDocumentSupports'];
@@ -135,7 +142,6 @@ describe('DocumentSupportSection', () => {
     mockUploadDocumentSupport.mockReset();
     mockUpdateDocumentSupportStatus.mockReset();
     mockDeleteDocumentSupport.mockReset();
-    jest.spyOn(window, 'confirm').mockReturnValue(true);
     mockUploadDocumentSupport.mockResolvedValue(buildPayload());
     mockUpdateDocumentSupportStatus.mockResolvedValue(buildPayload());
     mockDeleteDocumentSupport.mockResolvedValue(buildPayload());
@@ -177,11 +183,18 @@ describe('DocumentSupportSection', () => {
       screen.getByRole('button', { name: 'Eliminar versión actual de Cédula de ciudadanía' }),
     );
 
-    await waitFor(() => {
-      expect(window.confirm).toHaveBeenCalledWith(
-        '¿Eliminar la versión "documento-vigente.pdf" de Cédula de ciudadanía? Si existe una versión previa, quedará activa de nuevo.',
-      );
-    });
+    const dialog = await screen.findByRole('dialog', { name: 'Eliminar versión' });
+    expect(dialog).toHaveAccessibleDescription(
+      'Archivo "documento-vigente.pdf" de Cédula de ciudadanía. Si existe una versión previa, quedará activa de nuevo.',
+    );
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Volver' }));
+    expect(mockDeleteDocumentSupport).not.toHaveBeenCalled();
+    expect(screen.getByText('documento-vigente.pdf')).toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Eliminar versión actual de Cédula de ciudadanía' }),
+    );
+    await confirmDelete();
+    expect(mockDeleteDocumentSupport).toHaveBeenCalledTimes(1);
 
     await waitFor(() => {
       expect(mockDeleteDocumentSupport).toHaveBeenCalledWith(
@@ -232,6 +245,7 @@ describe('DocumentSupportSection', () => {
     fireEvent.click(
       await screen.findByRole('button', { name: 'Eliminar versión 2 de Cédula de ciudadanía' }),
     );
+    await confirmDelete();
 
     await waitFor(() => {
       expect(mockDeleteDocumentSupport).toHaveBeenCalledWith(
@@ -280,6 +294,7 @@ describe('DocumentSupportSection', () => {
     fireEvent.click(
       screen.getByRole('button', { name: 'Eliminar versión actual de Cédula de ciudadanía' }),
     );
+    await confirmDelete();
 
     expect(await screen.findByText('documento-anterior.pdf')).toBeInTheDocument();
     expect(screen.queryByText('documento-vigente.pdf')).not.toBeInTheDocument();
@@ -328,6 +343,7 @@ describe('DocumentSupportSection', () => {
     fireEvent.click(
       screen.getByRole('button', { name: 'Eliminar versión actual de Cédula de ciudadanía' }),
     );
+    await confirmDelete();
 
     await waitFor(() => {
       expect(mockDeleteDocumentSupport).toHaveBeenCalledWith(

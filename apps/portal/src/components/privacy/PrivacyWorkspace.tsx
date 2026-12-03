@@ -5,6 +5,7 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { AccessPermissionKey, LEGAL_APPROVAL_DECLARATION } from '@iwana/shared';
 import { Button, SectionAccordion, interactiveFocusClassName } from '@iwana/ui';
 import { Check } from 'lucide-react';
+import { usePortalConfirmation } from '@/components/shared/use-portal-confirmation';
 import { usePermissions } from '@/components/access-control/permissions-context';
 import { PageHeader } from '@/components/layout/PageHeader';
 import {
@@ -435,6 +436,7 @@ function RequestsSurface({
 }
 
 function LegalTextsSurface({ canManage }: { canManage: boolean }) {
+  const { confirm, confirmation } = usePortalConfirmation();
   const [texts, setTexts] = useState<LegalText[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -481,13 +483,17 @@ function LegalTextsSurface({ canManage }: { canManage: boolean }) {
 
   const save = async () => {
     if (
-      !window.confirm(
-        `Vas a publicar la versión ${version.trim()} de ${LEGAL_TEXT_TYPE_LABELS[type]}. No se puede editar ni eliminar después. ${
+      !(await confirm({
+        title: 'Publicar versión',
+        description: `Vas a publicar la versión ${version.trim()} de ${LEGAL_TEXT_TYPE_LABELS[type]}. No se puede editar ni eliminar después. ${
           isContractTemplate
             ? 'Los nuevos contratos usarán esta plantilla.'
             : 'Las nuevas autorizaciones usarán este texto.'
         }`,
-      )
+        confirmLabel: 'Publicar versión',
+        cancelLabel: 'Volver',
+        confirmVariant: 'primary',
+      }))
     )
       return;
     setSaving(true);
@@ -518,6 +524,7 @@ function LegalTextsSurface({ canManage }: { canManage: boolean }) {
 
   return (
     <div className="space-y-4">
+      {confirmation}
       <PortalPanel
         title="Textos legales"
         description="Las versiones publicadas son inmutables. Para corregir una, publica otra versión."

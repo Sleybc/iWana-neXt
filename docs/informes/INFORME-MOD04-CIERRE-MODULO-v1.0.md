@@ -212,3 +212,9 @@ Los seriales de las salidas, etiquetas ocultas, datos de documentos, intervalos 
 ### Avisos de iconos en catálogos, Soporte y Configuración
 
 Planes, Productos y Servicios adicionales, los adjuntos de Tickets, Próximas visitas, las versiones de documentos y los controles de accesos y de marca muestran el aviso de iWana al recibir foco o pasar el puntero. En pantallas táctiles el texto de acción queda visible. Chromium verificó 16 controles con datos sintéticos, incluidos el menú de columnas y la apertura del detalle de una visita.
+
+### Confirmaciones de Inventario, Privacidad y Documentos
+
+Ocho confirmaciones del navegador pasaron al diálogo de iWana. En Inventario cubre el descarte del borrador de salida, de la solicitud de compra y de la compra de mostrador, además del cierre o cancelación de conteos y la cancelación de una salida. En Privacidad confirma la publicación de textos legales. En Documentos confirma la eliminación de versiones.
+
+Chromium verificó los ocho flujos con datos simulados. Tab mueve el foco entre las dos acciones, Enter o Espacio permiten activarlas y Escape cierra el diálogo y devuelve el foco al control de origen. La prueba táctil en un Pixel 7 emulado verificó ambos botones y conservó los borradores al cancelar. La verificación se hizo en local con datos de ensayo.

@@ -13,6 +13,7 @@ import type {
   StockLocationRecord,
   UpdateStockIssueDto,
 } from '@/lib/api-client';
+import { usePortalConfirmation } from '@/components/shared/use-portal-confirmation';
 import { ApiError, inventoryApi } from '@/lib/api-client';
 import { EMPTY_LIST_META, listPageWindow, normalizeListMeta } from '@/lib/list-meta';
 import { PORTAL_DEFAULT_PAGE_SIZE } from '@/lib/portal-page-size';
@@ -91,6 +92,7 @@ function StockIssuesWorkspaceInner({
   onOpenDetail,
   onRefresh,
 }: StockIssuesWorkspaceProps) {
+  const { confirm, confirmation } = usePortalConfirmation();
   const outOfRangeShownRef = useRef(false);
   const hasLoadedOnceRef = useRef(false);
   const tableShellRef = useRef<HTMLDivElement | null>(null);
@@ -459,13 +461,17 @@ function StockIssuesWorkspaceInner({
     setWorkspaceMode('edit');
   }
 
-  function closeComposerMode(force = false) {
+  async function closeComposerMode(force = false) {
     if (!force && composerDirty) {
-      const confirmed = window.confirm(
-        workspaceMode === 'edit'
-          ? 'Hay cambios sin guardar en la edición. ¿Quieres volver al listado y descartarlos?'
-          : 'Hay cambios sin guardar en la salida. ¿Quieres volver al listado y descartar este borrador?',
-      );
+      const confirmed = await confirm({
+        title: 'Descartar cambios',
+        description:
+          workspaceMode === 'edit'
+            ? 'Volverás al listado y se perderán los cambios sin guardar en esta salida.'
+            : 'Volverás al listado y se perderá el borrador de esta salida.',
+        confirmLabel: 'Descartar cambios',
+        cancelLabel: 'Seguir editando',
+      });
       if (!confirmed) {
         return;
       }
@@ -516,7 +522,7 @@ function StockIssuesWorkspaceInner({
     setActionError(null);
     try {
       await onCreate(dto);
-      closeComposerMode(true);
+      await closeComposerMode(true);
       await loadPage({ soft: true });
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'No fue posible crear la salida.');
@@ -528,7 +534,7 @@ function StockIssuesWorkspaceInner({
     setActionError(null);
     try {
       await onUpdate(issueId, dto);
-      closeComposerMode(true);
+      await closeComposerMode(true);
       await loadPage({ soft: true });
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'No fue posible guardar la salida.');
@@ -551,6 +557,7 @@ function StockIssuesWorkspaceInner({
 
   return (
     <div className="space-y-6">
+      {confirmation}
       {error || listError ? (
         <PortalAlert
           variant="error"
@@ -668,7 +675,7 @@ function StockIssuesWorkspaceInner({
           header={
             <StockIssueCreateModeHeader
               draftLineCount={draftLineCount}
-              onBack={() => closeComposerMode()}
+              onBack={() => void closeComposerMode()}
             />
           }
         >
@@ -688,7 +695,7 @@ function StockIssuesWorkspaceInner({
                     statusLabel: getStockIssueStatusLabel(editingIssue.status),
                   }
                 : {})}
-              onBack={() => closeComposerMode()}
+              onBack={() => void closeComposerMode()}
             />
           }
         >

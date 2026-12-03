@@ -1766,14 +1766,16 @@ test.describe('CRM expedientes - cierre Sprint 02', () => {
     await expect(page.getByText('Soportes requeridos para persona natural')).toBeVisible();
     await expect(page.getByText('documento-vigente.pdf')).toBeVisible();
 
-    page.once('dialog', async (dialog) => {
-      expect(dialog.message()).toContain('documento-vigente.pdf');
-      await dialog.accept();
+    const deleteCurrent = page.getByRole('button', {
+      name: 'Eliminar versión actual de Cédula de ciudadanía',
     });
-
-    await page
-      .getByRole('button', { name: 'Eliminar versión actual de Cédula de ciudadanía' })
-      .click();
+    await deleteCurrent.click();
+    const confirmation = page.getByRole('dialog', { name: 'Eliminar versión' });
+    await expect(confirmation).toHaveAccessibleDescription(/documento-vigente\.pdf/);
+    await confirmation.getByRole('button', { name: 'Volver' }).click();
+    await expect(page.getByText('documento-vigente.pdf')).toBeVisible();
+    await deleteCurrent.click();
+    await confirmation.getByRole('button', { name: 'Eliminar versión' }).click();
 
     await expect(page.getByText('documento-anterior.pdf')).toBeVisible();
     await expect(page.getByText('documento-vigente.pdf')).toHaveCount(0);

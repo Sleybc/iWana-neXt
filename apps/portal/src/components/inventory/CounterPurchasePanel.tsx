@@ -18,6 +18,7 @@ import {
   PortalSectionHeader,
   portalTextareaClassName,
 } from '@/components/shared/portal-ui';
+import { usePortalConfirmation } from '@/components/shared/use-portal-confirmation';
 import { focusElementById, focusFirstVisibleTaxRateInput } from './line-focus';
 import { formatInventoryMoney } from './inventory-labels';
 import { QuoteTaxFields } from './QuoteTaxFields';
@@ -135,6 +136,7 @@ export function CounterPurchasePanel({
   onDismissSuccess,
   taxPresets,
 }: CounterPurchasePanelProps) {
+  const { confirm, confirmation } = usePortalConfirmation();
   const notesId = useId();
   const [partyRefId, setPartyRefId] = useState<string | null>(null);
   const [supplierLabel, setSupplierLabel] = useState<string | null>(null);
@@ -268,12 +270,21 @@ export function CounterPurchasePanel({
     onDismissSuccess?.();
   }
 
-  function handleBack() {
+  async function handleBack() {
     if (!onBack) {
       return;
     }
 
-    if (isDirty && !window.confirm('Hay cambios sin registrar. ¿Volver al listado?')) {
+    if (
+      isDirty &&
+      !(await confirm({
+        title: 'Descartar cambios',
+        description:
+          'Volverás al listado y se perderán los cambios sin registrar en la compra de mostrador.',
+        confirmLabel: 'Descartar cambios',
+        cancelLabel: 'Seguir editando',
+      }))
+    ) {
       return;
     }
 
@@ -391,7 +402,7 @@ export function CounterPurchasePanel({
       header={
         <PurchaseCreateModeHeader
           draftLineCount={activeLines.length}
-          onBack={handleBack}
+          onBack={() => void handleBack()}
           eyebrow="Ingreso directo"
           title="Compra de mostrador"
           description="Registra mercancía ya adquirida con factura en mano, sin solicitud ni orden de compra."
@@ -399,6 +410,7 @@ export function CounterPurchasePanel({
       }
     >
       <div className="space-y-6">
+        {confirmation}
         {lastResult ? (
           <PortalAlert
             variant="success"

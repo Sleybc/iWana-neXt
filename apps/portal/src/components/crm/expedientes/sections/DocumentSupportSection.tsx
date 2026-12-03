@@ -9,6 +9,7 @@ import {
   type ExpedienteDocumentItem,
   type ExpedienteDocumentSupportResponse,
 } from '@/lib/api-client';
+import { usePortalConfirmation } from '@/components/shared/use-portal-confirmation';
 import { getSafeCrmErrorMessage } from '../crm-error-message';
 
 interface DocumentSupportSectionProps {
@@ -156,6 +157,7 @@ export function DocumentSupportSection({
   personType,
   onSaved,
 }: DocumentSupportSectionProps) {
+  const { confirm, confirmation } = usePortalConfirmation();
   const inputRefs = useRef<Record<string, HTMLInputElement | null>>({});
   const [expandedHistoryIds, setExpandedHistoryIds] = useState<Set<string>>(new Set());
   const [payload, setPayload] = useState<ExpedienteDocumentSupportResponse | null>(null);
@@ -266,9 +268,12 @@ export function DocumentSupportSection({
     fileName: string,
   ) => {
     if (
-      !window.confirm(
-        `¿Eliminar la versión "${fileName}" de ${documentLabel}? Si existe una versión previa, quedará activa de nuevo.`,
-      )
+      !(await confirm({
+        title: 'Eliminar versión',
+        description: `Archivo "${fileName}" de ${documentLabel}. Si existe una versión previa, quedará activa de nuevo.`,
+        confirmLabel: 'Eliminar versión',
+        cancelLabel: 'Volver',
+      }))
     ) {
       return;
     }
@@ -313,6 +318,7 @@ export function DocumentSupportSection({
 
   return (
     <div className="space-y-5">
+      {confirmation}
       <FormStatus status={error ? 'error' : 'idle'} message={error ?? undefined} />
 
       <div className="rounded-[18px] border border-gray-100 bg-iwana-surface-soft px-4 py-4 dark:border-dark-border dark:bg-dark-surface-3/60">

@@ -512,13 +512,22 @@ test.describe('Privacidad en el portal', () => {
     await page.getByLabel('Formato').selectOption('MARKDOWN');
     await expect(page.getByRole('table')).toBeVisible();
 
-    let confirmationMessage = '';
-    page.once('dialog', async (dialog) => {
-      confirmationMessage = dialog.message();
-      await dialog.accept();
-    });
-    await page.getByRole('button', { name: 'Publicar versión' }).click();
-    expect(confirmationMessage).toContain('No se puede editar ni eliminar después');
+    const publish = page.getByRole('button', { name: 'Publicar versión', exact: true });
+    await publish.click();
+    const confirmation = page.getByRole('dialog', { name: 'Publicar versión' });
+    await expect(confirmation).toHaveAccessibleDescription(
+      /No se puede editar ni eliminar después/,
+    );
+    await expect(confirmation.getByRole('button', { name: 'Volver' })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(confirmation).toHaveCount(0);
+    await expect(publish).toBeFocused();
+    await expect(page.getByLabel('Versión')).toHaveValue('1.0-prueba');
+    await page.keyboard.press('Enter');
+    await expect(confirmation.getByRole('button', { name: 'Volver' })).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(confirmation.getByRole('button', { name: 'Publicar versión' })).toBeFocused();
+    await page.keyboard.press('Enter');
     await expect.poll(mocks.getCreatedLegalText).toMatchObject({
       type: 'POLITICA_TRATAMIENTO',
       version: '1.0-prueba',

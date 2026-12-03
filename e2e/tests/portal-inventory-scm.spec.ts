@@ -5063,10 +5063,6 @@ test.describe('Portal Inventario / Conteos', () => {
     await setupInventoryMocks(page, state, { role: 'ADMIN' });
     await seedPortalSession(page, { role: 'ADMIN' });
 
-    page.on('dialog', (dialog) => {
-      void dialog.accept();
-    });
-
     await page.goto('/dashboard/inventory?tab=counts');
     const main = page.locator('main');
 
@@ -5094,6 +5090,10 @@ test.describe('Portal Inventario / Conteos', () => {
     ).toBeVisible();
 
     await main.getByRole('button', { name: 'Cerrar conteo' }).click();
+    const confirmation = page.getByRole('dialog', { name: 'Cerrar conteo' });
+    await expect(confirmation.getByRole('button', { name: 'Volver' })).toBeFocused();
+    await confirmation.getByRole('button', { name: 'Cerrar conteo' }).click();
+
     await expect(main.getByRole('heading', { name: 'Conteos físicos' })).toBeVisible();
     await expect(main.getByText('CNT-000001')).toBeVisible();
     await expect(
@@ -5110,10 +5110,6 @@ test.describe('Portal Inventario / Conteos', () => {
     const state = createInventoryMockState();
     await setupInventoryMocks(page, state, { role: 'NOC' });
     await seedPortalSession(page, { role: 'NOC' });
-
-    page.on('dialog', (dialog) => {
-      void dialog.accept();
-    });
 
     await page.goto('/dashboard/inventory?tab=counts');
     const main = page.locator('main');
@@ -5132,6 +5128,9 @@ test.describe('Portal Inventario / Conteos', () => {
 
     await expect(main.getByRole('button', { name: 'Cerrar conteo' })).toHaveCount(0);
     await main.getByRole('button', { name: 'Cancelar conteo' }).click();
+    const confirmation = page.getByRole('dialog', { name: 'Cancelar conteo' });
+    await expect(confirmation.getByRole('button', { name: 'Volver' })).toBeFocused();
+    await confirmation.getByRole('button', { name: 'Cancelar conteo' }).click();
 
     await expect(main.getByRole('heading', { name: 'Conteos físicos' })).toBeVisible();
     await expect(
@@ -5239,10 +5238,6 @@ test.describe('Portal Inventario / Reservas (Fase 03B)', () => {
     const state = (page as unknown as { inventoryMockState: InventoryMockState })
       .inventoryMockState;
 
-    page.on('dialog', (dialog) => {
-      void dialog.accept();
-    });
-
     await page.goto('/dashboard/inventory?tab=issues');
     const main = page.locator('main');
 
@@ -5256,7 +5251,21 @@ test.describe('Portal Inventario / Reservas (Fase 03B)', () => {
 
     await main.getByRole('button', { name: 'Despachar' }).first().click();
     const detail = page.getByRole('dialog', { name: 'Detalle de salida' });
-    await detail.getByRole('button', { name: 'Cancelar salida' }).click();
+    const cancelIssue = detail.getByRole('button', { name: 'Cancelar salida' });
+    await cancelIssue.click();
+    const confirmation = page.getByRole('dialog', { name: 'Cancelar salida' });
+    await expect(confirmation.getByRole('button', { name: 'Volver' })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(confirmation).toHaveCount(0);
+    await expect(detail).toBeVisible();
+    await expect(cancelIssue).toBeFocused();
+    expect(parseInventoryQty(cabBalance?.quantityReserved)).toBe(8);
+
+    await page.keyboard.press('Enter');
+    await expect(confirmation.getByRole('button', { name: 'Volver' })).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(confirmation.getByRole('button', { name: 'Cancelar salida' })).toBeFocused();
+    await page.keyboard.press('Enter');
 
     await expect(main.getByText(/Salida cancelada/i)).toBeVisible();
     expect(parseInventoryQty(cabBalance?.quantityOnHand)).toBe(20);
