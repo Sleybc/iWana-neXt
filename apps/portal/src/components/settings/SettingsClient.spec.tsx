@@ -446,4 +446,39 @@ describe('SettingsClient', () => {
     expect(await screen.findByText('Aún no hay secciones disponibles')).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /Abrir sección/i })).not.toBeInTheDocument();
   });
+
+  describe('tarjeta «Importaciones»', () => {
+    function grant(...extra: AccessPermissionKey[]) {
+      const { accessControlApi } = jest.requireMock('@/lib/api-client');
+      accessControlApi.getMyEffectivePermissions.mockResolvedValue({
+        userId: 'user-1',
+        role: UserRole.ADMIN,
+        effectivePermissions: [AccessPermissionKey.SETTINGS_READ, ...extra],
+        recoveryPermissions: [],
+        profileSources: [],
+      });
+    }
+
+    it.each([
+      AccessPermissionKey.MIGRATION_CLIENTS_IMPORT_MANAGE,
+      AccessPermissionKey.MIGRATION_USERS_IMPORT_MANAGE,
+      AccessPermissionKey.MIGRATION_UISP_CONNECTION_MANAGE,
+    ])('con %s se ofrece la tarjeta y su enlace', async (key) => {
+      grant(key);
+      render(<SettingsClient />);
+      expect(await screen.findByText('Importaciones')).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'Abrir importaciones' })).toHaveAttribute(
+        'href',
+        '/dashboard/settings/imports',
+      );
+    });
+
+    it('sin ninguna de las tres claves no se ofrece, aunque la categoría base sea ADMIN', async () => {
+      grant();
+      render(<SettingsClient />);
+      expect(await screen.findByText('Secciones de configuración')).toBeInTheDocument();
+      expect(screen.queryByText('Importaciones')).not.toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: 'Abrir importaciones' })).not.toBeInTheDocument();
+    });
+  });
 });

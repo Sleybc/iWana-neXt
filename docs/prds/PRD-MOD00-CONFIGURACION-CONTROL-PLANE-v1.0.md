@@ -280,9 +280,11 @@ Sustituye RF-ACC-04, RF-ACC-06, RF-ACC-10, las dos reglas de `baseRoleConstraint
 | `access.profiles.manage` | Crea y edita roles de empresa |
 | `access.assignments.manage` | Asigna roles de empresa. Hoy se puede meter en un rol de empresa propio (`access-control.service.ts:940` solo bloquea `access.profiles.manage`) |
 | `users.manage` | Alta, rol, estado, MFA, correo de acceso, clave, borrado y administrador principal (`users.controller.ts`, `users-bulk.controller.ts`). Hoy también se puede meter en un rol de empresa propio. Separar el alta de datos del gobierno queda para la ola 7 |
-| `migration.import.manage` | La importación UISP crea usuarios con categoría, incluida `ADMIN`, y asigna roles de empresa. También deja solo para ADMIN la importación de clientes, que es más restrictivo; separarlas queda para la ola 2 |
+| `migration.users.import.manage` | La importación de usuarios de UISP crea usuarios con categoría, incluida `ADMIN`, y asigna roles de empresa (ola 2, SR2-08). Conserva `@Roles(UserRole.ADMIN)` |
+| `migration.uisp_connection.manage` | Guarda la credencial de la API de UISP con la que se leen usuarios y clientes (ola 2, SR2-08). Conserva `@Roles(UserRole.ADMIN)` |
 | `organization.assignments.manage` | Asigna supervisores y responsables de sede, y eso da alcance: la supervisión de órdenes depende de ello (`organization-operational-access.adapter.ts:66-86`) |
 
+- **Importación de clientes (ola 2):** `migration.clients.import.manage` es `ASSIGNABLE` y sustituye, junto con las dos de arriba, a `migration.import.manage`, que queda inactiva. Escribe en CRM, facturación, soporte y órdenes de trabajo y complementa titulares existentes; revertir exige además `crm.subscribers.delete`. Riesgo aceptado por AI-EM-ARCH: el complemento añade facturas y pagos sin claves de facturación; por defecto solo ADMIN tiene la clave.
 - **Siguen asignables:** `users.read`, `access.permissions.read` y `access.profiles.read`. La matriz ya los da a SUPPORT, HR y AUDITOR. La exportación de usuarios y sus campos de seguridad se separan en la ola 7.
 - **Acceso completo de `ADMIN`:** son las claves `ASSIGNABLE` más las `ADMIN_ONLY`. Las plantillas solo llevan `ASSIGNABLE`.
 - **Migración:** quita las claves `ADMIN_ONLY` de todos los roles de empresa, incluido «Administrador general», y guarda las filas quitadas para que el `down` las restaure.
@@ -332,7 +334,7 @@ AI-SR-FULL verifica cada clave contra sus endpoints y reporta como `[BLOQUEO]` l
 **Criterios de aceptación**
 
 1. Un ADMIN crea un rol de empresa sin categoría, con «Ver Suscriptores» y una finalidad, y lo asigna a un técnico y a un contador. Ambos reciben esos permisos dentro de lo que el techo del módulo admita mientras siga vigente.
-2. Un rol de empresa con `users.manage`, `access.profiles.manage`, `access.assignments.manage`, `migration.import.manage` u `organization.assignments.manage` se rechaza al crearlo o editarlo. Un usuario que no es ADMIN no recibe esas claves aunque una migración antigua las haya dejado en un perfil.
+2. Un rol de empresa con `users.manage`, `access.profiles.manage`, `access.assignments.manage`, `migration.users.import.manage`, `migration.uisp_connection.manage` u `organization.assignments.manage` se rechaza al crearlo o editarlo. Un usuario que no es ADMIN no recibe esas claves aunque una migración antigua las haya dejado en un perfil.
 3. Un ADMIN no puede cambiar su propia categoría. Un actor que no es ADMIN no puede escribir la categoría `ADMIN` por ninguna ruta.
 4. Al pasar de SUPPORT a NOC, el usuario pierde «Acceso estándar Soporte», recibe «Acceso estándar NOC», conserva sus roles de empresa propios y la auditoría registra el delta de claves.
 5. Un usuario creado como TECHNICIAN tiene desde el alta los permisos de «Acceso estándar Técnico».

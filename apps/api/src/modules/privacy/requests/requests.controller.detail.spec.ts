@@ -1,4 +1,5 @@
 import type { Response } from 'express';
+import { AccessPermissionKey } from '@iwana/shared';
 import { PrivacyRequestsController } from './requests.controller';
 import { PrivacyRequestsService } from './requests.service';
 
@@ -26,11 +27,17 @@ describe('PrivacyRequestsController — detalle A23', () => {
 
     const result = await controller.get(
       requestId,
-      { user: { sub: actorId } } as Parameters<PrivacyRequestsController['get']>[1],
+      {
+        user: { sub: actorId },
+        effectivePermissions: [AccessPermissionKey.PRIVACY_REQUESTS_SENSITIVE_READ],
+      } as unknown as Parameters<PrivacyRequestsController['get']>[1],
       response,
     );
 
-    expect(requestsService.get).toHaveBeenCalledWith(requestId, actorId);
+    // SR2-06: reutiliza los permisos que ya resolvió el guard.
+    expect(requestsService.get).toHaveBeenCalledWith(requestId, actorId, [
+      AccessPermissionKey.PRIVACY_REQUESTS_SENSITIVE_READ,
+    ]);
     expect(response.setHeader).toHaveBeenCalledWith('Cache-Control', 'no-store');
     expect(result.data.request.requester).toEqual({ name: 'Solicitante ficticio' });
   });

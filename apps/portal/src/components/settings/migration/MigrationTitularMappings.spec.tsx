@@ -3,7 +3,11 @@
  */
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { MigrationBatchCounts, MigrationPendingValue } from '@iwana/shared';
+import {
+  AccessPermissionKey,
+  type MigrationBatchCounts,
+  type MigrationPendingValue,
+} from '@iwana/shared';
 import {
   ApiError,
   billingCyclesApi,
@@ -12,6 +16,15 @@ import {
   type SubscriberRecord,
 } from '@/lib/api-client';
 import { MigrationMappingEditor } from './MigrationMappingEditor';
+
+const mockGranted = { current: new Set<AccessPermissionKey>() };
+// Referencia estable entre renders, como el hook real (guarda jest-context-mocks-stable).
+const mockPermissions = {
+  hasPermission: (key: AccessPermissionKey) => mockGranted.current.has(key),
+};
+jest.mock('@/components/access-control/permissions-context', () => ({
+  usePermissions: () => mockPermissions,
+}));
 
 const CANDIDATE = '00000000-0000-4000-8000-0000000000c1';
 const TITULAR: MigrationPendingValue = {
@@ -62,10 +75,14 @@ const SUBSCRIBER = {
 
 let getSpy: jest.SpyInstance;
 beforeEach(() => {
+  mockGranted.current = new Set([AccessPermissionKey.CRM_SUBSCRIBERS_READ]);
   getSpy = jest.spyOn(subscribersApi, 'getById').mockResolvedValue(SUBSCRIBER);
   jest.spyOn(billingCyclesApi, 'list').mockResolvedValue([]);
 });
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => {
+  mockGranted.current = new Set();
+  jest.restoreAllMocks();
+});
 
 describe('Titulares existentes', () => {
   it('agrupa los titulares antes del resto y muestra el candidato con el documento enmascarado', async () => {
@@ -170,6 +187,86 @@ describe('Titulares existentes', () => {
     expect(
       await screen.findByText('Ese suscriptor no corresponde a este cliente de UISP.'),
     ).toBeInTheDocument();
+    expect(onSaved).not.toHaveBeenCalled();
+  });
+
+  it('sin candidato por falta de la búsqueda por documento lo explica y no deja complementar', () => {
+    const sinCandidato: MigrationPendingValue = { ...TITULAR, candidateRef: undefined };
+    render(<MigrationMappingEditor pending={[sinCandidato]} counts={COUNTS} onSaved={jest.fn()} />);
+    expect(screen.getByText(/no puede buscar suscriptores por documento/)).toBeInTheDocument();
+    expect(screen.queryByText(/No encontramos el suscriptor/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Complementar este titular/ })).toBeDisabled();
+    expect(getSpy).not.toHaveBeenCalled();
+  });
+
+  it('con la búsqueda por documento y sin candidato dice que no lo encontró', () => {
+    mockGranted.current = new Set([AccessPermissionKey.CRM_SUBSCRIBERS_LOOKUP]);
+    const sinCandidato: MigrationPendingValue = { ...TITULAR, candidateRef: undefined };
+    render(<MigrationMappingEditor pending={[sinCandidato]} counts={COUNTS} onSaved={jest.fn()} />);
+    expect(
+      screen.getByText('No encontramos el suscriptor de iWana que le corresponde.'),
+    ).toBeInTheDocument();
+  });
+
+  it.each([
+    ['LOOKUP_REQUIRED', /no puede buscar suscriptores por documento/],
+    ['RATE_LIMITED', /Hiciste muchas búsquedas por documento en la última hora/],
+    [
+      'UNAVAILABLE',
+      /La búsqueda por documento no está disponible ahora\. Intenta de nuevo más tarde\./,
+    ],
+  ] as const)(
+    'con el candidato oculto por %s explica el motivo y no dice que no lo encontró',
+    (reason, text) => {
+      mockGranted.current = new Set([AccessPermissionKey.CRM_SUBSCRIBERS_LOOKUP]);
+      const oculto: MigrationPendingValue = {
+        ...TITULAR,
+        candidateRef: undefined,
+        candidateWithheld: reason,
+      };
+      render(<MigrationMappingEditor pending={[oculto]} counts={COUNTS} onSaved={jest.fn()} />);
+      expect(screen.getByText(text)).toBeInTheDocument();
+      expect(screen.queryByText(/No encontramos el suscriptor/)).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Complementar este titular/ })).toBeDisabled();
+      expect(document.body.textContent).not.toMatch(/LOOKUP_REQUIRED|RATE_LIMITED|UNAVAILABLE/);
+    },
+  );
+
+  it('sin crm.subscribers.read no consulta la ficha: muestra solo la referencia y deja complementar', async () => {
+    mockGranted.current = new Set([AccessPermissionKey.CRM_SUBSCRIBERS_LOOKUP]);
+    const createSpy = jest.spyOn(migrationApi, 'createMapping').mockResolvedValue({} as never);
+    const onSaved = jest.fn();
+    const user = userEvent.setup();
+    render(<MigrationMappingEditor pending={[TITULAR]} counts={COUNTS} onSaved={onSaved} />);
+    expect(
+      screen.getByText('Tu usuario no puede ver los datos de este suscriptor.'),
+    ).toBeInTheDocument();
+    expect(screen.getByText(CANDIDATE)).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Ana/ })).not.toBeInTheDocument();
+    expect(getSpy).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: /Complementar este titular/ }));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Complementar' }));
+    await waitFor(() => expect(createSpy).toHaveBeenCalled());
+    expect(onSaved).toHaveBeenCalledWith(TITULAR);
+  });
+
+  it.each([
+    [503, 'RATE_LIMIT_STORE_UNAVAILABLE', /La búsqueda por documento no está disponible ahora/],
+    [403, 'FORBIDDEN', /no puede buscar suscriptores por documento/],
+    [429, 'SUBSCRIBER_LOOKUP_RATE_LIMITED', /Hiciste muchas búsquedas por documento/],
+  ])('un %s al complementar se explica en español, sin códigos', async (status, code, text) => {
+    jest.spyOn(migrationApi, 'createMapping').mockRejectedValue(new ApiError(status, code, 'x'));
+    const onSaved = jest.fn();
+    const user = userEvent.setup();
+    render(<MigrationMappingEditor pending={[TITULAR]} counts={COUNTS} onSaved={onSaved} />);
+    await screen.findByRole('link', { name: 'Ana Pérez' });
+    await user.click(screen.getByRole('button', { name: /Complementar este titular/ }));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Complementar' }));
+    const alert = await within(dialog).findByRole('alert');
+    expect(alert).toHaveTextContent(text);
+    expect(alert.textContent).not.toMatch(/FORBIDDEN|RATE_LIMITED|lookup/);
     expect(onSaved).not.toHaveBeenCalled();
   });
 });

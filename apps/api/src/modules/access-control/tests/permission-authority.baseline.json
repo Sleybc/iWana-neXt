@@ -45,12 +45,9 @@
     "GET /crm/expedientes/:id/responsibility/history",
     "GET /crm/expedientes/:id/timeline",
     "GET /media/:id/signed-url",
-    "GET /network/provisioning/orders/:executionOrderId/context",
     "GET /parties",
     "GET /parties/:id",
     "GET /parties/:id/contacts",
-    "GET /privacy/legal-texts/current",
-    "GET /privacy/purposes",
     "GET /taxation/definitions",
     "GET /taxation/definitions/:id",
     "GET /taxation/tax-rule-applications",
@@ -123,12 +120,13 @@
     "POST /wfm/visit-requests/:id/schedule",
     "POST /wfm/visit-requests/:id/schedule-recommendations"
   ],
-  "permissionsWithoutGuard": [
+  "serviceAuthorized": [
     "GET /network/catalog-meta",
     "GET /network/ipv4-networks",
     "GET /network/plan-profiles",
     "GET /network/provisioning/inbox",
     "GET /network/provisioning/meta",
+    "GET /network/provisioning/orders/:executionOrderId/context",
     "GET /network/provisioning/subscribers/:subscriberId",
     "GET /network/router-site-options",
     "GET /network/routers",

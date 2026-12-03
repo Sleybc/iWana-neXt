@@ -605,7 +605,13 @@ export const MOD00_ACCESS_V2_DEPRECATED_KEYS: AccessPermissionKey[] = [
   AccessPermissionKey.CRM_CUSTOMERS_MANAGE,
   // Dividida en las claves de escritura de CRM Suscriptores (ADR-120 ola 1, migración 228).
   AccessPermissionKey.CRM_SUBSCRIBERS_MANAGE,
+  // Dividida en clientes, usuarios y conexión (ADR-120 ola 2, D-3, migración 230).
+  AccessPermissionKey.MIGRATION_IMPORT_MANAGE,
 ];
+
+/** SR2-08: declara lo que escribe la importación de clientes; la migración 230 siembra el mismo texto. */
+export const MIGRATION_CLIENTS_IMPORT_DESCRIPTION =
+  'Importar clientes desde otro sistema por lotes: simular, promover, conciliar y revertir. Escribe en CRM, facturación, soporte y órdenes de trabajo, y complementa a los titulares que ya existen.';
 
 export const MOD00_ACCESS_V2_CATALOG: PermissionSeedDefinition[] = [
   {
@@ -908,6 +914,24 @@ export const MOD00_ACCESS_V2_CATALOG: PermissionSeedDefinition[] = [
     catalogVersion: versionV2,
     availability: AccessPermissionAvailability.ASSIGNABLE,
   },
+  // ADR-120 ola 2, D-4 (migración 230): referencia sin dato personal y lectura sensible.
+  {
+    permissionKey: AccessPermissionKey.PRIVACY_REFERENCE_READ,
+    moduleKey: 'privacy',
+    action: 'reference.read',
+    description: 'Consultar los textos legales vigentes y las finalidades de tratamiento',
+    catalogVersion: versionV2,
+    availability: AccessPermissionAvailability.ASSIGNABLE,
+  },
+  {
+    permissionKey: AccessPermissionKey.PRIVACY_REQUESTS_SENSITIVE_READ,
+    moduleKey: 'privacy',
+    action: 'requests.sensitive.read',
+    description:
+      'Ver los datos del solicitante, la vista previa de supresión y la evidencia de las solicitudes de los titulares',
+    catalogVersion: versionV2,
+    availability: AccessPermissionAvailability.ASSIGNABLE,
+  },
   {
     permissionKey: AccessPermissionKey.NETWORK_CATALOG_READ,
     moduleKey: 'network',
@@ -1006,12 +1030,28 @@ export const MOD00_ACCESS_V2_CATALOG: PermissionSeedDefinition[] = [
     catalogVersion: versionV2,
     availability: AccessPermissionAvailability.ASSIGNABLE,
   },
-  // ── Importación desde UISP (ADR-110 D9; migración 198) ──
+  // ── Importación desde UISP (ADR-110 D9; ADR-120 ola 2, D-3 y SR2-08, migración 230) ──
   {
-    permissionKey: AccessPermissionKey.MIGRATION_IMPORT_MANAGE,
+    permissionKey: AccessPermissionKey.MIGRATION_CLIENTS_IMPORT_MANAGE,
     moduleKey: 'migration',
-    action: 'import.manage',
-    description: 'Importar clientes desde otro sistema: simular, promover, conciliar y revertir',
+    action: 'clients.import.manage',
+    description: MIGRATION_CLIENTS_IMPORT_DESCRIPTION,
+    catalogVersion: versionV2,
+    availability: AccessPermissionAvailability.ASSIGNABLE,
+  },
+  {
+    permissionKey: AccessPermissionKey.MIGRATION_USERS_IMPORT_MANAGE,
+    moduleKey: 'migration',
+    action: 'users.import.manage',
+    description: 'Importar usuarios desde otro sistema e invitarlos a la empresa',
+    catalogVersion: versionV2,
+    availability: AccessPermissionAvailability.ADMIN_ONLY,
+  },
+  {
+    permissionKey: AccessPermissionKey.MIGRATION_UISP_CONNECTION_MANAGE,
+    moduleKey: 'migration',
+    action: 'uisp_connection.manage',
+    description: 'Configurar la conexión con el sistema de origen de la importación',
     catalogVersion: versionV2,
     availability: AccessPermissionAvailability.ADMIN_ONLY,
   },
@@ -1113,12 +1153,16 @@ export const PERSONAL_DATA_PERMISSION_PURPOSES: Readonly<
     'Consultar los datos de contacto del personal interno para coordinar la operación.',
   [AccessPermissionKey.USERS_MANAGE]:
     'Crear y administrar las cuentas del personal interno de la empresa.',
-  [AccessPermissionKey.MIGRATION_IMPORT_MANAGE]:
-    'Importar datos de clientes y usuarios desde otro sistema al iniciar la operación.',
+  [AccessPermissionKey.MIGRATION_CLIENTS_IMPORT_MANAGE]:
+    'Importar los datos de los clientes desde otro sistema al iniciar la operación.',
+  [AccessPermissionKey.MIGRATION_USERS_IMPORT_MANAGE]:
+    'Importar las cuentas del personal desde otro sistema al iniciar la operación.',
   [AccessPermissionKey.PRIVACY_READ]:
     'Consultar las autorizaciones y solicitudes de los titulares para responderlas.',
   [AccessPermissionKey.PRIVACY_MANAGE]:
     'Tramitar las solicitudes de los titulares sobre sus datos personales.',
+  [AccessPermissionKey.PRIVACY_REQUESTS_SENSITIVE_READ]:
+    'Verificar la identidad del solicitante y la evidencia al responder las solicitudes de los titulares.',
   [AccessPermissionKey.ASSURANCE_TICKETS_READ]:
     'Consultar los casos de soporte de los clientes para darles seguimiento.',
   [AccessPermissionKey.ASSURANCE_TICKETS_MANAGE]:
@@ -1273,6 +1317,7 @@ export const ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2: Record<UserRole, AccessPermis
   [UserRole.ADMIN]: [...ADMIN_FULL_ACCESS_PERMISSIONS],
   [UserRole.NOC]: [
     AccessPermissionKey.SETTINGS_READ,
+    AccessPermissionKey.PRIVACY_REFERENCE_READ,
     AccessPermissionKey.ORGANIZATION_SITES_READ,
     AccessPermissionKey.WFM_SCHEDULE_READ,
     AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ,
@@ -1298,6 +1343,7 @@ export const ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2: Record<UserRole, AccessPermis
   ],
   [UserRole.SUPPORT]: [
     AccessPermissionKey.SETTINGS_READ,
+    AccessPermissionKey.PRIVACY_REFERENCE_READ,
     AccessPermissionKey.ORGANIZATION_SITES_READ,
     AccessPermissionKey.USERS_READ,
     AccessPermissionKey.BILLING_INVOICES_READ,
@@ -1320,6 +1366,7 @@ export const ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2: Record<UserRole, AccessPermis
   ],
   [UserRole.SALES]: [
     AccessPermissionKey.SETTINGS_READ,
+    AccessPermissionKey.PRIVACY_REFERENCE_READ,
     AccessPermissionKey.ORGANIZATION_SITES_READ,
     AccessPermissionKey.BILLING_INVOICES_READ,
     AccessPermissionKey.BILLING_PAYMENTS_READ,
@@ -1333,6 +1380,7 @@ export const ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2: Record<UserRole, AccessPermis
   ],
   [UserRole.TECHNICIAN]: [
     AccessPermissionKey.SETTINGS_READ,
+    AccessPermissionKey.PRIVACY_REFERENCE_READ,
     AccessPermissionKey.ORGANIZATION_SITES_READ,
     AccessPermissionKey.WFM_SCHEDULE_READ,
     AccessPermissionKey.WFM_WORK_ORDERS_EXECUTE,
@@ -1347,6 +1395,7 @@ export const ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2: Record<UserRole, AccessPermis
   ],
   [UserRole.ACCOUNTANT]: [
     AccessPermissionKey.SETTINGS_READ,
+    AccessPermissionKey.PRIVACY_REFERENCE_READ,
     AccessPermissionKey.ORGANIZATION_SITES_READ,
     AccessPermissionKey.BILLING_INVOICES_READ,
     AccessPermissionKey.BILLING_INVOICES_MANAGE,
@@ -1361,12 +1410,14 @@ export const ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2: Record<UserRole, AccessPermis
   ],
   [UserRole.HR]: [
     AccessPermissionKey.SETTINGS_READ,
+    AccessPermissionKey.PRIVACY_REFERENCE_READ,
     AccessPermissionKey.ORGANIZATION_SITES_READ,
     AccessPermissionKey.USERS_READ,
   ],
   [UserRole.SUBSCRIBER]: [],
   [UserRole.CONTRACTOR]: [
     AccessPermissionKey.SETTINGS_READ,
+    AccessPermissionKey.PRIVACY_REFERENCE_READ,
     AccessPermissionKey.ORGANIZATION_SITES_READ,
     AccessPermissionKey.WFM_SCHEDULE_READ,
     AccessPermissionKey.WFM_WORK_ORDERS_EXECUTE,
@@ -1378,6 +1429,7 @@ export const ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2: Record<UserRole, AccessPermis
   [UserRole.PARTNER]: [],
   [UserRole.AUDITOR]: [
     AccessPermissionKey.SETTINGS_READ,
+    AccessPermissionKey.PRIVACY_REFERENCE_READ,
     AccessPermissionKey.ORGANIZATION_SITES_READ,
     AccessPermissionKey.USERS_READ,
     AccessPermissionKey.ACCESS_PERMISSIONS_READ,
@@ -1391,6 +1443,7 @@ export const ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2: Record<UserRole, AccessPermis
     AccessPermissionKey.COMMERCIAL_CATALOG_READ,
     AccessPermissionKey.PRIVACY_READ,
     AccessPermissionKey.PRIVACY_MANAGE,
+    AccessPermissionKey.PRIVACY_REQUESTS_SENSITIVE_READ,
     ...CRM_SUBSCRIBERS_TEMPLATE_KEYS[UserRole.AUDITOR],
   ],
   [UserRole.INVESTOR]: [],
@@ -1464,7 +1517,45 @@ export const MOD00_ACCESS_V2_SYSTEM_ROLE_TEMPLATES: SystemRoleTemplateDefinition
     permissionKeys: ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2[UserRole.AUDITOR].filter(
       (permissionKey) =>
         permissionKey !== AccessPermissionKey.PRIVACY_READ &&
-        permissionKey !== AccessPermissionKey.PRIVACY_MANAGE,
+        permissionKey !== AccessPermissionKey.PRIVACY_MANAGE &&
+        permissionKey !== AccessPermissionKey.PRIVACY_REQUESTS_SENSITIVE_READ,
     ),
   },
 ];
+
+/**
+ * Techo de hoy de cada clave de la ola 2 que la migración 230 puede suspender por usuario
+ * (ADR-120 D7.4, SR2-05), sin ADMIN, que lo tiene todo. Debe coincidir con `OLA2_230_CEILINGS` de
+ * la migración. Al cambiar de categoría se levantan las suspensiones que la nueva admite.
+ */
+export const SUSPENSION_CEILINGS: Readonly<
+  Partial<Record<AccessPermissionKey, readonly UserRole[]>>
+> = {
+  [AccessPermissionKey.NETWORK_CATALOG_READ]: [UserRole.NOC],
+  [AccessPermissionKey.NETWORK_CATALOG_MANAGE]: [UserRole.NOC],
+  [AccessPermissionKey.NETWORK_PROVISIONING_READ]: [UserRole.NOC],
+  [AccessPermissionKey.NETWORK_PROVISIONING_EXECUTE]: [UserRole.NOC],
+  [AccessPermissionKey.NETWORK_PROVISIONING_CERTIFY]: [UserRole.NOC],
+  [AccessPermissionKey.NETWORK_PROVISIONING_REGULARIZE]: [UserRole.NOC],
+  [AccessPermissionKey.PRIVACY_READ]: [UserRole.AUDITOR],
+  [AccessPermissionKey.PRIVACY_MANAGE]: [UserRole.AUDITOR],
+  [AccessPermissionKey.PRIVACY_REQUESTS_SENSITIVE_READ]: [UserRole.AUDITOR],
+  [AccessPermissionKey.MIGRATION_CLIENTS_IMPORT_MANAGE]: [],
+};
+
+/**
+ * Claves suspendibles: el cálculo de permisos efectivos solo consulta las suspensiones si el
+ * usuario recibe alguna de estas claves.
+ */
+export const SUSPENDABLE_PERMISSION_KEYS = Object.keys(
+  SUSPENSION_CEILINGS,
+) as readonly AccessPermissionKey[];
+
+/** Claves suspendibles cuyo techo admite la categoría (ADMIN las admite todas). */
+export function suspensionKeysAllowedFor(role: string): AccessPermissionKey[] {
+  return SUSPENDABLE_PERMISSION_KEYS.filter(
+    (key) =>
+      role === UserRole.ADMIN ||
+      (SUSPENSION_CEILINGS[key] ?? []).some((allowed) => allowed === role),
+  );
+}

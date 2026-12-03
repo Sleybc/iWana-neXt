@@ -121,6 +121,13 @@ beforeEach(() => {
   });
 });
 
+/** Los badges del menú son decorativos (`aria-hidden`) y su texto es una cifra o «99+». */
+function navBadges(): HTMLElement[] {
+  return Array.from(document.querySelectorAll<HTMLElement>('[aria-hidden="true"]')).filter(
+    (element) => /^(\d+|99\+)$/.test(element.textContent?.trim() ?? ''),
+  );
+}
+
 describe('contadores del menú (spec 2026-11-30 §2)', () => {
   it('CA-1 y CA-5: ADMIN ve las cifras de la cola y el nombre accesible las incluye', async () => {
     signIn(UserRole.ADMIN);
@@ -165,6 +172,7 @@ describe('contadores del menú (spec 2026-11-30 §2)', () => {
       name: 'Mesa de ayuda, 120 casos superaron su tiempo de atención',
     });
     expect(link).toHaveTextContent('99+');
+    expect(navBadges().map((badge) => badge.textContent)).toContain('99+');
   });
 
   it('CA-2: con cero, error o sin respuesta aún no hay badge ni «0»', async () => {
@@ -197,7 +205,10 @@ describe('contadores del menú (spec 2026-11-30 §2)', () => {
       name: 'Mesa de ayuda, 3 casos superaron su tiempo de atención',
     });
     expect(requestedSources().sort()).toEqual(['assurance', 'wfm']);
-    expect(screen.queryByRole('link', { name: /Aprovisionamiento/ })).not.toBeInTheDocument();
+    // El menú sigue al permiso, no al rol (ADR-120 ola 2): el ítem se ve, sin cifra y sin pedir su fuente.
+    expect(screen.getByRole('link', { name: 'Aprovisionamiento' })).toHaveTextContent(
+      /^Aprovisionamiento$/,
+    );
     expect(screen.getByRole('link', { name: 'Comercial' })).toHaveTextContent(/^Comercial$/);
   });
 
@@ -233,7 +244,7 @@ describe('contadores del menú (spec 2026-11-30 §2)', () => {
       await act(async () => undefined);
 
       expect(requestedSources()).toEqual([]);
-      expect(screen.queryByText(/\d/)).not.toBeInTheDocument();
+      expect(navBadges()).toHaveLength(0);
     },
   );
 

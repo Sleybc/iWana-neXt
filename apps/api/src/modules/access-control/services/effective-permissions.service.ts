@@ -1,4 +1,10 @@
-import { Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import {
+  Inject,
+  Injectable,
+  Logger,
+  NotFoundException,
+  type OnApplicationBootstrap,
+} from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import {
   AccessProfile,
@@ -19,7 +25,10 @@ import {
 import { DataSource, EntityManager, In, LessThanOrEqual, MoreThanOrEqual, IsNull } from 'typeorm';
 import Redis from 'ioredis';
 import { REDIS_CLIENT } from '../../redis/redis.module';
-import { ADMIN_FULL_ACCESS_PERMISSIONS } from '../access-control.constants';
+import {
+  ADMIN_FULL_ACCESS_PERMISSIONS,
+  SUSPENDABLE_PERMISSION_KEYS,
+} from '../access-control.constants';
 
 /** Acceso completo de ADMIN: `ASSIGNABLE ∪ ADMIN_ONLY` (ADR-120 D3.1). */
 const ADMIN_BASELINE_PERMISSIONS: AccessPermissionKey[] = [...ADMIN_FULL_ACCESS_PERMISSIONS];
@@ -28,9 +37,12 @@ const CACHE_TTL_SECONDS = 60;
 const CACHE_PREFIX = 'access:perms';
 /** Intentos de borrar la clave de caché; si todos fallan, el TTL de 60 s es el tope (RF-ACC-26). */
 const INVALIDATION_ATTEMPTS = 3;
+const SUSPENDABLE_KEY_SET: ReadonlySet<string> = new Set(SUSPENDABLE_PERMISSION_KEYS);
+/** Claves por lote del `SCAN` del vaciado al arrancar. */
+const FLUSH_SCAN_COUNT = 500;
 
 @Injectable()
-export class EffectivePermissionsService {
+export class EffectivePermissionsService implements OnApplicationBootstrap {
   private readonly logger = new Logger(EffectivePermissionsService.name);
 
   constructor(
@@ -39,6 +51,33 @@ export class EffectivePermissionsService {
     @Inject(REDIS_CLIENT)
     private readonly redis: Redis,
   ) {}
+
+  /**
+   * ADR-120 D8 y SR2-05: el API arranca tras migrar, así que vacía la caché de permisos de todos
+   * los tenants (`SCAN` + `DEL`) para que ninguna entrada previa a una migración de claves o de
+   * suspensiones (230) siga viva durante su TTL. Nunca lanza: si Redis falla, avisa y el TTL de
+   * 60 s es el tope.
+   */
+  async onApplicationBootstrap(): Promise<void> {
+    try {
+      let cursor = '0';
+      let removed = 0;
+      do {
+        const [next, keys] = await this.redis.scan(
+          cursor,
+          'MATCH',
+          `${CACHE_PREFIX}:*`,
+          'COUNT',
+          FLUSH_SCAN_COUNT,
+        );
+        if (keys.length > 0) removed += await this.redis.del(...keys);
+        cursor = next;
+      } while (cursor !== '0');
+      this.logger.log(`Caché de permisos vaciada al arrancar: ${removed} claves.`);
+    } catch (error) {
+      this.logger.warn(`ACCESS_CACHE_BOOT_FLUSH_FAILED: ${summarizeErrorForLog(error)}`);
+    }
+  }
 
   private buildCacheKey(tenantId: string, userId: string): string {
     return `${CACHE_PREFIX}:${tenantId}:${userId}`;
@@ -226,16 +265,37 @@ export class EffectivePermissionsService {
       where: { tenantId, profileId: In(effectiveProfileIds) },
     });
 
+    const suspended =
+      user.role !== UserRole.ADMIN &&
+      permissions.some((permission) => SUSPENDABLE_KEY_SET.has(permission.permissionKey))
+        ? await this.suspendedKeys(manager, tenantId, userId)
+        : new Set<string>();
+
     permissions.forEach((permission) => {
       // Las claves ADMIN_ONLY solo las da el acceso completo de ADMIN: un perfil no las
       // concede a nadie más, y se descartan antes de que el resultado llegue a la caché.
       if (user.role !== UserRole.ADMIN && isAdminOnlyPermissionKey(permission.permissionKey)) {
         return;
       }
+      // D7.4 (SR2-05): suspendida para este usuario hasta que el administrador la confirme.
+      if (suspended.has(permission.permissionKey)) return;
       effectivePermissions.add(permission.permissionKey);
     });
 
     return [...effectivePermissions].sort();
+  }
+
+  private async suspendedKeys(
+    manager: EntityManager,
+    tenantId: string,
+    userId: string,
+  ): Promise<Set<string>> {
+    const rows = (await manager.query(
+      `SELECT permission_key AS "permissionKey" FROM access_permission_suspensions
+        WHERE tenant_id = $1 AND user_id = $2`,
+      [tenantId, userId],
+    )) as Array<{ permissionKey: string }>;
+    return new Set(rows.map((row) => row.permissionKey));
   }
 
   /**

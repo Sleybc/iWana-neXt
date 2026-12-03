@@ -6899,7 +6899,7 @@ function pageQuery(params?: { page?: number; limit?: number }): string {
 /** Tiempo de espera de la subida de un lote: hasta 200 MB en total (ADR-110 D1). */
 const MIGRATION_UPLOAD_TIMEOUT_MS = 10 * 60_000;
 
-/** Importación por lotes desde UISP (ADR-110; ADMIN con migration.import.manage). */
+/** Importación por lotes desde UISP (ADR-110; claves migration.* por sección, ADR-120 ola 2). */
 export const migrationApi = {
   createBatch: (files: File[], tenantSlug?: string) => {
     const body = new FormData();

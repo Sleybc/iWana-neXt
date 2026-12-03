@@ -37,6 +37,8 @@ import { UispPaymentMethodNamesService } from './uisp-api/uisp-payment-methods';
 import { UispApiReadsService } from './uisp-api/uisp-api-reads.service';
 import { MigrationRevertService } from './migration-revert.service';
 import { MigrationSimulationService } from './migration-simulation.service';
+import { PersonalIdentifierLookupLimiter } from '../../common/personal-identifier-lookup-limiter';
+import { MigrationTitularDisclosure } from './migration-titular-disclosure';
 
 /**
  * Importación por lotes desde UISP (ADR-110). Bloque B: subida cifrada, simulación en
@@ -77,6 +79,8 @@ import { MigrationSimulationService } from './migration-simulation.service';
   ],
   providers: [
     MigrationCrypto,
+    PersonalIdentifierLookupLimiter,
+    MigrationTitularDisclosure,
     MigrationBatchesService,
     MigrationMappingsService,
     MigrationSimulationService,

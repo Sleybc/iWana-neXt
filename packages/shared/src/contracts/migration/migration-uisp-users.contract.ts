@@ -10,8 +10,8 @@ import { UserRole } from '../../enums/user-role.enum';
  * - La fila de revisión lleva nombre y correo mientras está `PENDIENTE`; al enlazar, crear o
  *   descartar, la API purga esos datos (CHECK de la migración 211) y ambos vuelven `null`.
  * - **Correo en la fila (decisión del bloque A):** la API lo devuelve completo solo a un
- *   `ADMIN` con `migration.import.manage` (spec §2.3); a cualquier otro portador del permiso
- *   lo devuelve enmascarado (`p***@dominio`). El contrato no distingue la forma: es
+ *   `ADMIN` con `migration.users.import.manage` (spec §2.3; `ADMIN_ONLY` desde ADR-120 ola 2, así
+ *   que hoy siempre es completo); a cualquier otro portador lo devolvería enmascarado (`p***@dominio`). El contrato no distingue la forma: es
  *   `string | null` en ambos casos y nunca se usa como identificador.
  */
 

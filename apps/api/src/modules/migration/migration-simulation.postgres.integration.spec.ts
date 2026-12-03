@@ -14,6 +14,7 @@ import { MigrationBatchesService } from './migration-batches.service';
 import { MigrationImportProcessor } from './migration-import.processor';
 import { MigrationCrypto } from './migration-crypto';
 import { MigrationMappingsService } from './migration-mappings.service';
+import { MigrationTitularDisclosure } from './migration-titular-disclosure';
 import { MigrationPurgeService } from './migration-purge.service';
 import { MigrationSimulationService } from './migration-simulation.service';
 import { SYNTHETIC_METHOD_ID, buildSyntheticUispZip } from './test/uisp-zip.fixture';
@@ -50,6 +51,7 @@ describeDb('Importación UISP — simulación sobre PostgreSQL real', () => {
   const schemaName = ephemeralSchemaName('tenant_migr_sim_');
   const tenantId = randomUUID();
   const actorId = randomUUID();
+  const lookupActor = { id: actorId, role: 'ADMIN' };
   const scope = { tenantId, schemaName };
   const objects = new Map<string, Buffer>();
   const deleted: string[] = [];
@@ -143,17 +145,25 @@ describeDb('Importación UISP — simulación sobre PostgreSQL real', () => {
         INSERT INTO crm_billing_cycles (cycle_day, active) VALUES (5, true), (10, false);`);
     });
 
+    // Sin aviso de SR-13 (Redis): el adaptador real lo omite.
+    const titularLookup = new CrmMigrationTitularLookupAdapter({
+      activeMarks: jest.fn().mockResolvedValue({}),
+    } as never);
+    // SR2-07: el contador de búsquedas por identificador es de Redis; aquí siempre admite.
+    const disclosure = new MigrationTitularDisclosure(
+      { consume: jest.fn().mockResolvedValue({ allowed: true }) } as never,
+      audit as never,
+      titularLookup,
+    );
     batches = new MigrationBatchesService(
       ds,
       storage as never,
       queue as never,
       crypto,
       audit as never,
+      disclosure,
     );
-    const titularLookup = new CrmMigrationTitularLookupAdapter({
-      activeMarks: jest.fn().mockResolvedValue({}),
-    } as never);
-    mappings = new MigrationMappingsService(ds, audit as never, titularLookup, crypto);
+    mappings = new MigrationMappingsService(ds, audit as never, titularLookup, crypto, disclosure);
     simulation = new MigrationSimulationService(
       ds,
       storage as never,
@@ -188,12 +198,14 @@ describeDb('Importación UISP — simulación sobre PostgreSQL real', () => {
     await mappings.create(
       scope,
       { kind: 'PLAN', externalValue: '501', action: 'EQUIVALE', targetRef: planTarget },
-      actorId,
+      lookupActor,
+      true,
     );
     await mappings.create(
       scope,
       { kind: 'CICLO', externalValue: '5', action: 'EQUIVALE', targetRef: '5' },
-      actorId,
+      lookupActor,
+      true,
     );
     await mappings.create(
       scope,
@@ -203,12 +215,14 @@ describeDb('Importación UISP — simulación sobre PostgreSQL real', () => {
         action: 'EQUIVALE',
         targetRef: 'EFECTIVO',
       },
-      actorId,
+      lookupActor,
+      true,
     );
     await mappings.create(
       scope,
       { kind: 'ETIQUETA', externalValue: '11', action: 'DESCARTAR' },
-      actorId,
+      lookupActor,
+      true,
     );
 
     const invalidJson = new JSZip();
@@ -256,19 +270,20 @@ describeDb('Importación UISP — simulación sobre PostgreSQL real', () => {
       ESTRATO_PENDIENTE_EVIDENCIA: 3,
       FACTURA_SIN_PDF: 3,
     });
-    // 9002 coincide por documento con un suscriptor: pendiente TITULAR con el candidato, sin
-    // etiqueta (spec 2026-11-15 §2.2).
+    // 9002 coincide por documento con un suscriptor: pendiente TITULAR sin etiqueta (spec
+    // 2026-11-15 §2.2). El informe no revela el candidato (SR2-07): sale por `pending-mappings`.
     expect(report.counts.pendientesEquivalencia).toEqual([
       { kind: 'PLAN', externalValue: '502', externalLabel: 'Plan sintético 502', occurrences: 3 },
-      {
+      { kind: 'TITULAR', externalValue: '9002', externalLabel: null, occurrences: 1 },
+    ]);
+    await expect(batches.pendingMappings(scope, summary.id, lookupActor, true)).resolves.toEqual([
+      expect.objectContaining({ kind: 'PLAN', externalValue: '502' }),
+      expect.objectContaining({
         kind: 'TITULAR',
-        externalValue: '9002',
-        externalLabel: null,
-        occurrences: 1,
         candidateRef: existingSubscriberId,
         // D4: lo que traería ese cliente si se complementa (conteos, sin PII).
         titularSummary: expect.objectContaining({ cruces: 0 }),
-      },
+      }),
     ]);
 
     // Intermedias: códigos de motivo en claro, carga útil cifrada y descifrable.
@@ -321,13 +336,16 @@ describeDb('Importación UISP — simulación sobre PostgreSQL real', () => {
     expect(total).toBe(rows.length);
 
     // Pendientes contra el catálogo vigente: al crear la equivalencia desaparece.
-    await expect(batches.pendingMappings(scope, summary.id)).resolves.toHaveLength(2);
+    await expect(
+      batches.pendingMappings(scope, summary.id, lookupActor, true),
+    ).resolves.toHaveLength(2);
     await mappings.create(
       scope,
       { kind: 'PLAN', externalValue: '502', action: 'EQUIVALE', targetRef: randomUUID() },
-      actorId,
+      lookupActor,
+      true,
     );
-    await expect(batches.pendingMappings(scope, summary.id)).resolves.toEqual([
+    await expect(batches.pendingMappings(scope, summary.id, lookupActor, true)).resolves.toEqual([
       expect.objectContaining({ kind: 'TITULAR', candidateRef: existingSubscriberId }),
     ]);
 
@@ -341,21 +359,28 @@ describeDb('Importación UISP — simulación sobre PostgreSQL real', () => {
       mappings.create(
         scope,
         { kind: 'PLAN', externalValue: '501', action: 'EQUIVALE', targetRef: randomUUID() },
-        actorId,
+        lookupActor,
+        true,
       ),
     ).rejects.toMatchObject({ status: 409 });
     await expect(
-      mappings.create(scope, { kind: 'PLAN', externalValue: '999', action: 'DESCARTAR' }, actorId),
+      mappings.create(
+        scope,
+        { kind: 'PLAN', externalValue: '999', action: 'DESCARTAR' },
+        lookupActor,
+        true,
+      ),
     ).rejects.toMatchObject({ status: 400 });
     await expect(
       mappings.create(
         scope,
         { kind: 'METODO_PAGO', externalValue: 'x', action: 'EQUIVALE', targetRef: 'BITCOIN' },
-        actorId,
+        lookupActor,
+        true,
       ),
     ).rejects.toMatchObject({ status: 400 });
-    const tag = (await mappings.list(scope, 'ETIQUETA'))[0]!;
-    const updated = await mappings.update(scope, tag.id, { action: 'NOTA' }, actorId);
+    const tag = (await mappings.list(scope, true, 'ETIQUETA'))[0]!;
+    const updated = await mappings.update(scope, tag.id, { action: 'NOTA' }, lookupActor, true);
     expect(updated).toMatchObject({ action: 'NOTA', targetRef: null });
     await mappings.remove(scope, tag.id, actorId);
     await expect(mappings.remove(scope, tag.id, actorId)).rejects.toMatchObject({ status: 404 });
@@ -417,6 +442,7 @@ describeDb('Importación UISP — simulación sobre PostgreSQL real', () => {
         realQueue,
         crypto,
         audit as never,
+        {} as never,
       );
       const summary = await realBatches.createBatch(
         scope,
@@ -549,7 +575,8 @@ describeDb('Importación UISP — simulación sobre PostgreSQL real', () => {
       mappings.create(
         scope,
         { kind: 'TITULAR', externalValue: '9301', action: 'EQUIVALE', targetRef: restricted },
-        actorId,
+        lookupActor,
+        true,
       ),
     ).rejects.toMatchObject({ status: 422 });
     const mapping = await mappings.create(
@@ -561,7 +588,8 @@ describeDb('Importación UISP — simulación sobre PostgreSQL real', () => {
         action: 'EQUIVALE',
         targetRef: candidate,
       },
-      actorId,
+      lookupActor,
+      true,
     );
     expect(mapping.externalLabel).toBeNull();
 

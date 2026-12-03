@@ -147,7 +147,6 @@ function createService(overrides?: {
     subscriberContextPort as unknown as SubscriberServiceContextReadPort,
     installedEquipmentReadPort as unknown as InstalledEquipmentReadPort,
     actorReadPort as unknown as NetworkActorReadPort,
-    effectivePermissionScope as never,
     new NetworkAuthorizationFacade(effectivePermissionScope as never),
     routerProvisioningPort as never,
     eventEmitter as never,
@@ -2171,7 +2170,8 @@ describe('ServiceProvisioningService uncovered lifecycle branches', () => {
     expect(manager.save).toHaveBeenCalledTimes(1);
   });
 
-  it('getOrderContext exige al menos un permiso de lectura', async () => {
+  // SR2-01: sin clave, sin asignación o con una OT que no existe responde el mismo 404.
+  it('getOrderContext exige al menos un permiso de lectura (404 uniforme, SR2-01)', async () => {
     const { service, executionOrderReadPort, manager } = createService({
       permissions: [],
       executionOrderReadPort: {
@@ -2179,7 +2179,7 @@ describe('ServiceProvisioningService uncovered lifecycle branches', () => {
       },
     });
     await expect(service.getOrderContext('eo-001', actor)).rejects.toMatchObject({
-      response: expect.objectContaining({ code: 'FORBIDDEN' }),
+      response: expect.objectContaining({ code: 'RESOURCE_NOT_FOUND' }),
     });
     expect(executionOrderReadPort.getExecutionReference).toHaveBeenCalledWith('eo-001');
     expect(executionOrderReadPort.getExecutionSnapshot).not.toHaveBeenCalled();
@@ -2242,7 +2242,7 @@ describe('ServiceProvisioningService uncovered lifecycle branches', () => {
     expect(subscriberContextPort.getForSubscriber).not.toHaveBeenCalled();
   });
 
-  it('getOrderContext devuelve 403 en sede visible sin permiso de lectura exacto', async () => {
+  it('getOrderContext devuelve 404 en sede visible sin permiso de lectura exacto (SR2-01)', async () => {
     const {
       service,
       manager,
@@ -2259,7 +2259,7 @@ describe('ServiceProvisioningService uncovered lifecycle branches', () => {
     mockProvisioningAndParents(manager, reserveRow(), { siteId: 'site-a' });
 
     await expect(service.getOrderContext('eo-001', actor)).rejects.toMatchObject({
-      response: expect.objectContaining({ code: 'FORBIDDEN' }),
+      response: expect.objectContaining({ code: 'RESOURCE_NOT_FOUND' }),
     });
     expect(effectivePermissionScope.evaluateSite).toHaveBeenCalledWith({
       actorId: actor.sub,
@@ -2305,7 +2305,7 @@ describe('ServiceProvisioningService uncovered lifecycle branches', () => {
     expectMinimalAuthorizationProjection(manager);
   });
 
-  it('getOrderContext limita la lectura operativa al técnico asignado', async () => {
+  it('getOrderContext limita la lectura operativa al técnico asignado (404 uniforme, SR2-01)', async () => {
     const { service, manager, executionOrderReadPort } = createService({
       permissions: [AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ],
       executionOrderReadPort: {
@@ -2313,7 +2313,7 @@ describe('ServiceProvisioningService uncovered lifecycle branches', () => {
       },
     });
     await expect(service.getOrderContext('eo-001', actor)).rejects.toMatchObject({
-      response: expect.objectContaining({ code: 'FORBIDDEN' }),
+      response: expect.objectContaining({ code: 'RESOURCE_NOT_FOUND' }),
     });
     const provisioningCalls = manager.findOne.mock.calls.filter(
       ([entity]) => entity === ServiceProvisioning,

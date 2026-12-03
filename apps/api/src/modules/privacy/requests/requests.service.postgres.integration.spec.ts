@@ -385,12 +385,13 @@ describeWithDb('Privacy requests — reglas R3/R4/R5 en PostgreSQL real', () => 
     );
   });
 
-  it('devuelve solicitante descifrado con manage y evidencia sin exponer su mediaId ni actor', async () => {
+  it('devuelve solicitante descifrado con la lectura sensible (SR2-06) y evidencia sin exponer su mediaId ni actor', async () => {
     const evidenceId = '60000000-0000-4000-8000-000000000009';
     mediaService.findOne.mockResolvedValue({ usage: MediaUsage.PRIVACY_EVIDENCE });
     effectivePermissionsService.getEffectivePermissionsForUser.mockResolvedValue([
       AccessPermissionKey.PRIVACY_READ,
       AccessPermissionKey.PRIVACY_MANAGE,
+      AccessPermissionKey.PRIVACY_REQUESTS_SENSITIVE_READ,
     ]);
     const filed = await createRequest({
       right: 'CONOCER',

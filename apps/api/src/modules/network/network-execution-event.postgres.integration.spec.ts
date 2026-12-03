@@ -766,7 +766,6 @@ describeWithServices(
         } as never,
         { getFirstInstalledAtCustomer: jest.fn().mockResolvedValue(null) } as never,
         { findByIds: jest.fn().mockResolvedValue([]) } as unknown as NetworkActorReadPort,
-        { authorizeTenantWide: jest.fn().mockResolvedValue(true) } as never,
         new NetworkAuthorizationFacade({
           authorizeTenantWide: jest.fn().mockResolvedValue(true),
         } as never),

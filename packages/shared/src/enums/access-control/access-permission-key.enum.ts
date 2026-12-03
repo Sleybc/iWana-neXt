@@ -116,6 +116,10 @@ export enum AccessPermissionKey {
   BILLING_COURTESIES_MANAGE = 'billing.courtesies.manage',
   PRIVACY_READ = 'privacy.read',
   PRIVACY_MANAGE = 'privacy.manage',
+  /** Textos legales vigentes y finalidades, sin dato personal (ADR-120 ola 2, D-4). */
+  PRIVACY_REFERENCE_READ = 'privacy.reference.read',
+  /** Solicitante, vista previa de supresión y evidencia de las solicitudes (D-4, SR2-06). */
+  PRIVACY_REQUESTS_SENSITIVE_READ = 'privacy.requests.sensitive.read',
   CRM_BLOCKED_DATA_READ = 'crm.blocked_data.read',
   NETWORK_CATALOG_READ = 'network.catalog.read',
   NETWORK_CATALOG_MANAGE = 'network.catalog.manage',
@@ -123,8 +127,17 @@ export enum AccessPermissionKey {
   NETWORK_PROVISIONING_EXECUTE = 'network.provisioning.execute',
   NETWORK_PROVISIONING_CERTIFY = 'network.provisioning.certify',
   NETWORK_PROVISIONING_REGULARIZE = 'network.provisioning.regularize',
-  /** Importar clientes desde otro sistema por lotes (ADR-110 D9): simular, promover, conciliar, revertir. */
+  /**
+   * @deprecated Dividida por la migración tenant 230 (ADR-120 ola 2, D-3) en las tres claves
+   * siguientes; queda inactiva en el catálogo.
+   */
   MIGRATION_IMPORT_MANAGE = 'migration.import.manage',
+  /** Lotes, equivalencias y autores de la importación de clientes (D-3, SR2-08). */
+  MIGRATION_CLIENTS_IMPORT_MANAGE = 'migration.clients.import.manage',
+  /** Importación e invitación de usuarios desde UISP (`ADMIN_ONLY`, D-3). */
+  MIGRATION_USERS_IMPORT_MANAGE = 'migration.users.import.manage',
+  /** Credencial compartida de la conexión con UISP (`ADMIN_ONLY`, D-3). */
+  MIGRATION_UISP_CONNECTION_MANAGE = 'migration.uisp_connection.manage',
 }
 
 /**

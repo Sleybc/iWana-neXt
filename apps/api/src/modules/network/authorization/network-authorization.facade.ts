@@ -61,6 +61,48 @@ export class NetworkAuthorizationFacade {
     return this.scopePort.listAuthorizedSiteScope({ actorId, permissionKey });
   }
 
+  /** ¿Tiene la clave en algún alcance, de empresa o de cualquier sede? (marcador D-1, SR2-03). */
+  async hasActionInAnyScope(actorId: string, permissionKey: AccessPermissionKey): Promise<boolean> {
+    try {
+      await this.scopePort.listAuthorizedSiteScope({ actorId, permissionKey });
+      return true;
+    } catch (error) {
+      if (error instanceof ForbiddenException) return false;
+      throw error;
+    }
+  }
+
+  /** La clave de empresa, o la de la sede del recurso si la tiene; nunca lanza por falta de clave. */
+  async hasSiteOrTenantWideAction(
+    actorId: string,
+    siteId: string | null,
+    permissionKey: AccessPermissionKey,
+  ): Promise<boolean> {
+    if (await this.scopePort.authorizeTenantWide({ actorId, permissionKey })) return true;
+    if (siteId === null) return false;
+    return (await this.scopePort.evaluateSite({ actorId, siteId, permissionKey })) === 'ALLOWED';
+  }
+
+  /**
+   * Acceso al contexto de una orden (SR2-01): lectura de aprovisionamiento de empresa o de la sede
+   * de la reserva, y lectura de órdenes de empresa para la vista reducida del técnico asignado.
+   */
+  async orderContextAccess(
+    actorId: string,
+    provisioningSiteId: string | null,
+  ): Promise<{ provisioningRead: boolean; executionRead: boolean }> {
+    const provisioningRead = await this.hasSiteOrTenantWideAction(
+      actorId,
+      provisioningSiteId,
+      AccessPermissionKey.NETWORK_PROVISIONING_READ,
+    );
+    const executionRead = await this.scopePort.authorizeTenantWide({
+      actorId,
+      permissionKey: AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ,
+    });
+    return { provisioningRead, executionRead };
+  }
+
   private notFound(): NotFoundException {
     return new NotFoundException({
       code: 'RESOURCE_NOT_FOUND',

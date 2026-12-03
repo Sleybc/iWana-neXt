@@ -653,10 +653,11 @@ describe('NetworkCatalogService', () => {
     const { service, manager, organizationSiteReadPort, commercialNodeReadPort, authorization } =
       createHarness();
     const historical = { ...router, organizationSiteId: siteId, commercialNodeId: nodeId };
-    manager.findOne
-      .mockResolvedValueOnce({ ...historical })
-      .mockResolvedValueOnce({ ...historical })
-      .mockResolvedValueOnce({ ...historical });
+    // SR2-04: cada una de las tres llamadas lee el router sin bloqueo para decidir y otra vez
+    // bajo bloqueo: seis lecturas en ese orden.
+    for (let read = 0; read < 6; read += 1) {
+      manager.findOne.mockResolvedValueOnce({ ...historical });
+    }
     organizationSiteReadPort.findReferenceById.mockResolvedValue({ id: siteId, isActive: false });
     commercialNodeReadPort.findReferenceById.mockResolvedValue({
       id: nodeId,
@@ -715,6 +716,15 @@ describe('NetworkCatalogService', () => {
       otherSiteId,
       expect.anything(),
     );
+    expect(manager.findOne).toHaveBeenCalledTimes(6);
+    for (const locked of [2, 4, 6]) {
+      expect(manager.findOne).toHaveBeenNthCalledWith(
+        locked,
+        expect.anything(),
+        expect.objectContaining({ lock: { mode: 'pessimistic_write' } }),
+      );
+      expect(manager.findOne.mock.calls[locked - 2]?.[1]).not.toHaveProperty('lock');
+    }
   });
 
   it('cambia estado del router y audita la mutación', async () => {
@@ -900,7 +910,8 @@ describe('NetworkCatalogService', () => {
 
   it('crea una red asistida desde CIDR manual, conserva el router y no asocia interfaz por inferencia', async () => {
     const { service, manager, auditService } = createHarness();
-    manager.findOne.mockResolvedValueOnce({ ...router });
+    // SR2-04: lectura previa sin bloqueo para decidir y lectura bajo bloqueo.
+    manager.findOne.mockResolvedValueOnce({ ...router }).mockResolvedValueOnce({ ...router });
     mockValidAssistedNetworkQueries(manager);
 
     const result = await service.createAssistedIpv4Network(
@@ -919,7 +930,7 @@ describe('NetworkCatalogService', () => {
       excludedIps: ['192.0.2.20'],
       reservationAvailability: { available: true, reason: null },
     });
-    expect(manager.findOne).toHaveBeenCalledTimes(1);
+    expect(manager.findOne).toHaveBeenCalledTimes(2);
     expect(auditService.logWithin).toHaveBeenCalledWith(
       expect.objectContaining({
         action: 'CREATE',
@@ -936,7 +947,7 @@ describe('NetworkCatalogService', () => {
 
   it('crea una red desde prefijo cuando el CIDR coincide y acepta otro gateway utilizable del bloque', async () => {
     const { service, manager } = createHarness();
-    manager.findOne.mockResolvedValueOnce({ ...router });
+    manager.findOne.mockResolvedValueOnce({ ...router }).mockResolvedValueOnce({ ...router });
     mockValidAssistedNetworkQueries(manager);
     const input = assistedNetworkBody({
       name: 'Red por prefijo',
@@ -971,7 +982,7 @@ describe('NetworkCatalogService', () => {
 
   it('rechaza un prefijo confirmado que no corresponde al bloque ingresado', async () => {
     const { service, manager } = createHarness();
-    manager.findOne.mockResolvedValueOnce({ ...router });
+    manager.findOne.mockResolvedValueOnce({ ...router }).mockResolvedValueOnce({ ...router });
     manager.query.mockImplementation(async (sql: string): Promise<unknown[]> => {
       if (sql.includes('SELECT family')) {
         return [
@@ -1004,7 +1015,7 @@ describe('NetworkCatalogService', () => {
 
   it('rechaza un prefijo IP no asignable con el error de dominio correspondiente', async () => {
     const { service, manager } = createHarness();
-    manager.findOne.mockResolvedValueOnce({ ...router });
+    manager.findOne.mockResolvedValueOnce({ ...router }).mockResolvedValueOnce({ ...router });
     manager.query.mockImplementation(async (sql: string): Promise<unknown[]> => {
       if (sql.includes('SELECT family')) {
         return [
@@ -1037,7 +1048,7 @@ describe('NetworkCatalogService', () => {
 
   it('rechaza un gateway asistido fuera del bloque antes de persistir', async () => {
     const { service, manager } = createHarness();
-    manager.findOne.mockResolvedValueOnce({ ...router });
+    manager.findOne.mockResolvedValueOnce({ ...router }).mockResolvedValueOnce({ ...router });
     mockValidAssistedNetworkQueries(manager);
     manager.query.mockImplementation(async (sql: string): Promise<unknown[]> => {
       if (sql.includes('SELECT family')) {
@@ -1102,6 +1113,7 @@ describe('NetworkCatalogService', () => {
     };
     manager.findOne
       .mockResolvedValueOnce({ ...router })
+      .mockResolvedValueOnce({ ...router })
       .mockResolvedValueOnce(address)
       .mockResolvedValueOnce(activeInterface)
       .mockResolvedValueOnce(activeInterface);
@@ -1131,13 +1143,13 @@ describe('NetworkCatalogService', () => {
       reservationAvailability: { available: true, reason: null },
     });
     expect(authorization.requireSiteOrTenantWideAction).toHaveBeenNthCalledWith(
-      2,
+      3,
       actorId,
       null,
       expect.anything(),
     );
     expect(manager.findOne).toHaveBeenNthCalledWith(
-      2,
+      3,
       expect.objectContaining({ name: 'NetworkRouterInterfaceIpv4Address' }),
       expect.objectContaining({ where: expect.objectContaining({ id: addressId, version: 3 }) }),
     );
@@ -1160,13 +1172,17 @@ describe('NetworkCatalogService', () => {
     });
 
     const missingAddress = createHarness();
-    missingAddress.manager.findOne.mockResolvedValueOnce({ ...router }).mockResolvedValueOnce(null);
+    missingAddress.manager.findOne
+      .mockResolvedValueOnce({ ...router })
+      .mockResolvedValueOnce({ ...router })
+      .mockResolvedValueOnce(null);
     await expect(
       missingAddress.service.createAssistedIpv4Network(routerId, input, actorId),
     ).rejects.toMatchObject({ status: 404, response: { code: 'RESOURCE_NOT_FOUND' } });
 
     const missingSourceInterface = createHarness();
     missingSourceInterface.manager.findOne
+      .mockResolvedValueOnce({ ...router })
       .mockResolvedValueOnce({ ...router })
       .mockResolvedValueOnce({ id: addressId, interfaceId, address: '192.0.2.5/24', version: 3 })
       .mockResolvedValueOnce(null);
@@ -1177,6 +1193,7 @@ describe('NetworkCatalogService', () => {
     const inactiveInterface = createHarness();
     inactiveInterface.manager.findOne
       .mockResolvedValueOnce({ ...router })
+      .mockResolvedValueOnce({ ...router })
       .mockResolvedValueOnce({ id: addressId, interfaceId, address: '192.0.2.5/24', version: 3 })
       .mockResolvedValueOnce({ id: interfaceId, routerId, status: 'INACTIVE' });
     await expect(
@@ -1185,6 +1202,7 @@ describe('NetworkCatalogService', () => {
 
     const mismatch = createHarness();
     mismatch.manager.findOne
+      .mockResolvedValueOnce({ ...router })
       .mockResolvedValueOnce({ ...router })
       .mockResolvedValueOnce({ id: addressId, interfaceId, address: '192.0.2.5/24', version: 3 })
       .mockResolvedValueOnce({ id: interfaceId, routerId, status: 'ACTIVE' });
@@ -1212,7 +1230,10 @@ describe('NetworkCatalogService', () => {
     ],
   ])('rechaza alta asistida cuando el %s', async (_scenario, routerRow, expectedCode) => {
     const { service, manager } = createHarness();
-    manager.findOne.mockResolvedValueOnce(routerRow as never);
+    // SR2-04: el router inexistente se descubre en la lectura previa; los demás pasan a la bloqueada.
+    manager.findOne
+      .mockResolvedValueOnce(routerRow as never)
+      .mockResolvedValueOnce(routerRow as never);
 
     await expect(
       service.createAssistedIpv4Network(routerId, assistedNetworkBody(), actorId),
@@ -1241,6 +1262,7 @@ describe('NetworkCatalogService', () => {
       const interfaceId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
       manager.findOne
         .mockResolvedValueOnce({ ...router })
+        .mockResolvedValueOnce({ ...router })
         .mockResolvedValueOnce(interfaceRow as never);
 
       await expect(
@@ -1256,7 +1278,7 @@ describe('NetworkCatalogService', () => {
 
   it('traduce la colisión de exclusión al error estable del contrato en alta asistida', async () => {
     const { service, manager } = createHarness();
-    manager.findOne.mockResolvedValueOnce({ ...router });
+    manager.findOne.mockResolvedValueOnce({ ...router }).mockResolvedValueOnce({ ...router });
     mockValidAssistedNetworkQueries(manager);
     manager.save.mockRejectedValueOnce({
       driverError: { code: '23P01', constraint: 'ex_ipv4_networks_overlap' },
@@ -1273,7 +1295,9 @@ describe('NetworkCatalogService', () => {
     await expect(service.createIpv4Network(networkBody, actorId)).rejects.toBeInstanceOf(
       NotFoundException,
     );
-    manager.findOne.mockResolvedValueOnce({ ...router, status: 'INACTIVE' });
+    manager.findOne
+      .mockResolvedValueOnce({ ...router, status: 'INACTIVE' })
+      .mockResolvedValueOnce({ ...router, status: 'INACTIVE' });
     await expect(service.createIpv4Network(networkBody, actorId)).rejects.toMatchObject({
       status: 404,
       response: {
@@ -1281,13 +1305,15 @@ describe('NetworkCatalogService', () => {
         message: 'La referencia no está disponible para esta operación.',
       },
     });
-    manager.findOne.mockResolvedValueOnce({
-      ...router,
-      supportedControlMethods: ['SIMPLE_QUEUE_STATIC_IP'],
-    });
+    const unsupported = { ...router, supportedControlMethods: ['SIMPLE_QUEUE_STATIC_IP'] };
+    manager.findOne
+      .mockResolvedValueOnce({ ...unsupported })
+      .mockResolvedValueOnce({ ...unsupported });
     await expect(service.createIpv4Network(networkBody, actorId)).rejects.toMatchObject({
       response: { code: 'CONTROL_METHOD_NOT_SUPPORTED' },
     });
+    // 1 (router inexistente, se descubre en la lectura previa) + 2 + 2 (previa y bloqueada).
+    expect(manager.findOne).toHaveBeenCalledTimes(5);
   });
 
   it('rechaza rangos fuera del CIDR y traduce la exclusión de solapamiento', async () => {
@@ -1422,11 +1448,15 @@ describe('NetworkCatalogService', () => {
     manager.findOne
       .mockResolvedValueOnce({ ...network, version: 2 })
       .mockResolvedValueOnce({ ...router })
+      .mockResolvedValueOnce({ ...router })
       .mockResolvedValueOnce({ ...network, version: 2 });
     await expect(
       service.updateIpv4Network(networkId, { version: 1 }, actorId),
     ).rejects.toBeInstanceOf(ConflictException);
-    manager.findOne.mockResolvedValueOnce({ ...network }).mockResolvedValueOnce(null);
+    manager.findOne
+      .mockResolvedValueOnce({ ...network })
+      .mockResolvedValueOnce({ ...router })
+      .mockResolvedValueOnce(null);
     await expect(
       service.updateIpv4Network(networkId, { version: 1 }, actorId),
     ).rejects.toBeInstanceOf(NotFoundException);

@@ -17,7 +17,6 @@ import {
   AccessPermissionKey,
   CreatePrivacyIncident,
   ReportPrivacyIncident,
-  UserRole,
   createPrivacyIncidentSchema,
   reportPrivacyIncidentSchema,
   privacyIncidentSchema,
@@ -29,8 +28,6 @@ import { AuditEntity } from '../../audit/decorators/audit-entity.decorator';
 import { SkipAudit } from '../../audit/decorators/skip-audit.decorator';
 import { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
-import { RolesGuard } from '../../auth/guards/roles.guard';
-import { Roles } from '../../auth/decorators/roles.decorator';
 import { ZodValidationPipe } from '../../../common/pipes/zod-validation.pipe';
 import { IncidentsService } from './incidents.service';
 import {
@@ -46,7 +43,7 @@ type AuthenticatedRequest = Request & { user: JwtPayload };
 
 @ApiTags('privacy')
 @ApiBearerAuth('access-token')
-@UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard, PermissionsGuard)
+@UseGuards(JwtAuthGuard, AudienceGuard, PermissionsGuard)
 @AuditEntity('PrivacyIncident')
 @Controller('privacy/incidents')
 @TenantAudience()
@@ -54,7 +51,6 @@ export class IncidentsController {
   constructor(private readonly incidentsService: IncidentsService) {}
 
   @Get()
-  @Roles(UserRole.ADMIN, UserRole.AUDITOR)
   @Permissions(AccessPermissionKey.PRIVACY_READ)
   @ApiOperation({ summary: 'Consultar incidentes de privacidad' })
   @ApiOkResponse({
@@ -70,7 +66,6 @@ export class IncidentsController {
   }
 
   @Post()
-  @Roles(UserRole.ADMIN, UserRole.AUDITOR)
   @Permissions(AccessPermissionKey.PRIVACY_MANAGE)
   @SkipAudit()
   @ApiOperation({ summary: 'Registrar un incidente de privacidad' })
@@ -91,7 +86,6 @@ export class IncidentsController {
   }
 
   @Post(':id/reported')
-  @Roles(UserRole.ADMIN, UserRole.AUDITOR)
   @Permissions(AccessPermissionKey.PRIVACY_MANAGE)
   @SkipAudit()
   @ApiOperation({ summary: 'Registrar una sola vez el reporte del incidente' })

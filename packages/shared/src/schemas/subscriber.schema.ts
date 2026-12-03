@@ -268,11 +268,16 @@ export const SUBSCRIBER_LOOKUP_IDENTIFIER_KINDS = [
 ] as const;
 export type SubscriberLookupIdentifierKind = (typeof SUBSCRIBER_LOOKUP_IDENTIFIER_KINDS)[number];
 
-/** Superficie que registra la auditoría `SubscriberLookup`. */
+/**
+ * Superficie que registra la auditoría `SubscriberLookup`. Las de migración revelan el suscriptor
+ * candidato de un titular de UISP (ADR-120 ola 2, SR2-07).
+ */
 export type SubscriberLookupSurface =
   | 'crm.subscribers.search'
   | 'crm.subscribers.search.text'
-  | 'portal.search';
+  | 'portal.search'
+  | 'migration.pending-mappings'
+  | 'migration.mappings';
 
 /** Campos adicionales que el detalle del suscriptor expone para completar o activar. */
 export interface SubscriberDetail extends SubscriberListItem {

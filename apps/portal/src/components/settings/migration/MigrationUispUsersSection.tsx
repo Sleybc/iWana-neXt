@@ -30,11 +30,22 @@ interface FetchBaseline {
 
 type FetchOutcome = { kind: 'success' | 'error' | 'timeout'; message: string };
 
+interface MigrationUispUsersSectionProps {
+  /** `migration.users.import.manage`: lectura, revisión e invitación de usuarios. */
+  canManageUsers: boolean;
+  /** `migration.uisp_connection.manage`: la credencial compartida de UISP. */
+  canManageConnection: boolean;
+}
+
 /**
  * Configuración → Importaciones → «Usuarios de UISP» (spec 2026-11-15 «usuarios» §2.1–§2.4):
- * conexión, lectura en segundo plano con sondeo y lista de revisión.
+ * conexión, lectura en segundo plano con sondeo y lista de revisión. Cada bloque se muestra y se
+ * consulta solo con su clave (ADR-120 ola 2, D-5): sin la de la conexión no se lee la credencial.
  */
-export function MigrationUispUsersSection() {
+export function MigrationUispUsersSection({
+  canManageUsers,
+  canManageConnection,
+}: MigrationUispUsersSectionProps) {
   const [connection, setConnection] = useState<MigrationSourceConnection | null | undefined>(
     undefined,
   );
@@ -46,10 +57,11 @@ export function MigrationUispUsersSection() {
   const baseline = useRef<FetchBaseline | null>(null);
 
   const loadConnection = useCallback(async () => {
+    if (!canManageConnection) return null;
     const next = await migrationApi.getUispConnection();
     setConnection(next ?? null);
     return next ?? null;
-  }, []);
+  }, [canManageConnection]);
 
   const loadUsers = useCallback(async () => {
     const response = await migrationApi.listUispUsers();
@@ -60,12 +72,12 @@ export function MigrationUispUsersSection() {
 
   const load = useCallback(async () => {
     try {
-      await Promise.all([loadConnection(), loadUsers()]);
+      await Promise.all([loadConnection(), canManageUsers ? loadUsers() : null]);
       setLoadError(null);
     } catch (error) {
       setLoadError(migrationErrorMessage(error, 'No pudimos cargar los usuarios de UISP.'));
     }
-  }, [loadConnection, loadUsers]);
+  }, [loadConnection, loadUsers, canManageUsers]);
 
   useEffect(() => {
     void load();
@@ -90,8 +102,9 @@ export function MigrationUispUsersSection() {
         });
         return;
       }
+      // Sin la clave de la conexión no se puede saber si se retiró: el tope de sondeos lo cierra.
       // Si alguien retiró la conexión mientras se leía, la lectura no tiene dónde terminar.
-      if (!nextConnection) {
+      if (canManageConnection && !nextConnection) {
         finish({
           kind: 'error',
           message:
@@ -100,7 +113,7 @@ export function MigrationUispUsersSection() {
         return;
       }
       // La lectura registra el resultado en la conexión al terminar, también si no escribió filas.
-      if (nextConnection.lastCheckedAt !== current.lastCheckedAt) {
+      if (nextConnection && nextConnection.lastCheckedAt !== current.lastCheckedAt) {
         finish(
           nextConnection.lastCheckResult === 'OK'
             ? { kind: 'success', message: 'Lectura terminada: no hubo cambios en la lista.' }
@@ -118,7 +131,7 @@ export function MigrationUispUsersSection() {
           'La lectura está tardando más de lo normal. Actualiza la lista en unos minutos para ver el resultado.',
       });
     }
-  }, [finish, loadConnection, loadUsers]);
+  }, [finish, loadConnection, loadUsers, canManageConnection]);
 
   useEffect(() => {
     if (!fetching) return;
@@ -145,7 +158,9 @@ export function MigrationUispUsersSection() {
     }
   }
 
-  if (connection === undefined && !loadError) {
+  const initialLoading =
+    (canManageConnection && connection === undefined) || (canManageUsers && users === null);
+  if (initialLoading && !loadError) {
     return (
       <div className="space-y-6" aria-busy="true">
         <PortalSkeletonBlock className="h-40" />
@@ -162,7 +177,7 @@ export function MigrationUispUsersSection() {
 
   return (
     <>
-      {connection !== undefined ? (
+      {canManageConnection && connection !== undefined ? (
         <MigrationUispConnectionPanel
           connection={connection}
           onChange={setConnection}
@@ -170,80 +185,88 @@ export function MigrationUispUsersSection() {
         />
       ) : null}
 
-      <PortalPanel
-        id={UISP_USERS_SECTION_ID}
-        title="Usuarios de UISP"
-        description={
-          meta?.lastFetchedAt
-            ? `Trae a tu personal de UISP para que los tickets, comentarios y pagos importados queden a nombre de quien los atendió. Última lectura: ${formatMigrationDate(meta.lastFetchedAt)}`
-            : 'Trae a tu personal de UISP para que los tickets, comentarios y pagos importados queden a nombre de quien los atendió.'
-        }
-        labelled
-        actions={
-          <div className="flex flex-wrap gap-2">
-            <MigrationUispUserNamesImport
-              disabled={fetching}
-              onOutcome={async (result) => {
-                setOutcome(result);
-                if (result.kind === 'success') await load();
-              }}
-            />
-            <Button
-              type="button"
-              className="min-h-11"
-              disabled={!connection || fetching}
-              loading={fetching}
-              onClick={() => void startFetch()}
-            >
-              <Download className="mr-1 h-4 w-4" aria-hidden="true" />
-              Traer usuarios de UISP
-            </Button>
-          </div>
-        }
-      >
-        <div className="space-y-4">
-          <p role="status" aria-live="polite" className="text-sm text-gray-700 dark:text-gray-200">
-            {fetching
-              ? 'Trayendo usuarios… Puede tardar unos minutos porque también se revisan los tickets, pagos y tareas de UISP. La lista se actualiza sola.'
-              : ''}
-          </p>
-          {outcome ? (
-            <PortalAlert
-              variant={
-                outcome.kind === 'success'
-                  ? 'success'
-                  : outcome.kind === 'timeout'
-                    ? 'warning'
-                    : 'error'
-              }
-              live={outcome.kind === 'error' ? 'assertive' : 'polite'}
-              title={outcome.message}
-              action={
-                outcome.kind === 'timeout' ? (
-                  <Button type="button" variant="secondary" onClick={() => void load()}>
-                    Actualizar lista
-                  </Button>
-                ) : undefined
-              }
-            />
-          ) : null}
-          {loadError ? (
-            <PortalAlert variant="error" title={loadError} action={retry} />
-          ) : users === null ? (
-            <div aria-busy="true" className="space-y-2">
-              <PortalSkeletonBlock className="h-14" />
-              <PortalSkeletonBlock className="h-14" />
+      {canManageUsers ? (
+        <PortalPanel
+          id={UISP_USERS_SECTION_ID}
+          title="Usuarios de UISP"
+          description={
+            meta?.lastFetchedAt
+              ? `Trae a tu personal de UISP para que los tickets, comentarios y pagos importados queden a nombre de quien los atendió. Última lectura: ${formatMigrationDate(meta.lastFetchedAt)}`
+              : 'Trae a tu personal de UISP para que los tickets, comentarios y pagos importados queden a nombre de quien los atendió.'
+          }
+          labelled
+          actions={
+            <div className="flex flex-wrap gap-2">
+              <MigrationUispUserNamesImport
+                disabled={fetching}
+                onOutcome={async (result) => {
+                  setOutcome(result);
+                  if (result.kind === 'success') await load();
+                }}
+              />
+              <Button
+                type="button"
+                className="min-h-11"
+                disabled={(canManageConnection && !connection) || fetching}
+                loading={fetching}
+                onClick={() => void startFetch()}
+              >
+                <Download className="mr-1 h-4 w-4" aria-hidden="true" />
+                Traer usuarios de UISP
+              </Button>
             </div>
-          ) : (
-            <MigrationUispUsersReview
-              users={users}
-              hasConnection={Boolean(connection)}
-              onChanged={() => load()}
-              onReopened={() => void startFetch()}
-            />
-          )}
-        </div>
-      </PortalPanel>
+          }
+        >
+          <div className="space-y-4">
+            <p
+              role="status"
+              aria-live="polite"
+              className="text-sm text-gray-700 dark:text-gray-200"
+            >
+              {fetching
+                ? 'Trayendo usuarios… Puede tardar unos minutos porque también se revisan los tickets, pagos y tareas de UISP. La lista se actualiza sola.'
+                : ''}
+            </p>
+            {outcome ? (
+              <PortalAlert
+                variant={
+                  outcome.kind === 'success'
+                    ? 'success'
+                    : outcome.kind === 'timeout'
+                      ? 'warning'
+                      : 'error'
+                }
+                live={outcome.kind === 'error' ? 'assertive' : 'polite'}
+                title={outcome.message}
+                action={
+                  outcome.kind === 'timeout' ? (
+                    <Button type="button" variant="secondary" onClick={() => void load()}>
+                      Actualizar lista
+                    </Button>
+                  ) : undefined
+                }
+              />
+            ) : null}
+            {loadError ? (
+              <PortalAlert variant="error" title={loadError} action={retry} />
+            ) : users === null ? (
+              <div aria-busy="true" className="space-y-2">
+                <PortalSkeletonBlock className="h-14" />
+                <PortalSkeletonBlock className="h-14" />
+              </div>
+            ) : (
+              <MigrationUispUsersReview
+                users={users}
+                hasConnection={!canManageConnection || Boolean(connection)}
+                onChanged={() => load()}
+                onReopened={() => void startFetch()}
+              />
+            )}
+          </div>
+        </PortalPanel>
+      ) : loadError ? (
+        <PortalAlert variant="error" title={loadError} action={retry} />
+      ) : null}
     </>
   );
 }

@@ -11,7 +11,12 @@ import {
   type ReactNode,
   type Ref,
 } from 'react';
-import { ExpedienteStatus, UserRole, type SubscriberQueueCounts } from '@iwana/shared';
+import {
+  AccessPermissionKey,
+  ExpedienteStatus,
+  UserRole,
+  type SubscriberQueueCounts,
+} from '@iwana/shared';
 import {
   AttentionQueue,
   Badge,
@@ -43,6 +48,7 @@ import {
   portalTableRowHoverClassName,
 } from '@/components/shared/portal-ui';
 import { useAuth } from '@/components/auth/AuthProvider';
+import { usePermissions } from '@/components/access-control/permissions-context';
 import { resolveTenantSlug } from '@/lib/tenant-resolution';
 import { loadAuditFeed } from '@/lib/audit-feed-cache';
 import {
@@ -1170,6 +1176,7 @@ function ModuleHealthBand({
  */
 export function DashboardClient() {
   const { user } = useAuth();
+  const { hasPermission } = usePermissions();
   const role = isUserRole(user?.role) ? user.role : null;
   /** `sub` de la sesión: parte de la clave de la caché del inicio (P2-2). */
   const userId = user?.id ?? '';
@@ -1694,7 +1701,7 @@ export function DashboardClient() {
       {hasAreas ? (
         <DashboardAreaCards
           areaIds={composition.areaIds}
-          showNetworkAvailability={role === UserRole.ADMIN}
+          showNetworkAvailability={hasPermission(AccessPermissionKey.NETWORK_CATALOG_READ)}
           health={areaHealth}
           assurance={sources.assurance}
           wfm={sources.wfm}

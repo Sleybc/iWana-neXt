@@ -92,16 +92,17 @@ const RESOLUTION_THROTTLE = { global: { ttl: 60_000, limit: resolveRouteRateLimi
 
 /**
  * Conexión con UISP (ADR-110 D15; spec 2026-11-15 «usuarios» §2.1). Solo ADMIN con
- * `migration.import.manage`. La clave entra solo en el PUT y nunca sale.
+ * `migration.uisp_connection.manage` (`ADMIN_ONLY`, ADR-120 ola 2, D-3). La clave entra solo en el
+ * PUT y nunca sale.
  */
 @ApiTags('migration')
 @ApiBearerAuth('access-token')
 @UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard, PermissionsGuard)
 @Roles(UserRole.ADMIN)
-@Permissions(AccessPermissionKey.MIGRATION_IMPORT_MANAGE)
+@Permissions(AccessPermissionKey.MIGRATION_UISP_CONNECTION_MANAGE)
 @SkipAudit()
 @ApiUnauthorizedResponse({ description: 'La sesión no es válida.' })
-@ApiForbiddenResponse({ description: 'Se requiere ADMIN con migration.import.manage.' })
+@ApiForbiddenResponse({ description: 'Se requiere ADMIN con migration.uisp_connection.manage.' })
 @Controller('migration/uisp-connection')
 @TenantAudience()
 export class MigrationSourceConnectionController {
@@ -166,10 +167,10 @@ export class MigrationSourceConnectionController {
 @ApiBearerAuth('access-token')
 @UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard, PermissionsGuard)
 @Roles(UserRole.ADMIN)
-@Permissions(AccessPermissionKey.MIGRATION_IMPORT_MANAGE)
+@Permissions(AccessPermissionKey.MIGRATION_USERS_IMPORT_MANAGE)
 @SkipAudit()
 @ApiUnauthorizedResponse({ description: 'La sesión no es válida.' })
-@ApiForbiddenResponse({ description: 'Se requiere ADMIN con migration.import.manage.' })
+@ApiForbiddenResponse({ description: 'Se requiere ADMIN con migration.users.import.manage.' })
 @Controller('migration/uisp-users')
 @TenantAudience()
 export class MigrationUispUsersController {

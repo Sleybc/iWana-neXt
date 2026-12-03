@@ -22,20 +22,13 @@ import {
 import { Throttle } from '@nestjs/throttler';
 import { memoryStorage } from 'multer';
 import { TenantContext } from '@iwana/db';
-import {
-  AccessPermissionKey,
-  AuditAction,
-  UserRole,
-  privacyEvidenceResponseSchema,
-} from '@iwana/shared';
+import { AccessPermissionKey, AuditAction, privacyEvidenceResponseSchema } from '@iwana/shared';
 import { Permissions } from '../../access-control/decorators/permissions.decorator';
 import { PermissionsGuard } from '../../access-control/guards/permissions.guard';
 import { AuditEntity } from '../../audit/decorators/audit-entity.decorator';
 import { SkipAudit } from '../../audit/decorators/skip-audit.decorator';
 import { AuditService } from '../../audit/audit.service';
-import { Roles } from '../../auth/decorators/roles.decorator';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
-import { RolesGuard } from '../../auth/guards/roles.guard';
 import { CurrentUser } from '../../auth/decorators/current-user.decorator';
 import type { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
 import { MediaService } from '../../media/media.service';
@@ -46,7 +39,7 @@ import { TenantAudience } from '../../auth/decorators/audience.decorator';
 
 @ApiTags('privacy')
 @ApiBearerAuth('access-token')
-@UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard, PermissionsGuard)
+@UseGuards(JwtAuthGuard, AudienceGuard, PermissionsGuard)
 @AuditEntity('PrivacyEvidence')
 @Controller('privacy/evidence')
 @TenantAudience()
@@ -57,7 +50,6 @@ export class PrivacyEvidenceController {
   ) {}
 
   @Post()
-  @Roles(UserRole.ADMIN, UserRole.AUDITOR)
   @Permissions(AccessPermissionKey.PRIVACY_MANAGE)
   @SkipAudit()
   @HttpCode(HttpStatus.CREATED)

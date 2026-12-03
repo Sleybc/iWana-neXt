@@ -129,7 +129,7 @@ describe('Conexión con UISP', () => {
     connectionSpy.mockResolvedValue(null);
     const saveSpy = jest.spyOn(migrationApi, 'saveUispConnection');
     const user = userEvent.setup();
-    render(<MigrationUispUsersSection />);
+    render(<MigrationUispUsersSection canManageUsers canManageConnection />);
     expect(await screen.findByText('Aún no hay conexión con UISP')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Traer usuarios de UISP/ })).toBeDisabled();
 
@@ -148,7 +148,7 @@ describe('Conexión con UISP', () => {
       .spyOn(migrationApi, 'saveUispConnection')
       .mockResolvedValue(connection({ trustedCertificateSha256: 'ab'.repeat(32) }));
     const user = userEvent.setup();
-    const { container } = render(<MigrationUispUsersSection />);
+    const { container } = render(<MigrationUispUsersSection canManageUsers canManageConnection />);
     await user.type(await screen.findByLabelText('Dirección de UISP'), 'https://uisp.ejemplo.test');
     const keyInput = screen.getByLabelText('Clave de aplicación');
     expect(keyInput).toHaveAttribute('type', 'password');
@@ -194,7 +194,7 @@ describe('Conexión con UISP', () => {
       }),
     );
     const user = userEvent.setup();
-    render(<MigrationUispUsersSection />);
+    render(<MigrationUispUsersSection canManageUsers canManageConnection />);
     await user.type(await screen.findByLabelText('Dirección de UISP'), 'https://uisp.ejemplo.test');
     await user.type(screen.getByLabelText('Clave de aplicación'), APP_KEY);
     await user.click(screen.getByRole('button', { name: 'Probar y guardar' }));
@@ -212,7 +212,7 @@ describe('Conexión con UISP', () => {
       )
       .mockResolvedValueOnce(connection());
     const user = userEvent.setup();
-    render(<MigrationUispUsersSection />);
+    render(<MigrationUispUsersSection canManageUsers canManageConnection />);
     expect(await screen.findAllByText('Conexión correcta')).not.toHaveLength(0);
     expect(screen.getByText(/Conexión correcta · /)).toBeInTheDocument();
 
@@ -226,7 +226,7 @@ describe('Conexión con UISP', () => {
   it('retirar pide confirmación', async () => {
     const removeSpy = jest.spyOn(migrationApi, 'removeUispConnection').mockResolvedValue();
     const user = userEvent.setup();
-    render(<MigrationUispUsersSection />);
+    render(<MigrationUispUsersSection canManageUsers canManageConnection />);
     await user.click(await screen.findByRole('button', { name: 'Retirar' }));
     let dialog = await screen.findByRole('dialog', { name: 'Retirar la conexión con UISP' });
     await user.click(within(dialog).getByRole('button', { name: 'Cancelar' }));
@@ -252,7 +252,7 @@ describe('Traer usuarios de UISP', () => {
       .spyOn(migrationApi, 'fetchUispUsers')
       .mockResolvedValue({ status: 'EN_CURSO', requestedAt: '2026-11-15T11:00:00.000Z' });
     const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
-    render(<MigrationUispUsersSection />);
+    render(<MigrationUispUsersSection canManageUsers canManageConnection />);
     expect(await screen.findByText('Aún no has traído usuarios de UISP')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /Traer usuarios de UISP/ }));
@@ -276,13 +276,56 @@ describe('Traer usuarios de UISP', () => {
     expect(listSpy).toHaveBeenCalledTimes(calls);
   });
 
+  it('sin la clave de la credencial no la consulta y sondea solo la lista', async () => {
+    jest.useFakeTimers();
+    listSpy
+      .mockResolvedValueOnce(list([], null))
+      .mockResolvedValue(list([uispUser(1)], '2026-11-15T11:00:00.000Z'));
+    const fetchSpy = jest
+      .spyOn(migrationApi, 'fetchUispUsers')
+      .mockResolvedValue({ status: 'EN_CURSO', requestedAt: '2026-11-15T11:00:00.000Z' });
+    const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
+    render(<MigrationUispUsersSection canManageUsers canManageConnection={false} />);
+    expect(await screen.findByText('Aún no has traído usuarios de UISP')).toBeInTheDocument();
+    expect(screen.queryByText('Aún no hay conexión con UISP')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /Traer usuarios de UISP/ }));
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    await screen.findByText(TRAYENDO);
+    await act(async () => {
+      jest.advanceTimersByTime(4_000);
+    });
+    expect(await screen.findByText('Lista actualizada: 1 usuario de UISP.')).toBeInTheDocument();
+    expect(connectionSpy).not.toHaveBeenCalled();
+  });
+
+  it('sin canManageUsers no consulta ni muestra la lista de usuarios, solo la conexión', async () => {
+    render(<MigrationUispUsersSection canManageUsers={false} canManageConnection />);
+    expect(await screen.findByText('Conexión con UISP')).toBeInTheDocument();
+    expect(connectionSpy).toHaveBeenCalledTimes(1);
+    expect(listSpy).not.toHaveBeenCalled();
+    expect(screen.queryByText('Usuarios de UISP')).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /Traer usuarios de UISP/ }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('sin ninguna de las dos claves no consulta nada ni muestra bloques', () => {
+    const { container } = render(
+      <MigrationUispUsersSection canManageUsers={false} canManageConnection={false} />,
+    );
+    expect(connectionSpy).not.toHaveBeenCalled();
+    expect(listSpy).not.toHaveBeenCalled();
+    expect(container).toBeEmptyDOMElement();
+  });
+
   it('espera una lectura de varios minutos y solo se rinde a los 10', async () => {
     jest.useFakeTimers();
     jest
       .spyOn(migrationApi, 'fetchUispUsers')
       .mockResolvedValue({ status: 'EN_CURSO', requestedAt: '2026-11-15T11:00:00.000Z' });
     const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
-    render(<MigrationUispUsersSection />);
+    render(<MigrationUispUsersSection canManageUsers canManageConnection />);
     await user.click(await screen.findByRole('button', { name: /Traer usuarios de UISP/ }));
     expect(await screen.findByText(TRAYENDO)).toBeInTheDocument();
 
@@ -312,7 +355,7 @@ describe('Traer usuarios de UISP', () => {
       .spyOn(migrationApi, 'fetchUispUsers')
       .mockResolvedValue({ status: 'EN_CURSO', requestedAt: '2026-11-15T11:00:00.000Z' });
     const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
-    render(<MigrationUispUsersSection />);
+    render(<MigrationUispUsersSection canManageUsers canManageConnection />);
     await user.click(await screen.findByRole('button', { name: /Traer usuarios de UISP/ }));
     expect(await screen.findByText(/Trayendo usuarios…/)).toBeInTheDocument();
     await act(async () => {
@@ -329,7 +372,7 @@ describe('Traer usuarios de UISP', () => {
       .spyOn(migrationApi, 'fetchUispUsers')
       .mockRejectedValue(new ApiError(409, 'MIGRATION_SOURCE_NOT_CONFIGURED', 'x'));
     const user = userEvent.setup();
-    render(<MigrationUispUsersSection />);
+    render(<MigrationUispUsersSection canManageUsers canManageConnection />);
     await user.click(await screen.findByRole('button', { name: /Traer usuarios de UISP/ }));
     expect(await screen.findByText('Configura primero la conexión con UISP.')).toBeInTheDocument();
   });
@@ -366,7 +409,7 @@ describe('Lista de revisión', () => {
 
   it('muestra los pendientes por defecto, sin códigos, y filtra por estado', async () => {
     const user = userEvent.setup();
-    render(<MigrationUispUsersSection />);
+    render(<MigrationUispUsersSection canManageUsers canManageConnection />);
     expect(await screen.findByText('Persona 1')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Pendientes/ })).toHaveAttribute(
       'aria-pressed',
@@ -393,7 +436,7 @@ describe('Lista de revisión', () => {
   it('crear en lote envía el rol y pide el nombre de los «sin datos»', async () => {
     const resolveSpy = jest.spyOn(migrationApi, 'resolveUispUsers').mockResolvedValue(resolved());
     const user = userEvent.setup();
-    render(<MigrationUispUsersSection />);
+    render(<MigrationUispUsersSection canManageUsers canManageConnection />);
     await user.click(await screen.findByLabelText('Seleccionar todos los usuarios visibles'));
     expect(screen.getByText('3 usuarios seleccionados.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Crear (3)' })).toBeDisabled();
@@ -474,7 +517,7 @@ describe('Lista de revisión', () => {
         .mockResolvedValue(allProfiles);
       const resolveSpy = jest.spyOn(migrationApi, 'resolveUispUsers').mockResolvedValue(resolved());
       const user = userEvent.setup();
-      render(<MigrationUispUsersSection />);
+      render(<MigrationUispUsersSection canManageUsers canManageConnection />);
       const dialog = await openCreate(user);
       expect(await within(dialog).findByLabelText('Supervisor de zona')).not.toBeChecked();
       expect(within(dialog).queryByLabelText('Inactivo')).not.toBeInTheDocument();
@@ -516,7 +559,7 @@ describe('Lista de revisión', () => {
       ]);
       const resolveSpy = jest.spyOn(migrationApi, 'resolveUispUsers').mockResolvedValue(resolved());
       const user = userEvent.setup();
-      render(<MigrationUispUsersSection />);
+      render(<MigrationUispUsersSection canManageUsers canManageConnection />);
       let dialog = await openCreate(user);
       await user.click(await within(dialog).findByLabelText('Supervisor de zona'));
       await user.click(within(dialog).getByRole('button', { name: 'Cancelar' }));
@@ -537,7 +580,7 @@ describe('Lista de revisión', () => {
       );
       jest.spyOn(accessControlApi, 'listProfiles').mockResolvedValue([allProfiles[1]!]);
       const user = userEvent.setup();
-      render(<MigrationUispUsersSection />);
+      render(<MigrationUispUsersSection canManageUsers canManageConnection />);
       const dialog = await openCreate(user);
       expect(
         await within(dialog).findByText('No hay roles de empresa activos para asignar'),
@@ -554,7 +597,7 @@ describe('Lista de revisión', () => {
         .mockRejectedValueOnce(new Error('fallo'))
         .mockResolvedValue(allProfiles);
       const user = userEvent.setup();
-      render(<MigrationUispUsersSection />);
+      render(<MigrationUispUsersSection canManageUsers canManageConnection />);
       const dialog = await openCreate(user);
       expect(
         await within(dialog).findByText(/No pudimos cargar los roles de empresa/),
@@ -571,7 +614,7 @@ describe('Lista de revisión', () => {
         .mockResolvedValue(allProfiles);
       const resolveSpy = jest.spyOn(migrationApi, 'resolveUispUsers').mockResolvedValue(resolved());
       const user = userEvent.setup();
-      render(<MigrationUispUsersSection />);
+      render(<MigrationUispUsersSection canManageUsers canManageConnection />);
       const dialog = await openCreate(user);
       expect(within(dialog).queryByText('Roles de empresa (opcional)')).not.toBeInTheDocument();
       await user.click(within(dialog).getByRole('button', { name: 'Crear' }));
@@ -589,7 +632,7 @@ describe('Lista de revisión', () => {
       const resolveSpy = jest.spyOn(migrationApi, 'resolveUispUsers');
       resolveSpy.mockResolvedValueOnce(resolved(2));
       const user = userEvent.setup();
-      render(<MigrationUispUsersSection />);
+      render(<MigrationUispUsersSection canManageUsers canManageConnection />);
       let dialog = await openCreate(user);
       await user.click(await within(dialog).findByLabelText('Supervisor de zona'));
       await user.click(within(dialog).getByRole('button', { name: 'Crear' }));
@@ -622,7 +665,7 @@ describe('Lista de revisión', () => {
         .spyOn(migrationApi, 'resolveUispUsers')
         .mockRejectedValue(new ApiError(403, 'FORBIDDEN', 'x'));
       const user = userEvent.setup();
-      render(<MigrationUispUsersSection />);
+      render(<MigrationUispUsersSection canManageUsers canManageConnection />);
       const dialog = await openCreate(user);
       await user.click(await within(dialog).findByLabelText('Supervisor de zona'));
       await user.click(within(dialog).getByRole('button', { name: 'Crear' }));
@@ -636,7 +679,7 @@ describe('Lista de revisión', () => {
   it('enlazar envía solo las filas con coincidencia', async () => {
     const resolveSpy = jest.spyOn(migrationApi, 'resolveUispUsers').mockResolvedValue(resolved());
     const user = userEvent.setup();
-    render(<MigrationUispUsersSection />);
+    render(<MigrationUispUsersSection canManageUsers canManageConnection />);
     await user.click(await screen.findByLabelText('Seleccionar a Persona 1'));
     await user.click(screen.getByLabelText('Seleccionar a Persona 2'));
     await user.click(screen.getByRole('button', { name: 'Enlazar (1)' }));
@@ -659,7 +702,7 @@ describe('Lista de revisión', () => {
         new ApiError(422, 'MIGRATION_MAPPING_TARGET_INVALID', 'x', { reason: 'SIN_COINCIDENCIA' }),
       );
     const user = userEvent.setup();
-    render(<MigrationUispUsersSection />);
+    render(<MigrationUispUsersSection canManageUsers canManageConnection />);
     await user.click(await screen.findByLabelText('Seleccionar a Persona 1'));
     await user.click(screen.getByRole('button', { name: 'Enlazar (1)' }));
     expect(
@@ -674,7 +717,7 @@ describe('Lista de revisión', () => {
       .spyOn(migrationApi, 'resolveUispUsers')
       .mockRejectedValue(new ApiError(409, 'MIGRATION_UISP_USER_ALREADY_RESOLVED', 'x'));
     const user = userEvent.setup();
-    render(<MigrationUispUsersSection />);
+    render(<MigrationUispUsersSection canManageUsers canManageConnection />);
     await user.click(await screen.findByLabelText('Seleccionar a Persona 1'));
     await user.click(screen.getByRole('button', { name: 'Enlazar (1)' }));
     expect(await screen.findByText('Ese usuario de UISP ya se revisó.')).toBeInTheDocument();
@@ -683,7 +726,7 @@ describe('Lista de revisión', () => {
   it('descartar pide confirmación y envía las filas pendientes', async () => {
     const resolveSpy = jest.spyOn(migrationApi, 'resolveUispUsers').mockResolvedValue(resolved());
     const user = userEvent.setup();
-    render(<MigrationUispUsersSection />);
+    render(<MigrationUispUsersSection canManageUsers canManageConnection />);
     await user.click(await screen.findByLabelText('Seleccionar a Persona 2'));
     await user.click(screen.getByRole('button', { name: 'Descartar (1)' }));
     let dialog = await screen.findByRole('dialog', { name: 'Descartar 1 usuario de UISP' });
@@ -710,7 +753,7 @@ describe('Lista de revisión', () => {
       .spyOn(migrationApi, 'fetchUispUsers')
       .mockResolvedValue({ status: 'EN_CURSO', requestedAt: '2026-11-15T11:00:00.000Z' });
     const user = userEvent.setup();
-    render(<MigrationUispUsersSection />);
+    render(<MigrationUispUsersSection canManageUsers canManageConnection />);
     expect(await screen.findByText('Persona 1')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Recuperar' })).toBeDisabled();
 
@@ -733,7 +776,7 @@ describe('Lista de revisión', () => {
     jest.spyOn(migrationApi, 'reopenUispUsers').mockResolvedValue({ recuperados: 0, omitidos: 1 });
     const fetchSpy = jest.spyOn(migrationApi, 'fetchUispUsers');
     const user = userEvent.setup();
-    render(<MigrationUispUsersSection />);
+    render(<MigrationUispUsersSection canManageUsers canManageConnection />);
     await user.click(await screen.findByRole('button', { name: /Descartados/ }));
     await user.click(screen.getByLabelText('Seleccionar todos los usuarios visibles'));
     await user.click(screen.getByRole('button', { name: 'Recuperar (1)' }));
@@ -746,7 +789,7 @@ describe('Lista de revisión', () => {
       .spyOn(migrationApi, 'resolveUispUsers')
       .mockRejectedValue(new ApiError(422, 'MIGRATION_USER_ROLE_NOT_ALLOWED', 'x'));
     const user = userEvent.setup();
-    render(<MigrationUispUsersSection />);
+    render(<MigrationUispUsersSection canManageUsers canManageConnection />);
     await user.click(await screen.findByLabelText('Seleccionar a Persona 2'));
     await user.selectOptions(screen.getByLabelText('Rol para crear'), UserRole.SUPPORT);
     await user.click(screen.getByRole('button', { name: 'Crear (1)' }));
@@ -771,7 +814,7 @@ describe('Lista de revisión', () => {
     });
     listSpy.mockResolvedValue(list([...rows, extra]));
     const user = userEvent.setup();
-    render(<MigrationUispUsersSection />);
+    render(<MigrationUispUsersSection canManageUsers canManageConnection />);
     await user.click(await screen.findByRole('button', { name: /Creados/ }));
     expect(screen.getByRole('button', { name: 'Enviar invitación' })).toBeDisabled();
     await user.click(screen.getByLabelText('Seleccionar todos los usuarios visibles'));
@@ -872,7 +915,7 @@ describe('Enlazar con… un usuario de iWana existente', () => {
   });
 
   async function openLinkDialog(user: ReturnType<typeof userEvent.setup>) {
-    render(<MigrationUispUsersSection />);
+    render(<MigrationUispUsersSection canManageUsers canManageConnection />);
     expect(
       await screen.findByText(/usa «Enlazar con…» en vez de Crear para no\s+duplicarla/),
     ).toBeInTheDocument();
@@ -886,7 +929,7 @@ describe('Enlazar con… un usuario de iWana existente', () => {
 
   it('solo las filas pendientes ofrecen «Enlazar con…»', async () => {
     const user = userEvent.setup();
-    render(<MigrationUispUsersSection />);
+    render(<MigrationUispUsersSection canManageUsers canManageConnection />);
     await screen.findByText('Usuario de UISP n.º 2156 (sin datos)');
     await user.click(screen.getByRole('button', { name: /Todos/ }));
     expect(screen.getAllByRole('button', { name: /^Enlazar con…/ })).toHaveLength(1);
@@ -1013,7 +1056,7 @@ describe('Importar nombres del personal eliminado (spec v1.6 §2.2.1)', () => {
       desconocidos: 4,
     });
     const user = userEvent.setup();
-    render(<MigrationUispUsersSection />);
+    render(<MigrationUispUsersSection canManageUsers canManageConnection />);
     await screen.findByRole('button', { name: 'Importar nombres' });
     listSpy.mockClear();
     await user.upload(
@@ -1039,7 +1082,7 @@ describe('Importar nombres del personal eliminado (spec v1.6 §2.2.1)', () => {
   it('no envía un archivo inválido y explica el motivo', async () => {
     const importSpy = jest.spyOn(migrationApi, 'importUispUserNames');
     const user = userEvent.setup();
-    render(<MigrationUispUsersSection />);
+    render(<MigrationUispUsersSection canManageUsers canManageConnection />);
     await screen.findByRole('button', { name: 'Importar nombres' });
     await user.upload(
       screen.getByLabelText(/Archivo CSV con los nombres/),
@@ -1054,7 +1097,7 @@ describe('Importar nombres del personal eliminado (spec v1.6 §2.2.1)', () => {
       .spyOn(migrationApi, 'importUispUserNames')
       .mockRejectedValue(new ApiError(403, 'FORBIDDEN', 'x'));
     const user = userEvent.setup();
-    render(<MigrationUispUsersSection />);
+    render(<MigrationUispUsersSection canManageUsers canManageConnection />);
     await screen.findByRole('button', { name: 'Importar nombres' });
     await user.upload(
       screen.getByLabelText(/Archivo CSV con los nombres/),
@@ -1066,7 +1109,7 @@ describe('Importar nombres del personal eliminado (spec v1.6 §2.2.1)', () => {
 
   it('muestra el nombre importado en la fila y la deja «Sin datos» en UISP', async () => {
     listSpy.mockResolvedValue(list([named]));
-    render(<MigrationUispUsersSection />);
+    render(<MigrationUispUsersSection canManageUsers canManageConnection />);
     const row = (await screen.findByRole('rowheader', { name: 'Ana Prueba' })).closest('tr')!;
     expect(within(row).getByText('Sin datos')).toBeInTheDocument();
     expect(screen.queryByText(/sin datos\)/)).not.toBeInTheDocument();
@@ -1076,7 +1119,7 @@ describe('Importar nombres del personal eliminado (spec v1.6 §2.2.1)', () => {
     listSpy.mockResolvedValue(list([named]));
     const resolveSpy = jest.spyOn(migrationApi, 'resolveUispUsers').mockResolvedValue(resolved());
     const user = userEvent.setup();
-    render(<MigrationUispUsersSection />);
+    render(<MigrationUispUsersSection canManageUsers canManageConnection />);
     await user.click(await screen.findByLabelText('Seleccionar todos los usuarios visibles'));
     await user.selectOptions(screen.getByLabelText('Rol para crear'), UserRole.TECHNICIAN);
     await user.click(screen.getByRole('button', { name: 'Crear (1)' }));
@@ -1101,7 +1144,7 @@ describe('Importar nombres del personal eliminado (spec v1.6 §2.2.1)', () => {
       desconocidos: 0,
     });
     const user = userEvent.setup();
-    render(<MigrationUispUsersSection />);
+    render(<MigrationUispUsersSection canManageUsers canManageConnection />);
     await user.click(await screen.findByLabelText('Seleccionar todos los usuarios visibles'));
     await user.selectOptions(screen.getByLabelText('Rol para crear'), UserRole.TECHNICIAN);
     await user.click(screen.getByRole('button', { name: 'Crear (1)' }));

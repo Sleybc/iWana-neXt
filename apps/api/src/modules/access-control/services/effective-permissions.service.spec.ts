@@ -346,4 +346,109 @@ describe('EffectivePermissionsService', () => {
       expect(runInTenantSchema).not.toHaveBeenCalled();
     });
   });
+
+  describe('suspensiones D7.4 (ADR-120 ola 2, SR2-05)', () => {
+    function managerFor(role: UserRole, keys: AccessPermissionKey[], suspended: string[]) {
+      return {
+        findOne: jest.fn().mockResolvedValue({ id: 'user-9', tenantId: 'tenant-test', role }),
+        find: jest
+          .fn()
+          .mockResolvedValueOnce([
+            {
+              id: 'assignment-9',
+              profileId: 'profile-162',
+              userId: 'user-9',
+              tenantId: 'tenant-test',
+              isActive: true,
+              validFrom: '2026-01-01',
+              validTo: null,
+            },
+          ])
+          .mockResolvedValueOnce([
+            {
+              id: 'profile-162',
+              tenantId: 'tenant-test',
+              baseRoleConstraint: 'NOC',
+              isActive: true,
+            },
+          ])
+          .mockResolvedValueOnce(
+            keys.map((permissionKey) => ({
+              profileId: 'profile-162',
+              tenantId: 'tenant-test',
+              permissionKey,
+            })),
+          ),
+        query: jest.fn().mockResolvedValue(suspended.map((permissionKey) => ({ permissionKey }))),
+      };
+    }
+
+    function run(manager: ReturnType<typeof managerFor>, scopedSiteId?: string) {
+      (runInTenantSchema as jest.Mock).mockImplementation(
+        async (_ds, _schema, callback: (qr: { manager: typeof manager }) => unknown) =>
+          callback({ manager }),
+      );
+      return service.getEffectivePermissionsForUser('user-9', scopedSiteId);
+    }
+
+    it('un técnico con el perfil 162 no recibe las claves de red suspendidas, de empresa ni de sede', async () => {
+      const keys = [
+        AccessPermissionKey.NETWORK_CATALOG_READ,
+        AccessPermissionKey.NETWORK_PROVISIONING_EXECUTE,
+        AccessPermissionKey.SETTINGS_READ,
+      ];
+      const suspended = [
+        AccessPermissionKey.NETWORK_CATALOG_READ,
+        AccessPermissionKey.NETWORK_PROVISIONING_EXECUTE,
+      ];
+      const company = managerFor(UserRole.TECHNICIAN, keys, suspended);
+      await expect(run(company)).resolves.toEqual([AccessPermissionKey.SETTINGS_READ]);
+      expect(company.query).toHaveBeenCalledWith(
+        expect.stringContaining('FROM access_permission_suspensions'),
+        ['tenant-test', 'user-9'],
+      );
+
+      const site = managerFor(UserRole.TECHNICIAN, keys, suspended);
+      await expect(run(site, 'site-a')).resolves.toEqual([AccessPermissionKey.SETTINGS_READ]);
+    });
+
+    it('confirmada (sin fila de suspensión), la clave vuelve a contar', async () => {
+      const manager = managerFor(
+        UserRole.TECHNICIAN,
+        [AccessPermissionKey.NETWORK_CATALOG_READ],
+        [],
+      );
+      await expect(run(manager)).resolves.toEqual([AccessPermissionKey.NETWORK_CATALOG_READ]);
+    });
+
+    it('no consulta las suspensiones si ninguna clave del usuario es suspendible', async () => {
+      const manager = managerFor(UserRole.TECHNICIAN, [AccessPermissionKey.SETTINGS_READ], []);
+      await expect(run(manager)).resolves.toEqual([AccessPermissionKey.SETTINGS_READ]);
+      expect(manager.query).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('vaciado de la caché al arrancar (ADR-120 D8, SR2-05)', () => {
+    it('borra por lotes todas las claves access:perms:* y nunca lanza', async () => {
+      const redis = {
+        scan: jest
+          .fn()
+          .mockResolvedValueOnce(['7', ['access:perms:t1:u1', 'access:perms:t2:u2']])
+          .mockResolvedValueOnce(['0', []]),
+        del: jest.fn().mockResolvedValue(2),
+      };
+      const booting = new EffectivePermissionsService(
+        {} as never,
+        redis as unknown as ConstructorParameters<typeof EffectivePermissionsService>[1],
+      );
+      await booting.onApplicationBootstrap();
+      expect(redis.scan).toHaveBeenNthCalledWith(1, '0', 'MATCH', 'access:perms:*', 'COUNT', 500);
+      expect(redis.scan).toHaveBeenNthCalledWith(2, '7', 'MATCH', 'access:perms:*', 'COUNT', 500);
+      expect(redis.del).toHaveBeenCalledTimes(1);
+      expect(redis.del).toHaveBeenCalledWith('access:perms:t1:u1', 'access:perms:t2:u2');
+
+      redis.scan.mockRejectedValueOnce(new Error('redis caído'));
+      await expect(booting.onApplicationBootstrap()).resolves.toBeUndefined();
+    });
+  });
 });

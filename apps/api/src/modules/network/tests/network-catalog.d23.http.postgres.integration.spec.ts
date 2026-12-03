@@ -24,11 +24,13 @@ import { EffectivePermissionScopeAdapter } from '../../access-control/ports/effe
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import type { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
 import { NetworkCatalogController } from '../network-catalog.controller';
+import { NetworkProvisioningController } from '../network-provisioning.controller';
+import { ServiceProvisioningService } from '../service-provisioning.service';
 import { NetworkCatalogService } from '../network-catalog.service';
 import { NetworkInterfaceCatalogService } from '../network-interface-catalog.service';
 import { NetworkAuthorizationFacade } from '../authorization/network-authorization.facade';
 import { NetworkTenantGuard } from '../guards/network-tenant.guard';
-import { RolesGuard } from '../../auth/guards/roles.guard';
+import { TenantAwareThrottlerGuard } from '../../tasks/guards/tenant-aware-throttler.guard';
 import { NetworkActorReadPort } from '../ports/network-actor-read.port';
 import { OrganizationSiteReadPort } from '../../organization/ports/organization-site-read.port';
 import { CommercialNodeReadPort } from '../../tenant/ports/commercial-node-read.port';
@@ -42,6 +44,7 @@ import {
   applyTenantMigrationsInOrder,
   createTenantDataSource,
 } from '../../../../../../packages/database/src/migrations/tenant/runner';
+import { AccessOla2KeysSuspensions2300000000230 } from '../../../../../../packages/database/src/migrations/tenant/230_access_ola2_keys_suspensions';
 import { ephemeralSchemaName } from '../../../../../../packages/database/test/ephemeral-schema';
 
 const dbAvailable = process.env['IWANA_DB_INTEGRATION_AVAILABLE'] === 'true';
@@ -63,6 +66,9 @@ describeWithDb('Network catalog D23 — HTTP real con permisos efectivos en Post
   let siteBManageActorId: string;
   let tenantWideReadActorId: string;
   let tenantWideManageActorId: string;
+  let suspendedTechnicianId: string;
+  let provisioningTechnicianId: string;
+  const reserve = jest.fn();
   let siteAId: string;
   let siteBId: string;
   let routerAId: string;
@@ -85,6 +91,7 @@ describeWithDb('Network catalog D23 — HTTP real con permisos efectivos en Post
 
   const context = () => ({ tenantId, schemaName, tenantSlug: schemaName });
   let selectedActorId = '';
+  let selectedRole: UserRole = UserRole.NOC;
   let ownerSiteReadPort: {
     findReferenceById: jest.Mock;
     findRouterSummaryById: jest.Mock;
@@ -128,7 +135,7 @@ describeWithDb('Network catalog D23 — HTTP real con permisos efectivos en Post
     }
   };
 
-  const insertUser = async (id: string): Promise<void> => {
+  const insertUser = async (id: string, role: UserRole = UserRole.NOC): Promise<void> => {
     await dataSource.query(
       `INSERT INTO "${schemaName}".users
         (id, email, email_hmac, password_hash, role, status, tenant_id)
@@ -138,7 +145,7 @@ describeWithDb('Network catalog D23 — HTTP real con permisos efectivos en Post
         `${id}@example.invalid`,
         randomUUID().replaceAll('-', '').padEnd(64, '0'),
         'test-only-hash',
-        UserRole.NOC,
+        role,
         'ACTIVE',
         tenantId,
       ],
@@ -183,6 +190,8 @@ describeWithDb('Network catalog D23 — HTTP real con permisos efectivos en Post
     siteBManageActorId = randomUUID();
     tenantWideReadActorId = randomUUID();
     tenantWideManageActorId = randomUUID();
+    suspendedTechnicianId = randomUUID();
+    provisioningTechnicianId = randomUUID();
     siteAId = randomUUID();
     siteBId = randomUUID();
     routerAId = randomUUID();
@@ -245,6 +254,36 @@ describeWithDb('Network catalog D23 — HTTP real con permisos efectivos en Post
     await insertProfile(tenantWideManageActorId, null, [
       AccessPermissionKey.NETWORK_CATALOG_MANAGE,
     ]);
+    // SR2-05: un técnico con la lectura de red por un perfil, suspendida por la migración 230.
+    await insertUser(suspendedTechnicianId, UserRole.TECHNICIAN);
+    await insertProfile(suspendedTechnicianId, null, [AccessPermissionKey.NETWORK_CATALOG_READ]);
+    await dataSource.query(
+      `INSERT INTO "${schemaName}".access_permission_suspensions
+        (tenant_id, user_id, permission_key)
+       VALUES ($1, $2, $3)`,
+      [tenantId, suspendedTechnicianId, AccessPermissionKey.NETWORK_CATALOG_READ],
+    );
+    // SR2-05: un técnico con el perfil real de la 162 («Acceso estándar Aprovisionamiento»),
+    // asignado antes de la 230; la 230 suspende sus claves de red.
+    await insertUser(provisioningTechnicianId, UserRole.TECHNICIAN);
+    await dataSource.query(
+      `INSERT INTO "${schemaName}".user_access_profiles
+        (id, tenant_id, user_id, profile_id, valid_from, is_active)
+       SELECT $1, $2, $3, id, (now() AT TIME ZONE 'America/Bogota')::date, true
+         FROM "${schemaName}".access_profiles
+        WHERE name = 'Acceso estándar Aprovisionamiento' AND deleted_at IS NULL`,
+      [randomUUID(), tenantId, provisioningTechnicianId],
+    );
+    const migrationRunner = dataSource.createQueryRunner();
+    await migrationRunner.connect();
+    try {
+      await migrationRunner.startTransaction();
+      await migrationRunner.query(`SET LOCAL search_path TO "${schemaName}"`);
+      await new AccessOla2KeysSuspensions2300000000230().up(migrationRunner);
+      await migrationRunner.commitTransaction();
+    } finally {
+      await migrationRunner.release();
+    }
     // ck_network_routers_methods (160) exige al menos un método de control.
     await dataSource.query(
       `INSERT INTO "${schemaName}".network_routers
@@ -312,14 +351,19 @@ describeWithDb('Network catalog D23 — HTTP real con permisos efectivos en Post
     );
 
     const moduleRef = await Test.createTestingModule({
-      controllers: [NetworkCatalogController],
+      controllers: [NetworkCatalogController, NetworkProvisioningController],
       providers: [
         { provide: NetworkCatalogService, useValue: catalogService },
+        // Doble: la prueba de reserve solo mira si el marcador deja llegar al servicio.
+        { provide: ServiceProvisioningService, useValue: { reserve } },
         { provide: NetworkInterfaceCatalogService, useValue: interfaceService },
+        { provide: NetworkAuthorizationFacade, useValue: networkAuthorization },
         NetworkTenantGuard,
-        RolesGuard,
       ],
     })
+      // El límite por tenant lo prueba su propia spec; aquí no hay Redis.
+      .overrideGuard(TenantAwareThrottlerGuard)
+      .useValue({ canActivate: () => true })
       .overrideGuard(JwtAuthGuard)
       .useValue({
         canActivate: (executionContext: {
@@ -328,7 +372,7 @@ describeWithDb('Network catalog D23 — HTTP real con permisos efectivos en Post
           const claims = jwtTenantContextOverride ?? { tenantId, schemaName };
           executionContext.switchToHttp().getRequest().user = {
             sub: selectedActorId,
-            role: UserRole.NOC,
+            role: selectedRole,
             type: 'tenant',
             tenantId: claims.tenantId,
             schemaName: claims.schemaName,
@@ -359,6 +403,7 @@ describeWithDb('Network catalog D23 — HTTP real con permisos efectivos en Post
 
   beforeEach(async () => {
     selectedActorId = actorId;
+    selectedRole = UserRole.NOC;
     jwtTenantContextOverride = undefined;
     queryLog.length = 0;
     jest.clearAllMocks();
@@ -404,6 +449,67 @@ describeWithDb('Network catalog D23 — HTTP real con permisos efectivos en Post
     expect(ownerSiteReadPort.findRouterSummaryById).not.toHaveBeenCalled();
     expect(ownerSiteReadPort.findRouterSummariesByIds).toHaveBeenCalledWith([siteAId]);
     expect(commercialNodeReadPort.findRouterSummaryById).not.toHaveBeenCalled();
+  });
+
+  it('una clave suspendida (D7.4) no autoriza hasta que el administrador la confirma (SR2-05)', async () => {
+    selectedActorId = suspendedTechnicianId;
+    await request(app.getHttpServer()).get('/network/routers').expect(403);
+    expect(queryLog.some((query) => query.includes('network_routers'))).toBe(false);
+
+    // Confirmar es quitar la suspensión; la caché del cálculo es un stub sin aciertos.
+    await dataSource.query(
+      `DELETE FROM "${schemaName}".access_permission_suspensions WHERE user_id = $1`,
+      [suspendedTechnicianId],
+    );
+    const response = await request(app.getHttpServer()).get('/network/routers').expect(200);
+    expect(response.body.data.map((router: { id: string }) => router.id).sort()).toEqual(
+      [routerAId, routerBId].sort(),
+    );
+  });
+
+  it('reserve: el técnico con el perfil 162 suspendido recibe el mismo 403 que quien no tiene la clave, sin escribir (SR2-03, SR2-05)', async () => {
+    const body = {
+      executionOrderId: randomUUID(),
+      routerId: routerAId,
+      ipv4NetworkId: randomUUID(),
+      controlParams: { method: 'SIMPLE_QUEUE_STATIC_IP', queueName: 'cola-prueba' },
+    };
+    const suspended = await dataSource.query(
+      `SELECT permission_key FROM "${schemaName}".access_permission_suspensions
+        WHERE user_id = $1 ORDER BY permission_key`,
+      [provisioningTechnicianId],
+    );
+    expect(suspended.map((row: { permission_key: string }) => row.permission_key)).toContain(
+      AccessPermissionKey.NETWORK_PROVISIONING_EXECUTE,
+    );
+
+    selectedActorId = emptyProfileActorId;
+    const withoutKey = await request(app.getHttpServer())
+      .post('/network/provisioning/reserve')
+      .send(body)
+      .expect(403);
+
+    selectedActorId = provisioningTechnicianId;
+    selectedRole = UserRole.TECHNICIAN;
+    queryLog.length = 0;
+    const suspendedResponse = await request(app.getHttpServer())
+      .post('/network/provisioning/reserve')
+      .send(body)
+      .expect(403);
+    expect(suspendedResponse.body).toEqual(withoutKey.body);
+    expect(reserve).not.toHaveBeenCalled();
+    expect(queryLog.some((query) => /\b(INSERT|UPDATE|DELETE)\b|FOR UPDATE/iu.test(query))).toBe(
+      false,
+    );
+
+    // Confirmar es quitar la suspensión: el marcador deja pasar y decide el servicio.
+    await dataSource.query(
+      `DELETE FROM "${schemaName}".access_permission_suspensions WHERE user_id = $1`,
+      [provisioningTechnicianId],
+    );
+    reserve.mockResolvedValueOnce({ id: randomUUID() });
+    await request(app.getHttpServer()).post('/network/provisioning/reserve').send(body).expect(201);
+    expect(reserve).toHaveBeenCalledTimes(1);
   });
 
   it('rechaza claims de tenant B con contexto A antes de consultar o escribir en schema A', async () => {
@@ -458,19 +564,20 @@ describeWithDb('Network catalog D23 — HTTP real con permisos efectivos en Post
     expect(ownerSiteReadPort.findReferenceById).not.toHaveBeenCalled();
     expect(commercialNodeReadPort.findReferenceById).not.toHaveBeenCalled();
 
-    selectedActorId = emptyProfileActorId;
-    const emptyProfile = await request(app.getHttpServer())
-      .patch(`/network/routers/${routerBId}`)
-      .send(body)
-      .expect(404);
-    expect(emptyProfile.body).toEqual(missing.body);
-
-    selectedActorId = crossDomainActorId;
-    const crossDomainOnly = await request(app.getHttpServer())
-      .patch(`/network/routers/${routerBId}`)
-      .send(body)
-      .expect(404);
-    expect(crossDomainOnly.body).toEqual(missing.body);
+    // Sin la clave en ningún alcance, el marcador D-1 niega antes del handler (SR2-03): 403 igual
+    // para un router que existe y para uno que no, sin oráculo de existencia.
+    for (const actor of [emptyProfileActorId, crossDomainActorId]) {
+      selectedActorId = actor;
+      const existing = await request(app.getHttpServer())
+        .patch(`/network/routers/${routerBId}`)
+        .send(body)
+        .expect(403);
+      const absent = await request(app.getHttpServer())
+        .patch(`/network/routers/${randomUUID()}`)
+        .send(body)
+        .expect(403);
+      expect(existing.body).toEqual(absent.body);
+    }
 
     selectedActorId = readOnlyActorId;
     const visibleWithoutManage = await request(app.getHttpServer())
