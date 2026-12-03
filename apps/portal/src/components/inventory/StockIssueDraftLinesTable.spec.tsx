@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { InventoryTrackingMode, StockBalanceCondition } from '@iwana/shared';
 import { StockIssueDraftLinesTable } from './StockIssueDraftLinesTable';
@@ -151,7 +151,7 @@ describe('StockIssueDraftLinesTable', () => {
     expect(screen.getByText('Falta configurar seriales')).toBeInTheDocument();
   });
 
-  it('varios seriales se muestran como badge de conteo con lista truncada y total accesible', () => {
+  it('permite abrir la lista completa de seriales desde el contador', () => {
     render(
       <StockIssueDraftLinesTable
         {...baseProps}
@@ -172,12 +172,17 @@ describe('StockIssueDraftLinesTable', () => {
       />,
     );
 
-    // Badge solo conteo; la lista visible se trunca con `title` y el total va en el aria-label.
-    expect(screen.getByText('2 seriales')).toBeInTheDocument();
-    expect(screen.getByLabelText('2 seriales: SN-001, SN-002')).toBeInTheDocument();
+    const label = 'Consultar 2 seriales de Router Onu Gpon';
+    fireEvent.click(screen.getByRole('button', { name: label }));
+    const notice = screen.getByRole('dialog', { name: label });
+    expect(
+      within(notice)
+        .getAllByRole('listitem')
+        .map((item) => item.textContent),
+    ).toEqual(['SN-001', 'SN-002']);
   });
 
-  it('con más de dos seriales la lista visible se trunca con el total en el título', () => {
+  it('con más de dos seriales el resumen abre un aviso con todos los seriales', () => {
     render(
       <StockIssueDraftLinesTable
         {...baseProps}
@@ -196,10 +201,13 @@ describe('StockIssueDraftLinesTable', () => {
 
     expect(screen.getByText('3 seriales')).toBeInTheDocument();
     expect(screen.getByText('SN-001, SN-002, +1 más')).toBeInTheDocument();
-    expect(screen.getByLabelText('3 seriales: SN-001, SN-002, SN-003')).toHaveAttribute(
-      'title',
-      'SN-001, SN-002, SN-003',
-    );
+    fireEvent.click(screen.getByRole('button', { name: /^Consultar 3 seriales/u }));
+    const notice = screen.getByRole('dialog', { name: /^Consultar 3 seriales/u });
+    expect(
+      within(notice)
+        .getAllByRole('listitem')
+        .map((item) => item.textContent),
+    ).toEqual(['SN-001', 'SN-002', 'SN-003']);
   });
 
   it('con busy deshabilita cantidad, Modificar y Quitar (CA-S2.1-FE05)', () => {

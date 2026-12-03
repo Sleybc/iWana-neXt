@@ -40,7 +40,7 @@ Quien abre una orden para trabajarla no ve qué le falta ni qué puede hacer sin
 
 | Bloque | Qué cambia | Se conserva |
 |---|---|---|
-| **A · Cabecera** | Una franja: número, tipo, estado y resultado como hoy; sitio, ventana, responsable y plantilla en una fila de datos compacta. El número no se repite en el cuerpo | Los ocho datos del resumen; el texto de ayuda de la ventana ausente pasa a `title` y a una línea |
+| **A · Cabecera** | Una franja: número, tipo, estado y resultado como hoy; sitio, ventana, responsable y plantilla en una fila de datos compacta. El número no se repite en el cuerpo | Los ocho datos del resumen; el texto de ayuda de la ventana ausente se muestra debajo del dato |
 | **B · Orden del expediente** | Vuelve el orden de la spec vigente §4.1: cabecera, Compromiso, Requisitos, Cierre | Todas las secciones y sus avisos (sin conexión, sincronización, error, éxito) |
 | **C · Aprovisionamiento como requisito** | Entra en el índice de requisitos, en el lugar que ya ocupa su fila; deja de repetir orden, estado y técnico | Todos sus datos propios (suscriptor, plan, contrato, equipo, router, red, método, reserva) y sus acciones; el gate de cierre y «Revisar aprovisionamiento» |
 | **D · Índice activo** | La lista de requisitos es navegación: una línea por requisito con estado y razón; se monta el cuerpo de uno a la vez, por defecto el primer pendiente. Los homónimos se distinguen por su etiqueta de plantilla | Estado, razón, acción y registros de cada requisito; la firma al final; el aviso de requisitos pendientes |

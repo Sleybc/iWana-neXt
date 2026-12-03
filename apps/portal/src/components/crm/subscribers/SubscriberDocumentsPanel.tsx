@@ -1,5 +1,6 @@
 'use client';
 
+import { PortalInfoHint } from '@/components/shared/PortalInfoHint';
 import { Fragment, useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import {
   Badge,
@@ -721,6 +722,14 @@ function DocumentsTable({
             <div className={nested ? 'min-w-0 space-y-0.5 pl-4' : 'min-w-0 space-y-0.5'}>
               <div className="flex flex-wrap items-center gap-2">
                 <span className="font-medium text-gray-900 dark:text-white">{row.type}</span>
+                {(row.fileName || row.author) && (
+                  <PortalInfoHint label={`Consultar datos de ${row.type}, ${row.version}`}>
+                    <div className="space-y-2">
+                      {row.fileName && <p>Archivo: {row.fileName}</p>}
+                      {row.author && <p>Autor: {row.author}</p>}
+                    </div>
+                  </PortalInfoHint>
+                )}
                 {review ? <Badge variant={review.variant}>{review.label}</Badge> : null}
               </div>
               <p className="text-xs text-gray-600 dark:text-gray-400">{row.version}</p>
@@ -749,9 +758,7 @@ function DocumentsTable({
           </td>
           <td className={portalDataTableCellClassName}>
             {row.fileName ? (
-              <span className="block max-w-[12rem] truncate" title={row.fileName}>
-                {row.fileName}
-              </span>
+              <span className="block max-w-[12rem] truncate">{row.fileName}</span>
             ) : (
               EMPTY_VALUE
             )}
@@ -763,10 +770,7 @@ function DocumentsTable({
             <span className="block whitespace-nowrap tabular-nums">
               {row.date ? formatSubscriberDate(row.date) : EMPTY_VALUE}
             </span>
-            <span
-              className="block max-w-[11rem] truncate text-xs text-gray-600 dark:text-gray-400"
-              title={row.author ?? undefined}
-            >
+            <span className="block max-w-[11rem] truncate text-xs text-gray-600 dark:text-gray-400">
               {row.author ?? EMPTY_VALUE}
             </span>
           </td>

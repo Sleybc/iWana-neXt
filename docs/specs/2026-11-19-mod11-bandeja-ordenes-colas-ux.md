@@ -45,7 +45,7 @@ Al entrar no se ve el trabajo (H1), y la lista no separa lo que hay que mover de
 | **B · Colas** | Fila de `PortalFilterChip`: Asignadas, En progreso, Bloqueadas y Todas, cada una como el filtro de estado que la API ya tiene; «Mías» para quien ejecuta, por responsable. La cola escribe sus filtros en la URL y se marca con `aria-pressed`. Sin conteos | El filtro de Estado sigue disponible con todos sus valores |
 | **C · Filtros** | Los seis filtros de la spec vigente en una fila; el rango de ventana se compacta | Los seis filtros, «Limpiar filtros» y sus textos de §7.2 |
 | **D · Tabla** | Cinco columnas: Orden (número, tipo de trabajo y cliente), Estado (con su resultado), Ventana, Asignado a y Municipio. La fila entera abre la consola | Los ocho datos de hoy; el número sigue en tipografía de datos; `?executionOrderId=`, paginación y pie |
-| **E · Ventana** | Con ventana: día y hora relativos («Hoy 14:00», «Mañana 9:00», fecha si es más lejos) con la fecha exacta como `title`. Sin ventana: «Por programar» en abiertas y «Sin ventana planificada» en terminales, como hoy | La regla E4 de ventana nula |
+| **E · Ventana** | Con ventana: día y hora relativos («Hoy 14:00», «Mañana 9:00», fecha si es más lejos) con el intervalo exacto en un aviso accesible con teclado y toque (el fin sigue visible en móvil). Sin ventana: «Por programar» en abiertas y «Sin ventana planificada» en terminales, como hoy | La regla E4 de ventana nula |
 | **F · Móvil** | A menos de 768 px la tabla se lee como lista de tarjetas, sin desplazamiento lateral | Todos los datos de la fila |
 | **G · Vocabulario** | Repaso con `system-vocabulary-review` | Copy cerrado de la spec vigente §6 y §7 |
 

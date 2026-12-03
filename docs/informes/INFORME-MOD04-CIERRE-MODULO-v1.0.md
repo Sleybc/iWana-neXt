@@ -204,3 +204,7 @@ Exportar, Copiar, Actualizar agenda y las acciones de los catálogos tributarios
 ### Errores de importación y detalles de tickets
 
 La vista previa del CSV reúne los errores de cada fila inválida en un aviso de iWana. La bandeja y la lista de tickets permiten abrir los detalles sin abrir el ticket. Los nombres de adjuntos se ajustan al ancho disponible. Chromium verificó apertura con Tab y Enter o Espacio, cierre con Escape, retorno del foco y desplazamiento hasta el final de un relato largo con teclado y toque en móvil emulado.
+
+### Seriales, etiquetas y datos recortados
+
+Los seriales de las salidas, etiquetas ocultas, datos de documentos, intervalos de las órdenes y descripciones de planes se consultan en avisos de iWana con teclado o toque. El resumen de la orden ajusta las direcciones largas al ancho disponible. Chromium comprobó los avisos con datos sintéticos, incluidos 45 seriales y una descripción que requiere desplazamiento, y verificó la lectura completa de una dirección larga.

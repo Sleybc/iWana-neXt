@@ -2,7 +2,7 @@
 //
 // Ventana planificada de la bandeja de OT en forma relativa (spec 2026-11-19
 // bandeja con colas §3 E): «Hoy 14:00», «Mañana 9:00» o la fecha de inicio si
-// está más lejos. El intervalo exacto viaja en `title`. La ausencia de ventana
+// está más lejos. El intervalo exacto se muestra en el aviso de la ventana. La ausencia de ventana
 // no pasa por aquí: su texto vive en `execution-order-window-copy.ts` (E4).
 // Paso 1: el día se calcula en la zona del navegador, igual que la fecha que
 // ya pintaba la bandeja; la zona del tenant llega con «Hoy» del paso 2.
@@ -21,7 +21,7 @@ function dayNumber(date: Date): number {
 export interface ExecutionOrderWindowText {
   /** Texto visible de la celda. */
   label: string;
-  /** Intervalo exacto para `title`. */
+  /** Intervalo exacto para el aviso de la ventana. */
   title: string;
   /** P-1: fin visible en la tarjeta móvil («hasta 16:00» o la fecha si cambia
    * de día); nulo si no hay fin distinto del inicio. */

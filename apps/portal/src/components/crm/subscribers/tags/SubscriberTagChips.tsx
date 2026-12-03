@@ -1,4 +1,5 @@
 import { cn } from '@iwana/ui';
+import { PortalInfoHint } from '@/components/shared/PortalInfoHint';
 import type { SubscriberTagChip as SubscriberTagChipData } from '@iwana/shared';
 import { SUBSCRIBER_TAG_VISIBLE_MAX, subscriberTagTextColor } from './subscriber-tag-ui';
 
@@ -30,7 +31,7 @@ interface SubscriberTagChipsProps {
 
 /**
  * Etiquetas del suscriptor en una sola línea: muestra hasta `max` y resume el resto
- * con «+N», cuyo nombre accesible y título listan las etiquetas ocultas.
+ * con «+N», que abre las etiquetas ocultas.
  */
 export function SubscriberTagChips({
   tags,
@@ -40,7 +41,6 @@ export function SubscriberTagChips({
   if (!tags || tags.length === 0) return null;
   const visible = tags.slice(0, max);
   const hidden = tags.slice(max);
-  const hiddenNames = hidden.map((tag) => tag.name).join(', ');
 
   return (
     <ul
@@ -54,13 +54,16 @@ export function SubscriberTagChips({
       ))}
       {hidden.length > 0 ? (
         <li className="shrink-0">
-          <span
-            title={hiddenNames}
-            aria-label={`${hidden.length} etiquetas más: ${hiddenNames}`}
-            className="inline-flex items-center rounded-full bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-700 dark:bg-dark-surface-3 dark:text-gray-200"
+          <PortalInfoHint
+            label={`Consultar ${hidden.length} ${hidden.length === 1 ? 'etiqueta oculta' : 'etiquetas ocultas'}`}
+            text={`+${hidden.length}`}
           >
-            +{hidden.length}
-          </span>
+            <ul className="list-disc space-y-1 pl-4">
+              {hidden.map((tag) => (
+                <li key={tag.id}>{tag.name}</li>
+              ))}
+            </ul>
+          </PortalInfoHint>
         </li>
       ) : null}
     </ul>

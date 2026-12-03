@@ -1,5 +1,6 @@
 'use client';
 
+import { PortalInfoHint } from '@/components/shared/PortalInfoHint';
 import { useEffect, useMemo, useState } from 'react';
 import { Check, CheckCircle2, CircleAlert, Columns3, Pencil, Plus } from 'lucide-react';
 import {
@@ -114,9 +115,12 @@ function renderPlanColumnCell(
         return '—';
       }
       return (
-        <span className="line-clamp-2" title={description}>
-          {description}
-        </span>
+        <div className="flex min-w-0 items-center gap-1">
+          <span className="line-clamp-2 min-w-0">{description}</span>
+          <PortalInfoHint label={`Consultar descripción de ${plan.name}`}>
+            <p className="whitespace-pre-wrap">{description}</p>
+          </PortalInfoHint>
+        </div>
       );
     }
     case 'created':

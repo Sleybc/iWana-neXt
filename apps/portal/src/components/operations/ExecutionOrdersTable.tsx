@@ -21,6 +21,7 @@
 // en ese tipo, así que la tabla consume `order.number`.
 'use client';
 
+import { PortalInfoHint } from '@/components/shared/PortalInfoHint';
 import { Badge } from '@iwana/ui';
 import type { ExecutionOrderListItem } from '@/lib/api-client';
 import {
@@ -256,16 +257,16 @@ function WindowCell({ order }: { order: ExecutionOrderListItem }) {
 
   const { label, title, endLabel } = formatExecutionOrderWindow(window);
 
-  // P-1: en escritorio el fin viaja en `title`; en la tarjeta móvil (sin
-  // puntero que lo revele) se pinta junto al inicio.
   return (
-    <td
-      className={`${nowrapCellClassName} font-mono text-xs text-gray-600 dark:text-gray-400`}
-      title={title}
-    >
+    <td className={`${nowrapCellClassName} font-mono text-xs text-gray-600 dark:text-gray-400`}>
       <MobileCaption>Ventana:</MobileCaption>
-      <span>{label}</span>
-      {endLabel ? <span className="md:hidden"> {endLabel}</span> : null}
+      <div className="inline-flex max-w-full flex-wrap items-center gap-x-1 whitespace-normal">
+        <span>{label}</span>
+        {endLabel ? <span className="md:hidden">{endLabel}</span> : null}
+        <PortalInfoHint label={`Consultar ventana de trabajo de ${order.number}`}>
+          {title}
+        </PortalInfoHint>
+      </div>
     </td>
   );
 }

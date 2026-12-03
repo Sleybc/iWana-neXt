@@ -6,7 +6,7 @@
 // y CA-10 (§8.1: encabezados no ordenables mientras `sortableFields` esté
 // vacío; prohibido `PortalDataTableSortableHead`).
 import type { ComponentProps } from 'react';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ExecutionOrderResult, ExecutionOrderStatus, WfmWorkType } from '@iwana/shared';
 import type { ExecutionOrderListItem } from '@/lib/api-client';
@@ -181,24 +181,26 @@ describe('ExecutionOrdersTable', () => {
       expect(terminal.className).not.toMatch(/font-mono/);
     });
 
-    it('con ventana conserva el intervalo exacto (en `title`) y el mono técnico, sin texto de estado', () => {
+    it('con ventana conserva el intervalo exacto en el aviso y el mono técnico, sin texto de estado', () => {
+      const onOpenRow = jest.fn();
       renderTable({
+        onOpenRow,
         orders: [buildOrder({ status: ExecutionOrderStatus.CREATED })],
       });
 
       const row = screen.getByRole('row', { name: /OT-0001/ });
       const cell = within(row).getAllByRole('cell')[2] as HTMLElement;
       const fmt = new Intl.DateTimeFormat('es-CO', { dateStyle: 'medium', timeStyle: 'short' });
-      // Spec 2026-11-19 §3 E: la celda muestra el inicio relativo y el intervalo
-      // exacto pasa al `title` (antes se pintaba completo en la celda).
-      expect(cell).toHaveAttribute(
-        'title',
+      const label = 'Consultar ventana de trabajo de OT-0001';
+      fireEvent.click(within(cell).getByRole('button', { name: label }));
+      expect(screen.getByRole('dialog', { name: label })).toHaveTextContent(
         `${fmt.format(new Date('2026-09-13T14:00:00.000Z'))} – ${fmt.format(new Date('2026-09-13T16:00:00.000Z'))}`,
       );
       expect(cell).toHaveTextContent(fmt.format(new Date('2026-09-13T14:00:00.000Z')));
       expect(cell.className).toMatch(/font-mono/);
       expect(cell).not.toHaveTextContent('Por programar');
       expect(cell).not.toHaveTextContent('Sin ventana planificada');
+      expect(onOpenRow).not.toHaveBeenCalled();
     });
 
     it('pinta el orden recibido del servidor: sin ventana primero, sin reordenar localmente', () => {
@@ -347,7 +349,7 @@ describe('ExecutionOrdersTable', () => {
     expect(clientCell).toHaveTextContent('Cliente Ejemplo');
   });
 
-  it('P-1: en móvil el fin de la ventana queda visible en la tarjeta (no solo en `title`)', () => {
+  it('P-1: en móvil el fin de la ventana queda visible en la tarjeta', () => {
     renderTable();
 
     const row = screen.getByRole('row', { name: /OT-0001/ });
@@ -358,7 +360,7 @@ describe('ExecutionOrdersTable', () => {
       hourCycle: 'h23',
     });
     const end = within(cell).getByText(`hasta ${fmt.format(new Date('2026-09-13T16:00:00.000Z'))}`);
-    // Visible por debajo de 768 px y oculto desde md (allí lo lleva el `title`).
+    // Visible por debajo de 768 px y oculto desde md (allí se consulta en el aviso).
     expect(end.className).toMatch(/(^|\s)md:hidden(\s|$)/);
     expect(end.className).not.toMatch(/sr-only/);
     expect(end.closest('[aria-hidden="true"]')).toBeNull();

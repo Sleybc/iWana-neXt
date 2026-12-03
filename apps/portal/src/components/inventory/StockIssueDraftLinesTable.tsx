@@ -1,5 +1,6 @@
 'use client';
 
+import { PortalInfoHint } from '@/components/shared/PortalInfoHint';
 import { memo } from 'react';
 import { getInventoryUnitOfMeasureLabel } from '@iwana/shared';
 import type { StockIssuePickableItem } from '@iwana/shared';
@@ -75,7 +76,7 @@ function lotDetailText(line: StockIssueDraftLine): string | null {
   });
 }
 
-/** Etiquetas visibles truncadas; el `title` y el `aria-label` llevan la lista completa. */
+/** Etiquetas visibles truncadas; el aviso permite consultar la lista completa. */
 function truncateSerialLabels(labels: string[], maxVisible = 2): string {
   if (labels.length <= maxVisible) {
     return labels.join(', ');
@@ -127,7 +128,6 @@ const StockIssueDraftLineRow = memo(function StockIssueDraftLineRow({
   const serialLabels = serializedIds.map(
     (id) => serialLabelsById[id] ?? fallbackSerializedAssetLabel(id),
   );
-  const fullSerialLabels = serialLabels.join(', ');
   const missingSerials = serialized && serializedIds.length === 0;
   const availableQty =
     line.itemId && !serialized
@@ -239,16 +239,18 @@ const StockIssueDraftLineRow = memo(function StockIssueDraftLineRow({
           ) : null}
           {!missingSerials && serializedIds.length > 1 ? (
             <span className="inline-flex min-w-0 items-center gap-1">
-              <Badge
-                variant="neutral"
-                title={fullSerialLabels}
-                aria-label={`${serializedIds.length} seriales: ${fullSerialLabels}`}
+              <PortalInfoHint
+                label={`Consultar ${serializedIds.length} seriales de ${line.productLabel}`}
+                text={`${serializedIds.length} seriales`}
               >
-                {serializedIds.length} seriales
-              </Badge>
+                <ul className="list-disc space-y-1 pl-4 font-mono">
+                  {serialLabels.map((serial, index) => (
+                    <li key={serializedIds[index]}>{serial}</li>
+                  ))}
+                </ul>
+              </PortalInfoHint>
               <span
                 aria-hidden="true"
-                title={fullSerialLabels}
                 className="max-w-40 truncate font-mono text-xs text-gray-500 dark:text-gray-400"
               >
                 {truncateSerialLabels(serialLabels)}

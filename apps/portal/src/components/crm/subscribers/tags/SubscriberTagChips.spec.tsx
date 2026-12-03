@@ -1,7 +1,7 @@
 /**
  * Chips de etiquetas (ADR-110 D8, plan transversal importación UISP, bloque T).
  */
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { ApiError } from '@/lib/api-client';
 import { SubscriberTagChips } from './SubscriberTagChips';
 import { subscriberTagErrorMessage, subscriberTagTextColor } from './subscriber-tag-ui';
@@ -48,9 +48,16 @@ describe('SubscriberTagChips', () => {
     render(<SubscriberTagChips tags={[1, 2, 3, 4, 5].map((n) => chip(n))} />);
     expect(screen.getAllByRole('listitem')).toHaveLength(4);
     expect(screen.queryByText('Etiqueta 4')).not.toBeInTheDocument();
-    const more = screen.getByText('+2');
-    expect(more).toHaveAttribute('aria-label', '2 etiquetas más: Etiqueta 4, Etiqueta 5');
-    expect(more).toHaveAttribute('title', 'Etiqueta 4, Etiqueta 5');
+    const label = 'Consultar 2 etiquetas ocultas';
+    const more = screen.getByRole('button', { name: label });
+    expect(more).toHaveTextContent('+2');
+    fireEvent.click(more);
+    const notice = screen.getByRole('dialog', { name: label });
+    expect(
+      within(notice)
+        .getAllByRole('listitem')
+        .map((item) => item.textContent),
+    ).toEqual(['Etiqueta 4', 'Etiqueta 5']);
   });
 });
 

@@ -276,7 +276,7 @@ export function ExecutionOrderSummary({
             <>
               <div className="flex min-w-0 gap-2">
                 <dt className="shrink-0 text-gray-500 dark:text-gray-400">Cliente</dt>
-                <dd className="min-w-0 truncate text-gray-900 dark:text-white">
+                <dd className="min-w-0 [overflow-wrap:anywhere] text-gray-900 dark:text-white">
                   {subscriberHref ? (
                     <Link href={subscriberHref} className={portalPanelDenseActionClassName}>
                       {subscriberName ?? 'Ver ficha del suscriptor'}
@@ -289,10 +289,7 @@ export function ExecutionOrderSummary({
               {serviceAddress ? (
                 <div className="flex min-w-0 gap-2">
                   <dt className="shrink-0 text-gray-500 dark:text-gray-400">Dirección</dt>
-                  <dd
-                    className="min-w-0 truncate text-gray-900 dark:text-white"
-                    title={serviceAddress}
-                  >
+                  <dd className="min-w-0 [overflow-wrap:anywhere] text-gray-900 dark:text-white">
                     {serviceAddress}
                   </dd>
                 </div>
@@ -312,8 +309,7 @@ export function ExecutionOrderSummary({
             <div key={entry.term} className="flex min-w-0 flex-wrap gap-x-2">
               <dt className="shrink-0 text-gray-500 dark:text-gray-400">{entry.term}</dt>
               <dd
-                className="min-w-0 truncate text-gray-900 dark:text-white"
-                title={entry.help ?? entry.value}
+                className="min-w-0 [overflow-wrap:anywhere] text-gray-900 dark:text-white"
                 aria-describedby={entry.help ? windowHelpId : undefined}
               >
                 {entry.value}
