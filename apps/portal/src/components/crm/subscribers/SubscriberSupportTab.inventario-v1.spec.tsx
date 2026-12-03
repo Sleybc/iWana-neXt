@@ -6,7 +6,8 @@
  * «Sin responsable», «Sin vencimiento registrado», «Asunto operativo», título del diálogo,
  * vacío de visitas): están anotados como «cambio aprobado» en el informe W0.
  */
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
+import { renderWithTooltips as render } from '@/test-utils/render-with-tooltips';
 import userEvent from '@testing-library/user-event';
 import {
   AccessPermissionKey,

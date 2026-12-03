@@ -3,7 +3,8 @@
  * (bloque I, CA-13 a CA-16), historial plegable (decisión del usuario 2026-11-20) y lista densa
  * (bloque J, CA-17 y CA-18). Datos sintéticos; mocks con referencia estable.
  */
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
+import { renderWithTooltips as render } from '@/test-utils/render-with-tooltips';
 import userEvent from '@testing-library/user-event';
 import {
   AccessPermissionKey,

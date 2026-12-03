@@ -26,6 +26,7 @@ import {
   Input,
   Select,
   cn,
+  Tooltip,
 } from '@iwana/ui';
 import {
   ACCESS_CONTROL_ERROR_CODES,
@@ -1530,100 +1531,117 @@ export function AccessControlSettingsClient() {
                     <div
                       role="toolbar"
                       aria-label="Acciones de accesos"
-                      className="flex items-center gap-1 sm:gap-2 ml-auto"
+                      className="ml-auto flex flex-wrap items-center gap-1 sm:gap-2"
                     >
-                      <button
-                        type="button"
-                        aria-label="Limpiar accesos"
-                        title="Limpiar accesos de este perfil"
-                        className={cn(
-                          portalResourceTabTriggerClassName(false),
-                          'hover:text-red-600 dark:hover:text-red-300',
-                        )}
-                        onClick={() => setDraftPermissionKeys([])}
-                        disabled={isSaving}
-                      >
-                        <Trash2
-                          className={portalResourceTabIconClassName(false)}
-                          aria-hidden={true}
-                        />
-                        <span className="hidden sm:inline">Limpiar</span>
-                      </button>
-                      <button
-                        type="button"
-                        aria-label="Restablecer cambios"
-                        title="Restablecer cambios sin guardar"
-                        className={portalResourceTabTriggerClassName(false)}
-                        onClick={() =>
-                          setDraftPermissionKeys(
-                            creationDraft?.initialPermissionKeys ??
-                              profileForPermissions.permissions,
-                          )
-                        }
-                        disabled={isSaving}
-                      >
-                        <RefreshCcw
-                          className={portalResourceTabIconClassName(false)}
-                          aria-hidden={true}
-                        />
-                        <span className="hidden sm:inline">Restablecer</span>
-                      </button>
-                      <button
-                        type="button"
-                        aria-label={
-                          creationDraft
-                            ? ACCESS_SETTINGS_COPY.saveDraftAction
-                            : ACCESS_SETTINGS_COPY.saveChangesAction
-                        }
-                        title={
-                          creationDraft
-                            ? ACCESS_SETTINGS_COPY.saveDraftAction
-                            : ACCESS_SETTINGS_COPY.saveChangesAction
-                        }
-                        className={portalResourceTabTriggerClassName(true)}
-                        onClick={() => {
-                          if (creationDraft) {
-                            void handleSubmit(onSubmit)();
-                            return;
-                          }
-
-                          void handleSaveProfilePermissions();
-                        }}
-                        disabled={isSaving}
-                        aria-busy={isSaving || undefined}
-                      >
-                        {isSaving ? (
-                          <svg
-                            className="h-4 w-4 animate-spin"
-                            xmlns="http://www.w3.org/2000/svg"
-                            fill="none"
-                            viewBox="0 0 24 24"
-                            aria-hidden={true}
-                          >
-                            <circle
-                              className="opacity-25"
-                              cx="12"
-                              cy="12"
-                              r="10"
-                              stroke="currentColor"
-                              strokeWidth="4"
-                            />
-                            <path
-                              className="opacity-75"
-                              fill="currentColor"
-                              d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"
-                            />
-                          </svg>
-                        ) : (
-                          <Save
-                            className={portalResourceTabIconClassName(true)}
+                      <Tooltip label="Limpiar accesos de este perfil" side="top">
+                        <button
+                          type="button"
+                          aria-label="Limpiar accesos"
+                          className={cn(
+                            portalResourceTabTriggerClassName(false),
+                            'min-h-11 min-w-11',
+                            'hover:text-red-600 dark:hover:text-red-300',
+                          )}
+                          onClick={() => setDraftPermissionKeys([])}
+                          disabled={isSaving}
+                        >
+                          <Trash2
+                            className={portalResourceTabIconClassName(false)}
                             aria-hidden={true}
                           />
-                        )}
-                        <span className="hidden sm:inline">
-                          {creationDraft ? 'Guardar' : 'Guardar'}
-                        </span>
-                      </button>
+                          <span className="hidden sm:inline [@media(hover:none)]:inline">
+                            Limpiar
+                          </span>
+                        </button>
+                      </Tooltip>
+                      <Tooltip label="Restablecer cambios sin guardar" side="top">
+                        <button
+                          type="button"
+                          aria-label="Restablecer cambios"
+                          className={cn(
+                            portalResourceTabTriggerClassName(false),
+                            'min-h-11 min-w-11',
+                          )}
+                          onClick={() =>
+                            setDraftPermissionKeys(
+                              creationDraft?.initialPermissionKeys ??
+                                profileForPermissions.permissions,
+                            )
+                          }
+                          disabled={isSaving}
+                        >
+                          <RefreshCcw
+                            className={portalResourceTabIconClassName(false)}
+                            aria-hidden={true}
+                          />
+                          <span className="hidden sm:inline [@media(hover:none)]:inline">
+                            Restablecer
+                          </span>
+                        </button>
+                      </Tooltip>
+                      <Tooltip
+                        label={
+                          creationDraft
+                            ? ACCESS_SETTINGS_COPY.saveDraftAction
+                            : ACCESS_SETTINGS_COPY.saveChangesAction
+                        }
+                        side="top"
+                      >
+                        <button
+                          type="button"
+                          aria-label={
+                            creationDraft
+                              ? ACCESS_SETTINGS_COPY.saveDraftAction
+                              : ACCESS_SETTINGS_COPY.saveChangesAction
+                          }
+                          className={cn(
+                            portalResourceTabTriggerClassName(true),
+                            'min-h-11 min-w-11',
+                          )}
+                          onClick={() => {
+                            if (creationDraft) {
+                              void handleSubmit(onSubmit)();
+                              return;
+                            }
+
+                            void handleSaveProfilePermissions();
+                          }}
+                          disabled={isSaving}
+                          aria-busy={isSaving || undefined}
+                        >
+                          {isSaving ? (
+                            <svg
+                              className="h-4 w-4 animate-spin"
+                              xmlns="http://www.w3.org/2000/svg"
+                              fill="none"
+                              viewBox="0 0 24 24"
+                              aria-hidden={true}
+                            >
+                              <circle
+                                className="opacity-25"
+                                cx="12"
+                                cy="12"
+                                r="10"
+                                stroke="currentColor"
+                                strokeWidth="4"
+                              />
+                              <path
+                                className="opacity-75"
+                                fill="currentColor"
+                                d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"
+                              />
+                            </svg>
+                          ) : (
+                            <Save
+                              className={portalResourceTabIconClassName(true)}
+                              aria-hidden={true}
+                            />
+                          )}
+                          <span className="hidden sm:inline [@media(hover:none)]:inline">
+                            {creationDraft ? 'Guardar' : 'Guardar'}
+                          </span>
+                        </button>
+                      </Tooltip>
                     </div>
                   </div>
 

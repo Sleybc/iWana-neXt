@@ -1,5 +1,6 @@
 'use client';
 
+import { PortalActionHintButton } from '@/components/shared/PortalActionHintButton';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { Controller, useForm } from 'react-hook-form';
@@ -724,21 +725,19 @@ export function AdditionalServicesPanel({
                         </td>
                         {canEdit && (
                           <td className={portalDataTableCellClassName}>
-                            <div className="flex gap-2">
-                              <Button
+                            <div className="flex flex-wrap items-center gap-2">
+                              <PortalActionHintButton
                                 variant="secondary"
-                                size="icon"
                                 aria-label={`Editar servicio ${service.name}`}
-                                title={`Editar servicio ${service.name}`}
+                                hint="Editar"
                                 onClick={() => openEditForm(service)}
                               >
                                 <Pencil className="h-4 w-4" aria-hidden="true" />
-                              </Button>
-                              <Button
+                              </PortalActionHintButton>
+                              <PortalActionHintButton
                                 variant="softDestructive"
-                                size="icon"
                                 aria-label={`Eliminar servicio ${service.name}`}
-                                title={`Eliminar servicio ${service.name}`}
+                                hint="Eliminar"
                                 onClick={() => {
                                   setActionError(null);
                                   setDeleteTarget({ id: service.id, name: service.name });
@@ -747,7 +746,7 @@ export function AdditionalServicesPanel({
                                 loading={deleting === service.id}
                               >
                                 <Trash2 className="h-4 w-4" aria-hidden="true" />
-                              </Button>
+                              </PortalActionHintButton>
                             </div>
                           </td>
                         )}

@@ -208,3 +208,7 @@ La vista previa del CSV reúne los errores de cada fila inválida en un aviso de
 ### Seriales, etiquetas y datos recortados
 
 Los seriales de las salidas, etiquetas ocultas, datos de documentos, intervalos de las órdenes y descripciones de planes se consultan en avisos de iWana con teclado o toque. El resumen de la orden ajusta las direcciones largas al ancho disponible. Chromium comprobó los avisos con datos sintéticos, incluidos 45 seriales y una descripción que requiere desplazamiento, y verificó la lectura completa de una dirección larga.
+
+### Avisos de iconos en catálogos, Soporte y Configuración
+
+Planes, Productos y Servicios adicionales, los adjuntos de Tickets, Próximas visitas, las versiones de documentos y los controles de accesos y de marca muestran el aviso de iWana al recibir foco o pasar el puntero. En pantallas táctiles el texto de acción queda visible. Chromium verificó 16 controles con datos sintéticos, incluidos el menú de columnas y la apertura del detalle de una visita.

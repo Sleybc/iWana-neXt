@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Badge, Button, FormStatus } from '@iwana/ui';
+import { Badge, Button, FormStatus, Tooltip } from '@iwana/ui';
 import { CheckCircle2, Eye, FileBadge2, FileText, Loader2, Trash2, Upload } from 'lucide-react';
 import {
   crmApi,
@@ -439,31 +439,33 @@ export function DocumentSupportSection({
                     </Button>
                   ) : null}
 
-                  <Button
-                    type="button"
-                    variant="softDestructive"
-                    size="sm"
-                    loading={
-                      currentVersion
-                        ? savingKey === `delete:${document.key}:${currentVersion.id}`
-                        : false
-                    }
-                    disabled={!currentVersion || isDocumentBusy}
-                    aria-label={`Eliminar versión actual de ${document.label}`}
-                    title={`Eliminar versión actual de ${document.label}`}
-                    onClick={() =>
-                      currentVersion &&
-                      void handleDeleteVersion(
-                        document.key,
-                        document.label,
-                        currentVersion.id,
-                        currentVersion.fileName,
-                      )
-                    }
-                  >
-                    <Trash2 className="h-4 w-4" aria-hidden="true" />
-                    Eliminar archivo
-                  </Button>
+                  <Tooltip label={`Eliminar versión actual de ${document.label}`} side="top">
+                    <Button
+                      type="button"
+                      variant="softDestructive"
+                      size="sm"
+                      className="min-h-11"
+                      loading={
+                        currentVersion
+                          ? savingKey === `delete:${document.key}:${currentVersion.id}`
+                          : false
+                      }
+                      disabled={!currentVersion || isDocumentBusy}
+                      aria-label={`Eliminar versión actual de ${document.label}`}
+                      onClick={() =>
+                        currentVersion &&
+                        void handleDeleteVersion(
+                          document.key,
+                          document.label,
+                          currentVersion.id,
+                          currentVersion.fileName,
+                        )
+                      }
+                    >
+                      <Trash2 className="h-4 w-4" aria-hidden="true" />
+                      Eliminar archivo
+                    </Button>
+                  </Tooltip>
 
                   <div className="grid grid-cols-3 gap-2 pt-1">
                     <Button
@@ -553,25 +555,30 @@ export function DocumentSupportSection({
                               Nota: {version.note}
                             </span>
                           ) : null}
-                          <Button
-                            type="button"
-                            variant="softDestructive"
-                            size="sm"
-                            loading={savingKey === `delete:${document.key}:${version.id}`}
-                            disabled={isDocumentBusy}
-                            aria-label={`Eliminar versión ${versions.length - index} de ${document.label}`}
-                            title={`Eliminar versión ${versions.length - index} de ${document.label}`}
-                            onClick={() =>
-                              void handleDeleteVersion(
-                                document.key,
-                                document.label,
-                                version.id,
-                                version.fileName,
-                              )
-                            }
+                          <Tooltip
+                            label={`Eliminar versión ${versions.length - index} de ${document.label}`}
+                            side="top"
                           >
-                            Eliminar
-                          </Button>
+                            <Button
+                              type="button"
+                              variant="softDestructive"
+                              size="sm"
+                              className="min-h-11"
+                              loading={savingKey === `delete:${document.key}:${version.id}`}
+                              disabled={isDocumentBusy}
+                              aria-label={`Eliminar versión ${versions.length - index} de ${document.label}`}
+                              onClick={() =>
+                                void handleDeleteVersion(
+                                  document.key,
+                                  document.label,
+                                  version.id,
+                                  version.fileName,
+                                )
+                              }
+                            >
+                              Eliminar
+                            </Button>
+                          </Tooltip>
                         </div>
                       </div>
                     ))

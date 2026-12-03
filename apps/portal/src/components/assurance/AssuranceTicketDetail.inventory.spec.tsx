@@ -17,7 +17,8 @@
  * (CA-6); «Actualizado» se retira (D1); «Relacionado con» se oculta solo en la ficha cuando es su
  * titular (CA-5). Se añade que Estado, Responsable y Área van en el riel antes de visita y orden.
  */
-import { render, screen, within } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
+import { renderWithTooltips as render } from '@/test-utils/render-with-tooltips';
 import {
   AccessPermissionKey,
   ExecutionOrderResult,

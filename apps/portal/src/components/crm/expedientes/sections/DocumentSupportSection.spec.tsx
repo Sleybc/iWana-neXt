@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { renderWithTooltips as render } from '@/test-utils/render-with-tooltips';
 import { DocumentSupportSection } from './DocumentSupportSection';
 
 type CrmApi = typeof import('@/lib/api-client').crmApi;

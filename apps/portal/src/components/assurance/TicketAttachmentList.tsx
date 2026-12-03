@@ -1,8 +1,9 @@
 'use client';
 
+import { PortalActionHintButton } from '@/components/shared/PortalActionHintButton';
 import { useCallback, useEffect, useRef, useState, type MouseEvent } from 'react';
 import { Download, ExternalLink, FileImage, FileText, FileVideoCamera, Play } from 'lucide-react';
-import { Badge, Button, cn } from '@iwana/ui';
+import { Badge, Button, cn, type ButtonProps } from '@iwana/ui';
 import type { TicketAttachmentStatus } from '@iwana/shared';
 import {
   assuranceApi,
@@ -43,8 +44,23 @@ const KIND_ICONS = {
 } satisfies Record<TicketAttachmentKind, unknown>;
 
 const actionButtonClassName = 'min-h-11 gap-1.5';
-/** Acciones de icono en la fila compacta: 44 px bajo `sm`, alto del texto desde `sm` (§8.4). */
-const compactActionButtonClassName = 'h-11 w-11 shrink-0 sm:h-8 sm:w-8';
+function AttachmentAction({
+  compact,
+  hint,
+  children,
+  ...props
+}: Omit<ButtonProps, 'title' | 'size'> & { compact: boolean; hint: string; 'aria-label': string }) {
+  return compact ? (
+    <PortalActionHintButton hint={hint} {...props}>
+      {children}
+    </PortalActionHintButton>
+  ) : (
+    <Button size="sm" className={actionButtonClassName} {...props}>
+      {children}
+      {hint}
+    </Button>
+  );
+}
 
 /**
  * Enlace firmado del adjunto: se pide al mostrar (miniatura) o al hacer clic, y solo se
@@ -210,7 +226,13 @@ function TicketAttachmentItem({
       }
     >
       {/* Resumen del caso (`compact`): el nombre puede ocupar varias líneas. */}
-      <div className={compact ? 'flex items-center gap-2' : 'flex flex-wrap items-start gap-3'}>
+      <div
+        className={
+          compact
+            ? 'flex items-center gap-2 [@media(hover:none)]:flex-wrap'
+            : 'flex flex-wrap items-start gap-3'
+        }
+      >
         <Icon
           className={cn(
             'h-5 w-5 shrink-0 text-iwana-primary dark:text-iwana-primary-300',
@@ -238,17 +260,22 @@ function TicketAttachmentItem({
           </p>
         </div>
         {available ? (
-          <div className={compact ? 'flex shrink-0 gap-1' : 'flex flex-wrap gap-2'}>
+          <div
+            className={
+              compact
+                ? 'flex shrink-0 flex-wrap gap-1 [@media(hover:none)]:basis-full'
+                : 'flex flex-wrap gap-2'
+            }
+          >
             {showOpenButton ? (
-              <Button
+              <AttachmentAction
                 type="button"
                 variant={compact ? 'ghost' : 'secondary'}
-                size={compact ? 'icon' : 'sm'}
-                className={compact ? compactActionButtonClassName : actionButtonClassName}
+                compact={compact}
                 loading={pending === 'inline'}
                 disabled={pending !== null}
                 aria-label={`${openLabel}: ${attachment.filename}`}
-                title={compact ? openLabel : undefined}
+                hint={openLabel}
                 onClick={() =>
                   void (kind === 'video' && variant === 'preview' ? playVideo() : openInNewTab())
                 }
@@ -258,23 +285,20 @@ function TicketAttachmentItem({
                 ) : (
                   <ExternalLink className="h-4 w-4" aria-hidden />
                 )}
-                {compact ? null : openLabel}
-              </Button>
+              </AttachmentAction>
             ) : null}
-            <Button
+            <AttachmentAction
               type="button"
               variant="ghost"
-              size={compact ? 'icon' : 'sm'}
-              className={compact ? compactActionButtonClassName : actionButtonClassName}
+              compact={compact}
               loading={pending === 'attachment'}
               disabled={pending !== null}
               aria-label={`Descargar ${attachment.filename}`}
-              title={compact ? 'Descargar' : undefined}
+              hint="Descargar"
               onClick={() => void download()}
             >
               <Download className="h-4 w-4" aria-hidden />
-              {compact ? null : 'Descargar'}
-            </Button>
+            </AttachmentAction>
           </div>
         ) : (
           <Badge variant={status === 'IN_REVIEW' ? 'warning' : 'error'}>

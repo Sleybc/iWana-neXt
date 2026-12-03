@@ -1,5 +1,6 @@
 import React from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { renderWithTooltips as render } from '@/test-utils/render-with-tooltips';
 import { BrandingForm } from './BrandingForm';
 import { tenantSelfApi, type TenantSelf } from '@/lib/api-client';
 import { validateBrandingFileForUpload } from '@/lib/branding-validation';

@@ -1,4 +1,5 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
+import { renderWithTooltips as render } from '@/test-utils/render-with-tooltips';
 import userEvent from '@testing-library/user-event';
 import { AdditionalProductsPanel } from './AdditionalProductsPanel';
 import { EMPTY_LIST_META } from '@/lib/list-meta';
@@ -136,7 +137,7 @@ describe('AdditionalProductsPanel', () => {
       );
     });
 
-    await user.click(screen.getByRole('combobox', { name: 'Orden' }));
+    await user.click(await screen.findByRole('combobox', { name: 'Orden' }));
     await user.click(await screen.findByRole('option', { name: 'Recientes primero' }));
 
     await waitFor(() => {

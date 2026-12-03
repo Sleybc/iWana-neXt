@@ -4,7 +4,8 @@
  * nombres y enlaces contra el contrato del detalle (`ticket-detail.contract.ts`), búsqueda de la
  * orden por número y destinos de estado solo de `allowedTransitions`.
  */
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { renderWithTooltips as render } from '@/test-utils/render-with-tooltips';
 import userEvent from '@testing-library/user-event';
 import {
   AccessPermissionKey,

@@ -3,7 +3,8 @@
  * bloques T y V del plan: franja, filtros en URL, búsqueda local, responsable, estados de §7,
  * aviso descartable, foco al cerrar el detalle y Visitas compacta.
  */
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
+import { renderWithTooltips as render } from '@/test-utils/render-with-tooltips';
 import userEvent from '@testing-library/user-event';
 import {
   AccessPermissionKey,

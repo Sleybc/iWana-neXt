@@ -18,7 +18,8 @@
  * - Un ítem que desaparece hace fallar la prueba con su clave en el mensaje. Quitar una clave del
  *   mapa exige veredicto de `test-change-reviewer` (spec CA-9).
  */
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
+import { renderWithTooltips as render } from '@/test-utils/render-with-tooltips';
 import userEvent from '@testing-library/user-event';
 import {
   AccessPermissionKey,

@@ -1,5 +1,6 @@
 'use client';
 
+import { PortalActionHintButton } from '@/components/shared/PortalActionHintButton';
 import { PortalInfoHint } from '@/components/shared/PortalInfoHint';
 import { useEffect, useMemo, useState } from 'react';
 import { Check, CheckCircle2, CircleAlert, Columns3, Pencil, Plus } from 'lucide-react';
@@ -129,16 +130,15 @@ function renderPlanColumnCell(
       return formatPlanDate(plan.updatedAt);
     case 'actions':
       return options.canEdit ? (
-        <div className="flex items-center gap-2">
-          <Button
+        <div className="flex flex-wrap items-center gap-2">
+          <PortalActionHintButton
             variant="secondary"
-            size="icon"
             aria-label={`Editar plan ${plan.name}`}
-            title={`Editar plan ${plan.name}`}
+            hint="Editar"
             onClick={() => options.onOpenEdit(plan)}
           >
             <Pencil className="h-4 w-4" aria-hidden="true" />
-          </Button>
+          </PortalActionHintButton>
         </div>
       ) : null;
     default:
@@ -170,15 +170,14 @@ function PlanCatalogColumnsMenu({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button
+        <PortalActionHintButton
           type="button"
           variant="secondary"
-          size="icon"
           aria-label="Columnas de la tabla"
-          title="Columnas"
+          hint="Columnas"
         >
           <Columns3 className="h-4 w-4" aria-hidden="true" />
-        </Button>
+        </PortalActionHintButton>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" width="w-56" sideOffset={8}>
         <DropdownMenuHeader title="Columnas" />

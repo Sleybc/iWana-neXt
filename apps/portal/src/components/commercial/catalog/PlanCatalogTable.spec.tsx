@@ -1,4 +1,5 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, screen } from '@testing-library/react';
+import { renderWithTooltips as render } from '@/test-utils/render-with-tooltips';
 import type { ComponentProps } from 'react';
 import { InstallationRule, NetworkType } from '@iwana/shared';
 import { PlanCatalogTable } from './PlanCatalogTable';

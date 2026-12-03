@@ -10,7 +10,8 @@
  *   encontrada en el buscador) y sobre la página propia.
  * Límite de jsdom: axe no evalúa `color-contrast`; el contraste se mide en navegador.
  */
-import { render, screen, within } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
+import { renderWithTooltips as render } from '@/test-utils/render-with-tooltips';
 import userEvent from '@testing-library/user-event';
 import { axe } from 'jest-axe';
 import {

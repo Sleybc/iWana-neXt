@@ -2,7 +2,8 @@
  * P1 de la spec 2026-11-20 (Soporte en vista dividida): B ticket en la URL, A vista dividida,
  * C ticket al entrar, D relato en la fila, E visitas, F0 y CA-7. Mocks con referencia estable.
  */
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
+import { renderWithTooltips as render } from '@/test-utils/render-with-tooltips';
 import userEvent from '@testing-library/user-event';
 import {
   AccessPermissionKey,

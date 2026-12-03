@@ -27,6 +27,7 @@ import {
   SectionAccordion,
   cn,
   interactiveFocusClassName,
+  Tooltip,
 } from '@iwana/ui';
 import {
   tenantSelfApi,
@@ -808,17 +809,29 @@ export function BrandingForm({ profile, canEdit, onUpdated }: BrandingFormProps)
                             />
 
                             {previewUrl ? (
-                              <a
-                                href={assetDirectory}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                aria-label={`Abrir el enlace en el navegador para ${group.title}, ${variant.label.toLowerCase()}`}
-                                className="flex items-center gap-1.5 overflow-hidden rounded-md border border-gray-100 bg-white px-3 py-2 text-xs text-gray-500 transition-colors hover:text-iwana-primary dark:border-dark-border dark:bg-dark-surface-2 dark:text-gray-400 dark:hover:text-iwana-primary-300"
-                                title="Abrir el enlace en el navegador"
-                              >
-                                <ExternalLink className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                                <span className="min-w-0 truncate font-mono">{assetDirectory}</span>
-                              </a>
+                              <Tooltip label="Abrir el enlace en el navegador" side="top">
+                                <a
+                                  href={assetDirectory}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  aria-label={`Abrir el enlace en el navegador para ${group.title}, ${variant.label.toLowerCase()}`}
+                                  className="flex min-h-11 items-center gap-1.5 overflow-hidden rounded-md border border-gray-100 bg-white px-3 py-2 text-xs text-gray-500 transition-colors hover:text-iwana-primary dark:border-dark-border dark:bg-dark-surface-2 dark:text-gray-400 dark:hover:text-iwana-primary-300"
+                                >
+                                  <ExternalLink
+                                    className="h-3.5 w-3.5 shrink-0"
+                                    aria-hidden="true"
+                                  />
+                                  <span
+                                    aria-hidden="true"
+                                    className="hidden shrink-0 [@media(hover:none)]:inline"
+                                  >
+                                    Abrir enlace
+                                  </span>
+                                  <span className="min-w-0 truncate font-mono">
+                                    {assetDirectory}
+                                  </span>
+                                </a>
+                              </Tooltip>
                             ) : null}
 
                             <Input

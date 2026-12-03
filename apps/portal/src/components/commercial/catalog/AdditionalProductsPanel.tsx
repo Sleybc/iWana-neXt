@@ -1,5 +1,6 @@
 'use client';
 
+import { PortalActionHintButton } from '@/components/shared/PortalActionHintButton';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { Controller, useForm } from 'react-hook-form';
@@ -10,6 +11,7 @@ import { CheckCircle2, CircleAlert, ExternalLink, Pencil, Plus, Trash2 } from 'l
 import {
   Badge,
   Button,
+  Tooltip,
   CheckboxCard,
   Dialog,
   DialogContent,
@@ -818,19 +820,27 @@ export function AdditionalProductsPanel({
                         <td className={portalDataTableCellClassName}>
                           <div className="flex flex-wrap gap-2">
                             {product.requiresInventory ? (
-                              <Link
-                                href={`/dashboard/inventory?tab=catalog&commercialRef=${product.id}`}
-                                className={cn(
-                                  'inline-flex items-center gap-1 rounded-full',
-                                  interactiveFocusClassName,
-                                )}
-                                title="Ver artículos de inventario vinculados"
-                              >
-                                <Badge variant="lime" className="gap-1">
-                                  Requiere inventario
-                                  <ExternalLink className="h-3 w-3" aria-hidden="true" />
-                                </Badge>
-                              </Link>
+                              <Tooltip label="Ver artículos de inventario vinculados" side="top">
+                                <Link
+                                  href={`/dashboard/inventory?tab=catalog&commercialRef=${product.id}`}
+                                  className={cn(
+                                    'inline-flex min-h-11 flex-wrap items-center gap-1 rounded-full',
+                                    interactiveFocusClassName,
+                                  )}
+                                  aria-label="Ver artículos de inventario vinculados"
+                                >
+                                  <Badge variant="lime" className="gap-1">
+                                    Requiere inventario
+                                    <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                                  </Badge>
+                                  <span
+                                    aria-hidden="true"
+                                    className="hidden text-xs font-medium [@media(hover:none)]:inline"
+                                  >
+                                    Ver artículos
+                                  </span>
+                                </Link>
+                              </Tooltip>
                             ) : (
                               <span className="rounded-full border border-dashed border-gray-200 px-2 py-1 text-xs text-gray-500 dark:border-dark-border dark:text-gray-400">
                                 Sin control de inventario
@@ -840,21 +850,19 @@ export function AdditionalProductsPanel({
                         </td>
                         {canEdit && (
                           <td className={portalDataTableCellClassName}>
-                            <div className="flex gap-2">
-                              <Button
+                            <div className="flex flex-wrap items-center gap-2">
+                              <PortalActionHintButton
                                 variant="secondary"
-                                size="icon"
                                 aria-label={`Editar producto ${product.name}`}
-                                title={`Editar producto ${product.name}`}
+                                hint="Editar"
                                 onClick={() => openEditDialog(product)}
                               >
                                 <Pencil className="h-4 w-4" aria-hidden="true" />
-                              </Button>
-                              <Button
+                              </PortalActionHintButton>
+                              <PortalActionHintButton
                                 variant="softDestructive"
-                                size="icon"
                                 aria-label={`Eliminar producto ${product.name}`}
-                                title={`Eliminar producto ${product.name}`}
+                                hint="Eliminar"
                                 onClick={() => {
                                   setActionError(null);
                                   setDeleteTarget({ id: product.id, name: product.name });
@@ -863,7 +871,7 @@ export function AdditionalProductsPanel({
                                 loading={deleting === product.id}
                               >
                                 <Trash2 className="h-4 w-4" aria-hidden="true" />
-                              </Button>
+                              </PortalActionHintButton>
                             </div>
                           </td>
                         )}

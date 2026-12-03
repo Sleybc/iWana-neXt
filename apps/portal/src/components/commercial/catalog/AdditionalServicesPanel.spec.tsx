@@ -1,4 +1,5 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
+import { renderWithTooltips as render } from '@/test-utils/render-with-tooltips';
 import userEvent from '@testing-library/user-event';
 import { AdditionalServicesPanel } from './AdditionalServicesPanel';
 import { EMPTY_LIST_META } from '@/lib/list-meta';

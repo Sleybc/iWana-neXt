@@ -3,7 +3,8 @@
  * Bandeja con `?ticketId=` (abrir escribe la URL, recargar reabre, «Atrás» cierra, cerrar la quita
  * sin perder filtros), «Abrir en página» en el panel y página `/dashboard/assurance/tickets/[id]`.
  */
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
+import { renderWithTooltips as render } from '@/test-utils/render-with-tooltips';
 import userEvent from '@testing-library/user-event';
 import {
   SlaBreachStatus,

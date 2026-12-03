@@ -1,5 +1,6 @@
 'use client';
 
+import { PortalActionHintButton } from '@/components/shared/PortalActionHintButton';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -196,12 +197,13 @@ function VisitItem({
   return (
     <li className="flex min-w-0 items-center gap-1">
       {main}
-      <button
+      <PortalActionHintButton
         type="button"
         aria-label={`Ver detalle de visita: ${workType}, ${status.label}`}
-        title="Ver detalle"
+        hint="Ver detalle"
+        variant="ghost"
         className={cn(
-          'inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-gray-600 hover:bg-iwana-surface-soft dark:text-gray-300 dark:hover:bg-dark-surface-3 sm:h-9 sm:w-9',
+          'shrink-0 rounded-xl hover:bg-iwana-surface-soft dark:hover:bg-dark-surface-3',
           interactiveFocusClassName,
         )}
         onClick={(event) => {
@@ -211,7 +213,7 @@ function VisitItem({
         }}
       >
         <Info className="h-4 w-4" aria-hidden="true" />
-      </button>
+      </PortalActionHintButton>
     </li>
   );
 }
