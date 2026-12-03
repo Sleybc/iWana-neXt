@@ -113,7 +113,7 @@ describe('SubscriberTicketsSection', () => {
     let list = await screen.findByRole('list', { name: 'Tickets vinculados' });
     expect(
       within(list)
-        .getAllByRole('button')
+        .getAllByRole('button', { name: /^Abrir ticket/u })
         .map((button) => button.getAttribute('aria-label')),
     ).toEqual([
       'Abrir ticket TK-1001: TK-1001, Abierto, prioridad normal',
@@ -127,7 +127,7 @@ describe('SubscriberTicketsSection', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Todos (4)' }));
     list = screen.getByRole('list', { name: 'Tickets vinculados' });
     const labels = within(list)
-      .getAllByRole('button')
+      .getAllByRole('button', { name: /^Abrir ticket/u })
       .map((button) => button.getAttribute('aria-label'));
     expect(labels).toEqual([
       'Abrir ticket TK-1001: TK-1001, Abierto, prioridad normal',

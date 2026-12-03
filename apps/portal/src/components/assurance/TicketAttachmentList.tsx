@@ -209,7 +209,7 @@ function TicketAttachmentItem({
           : 'rounded-xl border border-gray-200 bg-white p-3 dark:border-dark-border dark:bg-dark-surface-2'
       }
     >
-      {/* Resumen del caso (`compact`): una fila; el nombre se trunca y conserva el texto completo. */}
+      {/* Resumen del caso (`compact`): el nombre puede ocupar varias líneas. */}
       <div className={compact ? 'flex items-center gap-2' : 'flex flex-wrap items-start gap-3'}>
         <Icon
           className={cn(
@@ -222,9 +222,8 @@ function TicketAttachmentItem({
           <p
             className={cn(
               'text-sm font-medium text-gray-900 dark:text-white',
-              compact ? 'min-w-0 truncate' : 'break-all',
+              compact ? 'min-w-0 [overflow-wrap:anywhere]' : 'break-all',
             )}
-            title={compact ? attachment.filename : undefined}
           >
             {attachment.filename}
           </p>

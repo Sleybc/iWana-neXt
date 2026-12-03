@@ -19,7 +19,7 @@ Complementar sin retroceso: ningún dato, acción, permiso, estado ni mensaje de
 | Sección v1.0 | Situación |
 |---|---|
 | §1 Objetivo y estructura | **Reemplaza** el párrafo de dos columnas (§3 de esta spec). Sigue vigente: orden de pestañas, QW2 (`?tab=soporte`, flechas, `Home`/`End`), RF-SO-14 (`privacyRestricted` oculta la pestaña) |
-| §2 Sección Tickets | **Reemplaza** contenido, orden y vencimiento (§4 y §5). Sigue vigente: número visible nunca UUID, fila completa como única acción, nombre accesible «Abrir ticket {número}: {asunto}» |
+| §2 Sección Tickets | **Reemplaza** contenido, orden y vencimiento (§4 y §5). Sigue vigente: número visible nunca UUID, botón principal para abrir la fila, con acceso separado a los detalles (§10), nombre accesible «Abrir ticket {número}: {asunto}» |
 | §3 Sección Visitas | **Reemplaza** la disposición (§3) y el contenedor del detalle (§5.4). Sigue vigente: campos, orden, exclusión de visitas de tickets (RF-SO-06), «Abrir en Agendamiento» |
 | §4 Permisos y estados | **Vigente completo.** §7 de esta spec lo extiende |
 | §5 Crear ticket | **Reemplaza** la composición del diálogo (§8). Siguen vigentes: suscriptor fijado, `requesterRefId`, «Crear ticket»/«Cancelar», mensaje de error, sin segunda búsqueda |
@@ -176,7 +176,7 @@ El formulario de Mesa de ayuda conserva su disposición; desde la ficha el diál
 
 ## 10. Accesibilidad (WCAG 2.2 AA)
 
-- Fila: un solo botón, foco visible `interactiveFocusClassName`, target ≥ 44 px de alto (2.5.8), nombre de §4. El plazo vencido se dice con texto, no solo con color (1.4.1).
+- Fila: el botón principal abre el ticket y conserva el nombre de §4. El botón de información contiguo abre los detalles con teclado o toque. Ambos tienen foco visible y una altura de al menos 44 px. Escape cierra el aviso y devuelve el foco al botón de información. El plazo vencido se expresa con texto (1.4.1).
 - Franja: botones con nombre «Ver {N} tickets vencidos»; no son métricas decorativas.
 - Filtros: `role="group"` con nombre; el número de resultados se anuncia en `status` con retardo; aplicar un filtro no mueve el foco.
 - Contraste: badges y textos con las variantes y pares de la spec UISP §8.4; `error` para vencido, `warning` para en riesgo; lima nunca como urgencia.

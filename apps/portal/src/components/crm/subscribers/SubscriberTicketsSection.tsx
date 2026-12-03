@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Info, Search, SlidersHorizontal, X } from 'lucide-react';
+import { Search, SlidersHorizontal, X } from 'lucide-react';
 import { TicketPriority, TicketType } from '@iwana/shared';
 import {
   Button,
@@ -14,6 +14,7 @@ import {
 } from '@iwana/ui';
 import type { AssuranceTicket, InternalUser, SubscriberRecord } from '@/lib/api-client';
 import { assuranceApi } from '@/lib/api-client';
+import { PortalInfoHint } from '@/components/shared/PortalInfoHint';
 import {
   ASSURANCE_TICKET_PRIORITY_LABELS,
   ASSURANCE_TICKET_TYPE_OPTIONS,
@@ -724,15 +725,9 @@ export function SubscriberTicketsSection({
                 </span>
               ) : null}
               {showNoDeadlineNote ? (
-                <span
-                  className="inline-flex shrink-0 text-gray-600 dark:text-gray-300"
-                  title="Estos tickets no tienen plazo de atención; se ordenan por prioridad."
-                >
-                  <Info className="h-4 w-4" aria-hidden="true" />
-                  <span className="sr-only">
-                    Estos tickets no tienen plazo de atención; se ordenan por prioridad.
-                  </span>
-                </span>
+                <PortalInfoHint label="Consultar el orden de los tickets sin plazo">
+                  Estos tickets no tienen plazo de atención; se ordenan por prioridad.
+                </PortalInfoHint>
               ) : null}
               <span className="flex-1" />
               {showSummary ? (
@@ -828,7 +823,7 @@ export function SubscriberTicketsSection({
             </div>
           ) : null}
           {showNoDeadlineNote ? (
-            <p className="sr-only text-xs text-gray-600 dark:text-gray-300 sm:not-sr-only sm:order-3">
+            <p className="order-3 text-xs text-gray-600 dark:text-gray-300">
               Estos tickets no tienen plazo de atención; se ordenan por prioridad.
             </p>
           ) : null}

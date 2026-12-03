@@ -136,7 +136,9 @@ const closed = ticket({
 const numa = { id: 'user-1', firstName: 'Numa', lastName: 'Patrón', email: 'numa@example.invalid' };
 
 function rows(): HTMLElement[] {
-  return within(screen.getByRole('list', { name: 'Tickets vinculados' })).getAllByRole('button');
+  return within(screen.getByRole('list', { name: 'Tickets vinculados' })).getAllByRole('button', {
+    name: /^Abrir ticket/u,
+  });
 }
 
 describe('SubscriberSupportTab — rediseño (spec 2026-11-17)', () => {
