@@ -203,14 +203,28 @@ Corrida B9 el 2026-12-02 de 10:15 a 10:40 (-05) sobre HEAD `07e3be90` con la ola
 
 Lo que muestran OT, tickets, contratos y expedientes del suscriptor todavía no se rige por los grupos de campos. Está en la descripción visible de las claves de lectura con datos personales. RF-ACC-32 no se declara cumplido hasta la ola 5. Siguen releyendo permisos fuera del módulo: contratos, expedientes, ciclos de facturación, generación de documentos de contrato, pagos, estado de cuenta, correos de facturación y `PortalSearchService`.
 
-### Despliegue al estable (pendiente)
+### G6.5
 
-1. Push (lo ordena el usuario) y G6.5 antes de desplegar: la 228 traduce claves.
+| Commit | Run CI | Resultado |
+| --- | --- | --- |
+| `c65764c1` (ola) | 46934052426 | failure: 3 E2E desactualizados por RF-ACC-33 y P-2, sin regresión de producto |
+| `d7b86f78` (E2E alineados) | 46936403297 | failure: mayúsculas del nombre en `identifierMatches` y `AssuranceClient.spec.tsx` inestable por el debounce del selector |
+| `e8844e5c` (correcciones) | 46941297687 | success, todos los jobs (E2E Web Admin Smoke 46941297568: success) |
+
+Atajo nuevo: la redacción del técnico sobre un titular asignado no tiene E2E (fixture sin agenda WFM); la cubre `subscriber-access-scope.postgres.integration.spec.ts`.
+
+### Despliegue al estable (hecho, 2026-12-02)
+
+La ola llegó al estable con los despliegues de otras sesiones construidos encima: API `4aaf0d3c` (arranque 22:32 UTC), web y worker `d56f6c49`, portal `5a93937f`. Migraciones aplicadas en `tenant_iwana`: 228 (con `access_subscriber_keys_backup_228`) y 229. El conteo previo entre categorías no se corrió antes de migrar; el cálculo posterior lo cubre. Verificación posterior: `db:adr120:ola1-pending` → 1 tenant, `entre_categorias` 0, sin pendientes ni intersecciones (código 0); caché de permisos vencida por TTL; CA-11 remoto 93/93 en lo esperado, cuenta sintética borrada. `IMAGE_TAG` de `stable.env` sigue en `5a93937f` (lo edita el usuario).
+
+Pasos originales:
+
+1. ~~Push y G6.5~~: hechos (`e8844e5c`, run 46941297687).
 2. Antes de migrar, `pnpm db:adr120:cross-category-count` y, después, `pnpm db:adr120:ola1-pending` por tenant.
 3. Tras migrar, vaciar la caché de permisos del tenant o esperar el TTL de 60 s (ADR-120 D8). Después, CA-11.
 
 ### Cierre
 
-- **Qué se omitió:** E2E del portal, que no se corrieron; verificación en navegador.
+- **Qué se omitió:** verificación en navegador. Los E2E del portal corrieron en el CI de G6.5.
 - **Qué no se verificó:** la 228 contra datos reales del estable; el arranque completo del API con los módulos nuevos cableados.
 - **Riesgo que queda:** SR-14 hasta la ola 5, y la decisión del CTO sobre `alias`, municipio y últimos 4 dígitos en la búsqueda global.
