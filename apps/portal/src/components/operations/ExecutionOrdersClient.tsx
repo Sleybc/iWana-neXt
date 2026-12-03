@@ -15,7 +15,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Button } from '@iwana/ui';
-import { UserRole } from '@iwana/shared';
+import { AccessPermissionKey } from '@iwana/shared';
 import type { ExecutionOrderQueue, ExecutionOrderQueueCounts } from '@iwana/shared';
 import type { ExecutionOrderListItem, ListExecutionOrdersQuery } from '@/lib/api-client';
 import { tasksApi } from '@/lib/api-client';
@@ -27,7 +27,7 @@ import {
   PortalPanel,
   PortalSectionHeader,
 } from '@/components/shared/portal-ui';
-import { useAuth } from '@/components/auth/AuthProvider';
+import { usePermissions } from '@/components/access-control/permissions-context';
 import { EMPTY_LIST_META, listPageWindow, normalizeListMeta } from '@/lib/list-meta';
 import { PORTAL_DEFAULT_PAGE_SIZE } from '@/lib/portal-page-size';
 import { mergeUrlSearchParams, withSearchParams } from '@/lib/merge-url-search-params';
@@ -100,7 +100,7 @@ function buildExecutionOrdersListParams(
 export function ExecutionOrdersClient() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { user } = useAuth();
+  const { hasPermission } = usePermissions();
   const orderConsole = useExecutionOrderConsole();
   const { openExecutionOrder, closeExecutionOrder } = orderConsole;
   const executionOrderId = searchParams.get('executionOrderId');
@@ -302,7 +302,10 @@ export function ExecutionOrdersClient() {
     !orderConsole.isLoadingExecutionOrder &&
     Boolean(orderConsole.executionOrderError);
 
-  const isFieldRole = user?.role === UserRole.TECHNICIAN || user?.role === UserRole.CONTRACTOR;
+  // Perfil de campo = ve solo sus órdenes (`read_assigned`) y no supervisa (`read`), igual que la API (D-3).
+  const isFieldRole =
+    hasPermission(AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ_ASSIGNED) &&
+    !hasPermission(AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ);
   // D2: «Mías» solo para quien puede ser responsable de una orden.
   const visibleQueues = QUEUE_CHIPS.filter((queue) => queue.value !== 'MINE' || isFieldRole);
   const selectQueue = (queue: ExecutionOrderQueue) => {

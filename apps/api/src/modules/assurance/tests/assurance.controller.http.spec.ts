@@ -4,14 +4,17 @@ import {
   INestApplication,
   UnauthorizedException,
 } from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
 import { Test, TestingModule } from '@nestjs/testing';
 import request from 'supertest';
-import { UserRole } from '@iwana/shared';
+import { AccessPermissionKey, UserRole } from '@iwana/shared';
 import { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
 import { IS_PUBLIC_KEY } from '../../auth/decorators/public.decorator';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../../auth/guards/roles.guard';
 import { PermissionsGuard } from '../../access-control/guards/permissions.guard';
+import { EffectivePermissionsService } from '../../access-control/services/effective-permissions.service';
+import { permissionsFor } from '../../access-control/tests/role-permissions';
 import { AssuranceController } from '../assurance.controller';
 import { AssuranceDashboardService } from '../services/assurance-dashboard.service';
 import { TicketAttachmentsService } from '../services/ticket-attachments.service';
@@ -101,24 +104,6 @@ jest.mock('../../auth/guards/jwt-auth.guard', () => ({
   },
 }));
 
-jest.mock('../../access-control/guards/permissions.guard', () => ({
-  PermissionsGuard: class PermissionsGuard {
-    // El usuario 'support-noperm-001' tiene rol SUPPORT pero no tiene ningún permiso granular.
-    canActivate(context: {
-      switchToHttp: () => { getRequest: () => { user?: JwtPayload } };
-      getHandler: () => unknown;
-    }): boolean {
-      const required: string[] =
-        Reflect.getMetadata('permissions', context.getHandler() as object) ?? [];
-      const user = context.switchToHttp().getRequest().user;
-      if (required.length > 0 && user?.sub === 'support-noperm-001') {
-        throw new ForbiddenException('No tiene permisos para ejecutar esta accion.');
-      }
-      return true;
-    }
-  },
-}));
-
 jest.mock('../../auth/guards/roles.guard', () => ({
   RolesGuard: class RolesGuard {
     canActivate(context: {
@@ -198,6 +183,27 @@ describe('AssuranceController HTTP', () => {
             decorateComments: jest.fn(async (comments: unknown) => comments),
           },
         },
+        {
+          provide: EffectivePermissionsService,
+          useValue: {
+            // Plantilla de la categoría del token; `support-noperm` no tiene ningún permiso, y el
+            // técnico suma `manage_assigned` (perfil propio: ninguna plantilla lo trae).
+            getEffectivePermissionsForUser: jest.fn(async (sub: string) => {
+              if (sub === 'support-noperm-001') return [];
+              const role =
+                sub === 'tech-001'
+                  ? UserRole.TECHNICIAN
+                  : sub === 'admin-001'
+                    ? UserRole.ADMIN
+                    : UserRole.SUPPORT;
+              const granted = [...permissionsFor({ role })];
+              return sub === 'tech-001'
+                ? [...granted, AccessPermissionKey.ASSURANCE_TICKETS_MANAGE_ASSIGNED]
+                : granted;
+            }),
+          },
+        },
+        Reflector,
         JwtAuthGuard,
         RolesGuard,
         PermissionsGuard,
@@ -452,6 +458,8 @@ describe('AssuranceController HTTP', () => {
     expect(ticketsServiceMock.list).toHaveBeenCalledWith(
       expect.objectContaining({ subscriberId }),
       expect.objectContaining({ sub: 'support-001' }),
+      'ALL',
+      expect.any(Array),
     );
   });
 

@@ -22,6 +22,8 @@ import { AccessControlService } from './access-control.service';
 import { AccessGovernanceService } from './services/access-governance.service';
 import { EffectivePermissionsService } from './services/effective-permissions.service';
 import { AccessEscalationService } from './services/access-escalation.service';
+import { SUSPENSION_CEILINGS } from './access-control.constants';
+import { OLA4_232_CEILINGS } from '../../../../../packages/database/src/migrations/tenant/232_access_tasks_assurance_keys';
 
 jest.mock('@iwana/db', () => {
   const actual = jest.requireActual('@iwana/db');
@@ -1348,6 +1350,11 @@ describe('AccessControlService', () => {
   });
 
   describe('C4 (ADR-120 ola 2, D7.4): el cambio de categoría levanta las suspensiones que admite', () => {
+    const ola4KeysFor = (role: UserRole): AccessPermissionKey[] =>
+      Object.entries(OLA4_232_CEILINGS)
+        .filter(([, roles]) => roles.includes(role))
+        .map(([key]) => key as AccessPermissionKey);
+
     const managerWith = (lifted: string[]) => ({
       findOne: jest.fn().mockResolvedValue(null),
       find: jest.fn().mockResolvedValue([]),
@@ -1386,6 +1393,8 @@ describe('AccessControlService', () => {
           AccessPermissionKey.INVENTORY_STOCK_MANAGE,
           AccessPermissionKey.INVENTORY_STOCK_READ,
           AccessPermissionKey.ORGANIZATION_SITES_READ,
+          // Ola 4 (232): claves con techo que admite NOC.
+          ...ola4KeysFor(UserRole.NOC),
         ].sort(),
       );
     });
@@ -1409,6 +1418,7 @@ describe('AccessControlService', () => {
           AccessPermissionKey.BILLING_PAYMENTS_REGISTER,
           AccessPermissionKey.INVENTORY_PURCHASING_READ,
           AccessPermissionKey.INVENTORY_STOCK_READ,
+          ...ola4KeysFor(UserRole.AUDITOR),
         ].sort(),
       );
       const admin = managerWith([]);
@@ -1424,14 +1434,34 @@ describe('AccessControlService', () => {
       );
     });
 
-    it('a una categoría sin techo en la ola no toca las suspensiones', async () => {
+    it('a CONTRACTOR levanta solo las claves de la ola 4 que su techo admite (ADR-120 ola 4)', async () => {
+      const manager = managerWith([]);
+      await service.replaceStandardTemplateWithin(
+        manager as never,
+        'tenant-test',
+        'user-1',
+        UserRole.NOC,
+        UserRole.CONTRACTOR,
+      );
+      expect([...(manager.query.mock.calls[0]![1][2] as string[])].sort()).toEqual(
+        ola4KeysFor(UserRole.CONTRACTOR).sort(),
+      );
+    });
+
+    it('a una categoría sin techo en ninguna ola no toca las suspensiones', async () => {
+      const withoutCeiling = Object.values(UserRole).find(
+        (role) =>
+          role !== UserRole.ADMIN &&
+          !Object.values(SUSPENSION_CEILINGS).some((roles) => roles.includes(role)),
+      );
+      expect(withoutCeiling).toBeDefined();
       const manager = managerWith([]);
       const result = await service.replaceStandardTemplateWithin(
         manager as never,
         'tenant-test',
         'user-1',
         UserRole.NOC,
-        UserRole.CONTRACTOR,
+        withoutCeiling!,
       );
       expect(manager.query).not.toHaveBeenCalled();
       expect(result.liftedSuspensions).toEqual([]);

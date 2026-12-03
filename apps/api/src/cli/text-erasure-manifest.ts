@@ -4533,4 +4533,16 @@ export const TEXT_ERASURE_MANIFEST: readonly TextErasureManifestEntry[] = [
     k: 'EXCLUIDA',
     d: 'ENUM: si la migración 231 quitó o añadió la fila respaldada; sin datos del titular',
   },
+  {
+    t: 'access_tasks_assurance_keys_backup_232',
+    c: 'permission_key',
+    k: 'EXCLUIDA',
+    d: 'CATALOGO: respaldo reversible de las claves de tareas y aseguramiento cambiadas en los roles de empresa (migración 232); sin datos del titular',
+  },
+  {
+    t: 'access_tasks_assurance_keys_backup_232',
+    c: 'change',
+    k: 'EXCLUIDA',
+    d: 'ENUM: si la migración 232 quitó o añadió la fila respaldada; sin datos del titular',
+  },
 ];

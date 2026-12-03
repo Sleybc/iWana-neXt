@@ -218,16 +218,33 @@ describe('Sidebar', () => {
     expect(screen.queryByRole('link', { name: 'Inventario' })).not.toBeInTheDocument();
   });
 
-  it('oculta Operaciones cuando el rol no tiene acceso al modulo', () => {
+  it('oculta Operaciones cuando los permisos no incluyen ninguna clave de tareas ni de órdenes', () => {
     useAuthMock.mockReturnValue({
       user: { role: UserRole.ACCOUNTANT },
     });
-    mockPermissionsReady(ALL_NAV_PERMISSIONS);
+    mockPermissionsReady(
+      ALL_NAV_PERMISSIONS.filter(
+        (key) => key !== AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ,
+      ),
+    );
 
     renderSidebar();
 
-    // Operaciones conserva su techo de rol (`allowedRoles`), aunque el perfil traiga todos los permisos.
+    // Ola 4 de ADR-120: el menú sigue al permiso, no al rol.
     expect(screen.queryByRole('link', { name: 'Operaciones' })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    AccessPermissionKey.OPERATIONS_TASKS_READ_ASSIGNED,
+    AccessPermissionKey.OPERATIONS_TASKS_READ_OWN,
+    AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ_ASSIGNED,
+  ])('muestra Operaciones con solo %s, sea cual sea el rol', (key) => {
+    useAuthMock.mockReturnValue({ user: { role: UserRole.ACCOUNTANT } });
+    mockPermissionsReady([key]);
+
+    renderSidebar();
+
+    expect(screen.getByRole('link', { name: 'Operaciones' })).toBeInTheDocument();
   });
 
   it('oculta Inventario cuando el perfil no trae inventory.stock.read', () => {
@@ -766,7 +783,11 @@ describe('Sidebar', () => {
     it('un contador de un ítem oculto por permisos no enciende el punto del grupo', () => {
       localStorage.setItem(GROUPS_KEY, JSON.stringify({ 'ventas-atencion': false }));
       mockPermissionsReady(
-        ADMIN_PERMISSIONS.filter((key) => key !== AccessPermissionKey.ASSURANCE_TICKETS_READ),
+        ADMIN_PERMISSIONS.filter(
+          (key) =>
+            key !== AccessPermissionKey.ASSURANCE_TICKETS_READ &&
+            key !== AccessPermissionKey.ASSURANCE_TICKETS_READ_ASSIGNED,
+        ),
       );
       useNavCountersMock.mockReturnValue({
         '/dashboard/assurance': { count: 3, accessibleName: 'Mesa de ayuda, 3 casos' },

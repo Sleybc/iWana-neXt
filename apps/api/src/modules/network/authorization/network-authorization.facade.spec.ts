@@ -152,4 +152,18 @@ describe('NetworkAuthorizationFacade', () => {
       permissionKey: AccessPermissionKey.NETWORK_PROVISIONING_READ,
     });
   });
+  it.each([
+    [AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ, true],
+    [AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ_ASSIGNED, true],
+    [AccessPermissionKey.NETWORK_PROVISIONING_READ, false],
+  ])('SR4-03: con solo %s la lectura de órdenes es %s', async (granted, executionRead) => {
+    port.authorizeTenantWide.mockImplementation(
+      ({ permissionKey }: { permissionKey: AccessPermissionKey }) =>
+        Promise.resolve(permissionKey === granted),
+    );
+    port.evaluateSite.mockResolvedValue('OUT_OF_SCOPE');
+
+    const access = await facade.orderContextAccess('a', 'site');
+    expect(access.executionRead).toBe(executionRead);
+  });
 });

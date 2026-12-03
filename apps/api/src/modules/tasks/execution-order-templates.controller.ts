@@ -12,9 +12,8 @@ import {
   UseInterceptors,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { AccessPermissionKey, UserRole, WfmWorkType } from '@iwana/shared';
+import { AccessPermissionKey, WfmWorkType } from '@iwana/shared';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
-import { Roles } from '../auth/decorators/roles.decorator';
 import { Permissions } from '../access-control/decorators/permissions.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
@@ -30,6 +29,7 @@ import {
 } from './services/execution-order-templates.service';
 import { AudienceGuard } from '../auth/guards/audience.guard';
 import { TenantAudience } from '../auth/decorators/audience.decorator';
+import { documentRoutePermissions } from '../access-control/decorators/document-route-permissions';
 
 @ApiTags('tasks-execution-orders')
 // Misma razón que en `execution-orders.controller.ts`: la autoridad de cuota
@@ -47,7 +47,6 @@ export class ExecutionOrderTemplatesController {
   constructor(private readonly templatesService: ExecutionOrderTemplatesService) {}
 
   @Get()
-  @Roles(UserRole.ADMIN, UserRole.NOC, UserRole.SUPPORT)
   @Permissions(AccessPermissionKey.OPERATIONS_EXECUTION_ORDER_TEMPLATES_READ)
   @ApiOperation({ summary: 'Listar plantillas de ejecución' })
   async list(@Query('workType') workType?: string, @Query('status') status?: string) {
@@ -59,7 +58,6 @@ export class ExecutionOrderTemplatesController {
   }
 
   @Post()
-  @Roles(UserRole.ADMIN, UserRole.NOC)
   @Permissions(AccessPermissionKey.OPERATIONS_EXECUTION_ORDER_TEMPLATES_MANAGE)
   @ApiOperation({ summary: 'Crear plantilla de ejecución (borrador)' })
   async create(@Body() body: CreateTemplateInput, @CurrentUser() _actor: JwtPayload) {
@@ -68,7 +66,6 @@ export class ExecutionOrderTemplatesController {
   }
 
   @Get(':templateId/versions')
-  @Roles(UserRole.ADMIN, UserRole.NOC, UserRole.SUPPORT)
   @Permissions(AccessPermissionKey.OPERATIONS_EXECUTION_ORDER_TEMPLATES_READ)
   @ApiOperation({ summary: 'Listar versiones de una plantilla' })
   async listVersions(@Param('templateId', ParseUUIDPipe) templateId: string) {
@@ -77,7 +74,6 @@ export class ExecutionOrderTemplatesController {
   }
 
   @Post(':templateId/versions')
-  @Roles(UserRole.ADMIN, UserRole.NOC)
   @Permissions(AccessPermissionKey.OPERATIONS_EXECUTION_ORDER_TEMPLATES_MANAGE)
   @ApiOperation({ summary: 'Crear nueva versión de plantilla (borrador)' })
   async createVersion(
@@ -90,7 +86,6 @@ export class ExecutionOrderTemplatesController {
   }
 
   @Post('/versions/:versionId/publish')
-  @Roles(UserRole.ADMIN, UserRole.NOC)
   @Permissions(AccessPermissionKey.OPERATIONS_EXECUTION_ORDER_TEMPLATES_MANAGE)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Publicar versión de plantilla' })
@@ -103,7 +98,6 @@ export class ExecutionOrderTemplatesController {
   }
 
   @Post('/versions/:versionId/retire')
-  @Roles(UserRole.ADMIN, UserRole.NOC)
   @Permissions(AccessPermissionKey.OPERATIONS_EXECUTION_ORDER_TEMPLATES_MANAGE)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Retirar versión de plantilla' })
@@ -176,3 +170,5 @@ export class ExecutionOrderTemplatesController {
     };
   }
 }
+
+documentRoutePermissions(ExecutionOrderTemplatesController);

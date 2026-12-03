@@ -111,7 +111,6 @@ describe('AppModule boot', () => {
     >;
     expect(tickets['assigneeNamesPort']).toBeDefined();
     expect(tickets['executionOrderReadPort']).toBeDefined();
-    expect(tickets['effectivePermissionsService']).toBeDefined();
     // ADR-119 D3: cada módulo dueño registra su proveedor; si uno falta del grafo, el grupo
     // desaparece de la búsqueda del portal sin error.
     const portalSearch = moduleRef.get(PortalSearchProviderRegistry, { strict: false });

@@ -457,3 +457,133 @@ B10 corrió el 2026-12-03 sobre `b7bcda41` más el merge de `main` sin commit, e
   - el `revert` por CLI sobre un schema real;
   - las suites que exigen `DB_NAME=test`.
 - **Riesgo que queda:** desplegar sin respetar el código 2 de D-9, y la deuda media de la suspensión por clave completa.
+
+## Ola 4 — Tareas, órdenes de ejecución y aseguramiento
+
+Encargo: [PROMPT-MOD00-PERMISO-UNICO-OLA4-v1.0](../prompts/PROMPT-MOD00-PERMISO-UNICO-OLA4-v1.0.md). Plan: sección «Ola 4». Migración tenant **232**. La rama se rebasó sobre la de la ola 3 (`8d911fbc`, que ya trae `main` y la ola 2) y tiene un commit local, sin push. La base de integración es la propia `iwana_it_g7_ola4`: el nombre `iwana_it_ola4` hacía saltar las suites de tasks, privacy y PQR, cuya guarda exige `iwana_it_g7_*`.
+
+### Qué entró
+
+- **B1, claves y 232.**
+  - **17 claves nuevas y 5 redefinidas**, una por techo, según la tabla del encargo:
+    - tareas: `read` (todas), `read_assigned`, `read_own`, `create`, `create_crm_installation`, `manage`, `transition`, `transition_assigned`;
+    - órdenes de ejecución: `read` (supervisión), `read_assigned`, `relay_health.read`, `reconcile` (sale de `supervise`, SR4-02);
+    - tickets: `read`, `read_assigned`, `internal_comments.read`, `manage`, `manage_assigned` (en ninguna plantilla), `pqr_received_at.correct`;
+    - paneles y SLA: `dashboard.read`, `dashboard.series.read`, `sla_policies.read`, `sla_policies.manage`.
+  - **Migración 232:**
+    - traduce por categoría, con la unión de claves si hay asignados de varias categorías;
+    - guarda respaldo fila a fila en `access_tasks_assurance_keys_backup_232`;
+    - reutiliza las suspensiones por usuario de la ola 2 (SR4-01) contra los techos de la ola;
+    - su `down` restaura todas las columnas de las claves redefinidas y se niega si un administrador escribió una clave nueva.
+  - **D-1:** `@ReadScopePermissions` admite `own`. El alcance sale de los permisos, nunca del rol, y su ausencia deniega con 403.
+  - **Script `pnpm db:adr120:ola4-pending`:** de solo lectura, por tenant, sin PII; sale con código 2 si hay casos.
+- **B2, decisiones por rol en servicios.**
+  - Tareas, órdenes de ejecución, tickets, comentarios y adjuntos deciden por permiso y alcance.
+  - Ejecuta en campo quien tiene `execute` + `read_assigned`, sin `read` ni `supervise`, con asignación o bolsa (D-3, SR4-04).
+  - `TICKET_STATUS_CHANGE_ROLES` se retira (D-5).
+  - `tickets.service.ts` y `execution-order-console-links.service.ts` usan los permisos del request; sin ellos, el conjunto es vacío (D-7, SR4-07).
+  - Quedan por rol las exclusiones D-8, que fija `ola4-scope.arch.spec.ts`.
+- **B3, retiro de techos.**
+  - `@Roles` sale de las 65 rutas.
+  - `ticket` y `execution_order` salen de `PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP` (D-9).
+  - `document-route-permissions.ts` documenta en Swagger el 403 y la clave de las 65 rutas, y `tasks-execution-orders.v1.json` recibe `x-required-permissions`; lo vigila `ola4-openapi-permissions.spec.ts`.
+  - Los consumidores de las claves redefinidas en API y red aceptan «cualquiera de» `read` y `read_assigned` (SR4-03).
+- **B4, portal.**
+  - `permission-groups.ts` reúne los grupos «cualquiera de».
+  - Layouts, menú, pestañas, crear tarea, ficha del suscriptor, Mesa de ayuda y búsqueda deciden por clave.
+  - Los fixtures de 9 specs E2E se alinean con las claves nuevas.
+
+### Decisiones tomadas durante la ola (AI-EM-ARCH)
+
+| Decisión | Motivo |
+| --- | --- |
+| Base de integración `iwana_it_g7_ola4` en lugar de `iwana_it_ola4` | Con el otro nombre, y sin Redis, la integración api saltaba 88 pruebas en lugar de 19, entre ellas las de tasks, privacy y PQR |
+| Se divide `supervise` y nace `reconcile` (SR4-02) | `GET :id/reconciliation` tenía techo ADMIN y NOC, y SUPPORT con `supervise` habría ganado acceso |
+| La cascada de cierre conserva la restricción de destinos: con `transition_assigned` sin `transition`, o sin permisos, la tarea no pasa a `READY` | Equivalencia con `8d911fbc`, donde ese cierre daba 403. Si un técnico debe poder devolver la tarea a `READY` es decisión de producto (backlog) |
+| La escritura de comentarios internos no se restringe con `internal_comments.read` (SEC4-03) | Es el comportamiento de hoy y no expone nada; la clave solo gobierna la lectura |
+| `permissions.guard.ts:98` no fija `effectivePermissions` cuando hay sede | Decisión SEC-2. La única ruta de OT con sede es el listado, que solo usa el alcance; hay pruebas de que sin permisos no hay acciones ni enlaces y el guard responde 404 |
+| Las descripciones de `read_assigned` y `manage_assigned` dicen «cuyo responsable asignado es el usuario», sin nombrar el campo | Es texto visible para el administrador |
+
+### Diferencias de acceso (foto congelada)
+
+`allowed` es idéntico en las 555 rutas. Solo cambian `scope` (25 rutas de tareas y aseguramiento), `@Roles` y `@Permissions`. `admittedDifferences` pasa de 355 a 454 entradas, y `planDifferences` suma una, la de la ola 4.
+
+Diferencias fuera de la foto, sin pérdida de acceso:
+1. **Acciones ofrecidas de la OT (D-4).** SUPPORT deja de ver `ASSIGN`, `REASSIGN`, `CREATE_FOLLOW_UP` y `REVERSE_ITEM_USAGE`. Sus rutas exigían `supervise`, que su plantilla no trae, así que siempre respondían 403. Confirmado por `sec-eng`.
+2. **Nombre del solicitante con `crm.subscribers.read_assigned` (D-6).** Solo sale en tickets vistos con alcance `ASSIGNED`.
+3. **Suspensiones D7.4 (SR4-01).**
+4. **Escritura de comentarios internos (SEC4-03).** Ver la tabla de decisiones.
+5. **Mesa de ayuda en el portal.** AUDITOR la ve en solo lectura, porque su plantilla trae `tickets.read` y la API ya se la servía. TECHNICIAN y CONTRACTOR dejan de ver el compositor, el cambio de estado y la solicitud de visita, que la API les rechazaba.
+
+### Revisiones
+
+| Bloque | Revisor | Resultado |
+| --- | --- | --- |
+| G-2 | `sec-eng` (encargo) | GO condicionado; SR4-01 a SR4-07 incorporadas |
+| B5 | `test-change-reviewer` | Sin regresión probada. H1 (cascada de cierre) resuelto con equivalencia. H2 a H8 y H10 cubiertos con pruebas nuevas. H9 (E2E) corregido sin ejecutar |
+| B6 | `boundary-reviewer` | Sin bloqueantes. El `down` parcial de la 232 está corregido |
+| B7 | `contract-drift-reviewer` | Sin deriva bloqueante. Corregidos: el OpenAPI de las 65 rutas, los textos con el significado viejo, el contrato de red y los E2E. Comentarios internos: diferencia 4 |
+| B8 | `sec-eng` | GO condicionado. SEC4-01 (bloqueo antes del alcance en adjuntos) corregido con prueba de 403 sin bloqueo. SEC4-02 (pruebas de SR4-04 y D-4) añadidas. SEC4-03: diferencia 4 |
+| B8 | `regulatory-reviewer` | Sin hallazgos altos ni medios; D-10 se cumple. H-1 (comentarios «solo administrador») corregido en el portal y en la spec de PQR |
+
+La tanda de correcciones no volvió a pasar por los revisores; B9 midió su resultado.
+
+### Pruebas B0 → B9
+
+B0 y B9 corrieron el 2026-12-03 en serie, con `--maxWorkers=1` y sin Turbo. B0 sobre `8d911fbc`; B9 sobre el árbol de la ola, antes del commit. La integración usó `iwana_it_g7_ola4`, en la 232 tras B1.
+
+| Paquete | Suites | Tests | Skipped |
+| --- | --- | --- | --- |
+| `@iwana/shared` | 72 → 72 | 972 → 972 | 0 → 0 |
+| `@iwana/db` | 95 → 95 | 498 → 498 | 0 → 0 |
+| `@iwana/api` | 701 → 707 | 9855 → 9928 (9917 pasan) | 11 → 11 |
+| `@iwana/api`, `*.arch.spec.ts` | 14 → 15 | 138 → 158 | 0 → 0 |
+| `@iwana/portal` | 480 → 480 | 5865 → 5875 (5874 pasan) | 1 → 1 |
+| Integración PostgreSQL api | 147 → 147 | 1233 → 1233 pasan | 19 → 19 |
+| Integración PostgreSQL db | 97 → 98 | 407 → 414 | 0 → 0 |
+
+- **Rojos de entorno, los mismos de B0:** exigen `DB_NAME=test`. Son api `platform-access-settings` y `tenant-active-at-close.activation`, y db 029, 031, 037 y 038.
+- **Integración api en dos tramos:** `migration-uisp-users` falló la primera vez porque faltaba `PII_HASH_KEY` en el entorno. Se repitió sola, con la clave efímera, y pasó.
+- **Cobertura unitaria** (líneas, sin specs, `tests/`, DTO ni módulos): tasks 85,2 %, assurance 87,9 %, access-control 88,0 %.
+- **Typecheck y lint:** en verde en shared, db, api y portal, con 0 errores. Las advertencias son anteriores a la ola.
+- **PII en logs:** la ola no añade `logger.*`. El script solo imprime slug, schema, ids y claves.
+- **232:** `up` y `down` probados en su spec de integración (7 pruebas), incluido el `down` que se niega. El `revert` por CLI lo bloquea `guard-bash`: lo ejecuta el usuario.
+- **Script `db:adr120:ola4-pending`** contra `iwana_it_g7_ola4`: salida 0, 0 marcados. Sus pruebas: 6 de 6.
+
+**Tamaño del cambio frente a `8d911fbc`, sin docs:** 152 archivos rastreados, +3643 / −1552, más 14 archivos nuevos.
+
+### Atajos con límite
+
+- `// atajo:` el `down` de la 232 restaura los valores canónicos de la migración 119 en las cinco claves redefinidas, no un respaldo por tenant.
+- `canConfigurePqrOperatorCode` sigue por rol hasta la ola 7, y `UPCOMING_VISITS_ROLES` hasta la ola 8 (D-8).
+- `access_tasks_assurance_keys_backup_232` queda en cada tenant.
+
+### Deuda nueva y backlog
+
+- **Media:**
+  - con solo `manage_assigned`, el portal habilita operar cualquier ticket. El servidor decide por ticket y rechaza los ajenos, con pruebas;
+  - ninguna prueba con base real cubre al técnico que cierra una OT como `NOT_EXECUTED`; la cubren las pruebas unitarias.
+- **Baja:**
+  - decisión de producto: si el técnico puede devolver la tarea a `READY` al cerrar una OT como `NOT_EXECUTED`;
+  - `tasks-execution-orders.v1.json` lista `POST /{id}/activities` y `POST /{id}/evidences`, que el controlador no tiene. Es anterior a la ola;
+  - los textos «Tu rol no tiene acceso a esta vista» y «Resumen no disponible para tu rol actual» siguen nombrando el rol;
+  - `ola4-route-access.spec.ts` ejecuta los guards reales sobre los handlers, no una petición HTTP;
+  - `lookupExecutionOrder` acepta `read_assigned` para buscar cualquier OT por número. Exige además `tickets.manage`, no devuelve datos del cliente y ninguna plantilla combina las dos claves (I-1 de `sec-eng`);
+  - un TECHNICIAN con una plantilla de NOC queda sin acceso, en lugar de con «solo lo suyo». Es más estricto y el script lo reporta (I-3).
+- **Del encargo (BL-1 y BL-4):** siguen en backlog.
+
+### Despliegue al estable (pendiente)
+
+1. Push y G6.5 antes de desplegar, porque la 232 traduce claves y crea suspensiones. El push lo ordena el usuario.
+2. Antes de migrar, `pnpm db:adr120:ola4-pending` por tenant. Un tenant con código 2 no recibe el retiro de techos hasta que su administrador confirme los casos. El conteo del estable, sin PII, se anota aquí.
+3. Correr los 9 E2E tocados, más los tres de consola de OT que usan `consola-ot-fixtures.ts`.
+
+### Cierre
+
+- **Qué se omitió:** los E2E, que no se ejecutaron, y la verificación en el navegador.
+- **Qué no se verificó:**
+  - la 232 y el script contra datos reales del estable;
+  - el `revert` por CLI sobre un schema real;
+  - las suites que exigen `DB_NAME=test`;
+  - una segunda pasada de los revisores sobre la tanda de correcciones.
+- **Riesgo que queda:** los fixtures de campo de los E2E (`read_assigned`) son los más propensos a necesitar ajuste al ejecutarse, y desplegar sin respetar el código 2 del script.

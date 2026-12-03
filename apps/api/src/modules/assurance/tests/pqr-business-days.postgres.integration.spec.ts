@@ -111,13 +111,14 @@ describeWithDb(
     async function createResolvedPqr(): Promise<string> {
       const id = await createPqr();
       await inTenant(() =>
-        service.transitionStatus(id, { status: TicketStatus.IN_PROGRESS }, actor),
+        service.transitionStatus(id, { status: TicketStatus.IN_PROGRESS }, actor, 'ALL'),
       );
       await inTenant(() =>
         service.transitionStatus(
           id,
           { status: TicketStatus.RESOLVED, notes: 'Respuesta dada al usuario' },
           actor,
+          'ALL',
         ),
       );
       return id;
@@ -341,7 +342,7 @@ describeWithDb(
       const resolvedId = await createResolvedPqr();
       const closedId = await createResolvedPqr();
       await inTenant(() =>
-        service.transitionStatus(closedId, { status: TicketStatus.CLOSED }, actor),
+        service.transitionStatus(closedId, { status: TicketStatus.CLOSED }, actor, 'ALL'),
       );
       const resolvedBefore = await deadlineOf(resolvedId);
       const closedBefore = await deadlineOf(closedId);

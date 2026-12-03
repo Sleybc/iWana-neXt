@@ -22,9 +22,13 @@ import { fileURLToPath } from 'node:url';
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const root = join(__dirname, '../..');
 
-const TENANT_SCHEMA = /^tenant_[a-z][a-z0-9_]{0,54}$/u;
+export const TENANT_SCHEMA = /^tenant_[a-z][a-z0-9_]{0,54}$/u;
 
-const SUSPENSIONS_SQL = (schema) => `
+/**
+ * Con `filtered` solo las claves del parámetro `$1` (lo usa el script de la ola 4, que comparte este
+ * recorrido); sin él, todas las suspensiones de la tabla.
+ */
+export const SUSPENSIONS_SQL = (schema, filtered = false) => `
   SELECT s.user_id::text AS user_id, s.permission_key,
          COALESCE(array_agg(DISTINCT grant_.profile_id::text)
                     FILTER (WHERE grant_.profile_id IS NOT NULL), ARRAY[]::text[]) AS profile_ids
@@ -36,6 +40,7 @@ const SUSPENSIONS_SQL = (schema) => `
         JOIN "${schema}".access_profile_permissions app ON app.profile_id = a.profile_id
        WHERE a.is_active
     ) grant_ ON grant_.user_id = s.user_id AND grant_.permission_key = s.permission_key
+   ${filtered ? 'WHERE s.permission_key = ANY($1::text[])' : ''}
    GROUP BY s.user_id, s.permission_key
    ORDER BY s.user_id, s.permission_key`;
 
@@ -52,7 +57,7 @@ export function summarizeSuspensions(rows) {
   return { suspensiones, usuarios: [...byUser.values()] };
 }
 
-function loadEnv() {
+export function loadEnv() {
   for (const file of ['.env.development.local', '.env.development', '.env']) {
     try {
       process.loadEnvFile(join(root, file));
@@ -62,15 +67,15 @@ function loadEnv() {
   }
 }
 
-function tenantFilter() {
+export function tenantFilter() {
   const index = process.argv.indexOf('--tenant');
   return index >= 0 ? (process.argv[index + 1] ?? '') : null;
 }
 
-async function main() {
-  loadEnv();
+/** Cliente `pg` con las variables de entorno de la base de migraciones. */
+export function createDbClient() {
   const { Client } = createRequire(join(root, 'packages/database/package.json'))('pg');
-  const client = new Client({
+  return new Client({
     host: process.env.DB_HOST ?? 'localhost',
     port: Number(process.env.DB_PORT ?? '5432'),
     database: process.env.DB_NAME ?? 'iwana',
@@ -79,6 +84,11 @@ async function main() {
       ? process.env.DB_MIGRATOR_PASSWORD
       : process.env.DB_PASSWORD,
   });
+}
+
+async function main() {
+  loadEnv();
+  const client = createDbClient();
   await client.connect();
   try {
     const filter = tenantFilter();

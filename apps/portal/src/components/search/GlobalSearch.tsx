@@ -75,7 +75,7 @@ export function GlobalSearch({
   const [shortcutMod, setShortcutMod] = useState('Ctrl');
   const isOpen = isSheet || popoverOpen;
   const navLinks = withNavAreas(useVisibleNavLinks());
-  const { status: permissionsStatus } = usePermissions();
+  const { status: permissionsStatus, hasPermission } = usePermissions();
   const { user: sessionUser, isLoading: sessionLoading } = useAuth();
   const role = sessionUser?.role;
   // Con la sesión o los permisos en carga el rol y el menú no son los definitivos (ver `useGlobalSearch`).
@@ -85,6 +85,7 @@ export function GlobalSearch({
     navLinks,
     permissionsStatus !== 'loading' && !sessionLoading,
     role,
+    hasPermission,
   );
   const routeKey = `${pathname}?${searchParams.toString()}`;
   const previousRouteKey = useRef(routeKey);
@@ -99,6 +100,7 @@ export function GlobalSearch({
     snapshot: search.snapshot,
     links: navLinks,
     role,
+    hasPermission,
   });
   // Con texto nuevo y sin respuesta las opciones siguen a la vista pero ninguna actúa (spec §6).
   // Lo mismo pasa con los resultados de un texto anterior que el límite de uso conserva.

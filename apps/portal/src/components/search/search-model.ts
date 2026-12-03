@@ -1,4 +1,4 @@
-import { PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP } from '@iwana/shared';
+import { PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP, type AccessPermissionKey } from '@iwana/shared';
 import type {
   PortalSearchGroup,
   PortalSearchGroupType,
@@ -10,6 +10,10 @@ import {
   getAssuranceTicketTypeLabel,
   formatAssuranceDateTime,
 } from '@/components/assurance/assurance-labels';
+import {
+  EXECUTION_ORDERS_READ_PERMISSIONS,
+  hasAnyOf,
+} from '@/components/access-control/permission-groups';
 import { navGroups } from '@/components/layout/portal-nav';
 import {
   formatAcquisitionChannel,
@@ -202,23 +206,33 @@ const NAV_HREF_BY_TYPE: Record<SearchableType, string> = {
  * con `PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP`, la misma constante que usan los proveedores. El menú
  * muestra módulos que el servidor no busca para ese rol (ventas ve Operaciones): sin el techo la
  * ayuda los nombraría y la consulta saldría sin nada que buscar.
- * Suscriptores y equipos no pasan por el techo de rol (ADR-120 D6 y D-7): su grupo sale
- * del permiso, porque el ítem del menú solo existe con él.
+ * Suscriptores, equipos y tickets no pasan por el techo de rol (ADR-120 D6, D-7 y ola 4 D-9): su
+ * grupo sale del permiso, porque el ítem del menú solo existe con él. Las órdenes de trabajo
+ * también salen del permiso, pero «Operaciones» se ve con solo leer tareas: si se pasa
+ * `hasPermission`, además exigen la lectura de órdenes (todas o asignadas).
  * Solo decide si se consulta y qué nombra la ayuda; el permiso real lo aplica el servidor y manda su
  * lista de grupos (spec §2.4). Los grupos con techo no se ofrecen sin rol conocido.
  */
 export function remoteTypesFor(
   links: ReadonlyArray<GlobalSearchNavLink>,
   role?: string | null,
+  hasPermission?: (permission: AccessPermissionKey) => boolean,
 ): SearchableType[] {
   const hrefs = new Set(links.map((link) => link.href));
-  return SEARCHABLE_TYPES.filter(
-    (type) =>
-      hrefs.has(NAV_HREF_BY_TYPE[type]) &&
-      (type === 'subscriber' ||
-        type === 'equipment' ||
-        (PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP[type] as readonly string[]).includes(role ?? '')),
-  );
+  return SEARCHABLE_TYPES.filter((type) => {
+    if (!hrefs.has(NAV_HREF_BY_TYPE[type])) {
+      return false;
+    }
+    if (type === 'execution_order') {
+      return !hasPermission || hasAnyOf(hasPermission, EXECUTION_ORDERS_READ_PERMISSIONS);
+    }
+    return (
+      type === 'subscriber' ||
+      type === 'equipment' ||
+      type === 'ticket' ||
+      (PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP[type] as readonly string[]).includes(role ?? '')
+    );
+  });
 }
 
 export const GLOBAL_SEARCH_GROUP_LABELS: Record<GlobalSearchGroupKey, string> = {

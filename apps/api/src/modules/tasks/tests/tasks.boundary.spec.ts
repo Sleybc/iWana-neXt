@@ -225,7 +225,8 @@ describe('ExecutionOrders list — BOLA por actor (F1)', () => {
         manager: { createQueryBuilder: jest.fn().mockReturnValue(qb) },
       } as never),
     );
-    const body = await service.list({}, actor);
+    // El guard resuelve el alcance con los permisos: quien no es administrador lee «asignados».
+    const body = await service.list({}, actor, actor.role === UserRole.ADMIN ? 'ALL' : 'ASSIGNED');
     return { captured, body, qb };
   };
 

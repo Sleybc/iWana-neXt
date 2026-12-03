@@ -53,6 +53,10 @@ import type {
   TransitionAssuranceTicketDto,
 } from '@/lib/api-client';
 import { ApiError, assuranceApi } from '@/lib/api-client';
+import {
+  EXECUTION_ORDERS_READ_PERMISSIONS,
+  hasAnyOf,
+} from '@/components/access-control/permission-groups';
 import { usePermissions } from '@/components/access-control/permissions-context';
 import { ORGANIZATION_SETTINGS_COPY } from '@/components/settings/mod00-settings-labels';
 import {
@@ -175,7 +179,8 @@ export interface AssuranceTicketDetailProps {
    */
   canConfigurePqrOperatorCode?: boolean | undefined;
   /**
-   * Quien consulta corrige la fecha de presentación de una PQR abierta (administrador, spec MOD10
+   * Quien consulta corrige la fecha de presentación de una PQR abierta (clave
+   * `assurance.tickets.pqr_received_at.correct`, por defecto solo administrador; spec MOD10
    * 2026-11-29 §3.2.2). El botón aparece solo si además llega `onCorrectPqrReceivedAt`.
    */
   canCorrectPqrReceivedAt?: boolean | undefined;
@@ -587,11 +592,11 @@ export function AssuranceTicketDetail({
   const fieldServiceBlocked = !canOperate || !fieldServiceAllowed || terminal;
   const visitFormVisible = visitFormOpen && !fieldServiceBlocked;
   // Buscar la orden por número exige ver órdenes de trabajo, además de gestionar el ticket.
-  const canLookupOrders = hasPermission(AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ);
+  const canLookupOrders = hasAnyOf(hasPermission, EXECUTION_ORDERS_READ_PERMISSIONS);
   // Vincular orden también queda bloqueado en un ticket terminal (spec ticket cerrado §2; la API responde 409).
   const workOrderBlocked = !canManage || !canLookupOrders || terminal;
   const workOrderFormVisible = workOrderFormOpen && !workOrderBlocked;
-  // Corrección de la fecha de presentación: solo PQR abierta y administrador (spec §3.2.2).
+  // Corrección de la fecha de presentación: solo PQR abierta y con la clave `pqr_received_at.correct` (spec §3.2.2).
   const canCorrectReceivedAt =
     canCorrectPqrReceivedAt &&
     Boolean(onCorrectPqrReceivedAt) &&

@@ -2,6 +2,7 @@ import { DataSource } from 'typeorm';
 import { ConflictException, NotFoundException } from '@nestjs/common';
 import { runInTenantSchema } from '@iwana/db';
 import {
+  AccessPermissionKey,
   ExecutionOrderItemAction,
   ExecutionOrderResult,
   ExecutionOrderStatus,
@@ -14,6 +15,7 @@ import { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
 import { ExecutionOrderInventoryService } from '../services/execution-order-inventory.service';
 import { ExecutionOrdersService } from '../services/execution-orders.service';
 import { ClosureGateEvaluatorService } from '../services/closure-gate-evaluator.service';
+import { permissionsFor } from '../../access-control/tests/role-permissions';
 
 jest.mock('../services/tasks.service', () => ({
   TasksService: class TasksService {},
@@ -1299,52 +1301,100 @@ describe('ExecutionOrdersService', () => {
     );
   });
 
-  it('does not resolve the task when the execution order was not executed', async () => {
-    const tasksService = {
-      transitionStatusWithManager: jest.fn().mockResolvedValue(undefined),
+  // ADR-120 ola 4 (H1/I-2): en 8d911fbc el cierre NOT_EXECUTED de un técnico llevaba la tarea a
+  // READY y la tarea respondía 403 («El rol técnico no puede ejecutar esta transición»), que
+  // anulaba el cierre. La cascada conserva ese filtro para quien solo tiene `transition_assigned`.
+  describe('cascada de cierre sobre la tarea vinculada (equivalencia con 8d911fbc)', () => {
+    const closeNotExecuted = async (
+      who: JwtPayload,
+      permissions: ReadonlySet<string> | undefined,
+    ) => {
+      const tasksService = { transitionStatusWithManager: jest.fn().mockResolvedValue(undefined) };
+      service = new ExecutionOrdersService(
+        {} as DataSource,
+        inventoryService,
+        tasksService as never,
+      );
+      const manager = {
+        findOne: jest.fn().mockResolvedValue({
+          id: 'eo-001',
+          tenantId: 'tenant-001',
+          taskId: 'task-uuid',
+          ticketId: null,
+          status: ExecutionOrderStatus.IN_PROGRESS,
+          templateRequirementsSnapshot: [],
+        }),
+        createQueryBuilder: jest.fn().mockReturnValue({
+          where: jest.fn().mockReturnThis(),
+          andWhere: jest.fn().mockReturnThis(),
+          orderBy: jest.fn().mockReturnThis(),
+          getMany: jest.fn().mockResolvedValue([]),
+        }),
+        save: jest.fn().mockImplementation(async (_entity, payload) => payload),
+        create: jest.fn((_entity, payload) => payload),
+      };
+      mockRunInTenantSchema.mockImplementation(async (_ds, _schema, fn) =>
+        fn({ manager } as never),
+      );
+      await service.close(
+        'eo-001',
+        {
+          result: ExecutionOrderResult.NOT_EXECUTED,
+          reasonCode: 'CUSTOMER_UNAVAILABLE',
+          summary: 'No se pudo ejecutar. Reprogramar.',
+          closeNotes: 'No se pudo ejecutar. Reprogramar.',
+        },
+        who,
+        undefined,
+        permissions,
+      );
+      return { tasksService, manager };
     };
+    const asRole = (role: UserRole, sub: string): JwtPayload => ({ ...actor, role, sub });
 
-    service = new ExecutionOrdersService({} as DataSource, inventoryService, tasksService as never);
+    it('técnico: la tarea va a READY con alcance «asignados» y destinos limitados (la tarea responde 403)', async () => {
+      const tech = asRole(UserRole.TECHNICIAN, 'tech-001');
+      const { tasksService, manager } = await closeNotExecuted(tech, permissionsFor(tech));
+      expect(tasksService.transitionStatusWithManager).toHaveBeenCalledWith(
+        manager,
+        'tenant-001',
+        'task-uuid',
+        { status: TaskStatus.READY },
+        tech,
+        'ASSIGNED',
+        { restrictTargets: true },
+      );
+    });
 
-    const manager = {
-      findOne: jest.fn().mockResolvedValue({
-        id: 'eo-001',
-        tenantId: 'tenant-001',
-        taskId: 'task-uuid',
-        ticketId: null,
-        status: ExecutionOrderStatus.IN_PROGRESS,
-        templateRequirementsSnapshot: [],
-      }),
-      createQueryBuilder: jest.fn().mockReturnValue({
-        where: jest.fn().mockReturnThis(),
-        andWhere: jest.fn().mockReturnThis(),
-        orderBy: jest.fn().mockReturnThis(),
-        getMany: jest.fn().mockResolvedValue([]),
-      }),
-      save: jest.fn().mockImplementation(async (_entity, payload) => payload),
-      create: jest.fn((_entity, payload) => payload),
-    };
+    it('contratista: sin `transition_assigned` no se limitan los destinos, como antes con su rol', async () => {
+      const contractor = asRole(UserRole.CONTRACTOR, 'con-001');
+      const { tasksService, manager } = await closeNotExecuted(
+        contractor,
+        permissionsFor(contractor),
+      );
+      expect(tasksService.transitionStatusWithManager).toHaveBeenCalledWith(
+        manager,
+        'tenant-001',
+        'task-uuid',
+        { status: TaskStatus.READY },
+        contractor,
+        'ASSIGNED',
+        { restrictTargets: false },
+      );
+    });
 
-    mockRunInTenantSchema.mockImplementation(async (_ds, _schema, fn) => fn({ manager } as never));
-
-    await service.close(
-      'eo-001',
-      {
-        result: ExecutionOrderResult.NOT_EXECUTED,
-        reasonCode: 'CUSTOMER_UNAVAILABLE',
-        summary: 'No se pudo ejecutar. Reprogramar.',
-        closeNotes: 'No se pudo ejecutar. Reprogramar.',
-      },
-      actor,
-    );
-
-    expect(tasksService.transitionStatusWithManager).toHaveBeenCalledWith(
-      manager,
-      'tenant-001',
-      'task-uuid',
-      { status: TaskStatus.READY },
-      actor,
-    );
+    it('sin permisos en el request se cierra por el lado seguro: destinos limitados', async () => {
+      const { tasksService } = await closeNotExecuted(actor, undefined);
+      expect(tasksService.transitionStatusWithManager).toHaveBeenCalledWith(
+        expect.anything(),
+        'tenant-001',
+        'task-uuid',
+        { status: TaskStatus.READY },
+        actor,
+        'ASSIGNED',
+        { restrictTargets: true },
+      );
+    });
   });
 
   // ─── CA-00-01: BOLA (Broken Object Level Authorization) ────────────────
@@ -1373,9 +1423,9 @@ describe('ExecutionOrdersService', () => {
       );
 
       // Un técnico no asignado debe recibir 404 (anti-enumeración)
-      await expect(service.assertActorAccess('eo-001', techActor, true)).rejects.toThrow(
-        'OT de ejecución no encontrada',
-      );
+      await expect(
+        service.assertActorAccess('eo-001', techActor, permissionsFor(techActor), true),
+      ).rejects.toThrow('OT de ejecución no encontrada');
     });
 
     it('deniega escritura a técnico no asignado', async () => {
@@ -1400,9 +1450,9 @@ describe('ExecutionOrdersService', () => {
         fn({ manager } as never),
       );
 
-      await expect(service.assertActorAccess('eo-001', techActor, true)).rejects.toThrow(
-        'OT de ejecución no encontrada',
-      );
+      await expect(
+        service.assertActorAccess('eo-001', techActor, permissionsFor(techActor), true),
+      ).rejects.toThrow('OT de ejecución no encontrada');
     });
 
     it('deniega lectura a supervisor de otro tenant con UUID conocido', async () => {
@@ -1420,9 +1470,9 @@ describe('ExecutionOrdersService', () => {
         fn({ manager } as never),
       );
 
-      await expect(service.assertActorAccess('eo-001', actor, false)).rejects.toThrow(
-        'OT de ejecución no encontrada',
-      );
+      await expect(
+        service.assertActorAccess('eo-001', actor, permissionsFor(actor), false),
+      ).rejects.toThrow('OT de ejecución no encontrada');
     });
 
     it('permite lectura a supervisor del mismo tenant', async () => {
@@ -1437,7 +1487,9 @@ describe('ExecutionOrdersService', () => {
         fn({ manager } as never),
       );
 
-      await expect(service.assertActorAccess('eo-001', actor, false)).resolves.toBeUndefined();
+      await expect(
+        service.assertActorAccess('eo-001', actor, permissionsFor(actor), false),
+      ).resolves.toBeUndefined();
     });
 
     it('deniega escritura a supervisor', async () => {
@@ -1453,9 +1505,9 @@ describe('ExecutionOrdersService', () => {
       );
 
       // Los supervisores pueden leer pero no escribir
-      await expect(service.assertActorAccess('eo-001', actor, true)).rejects.toThrow(
-        'OT de ejecución no encontrada',
-      );
+      await expect(
+        service.assertActorAccess('eo-001', actor, permissionsFor(actor), true),
+      ).rejects.toThrow('OT de ejecución no encontrada');
     });
 
     it.each([UserRole.ADMIN, UserRole.NOC, UserRole.SUPPORT])(
@@ -1474,7 +1526,13 @@ describe('ExecutionOrdersService', () => {
         );
 
         await expect(
-          service.assertActorAccess('eo-001', assignedSupervisor, true, true),
+          service.assertActorAccess(
+            'eo-001',
+            assignedSupervisor,
+            permissionsFor(assignedSupervisor),
+            true,
+            true,
+          ),
         ).rejects.toThrow('OT de ejecución no encontrada');
       },
     );
@@ -1495,7 +1553,7 @@ describe('ExecutionOrdersService', () => {
         );
 
         await expect(
-          service.assertActorAccess('eo-001', supervisor, false, false),
+          service.assertActorAccess('eo-001', supervisor, permissionsFor(supervisor), false, false),
         ).resolves.toBeUndefined();
       },
     );
@@ -1513,7 +1571,7 @@ describe('ExecutionOrdersService', () => {
       );
 
       await expect(
-        service.assertActorAccess('eo-001', actor, true, false),
+        service.assertActorAccess('eo-001', actor, permissionsFor(actor), true, false),
       ).resolves.toBeUndefined();
     });
 
@@ -1539,7 +1597,9 @@ describe('ExecutionOrdersService', () => {
         fn({ manager } as never),
       );
 
-      await expect(service.assertActorAccess('eo-001', techActor, true)).resolves.toBeUndefined();
+      await expect(
+        service.assertActorAccess('eo-001', techActor, permissionsFor(techActor), true),
+      ).resolves.toBeUndefined();
     });
 
     it('devuelve 404 uniforme en lugar de 403 para evitar enumeración de UUID', async () => {
@@ -1565,12 +1625,144 @@ describe('ExecutionOrdersService', () => {
       );
 
       // Tanto para write como para read de un técnico no asignado, debe ser 404
-      await expect(service.assertActorAccess('eo-001', techActor, true)).rejects.toThrow(
-        'OT de ejecución no encontrada',
+      await expect(
+        service.assertActorAccess('eo-001', techActor, permissionsFor(techActor), true),
+      ).rejects.toThrow('OT de ejecución no encontrada');
+      await expect(
+        service.assertActorAccess('eo-001', techActor, permissionsFor(techActor), false),
+      ).rejects.toThrow('OT de ejecución no encontrada');
+    });
+  });
+
+  // ADR-120 ola 4 (D-3, SR4-04): la decisión sale de los permisos efectivos, no del rol.
+  describe('assertActorAccess por permisos (D-3)', () => {
+    const actorOf = (role: UserRole, sub: string): JwtPayload => ({
+      sub,
+      email: `${sub}@example.test`,
+      role,
+      tenantId: 'tenant-001',
+      schemaName: 'tenant_001',
+      jti: `jti-${sub}`,
+      type: 'tenant',
+    });
+    const withOrder = (order: Record<string, unknown>) => {
+      const manager = {
+        findOne: jest.fn().mockResolvedValue({ id: 'eo-001', tenantId: 'tenant-001', ...order }),
+      };
+      mockRunInTenantSchema.mockImplementation(async (_ds, _schema, fn) =>
+        fn({ manager } as never),
       );
-      await expect(service.assertActorAccess('eo-001', techActor, false)).rejects.toThrow(
-        'OT de ejecución no encontrada',
+    };
+    const tech = actorOf(UserRole.TECHNICIAN, 'tech-001');
+    const contractor = actorOf(UserRole.CONTRACTOR, 'con-001');
+    const noc = actorOf(UserRole.NOC, 'noc-001');
+    const notFound = 'OT de ejecución no encontrada';
+
+    it('sin permisos efectivos responde 404 como una OT ajena', async () => {
+      withOrder({ assignedTechnicianId: 'tech-001' });
+      await expect(service.assertActorAccess('eo-001', tech, undefined, false)).rejects.toThrow(
+        notFound,
       );
+    });
+
+    it('con `read_assigned` lee la bolsa sin asignar, salvo en CREATED', async () => {
+      withOrder({ status: ExecutionOrderStatus.ASSIGNED });
+      await expect(
+        service.assertActorAccess('eo-001', tech, permissionsFor(tech), false),
+      ).resolves.toBeUndefined();
+      withOrder({ status: ExecutionOrderStatus.CREATED });
+      await expect(
+        service.assertActorAccess('eo-001', tech, permissionsFor(tech), false),
+      ).rejects.toThrow(notFound);
+    });
+
+    it('la bolsa sin asignar la ejecuta el técnico de campo, no quien solo supervisa', async () => {
+      withOrder({ status: ExecutionOrderStatus.ASSIGNED });
+      await expect(
+        service.assertActorAccess('eo-001', contractor, permissionsFor(contractor), true),
+      ).resolves.toBeUndefined();
+      await expect(
+        service.assertActorAccess('eo-001', noc, permissionsFor(noc), true),
+      ).rejects.toThrow(notFound);
+    });
+
+    it('quien tiene `read` coordina sin estar asignado', async () => {
+      withOrder({ assignedTechnicianId: 'tech-009' });
+      await expect(
+        service.assertActorAccess('eo-001', noc, permissionsFor(noc), false),
+      ).resolves.toBeUndefined();
+    });
+
+    describe('start (ejecución técnica) por combinación de permisos, con la OT asignada al actor', () => {
+      const K = AccessPermissionKey;
+      const startWith = (...keys: AccessPermissionKey[]) => {
+        withOrder({ assignedTechnicianId: tech.sub, status: ExecutionOrderStatus.ASSIGNED });
+        return service.assertActorAccess('eo-001', tech, new Set<string>(keys), true);
+      };
+
+      it('404 con solo execute', async () => {
+        await expect(startWith(K.OPERATIONS_EXECUTION_ORDERS_EXECUTE)).rejects.toThrow(notFound);
+      });
+
+      it('404 con read_assigned + execute + supervise', async () => {
+        await expect(
+          startWith(
+            K.OPERATIONS_EXECUTION_ORDERS_READ_ASSIGNED,
+            K.OPERATIONS_EXECUTION_ORDERS_EXECUTE,
+            K.OPERATIONS_EXECUTION_ORDERS_SUPERVISE,
+          ),
+        ).rejects.toThrow(notFound);
+      });
+
+      it('404 con read + execute', async () => {
+        await expect(
+          startWith(K.OPERATIONS_EXECUTION_ORDERS_READ, K.OPERATIONS_EXECUTION_ORDERS_EXECUTE),
+        ).rejects.toThrow(notFound);
+      });
+
+      it('200 con read_assigned + execute', async () => {
+        await expect(
+          startWith(
+            K.OPERATIONS_EXECUTION_ORDERS_READ_ASSIGNED,
+            K.OPERATIONS_EXECUTION_ORDERS_EXECUTE,
+          ),
+        ).resolves.toBeUndefined();
+      });
+    });
+
+    it('D-4: SUPPORT con su plantilla no recibe REVERSE_ITEM_USAGE, CREATE_FOLLOW_UP, ASSIGN ni REASSIGN; NOC sí', () => {
+      const support = actorOf(UserRole.SUPPORT, 'sup-001');
+      const offered = (who: JwtPayload, status: ExecutionOrderStatus) =>
+        service.computeAllowedActions(
+          { id: 'eo-001', status, isAnnulled: false } as never,
+          who,
+          permissionsFor(who),
+          true,
+        );
+      for (const status of [
+        ExecutionOrderStatus.CREATED,
+        ExecutionOrderStatus.ASSIGNED,
+        ExecutionOrderStatus.IN_PROGRESS,
+        ExecutionOrderStatus.COMPLETED,
+      ]) {
+        const forSupport = offered(support, status);
+        for (const action of ['REVERSE_ITEM_USAGE', 'CREATE_FOLLOW_UP', 'ASSIGN', 'REASSIGN']) {
+          expect(forSupport).not.toContain(action);
+        }
+      }
+      expect(offered(noc, ExecutionOrderStatus.CREATED)).toEqual(
+        expect.arrayContaining(['REVERSE_ITEM_USAGE', 'ASSIGN']),
+      );
+      expect(offered(noc, ExecutionOrderStatus.ASSIGNED)).toEqual(
+        expect.arrayContaining(['REASSIGN', 'CREATE_FOLLOW_UP']),
+      );
+    });
+
+    it('una OT asignada a una cuadrilla queda fuera del alcance de ejecución', async () => {
+      withOrder({ assignedCrewId: 'crew-001', status: ExecutionOrderStatus.ASSIGNED });
+      await expect(
+        service.assertActorAccess('eo-001', tech, permissionsFor(tech), true),
+      ).rejects.toThrow(notFound);
     });
   });
 

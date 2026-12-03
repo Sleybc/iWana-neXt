@@ -8,7 +8,13 @@ import type { ChangeEvent } from 'react';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { axe } from 'jest-axe';
-import { SlaBreachStatus, TicketPriority, TicketStatus, UserRole } from '@iwana/shared';
+import {
+  AccessPermissionKey,
+  SlaBreachStatus,
+  TicketPriority,
+  TicketStatus,
+  UserRole,
+} from '@iwana/shared';
 import { AssuranceClient } from './AssuranceClient';
 import { assuranceApi } from '@/lib/api-client';
 import type { ListAssuranceTicketsParams } from '@/lib/api-client';
@@ -199,6 +205,7 @@ const AXE_WCAG_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockHasPermission.mockReturnValue(true);
   jest.useFakeTimers({
     now: new Date(NOW_ISO),
     doNotFake: [
@@ -361,8 +368,11 @@ describe('QA1 · CA-6 «Asignarme» respeta la guarda', () => {
     expect(screen.queryByText(/quedó asignado a ti/)).not.toBeInTheDocument();
   });
 
-  it('el contratista ve la bandeja pero no «Asignarme»', async () => {
+  it('quien solo lee asignados (contratista) ve la bandeja pero no «Asignarme»', async () => {
     mockAuth.user.role = UserRole.CONTRACTOR;
+    mockHasPermission.mockImplementation(
+      (key: string) => key === AccessPermissionKey.ASSURANCE_TICKETS_READ_ASSIGNED,
+    );
     render(<AssuranceClient />);
     expect(await screen.findByText('TK-022')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Asignarme/ })).not.toBeInTheDocument();

@@ -404,6 +404,7 @@ export class NetworkProvisioningController {
     keys: [
       AccessPermissionKey.NETWORK_PROVISIONING_READ,
       AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ,
+      AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ_ASSIGNED,
     ],
     mode: 'anyOf',
     reason:
@@ -415,6 +416,7 @@ export class NetworkProvisioningController {
     anyOf: [
       AccessPermissionKey.NETWORK_PROVISIONING_READ,
       AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ,
+      AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ_ASSIGNED,
     ],
   })
   @ApiOkResponse({

@@ -104,7 +104,14 @@ const AGENT = {
   role: UserRole.SUPPORT,
 } as InternalUser;
 
+// Acceso a la mesa de ayuda (ola 4 de ADR-120): la página decide por clave, no por rol.
+const TICKET_ACCESS = [
+  AccessPermissionKey.ASSURANCE_TICKETS_READ,
+  AccessPermissionKey.ASSURANCE_TICKETS_MANAGE,
+];
+
 const ALL_READ: ReadonlySet<AccessPermissionKey> = new Set([
+  ...TICKET_ACCESS,
   AccessPermissionKey.CRM_SUBSCRIBERS_READ,
   AccessPermissionKey.CRM_EXPEDIENTES_READ,
   AccessPermissionKey.WFM_SCHEDULE_READ,
@@ -412,7 +419,7 @@ describe('QA2 CA-12 · página propia', () => {
   });
 
   it('sin permisos de lectura de los módulos destino: solo texto', async () => {
-    mockGranted.current = new Set();
+    mockGranted.current = new Set(TICKET_ACCESS);
     const detail = await renderPage();
     expect(within(rail(detail)).queryAllByRole('link')).toHaveLength(0);
     expect(within(detail).getByText(REQUESTER_NAME)).toBeInTheDocument();

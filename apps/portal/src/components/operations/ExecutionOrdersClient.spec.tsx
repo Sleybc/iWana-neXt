@@ -47,6 +47,20 @@ jest.mock('@/components/auth/AuthProvider', () => ({
   useAuth: () => ({ user: mockCurrentUser }),
 }));
 
+// Ola 4 de ADR-120: el perfil de campo se decide por permiso. El técnico lee solo sus órdenes
+// (`read_assigned`); el resto de sesiones de la prueba supervisa (`read`). Sin otras claves.
+jest.mock('@/components/access-control/permissions-context', () => ({
+  usePermissions: () => ({
+    status: 'ready',
+    hasPermission: (permission: string) =>
+      permission ===
+      (mockCurrentUser.role === 'TECHNICIAN'
+        ? 'operations.execution_orders.read_assigned'
+        : 'operations.execution_orders.read'),
+    hasAnyPermission: () => false,
+  }),
+}));
+
 jest.mock('@/lib/api-client', () => ({
   ApiError: class ApiError extends Error {
     status: number;

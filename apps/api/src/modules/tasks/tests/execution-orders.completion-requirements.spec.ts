@@ -331,7 +331,7 @@ describe('GET :id resuelve el responsable (C1, CA-01/CA-02)', () => {
       labels: new Map([[technicianId, 'Técnico Operativo']]),
     });
 
-    const result = await controller.getById('eo-001', actor);
+    const result = await controller.getById('eo-001', actor, undefined);
 
     expect(result.assignee).toEqual({
       type: 'TECHNICIAN',
@@ -349,7 +349,7 @@ describe('GET :id resuelve el responsable (C1, CA-01/CA-02)', () => {
       labels: new Map(),
     });
 
-    const result = await controller.getById('eo-001', actor);
+    const result = await controller.getById('eo-001', actor, undefined);
 
     expect(result.assignee).toEqual({ type: 'TECHNICIAN', id: technicianId });
     expect(result.assignee).not.toHaveProperty('displayLabel');
@@ -362,7 +362,7 @@ describe('GET :id resuelve el responsable (C1, CA-01/CA-02)', () => {
       labels: new Map(),
     });
 
-    const result = await controller.getById('eo-001', actor);
+    const result = await controller.getById('eo-001', actor, undefined);
 
     expect(result.assignee).toEqual({ type: 'CREW', id: crewId });
     expect(usersService?.findDisplayLabelsByIds).not.toHaveBeenCalled();
@@ -371,7 +371,7 @@ describe('GET :id resuelve el responsable (C1, CA-01/CA-02)', () => {
   it('omite assignee cuando la OT está sin asignar', async () => {
     const { controller } = buildController({ order: buildOrder(), labels: new Map() });
 
-    const result = await controller.getById('eo-001', actor);
+    const result = await controller.getById('eo-001', actor, undefined);
 
     expect(result).not.toHaveProperty('assignee');
   });
@@ -400,7 +400,7 @@ describe('GET :id resuelve el responsable (C1, CA-01/CA-02)', () => {
       {} as ExecutionOrderProjectionConvergenceService,
     );
 
-    const result = await controller.getById('eo-001', actor);
+    const result = await controller.getById('eo-001', actor, undefined);
 
     expect(result.completion.requirements).toEqual([
       {

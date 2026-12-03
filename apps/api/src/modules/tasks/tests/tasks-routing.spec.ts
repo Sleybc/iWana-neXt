@@ -108,8 +108,16 @@ describe('Módulo tasks — orden de registro de rutas (regresión DEF-F6-01)', 
       .useValue({ canActivate: () => true })
       .overrideGuard(RolesGuard)
       .useValue({ canActivate: () => true })
+      // El alcance «todos» que el guard real deja en el request: los handlers lo exigen (ADR-120 ola 4).
       .overrideGuard(PermissionsGuard)
-      .useValue({ canActivate: () => true })
+      .useValue({
+        canActivate: (context: {
+          switchToHttp: () => { getRequest: () => { readAccessScope?: string } };
+        }) => {
+          context.switchToHttp().getRequest().readAccessScope = 'ALL';
+          return true;
+        },
+      })
       .overrideGuard(ExecutionOrderAccessGuard)
       .useValue({ canActivate: () => true })
       .overrideGuard(TenantAwareThrottlerGuard)
@@ -169,7 +177,7 @@ describe('Módulo tasks — orden de registro de rutas (regresión DEF-F6-01)', 
     const response = await request(app.getHttpServer()).get(`/api/v1/tasks/${TASK_UUID}`);
 
     expect(response.status).toBe(200);
-    expect(getTaskById).toHaveBeenCalledWith(TASK_UUID, undefined);
+    expect(getTaskById).toHaveBeenCalledWith(TASK_UUID, undefined, 'ALL');
   });
 
   it('GET /api/v1/tasks/execution-orders/health/relay alcanza el relay sin sombreado (§13.1)', async () => {

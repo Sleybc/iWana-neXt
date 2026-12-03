@@ -728,6 +728,7 @@ describeWithDb('B4 — barrido de texto libre por la API sobre migraciones reale
         ids.ticket1,
         { body: canary('ticket_comments', 'body', 'R4-REAL') },
         actor,
+        'ALL',
       ),
     );
     ids.commentReal = comment.id;
@@ -1323,7 +1324,7 @@ describeWithDb('B4 — barrido de texto libre por la API sobre migraciones reale
     ).toEqual([{ body: 'ANONIMIZADO' }]);
     await expect(
       inTenant(() =>
-        commentsService.addComment(ids.ticket1, { body: 'Comentario tardío B4' }, actor),
+        commentsService.addComment(ids.ticket1, { body: 'Comentario tardío B4' }, actor, 'ALL'),
       ),
     ).rejects.toMatchObject({
       status: 409,
@@ -1356,14 +1357,21 @@ describeWithDb('B4 — barrido de texto libre por la API sobre migraciones reale
     )) as Array<{ count: number }>;
     await expect(
       inTenant(() =>
-        guardedTicketsService.update(ids.ticket1, { subject: 'Asunto tardío B4' } as never, actor),
+        guardedTicketsService.update(
+          ids.ticket1,
+          { subject: 'Asunto tardío B4' } as never,
+          actor,
+          'ALL',
+        ),
       ),
     ).rejects.toMatchObject({
       status: 409,
       response: expect.objectContaining({ code: 'PRIVACY_TITULAR_ANONYMIZED' }),
     });
     await expect(
-      inTenant(() => guardedTicketsService.requestFieldService(ids.ticket1, {} as never, actor)),
+      inTenant(() =>
+        guardedTicketsService.requestFieldService(ids.ticket1, {} as never, actor, 'ALL'),
+      ),
     ).rejects.toMatchObject({
       status: 409,
       response: expect.objectContaining({ code: 'PRIVACY_TITULAR_ANONYMIZED' }),
@@ -1397,6 +1405,7 @@ describeWithDb('B4 — barrido de texto libre por la API sobre migraciones reale
         ids.ticket1,
         { status: TicketStatus.IN_PROGRESS } as never,
         actor,
+        'ALL',
       ),
     );
     expect(closed.status).toBe(TicketStatus.IN_PROGRESS);

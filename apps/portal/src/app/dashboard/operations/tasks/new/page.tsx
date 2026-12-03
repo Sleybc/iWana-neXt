@@ -1,6 +1,6 @@
 // apps/portal/src/app/dashboard/operations/tasks/new/page.tsx
 // Alta de tarea (spec 2026-09-13 §4.5; CA-07: entrar a crear no monta el
-// árbol de la OT). El gate hereda de tasks/layout (OPERATIONS_TASKS_READ).
+// árbol de la OT). El gate hereda de tasks/layout (lectura de tareas: `read`, `read_assigned` o `read_own`).
 // Suspense alrededor del cliente: `TaskIntakeClient` lee la query
 // (`?ticketId=&fromAssurance=1`) vía `useSearchParams` (D-A8).
 import { Suspense } from 'react';

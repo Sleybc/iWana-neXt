@@ -49,7 +49,7 @@ describe('TicketsService — permisos del detalle y de la búsqueda de orden', (
     requesterRefId: SUBSCRIBER_ID,
     subjectType: null,
     subjectRefId: null,
-    assignedUserId: null,
+    assignedUserId: null as string | null,
   };
   const visit = {
     id: '33333333-3333-4333-8333-333333333333',
@@ -80,6 +80,7 @@ describe('TicketsService — permisos del detalle y de la búsqueda de orden', (
   beforeEach(() => {
     jest.clearAllMocks();
     permissions = [AccessPermissionKey.ASSURANCE_TICKETS_READ];
+    ticket.assignedUserId = null;
     fieldServiceWorkPort = { findActiveForTicket: jest.fn().mockResolvedValue(visit) };
     executionOrderReadPort = {
       findLatestForTicketWithManager: jest.fn().mockResolvedValue({ latest: order, count: 3 }),
@@ -105,13 +106,12 @@ describe('TicketsService — permisos del detalle y de la búsqueda de orden', (
       {} as never,
       fieldServiceWorkPort as never,
       executionOrderReadPort as never,
-      { getEffectivePermissionsForUser: async () => permissions } as never,
     );
   });
 
   describe('S-1 getDetail (CA-12)', () => {
     it('sin wfm.schedule.read ni operations.execution_orders.read: visita, orden y total nulos, sin consultar', async () => {
-      const result = await service.getDetail(TICKET_ID, actor);
+      const result = await service.getDetail(TICKET_ID, actor, 'ALL', permissions);
       expect(result.activeVisit).toBeNull();
       expect(result.executionOrder).toBeNull();
       expect(result.executionOrderCount).toBeNull();
@@ -121,7 +121,7 @@ describe('TicketsService — permisos del detalle y de la búsqueda de orden', (
 
     it('con wfm.schedule.read solo: visita sí, orden y total nulos', async () => {
       permissions = [AccessPermissionKey.WFM_SCHEDULE_READ];
-      const result = await service.getDetail(TICKET_ID, actor);
+      const result = await service.getDetail(TICKET_ID, actor, 'ALL', permissions);
       expect(result.activeVisit).toEqual(visit);
       expect(result.executionOrder).toBeNull();
       expect(result.executionOrderCount).toBeNull();
@@ -129,7 +129,7 @@ describe('TicketsService — permisos del detalle y de la búsqueda de orden', (
 
     it('con operations.execution_orders.read solo: orden y total sí, visita nula', async () => {
       permissions = [AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ];
-      const result = await service.getDetail(TICKET_ID, actor);
+      const result = await service.getDetail(TICKET_ID, actor, 'ALL', permissions);
       expect(result.activeVisit).toBeNull();
       expect(result.executionOrder).toEqual({
         id: order.id,
@@ -141,10 +141,18 @@ describe('TicketsService — permisos del detalle y de la búsqueda de orden', (
       expect(result.executionOrderCount).toBe(3);
     });
 
+    it('SR4-03: con operations.execution_orders.read_assigned solo, orden y total sí, visita nula', async () => {
+      permissions = [AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ_ASSIGNED];
+      const result = await service.getDetail(TICKET_ID, actor, 'ALL', permissions);
+      expect(result.activeVisit).toBeNull();
+      expect(result.executionOrder).toMatchObject({ id: order.id });
+      expect(result.executionOrderCount).toBe(3);
+    });
+
     it('con permiso de órdenes y sin órdenes: total cero, no nulo', async () => {
       permissions = [AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ];
       executionOrderReadPort.findLatestForTicketWithManager.mockResolvedValue(null);
-      const result = await service.getDetail(TICKET_ID, actor);
+      const result = await service.getDetail(TICKET_ID, actor, 'ALL', permissions);
       expect(result.executionOrder).toBeNull();
       expect(result.executionOrderCount).toBe(0);
     });
@@ -160,7 +168,7 @@ describe('TicketsService — permisos del detalle y de la búsqueda de orden', (
         }),
       );
       const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
-      const result = await service.getDetail(TICKET_ID, actor);
+      const result = await service.getDetail(TICKET_ID, actor, 'ALL', permissions);
       expect(result.requester).toMatchObject({ nameState: 'UNAVAILABLE', displayName: null });
       expect(qrQuery).toHaveBeenCalledWith('ROLLBACK TO SAVEPOINT ticket_detail_parties');
       expect(warn).toHaveBeenCalledTimes(1);
@@ -176,11 +184,20 @@ describe('TicketsService — permisos del detalle y de la búsqueda de orden', (
       permissions = [AccessPermissionKey.CRM_SUBSCRIBERS_READ];
       crmPort.resolveTicketParties.mockRejectedValue(new TypeError('Titular Sintético'));
       const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
-      await service.getDetail(TICKET_ID, actor);
+      await service.getDetail(TICKET_ID, actor, 'ALL', permissions);
       const message = String(warn.mock.calls[0]![0]);
       expect(message).toContain('class=TypeError');
       expect(message).not.toContain('Titular Sintético');
       warn.mockRestore();
+    });
+  });
+
+  describe('D-6: con read_assigned el nombre solo se muestra si el alcance no es «todos»', () => {
+    it('read_assigned con alcance ALL: no consulta a CRM (la clave no lo cubre)', async () => {
+      permissions = [AccessPermissionKey.CRM_SUBSCRIBERS_READ_ASSIGNED];
+      const result = await service.getDetail(TICKET_ID, actor, 'ALL', permissions);
+      expect(crmPort.resolveTicketParties).not.toHaveBeenCalled();
+      expect(result.requester).toMatchObject({ nameState: 'NOT_PERMITTED', displayName: null });
     });
   });
 
@@ -189,11 +206,18 @@ describe('TicketsService — permisos del detalle y de la búsqueda de orden', (
       AccessPermissionKey.CRM_SUBSCRIBERS_LIST,
       AccessPermissionKey.CRM_SUBSCRIBERS_READ,
       AccessPermissionKey.CRM_SUBSCRIBERS_READ_ASSIGNED,
-    ])('con solo %s consulta a CRM por el nombre', async (permission) => {
+    ])('con solo %s consulta a CRM por el nombre (D-6)', async (permission) => {
       permissions = [permission];
+      // Con alcance «asignados» el ticket tiene que ser del actor.
+      ticket.assignedUserId = actor.sub;
       crmPort.resolveTicketParties.mockRejectedValue(new TypeError('sin datos'));
       const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
-      const result = await service.getDetail(TICKET_ID, actor);
+      const result = await service.getDetail(
+        TICKET_ID,
+        actor,
+        permission === AccessPermissionKey.CRM_SUBSCRIBERS_READ_ASSIGNED ? 'ASSIGNED' : 'ALL',
+        permissions,
+      );
       expect(crmPort.resolveTicketParties).toHaveBeenCalled();
       expect(result.requester).toMatchObject({ nameState: 'UNAVAILABLE' });
       warn.mockRestore();
@@ -201,7 +225,7 @@ describe('TicketsService — permisos del detalle y de la búsqueda de orden', (
 
     it('sin ninguna de las tres no consulta a CRM y responde NOT_PERMITTED', async () => {
       permissions = [AccessPermissionKey.CRM_SUBSCRIBERS_DOCUMENT_READ];
-      const result = await service.getDetail(TICKET_ID, actor);
+      const result = await service.getDetail(TICKET_ID, actor, 'ALL', permissions);
       expect(crmPort.resolveTicketParties).not.toHaveBeenCalled();
       expect(result.requester).toMatchObject({ nameState: 'NOT_PERMITTED', displayName: null });
     });
@@ -214,9 +238,18 @@ describe('TicketsService — permisos del detalle y de la búsqueda de orden', (
         AccessPermissionKey.ASSURANCE_TICKETS_MANAGE,
       ];
       await expect(
-        service.lookupExecutionOrder('OTE-20261116-001', undefined, actor),
+        service.lookupExecutionOrder('OTE-20261116-001', undefined, permissions),
       ).rejects.toBeInstanceOf(ForbiddenException);
       expect(executionOrderReadPort.findByNumber).not.toHaveBeenCalled();
+    });
+
+    it('con solo read_assigned responde la proyección reducida, sin nombre del solicitante (D-6)', async () => {
+      permissions = [AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ_ASSIGNED];
+      const result = await service.lookupExecutionOrder('OTE-20261116-001', TICKET_ID, permissions);
+      expect(Object.keys(result).sort()).toEqual(
+        ['closedAt', 'id', 'linkedTicket', 'number', 'result', 'status'].sort(),
+      );
+      expect(crmPort.resolveTicketParties).not.toHaveBeenCalled();
     });
 
     it('con el permiso de órdenes busca y responde', async () => {
@@ -225,7 +258,7 @@ describe('TicketsService — permisos del detalle y de la búsqueda de orden', (
         AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ,
       ];
       await expect(
-        service.lookupExecutionOrder('OTE-20261116-001', TICKET_ID, actor),
+        service.lookupExecutionOrder('OTE-20261116-001', TICKET_ID, permissions),
       ).resolves.toMatchObject({ id: order.id, linkedTicket: 'NONE' });
       expect(executionOrderReadPort.findByNumber).toHaveBeenCalledWith('OTE-20261116-001');
     });

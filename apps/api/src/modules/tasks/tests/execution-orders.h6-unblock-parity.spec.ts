@@ -3,14 +3,11 @@ import { Reflector } from '@nestjs/core';
 import { DataSource } from 'typeorm';
 import { AccessPermissionKey, ExecutionOrderStatus, UserRole, WfmWorkType } from '@iwana/shared';
 import { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
-import { RolesGuard } from '../../auth/guards/roles.guard';
-import { ROLES_KEY } from '../../auth/decorators/roles.decorator';
+import { PermissionsGuard } from '../../access-control/guards/permissions.guard';
+import { PERMISSIONS_KEY } from '../../access-control/decorators/permissions.decorator';
 import { ExecutionOrdersController } from '../execution-orders.controller';
 import { ExecutionOrdersService } from '../services/execution-orders.service';
-import {
-  ROLE_ASSIGNABLE_PERMISSION_MATRIX,
-  ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2,
-} from '../../access-control/access-control.constants';
+import { permissionsFor } from '../../access-control/tests/role-permissions';
 
 /**
  * H6 — Paridad del contratista en `POST :id/unblock`
@@ -118,7 +115,7 @@ function blockedOrderAssignedTo(sub: string) {
   };
 }
 
-function buildRolesContext(actor: JwtPayload, handlerName: 'block' | 'unblock') {
+function buildPermissionsContext(actor: JwtPayload, handlerName: 'block' | 'unblock') {
   const handler = ExecutionOrdersController.prototype[
     handlerName as keyof ExecutionOrdersController
   ] as object;
@@ -133,74 +130,111 @@ function buildRolesContext(actor: JwtPayload, handlerName: 'block' | 'unblock') 
 
 describe('H6 — paridad del contratista en block/unblock', () => {
   let service: ExecutionOrdersService;
-  let rolesGuard: RolesGuard;
+  let permissionsGuard: PermissionsGuard;
 
   beforeEach(() => {
     service = new ExecutionOrdersService({} as DataSource);
-    rolesGuard = new RolesGuard(new Reflector());
+    // Guard real: los permisos efectivos son los de la plantilla de la categoría (ADR-120 ola 4).
+    permissionsGuard = new PermissionsGuard(new Reflector(), {
+      getEffectivePermissionsForUser: async (sub: string) => [
+        ...permissionsFor({
+          role: sub.startsWith('tech-')
+            ? UserRole.TECHNICIAN
+            : sub.replace(/-\d+$/u, '').toUpperCase(),
+        }),
+      ],
+    } as never);
     currentOrder = null;
     jest.clearAllMocks();
   });
 
   // ── Nivel 1: el decorador iguala al par ────────────────────────────────────
 
-  describe('nivel 1 — @Roles de unblock iguala al de block', () => {
-    it('block y unblock declaran exactamente el mismo conjunto de roles', () => {
+  describe('nivel 1 — block y unblock piden el mismo permiso y ninguno declara @Roles', () => {
+    it('declaran exactamente la misma clave', () => {
       const reflector = new Reflector();
-      const readRoles = (handlerName: 'block' | 'unblock'): string[] => {
+      const read = (handlerName: 'block' | 'unblock') => {
         const handler = ExecutionOrdersController.prototype[handlerName] as (
           ...args: never[]
         ) => unknown;
-        return (
-          reflector.getAllAndOverride<string[]>(ROLES_KEY, [handler, ExecutionOrdersController]) ??
-          []
-        );
+        return {
+          permissions: reflector.getAllAndOverride<string[]>(PERMISSIONS_KEY, [
+            handler,
+            ExecutionOrdersController,
+          ]),
+          roles: reflector.getAllAndOverride<string[]>('roles', [
+            handler,
+            ExecutionOrdersController,
+          ]),
+        };
       };
 
-      expect(readRoles('unblock')).toEqual(readRoles('block'));
-      expect(readRoles('unblock')).toContain(UserRole.CONTRACTOR);
+      expect(read('unblock').permissions).toEqual(read('block').permissions);
+      expect(read('unblock').permissions).toEqual([
+        AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_EXECUTE,
+      ]);
+      expect(read('unblock').roles).toBeUndefined();
+      expect(read('block').roles).toBeUndefined();
     });
   });
 
-  // ── Nivel 2: el permiso está sembrado para el rol ──────────────────────────
+  // ── Nivel 2: el permiso está en la plantilla del rol ───────────────────────
 
-  describe('nivel 2 — permiso EXECUTE sembrado para CONTRACTOR', () => {
-    it.each([
-      ['V1', ROLE_ASSIGNABLE_PERMISSION_MATRIX],
-      ['V2', ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2],
-    ])('matriz %s: CONTRACTOR trae OPERATIONS_EXECUTION_ORDERS_EXECUTE', (_label, matrix) => {
-      expect(matrix[UserRole.CONTRACTOR]).toContain(
+  describe('nivel 2 — plantilla de CONTRACTOR: ejecuta sus órdenes asignadas', () => {
+    it('trae EXECUTE y read_assigned, sin read ni SUPERVISE', () => {
+      const granted = permissionsFor({ role: UserRole.CONTRACTOR });
+      expect(granted.has(AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_EXECUTE)).toBe(true);
+      expect(granted.has(AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ_ASSIGNED)).toBe(true);
+      expect(granted.has(AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ)).toBe(false);
+      expect(granted.has(AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_SUPERVISE)).toBe(false);
+      // Paridad con el técnico: las mismas claves de ejecución.
+      const technician = permissionsFor({ role: UserRole.TECHNICIAN });
+      for (const key of [
         AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_EXECUTE,
-      );
-      // Paridad con el técnico: el mismo permiso, sin SUPERVISE de más.
-      expect(matrix[UserRole.CONTRACTOR]).toContain(
-        AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ,
-      );
-      expect(matrix[UserRole.CONTRACTOR]).not.toContain(
-        AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_SUPERVISE,
-      );
+        AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ_ASSIGNED,
+      ]) {
+        expect(technician.has(key)).toBe(true);
+      }
     });
   });
 
   // ── Nivel 3: el guard resuelve el mismo veredicto en ambos comandos ────────
 
   describe('nivel 3 — veredicto del guard para contratista asignado en BLOCKED', () => {
-    it('RolesGuard acepta a CONTRACTOR en unblock (igual que en block)', () => {
+    it('PermissionsGuard acepta a CONTRACTOR en unblock (igual que en block)', async () => {
       const actor = contractorActor();
 
-      expect(rolesGuard.canActivate(buildRolesContext(actor, 'unblock'))).toBe(true);
-      expect(rolesGuard.canActivate(buildRolesContext(actor, 'block'))).toBe(true);
+      await expect(
+        permissionsGuard.canActivate(buildPermissionsContext(actor, 'unblock')),
+      ).resolves.toBe(true);
+      await expect(
+        permissionsGuard.canActivate(buildPermissionsContext(actor, 'block')),
+      ).resolves.toBe(true);
     });
 
     it('assertActorAccess resuelve igual para contratista y técnico asignados', async () => {
       currentOrder = blockedOrderAssignedTo('contractor-001');
       await expect(
-        service.assertActorAccess('eo-h6-001', contractorActor(), true, true, false),
+        service.assertActorAccess(
+          'eo-h6-001',
+          contractorActor(),
+          permissionsFor(contractorActor()),
+          true,
+          true,
+          false,
+        ),
       ).resolves.toBeUndefined();
 
       currentOrder = blockedOrderAssignedTo('tech-001');
       await expect(
-        service.assertActorAccess('eo-h6-001', technicianActor(), true, true, false),
+        service.assertActorAccess(
+          'eo-h6-001',
+          technicianActor(),
+          permissionsFor(technicianActor()),
+          true,
+          true,
+          false,
+        ),
       ).resolves.toBeUndefined();
     });
   });
@@ -213,16 +247,19 @@ describe('H6 — paridad del contratista en block/unblock', () => {
       currentOrder = blockedOrderAssignedTo(actor.sub);
 
       // Lo ofrecido por la política de UI.
-      const offered = service.computeAllowedActions(currentOrder as never, actor);
+      const offered = service.computeAllowedActions(
+        currentOrder as never,
+        actor,
+        permissionsFor(actor),
+      );
       expect(offered).toContain('UNBLOCK');
 
-      // Lo aceptado por el endpoint: rol + permiso + ABAC.
-      expect(rolesGuard.canActivate(buildRolesContext(actor, 'unblock'))).toBe(true);
-      expect(ROLE_ASSIGNABLE_PERMISSION_MATRIX[UserRole.CONTRACTOR]).toContain(
-        AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_EXECUTE,
-      );
+      // Lo aceptado por el endpoint: permiso + ABAC.
       await expect(
-        service.assertActorAccess('eo-h6-001', actor, true, true, false),
+        permissionsGuard.canActivate(buildPermissionsContext(actor, 'unblock')),
+      ).resolves.toBe(true);
+      await expect(
+        service.assertActorAccess('eo-h6-001', actor, permissionsFor(actor), true, true, false),
       ).resolves.toBeUndefined();
     });
 
@@ -230,11 +267,17 @@ describe('H6 — paridad del contratista en block/unblock', () => {
       const actor = technicianActor();
       currentOrder = blockedOrderAssignedTo(actor.sub);
 
-      const offered = service.computeAllowedActions(currentOrder as never, actor);
+      const offered = service.computeAllowedActions(
+        currentOrder as never,
+        actor,
+        permissionsFor(actor),
+      );
       expect(offered).toContain('UNBLOCK');
-      expect(rolesGuard.canActivate(buildRolesContext(actor, 'unblock'))).toBe(true);
       await expect(
-        service.assertActorAccess('eo-h6-001', actor, true, true, false),
+        permissionsGuard.canActivate(buildPermissionsContext(actor, 'unblock')),
+      ).resolves.toBe(true);
+      await expect(
+        service.assertActorAccess('eo-h6-001', actor, permissionsFor(actor), true, true, false),
       ).resolves.toBeUndefined();
     });
   });
@@ -246,29 +289,28 @@ describe('H6 — paridad del contratista en block/unblock', () => {
       const actor = contractorActor();
       currentOrder = blockedOrderAssignedTo('tech-001');
 
-      const offered = service.computeAllowedActions(currentOrder as never, actor);
+      const offered = service.computeAllowedActions(
+        currentOrder as never,
+        actor,
+        permissionsFor(actor),
+      );
       expect(offered).not.toContain('UNBLOCK');
 
       await expect(
-        service.assertActorAccess('eo-h6-001', actor, true, true, false),
+        service.assertActorAccess('eo-h6-001', actor, permissionsFor(actor), true, true, false),
       ).rejects.toBeInstanceOf(NotFoundException);
     });
 
     it.each([UserRole.SUBSCRIBER, UserRole.PARTNER, UserRole.AUDITOR, UserRole.SALES])(
-      'rol ajeno %s: RolesGuard rechaza unblock',
-      (role) => {
-        expect(() =>
-          rolesGuard.canActivate(buildRolesContext(foreignActor(role), 'unblock')),
-        ).toThrow(ForbiddenException);
-      },
-    );
-
-    it.each([UserRole.SUBSCRIBER, UserRole.PARTNER, UserRole.AUDITOR, UserRole.SALES])(
-      'rol ajeno %s: RolesGuard rechaza block (el par no se movió)',
-      (role) => {
-        expect(() =>
-          rolesGuard.canActivate(buildRolesContext(foreignActor(role), 'block')),
-        ).toThrow(ForbiddenException);
+      'rol ajeno %s: sin EXECUTE en su plantilla, PermissionsGuard rechaza unblock y block',
+      async (role) => {
+        for (const handler of ['unblock', 'block'] as const) {
+          await expect(
+            permissionsGuard.canActivate(
+              buildPermissionsContext(foreignActor(role, `${role.toLowerCase()}-001`), handler),
+            ),
+          ).rejects.toThrow(ForbiddenException);
+        }
       },
     );
   });

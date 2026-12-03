@@ -26,10 +26,11 @@ import {
 import { EffectivePermissionsService } from '../../access-control/services/effective-permissions.service';
 import { AuditService } from '../../audit/audit.service';
 import type { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
-import type {
-  PortalSearchClassifiedQuery,
-  PortalSearchExecution,
-  PortalSearchProvider,
+import {
+  portalSearchPermissionKeys,
+  type PortalSearchClassifiedQuery,
+  type PortalSearchExecution,
+  type PortalSearchProvider,
 } from '../ports/portal-search-provider.port';
 import { PortalSearchProviderRegistry } from './portal-search-provider.registry';
 import { classifyPortalSearchQuery } from './portal-search-query-classifier';
@@ -159,7 +160,7 @@ export class PortalSearchService {
       .filter(
         (provider) =>
           (provider.requiredRoles?.includes(role) ?? true) &&
-          permissions.has(provider.requiredPermission) &&
+          portalSearchPermissionKeys(provider).some((key) => permissions.has(key)) &&
           (!requested || requested.has(provider.group)) &&
           accepts(provider, query),
       );

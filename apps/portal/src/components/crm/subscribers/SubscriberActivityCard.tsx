@@ -11,6 +11,7 @@ import {
   type SubscriberNote,
 } from '@iwana/shared';
 import { ApiError, subscribersApi, type AssuranceTicket, type Contract } from '@/lib/api-client';
+import { TICKETS_READ_PERMISSIONS, hasAnyOf } from '@/components/access-control/permission-groups';
 import { usePermissions } from '@/components/access-control/permissions-context';
 import { PortalAlert, PortalEmptyState, PortalFilterChip } from '@/components/shared/portal-ui';
 import {
@@ -86,7 +87,7 @@ export function SubscriberActivityCard({
   canReadBilling,
 }: SubscriberActivityCardProps) {
   const { hasPermission } = usePermissions();
-  const canReadTickets = hasPermission(AccessPermissionKey.ASSURANCE_TICKETS_READ);
+  const canReadTickets = hasAnyOf(hasPermission, TICKETS_READ_PERMISSIONS);
   const canReadVisits = hasPermission(AccessPermissionKey.WFM_SCHEDULE_READ);
   const canAnnotate = hasPermission(AccessPermissionKey.CRM_SUBSCRIBERS_ANNOTATE);
   const showBilling = canReadBilling && !anonymized;

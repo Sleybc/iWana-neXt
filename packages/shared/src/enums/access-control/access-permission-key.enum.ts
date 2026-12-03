@@ -18,14 +18,35 @@ export enum AccessPermissionKey {
    * Retirable cuando cero consumidores y Task 10 complete (ver INFORME-MOD11-FLOW-CABLEADO-v1.0.md §9.3).
    */
   WFM_WORK_ORDERS_EXECUTE = 'wfm.work_orders.execute',
+  /** Todas las órdenes, con alcance de supervisión (ADR-120 ola 4, D-3). No ejecuta en lo técnico. */
   OPERATIONS_EXECUTION_ORDERS_READ = 'operations.execution_orders.read',
+  /** Solo las órdenes asignadas al usuario y la bolsa sin asignar, salvo `CREATED` (ola 4). */
+  OPERATIONS_EXECUTION_ORDERS_READ_ASSIGNED = 'operations.execution_orders.read_assigned',
+  /** `GET /tasks/execution-orders/health/relay` (ola 4). */
+  OPERATIONS_EXECUTION_ORDERS_RELAY_HEALTH_READ = 'operations.execution_orders.relay_health.read',
+  /** `GET /tasks/execution-orders/:id/reconciliation`, antes bajo `supervise` (ola 4, SR4-02). */
+  OPERATIONS_EXECUTION_ORDERS_RECONCILE = 'operations.execution_orders.reconcile',
   OPERATIONS_EXECUTION_ORDERS_EXECUTE = 'operations.execution_orders.execute',
   OPERATIONS_EXECUTION_ORDERS_SUPERVISE = 'operations.execution_orders.supervise',
   OPERATIONS_EXECUTION_ORDER_TEMPLATES_READ = 'operations.execution_order_templates.read',
   OPERATIONS_EXECUTION_ORDER_TEMPLATES_MANAGE = 'operations.execution_order_templates.manage',
   OPERATIONS_EXECUTION_EVENTS_REDRIVE = 'operations.execution_events.redrive',
+  /** Todas las tareas. Hasta la migración 232 también cubría las asignadas y las propias. */
   OPERATIONS_TASKS_READ = 'operations.tasks.read',
+  /** Solo las tareas con el usuario como responsable (ADR-120 ola 4). */
+  OPERATIONS_TASKS_READ_ASSIGNED = 'operations.tasks.read_assigned',
+  /** Solo las instalaciones de origen CRM creadas por el usuario (ola 4). */
+  OPERATIONS_TASKS_READ_OWN = 'operations.tasks.read_own',
+  /** Alta de tareas de cualquier tipo (ola 4). */
+  OPERATIONS_TASKS_CREATE = 'operations.tasks.create',
+  /** Alta de tareas con la política comercial: solo instalaciones de origen CRM (ola 4). */
+  OPERATIONS_TASKS_CREATE_CRM_INSTALLATION = 'operations.tasks.create_crm_installation',
+  /** Editar, asignar y vincular tareas. Hasta la 232 también creaba y transicionaba. */
   OPERATIONS_TASKS_MANAGE = 'operations.tasks.manage',
+  /** Cambiar el estado de cualquier tarea a cualquier destino (ola 4). */
+  OPERATIONS_TASKS_TRANSITION = 'operations.tasks.transition',
+  /** Cambiar el estado de las tareas propias, con los destinos del técnico (ola 4). */
+  OPERATIONS_TASKS_TRANSITION_ASSIGNED = 'operations.tasks.transition_assigned',
   /**
    * @deprecated Clave deprecada en MOD00_ACCESS_V2 — nunca asignable.
    * Conservada por estabilidad del enum (HLD §6.6).
@@ -101,8 +122,23 @@ export enum AccessPermissionKey {
   CRM_CONTRACTS_PENDING_SIGNATURE_NOTIFY = 'crm.contracts.pending_signature.notify',
   COMMERCIAL_CATALOG_READ = 'commercial.catalog.read',
   COMMERCIAL_CATALOG_MANAGE = 'commercial.catalog.manage',
+  /** Todos los tickets. Hasta la migración 232 también cubría las asignadas y los paneles. */
   ASSURANCE_TICKETS_READ = 'assurance.tickets.read',
+  /** Solo los tickets asignados al usuario (ADR-120 ola 4). */
+  ASSURANCE_TICKETS_READ_ASSIGNED = 'assurance.tickets.read_assigned',
+  /** Comentarios internos del ticket, sus adjuntos y el resumen del listado (ola 4). */
+  ASSURANCE_TICKETS_INTERNAL_COMMENTS_READ = 'assurance.tickets.internal_comments.read',
+  /** Gestionar cualquier ticket. Hasta la 232 también cubría los asignados al usuario. */
   ASSURANCE_TICKETS_MANAGE = 'assurance.tickets.manage',
+  /** Gestionar solo los tickets asignados al usuario (ola 4). */
+  ASSURANCE_TICKETS_MANAGE_ASSIGNED = 'assurance.tickets.manage_assigned',
+  /** Corregir la fecha de radicación de una PQR; mueve el plazo (ola 4, BL-2). */
+  ASSURANCE_TICKETS_PQR_RECEIVED_AT_CORRECT = 'assurance.tickets.pqr_received_at.correct',
+  ASSURANCE_DASHBOARD_READ = 'assurance.dashboard.read',
+  ASSURANCE_DASHBOARD_SERIES_READ = 'assurance.dashboard.series.read',
+  ASSURANCE_SLA_POLICIES_READ = 'assurance.sla_policies.read',
+  /** Crear políticas de SLA; mueve los plazos de atención (ola 4, BL-2). */
+  ASSURANCE_SLA_POLICIES_MANAGE = 'assurance.sla_policies.manage',
   INVENTORY_STOCK_READ = 'inventory.stock.read',
   INVENTORY_STOCK_MANAGE = 'inventory.stock.manage',
   /** Ajustar existencias, cerrar conteos y aprobar o rechazar bajas (ADR-120 ola 3, D-1). */

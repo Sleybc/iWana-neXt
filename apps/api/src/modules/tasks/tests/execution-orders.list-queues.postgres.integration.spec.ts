@@ -120,7 +120,12 @@ describeWithDb('Bandeja de OT — colas y búsqueda por número contra PostgreSQ
     actor: JwtPayload = admin(),
   ): Promise<ListExecutionOrdersResponse> =>
     TenantContext.run(ctx(), () =>
-      service.list({ number: prefix, organizationSiteId: siteA, limit: 100, ...query }, actor),
+      service.list(
+        { number: prefix, organizationSiteId: siteA, limit: 100, ...query },
+        actor,
+        // ADR-120 ola 4 (D-2): el alcance sale de los permisos, no del rol del actor.
+        actor.role === UserRole.TECHNICIAN ? 'ASSIGNED' : 'ALL',
+      ),
     );
 
   const idsOf = (res: ListExecutionOrdersResponse) =>
@@ -305,7 +310,7 @@ describeWithDb('Bandeja de OT — colas y búsqueda por número contra PostgreSQ
   it('CA-12: sin cola la respuesta conserva la forma v1 y no trae conteos', async () => {
     // Estricto: sin `number` (el helper lo pone por defecto); siteA es único por corrida.
     const res = await TenantContext.run(ctx(), () =>
-      service.list({ organizationSiteId: siteA, limit: 100 }, admin()),
+      service.list({ organizationSiteId: siteA, limit: 100 }, admin(), 'ALL'),
     );
     expect(Object.keys(res).sort()).toEqual(['data', 'meta']);
     expect(res).not.toHaveProperty('queueCounts');

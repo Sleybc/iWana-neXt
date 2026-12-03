@@ -3648,7 +3648,7 @@ export interface CreateAssuranceTicketDto {
   pqrReceivedAtReason?: string | undefined;
 }
 
-/** Corrección de la fecha de presentación de una PQR (solo administrador, spec §3.2.2). */
+/** Corrección de la fecha de presentación de una PQR (clave `assurance.tickets.pqr_received_at.correct`, por defecto solo administrador; spec §3.2.2). */
 export interface CorrectPqrReceivedAtDto {
   receivedAt: string;
   reason: string;

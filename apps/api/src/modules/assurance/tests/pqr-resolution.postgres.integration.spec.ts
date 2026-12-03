@@ -170,13 +170,16 @@ describeWithDb('Assurance PQR — resolución por la ruta de producción en Post
 
   it('resuelve la PQR con nota y completa su registro en la misma transacción', async () => {
     const id = await createPqr();
-    await inTenant(() => service.transitionStatus(id, { status: TicketStatus.IN_PROGRESS }, actor));
+    await inTenant(() =>
+      service.transitionStatus(id, { status: TicketStatus.IN_PROGRESS }, actor, 'ALL'),
+    );
 
     const resolved = await inTenant(() =>
       service.transitionStatus(
         id,
         { status: TicketStatus.RESOLVED, notes: 'Se ajustó la factura y se informó al usuario' },
         actor,
+        'ALL',
       ),
     );
 
@@ -194,12 +197,15 @@ describeWithDb('Assurance PQR — resolución por la ruta de producción en Post
        VALUES ($1, $2, 'FINAL_RESOLUTION', now() + interval '15 days')`,
       [id, tenantId],
     );
-    await inTenant(() => service.transitionStatus(id, { status: TicketStatus.IN_PROGRESS }, actor));
+    await inTenant(() =>
+      service.transitionStatus(id, { status: TicketStatus.IN_PROGRESS }, actor, 'ALL'),
+    );
     await inTenant(() =>
       service.transitionStatus(
         id,
         { status: TicketStatus.RESOLVED, notes: 'Respuesta dada' },
         actor,
+        'ALL',
       ),
     );
 
@@ -211,17 +217,20 @@ describeWithDb('Assurance PQR — resolución por la ruta de producción en Post
 
   it('cierra la PQR resuelta', async () => {
     const id = await createPqr();
-    await inTenant(() => service.transitionStatus(id, { status: TicketStatus.IN_PROGRESS }, actor));
+    await inTenant(() =>
+      service.transitionStatus(id, { status: TicketStatus.IN_PROGRESS }, actor, 'ALL'),
+    );
     await inTenant(() =>
       service.transitionStatus(
         id,
         { status: TicketStatus.RESOLVED, notes: 'Respuesta dada' },
         actor,
+        'ALL',
       ),
     );
 
     const closed = await inTenant(() =>
-      service.transitionStatus(id, { status: TicketStatus.CLOSED }, actor),
+      service.transitionStatus(id, { status: TicketStatus.CLOSED }, actor, 'ALL'),
     );
 
     expect(closed.status).toBe(TicketStatus.CLOSED);
@@ -233,7 +242,7 @@ describeWithDb('Assurance PQR — resolución por la ruta de producción en Post
 
     await expect(
       TenantContext.run({ tenantId: otherTenant, schemaName, tenantSlug: 'otro' }, () =>
-        service.transitionStatus(id, { status: TicketStatus.IN_PROGRESS }, actor),
+        service.transitionStatus(id, { status: TicketStatus.IN_PROGRESS }, actor, 'ALL'),
       ),
     ).rejects.toThrow(/no encontrado/u);
     expect((await pqrRecords(id))[0]!.resolved_at).toBeNull();

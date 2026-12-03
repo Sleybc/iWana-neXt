@@ -459,7 +459,12 @@ async function setupMocks(page: Page, options: MockOptions) {
   await mockEffectivePermissions(page, {
     userId: options.userId,
     role: options.role,
-    effectivePermissions: ['assurance.tickets.read', 'assurance.tickets.manage'],
+    effectivePermissions: [
+      'assurance.tickets.read',
+      'assurance.tickets.manage',
+      'assurance.dashboard.read',
+      'assurance.sla_policies.read',
+    ],
   });
 
   /** Simula el fin del análisis de cuarentena de los adjuntos nuevos. */

@@ -12,13 +12,17 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
-import { AccessPermissionKey, UserRole } from '@iwana/shared';
+import { AccessPermissionKey } from '@iwana/shared';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
 import { AuditEntity } from '../audit/decorators/audit-entity.decorator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { Permissions } from '../access-control/decorators/permissions.decorator';
+import {
+  ReadScopePermissions,
+  RequestAccessScope,
+  type ReadAccessScope,
+} from '../access-control/decorators/read-scope-permissions.decorator';
 import { PermissionsGuard } from '../access-control/guards/permissions.guard';
-import { Roles } from '../auth/decorators/roles.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { JwtPayload } from '../auth/interfaces/jwt-payload.interface';
@@ -44,6 +48,7 @@ import { TasksService } from './services/tasks.service';
 import { TenantAwareThrottlerGuard } from './guards/tenant-aware-throttler.guard';
 import { AudienceGuard } from '../auth/guards/audience.guard';
 import { TenantAudience } from '../auth/decorators/audience.decorator';
+import { documentRoutePermissions } from '../access-control/decorators/document-route-permissions';
 
 @ApiTags('tasks')
 @ApiBearerAuth('access-token')
@@ -59,55 +64,54 @@ export class TasksController {
   ) {}
 
   @Get()
-  @Roles(
-    UserRole.ADMIN,
-    UserRole.NOC,
-    UserRole.SUPPORT,
-    UserRole.TECHNICIAN,
-    UserRole.CONTRACTOR,
-    UserRole.SALES,
-  )
-  @Permissions(AccessPermissionKey.OPERATIONS_TASKS_READ)
+  @ReadScopePermissions({
+    all: AccessPermissionKey.OPERATIONS_TASKS_READ,
+    assigned: AccessPermissionKey.OPERATIONS_TASKS_READ_ASSIGNED,
+    own: AccessPermissionKey.OPERATIONS_TASKS_READ_OWN,
+  })
   @ApiOperation({ summary: 'Listar tareas operativas del tenant' })
   @ApiQuery({ name: 'page', required: false, type: Number, example: 1, minimum: 1 })
   @ApiQuery({ name: 'limit', required: false, type: Number, example: 25 })
   list(
     @Query(new ZodValidationPipe(ListTaskQuerySchema)) query: ListTaskQueryDto,
     @CurrentUser() actor: JwtPayload,
+    @RequestAccessScope() scope: ReadAccessScope,
   ) {
-    return this.tasksService.list(query, actor);
+    return this.tasksService.list(query, actor, scope);
   }
 
   @Post()
   @HttpCode(HttpStatus.CREATED)
-  @Roles(UserRole.ADMIN, UserRole.NOC, UserRole.SUPPORT, UserRole.SALES)
-  @Permissions(AccessPermissionKey.OPERATIONS_TASKS_MANAGE)
+  @ReadScopePermissions({
+    all: AccessPermissionKey.OPERATIONS_TASKS_CREATE,
+    own: AccessPermissionKey.OPERATIONS_TASKS_CREATE_CRM_INSTALLATION,
+  })
   @ApiOperation({ summary: 'Crear tarea operativa' })
   @ApiResponse({ status: 201, description: 'Tarea creada' })
   create(
     @Body(new ZodValidationPipe(CreateTaskSchema)) body: CreateTaskDto,
     @CurrentUser() actor: JwtPayload,
+    @RequestAccessScope() scope: ReadAccessScope,
   ) {
-    return this.tasksService.create(body, actor);
+    return this.tasksService.create(body, actor, scope);
   }
 
   @Get(':id')
-  @Roles(
-    UserRole.ADMIN,
-    UserRole.NOC,
-    UserRole.SUPPORT,
-    UserRole.TECHNICIAN,
-    UserRole.CONTRACTOR,
-    UserRole.SALES,
-  )
-  @Permissions(AccessPermissionKey.OPERATIONS_TASKS_READ)
+  @ReadScopePermissions({
+    all: AccessPermissionKey.OPERATIONS_TASKS_READ,
+    assigned: AccessPermissionKey.OPERATIONS_TASKS_READ_ASSIGNED,
+    own: AccessPermissionKey.OPERATIONS_TASKS_READ_OWN,
+  })
   @ApiOperation({ summary: 'Obtener tarea por ID' })
-  getById(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() actor: JwtPayload) {
-    return this.tasksService.getById(id, actor);
+  getById(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() actor: JwtPayload,
+    @RequestAccessScope() scope: ReadAccessScope,
+  ) {
+    return this.tasksService.getById(id, actor, scope);
   }
 
   @Patch(':id')
-  @Roles(UserRole.ADMIN, UserRole.NOC, UserRole.SUPPORT)
   @Permissions(AccessPermissionKey.OPERATIONS_TASKS_MANAGE)
   @ApiOperation({ summary: 'Actualizar tarea operativa' })
   update(
@@ -119,7 +123,6 @@ export class TasksController {
   }
 
   @Post(':id/assign')
-  @Roles(UserRole.ADMIN, UserRole.NOC, UserRole.SUPPORT)
   @Permissions(AccessPermissionKey.OPERATIONS_TASKS_MANAGE)
   @ApiOperation({ summary: 'Reasignar responsable de la tarea' })
   assign(
@@ -131,19 +134,21 @@ export class TasksController {
   }
 
   @Post(':id/transition')
-  @Roles(UserRole.ADMIN, UserRole.NOC, UserRole.SUPPORT, UserRole.TECHNICIAN)
-  @Permissions(AccessPermissionKey.OPERATIONS_TASKS_MANAGE)
+  @ReadScopePermissions({
+    all: AccessPermissionKey.OPERATIONS_TASKS_TRANSITION,
+    assigned: AccessPermissionKey.OPERATIONS_TASKS_TRANSITION_ASSIGNED,
+  })
   @ApiOperation({ summary: 'Transicionar estado de la tarea' })
   transition(
     @Param('id', ParseUUIDPipe) id: string,
     @Body(new ZodValidationPipe(TransitionTaskSchema)) body: TransitionTaskDto,
     @CurrentUser() actor: JwtPayload,
+    @RequestAccessScope() scope: ReadAccessScope,
   ) {
-    return this.tasksService.transitionStatus(id, body, actor);
+    return this.tasksService.transitionStatus(id, body, actor, scope);
   }
 
   @Post(':id/link-schedule-event')
-  @Roles(UserRole.ADMIN, UserRole.NOC, UserRole.SUPPORT)
   @Permissions(AccessPermissionKey.OPERATIONS_TASKS_MANAGE)
   @ApiOperation({ summary: 'Vincular evento de agenda como referencia logica' })
   linkScheduleEvent(
@@ -155,7 +160,6 @@ export class TasksController {
   }
 
   @Post(':id/link-work-order')
-  @Roles(UserRole.ADMIN, UserRole.NOC, UserRole.SUPPORT)
   @Permissions(AccessPermissionKey.OPERATIONS_TASKS_MANAGE)
   @ApiOperation({ summary: 'Vincular orden de trabajo como referencia logica' })
   linkWorkOrder(
@@ -167,37 +171,36 @@ export class TasksController {
   }
 
   @Get(':id/timeline')
-  @Roles(
-    UserRole.ADMIN,
-    UserRole.NOC,
-    UserRole.SUPPORT,
-    UserRole.TECHNICIAN,
-    UserRole.CONTRACTOR,
-    UserRole.SALES,
-  )
-  @Permissions(AccessPermissionKey.OPERATIONS_TASKS_READ)
+  @ReadScopePermissions({
+    all: AccessPermissionKey.OPERATIONS_TASKS_READ,
+    assigned: AccessPermissionKey.OPERATIONS_TASKS_READ_ASSIGNED,
+    own: AccessPermissionKey.OPERATIONS_TASKS_READ_OWN,
+  })
   @ApiOperation({ summary: 'Listar timeline de la tarea' })
-  async listTimeline(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() actor: JwtPayload) {
-    await this.tasksService.getById(id, actor);
+  async listTimeline(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() actor: JwtPayload,
+    @RequestAccessScope() scope: ReadAccessScope,
+  ) {
+    await this.tasksService.getById(id, actor, scope);
     return this.timelineService.listTimeline(id);
   }
 
   @Get(':id/assignment-history')
-  @Roles(
-    UserRole.ADMIN,
-    UserRole.NOC,
-    UserRole.SUPPORT,
-    UserRole.TECHNICIAN,
-    UserRole.CONTRACTOR,
-    UserRole.SALES,
-  )
-  @Permissions(AccessPermissionKey.OPERATIONS_TASKS_READ)
+  @ReadScopePermissions({
+    all: AccessPermissionKey.OPERATIONS_TASKS_READ,
+    assigned: AccessPermissionKey.OPERATIONS_TASKS_READ_ASSIGNED,
+    own: AccessPermissionKey.OPERATIONS_TASKS_READ_OWN,
+  })
   @ApiOperation({ summary: 'Listar historial de reasignaciones' })
   async listAssignmentHistory(
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser() actor: JwtPayload,
+    @RequestAccessScope() scope: ReadAccessScope,
   ) {
-    await this.tasksService.getById(id, actor);
+    await this.tasksService.getById(id, actor, scope);
     return this.timelineService.listAssignmentHistory(id);
   }
 }
+
+documentRoutePermissions(TasksController);

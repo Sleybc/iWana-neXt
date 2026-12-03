@@ -1,9 +1,15 @@
 import { UserRole } from '@iwana/shared';
 import type { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
 import { ExecutionOrdersController } from '../execution-orders.controller';
-import type { ExecutionOrdersService } from '../services/execution-orders.service';
+import {
+  ExecutionOrdersService as RealExecutionOrdersService,
+  type ExecutionOrdersService,
+} from '../services/execution-orders.service';
 import type { ExecutionOrderProjectionConvergenceService } from '../services/execution-order-projection-convergence.service';
-import type { ExecutionOrderConsoleLinksService } from '../services/execution-order-console-links.service';
+import {
+  ExecutionOrderConsoleLinksService as RealConsoleLinksService,
+  type ExecutionOrderConsoleLinksService,
+} from '../services/execution-order-console-links.service';
 
 /** M-5/H-5 y H-1 (contrato v1.8): `getById` emite los enlaces y no filtra el nombre en `site.label`. */
 describe('ExecutionOrdersController.getById — enlaces v1.8 y site.label', () => {
@@ -71,14 +77,17 @@ describe('ExecutionOrdersController.getById — enlaces v1.8 y site.label', () =
     const detail = await build(
       { ...baseOrder, municipality: 'Pasto' },
       links as unknown as ExecutionOrderConsoleLinksService,
-    ).getById(ORDER_ID, actor);
+    ).getById(ORDER_ID, actor, undefined);
 
-    expect(links.resolve).toHaveBeenCalledWith(expect.objectContaining({ id: ORDER_ID }), actor);
+    expect(links.resolve).toHaveBeenCalledWith(
+      expect.objectContaining({ id: ORDER_ID }),
+      expect.any(Set),
+    );
     expect(detail).toMatchObject(resolved);
   });
 
   it('sin el servicio de enlaces los tres campos viajan en null', async () => {
-    const detail = await build(baseOrder).getById(ORDER_ID, actor);
+    const detail = await build(baseOrder).getById(ORDER_ID, actor, undefined);
     expect(detail.subscriber).toBeNull();
     expect(detail.sourceTicket).toBeNull();
     expect(detail.visit).toBeNull();
@@ -91,13 +100,43 @@ describe('ExecutionOrdersController.getById — enlaces v1.8 y site.label', () =
     const detail = await build(
       baseOrder,
       links as unknown as ExecutionOrderConsoleLinksService,
-    ).getById(ORDER_ID, actor);
+    ).getById(ORDER_ID, actor, undefined);
     expect(detail.site.label).toBeNull();
     expect(JSON.stringify(detail)).not.toContain('Titular Bloqueado Sintético');
   });
 
   it('H-1: con municipio, site.label sigue siendo el municipio', async () => {
-    const detail = await build({ ...baseOrder, municipality: 'Pasto' }).getById(ORDER_ID, actor);
+    const detail = await build({ ...baseOrder, municipality: 'Pasto' }).getById(
+      ORDER_ID,
+      actor,
+      undefined,
+    );
     expect(detail.site).toEqual({ id: ORDER_ID, label: 'Pasto' });
+  });
+  it('H8: sin permisos en el request (con sede, plataforma o sin @Permissions) no hay acciones ni enlaces', async () => {
+    const service = serviceFor(baseOrder);
+    // Política real de acciones y de enlaces, alimentada con el conjunto vacío que da la ausencia.
+    (service.computeAllowedActions as jest.Mock).mockImplementation((...args: unknown[]) =>
+      RealExecutionOrdersService.prototype.computeAllowedActions.apply(service, args as never),
+    );
+    const links = new RealConsoleLinksService({} as never, {} as never, {} as never);
+    const detail = await new ExecutionOrdersController(
+      service,
+      {} as ExecutionOrderProjectionConvergenceService,
+      undefined,
+      undefined,
+      links,
+    ).getById(ORDER_ID, actor, undefined);
+
+    expect(service.computeAllowedActions).toHaveBeenCalledWith(
+      expect.anything(),
+      actor,
+      new Set(),
+      false,
+    );
+    expect(detail.allowedActions).toEqual([]);
+    expect(detail.subscriber).toBeNull();
+    expect(detail.sourceTicket).toBeNull();
+    expect(detail.visit).toBeNull();
   });
 });

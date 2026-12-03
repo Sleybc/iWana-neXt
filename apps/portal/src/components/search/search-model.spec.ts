@@ -1,4 +1,9 @@
-import { PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP, UserRole } from '@iwana/shared';
+import {
+  PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP,
+  UserRole,
+  type AccessPermissionKey,
+} from '@iwana/shared';
+import { EXECUTION_ORDERS_READ_PERMISSIONS } from '@/components/access-control/permission-groups';
 import {
   buildFailedSnapshot,
   buildRateLimitedSnapshot,
@@ -626,6 +631,8 @@ describe('search-model: menú, texto y ayuda', () => {
       menu: GlobalSearchNavLink[];
       types: string[];
       help: string;
+      /** `false`: la plantilla no lee órdenes de ejecución (ola 4: la búsqueda sigue al permiso). */
+      orders?: boolean;
     }> = [
       {
         role: 'ADMIN',
@@ -654,8 +661,9 @@ describe('search-model: menú, texto y ayuda', () => {
         help: 'Busca suscriptores, tickets, oportunidades, órdenes de trabajo y equipos, o ve directo a un módulo.',
       },
       {
-        // Ventas ve Operaciones, pero el servidor no le sirve órdenes de trabajo.
+        // Ventas ve Operaciones por sus tareas, pero sin lectura de órdenes no busca órdenes de trabajo.
         role: 'SALES',
+        orders: false,
         menu: menuOf(SUBSCRIBERS, OPPORTUNITIES, OPERATIONS),
         types: ['subscriber', 'contract', 'opportunity'],
         help: 'Busca suscriptores y oportunidades, o ve directo a un módulo.',
@@ -709,11 +717,19 @@ describe('search-model: menú, texto y ayuda', () => {
 
     it.each(cases)(
       'Búsqueda: $role con $menu.length módulos ofrece $types.length grupos y su ayuda los nombra',
-      ({ role, menu, types, help }) => {
-        expect(remoteTypesFor(menu, role)).toEqual(types);
+      ({ role, menu, types, help, orders }) => {
+        const hasPermission = (key: AccessPermissionKey) =>
+          orders !== false && EXECUTION_ORDERS_READ_PERMISSIONS.includes(key);
+        expect(remoteTypesFor(menu, role, hasPermission)).toEqual(types);
         expect(
-          buildSearchView({ text: '', searchable: false, snapshot: null, links: menu, role })
-            .helpText,
+          buildSearchView({
+            text: '',
+            searchable: false,
+            snapshot: null,
+            links: menu,
+            role,
+            hasPermission,
+          }).helpText,
         ).toBe(help);
       },
     );
@@ -734,13 +750,19 @@ describe('search-model: menú, texto y ayuda', () => {
         const offered = remoteTypesFor(everything, role);
         // ADR-120 D6: Suscriptores y equipos salen del permiso (el ítem del menú): los ofrece todo rol.
         expect(offered).toEqual(expect.arrayContaining(['subscriber', 'equipment']));
+        // Ola 4 D-9: tickets y órdenes de trabajo también salen del permiso, no del rol.
+        expect(offered).toEqual(expect.arrayContaining(['ticket', 'execution_order']));
         // El resto sigue el techo de rol del contrato, en el orden de la spec §6.1.
-        expect(offered.filter((type) => type !== 'subscriber' && type !== 'equipment')).toEqual(
+        const withCeiling = ['contract', 'opportunity', 'user'] as const;
+        expect(offered.filter((type) => (withCeiling as readonly string[]).includes(type))).toEqual(
           searchable.filter(
-            (type) =>
-              type !== 'subscriber' &&
-              type !== 'equipment' &&
-              (PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP[type] as readonly string[]).includes(role),
+            (type): type is (typeof withCeiling)[number] =>
+              (withCeiling as readonly string[]).includes(type) &&
+              (
+                PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP[
+                  type as (typeof withCeiling)[number]
+                ] as readonly string[]
+              ).includes(role),
           ),
         );
       }
@@ -760,11 +782,25 @@ describe('search-model: menú, texto y ayuda', () => {
       expect(remoteTypesFor(menuOf(TICKETS), 'TECHNICIAN')).toEqual(['ticket']);
     });
 
-    it('Búsqueda: sin rol conocido no se ofrece ningún grupo con techo, y el menú de «Ir a» no cambia', () => {
+    it('Búsqueda: las órdenes de trabajo exigen la lectura de órdenes aunque el menú muestre Operaciones', () => {
+      const menu = menuOf(OPERATIONS);
+      const only =
+        (...keys: AccessPermissionKey[]) =>
+        (key: AccessPermissionKey) =>
+          keys.includes(key);
+
+      expect(remoteTypesFor(menu, 'SALES', only())).toEqual([]);
+      for (const key of EXECUTION_ORDERS_READ_PERMISSIONS) {
+        expect(remoteTypesFor(menu, 'TECHNICIAN', only(key))).toEqual(['execution_order']);
+      }
+    });
+
+    it('Búsqueda: sin rol conocido solo se ofrecen los grupos por permiso, y el menú de «Ir a» no cambia', () => {
       const menu = menuOf(TICKETS, USERS);
 
       for (const role of ['', null, undefined]) {
-        expect(remoteTypesFor(menu, role)).toEqual([]);
+        // Tickets sigue al permiso (su ítem de menú); Usuarios conserva el techo de rol.
+        expect(remoteTypesFor(menu, role)).toEqual(['ticket']);
         // Suscriptores no depende del rol: lo trae el permiso del menú.
         expect(remoteTypesFor(menuOf(SUBSCRIBERS), role)).toEqual(['subscriber']);
         const view = buildSearchView({
@@ -774,7 +810,7 @@ describe('search-model: menú, texto y ayuda', () => {
           links: menu,
           role,
         });
-        expect(view.helpText).toBe('Ve directo a un módulo.');
+        expect(view.helpText).toBe('Busca tickets, o ve directo a un módulo.');
         expect(view.options.map((option) => option.key)).toEqual([
           `module:${TICKETS}`,
           `module:${USERS}`,

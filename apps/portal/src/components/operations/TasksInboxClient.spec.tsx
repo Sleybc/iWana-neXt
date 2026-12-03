@@ -304,7 +304,7 @@ describe('TasksInboxClient', () => {
     mockUsePermissions.mockReturnValue({
       status: 'ready',
       hasPermission: (permission: AccessPermissionKey) =>
-        permission === AccessPermissionKey.OPERATIONS_TASKS_MANAGE,
+        permission === AccessPermissionKey.OPERATIONS_TASKS_CREATE,
       hasAnyPermission: () => false,
     });
     jest.mocked(tasksApi.list).mockResolvedValue({

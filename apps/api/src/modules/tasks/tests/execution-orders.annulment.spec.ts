@@ -11,6 +11,7 @@ import { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
 import { AnnulExecutionOrderSchema } from '../dto/execution-orders.dto';
 import { ExecutionOrderInventoryService } from '../services/execution-order-inventory.service';
 import { ExecutionOrdersService } from '../services/execution-orders.service';
+import { permissionsFor } from '../../access-control/tests/role-permissions';
 
 jest.mock('../services/tasks.service', () => ({
   TasksService: class TasksService {},
@@ -253,7 +254,7 @@ describe('ExecutionOrdersService — anulación por error (T2)', () => {
     );
     const service = buildService();
 
-    const body = await service.list({}, supervisor);
+    const body = await service.list({}, supervisor, 'ALL');
 
     expect(params['annulledExcluded']).toBe(false);
     expect(predicates.some((p) => p.includes('order.is_annulled = :annulledExcluded'))).toBe(true);
@@ -463,7 +464,9 @@ describe('ExecutionOrdersService — anulación por error (T2)', () => {
       status: ExecutionOrderStatus.CANCELLED,
       isAnnulled: true,
     }) as never;
-    expect(service.computeAllowedActions(order, supervisor)).not.toContain('CREATE_FOLLOW_UP');
+    expect(
+      service.computeAllowedActions(order, supervisor, permissionsFor(supervisor)),
+    ).not.toContain('CREATE_FOLLOW_UP');
   });
 
   it('T2: assign() no persiste el discriminador (doctrina opt-in T0)', async () => {

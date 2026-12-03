@@ -5,6 +5,7 @@ jest.mock('otplib', () => ({
   ScureBase32Plugin: jest.fn(),
 }));
 
+import { readScopeKeys } from '../../../access-control/decorators/read-scope-permissions.decorator';
 import { collectRoutes } from '../../../access-control/tests/access-route-inventory';
 import { SubscriberAssignedScopeInterceptor } from '../access/subscriber-assigned-scope.interceptor';
 
@@ -14,7 +15,13 @@ import { SubscriberAssignedScopeInterceptor } from '../access/subscriber-assigne
  */
 describe('Alcance «asignados»: toda ruta con clave _assigned consulta el puerto', () => {
   const routes = collectRoutes();
-  const scoped = routes.filter((route) => route.readScope !== null);
+  // Solo las claves `crm.subscribers.*` (D-1, ola 4): tareas y soporte filtran por recurso en su
+  // servicio (`ola4-scope.arch.spec.ts`), sin el puerto de CRM.
+  const scoped = routes.filter(
+    (route) =>
+      route.readScope !== null &&
+      (route.permissions ?? []).some((key) => key.startsWith('crm.subscribers.')),
+  );
 
   it('hay rutas con alcance «asignados» (ficha, 360° y notas)', () => {
     expect(scoped.map((route) => route.id)).toEqual(
@@ -33,14 +40,14 @@ describe('Alcance «asignados»: toda ruta con clave _assigned consulta el puert
     expect(missing).toEqual([]);
   });
 
-  it('SEC-06: con @ReadScopePermissions, @Permissions es exactamente [all, assigned]', () => {
+  it('SEC-06: con @ReadScopePermissions, @Permissions es exactamente sus claves', () => {
     // Una clave de más en @Permissions la exigiría el guard con «todas», y el alcance dejaría de
     // ser «cualquiera de»; una de menos dejaría pasar sin una de las dos.
-    const drift = scoped
+    const drift = routes
+      .filter((route) => route.readScope !== null)
       .filter(
         (route) =>
-          JSON.stringify(route.permissions) !==
-          JSON.stringify([route.readScope?.all, route.readScope?.assigned]),
+          JSON.stringify(route.permissions) !== JSON.stringify(readScopeKeys(route.readScope!)),
       )
       .map((route) => `${route.id}: ${JSON.stringify(route.permissions)}`);
     expect(drift).toEqual([]);
@@ -50,7 +57,7 @@ describe('Alcance «asignados»: toda ruta con clave _assigned consulta el puert
     const stray = routes
       .filter(
         (route) =>
-          route.readScope === null &&
+          !scoped.includes(route) &&
           route.interceptors.includes(SubscriberAssignedScopeInterceptor.name),
       )
       .map((route) => route.id);

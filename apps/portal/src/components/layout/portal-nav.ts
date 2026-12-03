@@ -21,6 +21,11 @@ import {
   Wallet,
 } from 'lucide-react';
 import { useAuth } from '@/components/auth/AuthProvider';
+import {
+  EXECUTION_ORDERS_READ_PERMISSIONS,
+  TASKS_READ_PERMISSIONS,
+  TICKETS_READ_PERMISSIONS,
+} from '@/components/access-control/permission-groups';
 import { usePermissions } from '@/components/access-control/permissions-context';
 
 export interface NavItem {
@@ -79,7 +84,7 @@ export const navGroups: NavGroup[] = [
         href: '/dashboard/assurance',
         label: 'Mesa de ayuda',
         icon: LifeBuoy,
-        permission: AccessPermissionKey.ASSURANCE_TICKETS_READ,
+        permission: TICKETS_READ_PERMISSIONS,
       },
     ],
   },
@@ -97,17 +102,10 @@ export const navGroups: NavGroup[] = [
         href: '/dashboard/operations',
         label: 'Operaciones',
         icon: ClipboardList,
-        allowedRoles: [
-          UserRole.ADMIN,
-          UserRole.NOC,
-          UserRole.SUPPORT,
-          UserRole.SALES,
-          UserRole.TECHNICIAN,
-          UserRole.CONTRACTOR,
-        ],
+        // Menú por permiso (ADR-120 ola 4): cualquier clave de lectura de tareas u OT, o ejecutar.
         permission: [
-          AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ,
-          AccessPermissionKey.OPERATIONS_TASKS_READ,
+          ...EXECUTION_ORDERS_READ_PERMISSIONS,
+          ...TASKS_READ_PERMISSIONS,
           AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_EXECUTE,
         ],
       },

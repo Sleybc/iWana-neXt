@@ -20,6 +20,7 @@ import {
   TicketSource,
   TicketStatus,
   TicketType,
+  AccessPermissionKey,
   UserRole,
 } from '@iwana/shared';
 import type { AssuranceTicket, ListAssuranceTicketsParams } from '@/lib/api-client';
@@ -268,8 +269,11 @@ describe('Inventario CA-1 · indicadores del resumen (H2)', () => {
     );
   });
 
-  it('reserva el resumen a quien gestiona: un rol solo lector no lo pide', async () => {
+  it('reserva el resumen a assurance.dashboard.read: un perfil solo lector de asignados no lo pide', async () => {
     mockAuth.user.role = UserRole.TECHNICIAN;
+    mockHasPermission.mockImplementation(
+      (key: string) => key === AccessPermissionKey.ASSURANCE_TICKETS_READ_ASSIGNED,
+    );
     try {
       render(<AssuranceClient />);
       await waitFor(() => expect(listMock).toHaveBeenCalled());

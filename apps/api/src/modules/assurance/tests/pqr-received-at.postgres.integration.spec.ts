@@ -223,6 +223,8 @@ describeWithDb('Assurance PQR — fecha de presentación en PostgreSQL real', ()
       service.list(
         { type: TicketType.PQR, slaBreachStatus: SlaBreachStatus.RESOLUTION_BREACHED },
         actor,
+        'ALL',
+        undefined,
       ),
     );
 
@@ -236,7 +238,12 @@ describeWithDb('Assurance PQR — fecha de presentación en PostgreSQL real', ()
     });
 
     const page = await inTenant(() =>
-      service.list({ type: TicketType.PQR, slaBreachStatus: SlaBreachStatus.AT_RISK }, actor),
+      service.list(
+        { type: TicketType.PQR, slaBreachStatus: SlaBreachStatus.AT_RISK },
+        actor,
+        'ALL',
+        undefined,
+      ),
     );
 
     expect((page.data as Array<{ id: string }>).map((t) => t.id)).toContain(id);
@@ -311,12 +318,15 @@ describeWithDb('Assurance PQR — fecha de presentación en PostgreSQL real', ()
 
   it('la corrección de una PQR resuelta mueve el plazo de su registro sin tocar su resolución', async () => {
     const id = await createPqr();
-    await inTenant(() => service.transitionStatus(id, { status: TicketStatus.IN_PROGRESS }, actor));
+    await inTenant(() =>
+      service.transitionStatus(id, { status: TicketStatus.IN_PROGRESS }, actor, 'ALL'),
+    );
     await inTenant(() =>
       service.transitionStatus(
         id,
         { status: TicketStatus.RESOLVED, notes: 'Respuesta dada al usuario' },
         actor,
+        'ALL',
       ),
     );
     const resolvedAtOf = async () =>

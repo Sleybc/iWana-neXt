@@ -14,6 +14,7 @@ import { ROLES_KEY } from '../../auth/decorators/roles.decorator';
 import { PERMISSIONS_KEY } from '../decorators/permissions.decorator';
 import {
   READ_SCOPE_PERMISSIONS_KEY,
+  readScopeKeys,
   type ReadScopePermissionsInput,
 } from '../decorators/read-scope-permissions.decorator';
 import {
@@ -39,7 +40,7 @@ export interface RouteRecord {
   roles: string[] | null;
   /** `@Permissions` efectivo, con la misma regla. */
   permissions: string[] | null;
-  /** `@ReadScopePermissions` efectivo: basta una de sus dos claves (SR-03). */
+  /** `@ReadScopePermissions` efectivo: basta una de sus claves (SR-03, D-1 de la ola 4). */
   readScope: ReadScopePermissionsInput | null;
   /** `@SiteScopedPermissions` efectivo (ADR-120 D4); la foto congelada no lo incluye. */
   siteScope: SiteScopeInput | null;
@@ -261,10 +262,7 @@ export function isAllowedToday(
   }
   if (isPlatformOnlyRole(role)) return true;
   if (route.readScope) {
-    return (
-      templateKeys?.has(route.readScope.all) === true ||
-      templateKeys?.has(route.readScope.assigned) === true
-    );
+    return readScopeKeys(route.readScope).some((key) => templateKeys?.has(key) === true);
   }
   return route.permissions.every((key) => templateKeys?.has(key as AccessPermissionKey) === true);
 }

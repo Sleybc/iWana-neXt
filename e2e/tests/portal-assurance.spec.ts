@@ -133,6 +133,8 @@ async function seedPortalSession(page: import('@playwright/test').Page) {
     effectivePermissions: [
       'assurance.tickets.read',
       'assurance.tickets.manage',
+      'assurance.dashboard.read',
+      'assurance.sla_policies.read',
       ...crmSubscriberReadKeys('SUPPORT'),
       // MOD10 §3 L: el buscador de la orden exige ver órdenes de trabajo.
       'operations.execution_orders.read',

@@ -98,7 +98,7 @@ describe('ExecutionOrdersService.list — colas y búsqueda por número (v1.1)',
 
   it('CA-12: sin cola ni búsqueda no hay conteos, ni lectura de zona, ni predicados nuevos', async () => {
     const { qb } = buildQb([order]);
-    const result = await buildService(port).list({}, actor);
+    const result = await buildService(port).list({}, actor, 'ALL');
 
     expect(Object.keys(result).sort()).toEqual(['data', 'meta']);
     expect(qb.clone).not.toHaveBeenCalled();
@@ -116,7 +116,7 @@ describe('ExecutionOrdersService.list — colas y búsqueda por número (v1.1)',
       TODAY: 1,
       MINE: 0,
     });
-    const result = await buildService(port).list({ queue: 'ACTIVE' }, actor);
+    const result = await buildService(port).list({ queue: 'ACTIVE' }, actor, 'ALL');
 
     expect(result.queueCounts).toEqual({
       ALL: 9,
@@ -139,7 +139,7 @@ describe('ExecutionOrdersService.list — colas y búsqueda por número (v1.1)',
 
   it('la cola ALL pide conteos pero no restringe el listado', async () => {
     const { qb } = buildQb([order], {});
-    const result = await buildService(port).list({ queue: 'ALL' }, actor);
+    const result = await buildService(port).list({ queue: 'ALL' }, actor, 'ALL');
 
     expect(result.queueCounts).toEqual({
       ALL: 0,
@@ -154,9 +154,9 @@ describe('ExecutionOrdersService.list — colas y búsqueda por número (v1.1)',
 
   it('falla cerrado (503) si no hay zona del tenant; nunca usa la del servidor', async () => {
     buildQb([order], {});
-    await expect(buildService(undefined).list({ queue: 'TODAY' }, actor)).rejects.toBeInstanceOf(
-      ServiceUnavailableException,
-    );
+    await expect(
+      buildService(undefined).list({ queue: 'TODAY' }, actor, 'ALL'),
+    ).rejects.toBeInstanceOf(ServiceUnavailableException);
   });
 
   it.each(['Mars/Olympus', 'UTC; DROP', ''])(
@@ -164,15 +164,15 @@ describe('ExecutionOrdersService.list — colas y búsqueda por número (v1.1)',
     async (tz) => {
       buildQb([order], {});
       port.getSnapshot.mockResolvedValue({ timezone: tz });
-      await expect(buildService(port).list({ queue: 'TODAY' }, actor)).rejects.toBeInstanceOf(
-        ServiceUnavailableException,
-      );
+      await expect(
+        buildService(port).list({ queue: 'TODAY' }, actor, 'ALL'),
+      ).rejects.toBeInstanceOf(ServiceUnavailableException);
     },
   );
 
   it('busca solo por número, con comodines escapados', async () => {
     const { qb } = buildQb([order]);
-    await buildService(port).list({ number: 'ote-2026_1' }, actor);
+    await buildService(port).list({ number: 'ote-2026_1' }, actor, 'ALL');
 
     const call = qb.andWhere.mock.calls.find((c) => /ILIKE/u.test(String(c[0])))!;
     expect(call[0]).toBe("order.execution_order_number ILIKE :numberPattern ESCAPE '\\'");

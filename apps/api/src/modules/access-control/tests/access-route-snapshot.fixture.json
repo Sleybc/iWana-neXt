@@ -6,6 +6,28 @@
     "route DELETE /organization/sites/:siteId :: @Roles",
     "route DELETE /organization/sites/:siteId/business-hours :: @Roles",
     "route DELETE /purchasing/requests/:id/awards/:awardId :: @Roles",
+    "route DELETE /tasks/execution-orders/:id/activities/:activityId :: @Roles",
+    "route GET /assurance/dashboard :: @Permissions",
+    "route GET /assurance/dashboard :: @Roles",
+    "route GET /assurance/dashboard/series :: @Permissions",
+    "route GET /assurance/dashboard/series :: @Roles",
+    "route GET /assurance/dashboard/summary :: @Permissions",
+    "route GET /assurance/dashboard/summary :: @Roles",
+    "route GET /assurance/execution-orders/lookup :: @Roles",
+    "route GET /assurance/sla-policies :: @Permissions",
+    "route GET /assurance/sla-policies :: @Roles",
+    "route GET /assurance/tickets :: @Permissions",
+    "route GET /assurance/tickets :: @Roles",
+    "route GET /assurance/tickets/:id :: @Permissions",
+    "route GET /assurance/tickets/:id :: @Roles",
+    "route GET /assurance/tickets/:id/attachments :: @Permissions",
+    "route GET /assurance/tickets/:id/attachments :: @Roles",
+    "route GET /assurance/tickets/:id/attachments/:attachmentId/link :: @Permissions",
+    "route GET /assurance/tickets/:id/attachments/:attachmentId/link :: @Roles",
+    "route GET /assurance/tickets/:id/comments :: @Permissions",
+    "route GET /assurance/tickets/:id/comments :: @Roles",
+    "route GET /assurance/tickets/:id/timeline :: @Permissions",
+    "route GET /assurance/tickets/:id/timeline :: @Roles",
     "route GET /billing/contracts/:contractId/policy :: @Roles",
     "route GET /billing/dashboard/summary :: @Permissions",
     "route GET /billing/dashboard/summary :: @Roles",
@@ -50,6 +72,7 @@
     "route GET /inventory/subscribers/:subscriberRefId/equipment :: @Roles",
     "route GET /inventory/write-offs :: @Roles",
     "route GET /inventory/write-offs/:id :: @Roles",
+    "route GET /network/provisioning/orders/:executionOrderId/context :: @Permissions",
     "route GET /network/provisioning/orders/:executionOrderId/context :: allowed[ACCOUNTANT] lost",
     "route GET /network/provisioning/orders/:executionOrderId/context :: allowed[AUDITOR] lost",
     "route GET /network/provisioning/orders/:executionOrderId/context :: allowed[HR] lost",
@@ -77,6 +100,40 @@
     "route GET /purchasing/suppliers/lookup :: @Roles",
     "route GET /purchasing/tax-presets :: @Permissions",
     "route GET /purchasing/tax-presets :: @Roles",
+    "route GET /tasks :: @Permissions",
+    "route GET /tasks :: @Roles",
+    "route GET /tasks/:id :: @Permissions",
+    "route GET /tasks/:id :: @Roles",
+    "route GET /tasks/:id/assignment-history :: @Permissions",
+    "route GET /tasks/:id/assignment-history :: @Roles",
+    "route GET /tasks/:id/timeline :: @Permissions",
+    "route GET /tasks/:id/timeline :: @Roles",
+    "route GET /tasks/execution-order-templates :: @Roles",
+    "route GET /tasks/execution-order-templates/:templateId/versions :: @Roles",
+    "route GET /tasks/execution-orders :: @Permissions",
+    "route GET /tasks/execution-orders :: @Roles",
+    "route GET /tasks/execution-orders/:id :: @Permissions",
+    "route GET /tasks/execution-orders/:id :: @Roles",
+    "route GET /tasks/execution-orders/:id/activities :: @Permissions",
+    "route GET /tasks/execution-orders/:id/activities :: @Roles",
+    "route GET /tasks/execution-orders/:id/evidence-assets/:mediaAssetId :: @Permissions",
+    "route GET /tasks/execution-orders/:id/evidence-assets/:mediaAssetId :: @Roles",
+    "route GET /tasks/execution-orders/:id/evidence-assets/:mediaAssetId/content :: @Permissions",
+    "route GET /tasks/execution-orders/:id/evidence-assets/:mediaAssetId/content :: @Roles",
+    "route GET /tasks/execution-orders/:id/evidences :: @Permissions",
+    "route GET /tasks/execution-orders/:id/evidences :: @Roles",
+    "route GET /tasks/execution-orders/:id/item-usage :: @Permissions",
+    "route GET /tasks/execution-orders/:id/item-usage :: @Roles",
+    "route GET /tasks/execution-orders/:id/reconciliation :: @Permissions",
+    "route GET /tasks/execution-orders/:id/reconciliation :: @Roles",
+    "route GET /tasks/execution-orders/health/relay :: @Permissions",
+    "route GET /tasks/execution-orders/health/relay :: @Roles",
+    "route PATCH /assurance/tickets/:id :: @Permissions",
+    "route PATCH /assurance/tickets/:id :: @Roles",
+    "route PATCH /assurance/tickets/:id/pqr-received-at :: @Permissions",
+    "route PATCH /assurance/tickets/:id/pqr-received-at :: @Roles",
+    "route PATCH /assurance/tickets/:id/status :: @Permissions",
+    "route PATCH /assurance/tickets/:id/status :: @Roles",
     "route PATCH /inventory/categories/:id :: @Roles",
     "route PATCH /inventory/counts/:id :: @Roles",
     "route PATCH /inventory/issues/:id :: @Roles",
@@ -87,6 +144,23 @@
     "route PATCH /purchasing/requests/:id :: @Roles",
     "route PATCH /purchasing/requests/:id/quotes/:quoteId :: @Roles",
     "route PATCH /purchasing/suppliers/:partyRefId :: @Roles",
+    "route PATCH /tasks/:id :: @Roles",
+    "route PATCH /tasks/execution-orders/:id/activities/:activityId :: @Roles",
+    "route POST /assurance/sla-policies :: @Permissions",
+    "route POST /assurance/sla-policies :: @Roles",
+    "route POST /assurance/tickets :: @Roles",
+    "route POST /assurance/tickets/:id/assign :: @Roles",
+    "route POST /assurance/tickets/:id/comments :: @Permissions",
+    "route POST /assurance/tickets/:id/comments :: @Roles",
+    "route POST /assurance/tickets/:id/comments/with-attachments :: @Permissions",
+    "route POST /assurance/tickets/:id/comments/with-attachments :: @Roles",
+    "route POST /assurance/tickets/:id/field-service :: @Permissions",
+    "route POST /assurance/tickets/:id/field-service :: @Roles",
+    "route POST /assurance/tickets/:id/link-execution-order :: @Roles",
+    "route POST /assurance/tickets/:id/link-work-order :: @Roles",
+    "route POST /assurance/tickets/:id/request-field-service :: @Permissions",
+    "route POST /assurance/tickets/:id/request-field-service :: @Roles",
+    "route POST /assurance/tickets/find-or-create-installation :: @Roles",
     "route POST /billing/courtesies/:id/void :: @Roles",
     "route POST /billing/documents/:id/courtesies :: @Roles",
     "route POST /billing/documents/:id/send :: @Roles",
@@ -144,6 +218,31 @@
     "route POST /purchasing/rfqs/:rfqId/send :: @Roles",
     "route POST /purchasing/suppliers :: @Roles",
     "route POST /purchasing/suppliers/:partyRefId/status :: @Roles",
+    "route POST /tasks :: @Permissions",
+    "route POST /tasks :: @Roles",
+    "route POST /tasks/:id/assign :: @Roles",
+    "route POST /tasks/:id/link-schedule-event :: @Roles",
+    "route POST /tasks/:id/link-work-order :: @Roles",
+    "route POST /tasks/:id/transition :: @Permissions",
+    "route POST /tasks/:id/transition :: @Roles",
+    "route POST /tasks/execution-order-templates :: @Roles",
+    "route POST /tasks/execution-order-templates/:templateId/versions :: @Roles",
+    "route POST /tasks/execution-order-templates/versions/:versionId/publish :: @Roles",
+    "route POST /tasks/execution-order-templates/versions/:versionId/retire :: @Roles",
+    "route POST /tasks/execution-orders/:id/annul :: @Roles",
+    "route POST /tasks/execution-orders/:id/assign :: @Roles",
+    "route POST /tasks/execution-orders/:id/block :: @Roles",
+    "route POST /tasks/execution-orders/:id/close :: @Roles",
+    "route POST /tasks/execution-orders/:id/evidence :: @Roles",
+    "route POST /tasks/execution-orders/:id/evidence-assets :: @Roles",
+    "route POST /tasks/execution-orders/:id/field-work :: @Roles",
+    "route POST /tasks/execution-orders/:id/follow-ups :: @Roles",
+    "route POST /tasks/execution-orders/:id/item-usage :: @Roles",
+    "route POST /tasks/execution-orders/:id/item-usage/:usageId/reversal :: @Roles",
+    "route POST /tasks/execution-orders/:id/start :: @Roles",
+    "route POST /tasks/execution-orders/:id/unblock :: @Roles",
+    "route POST /tasks/execution-orders/dispatch :: @Roles",
+    "route POST /tasks/execution-orders/events/:eventId/redrive :: @Roles",
     "route PUT /billing/contracts/:contractId/policy :: @Roles",
     "route PUT /billing/policy :: @Roles",
     "route PUT /organization/business-hours/company :: @Roles",
@@ -364,7 +463,8 @@
     "P-2: la plantilla del técnico pasa de «todos» a «asignados» en la ficha y en las notas (SR-11). En la foto: subscriberSurfaces[TECHNICIAN].record y .record360 llevan scope=ASSIGNED, con los mismos campos sobre un suscriptor asignado; sin asignación, 404. Las notas no tienen superficie en la foto: su ruta ya tenía read_assigned desde B1.",
     "RF-ACC-33: la búsqueda por identificador responde solo el id y el nombre visible (SR-12). En la foto: subscriberSurfaces[ADMIN|NOC|SUPPORT|SALES|ACCOUNTANT].searchExact (id y displayName), .portalSearch (contrato v3: sin status, municipality ni maskedDocument; conserva tipo, tipo de persona, privacidad y matchedBy) y .searchModes (SEC-01: la búsqueda libre ya no compara identificadores en el listado; con lookup, sus coincidencias van aparte por el camino exacto, list:text:identifier:lookup).",
     "D-1: la foto modela NetworkTenantGuard y la autorización en servicio de red (ola 2, diferencia admitida 2), sin cambio de acceso. En la foto: el contexto de aprovisionamiento de una orden deja de figurar permitido para SYSTEM_ADMIN e IWANA_SUPPORT, que reciben 401, y para las categorías cuya plantilla no tiene network.provisioning.read ni operations.execution_orders.read (ACCOUNTANT, AUDITOR, HR, SALES), que el servicio ya rechazaba (SR2-01).",
-    "Ola 3 (D-1 a D-7): se retira `@Roles` de 137 rutas de inventario, compras, facturación y organización, y seis rutas cambian de `@Permissions` (cuatro a `inventory.stock.adjust`, `GET purchasing/tax-presets` a `inventory.purchasing.manage` y `GET billing/dashboard/summary` a `billing.dashboard.read`). En la foto: solo `route … :: @Roles` y `:: @Permissions`; `allowed` y los grupos de búsqueda no cambian. Las dos rutas ADMIN_ONLY de asignaciones conservan su `@Roles`."
+    "Ola 3 (D-1 a D-7): se retira `@Roles` de 137 rutas de inventario, compras, facturación y organización, y seis rutas cambian de `@Permissions` (cuatro a `inventory.stock.adjust`, `GET purchasing/tax-presets` a `inventory.purchasing.manage` y `GET billing/dashboard/summary` a `billing.dashboard.read`). En la foto: solo `route … :: @Roles` y `:: @Permissions`; `allowed` y los grupos de búsqueda no cambian. Las dos rutas ADMIN_ONLY de asignaciones conservan su `@Roles`.",
+    "Ola 4 (D-1 a D-10): se retira `@Roles` de las 65 rutas de tareas, órdenes de ejecución y soporte, y sus `@Permissions` pasan a una clave por techo y alcance (`read` o `read_assigned`, `create` o `create_crm_installation`, `transition` o `transition_assigned`, `manage` o `manage_assigned`; `relay_health.read`, `reconcile`, `internal_comments`, `dashboard`, `sla_policies` y `pqr_received_at.correct` propias). El contexto de aprovisionamiento de una orden (red) acepta además `execution_orders.read_assigned` (SR4-03). En la foto: solo `route … :: @Roles` y `:: @Permissions`; `allowed`, `scope` y los grupos de búsqueda no cambian. Fuera de la foto, sin cambio de acceso: (1) acciones ofrecidas (D-4): SUPPORT deja de ver ofrecidas `REVERSE_ITEM_USAGE`, `CREATE_FOLLOW_UP`, `ASSIGN` y `REASSIGN` de la orden, y las ofrecidas pasan a seguir la clave de su ruta; (2) nombre del solicitante con `crm.subscribers.read_assigned` (D-6): solo en tickets con alcance `ASSIGNED`; (3) suspensiones D7.4 por usuario (SR4-01) de las claves de la ola cuya categoría no figura en la regla de traducción (`OLA4_232_CEILINGS`), hasta que el administrador las confirme (`pnpm db:adr120:ola4-pending`)."
   ],
   "roles": [
     "ADMIN",
@@ -2264,42 +2364,90 @@
       "roles": ["ADMIN", "AUDITOR", "CONTRACTOR", "NOC", "SUPPORT", "TECHNICIAN"],
       "permissions": ["assurance.tickets.read"],
       "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
-      "allowed": ["ADMIN", "NOC", "SUPPORT", "TECHNICIAN", "CONTRACTOR", "AUDITOR"]
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "TECHNICIAN", "CONTRACTOR", "AUDITOR"],
+      "scope": {
+        "ADMIN": "ALL",
+        "NOC": "ALL",
+        "SUPPORT": "ALL",
+        "TECHNICIAN": "ASSIGNED",
+        "CONTRACTOR": "ASSIGNED",
+        "AUDITOR": "ALL"
+      }
     },
     "GET /assurance/tickets/:id/attachments": {
       "source": "AssuranceController.listAttachments",
       "roles": ["ADMIN", "AUDITOR", "CONTRACTOR", "NOC", "SUPPORT", "TECHNICIAN"],
       "permissions": ["assurance.tickets.read"],
       "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
-      "allowed": ["ADMIN", "NOC", "SUPPORT", "TECHNICIAN", "CONTRACTOR", "AUDITOR"]
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "TECHNICIAN", "CONTRACTOR", "AUDITOR"],
+      "scope": {
+        "ADMIN": "ALL",
+        "NOC": "ALL",
+        "SUPPORT": "ALL",
+        "TECHNICIAN": "ASSIGNED",
+        "CONTRACTOR": "ASSIGNED",
+        "AUDITOR": "ALL"
+      }
     },
     "GET /assurance/tickets/:id/comments": {
       "source": "AssuranceController.listComments",
       "roles": ["ADMIN", "AUDITOR", "CONTRACTOR", "NOC", "SUPPORT", "TECHNICIAN"],
       "permissions": ["assurance.tickets.read"],
       "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
-      "allowed": ["ADMIN", "NOC", "SUPPORT", "TECHNICIAN", "CONTRACTOR", "AUDITOR"]
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "TECHNICIAN", "CONTRACTOR", "AUDITOR"],
+      "scope": {
+        "ADMIN": "ALL",
+        "NOC": "ALL",
+        "SUPPORT": "ALL",
+        "TECHNICIAN": "ASSIGNED",
+        "CONTRACTOR": "ASSIGNED",
+        "AUDITOR": "ALL"
+      }
     },
     "GET /assurance/tickets/:id/timeline": {
       "source": "AssuranceController.listTimeline",
       "roles": ["ADMIN", "AUDITOR", "CONTRACTOR", "NOC", "SUPPORT", "TECHNICIAN"],
       "permissions": ["assurance.tickets.read"],
       "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
-      "allowed": ["ADMIN", "NOC", "SUPPORT", "TECHNICIAN", "CONTRACTOR", "AUDITOR"]
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "TECHNICIAN", "CONTRACTOR", "AUDITOR"],
+      "scope": {
+        "ADMIN": "ALL",
+        "NOC": "ALL",
+        "SUPPORT": "ALL",
+        "TECHNICIAN": "ASSIGNED",
+        "CONTRACTOR": "ASSIGNED",
+        "AUDITOR": "ALL"
+      }
     },
     "GET /assurance/tickets/:id": {
       "source": "AssuranceController.getTicket",
       "roles": ["ADMIN", "AUDITOR", "CONTRACTOR", "NOC", "SUPPORT", "TECHNICIAN"],
       "permissions": ["assurance.tickets.read"],
       "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
-      "allowed": ["ADMIN", "NOC", "SUPPORT", "TECHNICIAN", "CONTRACTOR", "AUDITOR"]
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "TECHNICIAN", "CONTRACTOR", "AUDITOR"],
+      "scope": {
+        "ADMIN": "ALL",
+        "NOC": "ALL",
+        "SUPPORT": "ALL",
+        "TECHNICIAN": "ASSIGNED",
+        "CONTRACTOR": "ASSIGNED",
+        "AUDITOR": "ALL"
+      }
     },
     "GET /assurance/tickets": {
       "source": "AssuranceController.listTickets",
       "roles": ["ADMIN", "AUDITOR", "CONTRACTOR", "NOC", "SUPPORT", "TECHNICIAN"],
       "permissions": ["assurance.tickets.read"],
       "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
-      "allowed": ["ADMIN", "NOC", "SUPPORT", "TECHNICIAN", "CONTRACTOR", "AUDITOR"]
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "TECHNICIAN", "CONTRACTOR", "AUDITOR"],
+      "scope": {
+        "ADMIN": "ALL",
+        "NOC": "ALL",
+        "SUPPORT": "ALL",
+        "TECHNICIAN": "ASSIGNED",
+        "CONTRACTOR": "ASSIGNED",
+        "AUDITOR": "ALL"
+      }
     },
     "GET /audit-logs/export": {
       "source": "AuditController.export",
@@ -3620,21 +3768,45 @@
       "roles": ["ADMIN", "CONTRACTOR", "NOC", "SALES", "SUPPORT", "TECHNICIAN"],
       "permissions": ["operations.tasks.read"],
       "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard", "TenantAwareThrottlerGuard"],
-      "allowed": ["ADMIN", "NOC", "SUPPORT", "SALES", "TECHNICIAN", "CONTRACTOR"]
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "SALES", "TECHNICIAN", "CONTRACTOR"],
+      "scope": {
+        "ADMIN": "ALL",
+        "NOC": "ALL",
+        "SUPPORT": "ALL",
+        "SALES": "OWN",
+        "TECHNICIAN": "ASSIGNED",
+        "CONTRACTOR": "ASSIGNED"
+      }
     },
     "GET /tasks/:id/timeline": {
       "source": "TasksController.listTimeline",
       "roles": ["ADMIN", "CONTRACTOR", "NOC", "SALES", "SUPPORT", "TECHNICIAN"],
       "permissions": ["operations.tasks.read"],
       "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard", "TenantAwareThrottlerGuard"],
-      "allowed": ["ADMIN", "NOC", "SUPPORT", "SALES", "TECHNICIAN", "CONTRACTOR"]
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "SALES", "TECHNICIAN", "CONTRACTOR"],
+      "scope": {
+        "ADMIN": "ALL",
+        "NOC": "ALL",
+        "SUPPORT": "ALL",
+        "SALES": "OWN",
+        "TECHNICIAN": "ASSIGNED",
+        "CONTRACTOR": "ASSIGNED"
+      }
     },
     "GET /tasks/:id": {
       "source": "TasksController.getById",
       "roles": ["ADMIN", "CONTRACTOR", "NOC", "SALES", "SUPPORT", "TECHNICIAN"],
       "permissions": ["operations.tasks.read"],
       "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard", "TenantAwareThrottlerGuard"],
-      "allowed": ["ADMIN", "NOC", "SUPPORT", "SALES", "TECHNICIAN", "CONTRACTOR"]
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "SALES", "TECHNICIAN", "CONTRACTOR"],
+      "scope": {
+        "ADMIN": "ALL",
+        "NOC": "ALL",
+        "SUPPORT": "ALL",
+        "SALES": "OWN",
+        "TECHNICIAN": "ASSIGNED",
+        "CONTRACTOR": "ASSIGNED"
+      }
     },
     "GET /tasks/execution-order-templates/:templateId/versions": {
       "source": "ExecutionOrderTemplatesController.listVersions",
@@ -3661,7 +3833,14 @@
         "RolesGuard",
         "TenantAwareThrottlerGuard"
       ],
-      "allowed": ["ADMIN", "NOC", "SUPPORT", "TECHNICIAN", "CONTRACTOR"]
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "TECHNICIAN", "CONTRACTOR"],
+      "scope": {
+        "ADMIN": "ALL",
+        "NOC": "ALL",
+        "SUPPORT": "ALL",
+        "TECHNICIAN": "ASSIGNED",
+        "CONTRACTOR": "ASSIGNED"
+      }
     },
     "GET /tasks/execution-orders/:id/evidence-assets/:mediaAssetId/content": {
       "source": "ExecutionOrdersController.getEvidenceContent",
@@ -3674,7 +3853,14 @@
         "RolesGuard",
         "TenantAwareThrottlerGuard"
       ],
-      "allowed": ["ADMIN", "NOC", "SUPPORT", "TECHNICIAN", "CONTRACTOR"]
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "TECHNICIAN", "CONTRACTOR"],
+      "scope": {
+        "ADMIN": "ALL",
+        "NOC": "ALL",
+        "SUPPORT": "ALL",
+        "TECHNICIAN": "ASSIGNED",
+        "CONTRACTOR": "ASSIGNED"
+      }
     },
     "GET /tasks/execution-orders/:id/evidence-assets/:mediaAssetId": {
       "source": "ExecutionOrdersController.getEvidenceAsset",
@@ -3687,7 +3873,14 @@
         "RolesGuard",
         "TenantAwareThrottlerGuard"
       ],
-      "allowed": ["ADMIN", "NOC", "SUPPORT", "TECHNICIAN", "CONTRACTOR"]
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "TECHNICIAN", "CONTRACTOR"],
+      "scope": {
+        "ADMIN": "ALL",
+        "NOC": "ALL",
+        "SUPPORT": "ALL",
+        "TECHNICIAN": "ASSIGNED",
+        "CONTRACTOR": "ASSIGNED"
+      }
     },
     "GET /tasks/execution-orders/:id/evidences": {
       "source": "ExecutionOrdersController.listEvidences",
@@ -3700,7 +3893,14 @@
         "RolesGuard",
         "TenantAwareThrottlerGuard"
       ],
-      "allowed": ["ADMIN", "NOC", "SUPPORT", "TECHNICIAN", "CONTRACTOR"]
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "TECHNICIAN", "CONTRACTOR"],
+      "scope": {
+        "ADMIN": "ALL",
+        "NOC": "ALL",
+        "SUPPORT": "ALL",
+        "TECHNICIAN": "ASSIGNED",
+        "CONTRACTOR": "ASSIGNED"
+      }
     },
     "GET /tasks/execution-orders/:id/item-usage": {
       "source": "ExecutionOrdersController.listItemUsage",
@@ -3713,7 +3913,14 @@
         "RolesGuard",
         "TenantAwareThrottlerGuard"
       ],
-      "allowed": ["ADMIN", "NOC", "SUPPORT", "TECHNICIAN", "CONTRACTOR"]
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "TECHNICIAN", "CONTRACTOR"],
+      "scope": {
+        "ADMIN": "ALL",
+        "NOC": "ALL",
+        "SUPPORT": "ALL",
+        "TECHNICIAN": "ASSIGNED",
+        "CONTRACTOR": "ASSIGNED"
+      }
     },
     "GET /tasks/execution-orders/:id/reconciliation": {
       "source": "ExecutionOrdersController.reconcileOrder",
@@ -3739,7 +3946,14 @@
         "RolesGuard",
         "TenantAwareThrottlerGuard"
       ],
-      "allowed": ["ADMIN", "NOC", "SUPPORT", "TECHNICIAN", "CONTRACTOR"]
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "TECHNICIAN", "CONTRACTOR"],
+      "scope": {
+        "ADMIN": "ALL",
+        "NOC": "ALL",
+        "SUPPORT": "ALL",
+        "TECHNICIAN": "ASSIGNED",
+        "CONTRACTOR": "ASSIGNED"
+      }
     },
     "GET /tasks/execution-orders/health/relay": {
       "source": "ExecutionOrdersController.getRelayHealth",
@@ -3765,14 +3979,29 @@
         "RolesGuard",
         "TenantAwareThrottlerGuard"
       ],
-      "allowed": ["ADMIN", "NOC", "SUPPORT", "TECHNICIAN", "CONTRACTOR"]
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "TECHNICIAN", "CONTRACTOR"],
+      "scope": {
+        "ADMIN": "ALL",
+        "NOC": "ALL",
+        "SUPPORT": "ALL",
+        "TECHNICIAN": "ASSIGNED",
+        "CONTRACTOR": "ASSIGNED"
+      }
     },
     "GET /tasks": {
       "source": "TasksController.list",
       "roles": ["ADMIN", "CONTRACTOR", "NOC", "SALES", "SUPPORT", "TECHNICIAN"],
       "permissions": ["operations.tasks.read"],
       "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard", "TenantAwareThrottlerGuard"],
-      "allowed": ["ADMIN", "NOC", "SUPPORT", "SALES", "TECHNICIAN", "CONTRACTOR"]
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "SALES", "TECHNICIAN", "CONTRACTOR"],
+      "scope": {
+        "ADMIN": "ALL",
+        "NOC": "ALL",
+        "SUPPORT": "ALL",
+        "SALES": "OWN",
+        "TECHNICIAN": "ASSIGNED",
+        "CONTRACTOR": "ASSIGNED"
+      }
     },
     "GET /taxation/definitions/:id": {
       "source": "TaxationController.findOne",
@@ -4022,14 +4251,24 @@
       "roles": ["ADMIN", "CONTRACTOR", "NOC", "SUPPORT", "TECHNICIAN"],
       "permissions": ["assurance.tickets.manage"],
       "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
-      "allowed": ["ADMIN", "NOC", "SUPPORT"]
+      "allowed": ["ADMIN", "NOC", "SUPPORT"],
+      "scope": {
+        "ADMIN": "ALL",
+        "NOC": "ALL",
+        "SUPPORT": "ALL"
+      }
     },
     "PATCH /assurance/tickets/:id": {
       "source": "AssuranceController.updateTicket",
       "roles": ["ADMIN", "CONTRACTOR", "NOC", "SUPPORT", "TECHNICIAN"],
       "permissions": ["assurance.tickets.manage"],
       "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
-      "allowed": ["ADMIN", "NOC", "SUPPORT"]
+      "allowed": ["ADMIN", "NOC", "SUPPORT"],
+      "scope": {
+        "ADMIN": "ALL",
+        "NOC": "ALL",
+        "SUPPORT": "ALL"
+      }
     },
     "PATCH /commercial/bundles/:id": {
       "source": "BundleController.update",
@@ -4589,21 +4828,36 @@
       "roles": ["ADMIN", "CONTRACTOR", "NOC", "SUPPORT", "TECHNICIAN"],
       "permissions": ["assurance.tickets.manage"],
       "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
-      "allowed": ["ADMIN", "NOC", "SUPPORT"]
+      "allowed": ["ADMIN", "NOC", "SUPPORT"],
+      "scope": {
+        "ADMIN": "ALL",
+        "NOC": "ALL",
+        "SUPPORT": "ALL"
+      }
     },
     "POST /assurance/tickets/:id/comments": {
       "source": "AssuranceController.addComment",
       "roles": ["ADMIN", "CONTRACTOR", "NOC", "SUPPORT", "TECHNICIAN"],
       "permissions": ["assurance.tickets.manage"],
       "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
-      "allowed": ["ADMIN", "NOC", "SUPPORT"]
+      "allowed": ["ADMIN", "NOC", "SUPPORT"],
+      "scope": {
+        "ADMIN": "ALL",
+        "NOC": "ALL",
+        "SUPPORT": "ALL"
+      }
     },
     "POST /assurance/tickets/:id/field-service": {
       "source": "AssuranceController.requestFieldService",
       "roles": ["ADMIN", "CONTRACTOR", "NOC", "SUPPORT", "TECHNICIAN"],
       "permissions": ["assurance.tickets.manage"],
       "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
-      "allowed": ["ADMIN", "NOC", "SUPPORT"]
+      "allowed": ["ADMIN", "NOC", "SUPPORT"],
+      "scope": {
+        "ADMIN": "ALL",
+        "NOC": "ALL",
+        "SUPPORT": "ALL"
+      }
     },
     "POST /assurance/tickets/:id/link-execution-order": {
       "source": "AssuranceController.linkExecutionOrder",
@@ -4624,7 +4878,12 @@
       "roles": ["ADMIN", "CONTRACTOR", "NOC", "SUPPORT", "TECHNICIAN"],
       "permissions": ["assurance.tickets.manage"],
       "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
-      "allowed": ["ADMIN", "NOC", "SUPPORT"]
+      "allowed": ["ADMIN", "NOC", "SUPPORT"],
+      "scope": {
+        "ADMIN": "ALL",
+        "NOC": "ALL",
+        "SUPPORT": "ALL"
+      }
     },
     "POST /assurance/tickets/find-or-create-installation": {
       "source": "AssuranceController.findOrCreateInstallationTicket",
@@ -6027,7 +6286,13 @@
       "roles": ["ADMIN", "NOC", "SUPPORT", "TECHNICIAN"],
       "permissions": ["operations.tasks.manage"],
       "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard", "TenantAwareThrottlerGuard"],
-      "allowed": ["ADMIN", "NOC", "SUPPORT", "TECHNICIAN"]
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "TECHNICIAN"],
+      "scope": {
+        "ADMIN": "ALL",
+        "NOC": "ALL",
+        "SUPPORT": "ALL",
+        "TECHNICIAN": "ASSIGNED"
+      }
     },
     "POST /tasks/execution-order-templates/:templateId/versions": {
       "source": "ExecutionOrderTemplatesController.createVersion",
@@ -6244,7 +6509,13 @@
       "roles": ["ADMIN", "NOC", "SALES", "SUPPORT"],
       "permissions": ["operations.tasks.manage"],
       "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard", "TenantAwareThrottlerGuard"],
-      "allowed": ["ADMIN", "NOC", "SUPPORT", "SALES"]
+      "allowed": ["ADMIN", "NOC", "SUPPORT", "SALES"],
+      "scope": {
+        "ADMIN": "ALL",
+        "NOC": "ALL",
+        "SUPPORT": "ALL",
+        "SALES": "OWN"
+      }
     },
     "POST /taxation/definitions": {
       "source": "TaxationController.create",

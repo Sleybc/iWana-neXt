@@ -738,7 +738,33 @@ export const MOD00_ACCESS_V2_CATALOG: PermissionSeedDefinition[] = [
     permissionKey: AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ,
     moduleKey: 'operations',
     action: 'read',
-    description: 'Consultar órdenes de ejecución asignadas y supervisadas',
+    description:
+      'Consultar todas las órdenes de ejecución, para coordinarlas. No permite ejecutarlas en campo',
+    catalogVersion: versionV2,
+    availability: AccessPermissionAvailability.ASSIGNABLE,
+  },
+  {
+    permissionKey: AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ_ASSIGNED,
+    moduleKey: 'operations',
+    action: 'read_assigned',
+    description:
+      'Consultar las órdenes de ejecución asignadas al usuario y la bolsa sin asignar, salvo las recién creadas',
+    catalogVersion: versionV2,
+    availability: AccessPermissionAvailability.ASSIGNABLE,
+  },
+  {
+    permissionKey: AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_RELAY_HEALTH_READ,
+    moduleKey: 'operations',
+    action: 'relay_health.read',
+    description: 'Ver el estado del envío de eventos de las órdenes de ejecución',
+    catalogVersion: versionV2,
+    availability: AccessPermissionAvailability.ASSIGNABLE,
+  },
+  {
+    permissionKey: AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_RECONCILE,
+    moduleKey: 'operations',
+    action: 'reconcile',
+    description: 'Consultar la conciliación de inventario de una orden de ejecución',
     catalogVersion: versionV2,
     availability: AccessPermissionAvailability.ASSIGNABLE,
   },
@@ -786,7 +812,40 @@ export const MOD00_ACCESS_V2_CATALOG: PermissionSeedDefinition[] = [
     permissionKey: AccessPermissionKey.OPERATIONS_TASKS_READ,
     moduleKey: 'operations',
     action: 'read',
-    description: 'Ver tareas operativas de la empresa',
+    description: 'Ver todas las tareas operativas de la empresa',
+    catalogVersion: versionV2,
+    availability: AccessPermissionAvailability.ASSIGNABLE,
+  },
+  {
+    permissionKey: AccessPermissionKey.OPERATIONS_TASKS_READ_ASSIGNED,
+    moduleKey: 'operations',
+    action: 'read_assigned',
+    description: 'Ver solo las tareas operativas en las que el usuario es el responsable',
+    catalogVersion: versionV2,
+    availability: AccessPermissionAvailability.ASSIGNABLE,
+  },
+  {
+    permissionKey: AccessPermissionKey.OPERATIONS_TASKS_READ_OWN,
+    moduleKey: 'operations',
+    action: 'read_own',
+    description: 'Ver solo las instalaciones desde CRM que el usuario creó',
+    catalogVersion: versionV2,
+    availability: AccessPermissionAvailability.ASSIGNABLE,
+  },
+  {
+    permissionKey: AccessPermissionKey.OPERATIONS_TASKS_CREATE,
+    moduleKey: 'operations',
+    action: 'create',
+    description: 'Crear tareas operativas de cualquier tipo',
+    catalogVersion: versionV2,
+    availability: AccessPermissionAvailability.ASSIGNABLE,
+  },
+  {
+    permissionKey: AccessPermissionKey.OPERATIONS_TASKS_CREATE_CRM_INSTALLATION,
+    moduleKey: 'operations',
+    action: 'create_crm_installation',
+    description:
+      'Crear tareas de instalación originadas desde CRM y dirigidas a prospectos o suscriptores',
     catalogVersion: versionV2,
     availability: AccessPermissionAvailability.ASSIGNABLE,
   },
@@ -794,7 +853,24 @@ export const MOD00_ACCESS_V2_CATALOG: PermissionSeedDefinition[] = [
     permissionKey: AccessPermissionKey.OPERATIONS_TASKS_MANAGE,
     moduleKey: 'operations',
     action: 'manage',
-    description: 'Crear, asignar y actualizar tareas operativas',
+    description: 'Editar, reasignar y vincular las tareas operativas',
+    catalogVersion: versionV2,
+    availability: AccessPermissionAvailability.ASSIGNABLE,
+  },
+  {
+    permissionKey: AccessPermissionKey.OPERATIONS_TASKS_TRANSITION,
+    moduleKey: 'operations',
+    action: 'transition',
+    description: 'Cambiar el estado de cualquier tarea operativa',
+    catalogVersion: versionV2,
+    availability: AccessPermissionAvailability.ASSIGNABLE,
+  },
+  {
+    permissionKey: AccessPermissionKey.OPERATIONS_TASKS_TRANSITION_ASSIGNED,
+    moduleKey: 'operations',
+    action: 'transition_assigned',
+    description:
+      'Cambiar el estado de las tareas propias, solo a los destinos del trabajo de campo',
     catalogVersion: versionV2,
     availability: AccessPermissionAvailability.ASSIGNABLE,
   },
@@ -870,7 +946,24 @@ export const MOD00_ACCESS_V2_CATALOG: PermissionSeedDefinition[] = [
     permissionKey: AccessPermissionKey.ASSURANCE_TICKETS_READ,
     moduleKey: 'assurance',
     action: 'read',
-    description: 'Ver tickets y PQR',
+    description: 'Ver todos los tickets y PQR',
+    catalogVersion: versionV2,
+    availability: AccessPermissionAvailability.ASSIGNABLE,
+  },
+  {
+    permissionKey: AccessPermissionKey.ASSURANCE_TICKETS_READ_ASSIGNED,
+    moduleKey: 'assurance',
+    action: 'read_assigned',
+    description: 'Ver solo los tickets y PQR cuyo responsable asignado es el usuario',
+    catalogVersion: versionV2,
+    availability: AccessPermissionAvailability.ASSIGNABLE,
+  },
+  {
+    permissionKey: AccessPermissionKey.ASSURANCE_TICKETS_INTERNAL_COMMENTS_READ,
+    moduleKey: 'assurance',
+    action: 'internal_comments.read',
+    description:
+      'Ver los comentarios internos de los tickets, sus adjuntos y el resumen del listado',
     catalogVersion: versionV2,
     availability: AccessPermissionAvailability.ASSIGNABLE,
   },
@@ -878,7 +971,55 @@ export const MOD00_ACCESS_V2_CATALOG: PermissionSeedDefinition[] = [
     permissionKey: AccessPermissionKey.ASSURANCE_TICKETS_MANAGE,
     moduleKey: 'assurance',
     action: 'manage',
-    description: 'Gestionar tickets y PQR',
+    description: 'Gestionar todos los tickets y PQR',
+    catalogVersion: versionV2,
+    availability: AccessPermissionAvailability.ASSIGNABLE,
+  },
+  {
+    permissionKey: AccessPermissionKey.ASSURANCE_TICKETS_MANAGE_ASSIGNED,
+    moduleKey: 'assurance',
+    action: 'manage_assigned',
+    description: 'Gestionar solo los tickets y PQR cuyo responsable asignado es el usuario',
+    catalogVersion: versionV2,
+    availability: AccessPermissionAvailability.ASSIGNABLE,
+  },
+  {
+    permissionKey: AccessPermissionKey.ASSURANCE_TICKETS_PQR_RECEIVED_AT_CORRECT,
+    moduleKey: 'assurance',
+    action: 'pqr_received_at.correct',
+    description: 'Corregir la fecha de radicación de una PQR; mueve su plazo de respuesta',
+    catalogVersion: versionV2,
+    availability: AccessPermissionAvailability.ASSIGNABLE,
+  },
+  {
+    permissionKey: AccessPermissionKey.ASSURANCE_DASHBOARD_READ,
+    moduleKey: 'assurance',
+    action: 'dashboard.read',
+    description: 'Ver el panel y el resumen de soporte',
+    catalogVersion: versionV2,
+    availability: AccessPermissionAvailability.ASSIGNABLE,
+  },
+  {
+    permissionKey: AccessPermissionKey.ASSURANCE_DASHBOARD_SERIES_READ,
+    moduleKey: 'assurance',
+    action: 'dashboard.series.read',
+    description: 'Ver las series históricas del panel de soporte',
+    catalogVersion: versionV2,
+    availability: AccessPermissionAvailability.ASSIGNABLE,
+  },
+  {
+    permissionKey: AccessPermissionKey.ASSURANCE_SLA_POLICIES_READ,
+    moduleKey: 'assurance',
+    action: 'sla_policies.read',
+    description: 'Ver las políticas de SLA',
+    catalogVersion: versionV2,
+    availability: AccessPermissionAvailability.ASSIGNABLE,
+  },
+  {
+    permissionKey: AccessPermissionKey.ASSURANCE_SLA_POLICIES_MANAGE,
+    moduleKey: 'assurance',
+    action: 'sla_policies.manage',
+    description: 'Crear políticas de SLA; mueve los plazos de atención',
     catalogVersion: versionV2,
     availability: AccessPermissionAvailability.ASSIGNABLE,
   },
@@ -1184,6 +1325,12 @@ export const PERSONAL_DATA_PERMISSION_PURPOSES: Readonly<
     'Consultar los casos de soporte de los clientes para darles seguimiento.',
   [AccessPermissionKey.ASSURANCE_TICKETS_MANAGE]:
     'Registrar y atender los casos de soporte de los clientes.',
+  [AccessPermissionKey.ASSURANCE_TICKETS_READ_ASSIGNED]:
+    'Consultar los casos de soporte asignados al usuario para darles seguimiento.',
+  [AccessPermissionKey.ASSURANCE_TICKETS_INTERNAL_COMMENTS_READ]:
+    'Consultar las notas internas de los casos de soporte para darles continuidad.',
+  [AccessPermissionKey.ASSURANCE_TICKETS_MANAGE_ASSIGNED]:
+    'Registrar y atender los casos de soporte asignados al usuario.',
   [AccessPermissionKey.BILLING_PAYMENTS_READ]:
     'Consultar los pagos de los clientes para conciliar su cuenta.',
   [AccessPermissionKey.BILLING_PAYMENTS_REGISTER]:
@@ -1198,6 +1345,8 @@ export const PERSONAL_DATA_PERMISSION_PURPOSES: Readonly<
     'Otorgar y anular cortesías sobre los cobros de los clientes.',
   [AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ]:
     'Consultar las órdenes de trabajo con la dirección y el contacto del cliente.',
+  [AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ_ASSIGNED]:
+    'Consultar las órdenes de trabajo asignadas, con la dirección y el contacto del cliente.',
   [AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_EXECUTE]:
     'Ejecutar las órdenes de trabajo en el domicilio del cliente y registrar sus evidencias.',
   [AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_SUPERVISE]:
@@ -1218,7 +1367,19 @@ export const PERSONAL_DATA_PERMISSION_PURPOSES: Readonly<
     'Regularizar los datos de red del servicio del cliente.',
   [AccessPermissionKey.OPERATIONS_TASKS_READ]:
     'Consultar las tareas operativas y a sus responsables.',
-  [AccessPermissionKey.OPERATIONS_TASKS_MANAGE]: 'Crear y asignar tareas operativas al personal.',
+  [AccessPermissionKey.OPERATIONS_TASKS_READ_ASSIGNED]:
+    'Consultar las tareas que el usuario tiene asignadas para ejecutarlas.',
+  [AccessPermissionKey.OPERATIONS_TASKS_READ_OWN]:
+    'Consultar las instalaciones que el usuario solicitó desde CRM para darles seguimiento.',
+  [AccessPermissionKey.OPERATIONS_TASKS_CREATE]: 'Crear tareas operativas para el personal.',
+  [AccessPermissionKey.OPERATIONS_TASKS_CREATE_CRM_INSTALLATION]:
+    'Solicitar la instalación del servicio a un prospecto o a un suscriptor.',
+  [AccessPermissionKey.OPERATIONS_TASKS_MANAGE]:
+    'Asignar y actualizar tareas operativas al personal.',
+  [AccessPermissionKey.OPERATIONS_TASKS_TRANSITION]:
+    'Actualizar el estado de las tareas operativas.',
+  [AccessPermissionKey.OPERATIONS_TASKS_TRANSITION_ASSIGNED]:
+    'Actualizar el estado de las tareas que el usuario tiene asignadas.',
 };
 
 const K = AccessPermissionKey;
@@ -1343,10 +1504,18 @@ export const ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2: Record<UserRole, AccessPermis
     AccessPermissionKey.WFM_SCHEDULE_READ,
     AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ,
     AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_SUPERVISE,
+    AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_RECONCILE,
+    AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_RELAY_HEALTH_READ,
     AccessPermissionKey.OPERATIONS_TASKS_READ,
+    AccessPermissionKey.OPERATIONS_TASKS_CREATE,
     AccessPermissionKey.OPERATIONS_TASKS_MANAGE,
+    AccessPermissionKey.OPERATIONS_TASKS_TRANSITION,
     AccessPermissionKey.CRM_EXPEDIENTES_READ,
     AccessPermissionKey.ASSURANCE_TICKETS_READ,
+    AccessPermissionKey.ASSURANCE_TICKETS_INTERNAL_COMMENTS_READ,
+    AccessPermissionKey.ASSURANCE_DASHBOARD_READ,
+    AccessPermissionKey.ASSURANCE_DASHBOARD_SERIES_READ,
+    AccessPermissionKey.ASSURANCE_SLA_POLICIES_READ,
     AccessPermissionKey.ASSURANCE_TICKETS_MANAGE,
     AccessPermissionKey.INVENTORY_STOCK_READ,
     AccessPermissionKey.INVENTORY_STOCK_MANAGE,
@@ -1372,11 +1541,17 @@ export const ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2: Record<UserRole, AccessPermis
     AccessPermissionKey.WFM_SCHEDULE_READ,
     AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ,
     AccessPermissionKey.OPERATIONS_TASKS_READ,
+    AccessPermissionKey.OPERATIONS_TASKS_CREATE,
     AccessPermissionKey.OPERATIONS_TASKS_MANAGE,
+    AccessPermissionKey.OPERATIONS_TASKS_TRANSITION,
     AccessPermissionKey.CRM_SUBSCRIBERS_DOCUMENT_READ,
     AccessPermissionKey.CRM_EXPEDIENTES_READ,
     AccessPermissionKey.CRM_EXPEDIENTES_MANAGE,
     AccessPermissionKey.ASSURANCE_TICKETS_READ,
+    AccessPermissionKey.ASSURANCE_TICKETS_INTERNAL_COMMENTS_READ,
+    AccessPermissionKey.ASSURANCE_DASHBOARD_READ,
+    AccessPermissionKey.ASSURANCE_DASHBOARD_SERIES_READ,
+    AccessPermissionKey.ASSURANCE_SLA_POLICIES_READ,
     AccessPermissionKey.ASSURANCE_TICKETS_MANAGE,
     AccessPermissionKey.INVENTORY_STOCK_READ,
     AccessPermissionKey.INVENTORY_STOCK_MANAGE,
@@ -1391,8 +1566,8 @@ export const ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2: Record<UserRole, AccessPermis
     AccessPermissionKey.BILLING_INVOICES_READ,
     AccessPermissionKey.BILLING_PAYMENTS_READ,
     AccessPermissionKey.BILLING_DASHBOARD_READ,
-    AccessPermissionKey.OPERATIONS_TASKS_READ,
-    AccessPermissionKey.OPERATIONS_TASKS_MANAGE,
+    AccessPermissionKey.OPERATIONS_TASKS_READ_OWN,
+    AccessPermissionKey.OPERATIONS_TASKS_CREATE_CRM_INSTALLATION,
     AccessPermissionKey.CRM_SUBSCRIBERS_DOCUMENT_READ,
     AccessPermissionKey.CRM_EXPEDIENTES_READ,
     AccessPermissionKey.CRM_EXPEDIENTES_MANAGE,
@@ -1404,11 +1579,11 @@ export const ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2: Record<UserRole, AccessPermis
     AccessPermissionKey.PRIVACY_REFERENCE_READ,
     AccessPermissionKey.WFM_SCHEDULE_READ,
     AccessPermissionKey.WFM_WORK_ORDERS_EXECUTE,
-    AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ,
+    AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ_ASSIGNED,
     AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_EXECUTE,
-    AccessPermissionKey.OPERATIONS_TASKS_READ,
-    AccessPermissionKey.OPERATIONS_TASKS_MANAGE,
-    AccessPermissionKey.ASSURANCE_TICKETS_READ,
+    AccessPermissionKey.OPERATIONS_TASKS_READ_ASSIGNED,
+    AccessPermissionKey.OPERATIONS_TASKS_TRANSITION_ASSIGNED,
+    AccessPermissionKey.ASSURANCE_TICKETS_READ_ASSIGNED,
     AccessPermissionKey.INVENTORY_STOCK_READ,
     ...CRM_SUBSCRIBERS_TEMPLATE_KEYS[UserRole.TECHNICIAN],
     ...TECHNICIAN_ASSIGNABLE_ALL_SCOPE_KEYS,
@@ -1441,10 +1616,10 @@ export const ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2: Record<UserRole, AccessPermis
     AccessPermissionKey.PRIVACY_REFERENCE_READ,
     AccessPermissionKey.WFM_SCHEDULE_READ,
     AccessPermissionKey.WFM_WORK_ORDERS_EXECUTE,
-    AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ,
+    AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ_ASSIGNED,
     AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_EXECUTE,
-    AccessPermissionKey.OPERATIONS_TASKS_READ,
-    AccessPermissionKey.ASSURANCE_TICKETS_READ,
+    AccessPermissionKey.OPERATIONS_TASKS_READ_ASSIGNED,
+    AccessPermissionKey.ASSURANCE_TICKETS_READ_ASSIGNED,
   ],
   [UserRole.PARTNER]: [],
   [UserRole.AUDITOR]: [
@@ -1457,6 +1632,9 @@ export const ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2: Record<UserRole, AccessPermis
     AccessPermissionKey.BILLING_PAYMENTS_READ,
     AccessPermissionKey.CRM_EXPEDIENTES_READ,
     AccessPermissionKey.ASSURANCE_TICKETS_READ,
+    AccessPermissionKey.ASSURANCE_TICKETS_INTERNAL_COMMENTS_READ,
+    AccessPermissionKey.ASSURANCE_DASHBOARD_READ,
+    AccessPermissionKey.ASSURANCE_SLA_POLICIES_READ,
     AccessPermissionKey.INVENTORY_STOCK_READ,
     AccessPermissionKey.INVENTORY_PURCHASING_READ,
     AccessPermissionKey.COMMERCIAL_CATALOG_READ,
@@ -1544,8 +1722,8 @@ export const MOD00_ACCESS_V2_SYSTEM_ROLE_TEMPLATES: SystemRoleTemplateDefinition
 
 /**
  * Techo de hoy de cada clave de la ola 2 que la migración 230 puede suspender por usuario
- * (ADR-120 D7.4, SR2-05), sin ADMIN, que lo tiene todo. Debe coincidir con `OLA2_230_CEILINGS` y
- * `OLA3_231_CEILINGS` de las migraciones. Al cambiar de categoría se levantan las suspensiones que la nueva admite.
+ * (ADR-120 D7.4, SR2-05), sin ADMIN, que lo tiene todo. Debe coincidir con `OLA2_230_CEILINGS`,
+ * `OLA3_231_CEILINGS` y `OLA4_232_CEILINGS` de las migraciones. Al cambiar de categoría se levantan las suspensiones que la nueva admite.
  */
 export const SUSPENSION_CEILINGS: Readonly<
   Partial<Record<AccessPermissionKey, readonly UserRole[]>>
@@ -1604,7 +1782,56 @@ export const SUSPENSION_CEILINGS: Readonly<
     UserRole.HR,
     UserRole.NOC,
     UserRole.SUPPORT,
+  ], // Ola 4 (migración 232, `OLA4_232_CEILINGS`): tareas, órdenes de ejecución y soporte. Las claves que no
+  // cambian de nombre también entran: llegan por cualquier perfil, plantillas incluidas.
+  [AccessPermissionKey.OPERATIONS_TASKS_READ]: [UserRole.NOC, UserRole.SUPPORT],
+  [AccessPermissionKey.OPERATIONS_TASKS_READ_ASSIGNED]: [UserRole.TECHNICIAN, UserRole.CONTRACTOR],
+  [AccessPermissionKey.OPERATIONS_TASKS_READ_OWN]: [UserRole.SALES],
+  [AccessPermissionKey.OPERATIONS_TASKS_CREATE]: [UserRole.NOC, UserRole.SUPPORT],
+  [AccessPermissionKey.OPERATIONS_TASKS_CREATE_CRM_INSTALLATION]: [UserRole.SALES],
+  [AccessPermissionKey.OPERATIONS_TASKS_MANAGE]: [UserRole.NOC, UserRole.SUPPORT],
+  [AccessPermissionKey.OPERATIONS_TASKS_TRANSITION]: [UserRole.NOC, UserRole.SUPPORT],
+  [AccessPermissionKey.OPERATIONS_TASKS_TRANSITION_ASSIGNED]: [UserRole.TECHNICIAN],
+  [AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ]: [UserRole.NOC, UserRole.SUPPORT],
+  [AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ_ASSIGNED]: [
+    UserRole.TECHNICIAN,
+    UserRole.CONTRACTOR,
   ],
+  [AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_RELAY_HEALTH_READ]: [UserRole.NOC],
+  [AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_EXECUTE]: [
+    UserRole.TECHNICIAN,
+    UserRole.CONTRACTOR,
+  ],
+  [AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_RECONCILE]: [UserRole.NOC],
+  [AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_SUPERVISE]: [UserRole.NOC, UserRole.SUPPORT],
+  [AccessPermissionKey.OPERATIONS_EXECUTION_ORDER_TEMPLATES_READ]: [UserRole.NOC, UserRole.SUPPORT],
+  [AccessPermissionKey.OPERATIONS_EXECUTION_ORDER_TEMPLATES_MANAGE]: [UserRole.NOC],
+  [AccessPermissionKey.OPERATIONS_EXECUTION_EVENTS_REDRIVE]: [UserRole.NOC],
+  [AccessPermissionKey.ASSURANCE_TICKETS_READ]: [UserRole.AUDITOR, UserRole.NOC, UserRole.SUPPORT],
+  [AccessPermissionKey.ASSURANCE_TICKETS_READ_ASSIGNED]: [UserRole.TECHNICIAN, UserRole.CONTRACTOR],
+  [AccessPermissionKey.ASSURANCE_TICKETS_INTERNAL_COMMENTS_READ]: [
+    UserRole.AUDITOR,
+    UserRole.NOC,
+    UserRole.SUPPORT,
+  ],
+  [AccessPermissionKey.ASSURANCE_TICKETS_MANAGE]: [UserRole.NOC, UserRole.SUPPORT],
+  [AccessPermissionKey.ASSURANCE_TICKETS_MANAGE_ASSIGNED]: [
+    UserRole.TECHNICIAN,
+    UserRole.CONTRACTOR,
+  ],
+  [AccessPermissionKey.ASSURANCE_TICKETS_PQR_RECEIVED_AT_CORRECT]: [],
+  [AccessPermissionKey.ASSURANCE_DASHBOARD_READ]: [
+    UserRole.AUDITOR,
+    UserRole.NOC,
+    UserRole.SUPPORT,
+  ],
+  [AccessPermissionKey.ASSURANCE_DASHBOARD_SERIES_READ]: [UserRole.NOC, UserRole.SUPPORT],
+  [AccessPermissionKey.ASSURANCE_SLA_POLICIES_READ]: [
+    UserRole.AUDITOR,
+    UserRole.NOC,
+    UserRole.SUPPORT,
+  ],
+  [AccessPermissionKey.ASSURANCE_SLA_POLICIES_MANAGE]: [],
 };
 
 /**

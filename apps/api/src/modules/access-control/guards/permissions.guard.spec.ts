@@ -308,4 +308,36 @@ describe('PermissionsGuard', () => {
       expect(request).not.toHaveProperty('readAccessScope');
     });
   });
+  it('H8: en un handler con sede y alcance, deja el alcance y no deja los permisos efectivos (fail-closed para quien los lea)', async () => {
+    const scope: ReadScopePermissionsInput = {
+      all: AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ,
+      assigned: AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ_ASSIGNED,
+    };
+    const reflector = {
+      getAllAndOverride: jest.fn((key: string) => {
+        if (key === PERMISSIONS_KEY) return [scope.all, scope.assigned];
+        if (key === READ_SCOPE_PERMISSIONS_KEY) return scope;
+        if (key === SITE_SCOPED_PERMISSIONS_KEY)
+          return { from: 'query', key: 'organizationSiteId' };
+        return undefined;
+      }),
+    } as unknown as Reflector;
+    const service = {
+      getEffectivePermissionsForUser: jest.fn().mockResolvedValue([scope.assigned]),
+    } as unknown as EffectivePermissionsService;
+    const request: Record<string, unknown> = {
+      user: { sub: 'usr-site', role: UserRole.TECHNICIAN, type: 'tenant' },
+      query: { organizationSiteId: 'site-1' },
+    };
+    const context = {
+      getHandler: () => ({ name: 'handler' }),
+      getClass: () => ({ name: 'controller' }),
+      switchToHttp: () => ({ getRequest: () => request }),
+    } as any;
+
+    await expect(new PermissionsGuard(reflector, service).canActivate(context)).resolves.toBe(true);
+    expect(service.getEffectivePermissionsForUser).toHaveBeenCalledWith('usr-site', 'site-1');
+    expect(request['readAccessScope']).toBe('ASSIGNED');
+    expect(request).not.toHaveProperty('effectivePermissions');
+  });
 });

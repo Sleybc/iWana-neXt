@@ -3,12 +3,12 @@
 // sub-ruta, no por módulo. Precedente:
 // apps/portal/src/app/dashboard/scheduling/layout.tsx.
 import type { ReactNode } from 'react';
-import { AccessPermissionKey } from '@iwana/shared';
 import { PagePermissionGate } from '@/components/access-control/PagePermissionGate';
+import { EXECUTION_ORDERS_READ_PERMISSIONS } from '@/components/access-control/permission-groups';
 
 export default function OperationsExecutionOrdersLayout({ children }: { children: ReactNode }) {
   return (
-    <PagePermissionGate permission={AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ}>
+    <PagePermissionGate permission={EXECUTION_ORDERS_READ_PERMISSIONS}>
       {children}
     </PagePermissionGate>
   );

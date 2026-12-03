@@ -2,6 +2,7 @@ import type { ChangeEvent } from 'react';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {
+  AccessPermissionKey,
   TicketFieldDecision,
   TicketPriority,
   TicketStatus,
@@ -369,7 +370,10 @@ describe('AssuranceClient', () => {
 
   it('does not offer WFM follow-up when the user lacks schedule management permission', async () => {
     const user = userEvent.setup();
-    mockHasPermission.mockReturnValue(false);
+    // Todo el acceso de la mesa de ayuda, salvo gestionar la agenda.
+    mockHasPermission.mockImplementation(
+      (key: string) => key !== AccessPermissionKey.WFM_SCHEDULE_MANAGE,
+    );
     createTicketMock.mockResolvedValue({
       id: 'TK-002',
       ticketNumber: 'TK-002',
@@ -562,6 +566,7 @@ describe('Bandeja paso 1 (spec 2026-11-18 §3 A, B, F, G, H, I)', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    mockHasPermission.mockReturnValue(true);
     searchParamsMock = new URLSearchParams();
     mockAuth.user.role = UserRole.ADMIN;
     summaryMock.mockResolvedValue({
@@ -682,8 +687,11 @@ describe('Bandeja paso 1 (spec 2026-11-18 §3 A, B, F, G, H, I)', () => {
     expect(details).toHaveTextContent('Plazo de atención vencido');
   });
 
-  it('F: el resumen sigue reservado a quien hoy lo ve', async () => {
+  it('F: el resumen sigue reservado a quien tiene assurance.dashboard.read', async () => {
     mockAuth.user.role = UserRole.TECHNICIAN;
+    mockHasPermission.mockImplementation(
+      (key: string) => key === AccessPermissionKey.ASSURANCE_TICKETS_READ_ASSIGNED,
+    );
     render(<AssuranceClient />);
     await waitFor(() => expect(listTicketsMock).toHaveBeenCalled());
     expect(screen.queryByText('Resumen de la mesa de ayuda')).not.toBeInTheDocument();
@@ -713,8 +721,11 @@ describe('Bandeja paso 1 (spec 2026-11-18 §3 A, B, F, G, H, I)', () => {
     await waitFor(() => expect(listTicketsMock.mock.calls.length).toBeGreaterThan(callsBefore));
   });
 
-  it('G/D4: el técnico no ve «Asignarme»', async () => {
+  it('G/D4: quien no tiene assurance.tickets.manage no ve «Asignarme»', async () => {
     mockAuth.user.role = UserRole.TECHNICIAN;
+    mockHasPermission.mockImplementation(
+      (key: string) => key === AccessPermissionKey.ASSURANCE_TICKETS_READ_ASSIGNED,
+    );
     listTicketsMock.mockResolvedValue({
       data: [unassignedTicket],
       total: 1,
@@ -779,6 +790,7 @@ describe('Bandeja P1 · correcciones tras QA1 (bandeja)', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    mockHasPermission.mockReturnValue(true);
     searchParamsMock = new URLSearchParams();
     mockAuth.user.role = UserRole.ADMIN;
     summaryMock.mockResolvedValue({

@@ -96,7 +96,7 @@ describeWithDb('MOD11 enlaces de la consola — PostgreSQL real, adaptadores rea
   });
 
   const resolve = (patch: Partial<ExecutionOrderConsoleLinkSource>) =>
-    inTenant(() => service.resolve(source(patch), { sub: actorId }));
+    inTenant(() => service.resolve(source(patch), new Set<string>(ALL_READ)));
 
   async function insertSubscriber(
     schema: string,
@@ -230,7 +230,6 @@ describeWithDb('MOD11 enlaces de la consola — PostgreSQL real, adaptadores rea
 
     service = new ExecutionOrderConsoleLinksService(
       single,
-      { getEffectivePermissionsForUser: async () => ALL_READ } as never,
       crmPort,
       new AssuranceTicketReferenceReadAdapter(),
     );

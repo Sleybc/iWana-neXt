@@ -13,11 +13,9 @@ import {
   ASSURANCE_DASHBOARD_SERIES_DAYS,
   AccessPermissionKey,
   AssuranceDashboardSeriesQuerySchema,
-  UserRole,
   type AssuranceDashboardSeries,
   type AssuranceDashboardSeriesQuery,
 } from '@iwana/shared';
-import { Roles } from '../../auth/decorators/roles.decorator';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../../auth/guards/roles.guard';
 import { Permissions } from '../../access-control/decorators/permissions.decorator';
@@ -27,6 +25,7 @@ import { AssuranceDashboardSeriesService } from './assurance-dashboard-series.se
 import { ASSURANCE_DASHBOARD_SERIES_OPENAPI_SCHEMA } from './assurance-dashboard-series.openapi';
 import { AudienceGuard } from '../../auth/guards/audience.guard';
 import { TenantAudience } from '../../auth/decorators/audience.decorator';
+import { documentRoutePermissions } from '../../access-control/decorators/document-route-permissions';
 
 /**
  * N3 · Casos creados y resueltos por día para el inicio del portal (HLD-MOD02 v3.0 §3 N3).
@@ -43,8 +42,7 @@ export class AssuranceDashboardSeriesController {
   @Get('series')
   // Conteos del tenant: ni el navegador ni un proxy deben guardarlos (igual que N1).
   @Header('Cache-Control', 'no-store')
-  @Roles(UserRole.ADMIN, UserRole.NOC, UserRole.SUPPORT)
-  @Permissions(AccessPermissionKey.ASSURANCE_TICKETS_READ)
+  @Permissions(AccessPermissionKey.ASSURANCE_DASHBOARD_SERIES_READ)
   @ApiOperation({
     summary: 'Casos creados y resueltos por día civil del tenant',
     description: 'Serie contigua que termina hoy; excluye los casos importados.',
@@ -64,7 +62,7 @@ export class AssuranceDashboardSeriesController {
   })
   @ApiBadRequestResponse({ description: '`days` fuera de rango o parámetro desconocido.' })
   @ApiUnauthorizedResponse({ description: 'Sin sesión válida.' })
-  @ApiForbiddenResponse({ description: 'Rol o permiso insuficiente.' })
+  @ApiForbiddenResponse({ description: 'Permiso insuficiente.' })
   async getSeries(
     @Query(new ZodValidationPipe(AssuranceDashboardSeriesQuerySchema))
     query: AssuranceDashboardSeriesQuery,
@@ -72,3 +70,5 @@ export class AssuranceDashboardSeriesController {
     return { data: await this.seriesService.getSeries(query.days) };
   }
 }
+
+documentRoutePermissions(AssuranceDashboardSeriesController);

@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "iWana Operations Execution Orders API",
-    "description": "Contrato v1.6.0 aditivo para MOD11 — OT de ejecución. Fuentes: ADR-068 y docs/specs/2026-07-27-mod09-mod11-ot-instalacion-contrato-api.md. v1.5.0 (2026-10-06): RegisterItemUsageCommand acepta requirementKey opcional para consumos nuevos; ExecutionOrderItemUsage responde requirementKey como string nullable explícito. Los consumos históricos permanecen null y no se atribuye procedencia retrospectiva. v1.6.0 (2026-11-18, spec 2026-11-18 MOD11 consola §4): ExecutionOrderDetail gana subscriber, sourceTicket y visit, opcionales y nulables; null sin el permiso del módulo destino (crm.subscribers.read, assurance.tickets.read, wfm.schedule.read), con titular bloqueado o suprimido, o sin origen. Sin teléfono ni documento.",
+    "description": "Contrato v1.6.0 aditivo para MOD11 — OT de ejecución. Fuentes: ADR-068 y docs/specs/2026-07-27-mod09-mod11-ot-instalacion-contrato-api.md. v1.5.0 (2026-10-06): RegisterItemUsageCommand acepta requirementKey opcional para consumos nuevos; ExecutionOrderItemUsage responde requirementKey como string nullable explícito. Los consumos históricos permanecen null y no se atribuye procedencia retrospectiva. v1.6.0 (2026-11-18, spec 2026-11-18 MOD11 consola §4): ExecutionOrderDetail gana subscriber, sourceTicket y visit, opcionales y nulables; null sin el permiso del módulo destino (crm.subscribers.read, list o read_assigned; assurance.tickets.read o read_assigned; wfm.schedule.read), con titular bloqueado o suprimido, o sin origen. Sin teléfono ni documento.",
     "version": "1.6.0"
   },
   "servers": [{ "url": "/api/v1" }],
@@ -368,12 +368,12 @@
           "subscriber": {
             "allOf": [{ "$ref": "#/components/schemas/ExecutionOrderSubscriberLink" }],
             "nullable": true,
-            "description": "v1.6.0. Nulo sin crm.subscribers.read, con titular bloqueado o suprimido, o sin suscriptor."
+            "description": "v1.6.0. Nulo sin crm.subscribers.read, list ni read_assigned, con titular bloqueado o suprimido, o sin suscriptor."
           },
           "sourceTicket": {
             "allOf": [{ "$ref": "#/components/schemas/ExecutionOrderSourceTicketLink" }],
             "nullable": true,
-            "description": "v1.6.0. Nulo sin assurance.tickets.read o sin ticket de origen."
+            "description": "v1.6.0. Nulo sin assurance.tickets.read ni assurance.tickets.read_assigned, o sin ticket de origen."
           },
           "visit": {
             "allOf": [{ "$ref": "#/components/schemas/ExecutionOrderVisitLink" }],
@@ -1049,6 +1049,9 @@
         "tags": ["tasks-execution-orders"],
         "operationId": "getExecutionOrder",
         "summary": "Obtener OT de ejecución por id",
+        "x-required-permissions": {
+          "anyOf": ["operations.execution_orders.read", "operations.execution_orders.read_assigned"]
+        },
         "parameters": [{ "$ref": "#/components/parameters/ExecutionOrderId" }],
         "responses": {
           "200": {
@@ -1070,6 +1073,9 @@
         "tags": ["tasks-execution-orders"],
         "operationId": "listExecutionOrderActivities",
         "summary": "Listar actividades registradas en la OT",
+        "x-required-permissions": {
+          "anyOf": ["operations.execution_orders.read", "operations.execution_orders.read_assigned"]
+        },
         "parameters": [
           { "$ref": "#/components/parameters/ExecutionOrderId" },
           { "$ref": "#/components/parameters/Page" },
@@ -1132,6 +1138,9 @@
         "tags": ["tasks-execution-orders"],
         "operationId": "listExecutionOrderItemUsage",
         "summary": "Listar consumos e instalaciones registradas en la OT",
+        "x-required-permissions": {
+          "anyOf": ["operations.execution_orders.read", "operations.execution_orders.read_assigned"]
+        },
         "parameters": [
           { "$ref": "#/components/parameters/ExecutionOrderId" },
           { "$ref": "#/components/parameters/Page" },
@@ -1155,6 +1164,7 @@
         "tags": ["tasks-execution-orders"],
         "operationId": "registerExecutionOrderItemUsage",
         "summary": "Registrar consumo o instalación desde custodia técnica",
+        "x-required-permissions": { "allOf": ["operations.execution_orders.execute"] },
         "parameters": [
           { "$ref": "#/components/parameters/ExecutionOrderId" },
           { "$ref": "#/components/parameters/IfMatch" },
@@ -1193,6 +1203,9 @@
         "tags": ["tasks-execution-orders"],
         "operationId": "listExecutionOrderEvidences",
         "summary": "Listar evidencias autorizadas de la OT",
+        "x-required-permissions": {
+          "anyOf": ["operations.execution_orders.read", "operations.execution_orders.read_assigned"]
+        },
         "parameters": [
           { "$ref": "#/components/parameters/ExecutionOrderId" },
           { "$ref": "#/components/parameters/Page" },
@@ -1254,6 +1267,9 @@
         "tags": ["tasks-execution-orders"],
         "operationId": "getExecutionOrderEvidenceContent",
         "summary": "Obtener contenido de evidencia (URL firmada o stream)",
+        "x-required-permissions": {
+          "anyOf": ["operations.execution_orders.read", "operations.execution_orders.read_assigned"]
+        },
         "parameters": [
           { "$ref": "#/components/parameters/ExecutionOrderId" },
           { "$ref": "#/components/parameters/MediaAssetId" }
@@ -1272,6 +1288,7 @@
         "tags": ["tasks-execution-orders"],
         "operationId": "createExecutionOrderEvidenceAsset",
         "summary": "Crear upload-intent para evidencia de la OT",
+        "x-required-permissions": { "allOf": ["operations.execution_orders.execute"] },
         "description": "MIME allowlist: image/jpeg, image/png, image/webp, image/gif y application/pdf. Tamaño máximo 25 MB. El servidor valida magic bytes, no confía en Content-Type del cliente. La misma Idempotency-Key con el mismo fingerprint devuelve el recibo original, incluso si el retry trae un If-Match obsoleto; una reutilización incompatible responde 409.",
         "parameters": [
           { "$ref": "#/components/parameters/ExecutionOrderId" },
@@ -1317,6 +1334,9 @@
         "tags": ["tasks-execution-orders"],
         "operationId": "getExecutionOrderEvidenceAsset",
         "summary": "Consultar recibo de asset de evidencia",
+        "x-required-permissions": {
+          "anyOf": ["operations.execution_orders.read", "operations.execution_orders.read_assigned"]
+        },
         "parameters": [
           { "$ref": "#/components/parameters/ExecutionOrderId" },
           { "$ref": "#/components/parameters/MediaAssetId" }
@@ -1342,6 +1362,7 @@
         "tags": ["tasks-execution-orders"],
         "operationId": "assignExecutionOrder",
         "summary": "Asignar o reasignar OT",
+        "x-required-permissions": { "allOf": ["operations.execution_orders.supervise"] },
         "parameters": [
           { "$ref": "#/components/parameters/ExecutionOrderId" },
           { "$ref": "#/components/parameters/IfMatch" },
@@ -1380,6 +1401,7 @@
         "tags": ["tasks-execution-orders"],
         "operationId": "startExecutionOrder",
         "summary": "Iniciar OT de ejecución",
+        "x-required-permissions": { "allOf": ["operations.execution_orders.execute"] },
         "parameters": [
           { "$ref": "#/components/parameters/ExecutionOrderId" },
           { "$ref": "#/components/parameters/IfMatch" },
@@ -1417,6 +1439,7 @@
         "tags": ["tasks-execution-orders"],
         "operationId": "blockExecutionOrder",
         "summary": "Bloquear OT",
+        "x-required-permissions": { "allOf": ["operations.execution_orders.execute"] },
         "parameters": [
           { "$ref": "#/components/parameters/ExecutionOrderId" },
           { "$ref": "#/components/parameters/IfMatch" },
@@ -1455,6 +1478,7 @@
         "tags": ["tasks-execution-orders"],
         "operationId": "unblockExecutionOrder",
         "summary": "Desbloquear OT",
+        "x-required-permissions": { "allOf": ["operations.execution_orders.execute"] },
         "parameters": [
           { "$ref": "#/components/parameters/ExecutionOrderId" },
           { "$ref": "#/components/parameters/IfMatch" },
@@ -1493,6 +1517,7 @@
         "tags": ["tasks-execution-orders"],
         "operationId": "registerExecutionOrderEvidence",
         "summary": "Registrar evidencia vinculando un asset AVAILABLE",
+        "x-required-permissions": { "allOf": ["operations.execution_orders.execute"] },
         "parameters": [
           { "$ref": "#/components/parameters/ExecutionOrderId" },
           { "$ref": "#/components/parameters/IfMatch" },
@@ -1531,6 +1556,7 @@
         "tags": ["tasks-execution-orders"],
         "operationId": "closeExecutionOrder",
         "summary": "Cerrar OT de ejecución",
+        "x-required-permissions": { "allOf": ["operations.execution_orders.execute"] },
         "parameters": [
           { "$ref": "#/components/parameters/ExecutionOrderId" },
           { "$ref": "#/components/parameters/IfMatch" },
@@ -1570,6 +1596,7 @@
         "tags": ["tasks-execution-orders"],
         "operationId": "createExecutionOrderFollowUp",
         "summary": "Crear seguimiento vinculado a la OT",
+        "x-required-permissions": { "allOf": ["operations.execution_orders.supervise"] },
         "parameters": [
           { "$ref": "#/components/parameters/ExecutionOrderId" },
           { "$ref": "#/components/parameters/IdempotencyKey" },
@@ -1607,6 +1634,7 @@
         "tags": ["tasks-execution-orders"],
         "operationId": "registerExecutionOrderFieldWork",
         "summary": "Registrar trabajo realizado en campo",
+        "x-required-permissions": { "allOf": ["operations.execution_orders.execute"] },
         "deprecated": true,
         "description": "Compatibilidad temporal; delega en /activities. Se retirará con telemetría.",
         "parameters": [
@@ -1647,6 +1675,7 @@
         "tags": ["tasks-execution-orders"],
         "operationId": "redriveExecutionOrderEvent",
         "summary": "Re-encolar evento OT desde DLQ",
+        "x-required-permissions": { "allOf": ["operations.execution_events.redrive"] },
         "parameters": [
           { "$ref": "#/components/parameters/EventId" },
           { "$ref": "#/components/parameters/IdempotencyKey" },
@@ -1682,6 +1711,7 @@
         "tags": ["tasks-execution-orders"],
         "operationId": "listExecutionOrderTemplates",
         "summary": "Listar plantillas de OT",
+        "x-required-permissions": { "allOf": ["operations.execution_order_templates.read"] },
         "parameters": [
           { "$ref": "#/components/parameters/Page" },
           { "$ref": "#/components/parameters/Limit" }
@@ -1703,6 +1733,7 @@
         "tags": ["tasks-execution-orders"],
         "operationId": "createExecutionOrderTemplate",
         "summary": "Crear plantilla de OT en borrador",
+        "x-required-permissions": { "allOf": ["operations.execution_order_templates.manage"] },
         "parameters": [
           { "$ref": "#/components/parameters/IdempotencyKey" },
           { "$ref": "#/components/parameters/CorrelationId" }
@@ -1737,6 +1768,7 @@
         "tags": ["tasks-execution-orders"],
         "operationId": "createExecutionOrderTemplateVersion",
         "summary": "Crear nueva versión de plantilla",
+        "x-required-permissions": { "allOf": ["operations.execution_order_templates.manage"] },
         "parameters": [
           { "$ref": "#/components/parameters/TemplateId" },
           { "$ref": "#/components/parameters/IdempotencyKey" },
@@ -1775,6 +1807,7 @@
         "tags": ["tasks-execution-orders"],
         "operationId": "publishExecutionOrderTemplateVersion",
         "summary": "Publicar versión de plantilla",
+        "x-required-permissions": { "allOf": ["operations.execution_order_templates.manage"] },
         "parameters": [
           { "$ref": "#/components/parameters/TemplateVersionId" },
           { "$ref": "#/components/parameters/IdempotencyKey" },
@@ -1813,6 +1846,7 @@
         "tags": ["tasks-execution-orders"],
         "operationId": "retireExecutionOrderTemplateVersion",
         "summary": "Retirar versión de plantilla para nuevas OT",
+        "x-required-permissions": { "allOf": ["operations.execution_order_templates.manage"] },
         "parameters": [
           { "$ref": "#/components/parameters/TemplateVersionId" },
           { "$ref": "#/components/parameters/IdempotencyKey" },

@@ -62,7 +62,6 @@ describe('TicketsService.list — colas, búsqueda y cliente en la fila', () => 
       {} as never,
       undefined,
       undefined,
-      { getEffectivePermissionsForUser: async () => permissions } as never,
       undefined,
     );
 
@@ -121,7 +120,7 @@ describe('TicketsService.list — colas, búsqueda y cliente en la fila', () => 
     it.each(Object.entries(WORK_QUEUE_PREDICATE_SQL))(
       '%s aplica su predicado con el actor del JWT',
       async (queue, predicate) => {
-        await build().list({ workQueue: queue } as never, actor);
+        await build().list({ workQueue: queue } as never, actor, 'ALL', permissions);
         expect(andWhere).toHaveBeenCalledWith(predicate, { workQueueActorId: 'support-001' });
       },
     );
@@ -130,6 +129,8 @@ describe('TicketsService.list — colas, búsqueda y cliente en la fila', () => 
       await build().list(
         { workQueue: 'unassigned', status: 'OPEN', queueName: 'NOC' } as never,
         actor,
+        'ALL',
+        undefined,
       );
       const clauses = andWhere.mock.calls.map((call) => call[0]);
       expect(clauses).toContain('st.status = :status');
@@ -152,7 +153,7 @@ describe('TicketsService.list — colas, búsqueda y cliente en la fila', () => 
 
   describe('K · búsqueda', () => {
     it('sin crm.subscribers.read no consulta CRM: solo número y asunto', async () => {
-      await build().list({ search: '  ana  ' } as never, actor);
+      await build().list({ search: '  ana  ' } as never, actor, 'ALL', permissions);
       expect(crm.findTicketRequesterIdsByName).not.toHaveBeenCalled();
       const call = andWhere.mock.calls.find((args) => args[0] instanceof Brackets);
       expect(call?.[1]).toEqual({ searchPattern: '%ana%' });
@@ -160,12 +161,12 @@ describe('TicketsService.list — colas, búsqueda y cliente en la fila', () => 
 
     it('con crm.subscribers.read pide los ids al puerto CRM con el qr de la transacción', async () => {
       withCrmRead();
-      await build().list({ search: 'ana' } as never, actor);
+      await build().list({ search: 'ana' } as never, actor, 'ALL', permissions);
       expect(crm.findTicketRequesterIdsByName).toHaveBeenCalledWith('ana', qr);
     });
 
     it('escapa comodines de ILIKE', async () => {
-      await build().list({ search: String.raw`50%_a\b` } as never, actor);
+      await build().list({ search: String.raw`50%_a\b` } as never, actor, 'ALL', permissions);
       const call = andWhere.mock.calls.find((args) => args[0] instanceof Brackets);
       expect(call?.[1]).toEqual({ searchPattern: String.raw`%50\%\_a\\b%` });
     });
@@ -178,14 +179,14 @@ describe('TicketsService.list — colas, búsqueda y cliente en la fila', () => 
 
   describe('L · nombre del solicitante', () => {
     it('sin crm.subscribers.read: no consulta CRM y todos nulos', async () => {
-      const result = await build().list({} as never, actor);
+      const result = await build().list({} as never, actor, 'ALL', permissions);
       expect(crm.resolveTicketParties).not.toHaveBeenCalled();
       expect(names(result.data)).toEqual([null, null, null]);
     });
 
     it('con permiso: una sola lectura CRM por página; protegido y no suscriptor, nulos', async () => {
       withCrmRead();
-      const result = await build().list({} as never, actor);
+      const result = await build().list({} as never, actor, 'ALL', permissions);
       expect(crm.resolveTicketParties).toHaveBeenCalledTimes(1);
       expect(crm.resolveTicketParties).toHaveBeenCalledWith(
         [
@@ -197,10 +198,32 @@ describe('TicketsService.list — colas, búsqueda y cliente en la fila', () => 
       expect(names(result.data)).toEqual(['Cliente Visible', null, null]);
     });
 
+    it('D-6: con solo read_assigned y alcance «todos» no consulta CRM ni nombra al solicitante', async () => {
+      permissions = [
+        AccessPermissionKey.ASSURANCE_TICKETS_READ,
+        AccessPermissionKey.CRM_SUBSCRIBERS_READ_ASSIGNED,
+      ];
+      const result = await build().list({ search: 'ana' } as never, actor, 'ALL', permissions);
+      expect(crm.resolveTicketParties).not.toHaveBeenCalled();
+      expect(crm.findTicketRequesterIdsByName).not.toHaveBeenCalled();
+      expect(names(result.data)).toEqual([null, null, null]);
+    });
+
+    it('D-6: con solo read_assigned y alcance «asignados» sí nombra al solicitante y busca por nombre', async () => {
+      permissions = [
+        AccessPermissionKey.ASSURANCE_TICKETS_READ_ASSIGNED,
+        AccessPermissionKey.CRM_SUBSCRIBERS_READ_ASSIGNED,
+      ];
+      const result = await build().list({ search: 'ana' } as never, actor, 'ASSIGNED', permissions);
+      expect(crm.resolveTicketParties).toHaveBeenCalledTimes(1);
+      expect(crm.findTicketRequesterIdsByName).toHaveBeenCalledWith('ana', qr);
+      expect(names(result.data)).toEqual(['Cliente Visible', null, null]);
+    });
+
     it('si CRM falla: nombres nulos, SAVEPOINT revertido y el listado responde', async () => {
       withCrmRead();
       crm.resolveTicketParties.mockRejectedValue(new Error('caída sintética'));
-      const result = await build().list({} as never, actor);
+      const result = await build().list({} as never, actor, 'ALL', permissions);
       expect(qrQuery).toHaveBeenCalledWith('ROLLBACK TO SAVEPOINT ticket_detail_parties');
       expect(names(result.data)).toEqual([null, null, null]);
       expect(result.meta.total).toBe(3);

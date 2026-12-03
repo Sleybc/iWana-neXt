@@ -20,7 +20,8 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DataSource } from 'typeorm';
-import { ExecutionOrderStatus, UserRole, WfmWorkType } from '@iwana/shared';
+import { AccessPermissionKey, ExecutionOrderStatus, UserRole, WfmWorkType } from '@iwana/shared';
+import { permissionsFor } from '../../access-control/tests/role-permissions';
 import { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
 import { ExecutionOrdersController } from '../execution-orders.controller';
 import { ExecutionOrdersService } from '../services/execution-orders.service';
@@ -246,7 +247,7 @@ describe('OLA1 regresión backend — caso 1: responsable técnico con etiqueta 
       labels: new Map([[technicianId, 'Técnico Operativo']]),
     });
 
-    const result = await controller.getById('eo-001', supportActor);
+    const result = await controller.getById('eo-001', supportActor, undefined);
 
     expect(result.assignee).toEqual({
       type: 'TECHNICIAN',
@@ -266,7 +267,7 @@ describe('OLA1 regresión backend — caso 2: responsable cuadrilla (CA-02)', ()
       labels: new Map(),
     });
 
-    const result = await controller.getById('eo-001', supportActor);
+    const result = await controller.getById('eo-001', supportActor, undefined);
 
     expect(result.assignee).toEqual({ type: 'CREW', id: crewId });
     expect(usersService?.findDisplayLabelsByIds).not.toHaveBeenCalled();
@@ -281,13 +282,13 @@ describe('OLA1 regresión backend — caso 3: coherencia listado-detalle', () =>
     mockListSchema(qb);
     const service = buildListService(jest.fn().mockResolvedValue(labels));
 
-    const listResult = await service.list({}, adminActor);
+    const listResult = await service.list({}, adminActor, 'ALL');
 
     const { controller } = buildController({
       order: buildOrder({ assignedTechnicianId: technicianId }),
       labels,
     });
-    const detailResult = await controller.getById('eo-001', supportActor);
+    const detailResult = await controller.getById('eo-001', supportActor, undefined);
 
     expect(listResult.data[0]?.assignee).toEqual(detailResult.assignee);
     expect(detailResult.assignee).toEqual({
@@ -303,13 +304,13 @@ describe('OLA1 regresión backend — caso 3: coherencia listado-detalle', () =>
     mockListSchema(qb);
     const service = buildListService(jest.fn().mockResolvedValue(new Map()));
 
-    const listResult = await service.list({}, adminActor);
+    const listResult = await service.list({}, adminActor, 'ALL');
 
     const { controller } = buildController({
       order: buildOrder({ assignedCrewId: crewId }),
       labels: new Map(),
     });
-    const detailResult = await controller.getById('eo-001', supportActor);
+    const detailResult = await controller.getById('eo-001', supportActor, undefined);
 
     expect(listResult.data[0]?.assignee).toEqual({ type: 'CREW', id: crewId });
     expect(detailResult.assignee).toEqual({ type: 'CREW', id: crewId });
@@ -514,7 +515,7 @@ describe('OLA1 regresión backend — caso 10: BOLA del listado (sin tocar el te
     const techQb = buildListQb([]);
     mockListSchema(techQb);
     const techService = buildListService(jest.fn().mockResolvedValue(new Map()));
-    await techService.list({}, techActor);
+    await techService.list({}, techActor, 'ASSIGNED');
     const techPredicates = techQb.andWhere.mock.calls.map((call) => String(call[0]));
     expect(techPredicates.some((p) => p.includes('order.assigned_technician_id = :actorSub'))).toBe(
       true,
@@ -527,7 +528,7 @@ describe('OLA1 regresión backend — caso 10: BOLA del listado (sin tocar el te
     const contractorQb = buildListQb([]);
     mockListSchema(contractorQb);
     const contractorService = buildListService(jest.fn().mockResolvedValue(new Map()));
-    await contractorService.list({}, contractorActor);
+    await contractorService.list({}, contractorActor, 'ASSIGNED');
     expect(contractorQb.andWhere).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({ actorSub: 'contractor-001' }),
@@ -536,7 +537,7 @@ describe('OLA1 regresión backend — caso 10: BOLA del listado (sin tocar el te
     const adminQb = buildListQb([]);
     mockListSchema(adminQb);
     const adminService = buildListService(jest.fn().mockResolvedValue(new Map()));
-    await adminService.list({}, adminActor);
+    await adminService.list({}, adminActor, 'ALL');
     const adminPredicates = adminQb.andWhere.mock.calls.map((call) => String(call[0]));
     expect(adminPredicates.some((p) => p.includes(':actorSub'))).toBe(false);
   });
@@ -546,7 +547,7 @@ describe('OLA1 regresión backend — caso 10: BOLA del listado (sin tocar el te
     mockListSchema(qb);
     const service = buildListService(jest.fn().mockResolvedValue(new Map()));
 
-    const result = await service.list({}, techActor);
+    const result = await service.list({}, techActor, 'ASSIGNED');
 
     expect(qb.getManyAndCount).toHaveBeenCalledTimes(1);
     expect(result.data).toHaveLength(1);
@@ -557,163 +558,58 @@ describe('OLA1 regresión backend — caso 11: política de acceso sin ampliaci�
   const CONTROLLER_PATH = join(__dirname, '..', 'execution-orders.controller.ts');
 
   /** Pares @Roles/@Permissions en orden de aparición (23 rutas: 22 de Ola 1 + despacho E2). */
-  const EXPECTED_POLICY: Array<{ roles: string; permission: string }> = [
-    {
-      roles:
-        'UserRole.ADMIN, UserRole.NOC, UserRole.SUPPORT, UserRole.TECHNICIAN, UserRole.CONTRACTOR',
-      permission: 'AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ',
-    },
-    {
-      // MOD11 E2 (ADR-091 §D1, plan §2: E2 abre contrato de API nuevo): POST
-      // dispatch — solo coordinación, SUPERVISE, sin campo. Ampliación
-      // aprobada por el encargo, no silenciosa.
-      roles: 'UserRole.ADMIN, UserRole.NOC, UserRole.SUPPORT',
-      permission: 'AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_SUPERVISE',
-    },
-    {
-      roles:
-        'UserRole.ADMIN, UserRole.NOC, UserRole.SUPPORT, UserRole.TECHNICIAN, UserRole.CONTRACTOR',
-      permission: 'AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ',
-    },
-    {
-      roles:
-        'UserRole.ADMIN, UserRole.NOC, UserRole.SUPPORT, UserRole.TECHNICIAN, UserRole.CONTRACTOR',
-      permission: 'AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ',
-    },
-    {
-      roles:
-        'UserRole.ADMIN, UserRole.NOC, UserRole.SUPPORT, UserRole.TECHNICIAN, UserRole.CONTRACTOR',
-      permission: 'AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ',
-    },
-    {
-      roles:
-        'UserRole.ADMIN, UserRole.NOC, UserRole.SUPPORT, UserRole.TECHNICIAN, UserRole.CONTRACTOR',
-      permission: 'AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ',
-    },
-    {
-      roles:
-        'UserRole.ADMIN, UserRole.NOC, UserRole.SUPPORT, UserRole.TECHNICIAN, UserRole.CONTRACTOR',
-      permission: 'AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_EXECUTE',
-    },
-    {
-      roles:
-        'UserRole.ADMIN, UserRole.NOC, UserRole.SUPPORT, UserRole.TECHNICIAN, UserRole.CONTRACTOR',
-      permission: 'AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_EXECUTE',
-    },
-    {
-      roles:
-        'UserRole.ADMIN, UserRole.NOC, UserRole.SUPPORT, UserRole.TECHNICIAN, UserRole.CONTRACTOR',
-      permission: 'AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_EXECUTE',
-    },
-    {
-      roles:
-        'UserRole.ADMIN, UserRole.NOC, UserRole.SUPPORT, UserRole.TECHNICIAN, UserRole.CONTRACTOR',
-      permission: 'AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_EXECUTE',
-    },
-    {
-      roles:
-        'UserRole.ADMIN, UserRole.NOC, UserRole.SUPPORT, UserRole.TECHNICIAN, UserRole.CONTRACTOR',
-      permission: 'AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_EXECUTE',
-    },
-    {
-      // MOD11 reverso supervisado: solo coordinación, SUPERVISE y motivo validado.
-      roles: 'UserRole.ADMIN, UserRole.NOC, UserRole.SUPPORT',
-      permission: 'AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_SUPERVISE',
-    },
-    {
-      roles:
-        'UserRole.ADMIN, UserRole.NOC, UserRole.SUPPORT, UserRole.TECHNICIAN, UserRole.CONTRACTOR',
-      permission: 'AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_EXECUTE',
-    },
-    {
-      // MOD11 T2 (ADR-090 §D3, CA-09/CA-10): POST annul — solo coordinación,
-      // SUPERVISE, con motivo obligatorio. Ampliación aprobada por el encargo,
-      // no silenciosa.
-      roles: 'UserRole.ADMIN, UserRole.NOC, UserRole.SUPPORT',
-      permission: 'AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_SUPERVISE',
-    },
-    {
-      roles: 'UserRole.ADMIN, UserRole.NOC, UserRole.SUPPORT',
-      permission: 'AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_SUPERVISE',
-    },
-    {
-      roles:
-        'UserRole.ADMIN, UserRole.NOC, UserRole.SUPPORT, UserRole.TECHNICIAN, UserRole.CONTRACTOR',
-      permission: 'AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_EXECUTE',
-    },
-    {
-      roles:
-        'UserRole.ADMIN, UserRole.NOC, UserRole.SUPPORT, UserRole.TECHNICIAN, UserRole.CONTRACTOR',
-      permission: 'AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ',
-    },
-    {
-      roles:
-        'UserRole.ADMIN, UserRole.NOC, UserRole.SUPPORT, UserRole.TECHNICIAN, UserRole.CONTRACTOR',
-      permission: 'AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ',
-    },
-    {
-      roles:
-        'UserRole.ADMIN, UserRole.NOC, UserRole.SUPPORT, UserRole.TECHNICIAN, UserRole.CONTRACTOR',
-      permission: 'AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_EXECUTE',
-    },
-    {
-      roles:
-        'UserRole.ADMIN, UserRole.NOC, UserRole.SUPPORT, UserRole.TECHNICIAN, UserRole.CONTRACTOR',
-      permission: 'AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_EXECUTE',
-    },
-    {
-      // H6 (paridad contratista, ADR-091 §D6 condición 2): `unblock` iguala a
-      // `block`. Cambio de política aprobado, no ampliación silenciosa.
-      roles:
-        'UserRole.ADMIN, UserRole.NOC, UserRole.SUPPORT, UserRole.TECHNICIAN, UserRole.CONTRACTOR',
-      permission: 'AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_EXECUTE',
-    },
-    {
-      roles: 'UserRole.ADMIN, UserRole.NOC, UserRole.SUPPORT',
-      permission: 'AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_SUPERVISE',
-    },
-    {
-      roles: 'UserRole.ADMIN, UserRole.NOC',
-      permission: 'AccessPermissionKey.OPERATIONS_EXECUTION_EVENTS_REDRIVE',
-    },
-    {
-      roles: 'UserRole.ADMIN, UserRole.NOC',
-      permission: 'AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ',
-    },
-    {
-      roles: 'UserRole.ADMIN, UserRole.NOC',
-      permission: 'AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_SUPERVISE',
-    },
+  /**
+   * ADR-120 ola 4: el permiso es la única autoridad de las 25 rutas, sin `@Roles`. Una por
+   * handler, en el orden del controlador; las de lectura por recurso aceptan `read` o
+   * `read_assigned` (D-1) y las de coordinación piden `supervise` (D-3, D-4).
+   */
+  const EXPECTED_POLICY: string[] = [
+    'all: AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ, assigned: AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ_ASSIGNED',
+    'AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_SUPERVISE',
+    'all: AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ, assigned: AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ_ASSIGNED',
+    'all: AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ, assigned: AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ_ASSIGNED',
+    'all: AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ, assigned: AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ_ASSIGNED',
+    'all: AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ, assigned: AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ_ASSIGNED',
+    'AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_EXECUTE',
+    'AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_EXECUTE',
+    'AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_EXECUTE',
+    'AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_EXECUTE',
+    'AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_EXECUTE',
+    'AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_SUPERVISE',
+    'AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_EXECUTE',
+    'AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_SUPERVISE',
+    'AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_SUPERVISE',
+    'AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_EXECUTE',
+    'all: AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ, assigned: AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ_ASSIGNED',
+    'all: AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ, assigned: AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ_ASSIGNED',
+    'AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_EXECUTE',
+    'AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_EXECUTE',
+    'AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_EXECUTE',
+    'AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_SUPERVISE',
+    'AccessPermissionKey.OPERATIONS_EXECUTION_EVENTS_REDRIVE',
+    'AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_RELAY_HEALTH_READ',
+    'AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_RECONCILE',
   ];
 
-  const readPolicyPairs = (): Array<{ roles: string; permission: string }> => {
+  const readPolicy = (): string[] => {
     const source = readFileSync(CONTROLLER_PATH, 'utf8');
-    const pattern = /@Roles\(([^)]*)\)\s*\n\s*@Permissions\(([^)]*)\)/g;
-    const pairs: Array<{ roles: string; permission: string }> = [];
-    let match: RegExpExecArray | null;
-    while ((match = pattern.exec(source)) !== null) {
-      pairs.push({ roles: (match[1] ?? '').trim(), permission: (match[2] ?? '').trim() });
-    }
-    return pairs;
+    const pattern = /@(?:Permissions|ReadScopePermissions)\(\{?([^)}]*?)\}?\)/g;
+    return [...source.matchAll(pattern)].map((match) =>
+      (match[1] ?? '').replace(/\s+/g, ' ').trim().replace(/,$/, ''),
+    );
   };
 
-  it('R11a: los roles y permisos de los endpoints coinciden con la política aprobada (25 pares)', () => {
-    expect(readPolicyPairs()).toEqual(EXPECTED_POLICY);
+  it('R11a: los permisos de los endpoints coinciden con la política aprobada (25 rutas)', () => {
+    expect(readPolicy()).toEqual(EXPECTED_POLICY);
   });
 
-  it('R11b: @Roles usa UserRole.* (sin strings literales) y SUPERVISE nunca incluye campo', () => {
+  it('R11b: ninguna ruta declara @Roles y SUPERVISE nunca lo concede el campo (plantillas)', () => {
     const source = readFileSync(CONTROLLER_PATH, 'utf8');
-    const rolesBlocks = [...source.matchAll(/@Roles\(([^)]*)\)/g)].map((match) => match[1] ?? '');
-    expect(rolesBlocks.length).toBe(EXPECTED_POLICY.length);
-    for (const block of rolesBlocks) {
-      expect(block).not.toMatch(/['"]/);
-    }
-    const pairs = readPolicyPairs();
-    for (const pair of pairs) {
-      if (pair.permission.endsWith('SUPERVISE') || pair.permission.endsWith('REDRIVE')) {
-        expect(pair.roles).not.toContain('TECHNICIAN');
-        expect(pair.roles).not.toContain('CONTRACTOR');
-      }
+    expect(source).not.toMatch(/@Roles\(/u);
+    for (const role of [UserRole.TECHNICIAN, UserRole.CONTRACTOR]) {
+      const granted = permissionsFor({ role });
+      expect(granted.has(AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_SUPERVISE)).toBe(false);
+      expect(granted.has(AccessPermissionKey.OPERATIONS_EXECUTION_EVENTS_REDRIVE)).toBe(false);
     }
   });
 });

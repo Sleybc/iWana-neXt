@@ -756,7 +756,11 @@ async function setAuthSession(page: Page, role: TenantRole = 'ADMIN') {
       'billing.payments.read',
       'billing.dashboard.read',
     ],
-    TECHNICIAN: ['wfm.schedule.read', 'operations.execution_orders.read', 'operations.tasks.read'],
+    TECHNICIAN: [
+      'wfm.schedule.read',
+      'operations.execution_orders.read_assigned',
+      'operations.tasks.read_assigned',
+    ],
     SUPPORT: ['assurance.tickets.read', 'wfm.schedule.read', ...crmSubscriberReadKeys('SUPPORT')],
     ACCOUNTANT: [
       'billing.invoices.read',

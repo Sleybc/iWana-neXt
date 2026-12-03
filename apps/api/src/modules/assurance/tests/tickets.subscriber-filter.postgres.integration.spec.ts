@@ -220,7 +220,9 @@ describeWithDb('Assurance tickets por suscriptor — PostgreSQL real', () => {
       ticketTenantId: randomUUID(),
     });
 
-    const result = await inTenant(() => service.list({ subscriberId } as never, actor));
+    const result = await inTenant(() =>
+      service.list({ subscriberId } as never, actor, 'ALL', undefined),
+    );
 
     expect((result.data as SupportTicket[]).map(({ id }) => id).sort()).toEqual(
       [requesterTicketId, subjectTicketId, contractTicketId, expedienteTicketId].sort(),

@@ -57,6 +57,18 @@ describe('OperationsModuleTabs', () => {
     expect(ordenes).not.toHaveAttribute('data-state', 'active');
   });
 
+  it.each([
+    [AccessPermissionKey.OPERATIONS_TASKS_READ_ASSIGNED, 'Tareas'],
+    [AccessPermissionKey.OPERATIONS_TASKS_READ_OWN, 'Tareas'],
+    [AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ_ASSIGNED, 'Órdenes de ejecución'],
+  ])('con solo %s pinta la pestaña %s y ninguna otra (ola 4)', (key, label) => {
+    mockUsePermissions.mockReturnValue(readyPermissions([key]));
+
+    render(<OperationsModuleTabs />);
+
+    expect(screen.getAllByRole('link').map((link) => link.textContent)).toEqual([label]);
+  });
+
   it('no pinta la pestaña cuyo permiso falta (nunca deshabilitada)', () => {
     mockUsePermissions.mockReturnValue(
       readyPermissions([AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ]),

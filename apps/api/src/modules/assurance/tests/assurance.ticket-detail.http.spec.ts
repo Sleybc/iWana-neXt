@@ -14,6 +14,7 @@ import { IS_PUBLIC_KEY } from '../../auth/decorators/public.decorator';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../../auth/guards/roles.guard';
 import { PermissionsGuard } from '../../access-control/guards/permissions.guard';
+import { permissionsFor } from '../../access-control/tests/role-permissions';
 import { EffectivePermissionsService } from '../../access-control/services/effective-permissions.service';
 import { AssuranceController } from '../assurance.controller';
 import { AssuranceDashboardService } from '../services/assurance-dashboard.service';
@@ -138,6 +139,8 @@ describe('AssuranceController — detalle del ticket, búsqueda y vínculo de or
       expect(tickets.getDetail).toHaveBeenCalledWith(
         TICKET,
         expect.objectContaining({ sub: 'auditor-001', role: UserRole.AUDITOR }),
+        'ALL',
+        [AccessPermissionKey.ASSURANCE_TICKETS_READ],
       );
     });
 
@@ -167,11 +170,7 @@ describe('AssuranceController — detalle del ticket, búsqueda y vínculo de or
         .set('Authorization', 'Bearer support-token')
         .expect(200)
         .expect({ id: ORDER, linkedTicket: 'NONE' });
-      expect(tickets.lookupExecutionOrder).toHaveBeenCalledWith(
-        'OTE-20261116-001',
-        TICKET,
-        expect.objectContaining({ sub: 'support-001', role: UserRole.SUPPORT }),
-      );
+      expect(tickets.lookupExecutionOrder).toHaveBeenCalledWith('OTE-20261116-001', TICKET, MANAGE);
     });
 
     it('403 cuando el servicio exige operations.execution_orders.read (S-2)', async () => {
@@ -215,7 +214,10 @@ describe('AssuranceController — detalle del ticket, búsqueda y vínculo de or
         .expect(404);
     });
 
-    it('403 para técnico y auditor (techo de roles del vínculo)', async () => {
+    it('403 para técnico y auditor: su plantilla no trae assurance.tickets.manage', async () => {
+      perms.getEffectivePermissionsForUser.mockImplementation(async (sub: string) => [
+        ...permissionsFor({ role: sub.replace(/-001$/u, '').toUpperCase() }),
+      ]);
       for (const token of ['Bearer tech-token', 'Bearer auditor-token']) {
         await request(app.getHttpServer())
           .get('/api/v1/assurance/execution-orders/lookup?number=OTE-20261116-001')
@@ -274,7 +276,10 @@ describe('AssuranceController — detalle del ticket, búsqueda y vínculo de or
         .expect(400);
     });
 
-    it('403 para técnico (mismo techo que link-work-order)', async () => {
+    it('403 para técnico: su plantilla no trae assurance.tickets.manage (como link-work-order)', async () => {
+      perms.getEffectivePermissionsForUser.mockImplementation(async (sub: string) => [
+        ...permissionsFor({ role: sub.replace(/-001$/u, '').toUpperCase() }),
+      ]);
       await request(app.getHttpServer())
         .post(`/api/v1/assurance/tickets/${TICKET}/link-execution-order`)
         .set('Authorization', 'Bearer tech-token')

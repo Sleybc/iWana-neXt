@@ -8,6 +8,7 @@ import {
   UnauthorizedException,
   UseGuards,
 } from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
 import { Test, TestingModule } from '@nestjs/testing';
 import request from 'supertest';
 import {
@@ -25,6 +26,7 @@ import { ExecutionOrdersService } from '../services/execution-orders.service';
 import { PermissionsGuard } from '../../access-control/guards/permissions.guard';
 import { ExecutionOrderAccessGuard } from '../guards/execution-order-access.guard';
 import { TenantAwareThrottlerGuard } from '../guards/tenant-aware-throttler.guard';
+import { permissionsFor } from '../../access-control/tests/role-permissions';
 import { EffectivePermissionsService } from '../../access-control/services/effective-permissions.service';
 import { ExecutionOrderResponseHeadersInterceptor } from '../interceptors/execution-order-response-headers.interceptor';
 import { ExecutionOrderProjectionConvergenceService } from '../services/execution-order-projection-convergence.service';
@@ -1122,9 +1124,9 @@ describe('ExecutionOrdersController HTTP — permisos por capacidad', () => {
     });
   });
 
-  // ─── Técnico con execute pero sin read ─────────────────────────────────
+  // ─── Ruta con execute pero sin read (D-3) ──────────────────────────────
 
-  describe('Técnico con execute pero sin read', () => {
+  describe('Clave de la ruta con execute pero sin read (la ejecución de campo la decide el servicio, D-3)', () => {
     beforeEach(() => {
       // Solo execute — sin read
       effectivePermissionsMock.mockResolvedValue([
@@ -1149,7 +1151,7 @@ describe('ExecutionOrdersController HTTP — permisos por capacidad', () => {
       });
     });
 
-    it('el técnico puede ejecutar start con permiso execute', async () => {
+    it('la ruta start solo exige execute; ser técnico de campo (read_assigned, sin read ni supervise) lo decide assertActorAccess', async () => {
       await request(app.getHttpServer())
         .post(`/api/v1/tasks/execution-orders/${ORDER_UUID}/start`)
         .set('Authorization', 'Bearer tech-token')
@@ -1426,7 +1428,9 @@ describe('ExecutionOrdersController HTTP — health/relay (fail-closed)', () => 
           useValue: {
             getEffectivePermissionsForUser: jest
               .fn()
-              .mockResolvedValue([AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ]),
+              .mockResolvedValue([
+                AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_RELAY_HEALTH_READ,
+              ]),
           },
         },
         PermissionsGuard,
@@ -1465,7 +1469,7 @@ describe('ExecutionOrdersController HTTP — health/relay (fail-closed)', () => 
     await app.close();
   });
 
-  it('devuelve 200 para NOC con permiso read (metadata tenant-scoped)', async () => {
+  it('devuelve 200 con operations.execution_orders.relay_health.read (metadata tenant-scoped)', async () => {
     const response = await request(app.getHttpServer())
       .get('/api/v1/tasks/execution-orders/health/relay')
       .set('Authorization', 'Bearer coordinator-token')
@@ -1810,19 +1814,23 @@ describe('ExecutionOrdersController HTTP — puerta de despacho (E2)', () => {
             return serviceMock;
           },
         },
-        { provide: PermissionsGuard, useValue: { canActivate: () => true } },
+        Reflector,
+        PermissionsGuard,
         { provide: ExecutionOrderAccessGuard, useValue: { canActivate: () => true } },
         TenantAwareThrottlerGuard,
         { provide: REDIS_CLIENT, useValue: unusedRedisClient },
         {
           provide: EffectivePermissionsService,
           useValue: {
-            getEffectivePermissionsForUser: jest
-              .fn()
-              .mockResolvedValue([
-                AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ,
-                AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_SUPERVISE,
-              ]),
+            // La autoridad es el permiso: coordinación trae `supervise`; el técnico, su plantilla.
+            getEffectivePermissionsForUser: jest.fn(async (sub: string) =>
+              sub.startsWith('tech-')
+                ? [...permissionsFor({ role: UserRole.TECHNICIAN })]
+                : [
+                    AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ,
+                    AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_SUPERVISE,
+                  ],
+            ),
           },
         },
         JwtAuthGuard,
@@ -1940,19 +1948,23 @@ describe('ExecutionOrdersController HTTP — anulación por error (T2)', () => {
             return serviceMock;
           },
         },
-        { provide: PermissionsGuard, useValue: { canActivate: () => true } },
+        Reflector,
+        PermissionsGuard,
         { provide: ExecutionOrderAccessGuard, useValue: { canActivate: () => true } },
         TenantAwareThrottlerGuard,
         { provide: REDIS_CLIENT, useValue: unusedRedisClient },
         {
           provide: EffectivePermissionsService,
           useValue: {
-            getEffectivePermissionsForUser: jest
-              .fn()
-              .mockResolvedValue([
-                AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ,
-                AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_SUPERVISE,
-              ]),
+            // La autoridad es el permiso: coordinación trae `supervise`; el técnico, su plantilla.
+            getEffectivePermissionsForUser: jest.fn(async (sub: string) =>
+              sub.startsWith('tech-')
+                ? [...permissionsFor({ role: UserRole.TECHNICIAN })]
+                : [
+                    AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ,
+                    AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_SUPERVISE,
+                  ],
+            ),
           },
         },
         JwtAuthGuard,

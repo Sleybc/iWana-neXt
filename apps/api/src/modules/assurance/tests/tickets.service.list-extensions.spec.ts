@@ -62,7 +62,6 @@ describe('TicketsService.list — campos del listado y orden', () => {
       {} as never,
       (withPorts ? visits : undefined) as never,
       (withPorts ? orders : undefined) as never,
-      { getEffectivePermissionsForUser: async () => permissions } as never,
       (withPorts ? names : undefined) as never,
     );
   }
@@ -124,7 +123,7 @@ describe('TicketsService.list — campos del listado y orden', () => {
   });
 
   it('nombres en una sola llamada por página, con el manager de la transacción', async () => {
-    const result = await build().list({ limit: 20 } as never, actor);
+    const result = await build().list({ limit: 20 } as never, actor, 'ALL', permissions);
     expect(names.findDisplayNames).toHaveBeenCalledTimes(1);
     expect(names.findDisplayNames).toHaveBeenCalledWith(manager, 'tenant-001', ['u-1', 'u-gone']);
     expect(
@@ -136,7 +135,7 @@ describe('TicketsService.list — campos del listado y orden', () => {
   });
 
   it('sin permisos de WFM ni órdenes no consulta esos puertos y deja nulos', async () => {
-    const result = await build().list({ limit: 20 } as never, actor);
+    const result = await build().list({ limit: 20 } as never, actor, 'ALL', permissions);
     expect(visits.findActiveForTickets).not.toHaveBeenCalled();
     expect(orders.findLatestForTicketsWithManager).not.toHaveBeenCalled();
     for (const row of result.data as Array<Record<string, unknown>>) {
@@ -151,7 +150,7 @@ describe('TicketsService.list — campos del listado y orden', () => {
       AccessPermissionKey.WFM_SCHEDULE_READ,
       AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ,
     ];
-    const result = await build().list({ limit: 20 } as never, actor);
+    const result = await build().list({ limit: 20 } as never, actor, 'ALL', permissions);
     const ids = ['t-1', 't-2', 't-3'];
     expect(visits.findActiveForTickets).toHaveBeenCalledWith(manager, 'tenant-001', ids);
     expect(orders.findLatestForTicketsWithManager).toHaveBeenCalledWith(manager, 'tenant-001', ids);
@@ -167,9 +166,21 @@ describe('TicketsService.list — campos del listado y orden', () => {
     });
   });
 
+  it('SR4-03: con solo operations.execution_orders.read_assigned también consulta y proyecta la orden vinculada', async () => {
+    permissions = [
+      AccessPermissionKey.ASSURANCE_TICKETS_READ_ASSIGNED,
+      AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ_ASSIGNED,
+    ];
+    const result = await build().list({ limit: 20 } as never, actor, 'ASSIGNED', permissions);
+    expect(orders.findLatestForTicketsWithManager).toHaveBeenCalledTimes(1);
+    expect((result.data as Array<Record<string, unknown>>)[1]!['executionOrder']).toMatchObject({
+      number: 'OTE-20261117-001',
+    });
+  });
+
   it('sin puertos cableados: todo nulo, sin fallar', async () => {
     permissions = [AccessPermissionKey.WFM_SCHEDULE_READ];
-    const result = await build(false).list({ limit: 20 } as never, actor);
+    const result = await build(false).list({ limit: 20 } as never, actor, 'ALL', permissions);
     for (const row of result.data as Array<Record<string, unknown>>) {
       expect(row['assignedUserDisplayName']).toBeNull();
       expect(row['activeVisit']).toBeNull();
@@ -178,14 +189,14 @@ describe('TicketsService.list — campos del listado y orden', () => {
   });
 
   it('order=urgency ordena en servidor; por defecto, más reciente primero', async () => {
-    await build().list({ limit: 20, order: 'urgency' } as never, actor);
+    await build().list({ limit: 20, order: 'urgency' } as never, actor, 'ALL', permissions);
     expect(orderBy).toHaveBeenCalledWith('urgency_closed', 'ASC');
     expect(addSelect.mock.calls.map(([, alias]) => alias)).toEqual(
       expect.arrayContaining(['urgency_deadline_state', 'urgency_priority', 'urgency_deadline']),
     );
 
     orderBy.mockClear();
-    await build().list({ limit: 20 } as never, actor);
+    await build().list({ limit: 20 } as never, actor, 'ALL', permissions);
     expect(orderBy).toHaveBeenCalledWith('st.created_at', 'DESC');
   });
 

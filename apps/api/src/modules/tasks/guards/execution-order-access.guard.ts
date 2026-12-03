@@ -19,6 +19,7 @@ export class ExecutionOrderAccessGuard implements CanActivate {
       user?: JwtPayload;
       params?: { id?: string; eventId?: string };
       method?: string;
+      effectivePermissions?: Iterable<string>;
     }>();
     const id = request.params?.id;
     const actor = request.user;
@@ -53,12 +54,14 @@ export class ExecutionOrderAccessGuard implements CanActivate {
     const requiresTechnicalExecution = requiredPermissions
       ? requiredPermissions.includes(AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_EXECUTE)
       : write;
-    const requiresSupervisionScope = requiredPermissions?.includes(
-      AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_SUPERVISE,
-    );
+    const requiresSupervisionScope =
+      requiredPermissions?.includes(AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_SUPERVISE) ||
+      requiredPermissions?.includes(AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_RECONCILE);
+    // D-3: la decisión sale de los permisos efectivos que dejó PermissionsGuard; sin ellos, 404.
     await this.executionOrdersService.assertActorAccess(
       id,
       actor,
+      request.effectivePermissions ? new Set(request.effectivePermissions) : undefined,
       write,
       requiresTechnicalExecution,
       requiresSupervisionScope,

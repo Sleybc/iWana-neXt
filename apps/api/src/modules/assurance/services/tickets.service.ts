@@ -44,7 +44,6 @@ import {
   TicketSubjectType,
   TicketTimelineEventType,
   TicketType,
-  UserRole,
   AccessPermissionKey,
   type ExecutionOrderLookupResponse,
   type LinkExecutionOrderResponse,
@@ -54,7 +53,6 @@ import {
   type TicketPartyRef,
   type LinkExecutionOrderBody,
   LinkExecutionOrderBodySchema,
-  CRM_SUBSCRIBER_EMBED_READ_PERMISSIONS,
 } from '@iwana/shared';
 import {
   AssignTicketInput,
@@ -102,32 +100,40 @@ import {
   type ExecutionOrderReadPort,
   type TicketExecutionOrderSummary,
 } from '../../tasks/ports/execution-order-read.port';
-import { EffectivePermissionsService } from '../../access-control/services/effective-permissions.service';
+import type { ReadAccessScope } from '../../access-control/decorators/read-scope-permissions.decorator';
 import {
   allowedTicketTransitions,
   isValidTicketTransition,
   needsPqrCompletionCheck,
   requiresPqrCompletion,
-  TICKET_OWNERSHIP_RESTRICTED_ROLES,
+  assertTicketScope,
   assertTicketWritable,
 } from './ticket-transitions';
 
-const RESTRICTED_ROLES: readonly UserRole[] = TICKET_OWNERSHIP_RESTRICTED_ROLES;
-
-/** Tipos de referencia que CRM sabe nombrar, con los permisos de lectura que acepta cada uno. */
-const CRM_PARTY_READ_PERMISSIONS: Readonly<
-  Record<CrmTicketPartyLookup['type'], readonly AccessPermissionKey[]>
-> = {
-  SUBSCRIBER: CRM_SUBSCRIBER_EMBED_READ_PERMISSIONS,
-  CONTRACT: CRM_SUBSCRIBER_EMBED_READ_PERMISSIONS,
-  EXPEDIENTE: [AccessPermissionKey.CRM_EXPEDIENTES_READ],
-};
-
+/**
+ * Quien puede leer el nombre de la parte CRM (D-6). Suscriptor y contrato piden `list` o `read`; con
+ * `read_assigned` solo cuando el ticket se ve con alcance «asignados» (el suscriptor que le toca).
+ * Expediente pide `crm.expedientes.read`.
+ */
 function canReadCrmParty(
   permissions: ReadonlySet<string>,
   type: CrmTicketPartyLookup['type'],
+  scope: ReadAccessScope,
 ): boolean {
-  return CRM_PARTY_READ_PERMISSIONS[type].some((permission) => permissions.has(permission));
+  if (type === 'EXPEDIENTE') return permissions.has(AccessPermissionKey.CRM_EXPEDIENTES_READ);
+  return (
+    permissions.has(AccessPermissionKey.CRM_SUBSCRIBERS_LIST) ||
+    permissions.has(AccessPermissionKey.CRM_SUBSCRIBERS_READ) ||
+    (scope !== 'ALL' && permissions.has(AccessPermissionKey.CRM_SUBSCRIBERS_READ_ASSIGNED))
+  );
+}
+
+/** SR4-03: la orden vinculada se ve con `read` o `read_assigned` (antes, solo `read`). */
+function canReadExecutionOrders(permissions: ReadonlySet<string>): boolean {
+  return (
+    permissions.has(AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ) ||
+    permissions.has(AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ_ASSIGNED)
+  );
 }
 
 function crmPartyType(type: string | null | undefined): CrmTicketPartyLookup['type'] | null {
@@ -257,8 +263,6 @@ export class TicketsService {
     @Optional()
     @Inject(EXECUTION_ORDER_READ_PORT)
     private readonly executionOrderReadPort?: ExecutionOrderReadPort,
-    @Optional()
-    private readonly effectivePermissionsService?: EffectivePermissionsService,
     @Optional()
     @Inject(AssuranceAssigneeNamesPort)
     private readonly assigneeNamesPort?: AssuranceAssigneeNamesPort,
@@ -483,11 +487,16 @@ export class TicketsService {
     return created;
   }
 
-  async list(query: ListTicketsQueryInput, actor: JwtPayload): Promise<ListTicketsResponseDto> {
+  async list(
+    query: ListTicketsQueryInput,
+    actor: JwtPayload,
+    scope: ReadAccessScope,
+    requestPermissions: readonly string[] | undefined,
+  ): Promise<ListTicketsResponseDto> {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
     const validated = ListTicketsQuerySchema.parse(query);
     const { page, limit } = clampPage(validated.page, validated.limit);
-    const permissions = await this.loadPermissions(actor);
+    const permissions = new Set(requestPermissions ?? []);
     const subscriberContractIds = validated.subscriberId
       ? await this.crmSubscriberReadPort.listContractIds(
           tenantId,
@@ -504,7 +513,7 @@ export class TicketsService {
       : null;
 
     const slaCaseExpr = SLA_BREACH_CASE_SQL;
-    const canReadSubscribers = canReadCrmParty(permissions, 'SUBSCRIBER');
+    const canReadSubscribers = canReadCrmParty(permissions, 'SUBSCRIBER', scope);
 
     const result = await runInTenantSchema(this.dataSource, schemaName, async (qr) => {
       const qb = qr.manager
@@ -512,7 +521,8 @@ export class TicketsService {
         .where('st.tenant_id = :tenantId', { tenantId })
         .addSelect(slaCaseExpr, 'sla_breach_status');
 
-      if (RESTRICTED_ROLES.includes(actor.role as UserRole)) {
+      // SR4-06: con alcance «asignados» el filtro `assignedUserId` del query se ignora.
+      if (scope !== 'ALL') {
         qb.andWhere('st.assigned_user_id = :actorId', { actorId: actor.sub });
       } else if (validated.assignedUserId) {
         qb.andWhere('st.assigned_user_id = :assignedUserId', {
@@ -607,7 +617,7 @@ export class TicketsService {
         .getRawAndEntities();
 
       // Merge: el campo derivado sla_breach_status viaja en raw
-      const extensions = await this.loadListExtensions(qr, tenantId, entities, permissions);
+      const extensions = await this.loadListExtensions(qr, tenantId, entities, permissions, scope);
       const data = entities.map((ticket, idx) => ({
         ...ticket,
         slaBreachStatus: (raw[idx] as Record<string, unknown>)?.sla_breach_status,
@@ -634,7 +644,7 @@ export class TicketsService {
     };
   }
 
-  async getById(id: string, actor: JwtPayload): Promise<SupportTicket> {
+  async getById(id: string, actor: JwtPayload, scope: ReadAccessScope): Promise<SupportTicket> {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
 
     return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
@@ -644,7 +654,7 @@ export class TicketsService {
         throw new NotFoundException(`Ticket ${id} no encontrado`);
       }
 
-      this._ensureOwnership(ticket, actor);
+      assertTicketScope(ticket, actor, scope);
       return { ...ticket, slaBreachStatus: this.slaService.deriveBreachStatus(ticket) };
     });
   }
@@ -655,23 +665,29 @@ export class TicketsService {
    * con el manager de esta transacción: una conexión por petición. Visita y orden solo con el
    * permiso de lectura de su módulo, como el listado (CA-12): sin él, ni se consultan.
    */
-  async getDetail(id: string, actor: JwtPayload): Promise<TicketDetailView> {
+  async getDetail(
+    id: string,
+    actor: JwtPayload,
+    scope: ReadAccessScope,
+    requestPermissions: readonly string[] | undefined,
+  ): Promise<TicketDetailView> {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
-    const permissions = await this.loadPermissions(actor);
+    // D-7: los permisos del request; sin ellos, ninguno.
+    const permissions = new Set(requestPermissions ?? []);
 
     return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
       const ticket = await qr.manager.findOne(SupportTicket, { where: { id, tenantId } });
       if (!ticket) {
         throw new NotFoundException(`Ticket ${id} no encontrado`);
       }
-      this._ensureOwnership(ticket, actor);
+      assertTicketScope(ticket, actor, scope);
 
       const { requester, relatedTo } = (
-        await this.resolvePartiesForTickets([ticket], qr, permissions, true)
+        await this.resolvePartiesForTickets([ticket], qr, permissions, true, scope)
       ).get(ticket.id)!;
 
       const canReadVisits = permissions.has(AccessPermissionKey.WFM_SCHEDULE_READ);
-      const canReadOrders = permissions.has(AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ);
+      const canReadOrders = canReadExecutionOrders(permissions);
 
       const activeVisit =
         this.fieldServiceWorkPort && canReadVisits
@@ -716,16 +732,16 @@ export class TicketsService {
   /**
    * Búsqueda exacta de una orden de ejecución por número (bloque L). 404 si no existe o
    * está anulada. Sin datos del cliente. Además de `assurance.tickets.manage` (controlador)
-   * exige `operations.execution_orders.read` con los permisos efectivos, para cubrir perfiles
+   * exige `operations.execution_orders.read` o `read_assigned` con los permisos efectivos, para cubrir perfiles
    * personalizados (S-2): sin él, 403 sin consultar.
    */
   async lookupExecutionOrder(
     executionOrderNumber: string,
     ticketId: string | undefined,
-    actor: JwtPayload,
+    requestPermissions: readonly string[] | undefined,
   ): Promise<ExecutionOrderLookupResponse> {
-    const permissions = await this.loadPermissions(actor);
-    if (!permissions.has(AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ)) {
+    const permissions = new Set(requestPermissions ?? []);
+    if (!canReadExecutionOrders(permissions)) {
       throw new ForbiddenException({
         code: 'EXECUTION_ORDERS_READ_REQUIRED',
         message: 'No tienes permiso para consultar órdenes de trabajo.',
@@ -758,14 +774,7 @@ export class TicketsService {
     const port = this.requireExecutionOrderReadPort();
 
     return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
-      const ticket = await qr.manager.findOne(SupportTicket, {
-        where: { id, tenantId },
-        lock: { mode: 'pessimistic_write' },
-      });
-      if (!ticket) {
-        throw new NotFoundException(`Ticket ${id} no encontrado`);
-      }
-      this._ensureOwnership(ticket, actor);
+      const ticket = await this.lockTicket(qr, id, tenantId, actor, 'ALL');
       assertTicketWritable(ticket);
       await this.crmSubscriberReadPort.assertWritableReferences(
         ticketTitularReferences(ticket),
@@ -816,13 +825,14 @@ export class TicketsService {
     tenantId: string,
     tickets: readonly SupportTicket[],
     permissions: ReadonlySet<string>,
+    scope: ReadAccessScope,
   ): Promise<(ticket: SupportTicket) => TicketListItemExtension> {
     const ticketIds = tickets.map((ticket) => ticket.id);
     const assigneeIds = tickets
       .map((ticket) => ticket.assignedUserId)
       .filter((id): id is string => typeof id === 'string' && id.length > 0);
     const canReadVisits = permissions.has(AccessPermissionKey.WFM_SCHEDULE_READ);
-    const canReadOrders = permissions.has(AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ);
+    const canReadOrders = canReadExecutionOrders(permissions);
     const empty = new Map<string, never>();
     const manager = qr.manager;
 
@@ -844,7 +854,7 @@ export class TicketsService {
         : empty;
     const parties =
       tickets.length > 0
-        ? await this.resolvePartiesForTickets(tickets, qr, permissions, false)
+        ? await this.resolvePartiesForTickets(tickets, qr, permissions, false, scope)
         : new Map<string, { requester: TicketPartyRef }>();
 
     return (ticket) => {
@@ -870,14 +880,6 @@ export class TicketsService {
     };
   }
 
-  /** Permisos efectivos de quien consulta; sin el servicio, ninguno (fail-closed). */
-  private async loadPermissions(actor: JwtPayload): Promise<ReadonlySet<string>> {
-    if (!this.effectivePermissionsService) return new Set();
-    return new Set(
-      await this.effectivePermissionsService.getEffectivePermissionsForUser(actor.sub),
-    );
-  }
-
   /**
    * Nombres del solicitante y del relacionado (R4), del detalle y del listado (spec MOD10 bandeja
    * §3 L), en lote: una lectura CRM por llamada. El nombre sale nulo sin permiso de lectura CRM
@@ -889,6 +891,7 @@ export class TicketsService {
     qr: QueryRunner,
     permissions: ReadonlySet<string>,
     includeRelated: boolean,
+    scope: ReadAccessScope,
   ): Promise<Map<string, { requester: TicketPartyRef; relatedTo: TicketPartyRef | null }>> {
     type Slot = { type: string; refId: string | null };
     const slotsOf = (ticket: SupportTicket): [Slot, Slot | null] => [
@@ -905,7 +908,12 @@ export class TicketsService {
         if (!slot) continue;
         const crmType = crmPartyType(slot.type);
         const key = `${crmType}:${slot.refId}`;
-        if (crmType && slot.refId && canReadCrmParty(permissions, crmType) && !seen.has(key)) {
+        if (
+          crmType &&
+          slot.refId &&
+          canReadCrmParty(permissions, crmType, scope) &&
+          !seen.has(key)
+        ) {
           seen.add(key);
           lookups.push({ type: crmType, id: slot.refId });
         }
@@ -937,7 +945,7 @@ export class TicketsService {
       if (!slot.refId) {
         return { ...base, displayName: null, nameState: 'NOT_FOUND', profile: null };
       }
-      if (!canReadCrmParty(permissions, crmType)) {
+      if (!canReadCrmParty(permissions, crmType, scope)) {
         return { ...base, displayName: null, nameState: 'NOT_PERMITTED', profile: null };
       }
       if (resolved === null) {
@@ -966,14 +974,20 @@ export class TicketsService {
     );
   }
 
-  async update(id: string, input: UpdateTicketInput, actor: JwtPayload): Promise<SupportTicket> {
-    return this._update(id, input, actor);
+  async update(
+    id: string,
+    input: UpdateTicketInput,
+    actor: JwtPayload,
+    scope: ReadAccessScope,
+  ): Promise<SupportTicket> {
+    return this._update(id, input, actor, scope);
   }
 
   private async _update(
     id: string,
     input: UpdateTicketInput,
     actor: JwtPayload,
+    scope: ReadAccessScope,
     assignmentNote?: string | null,
   ): Promise<SupportTicket> {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
@@ -981,16 +995,7 @@ export class TicketsService {
 
     return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
       // Bloqueo de fila: un cierre concurrente espera o se ve aquí ya confirmado.
-      const ticket = await qr.manager.findOne(SupportTicket, {
-        where: { id, tenantId },
-        lock: { mode: 'pessimistic_write' },
-      });
-
-      if (!ticket) {
-        throw new NotFoundException(`Ticket ${id} no encontrado`);
-      }
-
-      this._ensureOwnership(ticket, actor);
+      const ticket = await this.lockTicket(qr, id, tenantId, actor, scope);
 
       assertTicketWritable(ticket);
 
@@ -1142,6 +1147,7 @@ export class TicketsService {
         queueName: validated.queueName,
       },
       actor,
+      'ALL',
       validated.note,
     );
   }
@@ -1150,6 +1156,7 @@ export class TicketsService {
     id: string,
     input: TransitionTicketInput,
     actor: JwtPayload,
+    scope: ReadAccessScope,
   ): Promise<SupportTicket> {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
     const validated = TransitionTicketSchema.parse(input);
@@ -1157,16 +1164,7 @@ export class TicketsService {
     return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
       // Bloqueo de fila: una corrección de la fecha de presentación concurrente espera y el estado
       // de plazo se deriva con el plazo vigente.
-      const ticket = await qr.manager.findOne(SupportTicket, {
-        where: { id, tenantId },
-        lock: { mode: 'pessimistic_write' },
-      });
-
-      if (!ticket) {
-        throw new NotFoundException(`Ticket ${id} no encontrado`);
-      }
-
-      this._ensureOwnership(ticket, actor);
+      const ticket = await this.lockTicket(qr, id, tenantId, actor, scope);
 
       if (!isValidTicketTransition(ticket.status, validated.status)) {
         throw new BadRequestException(
@@ -1264,21 +1262,13 @@ export class TicketsService {
     id: string,
     input: RequestFieldServiceInput,
     actor: JwtPayload,
+    scope: ReadAccessScope,
   ): Promise<SupportTicket> {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
     const validated = RequestFieldServiceSchema.parse(input);
 
     return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
-      const ticket = await qr.manager.findOne(SupportTicket, {
-        where: { id, tenantId },
-        lock: { mode: 'pessimistic_write' },
-      });
-
-      if (!ticket) {
-        throw new NotFoundException(`Ticket ${id} no encontrado`);
-      }
-
-      this._ensureOwnership(ticket, actor);
+      const ticket = await this.lockTicket(qr, id, tenantId, actor, scope);
       assertTicketWritable(ticket);
 
       await this.crmSubscriberReadPort.assertWritableReferences(
@@ -1348,16 +1338,7 @@ export class TicketsService {
     const validated = LinkWorkOrderSchema.parse(input);
 
     return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
-      const ticket = await qr.manager.findOne(SupportTicket, {
-        where: { id, tenantId },
-        lock: { mode: 'pessimistic_write' },
-      });
-
-      if (!ticket) {
-        throw new NotFoundException(`Ticket ${id} no encontrado`);
-      }
-
-      this._ensureOwnership(ticket, actor);
+      const ticket = await this.lockTicket(qr, id, tenantId, actor, 'ALL');
       assertTicketWritable(ticket);
 
       await this.crmSubscriberReadPort.assertWritableReferences(
@@ -1396,10 +1377,30 @@ export class TicketsService {
     });
   }
 
-  private _ensureOwnership(ticket: SupportTicket, actor: JwtPayload): void {
-    if (RESTRICTED_ROLES.includes(actor.role as UserRole) && ticket.assignedUserId !== actor.sub) {
-      throw new ForbiddenException('No tienes acceso a este ticket');
+  /**
+   * Carga el ticket con bloqueo de fila. Con alcance «asignados» comprueba la propiedad antes de
+   * bloquear (SR4-06: ningún bloqueo ni escritura antes del alcance) y de nuevo con la fila ya
+   * bloqueada, por si se reasignó entre las dos lecturas.
+   */
+  private async lockTicket(
+    qr: QueryRunner,
+    id: string,
+    tenantId: string,
+    actor: JwtPayload,
+    scope: ReadAccessScope,
+  ): Promise<SupportTicket> {
+    if (scope !== 'ALL') {
+      const probe = await qr.manager.findOne(SupportTicket, { where: { id, tenantId } });
+      if (!probe) throw new NotFoundException(`Ticket ${id} no encontrado`);
+      assertTicketScope(probe, actor, scope);
     }
+    const ticket = await qr.manager.findOne(SupportTicket, {
+      where: { id, tenantId },
+      lock: { mode: 'pessimistic_write' },
+    });
+    if (!ticket) throw new NotFoundException(`Ticket ${id} no encontrado`);
+    assertTicketScope(ticket, actor, scope);
+    return ticket;
   }
 
   /**

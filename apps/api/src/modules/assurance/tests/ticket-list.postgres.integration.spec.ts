@@ -159,7 +159,9 @@ describeWithDb('Assurance listado de tickets paso 2 — PostgreSQL real', () => 
   }
 
   const list = (query: Record<string, unknown> = {}) =>
-    inTenant(() => service.list({ subscriberId, limit: 100, ...query } as never, actor));
+    inTenant(() =>
+      service.list({ subscriberId, limit: 100, ...query } as never, actor, 'ALL', permissions),
+    );
 
   const byId = async (query: Record<string, unknown> = {}) => {
     const result = await list(query);
@@ -246,7 +248,6 @@ describeWithDb('Assurance listado de tickets paso 2 — PostgreSQL real', () => 
       {} as never,
       new FieldServiceWorkAdapter(),
       executionOrders,
-      { getEffectivePermissionsForUser: async () => permissions } as never,
       new AssuranceAssigneeNamesAdapter(),
     );
   }, 240_000);

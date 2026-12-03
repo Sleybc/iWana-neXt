@@ -703,7 +703,11 @@ describe('MOD13 runtime OpenAPI contract', () => {
         path: '/network/provisioning/orders/{executionOrderId}/context',
         method: 'get',
         value: {
-          anyOf: ['network.provisioning.read', 'operations.execution_orders.read'],
+          anyOf: [
+            'network.provisioning.read',
+            'operations.execution_orders.read',
+            'operations.execution_orders.read_assigned',
+          ],
         },
       },
     ] as const;

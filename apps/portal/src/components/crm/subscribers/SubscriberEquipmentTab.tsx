@@ -13,11 +13,14 @@ import {
 } from '@iwana/ui';
 import { History, MoreHorizontal, Package, Router } from 'lucide-react';
 import {
-  AccessPermissionKey,
   getInventoryUnitOfMeasureLabel,
   type SubscriberEquipmentItem,
   type SubscriberMaterialItem,
 } from '@iwana/shared';
+import {
+  EXECUTION_ORDERS_READ_PERMISSIONS,
+  hasAnyOf,
+} from '@/components/access-control/permission-groups';
 import { usePermissions } from '@/components/access-control/permissions-context';
 import { SerializedAssetDetailDrawer } from '@/components/inventory/SerializedAssetDetailDrawer';
 import { useSerializedAssetDetail } from '@/components/inventory/use-serialized-asset-detail';
@@ -340,9 +343,7 @@ function InstalledEquipmentSection({
                     <EquipmentActionsMenu
                       item={item}
                       orderHref={orderHref(item.executionOrderRefId)}
-                      onOpenDetail={
-                        anonymized ? null : () => void assetDetail.open(item.assetId)
-                      }
+                      onOpenDetail={anonymized ? null : () => void assetDetail.open(item.assetId)}
                       onCopy={(label, value) => void copy(label, value)}
                     />
                   </td>
@@ -633,7 +634,7 @@ export function SubscriberEquipmentTab({
   anonymized: boolean;
 }) {
   const { hasPermission } = usePermissions();
-  const canOpenOrders = hasPermission(AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ);
+  const canOpenOrders = hasAnyOf(hasPermission, EXECUTION_ORDERS_READ_PERMISSIONS);
   const orderHref = (executionOrderRefId: string | null) =>
     executionOrderRefId && canOpenOrders && !anonymized
       ? executionOrderHref(executionOrderRefId)

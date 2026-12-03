@@ -33,11 +33,9 @@ import {
   LinkExecutionOrderBodySchema,
   TICKET_ATTACHMENTS_MAX_PER_COMMENT,
   TICKET_COMMENT_ATTACHMENTS_REQUEST_MAX_BYTES,
-  UserRole,
   type ExecutionOrderLookupQuery,
   type LinkExecutionOrderBody,
 } from '@iwana/shared';
-import { TICKET_STATUS_CHANGE_ROLES } from './services/ticket-transitions';
 import {
   EXECUTION_ORDER_LOOKUP_OPENAPI,
   EXECUTION_ORDER_NUMBER_QUERY_OPENAPI,
@@ -51,10 +49,15 @@ import { AuditOmitResponseFields } from '../audit/decorators/audit-omit-response
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
 import { resolveRouteRateLimit } from '../../common/rate-limit-env';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
-import { Roles } from '../auth/decorators/roles.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { Permissions } from '../access-control/decorators/permissions.decorator';
+import {
+  ReadScopePermissions,
+  RequestAccessScope,
+  type ReadAccessScope,
+} from '../access-control/decorators/read-scope-permissions.decorator';
+import { RequestPermissions } from '../access-control/decorators/request-permissions.decorator';
 import { PermissionsGuard } from '../access-control/guards/permissions.guard';
 import { JwtPayload } from '../auth/interfaces/jwt-payload.interface';
 import {
@@ -108,6 +111,7 @@ import {
 } from './ticket-list.openapi';
 import { AudienceGuard } from '../auth/guards/audience.guard';
 import { TenantAudience } from '../auth/decorators/audience.decorator';
+import { documentRoutePermissions } from '../access-control/decorators/document-route-permissions';
 
 const dashboardSummarySchema = {
   type: 'object',
@@ -173,15 +177,10 @@ export class AssuranceController {
   ) {}
 
   @Get('tickets')
-  @Roles(
-    UserRole.ADMIN,
-    UserRole.NOC,
-    UserRole.SUPPORT,
-    UserRole.TECHNICIAN,
-    UserRole.CONTRACTOR,
-    UserRole.AUDITOR,
-  )
-  @Permissions(AccessPermissionKey.ASSURANCE_TICKETS_READ)
+  @ReadScopePermissions({
+    all: AccessPermissionKey.ASSURANCE_TICKETS_READ,
+    assigned: AccessPermissionKey.ASSURANCE_TICKETS_READ_ASSIGNED,
+  })
   @ApiOperation({ summary: 'Listar tickets del tenant' })
   @ApiQuery({ name: 'page', required: false, type: Number, example: 1, minimum: 1 })
   @ApiQuery({ name: 'limit', required: false, type: Number, example: 20 })
@@ -211,13 +210,14 @@ export class AssuranceController {
   async listTickets(
     @Query(new ZodValidationPipe(ListTicketsQuerySchema)) query: ListTicketsQueryDto,
     @CurrentUser() actor: JwtPayload,
+    @RequestAccessScope() scope: ReadAccessScope,
+    @RequestPermissions() permissions: readonly string[] | undefined,
   ) {
-    const result = await this.ticketsService.list(query, actor);
-    return this.attachmentsService.decorateTicketList(result, actor);
+    const result = await this.ticketsService.list(query, actor, scope, permissions);
+    return this.attachmentsService.decorateTicketList(result, new Set(permissions ?? []));
   }
 
   @Post('tickets')
-  @Roles(UserRole.ADMIN, UserRole.NOC, UserRole.SUPPORT)
   @Permissions(AccessPermissionKey.ASSURANCE_TICKETS_MANAGE)
   @ApiOperation({ summary: 'Crear ticket de service assurance' })
   @ApiResponse({
@@ -233,7 +233,6 @@ export class AssuranceController {
   }
 
   @Post('tickets/find-or-create-installation')
-  @Roles(UserRole.ADMIN, UserRole.NOC, UserRole.SUPPORT)
   @Permissions(AccessPermissionKey.ASSURANCE_TICKETS_MANAGE)
   @ApiOperation({ summary: 'Buscar o crear ticket de instalación para expediente' })
   @ApiResponse({ status: 200, description: 'Ticket encontrado o creado' })
@@ -244,20 +243,25 @@ export class AssuranceController {
 
   @Patch('tickets/:id/status')
   @HttpCode(HttpStatus.OK)
-  @Roles(...TICKET_STATUS_CHANGE_ROLES)
-  @Permissions(AccessPermissionKey.ASSURANCE_TICKETS_MANAGE)
+  @ReadScopePermissions({
+    all: AccessPermissionKey.ASSURANCE_TICKETS_MANAGE,
+    assigned: AccessPermissionKey.ASSURANCE_TICKETS_MANAGE_ASSIGNED,
+  })
   @ApiOperation({ summary: 'Transicionar estado del ticket' })
   transitionTicketStatus(
     @Param('id', ParseUUIDPipe) id: string,
     @Body(new ZodValidationPipe(TransitionTicketSchema)) dto: TransitionTicketDto,
     @CurrentUser() actor: JwtPayload,
+    @RequestAccessScope() scope: ReadAccessScope,
   ) {
-    return this.ticketsService.transitionStatus(id, dto, actor);
+    return this.ticketsService.transitionStatus(id, dto, actor, scope);
   }
 
   @Post('tickets/:id/comments')
-  @Roles(UserRole.ADMIN, UserRole.NOC, UserRole.SUPPORT, UserRole.TECHNICIAN, UserRole.CONTRACTOR)
-  @Permissions(AccessPermissionKey.ASSURANCE_TICKETS_MANAGE)
+  @ReadScopePermissions({
+    all: AccessPermissionKey.ASSURANCE_TICKETS_MANAGE,
+    assigned: AccessPermissionKey.ASSURANCE_TICKETS_MANAGE_ASSIGNED,
+  })
   @ApiOperation({ summary: 'Agregar comentario al ticket (sin archivos; trae `attachments: []`)' })
   @ApiParam({ name: 'id', format: 'uuid' })
   @ApiResponse({
@@ -269,15 +273,18 @@ export class AssuranceController {
     @Param('id', ParseUUIDPipe) id: string,
     @Body(new ZodValidationPipe(AddCommentSchema)) dto: AddCommentDto,
     @CurrentUser() actor: JwtPayload,
+    @RequestAccessScope() scope: ReadAccessScope,
   ) {
-    await this.ticketsService.getById(id, actor);
-    const comment = await this.commentsService.addComment(id, dto, actor);
+    await this.ticketsService.getById(id, actor, scope);
+    const comment = await this.commentsService.addComment(id, dto, actor, scope);
     return { ...comment, attachments: [] };
   }
 
   @Post('tickets/:id/comments/with-attachments')
-  @Roles(UserRole.ADMIN, UserRole.NOC, UserRole.SUPPORT, UserRole.TECHNICIAN, UserRole.CONTRACTOR)
-  @Permissions(AccessPermissionKey.ASSURANCE_TICKETS_MANAGE)
+  @ReadScopePermissions({
+    all: AccessPermissionKey.ASSURANCE_TICKETS_MANAGE,
+    assigned: AccessPermissionKey.ASSURANCE_TICKETS_MANAGE_ASSIGNED,
+  })
   @AuditOmitResponseFields('filename')
   // S-3: hasta 110 MB por petición en memoria; acotado como la subida de medios.
   @Throttle({ global: { ttl: 60000, limit: resolveRouteRateLimit(10) } })
@@ -354,42 +361,43 @@ export class AssuranceController {
     dto: AddCommentWithAttachmentsInput,
     @UploadedFiles() files: Express.Multer.File[] | undefined,
     @CurrentUser() actor: JwtPayload,
+    @RequestAccessScope() scope: ReadAccessScope,
   ) {
-    return this.attachmentsService.createCommentWithAttachments(id, dto, files ?? [], actor);
+    return this.attachmentsService.createCommentWithAttachments(id, dto, files ?? [], actor, scope);
   }
 
   @Get('tickets/:id/comments')
-  @Roles(
-    UserRole.ADMIN,
-    UserRole.NOC,
-    UserRole.SUPPORT,
-    UserRole.TECHNICIAN,
-    UserRole.CONTRACTOR,
-    UserRole.AUDITOR,
-  )
-  @Permissions(AccessPermissionKey.ASSURANCE_TICKETS_READ)
+  @ReadScopePermissions({
+    all: AccessPermissionKey.ASSURANCE_TICKETS_READ,
+    assigned: AccessPermissionKey.ASSURANCE_TICKETS_READ_ASSIGNED,
+  })
   @ApiOperation({ summary: 'Listar comentarios del ticket' })
   @ApiParam({ name: 'id', format: 'uuid' })
   @ApiOkResponse({
     description: 'Comentarios visibles; cada uno con sus `attachments` (`[]` si no tiene).',
     schema: TICKET_COMMENT_LIST_WITH_ATTACHMENTS_OPENAPI,
   })
-  async listComments(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() actor: JwtPayload) {
-    await this.ticketsService.getById(id, actor);
-    const comments = await this.commentsService.listComments(id, actor);
+  async listComments(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() actor: JwtPayload,
+    @RequestAccessScope() scope: ReadAccessScope,
+    @RequestPermissions() permissions: readonly string[] | undefined,
+  ) {
+    await this.ticketsService.getById(id, actor, scope);
+    const comments = await this.commentsService.listComments(
+      id,
+      actor,
+      scope,
+      new Set(permissions ?? []),
+    );
     return this.attachmentsService.decorateComments(comments);
   }
 
   @Get('tickets/:id/attachments')
-  @Roles(
-    UserRole.ADMIN,
-    UserRole.NOC,
-    UserRole.SUPPORT,
-    UserRole.TECHNICIAN,
-    UserRole.CONTRACTOR,
-    UserRole.AUDITOR,
-  )
-  @Permissions(AccessPermissionKey.ASSURANCE_TICKETS_READ)
+  @ReadScopePermissions({
+    all: AccessPermissionKey.ASSURANCE_TICKETS_READ,
+    assigned: AccessPermissionKey.ASSURANCE_TICKETS_READ_ASSIGNED,
+  })
   @ApiOperation({
     summary: 'Listar los adjuntos del ticket que el usuario puede ver (sección «Adjuntos (N)»)',
   })
@@ -398,20 +406,20 @@ export class AssuranceController {
     description: 'Adjuntos de los comentarios visibles, del más antiguo al más reciente.',
     schema: { type: 'array', items: TICKET_COMMENT_ATTACHMENT_OPENAPI },
   })
-  listAttachments(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() actor: JwtPayload) {
-    return this.attachmentsService.listForTicket(id, actor);
+  listAttachments(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() actor: JwtPayload,
+    @RequestAccessScope() scope: ReadAccessScope,
+    @RequestPermissions() permissions: readonly string[] | undefined,
+  ) {
+    return this.attachmentsService.listForTicket(id, actor, scope, new Set(permissions ?? []));
   }
 
   @Get('tickets/:id/attachments/:attachmentId/link')
-  @Roles(
-    UserRole.ADMIN,
-    UserRole.NOC,
-    UserRole.SUPPORT,
-    UserRole.TECHNICIAN,
-    UserRole.CONTRACTOR,
-    UserRole.AUDITOR,
-  )
-  @Permissions(AccessPermissionKey.ASSURANCE_TICKETS_READ)
+  @ReadScopePermissions({
+    all: AccessPermissionKey.ASSURANCE_TICKETS_READ,
+    assigned: AccessPermissionKey.ASSURANCE_TICKETS_READ_ASSIGNED,
+  })
   @ApiOperation({
     summary: 'Enlace firmado (5 minutos) para abrir o descargar un adjunto',
     description:
@@ -432,12 +440,20 @@ export class AssuranceController {
     @Param('attachmentId', ParseUUIDPipe) attachmentId: string,
     @Query(new ZodValidationPipe(TicketAttachmentLinkQuerySchema)) query: TicketAttachmentLinkQuery,
     @CurrentUser() actor: JwtPayload,
+    @RequestAccessScope() scope: ReadAccessScope,
+    @RequestPermissions() permissions: readonly string[] | undefined,
   ) {
-    return this.attachmentsService.signLink(id, attachmentId, query.disposition, actor);
+    return this.attachmentsService.signLink(
+      id,
+      attachmentId,
+      query.disposition,
+      actor,
+      scope,
+      new Set(permissions ?? []),
+    );
   }
 
   @Post('tickets/:id/assign')
-  @Roles(UserRole.ADMIN, UserRole.NOC, UserRole.SUPPORT)
   @Permissions(AccessPermissionKey.ASSURANCE_TICKETS_MANAGE)
   @ApiOperation({ summary: 'Asignar responsable o cola del ticket' })
   assignTicket(
@@ -449,24 +465,30 @@ export class AssuranceController {
   }
 
   @Get('tickets/:id/timeline')
-  @Roles(
-    UserRole.ADMIN,
-    UserRole.NOC,
-    UserRole.SUPPORT,
-    UserRole.TECHNICIAN,
-    UserRole.CONTRACTOR,
-    UserRole.AUDITOR,
-  )
-  @Permissions(AccessPermissionKey.ASSURANCE_TICKETS_READ)
+  @ReadScopePermissions({
+    all: AccessPermissionKey.ASSURANCE_TICKETS_READ,
+    assigned: AccessPermissionKey.ASSURANCE_TICKETS_READ_ASSIGNED,
+  })
   @ApiOperation({ summary: 'Listar timeline del ticket' })
-  async listTimeline(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() actor: JwtPayload) {
-    await this.ticketsService.getById(id, actor);
-    return redactAssignmentNotes(await this.timelineService.listTimeline(id), actor);
+  async listTimeline(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() actor: JwtPayload,
+    @RequestAccessScope() scope: ReadAccessScope,
+    @RequestPermissions() permissions: readonly string[] | undefined,
+  ) {
+    await this.ticketsService.getById(id, actor, scope);
+    return redactAssignmentNotes(
+      await this.timelineService.listTimeline(id),
+      actor,
+      new Set(permissions ?? []),
+    );
   }
 
   @Post('tickets/:id/field-service')
-  @Roles(UserRole.ADMIN, UserRole.NOC, UserRole.SUPPORT, UserRole.TECHNICIAN, UserRole.CONTRACTOR)
-  @Permissions(AccessPermissionKey.ASSURANCE_TICKETS_MANAGE)
+  @ReadScopePermissions({
+    all: AccessPermissionKey.ASSURANCE_TICKETS_MANAGE,
+    assigned: AccessPermissionKey.ASSURANCE_TICKETS_MANAGE_ASSIGNED,
+  })
   @ApiOperation({ summary: 'Solicitar trabajo de campo hacia WFM' })
   @ApiResponse({
     status: HttpStatus.SERVICE_UNAVAILABLE,
@@ -477,13 +499,16 @@ export class AssuranceController {
     @Param('id', ParseUUIDPipe) id: string,
     @Body(new ZodValidationPipe(RequestFieldServiceSchema)) dto: RequestFieldServiceDto,
     @CurrentUser() actor: JwtPayload,
+    @RequestAccessScope() scope: ReadAccessScope,
   ) {
-    return this.ticketsService.requestFieldService(id, dto, actor);
+    return this.ticketsService.requestFieldService(id, dto, actor, scope);
   }
 
   @Post('tickets/:id/request-field-service')
-  @Roles(UserRole.ADMIN, UserRole.NOC, UserRole.SUPPORT, UserRole.TECHNICIAN, UserRole.CONTRACTOR)
-  @Permissions(AccessPermissionKey.ASSURANCE_TICKETS_MANAGE)
+  @ReadScopePermissions({
+    all: AccessPermissionKey.ASSURANCE_TICKETS_MANAGE,
+    assigned: AccessPermissionKey.ASSURANCE_TICKETS_MANAGE_ASSIGNED,
+  })
   @ApiOperation({ summary: 'Solicitar trabajo de campo hacia WFM (alias REST de fase 01)' })
   @ApiResponse({
     status: HttpStatus.SERVICE_UNAVAILABLE,
@@ -494,12 +519,12 @@ export class AssuranceController {
     @Param('id', ParseUUIDPipe) id: string,
     @Body(new ZodValidationPipe(RequestFieldServiceSchema)) dto: RequestFieldServiceDto,
     @CurrentUser() actor: JwtPayload,
+    @RequestAccessScope() scope: ReadAccessScope,
   ) {
-    return this.ticketsService.requestFieldService(id, dto, actor);
+    return this.ticketsService.requestFieldService(id, dto, actor, scope);
   }
 
   @Post('tickets/:id/link-work-order')
-  @Roles(UserRole.ADMIN, UserRole.NOC, UserRole.SUPPORT)
   @Permissions(AccessPermissionKey.ASSURANCE_TICKETS_MANAGE)
   @ApiOperation({
     summary: 'Asociar una Work Order existente al ticket',
@@ -517,14 +542,13 @@ export class AssuranceController {
   }
 
   @Get('execution-orders/lookup')
-  @Roles(UserRole.ADMIN, UserRole.NOC, UserRole.SUPPORT)
   @Permissions(AccessPermissionKey.ASSURANCE_TICKETS_MANAGE)
   @ApiOperation({
     summary: 'Buscar una orden de trabajo por número para vincularla a un ticket',
     description:
       'Búsqueda exacta (sin prefijos) de la orden de ejecución por su número OTE-AAAAMMDD-NNN. ' +
       'No devuelve datos del cliente. Exige el permiso del vínculo manual y además ' +
-      'operations.execution_orders.read.',
+      'operations.execution_orders.read u operations.execution_orders.read_assigned.',
   })
   @ApiQuery({ name: 'number', required: true, schema: EXECUTION_ORDER_NUMBER_QUERY_OPENAPI })
   @ApiQuery({ name: 'ticketId', required: false, type: String, format: 'uuid' })
@@ -533,7 +557,7 @@ export class AssuranceController {
   @ApiResponse({
     status: HttpStatus.FORBIDDEN,
     description:
-      'Sin assurance.tickets.manage, o EXECUTION_ORDERS_READ_REQUIRED sin operations.execution_orders.read.',
+      'Sin assurance.tickets.manage, o EXECUTION_ORDERS_READ_REQUIRED sin operations.execution_orders.read ni read_assigned.',
   })
   @ApiResponse({
     status: HttpStatus.NOT_FOUND,
@@ -541,14 +565,13 @@ export class AssuranceController {
   })
   lookupExecutionOrder(
     @Query(new ZodValidationPipe(ExecutionOrderLookupQuerySchema)) query: ExecutionOrderLookupQuery,
-    @CurrentUser() actor: JwtPayload,
+    @RequestPermissions() permissions: readonly string[] | undefined,
   ) {
-    return this.ticketsService.lookupExecutionOrder(query.number, query.ticketId, actor);
+    return this.ticketsService.lookupExecutionOrder(query.number, query.ticketId, permissions);
   }
 
   @Post('tickets/:id/link-execution-order')
   @HttpCode(HttpStatus.OK)
-  @Roles(UserRole.ADMIN, UserRole.NOC, UserRole.SUPPORT)
   @Permissions(AccessPermissionKey.ASSURANCE_TICKETS_MANAGE)
   @ApiOperation({
     summary: 'Vincular una orden de trabajo (ejecución) al ticket',
@@ -577,15 +600,10 @@ export class AssuranceController {
   }
 
   @Get('tickets/:id')
-  @Roles(
-    UserRole.ADMIN,
-    UserRole.NOC,
-    UserRole.SUPPORT,
-    UserRole.TECHNICIAN,
-    UserRole.CONTRACTOR,
-    UserRole.AUDITOR,
-  )
-  @Permissions(AccessPermissionKey.ASSURANCE_TICKETS_READ)
+  @ReadScopePermissions({
+    all: AccessPermissionKey.ASSURANCE_TICKETS_READ,
+    assigned: AccessPermissionKey.ASSURANCE_TICKETS_READ_ASSIGNED,
+  })
   @ApiOperation({
     summary: 'Obtener detalle de ticket',
     description:
@@ -593,31 +611,38 @@ export class AssuranceController {
       'sin permiso CRM), visita activa, orden de ejecución y estados destino para quien consulta.',
   })
   @ApiOkResponse({ schema: TICKET_DETAIL_OPENAPI })
-  getTicket(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() actor: JwtPayload) {
-    return this.ticketsService.getDetail(id, actor);
+  getTicket(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() actor: JwtPayload,
+    @RequestAccessScope() scope: ReadAccessScope,
+    @RequestPermissions() permissions: readonly string[] | undefined,
+  ) {
+    return this.ticketsService.getDetail(id, actor, scope, permissions);
   }
 
   @Patch('tickets/:id')
   @HttpCode(HttpStatus.OK)
-  @Roles(UserRole.ADMIN, UserRole.NOC, UserRole.SUPPORT, UserRole.TECHNICIAN, UserRole.CONTRACTOR)
-  @Permissions(AccessPermissionKey.ASSURANCE_TICKETS_MANAGE)
+  @ReadScopePermissions({
+    all: AccessPermissionKey.ASSURANCE_TICKETS_MANAGE,
+    assigned: AccessPermissionKey.ASSURANCE_TICKETS_MANAGE_ASSIGNED,
+  })
   @ApiOperation({ summary: 'Actualizar campos editables del ticket' })
   updateTicket(
     @Param('id', ParseUUIDPipe) id: string,
     @Body(new ZodValidationPipe(UpdateTicketSchema)) dto: UpdateTicketDto,
     @CurrentUser() actor: JwtPayload,
+    @RequestAccessScope() scope: ReadAccessScope,
   ) {
-    return this.ticketsService.update(id, dto, actor);
+    return this.ticketsService.update(id, dto, actor, scope);
   }
 
   @Patch('tickets/:id/pqr-received-at')
   @HttpCode(HttpStatus.OK)
-  @Roles(UserRole.ADMIN)
-  @Permissions(AccessPermissionKey.ASSURANCE_TICKETS_MANAGE)
+  @Permissions(AccessPermissionKey.ASSURANCE_TICKETS_PQR_RECEIVED_AT_CORRECT)
   @ApiOperation({
     summary: 'Corregir la fecha de presentación de una PQR',
     description:
-      'Solo administrador. Recalcula el plazo legal del ticket y de su registro PQR y deja la ' +
+      'Quien tiene `assurance.tickets.pqr_received_at.correct` (por defecto, el administrador). Recalcula el plazo legal del ticket y de su registro PQR y deja la ' +
       'justificación en el historial. No aplica a otro tipo de ticket ni a una PQR cerrada o cancelada.',
   })
   @ApiParam({ name: 'id', format: 'uuid' })
@@ -627,7 +652,10 @@ export class AssuranceController {
     description:
       'Fecha futura o posterior al registro, igual a la vigente, sin justificación o ticket que no es PQR.',
   })
-  @ApiResponse({ status: HttpStatus.FORBIDDEN, description: 'Solo el administrador corrige.' })
+  @ApiResponse({
+    status: HttpStatus.FORBIDDEN,
+    description: 'Sin el permiso para corregir la fecha.',
+  })
   @ApiResponse({ status: HttpStatus.NOT_FOUND, description: 'Ticket no encontrado.' })
   @ApiResponse({
     status: HttpStatus.CONFLICT,
@@ -642,24 +670,21 @@ export class AssuranceController {
   }
 
   @Get('sla-policies')
-  @Roles(UserRole.ADMIN, UserRole.NOC, UserRole.SUPPORT, UserRole.AUDITOR)
-  @Permissions(AccessPermissionKey.ASSURANCE_TICKETS_READ)
+  @Permissions(AccessPermissionKey.ASSURANCE_SLA_POLICIES_READ)
   @ApiOperation({ summary: 'Listar políticas SLA del tenant' })
   listSlaPolicies() {
     return this.slaService.listPolicies();
   }
 
   @Post('sla-policies')
-  @Roles(UserRole.ADMIN)
-  @Permissions(AccessPermissionKey.ASSURANCE_TICKETS_MANAGE)
+  @Permissions(AccessPermissionKey.ASSURANCE_SLA_POLICIES_MANAGE)
   @ApiOperation({ summary: 'Crear política SLA del tenant' })
   createSlaPolicy(@Body(new ZodValidationPipe(CreateSlaPolicySchema)) dto: CreateSlaPolicyDto) {
     return this.slaService.createPolicy(dto);
   }
 
   @Get('dashboard')
-  @Roles(UserRole.ADMIN, UserRole.NOC, UserRole.SUPPORT, UserRole.AUDITOR)
-  @Permissions(AccessPermissionKey.ASSURANCE_TICKETS_READ)
+  @Permissions(AccessPermissionKey.ASSURANCE_DASHBOARD_READ)
   @ApiOperation({ summary: 'Resumen operativo de assurance' })
   @ApiOkResponse({ description: 'Resumen operativo de assurance', schema: dashboardSummarySchema })
   getDashboard(@CurrentUser() actor: JwtPayload) {
@@ -667,8 +692,7 @@ export class AssuranceController {
   }
 
   @Get('dashboard/summary')
-  @Roles(UserRole.ADMIN, UserRole.NOC, UserRole.SUPPORT, UserRole.AUDITOR)
-  @Permissions(AccessPermissionKey.ASSURANCE_TICKETS_READ)
+  @Permissions(AccessPermissionKey.ASSURANCE_DASHBOARD_READ)
   @ApiOperation({ summary: 'Resumen operativo de assurance para dashboard' })
   @ApiOkResponse({
     description: 'Resumen operativo de assurance para dashboard',
@@ -678,3 +702,5 @@ export class AssuranceController {
     return this.dashboardService.getSummary(actor.sub);
   }
 }
+
+documentRoutePermissions(AssuranceController);

@@ -8,6 +8,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import {
   ExecutionOrderStatus,
   TicketStatus,
+  AccessPermissionKey,
   UserRole,
   type LinkExecutionOrderResponse,
 } from '@iwana/shared';
@@ -20,7 +21,7 @@ import type {
 import { ApiError, assuranceApi, usersApi } from '@/lib/api-client';
 import {
   ASSURANCE_ACTION_MESSAGES,
-  getAssuranceRoleAccess,
+  getAssuranceAccess,
   loadOperationalUsers,
   mapAssuranceError,
   useAssuranceTicketDetail,
@@ -146,15 +147,28 @@ describe('loadOperationalUsers', () => {
   });
 });
 
-describe('getAssuranceRoleAccess', () => {
+describe('getAssuranceAccess', () => {
+  const K = AccessPermissionKey;
+  const grant =
+    (...keys: AccessPermissionKey[]) =>
+    (key: AccessPermissionKey) =>
+      keys.includes(key);
+
+  // Ola 4 de ADR-120: el acceso sigue a la clave de la ruta, nunca al rol.
   it.each([
-    [UserRole.ADMIN, true, true],
-    [UserRole.SUPPORT, true, true],
-    [UserRole.TECHNICIAN, true, false],
-    [UserRole.CONTRACTOR, true, false],
-    [null, false, false],
-  ])('para el rol %s: ver=%s, operar=%s', (role, canView, canManage) => {
-    expect(getAssuranceRoleAccess(role)).toEqual({ canView, canManage });
+    ['gestión total', [K.ASSURANCE_TICKETS_READ, K.ASSURANCE_TICKETS_MANAGE], true, true, true],
+    ['lectura total sola (auditoría)', [K.ASSURANCE_TICKETS_READ], true, false, false],
+    ['lectura de asignados sola', [K.ASSURANCE_TICKETS_READ_ASSIGNED], true, false, false],
+    [
+      'lectura y gestión de asignados',
+      [K.ASSURANCE_TICKETS_READ_ASSIGNED, K.ASSURANCE_TICKETS_MANAGE_ASSIGNED],
+      true,
+      false,
+      true,
+    ],
+    ['sin claves de la mesa de ayuda', [], false, false, false],
+  ])('con %s: ver=%s, gestionar=%s, operar=%s', (_name, keys, canView, canManage, canOperate) => {
+    expect(getAssuranceAccess(grant(...keys))).toEqual({ canView, canManage, canOperate });
   });
 });
 

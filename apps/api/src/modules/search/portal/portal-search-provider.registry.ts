@@ -31,10 +31,11 @@ export function portalSearchProviderDefect(candidate: unknown): string | null {
   ) {
     return 'sin roles de tenant declarados';
   }
-  if (
-    typeof provider.requiredPermission !== 'string' ||
-    !PERMISSION_KEYS.has(provider.requiredPermission)
-  ) {
+  const keys =
+    typeof provider.requiredPermission === 'string'
+      ? [provider.requiredPermission]
+      : provider.requiredPermission;
+  if (!Array.isArray(keys) || keys.length === 0 || keys.some((key) => !PERMISSION_KEYS.has(key))) {
     return 'sin permiso declarado';
   }
   if (

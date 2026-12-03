@@ -22,6 +22,7 @@ import {
   TicketStatus,
   TicketType,
   UserRole,
+  AccessPermissionKey,
 } from '@iwana/shared';
 import type { StoragePort } from '@iwana/storage';
 import type { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
@@ -95,6 +96,11 @@ const file = (buffer: Buffer, originalname: string, mimetype: string) => ({
   originalname,
   mimetype,
 });
+
+const SIN_INTERNOS: ReadonlySet<string> = new Set();
+const CON_INTERNOS: ReadonlySet<string> = new Set([
+  AccessPermissionKey.ASSURANCE_TICKETS_INTERNAL_COMMENTS_READ,
+]);
 
 describeWithDb('Adjuntos de tickets — PostgreSQL real', () => {
   let dataSource: DataSource;
@@ -259,6 +265,7 @@ describeWithDb('Adjuntos de tickets — PostgreSQL real', () => {
           file(syntheticMp4(), 'video', 'application/octet-stream'),
         ],
         support,
+        'ALL',
       ),
     );
 
@@ -277,14 +284,34 @@ describeWithDb('Adjuntos de tickets — PostgreSQL real', () => {
 
     // En cuarentena no se firma.
     await expect(
-      inTenant(() => service.signLink(ticketId, comment.attachments[0]!.id, 'inline', support)),
+      inTenant(() =>
+        service.signLink(
+          ticketId,
+          comment.attachments[0]!.id,
+          'inline',
+          support,
+          'ALL',
+          CON_INTERNOS,
+        ),
+      ),
     ).rejects.toMatchObject({ response: { code: 'TICKET_ATTACHMENT_IN_REVIEW' } });
     // Rechazada por la cuarentena: «Archivo bloqueado», tampoco se firma.
     await setStatus(await mediaAssetOf(comment.attachments[1]!.id), 'REJECTED');
     await expect(
-      inTenant(() => service.signLink(ticketId, comment.attachments[1]!.id, 'inline', support)),
+      inTenant(() =>
+        service.signLink(
+          ticketId,
+          comment.attachments[1]!.id,
+          'inline',
+          support,
+          'ALL',
+          CON_INTERNOS,
+        ),
+      ),
     ).rejects.toMatchObject({ response: { code: 'TICKET_ATTACHMENT_BLOCKED' } });
-    const listed = await inTenant(() => service.listForTicket(ticketId, support));
+    const listed = await inTenant(() =>
+      service.listForTicket(ticketId, support, 'ALL', CON_INTERNOS),
+    );
     expect(listed.map((a) => a.status)).toEqual(['IN_REVIEW', 'BLOCKED', 'IN_REVIEW']);
     // `size_bytes` (integer) llega como número, no como texto, y vale el tamaño real.
     const sizes = [syntheticPng().length, syntheticPdf().length, syntheticMp4().length];
@@ -302,6 +329,7 @@ describeWithDb('Adjuntos de tickets — PostgreSQL real', () => {
         { body: 'Nota interna', isInternal: true },
         [file(syntheticPdf(), 'interno.pdf', 'application/pdf')],
         support,
+        'ALL',
       ),
     );
     const visible = await inTenant(() =>
@@ -310,6 +338,7 @@ describeWithDb('Adjuntos de tickets — PostgreSQL real', () => {
         { body: 'Para el cliente', isInternal: false },
         [file(syntheticPng(), 'publico.png', 'image/png')],
         support,
+        'ALL',
       ),
     );
     const internalId = internal.attachments[0]!.id;
@@ -319,27 +348,38 @@ describeWithDb('Adjuntos de tickets — PostgreSQL real', () => {
 
     // Técnico asignado al ticket: no ve internos → 404, sin firmar nada.
     const denied = await inTenant(() =>
-      service.signLink(ticketId, internalId, 'attachment', technician),
+      service.signLink(ticketId, internalId, 'attachment', technician, 'ALL', SIN_INTERNOS),
     ).catch((error: unknown) => error);
     expect(denied).toBeInstanceOf(NotFoundException);
     expect(storage.getSignedUrl).not.toHaveBeenCalled();
     // Tampoco lo ve listado ni contado.
-    const techList = await inTenant(() => service.listForTicket(ticketId, technician));
+    const techList = await inTenant(() =>
+      service.listForTicket(ticketId, technician, 'ALL', SIN_INTERNOS),
+    );
     expect(techList.map((a) => a.filename)).toEqual(['publico.png']);
     const techCount = await inTenant(() =>
-      service.decorateTicketList({ data: [{ id: ticketId }] }, technician),
+      service.decorateTicketList({ data: [{ id: ticketId }] }, SIN_INTERNOS),
     );
     expect(techCount.data).toEqual([
       { id: ticketId, attachmentCount: 1, commentCount: 1, firstCommentExcerpt: 'Para el cliente' },
     ]);
     // Sí descarga el adjunto del comentario visible.
     await expect(
-      inTenant(() => service.signLink(ticketId, visible.attachments[0]!.id, 'inline', technician)),
+      inTenant(() =>
+        service.signLink(
+          ticketId,
+          visible.attachments[0]!.id,
+          'inline',
+          technician,
+          'ALL',
+          SIN_INTERNOS,
+        ),
+      ),
     ).resolves.toMatchObject({ filename: 'publico.png', contentType: 'image/png' });
 
     // Soporte (ve internos): firma el interno con nombre saneado, tipo forzado y 300 s.
     const link = await inTenant(() =>
-      service.signLink(ticketId, internalId, 'attachment', support),
+      service.signLink(ticketId, internalId, 'attachment', support, 'ALL', CON_INTERNOS),
     );
     expect(link).toMatchObject({ filename: 'interno.pdf', contentType: 'application/pdf' });
     expect(storage.getSignedUrl).toHaveBeenLastCalledWith(
@@ -351,7 +391,7 @@ describeWithDb('Adjuntos de tickets — PostgreSQL real', () => {
       },
     );
     const supportCount = await inTenant(() =>
-      service.decorateTicketList({ data: [{ id: ticketId }] }, support),
+      service.decorateTicketList({ data: [{ id: ticketId }] }, CON_INTERNOS),
     );
     expect(supportCount.data).toEqual([
       { id: ticketId, attachmentCount: 2, commentCount: 2, firstCommentExcerpt: 'Nota interna' },
@@ -374,6 +414,7 @@ describeWithDb('Adjuntos de tickets — PostgreSQL real', () => {
           { body: 'Con archivo falso', isInternal: false },
           [file(syntheticPdf(), 'valido.pdf', 'application/pdf'), fake],
           support,
+          'ALL',
         ),
       ).catch((caught: unknown) => caught);
       expect((error as { response?: { code?: string } }).response?.code).toBe(
@@ -412,6 +453,7 @@ describeWithDb('Adjuntos de tickets — PostgreSQL real', () => {
             file(syntheticPdf(), 'b.pdf', 'application/pdf'),
           ],
           support,
+          'ALL',
         ),
       ),
     ).rejects.toMatchObject({ response: { code: 'TICKET_ATTACHMENT_STORAGE_FAILED' } });
@@ -428,6 +470,7 @@ describeWithDb('Adjuntos de tickets — PostgreSQL real', () => {
         { body: 'Dato del titular', isInternal: false },
         [file(syntheticPng(), 'cedula titular.png', 'image/png')],
         support,
+        'ALL',
       ),
     );
     const mediaAssetId = await mediaAssetOf(created.attachments[0]!.id);
@@ -489,6 +532,7 @@ describeWithDb('Adjuntos de tickets — PostgreSQL real', () => {
               { body: 'Tarde', isInternal: true },
               [file(syntheticPng(), 'foto.png', 'image/png')],
               support,
+              'ALL',
             ),
           ),
         ).rejects.toMatchObject({ status: 409, response: { code: 'TICKET_CLOSED_READ_ONLY' } });
@@ -607,6 +651,7 @@ describeWithDb('Adjuntos de tickets — PostgreSQL real', () => {
         { body: 'Con adjunto', isInternal: false },
         [file(syntheticPng(), 'f.png', 'image/png')],
         support,
+        'ALL',
       ),
     );
     await expect(
@@ -673,8 +718,17 @@ describeWithDb('Adjuntos de tickets — PostgreSQL real', () => {
         `UPDATE ${quotedSchema}.support_tickets SET assigned_user_id = $2 WHERE id = ANY($1::uuid[])`,
         [[ticketId, quietTicketId], viewer.sub],
       );
-      const visibleInDetail = await inTenant(() => comments.listComments(ticketId, viewer));
-      const quietDetail = await inTenant(() => comments.listComments(quietTicketId, viewer));
+      const visibleInDetail = await inTenant(() =>
+        comments.listComments(ticketId, viewer, 'ALL', seesInternal ? CON_INTERNOS : SIN_INTERNOS),
+      );
+      const quietDetail = await inTenant(() =>
+        comments.listComments(
+          quietTicketId,
+          viewer,
+          'ALL',
+          seesInternal ? CON_INTERNOS : SIN_INTERNOS,
+        ),
+      );
 
       const listed = await inTenant(() =>
         service.decorateTicketList(
@@ -684,7 +738,7 @@ describeWithDb('Adjuntos de tickets — PostgreSQL real', () => {
               { id: quietTicketId, description: '' },
             ],
           },
-          viewer,
+          seesInternal ? CON_INTERNOS : SIN_INTERNOS,
         ),
       );
       const [row, quiet] = listed.data as unknown as Array<{
@@ -713,9 +767,11 @@ describeWithDb('Adjuntos de tickets — PostgreSQL real', () => {
         `UPDATE ${quotedSchema}.support_tickets SET assigned_user_id = $2 WHERE id = $1`,
         [ticketId, assigned.sub],
       );
-      const detail = await inTenant(() => comments.listComments(ticketId, assigned));
+      const detail = await inTenant(() =>
+        comments.listComments(ticketId, assigned, 'ALL', SIN_INTERNOS),
+      );
       const listed = await inTenant(() =>
-        service.decorateTicketList({ data: [{ id: ticketId, description: null }] }, assigned),
+        service.decorateTicketList({ data: [{ id: ticketId, description: null }] }, SIN_INTERNOS),
       );
       expect(detail.every((c) => !c.isInternal)).toBe(true);
       expect((listed.data[0] as unknown as { commentCount: number }).commentCount).toBe(
@@ -727,7 +783,7 @@ describeWithDb('Adjuntos de tickets — PostgreSQL real', () => {
       const listed = await inTenant(() =>
         service.decorateTicketList(
           { data: [{ id: ticketId, description: 'Relato del cliente' }] },
-          support,
+          CON_INTERNOS,
         ),
       );
       expect(listed.data[0]).toMatchObject({ commentCount: 4, firstCommentExcerpt: null });

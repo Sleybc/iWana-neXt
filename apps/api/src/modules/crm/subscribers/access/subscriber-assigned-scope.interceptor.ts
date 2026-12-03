@@ -71,7 +71,7 @@ export class SubscriberAssignedScopeInterceptor implements NestInterceptor {
 
     const subscriberId = request.params?.[options.param];
     const granted = new Set<string>(request.effectivePermissions ?? []);
-    const restricted = request.readAccessScope === 'ASSIGNED';
+    const restricted = request.readAccessScope !== undefined && request.readAccessScope !== 'ALL';
     const needsPort =
       restricted ||
       (options.projectsGroups === true &&
