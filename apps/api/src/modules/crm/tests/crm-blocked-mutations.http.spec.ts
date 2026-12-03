@@ -39,6 +39,8 @@ const TEST_PERMISSION_SET = [
   AccessPermissionKey.CRM_SUBSCRIBERS_ANNOTATE,
   AccessPermissionKey.CRM_SUBSCRIBERS_TAX_MANAGE,
   AccessPermissionKey.CRM_EXPEDIENTES_MANAGE,
+  AccessPermissionKey.CRM_CONTRACTS_MANAGE,
+  AccessPermissionKey.CRM_EXPEDIENTES_TRANSITION,
 ];
 
 interface TestRequest {
@@ -151,6 +153,11 @@ describe('CRM blocked titular mutation guard over HTTP', () => {
       getEffectivePermissionsForUser: jest.fn().mockImplementation((actorId: string) => {
         if (actorId === `test-${UserRole.ACCOUNTANT.toLowerCase()}`) {
           return [...TEST_PERMISSION_SET, AccessPermissionKey.CRM_BLOCKED_DATA_READ];
+        }
+        if (actorId.endsWith('sin_contratos')) {
+          return TEST_PERMISSION_SET.filter(
+            (key) => key !== AccessPermissionKey.CRM_CONTRACTS_MANAGE,
+          );
         }
         if (actorId.endsWith('privacy_reader')) {
           return [...TEST_PERMISSION_SET, AccessPermissionKey.PRIVACY_READ];
@@ -295,10 +302,10 @@ describe('CRM blocked titular mutation guard over HTTP', () => {
     },
   );
 
-  it('conserva el 403 de roles real para ACCOUNTANT cuando no se aísla RBAC', async () => {
+  it('responde 403 sin crm.contracts.manage aunque el rol sea el de siempre (sin techo de roles)', async () => {
     const response = await request(app.getHttpServer())
       .patch(`/crm/contracts/${TEST_UUID}`)
-      .set('x-test-role', UserRole.ACCOUNTANT)
+      .set('x-test-role', 'SIN_CONTRATOS')
       .send({});
 
     expect(response.status).toBe(403);

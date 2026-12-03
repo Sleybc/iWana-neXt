@@ -206,8 +206,9 @@ async function createSession(page: Page): Promise<TestSession> {
     'privacy.manage',
     'privacy.read',
     ...CRM_SUBSCRIBER_KEYS.AUDITOR,
+    'crm.expedientes.list',
     'crm.expedientes.read',
-    'crm.expedientes.manage',
+    'crm.expedientes.supports.read',
   ]) {
     expect(privacyPermissions.effectivePermissions).toContain(permission);
   }

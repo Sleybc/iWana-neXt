@@ -587,3 +587,166 @@ B0 y B9 corrieron el 2026-12-03 en serie, con `--maxWorkers=1` y sin Turbo. B0 s
   - las suites que exigen `DB_NAME=test`;
   - una segunda pasada de los revisores sobre la tanda de correcciones.
 - **Riesgo que queda:** los fixtures de campo de los E2E (`read_assigned`) son los más propensos a necesitar ajuste al ejecutarse, y desplegar sin respetar el código 2 del script.
+
+## Ola 5 — Resto de CRM
+
+Encargo: [PROMPT-MOD00-PERMISO-UNICO-OLA5-v1.0](../prompts/PROMPT-MOD00-PERMISO-UNICO-OLA5-v1.0.md). Plan: sección «Ola 5». Migración tenant **233**. La rama se rebasó sobre `main` en `8ad9748f`, que ya integra las olas 2 a 4. Tiene un commit local, sin push. La base de integración es la propia `iwana_it_g7_ola5`.
+
+### Qué entró
+
+- **B1, claves y 233.**
+  - **18 claves nuevas** de CRM, una por techo. Se agrupan así:
+    - expedientes: `list`, `transition`, `consents.manage`, `consents.revoke`, `supports.read`, `coverage.read`, `coverage.check`, `responsibility.read`, `responsibility.manage`, `attribution.read` y `attribution.manage`;
+    - contratos: `read`, `manage`, `override` y `sign`;
+    - cotizaciones: `read`, `manage` y `accept`.
+  - **Claves que cambian de significado:** `crm.expedientes.read`, que ya no cubre el listado, y `crm.expedientes.manage`.
+  - **Migración 233.** Hace estas cosas:
+    - traduce por categoría;
+    - quita la clave antigua fuera del techo (SR5-03);
+    - guarda un respaldo fila a fila en `access_crm_keys_backup_233`;
+    - suspende por usuario en `access_permission_suspensions`, con 21 claves de techo, incluidas `crm.subscribers.status.manage` y `crm.billing_cycles.read` de la ola 1 (SEC5-01);
+    - tiene `down` con `IWANA_ALLOW_DESTRUCTIVE_TENANT_DOWN`.
+  - **Script `pnpm db:adr120:ola5-pending`.** Es de solo lectura y corre por tenant. Cuenta también a los usuarios que pierden las rutas que solo reciben clave por plantilla (H-3). Si hay casos, sale con código 2.
+- **B2, decisiones de acceso dentro de los servicios.**
+  - **D-3:** `CrmPersonalDataInterceptor` proyecta por grupos los datos del titular en contratos y expedientes, a cualquier profundidad. Lo hace en listado, ficha, subrecursos y escrituras. Sin permisos en el request deja la proyección mínima. Las escrituras recortan los campos de grupos que el usuario no puede leer (SEC5-04).
+  - **D-4:** los permisos se leen una sola vez en el guard. Se conservan `PRIVACY_DATA_BLOCKED` y su auditoría.
+  - **D-4 bis:** el nombre de la parte del ticket acepta `list` o `read`.
+  - **D-5:** la búsqueda del portal decide por `crm.contracts.read` y `crm.expedientes.list`. Buscar por dirección y ver el municipio exigen `address.list`.
+  - **SR5-07:** la evidencia de estrato y el soporte `utility_bill` exigen además `crm.subscribers.address.read`.
+- **B3, retiro de techos.**
+  - `@Roles` sale de 72 rutas, y las 14 pendientes reciben `@Permissions`. CRM sale de la lista de pendientes, que pasa de 103 a 89.
+  - OpenAPI `x-required-permissions` y el 403 quedan documentados en las 72.
+  - `contract` y `opportunity` salen de `PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP`.
+- **B4, portal.**
+  - Puertas de página, menú y acciones por clave.
+  - Se retiran `canRetryConversion` y `canManageAttribution` por rol.
+  - «Restringido por tu rol» cuando D-3 oculta un dato.
+  - Los enlaces a la ficha exigen `read`.
+  - Al guardar no se reenvían los campos ocultos.
+  - D-7: helper E2E, seed y spec de paridad.
+
+### Decisiones tomadas durante la ola
+
+| Decisión | Quién y cuándo | Motivo |
+| --- | --- | --- |
+| P5-5: PARTNER pierde las 5 rutas de atribución y responsabilidad | Usuario, 2026-12-03 | ADR-120 D2 solo asigna perfiles a usuarios internos. Si un aliado las necesita, se abre un ADR aparte para perfiles de categorías externas sin datos personales |
+| D-3, opción B: NOC, SALES y AUDITOR pierden los campos del titular que sus plantillas no cubren | Usuario, 2026-12-03 | No se pueden proyectar los datos por grupos sin cambiar lo que ven esas plantillas, y está prohibido añadir claves de grupo para cuadrar la foto |
+| SEC5-02, opción A: la IP del consentimiento sale de la ficha para SUPPORT, SALES y AUDITOR | Usuario, 2026-12-03 | Era una fuga anterior a la ola: el subrecurso solo la mostraba a ADMIN |
+| Base `iwana_it_g7_ola5` | AI-EM-ARCH | Con otro nombre se saltan las suites de tasks, privacy y PQR |
+| `retry_conversion`, `contracts.override`, `attribution.manage` y `consents.revoke` siguen asignables (H1) | AI-EM-ARCH | Asignarlas es un acto explícito del administrador (ADR-120 D1). La 233 suspende las asignaciones previas que quedan fuera del techo |
+| TECHNICIAN y ACCOUNTANT con datos bloqueados conservan el 200 auditado en las 6 subrutas (H3, `@BlockedDataReadAlternative`) | AI-EM-ARCH | SR5-01 prometía no cambiar el acceso |
+| Los enlaces del portal a la ficha exigen `read`, mientras el nombre del ticket en la API acepta `list` o `read` | AI-EM-ARCH | La ficha exige `read` |
+| El bootstrap conserva atribución y responsabilidad con solo `read` | AI-EM-ARCH | Equivalencia con HEAD. Queda como deuda baja |
+| La 233 no vacía la caché de permisos: la vacía la API al arrancar | AI-EM-ARCH | Mismo patrón que la 230 a la 232. El despliegue exige reiniciar la API |
+| La 233 traduce por unión de categorías más suspensión por usuario, no por intersección | AI-EM-ARCH | Mismo patrón que la 232. El resultado en el corte es el mismo |
+
+### Diferencias de acceso (foto congelada)
+
+1. **Suspensiones D7.4.** No cambian la foto.
+2. **Ampliación de la foto** con las superficies de D-3 (`crmSurfaces`) y los modos de búsqueda.
+3. **SR5-01.** TECHNICIAN y ACCOUNTANT dejan de figurar como permitidos en 6 lecturas del expediente, donde ya recibían 403: timeline, soportes, archivo de soporte, intentos de contacto, consentimientos y coberturas. Con datos bloqueados conservan el 200 auditado (H3).
+4. **SR5-09.** SALES recibe 410 en lugar de 403 en `PATCH /habeas-data/arco/:requestId`, que es una ruta retirada.
+5. **SR5-10.** PARTNER pierde atribución y responsabilidad (P5-5). PARTNER no es una categoría de la foto, así que no genera entrada.
+6. **D-3 y SEC5-02.** Decisión del usuario del 2026-12-03. Las fichas, los subrecursos y los contratos de un suscriptor no cambian.
+
+| Categoría | Superficie | Pierde | Clave de grupo que lo recuperaría (deuda si el negocio lo necesita) |
+| --- | --- | --- | --- |
+| NOC | Listado de expedientes (33 campos) | Teléfonos y contactos principal, alterno y de sitio | `crm.subscribers.contact.list` |
+| NOC | Listado de expedientes | Correos | `crm.subscribers.contact.email.list` o `contact.list` |
+| NOC | Listado de expedientes | Dirección, municipio, departamento, código postal, barrio, coordenadas, referencias de acceso, dirección de instalación y fiscal | `crm.subscribers.address.list` |
+| NOC | Listado de expedientes | Documento y documento fiscal enmascarados, y sus cifrados | `crm.subscribers.document.list` |
+| NOC | Listado de expedientes | Género, fecha de nacimiento y notas comerciales | `crm.subscribers.personal.read` |
+| NOC | Búsqueda de oportunidades | Municipio | `crm.subscribers.address.list` |
+| SALES | Listado de expedientes (30) | Contacto, correo, dirección y documento. Conserva los datos personales | `contact.list`, `contact.email.list`, `address.list`, `document.list` |
+| SALES | Listado de contratos (7) | Dirección de instalación y dirección fiscal | `address.list` |
+| SALES | Listado de contratos | Documento fiscal | `document.list` |
+| SALES | Búsqueda del portal | Búsqueda de contratos por dirección y municipio en contratos y oportunidades | `address.list` |
+| AUDITOR | Listado de expedientes (30) | Igual que SALES, con el documento enmascarado | Las mismas cuatro |
+| AUDITOR | Listado de contratos (7) | Igual que SALES | `address.list`, `document.list` |
+| AUDITOR | Búsqueda del portal | Igual que SALES | `address.list` |
+| SUPPORT, SALES, AUDITOR | Ficha del expediente | `consents[].ipAddress` (SEC5-02) | `crm.expedientes.consents.revoke` (solo ADMIN; no conviene asignarla para recuperar la IP) |
+
+El spec de la foto fija los conteos exactos por categoría y superficie. Cada categoría y superficie tiene una prueba que demuestra la ausencia del campo y otra que demuestra que ADMIN, con los grupos, lo sigue viendo (`crm-d3-category-surfaces.spec.ts`).
+
+### Revisiones
+
+| Bloque | Revisor | Resultado |
+| --- | --- | --- |
+| G-2 | `sec-eng` (encargo) | GO condicionado; SR5-01 a SR5-11 incorporadas |
+| B5 | `test-change-reviewer` | Sin regresión probada. H1 y H3 decididos (ver tabla). H2, H4, H5, H6 y H7 corregidos. H8 y H9 quedan como están, porque están justificados |
+| B6 | `boundary-reviewer` | Sin bloqueantes. Un hallazgo menor, el texto «ola 4» en el script, corregido |
+| B7 | `contract-drift-reviewer` | Sin bloqueantes. Corregidos: el E2E de reintento, el reenvío de null, «Restringido por tu rol» y los enlaces a la ficha. El catálogo y los techos de la 233, verificados contra las constantes |
+| B8 | `sec-eng` | GO condicionado, con D-3 revisado expresamente. SEC5-01 (alta) corregido con su prueba de integración. SEC5-02 a SEC5-05 y SEC5-07 corregidos. SEC5-06 queda como riesgo (ver abajo) |
+
+La tanda de correcciones no volvió a pasar por los revisores. B9 midió su resultado.
+
+### Pruebas B0 → B9
+
+B0 y B9 corrieron el 2026-12-03 en serie, con `--maxWorkers=1` y sin Turbo. B0 sobre `8ad9748f`; B9 sobre el árbol de la ola, antes del commit. La integración usó `iwana_it_g7_ola5`, en la 233 tras B1, sin Redis.
+
+| Paquete | Suites | Tests que pasan | Fallan | Skipped |
+| --- | --- | --- | --- | --- |
+| `@iwana/shared` | 72 → 72 | 972 → 972 | 0 → 0 | 0 → 0 |
+| `@iwana/db` | 95 → 95 | 498 → 498 | 0 → 0 | 0 → 0 |
+| `@iwana/api` | 707 → 711 | 9917 → 10063 | 0 → 0 | 11 → 11 |
+| `@iwana/portal` | 480 → 482 | 5874 → 5911 | 0 → 0 | 1 → 1 |
+| Integración PostgreSQL api | 147 → 147 | 1173 → 1176 | 18 → 16 | 36 → 36 |
+| Integración PostgreSQL db | 98 → 99 | 414 → 423 | 4 suites → 4 suites | 0 → 0 |
+
+- **Rojos, todos de B0:**
+  - `retention-expiry*` (12 tests);
+  - claves PII del entorno local: `crm-personal-data-erasure.prospect` y `migration-uisp-users`;
+  - suites que exigen `DB_NAME=test`: api `tenant-active-at-close.activation` y `platform-access-settings`, y db 029, 031, 037 y 038.
+- **Fallo de B0 resuelto:** `ola3-access-keys` pasa, porque la base quedó migrada al último commit.
+- **Cobertura unitaria** (líneas): access-control 88,7 %, `crm/contracts` 90,5 %, `crm/expedientes` 92,7 %, `crm/attributions` 84,2 %, CRM total 87,3 %.
+  - Ramas bajo 80 %: access-control, `attributions.service` (no tocado), `quotes.controller` y los proveedores de búsqueda del portal.
+- **Typecheck y lint:** en verde en shared, db, api y portal, con 0 errores.
+- **PII en logs:** la ola no añade `logger.` ni `console.`.
+- **233:** 9 de 9 en integración, con `up` y `down` probados. `migration-order.spec.ts` en verde.
+- **Script de pendientes:** `node --test`, 11 de 11.
+- **Contra `iwana_it_g7_ola5`:**
+  - `db:adr120:ola5-pending`: `aplicada_233: true`, `marcados: 0`;
+  - `db:adr120:cross-category-count`: `distintas: 0`.
+- **Tamaño frente a `8ad9748f`, sin docs:** 97 archivos, +3691 / −7541. Sin el fixture de la foto (+1027 / −6251) son 96 archivos, +2664 / −1290.
+
+### Atajos con límite
+
+- La 233 depende de que la API arranque de nuevo para vaciar la caché de permisos.
+- `access_crm_keys_backup_233` queda en cada tenant.
+- `ExecutionOrderContractController` queda fuera de D-3 de forma expresa (SR5-02): muestra la cédula para verificar la firma y ya se audita.
+
+### Deuda nueva y backlog
+
+- **Alta (riesgo para la ola 7):** `stratumEvidenceMediaId` sigue en las respuestas porque el portal lo usa. `GET /media/:id/signed-url` (`media.controller.ts:118`) entrega el archivo sin exigir `address.read` (SEC5-06).
+- **Media:**
+  - los soportes de identidad no exigen `document.read` (P5-3);
+  - `fileName` y `note` de los soportes quedan sin grupo;
+  - la búsqueda de oportunidades por documento exacto sigue sin condición y queda para `lookup` en la ola 7 (P5-4);
+  - los perfiles propios de técnico y contador pierden las 6 rutas;
+  - el tablero de inicio del portal decide por rol y puede recibir 403 en tarjetas;
+  - el seed E2E de privacidad deja a AUDITOR sin `crm.expedientes.manage`;
+  - el municipio de `ContractCard` y del servicio principal no distingue «restringido» de «vacío».
+- **Baja:**
+  - el bootstrap muestra atribución y responsabilidad con solo `read`;
+  - las tablas de acciones por estado están duplicadas en `ContractCard` y `ContractDetailDrawer`;
+  - el detalle de servicio no tiene puerta propia;
+  - hay andamiaje de rol sin efecto en `crm-blocked-mutations`;
+  - los controladores desmontados (contactos, oportunidades, potenciales, reseñas) siguen con las claves antiguas.
+
+### Despliegue al estable (pendiente)
+
+1. Push y G6.5 antes de desplegar, porque la 233 traduce claves y crea suspensiones. El push lo ordena el usuario.
+2. Antes de migrar, correr `pnpm db:adr120:ola5-pending` por tenant (SR5-05). Un tenant con código 2 no recibe el retiro de techos hasta que su administrador confirme los casos. El conteo del estable, sin PII, se anota aquí.
+3. Migrar y reiniciar la API para vaciar la caché de permisos. Después, `pnpm db:adr120:cross-category-count` debe dar 0 en cada tenant.
+4. Correr los E2E tocados: conversión, expedientes, búsqueda global, gestión comercial y privacidad fase 1b.
+
+### Cierre
+
+- **Qué se omitió:** los E2E, que no se ejecutaron, y la verificación en el navegador.
+- **Qué no se verificó:**
+  - la 233 y el script contra datos reales del estable;
+  - las suites que exigen `DB_NAME=test` o Redis;
+  - una segunda pasada de los revisores sobre la tanda de correcciones.
+- **Riesgo que queda:**
+  - el negocio puede necesitar los campos de la diferencia 6 en NOC, SALES o AUDITOR, y se recuperan con las claves de la tabla;
+  - la descarga de la evidencia de estrato por `media` hasta la ola 7.

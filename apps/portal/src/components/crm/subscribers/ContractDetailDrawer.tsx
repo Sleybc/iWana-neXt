@@ -49,6 +49,7 @@ import { PrivacyAnonymizedBadge } from '@/components/privacy/PrivacyAnonymizedBa
 import { privacyDisplayValue } from '@/components/privacy/privacy-display';
 import { ServicePointFields } from './CreateContractDialog';
 import { usePermissions } from '@/components/access-control/permissions-context';
+import { useSubscriberActionAccess } from './subscriber-field-access';
 import { DOCUMENT_RESTRICTED_EDIT_HELP } from './subscriber-document-access';
 import { stratumEvidenceUploadErrorMessage } from './stratum-evidence';
 import { usePortalModalDrawerBroadcast } from '@/components/shared/use-portal-modal-drawer-broadcast';
@@ -379,6 +380,7 @@ export function ContractDetailView({
   onRemove,
 }: ContractDetailViewProps) {
   const isPage = layout === 'page';
+  const access = useSubscriberActionAccess();
   // Sin `crm.subscribers.document.read` el documento fiscal llega enmascarado y la API
   // rechaza cambiarlo: solo lectura (S-13).
   const fiscalDocumentRestricted = !usePermissions().hasPermission(
@@ -734,7 +736,13 @@ export function ContractDetailView({
     }
   };
 
-  const actions = ACTIONS_BY_STATUS[contract.status];
+  const actions = ACTIONS_BY_STATUS[contract.status].filter(({ action }) =>
+    action === 'activate'
+      ? access.manageContracts
+      : action === 'archive'
+        ? access.overrideContracts
+        : access.manageStatus,
+  );
   const SectionC = isPage ? DenseSection : Section;
   const FieldC = isPage ? DenseDetailField : DetailField;
   const isEditingAny = isEditing || isEditingServicePoint;
@@ -1144,7 +1152,7 @@ export function ContractDetailView({
           {hasStratumEvidence ? (
             <FieldC label="Soporte del estrato" value="Soporte cargado" />
           ) : null}
-          {contract.status === 'ACTIVE' ? (
+          {contract.status === 'ACTIVE' && access.manageContracts ? (
             <div className="sm:col-span-2">
               <button
                 type="button"
@@ -1396,7 +1404,7 @@ export function ContractDetailView({
                 {label}
               </Button>
             ))}
-            {contract.status === 'DRAFT' && onRemove && (
+            {contract.status === 'DRAFT' && onRemove && access.manageContracts && (
               <button
                 type="button"
                 disabled={transitioning}
@@ -1410,7 +1418,7 @@ export function ContractDetailView({
           </div>
         )}
         {/* Botón editar */}
-        {contract.status !== 'ARCHIVED' && (
+        {contract.status !== 'ARCHIVED' && access.manageContracts && (
           <button
             type="button"
             onClick={() => {

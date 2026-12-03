@@ -7,7 +7,6 @@ import {
   type ContractResponse,
   type PortalSearchIdentifierKind,
   type PortalSearchItem,
-  PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP,
 } from '@iwana/shared';
 import { IPrivacyMarksReadPort } from '../../privacy/ports/privacy-marks-read.port';
 import {
@@ -41,14 +40,13 @@ interface ContractRow {
 
 /**
  * Contratos por alias y dirección de instalación; la dirección no se devuelve (ADR-119 §2.1).
- * Roles y permiso copiados de `GET /crm/contracts` (`ContractsController.findAll`).
+ * Permiso copiado de `GET /crm/contracts` (`ContractsController.findAll`).
  */
 @PortalSearchProviderMarker()
 @Injectable()
 export class ContractsPortalSearchProvider implements PortalSearchProvider {
   readonly group = 'contract' as const;
-  readonly requiredRoles = PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP.contract;
-  readonly requiredPermission = AccessPermissionKey.CRM_EXPEDIENTES_READ;
+  readonly requiredPermission = AccessPermissionKey.CRM_CONTRACTS_READ;
   readonly identifierKinds: PortalSearchIdentifierKind[] = [];
   readonly searchesText = true;
 
@@ -67,6 +65,9 @@ export class ContractsPortalSearchProvider implements PortalSearchProvider {
     if (!text) return { items: [], total: 0, blockedServed: 0 };
     const { tenantId, schemaName } = TenantContext.getOrThrow();
     const canSeeBlocked = canSeeBlockedTitulars(actor.permissions);
+    // ADR-120 D-3 (SR5-08): buscar por dirección y mostrar el municipio revela datos de dirección.
+    const canAddress = actor.permissions.has(AccessPermissionKey.CRM_SUBSCRIBERS_ADDRESS_LIST);
+    const addressMatch = canAddress ? " OR c.installation_address ILIKE $3 ESCAPE '\\'" : '';
     // D5: el titular del contrato bloqueado o anonimizado se excluye en el SQL.
     const visibility = canSeeBlocked
       ? ''
@@ -91,7 +92,7 @@ export class ContractsPortalSearchProvider implements PortalSearchProvider {
             AND c.deleted_at IS NULL
             AND s.deleted_at IS NULL
             ${visibility}
-            AND (c.alias ILIKE $3 ESCAPE '\\' OR c.installation_address ILIKE $3 ESCAPE '\\')
+            AND (c.alias ILIKE $3 ESCAPE '\\'${addressMatch})
           ORDER BY c.alias, c.id
           LIMIT $4`,
         [tenantId, blockedPartyIds, `%${escapePortalSearchLikePattern(text)}%`, limit],
@@ -111,7 +112,7 @@ export class ContractsPortalSearchProvider implements PortalSearchProvider {
         subscriberId: row.subscriber_id,
         status: row.status,
         planName: portalSearchText(row.plan_name),
-        municipality: privacy === 'none' ? portalSearchText(row.municipality) : null,
+        municipality: privacy === 'none' && canAddress ? portalSearchText(row.municipality) : null,
         // Con el titular protegido el alias no se muestra: tampoco se revela que coincidió por él.
         matchedField: privacy === 'none' ? row.matched_field : null,
         matchedBy: null,

@@ -210,10 +210,11 @@ describe('Ficha del suscriptor — pestaña Documentos', () => {
   it('«Registrar ▾ → Documento» abre la pestaña y lleva el foco a su título', async () => {
     const user = userEvent.setup();
     mockGranted.current.add(AccessPermissionKey.CRM_EXPEDIENTES_MANAGE);
+    mockGranted.current.add(AccessPermissionKey.CRM_CONTRACTS_MANAGE);
     const tablist = await renderFicha();
     await user.click(screen.getByRole('button', { name: 'Registrar' }));
     const items = await screen.findAllByRole('menuitem');
-    // Servicio comparte el permiso de contratos (`crm.expedientes.manage`, ADR-120 ola 1).
+    // Servicio exige `crm.contracts.manage` y Documento `crm.expedientes.manage` (ADR-120 ola 5).
     expect(items.map((item) => item.textContent)).toEqual(['Documento', 'Servicio']);
     await user.click(items[0]!);
     expect(within(tablist).getByRole('tab', { name: 'Documentos' })).toHaveAttribute(

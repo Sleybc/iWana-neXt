@@ -376,7 +376,11 @@ export function SubscriberDocumentsPanel({
   focusRequest = 0,
 }: SubscriberDocumentsPanelProps) {
   const { hasPermission } = usePermissions();
-  const canReadSupports = hasPermission(AccessPermissionKey.CRM_EXPEDIENTES_READ);
+  const canReadSupports = hasPermission(AccessPermissionKey.CRM_EXPEDIENTES_SUPPORTS_READ);
+  // La evidencia de estrato exige leer contratos y su dirección (SR5-07).
+  const canReadStratumEvidence =
+    hasPermission(AccessPermissionKey.CRM_CONTRACTS_READ) &&
+    hasPermission(AccessPermissionKey.CRM_SUBSCRIBERS_ADDRESS_READ);
   const canDownloadImported =
     hasPermission(AccessPermissionKey.CRM_SUBSCRIBERS_DOCUMENT_READ) && !anonymized && !restricted;
   const canUpload =
@@ -523,7 +527,7 @@ export function SubscriberDocumentsPanel({
           const rows = [
             ...supportRows(snapshot.items),
             ...signedContractRows(signed.items, contracts, anonymized),
-            ...stratumRows(contracts, anonymized, canReadSupports && !restricted),
+            ...stratumRows(contracts, anonymized, canReadStratumEvidence && !restricted),
             ...importedSupportRows(imported.items, canDownloadImported),
           ];
           return (

@@ -250,6 +250,46 @@ Corrida el 2026-12-03 sobre `8d911fbc`, en serie, `--maxWorkers=1`, sin Turbo. L
 
 Los rojos de entorno son los de la ola 3: exigen `DB_NAME=test`.
 
+## Ola 5 — Resto de CRM
+
+**Gates de entrada:** G-1, ola 1 en G6 (`c65764c1`); G-2, revisión de seguridad del encargo (GO condicionado, SR5-01 a SR5-11 incorporadas); G-3, base propia `iwana_it_g7_ola5`. La rama se rebasó sobre `main` en `8ad9748f`, que ya integra las olas 2 a 4.
+
+**Alcance.** 76 rutas montadas en 12 controladores: contratos, expedientes, cotizaciones, habeas data, atribución, responsabilidad y ciclos de facturación. `@Roles` sale de las 72 que lo tenían; las 14 de pendientes reciben `@Permissions`. Las 17 rutas de los módulos desmontados (contactos, oportunidades, potenciales, prospectos y reseñas) quedan fuera. Migración tenant **233**. El encargo manda si este resumen diverge.
+
+**Decisiones del usuario (2026-12-03):**
+- **P5-5:** PARTNER pierde las 5 rutas de atribución y responsabilidad. Si un aliado las necesita, se abre un ADR aparte para perfiles de categorías externas sin datos personales.
+- **D-3, opción B:** NOC, SALES y AUDITOR pierden los campos del titular que sus plantillas no cubren (diferencia admitida 6). No se añaden claves de grupo a las plantillas.
+- **SEC5-02, opción A:** la IP del consentimiento sale de la ficha del expediente para SUPPORT, SALES y AUDITOR; solo la ve quien revoca (ampliación de la diferencia 6).
+
+**Diferencias de acceso admitidas:** 1 a 6 del encargo. Detalle por categoría y superficie en el INFORME, sección «Ola 5».
+
+| # | Bloque | Responsable | Depende de | Gate de salida |
+| --- | --- | --- | --- | --- |
+| B0 | Línea base en `iwana_it_g7_ola5` | `gate-verifier` | G-1 a G-3 | Conteo anotado |
+| B1 | Claves, plantillas, migración 233, script de pendientes y foto | `sr-backend` | B0 | Foto sin diferencias fuera de las admitidas |
+| B2 | D-3 a D-5: datos personales, relecturas de permisos y búsqueda | `sr-backend` | B1 | Pruebas obligatorias de B2 |
+| B3 | Retiro de `@Roles` en 72 rutas y OpenAPI | `sr-backend` | B2 | Gate de autoridad con CRM fuera de pendientes |
+| B4 | Portal y E2E (D-6, D-7) | `fe-platform` | B1 | Pruebas del portal en verde |
+| B5 a B8 | `test-change-reviewer`, `boundary-reviewer`, `contract-drift-reviewer` y `sec-eng` | revisores | B3, B4 | Sin hallazgos abiertos |
+| B9 | Gates y cierre | `gate-verifier` | B5 a B8 | En verde |
+
+Encargo: [PROMPT-MOD00-PERMISO-UNICO-OLA5-v1.0](../prompts/PROMPT-MOD00-PERMISO-UNICO-OLA5-v1.0.md), con la matriz de dispatch. Lanzador: [PROMPT-MOD00-PERMISO-UNICO-OLA5-LAUNCH-v1.0](../prompts/PROMPT-MOD00-PERMISO-UNICO-OLA5-LAUNCH-v1.0.md).
+
+### Línea base de la ola 5 (B0)
+
+Corrida el 2026-12-03 sobre `8ad9748f`, en serie, `--maxWorkers=1`, sin Turbo ni Redis. `Tests` cuenta solo los que pasan.
+
+| Paquete | Suites | Tests | Skipped | Rojos |
+| --- | --- | --- | --- | --- |
+| `@iwana/shared` | 72 | 972 | 0 | 0 |
+| `@iwana/db` | 95 | 498 | 0 | 0 |
+| `@iwana/api` | 707 | 9917 | 11 | 0 |
+| `@iwana/portal` | 480 | 5874 | 1 | 0 |
+| `@iwana/api` integración PostgreSQL | 147 | 1173 | 36 | 18 tests en 8 suites |
+| `@iwana/db` integración PostgreSQL | 98 | 414 | 0 | 4 suites de entorno |
+
+Rojos de B0 ajenos a la ola: `retention-expiry*`, claves PII vacías en el entorno local y las suites que exigen `DB_NAME=test`. `ola3-access-keys` fallaba porque la base no estaba migrada al último commit; tras migrarla, pasa.
+
 ## Olas 2 a 8
 
 El alcance y las rutas de cada ola están en [ADR-120 §6](../adrs/ADR-120-Permiso-Unica-Autoridad-de-Acceso-en-el-Tenant.md#6-plan-de-ejecución-resumen). Cada ola sigue ADR-120 D7 y abre aquí su propia sección. Requisitos que este plan añade:

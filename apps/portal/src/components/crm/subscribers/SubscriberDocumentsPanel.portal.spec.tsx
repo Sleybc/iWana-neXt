@@ -77,7 +77,12 @@ const CONTRACT = {
 let supportsSpy: jest.SpyInstance;
 
 beforeEach(() => {
-  mockGranted.current = new Set([AccessPermissionKey.CRM_EXPEDIENTES_READ]);
+  // Soportes del expediente, y evidencia de estrato (contratos y dirección): ADR-120 ola 5.
+  mockGranted.current = new Set([
+    AccessPermissionKey.CRM_EXPEDIENTES_SUPPORTS_READ,
+    AccessPermissionKey.CRM_CONTRACTS_READ,
+    AccessPermissionKey.CRM_SUBSCRIBERS_ADDRESS_READ,
+  ]);
   supportsSpy = jest.spyOn(crmApi, 'getDocumentSupports').mockResolvedValue({ data: SUPPORTS });
 });
 
@@ -176,6 +181,20 @@ describe('SubscriberDocumentsPanel', () => {
     expect(safeDocumentHref('/\\otro.example.test/x')).toBeNull();
     expect(safeDocumentHref('http://otro.example.test/x')).toBeNull();
     expect(safeDocumentHref('https://cdn.example.test/x')).toBe('https://cdn.example.test/x');
+  });
+
+  it('sin address.read lista el soporte de estrato pero no ofrece abrirlo aunque tenga crm.contracts.read', async () => {
+    mockGranted.current = new Set([
+      AccessPermissionKey.CRM_EXPEDIENTES_SUPPORTS_READ,
+      AccessPermissionKey.CRM_CONTRACTS_READ,
+    ]);
+    renderPanel();
+
+    await rows();
+    expect(screen.getByText('Soporte de estrato · Sede Norte')).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Abrir Soporte de estrato · Sede Norte' }),
+    ).not.toBeInTheDocument();
   });
 
   it('abre el soporte de estrato con una URL firmada en una pestaña nueva', async () => {

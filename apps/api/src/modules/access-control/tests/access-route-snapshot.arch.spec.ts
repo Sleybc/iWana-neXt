@@ -41,7 +41,7 @@ describe('Foto congelada de acceso de las rutas de tenant', () => {
     expect(diffSnapshots(fixture, current)).toEqual([...fixture.admittedDifferences].sort());
   });
 
-  it('lista las cuatro diferencias de la ola 0, las dos de la ola 1, la de la ola 2, la de la ola 3 y la de la ola 4, y ninguna otra (plan)', () => {
+  it('lista las cuatro diferencias de la ola 0, las dos de la ola 1, la de la ola 2, la de la ola 3, la de la ola 4 y la de la ola 5, y ninguna otra (plan)', () => {
     expect(fixture.planDifferences.map((entry) => entry.split(':')[0])).toEqual([
       'RF-ACC-26',
       'RF-ACC-25',
@@ -52,6 +52,7 @@ describe('Foto congelada de acceso de las rutas de tenant', () => {
       'D-1',
       'Ola 3 (D-1 a D-7)',
       'Ola 4 (D-1 a D-10)',
+      'Ola 5 (D-1 a D-5)',
     ]);
   });
 
@@ -64,9 +65,23 @@ describe('Foto congelada de acceso de las rutas de tenant', () => {
       /^(route GET \/network\/provisioning\/orders\/:executionOrderId\/context :: allowed\[(SYSTEM_ADMIN|IWANA_SUPPORT|ACCOUNTANT|AUDITOR|HR|SALES)\] lost|subscriberSurfaces\[(TECHNICIAN\]\.record(360)? :: \+scope=ASSIGNED|(ADMIN|NOC|SUPPORT|SALES|ACCOUNTANT)\]\.(searchExact :: (-.+|\+\[\]\.displayName)|portalSearch :: -.+|searchModes :: (-list:text:identifier|\+list:text:identifier:lookup))))$/u;
     // Ola 3: `@Roles` retirado y `@Permissions` cambiados se admiten ruta a ruta (ver la prueba de la ola 3).
     const ola3Route = /^route .+ :: @(Roles|Permissions)$/u;
+    // Ola 5: `PermissionsGuard` en atribución y responsabilidad (`guards`) y las trece diferencias `allowed` de la prueba de la ola 5.
+    const ola5RouteDiff =
+      /^route .+ :: (guards|allowed\[(TECHNICIAN|ACCOUNTANT)\] lost|allowed\[SALES\] gained)$/u;
+    const ola5Route = {
+      test: (entry: string) => ola5RouteDiff.test(entry) && OLA5_ROUTE.test(entry.slice(6)),
+    };
+    // Ola 5, diferencia admitida 6 (D-3, SR5-08): solo NOC, SALES y AUDITOR pierden campos o modos.
+    // SEC5-02: la ficha deja de mostrar la IP de los consentimientos a quien no revoca.
+    const ola5Surface =
+      /^(crmSurfaces\[(NOC|SALES|AUDITOR)\]\.\w+ :: -.+|crmSurfaces\[(SUPPORT|SALES|AUDITOR)\]\.expedienteRecord :: -data\.consents\[\]\.ipAddress)$/u;
     expect(
       fixture.admittedDifferences.filter(
-        (entry) => !ola3Route.test(entry) && !admitted.test(entry),
+        (entry) =>
+          !ola3Route.test(entry) &&
+          !ola5Route.test(entry) &&
+          !ola5Surface.test(entry) &&
+          !admitted.test(entry),
       ),
     ).toEqual([]);
   });
@@ -74,16 +89,24 @@ describe('Foto congelada de acceso de las rutas de tenant', () => {
   // Rutas de la ola 4: tareas, órdenes de ejecución y soporte, más el contexto de una orden en red (SR4-03).
   const OLA4_ROUTE =
     /^([A-Z]+ \/(tasks|assurance)(\/|$)|GET \/network\/provisioning\/orders\/:executionOrderId\/context$)/u;
-  const routeDiffs = (suffix: string, ola4: boolean) =>
+  // Rutas de la ola 5: el resto del CRM (expedientes, contratos, cotizaciones, habeas data, atribución, responsabilidad, ciclos y documentos).
+  const OLA5_ROUTE =
+    /^[A-Z]+ \/(crm\/(contracts|expedientes|billing-cycles|pipeline|execution-orders|subscribers\/:subscriberId\/(contracts|services))|quotes|habeas-data|subscribers\/:subscriberId\/habeas-data)(\/|$)/u;
+  const routeDiffs = (suffix: string, family: 'ola3' | 'ola4' | 'ola5') =>
     fixture.admittedDifferences
       .filter((entry) => entry.endsWith(suffix))
       .map((entry) => entry.slice(6, -suffix.length))
-      .filter((id) => OLA4_ROUTE.test(id) === ola4);
+      .filter(
+        (id) =>
+          (family === 'ola4' && OLA4_ROUTE.test(id)) ||
+          (family === 'ola5' && OLA5_ROUTE.test(id)) ||
+          (family === 'ola3' && !OLA4_ROUTE.test(id) && !OLA5_ROUTE.test(id)),
+      );
 
   it('la ola 3 solo admite `@Roles` retirado y los seis `@Permissions` del plan, nunca `allowed`', () => {
-    const roles = routeDiffs(' :: @Roles', false);
+    const roles = routeDiffs(' :: @Roles', 'ola3');
     expect(roles).toHaveLength(137);
-    expect(routeDiffs(' :: @Permissions', false).sort()).toEqual(
+    expect(routeDiffs(' :: @Permissions', 'ola3').sort()).toEqual(
       [
         'GET /billing/dashboard/summary',
         'GET /purchasing/tax-presets',
@@ -102,9 +125,9 @@ describe('Foto congelada de acceso de las rutas de tenant', () => {
   });
 
   it('la ola 4 solo admite `@Roles` retirado de las 65 rutas y sus `@Permissions`, nunca `allowed` ni `scope`', () => {
-    const roles = routeDiffs(' :: @Roles', true);
+    const roles = routeDiffs(' :: @Roles', 'ola4');
     expect(roles).toHaveLength(65);
-    expect(routeDiffs(' :: @Permissions', true)).toHaveLength(34);
+    expect(routeDiffs(' :: @Permissions', 'ola4')).toHaveLength(34);
     // El alcance de hoy (por rol) y el de las claves nuevas coinciden en cada categoría (D-1, D-2).
     for (const id of roles) {
       expect(current.routes[id]?.roles).toBeNull();
@@ -115,6 +138,34 @@ describe('Foto congelada de acceso de las rutas de tenant', () => {
     expect(Object.values(fixture.routes).filter((route) => route.scope !== undefined)).toHaveLength(
       25,
     );
+  });
+
+  it('la ola 5 solo admite `@Roles` retirado de las 72 rutas, sus `@Permissions`, el guard y trece diferencias `allowed` (plan)', () => {
+    const roles = routeDiffs(' :: @Roles', 'ola5');
+    expect(roles).toHaveLength(72);
+    expect(routeDiffs(' :: @Permissions', 'ola5')).toHaveLength(47);
+    expect(routeDiffs(' :: guards', 'ola5')).toHaveLength(7);
+    for (const id of roles) expect(current.routes[id]?.roles).toBeNull();
+    // Diferencias `allowed`: solo TECHNICIAN y ACCOUNTANT pierden las seis lecturas de subrecursos
+    // del expediente (plantilla sin `crm.expedientes.read`) y SALES gana la gestión del ARCO.
+    const allowed = fixture.admittedDifferences
+      .filter((entry) => / :: allowed\[/u.test(entry) && OLA5_ROUTE.test(entry.slice(6)))
+      .sort();
+    expect(allowed).toHaveLength(13);
+    expect(allowed.filter((entry) => entry.endsWith('] lost'))).toHaveLength(12);
+    expect(allowed.filter((entry) => entry.endsWith('] gained'))).toEqual([
+      'route PATCH /habeas-data/arco/:requestId :: allowed[SALES] gained',
+    ]);
+    // Seis rutas por categoría, exactamente TECHNICIAN y ACCOUNTANT (decisión 3).
+    const lostByCategory = allowed
+      .filter((entry) => entry.endsWith('] lost'))
+      .map((entry) => entry.slice(entry.indexOf('[') + 1, entry.indexOf(']')))
+      .sort();
+    expect(lostByCategory).toEqual([
+      ...Array(6).fill('ACCOUNTANT'),
+      ...Array(6).fill('TECHNICIAN'),
+    ]);
+    expect(fixture.admittedDifferences.filter((entry) => entry.endsWith(' :: scope'))).toEqual([]);
   });
 
   it('cubre las categorías internas, SYSTEM_ADMIN e IWANA_SUPPORT y todas las rutas de tenant', () => {
@@ -136,5 +187,37 @@ describe('Foto congelada de acceso de las rutas de tenant', () => {
     for (const route of Object.values(current.routes)) {
       expect(route.allowed.every((role) => current.roles.includes(role))).toBe(true);
     }
+  });
+
+  it('la diferencia admitida 6 de la ola 5 solo quita campos a NOC, SALES y AUDITOR, y la IP de la ficha; ADMIN no cambia', () => {
+    const lost = fixture.admittedDifferences.filter((entry) => entry.startsWith('crmSurfaces['));
+    expect(lost.every((entry) => / :: -/u.test(entry))).toBe(true);
+    const count = new Map<string, number>();
+    for (const entry of lost) {
+      const key = entry.slice('crmSurfaces['.length, entry.indexOf(' :: '));
+      count.set(key, (count.get(key) ?? 0) + 1);
+    }
+    // Cantidad exacta de campos o modos perdidos por categoría y superficie.
+    expect(Object.fromEntries([...count].sort())).toEqual({
+      'AUDITOR].contractList': 7,
+      'AUDITOR].expedienteList': 30,
+      'AUDITOR].expedienteRecord': 1,
+      'AUDITOR].portalSearchContract': 1,
+      'AUDITOR].portalSearchOpportunity': 1,
+      'AUDITOR].searchModes': 1,
+      'NOC].expedienteList': 33,
+      'NOC].portalSearchOpportunity': 1,
+      'SALES].contractList': 7,
+      'SALES].expedienteList': 30,
+      'SALES].expedienteRecord': 1,
+      'SALES].portalSearchContract': 1,
+      'SALES].portalSearchOpportunity': 1,
+      'SALES].searchModes': 1,
+      'SUPPORT].expedienteRecord': 1,
+    });
+    expect(lost.filter((entry) => / :: -contract:/u.test(entry)).sort()).toEqual([
+      'crmSurfaces[AUDITOR].searchModes :: -contract:text:address',
+      'crmSurfaces[SALES].searchModes :: -contract:text:address',
+    ]);
   });
 });

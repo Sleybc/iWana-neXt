@@ -90,7 +90,7 @@ describe('ContractDocumentGenerationService', () => {
   const operator = { getForTenant: jest.fn() };
   const legalTexts = { current: jest.fn() };
   const orders = { getExecutionSnapshot: jest.fn() };
-  const permissions = { getEffectivePermissionsForUser: jest.fn() };
+  let grants: readonly AccessPermissionKey[] = [];
   const audit = { logWithin: jest.fn(), log: jest.fn() };
   const actor = { sub: TECH_ID } as never;
   let service: ContractDocumentGenerationService;
@@ -164,7 +164,7 @@ describe('ContractDocumentGenerationService', () => {
       },
       planOffer: null,
     });
-    permissions.getEffectivePermissionsForUser.mockResolvedValue([]);
+    grants = [];
     query.mockResolvedValue([row()]);
     service = new ContractDocumentGenerationService(
       dataSource as never,
@@ -177,7 +177,6 @@ describe('ContractDocumentGenerationService', () => {
       operator as never,
       legalTexts as never,
       orders as never,
-      permissions as never,
       audit as never,
       new ConfigService({ MFA_ENCRYPTION_KEY: KEY_HEX, PII_ENCRYPTION_KEY: KEY_HEX }),
     );
@@ -218,7 +217,7 @@ describe('ContractDocumentGenerationService', () => {
         },
       ],
     });
-    await run(() => service.request(CONTRACT_ID, ORDER_ID, actor));
+    await run(() => service.request(CONTRACT_ID, ORDER_ID, actor, grants));
     const [, params] = insertCall();
     const snapshot = JSON.parse(
       decryptAes256Gcm(params[6] as string, Buffer.from(KEY_HEX, 'hex')),
@@ -248,7 +247,7 @@ describe('ContractDocumentGenerationService', () => {
   });
 
   it('sin IVA congelado (contrato previo) el snapshot lleva null y sin adicionales', async () => {
-    await run(() => service.request(CONTRACT_ID, ORDER_ID, actor));
+    await run(() => service.request(CONTRACT_ID, ORDER_ID, actor, grants));
     const [, params] = insertCall();
     const snapshot = JSON.parse(
       decryptAes256Gcm(params[6] as string, Buffer.from(KEY_HEX, 'hex')),
@@ -258,7 +257,7 @@ describe('ContractDocumentGenerationService', () => {
   });
 
   it('toma el snapshot cifrado, persiste PENDING y encola solo identificadores', async () => {
-    const result = await run(() => service.request(CONTRACT_ID, ORDER_ID, actor));
+    const result = await run(() => service.request(CONTRACT_ID, ORDER_ID, actor, grants));
 
     expect(result.status).toBe('PENDING');
     const [, params] = insertCall();
@@ -308,7 +307,7 @@ describe('ContractDocumentGenerationService', () => {
       },
       planOffer: null,
     });
-    await run(() => service.request(CONTRACT_ID, ORDER_ID, actor));
+    await run(() => service.request(CONTRACT_ID, ORDER_ID, actor, grants));
     const snapshot = JSON.parse(
       decryptAes256Gcm(insertCall()[1][6] as string, Buffer.from(KEY_HEX, 'hex')),
     ) as ContractDocumentSnapshot;
@@ -317,7 +316,7 @@ describe('ContractDocumentGenerationService', () => {
 
   it('idempotente: con la misma versión devuelve la generación existente y reencola su jobId', async () => {
     query.mockResolvedValueOnce(undefined).mockResolvedValueOnce([]).mockResolvedValueOnce([row()]);
-    const result = await run(() => service.request(CONTRACT_ID, ORDER_ID, actor));
+    const result = await run(() => service.request(CONTRACT_ID, ORDER_ID, actor, grants));
     expect(result.generationId).toBe(GENERATION_ID);
     expect(audit.logWithin).not.toHaveBeenCalled();
     expect(queue.add).toHaveBeenCalledWith(
@@ -334,14 +333,16 @@ describe('ContractDocumentGenerationService', () => {
       .mockResolvedValueOnce([
         row({ status: 'READY', document_sha256: 'b'.repeat(64), completed_at: new Date() }),
       ]);
-    const result = await run(() => service.request(CONTRACT_ID, ORDER_ID, actor));
+    const result = await run(() => service.request(CONTRACT_ID, ORDER_ID, actor, grants));
     expect(result.status).toBe('READY');
     expect(queue.add).not.toHaveBeenCalled();
   });
 
   it('si la cola falla la generación queda PENDING (se reencola al repetir)', async () => {
     queue.add.mockRejectedValueOnce(new Error('redis caído'));
-    await expect(run(() => service.request(CONTRACT_ID, ORDER_ID, actor))).resolves.toMatchObject({
+    await expect(
+      run(() => service.request(CONTRACT_ID, ORDER_ID, actor, grants)),
+    ).resolves.toMatchObject({
       status: 'PENDING',
     });
   });
@@ -357,7 +358,7 @@ describe('ContractDocumentGenerationService', () => {
         completed_at: new Date(),
       }),
     ]);
-    const result = await run(() => service.request(CONTRACT_ID, ORDER_ID, actor));
+    const result = await run(() => service.request(CONTRACT_ID, ORDER_ID, actor, grants));
     expect(result.failureReason).toBe('TEMPLATE_NOT_APPROVED');
     expect(insertCall()[1]).toContain('TEMPLATE_NOT_APPROVED');
     expect(queue.add).not.toHaveBeenCalled();
@@ -377,7 +378,7 @@ describe('ContractDocumentGenerationService', () => {
         completed_at: new Date(),
       }),
     ]);
-    const result = await run(() => service.request(CONTRACT_ID, ORDER_ID, actor));
+    const result = await run(() => service.request(CONTRACT_ID, ORDER_ID, actor, grants));
     expect(result.missingOperatorFields).toEqual(['qualityAndCoverageUrl', 'reconnectionFee']);
     expect(insertCall()[1]).toContainEqual(['qualityAndCoverageUrl', 'reconnectionFee']);
     expect(queue.add).not.toHaveBeenCalled();
@@ -394,7 +395,7 @@ describe('ContractDocumentGenerationService', () => {
         completed_at: new Date(),
       }),
     ]);
-    const result = await run(() => service.request(CONTRACT_ID, ORDER_ID, actor));
+    const result = await run(() => service.request(CONTRACT_ID, ORDER_ID, actor, grants));
     expect(result.failureReason).toBe('SUBSCRIBER_BLOCKED');
     expect(subscribers.findById).not.toHaveBeenCalled();
     expect(legalTexts.current).not.toHaveBeenCalled();
@@ -402,7 +403,7 @@ describe('ContractDocumentGenerationService', () => {
 
   it('propaga un error de privacidad distinto del bloqueo', async () => {
     contracts.assertContractNotBlocked.mockRejectedValue(new Error('privacidad no disponible'));
-    await expect(run(() => service.request(CONTRACT_ID, ORDER_ID, actor))).rejects.toThrow(
+    await expect(run(() => service.request(CONTRACT_ID, ORDER_ID, actor, grants))).rejects.toThrow(
       'privacidad no disponible',
     );
   });
@@ -413,32 +414,32 @@ describe('ContractDocumentGenerationService', () => {
       subscriberId: SUBSCRIBER_ID,
       status: ContractStatus.ACTIVE,
     });
-    await expect(run(() => service.request(CONTRACT_ID, ORDER_ID, actor))).rejects.toBeInstanceOf(
-      ConflictException,
-    );
+    await expect(
+      run(() => service.request(CONTRACT_ID, ORDER_ID, actor, grants)),
+    ).rejects.toBeInstanceOf(ConflictException);
   });
 
   it('rechaza una OT inexistente, anulada o de otro titular', async () => {
     orders.getExecutionSnapshot.mockResolvedValueOnce(null);
-    await expect(run(() => service.request(CONTRACT_ID, ORDER_ID, actor))).rejects.toBeInstanceOf(
-      NotFoundException,
-    );
+    await expect(
+      run(() => service.request(CONTRACT_ID, ORDER_ID, actor, grants)),
+    ).rejects.toBeInstanceOf(NotFoundException);
     orders.getExecutionSnapshot.mockResolvedValueOnce({
       isAnnulled: true,
       subscriberId: SUBSCRIBER_ID,
       assignedTechnicianId: TECH_ID,
     });
-    await expect(run(() => service.request(CONTRACT_ID, ORDER_ID, actor))).rejects.toBeInstanceOf(
-      NotFoundException,
-    );
+    await expect(
+      run(() => service.request(CONTRACT_ID, ORDER_ID, actor, grants)),
+    ).rejects.toBeInstanceOf(NotFoundException);
     orders.getExecutionSnapshot.mockResolvedValueOnce({
       isAnnulled: false,
       subscriberId: 'otro',
       assignedTechnicianId: TECH_ID,
     });
-    await expect(run(() => service.request(CONTRACT_ID, ORDER_ID, actor))).rejects.toBeInstanceOf(
-      UnprocessableEntityException,
-    );
+    await expect(
+      run(() => service.request(CONTRACT_ID, ORDER_ID, actor, grants)),
+    ).rejects.toBeInstanceOf(UnprocessableEntityException);
   });
 
   it('un técnico sin la OT asignada no genera ni consulta; el supervisor sí', async () => {
@@ -447,18 +448,37 @@ describe('ContractDocumentGenerationService', () => {
       subscriberId: SUBSCRIBER_ID,
       assignedTechnicianId: 'otro-tecnico',
     });
-    await expect(run(() => service.request(CONTRACT_ID, ORDER_ID, actor))).rejects.toBeInstanceOf(
-      ForbiddenException,
-    );
-    await expect(run(() => service.latest(CONTRACT_ID, ORDER_ID, actor))).rejects.toBeInstanceOf(
-      ForbiddenException,
-    );
-    permissions.getEffectivePermissionsForUser.mockResolvedValue([
-      AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_SUPERVISE,
-    ]);
-    await expect(run(() => service.latest(CONTRACT_ID, ORDER_ID, actor))).resolves.toMatchObject({
+    await expect(
+      run(() => service.request(CONTRACT_ID, ORDER_ID, actor, grants)),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(
+      run(() => service.latest(CONTRACT_ID, ORDER_ID, actor, grants)),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    grants = [AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_SUPERVISE];
+    await expect(
+      run(() => service.latest(CONTRACT_ID, ORDER_ID, actor, grants)),
+    ).resolves.toMatchObject({
       generationId: GENERATION_ID,
     });
+  });
+
+  it('la plataforma (sin permisos en la solicitud) recibe 403 al ver, firmar y consultar el contrato de la OT', async () => {
+    orders.getExecutionSnapshot.mockResolvedValue({
+      isAnnulled: false,
+      subscriberId: SUBSCRIBER_ID,
+      assignedTechnicianId: 'otro-tecnico',
+    });
+    const platform = { sub: 'plataforma-1', type: 'platform' } as never;
+    const contract = { id: CONTRACT_ID, subscriberId: SUBSCRIBER_ID } as never;
+    await expect(
+      run(() => service.assertExecutionOrderAccess(contract, ORDER_ID, platform, undefined)),
+    ).rejects.toMatchObject({ response: { code: 'EXECUTION_ORDER_NOT_ASSIGNED' } });
+    await expect(
+      run(() => service.executionOrderContract(ORDER_ID, platform, undefined)),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(
+      run(() => service.latest(CONTRACT_ID, ORDER_ID, platform, undefined)),
+    ).rejects.toBeInstanceOf(ForbiddenException);
   });
 
   it.each(['COMPLETED', 'COMPLETED_WITH_OBSERVATIONS', 'NOT_EXECUTED', 'CANCELLED'])(
@@ -470,16 +490,18 @@ describe('ContractDocumentGenerationService', () => {
         subscriberId: SUBSCRIBER_ID,
         assignedTechnicianId: TECH_ID,
       });
-      await expect(run(() => service.latest(CONTRACT_ID, ORDER_ID, actor))).rejects.toMatchObject({
+      await expect(
+        run(() => service.latest(CONTRACT_ID, ORDER_ID, actor, grants)),
+      ).rejects.toMatchObject({
         response: { code: 'EXECUTION_ORDER_NOT_IN_EXECUTION' },
       });
-      await expect(run(() => service.request(CONTRACT_ID, ORDER_ID, actor))).rejects.toBeInstanceOf(
-        ForbiddenException,
-      );
-      permissions.getEffectivePermissionsForUser.mockResolvedValue([
-        AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_SUPERVISE,
-      ]);
-      await expect(run(() => service.latest(CONTRACT_ID, ORDER_ID, actor))).resolves.toBeDefined();
+      await expect(
+        run(() => service.request(CONTRACT_ID, ORDER_ID, actor, grants)),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      grants = [AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_SUPERVISE];
+      await expect(
+        run(() => service.latest(CONTRACT_ID, ORDER_ID, actor, grants)),
+      ).resolves.toBeDefined();
     },
   );
 
@@ -491,14 +513,18 @@ describe('ContractDocumentGenerationService', () => {
       subscriberId: SUBSCRIBER_ID,
       assignedTechnicianId: TECH_ID,
     });
-    await expect(run(() => service.latest(CONTRACT_ID, ORDER_ID, actor))).rejects.toMatchObject({
+    await expect(
+      run(() => service.latest(CONTRACT_ID, ORDER_ID, actor, grants)),
+    ).rejects.toMatchObject({
       response: { code: 'EXECUTION_ORDER_NOT_IN_EXECUTION' },
     });
   });
 
   it('latest devuelve null si aún no se pidió', async () => {
     query.mockResolvedValue([]);
-    await expect(run(() => service.latest(CONTRACT_ID, ORDER_ID, actor))).resolves.toBeNull();
+    await expect(
+      run(() => service.latest(CONTRACT_ID, ORDER_ID, actor, grants)),
+    ).resolves.toBeNull();
   });
 
   it('la huella de idempotencia ignora la hora de captura y cambia con los datos', () => {
@@ -534,7 +560,7 @@ describe('ContractDocumentGenerationService', () => {
     );
   });
   it('B(b) familia N: el PDF del contrato conserva los fallidos 14 días y hasta 1000', async () => {
-    await run(() => service.request(CONTRACT_ID, ORDER_ID, actor));
+    await run(() => service.request(CONTRACT_ID, ORDER_ID, actor, grants));
     expect(queue.add).toHaveBeenCalledWith(
       CRM_CONTRACT_PDF_JOB_NAME,
       expect.anything(),
@@ -552,7 +578,7 @@ describe('ContractDocumentGenerationService', () => {
 
     it('técnico asignado: contrato DRAFT con documento del titular, auditado', async () => {
       answer([{ id: CONTRACT_ID, status: 'DRAFT', billing_cycle_day: 15 }]);
-      const result = await run(() => service.executionOrderContract(ORDER_ID, actor));
+      const result = await run(() => service.executionOrderContract(ORDER_ID, actor, grants));
       expect(result).toEqual({
         contractId: CONTRACT_ID,
         status: 'DRAFT',
@@ -573,7 +599,7 @@ describe('ContractDocumentGenerationService', () => {
 
     it('contrato firmado (ACTIVE): sin documento del titular y sin auditoría de acceso', async () => {
       answer([{ id: CONTRACT_ID, status: 'ACTIVE' }], true);
-      const result = await run(() => service.executionOrderContract(ORDER_ID, actor));
+      const result = await run(() => service.executionOrderContract(ORDER_ID, actor, grants));
       expect(result?.holder).toEqual({
         fullName: 'Ana Prueba',
         documentType: null,
@@ -584,30 +610,34 @@ describe('ContractDocumentGenerationService', () => {
 
     it('DRAFT sin ciclo marca billingCycleMissing; ACTIVE sin ciclo no (fase 2, CA-2)', async () => {
       answer([{ id: CONTRACT_ID, status: 'DRAFT', billing_cycle_day: null }]);
-      const draft = await run(() => service.executionOrderContract(ORDER_ID, actor));
+      const draft = await run(() => service.executionOrderContract(ORDER_ID, actor, grants));
       expect(draft?.billingCycleMissing).toBe(true);
       const sql = query.mock.calls.find(([text]) => String(text).includes('FROM contracts c'))![0];
       expect(String(sql)).toContain('c.billing_cycle_day');
 
       answer([{ id: CONTRACT_ID, status: 'ACTIVE', billing_cycle_day: null }], true);
-      const active = await run(() => service.executionOrderContract(ORDER_ID, actor));
+      const active = await run(() => service.executionOrderContract(ORDER_ID, actor, grants));
       expect(active?.billingCycleMissing).toBe(false);
     });
 
     it('DRAFT con firma registrada no expone el documento', async () => {
       answer([{ id: CONTRACT_ID, status: 'DRAFT' }], true);
-      const result = await run(() => service.executionOrderContract(ORDER_ID, actor));
+      const result = await run(() => service.executionOrderContract(ORDER_ID, actor, grants));
       expect(result?.holder.documentNumber).toBeNull();
     });
 
     it('sin contrato único devuelve null', async () => {
       answer([]);
-      await expect(run(() => service.executionOrderContract(ORDER_ID, actor))).resolves.toBeNull();
+      await expect(
+        run(() => service.executionOrderContract(ORDER_ID, actor, grants)),
+      ).resolves.toBeNull();
       answer([
         { id: CONTRACT_ID, status: 'DRAFT' },
         { id: GENERATION_ID, status: 'DRAFT' },
       ]);
-      await expect(run(() => service.executionOrderContract(ORDER_ID, actor))).resolves.toBeNull();
+      await expect(
+        run(() => service.executionOrderContract(ORDER_ID, actor, grants)),
+      ).resolves.toBeNull();
     });
 
     it('técnico no asignado sin permiso de supervisión → 403; supervisor sí lee', async () => {
@@ -619,22 +649,20 @@ describe('ContractDocumentGenerationService', () => {
         assignedTechnicianId: 'otro-tecnico',
       });
       await expect(
-        run(() => service.executionOrderContract(ORDER_ID, actor)),
+        run(() => service.executionOrderContract(ORDER_ID, actor, grants)),
       ).rejects.toMatchObject({ response: { code: 'EXECUTION_ORDER_NOT_ASSIGNED' } });
       expect(subscribers.findById).not.toHaveBeenCalled();
 
-      permissions.getEffectivePermissionsForUser.mockResolvedValue([
-        AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_SUPERVISE,
-      ]);
-      const result = await run(() => service.executionOrderContract(ORDER_ID, actor));
+      grants = [AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_SUPERVISE];
+      const result = await run(() => service.executionOrderContract(ORDER_ID, actor, grants));
       expect(result?.contractId).toBe(CONTRACT_ID);
     });
 
     it('OT anulada o inexistente → 404', async () => {
       orders.getExecutionSnapshot.mockResolvedValue(null);
-      await expect(run(() => service.executionOrderContract(ORDER_ID, actor))).rejects.toThrow(
-        'Orden de trabajo no encontrada.',
-      );
+      await expect(
+        run(() => service.executionOrderContract(ORDER_ID, actor, grants)),
+      ).rejects.toThrow('Orden de trabajo no encontrada.');
     });
   });
 });

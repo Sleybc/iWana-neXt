@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { CRM_EXPEDIENTES_ADMIN_KEYS } from './helpers/crm-subscriber-permissions';
 import { mockEffectivePermissions } from './helpers/effective-permissions';
 import { seedPortalSession } from './helpers/portal-session';
 
@@ -127,12 +128,7 @@ async function setAuthSession(page: import('@playwright/test').Page) {
   await mockEffectivePermissions(page, {
     userId: 'user-uuid-admin-test',
     role: 'ADMIN',
-    effectivePermissions: [
-      'crm.expedientes.read',
-      'crm.expedientes.manage',
-      'commercial.catalog.read',
-      'users.read',
-    ],
+    effectivePermissions: [...CRM_EXPEDIENTES_ADMIN_KEYS, 'commercial.catalog.read', 'users.read'],
   });
 }
 

@@ -116,8 +116,46 @@ export enum AccessPermissionKey {
   CRM_SUBSCRIBERS_DOCUMENT_LIST = 'crm.subscribers.document.list',
   /** Fecha de nacimiento, motivo de alta manual y notas comerciales. */
   CRM_SUBSCRIBERS_PERSONAL_READ = 'crm.subscribers.personal.read',
+  /** Ficha del expediente, resumen del pipeline y su actividad. Antes (hasta la 233) cubría también el listado. */
   CRM_EXPEDIENTES_READ = 'crm.expedientes.read',
+  /** Alta y edición del expediente, sus secciones, intentos de contacto y soportes (ADR-120 ola 5). */
   CRM_EXPEDIENTES_MANAGE = 'crm.expedientes.manage',
+  /** Listado de expedientes y búsqueda de oportunidades del portal (ola 5). */
+  CRM_EXPEDIENTES_LIST = 'crm.expedientes.list',
+  /** Cambiar el estado del expediente y reactivarlo (ola 5). */
+  CRM_EXPEDIENTES_TRANSITION = 'crm.expedientes.transition',
+  /** Registrar consentimientos del expediente (ola 5). */
+  CRM_EXPEDIENTES_CONSENTS_MANAGE = 'crm.expedientes.consents.manage',
+  /** Revocar consentimientos del expediente (ola 5). */
+  CRM_EXPEDIENTES_CONSENTS_REVOKE = 'crm.expedientes.consents.revoke',
+  /** Listar y descargar los soportes documentales del expediente, que incluyen escaneos de identidad (ola 5). */
+  CRM_EXPEDIENTES_SUPPORTS_READ = 'crm.expedientes.supports.read',
+  /** Consultar las verificaciones de cobertura del expediente (ola 5). */
+  CRM_EXPEDIENTES_COVERAGE_READ = 'crm.expedientes.coverage.read',
+  /** Registrar una verificación de cobertura (ola 5). */
+  CRM_EXPEDIENTES_COVERAGE_CHECK = 'crm.expedientes.coverage.check',
+  /** Ver el responsable operativo del expediente y su historial (ola 5). */
+  CRM_EXPEDIENTES_RESPONSIBILITY_READ = 'crm.expedientes.responsibility.read',
+  /** Reasignar el responsable operativo del expediente (ola 5). */
+  CRM_EXPEDIENTES_RESPONSIBILITY_MANAGE = 'crm.expedientes.responsibility.manage',
+  /** Ver la atribución comercial del expediente y su historial (ola 5). */
+  CRM_EXPEDIENTES_ATTRIBUTION_READ = 'crm.expedientes.attribution.read',
+  /** Crear, reatribuir y revocar la atribución comercial (ola 5). */
+  CRM_EXPEDIENTES_ATTRIBUTION_MANAGE = 'crm.expedientes.attribution.manage',
+  /** Listado, ficha y búsqueda de contratos, evidencia de estrato y permanencia (ola 5). */
+  CRM_CONTRACTS_READ = 'crm.contracts.read',
+  /** Alta, edición, activación y cambio de plan de contratos (ola 5). */
+  CRM_CONTRACTS_MANAGE = 'crm.contracts.manage',
+  /** Activación manual y archivado de contratos: excepciones del administrador (ola 5). */
+  CRM_CONTRACTS_OVERRIDE = 'crm.contracts.override',
+  /** Generar el documento del contrato y firmarlo en la visita de instalación (ola 5). */
+  CRM_CONTRACTS_SIGN = 'crm.contracts.sign',
+  /** Listar y consultar cotizaciones (ola 5). */
+  CRM_QUOTES_READ = 'crm.quotes.read',
+  /** Crear y editar cotizaciones (ola 5). */
+  CRM_QUOTES_MANAGE = 'crm.quotes.manage',
+  /** Aceptar una cotización (ola 5). */
+  CRM_QUOTES_ACCEPT = 'crm.quotes.accept',
   /** Recibir el aviso diario de contratos pendientes de firma (spec cierre de venta G5; ADR-109 D3). */
   CRM_CONTRACTS_PENDING_SIGNATURE_NOTIFY = 'crm.contracts.pending_signature.notify',
   COMMERCIAL_CATALOG_READ = 'commercial.catalog.read',

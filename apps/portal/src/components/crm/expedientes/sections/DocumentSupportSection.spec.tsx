@@ -9,6 +9,16 @@ async function confirmDelete() {
   });
 }
 
+// Permisos de Oportunidades concedidos: estas pruebas cubren la sección, no la puerta (ADR-120 ola 5).
+const mockHasPermission = jest.fn((_permission: string) => true);
+const mockPermissions = {
+  status: 'ready',
+  hasPermission: (permission: string) => mockHasPermission(permission),
+};
+jest.mock('@/components/access-control/permissions-context', () => ({
+  usePermissions: () => mockPermissions,
+}));
+
 type CrmApi = typeof import('@/lib/api-client').crmApi;
 type GetDocumentSupports = CrmApi['getDocumentSupports'];
 type UploadDocumentSupport = CrmApi['uploadDocumentSupport'];
@@ -138,6 +148,7 @@ function createDeferred<T>() {
 
 describe('DocumentSupportSection', () => {
   beforeEach(() => {
+    mockHasPermission.mockImplementation(() => true);
     mockGetDocumentSupports.mockReset();
     mockUploadDocumentSupport.mockReset();
     mockUpdateDocumentSupportStatus.mockReset();
@@ -396,5 +407,17 @@ describe('DocumentSupportSection', () => {
         screen.getByRole('button', { name: 'Eliminar versión actual de Cédula de ciudadanía' }),
       ).not.toBeDisabled();
     });
+  });
+  it('sin crm.expedientes.manage solo consulta: no sube, elimina ni revisa soportes', async () => {
+    mockHasPermission.mockImplementation(() => false);
+    mockGetDocumentSupports.mockResolvedValueOnce(buildPayload([buildVersion()]));
+
+    render(<DocumentSupportSection expedienteId="expediente-1" personType="PERSONA_NATURAL" />);
+
+    expect(await screen.findByText('documento.pdf')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Reemplazar archivo|Subir archivo/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Eliminar versión actual/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Aprobar' })).toBeNull();
+    expect(screen.getAllByRole('link', { name: /Ver archivo/ }).length).toBeGreaterThan(0);
   });
 });

@@ -156,7 +156,7 @@ describe('ContractSignatureService (bloque D)', () => {
 
   it('firma: guarda la firma cifrada, re-renderiza, activa con la fecha civil de la activación y publica', async () => {
     const input = command();
-    const result = await service.sign(ids.contract, input, actor);
+    const result = await service.sign(ids.contract, input, actor, []);
 
     expect(result).toMatchObject({
       contractId: ids.contract,
@@ -216,7 +216,7 @@ describe('ContractSignatureService (bloque D)', () => {
     };
     contractStatus = ContractStatus.ACTIVE;
 
-    const result = await service.sign(ids.contract, command(), actor);
+    const result = await service.sign(ids.contract, command(), actor, []);
 
     expect(result.replayed).toBe(true);
     expect(queue.add).not.toHaveBeenCalled();
@@ -227,7 +227,7 @@ describe('ContractSignatureService (bloque D)', () => {
 
   it('una clave de otra firma responde 409 IDEMPOTENCY_KEY_REUSED', async () => {
     signatureRow = { contract_id: randomUUID() };
-    await expect(service.sign(ids.contract, command(), actor)).rejects.toMatchObject({
+    await expect(service.sign(ids.contract, command(), actor, [])).rejects.toMatchObject({
       response: { code: 'IDEMPOTENCY_KEY_REUSED' },
     });
   });
@@ -236,7 +236,7 @@ describe('ContractSignatureService (bloque D)', () => {
     'contrato %s → 409 CONTRACT_NOT_DRAFT sin tocar medios',
     async (status) => {
       contractStatus = status;
-      await expect(service.sign(ids.contract, command(), actor)).rejects.toMatchObject({
+      await expect(service.sign(ids.contract, command(), actor, [])).rejects.toMatchObject({
         response: { code: 'CONTRACT_NOT_DRAFT' },
       });
       expect(storage.putObject).not.toHaveBeenCalled();
@@ -245,7 +245,7 @@ describe('ContractSignatureService (bloque D)', () => {
 
   it('borrador sin ciclo → 409 BILLING_CYCLE_REQUIRED antes de cualquier trabajo (fase 2, CA-2)', async () => {
     contractCycleDay = null;
-    await expect(service.sign(ids.contract, command(), actor)).rejects.toMatchObject({
+    await expect(service.sign(ids.contract, command(), actor, [])).rejects.toMatchObject({
       status: 409,
       response: { code: 'BILLING_CYCLE_REQUIRED' },
     });
@@ -257,30 +257,32 @@ describe('ContractSignatureService (bloque D)', () => {
 
   it('titular bloqueado o anonimizado → 409 (CA-10)', async () => {
     contracts.assertContractNotBlocked.mockRejectedValueOnce(new ConflictException('bloqueado'));
-    await expect(service.sign(ids.contract, command(), actor)).rejects.toThrow(ConflictException);
+    await expect(service.sign(ids.contract, command(), actor, [])).rejects.toThrow(
+      ConflictException,
+    );
     expect(queue.add).not.toHaveBeenCalled();
   });
 
   it('huella distinta a la generada → 409 CONTRACT_DOCUMENT_HASH_MISMATCH (CA-4)', async () => {
     await expect(
-      service.sign(ids.contract, command({ documentSha256: 'd'.repeat(64) }), actor),
+      service.sign(ids.contract, command({ documentSha256: 'd'.repeat(64) }), actor, []),
     ).rejects.toMatchObject({ response: { code: 'CONTRACT_DOCUMENT_HASH_MISMATCH' } });
   });
 
   it('generación PENDING → 409 y generación de otra OT → 422', async () => {
     generation = generationRow({ status: 'PENDING', document_sha256: null });
-    await expect(service.sign(ids.contract, command(), actor)).rejects.toMatchObject({
+    await expect(service.sign(ids.contract, command(), actor, [])).rejects.toMatchObject({
       response: { code: 'CONTRACT_DOCUMENT_NOT_READY' },
     });
     generation = generationRow({ execution_order_id: randomUUID() });
-    await expect(service.sign(ids.contract, command(), actor)).rejects.toThrow(
+    await expect(service.sign(ids.contract, command(), actor, [])).rejects.toThrow(
       UnprocessableEntityException,
     );
   });
 
   it('sin aprovisionamiento certificado ni activo → 409 PROVISIONING_NOT_ACTIVE', async () => {
     provisioning.getServiceStart.mockResolvedValueOnce(null);
-    await expect(service.sign(ids.contract, command(), actor)).rejects.toMatchObject({
+    await expect(service.sign(ids.contract, command(), actor, [])).rejects.toMatchObject({
       response: { code: 'PROVISIONING_NOT_ACTIVE' },
     });
   });
@@ -288,13 +290,13 @@ describe('ContractSignatureService (bloque D)', () => {
   it('una imagen que no es PNG → 422 SIGNATURE_IMAGE_INVALID', async () => {
     const fake = `data:image/png;base64,${Buffer.from('no-es-png').toString('base64')}`;
     await expect(
-      service.sign(ids.contract, command({ signatureImage: fake }), actor),
+      service.sign(ids.contract, command({ signatureImage: fake }), actor, []),
     ).rejects.toMatchObject({ response: { code: 'SIGNATURE_IMAGE_INVALID' } });
   });
 
   it('el worker no responde → 503 y el contrato sigue en DRAFT', async () => {
     job.waitUntilFinished.mockRejectedValueOnce(new Error('timeout'));
-    await expect(service.sign(ids.contract, command(), actor)).rejects.toThrow(
+    await expect(service.sign(ids.contract, command(), actor, [])).rejects.toThrow(
       ServiceUnavailableException,
     );
     expect(contracts.activateFromSignature).not.toHaveBeenCalled();
@@ -321,13 +323,13 @@ describe('ContractSignatureService (bloque D)', () => {
       return [];
     };
     contracts.activateFromSignature.mockRejectedValueOnce({ code: '23505' });
-    const result = await service.sign(ids.contract, command(), actor);
+    const result = await service.sign(ids.contract, command(), actor, []);
     expect(result.replayed).toBe(true);
   });
 
   describe('visualización durante la firma (CA-12)', () => {
     it('sirve el PDF verificado y audita el acceso', async () => {
-      const pdf = await service.viewForSigning(ids.contract, ids.generation, ids.order, actor);
+      const pdf = await service.viewForSigning(ids.contract, ids.generation, ids.order, actor, []);
       expect(pdf.equals(UNSIGNED_PDF)).toBe(true);
       expect(audit.log).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -341,12 +343,12 @@ describe('ContractSignatureService (bloque D)', () => {
     it('tras firmar responde 403 CONTRACT_DOCUMENT_SIGNED', async () => {
       signatureRow = { id: randomUUID() };
       await expect(
-        service.viewForSigning(ids.contract, ids.generation, ids.order, actor),
+        service.viewForSigning(ids.contract, ids.generation, ids.order, actor, []),
       ).rejects.toThrow(ForbiddenException);
       contractStatus = ContractStatus.ACTIVE;
       signatureRow = null;
       await expect(
-        service.viewForSigning(ids.contract, ids.generation, ids.order, actor),
+        service.viewForSigning(ids.contract, ids.generation, ids.order, actor, []),
       ).rejects.toThrow(ForbiddenException);
       expect(storage.getObject).not.toHaveBeenCalled();
     });
@@ -356,7 +358,7 @@ describe('ContractSignatureService (bloque D)', () => {
         encryptObjectBuffer(Buffer.from('%PDF-1.7 alterado'), KEY),
       );
       await expect(
-        service.viewForSigning(ids.contract, ids.generation, ids.order, actor),
+        service.viewForSigning(ids.contract, ids.generation, ids.order, actor, []),
       ).rejects.toMatchObject({ response: { code: 'CONTRACT_DOCUMENT_INTEGRITY_FAILED' } });
       expect(audit.log).not.toHaveBeenCalled();
     });
@@ -364,7 +366,7 @@ describe('ContractSignatureService (bloque D)', () => {
     it('una generación de otra OT no se sirve', async () => {
       generation = generationRow({ execution_order_id: randomUUID() });
       await expect(
-        service.viewForSigning(ids.contract, ids.generation, ids.order, actor),
+        service.viewForSigning(ids.contract, ids.generation, ids.order, actor, []),
       ).rejects.toThrow('Documento del contrato no disponible.');
     });
   });

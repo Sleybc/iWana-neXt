@@ -102,6 +102,8 @@ describe('SeguimientoTab', () => {
         expedienteId="expediente-1"
         expediente={expediente}
         canManageAttribution
+        canManageResponsibility
+        canManageExpediente
         originCreator={null}
         responsibility={null}
         responsibilityHistory={[]}
@@ -129,6 +131,38 @@ describe('SeguimientoTab', () => {
     ).toBeInTheDocument();
   });
 
+  it('ADR-120 ola 5: cada acción de la barra sigue a su propia clave', async () => {
+    const expediente = {
+      interestedPlanId: null,
+      additionalProductIds: [],
+      acquisitionChannel: 'OTRO',
+    } as unknown as Pick<
+      ExpedienteDetailSummary,
+      'interestedPlanId' | 'additionalProductIds' | 'additionalServiceIds' | 'acquisitionChannel'
+    >;
+
+    render(
+      <SeguimientoTab
+        expedienteId="expediente-1"
+        expediente={expediente}
+        canManageAttribution={false}
+        canManageResponsibility
+        canManageExpediente={false}
+        originCreator={null}
+        responsibility={null}
+        currentAttribution={null}
+        onSaved={jest.fn(async () => undefined)}
+      />,
+    );
+
+    await waitFor(() => expect(mockGetTimelinePage).toHaveBeenCalledTimes(1));
+
+    expect(screen.queryByRole('button', { name: 'Registrar contacto' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Reasignar responsable' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Gestionar originador' })).not.toBeInTheDocument();
+    expect(screen.getByText('Tu perfil no permite editar el origen.')).toBeInTheDocument();
+  });
+
   it('muestra la etiqueta amigable del rol del responsable', async () => {
     const expediente = {
       interestedPlanId: null,
@@ -144,6 +178,8 @@ describe('SeguimientoTab', () => {
         expedienteId="expediente-1"
         expediente={expediente}
         canManageAttribution={false}
+        canManageResponsibility={false}
+        canManageExpediente
         originCreator={null}
         responsibility={{
           currentResponsibleUserId: 'user-1',
@@ -183,6 +219,8 @@ describe('SeguimientoTab', () => {
         expedienteId="expediente-1"
         expediente={expediente}
         canManageAttribution={false}
+        canManageResponsibility={false}
+        canManageExpediente
         originCreator={{ userId: 'user-creator', name: 'Usuario creador' }}
         responsibility={null}
         responsibilityHistory={[]}
@@ -225,6 +263,8 @@ describe('SeguimientoTab', () => {
         expedienteId="expediente-1"
         expediente={expediente}
         canManageAttribution={false}
+        canManageResponsibility={false}
+        canManageExpediente
         originCreator={null}
         responsibility={null}
         responsibilityHistory={[]}
@@ -291,6 +331,8 @@ describe('SeguimientoTab', () => {
         expedienteId="expediente-1"
         expediente={expediente}
         canManageAttribution={false}
+        canManageResponsibility={false}
+        canManageExpediente
         originCreator={null}
         responsibility={null}
         responsibilityHistory={[]}
@@ -329,6 +371,8 @@ describe('SeguimientoTab', () => {
         expedienteId="expediente-1"
         expediente={expediente}
         canManageAttribution={false}
+        canManageResponsibility={false}
+        canManageExpediente
         originCreator={null}
         responsibility={null}
         responsibilityHistory={[]}
@@ -360,6 +404,8 @@ describe('SeguimientoTab', () => {
         expedienteId="expediente-1"
         expediente={expediente}
         canManageAttribution={false}
+        canManageResponsibility={false}
+        canManageExpediente
         originCreator={null}
         responsibility={null}
         currentAttribution={null}
@@ -399,6 +445,8 @@ describe('SeguimientoTab', () => {
         expedienteId="expediente-1"
         expediente={expediente}
         canManageAttribution={false}
+        canManageResponsibility={false}
+        canManageExpediente
         originCreator={null}
         responsibility={null}
         currentAttribution={null}
@@ -446,6 +494,8 @@ describe('SeguimientoTab', () => {
         expedienteId="expediente-1"
         expediente={expediente}
         canManageAttribution={false}
+        canManageResponsibility={false}
+        canManageExpediente
         originCreator={null}
         responsibility={null}
         currentAttribution={null}
@@ -490,6 +540,8 @@ describe('SeguimientoTab', () => {
         expedienteId="expediente-1"
         expediente={expediente}
         canManageAttribution={false}
+        canManageResponsibility={false}
+        canManageExpediente
         originCreator={null}
         responsibility={null}
         currentAttribution={null}
@@ -537,6 +589,8 @@ describe('SeguimientoTab', () => {
         expedienteId="expediente-1"
         expediente={expediente}
         canManageAttribution={false}
+        canManageResponsibility={false}
+        canManageExpediente
         originCreator={null}
         responsibility={null}
         currentAttribution={null}
@@ -578,6 +632,8 @@ describe('SeguimientoTab', () => {
         timelineRevision={0}
         expediente={expediente}
         canManageAttribution={false}
+        canManageResponsibility={false}
+        canManageExpediente
         originCreator={null}
         responsibility={null}
         currentAttribution={null}
@@ -592,6 +648,8 @@ describe('SeguimientoTab', () => {
         timelineRevision={1}
         expediente={expediente}
         canManageAttribution={false}
+        canManageResponsibility={false}
+        canManageExpediente
         originCreator={null}
         responsibility={null}
         currentAttribution={null}
@@ -675,6 +733,8 @@ describe('SeguimientoTab', () => {
         expedienteId="expediente-1"
         expediente={expediente}
         canManageAttribution
+        canManageResponsibility
+        canManageExpediente
         originCreator={null}
         responsibility={null}
         currentAttribution={null}
@@ -720,6 +780,8 @@ describe('SeguimientoTab', () => {
         expedienteId="expediente-1"
         expediente={expediente}
         canManageAttribution
+        canManageResponsibility
+        canManageExpediente
         originCreator={null}
         responsibility={null}
         currentAttribution={null}

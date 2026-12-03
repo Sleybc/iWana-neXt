@@ -9,7 +9,6 @@ import {
   ExpedienteStatus,
   type PortalSearchIdentifierKind,
   type PortalSearchItem,
-  PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP,
 } from '@iwana/shared';
 import { hashDocumentNumber } from '../../../common/crypto/hash-document.util';
 import { resolvePiiHashKey } from '../../../common/crypto/pii-hash-key.util';
@@ -44,14 +43,13 @@ interface OpportunityRow {
 
 /**
  * Oportunidades comerciales = expedientes de CRM (ADR-067 cl. 4; `OpportunitiesModule` está
- * desmontado). Roles y permiso copiados de `GET /crm/expedientes` (`ExpedientesController.findAll`).
+ * desmontado). Permiso copiado de `GET /crm/expedientes` (`ExpedientesController.findAll`).
  */
 @PortalSearchProviderMarker()
 @Injectable()
 export class OpportunitiesPortalSearchProvider implements PortalSearchProvider {
   readonly group = 'opportunity' as const;
-  readonly requiredRoles = PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP.opportunity;
-  readonly requiredPermission = AccessPermissionKey.CRM_EXPEDIENTES_READ;
+  readonly requiredPermission = AccessPermissionKey.CRM_EXPEDIENTES_LIST;
   readonly identifierKinds: PortalSearchIdentifierKind[] = ['document'];
   readonly searchesText = true;
 
@@ -73,6 +71,7 @@ export class OpportunitiesPortalSearchProvider implements PortalSearchProvider {
   }: PortalSearchExecution): Promise<PortalSearchProviderResult> {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
     const canSeeBlocked = canSeeBlockedTitulars(actor.permissions);
+    const canAddress = actor.permissions.has(AccessPermissionKey.CRM_SUBSCRIBERS_ADDRESS_LIST);
     const document = query.identifiers.get('document');
     const blocked = `EXISTS (SELECT 1 FROM subscribers bs
        WHERE bs.expediente_id = e.id AND bs.tenant_id = e.tenant_id
@@ -127,7 +126,7 @@ export class OpportunitiesPortalSearchProvider implements PortalSearchProvider {
         privacy,
         status: row.status,
         channel: row.channel,
-        municipality: privacy === 'none' ? portalSearchText(row.municipality) : null,
+        municipality: privacy === 'none' && canAddress ? portalSearchText(row.municipality) : null,
         createdAt: new Date(row.created_at).toISOString(),
         matchedBy: row.matched_by,
       };

@@ -34,7 +34,6 @@ import {
   AccessPermissionKey,
   AuditAction,
   PlatformRole,
-  UserRole,
   ExpedienteStatus,
   type PrivacyMark,
 } from '@iwana/shared';
@@ -48,7 +47,7 @@ import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../../auth/guards/roles.guard';
 import { Permissions } from '../../access-control/decorators/permissions.decorator';
 import { PermissionsGuard } from '../../access-control/guards/permissions.guard';
-import { EffectivePermissionsService } from '../../access-control/services/effective-permissions.service';
+import { RequestPermissions } from '../../access-control/decorators/request-permissions.decorator';
 import { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
 import { SkipAudit } from '../../audit/decorators/skip-audit.decorator';
 import { AuditService } from '../../audit/audit.service';
@@ -104,14 +103,9 @@ import { GuardBlockedTitular } from './guards/guard-blocked-titular.decorator';
 import { ExpedienteDocumentAccessInterceptor } from './expediente-document-access.interceptor';
 import { AudienceGuard } from '../../auth/guards/audience.guard';
 import { TenantAudience } from '../../auth/decorators/audience.decorator';
-
-/**
- * Roles administrativos que pueden ver la IP registrada en un consentimiento.
- *
- * Se compara contra `JwtPayload.role`, que es un `string`: tras ADR-061 §4 los
- * dos roles provienen de enums distintos, asi que el tipo comun es el literal.
- */
-const ADMINISTRATIVE_ROLES: readonly string[] = [UserRole.ADMIN, PlatformRole.SYSTEM_ADMIN];
+import { CrmListSurface, CrmPersonalDataInterceptor } from '../crm-personal-data.interceptor';
+import { BlockedDataReadAlternative } from '../../access-control/decorators/blocked-data-read-alternative.decorator';
+import { documentRoutePermissions } from '../../access-control/decorators/document-route-permissions';
 
 interface UploadedDocumentFile {
   originalname: string;
@@ -123,7 +117,7 @@ interface UploadedDocumentFile {
 @ApiTags('crm')
 @ApiBearerAuth('access-token')
 @UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard, PermissionsGuard)
-@UseInterceptors(ExpedienteDocumentAccessInterceptor)
+@UseInterceptors(ExpedienteDocumentAccessInterceptor, CrmPersonalDataInterceptor)
 @Controller('crm/expedientes')
 @TenantAudience(PlatformRole.SYSTEM_ADMIN)
 export class ExpedientesController {
@@ -133,13 +127,11 @@ export class ExpedientesController {
     private readonly completenessCalculator: CompletenessCalculator,
     private readonly pipelineRecommendationService: PipelineRecommendationService,
     private readonly detailBootstrapService: ExpedienteDetailBootstrapService,
-    private readonly effectivePermissionsService: EffectivePermissionsService,
     private readonly auditService: AuditService,
     @InjectDataSource() private readonly dataSource: DataSource,
   ) {}
 
   @Post()
-  @Roles(UserRole.ADMIN, UserRole.SALES, UserRole.SUPPORT, PlatformRole.SYSTEM_ADMIN)
   @Permissions(AccessPermissionKey.CRM_EXPEDIENTES_MANAGE)
   // Audit manual limpio en ExpedienteService — evita PII descifrada en interceptor (SWEEP-01/03).
   @SkipAudit()
@@ -153,15 +145,8 @@ export class ExpedientesController {
   }
 
   @Get()
-  @Roles(
-    UserRole.ADMIN,
-    UserRole.NOC,
-    UserRole.SALES,
-    UserRole.SUPPORT,
-    UserRole.AUDITOR,
-    PlatformRole.SYSTEM_ADMIN,
-  )
-  @Permissions(AccessPermissionKey.CRM_EXPEDIENTES_READ)
+  @CrmListSurface()
+  @Permissions(AccessPermissionKey.CRM_EXPEDIENTES_LIST)
   @ApiOperation({ summary: 'Listar expedientes con filtros' })
   @ApiExtraModels(CrmListPaginationDto)
   @ApiQuery({ name: 'page', required: false, type: Number, example: 1, minimum: 1 })
@@ -177,8 +162,9 @@ export class ExpedientesController {
     @Query('includeCompleted') includeCompleted?: string,
     @Query('view') view?: string,
     @CurrentUser() user?: JwtPayload,
+    @RequestPermissions() permissions?: readonly AccessPermissionKey[] | undefined,
   ) {
-    const readAccess = await this.resolveBlockedReadAccess(user?.sub);
+    const readAccess = this.resolveBlockedReadAccess(permissions);
     const result = await this.expedienteService.findAll({
       status: status as ExpedienteStatus | undefined,
       municipality: municipality ?? undefined,
@@ -221,23 +207,20 @@ export class ExpedientesController {
   }
 
   @Get(':id/bootstrap')
-  @Roles(
-    UserRole.ADMIN,
-    UserRole.SALES,
-    UserRole.SUPPORT,
-    UserRole.AUDITOR,
-    PlatformRole.SYSTEM_ADMIN,
-  )
   @Permissions(AccessPermissionKey.CRM_EXPEDIENTES_READ)
   @ApiOperation({ summary: 'Obtener bootstrap seguro del detalle del expediente' })
   @ApiParam({ name: 'id', type: String, format: 'uuid', required: true })
   @ApiOkResponse({ type: ExpedienteDetailBootstrapResponseDto })
-  async getBootstrap(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: JwtPayload) {
+  async getBootstrap(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: JwtPayload,
+    @RequestPermissions() permissions: readonly AccessPermissionKey[] | undefined,
+  ) {
     const [data, privacyMarks] = await Promise.all([
       this.detailBootstrapService.getDetailBootstrap(id, user.sub),
       this.expedienteService.getPrivacyMarksForExpediente(id),
     ]);
-    const readAccess = await this.resolveBlockedReadAccess(user.sub);
+    const readAccess = this.resolveBlockedReadAccess(permissions);
     const blocked = this.isBlocked(privacyMarks, data.expediente.anonymizedAt);
     const privacyRestricted = blocked && !readAccess.canSeeBlocked;
     data.expediente.privacyMarks = privacyMarks;
@@ -262,21 +245,16 @@ export class ExpedientesController {
   }
 
   @Get(':id')
-  @Roles(
-    UserRole.ADMIN,
-    UserRole.SALES,
-    UserRole.SUPPORT,
-    UserRole.AUDITOR,
-    PlatformRole.SYSTEM_ADMIN,
-  )
   @Permissions(AccessPermissionKey.CRM_EXPEDIENTES_READ)
   @ApiOperation({ summary: 'Obtener expediente por ID con relaciones' })
-  async findOne(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user?: JwtPayload) {
+  async findOne(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user?: JwtPayload,
+    @RequestPermissions() permissions?: readonly AccessPermissionKey[] | undefined,
+  ) {
     const data = await this.expedienteService.findById(id);
-    const [privacyMarks, readAccess] = await Promise.all([
-      this.expedienteService.getPrivacyMarksForExpediente(id),
-      this.resolveBlockedReadAccess(user?.sub),
-    ]);
+    const privacyMarks = await this.expedienteService.getPrivacyMarksForExpediente(id);
+    const readAccess = this.resolveBlockedReadAccess(permissions);
     const blocked = this.isBlocked(privacyMarks, data.anonymizedAt);
     const privacyRestricted = blocked && !readAccess.canSeeBlocked;
     // El portal deja el documento en solo lectura y no lo reenvía al guardar (S-13).
@@ -312,7 +290,6 @@ export class ExpedientesController {
 
   @Patch(':id/sections/:section')
   @GuardBlockedTitular()
-  @Roles(UserRole.ADMIN, UserRole.SALES, UserRole.SUPPORT, PlatformRole.SYSTEM_ADMIN)
   @Permissions(AccessPermissionKey.CRM_EXPEDIENTES_MANAGE)
   @SkipAudit()
   @ApiOperation({ summary: 'Actualizar una sección específica del expediente' })
@@ -342,8 +319,7 @@ export class ExpedientesController {
 
   @Patch(':id/status')
   @GuardBlockedTitular()
-  @Roles(UserRole.ADMIN, UserRole.SALES, PlatformRole.SYSTEM_ADMIN)
-  @Permissions(AccessPermissionKey.CRM_EXPEDIENTES_MANAGE)
+  @Permissions(AccessPermissionKey.CRM_EXPEDIENTES_TRANSITION)
   @SkipAudit()
   @ApiOperation({ summary: 'Transición de estado del pipeline' })
   async transitionStatus(
@@ -389,8 +365,7 @@ export class ExpedientesController {
 
   @Post(':id/reactivate')
   @GuardBlockedTitular()
-  @Roles(UserRole.ADMIN, UserRole.SALES, PlatformRole.SYSTEM_ADMIN)
-  @Permissions(AccessPermissionKey.CRM_EXPEDIENTES_MANAGE)
+  @Permissions(AccessPermissionKey.CRM_EXPEDIENTES_TRANSITION)
   @SkipAudit()
   @ApiOperation({ summary: 'Reactivar expediente descartado' })
   async reactivate(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: JwtPayload) {
@@ -400,14 +375,12 @@ export class ExpedientesController {
 
   @Post(':id/retry-conversion')
   @GuardBlockedTitular()
-  @Roles(UserRole.ADMIN, PlatformRole.SYSTEM_ADMIN)
   @Permissions(AccessPermissionKey.CRM_EXPEDIENTES_RETRY_CONVERSION)
   @SkipAudit()
   @ApiOperation({ summary: 'Reintentar evento de conversión pendiente del expediente' })
   @ApiResponse({
     status: 403,
-    description:
-      'Sin crm.expedientes.retry_conversion (antes crm.subscribers.manage). Hasta la ola 5 conserva además el techo de roles.',
+    description: 'Sin crm.expedientes.retry_conversion (antes crm.subscribers.manage)..',
   })
   async retryConversion(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: JwtPayload) {
     const data = await this.expedienteService.retryConversionEvent(id, user.sub);
@@ -415,15 +388,8 @@ export class ExpedientesController {
   }
 
   @Get(':id/timeline')
-  @Roles(
-    UserRole.ADMIN,
-    UserRole.SALES,
-    UserRole.SUPPORT,
-    UserRole.AUDITOR,
-    UserRole.TECHNICIAN,
-    UserRole.ACCOUNTANT,
-    PlatformRole.SYSTEM_ADMIN,
-  )
+  @BlockedDataReadAlternative()
+  @Permissions(AccessPermissionKey.CRM_EXPEDIENTES_READ)
   @ApiOperation({ summary: 'Obtener timeline cronológico del expediente' })
   @ApiExtraModels(
     ExpedienteTimelineLegacyResponseSwaggerDto,
@@ -469,10 +435,16 @@ export class ExpedientesController {
   async getTimeline(
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser() user: JwtPayload,
+    @RequestPermissions() permissions: readonly AccessPermissionKey[] | undefined,
     @Query(new ZodValidationPipe(ExpedienteTimelineQuerySchema))
     query: ExpedienteTimelineQueryDto = {},
   ) {
-    const access = await this.assertSubresourceReadAccess(id, user);
+    const access = await this.assertSubresourceReadAccess(
+      id,
+      user,
+      permissions,
+      AccessPermissionKey.CRM_EXPEDIENTES_READ,
+    );
     let result: unknown;
     if (Object.keys(query).length === 0) {
       const timeline = await this.expedienteService.getTimelineSummary(id);
@@ -496,22 +468,21 @@ export class ExpedientesController {
   }
 
   @Get(':id/document-supports')
-  @Roles(
-    UserRole.ADMIN,
-    UserRole.SALES,
-    UserRole.SUPPORT,
-    UserRole.AUDITOR,
-    UserRole.TECHNICIAN,
-    UserRole.ACCOUNTANT,
-    PlatformRole.SYSTEM_ADMIN,
-  )
+  @BlockedDataReadAlternative()
+  @Permissions(AccessPermissionKey.CRM_EXPEDIENTES_SUPPORTS_READ)
   @ApiOperation({ summary: 'Listar soportes documentales del expediente' })
   async getDocumentSupports(
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser() user: JwtPayload,
+    @RequestPermissions() permissions: readonly AccessPermissionKey[] | undefined,
     @Query('personType') personTypeOverride?: string,
   ) {
-    const access = await this.assertSubresourceReadAccess(id, user);
+    const access = await this.assertSubresourceReadAccess(
+      id,
+      user,
+      permissions,
+      AccessPermissionKey.CRM_EXPEDIENTES_SUPPORTS_READ,
+    );
     const data = await this.expedienteService.getDocumentSupports(id, personTypeOverride);
     await this.auditBlockedListAccess(id, user, access, this.countSubresourceRows(data));
     return { data };
@@ -519,7 +490,6 @@ export class ExpedientesController {
 
   @Post(':id/document-supports/:documentKey/upload')
   @GuardBlockedTitular()
-  @Roles(UserRole.ADMIN, UserRole.SALES, UserRole.SUPPORT, PlatformRole.SYSTEM_ADMIN)
   @Permissions(AccessPermissionKey.CRM_EXPEDIENTES_MANAGE)
   @ApiConsumes('multipart/form-data')
   @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 10 * 1024 * 1024 } }))
@@ -544,7 +514,6 @@ export class ExpedientesController {
 
   @Patch(':id/document-supports/:documentKey/:versionId/status')
   @GuardBlockedTitular()
-  @Roles(UserRole.ADMIN, UserRole.SALES, UserRole.SUPPORT, PlatformRole.SYSTEM_ADMIN)
   @Permissions(AccessPermissionKey.CRM_EXPEDIENTES_MANAGE)
   @SkipAudit()
   @ApiOperation({ summary: 'Actualizar estado de revisión de un soporte documental' })
@@ -571,7 +540,6 @@ export class ExpedientesController {
 
   @Delete(':id/document-supports/:documentKey/:versionId')
   @GuardBlockedTitular()
-  @Roles(UserRole.ADMIN, UserRole.SALES, UserRole.SUPPORT, PlatformRole.SYSTEM_ADMIN)
   @Permissions(AccessPermissionKey.CRM_EXPEDIENTES_MANAGE)
   @SkipAudit()
   @ApiOperation({ summary: 'Eliminar una versión específica de soporte documental' })
@@ -593,24 +561,33 @@ export class ExpedientesController {
   }
 
   @Get(':id/document-supports/:documentKey/:versionId/file')
-  @Roles(
-    UserRole.ADMIN,
-    UserRole.SALES,
-    UserRole.SUPPORT,
-    UserRole.AUDITOR,
-    UserRole.TECHNICIAN,
-    UserRole.ACCOUNTANT,
-    PlatformRole.SYSTEM_ADMIN,
-  )
+  @BlockedDataReadAlternative()
+  @Permissions(AccessPermissionKey.CRM_EXPEDIENTES_SUPPORTS_READ)
   @ApiOperation({ summary: 'Descargar una versión específica de soporte documental' })
   async getDocumentSupportFile(
     @Param('id', ParseUUIDPipe) id: string,
     @Param('documentKey') documentKey: string,
     @Param('versionId') versionId: string,
     @CurrentUser() user: JwtPayload,
+    @RequestPermissions() permissions: readonly AccessPermissionKey[] | undefined,
     @Res() response: Response,
   ) {
-    const access = await this.assertSubresourceReadAccess(id, user);
+    // SR5-07: el recibo de servicio público muestra la dirección del predio.
+    if (
+      documentKey === 'utility_bill' &&
+      !permissions?.includes(AccessPermissionKey.CRM_SUBSCRIBERS_ADDRESS_READ)
+    ) {
+      throw new ForbiddenException({
+        code: 'CRM_ADDRESS_READ_REQUIRED',
+        message: 'No tienes permiso para consultar este soporte.',
+      });
+    }
+    const access = await this.assertSubresourceReadAccess(
+      id,
+      user,
+      permissions,
+      AccessPermissionKey.CRM_EXPEDIENTES_SUPPORTS_READ,
+    );
     const file = await this.expedienteService.getDocumentSupportFile(id, documentKey, versionId);
     if (access.blocked) await this.auditRecordAccess(id, user, true, access.grantedBy);
     response.setHeader('Content-Type', file.mimeType);
@@ -621,7 +598,6 @@ export class ExpedientesController {
 
   @Post(':id/contact-attempts')
   @GuardBlockedTitular()
-  @Roles(UserRole.ADMIN, UserRole.SALES, UserRole.SUPPORT, PlatformRole.SYSTEM_ADMIN)
   @Permissions(AccessPermissionKey.CRM_EXPEDIENTES_MANAGE)
   @SkipAudit()
   @ApiOperation({ summary: 'Registrar intento de contacto del expediente' })
@@ -635,15 +611,8 @@ export class ExpedientesController {
   }
 
   @Get(':id/contact-attempts')
-  @Roles(
-    UserRole.ADMIN,
-    UserRole.SALES,
-    UserRole.SUPPORT,
-    UserRole.AUDITOR,
-    UserRole.TECHNICIAN,
-    UserRole.ACCOUNTANT,
-    PlatformRole.SYSTEM_ADMIN,
-  )
+  @BlockedDataReadAlternative()
+  @Permissions(AccessPermissionKey.CRM_EXPEDIENTES_READ)
   @ApiOperation({ summary: 'Listar intentos de contacto del expediente' })
   @ApiExtraModels(CrmListPaginationDto)
   @ApiQuery({ name: 'page', required: false, type: Number, example: 1, minimum: 1 })
@@ -651,10 +620,16 @@ export class ExpedientesController {
   async listContactAttempts(
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser() user: JwtPayload,
+    @RequestPermissions() permissions: readonly AccessPermissionKey[] | undefined,
     @Query('page', CrmListPagePipe) page?: number,
     @Query('limit', CrmListLimitPipe) limit?: number,
   ) {
-    const access = await this.assertSubresourceReadAccess(id, user);
+    const access = await this.assertSubresourceReadAccess(
+      id,
+      user,
+      permissions,
+      AccessPermissionKey.CRM_EXPEDIENTES_READ,
+    );
     const result = await this.expedienteService.listContactAttempts(id, page, limit);
     await this.auditBlockedListAccess(id, user, access, this.countSubresourceRows(result));
     return result;
@@ -662,8 +637,7 @@ export class ExpedientesController {
 
   @Post(':id/consents')
   @GuardBlockedTitular()
-  @Roles(UserRole.ADMIN, UserRole.SALES, PlatformRole.SYSTEM_ADMIN)
-  @Permissions(AccessPermissionKey.CRM_EXPEDIENTES_MANAGE)
+  @Permissions(AccessPermissionKey.CRM_EXPEDIENTES_CONSENTS_MANAGE)
   @SkipAudit()
   @ApiOperation({ summary: 'Registrar consentimiento del expediente' })
   async createConsent(
@@ -682,21 +656,26 @@ export class ExpedientesController {
   }
 
   @Get(':id/consents')
-  @Roles(
-    UserRole.ADMIN,
-    UserRole.SALES,
-    UserRole.SUPPORT,
-    UserRole.AUDITOR,
-    UserRole.TECHNICIAN,
-    UserRole.ACCOUNTANT,
-    PlatformRole.SYSTEM_ADMIN,
-  )
+  @BlockedDataReadAlternative()
+  @Permissions(AccessPermissionKey.CRM_EXPEDIENTES_READ)
   @ApiOperation({ summary: 'Listar consentimientos del expediente' })
-  async listConsents(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: JwtPayload) {
-    const access = await this.assertSubresourceReadAccess(id, user);
+  async listConsents(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: JwtPayload,
+    @RequestPermissions() permissions: readonly AccessPermissionKey[] | undefined,
+  ) {
+    const access = await this.assertSubresourceReadAccess(
+      id,
+      user,
+      permissions,
+      AccessPermissionKey.CRM_EXPEDIENTES_READ,
+    );
     const data = await this.expedienteService.listConsents(id);
     await this.auditBlockedListAccess(id, user, access, this.countSubresourceRows(data));
-    const canViewIpAddress = ADMINISTRATIVE_ROLES.includes(user.role);
+    // SR5-11: la IP la ve quien puede revocar (solo ADMIN) y la plataforma, como antes por rol.
+    const canViewIpAddress =
+      user.type === 'platform' ||
+      permissions?.includes(AccessPermissionKey.CRM_EXPEDIENTES_CONSENTS_REVOKE) === true;
     return {
       data: data.map((consent) => ({
         ...consent,
@@ -707,8 +686,7 @@ export class ExpedientesController {
 
   @Patch(':id/consents/:consentId/revoke')
   @GuardBlockedTitular()
-  @Roles(UserRole.ADMIN, PlatformRole.SYSTEM_ADMIN)
-  @Permissions(AccessPermissionKey.CRM_EXPEDIENTES_MANAGE)
+  @Permissions(AccessPermissionKey.CRM_EXPEDIENTES_CONSENTS_REVOKE)
   @SkipAudit()
   @ApiOperation({ summary: 'Revocar consentimiento del expediente' })
   async revokeConsent(
@@ -722,8 +700,8 @@ export class ExpedientesController {
   }
 
   @Post(':id/coverage-checks')
+  @Permissions(AccessPermissionKey.CRM_EXPEDIENTES_COVERAGE_CHECK)
   @GuardBlockedTitular()
-  @Roles(UserRole.ADMIN, UserRole.SALES, UserRole.TECHNICIAN, PlatformRole.SYSTEM_ADMIN)
   @SkipAudit()
   @ApiOperation({ summary: 'Registrar verificación de cobertura del expediente' })
   async createCoverageCheck(
@@ -736,19 +714,20 @@ export class ExpedientesController {
   }
 
   @Get(':id/coverage-checks')
-  @Roles(
-    UserRole.ADMIN,
-    UserRole.SALES,
-    UserRole.TECHNICIAN,
-    UserRole.ACCOUNTANT,
-    PlatformRole.SYSTEM_ADMIN,
-  )
+  @BlockedDataReadAlternative()
+  @Permissions(AccessPermissionKey.CRM_EXPEDIENTES_COVERAGE_READ)
   @ApiOperation({ summary: 'Listar verificaciones de cobertura del expediente' })
   async listCoverageChecks(
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser() user: JwtPayload,
+    @RequestPermissions() permissions: readonly AccessPermissionKey[] | undefined,
   ) {
-    const access = await this.assertSubresourceReadAccess(id, user);
+    const access = await this.assertSubresourceReadAccess(
+      id,
+      user,
+      permissions,
+      AccessPermissionKey.CRM_EXPEDIENTES_COVERAGE_READ,
+    );
     const data = await this.expedienteService.listCoverageChecks(id);
     await this.auditBlockedListAccess(id, user, access, this.countSubresourceRows(data));
     return { data };
@@ -756,7 +735,6 @@ export class ExpedientesController {
 
   @Patch(':id/installation-operational-refs')
   @GuardBlockedTitular()
-  @Roles(UserRole.ADMIN, UserRole.SALES, UserRole.SUPPORT, PlatformRole.SYSTEM_ADMIN)
   @Permissions(AccessPermissionKey.CRM_EXPEDIENTES_MANAGE)
   @SkipAudit()
   @ApiOperation({ summary: 'Vincular referencias operativas de instalación al expediente' })
@@ -770,18 +748,16 @@ export class ExpedientesController {
     return { data };
   }
 
-  private async resolveBlockedReadAccess(actorId?: string): Promise<{
+  /** Los permisos son los del guard; sin ellos (plataforma) no se ve lo bloqueado (H-4, SR-09). */
+  private resolveBlockedReadAccess(permissions: readonly AccessPermissionKey[] | undefined): {
     canSeeBlocked: boolean;
     canReadDocument: boolean;
     grantedBy?: 'PRIVACY_READ' | 'CRM_BLOCKED_DATA_READ';
-  }> {
-    if (!actorId) return { canSeeBlocked: false, canReadDocument: false };
-    const permissions = new Set(
-      await this.effectivePermissionsService.getEffectivePermissionsForUser(actorId),
-    );
+  } {
+    if (!permissions) return { canSeeBlocked: false, canReadDocument: false };
     return {
-      ...this.blockedReadAccess(permissions),
-      canReadDocument: permissions.has(AccessPermissionKey.CRM_SUBSCRIBERS_DOCUMENT_READ),
+      ...this.blockedReadAccess(new Set(permissions)),
+      canReadDocument: permissions.includes(AccessPermissionKey.CRM_SUBSCRIBERS_DOCUMENT_READ),
     };
   }
 
@@ -801,12 +777,13 @@ export class ExpedientesController {
   private async assertSubresourceReadAccess(
     id: string,
     user: JwtPayload,
+    permissions: readonly AccessPermissionKey[] | undefined,
+    routeKey: AccessPermissionKey,
   ): Promise<{ blocked: boolean; grantedBy?: 'PRIVACY_READ' | 'CRM_BLOCKED_DATA_READ' }> {
-    const permissions = new Set(
-      await this.effectivePermissionsService.getEffectivePermissionsForUser(user.sub),
-    );
-    const blockedAccess = this.blockedReadAccess(permissions);
-    const hasExpedienteRead = permissions.has(AccessPermissionKey.CRM_EXPEDIENTES_READ);
+    const blockedAccess = this.blockedReadAccess(new Set(permissions ?? []));
+    // Sin permisos (plataforma) no hay lectura. Sin la clave de la ruta solo pasa quien ve titulares
+    // bloqueados y solo sobre uno bloqueado (`@BlockedDataReadAlternative`, H3).
+    const hasExpedienteRead = permissions?.includes(routeKey) === true;
     const expediente = await this.expedienteService.findById(id);
     const marks = await this.expedienteService.getPrivacyMarksForExpediente(id);
     const blocked = this.isBlocked(marks, expediente?.anonymizedAt);
@@ -952,16 +929,12 @@ export class PipelineController {
   constructor(private readonly expedienteService: ExpedienteService) {}
 
   @Get('summary')
-  @Roles(
-    UserRole.ADMIN,
-    UserRole.SALES,
-    UserRole.SUPPORT,
-    UserRole.AUDITOR,
-    PlatformRole.SYSTEM_ADMIN,
-  )
   @Permissions(AccessPermissionKey.CRM_EXPEDIENTES_READ)
   @ApiOperation({ summary: 'Resumen del pipeline por estado' })
   async getSummary() {
     return this.expedienteService.getPipelineSummary();
   }
 }
+
+documentRoutePermissions(ExpedientesController);
+documentRoutePermissions(PipelineController);

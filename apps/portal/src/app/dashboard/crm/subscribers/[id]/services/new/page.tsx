@@ -1,3 +1,5 @@
+import { AccessPermissionKey } from '@iwana/shared';
+import { PagePermissionGate } from '@/components/access-control/PagePermissionGate';
 import { CreateContractPageClient } from '@/components/crm/subscribers/CreateContractPageClient';
 
 export const metadata = {
@@ -6,5 +8,9 @@ export const metadata = {
 };
 
 export default function NewSubscriberContractPage() {
-  return <CreateContractPageClient />;
+  return (
+    <PagePermissionGate permission={AccessPermissionKey.CRM_CONTRACTS_MANAGE}>
+      <CreateContractPageClient />
+    </PagePermissionGate>
+  );
 }

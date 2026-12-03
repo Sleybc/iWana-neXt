@@ -232,10 +232,11 @@ async function createSalesUserWithRetryPermission(): Promise<{
     headers: apiHeaders(requiredEnv(tenantAdminToken, 'sesión sintética de tenant'), TENANT_SLUG),
     data: {
       name: `Perfil sintético SALES ${RUN_ID}`,
-      description: 'Permisos mínimos sintéticos para verificar el techo de la acción.',
+      description: 'Permisos mínimos sintéticos para verificar que el reintento sigue a su clave.',
       baseRoleConstraint: 'SALES',
       // Las claves de CRM exponen datos personales: el contrato v1.1 exige finalidad (RF-ACC-29).
-      purpose: 'Perfil sintético de prueba E2E para verificar el techo de la acción de conversión.',
+      purpose:
+        'Perfil sintético de prueba E2E para verificar que el reintento de conversión sigue a su clave.',
       permissionKeys: [
         'crm.expedientes.read',
         'crm.expedientes.manage',
@@ -458,12 +459,13 @@ test.describe('MOD05 E3 — fallo de conversión y reintento contra servicios re
       await salesPage.goto(`/dashboard/crm/expedientes/${expediente.id}`);
       await expect(salesPage.getByRole('heading', { name: expediente.fullName })).toBeVisible();
       await expect(salesPage.getByText(REQUIRED_RETRY_MESSAGE, { exact: true })).toBeVisible();
+      // ADR-120 D1: decide la clave, no el rol. SALES con `crm.expedientes.retry_conversion` reintenta.
       await expect(
         salesPage.getByText('Pide a un administrador que reintente la conversión.', {
           exact: true,
         }),
-      ).toBeVisible();
-      await expect(salesPage.getByRole('button', { name: 'Reintentar conversión' })).toHaveCount(0);
+      ).toHaveCount(0);
+      await expect(salesPage.getByRole('button', { name: 'Reintentar conversión' })).toBeVisible();
       await assertNoInternalCodeOrPlaceholder(salesPage);
     } finally {
       await salesContext.close();

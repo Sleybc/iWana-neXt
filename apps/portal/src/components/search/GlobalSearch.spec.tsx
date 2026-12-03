@@ -67,6 +67,7 @@ function mockAccess(role: UserRole, permissions: AccessPermissionKey[]) {
   usePermissionsMock.mockReturnValue({
     status: 'ready',
     effectivePermissions: new Set(permissions),
+    hasPermission: (permission: AccessPermissionKey) => permissions.includes(permission),
     hasAnyPermission: (required: readonly AccessPermissionKey[]) =>
       required.some((permission) => permissions.includes(permission)),
   });
@@ -230,7 +231,7 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
     });
 
     it('Búsqueda CA-4: el servidor manda solo los grupos que el rol puede leer y el portal no pide ninguno más', async () => {
-      mockAccess(UserRole.SUPPORT, [AccessPermissionKey.CRM_EXPEDIENTES_READ]);
+      mockAccess(UserRole.SUPPORT, [AccessPermissionKey.CRM_EXPEDIENTES_LIST]);
       searchMock.mockImplementation(async (query: string) =>
         searchResult(query, [okGroup('opportunity', [opportunityItem()])]),
       );
@@ -244,7 +245,10 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
     });
 
     it('Búsqueda CA-4: un grupo sin permiso no deja ni aviso ni grupo vacío', async () => {
-      mockAccess(UserRole.SUPPORT, [AccessPermissionKey.CRM_EXPEDIENTES_READ]);
+      mockAccess(UserRole.SUPPORT, [
+        AccessPermissionKey.CRM_EXPEDIENTES_LIST,
+        AccessPermissionKey.CRM_CONTRACTS_READ,
+      ]);
       searchMock.mockImplementation(async (query: string) =>
         searchResult(query, [okGroup('opportunity', [opportunityItem()])]),
       );
@@ -253,7 +257,7 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
       await user.click(input());
 
       expect(document.body.textContent).not.toMatch(/suscriptores/i);
-      // Contratos cuelga de `crm.expedientes.read`: quien ve Oportunidades sin Suscriptores también los busca.
+      // Contratos sale de `crm.contracts.read`: quien lo tiene y ve Oportunidades sin Suscriptores también los busca.
       expect(
         screen.getByText('Busca contratos y oportunidades, o ve directo a un módulo.'),
       ).toBeVisible();
@@ -987,7 +991,7 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
     it('Búsqueda CA-23: sin permiso de tickets o suscriptores el servidor no manda el grupo y no queda ni aviso ni error', async () => {
       mockAccess(UserRole.SUPPORT, [
         AccessPermissionKey.CRM_SUBSCRIBERS_LIST,
-        AccessPermissionKey.CRM_EXPEDIENTES_READ,
+        AccessPermissionKey.CRM_EXPEDIENTES_LIST,
       ]);
       respondWith(okGroup('opportunity', [opportunityItem()]));
       const user = setup();
@@ -1003,17 +1007,18 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
     });
 
     it('Búsqueda CA-23: un técnico que solo ve un módulo que el servidor no busca para su rol no consulta, la ayuda no lo nombra y «Ir a» sigue', async () => {
-      mockAccess(UserRole.TECHNICIAN, [AccessPermissionKey.CRM_EXPEDIENTES_READ]);
+      // «Operaciones» se ve con solo leer tareas, pero sin lectura de órdenes no hay qué buscar ahí.
+      mockAccess(UserRole.TECHNICIAN, [AccessPermissionKey.OPERATIONS_TASKS_READ_OWN]);
       const user = setup();
       render(<GlobalSearch />);
       await user.click(input());
 
       expect(screen.getByText('Ve directo a un módulo.')).toBeVisible();
-      await user.type(input(), 'opor');
+      await user.type(input(), 'opera');
       await waitDebounce();
 
       expect(searchMock).not.toHaveBeenCalled();
-      expect(screen.getByRole('option', { name: /^Oportunidades, Módulo/ })).toBeVisible();
+      expect(screen.getByRole('option', { name: /^Operaciones, Módulo/ })).toBeVisible();
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     });
 

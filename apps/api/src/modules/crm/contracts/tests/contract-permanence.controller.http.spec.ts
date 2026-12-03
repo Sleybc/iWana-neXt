@@ -2,10 +2,11 @@ import { CanActivate, ConflictException, ExecutionContext, INestApplication } fr
 import { Reflector } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
-import { UserRole } from '@iwana/shared';
+import { AccessPermissionKey, UserRole } from '@iwana/shared';
 import { JwtAuthGuard } from '../../../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../../../auth/guards/roles.guard';
 import { PermissionsGuard } from '../../../access-control/guards/permissions.guard';
+import { EffectivePermissionsService } from '../../../access-control/services/effective-permissions.service';
 import { ContractPermanenceController } from '../contract-permanence.controller';
 import { ContractPermanenceService } from '../contract-permanence.service';
 import { ContractsService } from '../contracts.service';
@@ -22,16 +23,11 @@ class HarnessJwtGuard implements CanActivate {
   }
 }
 
-class AllowGuard implements CanActivate {
-  canActivate(): boolean {
-    return true;
-  }
-}
-
 describe('ContractPermanenceController HTTP (bloque H)', () => {
   let app: INestApplication;
   const service = { get: jest.fn(), set: jest.fn() };
   const contractsService = { assertContractNotBlocked: jest.fn() };
+  const effectivePermissions = { getEffectivePermissionsForUser: jest.fn() };
   const VIEW = {
     permanence: {
       accepted: false,
@@ -51,14 +47,13 @@ describe('ContractPermanenceController HTTP (bloque H)', () => {
       providers: [
         { provide: ContractPermanenceService, useValue: service },
         { provide: ContractsService, useValue: contractsService },
+        { provide: EffectivePermissionsService, useValue: effectivePermissions },
         ContractsBlockedTitularGuard,
         Reflector,
       ],
     })
       .overrideGuard(JwtAuthGuard)
       .useClass(HarnessJwtGuard)
-      .overrideGuard(PermissionsGuard)
-      .useClass(AllowGuard)
       .overrideGuard(RolesGuard)
       .useFactory({
         factory: (reflector: Reflector) => new RolesGuard(reflector),
@@ -76,6 +71,10 @@ describe('ContractPermanenceController HTTP (bloque H)', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     contractsService.assertContractNotBlocked.mockResolvedValue(undefined);
+    effectivePermissions.getEffectivePermissionsForUser.mockResolvedValue([
+      AccessPermissionKey.CRM_CONTRACTS_READ,
+      AccessPermissionKey.CRM_CONTRACTS_MANAGE,
+    ]);
   });
 
   it('GET devuelve la vista', async () => {
@@ -118,12 +117,16 @@ describe('ContractPermanenceController HTTP (bloque H)', () => {
     expect(service.set).not.toHaveBeenCalled();
   });
 
-  it('PUT con rol AUDITOR responde 403', async () => {
+  it('PUT con solo crm.contracts.read responde 403 (lectura sin edición)', async () => {
+    effectivePermissions.getEffectivePermissionsForUser.mockResolvedValue([
+      AccessPermissionKey.CRM_CONTRACTS_READ,
+    ]);
     await request(app.getHttpServer())
       .put(`/crm/contracts/${CONTRACT_ID}/permanence`)
       .set('x-test-role', UserRole.AUDITOR)
       .send({ accepted: true })
       .expect(403);
+    expect(service.set).not.toHaveBeenCalled();
   });
 
   it('id no UUID responde 400', async () => {

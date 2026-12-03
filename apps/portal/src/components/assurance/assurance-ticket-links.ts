@@ -38,6 +38,7 @@ export const TICKET_PARTY_PROFILE_PERMISSION: Readonly<
     AccessPermissionKey.CRM_SUBSCRIBERS_READ,
     AccessPermissionKey.CRM_SUBSCRIBERS_READ_ASSIGNED,
   ],
+  // El servidor nombra el expediente con `list` o `read`, pero la ficha exige `read` (ADR-120 ola 5).
   EXPEDIENTE: [AccessPermissionKey.CRM_EXPEDIENTES_READ],
 };
 

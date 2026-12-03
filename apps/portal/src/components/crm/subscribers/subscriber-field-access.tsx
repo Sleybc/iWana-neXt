@@ -21,6 +21,8 @@ export interface SubscriberFieldAccess {
   contact: boolean;
   /** Listado: teléfono, teléfono alterno y WhatsApp (`contact.list`). */
   contactList: boolean;
+  /** Listado: municipio y dirección de oportunidades y contratos (`address.list`). */
+  addressList: boolean;
   /** Ficha: dirección, barrio, ciudad, coordenadas y mapa (`address.read` o `address.read_assigned`). */
   address: boolean;
   /** Listado: documento (`document.list`); completo solo con `document.read`. */
@@ -43,6 +45,7 @@ const FIELD_GROUP_PERMISSIONS: Readonly<
     AccessPermissionKey.CRM_SUBSCRIBERS_ADDRESS_READ,
     AccessPermissionKey.CRM_SUBSCRIBERS_ADDRESS_READ_ASSIGNED,
   ],
+  addressList: [AccessPermissionKey.CRM_SUBSCRIBERS_ADDRESS_LIST],
   documentList: [AccessPermissionKey.CRM_SUBSCRIBERS_DOCUMENT_LIST],
   personal: [AccessPermissionKey.CRM_SUBSCRIBERS_PERSONAL_READ],
   tax: [AccessPermissionKey.CRM_SUBSCRIBERS_TAX_READ],
@@ -63,6 +66,7 @@ export function useSubscriberFieldAccess(): SubscriberFieldAccess {
   return {
     contact: group('contact'),
     contactList: group('contactList'),
+    addressList: group('addressList'),
     address: group('address'),
     documentList: group('documentList'),
     personal: group('personal'),
@@ -81,6 +85,10 @@ export interface SubscriberActionAccess {
   manageStatus: boolean;
   /** Escrituras del perfil tributario (`crm.subscribers.tax.manage`). */
   manageTax: boolean;
+  /** Alta, edición, activación y borrado de borradores de servicios (`crm.contracts.manage`). */
+  manageContracts: boolean;
+  /** Activación manual y archivado de servicios (`crm.contracts.override`). */
+  overrideContracts: boolean;
 }
 
 export function useSubscriberActionAccess(): SubscriberActionAccess {
@@ -89,6 +97,8 @@ export function useSubscriberActionAccess(): SubscriberActionAccess {
     edit: allows([AccessPermissionKey.CRM_SUBSCRIBERS_CREATE]),
     manageStatus: allows([AccessPermissionKey.CRM_SUBSCRIBERS_STATUS_MANAGE]),
     manageTax: allows([AccessPermissionKey.CRM_SUBSCRIBERS_TAX_MANAGE]),
+    manageContracts: allows([AccessPermissionKey.CRM_CONTRACTS_MANAGE]),
+    overrideContracts: allows([AccessPermissionKey.CRM_CONTRACTS_OVERRIDE]),
   };
 }
 

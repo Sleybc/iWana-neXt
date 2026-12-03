@@ -32,6 +32,13 @@ import {
   type RouteRecord,
 } from './access-route-inventory';
 import {
+  CRM_SURFACE_NAMES,
+  CRM_SURFACE_ROUTES,
+  buildCrmSurface,
+  type CrmSurfaceName,
+  type CrmSurfaceSnapshot,
+} from './crm-surface-snapshot';
+import {
   SUBSCRIBER_SURFACE_ROUTES,
   buildSubscriberSurface,
   type SubscriberSurfaceSnapshot,
@@ -75,6 +82,8 @@ export interface AccessSnapshot {
   portalSearchGroups: Record<string, string[]>;
   /** Ola 1 B1: campos por superficie y modos de búsqueda del suscriptor, por categoría. */
   subscriberSurfaces: Record<string, SubscriberSurfaceSnapshot>;
+  /** Ola 5 B1: campos por superficie y modos de búsqueda de contratos y expedientes, por categoría. */
+  crmSurfaces: Record<string, CrmSurfaceSnapshot>;
   routes: Record<string, RouteSnapshot>;
 }
 
@@ -188,6 +197,19 @@ export async function buildAccessSnapshot(
     );
   }
 
+  const crmSurfaces: AccessSnapshot['crmSurfaces'] = {};
+  for (const role of INTERNAL_TENANT_ROLES) {
+    crmSurfaces[role] = await buildCrmSurface(role, [...(templates.get(role) ?? [])], {
+      routes: new Set(
+        (Object.keys(CRM_SURFACE_ROUTES) as Array<keyof typeof CRM_SURFACE_ROUTES>).filter((name) =>
+          allows(CRM_SURFACE_ROUTES[name], role),
+        ),
+      ),
+      contractSearch: portalSearchGroups[role]?.includes('contract') === true,
+      opportunitySearch: portalSearchGroups[role]?.includes('opportunity') === true,
+    });
+  }
+
   return {
     admittedDifferences,
     planDifferences,
@@ -195,6 +217,7 @@ export async function buildAccessSnapshot(
     subscriberListFields,
     portalSearchGroups,
     subscriberSurfaces,
+    crmSurfaces,
     routes,
   };
 }
@@ -203,6 +226,12 @@ export async function buildAccessSnapshot(
 export function serializeSnapshot(snapshot: AccessSnapshot): string {
   // Una línea por categoría y superficie.
   const surfaceLines = Object.entries(snapshot.subscriberSurfaces).map(
+    ([role, surface]) =>
+      `    ${JSON.stringify(role)}: {\n${Object.entries(surface)
+        .map(([name, fields]) => `      ${JSON.stringify(name)}: ${JSON.stringify(fields)}`)
+        .join(',\n')}\n    }`,
+  );
+  const crmSurfaceLines = Object.entries(snapshot.crmSurfaces ?? {}).map(
     ([role, surface]) =>
       `    ${JSON.stringify(role)}: {\n${Object.entries(surface)
         .map(([name, fields]) => `      ${JSON.stringify(name)}: ${JSON.stringify(fields)}`)
@@ -220,6 +249,9 @@ export function serializeSnapshot(snapshot: AccessSnapshot): string {
     `  "portalSearchGroups": ${JSON.stringify(snapshot.portalSearchGroups, null, 2).replace(/\n/g, '\n  ')},`,
     '  "subscriberSurfaces": {',
     surfaceLines.join(',\n'),
+    '  },',
+    '  "crmSurfaces": {',
+    crmSurfaceLines.join(',\n'),
     '  },',
     '  "routes": {',
     routeLines.join(',\n'),
@@ -315,6 +347,27 @@ export function diffSnapshots(before: AccessSnapshot, after: AccessSnapshot): st
         ),
       );
     }
+  }
+
+  for (const role of INTERNAL_TENANT_ROLES) {
+    const wasCrm = before.crmSurfaces?.[role];
+    const nowCrm = after.crmSurfaces?.[role];
+    for (const name of CRM_SURFACE_NAMES) {
+      diffs.push(
+        ...surfaceFieldDiffs(
+          `crmSurfaces[${role}].${name}`,
+          wasCrm?.[name as CrmSurfaceName] ?? null,
+          nowCrm?.[name as CrmSurfaceName] ?? null,
+        ),
+      );
+    }
+    diffs.push(
+      ...surfaceFieldDiffs(
+        `crmSurfaces[${role}].searchModes`,
+        wasCrm?.searchModes ?? [],
+        nowCrm?.searchModes ?? [],
+      ),
+    );
   }
 
   if (!sameList(before.roles, after.roles)) diffs.push('roles');

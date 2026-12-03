@@ -87,11 +87,10 @@ describe('ExpedientesController', () => {
   };
   const withTenantContext = <T>(run: () => Promise<T>) =>
     TenantContext.run({ tenantId: 'tenant-1', schemaName: 'tenant_test', tenantSlug: 'test' }, run);
-  const effectivePermissionsMock = {
-    getEffectivePermissionsForUser: jest
-      .fn()
-      .mockResolvedValue([AccessPermissionKey.CRM_EXPEDIENTES_READ]),
-  };
+  const blockedReader = [
+    AccessPermissionKey.CRM_EXPEDIENTES_READ,
+    AccessPermissionKey.CRM_BLOCKED_DATA_READ,
+  ];
   const authenticatedReader = {
     sub: 'reader-001',
     email: 'reader@example.invalid',
@@ -105,9 +104,6 @@ describe('ExpedientesController', () => {
   beforeEach(async () => {
     jest.clearAllMocks();
     expedienteServiceMock.getPrivacyMarksForExpediente.mockResolvedValue([]);
-    effectivePermissionsMock.getEffectivePermissionsForUser
-      .mockReset()
-      .mockResolvedValue([AccessPermissionKey.CRM_EXPEDIENTES_READ]);
 
     const module: TestingModule = await Test.createTestingModule({
       controllers: [ExpedientesController],
@@ -120,10 +116,7 @@ describe('ExpedientesController', () => {
           useValue: pipelineRecommendationServiceMock,
         },
         { provide: ExpedienteDetailBootstrapService, useValue: detailBootstrapServiceMock },
-        {
-          provide: EffectivePermissionsService,
-          useValue: effectivePermissionsMock,
-        },
+        { provide: EffectivePermissionsService, useValue: {} },
         { provide: AuditService, useValue: auditServiceMock },
         { provide: getDataSourceToken(), useValue: dataSourceMock },
       ],
@@ -157,19 +150,12 @@ describe('ExpedientesController', () => {
     );
   });
 
-  it('permite rol NOC en el listado de expedientes para soporte operativo', () => {
-    const roles = Reflect.getMetadata('roles', controller.findAll as object) as
-      | UserRole[]
+  it('exige la clave de lista, que NOC conserva, en el listado de expedientes', () => {
+    const permissions = Reflect.getMetadata('permissions', controller.findAll as object) as
+      | AccessPermissionKey[]
       | undefined;
-    expect(roles).toEqual(
-      expect.arrayContaining([
-        UserRole.ADMIN,
-        UserRole.NOC,
-        UserRole.SALES,
-        UserRole.SUPPORT,
-        PlatformRole.SYSTEM_ADMIN,
-      ]),
-    );
+    expect(permissions).toEqual([AccessPermissionKey.CRM_EXPEDIENTES_LIST]);
+    expect(Reflect.getMetadata('roles', controller.findAll as object)).toBeUndefined();
   });
 
   // La precedencia de view sobre includeCompleted se aplica en la capa de servicio y está cubierta en expediente.service.spec.ts
@@ -286,22 +272,19 @@ describe('ExpedientesController', () => {
       getBootstrap: (
         id: string,
         user: { sub: string },
+        permissions: unknown,
       ) => Promise<{ data: Record<string, unknown> }>;
     };
-    const roles = Reflect.getMetadata('roles', controller.getBootstrap as object) as
-      | Array<UserRole | PlatformRole>
+    const permissions = Reflect.getMetadata('permissions', controller.getBootstrap as object) as
+      | AccessPermissionKey[]
       | undefined;
 
-    expect(roles).toEqual(
-      expect.arrayContaining([
-        UserRole.ADMIN,
-        UserRole.SALES,
-        UserRole.SUPPORT,
-        PlatformRole.SYSTEM_ADMIN,
-      ]),
-    );
+    expect(permissions).toEqual([AccessPermissionKey.CRM_EXPEDIENTES_READ]);
+    expect(Reflect.getMetadata('roles', controller.getBootstrap as object)).toBeUndefined();
 
-    const result = await bootstrapController.getBootstrap('exp-1', { sub: 'actor-1' });
+    const result = await bootstrapController.getBootstrap('exp-1', { sub: 'actor-1' }, [
+      AccessPermissionKey.CRM_EXPEDIENTES_READ,
+    ]);
 
     expect(detailBootstrapServiceMock.getDetailBootstrap).toHaveBeenCalledWith('exp-1', 'actor-1');
     expect(detailBootstrapServiceMock.getDetailBootstrap).toHaveBeenCalledTimes(1);
@@ -365,7 +348,9 @@ describe('ExpedientesController', () => {
       conversionFailure: { errorCode: 'SAFE_CODE' },
     });
 
-    const result = await controller.getBootstrap('exp-1', { sub: 'actor-1' } as never);
+    const result = await controller.getBootstrap('exp-1', { sub: 'actor-1' } as never, [
+      AccessPermissionKey.CRM_EXPEDIENTES_READ,
+    ]);
 
     expect(result.data.expediente).toMatchObject({
       id: 'exp-1',
@@ -434,10 +419,6 @@ describe('ExpedientesController', () => {
       const user = { ...authenticatedReader, role: UserRole.ACCOUNTANT };
       expedienteServiceMock.findById.mockResolvedValue({ id: 'exp-1', anonymizedAt: null });
       expedienteServiceMock.getPrivacyMarksForExpediente.mockResolvedValue(['DATOS_BLOQUEADOS']);
-      effectivePermissionsMock.getEffectivePermissionsForUser.mockResolvedValue([
-        AccessPermissionKey.CRM_EXPEDIENTES_READ,
-        AccessPermissionKey.CRM_BLOCKED_DATA_READ,
-      ]);
 
       let response: unknown;
       const fileResponse = {
@@ -452,11 +433,15 @@ describe('ExpedientesController', () => {
             changes: [],
             activities: [],
           });
-          response = await withTenantContext(() => controller.getTimeline('exp-1', user));
+          response = await withTenantContext(() =>
+            controller.getTimeline('exp-1', user, blockedReader),
+          );
           break;
         case 'document-supports':
           expedienteServiceMock.getDocumentSupports.mockResolvedValue([]);
-          response = await withTenantContext(() => controller.getDocumentSupports('exp-1', user));
+          response = await withTenantContext(() =>
+            controller.getDocumentSupports('exp-1', user, blockedReader),
+          );
           break;
         case 'document-support-file':
           expedienteServiceMock.getDocumentSupportFile.mockResolvedValue({
@@ -470,21 +455,28 @@ describe('ExpedientesController', () => {
               'identity',
               'version-1',
               user,
+              blockedReader,
               fileResponse as never,
             ),
           );
           break;
         case 'contact-attempts':
           expedienteServiceMock.listContactAttempts.mockResolvedValue([]);
-          response = await withTenantContext(() => controller.listContactAttempts('exp-1', user));
+          response = await withTenantContext(() =>
+            controller.listContactAttempts('exp-1', user, blockedReader),
+          );
           break;
         case 'consents':
           expedienteServiceMock.listConsents.mockResolvedValue([]);
-          response = await withTenantContext(() => controller.listConsents('exp-1', user));
+          response = await withTenantContext(() =>
+            controller.listConsents('exp-1', user, blockedReader),
+          );
           break;
         case 'coverage-checks':
           expedienteServiceMock.listCoverageChecks.mockResolvedValue([]);
-          response = await withTenantContext(() => controller.listCoverageChecks('exp-1', user));
+          response = await withTenantContext(() =>
+            controller.listCoverageChecks('exp-1', user, blockedReader),
+          );
           break;
       }
 
@@ -509,15 +501,11 @@ describe('ExpedientesController', () => {
       expedienteServiceMock.findById.mockResolvedValue({ id: 'exp-1', anonymizedAt: null });
       expedienteServiceMock.getPrivacyMarksForExpediente.mockResolvedValue(['DATOS_BLOQUEADOS']);
       expedienteServiceMock.listConsents.mockResolvedValue([{ id: 'synthetic-consent' }]);
-      effectivePermissionsMock.getEffectivePermissionsForUser.mockResolvedValue([
-        AccessPermissionKey.CRM_EXPEDIENTES_READ,
-        AccessPermissionKey.CRM_BLOCKED_DATA_READ,
-      ]);
       auditServiceMock.logWithin.mockRejectedValueOnce(new Error('synthetic audit failure'));
 
-      const error = await withTenantContext(() => controller.listConsents('exp-1', user)).catch(
-        (reason: unknown) => reason,
-      );
+      const error = await withTenantContext(() =>
+        controller.listConsents('exp-1', user, blockedReader),
+      ).catch((reason: unknown) => reason);
 
       expect(error).toBeInstanceOf(ServiceUnavailableException);
       expect((error as ServiceUnavailableException).getStatus()).toBe(503);
@@ -542,10 +530,15 @@ describe('ExpedientesController', () => {
       controller.getBootstrap as unknown as (
         id: string,
         user: { sub: string },
+        permissions: unknown,
       ) => Promise<{ data: { pipelineRecommendation: unknown } }>
-    )('exp-1', {
-      sub: 'actor-1',
-    });
+    )(
+      'exp-1',
+      {
+        sub: 'actor-1',
+      },
+      [AccessPermissionKey.CRM_EXPEDIENTES_READ],
+    );
 
     expect(result.data.pipelineRecommendation).toBeNull();
   });
@@ -811,6 +804,7 @@ describe('ExpedientesController', () => {
     const result = (await controller.getTimeline(
       '00000000-0000-4000-a000-000000000001',
       authenticatedReader,
+      [AccessPermissionKey.CRM_EXPEDIENTES_READ],
     )) as {
       data: { activities: Array<{ type: string }>; metadata: { createdBy: { name: string } } };
     };
@@ -835,11 +829,16 @@ describe('ExpedientesController', () => {
       },
     });
 
-    const result = await controller.getTimeline('exp-1', authenticatedReader, {
-      page: 2,
-      limit: 5,
-      filter: 'contact',
-    });
+    const result = await controller.getTimeline(
+      'exp-1',
+      authenticatedReader,
+      [AccessPermissionKey.CRM_EXPEDIENTES_READ],
+      {
+        page: 2,
+        limit: 5,
+        filter: 'contact',
+      },
+    );
 
     expect(expedienteServiceMock.getTimelinePage).toHaveBeenCalledWith('exp-1', 2, 5, 'contact');
     expect(result).toEqual(
@@ -850,7 +849,12 @@ describe('ExpedientesController', () => {
   it('usa el filtro all cuando el timeline paginado no especifica filtro', async () => {
     expedienteServiceMock.getTimelinePage.mockResolvedValue({ data: { events: [] }, meta: {} });
 
-    await controller.getTimeline('exp-synthetic', authenticatedReader, { page: 1, limit: 10 });
+    await controller.getTimeline(
+      'exp-synthetic',
+      authenticatedReader,
+      [AccessPermissionKey.CRM_EXPEDIENTES_READ],
+      { page: 1, limit: 10 },
+    );
 
     expect(expedienteServiceMock.getTimelinePage).toHaveBeenCalledWith(
       'exp-synthetic',
@@ -898,15 +902,19 @@ describe('ExpedientesController', () => {
       { id: 'consent-1', consentType: 'TRATAMIENTO_DATOS', ipAddress: '10.0.0.1' },
     ]);
 
-    const result = await controller.listConsents('00000000-0000-4000-a000-000000000001', {
-      sub: 'user-2',
-      email: 'hash',
-      role: 'SUPPORT',
-      tenantId: 'tenant-1',
-      schemaName: 'tenant_1',
-      jti: 'jti-1',
-      type: 'tenant',
-    });
+    const result = await controller.listConsents(
+      '00000000-0000-4000-a000-000000000001',
+      {
+        sub: 'user-2',
+        email: 'hash',
+        role: 'SUPPORT',
+        tenantId: 'tenant-1',
+        schemaName: 'tenant_1',
+        jti: 'jti-1',
+        type: 'tenant',
+      },
+      [AccessPermissionKey.CRM_EXPEDIENTES_READ],
+    );
 
     expect(expedienteServiceMock.listConsents).toHaveBeenCalledWith(
       '00000000-0000-4000-a000-000000000001',
@@ -920,15 +928,22 @@ describe('ExpedientesController', () => {
       { id: 'consent-2', consentType: 'TRATAMIENTO_DATOS', ipAddress: '10.0.0.2' },
     ]);
 
-    const result = await controller.listConsents('00000000-0000-4000-a000-000000000001', {
-      sub: 'user-1',
-      email: 'hash',
-      role: 'ADMIN',
-      tenantId: 'tenant-1',
-      schemaName: 'tenant_1',
-      jti: 'jti-1',
-      type: 'tenant',
-    });
+    const result = await controller.listConsents(
+      '00000000-0000-4000-a000-000000000001',
+      {
+        sub: 'user-1',
+        email: 'hash',
+        role: 'ADMIN',
+        tenantId: 'tenant-1',
+        schemaName: 'tenant_1',
+        jti: 'jti-1',
+        type: 'tenant',
+      },
+      [
+        AccessPermissionKey.CRM_EXPEDIENTES_READ,
+        AccessPermissionKey.CRM_EXPEDIENTES_CONSENTS_REVOKE,
+      ],
+    );
 
     expect(result.data[0]!.ipAddress).toBe('10.0.0.2');
   });
@@ -943,6 +958,7 @@ describe('ExpedientesController', () => {
     const result = await controller.getDocumentSupports(
       '00000000-0000-4000-a000-000000000001',
       authenticatedReader,
+      [AccessPermissionKey.CRM_EXPEDIENTES_SUPPORTS_READ],
     );
 
     expect(expedienteServiceMock.getDocumentSupports).toHaveBeenCalledWith(

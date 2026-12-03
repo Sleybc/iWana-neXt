@@ -14,13 +14,19 @@ import {
   Select,
 } from '@iwana/ui';
 import { Plus, ShieldAlert, ShieldCheck, ShieldX } from 'lucide-react';
-import { ConsentChannel, type DataAuthorizationView, type LegalText } from '@iwana/shared';
+import {
+  AccessPermissionKey,
+  ConsentChannel,
+  type DataAuthorizationView,
+  type LegalText,
+} from '@iwana/shared';
 import {
   crmApi,
   subscribersApi,
   type ConsentRecordItem,
   type CreateConsentDto,
 } from '@/lib/api-client';
+import { usePermissions } from '@/components/access-control/permissions-context';
 import { PortalAlert, PortalPanel, PortalSkeletonBlock } from '@/components/shared/portal-ui';
 import { getSafeCrmErrorMessage } from './crm-error-message';
 import { ApiError, privacyApi } from '@/lib/api-client';
@@ -281,6 +287,9 @@ function SubscriberConsentsPanel({
 }
 
 function ExpedienteConsentsPanel({ expedienteId }: { expedienteId: string }) {
+  const { hasPermission } = usePermissions();
+  const canManageConsents = hasPermission(AccessPermissionKey.CRM_EXPEDIENTES_CONSENTS_MANAGE);
+  const canRevokeConsents = hasPermission(AccessPermissionKey.CRM_EXPEDIENTES_CONSENTS_REVOKE);
   const purposes = useEnabledPurposes();
   const [textError, setTextError] = useState(false);
   const [textRetry, setTextRetry] = useState(0);
@@ -515,7 +524,7 @@ function ExpedienteConsentsPanel({ expedienteId }: { expedienteId: string }) {
                       : 'Sin registro'}
                   </p>
                 </div>
-                {consent && !isRejected ? (
+                {canRevokeConsents && consent && !isRejected ? (
                   <Button
                     type="button"
                     variant="ghost"
@@ -535,16 +544,18 @@ function ExpedienteConsentsPanel({ expedienteId }: { expedienteId: string }) {
       )}
 
       {/* Al pie de la lista: en la columna angosta del tablero, en la cabecera apretaba el título. */}
-      <Button
-        type="button"
-        variant="secondary"
-        className="min-h-11 w-full gap-1.5"
-        onClick={() => setShowForm(true)}
-        disabled={!canRegister}
-      >
-        <Plus className="h-4 w-4" aria-hidden="true" />
-        Registrar autorización
-      </Button>
+      {canManageConsents ? (
+        <Button
+          type="button"
+          variant="secondary"
+          className="min-h-11 w-full gap-1.5"
+          onClick={() => setShowForm(true)}
+          disabled={!canRegister}
+        >
+          <Plus className="h-4 w-4" aria-hidden="true" />
+          Registrar autorización
+        </Button>
+      ) : null}
 
       {/* El texto legal vigente se lee al registrar: es lo que la persona revisa y acepta. */}
       <Dialog open={showForm && Boolean(authorizationText)} onOpenChange={setShowForm}>

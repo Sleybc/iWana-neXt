@@ -101,7 +101,16 @@ describe('QA2 CA-12 · ficha del solicitante o del relacionado', () => {
     ).toBe(`/dashboard/crm/expedientes/${EXPEDIENTE_ID}`);
   });
 
-  it('expediente sin crm.expedientes.read: no enlaza aunque tenga el de suscriptores', () => {
+  it('expediente con crm.expedientes.list (sin read): no enlaza, la ficha exige read', () => {
+    expect(
+      getTicketPartyProfileHref(
+        { kind: 'EXPEDIENTE', id: EXPEDIENTE_ID },
+        only(AccessPermissionKey.CRM_EXPEDIENTES_LIST),
+      ),
+    ).toBeNull();
+  });
+
+  it('expediente sin crm.expedientes.list ni read: no enlaza aunque tenga el de suscriptores', () => {
     expect(
       getTicketPartyProfileHref(
         { kind: 'EXPEDIENTE', id: EXPEDIENTE_ID },

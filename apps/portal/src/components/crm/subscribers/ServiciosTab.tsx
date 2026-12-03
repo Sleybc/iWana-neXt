@@ -10,7 +10,11 @@ import type { Contract, ContractStatus, Subscriber360Response } from '@/lib/api-
 import { ApiError, commercialApi, contractsApi } from '@/lib/api-client';
 import { ContractCard } from './ContractCard';
 import { ConvertExpedienteToContractDialog } from './ConvertExpedienteToContractDialog';
-import { RestrictedByRole, useSubscriberFieldAccess } from './subscriber-field-access';
+import {
+  RestrictedByRole,
+  useSubscriberActionAccess,
+  useSubscriberFieldAccess,
+} from './subscriber-field-access';
 import { ActivateServiceDialog } from './ActivateServiceDialog';
 import { useBillingCycles } from './use-billing-cycles';
 import { contractDetailHref, newContractHref, useOptionalRouter } from './use-subscriber-360';
@@ -73,6 +77,7 @@ export function ServiciosTab({ subscriber360, onReload, onOpenLifecycle }: Servi
   const { subscriber, contracts, expedienteSummary } = subscriber360;
   const { hasPermission } = usePermissions();
   const fieldAccess = useSubscriberFieldAccess();
+  const { manageContracts: canManageContracts } = useSubscriberActionAccess();
   const canReadPrivacy = hasPermission(AccessPermissionKey.PRIVACY_READ);
   const privacyRestricted = subscriber.privacyRestricted;
 
@@ -312,7 +317,9 @@ export function ServiciosTab({ subscriber360, onReload, onOpenLifecycle }: Servi
         title="Servicios contratados"
         description="Estado, plan y precio de cada servicio del suscriptor."
         actions={
-          contracts.length > 0 && !privacyRestricted ? addServiceButton('secondary') : undefined
+          contracts.length > 0 && !privacyRestricted && canManageContracts
+            ? addServiceButton('secondary')
+            : undefined
         }
         contentClassName="space-y-4"
       >
@@ -379,9 +386,15 @@ export function ServiciosTab({ subscriber360, onReload, onOpenLifecycle }: Servi
             title="Hay un plan de interés listo para contratar"
             description={`${resolvePlanName(expedienteSummary?.interestedPlanId ?? null)} quedó registrado en la oportunidad. Crea el servicio con ese plan.`}
             action={
-              <Button type="button" className="min-h-11" onClick={() => setShowConvertDialog(true)}>
-                Crear servicio con este plan
-              </Button>
+              canManageContracts ? (
+                <Button
+                  type="button"
+                  className="min-h-11"
+                  onClick={() => setShowConvertDialog(true)}
+                >
+                  Crear servicio con este plan
+                </Button>
+              ) : undefined
             }
           />
         )}
@@ -391,7 +404,7 @@ export function ServiciosTab({ subscriber360, onReload, onOpenLifecycle }: Servi
             icon={Wifi}
             title="Este suscriptor aún no tiene servicios"
             description="Agrega el primer servicio para empezar a prestarle internet y facturarle."
-            action={addServiceButton('primary')}
+            action={canManageContracts ? addServiceButton('primary') : undefined}
           />
         )}
 

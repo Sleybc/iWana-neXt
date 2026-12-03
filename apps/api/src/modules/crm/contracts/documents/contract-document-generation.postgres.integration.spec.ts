@@ -175,7 +175,6 @@ describeWithDb('Generación del contrato: PostgreSQL en schema sintético', () =
       operator as never,
       legalTexts as never,
       orders as never,
-      { getEffectivePermissionsForUser: jest.fn().mockResolvedValue([]) } as never,
       audit,
       new ConfigService({
         PII_ENCRYPTION_KEY: '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
@@ -201,10 +200,10 @@ describeWithDb('Generación del contrato: PostgreSQL en schema sintético', () =
   it('persiste PENDING cifrado, es idempotente por versión y audita una sola vez', async () => {
     const contractId = await fixture();
     const first = await inContext(() =>
-      service.request(contractId, orderId, { sub: actorId } as never),
+      service.request(contractId, orderId, { sub: actorId } as never, []),
     );
     const second = await inContext(() =>
-      service.request(contractId, orderId, { sub: actorId } as never),
+      service.request(contractId, orderId, { sub: actorId } as never, []),
     );
     expect(first.status).toBe('PENDING');
     expect(second.generationId).toBe(first.generationId);
@@ -222,7 +221,7 @@ describeWithDb('Generación del contrato: PostgreSQL en schema sintético', () =
     expect(audits).toHaveLength(1);
 
     const latest = await inContext(() =>
-      service.latest(contractId, orderId, { sub: actorId } as never),
+      service.latest(contractId, orderId, { sub: actorId } as never, []),
     );
     expect(latest?.generationId).toBe(first.generationId);
   });
@@ -234,7 +233,7 @@ describeWithDb('Generación del contrato: PostgreSQL en schema sintético', () =
       missingFields: ['qualityAndCoverageUrl', 'reconnectionFee'],
     });
     const failed = await inContext(() =>
-      service.request(contractId, orderId, { sub: actorId } as never),
+      service.request(contractId, orderId, { sub: actorId } as never, []),
     );
     expect(failed).toMatchObject({
       status: 'FAILED',
@@ -242,7 +241,7 @@ describeWithDb('Generación del contrato: PostgreSQL en schema sintético', () =
       missingOperatorFields: ['qualityAndCoverageUrl', 'reconnectionFee'],
     });
     const ok = await inContext(() =>
-      service.request(contractId, orderId, { sub: actorId } as never),
+      service.request(contractId, orderId, { sub: actorId } as never, []),
     );
     expect(ok.status).toBe('PENDING');
     expect((await rows(contractId)).map((row) => row.status)).toEqual(['FAILED', 'PENDING']);

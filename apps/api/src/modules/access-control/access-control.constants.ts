@@ -188,6 +188,113 @@ const CRM_SUBSCRIBERS_CATALOG: PermissionSeedDefinition[] = CRM_SUBSCRIBERS_KEYS
   }),
 );
 
+/**
+ * Claves de CRM de la ola 5 de ADR-120 (oportunidades, contratos y cotizaciones): clave, acción y
+ * descripción. `read` y `manage` cambian de significado (la 233 los traduce y conserva el nombre).
+ * La migración tenant 233 siembra los mismos textos.
+ */
+const CRM_OLA5_KEYS: ReadonlyArray<readonly [AccessPermissionKey, string, string]> = [
+  [
+    AccessPermissionKey.CRM_EXPEDIENTES_READ,
+    'read',
+    'Ver la ficha de la oportunidad, su actividad y el resumen del pipeline',
+  ],
+  [
+    AccessPermissionKey.CRM_EXPEDIENTES_MANAGE,
+    'manage',
+    'Crear y editar oportunidades, sus secciones, intentos de contacto y soportes documentales',
+  ],
+  [
+    AccessPermissionKey.CRM_EXPEDIENTES_LIST,
+    'list',
+    'Ver el listado de oportunidades y buscarlas desde la búsqueda global',
+  ],
+  [
+    AccessPermissionKey.CRM_EXPEDIENTES_TRANSITION,
+    'transition',
+    'Cambiar el estado de una oportunidad y reactivarla',
+  ],
+  [
+    AccessPermissionKey.CRM_EXPEDIENTES_CONSENTS_MANAGE,
+    'consents.manage',
+    'Registrar las autorizaciones de tratamiento de datos de una oportunidad',
+  ],
+  [
+    AccessPermissionKey.CRM_EXPEDIENTES_CONSENTS_REVOKE,
+    'consents.revoke',
+    'Revocar las autorizaciones de tratamiento de datos de una oportunidad',
+  ],
+  [
+    AccessPermissionKey.CRM_EXPEDIENTES_SUPPORTS_READ,
+    'supports.read',
+    'Ver y descargar los soportes documentales de una oportunidad, que incluyen copias del documento de identidad',
+  ],
+  [
+    AccessPermissionKey.CRM_EXPEDIENTES_COVERAGE_READ,
+    'coverage.read',
+    'Ver las verificaciones de cobertura de una oportunidad',
+  ],
+  [
+    AccessPermissionKey.CRM_EXPEDIENTES_COVERAGE_CHECK,
+    'coverage.check',
+    'Registrar una verificación de cobertura en una oportunidad',
+  ],
+  [
+    AccessPermissionKey.CRM_EXPEDIENTES_RESPONSIBILITY_READ,
+    'responsibility.read',
+    'Ver el responsable de una oportunidad y su historial de reasignaciones',
+  ],
+  [
+    AccessPermissionKey.CRM_EXPEDIENTES_RESPONSIBILITY_MANAGE,
+    'responsibility.manage',
+    'Reasignar el responsable de una oportunidad',
+  ],
+  [
+    AccessPermissionKey.CRM_EXPEDIENTES_ATTRIBUTION_READ,
+    'attribution.read',
+    'Ver el originador comercial de una oportunidad y su historial',
+  ],
+  [
+    AccessPermissionKey.CRM_EXPEDIENTES_ATTRIBUTION_MANAGE,
+    'attribution.manage',
+    'Crear, reatribuir y revocar el originador comercial de una oportunidad',
+  ],
+  [
+    AccessPermissionKey.CRM_CONTRACTS_READ,
+    'read',
+    'Ver el listado y la ficha de los contratos, la evidencia de estrato y la permanencia',
+  ],
+  [
+    AccessPermissionKey.CRM_CONTRACTS_MANAGE,
+    'manage',
+    'Crear, editar y activar contratos, cambiar de plan y registrar la permanencia',
+  ],
+  [
+    AccessPermissionKey.CRM_CONTRACTS_OVERRIDE,
+    'override',
+    'Activar un contrato de forma manual y archivar contratos',
+  ],
+  [
+    AccessPermissionKey.CRM_CONTRACTS_SIGN,
+    'sign',
+    'Generar el documento del contrato y firmarlo en la visita de instalación',
+  ],
+  [AccessPermissionKey.CRM_QUOTES_READ, 'read', 'Ver el listado y el detalle de las cotizaciones'],
+  [AccessPermissionKey.CRM_QUOTES_MANAGE, 'manage', 'Crear y editar cotizaciones'],
+  [AccessPermissionKey.CRM_QUOTES_ACCEPT, 'accept', 'Aceptar una cotización'],
+];
+
+const CRM_OLA5_CATALOG: PermissionSeedDefinition[] = CRM_OLA5_KEYS.map(
+  ([permissionKey, action, description]) => ({
+    permissionKey,
+    moduleKey: 'crm',
+    action,
+    description,
+    catalogVersion: versionV2,
+    availability: AccessPermissionAvailability.ASSIGNABLE,
+  }),
+);
+
 export const MOD00_ACCESS_V1_CATALOG: PermissionSeedDefinition[] = [
   {
     permissionKey: AccessPermissionKey.SETTINGS_READ,
@@ -893,22 +1000,7 @@ export const MOD00_ACCESS_V2_CATALOG: PermissionSeedDefinition[] = [
     catalogVersion: versionV2,
     availability: AccessPermissionAvailability.ASSIGNABLE,
   },
-  {
-    permissionKey: AccessPermissionKey.CRM_EXPEDIENTES_READ,
-    moduleKey: 'crm',
-    action: 'read',
-    description: 'Ver Oportunidades',
-    catalogVersion: versionV2,
-    availability: AccessPermissionAvailability.ASSIGNABLE,
-  },
-  {
-    permissionKey: AccessPermissionKey.CRM_EXPEDIENTES_MANAGE,
-    moduleKey: 'crm',
-    action: 'manage',
-    description: 'Gestionar Oportunidades',
-    catalogVersion: versionV2,
-    availability: AccessPermissionAvailability.ASSIGNABLE,
-  },
+  ...CRM_OLA5_CATALOG,
   {
     permissionKey: AccessPermissionKey.INVENTORY_PURCHASING_READ,
     moduleKey: 'inventory',
@@ -1293,6 +1385,32 @@ const CRM_SUBSCRIBERS_PERSONAL_DATA_PURPOSES: Readonly<
     'Consultar los datos complementarios del suscriptor para gestionar su servicio.',
 };
 
+/** Finalidades de producto de las claves de la ola 5 con datos personales (validez legal: P-4). */
+const CRM_OLA5_PERSONAL_DATA_PURPOSES: Readonly<Partial<Record<AccessPermissionKey, string>>> = {
+  [AccessPermissionKey.CRM_EXPEDIENTES_LIST]:
+    'Ubicar al prospecto en el listado de oportunidades para darle seguimiento comercial.',
+  [AccessPermissionKey.CRM_EXPEDIENTES_CONSENTS_MANAGE]:
+    'Registrar la autorización del prospecto para tratar sus datos personales.',
+  [AccessPermissionKey.CRM_EXPEDIENTES_CONSENTS_REVOKE]:
+    'Registrar la revocación de la autorización del titular para tratar sus datos personales.',
+  [AccessPermissionKey.CRM_EXPEDIENTES_SUPPORTS_READ]:
+    'Consultar los documentos de identidad y de soporte del prospecto para validar su solicitud.',
+  [AccessPermissionKey.CRM_EXPEDIENTES_COVERAGE_READ]:
+    'Consultar las verificaciones de cobertura hechas a la dirección del prospecto.',
+  [AccessPermissionKey.CRM_EXPEDIENTES_COVERAGE_CHECK]:
+    'Verificar si la dirección del prospecto tiene cobertura del servicio.',
+  [AccessPermissionKey.CRM_CONTRACTS_READ]:
+    'Consultar los contratos de los suscriptores y su dirección de instalación para atender el servicio.',
+  [AccessPermissionKey.CRM_CONTRACTS_MANAGE]:
+    'Crear y actualizar el contrato del suscriptor con su dirección de instalación.',
+  [AccessPermissionKey.CRM_CONTRACTS_SIGN]:
+    'Generar el contrato del titular y recoger su firma durante la visita de instalación.',
+  [AccessPermissionKey.CRM_QUOTES_READ]:
+    'Consultar las cotizaciones hechas a los clientes y prospectos.',
+  [AccessPermissionKey.CRM_QUOTES_MANAGE]:
+    'Preparar y actualizar las cotizaciones hechas a los clientes y prospectos.',
+};
+
 export const PERSONAL_DATA_PERMISSION_PURPOSES: Readonly<
   Partial<Record<AccessPermissionKey, string>>
 > = {
@@ -1307,6 +1425,7 @@ export const PERSONAL_DATA_PERMISSION_PURPOSES: Readonly<
     'Consultar los datos del prospecto para evaluar y preparar la venta del servicio.',
   [AccessPermissionKey.CRM_EXPEDIENTES_MANAGE]:
     'Registrar los datos del prospecto y sus soportes para preparar la venta del servicio.',
+  ...CRM_OLA5_PERSONAL_DATA_PURPOSES,
   [AccessPermissionKey.USERS_READ]:
     'Consultar los datos de contacto del personal interno para coordinar la operación.',
   [AccessPermissionKey.USERS_MANAGE]:
@@ -1510,7 +1629,7 @@ export const ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2: Record<UserRole, AccessPermis
     AccessPermissionKey.OPERATIONS_TASKS_CREATE,
     AccessPermissionKey.OPERATIONS_TASKS_MANAGE,
     AccessPermissionKey.OPERATIONS_TASKS_TRANSITION,
-    AccessPermissionKey.CRM_EXPEDIENTES_READ,
+    AccessPermissionKey.CRM_EXPEDIENTES_LIST,
     AccessPermissionKey.ASSURANCE_TICKETS_READ,
     AccessPermissionKey.ASSURANCE_TICKETS_INTERNAL_COMMENTS_READ,
     AccessPermissionKey.ASSURANCE_DASHBOARD_READ,
@@ -1545,8 +1664,17 @@ export const ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2: Record<UserRole, AccessPermis
     AccessPermissionKey.OPERATIONS_TASKS_MANAGE,
     AccessPermissionKey.OPERATIONS_TASKS_TRANSITION,
     AccessPermissionKey.CRM_SUBSCRIBERS_DOCUMENT_READ,
+    AccessPermissionKey.CRM_EXPEDIENTES_LIST,
     AccessPermissionKey.CRM_EXPEDIENTES_READ,
     AccessPermissionKey.CRM_EXPEDIENTES_MANAGE,
+    AccessPermissionKey.CRM_EXPEDIENTES_SUPPORTS_READ,
+    AccessPermissionKey.CRM_EXPEDIENTES_RESPONSIBILITY_READ,
+    AccessPermissionKey.CRM_EXPEDIENTES_RESPONSIBILITY_MANAGE,
+    AccessPermissionKey.CRM_EXPEDIENTES_ATTRIBUTION_READ,
+    AccessPermissionKey.CRM_CONTRACTS_READ,
+    AccessPermissionKey.CRM_CONTRACTS_MANAGE,
+    AccessPermissionKey.CRM_QUOTES_READ,
+    AccessPermissionKey.CRM_QUOTES_MANAGE,
     AccessPermissionKey.ASSURANCE_TICKETS_READ,
     AccessPermissionKey.ASSURANCE_TICKETS_INTERNAL_COMMENTS_READ,
     AccessPermissionKey.ASSURANCE_DASHBOARD_READ,
@@ -1569,8 +1697,22 @@ export const ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2: Record<UserRole, AccessPermis
     AccessPermissionKey.OPERATIONS_TASKS_READ_OWN,
     AccessPermissionKey.OPERATIONS_TASKS_CREATE_CRM_INSTALLATION,
     AccessPermissionKey.CRM_SUBSCRIBERS_DOCUMENT_READ,
+    AccessPermissionKey.CRM_EXPEDIENTES_LIST,
     AccessPermissionKey.CRM_EXPEDIENTES_READ,
     AccessPermissionKey.CRM_EXPEDIENTES_MANAGE,
+    AccessPermissionKey.CRM_EXPEDIENTES_TRANSITION,
+    AccessPermissionKey.CRM_EXPEDIENTES_CONSENTS_MANAGE,
+    AccessPermissionKey.CRM_EXPEDIENTES_SUPPORTS_READ,
+    AccessPermissionKey.CRM_EXPEDIENTES_COVERAGE_READ,
+    AccessPermissionKey.CRM_EXPEDIENTES_COVERAGE_CHECK,
+    AccessPermissionKey.CRM_EXPEDIENTES_RESPONSIBILITY_READ,
+    AccessPermissionKey.CRM_EXPEDIENTES_RESPONSIBILITY_MANAGE,
+    AccessPermissionKey.CRM_EXPEDIENTES_ATTRIBUTION_READ,
+    AccessPermissionKey.CRM_CONTRACTS_READ,
+    AccessPermissionKey.CRM_CONTRACTS_MANAGE,
+    AccessPermissionKey.CRM_QUOTES_READ,
+    AccessPermissionKey.CRM_QUOTES_MANAGE,
+    AccessPermissionKey.CRM_QUOTES_ACCEPT,
     AccessPermissionKey.COMMERCIAL_CATALOG_READ,
     ...CRM_SUBSCRIBERS_TEMPLATE_KEYS[UserRole.SALES],
   ],
@@ -1585,6 +1727,10 @@ export const ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2: Record<UserRole, AccessPermis
     AccessPermissionKey.OPERATIONS_TASKS_TRANSITION_ASSIGNED,
     AccessPermissionKey.ASSURANCE_TICKETS_READ_ASSIGNED,
     AccessPermissionKey.INVENTORY_STOCK_READ,
+    AccessPermissionKey.CRM_EXPEDIENTES_COVERAGE_CHECK,
+    AccessPermissionKey.CRM_EXPEDIENTES_RESPONSIBILITY_READ,
+    AccessPermissionKey.CRM_EXPEDIENTES_RESPONSIBILITY_MANAGE,
+    AccessPermissionKey.CRM_CONTRACTS_SIGN,
     ...CRM_SUBSCRIBERS_TEMPLATE_KEYS[UserRole.TECHNICIAN],
     ...TECHNICIAN_ASSIGNABLE_ALL_SCOPE_KEYS,
   ],
@@ -1630,7 +1776,11 @@ export const ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2: Record<UserRole, AccessPermis
     AccessPermissionKey.ACCESS_PROFILES_READ,
     AccessPermissionKey.BILLING_INVOICES_READ,
     AccessPermissionKey.BILLING_PAYMENTS_READ,
+    AccessPermissionKey.CRM_EXPEDIENTES_LIST,
     AccessPermissionKey.CRM_EXPEDIENTES_READ,
+    AccessPermissionKey.CRM_EXPEDIENTES_SUPPORTS_READ,
+    AccessPermissionKey.CRM_CONTRACTS_READ,
+    AccessPermissionKey.CRM_QUOTES_READ,
     AccessPermissionKey.ASSURANCE_TICKETS_READ,
     AccessPermissionKey.ASSURANCE_TICKETS_INTERNAL_COMMENTS_READ,
     AccessPermissionKey.ASSURANCE_DASHBOARD_READ,
@@ -1723,7 +1873,7 @@ export const MOD00_ACCESS_V2_SYSTEM_ROLE_TEMPLATES: SystemRoleTemplateDefinition
 /**
  * Techo de hoy de cada clave de la ola 2 que la migración 230 puede suspender por usuario
  * (ADR-120 D7.4, SR2-05), sin ADMIN, que lo tiene todo. Debe coincidir con `OLA2_230_CEILINGS`,
- * `OLA3_231_CEILINGS` y `OLA4_232_CEILINGS` de las migraciones. Al cambiar de categoría se levantan las suspensiones que la nueva admite.
+ * `OLA3_231_CEILINGS`, `OLA4_232_CEILINGS` y `OLA5_233_CEILINGS` de las migraciones. Al cambiar de categoría se levantan las suspensiones que la nueva admite.
  */
 export const SUSPENSION_CEILINGS: Readonly<
   Partial<Record<AccessPermissionKey, readonly UserRole[]>>
@@ -1832,6 +1982,54 @@ export const SUSPENSION_CEILINGS: Readonly<
     UserRole.SUPPORT,
   ],
   [AccessPermissionKey.ASSURANCE_SLA_POLICIES_MANAGE]: [],
+  // Ola 5 (migración 233, `OLA5_233_CEILINGS`): oportunidades, contratos y cotizaciones. `read` y
+  // `manage` cambian de significado; `retry_conversion` ya existía y solo la atendía el administrador.
+  [AccessPermissionKey.CRM_EXPEDIENTES_LIST]: [
+    UserRole.AUDITOR,
+    UserRole.NOC,
+    UserRole.SALES,
+    UserRole.SUPPORT,
+  ],
+  [AccessPermissionKey.CRM_EXPEDIENTES_READ]: [UserRole.AUDITOR, UserRole.SALES, UserRole.SUPPORT],
+  [AccessPermissionKey.CRM_EXPEDIENTES_MANAGE]: [UserRole.SALES, UserRole.SUPPORT],
+  [AccessPermissionKey.CRM_EXPEDIENTES_TRANSITION]: [UserRole.SALES],
+  [AccessPermissionKey.CRM_EXPEDIENTES_CONSENTS_MANAGE]: [UserRole.SALES],
+  [AccessPermissionKey.CRM_EXPEDIENTES_CONSENTS_REVOKE]: [],
+  [AccessPermissionKey.CRM_EXPEDIENTES_SUPPORTS_READ]: [
+    UserRole.AUDITOR,
+    UserRole.SALES,
+    UserRole.SUPPORT,
+  ],
+  [AccessPermissionKey.CRM_EXPEDIENTES_COVERAGE_READ]: [UserRole.SALES],
+  [AccessPermissionKey.CRM_EXPEDIENTES_COVERAGE_CHECK]: [UserRole.SALES, UserRole.TECHNICIAN],
+  [AccessPermissionKey.CRM_EXPEDIENTES_RESPONSIBILITY_READ]: [
+    UserRole.SALES,
+    UserRole.SUPPORT,
+    UserRole.TECHNICIAN,
+  ],
+  [AccessPermissionKey.CRM_EXPEDIENTES_RESPONSIBILITY_MANAGE]: [
+    UserRole.SALES,
+    UserRole.SUPPORT,
+    UserRole.TECHNICIAN,
+  ],
+  [AccessPermissionKey.CRM_EXPEDIENTES_ATTRIBUTION_READ]: [UserRole.SALES, UserRole.SUPPORT],
+  [AccessPermissionKey.CRM_EXPEDIENTES_ATTRIBUTION_MANAGE]: [],
+  [AccessPermissionKey.CRM_EXPEDIENTES_RETRY_CONVERSION]: [],
+  [AccessPermissionKey.CRM_CONTRACTS_READ]: [UserRole.AUDITOR, UserRole.SALES, UserRole.SUPPORT],
+  [AccessPermissionKey.CRM_CONTRACTS_MANAGE]: [UserRole.SALES, UserRole.SUPPORT],
+  [AccessPermissionKey.CRM_CONTRACTS_OVERRIDE]: [],
+  [AccessPermissionKey.CRM_CONTRACTS_SIGN]: [UserRole.SUPPORT, UserRole.TECHNICIAN],
+  [AccessPermissionKey.CRM_QUOTES_READ]: [UserRole.AUDITOR, UserRole.SALES, UserRole.SUPPORT],
+  [AccessPermissionKey.CRM_QUOTES_MANAGE]: [UserRole.SALES, UserRole.SUPPORT],
+  [AccessPermissionKey.CRM_QUOTES_ACCEPT]: [UserRole.SALES],
+  [AccessPermissionKey.CRM_SUBSCRIBERS_STATUS_MANAGE]: [UserRole.SUPPORT],
+  [AccessPermissionKey.CRM_BILLING_CYCLES_READ]: [
+    UserRole.NOC,
+    UserRole.SALES,
+    UserRole.SUPPORT,
+    UserRole.ACCOUNTANT,
+    UserRole.AUDITOR,
+  ],
 };
 
 /**

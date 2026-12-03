@@ -24,6 +24,7 @@ import { EffectivePermissionsService } from './services/effective-permissions.se
 import { AccessEscalationService } from './services/access-escalation.service';
 import { SUSPENSION_CEILINGS } from './access-control.constants';
 import { OLA4_232_CEILINGS } from '../../../../../packages/database/src/migrations/tenant/232_access_tasks_assurance_keys';
+import { OLA5_233_CEILINGS } from '../../../../../packages/database/src/migrations/tenant/233_access_crm_keys';
 
 jest.mock('@iwana/db', () => {
   const actual = jest.requireActual('@iwana/db');
@@ -1351,7 +1352,7 @@ describe('AccessControlService', () => {
 
   describe('C4 (ADR-120 ola 2, D7.4): el cambio de categoría levanta las suspensiones que admite', () => {
     const ola4KeysFor = (role: UserRole): AccessPermissionKey[] =>
-      Object.entries(OLA4_232_CEILINGS)
+      Object.entries({ ...OLA4_232_CEILINGS, ...OLA5_233_CEILINGS })
         .filter(([, roles]) => roles.includes(role))
         .map(([key]) => key as AccessPermissionKey);
 
@@ -1393,7 +1394,7 @@ describe('AccessControlService', () => {
           AccessPermissionKey.INVENTORY_STOCK_MANAGE,
           AccessPermissionKey.INVENTORY_STOCK_READ,
           AccessPermissionKey.ORGANIZATION_SITES_READ,
-          // Ola 4 (232): claves con techo que admite NOC.
+          // Olas 4 (232) y 5 (233): claves con techo que admite NOC.
           ...ola4KeysFor(UserRole.NOC),
         ].sort(),
       );

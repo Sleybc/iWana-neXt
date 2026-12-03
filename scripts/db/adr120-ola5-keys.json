@@ -1,0 +1,38 @@
+{
+  "comment": "Claves de la ola 5 de ADR-120 (oportunidades, contratos y cotizaciones, migración 233) y el par «lista» de la ficha. Lo lee db:adr120:ola5-pending; lo verifica adr120-ola5-pending-confirmation.test.mjs contra OLA5_233_CEILINGS.",
+  "keys": [
+    "crm.billing_cycles.read",
+    "crm.contracts.manage",
+    "crm.contracts.override",
+    "crm.contracts.read",
+    "crm.contracts.sign",
+    "crm.expedientes.attribution.manage",
+    "crm.expedientes.attribution.read",
+    "crm.expedientes.consents.manage",
+    "crm.expedientes.consents.revoke",
+    "crm.expedientes.coverage.check",
+    "crm.expedientes.coverage.read",
+    "crm.expedientes.list",
+    "crm.expedientes.manage",
+    "crm.expedientes.read",
+    "crm.expedientes.responsibility.manage",
+    "crm.expedientes.responsibility.read",
+    "crm.expedientes.retry_conversion",
+    "crm.expedientes.supports.read",
+    "crm.expedientes.transition",
+    "crm.quotes.accept",
+    "crm.quotes.manage",
+    "crm.quotes.read",
+    "crm.subscribers.status.manage"
+  ],
+  "oldKeys": ["crm.expedientes.manage", "crm.expedientes.read"],
+  "scopedEquivalents": {
+    "crm.expedientes.read": ["crm.expedientes.list"]
+  },
+  "templateOnlyCeilings": {
+    "crm.expedientes.attribution.read": ["SALES", "SUPPORT"],
+    "crm.expedientes.coverage.check": ["SALES", "TECHNICIAN"],
+    "crm.expedientes.responsibility.manage": ["SALES", "SUPPORT", "TECHNICIAN"],
+    "crm.expedientes.responsibility.read": ["SALES", "SUPPORT", "TECHNICIAN"]
+  }
+}

@@ -27,15 +27,14 @@ import {
   CONTRACT_SIGNER_DOCUMENT_TYPES,
   ContractSignatureRequestSchema,
   PlatformRole,
-  UserRole,
   type ContractSignatureCommand,
   type ContractSignatureResponse,
 } from '@iwana/shared';
 import { CurrentUser } from '../../../auth/decorators/current-user.decorator';
-import { Roles } from '../../../auth/decorators/roles.decorator';
 import { JwtAuthGuard } from '../../../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../../../auth/guards/roles.guard';
 import type { JwtPayload } from '../../../auth/interfaces/jwt-payload.interface';
+import { RequestPermissions } from '../../../access-control/decorators/request-permissions.decorator';
 import { Permissions } from '../../../access-control/decorators/permissions.decorator';
 import { PermissionsGuard } from '../../../access-control/guards/permissions.guard';
 import { SkipAudit } from '../../../audit/decorators/skip-audit.decorator';
@@ -43,6 +42,7 @@ import { ZodBodyValidationPipe } from '../../pipes/zod-body-validation.pipe';
 import { ContractSignatureService } from './contract-signature.service';
 import { AudienceGuard } from '../../../auth/guards/audience.guard';
 import { TenantAudience } from '../../../auth/decorators/audience.decorator';
+import { documentRoutePermissions } from '../../../access-control/decorators/document-route-permissions';
 
 const SHA256 = { type: 'string', pattern: '^[a-f0-9]{64}$' } as const;
 
@@ -61,8 +61,7 @@ export class ContractSignatureController {
   constructor(private readonly signatureService: ContractSignatureService) {}
 
   @Post('signature')
-  @Roles(UserRole.ADMIN, UserRole.TECHNICIAN, UserRole.SUPPORT, PlatformRole.SYSTEM_ADMIN)
-  @Permissions(AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_EXECUTE)
+  @Permissions(AccessPermissionKey.CRM_CONTRACTS_SIGN)
   @SkipAudit()
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
@@ -173,13 +172,13 @@ export class ContractSignatureController {
     @Body(new ZodBodyValidationPipe(ContractSignatureRequestSchema))
     body: ContractSignatureCommand,
     @CurrentUser() actor: JwtPayload,
+    @RequestPermissions() permissions: readonly AccessPermissionKey[] | undefined,
   ): Promise<{ data: ContractSignatureResponse }> {
-    return { data: await this.signatureService.sign(id, body, actor) };
+    return { data: await this.signatureService.sign(id, body, actor, permissions) };
   }
 
   @Get('document-generations/:generationId/document')
-  @Roles(UserRole.ADMIN, UserRole.TECHNICIAN, UserRole.SUPPORT, PlatformRole.SYSTEM_ADMIN)
-  @Permissions(AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_EXECUTE)
+  @Permissions(AccessPermissionKey.CRM_CONTRACTS_SIGN)
   @SkipAudit()
   @Header('Cache-Control', 'no-store')
   @ApiOperation({
@@ -200,12 +199,14 @@ export class ContractSignatureController {
     @Param('generationId', ParseUUIDPipe) generationId: string,
     @Query('executionOrderId', ParseUUIDPipe) executionOrderId: string,
     @CurrentUser() actor: JwtPayload,
+    @RequestPermissions() permissions: readonly AccessPermissionKey[] | undefined,
   ): Promise<StreamableFile> {
     const pdf = await this.signatureService.viewForSigning(
       id,
       generationId,
       executionOrderId,
       actor,
+      permissions,
     );
     return new StreamableFile(pdf, {
       type: 'application/pdf',
@@ -214,3 +215,5 @@ export class ContractSignatureController {
     });
   }
 }
+
+documentRoutePermissions(ContractSignatureController);

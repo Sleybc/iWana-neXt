@@ -33,7 +33,6 @@ import {
 } from '@iwana/shared';
 import { encryptAes256Gcm, loadPiiAesGcmKeyPair } from '../../../../common/crypto/aes-gcm.util';
 import { AuditService } from '../../../audit/audit.service';
-import { EffectivePermissionsService } from '../../../access-control/services/effective-permissions.service';
 import { CommercialCatalogReadPort } from '../../../commercial/ports/commercial-catalog-read.port';
 import { InstalledEquipmentReadPort } from '../../../inventory/ports/installed-equipment-read.port';
 import { OperatorContractProfileReadPort } from '../../../organization/ports/operator-contract-profile-read.port';
@@ -139,7 +138,6 @@ export class ContractDocumentGenerationService {
     private readonly legalTextReadPort: IPrivacyLegalTextReadPort,
     @Inject(EXECUTION_ORDER_READ_PORT)
     private readonly executionOrderReadPort: ExecutionOrderReadPort,
-    private readonly effectivePermissionsService: EffectivePermissionsService,
     private readonly auditService: AuditService,
     configService: ConfigService,
   ) {
@@ -150,9 +148,10 @@ export class ContractDocumentGenerationService {
     contractId: string,
     executionOrderId: string,
     actor: JwtPayload,
+    permissions: readonly AccessPermissionKey[] | undefined,
   ): Promise<ContractDocumentGeneration> {
     const contract = await this.contractsService.findOne(contractId);
-    await this.assertExecutionOrderAccess(contract, executionOrderId, actor);
+    await this.assertExecutionOrderAccess(contract, executionOrderId, actor, permissions);
     if (contract.status !== ContractStatus.DRAFT) {
       throw new ConflictException({
         code: 'CONTRACT_NOT_DRAFT',
@@ -199,9 +198,10 @@ export class ContractDocumentGenerationService {
     contractId: string,
     executionOrderId: string,
     actor: JwtPayload,
+    permissions: readonly AccessPermissionKey[] | undefined,
   ): Promise<ContractDocumentGeneration | null> {
     const contract = await this.contractsService.findOne(contractId);
-    await this.assertExecutionOrderAccess(contract, executionOrderId, actor);
+    await this.assertExecutionOrderAccess(contract, executionOrderId, actor, permissions);
     const { schemaName, tenantId } = TenantContext.getOrThrow();
     const rows = await runInTenantSchema(
       this.dataSource,
@@ -228,6 +228,7 @@ export class ContractDocumentGenerationService {
     contract: Contract,
     executionOrderId: string,
     actor: JwtPayload,
+    permissions: readonly AccessPermissionKey[] | undefined,
   ): Promise<void> {
     const order = await this.loadAccessibleOrder(executionOrderId);
     if (order.subscriberId !== contract.subscriberId) {
@@ -236,7 +237,7 @@ export class ContractDocumentGenerationService {
         message: 'La orden de trabajo no corresponde al titular del contrato.',
       });
     }
-    await this.assertAssignedOrSupervisor(order, actor);
+    await this.assertAssignedOrSupervisor(order, actor, permissions);
   }
 
   /**
@@ -248,9 +249,10 @@ export class ContractDocumentGenerationService {
   async executionOrderContract(
     executionOrderId: string,
     actor: JwtPayload,
+    permissions: readonly AccessPermissionKey[] | undefined,
   ): Promise<ExecutionOrderContract | null> {
     const order = await this.loadAccessibleOrder(executionOrderId);
-    await this.assertAssignedOrSupervisor(order, actor);
+    await this.assertAssignedOrSupervisor(order, actor, permissions);
     if (!order.subscriberId) return null;
 
     const { tenantId, schemaName } = TenantContext.getOrThrow();
@@ -331,16 +333,15 @@ export class ContractDocumentGenerationService {
   private async assertAssignedOrSupervisor(
     order: { assignedTechnicianId: string | null; status?: string; closedAt?: string | null },
     actor: JwtPayload,
+    permissions: readonly AccessPermissionKey[] | undefined,
   ): Promise<void> {
     const assigned = order.assignedTechnicianId === actor.sub;
     const inExecution =
       !order.closedAt &&
       (order.status === undefined || !CLOSED_EXECUTION_ORDER_STATUSES.has(order.status));
     if (assigned && inExecution) return;
-    const permissions = await this.effectivePermissionsService.getEffectivePermissionsForUser(
-      actor.sub,
-    );
-    if (permissions.includes(AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_SUPERVISE)) return;
+    // Los permisos son los del guard; sin ellos (plataforma) no hay supervisión (H-4, SR-09).
+    if (permissions?.includes(AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_SUPERVISE)) return;
     throw new ForbiddenException(
       assigned
         ? {

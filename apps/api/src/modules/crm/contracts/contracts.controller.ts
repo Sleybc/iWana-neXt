@@ -35,7 +35,6 @@ import {
   AccessPermissionKey,
   PlatformRole,
   SubscriberStatus,
-  UserRole,
   LIFECYCLE_REASON_CODES_BY_ACTION,
   ActivateContractSchema,
   ManualContractActivationSchema,
@@ -56,12 +55,11 @@ import {
 import { CurrentUser } from '../../auth/decorators/current-user.decorator';
 import { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
 import { ListMetaDto } from '../../../common/pagination';
-import { Roles } from '../../auth/decorators/roles.decorator';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../../auth/guards/roles.guard';
 import { Permissions } from '../../access-control/decorators/permissions.decorator';
 import { PermissionsGuard } from '../../access-control/guards/permissions.guard';
-import { EffectivePermissionsService } from '../../access-control/services/effective-permissions.service';
+import { RequestPermissions } from '../../access-control/decorators/request-permissions.decorator';
 import { CrmListPaginationDto } from '../dto/crm-list-pagination.dto';
 import { CrmListLimitPipe, CrmListPagePipe } from '../pipes/crm-list-pagination.pipe';
 import { ContractStatus } from '../enums/contract-status.enum';
@@ -77,9 +75,11 @@ import { RejectClientStratumEvidenceGuard } from './guards/reject-client-stratum
 import { SkipAudit } from '../../audit/decorators/skip-audit.decorator';
 import { GuardBlockedTitular } from './guards/guard-blocked-titular.decorator';
 import { ZodBodyValidationPipe } from '../pipes/zod-body-validation.pipe';
+import { CrmListSurface, CrmPersonalDataInterceptor } from '../crm-personal-data.interceptor';
 import { ContractFiscalDocumentAccessInterceptor } from './contract-fiscal-document-access.interceptor';
 import { AudienceGuard } from '../../auth/guards/audience.guard';
 import { TenantAudience } from '../../auth/decorators/audience.decorator';
+import { documentRoutePermissions } from '../../access-control/decorators/document-route-permissions';
 
 const rejectClientStratumEvidenceGuard = new RejectClientStratumEvidenceGuard();
 
@@ -145,13 +145,12 @@ function lifecyclePreviewBodySchema() {
 @ApiTags('contracts')
 @ApiBearerAuth('access-token')
 @UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard, PermissionsGuard)
-@UseInterceptors(ContractFiscalDocumentAccessInterceptor)
+@UseInterceptors(ContractFiscalDocumentAccessInterceptor, CrmPersonalDataInterceptor)
 @Controller()
 @TenantAudience(PlatformRole.SYSTEM_ADMIN)
 export class ContractsController {
   constructor(
     private readonly contractsService: ContractsService,
-    private readonly effectivePermissionsService: EffectivePermissionsService,
     @Optional()
     private readonly activationEventsPublisher?: ContractActivationEventsPublisher,
   ) {}
@@ -161,15 +160,13 @@ export class ContractsController {
   @TenantAudience()
   @Post('crm/subscribers/:subscriberId/services/preview')
   @GuardBlockedTitular('params.subscriberId')
-  @Roles(UserRole.ADMIN, UserRole.SUPPORT)
   @Permissions(AccessPermissionKey.CRM_SUBSCRIBERS_STATUS_MANAGE)
   @SkipAudit()
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Previsualizar el efecto de un cambio de ciclo de vida' })
   @ApiResponse({
     status: 403,
-    description:
-      'Sin crm.subscribers.status.manage (antes crm.subscribers.manage). Hasta la ola 5 conserva además el techo de roles ADMIN y SUPPORT.',
+    description: 'Sin crm.subscribers.status.manage (antes crm.subscribers.manage)..',
   })
   @ApiBody({ schema: lifecyclePreviewBodySchema() })
   @ApiResponse({
@@ -238,15 +235,13 @@ export class ContractsController {
   @TenantAudience()
   @Post('crm/subscribers/:subscriberId/services/suspend')
   @GuardBlockedTitular('params.subscriberId')
-  @Roles(UserRole.ADMIN, UserRole.SUPPORT)
   @Permissions(AccessPermissionKey.CRM_SUBSCRIBERS_STATUS_MANAGE)
   @SkipAudit()
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Suspender servicios de un suscriptor' })
   @ApiResponse({
     status: 403,
-    description:
-      'Sin crm.subscribers.status.manage (antes crm.subscribers.manage). Hasta la ola 5 conserva además el techo de roles ADMIN y SUPPORT.',
+    description: 'Sin crm.subscribers.status.manage (antes crm.subscribers.manage)..',
   })
   @ApiBody({ schema: lifecycleBodySchema(LIFECYCLE_REASON_CODES_BY_ACTION.suspend, 'optional') })
   @ApiResponse({
@@ -271,15 +266,13 @@ export class ContractsController {
   @TenantAudience()
   @Post('crm/subscribers/:subscriberId/services/reactivate')
   @GuardBlockedTitular('params.subscriberId')
-  @Roles(UserRole.ADMIN, UserRole.SUPPORT)
   @Permissions(AccessPermissionKey.CRM_SUBSCRIBERS_STATUS_MANAGE)
   @SkipAudit()
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Reactivar servicios de un suscriptor' })
   @ApiResponse({
     status: 403,
-    description:
-      'Sin crm.subscribers.status.manage (antes crm.subscribers.manage). Hasta la ola 5 conserva además el techo de roles ADMIN y SUPPORT.',
+    description: 'Sin crm.subscribers.status.manage (antes crm.subscribers.manage)..',
   })
   @ApiBody({ schema: lifecycleBodySchema(LIFECYCLE_REASON_CODES_BY_ACTION.reactivate, 'optional') })
   @ApiResponse({ status: 409, description: 'El servicio cambió o el suscriptor está cancelado' })
@@ -302,15 +295,13 @@ export class ContractsController {
   @TenantAudience()
   @Post('crm/subscribers/:subscriberId/services/terminate')
   @GuardBlockedTitular('params.subscriberId')
-  @Roles(UserRole.ADMIN, UserRole.SUPPORT)
   @Permissions(AccessPermissionKey.CRM_SUBSCRIBERS_STATUS_MANAGE)
   @SkipAudit()
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Terminar servicios seleccionados de un suscriptor' })
   @ApiResponse({
     status: 403,
-    description:
-      'Sin crm.subscribers.status.manage (antes crm.subscribers.manage). Hasta la ola 5 conserva además el techo de roles ADMIN y SUPPORT.',
+    description: 'Sin crm.subscribers.status.manage (antes crm.subscribers.manage)..',
   })
   @ApiBody({ schema: lifecycleBodySchema(LIFECYCLE_REASON_CODES_BY_ACTION.terminate, 'required') })
   @ApiResponse({ status: 409, description: 'El estado de uno o más servicios cambió' })
@@ -334,8 +325,7 @@ export class ContractsController {
   @GuardBlockedTitular('params.subscriberId')
   @UseGuards(rejectClientStratumEvidenceGuard)
   @UsePipes(new ValidationPipe({ transform: true, whitelist: true, forbidNonWhitelisted: true }))
-  @Roles(UserRole.ADMIN, UserRole.SALES, UserRole.SUPPORT, PlatformRole.SYSTEM_ADMIN)
-  @Permissions(AccessPermissionKey.CRM_EXPEDIENTES_MANAGE)
+  @Permissions(AccessPermissionKey.CRM_CONTRACTS_MANAGE)
   @SkipAudit()
   @ApiOperation({ summary: 'Crear servicio contratado para un suscriptor (estado DRAFT)' })
   async createForSubscriber(
@@ -348,14 +338,7 @@ export class ContractsController {
   }
 
   @Get('crm/subscribers/:subscriberId/contracts')
-  @Roles(
-    UserRole.ADMIN,
-    UserRole.SALES,
-    UserRole.SUPPORT,
-    UserRole.AUDITOR,
-    PlatformRole.SYSTEM_ADMIN,
-  )
-  @Permissions(AccessPermissionKey.CRM_EXPEDIENTES_READ)
+  @Permissions(AccessPermissionKey.CRM_CONTRACTS_READ)
   @ApiOperation({ summary: 'Listar servicios contratados de un suscriptor' })
   @ApiExtraModels(CrmListPaginationDto, ListMetaDto)
   @ApiQuery({ name: 'page', required: false, type: Number, example: 1, minimum: 1 })
@@ -365,8 +348,9 @@ export class ContractsController {
     @Query('page', CrmListPagePipe) page?: number,
     @Query('limit', CrmListLimitPipe) limit?: number,
     @CurrentUser() actor?: JwtPayload,
+    @RequestPermissions() permissions?: readonly AccessPermissionKey[] | undefined,
   ): Promise<ListResponse<Contract>> {
-    const readAccess = await this.resolveBlockedReadAccess(actor?.sub);
+    const readAccess = this.resolveBlockedReadAccess(permissions);
     return this.contractsService.findAllBySubscriber(
       subscriberId,
       {
@@ -382,8 +366,7 @@ export class ContractsController {
   @GuardBlockedTitular('params.subscriberId')
   @UseGuards(rejectClientStratumEvidenceGuard)
   @UsePipes(new ValidationPipe({ transform: true, whitelist: true, forbidNonWhitelisted: true }))
-  @Roles(UserRole.ADMIN, UserRole.SALES, UserRole.SUPPORT, PlatformRole.SYSTEM_ADMIN)
-  @Permissions(AccessPermissionKey.CRM_EXPEDIENTES_MANAGE)
+  @Permissions(AccessPermissionKey.CRM_CONTRACTS_MANAGE)
   @SkipAudit()
   @ApiOperation({
     summary: 'Crear contrato DRAFT a partir del interés comercial en el expediente',
@@ -403,8 +386,7 @@ export class ContractsController {
   @GuardBlockedTitular('body.subscriberId')
   @UseGuards(rejectClientStratumEvidenceGuard)
   @UsePipes(new ValidationPipe({ transform: true, whitelist: true, forbidNonWhitelisted: true }))
-  @Roles(UserRole.ADMIN, UserRole.SALES, UserRole.SUPPORT, PlatformRole.SYSTEM_ADMIN)
-  @Permissions(AccessPermissionKey.CRM_EXPEDIENTES_MANAGE)
+  @Permissions(AccessPermissionKey.CRM_CONTRACTS_MANAGE)
   @SkipAudit()
   @ApiOperation({ summary: 'Crear contrato (uso directo sin subscriber en path)' })
   async create(
@@ -416,14 +398,8 @@ export class ContractsController {
   }
 
   @Get('crm/contracts')
-  @Roles(
-    UserRole.ADMIN,
-    UserRole.SALES,
-    UserRole.SUPPORT,
-    UserRole.AUDITOR,
-    PlatformRole.SYSTEM_ADMIN,
-  )
-  @Permissions(AccessPermissionKey.CRM_EXPEDIENTES_READ)
+  @CrmListSurface()
+  @Permissions(AccessPermissionKey.CRM_CONTRACTS_READ)
   @ApiOperation({ summary: 'Listar contratos con filtros opcionales' })
   @ApiExtraModels(CrmListPaginationDto, ListMetaDto)
   @ApiQuery({ name: 'status', required: false, enum: ContractStatus })
@@ -436,8 +412,9 @@ export class ContractsController {
     @Query('page', CrmListPagePipe) page?: number,
     @Query('limit', CrmListLimitPipe) limit?: number,
     @CurrentUser() actor?: JwtPayload,
+    @RequestPermissions() permissions?: readonly AccessPermissionKey[] | undefined,
   ): Promise<ListResponse<Contract>> {
-    const readAccess = await this.resolveBlockedReadAccess(actor?.sub);
+    const readAccess = this.resolveBlockedReadAccess(permissions);
     return this.contractsService.findAll(
       {
         ...(status !== undefined ? { status } : {}),
@@ -451,20 +428,14 @@ export class ContractsController {
   }
 
   @Get('crm/contracts/:id')
-  @Roles(
-    UserRole.ADMIN,
-    UserRole.SALES,
-    UserRole.SUPPORT,
-    UserRole.AUDITOR,
-    PlatformRole.SYSTEM_ADMIN,
-  )
-  @Permissions(AccessPermissionKey.CRM_EXPEDIENTES_READ)
+  @Permissions(AccessPermissionKey.CRM_CONTRACTS_READ)
   @ApiOperation({ summary: 'Consultar contrato por id' })
   async findOne(
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser() actor?: JwtPayload,
+    @RequestPermissions() permissions?: readonly AccessPermissionKey[] | undefined,
   ): Promise<{ data: Contract }> {
-    const readAccess = await this.resolveBlockedReadAccess(actor?.sub);
+    const readAccess = this.resolveBlockedReadAccess(permissions);
     const data = await this.contractsService.findOneForRead(
       id,
       readAccess.canSeeBlocked,
@@ -478,8 +449,7 @@ export class ContractsController {
   @GuardBlockedTitular('params.id')
   @UseGuards(rejectClientStratumEvidenceGuard)
   @UsePipes(new ValidationPipe({ transform: true, whitelist: true, forbidNonWhitelisted: true }))
-  @Roles(UserRole.ADMIN, UserRole.SALES, UserRole.SUPPORT, PlatformRole.SYSTEM_ADMIN)
-  @Permissions(AccessPermissionKey.CRM_EXPEDIENTES_MANAGE)
+  @Permissions(AccessPermissionKey.CRM_CONTRACTS_MANAGE)
   @SkipAudit()
   @ApiOperation({ summary: 'Actualizar datos del contrato (no cambia estado)' })
   async update(
@@ -495,8 +465,7 @@ export class ContractsController {
   @GuardBlockedTitular('params.id')
   @UseGuards(rejectClientStratumEvidenceGuard)
   @UsePipes(new ValidationPipe({ transform: true, whitelist: true, forbidNonWhitelisted: true }))
-  @Roles(UserRole.ADMIN, UserRole.SALES, UserRole.SUPPORT, PlatformRole.SYSTEM_ADMIN)
-  @Permissions(AccessPermissionKey.CRM_EXPEDIENTES_MANAGE)
+  @Permissions(AccessPermissionKey.CRM_CONTRACTS_MANAGE)
   @SkipAudit()
   @ApiOperation({
     summary: 'Actualizar el punto de servicio de un contrato activo y recalcular su IVA',
@@ -515,8 +484,7 @@ export class ContractsController {
 
   @Post('crm/contracts/:id/stratum-evidence')
   @GuardBlockedTitular('params.id')
-  @Roles(UserRole.ADMIN, UserRole.SALES, UserRole.SUPPORT, PlatformRole.SYSTEM_ADMIN)
-  @Permissions(AccessPermissionKey.CRM_EXPEDIENTES_MANAGE)
+  @Permissions(AccessPermissionKey.CRM_CONTRACTS_MANAGE)
   @SkipAudit()
   @HttpCode(HttpStatus.CREATED)
   @UseInterceptors(
@@ -561,8 +529,7 @@ export class ContractsController {
 
   @Delete('crm/contracts/:id/stratum-evidence')
   @GuardBlockedTitular('params.id')
-  @Roles(UserRole.ADMIN, UserRole.SALES, UserRole.SUPPORT, PlatformRole.SYSTEM_ADMIN)
-  @Permissions(AccessPermissionKey.CRM_EXPEDIENTES_MANAGE)
+  @Permissions(AccessPermissionKey.CRM_CONTRACTS_MANAGE)
   @SkipAudit()
   @ApiOperation({ summary: 'Retirar el soporte de estrato del contrato' })
   @ApiResponse({ status: 200, type: ContractResponseEnvelopeDto })
@@ -575,14 +542,11 @@ export class ContractsController {
   }
 
   @Get('crm/contracts/:id/stratum-evidence/signed-url')
-  @Roles(
-    UserRole.ADMIN,
-    UserRole.SALES,
-    UserRole.SUPPORT,
-    UserRole.AUDITOR,
-    PlatformRole.SYSTEM_ADMIN,
+  // SR5-07: el soporte de estrato es un recibo de servicio con la dirección del predio.
+  @Permissions(
+    AccessPermissionKey.CRM_CONTRACTS_READ,
+    AccessPermissionKey.CRM_SUBSCRIBERS_ADDRESS_READ,
   )
-  @Permissions(AccessPermissionKey.CRM_EXPEDIENTES_READ)
   @ApiOperation({ summary: 'Obtener acceso temporal al soporte de estrato del contrato' })
   @ApiResponse({
     status: 200,
@@ -610,8 +574,9 @@ export class ContractsController {
   async getStratumEvidenceSignedUrl(
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser() actor: JwtPayload,
+    @RequestPermissions() permissions: readonly AccessPermissionKey[] | undefined,
   ): Promise<{ data: { signedUrl: string; expiresAt: Date } }> {
-    const readAccess = await this.resolveBlockedReadAccess(actor.sub);
+    const readAccess = this.resolveBlockedReadAccess(permissions);
     const data = await this.contractsService.getStratumEvidenceSignedUrl(
       id,
       actor.sub,
@@ -621,18 +586,16 @@ export class ContractsController {
     return { data };
   }
 
-  private async resolveBlockedReadAccess(actorId?: string): Promise<{
+  /** Los permisos son los del guard; sin ellos (plataforma) no se ve lo bloqueado (H-4, SR-09). */
+  private resolveBlockedReadAccess(permissions: readonly AccessPermissionKey[] | undefined): {
     canSeeBlocked: boolean;
     grantedBy?: 'PRIVACY_READ' | 'CRM_BLOCKED_DATA_READ';
-  }> {
-    if (!actorId) return { canSeeBlocked: false };
-    const permissions = new Set(
-      await this.effectivePermissionsService.getEffectivePermissionsForUser(actorId),
-    );
-    if (permissions.has(AccessPermissionKey.PRIVACY_READ)) {
+  } {
+    if (!permissions) return { canSeeBlocked: false };
+    if (permissions.includes(AccessPermissionKey.PRIVACY_READ)) {
       return { canSeeBlocked: true, grantedBy: 'PRIVACY_READ' };
     }
-    if (permissions.has(AccessPermissionKey.CRM_BLOCKED_DATA_READ)) {
+    if (permissions.includes(AccessPermissionKey.CRM_BLOCKED_DATA_READ)) {
       return { canSeeBlocked: true, grantedBy: 'CRM_BLOCKED_DATA_READ' };
     }
     return { canSeeBlocked: false };
@@ -640,8 +603,7 @@ export class ContractsController {
 
   @Delete('crm/contracts/:id')
   @GuardBlockedTitular('params.id')
-  @Roles(UserRole.ADMIN, UserRole.SALES, UserRole.SUPPORT, PlatformRole.SYSTEM_ADMIN)
-  @Permissions(AccessPermissionKey.CRM_EXPEDIENTES_MANAGE)
+  @Permissions(AccessPermissionKey.CRM_CONTRACTS_MANAGE)
   @SkipAudit()
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: 'Eliminar contrato (solo en estado DRAFT)' })
@@ -656,8 +618,7 @@ export class ContractsController {
 
   @Post('crm/contracts/:id/plan-change')
   @GuardBlockedTitular('params.id')
-  @Roles(UserRole.ADMIN, UserRole.SALES, UserRole.SUPPORT, PlatformRole.SYSTEM_ADMIN)
-  @Permissions(AccessPermissionKey.CRM_EXPEDIENTES_MANAGE)
+  @Permissions(AccessPermissionKey.CRM_CONTRACTS_MANAGE)
   @SkipAudit()
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
@@ -702,8 +663,7 @@ export class ContractsController {
 
   @Post('crm/contracts/:id/activate')
   @GuardBlockedTitular('params.id')
-  @Roles(UserRole.ADMIN, UserRole.SALES, UserRole.SUPPORT, PlatformRole.SYSTEM_ADMIN)
-  @Permissions(AccessPermissionKey.CRM_EXPEDIENTES_MANAGE)
+  @Permissions(AccessPermissionKey.CRM_CONTRACTS_MANAGE)
   @SkipAudit()
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Activar contrato (DRAFT → ACTIVE — firma del cliente)' })
@@ -731,8 +691,7 @@ export class ContractsController {
 
   @Post('crm/contracts/:id/activate-manual')
   @GuardBlockedTitular('params.id')
-  @Roles(UserRole.ADMIN, PlatformRole.SYSTEM_ADMIN)
-  @Permissions(AccessPermissionKey.CRM_EXPEDIENTES_MANAGE)
+  @Permissions(AccessPermissionKey.CRM_CONTRACTS_OVERRIDE)
   @SkipAudit()
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
@@ -768,15 +727,13 @@ export class ContractsController {
   @TenantAudience()
   @Post('crm/contracts/:id/suspend')
   @GuardBlockedTitular('params.id')
-  @Roles(UserRole.ADMIN, UserRole.SUPPORT)
   @Permissions(AccessPermissionKey.CRM_SUBSCRIBERS_STATUS_MANAGE)
   @SkipAudit()
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Suspender contrato (ACTIVE → SUSPENDED)' })
   @ApiResponse({
     status: 403,
-    description:
-      'Sin crm.subscribers.status.manage (antes crm.subscribers.manage). Hasta la ola 5 conserva además el techo de roles ADMIN y SUPPORT.',
+    description: 'Sin crm.subscribers.status.manage (antes crm.subscribers.manage)..',
   })
   @ApiBody({ schema: lifecycleBodySchema(LIFECYCLE_REASON_CODES_BY_ACTION.suspend, 'none') })
   async suspend(
@@ -793,15 +750,13 @@ export class ContractsController {
   @TenantAudience()
   @Post('crm/contracts/:id/reactivate')
   @GuardBlockedTitular('params.id')
-  @Roles(UserRole.ADMIN, UserRole.SUPPORT)
   @Permissions(AccessPermissionKey.CRM_SUBSCRIBERS_STATUS_MANAGE)
   @SkipAudit()
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Reactivar contrato (SUSPENDED → ACTIVE)' })
   @ApiResponse({
     status: 403,
-    description:
-      'Sin crm.subscribers.status.manage (antes crm.subscribers.manage). Hasta la ola 5 conserva además el techo de roles ADMIN y SUPPORT.',
+    description: 'Sin crm.subscribers.status.manage (antes crm.subscribers.manage)..',
   })
   @ApiBody({ schema: lifecycleBodySchema(LIFECYCLE_REASON_CODES_BY_ACTION.reactivate, 'none') })
   async reactivate(
@@ -818,15 +773,13 @@ export class ContractsController {
   @TenantAudience()
   @Post('crm/contracts/:id/terminate')
   @GuardBlockedTitular('params.id')
-  @Roles(UserRole.ADMIN, UserRole.SUPPORT)
   @Permissions(AccessPermissionKey.CRM_SUBSCRIBERS_STATUS_MANAGE)
   @SkipAudit()
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Terminar contrato (ACTIVE | SUSPENDED → TERMINATED)' })
   @ApiResponse({
     status: 403,
-    description:
-      'Sin crm.subscribers.status.manage (antes crm.subscribers.manage). Hasta la ola 5 conserva además el techo de roles ADMIN y SUPPORT.',
+    description: 'Sin crm.subscribers.status.manage (antes crm.subscribers.manage)..',
   })
   @ApiBody({ schema: lifecycleBodySchema(LIFECYCLE_REASON_CODES_BY_ACTION.terminate, 'none') })
   async terminate(
@@ -847,8 +800,7 @@ export class ContractsController {
 
   @Post('crm/contracts/:id/archive')
   @GuardBlockedTitular('params.id', { allowAnonymized: true })
-  @Roles(UserRole.ADMIN, PlatformRole.SYSTEM_ADMIN)
-  @Permissions(AccessPermissionKey.CRM_EXPEDIENTES_MANAGE)
+  @Permissions(AccessPermissionKey.CRM_CONTRACTS_OVERRIDE)
   @SkipAudit()
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Archivar contrato (SUSPENDED | TERMINATED → ARCHIVED)' })
@@ -860,3 +812,5 @@ export class ContractsController {
     return { data };
   }
 }
+
+documentRoutePermissions(ContractsController);

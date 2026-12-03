@@ -4,6 +4,16 @@ import { crmApi, usersApi, type InternalUser } from '@/lib/api-client';
 import { EMPTY_LIST_META, emptyPageListMeta } from '@/lib/list-meta';
 import { PORTAL_DEFAULT_PAGE_SIZE } from '@/lib/portal-page-size';
 
+const mockHasPermission = jest.fn((_permission: string) => true);
+const mockPermissions = {
+  status: 'ready',
+  effectivePermissions: new Set(['resuelto']),
+  hasPermission: (permission: string) => mockHasPermission(permission),
+};
+jest.mock('@/components/access-control/permissions-context', () => ({
+  usePermissions: () => mockPermissions,
+}));
+
 const replaceMock = jest.fn();
 const pushMock = jest.fn();
 let searchParamsMock = new URLSearchParams();
@@ -129,6 +139,7 @@ function renderLanding() {
 
 describe('ExpedientesLandingClient', () => {
   beforeEach(() => {
+    mockHasPermission.mockImplementation(() => true);
     jest.clearAllMocks();
     searchParamsMock = new URLSearchParams();
     replaceMock.mockReset();
@@ -393,5 +404,71 @@ describe('ExpedientesLandingClient', () => {
       );
     });
     expect(screen.getByRole('tab', { name: /Abiertas/i })).toBeInTheDocument();
+  });
+  it('sin crm.expedientes.read ni manage lista sin pedir el resumen y sin ofrecer el alta', async () => {
+    mockHasPermission.mockImplementation(() => false);
+
+    render(<ExpedientesLandingClient />);
+
+    await waitFor(() => expect(crmApiMock.listExpedientes).toHaveBeenCalled());
+    expect(crmApiMock.getPipelineSummary).not.toHaveBeenCalled();
+    expect(screen.queryByRole('heading', { name: 'Nueva oportunidad' })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Resumen de oportunidades')).not.toBeInTheDocument();
+  });
+
+  describe('datos personales y fichas por permiso (ADR-120 D-3)', () => {
+    const ROW = {
+      id: 'exp-9',
+      fullName: 'Laura Prueba',
+      status: 'NUEVO',
+      acquisitionChannel: 'WEB',
+      municipality: null,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      privacyRestricted: false,
+      anonymizedAt: null,
+    };
+
+    beforeEach(() => {
+      crmApiMock.listExpedientes.mockResolvedValue({
+        data: [ROW],
+        meta: { ...EMPTY_LIST_META, total: 1 },
+      });
+    });
+
+    it('sin address.list dice «Restringido por tu rol» y no «Sin municipio»', async () => {
+      mockHasPermission.mockImplementation(
+        (permission) => permission !== 'crm.subscribers.address.list',
+      );
+      render(<ExpedientesLandingClient />);
+
+      expect(await screen.findByText('Restringido por tu rol')).toBeInTheDocument();
+      expect(screen.queryByText('Sin municipio')).not.toBeInTheDocument();
+    });
+
+    it('con address.list y sin municipio registrado dice «Sin municipio»', async () => {
+      mockHasPermission.mockImplementation(() => true);
+      render(<ExpedientesLandingClient />);
+
+      expect(await screen.findByText('Sin municipio')).toBeInTheDocument();
+      expect(screen.queryByText('Restringido por tu rol')).not.toBeInTheDocument();
+    });
+
+    it('sin crm.expedientes.read el nombre es texto y no hay «Abrir»', async () => {
+      mockHasPermission.mockImplementation((permission) => permission !== 'crm.expedientes.read');
+      render(<ExpedientesLandingClient />);
+
+      expect(await screen.findByText('Laura Prueba')).toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: /Laura Prueba|Abrir/ })).not.toBeInTheDocument();
+    });
+
+    it('con crm.expedientes.read enlaza a la ficha', async () => {
+      mockHasPermission.mockImplementation(() => true);
+      render(<ExpedientesLandingClient />);
+
+      expect(await screen.findByRole('link', { name: 'Laura Prueba' })).toHaveAttribute(
+        'href',
+        '/dashboard/crm/expedientes/exp-9',
+      );
+    });
   });
 });

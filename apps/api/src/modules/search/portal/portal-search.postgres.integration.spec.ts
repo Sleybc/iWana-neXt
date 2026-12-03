@@ -94,6 +94,9 @@ const permissionsByUser = new Map<string, AccessPermissionKey[]>([
       AccessPermissionKey.CRM_SUBSCRIBERS_LIST,
       AccessPermissionKey.CRM_SUBSCRIBERS_LOOKUP,
       AccessPermissionKey.CRM_EXPEDIENTES_READ,
+      AccessPermissionKey.CRM_EXPEDIENTES_LIST,
+      AccessPermissionKey.CRM_CONTRACTS_READ,
+      AccessPermissionKey.CRM_SUBSCRIBERS_ADDRESS_LIST,
     ],
   ],
   [
@@ -102,6 +105,9 @@ const permissionsByUser = new Map<string, AccessPermissionKey[]>([
       AccessPermissionKey.CRM_SUBSCRIBERS_LIST,
       AccessPermissionKey.CRM_SUBSCRIBERS_LOOKUP,
       AccessPermissionKey.CRM_EXPEDIENTES_READ,
+      AccessPermissionKey.CRM_EXPEDIENTES_LIST,
+      AccessPermissionKey.CRM_CONTRACTS_READ,
+      AccessPermissionKey.CRM_SUBSCRIBERS_ADDRESS_LIST,
       AccessPermissionKey.PRIVACY_READ,
     ],
   ],
@@ -113,15 +119,32 @@ const permissionsByUser = new Map<string, AccessPermissionKey[]>([
   ],
   [
     ids.auditor,
-    [AccessPermissionKey.CRM_SUBSCRIBERS_LIST, AccessPermissionKey.CRM_EXPEDIENTES_READ],
+    [
+      AccessPermissionKey.CRM_SUBSCRIBERS_LIST,
+      AccessPermissionKey.CRM_EXPEDIENTES_READ,
+      AccessPermissionKey.CRM_EXPEDIENTES_LIST,
+      AccessPermissionKey.CRM_CONTRACTS_READ,
+    ],
   ],
   [ids.admin, [AccessPermissionKey.USERS_READ]],
   // Rol de empresa con el listado y sin `lookup` (ADR-120 SR-02).
   [
     ids.supportNoLookup,
-    [AccessPermissionKey.CRM_SUBSCRIBERS_LIST, AccessPermissionKey.CRM_EXPEDIENTES_READ],
+    [
+      AccessPermissionKey.CRM_SUBSCRIBERS_LIST,
+      AccessPermissionKey.CRM_EXPEDIENTES_READ,
+      AccessPermissionKey.CRM_EXPEDIENTES_LIST,
+      AccessPermissionKey.CRM_CONTRACTS_READ,
+    ],
   ],
-  [ids.sales, [AccessPermissionKey.CRM_EXPEDIENTES_READ]],
+  [
+    ids.sales,
+    [
+      AccessPermissionKey.CRM_EXPEDIENTES_READ,
+      AccessPermissionKey.CRM_EXPEDIENTES_LIST,
+      AccessPermissionKey.CRM_CONTRACTS_READ,
+    ],
+  ],
 ]);
 
 function tenantActor(id: string, role: UserRole): JwtPayload {
@@ -547,6 +570,14 @@ describeWithDb('Búsqueda global del portal — PostgreSQL real (ADR-119 B4)', (
     });
     const byAddress = await search(tenantActor(ids.support, UserRole.SUPPORT), 'Calle sintética');
     expect(group(byAddress, 'contract')!.items[0]).toMatchObject({ matchedField: 'address' });
+  });
+
+  it('ADR-120 D-3 (SR5-08): sin address.list el contrato no se encuentra por dirección ni muestra municipio', async () => {
+    const byAddress = await search(tenantActor(ids.sales, UserRole.SALES), 'Calle sintética');
+    expect(group(byAddress, 'contract')!.items).toEqual([]);
+    const byAlias = await search(tenantActor(ids.sales, UserRole.SALES), 'Sede Titular');
+    const [item] = group(byAlias, 'contract')!.items;
+    expect(item).toMatchObject({ matchedField: 'alias', municipality: null });
   });
 
   it('ADR-120 SR-02/SR-12: sin lookup no compara identificadores; con lookup responde id y nombre, auditado', async () => {

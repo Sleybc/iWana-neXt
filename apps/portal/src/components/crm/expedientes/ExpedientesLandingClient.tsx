@@ -4,13 +4,18 @@ import Link from 'next/link';
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Badge, Button, Input, PulseStrip, Select, cn } from '@iwana/ui';
 import type { ListMeta } from '@iwana/shared';
-import { AcquisitionChannel, CustomerSegment } from '@iwana/shared';
+import { AccessPermissionKey, AcquisitionChannel, CustomerSegment } from '@iwana/shared';
 import { ArrowRight, Building2, CircleDashed, Plus, User } from 'lucide-react';
 import { crmApi, usersApi, type ExpedienteRecord, type InternalUser } from '@/lib/api-client';
 import { EMPTY_LIST_META, listPageWindow, normalizeListMeta } from '@/lib/list-meta';
 import { PORTAL_DEFAULT_PAGE_SIZE } from '@/lib/portal-page-size';
 import { getSafeCrmErrorMessage } from './crm-error-message';
 import { useTableQueryState } from '@/lib/use-table-query-state';
+import { usePermissions } from '@/components/access-control/permissions-context';
+import {
+  RestrictedByRole,
+  useSubscriberFieldAccess,
+} from '@/components/crm/subscribers/subscriber-field-access';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { PrivacyMarks } from '@/components/privacy/PrivacyMarks';
 import { privacyDisplayValue } from '@/components/privacy/privacy-display';
@@ -128,6 +133,18 @@ function ExpedientesLandingClientInner() {
   const urlDocument = filters.documentNumber ?? '';
   const allViewsEnabled = filters.allViews === '1';
 
+  // El resumen del pipeline exige `crm.expedientes.read` (el listado, solo `list`) y el alta, `manage`.
+  const { hasPermission } = usePermissions();
+  const canRead = hasPermission(AccessPermissionKey.CRM_EXPEDIENTES_READ);
+  const canCreate = hasPermission(AccessPermissionKey.CRM_EXPEDIENTES_MANAGE);
+  // D-3: sin `address.list` el municipio no llega; no es «Sin municipio».
+  const { addressList } = useSubscriberFieldAccess();
+  const expedienteName = (expediente: ExpedienteRecord) =>
+    privacyDisplayValue(expediente.anonymizedAt ? null : expediente.fullName, {
+      privacyRestricted: expediente.privacyRestricted,
+      anonymizedAt: expediente.anonymizedAt,
+    });
+
   const [searchDraft, setSearchDraft] = useState(urlSearch);
   const [documentDraft, setDocumentDraft] = useState(urlDocument);
   const [expedientes, setExpedientes] = useState<ExpedienteRecord[]>([]);
@@ -202,10 +219,12 @@ function ExpedientesLandingClientInner() {
 
       try {
         const [summaryResult, listResult] = await Promise.allSettled([
-          crmApi.getPipelineSummary(),
+          canRead ? crmApi.getPipelineSummary() : Promise.resolve(null),
           crmApi.listExpedientes(listFilters),
         ]);
-        setSummary(summaryResult.status === 'fulfilled' ? summaryResult.value.data : null);
+        setSummary(
+          summaryResult.status === 'fulfilled' ? (summaryResult.value?.data ?? null) : null,
+        );
         setSummaryError(summaryResult.status === 'rejected');
         if (listResult.status === 'rejected') throw listResult.reason;
         const listRes = listResult.value;
@@ -256,7 +275,7 @@ function ExpedientesLandingClientInner() {
         setRefreshing(false);
       }
     },
-    [effectiveView, page, pageSize, setQuery, urlDocument, urlSearch],
+    [canRead, effectiveView, page, pageSize, setQuery, urlDocument, urlSearch],
   );
 
   useEffect(() => {
@@ -296,7 +315,7 @@ function ExpedientesLandingClientInner() {
   }, [page]);
 
   const counts = summary ?? {};
-  const summaryLoading = summary === null && !summaryError;
+  const summaryLoading = canRead && summary === null && !summaryError;
   const pageCount = meta.totalPages ?? (meta.total > 0 ? 1 : 0);
   const effectivePage = meta.page ?? page;
   const { from, to } = listPageWindow({
@@ -431,160 +450,166 @@ function ExpedientesLandingClientInner() {
         className="border-0 bg-transparent px-0 py-1 shadow-none dark:bg-transparent"
       />
 
-      <PulseStrip
-        cells={summaryCells}
-        loading={summaryLoading}
-        ariaLabel="Resumen de oportunidades"
-        labels={{
-          unavailable: 'No disponible',
-          noData: 'Sin dato disponible',
-          retry: 'Reintentar',
-          updating: 'Actualizando',
-        }}
-        className="grid-cols-2 lg:grid-cols-4 [&>article]:min-h-28 [&>article]:px-3 [&>article]:py-3 sm:[&>article]:px-4 [&>article>*]:max-w-full [&>article>.tabular-nums]:wrap-anywhere max-sm:[&>article>.tabular-nums]:text-2xl"
-      />
+      {canRead ? (
+        <PulseStrip
+          cells={summaryCells}
+          loading={summaryLoading}
+          ariaLabel="Resumen de oportunidades"
+          labels={{
+            unavailable: 'No disponible',
+            noData: 'Sin dato disponible',
+            retry: 'Reintentar',
+            updating: 'Actualizando',
+          }}
+          className="grid-cols-2 lg:grid-cols-4 [&>article]:min-h-28 [&>article]:px-3 [&>article]:py-3 sm:[&>article]:px-4 [&>article>*]:max-w-full [&>article>.tabular-nums]:wrap-anywhere max-sm:[&>article>.tabular-nums]:text-2xl"
+        />
+      ) : null}
 
-      <PortalPanel compact title="Nueva oportunidad" labelled>
-        <form
-          id="nueva-oportunidad"
-          onSubmit={handleCreateNew}
-          className="scroll-mt-24 space-y-4"
-          noValidate
-        >
-          <div className="grid grid-cols-2 items-end gap-3 xl:grid-cols-[minmax(0,1.35fr)_repeat(3,minmax(0,1fr))_auto]">
-            <Input
-              id={CREATE_FORM_NAME_ID}
-              ref={createNameRef}
-              label="Nombre completo"
-              value={createValues.fullName}
-              onChange={(event) =>
-                setCreateValues((current) => ({ ...current, fullName: event.target.value }))
-              }
-              placeholder="Ej. Empresa Demo SAS"
-              maxLength={160}
-              className="h-11"
-              containerClassName="max-sm:col-span-2"
-            />
-            <div>
-              <label
-                htmlFor="expediente-customer-segment"
-                className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-200"
-              >
-                Tipo de cliente
-              </label>
-              <Select
-                id="expediente-customer-segment"
-                value={createValues.customerSegment}
+      {canCreate ? (
+        <PortalPanel compact title="Nueva oportunidad" labelled>
+          <form
+            id="nueva-oportunidad"
+            onSubmit={handleCreateNew}
+            className="scroll-mt-24 space-y-4"
+            noValidate
+          >
+            <div className="grid grid-cols-2 items-end gap-3 xl:grid-cols-[minmax(0,1.35fr)_repeat(3,minmax(0,1fr))_auto]">
+              <Input
+                id={CREATE_FORM_NAME_ID}
+                ref={createNameRef}
+                label="Nombre completo"
+                value={createValues.fullName}
                 onChange={(event) =>
-                  setCreateValues((current) => ({
-                    ...current,
-                    customerSegment: event.target.value,
-                  }))
+                  setCreateValues((current) => ({ ...current, fullName: event.target.value }))
                 }
-                placeholder="Selecciona"
+                placeholder="Ej. Empresa Demo SAS"
+                maxLength={160}
                 className="h-11"
+                containerClassName="max-sm:col-span-2"
+              />
+              <div>
+                <label
+                  htmlFor="expediente-customer-segment"
+                  className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-200"
+                >
+                  Tipo de cliente
+                </label>
+                <Select
+                  id="expediente-customer-segment"
+                  value={createValues.customerSegment}
+                  onChange={(event) =>
+                    setCreateValues((current) => ({
+                      ...current,
+                      customerSegment: event.target.value,
+                    }))
+                  }
+                  placeholder="Selecciona"
+                  className="h-11"
+                >
+                  {CUSTOMER_SEGMENT_OPTIONS.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+              <div>
+                <label
+                  htmlFor="expediente-acquisition-channel"
+                  className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-200"
+                >
+                  Origen
+                </label>
+                <Select
+                  id="expediente-acquisition-channel"
+                  value={createValues.acquisitionChannel}
+                  onChange={(event) =>
+                    setCreateValues((current) => ({
+                      ...current,
+                      acquisitionChannel: event.target.value,
+                    }))
+                  }
+                  className="h-11"
+                >
+                  {ACQUISITION_CHANNEL_OPTIONS.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+              <div className="max-sm:col-span-2">
+                <label
+                  htmlFor="expediente-originador"
+                  className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-200"
+                >
+                  Asesor de origen
+                </label>
+                <Select
+                  id="expediente-originador"
+                  value={createValues.originadorId}
+                  onChange={(event) =>
+                    setCreateValues((current) => ({
+                      ...current,
+                      originadorId: event.target.value,
+                    }))
+                  }
+                  className="h-11"
+                >
+                  <option value="">Sin asignar</option>
+                  {employees.map((employee) => (
+                    <option key={employee.id} value={employee.id}>
+                      {[
+                        employee.firstName,
+                        employee.lastName,
+                        employee.firstName || employee.lastName ? '—' : '',
+                        employee.email,
+                      ]
+                        .filter(Boolean)
+                        .join(' ')
+                        .trim()}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+              <Button
+                type="submit"
+                loading={creating}
+                className="col-span-2 h-11 w-full sm:w-fit xl:col-span-1"
               >
-                {CUSTOMER_SEGMENT_OPTIONS.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </Select>
+                {!creating && <Plus className="h-4 w-4" aria-hidden="true" />}
+                {creating ? 'Creando…' : 'Crear'}
+              </Button>
             </div>
-            <div>
-              <label
-                htmlFor="expediente-acquisition-channel"
-                className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-200"
-              >
-                Origen
-              </label>
-              <Select
-                id="expediente-acquisition-channel"
-                value={createValues.acquisitionChannel}
-                onChange={(event) =>
-                  setCreateValues((current) => ({
-                    ...current,
-                    acquisitionChannel: event.target.value,
-                  }))
-                }
-                className="h-11"
-              >
-                {ACQUISITION_CHANNEL_OPTIONS.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </Select>
-            </div>
-            <div className="max-sm:col-span-2">
-              <label
-                htmlFor="expediente-originador"
-                className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-200"
-              >
-                Asesor de origen
-              </label>
-              <Select
-                id="expediente-originador"
-                value={createValues.originadorId}
-                onChange={(event) =>
-                  setCreateValues((current) => ({
-                    ...current,
-                    originadorId: event.target.value,
-                  }))
-                }
-                className="h-11"
-              >
-                <option value="">Sin asignar</option>
-                {employees.map((employee) => (
-                  <option key={employee.id} value={employee.id}>
-                    {[
-                      employee.firstName,
-                      employee.lastName,
-                      employee.firstName || employee.lastName ? '—' : '',
-                      employee.email,
-                    ]
-                      .filter(Boolean)
-                      .join(' ')
-                      .trim()}
-                  </option>
-                ))}
-              </Select>
-            </div>
-            <Button
-              type="submit"
-              loading={creating}
-              className="col-span-2 h-11 w-full sm:w-fit xl:col-span-1"
-            >
-              {!creating && <Plus className="h-4 w-4" aria-hidden="true" />}
-              {creating ? 'Creando…' : 'Crear'}
-            </Button>
-          </div>
 
-          {createError ? (
-            <PortalAlert
-              variant="error"
-              title="No se pudo crear la oportunidad"
-              description={createError}
-            />
-          ) : null}
+            {createError ? (
+              <PortalAlert
+                variant="error"
+                title="No se pudo crear la oportunidad"
+                description={createError}
+              />
+            ) : null}
 
-          {attributionWarningExpedienteId ? (
-            <PortalAlert
-              variant="warning"
-              title="La oportunidad se creó, pero falta el asesor de origen"
-              description="La oportunidad se creó, pero no se pudo guardar el asesor de origen. Puedes corregirlo desde el detalle."
-              live="assertive"
-              action={
-                <Button variant="secondary" size="sm" asChild>
-                  <Link href={`/dashboard/crm/expedientes/${attributionWarningExpedienteId}`}>
-                    Abrir detalle para corregirlo
-                  </Link>
-                </Button>
-              }
-            />
-          ) : null}
-        </form>
-      </PortalPanel>
+            {attributionWarningExpedienteId ? (
+              <PortalAlert
+                variant="warning"
+                title="La oportunidad se creó, pero falta el asesor de origen"
+                description="La oportunidad se creó, pero no se pudo guardar el asesor de origen. Puedes corregirlo desde el detalle."
+                live="assertive"
+                action={
+                  canRead ? (
+                    <Button variant="secondary" size="sm" asChild>
+                      <Link href={`/dashboard/crm/expedientes/${attributionWarningExpedienteId}`}>
+                        Abrir detalle para corregirlo
+                      </Link>
+                    </Button>
+                  ) : undefined
+                }
+              />
+            ) : null}
+          </form>
+        </PortalPanel>
+      ) : null}
 
       {listError ? (
         <PortalAlert
@@ -753,7 +778,7 @@ function ExpedientesLandingClientInner() {
                               >
                                 Limpiar filtros
                               </Button>
-                            ) : emptyActionKind === 'create' ? (
+                            ) : emptyActionKind === 'create' && canCreate ? (
                               <Button
                                 type="button"
                                 variant="primary"
@@ -786,18 +811,18 @@ function ExpedientesLandingClientInner() {
                               />
                             )}
                           </div>
-                          <Link
-                            href={`/dashboard/crm/expedientes/${expediente.id}`}
-                            className="block min-w-0 truncate font-medium text-gray-900 transition-colors hover:text-iwana-primary dark:text-white dark:hover:text-iwana-primary-300"
-                          >
-                            {privacyDisplayValue(
-                              expediente.anonymizedAt ? null : expediente.fullName,
-                              {
-                                privacyRestricted: expediente.privacyRestricted,
-                                anonymizedAt: expediente.anonymizedAt,
-                              },
-                            )}
-                          </Link>
+                          {canRead ? (
+                            <Link
+                              href={`/dashboard/crm/expedientes/${expediente.id}`}
+                              className="block min-w-0 truncate font-medium text-gray-900 transition-colors hover:text-iwana-primary dark:text-white dark:hover:text-iwana-primary-300"
+                            >
+                              {expedienteName(expediente)}
+                            </Link>
+                          ) : (
+                            <span className="block min-w-0 truncate font-medium text-gray-900 dark:text-white">
+                              {expedienteName(expediente)}
+                            </span>
+                          )}
                           <PrivacyMarks marks={expediente.privacyMarks ?? []} />
                         </div>
                       </td>
@@ -824,34 +849,40 @@ function ExpedientesLandingClientInner() {
                         ) : null}
                       </td>
                       <td className={portalDataTableCellClassName}>
-                        {privacyDisplayValue(
-                          expediente.anonymizedAt
-                            ? null
-                            : formatMunicipio(expediente.municipality || ''),
-                          {
-                            privacyRestricted: expediente.privacyRestricted,
-                            anonymizedAt: expediente.anonymizedAt,
-                            emptyValue: 'Sin municipio',
-                          },
+                        {addressList || expediente.anonymizedAt || expediente.privacyRestricted ? (
+                          privacyDisplayValue(
+                            expediente.anonymizedAt
+                              ? null
+                              : formatMunicipio(expediente.municipality || ''),
+                            {
+                              privacyRestricted: expediente.privacyRestricted,
+                              anonymizedAt: expediente.anonymizedAt,
+                              emptyValue: 'Sin municipio',
+                            },
+                          )
+                        ) : (
+                          <RestrictedByRole />
                         )}
                       </td>
                       <td className={cn(portalDataTableCellClassName, 'font-mono tabular-nums')}>
                         {formatCrmDate(expediente.createdAt)}
                       </td>
                       <td className={cn(portalDataTableCellClassName, 'text-right')}>
-                        <Button variant="ghost" asChild>
-                          <Link
-                            href={`/dashboard/crm/expedientes/${expediente.id}`}
-                            aria-label={`Abrir oportunidad de ${
-                              expediente.anonymizedAt || expediente.privacyRestricted
-                                ? 'datos protegidos'
-                                : expediente.fullName
-                            }`}
-                          >
-                            Abrir
-                            <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                          </Link>
-                        </Button>
+                        {canRead ? (
+                          <Button variant="ghost" asChild>
+                            <Link
+                              href={`/dashboard/crm/expedientes/${expediente.id}`}
+                              aria-label={`Abrir oportunidad de ${
+                                expediente.anonymizedAt || expediente.privacyRestricted
+                                  ? 'datos protegidos'
+                                  : expediente.fullName
+                              }`}
+                            >
+                              Abrir
+                              <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                            </Link>
+                          </Button>
+                        ) : null}
                       </td>
                     </tr>
                   ))}

@@ -9,9 +9,10 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { PlatformRole, UserRole } from '@iwana/shared';
+import { PlatformRole, AccessPermissionKey } from '@iwana/shared';
 import { CurrentUser } from '../../auth/decorators/current-user.decorator';
-import { Roles } from '../../auth/decorators/roles.decorator';
+import { Permissions } from '../../access-control/decorators/permissions.decorator';
+import { PermissionsGuard } from '../../access-control/guards/permissions.guard';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../../auth/guards/roles.guard';
 import { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
@@ -21,24 +22,18 @@ import { ResponsibilitiesService } from './responsibilities.service';
 import { UpdateResponsibilityDto, UpdateResponsibilitySchema } from './dto';
 import { AudienceGuard } from '../../auth/guards/audience.guard';
 import { TenantAudience } from '../../auth/decorators/audience.decorator';
+import { documentRoutePermissions } from '../../access-control/decorators/document-route-permissions';
 
 @ApiTags('crm')
 @ApiBearerAuth('access-token')
-@UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard)
+@UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard, PermissionsGuard)
 @Controller('crm/expedientes')
 @TenantAudience(PlatformRole.SYSTEM_ADMIN)
 export class ResponsibilitiesController {
   constructor(private readonly responsibilitiesService: ResponsibilitiesService) {}
 
   @Get(':id/responsibility')
-  @Roles(
-    UserRole.ADMIN,
-    UserRole.SALES,
-    UserRole.SUPPORT,
-    UserRole.TECHNICIAN,
-    UserRole.PARTNER,
-    PlatformRole.SYSTEM_ADMIN,
-  )
+  @Permissions(AccessPermissionKey.CRM_EXPEDIENTES_RESPONSIBILITY_READ)
   @ApiOperation({ summary: 'Obtener responsable operativo actual del expediente' })
   async getResponsibility(@Param('id', ParseUUIDPipe) id: string) {
     const data = await this.responsibilitiesService.getResponsibility(id);
@@ -46,14 +41,7 @@ export class ResponsibilitiesController {
   }
 
   @Patch(':id/responsibility')
-  @Roles(
-    UserRole.ADMIN,
-    UserRole.SALES,
-    UserRole.SUPPORT,
-    UserRole.TECHNICIAN,
-    UserRole.PARTNER,
-    PlatformRole.SYSTEM_ADMIN,
-  )
+  @Permissions(AccessPermissionKey.CRM_EXPEDIENTES_RESPONSIBILITY_MANAGE)
   @ApiOperation({ summary: 'Reasignar responsable operativo del expediente' })
   async updateResponsibility(
     @Param('id', ParseUUIDPipe) id: string,
@@ -65,14 +53,7 @@ export class ResponsibilitiesController {
   }
 
   @Get(':id/responsibility/history')
-  @Roles(
-    UserRole.ADMIN,
-    UserRole.SALES,
-    UserRole.SUPPORT,
-    UserRole.TECHNICIAN,
-    UserRole.PARTNER,
-    PlatformRole.SYSTEM_ADMIN,
-  )
+  @Permissions(AccessPermissionKey.CRM_EXPEDIENTES_RESPONSIBILITY_READ)
   @ApiOperation({ summary: 'Obtener historial operativo de reasignaciones del expediente' })
   async getResponsibilityHistory(
     @Param('id', ParseUUIDPipe) id: string,
@@ -83,3 +64,5 @@ export class ResponsibilitiesController {
     return { data: result.data, total: result.total };
   }
 }
+
+documentRoutePermissions(ResponsibilitiesController);

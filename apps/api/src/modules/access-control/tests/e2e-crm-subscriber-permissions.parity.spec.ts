@@ -15,8 +15,8 @@ import {
  */
 
 /**
- * Claves que el helper espeja: las de CRM Suscriptores, la agenda de ciclos y el reintento de
- * conversión. `document.read` es la excepción documentada del helper: los mocks anteriores no la
+ * Claves que el helper espeja: las de CRM Suscriptores, la agenda de ciclos y las de oportunidades,
+ * contratos y cotizaciones (ola 5; el aviso de firma pendiente no). `document.read` es la excepción documentada del helper: los mocks anteriores no la
  * traían y el documento sigue enmascarado.
  */
 const NOT_MIRRORED = new Set<string>(['crm.subscribers.document.read']);
@@ -24,11 +24,14 @@ const isMirrored = (key: string): boolean =>
   !NOT_MIRRORED.has(key) &&
   (key.startsWith('crm.subscribers.') ||
     key === 'crm.billing_cycles.read' ||
-    key === 'crm.expedientes.retry_conversion');
+    /^crm\.(expedientes|contracts|quotes)\./u.test(key)) &&
+  !key.startsWith('crm.contracts.pending_signature.');
 
 /** Escritura por la acción de la clave, sin consultar el helper. */
 const isWriteKey = (key: string): boolean =>
-  /\.(create|delete|manage|annotate|override|retry_conversion)$/u.test(key);
+  /\.(create|delete|manage|annotate|override|retry_conversion|transition|revoke|check|sign|accept)$/u.test(
+    key,
+  );
 
 const mirrored = (keys: readonly string[]): string[] => keys.filter(isMirrored).sort();
 

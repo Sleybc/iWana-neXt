@@ -26,16 +26,15 @@ import {
   ContractDocumentGenerationRequestSchema,
   OPERATOR_CONTRACT_REQUIRED_FIELDS,
   PlatformRole,
-  UserRole,
   type ContractDocumentGeneration,
   type ContractDocumentGenerationRequest,
   type ExecutionOrderContract,
 } from '@iwana/shared';
 import { CurrentUser } from '../../../auth/decorators/current-user.decorator';
-import { Roles } from '../../../auth/decorators/roles.decorator';
 import { JwtAuthGuard } from '../../../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../../../auth/guards/roles.guard';
 import type { JwtPayload } from '../../../auth/interfaces/jwt-payload.interface';
+import { RequestPermissions } from '../../../access-control/decorators/request-permissions.decorator';
 import { Permissions } from '../../../access-control/decorators/permissions.decorator';
 import { PermissionsGuard } from '../../../access-control/guards/permissions.guard';
 import { SkipAudit } from '../../../audit/decorators/skip-audit.decorator';
@@ -43,6 +42,7 @@ import { ZodBodyValidationPipe } from '../../pipes/zod-body-validation.pipe';
 import { ContractDocumentGenerationService } from './contract-document-generation.service';
 import { AudienceGuard } from '../../../auth/guards/audience.guard';
 import { TenantAudience } from '../../../auth/decorators/audience.decorator';
+import { documentRoutePermissions } from '../../../access-control/decorators/document-route-permissions';
 
 const GENERATION_SCHEMA: SchemaObject = {
   type: 'object',
@@ -90,8 +90,7 @@ export class ContractDocumentsController {
   constructor(private readonly generationService: ContractDocumentGenerationService) {}
 
   @Post()
-  @Roles(UserRole.ADMIN, UserRole.TECHNICIAN, UserRole.SUPPORT, PlatformRole.SYSTEM_ADMIN)
-  @Permissions(AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_EXECUTE)
+  @Permissions(AccessPermissionKey.CRM_CONTRACTS_SIGN)
   @SkipAudit()
   @HttpCode(HttpStatus.ACCEPTED)
   @ApiOperation({
@@ -119,13 +118,15 @@ export class ContractDocumentsController {
     @Body(new ZodBodyValidationPipe(ContractDocumentGenerationRequestSchema))
     body: ContractDocumentGenerationRequest,
     @CurrentUser() actor: JwtPayload,
+    @RequestPermissions() permissions: readonly AccessPermissionKey[] | undefined,
   ): Promise<{ data: ContractDocumentGeneration }> {
-    return { data: await this.generationService.request(id, body.executionOrderId, actor) };
+    return {
+      data: await this.generationService.request(id, body.executionOrderId, actor, permissions),
+    };
   }
 
   @Get('latest')
-  @Roles(UserRole.ADMIN, UserRole.TECHNICIAN, UserRole.SUPPORT, PlatformRole.SYSTEM_ADMIN)
-  @Permissions(AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_EXECUTE)
+  @Permissions(AccessPermissionKey.CRM_CONTRACTS_SIGN)
   @ApiOperation({ summary: 'Estado de la última generación del contrato para la OT' })
   @ApiQuery({
     name: 'executionOrderId',
@@ -141,8 +142,9 @@ export class ContractDocumentsController {
     @Param('id', ParseUUIDPipe) id: string,
     @Query('executionOrderId', ParseUUIDPipe) executionOrderId: string,
     @CurrentUser() actor: JwtPayload,
+    @RequestPermissions() permissions: readonly AccessPermissionKey[] | undefined,
   ): Promise<{ data: ContractDocumentGeneration | null }> {
-    return { data: await this.generationService.latest(id, executionOrderId, actor) };
+    return { data: await this.generationService.latest(id, executionOrderId, actor, permissions) };
   }
 }
 
@@ -189,8 +191,7 @@ export class ExecutionOrderContractController {
   constructor(private readonly generationService: ContractDocumentGenerationService) {}
 
   @Get()
-  @Roles(UserRole.ADMIN, UserRole.TECHNICIAN, UserRole.SUPPORT, PlatformRole.SYSTEM_ADMIN)
-  @Permissions(AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_EXECUTE)
+  @Permissions(AccessPermissionKey.CRM_CONTRACTS_SIGN)
   @ApiOperation({ summary: 'Contrato y titular de la OT para firmarlo en la visita' })
   @ApiResponse({
     status: 200,
@@ -202,7 +203,17 @@ export class ExecutionOrderContractController {
   async get(
     @Param('executionOrderId', ParseUUIDPipe) executionOrderId: string,
     @CurrentUser() actor: JwtPayload,
+    @RequestPermissions() permissions: readonly AccessPermissionKey[] | undefined,
   ): Promise<{ data: ExecutionOrderContract | null }> {
-    return { data: await this.generationService.executionOrderContract(executionOrderId, actor) };
+    return {
+      data: await this.generationService.executionOrderContract(
+        executionOrderId,
+        actor,
+        permissions,
+      ),
+    };
   }
 }
+
+documentRoutePermissions(ContractDocumentsController);
+documentRoutePermissions(ExecutionOrderContractController);

@@ -1,5 +1,6 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { AcquisitionChannel, UserRole } from '@iwana/shared';
+import { EffectivePermissionsService } from '../../../access-control/services/effective-permissions.service';
 import { AttributionsController } from '../attributions.controller';
 import { AttributionsService } from '../attributions.service';
 
@@ -17,7 +18,10 @@ describe('AttributionsController', () => {
     jest.clearAllMocks();
     const module: TestingModule = await Test.createTestingModule({
       controllers: [AttributionsController],
-      providers: [{ provide: AttributionsService, useValue: attributionsServiceMock }],
+      providers: [
+        { provide: AttributionsService, useValue: attributionsServiceMock },
+        { provide: EffectivePermissionsService, useValue: {} },
+      ],
     }).compile();
 
     controller = module.get<AttributionsController>(AttributionsController);
@@ -68,7 +72,10 @@ describe('AttributionsController', () => {
   });
 
   it('revoca atribución activa con motivo obligatorio', async () => {
-    attributionsServiceMock.revokeAttribution.mockResolvedValue({ id: 'attr-1', revokedBy: 'admin-1' });
+    attributionsServiceMock.revokeAttribution.mockResolvedValue({
+      id: 'attr-1',
+      revokedBy: 'admin-1',
+    });
 
     const result = await controller.revoke(
       '00000000-0000-4000-a000-000000000001',

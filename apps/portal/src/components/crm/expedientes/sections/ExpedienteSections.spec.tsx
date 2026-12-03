@@ -2,6 +2,16 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { CompletenessResult, ExpedienteRecord } from '@/lib/api-client';
 import { ExpedienteSections } from './ExpedienteSections';
 
+// Claves que la sección evalúa (ADR-120 ola 5); cada prueba negativa retira la suya.
+const mockGranted = new Set<string>(['crm.expedientes.manage', 'crm.expedientes.supports.read']);
+const mockPermissions = {
+  status: 'ready',
+  hasPermission: (permission: string) => mockGranted.has(permission),
+};
+jest.mock('@/components/access-control/permissions-context', () => ({
+  usePermissions: () => mockPermissions,
+}));
+
 const mockCommercialInterestMount = jest.fn();
 
 jest.mock('./IdentificationSection', () => ({
@@ -113,6 +123,47 @@ describe('ExpedienteSections', () => {
 
   beforeEach(() => {
     mockCommercialInterestMount.mockClear();
+    mockGranted.add('crm.expedientes.manage');
+    mockGranted.add('crm.expedientes.supports.read');
+  });
+
+  const renderSections = () =>
+    render(
+      <ExpedienteSections
+        expediente={expediente}
+        completeness={completeness}
+        draftValues={{}}
+        onDraftChange={jest.fn()}
+        onSaveSection={jest.fn()}
+        onCandidateTechnologyToggle={jest.fn()}
+        lockedSections={new Set()}
+        onUnlockIdentification={jest.fn()}
+        savingSection={null}
+        actionMessage={null}
+        actionMessageTone="info"
+        onDocumentSupportSaved={jest.fn()}
+      />,
+    );
+
+  it('sin crm.expedientes.supports.read no muestra la sección de soportes documentales', () => {
+    mockGranted.delete('crm.expedientes.supports.read');
+    renderSections();
+
+    expect(screen.queryByRole('button', { name: /Soportes documentales/ })).toBeNull();
+    expect(screen.getByRole('button', { name: /Cumplimiento legal/ })).toBeInTheDocument();
+  });
+
+  it('con crm.expedientes.supports.read muestra la sección de soportes documentales', () => {
+    renderSections();
+
+    expect(screen.getByRole('button', { name: /Soportes documentales/ })).toBeInTheDocument();
+  });
+
+  it('sin crm.expedientes.manage no ofrece guardar cambios', () => {
+    mockGranted.delete('crm.expedientes.manage');
+    renderSections();
+
+    expect(screen.queryByRole('button', { name: /Guardar/ })).toBeNull();
   });
 
   it('should mostrar prioridad visual por sección según el avance', () => {

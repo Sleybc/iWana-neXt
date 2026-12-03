@@ -3,13 +3,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   PortalSearchRateLimitedSchema,
-  type AccessPermissionKey,
+  AccessPermissionKey,
   type PortalSearchGroupType,
   type PortalSearchResult,
 } from '@iwana/shared';
 import { ApiError, globalSearchApi } from '@/lib/api-client';
 import {
   buildFailedSnapshot,
+  type SearchViewAccess,
   buildRateLimitedSnapshot,
   buildSessionExpiredSnapshot,
   buildSnapshot,
@@ -93,6 +94,13 @@ export function useGlobalSearch(
 
   const linksRef = useRef(links);
   linksRef.current = links;
+  // ADR-120 D-3: sin `address.list` el municipio de contratos y oportunidades no llega.
+  const accessRef = useRef<SearchViewAccess>({ addressRestricted: false, canOpenExpediente: true });
+  accessRef.current = {
+    addressRestricted:
+      !!hasPermission && !hasPermission(AccessPermissionKey.CRM_SUBSCRIBERS_ADDRESS_LIST),
+    canOpenExpediente: !hasPermission || hasPermission(AccessPermissionKey.CRM_EXPEDIENTES_READ),
+  };
   const resultRef = useRef<PortalSearchResult | null>(null);
   const immediateRef = useRef(false);
   const retryGroupRef = useRef<PortalSearchGroupType | null>(null);
@@ -165,7 +173,7 @@ export function useGlobalSearch(
         const base = resultRef.current?.q === text ? resultRef.current : null;
         const result = retryGroup && base ? mergeGroupRetry(base, response, retryGroup) : response;
         resultRef.current = result;
-        setSnapshot(buildSnapshot(text, result, linksRef.current));
+        setSnapshot(buildSnapshot(text, result, linksRef.current, accessRef.current));
       } catch (error) {
         if (controller.signal.aborted) {
           return;
@@ -200,7 +208,7 @@ export function useGlobalSearch(
         resultRef.current = base;
         setSnapshot(
           base
-            ? buildSnapshot(text, base, linksRef.current)
+            ? buildSnapshot(text, base, linksRef.current, accessRef.current)
             : buildFailedSnapshot(text, linksRef.current),
         );
       } finally {
