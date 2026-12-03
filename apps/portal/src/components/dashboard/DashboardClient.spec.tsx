@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { AccessPermissionKey, UserRole } from '@iwana/shared';
 import { TooltipProvider } from '@iwana/ui';
@@ -962,6 +962,14 @@ describe('DashboardClient', () => {
       within(cases).getByRole('img', { name: /^Casos abiertos por prioridad: Alta 2/ }),
     ).toBeInTheDocument();
     expect(within(pulse).getByTestId('portal-metric-sparkline')).toBeInTheDocument();
+    const chartHintLabel = 'Consultar el gráfico de altas y retiros';
+    const chartHint = screen.getByRole('button', { name: chartHintLabel });
+    expect(chartHint.closest('a')).toBeNull();
+    fireEvent.click(chartHint);
+    expect(screen.getByRole('dialog', { name: chartHintLabel })).toHaveTextContent(
+      'las altas menos los retiros de suscriptores de cada mes',
+    );
+    fireEvent.keyDown(chartHint, { key: 'Escape' });
 
     expect(screen.getByRole('heading', { name: 'Requiere tu atención' })).toBeInTheDocument();
     const areas = screen.getByRole('region', { name: 'Por área' });

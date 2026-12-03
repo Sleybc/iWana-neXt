@@ -862,3 +862,5 @@ Nota de cobertura: el `collectCoverageFrom=src/components/dashboard/**/*.{ts,tsx
 **Calidad de la remediación: GO.** Los tres P1 del review §11 quedan cerrados. El delta UX v1.2 queda **ratificado en superficie UI** (ya no bloqueado por §11). **G6.5 y G7 siguen abiertos** (ADR-069): no se infieren de este GO.
 
 Tracks: PROD-UX (sesión `012d9363-fc34-4756-8b04-87a26d75aa20`) · DS-OWNER (sesión `fef0bc22-dc62-4e67-add7-175ce5dd7ef9`) · FE-PLATFORM (sesión `e1bf430d-0841-4de3-8a65-695d917a74ea`) · SR-QA (sesión `a3326c86-8e04-47cc-82ab-912496ce1f4c`).
+
+El aviso de iWana junto a los indicadores explica que el gráfico muestra las altas menos los retiros por mes durante los últimos 12 meses. Chromium verificó que el botón de información se puede usar con teclado y toque y que el enlace a Suscriptores sigue disponible.

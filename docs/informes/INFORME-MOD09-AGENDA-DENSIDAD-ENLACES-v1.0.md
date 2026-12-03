@@ -81,3 +81,5 @@ Se cerraron las seis olas. El usuario revisó el paso 1 en el punto de control y
 ## 7. Datos sembrados
 
 En el tenant de pruebas `srqa-mod11-r5-20261006` de la BD dev: 8 técnicos «SeedAgenda Tecnico 01…08» con cargo «[SEED-AGENDA] Técnico de campo» y 16 eventos «[SEED-AGENDA] …» del 2026-11-20, más un solape insertado por SQL (la API rechaza solapes del mismo técnico). Retiro: `seed-agenda.mjs retire` y, para el solape, `seed-agenda-retiro.sql`, guardados en la carpeta de notas de la sesión, fuera del repo. El navegador integrado quedó con sesión de administrador de ese tenant.
+
+El aviso de iWana junto a cada responsable permite consultar los eventos y el borrador visibles con teclado o toque. Conserva el aviso al pasar el puntero sobre un bloque y la acción de abrir el evento. Chromium verificó el horario, el motivo de conflicto del borrador y el retorno del foco al cerrar el aviso.

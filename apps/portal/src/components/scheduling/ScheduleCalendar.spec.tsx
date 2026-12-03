@@ -1,4 +1,5 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, screen } from '@testing-library/react';
+import { renderWithTooltips as render } from '@/test-utils/render-with-tooltips';
 import {
   ScheduleEventStatus,
   WfmWorkType,
@@ -12,7 +13,7 @@ import {
   getDailyTimelineWidthPercent,
 } from './ScheduleCalendar';
 import { buildDailyDraftFromDrop, serializePendingVisitDragPayload } from './daily-schedule-draft';
-import type { WfmVisitRequest } from '@/lib/api-client';
+import type { InternalUser, WfmScheduleEvent, WfmVisitRequest } from '@/lib/api-client';
 
 const technician = {
   id: 'tech-1',
@@ -106,6 +107,24 @@ describe('ScheduleCalendar', () => {
 
   afterEach(() => {
     jest.useRealTimers();
+  });
+
+  it('consulta el detalle del responsable sin abrir el evento', () => {
+    const onSelectEvent = jest.fn();
+    const responsible = technician as InternalUser;
+    render(
+      <ScheduleCalendar
+        view="day"
+        days={[{ ...day, events: day.events as WfmScheduleEvent[] }]}
+        technicians={[responsible]}
+        techniciansById={new Map([[responsible.id, responsible]])}
+        onSelectEvent={onSelectEvent}
+      />,
+    );
+    const label = 'Consultar detalles de la agenda de Luisa Campos';
+    fireEvent.click(screen.getByRole('button', { name: label }));
+    expect(screen.getByRole('dialog', { name: label })).toHaveTextContent('Instalación agenda');
+    expect(onSelectEvent).not.toHaveBeenCalled();
   });
 
   it('convierte semana en tablero de capacidad y deriva al detalle diario', () => {

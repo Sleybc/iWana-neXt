@@ -125,6 +125,7 @@ import {
   DASHBOARD_PULSE_ARIA_LABEL,
   DASHBOARD_PULSE_LABELS,
 } from './dashboard-copy';
+import { PortalInfoHint } from '@/components/shared/PortalInfoHint';
 import { formatDashboardMoneyCompact, formatDashboardNumber } from './dashboard-visuals';
 import { DashboardTrend } from './DashboardTrend';
 import {
@@ -461,12 +462,9 @@ function metricVisual(metricId: DashboardMetricId, sources: DashboardSourcesStat
   const history = currentData(sources['subscribers-summary'])?.series;
   if (metricId === 'P-1' && history && history.length > 1) {
     return (
-      <span className="block" title="Altas menos retiros por mes, últimos 12 meses">
-        <span className="sr-only">Altas menos retiros por mes, últimos 12 meses</span>
-        <PortalMetricSparkline
-          values={history.map(({ activations, cancellations }) => activations - cancellations)}
-        />
-      </span>
+      <PortalMetricSparkline
+        values={history.map(({ activations, cancellations }) => activations - cancellations)}
+      />
     );
   }
   if (metricId === 'P-1' && sources.subscribers.data) {
@@ -1670,6 +1668,16 @@ export function DashboardClient() {
         labels={DASHBOARD_PULSE_LABELS}
         linkComponent={Link}
       />
+      {!firstLoadPending &&
+        pulseCells.some(({ id, state }) => id === 'P-1' && state === 'idle') &&
+        (currentData(sources['subscribers-summary'])?.series.length ?? 0) > 1 && (
+          <div className="flex justify-end">
+            <PortalInfoHint label="Consultar el gráfico de altas y retiros" text="Altas y retiros">
+              El gráfico muestra las altas menos los retiros de suscriptores de cada mes, durante
+              los últimos 12 meses.
+            </PortalInfoHint>
+          </div>
+        )}
       {showDashboardControls && !hasTrend && period !== 'mes' ? (
         <p role="status" className="text-sm text-gray-600 dark:text-gray-300">
           No hay series disponibles para este periodo.

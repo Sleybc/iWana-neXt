@@ -1,4 +1,5 @@
-import { render, screen } from '@testing-library/react';
+import { screen } from '@testing-library/react';
+import { renderWithTooltips as render } from '@/test-utils/render-with-tooltips';
 import userEvent from '@testing-library/user-event';
 import {
   DailyTimelineHoverDetailsContent,
@@ -47,6 +48,6 @@ describe('DailyTimelineHoverHint', () => {
 
     await user.hover(screen.getByRole('button', { name: 'Confirmar agenda' }));
 
-    expect(screen.getByRole('tooltip')).toHaveTextContent('Cliente Norte');
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Cliente Norte');
   });
 });

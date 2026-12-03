@@ -19,7 +19,7 @@ function TooltipProvider({
   );
 }
 
-export interface TooltipProps {
+export interface TooltipProps extends Pick<TooltipPrimitive.TooltipProps, 'open' | 'onOpenChange'> {
   /** Texto corto, sin contenido interactivo. */
   label: string;
   side?: TooltipPrimitive.TooltipContentProps['side'];
@@ -32,9 +32,9 @@ export interface TooltipProps {
  * Etiqueta visual de un control cuyo nombre accesible ya es `label` (p. ej. un ítem del menú
  * colapsado). Conserva la descripción accesible del control cuando ya la tiene.
  */
-function Tooltip({ label, side = 'right', align = 'center', children }: TooltipProps) {
+function Tooltip({ label, side = 'right', align = 'center', children, ...control }: TooltipProps) {
   return (
-    <TooltipPrimitive.Root>
+    <TooltipPrimitive.Root {...control}>
       <TooltipPrimitive.Trigger asChild>
         {React.cloneElement(children, { 'aria-describedby': children.props['aria-describedby'] })}
       </TooltipPrimitive.Trigger>

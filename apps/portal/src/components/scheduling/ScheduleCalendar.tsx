@@ -27,6 +27,7 @@ import type {
   WfmVisitRequest,
   WfmWorkOrder,
 } from '@/lib/api-client';
+import { PortalInfoHint } from '@/components/shared/PortalInfoHint';
 import { PortalEmptyState, PortalPanel } from '@/components/shared/portal-ui';
 import { filterActionablePendingVisitRequests } from './pending-visits-ui';
 import type { SchedulingCalendarDay, SchedulingView } from './scheduling-ui';
@@ -41,6 +42,7 @@ import {
 import { PendingVisitRailCard } from './PendingVisitRailCard';
 import {
   DailyTimelineHoverHint,
+  DailyTimelineHoverDetailsContent,
   formatTimelineReferenceLabel,
   type DailyTimelineHoverDetails,
 } from './DailyTimelineHoverHint';
@@ -257,13 +259,11 @@ function DailyTimelineBlockBody({
   timeRange,
   title,
   details,
-  hintHidden = false,
   withHint = true,
 }: {
   timeRange: string;
   title: string;
   details: DailyTimelineHoverDetails;
-  hintHidden?: boolean;
   withHint?: boolean;
 }) {
   const content = (
@@ -279,11 +279,7 @@ function DailyTimelineBlockBody({
     return content;
   }
 
-  return (
-    <DailyTimelineHoverHint details={details} hidden={hintHidden}>
-      {content}
-    </DailyTimelineHoverHint>
-  );
+  return <DailyTimelineHoverHint details={details}>{content}</DailyTimelineHoverHint>;
 }
 
 function buildDailyPositionedEvents(
@@ -926,6 +922,20 @@ function resolveSlotFromPointer(
   };
 }
 
+function getDraftTimelineDetails(
+  draft: DailyDraftEvent,
+  timeRange = `${formatWfmTime(draft.scheduledStartAt)} - ${formatWfmTime(draft.scheduledEndAt)}`,
+): DailyTimelineHoverDetails {
+  return {
+    eyebrow: 'Borrador',
+    title: draft.title,
+    timeRange,
+    referenceLabel: draft.customerDisplayName?.trim() || null,
+    hint:
+      draft.validationState !== 'valid' ? getDraftValidationMessage(draft.validationState) : null,
+  };
+}
+
 function DailyDraftBlock({
   draft,
   startMinutes,
@@ -957,13 +967,7 @@ function DailyDraftBlock({
   const width = getDailyTimelineWidthPercent(draftEndMinutes - draftStartMinutes, totalMinutes);
   const isInvalid = draft.validationState !== 'valid';
   const timeRange = `${formatWfmTime(draft.scheduledStartAt)} - ${formatWfmTime(draft.scheduledEndAt)}`;
-  const draftHoverDetails: DailyTimelineHoverDetails = {
-    eyebrow: 'Borrador',
-    title: draft.title,
-    timeRange,
-    referenceLabel: draft.customerDisplayName?.trim() || null,
-    hint: isInvalid ? getDraftValidationMessage(draft.validationState) : null,
-  };
+  const draftHoverDetails = getDraftTimelineDetails(draft, timeRange);
 
   const applyPointerSlot = useCallback(
     (clientX: number, clientY: number, mode: 'move' | 'resize-start' | 'resize-end') => {
@@ -1058,8 +1062,8 @@ function DailyDraftBlock({
     >
       <DailyTimelineHoverHint
         details={draftHoverDetails}
-        hidden={interaction !== null}
         className="h-full w-full"
+        suspended={interaction !== null}
       >
         <button
           type="button"
@@ -1084,7 +1088,6 @@ function DailyDraftBlock({
             timeRange={timeRange}
             title={draft.title}
             details={draftHoverDetails}
-            hintHidden={interaction !== null}
             withHint={false}
           />
         </div>
@@ -1325,12 +1328,48 @@ function DailyAgenda({
                         : null;
                     const rowHeight = getDailyTimelineRowHeight(laneCount);
                     const hasConflict = laneCount > 1;
+                    const timelineItems = positioned.items.map(({ event, ...position }) => {
+                      const linkedWorkOrder = event.workOrderId
+                        ? (workOrdersById?.get(event.workOrderId) ?? null)
+                        : null;
+                      const details = {
+                        eyebrow: getScheduleEventStatusLabel(event.status),
+                        title: event.title,
+                        timeRange: `${formatWfmTime(event.scheduledStartAt)} - ${formatWfmTime(event.scheduledEndAt)}`,
+                        referenceLabel: formatTimelineReferenceLabel(
+                          getEventReferenceLabel(event, linkedWorkOrder),
+                        ),
+                      };
+                      return { event, ...position, details };
+                    });
 
                     return (
                       <tr key={technician.id}>
                         <td className="sticky left-0 z-30 overflow-hidden border-b border-r border-gray-100 bg-white px-2.5 pt-2 pb-0 align-top dark:border-dark-border dark:bg-dark-surface-2">
                           <div className="min-w-0">
-                            <DailyResponsibleIdentity technician={technician} />
+                            <div className="flex min-w-0 items-center gap-1">
+                              <DailyResponsibleIdentity technician={technician} />
+                              {(timelineItems.length > 0 || rowDraft) && (
+                                <PortalInfoHint
+                                  label={`Consultar detalles de la agenda de ${getTechnicianDisplayName(technician)}`}
+                                >
+                                  <ul className="space-y-3">
+                                    {timelineItems.map(({ event, details }) => (
+                                      <li key={event.id}>
+                                        <DailyTimelineHoverDetailsContent {...details} />
+                                      </li>
+                                    ))}
+                                    {rowDraft && (
+                                      <li>
+                                        <DailyTimelineHoverDetailsContent
+                                          {...getDraftTimelineDetails(rowDraft)}
+                                        />
+                                      </li>
+                                    )}
+                                  </ul>
+                                </PortalInfoHint>
+                              )}
+                            </div>
                             <p className="mt-0.5 truncate pl-10 text-xs text-gray-500 dark:text-gray-400">
                               {events.length === 0
                                 ? 'Sin carga'
@@ -1461,15 +1500,7 @@ function DailyAgenda({
                                 ))
                               : null}
 
-                            {positioned.items.map(({ event, left, width, lane }) => {
-                              const linkedWorkOrder = event.workOrderId
-                                ? (workOrdersById?.get(event.workOrderId) ?? null)
-                                : null;
-                              const timeRange = `${formatWfmTime(event.scheduledStartAt)} - ${formatWfmTime(event.scheduledEndAt)}`;
-                              const referenceLabel = formatTimelineReferenceLabel(
-                                getEventReferenceLabel(event, linkedWorkOrder),
-                              );
-
+                            {timelineItems.map(({ event, left, width, lane, details }) => {
                               return (
                                 <button
                                   key={event.id}
@@ -1485,14 +1516,9 @@ function DailyAgenda({
                                   aria-label={`Evento ${event.title} de ${formatWfmTime(event.scheduledStartAt)} a ${formatWfmTime(event.scheduledEndAt)}`}
                                 >
                                   <DailyTimelineBlockBody
-                                    timeRange={timeRange}
+                                    timeRange={details.timeRange}
                                     title={event.title}
-                                    details={{
-                                      eyebrow: getScheduleEventStatusLabel(event.status),
-                                      title: event.title,
-                                      timeRange,
-                                      referenceLabel,
-                                    }}
+                                    details={details}
                                   />
                                 </button>
                               );
