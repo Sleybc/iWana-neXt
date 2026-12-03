@@ -113,14 +113,19 @@ import {
 /**
  * Quien puede leer el nombre de la parte CRM (D-6). Suscriptor y contrato piden `list` o `read`; con
  * `read_assigned` solo cuando el ticket se ve con alcance «asignados» (el suscriptor que le toca).
- * Expediente pide `crm.expedientes.read`.
+ * Expediente pide `crm.expedientes.list` o `read` (ola 5: NOC solo lista).
  */
 function canReadCrmParty(
   permissions: ReadonlySet<string>,
   type: CrmTicketPartyLookup['type'],
   scope: ReadAccessScope,
 ): boolean {
-  if (type === 'EXPEDIENTE') return permissions.has(AccessPermissionKey.CRM_EXPEDIENTES_READ);
+  if (type === 'EXPEDIENTE') {
+    return (
+      permissions.has(AccessPermissionKey.CRM_EXPEDIENTES_LIST) ||
+      permissions.has(AccessPermissionKey.CRM_EXPEDIENTES_READ)
+    );
+  }
   return (
     permissions.has(AccessPermissionKey.CRM_SUBSCRIBERS_LIST) ||
     permissions.has(AccessPermissionKey.CRM_SUBSCRIBERS_READ) ||

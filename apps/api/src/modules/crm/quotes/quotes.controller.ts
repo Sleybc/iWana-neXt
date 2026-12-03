@@ -10,9 +10,8 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiExtraModels, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
-import { AccessPermissionKey, PlatformRole, UserRole, type ListResponse } from '@iwana/shared';
+import { AccessPermissionKey, PlatformRole, type ListResponse } from '@iwana/shared';
 import { ListMetaDto } from '../../../common/pagination';
-import { Roles } from '../../auth/decorators/roles.decorator';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../../auth/guards/roles.guard';
 import { Permissions } from '../../access-control/decorators/permissions.decorator';
@@ -25,6 +24,7 @@ import { Quote } from './entities/quote.entity';
 import { QuotesService } from './quotes.service';
 import { AudienceGuard } from '../../auth/guards/audience.guard';
 import { TenantAudience } from '../../auth/decorators/audience.decorator';
+import { documentRoutePermissions } from '../../access-control/decorators/document-route-permissions';
 
 @ApiTags('quotes')
 @ApiBearerAuth('access-token')
@@ -35,8 +35,7 @@ export class QuotesController {
   constructor(private readonly quotesService: QuotesService) {}
 
   @Post()
-  @Roles(UserRole.ADMIN, UserRole.SALES, UserRole.SUPPORT, PlatformRole.SYSTEM_ADMIN)
-  @Permissions(AccessPermissionKey.CRM_EXPEDIENTES_MANAGE)
+  @Permissions(AccessPermissionKey.CRM_QUOTES_MANAGE)
   @ApiOperation({ summary: 'Crear cotizacion comercial' })
   async create(@Body() dto: CreateQuoteDto): Promise<{ data: Quote }> {
     const data = await this.quotesService.create(dto);
@@ -44,14 +43,7 @@ export class QuotesController {
   }
 
   @Get()
-  @Roles(
-    UserRole.ADMIN,
-    UserRole.SALES,
-    UserRole.SUPPORT,
-    UserRole.AUDITOR,
-    PlatformRole.SYSTEM_ADMIN,
-  )
-  @Permissions(AccessPermissionKey.CRM_EXPEDIENTES_READ)
+  @Permissions(AccessPermissionKey.CRM_QUOTES_READ)
   @ApiOperation({ summary: 'Listar cotizaciones comerciales' })
   @ApiExtraModels(CrmListPaginationDto, ListMetaDto)
   @ApiQuery({ name: 'page', required: false, type: Number, example: 1, minimum: 1 })
@@ -67,14 +59,7 @@ export class QuotesController {
   }
 
   @Get(':id')
-  @Roles(
-    UserRole.ADMIN,
-    UserRole.SALES,
-    UserRole.SUPPORT,
-    UserRole.AUDITOR,
-    PlatformRole.SYSTEM_ADMIN,
-  )
-  @Permissions(AccessPermissionKey.CRM_EXPEDIENTES_READ)
+  @Permissions(AccessPermissionKey.CRM_QUOTES_READ)
   @ApiOperation({ summary: 'Consultar cotizacion por id' })
   async findOne(@Param('id', ParseUUIDPipe) id: string): Promise<{ data: Quote }> {
     const data = await this.quotesService.findOne(id);
@@ -82,8 +67,7 @@ export class QuotesController {
   }
 
   @Patch(':id')
-  @Roles(UserRole.ADMIN, UserRole.SALES, UserRole.SUPPORT, PlatformRole.SYSTEM_ADMIN)
-  @Permissions(AccessPermissionKey.CRM_EXPEDIENTES_MANAGE)
+  @Permissions(AccessPermissionKey.CRM_QUOTES_MANAGE)
   @ApiOperation({ summary: 'Actualizar cotizacion comercial' })
   async update(
     @Param('id', ParseUUIDPipe) id: string,
@@ -94,11 +78,12 @@ export class QuotesController {
   }
 
   @Post(':id/accept')
-  @Roles(UserRole.ADMIN, UserRole.SALES, PlatformRole.SYSTEM_ADMIN)
-  @Permissions(AccessPermissionKey.CRM_EXPEDIENTES_MANAGE)
+  @Permissions(AccessPermissionKey.CRM_QUOTES_ACCEPT)
   @ApiOperation({ summary: 'Aceptar cotizacion y marcarla como aprobada' })
   async accept(@Param('id', ParseUUIDPipe) id: string): Promise<{ data: Quote }> {
     const data = await this.quotesService.accept(id);
     return { data };
   }
 }
+
+documentRoutePermissions(QuotesController);

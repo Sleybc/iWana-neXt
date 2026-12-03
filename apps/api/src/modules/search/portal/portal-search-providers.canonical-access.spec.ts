@@ -42,18 +42,6 @@ const config = {
  */
 const cases: Array<[string, PortalSearchProvider, object, string]> = [
   [
-    'contract ← GET /crm/contracts',
-    new ContractsPortalSearchProvider({} as never, {} as never),
-    ContractsController.prototype,
-    'findAll',
-  ],
-  [
-    'opportunity ← GET /crm/expedientes',
-    new OpportunitiesPortalSearchProvider({} as never, config as never, {} as never),
-    ExpedientesController.prototype,
-    'findAll',
-  ],
-  [
     'user ← GET /users',
     new UsersPortalSearchProvider({} as never, config as never),
     UsersController.prototype,
@@ -66,6 +54,18 @@ const cases: Array<[string, PortalSearchProvider, object, string]> = [
  * listado canónico. Tickets y órdenes lo aceptan «cualquiera de» `read` o `read_assigned`.
  */
 const permissionOnlyCases: Array<[string, PortalSearchProvider, object, string]> = [
+  [
+    'contract ← GET /crm/contracts',
+    new ContractsPortalSearchProvider({} as never, {} as never),
+    ContractsController.prototype,
+    'findAll',
+  ],
+  [
+    'opportunity ← GET /crm/expedientes',
+    new OpportunitiesPortalSearchProvider({} as never, config as never, {} as never),
+    ExpedientesController.prototype,
+    'findAll',
+  ],
   [
     'ticket ← GET /assurance/tickets',
     new TicketsPortalSearchProvider({} as never, {} as never),
@@ -124,8 +124,15 @@ describe('Proveedores de búsqueda del portal ↔ listado canónico (ADR-119 D5)
     },
   );
 
-  it('el contrato compartido ya no trae los grupos de facturas, equipos, tickets ni órdenes', () => {
-    for (const group of ['invoice', 'equipment', 'ticket', 'execution_order'])
+  it('el contrato compartido ya no trae los grupos de contratos, oportunidades, facturas, equipos, tickets ni órdenes', () => {
+    for (const group of [
+      'contract',
+      'opportunity',
+      'invoice',
+      'equipment',
+      'ticket',
+      'execution_order',
+    ])
       expect(Object.keys(PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP)).not.toContain(group);
   });
 
@@ -169,12 +176,15 @@ describe('Proveedores de búsqueda del portal ↔ listado canónico (ADR-119 D5)
     const union = new Set(cases.flatMap(([, provider]) => provider.requiredRoles ?? []));
     // D-7 y D-9: `invoice`, `equipment`, `ticket` y `execution_order` salen del contrato; su techo
     // anterior sigue en el endpoint como audiencia.
+    // Ola 5 (D-5): `contract` y `opportunity` salen también; AUDITOR y SUPPORT quedan en la audiencia.
     for (const role of [
       UserRole.ACCOUNTANT,
       UserRole.SALES,
       UserRole.NOC,
       UserRole.TECHNICIAN,
       UserRole.CONTRACTOR,
+      UserRole.AUDITOR,
+      UserRole.SUPPORT,
     ])
       union.add(role);
     expect([...PORTAL_SEARCH_ROLES].sort()).toEqual([...union].sort());

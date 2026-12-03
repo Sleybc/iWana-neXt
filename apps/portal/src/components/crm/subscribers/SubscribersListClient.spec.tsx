@@ -932,6 +932,31 @@ describe('SubscribersListClient ADR-065', () => {
     );
   });
 
+  it.each([
+    [
+      'sin crm.billing_cycles.read no ofrece «Agenda de corte»',
+      'crm.billing_cycles.read',
+      'Agenda de corte',
+    ],
+    [
+      'con list y sin crm.expedientes.manage no ofrece «Nueva oportunidad»',
+      'crm.expedientes.manage',
+      'Nueva oportunidad',
+    ],
+  ])('%s', async (_title, denied, linkName) => {
+    mockDeniedPermission = denied;
+    listMock.mockResolvedValue({
+      data: [subscriberFixture('sub-1', { firstName: 'Ana', lastName: 'Pérez' })],
+      total: 1,
+      meta: pageMeta({ page: 1, total: 1, totalPages: 1 }),
+    });
+
+    render(<SubscribersListClient />);
+
+    await screen.findByRole('heading', { name: 'Suscriptores' });
+    expect(screen.queryByRole('link', { name: linkName })).not.toBeInTheDocument();
+  });
+
   it('no duplica el alta en el empty state y lo deja a ancho de tabla', async () => {
     listMock.mockResolvedValue({
       data: [],

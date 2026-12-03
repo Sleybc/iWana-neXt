@@ -162,19 +162,11 @@ describe('W0 F2 creación manual desde la ficha — contrato HTTP', () => {
     expect(Reflect.getMetadata(METHOD_METADATA, handler)).toBe(RequestMethod.POST);
   });
 
-  it('la permiten ADMIN, SALES, SUPPORT y SYSTEM_ADMIN con CRM_EXPEDIENTES_MANAGE', () => {
-    const roles = Reflect.getMetadata(ROLES_KEY, handler) as string[];
-    expect([...roles].sort()).toEqual(
-      [UserRole.ADMIN, UserRole.SALES, UserRole.SUPPORT, PlatformRole.SYSTEM_ADMIN].sort(),
-    );
+  it('la autoriza solo el permiso crm.contracts.manage, sin techo de roles (ADR-120 ola 5)', () => {
+    expect(Reflect.getMetadata(ROLES_KEY, handler)).toBeUndefined();
     expect(Reflect.getMetadata(PERMISSIONS_KEY, handler)).toEqual([
-      AccessPermissionKey.CRM_EXPEDIENTES_MANAGE,
+      AccessPermissionKey.CRM_CONTRACTS_MANAGE,
     ]);
-  });
-
-  it('no la abre a roles de solo lectura (AUDITOR)', () => {
-    const roles = Reflect.getMetadata(ROLES_KEY, handler) as string[];
-    expect(roles).not.toContain(UserRole.AUDITOR);
   });
 
   it('protege al titular bloqueado con ContractsBlockedTitularGuard', () => {
@@ -184,7 +176,7 @@ describe('W0 F2 creación manual desde la ficha — contrato HTTP', () => {
   it('delega en ContractsService.createFromExpediente con el actor y devuelve { data }', async () => {
     const created = draft({ status: ContractStatus.DRAFT });
     const service = { createFromExpediente: jest.fn().mockResolvedValue(created) };
-    const controller = new ContractsController(service as unknown as ContractsService, {} as never);
+    const controller = new ContractsController(service as unknown as ContractsService);
 
     const result = await controller.createFromExpediente('sub-w0f2', { billingCycleDay: 15 }, {
       sub: 'actor-w0f2',
@@ -456,11 +448,10 @@ describe('W0 F2 activación manual — contrato HTTP', () => {
     expect(Reflect.getMetadata(METHOD_METADATA, handler)).toBe(RequestMethod.POST);
   });
 
-  it('la reservan ADMIN y SYSTEM_ADMIN con CRM_EXPEDIENTES_MANAGE', () => {
-    const roles = Reflect.getMetadata(ROLES_KEY, handler) as string[];
-    expect([...roles].sort()).toEqual([UserRole.ADMIN, PlatformRole.SYSTEM_ADMIN].sort());
+  it('la reserva el permiso crm.contracts.override, que solo tiene ADMIN, sin techo de roles', () => {
+    expect(Reflect.getMetadata(ROLES_KEY, handler)).toBeUndefined();
     expect(Reflect.getMetadata(PERMISSIONS_KEY, handler)).toEqual([
-      AccessPermissionKey.CRM_EXPEDIENTES_MANAGE,
+      AccessPermissionKey.CRM_CONTRACTS_OVERRIDE,
     ]);
     expect(Reflect.getMetadata(GUARDS_METADATA, handler)).toContain(ContractsBlockedTitularGuard);
   });
@@ -492,7 +483,6 @@ describe('W0 F2 activación manual — contrato HTTP', () => {
       const publisher = { publishForContract: jest.fn().mockResolvedValue(undefined) };
       const controller = new ContractsController(
         service as unknown as ContractsService,
-        {} as never,
         publisher as never,
       );
       const actor = { sub: 'actor-w0f2' } as never;

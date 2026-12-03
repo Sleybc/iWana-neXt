@@ -295,9 +295,9 @@ describe('CRM subrecursos Fase 2 — doble guard', () => {
   });
 
   describe('quotes', () => {
-    it('GET lista — 200 con crm.expedientes.read', async () => {
+    it('GET lista — 200 con crm.quotes.read', async () => {
       effectivePermissionsMock.getEffectivePermissionsForUser.mockResolvedValue([
-        AccessPermissionKey.CRM_EXPEDIENTES_READ,
+        AccessPermissionKey.CRM_QUOTES_READ,
       ]);
       await request(app.getHttpServer())
         .get('/api/v1/quotes')
@@ -312,9 +312,9 @@ describe('CRM subrecursos Fase 2 — doble guard', () => {
         .expect(403);
     });
 
-    it('POST — 201 con crm.expedientes.manage', async () => {
+    it('POST — 201 con crm.quotes.manage', async () => {
       effectivePermissionsMock.getEffectivePermissionsForUser.mockResolvedValue([
-        AccessPermissionKey.CRM_EXPEDIENTES_MANAGE,
+        AccessPermissionKey.CRM_QUOTES_MANAGE,
       ]);
       await request(app.getHttpServer())
         .post('/api/v1/quotes')
@@ -330,7 +330,7 @@ describe('CRM subrecursos Fase 2 — doble guard', () => {
 
     it('POST — 409 sin escribir cuando el suscriptor está bloqueado', async () => {
       effectivePermissionsMock.getEffectivePermissionsForUser.mockResolvedValue([
-        AccessPermissionKey.CRM_EXPEDIENTES_MANAGE,
+        AccessPermissionKey.CRM_CONTRACTS_MANAGE,
       ]);
       contractsServiceMock.assertSubscriberNotBlockedForMutation.mockRejectedValueOnce(
         new ConflictException({ code: 'PRIVACY_DATA_BLOCKED' }),
@@ -410,9 +410,9 @@ describe('CRM subrecursos Fase 2 — doble guard', () => {
   });
 
   describe('contracts', () => {
-    it('GET lista — 200 con crm.expedientes.read', async () => {
+    it('GET lista — 200 con crm.contracts.read', async () => {
       effectivePermissionsMock.getEffectivePermissionsForUser.mockResolvedValue([
-        AccessPermissionKey.CRM_EXPEDIENTES_READ,
+        AccessPermissionKey.CRM_CONTRACTS_READ,
       ]);
       await request(app.getHttpServer())
         .get(`/api/v1/crm/subscribers/${SUB_ID}/contracts`)
@@ -427,9 +427,9 @@ describe('CRM subrecursos Fase 2 — doble guard', () => {
         .expect(403);
     });
 
-    it('POST — 201 con crm.expedientes.manage', async () => {
+    it('POST — 201 con crm.contracts.manage', async () => {
       effectivePermissionsMock.getEffectivePermissionsForUser.mockResolvedValue([
-        AccessPermissionKey.CRM_EXPEDIENTES_MANAGE,
+        AccessPermissionKey.CRM_CONTRACTS_MANAGE,
       ]);
       await request(app.getHttpServer())
         .post(`/api/v1/crm/subscribers/${SUB_ID}/contracts`)

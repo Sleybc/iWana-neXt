@@ -30,6 +30,10 @@ import {
   ACCESS_OLA4_232_CATALOG,
   OLA4_232_CEILINGS,
 } from '../../../../../packages/database/src/migrations/tenant/232_access_tasks_assurance_keys';
+import {
+  ACCESS_OLA5_233_CATALOG,
+  OLA5_233_CEILINGS,
+} from '../../../../../packages/database/src/migrations/tenant/233_access_crm_keys';
 
 const MODULES_ROOT = join(__dirname, '..');
 
@@ -355,13 +359,14 @@ describe('invariante catálogo MOD00_ACCESS_V2', () => {
     expect(roles).not.toContain(UserRole.INVESTOR);
   });
 
-  it('ADMIN V2 contiene 103 claves y descripciones promovidas sin "en fase futura"', () => {
+  it('ADMIN V2 contiene 121 claves y descripciones promovidas sin "en fase futura"', () => {
     // 52: +billing.courtesies.manage (spec MOD14 2026-11-12 D5).
     // 80: ADR-120 ola 1 suma 29 claves de CRM Suscriptores y retira crm.subscribers.manage.
     // +4: la ola 2 divide migration.import.manage en tres y suma dos de privacidad (D-3, D-4).
     // +2: la ola 3 suma inventory.stock.adjust y billing.dashboard.read.
     // +17: la ola 4 suma 17 claves de tareas, órdenes y soporte (ADR-120, migración 232).
-    expect(ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2[UserRole.ADMIN]).toHaveLength(103);
+    // +18: la ola 5 suma 18 claves de oportunidades, contratos y cotizaciones (migración 233).
+    expect(ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2[UserRole.ADMIN]).toHaveLength(121);
     const promoted = [
       AccessPermissionKey.COMMERCIAL_CATALOG_READ,
       AccessPermissionKey.COMMERCIAL_CATALOG_MANAGE,
@@ -531,6 +536,17 @@ const CONTROLLERS_WITHOUT_ROLES_CEILING = [
   'tasks/execution-order-templates.controller.ts',
   'assurance/assurance.controller.ts',
   'assurance/dashboard/assurance-dashboard-series.controller.ts',
+  // Ola 5 (ADR-120): oportunidades, contratos, cotizaciones, atribución y responsabilidad.
+  'crm/expedientes/expedientes.controller.ts',
+  'crm/contracts/contracts.controller.ts',
+  'crm/contracts/contract-permanence.controller.ts',
+  'crm/contracts/billing-cycles.controller.ts',
+  'crm/contracts/documents/contract-documents.controller.ts',
+  'crm/contracts/documents/contract-signature.controller.ts',
+  'crm/quotes/quotes.controller.ts',
+  'crm/attributions/attributions.controller.ts',
+  'crm/responsibilities/responsibilities.controller.ts',
+  'crm/habeas-data/habeas-data.controller.ts',
 ];
 /**
  * Organización conserva `@Roles(ADMIN)` solo en las dos rutas `ADMIN_ONLY` de asignaciones
@@ -565,7 +581,7 @@ describe('invariante Fase 2 — doble guard y excepciones D7', () => {
     AccessPermissionKey.BILLING_DASHBOARD_READ,
   ];
 
-  it('todo handler con @Permissions declara también @Roles, salvo los controladores sin techo (olas 1 a 4)', () => {
+  it('todo handler con @Permissions declara también @Roles, salvo los controladores sin techo (olas 1 a 5)', () => {
     const violators = handlers.filter(
       (h) => h.permissions.length > 0 && h.roles.length === 0 && !withoutRolesCeiling(h.file),
     );
@@ -677,27 +693,30 @@ describe('invariante Fase 2 — doble guard y excepciones D7', () => {
     ]);
   });
 
-  it('D7: los 2 endpoints de expedientes con TECHNICIAN en @Roles permanecen @Roles-only', () => {
-    const expFile = controllerFiles.find((f) => f.includes('expedientes.controller.ts'));
+  it('ola 5: los 2 endpoints de cobertura declaran su clave y ningún @Roles (retira el D7 de TECHNICIAN)', () => {
+    const expFile = controllerFiles.find((f) =>
+      f.endsWith('crm/expedientes/expedientes.controller.ts'),
+    );
     expect(expFile).toBeDefined();
     const source = readFileSync(expFile!, 'utf8');
-    // Extraer bloques de esos 2 endpoints: deben tener @Roles con TECHNICIAN pero no @Permissions cercano
     const coverageBlocks = [
-      ...source.matchAll(
-        /@(?:Post|Get)\(':id\/coverage-checks'\)[\s\S]*?@Roles\([\s\S]*?TECHNICIAN[\s\S]*?\)[\s\S]*?@ApiOperation/g,
-      ),
+      ...source.matchAll(/@(Post|Get)\(':id\/coverage-checks'\)([\s\S]*?)@ApiOperation/g),
     ];
-    expect(coverageBlocks.length).toBe(2);
-    for (const block of coverageBlocks) {
-      expect(block[0]).not.toMatch(/@Permissions/);
-    }
+    expect(
+      coverageBlocks.map(([, verb, block]) => [
+        verb,
+        block!.match(/AccessPermissionKey\.(\w+)/)?.[1],
+      ]),
+    ).toEqual([
+      ['Post', 'CRM_EXPEDIENTES_COVERAGE_CHECK'],
+      ['Get', 'CRM_EXPEDIENTES_COVERAGE_READ'],
+    ]);
   });
 
   it('GETs cableados incluyen AUDITOR/TECHNICIAN según ampliaciones deliberadas', () => {
     // Verificación puntual: inventory, assurance, commercial y expedientes GET deben tener AUDITOR.
     // Suscriptores salió del techo (ola 1): su AUDITOR y su TECHNICIAN los dan las plantillas.
     const checks: Array<{ filePart: string; mustInclude: string }> = [
-      { filePart: 'expedientes.controller.ts', mustInclude: 'AUDITOR' },
       { filePart: 'catalog.controller.ts', mustInclude: 'AUDITOR' },
     ];
     for (const check of checks) {
@@ -706,6 +725,17 @@ describe('invariante Fase 2 — doble guard y excepciones D7', () => {
       const src = readFileSync(f!, 'utf8');
       expect(src).toMatch(new RegExp(check.mustInclude));
     }
+    // Expedientes salió del techo (ola 5): su AUDITOR lista y lee con `list` y `read` por plantilla.
+    const auditor = MOD00_ACCESS_V2_SYSTEM_ROLE_TEMPLATES.find(
+      (t) => t.baseRoleConstraint === UserRole.AUDITOR,
+    )?.permissionKeys;
+    expect(auditor).toEqual(
+      expect.arrayContaining([
+        AccessPermissionKey.CRM_EXPEDIENTES_LIST,
+        AccessPermissionKey.CRM_EXPEDIENTES_READ,
+        AccessPermissionKey.CRM_CONTRACTS_READ,
+      ]),
+    );
     // Soporte salió del techo (ola 4): su AUDITOR lee con `assurance.tickets.read` por plantilla.
     expect(
       MOD00_ACCESS_V2_SYSTEM_ROLE_TEMPLATES.find((t) => t.baseRoleConstraint === UserRole.AUDITOR)
@@ -846,15 +876,21 @@ describe('migración 230 frente a la constante (ADR-120 ola 2)', () => {
         ...Object.keys(OLA2_230_CEILINGS),
         ...Object.keys(OLA3_231_CEILINGS),
         ...Object.keys(OLA4_232_CEILINGS),
+        ...Object.keys(OLA5_233_CEILINGS),
       ].sort(),
     );
   });
 
-  it('el techo con el que el API levanta suspensiones es el de la 230, la 231 y la 232 (C4)', () => {
+  it('el techo con el que el API levanta suspensiones es el de la 230, la 231, la 232 y la 233 (C4)', () => {
     const sorted = (map: Record<string, readonly string[]>) =>
       Object.fromEntries(Object.entries(map).map(([key, roles]) => [key, [...roles].sort()]));
     expect(sorted(SUSPENSION_CEILINGS)).toEqual(
-      sorted({ ...OLA2_230_CEILINGS, ...OLA3_231_CEILINGS, ...OLA4_232_CEILINGS }),
+      sorted({
+        ...OLA2_230_CEILINGS,
+        ...OLA3_231_CEILINGS,
+        ...OLA4_232_CEILINGS,
+        ...OLA5_233_CEILINGS,
+      }),
     );
   });
 
@@ -953,7 +989,8 @@ describe('autoridad por permiso: ADMIN_ONLY y datos personales (ADR-120, PRD-MOD
     // 58: la ola 2 cambia migration.import.manage por clientes y usuarios, y suma la lectura
     // sensible de privacidad.
     // 68: la ola 4 suma 10 claves de tareas, órdenes y soporte (migración 232).
-    expect(marked).toHaveLength(68);
+    // 79: la ola 5 suma 11 claves de oportunidades, contratos y cotizaciones (migración 233).
+    expect(marked).toHaveLength(79);
     expect(marked).not.toContain(AccessPermissionKey.CRM_SUBSCRIBERS_MANAGE);
     expect(marked).not.toContain(AccessPermissionKey.CRM_CONTRACTS_PENDING_SIGNATURE_NOTIFY);
     const catalogKeys = new Set<string>(
@@ -976,6 +1013,7 @@ describe('autoridad por permiso: ADMIN_ONLY y datos personales (ADR-120, PRD-MOD
       ...CRM_SUBSCRIBERS_228_CATALOG.map(([key]) => key),
       ...OLA2_230_CATALOG.map(([key]) => key),
       ...ACCESS_OLA4_232_CATALOG.map(([key]) => key),
+      ...ACCESS_OLA5_233_CATALOG.map(([key]) => key),
     ]);
     seededBy228.delete(AccessPermissionKey.CRM_SUBSCRIBERS_READ);
     for (const [key, text] of Object.entries(PERSONAL_DATA_PERMISSION_PURPOSES)) {

@@ -72,7 +72,12 @@ interface SeguimientoTabProps {
     ExpedienteDetailSummary,
     'interestedPlanId' | 'additionalProductIds' | 'additionalServiceIds' | 'acquisitionChannel'
   >;
+  /** `crm.expedientes.attribution.manage`: atribución. */
   canManageAttribution: boolean;
+  /** `crm.expedientes.responsibility.manage`: reasignar responsable. */
+  canManageResponsibility: boolean;
+  /** `crm.expedientes.manage`: registrar intentos de contacto. */
+  canManageExpediente: boolean;
   originCreator: ExpedienteOperationalMetadata['createdBy'] | null;
   responsibility: ResponsibilitySnapshot | null;
   currentAttribution: ExpedienteDetailAttributionSummary | null;
@@ -116,6 +121,8 @@ export function SeguimientoTab({
   timelineRevision = 0,
   expediente,
   canManageAttribution,
+  canManageResponsibility,
+  canManageExpediente,
   originCreator,
   responsibility,
   currentAttribution,
@@ -532,26 +539,30 @@ export function SeguimientoTab({
         <div className="min-w-0 space-y-5">
           {/* Barra de acciones */}
           <div className="flex flex-wrap gap-2">
-            <Button
-              type="button"
-              size="sm"
-              variant={activePanel === 'contact' ? 'secondary' : 'primary'}
-              onClick={() => togglePanel('contact')}
-            >
-              <PhoneOutgoing className="mr-1.5 h-4 w-4" aria-hidden="true" />
-              {activePanel === 'contact' ? 'Cancelar' : 'Registrar contacto'}
-            </Button>
+            {canManageExpediente && (
+              <Button
+                type="button"
+                size="sm"
+                variant={activePanel === 'contact' ? 'secondary' : 'primary'}
+                onClick={() => togglePanel('contact')}
+              >
+                <PhoneOutgoing className="mr-1.5 h-4 w-4" aria-hidden="true" />
+                {activePanel === 'contact' ? 'Cancelar' : 'Registrar contacto'}
+              </Button>
+            )}
+            {canManageResponsibility && (
+              <Button
+                type="button"
+                size="sm"
+                variant={activePanel === 'responsibility' ? 'secondary' : 'ghost'}
+                onClick={() => togglePanel('responsibility')}
+              >
+                <UserCheck className="mr-1.5 h-4 w-4" aria-hidden="true" />
+                {activePanel === 'responsibility' ? 'Cancelar' : 'Reasignar responsable'}
+              </Button>
+            )}
             {canManageAttribution && (
               <>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant={activePanel === 'responsibility' ? 'secondary' : 'ghost'}
-                  onClick={() => togglePanel('responsibility')}
-                >
-                  <UserCheck className="mr-1.5 h-4 w-4" aria-hidden="true" />
-                  {activePanel === 'responsibility' ? 'Cancelar' : 'Reasignar responsable'}
-                </Button>
                 <Button
                   type="button"
                   size="sm"
@@ -938,7 +949,7 @@ export function SeguimientoTab({
             )}
             {!canManageAttribution && (
               <p className="mt-3 text-xs text-gray-500 dark:text-gray-400">
-                Solo un administrador puede editar el origen.
+                Tu perfil no permite editar el origen.
               </p>
             )}
           </div>

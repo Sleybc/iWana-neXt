@@ -702,9 +702,11 @@ function SubscribersListClientInner() {
         title="Suscriptores"
         subtitle="Consulta y gestiona el ciclo de vida comercial de los suscriptores de la empresa."
         actions={
-          <Button asChild variant="secondary" className="min-h-11">
-            <Link href="/dashboard/crm/subscribers/agenda-corte">Agenda de corte</Link>
-          </Button>
+          hasPermission(AccessPermissionKey.CRM_BILLING_CYCLES_READ) ? (
+            <Button asChild variant="secondary" className="min-h-11">
+              <Link href="/dashboard/crm/subscribers/agenda-corte">Agenda de corte</Link>
+            </Button>
+          ) : undefined
         }
       />
 
@@ -765,7 +767,7 @@ function SubscribersListClientInner() {
               onChange={setSearchDraft}
               className="min-w-0 flex-1"
             />
-            {hasPermission(AccessPermissionKey.CRM_EXPEDIENTES_READ) &&
+            {hasPermission(AccessPermissionKey.CRM_EXPEDIENTES_LIST) &&
             hasPermission(AccessPermissionKey.CRM_EXPEDIENTES_MANAGE) ? (
               <Button asChild size="sm" className="h-11 min-h-11 w-full shrink-0 px-3 sm:w-auto">
                 <Link href="/dashboard/crm/expedientes#nueva-oportunidad">

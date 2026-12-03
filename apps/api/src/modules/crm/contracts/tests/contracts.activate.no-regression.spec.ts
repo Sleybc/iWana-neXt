@@ -115,13 +115,10 @@ describe('W0 activación manual — contrato HTTP', () => {
     expect(Reflect.getMetadata(METHOD_METADATA, handler)).toBe(RequestMethod.POST);
   });
 
-  it('la permiten ADMIN, SALES, SUPPORT y SYSTEM_ADMIN con el permiso CRM_EXPEDIENTES_MANAGE', () => {
-    const roles = Reflect.getMetadata(ROLES_KEY, handler) as string[];
-    expect([...roles].sort()).toEqual(
-      [UserRole.ADMIN, UserRole.SALES, UserRole.SUPPORT, PlatformRole.SYSTEM_ADMIN].sort(),
-    );
+  it('la autoriza solo el permiso crm.contracts.manage, sin techo de roles (ADR-120 ola 5)', () => {
+    expect(Reflect.getMetadata(ROLES_KEY, handler)).toBeUndefined();
     expect(Reflect.getMetadata(PERMISSIONS_KEY, handler)).toEqual([
-      AccessPermissionKey.CRM_EXPEDIENTES_MANAGE,
+      AccessPermissionKey.CRM_CONTRACTS_MANAGE,
     ]);
   });
 

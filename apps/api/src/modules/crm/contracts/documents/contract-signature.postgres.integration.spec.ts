@@ -300,7 +300,6 @@ describeWithServices('Firma del contrato: PostgreSQL + Redis reales', () => {
             : null;
         }),
       } as never,
-      { getEffectivePermissionsForUser: jest.fn(async () => []) } as never,
       audit,
       config,
     );
@@ -449,7 +448,7 @@ describeWithServices('Firma del contrato: PostgreSQL + Redis reales', () => {
     const input = command(f);
 
     const first = await inContext(() =>
-      signature.sign(f.contractId, input, { sub: technician } as never),
+      signature.sign(f.contractId, input, { sub: technician } as never, []),
     );
     expect(first).toMatchObject({
       status: 'ACTIVE',
@@ -490,7 +489,7 @@ describeWithServices('Firma del contrato: PostgreSQL + Redis reales', () => {
     expect(events[0]?.published_at).not.toBeNull();
 
     const replay = await inContext(() =>
-      signature.sign(f.contractId, input, { sub: technician } as never),
+      signature.sign(f.contractId, input, { sub: technician } as never, []),
     );
     expect(replay).toMatchObject({
       replayed: true,
@@ -511,7 +510,7 @@ describeWithServices('Firma del contrato: PostgreSQL + Redis reales', () => {
 
     // Una segunda firma con otra clave ya no activa: 409.
     await expect(
-      inContext(() => signature.sign(f.contractId, command(f), { sub: technician } as never)),
+      inContext(() => signature.sign(f.contractId, command(f), { sub: technician } as never, [])),
     ).rejects.toThrow(ConflictException);
   }, 90_000);
 
@@ -556,7 +555,7 @@ describeWithServices('Firma del contrato: PostgreSQL + Redis reales', () => {
     );
 
     const signed = await inContext(() =>
-      signature.sign(f.contractId, command(f), { sub: technician } as never),
+      signature.sign(f.contractId, command(f), { sub: technician } as never, []),
     );
     expect(signed).toMatchObject({ status: 'ACTIVE', billingStartDate: '2026-11-09' });
 
@@ -586,7 +585,7 @@ describeWithServices('Firma del contrato: PostgreSQL + Redis reales', () => {
   it('G7: el técnico asignado lee contrato y titular de la OT; sin asignación recibe 403; firmado oculta el documento', async () => {
     const f = await fixture();
     const read = (sub: string) =>
-      inContext(() => generationService.executionOrderContract(f.orderId, { sub } as never));
+      inContext(() => generationService.executionOrderContract(f.orderId, { sub } as never, []));
 
     await expect(read(technician)).resolves.toEqual({
       contractId: f.contractId,
@@ -613,7 +612,9 @@ describeWithServices('Firma del contrato: PostgreSQL + Redis reales', () => {
     await expect(read(technician)).rejects.toThrow(ForbiddenException);
     orders.set(f.orderId, { subscriberId: f.subscriberId });
 
-    await inContext(() => signature.sign(f.contractId, command(f), { sub: technician } as never));
+    await inContext(() =>
+      signature.sign(f.contractId, command(f), { sub: technician } as never, []),
+    );
     await expect(read(technician)).resolves.toMatchObject({
       status: 'ACTIVE',
       holder: { documentType: null, documentNumber: null },
@@ -624,9 +625,12 @@ describeWithServices('Firma del contrato: PostgreSQL + Redis reales', () => {
     const f = await fixture();
     await expect(
       inContext(() =>
-        signature.sign(f.contractId, command(f, { documentSha256: 'a'.repeat(64) }), {
-          sub: technician,
-        } as never),
+        signature.sign(
+          f.contractId,
+          command(f, { documentSha256: 'a'.repeat(64) }),
+          { sub: technician } as never,
+          [],
+        ),
       ),
     ).rejects.toMatchObject({ response: { code: 'CONTRACT_DOCUMENT_HASH_MISMATCH' } });
     const [draft] = await rows<{ status: string }>('SELECT status FROM contracts WHERE id = $1', [
@@ -634,7 +638,9 @@ describeWithServices('Firma del contrato: PostgreSQL + Redis reales', () => {
     ]);
     expect(draft?.status).toBe(ContractStatus.DRAFT);
 
-    await inContext(() => signature.sign(f.contractId, command(f), { sub: technician } as never));
+    await inContext(() =>
+      signature.sign(f.contractId, command(f), { sub: technician } as never, []),
+    );
     const verified = await inContext(() => signature.readSignedDocument(f.contractId));
     expect(verified.includes(PNG)).toBe(true);
     const [row] = await rows<{ signed_document_object_key: string }>(
@@ -657,7 +663,7 @@ describeWithServices('Firma del contrato: PostgreSQL + Redis reales', () => {
     const f = await fixture();
     const actor = { sub: technician } as never;
     const pdf = await inContext(() =>
-      signature.viewForSigning(f.contractId, f.generationId, f.orderId, actor),
+      signature.viewForSigning(f.contractId, f.generationId, f.orderId, actor, []),
     );
     expect(pdf.toString()).toContain(f.contractId);
     const audits = await runInTenantSchema(dataSource, schemaName, (qr) =>
@@ -665,9 +671,9 @@ describeWithServices('Firma del contrato: PostgreSQL + Redis reales', () => {
     );
     expect(audits.map((entry) => entry.action)).toContain('RECORD_ACCESS');
 
-    await inContext(() => signature.sign(f.contractId, command(f), actor));
+    await inContext(() => signature.sign(f.contractId, command(f), actor, []));
     await expect(
-      inContext(() => signature.viewForSigning(f.contractId, f.generationId, f.orderId, actor)),
+      inContext(() => signature.viewForSigning(f.contractId, f.generationId, f.orderId, actor, [])),
     ).rejects.toThrow(ForbiddenException);
   }, 90_000);
 

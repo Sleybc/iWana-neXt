@@ -1,9 +1,11 @@
 'use client';
 
 import { useState } from 'react';
+import { AccessPermissionKey } from '@iwana/shared';
 import { Button, SectionAccordion } from '@iwana/ui';
 import { FolderOpen } from 'lucide-react';
 import type { CompletenessResult, ExpedienteRecord } from '@/lib/api-client';
+import { usePermissions } from '@/components/access-control/permissions-context';
 import { PortalAlert } from '@/components/shared/portal-ui';
 import { privacyDisplayValue } from '@/components/privacy/privacy-display';
 import {
@@ -66,6 +68,8 @@ export function ExpedienteSections({
   actionMessageTone,
   onDocumentSupportSaved,
 }: ExpedienteSectionsProps) {
+  const { hasPermission } = usePermissions();
+  const canReadSupports = hasPermission(AccessPermissionKey.CRM_EXPEDIENTES_SUPPORTS_READ);
   const [leftAccordionOpenIds, setLeftAccordionOpenIds] = useState<Set<string>>(new Set());
 
   if (expediente.privacyRestricted !== false) {
@@ -271,20 +275,25 @@ export function ExpedienteSections({
 
   const leftAccordionItems = [
     ...['commercial_interest', 'legal_consent'].map((id) => buildSectionItem(id as SectionId)),
-    {
-      id: 'document_support',
-      label: 'Soportes documentales',
-      description: 'Avance de carga de las evidencias requeridas para la oportunidad.',
-      icon: <FolderOpen className="h-5 w-5" />,
-      progress: documentUploadProgress,
-      children: (
-        <DocumentSupportSection
-          expedienteId={expediente.id}
-          personType={effectivePersonType}
-          onSaved={onDocumentSupportSaved}
-        />
-      ),
-    },
+    // Los soportes incluyen escaneos de identidad: solo con `crm.expedientes.supports.read`.
+    ...(canReadSupports
+      ? [
+          {
+            id: 'document_support',
+            label: 'Soportes documentales',
+            description: 'Avance de carga de las evidencias requeridas para la oportunidad.',
+            icon: <FolderOpen className="h-5 w-5" />,
+            progress: documentUploadProgress,
+            children: (
+              <DocumentSupportSection
+                expedienteId={expediente.id}
+                personType={effectivePersonType}
+                onSaved={onDocumentSupportSaved}
+              />
+            ),
+          },
+        ]
+      : []),
   ];
 
   const renderSectionCard = (sectionId: SectionId) => {
@@ -409,6 +418,9 @@ function SectionSaveActions({
   onSave: () => void;
   onDiscard: (() => void) | undefined;
 }) {
+  // Guardar una sección exige `crm.expedientes.manage`; sin ella la sección queda de solo lectura.
+  const canManage = usePermissions().hasPermission(AccessPermissionKey.CRM_EXPEDIENTES_MANAGE);
+  if (!canManage) return null;
   return (
     <>
       {dirty && onDiscard ? (

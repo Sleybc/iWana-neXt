@@ -107,15 +107,12 @@ describe('outbox crm.contract.activated', () => {
 describe('activación manual con motivo (CA-8)', () => {
   const handler = ContractsController.prototype.activateManual;
 
-  it('expone POST crm/contracts/:id/activate-manual solo para ADMIN y SYSTEM_ADMIN', () => {
+  it('expone POST crm/contracts/:id/activate-manual con el permiso crm.contracts.override', () => {
     expect(Reflect.getMetadata(PATH_METADATA, handler)).toBe('crm/contracts/:id/activate-manual');
     expect(Reflect.getMetadata(METHOD_METADATA, handler)).toBe(RequestMethod.POST);
-    expect(Reflect.getMetadata(ROLES_KEY, handler)).toEqual([
-      UserRole.ADMIN,
-      PlatformRole.SYSTEM_ADMIN,
-    ]);
+    expect(Reflect.getMetadata(ROLES_KEY, handler)).toBeUndefined();
     expect(Reflect.getMetadata(PERMISSIONS_KEY, handler)).toEqual([
-      AccessPermissionKey.CRM_EXPEDIENTES_MANAGE,
+      AccessPermissionKey.CRM_CONTRACTS_OVERRIDE,
     ]);
     expect(Reflect.getMetadata(GUARDS_METADATA, handler)).toContain(ContractsBlockedTitularGuard);
   });
@@ -126,7 +123,7 @@ describe('activación manual con motivo (CA-8)', () => {
       activateManual: jest.fn().mockResolvedValue({ id: 'c' }),
     };
     const publisher = { publishForContract: jest.fn() };
-    const controller = new ContractsController(service as never, {} as never, publisher as never);
+    const controller = new ContractsController(service as never, publisher as never);
     const actor = { sub: 'actor' } as never;
 
     await controller.activate('c', undefined, actor);

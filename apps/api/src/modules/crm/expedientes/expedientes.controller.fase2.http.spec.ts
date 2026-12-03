@@ -208,7 +208,7 @@ describe('ExpedientesController Fase2', () => {
 
   it('GET lista — AUDITOR con permiso 200', async () => {
     permsMock.getEffectivePermissionsForUser.mockResolvedValue([
-      AccessPermissionKey.CRM_EXPEDIENTES_READ,
+      AccessPermissionKey.CRM_EXPEDIENTES_LIST,
     ]);
     await request(app.getHttpServer())
       .get('/api/v1/crm/expedientes')
@@ -235,10 +235,10 @@ describe('ExpedientesController Fase2', () => {
     ['SALES', 'sales-token'],
     ['SUPPORT', 'support-token'],
   ])(
-    'POST reintento de conversión — %s con CRM_EXPEDIENTES_RETRY_CONVERSION recibe 403',
+    'POST reintento de conversión — %s sin CRM_EXPEDIENTES_RETRY_CONVERSION recibe 403',
     async (_role, token) => {
       permsMock.getEffectivePermissionsForUser.mockResolvedValue([
-        AccessPermissionKey.CRM_EXPEDIENTES_RETRY_CONVERSION,
+        AccessPermissionKey.CRM_EXPEDIENTES_MANAGE,
       ]);
       await request(app.getHttpServer())
         .post('/api/v1/crm/expedientes/00000000-0000-4000-8000-000000000001/retry-conversion')
@@ -266,6 +266,7 @@ describe('ExpedientesController Fase2', () => {
   const blockedReadRoutes = [
     {
       name: 'timeline',
+      key: AccessPermissionKey.CRM_EXPEDIENTES_READ,
       path: '/timeline',
       method: () => expedienteServiceMock.getTimelineSummary,
       action: AuditAction.LIST_ACCESS,
@@ -273,6 +274,7 @@ describe('ExpedientesController Fase2', () => {
     },
     {
       name: 'soportes',
+      key: AccessPermissionKey.CRM_EXPEDIENTES_SUPPORTS_READ,
       path: '/document-supports',
       method: () => expedienteServiceMock.getDocumentSupports,
       action: AuditAction.LIST_ACCESS,
@@ -280,6 +282,7 @@ describe('ExpedientesController Fase2', () => {
     },
     {
       name: 'archivo de soporte',
+      key: AccessPermissionKey.CRM_EXPEDIENTES_SUPPORTS_READ,
       path: '/document-supports/DOCUMENTO/version-fixture/file',
       method: () => expedienteServiceMock.getDocumentSupportFile,
       action: AuditAction.RECORD_ACCESS,
@@ -287,6 +290,7 @@ describe('ExpedientesController Fase2', () => {
     },
     {
       name: 'intentos de contacto',
+      key: AccessPermissionKey.CRM_EXPEDIENTES_READ,
       path: '/contact-attempts',
       method: () => expedienteServiceMock.listContactAttempts,
       action: AuditAction.LIST_ACCESS,
@@ -294,6 +298,7 @@ describe('ExpedientesController Fase2', () => {
     },
     {
       name: 'consentimientos',
+      key: AccessPermissionKey.CRM_EXPEDIENTES_READ,
       path: '/consents',
       method: () => expedienteServiceMock.listConsents,
       action: AuditAction.LIST_ACCESS,
@@ -301,14 +306,23 @@ describe('ExpedientesController Fase2', () => {
     },
     {
       name: 'verificaciones de cobertura',
+      key: AccessPermissionKey.CRM_EXPEDIENTES_COVERAGE_READ,
       path: '/coverage-checks',
       method: () => expedienteServiceMock.listCoverageChecks,
       action: AuditAction.LIST_ACCESS,
       grantedBy: 'list' as const,
     },
   ];
+  // H3: como antes de la ola 5, TECHNICIAN y ACCOUNTANT con `crm.blocked-data.read` leen un titular
+  // bloqueado aunque su plantilla no tenga la clave de la ruta (`@BlockedDataReadAlternative`).
   const blockedReadActors = [
     { role: 'SALES', token: 'sales-token' },
+    { role: 'SUPPORT', token: 'support-token' },
+    { role: 'AUDITOR', token: 'auditor-token' },
+    { role: 'TECHNICIAN', token: 'technician-token' },
+    { role: 'ACCOUNTANT', token: 'accountant-token' },
+  ];
+  const keylessActors = [
     { role: 'TECHNICIAN', token: 'technician-token' },
     { role: 'ACCOUNTANT', token: 'accountant-token' },
   ];
@@ -321,7 +335,7 @@ describe('ExpedientesController Fase2', () => {
     it.each(blockedReadActors)(
       `GET ${route.name} — $role sin permiso de datos bloqueados devuelve 403`,
       async ({ token }) => {
-        permsMock.getEffectivePermissionsForUser.mockResolvedValue([]);
+        permsMock.getEffectivePermissionsForUser.mockResolvedValue([route.key]);
         expedienteServiceMock.getPrivacyMarksForExpediente.mockResolvedValue(['DATOS_BLOQUEADOS']);
 
         await request(app.getHttpServer())
@@ -336,11 +350,74 @@ describe('ExpedientesController Fase2', () => {
       },
     );
 
+    // H3: sin la clave de la ruta solo se lee un titular bloqueado, con la clave de datos bloqueados.
+    it.each(keylessActors)(
+      `GET ${route.name} — $role sin la clave de la ruta ni datos bloqueados recibe 403`,
+      async ({ token }) => {
+        permsMock.getEffectivePermissionsForUser.mockResolvedValue([]);
+        await request(app.getHttpServer())
+          .get(`/api/v1/crm/expedientes/00000000-0000-4000-8000-000000000001${route.path}`)
+          .set('Authorization', `Bearer ${token}`)
+          .expect(403)
+          .expect(({ body }) => expect(body.code).toBe('FORBIDDEN'));
+        expect(route.method()).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each(keylessActors)(
+      `GET ${route.name} — $role con datos bloqueados sobre un titular no bloqueado recibe 403`,
+      async ({ token }) => {
+        permsMock.getEffectivePermissionsForUser.mockResolvedValue([
+          AccessPermissionKey.CRM_BLOCKED_DATA_READ,
+        ]);
+        expedienteServiceMock.getPrivacyMarksForExpediente.mockResolvedValue([]);
+        await request(app.getHttpServer())
+          .get(`/api/v1/crm/expedientes/00000000-0000-4000-8000-000000000001${route.path}`)
+          .set('Authorization', `Bearer ${token}`)
+          .expect(403)
+          .expect(({ body }) => expect(body.code).toBe('CRM_EXPEDIENTES_READ_REQUIRED'));
+        expect(route.method()).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each(keylessActors)(
+      `GET ${route.name} — $role con datos bloqueados sobre un titular bloqueado recibe 200 y auditoría`,
+      async ({ token, role }) => {
+        permsMock.getEffectivePermissionsForUser.mockResolvedValue([
+          AccessPermissionKey.CRM_BLOCKED_DATA_READ,
+        ]);
+        expedienteServiceMock.findById.mockResolvedValue({
+          id: '00000000-0000-4000-8000-000000000001',
+          anonymizedAt: null,
+        });
+        expedienteServiceMock.getPrivacyMarksForExpediente.mockResolvedValue(['DATOS_BLOQUEADOS']);
+        await request(app.getHttpServer())
+          .get(`/api/v1/crm/expedientes/00000000-0000-4000-8000-000000000001${route.path}`)
+          .set('Authorization', `Bearer ${token}`)
+          .expect(200);
+        expect(route.method()).toHaveBeenCalled();
+        expect(auditMock.logWithin).toHaveBeenCalledWith(
+          expect.objectContaining({
+            action: route.action,
+            newValue: expect.objectContaining({
+              role,
+              privacyMark: 'DATOS_BLOQUEADOS',
+              grantedBy: 'CRM_BLOCKED_DATA_READ',
+            }),
+          }),
+          queryRunnerMock.manager,
+        );
+      },
+    );
+
     for (const access of blockedReadPermissions) {
       it.each(blockedReadActors)(
         `GET ${route.name} — $role con ${access.grantedBy} obtiene 200 y auditoría`,
         async ({ token, role }) => {
-          permsMock.getEffectivePermissionsForUser.mockResolvedValue([access.permission]);
+          permsMock.getEffectivePermissionsForUser.mockResolvedValue([
+            route.key,
+            access.permission,
+          ]);
           expedienteServiceMock.findById.mockResolvedValue({
             id: '00000000-0000-4000-8000-000000000001',
             anonymizedAt: null,
@@ -378,6 +455,40 @@ describe('ExpedientesController Fase2', () => {
       );
     }
   }
+
+  // SR5-07: el recibo de servicio público lleva la dirección del predio.
+  const utilityBillPath =
+    '/api/v1/crm/expedientes/00000000-0000-4000-8000-000000000001/document-supports/utility_bill/version-fixture/file';
+
+  it('GET archivo del recibo de servicio — con soportes pero sin address.read recibe 403', async () => {
+    permsMock.getEffectivePermissionsForUser.mockResolvedValue([
+      AccessPermissionKey.CRM_EXPEDIENTES_SUPPORTS_READ,
+    ]);
+    await request(app.getHttpServer())
+      .get(utilityBillPath)
+      .set('Authorization', 'Bearer sales-token')
+      .expect(403)
+      .expect(({ body }) => expect(body.code).toBe('CRM_ADDRESS_READ_REQUIRED'));
+    expect(expedienteServiceMock.getDocumentSupportFile).not.toHaveBeenCalled();
+  });
+
+  it('GET archivo del recibo de servicio — con soportes y address.read recibe 200', async () => {
+    permsMock.getEffectivePermissionsForUser.mockResolvedValue([
+      AccessPermissionKey.CRM_EXPEDIENTES_SUPPORTS_READ,
+      AccessPermissionKey.CRM_SUBSCRIBERS_ADDRESS_READ,
+      AccessPermissionKey.CRM_EXPEDIENTES_READ,
+    ]);
+    expedienteServiceMock.findById.mockResolvedValue({
+      id: '00000000-0000-4000-8000-000000000001',
+      anonymizedAt: null,
+    });
+    expedienteServiceMock.getPrivacyMarksForExpediente.mockResolvedValue([]);
+    await request(app.getHttpServer())
+      .get(utilityBillPath)
+      .set('Authorization', 'Bearer sales-token')
+      .expect(200);
+    expect(expedienteServiceMock.getDocumentSupportFile).toHaveBeenCalled();
+  });
 
   it('GET subrecurso bloqueado — SALES con CRM_EXPEDIENTES_READ pero sin permiso especial recibe PRIVACY_DATA_BLOCKED', async () => {
     permsMock.getEffectivePermissionsForUser.mockResolvedValue([
@@ -439,6 +550,9 @@ describe('ExpedientesController Fase2', () => {
   ])('mutación $name — titular bloqueado devuelve 409', async ({ method, path, body, token }) => {
     permsMock.getEffectivePermissionsForUser.mockResolvedValue([
       AccessPermissionKey.CRM_EXPEDIENTES_MANAGE,
+      AccessPermissionKey.CRM_EXPEDIENTES_CONSENTS_MANAGE,
+      AccessPermissionKey.CRM_EXPEDIENTES_CONSENTS_REVOKE,
+      AccessPermissionKey.CRM_EXPEDIENTES_COVERAGE_CHECK,
     ]);
     expedienteServiceMock.findById.mockResolvedValue({
       id: '00000000-0000-4000-8000-000000000001',
@@ -471,6 +585,7 @@ describe('ExpedientesController Fase2', () => {
     };
     const grant = (withDocument: boolean) =>
       permsMock.getEffectivePermissionsForUser.mockResolvedValue([
+        AccessPermissionKey.CRM_EXPEDIENTES_LIST,
         AccessPermissionKey.CRM_EXPEDIENTES_READ,
         AccessPermissionKey.CRM_EXPEDIENTES_MANAGE,
         ...(withDocument ? [AccessPermissionKey.CRM_SUBSCRIBERS_DOCUMENT_READ] : []),
@@ -535,8 +650,26 @@ describe('ExpedientesController Fase2', () => {
       },
     );
 
-    it('GET lista — sin el permiso enmascara el documento fiscal', async () => {
+    it('GET lista — sin el permiso y sin document.list el documento fiscal no sale (D-3)', async () => {
       grant(false);
+      expedienteServiceMock.findAll.mockResolvedValue({
+        data: [{ id, fiscalDocument: '12345678', privacyMarks: [] }],
+        total: 1,
+        meta: {},
+      });
+      const response = await request(app.getHttpServer())
+        .get('/api/v1/crm/expedientes')
+        .set('Authorization', 'Bearer sales-token')
+        .expect(200);
+
+      expect(response.body.data[0].fiscalDocument).toBeNull();
+    });
+
+    it('GET lista — sin el permiso enmascara el documento fiscal', async () => {
+      permsMock.getEffectivePermissionsForUser.mockResolvedValue([
+        AccessPermissionKey.CRM_EXPEDIENTES_LIST,
+        AccessPermissionKey.CRM_SUBSCRIBERS_DOCUMENT_LIST,
+      ]);
       expedienteServiceMock.findAll.mockResolvedValue({
         data: [{ id, fiscalDocument: '12345678', privacyMarks: [] }],
         total: 1,
@@ -569,6 +702,39 @@ describe('ExpedientesController Fase2', () => {
       expect(response.status).toBe(200);
       expect(response.body.data.documentNumber).toBe('••••5678');
       expect(expedienteServiceMock.updateSection).toHaveBeenCalled();
+    });
+
+    // SEC5-04: el formulario reenvía en null lo que la ficha le entregó vacío; no debe borrar lo guardado.
+    it('PATCH sección — manage sin contact.read ni address.read no escribe esos campos', async () => {
+      grant(false);
+      await patchSection({
+        firstName: 'Lucía',
+        altContactName: null,
+        latitude: null,
+        longitude: null,
+      });
+
+      const data = expedienteServiceMock.updateSection.mock.calls[0]?.[1]?.data as Record<
+        string,
+        unknown
+      >;
+      expect(data).toEqual({ firstName: 'Lucía' });
+    });
+
+    it('PATCH sección — con contact.read y address.read escribe esos campos', async () => {
+      permsMock.getEffectivePermissionsForUser.mockResolvedValue([
+        AccessPermissionKey.CRM_EXPEDIENTES_MANAGE,
+        AccessPermissionKey.CRM_EXPEDIENTES_READ,
+        AccessPermissionKey.CRM_SUBSCRIBERS_CONTACT_READ,
+        AccessPermissionKey.CRM_SUBSCRIBERS_ADDRESS_READ,
+      ]);
+      await patchSection({ altContactName: null, latitude: 4.6, longitude: -74.1 });
+
+      const data = expedienteServiceMock.updateSection.mock.calls[0]?.[1]?.data as Record<
+        string,
+        unknown
+      >;
+      expect(data).toEqual({ altContactName: null, latitude: 4.6, longitude: -74.1 });
     });
 
     it('PATCH sección — con el permiso escribe el documento', async () => {

@@ -1,4 +1,4 @@
-import { PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP, type AccessPermissionKey } from '@iwana/shared';
+import { AccessPermissionKey, PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP } from '@iwana/shared';
 import type {
   PortalSearchGroup,
   PortalSearchGroupType,
@@ -14,6 +14,7 @@ import {
   EXECUTION_ORDERS_READ_PERMISSIONS,
   hasAnyOf,
 } from '@/components/access-control/permission-groups';
+import { DOCUMENT_RESTRICTED_LABEL } from '@/components/crm/subscribers/subscriber-document-access';
 import { navGroups } from '@/components/layout/portal-nav';
 import {
   formatAcquisitionChannel,
@@ -189,12 +190,10 @@ export function withNavAreas(links: ReadonlyArray<{ href: string; label: string 
 }
 
 /** Módulo del menú que da acceso a cada tipo: sin él, el rol no tiene nada que buscar ahí. */
-const NAV_HREF_BY_TYPE: Record<SearchableType, string> = {
+const NAV_HREF_BY_TYPE: Partial<Record<SearchableType, string>> = {
   subscriber: '/dashboard/crm/subscribers',
   ticket: '/dashboard/assurance',
-  // Contratos exige `crm.expedientes.read` en el servidor (no el de suscriptores) y lo sirve también a auditoría,
-  // que no ve Suscriptores en el menú.
-  contract: '/dashboard/crm/expedientes',
+  // `contract` no figura: su grupo lo decide `crm.contracts.read`, que ningún ítem del menú implica.
   opportunity: '/dashboard/crm/expedientes',
   execution_order: '/dashboard/operations',
   equipment: '/dashboard/inventory',
@@ -206,9 +205,10 @@ const NAV_HREF_BY_TYPE: Record<SearchableType, string> = {
  * con `PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP`, la misma constante que usan los proveedores. El menú
  * muestra módulos que el servidor no busca para ese rol (ventas ve Operaciones): sin el techo la
  * ayuda los nombraría y la consulta saldría sin nada que buscar.
- * Suscriptores, equipos y tickets no pasan por el techo de rol (ADR-120 D6, D-7 y ola 4 D-9): su
- * grupo sale del permiso, porque el ítem del menú solo existe con él. Las órdenes de trabajo
- * también salen del permiso, pero «Operaciones» se ve con solo leer tareas: si se pasa
+ * Suscriptores, equipos y tickets no pasan por el techo de rol (ADR-120 D6, D-7 y ola 4 D-9), y
+ * oportunidades tampoco (ola 5 D-5: su ítem del menú exige `crm.expedientes.list`); contratos
+ * exige `crm.contracts.read` y no tiene ítem propio. Su grupo sale del permiso, porque el ítem del
+ * menú solo existe con él. Las órdenes de trabajo también salen del permiso, pero «Operaciones» se ve con solo leer tareas: si se pasa
  * `hasPermission`, además exigen la lectura de órdenes (todas o asignadas).
  * Solo decide si se consulta y qué nombra la ayuda; el permiso real lo aplica el servidor y manda su
  * lista de grupos (spec §2.4). Los grupos con techo no se ofrecen sin rol conocido.
@@ -220,17 +220,23 @@ export function remoteTypesFor(
 ): SearchableType[] {
   const hrefs = new Set(links.map((link) => link.href));
   return SEARCHABLE_TYPES.filter((type) => {
-    if (!hrefs.has(NAV_HREF_BY_TYPE[type])) {
+    const href = NAV_HREF_BY_TYPE[type];
+    if (href && !hrefs.has(href)) {
       return false;
     }
     if (type === 'execution_order') {
       return !hasPermission || hasAnyOf(hasPermission, EXECUTION_ORDERS_READ_PERMISSIONS);
     }
+    // Contratos no cuelga de ningún ítem del menú: sin permisos conocidos no se ofrece.
+    if (type === 'contract') {
+      return Boolean(hasPermission?.(AccessPermissionKey.CRM_CONTRACTS_READ));
+    }
     return (
       type === 'subscriber' ||
+      type === 'opportunity' ||
       type === 'equipment' ||
       type === 'ticket' ||
-      (PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP[type] as readonly string[]).includes(role ?? '')
+      (PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP.user as readonly string[]).includes(role ?? '')
     );
   });
 }
@@ -326,8 +332,15 @@ function gotoLeads(links: ReadonlyArray<GlobalSearchNavLink>, query: string): bo
 const NO_LOCATION_LABEL = 'Sin ubicación';
 
 /** Municipio con respaldo; un titular bloqueado o anonimizado no lleva ni el respaldo (P-7). */
-function locationOf(municipality: string | null, protectedHolder = false): string {
-  return protectedHolder ? '' : formatLocationLabel(municipality) || NO_LOCATION_LABEL;
+function locationOf(
+  municipality: string | null,
+  protectedHolder = false,
+  addressRestricted = false,
+): string {
+  if (protectedHolder) return '';
+  // ADR-120 D-3: sin `address.list` la API no entrega el municipio; no es «Sin ubicación».
+  if (addressRestricted) return DOCUMENT_RESTRICTED_LABEL;
+  return formatLocationLabel(municipality) || NO_LOCATION_LABEL;
 }
 
 /** «Doc. ···1234»: solo los últimos dígitos y siempre tres puntos, sin revelar el largo (CA-45). */
@@ -373,7 +386,18 @@ interface ItemView {
   route: string;
 }
 
-function itemView(item: PortalSearchItem): ItemView | null {
+/** Lo que el usuario no puede ver; lo decide el permiso, no el rol (ADR-120). */
+export interface SearchViewAccess {
+  /** Sin `address.list` la API no entrega el municipio (D-3). */
+  addressRestricted: boolean;
+  /** Sin `crm.expedientes.read` la ficha de la oportunidad no abre: el resultado lleva al listado. */
+  canOpenExpediente: boolean;
+}
+
+const OPEN_ACCESS: SearchViewAccess = { addressRestricted: false, canOpenExpediente: true };
+
+function itemView(item: PortalSearchItem, access: SearchViewAccess): ItemView | null {
+  const { addressRestricted } = access;
   switch (item.type) {
     case 'subscriber': {
       const protectedHolder = item.privacy !== 'none';
@@ -409,11 +433,13 @@ function itemView(item: PortalSearchItem): ItemView | null {
             : item.title?.trim() || 'Oportunidad sin nombre',
         detail: joinDetail([
           formatAcquisitionChannel(item.channel),
-          locationOf(item.municipality, item.privacy !== 'none'),
+          locationOf(item.municipality, item.privacy !== 'none', addressRestricted),
           formatAssuranceDateTime(item.createdAt),
         ]),
         status: formatExpedienteStatus(item.status),
-        route: `/dashboard/crm/expedientes/${item.id}`,
+        route: access.canOpenExpediente
+          ? `/dashboard/crm/expedientes/${item.id}`
+          : '/dashboard/crm/expedientes',
       };
     case 'ticket':
       return {
@@ -430,7 +456,7 @@ function itemView(item: PortalSearchItem): ItemView | null {
         title: formatContractAlias(item.title) || 'Contrato sin alias',
         detail: joinDetail([
           item.planName?.trim() || 'Sin plan',
-          locationOf(item.municipality, item.privacy !== 'none'),
+          locationOf(item.municipality, item.privacy !== 'none', addressRestricted),
         ]),
         status: CONTRACT_STATUS_META[item.status]?.label ?? '',
         route: `/dashboard/crm/subscribers/${item.subscriberId}/services/${item.id}`,
@@ -470,8 +496,11 @@ function itemView(item: PortalSearchItem): ItemView | null {
 }
 
 /** Fila de un resultado del servidor; `null` si su tipo aún no tiene destino por id (CA-30). */
-export function toGlobalSearchItem(item: PortalSearchItem): GlobalSearchItem | null {
-  const view = itemView(item);
+export function toGlobalSearchItem(
+  item: PortalSearchItem,
+  access: SearchViewAccess = OPEN_ACCESS,
+): GlobalSearchItem | null {
+  const view = itemView(item, access);
   if (!view || !isSearchableType(item.type)) {
     return null;
   }
@@ -501,7 +530,11 @@ interface BuiltGroup {
  * Un grupo del servidor. El registro de «Mejor coincidencia» sale de su grupo y de su total, así no
  * se repite ni cambia el «Hay N más» (CA-29).
  */
-function remoteGroup(group: PortalSearchGroup, exactId: string | null): BuiltGroup {
+function remoteGroup(
+  group: PortalSearchGroup,
+  exactId: string | null,
+  access: SearchViewAccess,
+): BuiltGroup {
   const key = group.type;
   const label = GLOBAL_SEARCH_GROUP_LABELS[key];
 
@@ -510,7 +543,7 @@ function remoteGroup(group: PortalSearchGroup, exactId: string | null): BuiltGro
     return { group: { key, label, total: 0, state: 'error', items: [] }, best: null };
   }
 
-  const mapped = group.items.flatMap((item) => toGlobalSearchItem(item) ?? []);
+  const mapped = group.items.flatMap((item) => toGlobalSearchItem(item, access) ?? []);
   const best = exactId ? (mapped.find((item) => item.id === `${key}:${exactId}`) ?? null) : null;
   const rest = mapped.filter((item) => item !== best);
 
@@ -546,6 +579,7 @@ export function buildSessionExpiredSnapshot(query: string): GlobalSearchSnapshot
 export function buildFailedSnapshot(
   query: string,
   links: ReadonlyArray<GlobalSearchNavLink>,
+  access: SearchViewAccess = OPEN_ACCESS,
 ): GlobalSearchSnapshot {
   const goto = buildModuleGroup(links, query);
   return {
@@ -587,11 +621,16 @@ export function buildSnapshot(
   query: string,
   result: PortalSearchResult | null,
   links: ReadonlyArray<GlobalSearchNavLink>,
+  access: SearchViewAccess = OPEN_ACCESS,
 ): GlobalSearchSnapshot {
   const goto = buildModuleGroup(links, query);
   const served = (result?.groups ?? []).filter((group) => isSearchableType(group.type));
   const built = served.map((group) =>
-    remoteGroup(group, result?.exactMatch?.type === group.type ? result.exactMatch.id : null),
+    remoteGroup(
+      group,
+      result?.exactMatch?.type === group.type ? result.exactMatch.id : null,
+      access,
+    ),
   );
   const exact = built.find((entry) => entry.best)?.best ?? null;
   const remoteGroups = built.flatMap((entry) => entry.group ?? []);

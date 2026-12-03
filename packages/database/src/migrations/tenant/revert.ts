@@ -95,6 +95,7 @@ export const MIGRATIONS_REQUIRING_DESTRUCTIVE_FLAG: readonly string[] = [
   'AccessOla2KeysSuspensions2300000000230',
   'AccessInventoryBillingOrgKeys2310000000231',
   'AccessTasksAssuranceKeys2320000000232',
+  'AccessCrmKeys2330000000233',
 ];
 
 /** Migraciones cuyo down() cuenta filas incompatibles y aborta antes de alterar el schema. */

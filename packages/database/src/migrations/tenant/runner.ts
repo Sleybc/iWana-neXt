@@ -189,6 +189,7 @@ import { MigrationUispUsersSinDatosName2290000000229 } from './229_migration_uis
 import { AccessOla2KeysSuspensions2300000000230 } from './230_access_ola2_keys_suspensions';
 import { AccessInventoryBillingOrgKeys2310000000231 } from './231_access_inventory_billing_org_keys';
 import { AccessTasksAssuranceKeys2320000000232 } from './232_access_tasks_assurance_keys';
+import { AccessCrmKeys2330000000233 } from './233_access_crm_keys';
 import { DataSource, MigrationInterface, QueryRunner } from 'typeorm';
 import { SafeTypeOrmLogger } from '../../safe-typeorm.logger';
 import { isMigrationDeferred, type DeferrableMigration } from '../shared/deferred-migration.util';
@@ -459,6 +460,7 @@ export const TENANT_MIGRATIONS: (new () => MigrationInterface)[] = [
   AccessOla2KeysSuspensions2300000000230,
   AccessInventoryBillingOrgKeys2310000000231,
   AccessTasksAssuranceKeys2320000000232,
+  AccessCrmKeys2330000000233,
 ];
 
 const MIGRATION_LOCK_NAMESPACE = 42;

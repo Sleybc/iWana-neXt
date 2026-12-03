@@ -11,6 +11,7 @@ import {
   READ_SCOPE_PERMISSIONS_KEY,
   type ReadScopePermissionsInput,
 } from '../decorators/read-scope-permissions.decorator';
+import { BLOCKED_DATA_READ_ALTERNATIVE_KEY } from '../decorators/blocked-data-read-alternative.decorator';
 import { EffectivePermissionsService } from '../services/effective-permissions.service';
 
 /** Reflector que responde por clave: permisos exigidos y, si se da, el marcador de sede. */
@@ -339,5 +340,44 @@ describe('PermissionsGuard', () => {
     expect(service.getEffectivePermissionsForUser).toHaveBeenCalledWith('usr-site', 'site-1');
     expect(request['readAccessScope']).toBe('ASSIGNED');
     expect(request).not.toHaveProperty('effectivePermissions');
+  });
+
+  describe('@BlockedDataReadAlternative (H3)', () => {
+    const guardWith = (granted: AccessPermissionKey[], alternative: boolean) => {
+      const reflector = {
+        getAllAndOverride: jest.fn((key: string) => {
+          if (key === PERMISSIONS_KEY) return [AccessPermissionKey.CRM_EXPEDIENTES_READ];
+          if (key === BLOCKED_DATA_READ_ALTERNATIVE_KEY) return alternative ? true : undefined;
+          return undefined;
+        }),
+      } as unknown as Reflector;
+      const service = {
+        getEffectivePermissionsForUser: jest.fn().mockResolvedValue(granted),
+      } as unknown as EffectivePermissionsService;
+      return new PermissionsGuard(reflector, service);
+    };
+    const user = { sub: 'usr-1', role: UserRole.TECHNICIAN };
+
+    it('deja pasar a quien ve titulares bloqueados sin la clave de la ruta', async () => {
+      for (const key of [
+        AccessPermissionKey.CRM_BLOCKED_DATA_READ,
+        AccessPermissionKey.PRIVACY_READ,
+      ]) {
+        await expect(guardWith([key], true).canActivate(buildExecutionContext(user))).resolves.toBe(
+          true,
+        );
+      }
+    });
+
+    it('rechaza sin la marca o sin ninguna de las dos claves', async () => {
+      await expect(
+        guardWith([AccessPermissionKey.CRM_BLOCKED_DATA_READ], false).canActivate(
+          buildExecutionContext(user),
+        ),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      await expect(
+        guardWith([], true).canActivate(buildExecutionContext(user)),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+    });
   });
 });

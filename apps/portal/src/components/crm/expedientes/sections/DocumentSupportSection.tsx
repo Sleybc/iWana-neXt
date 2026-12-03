@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { AccessPermissionKey } from '@iwana/shared';
 import { Badge, Button, FormStatus } from '@iwana/ui';
 import { CheckCircle2, Eye, FileBadge2, FileText, Loader2, Trash2, Upload } from 'lucide-react';
 import {
@@ -9,6 +10,7 @@ import {
   type ExpedienteDocumentItem,
   type ExpedienteDocumentSupportResponse,
 } from '@/lib/api-client';
+import { usePermissions } from '@/components/access-control/permissions-context';
 import { getSafeCrmErrorMessage } from '../crm-error-message';
 
 interface DocumentSupportSectionProps {
@@ -156,6 +158,7 @@ export function DocumentSupportSection({
   personType,
   onSaved,
 }: DocumentSupportSectionProps) {
+  const canManage = usePermissions().hasPermission(AccessPermissionKey.CRM_EXPEDIENTES_MANAGE);
   const inputRefs = useRef<Record<string, HTMLInputElement | null>>({});
   const [expandedHistoryIds, setExpandedHistoryIds] = useState<Set<string>>(new Set());
   const [payload, setPayload] = useState<ExpedienteDocumentSupportResponse | null>(null);
@@ -400,35 +403,39 @@ export function DocumentSupportSection({
                 </div>
 
                 <div className="flex w-full flex-col gap-2 lg:w-auto lg:min-w-[220px]">
-                  <input
-                    ref={(node) => {
-                      inputRefs.current[document.key] = node;
-                    }}
-                    type="file"
-                    className="hidden"
-                    aria-label={`Cargar documento para ${document.label}`}
-                    accept=".pdf,.png,.jpg,.jpeg,.webp"
-                    onChange={(event) => {
-                      const file = event.target.files?.[0];
-                      if (!file) {
-                        return;
-                      }
-                      void handleUpload(document.key, file);
-                      event.target.value = '';
-                    }}
-                  />
+                  {canManage ? (
+                    <>
+                      <input
+                        ref={(node) => {
+                          inputRefs.current[document.key] = node;
+                        }}
+                        type="file"
+                        className="hidden"
+                        aria-label={`Cargar documento para ${document.label}`}
+                        accept=".pdf,.png,.jpg,.jpeg,.webp"
+                        onChange={(event) => {
+                          const file = event.target.files?.[0];
+                          if (!file) {
+                            return;
+                          }
+                          void handleUpload(document.key, file);
+                          event.target.value = '';
+                        }}
+                      />
 
-                  <Button
-                    type="button"
-                    variant="primary"
-                    size="sm"
-                    loading={savingKey === document.key}
-                    disabled={isDocumentBusy}
-                    onClick={() => inputRefs.current[document.key]?.click()}
-                  >
-                    <Upload className="h-4 w-4" aria-hidden="true" />
-                    {currentVersion ? 'Reemplazar archivo' : 'Subir archivo'}
-                  </Button>
+                      <Button
+                        type="button"
+                        variant="primary"
+                        size="sm"
+                        loading={savingKey === document.key}
+                        disabled={isDocumentBusy}
+                        onClick={() => inputRefs.current[document.key]?.click()}
+                      >
+                        <Upload className="h-4 w-4" aria-hidden="true" />
+                        {currentVersion ? 'Reemplazar archivo' : 'Subir archivo'}
+                      </Button>
+                    </>
+                  ) : null}
 
                   {currentVersion?.downloadUrl ? (
                     <Button type="button" variant="secondary" size="sm" asChild>
@@ -439,73 +446,77 @@ export function DocumentSupportSection({
                     </Button>
                   ) : null}
 
-                  <Button
-                    type="button"
-                    variant="softDestructive"
-                    size="sm"
-                    loading={
-                      currentVersion
-                        ? savingKey === `delete:${document.key}:${currentVersion.id}`
-                        : false
-                    }
-                    disabled={!currentVersion || isDocumentBusy}
-                    aria-label={`Eliminar versión actual de ${document.label}`}
-                    title={`Eliminar versión actual de ${document.label}`}
-                    onClick={() =>
-                      currentVersion &&
-                      void handleDeleteVersion(
-                        document.key,
-                        document.label,
-                        currentVersion.id,
-                        currentVersion.fileName,
-                      )
-                    }
-                  >
-                    <Trash2 className="h-4 w-4" aria-hidden="true" />
-                    Eliminar archivo
-                  </Button>
+                  {canManage ? (
+                    <Button
+                      type="button"
+                      variant="softDestructive"
+                      size="sm"
+                      loading={
+                        currentVersion
+                          ? savingKey === `delete:${document.key}:${currentVersion.id}`
+                          : false
+                      }
+                      disabled={!currentVersion || isDocumentBusy}
+                      aria-label={`Eliminar versión actual de ${document.label}`}
+                      title={`Eliminar versión actual de ${document.label}`}
+                      onClick={() =>
+                        currentVersion &&
+                        void handleDeleteVersion(
+                          document.key,
+                          document.label,
+                          currentVersion.id,
+                          currentVersion.fileName,
+                        )
+                      }
+                    >
+                      <Trash2 className="h-4 w-4" aria-hidden="true" />
+                      Eliminar archivo
+                    </Button>
+                  ) : null}
 
-                  <div className="grid grid-cols-3 gap-2 pt-1">
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      loading={savingKey === `${document.key}:OBSERVED`}
-                      disabled={!currentVersion || isDocumentBusy}
-                      onClick={() =>
-                        currentVersion &&
-                        void handleStatusChange(document.key, currentVersion.id, 'OBSERVED')
-                      }
-                    >
-                      Observar
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      loading={savingKey === `${document.key}:APPROVED`}
-                      disabled={!currentVersion || isDocumentBusy}
-                      onClick={() =>
-                        currentVersion &&
-                        void handleStatusChange(document.key, currentVersion.id, 'APPROVED')
-                      }
-                    >
-                      Aprobar
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="destructive"
-                      size="sm"
-                      loading={savingKey === `${document.key}:REJECTED`}
-                      disabled={!currentVersion || isDocumentBusy}
-                      onClick={() =>
-                        currentVersion &&
-                        void handleStatusChange(document.key, currentVersion.id, 'REJECTED')
-                      }
-                    >
-                      Rechazar
-                    </Button>
-                  </div>
+                  {canManage ? (
+                    <div className="grid grid-cols-3 gap-2 pt-1">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        loading={savingKey === `${document.key}:OBSERVED`}
+                        disabled={!currentVersion || isDocumentBusy}
+                        onClick={() =>
+                          currentVersion &&
+                          void handleStatusChange(document.key, currentVersion.id, 'OBSERVED')
+                        }
+                      >
+                        Observar
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        loading={savingKey === `${document.key}:APPROVED`}
+                        disabled={!currentVersion || isDocumentBusy}
+                        onClick={() =>
+                          currentVersion &&
+                          void handleStatusChange(document.key, currentVersion.id, 'APPROVED')
+                        }
+                      >
+                        Aprobar
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="destructive"
+                        size="sm"
+                        loading={savingKey === `${document.key}:REJECTED`}
+                        disabled={!currentVersion || isDocumentBusy}
+                        onClick={() =>
+                          currentVersion &&
+                          void handleStatusChange(document.key, currentVersion.id, 'REJECTED')
+                        }
+                      >
+                        Rechazar
+                      </Button>
+                    </div>
+                  ) : null}
 
                   <Button
                     type="button"

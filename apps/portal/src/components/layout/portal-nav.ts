@@ -71,7 +71,7 @@ export const navGroups: NavGroup[] = [
         href: '/dashboard/crm/expedientes',
         label: 'Oportunidades',
         icon: BriefcaseBusiness,
-        permission: AccessPermissionKey.CRM_EXPEDIENTES_READ,
+        permission: AccessPermissionKey.CRM_EXPEDIENTES_LIST,
       },
       {
         href: '/dashboard/crm/subscribers',

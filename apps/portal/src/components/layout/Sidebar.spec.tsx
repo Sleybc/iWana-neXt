@@ -49,7 +49,7 @@ jest.mock('./TenantSeal', () => ({
 }));
 
 const ALL_NAV_PERMISSIONS: AccessPermissionKey[] = [
-  AccessPermissionKey.CRM_EXPEDIENTES_READ,
+  AccessPermissionKey.CRM_EXPEDIENTES_LIST,
   AccessPermissionKey.CRM_SUBSCRIBERS_LIST,
   AccessPermissionKey.WFM_SCHEDULE_READ,
   AccessPermissionKey.ASSURANCE_TICKETS_READ,

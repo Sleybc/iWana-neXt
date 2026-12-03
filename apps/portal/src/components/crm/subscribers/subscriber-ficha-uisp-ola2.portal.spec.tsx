@@ -464,6 +464,7 @@ describe('Ficha del suscriptor — ola 2 (A, B, G)', () => {
         AccessPermissionKey.BILLING_INVOICES_MANAGE,
         // Decisión del usuario (2026-11-10): Documento lo habilita el permiso de subir soportes.
         AccessPermissionKey.CRM_EXPEDIENTES_MANAGE,
+        AccessPermissionKey.CRM_CONTRACTS_MANAGE,
         AccessPermissionKey.ASSURANCE_TICKETS_MANAGE,
         AccessPermissionKey.WFM_SCHEDULE_MANAGE,
       ]);
@@ -499,7 +500,7 @@ describe('Ficha del suscriptor — ola 2 (A, B, G)', () => {
       },
     );
 
-    it('las claves de escritura del suscriptor (create, status.manage, annotate) no ofrecen Servicio: el alta de contrato es de crm.expedientes.manage (ADR-120)', async () => {
+    it('las claves de escritura del suscriptor (create, status.manage, annotate) no ofrecen Servicio: el alta de contrato es de crm.contracts.manage (ADR-120)', async () => {
       mockGranted.current = new Set([
         ...READ_PERMISSIONS,
         AccessPermissionKey.CRM_SUBSCRIBERS_CREATE,
@@ -510,11 +511,24 @@ describe('Ficha del suscriptor — ola 2 (A, B, G)', () => {
       expect(screen.queryByRole('button', { name: 'Registrar' })).not.toBeInTheDocument();
     });
 
-    it('con crm.expedientes.manage ofrece Documento y Servicio, y Servicio lleva a la pestaña Servicios', async () => {
+    it.each([
+      ['Documento', AccessPermissionKey.CRM_EXPEDIENTES_MANAGE],
+      ['Servicio', AccessPermissionKey.CRM_CONTRACTS_MANAGE],
+    ])('%s depende solo de su clave: no arrastra a la otra', async (label, key) => {
+      const user = userEvent.setup();
+      mockGranted.current = new Set([...READ_PERMISSIONS, key]);
+      await renderFicha();
+      await user.click(screen.getByRole('button', { name: 'Registrar' }));
+      const items = await screen.findAllByRole('menuitem');
+      expect(items.map((item) => item.textContent)).toEqual([label]);
+    });
+
+    it('con crm.expedientes.manage y crm.contracts.manage ofrece Documento y Servicio, y Servicio lleva a la pestaña Servicios', async () => {
       const user = userEvent.setup();
       mockGranted.current = new Set([
         ...READ_PERMISSIONS,
         AccessPermissionKey.CRM_EXPEDIENTES_MANAGE,
+        AccessPermissionKey.CRM_CONTRACTS_MANAGE,
       ]);
       await renderFicha();
       await user.click(screen.getByRole('button', { name: 'Registrar' }));

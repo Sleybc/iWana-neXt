@@ -28,6 +28,7 @@ import {
   contractSignedPdfJobId,
   type ContractSignatureCommand,
   type ContractSignatureResponse,
+  AccessPermissionKey,
 } from '@iwana/shared';
 import {
   ENCRYPTED_OBJECT_CONTENT_TYPE,
@@ -143,12 +144,14 @@ export class ContractSignatureService implements OnModuleDestroy {
     contractId: string,
     command: ContractSignatureCommand,
     actor: JwtPayload,
+    permissions: readonly AccessPermissionKey[] | undefined,
   ): Promise<ContractSignatureResponse> {
     const contract = await this.contractsService.findOne(contractId);
     await this.generationService.assertExecutionOrderAccess(
       contract,
       command.executionOrderId,
       actor,
+      permissions,
     );
     const replay = await this.replay(contractId, command.idempotencyKey);
     if (replay) return replay;
@@ -256,9 +259,15 @@ export class ContractSignatureService implements OnModuleDestroy {
     generationId: string,
     executionOrderId: string,
     actor: JwtPayload,
+    permissions: readonly AccessPermissionKey[] | undefined,
   ): Promise<Buffer> {
     const contract = await this.contractsService.findOne(contractId);
-    await this.generationService.assertExecutionOrderAccess(contract, executionOrderId, actor);
+    await this.generationService.assertExecutionOrderAccess(
+      contract,
+      executionOrderId,
+      actor,
+      permissions,
+    );
     const generation = await this.findGeneration(contractId, generationId);
     if (
       !generation ||

@@ -559,7 +559,7 @@ export interface AuditLogEntry {
   entityId: string;
   oldValue: Record<string, unknown> | null;
   newValue: Record<string, unknown> | null;
-  ipAddress: string | null;
+  ipAddress?: string | null;
   userAgent: string | null;
   requestId: string | null;
   createdAt: string;
@@ -6492,7 +6492,7 @@ export interface ConsentRecordItem {
   status: string;
   channel: string;
   obtainedAt: string;
-  ipAddress: string | null;
+  ipAddress?: string | null;
   legalTextVersion: string;
   evidenceRef: string | null;
 }

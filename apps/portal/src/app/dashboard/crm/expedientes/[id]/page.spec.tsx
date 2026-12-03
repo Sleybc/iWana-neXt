@@ -115,6 +115,9 @@ jest.mock('@/components/crm/expedientes/sections/ExpedienteSections', () => ({
       <button type="button" onClick={() => onSaveSection('contact')}>
         Guardar sección
       </button>
+      <button type="button" onClick={() => onSaveSection('technical_feasibility')}>
+        Guardar viabilidad
+      </button>
       <button type="button" onClick={() => onSaveSection('identification')}>
         Guardar identificación
       </button>
@@ -395,6 +398,9 @@ function buildExpedienteBootstrapResponse(
   };
 }
 
+// Conjunto vacío = permisos sin resolver: los grupos de campos no se restringen (subscriber-field-access).
+const NO_RESOLVED_PERMISSIONS = new Set<string>();
+
 describe('ExpedienteDetailPage', () => {
   beforeEach(() => {
     jest.clearAllMocks();
@@ -402,8 +408,10 @@ describe('ExpedienteDetailPage', () => {
     currentUserRole = 'SALES';
     mockUsePermissions.mockReturnValue({
       status: 'ready',
+      effectivePermissions: NO_RESOLVED_PERMISSIONS,
       hasPermission: (permission: AccessPermissionKey) =>
         permission === AccessPermissionKey.CRM_EXPEDIENTES_MANAGE ||
+        permission === AccessPermissionKey.CRM_EXPEDIENTES_TRANSITION ||
         permission === AccessPermissionKey.CRM_EXPEDIENTES_RETRY_CONVERSION,
     });
 
@@ -551,11 +559,18 @@ describe('ExpedienteDetailPage', () => {
   });
 
   it.each(['SALES', 'SUPPORT', 'TECHNICIAN'])(
-    'muestra el motivo y el siguiente paso a %s aunque tenga el permiso',
+    'muestra el motivo y el siguiente paso a %s con todas las claves salvo crm.expedientes.retry_conversion',
     async (role) => {
       currentUserRole = role;
-      const hasPermission = jest.fn().mockReturnValue(true);
-      mockUsePermissions.mockReturnValue({ status: 'ready', hasPermission });
+      const hasPermission = jest.fn(
+        (permission: AccessPermissionKey) =>
+          permission !== AccessPermissionKey.CRM_EXPEDIENTES_RETRY_CONVERSION,
+      );
+      mockUsePermissions.mockReturnValue({
+        status: 'ready',
+        effectivePermissions: NO_RESOLVED_PERMISSIONS,
+        hasPermission,
+      });
       crmApiMock.getExpedienteBootstrap.mockResolvedValue(
         buildExpedienteBootstrapResponse(
           {
@@ -579,10 +594,6 @@ describe('ExpedienteDetailPage', () => {
       expect(
         screen.queryByRole('button', { name: 'Reintentar conversión' }),
       ).not.toBeInTheDocument();
-      expect(hasPermission).toHaveBeenCalledWith(AccessPermissionKey.PRIVACY_READ);
-      expect(hasPermission).not.toHaveBeenCalledWith(
-        AccessPermissionKey.CRM_EXPEDIENTES_RETRY_CONVERSION,
-      );
       expect(crmApiMock.retryExpedienteConversion).not.toHaveBeenCalled();
     },
   );
@@ -595,7 +606,11 @@ describe('ExpedienteDetailPage', () => {
         (permission: AccessPermissionKey) =>
           permission === AccessPermissionKey.CRM_EXPEDIENTES_RETRY_CONVERSION,
       );
-      mockUsePermissions.mockReturnValue({ status: 'ready', hasPermission });
+      mockUsePermissions.mockReturnValue({
+        status: 'ready',
+        effectivePermissions: NO_RESOLVED_PERMISSIONS,
+        hasPermission,
+      });
       crmApiMock.getExpedienteBootstrap.mockResolvedValue(
         buildExpedienteBootstrapResponse(
           {
@@ -624,7 +639,11 @@ describe('ExpedienteDetailPage', () => {
   it('oculta el reintento al administrador si falta crm.expedientes.retry_conversion', async () => {
     currentUserRole = 'ADMIN';
     const hasPermission = jest.fn().mockReturnValue(false);
-    mockUsePermissions.mockReturnValue({ status: 'ready', hasPermission });
+    mockUsePermissions.mockReturnValue({
+      status: 'ready',
+      effectivePermissions: NO_RESOLVED_PERMISSIONS,
+      hasPermission,
+    });
     crmApiMock.getExpedienteBootstrap.mockResolvedValue(
       buildExpedienteBootstrapResponse(
         {
@@ -652,11 +671,13 @@ describe('ExpedienteDetailPage', () => {
     expect(crmApiMock.retryExpedienteConversion).not.toHaveBeenCalled();
   });
 
-  it('ignora una invocación del reintento para un rol no permitido', async () => {
-    currentUserRole = 'SALES';
+  it('ignora una invocación del reintento sin crm.expedientes.retry_conversion', async () => {
+    currentUserRole = 'ADMIN';
     mockUsePermissions.mockReturnValue({
       status: 'ready',
-      hasPermission: () => true,
+      effectivePermissions: NO_RESOLVED_PERMISSIONS,
+      hasPermission: (permission: AccessPermissionKey) =>
+        permission !== AccessPermissionKey.CRM_EXPEDIENTES_RETRY_CONVERSION,
     });
     crmApiMock.getExpedienteBootstrap.mockResolvedValue(
       buildExpedienteBootstrapResponse(
@@ -1062,6 +1083,24 @@ describe('ExpedienteDetailPage', () => {
     expect(invalidateExpedienteTimelineCache).toHaveBeenCalledWith('tenant-id:tenant-1', 'exp-1');
   });
 
+  it('sin crm.expedientes.transition no ofrece cambiar el estado ni aplicar la sugerencia', async () => {
+    mockUsePermissions.mockReturnValue({
+      status: 'ready',
+      effectivePermissions: NO_RESOLVED_PERMISSIONS,
+      hasPermission: (permission: AccessPermissionKey) =>
+        permission === AccessPermissionKey.CRM_EXPEDIENTES_MANAGE,
+    });
+    render(<ExpedienteDetailPage />);
+
+    expect(
+      await screen.findByText(
+        'Tu perfil no permite cambiar el estado comercial de la oportunidad.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Aplicar sugerencia' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Aplicar transición' })).not.toBeInTheDocument();
+  });
+
   it('CA-E3-03 muestra el 422 de activación con enlace a la ficha del suscriptor', async () => {
     crmApiMock.getExpedienteBootstrap.mockResolvedValue(
       buildExpedienteBootstrapResponse(
@@ -1129,6 +1168,61 @@ describe('ExpedienteDetailPage', () => {
       );
     });
     expect(invalidateExpedienteTimelineCache).toHaveBeenCalledWith('tenant-id:tenant-1', 'exp-1');
+  });
+
+  describe.each([
+    { granted: false, label: 'sin' },
+    { granted: true, label: 'con' },
+  ])('guardado $label contact.read y address.read (SEC5-04)', ({ granted }) => {
+    const GROUPS = [
+      AccessPermissionKey.CRM_SUBSCRIBERS_CONTACT_READ,
+      AccessPermissionKey.CRM_SUBSCRIBERS_ADDRESS_READ,
+    ];
+    beforeEach(() => {
+      mockUsePermissions.mockReturnValue({
+        status: 'ready',
+        effectivePermissions: new Set<string>(['resuelto']),
+        hasPermission: (permission: AccessPermissionKey) =>
+          permission === AccessPermissionKey.CRM_EXPEDIENTES_MANAGE ||
+          (granted && GROUPS.includes(permission)),
+      });
+    });
+
+    async function openManagement() {
+      render(<ExpedienteDetailPage />);
+      fireEvent.click(await screen.findByRole('button', { name: 'Gestión' }));
+      await screen.findByText('Contenido gestión');
+    }
+
+    it('el contacto alterno solo se reenvía con el grupo de contacto', async () => {
+      await openManagement();
+      fireEvent.click(screen.getByRole('button', { name: 'Guardar sección' }));
+
+      await waitFor(() => expect(crmApiMock.updateExpedienteSection).toHaveBeenCalled());
+      const payload = crmApiMock.updateExpedienteSection.mock.calls[0][2] as Record<
+        string,
+        unknown
+      >;
+      expect('altContactName' in payload).toBe(granted);
+      expect('altContactPhone' in payload).toBe(granted);
+    });
+
+    it('las coordenadas solo se reenvían con el grupo de dirección', async () => {
+      await openManagement();
+      fireEvent.click(screen.getByRole('button', { name: 'Guardar viabilidad' }));
+
+      await waitFor(() => expect(crmApiMock.updateExpedienteSection).toHaveBeenCalled());
+      const sections = crmApiMock.updateExpedienteSection.mock.calls.map((call) => call[1]);
+      const technical = crmApiMock.updateExpedienteSection.mock.calls[0][2] as Record<
+        string,
+        unknown
+      >;
+      expect(sections).toEqual(
+        granted ? ['technical_feasibility', 'location'] : ['technical_feasibility'],
+      );
+      expect('latitude' in technical).toBe(granted);
+      expect('longitude' in technical).toBe(granted);
+    });
   });
 
   it.each([

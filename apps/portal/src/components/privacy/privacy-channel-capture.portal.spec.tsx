@@ -20,9 +20,15 @@ import { CompliancePanel } from './CompliancePanel';
 // deshabilita y el alta se bloquea. Este spec prueba el alta de quien sí tiene el acceso.
 jest.mock('@/components/access-control/permissions-context', () => {
   const actual = jest.requireActual('@/components/access-control/permissions-context');
-  const granted = new Set(['crm.subscribers.document.read']);
+  // Registrar y revocar autorizaciones del expediente exigen `consents.manage` y `consents.revoke` (ADR-120 ola 5).
+  const granted = new Set([
+    'crm.subscribers.document.read',
+    'crm.expedientes.consents.manage',
+    'crm.expedientes.consents.revoke',
+  ]);
   return {
     ...actual,
+    __granted: granted,
     usePermissions: (() => {
       let ctx: Record<string, unknown> | undefined;
       return () =>
@@ -339,6 +345,38 @@ describe('captura del medio de autorización', () => {
       'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
       expect.objectContaining({ channel: ConsentChannel.TELEFONO }),
     );
+  });
+
+  describe('sin claves de autorizaciones (ADR-120 ola 5)', () => {
+    const grantedKeys = (
+      jest.requireMock('@/components/access-control/permissions-context') as {
+        __granted: Set<string>;
+      }
+    ).__granted;
+    const withoutKey = (key: string) => {
+      grantedKeys.delete(key);
+      return () => grantedKeys.add(key);
+    };
+
+    it('sin consents.manage no ofrece «Registrar autorización» pero sí revocar', async () => {
+      const restore = withoutKey('crm.expedientes.consents.manage');
+      render(<ConsentsPanel expedienteId="cccccccc-cccc-4ccc-8ccc-cccccccccccc" />);
+      await screen.findByText(/Medio histórico/);
+
+      expect(screen.queryByRole('button', { name: 'Registrar autorización' })).toBeNull();
+      expect(screen.getByRole('button', { name: /^Revocar/u })).toBeInTheDocument();
+      restore();
+    });
+
+    it('sin consents.revoke no ofrece «Revocar» pero sí registrar', async () => {
+      const restore = withoutKey('crm.expedientes.consents.revoke');
+      render(<ConsentsPanel expedienteId="cccccccc-cccc-4ccc-8ccc-cccccccccccc" />);
+      await screen.findByText(/Medio histórico/);
+
+      expect(screen.queryByRole('button', { name: /^Revocar/u })).toBeNull();
+      expect(screen.getByRole('button', { name: 'Registrar autorización' })).toBeInTheDocument();
+      restore();
+    });
   });
 
   it('registra una revocación del consentimiento desde el expediente', async () => {

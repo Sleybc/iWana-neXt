@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import type { BillingCycleOption, Contract, ContractStatus } from '@/lib/api-client';
 import { CONTRACT_STATUS_META, formatContractAlias, formatLocationLabel } from './subscriber-ui';
+import { useSubscriberActionAccess } from './subscriber-field-access';
 import { PrivacyAnonymizedBadge } from '@/components/privacy/PrivacyAnonymizedBadge';
 import { privacyDisplayValue } from '@/components/privacy/privacy-display';
 import { formatLifecycleDate, lifecycleReasonLabel } from './subscriber-lifecycle-ui';
@@ -132,7 +133,17 @@ export function ContractCard({
 
   const statusMeta = CONTRACT_STATUS_META[contract.status];
   // «Activar» vive como botón visible en el pie del borrador; el menú no lo repite.
-  const actions = ACTIONS_BY_STATUS[contract.status].filter((item) => item.action !== 'activate');
+  const access = useSubscriberActionAccess();
+  const canRunAction = (action: TransitionAction) =>
+    action === 'activate'
+      ? access.manageContracts
+      : action === 'archive'
+        ? access.overrideContracts
+        : access.manageStatus;
+  const actions = ACTIONS_BY_STATUS[contract.status].filter(
+    (item) => item.action !== 'activate' && canRunAction(item.action),
+  );
+  const canRemoveDraft = access.manageContracts && contract.status === 'DRAFT';
 
   const handleAction = async (action: TransitionAction) => {
     setMenuOpen(false);
@@ -257,7 +268,7 @@ export function ContractCard({
         </Badge>
 
         {/* Menú de acciones */}
-        {!privacyRestricted && !isArchived && (
+        {!privacyRestricted && !isArchived && (actions.length > 0 || canRemoveDraft) && (
           <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
             <DropdownMenuTrigger asChild>
               <Button
@@ -283,7 +294,7 @@ export function ContractCard({
                   {action.label}
                 </DropdownMenuItem>
               ))}
-              {contract.status === 'DRAFT' && (
+              {canRemoveDraft && (
                 <DropdownMenuItem
                   variant="danger"
                   className="min-h-11 gap-2"
@@ -350,7 +361,7 @@ export function ContractCard({
 
       {/* Acciones rápidas, al pie de la tarjeta */}
       <div className="mt-auto flex flex-wrap items-center justify-end gap-2 pt-3">
-        {contract.status === 'DRAFT' && !privacyRestricted ? (
+        {contract.status === 'DRAFT' && !privacyRestricted && access.manageContracts ? (
           <Button
             type="button"
             variant="secondary"

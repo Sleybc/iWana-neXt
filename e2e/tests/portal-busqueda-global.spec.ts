@@ -1002,8 +1002,8 @@ test.describe('Búsqueda global — API simulada: grupo Usuarios (B11)', () => {
     expectNoTermInRequests(world.api.calls, [USER_TERM, encodeURIComponent(USER_TERM), USER_EMAIL]);
   });
 
-  // Qué busca cada rol con los permisos de su plantilla: la intersección de su menú con los grupos que
-  // el servidor le sirve (`PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP`). Todos tienen `users.read`, pero `GET
+  // Qué busca cada rol con los permisos de su plantilla: sus claves y su menú (el techo de rol de
+  // `PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP` ya solo rige Usuarios). Todos tienen `users.read`, pero `GET
   // /users` es solo del administrador: ninguno ve Usuarios en el menú ni lo busca. Suscriptores no pasa
   // por el techo de rol (ADR-120): el menú y la búsqueda salen de `crm.subscribers.list`. Auditoría
   // tiene la ficha (`read`) pero no el listado, y talento humano no recibe ninguna clave de
@@ -1014,12 +1014,13 @@ test.describe('Búsqueda global — API simulada: grupo Usuarios (B11)', () => {
       permissions: ['users.read', ...CRM_SUBSCRIBER_KEYS.SUPPORT],
       subscribersInMenu: true,
       searches: true,
-      help: /^Busca suscriptores, o ve directo a un módulo\.$/u,
+      // Con `crm.contracts.read` y `crm.expedientes.list` de su plantilla (ADR-120 ola 5).
+      help: /^Busca suscriptores, contratos y oportunidades, o ve directo a un módulo\.$/u,
     },
     {
-      // Auditoría busca contratos (cuelgan de Oportunidades) y oportunidades, no suscriptores.
+      // Auditoría busca contratos (`crm.contracts.read`) y oportunidades (`crm.expedientes.list`), no suscriptores.
       role: 'AUDITOR',
-      permissions: ['users.read', ...CRM_SUBSCRIBER_KEYS.AUDITOR, 'crm.expedientes.read'],
+      permissions: ['users.read', ...CRM_SUBSCRIBER_KEYS.AUDITOR],
       subscribersInMenu: false,
       searches: true,
       help: /^Busca contratos y oportunidades, o ve directo a un módulo\.$/u,

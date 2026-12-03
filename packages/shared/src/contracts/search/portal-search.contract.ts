@@ -87,13 +87,12 @@ export type PortalSearchGroupType = (typeof PORTAL_SEARCH_GROUP_TYPES)[number];
 /**
  * Roles de tenant que pueden buscar cada grupo (ADR-119 D5): única fuente para los proveedores del
  * API y para el portal. `ip_assignment` no figura: ningún proveedor lo produce en la fase 1.
- * `subscriber`, `invoice`, `equipment`, `ticket` y `execution_order` tampoco: su grupo lo decide el
- * permiso (`crm.subscribers.list`, `billing.invoices.read`, `inventory.stock.read`, y la lectura
- * «todas» o «asignadas» de tickets y órdenes; ADR-120 D4, D-7 y ola 4 D-9).
+ * `subscriber`, `contract`, `opportunity`, `invoice`, `equipment`, `ticket` y `execution_order`
+ * tampoco: su grupo lo decide el permiso (`crm.subscribers.list`, `crm.contracts.read`,
+ * `crm.expedientes.list`, `billing.invoices.read`, `inventory.stock.read`, y la lectura «todas» o
+ * «asignadas» de tickets y órdenes; ADR-120 D4, D-7, ola 4 D-9 y ola 5 D-5).
  */
 export const PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP = {
-  contract: [UserRole.ADMIN, UserRole.SALES, UserRole.SUPPORT, UserRole.AUDITOR],
-  opportunity: [UserRole.ADMIN, UserRole.NOC, UserRole.SALES, UserRole.SUPPORT, UserRole.AUDITOR],
   user: [UserRole.ADMIN],
 } as const satisfies Partial<Record<PortalSearchGroupType, readonly UserRole[]>>;
 

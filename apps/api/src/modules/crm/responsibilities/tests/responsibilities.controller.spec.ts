@@ -1,5 +1,6 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { PlatformRole, UserRole } from '@iwana/shared';
+import { AccessPermissionKey } from '@iwana/shared';
+import { EffectivePermissionsService } from '../../../access-control/services/effective-permissions.service';
 import { ResponsibilitiesController } from '../responsibilities.controller';
 import { ResponsibilitiesService } from '../responsibilities.service';
 
@@ -45,7 +46,10 @@ describe('ResponsibilitiesController', () => {
 
     const module: TestingModule = await Test.createTestingModule({
       controllers: [ResponsibilitiesController],
-      providers: [{ provide: ResponsibilitiesService, useValue: mockService }],
+      providers: [
+        { provide: ResponsibilitiesService, useValue: mockService },
+        { provide: EffectivePermissionsService, useValue: {} },
+      ],
     }).compile();
 
     controller = module.get<ResponsibilitiesController>(ResponsibilitiesController);
@@ -108,30 +112,23 @@ describe('ResponsibilitiesController', () => {
     expect(result.data).toHaveLength(1);
   });
 
-  it('Authorization: all CRM roles have access', () => {
-    const crmRoles = [
-      UserRole.ADMIN,
-      UserRole.SALES,
-      UserRole.SUPPORT,
-      UserRole.TECHNICIAN,
-      UserRole.PARTNER,
-      PlatformRole.SYSTEM_ADMIN,
-    ];
-
-    const controllerPrototype = Object.getOwnPropertyDescriptors(
-      ResponsibilitiesController.prototype,
-    );
-
-    expect(controllerPrototype.getResponsibility).toBeDefined();
-    expect(controllerPrototype.updateResponsibility).toBeDefined();
-    expect(controllerPrototype.getResponsibilityHistory).toBeDefined();
-
-    const getResponsibilityRoles = Reflect.getMetadata('roles', controller.getResponsibility);
-    const updateResponsibilityRoles = Reflect.getMetadata('roles', controller.updateResponsibility);
-    const getHistoryRoles = Reflect.getMetadata('roles', controller.getResponsibilityHistory);
-
-    expect(getResponsibilityRoles).toEqual(crmRoles);
-    expect(updateResponsibilityRoles).toEqual(crmRoles);
-    expect(getHistoryRoles).toEqual(crmRoles);
+  it('Authorization: cada ruta exige su clave de permiso y ya no declara roles (P5-5)', () => {
+    const keysOf = (handler: object) => Reflect.getMetadata('permissions', handler);
+    expect(keysOf(controller.getResponsibility)).toEqual([
+      AccessPermissionKey.CRM_EXPEDIENTES_RESPONSIBILITY_READ,
+    ]);
+    expect(keysOf(controller.updateResponsibility)).toEqual([
+      AccessPermissionKey.CRM_EXPEDIENTES_RESPONSIBILITY_MANAGE,
+    ]);
+    expect(keysOf(controller.getResponsibilityHistory)).toEqual([
+      AccessPermissionKey.CRM_EXPEDIENTES_RESPONSIBILITY_READ,
+    ]);
+    for (const handler of [
+      controller.getResponsibility,
+      controller.updateResponsibility,
+      controller.getResponsibilityHistory,
+    ]) {
+      expect(Reflect.getMetadata('roles', handler)).toBeUndefined();
+    }
   });
 });

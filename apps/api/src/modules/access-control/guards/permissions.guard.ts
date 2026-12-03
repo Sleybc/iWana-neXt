@@ -13,6 +13,7 @@ import {
   type ReadAccessScope,
   type ReadScopePermissionsInput,
 } from '../decorators/read-scope-permissions.decorator';
+import { BLOCKED_DATA_READ_ALTERNATIVE_KEY } from '../decorators/blocked-data-read-alternative.decorator';
 import { EffectivePermissionsService } from '../services/effective-permissions.service';
 
 /**
@@ -84,9 +85,17 @@ export class PermissionsGuard implements CanActivate {
     );
     // Con «cualquiera de» basta una de sus claves; sin él, todas (SR-03). `ALL` gana (D-1).
     const scope = readScope ? resolveReadAccessScope(grantedPermissions, readScope) : null;
+    const blockedAlternative =
+      this.reflector.getAllAndOverride<boolean | undefined>(BLOCKED_DATA_READ_ALTERNATIVE_KEY, [
+        context.getHandler(),
+        context.getClass(),
+      ]) === true &&
+      (grantedPermissions.has(AccessPermissionKey.PRIVACY_READ) ||
+        grantedPermissions.has(AccessPermissionKey.CRM_BLOCKED_DATA_READ));
     const allowed = readScope
       ? scope !== null
-      : requiredPermissions.every((permission) => grantedPermissions.has(permission));
+      : requiredPermissions.every((permission) => grantedPermissions.has(permission)) ||
+        blockedAlternative;
 
     if (!allowed) {
       throw new ForbiddenException({

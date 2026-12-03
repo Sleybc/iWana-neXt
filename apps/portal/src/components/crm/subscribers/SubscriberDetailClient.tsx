@@ -84,6 +84,7 @@ export function SubscriberDetailClient({ mode }: SubscriberDetailClientProps) {
   const canReadNetworkProvisioning = hasPermission(AccessPermissionKey.NETWORK_PROVISIONING_READ);
   const canRegisterPayment = hasPermission(AccessPermissionKey.BILLING_PAYMENTS_REGISTER);
   const canManageExpedientes = hasPermission(AccessPermissionKey.CRM_EXPEDIENTES_MANAGE);
+  const canManageContracts = hasPermission(AccessPermissionKey.CRM_CONTRACTS_MANAGE);
   const canManageTickets = hasPermission(AccessPermissionKey.ASSURANCE_TICKETS_MANAGE);
   const canManageVisits = hasPermission(AccessPermissionKey.WFM_SCHEDULE_MANAGE);
   // Etiquetas de la ficha: asignar y retirar es `annotate` (ADR-120 ola 1).
@@ -234,8 +235,8 @@ export function SubscriberDetailClient({ mode }: SubscriberDetailClientProps) {
       {
         id: 'servicio',
         label: 'Servicio',
-        // Alta de contrato: la API la exige con `crm.expedientes.manage`, no con claves del suscriptor.
-        allowed: canManageExpedientes,
+        // Alta de contrato: la API la exige con `crm.contracts.manage`, no con claves del suscriptor.
+        allowed: canManageContracts,
         onSelect: () => selectSubscriberTab('servicios'),
       },
     ];
@@ -249,6 +250,7 @@ export function SubscriberDetailClient({ mode }: SubscriberDetailClientProps) {
     canManageTickets,
     canManageVisits,
     canManageExpedientes,
+    canManageContracts,
     selectSubscriberTab,
   ]);
 
@@ -568,7 +570,7 @@ export function SubscriberDetailClient({ mode }: SubscriberDetailClientProps) {
                   )
                 }
                 createContractHref={
-                  canManageExpedientes && !anonymized ? newContractHref(subscriber.id) : null
+                  canManageContracts && !anonymized ? newContractHref(subscriber.id) : null
                 }
               />
             ) : null}

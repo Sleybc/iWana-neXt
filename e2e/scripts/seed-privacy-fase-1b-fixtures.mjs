@@ -30,6 +30,13 @@ if (!ROOT) throw new Error('No se encontró la raíz del workspace.');
 // Mutable: R4.1 lo fija al importar el seed, con el prefijo /api/v1 incluido.
 let API = process.env.API_BASE_URL ?? 'http://127.0.0.1:3000/api/v1';
 const ENV_FILE = path.join(ROOT, '.env.development.local');
+// Claves de Oportunidades de la plantilla AUDITOR (ADR-120 ola 5): lista, ficha y soportes.
+const AUDITOR_CRM_EXPEDIENTES_KEYS = [
+  'crm.expedientes.list',
+  'crm.expedientes.read',
+  'crm.expedientes.supports.read',
+];
+
 // Claves de CRM Suscriptores de la plantilla AUDITOR (ADR-120 ola 1; migración tenant 228): el actor
 // de privacidad lee la ficha y no escribe: el techo de AUDITOR nunca admitió lo que daba `manage`.
 const AUDITOR_CRM_SUBSCRIBER_KEYS = [
@@ -495,8 +502,8 @@ async function seedUsersAndProfiles(tenant, slug, suffix, adminPassword) {
     );
     const crmPermissionKeys = [
       ...AUDITOR_CRM_SUBSCRIBER_KEYS,
-      'crm.expedientes.read',
-      'crm.expedientes.manage',
+      // Techo de AUDITOR tras la ola 5 de ADR-120: lista, ficha y soportes; `manage` ya es de SALES y SUPPORT.
+      ...AUDITOR_CRM_EXPEDIENTES_KEYS,
       'commercial.catalog.read',
     ];
     const auditorCrmProfile = await ensureCustomProfile(
@@ -634,7 +641,8 @@ async function seedUsersAndProfiles(tenant, slug, suffix, adminPassword) {
   const privacyAdminPermissions = await verifyEffectivePermissions(slug, privacyAdminToken, [
     'privacy.read',
     'privacy.manage',
-    ...[...AUDITOR_CRM_SUBSCRIBER_KEYS, 'crm.expedientes.read', 'crm.expedientes.manage'],
+    ...AUDITOR_CRM_SUBSCRIBER_KEYS,
+    ...AUDITOR_CRM_EXPEDIENTES_KEYS,
   ]);
   await ensurePublishedAuthorizationText(slug, privacyAdminToken, suffix);
   const runnerToken = await tenantLogin(

@@ -1,5 +1,9 @@
 import { expect, test, type Request, type Response } from '@playwright/test';
-import { CRM_SUBSCRIBER_KEYS, crmSubscriberReadKeys } from './helpers/crm-subscriber-permissions';
+import {
+  CRM_EXPEDIENTES_ADMIN_KEYS,
+  CRM_SUBSCRIBER_KEYS,
+  crmSubscriberReadKeys,
+} from './helpers/crm-subscriber-permissions';
 import { mockEffectivePermissions } from './helpers/effective-permissions';
 import { seedPortalSession } from './helpers/portal-session';
 
@@ -148,8 +152,7 @@ async function setAuthSession(
     userId: 'user-uuid-admin-test',
     role: options.role ?? 'ADMIN',
     effectivePermissions: options.effectivePermissions ?? [
-      'crm.expedientes.read',
-      'crm.expedientes.manage',
+      ...CRM_EXPEDIENTES_ADMIN_KEYS,
       ...CRM_SUBSCRIBER_KEYS.ADMIN,
       'privacy.read',
       'commercial.catalog.read',
@@ -341,7 +344,7 @@ async function setupCrmMocks(
             userId: 'user-uuid-admin-test',
             role: options.role ?? 'ADMIN',
             effectivePermissions: [
-              'crm.expedientes.read',
+              ...CRM_EXPEDIENTES_ADMIN_KEYS,
               ...crmSubscriberReadKeys('ADMIN'),
               'privacy.read',
               'privacy.manage',
@@ -1628,7 +1631,12 @@ test.describe('CRM expedientes - cierre Sprint 02', () => {
     });
     await setAuthSession(page, {
       role: 'COMMERCIAL',
-      effectivePermissions: ['crm.expedientes.read', 'privacy.read'],
+      effectivePermissions: [
+        'crm.expedientes.list',
+        'crm.expedientes.read',
+        'crm.expedientes.consents.manage',
+        'privacy.read',
+      ],
     });
     await page.goto(`/dashboard/crm/expedientes/${mockExpediente.id}`);
 

@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { Badge, Button, FormStatus, Input, ProgressMeter, Select } from '@iwana/ui';
-import { AccessPermissionKey, PlatformRole, UserRole, formatFullName } from '@iwana/shared';
+import { AccessPermissionKey, formatFullName } from '@iwana/shared';
 const ExpedienteSections = dynamic(
   () =>
     import('@/components/crm/expedientes/sections/ExpedienteSections').then(
@@ -67,6 +67,7 @@ import {
 import { ExpedienteTabsContainer } from '@/components/crm/expedientes/ExpedienteTabsContainer';
 import { useAuth } from '@/components/auth/AuthProvider';
 import { usePermissions } from '@/components/access-control/permissions-context';
+import { useSubscriberFieldAccess } from '@/components/crm/subscribers/subscriber-field-access';
 import {
   ACQUISITION_CHANNEL_OPTIONS,
   applyIdentificationDerivedDefaults,
@@ -202,6 +203,13 @@ export default function ExpedienteDetailPage() {
   const { user } = useAuth();
   const { status: permissionsStatus, hasPermission } = usePermissions();
   const canReadPrivacy = hasPermission(AccessPermissionKey.PRIVACY_READ);
+  // D-3 / SEC5-04: lo que el usuario no ve no se reenvía; un nulo borraría el dato guardado.
+  const { contact: canReadContact, address: canReadAddress } = useSubscriberFieldAccess();
+  const canTransition = hasPermission(AccessPermissionKey.CRM_EXPEDIENTES_TRANSITION);
+  const canManageExpediente = hasPermission(AccessPermissionKey.CRM_EXPEDIENTES_MANAGE);
+  const canManageResponsibility = hasPermission(
+    AccessPermissionKey.CRM_EXPEDIENTES_RESPONSIBILITY_MANAGE,
+  );
   const id = params?.id as string;
   const tenantScope = resolveExpedienteCacheScope(user?.tenantId);
   const [timelineRevision, setTimelineRevision] = useState(0);
@@ -298,10 +306,8 @@ export default function ExpedienteDetailPage() {
   }, [departmentValue, municipalityValue]);
 
   const currentUserDisplayName = getCurrentUserDisplayName(user);
-  // atajo: espejo del techo @Roles(ADMIN) de POST crm/expedientes/:id/retry-conversion, se retira en la ola 5
   const canRetryConversion =
     permissionsStatus === 'ready' &&
-    (user?.role === UserRole.ADMIN || user?.role === PlatformRole.SYSTEM_ADMIN) &&
     hasPermission(AccessPermissionKey.CRM_EXPEDIENTES_RETRY_CONVERSION);
   const lastEditedByLabel =
     operationalMetadata?.lastEditedBy.name?.trim() ||
@@ -682,8 +688,12 @@ export default function ExpedienteDetailPage() {
     if (section === 'technical_feasibility') {
       const technicalPayload = {
         // Coordenadas se capturan en UI de viabilidad técnica, pero el backend las persiste en sección location.
-        latitude: draftValues.latitude?.trim() || null,
-        longitude: draftValues.longitude?.trim() || null,
+        ...(canReadAddress
+          ? {
+              latitude: draftValues.latitude?.trim() || null,
+              longitude: draftValues.longitude?.trim() || null,
+            }
+          : {}),
         coverageResult: draftValues.coverageResult?.trim() || null,
         feasibility: draftValues.feasibility?.trim() || null,
         candidateTechnologies: getCandidateTechnologiesFromDraft(draftValues),
@@ -752,10 +762,12 @@ export default function ExpedienteDetailPage() {
 
         // Persistimos en ambos endpoints para mantener coherencia UI/API sin perder coordenadas.
         await crmApi.updateExpedienteSection(id, section, technicalPayload);
-        await crmApi.updateExpedienteSection(id, 'location', {
-          latitude: technicalPayload.latitude,
-          longitude: technicalPayload.longitude,
-        });
+        if (canReadAddress) {
+          await crmApi.updateExpedienteSection(id, 'location', {
+            latitude: draftValues.latitude?.trim() || null,
+            longitude: draftValues.longitude?.trim() || null,
+          });
+        }
         markTimelineMutation();
 
         if (!(await loadExpediente())) {
@@ -800,7 +812,7 @@ export default function ExpedienteDetailPage() {
       }
 
       if (field === 'altContactName' || field === 'altContactPhone') {
-        accumulator[field] = value || null;
+        if (canReadContact) accumulator[field] = value || null;
         return accumulator;
       }
 
@@ -1030,7 +1042,9 @@ export default function ExpedienteDetailPage() {
     }
   };
 
-  const canManageAttribution = new Set(['ADMIN', 'SYSTEM_ADMIN']).has(user?.role ?? '');
+  const canManageAttribution = hasPermission(
+    AccessPermissionKey.CRM_EXPEDIENTES_ATTRIBUTION_MANAGE,
+  );
 
   if (loading) {
     return (
@@ -1128,7 +1142,7 @@ export default function ExpedienteDetailPage() {
                   'Prioriza la siguiente acción operativa antes de continuar con ajustes secundarios.')
             }
             actions={
-              pipelineRecommendation?.suggestedStatus ? (
+              canTransition && pipelineRecommendation?.suggestedStatus ? (
                 <Button
                   type="button"
                   variant="secondary"
@@ -1242,39 +1256,51 @@ export default function ExpedienteDetailPage() {
             description="Cambia el estado comercial de forma controlada y registra un motivo cuando aplique."
           >
             <div className="grid gap-4 md:grid-cols-2 md:items-end">
-              <Select
-                id="transition-target"
-                label="Nuevo estado"
-                value={transitionTarget}
-                onChange={(event) => setTransitionTarget(event.target.value as ExpedienteStatus)}
-              >
-                {PIPELINE_STATUS_OPTIONS.filter((option) => option.value !== expediente.status).map(
-                  (option) => (
-                    <option key={option.value} value={option.value}>
-                      {option.label}
-                    </option>
-                  ),
-                )}
-              </Select>
-              <Input
-                id="transition-reason"
-                label="Motivo (opcional)"
-                value={transitionReason}
-                onChange={(event) => setTransitionReason(event.target.value)}
-                placeholder="Registra contexto de la transición"
-              />
+              {canTransition ? (
+                <>
+                  <Select
+                    id="transition-target"
+                    label="Nuevo estado"
+                    value={transitionTarget}
+                    onChange={(event) =>
+                      setTransitionTarget(event.target.value as ExpedienteStatus)
+                    }
+                  >
+                    {PIPELINE_STATUS_OPTIONS.filter(
+                      (option) => option.value !== expediente.status,
+                    ).map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </Select>
+                  <Input
+                    id="transition-reason"
+                    label="Motivo (opcional)"
+                    value={transitionReason}
+                    onChange={(event) => setTransitionReason(event.target.value)}
+                    placeholder="Registra contexto de la transición"
+                  />
+                </>
+              ) : (
+                <p className="text-sm text-gray-600 dark:text-gray-300 md:col-span-2">
+                  Tu perfil no permite cambiar el estado comercial de la oportunidad.
+                </p>
+              )}
               {/* Las acciones van en su propia fila: en la columna del tablero no caben junto a los campos. */}
               <div className="flex flex-wrap justify-end gap-2 md:col-span-2">
-                <Button
-                  type="button"
-                  onClick={() => handleTransition()}
-                  disabled={
-                    transitionTarget === 'LISTO_PARA_INSTALACION' &&
-                    installationReadiness?.canTransition === false
-                  }
-                >
-                  Aplicar transición
-                </Button>
+                {canTransition ? (
+                  <Button
+                    type="button"
+                    onClick={() => handleTransition()}
+                    disabled={
+                      transitionTarget === 'LISTO_PARA_INSTALACION' &&
+                      installationReadiness?.canTransition === false
+                    }
+                  >
+                    Aplicar transición
+                  </Button>
+                ) : null}
                 <Button
                   type="button"
                   variant="secondary"
@@ -1308,7 +1334,7 @@ export default function ExpedienteDetailPage() {
               </div>
             )}
 
-            {expediente.status === 'DESCARTADO' && (
+            {canTransition && expediente.status === 'DESCARTADO' && (
               <div className="mt-4 flex justify-start">
                 <Button type="button" variant="ghost" onClick={handleReactivate}>
                   <RefreshCw className="h-4 w-4" aria-hidden="true" />
@@ -1453,6 +1479,8 @@ export default function ExpedienteDetailPage() {
       timelineRevision={timelineRevision}
       expediente={bootstrapExpediente}
       canManageAttribution={canManageAttribution}
+      canManageResponsibility={canManageResponsibility}
+      canManageExpediente={canManageExpediente}
       originCreator={operationalMetadata?.createdBy ?? null}
       responsibility={responsibility}
       currentAttribution={currentAttribution}

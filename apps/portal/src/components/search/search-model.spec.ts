@@ -1,7 +1,7 @@
 import {
   PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP,
   UserRole,
-  type AccessPermissionKey,
+  AccessPermissionKey,
 } from '@iwana/shared';
 import { EXECUTION_ORDERS_READ_PERMISSIONS } from '@/components/access-control/permission-groups';
 import {
@@ -306,6 +306,33 @@ describe('search-model: filas del servidor', () => {
   });
 });
 
+describe('search-model: datos ocultos por permiso (ADR-120 D-3)', () => {
+  const RESTRICTED = { addressRestricted: true, canOpenExpediente: true };
+
+  it.each([
+    ['oportunidad', opportunityItem({ municipality: null })],
+    ['contrato', contractItem({ municipality: null })],
+  ])('%s sin address.list dice «Restringido por tu rol», no «Sin ubicación»', (_name, item) => {
+    const detail = toGlobalSearchItem(item, RESTRICTED)?.detail ?? '';
+    expect(detail).toContain('Restringido por tu rol');
+    expect(detail).not.toContain('Sin ubicación');
+  });
+
+  it('con address.list y sin municipio conserva «Sin ubicación»', () => {
+    expect(toGlobalSearchItem(opportunityItem({ municipality: null }))?.detail).toContain(
+      'Sin ubicación',
+    );
+  });
+
+  it('sin crm.expedientes.read la oportunidad lleva al listado y no a la ficha', () => {
+    const item = opportunityItem();
+    expect(
+      toGlobalSearchItem(item, { addressRestricted: false, canOpenExpediente: false })?.route,
+    ).toBe('/dashboard/crm/expedientes');
+    expect(toGlobalSearchItem(item)?.route).toBe(`/dashboard/crm/expedientes/${item.id}`);
+  });
+});
+
 describe('search-model: chips de coincidencia', () => {
   it('Búsqueda CA-22: suscriptor y oportunidad dicen qué identificador coincidió', () => {
     const chipOf = (item: Parameters<typeof toGlobalSearchItem>[0]) =>
@@ -600,7 +627,9 @@ describe('search-model: reintento de un grupo y límite de uso', () => {
 
 describe('search-model: menú, texto y ayuda', () => {
   it('Búsqueda CA-4: los tipos que se ofrecen salen del menú que el rol ve', () => {
-    expect(remoteTypesFor(links, 'ADMIN')).toEqual([
+    // Contratos exige `crm.contracts.read` (ola 5 D-5): sin permisos conocidos no se ofrece.
+    expect(remoteTypesFor(links, 'ADMIN')).toEqual(['subscriber', 'opportunity', 'user']);
+    expect(remoteTypesFor(links, 'ADMIN', () => true)).toEqual([
       'subscriber',
       'contract',
       'opportunity',
@@ -611,7 +640,7 @@ describe('search-model: menú, texto y ayuda', () => {
         links.filter((link) => link.href === '/dashboard/crm/expedientes'),
         'ADMIN',
       ),
-    ).toEqual(['contract', 'opportunity']);
+    ).toEqual(['opportunity']);
   });
 
   describe('techo de rol por grupo', () => {
@@ -684,8 +713,7 @@ describe('search-model: menú, texto y ayuda', () => {
         help: 'Busca suscriptores, o ve directo a un módulo.',
       },
       {
-        // Auditoría no ve Suscriptores pero el servidor le sirve contratos, que cuelgan de Oportunidades
-        // (`crm.expedientes.read`): la ayuda los nombra.
+        // Auditoría no ve Suscriptores pero tiene `crm.contracts.read`: la ayuda nombra los contratos.
         // También ve Inventario por `inventory.stock.read` y busca equipos.
         role: 'AUDITOR',
         menu: menuOf(OPPORTUNITIES, TICKETS, INVENTORY),
@@ -709,7 +737,7 @@ describe('search-model: menú, texto y ayuda', () => {
       {
         // Un técnico con un módulo que el servidor no busca para su rol: nada que buscar.
         role: 'TECHNICIAN',
-        menu: menuOf(OPPORTUNITIES),
+        menu: menuOf(USERS),
         types: [],
         help: 'Ve directo a un módulo.',
       },
@@ -718,8 +746,11 @@ describe('search-model: menú, texto y ayuda', () => {
     it.each(cases)(
       'Búsqueda: $role con $menu.length módulos ofrece $types.length grupos y su ayuda los nombra',
       ({ role, menu, types, help, orders }) => {
+        // `crm.contracts.read` lo traen las plantillas que hoy buscan contratos (ola 5 D-5).
         const hasPermission = (key: AccessPermissionKey) =>
-          orders !== false && EXECUTION_ORDERS_READ_PERMISSIONS.includes(key);
+          key === AccessPermissionKey.CRM_CONTRACTS_READ
+            ? types.includes('contract')
+            : orders !== false && EXECUTION_ORDERS_READ_PERMISSIONS.includes(key);
         expect(remoteTypesFor(menu, role, hasPermission)).toEqual(types);
         expect(
           buildSearchView({
@@ -752,20 +783,34 @@ describe('search-model: menú, texto y ayuda', () => {
         expect(offered).toEqual(expect.arrayContaining(['subscriber', 'equipment']));
         // Ola 4 D-9: tickets y órdenes de trabajo también salen del permiso, no del rol.
         expect(offered).toEqual(expect.arrayContaining(['ticket', 'execution_order']));
-        // El resto sigue el techo de rol del contrato, en el orden de la spec §6.1.
-        const withCeiling = ['contract', 'opportunity', 'user'] as const;
-        expect(offered.filter((type) => (withCeiling as readonly string[]).includes(type))).toEqual(
-          searchable.filter(
-            (type): type is (typeof withCeiling)[number] =>
-              (withCeiling as readonly string[]).includes(type) &&
-              (
-                PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP[
-                  type as (typeof withCeiling)[number]
-                ] as readonly string[]
-              ).includes(role),
-          ),
+        // Ola 5 D-5: las oportunidades salen del permiso del menú; los contratos, de `crm.contracts.read`.
+        expect(offered).toContain('opportunity');
+        expect(offered).not.toContain('contract');
+        // Solo Usuarios conserva el techo de rol del contrato.
+        expect(offered.includes('user')).toBe(
+          (PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP.user as readonly string[]).includes(role),
         );
       }
+    });
+
+    it('Búsqueda: los contratos se deciden por `crm.contracts.read`, sin rol ni ítem del menú', () => {
+      const only =
+        (...keys: AccessPermissionKey[]) =>
+        (key: AccessPermissionKey) =>
+          keys.includes(key);
+
+      expect(
+        remoteTypesFor(
+          menuOf(INVENTORY),
+          'AUDITOR',
+          only(AccessPermissionKey.CRM_CONTRACTS_READ, AccessPermissionKey.INVENTORY_STOCK_READ),
+        ),
+      ).toEqual(['contract', 'equipment']);
+      expect(remoteTypesFor(menuOf(SUBSCRIBERS, OPPORTUNITIES), 'SALES', only())).toEqual([
+        'subscriber',
+        'opportunity',
+      ]);
+      expect(remoteTypesFor(menuOf(SUBSCRIBERS, OPPORTUNITIES), 'SALES')).not.toContain('contract');
     });
 
     it('Búsqueda: los equipos dependen solo del ítem Inventario del menú, para cualquier rol', () => {

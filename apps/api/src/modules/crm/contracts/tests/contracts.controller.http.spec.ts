@@ -55,6 +55,7 @@ class LifecycleHarnessJwtGuard implements CanActivate {
       'Bearer archive-admin-token': { sub: 'user-archive-admin' },
       'Bearer contracts-reader-token': { sub: 'user-contracts-reader' },
       'Bearer document-reader-token': { sub: 'user-document-reader' },
+      'Bearer no-document-list-token': { sub: 'user-no-document-list' },
     };
     const matchedUser = authorization ? userByToken[authorization] : undefined;
 
@@ -124,21 +125,27 @@ describe('ContractsController lifecycle permissions over HTTP (RF-LO-20)', () =>
       async (userId: string) => {
         if (userId === 'user-archive-admin') {
           return [
-            AccessPermissionKey.CRM_EXPEDIENTES_MANAGE,
+            AccessPermissionKey.CRM_CONTRACTS_MANAGE,
+            AccessPermissionKey.CRM_CONTRACTS_OVERRIDE,
             AccessPermissionKey.CRM_SUBSCRIBERS_STATUS_MANAGE,
           ];
         }
         if (userId === 'user-contracts-reader' || userId === 'user-document-reader') {
           return [
-            AccessPermissionKey.CRM_EXPEDIENTES_READ,
-            AccessPermissionKey.CRM_EXPEDIENTES_MANAGE,
+            AccessPermissionKey.CRM_CONTRACTS_READ,
+            AccessPermissionKey.CRM_CONTRACTS_MANAGE,
+            // D-3: el listado entrega el documento (enmascarado o completo) solo con `document.list`.
+            AccessPermissionKey.CRM_SUBSCRIBERS_DOCUMENT_LIST,
             ...(userId === 'user-document-reader'
               ? [AccessPermissionKey.CRM_SUBSCRIBERS_DOCUMENT_READ]
               : []),
           ];
         }
+        if (userId === 'user-no-document-list') {
+          return [AccessPermissionKey.CRM_CONTRACTS_READ, AccessPermissionKey.CRM_CONTRACTS_MANAGE];
+        }
         if (userId === 'user-expedientes-only') {
-          return [AccessPermissionKey.CRM_EXPEDIENTES_MANAGE];
+          return [AccessPermissionKey.CRM_CONTRACTS_MANAGE];
         }
         return [AccessPermissionKey.CRM_SUBSCRIBERS_STATUS_MANAGE];
       },
@@ -155,7 +162,7 @@ describe('ContractsController lifecycle permissions over HTTP (RF-LO-20)', () =>
   });
 
   it.each(lifecycleRequests)(
-    'responde 403 en $action si solo tiene CRM_EXPEDIENTES_MANAGE',
+    'responde 403 en $action si solo tiene CRM_CONTRACTS_MANAGE',
     async ({ action, body }) => {
       const response = await request(app.getHttpServer())
         .post(`${API_PREFIX}/crm/contracts/${CONTRACT_ID}/${action}`)
@@ -366,6 +373,26 @@ describe('ContractsController lifecycle permissions over HTTP (RF-LO-20)', () =>
     it('GET /crm/contracts — con el permiso el listado lo entrega completo', async () => {
       const response = await get('/crm/contracts', 'Bearer document-reader-token');
       expect(response.body.data[0].fiscalDocument).toBe('12345678');
+    });
+
+    it('GET /crm/contracts — sin document.list el documento fiscal no sale (H6)', async () => {
+      const response = await get('/crm/contracts', 'Bearer no-document-list-token');
+      expect(response.status).toBe(200);
+      expect(response.body.data[0].fiscalDocument).toBeNull();
+    });
+
+    // SEC5-04: el portal reenvía en null lo que la ficha le entregó vacío; no debe borrar lo guardado.
+    it('PATCH /crm/contracts/:id — sin address.read no escribe la dirección de instalación', async () => {
+      contractsServiceMock.update.mockResolvedValue({ ...contract });
+      const response = await request(app.getHttpServer())
+        .patch(`${API_PREFIX}/crm/contracts/${CONTRACT_ID}`)
+        .set('Authorization', 'Bearer contracts-reader-token')
+        .send({ fiscalName: 'Nombre fiscal', installationAddress: null, installationCity: null });
+      expect(response.status).toBe(200);
+      const dto = contractsServiceMock.update.mock.calls.at(-1)?.[1] as Record<string, unknown>;
+      expect(dto['installationAddress']).toBeUndefined();
+      expect(dto['installationCity']).toBeUndefined();
+      expect(dto['fiscalName']).toBe('Nombre fiscal');
     });
 
     it('PATCH /crm/contracts/:id — sin el permiso rechaza cambiar el documento fiscal', async () => {
