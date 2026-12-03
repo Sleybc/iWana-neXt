@@ -30,9 +30,9 @@ import {
   type ListMeta,
 } from '@iwana/shared';
 import { useAuth } from '@/components/auth/AuthProvider';
+import { usePermissions } from '@/components/access-control/permissions-context';
 import { PageHeader } from '@/components/layout/PageHeader';
 import {
-  accessControlApi,
   ApiError,
   organizationApi,
   tenantSelfApi,
@@ -277,14 +277,6 @@ function formatSiteLocation(
   };
 }
 
-const organizationReadableRoles = new Set<UserRole>([
-  UserRole.ADMIN,
-  UserRole.NOC,
-  UserRole.SUPPORT,
-  UserRole.ACCOUNTANT,
-  UserRole.HR,
-]);
-
 export function OrganizationSettingsClient() {
   return (
     <Suspense
@@ -314,9 +306,7 @@ function OrganizationSettingsClientInner() {
   const [sites, setSites] = useState<OrganizationSiteSummary[]>([]);
   const [sitesMeta, setSitesMeta] = useState<ListMeta>(EMPTY_LIST_META);
   const [draftCapabilities, setDraftCapabilities] = useState<OrganizationSiteCapability[]>([]);
-  const [hasManageSitesPermission, setHasManageSitesPermission] = useState(false);
-  const [canReadSites, setCanReadSites] = useState(true);
-  const [permissionsState, setPermissionsState] = useState<PermissionsState>('loading');
+  const { status: permissionsStatus, hasPermission, retry: retryPermissions } = usePermissions();
   const [isLoading, setIsLoading] = useState(true);
   const [isSitesInitialLoading, setIsSitesInitialLoading] = useState(true);
   const [isSitesRefreshing, setIsSitesRefreshing] = useState(false);
@@ -332,6 +322,8 @@ function OrganizationSettingsClientInner() {
   const [editingSiteId, setEditingSiteId] = useState<string | null>(null);
   const [dialogTab, setDialogTab] = useState('informacion');
   const hasLoadedSitesOnceRef = useRef(false);
+  // Valor de «sede principal» con el que se abrió la edición: solo se envía si cambia.
+  const initialIsPrimaryRef = useRef(false);
 
   const {
     page: sitesPage,
@@ -344,9 +336,24 @@ function OrganizationSettingsClientInner() {
     defaultPageSize: PORTAL_DEFAULT_PAGE_SIZE,
   });
 
+  // ADR-120 D-8: la lectura y la gestión de sedes salen de los permisos efectivos, sin techo de rol.
+  // Sin permisos confirmados (degradado) se muestra el aviso «Permisos no confirmados»; el API sigue cerrado.
+  const permissionsResolved = permissionsStatus !== 'loading';
+  const permissionsState: PermissionsState =
+    permissionsStatus === 'loading'
+      ? 'loading'
+      : permissionsStatus === 'degraded'
+        ? 'unavailable'
+        : hasPermission(AccessPermissionKey.ORGANIZATION_SITES_MANAGE)
+          ? 'granted'
+          : hasPermission(AccessPermissionKey.ORGANIZATION_SITES_READ)
+            ? 'read-only'
+            : 'denied';
+  // `sites.read` gobierna solo la sección de sedes: el perfil y los ajustes no dependen de esa clave.
+  const canRead = permissionsState !== 'denied';
+  const canManageSites = permissionsState === 'granted';
+  // El perfil de la empresa y los ajustes operativos siguen siendo de ADMIN en el API (`PATCH tenants/me/*`).
   const canEdit = user?.role === UserRole.ADMIN;
-  const canRead = user?.role ? organizationReadableRoles.has(user.role as UserRole) : false;
-  const canManageSites = permissionsState === 'granted' && hasManageSitesPermission;
 
   const {
     control,
@@ -364,7 +371,7 @@ function OrganizationSettingsClientInner() {
   const loadSites = useCallback(
     async (opts?: { soft?: boolean }) => {
       void opts;
-      if (!canReadSites) {
+      if (!canRead) {
         setSites([]);
         setSitesMeta(EMPTY_LIST_META);
         setIsSitesInitialLoading(false);
@@ -409,57 +416,22 @@ function OrganizationSettingsClientInner() {
         setIsSitesRefreshing(false);
       }
     },
-    [canReadSites, setSitesQuery, sitesPage, sitesPageSize],
+    [canRead, setSitesQuery, sitesPage, sitesPageSize],
   );
 
   const loadOrganization = useCallback(async () => {
     setIsLoading(true);
     setError(null);
     setSitesError(null);
-    setHasManageSitesPermission(false);
-    setCanReadSites(true);
-    setPermissionsState('loading');
 
     try {
-      const [profileResult, settingsResult, permissionsResult, companyHoursResult] =
-        await Promise.allSettled([
-          tenantSelfApi.getProfile(),
-          tenantSelfApi.getSettings(),
-          canEdit && user ? accessControlApi.getMyEffectivePermissions() : Promise.resolve(null),
-          // El mismo horario que carga Calendario; sin permiso, la sección PQR omite los días hábiles.
-          organizationApi.getCompanyHours(),
-        ]);
+      const [profileResult, settingsResult, companyHoursResult] = await Promise.allSettled([
+        tenantSelfApi.getProfile(),
+        tenantSelfApi.getSettings(),
+        // El mismo horario que carga Calendario; sin permiso, la sección PQR omite los días hábiles.
+        organizationApi.getCompanyHours(),
+      ]);
       setCompanyHours(companyHoursResult.status === 'fulfilled' ? companyHoursResult.value : null);
-
-      if (permissionsResult.status === 'rejected') {
-        setPermissionsState('unavailable');
-        setHasManageSitesPermission(false);
-      } else if (!permissionsResult.value) {
-        setPermissionsState('read-only');
-        setCanReadSites(true);
-      } else if (
-        !permissionsResult.value.effectivePermissions.includes(
-          AccessPermissionKey.ORGANIZATION_SITES_READ,
-        )
-      ) {
-        setPermissionsState('denied');
-        setCanReadSites(false);
-        setSites([]);
-        setSitesMeta(EMPTY_LIST_META);
-        setDraftCapabilities([]);
-        setIsSitesInitialLoading(false);
-      } else if (
-        !permissionsResult.value.effectivePermissions.includes(
-          AccessPermissionKey.ORGANIZATION_SITES_MANAGE,
-        )
-      ) {
-        setPermissionsState('read-only');
-        setCanReadSites(true);
-      } else {
-        setPermissionsState('granted');
-        setCanReadSites(true);
-        setHasManageSitesPermission(true);
-      }
 
       let sectionError: string | null = null;
 
@@ -483,7 +455,7 @@ function OrganizationSettingsClientInner() {
     } finally {
       setIsLoading(false);
     }
-  }, [canEdit, user]);
+  }, []);
 
   useEffect(() => {
     if (authLoading) {
@@ -496,21 +468,20 @@ function OrganizationSettingsClientInner() {
       return;
     }
 
-    if (!canRead) {
-      setIsLoading(false);
+    if (!permissionsResolved) {
       return;
     }
 
     void loadOrganization();
-  }, [authLoading, canRead, loadOrganization, user]);
+  }, [authLoading, loadOrganization, permissionsResolved, user]);
 
   useEffect(() => {
-    if (authLoading || isLoading || !user || !canRead || !canReadSites) {
+    if (authLoading || isLoading || !user || !canRead) {
       return;
     }
 
     void loadSites({ soft: true });
-  }, [authLoading, canRead, canReadSites, isLoading, loadSites, user]);
+  }, [authLoading, canRead, isLoading, loadSites, user]);
 
   function openCreateDialog() {
     setSitePendingDeactivation(null);
@@ -531,6 +502,7 @@ function OrganizationSettingsClientInner() {
     try {
       const site = await organizationApi.get(siteId);
       setEditingSiteId(site.id);
+      initialIsPrimaryRef.current = site.isPrimary;
       reset(toSiteFormValues(site));
       setDraftCapabilities(site.capabilities);
       setDialogTab('informacion');
@@ -583,6 +555,10 @@ function OrganizationSettingsClientInner() {
       };
 
       if (editingSiteId) {
+        // Con acceso solo a una sede, el API rechaza (403) cualquier `isPrimary`: se envía solo si cambió.
+        if (values.isPrimary === initialIsPrimaryRef.current) {
+          delete payload.isPrimary;
+        }
         await organizationApi.update(editingSiteId, payload);
       } else {
         await organizationApi.create(payload as CreateOrganizationSiteDto);
@@ -694,19 +670,6 @@ function OrganizationSettingsClientInner() {
     );
   }
 
-  if (!canRead) {
-    return (
-      <div className="space-y-6">
-        <PageHeader title="Perfil empresarial y organización" subtitle="Acceso restringido" />
-        <PortalAlert
-          variant="info"
-          title="Sin autorización"
-          description="Tu perfil no tiene acceso a esta sección."
-        />
-      </div>
-    );
-  }
-
   return (
     <div className="min-w-0 space-y-6">
       <PageHeader
@@ -757,7 +720,7 @@ function OrganizationSettingsClientInner() {
         ) : null}
       </div>
 
-      {permissionsState !== 'loading' && permissionsState !== 'denied' && canReadSites ? (
+      {permissionsState !== 'loading' && permissionsState !== 'denied' ? (
         <OperatorContractProfileSection canEdit={canEdit && canManageSites} />
       ) : null}
 
@@ -767,7 +730,7 @@ function OrganizationSettingsClientInner() {
           title="Sedes no disponibles"
           description={sitesError}
           action={
-            canReadSites ? (
+            canRead ? (
               <Button
                 type="button"
                 variant="link"
@@ -802,7 +765,10 @@ function OrganizationSettingsClientInner() {
               variant="link"
               size="lg"
               className="min-h-11"
-              onClick={() => void loadOrganization()}
+              onClick={() => {
+                retryPermissions();
+                void loadOrganization();
+              }}
             >
               <RefreshCcw className="h-4 w-4" aria-hidden={true} />
               {ORGANIZATION_SETTINGS_COPY.retryPermissionsAction}

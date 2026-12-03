@@ -38,6 +38,7 @@ import { MOD00_ACCESS_V2_SYSTEM_ROLE_TEMPLATES } from '../access-control.constan
 import { AccessControlService } from '../access-control.service';
 import { EffectivePermissionScopeAdapter } from '../ports/effective-permission-scope.adapter';
 import { PermissionHoldersReadAdapter } from '../ports/permission-holders-read.adapter';
+import { PermissionInSiteReadAdapter } from '../ports/permission-in-site-read.adapter';
 import { AccessEscalationService } from '../services/access-escalation.service';
 import { AccessGovernanceService } from '../services/access-governance.service';
 import { EffectivePermissionsService } from '../services/effective-permissions.service';
@@ -563,7 +564,9 @@ describeWithDb('ADR-120 ola 0 — autoridad por permiso (PostgreSQL real)', () =
     );
     await expect(
       within((qr) =>
-        new OrganizationOperationalAccessAdapter().canSuperviseExecutionOrder(qr.manager, {
+        new OrganizationOperationalAccessAdapter(
+          new PermissionInSiteReadAdapter(),
+        ).canSuperviseExecutionOrder(qr.manager, {
           tenantId,
           userId: technician,
           organizationSiteId: site!.id,

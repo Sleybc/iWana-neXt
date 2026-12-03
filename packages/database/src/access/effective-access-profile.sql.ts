@@ -30,3 +30,23 @@ export function effectiveAccessProfileSql(refs: {
     AND (${assignment}.valid_to IS NULL OR ${assignment}.valid_to >= ${asOf})
     AND ${userRole} IN (${INTERNAL_ROLES_SQL}))`;
 }
+
+/**
+ * Predicado SQL «la clave está suspendida para el usuario» (ADR-120 D7.4, SR2-05): fila en
+ * `access_permission_suspensions`. Mismo criterio que `EffectivePermissionsService` al calcular los
+ * permisos efectivos. Los argumentos son expresiones escritas en el código, nunca datos externos.
+ */
+export function permissionSuspendedSql(refs: {
+  /** Expresión con el tenant, p. ej. `$1`. */
+  tenantId: string;
+  /** Expresión con el usuario, p. ej. `users.id`. */
+  userId: string;
+  /** Expresión con la clave, p. ej. `profile_permission.permission_key`. */
+  permissionKey: string;
+}): string {
+  const { tenantId, userId, permissionKey } = refs;
+  return `EXISTS (SELECT 1 FROM access_permission_suspensions suspension
+     WHERE suspension.tenant_id = ${tenantId}
+       AND suspension.user_id = ${userId}
+       AND suspension.permission_key = ${permissionKey})`;
+}

@@ -146,7 +146,7 @@ describe('BR-5 HTTP pagos y política de facturación', () => {
   );
 
   it.each(['policy', `contracts/${id}/policy`])(
-    'exige rol administrador y permiso de gestión para editar %s',
+    'exige el permiso de gestión, sin techo de rol, para editar %s (ADR-120 ola 3)',
     async (path) => {
       grants = [AccessPermissionKey.BILLING_INVOICES_READ];
       await request(app.getHttpServer())
@@ -154,10 +154,12 @@ describe('BR-5 HTTP pagos y política de facturación', () => {
         .set('x-test-role', UserRole.ADMIN)
         .expect(403);
       grants = [AccessPermissionKey.BILLING_POLICY_MANAGE];
+      // Sin techo de rol: quien tiene la clave pasa los guards (el cuerpo vacío llega a validación).
       await request(app.getHttpServer())
         .put(`${base}/${path}`)
         .set('x-test-role', UserRole.ACCOUNTANT)
-        .expect(403);
+        .send({ campoDesconocido: true })
+        .expect(400);
       await request(app.getHttpServer())
         .put(`${base}/${path}`)
         .set('x-test-role', UserRole.ADMIN)

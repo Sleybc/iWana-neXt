@@ -7,7 +7,6 @@ import {
   type BillingDocumentStatus,
   type PortalSearchIdentifierKind,
   type PortalSearchItem,
-  PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP,
 } from '@iwana/shared';
 import { IPrivacyMarksReadPort } from '../privacy/ports/privacy-marks-read.port';
 import {
@@ -38,7 +37,6 @@ interface InvoiceRow {
 @Injectable()
 export class BillingDocumentsPortalSearchProvider implements PortalSearchProvider {
   readonly group = 'invoice' as const;
-  readonly requiredRoles = PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP.invoice;
   readonly requiredPermission = AccessPermissionKey.BILLING_INVOICES_READ;
   readonly identifierKinds: PortalSearchIdentifierKind[] = ['invoice_number'];
   readonly searchesText = false;

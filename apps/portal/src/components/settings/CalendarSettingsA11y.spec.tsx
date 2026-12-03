@@ -1,6 +1,6 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import { axe } from 'jest-axe';
-import { UserRole } from '@iwana/shared';
+import { AccessPermissionKey, UserRole } from '@iwana/shared';
 import { BusinessHoursWeekday } from '@iwana/shared';
 import { BusinessHoursWeekEditor, type BusinessHourDay } from './BusinessHoursWeekEditor';
 import { CalendarSettingsClient } from './CalendarSettingsClient';
@@ -8,6 +8,21 @@ import { CalendarSettingsClient } from './CalendarSettingsClient';
 // ─── Mocks ───────────────────────────────────────────────────────────────────
 
 const useAuthMock = jest.fn();
+const usePermissionsMock = jest.fn();
+
+jest.mock('@/components/access-control/permissions-context', () => ({
+  usePermissions: () => usePermissionsMock(),
+}));
+
+const hoursPermissions = [AccessPermissionKey.ORGANIZATION_HOURS_MANAGE];
+const hoursPermissionsContext = {
+  status: 'ready' as const,
+  effectivePermissions: new Set<AccessPermissionKey>(hoursPermissions),
+  hasPermission: (permission: AccessPermissionKey) => hoursPermissions.includes(permission),
+  hasAnyPermission: (required: readonly AccessPermissionKey[]) =>
+    required.some((permission) => hoursPermissions.includes(permission)),
+  retry: jest.fn(),
+};
 
 jest.mock('@/components/auth/AuthProvider', () => ({
   useAuth: () => useAuthMock(),
@@ -105,6 +120,7 @@ describe('a11y WCAG 2.2 AA — calendario operativo (jest-axe)', () => {
     };
 
     jest.clearAllMocks();
+    usePermissionsMock.mockReturnValue(hoursPermissionsContext);
     mockMatchMedia();
 
     useAuthMock.mockReturnValue({

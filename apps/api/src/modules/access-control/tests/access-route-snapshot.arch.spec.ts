@@ -41,7 +41,7 @@ describe('Foto congelada de acceso de las rutas de tenant', () => {
     expect(diffSnapshots(fixture, current)).toEqual([...fixture.admittedDifferences].sort());
   });
 
-  it('lista las cuatro diferencias de la ola 0, las dos de la ola 1 y la de la ola 2, y ninguna otra (plan)', () => {
+  it('lista las cuatro diferencias de la ola 0, las dos de la ola 1, la de la ola 2 y la de la ola 3, y ninguna otra (plan)', () => {
     expect(fixture.planDifferences.map((entry) => entry.split(':')[0])).toEqual([
       'RF-ACC-26',
       'RF-ACC-25',
@@ -50,6 +50,7 @@ describe('Foto congelada de acceso de las rutas de tenant', () => {
       'P-2',
       'RF-ACC-33',
       'D-1',
+      'Ola 3 (D-1 a D-7)',
     ]);
   });
 
@@ -60,7 +61,40 @@ describe('Foto congelada de acceso de las rutas de tenant', () => {
     // ninguna de sus dos claves, que ya rechazaba el servicio.
     const admitted =
       /^(route GET \/network\/provisioning\/orders\/:executionOrderId\/context :: allowed\[(SYSTEM_ADMIN|IWANA_SUPPORT|ACCOUNTANT|AUDITOR|HR|SALES)\] lost|subscriberSurfaces\[(TECHNICIAN\]\.record(360)? :: \+scope=ASSIGNED|(ADMIN|NOC|SUPPORT|SALES|ACCOUNTANT)\]\.(searchExact :: (-.+|\+\[\]\.displayName)|portalSearch :: -.+|searchModes :: (-list:text:identifier|\+list:text:identifier:lookup))))$/u;
-    expect(fixture.admittedDifferences.filter((entry) => !admitted.test(entry))).toEqual([]);
+    // Ola 3: `@Roles` retirado y `@Permissions` cambiados se admiten ruta a ruta (ver la prueba de la ola 3).
+    const ola3Route = /^route .+ :: @(Roles|Permissions)$/u;
+    expect(
+      fixture.admittedDifferences.filter(
+        (entry) => !ola3Route.test(entry) && !admitted.test(entry),
+      ),
+    ).toEqual([]);
+  });
+
+  it('la ola 3 solo admite `@Roles` retirado y los seis `@Permissions` del plan, nunca `allowed`', () => {
+    const route = fixture.admittedDifferences.filter((entry) =>
+      /^route .+ :: @(Roles|Permissions)$/u.test(entry),
+    );
+    const roles = route.filter((entry) => entry.endsWith(' :: @Roles'));
+    const permissions = route.filter((entry) => entry.endsWith(' :: @Permissions'));
+    expect(route).toHaveLength(roles.length + permissions.length);
+    expect(roles).toHaveLength(137);
+    expect(permissions.map((entry) => entry.slice(6, -' :: @Permissions'.length)).sort()).toEqual(
+      [
+        'GET /billing/dashboard/summary',
+        'GET /purchasing/tax-presets',
+        'POST /inventory/adjustments',
+        'POST /inventory/counts/:id/close',
+        'POST /inventory/write-offs/:id/approve',
+        'POST /inventory/write-offs/:id/reject',
+      ].sort(),
+    );
+    // La ruta que retira `@Roles` queda sin ellos en la foto actual; las ADMIN_ONLY lo conservan.
+    for (const entry of roles) {
+      const id = entry.slice(6, -' :: @Roles'.length);
+      expect(fixture.routes[id]?.roles).not.toBeNull();
+      expect(current.routes[id]?.roles).toBeNull();
+      expect(current.routes[id]?.allowed).toEqual(fixture.routes[id]?.allowed);
+    }
   });
 
   it('cubre las categorías internas, SYSTEM_ADMIN e IWANA_SUPPORT y todas las rutas de tenant', () => {

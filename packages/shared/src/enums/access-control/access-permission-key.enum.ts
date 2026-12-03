@@ -105,6 +105,8 @@ export enum AccessPermissionKey {
   ASSURANCE_TICKETS_MANAGE = 'assurance.tickets.manage',
   INVENTORY_STOCK_READ = 'inventory.stock.read',
   INVENTORY_STOCK_MANAGE = 'inventory.stock.manage',
+  /** Ajustar existencias, cerrar conteos y aprobar o rechazar bajas (ADR-120 ola 3, D-1). */
+  INVENTORY_STOCK_ADJUST = 'inventory.stock.adjust',
   INVENTORY_PURCHASING_READ = 'inventory.purchasing.read',
   INVENTORY_PURCHASING_MANAGE = 'inventory.purchasing.manage',
   BILLING_PAYMENTS_READ = 'billing.payments.read',
@@ -114,6 +116,8 @@ export enum AccessPermissionKey {
   BILLING_POLICY_MANAGE = 'billing.policy.manage',
   /** Otorgar y anular cortesías sobre cobros (spec MOD14 2026-11-12 D4/D5): solo ADMIN y ACCOUNTANT. */
   BILLING_COURTESIES_MANAGE = 'billing.courtesies.manage',
+  /** Resumen de facturación del inicio: solo sumas y conteos (ADR-120 ola 3, D-3). */
+  BILLING_DASHBOARD_READ = 'billing.dashboard.read',
   PRIVACY_READ = 'privacy.read',
   PRIVACY_MANAGE = 'privacy.manage',
   /** Textos legales vigentes y finalidades, sin dato personal (ADR-120 ola 2, D-4). */

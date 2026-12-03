@@ -1156,6 +1156,9 @@ async function setupInventoryMocks(
               'inventory.stock.manage',
               'inventory.purchasing.read',
               'inventory.purchasing.manage',
+              // ADR-120 D-1: ajustar, cerrar conteos y aprobar bajas exigen la clave nueva; el mock de API
+              // ya responde 403 a quien no es ADMIN.
+              ...(role === 'ADMIN' ? ['inventory.stock.adjust'] : []),
             ],
             recoveryPermissions: [],
             profileSources: [],

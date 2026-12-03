@@ -78,13 +78,10 @@ describe('OpenAPI de cortesías (contrato spec MOD14 2026-11-12)', () => {
   });
 
   it.each(['grant', 'void'] as const)(
-    '%s exige ADMIN/ACCOUNTANT y billing.courtesies.manage',
+    '%s exige billing.courtesies.manage, sin techo de roles (ADR-120 ola 3)',
     (m) => {
       const handler = BillingCourtesiesController.prototype[m];
-      expect(Reflect.getMetadata(ROLES_KEY, handler)).toEqual([
-        UserRole.ADMIN,
-        UserRole.ACCOUNTANT,
-      ]);
+      expect(Reflect.getMetadata(ROLES_KEY, handler)).toBeUndefined();
       expect(Reflect.getMetadata(PERMISSIONS_KEY, handler)).toEqual([
         AccessPermissionKey.BILLING_COURTESIES_MANAGE,
       ]);

@@ -33,11 +33,9 @@ import { WriteOffService } from '../services/write-off.service';
 import { ExecutorCustodyService } from '../services/executor-custody.service';
 
 jest.mock('../../access-control/guards/permissions.guard', () => ({
-  PermissionsGuard: class PermissionsGuard {
-    canActivate() {
-      return true;
-    }
-  },
+  // Claves de la plantilla de cada categoría: los 403 por categoría se mantienen sin techo @Roles.
+  PermissionsGuard: jest.requireActual('../../access-control/tests/template-permissions-guard')
+    .TemplatePermissionsGuard,
 }));
 
 jest.mock('../../auth/guards/jwt-auth.guard', () => ({
@@ -265,9 +263,8 @@ describe('Counter purchase HTTP integration', () => {
     await request(app.getHttpServer()).get('/api/v1/purchasing/tax-presets').expect(403);
   });
 
-  it('tax-presets rejects roles without purchasing read permission', async () => {
-    // TECHNICIAN no tiene INVENTORY_PURCHASING_READ ni rol del @Roles() del
-    // endpoint → 403 del RolesGuard (PermissionsGuard simulado como permiso).
+  it('tax-presets rejects roles without purchasing manage permission', async () => {
+    // ADR-120 ola 3 (D-2): exige inventory.purchasing.manage; la plantilla de TECHNICIAN no la trae.
     await request(app.getHttpServer())
       .get('/api/v1/purchasing/tax-presets')
       .set('Authorization', 'Bearer technician-token')

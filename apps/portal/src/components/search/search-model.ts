@@ -202,8 +202,8 @@ const NAV_HREF_BY_TYPE: Record<SearchableType, string> = {
  * con `PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP`, la misma constante que usan los proveedores. El menú
  * muestra módulos que el servidor no busca para ese rol (ventas ve Operaciones): sin el techo la
  * ayuda los nombraría y la consulta saldría sin nada que buscar.
- * Suscriptores no pasa por el techo de rol (ADR-120 D6): su grupo sale del permiso, porque el ítem
- * del menú solo existe con `crm.subscribers.list`.
+ * Suscriptores y equipos no pasan por el techo de rol (ADR-120 D6 y D-7): su grupo sale
+ * del permiso, porque el ítem del menú solo existe con él.
  * Solo decide si se consulta y qué nombra la ayuda; el permiso real lo aplica el servidor y manda su
  * lista de grupos (spec §2.4). Los grupos con techo no se ofrecen sin rol conocido.
  */
@@ -216,6 +216,7 @@ export function remoteTypesFor(
     (type) =>
       hrefs.has(NAV_HREF_BY_TYPE[type]) &&
       (type === 'subscriber' ||
+        type === 'equipment' ||
         (PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP[type] as readonly string[]).includes(role ?? '')),
   );
 }

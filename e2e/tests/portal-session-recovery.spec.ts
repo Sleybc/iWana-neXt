@@ -262,6 +262,7 @@ async function setupSessionRecoveryMocks(
             effectivePermissions: [
               'inventory.stock.read',
               'inventory.stock.manage',
+              'inventory.stock.adjust',
               'inventory.purchasing.read',
               'inventory.purchasing.manage',
             ],

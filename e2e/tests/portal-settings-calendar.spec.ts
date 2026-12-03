@@ -315,7 +315,11 @@ async function setupCalendarMocks(page: Page) {
         data: {
           userId: MOCK_USER_ID,
           role: 'ADMIN',
-          effectivePermissions: ['settings.read'],
+          effectivePermissions: [
+            'settings.read',
+            'organization.sites.read',
+            'organization.hours.manage',
+          ],
           recoveryPermissions: [],
           profileSources: [],
         },
@@ -332,7 +336,11 @@ async function setupCalendarMocks(page: Page) {
         data: {
           userId: MOCK_USER_ID,
           role: 'ADMIN',
-          effectivePermissions: ['settings.read'],
+          effectivePermissions: [
+            'settings.read',
+            'organization.sites.read',
+            'organization.hours.manage',
+          ],
           recoveryPermissions: [],
           profileSources: [],
         },

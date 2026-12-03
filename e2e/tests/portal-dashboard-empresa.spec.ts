@@ -737,6 +737,8 @@ async function setAuthSession(page: Page, role: TenantRole = 'ADMIN') {
       // Fase 2 · N1 exige ambos permisos de facturación (HLD v3.0 §8.5 cond. 1).
       'billing.invoices.read',
       'billing.payments.read',
+      // ADR-120 D-3: el resumen de facturación del inicio exige además esta clave.
+      'billing.dashboard.read',
     ],
     NOC: [
       'assurance.tickets.read',
@@ -752,12 +754,14 @@ async function setAuthSession(page: Page, role: TenantRole = 'ADMIN') {
       // D4 (CTO 2026-11-17): N1 se amplía a SALES con los mismos dos permisos de facturación.
       'billing.invoices.read',
       'billing.payments.read',
+      'billing.dashboard.read',
     ],
     TECHNICIAN: ['wfm.schedule.read', 'operations.execution_orders.read', 'operations.tasks.read'],
     SUPPORT: ['assurance.tickets.read', 'wfm.schedule.read', ...crmSubscriberReadKeys('SUPPORT')],
     ACCOUNTANT: [
       'billing.invoices.read',
       'billing.payments.read',
+      'billing.dashboard.read',
       ...crmSubscriberReadKeys('ACCOUNTANT'),
       'commercial.catalog.read',
     ],

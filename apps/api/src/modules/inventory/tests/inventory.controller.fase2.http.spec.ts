@@ -205,10 +205,15 @@ describe('InventoryController Fase 2 — doble guard', () => {
       .expect(200);
   });
 
-  it('GET /inventory/items — 403 para ACCOUNTANT aunque tenga permiso (techo @Roles; no está en matriz V2)', async () => {
+  it('GET /inventory/items — sin techo @Roles (ADR-120 ola 3): ACCOUNTANT con el permiso pasa y sin él recibe 403', async () => {
     effectivePermissionsMock.getEffectivePermissionsForUser.mockResolvedValue([
       AccessPermissionKey.INVENTORY_STOCK_READ,
     ]);
+    await request(app.getHttpServer())
+      .get('/api/v1/inventory/items')
+      .set('Authorization', 'Bearer accountant-token')
+      .expect(200);
+    effectivePermissionsMock.getEffectivePermissionsForUser.mockResolvedValue([]);
     await request(app.getHttpServer())
       .get('/api/v1/inventory/items')
       .set('Authorization', 'Bearer accountant-token')

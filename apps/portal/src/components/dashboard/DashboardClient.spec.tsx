@@ -18,18 +18,29 @@ import {
 } from './dashboard-series-test-fixtures';
 
 const useAuthMock = jest.fn();
+const usePermissionsMock = jest.fn();
+
+jest.mock('@/components/access-control/permissions-context', () => ({
+  usePermissions: () => usePermissionsMock(),
+}));
+
+/** Contexto estable (misma referencia entre renders). Por defecto, modo degradado: decide el API. */
+function mockPermissions(
+  status: 'ready' | 'loading' | 'degraded',
+  permissions: AccessPermissionKey[] = [],
+) {
+  usePermissionsMock.mockReturnValue({
+    status,
+    effectivePermissions: new Set<AccessPermissionKey>(permissions),
+    hasPermission: (permission: AccessPermissionKey) => permissions.includes(permission),
+    hasAnyPermission: (required: readonly AccessPermissionKey[]) =>
+      required.some((permission) => permissions.includes(permission)),
+    retry: jest.fn(),
+  });
+}
 
 jest.mock('@/components/auth/AuthProvider', () => ({
   useAuth: () => useAuthMock(),
-}));
-
-const mockGranted = { current: new Set<AccessPermissionKey>() };
-// Referencia estable entre renders, como el hook real (guarda jest-context-mocks-stable).
-const mockPermissions = {
-  hasPermission: (key: AccessPermissionKey) => mockGranted.current.has(key),
-};
-jest.mock('@/components/access-control/permissions-context', () => ({
-  usePermissions: () => mockPermissions,
 }));
 
 jest.mock('next/link', () => {
@@ -301,9 +312,9 @@ function mockAdminApis() {
 describe('DashboardClient', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockPermissions('degraded');
     __resetDashboardSessionCacheForTests();
     __resetAuditFeedCacheForTests();
-    mockGranted.current = new Set();
     useAuthMock.mockReturnValue({
       user: { id: 'u-1', role: UserRole.ADMIN, tenantId: 't-1', displayName: 'Admin' },
       isLoading: false,
@@ -917,7 +928,10 @@ describe('DashboardClient', () => {
   });
 
   it('B0–B3 ADMIN: identidad, pulso en una superficie, cola de atención y áreas', async () => {
-    mockGranted.current = new Set([AccessPermissionKey.NETWORK_CATALOG_READ]);
+    mockPermissions('ready', [
+      AccessPermissionKey.NETWORK_CATALOG_READ,
+      AccessPermissionKey.BILLING_DASHBOARD_READ,
+    ]);
     render(<DashboardClient />);
 
     expect(await screen.findByRole('heading', { level: 1, name: 'Demo ISP' })).toBeInTheDocument();
@@ -1209,7 +1223,6 @@ describe('DashboardClient', () => {
   });
 
   it('Por área: la tarjeta Red depende de network.catalog.read, no del rol ADMIN', async () => {
-    mockGranted.current = new Set();
     render(<DashboardClient />);
     const areas = await screen.findByRole('region', { name: 'Por área' });
     expect(within(areas).queryByRole('heading', { name: 'Red' })).not.toBeInTheDocument();
@@ -1288,6 +1301,7 @@ describe('DashboardClient', () => {
 describe('DashboardClient · Fase 2 (recaudo, cartera, neto y tendencia)', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockPermissions('degraded');
     __resetDashboardSessionCacheForTests();
     __resetAuditFeedCacheForTests();
     useAuthMock.mockReturnValue({
@@ -1500,6 +1514,42 @@ describe('DashboardClient · Fase 2 (recaudo, cartera, neto y tendencia)', () =>
     expect(billingSummary).toHaveBeenCalledTimes(1);
     expect(casesSeries).not.toHaveBeenCalled();
     expect(await screen.findByRole('link', { name: /^Recaudo del mes: / })).toBeInTheDocument();
+  });
+
+  // ADR-120 D-3: la composición sigue por rol (atajo hasta la ola 7), pero la llamada exige la clave.
+  it('con permisos resueltos y sin billing.dashboard.read no pide el resumen de facturación', async () => {
+    asRole(UserRole.SALES);
+    mockPermissions('ready', [AccessPermissionKey.CRM_SUBSCRIBERS_LIST]);
+    render(<DashboardClient />);
+
+    expect(
+      await screen.findByRole('img', { name: /^Altas y retiros de suscriptores por mes/ }),
+    ).toBeInTheDocument();
+    expect(billingSummary).not.toHaveBeenCalled();
+    expect(screen.queryByRole('link', { name: /^Recaudo del mes: / })).not.toBeInTheDocument();
+  });
+
+  it('con billing.dashboard.read pide el resumen de facturación', async () => {
+    asRole(UserRole.SALES);
+    mockPermissions('ready', [AccessPermissionKey.BILLING_DASHBOARD_READ]);
+    render(<DashboardClient />);
+
+    expect(await screen.findByRole('link', { name: /^Recaudo del mes: / })).toBeInTheDocument();
+    expect(billingSummary).toHaveBeenCalledTimes(1);
+  });
+
+  it('espera los permisos antes de pedir las fuentes del inicio', async () => {
+    asRole(UserRole.SALES);
+    mockPermissions('loading');
+    const { rerender } = render(<DashboardClient />);
+
+    expect(billingSummary).not.toHaveBeenCalled();
+    expect(subscribersSummary).not.toHaveBeenCalled();
+
+    mockPermissions('ready', [AccessPermissionKey.BILLING_DASHBOARD_READ]);
+    rerender(<DashboardClient />);
+
+    await waitFor(() => expect(billingSummary).toHaveBeenCalledTimes(1));
   });
 
   it('SALES ve Recaudo y Cartera en el pulso, la pestaña Recaudo y el área de Facturación', async () => {

@@ -105,7 +105,7 @@ El run 46858514307 sobre `4ea50ed3` falló en `194_198_import_uisp_schema.integr
 
 ### Atajos con límite
 
-- `// atajo:` H-7: Organización sigue leyendo tablas de access-control desde su adaptador. Pasa a un puerto en la ola 3.
+- `// atajo:` H-7: Organización sigue leyendo tablas de access-control desde su adaptador. Pasa a un puerto en la ola 3. **Cerrado en la ola 3.**
 - `access_admin_only_backup_226` queda en cada tenant como respaldo del `down` de la 226. Se retira cuando la 226 ya no necesite revertirse.
 
 ### Despliegue al estable (pendiente)
@@ -318,3 +318,142 @@ Corrida B9 el 2026-12-02/03 sobre HEAD `5a93937f` con la ola sin commit, en seri
 - **Qué se omitió:** E2E del portal y verificación en navegador.
 - **Qué no se verificó:** la 230 contra datos reales del estable; las suites de integración que exigen `DB_NAME=test` (api `platform-access-settings`, `tenant-active-at-close.activation`; db 029, 031, 037 y 038) no corren en la base propia.
 - **Riesgo que queda:** la deuda media de privacidad y aprovisionamiento hasta que el administrador confirme suspensiones o ajuste roles.
+
+## Ola 3 — Inventario, facturación y organización
+
+Encargo: [PROMPT-MOD00-PERMISO-UNICO-OLA3-v1.0](../prompts/PROMPT-MOD00-PERMISO-UNICO-OLA3-v1.0.md). Plan: sección «Ola 3». Migración tenant **231**. La ola tiene dos commits locales, sin push: `b7bcda41` y el merge de `main`, que trae la ola 2, con las correcciones de la revisión. Desde el 2026-12-03 es la única ola activa. La base de integración es la propia `iwana_it_g7_ola3`.
+
+### Qué entró
+
+- **B1 y B2, claves y 231.**
+  - **Claves nuevas:**
+    - `inventory.stock.adjust`: ajustes, cierre de conteo y aprobación o rechazo de bajas;
+    - `billing.dashboard.read`: resumen de facturación, para ADMIN, SALES y ACCOUNTANT. No lleva dato personal, porque solo devuelve sumas y conteos.
+  - **Otros cambios de clave:**
+    - `tax-presets` pasa a `inventory.purchasing.manage`;
+    - `organization.sites.read` sale de las plantillas de SALES, TECHNICIAN, CONTRACTOR y AUDITOR.
+  - **Migración 231:**
+    - aplica la regla SR-01 de intersección;
+    - si el perfil no tiene asignados, decide por `base_role_constraint`, y si es nula, quita `sites.read`;
+    - guarda respaldo fila a fila en `access_ola3_keys_backup_231`;
+    - añade las dos claves nuevas a «Administrador general» (SR3-02);
+    - crea suspensiones de la ola 2 para 14 claves con un solo techo (SEC3-02).
+- **D-9, `pnpm db:adr120:ola3-pending`** (SR3-01 y SEC3-03).
+  - Lista, por tenant y por ruta, cada par usuario × ruta que ganaría acceso al retirar el techo. Toma las 137 rutas y los grupos `invoice` y `equipment` de la búsqueda, y compara con la foto de techos de `5a93937f` (`scripts/db/adr120-ola3-ceilings.json`).
+  - Lista aparte los accesos latentes: asignaciones con inicio futuro y usuarios que no están activos.
+  - Sale con código 2 si hay algún caso.
+- **B3, Organización.**
+  - **SR3-04, anti escalada:** se evalúa sobre el delta completo de altas y bajas. Sin actor se deniega, también con lista vacía.
+  - **SR3-03, identidad de la sede:** quien tiene `sites.manage` solo de sede y envía `code` o `isPrimary` recibe 403 `ORGANIZATION_SITE_SCOPE_FIELD_FORBIDDEN` antes de cualquier consulta.
+  - **D-5(c), excepciones de horario:** `PATCH` y `DELETE exceptions/:id` no se marcan como rutas de sede, porque su servicio busca solo por id. Quedan registradas con su motivo en la regla 5 del gate.
+- **H-7 cerrado** (SR3-05, SEC3-01).
+  - El puerto `IPermissionInSiteReadPort` de access-control se limita a `operations.execution_orders.supervise`.
+  - Excluye las claves suspendidas (`permissionSuspendedSql` en `@iwana/db`).
+  - Organización ya no importa entidades de access-control ni de users, y una prueba de arquitectura lo fija.
+- **B4, retiro de techos.**
+  - `@Roles` sale de 137 rutas; las 2 de asignaciones de sede (`ADMIN_ONLY`) lo conservan.
+  - `invoice` y `equipment` salen de `PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP`.
+  - SEC-2 queda intacto.
+  - Los 403 de OpenAPI citan la clave.
+  - Las pruebas de techo se invierten con `TemplatePermissionsGuard`, un doble de `PermissionsGuard` por plantilla.
+- **B5, portal.**
+  - Pasan a decidirse por permiso: el menú y la página de Inventario, ajustar y aprobar bajas, sedes (lectura y gestión), horarios (`organization.hours.manage`) y la carga del resumen de facturación en el inicio.
+  - Los mocks de E2E se alinean con las claves nuevas.
+
+### Decisiones tomadas durante la ola (AI-EM-ARCH)
+
+| Decisión | Motivo |
+| --- | --- |
+| Integrar `main` (ola 2) en la rama antes de B10 | SEC3-01 y SEC3-02 se cierran al integrar, y los gates deben medir el estado integrado |
+| El puerto H-7 trabaja solo por perfil y sin la base de ADMIN: un ADMIN sin perfil devuelve `false`, como antes | La paridad con `5a93937f` exige ese resultado; con `computeForUserWithin` se habría activado el Stop |
+| `organization.hours.manage` queda fuera de las suspensiones | Tiene dos techos, uno de lectura y otro de escritura; la suspensión por clave no puede expresarlos. La controla el script D-9 por ruta |
+| `sites.read` solo gobierna la sección de sedes | El perfil de empresa y los ajustes operativos llaman a `tenants/me/*`, que conserva su techo ADMIN hasta la ola 7 |
+| `CalendarSettingsClient` pasa a permiso dentro de B5 | Sin ese cambio sería la tercera copia del techo que prohíbe ADR-120 D6; las eventualidades siguen por rol, porque WFM conserva el techo hasta la ola 8 |
+| Ajustar y aprobar bajas quedan ocultos en modo degradado, también para ADMIN | La clave decide; es una regla nueva fijada con pruebas |
+
+### Diferencias de acceso (foto congelada)
+
+`allowed` es idéntico en las 139 rutas. `admittedDifferences` suma:
+- 137 entradas `:: @Roles`;
+- 6 entradas `:: @Permissions`.
+
+`planDifferences` suma la de la ola 3. Fuera de la foto queda el menú «Inventario» visible para TECHNICIAN y AUDITOR. La lista de pendientes del gate no cambia, porque las 139 rutas ya declaraban `@Permissions`.
+
+### Revisiones
+
+| Bloque | Revisor | Resultado |
+| --- | --- | --- |
+| G-2 | `sec-eng` (encargo) | GO condicionado; SR3-01 a SR3-05 incorporadas |
+| B6 | `test-change-reviewer` | Sin regresión confirmada. Los 4 casos de cobertura posible están corregidos: `tax-presets` del técnico, Operaciones en `Sidebar`, `InventoryClient` y `search-model`. La decisión sobre `sites.read` está tomada |
+| B7 | `boundary-reviewer` | Sin bloqueantes. Corregidos: el puerto genérico, `asOf` único, la prueba de arquitectura de Organización y el filtro de estado del script |
+| B8 | `contract-drift-reviewer` | Sin bloqueantes. Corregidos: tres mocks de E2E que iban a quedar en rojo, los textos de OpenAPI, el 403 nuevo documentado y los imports sobrantes |
+| B9 | `sec-eng` | GO condicionado. SEC3-01 y SEC3-02 corregidos en el merge; SEC3-03 a SEC3-05 corregidos |
+
+### Pruebas B0 → B10
+
+B10 corrió el 2026-12-03 sobre `b7bcda41` más el merge de `main` sin commit, en serie, con `--maxWorkers=1`. La integración usó `iwana_it_g7_ola3`, en la 231. Los conteos incluyen también la ola 2, que entró con el merge. `Tests` cuenta solo los que pasan.
+
+| Paquete | Suites | Tests | Skipped |
+| --- | --- | --- | --- |
+| `@iwana/shared` | 72 → 72 | 972 → 972 | 0 → 0 |
+| `@iwana/db` | 95 → 95 | 498 → 498 | 0 → 0 |
+| `@iwana/api` | 692 → 699 | 9681 → 9811 | 11 → 11 |
+| `@iwana/api`, `*.arch.spec.ts` | 11 → 14 | 87 → 138 | 0 → 0 |
+| `@iwana/portal` | 478 → 480 | 5797 → 5865 | 1 → 1 |
+| Integración PostgreSQL api | 145 → 147 | 1169 → 1216 | 36 → 36 |
+| Integración PostgreSQL db | 95 → 97 | 396 → 407 | 0 → 0 |
+
+- **Atribución de las suites nuevas:**
+  - api: 4 son de la ola 3 y 3 de la ola 2;
+  - portal: 1 y 1;
+  - integración: 4 de la ola 3 y 1 de la ola 2.
+- **Rojos de entorno, los mismos de B0:** exigen `DB_NAME=test`. Son api `platform-access-settings` y `tenant-active-at-close.activation`, y db 029, 031, 037 y 038.
+- **Corrida api con dos tramos:** la primera falló en 3 suites porque la clave PII efímera estaba en base64. Se repitieron solo esas 3, con la clave en hex, y pasaron: 3/3 suites, 11 tests.
+- **Cobertura unitaria** (líneas, sin specs, `tests/`, DTO ni módulos):
+  - access-control 87,3 %;
+  - billing 87,2 %;
+  - inventory 83,3 %;
+  - organization: 93,2 %. Estaba en 70,8 % en B10, por debajo del gate; tras B10 se añadieron 2 suites unitarias con 44 tests, sin tocar producción, y el módulo pasó de 87 a 131 tests en verde. `organization.controller.ts` sigue en 75,4 %.
+
+  Las ramas se reportan pero no son gate, como en las olas 1 y 2.
+- **Typecheck y lint:** en verde en shared, db, api y portal, con 0 errores.
+- **PII en logs:** sin datos personales en los 3 `logger.*` nuevos.
+- **231:** `up`/`down` probados contra un schema efímero, incluido el `down` que se niega si un administrador escribió una clave nueva. El `revert` por CLI sobre `tenant_test` lo bloquea `guard-bash`: lo ejecuta el usuario.
+- **Script D-9** contra `iwana_it_g7_ola3`: salida 0, 0 pares, 0 latentes.
+
+**Tamaño del cambio frente a `main`, sin docs:** 101 archivos, +5552 / −848. Unas 150 líneas son las entradas de la foto.
+
+### Atajos con límite
+
+- `// atajo:` la composición del inicio por rol, en `dashboard-role-composition.ts`, sigue hasta la ola 7. La llamada al resumen ya exige la clave.
+- El perfil de empresa, los ajustes operativos y las eventualidades siguen decidiéndose por rol en el portal mientras sus API conserven el techo (olas 7 y 8).
+- `scripts/db/adr120-ola3-ceilings.json` y el adaptador anterior, que la prueba de paridad usa como oráculo, se retiran cuando dejen de aportar.
+- `access_ola3_keys_backup_231` queda en cada tenant.
+
+### Deuda nueva y backlog
+
+- **Media:** la suspensión es por clave completa. Un usuario con un perfil propio que traiga, por ejemplo, `billing.invoices.read` la pierde también en rutas de otros módulos que aún tienen techo, hasta que el administrador lo confirme. Es una pérdida, no una ganancia. El estable no tiene perfiles propios.
+- **Media (backlog de sec-eng):**
+  - el nombre de un proveedor persona natural sale con `inventory.stock.read`, sin finalidad;
+  - `purchasing/suppliers/lookup` busca por documento con `purchasing.read`.
+- **Baja:**
+  - una clave propia para aprobar bajas, separada de `stock.adjust`;
+  - decidir si `DELETE sites/:id` e `isActive` con alcance de sede son de empresa;
+  - `replaceAssignments` no valida que cada usuario sea interno y esté activo;
+  - en modo degradado, el menú «Inventario» y las páginas de Organización y Horarios se muestran a cualquier categoría (el API decide);
+  - quien solo tiene `hours.manage` no ve el panel de horario por sede, porque el listado pide `sites.read`.
+
+### Despliegue al estable (pendiente)
+
+1. Push y G6.5 antes de desplegar, porque la 231 traduce claves y crea suspensiones. El push lo ordena el usuario.
+2. Antes de migrar, `pnpm db:adr120:ola3-pending` por tenant. Un tenant con código 2 no recibe el retiro de techos hasta que su administrador confirme los casos con finalidad (SR3-01). El conteo del estable, sin PII, se anota aquí.
+3. Tras migrar, el API vacía la caché al arrancar. Con réplicas mixtas, esperar el TTL de 60 s.
+
+### Cierre
+
+- **Qué se omitió:** E2E del portal, que no se corrieron (sus mocks están alineados), y la verificación en el navegador.
+- **Qué no se verificó:**
+  - la 231 y el script D-9 contra datos reales del estable;
+  - el `revert` por CLI sobre un schema real;
+  - las suites que exigen `DB_NAME=test`.
+- **Riesgo que queda:** desplegar sin respetar el código 2 de D-9, y la deuda media de la suspensión por clave completa.

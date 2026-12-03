@@ -6,6 +6,7 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -47,8 +48,8 @@ import {
   portalInlineTextLinkClassName,
   portalTableRowHoverClassName,
 } from '@/components/shared/portal-ui';
-import { useAuth } from '@/components/auth/AuthProvider';
 import { usePermissions } from '@/components/access-control/permissions-context';
+import { useAuth } from '@/components/auth/AuthProvider';
 import { resolveTenantSlug } from '@/lib/tenant-resolution';
 import { loadAuditFeed } from '@/lib/audit-feed-cache';
 import {
@@ -1176,11 +1177,20 @@ function ModuleHealthBand({
  */
 export function DashboardClient() {
   const { user } = useAuth();
-  const { hasPermission } = usePermissions();
   const role = isUserRole(user?.role) ? user.role : null;
   /** `sub` de la sesión: parte de la clave de la caché del inicio (P2-2). */
   const userId = user?.id ?? '';
   const composition = role ? getDashboardRoleComposition(role) : null;
+  const { status: permissionsStatus, hasPermission } = usePermissions();
+  // El resumen de facturación exige además la clave `billing.dashboard.read` (ADR-120 D-3); en modo
+  // degradado no se sabe y decide el API.
+  const permissionsResolved = permissionsStatus !== 'loading';
+  const billingSummaryDenied =
+    permissionsStatus === 'ready' && !hasPermission(AccessPermissionKey.BILLING_DASHBOARD_READ);
+  const deniedSources = useMemo<ReadonlySet<DashboardDataSourceId>>(
+    () => new Set<DashboardDataSourceId>(billingSummaryDenied ? ['billing-summary'] : []),
+    [billingSummaryDenied],
+  );
 
   const [sources, setSources] = useState<DashboardSourcesState>(() => createInitialSources());
   const [lastFetchedAt, setLastFetchedAt] = useState<string | null>(null);
@@ -1201,8 +1211,10 @@ export function DashboardClient() {
       silent: boolean;
       slug: string;
       cacheKey: DashboardSessionCacheKey;
+      /** Fuentes sin la clave de permiso: no se piden y quedan como «sin acceso». */
+      deniedSources?: ReadonlySet<DashboardDataSourceId>;
     }) => {
-      const { sourceIds, silent, slug, cacheKey } = options;
+      const { sourceIds, silent, slug, cacheKey, deniedSources } = options;
       const date = new Date();
       const browserTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
       if (sourceIds.length === 0) {
@@ -1237,6 +1249,9 @@ export function DashboardClient() {
       const settled = await Promise.allSettled(
         sourceIds.map(async (id) => {
           if (id === 'tenant-summary') return { id, data: await summary };
+          if (deniedSources?.has(id)) {
+            throw Object.assign(new Error(FORBIDDEN_SUMMARY_MESSAGE), { status: 403 });
+          }
           const timeZone =
             id === 'today-agenda' || id === 'cutoff'
               ? await (tenantTimeZone ?? tenantTimeZoneRef.current)
@@ -1329,6 +1344,7 @@ export function DashboardClient() {
         silent: true,
         slug,
         cacheKey: { userId, role, slug },
+        deniedSources,
       });
     } finally {
       setRefreshing(false);
@@ -1345,9 +1361,10 @@ export function DashboardClient() {
         silent: true,
         slug,
         cacheKey: { userId, role, slug },
+        deniedSources,
       });
     },
-    [loadSources, role, userId],
+    [deniedSources, loadSources, role, userId],
   );
 
   useEffect(() => {
@@ -1355,6 +1372,9 @@ export function DashboardClient() {
       setInitialLoadDone(true);
       return;
     }
+
+    // Los permisos deciden qué fuentes se piden: se espera a conocerlos.
+    if (!permissionsResolved) return;
 
     const slug = resolveTenantSlug().slug;
     if (!slug) {
@@ -1385,8 +1405,8 @@ export function DashboardClient() {
     }
 
     const sourceIds = resolveDashboardDataSources(role);
-    void loadSources({ sourceIds, silent: false, slug, cacheKey });
-  }, [loadSources, role, userId]);
+    void loadSources({ sourceIds, silent: false, slug, cacheKey, deniedSources });
+  }, [deniedSources, loadSources, permissionsResolved, role, userId]);
 
   useEffect(() => {
     const onVisibility = () => {
@@ -1416,11 +1436,12 @@ export function DashboardClient() {
         silent: true,
         slug,
         cacheKey: { userId, role, slug },
+        deniedSources,
       });
     };
     document.addEventListener('visibilitychange', onVisibility);
     return () => document.removeEventListener('visibilitychange', onVisibility);
-  }, [lastFetchedAt, loadSources, role, userId]);
+  }, [deniedSources, lastFetchedAt, loadSources, role, userId]);
 
   useLayoutEffect(() => {
     if (!highlightCommercial) return;

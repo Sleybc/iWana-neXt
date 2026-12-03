@@ -30,14 +30,12 @@ import {
   BILLING_PAYMENT_METHODS,
   BILLING_STATEMENT_LEDGER_ROW_KINDS,
   BillingStatementLedgerQuerySchema,
-  UserRole,
   type BillingStatementLedgerQuery,
 } from '@iwana/shared';
 import { ZodValidationPipe } from '../../../common/pipes/zod-validation.pipe';
 import { Permissions } from '../../access-control/decorators/permissions.decorator';
 import { PermissionsGuard } from '../../access-control/guards/permissions.guard';
 import { EffectivePermissionsService } from '../../access-control/services/effective-permissions.service';
-import { Roles } from '../../auth/decorators/roles.decorator';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../../auth/guards/roles.guard';
 import { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
@@ -134,14 +132,6 @@ export const STATEMENT_LEDGER_RESPONSE_SCHEMA: SchemaObject = {
   },
 };
 
-const LEDGER_ROLES = [
-  UserRole.ADMIN,
-  UserRole.ACCOUNTANT,
-  UserRole.SUPPORT,
-  UserRole.SALES,
-  UserRole.AUDITOR,
-] as const;
-
 /**
  * Libro del estado de cuenta y su PDF (spec MOD05↔MOD14 2026-11-13 D4, D7, CA-2). Extiende de
  * forma aditiva `GET billing/subscribers/:subscriberId/statement`.
@@ -158,7 +148,6 @@ export class BillingStatementLedgerController {
   ) {}
 
   @Get('subscribers/:subscriberId/statement/ledger')
-  @Roles(...LEDGER_ROLES)
   @Permissions(AccessPermissionKey.BILLING_INVOICES_READ)
   @ApiOperation({
     summary: 'Consultar el libro del estado de cuenta con saldo corrido',
@@ -180,7 +169,7 @@ export class BillingStatementLedgerController {
   @ApiBadRequestResponse({ description: 'Fechas no válidas o `from` posterior a `to`.' })
   @ApiUnauthorizedResponse({ description: 'La sesión no es válida.' })
   @ApiForbiddenResponse({
-    description: 'El rol o permiso no permite consultar el estado de cuenta.',
+    description: 'Falta el permiso billing.invoices.read.',
   })
   @ApiNotFoundResponse({ description: 'No se encontró el suscriptor.' })
   @ApiResponse({
@@ -200,7 +189,6 @@ export class BillingStatementLedgerController {
   }
 
   @Get('subscribers/:subscriberId/statement/ledger/pdf')
-  @Roles(...LEDGER_ROLES)
   @Permissions(AccessPermissionKey.BILLING_INVOICES_READ)
   @ApiOperation({ summary: 'Descargar el PDF del libro del estado de cuenta' })
   @ApiParam({ name: 'subscriberId', format: 'uuid' })
@@ -214,7 +202,7 @@ export class BillingStatementLedgerController {
   @ApiBadRequestResponse({ description: 'Fechas no válidas o `from` posterior a `to`.' })
   @ApiUnauthorizedResponse({ description: 'La sesión no es válida.' })
   @ApiForbiddenResponse({
-    description: 'El rol o permiso no permite consultar el estado de cuenta.',
+    description: 'Falta el permiso billing.invoices.read.',
   })
   @ApiNotFoundResponse({ description: 'No se encontró el suscriptor.' })
   @ApiResponse({

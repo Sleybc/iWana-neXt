@@ -661,11 +661,12 @@ describe('search-model: menú, texto y ayuda', () => {
         help: 'Busca suscriptores y oportunidades, o ve directo a un módulo.',
       },
       {
-        // El técnico no ve Suscriptores (el listado lo rechaza): busca tickets y órdenes.
+        // El técnico no ve Suscriptores (el listado lo rechaza): busca tickets y órdenes. Con
+        // `inventory.stock.read` (ADR-120 ola 3) ve Inventario y busca equipos.
         role: 'TECHNICIAN',
-        menu: menuOf(TICKETS, OPERATIONS),
-        types: ['ticket', 'execution_order'],
-        help: 'Busca tickets y órdenes de trabajo, o ve directo a un módulo.',
+        menu: menuOf(TICKETS, OPERATIONS, INVENTORY),
+        types: ['ticket', 'execution_order', 'equipment'],
+        help: 'Busca tickets, órdenes de trabajo y equipos, o ve directo a un módulo.',
       },
       {
         // Contabilidad ve Suscriptores y busca suscriptores, no contratos.
@@ -677,10 +678,11 @@ describe('search-model: menú, texto y ayuda', () => {
       {
         // Auditoría no ve Suscriptores pero el servidor le sirve contratos, que cuelgan de Oportunidades
         // (`crm.expedientes.read`): la ayuda los nombra.
+        // También ve Inventario por `inventory.stock.read` y busca equipos.
         role: 'AUDITOR',
-        menu: menuOf(OPPORTUNITIES, TICKETS),
-        types: ['ticket', 'contract', 'opportunity'],
-        help: 'Busca tickets, contratos y oportunidades, o ve directo a un módulo.',
+        menu: menuOf(OPPORTUNITIES, TICKETS, INVENTORY),
+        types: ['ticket', 'contract', 'opportunity', 'equipment'],
+        help: 'Busca tickets, contratos, oportunidades y equipos, o ve directo a un módulo.',
       },
       {
         role: 'CONTRACTOR',
@@ -729,14 +731,25 @@ describe('search-model: menú, texto y ayuda', () => {
       ] as const;
 
       for (const role of Object.values(UserRole)) {
-        expect(remoteTypesFor(everything, role)).toEqual(
+        const offered = remoteTypesFor(everything, role);
+        // ADR-120 D6: Suscriptores y equipos salen del permiso (el ítem del menú): los ofrece todo rol.
+        expect(offered).toEqual(expect.arrayContaining(['subscriber', 'equipment']));
+        // El resto sigue el techo de rol del contrato, en el orden de la spec §6.1.
+        expect(offered.filter((type) => type !== 'subscriber' && type !== 'equipment')).toEqual(
           searchable.filter(
             (type) =>
-              // ADR-120 D6: Suscriptores sale del permiso (el ítem del menú), no del techo de rol.
-              type === 'subscriber' ||
+              type !== 'subscriber' &&
+              type !== 'equipment' &&
               (PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP[type] as readonly string[]).includes(role),
           ),
         );
+      }
+    });
+
+    it('Búsqueda: los equipos dependen solo del ítem Inventario del menú, para cualquier rol', () => {
+      for (const role of Object.values(UserRole)) {
+        expect(remoteTypesFor(menuOf(INVENTORY), role)).toEqual(['equipment']);
+        expect(remoteTypesFor(menuOf(TICKETS), role)).not.toContain('equipment');
       }
     });
 

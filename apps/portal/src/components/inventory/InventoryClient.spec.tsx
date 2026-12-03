@@ -3091,6 +3091,10 @@ describe('InventoryClient', () => {
 
   it('permite aprobar una baja pendiente de otro usuario', async () => {
     const user = userEvent.setup();
+    mockResolvedPermissions([
+      AccessPermissionKey.INVENTORY_STOCK_READ,
+      AccessPermissionKey.INVENTORY_STOCK_ADJUST,
+    ]);
     render(<InventoryClient />);
 
     await waitFor(() => {
@@ -3115,10 +3119,70 @@ describe('InventoryClient', () => {
     });
   });
 
-  // CA-H6-03: canApproveWriteOff es flag independiente de canAdjustStock (ambos ADMIN hoy).
-  it('muestra Aprobar y Rechazar cuando canApproveWriteOff aplica (ADMIN) (CA-H6-03)', async () => {
+  // CA-H6-03 / ADR-120 D-1: aprobar bajas depende de `inventory.stock.adjust`, no de la categoría.
+  it.each([UserRole.ADMIN, UserRole.NOC] as const)(
+    'muestra Aprobar y Rechazar con inventory.stock.adjust (%s) (CA-H6-03)',
+    async (role) => {
+      useAuthMock.mockReturnValue({
+        user: buildAuthUser({ role }),
+        isAuthenticated: true,
+        isLoading: false,
+        login: jest.fn(),
+        completeMfaLogin: jest.fn(),
+        logout: jest.fn(),
+        refreshProfile: jest.fn(),
+      });
+      mockResolvedPermissions([
+        AccessPermissionKey.INVENTORY_STOCK_READ,
+        AccessPermissionKey.INVENTORY_STOCK_ADJUST,
+      ]);
+
+      render(<InventoryClient />);
+
+      await waitFor(() => {
+        expect(screen.getByText('Productos catalogados')).toBeInTheDocument();
+      });
+
+      fireEvent.click(screen.getByRole('button', { name: 'Bajas' }));
+
+      const pendingRow = await screen.findByTestId('write-off-pending-row-wo-1');
+      expect(within(pendingRow).getByRole('button', { name: 'Aprobar' })).toBeInTheDocument();
+      expect(within(pendingRow).getByRole('button', { name: 'Rechazar' })).toBeInTheDocument();
+    },
+  );
+
+  // ADR-120 D-1 / D-8: el técnico entra a Inventario por `stock.read` y no ajusta ni aprueba bajas;
+  // un administrador sin la clave tampoco, y la ausencia de permisos confirmados cierra la acción.
+  it.each([
+    ['TECHNICIAN con lectura', UserRole.TECHNICIAN, [AccessPermissionKey.INVENTORY_STOCK_READ]],
+    ['NOC con lectura', UserRole.NOC, [AccessPermissionKey.INVENTORY_STOCK_READ]],
+    ['ADMIN sin la clave', UserRole.ADMIN, [AccessPermissionKey.INVENTORY_STOCK_READ]],
+  ] as const)(
+    'no ofrece ajustar, cerrar conteos ni aprobar bajas: %s',
+    async (_label, role, permissions) => {
+      useAuthMock.mockReturnValue({
+        user: buildAuthUser({ id: 'user-operator', role }),
+        isAuthenticated: true,
+        isLoading: false,
+        login: jest.fn(),
+        completeMfaLogin: jest.fn(),
+        logout: jest.fn(),
+        refreshProfile: jest.fn(),
+      });
+      mockResolvedPermissions([...permissions]);
+
+      render(<InventoryClient initialTab="stock" />);
+
+      await waitFor(() => expect(mockProps.stock?.canAdjust).toBe(false));
+      fireEvent.click(screen.getByRole('button', { name: 'Bajas' }));
+      const pendingRow = await screen.findByTestId('write-off-pending-row-wo-1');
+      expect(within(pendingRow).queryByRole('button', { name: 'Aprobar' })).not.toBeInTheDocument();
+    },
+  );
+
+  it('NOC ajusta existencias solo cuando tiene inventory.stock.adjust', async () => {
     useAuthMock.mockReturnValue({
-      user: buildAuthUser({ role: UserRole.ADMIN }),
+      user: buildAuthUser({ id: 'user-noc', role: UserRole.NOC }),
       isAuthenticated: true,
       isLoading: false,
       login: jest.fn(),
@@ -3126,18 +3190,17 @@ describe('InventoryClient', () => {
       logout: jest.fn(),
       refreshProfile: jest.fn(),
     });
+    mockResolvedPermissions([AccessPermissionKey.INVENTORY_STOCK_READ]);
+    const { unmount } = render(<InventoryClient initialTab="stock" />);
+    await waitFor(() => expect(mockProps.stock?.canAdjust).toBe(false));
+    unmount();
 
-    render(<InventoryClient />);
-
-    await waitFor(() => {
-      expect(screen.getByText('Productos catalogados')).toBeInTheDocument();
-    });
-
-    fireEvent.click(screen.getByRole('button', { name: 'Bajas' }));
-
-    const pendingRow = await screen.findByTestId('write-off-pending-row-wo-1');
-    expect(within(pendingRow).getByRole('button', { name: 'Aprobar' })).toBeInTheDocument();
-    expect(within(pendingRow).getByRole('button', { name: 'Rechazar' })).toBeInTheDocument();
+    mockResolvedPermissions([
+      AccessPermissionKey.INVENTORY_STOCK_READ,
+      AccessPermissionKey.INVENTORY_STOCK_ADJUST,
+    ]);
+    render(<InventoryClient initialTab="stock" />);
+    await waitFor(() => expect(mockProps.stock?.canAdjust).toBe(true));
   });
 
   it.each([UserRole.NOC, UserRole.SUPPORT] as const)(
@@ -3152,6 +3215,7 @@ describe('InventoryClient', () => {
         logout: jest.fn(),
         refreshProfile: jest.fn(),
       });
+      mockResolvedPermissions([AccessPermissionKey.INVENTORY_STOCK_READ]);
 
       render(<InventoryClient />);
 
@@ -3167,6 +3231,36 @@ describe('InventoryClient', () => {
         within(pendingRow).queryByRole('button', { name: 'Rechazar' }),
       ).not.toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Solicitar baja' })).toBeInTheDocument();
+    },
+  );
+
+  // Regla nueva (ADR-120 D-1): sin permisos confirmados no hay atajo por rol; ajustar y aprobar se ocultan.
+  it.each(['loading', 'degraded'] as const)(
+    'con permisos en %s ajustar y aprobar bajas quedan ocultos, también para ADMIN',
+    async (status) => {
+      useAuthMock.mockReturnValue({
+        user: buildAuthUser({ role: UserRole.ADMIN }),
+        isAuthenticated: true,
+        isLoading: false,
+        login: jest.fn(),
+        completeMfaLogin: jest.fn(),
+        logout: jest.fn(),
+        refreshProfile: jest.fn(),
+      });
+      usePermissionsMock.mockReturnValue({
+        status,
+        effectivePermissions: new Set<AccessPermissionKey>(),
+        hasPermission: () => false,
+        hasAnyPermission: () => false,
+        retry: permissionsRetryMock,
+      });
+
+      render(<InventoryClient initialTab="stock" />);
+
+      await waitFor(() => expect(mockProps.stock?.canAdjust).toBe(false));
+      fireEvent.click(screen.getByRole('button', { name: 'Bajas' }));
+      const pendingRow = await screen.findByTestId('write-off-pending-row-wo-1');
+      expect(within(pendingRow).queryByRole('button', { name: 'Aprobar' })).not.toBeInTheDocument();
     },
   );
 
@@ -3446,7 +3540,7 @@ describe('InventoryClient CA-2Ab — estado restringido inline (grupo Abastecimi
     expect(screen.queryByText('Acceso restringido')).not.toBeInTheDocument();
   });
 
-  it('ADMIN ve el grupo Abastecimiento aunque el set resuelto no incluya la llave', () => {
+  it('ADMIN con set resuelto vacío (tripwire) conserva el grupo Abastecimiento visible', () => {
     mockUserWithRole(UserRole.ADMIN);
     mockResolvedPermissions([]);
 
@@ -3454,6 +3548,17 @@ describe('InventoryClient CA-2Ab — estado restringido inline (grupo Abastecimi
 
     expect(screen.getByRole('button', { name: 'Compras' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Proveedores' })).toBeInTheDocument();
+  });
+
+  // ADR-120 D-8: ya no hay atajo por rol; un conjunto no vacío sin la clave oculta Abastecimiento.
+  it('ADMIN con un conjunto no vacío sin purchasing.read no ve Abastecimiento', () => {
+    mockUserWithRole(UserRole.ADMIN);
+    mockResolvedPermissions([AccessPermissionKey.INVENTORY_STOCK_READ]);
+
+    render(<InventoryClient />);
+
+    expect(screen.queryByRole('button', { name: 'Compras' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Proveedores' })).not.toBeInTheDocument();
   });
 
   it.each(['loading', 'degraded'] as const)(

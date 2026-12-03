@@ -1380,11 +1380,17 @@ describe('AccessControlService', () => {
           AccessPermissionKey.NETWORK_PROVISIONING_EXECUTE,
           AccessPermissionKey.NETWORK_PROVISIONING_CERTIFY,
           AccessPermissionKey.NETWORK_PROVISIONING_REGULARIZE,
+          // Ola 3 (231): claves con techo que admite NOC.
+          AccessPermissionKey.INVENTORY_PURCHASING_MANAGE,
+          AccessPermissionKey.INVENTORY_PURCHASING_READ,
+          AccessPermissionKey.INVENTORY_STOCK_MANAGE,
+          AccessPermissionKey.INVENTORY_STOCK_READ,
+          AccessPermissionKey.ORGANIZATION_SITES_READ,
         ].sort(),
       );
     });
 
-    it('a AUDITOR levanta solo las de privacidad; a ADMIN, todas', async () => {
+    it('a AUDITOR levanta las de privacidad y las de la ola 3 que admite; a ADMIN, todas', async () => {
       const auditor = managerWith([]);
       await service.replaceStandardTemplateWithin(
         auditor as never,
@@ -1398,6 +1404,11 @@ describe('AccessControlService', () => {
           AccessPermissionKey.PRIVACY_READ,
           AccessPermissionKey.PRIVACY_MANAGE,
           AccessPermissionKey.PRIVACY_REQUESTS_SENSITIVE_READ,
+          AccessPermissionKey.BILLING_INVOICES_READ,
+          AccessPermissionKey.BILLING_PAYMENTS_READ,
+          AccessPermissionKey.BILLING_PAYMENTS_REGISTER,
+          AccessPermissionKey.INVENTORY_PURCHASING_READ,
+          AccessPermissionKey.INVENTORY_STOCK_READ,
         ].sort(),
       );
       const admin = managerWith([]);
@@ -1420,7 +1431,7 @@ describe('AccessControlService', () => {
         'tenant-test',
         'user-1',
         UserRole.NOC,
-        UserRole.SUPPORT,
+        UserRole.CONTRACTOR,
       );
       expect(manager.query).not.toHaveBeenCalled();
       expect(result.liftedSuspensions).toEqual([]);

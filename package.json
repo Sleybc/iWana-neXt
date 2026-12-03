@@ -21,6 +21,7 @@
     "db:adr120:cross-category-count": "node scripts/db/adr120-cross-category-count.mjs",
     "db:adr120:ola1-pending": "node scripts/db/adr120-ola1-pending-confirmation.mjs",
     "db:adr120:ola2-pending": "node scripts/db/adr120-ola2-pending-confirmation.mjs",
+    "db:adr120:ola3-pending": "node scripts/db/adr120-ola3-pending-confirmation.mjs",
     "db:dev:readonly-role": "node scripts/db/dev-readonly-role.mjs",
     "dev:redis-readonly-user": "node scripts/db/dev-redis-readonly-user.mjs",
     "encryption:reencrypt": "pnpm --filter @iwana/api encryption:reencrypt",

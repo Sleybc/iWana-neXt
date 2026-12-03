@@ -104,16 +104,25 @@ describe('HTTP cortesías de facturación', () => {
     expect(service.void).not.toHaveBeenCalled();
   });
 
+  // ADR-120 ola 3: sin techo de rol, la clave decide; las plantillas de SUPPORT, SALES y AUDITOR no la traen.
   it.each([UserRole.SUPPORT, UserRole.SALES, UserRole.AUDITOR])(
-    'CA-4: el rol %s recibe 403 aunque tuviera el permiso',
+    'CA-4: el rol %s con el permiso pasa y sin él recibe 403',
     async (role) => {
       grants = [AccessPermissionKey.BILLING_COURTESIES_MANAGE];
       await request(app.getHttpServer())
         .post(`${base}/documents/${documentId}/courtesies`)
         .set('x-test-role', role)
+        .set('Idempotency-Key', 'otorgar-rol')
+        .send(grantBody)
+        .expect(201);
+      expect(service.grant).toHaveBeenCalledTimes(1);
+      grants = [];
+      await request(app.getHttpServer())
+        .post(`${base}/documents/${documentId}/courtesies`)
+        .set('x-test-role', role)
         .send(grantBody)
         .expect(403);
-      expect(service.grant).not.toHaveBeenCalled();
+      expect(service.grant).toHaveBeenCalledTimes(1);
     },
   );
 
