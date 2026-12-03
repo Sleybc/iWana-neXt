@@ -1,33 +1,33 @@
+import { AccessPermissionKey } from '@iwana/shared';
 import { OrganizationOperationalAccessAdapter } from './organization-operational-access.adapter';
 
+function setup(siteFact: { id: string } | undefined, holds = true) {
+  const builder = {
+    leftJoin: jest.fn().mockReturnThis(),
+    where: jest.fn().mockReturnThis(),
+    andWhere: jest.fn().mockReturnThis(),
+    setParameters: jest.fn().mockReturnThis(),
+    select: jest.fn().mockReturnThis(),
+    getRawOne: jest.fn().mockResolvedValue(siteFact),
+  };
+  const manager = { createQueryBuilder: jest.fn().mockReturnValue(builder) };
+  const port = { holdsInSite: jest.fn().mockResolvedValue(holds) };
+  return { builder, manager, port, adapter: new OrganizationOperationalAccessAdapter(port) };
+}
+
+const input = { tenantId: 'tenant-001', userId: 'user-001', organizationSiteId: 'site-001' };
+
 describe('OrganizationOperationalAccessAdapter', () => {
-  it('resuelve permiso, perfil activo y asignación vigente en el manager recibido', async () => {
-    const builder = {
-      innerJoin: jest.fn().mockReturnThis(),
-      leftJoin: jest.fn().mockReturnThis(),
-      where: jest.fn().mockReturnThis(),
-      andWhere: jest.fn().mockReturnThis(),
-      setParameters: jest.fn().mockReturnThis(),
-      select: jest.fn().mockReturnThis(),
-      getRawOne: jest.fn().mockResolvedValue({ id: 'user-001' }),
-    };
-    const manager = { createQueryBuilder: jest.fn().mockReturnValue(builder) };
-    const adapter = new OrganizationOperationalAccessAdapter();
+  it('con el hecho de la sede vigente delega el permiso al puerto de access-control', async () => {
+    const { adapter, builder, manager, port } = setup({ id: 'site-001' });
 
-    await expect(
-      adapter.canSuperviseExecutionOrder(manager as never, {
-        tenantId: 'tenant-001',
-        userId: 'user-001',
-        organizationSiteId: 'site-001',
-      }),
-    ).resolves.toBe(true);
+    await expect(adapter.canSuperviseExecutionOrder(manager as never, input)).resolves.toBe(true);
 
-    expect(manager.createQueryBuilder).toHaveBeenCalled();
     expect(builder.setParameters).toHaveBeenCalledWith(
       expect.objectContaining({
         tenantId: 'tenant-001',
+        userId: 'user-001',
         siteId: 'site-001',
-        supervisePermission: 'operations.execution_orders.supervise',
         supervisorAssignment: 'SUPERVISOR',
         fieldOperationsResponsibility: 'FIELD_OPERATIONS',
       }),
@@ -35,25 +35,24 @@ describe('OrganizationOperationalAccessAdapter', () => {
     expect(builder.andWhere).toHaveBeenCalledWith(
       '(siteAssignment.id IS NOT NULL OR siteResponsibility.id IS NOT NULL)',
     );
+    expect(port.holdsInSite).toHaveBeenCalledWith(manager, {
+      tenantId: 'tenant-001',
+      userId: 'user-001',
+      siteId: 'site-001',
+      permission: AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_SUPERVISE,
+    });
   });
 
-  it('falla cerrado cuando no existe una fila de autorización vigente', async () => {
-    const builder = {
-      innerJoin: jest.fn().mockReturnThis(),
-      leftJoin: jest.fn().mockReturnThis(),
-      where: jest.fn().mockReturnThis(),
-      andWhere: jest.fn().mockReturnThis(),
-      setParameters: jest.fn().mockReturnThis(),
-      select: jest.fn().mockReturnThis(),
-      getRawOne: jest.fn().mockResolvedValue(undefined),
-    };
-    const adapter = new OrganizationOperationalAccessAdapter();
+  it('falla cerrado sin hecho de sede y no consulta el permiso', async () => {
+    const { adapter, manager, port } = setup(undefined);
 
-    await expect(
-      adapter.canSuperviseExecutionOrder(
-        { createQueryBuilder: jest.fn().mockReturnValue(builder) } as never,
-        { tenantId: 'tenant-002', userId: 'user-002', organizationSiteId: 'site-002' },
-      ),
-    ).resolves.toBe(false);
+    await expect(adapter.canSuperviseExecutionOrder(manager as never, input)).resolves.toBe(false);
+    expect(port.holdsInSite).not.toHaveBeenCalled();
+  });
+
+  it('falla cerrado cuando el puerto niega el permiso', async () => {
+    const { adapter, manager } = setup({ id: 'site-001' }, false);
+
+    await expect(adapter.canSuperviseExecutionOrder(manager as never, input)).resolves.toBe(false);
   });
 });

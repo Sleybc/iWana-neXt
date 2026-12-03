@@ -49,18 +49,9 @@ describe('GET inventory/subscribers/:subscriberRefId/equipment — permiso (D4, 
     ]);
   });
 
-  it('declara los mismos roles que /inventory/loans (D6)', () => {
-    const roles = Reflect.getMetadata(ROLES_KEY, handler) as string[];
-    expect(roles).toEqual(Reflect.getMetadata(ROLES_KEY, loansHandler));
-    expect([...roles].sort()).toEqual(
-      [
-        UserRole.ADMIN,
-        UserRole.NOC,
-        UserRole.SUPPORT,
-        UserRole.TECHNICIAN,
-        UserRole.AUDITOR,
-      ].sort(),
-    );
+  it('sin techo de roles, igual que /inventory/loans (ADR-120 ola 3)', () => {
+    expect(Reflect.getMetadata(ROLES_KEY, handler)).toBeUndefined();
+    expect(Reflect.getMetadata(ROLES_KEY, loansHandler)).toBeUndefined();
   });
 
   it('403 para un usuario autenticado sin INVENTORY_STOCK_READ (guard real, S-2)', async () => {
@@ -88,17 +79,12 @@ describe('GET inventory/subscribers/:subscriberRefId/equipment — permiso (D4, 
     ).resolves.toBe(true);
   });
 
-  it('RolesGuard real: un rol fuera de la lista recibe 403 y uno de la lista pasa', () => {
+  it('RolesGuard real: sin @Roles deja pasar a cualquier categoría; la clave decide', () => {
     const guard = new RolesGuard(new Reflector());
-    const outsider = UserRole.SALES;
-    expect(Reflect.getMetadata(ROLES_KEY, handler) as string[]).not.toContain(outsider);
-    expect(() =>
-      guard.canActivate(contextFor({ sub: 'user-synthetic', role: outsider, type: 'tenant' })),
-    ).toThrow(ForbiddenException);
-    expect(
-      guard.canActivate(
-        contextFor({ sub: 'user-synthetic', role: UserRole.TECHNICIAN, type: 'tenant' }),
-      ),
-    ).toBe(true);
+    for (const role of [UserRole.SALES, UserRole.TECHNICIAN]) {
+      expect(guard.canActivate(contextFor({ sub: 'user-synthetic', role, type: 'tenant' }))).toBe(
+        true,
+      );
+    }
   });
 });

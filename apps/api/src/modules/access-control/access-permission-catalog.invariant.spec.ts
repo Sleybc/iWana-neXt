@@ -33,20 +33,25 @@ describe('matriz de permisos de Facturación de HLD §7', () => {
       AccessPermissionKey.BILLING_PAYMENTS_REGISTER,
       AccessPermissionKey.BILLING_POLICY_MANAGE,
       AccessPermissionKey.BILLING_COURTESIES_MANAGE,
+      AccessPermissionKey.BILLING_DASHBOARD_READ,
     ],
     [UserRole.ACCOUNTANT]: [
       ...readPermissions,
       AccessPermissionKey.BILLING_INVOICES_MANAGE,
       AccessPermissionKey.BILLING_PAYMENTS_REGISTER,
       AccessPermissionKey.BILLING_COURTESIES_MANAGE,
+      AccessPermissionKey.BILLING_DASHBOARD_READ,
     ],
     [UserRole.SUPPORT]: readPermissions,
-    [UserRole.SALES]: readPermissions,
+    [UserRole.SALES]: [...readPermissions, AccessPermissionKey.BILLING_DASHBOARD_READ],
     [UserRole.AUDITOR]: readPermissions,
   };
 
   // Las cortesías (spec MOD14 2026-11-12 D5) solo existen en el catálogo V2, como la importación.
-  const onlyV2 = new Set<AccessPermissionKey>([AccessPermissionKey.BILLING_COURTESIES_MANAGE]);
+  const onlyV2 = new Set<AccessPermissionKey>([
+    AccessPermissionKey.BILLING_COURTESIES_MANAGE,
+    AccessPermissionKey.BILLING_DASHBOARD_READ,
+  ]);
 
   function expectBillingPermissions(
     matrix: Record<UserRole, AccessPermissionKey[]>,
@@ -207,7 +212,8 @@ describe('invariante catálogo MOD00_ACCESS_V1 vs @Permissions()', () => {
         .filter((permission) => assignableKeys.has(permission))
         .filter((permission) => {
           if (handler.roles.length === 0) {
-            return true;
+            // Sin techo (olas 1 y 3): lo gobierna el permiso, no la matriz por rol.
+            return !withoutRolesCeiling(handler.file);
           }
           return !handler.roles.some((role) =>
             (ROLE_ASSIGNABLE_PERMISSION_MATRIX[role] ?? []).includes(permission),
@@ -337,10 +343,11 @@ describe('invariante catálogo MOD00_ACCESS_V2', () => {
     expect(roles).not.toContain(UserRole.INVESTOR);
   });
 
-  it('ADMIN V2 contiene 80 claves y descripciones promovidas sin "en fase futura"', () => {
+  it('ADMIN V2 contiene 82 claves y descripciones promovidas sin "en fase futura"', () => {
     // 52: +billing.courtesies.manage (spec MOD14 2026-11-12 D5).
     // 80: ADR-120 ola 1 suma 29 claves de CRM Suscriptores y retira crm.subscribers.manage.
-    expect(ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2[UserRole.ADMIN]).toHaveLength(80);
+    // 82: ADR-120 ola 3 suma inventory.stock.adjust y billing.dashboard.read.
+    expect(ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2[UserRole.ADMIN]).toHaveLength(82);
     const promoted = [
       AccessPermissionKey.COMMERCIAL_CATALOG_READ,
       AccessPermissionKey.COMMERCIAL_CATALOG_MANAGE,
@@ -476,9 +483,31 @@ const CONTROLLERS_WITHOUT_ROLES_CEILING = [
   'crm/subscribers/subscriber-tax.controller.ts',
   'crm/contracts/documents/subscriber-documents.controller.ts',
   'crm/contracts/documents/signed-contract-documents.controller.ts',
+  // Ola 3 (ADR-120): inventario, compras, facturación y contrato del operador.
+  'inventory/inventory.controller.ts',
+  'inventory/purchasing.controller.ts',
+  'billing/dashboard/billing-dashboard.controller.ts',
+  'billing/courtesies/billing-courtesies.controller.ts',
+  'billing/emails/billing-emails.controller.ts',
+  'billing/statement/billing-statement-ledger.controller.ts',
+  'billing/payments/billing-payments.controller.ts',
+  'billing/payments/billing-withholdings.controller.ts',
+  'billing/policy/billing-policy.controller.ts',
+  'billing/documents/billing-documents.controller.ts',
+  'organization/operator-contract-profile.controller.ts',
+];
+/**
+ * Organización conserva `@Roles(ADMIN)` solo en las dos rutas `ADMIN_ONLY` de asignaciones
+ * (regla 3 de `permission-authority.arch.spec.ts`); el resto de sus handlers no tiene techo.
+ */
+const CONTROLLERS_WITHOUT_ROLES_CEILING_EXCEPT_ADMIN_ONLY = [
+  'organization/organization.controller.ts',
 ];
 const withoutRolesCeiling = (file: string): boolean =>
-  CONTROLLERS_WITHOUT_ROLES_CEILING.some((suffix) => file.endsWith(suffix));
+  [
+    ...CONTROLLERS_WITHOUT_ROLES_CEILING,
+    ...CONTROLLERS_WITHOUT_ROLES_CEILING_EXCEPT_ADMIN_ONLY,
+  ].some((suffix) => file.endsWith(suffix));
 
 describe('invariante Fase 2 — doble guard y excepciones D7', () => {
   const controllerFiles = listControllerFiles(MODULES_ROOT);
@@ -628,7 +657,6 @@ describe('invariante Fase 2 — doble guard y excepciones D7', () => {
     // Verificación puntual: inventory, assurance, commercial y expedientes GET deben tener AUDITOR.
     // Suscriptores salió del techo (ola 1): su AUDITOR y su TECHNICIAN los dan las plantillas.
     const checks: Array<{ filePart: string; mustInclude: string }> = [
-      { filePart: 'inventory.controller.ts', mustInclude: 'AUDITOR' },
       { filePart: 'assurance.controller.ts', mustInclude: 'AUDITOR' },
       { filePart: 'expedientes.controller.ts', mustInclude: 'AUDITOR' },
       { filePart: 'catalog.controller.ts', mustInclude: 'AUDITOR' },
@@ -639,9 +667,16 @@ describe('invariante Fase 2 — doble guard y excepciones D7', () => {
       const src = readFileSync(f!, 'utf8');
       expect(src).toMatch(new RegExp(check.mustInclude));
     }
-    // TECHNICIAN en inventario
-    const inventory = controllerFiles.find((cf) => cf.includes('inventory.controller.ts'));
-    expect(readFileSync(inventory!, 'utf8')).toMatch(/TECHNICIAN/);
+    // Inventario salió del techo (ola 3): su AUDITOR y su TECHNICIAN los dan las plantillas.
+    const templateOf = (role: UserRole): readonly AccessPermissionKey[] =>
+      MOD00_ACCESS_V2_SYSTEM_ROLE_TEMPLATES.find((t) => t.baseRoleConstraint === role)
+        ?.permissionKeys ?? [];
+    expect(templateOf(UserRole.AUDITOR)).toContain(AccessPermissionKey.INVENTORY_STOCK_READ);
+    expect(templateOf(UserRole.TECHNICIAN)).toContain(AccessPermissionKey.INVENTORY_STOCK_READ);
+    const inventory = controllerFiles.find((cf) =>
+      cf.endsWith('inventory/inventory.controller.ts'),
+    );
+    expect(readFileSync(inventory!, 'utf8')).not.toMatch(/\b(?:AUDITOR|TECHNICIAN)\b/u);
   });
 
   it('suscriptores: AUDITOR lee la ficha con `read` y TECHNICIAN con `read_assigned`, por plantilla', () => {

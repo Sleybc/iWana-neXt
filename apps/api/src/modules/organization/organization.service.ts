@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   Logger,
   NotFoundException,
@@ -21,6 +22,7 @@ import {
   summarizeErrorForLog,
 } from '@iwana/db';
 import {
+  AccessPermissionKey,
   AuditAction,
   bogotaCivilDate,
   BusinessHoursWeekday,
@@ -134,10 +136,12 @@ export class OrganizationService {
   ) {}
 
   /**
-   * RF-ACC-27: las asignaciones y responsabilidades de sede dan alcance (supervisión de órdenes,
-   * `organization-operational-access.adapter.ts`). Quien no es ADMIN no se las asigna a sí mismo
-   * ni concede una sede donde él no tiene alcance. El hecho de la sede se lee aquí, en las tablas
-   * de Organización; la regla es la común de Control de Acceso.
+   * RF-ACC-27 y SR3-04: las asignaciones y responsabilidades de sede dan alcance (supervisión de
+   * órdenes, `organization-operational-access.adapter.ts`). `userIds` es el delta completo del
+   * reemplazo: las altas y las bajas. Quien no es ADMIN no entra en él ni lo toca sin alcance
+   * propio en la sede; sin actor se deniega. El hecho de la sede se lee aquí, en las tablas de
+   * Organización; la regla es la común de Control de Acceso. La plataforma queda exenta por el tipo
+   * de su token (P-5, reconocida hasta la ola 7).
    */
   private async assertSiteScopeGrantAllowed(
     manager: EntityManager,
@@ -153,28 +157,69 @@ export class OrganizationService {
           type: auditContext?.actorType ?? 'tenant',
         })
       : new Set<never>();
-    if (ceiling === null || userIds.length === 0) return;
     const today = this.currentDate();
     const actorSite = { tenantId, siteId, userId: actorId, validFrom: LessThanOrEqual(today) };
-    const [assignments, responsibilities] = await Promise.all([
-      manager.count(OrganizationSiteAssignment, {
-        where: [
-          { ...actorSite, isActive: true, validTo: IsNull() },
-          { ...actorSite, isActive: true, validTo: MoreThanOrEqual(today) },
-        ],
-      }),
-      manager.count(OrganizationSiteResponsibilityEntity, {
-        where: [
-          { ...actorSite, validTo: IsNull() },
-          { ...actorSite, validTo: MoreThanOrEqual(today) },
-        ],
-      }),
-    ]);
+    const [assignments, responsibilities] =
+      ceiling === null || actorId === ''
+        ? [0, 0]
+        : await Promise.all([
+            manager.count(OrganizationSiteAssignment, {
+              where: [
+                { ...actorSite, isActive: true, validTo: IsNull() },
+                { ...actorSite, isActive: true, validTo: MoreThanOrEqual(today) },
+              ],
+            }),
+            manager.count(OrganizationSiteResponsibilityEntity, {
+              where: [
+                { ...actorSite, validTo: IsNull() },
+                { ...actorSite, validTo: MoreThanOrEqual(today) },
+              ],
+            }),
+          ]);
     this.accessEscalationService.assertSiteScopeWithin(ceiling, {
       actorId,
       userIds,
       actorHasSiteScope: assignments + responsibilities > 0,
     });
+  }
+
+  /**
+   * SR3-03: con `organization.sites.manage` solo en alcance de sede, el cuerpo no puede traer
+   * `code` ni `isPrimary`, aunque el valor no cambie: el 409 de código o sede primaria revelaría
+   * datos de otras sedes. En los handlers de sede el request no lleva permisos efectivos, así que
+   * se calculan los de empresa (sin sede) antes de cualquier consulta. Si el cálculo falla, se
+   * deniega.
+   */
+  private async assertCompanyScopeForSiteIdentity(
+    manager: EntityManager,
+    tenantId: string,
+    dto: UpdateOrganizationSiteDto,
+    auditContext: MutationAuditContext | undefined,
+  ): Promise<void> {
+    if (dto.code === undefined && dto.isPrimary === undefined) return;
+    const actorId = auditContext?.userId ?? '';
+    let hasCompanyScope = false;
+    if (actorId !== '') {
+      try {
+        const ceiling = await this.accessEscalationService.ceilingFor(manager, tenantId, {
+          id: actorId,
+          type: auditContext?.actorType ?? 'tenant',
+        });
+        hasCompanyScope =
+          ceiling === null || ceiling.has(AccessPermissionKey.ORGANIZATION_SITES_MANAGE);
+      } catch (error) {
+        this.logger.warn(
+          `SITE_IDENTITY_SCOPE_CHECK_FAILED tenant=${tenantId}: ${summarizeErrorForLog(error)}`,
+        );
+      }
+    }
+    if (!hasCompanyScope) {
+      throw new ForbiddenException({
+        code: 'ORGANIZATION_SITE_SCOPE_FIELD_FORBIDDEN',
+        message:
+          'Con acceso a esta sede no puedes cambiar su código ni marcarla como primaria. Pide el permiso para toda la empresa.',
+      });
+    }
   }
 
   async findAll(
@@ -289,6 +334,7 @@ export class OrganizationService {
     const ctx = TenantContext.getOrThrow();
 
     return runInTenantSchema(this.dataSource, ctx.schemaName, async (qr) => {
+      await this.assertCompanyScopeForSiteIdentity(qr.manager, ctx.tenantId, dto, auditContext);
       const existing = await this.findSiteEntity(qr.manager, ctx.tenantId, id);
       const before = await this.loadSiteDetail(qr.manager, ctx.tenantId, id);
 
@@ -430,18 +476,18 @@ export class OrganizationService {
 
     return runInTenantSchema(this.dataSource, ctx.schemaName, async (qr) => {
       await this.findSiteEntity(qr.manager, ctx.tenantId, id);
-      await this.assertSiteScopeGrantAllowed(
-        qr.manager,
-        ctx.tenantId,
-        id,
-        dto.assignments.map((entry) => entry.userId),
-        auditContext,
-      );
-
       const previous = await qr.manager.find(OrganizationSiteAssignment, {
         where: { tenantId: ctx.tenantId, siteId: id, isActive: true },
         order: { validFrom: 'ASC' },
       });
+      // El delta son las altas y las bajas: la comprobación va antes de cualquier escritura.
+      await this.assertSiteScopeGrantAllowed(
+        qr.manager,
+        ctx.tenantId,
+        id,
+        [...new Set([...previous, ...dto.assignments].map((entry) => entry.userId))],
+        auditContext,
+      );
 
       if (previous.length > 0) {
         const today = this.currentDate();
@@ -498,18 +544,17 @@ export class OrganizationService {
 
     return runInTenantSchema(this.dataSource, ctx.schemaName, async (qr) => {
       await this.findSiteEntity(qr.manager, ctx.tenantId, id);
-      await this.assertSiteScopeGrantAllowed(
-        qr.manager,
-        ctx.tenantId,
-        id,
-        dto.responsibilities.map((entry) => entry.userId),
-        auditContext,
-      );
-
       const previous = await qr.manager.find(OrganizationSiteResponsibilityEntity, {
         where: { tenantId: ctx.tenantId, siteId: id, validTo: IsNull() },
         order: { validFrom: 'ASC' },
       });
+      await this.assertSiteScopeGrantAllowed(
+        qr.manager,
+        ctx.tenantId,
+        id,
+        [...new Set([...previous, ...dto.responsibilities].map((entry) => entry.userId))],
+        auditContext,
+      );
 
       if (previous.length > 0) {
         const today = this.currentDate();

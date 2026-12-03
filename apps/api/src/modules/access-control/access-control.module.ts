@@ -18,6 +18,8 @@ import { IPermissionHoldersReadPort } from './ports/permission-holders-read.port
 import { PermissionHoldersReadAdapter } from './ports/permission-holders-read.adapter';
 import { IActiveUserEmailReadPort } from './ports/active-user-email-read.port';
 import { ActiveUserEmailReadAdapter } from './ports/active-user-email-read.adapter';
+import { IPermissionInSiteReadPort } from './ports/permission-in-site-read.port';
+import { PermissionInSiteReadAdapter } from './ports/permission-in-site-read.adapter';
 import { EffectivePermissionScopeAdapter } from './ports/effective-permission-scope.adapter';
 import { EffectivePermissionScopePort } from './ports/effective-permission-scope.port';
 
@@ -45,6 +47,8 @@ import { EffectivePermissionScopePort } from './ports/effective-permission-scope
     { provide: IPermissionHoldersReadPort, useExisting: PermissionHoldersReadAdapter },
     ActiveUserEmailReadAdapter,
     { provide: IActiveUserEmailReadPort, useExisting: ActiveUserEmailReadAdapter },
+    PermissionInSiteReadAdapter,
+    { provide: IPermissionInSiteReadPort, useExisting: PermissionInSiteReadAdapter },
   ],
   exports: [
     AccessControlService,
@@ -55,6 +59,7 @@ import { EffectivePermissionScopePort } from './ports/effective-permission-scope
     PermissionsGuard,
     IPermissionHoldersReadPort,
     IActiveUserEmailReadPort,
+    IPermissionInSiteReadPort,
   ],
 })
 export class AccessControlModule {}

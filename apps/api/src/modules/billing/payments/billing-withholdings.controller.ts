@@ -13,14 +13,12 @@ import type { SchemaObject } from '@nestjs/swagger/dist/interfaces/open-api-spec
 import {
   AccessPermissionKey,
   BILLING_WITHHOLDING_TAX_CODES,
-  UserRole,
   type BillingWithholdingOptionsResponse,
 } from '@iwana/shared';
 import { Permissions } from '../../access-control/decorators/permissions.decorator';
 import { PermissionsGuard } from '../../access-control/guards/permissions.guard';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../../auth/guards/roles.guard';
-import { Roles } from '../../auth/decorators/roles.decorator';
 import { BillingWithholdingOptionsService } from './billing-withholding-options.service';
 import { AudienceGuard } from '../../auth/guards/audience.guard';
 import { TenantAudience } from '../../auth/decorators/audience.decorator';
@@ -70,7 +68,6 @@ export class BillingWithholdingsController {
   constructor(private readonly options: BillingWithholdingOptionsService) {}
 
   @Get('subscribers/:subscriberId/withholding-options')
-  @Roles(UserRole.ADMIN, UserRole.ACCOUNTANT, UserRole.SUPPORT, UserRole.SALES, UserRole.AUDITOR)
   @Permissions(AccessPermissionKey.BILLING_PAYMENTS_REGISTER)
   @ApiOperation({
     summary: 'Consultar si el titular puede registrar retenciones y sus tarifas sugeridas',

@@ -139,6 +139,9 @@ describe('OrganizationController HTTP', () => {
     replaceAssignments: jest.fn(),
     replaceResponsibilities: jest.fn(),
     getExceptions: jest.fn(),
+    createException: jest.fn(),
+    updateException: jest.fn(),
+    deleteException: jest.fn(),
   };
   const effectivePermissionsServiceMock = {
     getEffectivePermissionsForUser: jest.fn(),
@@ -405,6 +408,58 @@ describe('OrganizationController HTTP', () => {
         .set('Authorization', 'Bearer admin-site-scoped-token')
         .expect(403);
       expect(organizationServiceMock.getExceptions).not.toHaveBeenCalled();
+    });
+
+    describe('D-5(c): PATCH y DELETE de excepciones no son de sede', () => {
+      const EXCEPTION_ID = '5c1d6a52-0b0e-4d3c-9d55-0d8f2f9d1a11';
+      const url = `/api/v1/organization/business-hours/exceptions/${EXCEPTION_ID}`;
+
+      it('PATCH: el perfil de la sede A recibe 403 aunque envíe la sede y el guard pide sin sede', async () => {
+        await request(app.getHttpServer())
+          .patch(`${url}?siteId=${SITE_A}`)
+          .set('Authorization', 'Bearer admin-site-scoped-token')
+          .send({ organizationSiteId: SITE_A })
+          .expect(403);
+        expect(organizationServiceMock.updateException).not.toHaveBeenCalled();
+        expect(effectivePermissionsServiceMock.getEffectivePermissionsForUser).toHaveBeenCalledWith(
+          'usr-admin-site-scoped',
+          undefined,
+        );
+      });
+
+      it('DELETE: el perfil de la sede A recibe 403 y el guard pide sin sede', async () => {
+        await request(app.getHttpServer())
+          .delete(`${url}?siteId=${SITE_A}`)
+          .set('Authorization', 'Bearer admin-site-scoped-token')
+          .expect(403);
+        expect(organizationServiceMock.deleteException).not.toHaveBeenCalled();
+        expect(effectivePermissionsServiceMock.getEffectivePermissionsForUser).toHaveBeenCalledWith(
+          'usr-admin-site-scoped',
+          undefined,
+        );
+      });
+
+      it('DELETE: el perfil de empresa con la clave pasa', async () => {
+        organizationServiceMock.deleteException.mockResolvedValue(undefined);
+        await request(app.getHttpServer())
+          .delete(url)
+          .set('Authorization', 'Bearer admin-token')
+          .expect(200);
+        expect(organizationServiceMock.deleteException).toHaveBeenCalled();
+      });
+
+      it('contraste: createException con la sede en el cuerpo sí es de sede (el guard la pide)', async () => {
+        organizationServiceMock.createException.mockResolvedValue({ id: 'x' });
+        await request(app.getHttpServer())
+          .post('/api/v1/organization/business-hours/exceptions')
+          .set('Authorization', 'Bearer admin-site-scoped-token')
+          .send({ organizationSiteId: SITE_A, date: '2027-01-01', isClosed: true })
+          .then(() => undefined);
+        expect(effectivePermissionsServiceMock.getEffectivePermissionsForUser).toHaveBeenCalledWith(
+          'usr-admin-site-scoped',
+          SITE_A,
+        );
+      });
     });
 
     it('ruta marcada: un siteId que no es UUID devuelve 400, nunca 500', async () => {

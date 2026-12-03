@@ -893,6 +893,14 @@ export const MOD00_ACCESS_V2_CATALOG: PermissionSeedDefinition[] = [
     availability: AccessPermissionAvailability.ASSIGNABLE,
   },
   {
+    permissionKey: AccessPermissionKey.INVENTORY_STOCK_ADJUST,
+    moduleKey: 'inventory',
+    action: 'adjust',
+    description: 'Ajustar existencias, cerrar conteos y aprobar o rechazar bajas',
+    catalogVersion: versionV2,
+    availability: AccessPermissionAvailability.ASSIGNABLE,
+  },
+  {
     permissionKey: AccessPermissionKey.PRIVACY_READ,
     moduleKey: 'privacy',
     action: 'read',
@@ -1003,6 +1011,15 @@ export const MOD00_ACCESS_V2_CATALOG: PermissionSeedDefinition[] = [
     moduleKey: 'billing',
     action: 'courtesies.manage',
     description: 'Otorgar y anular cortesías sobre cobros',
+    catalogVersion: versionV2,
+    availability: AccessPermissionAvailability.ASSIGNABLE,
+  },
+  // Resumen del inicio (ADR-120 ola 3, D-3): solo sumas y conteos, sin datos personales.
+  {
+    permissionKey: AccessPermissionKey.BILLING_DASHBOARD_READ,
+    moduleKey: 'billing',
+    action: 'dashboard.read',
+    description: 'Ver el resumen de facturación del inicio',
     catalogVersion: versionV2,
     availability: AccessPermissionAvailability.ASSIGNABLE,
   },
@@ -1269,6 +1286,10 @@ export const TECHNICIAN_ASSIGNABLE_ALL_SCOPE_KEYS: readonly AccessPermissionKey[
   K.CRM_SUBSCRIBERS_ADDRESS_READ,
 ];
 
+/**
+ * `organization.sites.read` solo está en NOC, SUPPORT, ACCOUNTANT y HR: es el techo que tenían las
+ * tres rutas de sedes y contrato del operador (ADR-120 ola 3, D-4; migración tenant 231).
+ */
 export const ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2: Record<UserRole, AccessPermissionKey[]> = {
   [UserRole.ADMIN]: [...ADMIN_FULL_ACCESS_PERMISSIONS],
   [UserRole.NOC]: [
@@ -1320,9 +1341,9 @@ export const ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2: Record<UserRole, AccessPermis
   ],
   [UserRole.SALES]: [
     AccessPermissionKey.SETTINGS_READ,
-    AccessPermissionKey.ORGANIZATION_SITES_READ,
     AccessPermissionKey.BILLING_INVOICES_READ,
     AccessPermissionKey.BILLING_PAYMENTS_READ,
+    AccessPermissionKey.BILLING_DASHBOARD_READ,
     AccessPermissionKey.OPERATIONS_TASKS_READ,
     AccessPermissionKey.OPERATIONS_TASKS_MANAGE,
     AccessPermissionKey.CRM_SUBSCRIBERS_DOCUMENT_READ,
@@ -1333,7 +1354,6 @@ export const ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2: Record<UserRole, AccessPermis
   ],
   [UserRole.TECHNICIAN]: [
     AccessPermissionKey.SETTINGS_READ,
-    AccessPermissionKey.ORGANIZATION_SITES_READ,
     AccessPermissionKey.WFM_SCHEDULE_READ,
     AccessPermissionKey.WFM_WORK_ORDERS_EXECUTE,
     AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ,
@@ -1353,6 +1373,7 @@ export const ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2: Record<UserRole, AccessPermis
     AccessPermissionKey.BILLING_PAYMENTS_READ,
     AccessPermissionKey.BILLING_PAYMENTS_REGISTER,
     AccessPermissionKey.BILLING_COURTESIES_MANAGE,
+    AccessPermissionKey.BILLING_DASHBOARD_READ,
     AccessPermissionKey.CRM_SUBSCRIBERS_DOCUMENT_READ,
     AccessPermissionKey.COMMERCIAL_CATALOG_READ,
     AccessPermissionKey.COMMERCIAL_CATALOG_MANAGE,
@@ -1367,7 +1388,6 @@ export const ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2: Record<UserRole, AccessPermis
   [UserRole.SUBSCRIBER]: [],
   [UserRole.CONTRACTOR]: [
     AccessPermissionKey.SETTINGS_READ,
-    AccessPermissionKey.ORGANIZATION_SITES_READ,
     AccessPermissionKey.WFM_SCHEDULE_READ,
     AccessPermissionKey.WFM_WORK_ORDERS_EXECUTE,
     AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ,
@@ -1378,7 +1398,6 @@ export const ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2: Record<UserRole, AccessPermis
   [UserRole.PARTNER]: [],
   [UserRole.AUDITOR]: [
     AccessPermissionKey.SETTINGS_READ,
-    AccessPermissionKey.ORGANIZATION_SITES_READ,
     AccessPermissionKey.USERS_READ,
     AccessPermissionKey.ACCESS_PERMISSIONS_READ,
     AccessPermissionKey.ACCESS_PROFILES_READ,

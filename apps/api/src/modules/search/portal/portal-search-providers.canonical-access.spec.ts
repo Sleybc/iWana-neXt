@@ -63,6 +63,16 @@ const cases: Array<[string, PortalSearchProvider, object, string]> = [
     'list',
   ],
   [
+    'user ← GET /users',
+    new UsersPortalSearchProvider({} as never, config as never),
+    UsersController.prototype,
+    'findAll',
+  ],
+];
+
+/** ADR-120 ola 3, D-7: sin techo de roles; los gobierna el permiso, igual que su listado canónico. */
+const permissionOnlyCases: Array<[string, PortalSearchProvider, object, string]> = [
+  [
     'invoice ← GET /billing/documents',
     new BillingDocumentsPortalSearchProvider({} as never, {} as never, {} as never),
     BillingDocumentsController.prototype,
@@ -73,12 +83,6 @@ const cases: Array<[string, PortalSearchProvider, object, string]> = [
     new SerializedAssetsPortalSearchProvider({} as never, {} as never),
     InventoryController.prototype,
     'listAssets',
-  ],
-  [
-    'user ← GET /users',
-    new UsersPortalSearchProvider({} as never, config as never),
-    UsersController.prototype,
-    'findAll',
   ],
 ];
 
@@ -100,6 +104,21 @@ describe('Proveedores de búsqueda del portal ↔ listado canónico (ADR-119 D5)
       roles.filter((role) => tenantRoles.has(role)).sort(),
     );
     expect(permissions).toEqual([provider.requiredPermission]);
+  });
+
+  it.each(permissionOnlyCases)(
+    '%s: sin roles en ninguno de los dos y con el mismo permiso',
+    (_l, provider, prototype, method) => {
+      const handler = (prototype as Record<string, object>)[method]!;
+      expect(provider.requiredRoles).toBeUndefined();
+      expect(Reflect.getMetadata(ROLES_KEY, handler)).toBeUndefined();
+      expect(Reflect.getMetadata(PERMISSIONS_KEY, handler)).toEqual([provider.requiredPermission]);
+    },
+  );
+
+  it('el contrato compartido ya no trae los grupos de facturas ni de equipos', () => {
+    expect(Object.keys(PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP)).not.toContain('invoice');
+    expect(Object.keys(PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP)).not.toContain('equipment');
   });
 
   it.each(cases)('%s: requiredRoles es el contrato compartido', (_label, provider) => {
@@ -136,8 +155,11 @@ describe('Proveedores de búsqueda del portal ↔ listado canónico (ADR-119 D5)
     ]);
   });
 
-  it('@Roles del endpoint es la unión de los roles de los proveedores que los declaran (I-1)', () => {
+  it('@Roles del endpoint conserva su techo hasta la ola 8: la unión de los proveedores con roles más los de facturas y equipos de 5a93937f (I-1)', () => {
     const union = new Set(cases.flatMap(([, provider]) => provider.requiredRoles ?? []));
+    // D-7: `invoice` y `equipment` salen del contrato; su techo anterior sigue en el endpoint.
+    for (const role of [UserRole.ACCOUNTANT, UserRole.SALES, UserRole.NOC, UserRole.TECHNICIAN])
+      union.add(role);
     expect([...PORTAL_SEARCH_ROLES].sort()).toEqual([...union].sort());
     // Ningún rol que ningún listado canónico admite llega al servicio.
     expect(PORTAL_SEARCH_ROLES).not.toContain(UserRole.SUBSCRIBER);
@@ -145,7 +167,7 @@ describe('Proveedores de búsqueda del portal ↔ listado canónico (ADR-119 D5)
   });
 
   it('los proveedores de B5 solo buscan identificadores, no texto libre', () => {
-    for (const [label, provider] of cases) {
+    for (const [label, provider] of [...cases, ...permissionOnlyCases]) {
       if (!/^(ticket|execution_order|invoice|equipment) /u.test(label)) continue;
       expect(provider.searchesText).toBe(false);
       expect(provider.identifierKinds.length).toBeGreaterThan(0);

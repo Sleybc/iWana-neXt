@@ -9,6 +9,7 @@ import { IS_PUBLIC_KEY } from '../../auth/decorators/public.decorator';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../../auth/guards/roles.guard';
 import { PermissionsGuard } from '../../access-control/guards/permissions.guard';
+import { TemplatePermissionsGuard } from '../../access-control/tests/template-permissions-guard';
 import { PartyReadAdapter } from '../../parties/adapters/party-read.adapter';
 import { PartyWriteAdapter } from '../../parties/adapters/party-write.adapter';
 import { PurchasingController } from '../purchasing.controller';
@@ -150,7 +151,7 @@ describe('Supplier profile HTTP integration (service + adapter + DB en memoria)'
       ],
     })
       .overrideGuard(PermissionsGuard)
-      .useValue({ canActivate: () => true })
+      .useValue(new TemplatePermissionsGuard())
       .compile();
 
     app = moduleRef.createNestApplication();

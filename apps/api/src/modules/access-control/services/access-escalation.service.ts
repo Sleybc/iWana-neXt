@@ -83,10 +83,16 @@ export class AccessEscalationService {
     this.assertKeysWithin(ceiling, targetKeys);
   }
 
+  /**
+   * `userIds` es el delta completo del reemplazo: las asignaciones activas previas y las nuevas, así
+   * una baja también cuenta (SR3-04). Sin actor se deniega siempre. Quien no es ADMIN no está en el
+   * delta y, si el delta no está vacío, tiene alcance propio en la sede, también cuando solo hay bajas.
+   */
   assertSiteScopeWithin(
     ceiling: PermissionCeiling,
     input: { actorId: string; userIds: readonly string[]; actorHasSiteScope: boolean },
   ): void {
+    if (input.actorId === '') throw escalationForbidden();
     if (ceiling === null || input.userIds.length === 0) return;
     if (input.userIds.includes(input.actorId) || !input.actorHasSiteScope) {
       throw escalationForbidden();

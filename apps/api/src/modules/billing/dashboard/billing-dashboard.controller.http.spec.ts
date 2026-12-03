@@ -53,11 +53,10 @@ const summary: BillingDashboardSummary = BillingDashboardSummarySchema.parse({
   })),
 });
 
-const BOTH = [AccessPermissionKey.BILLING_INVOICES_READ, AccessPermissionKey.BILLING_PAYMENTS_READ];
+const DASHBOARD = [AccessPermissionKey.BILLING_DASHBOARD_READ];
 
-/** HLD-MOD02 v3.0 §3 N1 y §8.5: ADMIN, ACCOUNTANT y SALES (CTO 2026-11-17) con ambos permisos de lectura. */
+/** ADR-120 ola 3 (D-3): sin techo de rol, el resumen lo decide `billing.dashboard.read`. */
 const ALLOWED = [UserRole.ADMIN, UserRole.ACCOUNTANT, UserRole.SALES];
-const DENIED = Object.values(UserRole).filter((role) => !ALLOWED.includes(role));
 
 describe('HTTP GET /billing/dashboard/summary', () => {
   const url = '/api/v1/billing/dashboard/summary';
@@ -96,7 +95,7 @@ describe('HTTP GET /billing/dashboard/summary', () => {
   });
 
   beforeEach(() => {
-    grants = [...BOTH];
+    grants = [...DASHBOARD];
     service.summary.mockReset().mockResolvedValue(summary);
   });
 
@@ -109,7 +108,7 @@ describe('HTTP GET /billing/dashboard/summary', () => {
     expect(service.summary).not.toHaveBeenCalled();
   });
 
-  it.each(ALLOWED)('%s con ambos permisos recibe 200 sin caché', async (role) => {
+  it.each(ALLOWED)('%s con billing.dashboard.read recibe 200 sin caché', async (role) => {
     const response = await request(app.getHttpServer())
       .get(url)
       .set('x-test-role', role)
@@ -119,39 +118,27 @@ describe('HTTP GET /billing/dashboard/summary', () => {
     expect(service.summary).toHaveBeenCalledWith();
   });
 
-  it('deniega exactamente los nueve roles restantes del enum', () => {
-    expect([...DENIED].sort()).toEqual(
-      [
-        UserRole.NOC,
-        UserRole.SUPPORT,
-        UserRole.TECHNICIAN,
-        UserRole.HR,
-        UserRole.SUBSCRIBER,
-        UserRole.CONTRACTOR,
-        UserRole.PARTNER,
-        UserRole.AUDITOR,
-        UserRole.INVESTOR,
-      ].sort(),
-    );
-  });
-
-  it.each(DENIED)('el rol %s recibe 403 aunque tenga ambos permisos', async (role) => {
-    await request(app.getHttpServer()).get(url).set('x-test-role', role).expect(403);
-    expect(service.summary).not.toHaveBeenCalled();
-  });
+  it.each(Object.values(UserRole))(
+    'la categoría %s sin billing.dashboard.read recibe 403, y con la clave pasa',
+    async (role) => {
+      grants = [];
+      await request(app.getHttpServer()).get(url).set('x-test-role', role).expect(403);
+      expect(service.summary).not.toHaveBeenCalled();
+      grants = [...DASHBOARD];
+      await request(app.getHttpServer()).get(url).set('x-test-role', role).expect(200);
+    },
+  );
 
   it.each([
-    [UserRole.ADMIN, [AccessPermissionKey.BILLING_INVOICES_READ]],
-    [UserRole.ADMIN, [AccessPermissionKey.BILLING_PAYMENTS_READ]],
-    [UserRole.ACCOUNTANT, [AccessPermissionKey.BILLING_INVOICES_READ]],
-    [UserRole.ACCOUNTANT, [AccessPermissionKey.BILLING_PAYMENTS_READ]],
-    [UserRole.ACCOUNTANT, []],
-    [UserRole.SALES, [AccessPermissionKey.BILLING_INVOICES_READ]],
-    [UserRole.SALES, [AccessPermissionKey.BILLING_PAYMENTS_READ]],
-    [UserRole.SALES, []],
-  ])('%s con el permiso revocado (%j) recibe 403', async (role, granted) => {
+    ['solo billing.invoices.read', [AccessPermissionKey.BILLING_INVOICES_READ]],
+    ['solo billing.payments.read', [AccessPermissionKey.BILLING_PAYMENTS_READ]],
+    [
+      'ambas lecturas sin la clave del resumen',
+      [AccessPermissionKey.BILLING_INVOICES_READ, AccessPermissionKey.BILLING_PAYMENTS_READ],
+    ],
+  ])('%s no alcanza: recibe 403', async (_label, granted) => {
     grants = granted;
-    await request(app.getHttpServer()).get(url).set('x-test-role', role).expect(403);
+    await request(app.getHttpServer()).get(url).set('x-test-role', UserRole.ACCOUNTANT).expect(403);
     expect(service.summary).not.toHaveBeenCalled();
   });
 
@@ -175,10 +162,10 @@ describe('HTTP GET /billing/dashboard/summary', () => {
     expect(operation).toBeDefined();
     expect(operation?.parameters ?? []).toEqual([]);
     expect(Object.keys(operation?.responses ?? {}).sort()).toEqual(['200', '400', '401', '403']);
-    for (const role of ALLOWED) {
-      expect(operation?.description).toContain(role);
-      expect((operation?.responses['403'] as { description: string }).description).toContain(role);
-    }
+    expect(operation?.description).toContain('permiso de ver el resumen de facturación');
+    expect((operation?.responses['403'] as { description: string }).description).toContain(
+      'permiso de ver el resumen de facturación',
+    );
     const ok = operation?.responses['200'] as { content: Record<string, { schema: unknown }> };
     expect(ok.content['application/json']?.schema).toEqual(
       BILLING_DASHBOARD_SUMMARY_RESPONSE_SCHEMA,

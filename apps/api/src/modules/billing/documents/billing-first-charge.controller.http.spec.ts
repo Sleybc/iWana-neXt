@@ -88,17 +88,16 @@ describe('POST billing/documents/generate-first-charge (CA-4)', () => {
     ];
   });
 
-  it('exige sesión, rol ADMIN/ACCOUNTANT y billing.invoices.manage', async () => {
+  it('exige sesión y billing.invoices.manage, sin techo de rol (ADR-120 ola 3)', async () => {
     await request(app.getHttpServer()).post(ROUTE).send({ contractId }).expect(401);
-    for (const role of [UserRole.SUPPORT, UserRole.SALES, UserRole.AUDITOR]) {
-      await request(app.getHttpServer())
-        .post(ROUTE)
-        .set('x-test-role', role)
-        .send({ contractId })
-        .expect(403);
-    }
     grants = [AccessPermissionKey.BILLING_INVOICES_READ];
-    for (const role of [UserRole.ADMIN, UserRole.ACCOUNTANT]) {
+    for (const role of [
+      UserRole.SUPPORT,
+      UserRole.SALES,
+      UserRole.AUDITOR,
+      UserRole.ADMIN,
+      UserRole.ACCOUNTANT,
+    ]) {
       await request(app.getHttpServer())
         .post(ROUTE)
         .set('x-test-role', role)

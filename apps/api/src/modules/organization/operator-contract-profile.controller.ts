@@ -12,14 +12,12 @@ import {
 import {
   AccessPermissionKey,
   UpdateOperatorContractProfileSchema,
-  UserRole,
   type UpdateOperatorContractProfileInput,
 } from '@iwana/shared';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
 import { Permissions } from '../access-control/decorators/permissions.decorator';
 import { PermissionsGuard } from '../access-control/guards/permissions.guard';
 import { SkipAudit } from '../audit/decorators/skip-audit.decorator';
-import { Roles } from '../auth/decorators/roles.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { JwtPayload } from '../auth/interfaces/jwt-payload.interface';
@@ -55,7 +53,6 @@ export class OperatorContractProfileController {
   constructor(private readonly service: OperatorContractProfileService) {}
 
   @Get()
-  @Roles(UserRole.ADMIN, UserRole.NOC, UserRole.SUPPORT, UserRole.ACCOUNTANT, UserRole.HR)
   @Permissions(AccessPermissionKey.ORGANIZATION_SITES_READ)
   @ApiOperation({ summary: 'Consultar los datos del operador para el contrato' })
   @ApiOkResponse({
@@ -70,7 +67,6 @@ export class OperatorContractProfileController {
   }
 
   @Put()
-  @Roles(UserRole.ADMIN)
   @Permissions(AccessPermissionKey.ORGANIZATION_SITES_MANAGE)
   @SkipAudit()
   @ApiOperation({ summary: 'Reemplazar los datos del operador para el contrato' })

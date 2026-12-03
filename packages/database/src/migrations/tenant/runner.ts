@@ -186,6 +186,7 @@ import { AccessAdminOnlyPermissions2260000000226 } from './226_access_admin_only
 import { AccessStandardTemplateRole2270000000227 } from './227_access_standard_template_role';
 import { AccessSubscriberKeysSplit2280000000228 } from './228_access_subscriber_keys_split';
 import { MigrationUispUsersSinDatosName2290000000229 } from './229_migration_uisp_users_sin_datos_name';
+import { AccessInventoryBillingOrgKeys2310000000231 } from './231_access_inventory_billing_org_keys';
 import { DataSource, MigrationInterface, QueryRunner } from 'typeorm';
 import { SafeTypeOrmLogger } from '../../safe-typeorm.logger';
 import { isMigrationDeferred, type DeferrableMigration } from '../shared/deferred-migration.util';
@@ -453,6 +454,7 @@ export const TENANT_MIGRATIONS: (new () => MigrationInterface)[] = [
   AccessStandardTemplateRole2270000000227,
   AccessSubscriberKeysSplit2280000000228,
   MigrationUispUsersSinDatosName2290000000229,
+  AccessInventoryBillingOrgKeys2310000000231,
 ];
 
 const MIGRATION_LOCK_NAMESPACE = 42;

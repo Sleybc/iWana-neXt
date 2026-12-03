@@ -265,13 +265,14 @@ describe('Counter purchase HTTP integration', () => {
     await request(app.getHttpServer()).get('/api/v1/purchasing/tax-presets').expect(403);
   });
 
-  it('tax-presets rejects roles without purchasing read permission', async () => {
-    // TECHNICIAN no tiene INVENTORY_PURCHASING_READ ni rol del @Roles() del
-    // endpoint → 403 del RolesGuard (PermissionsGuard simulado como permiso).
+  it('tax-presets no tiene techo de roles: la decisión es del PermissionsGuard (simulado aquí)', async () => {
+    // ADR-120 ola 3 (D-2): exige inventory.purchasing.manage. Que AUDITOR reciba 403 lo prueba
+    // `ola3-route-access.spec.ts` con el guard real; este doble solo comprueba que RolesGuard no filtra.
+    purchasingQueryServiceMock.listTaxPresets.mockResolvedValueOnce([]);
     await request(app.getHttpServer())
       .get('/api/v1/purchasing/tax-presets')
       .set('Authorization', 'Bearer technician-token')
-      .expect(403);
+      .expect(200);
   });
 
   it('tax-presets lists purchase presets for support role', async () => {

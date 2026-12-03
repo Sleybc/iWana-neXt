@@ -20,6 +20,7 @@ import { IS_PUBLIC_KEY } from '../../auth/decorators/public.decorator';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../../auth/guards/roles.guard';
 import { PermissionsGuard } from '../../access-control/guards/permissions.guard';
+import { TemplatePermissionsGuard } from '../../access-control/tests/template-permissions-guard';
 import { SupplierPartyPort } from '../ports/supplier-party.port';
 import { PurchasingController } from '../purchasing.controller';
 import { TaxCatalogReadPort } from '../../taxation/ports/tax-catalog-read.port';
@@ -474,7 +475,7 @@ describe('Purchasing HTTP integration (tenant-aware)', () => {
       ],
     })
       .overrideGuard(PermissionsGuard)
-      .useValue({ canActivate: () => true })
+      .useValue(new TemplatePermissionsGuard())
       .compile();
 
     app = moduleRef.createNestApplication();

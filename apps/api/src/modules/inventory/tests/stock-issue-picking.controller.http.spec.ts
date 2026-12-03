@@ -88,11 +88,9 @@ jest.mock('../../auth/guards/jwt-auth.guard', () => ({
 }));
 
 jest.mock('../../access-control/guards/permissions.guard', () => ({
-  PermissionsGuard: class PermissionsGuard {
-    canActivate() {
-      return true;
-    }
-  },
+  // Claves de la plantilla de cada categoría: los 403 por categoría se mantienen sin techo @Roles.
+  PermissionsGuard: jest.requireActual('../../access-control/tests/template-permissions-guard')
+    .TemplatePermissionsGuard,
 }));
 
 jest.mock('../../auth/guards/roles.guard', () => ({

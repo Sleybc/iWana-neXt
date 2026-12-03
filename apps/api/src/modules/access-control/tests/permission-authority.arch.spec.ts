@@ -220,12 +220,32 @@ describe('Gate de autoridad por permiso en las rutas de tenant', () => {
         reason: 'replaceResponsibilities(siteId) reemplaza solo los responsables de esa sede',
       },
     };
+    /**
+     * ADR-120 D-5(c): `ORGANIZATION_HOURS_MANAGE` es la clave de la sede, pero estos handlers no
+     * reciben la sede en la petición: el alcance por sede los dejaría pasar sin comprobarla.
+     * Sin marca el guard pide la clave a nivel de empresa y un perfil de sede recibe 403.
+     */
+    const UNMARKED_WITH_REASON: Record<string, string> = {
+      'DELETE /organization/business-hours/exceptions/:exceptionId':
+        'la sede sale de la excepción guardada, no de la petición; solo el alcance de empresa',
+      'PATCH /organization/business-hours/exceptions/:exceptionId':
+        'la sede sale de la excepción guardada, no de la petición; solo el alcance de empresa',
+    };
     const marked = allRoutes.filter((route) => route.siteScope !== null);
 
     it('los handlers marcados son exactamente los de la lista cerrada', () => {
       expect(sorted(marked.map((route) => route.id))).toEqual(
         sorted(Object.keys(SITE_SCOPED_HANDLERS)),
       );
+    });
+
+    it('PATCH y DELETE de excepciones de horario existen, declaran la clave y no se marcan de sede', () => {
+      for (const id of Object.keys(UNMARKED_WITH_REASON)) {
+        const route = allRoutes.find((candidate) => candidate.id === id);
+        expect(route?.permissions).toEqual([AccessPermissionKey.ORGANIZATION_HOURS_MANAGE]);
+        expect(route?.siteScope).toBeNull();
+        expect(UNMARKED_WITH_REASON[id]?.trim().length).toBeGreaterThan(0);
+      }
     });
 
     it('cada uno lee la sede del campo declarado y documenta su filtro en una línea', () => {

@@ -92,6 +92,7 @@ export const MIGRATIONS_REQUIRING_DESTRUCTIVE_FLAG: readonly string[] = [
   'AccessPersonalDataPurpose2250000000225',
   'AccessSubscriberKeysSplit2280000000228',
   'MigrationUispUsersSinDatosName2290000000229',
+  'AccessInventoryBillingOrgKeys2310000000231',
 ];
 
 /** Migraciones cuyo down() cuenta filas incompatibles y aborta antes de alterar el schema. */

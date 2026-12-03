@@ -35,13 +35,11 @@ import {
   BILLING_COURTESY_TARGETS,
   BILLING_COURTESY_VOID_REASONS,
   GrantCourtesyCommandSchema,
-  UserRole,
   VoidCourtesyCommandSchema,
 } from '@iwana/shared';
 import { ZodValidationPipe } from '../../../common/pipes/zod-validation.pipe';
 import { Permissions } from '../../access-control/decorators/permissions.decorator';
 import { PermissionsGuard } from '../../access-control/guards/permissions.guard';
-import { Roles } from '../../auth/decorators/roles.decorator';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../../auth/guards/roles.guard';
 import { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
@@ -132,7 +130,6 @@ export class BillingCourtesiesController {
 
   @Post('documents/:id/courtesies')
   @HttpCode(HttpStatus.CREATED)
-  @Roles(UserRole.ADMIN, UserRole.ACCOUNTANT)
   @Permissions(AccessPermissionKey.BILLING_COURTESIES_MANAGE)
   @ApiOperation({
     summary: 'Otorgar una cortesía sobre una factura',
@@ -204,7 +201,6 @@ export class BillingCourtesiesController {
 
   @Post('courtesies/:id/void')
   @HttpCode(HttpStatus.OK)
-  @Roles(UserRole.ADMIN, UserRole.ACCOUNTANT)
   @Permissions(AccessPermissionKey.BILLING_COURTESIES_MANAGE)
   @ApiOperation({
     summary: 'Anular una cortesía',

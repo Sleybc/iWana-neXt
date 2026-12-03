@@ -32,7 +32,6 @@ import { PermissionsGuard } from '../../access-control/guards/permissions.guard'
 import { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../../auth/guards/roles.guard';
-import { Roles } from '../../auth/decorators/roles.decorator';
 import {
   BILLING_CONTRACT_POLICY_RESPONSE_SCHEMA,
   BILLING_POLICY_PREVIEW_RESPONSE_SCHEMA,
@@ -135,7 +134,6 @@ export class BillingPolicyController {
   constructor(private readonly billingPolicy: BillingPolicyService) {}
 
   @Get('policy')
-  @Roles(UserRole.ADMIN, UserRole.ACCOUNTANT, UserRole.SUPPORT, UserRole.SALES, UserRole.AUDITOR)
   @Permissions(AccessPermissionKey.BILLING_INVOICES_READ)
   @ApiOperation({ summary: 'Consultar la política de facturación de la empresa' })
   @ApiOkResponse({
@@ -149,7 +147,6 @@ export class BillingPolicyController {
   }
 
   @Put('policy')
-  @Roles(UserRole.ADMIN)
   @Permissions(AccessPermissionKey.BILLING_POLICY_MANAGE)
   @ApiOperation({ summary: 'Actualizar la política de facturación de la empresa' })
   @ApiBody({ schema: BILLING_POLICY_UPDATE_SCHEMA })
@@ -165,7 +162,6 @@ export class BillingPolicyController {
 
   @Post('policy/preview')
   @HttpCode(HttpStatus.OK)
-  @Roles(UserRole.ADMIN, UserRole.ACCOUNTANT, UserRole.SUPPORT, UserRole.SALES, UserRole.AUDITOR)
   @Permissions(AccessPermissionKey.BILLING_INVOICES_READ)
   @ApiOperation({ summary: 'Previsualizar las próximas fechas de facturación' })
   @ApiBody({ schema: BILLING_POLICY_PREVIEW_REQUEST_SCHEMA })
@@ -186,7 +182,6 @@ export class BillingPolicyController {
   }
 
   @Get('contracts/:contractId/policy')
-  @Roles(UserRole.ADMIN, UserRole.ACCOUNTANT, UserRole.SUPPORT, UserRole.SALES, UserRole.AUDITOR)
   @Permissions(AccessPermissionKey.BILLING_INVOICES_READ)
   @ApiOperation({ summary: 'Consultar la política específica de un contrato' })
   @ApiParam({ name: 'contractId', format: 'uuid' })
@@ -202,7 +197,6 @@ export class BillingPolicyController {
   }
 
   @Put('contracts/:contractId/policy')
-  @Roles(UserRole.ADMIN)
   @Permissions(AccessPermissionKey.BILLING_POLICY_MANAGE)
   @ApiOperation({ summary: 'Actualizar la política específica de un contrato' })
   @ApiParam({ name: 'contractId', format: 'uuid' })

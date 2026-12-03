@@ -113,7 +113,7 @@ describe('Retenciones en el pago — OpenAPI (spec MOD14 2026-11-13 R6, R7)', ()
     ).toEqual([AccessPermissionKey.BILLING_PAYMENTS_REGISTER]);
     expect(
       Reflect.getMetadata(ROLES_KEY, BillingWithholdingsController.prototype.withholdingOptions),
-    ).toEqual(expect.arrayContaining([UserRole.ADMIN, UserRole.ACCOUNTANT]));
+    ).toBeUndefined();
 
     options.optionsForSubscriber.mockResolvedValueOnce({ eligible: false });
     const controller = app.get(BillingWithholdingsController);

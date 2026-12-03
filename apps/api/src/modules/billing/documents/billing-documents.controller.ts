@@ -35,7 +35,6 @@ import {
   AccessPermissionKey,
   BILLING_DOCUMENT_STATUSES,
   BILLING_PERIOD_PAYMENT_STATES,
-  UserRole,
   GenerateDocumentsCommandSchema,
   GenerateFirstChargeCommandSchema,
   BillingGenerationSummarySchema,
@@ -57,7 +56,6 @@ import {
 import { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../../auth/guards/roles.guard';
-import { Roles } from '../../auth/decorators/roles.decorator';
 import { BillingGenerationService } from '../generation/billing-generation.service';
 import { BillingFirstChargeService } from '../generation/billing-first-charge.service';
 import { BillingDocumentsService } from './billing-documents.service';
@@ -195,7 +193,6 @@ export class BillingDocumentsController {
 
   @Post('generate')
   @HttpCode(HttpStatus.OK)
-  @Roles(UserRole.ADMIN, UserRole.ACCOUNTANT)
   @Permissions(AccessPermissionKey.BILLING_INVOICES_MANAGE)
   @ApiOperation({ summary: 'Generar documentos de cobro' })
   @ApiBody({
@@ -233,7 +230,6 @@ export class BillingDocumentsController {
 
   @Post('generate-first-charge')
   @HttpCode(HttpStatus.OK)
-  @Roles(UserRole.ADMIN, UserRole.ACCOUNTANT)
   @Permissions(AccessPermissionKey.BILLING_INVOICES_MANAGE)
   @ApiOperation({
     summary: 'Generar el primer cobro de un contrato activo sin periodos',
@@ -271,7 +267,6 @@ export class BillingDocumentsController {
   }
 
   @Get()
-  @Roles(UserRole.ADMIN, UserRole.ACCOUNTANT, UserRole.SUPPORT, UserRole.SALES, UserRole.AUDITOR)
   @Permissions(AccessPermissionKey.BILLING_INVOICES_READ)
   @ApiOperation({ summary: 'Consultar documentos de cobro' })
   @ApiOkResponse({ description: 'Lista paginada de documentos.' })
@@ -300,7 +295,6 @@ export class BillingDocumentsController {
   }
 
   @Get('by-subscriber')
-  @Roles(UserRole.ADMIN, UserRole.ACCOUNTANT, UserRole.SUPPORT, UserRole.SALES, UserRole.AUDITOR)
   @Permissions(AccessPermissionKey.BILLING_INVOICES_READ)
   @ApiOperation({
     summary: 'Consultar facturas agrupadas por cliente',
@@ -332,7 +326,6 @@ export class BillingDocumentsController {
   }
 
   @Get(':id')
-  @Roles(UserRole.ADMIN, UserRole.ACCOUNTANT, UserRole.SUPPORT, UserRole.SALES, UserRole.AUDITOR)
   @Permissions(AccessPermissionKey.BILLING_INVOICES_READ)
   @ApiOperation({ summary: 'Consultar el detalle de una factura' })
   @ApiParam({ name: 'id', format: 'uuid' })
@@ -353,7 +346,6 @@ export class BillingDocumentsController {
 
   @Post('issue')
   @HttpCode(HttpStatus.OK)
-  @Roles(UserRole.ADMIN, UserRole.ACCOUNTANT)
   @Permissions(AccessPermissionKey.BILLING_INVOICES_MANAGE)
   @ApiOperation({ summary: 'Emitir borradores de documentos de cobro' })
   @ApiBody({
@@ -382,7 +374,6 @@ export class BillingDocumentsController {
 
   @Post(':id/void')
   @HttpCode(HttpStatus.OK)
-  @Roles(UserRole.ADMIN, UserRole.ACCOUNTANT)
   @Permissions(AccessPermissionKey.BILLING_INVOICES_MANAGE)
   @ApiOperation({ summary: 'Anular un documento emitido' })
   @ApiParam({ name: 'id', format: 'uuid' })
@@ -406,7 +397,6 @@ export class BillingDocumentsController {
   }
 
   @Delete(':id')
-  @Roles(UserRole.ADMIN, UserRole.ACCOUNTANT)
   @Permissions(AccessPermissionKey.BILLING_INVOICES_MANAGE)
   @ApiOperation({ summary: 'Eliminar un borrador' })
   @ApiParam({ name: 'id', format: 'uuid' })
@@ -420,7 +410,6 @@ export class BillingDocumentsController {
   }
 
   @Get(':id/pdf')
-  @Roles(UserRole.ADMIN, UserRole.ACCOUNTANT, UserRole.SUPPORT, UserRole.SALES, UserRole.AUDITOR)
   @Permissions(AccessPermissionKey.BILLING_INVOICES_READ)
   @ApiOperation({
     summary: 'Descargar el PDF de un documento emitido o el histórico de un importado',

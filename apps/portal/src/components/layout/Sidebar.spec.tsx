@@ -193,10 +193,36 @@ describe('Sidebar', () => {
     expect(inventoryLink).toHaveAttribute('href', '/dashboard/inventory');
   });
 
-  it('oculta Operaciones cuando el rol no tiene acceso al modulo', () => {
+  // ADR-120 D-8: Inventario ya no tiene techo de rol; lo decide `inventory.stock.read`.
+  it.each([UserRole.TECHNICIAN, UserRole.AUDITOR] as const)(
+    'muestra Inventario a %s cuando su perfil trae inventory.stock.read',
+    (role) => {
+      useAuthMock.mockReturnValue({ user: { role } });
+      mockPermissionsReady([AccessPermissionKey.INVENTORY_STOCK_READ]);
+
+      renderSidebar();
+
+      expect(screen.getByRole('link', { name: 'Inventario' })).toHaveAttribute(
+        'href',
+        '/dashboard/inventory',
+      );
+    },
+  );
+
+  it('oculta Inventario a un administrador cuyo perfil no trae inventory.stock.read', () => {
+    useAuthMock.mockReturnValue({ user: { role: UserRole.ADMIN } });
+    mockPermissionsReady([AccessPermissionKey.BILLING_INVOICES_READ]);
+
+    renderSidebar();
+
+    expect(screen.queryByRole('link', { name: 'Inventario' })).not.toBeInTheDocument();
+  });
+
+  it('oculta Operaciones e Inventario cuando el perfil no trae los permisos del modulo', () => {
     useAuthMock.mockReturnValue({
       user: { role: UserRole.ACCOUNTANT },
     });
+    mockPermissionsReady([AccessPermissionKey.BILLING_INVOICES_READ]);
 
     renderSidebar();
 

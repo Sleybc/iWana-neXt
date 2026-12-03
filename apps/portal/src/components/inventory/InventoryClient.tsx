@@ -23,7 +23,6 @@ import {
   PurchaseOrderStatus,
   SerializedAssetStatus,
   SupplierProfileStatus,
-  UserRole,
   WriteOffReason,
   WriteOffStatus,
   StockMovementOrigin,
@@ -252,9 +251,17 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
     [searchParams],
   );
   const { user } = useAuth();
-  const canAdjustStock = user?.role === UserRole.ADMIN;
+  const {
+    status: permissionsStatus,
+    effectivePermissions,
+    hasPermission,
+    hasAnyPermission,
+  } = usePermissions();
+  // ADR-120 D-1: ajustar, cerrar conteos y aprobar bajas dependen de `inventory.stock.adjust`.
+  const canAdjustStock = hasPermission(AccessPermissionKey.INVENTORY_STOCK_ADJUST);
   // Contrato: no reutilizar canAdjustStock para bajas — flag de aprobación independiente.
-  const canApproveWriteOff = user?.role === UserRole.ADMIN;
+  // Hasta que haya una clave de aprobación propia (backlog ola 3), usa la misma que el API.
+  const canApproveWriteOff = hasPermission(AccessPermissionKey.INVENTORY_STOCK_ADJUST);
   const [activeTab, setActiveTab] = useState<InventoryTab>(() => {
     const resolved = resolveInventoryTab(initialTab);
     if (federatedMode && !isFederatedInventoryTab(resolved)) {
@@ -1369,12 +1376,10 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
   // oculta solo con permisos efectivos resueltos. En loading/degradado o
   // tripwire (set vacío) queda visible — mismo criterio del Sidebar; la
   // barrera real sigue siendo el backend (PermissionsGuard).
-  const { status: permissionsStatus, effectivePermissions, hasAnyPermission } = usePermissions();
   const canReadPurchasing =
     federatedMode ||
     permissionsStatus !== 'ready' ||
     effectivePermissions.size === 0 ||
-    user?.role === UserRole.ADMIN ||
     hasAnyPermission([AccessPermissionKey.INVENTORY_PURCHASING_READ]);
   const navGroups = federatedMode
     ? INVENTORY_FEDERATED_NAV_GROUPS

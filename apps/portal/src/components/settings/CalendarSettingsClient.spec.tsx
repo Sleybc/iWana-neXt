@@ -1,8 +1,28 @@
 import { render, screen, waitFor } from '@testing-library/react';
-import { UserRole } from '@iwana/shared';
+import { AccessPermissionKey, UserRole } from '@iwana/shared';
 import { CalendarSettingsClient } from './CalendarSettingsClient';
 
 const useAuthMock = jest.fn();
+const usePermissionsMock = jest.fn();
+
+jest.mock('@/components/access-control/permissions-context', () => ({
+  usePermissions: () => usePermissionsMock(),
+}));
+
+/** Contexto de permisos estable: la misma referencia entre renders, como el hook real. */
+function mockPermissions(
+  permissions: AccessPermissionKey[],
+  status: 'ready' | 'loading' | 'degraded' = 'ready',
+) {
+  usePermissionsMock.mockReturnValue({
+    status,
+    effectivePermissions: new Set<AccessPermissionKey>(permissions),
+    hasPermission: (permission: AccessPermissionKey) => permissions.includes(permission),
+    hasAnyPermission: (required: readonly AccessPermissionKey[]) =>
+      required.some((permission) => permissions.includes(permission)),
+    retry: jest.fn(),
+  });
+}
 
 jest.mock('@/components/auth/AuthProvider', () => ({
   useAuth: () => useAuthMock(),
@@ -34,8 +54,8 @@ jest.mock('@/lib/api-client', () => ({
 jest.spyOn(console, 'error').mockImplementation(() => undefined);
 
 jest.mock('./OperationalEventualitiesPanel', () => ({
-  OperationalEventualitiesPanel: () => (
-    <div data-testid="operational-eventualities-panel">
+  OperationalEventualitiesPanel: ({ canEdit }: { canEdit: boolean }) => (
+    <div data-testid="operational-eventualities-panel" data-can-edit={String(canEdit)}>
       <p>Cambios puntuales</p>
       <p>Cambios puntuales de disponibilidad</p>
     </div>
@@ -44,11 +64,13 @@ jest.mock('./OperationalEventualitiesPanel', () => ({
 
 jest.mock('./CalendarOrganizationHoursPanel', () => ({
   CalendarOrganizationHoursPanel: ({
+    canEdit,
     onDirtyChange,
   }: {
+    canEdit: boolean;
     onDirtyChange?: (isDirty: boolean) => void;
   }) => (
-    <section>
+    <section data-testid="organization-hours-panel" data-can-edit={String(canEdit)}>
       <p>Base empresarial</p>
       <h2>Horario base de la empresa</h2>
       <p>
@@ -95,6 +117,7 @@ describe('CalendarSettingsClient', () => {
     };
 
     jest.clearAllMocks();
+    mockPermissions([AccessPermissionKey.ORGANIZATION_HOURS_MANAGE]);
 
     useAuthMock.mockReturnValue({
       user: { id: 'user-1', role: UserRole.ADMIN },
@@ -299,14 +322,57 @@ describe('CalendarSettingsClient', () => {
     expect(screen.queryByText('Resumen del calendario')).not.toBeInTheDocument();
   });
 
-  it('muestra alerta de acceso restringido para roles sin permiso', () => {
+  it('muestra alerta de acceso restringido a quien no tiene organization.hours.manage', () => {
     useAuthMock.mockReturnValue({
-      user: { id: 'user-1', role: 'VIEWER' },
+      user: { id: 'user-1', role: UserRole.ADMIN },
+      isLoading: false,
+    });
+    mockPermissions([AccessPermissionKey.ORGANIZATION_SITES_READ]);
+
+    render(<CalendarSettingsClient />);
+
+    expect(screen.getByText('Sin autorización')).toBeInTheDocument();
+  });
+
+  // ADR-120 D-8: horarios por permiso; las eventualidades (WFM) conservan el techo de ADMIN.
+  it('decide por el permiso y no por la categoría: un NOC con la clave edita los horarios', async () => {
+    useAuthMock.mockReturnValue({
+      user: { id: 'user-noc', role: UserRole.NOC },
       isLoading: false,
     });
 
     render(<CalendarSettingsClient />);
 
-    expect(screen.getByText('Sin autorización')).toBeInTheDocument();
+    expect(await screen.findByTestId('organization-hours-panel')).toHaveAttribute(
+      'data-can-edit',
+      'true',
+    );
+    expect(screen.getByTestId('operational-eventualities-panel')).toHaveAttribute(
+      'data-can-edit',
+      'false',
+    );
+  });
+
+  it('en modo degradado intenta cargar y deja los horarios en solo lectura', async () => {
+    mockPermissions([], 'degraded');
+
+    render(<CalendarSettingsClient />);
+
+    expect(await screen.findByTestId('organization-hours-panel')).toHaveAttribute(
+      'data-can-edit',
+      'false',
+    );
+  });
+
+  it('espera los permisos antes de decidir ni pedir los horarios', () => {
+    const { organizationApi } = jest.requireMock('@/lib/api-client') as {
+      organizationApi: { getCompanyHours: jest.Mock };
+    };
+    mockPermissions([], 'loading');
+
+    render(<CalendarSettingsClient />);
+
+    expect(screen.queryByText('Sin autorización')).not.toBeInTheDocument();
+    expect(organizationApi.getCompanyHours).not.toHaveBeenCalled();
   });
 });

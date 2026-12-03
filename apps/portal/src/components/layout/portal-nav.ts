@@ -115,7 +115,6 @@ export const navGroups: NavGroup[] = [
         href: '/dashboard/inventory',
         label: 'Inventario',
         icon: Package,
-        allowedRoles: [UserRole.ADMIN, UserRole.NOC, UserRole.SUPPORT],
         permission: AccessPermissionKey.INVENTORY_STOCK_READ,
       },
     ],

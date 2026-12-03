@@ -1,0 +1,700 @@
+{
+  "comment": "Techos @Roles de las 137 rutas de la ola 3 de ADR-120 en 5a93937f y las claves que las gobiernan tras la ola (D-1 a D-3). Congelado: lo lee db:adr120:ola3-pending (SR3-01). Lo verifica ola3-ceilings.arch.spec.ts.",
+  "routes": [
+    {
+      "id": "DELETE /billing/documents/:id",
+      "permissions": ["billing.invoices.manage"],
+      "ceiling": ["ACCOUNTANT", "ADMIN"]
+    },
+    {
+      "id": "DELETE /inventory/items/:id",
+      "permissions": ["inventory.stock.manage"],
+      "ceiling": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    {
+      "id": "DELETE /organization/business-hours/exceptions/:exceptionId",
+      "permissions": ["organization.hours.manage"],
+      "ceiling": ["ADMIN"]
+    },
+    {
+      "id": "DELETE /organization/sites/:siteId",
+      "permissions": ["organization.sites.manage"],
+      "ceiling": ["ADMIN"]
+    },
+    {
+      "id": "DELETE /organization/sites/:siteId/business-hours",
+      "permissions": ["organization.hours.manage"],
+      "ceiling": ["ADMIN"]
+    },
+    {
+      "id": "DELETE /purchasing/requests/:id/awards/:awardId",
+      "permissions": ["inventory.purchasing.manage"],
+      "ceiling": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    {
+      "id": "GET /billing/contracts/:contractId/policy",
+      "permissions": ["billing.invoices.read"],
+      "ceiling": ["ACCOUNTANT", "ADMIN", "AUDITOR", "SALES", "SUPPORT"]
+    },
+    {
+      "id": "GET /billing/dashboard/summary",
+      "permissions": ["billing.dashboard.read"],
+      "ceiling": ["ACCOUNTANT", "ADMIN", "SALES"]
+    },
+    {
+      "id": "GET /billing/documents",
+      "permissions": ["billing.invoices.read"],
+      "ceiling": ["ACCOUNTANT", "ADMIN", "AUDITOR", "SALES", "SUPPORT"]
+    },
+    {
+      "id": "GET /billing/documents/:id",
+      "permissions": ["billing.invoices.read"],
+      "ceiling": ["ACCOUNTANT", "ADMIN", "AUDITOR", "SALES", "SUPPORT"]
+    },
+    {
+      "id": "GET /billing/documents/:id/pdf",
+      "permissions": ["billing.invoices.read"],
+      "ceiling": ["ACCOUNTANT", "ADMIN", "AUDITOR", "SALES", "SUPPORT"]
+    },
+    {
+      "id": "GET /billing/documents/by-subscriber",
+      "permissions": ["billing.invoices.read"],
+      "ceiling": ["ACCOUNTANT", "ADMIN", "AUDITOR", "SALES", "SUPPORT"]
+    },
+    {
+      "id": "GET /billing/payments",
+      "permissions": ["billing.payments.read"],
+      "ceiling": ["ACCOUNTANT", "ADMIN", "AUDITOR", "SALES", "SUPPORT"]
+    },
+    {
+      "id": "GET /billing/payments/:id",
+      "permissions": ["billing.payments.read"],
+      "ceiling": ["ACCOUNTANT", "ADMIN", "AUDITOR", "SALES", "SUPPORT"]
+    },
+    {
+      "id": "GET /billing/payments/:id/receipt/pdf",
+      "permissions": ["billing.payments.read"],
+      "ceiling": ["ACCOUNTANT", "ADMIN", "AUDITOR", "SALES", "SUPPORT"]
+    },
+    {
+      "id": "GET /billing/policy",
+      "permissions": ["billing.invoices.read"],
+      "ceiling": ["ACCOUNTANT", "ADMIN", "AUDITOR", "SALES", "SUPPORT"]
+    },
+    {
+      "id": "GET /billing/subscribers/:subscriberId/email-log",
+      "permissions": ["billing.invoices.read"],
+      "ceiling": ["ACCOUNTANT", "ADMIN", "AUDITOR", "SALES", "SUPPORT"]
+    },
+    {
+      "id": "GET /billing/subscribers/:subscriberId/statement",
+      "permissions": ["billing.invoices.read"],
+      "ceiling": ["ACCOUNTANT", "ADMIN", "AUDITOR", "SALES", "SUPPORT"]
+    },
+    {
+      "id": "GET /billing/subscribers/:subscriberId/statement/ledger",
+      "permissions": ["billing.invoices.read"],
+      "ceiling": ["ACCOUNTANT", "ADMIN", "AUDITOR", "SALES", "SUPPORT"]
+    },
+    {
+      "id": "GET /billing/subscribers/:subscriberId/statement/ledger/pdf",
+      "permissions": ["billing.invoices.read"],
+      "ceiling": ["ACCOUNTANT", "ADMIN", "AUDITOR", "SALES", "SUPPORT"]
+    },
+    {
+      "id": "GET /billing/subscribers/:subscriberId/withholding-options",
+      "permissions": ["billing.payments.register"],
+      "ceiling": ["ACCOUNTANT", "ADMIN", "AUDITOR", "SALES", "SUPPORT"]
+    },
+    {
+      "id": "GET /inventory/assets",
+      "permissions": ["inventory.stock.read"],
+      "ceiling": ["ADMIN", "AUDITOR", "NOC", "SUPPORT", "TECHNICIAN"]
+    },
+    {
+      "id": "GET /inventory/assets/:id",
+      "permissions": ["inventory.stock.read"],
+      "ceiling": ["ADMIN", "AUDITOR", "NOC", "SUPPORT", "TECHNICIAN"]
+    },
+    {
+      "id": "GET /inventory/assets/search",
+      "permissions": ["inventory.stock.read"],
+      "ceiling": ["ADMIN", "AUDITOR", "NOC", "SUPPORT", "TECHNICIAN"]
+    },
+    {
+      "id": "GET /inventory/assets/useful-life-alerts",
+      "permissions": ["inventory.stock.read"],
+      "ceiling": ["ADMIN", "AUDITOR", "NOC", "SUPPORT", "TECHNICIAN"]
+    },
+    {
+      "id": "GET /inventory/balances",
+      "permissions": ["inventory.stock.read"],
+      "ceiling": ["ADMIN", "AUDITOR", "NOC", "SUPPORT", "TECHNICIAN"]
+    },
+    {
+      "id": "GET /inventory/categories",
+      "permissions": ["inventory.stock.read"],
+      "ceiling": ["ADMIN", "AUDITOR", "NOC", "SUPPORT", "TECHNICIAN"]
+    },
+    {
+      "id": "GET /inventory/categories/:id",
+      "permissions": ["inventory.stock.read"],
+      "ceiling": ["ADMIN", "AUDITOR", "NOC", "SUPPORT", "TECHNICIAN"]
+    },
+    {
+      "id": "GET /inventory/categories/suggest-prefix",
+      "permissions": ["inventory.stock.read"],
+      "ceiling": ["ADMIN", "AUDITOR", "NOC", "SUPPORT", "TECHNICIAN"]
+    },
+    {
+      "id": "GET /inventory/counts",
+      "permissions": ["inventory.stock.read"],
+      "ceiling": ["ADMIN", "AUDITOR", "NOC", "SUPPORT", "TECHNICIAN"]
+    },
+    {
+      "id": "GET /inventory/counts/:id",
+      "permissions": ["inventory.stock.read"],
+      "ceiling": ["ADMIN", "AUDITOR", "NOC", "SUPPORT", "TECHNICIAN"]
+    },
+    {
+      "id": "GET /inventory/custody",
+      "permissions": ["inventory.stock.read"],
+      "ceiling": ["ADMIN", "AUDITOR", "NOC", "SUPPORT", "TECHNICIAN"]
+    },
+    {
+      "id": "GET /inventory/dashboard",
+      "permissions": ["inventory.stock.read"],
+      "ceiling": ["ADMIN", "AUDITOR", "NOC", "SUPPORT", "TECHNICIAN"]
+    },
+    {
+      "id": "GET /inventory/issues",
+      "permissions": ["inventory.stock.read"],
+      "ceiling": ["ADMIN", "AUDITOR", "NOC", "SUPPORT", "TECHNICIAN"]
+    },
+    {
+      "id": "GET /inventory/issues/:id",
+      "permissions": ["inventory.stock.read"],
+      "ceiling": ["ADMIN", "AUDITOR", "NOC", "SUPPORT", "TECHNICIAN"]
+    },
+    {
+      "id": "GET /inventory/issues/pickable-items",
+      "permissions": ["inventory.stock.read"],
+      "ceiling": ["ADMIN", "AUDITOR", "NOC", "SUPPORT", "TECHNICIAN"]
+    },
+    {
+      "id": "GET /inventory/items",
+      "permissions": ["inventory.stock.read"],
+      "ceiling": ["ADMIN", "AUDITOR", "NOC", "SUPPORT", "TECHNICIAN"]
+    },
+    {
+      "id": "GET /inventory/items/:id",
+      "permissions": ["inventory.stock.read"],
+      "ceiling": ["ADMIN", "AUDITOR", "NOC", "SUPPORT", "TECHNICIAN"]
+    },
+    {
+      "id": "GET /inventory/items/catalog/options",
+      "permissions": ["inventory.stock.read"],
+      "ceiling": ["ADMIN", "AUDITOR", "NOC", "SUPPORT", "TECHNICIAN"]
+    },
+    {
+      "id": "GET /inventory/items/search",
+      "permissions": ["inventory.stock.read"],
+      "ceiling": ["ADMIN", "AUDITOR", "NOC", "SUPPORT", "TECHNICIAN"]
+    },
+    {
+      "id": "GET /inventory/loans",
+      "permissions": ["inventory.stock.read"],
+      "ceiling": ["ADMIN", "AUDITOR", "NOC", "SUPPORT", "TECHNICIAN"]
+    },
+    {
+      "id": "GET /inventory/locations",
+      "permissions": ["inventory.stock.read"],
+      "ceiling": ["ADMIN", "AUDITOR", "NOC", "SUPPORT", "TECHNICIAN"]
+    },
+    {
+      "id": "GET /inventory/locations/search",
+      "permissions": ["inventory.stock.read"],
+      "ceiling": ["ADMIN", "AUDITOR", "NOC", "SUPPORT", "TECHNICIAN"]
+    },
+    {
+      "id": "GET /inventory/movements",
+      "permissions": ["inventory.stock.read"],
+      "ceiling": ["ADMIN", "AUDITOR", "NOC", "SUPPORT", "TECHNICIAN"]
+    },
+    {
+      "id": "GET /inventory/movements/:id",
+      "permissions": ["inventory.stock.read"],
+      "ceiling": ["ADMIN", "AUDITOR", "NOC", "SUPPORT", "TECHNICIAN"]
+    },
+    {
+      "id": "GET /inventory/replenishment/suggestions",
+      "permissions": ["inventory.stock.read"],
+      "ceiling": ["ADMIN", "AUDITOR", "NOC", "SUPPORT", "TECHNICIAN"]
+    },
+    {
+      "id": "GET /inventory/subscribers/:subscriberRefId/equipment",
+      "permissions": ["inventory.stock.read"],
+      "ceiling": ["ADMIN", "AUDITOR", "NOC", "SUPPORT", "TECHNICIAN"]
+    },
+    {
+      "id": "GET /inventory/write-offs",
+      "permissions": ["inventory.stock.read"],
+      "ceiling": ["ADMIN", "AUDITOR", "NOC", "SUPPORT", "TECHNICIAN"]
+    },
+    {
+      "id": "GET /inventory/write-offs/:id",
+      "permissions": ["inventory.stock.read"],
+      "ceiling": ["ADMIN", "AUDITOR", "NOC", "SUPPORT", "TECHNICIAN"]
+    },
+    {
+      "id": "GET /organization/business-hours/company",
+      "permissions": ["organization.hours.manage"],
+      "ceiling": ["ACCOUNTANT", "ADMIN", "NOC", "SUPPORT"]
+    },
+    {
+      "id": "GET /organization/business-hours/exceptions",
+      "permissions": ["organization.hours.manage"],
+      "ceiling": ["ACCOUNTANT", "ADMIN", "NOC", "SUPPORT"]
+    },
+    {
+      "id": "GET /organization/contract-profile",
+      "permissions": ["organization.sites.read"],
+      "ceiling": ["ACCOUNTANT", "ADMIN", "HR", "NOC", "SUPPORT"]
+    },
+    {
+      "id": "GET /organization/sites",
+      "permissions": ["organization.sites.read"],
+      "ceiling": ["ACCOUNTANT", "ADMIN", "HR", "NOC", "SUPPORT"]
+    },
+    {
+      "id": "GET /organization/sites/:siteId",
+      "permissions": ["organization.sites.read"],
+      "ceiling": ["ACCOUNTANT", "ADMIN", "HR", "NOC", "SUPPORT"]
+    },
+    {
+      "id": "GET /purchasing/orders",
+      "permissions": ["inventory.purchasing.read"],
+      "ceiling": ["ADMIN", "AUDITOR", "NOC", "SUPPORT"]
+    },
+    {
+      "id": "GET /purchasing/orders/:id",
+      "permissions": ["inventory.purchasing.read"],
+      "ceiling": ["ADMIN", "AUDITOR", "NOC", "SUPPORT"]
+    },
+    {
+      "id": "GET /purchasing/orders/:purchaseOrderId/pdf",
+      "permissions": ["inventory.purchasing.read"],
+      "ceiling": ["ADMIN", "AUDITOR", "NOC", "SUPPORT"]
+    },
+    {
+      "id": "GET /purchasing/providers",
+      "permissions": ["inventory.purchasing.read"],
+      "ceiling": ["ADMIN", "AUDITOR", "NOC", "SUPPORT"]
+    },
+    {
+      "id": "GET /purchasing/providers/:partyRefId/summary",
+      "permissions": ["inventory.purchasing.read"],
+      "ceiling": ["ADMIN", "AUDITOR", "NOC", "SUPPORT"]
+    },
+    {
+      "id": "GET /purchasing/requests",
+      "permissions": ["inventory.purchasing.read"],
+      "ceiling": ["ADMIN", "AUDITOR", "NOC", "SUPPORT"]
+    },
+    {
+      "id": "GET /purchasing/requests/:id",
+      "permissions": ["inventory.purchasing.read"],
+      "ceiling": ["ADMIN", "AUDITOR", "NOC", "SUPPORT"]
+    },
+    {
+      "id": "GET /purchasing/requests/:requestId/orders/pdf.zip",
+      "permissions": ["inventory.purchasing.read"],
+      "ceiling": ["ADMIN", "AUDITOR", "NOC", "SUPPORT"]
+    },
+    {
+      "id": "GET /purchasing/rfqs/:rfqId",
+      "permissions": ["inventory.purchasing.read"],
+      "ceiling": ["ADMIN", "AUDITOR", "NOC", "SUPPORT"]
+    },
+    {
+      "id": "GET /purchasing/rfqs/:rfqId/invitations/:invitationId/pdf",
+      "permissions": ["inventory.purchasing.read"],
+      "ceiling": ["ADMIN", "AUDITOR", "NOC", "SUPPORT"]
+    },
+    {
+      "id": "GET /purchasing/rfqs/:rfqId/invitations/pdf.zip",
+      "permissions": ["inventory.purchasing.read"],
+      "ceiling": ["ADMIN", "AUDITOR", "NOC", "SUPPORT"]
+    },
+    {
+      "id": "GET /purchasing/suppliers",
+      "permissions": ["inventory.purchasing.read"],
+      "ceiling": ["ADMIN", "AUDITOR", "NOC", "SUPPORT"]
+    },
+    {
+      "id": "GET /purchasing/suppliers/:partyRefId",
+      "permissions": ["inventory.purchasing.read"],
+      "ceiling": ["ADMIN", "AUDITOR", "NOC", "SUPPORT"]
+    },
+    {
+      "id": "GET /purchasing/suppliers/lookup",
+      "permissions": ["inventory.purchasing.read"],
+      "ceiling": ["ADMIN", "AUDITOR", "NOC", "SUPPORT"]
+    },
+    {
+      "id": "GET /purchasing/tax-presets",
+      "permissions": ["inventory.purchasing.manage"],
+      "ceiling": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    {
+      "id": "PATCH /inventory/categories/:id",
+      "permissions": ["inventory.stock.manage"],
+      "ceiling": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    {
+      "id": "PATCH /inventory/counts/:id",
+      "permissions": ["inventory.stock.manage"],
+      "ceiling": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    {
+      "id": "PATCH /inventory/issues/:id",
+      "permissions": ["inventory.stock.manage"],
+      "ceiling": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    {
+      "id": "PATCH /inventory/items/:id",
+      "permissions": ["inventory.stock.manage"],
+      "ceiling": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    {
+      "id": "PATCH /inventory/locations/:id",
+      "permissions": ["inventory.stock.manage"],
+      "ceiling": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    {
+      "id": "PATCH /organization/business-hours/exceptions/:exceptionId",
+      "permissions": ["organization.hours.manage"],
+      "ceiling": ["ADMIN"]
+    },
+    {
+      "id": "PATCH /organization/sites/:siteId",
+      "permissions": ["organization.sites.manage"],
+      "ceiling": ["ADMIN"]
+    },
+    {
+      "id": "PATCH /purchasing/requests/:id",
+      "permissions": ["inventory.purchasing.manage"],
+      "ceiling": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    {
+      "id": "PATCH /purchasing/requests/:id/quotes/:quoteId",
+      "permissions": ["inventory.purchasing.manage"],
+      "ceiling": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    {
+      "id": "PATCH /purchasing/suppliers/:partyRefId",
+      "permissions": ["inventory.purchasing.manage"],
+      "ceiling": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    {
+      "id": "POST /billing/courtesies/:id/void",
+      "permissions": ["billing.courtesies.manage"],
+      "ceiling": ["ACCOUNTANT", "ADMIN"]
+    },
+    {
+      "id": "POST /billing/documents/:id/courtesies",
+      "permissions": ["billing.courtesies.manage"],
+      "ceiling": ["ACCOUNTANT", "ADMIN"]
+    },
+    {
+      "id": "POST /billing/documents/:id/send",
+      "permissions": ["billing.invoices.manage"],
+      "ceiling": ["ACCOUNTANT", "ADMIN"]
+    },
+    {
+      "id": "POST /billing/documents/:id/void",
+      "permissions": ["billing.invoices.manage"],
+      "ceiling": ["ACCOUNTANT", "ADMIN"]
+    },
+    {
+      "id": "POST /billing/documents/generate",
+      "permissions": ["billing.invoices.manage"],
+      "ceiling": ["ACCOUNTANT", "ADMIN"]
+    },
+    {
+      "id": "POST /billing/documents/generate-first-charge",
+      "permissions": ["billing.invoices.manage"],
+      "ceiling": ["ACCOUNTANT", "ADMIN"]
+    },
+    {
+      "id": "POST /billing/documents/issue",
+      "permissions": ["billing.invoices.manage"],
+      "ceiling": ["ACCOUNTANT", "ADMIN"]
+    },
+    {
+      "id": "POST /billing/payments",
+      "permissions": ["billing.payments.register"],
+      "ceiling": ["ACCOUNTANT", "ADMIN", "AUDITOR", "SALES", "SUPPORT"]
+    },
+    {
+      "id": "POST /billing/payments/:id/allocations",
+      "permissions": ["billing.payments.register"],
+      "ceiling": ["ACCOUNTANT", "ADMIN", "AUDITOR", "SALES", "SUPPORT"]
+    },
+    {
+      "id": "POST /billing/payments/:id/allocations/:allocationId/unlink",
+      "permissions": ["billing.payments.register"],
+      "ceiling": ["ACCOUNTANT", "ADMIN", "AUDITOR", "SALES", "SUPPORT"]
+    },
+    {
+      "id": "POST /billing/payments/:id/receipt/send",
+      "permissions": ["billing.payments.register"],
+      "ceiling": ["ACCOUNTANT", "ADMIN", "AUDITOR", "SALES", "SUPPORT"]
+    },
+    {
+      "id": "POST /billing/payments/:id/void",
+      "permissions": ["billing.payments.register"],
+      "ceiling": ["ACCOUNTANT", "ADMIN", "AUDITOR", "SALES", "SUPPORT"]
+    },
+    {
+      "id": "POST /billing/policy/preview",
+      "permissions": ["billing.invoices.read"],
+      "ceiling": ["ACCOUNTANT", "ADMIN", "AUDITOR", "SALES", "SUPPORT"]
+    },
+    {
+      "id": "POST /billing/subscribers/:subscriberId/statement/send",
+      "permissions": ["billing.invoices.manage"],
+      "ceiling": ["ACCOUNTANT", "ADMIN"]
+    },
+    {
+      "id": "POST /inventory/adjustments",
+      "permissions": ["inventory.stock.adjust"],
+      "ceiling": ["ADMIN"]
+    },
+    {
+      "id": "POST /inventory/categories",
+      "permissions": ["inventory.stock.manage"],
+      "ceiling": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    {
+      "id": "POST /inventory/counter-purchases",
+      "permissions": ["inventory.stock.manage"],
+      "ceiling": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    {
+      "id": "POST /inventory/counts",
+      "permissions": ["inventory.stock.manage"],
+      "ceiling": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    {
+      "id": "POST /inventory/counts/:id/cancel",
+      "permissions": ["inventory.stock.manage"],
+      "ceiling": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    {
+      "id": "POST /inventory/counts/:id/close",
+      "permissions": ["inventory.stock.adjust"],
+      "ceiling": ["ADMIN"]
+    },
+    {
+      "id": "POST /inventory/issues",
+      "permissions": ["inventory.stock.manage"],
+      "ceiling": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    {
+      "id": "POST /inventory/issues/:id/cancel",
+      "permissions": ["inventory.stock.manage"],
+      "ceiling": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    {
+      "id": "POST /inventory/issues/:id/dispatch",
+      "permissions": ["inventory.stock.manage"],
+      "ceiling": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    {
+      "id": "POST /inventory/items",
+      "permissions": ["inventory.stock.manage"],
+      "ceiling": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    {
+      "id": "POST /inventory/locations",
+      "permissions": ["inventory.stock.manage"],
+      "ceiling": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    {
+      "id": "POST /inventory/movements/execution-order",
+      "permissions": ["inventory.stock.manage"],
+      "ceiling": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    {
+      "id": "POST /inventory/movements/internal-consumption",
+      "permissions": ["inventory.stock.manage"],
+      "ceiling": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    {
+      "id": "POST /inventory/movements/sale",
+      "permissions": ["inventory.stock.manage"],
+      "ceiling": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    {
+      "id": "POST /inventory/returns",
+      "permissions": ["inventory.stock.manage"],
+      "ceiling": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    {
+      "id": "POST /inventory/transfers",
+      "permissions": ["inventory.stock.manage"],
+      "ceiling": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    {
+      "id": "POST /inventory/write-offs",
+      "permissions": ["inventory.stock.manage"],
+      "ceiling": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    {
+      "id": "POST /inventory/write-offs/:id/approve",
+      "permissions": ["inventory.stock.adjust"],
+      "ceiling": ["ADMIN"]
+    },
+    {
+      "id": "POST /inventory/write-offs/:id/reject",
+      "permissions": ["inventory.stock.adjust"],
+      "ceiling": ["ADMIN"]
+    },
+    {
+      "id": "POST /organization/business-hours/exceptions",
+      "permissions": ["organization.hours.manage"],
+      "ceiling": ["ADMIN"]
+    },
+    {
+      "id": "POST /organization/sites",
+      "permissions": ["organization.sites.manage"],
+      "ceiling": ["ADMIN"]
+    },
+    {
+      "id": "POST /purchasing/orders",
+      "permissions": ["inventory.purchasing.manage"],
+      "ceiling": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    {
+      "id": "POST /purchasing/orders/:id/approve",
+      "permissions": ["inventory.purchasing.manage"],
+      "ceiling": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    {
+      "id": "POST /purchasing/orders/:id/cancel",
+      "permissions": ["inventory.purchasing.manage"],
+      "ceiling": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    {
+      "id": "POST /purchasing/orders/:id/close",
+      "permissions": ["inventory.purchasing.manage"],
+      "ceiling": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    {
+      "id": "POST /purchasing/orders/:id/receipts",
+      "permissions": ["inventory.purchasing.manage"],
+      "ceiling": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    {
+      "id": "POST /purchasing/requests",
+      "permissions": ["inventory.purchasing.manage"],
+      "ceiling": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    {
+      "id": "POST /purchasing/requests/:id/approve",
+      "permissions": ["inventory.purchasing.manage"],
+      "ceiling": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    {
+      "id": "POST /purchasing/requests/:id/awards",
+      "permissions": ["inventory.purchasing.manage"],
+      "ceiling": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    {
+      "id": "POST /purchasing/requests/:id/cancel",
+      "permissions": ["inventory.purchasing.manage"],
+      "ceiling": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    {
+      "id": "POST /purchasing/requests/:id/quotes",
+      "permissions": ["inventory.purchasing.manage"],
+      "ceiling": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    {
+      "id": "POST /purchasing/requests/:id/reject",
+      "permissions": ["inventory.purchasing.manage"],
+      "ceiling": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    {
+      "id": "POST /purchasing/requests/:id/rfq",
+      "permissions": ["inventory.purchasing.manage"],
+      "ceiling": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    {
+      "id": "POST /purchasing/rfqs/:rfqId/close",
+      "permissions": ["inventory.purchasing.manage"],
+      "ceiling": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    {
+      "id": "POST /purchasing/rfqs/:rfqId/invitations",
+      "permissions": ["inventory.purchasing.manage"],
+      "ceiling": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    {
+      "id": "POST /purchasing/rfqs/:rfqId/invitations/:invId/decline",
+      "permissions": ["inventory.purchasing.manage"],
+      "ceiling": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    {
+      "id": "POST /purchasing/rfqs/:rfqId/send",
+      "permissions": ["inventory.purchasing.manage"],
+      "ceiling": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    {
+      "id": "POST /purchasing/suppliers",
+      "permissions": ["inventory.purchasing.manage"],
+      "ceiling": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    {
+      "id": "POST /purchasing/suppliers/:partyRefId/status",
+      "permissions": ["inventory.purchasing.manage"],
+      "ceiling": ["ADMIN", "NOC", "SUPPORT"]
+    },
+    {
+      "id": "PUT /billing/contracts/:contractId/policy",
+      "permissions": ["billing.policy.manage"],
+      "ceiling": ["ADMIN"]
+    },
+    {
+      "id": "PUT /billing/policy",
+      "permissions": ["billing.policy.manage"],
+      "ceiling": ["ADMIN"]
+    },
+    {
+      "id": "PUT /organization/business-hours/company",
+      "permissions": ["organization.hours.manage"],
+      "ceiling": ["ADMIN"]
+    },
+    {
+      "id": "PUT /organization/contract-profile",
+      "permissions": ["organization.sites.manage"],
+      "ceiling": ["ADMIN"]
+    },
+    {
+      "id": "PUT /organization/sites/:siteId/business-hours",
+      "permissions": ["organization.hours.manage"],
+      "ceiling": ["ADMIN"]
+    },
+    {
+      "id": "search:invoice",
+      "permissions": ["billing.invoices.read"],
+      "ceiling": ["ACCOUNTANT", "ADMIN", "AUDITOR", "SALES", "SUPPORT"]
+    },
+    {
+      "id": "search:equipment",
+      "permissions": ["inventory.stock.read"],
+      "ceiling": ["ADMIN", "AUDITOR", "NOC", "SUPPORT", "TECHNICIAN"]
+    }
+  ]
+}

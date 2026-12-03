@@ -47,7 +47,6 @@ import {
   BILLING_PAYMENT_STATUSES,
   BILLING_WITHHOLDING_MAX_LINES,
   BILLING_WITHHOLDING_TAX_CODES,
-  UserRole,
 } from '@iwana/shared';
 import { z } from 'zod';
 import { ListMetaDto } from '../../../common/pagination';
@@ -58,7 +57,6 @@ import { PermissionsGuard } from '../../access-control/guards/permissions.guard'
 import { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../../auth/guards/roles.guard';
-import { Roles } from '../../auth/decorators/roles.decorator';
 import { BillingPaymentsService, type PaymentReadAccess } from './billing-payments.service';
 import { BillingReceiptsService } from './billing-receipts.service';
 import { AudienceGuard } from '../../auth/guards/audience.guard';
@@ -325,7 +323,6 @@ export class BillingPaymentsController {
 
   @Post('payments')
   @HttpCode(HttpStatus.CREATED)
-  @Roles(UserRole.ADMIN, UserRole.ACCOUNTANT, UserRole.SUPPORT, UserRole.SALES, UserRole.AUDITOR)
   @Permissions(AccessPermissionKey.BILLING_PAYMENTS_REGISTER)
   @ApiOperation({ summary: 'Registrar un pago del suscriptor' })
   @ApiHeader({ name: 'Idempotency-Key', required: true, schema: { type: 'string', maxLength: 80 } })
@@ -389,7 +386,6 @@ export class BillingPaymentsController {
   }
 
   @Get('payments')
-  @Roles(UserRole.ADMIN, UserRole.ACCOUNTANT, UserRole.SUPPORT, UserRole.SALES, UserRole.AUDITOR)
   @Permissions(AccessPermissionKey.BILLING_PAYMENTS_READ)
   @ApiOperation({ summary: 'Consultar pagos registrados' })
   @ApiQuery({ name: 'page', required: false, schema: { type: 'integer', minimum: 1 } })
@@ -454,7 +450,6 @@ export class BillingPaymentsController {
   }
 
   @Get('payments/:id')
-  @Roles(UserRole.ADMIN, UserRole.ACCOUNTANT, UserRole.SUPPORT, UserRole.SALES, UserRole.AUDITOR)
   @Permissions(AccessPermissionKey.BILLING_PAYMENTS_READ)
   @ApiOperation({ summary: 'Consultar un pago' })
   @ApiParam({ name: 'id', format: 'uuid' })
@@ -471,7 +466,6 @@ export class BillingPaymentsController {
 
   @Post('payments/:id/allocations')
   @HttpCode(HttpStatus.OK)
-  @Roles(UserRole.ADMIN, UserRole.ACCOUNTANT, UserRole.SUPPORT, UserRole.SALES, UserRole.AUDITOR)
   @Permissions(AccessPermissionKey.BILLING_PAYMENTS_REGISTER)
   @ApiOperation({ summary: 'Aplicar saldo a favor del pago a documentos emitidos' })
   @ApiParam({ name: 'id', format: 'uuid' })
@@ -491,7 +485,6 @@ export class BillingPaymentsController {
 
   @Post('payments/:id/void')
   @HttpCode(HttpStatus.OK)
-  @Roles(UserRole.ADMIN, UserRole.ACCOUNTANT, UserRole.SUPPORT, UserRole.SALES, UserRole.AUDITOR)
   @Permissions(AccessPermissionKey.BILLING_PAYMENTS_REGISTER)
   @ApiOperation({ summary: 'Anular un pago registrado' })
   @ApiParam({ name: 'id', format: 'uuid' })
@@ -509,7 +502,6 @@ export class BillingPaymentsController {
 
   @Post('payments/:id/allocations/:allocationId/unlink')
   @HttpCode(HttpStatus.OK)
-  @Roles(UserRole.ADMIN, UserRole.ACCOUNTANT, UserRole.SUPPORT, UserRole.SALES, UserRole.AUDITOR)
   @Permissions(AccessPermissionKey.BILLING_PAYMENTS_REGISTER)
   @ApiOperation({
     summary: 'Desasociar un pago de un documento sin anularlo',
@@ -547,7 +539,6 @@ export class BillingPaymentsController {
   }
 
   @Get('payments/:id/receipt/pdf')
-  @Roles(UserRole.ADMIN, UserRole.ACCOUNTANT, UserRole.SUPPORT, UserRole.SALES, UserRole.AUDITOR)
   @Permissions(AccessPermissionKey.BILLING_PAYMENTS_READ)
   @ApiOperation({
     summary: 'Descargar el recibo del pago en PDF',
@@ -589,7 +580,6 @@ export class BillingPaymentsController {
   }
 
   @Get('subscribers/:subscriberId/statement')
-  @Roles(UserRole.ADMIN, UserRole.ACCOUNTANT, UserRole.SUPPORT, UserRole.SALES, UserRole.AUDITOR)
   @Permissions(AccessPermissionKey.BILLING_INVOICES_READ)
   @ApiOperation({ summary: 'Consultar el estado de cuenta consolidado del suscriptor' })
   @ApiParam({ name: 'subscriberId', format: 'uuid' })

@@ -14,12 +14,10 @@ import {
   BILLING_OVERDUE_BUCKETS,
   BillingDashboardSummaryQuerySchema,
   DASHBOARD_SERIES_MONTHS,
-  UserRole,
 } from '@iwana/shared';
 import { ZodValidationPipe } from '../../../common/pipes/zod-validation.pipe';
 import { Permissions } from '../../access-control/decorators/permissions.decorator';
 import { PermissionsGuard } from '../../access-control/guards/permissions.guard';
-import { Roles } from '../../auth/decorators/roles.decorator';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../../auth/guards/roles.guard';
 import { BillingDashboardService } from './billing-dashboard.service';
@@ -114,13 +112,12 @@ export class BillingDashboardController {
   constructor(private readonly dashboard: BillingDashboardService) {}
 
   @Get('summary')
-  @Roles(UserRole.ADMIN, UserRole.ACCOUNTANT, UserRole.SALES)
-  @Permissions(AccessPermissionKey.BILLING_INVOICES_READ, AccessPermissionKey.BILLING_PAYMENTS_READ)
+  @Permissions(AccessPermissionKey.BILLING_DASHBOARD_READ)
   @Header('Cache-Control', 'no-store')
   @ApiOperation({
     summary: 'Resumen de facturación del inicio',
     description:
-      'Facturado y recaudado del mes en curso, cartera vencida por antigüedad y serie de 12 meses, en la fecha civil del tenant. Sin parámetros. Roles: ADMIN, ACCOUNTANT y SALES, con los permisos de lectura de facturas y de pagos.',
+      'Facturado y recaudado del mes en curso, cartera vencida por antigüedad y serie de 12 meses, en la fecha civil del tenant. Sin parámetros. Exige el permiso de ver el resumen de facturación del inicio.',
   })
   @ApiOkResponse({
     description: 'Sumas y conteos del tenant, sin datos de personas.',
@@ -129,8 +126,7 @@ export class BillingDashboardController {
   @ApiBadRequestResponse({ description: 'La consulta no admite parámetros.' })
   @ApiUnauthorizedResponse({ description: 'La sesión no es válida.' })
   @ApiForbiddenResponse({
-    description:
-      'El rol no es ADMIN, ACCOUNTANT ni SALES, o le falta el permiso de lectura de facturas o de pagos.',
+    description: 'Falta el permiso de ver el resumen de facturación del inicio.',
   })
   async summary(@Query(new ZodValidationPipe(BillingDashboardSummaryQuerySchema)) _query: unknown) {
     return { data: await this.dashboard.summary() };

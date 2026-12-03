@@ -868,9 +868,20 @@ describeWithDb('Búsqueda global del portal — proveedores de B5 (ADR-119)', ()
       }
     });
 
-    it('el técnico no recibe el grupo de facturas', async () => {
+    // ADR-120 ola 3 (D-7): el grupo lo gobierna `billing.invoices.read`, sin techo de categoría.
+    it('el técnico recibe el grupo de facturas solo con billing.invoices.read', async () => {
       const technician = tenantActor(ids.technician, UserRole.TECHNICIAN);
-      expect(group(await search(technician, invoice.visible.number), 'invoice')).toBeUndefined();
+      const original = permissionsByUser.get(ids.technician)!;
+      permissionsByUser.set(
+        ids.technician,
+        original.filter((key) => key !== AccessPermissionKey.BILLING_INVOICES_READ),
+      );
+      try {
+        expect(group(await search(technician, invoice.visible.number), 'invoice')).toBeUndefined();
+      } finally {
+        permissionsByUser.set(ids.technician, original);
+      }
+      expect(group(await search(technician, invoice.visible.number), 'invoice')).toBeDefined();
     });
   });
 
@@ -936,9 +947,20 @@ describeWithDb('Búsqueda global del portal — proveedores de B5 (ADR-119)', ()
       }
     });
 
-    it('la contabilidad no recibe el grupo de equipos', async () => {
+    // ADR-120 ola 3 (D-7): el grupo lo gobierna `inventory.stock.read`, sin techo de categoría.
+    it('la contabilidad recibe el grupo de equipos solo con inventory.stock.read', async () => {
       const accountant = tenantActor(ids.accountant, UserRole.ACCOUNTANT);
-      expect(group(await search(accountant, asset.serial.serial), 'equipment')).toBeUndefined();
+      const original = permissionsByUser.get(ids.accountant)!;
+      permissionsByUser.set(
+        ids.accountant,
+        original.filter((key) => key !== AccessPermissionKey.INVENTORY_STOCK_READ),
+      );
+      try {
+        expect(group(await search(accountant, asset.serial.serial), 'equipment')).toBeUndefined();
+      } finally {
+        permissionsByUser.set(ids.accountant, original);
+      }
+      expect(group(await search(accountant, asset.serial.serial), 'equipment')).toBeDefined();
     });
   });
 

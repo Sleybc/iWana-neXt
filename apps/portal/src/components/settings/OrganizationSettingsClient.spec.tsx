@@ -10,6 +10,8 @@ import { emptyPageListMeta } from '@/lib/list-meta';
 import { OrganizationSettingsClient } from './OrganizationSettingsClient';
 
 const useAuthMock = jest.fn();
+const usePermissionsMock = jest.fn();
+const permissionsRetryMock = jest.fn();
 const pushMock = jest.fn();
 const replaceMock = jest.fn();
 let searchParamsMock = new URLSearchParams();
@@ -26,6 +28,10 @@ jest.mock('next/navigation', () => ({
 
 jest.mock('@/components/auth/AuthProvider', () => ({
   useAuth: () => useAuthMock(),
+}));
+
+jest.mock('@/components/access-control/permissions-context', () => ({
+  usePermissions: () => usePermissionsMock(),
 }));
 
 // La sección de datos del operador tiene su propio spec; aquí solo se verifica que se monte.
@@ -55,14 +61,31 @@ jest.mock('@/lib/api-client', () => ({
     replaceAssignments: jest.fn(),
     replaceResponsibilities: jest.fn(),
   },
-  accessControlApi: {
-    getMyEffectivePermissions: jest.fn(),
-  },
   tenantSelfApi: {
     getProfile: jest.fn(),
     getSettings: jest.fn(),
   },
 }));
+
+const SITES_READ_AND_MANAGE = [
+  AccessPermissionKey.ORGANIZATION_SITES_READ,
+  AccessPermissionKey.ORGANIZATION_SITES_MANAGE,
+];
+
+/** Contexto de permisos estable: la misma referencia entre renders, como el hook real. */
+function mockPermissions(
+  permissions: AccessPermissionKey[],
+  status: 'ready' | 'loading' | 'degraded' = 'ready',
+) {
+  usePermissionsMock.mockReturnValue({
+    status,
+    effectivePermissions: new Set<AccessPermissionKey>(permissions),
+    hasPermission: (permission: AccessPermissionKey) => permissions.includes(permission),
+    hasAnyPermission: (required: readonly AccessPermissionKey[]) =>
+      required.some((permission) => permissions.includes(permission)),
+    retry: permissionsRetryMock,
+  });
+}
 
 const tenantProfile = {
   id: 'tenant-1',
@@ -159,12 +182,7 @@ const organizationDetail = {
 
 describe('OrganizationSettingsClient', () => {
   beforeEach(() => {
-    const { accessControlApi, organizationApi, tenantSelfApi } = jest.requireMock(
-      '@/lib/api-client',
-    ) as {
-      accessControlApi: {
-        getMyEffectivePermissions: jest.Mock;
-      };
+    const { organizationApi, tenantSelfApi } = jest.requireMock('@/lib/api-client') as {
       organizationApi: {
         list: jest.Mock;
         get: jest.Mock;
@@ -187,16 +205,7 @@ describe('OrganizationSettingsClient', () => {
       user: { id: 'user-1', role: UserRole.ADMIN },
       isLoading: false,
     });
-    accessControlApi.getMyEffectivePermissions.mockResolvedValue({
-      userId: 'user-1',
-      role: UserRole.ADMIN,
-      effectivePermissions: [
-        AccessPermissionKey.ORGANIZATION_SITES_READ,
-        AccessPermissionKey.ORGANIZATION_SITES_MANAGE,
-      ],
-      recoveryPermissions: [],
-      profileSources: [],
-    });
+    mockPermissions(SITES_READ_AND_MANAGE);
     tenantSelfApi.getProfile.mockResolvedValue(tenantProfile);
     tenantSelfApi.getSettings.mockResolvedValue(tenantSettings);
     organizationApi.list.mockResolvedValue({
@@ -260,6 +269,7 @@ describe('OrganizationSettingsClient', () => {
       user: { id: 'user-2', role: UserRole.SUPPORT },
       isLoading: false,
     });
+    mockPermissions([AccessPermissionKey.ORGANIZATION_SITES_READ]);
 
     render(<OrganizationSettingsClient />);
 
@@ -353,6 +363,7 @@ describe('OrganizationSettingsClient', () => {
       user: { id: 'user-2', role: UserRole.SUPPORT },
       isLoading: false,
     });
+    mockPermissions([AccessPermissionKey.ORGANIZATION_SITES_READ]);
 
     render(<OrganizationSettingsClient />);
 
@@ -486,6 +497,73 @@ describe('OrganizationSettingsClient', () => {
       );
     });
     expect(organizationApi.update.mock.calls[0][1]).not.toHaveProperty('code');
+    // La sede de prueba es principal y no se tocó: con acceso solo a una sede el API rechazaría el campo.
+    expect(organizationApi.update.mock.calls[0][1]).not.toHaveProperty('isPrimary');
+  });
+
+  it('envía «sede principal» al editar solo cuando la persona lo cambia', async () => {
+    const { organizationApi } = jest.requireMock('@/lib/api-client') as {
+      organizationApi: { update: jest.Mock };
+    };
+
+    render(<OrganizationSettingsClient />);
+
+    fireEvent.click(await screen.findByRole('button', { name: /Editar sede Sede centro/i }));
+    const dialog = within(await screen.findByRole('dialog'));
+    fireEvent.change(dialog.getByLabelText('Nombre de contacto'), {
+      target: { value: 'Contacto Test' },
+    });
+    fireEvent.change(dialog.getByLabelText('Teléfono de contacto'), {
+      target: { value: '+573001112233' },
+    });
+    fireEvent.click(dialog.getByRole('checkbox', { name: /Marcar como sede principal/i }));
+    fireEvent.click(dialog.getByRole('button', { name: 'Guardar cambios' }));
+
+    await waitFor(() => {
+      expect(organizationApi.update).toHaveBeenCalledWith(
+        'site-1',
+        expect.objectContaining({ isPrimary: false }),
+      );
+    });
+  });
+
+  it('decide por los permisos y no por la categoría: un técnico con gestión de sedes ve las acciones', async () => {
+    useAuthMock.mockReturnValue({
+      user: { id: 'user-tech', role: UserRole.TECHNICIAN },
+      isLoading: false,
+    });
+    mockPermissions(SITES_READ_AND_MANAGE);
+
+    render(<OrganizationSettingsClient />);
+
+    expect(await screen.findByRole('button', { name: 'Crear sede' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Editar sede Sede centro/i })).toBeInTheDocument();
+    expect(screen.getByTestId('operator-contract-profile')).toHaveAttribute(
+      'data-can-edit',
+      'false',
+    );
+  });
+
+  it('un administrador sin la clave de sedes queda fuera aunque su categoría antes la tuviera', async () => {
+    mockPermissions([]);
+
+    render(<OrganizationSettingsClient />);
+
+    expect(
+      await screen.findByText('Tu perfil no tiene acceso a esta sección.'),
+    ).toBeInTheDocument();
+  });
+
+  it('espera los permisos antes de decidir: no muestra acceso restringido ni pide sedes', () => {
+    const { organizationApi } = jest.requireMock('@/lib/api-client') as {
+      organizationApi: { list: jest.Mock };
+    };
+    mockPermissions([], 'loading');
+
+    render(<OrganizationSettingsClient />);
+
+    expect(screen.queryByText('Tu perfil no tiene acceso a esta sección.')).not.toBeInTheDocument();
+    expect(organizationApi.list).not.toHaveBeenCalled();
   });
 
   it('should submit rounded coordinates from the combined field during update', async () => {
@@ -648,19 +726,7 @@ describe('OrganizationSettingsClient', () => {
   });
 
   it('should keep the compact table visible for admin read-only without row actions', async () => {
-    const { accessControlApi } = jest.requireMock('@/lib/api-client') as {
-      accessControlApi: {
-        getMyEffectivePermissions: jest.Mock;
-      };
-    };
-
-    accessControlApi.getMyEffectivePermissions.mockResolvedValue({
-      userId: 'user-1',
-      role: UserRole.ADMIN,
-      effectivePermissions: [AccessPermissionKey.ORGANIZATION_SITES_READ],
-      recoveryPermissions: [],
-      profileSources: [],
-    });
+    mockPermissions([AccessPermissionKey.ORGANIZATION_SITES_READ]);
 
     render(<OrganizationSettingsClient />);
 
@@ -675,28 +741,19 @@ describe('OrganizationSettingsClient', () => {
   });
 
   it('should skip loading organization sites when effective permissions do not grant access', async () => {
-    const { accessControlApi, organizationApi } = jest.requireMock('@/lib/api-client') as {
-      accessControlApi: {
-        getMyEffectivePermissions: jest.Mock;
-      };
-      organizationApi: {
-        list: jest.Mock;
-      };
+    const { organizationApi, tenantSelfApi } = jest.requireMock('@/lib/api-client') as {
+      organizationApi: { list: jest.Mock };
+      tenantSelfApi: { getProfile: jest.Mock };
     };
-
-    accessControlApi.getMyEffectivePermissions.mockResolvedValue({
-      userId: 'user-1',
-      role: UserRole.ADMIN,
-      effectivePermissions: [],
-      recoveryPermissions: [],
-      profileSources: [],
-    });
+    mockPermissions([]);
 
     render(<OrganizationSettingsClient />);
 
-    expect(await screen.findByText('Perfil empresarial')).toBeInTheDocument();
-    expect(screen.getByText('No tienes permisos para consultar las sedes.')).toBeInTheDocument();
+    expect(
+      await screen.findByText('Tu perfil no tiene acceso a esta sección.'),
+    ).toBeInTheDocument();
     expect(organizationApi.list).not.toHaveBeenCalled();
+    expect(tenantSelfApi.getProfile).not.toHaveBeenCalled();
   });
 
   it('uses semantic badges and only offers deactivation for active sites', async () => {
@@ -804,16 +861,7 @@ describe('OrganizationSettingsClient', () => {
   });
 
   it('omits the complete actions column for an admin with read-only permissions', async () => {
-    const { accessControlApi } = jest.requireMock('@/lib/api-client') as {
-      accessControlApi: { getMyEffectivePermissions: jest.Mock };
-    };
-    accessControlApi.getMyEffectivePermissions.mockResolvedValue({
-      userId: 'user-1',
-      role: UserRole.ADMIN,
-      effectivePermissions: [AccessPermissionKey.ORGANIZATION_SITES_READ],
-      recoveryPermissions: [],
-      profileSources: [],
-    });
+    mockPermissions([AccessPermissionKey.ORGANIZATION_SITES_READ]);
 
     render(<OrganizationSettingsClient />);
 
@@ -843,10 +891,7 @@ describe('OrganizationSettingsClient', () => {
   });
 
   it('shows a recoverable state when effective permissions cannot be loaded', async () => {
-    const { accessControlApi } = jest.requireMock('@/lib/api-client') as {
-      accessControlApi: { getMyEffectivePermissions: jest.Mock };
-    };
-    accessControlApi.getMyEffectivePermissions.mockRejectedValue(new Error('internal permissions'));
+    mockPermissions([], 'degraded');
 
     render(<OrganizationSettingsClient />);
 
@@ -854,7 +899,6 @@ describe('OrganizationSettingsClient', () => {
       await screen.findByText('No pudimos confirmar tus permisos para gestionar sedes.'),
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Reintentar permisos' })).toBeVisible();
-    expect(screen.queryByText('internal permissions')).not.toBeInTheDocument();
   });
 
   it('never exposes an internal API message when site loading fails', async () => {
@@ -1004,17 +1048,10 @@ describe('OrganizationSettingsClient', () => {
   });
 
   it('shows a read-only empty state without a create action', async () => {
-    const { accessControlApi, organizationApi } = jest.requireMock('@/lib/api-client') as {
-      accessControlApi: { getMyEffectivePermissions: jest.Mock };
+    const { organizationApi } = jest.requireMock('@/lib/api-client') as {
       organizationApi: { list: jest.Mock };
     };
-    accessControlApi.getMyEffectivePermissions.mockResolvedValue({
-      userId: 'user-1',
-      role: UserRole.ADMIN,
-      effectivePermissions: [AccessPermissionKey.ORGANIZATION_SITES_READ],
-      recoveryPermissions: [],
-      profileSources: [],
-    });
+    mockPermissions([AccessPermissionKey.ORGANIZATION_SITES_READ]);
     organizationApi.list.mockResolvedValue({
       data: [],
       meta: emptyPageListMeta({
@@ -1037,11 +1074,12 @@ describe('OrganizationSettingsClient', () => {
     expect(screen.queryByRole('button', { name: 'Crear sede' })).not.toBeInTheDocument();
   });
 
-  it('blocks the organization section for a role without read access', async () => {
+  it('blocks the organization section for a user without the sites read permission', async () => {
     useAuthMock.mockReturnValue({
       user: { id: 'user-sales', role: UserRole.SALES },
       isLoading: false,
     });
+    mockPermissions([]);
 
     render(<OrganizationSettingsClient />);
 
@@ -1234,23 +1272,23 @@ describe('OrganizationSettingsClient', () => {
   });
 
   it('retries unavailable permissions and then loads sites', async () => {
-    const { accessControlApi, organizationApi } = jest.requireMock('@/lib/api-client') as {
-      accessControlApi: { getMyEffectivePermissions: jest.Mock };
+    const { organizationApi } = jest.requireMock('@/lib/api-client') as {
       organizationApi: { list: jest.Mock };
     };
-    accessControlApi.getMyEffectivePermissions.mockRejectedValueOnce(
-      new Error('internal permissions'),
-    );
+    mockPermissions([], 'degraded');
 
-    render(<OrganizationSettingsClient />);
+    const { rerender } = render(<OrganizationSettingsClient />);
 
     expect(
       await screen.findByText('No pudimos confirmar tus permisos para gestionar sedes.'),
     ).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Reintentar permisos' }));
+    expect(permissionsRetryMock).toHaveBeenCalledTimes(1);
 
+    // El contexto vuelve a resolver los permisos y la pantalla los toma sin pedirlos de nuevo.
+    mockPermissions(SITES_READ_AND_MANAGE);
+    rerender(<OrganizationSettingsClient />);
     expect(await screen.findByRole('row', { name: /Sede centro/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Crear sede' })).toBeInTheDocument();
     expect(organizationApi.list).toHaveBeenCalled();
   });
 

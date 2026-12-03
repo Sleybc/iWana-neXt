@@ -627,6 +627,242 @@ describe('OrganizationService', () => {
     });
   });
 
+  // ADR-120 ola 3, D-5(a) y SR3-04: la anti escalada evalúa el delta completo del reemplazo, con la
+  // regla real de Control de Acceso (no su doble) y antes de cualquier escritura.
+  describe('SR3-04: delta del reemplazo de asignaciones y responsables', () => {
+    const siteId = 'site-1';
+    const actor = { userId: 'actor', actorType: 'tenant' as const };
+    let realService: OrganizationService;
+    let manager: {
+      findOne: jest.Mock;
+      find: jest.Mock;
+      count: jest.Mock;
+      save: jest.Mock;
+      create: jest.Mock;
+    };
+
+    async function build(options: { previousUserIds: string[]; actorScopeCount: number }) {
+      const moduleRef = await Test.createTestingModule({
+        providers: [
+          OrganizationService,
+          { provide: getDataSourceToken(), useValue: {} },
+          { provide: AuditService, useValue: auditServiceMock },
+          {
+            provide: AccessEscalationService,
+            // Actor que no es ADMIN: su techo son los permisos que le da su perfil.
+            useValue: new AccessEscalationService({
+              computeForUserWithin: jest.fn().mockResolvedValue(['organization.sites.read']),
+            } as never),
+          },
+        ],
+      }).compile();
+      realService = moduleRef.get(OrganizationService);
+      jest
+        .spyOn(realService as never, 'loadSiteDetail')
+        .mockResolvedValue(createSiteDetail() as never);
+      manager = {
+        findOne: jest.fn(async (entity: { name?: string }) =>
+          entity?.name === 'User'
+            ? { id: 'actor', role: 'SUPPORT', status: 'ACTIVE' }
+            : { id: siteId, tenantId: 'tenant-test' },
+        ),
+        find: jest
+          .fn()
+          .mockResolvedValue(
+            options.previousUserIds.map((userId) => ({ userId, isActive: true, validTo: null })),
+          ),
+        count: jest.fn().mockResolvedValue(options.actorScopeCount),
+        save: jest.fn(),
+        create: jest.fn((_entity: unknown, value: unknown) => value),
+      };
+      mockTenantRun(manager);
+    }
+
+    const replaceAssignments = (
+      userIds: string[],
+      context: { userId?: string; actorType?: 'tenant' | 'platform' } | undefined,
+    ) =>
+      realService.replaceAssignments(
+        siteId,
+        {
+          assignments: userIds.map((userId) => ({
+            userId,
+            assignmentType: OrganizationSiteAssignmentType.SUPERVISOR,
+          })),
+        },
+        context,
+      );
+    const replaceResponsibilities = (
+      userIds: string[],
+      context: { userId?: string; actorType?: 'tenant' | 'platform' } | undefined,
+    ) =>
+      realService.replaceResponsibilities(
+        siteId,
+        {
+          responsibilities: userIds.map((userId) => ({
+            userId,
+            responsibility: OrganizationSiteResponsibility.FIELD_OPERATIONS,
+          })),
+        },
+        context,
+      );
+
+    describe.each([
+      ['replaceAssignments', replaceAssignments],
+      ['replaceResponsibilities', replaceResponsibilities],
+    ] as const)('%s', (_name, replace) => {
+      it('con lista vacía y asignaciones propias: 403 y ninguna escritura', async () => {
+        await build({ previousUserIds: ['actor', 'otro'], actorScopeCount: 1 });
+
+        await expect(replace([], actor)).rejects.toBeInstanceOf(ForbiddenException);
+
+        expect(manager.save).not.toHaveBeenCalled();
+      });
+
+      it('la baja de otro usuario con alcance propio en la sede pasa', async () => {
+        await build({ previousUserIds: ['otro'], actorScopeCount: 1 });
+
+        await expect(replace([], actor)).resolves.toBeDefined();
+
+        expect(manager.save).toHaveBeenCalled();
+      });
+
+      it('la baja de otro usuario sin alcance propio en la sede se deniega', async () => {
+        await build({ previousUserIds: ['otro'], actorScopeCount: 0 });
+
+        await expect(replace([], actor)).rejects.toBeInstanceOf(ForbiddenException);
+
+        expect(manager.save).not.toHaveBeenCalled();
+      });
+
+      it('sin actor se deniega siempre, también con lista vacía', async () => {
+        await build({ previousUserIds: ['otro'], actorScopeCount: 1 });
+
+        await expect(replace([], undefined)).rejects.toBeInstanceOf(ForbiddenException);
+        await expect(replace(['otro'], { userId: null as never })).rejects.toBeInstanceOf(
+          ForbiddenException,
+        );
+
+        expect(manager.save).not.toHaveBeenCalled();
+      });
+
+      it('el ADMIN no tiene techo: vacía la lista aunque tenga asignaciones propias', async () => {
+        await build({ previousUserIds: ['actor'], actorScopeCount: 0 });
+        manager.findOne.mockImplementation(async (entity: { name?: string }) =>
+          entity?.name === 'User'
+            ? { id: 'actor', role: 'ADMIN', status: 'ACTIVE' }
+            : { id: siteId, tenantId: 'tenant-test' },
+        );
+
+        await expect(replace([], actor)).resolves.toBeDefined();
+      });
+
+      it('la plataforma queda exenta por el tipo de su token (P-5), pero con actor', async () => {
+        await build({ previousUserIds: ['actor'], actorScopeCount: 0 });
+
+        await expect(
+          replace([], { userId: 'plataforma', actorType: 'platform' }),
+        ).resolves.toBeDefined();
+      });
+    });
+  });
+
+  // ADR-120 ola 3, D-5(b) y SR3-03: con la clave solo en alcance de sede no se toca el código ni la
+  // sede primaria, y el 409 no revela códigos de otras sedes.
+  describe('SR3-03: código y sede primaria solo con la clave de toda la empresa', () => {
+    const siteId = 'site-1';
+    const existing = {
+      id: siteId,
+      tenantId: 'tenant-test',
+      name: 'Sede norte',
+      code: 'NORTE',
+      isPrimary: false,
+      isActive: true,
+    };
+    let manager: { findOne: jest.Mock; save: jest.Mock; query: jest.Mock; delete: jest.Mock };
+
+    function arrange(ceiling: Set<string> | null | Error) {
+      manager = {
+        findOne: jest.fn().mockResolvedValue(existing),
+        save: jest.fn().mockImplementation(async (_entity, value) => value),
+        query: jest.fn().mockResolvedValue([]),
+        delete: jest.fn(),
+      };
+      mockTenantRun(manager);
+      if (ceiling instanceof Error) accessEscalationMock.ceilingFor.mockRejectedValue(ceiling);
+      else accessEscalationMock.ceilingFor.mockResolvedValue(ceiling);
+      jest.spyOn(service as never, 'loadSiteDetail').mockResolvedValue(createSiteDetail() as never);
+    }
+    const siteProfile = new Set(['organization.sites.read']);
+    const codeQueries = () =>
+      manager.findOne.mock.calls.filter(
+        ([, options]: [unknown, { where?: { code?: string } }]) =>
+          options?.where?.code !== undefined,
+      );
+
+    afterEach(() => accessEscalationMock.ceilingFor.mockResolvedValue(null));
+
+    it('con perfil de sede y el mismo código: 403 y ninguna consulta por código', async () => {
+      arrange(siteProfile);
+
+      await expect(
+        service.update(siteId, { code: 'NORTE' }, { userId: 'actor', actorType: 'tenant' }),
+      ).rejects.toMatchObject({ response: { code: 'ORGANIZATION_SITE_SCOPE_FIELD_FORBIDDEN' } });
+
+      expect(codeQueries()).toHaveLength(0);
+      expect(manager.query).not.toHaveBeenCalled();
+      expect(manager.save).not.toHaveBeenCalled();
+    });
+
+    it('con perfil de sede, isPrimary en el cuerpo responde 403 aunque no cambie', async () => {
+      arrange(siteProfile);
+
+      await expect(
+        service.update(siteId, { isPrimary: false }, { userId: 'actor', actorType: 'tenant' }),
+      ).rejects.toMatchObject({ response: { code: 'ORGANIZATION_SITE_SCOPE_FIELD_FORBIDDEN' } });
+
+      expect(manager.findOne).not.toHaveBeenCalled();
+    });
+
+    it('con perfil de sede el resto de la sede sí se edita', async () => {
+      arrange(siteProfile);
+
+      await expect(
+        service.update(siteId, { name: 'Sede norte 2' }, { userId: 'actor', actorType: 'tenant' }),
+      ).resolves.toBeDefined();
+    });
+
+    it('si el cálculo de permisos de empresa falla, se deniega', async () => {
+      arrange(new Error('sin conexión'));
+
+      await expect(
+        service.update(siteId, { code: 'OTRO' }, { userId: 'actor', actorType: 'tenant' }),
+      ).rejects.toMatchObject({ response: { code: 'ORGANIZATION_SITE_SCOPE_FIELD_FORBIDDEN' } });
+    });
+
+    it('sin actor se deniega', async () => {
+      arrange(null);
+
+      await expect(service.update(siteId, { code: 'OTRO' })).rejects.toBeInstanceOf(
+        ForbiddenException,
+      );
+    });
+
+    it.each([
+      ['con la clave de toda la empresa', new Set(['organization.sites.manage'])],
+      ['siendo ADMIN o plataforma (sin techo)', null],
+    ])('%s y código repetido: 409', async (_label, ceiling) => {
+      arrange(ceiling);
+      manager.findOne
+        .mockResolvedValueOnce(existing)
+        .mockResolvedValueOnce({ ...existing, id: 'site-2', code: 'SUR' });
+
+      await expect(
+        service.update(siteId, { code: 'SUR' }, { userId: 'actor', actorType: 'tenant' }),
+      ).rejects.toBeInstanceOf(ConflictException);
+    });
+  });
+
   describe('replaceCompanyHours — sábado hábil para PQR (spec 2026-11-29 §3.7)', () => {
     const saturday = (isOpen: boolean) => ({
       tenantId: 'tenant-test',

@@ -162,7 +162,10 @@ export type DashboardDataSourceId =
   | 'cutoff'
   | 'provisioning'
   | 'replenishment'
-  /** N1 · `GET /billing/dashboard/summary`. */
+  /**
+   * N1 · `GET /billing/dashboard/summary`.
+   * // atajo: composición del inicio por rol, hasta la ola 7. La llamada exige además `billing.dashboard.read`.
+   */
   | 'billing-summary'
   /** N2 · `GET /crm/subscribers/dashboard/summary`. */
   | 'subscribers-summary'

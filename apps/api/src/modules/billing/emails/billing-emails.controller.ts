@@ -35,14 +35,12 @@ import {
   BILLING_EMAIL_STATUSES,
   BILLING_ERROR_CODES,
   BillingStatementLedgerQuerySchema,
-  UserRole,
   type BillingStatementLedgerQuery,
 } from '@iwana/shared';
 import { ZodValidationPipe } from '../../../common/pipes/zod-validation.pipe';
 import { Permissions } from '../../access-control/decorators/permissions.decorator';
 import { PermissionsGuard } from '../../access-control/guards/permissions.guard';
 import { EffectivePermissionsService } from '../../access-control/services/effective-permissions.service';
-import { Roles } from '../../auth/decorators/roles.decorator';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../../auth/guards/roles.guard';
 import { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
@@ -159,17 +157,6 @@ const RATE_LIMITED_RESPONSE = {
 const SEND_DESCRIPTION =
   'Se envía al correo registrado del titular, nunca a uno libre. Con el titular anonimizado o con datos bloqueados la fila queda RECHAZADO / TITULAR_RESTRINGIDO; sin correo, RECHAZADO / SIN_CORREO; en ambos casos no se envía nada. Si ya hay un envío EN_COLA para el mismo destino se devuelve ese (idempotente). Reenviar crea otra fila con resend=true.';
 
-/** Mismos roles que las rutas de pagos vecinas. */
-const SEND_ROLES = [
-  UserRole.ADMIN,
-  UserRole.ACCOUNTANT,
-  UserRole.SUPPORT,
-  UserRole.SALES,
-  UserRole.AUDITOR,
-] as const;
-/** Mismos roles que las rutas BILLING_INVOICES_MANAGE de documentos. */
-const INVOICE_SEND_ROLES = [UserRole.ADMIN, UserRole.ACCOUNTANT] as const;
-
 /**
  * Envíos por correo de Facturación y su registro (spec MOD05↔MOD14 2026-11-13 D5, D9, D10, D11,
  * R4, CA-4, CA-6). Las solicitudes responden 202: el envío lo hace la cola `billing-email-send`.
@@ -187,7 +174,6 @@ export class BillingEmailsController {
 
   @Post('documents/:id/send')
   @HttpCode(HttpStatus.ACCEPTED)
-  @Roles(...INVOICE_SEND_ROLES)
   @Permissions(AccessPermissionKey.BILLING_INVOICES_MANAGE)
   @ApiOperation({
     summary: 'Enviar una factura emitida al cliente',
@@ -215,7 +201,6 @@ export class BillingEmailsController {
 
   @Post('payments/:id/receipt/send')
   @HttpCode(HttpStatus.ACCEPTED)
-  @Roles(...SEND_ROLES)
   @Permissions(AccessPermissionKey.BILLING_PAYMENTS_REGISTER)
   @ApiOperation({
     summary: 'Enviar el recibo de un pago al titular',
@@ -243,7 +228,6 @@ export class BillingEmailsController {
 
   @Post('subscribers/:subscriberId/statement/send')
   @HttpCode(HttpStatus.ACCEPTED)
-  @Roles(...INVOICE_SEND_ROLES)
   @Permissions(AccessPermissionKey.BILLING_INVOICES_MANAGE)
   @ApiOperation({ summary: 'Enviar el estado de cuenta al titular', description: SEND_DESCRIPTION })
   @ApiParam({ name: 'subscriberId', format: 'uuid' })
@@ -270,7 +254,6 @@ export class BillingEmailsController {
   }
 
   @Get('subscribers/:subscriberId/email-log')
-  @Roles(...SEND_ROLES)
   @Permissions(AccessPermissionKey.BILLING_INVOICES_READ)
   @ApiOperation({
     summary: 'Consultar el registro de correos de facturación del titular',

@@ -734,6 +734,7 @@ describe('search-model: menú, texto y ayuda', () => {
             (type) =>
               // ADR-120 D6: Suscriptores sale del permiso (el ítem del menú), no del techo de rol.
               type === 'subscriber' ||
+              type === 'equipment' ||
               (PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP[type] as readonly string[]).includes(role),
           ),
         );

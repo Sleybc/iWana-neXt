@@ -79,11 +79,10 @@ describe('HTTP correos de Facturación y libro del estado de cuenta', () => {
   describe('POST billing/documents/:id/send', () => {
     const path = `/api/v1/billing/documents/${documentId}/send`;
 
-    it('exige sesión, rol de facturación y billing.invoices.manage', async () => {
+    it('exige sesión y billing.invoices.manage, sin techo de rol (ADR-120 ola 3)', async () => {
       await request(server()).post(path).expect(401);
-      grants = [AccessPermissionKey.BILLING_INVOICES_MANAGE];
-      await request(server()).post(path).set('x-test-role', UserRole.SUPPORT).expect(403);
       grants = [AccessPermissionKey.BILLING_INVOICES_READ];
+      await request(server()).post(path).set('x-test-role', UserRole.SUPPORT).expect(403);
       await request(server()).post(path).set('x-test-role', UserRole.ACCOUNTANT).expect(403);
       expect(emails.requestDocumentEmail).not.toHaveBeenCalled();
     });

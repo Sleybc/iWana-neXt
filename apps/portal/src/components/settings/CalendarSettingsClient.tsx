@@ -2,9 +2,10 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { RefreshCcw } from 'lucide-react';
-import { UserRole } from '@iwana/shared';
+import { AccessPermissionKey, UserRole } from '@iwana/shared';
 import { Button } from '@iwana/ui';
 import { useAuth } from '@/components/auth/AuthProvider';
+import { usePermissions } from '@/components/access-control/permissions-context';
 import { PageHeader } from '@/components/layout/PageHeader';
 import {
   organizationApi,
@@ -23,14 +24,6 @@ import { CalendarOrganizationHoursPanel } from './CalendarOrganizationHoursPanel
 import { CalendarSiteHoursPanel } from './CalendarSiteHoursPanel';
 import { CalendarExceptionsPanel } from './CalendarExceptionsPanel';
 import { OperationalEventualitiesPanel } from './OperationalEventualitiesPanel';
-
-const calendarReadableRoles = new Set<UserRole>([
-  UserRole.ADMIN,
-  UserRole.NOC,
-  UserRole.SUPPORT,
-  UserRole.ACCOUNTANT,
-  UserRole.HR,
-]);
 
 interface CalendarResourceErrors {
   companyHours: string | null;
@@ -52,6 +45,7 @@ const emptyResourceErrors: CalendarResourceErrors = {
 
 export function CalendarSettingsClient() {
   const { user, isLoading: authLoading } = useAuth();
+  const { status: permissionsStatus, hasPermission } = usePermissions();
   const [companyHours, setCompanyHours] = useState<OrganizationCompanyBusinessHoursDay[]>([]);
   const [sites, setSites] = useState<OrganizationSiteSummary[]>([]);
   const [exceptions, setExceptions] = useState<OrganizationBusinessHoursExceptionSnapshot[]>([]);
@@ -79,8 +73,14 @@ export function CalendarSettingsClient() {
     );
   }, []);
 
-  const canEdit = user?.role === UserRole.ADMIN;
-  const canRead = user?.role ? calendarReadableRoles.has(user.role as UserRole) : false;
+  // ADR-120 D-8: las rutas de horarios de Organización deciden solo por `organization.hours.manage`
+  // (lectura y escritura). Sin permisos confirmados (degradado) se intenta cargar y el API decide.
+  const permissionsResolved = permissionsStatus !== 'loading';
+  const canManageHours = hasPermission(AccessPermissionKey.ORGANIZATION_HOURS_MANAGE);
+  const canRead = permissionsStatus === 'degraded' || canManageHours;
+  const canEdit = canManageHours;
+  // Las eventualidades operativas usan WFM, cuyo API sigue con techo de rol ADMIN.
+  const canEditEventualities = user?.role === UserRole.ADMIN;
   const loadData = useCallback(async (options?: { initial?: boolean }) => {
     const requestSequence = loadRequestSequenceRef.current + 1;
     loadRequestSequenceRef.current = requestSequence;
@@ -146,7 +146,7 @@ export function CalendarSettingsClient() {
   }, []);
 
   useEffect(() => {
-    if (authLoading) return;
+    if (authLoading || !permissionsResolved) return;
 
     if (!user || !canRead) {
       setIsLoading(false);
@@ -154,7 +154,7 @@ export function CalendarSettingsClient() {
     }
 
     void loadData({ initial: true });
-  }, [authLoading, canRead, loadData, user]);
+  }, [authLoading, canRead, loadData, permissionsResolved, user]);
 
   function handleRefresh() {
     if (pendingChanges.organization || pendingChanges.site) {
@@ -379,7 +379,7 @@ export function CalendarSettingsClient() {
             aria-label={CALENDAR_SETTINGS_COPY.eventualitiesTitle}
             className="order-4 min-w-0"
           >
-            <OperationalEventualitiesPanel canEdit={canEdit && !isRefreshing} />
+            <OperationalEventualitiesPanel canEdit={canEditEventualities && !isRefreshing} />
           </div>
         </div>
       </section>
