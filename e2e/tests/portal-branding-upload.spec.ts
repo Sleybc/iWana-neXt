@@ -14,11 +14,15 @@ async function assertTenantHeader(route: import('@playwright/test').Route) {
 }
 const MOCK_TENANT_ID = 'tenant-uuid-test';
 const MOCK_SCHEMA_NAME = 'tenant_test_isp';
-const UPDATED_SEAL_URL = 'https://cdn.test-isp.co/branding/seal-light-uploaded.png';
 const VALID_PNG_BUFFER = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAADDPmHLAAABTklEQVR4nO3SMQEAIAzAMEA5zocMjiYKenSvO7PIOr8D+MsAcQaIM0CcAeIMEGeAOAPEGSDOAHEGiDNAnAHiDBBngDgDxBkgzgBxBogzQJwB4gwQZ4A4A8QZIM4AcQaIM0CcAeIMEGeAOAPEGSDOAHEGiDNAnAHiDBBngDgDxBkgzgBxBogzQJwB4gwQZ4A4A8QZIM4AcQaIM0CcAeIMEGeAOAPEGSDOAHEGiDNAnAHiDBBngDgDxBkgzgBxBogzQJwB4gwQZ4A4A8QZIM4AcQaIM0CcAeIMEGeAOAPEGSDOAHEGiDNAnAHiDBBngDgDxBkgzgBxBogzQJwB4gwQZ4A4A8QZIM4AcQaIM0CcAeIMEGeAuAekhwN+LeoABQAAAABJRU5ErkJggg==',
   'base64',
 );
+// La CSP del portal (`img-src 'self' blob: data:`) bloquea un CDN externo y TenantSeal cae a iniciales
+// en onError. Un data: URI es un origen permitido y no depende de la red; debe ser un PNG que decodifique
+// (VALID_PNG_BUFFER solo sirve de archivo subido: su cuerpo está truncado), por eso es un PNG de 1x1.
+const UPDATED_SEAL_URL =
+  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
 
 function buildAccessToken(role: string): string {
   const payload = Buffer.from(
