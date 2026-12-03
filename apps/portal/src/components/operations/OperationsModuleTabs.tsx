@@ -16,7 +16,12 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { AccessPermissionKey } from '@iwana/shared';
+import type { AccessPermissionKey } from '@iwana/shared';
+import {
+  EXECUTION_ORDERS_READ_PERMISSIONS,
+  TASKS_READ_PERMISSIONS,
+  hasAnyOf,
+} from '@/components/access-control/permission-groups';
 import { usePermissions } from '@/components/access-control/permissions-context';
 import {
   portalModuleTabTriggerClassName,
@@ -27,7 +32,7 @@ import {
 interface OperationsModuleTab {
   href: string;
   label: string;
-  permission: AccessPermissionKey;
+  permission: readonly AccessPermissionKey[];
 }
 
 // Etiquetas y orden ratificados por AI-PROD-UX (UX spec §4.2, D1).
@@ -35,12 +40,12 @@ const OPERATIONS_MODULE_TABS: readonly OperationsModuleTab[] = [
   {
     href: '/dashboard/operations/tasks',
     label: 'Tareas',
-    permission: AccessPermissionKey.OPERATIONS_TASKS_READ,
+    permission: TASKS_READ_PERMISSIONS,
   },
   {
     href: '/dashboard/operations/execution-orders',
     label: 'Órdenes de ejecución',
-    permission: AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ,
+    permission: EXECUTION_ORDERS_READ_PERMISSIONS,
   },
 ];
 
@@ -56,7 +61,9 @@ export function OperationsModuleTabs() {
     return null;
   }
 
-  const permittedTabs = OPERATIONS_MODULE_TABS.filter((tab) => hasPermission(tab.permission));
+  const permittedTabs = OPERATIONS_MODULE_TABS.filter((tab) =>
+    hasAnyOf(hasPermission, tab.permission),
+  );
   if (permittedTabs.length === 0) {
     return null;
   }

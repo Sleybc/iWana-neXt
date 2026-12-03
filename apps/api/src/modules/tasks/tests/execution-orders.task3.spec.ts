@@ -14,6 +14,7 @@ import { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
 import { ExecutionOrdersService } from '../services/execution-orders.service';
 import { ExecutionOrderReliabilityService } from '../services/execution-order-reliability.service';
 import type { IEvidenceAssetPort } from '../ports/evidence-asset.port';
+import { permissionsFor } from '../../access-control/tests/role-permissions';
 
 jest.mock('../services/tasks.service', () => ({
   TasksService: class TasksService {},
@@ -134,7 +135,11 @@ describe('ExecutionOrdersService — allowedActions computation (Task 3.4)', () 
     nonTerminalStatuses.forEach((status) => {
       it(`estado ${status}: solo START`, () => {
         const order = mockOrder({ status, assignedTechnicianId: 'tech-001' });
-        const actions = service.computeAllowedActions(order as never, techActor());
+        const actions = service.computeAllowedActions(
+          order as never,
+          techActor(),
+          permissionsFor(techActor()),
+        );
         expect(actions.sort()).toEqual(['START']);
         expect(actions).not.toContain('REGISTER_ACTIVITY');
         expect(actions).not.toContain('REGISTER_ITEM_USAGE');
@@ -147,7 +152,11 @@ describe('ExecutionOrdersService — allowedActions computation (Task 3.4)', () 
         status: ExecutionOrderStatus.IN_PROGRESS,
         assignedTechnicianId: 'tech-001',
       });
-      const actions = service.computeAllowedActions(order as never, techActor());
+      const actions = service.computeAllowedActions(
+        order as never,
+        techActor(),
+        permissionsFor(techActor()),
+      );
       expect(actions).toContain('REGISTER_ACTIVITY');
       expect(actions).toContain('REGISTER_ITEM_USAGE');
       expect(actions).toContain('REGISTER_EVIDENCE');
@@ -162,7 +171,11 @@ describe('ExecutionOrdersService — allowedActions computation (Task 3.4)', () 
         status: ExecutionOrderStatus.BLOCKED,
         assignedTechnicianId: 'tech-001',
       });
-      const actions = service.computeAllowedActions(order as never, techActor());
+      const actions = service.computeAllowedActions(
+        order as never,
+        techActor(),
+        permissionsFor(techActor()),
+      );
       expect(actions).toContain('UNBLOCK');
       expect(actions).not.toContain('BLOCK');
       expect(actions).not.toContain('CLOSE');
@@ -176,7 +189,11 @@ describe('ExecutionOrdersService — allowedActions computation (Task 3.4)', () 
     terminalStatuses.forEach((status) => {
       it(`estado ${status}: sin acciones de ejecución`, () => {
         const order = mockOrder({ status, assignedTechnicianId: 'tech-001' });
-        const actions = service.computeAllowedActions(order as never, techActor());
+        const actions = service.computeAllowedActions(
+          order as never,
+          techActor(),
+          permissionsFor(techActor()),
+        );
         const executeActions: ExecutionOrderAllowedAction[] = [
           'START',
           'REGISTER_ACTIVITY',
@@ -198,7 +215,11 @@ describe('ExecutionOrdersService — allowedActions computation (Task 3.4)', () 
   describe('supervisor — todos los estados', () => {
     it('estado CREATED: ASSIGN', () => {
       const order = mockOrder({ status: ExecutionOrderStatus.CREATED });
-      const actions = service.computeAllowedActions(order as never, supervisorActor());
+      const actions = service.computeAllowedActions(
+        order as never,
+        supervisorActor(),
+        permissionsFor(supervisorActor()),
+      );
       expect(actions).toContain('ASSIGN');
       expect(actions).not.toContain('REASSIGN');
       expect(actions).not.toContain('START');
@@ -209,7 +230,11 @@ describe('ExecutionOrdersService — allowedActions computation (Task 3.4)', () 
         status: ExecutionOrderStatus.ASSIGNED,
         assignedTechnicianId: 'tech-001',
       });
-      const actions = service.computeAllowedActions(order as never, supervisorActor());
+      const actions = service.computeAllowedActions(
+        order as never,
+        supervisorActor(),
+        permissionsFor(supervisorActor()),
+      );
       expect(actions).toContain('REASSIGN');
       expect(actions).toContain('CREATE_FOLLOW_UP');
       expect(actions).not.toContain('ASSIGN');
@@ -220,7 +245,11 @@ describe('ExecutionOrdersService — allowedActions computation (Task 3.4)', () 
         status: ExecutionOrderStatus.EN_ROUTE,
         assignedTechnicianId: 'tech-001',
       });
-      const actions = service.computeAllowedActions(order as never, supervisorActor());
+      const actions = service.computeAllowedActions(
+        order as never,
+        supervisorActor(),
+        permissionsFor(supervisorActor()),
+      );
       expect(actions).toContain('REASSIGN');
       expect(actions).toContain('CREATE_FOLLOW_UP');
     });
@@ -230,7 +259,11 @@ describe('ExecutionOrdersService — allowedActions computation (Task 3.4)', () 
         status: ExecutionOrderStatus.IN_PROGRESS,
         assignedTechnicianId: 'tech-001',
       });
-      const actions = service.computeAllowedActions(order as never, supervisorActor());
+      const actions = service.computeAllowedActions(
+        order as never,
+        supervisorActor(),
+        permissionsFor(supervisorActor()),
+      );
       expect(actions).toContain('CREATE_FOLLOW_UP');
       expect(actions).not.toContain('REASSIGN');
       expect(actions).not.toContain('START');
@@ -241,14 +274,22 @@ describe('ExecutionOrdersService — allowedActions computation (Task 3.4)', () 
         status: ExecutionOrderStatus.BLOCKED,
         assignedTechnicianId: 'tech-001',
       });
-      const actions = service.computeAllowedActions(order as never, supervisorActor());
+      const actions = service.computeAllowedActions(
+        order as never,
+        supervisorActor(),
+        permissionsFor(supervisorActor()),
+      );
       expect(actions).toContain('CREATE_FOLLOW_UP');
     });
 
     terminalStatuses.forEach((status) => {
       it(`estado ${status}: CREATE_FOLLOW_UP`, () => {
         const order = mockOrder({ status, assignedTechnicianId: 'tech-001' });
-        const actions = service.computeAllowedActions(order as never, supervisorActor());
+        const actions = service.computeAllowedActions(
+          order as never,
+          supervisorActor(),
+          permissionsFor(supervisorActor()),
+        );
         expect(actions).toContain('CREATE_FOLLOW_UP');
         expect(actions).not.toContain('START');
       });
@@ -267,14 +308,22 @@ describe('ExecutionOrdersService — allowedActions computation (Task 3.4)', () 
     activeStatuses.forEach((status) => {
       it(`estado ${status} con otro técnico asignado: array vacío`, () => {
         const order = mockOrder({ status, assignedTechnicianId: 'tech-002' });
-        const actions = service.computeAllowedActions(order as never, techActor('tech-001'));
+        const actions = service.computeAllowedActions(
+          order as never,
+          techActor('tech-001'),
+          permissionsFor(techActor('tech-001')),
+        );
         expect(actions).toEqual([]);
       });
     });
 
     it('estado CREATED sin asignación: array vacío para técnico', () => {
       const order = mockOrder({ status: ExecutionOrderStatus.CREATED, assignedTechnicianId: null });
-      const actions = service.computeAllowedActions(order as never, techActor());
+      const actions = service.computeAllowedActions(
+        order as never,
+        techActor(),
+        permissionsFor(techActor()),
+      );
       expect(actions).toEqual([]);
     });
   });
@@ -287,7 +336,11 @@ describe('ExecutionOrdersService — allowedActions computation (Task 3.4)', () 
         status: ExecutionOrderStatus.ASSIGNED,
         assignedTechnicianId: 'contractor-001',
       });
-      const actions = service.computeAllowedActions(order as never, contractorActor());
+      const actions = service.computeAllowedActions(
+        order as never,
+        contractorActor(),
+        permissionsFor(contractorActor()),
+      );
       expect(actions.sort()).toEqual(['START']);
       expect(actions).not.toContain('REGISTER_ACTIVITY');
     });
@@ -297,7 +350,11 @@ describe('ExecutionOrdersService — allowedActions computation (Task 3.4)', () 
         status: ExecutionOrderStatus.IN_PROGRESS,
         assignedTechnicianId: 'other-tech',
       });
-      const actions = service.computeAllowedActions(order as never, contractorActor());
+      const actions = service.computeAllowedActions(
+        order as never,
+        contractorActor(),
+        permissionsFor(contractorActor()),
+      );
       expect(actions).toEqual([]);
     });
   });
@@ -313,6 +370,7 @@ describe('ExecutionOrdersService — allowedActions computation (Task 3.4)', () 
       const actions = service.computeAllowedActions(
         order as never,
         supervisorActor('admin-001', UserRole.ADMIN),
+        permissionsFor(supervisorActor('admin-001', UserRole.ADMIN)),
       );
       // ADMIN gets supervise actions only
       expect(actions).toContain('CREATE_FOLLOW_UP');
@@ -479,7 +537,7 @@ describe('ExecutionOrdersService — allowedActions computation (Task 3.4)', () 
           jti: 'jti-user',
           type: 'tenant',
         };
-        const actions = service.computeAllowedActions(order as never, actor);
+        const actions = service.computeAllowedActions(order as never, actor, permissionsFor(actor));
         // Orden no importa; validar subconjunto exacto
         expect(actions.sort()).toEqual(expected.sort());
       });

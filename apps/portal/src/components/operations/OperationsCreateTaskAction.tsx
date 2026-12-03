@@ -2,15 +2,15 @@
 // CTA "Crear tarea" del encabezado del módulo (UX spec §4.3, D2 — ratificado
 // por AI-PROD-UX): es una acción del PageHeader, no una tercera pestaña.
 // Visible solo con el permiso de creación de tareas (el mismo que protege
-// POST /tasks: `operations.tasks.manage`); sin permiso no se pinta, nunca se
+// POST /tasks: `create` o `create_crm_installation`); sin permiso no se pinta, nunca se
 // pinta deshabilitado. Ocupa la misma posición en las tres rutas del módulo
 // porque vive en el layout (UX spec §11.5, navegación consistente).
 'use client';
 
 import Link from 'next/link';
 import { usePathname, useSearchParams } from 'next/navigation';
-import { AccessPermissionKey } from '@iwana/shared';
 import { Button } from '@iwana/ui';
+import { TASKS_CREATE_PERMISSIONS, hasAnyOf } from '@/components/access-control/permission-groups';
 import { usePermissions } from '@/components/access-control/permissions-context';
 import { mergeUrlSearchParams, withSearchParams } from '@/lib/merge-url-search-params';
 
@@ -22,7 +22,7 @@ export function OperationsCreateTaskAction() {
   const pathname = usePathname();
   const searchParams = useSearchParams();
 
-  if (status !== 'ready' || !hasPermission(AccessPermissionKey.OPERATIONS_TASKS_MANAGE)) {
+  if (status !== 'ready' || !hasAnyOf(hasPermission, TASKS_CREATE_PERMISSIONS)) {
     return null;
   }
 

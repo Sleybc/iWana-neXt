@@ -47,7 +47,7 @@ describe('ExecutionOrdersController detail contract', () => {
       type: 'tenant',
     };
 
-    const result = await controller.getById('eo-001', actor);
+    const result = await controller.getById('eo-001', actor, undefined);
 
     expect(result.template).toBeNull();
     expect(result.completion).toEqual(
@@ -124,7 +124,7 @@ describe('ExecutionOrdersController detail contract', () => {
       {} as ExecutionOrderProjectionConvergenceService,
     );
 
-    const result = await controller.getById('eo-002', buildActor());
+    const result = await controller.getById('eo-002', buildActor(), undefined);
 
     expect(result.template).not.toBeNull();
     expect(result.template?.requirements).toEqual(snapshot);
@@ -136,7 +136,7 @@ describe('ExecutionOrdersController detail contract', () => {
       {} as ExecutionOrderProjectionConvergenceService,
     );
 
-    const result = await controller.getById('eo-002', buildActor());
+    const result = await controller.getById('eo-002', buildActor(), undefined);
 
     expect(result.template).not.toBeNull();
     expect(result.template).toEqual({
@@ -155,7 +155,7 @@ describe('ExecutionOrdersController detail contract', () => {
       {} as ExecutionOrderProjectionConvergenceService,
     );
 
-    const result = await controller.getById('eo-002', buildActor());
+    const result = await controller.getById('eo-002', buildActor(), undefined);
 
     expect(result.template).not.toBeNull();
     expect(result.template).not.toHaveProperty('requirements');

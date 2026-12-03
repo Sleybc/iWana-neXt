@@ -19,6 +19,8 @@ jest.mock('@iwana/db', () => ({
   TicketComment: class TicketComment {},
 }));
 
+const SIN_INTERNOS: ReadonlySet<string> = new Set();
+
 describe('CommentsService', () => {
   let service: CommentsService;
   let mockRunInTenantSchema: jest.MockedFunction<typeof runInTenantSchema>;
@@ -69,7 +71,7 @@ describe('CommentsService', () => {
       return fn(mockQr as any);
     });
 
-    await service.listComments('ticket-001', technicianActor);
+    await service.listComments('ticket-001', technicianActor, 'ALL', SIN_INTERNOS);
 
     expect(andWhereMock).toHaveBeenCalledWith('c.is_internal = FALSE');
   });
@@ -93,6 +95,7 @@ describe('CommentsService', () => {
         'ticket-002',
         { body: 'Necesito acceso', isInternal: true },
         technicianActor,
+        'ASSIGNED',
       ),
     ).rejects.toThrow(ForbiddenException);
   });
@@ -120,7 +123,12 @@ describe('CommentsService', () => {
       return fn(mockQr as any);
     });
 
-    await service.addComment('ticket-003', { body: 'Comentario de avance' }, technicianActor);
+    await service.addComment(
+      'ticket-003',
+      { body: 'Comentario de avance' },
+      technicianActor,
+      'ALL',
+    );
 
     expect(timelineService.recordWithManager).toHaveBeenCalledWith(
       expect.anything(),
@@ -155,7 +163,7 @@ describe('CommentsService', () => {
       } as never),
     );
     await expect(
-      guarded.addComment('ticket', { body: 'Sonda' }, technicianActor),
+      guarded.addComment('ticket', { body: 'Sonda' }, technicianActor, 'ALL'),
     ).rejects.toMatchObject({ status: 409, response: { code: 'PRIVACY_TITULAR_ANONYMIZED' } });
     expect(save).not.toHaveBeenCalled();
   });

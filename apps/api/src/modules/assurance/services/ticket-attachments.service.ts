@@ -1,7 +1,6 @@
 import {
   BadRequestException,
   ConflictException,
-  ForbiddenException,
   HttpException,
   Injectable,
   Logger,
@@ -22,7 +21,6 @@ import {
   TICKET_ATTACHMENTS_MAX_PER_COMMENT,
   TICKET_LIST_COMMENT_EXCERPT_MAX,
   TicketTimelineEventType,
-  UserRole,
   ticketAttachmentStatusFromMediaStatus,
   type TicketAttachmentContentType,
   type TicketCommentAttachment as TicketCommentAttachmentView,
@@ -38,10 +36,8 @@ import {
 } from '../ports/ticket-attachment-media.port';
 import { TimelineService } from './timeline.service';
 import { canSeeInternal } from './comment-visibility';
-import { assertTicketWritable } from './ticket-transitions';
-
-/** Mismos roles que `CommentsService`: solo ven tickets asignados y nunca comentarios internos. */
-const RESTRICTED_ROLES: readonly string[] = [UserRole.TECHNICIAN, UserRole.CONTRACTOR];
+import type { ReadAccessScope } from '../../access-control/decorators/read-scope-permissions.decorator';
+import { assertTicketScope, assertTicketWritable } from './ticket-transitions';
 
 export interface UploadedTicketAttachmentFile {
   buffer: Buffer;
@@ -93,6 +89,7 @@ export class TicketAttachmentsService {
     input: AddCommentWithAttachmentsInput,
     files: UploadedTicketAttachmentFile[],
     actor: JwtPayload,
+    scope: ReadAccessScope,
   ): Promise<CommentWithAttachments> {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
     if (files.length > TICKET_ATTACHMENTS_MAX_PER_COMMENT) {
@@ -135,12 +132,21 @@ export class TicketAttachmentsService {
     let result: CommentWithAttachments;
     try {
       result = await runInTenantSchema(this.dataSource, schemaName, async (qr) => {
+        // El alcance se comprueba sin bloqueo: un ticket ajeno responde 403 sin tomar el lock
+        // (mismo orden que `lockTicket`, SEC4-01).
+        if (scope !== 'ALL') {
+          const probe = await qr.manager.findOne(SupportTicket, {
+            where: { id: ticketId, tenantId },
+          });
+          if (!probe) throw new NotFoundException(`Ticket ${ticketId} no encontrado`);
+          assertTicketScope(probe, actor, scope);
+        }
         const ticket = await qr.manager.findOne(SupportTicket, {
           where: { id: ticketId, tenantId },
           lock: { mode: 'pessimistic_write' },
         });
         if (!ticket) throw new NotFoundException(`Ticket ${ticketId} no encontrado`);
-        assertTicketAccess(ticket, actor);
+        assertTicketScope(ticket, actor, scope);
         assertTicketWritable(ticket);
         await this.crmSubscriberReadPort.assertWritableReferences(
           ticketTitularReferences(ticket),
@@ -251,12 +257,17 @@ export class TicketAttachmentsService {
   }
 
   /** Todos los adjuntos visibles del ticket (sección «Adjuntos (N)» del detalle). */
-  async listForTicket(ticketId: string, actor: JwtPayload): Promise<TicketCommentAttachmentView[]> {
+  async listForTicket(
+    ticketId: string,
+    actor: JwtPayload,
+    scope: ReadAccessScope,
+    permissions: ReadonlySet<string>,
+  ): Promise<TicketCommentAttachmentView[]> {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
     const rows = await runInTenantSchema(this.dataSource, schemaName, async (qr) => {
       const ticket = await qr.manager.findOne(SupportTicket, { where: { id: ticketId, tenantId } });
       if (!ticket) throw new NotFoundException(`Ticket ${ticketId} no encontrado`);
-      assertTicketAccess(ticket, actor);
+      assertTicketScope(ticket, actor, scope);
       const qb = qr.manager
         .createQueryBuilder(TicketCommentAttachment, 'a')
         .innerJoin(TicketComment, 'c', 'c.id = a.comment_id AND c.ticket_id = a.ticket_id')
@@ -264,7 +275,7 @@ export class TicketAttachmentsService {
         .andWhere('a.ticket_id = :ticketId', { ticketId })
         .orderBy('a.created_at', 'ASC')
         .addOrderBy('a.id', 'ASC');
-      if (!canSeeInternal(actor)) qb.andWhere('c.is_internal = FALSE');
+      if (!canSeeInternal(permissions)) qb.andWhere('c.is_internal = FALSE');
       return qb.getMany();
     });
     return this.toViews(schemaName, rows);
@@ -278,7 +289,7 @@ export class TicketAttachmentsService {
    */
   async decorateTicketList<T extends { data: unknown[] }>(
     result: T,
-    actor: JwtPayload,
+    permissions: ReadonlySet<string>,
   ): Promise<T> {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
     const ids = result.data
@@ -315,7 +326,7 @@ export class TicketAttachmentsService {
                   ORDER BY c.created_at ASC, c.id ASC
                   LIMIT 1
                ) fc ON TRUE`,
-            [tenantId, ids, canSeeInternal(actor), TICKET_LIST_COMMENT_EXCERPT_MAX],
+            [tenantId, ids, canSeeInternal(permissions), TICKET_LIST_COMMENT_EXCERPT_MAX],
           ) as Promise<
             Array<{
               ticket_id: string;
@@ -359,19 +370,21 @@ export class TicketAttachmentsService {
     attachmentId: string,
     disposition: 'inline' | 'attachment',
     actor: JwtPayload,
+    scope: ReadAccessScope,
+    permissions: ReadonlySet<string>,
   ): Promise<TicketAttachmentLink> {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
     const attachment = await runInTenantSchema(this.dataSource, schemaName, async (qr) => {
       const ticket = await qr.manager.findOne(SupportTicket, { where: { id: ticketId, tenantId } });
       if (!ticket) throw new NotFoundException(`Ticket ${ticketId} no encontrado`);
-      assertTicketAccess(ticket, actor);
+      assertTicketScope(ticket, actor, scope);
       const qb = qr.manager
         .createQueryBuilder(TicketCommentAttachment, 'a')
         .innerJoin(TicketComment, 'c', 'c.id = a.comment_id AND c.ticket_id = a.ticket_id')
         .where('a.id = :attachmentId', { attachmentId })
         .andWhere('a.ticket_id = :ticketId', { ticketId })
         .andWhere('a.tenant_id = :tenantId', { tenantId });
-      if (!canSeeInternal(actor)) qb.andWhere('c.is_internal = FALSE');
+      if (!canSeeInternal(permissions)) qb.andWhere('c.is_internal = FALSE');
       return qb.getOne();
     });
     if (!attachment) {
@@ -450,12 +463,6 @@ export class TicketAttachmentsService {
       sizeBytes: row.sizeBytes,
       status: ticketAttachmentStatusFromMediaStatus(statuses.get(row.mediaAssetId)),
     }));
-  }
-}
-
-function assertTicketAccess(ticket: SupportTicket, actor: JwtPayload): void {
-  if (RESTRICTED_ROLES.includes(actor.role) && ticket.assignedUserId !== actor.sub) {
-    throw new ForbiddenException('No tienes acceso a este ticket');
   }
 }
 

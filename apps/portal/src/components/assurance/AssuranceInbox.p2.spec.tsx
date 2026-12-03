@@ -361,7 +361,9 @@ describe('P2 · K búsqueda de servidor', () => {
 
   it('con solo crm.subscribers.list ofrece buscar por cliente (SR-07)', async () => {
     mockHasPermission.mockImplementation(
-      (key: string) => key === AccessPermissionKey.CRM_SUBSCRIBERS_LIST,
+      (key: string) =>
+        key === AccessPermissionKey.CRM_SUBSCRIBERS_LIST ||
+        key === AccessPermissionKey.ASSURANCE_TICKETS_READ,
     );
     render(<AssuranceClient />);
     expect(await screen.findByLabelText('Buscar tickets')).toHaveAttribute(

@@ -37,6 +37,7 @@ import type { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
 import { ClosureGateEvaluatorService } from '../services/closure-gate-evaluator.service';
 import { ExecutionOrderReliabilityService } from '../services/execution-order-reliability.service';
 import { ExecutionOrderTemplatesService } from '../services/execution-order-templates.service';
+import { permissionsFor } from '../../access-control/tests/role-permissions';
 import { ExecutionOrdersService } from '../services/execution-orders.service';
 import { TaskTimelineService } from '../services/task-timeline.service';
 import { TasksService } from '../services/tasks.service';
@@ -292,6 +293,8 @@ describeWithDb('Execution Orders — cierre por resultado PostgreSQL real', () =
           summary: 'No fue posible realizar la instalación.',
         },
         actor,
+        undefined,
+        permissionsFor(actor),
       ),
     );
 

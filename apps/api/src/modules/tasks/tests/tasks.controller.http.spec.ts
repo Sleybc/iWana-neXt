@@ -1,4 +1,5 @@
 import { ForbiddenException, INestApplication, UnauthorizedException } from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
 import { Test, TestingModule } from '@nestjs/testing';
 import request from 'supertest';
 import {
@@ -19,6 +20,7 @@ import { TasksController } from '../tasks.controller';
 import { TaskAssignmentService } from '../services/task-assignment.service';
 import { TaskTimelineService } from '../services/task-timeline.service';
 import { TasksService } from '../services/tasks.service';
+import { permissionsFor } from '../../access-control/tests/role-permissions';
 import { PermissionsGuard } from '../../access-control/guards/permissions.guard';
 import { TenantAwareThrottlerGuard } from '../guards/tenant-aware-throttler.guard';
 import { EffectivePermissionsService } from '../../access-control/services/effective-permissions.service';
@@ -147,15 +149,17 @@ describe('TasksController HTTP', () => {
         { provide: TasksService, useValue: tasksServiceMock },
         { provide: TaskAssignmentService, useValue: taskAssignmentServiceMock },
         { provide: TaskTimelineService, useValue: timelineServiceMock },
-        { provide: PermissionsGuard, useValue: { canActivate: () => true } },
+        Reflector,
+        PermissionsGuard,
         TenantAwareThrottlerGuard,
         { provide: REDIS_CLIENT, useValue: { eval: jest.fn().mockResolvedValue(1) } },
         {
           provide: EffectivePermissionsService,
           useValue: {
-            getEffectivePermissionsForUser: jest
-              .fn()
-              .mockResolvedValue(['operations.tasks.read', 'operations.tasks.manage']),
+            // Plantilla de la categoría del token (`<rol>-001`); la autoridad es el permiso.
+            getEffectivePermissionsForUser: jest.fn(async (sub: string) => [
+              ...permissionsFor({ role: sub.replace(/-001$/u, '').toUpperCase() }),
+            ]),
           },
         },
         JwtAuthGuard,

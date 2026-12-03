@@ -1,17 +1,16 @@
 import { CrmSubscriberReadPort } from '../../crm/ports/crm-subscriber-read.port';
 import { ticketTitularReferences } from '../privacy/ticket-titular-references';
-import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
 import { SupportTicket, TenantContext, TicketComment, runInTenantSchema } from '@iwana/db';
 import { AddCommentInput, AddCommentSchema } from '../dto';
-import { TicketTimelineEventType, UserRole } from '@iwana/shared';
+import { TicketTimelineEventType } from '@iwana/shared';
 import { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
 import { TimelineService } from './timeline.service';
 import { canSeeInternal } from './comment-visibility';
-import { assertTicketWritable } from './ticket-transitions';
-
-const RESTRICTED_ROLES: UserRole[] = [UserRole.TECHNICIAN, UserRole.CONTRACTOR];
+import type { ReadAccessScope } from '../../access-control/decorators/read-scope-permissions.decorator';
+import { assertTicketScope, assertTicketWritable } from './ticket-transitions';
 
 @Injectable()
 export class CommentsService {
@@ -25,6 +24,7 @@ export class CommentsService {
     ticketId: string,
     input: AddCommentInput,
     actor: JwtPayload,
+    scope: ReadAccessScope,
   ): Promise<TicketComment> {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
     const validated = AddCommentSchema.parse(input);
@@ -40,12 +40,7 @@ export class CommentsService {
         throw new NotFoundException(`Ticket ${ticketId} no encontrado`);
       }
 
-      if (
-        RESTRICTED_ROLES.includes(actor.role as UserRole) &&
-        ticket.assignedUserId !== actor.sub
-      ) {
-        throw new ForbiddenException('No tienes acceso a este ticket');
-      }
+      assertTicketScope(ticket, actor, scope);
 
       assertTicketWritable(ticket);
 
@@ -76,7 +71,12 @@ export class CommentsService {
     });
   }
 
-  async listComments(ticketId: string, actor: JwtPayload): Promise<TicketComment[]> {
+  async listComments(
+    ticketId: string,
+    actor: JwtPayload,
+    scope: ReadAccessScope,
+    permissions: ReadonlySet<string>,
+  ): Promise<TicketComment[]> {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
 
     return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
@@ -86,12 +86,7 @@ export class CommentsService {
         throw new NotFoundException(`Ticket ${ticketId} no encontrado`);
       }
 
-      if (
-        RESTRICTED_ROLES.includes(actor.role as UserRole) &&
-        ticket.assignedUserId !== actor.sub
-      ) {
-        throw new ForbiddenException('No tienes acceso a este ticket');
-      }
+      assertTicketScope(ticket, actor, scope);
 
       const qb = qr.manager
         .createQueryBuilder(TicketComment, 'c')
@@ -99,7 +94,7 @@ export class CommentsService {
         .andWhere('c.tenant_id = :tenantId', { tenantId })
         .orderBy('c.created_at', 'ASC');
 
-      if (!canSeeInternal(actor)) {
+      if (!canSeeInternal(permissions)) {
         qb.andWhere('c.is_internal = FALSE');
       }
 

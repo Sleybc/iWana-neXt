@@ -1,4 +1,4 @@
-import type { PortalSearchGroupType } from '@iwana/shared';
+import type { AccessPermissionKey, PortalSearchGroupType } from '@iwana/shared';
 import {
   buildAreaGroups,
   GLOBAL_SEARCH_GROUP_LABELS,
@@ -134,9 +134,11 @@ export function buildSearchView(params: {
   links: ReadonlyArray<GlobalSearchNavLink>;
   /** Rol de la sesión: algunos tipos solo los busca un rol (p. ej. usuarios). */
   role?: string | null | undefined;
+  /** Permisos de la sesión: las órdenes de trabajo exigen su lectura aunque el menú las muestre. */
+  hasPermission?: ((permission: AccessPermissionKey) => boolean) | undefined;
 }): SearchView {
-  const { text, searchable, snapshot, links, role } = params;
-  const helpText = buildHelpText(remoteTypesFor(links, role));
+  const { text, searchable, snapshot, links, role, hasPermission } = params;
+  const helpText = buildHelpText(remoteTypesFor(links, role, hasPermission));
 
   if (!searchable) {
     const sections = moduleSections(links);

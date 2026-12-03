@@ -197,10 +197,12 @@ async function setupMocks(
       ? [
           'assurance.tickets.read',
           'assurance.tickets.manage',
+          'assurance.dashboard.read',
+          'assurance.sla_policies.read',
           ...crmSubscriberReadKeys('SUPPORT'),
           'wfm.schedule.read',
         ]
-      : ['assurance.tickets.read'];
+      : ['assurance.tickets.read_assigned'];
 
   const state: MockState = {
     tickets: [

@@ -8,7 +8,6 @@ import {
   type PortalSearchIdentifierKind,
   type PortalSearchItem,
   type WfmWorkType,
-  PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP,
 } from '@iwana/shared';
 import { AssuranceTicketTitularReadPort } from '../assurance/ports/assurance-ticket-titular-read.port';
 import {
@@ -24,7 +23,6 @@ import {
   type PortalSearchProviderResult,
 } from '../search/ports/portal-search-provider.port';
 import { WfmVisitRequestTitularReadPort } from '../wfm/ports/wfm-visit-request-titular-read.port';
-import { LIST_RESTRICTED_ROLES } from './services/execution-orders.service';
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 
@@ -55,16 +53,18 @@ interface ExecutionOrderRow {
 
 /**
  * Órdenes de ejecución por número exacto; sin dirección, técnico ni titular (ADR-119 §2.1).
- * Roles y permiso copiados de `GET /tasks/execution-orders` (`ExecutionOrdersController.list`),
- * con su alcance por fila: las anuladas no salen y técnico y contratista solo ven las suyas o las
- * del pool reclamable.
+ * Permisos copiados de `GET /tasks/execution-orders` (`ExecutionOrdersController.list`),
+ * con su alcance por fila: las anuladas no salen y con `read_assigned` sin `read` solo ve las
+ * suyas o las del pool reclamable.
  */
 @PortalSearchProviderMarker()
 @Injectable()
 export class ExecutionOrdersPortalSearchProvider implements PortalSearchProvider {
   readonly group = 'execution_order' as const;
-  readonly requiredRoles = PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP.execution_order;
-  readonly requiredPermission = AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ;
+  readonly requiredPermission = [
+    AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ,
+    AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ_ASSIGNED,
+  ] as const;
   readonly identifierKinds: PortalSearchIdentifierKind[] = ['order_number'];
   readonly searchesText = false;
 
@@ -84,7 +84,8 @@ export class ExecutionOrdersPortalSearchProvider implements PortalSearchProvider
     const orderNumber = query.identifiers.get('order_number');
     if (!orderNumber) return { items: [], total: 0, blockedServed: 0 };
     const { tenantId, schemaName } = TenantContext.getOrThrow();
-    const restricted = LIST_RESTRICTED_ROLES.includes(actor.role);
+    // D-2/D-9: el alcance sale de los permisos; sin `read` solo ve lo asignado y la bolsa.
+    const restricted = !actor.permissions.has(AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ);
 
     const visible = await runInTenantSchema(this.dataSource, schemaName, async (queryRunner) => {
       await applyPortalSearchStatementTimeout(queryRunner, budgetMs);

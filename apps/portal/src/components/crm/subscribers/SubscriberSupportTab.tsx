@@ -24,6 +24,7 @@ import type {
 } from '@/lib/api-client';
 import { ApiError, assuranceApi, usersApi } from '@/lib/api-client';
 import { mapAssuranceError } from '@/components/assurance/use-assurance-ticket-detail';
+import { TICKETS_READ_PERMISSIONS, hasAnyOf } from '@/components/access-control/permission-groups';
 import { usePermissions } from '@/components/access-control/permissions-context';
 import { useOptionalAuth } from '@/components/auth/AuthProvider';
 import { getAssuranceTicketPath } from '@/components/assurance/assurance-routes';
@@ -195,7 +196,7 @@ export function SubscriberSupportTab({
 }: SubscriberSupportTabProps) {
   const router = useRouter();
   const { hasPermission } = usePermissions();
-  const canReadTickets = hasPermission(AccessPermissionKey.ASSURANCE_TICKETS_READ);
+  const canReadTickets = hasAnyOf(hasPermission, TICKETS_READ_PERMISSIONS);
   const canManageTickets = hasPermission(AccessPermissionKey.ASSURANCE_TICKETS_MANAGE);
   const canReadVisits = hasPermission(AccessPermissionKey.WFM_SCHEDULE_READ);
   const canManageWfmSchedule = hasPermission(AccessPermissionKey.WFM_SCHEDULE_MANAGE);
@@ -633,9 +634,11 @@ export function SubscriberSupportTab({
     isPqrReceivedAtSubmitting: drawerAction === 'pqr-received-at',
     canManage: canManageTickets,
     canOperate: canManageTickets,
-    // atajo: espejo del techo @Roles de PATCH assurance/tickets/:id/pqr-received-at, se retira en la ola de Assurance
+    // atajo: espejo del techo @Roles de los ajustes del tenant, se retira en la ola 7
     canConfigurePqrOperatorCode: role === UserRole.ADMIN,
-    canCorrectPqrReceivedAt: role === UserRole.ADMIN,
+    canCorrectPqrReceivedAt: hasPermission(
+      AccessPermissionKey.ASSURANCE_TICKETS_PQR_RECEIVED_AT_CORRECT,
+    ),
     // Ticket cerrado o cancelado: crear otro del mismo titular con el diálogo de la ficha
     // (spec 2026-11-20 ticket cerrado §2). El panel modal se cierra para no apilar capas.
     onCreateFollowUpTicket: canManageTickets

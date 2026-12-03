@@ -281,6 +281,8 @@ async function setupMocks(
     ...CRM_SUBSCRIBER_KEYS.SUPPORT,
     'assurance.tickets.read',
     'assurance.tickets.manage',
+    'assurance.dashboard.read',
+    'assurance.sla_policies.read',
     'wfm.schedule.read',
   ];
   const calls = {

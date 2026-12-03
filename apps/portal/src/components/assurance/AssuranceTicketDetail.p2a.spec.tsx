@@ -33,7 +33,8 @@ const mockAuth = {
   } | null,
   isLoading: false,
 };
-const mockPermissions = { hasPermission: () => true };
+let mockGrantsAll = true;
+const mockPermissions = { hasPermission: () => mockGrantsAll };
 
 jest.mock('next/navigation', () => ({
   useRouter: () => mockRouter,
@@ -164,6 +165,7 @@ beforeEach(() => {
   mockSearchParams = new URLSearchParams();
   mockParams = {};
   mockAuth.user = { id: 'user-session', role: UserRole.ADMIN, tenantId: 'tenant-1' };
+  mockGrantsAll = true;
   mockAuth.isLoading = false;
   Element.prototype.scrollIntoView = jest.fn();
 });
@@ -332,9 +334,10 @@ describe('P2a · página /dashboard/assurance/tickets/[id] (§3 K, CA-11)', () =
     expect(assuranceApi.tickets.get).toHaveBeenCalledTimes(2);
   });
 
-  it('rol sin acceso: aviso de acceso restringido y sin pedir el ticket', () => {
+  it('sin claves de la mesa de ayuda: aviso de acceso restringido y sin pedir el ticket', () => {
     mockParams = { id: TICKET_ID };
     mockAuth.user = { id: 'user-session', role: UserRole.SALES, tenantId: 'tenant-1' };
+    mockGrantsAll = false;
     primeApi();
     render(<AssuranceTicketPageClient />);
 

@@ -697,20 +697,21 @@ export class ExecutionOrderDetailResponseDto {
   @ApiProperty({ format: 'date-time' })
   updatedAt!: string;
 
-  /** v1.8: `null` sin `crm.subscribers.read`, con titular bloqueado o suprimido, o sin suscriptor. */
+  /** v1.8: `null` sin `crm.subscribers.read`, `list` ni `read_assigned`, con titular bloqueado o suprimido, o sin suscriptor. */
   @ApiPropertyOptional({
     type: ExecutionOrderSubscriberLinkResponseDto,
     nullable: true,
     description:
-      'Nulo sin crm.subscribers.read, con titular bloqueado o suprimido, o si la OT no tiene suscriptor.',
+      'Nulo sin crm.subscribers.read, list ni read_assigned, con titular bloqueado o suprimido, o si la OT no tiene suscriptor.',
   })
   subscriber?: ExecutionOrderSubscriberLinkResponseDto | null;
 
-  /** v1.8: `null` sin `assurance.tickets.read` o sin ticket de origen. */
+  /** v1.8: `null` sin `assurance.tickets.read` ni `read_assigned`, o sin ticket de origen. */
   @ApiPropertyOptional({
     type: ExecutionOrderSourceTicketLinkResponseDto,
     nullable: true,
-    description: 'Nulo sin assurance.tickets.read o si la OT no nace de un ticket.',
+    description:
+      'Nulo sin assurance.tickets.read ni assurance.tickets.read_assigned, o si la OT no nace de un ticket.',
   })
   sourceTicket?: ExecutionOrderSourceTicketLinkResponseDto | null;
 

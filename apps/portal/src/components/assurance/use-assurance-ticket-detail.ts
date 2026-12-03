@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useMemo, useRef, useState } from 'react';
-import { UserRole, type LinkExecutionOrderBody } from '@iwana/shared';
+import { AccessPermissionKey, type LinkExecutionOrderBody } from '@iwana/shared';
 import type {
   AssuranceCommentSubmission,
   AssuranceTicket,
@@ -13,6 +13,11 @@ import type {
   RequestAssuranceFieldServiceDto,
   TransitionAssuranceTicketDto,
 } from '@/lib/api-client';
+import {
+  TICKETS_OPERATE_PERMISSIONS,
+  TICKETS_READ_PERMISSIONS,
+  hasAnyOf,
+} from '@/components/access-control/permission-groups';
 import { ApiError, assuranceApi, usersApi } from '@/lib/api-client';
 
 const USERS_PAGE_SIZE = 100;
@@ -50,11 +55,17 @@ export async function loadOperationalUsers(): Promise<InternalUser[]> {
   return Array.from(collected.values());
 }
 
-/** Acceso por rol a la mesa de ayuda: el mismo en la bandeja y en la página del ticket. */
-export function getAssuranceRoleAccess(role: string | null | undefined) {
-  const canManage = role === UserRole.ADMIN || role === UserRole.NOC || role === UserRole.SUPPORT;
-  const canView = canManage || role === UserRole.TECHNICIAN || role === UserRole.CONTRACTOR;
-  return { canView, canManage };
+/**
+ * Acceso a la mesa de ayuda por permiso (ADR-120 ola 4): el mismo en la bandeja y en la página del
+ * ticket. `canManage` es la clave de gestión total (asignar, vincular, crear); `canOperate` suma
+ * la gestión de los tickets asignados (comentar, cambiar estado, pedir visita), y el servidor
+ * decide por ticket cuáles acciones ofrece (`allowedTransitions`).
+ */
+export function getAssuranceAccess(hasPermission: (permission: AccessPermissionKey) => boolean) {
+  const canManage = hasPermission(AccessPermissionKey.ASSURANCE_TICKETS_MANAGE);
+  const canOperate = hasAnyOf(hasPermission, TICKETS_OPERATE_PERMISSIONS);
+  const canView = hasAnyOf(hasPermission, TICKETS_READ_PERMISSIONS);
+  return { canView, canManage, canOperate };
 }
 
 /** Avisos de cada acción, iguales en la bandeja y en la página (spec MOD10 §3 H y §4). */

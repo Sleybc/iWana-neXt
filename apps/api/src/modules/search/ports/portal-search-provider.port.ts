@@ -62,8 +62,11 @@ export interface PortalSearchProvider {
    * autoridad del grupo (suscriptores, ADR-120 ola 1); declarado, debe ser no vacío.
    */
   readonly requiredRoles?: readonly UserRole[];
-  /** Permiso del listado canónico del módulo (D5). */
-  readonly requiredPermission: AccessPermissionKey;
+  /**
+   * Permiso del listado canónico del módulo (D5). Una lista significa «cualquiera de» (ADR-120
+   * ola 4, D-9): el grupo aparece con una de las claves y el proveedor filtra por el alcance.
+   */
+  readonly requiredPermission: AccessPermissionKey | readonly AccessPermissionKey[];
   /** Tipos de identificador que reconoce por igualdad. */
   readonly identifierKinds: readonly PortalSearchIdentifierKind[];
   /** Admite texto libre (≥ 3 caracteres). */
@@ -91,4 +94,12 @@ export async function applyPortalSearchStatementTimeout(
 /** Escapa `%`, `_` y `\` para usar el término en `ILIKE ... ESCAPE '\'` (D7). */
 export function escapePortalSearchLikePattern(value: string): string {
   return value.replace(/[\\%_]/gu, '\\$&');
+}
+
+/** Claves de `requiredPermission` como lista: el grupo es elegible si se tiene alguna. */
+export function portalSearchPermissionKeys(
+  provider: Pick<PortalSearchProvider, 'requiredPermission'>,
+): readonly AccessPermissionKey[] {
+  const { requiredPermission } = provider;
+  return typeof requiredPermission === 'string' ? [requiredPermission] : requiredPermission;
 }

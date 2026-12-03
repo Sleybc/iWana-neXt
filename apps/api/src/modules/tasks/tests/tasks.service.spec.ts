@@ -33,6 +33,19 @@ jest.mock('@iwana/db', () => ({
   OperationalTask: class OperationalTask {},
 }));
 
+/** Cláusulas que el alcance agrega dentro del `Brackets` que recibe `andWhere`. */
+function scopedClauses(andWhere: jest.Mock): Array<[string, unknown]> {
+  const brackets = andWhere.mock.calls
+    .map((call) => call[0] as unknown)
+    .find((arg): arg is { whereFactory: (qb: unknown) => void } => typeof arg === 'object');
+  const clauses: Array<[string, unknown]> = [];
+  const recorder = {
+    orWhere: (clause: string, params: unknown) => clauses.push([clause, params]),
+  };
+  brackets?.whereFactory(recorder);
+  return clauses;
+}
+
 describe('TasksService', () => {
   let service: TasksService;
   let mockRunInTenantSchema: jest.MockedFunction<typeof runInTenantSchema>;
@@ -111,6 +124,7 @@ describe('TasksService', () => {
         scheduledRequired: false,
       },
       actor,
+      'ALL',
     );
 
     expect(result.status).toBe(TaskStatus.OPEN);
@@ -162,6 +176,7 @@ describe('TasksService', () => {
         ticketId: 'ticket-123',
       },
       actor,
+      'ALL',
     );
 
     expect(timelineService.recordWithManager).toHaveBeenNthCalledWith(
@@ -203,11 +218,14 @@ describe('TasksService', () => {
       } as never),
     );
 
-    await service.list({}, techActor);
+    await service.list({}, techActor, 'ASSIGNED');
 
-    expect(andWhere).toHaveBeenCalledWith('task.responsible_ref_id = :responsibleRefId', {
-      responsibleRefId: 'tech-001',
-    });
+    expect(scopedClauses(andWhere)).toEqual([
+      [
+        '(task.responsible_type = :responsibleType AND task.responsible_ref_id = :responsibleRefId)',
+        { responsibleType: TaskResponsibleType.USER, responsibleRefId: 'tech-001' },
+      ],
+    ]);
   });
 
   it('denies technician access to tasks assigned to others', async () => {
@@ -225,7 +243,9 @@ describe('TasksService', () => {
       } as never),
     );
 
-    await expect(service.getById('task-001', techActor)).rejects.toThrow(ForbiddenException);
+    await expect(service.getById('task-001', techActor, 'ASSIGNED')).rejects.toThrow(
+      ForbiddenException,
+    );
   });
 
   it('links a task with no prior schedule event and work order without reading WFM tables', async () => {
@@ -315,17 +335,18 @@ describe('TasksService', () => {
       } as never),
     );
 
-    await service.list({}, salesActor);
+    await service.list({}, salesActor, 'OWN');
 
-    expect(andWhere).toHaveBeenCalledWith('task.origin_context = :originContext', {
-      originContext: TaskOriginContext.CRM,
-    });
-    expect(andWhere).toHaveBeenCalledWith('task.type = :type', {
-      type: TaskType.INSTALLATION,
-    });
-    expect(andWhere).toHaveBeenCalledWith('task.created_by_user_id = :createdByUserId', {
-      createdByUserId: 'sales-001',
-    });
+    expect(scopedClauses(andWhere)).toEqual([
+      [
+        '(task.origin_context = :originContext AND task.type = :ownType AND task.created_by_user_id = :createdByUserId)',
+        {
+          originContext: TaskOriginContext.CRM,
+          ownType: TaskType.INSTALLATION,
+          createdByUserId: 'sales-001',
+        },
+      ],
+    ]);
   });
 
   it('rejects invalid sales task creation outside the authorized CRM flow', async () => {
@@ -345,9 +366,10 @@ describe('TasksService', () => {
           scheduledRequired: false,
         },
         { ...actor, role: UserRole.SALES },
+        'OWN',
       ),
     ).rejects.toThrow(
-      'El rol comercial solo puede crear tareas de instalación originadas desde CRM.',
+      'Con este permiso solo puedes crear tareas de instalación originadas desde CRM.',
     );
   });
 
@@ -367,7 +389,7 @@ describe('TasksService', () => {
     );
 
     await expect(
-      service.transitionStatus('task-001', { status: TaskStatus.IN_PROGRESS }, actor),
+      service.transitionStatus('task-001', { status: TaskStatus.IN_PROGRESS }, actor, 'ALL'),
     ).rejects.toThrow('La transición RESOLVED -> IN_PROGRESS no está permitida para esta tarea.');
   });
 
@@ -417,6 +439,7 @@ describe('TasksService', () => {
         scheduledRequired: false,
       },
       actor,
+      'ALL',
     );
 
     expect(result.id).toBe('task-retried');
@@ -440,6 +463,7 @@ describe('TasksService', () => {
           scheduledRequired: false,
         },
         actor,
+        'ALL',
       ),
     ).rejects.toThrow('En esta fase solo se soportan responsables individuales de tipo usuario.');
   });
@@ -468,6 +492,7 @@ describe('TasksService', () => {
           scheduledRequired: false,
         },
         actor,
+        'ALL',
       ),
     ).rejects.toThrow('El responsable seleccionado no está activo.');
   });
@@ -496,6 +521,7 @@ describe('TasksService', () => {
           scheduledRequired: false,
         },
         actor,
+        'ALL',
       ),
     ).rejects.toThrow('El responsable seleccionado no es elegible para tareas operativas.');
   });
@@ -524,6 +550,7 @@ describe('TasksService', () => {
           scheduledRequired: false,
         },
         actor,
+        'ALL',
       ),
     ).rejects.toThrow(
       'Los recursos técnicos o contratistas deben estar habilitados como recurso operativo.',
@@ -548,6 +575,7 @@ describe('TasksService', () => {
           scheduledRequired: false,
         },
         salesActor,
+        'OWN',
       ),
     ).rejects.toThrow('Las tareas creadas desde CRM deben incluir originRefId.');
   });
@@ -572,9 +600,10 @@ describe('TasksService', () => {
           scheduledRequired: false,
         },
         salesActor,
+        'OWN',
       ),
     ).rejects.toThrow(
-      'El rol comercial solo puede crear tareas dirigidas a prospectos o suscriptores.',
+      'Con este permiso solo puedes crear tareas dirigidas a prospectos o suscriptores.',
     );
   });
 
@@ -588,7 +617,9 @@ describe('TasksService', () => {
       } as never),
     );
 
-    await expect(service.getById('task-nonexistent', actor)).rejects.toThrow('Tarea no encontrada');
+    await expect(service.getById('task-nonexistent', actor, 'ALL')).rejects.toThrow(
+      'Tarea no encontrada',
+    );
   });
 
   // ═══════════════════════════════════════════════════════════════════
@@ -681,6 +712,7 @@ describe('TasksService', () => {
       'task-001',
       { status: TaskStatus.IN_PROGRESS },
       actor,
+      'ALL',
     );
 
     expect(result.status).toBe(TaskStatus.IN_PROGRESS);
@@ -708,7 +740,7 @@ describe('TasksService', () => {
 
     mockRunInTenantSchema.mockImplementation(async (_ds, _schema, fn) => fn({ manager } as never));
 
-    await service.transitionStatus('task-001', { status: TaskStatus.IN_PROGRESS }, actor);
+    await service.transitionStatus('task-001', { status: TaskStatus.IN_PROGRESS }, actor, 'ALL');
 
     expect(timelineService.recordWithManager).toHaveBeenCalled();
   });
@@ -719,7 +751,12 @@ describe('TasksService', () => {
     );
 
     await expect(
-      service.transitionStatus('task-nonexistent', { status: TaskStatus.IN_PROGRESS }, actor),
+      service.transitionStatus(
+        'task-nonexistent',
+        { status: TaskStatus.IN_PROGRESS },
+        actor,
+        'ALL',
+      ),
     ).rejects.toThrow('Tarea no encontrada');
   });
 
@@ -740,8 +777,75 @@ describe('TasksService', () => {
     );
 
     await expect(
-      service.transitionStatus('task-001', { status: TaskStatus.READY }, techActor),
+      service.transitionStatus('task-001', { status: TaskStatus.READY }, techActor, 'ASSIGNED'),
     ).rejects.toThrow(ForbiddenException);
+  });
+
+  it('transition_assigned sobre una tarea ajena responde 403 y no la modifica', async () => {
+    const techActor: JwtPayload = { ...actor, sub: 'tech-001', role: UserRole.TECHNICIAN };
+    const task = {
+      id: 'task-001',
+      tenantId: 'tenant-001',
+      status: TaskStatus.OPEN,
+      responsibleType: TaskResponsibleType.USER,
+      responsibleRefId: 'otro-usuario',
+    };
+    const save = jest.fn();
+    mockRunInTenantSchema.mockImplementation(async (_ds, _schema, fn) =>
+      fn({ manager: { findOne: jest.fn().mockResolvedValue(task), save } } as never),
+    );
+
+    await expect(
+      service.transitionStatus(
+        'task-001',
+        { status: TaskStatus.IN_PROGRESS },
+        techActor,
+        'ASSIGNED',
+      ),
+    ).rejects.toThrow(ForbiddenException);
+    expect(save).not.toHaveBeenCalled();
+    expect(task.status).toBe(TaskStatus.OPEN);
+  });
+
+  it('cascada de cierre: con destinos limitados el paso a READY responde 403; sin límite se aplica', async () => {
+    const techActor: JwtPayload = { ...actor, sub: 'tech-001', role: UserRole.TECHNICIAN };
+    const makeTask = () => ({
+      id: 'task-001',
+      tenantId: 'tenant-001',
+      status: TaskStatus.OPEN,
+      responsibleType: TaskResponsibleType.USER,
+      responsibleRefId: techActor.sub,
+    });
+    const manager = (task: object) =>
+      ({
+        findOne: jest.fn().mockResolvedValue(task),
+        save: jest.fn().mockImplementation(async (_e: unknown, t: unknown) => t),
+        create: jest.fn((_e: unknown, p: unknown) => p),
+      }) as never;
+
+    await expect(
+      service.transitionStatusWithManager(
+        manager(makeTask()),
+        'tenant-001',
+        'task-001',
+        { status: TaskStatus.READY },
+        techActor,
+        'ASSIGNED',
+        { restrictTargets: true },
+      ),
+    ).rejects.toThrow(ForbiddenException);
+
+    const free = makeTask();
+    await service.transitionStatusWithManager(
+      manager(free),
+      'tenant-001',
+      'task-001',
+      { status: TaskStatus.READY },
+      techActor,
+      'ASSIGNED',
+      { restrictTargets: false },
+    );
+    expect(free.status).toBe(TaskStatus.READY);
   });
 
   // ═══════════════════════════════════════════════════════════════════
@@ -889,7 +993,11 @@ describe('TasksService', () => {
       fn({ manager: { createQueryBuilder: jest.fn().mockReturnValue(qb) } } as never),
     );
 
-    await service.list({ status: TaskStatus.OPEN, type: TaskType.INTERNAL_OPERATION }, actor);
+    await service.list(
+      { status: TaskStatus.OPEN, type: TaskType.INTERNAL_OPERATION },
+      actor,
+      'ALL',
+    );
 
     expect(andWhere).toHaveBeenCalledWith('task.status = :status', { status: TaskStatus.OPEN });
     expect(andWhere).toHaveBeenCalledWith('task.type = :type', {
@@ -919,6 +1027,7 @@ describe('TasksService', () => {
         ticketId: 'ticket-123',
       },
       actor,
+      'ALL',
     );
 
     expect(andWhere).toHaveBeenCalledWith('task.responsible_ref_id = :filterResponsible', {
@@ -962,7 +1071,7 @@ describe('TasksService', () => {
       new Map([['11111111-1111-4111-8111-111111111111', 'Ana Torres']]),
     );
 
-    const result = await service.list({}, actor);
+    const result = await service.list({}, actor, 'ALL');
 
     // Una sola llamada batch con los IDs distintos de la página.
     expect(usersService.findDisplayLabelsByIds).toHaveBeenCalledTimes(1);
@@ -997,7 +1106,7 @@ describe('TasksService', () => {
       fn({ manager: { createQueryBuilder: jest.fn().mockReturnValue(qb) } } as never),
     );
 
-    const result = await service.list({}, actor);
+    const result = await service.list({}, actor, 'ALL');
 
     expect(usersService.findDisplayLabelsByIds).not.toHaveBeenCalled();
     expect(result.data).toEqual([

@@ -1,5 +1,5 @@
 import { INestApplication, UnauthorizedException, ValidationPipe } from '@nestjs/common';
-import { ForbiddenException } from '@nestjs/common';
+import { ExecutionContext, ForbiddenException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { ConfigService } from '@nestjs/config';
 import { getDataSourceToken } from '@nestjs/typeorm';
@@ -356,7 +356,13 @@ describe('clampPage en endpoints de listado paginado (HTTP)', () => {
       ],
     })
       .overrideGuard(PermissionsGuard)
-      .useValue({ canActivate: () => true })
+      .useValue({
+        canActivate: (ctx: ExecutionContext) => {
+          // ADR-120 ola 4: las rutas con alcance exigen el que deja el guard real.
+          ctx.switchToHttp().getRequest().readAccessScope = 'ALL';
+          return true;
+        },
+      })
       .compile();
 
     app = moduleRef.createNestApplication();

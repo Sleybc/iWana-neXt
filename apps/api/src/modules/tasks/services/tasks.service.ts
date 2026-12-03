@@ -6,7 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
-import { DataSource, EntityManager, QueryFailedError } from 'typeorm';
+import { Brackets, DataSource, EntityManager, QueryFailedError } from 'typeorm';
 import { OperationalTask, TenantContext, runInTenantSchema } from '@iwana/db';
 import {
   TaskExecutionMode,
@@ -35,13 +35,17 @@ import {
   UpdateTaskSchema,
 } from '../dto';
 import { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
+import {
+  scopeIncludesAssigned,
+  scopeIncludesOwn,
+  type ReadAccessScope,
+} from '../../access-control/decorators/read-scope-permissions.decorator';
 import { UsersService } from '../../users/users.service';
 import { TaskTimelineService } from './task-timeline.service';
 import { clampPage } from '../../../common/pagination/clamp-page';
 import { applySort } from '../../../common/pagination/apply-sort';
 import { buildPageMeta } from '../../../common/pagination/build-page-meta';
 
-const RESTRICTED_ROLES: UserRole[] = [UserRole.TECHNICIAN, UserRole.CONTRACTOR];
 const DEFAULT_PAGE = 1;
 const DEFAULT_LIMIT = 25;
 const MAX_TASK_NUMBER_RETRIES = 3;
@@ -117,6 +121,16 @@ const TECHNICIAN_ALLOWED_TARGET_STATUSES = new Set<TaskStatus>([
   TaskStatus.RESOLVED,
 ]);
 
+/** Tarea con el usuario como responsable (alcance `ASSIGNED`). */
+const isAssignedTo = (task: OperationalTask, actor: JwtPayload): boolean =>
+  task.responsibleType === TaskResponsibleType.USER && task.responsibleRefId === actor.sub;
+
+/** Instalación de origen CRM creada por el usuario (alcance `OWN`). */
+const isOwnCrmInstallation = (task: OperationalTask, actor: JwtPayload): boolean =>
+  task.originContext === TaskOriginContext.CRM &&
+  task.type === TaskType.INSTALLATION &&
+  task.createdByUserId === actor.sub;
+
 @Injectable()
 export class TasksService {
   constructor(
@@ -144,10 +158,14 @@ export class TasksService {
     return `${prefix}${seq}`;
   }
 
-  async create(input: CreateTaskInput, actor: JwtPayload): Promise<OperationalTask> {
+  async create(
+    input: CreateTaskInput,
+    actor: JwtPayload,
+    scope: ReadAccessScope,
+  ): Promise<OperationalTask> {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
     const validated = CreateTaskSchema.parse(input);
-    await this.assertCreatePolicy(validated, actor);
+    this.assertCreatePolicy(validated, scope);
     await this.assertResponsibleIsAllowed(validated.responsibleType, validated.responsibleRefId);
     await this.assertRecipientIsAllowed(validated.recipientType, validated.recipientRefId ?? null);
 
@@ -218,7 +236,11 @@ export class TasksService {
     throw new ConflictException('No fue posible generar un consecutivo único para la tarea.');
   }
 
-  async list(query: ListTaskQueryInput, actor: JwtPayload): Promise<ListTasksResponseDto> {
+  async list(
+    query: ListTaskQueryInput,
+    actor: JwtPayload,
+    scope: ReadAccessScope,
+  ): Promise<ListTasksResponseDto> {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
     const validated = ListTaskQuerySchema.parse(query);
 
@@ -230,23 +252,28 @@ export class TasksService {
         .orderBy('task.created_at', 'DESC')
         .addOrderBy('task.id', 'DESC');
 
-      if (RESTRICTED_ROLES.includes(actor.role as UserRole)) {
-        qb.andWhere('task.responsible_type = :responsibleType', {
-          responsibleType: TaskResponsibleType.USER,
-        });
-        qb.andWhere('task.responsible_ref_id = :responsibleRefId', {
-          responsibleRefId: actor.sub,
-        });
-      }
-
-      if (actor.role === UserRole.SALES) {
-        qb.andWhere('task.origin_context = :originContext', {
-          originContext: TaskOriginContext.CRM,
-        });
-        qb.andWhere('task.type = :type', { type: TaskType.INSTALLATION });
-        qb.andWhere('task.created_by_user_id = :createdByUserId', {
-          createdByUserId: actor.sub,
-        });
+      // D-2: el alcance sale del permiso; con ambas claves reducidas es la unión.
+      if (scope !== 'ALL') {
+        qb.andWhere(
+          new Brackets((scoped) => {
+            if (scopeIncludesAssigned(scope)) {
+              scoped.orWhere(
+                '(task.responsible_type = :responsibleType AND task.responsible_ref_id = :responsibleRefId)',
+                { responsibleType: TaskResponsibleType.USER, responsibleRefId: actor.sub },
+              );
+            }
+            if (scopeIncludesOwn(scope)) {
+              scoped.orWhere(
+                '(task.origin_context = :originContext AND task.type = :ownType AND task.created_by_user_id = :createdByUserId)',
+                {
+                  originContext: TaskOriginContext.CRM,
+                  ownType: TaskType.INSTALLATION,
+                  createdByUserId: actor.sub,
+                },
+              );
+            }
+          }),
+        );
       }
 
       if (validated.status) {
@@ -325,7 +352,7 @@ export class TasksService {
     return this.usersService.findDisplayLabelsByIds(ids);
   }
 
-  async getById(id: string, actor: JwtPayload): Promise<OperationalTask> {
+  async getById(id: string, actor: JwtPayload, scope: ReadAccessScope): Promise<OperationalTask> {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
 
     return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
@@ -333,7 +360,7 @@ export class TasksService {
       if (!task) {
         throw new NotFoundException('Tarea no encontrada');
       }
-      this.assertTaskAccess(task, actor);
+      this.assertTaskAccess(task, actor, scope);
       return task;
     });
   }
@@ -347,7 +374,6 @@ export class TasksService {
       if (!task) {
         throw new NotFoundException('Tarea no encontrada');
       }
-      this.assertTaskAccess(task, actor);
       if (TERMINAL_STATUSES.has(task.status)) {
         throw new BadRequestException('No puedes editar una tarea cerrada o cancelada.');
       }
@@ -377,21 +403,29 @@ export class TasksService {
     id: string,
     input: TransitionTaskInput,
     actor: JwtPayload,
+    scope: ReadAccessScope,
   ): Promise<OperationalTask> {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
     const validated = TransitionTaskSchema.parse(input);
 
     return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
-      return this.transitionStatusWithManager(qr.manager, tenantId, id, validated, actor);
+      return this.transitionStatusWithManager(qr.manager, tenantId, id, validated, actor, scope);
     });
   }
 
+  /**
+   * `restrictTargets: false` solo lo usa el cierre de una OT (`ExecutionOrdersService.close`): la
+   * transición de la tarea vinculada es consecuencia del cierre, no una orden del actor, así que
+   * conserva el alcance (tarea propia) y no limita el destino a los de la ruta de transición.
+   */
   async transitionStatusWithManager(
     manager: EntityManager,
     tenantId: string,
     id: string,
     input: TransitionTaskInput,
     actor: JwtPayload,
+    scope: ReadAccessScope,
+    options: { restrictTargets?: boolean } = {},
   ): Promise<OperationalTask> {
     const validated = TransitionTaskSchema.parse(input);
 
@@ -399,8 +433,12 @@ export class TasksService {
     if (!task) {
       throw new NotFoundException('Tarea no encontrada');
     }
-    this.assertTaskAccess(task, actor);
-    this.assertTransitionAllowed(task, validated.status, actor);
+    this.assertTaskAccess(task, actor, scope);
+    this.assertTransitionAllowed(
+      task,
+      validated.status,
+      options.restrictTargets ?? scope !== 'ALL',
+    );
 
     task.status = validated.status;
     if (validated.status === TaskStatus.RESOLVED) {
@@ -442,7 +480,6 @@ export class TasksService {
       if (!task) {
         throw new NotFoundException('Tarea no encontrada');
       }
-      this.assertTaskAccess(task, actor);
       if (
         ![TaskExecutionMode.SCHEDULED, TaskExecutionMode.FIELD_SERVICE].includes(
           task.executionMode,
@@ -486,7 +523,6 @@ export class TasksService {
       if (!task) {
         throw new NotFoundException('Tarea no encontrada');
       }
-      this.assertTaskAccess(task, actor);
       if (task.executionMode !== TaskExecutionMode.FIELD_SERVICE) {
         throw new BadRequestException(
           'Solo las tareas de trabajo de campo admiten orden de trabajo.',
@@ -511,34 +547,26 @@ export class TasksService {
     });
   }
 
-  private assertTaskAccess(task: OperationalTask, actor: JwtPayload): void {
-    if (
-      RESTRICTED_ROLES.includes(actor.role as UserRole) &&
-      (task.responsibleType !== TaskResponsibleType.USER || task.responsibleRefId !== actor.sub)
-    ) {
+  /** Fuera de alcance responde lo mismo que antes: 403 (D-2). */
+  private assertTaskAccess(task: OperationalTask, actor: JwtPayload, scope: ReadAccessScope): void {
+    if (scope === 'ALL') return;
+    const inScope =
+      (scopeIncludesAssigned(scope) && isAssignedTo(task, actor)) ||
+      (scopeIncludesOwn(scope) && isOwnCrmInstallation(task, actor));
+    if (!inScope) {
       throw new ForbiddenException('No tienes acceso a esta tarea');
-    }
-
-    if (actor.role === UserRole.SALES) {
-      const isAllowedSalesTask =
-        task.originContext === TaskOriginContext.CRM &&
-        task.type === TaskType.INSTALLATION &&
-        task.createdByUserId === actor.sub;
-
-      if (!isAllowedSalesTask) {
-        throw new ForbiddenException('No tienes acceso a esta tarea');
-      }
     }
   }
 
-  private async assertCreatePolicy(input: CreateTaskInput, actor: JwtPayload): Promise<void> {
-    if (actor.role !== UserRole.SALES) {
+  /** Con `create_crm_installation` (alcance `OWN`) rige la política comercial (D-1). */
+  private assertCreatePolicy(input: CreateTaskInput, scope: ReadAccessScope): void {
+    if (scope === 'ALL') {
       return;
     }
 
     if (input.originContext !== TaskOriginContext.CRM || input.type !== TaskType.INSTALLATION) {
       throw new ForbiddenException(
-        'El rol comercial solo puede crear tareas de instalación originadas desde CRM.',
+        'Con este permiso solo puedes crear tareas de instalación originadas desde CRM.',
       );
     }
 
@@ -548,7 +576,7 @@ export class TasksService {
 
     if (!SALES_ALLOWED_RECIPIENT_TYPES.has(input.recipientType)) {
       throw new ForbiddenException(
-        'El rol comercial solo puede crear tareas dirigidas a prospectos o suscriptores.',
+        'Con este permiso solo puedes crear tareas dirigidas a prospectos o suscriptores.',
       );
     }
   }
@@ -599,7 +627,7 @@ export class TasksService {
   private assertTransitionAllowed(
     task: OperationalTask,
     nextStatus: TaskStatus,
-    actor: JwtPayload,
+    restrictTargets: boolean,
   ): void {
     if (task.status === nextStatus) {
       return;
@@ -611,8 +639,8 @@ export class TasksService {
       );
     }
 
-    if (actor.role === UserRole.TECHNICIAN && !TECHNICIAN_ALLOWED_TARGET_STATUSES.has(nextStatus)) {
-      throw new ForbiddenException('El rol técnico no puede ejecutar esta transición.');
+    if (restrictTargets && !TECHNICIAN_ALLOWED_TARGET_STATUSES.has(nextStatus)) {
+      throw new ForbiddenException('Con este permiso no puedes ejecutar esta transición.');
     }
   }
 

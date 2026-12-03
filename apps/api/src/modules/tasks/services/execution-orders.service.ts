@@ -35,7 +35,7 @@ import {
   TaskStatus,
   WfmWorkType,
   WorkOrderSourceContext,
-  UserRole,
+  AccessPermissionKey,
   OperationalEventTypeV1,
   type DispatchExecutionOrderReceipt,
   type ExecutionOrderAllowedAction,
@@ -84,6 +84,7 @@ import {
   AssuranceExecutionOrderNotifierPort,
 } from '../ports/assurance-execution-order-notifier.port';
 import { TasksService } from './tasks.service';
+import type { ReadAccessScope } from '../../access-control/decorators/read-scope-permissions.decorator';
 import { UsersService } from '../../users/users.service';
 import type {
   ExecutionOrderCommandContext,
@@ -154,18 +155,37 @@ const TERMINAL_ORIGIN_STATUSES = new Set([
   ExecutionOrderStatus.NOT_EXECUTED,
 ]);
 /**
- * Roles con alcance restringido en el listado de OT (réplica de
- * `RESTRICTED_ROLES` de `TasksService.list()`).
- */
-export const LIST_RESTRICTED_ROLES: UserRole[] = [UserRole.TECHNICIAN, UserRole.CONTRACTOR];
-
-/**
  * Campos ordenables del listado de OT. Vacío en v1 (ADR-065 §22-bis punto 1:
  * la lista vacía es estado conforme); poblarla exige medición de p95 y
  * autorización de AI-EM-ARCH. Con la lista vacía, `applySort` ignora
  * `sortBy`/`sortDir` y se conserva el orden por defecto.
  */
 const EXECUTION_ORDER_LIST_SORTABLE_FIELDS: string[] = [];
+
+/**
+ * El cierre de una OT mueve la tarea vinculada con los destinos limitados a quien solo tiene
+ * `transition_assigned`; quien tiene `transition` o ninguna de las dos claves no los limita.
+ */
+export function restrictsTaskTargets(permissions: ReadonlySet<string> | undefined): boolean {
+  if (!permissions) return true;
+  return (
+    permissions.has(AccessPermissionKey.OPERATIONS_TASKS_TRANSITION_ASSIGNED) &&
+    !permissions.has(AccessPermissionKey.OPERATIONS_TASKS_TRANSITION)
+  );
+}
+
+/**
+ * Ejecuta en lo técnico (D-3, SR4-04): `execute` y `read_assigned` sin `read` ni `supervise`. Quien
+ * supervisa coordina y no ejecuta, aunque tenga además `execute`.
+ */
+export function isFieldExecutor(permissions: ReadonlySet<string>): boolean {
+  return (
+    permissions.has(AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_EXECUTE) &&
+    permissions.has(AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ_ASSIGNED) &&
+    !permissions.has(AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ) &&
+    !permissions.has(AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_SUPERVISE)
+  );
+}
 
 const EXECUTION_ORDER_LIST_DEFAULT_LIMIT = 20;
 
@@ -834,10 +854,19 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
   /**
    * ABAC server-side. La OT se carga dentro del schema del JWT; nunca se
    * confía en un site/tenant enviado por el cliente.
+   *
+   * Decide con los permisos efectivos que dejó el guard (ADR-120 ola 4, D-3), nunca con el rol:
+   * - Supervisa quien tiene `operations.execution_orders.read` («todas»): lee y coordina, pero
+   *   nunca escribe sobre la ejecución técnica, aunque esté asignado.
+   * - Ejecuta en lo técnico solo quien tiene `execute` y `read_assigned` sin `read` ni
+   *   `supervise`, y siempre con asignación o con la bolsa sin asignar (salvo `CREATED`).
+   * - La bolsa la ve solo quien tiene `read_assigned`.
+   * Sin permisos (`undefined`) responde 404, como una OT ajena.
    */
   async assertActorAccess(
     id: string,
     actor: JwtPayload,
+    permissions: ReadonlySet<string> | undefined,
     write: boolean,
     requiresTechnicalExecution = write,
     requiresSupervisionScope = false,
@@ -845,19 +874,19 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
     await runInTenantSchema(this.dataSource, schemaName, async (qr) => {
       const order = await this.requireOrder(qr.manager, tenantId, id);
+      if (!permissions) {
+        throw new NotFoundException('OT de ejecución no encontrada');
+      }
       // La membresía/vigencia de una cuadrilla pertenece a WFM y no se puede
       // inferir comparando crewId con userId. Hasta disponer del port tipado,
       // una OT asignada a CREW queda fuera del alcance de ejecución.
       const assigned = order.assignedTechnicianId === actor.sub;
       const isUnassigned = !order.assignedTechnicianId && !order.assignedCrewId;
-      const isTechnician = [UserRole.TECHNICIAN, UserRole.CONTRACTOR].includes(
-        actor.role as UserRole,
-      );
       const isUnassignedPool =
-        isUnassigned && isTechnician && order.status !== ExecutionOrderStatus.CREATED;
-      const supervisor = [UserRole.ADMIN, UserRole.NOC, UserRole.SUPPORT].includes(
-        actor.role as UserRole,
-      );
+        isUnassigned &&
+        permissions.has(AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ_ASSIGNED) &&
+        order.status !== ExecutionOrderStatus.CREATED;
+      const supervisor = permissions.has(AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ);
       if (requiresSupervisionScope) {
         await this.assertSupervisionScope(qr.manager, tenantId, order, actor);
         return;
@@ -865,16 +894,16 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
       // Supervisores pueden leer y ejecutar operaciones de coordinación, pero
       // nunca escribir sobre la ejecución técnica, aunque estén asignados.
       if (requiresTechnicalExecution) {
-        const canExecuteTechnically = (assigned && !supervisor) || isUnassignedPool;
+        const canExecuteTechnically =
+          isFieldExecutor(permissions) && (assigned || isUnassignedPool);
         if (!canExecuteTechnically) {
           throw new NotFoundException('OT de ejecución no encontrada');
         }
         return;
       }
 
-      // Contractors/technicians only act when explicitly assigned. Supervisors
-      // may read and coordinate without estar asignados a la OT.
-      // Permitir a técnicos leer el pool sin asignar (excepto CREATED) para poder reclamarla.
+      // Con alcance «asignados» solo actúa sobre lo asignado; con «todas» coordina sin estar
+      // asignado. Permitir leer la bolsa sin asignar (excepto CREATED) para poder reclamarla.
       if (!assigned && !supervisor) {
         if (!isUnassignedPool) {
           throw new NotFoundException('OT de ejecución no encontrada');
@@ -1057,6 +1086,7 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
   async list(
     query: ListExecutionOrdersQueryInput,
     actor: JwtPayload,
+    scope: ReadAccessScope,
   ): Promise<ListExecutionOrdersResponse> {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
     const validated = ListExecutionOrdersQuerySchema.parse(query);
@@ -1083,7 +1113,7 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
         .orderBy('order.planned_window_start_at', 'DESC', 'NULLS FIRST')
         .addOrderBy('order.id', 'DESC');
 
-      if (LIST_RESTRICTED_ROLES.includes(actor.role as UserRole)) {
+      if (scope !== 'ALL') {
         qb.andWhere(
           '(order.assigned_technician_id = :actorSub OR ' +
             '(order.assigned_technician_id IS NULL AND order.assigned_crew_id IS NULL ' +
@@ -2303,6 +2333,7 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
     input: CloseExecutionOrderInput,
     actor: JwtPayload,
     context?: ExecutionOrderCommandContext,
+    permissions?: ReadonlySet<string>,
   ): Promise<ExecutionOrder> {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
     if (
@@ -2575,6 +2606,11 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
             order.taskId,
             { status: nextTaskStatus },
             actor,
+            // El cierre lo hace quien ejecuta: la tarea debe ser suya (D-2). Quien transita solo con
+            // `transition_assigned` conserva el filtro de destinos de la ruta (equivale al del rol
+            // técnico antes de ADR-120); sin permisos en el request se cierra por el lado seguro.
+            'ASSIGNED',
+            { restrictTargets: restrictsTaskTargets(permissions) },
           );
         }
       }
@@ -3509,24 +3545,26 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
   }
 
   /**
-   * Computa las acciones permitidas sobre una OT según estado, rol del actor
-   * y asignación. Es política pura; no reemplaza autorización por guardas.
+   * Computa las acciones permitidas sobre una OT según estado, permisos del actor y asignación.
+   * Una acción se ofrece solo si el actor tiene la clave de su ruta y el alcance sobre la OT (D-4):
+   * ejecutar pide `execute` como técnico de campo (`isFieldExecutor`), y asignar, reasignar,
+   * dar seguimiento o revertir un consumo piden `supervise`. Es política pura; no reemplaza la
+   * autorización por guardas.
    */
   computeAllowedActions(
     order: ExecutionOrder,
     actor: JwtPayload,
+    permissions: ReadonlySet<string>,
     hasReversibleUsage = false,
   ): ExecutionOrderAllowedAction[] {
     const isAssigned = order.assignedTechnicianId === actor.sub;
     const isUnassigned = !order.assignedTechnicianId && !order.assignedCrewId;
-    const isTechnician = [UserRole.TECHNICIAN, UserRole.CONTRACTOR].includes(
-      actor.role as UserRole,
-    );
     const isUnassignedPool =
-      isUnassigned && isTechnician && order.status !== ExecutionOrderStatus.CREATED;
-    const isSupervisor = [UserRole.ADMIN, UserRole.NOC, UserRole.SUPPORT].includes(
-      actor.role as UserRole,
-    );
+      isUnassigned &&
+      permissions.has(AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ_ASSIGNED) &&
+      order.status !== ExecutionOrderStatus.CREATED;
+    const canExecute = isFieldExecutor(permissions);
+    const isSupervisor = permissions.has(AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_SUPERVISE);
     const isTerminal = [
       ExecutionOrderStatus.COMPLETED,
       ExecutionOrderStatus.COMPLETED_WITH_OBSERVATIONS,
@@ -3548,7 +3586,7 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
     }
 
     // ── Ejecución: técnico/contratista asignado (no supervisor) o pool sin asignar (excepto CREATED) ────
-    if ((isAssigned && !isSupervisor) || isUnassignedPool) {
+    if (canExecute && (isAssigned || isUnassignedPool)) {
       switch (order.status) {
         case ExecutionOrderStatus.CREATED:
         case ExecutionOrderStatus.ASSIGNED:

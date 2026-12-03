@@ -29,7 +29,7 @@ describe('operations/layout', () => {
         [
           AccessPermissionKey.OPERATIONS_TASKS_READ,
           AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ,
-          AccessPermissionKey.OPERATIONS_TASKS_MANAGE,
+          AccessPermissionKey.OPERATIONS_TASKS_CREATE,
         ].includes(permission),
       hasAnyPermission: () => false,
     });

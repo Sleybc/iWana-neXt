@@ -1,7 +1,6 @@
 import type { DataSource, QueryRunner } from 'typeorm';
 import { runInTenantSchema } from '@iwana/db';
-import { UserRole } from '@iwana/shared';
-import type { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
+import { AccessPermissionKey } from '@iwana/shared';
 import type { CrmSubscriberReadPort } from '../../crm/ports/crm-subscriber-read.port';
 import type { TicketAttachmentMediaPort } from '../ports/ticket-attachment-media.port';
 import { canSeeInternal } from '../services/comment-visibility';
@@ -22,16 +21,10 @@ jest.mock('@iwana/db', () => ({
 /** Resumen de comentarios del listado (spec MOD05 Soporte vista dividida §4, CA-9, CA-10). */
 const A = '11111111-1111-4111-8111-111111111111';
 const B = '22222222-2222-4222-8222-222222222222';
-const base: JwtPayload = {
-  sub: 'user-001',
-  email: 'resumen@example.test',
-  role: UserRole.SUPPORT,
-  tenantId: 'tenant-001',
-  schemaName: 'tenant_001',
-  jti: 'jti',
-  type: 'tenant',
-};
-const as = (role: UserRole): JwtPayload => ({ ...base, role });
+const SIN_INTERNOS: ReadonlySet<string> = new Set();
+const CON_INTERNOS: ReadonlySet<string> = new Set([
+  AccessPermissionKey.ASSURANCE_TICKETS_INTERNAL_COMMENTS_READ,
+]);
 const run = runInTenantSchema as jest.MockedFunction<typeof runInTenantSchema>;
 
 function build(rows: unknown[]) {
@@ -49,25 +42,20 @@ function build(rows: unknown[]) {
 describe('Resumen de comentarios del listado', () => {
   beforeEach(() => jest.clearAllMocks());
 
-  it.each([
-    [UserRole.ADMIN, true],
-    [UserRole.NOC, true],
-    [UserRole.SUPPORT, true],
-    [UserRole.TECHNICIAN, false],
-    [UserRole.CONTRACTOR, false],
-  ])('regla única de internos: %s ve internos = %s', (role, expected) => {
-    expect(canSeeInternal({ role })).toBe(expected);
+  it('regla única de internos: la da assurance.tickets.internal_comments.read, no el rol', () => {
+    expect(canSeeInternal(CON_INTERNOS)).toBe(true);
+    expect(canSeeInternal(SIN_INTERNOS)).toBe(false);
+    expect(canSeeInternal(new Set([AccessPermissionKey.ASSURANCE_TICKETS_READ]))).toBe(false);
   });
 
   it.each([
-    [UserRole.SUPPORT, true],
-    [UserRole.TECHNICIAN, false],
-    [UserRole.CONTRACTOR, false],
+    ['con el permiso', CON_INTERNOS, true],
+    ['sin el permiso', SIN_INTERNOS, false],
   ])(
     '%s: una sola consulta para la página, con la bandera de internos = %s',
-    async (role, flag) => {
+    async (_label, permissions, flag) => {
       const { service, query } = build([]);
-      await service.decorateTicketList({ data: [{ id: A }, { id: B }] }, as(role));
+      await service.decorateTicketList({ data: [{ id: A }, { id: B }] }, permissions);
       expect(query).toHaveBeenCalledTimes(1);
       const [sql, params] = query.mock.calls[0] as [string, unknown[]];
       expect(params).toEqual(['tenant-001', [A, B], flag, 200]);
@@ -90,7 +78,7 @@ describe('Resumen de comentarios del listado', () => {
           { id: 'sin-filas', description: null },
         ],
       },
-      as(UserRole.SUPPORT),
+      CON_INTERNOS,
     );
     expect(result.data).toEqual([
       {
@@ -119,7 +107,9 @@ describe('Resumen de comentarios del listado', () => {
 
   it('página vacía: no consulta', async () => {
     const { service, query } = build([]);
-    await expect(service.decorateTicketList({ data: [] }, base)).resolves.toEqual({ data: [] });
+    await expect(service.decorateTicketList({ data: [] }, SIN_INTERNOS)).resolves.toEqual({
+      data: [],
+    });
     expect(query).not.toHaveBeenCalled();
   });
 });

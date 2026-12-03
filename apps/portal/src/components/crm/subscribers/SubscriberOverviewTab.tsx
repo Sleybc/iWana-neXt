@@ -7,6 +7,7 @@ import { Badge, Button, cn } from '@iwana/ui';
 import { ChevronRight, FileText, Plus, Wifi } from 'lucide-react';
 import { AccessPermissionKey, type BillingAccountStatement } from '@iwana/shared';
 import type { Contract, ContractStatus, Subscriber360Response } from '@/lib/api-client';
+import { TICKETS_READ_PERMISSIONS, hasAnyOf } from '@/components/access-control/permission-groups';
 import { usePermissions } from '@/components/access-control/permissions-context';
 import { formatBillingMoney, PAYMENT_METHODS } from '@/components/billing/billing-copy';
 import { formatBillingDate } from './billing-cycle-ui';
@@ -172,7 +173,7 @@ export function SubscriberOverviewTab({
   const { hasPermission } = usePermissions();
   const fieldAccess = useSubscriberFieldAccess();
   const canReadBilling = hasPermission(AccessPermissionKey.BILLING_INVOICES_READ);
-  const canReadTickets = hasPermission(AccessPermissionKey.ASSURANCE_TICKETS_READ);
+  const canReadTickets = hasAnyOf(hasPermission, TICKETS_READ_PERMISSIONS);
   const canReadVisits = hasPermission(AccessPermissionKey.WFM_SCHEDULE_READ);
   // Mapa y documento con el mismo criterio con que hoy los muestra la pestaña Datos (CA-4).
   const personalVisible = !anonymizedAt && !subscriber.privacyRestricted;

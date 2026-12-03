@@ -214,6 +214,42 @@ Corrida el 2026-12-03 de 04:58 a 05:57 (-05) sobre HEAD `5a93937f`, en serie, `-
   Sin evidencia hasta correrlos contra `test`.
 - **`network-execution-event.wiring`:** esta vez pasó. Se trata como inestable de entorno.
 
+## Ola 4 — Tareas, órdenes de ejecución y aseguramiento
+
+**Gates de entrada:** G-1, ola 1 en G6 (`c65764c1`); G-2, revisión de seguridad del encargo (GO condicionado, SR4-01 a SR4-07 incorporadas); G-3, ola 2 integrada (la rama se rebasó sobre la ola 3, `8d911fbc`, que ya la trae).
+
+**Alcance.** 65 rutas: 25 de órdenes de ejecución, 10 de tareas, 6 de plantillas de OT, 23 de aseguramiento y 1 de la serie del panel. `@Roles` sale de las 65. Migración tenant **232**. El encargo manda si este resumen diverge.
+
+**Diferencias de acceso admitidas.** En la foto, ninguna: `allowed` es idéntico. Fuera de la foto, sin pérdida de acceso: las acciones ofrecidas de la OT a SUPPORT, el nombre del solicitante con `read_assigned`, las suspensiones D7.4, la escritura de comentarios internos y las pantallas de Mesa de ayuda del portal. Detalle en el INFORME, sección «Ola 4».
+
+| # | Bloque | Responsable | Depende de | Gate de salida |
+| --- | --- | --- | --- | --- |
+| B0 | Línea base en `iwana_it_g7_ola4` | `gate-verifier` | G-1 a G-3 | Conteo anotado |
+| B1 | Claves, plantillas, migración 232, script de pendientes, D-1 y foto con alcance | `sr-backend` | B0 | Foto sin diferencias; 232 con `up`/`down` probados |
+| B2 | D-2 a D-7: decisiones por rol en servicios a permisos | `sr-backend` | B1 | Pruebas obligatorias de B2 |
+| B3 | Retiro de `@Roles` en 65 rutas, OpenAPI e inversión de pruebas | `sr-backend` | B2 | Foto sin diferencias de `allowed` |
+| B4 | Portal | `fe-platform` | B3 (en serie) | Pruebas del portal en verde |
+| B5 a B8 | `test-change-reviewer`, `boundary-reviewer`, `contract-drift-reviewer`, `sec-eng` y `regulatory-reviewer` | revisores | B3, B4 | Sin hallazgos abiertos |
+| B9 | Gates y cierre | `gate-verifier` | B5 a B8 | En verde |
+
+Encargo: [PROMPT-MOD00-PERMISO-UNICO-OLA4-v1.0](../prompts/PROMPT-MOD00-PERMISO-UNICO-OLA4-v1.0.md), con la matriz de dispatch. Lanzador: [PROMPT-MOD00-PERMISO-UNICO-OLA4-LAUNCH-v1.0](../prompts/PROMPT-MOD00-PERMISO-UNICO-OLA4-LAUNCH-v1.0.md).
+
+### Línea base de la ola 4 (B0)
+
+Corrida el 2026-12-03 sobre `8d911fbc`, en serie, `--maxWorkers=1`, sin Turbo. La integración usa la base propia `iwana_it_g7_ola4`, en la 231, con Redis. `Tests` cuenta solo los que pasan.
+
+| Paquete | Suites | Tests | Skipped | Rojos |
+| --- | --- | --- | --- | --- |
+| `@iwana/shared` | 72 | 972 | 0 | 0 |
+| `@iwana/db` | 95 | 498 | 0 | 0 |
+| `@iwana/api` | 701 | 9855 | 11 | 0 |
+| `@iwana/api` (solo `*.arch.spec.ts`, subconjunto) | 14 | 138 | 0 | 0 |
+| `@iwana/portal` | 480 | 5865 | 1 | 0 |
+| `@iwana/api` integración PostgreSQL | 147 | 1233 | 19 | 2 suites de entorno |
+| `@iwana/db` integración PostgreSQL | 97 | 407 | 0 | 4 suites de entorno |
+
+Los rojos de entorno son los de la ola 3: exigen `DB_NAME=test`.
+
 ## Olas 2 a 8
 
 El alcance y las rutas de cada ola están en [ADR-120 §6](../adrs/ADR-120-Permiso-Unica-Autoridad-de-Acceso-en-el-Tenant.md#6-plan-de-ejecución-resumen). Cada ola sigue ADR-120 D7 y abre aquí su propia sección. Requisitos que este plan añade:
@@ -223,7 +259,7 @@ El alcance y las rutas de cada ola están en [ADR-120 §6](../adrs/ADR-120-Permi
 | 1 | (Detallada arriba) Ola 0 en G6.5; P-1 a P-4; H-4; grupos de campos y claves por superficie de §4.3.5 |
 | 2 | (Detallada arriba) H-1, con la foto de la ola 0 como base; separar la importación de clientes de la de usuarios (SR-11) |
 | 3 | (Detallada arriba) Antes de retirar `@Roles` de Organización: la anti escalada con lista vacía (`organization.service.ts:156`, `access-escalation.service.ts:90`) y el 409 que revela códigos de otras sedes (`:755`). Marcar `PATCH .../exceptions/:id` solo si su servicio filtra por sede |
-| 4 | Decisiones por rol dentro de servicios (`tasks.service.ts`, `comment-visibility.ts`) |
+| 4 | (Detallada arriba) Decisiones por rol dentro de servicios (`tasks.service.ts`, `comment-visibility.ts`) |
 | 6 | Verificar los roles de 34 rutas de commercial |
 | 7 | Separar el alta de datos de `users.manage`; permiso propio para `GET /users/export` y minimizar sus campos de seguridad (SR-10); clasificar `PATCH tenants/me/settings` (SR-13); cerrar P-5 |
 | 8 | `POST /wfm/visit-requests` acota por sede antes de marcarse con `@SiteScopedPermissions` (S-10) |

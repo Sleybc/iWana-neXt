@@ -446,6 +446,7 @@ async function setupMocks(page: Page, opts: MockOptions = {}) {
               'settings.read',
               ...crmSubscriberReadKeys('ADMIN'),
               'operations.tasks.read',
+              'operations.tasks.create',
               'operations.tasks.manage',
               'operations.execution_orders.read',
             ],

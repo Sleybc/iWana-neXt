@@ -393,6 +393,8 @@ describe('TicketsService', () => {
         limit: 20,
       },
       actor,
+      'ALL',
+      undefined,
     );
 
     expect(andWhereMock).toHaveBeenCalledWith('st.queue_name = :queueName', {
@@ -481,7 +483,7 @@ describe('TicketsService', () => {
     it('congela el CASE SQL alineado a SlaBreachStatus y columnas reales', async () => {
       const { addSelectMock } = mockListQueryBuilder({});
 
-      await service.list({ page: 1, limit: 20 }, adminActor);
+      await service.list({ page: 1, limit: 20 }, adminActor, 'ALL', undefined);
 
       expect(addSelectMock).toHaveBeenCalledTimes(1);
       const [caseExpr, alias] = addSelectMock.mock.calls[0] as [string, string];
@@ -501,7 +503,7 @@ describe('TicketsService', () => {
       ]);
       mockListQueryBuilder({});
 
-      await service.list({ subscriberId, page: 1, limit: 20 }, adminActor);
+      await service.list({ subscriberId, page: 1, limit: 20 }, adminActor, 'ALL', undefined);
 
       expect(crmSubscriberReadPort.listContractIds).toHaveBeenCalledTimes(1);
       expect(crmSubscriberReadPort.listContractIds).toHaveBeenCalledWith(
@@ -514,7 +516,7 @@ describe('TicketsService', () => {
     it('no consulta al puerto CRM cuando el listado no filtra por suscriptor', async () => {
       mockListQueryBuilder({});
 
-      await service.list({ page: 1, limit: 20 }, adminActor);
+      await service.list({ page: 1, limit: 20 }, adminActor, 'ALL', undefined);
 
       expect(crmSubscriberReadPort.listContractIds).not.toHaveBeenCalled();
     });
@@ -533,7 +535,7 @@ describe('TicketsService', () => {
         ];
         mockListQueryBuilder({ entities, raw, total: 2 });
 
-        const result = await service.list({ page: 1, limit: 20 }, adminActor);
+        const result = await service.list({ page: 1, limit: 20 }, adminActor, 'ALL', undefined);
 
         expect(result.data).toHaveLength(2);
         const row0 = result.data[0] as { id: string; slaBreachStatus: string };
@@ -562,7 +564,7 @@ describe('TicketsService', () => {
       }));
       mockListQueryBuilder({ entities, raw, total: statuses.length });
 
-      const result = await service.list({ page: 1, limit: 20 }, adminActor);
+      const result = await service.list({ page: 1, limit: 20 }, adminActor, 'ALL', undefined);
       const rows = result.data as Array<{ id: string; slaBreachStatus: string }>;
 
       expect(rows.map((row) => row.slaBreachStatus)).toEqual([...statuses]);
@@ -581,7 +583,12 @@ describe('TicketsService', () => {
         });
         expect(parsed.success).toBe(true);
 
-        await service.list({ slaBreachStatus: status, page: 1, limit: 20 }, adminActor);
+        await service.list(
+          { slaBreachStatus: status, page: 1, limit: 20 },
+          adminActor,
+          'ALL',
+          undefined,
+        );
 
         const slaFilterCall = andWhereMock.mock.calls.find(
           (call) =>
@@ -606,6 +613,8 @@ describe('TicketsService', () => {
       await service.list(
         { slaBreachStatus: SlaBreachStatus.AT_RISK, page: 1, limit: 20 },
         adminActor,
+        'ALL',
+        undefined,
       );
 
       const slaFilterCall = andWhereMock.mock.calls.find(
@@ -639,6 +648,8 @@ describe('TicketsService', () => {
       const result = await service.list(
         { slaBreachStatus: SlaBreachStatus.AT_RISK, page, limit },
         adminActor,
+        'ALL',
+        undefined,
       );
 
       expect(skipMock).toHaveBeenCalledWith((page - 1) * limit);
@@ -699,7 +710,12 @@ describe('TicketsService', () => {
       return fn(mockQr as any);
     });
 
-    await service.requestFieldService('ticket-002', { notes: 'Revisar nodo de acceso' }, actor);
+    await service.requestFieldService(
+      'ticket-002',
+      { notes: 'Revisar nodo de acceso' },
+      actor,
+      'ALL',
+    );
 
     expect(updateMock).toHaveBeenCalledWith(
       expect.anything(),
@@ -804,7 +820,7 @@ describe('TicketsService', () => {
     });
 
     await expect(
-      service.requestFieldService('ticket-004', { notes: 'No aplica' }, actor),
+      service.requestFieldService('ticket-004', { notes: 'No aplica' }, actor, 'ALL'),
     ).rejects.toThrow(BadRequestException);
   });
 
@@ -829,6 +845,7 @@ describe('TicketsService', () => {
         'ticket-invalid-transition',
         { status: TicketStatus.CLOSED, notes: 'No puede cerrarse desde abierto' },
         actor,
+        'ALL',
       ),
     ).rejects.toThrow(BadRequestException);
   });
@@ -855,9 +872,9 @@ describe('TicketsService', () => {
       return fn(mockQr as any);
     });
 
-    await expect(service.getById('ticket-owned-by-other', contractorActor)).rejects.toThrow(
-      ForbiddenException,
-    );
+    await expect(
+      service.getById('ticket-owned-by-other', contractorActor, 'ASSIGNED'),
+    ).rejects.toThrow(ForbiddenException);
   });
 
   describe('RESOLVED state validation', () => {
@@ -867,6 +884,7 @@ describe('TicketsService', () => {
           'ticket-005',
           { status: TicketStatus.RESOLVED, notes: null },
           actor,
+          'ALL',
         ),
       ).rejects.toThrow();
     });
@@ -877,6 +895,7 @@ describe('TicketsService', () => {
           'ticket-005',
           { status: TicketStatus.RESOLVED, notes: '   ' },
           actor,
+          'ALL',
         ),
       ).rejects.toThrow();
     });
@@ -911,6 +930,7 @@ describe('TicketsService', () => {
         'ticket-005',
         { status: TicketStatus.RESOLVED, notes: 'Problema resuelto tras reinicio' },
         actor,
+        'ALL',
       );
 
       expect(result).toEqual(
@@ -961,6 +981,7 @@ describe('TicketsService', () => {
           'ticket-pqr-001',
           { status: TicketStatus.RESOLVED, notes: 'Respuesta enviada al usuario' },
           actor,
+          'ALL',
         ),
       ).rejects.toThrow('No se puede cerrar un ticket PQR sin completar el registro regulatorio');
     });
@@ -993,6 +1014,7 @@ describe('TicketsService', () => {
           'ticket-pqr-002',
           { status: TicketStatus.CLOSED, notes: 'Cierre final' },
           actor,
+          'ALL',
         ),
       ).rejects.toThrow('No se puede cerrar un ticket PQR sin completar el registro regulatorio');
     });
@@ -1029,6 +1051,7 @@ describe('TicketsService', () => {
         'ticket-pqr-003',
         { status: TicketStatus.RESOLVED, notes: 'PQR atendida satisfactoriamente' },
         actor,
+        'ALL',
       );
 
       expect(result).toEqual(
@@ -1077,6 +1100,7 @@ describe('TicketsService', () => {
         'ticket-pqr-004',
         { status: TicketStatus.RESOLVED, notes: 'Respuesta al usuario' },
         actor,
+        'ALL',
       );
 
       expect(pqrService.completeOpenRecord).toHaveBeenCalledWith(
@@ -1644,7 +1668,12 @@ describe('TicketsService', () => {
     it('transitionStatus lee el ticket con bloqueo de fila: no compite con una corrección', async () => {
       const { manager } = mockStoredTicket({ ...openPqr, assignedUserId: actor.sub });
 
-      await service.transitionStatus(openPqr.id, { status: TicketStatus.PENDING_CUSTOMER }, actor);
+      await service.transitionStatus(
+        openPqr.id,
+        { status: TicketStatus.PENDING_CUSTOMER },
+        actor,
+        'ALL',
+      );
 
       expect(manager.findOne).toHaveBeenCalledWith(expect.anything(), {
         where: { id: openPqr.id, tenantId: 'tenant-001' },
@@ -1875,6 +1904,7 @@ describe('TicketsService', () => {
           'ticket-b5r-001',
           { subject: 'Asunto tardío', description: 'Texto tardío' } as never,
           actor,
+          'ALL',
         ),
       ).rejects.toBe(conflict);
       expect(crmSubscriberReadPort.assertWritableReferences).toHaveBeenCalledWith(
@@ -1898,9 +1928,9 @@ describe('TicketsService', () => {
           },
         } as never),
       );
-      await expect(service.requestFieldService('ticket-b5r-001', {} as never, actor)).rejects.toBe(
-        conflict,
-      );
+      await expect(
+        service.requestFieldService('ticket-b5r-001', {} as never, actor, 'ALL'),
+      ).rejects.toBe(conflict);
       expect(crmSubscriberReadPort.assertWritableReferences).toHaveBeenCalledWith(
         expectedRefs,
         expect.anything(),
@@ -1968,6 +1998,7 @@ describe('TicketsService', () => {
         'ticket-b5r-001',
         { status: TicketStatus.RESOLVED, notes: 'Servicio restablecido' } as never,
         actor,
+        'ALL',
       );
       expect(resolved).toEqual(resolvedTicket);
       expect(updateMock).toHaveBeenNthCalledWith(
@@ -1981,6 +2012,7 @@ describe('TicketsService', () => {
         'ticket-b5r-001',
         { status: TicketStatus.CLOSED } as never,
         actor,
+        'ALL',
       );
       expect(closed).toEqual(closedTicket);
       expect(updateMock).toHaveBeenCalledTimes(2);
@@ -2008,6 +2040,7 @@ describe('TicketsService', () => {
         'ticket-b5r-001',
         { status: TicketStatus.CLOSED } as never,
         actor,
+        'ALL',
       );
       expect(result).toEqual(closedTicket);
       expect(updateMock).toHaveBeenCalled();

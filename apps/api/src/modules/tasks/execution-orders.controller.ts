@@ -29,14 +29,18 @@ import {
   EXECUTION_ORDER_QUEUES,
   ExecutionOrderResult,
   ExecutionOrderStatus,
-  UserRole,
   WfmWorkType,
 } from '@iwana/shared';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
-import { Roles } from '../auth/decorators/roles.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { Permissions } from '../access-control/decorators/permissions.decorator';
+import {
+  ReadScopePermissions,
+  RequestAccessScope,
+  type ReadAccessScope,
+} from '../access-control/decorators/read-scope-permissions.decorator';
+import { RequestPermissions } from '../access-control/decorators/request-permissions.decorator';
 import { SiteScopedPermissions } from '../access-control/decorators/site-scoped-permissions.decorator';
 import { PermissionsGuard } from '../access-control/guards/permissions.guard';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
@@ -102,6 +106,7 @@ import { TenantAwareThrottlerGuard } from './guards/tenant-aware-throttler.guard
 import { ExecutionOrderResponseHeadersInterceptor } from './interceptors/execution-order-response-headers.interceptor';
 import { AudienceGuard } from '../auth/guards/audience.guard';
 import { TenantAudience } from '../auth/decorators/audience.decorator';
+import { documentRoutePermissions } from '../access-control/decorators/document-route-permissions';
 
 @ApiTags('tasks-execution-orders')
 /**
@@ -176,8 +181,10 @@ export class ExecutionOrdersController {
    */
   @Get()
   @ExecutionOrderTenantScoped()
-  @Roles(UserRole.ADMIN, UserRole.NOC, UserRole.SUPPORT, UserRole.TECHNICIAN, UserRole.CONTRACTOR)
-  @Permissions(AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ)
+  @ReadScopePermissions({
+    all: AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ,
+    assigned: AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ_ASSIGNED,
+  })
   @SiteScopedPermissions({ from: 'query', key: 'organizationSiteId' })
   @ApiOperation({ summary: 'Listar OT de ejecución del tenant (bandeja)' })
   @ApiQuery({ name: 'status', required: false, enum: ExecutionOrderStatus })
@@ -225,8 +232,9 @@ export class ExecutionOrdersController {
     @Query(new ZodValidationPipe(ListExecutionOrdersQuerySchema))
     query: ListExecutionOrdersQueryDto,
     @CurrentUser() actor: JwtPayload,
+    @RequestAccessScope() scope: ReadAccessScope,
   ) {
-    return this.executionOrdersService.list(query, actor);
+    return this.executionOrdersService.list(query, actor, scope);
   }
 
   /**
@@ -244,7 +252,6 @@ export class ExecutionOrdersController {
    */
   @Post('dispatch')
   @ExecutionOrderTenantScoped()
-  @Roles(UserRole.ADMIN, UserRole.NOC, UserRole.SUPPORT)
   @Permissions(AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_SUPERVISE)
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Despachar OT de ejecución sin cita (origen + sitio)' })
@@ -258,8 +265,10 @@ export class ExecutionOrdersController {
   }
 
   @Get(':id/evidences')
-  @Roles(UserRole.ADMIN, UserRole.NOC, UserRole.SUPPORT, UserRole.TECHNICIAN, UserRole.CONTRACTOR)
-  @Permissions(AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ)
+  @ReadScopePermissions({
+    all: AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ,
+    assigned: AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ_ASSIGNED,
+  })
   @ApiOperation({ summary: 'Listar evidencias autorizadas de la OT' })
   @ApiQuery({ name: 'page', required: false, type: Number, minimum: 1, example: 1 })
   @ApiQuery({ name: 'limit', required: false, type: Number, minimum: 1, maximum: 100, example: 25 })
@@ -273,14 +282,19 @@ export class ExecutionOrdersController {
   }
 
   @Get(':id')
-  @Roles(UserRole.ADMIN, UserRole.NOC, UserRole.SUPPORT, UserRole.TECHNICIAN, UserRole.CONTRACTOR)
-  @Permissions(AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ)
+  @ReadScopePermissions({
+    all: AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ,
+    assigned: AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ_ASSIGNED,
+  })
   @ApiOperation({ summary: 'Obtener OT de ejecución por id' })
   @ApiOkResponse({ type: ExecutionOrderDetailResponseDto })
   async getById(
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser() actor: JwtPayload,
+    @RequestPermissions() requestPermissions: readonly string[] | undefined,
   ): Promise<ExecutionOrderDetailResponseDto> {
+    // D-7: se decide con los permisos del request; sin ellos, ninguno.
+    const permissions = new Set(requestPermissions ?? []);
     const order = await this.executionOrdersService.getById(id);
     const snapshotRequirements = readTemplateRequirementsSnapshot(
       order.templateRequirementsSnapshot,
@@ -301,11 +315,9 @@ export class ExecutionOrdersController {
           }
         : null;
     const completion = await this.executionOrdersService.getCompletion(order.id);
-    const isSupervisor = [UserRole.ADMIN, UserRole.NOC, UserRole.SUPPORT].includes(
-      actor.role as UserRole,
-    );
     const hasReversibleUsage =
-      isSupervisor && typeof this.executionOrdersService.hasReversibleItemUsage === 'function'
+      permissions.has(AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_SUPERVISE) &&
+      typeof this.executionOrdersService.hasReversibleItemUsage === 'function'
         ? await this.executionOrdersService.hasReversibleItemUsage(order.id)
         : false;
     const startedAt = this.dateOrString(order.startedAt);
@@ -349,19 +361,22 @@ export class ExecutionOrdersController {
       allowedActions: this.executionOrdersService.computeAllowedActions(
         order,
         actor,
+        permissions,
         hasReversibleUsage,
       ),
       createdAt: this.dateOrString(order.createdAt) ?? '',
       updatedAt: this.dateOrString(order.updatedAt) ?? '',
       ...(this.consoleLinksService
-        ? await this.consoleLinksService.resolve(order, actor)
+        ? await this.consoleLinksService.resolve(order, permissions)
         : { subscriber: null, sourceTicket: null, visit: null }),
     };
   }
 
   @Get(':id/activities')
-  @Roles(UserRole.ADMIN, UserRole.NOC, UserRole.SUPPORT, UserRole.TECHNICIAN, UserRole.CONTRACTOR)
-  @Permissions(AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ)
+  @ReadScopePermissions({
+    all: AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ,
+    assigned: AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ_ASSIGNED,
+  })
   @ApiOperation({ summary: 'Listar actividades registradas en la OT' })
   @ApiQuery({ name: 'page', required: false, type: Number, minimum: 1, example: 1 })
   @ApiQuery({ name: 'limit', required: false, type: Number, minimum: 1, maximum: 100, example: 25 })
@@ -375,8 +390,10 @@ export class ExecutionOrdersController {
   }
 
   @Get(':id/item-usage')
-  @Roles(UserRole.ADMIN, UserRole.NOC, UserRole.SUPPORT, UserRole.TECHNICIAN, UserRole.CONTRACTOR)
-  @Permissions(AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ)
+  @ReadScopePermissions({
+    all: AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ,
+    assigned: AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ_ASSIGNED,
+  })
   @ApiOperation({ summary: 'Listar consumos e instalaciones registradas en la OT' })
   @ApiQuery({ name: 'page', required: false, type: Number, minimum: 1, example: 1 })
   @ApiQuery({ name: 'limit', required: false, type: Number, minimum: 1, maximum: 100, example: 25 })
@@ -390,7 +407,6 @@ export class ExecutionOrdersController {
   }
 
   @Post(':id/start')
-  @Roles(UserRole.ADMIN, UserRole.NOC, UserRole.SUPPORT, UserRole.TECHNICIAN, UserRole.CONTRACTOR)
   @Permissions(AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_EXECUTE)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Iniciar OT de ejecución' })
@@ -411,7 +427,6 @@ export class ExecutionOrdersController {
   }
 
   @Patch(':id/activities/:activityId')
-  @Roles(UserRole.ADMIN, UserRole.NOC, UserRole.SUPPORT, UserRole.TECHNICIAN, UserRole.CONTRACTOR)
   @Permissions(AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_EXECUTE)
   @ApiOperation({ summary: 'Modificar trabajo realizado registrado' })
   async updateFieldWork(
@@ -431,7 +446,6 @@ export class ExecutionOrdersController {
   }
 
   @Delete(':id/activities/:activityId')
-  @Roles(UserRole.ADMIN, UserRole.NOC, UserRole.SUPPORT, UserRole.TECHNICIAN, UserRole.CONTRACTOR)
   @Permissions(AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_EXECUTE)
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: 'Eliminar trabajo realizado registrado' })
@@ -450,7 +464,6 @@ export class ExecutionOrdersController {
   }
 
   @Post(':id/field-work')
-  @Roles(UserRole.ADMIN, UserRole.NOC, UserRole.SUPPORT, UserRole.TECHNICIAN, UserRole.CONTRACTOR)
   @Permissions(AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_EXECUTE)
   @ApiOperation({ summary: 'Registrar trabajo realizado en campo' })
   registerFieldWork(
@@ -470,7 +483,6 @@ export class ExecutionOrdersController {
   }
 
   @Post(':id/item-usage')
-  @Roles(UserRole.ADMIN, UserRole.NOC, UserRole.SUPPORT, UserRole.TECHNICIAN, UserRole.CONTRACTOR)
   @Permissions(AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_EXECUTE)
   @HttpCode(HttpStatus.ACCEPTED)
   @ApiOperation({ summary: 'Registrar consumo o instalación desde custodia técnica' })
@@ -497,7 +509,6 @@ export class ExecutionOrdersController {
   }
 
   @Post(':id/item-usage/:usageId/reversal')
-  @Roles(UserRole.ADMIN, UserRole.NOC, UserRole.SUPPORT)
   @Permissions(AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_SUPERVISE)
   @HttpCode(HttpStatus.ACCEPTED)
   @ApiOperation({ summary: 'Solicitar el reverso supervisado de un consumo de inventario' })
@@ -521,7 +532,6 @@ export class ExecutionOrdersController {
   }
 
   @Post(':id/close')
-  @Roles(UserRole.ADMIN, UserRole.NOC, UserRole.SUPPORT, UserRole.TECHNICIAN, UserRole.CONTRACTOR)
   @Permissions(AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_EXECUTE)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Cerrar OT de ejecución' })
@@ -529,6 +539,7 @@ export class ExecutionOrdersController {
     @Param('id', ParseUUIDPipe) id: string,
     @Body(new ZodValidationPipe(CloseExecutionOrderSchema)) dto: CloseExecutionOrderDto,
     @CurrentUser() actor: JwtPayload,
+    @RequestPermissions() permissions: readonly AccessPermissionKey[] | undefined,
     @Headers('if-match') ifMatch?: string,
     @Headers('idempotency-key') idempotencyKey?: string,
     @Headers('x-correlation-id') correlationId?: string,
@@ -538,6 +549,7 @@ export class ExecutionOrdersController {
       dto,
       actor,
       this.commandContext(ifMatch, idempotencyKey, correlationId),
+      permissions ? new Set<string>(permissions) : undefined,
     );
   }
 
@@ -552,7 +564,6 @@ export class ExecutionOrdersController {
    * revalida como en `createFollowUp`.
    */
   @Post(':id/annul')
-  @Roles(UserRole.ADMIN, UserRole.NOC, UserRole.SUPPORT)
   @Permissions(AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_SUPERVISE)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Anular OT por error de creación (supervisión + motivo)' })
@@ -574,7 +585,6 @@ export class ExecutionOrdersController {
   }
 
   @Post(':id/assign')
-  @Roles(UserRole.ADMIN, UserRole.NOC, UserRole.SUPPORT)
   @Permissions(AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_SUPERVISE)
   @HttpCode(HttpStatus.OK)
   assign(
@@ -594,7 +604,6 @@ export class ExecutionOrdersController {
   }
 
   @Post(':id/evidence-assets')
-  @Roles(UserRole.ADMIN, UserRole.NOC, UserRole.SUPPORT, UserRole.TECHNICIAN, UserRole.CONTRACTOR)
   @Permissions(AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_EXECUTE)
   @HttpCode(HttpStatus.ACCEPTED)
   @UseInterceptors(
@@ -628,8 +637,10 @@ export class ExecutionOrdersController {
   }
 
   @Get(':id/evidence-assets/:mediaAssetId')
-  @Roles(UserRole.ADMIN, UserRole.NOC, UserRole.SUPPORT, UserRole.TECHNICIAN, UserRole.CONTRACTOR)
-  @Permissions(AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ)
+  @ReadScopePermissions({
+    all: AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ,
+    assigned: AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ_ASSIGNED,
+  })
   @ApiOperation({ summary: 'Consultar estado del recibo de asset de evidencia' })
   getEvidenceAsset(
     @Param('id', ParseUUIDPipe) id: string,
@@ -639,8 +650,10 @@ export class ExecutionOrdersController {
   }
 
   @Get(':id/evidence-assets/:mediaAssetId/content')
-  @Roles(UserRole.ADMIN, UserRole.NOC, UserRole.SUPPORT, UserRole.TECHNICIAN, UserRole.CONTRACTOR)
-  @Permissions(AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ)
+  @ReadScopePermissions({
+    all: AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ,
+    assigned: AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ_ASSIGNED,
+  })
   @Redirect()
   @ApiOperation({ summary: 'Descargar contenido de asset de evidencia (302 signed URL)' })
   async getEvidenceContent(
@@ -655,7 +668,6 @@ export class ExecutionOrdersController {
   }
 
   @Post(':id/evidence')
-  @Roles(UserRole.ADMIN, UserRole.NOC, UserRole.SUPPORT, UserRole.TECHNICIAN, UserRole.CONTRACTOR)
   @Permissions(AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_EXECUTE)
   @ApiOperation({ summary: 'Registrar evidencia vinculando un asset AVAILABLE' })
   registerEvidence(
@@ -675,7 +687,6 @@ export class ExecutionOrdersController {
   }
 
   @Post(':id/block')
-  @Roles(UserRole.ADMIN, UserRole.NOC, UserRole.SUPPORT, UserRole.TECHNICIAN, UserRole.CONTRACTOR)
   @Permissions(AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_EXECUTE)
   @HttpCode(HttpStatus.OK)
   block(
@@ -695,7 +706,6 @@ export class ExecutionOrdersController {
   }
 
   @Post(':id/unblock')
-  @Roles(UserRole.ADMIN, UserRole.NOC, UserRole.SUPPORT, UserRole.TECHNICIAN, UserRole.CONTRACTOR)
   @Permissions(AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_EXECUTE)
   @HttpCode(HttpStatus.OK)
   unblock(
@@ -715,7 +725,6 @@ export class ExecutionOrdersController {
   }
 
   @Post(':id/follow-ups')
-  @Roles(UserRole.ADMIN, UserRole.NOC, UserRole.SUPPORT)
   @Permissions(AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_SUPERVISE)
   @HttpCode(HttpStatus.CREATED)
   createFollowUp(
@@ -734,7 +743,6 @@ export class ExecutionOrdersController {
   }
 
   @Post('events/:eventId/redrive')
-  @Roles(UserRole.ADMIN, UserRole.NOC)
   @Permissions(AccessPermissionKey.OPERATIONS_EXECUTION_EVENTS_REDRIVE)
   @HttpCode(HttpStatus.ACCEPTED)
   redrive(
@@ -762,8 +770,7 @@ export class ExecutionOrdersController {
   /** PLAT-P1-04: Health del relay de eventos outbox. */
   @Get('health/relay')
   @ExecutionOrderTenantScoped()
-  @Roles(UserRole.ADMIN, UserRole.NOC)
-  @Permissions(AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ)
+  @Permissions(AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_RELAY_HEALTH_READ)
   @ApiOperation({ summary: 'Estado del relay de eventos outbox' })
   async getRelayHealth() {
     return this.projectionConvergenceService.getRelayHealth();
@@ -771,8 +778,7 @@ export class ExecutionOrdersController {
 
   /** Reconcilia las proyecciones de una OT. Solo supervisores. */
   @Get(':id/reconciliation')
-  @Roles(UserRole.ADMIN, UserRole.NOC)
-  @Permissions(AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_SUPERVISE)
+  @Permissions(AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_RECONCILE)
   @ApiOperation({ summary: 'Verificar convergencia de proyecciones de la OT' })
   async reconcileOrder(@Param('id', ParseUUIDPipe) id: string) {
     return this.projectionConvergenceService.reconcileOrder(id);
@@ -854,3 +860,5 @@ export class ExecutionOrdersController {
     return String(value);
   }
 }
+
+documentRoutePermissions(ExecutionOrdersController);

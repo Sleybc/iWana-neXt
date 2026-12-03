@@ -79,9 +79,35 @@ const everyReadPermission = [
 const permissionsByUser = new Map<string, AccessPermissionKey[]>([
   [ids.support, everyReadPermission],
   [ids.supportPrivacy, [...everyReadPermission, AccessPermissionKey.PRIVACY_READ]],
-  [ids.technician, everyReadPermission],
-  [ids.auditor, everyReadPermission],
-  [ids.accountant, everyReadPermission],
+  // ADR-120 ola 4: el técnico lee tickets y OT con alcance «asignados», sin la lectura «todas».
+  [
+    ids.technician,
+    [
+      ...everyReadPermission.filter(
+        (key) =>
+          key !== AccessPermissionKey.ASSURANCE_TICKETS_READ &&
+          key !== AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ,
+      ),
+      AccessPermissionKey.ASSURANCE_TICKETS_READ_ASSIGNED,
+      AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ_ASSIGNED,
+    ],
+  ],
+  // Sin ceiling de rol, el grupo lo gobierna el permiso: contabilidad no lee tickets ni OT y
+  // auditoría lee tickets pero no OT (como sus plantillas).
+  [
+    ids.auditor,
+    everyReadPermission.filter(
+      (key) => key !== AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ,
+    ),
+  ],
+  [
+    ids.accountant,
+    everyReadPermission.filter(
+      (key) =>
+        key !== AccessPermissionKey.ASSURANCE_TICKETS_READ &&
+        key !== AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ,
+    ),
+  ],
 ]);
 
 const ticket = {

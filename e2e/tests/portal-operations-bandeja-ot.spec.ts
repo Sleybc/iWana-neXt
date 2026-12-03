@@ -60,6 +60,7 @@ const MOCK_ME = {
 const OPERATIONS_PERMISSIONS = [
   'operations.execution_orders.read',
   'operations.tasks.read',
+  'operations.tasks.create',
   'operations.tasks.manage',
   'settings.read',
 ];

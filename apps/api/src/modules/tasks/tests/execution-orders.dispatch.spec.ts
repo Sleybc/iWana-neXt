@@ -7,6 +7,7 @@ import { ScheduleConflictService } from '../../wfm/services/schedule-conflict.se
 import { ExecutionOrderInventoryService } from '../services/execution-order-inventory.service';
 import { DispatchExecutionOrderSchema } from '../dto/execution-orders.dto';
 import { ExecutionOrdersService } from '../services/execution-orders.service';
+import { permissionsFor } from '../../access-control/tests/role-permissions';
 
 jest.mock('../services/tasks.service', () => ({
   TasksService: class TasksService {},
@@ -417,6 +418,7 @@ describe('ExecutionOrdersService — puerta de despacho (E2)', () => {
         service.assertActorAccess(
           'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
           actor as JwtPayload,
+          permissionsFor(actor as JwtPayload),
           false,
         ),
       ).rejects.toBeInstanceOf(NotFoundException);
@@ -431,7 +433,12 @@ describe('ExecutionOrdersService — puerta de despacho (E2)', () => {
     const service = buildService();
 
     await expect(
-      service.assertActorAccess('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', supervisor, false),
+      service.assertActorAccess(
+        'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+        supervisor,
+        permissionsFor(supervisor),
+        false,
+      ),
     ).resolves.toBeUndefined();
   });
 
@@ -481,7 +488,7 @@ describe('ExecutionOrdersService — puerta de despacho (E2)', () => {
       );
       const service = buildService();
 
-      const body = await service.list({}, actor as JwtPayload);
+      const body = await service.list({}, actor as JwtPayload, 'ASSIGNED');
 
       expect(params['poolExcludedStatus']).toBe(ExecutionOrderStatus.CREATED);
       expect(predicates.some((p) => p.includes('status <> :poolExcludedStatus'))).toBe(true);
@@ -499,9 +506,17 @@ describe('ExecutionOrdersService — puerta de despacho (E2)', () => {
       const service = buildService();
       const order = windowlessRow() as never;
 
-      expect(service.computeAllowedActions(order, actor as JwtPayload)).not.toContain('START');
+      expect(
+        service.computeAllowedActions(
+          order,
+          actor as JwtPayload,
+          permissionsFor(actor as JwtPayload),
+        ),
+      ).not.toContain('START');
 
-      expect(service.computeAllowedActions(order, supervisor)).toContain('ASSIGN');
+      expect(
+        service.computeAllowedActions(order, supervisor, permissionsFor(supervisor)),
+      ).toContain('ASSIGN');
     },
   );
 
@@ -527,6 +542,7 @@ describe('ExecutionOrdersService — puerta de despacho (E2)', () => {
       withScope.assertActorAccess(
         'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
         supervisor,
+        permissionsFor(supervisor),
         true,
         false,
         true,
@@ -536,6 +552,7 @@ describe('ExecutionOrdersService — puerta de despacho (E2)', () => {
       withoutScope.assertActorAccess(
         'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
         supervisor,
+        permissionsFor(supervisor),
         true,
         false,
         true,
@@ -556,6 +573,7 @@ describe('ExecutionOrdersService — puerta de despacho (E2)', () => {
       service.assertActorAccess(
         'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
         supervisor,
+        permissionsFor(supervisor),
         true,
         false,
         true,
@@ -637,7 +655,7 @@ describe('ExecutionOrdersService — puerta de despacho (E2)', () => {
     );
     const service = buildService();
 
-    const body = await service.list({}, supervisor);
+    const body = await service.list({}, supervisor, 'ALL');
 
     expect(body.data).toHaveLength(1);
     expect(body.data[0]).toMatchObject({

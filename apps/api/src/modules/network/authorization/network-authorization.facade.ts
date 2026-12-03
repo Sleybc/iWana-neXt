@@ -96,10 +96,16 @@ export class NetworkAuthorizationFacade {
       provisioningSiteId,
       AccessPermissionKey.NETWORK_PROVISIONING_READ,
     );
-    const executionRead = await this.scopePort.authorizeTenantWide({
-      actorId,
-      permissionKey: AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ,
-    });
+    // SR4-03: la lectura de órdenes se parte en «todas» y «asignadas»; vale cualquiera de las dos.
+    const executionRead =
+      (await this.scopePort.authorizeTenantWide({
+        actorId,
+        permissionKey: AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ,
+      })) ||
+      (await this.scopePort.authorizeTenantWide({
+        actorId,
+        permissionKey: AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ_ASSIGNED,
+      }));
     return { provisioningRead, executionRead };
   }
 

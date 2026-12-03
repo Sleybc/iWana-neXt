@@ -8,7 +8,6 @@ import {
   type PortalSearchItem,
   type TicketStatus,
   type TicketType,
-  PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP,
 } from '@iwana/shared';
 import { CrmSubscriberReadPort } from '../crm/ports/crm-subscriber-read.port';
 import { withoutProtectedTitulars } from '../crm/ports/without-protected-titulars';
@@ -20,7 +19,6 @@ import {
   type PortalSearchProviderResult,
 } from '../search/ports/portal-search-provider.port';
 import { ticketTitularReferences } from './privacy/ticket-titular-references';
-import { TICKET_OWNERSHIP_RESTRICTED_ROLES } from './services/ticket-transitions';
 
 interface TicketRow {
   id: string;
@@ -37,16 +35,18 @@ interface TicketRow {
 }
 
 /**
- * Tickets y PQR por número o CUN exactos; sin asunto ni titular (ADR-119 §2.1). Roles y permiso
+ * Tickets y PQR por número o CUN exactos; sin asunto ni titular (ADR-119 §2.1). Permisos
  * copiados de `GET /assurance/tickets` (`AssuranceController.listTickets`), con su alcance por
- * fila: técnico y contratista solo ven los tickets que tienen asignados.
+ * fila: con `read_assigned` y sin `read` solo ve los tickets que tiene asignados.
  */
 @PortalSearchProviderMarker()
 @Injectable()
 export class TicketsPortalSearchProvider implements PortalSearchProvider {
   readonly group = 'ticket' as const;
-  readonly requiredRoles = PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP.ticket;
-  readonly requiredPermission = AccessPermissionKey.ASSURANCE_TICKETS_READ;
+  readonly requiredPermission = [
+    AccessPermissionKey.ASSURANCE_TICKETS_READ,
+    AccessPermissionKey.ASSURANCE_TICKETS_READ_ASSIGNED,
+  ] as const;
   readonly identifierKinds: PortalSearchIdentifierKind[] = ['ticket_number', 'cun'];
   readonly searchesText = false;
 
@@ -65,7 +65,8 @@ export class TicketsPortalSearchProvider implements PortalSearchProvider {
     const cun = query.identifiers.get('cun') ?? null;
     if (!ticketNumber && !cun) return { items: [], total: 0, blockedServed: 0 };
     const { tenantId, schemaName } = TenantContext.getOrThrow();
-    const restricted = TICKET_OWNERSHIP_RESTRICTED_ROLES.includes(actor.role);
+    // D-2/D-9: el alcance sale de los permisos; sin `read` solo ve los asignados.
+    const restricted = !actor.permissions.has(AccessPermissionKey.ASSURANCE_TICKETS_READ);
 
     const visible = await runInTenantSchema(this.dataSource, schemaName, async (queryRunner) => {
       await applyPortalSearchStatementTimeout(queryRunner, budgetMs);

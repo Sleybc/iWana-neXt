@@ -1,11 +1,11 @@
-import { ConflictException } from '@nestjs/common';
+import { ConflictException, ForbiddenException } from '@nestjs/common';
 import {
   AccessPermissionKey,
   TicketStatus,
   TicketType,
-  UserRole,
   type TicketAllowedTransition,
 } from '@iwana/shared';
+import type { ReadAccessScope } from '../../access-control/decorators/read-scope-permissions.decorator';
 
 /** Destinos que admite el servidor desde cada estado (H8). */
 export const VALID_TRANSITIONS: Readonly<Record<TicketStatus, readonly TicketStatus[]>> = {
@@ -43,20 +43,20 @@ export const VALID_TRANSITIONS: Readonly<Record<TicketStatus, readonly TicketSta
   [TicketStatus.CANCELLED]: [],
 };
 
-/** Techo de roles de `PATCH /assurance/tickets/:id/status` (lo usa también el decorador). */
-export const TICKET_STATUS_CHANGE_ROLES = [
-  UserRole.ADMIN,
-  UserRole.NOC,
-  UserRole.SUPPORT,
-  UserRole.TECHNICIAN,
-  UserRole.CONTRACTOR,
-] as const;
-
-/** Roles que solo operan los tickets que tienen asignados. */
-export const TICKET_OWNERSHIP_RESTRICTED_ROLES: readonly UserRole[] = [
-  UserRole.TECHNICIAN,
-  UserRole.CONTRACTOR,
-];
+/**
+ * Con alcance «asignados» (permiso `read_assigned` o `manage_assigned` sin su par «todos») solo se
+ * opera el ticket propio (ADR-120 ola 4, D-2); fuera de él, 403. El alcance sale de los permisos
+ * del request, nunca del rol.
+ */
+export function assertTicketScope(
+  ticket: { assignedUserId: string | null },
+  actor: { sub: string },
+  scope: ReadAccessScope,
+): void {
+  if (scope !== 'ALL' && ticket.assignedUserId !== actor.sub) {
+    throw new ForbiddenException('No tienes acceso a este ticket');
+  }
+}
 
 /**
  * Destinos que el servidor acepta pero no se ofrecen (D-API-1, 2026-11-16): «Visita técnica
@@ -88,23 +88,19 @@ export function needsPqrCompletionCheck(type: TicketType, from: TicketStatus): b
 }
 
 /**
- * ¿Puede quien consulta cambiar el estado de este ticket? Mismas guardas que el `PATCH`:
- * techo de roles, permiso `assurance.tickets.manage` y propiedad para técnico o contratista.
+ * ¿Puede quien consulta cambiar el estado de este ticket? Mismas guardas que el `PATCH` (D-5):
+ * `assurance.tickets.manage`, o `manage_assigned` con el ticket asignado a quien consulta.
  */
 export function canChangeTicketStatus(
   ticket: { assignedUserId: string | null },
-  actor: { sub: string; role: string },
+  actor: { sub: string },
   permissions: ReadonlySet<string>,
 ): boolean {
-  if (!(TICKET_STATUS_CHANGE_ROLES as readonly string[]).includes(actor.role)) return false;
-  if (!permissions.has(AccessPermissionKey.ASSURANCE_TICKETS_MANAGE)) return false;
-  if (
-    (TICKET_OWNERSHIP_RESTRICTED_ROLES as readonly string[]).includes(actor.role) &&
-    ticket.assignedUserId !== actor.sub
-  ) {
-    return false;
-  }
-  return true;
+  if (permissions.has(AccessPermissionKey.ASSURANCE_TICKETS_MANAGE)) return true;
+  return (
+    permissions.has(AccessPermissionKey.ASSURANCE_TICKETS_MANAGE_ASSIGNED) &&
+    ticket.assignedUserId === actor.sub
+  );
 }
 
 /**
@@ -113,7 +109,7 @@ export function canChangeTicketStatus(
  */
 export function allowedTicketTransitions(
   ticket: { status: TicketStatus; type: TicketType; assignedUserId: string | null },
-  actor: { sub: string; role: string },
+  actor: { sub: string },
   permissions: ReadonlySet<string>,
   pqrRecordComplete: boolean,
 ): TicketAllowedTransition[] {

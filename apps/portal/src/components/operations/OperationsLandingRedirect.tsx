@@ -17,18 +17,22 @@ import { useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Lock } from 'lucide-react';
-import { AccessPermissionKey } from '@iwana/shared';
 import { Badge, Button, buttonVariants, cn } from '@iwana/ui';
 import { restrictedShellClassName } from '@/components/access-control/PagePermissionGate';
+import {
+  EXECUTION_ORDERS_READ_PERMISSIONS,
+  TASKS_READ_PERMISSIONS,
+  hasAnyOf,
+} from '@/components/access-control/permission-groups';
 import { usePermissions } from '@/components/access-control/permissions-context';
 import { PortalSkeletonBlock } from '@/components/shared/portal-ui';
 
 // Orden ratificado por AI-PROD-UX (UX spec §4.2, D1): Tareas primero.
 const OPERATIONS_TAB_ORDER = [
-  { href: '/dashboard/operations/tasks', permission: AccessPermissionKey.OPERATIONS_TASKS_READ },
+  { href: '/dashboard/operations/tasks', permission: TASKS_READ_PERMISSIONS },
   {
     href: '/dashboard/operations/execution-orders',
-    permission: AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ,
+    permission: EXECUTION_ORDERS_READ_PERMISSIONS,
   },
 ] as const;
 
@@ -40,7 +44,9 @@ export function OperationsLandingRedirect() {
     if (status !== 'ready') {
       return;
     }
-    const firstPermitted = OPERATIONS_TAB_ORDER.find((tab) => hasPermission(tab.permission));
+    const firstPermitted = OPERATIONS_TAB_ORDER.find((tab) =>
+      hasAnyOf(hasPermission, tab.permission),
+    );
     if (firstPermitted) {
       router.replace(firstPermitted.href);
     }
@@ -55,7 +61,9 @@ export function OperationsLandingRedirect() {
     );
   }
 
-  const firstPermitted = OPERATIONS_TAB_ORDER.find((tab) => hasPermission(tab.permission));
+  const firstPermitted = OPERATIONS_TAB_ORDER.find((tab) =>
+    hasAnyOf(hasPermission, tab.permission),
+  );
   if (firstPermitted) {
     // Redirección en curso: el marco del módulo ya está pintado por el layout.
     return null;

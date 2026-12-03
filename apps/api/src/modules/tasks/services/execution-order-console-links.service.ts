@@ -9,8 +9,6 @@ import {
   CRM_SUBSCRIBER_EMBED_READ_PERMISSIONS,
 } from '@iwana/shared';
 import { TenantContext, runInTenantSchema, summarizeErrorForLog } from '@iwana/db';
-import type { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
-import { EffectivePermissionsService } from '../../access-control/services/effective-permissions.service';
 import { CrmSubscriberReadPort } from '../../crm/ports/crm-subscriber-read.port';
 import { AssuranceTicketReferenceReadPort } from '../../assurance/ports/assurance-ticket-reference-read.port';
 
@@ -36,7 +34,7 @@ const NO_LINKS: ExecutionOrderConsoleLinks = { subscriber: null, sourceTicket: n
  * 2026-11-18 §3 G–H y §4). Regla de nulo del detalle del ticket (MOD10):
  * - suscriptor: `crm.subscribers.read` y titular AVAILABLE según CRM (bloqueo y
  *   supresión los decide CRM, sin excepción por permiso);
- * - ticket: `assurance.tickets.read` y ticket existente en el tenant;
+ * - ticket: `assurance.tickets.read` o `read_assigned` y ticket existente en el tenant;
  * - visita: `wfm.schedule.read` y evento de agenda en la OT.
  * Cada lectura ajena va por el puerto público del módulo dueño, con el `qr` de
  * una sola transacción y en su propio SAVEPOINT: un fallo anula solo su enlace
@@ -48,28 +46,18 @@ export class ExecutionOrderConsoleLinksService {
 
   constructor(
     @InjectDataSource() private readonly dataSource: DataSource,
-    @Optional() private readonly effectivePermissionsService?: EffectivePermissionsService,
     @Optional() private readonly crmSubscriberReadPort?: CrmSubscriberReadPort,
     @Optional() private readonly ticketReferenceReadPort?: AssuranceTicketReferenceReadPort,
   ) {}
 
+  /**
+   * `permissions` son los efectivos del request (ADR-120 D-7): no se vuelve a leer la caché. Un
+   * conjunto vacío no produce ningún enlace.
+   */
   async resolve(
     order: ExecutionOrderConsoleLinkSource,
-    actor: Pick<JwtPayload, 'sub'>,
+    permissions: ReadonlySet<string>,
   ): Promise<ExecutionOrderConsoleLinks> {
-    let permissions: ReadonlySet<string>;
-    try {
-      if (!this.effectivePermissionsService) return NO_LINKS;
-      permissions = new Set(
-        await this.effectivePermissionsService.getEffectivePermissionsForUser(actor.sub),
-      );
-    } catch (error) {
-      this.logger.warn(
-        `Permisos no verificados para los enlaces de la OT: ${summarizeErrorForLog(error)}`,
-      );
-      return NO_LINKS;
-    }
-
     const visit: ExecutionOrderVisitLink | null =
       order.scheduleEventId && permissions.has(AccessPermissionKey.WFM_SCHEDULE_READ)
         ? { scheduleEventId: order.scheduleEventId }
@@ -82,7 +70,9 @@ export class ExecutionOrderConsoleLinksService {
     const wantsTicket =
       Boolean(order.ticketId) &&
       Boolean(this.ticketReferenceReadPort) &&
-      permissions.has(AccessPermissionKey.ASSURANCE_TICKETS_READ);
+      // SR4-03: el enlace al ticket de origen se ve con cualquiera de las dos lecturas.
+      (permissions.has(AccessPermissionKey.ASSURANCE_TICKETS_READ) ||
+        permissions.has(AccessPermissionKey.ASSURANCE_TICKETS_READ_ASSIGNED));
     if (!wantsSubscriber && !wantsTicket) {
       return { subscriber: null, sourceTicket: null, visit };
     }

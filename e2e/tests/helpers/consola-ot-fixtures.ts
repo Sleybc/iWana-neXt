@@ -35,9 +35,10 @@ const MOCK_ME = {
 };
 
 const CONSOLE_PERMISSIONS = [
-  'operations.execution_orders.read',
+  // Perfil de campo (ola 4, D-3): lee solo lo asignado y ejecuta; con `read` supervisaría y no ejecuta.
+  'operations.execution_orders.read_assigned',
   'operations.execution_orders.execute',
-  'operations.tasks.read',
+  'operations.tasks.read_assigned',
   'settings.read',
 ];
 

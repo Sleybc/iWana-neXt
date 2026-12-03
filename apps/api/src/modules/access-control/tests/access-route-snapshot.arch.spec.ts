@@ -41,7 +41,7 @@ describe('Foto congelada de acceso de las rutas de tenant', () => {
     expect(diffSnapshots(fixture, current)).toEqual([...fixture.admittedDifferences].sort());
   });
 
-  it('lista las cuatro diferencias de la ola 0, las dos de la ola 1, la de la ola 2 y la de la ola 3, y ninguna otra (plan)', () => {
+  it('lista las cuatro diferencias de la ola 0, las dos de la ola 1, la de la ola 2, la de la ola 3 y la de la ola 4, y ninguna otra (plan)', () => {
     expect(fixture.planDifferences.map((entry) => entry.split(':')[0])).toEqual([
       'RF-ACC-26',
       'RF-ACC-25',
@@ -51,6 +51,7 @@ describe('Foto congelada de acceso de las rutas de tenant', () => {
       'RF-ACC-33',
       'D-1',
       'Ola 3 (D-1 a D-7)',
+      'Ola 4 (D-1 a D-10)',
     ]);
   });
 
@@ -70,15 +71,19 @@ describe('Foto congelada de acceso de las rutas de tenant', () => {
     ).toEqual([]);
   });
 
+  // Rutas de la ola 4: tareas, órdenes de ejecución y soporte, más el contexto de una orden en red (SR4-03).
+  const OLA4_ROUTE =
+    /^([A-Z]+ \/(tasks|assurance)(\/|$)|GET \/network\/provisioning\/orders\/:executionOrderId\/context$)/u;
+  const routeDiffs = (suffix: string, ola4: boolean) =>
+    fixture.admittedDifferences
+      .filter((entry) => entry.endsWith(suffix))
+      .map((entry) => entry.slice(6, -suffix.length))
+      .filter((id) => OLA4_ROUTE.test(id) === ola4);
+
   it('la ola 3 solo admite `@Roles` retirado y los seis `@Permissions` del plan, nunca `allowed`', () => {
-    const route = fixture.admittedDifferences.filter((entry) =>
-      /^route .+ :: @(Roles|Permissions)$/u.test(entry),
-    );
-    const roles = route.filter((entry) => entry.endsWith(' :: @Roles'));
-    const permissions = route.filter((entry) => entry.endsWith(' :: @Permissions'));
-    expect(route).toHaveLength(roles.length + permissions.length);
+    const roles = routeDiffs(' :: @Roles', false);
     expect(roles).toHaveLength(137);
-    expect(permissions.map((entry) => entry.slice(6, -' :: @Permissions'.length)).sort()).toEqual(
+    expect(routeDiffs(' :: @Permissions', false).sort()).toEqual(
       [
         'GET /billing/dashboard/summary',
         'GET /purchasing/tax-presets',
@@ -89,12 +94,27 @@ describe('Foto congelada de acceso de las rutas de tenant', () => {
       ].sort(),
     );
     // La ruta que retira `@Roles` queda sin ellos en la foto actual; las ADMIN_ONLY lo conservan.
-    for (const entry of roles) {
-      const id = entry.slice(6, -' :: @Roles'.length);
+    for (const id of roles) {
       expect(fixture.routes[id]?.roles).not.toBeNull();
       expect(current.routes[id]?.roles).toBeNull();
       expect(current.routes[id]?.allowed).toEqual(fixture.routes[id]?.allowed);
     }
+  });
+
+  it('la ola 4 solo admite `@Roles` retirado de las 65 rutas y sus `@Permissions`, nunca `allowed` ni `scope`', () => {
+    const roles = routeDiffs(' :: @Roles', true);
+    expect(roles).toHaveLength(65);
+    expect(routeDiffs(' :: @Permissions', true)).toHaveLength(34);
+    // El alcance de hoy (por rol) y el de las claves nuevas coinciden en cada categoría (D-1, D-2).
+    for (const id of roles) {
+      expect(current.routes[id]?.roles).toBeNull();
+      expect(current.routes[id]?.allowed).toEqual(fixture.routes[id]?.allowed);
+      expect(current.routes[id]?.scope).toEqual(fixture.routes[id]?.scope);
+    }
+    expect(fixture.admittedDifferences.filter((entry) => entry.endsWith(' :: scope'))).toEqual([]);
+    expect(Object.values(fixture.routes).filter((route) => route.scope !== undefined)).toHaveLength(
+      25,
+    );
   });
 
   it('cubre las categorías internas, SYSTEM_ADMIN e IWANA_SUPPORT y todas las rutas de tenant', () => {

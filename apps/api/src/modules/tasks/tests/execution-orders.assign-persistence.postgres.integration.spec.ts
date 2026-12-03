@@ -25,6 +25,7 @@ import {
   ExecutionOrdersService,
   type CreateExecutionOrderFromSchedulingInput,
 } from '../services/execution-orders.service';
+import { permissionsFor } from '../../access-control/tests/role-permissions';
 
 /**
  * MOD11 T0 (CA-01 / CA-02) — contra PostgreSQL real, camino `createQueryBuilder`.
@@ -269,12 +270,12 @@ describeWithDb('Execution Orders T0 — assign() persiste contra PostgreSQL real
     // el reasignado pasa la ejecución técnica, el anterior es 404.
     await expect(
       TenantContext.run(tenantContext(), () =>
-        service.assertActorAccess(created.id, newTech, true, true),
+        service.assertActorAccess(created.id, newTech, permissionsFor(newTech), true, true),
       ),
     ).resolves.toBeUndefined();
     await expect(
       TenantContext.run(tenantContext(), () =>
-        service.assertActorAccess(created.id, oldTech, true, true),
+        service.assertActorAccess(created.id, oldTech, permissionsFor(oldTech), true, true),
       ),
     ).rejects.toMatchObject({ status: 404 });
 

@@ -987,6 +987,14 @@ describe('Consumidor bandeja (AssuranceClient) — inventario CA-1', () => {
     'rol %s: el panel abierto desde la bandeja conserva propiedades y acciones con su guarda',
     async (role, profile) => {
       mockAuth.user = { ...mockAuth.user, role };
+      // Ola 4 de ADR-120: el perfil sale de las claves, no del rol. El técnico lee y opera solo lo asignado.
+      if (role === UserRole.TECHNICIAN) {
+        mockGrantedPermissions.current = new Set([
+          AccessPermissionKey.ASSURANCE_TICKETS_READ_ASSIGNED,
+          AccessPermissionKey.ASSURANCE_TICKETS_MANAGE_ASSIGNED,
+          AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ_ASSIGNED,
+        ]);
+      }
       const ticket = fullTicket({ status: TicketStatus.IN_PROGRESS });
       primeTicketApi(ticket);
       const user = userEvent.setup();

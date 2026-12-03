@@ -23,7 +23,7 @@ function grantCreateTask() {
   mockUsePermissions.mockReturnValue({
     status: 'ready',
     hasPermission: (permission: AccessPermissionKey) =>
-      permission === AccessPermissionKey.OPERATIONS_TASKS_MANAGE,
+      permission === AccessPermissionKey.OPERATIONS_TASKS_CREATE,
     hasAnyPermission: () => false,
   });
 }
@@ -70,6 +70,21 @@ describe('OperationsCreateTaskAction (M3.1)', () => {
       'href',
       '/dashboard/operations/tasks/new',
     );
+  });
+
+  it.each([
+    [AccessPermissionKey.OPERATIONS_TASKS_CREATE_CRM_INSTALLATION, true],
+    [AccessPermissionKey.OPERATIONS_TASKS_MANAGE, false],
+  ])('con solo %s el CTA se pinta: %s (ola 4, sigue a la clave de POST /tasks)', (key, shown) => {
+    mockUsePermissions.mockReturnValue({
+      status: 'ready',
+      hasPermission: (permission: AccessPermissionKey) => permission === key,
+      hasAnyPermission: () => false,
+    });
+
+    render(<OperationsCreateTaskAction />);
+
+    expect(screen.queryByRole('link', { name: 'Crear tarea' }) !== null).toBe(shown);
   });
 
   it('sin permiso de creación no pinta el CTA', () => {

@@ -1,7 +1,12 @@
-import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  NotFoundException,
+} from '@nestjs/common';
 import type { DataSource, QueryRunner } from 'typeorm';
 import { runInTenantSchema } from '@iwana/db';
-import { UserRole } from '@iwana/shared';
+import { AccessPermissionKey, UserRole } from '@iwana/shared';
 import type { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
 import type { CrmSubscriberReadPort } from '../../crm/ports/crm-subscriber-read.port';
 import type { TicketAttachmentMediaPort } from '../ports/ticket-attachment-media.port';
@@ -72,6 +77,11 @@ const png = (name: string) => ({
 });
 const run = runInTenantSchema as jest.MockedFunction<typeof runInTenantSchema>;
 
+const SIN_INTERNOS: ReadonlySet<string> = new Set();
+const CON_INTERNOS: ReadonlySet<string> = new Set([
+  AccessPermissionKey.ASSURANCE_TICKETS_INTERNAL_COMMENTS_READ,
+]);
+
 describe('TicketAttachmentsService', () => {
   beforeEach(() => jest.clearAllMocks());
 
@@ -83,6 +93,7 @@ describe('TicketAttachmentsService', () => {
         { body: 'Evidencia', isInternal: false },
         [png('foto.png'), png('C:\\tmp\\informe.exe')],
         support,
+        'ALL',
       )
       .catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(BadRequestException);
@@ -104,6 +115,7 @@ describe('TicketAttachmentsService', () => {
         { body: 'x', isInternal: false },
         Array.from({ length: 11 }, (_, index) => png(`f${index}.png`)),
         support,
+        'ALL',
       ),
     ).rejects.toMatchObject({ response: { code: 'TICKET_ATTACHMENTS_TOO_MANY' } });
     expect(media.inspect).not.toHaveBeenCalled();
@@ -128,6 +140,7 @@ describe('TicketAttachmentsService', () => {
         { body: 'x', isInternal: false },
         [png('a.png'), png('b.png')],
         support,
+        'ALL',
       ),
     ).rejects.toMatchObject({
       response: {
@@ -155,6 +168,7 @@ describe('TicketAttachmentsService', () => {
       { body: 'Foto', isInternal: true },
       [png('foto.png')],
       support,
+      'ALL',
     );
     expect(result.attachments).toEqual([
       {
@@ -171,6 +185,69 @@ describe('TicketAttachmentsService', () => {
       expect.anything(),
     );
     expect(media.startAnalysis).toHaveBeenCalledWith('tenant_001', [ASSET]);
+  });
+
+  describe('alcance «asignados» (ADR-120 ola 4, SEC4-01)', () => {
+    const lockCalls = (manager: { findOne: jest.Mock }) =>
+      manager.findOne.mock.calls.filter(([, options]) => options?.lock);
+
+    it('ticket ajeno: 403 sin bloqueo, sin escribir y sin tocar el almacenamiento', async () => {
+      const media = mediaPort();
+      const { service } = build(media);
+      const manager = {
+        findOne: jest.fn().mockResolvedValue({ id: TICKET, assignedUserId: 'otro-tecnico' }),
+        create: jest.fn(),
+        save: jest.fn(),
+      };
+      run.mockImplementation(async (_ds, _schema, fn) => fn({ manager } as unknown as QueryRunner));
+      await expect(
+        service.createCommentWithAttachments(
+          TICKET,
+          { body: 'x', isInternal: false },
+          [png('a.png')],
+          technician,
+          'ASSIGNED',
+        ),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      expect(lockCalls(manager)).toHaveLength(0);
+      expect(manager.save).not.toHaveBeenCalled();
+      expect(media.store).not.toHaveBeenCalled();
+    });
+
+    it('ticket asignado al actor: entra y toma el bloqueo después de comprobar el alcance', async () => {
+      const media = mediaPort();
+      media.store.mockResolvedValue({ mediaAssetId: ASSET });
+      const { service } = build(media);
+      const manager = {
+        findOne: jest.fn().mockResolvedValue({ id: TICKET, assignedUserId: technician.sub }),
+        create: jest.fn((_entity: unknown, value: object) => value),
+        save: jest.fn(async (_entity: unknown, value: object) => ({ id: ATTACHMENT, ...value })),
+      };
+      run.mockImplementation(async (_ds, _schema, fn) => fn({ manager } as unknown as QueryRunner));
+      const result = await service.createCommentWithAttachments(
+        TICKET,
+        { body: 'Foto', isInternal: false },
+        [png('foto.png')],
+        technician,
+        'ASSIGNED',
+      );
+      expect(result.attachments).toHaveLength(1);
+      expect(lockCalls(manager)).toHaveLength(1);
+    });
+
+    it('listar y firmar adjuntos de un ticket ajeno responde 403', async () => {
+      const { service } = build();
+      const manager = {
+        findOne: jest.fn().mockResolvedValue({ id: TICKET, assignedUserId: 'otro-tecnico' }),
+      };
+      run.mockImplementation(async (_ds, _schema, fn) => fn({ manager } as unknown as QueryRunner));
+      await expect(
+        service.listForTicket(TICKET, technician, 'ASSIGNED', SIN_INTERNOS),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      await expect(
+        service.signLink(TICKET, ATTACHMENT, 'inline', technician, 'ASSIGNED', SIN_INTERNOS),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+    });
   });
 
   describe('signLink', () => {
@@ -199,7 +276,7 @@ describe('TicketAttachmentsService', () => {
       const qb = withAttachment(null);
       const { service, media } = build();
       await expect(
-        service.signLink(TICKET, ATTACHMENT, 'inline', technician),
+        service.signLink(TICKET, ATTACHMENT, 'inline', technician, 'ALL', SIN_INTERNOS),
       ).rejects.toBeInstanceOf(NotFoundException);
       expect(qb.andWhere).toHaveBeenCalledWith('c.is_internal = FALSE');
       expect(media.signDownload).not.toHaveBeenCalled();
@@ -211,7 +288,9 @@ describe('TicketAttachmentsService', () => {
       media.readStatuses.mockResolvedValue(new Map([[ASSET, 'AVAILABLE']]));
       media.signDownload.mockResolvedValue({ url: 'https://firmado', expiresAt: new Date(0) });
       const { service } = build(media);
-      await expect(service.signLink(TICKET, ATTACHMENT, 'attachment', support)).resolves.toEqual({
+      await expect(
+        service.signLink(TICKET, ATTACHMENT, 'attachment', support, 'ALL', CON_INTERNOS),
+      ).resolves.toEqual({
         url: 'https://firmado',
         expiresAt: new Date(0).toISOString(),
         filename: 'acta.pdf',
@@ -237,7 +316,7 @@ describe('TicketAttachmentsService', () => {
       );
       const { service } = build(media);
       const error = await service
-        .signLink(TICKET, ATTACHMENT, 'inline', support)
+        .signLink(TICKET, ATTACHMENT, 'inline', support, 'ALL', CON_INTERNOS)
         .catch((caught: unknown) => caught);
       expect(error).toBeInstanceOf(ConflictException);
       expect((error as ConflictException).getResponse()).toMatchObject({ code });

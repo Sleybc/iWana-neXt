@@ -1,4 +1,8 @@
 import { AccessPermissionKey, type TicketPartyProfileKind } from '@iwana/shared';
+import {
+  EXECUTION_ORDERS_READ_PERMISSIONS,
+  hasAnyOf,
+} from '@/components/access-control/permission-groups';
 import { buildPendingVisitInboxHref } from '@/components/scheduling/pending-visit-scheduling-handoff';
 import { buildAgendaEventHref } from '@/components/scheduling/agenda-event-link';
 
@@ -18,7 +22,7 @@ type HasPermission = (permission: AccessPermissionKey) => boolean;
 
 /**
  * Claves con las que el servidor nombra al suscriptor del ticket y busca por cliente (ADR-120
- * SR-07, hasta la ola 4); el listado, la ficha o la ficha asignada bastan.
+ * SR-07 y ola 4 D-6); el listado, la ficha o la ficha asignada bastan.
  */
 export const TICKET_CLIENT_SEARCH_PERMISSIONS: readonly AccessPermissionKey[] = [
   AccessPermissionKey.CRM_SUBSCRIBERS_LIST,
@@ -71,15 +75,12 @@ export function getTicketVisitHref(
   return buildPendingVisitInboxHref(visitId);
 }
 
-/** Orden de ejecución en su consola (`?executionOrderId=`); exige `operations.execution_orders.read`. */
+/** Orden de ejecución en su consola (`?executionOrderId=`); exige `read` o `read_assigned` de órdenes de ejecución. */
 export function getTicketExecutionOrderHref(
   executionOrderId: string | null | undefined,
   hasPermission: HasPermission,
 ): string | null {
-  if (
-    !isUuid(executionOrderId) ||
-    !hasPermission(AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ)
-  ) {
+  if (!isUuid(executionOrderId) || !hasAnyOf(hasPermission, EXECUTION_ORDERS_READ_PERMISSIONS)) {
     return null;
   }
   return `/dashboard/operations/execution-orders?executionOrderId=${encodeURIComponent(executionOrderId)}`;

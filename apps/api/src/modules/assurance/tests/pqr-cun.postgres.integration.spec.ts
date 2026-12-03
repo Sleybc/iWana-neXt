@@ -302,7 +302,12 @@ describeWithDb('Assurance PQR — CUN en PostgreSQL real', () => {
     const before = (await cunOf(id)).pqr_cun;
 
     await inTenant(() =>
-      service.transitionStatus(id, { status: TicketStatus.CANCELLED, notes: 'Duplicada' }, actor),
+      service.transitionStatus(
+        id,
+        { status: TicketStatus.CANCELLED, notes: 'Duplicada' },
+        actor,
+        'ALL',
+      ),
     );
 
     expect(before).not.toBeNull();

@@ -208,7 +208,7 @@ describeWithDb('MOD10 bandeja con colas — PostgreSQL real', () => {
   }
 
   const list = (query: Record<string, unknown> = {}) =>
-    inTenant(() => tickets.list({ limit: 100, ...query } as never, actor));
+    inTenant(() => tickets.list({ limit: 100, ...query } as never, actor, 'ALL', permissions));
   const listIds = async (query: Record<string, unknown> = {}) =>
     ((await list(query)).data as Array<{ id: string }>).map((row) => row.id).sort();
   const summary = () => inTenant(() => dashboard.getSummary(actorId));
@@ -430,7 +430,6 @@ describeWithDb('MOD10 bandeja con colas — PostgreSQL real', () => {
       {} as never,
       undefined,
       undefined,
-      { getEffectivePermissionsForUser: async () => permissions } as never,
       undefined,
     );
     dashboard = new AssuranceDashboardService(single);

@@ -118,10 +118,10 @@ function setup(status: TicketStatus) {
 
 type Ctx = ReturnType<typeof setup>;
 const operations: Array<[string, (ctx: Ctx) => Promise<unknown>]> = [
-  ['comentar', (c) => c.comments.addComment(TICKET, { body: 'Hola' }, support)],
+  ['comentar', (c) => c.comments.addComment(TICKET, { body: 'Hola' }, support, 'ALL')],
   [
     'comentar con nota interna',
-    (c) => c.comments.addComment(TICKET, { body: 'Nota', isInternal: true }, support),
+    (c) => c.comments.addComment(TICKET, { body: 'Nota', isInternal: true }, support, 'ALL'),
   ],
   [
     'comentar con adjuntos',
@@ -131,6 +131,7 @@ const operations: Array<[string, (ctx: Ctx) => Promise<unknown>]> = [
         { body: 'Evidencia', isInternal: false },
         [{ buffer: Buffer.from('png'), mimetype: 'image/png', originalname: 'a.png' }],
         support,
+        'ALL',
       ),
   ],
   ['reasignar', (c) => c.tickets.assign(TICKET, { assignedUserId: USER }, support)],
@@ -140,21 +141,28 @@ const operations: Array<[string, (ctx: Ctx) => Promise<unknown>]> = [
   ],
   [
     'reasignar por actualización',
-    (c) => c.tickets.update(TICKET, { assignedUserId: USER }, support),
+    (c) => c.tickets.update(TICKET, { assignedUserId: USER }, support, 'ALL'),
   ],
   [
     'cambiar área por actualización',
-    (c) => c.tickets.update(TICKET, { queueName: TicketQueue.NOC }, support),
+    (c) => c.tickets.update(TICKET, { queueName: TicketQueue.NOC }, support, 'ALL'),
   ],
-  ['corregir asunto', (c) => c.tickets.update(TICKET, { subject: 'Asunto corregido' }, support)],
-  ['corregir descripción', (c) => c.tickets.update(TICKET, { description: 'Detalle' }, support)],
+  [
+    'corregir asunto',
+    (c) => c.tickets.update(TICKET, { subject: 'Asunto corregido' }, support, 'ALL'),
+  ],
+  [
+    'corregir descripción',
+    (c) => c.tickets.update(TICKET, { description: 'Detalle' }, support, 'ALL'),
+  ],
   [
     'cambiar prioridad',
-    (c) => c.tickets.update(TICKET, { priority: TicketPriority.HIGH }, support),
+    (c) => c.tickets.update(TICKET, { priority: TicketPriority.HIGH }, support, 'ALL'),
   ],
   [
     'cambiar decisión de campo',
-    (c) => c.tickets.update(TICKET, { fieldDecision: TicketFieldDecision.NOT_REQUIRED }, support),
+    (c) =>
+      c.tickets.update(TICKET, { fieldDecision: TicketFieldDecision.NOT_REQUIRED }, support, 'ALL'),
   ],
   [
     'vincular orden de trabajo',
@@ -167,7 +175,8 @@ const operations: Array<[string, (ctx: Ctx) => Promise<unknown>]> = [
 ];
 
 /** Solicitar visita: en terminales 409; en el resto conserva su propia validación de estado. */
-const requestField = (c: Ctx) => c.tickets.requestFieldService(TICKET, { notes: null }, support);
+const requestField = (c: Ctx) =>
+  c.tickets.requestFieldService(TICKET, { notes: null }, support, 'ALL');
 
 describe('Ticket cerrado en solo lectura (spec 2026-11-20, CA-1/CA-2)', () => {
   beforeEach(() => jest.clearAllMocks());

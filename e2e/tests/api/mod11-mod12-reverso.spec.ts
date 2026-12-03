@@ -410,7 +410,10 @@ test.describe('MOD11 ↔ MOD12 reverso con stack vivo (V4-R)', () => {
         )[0].id,
       );
       for (const permission of [
-        'operations.execution_orders.read',
+        // Ola 4 (D-3): ejecutar exige `read_assigned` + `execute`; con `read` se supervisa y no se ejecuta.
+        role === 'NOC'
+          ? 'operations.execution_orders.read'
+          : 'operations.execution_orders.read_assigned',
         role === 'NOC'
           ? 'operations.execution_orders.supervise'
           : 'operations.execution_orders.execute',

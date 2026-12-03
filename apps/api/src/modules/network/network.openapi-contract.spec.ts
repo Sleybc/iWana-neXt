@@ -646,7 +646,11 @@ describe('MOD13 target OpenAPI contract', () => {
         path: '/network/provisioning/orders/{executionOrderId}/context',
         method: 'get',
         permission: {
-          anyOf: ['network.provisioning.read', 'operations.execution_orders.read'],
+          anyOf: [
+            'network.provisioning.read',
+            'operations.execution_orders.read',
+            'operations.execution_orders.read_assigned',
+          ],
         },
       },
     ];
@@ -662,7 +666,12 @@ describe('MOD13 target OpenAPI contract', () => {
         expect(current['x-permission-conditions']).toEqual([
           {
             permission: 'operations.execution_orders.read',
-            when: 'actor is assigned to the execution order',
+            when: 'actor is assigned to the execution order and lacks network.provisioning.read',
+            projection: 'TechnicianProvisioningViewDto',
+          },
+          {
+            permission: 'operations.execution_orders.read_assigned',
+            when: 'actor is assigned to the execution order and lacks network.provisioning.read',
             projection: 'TechnicianProvisioningViewDto',
           },
         ]);

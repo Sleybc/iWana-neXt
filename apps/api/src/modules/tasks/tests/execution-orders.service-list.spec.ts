@@ -124,7 +124,7 @@ describe('ExecutionOrdersService.list (MOD11 F1)', () => {
     const qb = buildQb([buildOrder()]);
     mockSchema(qb);
 
-    await service.list({}, adminActor);
+    await service.list({}, adminActor, 'ALL');
 
     expect(qb.orderBy).toHaveBeenCalledWith('order.planned_window_start_at', 'DESC', 'NULLS FIRST');
     expect(qb.addOrderBy).toHaveBeenCalledWith('order.id', 'DESC');
@@ -140,7 +140,7 @@ describe('ExecutionOrdersService.list (MOD11 F1)', () => {
     ]);
     mockSchema(qb);
 
-    const result = await service.list({}, adminActor);
+    const result = await service.list({}, adminActor, 'ALL');
 
     expect(result.data[0]?.schedule).toEqual({ eventId: null, window: null });
   });
@@ -148,7 +148,7 @@ describe('ExecutionOrdersService.list (MOD11 F1)', () => {
   it('aplica scoping por actor a técnicos y no a supervisores (D1)', async () => {
     const techQb = buildQb([]);
     mockSchema(techQb);
-    await service.list({}, techActor);
+    await service.list({}, techActor, 'ASSIGNED');
     const techPredicates = techQb.andWhere.mock.calls.map((call) => String(call[0]));
     expect(techPredicates.some((p) => p.includes('order.assigned_technician_id = :actorSub'))).toBe(
       true,
@@ -165,7 +165,7 @@ describe('ExecutionOrdersService.list (MOD11 F1)', () => {
 
     const adminQb = buildQb([]);
     mockSchema(adminQb);
-    await service.list({}, adminActor);
+    await service.list({}, adminActor, 'ALL');
     const adminPredicates = adminQb.andWhere.mock.calls.map((call) => String(call[0]));
     expect(adminPredicates.some((p) => p.includes(':actorSub'))).toBe(false);
   });
@@ -181,7 +181,7 @@ describe('ExecutionOrdersService.list (MOD11 F1)', () => {
     const qb = buildQb([]);
     mockSchema(qb);
 
-    await service.list({}, contractorActor);
+    await service.list({}, contractorActor, 'ASSIGNED');
 
     const predicates = qb.andWhere.mock.calls.map((call) => String(call[0]));
     expect(predicates.some((p) => p.includes('order.assigned_technician_id = :actorSub'))).toBe(
@@ -216,6 +216,7 @@ describe('ExecutionOrdersService.list (MOD11 F1)', () => {
         windowTo: '2026-09-14T00:00:00.000Z',
       },
       adminActor,
+      'ALL',
     );
 
     expect(qb.andWhere).toHaveBeenCalledWith('order.status = :status', {
@@ -262,7 +263,7 @@ describe('ExecutionOrdersService.list (MOD11 F1)', () => {
     ]);
     mockSchema(qb);
 
-    const result = await service.list({}, adminActor);
+    const result = await service.list({}, adminActor, 'ALL');
 
     expect(result.data).toEqual([
       {
@@ -311,7 +312,7 @@ describe('ExecutionOrdersService.list (MOD11 F1)', () => {
     const qb = buildQb([buildOrder({ assignedTechnicianId: null, assignedCrewId: null })]);
     mockSchema(qb);
 
-    const result = await service.list({}, adminActor);
+    const result = await service.list({}, adminActor, 'ALL');
 
     expect(result.data[0]).not.toHaveProperty('assignee');
   });
@@ -320,7 +321,7 @@ describe('ExecutionOrdersService.list (MOD11 F1)', () => {
     const qb = buildQb([buildOrder(), buildOrder()], 42);
     mockSchema(qb);
 
-    const result = await service.list({ page: 2, limit: 20 }, adminActor);
+    const result = await service.list({ page: 2, limit: 20 }, adminActor, 'ALL');
 
     expect(qb.skip).toHaveBeenCalledWith(20);
     expect(qb.take).toHaveBeenCalledWith(20);
@@ -342,7 +343,7 @@ describe('ExecutionOrdersService.list (MOD11 F1)', () => {
     const qb = buildQb([]);
     mockSchema(qb);
 
-    const result = await service.list({ sortBy: 'status', sortDir: 'asc' }, adminActor);
+    const result = await service.list({ sortBy: 'status', sortDir: 'asc' }, adminActor, 'ALL');
 
     // applySort no reescribe el ORDER BY: solo el default + desempate.
     expect(qb.orderBy).toHaveBeenCalledTimes(1);
@@ -350,7 +351,7 @@ describe('ExecutionOrdersService.list (MOD11 F1)', () => {
   });
 
   it('rechaza page*limit sobre el tope con 400 (clampPage)', async () => {
-    await expect(service.list({ page: 101, limit: 100 }, adminActor)).rejects.toThrow(
+    await expect(service.list({ page: 101, limit: 100 }, adminActor, 'ALL')).rejects.toThrow(
       BadRequestException,
     );
     expect(mockRunInTenantSchema).not.toHaveBeenCalled();
@@ -363,7 +364,7 @@ describe('ExecutionOrdersService.list (MOD11 F1)', () => {
     // del e2e lo cubre de extremo a extremo (pendiente de entorno, D-2).
     // Nota (SEC-O1): el suite HTTP no tiene caso `?cursor=abc`.
     await expect(
-      service.list({ cursor: 'abc' } as unknown as Record<string, unknown>, adminActor),
+      service.list({ cursor: 'abc' } as unknown as Record<string, unknown>, adminActor, 'ALL'),
     ).rejects.toThrow(ZodError);
   });
 
@@ -373,7 +374,7 @@ describe('ExecutionOrdersService.list (MOD11 F1)', () => {
     const completionSpy = jest.spyOn(service, 'getCompletion');
     const syncSpy = jest.spyOn(service, 'getSyncState');
 
-    await service.list({}, adminActor);
+    await service.list({}, adminActor, 'ALL');
 
     expect(completionSpy).not.toHaveBeenCalled();
     expect(syncSpy).not.toHaveBeenCalled();
@@ -406,7 +407,7 @@ describe('ExecutionOrdersService.list (MOD11 F1)', () => {
       .mockResolvedValue(new Map([[technicianId, 'Ana Torres']]));
     service = buildServiceWithUsers({ findDisplayLabelsByIds });
 
-    const result = await service.list({}, adminActor);
+    const result = await service.list({}, adminActor, 'ALL');
 
     // Una sola query por página con ids distintos: nunca una por fila.
     expect(findDisplayLabelsByIds).toHaveBeenCalledTimes(1);
@@ -433,7 +434,7 @@ describe('ExecutionOrdersService.list (MOD11 F1)', () => {
       findDisplayLabelsByIds: jest.fn().mockResolvedValue(new Map()),
     });
 
-    const result = await service.list({}, adminActor);
+    const result = await service.list({}, adminActor, 'ALL');
 
     expect(result.data[0]!.assignee).toEqual({ type: 'TECHNICIAN', id: technicianId });
     expect(result.data[0]!.assignee).not.toHaveProperty('displayLabel');
@@ -456,7 +457,7 @@ describe('ExecutionOrdersService.list (MOD11 F1)', () => {
     const findDisplayLabelsByIds = jest.fn().mockResolvedValue(new Map());
     service = buildServiceWithUsers({ findDisplayLabelsByIds });
 
-    await service.list({}, adminActor);
+    await service.list({}, adminActor, 'ALL');
 
     expect(findDisplayLabelsByIds).not.toHaveBeenCalled();
   });

@@ -8,6 +8,10 @@ import type {
   ServiceProvisioningDto,
   TechnicianProvisioningViewDto,
 } from '@iwana/shared';
+import {
+  EXECUTION_ORDERS_READ_PERMISSIONS,
+  hasAnyOf,
+} from '@/components/access-control/permission-groups';
 import { usePermissions } from '@/components/access-control/permissions-context';
 import { NETWORK_PROVISIONING_COPY } from '@/components/network/network-provisioning-labels';
 import { ApiError, contractSigningApi, networkApi } from '@/lib/api-client';
@@ -63,9 +67,7 @@ export function useExecutionOrderProvisioning({
 }): ExecutionOrderProvisioningState {
   const { hasPermission } = usePermissions();
   const canRead = hasPermission(AccessPermissionKey.NETWORK_PROVISIONING_READ);
-  const canReadExecutionOrders = hasPermission(
-    AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ,
-  );
+  const canReadExecutionOrders = hasAnyOf(hasPermission, EXECUTION_ORDERS_READ_PERMISSIONS);
   const [context, setContext] = useState<ProvisioningOrderContextDto | null>(null);
   const [technicianView, setTechnicianView] = useState<TechnicianProvisioningViewDto | null>(null);
   const [technicianContract, setTechnicianContract] = useState<ExecutionOrderContract | null>(null);

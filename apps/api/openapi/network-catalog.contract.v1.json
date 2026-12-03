@@ -3204,12 +3204,21 @@
         "summary": "Consultar el contexto de aprovisionamiento de una orden",
         "tags": ["network-provisioning"],
         "x-required-permissions": {
-          "anyOf": ["network.provisioning.read", "operations.execution_orders.read"]
+          "anyOf": [
+            "network.provisioning.read",
+            "operations.execution_orders.read",
+            "operations.execution_orders.read_assigned"
+          ]
         },
         "x-permission-conditions": [
           {
             "permission": "operations.execution_orders.read",
-            "when": "actor is assigned to the execution order",
+            "when": "actor is assigned to the execution order and lacks network.provisioning.read",
+            "projection": "TechnicianProvisioningViewDto"
+          },
+          {
+            "permission": "operations.execution_orders.read_assigned",
+            "when": "actor is assigned to the execution order and lacks network.provisioning.read",
             "projection": "TechnicianProvisioningViewDto"
           }
         ]

@@ -51,9 +51,28 @@ jest.mock('../../auth/guards/jwt-auth.guard', () => ({
   },
 }));
 
+// Resuelve el alcance con los permisos de la plantilla de la categoría, como el guard real
+// (ADR-120 ola 4): sin ninguna de las claves de la ruta, 403.
 jest.mock('../../access-control/guards/permissions.guard', () => ({
   PermissionsGuard: class PermissionsGuard {
-    canActivate() {
+    canActivate(context: {
+      switchToHttp: () => { getRequest: () => Record<string, unknown> & { user?: JwtPayload } };
+      getHandler: () => object;
+    }) {
+      const { permissionsFor } = jest.requireActual(
+        '../../access-control/tests/role-permissions',
+      ) as typeof import('../../access-control/tests/role-permissions');
+      const req = context.switchToHttp().getRequest();
+      const granted = permissionsFor({ role: req.user?.role ?? '' });
+      const required: string[] = Reflect.getMetadata('permissions', context.getHandler()) ?? [];
+      const scoped = Reflect.getMetadata('readScopePermissions', context.getHandler()) as
+        | { all: string }
+        | undefined;
+      if (required.length > 0 && !required.some((key) => granted.has(key))) {
+        throw new ForbiddenException();
+      }
+      req.readAccessScope = scoped && !granted.has(scoped.all) ? 'ASSIGNED' : 'ALL';
+      req.effectivePermissions = [...granted];
       return true;
     }
   },
@@ -236,6 +255,8 @@ describe('AssuranceController — adjuntos de tickets (HTTP)', () => {
       ATTACHMENT,
       'attachment',
       expect.objectContaining({ sub: 'support-001' }),
+      'ALL',
+      expect.any(Set),
     );
     await request(app.getHttpServer())
       .get(`/api/v1/assurance/tickets/${TICKET}/attachments/${ATTACHMENT}/link?disposition=otro`)

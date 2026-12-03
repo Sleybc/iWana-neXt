@@ -1,15 +1,15 @@
-import { AccessPermissionKey, TicketStatus, TicketType, UserRole } from '@iwana/shared';
+import { AccessPermissionKey, TicketStatus, TicketType } from '@iwana/shared';
 import {
   allowedTicketTransitions,
   canChangeTicketStatus,
   isValidTicketTransition,
   needsPqrCompletionCheck,
-  TICKET_STATUS_CHANGE_ROLES,
   VALID_TRANSITIONS,
 } from './ticket-transitions';
 
 const MANAGE = new Set<string>([AccessPermissionKey.ASSURANCE_TICKETS_MANAGE]);
-const support = { sub: 'support-1', role: UserRole.SUPPORT };
+const MANAGE_ASSIGNED = new Set<string>([AccessPermissionKey.ASSURANCE_TICKETS_MANAGE_ASSIGNED]);
+const support = { sub: 'support-1' };
 const ticket = (
   status: TicketStatus,
   overrides: Partial<{ type: TicketType; assignedUserId: string | null }> = {},
@@ -128,30 +128,21 @@ describe('ticket-transitions — destinos de estado para quien consulta', () => 
       );
     });
 
-    it('vacío para roles fuera del techo del PATCH, aun con el permiso', () => {
-      for (const role of [UserRole.AUDITOR, UserRole.SALES, UserRole.ACCOUNTANT]) {
-        expect(
-          allowedTicketTransitions(ticket(TicketStatus.OPEN), { sub: 'x', role }, MANAGE, true),
-        ).toEqual([]);
-      }
+    it('vacío con solo lectura: el rol ya no decide, lo decide el permiso (ADR-120 D-5)', () => {
+      const readOnly = new Set<string>([AccessPermissionKey.ASSURANCE_TICKETS_READ]);
+      expect(
+        allowedTicketTransitions(ticket(TicketStatus.OPEN), { sub: 'x' }, readOnly, true),
+      ).toEqual([]);
     });
 
-    it('técnico y contratista solo sobre el ticket que tienen asignado', () => {
-      for (const role of [UserRole.TECHNICIAN, UserRole.CONTRACTOR]) {
-        const actor = { sub: 'tech-1', role };
-        expect(canChangeTicketStatus({ assignedUserId: 'otro' }, actor, MANAGE)).toBe(false);
-        expect(canChangeTicketStatus({ assignedUserId: 'tech-1' }, actor, MANAGE)).toBe(true);
-      }
-    });
-
-    it('el techo coincide con el decorador del PATCH', () => {
-      expect([...TICKET_STATUS_CHANGE_ROLES]).toEqual([
-        UserRole.ADMIN,
-        UserRole.NOC,
-        UserRole.SUPPORT,
-        UserRole.TECHNICIAN,
-        UserRole.CONTRACTOR,
-      ]);
+    it('con manage_assigned solo sobre el ticket que tiene asignado; con manage, sobre cualquiera', () => {
+      const actor = { sub: 'tech-1' };
+      expect(canChangeTicketStatus({ assignedUserId: 'otro' }, actor, MANAGE_ASSIGNED)).toBe(false);
+      expect(canChangeTicketStatus({ assignedUserId: null }, actor, MANAGE_ASSIGNED)).toBe(false);
+      expect(canChangeTicketStatus({ assignedUserId: 'tech-1' }, actor, MANAGE_ASSIGNED)).toBe(
+        true,
+      );
+      expect(canChangeTicketStatus({ assignedUserId: 'otro' }, actor, MANAGE)).toBe(true);
     });
   });
 });

@@ -4,8 +4,9 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { ArrowLeft, SearchX } from 'lucide-react';
-import { UserRole } from '@iwana/shared';
+import { AccessPermissionKey, UserRole } from '@iwana/shared';
 import type { InternalUser } from '@/lib/api-client';
+import { usePermissions } from '@/components/access-control/permissions-context';
 import { useAuth } from '@/components/auth/AuthProvider';
 import { PageHeader } from '@/components/layout/PageHeader';
 import {
@@ -17,7 +18,7 @@ import { AssuranceTicketDetail } from './AssuranceTicketDetail';
 import { ASSURANCE_PATH, getAssuranceCreateFromTicketPath } from './assurance-routes';
 import { AssuranceAccessState } from './assurance-ui';
 import {
-  getAssuranceRoleAccess,
+  getAssuranceAccess,
   loadOperationalUsers,
   useAssuranceTicketDetail,
 } from './use-assurance-ticket-detail';
@@ -45,14 +46,15 @@ const backLink = (
 /**
  * Página propia del ticket (`/dashboard/assurance/tickets/[id]`, spec MOD10 §3 K y CA-11): el
  * mismo contenido que el panel, con la misma carga de datos y los mismos permisos que la bandeja.
- * El permiso de página (`assurance.tickets.read`) lo aplica el layout de la mesa de ayuda.
+ * El permiso de página (`read` o `read_assigned`) lo aplica el layout de la mesa de ayuda.
  */
 export function AssuranceTicketPageClient() {
   const params = useParams<{ id: string }>();
   const ticketId = readTicketId(params?.id);
   const router = useRouter();
   const { user, isLoading: authLoading } = useAuth();
-  const { canView, canManage } = getAssuranceRoleAccess(user?.role);
+  const { hasPermission } = usePermissions();
+  const { canView, canManage, canOperate } = getAssuranceAccess(hasPermission);
   const [assignees, setAssignees] = useState<InternalUser[]>([]);
   const ticketDetail = useAssuranceTicketDetail();
   const { open } = ticketDetail;
@@ -106,9 +108,11 @@ export function AssuranceTicketPageClient() {
       isLoading={ticketDetail.detailProps.isLoading || (!ticket && !error)}
       assignees={assignees}
       canManage={canManage}
-      canOperate={canView}
+      canOperate={canOperate}
       canConfigurePqrOperatorCode={user?.role === UserRole.ADMIN}
-      canCorrectPqrReceivedAt={user?.role === UserRole.ADMIN}
+      canCorrectPqrReceivedAt={hasPermission(
+        AccessPermissionKey.ASSURANCE_TICKETS_PQR_RECEIVED_AT_CORRECT,
+      )}
       emptyDescription="Vuelve a la mesa de ayuda para elegir otro caso."
       // Ticket cerrado: la creación vive en Mesa de ayuda; se abre allí con su cliente (§2).
       onCreateFollowUpTicket={

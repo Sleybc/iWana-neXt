@@ -1,0 +1,40 @@
+{
+  "comment": "Claves de la ola 4 de ADR-120 (tareas, órdenes de ejecución y soporte, migración 232) y su par con alcance. Lo lee db:adr120:ola4-pending; lo verifica adr120-ola4-pending-confirmation.test.mjs contra OLA4_232_CEILINGS.",
+  "keys": [
+    "assurance.dashboard.read",
+    "assurance.dashboard.series.read",
+    "assurance.sla_policies.manage",
+    "assurance.sla_policies.read",
+    "assurance.tickets.internal_comments.read",
+    "assurance.tickets.manage",
+    "assurance.tickets.manage_assigned",
+    "assurance.tickets.pqr_received_at.correct",
+    "assurance.tickets.read",
+    "assurance.tickets.read_assigned",
+    "operations.execution_events.redrive",
+    "operations.execution_order_templates.manage",
+    "operations.execution_order_templates.read",
+    "operations.execution_orders.execute",
+    "operations.execution_orders.read",
+    "operations.execution_orders.read_assigned",
+    "operations.execution_orders.reconcile",
+    "operations.execution_orders.relay_health.read",
+    "operations.execution_orders.supervise",
+    "operations.tasks.create",
+    "operations.tasks.create_crm_installation",
+    "operations.tasks.manage",
+    "operations.tasks.read",
+    "operations.tasks.read_assigned",
+    "operations.tasks.read_own",
+    "operations.tasks.transition",
+    "operations.tasks.transition_assigned"
+  ],
+  "scopedEquivalents": {
+    "assurance.tickets.manage": ["assurance.tickets.manage_assigned"],
+    "assurance.tickets.read": ["assurance.tickets.read_assigned"],
+    "operations.execution_orders.read": ["operations.execution_orders.read_assigned"],
+    "operations.tasks.create": ["operations.tasks.create_crm_installation"],
+    "operations.tasks.read": ["operations.tasks.read_assigned", "operations.tasks.read_own"],
+    "operations.tasks.transition": ["operations.tasks.transition_assigned"]
+  }
+}

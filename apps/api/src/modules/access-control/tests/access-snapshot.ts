@@ -8,7 +8,10 @@ import { OpportunitiesPortalSearchProvider } from '../../crm/portal-search/oppor
 import { SubscribersPortalSearchProvider } from '../../crm/portal-search/subscribers-portal-search.provider';
 import { subscriberListFieldsFor } from '../../crm/subscribers/subscriber-projection';
 import { SerializedAssetsPortalSearchProvider } from '../../inventory/portal-search/serialized-assets-portal-search.provider';
-import type { PortalSearchProvider } from '../../search/ports/portal-search-provider.port';
+import {
+  portalSearchPermissionKeys,
+  type PortalSearchProvider,
+} from '../../search/ports/portal-search-provider.port';
 import { ExecutionOrdersPortalSearchProvider } from '../../tasks/execution-orders-portal-search.provider';
 import { UsersPortalSearchProvider } from '../../users/users-portal-search.provider';
 import {
@@ -16,12 +19,17 @@ import {
   MOD00_ACCESS_V2_SYSTEM_ROLE_TEMPLATES,
 } from '../access-control.constants';
 import {
+  resolveReadAccessScope,
+  type ReadAccessScope,
+} from '../decorators/read-scope-permissions.decorator';
+import {
   AUDIENCE_GUARD,
   INTERNAL_TENANT_ROLES,
   PLATFORM_ROLES,
   collectRoutes,
   isAllowedToday,
   isTenantRoute,
+  type RouteRecord,
 } from './access-route-inventory';
 import {
   SUBSCRIBER_SURFACE_ROUTES,
@@ -45,6 +53,12 @@ export interface RouteSnapshot {
   guards: string[];
   /** Categorías que hoy pasan los guards aplicados. */
   allowed: string[];
+  /**
+   * Ola 4 (D-1): alcance con que cada categoría permitida pasa la ruta (`ALL`, `ASSIGNED`, `OWN`
+   * o la unión), derivado de las claves de su plantilla. Solo en las rutas cuyo servicio filtra
+   * por recurso; las de CRM Suscriptores lo resuelven con el puerto de asignación.
+   */
+  scope?: Record<string, ReadAccessScope>;
 }
 
 export interface AccessSnapshot {
@@ -97,6 +111,24 @@ function portalSearchProviders(): PortalSearchProvider[] {
   ];
 }
 
+/** Alcance de cada categoría permitida en una ruta cuyo servicio filtra por recurso (ola 4). */
+function scopeOf(
+  route: RouteRecord,
+  allowed: readonly string[],
+  templates: ReadonlyMap<string, ReadonlySet<AccessPermissionKey> | null>,
+): Record<string, ReadAccessScope> | undefined {
+  if (!route.readScope || route.interceptors.includes('SubscriberAssignedScopeInterceptor')) {
+    return undefined;
+  }
+  const readScope = route.readScope;
+  return Object.fromEntries(
+    allowed.flatMap((role) => {
+      const scope = resolveReadAccessScope(templates.get(role) ?? new Set(), readScope);
+      return scope ? [[role, scope] as const] : [];
+    }),
+  );
+}
+
 export async function buildAccessSnapshot(
   admittedDifferences: string[] = [],
   planDifferences: string[] = [],
@@ -105,6 +137,10 @@ export async function buildAccessSnapshot(
 
   const routes: Record<string, RouteSnapshot> = {};
   for (const route of collectRoutes().filter(isTenantRoute)) {
+    const allowed = SNAPSHOT_ROLES.filter((role) =>
+      isAllowedToday(route, role, templates.get(role) ?? null),
+    );
+    const scope = scopeOf(route, allowed, templates);
     routes[route.id] = {
       source: `${route.controller}.${route.handler}`,
       roles: route.roles ? [...route.roles].sort() : null,
@@ -112,9 +148,8 @@ export async function buildAccessSnapshot(
       // El guard de audiencia no entra en la lista: su efecto está en `allowed`, y que `allowed`
       // no cambie prueba que cada declaración es el conjunto exacto de hoy. El gate lo exige.
       guards: route.guards.filter((guard) => guard !== AUDIENCE_GUARD),
-      allowed: SNAPSHOT_ROLES.filter((role) =>
-        isAllowedToday(route, role, templates.get(role) ?? null),
-      ),
+      allowed,
+      ...(scope ? { scope } : {}),
     };
   }
 
@@ -131,7 +166,7 @@ export async function buildAccessSnapshot(
       .filter(
         (provider) =>
           (provider.requiredRoles?.includes(role) ?? true) &&
-          templates.get(role)?.has(provider.requiredPermission) === true,
+          portalSearchPermissionKeys(provider).some((key) => templates.get(role)?.has(key)),
       )
       .map((provider) => provider.group)
       .sort();
@@ -254,6 +289,10 @@ export function diffSnapshots(before: AccessSnapshot, after: AccessSnapshot): st
     if (!sameList(was.roles, now.roles)) diffs.push(`route ${id} :: @Roles`);
     if (!sameList(was.permissions, now.permissions)) diffs.push(`route ${id} :: @Permissions`);
     if (!sameList(was.guards, now.guards)) diffs.push(`route ${id} :: guards`);
+    // Ola 4: alcance por categoría; sin él en ambas fotos no hay diferencia.
+    if (JSON.stringify(was.scope ?? null) !== JSON.stringify(now.scope ?? null)) {
+      diffs.push(`route ${id} :: scope`);
+    }
   }
 
   for (const role of INTERNAL_TENANT_ROLES) {

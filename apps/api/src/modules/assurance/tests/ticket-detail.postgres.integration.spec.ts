@@ -187,8 +187,8 @@ describeWithDb('Assurance detalle del ticket — PostgreSQL real, adaptadores re
     return id;
   }
 
-  const detail = (ticketId: string, who: JwtPayload = actor()) =>
-    inTenant(() => service.getDetail(ticketId, who));
+  const detail = (ticketId: string, who: JwtPayload = actor(), scope: 'ALL' | 'ASSIGNED' = 'ALL') =>
+    inTenant(() => service.getDetail(ticketId, who, scope, permissions));
 
   beforeAll(async () => {
     const credentials = resolveMigrationDbCredentials();
@@ -399,7 +399,6 @@ describeWithDb('Assurance detalle del ticket — PostgreSQL real, adaptadores re
       {} as never,
       new FieldServiceWorkAdapter(),
       executionOrders,
-      { getEffectivePermissionsForUser: async () => permissions } as never,
     );
   }, 480_000);
 
@@ -708,10 +707,10 @@ describeWithDb('Assurance detalle del ticket — PostgreSQL real, adaptadores re
         requesterRefId: ids.plainSubscriber,
         assignedUserId: techId,
       });
-      const own = await detail(ticketId, actor(UserRole.TECHNICIAN, techId));
+      const own = await detail(ticketId, actor(UserRole.TECHNICIAN, techId), 'ASSIGNED');
       expect(own.allowedTransitions.length).toBeGreaterThan(0);
       await expect(
-        detail(ticketId, actor(UserRole.TECHNICIAN, randomUUID())),
+        detail(ticketId, actor(UserRole.TECHNICIAN, randomUUID()), 'ASSIGNED'),
       ).rejects.toMatchObject({
         status: 403,
       });
@@ -728,7 +727,7 @@ describeWithDb('Assurance detalle del ticket — PostgreSQL real, adaptadores re
       await insertOrder({ number: 'OTE-20261115-004', annulled: true });
 
       const lookup = (number: string) =>
-        inTenant(() => service.lookupExecutionOrder(number, ticketId, actor()));
+        inTenant(() => service.lookupExecutionOrder(number, ticketId, permissions));
       expect(await lookup('OTE-20261115-001')).toMatchObject({ linkedTicket: 'NONE' });
       expect(await lookup('OTE-20261115-002')).toMatchObject({ linkedTicket: 'THIS' });
       expect(await lookup('OTE-20261115-003')).toMatchObject({ linkedTicket: 'OTHER' });
@@ -1064,7 +1063,7 @@ describeWithDb('Assurance detalle del ticket — PostgreSQL real, adaptadores re
       expect(JSON.stringify(result)).not.toMatch(/Fabio|OTE-20261117-90/u);
 
       const lookup = (number: string) =>
-        inTenant(() => service.lookupExecutionOrder(number, ticketId, actor()));
+        inTenant(() => service.lookupExecutionOrder(number, ticketId, permissions));
       await expect(lookup('OTE-20261117-901')).rejects.toMatchObject({ status: 404 });
       await expect(lookup('OTE-20261117-902')).rejects.toMatchObject({ status: 404 });
     });
@@ -1077,11 +1076,11 @@ describeWithDb('Assurance detalle del ticket — PostgreSQL real, adaptadores re
         (key) => key !== AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ,
       );
       await expect(
-        inTenant(() => service.lookupExecutionOrder('OTE-20261117-701', undefined, actor())),
+        inTenant(() => service.lookupExecutionOrder('OTE-20261117-701', undefined, permissions)),
       ).rejects.toMatchObject({ status: 403 });
       permissions = ALL_READ;
       await expect(
-        inTenant(() => service.lookupExecutionOrder('OTE-20261117-701', undefined, actor())),
+        inTenant(() => service.lookupExecutionOrder('OTE-20261117-701', undefined, permissions)),
       ).resolves.toMatchObject({ number: 'OTE-20261117-701', linkedTicket: 'NONE' });
     });
   });
@@ -1095,12 +1094,13 @@ describeWithDb('Assurance detalle del ticket — PostgreSQL real, adaptadores re
           ticketId,
           { status: TicketStatus.RESOLVED, notes: 'Servicio restablecido' },
           actor(),
+          'ALL',
         ),
       );
       expect(resolved.status).toBe(TicketStatus.RESOLVED);
 
       const closed = await inTenant(() =>
-        service.transitionStatus(ticketId, { status: TicketStatus.CLOSED }, actor()),
+        service.transitionStatus(ticketId, { status: TicketStatus.CLOSED }, actor(), 'ALL'),
       );
       expect(closed.status).toBe(TicketStatus.CLOSED);
 

@@ -332,7 +332,7 @@ describeWithDb('Execution Orders E2 — despacho contra PostgreSQL real', () => 
     const actual: string[] = [];
     for (let page = 1; page <= Math.ceil(ids.length / 2); page += 1) {
       const response = await TenantContext.run(tenantContext(), () =>
-        service.list({ organizationSiteId, page, limit: 2 }, supervisor),
+        service.list({ organizationSiteId, page, limit: 2 }, supervisor, 'ALL'),
       );
       actual.push(...response.data.map((order) => order.id));
     }

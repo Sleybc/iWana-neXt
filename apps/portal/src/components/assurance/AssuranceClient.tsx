@@ -70,7 +70,7 @@ import {
   formatPqrCreatedMessage,
 } from './assurance-ticket-model';
 import {
-  getAssuranceRoleAccess,
+  getAssuranceAccess,
   loadOperationalUsers,
   mapAssuranceError,
   useAssuranceTicketDetail,
@@ -197,10 +197,16 @@ function AssuranceClientInner() {
   const [assigningTicketId, setAssigningTicketId] = useState<string | null>(null);
   const [assignError, setAssignError] = useState<string | null>(null);
 
-  const { canView: canViewAssurance, canManage: canManageAssurance } = getAssuranceRoleAccess(
-    user?.role,
+  const {
+    canView: canViewAssurance,
+    canManage: canManageAssurance,
+    canOperate: canOperateAssurance,
+  } = getAssuranceAccess(hasPermission);
+  const canViewSummary = hasPermission(AccessPermissionKey.ASSURANCE_DASHBOARD_READ);
+  const canReadSlaPolicies = hasPermission(AccessPermissionKey.ASSURANCE_SLA_POLICIES_READ);
+  const canCorrectPqrReceivedAt = hasPermission(
+    AccessPermissionKey.ASSURANCE_TICKETS_PQR_RECEIVED_AT_CORRECT,
   );
-  const canViewSummary = canManageAssurance;
   const assigneeLabelById = useMemo(
     () => new Map(assignees.map((entry) => [entry.id, getAssuranceUserDisplayName(entry)])),
     [assignees],
@@ -294,7 +300,7 @@ function AssuranceClientInner() {
             assuranceApi.tickets.list(params),
             loadOperationalUsers(),
             canViewSummary ? assuranceApi.dashboard.getSummary() : Promise.resolve(null),
-            canManageAssurance ? assuranceApi.slaPolicies.list() : Promise.resolve([]),
+            canReadSlaPolicies ? assuranceApi.slaPolicies.list() : Promise.resolve([]),
           ]);
 
           if (ticketsResult.status === 'rejected') {
@@ -378,7 +384,7 @@ function AssuranceClientInner() {
         setRefreshing(false);
       }
     },
-    [canManageAssurance, canViewAssurance, canViewSummary, setQuery, user],
+    [canReadSlaPolicies, canViewAssurance, canViewSummary, setQuery, user],
   );
 
   const loadData = useCallback(async () => {
@@ -972,9 +978,9 @@ function AssuranceClientInner() {
         navigation={ticketNavigation}
         assignees={assignees}
         canManage={canManageAssurance}
-        canOperate={canViewAssurance}
+        canOperate={canOperateAssurance}
         canConfigurePqrOperatorCode={user?.role === UserRole.ADMIN}
-        canCorrectPqrReceivedAt={user?.role === UserRole.ADMIN}
+        canCorrectPqrReceivedAt={canCorrectPqrReceivedAt}
         onCreateFollowUpTicket={canManageAssurance ? openCreateFromTicket : undefined}
         onCreateLinkedTask={() => {
           const ticketId = ticketDetail.ticketId;

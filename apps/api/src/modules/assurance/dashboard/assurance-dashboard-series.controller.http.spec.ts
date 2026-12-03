@@ -10,6 +10,7 @@ import {
 } from '@iwana/shared';
 import { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
+import { permissionsFor } from '../../access-control/tests/role-permissions';
 import { EffectivePermissionsService } from '../../access-control/services/effective-permissions.service';
 import { AssuranceDashboardSeriesController } from './assurance-dashboard-series.controller';
 import {
@@ -19,7 +20,8 @@ import {
 
 /**
  * Solo se sustituye JwtAuthGuard (como en N1): `Bearer <rol>-token` autentica con ese rol de
- * tenant. RolesGuard y PermissionsGuard son los reales.
+ * tenant, con los permisos de la plantilla de esa categoría. RolesGuard y PermissionsGuard son los
+ * reales; la ruta ya no tiene techo de roles y la decide `assurance.dashboard.series.read` (ADR-120 ola 4).
  */
 const fakeJwtAuthGuard = {
   canActivate(context: ExecutionContext): boolean {
@@ -43,6 +45,7 @@ const fakeJwtAuthGuard = {
 };
 
 const ALLOWED_ROLES: UserRole[] = [UserRole.ADMIN, UserRole.NOC, UserRole.SUPPORT];
+// La plantilla de cada categoría manda: AUDITOR lee tickets pero no la serie.
 const EXCLUDED_ROLES = Object.values(UserRole).filter((role) => !ALLOWED_ROLES.includes(role));
 
 const PATH = '/api/v1/assurance/dashboard/series';
@@ -83,13 +86,13 @@ describe('AssuranceDashboardSeriesController — GET /assurance/dashboard/series
   beforeEach(() => {
     jest.clearAllMocks();
     seriesServiceMock.getSeries.mockImplementation(async (days: number) => seriesFixture(days));
-    permsMock.getEffectivePermissionsForUser.mockResolvedValue([
-      AccessPermissionKey.ASSURANCE_TICKETS_READ,
+    permsMock.getEffectivePermissionsForUser.mockImplementation(async (sub: string) => [
+      ...permissionsFor({ role: sub.replace(/-001$/u, '').toUpperCase() }),
     ]);
   });
 
   it.each(ALLOWED_ROLES.map((role) => role.toLowerCase()))(
-    '200 para %s con assurance.tickets.read; 14 días por defecto',
+    '200 para %s con assurance.dashboard.series.read; 14 días por defecto',
     async (role) => {
       const response = await request(app.getHttpServer())
         .get(PATH)
@@ -125,7 +128,7 @@ describe('AssuranceDashboardSeriesController — GET /assurance/dashboard/series
   );
 
   it.each(EXCLUDED_ROLES.map((role) => role.toLowerCase()))(
-    '403 para %s aunque tenga el permiso',
+    '403 para %s: su plantilla no trae assurance.dashboard.series.read, aunque lea tickets',
     async (role) => {
       const response = await request(app.getHttpServer())
         .get(PATH)
@@ -138,6 +141,7 @@ describe('AssuranceDashboardSeriesController — GET /assurance/dashboard/series
 
   it('403 para ADMIN con el permiso revocado', async () => {
     permsMock.getEffectivePermissionsForUser.mockResolvedValue([
+      AccessPermissionKey.ASSURANCE_TICKETS_READ,
       AccessPermissionKey.ASSURANCE_TICKETS_MANAGE,
     ]);
 

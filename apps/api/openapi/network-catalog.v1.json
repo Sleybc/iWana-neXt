@@ -5386,7 +5386,11 @@
         "summary": "Consultar el contexto de aprovisionamiento de una orden",
         "tags": ["network-provisioning"],
         "x-required-permissions": {
-          "anyOf": ["network.provisioning.read", "operations.execution_orders.read"]
+          "anyOf": [
+            "network.provisioning.read",
+            "operations.execution_orders.read",
+            "operations.execution_orders.read_assigned"
+          ]
         }
       }
     }

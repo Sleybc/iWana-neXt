@@ -100,7 +100,12 @@ describe('Assurance tenant isolation', () => {
   it('uses tenant_a search_path for tenant A requests', async () => {
     activeTenantContext = { tenantId: 'tenant-a-id', schemaName: 'tenant_a' };
 
-    await service.list({ page: 1, limit: 20 }, buildActor('tenant-a-id', 'tenant_a'));
+    await service.list(
+      { page: 1, limit: 20 },
+      buildActor('tenant-a-id', 'tenant_a'),
+      'ALL',
+      undefined,
+    );
 
     expect(schemaCalls).toEqual(['tenant_a']);
   });
@@ -108,7 +113,12 @@ describe('Assurance tenant isolation', () => {
   it('uses tenant_b search_path for tenant B requests', async () => {
     activeTenantContext = { tenantId: 'tenant-b-id', schemaName: 'tenant_b' };
 
-    await service.list({ page: 1, limit: 20 }, buildActor('tenant-b-id', 'tenant_b'));
+    await service.list(
+      { page: 1, limit: 20 },
+      buildActor('tenant-b-id', 'tenant_b'),
+      'ALL',
+      undefined,
+    );
 
     expect(schemaCalls).toEqual(['tenant_b']);
   });

@@ -9,6 +9,7 @@ import {
 } from '../decorators/site-scoped-permissions.decorator';
 import {
   READ_SCOPE_PERMISSIONS_KEY,
+  resolveReadAccessScope,
   type ReadAccessScope,
   type ReadScopePermissionsInput,
 } from '../decorators/read-scope-permissions.decorator';
@@ -81,9 +82,10 @@ export class PermissionsGuard implements CanActivate {
       READ_SCOPE_PERMISSIONS_KEY,
       [context.getHandler(), context.getClass()],
     );
-    // Con «cualquiera de» basta una de las dos claves; sin él, todas (SR-03).
+    // Con «cualquiera de» basta una de sus claves; sin él, todas (SR-03). `ALL` gana (D-1).
+    const scope = readScope ? resolveReadAccessScope(grantedPermissions, readScope) : null;
     const allowed = readScope
-      ? grantedPermissions.has(readScope.all) || grantedPermissions.has(readScope.assigned)
+      ? scope !== null
       : requiredPermissions.every((permission) => grantedPermissions.has(permission));
 
     if (!allowed) {
@@ -94,9 +96,7 @@ export class PermissionsGuard implements CanActivate {
     }
 
     if (scopedSiteId === undefined) request.effectivePermissions = effectivePermissions;
-    if (readScope) {
-      request.readAccessScope = grantedPermissions.has(readScope.all) ? 'ALL' : 'ASSIGNED';
-    }
+    if (scope) request.readAccessScope = scope;
     return true;
   }
 

@@ -20,7 +20,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Button } from '@iwana/ui';
-import { AccessPermissionKey, TaskStatus, TaskType } from '@iwana/shared';
+import { TaskStatus, TaskType } from '@iwana/shared';
 import type {
   OperationalTaskAssignmentHistoryRecord,
   OperationalTaskRecord,
@@ -34,6 +34,7 @@ import {
   PortalPanel,
   PortalSectionHeader,
 } from '@/components/shared/portal-ui';
+import { TASKS_CREATE_PERMISSIONS, hasAnyOf } from '@/components/access-control/permission-groups';
 import { usePermissions } from '@/components/access-control/permissions-context';
 import { EMPTY_LIST_META, listPageWindow, normalizeListMeta } from '@/lib/list-meta';
 import { PORTAL_DEFAULT_PAGE_SIZE } from '@/lib/portal-page-size';
@@ -55,8 +56,8 @@ export function TasksInboxClient() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { status: permissionsStatus, hasPermission } = usePermissions();
-  const canManageTasks =
-    permissionsStatus === 'ready' && hasPermission(AccessPermissionKey.OPERATIONS_TASKS_MANAGE);
+  const canCreateTasks =
+    permissionsStatus === 'ready' && hasAnyOf(hasPermission, TASKS_CREATE_PERMISSIONS);
 
   // ── Estado de bandeja en la URL (ADR-065 §9) ─────────────────────────────
   // La query se deriva del STRING de la URL (no de la identidad del objeto
@@ -492,12 +493,12 @@ export function TasksInboxClient() {
               <PortalEmptyState
                 title="Aún no hay tareas aquí"
                 description={
-                  canManageTasks
+                  canCreateTasks
                     ? 'Las tareas que crees o te asignen aparecerán en esta bandeja.'
                     : 'Cuando te asignen una tarea, la verás aquí.'
                 }
                 action={
-                  canManageTasks ? (
+                  canCreateTasks ? (
                     <Button asChild={true} variant="primary" size="sm">
                       <Link href={createTaskHref}>Crear tarea</Link>
                     </Button>

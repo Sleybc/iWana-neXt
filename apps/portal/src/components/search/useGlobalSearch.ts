@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   PortalSearchRateLimitedSchema,
+  type AccessPermissionKey,
   type PortalSearchGroupType,
   type PortalSearchResult,
 } from '@iwana/shared';
@@ -75,11 +76,12 @@ export function useGlobalSearch(
   links: ReadonlyArray<GlobalSearchNavLink>,
   linksReady = true,
   role?: string | null,
+  hasPermission?: (permission: AccessPermissionKey) => boolean,
 ): UseGlobalSearchResult {
   const text = normalizeSearchText(query);
   const searchable = text.length >= SEARCH_MIN_CHARS;
   // Sin un módulo con algo que buscar no se consulta: el menú ya dice que el rol no ve nada ahí.
-  const canSearch = remoteTypesFor(links, role).length > 0;
+  const canSearch = remoteTypesFor(links, role, hasPermission).length > 0;
   // Con los permisos o la sesión en carga el menú y el rol aún no son definitivos: asentar ahora un
   // texto sin consulta gastaría el Enter diferido. El texto queda sin asentar hasta que lo sean.
   const active = enabled && searchable && linksReady;
