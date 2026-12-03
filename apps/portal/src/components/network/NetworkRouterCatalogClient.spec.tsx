@@ -1,4 +1,5 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { renderWithTooltips as render } from '@/test-utils/render-with-tooltips';
 import { AccessPermissionKey, OrganizationSiteType } from '@iwana/shared';
 import type { RouterDto, RouterListDto } from '@iwana/shared';
 import { usePermissions } from '@/components/access-control/permissions-context';
@@ -140,12 +141,14 @@ describe('NetworkRouterCatalogClient', () => {
     const deactivate = await screen.findByRole('button', {
       name: 'Desactivar router Router de prueba',
     });
-    expect(deactivate.textContent).toBe('');
-    expect(deactivate).toHaveAttribute('title', 'Desactivar router Router de prueba');
+    expect(deactivate).toHaveTextContent('Desactivar');
+    expect(deactivate).not.toHaveAttribute('title');
+    act(() => deactivate.focus());
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Desactivar');
     for (const name of ['Ver router Router de prueba', 'Editar router Router de prueba']) {
       const button = screen.getByRole('button', { name });
-      expect(button.textContent).toBe('');
-      expect(button).toHaveAttribute('title', name);
+      expect(button).toHaveTextContent(name.split(' ')[0]!);
+      expect(button).not.toHaveAttribute('title');
       expect(button).toHaveClass('min-h-11', 'min-w-11');
     }
     expect(deactivate).toHaveClass('min-h-11', 'min-w-11');
@@ -154,8 +157,8 @@ describe('NetworkRouterCatalogClient', () => {
     const activate = await screen.findByRole('button', {
       name: 'Activar router Router de prueba',
     });
-    expect(activate.textContent).toBe('');
-    expect(activate).toHaveAttribute('title', 'Activar router Router de prueba');
+    expect(activate).toHaveTextContent('Activar');
+    expect(activate).not.toHaveAttribute('title');
     expect(setStatus).toHaveBeenNthCalledWith(1, router.id, 1, 'INACTIVE');
     expect(
       within(screen.getByRole('row', { name: /Router de prueba/ })).getByText('Inactivo'),
@@ -163,9 +166,8 @@ describe('NetworkRouterCatalogClient', () => {
     fireEvent.click(activate);
 
     expect(
-      (await screen.findByRole('button', { name: 'Desactivar router Router de prueba' }))
-        .textContent,
-    ).toBe('');
+      await screen.findByRole('button', { name: 'Desactivar router Router de prueba' }),
+    ).toHaveTextContent('Desactivar');
     expect(setStatus).toHaveBeenNthCalledWith(2, router.id, 2, 'ACTIVE');
     expect(
       within(screen.getByRole('row', { name: /Router de prueba/ })).getByText('Activo'),
@@ -196,7 +198,7 @@ describe('NetworkRouterCatalogClient', () => {
     rejectStatus(new Error('Fallo de prueba'));
     expect(await screen.findByText('No se actualizó el router')).toBeInTheDocument();
     await waitFor(() => expect(deactivate).toBeEnabled());
-    expect(deactivate.textContent).toBe('');
+    expect(deactivate).toHaveTextContent('Desactivar');
     expect(
       within(screen.getByRole('row', { name: /Router de prueba/ })).getByText('Activo'),
     ).toBeInTheDocument();
@@ -274,11 +276,8 @@ describe('NetworkRouterCatalogClient', () => {
 
     const row = within(table).getByRole('row', { name: /Router de prueba/ });
     expect(within(row).getByRole('rowheader', { name: router.name })).toBeInTheDocument();
-    expect(
-      within(row)
-        .getAllByRole('cell')
-        .map((cell) => cell.textContent?.trim()),
-    ).toEqual([
+    const cells = within(row).getAllByRole('cell');
+    expect(cells.slice(0, -1).map((cell) => cell.textContent?.trim())).toEqual([
       router.managementHost,
       '3',
       'Cola simple por IP fija',
@@ -286,8 +285,13 @@ describe('NetworkRouterCatalogClient', () => {
       'Nodo comercial asociado',
       '4',
       'Activo',
-      '',
     ]);
+    const actionCell = within(cells.at(-1)!);
+    for (const action of ['Ver', 'Editar', 'Desactivar']) {
+      expect(
+        actionCell.getByRole('button', { name: `${action} router ${router.name}` }),
+      ).toBeInTheDocument();
+    }
   });
 
   it.each([{ canManage: true }, { canManage: false }])(

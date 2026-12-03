@@ -5,6 +5,7 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { AccessPermissionKey } from '@iwana/shared';
 import type { RouterDto, RouterListDto } from '@iwana/shared';
 import { Badge, Button } from '@iwana/ui';
+import { PortalActionHintButton } from '@/components/shared/PortalActionHintButton';
 import { Eye, Pencil, Plus, Router as RouterIcon, ToggleLeft, ToggleRight } from 'lucide-react';
 import { usePermissions } from '@/components/access-control/permissions-context';
 import {
@@ -430,39 +431,33 @@ export function NetworkRouterCatalogClient() {
                         </td>
                         <td className={portalDataTableCellClassName}>
                           <div className="flex flex-wrap items-center gap-2">
-                            <Button
+                            <PortalActionHintButton
                               type="button"
                               variant="secondary"
-                              size="icon"
-                              className="min-h-11 min-w-11"
                               onClick={() => openDetail(router.id)}
                               aria-label={`Ver router ${router.name}`}
-                              title={`Ver router ${router.name}`}
+                              hint="Ver"
                             >
                               <Eye className="h-4 w-4" aria-hidden="true" />
-                            </Button>
+                            </PortalActionHintButton>
                             {canManage ? (
                               <>
-                                <Button
+                                <PortalActionHintButton
                                   type="button"
                                   variant="secondary"
-                                  size="icon"
-                                  className="min-h-11 min-w-11"
                                   onClick={() => openEdit(router)}
                                   aria-label={`Editar router ${router.name}`}
-                                  title={`Editar router ${router.name}`}
+                                  hint="Editar"
                                 >
                                   <Pencil className="h-4 w-4" aria-hidden="true" />
-                                </Button>
-                                <Button
+                                </PortalActionHintButton>
+                                <PortalActionHintButton
                                   type="button"
                                   variant="ghost"
-                                  size="icon"
-                                  className="min-h-11 min-w-11"
                                   disabled={pendingRouterId === router.id}
                                   onClick={() => void toggleStatus(router)}
                                   aria-label={`${router.status === 'ACTIVE' ? 'Desactivar' : 'Activar'} router ${router.name}`}
-                                  title={`${router.status === 'ACTIVE' ? 'Desactivar' : 'Activar'} router ${router.name}`}
+                                  hint={router.status === 'ACTIVE' ? 'Desactivar' : 'Activar'}
                                 >
                                   {router.status === 'ACTIVE' ? (
                                     <ToggleRight
@@ -472,7 +467,7 @@ export function NetworkRouterCatalogClient() {
                                   ) : (
                                     <ToggleLeft className="h-5 w-5" aria-hidden="true" />
                                   )}
-                                </Button>
+                                </PortalActionHintButton>
                               </>
                             ) : null}
                           </div>

@@ -5,6 +5,7 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { AccessPermissionKey } from '@iwana/shared';
 import type { Ipv4NetworkExtendedDto, RouterDto } from '@iwana/shared';
 import { Badge, Button } from '@iwana/ui';
+import { PortalActionHintButton } from '@/components/shared/PortalActionHintButton';
 import { Network as NetworkIcon, Pencil, Plus, ToggleLeft } from 'lucide-react';
 import { usePermissions } from '@/components/access-control/permissions-context';
 import {
@@ -492,30 +493,26 @@ export function Ipv4NetworkCatalogClient() {
                         </td>
                         {canManage ? (
                           <td className={portalDataTableCellClassName}>
-                            <div className="flex items-center gap-2">
-                              <Button
+                            <div className="flex flex-wrap items-center gap-2">
+                              <PortalActionHintButton
                                 type="button"
                                 variant="secondary"
-                                size="icon"
-                                className="min-h-11 min-w-11"
                                 onClick={() => openEdit(network)}
                                 aria-label={`Editar red ${network.name}`}
-                                title={`Editar red ${network.name}`}
+                                hint="Editar"
                               >
                                 <Pencil className="h-4 w-4" aria-hidden="true" />
-                              </Button>
-                              <Button
+                              </PortalActionHintButton>
+                              <PortalActionHintButton
                                 type="button"
                                 variant="ghost"
-                                size="icon"
-                                className="min-h-11 min-w-11"
                                 disabled={pendingNetworkId === network.id}
                                 onClick={() => void toggleStatus(network)}
                                 aria-label={`${network.status === 'ACTIVE' ? 'Desactivar' : 'Activar'} red ${network.name}`}
-                                title={`${network.status === 'ACTIVE' ? 'Desactivar' : 'Activar'} red`}
+                                hint={network.status === 'ACTIVE' ? 'Desactivar' : 'Activar'}
                               >
                                 <ToggleLeft className="h-4 w-4" aria-hidden="true" />
-                              </Button>
+                              </PortalActionHintButton>
                             </div>
                           </td>
                         ) : null}

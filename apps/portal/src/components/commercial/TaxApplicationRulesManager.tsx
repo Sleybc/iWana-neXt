@@ -18,6 +18,7 @@ import {
   Select,
   cn,
 } from '@iwana/ui';
+import { PortalActionHintButton } from '@/components/shared/PortalActionHintButton';
 import {
   ApiError,
   COMMERCIAL_LIST_PAGE_SIZE,
@@ -530,28 +531,26 @@ export function TaxApplicationRulesManager({ canEdit }: TaxApplicationRulesManag
                       </td>
                       {canEdit && (
                         <td className={portalDataTableCellClassName}>
-                          <div className="flex items-center gap-1">
-                            <Button
+                          <div className="flex flex-wrap items-center gap-1">
+                            <PortalActionHintButton
                               variant="secondary"
-                              size="icon"
                               aria-label={`Editar vinculación ${ruleName(app.taxRuleId)}`}
-                              title={`Editar vinculación ${ruleName(app.taxRuleId)}`}
+                              hint="Editar"
                               onClick={() => openEditForm(app)}
                             >
                               <Pencil className="h-4 w-4" aria-hidden="true" />
-                            </Button>
-                            <Button
+                            </PortalActionHintButton>
+                            <PortalActionHintButton
                               variant="softDestructive"
-                              size="icon"
                               aria-label={`Eliminar vinculación ${ruleName(app.taxRuleId)}`}
-                              title={`Eliminar vinculación ${ruleName(app.taxRuleId)}`}
+                              hint="Eliminar"
                               onClick={() => {
                                 setActionError(null);
                                 setDeleteTarget(app);
                               }}
                             >
                               <Trash2 className="h-4 w-4" aria-hidden="true" />
-                            </Button>
+                            </PortalActionHintButton>
                           </div>
                         </td>
                       )}

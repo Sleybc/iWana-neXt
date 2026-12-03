@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { renderWithTooltips as render } from '@/test-utils/render-with-tooltips';
 import { TaxCatalogManager } from './TaxCatalogManager';
 import { EMPTY_LIST_META } from '@/lib/list-meta';
 

@@ -5,7 +5,8 @@
  * depender de textos descriptivos (encabezados, «Vista diaria», ayudas) que el rediseño
  * retira. Debe pasar antes y después del rediseño: si una capacidad desaparece, falla.
  */
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { renderWithTooltips as render } from '@/test-utils/render-with-tooltips';
 import {
   ScheduleEventStatus,
   UserRole,
