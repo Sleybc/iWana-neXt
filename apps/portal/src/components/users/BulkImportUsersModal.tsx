@@ -40,6 +40,8 @@ import {
 
 export type { CompanyRolesAccess } from './users-import-rules';
 
+import { PortalInfoHint } from '@/components/shared/PortalInfoHint';
+
 const MAX_FILE_SIZE_BYTES = 1_048_576; // 1MB
 const MAX_USERS = 100;
 const POLL_INTERVAL_MS = 2000;
@@ -978,7 +980,21 @@ export function BulkImportUsersModal({
                       <Fragment key={row.rowIndex}>
                         <tr className={`${rowTone} ${row.notices.length > 0 ? 'border-b-0' : ''}`}>
                           <td className="px-3 py-2 font-mono text-xs text-gray-500 dark:text-gray-400">
-                            {row.rowIndex}
+                            <div className="flex items-center gap-1">
+                              {row.rowIndex}
+                              {!row.isValid && row.errors.length > 0 && (
+                                <PortalInfoHint
+                                  label={`Ver errores de la fila ${row.rowIndex}`}
+                                  text="Errores"
+                                >
+                                  <ul className="list-disc space-y-1 pl-4">
+                                    {row.errors.map((error, index) => (
+                                      <li key={`${index}-${error}`}>{error}</li>
+                                    ))}
+                                  </ul>
+                                </PortalInfoHint>
+                              )}
+                            </div>
                           </td>
                           <td className="max-w-[180px] truncate px-3 py-2 text-gray-900 dark:text-white">
                             {row.email || '—'}
@@ -1014,10 +1030,7 @@ export function BulkImportUsersModal({
                                 Válido
                               </span>
                             ) : (
-                              <span
-                                className="inline-flex items-center gap-1 text-xs font-medium text-red-600 dark:text-red-400"
-                                title={row.errors.join(' · ')}
-                              >
+                              <span className="inline-flex items-center gap-1 text-xs font-medium text-red-600 dark:text-red-400">
                                 <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
                                 {row.errors[0]}
                               </span>

@@ -479,6 +479,7 @@ describeDb('Importación UISP — tareas y actividad por API sobre PostgreSQL re
       queue as never,
       crypto,
       audit as never,
+      {} as never,
     );
     simulation = new MigrationSimulationService(
       ds,

@@ -13,15 +13,20 @@ import { UserRole } from '../../enums/user-role.enum';
  *
  * v1.1 (aditiva, aprobada por AI-EM-ARCH): la vista del rol de empresa expone
  * `standardTemplateRole`, de solo lectura, para que el portal marque la plantilla estándar.
+ *
+ * v1.2 (ADR-120 ola 2, D-3 y SR2-08 del encargo aprobado por AI-EM-ARCH): `migration.import.manage`
+ * sale de `ADMIN_ONLY`; entran `migration.users.import.manage` y `migration.uisp_connection.manage`.
+ * La importación de clientes pasa a `migration.clients.import.manage`, asignable.
  */
-export const ACCESS_CONTROL_CONTRACT_VERSION = '1.1' as const;
+export const ACCESS_CONTROL_CONTRACT_VERSION = '1.2' as const;
 
 /** Claves de gobierno: solo las da el acceso completo de ADMIN, nunca un rol de empresa (RF-ACC-24). */
 export const ADMIN_ONLY_PERMISSION_KEYS = [
   AccessPermissionKey.ACCESS_PROFILES_MANAGE,
   AccessPermissionKey.ACCESS_ASSIGNMENTS_MANAGE,
   AccessPermissionKey.USERS_MANAGE,
-  AccessPermissionKey.MIGRATION_IMPORT_MANAGE,
+  AccessPermissionKey.MIGRATION_USERS_IMPORT_MANAGE,
+  AccessPermissionKey.MIGRATION_UISP_CONNECTION_MANAGE,
   AccessPermissionKey.ORGANIZATION_ASSIGNMENTS_MANAGE,
 ] as const satisfies readonly AccessPermissionKey[];
 

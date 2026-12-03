@@ -27,13 +27,11 @@ import {
 } from '@nestjs/swagger';
 import { z } from 'zod';
 import {
-  PlatformRole,
   AccessPermissionKey,
   CertifyProvisioningBodySchema,
   ReleaseProvisioningBodySchema,
   RegularizeProvisioningBodySchema,
   ReserveProvisioningBodySchema,
-  UserRole,
   type CertifyProvisioningBody,
   type ReleaseProvisioningBody,
   type RegularizeProvisioningBody,
@@ -41,10 +39,8 @@ import {
 } from '@iwana/shared';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
-import { RolesGuard } from '../auth/guards/roles.guard';
-import { Roles } from '../auth/decorators/roles.decorator';
 import type { JwtPayload } from '../auth/interfaces/jwt-payload.interface';
-import { Permissions } from '../access-control/decorators/permissions.decorator';
+import { ServiceAuthorizedPermissions } from './authorization/service-authorized-permissions.decorator';
 import { AuditOmitResponseFields } from '../audit/decorators/audit-omit-response-fields.decorator';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
 import { TenantAwareThrottlerGuard } from '../tasks/guards/tenant-aware-throttler.guard';
@@ -143,21 +139,23 @@ type InboxQuery = z.infer<typeof InboxQuerySchema>;
   schema: { $ref: getSchemaPath(UnauthorizedResponseDto) },
 })
 @Controller('network/provisioning')
-@UseGuards(JwtAuthGuard, AudienceGuard, NetworkTenantGuard, TenantAwareThrottlerGuard, RolesGuard)
+@UseGuards(JwtAuthGuard, AudienceGuard, NetworkTenantGuard, TenantAwareThrottlerGuard)
 @TenantAudience()
 export class NetworkProvisioningController {
   constructor(private readonly serviceProvisioningService: ServiceProvisioningService) {}
 
   @Get('meta')
-  @Roles(UserRole.ADMIN, UserRole.NOC)
-  @Permissions(AccessPermissionKey.NETWORK_PROVISIONING_READ)
+  @ServiceAuthorizedPermissions({
+    keys: [AccessPermissionKey.NETWORK_PROVISIONING_READ],
+    mode: 'allOf',
+    reason: 'exige la clave de empresa: el recurso no tiene sede',
+  })
   @ApiOperation({
     operationId: 'Mod13ProvisioningMeta',
     summary: 'Consultar el estado de pausa de aprovisionamiento',
     description:
       'Devuelve únicamente reservationsPaused. El control server-side sigue siendo autoritativo para reserva, replay y regularización.',
   })
-  @ApiExtension('x-required-roles', { anyOf: [UserRole.ADMIN, UserRole.NOC] })
   @ApiExtension('x-required-permissions', {
     allOf: [AccessPermissionKey.NETWORK_PROVISIONING_READ],
   })
@@ -176,10 +174,12 @@ export class NetworkProvisioningController {
   }
 
   @Post('reserve')
-  @Roles(UserRole.ADMIN, UserRole.NOC)
-  @Permissions(AccessPermissionKey.NETWORK_PROVISIONING_EXECUTE)
+  @ServiceAuthorizedPermissions({
+    keys: [AccessPermissionKey.NETWORK_PROVISIONING_EXECUTE],
+    mode: 'allOf',
+    reason: 'autoriza con la sede del router de destino',
+  })
   @ApiOperation({ summary: 'Reservar una dirección IP para una instalación' })
-  @ApiExtension('x-required-roles', { anyOf: [UserRole.ADMIN, UserRole.NOC] })
   @ApiExtension('x-required-permissions', {
     allOf: [AccessPermissionKey.NETWORK_PROVISIONING_EXECUTE],
   })
@@ -218,10 +218,12 @@ export class NetworkProvisioningController {
   }
 
   @Post('regularize')
-  @Roles(UserRole.ADMIN, UserRole.NOC)
-  @Permissions(AccessPermissionKey.NETWORK_PROVISIONING_REGULARIZE)
+  @ServiceAuthorizedPermissions({
+    keys: [AccessPermissionKey.NETWORK_PROVISIONING_REGULARIZE],
+    mode: 'allOf',
+    reason: 'autoriza con la sede del router de destino',
+  })
   @ApiOperation({ summary: 'Regularizar el aprovisionamiento de una instalación ejecutada' })
-  @ApiExtension('x-required-roles', { anyOf: [UserRole.ADMIN, UserRole.NOC] })
   @ApiExtension('x-required-permissions', {
     allOf: [AccessPermissionKey.NETWORK_PROVISIONING_REGULARIZE],
   })
@@ -262,11 +264,13 @@ export class NetworkProvisioningController {
 
   @Post(':id/certify')
   @HttpCode(HttpStatus.OK)
-  @Roles(UserRole.ADMIN, UserRole.NOC)
-  @Permissions(AccessPermissionKey.NETWORK_PROVISIONING_CERTIFY)
+  @ServiceAuthorizedPermissions({
+    keys: [AccessPermissionKey.NETWORK_PROVISIONING_CERTIFY],
+    mode: 'allOf',
+    reason: 'autoriza con la sede del router de la reserva',
+  })
   @ApiOperation({ summary: 'Certificar el aprovisionamiento con evidencia' })
   @ApiParam({ name: 'id', format: 'uuid' })
-  @ApiExtension('x-required-roles', { anyOf: [UserRole.ADMIN, UserRole.NOC] })
   @ApiExtension('x-required-permissions', {
     allOf: [AccessPermissionKey.NETWORK_PROVISIONING_CERTIFY],
   })
@@ -303,11 +307,13 @@ export class NetworkProvisioningController {
 
   @Post(':id/release')
   @HttpCode(HttpStatus.OK)
-  @Roles(UserRole.ADMIN, UserRole.NOC)
-  @Permissions(AccessPermissionKey.NETWORK_PROVISIONING_EXECUTE)
+  @ServiceAuthorizedPermissions({
+    keys: [AccessPermissionKey.NETWORK_PROVISIONING_EXECUTE],
+    mode: 'allOf',
+    reason: 'autoriza con la sede del router de la reserva',
+  })
   @ApiOperation({ summary: 'Liberar una reserva o certificación' })
   @ApiParam({ name: 'id', format: 'uuid' })
-  @ApiExtension('x-required-roles', { anyOf: [UserRole.ADMIN, UserRole.NOC] })
   @ApiExtension('x-required-permissions', {
     allOf: [AccessPermissionKey.NETWORK_PROVISIONING_EXECUTE],
   })
@@ -339,10 +345,12 @@ export class NetworkProvisioningController {
   }
 
   @Get('inbox')
-  @Roles(UserRole.ADMIN, UserRole.NOC)
-  @Permissions(AccessPermissionKey.NETWORK_PROVISIONING_READ)
+  @ServiceAuthorizedPermissions({
+    keys: [AccessPermissionKey.NETWORK_PROVISIONING_READ],
+    mode: 'allOf',
+    reason: 'exige la clave de empresa: el recurso no tiene sede',
+  })
   @ApiOperation({ summary: 'Listar la bandeja de aprovisionamiento' })
-  @ApiExtension('x-required-roles', { anyOf: [UserRole.ADMIN, UserRole.NOC] })
   @ApiExtension('x-required-permissions', {
     allOf: [AccessPermissionKey.NETWORK_PROVISIONING_READ],
   })
@@ -367,11 +375,13 @@ export class NetworkProvisioningController {
   }
 
   @Get('subscribers/:subscriberId')
-  @Roles(UserRole.ADMIN, UserRole.NOC)
-  @Permissions(AccessPermissionKey.NETWORK_PROVISIONING_READ)
+  @ServiceAuthorizedPermissions({
+    keys: [AccessPermissionKey.NETWORK_PROVISIONING_READ],
+    mode: 'allOf',
+    reason: 'exige la clave de empresa: el recurso no tiene sede',
+  })
   @ApiOperation({ summary: 'Consultar servicios aprovisionados de un suscriptor' })
   @ApiParam({ name: 'subscriberId', format: 'uuid' })
-  @ApiExtension('x-required-roles', { anyOf: [UserRole.ADMIN, UserRole.NOC] })
   @ApiExtension('x-required-permissions', {
     allOf: [AccessPermissionKey.NETWORK_PROVISIONING_READ],
   })
@@ -389,8 +399,16 @@ export class NetworkProvisioningController {
     return this.serviceProvisioningService.listSubscriberProvisionings(subscriberId, actor);
   }
 
-  @TenantAudience(PlatformRole.SYSTEM_ADMIN, PlatformRole.IWANA_SUPPORT)
   @Get('orders/:executionOrderId/context')
+  @ServiceAuthorizedPermissions({
+    keys: [
+      AccessPermissionKey.NETWORK_PROVISIONING_READ,
+      AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ,
+    ],
+    mode: 'anyOf',
+    reason:
+      'contexto completo con la clave de empresa o de la sede de la reserva; reducido al técnico asignado',
+  })
   @ApiOperation({ summary: 'Consultar el contexto de aprovisionamiento de una orden' })
   @ApiParam({ name: 'executionOrderId', format: 'uuid' })
   @ApiExtension('x-required-permissions', {

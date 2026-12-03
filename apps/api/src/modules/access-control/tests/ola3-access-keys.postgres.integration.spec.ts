@@ -30,6 +30,8 @@ interface UserGain {
 interface TenantReport {
   pares: number;
   ganan_acceso: UserGain[];
+  pares_latentes: number;
+  latentes: UserGain[];
   d3_no_concedido: Array<{ perfil: string }>;
   d4_no_concedido: Array<{ perfil: string }>;
   d2_afectados: Array<{ perfil: string }>;
@@ -170,6 +172,7 @@ describeWithDb('ADR-120 ola 3 — claves y pendientes D7.4 (PostgreSQL real)', (
         template?: string;
         base?: string | null;
         validTo?: string;
+        validFrom?: string;
         status?: string;
       },
     ): Promise<string> {
@@ -188,9 +191,9 @@ describeWithDb('ADR-120 ola 3 — claves y pendientes D7.4 (PostgreSQL real)', (
         [role, profile.status ?? 'ACTIVE'],
       )) as Array<{ id: string }>;
       await dataSource.query(
-        `INSERT INTO "${schema}".user_access_profiles (user_id, profile_id, valid_to)
-         VALUES ($1, $2, $3)`,
-        [userRow!.id, profileRow!.id, profile.validTo ?? null],
+        `INSERT INTO "${schema}".user_access_profiles (user_id, profile_id, valid_from, valid_to)
+         VALUES ($1, $2, COALESCE($3::date, '2020-01-01'), $4)`,
+        [userRow!.id, profileRow!.id, profile.validFrom ?? null, profile.validTo ?? null],
       );
       return userRow!.id;
     }
@@ -265,6 +268,63 @@ describeWithDb('ADR-120 ola 3 — claves y pendientes D7.4 (PostgreSQL real)', (
       expect(rutas).not.toContain('GET /organization/business-hours/exceptions');
       expect(rutas.every((route) => route.includes('business-hours'))).toBe(true);
       expect(rutas.every((route) => !route.startsWith('GET '))).toBe(true);
+    });
+
+    it('SEC3-03: una asignación con inicio futuro o un usuario que no está ACTIVE ni INACTIVE van a latentes y salen con 2', async () => {
+      const { slug, schema } = await provision();
+      const future = await seedUser(schema, 'TECHNICIAN', {
+        keys: ['billing.invoices.read'],
+        base: 'TECHNICIAN',
+        validFrom: '2999-01-01',
+      });
+      const pending = await seedUser(schema, 'TECHNICIAN', {
+        keys: ['billing.invoices.read'],
+        base: 'TECHNICIAN',
+        status: 'PENDING_VERIFICATION',
+      });
+      const inactive = await seedUser(schema, 'TECHNICIAN', {
+        keys: ['billing.invoices.read'],
+        base: 'TECHNICIAN',
+        status: 'INACTIVE',
+      });
+
+      const { status, report } = runScript(slug);
+
+      expect(status).toBe(2);
+      expect(report.pares).toBe(0);
+      expect(report.latentes.map((gain) => gain.usuario).sort()).toEqual([future, pending].sort());
+      expect(report.latentes.map((gain) => gain.usuario)).not.toContain(inactive);
+      expect(report.pares_latentes).toBeGreaterThan(0);
+    });
+
+    it('SEC3-02: una clave suspendida por la 231 no cuenta como acceso ganado', async () => {
+      const { slug, schema } = await provision();
+      const tenant = randomUUID();
+      const technician = await seedUser(schema, 'TECHNICIAN', {
+        keys: ['billing.invoices.read'],
+        base: 'TECHNICIAN',
+      });
+      await dataSource.query(`
+        ALTER TABLE "${schema}".users ADD COLUMN tenant_id uuid;
+        CREATE TABLE "${schema}".access_permission_suspensions (
+          tenant_id uuid NOT NULL, user_id uuid NOT NULL, permission_key varchar(120) NOT NULL
+        )
+      `);
+      await dataSource.query(`UPDATE "${schema}".users SET tenant_id = $1 WHERE id = $2`, [
+        tenant,
+        technician,
+      ]);
+
+      expect(gainOf(runScript(slug).report, technician)).toBeDefined();
+
+      await dataSource.query(
+        `INSERT INTO "${schema}".access_permission_suspensions (tenant_id, user_id, permission_key)
+         VALUES ($1, $2, 'billing.invoices.read')`,
+        [tenant, technician],
+      );
+      const { status, report } = runScript(slug);
+      expect(gainOf(report, technician)).toBeUndefined();
+      expect(status).toBe(0);
     });
 
     it('sin casos sale con 0: plantillas dentro del techo, ADMIN, asignación vencida y usuario inactivo', async () => {

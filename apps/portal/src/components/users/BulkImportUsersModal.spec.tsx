@@ -294,6 +294,16 @@ describe('BulkImportUsersModal — estado, roles de empresa y despacho', () => {
     'a@b.test,Técnico de campo,Inactivo,Técnico,No\n' +
     'b@b.test,Técnico de campo,Activo,Inexistente,\n';
 
+  it('permite abrir todos los errores de una fila del CSV', async () => {
+    await subir('Correo,Rol,Estado\nno-es-correo,Rol inválido,Estado inválido\n');
+
+    const trigger = await screen.findByRole('button', { name: 'Ver errores de la fila 2' });
+    await userEvent.click(trigger);
+    const notice = screen.getByRole('dialog', { name: 'Ver errores de la fila 2' });
+    expect(within(notice).getAllByRole('listitem')).toHaveLength(3);
+    expect(bulkCreateMock).not.toHaveBeenCalled();
+  });
+
   it('muestra el aviso de «Activo» y el rol inexistente sin bloquear el envío', async () => {
     await subir(CSV);
 

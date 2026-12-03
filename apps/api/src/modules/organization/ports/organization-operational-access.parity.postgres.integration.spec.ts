@@ -27,6 +27,8 @@ import {
   UserStatus,
 } from '@iwana/shared';
 import { hashEmail } from '../../../common/crypto/hash-email.util';
+import type { Redis } from 'ioredis';
+import { EffectivePermissionsService } from '../../access-control/services/effective-permissions.service';
 import { PermissionInSiteReadAdapter } from '../../access-control/ports/permission-in-site-read.adapter';
 import {
   applyTenantMigrationsInOrder,
@@ -124,7 +126,9 @@ describeWithDb(
     const tenantId = randomUUID();
     const schemaName = ephemeralSchemaName('tenant_ola3_par_');
     const previousHashKey = process.env['PII_HASH_KEY'];
-    const adapter = new OrganizationOperationalAccessAdapter(new PermissionInSiteReadAdapter());
+    const port = new PermissionInSiteReadAdapter();
+    const adapter = new OrganizationOperationalAccessAdapter(port);
+    let effective!: EffectivePermissionsService;
     let dataSource: DataSource;
     let siteA: string;
     let siteB: string;
@@ -145,6 +149,8 @@ describeWithDb(
       process.env['PII_HASH_KEY'] = PII_KEY;
       dataSource = new DataSource({ ...dataSourceOptions, migrations: [], logging: false });
       await dataSource.initialize();
+      // `computeForUserWithin` no usa la caché: un Redis vacío basta.
+      effective = new EffectivePermissionsService(dataSource, {} as unknown as Redis);
       await dataSource.query(
         `INSERT INTO public.tenants (id, name, slug, schema_name, status, contact_email)
        VALUES ($1, 'Paridad sintético', $2, $3, 'ACTIVE', 'paridad@example.invalid')`,
@@ -317,6 +323,54 @@ describeWithDb(
         await adapter.canSuperviseExecutionOrder(qr.manager, input),
       ]);
       expect(after).toBe(before);
+    });
+
+    // SEC3-01 y B7-1: para quien no es ADMIN, el puerto decide igual que `computeForUserWithin`
+    // con la sede; ADMIN queda fuera a propósito (el puerto es «solo por perfil»).
+    describe('puerto frente a computeForUserWithin (no ADMIN)', () => {
+      const NETWORK_READ = AccessPermissionKey.NETWORK_CATALOG_READ;
+      const decide = async (userId: string): Promise<{ viaPort: boolean; viaCompute: boolean }> =>
+        runInTenantSchema(dataSource, schemaName, async (qr) => ({
+          viaPort: await port.holdsExecutionOrderSupervisionInSite(qr.manager, {
+            tenantId,
+            userId,
+            siteId: siteA,
+            asOf: bogotaCivilDate(),
+          }),
+          viaCompute: (
+            await effective.computeForUserWithin(qr.manager, tenantId, userId, siteA)
+          ).includes(SUPERVISE),
+        }));
+
+      it.each(cases.filter(([, scenario]) => scenario.role !== UserRole.ADMIN && !scenario.status))(
+        '%s',
+        async (_name, scenario) => {
+          const userId = await seed({ ...scenario, site: 'vigente' });
+          const { viaPort, viaCompute } = await decide(userId);
+          expect(viaPort).toBe(viaCompute);
+        },
+      );
+
+      it('una clave suspendida no cuenta ni en el puerto ni en el cálculo', async () => {
+        const userId = await seed({ profile: { keys: [SUPERVISE, NETWORK_READ] } });
+        expect(await decide(userId)).toEqual({ viaPort: true, viaCompute: true });
+        await sql(
+          `INSERT INTO access_permission_suspensions (tenant_id, user_id, permission_key)
+         VALUES ($1, $2, $3)`,
+          [tenantId, userId, SUPERVISE],
+        );
+        expect(await decide(userId)).toEqual({ viaPort: false, viaCompute: false });
+      });
+
+      it('suspender otra clave no afecta a la supervisión', async () => {
+        const userId = await seed({ profile: { keys: [SUPERVISE, NETWORK_READ] } });
+        await sql(
+          `INSERT INTO access_permission_suspensions (tenant_id, user_id, permission_key)
+         VALUES ($1, $2, $3)`,
+          [tenantId, userId, NETWORK_READ],
+        );
+        expect(await decide(userId)).toEqual({ viaPort: true, viaCompute: true });
+      });
     });
 
     it('una sede inactiva o borrada no autoriza a nadie', async () => {

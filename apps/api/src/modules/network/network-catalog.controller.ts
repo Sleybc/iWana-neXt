@@ -27,7 +27,7 @@ import {
   ApiTags,
   getSchemaPath,
 } from '@nestjs/swagger';
-import { AccessPermissionKey, UserRole } from '@iwana/shared';
+import { AccessPermissionKey } from '@iwana/shared';
 import {
   CreateRouterBodySchema,
   CreateRouterInterfaceBodySchema,
@@ -49,13 +49,12 @@ import {
   type UpdateRouterBody,
 } from '@iwana/shared';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
-import { Roles } from '../auth/decorators/roles.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
-import { RolesGuard } from '../auth/guards/roles.guard';
 import type { JwtPayload } from '../auth/interfaces/jwt-payload.interface';
-import { Permissions } from '../access-control/decorators/permissions.decorator';
+import { ServiceAuthorizedPermissions } from './authorization/service-authorized-permissions.decorator';
 import { AuditOmitResponseFields } from '../audit/decorators/audit-omit-response-fields.decorator';
 import { NetworkTenantGuard } from './guards/network-tenant.guard';
+import { TenantAwareThrottlerGuard } from '../tasks/guards/tenant-aware-throttler.guard';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
 import {
   ActorRefResponseDto,
@@ -269,7 +268,7 @@ function badRequestResponse(description: string) {
   description: 'Se requiere autenticación válida y un contexto de empresa autenticado.',
   schema: { $ref: getSchemaPath(UnauthorizedResponseDto) },
 })
-@UseGuards(JwtAuthGuard, AudienceGuard, NetworkTenantGuard, RolesGuard)
+@UseGuards(JwtAuthGuard, AudienceGuard, NetworkTenantGuard, TenantAwareThrottlerGuard)
 @Controller('network')
 @TenantAudience()
 export class NetworkCatalogController {
@@ -280,15 +279,17 @@ export class NetworkCatalogController {
 
   @Get('router-site-options')
   @ApiTags('NetworkCatalogController')
-  @Roles(UserRole.ADMIN, UserRole.NOC)
-  @Permissions(AccessPermissionKey.NETWORK_CATALOG_MANAGE)
+  @ServiceAuthorizedPermissions({
+    keys: [AccessPermissionKey.NETWORK_CATALOG_MANAGE],
+    mode: 'allOf',
+    reason: 'filtra por las sedes en que el actor tiene la clave',
+  })
   @ApiOperation({
     operationId: 'Mod13RouterSiteOptions',
     summary: 'Listar sedes disponibles para asociar routers',
     description:
       'Requiere network.catalog.manage. Filtra por el scope efectivo antes de contar y paginar; devuelve sedes autorizadas activas e inactivas. No exige organization.sites.read ni acepta búsqueda global. Una lista vacía es válida para un actor autorizado.',
   })
-  @ApiExtension('x-required-roles', { anyOf: [UserRole.ADMIN, UserRole.NOC] })
   @ApiExtension('x-required-permissions', {
     allOf: [AccessPermissionKey.NETWORK_CATALOG_MANAGE],
   })
@@ -323,15 +324,17 @@ export class NetworkCatalogController {
 
   @Get('catalog-meta')
   @ApiTags('NetworkCatalogController')
-  @Roles(UserRole.ADMIN, UserRole.NOC)
-  @Permissions(AccessPermissionKey.NETWORK_CATALOG_READ)
+  @ServiceAuthorizedPermissions({
+    keys: [AccessPermissionKey.NETWORK_CATALOG_READ],
+    mode: 'allOf',
+    reason: 'exige la clave de empresa: el recurso no tiene sede',
+  })
   @ApiOperation({
     operationId: 'Mod13CatalogMeta',
     summary: 'Consultar el estado de protección IPAM',
     description:
       'Devuelve únicamente ipProtection. PENDING bloquea las escrituras de IP local; el flag pasa a ACTIVE solo después de CA-R12. La protección de reservas y ocupación permanece activa.',
   })
-  @ApiExtension('x-required-roles', { anyOf: [UserRole.ADMIN, UserRole.NOC] })
   @ApiExtension('x-required-permissions', {
     allOf: [AccessPermissionKey.NETWORK_CATALOG_READ],
   })
@@ -343,10 +346,12 @@ export class NetworkCatalogController {
   }
 
   @Get('routers')
-  @Roles(UserRole.ADMIN, UserRole.NOC)
-  @Permissions(AccessPermissionKey.NETWORK_CATALOG_READ)
+  @ServiceAuthorizedPermissions({
+    keys: [AccessPermissionKey.NETWORK_CATALOG_READ],
+    mode: 'allOf',
+    reason: 'filtra por las sedes en que el actor tiene la clave',
+  })
   @ApiOperation({ summary: 'Listar routers de la empresa' })
-  @ApiExtension('x-required-roles', { anyOf: [UserRole.ADMIN, UserRole.NOC] })
   @ApiExtension('x-required-permissions', {
     allOf: [AccessPermissionKey.NETWORK_CATALOG_READ],
   })
@@ -373,8 +378,11 @@ export class NetworkCatalogController {
   }
 
   @Get('routers/:id')
-  @Roles(UserRole.ADMIN, UserRole.NOC)
-  @Permissions(AccessPermissionKey.NETWORK_CATALOG_READ)
+  @ServiceAuthorizedPermissions({
+    keys: [AccessPermissionKey.NETWORK_CATALOG_READ],
+    mode: 'allOf',
+    reason: 'autoriza con la sede del router del recurso',
+  })
   @ApiOperation({
     operationId: 'Mod13GetRouterDetail',
     summary: 'Consultar el detalle autorizado de un router',
@@ -382,7 +390,6 @@ export class NetworkCatalogController {
       'Resuelve primero el router tenant-local y autoriza network.catalog.read sobre su sede. Solo después consulta las proyecciones allowlisted de sede y nodo comercial. Referencias fuera de alcance conservan 404 uniforme.',
   })
   @ApiParam({ name: 'id', format: 'uuid' })
-  @ApiExtension('x-required-roles', { anyOf: [UserRole.ADMIN, UserRole.NOC] })
   @ApiExtension('x-required-permissions', {
     allOf: [AccessPermissionKey.NETWORK_CATALOG_READ],
   })
@@ -402,14 +409,16 @@ export class NetworkCatalogController {
   }
 
   @Get('routers/:id/interfaces')
-  @Roles(UserRole.ADMIN, UserRole.NOC)
-  @Permissions(AccessPermissionKey.NETWORK_CATALOG_READ)
+  @ServiceAuthorizedPermissions({
+    keys: [AccessPermissionKey.NETWORK_CATALOG_READ],
+    mode: 'allOf',
+    reason: 'autoriza con la sede del router del recurso',
+  })
   @ApiOperation({
     operationId: 'Mod13ListRouterInterfaces',
     summary: 'Listar interfaces de un router',
   })
   @ApiParam({ name: 'id', format: 'uuid' })
-  @ApiExtension('x-required-roles', { anyOf: [UserRole.ADMIN, UserRole.NOC] })
   @ApiExtension('x-required-permissions', { allOf: [AccessPermissionKey.NETWORK_CATALOG_READ] })
   @ApiQuery({ name: 'page', required: false, type: 'integer', minimum: 1, default: 1 })
   @ApiQuery({
@@ -439,14 +448,16 @@ export class NetworkCatalogController {
   }
 
   @Post('routers/:id/interfaces')
-  @Roles(UserRole.ADMIN, UserRole.NOC)
-  @Permissions(AccessPermissionKey.NETWORK_CATALOG_MANAGE)
+  @ServiceAuthorizedPermissions({
+    keys: [AccessPermissionKey.NETWORK_CATALOG_MANAGE],
+    mode: 'allOf',
+    reason: 'autoriza con la sede del router del recurso',
+  })
   @ApiOperation({
     operationId: 'Mod13CreateRouterInterface',
     summary: 'Registrar una interfaz o convertir el LAN legado',
   })
   @ApiParam({ name: 'id', format: 'uuid' })
-  @ApiExtension('x-required-roles', { anyOf: [UserRole.ADMIN, UserRole.NOC] })
   @ApiExtension('x-required-permissions', { allOf: [AccessPermissionKey.NETWORK_CATALOG_MANAGE] })
   @ApiBody({
     schema: {
@@ -499,12 +510,14 @@ export class NetworkCatalogController {
   }
 
   @Patch('routers/:id/interfaces/:interfaceId')
-  @Roles(UserRole.ADMIN, UserRole.NOC)
-  @Permissions(AccessPermissionKey.NETWORK_CATALOG_MANAGE)
+  @ServiceAuthorizedPermissions({
+    keys: [AccessPermissionKey.NETWORK_CATALOG_MANAGE],
+    mode: 'allOf',
+    reason: 'autoriza con la sede del router del recurso',
+  })
   @ApiOperation({ operationId: 'Mod13UpdateRouterInterface', summary: 'Actualizar una interfaz' })
   @ApiParam({ name: 'id', format: 'uuid' })
   @ApiParam({ name: 'interfaceId', format: 'uuid' })
-  @ApiExtension('x-required-roles', { anyOf: [UserRole.ADMIN, UserRole.NOC] })
   @ApiExtension('x-required-permissions', { allOf: [AccessPermissionKey.NETWORK_CATALOG_MANAGE] })
   @ApiBody({ type: UpdateRouterInterfaceBodyDto })
   @ApiOkResponse({ type: RouterInterfaceResponseDto })
@@ -535,12 +548,14 @@ export class NetworkCatalogController {
 
   @Post('routers/:id/interfaces/:interfaceId/activate')
   @HttpCode(HttpStatus.OK)
-  @Roles(UserRole.ADMIN, UserRole.NOC)
-  @Permissions(AccessPermissionKey.NETWORK_CATALOG_MANAGE)
+  @ServiceAuthorizedPermissions({
+    keys: [AccessPermissionKey.NETWORK_CATALOG_MANAGE],
+    mode: 'allOf',
+    reason: 'autoriza con la sede del router del recurso',
+  })
   @ApiOperation({ operationId: 'Mod13ActivateRouterInterface', summary: 'Activar una interfaz' })
   @ApiParam({ name: 'id', format: 'uuid' })
   @ApiParam({ name: 'interfaceId', format: 'uuid' })
-  @ApiExtension('x-required-roles', { anyOf: [UserRole.ADMIN, UserRole.NOC] })
   @ApiExtension('x-required-permissions', { allOf: [AccessPermissionKey.NETWORK_CATALOG_MANAGE] })
   @ApiOkResponse({ type: RouterInterfaceResponseDto })
   @badRequestResponse('El identificador o la versión de la interfaz no son válidos.')
@@ -566,15 +581,17 @@ export class NetworkCatalogController {
 
   @Post('routers/:id/interfaces/:interfaceId/deactivate')
   @HttpCode(HttpStatus.OK)
-  @Roles(UserRole.ADMIN, UserRole.NOC)
-  @Permissions(AccessPermissionKey.NETWORK_CATALOG_MANAGE)
+  @ServiceAuthorizedPermissions({
+    keys: [AccessPermissionKey.NETWORK_CATALOG_MANAGE],
+    mode: 'allOf',
+    reason: 'autoriza con la sede del router del recurso',
+  })
   @ApiOperation({
     operationId: 'Mod13DeactivateRouterInterface',
     summary: 'Desactivar una interfaz',
   })
   @ApiParam({ name: 'id', format: 'uuid' })
   @ApiParam({ name: 'interfaceId', format: 'uuid' })
-  @ApiExtension('x-required-roles', { anyOf: [UserRole.ADMIN, UserRole.NOC] })
   @ApiExtension('x-required-permissions', { allOf: [AccessPermissionKey.NETWORK_CATALOG_MANAGE] })
   @ApiOkResponse({ type: RouterInterfaceResponseDto })
   @badRequestResponse('El identificador o la versión de la interfaz no son válidos.')
@@ -599,15 +616,17 @@ export class NetworkCatalogController {
   }
 
   @Get('routers/:id/interfaces/:interfaceId/ipv4-addresses')
-  @Roles(UserRole.ADMIN, UserRole.NOC)
-  @Permissions(AccessPermissionKey.NETWORK_CATALOG_READ)
+  @ServiceAuthorizedPermissions({
+    keys: [AccessPermissionKey.NETWORK_CATALOG_READ],
+    mode: 'allOf',
+    reason: 'autoriza con la sede del router del recurso',
+  })
   @ApiOperation({
     operationId: 'Mod13ListInterfaceIpv4Addresses',
     summary: 'Listar direcciones IPv4 locales',
   })
   @ApiParam({ name: 'id', format: 'uuid' })
   @ApiParam({ name: 'interfaceId', format: 'uuid' })
-  @ApiExtension('x-required-roles', { anyOf: [UserRole.ADMIN, UserRole.NOC] })
   @ApiExtension('x-required-permissions', { allOf: [AccessPermissionKey.NETWORK_CATALOG_READ] })
   @ApiQuery({ name: 'page', required: false, type: 'integer', minimum: 1, default: 1 })
   @ApiQuery({
@@ -639,15 +658,17 @@ export class NetworkCatalogController {
   }
 
   @Post('routers/:id/interfaces/:interfaceId/ipv4-addresses')
-  @Roles(UserRole.ADMIN, UserRole.NOC)
-  @Permissions(AccessPermissionKey.NETWORK_CATALOG_MANAGE)
+  @ServiceAuthorizedPermissions({
+    keys: [AccessPermissionKey.NETWORK_CATALOG_MANAGE],
+    mode: 'allOf',
+    reason: 'autoriza con la sede del router del recurso',
+  })
   @ApiOperation({
     operationId: 'Mod13CreateInterfaceIpv4Address',
     summary: 'Registrar una dirección IPv4 local',
   })
   @ApiParam({ name: 'id', format: 'uuid' })
   @ApiParam({ name: 'interfaceId', format: 'uuid' })
-  @ApiExtension('x-required-roles', { anyOf: [UserRole.ADMIN, UserRole.NOC] })
   @ApiExtension('x-required-permissions', { allOf: [AccessPermissionKey.NETWORK_CATALOG_MANAGE] })
   @ApiBody({ type: CreateRouterInterfaceIpv4AddressBodyDto })
   @ApiCreatedResponse({ type: RouterInterfaceIpv4AddressResponseDto })
@@ -681,8 +702,11 @@ export class NetworkCatalogController {
   }
 
   @Patch('routers/:id/interfaces/:interfaceId/ipv4-addresses/:addressId')
-  @Roles(UserRole.ADMIN, UserRole.NOC)
-  @Permissions(AccessPermissionKey.NETWORK_CATALOG_MANAGE)
+  @ServiceAuthorizedPermissions({
+    keys: [AccessPermissionKey.NETWORK_CATALOG_MANAGE],
+    mode: 'allOf',
+    reason: 'autoriza con la sede del router del recurso',
+  })
   @ApiOperation({
     operationId: 'Mod13UpdateInterfaceIpv4Address',
     summary: 'Actualizar notas de una dirección local',
@@ -690,7 +714,6 @@ export class NetworkCatalogController {
   @ApiParam({ name: 'id', format: 'uuid' })
   @ApiParam({ name: 'interfaceId', format: 'uuid' })
   @ApiParam({ name: 'addressId', format: 'uuid' })
-  @ApiExtension('x-required-roles', { anyOf: [UserRole.ADMIN, UserRole.NOC] })
   @ApiExtension('x-required-permissions', { allOf: [AccessPermissionKey.NETWORK_CATALOG_MANAGE] })
   @ApiBody({ type: UpdateRouterInterfaceIpv4AddressBodyDto })
   @ApiOkResponse({ type: RouterInterfaceIpv4AddressResponseDto })
@@ -720,8 +743,11 @@ export class NetworkCatalogController {
   }
 
   @Post('routers/:id/interfaces/:interfaceId/ipv4-addresses/:addressId/correct')
-  @Roles(UserRole.ADMIN, UserRole.NOC)
-  @Permissions(AccessPermissionKey.NETWORK_CATALOG_MANAGE)
+  @ServiceAuthorizedPermissions({
+    keys: [AccessPermissionKey.NETWORK_CATALOG_MANAGE],
+    mode: 'allOf',
+    reason: 'autoriza con la sede del router del recurso',
+  })
   @ApiOperation({
     operationId: 'Mod13CorrectInterfaceIpv4Address',
     summary: 'Corregir una dirección IPv4 local',
@@ -729,7 +755,6 @@ export class NetworkCatalogController {
   @ApiParam({ name: 'id', format: 'uuid' })
   @ApiParam({ name: 'interfaceId', format: 'uuid' })
   @ApiParam({ name: 'addressId', format: 'uuid' })
-  @ApiExtension('x-required-roles', { anyOf: [UserRole.ADMIN, UserRole.NOC] })
   @ApiExtension('x-required-permissions', { allOf: [AccessPermissionKey.NETWORK_CATALOG_MANAGE] })
   @ApiBody({ type: CorrectRouterInterfaceIpv4AddressBodyDto })
   @ApiOkResponse({ type: CorrectRouterInterfaceIpv4AddressResponseDto })
@@ -768,10 +793,12 @@ export class NetworkCatalogController {
   }
 
   @Post('routers')
-  @Roles(UserRole.ADMIN, UserRole.NOC)
-  @Permissions(AccessPermissionKey.NETWORK_CATALOG_MANAGE)
+  @ServiceAuthorizedPermissions({
+    keys: [AccessPermissionKey.NETWORK_CATALOG_MANAGE],
+    mode: 'allOf',
+    reason: 'autoriza con la sede del router nuevo, o la de empresa si no tiene sede',
+  })
   @ApiOperation({ summary: 'Crear un router' })
-  @ApiExtension('x-required-roles', { anyOf: [UserRole.ADMIN, UserRole.NOC] })
   @ApiExtension('x-required-permissions', {
     allOf: [AccessPermissionKey.NETWORK_CATALOG_MANAGE],
   })
@@ -798,11 +825,13 @@ export class NetworkCatalogController {
   }
 
   @Patch('routers/:id')
-  @Roles(UserRole.ADMIN, UserRole.NOC)
-  @Permissions(AccessPermissionKey.NETWORK_CATALOG_MANAGE)
+  @ServiceAuthorizedPermissions({
+    keys: [AccessPermissionKey.NETWORK_CATALOG_MANAGE],
+    mode: 'allOf',
+    reason: 'autoriza con la sede del router del recurso',
+  })
   @ApiOperation({ summary: 'Actualizar un router' })
   @ApiParam({ name: 'id', format: 'uuid' })
-  @ApiExtension('x-required-roles', { anyOf: [UserRole.ADMIN, UserRole.NOC] })
   @ApiExtension('x-required-permissions', {
     allOf: [AccessPermissionKey.NETWORK_CATALOG_MANAGE],
   })
@@ -831,11 +860,13 @@ export class NetworkCatalogController {
 
   @Post('routers/:id/deactivate')
   @HttpCode(HttpStatus.OK)
-  @Roles(UserRole.ADMIN, UserRole.NOC)
-  @Permissions(AccessPermissionKey.NETWORK_CATALOG_MANAGE)
+  @ServiceAuthorizedPermissions({
+    keys: [AccessPermissionKey.NETWORK_CATALOG_MANAGE],
+    mode: 'allOf',
+    reason: 'autoriza con la sede del router del recurso',
+  })
   @ApiOperation({ summary: 'Desactivar un router' })
   @ApiParam({ name: 'id', format: 'uuid' })
-  @ApiExtension('x-required-roles', { anyOf: [UserRole.ADMIN, UserRole.NOC] })
   @ApiExtension('x-required-permissions', {
     allOf: [AccessPermissionKey.NETWORK_CATALOG_MANAGE],
   })
@@ -861,11 +892,13 @@ export class NetworkCatalogController {
 
   @Post('routers/:id/activate')
   @HttpCode(HttpStatus.OK)
-  @Roles(UserRole.ADMIN, UserRole.NOC)
-  @Permissions(AccessPermissionKey.NETWORK_CATALOG_MANAGE)
+  @ServiceAuthorizedPermissions({
+    keys: [AccessPermissionKey.NETWORK_CATALOG_MANAGE],
+    mode: 'allOf',
+    reason: 'autoriza con la sede del router del recurso',
+  })
   @ApiOperation({ summary: 'Activar un router' })
   @ApiParam({ name: 'id', format: 'uuid' })
-  @ApiExtension('x-required-roles', { anyOf: [UserRole.ADMIN, UserRole.NOC] })
   @ApiExtension('x-required-permissions', {
     allOf: [AccessPermissionKey.NETWORK_CATALOG_MANAGE],
   })
@@ -890,10 +923,12 @@ export class NetworkCatalogController {
   }
 
   @Get('ipv4-networks')
-  @Roles(UserRole.ADMIN, UserRole.NOC)
-  @Permissions(AccessPermissionKey.NETWORK_CATALOG_READ)
+  @ServiceAuthorizedPermissions({
+    keys: [AccessPermissionKey.NETWORK_CATALOG_READ],
+    mode: 'allOf',
+    reason: 'filtra por las sedes en que el actor tiene la clave',
+  })
   @ApiOperation({ summary: 'Listar redes IPv4 de la empresa' })
-  @ApiExtension('x-required-roles', { anyOf: [UserRole.ADMIN, UserRole.NOC] })
   @ApiExtension('x-required-permissions', {
     allOf: [AccessPermissionKey.NETWORK_CATALOG_READ],
   })
@@ -925,10 +960,12 @@ export class NetworkCatalogController {
   }
 
   @Post('ipv4-networks')
-  @Roles(UserRole.ADMIN, UserRole.NOC)
-  @Permissions(AccessPermissionKey.NETWORK_CATALOG_MANAGE)
+  @ServiceAuthorizedPermissions({
+    keys: [AccessPermissionKey.NETWORK_CATALOG_MANAGE],
+    mode: 'allOf',
+    reason: 'autoriza con la sede del router del recurso',
+  })
   @ApiOperation({ summary: 'Crear una red IPv4' })
-  @ApiExtension('x-required-roles', { anyOf: [UserRole.ADMIN, UserRole.NOC] })
   @ApiExtension('x-required-permissions', {
     allOf: [AccessPermissionKey.NETWORK_CATALOG_MANAGE],
   })
@@ -951,14 +988,16 @@ export class NetworkCatalogController {
   }
 
   @Post('routers/:id/ipv4-networks')
-  @Roles(UserRole.ADMIN, UserRole.NOC)
-  @Permissions(AccessPermissionKey.NETWORK_CATALOG_MANAGE)
+  @ServiceAuthorizedPermissions({
+    keys: [AccessPermissionKey.NETWORK_CATALOG_MANAGE],
+    mode: 'allOf',
+    reason: 'autoriza con la sede del router del recurso',
+  })
   @ApiOperation({
     operationId: 'Mod13CreateIpv4NetworkAssisted',
     summary: 'Crear una red IPv4 asistida',
   })
   @ApiParam({ name: 'id', format: 'uuid' })
-  @ApiExtension('x-required-roles', { anyOf: [UserRole.ADMIN, UserRole.NOC] })
   @ApiExtension('x-required-permissions', { allOf: [AccessPermissionKey.NETWORK_CATALOG_MANAGE] })
   @ApiExtension('x-conditional-permissions', {
     when: "body.source.mode == 'INTERFACE_ADDRESS'",
@@ -996,11 +1035,13 @@ export class NetworkCatalogController {
   }
 
   @Patch('ipv4-networks/:id')
-  @Roles(UserRole.ADMIN, UserRole.NOC)
-  @Permissions(AccessPermissionKey.NETWORK_CATALOG_MANAGE)
+  @ServiceAuthorizedPermissions({
+    keys: [AccessPermissionKey.NETWORK_CATALOG_MANAGE],
+    mode: 'allOf',
+    reason: 'autoriza con la sede del router del recurso',
+  })
   @ApiOperation({ summary: 'Actualizar una red IPv4' })
   @ApiParam({ name: 'id', format: 'uuid' })
-  @ApiExtension('x-required-roles', { anyOf: [UserRole.ADMIN, UserRole.NOC] })
   @ApiExtension('x-required-permissions', {
     allOf: [AccessPermissionKey.NETWORK_CATALOG_MANAGE],
   })
@@ -1031,11 +1072,13 @@ export class NetworkCatalogController {
 
   @Post('ipv4-networks/:id/deactivate')
   @HttpCode(HttpStatus.OK)
-  @Roles(UserRole.ADMIN, UserRole.NOC)
-  @Permissions(AccessPermissionKey.NETWORK_CATALOG_MANAGE)
+  @ServiceAuthorizedPermissions({
+    keys: [AccessPermissionKey.NETWORK_CATALOG_MANAGE],
+    mode: 'allOf',
+    reason: 'autoriza con la sede del router del recurso',
+  })
   @ApiOperation({ summary: 'Desactivar una red IPv4' })
   @ApiParam({ name: 'id', format: 'uuid' })
-  @ApiExtension('x-required-roles', { anyOf: [UserRole.ADMIN, UserRole.NOC] })
   @ApiExtension('x-required-permissions', {
     allOf: [AccessPermissionKey.NETWORK_CATALOG_MANAGE],
   })
@@ -1057,11 +1100,13 @@ export class NetworkCatalogController {
 
   @Post('ipv4-networks/:id/activate')
   @HttpCode(HttpStatus.OK)
-  @Roles(UserRole.ADMIN, UserRole.NOC)
-  @Permissions(AccessPermissionKey.NETWORK_CATALOG_MANAGE)
+  @ServiceAuthorizedPermissions({
+    keys: [AccessPermissionKey.NETWORK_CATALOG_MANAGE],
+    mode: 'allOf',
+    reason: 'autoriza con la sede del router del recurso',
+  })
   @ApiOperation({ summary: 'Activar una red IPv4' })
   @ApiParam({ name: 'id', format: 'uuid' })
-  @ApiExtension('x-required-roles', { anyOf: [UserRole.ADMIN, UserRole.NOC] })
   @ApiExtension('x-required-permissions', {
     allOf: [AccessPermissionKey.NETWORK_CATALOG_MANAGE],
   })
@@ -1082,10 +1127,12 @@ export class NetworkCatalogController {
   }
 
   @Get('plan-profiles')
-  @Roles(UserRole.ADMIN, UserRole.NOC)
-  @Permissions(AccessPermissionKey.NETWORK_CATALOG_READ)
+  @ServiceAuthorizedPermissions({
+    keys: [AccessPermissionKey.NETWORK_CATALOG_READ],
+    mode: 'allOf',
+    reason: 'exige la clave de empresa: el recurso no tiene sede',
+  })
   @ApiOperation({ summary: 'Listar perfiles de control de planes' })
-  @ApiExtension('x-required-roles', { anyOf: [UserRole.ADMIN, UserRole.NOC] })
   @ApiExtension('x-required-permissions', {
     allOf: [AccessPermissionKey.NETWORK_CATALOG_READ],
   })
@@ -1096,11 +1143,13 @@ export class NetworkCatalogController {
   }
 
   @Put('plan-profiles/:planId')
-  @Roles(UserRole.ADMIN, UserRole.NOC)
-  @Permissions(AccessPermissionKey.NETWORK_CATALOG_MANAGE)
+  @ServiceAuthorizedPermissions({
+    keys: [AccessPermissionKey.NETWORK_CATALOG_MANAGE],
+    mode: 'allOf',
+    reason: 'exige la clave de empresa: el recurso no tiene sede',
+  })
   @ApiOperation({ summary: 'Guardar el perfil de control de un plan' })
   @ApiParam({ name: 'planId', format: 'uuid' })
-  @ApiExtension('x-required-roles', { anyOf: [UserRole.ADMIN, UserRole.NOC] })
   @ApiExtension('x-required-permissions', {
     allOf: [AccessPermissionKey.NETWORK_CATALOG_MANAGE],
   })
@@ -1120,10 +1169,12 @@ export class NetworkCatalogController {
   }
 
   @Get('settings')
-  @Roles(UserRole.ADMIN, UserRole.NOC)
-  @Permissions(AccessPermissionKey.NETWORK_CATALOG_READ)
+  @ServiceAuthorizedPermissions({
+    keys: [AccessPermissionKey.NETWORK_CATALOG_READ],
+    mode: 'allOf',
+    reason: 'exige la clave de empresa: el recurso no tiene sede',
+  })
   @ApiOperation({ summary: 'Consultar el ajuste de cierre de instalaciones' })
-  @ApiExtension('x-required-roles', { anyOf: [UserRole.ADMIN, UserRole.NOC] })
   @ApiExtension('x-required-permissions', {
     allOf: [AccessPermissionKey.NETWORK_CATALOG_READ],
   })
@@ -1134,10 +1185,12 @@ export class NetworkCatalogController {
   }
 
   @Patch('settings')
-  @Roles(UserRole.ADMIN, UserRole.NOC)
-  @Permissions(AccessPermissionKey.NETWORK_CATALOG_MANAGE)
+  @ServiceAuthorizedPermissions({
+    keys: [AccessPermissionKey.NETWORK_CATALOG_MANAGE],
+    mode: 'allOf',
+    reason: 'exige la clave de empresa: el recurso no tiene sede',
+  })
   @ApiOperation({ summary: 'Actualizar el ajuste de cierre de instalaciones' })
-  @ApiExtension('x-required-roles', { anyOf: [UserRole.ADMIN, UserRole.NOC] })
   @ApiExtension('x-required-permissions', {
     allOf: [AccessPermissionKey.NETWORK_CATALOG_MANAGE],
   })

@@ -1138,6 +1138,135 @@ describe('AccessControlService', () => {
     expect(manager.delete).not.toHaveBeenCalled();
   });
 
+  describe('confirmación de suspensiones D7.4 (ADR-120 ola 2, SR2-05)', () => {
+    const NETWORK_KEYS = [
+      AccessPermissionKey.NETWORK_CATALOG_READ,
+      AccessPermissionKey.NETWORK_PROVISIONING_EXECUTE,
+    ];
+
+    function confirmationManager(existingKeys: AccessPermissionKey[]) {
+      const manager = {
+        find: jest.fn(async (entity: unknown): Promise<unknown[]> => {
+          if (entity === AccessProfile) return [{ id: 'profile-162', isActive: true }];
+          if (entity === AccessProfilePermission) {
+            return [...existingKeys, AccessPermissionKey.SETTINGS_READ].map((permissionKey) => ({
+              profileId: 'profile-162',
+              permissionKey,
+            }));
+          }
+          return [];
+        }),
+        findOne: jest.fn(async (entity: unknown) =>
+          entity === AccessProfile
+            ? {
+                id: 'profile-162',
+                name: 'Acceso estándar Aprovisionamiento',
+                baseRoleConstraint: UserRole.NOC,
+                purpose: 'Operar el aprovisionamiento de red de los clientes.',
+                isSystem: true,
+                isActive: true,
+              }
+            : { id: 'tech-1', role: UserRole.TECHNICIAN },
+        ),
+        save: jest.fn(async (_entity, value) => value),
+        create: jest.fn((_entity, value) => value),
+        delete: jest.fn().mockResolvedValue(undefined),
+        query: jest.fn().mockResolvedValue([]),
+      };
+      (runInTenantSchema as jest.Mock).mockImplementation(
+        async (_ds, _schema, callback: (qr: { manager: typeof manager }) => unknown) =>
+          callback({ manager }),
+      );
+      return manager;
+    }
+
+    it('asignar el perfil levanta la suspensión de sus claves antes de calcular el delta auditado', async () => {
+      const manager = confirmationManager(NETWORK_KEYS);
+      const effective = (
+        service as unknown as {
+          effectivePermissionsService: { computeForUserWithin: jest.Mock };
+        }
+      ).effectivePermissionsService;
+
+      await service.replaceUserProfiles(
+        'tech-1',
+        { profileIds: ['profile-162'] },
+        { userId: 'admin' },
+      );
+
+      expect(manager.query).toHaveBeenCalledTimes(1);
+      const [sql, params] = manager.query.mock.calls[0] as [string, unknown[]];
+      expect(sql).toContain('DELETE FROM access_permission_suspensions');
+      expect(params).toEqual(['tenant-test', ['tech-1'], NETWORK_KEYS]);
+      // Antes del «después» (segunda lectura de permisos efectivos), para que el delta lo muestre.
+      const deleteOrder = manager.query.mock.invocationCallOrder[0]!;
+      const afterOrder = effective.computeForUserWithin.mock.invocationCallOrder.at(-1)!;
+      expect(deleteOrder).toBeLessThan(afterOrder);
+    });
+
+    it('sin claves suspendibles en el perfil asignado no toca las suspensiones', async () => {
+      const manager = confirmationManager([]);
+      await service.replaceUserProfiles(
+        'tech-1',
+        { profileIds: ['profile-162'] },
+        { userId: 'admin' },
+      );
+      expect(manager.query).not.toHaveBeenCalled();
+    });
+
+    it('mantener el perfil ya asignado deja la suspensión intacta: ni la levanta ni la borra', async () => {
+      const manager = confirmationManager(NETWORK_KEYS);
+      const baseFind = manager.find.getMockImplementation()!;
+      manager.find.mockImplementation(async (entity: unknown) =>
+        entity === UserAccessProfile
+          ? [{ userId: 'tech-1', profileId: 'profile-162', isActive: true, validTo: null }]
+          : baseFind(entity),
+      );
+
+      await service.replaceUserProfiles(
+        'tech-1',
+        { profileIds: ['profile-162'] },
+        { userId: 'admin' },
+      );
+
+      expect(manager.query).not.toHaveBeenCalled();
+      // La asignación vigente no se recrea ni se desactiva.
+      expect(manager.save).not.toHaveBeenCalledWith(UserAccessProfile, expect.anything());
+    });
+
+    it('añadir una clave al rol la confirma para sus asignados; las que ya tenía, no', async () => {
+      const manager = confirmationManager([AccessPermissionKey.NETWORK_CATALOG_READ]);
+      manager.find.mockImplementation(async (entity: unknown): Promise<unknown[]> => {
+        if (entity === UserAccessProfile) return [{ userId: 'tech-1', profileId: 'profile-162' }];
+        if (entity === AccessProfilePermission) {
+          return [
+            { profileId: 'profile-162', permissionKey: AccessPermissionKey.NETWORK_CATALOG_READ },
+          ];
+        }
+        if (entity === AccessPermissionCatalog) {
+          return [...NETWORK_KEYS].map((permissionKey) => ({
+            permissionKey,
+            availability: AccessPermissionAvailability.ASSIGNABLE,
+            isActive: true,
+            personalData: false,
+          }));
+        }
+        return [];
+      });
+
+      await service.replaceProfilePermissions(
+        'profile-162',
+        { permissionKeys: NETWORK_KEYS },
+        { userId: 'admin' },
+      );
+
+      expect(manager.query).toHaveBeenCalledWith(
+        expect.stringContaining('DELETE FROM access_permission_suspensions'),
+        ['tenant-test', ['tech-1'], [AccessPermissionKey.NETWORK_PROVISIONING_EXECUTE]],
+      );
+    });
+  });
+
   it('RF-ACC-22: rejects company roles for external users (SUBSCRIBER) before touching assignments', async () => {
     const manager = {
       find: jest.fn().mockResolvedValue([]),
@@ -1192,6 +1321,7 @@ describe('AccessControlService', () => {
       ),
       save: jest.fn(async (_entity, value) => value),
       create: jest.fn((_entity, value) => value),
+      query: jest.fn().mockResolvedValue([[], 0]),
     };
 
     await expect(
@@ -1202,7 +1332,11 @@ describe('AccessControlService', () => {
         UserRole.SUPPORT,
         UserRole.NOC,
       ),
-    ).resolves.toEqual({ removedProfileId: 'tpl-support', addedProfileId: 'tpl-noc' });
+    ).resolves.toEqual({
+      removedProfileId: 'tpl-support',
+      addedProfileId: 'tpl-noc',
+      liftedSuspensions: [],
+    });
 
     expect(supportAssignment.isActive).toBe(false);
     // Solo se tocó la plantilla anterior: la consulta de asignaciones filtra por su id.
@@ -1211,6 +1345,97 @@ describe('AccessControlService', () => {
       UserAccessProfile,
       expect.objectContaining({ userId: 'user-1', profileId: 'tpl-noc', isActive: true }),
     );
+  });
+
+  describe('C4 (ADR-120 ola 2, D7.4): el cambio de categoría levanta las suspensiones que admite', () => {
+    const managerWith = (lifted: string[]) => ({
+      findOne: jest.fn().mockResolvedValue(null),
+      find: jest.fn().mockResolvedValue([]),
+      save: jest.fn(async (_entity, value) => value),
+      create: jest.fn((_entity, value) => value),
+      query: jest
+        .fn()
+        .mockResolvedValue([lifted.map((key) => ({ permission_key: key })), lifted.length]),
+    });
+
+    it('a NOC levanta solo las claves de red, en la transacción del cambio', async () => {
+      const manager = managerWith([AccessPermissionKey.NETWORK_CATALOG_READ]);
+      const result = await service.replaceStandardTemplateWithin(
+        manager as never,
+        'tenant-test',
+        'user-1',
+        UserRole.TECHNICIAN,
+        UserRole.NOC,
+      );
+      expect(result.liftedSuspensions).toEqual([AccessPermissionKey.NETWORK_CATALOG_READ]);
+      const [sql, params] = manager.query.mock.calls[0] as [string, unknown[]];
+      expect(sql).toMatch(/DELETE FROM access_permission_suspensions/u);
+      expect(params[0]).toBe('tenant-test');
+      expect(params[1]).toBe('user-1');
+      expect([...(params[2] as string[])].sort()).toEqual(
+        [
+          AccessPermissionKey.NETWORK_CATALOG_READ,
+          AccessPermissionKey.NETWORK_CATALOG_MANAGE,
+          AccessPermissionKey.NETWORK_PROVISIONING_READ,
+          AccessPermissionKey.NETWORK_PROVISIONING_EXECUTE,
+          AccessPermissionKey.NETWORK_PROVISIONING_CERTIFY,
+          AccessPermissionKey.NETWORK_PROVISIONING_REGULARIZE,
+          // Ola 3 (231): claves con techo que admite NOC.
+          AccessPermissionKey.INVENTORY_PURCHASING_MANAGE,
+          AccessPermissionKey.INVENTORY_PURCHASING_READ,
+          AccessPermissionKey.INVENTORY_STOCK_MANAGE,
+          AccessPermissionKey.INVENTORY_STOCK_READ,
+          AccessPermissionKey.ORGANIZATION_SITES_READ,
+        ].sort(),
+      );
+    });
+
+    it('a AUDITOR levanta las de privacidad y las de la ola 3 que admite; a ADMIN, todas', async () => {
+      const auditor = managerWith([]);
+      await service.replaceStandardTemplateWithin(
+        auditor as never,
+        'tenant-test',
+        'user-1',
+        UserRole.SUPPORT,
+        UserRole.AUDITOR,
+      );
+      expect([...(auditor.query.mock.calls[0]![1][2] as string[])].sort()).toEqual(
+        [
+          AccessPermissionKey.PRIVACY_READ,
+          AccessPermissionKey.PRIVACY_MANAGE,
+          AccessPermissionKey.PRIVACY_REQUESTS_SENSITIVE_READ,
+          AccessPermissionKey.BILLING_INVOICES_READ,
+          AccessPermissionKey.BILLING_PAYMENTS_READ,
+          AccessPermissionKey.BILLING_PAYMENTS_REGISTER,
+          AccessPermissionKey.INVENTORY_PURCHASING_READ,
+          AccessPermissionKey.INVENTORY_STOCK_READ,
+        ].sort(),
+      );
+      const admin = managerWith([]);
+      await service.replaceStandardTemplateWithin(
+        admin as never,
+        'tenant-test',
+        'user-1',
+        UserRole.SUPPORT,
+        UserRole.ADMIN,
+      );
+      expect(admin.query.mock.calls[0]![1][2]).toContain(
+        AccessPermissionKey.MIGRATION_CLIENTS_IMPORT_MANAGE,
+      );
+    });
+
+    it('a una categoría sin techo en la ola no toca las suspensiones', async () => {
+      const manager = managerWith([]);
+      const result = await service.replaceStandardTemplateWithin(
+        manager as never,
+        'tenant-test',
+        'user-1',
+        UserRole.NOC,
+        UserRole.CONTRACTOR,
+      );
+      expect(manager.query).not.toHaveBeenCalled();
+      expect(result.liftedSuspensions).toEqual([]);
+    });
   });
 
   it('should reject a reserved permission even for custom profiles', async () => {
@@ -1289,7 +1514,7 @@ describe('AccessControlService', () => {
         AccessPermissionKey.ORGANIZATION_SITES_MANAGE,
       ]),
     );
-    // ADMIN conserva las cinco claves de gobierno por su acceso completo (SR-2).
+    // ADMIN conserva las seis claves de gobierno por su acceso completo (SR-2).
     expect(result.effectivePermissions).toEqual(
       expect.arrayContaining([...ADMIN_ONLY_PERMISSION_KEYS]),
     );

@@ -2,6 +2,7 @@ import type { SchemaObject } from '@nestjs/swagger/dist/interfaces/open-api-spec
 import {
   MIGRATION_BATCH_SOURCES,
   MIGRATION_BATCH_STATUSES,
+  MIGRATION_CANDIDATE_WITHHELD_REASONS,
   MIGRATION_ENTITIES,
   MIGRATION_FILE_REJECTION_REASONS,
   MIGRATION_MAPPING_ACTIONS,
@@ -55,14 +56,15 @@ export const MIGRATION_PENDING_VALUE_OPENAPI: SchemaObject = {
     candidateRef: {
       type: 'string',
       format: 'uuid',
-      description: 'Solo TITULAR: id del suscriptor candidato.',
+      description:
+        'Solo TITULAR y solo en pending-mappings: id del suscriptor candidato. Condicional: exige crm.subscribers.lookup y contador de búsquedas disponible (SR2-07); el informe del lote nunca lo trae.',
     },
     titularSummary: {
       type: 'object',
       additionalProperties: false,
       required: ['servicios', 'facturas', 'pagos', 'tickets', 'cruces'],
       description:
-        'Solo TITULAR: lo que traería el cliente de UISP; cruces = facturas desde la primera factura propia de iWana.',
+        'Solo TITULAR: lo que traería el cliente de UISP; cruces = facturas desde la primera factura propia de iWana. Sale y se omite junto con candidateRef.',
       properties: {
         servicios: count,
         facturas: count,
@@ -70,6 +72,12 @@ export const MIGRATION_PENDING_VALUE_OPENAPI: SchemaObject = {
         tickets: count,
         cruces: count,
       },
+    },
+    candidateWithheld: {
+      type: 'string',
+      enum: [...MIGRATION_CANDIDATE_WITHHELD_REASONS],
+      description:
+        'Solo TITULAR en pending-mappings: hay candidato pero se omitió candidateRef y titularSummary. LOOKUP_REQUIRED: falta crm.subscribers.lookup; RATE_LIMITED: contador horario agotado; UNAVAILABLE: el contador no responde.',
     },
   },
 };

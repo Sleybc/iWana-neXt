@@ -59,6 +59,12 @@ export abstract class MigrationTitularLookupPort {
   ): Promise<MigrationTitularTarget | null>;
 
   /**
+   * Suma una búsqueda por identificador al aviso detectivo de CRM (SR-13), como la búsqueda del
+   * CRM. Nunca falla: si el aviso no está disponible, la revelación sigue.
+   */
+  abstract recordLookup(actorId: string): Promise<void>;
+
+  /**
    * Días de ciclo activos en `crm_billing_cycles` (ADR-102). La simulación los usa para
    * anticipar `CICLO_SIN_EQUIVALENCIA` con la misma condición que aplica la promoción.
    */

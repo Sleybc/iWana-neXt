@@ -216,7 +216,7 @@ export class BillingDocumentsController {
   })
   @ApiBadRequestResponse({ description: 'La solicitud no es válida.' })
   @ApiUnauthorizedResponse({ description: 'La sesión no es válida.' })
-  @ApiForbiddenResponse({ description: 'El rol o permiso no permite esta acción.' })
+  @ApiForbiddenResponse({ description: 'Falta el permiso billing.invoices.manage.' })
   async generate(@Body() body: unknown, @Req() request: AuthenticatedRequest) {
     const input = new ZodValidationPipe(GenerateDocumentsCommandSchema).transform(body);
     return {
@@ -252,7 +252,7 @@ export class BillingDocumentsController {
   })
   @ApiBadRequestResponse({ description: 'La solicitud no es válida.' })
   @ApiUnauthorizedResponse({ description: 'La sesión no es válida.' })
-  @ApiForbiddenResponse({ description: 'El rol o permiso no permite esta acción.' })
+  @ApiForbiddenResponse({ description: 'Falta el permiso billing.invoices.manage.' })
   @ApiNotFoundResponse({ description: 'No se encontró el contrato.' })
   @ApiResponse({ status: 409, description: 'El contrato no está activo.' })
   @ApiResponse({ status: 422, description: 'No se pudo determinar la fecha de activación.' })
@@ -271,7 +271,7 @@ export class BillingDocumentsController {
   @ApiOperation({ summary: 'Consultar documentos de cobro' })
   @ApiOkResponse({ description: 'Lista paginada de documentos.' })
   @ApiUnauthorizedResponse({ description: 'La sesión no es válida.' })
-  @ApiForbiddenResponse({ description: 'El rol o permiso no permite esta acción.' })
+  @ApiForbiddenResponse({ description: 'Falta el permiso billing.invoices.read.' })
   async list(
     @Query(new ZodValidationPipe(DocumentListQuerySchema))
     input: z.infer<typeof DocumentListQuerySchema>,
@@ -303,7 +303,7 @@ export class BillingDocumentsController {
   })
   @ApiOkResponse({ description: 'Clientes con el conteo, el total y el saldo de sus facturas.' })
   @ApiUnauthorizedResponse({ description: 'La sesión no es válida.' })
-  @ApiForbiddenResponse({ description: 'El rol o permiso no permite esta acción.' })
+  @ApiForbiddenResponse({ description: 'Falta el permiso billing.invoices.read.' })
   async listBySubscriber(
     @Query(new ZodValidationPipe(DocumentListQuerySchema.omit({ subscriberId: true })))
     input: Omit<z.infer<typeof DocumentListQuerySchema>, 'subscriberId'>,

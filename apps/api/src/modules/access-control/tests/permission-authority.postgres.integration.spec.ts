@@ -6,7 +6,10 @@
  * Dobles: Redis en memoria, cola, búsqueda y correo. Sin PII: correos sintéticos `.test`.
  */
 import { randomUUID } from 'node:crypto';
+import type { ExecutionContext } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { Test } from '@nestjs/testing';
+import request from 'supertest';
 import * as bcrypt from 'bcryptjs';
 import { DataSource, type QueryRunner } from 'typeorm';
 import { dataSourceOptions, runInTenantSchema, TenantContext } from '@iwana/db';
@@ -25,6 +28,9 @@ import { hashEmail } from '../../../common/crypto/hash-email.util';
 import { AuditService } from '../../audit/audit.service';
 import { PlatformAuditService } from '../../audit/platform-audit.service';
 import { OrganizationOperationalAccessAdapter } from '../../organization/ports/organization-operational-access.adapter';
+import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
+import { PrivacyRequestsController } from '../../privacy/requests/requests.controller';
+import { PrivacyRequestsService } from '../../privacy/requests/requests.service';
 import { CreateUserDto } from '../../users/dto/user.dto';
 import { UsersMigrationProvisioningAdapter } from '../../users/migration-adapters/users-migration-provisioning.adapter';
 import { UsersService } from '../../users/users.service';
@@ -40,6 +46,7 @@ import {
   applyTenantMigrationsInOrder,
   createTenantDataSource,
 } from '../../../../../../packages/database/src/migrations/tenant/runner';
+import { AccessOla2KeysSuspensions2300000000230 } from '../../../../../../packages/database/src/migrations/tenant/230_access_ola2_keys_suspensions';
 import { ephemeralSchemaName } from '../../../../../../packages/database/test/ephemeral-schema';
 
 const describeWithDb =
@@ -47,6 +54,8 @@ const describeWithDb =
 
 const PII_KEY = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
 const ENC_KEY = 'fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210';
+// El default de `valid_from` es la fecha UTC: de noche en Bogotá la asignación quedaría futura.
+const BOGOTA_TODAY = `(now() AT TIME ZONE 'America/Bogota')::date`;
 const PURPOSE = 'Supervisar las órdenes de trabajo de la sede asignada';
 
 class MemoryRedis {
@@ -665,5 +674,270 @@ describeWithDb('ADR-120 ola 0 — autoridad por permiso (PostgreSQL real)', () =
         [technician, future.id],
       ),
     ).toEqual([{ id: row!.id, is_active: true, futura: true }]);
+  });
+
+  it('D7.4 (ola 2, SR2-05): un perfil 162 asignado a otra categoría no gana efecto hasta que se confirma', async () => {
+    const technician = await createUser(UserRole.TECHNICIAN);
+    const support = await createUser(UserRole.SUPPORT);
+    const [network] = await sql<{ id: string }>(
+      `SELECT id FROM access_profiles WHERE name = 'Acceso estándar Aprovisionamiento'`,
+    );
+    const [privacy] = await sql<{ id: string }>(
+      `SELECT id FROM access_profiles WHERE name = 'Oficial de protección de datos'`,
+    );
+    expect(network?.id).toBeDefined();
+    expect(privacy?.id).toBeDefined();
+    // Estado previo a la 230: asignaciones entre categorías que el techo `@Roles` dejaba dormidas.
+    await sql(
+      `INSERT INTO user_access_profiles (tenant_id, user_id, profile_id, is_active, valid_from)
+       VALUES ($1, $2, $3, true, ${BOGOTA_TODAY}), ($1, $4, $5, true, ${BOGOTA_TODAY})`,
+      [tenantId, technician, network!.id, support, privacy!.id],
+    );
+    await within((qr) => new AccessOla2KeysSuspensions2300000000230().up(qr));
+    await effective.invalidateUsersPermissions(tenantId, [technician, support]);
+    const scope = new EffectivePermissionScopeAdapter(dataSource, effective);
+
+    const technicianKeys = await run(() => effective.getEffectivePermissionsForUser(technician));
+    expect(technicianKeys.filter((key) => key.startsWith('network.'))).toEqual([]);
+    await expect(
+      run(() =>
+        scope.authorizeTenantWide({
+          actorId: technician,
+          permissionKey: AccessPermissionKey.NETWORK_CATALOG_READ,
+        }),
+      ),
+    ).resolves.toBe(false);
+    const supportKeys = await run(() => effective.getEffectivePermissionsForUser(support));
+    expect(supportKeys).not.toContain(AccessPermissionKey.PRIVACY_READ);
+    expect(supportKeys).not.toContain(AccessPermissionKey.PRIVACY_MANAGE);
+    // El 147 ya llevaba la lectura sensible (la 230 se la da por su categoría AUDITOR).
+    expect(supportKeys).not.toContain(AccessPermissionKey.PRIVACY_REQUESTS_SENSITIVE_READ);
+    // La referencia sin dato personal nunca se suspende (D-4).
+    expect(supportKeys).toContain(AccessPermissionKey.PRIVACY_REFERENCE_READ);
+    const holders = await within((qr) =>
+      new PermissionHoldersReadAdapter().holders(AccessPermissionKey.PRIVACY_MANAGE, qr.manager),
+    );
+    expect(holders.map((holder) => holder.userId)).not.toContain(support);
+
+    // Confirmación: el administrador retira y vuelve a asignar el rol (acto explícito, auditado).
+    const others = (await activeProfileNames(technician)).length;
+    expect(others).toBe(2);
+    const [template] = await sql<{ id: string }>(
+      `SELECT profile_id AS id FROM user_access_profiles WHERE user_id = $1 AND is_active AND profile_id <> $2`,
+      [technician, network!.id],
+    );
+    await run(() =>
+      accessControl.replaceUserProfiles(
+        technician,
+        { profileIds: [template!.id] },
+        { userId: adminId },
+      ),
+    );
+    await run(() =>
+      accessControl.replaceUserProfiles(
+        technician,
+        { profileIds: [template!.id, network!.id] },
+        { userId: adminId },
+      ),
+    );
+    await expect(
+      run(() =>
+        scope.authorizeTenantWide({
+          actorId: technician,
+          permissionKey: AccessPermissionKey.NETWORK_CATALOG_READ,
+        }),
+      ),
+    ).resolves.toBe(true);
+    const [audit] = await sql<{ delta: Array<{ added: string[] }> }>(
+      `SELECT new_value -> 'permissionDelta' AS delta FROM audit_logs
+        WHERE entity_type = 'user_access_profiles' AND entity_id = $1
+        ORDER BY created_at DESC LIMIT 1`,
+      [technician],
+    );
+    expect(audit?.delta[0]?.added).toContain(AccessPermissionKey.NETWORK_CATALOG_READ);
+    // El otro usuario sigue suspendido: la confirmación es por usuario.
+    expect(
+      await sql(`SELECT 1 FROM access_permission_suspensions WHERE user_id = $1`, [support]),
+    ).toHaveLength(3);
+  });
+
+  it('D7.4 (ola 2, SR2-05) en alcance de sede: la clave de red por un rol de sede suspendido no da acceso en esa sede hasta que se confirma', async () => {
+    const technician = await createUser(UserRole.TECHNICIAN);
+    const [site] = await sql<{ id: string }>(
+      `INSERT INTO organization_sites (tenant_id, name, code, site_type)
+       VALUES ($1, 'Sede de suspensión', $2, 'OFFICE') RETURNING id`,
+      [tenantId, `S${randomUUID().slice(0, 6)}`],
+    );
+    const scoped = await run(() =>
+      accessControl.createProfile(
+        {
+          name: 'Red de sede suspendida',
+          scopeSiteId: site!.id,
+          permissionKeys: [AccessPermissionKey.NETWORK_CATALOG_READ],
+        },
+        { userId: adminId },
+      ),
+    );
+    const [template] = await sql<{ id: string }>(
+      `SELECT profile_id AS id FROM user_access_profiles WHERE user_id = $1 AND is_active`,
+      [technician],
+    );
+    await sql(
+      `INSERT INTO user_access_profiles (tenant_id, user_id, profile_id, is_active, valid_from)
+       VALUES ($1, $2, $3, true, ${BOGOTA_TODAY})`,
+      [tenantId, technician, scoped.id],
+    );
+    // La 230 suspende la clave: un TECHNICIAN no está en su techo.
+    await within((qr) => new AccessOla2KeysSuspensions2300000000230().up(qr));
+    await effective.invalidateUsersPermissions(tenantId, [technician]);
+    const scope = new EffectivePermissionScopeAdapter(dataSource, effective);
+    const input = { actorId: technician, permissionKey: AccessPermissionKey.NETWORK_CATALOG_READ };
+
+    await expect(run(() => scope.listAuthorizedSiteScope(input))).rejects.toMatchObject({
+      response: { code: 'FORBIDDEN' },
+    });
+    await expect(run(() => scope.evaluateSite({ ...input, siteId: site!.id }))).resolves.not.toBe(
+      'ALLOWED',
+    );
+    expect(
+      await run(() => effective.getEffectivePermissionsForUser(technician, site!.id)),
+    ).not.toContain(AccessPermissionKey.NETWORK_CATALOG_READ);
+
+    // Confirmación: el administrador retira y vuelve a asignar el rol de sede.
+    await run(() =>
+      accessControl.replaceUserProfiles(
+        technician,
+        { profileIds: [template!.id] },
+        { userId: adminId },
+      ),
+    );
+    await run(() =>
+      accessControl.replaceUserProfiles(
+        technician,
+        { profileIds: [template!.id, scoped.id] },
+        { userId: adminId },
+      ),
+    );
+    await expect(run(() => scope.listAuthorizedSiteScope(input))).resolves.toEqual({
+      kind: 'SITE_IDS',
+      siteIds: [site!.id],
+    });
+    await expect(run(() => scope.evaluateSite({ ...input, siteId: site!.id }))).resolves.toBe(
+      'ALLOWED',
+    );
+  });
+
+  it('C4 (ola 2, D7.4): pasar a NOC levanta en la misma transacción las suspensiones de red, las audita e invalida la caché', async () => {
+    const technician = await createUser(UserRole.TECHNICIAN);
+    const [network] = await sql<{ id: string }>(
+      `SELECT id FROM access_profiles WHERE name = 'Acceso estándar Aprovisionamiento'`,
+    );
+    const [privacy] = await sql<{ id: string }>(
+      `SELECT id FROM access_profiles WHERE name = 'Oficial de protección de datos'`,
+    );
+    await sql(
+      `INSERT INTO user_access_profiles (tenant_id, user_id, profile_id, is_active, valid_from)
+       VALUES ($1, $2, $3, true, ${BOGOTA_TODAY}), ($1, $2, $4, true, ${BOGOTA_TODAY})`,
+      [tenantId, technician, network!.id, privacy!.id],
+    );
+    await within((qr) => new AccessOla2KeysSuspensions2300000000230().up(qr));
+    await effective.invalidateUsersPermissions(tenantId, [technician]);
+    // Calienta la caché con las claves suspendidas: el cambio debe invalidarla.
+    expect(await run(() => effective.getEffectivePermissionsForUser(technician))).not.toContain(
+      AccessPermissionKey.NETWORK_CATALOG_READ,
+    );
+
+    await run(() =>
+      users.update(
+        technician,
+        { role: UserRole.NOC },
+        adminId,
+        UserRole.ADMIN,
+        randomUUID(),
+        'tenant',
+      ),
+    );
+
+    // Quedan solo las de privacidad: su techo (AUDITOR) no admite a NOC.
+    const remaining = await sql<{ permission_key: string }>(
+      `SELECT permission_key FROM access_permission_suspensions WHERE user_id = $1
+        ORDER BY permission_key`,
+      [technician],
+    );
+    expect(remaining.map((row) => row.permission_key)).toEqual(
+      [
+        AccessPermissionKey.PRIVACY_MANAGE,
+        AccessPermissionKey.PRIVACY_READ,
+        AccessPermissionKey.PRIVACY_REQUESTS_SENSITIVE_READ,
+      ].sort(),
+    );
+    const keys = await run(() => effective.getEffectivePermissionsForUser(technician));
+    expect(keys).toContain(AccessPermissionKey.NETWORK_CATALOG_READ);
+    expect(keys).toContain(AccessPermissionKey.NETWORK_PROVISIONING_EXECUTE);
+    expect(keys).not.toContain(AccessPermissionKey.PRIVACY_MANAGE);
+    const [audit] = await sql<{ new_value: Record<string, unknown> }>(
+      `SELECT new_value FROM audit_logs
+        WHERE entity_id = $1 AND entity_type = 'User' AND action = 'UPDATE'
+        ORDER BY created_at DESC LIMIT 1`,
+      [technician],
+    );
+    const delta = audit?.new_value['permissionDelta'] as Array<{ added: string[] }>;
+    expect(delta[0]?.added).toContain(AccessPermissionKey.NETWORK_CATALOG_READ);
+    expect(
+      (audit?.new_value['standardTemplate'] as { liftedSuspensions: string[] }).liftedSuspensions,
+    ).toContain(AccessPermissionKey.NETWORK_PROVISIONING_EXECUTE);
+  });
+
+  it('D7.4 (ola 2, SR2-05) por HTTP: otra categoría con el perfil 147 recibe 403 en GET /privacy/requests; un AUDITOR con el mismo perfil entra', async () => {
+    const support = await createUser(UserRole.SUPPORT);
+    const auditor = await createUser(UserRole.AUDITOR);
+    const [privacy] = await sql<{ id: string }>(
+      `SELECT id FROM access_profiles WHERE name = 'Oficial de protección de datos'`,
+    );
+    await sql(
+      `INSERT INTO user_access_profiles (tenant_id, user_id, profile_id, is_active, valid_from)
+       VALUES ($1, $2, $4, true, ${BOGOTA_TODAY}), ($1, $3, $4, true, ${BOGOTA_TODAY})`,
+      [tenantId, support, auditor, privacy!.id],
+    );
+    await within((qr) => new AccessOla2KeysSuspensions2300000000230().up(qr));
+    await effective.invalidateUsersPermissions(tenantId, [support, auditor]);
+
+    const list = jest.fn().mockResolvedValue({ data: [], meta: { total: 0 } });
+    let actor = support;
+    const moduleRef = await Test.createTestingModule({
+      controllers: [PrivacyRequestsController],
+      providers: [
+        { provide: PrivacyRequestsService, useValue: { list } },
+        { provide: EffectivePermissionsService, useValue: effective },
+      ],
+    })
+      .overrideGuard(JwtAuthGuard)
+      .useValue({
+        canActivate: (executionContext: ExecutionContext) => {
+          executionContext.switchToHttp().getRequest().user = {
+            sub: actor,
+            type: 'tenant',
+            role: actor === support ? UserRole.SUPPORT : UserRole.AUDITOR,
+            tenantId,
+            schemaName,
+          };
+          return true;
+        },
+      })
+      .compile();
+    const app = moduleRef.createNestApplication();
+    app.use((_req: unknown, _res: unknown, next: () => void) => TenantContext.run(context, next));
+    await app.init();
+    try {
+      const denied = await request(app.getHttpServer()).get('/privacy/requests').expect(403);
+      expect(denied.body).toMatchObject({ code: 'FORBIDDEN' });
+      expect(list).not.toHaveBeenCalled();
+
+      actor = auditor;
+      await request(app.getHttpServer()).get('/privacy/requests').expect(200);
+      expect(list).toHaveBeenCalledTimes(1);
+    } finally {
+      await app.close();
+    }
   });
 });

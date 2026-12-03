@@ -5,13 +5,12 @@ import {
   OrganizationSiteResponsibilityEntity,
 } from '@iwana/db';
 import {
-  AccessPermissionKey,
   bogotaCivilDate,
   OrganizationSiteAssignmentType,
   OrganizationSiteResponsibility,
 } from '@iwana/shared';
 import { EntityManager } from 'typeorm';
-import { IPermissionInSiteReadPort } from '../../access-control/ports/permission-in-site-read.port';
+import { IPermissionInSiteReadPort } from '../../access-control/ports';
 import {
   OrganizationOperationalAccessInput,
   OrganizationOperationalAccessPort,
@@ -73,11 +72,12 @@ export class OrganizationOperationalAccessAdapter extends OrganizationOperationa
 
     if (!site) return false;
 
-    return this.permissionInSite.holdsInSite(manager, {
+    // Una sola fecha civil para el hecho de la sede y para el permiso.
+    return this.permissionInSite.holdsExecutionOrderSupervisionInSite(manager, {
       tenantId: input.tenantId,
       userId: input.userId,
       siteId: input.organizationSiteId,
-      permission: AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_SUPERVISE,
+      asOf: today,
     });
   }
 }

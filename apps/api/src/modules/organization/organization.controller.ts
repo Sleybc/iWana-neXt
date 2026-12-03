@@ -127,6 +127,11 @@ export class OrganizationController {
   @SiteScopedPermissions({ from: 'params', key: 'siteId' })
   @ApiOperation({ summary: 'Actualizar datos básicos de una sede' })
   @ApiResponse({ status: 200, description: 'Sede actualizada correctamente.' })
+  @ApiResponse({
+    status: 403,
+    description:
+      'ORGANIZATION_SITE_SCOPE_FIELD_FORBIDDEN: con acceso solo a esta sede no se cambia el código ni la sede primaria.',
+  })
   async update(
     @Param('siteId', ParseUUIDPipe) siteId: string,
     @Body() dto: UpdateOrganizationSiteDto,

@@ -79,13 +79,14 @@ const getErasurePreviewMock = jest.spyOn(privacyApi, 'getErasurePreview');
 const resolveRequestMock = jest.spyOn(privacyApi, 'resolveRequest');
 const completeTaskMock = jest.spyOn(privacyApi, 'completeTask');
 
-function renderDetail() {
+function renderDetail({ canViewSensitive = true, canManage = true } = {}) {
   return render(
     <PrivacyRequestDetail
       requestId={requestId}
       open
       onClose={jest.fn()}
-      canManage
+      canManage={canManage}
+      canViewSensitive={canViewSensitive}
       onChanged={jest.fn()}
     />,
   );
@@ -324,5 +325,66 @@ describe('PrivacyRequestDetail · supresión', () => {
     expect(screen.getByText('Identificación')).toBeInTheDocument();
     expect(screen.getByText('Operación y soporte')).toBeInTheDocument();
     expect(screen.queryByText('IDENTIFICACION')).not.toBeInTheDocument();
+  });
+
+  describe('lectura sensible', () => {
+    const withRequester = {
+      ...requestDetail,
+      request: {
+        ...requestDetail.request,
+        hasRequesterEvidence: true,
+        requester: {
+          name: 'Persona de prueba',
+          documentType: 'CC' as const,
+          document: '0000000000',
+          contact: 'prueba@example.test',
+        },
+      },
+    } as DataSubjectRequestDetail;
+
+    it('con la clave muestra la identidad de quien solicita y ofrece ver la evidencia', async () => {
+      getRequestMock.mockResolvedValueOnce(withRequester);
+      renderDetail();
+      expect(await screen.findByText('Persona de prueba')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Ver evidencia' })).toBeInTheDocument();
+      expect(
+        screen.queryByText('Tu usuario no puede ver los datos de quien solicita.'),
+      ).not.toBeInTheDocument();
+    });
+
+    it('sin la clave explica la falta de acceso y no ofrece evidencia ni vista previa de supresión', async () => {
+      getRequestMock.mockResolvedValueOnce(withRequester);
+      const user = userEvent.setup();
+      renderDetail({ canViewSensitive: false });
+      expect(
+        await screen.findByText('Tu usuario no puede ver los datos de quien solicita.'),
+      ).toBeInTheDocument();
+      expect(screen.getByText('Evidencia adjunta')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Ver evidencia' })).not.toBeInTheDocument();
+      const resolve = screen.getByRole('button', { name: 'Resolver' });
+      expect(resolve).toBeDisabled();
+      expect(resolve).toHaveAccessibleDescription(/debe poder ver los datos de quien solicita/);
+      await user.click(resolve);
+      expect(getErasurePreviewMock).not.toHaveBeenCalled();
+    });
+
+    it('sin la clave, una solicitud que no es de supresión se sigue pudiendo responder', async () => {
+      getRequestMock.mockResolvedValueOnce({
+        ...requestDetail,
+        request: { ...requestDetail.request, right: 'CONOCER' },
+      });
+      renderDetail({ canViewSensitive: false });
+      expect(await screen.findByRole('button', { name: 'Responder y cerrar' })).toBeEnabled();
+    });
+
+    it('lector sin gestión: ve la identidad de quien solicita y no tiene acciones de gestión', async () => {
+      getRequestMock.mockResolvedValueOnce(withRequester);
+      renderDetail({ canManage: false, canViewSensitive: true });
+      expect(await screen.findByText('Persona de prueba')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Ver evidencia' })).toBeInTheDocument();
+      expect(screen.queryByLabelText('Acciones disponibles')).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Resolver' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Responder y cerrar' })).not.toBeInTheDocument();
+    });
   });
 });

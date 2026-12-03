@@ -1,4 +1,3 @@
-import { AccessPermissionKey } from '@iwana/shared';
 import { OrganizationOperationalAccessAdapter } from './organization-operational-access.adapter';
 
 function setup(siteFact: { id: string } | undefined, holds = true) {
@@ -11,7 +10,7 @@ function setup(siteFact: { id: string } | undefined, holds = true) {
     getRawOne: jest.fn().mockResolvedValue(siteFact),
   };
   const manager = { createQueryBuilder: jest.fn().mockReturnValue(builder) };
-  const port = { holdsInSite: jest.fn().mockResolvedValue(holds) };
+  const port = { holdsExecutionOrderSupervisionInSite: jest.fn().mockResolvedValue(holds) };
   return { builder, manager, port, adapter: new OrganizationOperationalAccessAdapter(port) };
 }
 
@@ -35,11 +34,11 @@ describe('OrganizationOperationalAccessAdapter', () => {
     expect(builder.andWhere).toHaveBeenCalledWith(
       '(siteAssignment.id IS NOT NULL OR siteResponsibility.id IS NOT NULL)',
     );
-    expect(port.holdsInSite).toHaveBeenCalledWith(manager, {
+    expect(port.holdsExecutionOrderSupervisionInSite).toHaveBeenCalledWith(manager, {
       tenantId: 'tenant-001',
       userId: 'user-001',
       siteId: 'site-001',
-      permission: AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_SUPERVISE,
+      asOf: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/u),
     });
   });
 
@@ -47,7 +46,7 @@ describe('OrganizationOperationalAccessAdapter', () => {
     const { adapter, manager, port } = setup(undefined);
 
     await expect(adapter.canSuperviseExecutionOrder(manager as never, input)).resolves.toBe(false);
-    expect(port.holdsInSite).not.toHaveBeenCalled();
+    expect(port.holdsExecutionOrderSupervisionInSite).not.toHaveBeenCalled();
   });
 
   it('falla cerrado cuando el puerto niega el permiso', async () => {

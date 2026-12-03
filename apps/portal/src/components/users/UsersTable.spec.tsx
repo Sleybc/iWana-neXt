@@ -66,6 +66,17 @@ function renderTable(overrides: Partial<ComponentProps<typeof UsersTable>> = {})
 }
 
 describe('UsersTable', () => {
+  it('explica con el foco qué usuarios se exportan según los filtros', async () => {
+    const onExportCsv = jest.fn();
+    renderTable({ onExportCsv, searchValue: 'ensayo' });
+    const button = screen.getByRole('button', { name: 'Exportar' });
+    const hint = 'Descarga los usuarios que cumplen los filtros aplicados';
+    expect(button).toHaveAccessibleDescription(hint);
+    act(() => button.focus());
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(hint);
+    expect(onExportCsv).not.toHaveBeenCalled();
+  });
+
   it('muestra empty state de primera vez con CTA Nuevo usuario', () => {
     const { props } = renderTable({
       users: [],

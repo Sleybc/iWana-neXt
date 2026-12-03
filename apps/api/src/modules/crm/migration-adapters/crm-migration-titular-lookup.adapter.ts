@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import type { QueryRunner } from 'typeorm';
 import {
   MigrationTitularLookupPort,
@@ -7,6 +7,7 @@ import {
   type MigrationTitularTarget,
 } from '../../migration/ports/migration-titular-lookup.port';
 import { IPrivacyMarksReadPort } from '../../privacy/ports/privacy-marks-read.port';
+import { SubscriberAccessMonitor } from '../subscribers/access/subscriber-access-monitor.service';
 
 interface CandidateRow {
   id: string;
@@ -22,8 +23,15 @@ interface CandidateRow {
  */
 @Injectable()
 export class CrmMigrationTitularLookupAdapter extends MigrationTitularLookupPort {
-  constructor(private readonly privacyMarks: IPrivacyMarksReadPort) {
+  constructor(
+    private readonly privacyMarks: IPrivacyMarksReadPort,
+    @Optional() private readonly accessMonitor?: SubscriberAccessMonitor,
+  ) {
     super();
+  }
+
+  async recordLookup(actorId: string): Promise<void> {
+    await this.accessMonitor?.lookup(actorId);
   }
 
   async lookup(

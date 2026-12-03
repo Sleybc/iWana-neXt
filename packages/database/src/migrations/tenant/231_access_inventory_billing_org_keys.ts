@@ -1,6 +1,7 @@
 import { MigrationInterface, QueryRunner } from 'typeorm';
 
 import { PROFILE_CATEGORIES_228_SQL } from './228_access_subscriber_keys_split';
+import { SUSPENSIONS_TABLE_230 } from './230_access_ola2_keys_suspensions';
 
 const DESTRUCTIVE_DOWN_ENV_VAR = 'IWANA_ALLOW_DESTRUCTIVE_TENANT_DOWN';
 const BACKUP_TABLE = 'access_ola3_keys_backup_231';
@@ -58,6 +59,30 @@ export const ACCESS_OLA3_231_SITES_READ_CATEGORIES: readonly string[] = [
   'HR',
 ];
 
+/**
+ * Techo de hoy (`@Roles` de 5a93937f) de cada clave de la ola 3 con un solo techo, sin ADMIN, que
+ * lo tiene todo (SR3-02). Un usuario cuya categoría no está aquí y que recibe la clave por un
+ * perfil activo queda suspendido al migrar (D7.4). `organization.hours.manage` no está: sus rutas
+ * tenían dos techos distintos y su control es `db:adr120:ola3-pending` por ruta más el corte de
+ * despliegue. `apps/api` los espeja en `SUSPENSION_CEILINGS`.
+ */
+export const OLA3_231_CEILINGS: Readonly<Record<string, readonly string[]>> = {
+  'billing.courtesies.manage': ['ACCOUNTANT'],
+  'billing.dashboard.read': ['ACCOUNTANT', 'SALES'],
+  'billing.invoices.manage': ['ACCOUNTANT'],
+  'billing.invoices.read': ['ACCOUNTANT', 'AUDITOR', 'SALES', 'SUPPORT'],
+  'billing.payments.read': ['ACCOUNTANT', 'AUDITOR', 'SALES', 'SUPPORT'],
+  'billing.payments.register': ['ACCOUNTANT', 'AUDITOR', 'SALES', 'SUPPORT'],
+  'billing.policy.manage': [],
+  'inventory.purchasing.manage': ['NOC', 'SUPPORT'],
+  'inventory.purchasing.read': ['AUDITOR', 'NOC', 'SUPPORT'],
+  'inventory.stock.adjust': [],
+  'inventory.stock.manage': ['NOC', 'SUPPORT'],
+  'inventory.stock.read': ['AUDITOR', 'NOC', 'SUPPORT', 'TECHNICIAN'],
+  'organization.sites.manage': [],
+  'organization.sites.read': ['ACCOUNTANT', 'HR', 'NOC', 'SUPPORT'],
+};
+
 const NEW_KEYS = ACCESS_OLA3_231_CATALOG.map(([key]) => key);
 
 /**
@@ -66,12 +91,16 @@ const NEW_KEYS = ACCESS_OLA3_231_CATALOG.map(([key]) => key);
  * admitía (D-1, D-3, D-4, SR3-02).
  *
  * - Catálogo: alta de las dos claves.
+ * - `access_permission_suspensions` (230): (usuario, clave) de `OLA3_231_CEILINGS` que el usuario
+ *   recibe por un perfil activo cuando su categoría no está en el techo; el cálculo de permisos
+ *   las descarta hasta que el administrador las confirme. `down()` las borra.
  * - Plantillas estándar: las listas de `ACCESS_OLA3_231_TEMPLATE_ADDED` y `_REMOVED`.
  * - Perfiles que no son plantilla (de sistema y propios, SR-01): `dashboard.read` a quien tenga
  *   `invoices.read` y `payments.read` si todas sus categorías están en {SALES, ACCOUNTANT}; y
  *   `sites.read` se quita si alguna categoría no está en {NOC, SUPPORT, ACCOUNTANT, HR}. Las
  *   categorías son las de sus asignados que no son ADMIN; sin asignados, su
- *   `base_role_constraint`; si es nulo o ADMIN, ninguna: no se concede ni se quita nada.
+ *   `base_role_constraint`; si es nulo o ADMIN, ninguna: D-3 no concede y D-4 quita `sites.read`
+ *   con respaldo.
  *
  * `access_ola3_keys_backup_231` guarda fila a fila lo que `up()` quita (`REMOVED`) y lo que añade
  * (`ADDED`). `down()` borra las claves nuevas y restaura las quitadas con su id. Si un
@@ -188,6 +217,26 @@ export class AccessInventoryBillingOrgKeys2310000000231 implements MigrationInte
        ON CONFLICT (id) DO NOTHING`,
       [SITES_READ, [...ACCESS_OLA3_231_SITES_READ_CATEGORIES]],
     );
+
+    // D7.4: lo que ganaría efecto al retirar el techo queda suspendido hasta que se confirme.
+    const ceilingKeys = Object.keys(OLA3_231_CEILINGS);
+    await queryRunner.query(
+      `WITH ceiling AS (
+         SELECT key, string_to_array(roles, ',') AS roles
+           FROM unnest($1::text[], $2::text[]) AS rule(key, roles)
+       )
+       INSERT INTO ${SUSPENSIONS_TABLE_230} (tenant_id, user_id, permission_key)
+       SELECT DISTINCT a.tenant_id, u.id, app.permission_key
+         FROM user_access_profiles a
+         JOIN users u ON u.id = a.user_id
+         JOIN access_profiles p ON p.id = a.profile_id AND p.is_active
+         JOIN access_profile_permissions app ON app.profile_id = p.id
+         JOIN ceiling ON ceiling.key = app.permission_key
+        WHERE a.is_active AND u.deleted_at IS NULL AND u.role::text <> 'ADMIN'
+          AND NOT (u.role::text = ANY(ceiling.roles))
+       ON CONFLICT DO NOTHING`,
+      [ceilingKeys, ceilingKeys.map((key) => OLA3_231_CEILINGS[key]!.join(','))],
+    );
   }
 
   public async down(queryRunner: QueryRunner): Promise<void> {
@@ -228,6 +277,10 @@ export class AccessInventoryBillingOrgKeys2310000000231 implements MigrationInte
       await queryRunner.query(`DROP TABLE ${BACKUP_TABLE}`);
     }
 
+    await queryRunner.query(
+      `DELETE FROM ${SUSPENSIONS_TABLE_230} WHERE permission_key = ANY($1::text[])`,
+      [Object.keys(OLA3_231_CEILINGS)],
+    );
     await queryRunner.query(
       `DELETE FROM access_permission_catalog WHERE permission_key = ANY($1::text[])`,
       [NEW_KEYS],

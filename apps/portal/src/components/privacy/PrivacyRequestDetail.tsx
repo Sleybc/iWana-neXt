@@ -101,12 +101,15 @@ export function PrivacyRequestDetail({
   open,
   onClose,
   canManage,
+  canViewSensitive,
   onChanged,
 }: {
   requestId: string | null;
   open: boolean;
   onClose: () => void;
   canManage: boolean;
+  /** `privacy.requests.sensitive.read`: identidad de quien solicita, evidencia y vista previa de supresión. */
+  canViewSensitive: boolean;
   onChanged: () => void;
 }) {
   const [detail, setDetail] = useState<DataSubjectRequestDetail | null>(null);
@@ -152,7 +155,7 @@ export function PrivacyRequestDetail({
   }, [requestId]);
 
   const loadErasurePreview = async (notice?: string) => {
-    if (!requestId) return;
+    if (!requestId || !canViewSensitive) return;
     setErasureLoading(true);
     setErasureError(null);
     if (notice) setErasureNotice(notice);
@@ -210,6 +213,7 @@ export function PrivacyRequestDetail({
     current?.identityStatus === 'PENDIENTE'
       ? LEGAL_BASIS_OPTIONS.filter((item) => item.value === 'SOLICITANTE_NO_LEGITIMADO')
       : LEGAL_BASIS_OPTIONS;
+  const erasureBlocked = current?.right === 'SUPRIMIR' && !canViewSensitive;
   const showErasureDialog = action === 'resolve' && current?.right === 'SUPRIMIR';
 
   const submitAction = async () => {
@@ -292,7 +296,7 @@ export function PrivacyRequestDetail({
   };
 
   const openEvidence = async () => {
-    if (!requestId) return;
+    if (!requestId || !canViewSensitive) return;
     setBusy(true);
     setError(null);
     try {
@@ -307,6 +311,7 @@ export function PrivacyRequestDetail({
 
   const launch = (next: Action) => {
     setError(null);
+    if (next === 'resolve' && erasureBlocked) return;
     if (next === 'resolve' && current?.right === 'SUPRIMIR') {
       setAction('resolve');
       setErasureDialogOpen(true);
@@ -479,66 +484,63 @@ export function PrivacyRequestDetail({
             </section>
           ) : null}
 
-          {canManage ? (
-            <section
-              className="space-y-3 rounded-2xl border border-gray-200 p-4 dark:border-dark-border"
-              aria-labelledby="privacy-requester-detail-title"
-            >
-              <h3 id="privacy-requester-detail-title" className="font-semibold">
-                Identidad de quien solicita
-              </h3>
+          <section
+            className="space-y-3 rounded-2xl border border-gray-200 p-4 dark:border-dark-border"
+            aria-labelledby="privacy-requester-detail-title"
+          >
+            <h3 id="privacy-requester-detail-title" className="font-semibold">
+              Identidad de quien solicita
+            </h3>
+            <p className="text-sm">
+              Estado:{' '}
+              {current.identityStatus === 'VERIFICADA' ? 'Verificada' : 'Pendiente de verificación'}
+            </p>
+            {canManage && current.identityVerificationMethod ? (
               <p className="text-sm">
-                Estado:{' '}
-                {current.identityStatus === 'VERIFICADA'
-                  ? 'Verificada'
-                  : 'Pendiente de verificación'}
+                Método: {getLabel(IDENTITY_METHOD_OPTIONS, current.identityVerificationMethod)}
               </p>
-              {current.identityVerificationMethod ? (
-                <p className="text-sm">
-                  Método: {getLabel(IDENTITY_METHOD_OPTIONS, current.identityVerificationMethod)}
-                </p>
-              ) : null}
-              {current.identityVerifiedAt ? (
-                <p className="text-sm">
-                  Verificada el: {formatLocalDateTime(current.identityVerifiedAt)}
-                </p>
-              ) : null}
-              {current.requester ? (
-                <dl className="grid gap-2 text-sm sm:grid-cols-2">
-                  <div>
-                    <dt className="font-medium">Nombre</dt>
-                    <dd>{current.requester.name}</dd>
-                  </div>
-                  <div>
-                    <dt className="font-medium">Documento</dt>
-                    <dd>
-                      {DOCUMENT_TYPE_LABELS[current.requester.documentType]} ·{' '}
-                      {current.requester.document}
-                    </dd>
-                  </div>
-                  <div className="sm:col-span-2">
-                    <dt className="font-medium">Contacto</dt>
-                    <dd>{current.requester.contact}</dd>
-                  </div>
-                </dl>
-              ) : null}
-              {current.hasRequesterEvidence ? (
-                <Button variant="secondary" disabled={busy} onClick={() => void openEvidence()}>
-                  Ver evidencia
-                </Button>
-              ) : null}
-            </section>
-          ) : (
-            <section className="rounded-2xl border border-gray-200 p-4 text-sm dark:border-dark-border">
-              <p>
-                Estado de identidad:{' '}
-                {current.identityStatus === 'VERIFICADA'
-                  ? 'Verificada'
-                  : 'Pendiente de verificación'}
+            ) : null}
+            {canManage && current.identityVerifiedAt ? (
+              <p className="text-sm">
+                Verificada el: {formatLocalDateTime(current.identityVerifiedAt)}
               </p>
-              {current.hasRequesterEvidence ? <p className="mt-1">Evidencia adjunta</p> : null}
-            </section>
-          )}
+            ) : null}
+            {canViewSensitive ? (
+              <>
+                {current.requester ? (
+                  <dl className="grid gap-2 text-sm sm:grid-cols-2">
+                    <div>
+                      <dt className="font-medium">Nombre</dt>
+                      <dd>{current.requester.name}</dd>
+                    </div>
+                    <div>
+                      <dt className="font-medium">Documento</dt>
+                      <dd>
+                        {DOCUMENT_TYPE_LABELS[current.requester.documentType]} ·{' '}
+                        {current.requester.document}
+                      </dd>
+                    </div>
+                    <div className="sm:col-span-2">
+                      <dt className="font-medium">Contacto</dt>
+                      <dd>{current.requester.contact}</dd>
+                    </div>
+                  </dl>
+                ) : null}
+                {current.hasRequesterEvidence ? (
+                  <Button variant="secondary" disabled={busy} onClick={() => void openEvidence()}>
+                    Ver evidencia
+                  </Button>
+                ) : null}
+              </>
+            ) : (
+              <>
+                {current.hasRequesterEvidence ? <p className="text-sm">Evidencia adjunta</p> : null}
+                <p className="text-sm text-gray-600 dark:text-gray-300">
+                  Tu usuario no puede ver los datos de quien solicita.
+                </p>
+              </>
+            )}
+          </section>
 
           {current.suspendedContractIds.length || (detail?.tasks.length ?? 0) > 0 ? (
             <section className="space-y-3 rounded-2xl border border-gray-200 p-4 dark:border-dark-border">
@@ -628,7 +630,11 @@ export function PrivacyRequestDetail({
                   Solicitar prórroga
                 </Button>
               ) : null}
-              <Button onClick={() => launch('resolve')}>
+              <Button
+                disabled={erasureBlocked}
+                aria-describedby={erasureBlocked ? 'privacy-erasure-blocked' : undefined}
+                onClick={() => launch('resolve')}
+              >
                 {current.right === 'SUPRIMIR' ? 'Resolver' : 'Responder y cerrar'}
               </Button>
               {showReject ? (
@@ -642,6 +648,13 @@ export function PrivacyRequestDetail({
                 </Button>
               ) : null}
             </div>
+          ) : null}
+
+          {canManage && editable && erasureBlocked ? (
+            <p id="privacy-erasure-blocked" className="text-sm text-gray-600 dark:text-gray-300">
+              Para resolver una supresión tu usuario debe poder ver los datos de quien solicita.
+              Pide ese acceso a un administrador.
+            </p>
           ) : null}
 
           {action && !showErasureDialog ? (

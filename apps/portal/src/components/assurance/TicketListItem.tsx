@@ -17,6 +17,7 @@ import {
   type TicketFieldWork,
 } from './assurance-ticket-model';
 import { formatElapsed } from '@/lib/format-relative-time';
+import { PortalInfoHint } from '@/components/shared/PortalInfoHint';
 import { AssigneeMark } from './AssigneeMark';
 import { formatTicketAttachmentCount } from './ticket-attachments';
 import { TicketPriorityBadge, TicketStatusBadge } from './ticket-badges';
@@ -116,11 +117,27 @@ export function TicketListItem({
     .filter(Boolean)
     .join(', ');
 
+  const openedLabel = `Abierto ${formatAssuranceDate(ticket.createdAt)}`;
+  const typeLabel = ticket.type ? getAssuranceTicketTypeLabel(ticket.type) : null;
+  const details = (
+    <PortalInfoHint label={`Consultar detalles de ${ticket.ticketNumber}`}>
+      <div className="space-y-2">
+        <p className="font-semibold">{ticket.subject}</p>
+        {story && <p className="whitespace-pre-wrap">{story}</p>}
+        {typeLabel && <p>Tipo: {typeLabel}</p>}
+        <p>Responsable: {assigneeLabel}</p>
+        {fieldWork && <p>{fieldWork.label}</p>}
+        {deadlineLabel && <p>{deadlineLabel}</p>}
+        {attachmentsLabel && <p>Con {attachmentsLabel}</p>}
+        {commentsLabel && <p>Con {commentsLabel}</p>}
+        <p>{openedLabel}</p>
+      </div>
+    </PortalInfoHint>
+  );
+
   const FieldWorkIcon = fieldWork?.kind === 'order' ? ClipboardList : CalendarClock;
 
   if (dense) {
-    const typeLabel = ticket.type ? getAssuranceTicketTypeLabel(ticket.type) : null;
-    const openedLabel = `Abierto ${formatAssuranceDate(ticket.createdAt)}`;
     // El nombre no cambia (pruebas y lectores ya lo conocen); lo que la fila compacta no escribe
     // completo va en la descripción accesible (H5).
     const denseDescription = [
@@ -134,16 +151,15 @@ export function TicketListItem({
       .join('. ');
     const descriptionId = `ticket-row-${ticket.id}-detalle`;
     return (
-      <li>
+      <li className="flex items-center gap-1">
         <button
           type="button"
           aria-label={accessibleName}
           aria-describedby={descriptionId}
           aria-current={selected ? 'true' : undefined}
-          title={typeLabel ?? undefined}
           onClick={(event) => onOpen(event.currentTarget)}
           className={cn(
-            'block min-h-11 w-full rounded-xl border-l-2 border-transparent px-3 py-2 text-left transition-colors hover:bg-iwana-surface-soft dark:hover:bg-dark-surface-3',
+            'block min-h-11 min-w-0 flex-1 rounded-xl border-l-2 border-transparent px-3 py-2 text-left transition-colors hover:bg-iwana-surface-soft dark:hover:bg-dark-surface-3',
             interactiveFocusClassName,
             (highlighted || selected) && 'bg-iwana-surface-soft dark:bg-dark-surface-3',
             selected && 'border-iwana-primary dark:border-iwana-primary-500',
@@ -182,11 +198,7 @@ export function TicketListItem({
             <TicketStatusBadge status={ticket.status} />
             <TicketPriorityBadge priority={ticket.priority} />
             {fieldWork ? (
-              <span
-                data-testid="ticket-field-work"
-                title={fieldWork.label}
-                className="inline-flex shrink-0 items-center"
-              >
+              <span data-testid="ticket-field-work" className="inline-flex shrink-0 items-center">
                 <FieldWorkIcon className="h-3.5 w-3.5" aria-hidden="true" />
               </span>
             ) : null}
@@ -196,7 +208,6 @@ export function TicketListItem({
             {attachmentsLabel ? (
               <span
                 data-testid="ticket-attachment-clip"
-                title={`Con ${attachmentsLabel}`}
                 className="inline-flex shrink-0 items-center gap-1"
               >
                 <Paperclip className="h-3.5 w-3.5" aria-hidden="true" />
@@ -207,7 +218,6 @@ export function TicketListItem({
             {commentsLabel ? (
               <span
                 data-testid="ticket-comment-count"
-                title={`Con ${commentsLabel}`}
                 className="inline-flex shrink-0 items-center gap-1"
               >
                 <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" />
@@ -215,9 +225,7 @@ export function TicketListItem({
                 <span className="sr-only">Con {commentsLabel}</span>
               </span>
             ) : null}
-            <span className="shrink-0" title={openedLabel}>
-              {formatAssuranceDate(ticket.createdAt)}
-            </span>
+            <span className="shrink-0">{formatAssuranceDate(ticket.createdAt)}</span>
           </span>
           {story ? (
             <span className="line-clamp-1 text-xs leading-4 text-gray-600 dark:text-gray-300">
@@ -228,19 +236,20 @@ export function TicketListItem({
         <span id={descriptionId} className="sr-only">
           {denseDescription}
         </span>
+        {details}
       </li>
     );
   }
 
   return (
-    <li>
+    <li className="flex items-center gap-1">
       <button
         type="button"
         aria-label={accessibleName}
         aria-current={selected ? 'true' : undefined}
         onClick={(event) => onOpen(event.currentTarget)}
         className={cn(
-          'block min-h-11 w-full rounded-xl border-l-2 border-transparent px-3 py-2 text-left transition-colors hover:bg-iwana-surface-soft dark:hover:bg-dark-surface-3',
+          'block min-h-11 min-w-0 flex-1 rounded-xl border-l-2 border-transparent px-3 py-2 text-left transition-colors hover:bg-iwana-surface-soft dark:hover:bg-dark-surface-3',
           interactiveFocusClassName,
           (highlighted || selected) && 'bg-iwana-surface-soft dark:bg-dark-surface-3',
           selected && 'border-iwana-primary dark:border-iwana-primary-500',
@@ -289,7 +298,6 @@ export function TicketListItem({
             {attachmentsLabel ? (
               <span
                 data-testid="ticket-attachment-clip"
-                title={`Con ${attachmentsLabel}`}
                 className="inline-flex shrink-0 items-center gap-1"
               >
                 <Paperclip className="h-3.5 w-3.5" aria-hidden="true" />
@@ -300,7 +308,6 @@ export function TicketListItem({
             {commentsLabel ? (
               <span
                 data-testid="ticket-comment-count"
-                title={`Con ${commentsLabel}`}
                 className="inline-flex shrink-0 items-center gap-1"
               >
                 <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" />
@@ -311,10 +318,7 @@ export function TicketListItem({
           </span>
           <span className="flex min-w-0 basis-full items-center gap-x-2 @lg:contents">
             {fieldWork ? (
-              <span
-                title={fieldWork.label}
-                className="inline-flex min-w-0 items-center gap-1 @lg:shrink-0"
-              >
+              <span className="inline-flex min-w-0 items-center gap-1 @lg:shrink-0">
                 <FieldWorkIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                 <span className="truncate">{fieldWork.label}</span>
               </span>
@@ -330,6 +334,7 @@ export function TicketListItem({
           </span>
         ) : null}
       </button>
+      {details}
     </li>
   );
 }

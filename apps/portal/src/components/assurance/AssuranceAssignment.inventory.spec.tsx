@@ -362,7 +362,7 @@ describe('Inventario W0 · responsable en la fila de la ficha (TicketListItem, b
           />
         </ul>,
       );
-      const row = screen.getByRole('button');
+      const row = screen.getByRole('button', { name: /^Abrir ticket/u });
       // CAMBIA-ASIG-B (ajustada por el bloque B, CA-4): iniciales en círculo; el nombre completo
       // queda como texto accesible y como `title` del círculo. El rótulo del dato no cambia.
       expect(within(row).getByText(label)).toHaveClass('sr-only');

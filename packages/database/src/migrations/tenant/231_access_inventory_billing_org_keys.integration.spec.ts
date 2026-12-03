@@ -250,6 +250,16 @@ describeWithDb('Migración 231 — claves de inventario, facturación y organiza
         deleted_at timestamptz, PRIMARY KEY (id)
       )
     `);
+    // Tabla de la 230: la 231 suspende las claves con techo (D7.4).
+    await runner.query(`
+      CREATE TABLE access_permission_suspensions (
+        tenant_id uuid NOT NULL,
+        user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        permission_key varchar(120) NOT NULL,
+        created_at timestamptz NOT NULL DEFAULT now(),
+        PRIMARY KEY (tenant_id, user_id, permission_key)
+      )
+    `);
     await runner.query(`
       CREATE TABLE user_access_profiles (
         id uuid NOT NULL DEFAULT gen_random_uuid(), tenant_id uuid NOT NULL,

@@ -105,7 +105,7 @@ describe('PrivacyRequestsService — detalle A23', () => {
     jest.restoreAllMocks();
   });
 
-  it('oculta los datos del solicitante sin privacy.manage y no devuelve ids internos', async () => {
+  it('oculta los datos del solicitante sin la lectura sensible y no devuelve ids internos', async () => {
     const detail = await service.get(requestId, actorId);
 
     expect(effectivePermissionsService.getEffectivePermissionsForUser).toHaveBeenCalledWith(
@@ -126,10 +126,22 @@ describe('PrivacyRequestsService — detalle A23', () => {
     expect(auditService.log).not.toHaveBeenCalled();
   });
 
-  it('descifra el solicitante solo con privacy.manage y registra acceso sin PII', async () => {
-    effectivePermissionsService.getEffectivePermissionsForUser.mockResolvedValue([
+  it('privacy.manage sin la lectura sensible no proyecta al solicitante (SR2-06)', async () => {
+    const detail = await service.get(requestId, actorId, [
       AccessPermissionKey.PRIVACY_READ,
       AccessPermissionKey.PRIVACY_MANAGE,
+    ]);
+
+    expect(detail.request.requester).toBeNull();
+    expect(manager.query.mock.calls[0]?.[0]).not.toContain('requester_name_encrypted');
+    expect(effectivePermissionsService.getEffectivePermissionsForUser).not.toHaveBeenCalled();
+    expect(auditService.log).not.toHaveBeenCalled();
+  });
+
+  it('descifra el solicitante solo con privacy.requests.sensitive.read y registra acceso sin PII', async () => {
+    effectivePermissionsService.getEffectivePermissionsForUser.mockResolvedValue([
+      AccessPermissionKey.PRIVACY_READ,
+      AccessPermissionKey.PRIVACY_REQUESTS_SENSITIVE_READ,
     ]);
 
     const detail = await service.get(requestId, actorId);

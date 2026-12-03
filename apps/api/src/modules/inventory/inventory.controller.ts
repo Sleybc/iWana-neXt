@@ -19,7 +19,7 @@ import {
   ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
-import { AccessPermissionKey, UserRole } from '@iwana/shared';
+import { AccessPermissionKey } from '@iwana/shared';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
 import { PickerSearchResponseDto } from '../../common/pagination';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
@@ -758,7 +758,7 @@ export class InventoryController {
   @ApiOperation({
     summary: 'Aprobar solicitud de baja y aplicar al ledger',
     description:
-      'Exclusivo de ADMIN (ADR-060 / D-H6-1). El aprobador debe ser distinto del solicitante.',
+      'Requiere el permiso inventory.stock.adjust (ADR-060 / D-H6-1, ADR-120). El aprobador debe ser distinto del solicitante.',
   })
   approveWriteOff(
     @Param('id', ParseUUIDPipe) id: string,
@@ -774,7 +774,7 @@ export class InventoryController {
   @ApiOperation({
     summary: 'Rechazar solicitud de baja',
     description:
-      'Exclusivo de ADMIN (ADR-060 / D-H6-1). El rechazante debe ser distinto del solicitante.',
+      'Requiere el permiso inventory.stock.adjust (ADR-060 / D-H6-1, ADR-120). El rechazante debe ser distinto del solicitante.',
   })
   rejectWriteOff(
     @Param('id', ParseUUIDPipe) id: string,

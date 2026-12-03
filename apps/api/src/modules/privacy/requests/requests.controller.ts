@@ -46,14 +46,14 @@ import {
 } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
 import { Permissions } from '../../access-control/decorators/permissions.decorator';
-import { PermissionsGuard } from '../../access-control/guards/permissions.guard';
+import {
+  PermissionsGuard,
+  type RequestWithEffectivePermissions,
+} from '../../access-control/guards/permissions.guard';
 import { AuditEntity } from '../../audit/decorators/audit-entity.decorator';
 import { SkipAudit } from '../../audit/decorators/skip-audit.decorator';
 import { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
-import { RolesGuard } from '../../auth/guards/roles.guard';
-import { Roles } from '../../auth/decorators/roles.decorator';
-import { UserRole } from '@iwana/shared';
 import { ZodValidationPipe } from '../../../common/pipes/zod-validation.pipe';
 import { PrivacyRequestsService } from './requests.service';
 import {
@@ -64,7 +64,7 @@ import {
 import { AudienceGuard } from '../../auth/guards/audience.guard';
 import { TenantAudience } from '../../auth/decorators/audience.decorator';
 
-type AuthenticatedRequest = Request & { user: JwtPayload };
+type AuthenticatedRequest = Request & RequestWithEffectivePermissions & { user: JwtPayload };
 
 const requestTaskOpenApiSchema = {
   type: 'object',
@@ -93,7 +93,7 @@ const requestTaskListProperty = {
 
 @ApiTags('privacy')
 @ApiBearerAuth('access-token')
-@UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard, PermissionsGuard)
+@UseGuards(JwtAuthGuard, AudienceGuard, PermissionsGuard)
 @AuditEntity('DataSubjectRequest')
 @Controller('privacy/requests')
 @TenantAudience()
@@ -101,7 +101,6 @@ export class PrivacyRequestsController {
   constructor(private readonly requestsService: PrivacyRequestsService) {}
 
   @Post()
-  @Roles(UserRole.ADMIN, UserRole.AUDITOR)
   @Permissions(AccessPermissionKey.PRIVACY_MANAGE)
   @SkipAudit()
   @ApiOperation({ summary: 'Radicar una solicitud del titular' })
@@ -133,7 +132,6 @@ export class PrivacyRequestsController {
   }
 
   @Get()
-  @Roles(UserRole.ADMIN, UserRole.AUDITOR)
   @Permissions(AccessPermissionKey.PRIVACY_READ)
   @ApiOperation({ summary: 'Consultar la bandeja de solicitudes' })
   @ApiOkResponse({ description: 'Lista paginada, sin datos personales del solicitante.' })
@@ -147,14 +145,13 @@ export class PrivacyRequestsController {
   }
 
   @Get(':id')
-  @Roles(UserRole.ADMIN, UserRole.AUDITOR)
   @Permissions(AccessPermissionKey.PRIVACY_READ)
   @SkipAudit()
   @ApiOperation({ summary: 'Consultar una solicitud y su historial' })
   @ApiParam({ name: 'id', format: 'uuid' })
   @ApiOkResponse({
     description:
-      'Detalle con estado de identidad; los datos del solicitante solo se incluyen con privacy.manage.',
+      'Detalle con estado de identidad; los datos del solicitante solo se incluyen con privacy.requests.sensitive.read (ADR-120 ola 2, SR2-06).',
     schema: {
       type: 'object',
       required: ['data'],
@@ -172,14 +169,13 @@ export class PrivacyRequestsController {
     @Req() request: AuthenticatedRequest,
     @Res({ passthrough: true }) response: Response,
   ) {
-    const data = await this.requestsService.get(id, request.user.sub);
+    const data = await this.requestsService.get(id, request.user.sub, request.effectivePermissions);
     if (data.request.requester) response.setHeader('Cache-Control', 'no-store');
     return { data };
   }
 
   @Get(':id/erasure-preview')
-  @Roles(UserRole.ADMIN, UserRole.AUDITOR)
-  @Permissions(AccessPermissionKey.PRIVACY_MANAGE)
+  @Permissions(AccessPermissionKey.PRIVACY_REQUESTS_SENSITIVE_READ)
   @SkipAudit()
   @ApiOperation({ summary: 'Previsualizar la anonimización de una supresión' })
   @ApiParam({ name: 'id', format: 'uuid' })
@@ -195,7 +191,6 @@ export class PrivacyRequestsController {
   }
 
   @Post(':id/require-info')
-  @Roles(UserRole.ADMIN, UserRole.AUDITOR)
   @Permissions(AccessPermissionKey.PRIVACY_MANAGE)
   @SkipAudit()
   @ApiOperation({ summary: 'Solicitar la información que falta' })
@@ -210,7 +205,6 @@ export class PrivacyRequestsController {
   }
 
   @Post(':id/complete')
-  @Roles(UserRole.ADMIN, UserRole.AUDITOR)
   @Permissions(AccessPermissionKey.PRIVACY_MANAGE)
   @SkipAudit()
   @ApiOperation({ summary: 'Completar la revisión de identidad y contenido' })
@@ -223,7 +217,6 @@ export class PrivacyRequestsController {
   }
 
   @Post(':id/extend')
-  @Roles(UserRole.ADMIN, UserRole.AUDITOR)
   @Permissions(AccessPermissionKey.PRIVACY_MANAGE)
   @SkipAudit()
   @ApiOperation({ summary: 'Registrar una prórroga motivada' })
@@ -236,7 +229,6 @@ export class PrivacyRequestsController {
   }
 
   @Post(':id/resolve')
-  @Roles(UserRole.ADMIN, UserRole.AUDITOR)
   @Permissions(AccessPermissionKey.PRIVACY_MANAGE)
   @SkipAudit()
   @ApiOperation({ summary: 'Resolver una solicitud' })
@@ -250,7 +242,6 @@ export class PrivacyRequestsController {
   }
 
   @Post(':id/reject')
-  @Roles(UserRole.ADMIN, UserRole.AUDITOR)
   @Permissions(AccessPermissionKey.PRIVACY_MANAGE)
   @SkipAudit()
   @ApiOperation({ summary: 'Declarar una solicitud no procedente' })
@@ -263,7 +254,6 @@ export class PrivacyRequestsController {
   }
 
   @Post(':id/transfer')
-  @Roles(UserRole.ADMIN, UserRole.AUDITOR)
   @Permissions(AccessPermissionKey.PRIVACY_MANAGE)
   @SkipAudit()
   @ApiOperation({ summary: 'Trasladar una solicitud a la entidad competente' })
@@ -276,8 +266,7 @@ export class PrivacyRequestsController {
   }
 
   @Get(':id/evidence')
-  @Roles(UserRole.ADMIN, UserRole.AUDITOR)
-  @Permissions(AccessPermissionKey.PRIVACY_MANAGE)
+  @Permissions(AccessPermissionKey.PRIVACY_REQUESTS_SENSITIVE_READ)
   @SkipAudit()
   @Header('Cache-Control', 'no-store')
   @ApiOperation({ summary: 'Consultar temporalmente la evidencia del solicitante' })
@@ -293,7 +282,6 @@ export class PrivacyRequestsController {
   }
 
   @Post(':id/verify-identity')
-  @Roles(UserRole.ADMIN, UserRole.AUDITOR)
   @Permissions(AccessPermissionKey.PRIVACY_MANAGE)
   @SkipAudit()
   @ApiOperation({ summary: 'Verificar la identidad de una solicitud radicada' })
@@ -311,7 +299,6 @@ export class PrivacyRequestsController {
 
   @Post(':id/tasks/:taskId/complete')
   @HttpCode(200)
-  @Roles(UserRole.ADMIN, UserRole.AUDITOR)
   @Permissions(AccessPermissionKey.PRIVACY_MANAGE)
   @SkipAudit()
   @ApiOperation({ summary: 'Marcar una tarea manual como completada' })

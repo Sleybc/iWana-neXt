@@ -1,23 +1,31 @@
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
-import { UserRole } from '@iwana/shared';
+import { AccessPermissionKey, UserRole } from '@iwana/shared';
 import request from 'supertest';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
-import { RolesGuard } from '../../auth/guards/roles.guard';
 import type { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
 import { NetworkCatalogController } from '../network-catalog.controller';
 import { NetworkCatalogService } from '../network-catalog.service';
 import { NetworkInterfaceCatalogService } from '../network-interface-catalog.service';
+import { TenantAwareThrottlerGuard } from '../../tasks/guards/tenant-aware-throttler.guard';
+import { NetworkAuthorizationFacade } from '../authorization/network-authorization.facade';
 import { NetworkTenantGuard } from '../guards/network-tenant.guard';
 
 const ACTOR_ID = '8d217ab7-2b9e-4542-86db-9d972b76bc1a';
 
-describe('NetworkCatalogController — roles HTTP', () => {
+describe('NetworkCatalogController — autoridad por permiso HTTP (ADR-120 ola 2)', () => {
   let app: INestApplication;
   let actorRole = UserRole.NOC;
   const createRouter = jest.fn();
   const listRouters = jest.fn();
   const listIpv4Networks = jest.fn();
+  /** Claves del actor en algún alcance: lo que responde la fachada al guard del marcador D-1. */
+  let granted = new Set<AccessPermissionKey>();
+  const authorization = {
+    hasActionInAnyScope: jest.fn(async (_actorId: string, key: AccessPermissionKey) =>
+      granted.has(key),
+    ),
+  };
 
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({
@@ -28,7 +36,7 @@ describe('NetworkCatalogController — roles HTTP', () => {
           useValue: { createRouter, listRouters, listIpv4Networks },
         },
         { provide: NetworkInterfaceCatalogService, useValue: {} },
-        RolesGuard,
+        { provide: NetworkAuthorizationFacade, useValue: authorization },
       ],
     })
       .overrideGuard(JwtAuthGuard)
@@ -48,6 +56,8 @@ describe('NetworkCatalogController — roles HTTP', () => {
       })
       .overrideGuard(NetworkTenantGuard)
       .useValue({ canActivate: () => true })
+      .overrideGuard(TenantAwareThrottlerGuard)
+      .useValue({ canActivate: () => true })
       .compile();
 
     app = moduleRef.createNestApplication();
@@ -64,6 +74,10 @@ describe('NetworkCatalogController — roles HTTP', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     actorRole = UserRole.NOC;
+    granted = new Set([
+      AccessPermissionKey.NETWORK_CATALOG_READ,
+      AccessPermissionKey.NETWORK_CATALOG_MANAGE,
+    ]);
     createRouter.mockResolvedValue({ id: 'router-id' });
     listRouters.mockResolvedValue({ data: [], meta: { total: 0 } });
     listIpv4Networks.mockResolvedValue({ data: [], meta: { total: 0 } });
@@ -85,19 +99,34 @@ describe('NetworkCatalogController — roles HTTP', () => {
     );
   });
 
-  it('deniega a TECHNICIAN aunque el permiso esté presente', async () => {
-    actorRole = UserRole.TECHNICIAN;
+  const ROUTER_BODY = {
+    name: 'Router HTTP',
+    managementHost: 'router.example.invalid',
+    supportedControlMethods: ['SIMPLE_QUEUE_STATIC_IP'],
+  };
 
-    await request(app.getHttpServer())
-      .post('/network/routers')
-      .send({
-        name: 'Router HTTP',
-        managementHost: 'router.example.invalid',
-        supportedControlMethods: ['SIMPLE_QUEUE_STATIC_IP'],
-      })
-      .expect(403);
-
+  it('un rol sin la clave de red recibe 403 antes del servicio, también NOC', async () => {
+    for (const role of [UserRole.TECHNICIAN, UserRole.NOC]) {
+      actorRole = role;
+      granted = new Set();
+      await request(app.getHttpServer()).post('/network/routers').send(ROUTER_BODY).expect(403);
+      await request(app.getHttpServer()).get('/network/routers').expect(403);
+    }
     expect(createRouter).not.toHaveBeenCalled();
+    expect(listRouters).not.toHaveBeenCalled();
+  });
+
+  it('un TECHNICIAN con un rol de empresa que trae la clave entra; la sede la decide el servicio', async () => {
+    actorRole = UserRole.TECHNICIAN;
+    granted = new Set([AccessPermissionKey.NETWORK_CATALOG_MANAGE]);
+
+    await request(app.getHttpServer()).post('/network/routers').send(ROUTER_BODY).expect(201);
+
+    expect(authorization.hasActionInAnyScope).toHaveBeenCalledWith(
+      ACTOR_ID,
+      AccessPermissionKey.NETWORK_CATALOG_MANAGE,
+    );
+    expect(createRouter).toHaveBeenCalledTimes(1);
   });
 
   it('valida y transforma interfaceId, q y paginación antes de delegar el filtro', async () => {

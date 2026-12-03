@@ -619,6 +619,7 @@ export const ORGANIZATION_SETTINGS_COPY = {
   emptySitesReadOnlyDescription:
     'Aún no hay sedes registradas. Una persona administradora puede crear la primera.',
   sitesReadOnlyNotice: 'Puedes consultar las sedes, pero no modificarlas.',
+  sitesDeniedDescription: 'No tienes permisos para consultar las sedes.',
   sitesPermissionsUnavailable: 'No pudimos confirmar tus permisos para gestionar sedes.',
   retryPermissionsAction: 'Reintentar permisos',
   retrySitesAction: 'Reintentar sedes',

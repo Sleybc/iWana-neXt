@@ -544,14 +544,35 @@ describe('OrganizationSettingsClient', () => {
     );
   });
 
-  it('un administrador sin la clave de sedes queda fuera aunque su categoría antes la tuviera', async () => {
+  it('un administrador sin sites.read ve el perfil de la empresa con la sección de sedes restringida', async () => {
     mockPermissions([]);
 
     render(<OrganizationSettingsClient />);
 
+    expect(await screen.findByText('Perfil empresarial')).toBeInTheDocument();
+    expect(screen.getByText('No tienes permisos para consultar las sedes.')).toBeInTheDocument();
+    expect(screen.queryByText('Sedes registradas')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Crear sede' })).not.toBeInTheDocument();
+  });
+
+  it('en modo degradado la página se ve, el API decide y las acciones de sedes quedan ocultas', async () => {
+    const { organizationApi } = jest.requireMock('@/lib/api-client') as {
+      organizationApi: { list: jest.Mock };
+    };
+    mockPermissions([], 'degraded');
+
+    render(<OrganizationSettingsClient />);
+
+    expect(await screen.findByText('Perfil empresarial')).toBeInTheDocument();
+    expect(await screen.findByRole('row', { name: /Sede centro/i })).toBeInTheDocument();
+    expect(organizationApi.list).toHaveBeenCalled();
     expect(
-      await screen.findByText('Tu perfil no tiene acceso a esta sección.'),
+      screen.getByText('No pudimos confirmar tus permisos para gestionar sedes.'),
     ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Crear sede' })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /Editar sede Sede centro/i }),
+    ).not.toBeInTheDocument();
   });
 
   it('espera los permisos antes de decidir: no muestra acceso restringido ni pide sedes', () => {
@@ -562,7 +583,9 @@ describe('OrganizationSettingsClient', () => {
 
     render(<OrganizationSettingsClient />);
 
-    expect(screen.queryByText('Tu perfil no tiene acceso a esta sección.')).not.toBeInTheDocument();
+    expect(
+      screen.queryByText('No tienes permisos para consultar las sedes.'),
+    ).not.toBeInTheDocument();
     expect(organizationApi.list).not.toHaveBeenCalled();
   });
 
@@ -741,19 +764,16 @@ describe('OrganizationSettingsClient', () => {
   });
 
   it('should skip loading organization sites when effective permissions do not grant access', async () => {
-    const { organizationApi, tenantSelfApi } = jest.requireMock('@/lib/api-client') as {
+    const { organizationApi } = jest.requireMock('@/lib/api-client') as {
       organizationApi: { list: jest.Mock };
-      tenantSelfApi: { getProfile: jest.Mock };
     };
     mockPermissions([]);
 
     render(<OrganizationSettingsClient />);
 
-    expect(
-      await screen.findByText('Tu perfil no tiene acceso a esta sección.'),
-    ).toBeInTheDocument();
+    expect(await screen.findByText('Perfil empresarial')).toBeInTheDocument();
+    expect(screen.getByText('No tienes permisos para consultar las sedes.')).toBeInTheDocument();
     expect(organizationApi.list).not.toHaveBeenCalled();
-    expect(tenantSelfApi.getProfile).not.toHaveBeenCalled();
   });
 
   it('uses semantic badges and only offers deactivation for active sites', async () => {
@@ -1074,7 +1094,7 @@ describe('OrganizationSettingsClient', () => {
     expect(screen.queryByRole('button', { name: 'Crear sede' })).not.toBeInTheDocument();
   });
 
-  it('blocks the organization section for a user without the sites read permission', async () => {
+  it('muestra la sección de sedes restringida a un usuario sin la clave de lectura de sedes', async () => {
     useAuthMock.mockReturnValue({
       user: { id: 'user-sales', role: UserRole.SALES },
       isLoading: false,
@@ -1084,7 +1104,7 @@ describe('OrganizationSettingsClient', () => {
     render(<OrganizationSettingsClient />);
 
     expect(
-      await screen.findByText('Tu perfil no tiene acceso a esta sección.'),
+      await screen.findByText('No tienes permisos para consultar las sedes.'),
     ).toBeInTheDocument();
     expect(screen.queryByText('Sedes registradas')).not.toBeInTheDocument();
   });
@@ -1289,6 +1309,7 @@ describe('OrganizationSettingsClient', () => {
     mockPermissions(SITES_READ_AND_MANAGE);
     rerender(<OrganizationSettingsClient />);
     expect(await screen.findByRole('row', { name: /Sede centro/i })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Crear sede' })).toBeInTheDocument();
     expect(organizationApi.list).toHaveBeenCalled();
   });
 

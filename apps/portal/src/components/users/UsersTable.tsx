@@ -1,6 +1,7 @@
 // apps/portal/src/components/users/UsersTable.tsx
 'use client';
 
+import { useId } from 'react';
 import type { InternalUser, UsersPaginationMeta } from '@/lib/api-client';
 import type { TableSortState } from '@/lib/use-table-query-state';
 import { formatFullName, isPlatformOnlyRole, UserRole, UserStatus } from '@iwana/shared';
@@ -14,7 +15,7 @@ import {
   Loader2,
   Upload,
 } from 'lucide-react';
-import { Badge, Button, Select, cn } from '@iwana/ui';
+import { Badge, Button, Select, Tooltip, cn } from '@iwana/ui';
 import {
   getPortalUserRoleLabel,
   getPortalUserStatusLabel,
@@ -204,6 +205,10 @@ export function UsersTable({
   preparingEditUserId = null,
 }: UsersTableProps) {
   const hasActiveFilters = Boolean(statusFilter || roleFilter || searchValue);
+  const exportHintId = useId();
+  const exportHint = hasActiveFilters
+    ? 'Descarga los usuarios que cumplen los filtros aplicados'
+    : 'Descarga todos los usuarios con sus datos';
   const hasMore = Boolean(meta?.nextCursor);
   const total = meta?.total ?? users.length;
   const sortableFields = meta?.capabilities.sortableFields ?? [];
@@ -255,27 +260,33 @@ export function UsersTable({
               Importar CSV
             </Button>
             {onExportCsv && (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="h-11 min-h-11 w-full px-3 sm:w-auto"
-                onClick={onExportCsv}
-                disabled={isExporting}
-                aria-busy={isExporting}
-                title={
-                  hasActiveFilters
-                    ? 'Descarga los usuarios que cumplen los filtros aplicados'
-                    : 'Descarga todos los usuarios con sus datos'
-                }
-              >
-                {isExporting ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                ) : (
-                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                )}
-                {isExporting ? 'Exportando…' : 'Exportar'}
-              </Button>
+              <div>
+                <Tooltip label={exportHint} side="top">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-11 min-h-11 w-full px-3 sm:w-auto"
+                    onClick={onExportCsv}
+                    disabled={isExporting}
+                    aria-busy={isExporting}
+                    aria-describedby={exportHintId}
+                  >
+                    {isExporting ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                    )}
+                    {isExporting ? 'Exportando…' : 'Exportar'}
+                  </Button>
+                </Tooltip>
+                <p
+                  id={exportHintId}
+                  className="sr-only [@media(hover:none)]:not-sr-only [@media(hover:none)]:mt-1 text-xs text-gray-600 dark:text-gray-300"
+                >
+                  {exportHint}
+                </p>
+              </div>
             )}
           </div>
         </div>

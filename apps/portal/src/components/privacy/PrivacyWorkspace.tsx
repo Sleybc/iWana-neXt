@@ -166,7 +166,13 @@ function RequestSummaryCard({ item, onOpen }: { item: RequestSummary; onOpen: ()
   );
 }
 
-function RequestsSurface({ canManage }: { canManage: boolean }) {
+function RequestsSurface({
+  canManage,
+  canViewSensitive,
+}: {
+  canManage: boolean;
+  canViewSensitive: boolean;
+}) {
   const router = useRouter();
   const pathname = usePathname();
   const search = useSearchParams();
@@ -421,6 +427,7 @@ function RequestsSurface({ canManage }: { canManage: boolean }) {
           replaceQuery({ requestId: null });
         }}
         canManage={canManage}
+        canViewSensitive={canViewSensitive}
         onChanged={() => void load()}
       />
     </div>
@@ -1118,6 +1125,7 @@ export function PrivacyWorkspace() {
   const { status: permissionsStatus, hasPermission } = usePermissions();
   const canRead = hasPermission(AccessPermissionKey.PRIVACY_READ);
   const canManage = hasPermission(AccessPermissionKey.PRIVACY_MANAGE);
+  const canViewSensitive = hasPermission(AccessPermissionKey.PRIVACY_REQUESTS_SENSITIVE_READ);
   const router = useRouter();
   const pathname = usePathname();
   const search = useSearchParams();
@@ -1177,7 +1185,9 @@ export function PrivacyWorkspace() {
           ))}
         </nav>
       ) : null}
-      {surface === 'requests' ? <RequestsSurface canManage={canManage} /> : null}
+      {surface === 'requests' ? (
+        <RequestsSurface canManage={canManage} canViewSensitive={canViewSensitive} />
+      ) : null}
       {surface === 'legal' ? <LegalTextsSurface canManage={canManage} /> : null}
       {surface === 'incidents' && canManage ? <IncidentsSurface /> : null}
       {surface === 'inventory' && canManage ? <InventorySurface /> : null}

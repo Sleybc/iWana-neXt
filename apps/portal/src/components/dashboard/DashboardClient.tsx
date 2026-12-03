@@ -1722,7 +1722,7 @@ export function DashboardClient() {
       {hasAreas ? (
         <DashboardAreaCards
           areaIds={composition.areaIds}
-          showNetworkAvailability={role === UserRole.ADMIN}
+          showNetworkAvailability={hasPermission(AccessPermissionKey.NETWORK_CATALOG_READ)}
           health={areaHealth}
           assurance={sources.assurance}
           wfm={sources.wfm}

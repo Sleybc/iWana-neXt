@@ -13,10 +13,12 @@
  *   `inventory.purchasing.manage`, con usuarios NOC o SUPPORT: `GET purchasing/tax-presets` pasa a
  *   exigir `manage`.
  * - `ganan_acceso`: cada par (usuario no ADMIN, ruta de las 137 o grupo de búsqueda de D-7) que
- *   gana acceso al retirar el techo: el usuario tiene todas las claves de la ruta con sus perfiles
- *   activos y vigentes (plantillas, de sistema y propios) y su categoría no estaba en el techo de
- *   `5a93937f` (`adr120-ola3-ceilings.json`). Se calcula por ruta y no por clave: `hours.manage`
- *   tiene dos techos.
+ *   gana acceso al retirar el techo: el usuario `ACTIVE` tiene todas las claves de la ruta con sus
+ *   perfiles activos y vigentes (plantillas, de sistema y propios), sin claves suspendidas, y su
+ *   categoría no estaba en el techo de `5a93937f` (`adr120-ola3-ceilings.json`). Se calcula por
+ *   ruta y no por clave: `hours.manage` tiene dos techos.
+ * - `latentes`: lo mismo para quien hoy no tiene efecto y lo ganaría al activarse: asignación con
+ *   inicio futuro o usuario que no está `ACTIVE` ni `INACTIVE`. También cuentan para el código 2.
  *
  * Las categorías de un perfil siguen SR-01: las de sus asignados que no son ADMIN; sin asignados,
  * su `base_role_constraint`; si es nulo o ADMIN, ninguna. Solo lectura, una transacción
@@ -110,20 +112,38 @@ const PROFILES_SQL = (schema) => `
    WHERE p.standard_template_role IS NULL AND p.deleted_at IS NULL
    ORDER BY p.id`;
 
-/** Gemelo de `effectiveAccessProfileSql` (`@iwana/db`): perfil y asignación activos y vigentes. */
-const USER_KEYS_SQL = (schema) => `
+/**
+ * Claves por usuario no ADMIN con perfiles activos de categoría interna, sin las suspendidas por la
+ * 230 o la 231 (si existe la tabla). Es una aproximación SQL de `effectiveAccessProfileSql`
+ * (`@iwana/db`), no su gemelo: la fecha civil de Bogotá se toma en la base y `valid_from` se parte
+ * en dos modos. `active`: usuario `ACTIVE` con asignación vigente hoy. `latent`: asignación futura
+ * o usuario que no está `ACTIVE` ni `INACTIVE`; hoy no tienen efecto y lo ganarían al activarse.
+ */
+const USER_KEYS_SQL = (schema, mode, withSuspensions) => `
   SELECT u.id AS user_id, u.role::text AS role,
          array_agg(DISTINCT app.permission_key) AS keys
     FROM "${schema}".users u
     JOIN "${schema}".user_access_profiles a ON a.user_id = u.id
     JOIN "${schema}".access_profiles p ON p.id = a.profile_id
     JOIN "${schema}".access_profile_permissions app ON app.profile_id = p.id
-   WHERE u.deleted_at IS NULL AND u.status::text <> 'INACTIVE' AND u.role::text <> 'ADMIN'
+   WHERE u.deleted_at IS NULL AND u.role::text <> 'ADMIN'
      AND p.is_active = TRUE AND p.deleted_at IS NULL
      AND a.is_active = TRUE
-     AND a.valid_from <= (now() AT TIME ZONE 'America/Bogota')::date
      AND (a.valid_to IS NULL OR a.valid_to >= (now() AT TIME ZONE 'America/Bogota')::date)
      AND u.role::text IN (${INTERNAL_ROLES_SQL})
+     AND ${
+       mode === 'active'
+         ? `u.status::text = 'ACTIVE' AND a.valid_from <= (now() AT TIME ZONE 'America/Bogota')::date`
+         : `u.status::text NOT IN ('INACTIVE') AND (u.status::text <> 'ACTIVE'
+            OR a.valid_from > (now() AT TIME ZONE 'America/Bogota')::date)`
+     }
+     ${
+       withSuspensions
+         ? `AND NOT EXISTS (SELECT 1 FROM "${schema}".access_permission_suspensions s
+                 WHERE s.tenant_id = u.tenant_id AND s.user_id = u.id
+                   AND s.permission_key = app.permission_key)`
+         : ''
+     }
    GROUP BY u.id, u.role
    ORDER BY u.id`;
 
@@ -206,21 +226,32 @@ async function main() {
           )
           .map((profile) => ({ perfil: profile.id, clave: PURCHASING_MANAGE }));
 
-        const gains = [];
-        let pares = 0;
-        for (const user of (await client.query(USER_KEYS_SQL(schema))).rows) {
-          const reached = ROUTES.filter(
-            (route) =>
-              route.permissions.every((key) => user.keys.includes(key)) &&
-              !route.ceiling.includes(user.role),
-          ).map((route) => route.id);
-          if (reached.length > 0) {
-            pares += reached.length;
-            gains.push({ usuario: user.user_id, categoria: user.role, rutas: reached });
+        const { rows: suspensionTable } = await client.query(
+          `SELECT to_regclass($1) IS NOT NULL AS present`,
+          [`"${schema}".access_permission_suspensions`],
+        );
+        const withSuspensions = Boolean(suspensionTable[0]?.present);
+        const reach = async (mode) => {
+          const found = [];
+          let total = 0;
+          for (const user of (await client.query(USER_KEYS_SQL(schema, mode, withSuspensions)))
+            .rows) {
+            const reached = ROUTES.filter(
+              (route) =>
+                route.permissions.every((key) => user.keys.includes(key)) &&
+                !route.ceiling.includes(user.role),
+            ).map((route) => route.id);
+            if (reached.length > 0) {
+              total += reached.length;
+              found.push({ usuario: user.user_id, categoria: user.role, rutas: reached });
+            }
           }
-        }
+          return { found, total };
+        };
+        const { found: gains, total: pares } = await reach('active');
+        const { found: latentes, total: paresLatentes } = await reach('latent');
 
-        flagged += cross + d3.length + d4.length + d2.length + pares;
+        flagged += cross + d3.length + d4.length + d2.length + pares + paresLatentes;
         console.log(
           JSON.stringify({
             tenant: tenant.slug,
@@ -231,6 +262,8 @@ async function main() {
             d2_afectados: d2,
             pares,
             ganan_acceso: gains,
+            pares_latentes: paresLatentes,
+            latentes,
           }),
         );
       } finally {

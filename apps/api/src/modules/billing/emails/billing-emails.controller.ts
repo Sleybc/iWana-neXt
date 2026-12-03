@@ -182,7 +182,7 @@ export class BillingEmailsController {
   @ApiParam({ name: 'id', format: 'uuid' })
   @ApiAcceptedResponse({ description: 'Envío registrado.', schema: EMAIL_ENTRY_RESPONSE_SCHEMA })
   @ApiUnauthorizedResponse({ description: 'La sesión no es válida.' })
-  @ApiForbiddenResponse({ description: 'El rol o permiso no permite enviar documentos.' })
+  @ApiForbiddenResponse({ description: 'Falta el permiso billing.invoices.manage.' })
   @ApiNotFoundResponse({ description: 'No se encontró el documento o el suscriptor.' })
   @ApiConflictResponse({
     description: 'BILLING_DOCUMENT_NOT_ISSUED o BILLING_EMAIL_IMPORTED_NOT_SENDABLE.',
@@ -209,7 +209,7 @@ export class BillingEmailsController {
   @ApiParam({ name: 'id', format: 'uuid' })
   @ApiAcceptedResponse({ description: 'Envío registrado.', schema: EMAIL_ENTRY_RESPONSE_SCHEMA })
   @ApiUnauthorizedResponse({ description: 'La sesión no es válida.' })
-  @ApiForbiddenResponse({ description: 'El rol o permiso no permite enviar recibos.' })
+  @ApiForbiddenResponse({ description: 'Falta el permiso billing.payments.register.' })
   @ApiNotFoundResponse({ description: 'No se encontró el pago o el suscriptor.' })
   @ApiConflictResponse({ description: 'BILLING_PAYMENT_VOIDED: el pago está anulado.' })
   @ApiResponse(RATE_LIMITED_RESPONSE)
@@ -235,7 +235,7 @@ export class BillingEmailsController {
   @ApiAcceptedResponse({ description: 'Envío registrado.', schema: EMAIL_ENTRY_RESPONSE_SCHEMA })
   @ApiBadRequestResponse({ description: 'Fechas no válidas o `from` posterior a `to`.' })
   @ApiUnauthorizedResponse({ description: 'La sesión no es válida.' })
-  @ApiForbiddenResponse({ description: 'El rol o permiso no permite enviar el estado de cuenta.' })
+  @ApiForbiddenResponse({ description: 'Falta el permiso billing.invoices.manage.' })
   @ApiNotFoundResponse({ description: 'No se encontró el suscriptor.' })
   @ApiResponse(RATE_LIMITED_RESPONSE)
   @ApiResponse({
@@ -263,7 +263,7 @@ export class BillingEmailsController {
   @ApiParam({ name: 'subscriberId', format: 'uuid' })
   @ApiOkResponse({ description: 'Registro de correos.', schema: EMAIL_LOG_RESPONSE_SCHEMA })
   @ApiUnauthorizedResponse({ description: 'La sesión no es válida.' })
-  @ApiForbiddenResponse({ description: 'El rol o permiso no permite consultar el registro.' })
+  @ApiForbiddenResponse({ description: 'Falta el permiso billing.invoices.read.' })
   @ApiNotFoundResponse({ description: 'No se encontró el suscriptor.' })
   @ApiResponse({
     status: 503,

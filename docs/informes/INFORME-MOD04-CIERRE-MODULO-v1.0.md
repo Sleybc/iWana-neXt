@@ -196,3 +196,11 @@ Las acciones de fila compartidas y las de «Usuarios» en el portal usan el avis
 ### Motivos de bloqueo en el portal
 
 Facturación, Inventario y Catálogo de planes muestran el motivo en un aviso de iWana que se abre desde el botón de información. Los botones Emitir, Aprobar, Rechazar y Eliminar siguen deshabilitados para los casos descritos. Se comprobó en Chromium con datos simulados que se puede abrir el aviso con Tab y Enter o Espacio, cerrarlo con Escape y consultarlo con un toque en un móvil emulado. En Catálogo de planes, Escape deja abierto el formulario y devuelve el foco al botón de información.
+
+### Avisos de acciones en Usuarios, Agenda y catálogos
+
+Exportar, Copiar, Actualizar agenda y las acciones de los catálogos tributarios y de red usan los avisos de iWana al pasar el puntero o recibir foco. En pantallas sin puntero de precisión se muestra el texto junto al icono y la explicación de Exportar debajo de su botón. Chromium comprobó los 12 controles con teclado y emulación móvil, con datos simulados.
+
+### Errores de importación y detalles de tickets
+
+La vista previa del CSV reúne los errores de cada fila inválida en un aviso de iWana. La bandeja y la lista de tickets permiten abrir los detalles sin abrir el ticket. Los nombres de adjuntos se ajustan al ancho disponible. Chromium verificó apertura con Tab y Enter o Espacio, cierre con Escape, retorno del foco y desplazamiento hasta el final de un relato largo con teclado y toque en móvil emulado.

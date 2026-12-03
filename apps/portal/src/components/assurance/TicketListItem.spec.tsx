@@ -32,16 +32,20 @@ function renderItem(props: Partial<Parameters<typeof TicketListItem>[0]> = {}) {
       />
     </ul>,
   );
-  return { onOpen, row: screen.getByRole('button') };
+  return { onOpen, row: screen.getByRole('button', { name: /^Abrir ticket/u }) };
 }
 
 describe('TicketListItem (spec §4, dictamen §5.4)', () => {
-  it('es un único botón con el nombre accesible de §4', () => {
-    const { row } = renderItem({ ticket: item({ attachmentCount: 2 }) });
+  it('conserva el botón de apertura y permite consultar detalles por separado', () => {
+    const { row, onOpen } = renderItem({ ticket: item({ attachmentCount: 2 }) });
     expect(row).toHaveAccessibleName(
       'Abrir ticket TK-2026-0001: Sin conexión en la sede, Abierto, prioridad alta, con 2 adjuntos',
     );
     expect(within(row).queryAllByRole('button')).toHaveLength(0);
+    const label = 'Consultar detalles de TK-2026-0001';
+    fireEvent.click(screen.getByRole('button', { name: label }));
+    expect(screen.getByRole('dialog', { name: label })).toHaveTextContent('Con 2 adjuntos');
+    expect(onOpen).not.toHaveBeenCalled();
   });
 
   it('pinta número, asunto, estado, prioridad, tipo, responsable y fecha de apertura', () => {

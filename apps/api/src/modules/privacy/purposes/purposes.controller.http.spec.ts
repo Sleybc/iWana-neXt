@@ -1,6 +1,7 @@
 import { ExecutionContext, INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
+import { AccessPermissionKey } from '@iwana/shared';
 import { EffectivePermissionsService } from '../../access-control/services/effective-permissions.service';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { AuditService } from '../../audit/audit.service';
@@ -39,7 +40,15 @@ describe('PUT /privacy/purposes — autorización HTTP', () => {
 
   afterAll(async () => app.close());
 
+  it('GET /privacy/purposes sin privacy.reference.read responde 403 (ADR-120 ola 2)', async () => {
+    effectivePermissions.getEffectivePermissionsForUser.mockResolvedValueOnce([]);
+    await request(app.getHttpServer()).get('/privacy/purposes').expect(403);
+  });
+
   it('GET /privacy/purposes devuelve la configuración desde la lectura del servicio', async () => {
+    effectivePermissions.getEffectivePermissionsForUser.mockResolvedValueOnce([
+      AccessPermissionKey.PRIVACY_REFERENCE_READ,
+    ]);
     jest.spyOn(service, 'list').mockResolvedValue([
       { purpose: 'TRATAMIENTO_CONTRACTUAL', enabled: true },
       { purpose: 'CONTACTO_COMERCIAL', enabled: false },

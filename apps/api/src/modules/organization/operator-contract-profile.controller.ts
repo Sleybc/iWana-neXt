@@ -60,7 +60,7 @@ export class OperatorContractProfileController {
     schema: operatorContractProfileResponseSchema,
   })
   @ApiUnauthorizedResponse({ description: 'La sesión no es válida.' })
-  @ApiForbiddenResponse({ description: 'El rol o permiso no permite esta acción.' })
+  @ApiForbiddenResponse({ description: 'Falta el permiso organization.sites.read.' })
   async get() {
     const view = await this.service.get();
     return { data: view.profile, meta: { missingFields: view.missingFields } };
@@ -77,7 +77,7 @@ export class OperatorContractProfileController {
   })
   @ApiBadRequestResponse({ description: 'El cuerpo no cumple el contrato.' })
   @ApiUnauthorizedResponse({ description: 'La sesión no es válida.' })
-  @ApiForbiddenResponse({ description: 'El rol o permiso no permite esta acción.' })
+  @ApiForbiddenResponse({ description: 'Falta el permiso organization.sites.manage.' })
   async update(
     @Body(new ZodValidationPipe(UpdateOperatorContractProfileSchema))
     dto: UpdateOperatorContractProfileInput,

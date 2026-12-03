@@ -25,7 +25,10 @@ export { SafeTypeOrmLogger } from './safe-typeorm.logger';
 export type { SafeTypeOrmLogSink } from './safe-typeorm.logger';
 export { summarizeErrorForLog } from './summarize-error-for-log';
 export { LISTED_SUBSCRIBER_SCOPE_SQL, countUsageSubscribers } from './crm/listed-subscribers';
-export { effectiveAccessProfileSql } from './access/effective-access-profile.sql';
+export {
+  effectiveAccessProfileSql,
+  permissionSuspendedSql,
+} from './access/effective-access-profile.sql';
 export {
   readFieldServiceTicketContext,
   type FieldServiceTicketContext,

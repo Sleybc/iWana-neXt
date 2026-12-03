@@ -3,6 +3,7 @@ import { act, useRef } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { Dialog, DialogClose, DialogContent, DialogTitle } from './Dialog';
+import { Tooltip, TooltipProvider } from './Tooltip';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -79,6 +80,41 @@ describe('Dialog que nace abierto', () => {
     act(() => closeButton().click());
     expect(document.querySelector('[role="dialog"]')).toBeNull();
     expect(document.activeElement).toBe(opener);
+  });
+
+  it('deja abierto el diálogo cuando Escape cierra un aviso del control enfocado', () => {
+    act(() =>
+      root.render(
+        <TooltipProvider>
+          <Dialog defaultOpen>
+            <DialogContent>
+              <DialogTitle>Contraseña temporal</DialogTitle>
+              <Tooltip label="Copiar">
+                <button type="button">Copiar</button>
+              </Tooltip>
+            </DialogContent>
+          </Dialog>
+        </TooltipProvider>,
+      ),
+    );
+    runFrames();
+    const trigger = closeButton();
+    expect(document.querySelector('[role="tooltip"]')).not.toBeNull();
+    act(() =>
+      trigger.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+      ),
+    );
+    expect(document.querySelector('[role="tooltip"]')).toBeNull();
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+    expect(document.activeElement).toBe(trigger);
+
+    act(() =>
+      trigger.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+      ),
+    );
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
   });
 
   it('devuelve el foco también si se desmonta abierto', () => {

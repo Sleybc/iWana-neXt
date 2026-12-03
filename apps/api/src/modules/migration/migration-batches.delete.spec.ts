@@ -43,6 +43,7 @@ describe('MigrationBatchesService.deleteBatch', () => {
       {} as never,
       {} as never,
       audit as never,
+      {} as never,
     );
   });
 

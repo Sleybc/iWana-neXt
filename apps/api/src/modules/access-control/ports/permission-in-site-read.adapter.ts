@@ -1,10 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import type { EntityManager } from 'typeorm';
-import { effectiveAccessProfileSql } from '@iwana/db';
-import { bogotaCivilDate, UserStatus } from '@iwana/shared';
+import { effectiveAccessProfileSql, permissionSuspendedSql } from '@iwana/db';
+import { AccessPermissionKey, UserStatus } from '@iwana/shared';
 import {
   IPermissionInSiteReadPort,
-  type PermissionInSiteInput,
+  type ExecutionOrderSupervisionInSiteInput,
 } from './permission-in-site-read.port';
 
 /** Predicado único en SQL (RF-ACC-23): perfil y asignación vigentes y usuario interno. */
@@ -15,9 +15,19 @@ const EFFECTIVE_PROFILE_SQL = effectiveAccessProfileSql({
   asOf: '$4::date',
 });
 
+/** Suspensión por usuario (SR2-05): la misma que descarta `EffectivePermissionsService`. */
+const SUSPENDED_SQL = permissionSuspendedSql({
+  tenantId: '$1',
+  userId: 'users.id',
+  permissionKey: 'profile_permission.permission_key',
+});
+
 @Injectable()
 export class PermissionInSiteReadAdapter implements IPermissionInSiteReadPort {
-  async holdsInSite(manager: EntityManager, input: PermissionInSiteInput): Promise<boolean> {
+  async holdsExecutionOrderSupervisionInSite(
+    manager: EntityManager,
+    input: ExecutionOrderSupervisionInSiteInput,
+  ): Promise<boolean> {
     const rows = (await manager.query(
       `SELECT 1 AS found
          FROM users
@@ -35,15 +45,15 @@ export class PermissionInSiteReadAdapter implements IPermissionInSiteReadPort {
         WHERE users.id = $2
           AND users.tenant_id = $1
           AND users.status = $3
+          AND NOT ${SUSPENDED_SQL}
         LIMIT 1`,
       [
         input.tenantId,
         input.userId,
         UserStatus.ACTIVE,
-        // Fecha civil de Bogotá, la del predicado (ADR-120 B8-4).
-        bogotaCivilDate(),
+        input.asOf,
         input.siteId,
-        input.permission,
+        AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_SUPERVISE,
       ],
     )) as unknown[];
     return rows.length > 0;

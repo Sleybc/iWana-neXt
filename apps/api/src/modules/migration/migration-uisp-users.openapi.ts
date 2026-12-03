@@ -274,7 +274,7 @@ export const MIGRATION_UISP_USERS_NAMES_RESULT_OPENAPI: SchemaObject = {
 
 export const MIGRATION_UISP_USERS_RESOLVE_ERROR_DESCRIPTIONS = {
   forbidden:
-    'Se requiere ADMIN con migration.import.manage. Con accessProfileIds en alguna fila CREAR, además access.assignments.manage; si falta: FORBIDDEN, "No tienes autorización para asignar roles de empresa."; no se aplicó nada. USER_ROLE_ADMIN_WRITE_FORBIDDEN: alguna fila CREAR con rol ADMIN y el actor no es un ADMIN activo (ADR-120 RF-ACC-25); no se aplicó nada.',
+    'Se requiere ADMIN con migration.users.import.manage. Con accessProfileIds en alguna fila CREAR, además access.assignments.manage; si falta: FORBIDDEN, "No tienes autorización para asignar roles de empresa."; no se aplicó nada. USER_ROLE_ADMIN_WRITE_FORBIDDEN: alguna fila CREAR con rol ADMIN y el actor no es un ADMIN activo (ADR-120 RF-ACC-25); no se aplicó nada.',
   notFound: 'MIGRATION_UISP_USER_NOT_FOUND: alguna fila no existe en el tenant (details.ids).',
   resolved:
     'MIGRATION_UISP_USER_ALREADY_RESOLVED: alguna fila ya está ENLAZADO, CREADO o DESCARTADO (details.ids); no se aplicó nada.',

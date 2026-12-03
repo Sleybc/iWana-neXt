@@ -50,6 +50,12 @@
     "route GET /inventory/subscribers/:subscriberRefId/equipment :: @Roles",
     "route GET /inventory/write-offs :: @Roles",
     "route GET /inventory/write-offs/:id :: @Roles",
+    "route GET /network/provisioning/orders/:executionOrderId/context :: allowed[ACCOUNTANT] lost",
+    "route GET /network/provisioning/orders/:executionOrderId/context :: allowed[AUDITOR] lost",
+    "route GET /network/provisioning/orders/:executionOrderId/context :: allowed[HR] lost",
+    "route GET /network/provisioning/orders/:executionOrderId/context :: allowed[IWANA_SUPPORT] lost",
+    "route GET /network/provisioning/orders/:executionOrderId/context :: allowed[SALES] lost",
+    "route GET /network/provisioning/orders/:executionOrderId/context :: allowed[SYSTEM_ADMIN] lost",
     "route GET /organization/business-hours/company :: @Roles",
     "route GET /organization/business-hours/exceptions :: @Roles",
     "route GET /organization/contract-profile :: @Roles",
@@ -357,6 +363,7 @@
     "RF-ACC-22: las asignaciones entre categorías distintas pasan a contar. Sin efecto en la foto: modela plantillas, no asignaciones; el conteo previo dio 0 en local.",
     "P-2: la plantilla del técnico pasa de «todos» a «asignados» en la ficha y en las notas (SR-11). En la foto: subscriberSurfaces[TECHNICIAN].record y .record360 llevan scope=ASSIGNED, con los mismos campos sobre un suscriptor asignado; sin asignación, 404. Las notas no tienen superficie en la foto: su ruta ya tenía read_assigned desde B1.",
     "RF-ACC-33: la búsqueda por identificador responde solo el id y el nombre visible (SR-12). En la foto: subscriberSurfaces[ADMIN|NOC|SUPPORT|SALES|ACCOUNTANT].searchExact (id y displayName), .portalSearch (contrato v3: sin status, municipality ni maskedDocument; conserva tipo, tipo de persona, privacidad y matchedBy) y .searchModes (SEC-01: la búsqueda libre ya no compara identificadores en el listado; con lookup, sus coincidencias van aparte por el camino exacto, list:text:identifier:lookup).",
+    "D-1: la foto modela NetworkTenantGuard y la autorización en servicio de red (ola 2, diferencia admitida 2), sin cambio de acceso. En la foto: el contexto de aprovisionamiento de una orden deja de figurar permitido para SYSTEM_ADMIN e IWANA_SUPPORT, que reciben 401, y para las categorías cuya plantilla no tiene network.provisioning.read ni operations.execution_orders.read (ACCOUNTANT, AUDITOR, HR, SALES), que el servicio ya rechazaba (SR2-01).",
     "Ola 3 (D-1 a D-7): se retira `@Roles` de 137 rutas de inventario, compras, facturación y organización, y seis rutas cambian de `@Permissions` (cuatro a `inventory.stock.adjust`, `GET purchasing/tax-presets` a `inventory.purchasing.manage` y `GET billing/dashboard/summary` a `billing.dashboard.read`). En la foto: solo `route … :: @Roles` y `:: @Permissions`; `allowed` y los grupos de búsqueda no cambian. Las dos rutas ADMIN_ONLY de asignaciones conservan su `@Roles`."
   ],
   "roles": [
@@ -2032,22 +2039,22 @@
     },
     "DELETE /migration/batches/:id": {
       "source": "MigrationBatchesController.remove",
-      "roles": ["ADMIN"],
-      "permissions": ["migration.import.manage"],
-      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "roles": null,
+      "permissions": ["migration.clients.import.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard"],
       "allowed": ["ADMIN"]
     },
     "DELETE /migration/mappings/:id": {
       "source": "MigrationMappingsController.remove",
-      "roles": ["ADMIN"],
-      "permissions": ["migration.import.manage"],
-      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "roles": null,
+      "permissions": ["migration.clients.import.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard"],
       "allowed": ["ADMIN"]
     },
     "DELETE /migration/uisp-connection": {
       "source": "MigrationSourceConnectionController.remove",
       "roles": ["ADMIN"],
-      "permissions": ["migration.import.manage"],
+      "permissions": ["migration.uisp_connection.manage"],
       "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
       "allowed": ["ADMIN"]
     },
@@ -3096,86 +3103,116 @@
     },
     "GET /migration/batches/:id/pending-mappings": {
       "source": "MigrationBatchesController.pending",
-      "roles": ["ADMIN"],
-      "permissions": ["migration.import.manage"],
-      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "roles": null,
+      "permissions": ["migration.clients.import.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard"],
       "allowed": ["ADMIN"]
     },
     "GET /migration/batches/:id": {
       "source": "MigrationBatchesController.get",
-      "roles": ["ADMIN"],
-      "permissions": ["migration.import.manage"],
-      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "roles": null,
+      "permissions": ["migration.clients.import.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard"],
       "allowed": ["ADMIN"]
     },
     "GET /migration/batches": {
       "source": "MigrationBatchesController.list",
-      "roles": ["ADMIN"],
-      "permissions": ["migration.import.manage"],
-      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "roles": null,
+      "permissions": ["migration.clients.import.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard"],
       "allowed": ["ADMIN"]
     },
     "GET /migration/mappings": {
       "source": "MigrationMappingsController.list",
-      "roles": ["ADMIN"],
-      "permissions": ["migration.import.manage"],
-      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "roles": null,
+      "permissions": ["migration.clients.import.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard"],
       "allowed": ["ADMIN"]
     },
     "GET /migration/uisp-connection": {
       "source": "MigrationSourceConnectionController.get",
       "roles": ["ADMIN"],
-      "permissions": ["migration.import.manage"],
+      "permissions": ["migration.uisp_connection.manage"],
       "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
       "allowed": ["ADMIN"]
     },
     "GET /migration/uisp-users": {
       "source": "MigrationUispUsersController.list",
       "roles": ["ADMIN"],
-      "permissions": ["migration.import.manage"],
+      "permissions": ["migration.users.import.manage"],
       "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
       "allowed": ["ADMIN"]
     },
     "GET /network/catalog-meta": {
       "source": "NetworkCatalogController.getCatalogMeta",
-      "roles": ["ADMIN", "NOC"],
+      "roles": null,
       "permissions": ["network.catalog.read"],
-      "guards": ["JwtAuthGuard", "NetworkTenantGuard", "RolesGuard"],
+      "guards": [
+        "JwtAuthGuard",
+        "NetworkTenantGuard",
+        "ServiceAuthorizedPermissionsGuard",
+        "TenantAwareThrottlerGuard"
+      ],
       "allowed": ["ADMIN", "NOC"]
     },
     "GET /network/ipv4-networks": {
       "source": "NetworkCatalogController.listIpv4Networks",
-      "roles": ["ADMIN", "NOC"],
+      "roles": null,
       "permissions": ["network.catalog.read"],
-      "guards": ["JwtAuthGuard", "NetworkTenantGuard", "RolesGuard"],
+      "guards": [
+        "JwtAuthGuard",
+        "NetworkTenantGuard",
+        "ServiceAuthorizedPermissionsGuard",
+        "TenantAwareThrottlerGuard"
+      ],
       "allowed": ["ADMIN", "NOC"]
     },
     "GET /network/plan-profiles": {
       "source": "NetworkCatalogController.listPlanProfiles",
-      "roles": ["ADMIN", "NOC"],
+      "roles": null,
       "permissions": ["network.catalog.read"],
-      "guards": ["JwtAuthGuard", "NetworkTenantGuard", "RolesGuard"],
+      "guards": [
+        "JwtAuthGuard",
+        "NetworkTenantGuard",
+        "ServiceAuthorizedPermissionsGuard",
+        "TenantAwareThrottlerGuard"
+      ],
       "allowed": ["ADMIN", "NOC"]
     },
     "GET /network/provisioning/inbox": {
       "source": "NetworkProvisioningController.listInbox",
-      "roles": ["ADMIN", "NOC"],
+      "roles": null,
       "permissions": ["network.provisioning.read"],
-      "guards": ["JwtAuthGuard", "NetworkTenantGuard", "RolesGuard", "TenantAwareThrottlerGuard"],
+      "guards": [
+        "JwtAuthGuard",
+        "NetworkTenantGuard",
+        "ServiceAuthorizedPermissionsGuard",
+        "TenantAwareThrottlerGuard"
+      ],
       "allowed": ["ADMIN", "NOC"]
     },
     "GET /network/provisioning/meta": {
       "source": "NetworkProvisioningController.getProvisioningMeta",
-      "roles": ["ADMIN", "NOC"],
+      "roles": null,
       "permissions": ["network.provisioning.read"],
-      "guards": ["JwtAuthGuard", "NetworkTenantGuard", "RolesGuard", "TenantAwareThrottlerGuard"],
+      "guards": [
+        "JwtAuthGuard",
+        "NetworkTenantGuard",
+        "ServiceAuthorizedPermissionsGuard",
+        "TenantAwareThrottlerGuard"
+      ],
       "allowed": ["ADMIN", "NOC"]
     },
     "GET /network/provisioning/orders/:executionOrderId/context": {
       "source": "NetworkProvisioningController.getOrderContext",
       "roles": null,
-      "permissions": null,
-      "guards": ["JwtAuthGuard", "NetworkTenantGuard", "RolesGuard", "TenantAwareThrottlerGuard"],
+      "permissions": ["network.provisioning.read", "operations.execution_orders.read"],
+      "guards": [
+        "JwtAuthGuard",
+        "NetworkTenantGuard",
+        "ServiceAuthorizedPermissionsGuard",
+        "TenantAwareThrottlerGuard"
+      ],
       "allowed": [
         "ADMIN",
         "NOC",
@@ -3192,51 +3229,86 @@
     },
     "GET /network/provisioning/subscribers/:subscriberId": {
       "source": "NetworkProvisioningController.listSubscriberProvisionings",
-      "roles": ["ADMIN", "NOC"],
+      "roles": null,
       "permissions": ["network.provisioning.read"],
-      "guards": ["JwtAuthGuard", "NetworkTenantGuard", "RolesGuard", "TenantAwareThrottlerGuard"],
+      "guards": [
+        "JwtAuthGuard",
+        "NetworkTenantGuard",
+        "ServiceAuthorizedPermissionsGuard",
+        "TenantAwareThrottlerGuard"
+      ],
       "allowed": ["ADMIN", "NOC"]
     },
     "GET /network/router-site-options": {
       "source": "NetworkCatalogController.listRouterSiteOptions",
-      "roles": ["ADMIN", "NOC"],
+      "roles": null,
       "permissions": ["network.catalog.manage"],
-      "guards": ["JwtAuthGuard", "NetworkTenantGuard", "RolesGuard"],
+      "guards": [
+        "JwtAuthGuard",
+        "NetworkTenantGuard",
+        "ServiceAuthorizedPermissionsGuard",
+        "TenantAwareThrottlerGuard"
+      ],
       "allowed": ["ADMIN", "NOC"]
     },
     "GET /network/routers/:id/interfaces/:interfaceId/ipv4-addresses": {
       "source": "NetworkCatalogController.listInterfaceIpv4Addresses",
-      "roles": ["ADMIN", "NOC"],
+      "roles": null,
       "permissions": ["network.catalog.read"],
-      "guards": ["JwtAuthGuard", "NetworkTenantGuard", "RolesGuard"],
+      "guards": [
+        "JwtAuthGuard",
+        "NetworkTenantGuard",
+        "ServiceAuthorizedPermissionsGuard",
+        "TenantAwareThrottlerGuard"
+      ],
       "allowed": ["ADMIN", "NOC"]
     },
     "GET /network/routers/:id/interfaces": {
       "source": "NetworkCatalogController.listRouterInterfaces",
-      "roles": ["ADMIN", "NOC"],
+      "roles": null,
       "permissions": ["network.catalog.read"],
-      "guards": ["JwtAuthGuard", "NetworkTenantGuard", "RolesGuard"],
+      "guards": [
+        "JwtAuthGuard",
+        "NetworkTenantGuard",
+        "ServiceAuthorizedPermissionsGuard",
+        "TenantAwareThrottlerGuard"
+      ],
       "allowed": ["ADMIN", "NOC"]
     },
     "GET /network/routers/:id": {
       "source": "NetworkCatalogController.getRouterDetail",
-      "roles": ["ADMIN", "NOC"],
+      "roles": null,
       "permissions": ["network.catalog.read"],
-      "guards": ["JwtAuthGuard", "NetworkTenantGuard", "RolesGuard"],
+      "guards": [
+        "JwtAuthGuard",
+        "NetworkTenantGuard",
+        "ServiceAuthorizedPermissionsGuard",
+        "TenantAwareThrottlerGuard"
+      ],
       "allowed": ["ADMIN", "NOC"]
     },
     "GET /network/routers": {
       "source": "NetworkCatalogController.listRouters",
-      "roles": ["ADMIN", "NOC"],
+      "roles": null,
       "permissions": ["network.catalog.read"],
-      "guards": ["JwtAuthGuard", "NetworkTenantGuard", "RolesGuard"],
+      "guards": [
+        "JwtAuthGuard",
+        "NetworkTenantGuard",
+        "ServiceAuthorizedPermissionsGuard",
+        "TenantAwareThrottlerGuard"
+      ],
       "allowed": ["ADMIN", "NOC"]
     },
     "GET /network/settings": {
       "source": "NetworkCatalogController.getNetworkSettings",
-      "roles": ["ADMIN", "NOC"],
+      "roles": null,
       "permissions": ["network.catalog.read"],
-      "guards": ["JwtAuthGuard", "NetworkTenantGuard", "RolesGuard"],
+      "guards": [
+        "JwtAuthGuard",
+        "NetworkTenantGuard",
+        "ServiceAuthorizedPermissionsGuard",
+        "TenantAwareThrottlerGuard"
+      ],
       "allowed": ["ADMIN", "NOC"]
     },
     "GET /organization/business-hours/company": {
@@ -3297,23 +3369,23 @@
     },
     "GET /privacy/incidents": {
       "source": "IncidentsController.list",
-      "roles": ["ADMIN", "AUDITOR"],
+      "roles": null,
       "permissions": ["privacy.read"],
-      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard"],
       "allowed": ["ADMIN"]
     },
     "GET /privacy/inventory": {
       "source": "PrivacyInventoryController.getInventory",
-      "roles": ["ADMIN", "AUDITOR"],
+      "roles": null,
       "permissions": ["privacy.read"],
-      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard"],
       "allowed": ["ADMIN"]
     },
     "GET /privacy/legal-texts/current": {
       "source": "LegalTextsController.current",
       "roles": null,
-      "permissions": null,
-      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "permissions": ["privacy.reference.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard"],
       "allowed": [
         "ADMIN",
         "NOC",
@@ -3330,37 +3402,37 @@
     },
     "GET /privacy/legal-texts": {
       "source": "LegalTextsController.list",
-      "roles": ["ADMIN", "AUDITOR"],
+      "roles": null,
       "permissions": ["privacy.read"],
-      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard"],
       "allowed": ["ADMIN"]
     },
     "GET /privacy/parties/:partyId/authorizations/:id/proof": {
       "source": "AuthorizationsController.proof",
-      "roles": ["ADMIN", "AUDITOR"],
+      "roles": null,
       "permissions": ["privacy.read"],
-      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard"],
       "allowed": ["ADMIN"]
     },
     "GET /privacy/parties/:partyId/authorizations": {
       "source": "AuthorizationsController.listForParty",
-      "roles": ["ADMIN", "AUDITOR"],
+      "roles": null,
       "permissions": ["privacy.read"],
-      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard"],
       "allowed": ["ADMIN"]
     },
     "GET /privacy/parties/:partyId/marks": {
       "source": "MarksController.list",
-      "roles": ["ADMIN", "AUDITOR"],
+      "roles": null,
       "permissions": ["privacy.read"],
-      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard"],
       "allowed": ["ADMIN"]
     },
     "GET /privacy/purposes": {
       "source": "PurposesController.list",
       "roles": null,
-      "permissions": null,
-      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "permissions": ["privacy.reference.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard"],
       "allowed": [
         "ADMIN",
         "NOC",
@@ -3377,37 +3449,37 @@
     },
     "GET /privacy/requests/:id/erasure-preview": {
       "source": "PrivacyRequestsController.erasurePreview",
-      "roles": ["ADMIN", "AUDITOR"],
-      "permissions": ["privacy.manage"],
-      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "roles": null,
+      "permissions": ["privacy.requests.sensitive.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard"],
       "allowed": ["ADMIN"]
     },
     "GET /privacy/requests/:id/evidence": {
       "source": "PrivacyRequestsController.getEvidence",
-      "roles": ["ADMIN", "AUDITOR"],
-      "permissions": ["privacy.manage"],
-      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "roles": null,
+      "permissions": ["privacy.requests.sensitive.read"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard"],
       "allowed": ["ADMIN"]
     },
     "GET /privacy/requests/:id": {
       "source": "PrivacyRequestsController.get",
-      "roles": ["ADMIN", "AUDITOR"],
+      "roles": null,
       "permissions": ["privacy.read"],
-      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard"],
       "allowed": ["ADMIN"]
     },
     "GET /privacy/requests": {
       "source": "PrivacyRequestsController.list",
-      "roles": ["ADMIN", "AUDITOR"],
+      "roles": null,
       "permissions": ["privacy.read"],
-      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard"],
       "allowed": ["ADMIN"]
     },
     "GET /privacy/retention-policies": {
       "source": "RetentionController.list",
-      "roles": ["ADMIN", "AUDITOR"],
+      "roles": null,
       "permissions": ["privacy.read"],
-      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard"],
       "allowed": ["ADMIN"]
     },
     "GET /purchasing/orders/:id": {
@@ -4186,44 +4258,69 @@
     },
     "PATCH /migration/mappings/:id": {
       "source": "MigrationMappingsController.update",
-      "roles": ["ADMIN"],
-      "permissions": ["migration.import.manage"],
-      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "roles": null,
+      "permissions": ["migration.clients.import.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard"],
       "allowed": ["ADMIN"]
     },
     "PATCH /network/ipv4-networks/:id": {
       "source": "NetworkCatalogController.updateIpv4Network",
-      "roles": ["ADMIN", "NOC"],
+      "roles": null,
       "permissions": ["network.catalog.manage"],
-      "guards": ["JwtAuthGuard", "NetworkTenantGuard", "RolesGuard"],
+      "guards": [
+        "JwtAuthGuard",
+        "NetworkTenantGuard",
+        "ServiceAuthorizedPermissionsGuard",
+        "TenantAwareThrottlerGuard"
+      ],
       "allowed": ["ADMIN", "NOC"]
     },
     "PATCH /network/routers/:id/interfaces/:interfaceId/ipv4-addresses/:addressId": {
       "source": "NetworkCatalogController.updateInterfaceIpv4Address",
-      "roles": ["ADMIN", "NOC"],
+      "roles": null,
       "permissions": ["network.catalog.manage"],
-      "guards": ["JwtAuthGuard", "NetworkTenantGuard", "RolesGuard"],
+      "guards": [
+        "JwtAuthGuard",
+        "NetworkTenantGuard",
+        "ServiceAuthorizedPermissionsGuard",
+        "TenantAwareThrottlerGuard"
+      ],
       "allowed": ["ADMIN", "NOC"]
     },
     "PATCH /network/routers/:id/interfaces/:interfaceId": {
       "source": "NetworkCatalogController.updateRouterInterface",
-      "roles": ["ADMIN", "NOC"],
+      "roles": null,
       "permissions": ["network.catalog.manage"],
-      "guards": ["JwtAuthGuard", "NetworkTenantGuard", "RolesGuard"],
+      "guards": [
+        "JwtAuthGuard",
+        "NetworkTenantGuard",
+        "ServiceAuthorizedPermissionsGuard",
+        "TenantAwareThrottlerGuard"
+      ],
       "allowed": ["ADMIN", "NOC"]
     },
     "PATCH /network/routers/:id": {
       "source": "NetworkCatalogController.updateRouter",
-      "roles": ["ADMIN", "NOC"],
+      "roles": null,
       "permissions": ["network.catalog.manage"],
-      "guards": ["JwtAuthGuard", "NetworkTenantGuard", "RolesGuard"],
+      "guards": [
+        "JwtAuthGuard",
+        "NetworkTenantGuard",
+        "ServiceAuthorizedPermissionsGuard",
+        "TenantAwareThrottlerGuard"
+      ],
       "allowed": ["ADMIN", "NOC"]
     },
     "PATCH /network/settings": {
       "source": "NetworkCatalogController.updateNetworkSettings",
-      "roles": ["ADMIN", "NOC"],
+      "roles": null,
       "permissions": ["network.catalog.manage"],
-      "guards": ["JwtAuthGuard", "NetworkTenantGuard", "RolesGuard"],
+      "guards": [
+        "JwtAuthGuard",
+        "NetworkTenantGuard",
+        "ServiceAuthorizedPermissionsGuard",
+        "TenantAwareThrottlerGuard"
+      ],
       "allowed": ["ADMIN", "NOC"]
     },
     "PATCH /organization/business-hours/exceptions/:exceptionId": {
@@ -4256,9 +4353,9 @@
     },
     "PATCH /privacy/retention-policies": {
       "source": "RetentionController.extend",
-      "roles": ["ADMIN", "AUDITOR"],
+      "roles": null,
       "permissions": ["privacy.manage"],
-      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard"],
       "allowed": ["ADMIN"]
     },
     "PATCH /purchasing/requests/:id/quotes/:quoteId": {
@@ -5318,198 +5415,278 @@
     },
     "POST /migration/batches/:id/promote": {
       "source": "MigrationBatchesController.promote",
-      "roles": ["ADMIN"],
-      "permissions": ["migration.import.manage"],
-      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "roles": null,
+      "permissions": ["migration.clients.import.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard"],
       "allowed": ["ADMIN"]
     },
     "POST /migration/batches/:id/reconcile": {
       "source": "MigrationBatchesController.reconcile",
-      "roles": ["ADMIN"],
-      "permissions": ["migration.import.manage"],
-      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "roles": null,
+      "permissions": ["migration.clients.import.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard"],
       "allowed": ["ADMIN"]
     },
     "POST /migration/batches/:id/refresh-authors": {
       "source": "MigrationBatchesController.refreshAuthors",
-      "roles": ["ADMIN"],
-      "permissions": ["migration.import.manage"],
-      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "roles": null,
+      "permissions": ["migration.clients.import.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard"],
       "allowed": ["ADMIN"]
     },
     "POST /migration/batches/:id/revert": {
       "source": "MigrationBatchesController.revert",
-      "roles": ["ADMIN"],
-      "permissions": ["migration.import.manage"],
-      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "roles": null,
+      "permissions": ["crm.subscribers.delete", "migration.clients.import.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard"],
       "allowed": ["ADMIN"]
     },
     "POST /migration/batches": {
       "source": "MigrationBatchesController.create",
-      "roles": ["ADMIN"],
-      "permissions": ["migration.import.manage"],
-      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "roles": null,
+      "permissions": ["migration.clients.import.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard"],
       "allowed": ["ADMIN"]
     },
     "POST /migration/mappings": {
       "source": "MigrationMappingsController.create",
-      "roles": ["ADMIN"],
-      "permissions": ["migration.import.manage"],
-      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "roles": null,
+      "permissions": ["migration.clients.import.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard"],
       "allowed": ["ADMIN"]
     },
     "POST /migration/uisp-connection/test": {
       "source": "MigrationSourceConnectionController.test",
       "roles": ["ADMIN"],
-      "permissions": ["migration.import.manage"],
+      "permissions": ["migration.uisp_connection.manage"],
       "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
       "allowed": ["ADMIN"]
     },
     "POST /migration/uisp-users/fetch": {
       "source": "MigrationUispUsersController.fetch",
       "roles": ["ADMIN"],
-      "permissions": ["migration.import.manage"],
+      "permissions": ["migration.users.import.manage"],
       "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
       "allowed": ["ADMIN"]
     },
     "POST /migration/uisp-users/invite": {
       "source": "MigrationUispUsersController.invite",
       "roles": ["ADMIN"],
-      "permissions": ["migration.import.manage"],
+      "permissions": ["migration.users.import.manage"],
       "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
       "allowed": ["ADMIN"]
     },
     "POST /migration/uisp-users/names": {
       "source": "MigrationUispUsersController.importNames",
       "roles": ["ADMIN"],
-      "permissions": ["migration.import.manage"],
+      "permissions": ["migration.users.import.manage"],
       "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
       "allowed": ["ADMIN"]
     },
     "POST /migration/uisp-users/reopen": {
       "source": "MigrationUispUsersController.reopen",
       "roles": ["ADMIN"],
-      "permissions": ["migration.import.manage"],
+      "permissions": ["migration.users.import.manage"],
       "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
       "allowed": ["ADMIN"]
     },
     "POST /migration/uisp-users/resolve": {
       "source": "MigrationUispUsersController.resolve",
       "roles": ["ADMIN"],
-      "permissions": ["migration.import.manage"],
+      "permissions": ["migration.users.import.manage"],
       "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
       "allowed": ["ADMIN"]
     },
     "POST /network/ipv4-networks/:id/activate": {
       "source": "NetworkCatalogController.setIpv4NetworkActive",
-      "roles": ["ADMIN", "NOC"],
+      "roles": null,
       "permissions": ["network.catalog.manage"],
-      "guards": ["JwtAuthGuard", "NetworkTenantGuard", "RolesGuard"],
+      "guards": [
+        "JwtAuthGuard",
+        "NetworkTenantGuard",
+        "ServiceAuthorizedPermissionsGuard",
+        "TenantAwareThrottlerGuard"
+      ],
       "allowed": ["ADMIN", "NOC"]
     },
     "POST /network/ipv4-networks/:id/deactivate": {
       "source": "NetworkCatalogController.setIpv4NetworkInactive",
-      "roles": ["ADMIN", "NOC"],
+      "roles": null,
       "permissions": ["network.catalog.manage"],
-      "guards": ["JwtAuthGuard", "NetworkTenantGuard", "RolesGuard"],
+      "guards": [
+        "JwtAuthGuard",
+        "NetworkTenantGuard",
+        "ServiceAuthorizedPermissionsGuard",
+        "TenantAwareThrottlerGuard"
+      ],
       "allowed": ["ADMIN", "NOC"]
     },
     "POST /network/ipv4-networks": {
       "source": "NetworkCatalogController.createIpv4Network",
-      "roles": ["ADMIN", "NOC"],
+      "roles": null,
       "permissions": ["network.catalog.manage"],
-      "guards": ["JwtAuthGuard", "NetworkTenantGuard", "RolesGuard"],
+      "guards": [
+        "JwtAuthGuard",
+        "NetworkTenantGuard",
+        "ServiceAuthorizedPermissionsGuard",
+        "TenantAwareThrottlerGuard"
+      ],
       "allowed": ["ADMIN", "NOC"]
     },
     "POST /network/provisioning/:id/certify": {
       "source": "NetworkProvisioningController.certify",
-      "roles": ["ADMIN", "NOC"],
+      "roles": null,
       "permissions": ["network.provisioning.certify"],
-      "guards": ["JwtAuthGuard", "NetworkTenantGuard", "RolesGuard", "TenantAwareThrottlerGuard"],
+      "guards": [
+        "JwtAuthGuard",
+        "NetworkTenantGuard",
+        "ServiceAuthorizedPermissionsGuard",
+        "TenantAwareThrottlerGuard"
+      ],
       "allowed": ["ADMIN", "NOC"]
     },
     "POST /network/provisioning/:id/release": {
       "source": "NetworkProvisioningController.release",
-      "roles": ["ADMIN", "NOC"],
+      "roles": null,
       "permissions": ["network.provisioning.execute"],
-      "guards": ["JwtAuthGuard", "NetworkTenantGuard", "RolesGuard", "TenantAwareThrottlerGuard"],
+      "guards": [
+        "JwtAuthGuard",
+        "NetworkTenantGuard",
+        "ServiceAuthorizedPermissionsGuard",
+        "TenantAwareThrottlerGuard"
+      ],
       "allowed": ["ADMIN", "NOC"]
     },
     "POST /network/provisioning/regularize": {
       "source": "NetworkProvisioningController.regularize",
-      "roles": ["ADMIN", "NOC"],
+      "roles": null,
       "permissions": ["network.provisioning.regularize"],
-      "guards": ["JwtAuthGuard", "NetworkTenantGuard", "RolesGuard", "TenantAwareThrottlerGuard"],
+      "guards": [
+        "JwtAuthGuard",
+        "NetworkTenantGuard",
+        "ServiceAuthorizedPermissionsGuard",
+        "TenantAwareThrottlerGuard"
+      ],
       "allowed": ["ADMIN", "NOC"]
     },
     "POST /network/provisioning/reserve": {
       "source": "NetworkProvisioningController.reserve",
-      "roles": ["ADMIN", "NOC"],
+      "roles": null,
       "permissions": ["network.provisioning.execute"],
-      "guards": ["JwtAuthGuard", "NetworkTenantGuard", "RolesGuard", "TenantAwareThrottlerGuard"],
+      "guards": [
+        "JwtAuthGuard",
+        "NetworkTenantGuard",
+        "ServiceAuthorizedPermissionsGuard",
+        "TenantAwareThrottlerGuard"
+      ],
       "allowed": ["ADMIN", "NOC"]
     },
     "POST /network/routers/:id/activate": {
       "source": "NetworkCatalogController.setRouterActive",
-      "roles": ["ADMIN", "NOC"],
+      "roles": null,
       "permissions": ["network.catalog.manage"],
-      "guards": ["JwtAuthGuard", "NetworkTenantGuard", "RolesGuard"],
+      "guards": [
+        "JwtAuthGuard",
+        "NetworkTenantGuard",
+        "ServiceAuthorizedPermissionsGuard",
+        "TenantAwareThrottlerGuard"
+      ],
       "allowed": ["ADMIN", "NOC"]
     },
     "POST /network/routers/:id/deactivate": {
       "source": "NetworkCatalogController.setRouterInactive",
-      "roles": ["ADMIN", "NOC"],
+      "roles": null,
       "permissions": ["network.catalog.manage"],
-      "guards": ["JwtAuthGuard", "NetworkTenantGuard", "RolesGuard"],
+      "guards": [
+        "JwtAuthGuard",
+        "NetworkTenantGuard",
+        "ServiceAuthorizedPermissionsGuard",
+        "TenantAwareThrottlerGuard"
+      ],
       "allowed": ["ADMIN", "NOC"]
     },
     "POST /network/routers/:id/interfaces/:interfaceId/activate": {
       "source": "NetworkCatalogController.activateRouterInterface",
-      "roles": ["ADMIN", "NOC"],
+      "roles": null,
       "permissions": ["network.catalog.manage"],
-      "guards": ["JwtAuthGuard", "NetworkTenantGuard", "RolesGuard"],
+      "guards": [
+        "JwtAuthGuard",
+        "NetworkTenantGuard",
+        "ServiceAuthorizedPermissionsGuard",
+        "TenantAwareThrottlerGuard"
+      ],
       "allowed": ["ADMIN", "NOC"]
     },
     "POST /network/routers/:id/interfaces/:interfaceId/deactivate": {
       "source": "NetworkCatalogController.deactivateRouterInterface",
-      "roles": ["ADMIN", "NOC"],
+      "roles": null,
       "permissions": ["network.catalog.manage"],
-      "guards": ["JwtAuthGuard", "NetworkTenantGuard", "RolesGuard"],
+      "guards": [
+        "JwtAuthGuard",
+        "NetworkTenantGuard",
+        "ServiceAuthorizedPermissionsGuard",
+        "TenantAwareThrottlerGuard"
+      ],
       "allowed": ["ADMIN", "NOC"]
     },
     "POST /network/routers/:id/interfaces/:interfaceId/ipv4-addresses/:addressId/correct": {
       "source": "NetworkCatalogController.correctInterfaceIpv4Address",
-      "roles": ["ADMIN", "NOC"],
+      "roles": null,
       "permissions": ["network.catalog.manage"],
-      "guards": ["JwtAuthGuard", "NetworkTenantGuard", "RolesGuard"],
+      "guards": [
+        "JwtAuthGuard",
+        "NetworkTenantGuard",
+        "ServiceAuthorizedPermissionsGuard",
+        "TenantAwareThrottlerGuard"
+      ],
       "allowed": ["ADMIN", "NOC"]
     },
     "POST /network/routers/:id/interfaces/:interfaceId/ipv4-addresses": {
       "source": "NetworkCatalogController.createInterfaceIpv4Address",
-      "roles": ["ADMIN", "NOC"],
+      "roles": null,
       "permissions": ["network.catalog.manage"],
-      "guards": ["JwtAuthGuard", "NetworkTenantGuard", "RolesGuard"],
+      "guards": [
+        "JwtAuthGuard",
+        "NetworkTenantGuard",
+        "ServiceAuthorizedPermissionsGuard",
+        "TenantAwareThrottlerGuard"
+      ],
       "allowed": ["ADMIN", "NOC"]
     },
     "POST /network/routers/:id/interfaces": {
       "source": "NetworkCatalogController.createRouterInterface",
-      "roles": ["ADMIN", "NOC"],
+      "roles": null,
       "permissions": ["network.catalog.manage"],
-      "guards": ["JwtAuthGuard", "NetworkTenantGuard", "RolesGuard"],
+      "guards": [
+        "JwtAuthGuard",
+        "NetworkTenantGuard",
+        "ServiceAuthorizedPermissionsGuard",
+        "TenantAwareThrottlerGuard"
+      ],
       "allowed": ["ADMIN", "NOC"]
     },
     "POST /network/routers/:id/ipv4-networks": {
       "source": "NetworkCatalogController.createAssistedIpv4Network",
-      "roles": ["ADMIN", "NOC"],
+      "roles": null,
       "permissions": ["network.catalog.manage"],
-      "guards": ["JwtAuthGuard", "NetworkTenantGuard", "RolesGuard"],
+      "guards": [
+        "JwtAuthGuard",
+        "NetworkTenantGuard",
+        "ServiceAuthorizedPermissionsGuard",
+        "TenantAwareThrottlerGuard"
+      ],
       "allowed": ["ADMIN", "NOC"]
     },
     "POST /network/routers": {
       "source": "NetworkCatalogController.createRouter",
-      "roles": ["ADMIN", "NOC"],
+      "roles": null,
       "permissions": ["network.catalog.manage"],
-      "guards": ["JwtAuthGuard", "NetworkTenantGuard", "RolesGuard"],
+      "guards": [
+        "JwtAuthGuard",
+        "NetworkTenantGuard",
+        "ServiceAuthorizedPermissionsGuard",
+        "TenantAwareThrottlerGuard"
+      ],
       "allowed": ["ADMIN", "NOC"]
     },
     "POST /organization/business-hours/exceptions": {
@@ -5574,100 +5751,100 @@
     },
     "POST /privacy/authorizations": {
       "source": "AuthorizationsController.create",
-      "roles": ["ADMIN", "AUDITOR"],
+      "roles": null,
       "permissions": ["privacy.manage"],
-      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard"],
       "allowed": ["ADMIN"]
     },
     "POST /privacy/evidence": {
       "source": "PrivacyEvidenceController.upload",
-      "roles": ["ADMIN", "AUDITOR"],
+      "roles": null,
       "permissions": ["privacy.manage"],
-      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard"],
       "allowed": ["ADMIN"]
     },
     "POST /privacy/incidents/:id/reported": {
       "source": "IncidentsController.report",
-      "roles": ["ADMIN", "AUDITOR"],
+      "roles": null,
       "permissions": ["privacy.manage"],
-      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard"],
       "allowed": ["ADMIN"]
     },
     "POST /privacy/incidents": {
       "source": "IncidentsController.create",
-      "roles": ["ADMIN", "AUDITOR"],
+      "roles": null,
       "permissions": ["privacy.manage"],
-      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard"],
       "allowed": ["ADMIN"]
     },
     "POST /privacy/legal-texts": {
       "source": "LegalTextsController.create",
-      "roles": ["ADMIN", "AUDITOR"],
+      "roles": null,
       "permissions": ["privacy.manage"],
-      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard"],
       "allowed": ["ADMIN"]
     },
     "POST /privacy/requests/:id/complete": {
       "source": "PrivacyRequestsController.complete",
-      "roles": ["ADMIN", "AUDITOR"],
+      "roles": null,
       "permissions": ["privacy.manage"],
-      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard"],
       "allowed": ["ADMIN"]
     },
     "POST /privacy/requests/:id/extend": {
       "source": "PrivacyRequestsController.extend",
-      "roles": ["ADMIN", "AUDITOR"],
+      "roles": null,
       "permissions": ["privacy.manage"],
-      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard"],
       "allowed": ["ADMIN"]
     },
     "POST /privacy/requests/:id/reject": {
       "source": "PrivacyRequestsController.reject",
-      "roles": ["ADMIN", "AUDITOR"],
+      "roles": null,
       "permissions": ["privacy.manage"],
-      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard"],
       "allowed": ["ADMIN"]
     },
     "POST /privacy/requests/:id/require-info": {
       "source": "PrivacyRequestsController.requireInfo",
-      "roles": ["ADMIN", "AUDITOR"],
+      "roles": null,
       "permissions": ["privacy.manage"],
-      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard"],
       "allowed": ["ADMIN"]
     },
     "POST /privacy/requests/:id/resolve": {
       "source": "PrivacyRequestsController.resolve",
-      "roles": ["ADMIN", "AUDITOR"],
+      "roles": null,
       "permissions": ["privacy.manage"],
-      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard"],
       "allowed": ["ADMIN"]
     },
     "POST /privacy/requests/:id/tasks/:taskId/complete": {
       "source": "PrivacyRequestsController.completeTask",
-      "roles": ["ADMIN", "AUDITOR"],
+      "roles": null,
       "permissions": ["privacy.manage"],
-      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard"],
       "allowed": ["ADMIN"]
     },
     "POST /privacy/requests/:id/transfer": {
       "source": "PrivacyRequestsController.transfer",
-      "roles": ["ADMIN", "AUDITOR"],
+      "roles": null,
       "permissions": ["privacy.manage"],
-      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard"],
       "allowed": ["ADMIN"]
     },
     "POST /privacy/requests/:id/verify-identity": {
       "source": "PrivacyRequestsController.verifyIdentity",
-      "roles": ["ADMIN", "AUDITOR"],
+      "roles": null,
       "permissions": ["privacy.manage"],
-      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard"],
       "allowed": ["ADMIN"]
     },
     "POST /privacy/requests": {
       "source": "PrivacyRequestsController.create",
-      "roles": ["ADMIN", "AUDITOR"],
+      "roles": null,
       "permissions": ["privacy.manage"],
-      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard"],
       "allowed": ["ADMIN"]
     },
     "POST /purchasing/orders/:id/approve": {
@@ -6313,15 +6490,20 @@
     "PUT /migration/uisp-connection": {
       "source": "MigrationSourceConnectionController.upsert",
       "roles": ["ADMIN"],
-      "permissions": ["migration.import.manage"],
+      "permissions": ["migration.uisp_connection.manage"],
       "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
       "allowed": ["ADMIN"]
     },
     "PUT /network/plan-profiles/:planId": {
       "source": "NetworkCatalogController.putPlanProfile",
-      "roles": ["ADMIN", "NOC"],
+      "roles": null,
       "permissions": ["network.catalog.manage"],
-      "guards": ["JwtAuthGuard", "NetworkTenantGuard", "RolesGuard"],
+      "guards": [
+        "JwtAuthGuard",
+        "NetworkTenantGuard",
+        "ServiceAuthorizedPermissionsGuard",
+        "TenantAwareThrottlerGuard"
+      ],
       "allowed": ["ADMIN", "NOC"]
     },
     "PUT /organization/business-hours/company": {
@@ -6361,9 +6543,9 @@
     },
     "PUT /privacy/purposes": {
       "source": "PurposesController.update",
-      "roles": ["ADMIN", "AUDITOR"],
+      "roles": null,
       "permissions": ["privacy.manage"],
-      "guards": ["JwtAuthGuard", "PermissionsGuard", "RolesGuard"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard"],
       "allowed": ["ADMIN"]
     },
     "PUT /users/:id/principal-admin": {

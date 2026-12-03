@@ -67,7 +67,7 @@ beforeEach(() => {
     .spyOn(migrationApi, 'listUispUsers')
     .mockResolvedValue({ data: [], meta: { total: 0, lastFetchedAt: null } });
   mockRole.current = UserRole.ADMIN;
-  mockGranted.current = new Set([AccessPermissionKey.MIGRATION_IMPORT_MANAGE]);
+  mockGranted.current = new Set([AccessPermissionKey.MIGRATION_CLIENTS_IMPORT_MANAGE]);
   mockPush.mockReset();
 });
 
@@ -77,17 +77,50 @@ afterEach(() => {
 });
 
 describe('MigrationImportsClient', () => {
-  it('sin el permiso o sin ser ADMIN no consulta el API y lo explica', () => {
+  it('sin ninguna clave de importación, o solo con la retirada, no consulta el API y lo explica', () => {
     const listSpy = jest.spyOn(migrationApi, 'listBatches');
     mockGranted.current = new Set();
     const { unmount } = render(<MigrationImportsClient />);
     expect(screen.getByText('No tienes acceso a las importaciones')).toBeInTheDocument();
     unmount();
     mockGranted.current = new Set([AccessPermissionKey.MIGRATION_IMPORT_MANAGE]);
-    mockRole.current = UserRole.SUPPORT;
     render(<MigrationImportsClient />);
     expect(screen.getByText('No tienes acceso a las importaciones')).toBeInTheDocument();
     expect(listSpy).not.toHaveBeenCalled();
+  });
+
+  it('un usuario que no es ADMIN con la clave de clientes importa y no ve usuarios de UISP', async () => {
+    mockRole.current = UserRole.SUPPORT;
+    const listSpy = jest.spyOn(migrationApi, 'listBatches').mockResolvedValue(listResponse([]));
+    render(<MigrationImportsClient />);
+    expect(await screen.findByText('Aún no hay lotes')).toBeInTheDocument();
+    expect(screen.getByText('Nuevo lote')).toBeInTheDocument();
+    expect(listSpy).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText('Usuarios de UISP')).not.toBeInTheDocument();
+    expect(screen.queryByText('Aún no hay conexión con UISP')).not.toBeInTheDocument();
+    expect(migrationApi.getUispConnection).not.toHaveBeenCalled();
+    expect(migrationApi.listUispUsers).not.toHaveBeenCalled();
+  });
+
+  it('con solo la clave de usuarios no ve lotes ni la credencial y no la consulta', async () => {
+    mockGranted.current = new Set([AccessPermissionKey.MIGRATION_USERS_IMPORT_MANAGE]);
+    const listSpy = jest.spyOn(migrationApi, 'listBatches');
+    render(<MigrationImportsClient />);
+    expect(await screen.findByText('Aún no has traído usuarios de UISP')).toBeInTheDocument();
+    expect(screen.queryByText('Nuevo lote')).not.toBeInTheDocument();
+    expect(screen.queryByText('Conexión con UISP')).not.toBeInTheDocument();
+    expect(listSpy).not.toHaveBeenCalled();
+    expect(migrationApi.getUispConnection).not.toHaveBeenCalled();
+    expect(migrationApi.listUispUsers).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: /Traer usuarios de UISP/ })).toBeEnabled();
+  });
+
+  it('con solo la clave de la credencial ve la conexión y no la lista de usuarios', async () => {
+    mockGranted.current = new Set([AccessPermissionKey.MIGRATION_UISP_CONNECTION_MANAGE]);
+    render(<MigrationImportsClient />);
+    expect(await screen.findByText('Aún no hay conexión con UISP')).toBeInTheDocument();
+    expect(screen.queryByText('Usuarios de UISP')).not.toBeInTheDocument();
+    expect(migrationApi.listUispUsers).not.toHaveBeenCalled();
   });
 
   it('lista los lotes con su estado en español, sin códigos', async () => {

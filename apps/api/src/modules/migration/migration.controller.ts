@@ -1,4 +1,5 @@
 import {
+  applyDecorators,
   Body,
   Controller,
   Delete,
@@ -10,6 +11,7 @@ import {
   Patch,
   Post,
   Query,
+  Req,
   UploadedFiles,
   UseGuards,
   UseInterceptors,
@@ -31,6 +33,7 @@ import {
   ApiResponse,
   ApiServiceUnavailableResponse,
   ApiTags,
+  ApiTooManyRequestsResponse,
   ApiUnauthorizedResponse,
   ApiUnprocessableEntityResponse,
 } from '@nestjs/swagger';
@@ -45,7 +48,6 @@ import {
   MigrationMappingCreateSchema,
   MigrationMappingListQuerySchema,
   MigrationMappingUpdateSchema,
-  UserRole,
   type MigrationBatchListQuery,
   type MigrationMappingCreate,
   type MigrationMappingListQuery,
@@ -54,17 +56,19 @@ import {
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
 import { resolveRouteRateLimit } from '../../common/rate-limit-env';
 import { Permissions } from '../access-control/decorators/permissions.decorator';
-import { PermissionsGuard } from '../access-control/guards/permissions.guard';
+import {
+  PermissionsGuard,
+  type RequestWithEffectivePermissions,
+} from '../access-control/guards/permissions.guard';
 import { SkipAudit } from '../audit/decorators/skip-audit.decorator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
-import { Roles } from '../auth/decorators/roles.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
-import { RolesGuard } from '../auth/guards/roles.guard';
 import type { JwtPayload } from '../auth/interfaces/jwt-payload.interface';
 import { MigrationBatchesService, type MigrationTenantScope } from './migration-batches.service';
 import { MigrationMappingsService } from './migration-mappings.service';
 import { MigrationPromotionService } from './migration-promotion.service';
 import { MigrationRevertService } from './migration-revert.service';
+import type { MigrationLookupActor } from './migration-titular-disclosure';
 import { MigrationUploadSizeInterceptor } from './migration-upload-size.interceptor';
 import {
   MIGRATION_AUTHORS_REFRESH_RESULT_OPENAPI,
@@ -90,17 +94,50 @@ function scope(): MigrationTenantScope {
 }
 
 /**
- * Importación desde UISP — lotes y simulación (ADR-110 D1, D9; spec §3.3). Solo ADMIN con
- * `migration.import.manage`. La auditoría se escribe en la transacción del servicio.
+ * Errores de crear o editar una equivalencia `TITULAR`, que es una búsqueda por identificador
+ * (SR2-07): 403 sin `crm.subscribers.lookup`, 429 con el contador de SR-12 agotado y 503 sin el
+ * limitador.
+ */
+const titularLookupResponses = () =>
+  applyDecorators(
+    ApiForbiddenResponse({
+      description:
+        'Se requiere migration.clients.import.manage; una equivalencia TITULAR exige además crm.subscribers.lookup.',
+    }),
+    ApiTooManyRequestsResponse({
+      description:
+        'SUBSCRIBER_LOOKUP_RATE_LIMITED: contador horario de búsquedas por identificador agotado (equivalencia TITULAR); trae retryAfterSeconds.',
+    }),
+    ApiServiceUnavailableResponse({
+      description:
+        'RATE_LIMIT_STORE_UNAVAILABLE: el contador de búsquedas por identificador no responde (equivalencia TITULAR).',
+    }),
+  );
+
+/** Actor de la revelación, con su categoría para la auditoría (SR2-07). */
+function lookupActor(user: JwtPayload): MigrationLookupActor {
+  return { id: user.sub, role: user.role };
+}
+
+/** Revelar el suscriptor de un titular es una búsqueda por identificador (SR2-07). */
+function canLookup(request: RequestWithEffectivePermissions): boolean {
+  return (
+    request.effectivePermissions?.includes(AccessPermissionKey.CRM_SUBSCRIBERS_LOOKUP) ?? false
+  );
+}
+
+/**
+ * Importación desde UISP — lotes y simulación (ADR-110 D1, D9; spec §3.3). Exige
+ * `migration.clients.import.manage` (ADR-120 ola 2, D-3). La auditoría se escribe en la
+ * transacción del servicio.
  */
 @ApiTags('migration')
 @ApiBearerAuth('access-token')
-@UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard, PermissionsGuard)
-@Roles(UserRole.ADMIN)
-@Permissions(AccessPermissionKey.MIGRATION_IMPORT_MANAGE)
+@UseGuards(JwtAuthGuard, AudienceGuard, PermissionsGuard)
+@Permissions(AccessPermissionKey.MIGRATION_CLIENTS_IMPORT_MANAGE)
 @SkipAudit()
 @ApiUnauthorizedResponse({ description: 'La sesión no es válida.' })
-@ApiForbiddenResponse({ description: 'Se requiere ADMIN con migration.import.manage.' })
+@ApiForbiddenResponse({ description: 'Se requiere migration.clients.import.manage.' })
 @Controller('migration/batches')
 @TenantAudience()
 export class MigrationBatchesController {
@@ -248,6 +285,14 @@ export class MigrationBatchesController {
   }
 
   @Post(':id/revert')
+  // Revertir borra suscriptores importados: exige además su clave de borrado (SR2-08).
+  @Permissions(
+    AccessPermissionKey.MIGRATION_CLIENTS_IMPORT_MANAGE,
+    AccessPermissionKey.CRM_SUBSCRIBERS_DELETE,
+  )
+  @ApiForbiddenResponse({
+    description: 'Se requieren migration.clients.import.manage y crm.subscribers.delete.',
+  })
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'Revertir el lote en orden inverso; se bloquea si algo posterior lo referencia (D7)',
@@ -283,6 +328,8 @@ export class MigrationBatchesController {
   @Get(':id/pending-mappings')
   @ApiOperation({ summary: 'Valores del lote que siguen sin equivalencia' })
   @ApiOkResponse({
+    description:
+      'candidateRef y titularSummary de un TITULAR salen solo con crm.subscribers.lookup y contador disponible; si no, el pendiente trae candidateWithheld (no responde 403, 429 ni 503).',
     schema: {
       type: 'object',
       required: ['data'],
@@ -290,20 +337,25 @@ export class MigrationBatchesController {
     },
   })
   @ApiNotFoundResponse({ description: 'El lote no existe.' })
-  async pending(@Param('id', new ParseUUIDPipe()) id: string) {
-    return { data: await this.batches.pendingMappings(scope(), id) };
+  async pending(
+    @CurrentUser() user: JwtPayload,
+    @Req() request: RequestWithEffectivePermissions,
+    @Param('id', new ParseUUIDPipe()) id: string,
+  ) {
+    return {
+      data: await this.batches.pendingMappings(scope(), id, lookupActor(user), canLookup(request)),
+    };
   }
 }
 
 /** Equivalencias por tenant y tipo para la importación (ADR-110 D4). */
 @ApiTags('migration')
 @ApiBearerAuth('access-token')
-@UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard, PermissionsGuard)
-@Roles(UserRole.ADMIN)
-@Permissions(AccessPermissionKey.MIGRATION_IMPORT_MANAGE)
+@UseGuards(JwtAuthGuard, AudienceGuard, PermissionsGuard)
+@Permissions(AccessPermissionKey.MIGRATION_CLIENTS_IMPORT_MANAGE)
 @SkipAudit()
 @ApiUnauthorizedResponse({ description: 'La sesión no es válida.' })
-@ApiForbiddenResponse({ description: 'Se requiere ADMIN con migration.import.manage.' })
+@ApiForbiddenResponse({ description: 'Se requiere migration.clients.import.manage.' })
 @Controller('migration/mappings')
 @TenantAudience()
 export class MigrationMappingsController {
@@ -313,6 +365,7 @@ export class MigrationMappingsController {
   @ApiOperation({ summary: 'Listar equivalencias' })
   @ApiQuery({ name: 'kind', required: false, enum: [...MIGRATION_MAPPING_KINDS] })
   @ApiOkResponse({
+    description: 'Sin crm.subscribers.lookup, el targetRef de las equivalencias TITULAR sale null.',
     schema: {
       type: 'object',
       required: ['data'],
@@ -320,9 +373,10 @@ export class MigrationMappingsController {
     },
   })
   async list(
+    @Req() request: RequestWithEffectivePermissions,
     @Query(new ZodValidationPipe(MigrationMappingListQuerySchema)) query: MigrationMappingListQuery,
   ) {
-    return { data: await this.mappings.list(scope(), query.kind) };
+    return { data: await this.mappings.list(scope(), canLookup(request), query.kind) };
   }
 
   @Post()
@@ -331,15 +385,19 @@ export class MigrationMappingsController {
   @ApiCreatedResponse({ schema: envelope(MIGRATION_MAPPING_OPENAPI) })
   @ApiBadRequestResponse({ description: 'Datos inválidos o destino incompatible con el tipo.' })
   @ApiConflictResponse({ description: 'Ya existe una equivalencia para ese valor.' })
+  @titularLookupResponses()
   @ApiUnprocessableEntityResponse({
     description:
       'MIGRATION_TITULAR_TARGET_INVALID: el suscriptor no corresponde al cliente de UISP (equivalencia TITULAR).',
   })
   async create(
     @CurrentUser() user: JwtPayload,
+    @Req() request: RequestWithEffectivePermissions,
     @Body(new ZodValidationPipe(MigrationMappingCreateSchema)) body: MigrationMappingCreate,
   ) {
-    return { data: await this.mappings.create(scope(), body, user.sub) };
+    return {
+      data: await this.mappings.create(scope(), body, lookupActor(user), canLookup(request)),
+    };
   }
 
   @Patch(':id')
@@ -348,6 +406,7 @@ export class MigrationMappingsController {
   @ApiOkResponse({ schema: envelope(MIGRATION_MAPPING_OPENAPI) })
   @ApiNotFoundResponse({ description: 'La equivalencia no existe.' })
   @ApiBadRequestResponse({ description: 'Datos inválidos o destino incompatible con el tipo.' })
+  @titularLookupResponses()
   @ApiUnprocessableEntityResponse({
     description:
       'MIGRATION_TITULAR_TARGET_INVALID: el suscriptor no corresponde al cliente de UISP (equivalencia TITULAR).',
@@ -355,9 +414,12 @@ export class MigrationMappingsController {
   async update(
     @CurrentUser() user: JwtPayload,
     @Param('id', new ParseUUIDPipe()) id: string,
+    @Req() request: RequestWithEffectivePermissions,
     @Body(new ZodValidationPipe(MigrationMappingUpdateSchema)) body: MigrationMappingUpdate,
   ) {
-    return { data: await this.mappings.update(scope(), id, body, user.sub) };
+    return {
+      data: await this.mappings.update(scope(), id, body, lookupActor(user), canLookup(request)),
+    };
   }
 
   @Delete(':id')

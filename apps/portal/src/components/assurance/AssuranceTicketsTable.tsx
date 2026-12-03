@@ -47,6 +47,8 @@ import { AssigneeReassignControl, type ReassignPayload } from './AssigneeReassig
 import { formatTicketAttachmentCount } from './ticket-attachments';
 import { TicketPriorityBadge, TicketStatusBadge } from './ticket-badges';
 
+import { PortalInfoHint } from '@/components/shared/PortalInfoHint';
+
 const TICKETS_RESOURCE = { singular: 'ticket', plural: 'tickets' } as const;
 const TABLE_COLUMNS = ['Ticket', 'Estado', 'Responsable y área', 'Vence', 'Actualizado'] as const;
 const BREACHED_STATUSES = new Set<string>([
@@ -54,10 +56,10 @@ const BREACHED_STATUSES = new Set<string>([
   SlaBreachStatus.RESOLUTION_BREACHED,
 ]);
 
-/** Celda «Vence» (spec §3 E): relativo con la fecha exacta en `title`; sin plazo, «Sin plazo». */
+/** Celda «Vence» (spec §3 E): relativo con la fecha exacta en el aviso; sin plazo, «Sin plazo». */
 interface DueCell {
   text: string;
-  title: string | undefined;
+  exactDate: string | undefined;
   variant: AssuranceBadgeVariant;
   /** Estado de plazo en texto para no depender solo del color (WCAG 1.4.1). */
   stateLabel: string | null;
@@ -73,7 +75,7 @@ function buildDueCell(ticket: AssuranceTicket, now: number): DueCell | null {
   const stateLabel = breached || atRisk ? getAssuranceSlaStatusLabel(ticket.slaBreachStatus) : null;
   const breachedCell: DueCell = {
     text: getAssuranceSlaStatusLabel(ticket.slaBreachStatus),
-    title: undefined,
+    exactDate: undefined,
     variant: 'error',
     stateLabel: null,
   };
@@ -82,22 +84,22 @@ function buildDueCell(ticket: AssuranceTicket, now: number): DueCell | null {
   if (!needsAttention(ticket)) {
     if (breached) return breachedCell;
     if (!hasPolicy) return null;
-    return { text: 'Plazo cumplido', title: undefined, variant: 'success', stateLabel: null };
+    return { text: 'Plazo cumplido', exactDate: undefined, variant: 'success', stateLabel: null };
   }
   if (!hasPolicy) {
-    return { text: 'Sin plazo', title: undefined, variant: 'neutral', stateLabel: null };
+    return { text: 'Sin plazo', exactDate: undefined, variant: 'neutral', stateLabel: null };
   }
   const deadline = getTicketDeadline(ticket);
   if (deadline === null) {
     if (breached) return breachedCell;
-    return { text: 'Sin plazo pendiente', title: undefined, variant: 'neutral', stateLabel };
+    return { text: 'Sin plazo pendiente', exactDate: undefined, variant: 'neutral', stateLabel };
   }
   const pastDue = deadline < now;
   let variant: AssuranceBadgeVariant = getAssuranceSlaStatusVariant(ticket.slaBreachStatus);
   if (pastDue && !breached) variant = 'warning';
   return {
     text: formatDueRelative(deadline, now),
-    title: formatAssuranceDateTime(new Date(deadline)),
+    exactDate: formatAssuranceDateTime(new Date(deadline)),
     variant,
     stateLabel,
   };
@@ -424,6 +426,17 @@ export function AssuranceTicketsTable({
                             >
                               {ticket.ticketNumber}
                             </button>
+                            <PortalInfoHint label={`Consultar detalles de ${ticket.ticketNumber}`}>
+                              <div className="space-y-2">
+                                <p className="font-semibold">{ticket.subject}</p>
+                                {ticket.requesterDisplayName && (
+                                  <p>Cliente: {ticket.requesterDisplayName}</p>
+                                )}
+                                {story && <p className="whitespace-pre-wrap">{story}</p>}
+                                {fieldWork && <p>{fieldWork.label}</p>}
+                                {due?.exactDate && <p>Vence: {due.exactDate}</p>}
+                              </div>
+                            </PortalInfoHint>
                             {ticket.pqrCun ? (
                               <span className="shrink-0 font-mono text-xs text-iwana-secondary-700 dark:text-gray-300">
                                 {`CUN ${ticket.pqrCun}`}
@@ -442,17 +455,11 @@ export function AssuranceTicketsTable({
                           </div>
                           {/* L: el cliente va en la línea del asunto para no perder filas (CA-2). */}
                           <div className="flex min-w-0 items-baseline gap-2">
-                            <span
-                              title={ticket.subject}
-                              className="line-clamp-1 min-w-0 text-sm text-gray-900 dark:text-white"
-                            >
+                            <span className="line-clamp-1 min-w-0 text-sm text-gray-900 dark:text-white">
                               {ticket.subject}
                             </span>
                             {ticket.requesterDisplayName ? (
-                              <span
-                                title={ticket.requesterDisplayName}
-                                className="max-w-[45%] shrink-0 truncate text-xs text-gray-600 dark:text-gray-300"
-                              >
+                              <span className="max-w-[45%] shrink-0 truncate text-xs text-gray-600 dark:text-gray-300">
                                 <span className="sr-only">Cliente: </span>
                                 {ticket.requesterDisplayName}
                               </span>
@@ -532,14 +539,12 @@ export function AssuranceTicketsTable({
                         )}
                       >
                         {due ? (
-                          <span title={due.title}>
-                            <Badge variant={due.variant}>
-                              {due.text}
-                              {due.stateLabel ? (
-                                <span className="sr-only">, {due.stateLabel}</span>
-                              ) : null}
-                            </Badge>
-                          </span>
+                          <Badge variant={due.variant}>
+                            {due.text}
+                            {due.stateLabel ? (
+                              <span className="sr-only">, {due.stateLabel}</span>
+                            ) : null}
+                          </Badge>
                         ) : (
                           <span className="text-xs text-gray-600 dark:text-gray-300">—</span>
                         )}

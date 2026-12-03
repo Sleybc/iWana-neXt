@@ -16,8 +16,16 @@ import {
   PERSONAL_DATA_PERMISSION_PURPOSES,
   ROLE_ASSIGNABLE_PERMISSION_MATRIX,
   ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2,
+  SUSPENDABLE_PERMISSION_KEYS,
+  SUSPENSION_CEILINGS,
 } from './access-control.constants';
 import { CRM_SUBSCRIBERS_228_CATALOG } from '../../../../../packages/database/src/migrations/tenant/228_access_subscriber_keys_split';
+import {
+  OLA2_230_CATALOG,
+  OLA2_230_CEILINGS,
+  OLA2_230_TEMPLATE_KEYS,
+} from '../../../../../packages/database/src/migrations/tenant/230_access_ola2_keys_suspensions';
+import { OLA3_231_CEILINGS } from '../../../../../packages/database/src/migrations/tenant/231_access_inventory_billing_org_keys';
 
 const MODULES_ROOT = join(__dirname, '..');
 
@@ -343,11 +351,12 @@ describe('invariante catálogo MOD00_ACCESS_V2', () => {
     expect(roles).not.toContain(UserRole.INVESTOR);
   });
 
-  it('ADMIN V2 contiene 82 claves y descripciones promovidas sin "en fase futura"', () => {
+  it('ADMIN V2 contiene 86 claves y descripciones promovidas sin "en fase futura"', () => {
     // 52: +billing.courtesies.manage (spec MOD14 2026-11-12 D5).
     // 80: ADR-120 ola 1 suma 29 claves de CRM Suscriptores y retira crm.subscribers.manage.
-    // 82: ADR-120 ola 3 suma inventory.stock.adjust y billing.dashboard.read.
-    expect(ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2[UserRole.ADMIN]).toHaveLength(82);
+    // +4: la ola 2 divide migration.import.manage en tres y suma dos de privacidad (D-3, D-4).
+    // +2: la ola 3 suma inventory.stock.adjust y billing.dashboard.read.
+    expect(ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2[UserRole.ADMIN]).toHaveLength(86);
     const promoted = [
       AccessPermissionKey.COMMERCIAL_CATALOG_READ,
       AccessPermissionKey.COMMERCIAL_CATALOG_MANAGE,
@@ -471,9 +480,9 @@ describe('permisos del catálogo de red MOD13', () => {
 });
 
 /**
- * Controladores de CRM Suscriptores sin techo de roles (ADR-120 ola 1, B3): los decide el permiso.
- * Lista cerrada; el techo de contratos, expedientes, ciclos, OT, visitas y tickets sigue hasta
- * sus olas.
+ * Controladores sin techo de roles: los decide el permiso. Ola 1 (B3): CRM Suscriptores. Ola 2
+ * (B3): red, importación de clientes y privacidad. Lista cerrada; el techo de contratos,
+ * expedientes, ciclos, OT, visitas y tickets sigue hasta sus olas.
  */
 const CONTROLLERS_WITHOUT_ROLES_CEILING = [
   'crm/subscribers/subscribers.controller.ts',
@@ -483,6 +492,18 @@ const CONTROLLERS_WITHOUT_ROLES_CEILING = [
   'crm/subscribers/subscriber-tax.controller.ts',
   'crm/contracts/documents/subscriber-documents.controller.ts',
   'crm/contracts/documents/signed-contract-documents.controller.ts',
+  'network/network-catalog.controller.ts',
+  'network/network-provisioning.controller.ts',
+  'migration/migration.controller.ts',
+  'privacy/authorizations/authorizations.controller.ts',
+  'privacy/evidence/privacy-evidence.controller.ts',
+  'privacy/incidents/incidents.controller.ts',
+  'privacy/inventory/inventory.controller.ts',
+  'privacy/legal-texts/legal-texts.controller.ts',
+  'privacy/marks/marks.controller.ts',
+  'privacy/purposes/purposes.controller.ts',
+  'privacy/requests/requests.controller.ts',
+  'privacy/retention/retention.controller.ts',
   // Ola 3 (ADR-120): inventario, compras, facturación y contrato del operador.
   'inventory/inventory.controller.ts',
   'inventory/purchasing.controller.ts',
@@ -526,23 +547,26 @@ describe('invariante Fase 2 — doble guard y excepciones D7', () => {
     AccessPermissionKey.BILLING_INVOICES_MANAGE,
     AccessPermissionKey.BILLING_POLICY_MANAGE,
     AccessPermissionKey.BILLING_COURTESIES_MANAGE,
+    AccessPermissionKey.BILLING_DASHBOARD_READ,
   ];
 
-  it('todo handler con @Permissions declara también @Roles, salvo los controladores sin techo (ola 1)', () => {
+  it('todo handler con @Permissions declara también @Roles, salvo los controladores sin techo (olas 1 y 2)', () => {
     const violators = handlers.filter(
       (h) => h.permissions.length > 0 && h.roles.length === 0 && !withoutRolesCeiling(h.file),
     );
     expect(violators).toEqual([]);
   });
 
-  it('los controladores de CRM Suscriptores sin techo existen, no declaran @Roles y sí un permiso por handler', () => {
+  it('los controladores sin techo existen, no declaran @Roles y sí un permiso por handler', () => {
     for (const suffix of CONTROLLERS_WITHOUT_ROLES_CEILING) {
       const file = controllerFiles.find((candidate) => candidate.endsWith(suffix));
       expect(file).toBeDefined();
       const source = readFileSync(file!, 'utf8');
       expect(source).not.toMatch(/@Roles\(/u);
       expect(source).not.toMatch(/\bANY_TENANT_ROLE\b|\bDOCUMENT_TAB_ROLES\b/u);
-      expect(source).toMatch(/@(?:Permissions|ReadScopePermissions)\(/u);
+      expect(source).toMatch(
+        /@(?:Permissions|ReadScopePermissions|ServiceAuthorizedPermissions)\(/u,
+      );
     }
   });
 
@@ -587,6 +611,7 @@ describe('invariante Fase 2 — doble guard y excepciones D7', () => {
         AccessPermissionKey.BILLING_PAYMENTS_READ,
         AccessPermissionKey.BILLING_PAYMENTS_REGISTER,
         AccessPermissionKey.BILLING_COURTESIES_MANAGE,
+        AccessPermissionKey.BILLING_DASHBOARD_READ,
       ].sort(),
     );
   });
@@ -725,44 +750,92 @@ describe('permiso del número de documento del suscriptor (decisión 2026-11-10)
   });
 });
 
-describe('permiso de importación por lotes (ADR-110 D9)', () => {
-  const key = AccessPermissionKey.MIGRATION_IMPORT_MANAGE;
+describe('permisos de importación desde UISP (ADR-110 D9; ADR-120 ola 2, D-3 y SR2-08)', () => {
+  const entry = (key: AccessPermissionKey) =>
+    MOD00_ACCESS_V2_CATALOG.find((item) => item.permissionKey === key);
 
-  it('es ADMIN_ONLY en el catálogo V2 del módulo migration (ADR-120 D3.1)', () => {
-    expect(MOD00_ACCESS_V2_CATALOG.find((entry) => entry.permissionKey === key)).toMatchObject({
-      moduleKey: 'migration',
-      action: 'import.manage',
-      availability: AccessPermissionAvailability.ADMIN_ONLY,
-      catalogVersion: AccessPermissionCatalogVersion.MOD00_ACCESS_V2,
-    });
+  it('clientes es asignable; usuarios y conexión son ADMIN_ONLY; la clave anterior queda deprecada', () => {
+    expect(entry(AccessPermissionKey.MIGRATION_CLIENTS_IMPORT_MANAGE)?.availability).toBe(
+      AccessPermissionAvailability.ASSIGNABLE,
+    );
+    expect(entry(AccessPermissionKey.MIGRATION_USERS_IMPORT_MANAGE)?.availability).toBe(
+      AccessPermissionAvailability.ADMIN_ONLY,
+    );
+    expect(entry(AccessPermissionKey.MIGRATION_UISP_CONNECTION_MANAGE)?.availability).toBe(
+      AccessPermissionAvailability.ADMIN_ONLY,
+    );
+    expect(entry(AccessPermissionKey.MIGRATION_IMPORT_MANAGE)).toBeUndefined();
+    expect(MOD00_ACCESS_V2_DEPRECATED_KEYS).toContain(AccessPermissionKey.MIGRATION_IMPORT_MANAGE);
   });
 
-  it('solo lo tiene Administración por su acceso completo; ninguna plantilla lo trae', () => {
-    const holders = Object.values(UserRole).filter((role) =>
-      ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2[role].includes(key),
+  it('la descripción de clientes declara lo que escribe y que complementa titulares (SR2-08)', () => {
+    expect(entry(AccessPermissionKey.MIGRATION_CLIENTS_IMPORT_MANAGE)?.description).toMatch(
+      /CRM, facturación, soporte y órdenes de trabajo, y complementa a los titulares/u,
     );
-    expect(holders).toEqual([UserRole.ADMIN]);
-    const templates = MOD00_ACCESS_V2_SYSTEM_ROLE_TEMPLATES.filter((template) =>
-      template.permissionKeys.includes(key),
-    ).map((template) => template.baseRoleConstraint);
-    expect(templates).toEqual([]);
   });
 
-  it('la migración 198 siembra la misma clave, módulo, acción y descripción', () => {
-    const source = readFileSync(
-      join(
-        __dirname,
-        '../../../../../packages/database/src/migrations/tenant/198_seed_migration_import_permission.ts',
-      ),
-      'utf8',
+  it('solo Administración tiene las tres por su acceso completo; ninguna plantilla de otra categoría', () => {
+    for (const key of [
+      AccessPermissionKey.MIGRATION_CLIENTS_IMPORT_MANAGE,
+      AccessPermissionKey.MIGRATION_USERS_IMPORT_MANAGE,
+      AccessPermissionKey.MIGRATION_UISP_CONNECTION_MANAGE,
+    ]) {
+      expect(
+        Object.values(UserRole).filter((role) =>
+          ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2[role].includes(key),
+        ),
+      ).toEqual([UserRole.ADMIN]);
+      expect(
+        MOD00_ACCESS_V2_SYSTEM_ROLE_TEMPLATES.filter(
+          (template) =>
+            template.baseRoleConstraint !== UserRole.ADMIN && template.permissionKeys.includes(key),
+        ),
+      ).toEqual([]);
+    }
+  });
+});
+
+describe('migración 230 frente a la constante (ADR-120 ola 2)', () => {
+  it('siembra las mismas claves, acción, descripción, disponibilidad y finalidad', () => {
+    for (const [key, module, action, description, availability, purpose] of OLA2_230_CATALOG) {
+      expect(MOD00_ACCESS_V2_CATALOG.find((entry) => entry.permissionKey === key)).toMatchObject({
+        moduleKey: module,
+        action,
+        description,
+        availability,
+      });
+      expect(PERSONAL_DATA_PERMISSION_PURPOSES[key as AccessPermissionKey] ?? null).toBe(purpose);
+    }
+  });
+
+  it('cada plantilla recibe en la 230 las claves nuevas que le da la constante', () => {
+    const newKeys = new Set(OLA2_230_CATALOG.map(([key]) => key));
+    for (const template of MOD00_ACCESS_V2_SYSTEM_ROLE_TEMPLATES) {
+      expect({
+        role: template.baseRoleConstraint,
+        keys: template.permissionKeys.filter((key) => newKeys.has(key)).sort(),
+      }).toEqual({
+        role: template.baseRoleConstraint,
+        keys: [...(OLA2_230_TEMPLATE_KEYS[template.baseRoleConstraint] ?? [])].sort(),
+      });
+    }
+  });
+
+  it('las claves que el API filtra por suspensión son las que la 230 puede suspender', () => {
+    expect([...SUSPENDABLE_PERMISSION_KEYS].sort()).toEqual(
+      [...Object.keys(OLA2_230_CEILINGS), ...Object.keys(OLA3_231_CEILINGS)].sort(),
     );
-    const entry = MOD00_ACCESS_V2_CATALOG.find((item) => item.permissionKey === key);
-    expect(entry).toBeDefined();
-    expect(source.replace(/\s+/gu, ' ')).toContain(
-      `'${key}', '${entry?.moduleKey}', '${entry?.action}', '${entry?.description}'`,
-    );
-    expect(source).toContain("profile.name = 'Administrador general'");
-    expect(source).toContain("profile.base_role_constraint = 'ADMIN'");
+  });
+
+  it('el techo con el que el API levanta suspensiones es el de la 230 y la 231 (C4)', () => {
+    expect(SUSPENSION_CEILINGS).toEqual({ ...OLA2_230_CEILINGS, ...OLA3_231_CEILINGS });
+  });
+
+  it('privacy.reference.read va en todas las plantillas y no se suspende nunca (D-4)', () => {
+    for (const template of MOD00_ACCESS_V2_SYSTEM_ROLE_TEMPLATES) {
+      expect(template.permissionKeys).toContain(AccessPermissionKey.PRIVACY_REFERENCE_READ);
+    }
+    expect(SUSPENDABLE_PERMISSION_KEYS).not.toContain(AccessPermissionKey.PRIVACY_REFERENCE_READ);
   });
 });
 
@@ -810,7 +883,7 @@ describe('autoridad por permiso: ADMIN_ONLY y datos personales (ADR-120, PRD-MOD
       'utf8',
     ).replace(/\s+/gu, ' ');
 
-  it('el catálogo V2 marca ADMIN_ONLY exactamente las cinco claves del contrato', () => {
+  it('el catálogo V2 marca ADMIN_ONLY exactamente las seis claves del contrato', () => {
     const adminOnly = MOD00_ACCESS_V2_CATALOG.filter(
       (entry) => entry.availability === AccessPermissionAvailability.ADMIN_ONLY,
     ).map((entry) => entry.permissionKey);
@@ -850,7 +923,9 @@ describe('autoridad por permiso: ADMIN_ONLY y datos personales (ADR-120, PRD-MOD
   it('marca con dato personal las claves verificadas del addendum, y no el aviso de contratos', () => {
     const marked = Object.keys(PERSONAL_DATA_PERMISSION_PURPOSES);
     // 56: las 31 de la ola 0, menos crm.subscribers.manage y más 26 de la ola 1 (ADR-120).
-    expect(marked).toHaveLength(56);
+    // 58: la ola 2 cambia migration.import.manage por clientes y usuarios, y suma la lectura
+    // sensible de privacidad.
+    expect(marked).toHaveLength(58);
     expect(marked).not.toContain(AccessPermissionKey.CRM_SUBSCRIBERS_MANAGE);
     expect(marked).not.toContain(AccessPermissionKey.CRM_CONTRACTS_PENDING_SIGNATURE_NOTIFY);
     const catalogKeys = new Set<string>(
@@ -868,7 +943,11 @@ describe('autoridad por permiso: ADMIN_ONLY y datos personales (ADR-120, PRD-MOD
   it('la migración 225 siembra las mismas finalidades que la constante', () => {
     const source = tenantMigration('225_access_personal_data_purpose.ts');
     // Las claves de la ola 1 las siembra la 228: `access-control.subscriber-keys.spec.ts`.
-    const seededBy228 = new Set(CRM_SUBSCRIBERS_228_CATALOG.map(([key]) => key));
+    // Las de la ola 2 las siembra la 230 (bloque «migración 230 frente a la constante»).
+    const seededBy228 = new Set([
+      ...CRM_SUBSCRIBERS_228_CATALOG.map(([key]) => key),
+      ...OLA2_230_CATALOG.map(([key]) => key),
+    ]);
     seededBy228.delete(AccessPermissionKey.CRM_SUBSCRIBERS_READ);
     for (const [key, text] of Object.entries(PERSONAL_DATA_PERMISSION_PURPOSES)) {
       if (seededBy228.has(key)) continue;
@@ -881,8 +960,20 @@ describe('autoridad por permiso: ADMIN_ONLY y datos personales (ADR-120, PRD-MOD
     }
   });
 
-  it('la migración 226 pasa a ADMIN_ONLY las mismas cinco claves', () => {
+  it('la 226 pasa a ADMIN_ONLY las de gobierno y la 230, las dos de migración que la sustituyen', () => {
     const source = tenantMigration('226_access_admin_only_permissions.ts');
-    for (const key of ADMIN_ONLY_PERMISSION_KEYS) expect(source).toContain(`'${key}'`);
+    const by230 = new Set(
+      OLA2_230_CATALOG.filter(([, , , , availability]) => availability === 'ADMIN_ONLY').map(
+        ([key]) => key,
+      ),
+    );
+    for (const key of ADMIN_ONLY_PERMISSION_KEYS) {
+      if (by230.has(key)) continue;
+      expect(source).toContain(`'${key}'`);
+    }
+    expect([...by230].sort()).toEqual(
+      ADMIN_ONLY_PERMISSION_KEYS.filter((key) => key.startsWith('migration.')).sort(),
+    );
+    expect(source).toContain(`'${AccessPermissionKey.MIGRATION_IMPORT_MANAGE}'`);
   });
 });

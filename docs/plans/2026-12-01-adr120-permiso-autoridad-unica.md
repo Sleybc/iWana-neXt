@@ -21,12 +21,12 @@ Alcance de este plan:
 
 | # | Hallazgo | Dónde se trata |
 | --- | --- | --- |
-| H-1 | `network-catalog.controller.ts:270` y `network-provisioning.controller.ts:143` declaran 34 `@Permissions` sin `PermissionsGuard`: hoy solo decide `@Roles` | Ola 2, con su foto congelada. El gate de B1 los lista como excepción cerrada |
+| H-1 | `network-catalog.controller.ts:270` y `network-provisioning.controller.ts:143` declaran 34 `@Permissions` sin `PermissionsGuard`: hoy solo decide `@Roles` | Ola 2, con su foto congelada. El gate de B1 los lista como excepción cerrada. Se cierra en la ola 2 (B1, marcador D-1) |
 | H-2 | `users.manage` y `access.assignments.manage` se pueden meter en un rol de empresa propio. Hoy las neutraliza `@Roles(ADMIN)` | B2 (`ADMIN_ONLY`) |
 | H-3 | `create()` no asigna la plantilla de la categoría: un usuario nuevo que no es ADMIN queda sin permisos | B3 (RF-ACC-26) |
 | H-4 | `document-fields-access.interceptor.ts:40-42` y `subscribers.controller.ts:1103-1112` vuelven a leer los permisos efectivos; ADR-120 D4 exige usar los del request | Ola 1 |
 | H-6 | El detalle de factura descifraría el documento sin `crm.subscribers.document.read` (`billing-documents.service.ts:947-955`). B9 lo confirmó (SEC-2) | Corregido en JSON; el PDF conserva el documento por decisión del CTO |
-| H-7 | `organization-operational-access.adapter.ts:39-61` une tablas de access-control y users desde Organización (ya existía; B7-H1). La ola 0 solo cambia la regla por el predicado común (`effective-access-profile.sql.ts`) | Atajo aceptado en la ola 0. Pasa a un puerto de access-control en la ola 3 |
+| H-7 | `organization-operational-access.adapter.ts:39-61` une tablas de access-control y users desde Organización (ya existía; B7-H1). La ola 0 solo cambia la regla por el predicado común (`effective-access-profile.sql.ts`) | Atajo aceptado en la ola 0. **Cerrado en la ola 3:** puerto `IPermissionInSiteReadPort` de access-control, con paridad contra PostgreSQL |
 | H-5 | `transferPrincipalAdmin` no comprueba que el actor sea el principal (`users.service.ts:1761`) | Fuera de este plan (ADR-120 §5) |
 
 ## Ola 0 — base común
@@ -108,6 +108,112 @@ Encargo: [PROMPT-MOD00-PERMISO-UNICO-OLA1-v1.0](../prompts/PROMPT-MOD00-PERMISO-
 
 Restricciones: pruebas en serie y con pocos workers. B1 a B3 son secuenciales. B4 corre en paralelo con B2 y B3. B5 a B8 corren en paralelo.
 
+## Ola 2 — Red, migración y privacidad
+
+**Gates de entrada:** G-1, ola 1 en G6 (`c65764c1`, en el estable); G-2, revisión de seguridad (GO condicionado de `sec-eng` el 2026-12-02, SR2-01 a SR2-08 incorporadas al encargo).
+
+**Alcance.** 86 rutas: 35 de red, 22 de migración y 29 de privacidad. Las decisiones D-1 a D-6 y las condiciones SR2-01 a SR2-08 viven en el encargo, que manda si este resumen diverge. La migración tenant de la ola es la **230** (la 229 la ocupa `229_migration_uisp_users_sin_datos_name.ts`).
+
+**Diferencias de acceso admitidas.** Fuera de estas, la foto congelada no cambia.
+1. Suspensiones por D7.4, por usuario (SR2-05), de las claves de la ola cuando la categoría del usuario no está en el techo de hoy, hasta que el administrador las confirme.
+2. Corrección de la foto sin cambio de acceso: modela `NetworkTenantGuard` y la autorización en servicio de red; `context` deja de figurar como permitido para la plataforma.
+
+| # | Bloque | Responsable | Depende de | Gate de salida |
+| --- | --- | --- | --- | --- |
+| B0 | Línea base: suites completas y todas las de integración (las de Redis, con Redis real si está disponible) | `gate-verifier` | G-1, G-2 | Conteo anotado |
+| B1 | Foto: `NetworkTenantGuard` y autorización en servicio; marcador D-1 con su regla del gate (cierra H-1) | `sr-backend` | B0 | Foto con solo la diferencia admitida 2 |
+| B2 | Claves D-3 y D-4, migración 230, plantillas y suspensiones D7.4 | `sr-backend` | B1 | Foto sin diferencias nuevas; 230 con `up`/`down` probados |
+| B3 | Retiro de `@Roles` en red, privacidad y migración (clientes), D-2, D-6 e inversión de pruebas | `sr-backend` | B2 | Foto con solo las diferencias admitidas |
+| B4 | Portal D-5 | `fe-platform` | B2 (claves) | Pruebas del portal en verde |
+| B5 a B8 | `test-change-reviewer`, `boundary-reviewer`, `contract-drift-reviewer` y `sec-eng` | revisores | B3, B4 | Sin hallazgos abiertos |
+| B9 | Gates, incluidas todas las suites de integración | `gate-verifier` | B5 a B8 | En verde |
+
+Encargo: [PROMPT-MOD00-PERMISO-UNICO-OLA2-v1.0](../prompts/PROMPT-MOD00-PERMISO-UNICO-OLA2-v1.0.md). Lanzador: [PROMPT-MOD00-PERMISO-UNICO-OLA2-LAUNCH-v1.0](../prompts/PROMPT-MOD00-PERMISO-UNICO-OLA2-LAUNCH-v1.0.md).
+
+| Bloque | Subagente (modelo/esfuerzo) | Obligatorias | De apoyo (condición) | Descartadas y por qué |
+| --- | --- | --- | --- | --- |
+| B0, B9 | `gate-verifier` (Sonnet medium) | `iwana-test-evidence` | — | Implementación: solo ejecuta gates |
+| B1 | `sr-backend` (Opus high: modelo de autorización en servicio) | `nestjs-expert`, `testing-patterns`, `auth-implementation-patterns` | `typescript-expert` (metadatos) | `iwana-tenant-migration`: sin migración |
+| B2 | `sr-backend` (Opus high: traducción de claves y suspensiones) | `iwana-tenant-migration`, `auth-implementation-patterns`, `testing-patterns` | `postgresql` (consulta de suspensión) | `openapi-spec-generation`: B2 no cambia respuestas |
+| B3 | `sr-backend` (Sonnet high: retiro contra la foto) | `nestjs-expert`, `openapi-spec-generation`, `testing-patterns` | `backend-security-coder` (D-2) | `iwana-tenant-migration`: sin migración |
+| B4 | `fe-platform` (Sonnet high) | `frontend-dev-guidelines`, `system-vocabulary-review`, `testing-patterns` | — | `core-components`: sin primitive nueva |
+| B5 a B8 | revisores (B6 y B8 Opus high; B5 y B7 Sonnet high) | `security-auditor` (solo `sec-eng`) | — | Implementación: no corrigen |
+
+Restricciones: pruebas en serie con `--maxWorkers=1`. B1 a B3 son secuenciales. B4 empieza cuando B2 congela las claves. B5 a B8 corren en paralelo.
+
+### Línea base de la ola 2 (B0)
+
+Corrida el 2026-12-02 de 19:00 a 19:48 (-05) sobre HEAD `5a93937f`, en serie, `--maxWorkers=1`, sin Turbo. Integración sobre la base propia `iwana_it_g7_ola2` (copia de `test` con 228 y 229), porque las olas 2 a 8 corren en paralelo. `Tests` cuenta solo los que pasan.
+
+| Paquete | Suites | Tests | Skipped | Rojos |
+| --- | --- | --- | --- | --- |
+| `@iwana/shared` | 72 | 972 | 0 | 0 |
+| `@iwana/db` | 95 | 498 | 0 | 0 |
+| `@iwana/api` | 692 | 9681 | 11 | 0 |
+| `@iwana/api` (solo `*.arch.spec.ts`, subconjunto) | 11 | 87 | 0 | 0 |
+| `@iwana/portal` | 478 | 5797 | 1 | 0 |
+| `@iwana/api` integración PostgreSQL | 145: 136 verdes, 3 rojas, 6 omitidas | 1163 | 36 | 3 suites, 8 tests |
+| `@iwana/db` integración PostgreSQL | 95: 91 verdes, 4 rojas | 396 | 0 | 4 suites sin arrancar |
+
+- **Rojos de entorno:** api `network-execution-event.wiring` (6 tests; en la ola 1 eran 2 con `42501`). Exigen `DB_NAME=test` y no arrancan en la base propia: api `platform-access-settings` y `tenant-active-at-close.activation`; db 029, 031, 037 y 038. B9 los compara contra esta tabla.
+- **Omitidas de api:** las 5 de `integration-expected-skips.json` y `reencrypt-aes.pii`.
+- **Comandos:** unitarias `pnpm --filter <pkg> exec jest --maxWorkers=1`; integración `DB_NAME=iwana_it_g7_ola2 IWANA_DB_INTEGRATION_AVAILABLE=true E2E_TENANT_SLUG=test NODE_ENV=test pnpm exec jest --config jest.integration.config.js --maxWorkers=1 --forceExit`, con claves PII y MFA efímeras.
+
+## Ola 3 — Inventario, facturación y organización
+
+**Gates de entrada:** G-1, ola 1 en G6 (`c65764c1`); G-2, revisión de seguridad (GO condicionado de `sec-eng` el 2026-12-02, SR3-01 a SR3-05 incorporadas al encargo). Desde el 2026-12-03 las olas corren de una en una, y esta es la primera.
+
+**Alcance.** 139 rutas en 12 controladores, todas con `@Permissions`:
+- 90 de inventario y compras;
+- 32 de facturación;
+- 17 de organización.
+
+`@Roles` sale de 137 de ellas. Las 2 de asignaciones de sede son `ADMIN_ONLY` y lo conservan. El encargo manda si este resumen diverge. Migración tenant **231**.
+
+**Diferencias de acceso admitidas.**
+1. **API:** ninguna. `allowed` es idéntico en las 139 rutas. Solo cambian `roles`, porque ya no hay techo, y `@Permissions` en 6 rutas:
+   - `inventory.stock.adjust` en 4;
+   - `billing.dashboard.read` en 1;
+   - `tax-presets` pasa a `inventory.purchasing.manage`.
+2. **Portal:** el menú «Inventario» aparece para TECHNICIAN y AUDITOR, que ya leen inventario por el API.
+3. **D7.4:** se aplica de dos formas:
+   - el script de pendientes por ruta (`pnpm db:adr120:ola3-pending`, sale con código 2 si hay casos);
+   - las suspensiones de la ola 2 para las 14 claves con un solo techo. `organization.hours.manage` tiene dos techos y queda solo con el script.
+
+| # | Bloque | Responsable | Depende de | Gate de salida |
+| --- | --- | --- | --- | --- |
+| B0 | Línea base en `iwana_it_g7_ola3` | `gate-verifier` | G-1, G-2 | Conteo anotado |
+| B1 | Claves `inventory.stock.adjust` y `billing.dashboard.read` | `sr-backend` | B0 | Foto sin diferencias |
+| B2 | Migración 231, plantillas, D-2 y script D-9 por ruta | `sr-backend` | B1 | 231 con `up`/`down` probados |
+| B3 | Organización: anti escalada sobre el delta, campos de identidad de sede y puerto H-7 | `sr-backend` | B2 | Pruebas de SR3-03 a SR3-05 |
+| B4 | Retiro de `@Roles` en 137 rutas, búsqueda e inversión de pruebas | `sr-backend` | B3 | Foto con solo la diferencia 1 |
+| B5 | Portal: inventario, organización, horarios y resumen de facturación | `fe-platform` | B4 (en serie) | Pruebas del portal en verde |
+| B6 a B9 | Los cuatro revisores | revisores | B4, B5 | Sin hallazgos abiertos |
+| B10 | Gates sobre la rama integrada con `main` (ola 2) | `gate-verifier` | B6 a B9 | En verde |
+
+Encargo: [PROMPT-MOD00-PERMISO-UNICO-OLA3-v1.0](../prompts/PROMPT-MOD00-PERMISO-UNICO-OLA3-v1.0.md), que incluye la matriz de dispatch. Lanzador: [PROMPT-MOD00-PERMISO-UNICO-OLA3-LAUNCH-v1.0](../prompts/PROMPT-MOD00-PERMISO-UNICO-OLA3-LAUNCH-v1.0.md).
+
+### Línea base de la ola 3 (B0)
+
+Corrida el 2026-12-03 de 04:58 a 05:57 (-05) sobre HEAD `5a93937f`, en serie, `--maxWorkers=1`, sin Turbo. La integración usa la base propia `iwana_it_g7_ola3`, migrada hasta la 228. `Tests` cuenta solo los que pasan.
+
+| Paquete | Suites | Tests | Skipped | Rojos |
+| --- | --- | --- | --- | --- |
+| `@iwana/shared` | 72 | 972 | 0 | 0 |
+| `@iwana/db` | 95 | 498 | 0 | 0 |
+| `@iwana/api` | 692 | 9681 | 11 | 0 |
+| `@iwana/api` (solo `*.arch.spec.ts`, subconjunto) | 11 | 87 | 0 | 0 |
+| `@iwana/portal` | 478 | 5797 | 1 | 0 |
+| `@iwana/api` integración PostgreSQL | 145: 137 verdes, 2 rojas, 6 omitidas | 1169 | 36 | 2 suites, 2 tests |
+| `@iwana/db` integración PostgreSQL | 95: 91 verdes, 4 rojas | 396 | 0 | 4 suites sin arrancar |
+
+- **Rojos de entorno:** exigen `DB_NAME=test` y no arrancan en la base propia:
+  - api `platform-access-settings` y `tenant-active-at-close.activation`;
+  - db 029, 031, 037 y 038.
+
+  Sin evidencia hasta correrlos contra `test`.
+- **`network-execution-event.wiring`:** esta vez pasó. Se trata como inestable de entorno.
+
 ## Olas 2 a 8
 
 El alcance y las rutas de cada ola están en [ADR-120 §6](../adrs/ADR-120-Permiso-Unica-Autoridad-de-Acceso-en-el-Tenant.md#6-plan-de-ejecución-resumen). Cada ola sigue ADR-120 D7 y abre aquí su propia sección. Requisitos que este plan añade:
@@ -115,8 +221,8 @@ El alcance y las rutas de cada ola están en [ADR-120 §6](../adrs/ADR-120-Permi
 | Ola | Requisitos |
 | --- | --- |
 | 1 | (Detallada arriba) Ola 0 en G6.5; P-1 a P-4; H-4; grupos de campos y claves por superficie de §4.3.5 |
-| 2 | H-1, con la foto de la ola 0 como base; separar la importación de clientes de la de usuarios (SR-11) |
-| 3 | Antes de retirar `@Roles` de Organización: la anti escalada con lista vacía (`organization.service.ts:156`, `access-escalation.service.ts:90`) y el 409 que revela códigos de otras sedes (`:755`). Marcar `PATCH .../exceptions/:id` solo si su servicio filtra por sede |
+| 2 | (Detallada arriba) H-1, con la foto de la ola 0 como base; separar la importación de clientes de la de usuarios (SR-11) |
+| 3 | (Detallada arriba) Antes de retirar `@Roles` de Organización: la anti escalada con lista vacía (`organization.service.ts:156`, `access-escalation.service.ts:90`) y el 409 que revela códigos de otras sedes (`:755`). Marcar `PATCH .../exceptions/:id` solo si su servicio filtra por sede |
 | 4 | Decisiones por rol dentro de servicios (`tasks.service.ts`, `comment-visibility.ts`) |
 | 6 | Verificar los roles de 34 rutas de commercial |
 | 7 | Separar el alta de datos de `users.manage`; permiso propio para `GET /users/export` y minimizar sus campos de seguridad (SR-10); clasificar `PATCH tenants/me/settings` (SR-13); cerrar P-5 |

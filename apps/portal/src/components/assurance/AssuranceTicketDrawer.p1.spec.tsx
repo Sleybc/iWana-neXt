@@ -437,7 +437,7 @@ describe('AssuranceTicketDrawer P1 — ronda CA-2 (aprobada 2026-11-16)', () => 
     expect(within(dialog).getByRole('combobox', { name: 'Área' })).toBeInTheDocument();
   });
 
-  it('adjuntos del caso en fila compacta: nombre truncado con el texto completo accesible', () => {
+  it('adjuntos del caso: permite leer completo el nombre largo', () => {
     const longName = 'Adobe Scan 30 jun 2026 (3).pdf';
     render(
       <AssuranceTicketDrawer
@@ -462,8 +462,9 @@ describe('AssuranceTicketDrawer P1 — ronda CA-2 (aprobada 2026-11-16)', () => 
     const section = screen.getByTestId('ticket-attachments-section');
     expect(within(section).getByRole('heading', { name: 'Adjuntos (1)' })).toBeInTheDocument();
     const name = within(section).getByText(longName);
-    expect(name.className).toContain('truncate');
-    expect(name).toHaveAttribute('title', longName);
+    expect(name).toHaveClass('[overflow-wrap:anywhere]');
+    expect(name).not.toHaveClass('truncate');
+    expect(name).not.toHaveAttribute('title');
     expect(within(section).getByRole('button', { name: `Abrir PDF: ${longName}` })).toBeEnabled();
     expect(within(section).getByRole('button', { name: `Descargar ${longName}` })).toBeEnabled();
   });

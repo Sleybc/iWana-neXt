@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { ChevronLeft, ChevronRight, RefreshCcw } from 'lucide-react';
 import { Button, DatePicker, Select, cn } from '@iwana/ui';
+import { PortalActionHintButton } from '@/components/shared/PortalActionHintButton';
 import { PortalPanel } from '@/components/shared/portal-ui';
 import type { SchedulingFilters } from './scheduling-ui';
 import {
@@ -211,12 +212,11 @@ export function SchedulingToolbar({
             />
           </div>
           {/* Sigue habilitado mientras recarga: pedir de nuevo descarta la respuesta vieja. */}
-          <Button
+          <PortalActionHintButton
             type="button"
             variant="secondary"
-            size="icon"
             aria-label="Actualizar"
-            title="Actualizar"
+            hint="Actualizar agenda"
             aria-busy={isRefreshing}
             onClick={onRefresh}
           >
@@ -224,7 +224,7 @@ export function SchedulingToolbar({
               className={cn('h-4 w-4', isRefreshing && 'motion-safe:animate-spin')}
               aria-hidden="true"
             />
-          </Button>
+          </PortalActionHintButton>
         </div>
       </div>
     </PortalPanel>

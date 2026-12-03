@@ -277,6 +277,7 @@ describeDb('Importación UISP — promoción, conciliación y reversión sobre P
       queue as never,
       crypto,
       audit as never,
+      {} as never,
     );
     simulation = new MigrationSimulationService(
       ds,

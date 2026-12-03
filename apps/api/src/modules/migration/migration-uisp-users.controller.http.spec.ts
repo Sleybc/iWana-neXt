@@ -42,6 +42,10 @@ const schemaName = 'tenant_migration_uisp_users_guard';
 const adminId = '68000000-0000-4000-8000-000000000110';
 const adminWithoutPermissionId = '68000000-0000-4000-8000-000000000111';
 const nocId = '68000000-0000-4000-8000-000000000112';
+/** ADMIN solo con la importación de clientes (D-3, SR-11). */
+const adminClientsOnlyId = '68000000-0000-4000-8000-000000000113';
+/** ADMIN con la importación de usuarios, sin la credencial compartida (D-3). */
+const adminUsersOnlyId = '68000000-0000-4000-8000-000000000114';
 const tenant = { id: tenantId, schemaName, slug: 'migration-uisp', status: TenantStatus.ACTIVE };
 const APP_KEY = 'clave-sintetica-http-77aa';
 const ROW_ID = '68000000-0000-4000-8000-0000000001a1';
@@ -51,7 +55,7 @@ const PROFILE_ID = '68000000-0000-4000-8000-0000000001d1';
 
 /**
  * Seguridad HTTP de la conexión con UISP y de la lista de usuarios (ADR-110 D15): solo ADMIN
- * con `migration.import.manage`, cuerpo validado con Zod y el tenant desde el JWT.
+ * con `migration.users.import.manage`, cuerpo validado con Zod y el tenant desde el JWT.
  */
 describe('Usuarios de UISP — seguridad HTTP', () => {
   let app: INestApplication;
@@ -88,9 +92,16 @@ describe('Usuarios de UISP — seguridad HTTP', () => {
     }),
   };
   const effectivePermissions = {
-    getEffectivePermissionsForUser: jest.fn(async (userId: string) =>
-      userId === adminWithoutPermissionId ? [] : [AccessPermissionKey.MIGRATION_IMPORT_MANAGE],
-    ),
+    getEffectivePermissionsForUser: jest.fn(async (userId: string) => {
+      if (userId === adminWithoutPermissionId) return [];
+      if (userId === adminClientsOnlyId)
+        return [AccessPermissionKey.MIGRATION_CLIENTS_IMPORT_MANAGE];
+      if (userId === adminUsersOnlyId) return [AccessPermissionKey.MIGRATION_USERS_IMPORT_MANAGE];
+      return [
+        AccessPermissionKey.MIGRATION_USERS_IMPORT_MANAGE,
+        AccessPermissionKey.MIGRATION_UISP_CONNECTION_MANAGE,
+      ];
+    }),
   };
 
   beforeAll(async () => {
@@ -194,6 +205,56 @@ describe('Usuarios de UISP — seguridad HTTP', () => {
     expect(connections.upsert).not.toHaveBeenCalled();
     expect(uispUsers.requestFetch).not.toHaveBeenCalled();
     expect(uispUsers.list).not.toHaveBeenCalled();
+  });
+
+  /** Todas las rutas de cada controlador: el guard decide antes de validar el cuerpo. */
+  const connectionRoutes = [
+    ['get', '/migration/uisp-connection'],
+    ['put', '/migration/uisp-connection'],
+    ['post', '/migration/uisp-connection/test'],
+    ['delete', '/migration/uisp-connection'],
+  ] as const;
+  const usersRoutes = [
+    ['post', '/migration/uisp-users/fetch'],
+    ['get', '/migration/uisp-users'],
+    ['post', '/migration/uisp-users/resolve'],
+    ['post', '/migration/uisp-users/reopen'],
+    ['post', '/migration/uisp-users/names'],
+    ['post', '/migration/uisp-users/invite'],
+  ] as const;
+  const noServiceCalled = () => {
+    for (const service of [connections, uispUsers, resolution]) {
+      for (const method of Object.values(service)) expect(method).not.toHaveBeenCalled();
+    }
+  };
+
+  it('ADMIN solo con migration.clients.import.manage recibe 403 en uisp-users/* y uisp-connection (D-3)', async () => {
+    const server = app.getHttpServer();
+    for (const [method, path] of [...connectionRoutes, ...usersRoutes]) {
+      const response = await request(server)[method](path).set(as(adminClientsOnlyId)).send({});
+      expect({ path, method, status: response.status }).toEqual({ path, method, status: 403 });
+    }
+    noServiceCalled();
+  });
+
+  it('ADMIN con migration.users.import.manage sin migration.uisp_connection.manage recibe 403 en uisp-connection y entra en uisp-users (D-3)', async () => {
+    const server = app.getHttpServer();
+    for (const [method, path] of connectionRoutes) {
+      const response = await request(server)[method](path).set(as(adminUsersOnlyId)).send({});
+      expect({ path, method, status: response.status }).toEqual({ path, method, status: 403 });
+    }
+    noServiceCalled();
+    await request(server).post('/migration/uisp-users/fetch').set(as(adminUsersOnlyId)).expect(202);
+    expect(uispUsers.requestFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('quien no es ADMIN con ambas claves recibe 403 por rol en las dos rutas (@Roles(ADMIN))', async () => {
+    const server = app.getHttpServer();
+    for (const [method, path] of [...connectionRoutes, ...usersRoutes]) {
+      const response = await request(server)[method](path).set(as(nocId, UserRole.NOC)).send({});
+      expect({ path, method, status: response.status }).toEqual({ path, method, status: 403 });
+    }
+    noServiceCalled();
   });
 
   it('GET de la conexión devuelve data null si no hay', async () => {

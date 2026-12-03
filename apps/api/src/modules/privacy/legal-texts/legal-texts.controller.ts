@@ -18,7 +18,6 @@ import {
   CreateLegalText,
   CurrentLegalTextQuery,
   LegalTextType,
-  UserRole,
   createLegalTextSchema,
   currentLegalTextQuerySchema,
   legalTextSchema,
@@ -29,8 +28,6 @@ import { PermissionsGuard } from '../../access-control/guards/permissions.guard'
 import { AuditEntity } from '../../audit/decorators/audit-entity.decorator';
 import { SkipAudit } from '../../audit/decorators/skip-audit.decorator';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
-import { RolesGuard } from '../../auth/guards/roles.guard';
-import { Roles } from '../../auth/decorators/roles.decorator';
 import { CurrentUser } from '../../auth/decorators/current-user.decorator';
 import { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
 import { ZodValidationPipe } from '../../../common/pipes/zod-validation.pipe';
@@ -46,7 +43,7 @@ import { TenantAudience } from '../../auth/decorators/audience.decorator';
 
 @ApiTags('privacy')
 @ApiBearerAuth('access-token')
-@UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard, PermissionsGuard)
+@UseGuards(JwtAuthGuard, AudienceGuard, PermissionsGuard)
 @AuditEntity('LegalText')
 @Controller('privacy/legal-texts')
 @TenantAudience()
@@ -55,6 +52,7 @@ export class LegalTextsController {
 
   @TenantAudience(PlatformRole.SYSTEM_ADMIN, PlatformRole.IWANA_SUPPORT)
   @Get('current')
+  @Permissions(AccessPermissionKey.PRIVACY_REFERENCE_READ)
   @ApiOperation({ summary: 'Consultar la versión vigente de un texto legal' })
   @ApiQuery({
     name: 'type',
@@ -77,7 +75,6 @@ export class LegalTextsController {
   }
 
   @Get()
-  @Roles(UserRole.ADMIN, UserRole.AUDITOR)
   @Permissions(AccessPermissionKey.PRIVACY_READ)
   @ApiOperation({ summary: 'Listar versiones publicadas de textos legales' })
   @ApiOkResponse({
@@ -93,7 +90,6 @@ export class LegalTextsController {
   }
 
   @Post()
-  @Roles(UserRole.ADMIN, UserRole.AUDITOR)
   @Permissions(AccessPermissionKey.PRIVACY_MANAGE)
   @SkipAudit()
   @ApiOperation({ summary: 'Publicar una nueva versión de texto legal' })

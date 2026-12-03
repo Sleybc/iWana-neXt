@@ -26,7 +26,7 @@ import {
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
 import type { SchemaObject } from '@nestjs/swagger/dist/interfaces/open-api-spec.interface';
-import { AccessPermissionKey, UserRole } from '@iwana/shared';
+import { AccessPermissionKey } from '@iwana/shared';
 import { Permissions } from '../../access-control/decorators/permissions.decorator';
 import { PermissionsGuard } from '../../access-control/guards/permissions.guard';
 import { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
@@ -141,7 +141,7 @@ export class BillingPolicyController {
     schema: BILLING_POLICY_RESPONSE_SCHEMA,
   })
   @ApiUnauthorizedResponse({ description: 'La sesión no es válida.' })
-  @ApiForbiddenResponse({ description: 'El rol o permiso no permite esta acción.' })
+  @ApiForbiddenResponse({ description: 'Falta el permiso billing.invoices.read.' })
   async getPolicy() {
     return { data: await this.billingPolicy.getPolicy() };
   }
@@ -155,7 +155,7 @@ export class BillingPolicyController {
   @ApiConflictResponse({ description: 'La política cambió desde la última consulta.' })
   @ApiResponse({ status: 422, description: 'La combinación de política no es compatible.' })
   @ApiUnauthorizedResponse({ description: 'La sesión no es válida.' })
-  @ApiForbiddenResponse({ description: 'El rol o permiso no permite esta acción.' })
+  @ApiForbiddenResponse({ description: 'Falta el permiso billing.policy.manage.' })
   async updatePolicy(@Body() body: unknown, @Req() request: AuthenticatedRequest) {
     return { data: await this.billingPolicy.updatePolicy(body, getActorId(request)) };
   }
@@ -176,7 +176,7 @@ export class BillingPolicyController {
   })
   @ApiResponse({ status: 404, description: 'El contrato no existe o está anonimizado.' })
   @ApiUnauthorizedResponse({ description: 'La sesión no es válida.' })
-  @ApiForbiddenResponse({ description: 'El rol o permiso no permite esta acción.' })
+  @ApiForbiddenResponse({ description: 'Falta el permiso billing.invoices.read.' })
   async preview(@Body() body: unknown) {
     return { data: await this.billingPolicy.preview(body) };
   }
@@ -191,7 +191,7 @@ export class BillingPolicyController {
     schema: BILLING_CONTRACT_POLICY_RESPONSE_SCHEMA,
   })
   @ApiUnauthorizedResponse({ description: 'La sesión no es válida.' })
-  @ApiForbiddenResponse({ description: 'El rol o permiso no permite esta acción.' })
+  @ApiForbiddenResponse({ description: 'Falta el permiso billing.invoices.read.' })
   async getContractPolicy(@Param('contractId', new ParseUUIDPipe()) contractId: string) {
     return this.billingPolicy.getContractPolicy(contractId);
   }
@@ -210,7 +210,7 @@ export class BillingPolicyController {
   @ApiResponse({ status: 404, description: 'El contrato no existe.' })
   @ApiResponse({ status: 422, description: 'La combinación de política no es compatible.' })
   @ApiUnauthorizedResponse({ description: 'La sesión no es válida.' })
-  @ApiForbiddenResponse({ description: 'El rol o permiso no permite esta acción.' })
+  @ApiForbiddenResponse({ description: 'Falta el permiso billing.policy.manage.' })
   async updateContractPolicy(
     @Param('contractId', new ParseUUIDPipe()) contractId: string,
     @Body() body: unknown,

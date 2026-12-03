@@ -553,10 +553,20 @@ export class PrivacyRequestsService {
     });
   }
 
-  async get(id: string, actorId: string): Promise<RequestDetailDto> {
+  /**
+   * `grantedPermissions` son los permisos que ya resolvió `PermissionsGuard` en la petición
+   * (SR2-06); sin ellos, se calculan. El solicitante solo se proyecta con la lectura sensible.
+   */
+  async get(
+    id: string,
+    actorId: string,
+    grantedPermissions?: readonly AccessPermissionKey[],
+  ): Promise<RequestDetailDto> {
     const permissions =
-      await this.effectivePermissionsService?.getEffectivePermissionsForUser(actorId);
-    const canViewRequester = permissions?.includes(AccessPermissionKey.PRIVACY_MANAGE) ?? false;
+      grantedPermissions ??
+      (await this.effectivePermissionsService?.getEffectivePermissionsForUser(actorId));
+    const canViewRequester =
+      permissions?.includes(AccessPermissionKey.PRIVACY_REQUESTS_SENSITIVE_READ) ?? false;
     const detail = await withPrivacyTenant(this.dataSource, async (manager) => {
       const requesterProjection = canViewRequester
         ? `, requester_name_encrypted, requester_document_type,

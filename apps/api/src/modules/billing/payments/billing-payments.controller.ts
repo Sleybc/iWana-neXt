@@ -338,7 +338,7 @@ export class BillingPaymentsController {
       'El pago, sus asignaciones o sus retenciones no son válidos (BILLING_WITHHOLDING_NOT_ALLOWED, BILLING_WITHHOLDING_NOT_ATTRIBUTABLE, BILLING_WITHHOLDING_DUPLICATE, BILLING_WITHHOLDING_BASE_EXCEEDS_SUBTOTAL, BILLING_WITHHOLDING_RATE_ABOVE_CEILING).',
   })
   @ApiUnauthorizedResponse({ description: 'La sesión no es válida.' })
-  @ApiForbiddenResponse({ description: 'El rol o permiso no permite registrar pagos.' })
+  @ApiForbiddenResponse({ description: 'Falta el permiso billing.payments.register.' })
   async register(
     @Body() body: unknown,
     @Headers('Idempotency-Key') key: string | undefined,
@@ -422,7 +422,7 @@ export class BillingPaymentsController {
     schema: PAYMENT_LIST_RESPONSE_SCHEMA,
   })
   @ApiUnauthorizedResponse({ description: 'La sesión no es válida.' })
-  @ApiForbiddenResponse({ description: 'El rol o permiso no permite consultar pagos.' })
+  @ApiForbiddenResponse({ description: 'Falta el permiso billing.payments.read.' })
   @ApiBadRequestResponse({ description: 'La paginación no es válida.' })
   @ApiResponse({
     status: 503,
@@ -524,7 +524,7 @@ export class BillingPaymentsController {
       'VALIDATION_ERROR o BILLING_ALLOCATION_HAS_WITHHOLDING (retención vigente sobre el documento: anular el pago).',
   })
   @ApiUnauthorizedResponse({ description: 'La sesión no es válida.' })
-  @ApiForbiddenResponse({ description: 'El rol o permiso no permite desasociar pagos.' })
+  @ApiForbiddenResponse({ description: 'Falta el permiso billing.payments.register.' })
   async unlink(
     @Param('id', new ParseUUIDPipe()) id: string,
     @Param('allocationId', new ParseUUIDPipe()) allocationId: string,
@@ -554,7 +554,7 @@ export class BillingPaymentsController {
   @ApiNotFoundResponse({ description: 'BILLING_PAYMENT_NOT_FOUND (incluye titular anonimizado).' })
   @ApiConflictResponse({ description: 'BILLING_RECEIPT_NOT_AVAILABLE (pago importado).' })
   @ApiUnauthorizedResponse({ description: 'La sesión no es válida.' })
-  @ApiForbiddenResponse({ description: 'El rol o permiso no permite consultar pagos.' })
+  @ApiForbiddenResponse({ description: 'Falta el permiso billing.payments.read.' })
   @ApiResponse({
     status: 503,
     description: 'No fue posible verificar o auditar el acceso a datos protegidos.',

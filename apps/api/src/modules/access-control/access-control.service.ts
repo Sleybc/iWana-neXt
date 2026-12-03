@@ -46,6 +46,8 @@ import {
   MOD00_ACCESS_V2_SYSTEM_ROLE_TEMPLATES,
   PERSONAL_DATA_PERMISSION_PURPOSES,
   ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2,
+  SUSPENDABLE_PERMISSION_KEYS,
+  suspensionKeysAllowedFor,
 } from './access-control.constants';
 
 /** Claves que gana y pierde cada usuario afectado por un cambio de acceso (RF-ACC-30). */
@@ -55,6 +57,8 @@ export interface PermissionDeltaEntry {
   removed: AccessPermissionKey[];
 }
 import { ReplaceProfilePermissionsDto, ReplaceUserProfilesDto } from './dto/access-control.dto';
+
+const SUSPENDABLE_KEY_SET: ReadonlySet<string> = new Set(SUSPENDABLE_PERMISSION_KEYS);
 
 const LEGACY_V1_TEMPLATE_NAMES: readonly string[] = MOD00_ACCESS_V1_SYSTEM_ROLE_TEMPLATES.filter(
   (template) => template.baseRoleConstraint !== UserRole.ADMIN,
@@ -456,6 +460,13 @@ export class AccessControlService {
         id,
         dto.permissionKeys,
       );
+      // D7.4: añadir la clave al rol confirma su suspensión para quienes lo tienen asignado.
+      await this.confirmSuspensions(
+        qr.manager,
+        ctx.tenantId,
+        assignees,
+        dto.permissionKeys.filter((key) => !before.permissions.includes(key)),
+      );
       const after = await this.loadProfileView(qr.manager, ctx.tenantId, id);
       const keysAfter = await this.effectiveByUser(qr.manager, ctx.tenantId, assignees);
       this.accessEscalationService.assertUsersWithin(ceiling, keysAfter);
@@ -633,6 +644,19 @@ export class AccessControlService {
       );
     }
 
+    // D7.4: asignar el rol confirma las suspensiones del usuario en sus claves.
+    if (arriving.length > 0) {
+      const arrivingKeys = await manager.find(AccessProfilePermission, {
+        where: { tenantId: ctx.tenantId, profileId: In(arriving.map((profile) => profile.id)) },
+      });
+      await this.confirmSuspensions(
+        manager,
+        ctx.tenantId,
+        [userId],
+        arrivingKeys.map((entry) => entry.permissionKey),
+      );
+    }
+
     const newProfileIds = profiles.map((profile) => profile.id);
     const keysAfter = await this.effectiveByUser(manager, ctx.tenantId, [userId]);
     this.accessEscalationService.assertUsersWithin(ceiling, keysAfter);
@@ -706,7 +730,9 @@ export class AccessControlService {
   /**
    * RF-ACC-26: al cambiar de categoría sustituye, en la misma transacción, la plantilla estándar
    * anterior por la nueva y conserva los roles de empresa propios. Sin esto, un ADMIN degradado
-   * conservaría «Administrador general» (ADR-120 D2).
+   * conservaría «Administrador general» (ADR-120 D2). También levanta las suspensiones D7.4 de las
+   * claves cuyo techo admite la nueva categoría: el delta de la auditoría del llamador las recoge.
+   * La caché la invalida el llamador tras el commit.
    */
   async replaceStandardTemplateWithin(
     manager: EntityManager,
@@ -714,7 +740,11 @@ export class AccessControlService {
     userId: string,
     previousRole: string,
     nextRole: string,
-  ): Promise<{ removedProfileId: string | null; addedProfileId: string | null }> {
+  ): Promise<{
+    removedProfileId: string | null;
+    addedProfileId: string | null;
+    liftedSuspensions: string[];
+  }> {
     const previous = await this.findStandardTemplate(manager, tenantId, previousRole);
     let removedProfileId: string | null = null;
     if (previous) {
@@ -736,7 +766,23 @@ export class AccessControlService {
       userId,
       nextRole,
     );
-    return { removedProfileId, addedProfileId };
+    const liftable = suspensionKeysAllowedFor(nextRole);
+    let lifted: Array<{ permission_key: string }> = [];
+    if (liftable.length > 0) {
+      // En PostgreSQL, `DELETE … RETURNING` llega como `[filas, afectadas]`.
+      const [rows] = (await manager.query(
+        `DELETE FROM access_permission_suspensions
+          WHERE tenant_id = $1 AND user_id = $2 AND permission_key = ANY($3::text[])
+          RETURNING permission_key`,
+        [tenantId, userId, liftable],
+      )) as [Array<{ permission_key: string }>, number];
+      lifted = rows;
+    }
+    return {
+      removedProfileId,
+      addedProfileId,
+      liftedSuspensions: lifted.map((row) => row.permission_key).sort(),
+    };
   }
 
   /** Permisos efectivos de cada usuario leídos en la transacción en curso (RF-ACC-30). */
@@ -804,6 +850,26 @@ export class AccessControlService {
     return manager.findOne(AccessProfile, {
       where: { tenantId, standardTemplateRole: role as UserRole, isSystem: true, isActive: true },
     });
+  }
+
+  /**
+   * Confirmación de D7.4 (ADR-120 ola 2, SR2-05): un acto explícito del administrador sobre el
+   * rol (asignarlo o añadirle la clave) levanta la suspensión de esas claves para esos usuarios.
+   * Va antes de calcular el «después», así que el delta auditado (RF-ACC-30) muestra la ganancia.
+   */
+  private async confirmSuspensions(
+    manager: EntityManager,
+    tenantId: string,
+    userIds: readonly string[],
+    permissionKeys: readonly string[],
+  ): Promise<void> {
+    const keys = permissionKeys.filter((key) => SUSPENDABLE_KEY_SET.has(key));
+    if (userIds.length === 0 || keys.length === 0) return;
+    await manager.query(
+      `DELETE FROM access_permission_suspensions
+        WHERE tenant_id = $1 AND user_id = ANY($2::uuid[]) AND permission_key = ANY($3::text[])`,
+      [tenantId, [...userIds], keys],
+    );
   }
 
   private async activeAssigneeIds(

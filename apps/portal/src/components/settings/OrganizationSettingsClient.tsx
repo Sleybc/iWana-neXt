@@ -349,6 +349,7 @@ function OrganizationSettingsClientInner() {
           : hasPermission(AccessPermissionKey.ORGANIZATION_SITES_READ)
             ? 'read-only'
             : 'denied';
+  // `sites.read` gobierna solo la sección de sedes: el perfil y los ajustes no dependen de esa clave.
   const canRead = permissionsState !== 'denied';
   const canManageSites = permissionsState === 'granted';
   // El perfil de la empresa y los ajustes operativos siguen siendo de ADMIN en el API (`PATCH tenants/me/*`).
@@ -471,13 +472,8 @@ function OrganizationSettingsClientInner() {
       return;
     }
 
-    if (!canRead) {
-      setIsLoading(false);
-      return;
-    }
-
     void loadOrganization();
-  }, [authLoading, canRead, loadOrganization, permissionsResolved, user]);
+  }, [authLoading, loadOrganization, permissionsResolved, user]);
 
   useEffect(() => {
     if (authLoading || isLoading || !user || !canRead) {
@@ -645,7 +641,8 @@ function OrganizationSettingsClientInner() {
   const showSitesPager = !isLoading && !isSitesInitialLoading && !sitesError && sitesMeta.total > 0;
   const showSitesPageSize =
     showSitesPager && sitesRandomAccess && sitesMeta.total > Math.min(...[10, 20, 50]);
-  const showSitesPanel = isSitesInitialLoading || sites.length > 0 || !sitesError;
+  const showSitesPanel =
+    permissionsState !== 'denied' && (isSitesInitialLoading || sites.length > 0 || !sitesError);
 
   if (authLoading || isLoading) {
     return (
@@ -668,19 +665,6 @@ function OrganizationSettingsClientInner() {
           variant="error"
           title="No fue posible abrir la vista"
           description={error ?? 'Inicia sesión nuevamente para consultar esta sección.'}
-        />
-      </div>
-    );
-  }
-
-  if (!canRead) {
-    return (
-      <div className="space-y-6">
-        <PageHeader title="Perfil empresarial y organización" subtitle="Acceso restringido" />
-        <PortalAlert
-          variant="info"
-          title="Sin autorización"
-          description="Tu perfil no tiene acceso a esta sección."
         />
       </div>
     );
@@ -736,7 +720,7 @@ function OrganizationSettingsClientInner() {
         ) : null}
       </div>
 
-      {permissionsState !== 'loading' ? (
+      {permissionsState !== 'loading' && permissionsState !== 'denied' ? (
         <OperatorContractProfileSection canEdit={canEdit && canManageSites} />
       ) : null}
 
@@ -759,6 +743,14 @@ function OrganizationSettingsClientInner() {
               </Button>
             ) : undefined
           }
+        />
+      ) : null}
+
+      {permissionsState === 'denied' ? (
+        <PortalAlert
+          variant="warning"
+          title="Sedes no disponibles"
+          description={ORGANIZATION_SETTINGS_COPY.sitesDeniedDescription}
         />
       ) : null}
 

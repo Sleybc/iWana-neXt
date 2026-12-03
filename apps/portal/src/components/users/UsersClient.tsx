@@ -12,6 +12,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@iwana/ui';
+import { PortalActionHintButton } from '@/components/shared/PortalActionHintButton';
 import { isUuid } from '@/components/assurance/assurance-ticket-links';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { UsersTable } from './UsersTable';
@@ -889,17 +890,16 @@ export function UsersClient() {
               <code className="flex-1 break-all font-mono text-sm text-gray-900 dark:text-white select-all">
                 {tempPassword}
               </code>
-              <Button
+              <PortalActionHintButton
                 type="button"
                 variant="ghost"
-                size="icon"
                 onClick={() => void handleCopyTempPassword()}
                 className="shrink-0"
                 aria-label="Copiar contraseña temporal"
-                title="Copiar"
+                hint="Copiar"
               >
                 <Copy className="h-4 w-4" aria-hidden="true" />
-              </Button>
+              </PortalActionHintButton>
             </div>
             {copyFeedback === 'ok' && (
               <p

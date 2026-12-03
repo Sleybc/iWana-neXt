@@ -92,6 +92,7 @@ export const MIGRATIONS_REQUIRING_DESTRUCTIVE_FLAG: readonly string[] = [
   'AccessPersonalDataPurpose2250000000225',
   'AccessSubscriberKeysSplit2280000000228',
   'MigrationUispUsersSinDatosName2290000000229',
+  'AccessOla2KeysSuspensions2300000000230',
   'AccessInventoryBillingOrgKeys2310000000231',
 ];
 

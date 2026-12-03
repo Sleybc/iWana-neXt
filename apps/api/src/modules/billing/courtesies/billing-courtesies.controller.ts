@@ -176,7 +176,7 @@ export class BillingCourtesiesController {
   @ApiCreatedResponse({ description: 'Cortesía registrada.', schema: DATA_COURTESY })
   @ApiBadRequestResponse({ description: 'La solicitud no es válida.' })
   @ApiUnauthorizedResponse({ description: 'La sesión no es válida.' })
-  @ApiForbiddenResponse({ description: 'El rol o permiso no permite esta acción.' })
+  @ApiForbiddenResponse({ description: 'Falta el permiso billing.courtesies.manage.' })
   @ApiNotFoundResponse({ description: 'No se encontró la factura.' })
   @ApiConflictResponse({
     description:
@@ -231,7 +231,7 @@ export class BillingCourtesiesController {
   @ApiOkResponse({ description: 'Cortesía anulada.', schema: DATA_COURTESY })
   @ApiBadRequestResponse({ description: 'La solicitud no es válida.' })
   @ApiUnauthorizedResponse({ description: 'La sesión no es válida.' })
-  @ApiForbiddenResponse({ description: 'El rol o permiso no permite esta acción.' })
+  @ApiForbiddenResponse({ description: 'Falta el permiso billing.courtesies.manage.' })
   @ApiNotFoundResponse({ description: 'No se encontró la cortesía.' })
   @ApiConflictResponse({
     description:

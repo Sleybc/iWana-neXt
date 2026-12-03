@@ -928,6 +928,10 @@ describe('DashboardClient', () => {
   });
 
   it('B0–B3 ADMIN: identidad, pulso en una superficie, cola de atención y áreas', async () => {
+    mockPermissions('ready', [
+      AccessPermissionKey.NETWORK_CATALOG_READ,
+      AccessPermissionKey.BILLING_DASHBOARD_READ,
+    ]);
     render(<DashboardClient />);
 
     expect(await screen.findByRole('heading', { level: 1, name: 'Demo ISP' })).toBeInTheDocument();
@@ -1216,6 +1220,13 @@ describe('DashboardClient', () => {
     expect(
       screen.getByRole('status', { name: 'Atención comercial. Revisa las ofertas en riesgo.' }),
     ).toBeInTheDocument();
+  });
+
+  it('Por área: la tarjeta Red depende de network.catalog.read, no del rol ADMIN', async () => {
+    render(<DashboardClient />);
+    const areas = await screen.findByRole('region', { name: 'Por área' });
+    expect(within(areas).queryByRole('heading', { name: 'Red' })).not.toBeInTheDocument();
+    expect(within(areas).queryByText('Sin medición')).not.toBeInTheDocument();
   });
 
   it('Por área: Mesa de ayuda apila por prioridad y Oportunidades lista solo etapas abiertas', async () => {

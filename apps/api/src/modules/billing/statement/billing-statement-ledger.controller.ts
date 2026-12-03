@@ -169,7 +169,7 @@ export class BillingStatementLedgerController {
   @ApiBadRequestResponse({ description: 'Fechas no válidas o `from` posterior a `to`.' })
   @ApiUnauthorizedResponse({ description: 'La sesión no es válida.' })
   @ApiForbiddenResponse({
-    description: 'El rol o permiso no permite consultar el estado de cuenta.',
+    description: 'Falta el permiso billing.invoices.read.',
   })
   @ApiNotFoundResponse({ description: 'No se encontró el suscriptor.' })
   @ApiResponse({
@@ -202,7 +202,7 @@ export class BillingStatementLedgerController {
   @ApiBadRequestResponse({ description: 'Fechas no válidas o `from` posterior a `to`.' })
   @ApiUnauthorizedResponse({ description: 'La sesión no es válida.' })
   @ApiForbiddenResponse({
-    description: 'El rol o permiso no permite consultar el estado de cuenta.',
+    description: 'Falta el permiso billing.invoices.read.',
   })
   @ApiNotFoundResponse({ description: 'No se encontró el suscriptor.' })
   @ApiResponse({

@@ -12,6 +12,7 @@ import {
   ACCESS_OLA3_231_CATALOG,
   ACCESS_OLA3_231_TEMPLATE_ADDED,
   ACCESS_OLA3_231_TEMPLATE_REMOVED,
+  OLA3_231_CEILINGS,
 } from '../../../../../../packages/database/src/migrations/tenant/231_access_inventory_billing_org_keys';
 import {
   MOD00_ACCESS_V2_CATALOG,
@@ -137,5 +138,29 @@ describe('Constante = migración tenant 231 (ADR-120 ola 3)', () => {
       'ADMIN',
       'SALES',
     ]);
+  });
+
+  it('OLA3_231_CEILINGS son las claves con un solo techo del archivo congelado, sin ADMIN; hours.manage queda fuera (SEC3-02)', () => {
+    const byKey = new Map<string, Set<string>>();
+    for (const entry of CEILINGS) {
+      for (const key of entry.permissions) {
+        const set = byKey.get(key) ?? new Set<string>();
+        set.add(JSON.stringify([...entry.ceiling].sort()));
+        byKey.set(key, set);
+      }
+    }
+    const expected = Object.fromEntries(
+      [...byKey.entries()]
+        .filter(([, ceilings]) => ceilings.size === 1)
+        .map(([key, ceilings]) => [
+          key,
+          (JSON.parse([...ceilings][0]!) as string[]).filter((role) => role !== UserRole.ADMIN),
+        ]),
+    );
+    expect(OLA3_231_CEILINGS).toEqual(expected);
+    expect(Object.keys(OLA3_231_CEILINGS)).not.toContain(
+      AccessPermissionKey.ORGANIZATION_HOURS_MANAGE,
+    );
+    expect(byKey.get(AccessPermissionKey.ORGANIZATION_HOURS_MANAGE)?.size).toBe(2);
   });
 });

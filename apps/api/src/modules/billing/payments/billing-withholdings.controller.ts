@@ -79,7 +79,7 @@ export class BillingWithholdingsController {
   })
   @ApiNotFoundResponse({ description: 'No se encontró el suscriptor.' })
   @ApiUnauthorizedResponse({ description: 'La sesión no es válida.' })
-  @ApiForbiddenResponse({ description: 'El rol o permiso no permite registrar pagos.' })
+  @ApiForbiddenResponse({ description: 'Falta el permiso billing.payments.register.' })
   async withholdingOptions(
     @Param('subscriberId', new ParseUUIDPipe()) subscriberId: string,
   ): Promise<{ data: BillingWithholdingOptionsResponse }> {

@@ -33,11 +33,9 @@ import { WriteOffService } from '../services/write-off.service';
 import { ExecutorCustodyService } from '../services/executor-custody.service';
 
 jest.mock('../../access-control/guards/permissions.guard', () => ({
-  PermissionsGuard: class PermissionsGuard {
-    canActivate() {
-      return true;
-    }
-  },
+  // Claves de la plantilla de cada categoría: los 403 por categoría se mantienen sin techo @Roles.
+  PermissionsGuard: jest.requireActual('../../access-control/tests/template-permissions-guard')
+    .TemplatePermissionsGuard,
 }));
 
 jest.mock('../../auth/guards/jwt-auth.guard', () => ({
@@ -265,14 +263,12 @@ describe('Counter purchase HTTP integration', () => {
     await request(app.getHttpServer()).get('/api/v1/purchasing/tax-presets').expect(403);
   });
 
-  it('tax-presets no tiene techo de roles: la decisión es del PermissionsGuard (simulado aquí)', async () => {
-    // ADR-120 ola 3 (D-2): exige inventory.purchasing.manage. Que AUDITOR reciba 403 lo prueba
-    // `ola3-route-access.spec.ts` con el guard real; este doble solo comprueba que RolesGuard no filtra.
-    purchasingQueryServiceMock.listTaxPresets.mockResolvedValueOnce([]);
+  it('tax-presets rejects roles without purchasing manage permission', async () => {
+    // ADR-120 ola 3 (D-2): exige inventory.purchasing.manage; la plantilla de TECHNICIAN no la trae.
     await request(app.getHttpServer())
       .get('/api/v1/purchasing/tax-presets')
       .set('Authorization', 'Bearer technician-token')
-      .expect(200);
+      .expect(403);
   });
 
   it('tax-presets lists purchase presets for support role', async () => {

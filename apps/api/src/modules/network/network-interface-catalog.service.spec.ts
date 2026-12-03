@@ -376,6 +376,8 @@ describe('NetworkInterfaceCatalogService', () => {
 
     const stale = createHarness();
     stale.manager.findOne
+      // SR2-04: lectura previa del router sin bloqueo para decidir.
+      .mockResolvedValueOnce(buildRouter())
       .mockResolvedValueOnce(buildInterface())
       .mockResolvedValueOnce(buildRouter())
       .mockResolvedValueOnce(buildInterface({ version: 2 }));
@@ -570,6 +572,8 @@ describe('NetworkInterfaceCatalogService', () => {
 
     const stale = createHarness();
     stale.manager.findOne
+      // SR2-04: lectura previa del router sin bloqueo para decidir.
+      .mockResolvedValueOnce(buildRouter())
       .mockResolvedValueOnce(buildAddress())
       .mockResolvedValueOnce(buildRouter())
       .mockResolvedValueOnce(buildInterface())
@@ -728,6 +732,8 @@ describe('NetworkInterfaceCatalogService', () => {
 
     const inactive = createHarness();
     inactive.manager.findOne
+      // SR2-04: lectura previa del router sin bloqueo para decidir.
+      .mockResolvedValueOnce(buildRouter())
       .mockResolvedValueOnce(buildAddress())
       .mockResolvedValueOnce(buildRouter())
       .mockResolvedValueOnce(buildInterface({ status: 'INACTIVE' }));

@@ -66,7 +66,7 @@ export async function loadMappingCatalogs(
 interface MappingRowProps {
   value: MigrationPendingValue;
   options: MappingTargetOption[];
-  onSaved: () => void;
+  onSaved: (saved: MigrationPendingValue) => void;
 }
 
 function MappingRow({ value, options, onSaved }: MappingRowProps) {
@@ -92,7 +92,7 @@ function MappingRow({ value, options, onSaved }: MappingRowProps) {
         action,
         targetRef,
       });
-      onSaved();
+      onSaved(value);
     } catch (saveError) {
       setError(migrationErrorMessage(saveError, 'No pudimos guardar la equivalencia.'));
     } finally {
@@ -176,7 +176,7 @@ interface MigrationMappingEditorProps {
   pending: MigrationPendingValue[];
   /** Conteos del lote para explicar qué trae un titular complementado. */
   counts?: MigrationBatchCounts;
-  onSaved: () => void;
+  onSaved: (saved: MigrationPendingValue) => void;
 }
 
 /** Editor de equivalencias pendientes del lote (ADR-110 D4). */

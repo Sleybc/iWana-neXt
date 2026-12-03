@@ -1,4 +1,5 @@
 import {
+  AccessPermissionKey,
   MIGRATION_ERROR_CODES,
   MIGRATION_IMPORT_LIMITS,
   MigrationRevertBlockerSchema,
@@ -6,6 +7,7 @@ import {
   TICKET_ATTACHMENTS_MAX_PER_COMMENT,
   type MigrationBatchStatus,
   type MigrationBatchSummary,
+  type MigrationCandidateWithheldReason,
   type MigrationEntity,
   type MigrationErrorCode,
   type MigrationFileRejectionReason,
@@ -26,6 +28,13 @@ import { ApiError } from '@/lib/api-client';
  */
 export const MIGRATION_SETTINGS_HREF = '/dashboard/settings/imports';
 
+/** La página y su tarjeta de Ajustes se muestran con cualquiera de las tres claves (cada sección usa la suya). */
+export const MIGRATION_PAGE_PERMISSIONS = [
+  AccessPermissionKey.MIGRATION_CLIENTS_IMPORT_MANAGE,
+  AccessPermissionKey.MIGRATION_USERS_IMPORT_MANAGE,
+  AccessPermissionKey.MIGRATION_UISP_CONNECTION_MANAGE,
+] as const;
+
 export function migrationBatchHref(batchId: string): string {
   return `${MIGRATION_SETTINGS_HREF}/${encodeURIComponent(batchId)}`;
 }
@@ -36,7 +45,7 @@ export const MIGRATION_COPY = {
     'Trae suscriptores, servicios, facturas, pagos, tickets y soportes desde UISP. Cada lote se simula primero; nada pasa a iWana hasta que lo promuevas.',
   forbiddenTitle: 'No tienes acceso a las importaciones',
   forbiddenDescription:
-    'Solo un administrador con el permiso de importación de datos puede subir y promover lotes.',
+    'Tu usuario no tiene acceso a las importaciones. Si lo necesitas, pide a un administrador que te lo asigne.',
 } as const;
 
 type BadgeVariant = 'success' | 'warning' | 'error' | 'info' | 'neutral' | 'primary';
@@ -305,8 +314,33 @@ export function migrationErrorMessage(error: unknown, fallback: string): string 
     const known = isMigrationErrorCode(error.code) ? ERROR_MESSAGES[error.code] : undefined;
     if (known) return known;
     if (error.status === 403) return 'No tienes permiso para esta acción.';
+    if (error.status === 429) return LOOKUP_RATE_LIMITED_MESSAGE;
+    // `RATE_LIMIT_STORE_UNAVAILABLE`: el contador de búsquedas no responde.
+    if (error.status === 503) return LOOKUP_UNAVAILABLE_MESSAGE;
   }
   return fallback;
+}
+
+/** Sin la búsqueda por documento el servidor no revela qué suscriptor corresponde a un titular. */
+export const TITULAR_LOOKUP_DENIED_MESSAGE =
+  'Tu usuario no puede buscar suscriptores por documento, así que no ves a qué suscriptor corresponde este cliente ni puedes complementarlo. Pide acceso a un administrador.';
+const LOOKUP_RATE_LIMITED_MESSAGE =
+  'Hiciste muchas búsquedas por documento en la última hora. Espera un rato e intenta de nuevo.';
+
+const LOOKUP_UNAVAILABLE_MESSAGE =
+  'La búsqueda por documento no está disponible ahora. Intenta de nuevo más tarde.';
+
+/** Por qué el servidor no reveló el suscriptor que corresponde a un titular (`candidateWithheld`). */
+export const TITULAR_WITHHELD_MESSAGES: Record<MigrationCandidateWithheldReason, string> = {
+  LOOKUP_REQUIRED: TITULAR_LOOKUP_DENIED_MESSAGE,
+  RATE_LIMITED: LOOKUP_RATE_LIMITED_MESSAGE,
+  UNAVAILABLE: LOOKUP_UNAVAILABLE_MESSAGE,
+};
+
+/** Error al complementar un titular: el 403 es la falta de la búsqueda por documento, no un error genérico. */
+export function titularErrorMessage(error: unknown, fallback: string): string {
+  if (error instanceof ApiError && error.status === 403) return TITULAR_LOOKUP_DENIED_MESSAGE;
+  return migrationErrorMessage(error, fallback);
 }
 
 /** Validación local antes de subir: tipo, tamaño y cantidad (los mismos límites del API). */

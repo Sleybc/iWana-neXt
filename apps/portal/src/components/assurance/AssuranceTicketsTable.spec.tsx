@@ -1,5 +1,5 @@
 import type { ChangeEvent, ComponentProps } from 'react';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { TicketPriority, TicketStatus } from '@iwana/shared';
 import type { AssuranceTicket, ListAssuranceTicketsParams } from '@/lib/api-client';
 import { AssuranceTicketsTable } from './AssuranceTicketsTable';
@@ -200,7 +200,7 @@ describe('Bandeja paso 1 · tabla (spec 2026-11-18 §3 D, E, G)', () => {
     expect(screen.getByText(/Orden OE-7/)).toBeInTheDocument();
   });
 
-  it('E: plazo futuro en tiempo relativo con la fecha exacta como title', () => {
+  it('E: plazo relativo con fecha exacta en los detalles', () => {
     renderTable({
       now,
       tickets: [
@@ -212,8 +212,10 @@ describe('Bandeja paso 1 · tabla (spec 2026-11-18 §3 D, E, G)', () => {
         } as unknown as AssuranceTicket,
       ],
     });
-    const due = screen.getByText('Vence en 3 h');
-    expect(due.closest('[title]')).toHaveAttribute('title', expect.stringContaining('2026'));
+    expect(screen.getByText('Vence en 3 h')).toBeInTheDocument();
+    const label = 'Consultar detalles de TK-001';
+    fireEvent.click(screen.getByRole('button', { name: label }));
+    expect(screen.getByRole('dialog', { name: label })).toHaveTextContent(/Vence:.*2026/u);
   });
 
   it('E: plazo pasado dice «Vencido hace …»', () => {
@@ -426,7 +428,8 @@ describe('Bandeja P2 · cliente en la fila y búsqueda (spec 2026-11-18 §3 K, L
       now,
       tickets: [{ ...baseTicket, requesterDisplayName: 'Ana Pérez' } as AssuranceTicket],
     });
-    const subjectLine = screen.getByTitle('Sin servicio').parentElement as HTMLElement;
+    const subjectLine = within(rowOf('TK-001')).getByText('Sin servicio')
+      .parentElement as HTMLElement;
     expect(subjectLine).toHaveTextContent('Ana Pérez');
     expect(rowOf('TK-001')).toHaveTextContent('Cliente: Ana Pérez');
   });

@@ -101,7 +101,8 @@ export const BILLING_DASHBOARD_SUMMARY_RESPONSE_SCHEMA: SchemaObject = {
 
 /**
  * N1 del inicio del portal (HLD-MOD02 v3.0 §3 N1, §8.5): ambos permisos porque suma pagos.
- * SALES se suma a ADMIN y ACCOUNTANT por decisión del CTO del 2026-11-17 (ola D4).
+ * Acceso por permiso (ADR-120 ola 3); el techo por categoría (ACCOUNTANT, SALES) lo aplica
+ * `billing.dashboard.read` y ADMIN lo conserva por su base.
  */
 @ApiTags('billing')
 @ApiBearerAuth('access-token')

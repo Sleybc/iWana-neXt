@@ -198,7 +198,7 @@ export const DialogContent = React.forwardRef<HTMLDivElement, DialogContentProps
       if (!open) return;
 
       const handleKeyDown = (event: KeyboardEvent) => {
-        if (!isTopMostDialogLayer(layerId)) {
+        if (event.defaultPrevented || !isTopMostDialogLayer(layerId)) {
           return;
         }
 
