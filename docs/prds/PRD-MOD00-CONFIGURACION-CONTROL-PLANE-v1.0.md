@@ -321,7 +321,7 @@ AI-SR-FULL verifica cada clave contra sus endpoints y reporta como `[BLOQUEO]` l
   - recibe `list` y `lookup`: NOC, porque hoy no tiene ficha ni 360;
   - recibe solo `read`: TECHNICIAN, AUDITOR.
 
-**Decisiones del CTO** (P-5 reconocida el 2026-12-01; P-1 a P-4 decididas el 2026-12-02)
+**Decisiones del CTO** (P-5 reconocida el 2026-12-01 y su cierre decidido el 2026-12-03; P-1 a P-4 decididas el 2026-12-02)
 
 | # | Decisión | Recomendación | Bloquea |
 | --- | --- | --- | --- |
@@ -329,7 +329,7 @@ AI-SR-FULL verifica cada clave contra sus endpoints y reporta como `[BLOQUEO]` l
 | P-2 | Alcance de la ficha del técnico y del contratista | **Decidido por el CTO (2026-12-02): «asignados» por defecto.** La plantilla del técnico recibe `crm.subscribers.read_assigned`. Para un técnico avanzado, el administrador habilita «todos» (`crm.subscribers.read`) en su rol de empresa. Es una diferencia listada de la ola 1: reduce el acceso por defecto que tiene hoy el técnico | No |
 | P-3 | Contacto y dirección: ficha frente a listado | **Decidido por el CTO (2026-12-02): claves por superficie.** `.read` para la ficha y `.list` para el listado. Conserva la equivalencia sin ampliar la exposición masiva | No |
 | P-4 | Validez legal de la finalidad escrita por el tenant | **Decidido por el CTO (2026-12-02):** se mantiene el campo de texto libre (20 a 500 caracteres) y las finalidades de producto del catálogo, redactadas como descripción de uso y sin citar normas. No bloquea el estable con datos de prueba. Antes de producción con tenants reales, asesoría jurídica valida los textos del catálogo y la ayuda del campo | No en el estable; sí antes de producción |
-| P-5 | Excepción a ADR-120 D3.2: los tokens de plataforma (`SYSTEM_ADMIN`) siguen pudiendo crear y promover a ADMIN y saltar E-01. Su auditoría hoy solo queda en plataforma | Reconocerla para las olas 0 a 6, con el delta de permisos también en la auditoría del tenant, y cerrarla en la ola 7 con una ruta propia de recuperación de plataforma | Reconocida por el CTO el 2026-12-01 |
+| P-5 | Excepción a ADR-120 D3.2: los tokens de plataforma (`SYSTEM_ADMIN`) siguen pudiendo crear y promover a ADMIN y saltar E-01. Su auditoría hoy solo queda en plataforma | Reconocerla para las olas 0 a 6, con el delta de permisos también en la auditoría del tenant, y cerrarla en la ola 7 con una ruta propia de recuperación de plataforma | Reconocida por el CTO el 2026-12-01. **Cierre decidido por el usuario responsable (2026-12-03): opción A, «barreras + recuperación».** La plataforma conserva la lectura, y el alta y la edición de usuarios que no son `ADMIN`, con todas las barreras del tenant: D3.2, E-01, anti escalada, último `ADMIN` y principal. Lo de nivel `ADMIN` pasa a `POST /tenants/:id/admin-recovery`, con motivo obligatorio y auditoría en plataforma y en el tenant. Esa ruta absorbe `regenerate-admin-credentials`. Se ejecuta en la ola 7 ([encargo](../prompts/PROMPT-MOD00-PERMISO-UNICO-OLA7-v1.0.md) §D-7) |
 
 **Criterios de aceptación**
 
