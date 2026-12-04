@@ -1473,6 +1473,13 @@ test('admin agenda instalación desde CRM vía recomendaciones (recommendation-f
   await expect(confirmDialog.getByText('Luisa Campos')).toBeVisible();
   await expect(confirmDialog.getByText(/Puntuación:|Score:/i)).toBeVisible();
 
+  await page.keyboard.press('Escape');
+  await expect(confirmDialog).toHaveCount(0);
+  await expect(panel).toBeVisible();
+  await expect(confirmButton).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(confirmDialog).toBeVisible();
+
   await confirmDialog.getByRole('button', { name: 'Confirmar agenda' }).click();
 
   await expect(

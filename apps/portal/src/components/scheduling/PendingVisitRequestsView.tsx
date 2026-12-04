@@ -1205,7 +1205,6 @@ export function PendingVisitRequestsView() {
             }}
             onOpenConfirm={() => setIsConfirmOpen(true)}
             presentation="drawer"
-            drawerScope="all"
             open={isDispatchDrawerOpen}
             onClose={() => setIsDispatchDrawerOpen(false)}
             detailedAgendaHref={canAccessDetailedAgenda ? schedulingHref : null}
@@ -1224,7 +1223,6 @@ export function PendingVisitRequestsView() {
           isSavingContext={isSavingContext}
           schedulingHref={schedulingHref}
           presentation="drawer"
-          drawerScope="all"
           open={isDispatchDrawerOpen}
           onClose={() => setIsDispatchDrawerOpen(false)}
           onSaveContext={async (payload: UpdateWfmVisitRequestContextDto) => {

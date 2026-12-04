@@ -125,11 +125,20 @@ export interface DialogContentProps extends React.HTMLAttributes<HTMLDivElement>
   onInteractOutside?: () => void;
   initialFocusRef?: React.RefObject<HTMLElement | null>;
   enableFocusTrap?: boolean;
+  placement?: 'center' | 'end';
 }
 
 export const DialogContent = React.forwardRef<HTMLDivElement, DialogContentProps>(
   (
-    { className, children, onInteractOutside, initialFocusRef, enableFocusTrap = true, ...props },
+    {
+      className,
+      children,
+      onInteractOutside,
+      initialFocusRef,
+      enableFocusTrap = true,
+      placement = 'center',
+      ...props
+    },
     ref,
   ) => {
     const { open, setOpen } = useDialogContext('DialogContent');
@@ -295,8 +304,8 @@ export const DialogContent = React.forwardRef<HTMLDivElement, DialogContentProps
     // cierre por clic en el margen se conserva.
     return (
       <ModalLayer
-        align="center"
-        className="px-4 py-6"
+        align={placement}
+        {...(placement === 'center' ? { className: 'px-4 py-6' } : {})}
         onVeilClick={() => {
           if (!isTopMostDialogLayer(layerId)) {
             return;
@@ -330,7 +339,10 @@ export const DialogContent = React.forwardRef<HTMLDivElement, DialogContentProps
               // crearía un contexto de apilamiento que atraparía a los
               // descendientes en `--z-popover` que no se portalan (Popover).
               overlayEdgeClassName,
-              'relative max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border bg-white p-6 shadow-2xl dark:bg-dark-surface-2',
+              'relative w-full bg-white shadow-2xl dark:bg-dark-surface-2',
+              placement === 'end'
+                ? 'flex h-dvh max-w-[560px] flex-col overflow-hidden border-l'
+                : 'max-h-[90vh] max-w-2xl overflow-y-auto rounded-2xl border p-6',
 
               className,
             )}

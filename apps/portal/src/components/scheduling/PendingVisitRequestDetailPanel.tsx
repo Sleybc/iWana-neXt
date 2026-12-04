@@ -34,7 +34,7 @@ import {
   getWfmWorkTypeLabel,
 } from './scheduling-ui';
 import { toIsoFromLocalDateAndTime, toLocalDateTimeParts } from './schedule-event-time';
-import { DispatchDrawerPortal, type DispatchDrawerScope } from './DispatchDrawerPortal';
+import { DispatchDrawerPortal } from './DispatchDrawerPortal';
 
 interface PendingVisitRequestDetailPanelProps {
   selectedVisitRequest: WfmVisitRequest | null;
@@ -43,7 +43,6 @@ interface PendingVisitRequestDetailPanelProps {
   onSaveContext: (payload: UpdateWfmVisitRequestContextDto) => Promise<void>;
   schedulingHref: string | null;
   presentation?: 'inline' | 'drawer';
-  drawerScope?: DispatchDrawerScope;
   open?: boolean;
   onClose?: () => void;
 }
@@ -108,7 +107,6 @@ export function PendingVisitRequestDetailPanel({
   onSaveContext,
   schedulingHref,
   presentation = 'inline',
-  drawerScope = 'all',
   open = true,
   onClose,
 }: PendingVisitRequestDetailPanelProps) {
@@ -194,14 +192,16 @@ export function PendingVisitRequestDetailPanel({
       contentClassName={isDrawer ? 'flex-1 space-y-4 overflow-y-auto px-4 pb-4' : 'space-y-4'}
       actions={
         isDrawer && onClose ? (
-          <button
+          <Button
             type="button"
             onClick={onClose}
-            className="rounded-full border border-gray-200 p-1.5 text-gray-500 transition-colors hover:bg-gray-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-iwana-primary dark:border-dark-border dark:text-gray-300 dark:hover:bg-dark-surface-3"
+            variant="secondary"
+            size="icon"
+            className="min-h-11 min-w-11 shrink-0"
             aria-label="Cerrar panel"
           >
             <X className="h-4 w-4" aria-hidden="true" />
-          </button>
+          </Button>
         ) : undefined
       }
     >
@@ -527,9 +527,7 @@ export function PendingVisitRequestDetailPanel({
   );
 
   const panel = isDrawer ? (
-    <aside className="relative flex h-dvh w-full max-w-[560px] flex-col overflow-hidden border-l border-gray-200 bg-white shadow-2xl dark:border-dark-border dark:bg-dark-surface-2">
-      {panelBody}
-    </aside>
+    <aside className="flex min-h-0 flex-1 flex-col overflow-hidden">{panelBody}</aside>
   ) : (
     panelBody
   );
@@ -539,7 +537,7 @@ export function PendingVisitRequestDetailPanel({
   }
 
   return (
-    <DispatchDrawerPortal open={open} onClose={() => onClose?.()} drawerScope={drawerScope}>
+    <DispatchDrawerPortal open={open} onClose={() => onClose?.()} title={displayTitle}>
       {panel}
     </DispatchDrawerPortal>
   );

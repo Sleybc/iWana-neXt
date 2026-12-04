@@ -218,3 +218,9 @@ Planes, Productos y Servicios adicionales, los adjuntos de Tickets, Próximas vi
 Ocho confirmaciones del navegador pasaron al diálogo de iWana. En Inventario cubre el descarte del borrador de salida, de la solicitud de compra y de la compra de mostrador, además del cierre o cancelación de conteos y la cancelación de una salida. En Privacidad confirma la publicación de textos legales. En Documentos confirma la eliminación de versiones.
 
 Chromium verificó los ocho flujos con datos simulados. Tab mueve el foco entre las dos acciones, Enter o Espacio permiten activarlas y Escape cierra el diálogo y devuelve el foco al control de origen. La prueba táctil en un Pixel 7 emulado verificó ambos botones y conservó los borradores al cancelar. La verificación se hizo en local con datos de ensayo.
+
+### Diálogo de reporte de incidentes y paneles de visitas pendientes
+
+«Marcar como reportado» usa el diálogo compartido. En Visitas pendientes, el despacho de CRM y el detalle de las demás solicitudes usan su variante lateral. Los paneles reciben el foco al abrirse, admiten el cierre con Escape y devuelven el foco al control de origen cuando existe. Si el panel abre la confirmación de agendamiento, el primer Escape cierra solo esa confirmación.
+
+En local pasaron seis comprobaciones de Chromium con teclado y toque en un Pixel 7 emulado, con datos simulados. También pasó la regresión de agendamiento desde CRM, junto con 42 pruebas del portal y seis del sistema de diseño.

@@ -47,7 +47,7 @@ import {
   isTerminalVisitRequestStatus,
 } from './pending-visits-ui';
 import type { MatrixCellSelection, MatrixManualScheduleDraft } from './matrix-scheduling-selection';
-import { DispatchDrawerPortal, type DispatchDrawerScope } from './DispatchDrawerPortal';
+import { DispatchDrawerPortal } from './DispatchDrawerPortal';
 
 interface VisitRequestRecommendationPanelProps {
   selectedVisitRequest: WfmVisitRequest | null;
@@ -69,7 +69,6 @@ interface VisitRequestRecommendationPanelProps {
   onOpenConfirm: () => void;
   presentation?: 'drawer' | 'inline' | 'peek';
   compactRail?: boolean;
-  drawerScope?: DispatchDrawerScope;
   open?: boolean;
   onClose?: () => void;
   detailedAgendaHref?: string | null;
@@ -195,7 +194,6 @@ export function VisitRequestRecommendationPanel({
   onOpenConfirm,
   presentation = 'drawer',
   compactRail = false,
-  drawerScope = 'mobile',
   open = true,
   onClose,
   detailedAgendaHref = null,
@@ -575,9 +573,6 @@ export function VisitRequestRecommendationPanel({
   // Sin z (ADR-075 §2): en drawer el panel pinta sobre el velo de DispatchDrawerPortal por orden de documento — es hermano posterior y está posicionado.
   const panel = (
     <aside
-      role={presentation === 'drawer' ? 'dialog' : undefined}
-      aria-modal={presentation === 'drawer' ? true : undefined}
-      aria-labelledby={presentation === 'drawer' ? 'visit-request-dispatch-title' : undefined}
       className={
         isPeek
           ? 'contents'
@@ -585,7 +580,7 @@ export function VisitRequestRecommendationPanel({
             ? compactRail
               ? 'flex h-full min-h-[520px] flex-1 flex-col overflow-hidden bg-white dark:bg-dark-surface-2'
               : 'flex h-full min-h-[720px] flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm dark:border-dark-border dark:bg-dark-surface-2'
-            : 'relative flex h-dvh w-full max-w-[560px] flex-col border-l border-gray-200 bg-white shadow-2xl dark:border-dark-border dark:bg-dark-surface-2'
+            : 'flex min-h-0 flex-1 flex-col'
       }
     >
       {!isPeek ? (
@@ -611,14 +606,16 @@ export function VisitRequestRecommendationPanel({
               )}
             </div>
             {presentation === 'drawer' || onClose ? (
-              <button
+              <Button
                 type="button"
                 onClick={() => onClose?.()}
-                className="rounded-full border border-gray-200 p-1.5 text-gray-500 transition-colors hover:bg-gray-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-iwana-primary dark:border-dark-border dark:text-gray-300 dark:hover:bg-dark-surface-3"
+                variant="secondary"
+                size="icon"
+                className="min-h-11 min-w-11 shrink-0"
                 aria-label="Cerrar panel"
               >
                 <X className="h-4 w-4" aria-hidden="true" />
-              </button>
+              </Button>
             ) : null}
           </div>
           <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">
@@ -1462,7 +1459,7 @@ export function VisitRequestRecommendationPanel({
   }
 
   return (
-    <DispatchDrawerPortal open={open} onClose={() => onClose?.()} drawerScope={drawerScope}>
+    <DispatchDrawerPortal open={open} onClose={() => onClose?.()} title={displayTitle}>
       {panel}
     </DispatchDrawerPortal>
   );

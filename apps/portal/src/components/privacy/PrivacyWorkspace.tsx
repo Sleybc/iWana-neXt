@@ -3,7 +3,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { AccessPermissionKey, LEGAL_APPROVAL_DECLARATION } from '@iwana/shared';
-import { Button, SectionAccordion, interactiveFocusClassName } from '@iwana/ui';
+import {
+  Button,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  SectionAccordion,
+  interactiveFocusClassName,
+} from '@iwana/ui';
 import { Check } from 'lucide-react';
 import { usePortalConfirmation } from '@/components/shared/use-portal-confirmation';
 import { usePermissions } from '@/components/access-control/permissions-context';
@@ -813,6 +822,7 @@ function IncidentsSurface() {
   const [error, setError] = useState<string | null>(null);
   const [description, setDescription] = useState('');
   const [categories, setCategories] = useState('');
+  const cancelReportRef = useRef<HTMLButtonElement>(null);
   const [reported, setReported] = useState<PrivacyIncident | null>(null);
   const [reportedAt, setReportedAt] = useState('');
   const [externalReference, setExternalReference] = useState('');
@@ -886,7 +896,7 @@ function IncidentsSurface() {
         title="Incidentes de datos personales"
         description="Registra incidentes y controla el plazo para informar a la SIC."
       >
-        {error ? (
+        {error && !reported ? (
           <PortalAlert variant="error" title="No se completó la operación" description={error} />
         ) : null}
         <div className="grid gap-3">
@@ -953,6 +963,7 @@ function IncidentsSurface() {
                     className="mt-3"
                     variant="secondary"
                     onClick={() => {
+                      setError(null);
                       setReported(incident);
                       setReportedAt(
                         new Date().toLocaleDateString('en-CA', { timeZone: 'America/Bogota' }),
@@ -972,53 +983,61 @@ function IncidentsSurface() {
           />
         )}
       </PortalPanel>
-      {reported ? (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="report-incident-title"
-          className="fixed inset-0 z-(--z-modal) grid place-items-center bg-black/40 p-4"
-        >
-          <section className="w-full max-w-lg space-y-4 rounded-2xl bg-white p-6 dark:bg-dark-surface-2">
-            <h2 id="report-incident-title" className="text-lg font-semibold">
-              Marcar como reportado
-            </h2>
-            <label className="block space-y-1 text-sm font-medium">
-              Fecha del reporte
-              <input
-                className={inputClass}
-                type="date"
-                value={reportedAt}
-                onChange={(event) => setReportedAt(event.target.value)}
-              />
-            </label>
-            <label className="block space-y-1 text-sm font-medium">
-              Referencia externa
-              <input
-                className={inputClass}
-                maxLength={100}
-                value={externalReference}
-                onChange={(event) => setExternalReference(event.target.value)}
-              />
-            </label>
-            <p className="text-sm text-gray-600 dark:text-gray-300">
+      <Dialog
+        open={Boolean(reported)}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen && !saving) setReported(null);
+        }}
+      >
+        <DialogContent className="max-w-lg space-y-4" initialFocusRef={cancelReportRef}>
+          <DialogHeader>
+            <DialogTitle>Marcar como reportado</DialogTitle>
+            <DialogDescription>
               Esta acción registra el reporte realizado. No envía una notificación a la SIC desde
               iWana y no se puede repetir.
-            </p>
-            <div className="flex justify-end gap-2">
-              <Button variant="secondary" onClick={() => setReported(null)}>
-                Cancelar
-              </Button>
-              <Button
-                disabled={saving || !reportedAt || !externalReference.trim()}
-                onClick={() => void markReported()}
-              >
-                {saving ? 'Guardando…' : 'Confirmar reporte'}
-              </Button>
-            </div>
-          </section>
-        </div>
-      ) : null}
+            </DialogDescription>
+          </DialogHeader>
+          {error ? (
+            <PortalAlert variant="error" title="No se completó la operación" description={error} />
+          ) : null}
+          <label className="block space-y-1 text-sm font-medium">
+            Fecha del reporte
+            <input
+              className={inputClass}
+              type="date"
+              value={reportedAt}
+              onChange={(event) => setReportedAt(event.target.value)}
+            />
+          </label>
+          <label className="block space-y-1 text-sm font-medium">
+            Referencia externa
+            <input
+              className={inputClass}
+              maxLength={100}
+              value={externalReference}
+              onChange={(event) => setExternalReference(event.target.value)}
+            />
+          </label>
+          <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
+            <Button
+              ref={cancelReportRef}
+              size="lg"
+              variant="secondary"
+              disabled={saving}
+              onClick={() => setReported(null)}
+            >
+              Cancelar
+            </Button>
+            <Button
+              size="lg"
+              disabled={saving || !reportedAt || !externalReference.trim()}
+              onClick={() => void markReported()}
+            >
+              {saving ? 'Guardando…' : 'Confirmar reporte'}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

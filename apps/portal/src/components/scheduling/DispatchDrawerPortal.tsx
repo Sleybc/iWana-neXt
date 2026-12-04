@@ -1,38 +1,31 @@
 'use client';
 
 import type { ReactNode } from 'react';
-import { ModalLayer } from '@iwana/ui';
-
-export type DispatchDrawerScope = 'mobile' | 'all';
+import { Dialog, DialogContent } from '@iwana/ui';
 
 interface DispatchDrawerPortalProps {
   open: boolean;
   onClose: () => void;
   children: ReactNode;
-  drawerScope?: DispatchDrawerScope;
+  title: string;
 }
 
 export function DispatchDrawerPortal({
   open,
   onClose,
   children,
-  drawerScope = 'all',
+  title,
 }: DispatchDrawerPortalProps) {
-  if (!open) {
-    return null;
-  }
-
-  // `drawerScope` es el único alcance responsive de la capa: en `mobile` el
-  // panel de despacho ya vive maquetado en el rail a partir de `xl`, así que la
-  // capa modal debe desaparecer ahí en vez de duplicarlo. Es exactamente el uso
-  // que el contrato reserva a `className` (alcance responsive y padding).
   return (
-    <ModalLayer
-      align="end"
-      onVeilClick={onClose}
-      {...(drawerScope === 'mobile' ? { className: 'xl:hidden' } : {})}
+    <Dialog
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) onClose();
+      }}
     >
-      {children}
-    </ModalLayer>
+      <DialogContent placement="end" aria-label={title}>
+        {children}
+      </DialogContent>
+    </Dialog>
   );
 }
