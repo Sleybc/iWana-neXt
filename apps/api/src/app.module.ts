@@ -1,6 +1,6 @@
 import './common/startup-node-env';
 import { BullModule } from '@nestjs/bullmq';
-import { MiddlewareConsumer, Module, NestModule, RequestMethod } from '@nestjs/common';
+import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
@@ -22,7 +22,7 @@ import { PlatformUsersModule } from './modules/platform-users/platform-users.mod
 import { MailerModule } from './modules/mailer/mailer.module';
 import { RedisModule } from './modules/redis/redis.module';
 import { TenantModule } from './modules/tenant/tenant.module';
-import { TenantMiddleware } from './modules/tenant/tenant.middleware';
+import { applyTenantMiddleware } from './modules/tenant/tenant-middleware.routes';
 import { CsrfGuard } from './modules/auth/guards/csrf.guard';
 import { CrmModule } from './modules/crm/crm.module';
 import { CommercialModule } from './modules/commercial/commercial.module';
@@ -280,23 +280,10 @@ function preloadDevelopmentLocalEnv(filePath: string): void {
 })
 export class AppModule implements NestModule {
   /**
-   * Aplica TenantMiddleware a las rutas que requieren contexto de tenant.
-   *
-   * EXCLUYE:
-   * - /tenants/** (administracion de plataforma — schema publico)
-   *
-   * Auth y futuros modulos tenant-scoped SI pasan por este middleware:
-   * - rutas protegidas: el tenant se resuelve desde claims verificados del JWT
-   * - rutas publicas de auth: fallback transitorio a X-Tenant-Slug
+   * Aplica TenantMiddleware a las rutas que requieren contexto de tenant. Excluye la
+   * administración de plataforma `/tenants/**` salvo `/tenants/me/**` (ver `applyTenantMiddleware`).
    */
   configure(consumer: MiddlewareConsumer): void {
-    consumer
-      .apply(TenantMiddleware)
-      .exclude(
-        { path: 'tenants', method: RequestMethod.ALL },
-        { path: 'tenants/*path', method: RequestMethod.ALL },
-        { path: 'health', method: RequestMethod.GET },
-      )
-      .forRoutes({ path: '*path', method: RequestMethod.ALL });
+    applyTenantMiddleware(consumer);
   }
 }
