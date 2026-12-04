@@ -6,7 +6,7 @@ import type {
   SubscribersDashboardSummary,
 } from '@/lib/api-client';
 import { formatBillingMoney } from '@/components/billing/billing-copy';
-import { DASHBOARD_TREND_REGISTRY, type DashboardTrendId } from './dashboard-role-composition';
+import { DASHBOARD_TREND_REGISTRY, type DashboardTrendId } from './dashboard-composition';
 import { formatDashboardMoneyCompact, formatDashboardNumber } from './dashboard-visuals';
 
 /**

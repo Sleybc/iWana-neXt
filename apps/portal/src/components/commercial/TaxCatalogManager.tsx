@@ -86,6 +86,8 @@ function SelectLabelWithHelp({ label, children }: { label: string; children: Rea
 
 interface TaxCatalogManagerProps {
   canEdit: boolean;
+  /** Borrar tiene su propia clave (`taxation.definitions.delete`); no se deduce de `canEdit`. */
+  canDelete: boolean;
 }
 
 // Formulario local con todos los campos posibles (crear + editar)
@@ -122,7 +124,8 @@ function normalizeTaxCode(value: string): string {
     .replace(/_+/g, '_');
 }
 
-export function TaxCatalogManager({ canEdit }: TaxCatalogManagerProps) {
+export function TaxCatalogManager({ canEdit, canDelete }: TaxCatalogManagerProps) {
+  const showActions = canEdit || canDelete;
   const [definitions, setDefinitions] = useState<TaxDefinition[]>([]);
   const [meta, setMeta] = useState<CommercialListMeta | null>(null);
   const [listParams, setListParams] = useState<CommercialListParams>({
@@ -423,7 +426,7 @@ export function TaxCatalogManager({ canEdit }: TaxCatalogManagerProps) {
                     <PortalDataTableHead>Tratamiento</PortalDataTableHead>
                     <PortalDataTableHead>Contexto</PortalDataTableHead>
                     <PortalDataTableHead>Tasa</PortalDataTableHead>
-                    {canEdit && <PortalDataTableHead>Acciones</PortalDataTableHead>}
+                    {showActions && <PortalDataTableHead>Acciones</PortalDataTableHead>}
                   </tr>
                 </thead>
                 <tbody className={portalDataTableBodyClassName}>
@@ -463,28 +466,32 @@ export function TaxCatalogManager({ canEdit }: TaxCatalogManagerProps) {
                           <span className="text-gray-400">—</span>
                         )}
                       </td>
-                      {canEdit && (
+                      {showActions && (
                         <td className={portalDataTableCellClassName}>
                           <div className="flex flex-wrap items-center gap-2">
-                            <PortalActionHintButton
-                              variant="secondary"
-                              aria-label={`Editar definición tributaria ${def.name}`}
-                              hint="Editar"
-                              onClick={() => openEditForm(def)}
-                            >
-                              <Pencil className="h-4 w-4" aria-hidden="true" />
-                            </PortalActionHintButton>
-                            <PortalActionHintButton
-                              variant="softDestructive"
-                              aria-label={`Eliminar definición tributaria ${def.name}`}
-                              hint="Eliminar"
-                              onClick={() => {
-                                setActionError(null);
-                                setDeleteTarget(def);
-                              }}
-                            >
-                              <Trash2 className="h-4 w-4" aria-hidden="true" />
-                            </PortalActionHintButton>
+                            {canEdit && (
+                              <PortalActionHintButton
+                                variant="secondary"
+                                aria-label={`Editar definición tributaria ${def.name}`}
+                                hint="Editar"
+                                onClick={() => openEditForm(def)}
+                              >
+                                <Pencil className="h-4 w-4" aria-hidden="true" />
+                              </PortalActionHintButton>
+                            )}
+                            {canDelete && (
+                              <PortalActionHintButton
+                                variant="softDestructive"
+                                aria-label={`Eliminar definición tributaria ${def.name}`}
+                                hint="Eliminar"
+                                onClick={() => {
+                                  setActionError(null);
+                                  setDeleteTarget(def);
+                                }}
+                              >
+                                <Trash2 className="h-4 w-4" aria-hidden="true" />
+                              </PortalActionHintButton>
+                            )}
                           </div>
                         </td>
                       )}

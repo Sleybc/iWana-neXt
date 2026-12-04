@@ -1,9 +1,22 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { AccessPermissionKey } from '@iwana/shared';
 import type { CommercialDashboardSummary } from '@/lib/api-client';
 import { CommercialAlertsStrip } from './CommercialAlertsStrip';
 
 const pushMock = jest.fn();
+const grantedPermissions = new Set<AccessPermissionKey>();
+
+jest.mock('@/components/access-control/permissions-context', () => ({
+  usePermissions: (() => {
+    let context: Record<string, unknown> | undefined;
+    return () =>
+      (context ??= {
+        status: 'ready',
+        hasPermission: (key: AccessPermissionKey) => grantedPermissions.has(key),
+      });
+  })(),
+}));
 
 jest.mock('next/navigation', () => ({
   useRouter: (() => {
@@ -50,6 +63,8 @@ function buildSummary(
 describe('CommercialAlertsStrip', () => {
   beforeEach(() => {
     pushMock.mockReset();
+    grantedPermissions.clear();
+    grantedPermissions.add(AccessPermissionKey.TAXATION_READ);
   });
   it('muestra skeleton mientras carga, sin depender del summary', () => {
     render(<CommercialAlertsStrip summary={null} isLoading />);
@@ -173,6 +188,36 @@ describe('CommercialAlertsStrip', () => {
 
     expect(pushMock).toHaveBeenCalledWith('/dashboard/settings/rules?tab=tax-rules-app');
     expect(onNavigateTab).not.toHaveBeenCalled();
+  });
+
+  it('F-10: sin taxation.read la alerta de reglas informa pero no ofrece el enlace a Reglas', () => {
+    grantedPermissions.clear();
+
+    render(
+      <CommercialAlertsStrip
+        summary={buildSummary({ rulesGapCount: 8, taxRulesCoverageGapCount: 8 })}
+        onNavigateTab={jest.fn()}
+      />,
+    );
+
+    expect(screen.getByText('Reglas incompletas')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Revisar reglas' })).not.toBeInTheDocument();
+  });
+
+  it('F-10: la restricción de Reglas no quita las acciones de las demás alertas', async () => {
+    grantedPermissions.clear();
+    const user = userEvent.setup();
+    const onNavigateTab = jest.fn();
+
+    render(
+      <CommercialAlertsStrip
+        summary={buildSummary({ offersAtRiskCount: 1 })}
+        onNavigateTab={onNavigateTab}
+      />,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Ver ofertas' }));
+    expect(onNavigateTab).toHaveBeenCalled();
   });
 
   it('omite las acciones cuando no hay handler ni destino federado', () => {

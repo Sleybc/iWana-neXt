@@ -16,6 +16,7 @@ import {
   casesSeriesFixture,
   subscribersSummaryFixture,
 } from './dashboard-series-test-fixtures';
+import { STANDARD_TEMPLATE_DASHBOARD_KEYS } from './dashboard-template-fixtures';
 
 const useAuthMock = jest.fn();
 const usePermissionsMock = jest.fn();
@@ -24,7 +25,7 @@ jest.mock('@/components/access-control/permissions-context', () => ({
   usePermissions: () => usePermissionsMock(),
 }));
 
-/** Contexto estable (misma referencia entre renders). Por defecto, modo degradado: decide el API. */
+/** Contexto estable (misma referencia entre renders). Los tests parten de la plantilla estándar del perfil simulado (`mockRolePermissions`). */
 function mockPermissions(
   status: 'ready' | 'loading' | 'degraded',
   permissions: AccessPermissionKey[] = [],
@@ -42,6 +43,36 @@ function mockPermissions(
 jest.mock('@/components/auth/AuthProvider', () => ({
   useAuth: () => useAuthMock(),
 }));
+
+const K = AccessPermissionKey;
+const DASHBOARD_KEYS_BY_ROLE = STANDARD_TEMPLATE_DASHBOARD_KEYS;
+const roleContexts = new Map<string, ReturnType<typeof buildContext>>();
+
+function buildContext(
+  status: 'ready' | 'loading' | 'degraded',
+  permissions: AccessPermissionKey[],
+) {
+  return {
+    status,
+    effectivePermissions: new Set<AccessPermissionKey>(permissions),
+    hasPermission: (permission: AccessPermissionKey) => permissions.includes(permission),
+    hasAnyPermission: (required: readonly AccessPermissionKey[]) =>
+      required.some((permission) => permissions.includes(permission)),
+    retry: jest.fn(),
+  };
+}
+
+/** Permisos listos con el conjunto de claves del perfil de la sesión simulada (estable por perfil). */
+function mockRolePermissions() {
+  roleContexts.clear();
+  usePermissionsMock.mockImplementation(() => {
+    const role = (useAuthMock()?.user?.role ?? '') as UserRole;
+    if (!roleContexts.has(role)) {
+      roleContexts.set(role, buildContext('ready', [...(DASHBOARD_KEYS_BY_ROLE[role] ?? [])]));
+    }
+    return roleContexts.get(role);
+  });
+}
 
 jest.mock('next/link', () => {
   return function MockLink({
@@ -312,7 +343,7 @@ function mockAdminApis() {
 describe('DashboardClient', () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    mockPermissions('degraded');
+    mockRolePermissions();
     __resetDashboardSessionCacheForTests();
     __resetAuditFeedCacheForTests();
     useAuthMock.mockReturnValue({
@@ -340,16 +371,38 @@ describe('DashboardClient', () => {
     expect(getPublicBranding).toHaveBeenCalled();
   });
 
-  it('muestra una salida segura cuando la sesión no trae un rol reconocible', () => {
-    useAuthMock.mockReturnValue({
-      user: { id: 'u-unknown', role: 'ROLE_NOT_REGISTERED', tenantId: 't-1' },
-      isLoading: false,
-    });
+  it('F-06: sin conjunto de permisos confirmado no decide por rol y ofrece reintentar', async () => {
+    const context = { ...buildContext('degraded', []), retry: jest.fn() };
+    usePermissionsMock.mockReturnValue(context);
 
     render(<DashboardClient />);
 
-    expect(screen.getByText('No pudimos determinar tu perfil de acceso.')).toBeInTheDocument();
+    expect(screen.getByText('No pudimos verificar tu acceso')).toBeInTheDocument();
     expect(getPublicBranding).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
+    expect(context.retry).toHaveBeenCalledTimes(1);
+  });
+
+  it('F-06: mientras cargan los permisos muestra el estado de verificación y no pide fuentes', () => {
+    usePermissionsMock.mockReturnValue(buildContext('loading', []));
+
+    render(<DashboardClient />);
+
+    expect(screen.getByText('Verificando tu acceso')).toBeInTheDocument();
+    expect(getPublicBranding).not.toHaveBeenCalled();
+    expect(getSummary).not.toHaveBeenCalled();
+  });
+
+  it('F-06: una persona sin ninguna clave del inicio ve su ficha de empresa y no pide resúmenes', async () => {
+    usePermissionsMock.mockReturnValue(buildContext('ready', [K.TENANT_READ]));
+
+    render(<DashboardClient />);
+
+    await waitFor(() => expect(getMe).toHaveBeenCalled());
+    expect(getSummary).not.toHaveBeenCalled();
+    expect(wfmGetSummary).not.toHaveBeenCalled();
+    expect(assuranceGetSummary).not.toHaveBeenCalled();
+    expect(billingSummary).not.toHaveBeenCalled();
   });
 
   it('sincroniza A-3: summary estrecho sin campos de marca', async () => {
@@ -872,12 +925,15 @@ describe('DashboardClient', () => {
     });
 
     expect(wfmGetSummary).not.toHaveBeenCalled();
+    expect(cutoffAgenda).not.toHaveBeenCalled();
+    expect(listScheduleEvents).not.toHaveBeenCalled();
     expect(screen.getByRole('link', { name: 'Programación, Sin dato' })).toHaveAttribute(
       'href',
       '/dashboard/scheduling/agenda',
     );
     expect(screen.queryByLabelText('Indicadores núcleo')).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Foco de hoy' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Hoy en agenda' })).not.toBeInTheDocument();
   });
 
   it('B1b: vista base no monta la banda', async () => {
@@ -929,8 +985,8 @@ describe('DashboardClient', () => {
 
   it('B0–B3 ADMIN: identidad, pulso en una superficie, cola de atención y áreas', async () => {
     mockPermissions('ready', [
+      ...(DASHBOARD_KEYS_BY_ROLE[UserRole.ADMIN] ?? []),
       AccessPermissionKey.NETWORK_CATALOG_READ,
-      AccessPermissionKey.BILLING_DASHBOARD_READ,
     ]);
     render(<DashboardClient />);
 
@@ -1309,7 +1365,7 @@ describe('DashboardClient', () => {
 describe('DashboardClient · Fase 2 (recaudo, cartera, neto y tendencia)', () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    mockPermissions('degraded');
+    mockRolePermissions();
     __resetDashboardSessionCacheForTests();
     __resetAuditFeedCacheForTests();
     useAuthMock.mockReturnValue({
@@ -1524,10 +1580,13 @@ describe('DashboardClient · Fase 2 (recaudo, cartera, neto y tendencia)', () =>
     expect(await screen.findByRole('link', { name: /^Recaudo del mes: / })).toBeInTheDocument();
   });
 
-  // ADR-120 D-3: la composición sigue por rol (atajo hasta la ola 7), pero la llamada exige la clave.
+  // ADR-120 D-3: la composición y la llamada salen de las claves efectivas (F-06), no del rol.
   it('con permisos resueltos y sin billing.dashboard.read no pide el resumen de facturación', async () => {
     asRole(UserRole.SALES);
-    mockPermissions('ready', [AccessPermissionKey.CRM_SUBSCRIBERS_LIST]);
+    mockPermissions('ready', [
+      AccessPermissionKey.CRM_SUBSCRIBERS_LIST,
+      AccessPermissionKey.CRM_SUBSCRIBERS_DASHBOARD_READ,
+    ]);
     render(<DashboardClient />);
 
     expect(

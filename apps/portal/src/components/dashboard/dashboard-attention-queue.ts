@@ -14,7 +14,7 @@ import {
   type DashboardAttentionId,
   type DashboardDataSourceId,
   type DashboardMetricSourceStatus,
-} from './dashboard-role-composition';
+} from './dashboard-composition';
 
 export type DashboardAttentionSeverity = 'at-risk' | 'attention';
 

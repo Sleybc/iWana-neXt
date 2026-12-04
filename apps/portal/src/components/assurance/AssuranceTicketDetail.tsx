@@ -1036,7 +1036,7 @@ export function AssuranceTicketDetail({
                     variant="warning"
                     density="compact"
                     title="Acciones restringidas"
-                    description="Tu rol solo tiene acceso de lectura sobre este caso."
+                    description="Solo puedes consultar este caso. Para actuar sobre él, debe estar asignado a ti o necesitas acceso para gestionar todos los tickets."
                   />
                 ) : null}
 

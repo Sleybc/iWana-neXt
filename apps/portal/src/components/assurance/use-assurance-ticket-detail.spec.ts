@@ -21,6 +21,7 @@ import type {
 import { ApiError, assuranceApi, usersApi } from '@/lib/api-client';
 import {
   ASSURANCE_ACTION_MESSAGES,
+  canOperateAssuranceTicket,
   getAssuranceAccess,
   loadOperationalUsers,
   mapAssuranceError,
@@ -156,19 +157,54 @@ describe('getAssuranceAccess', () => {
 
   // Ola 4 de ADR-120: el acceso sigue a la clave de la ruta, nunca al rol.
   it.each([
-    ['gestión total', [K.ASSURANCE_TICKETS_READ, K.ASSURANCE_TICKETS_MANAGE], true, true, true],
-    ['lectura total sola (auditoría)', [K.ASSURANCE_TICKETS_READ], true, false, false],
-    ['lectura de asignados sola', [K.ASSURANCE_TICKETS_READ_ASSIGNED], true, false, false],
+    ['gestión total', [K.ASSURANCE_TICKETS_READ, K.ASSURANCE_TICKETS_MANAGE], true, true],
+    ['lectura total sola (auditoría)', [K.ASSURANCE_TICKETS_READ], true, false],
+    ['lectura de asignados sola', [K.ASSURANCE_TICKETS_READ_ASSIGNED], true, false],
     [
       'lectura y gestión de asignados',
       [K.ASSURANCE_TICKETS_READ_ASSIGNED, K.ASSURANCE_TICKETS_MANAGE_ASSIGNED],
       true,
       false,
-      true,
     ],
-    ['sin claves de la mesa de ayuda', [], false, false, false],
-  ])('con %s: ver=%s, gestionar=%s, operar=%s', (_name, keys, canView, canManage, canOperate) => {
-    expect(getAssuranceAccess(grant(...keys))).toEqual({ canView, canManage, canOperate });
+    ['sin claves de la mesa de ayuda', [], false, false],
+  ])('con %s: ver=%s, gestionar=%s', (_name, keys, canView, canManage) => {
+    expect(getAssuranceAccess(grant(...keys))).toEqual({ canView, canManage });
+  });
+});
+
+describe('canOperateAssuranceTicket (F-25)', () => {
+  const K = AccessPermissionKey;
+  const grant =
+    (...keys: AccessPermissionKey[]) =>
+    (key: AccessPermissionKey) =>
+      keys.includes(key);
+  const mine = { assignedUserId: 'user-1' };
+  const theirs = { assignedUserId: 'user-2' };
+  const unassigned = { assignedUserId: null };
+
+  it('con manage opera cualquier ticket, también el ajeno y el sin responsable', () => {
+    const hasPermission = grant(K.ASSURANCE_TICKETS_MANAGE);
+    for (const ticket of [mine, theirs, unassigned]) {
+      expect(canOperateAssuranceTicket(hasPermission, ticket, 'user-1')).toBe(true);
+    }
+  });
+
+  it('con solo manage_assigned opera el ticket asignado a la persona y ningún otro', () => {
+    const hasPermission = grant(K.ASSURANCE_TICKETS_MANAGE_ASSIGNED);
+    expect(canOperateAssuranceTicket(hasPermission, mine, 'user-1')).toBe(true);
+    expect(canOperateAssuranceTicket(hasPermission, theirs, 'user-1')).toBe(false);
+    expect(canOperateAssuranceTicket(hasPermission, unassigned, 'user-1')).toBe(false);
+  });
+
+  it('con manage_assigned no decide a favor sin ticket cargado ni sesión', () => {
+    const hasPermission = grant(K.ASSURANCE_TICKETS_MANAGE_ASSIGNED);
+    expect(canOperateAssuranceTicket(hasPermission, null, 'user-1')).toBe(false);
+    expect(canOperateAssuranceTicket(hasPermission, mine, undefined)).toBe(false);
+  });
+
+  it('solo con lectura, aunque el ticket sea suyo, no opera', () => {
+    const hasPermission = grant(K.ASSURANCE_TICKETS_READ, K.ASSURANCE_TICKETS_READ_ASSIGNED);
+    expect(canOperateAssuranceTicket(hasPermission, mine, 'user-1')).toBe(false);
   });
 });
 

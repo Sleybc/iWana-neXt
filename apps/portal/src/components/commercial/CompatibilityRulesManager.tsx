@@ -99,7 +99,7 @@ function toLocalDateValue(date: Date | undefined): string {
 
 function mapLoadError(error: unknown): string {
   if (error instanceof ApiError) {
-    if (error.status === 403) return 'Tu rol no tiene permisos para consultar las reglas.';
+    if (error.status === 403) return 'No tienes acceso para consultar las reglas.';
     return error.message;
   }
   return 'No fue posible cargar las reglas de compatibilidad.';

@@ -10,10 +10,10 @@ import {
 } from '@/components/dashboard/dashboard-attention-queue';
 import {
   DASHBOARD_ATTENTION_SOURCES,
-  getDashboardRoleComposition,
-  isUserRole,
+  composeDashboard,
   type DashboardAttentionId,
-} from '@/components/dashboard/dashboard-role-composition';
+} from '@/components/dashboard/dashboard-composition';
+import { usePermissions } from '@/components/access-control/permissions-context';
 import { assuranceApi, commercialApi, networkApi, wfmApi } from '@/lib/api-client';
 import {
   readDashboardSessionCache,
@@ -94,12 +94,14 @@ export function NavCountersProvider({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const { user } = useAuth();
   const resolveVisibility = useNavVisibility();
+  const { hasPermission } = usePermissions();
   const [sources, setSources] = useState<AttentionCountSources>({});
   const loadedAt = useRef<Partial<Record<CounterSource, number>>>({});
 
   const role = user?.role ?? '';
   const userId = user?.id ?? '';
-  const rowsAllowed = isUserRole(role) ? getDashboardRoleComposition(role).attentionIds : [];
+  // Las filas salen de las claves efectivas, igual que la cola del inicio.
+  const rowsAllowed = composeDashboard(hasPermission).attentionIds;
   const eligible = NAV_COUNTERS.filter(
     ({ item, row }) => rowsAllowed.includes(row) && resolveVisibility(item) === 'visible',
   );

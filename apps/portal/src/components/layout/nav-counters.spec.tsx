@@ -2,6 +2,8 @@ import React from 'react';
 import { act, render, screen } from '@testing-library/react';
 import { AccessPermissionKey, UserRole } from '@iwana/shared';
 import { TooltipProvider } from '@iwana/ui';
+import { DASHBOARD_SOURCE_PERMISSIONS } from '@/components/dashboard/dashboard-composition';
+import { STANDARD_TEMPLATE_DASHBOARD_KEYS } from '@/components/dashboard/dashboard-template-fixtures';
 import { attentionCounts } from '@/components/dashboard/dashboard-attention-queue';
 import {
   clearDashboardSessionCache,
@@ -51,6 +53,17 @@ jest.mock('next/link', () => {
 jest.mock('./TenantSeal', () => ({ TenantSeal: () => null }));
 
 const ALL_PERMISSIONS = Object.values(AccessPermissionKey);
+const K = AccessPermissionKey;
+// Claves reales de la plantilla de cada perfil (fixture único del inicio). El resto del catálogo, salvo las
+// claves del inicio, se concede entero para que la visibilidad de los ítems no sea lo que se pruebe.
+const DASHBOARD_UNIVERSE = new Set<AccessPermissionKey>(
+  Object.values(DASHBOARD_SOURCE_PERMISSIONS).flat().concat(K.COMMERCIAL_OFFERS_READ),
+);
+const asProfile = (role: UserRole, ...extra: AccessPermissionKey[]) => [
+  ...ALL_PERMISSIONS.filter((p) => !DASHBOARD_UNIVERSE.has(p)),
+  ...(STANDARD_TEMPLATE_DASHBOARD_KEYS[role] ?? []),
+  ...extra,
+];
 const SUMMARIES = {
   assurance: { breachedCount: 3, atRiskCount: 1 },
   wfm: { overdueCount: 2 },
@@ -63,6 +76,7 @@ function signIn(role: UserRole, permissions: AccessPermissionKey[] = ALL_PERMISS
   usePermissionsMock.mockReturnValue({
     status: 'ready',
     effectivePermissions: new Set(permissions),
+    hasPermission: (permission: AccessPermissionKey) => permissions.includes(permission),
     hasAnyPermission: (required: readonly AccessPermissionKey[]) =>
       required.some((permission) => permissions.includes(permission)),
   });
@@ -197,7 +211,7 @@ describe('contadores del menú (spec 2026-11-30 §2)', () => {
   });
 
   it('CA-3: SUPPORT no pide las fuentes de Aprovisionamiento ni Comercial', async () => {
-    signIn(UserRole.SUPPORT);
+    signIn(UserRole.SUPPORT, asProfile(UserRole.SUPPORT));
 
     renderMenu();
 
@@ -205,18 +219,17 @@ describe('contadores del menú (spec 2026-11-30 §2)', () => {
       name: 'Mesa de ayuda, 3 casos superaron su tiempo de atención',
     });
     expect(requestedSources().sort()).toEqual(['assurance', 'wfm']);
-    // El menú sigue al permiso, no al rol (ADR-120 ola 2): el ítem se ve, sin cifra y sin pedir su fuente.
-    expect(screen.getByRole('link', { name: 'Aprovisionamiento' })).toHaveTextContent(
-      /^Aprovisionamiento$/,
-    );
+    // El menú sigue al permiso, no al rol (ADR-120 ola 2): Comercial se ve por su clave, sin cifra y sin
+    // pedir su fuente; Aprovisionamiento no aparece porque la plantilla no trae su clave.
     expect(screen.getByRole('link', { name: 'Comercial' })).toHaveTextContent(/^Comercial$/);
+    expect(screen.queryByRole('link', { name: 'Aprovisionamiento' })).not.toBeInTheDocument();
   });
 
   it.each([
     [UserRole.NOC, ['assurance', 'provisioning', 'wfm']],
     [UserRole.SALES, ['commercial']],
   ])('CA-3: %s solo pide las fuentes de sus filas', async (role, sources) => {
-    signIn(role);
+    signIn(role, asProfile(role));
 
     renderMenu();
     await act(async () => undefined);
@@ -225,7 +238,7 @@ describe('contadores del menú (spec 2026-11-30 §2)', () => {
   });
 
   it('CA-3: sin el permiso del ítem no se pide su fuente', async () => {
-    signIn(UserRole.ADMIN, [AccessPermissionKey.ASSURANCE_TICKETS_READ]);
+    signIn(UserRole.ADMIN, [K.ASSURANCE_TICKETS_READ, K.ASSURANCE_DASHBOARD_READ]);
 
     renderMenu();
 
@@ -238,7 +251,7 @@ describe('contadores del menú (spec 2026-11-30 §2)', () => {
   it.each([UserRole.TECHNICIAN, UserRole.CONTRACTOR, UserRole.AUDITOR])(
     'CA-4: %s no ve contadores ni dispara peticiones',
     async (role) => {
-      signIn(role);
+      signIn(role, asProfile(role));
 
       renderMenu();
       await act(async () => undefined);
@@ -253,6 +266,7 @@ describe('contadores del menú (spec 2026-11-30 §2)', () => {
     usePermissionsMock.mockReturnValue({
       status: 'loading',
       effectivePermissions: new Set(),
+      hasPermission: () => false,
       hasAnyPermission: () => false,
     });
 

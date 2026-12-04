@@ -1,8 +1,5 @@
 import { resolveModuleHealthChip, type ModuleHealthSnapshot } from './dashboard-module-health';
-import type {
-  DashboardDataSourceId,
-  DashboardMetricSourceStatus,
-} from './dashboard-role-composition';
+import type { DashboardDataSourceId, DashboardMetricSourceStatus } from './dashboard-composition';
 
 function snapshot(overrides: Partial<ModuleHealthSnapshot> = {}): ModuleHealthSnapshot {
   const requested = new Set<DashboardDataSourceId>([

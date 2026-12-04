@@ -79,73 +79,83 @@ export function CalendarSettingsClient() {
   const canManageHours = hasPermission(AccessPermissionKey.ORGANIZATION_HOURS_MANAGE);
   const canRead = permissionsStatus === 'degraded' || canManageHours;
   const canEdit = canManageHours;
+  // El listado de sedes pide `organization.sites.read`, que no viene con `hours.manage`: sin esa
+  // clave no se pide (sería un 403 seguro) y el horario por sede explica qué falta. En degradado
+  // se intenta y decide el API.
+  const canListSites =
+    permissionsStatus === 'degraded' || hasPermission(AccessPermissionKey.ORGANIZATION_SITES_READ);
   // Eventualidades operativas (WFM): listar con `dispatch.read`; crear, cambiar estado y borrar
   // con `eventualities.manage`.
   const canReadEventualities = hasPermission(AccessPermissionKey.WFM_DISPATCH_READ);
   const canEditEventualities = hasPermission(AccessPermissionKey.WFM_EVENTUALITIES_MANAGE);
-  const loadData = useCallback(async (options?: { initial?: boolean }) => {
-    const requestSequence = loadRequestSequenceRef.current + 1;
-    loadRequestSequenceRef.current = requestSequence;
-    const initial = options?.initial === true;
+  const loadData = useCallback(
+    async (options?: { initial?: boolean }) => {
+      const requestSequence = loadRequestSequenceRef.current + 1;
+      loadRequestSequenceRef.current = requestSequence;
+      const initial = options?.initial === true;
 
-    if (initial) setIsLoading(true);
-    else setIsRefreshing(true);
-    setError(null);
-    setResourceErrors(emptyResourceErrors);
-    setRefreshNotice(null);
+      if (initial) setIsLoading(true);
+      else setIsRefreshing(true);
+      setError(null);
+      setResourceErrors(emptyResourceErrors);
+      setRefreshNotice(null);
 
-    try {
-      // Carga los tres recursos en paralelo para minimizar latencia
-      const [hoursResult, sitesResult, exceptionsResult] = await Promise.allSettled([
-        organizationApi.getCompanyHours(),
-        organizationApi.list({ page: 1, limit: 100 }),
-        organizationApi.getExceptions(),
-      ]);
+      try {
+        // Carga los tres recursos en paralelo para minimizar latencia
+        const [hoursResult, sitesResult, exceptionsResult] = await Promise.allSettled([
+          organizationApi.getCompanyHours(),
+          canListSites
+            ? organizationApi.list({ page: 1, limit: 100 })
+            : Promise.resolve({ data: [] as OrganizationSiteSummary[] }),
+          organizationApi.getExceptions(),
+        ]);
 
-      if (loadRequestSequenceRef.current !== requestSequence) return;
+        if (loadRequestSequenceRef.current !== requestSequence) return;
 
-      if (hoursResult.status === 'fulfilled') {
-        setCompanyHours(hoursResult.value);
-        setLoadedResources((current) => ({ ...current, companyHours: true }));
-      }
+        if (hoursResult.status === 'fulfilled') {
+          setCompanyHours(hoursResult.value);
+          setLoadedResources((current) => ({ ...current, companyHours: true }));
+        }
 
-      if (sitesResult.status === 'fulfilled') {
-        setSites(sitesResult.value.data);
-        setLoadedResources((current) => ({ ...current, sites: true }));
-      }
+        if (sitesResult.status === 'fulfilled') {
+          setSites(sitesResult.value.data);
+          setLoadedResources((current) => ({ ...current, sites: true }));
+        }
 
-      if (exceptionsResult.status === 'fulfilled') {
-        setExceptions(exceptionsResult.value);
-        setLoadedResources((current) => ({ ...current, exceptions: true }));
-      }
+        if (exceptionsResult.status === 'fulfilled') {
+          setExceptions(exceptionsResult.value);
+          setLoadedResources((current) => ({ ...current, exceptions: true }));
+        }
 
-      setResourceErrors({
-        companyHours:
-          hoursResult.status === 'rejected' ? CALENDAR_SETTINGS_COPY.organizationLoadError : null,
-        sites: sitesResult.status === 'rejected' ? CALENDAR_SETTINGS_COPY.siteLoadError : null,
-        exceptions:
+        setResourceErrors({
+          companyHours:
+            hoursResult.status === 'rejected' ? CALENDAR_SETTINGS_COPY.organizationLoadError : null,
+          sites: sitesResult.status === 'rejected' ? CALENDAR_SETTINGS_COPY.siteLoadError : null,
+          exceptions:
+            exceptionsResult.status === 'rejected'
+              ? CALENDAR_SETTINGS_COPY.exceptionsLoadError
+              : null,
+        });
+
+        // Si los tres fallan, muestra error global
+        if (
+          hoursResult.status === 'rejected' &&
+          (sitesResult.status === 'rejected' || !canListSites) &&
           exceptionsResult.status === 'rejected'
-            ? CALENDAR_SETTINGS_COPY.exceptionsLoadError
-            : null,
-      });
-
-      // Si los tres fallan, muestra error global
-      if (
-        hoursResult.status === 'rejected' &&
-        sitesResult.status === 'rejected' &&
-        exceptionsResult.status === 'rejected'
-      ) {
+        ) {
+          setError(CALENDAR_SETTINGS_COPY.calendarLoadError);
+        }
+      } catch {
         setError(CALENDAR_SETTINGS_COPY.calendarLoadError);
+      } finally {
+        if (loadRequestSequenceRef.current === requestSequence) {
+          setIsLoading(false);
+          setIsRefreshing(false);
+        }
       }
-    } catch {
-      setError(CALENDAR_SETTINGS_COPY.calendarLoadError);
-    } finally {
-      if (loadRequestSequenceRef.current === requestSequence) {
-        setIsLoading(false);
-        setIsRefreshing(false);
-      }
-    }
-  }, []);
+    },
+    [canListSites],
+  );
 
   useEffect(() => {
     if (authLoading || !permissionsResolved) return;
@@ -356,7 +366,19 @@ export function CalendarSettingsClient() {
             aria-label={CALENDAR_SETTINGS_COPY.sitePanelTitle}
             className="order-2 min-w-0"
           >
-            {resourceErrors.sites && !loadedResources.sites ? (
+            {!canListSites ? (
+              <PortalPanel
+                eyebrow={CALENDAR_SETTINGS_COPY.siteEyebrow}
+                title={CALENDAR_SETTINGS_COPY.sitePanelTitle}
+                description={CALENDAR_SETTINGS_COPY.sitePanelDescription}
+              >
+                <PortalAlert
+                  variant="info"
+                  title={CALENDAR_SETTINGS_COPY.siteListRestrictedTitle}
+                  description={CALENDAR_SETTINGS_COPY.siteListRestrictedDescription}
+                />
+              </PortalPanel>
+            ) : resourceErrors.sites && !loadedResources.sites ? (
               renderUnavailablePanel({
                 eyebrow: CALENDAR_SETTINGS_COPY.siteEyebrow,
                 title: CALENDAR_SETTINGS_COPY.sitePanelTitle,

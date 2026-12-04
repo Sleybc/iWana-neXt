@@ -4,10 +4,7 @@ import {
   resolveAttentionQueue,
   type DashboardAttentionInput,
 } from './dashboard-attention-queue';
-import type {
-  DashboardDataSourceId,
-  DashboardMetricSourceStatus,
-} from './dashboard-role-composition';
+import type { DashboardDataSourceId, DashboardMetricSourceStatus } from './dashboard-composition';
 
 function input(
   overrides: Partial<DashboardAttentionInput> & {

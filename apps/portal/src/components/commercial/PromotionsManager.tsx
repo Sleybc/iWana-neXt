@@ -105,7 +105,7 @@ function formatRange(validFrom: string, validTo: string): string {
 function mapLoadError(error: unknown): string {
   if (error instanceof ApiError) {
     if (error.status === 403) {
-      return 'Tu rol no tiene permisos para consultar promociones.';
+      return 'No tienes acceso para consultar promociones.';
     }
 
     return error.message;

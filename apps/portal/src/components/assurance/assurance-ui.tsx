@@ -37,7 +37,7 @@ export function AssuranceSectionCard({
 }
 
 /**
- * Sesión no resuelta o rol sin acceso a la mesa de ayuda. Igual en la bandeja y en la página del
+ * Sesión no resuelta o sin acceso a la mesa de ayuda. Igual en la bandeja y en la página del
  * ticket (spec MOD10 §3 K: misma carga y permisos).
  */
 export function AssuranceAccessState({ reason }: { reason: 'session' | 'role' }) {
@@ -60,8 +60,8 @@ export function AssuranceAccessState({ reason }: { reason: 'session' | 'role' })
       <PageHeader title="Mesa de ayuda" subtitle="Acceso restringido" />
       <PortalAlert
         variant="warning"
-        title="Tu rol no tiene acceso a esta vista"
-        description="La mesa de ayuda del portal solo está disponible para operación de soporte, NOC y equipos técnicos autorizados."
+        title="No tienes acceso a esta vista"
+        description="Para usar la mesa de ayuda necesitas un perfil de acceso con tickets. Solicítalo a una persona administradora."
         icon={ShieldAlert}
       />
     </div>

@@ -12,12 +12,7 @@ import {
   type ReactNode,
   type Ref,
 } from 'react';
-import {
-  AccessPermissionKey,
-  ExpedienteStatus,
-  UserRole,
-  type SubscriberQueueCounts,
-} from '@iwana/shared';
+import { AccessPermissionKey, ExpedienteStatus, type SubscriberQueueCounts } from '@iwana/shared';
 import {
   AttentionQueue,
   Badge,
@@ -93,9 +88,9 @@ import { dashboardDayKey, dashboardDayRange } from './dashboard-day';
 import {
   DASHBOARD_AREA_REGISTRY,
   DASHBOARD_ATTENTION_SOURCES,
+  DASHBOARD_SOURCE_PERMISSIONS,
   DASHBOARD_TREND_REGISTRY,
-  getDashboardRoleComposition,
-  isUserRole,
+  composeDashboard,
   resolveDashboardBlock,
   resolveDashboardDataSources,
   resolveDashboardMetric,
@@ -107,8 +102,8 @@ import {
   type DashboardDataSourceId,
   type DashboardMetricId,
   type DashboardModuleHealthId,
-  type DashboardRoleComposition,
-} from './dashboard-role-composition';
+  type DashboardComposition,
+} from './dashboard-composition';
 import { resolveModuleHealthChip, type ModuleHealthSnapshot } from './dashboard-module-health';
 import { attentionCounts, resolveAttentionQueue } from './dashboard-attention-queue';
 import {
@@ -995,20 +990,24 @@ function CommercialAttentionBlock({
 function renderDashboardBlock({
   blockId,
   sources,
-  composition,
   highlightCommercial,
   onRetrySource,
-  role,
+  historyMinimized,
+  plansOnlyCommercial,
+  fieldAttentionMax,
   today,
   timeZone,
   commercialHeadingRef,
 }: {
   blockId: DashboardBlockId;
   sources: DashboardSourcesState;
-  composition: DashboardRoleComposition;
   highlightCommercial: boolean;
   onRetrySource: (sourceId: DashboardDataSourceId) => void;
-  role: UserRole;
+  /** El historial es lo único que se compone: vista breve, sin «ver todo». */
+  historyMinimized: boolean;
+  /** Sin `commercial.offers.read` la atención comercial solo lista lo de precios y reglas. */
+  plansOnlyCommercial: boolean;
+  fieldAttentionMax: number;
   today: string;
   timeZone: string;
   commercialHeadingRef?: Ref<HTMLHeadingElement> | undefined;
@@ -1046,7 +1045,7 @@ function renderDashboardBlock({
         <FieldAttentionBlock
           key={blockId}
           sources={sources}
-          maxItems={role === UserRole.SUPPORT ? 3 : 5}
+          maxItems={fieldAttentionMax}
           onRetry={() => onRetrySource('wfm')}
         />
       );
@@ -1056,7 +1055,7 @@ function renderDashboardBlock({
           key={blockId}
           sources={sources}
           highlight={highlightCommercial}
-          accountantOnly={composition.primaryActionId === 'review-plans-without-price'}
+          accountantOnly={plansOnlyCommercial}
           headingRef={commercialHeadingRef}
           onRetry={() => onRetrySource('commercial')}
         />
@@ -1068,12 +1067,12 @@ function renderDashboardBlock({
       return (
         <section key={blockId} aria-label={resolveDashboardBlock(blockId).title}>
           <RecentActivityPanel
-            dashboardPreview={role === UserRole.ADMIN}
+            dashboardPreview={!historyMinimized}
             entries={audit.data}
             status={audit.status}
             error={audit.error}
             onRetry={() => onRetrySource('audit')}
-            minimized={role === UserRole.AUDITOR}
+            minimized={historyMinimized}
           />
         </section>
       );
@@ -1170,40 +1169,49 @@ function ModuleHealthBand({
   );
 }
 
+const DASHBOARD_SOURCE_IDS = Object.keys(DASHBOARD_SOURCE_PERMISSIONS) as DashboardDataSourceId[];
+
+/** Conserva la misma referencia mientras el valor no cambie: un refetch de permisos que no altera nada no recarga el inicio. */
+function useStableValue<T>(value: T): T {
+  const ref = useRef(value);
+  if (JSON.stringify(ref.current) !== JSON.stringify(value)) ref.current = value;
+  return ref.current;
+}
+
 /**
  * Cliente del inicio empresarial del portal.
- * Composición por rol + fan-out `Promise.allSettled` con degradación por bloque.
+ * Composición por permiso efectivo + fan-out `Promise.allSettled` con degradación por bloque.
  * HLD-MOD02-DASHBOARD-EMPRESA-v2.0 §4.4 / §5 · UX spec §4 / §9
  */
 export function DashboardClient() {
   const { user } = useAuth();
-  const role = isUserRole(user?.role) ? user.role : null;
+  /** La categoría solo identifica la caché de sesión; no decide qué se compone. */
+  const cacheRole = user?.role ?? '';
   /** `sub` de la sesión: parte de la clave de la caché del inicio (P2-2). */
   const userId = user?.id ?? '';
-  const composition = role ? getDashboardRoleComposition(role) : null;
-  const { status: permissionsStatus, hasPermission } = usePermissions();
-  // Las fuentes con clave propia no se piden sin ella: el resumen de facturación (`billing.dashboard.read`,
-  // ADR-120 D-3), el historial de cambios (`audit.logs.read`), el resumen de la empresa
-  // (`tenant.summary.read`) y su ficha (`tenant.read`; ADR-120 ola 7, D-9). En modo degradado no se
-  // sabe y decide el API.
+  const {
+    status: permissionsStatus,
+    effectivePermissions,
+    hasPermission,
+    retry,
+  } = usePermissions();
+  // La composición y las fuentes salen de las claves efectivas (ADR-120, F-06). Con los permisos aún
+  // sin cargar no hay qué componer; degradados y sin ningún conjunto confirmado antes, tampoco.
   const permissionsResolved = permissionsStatus !== 'loading';
-  const permissionsReady = permissionsStatus === 'ready';
-  const billingSummaryDenied =
-    permissionsReady && !hasPermission(AccessPermissionKey.BILLING_DASHBOARD_READ);
-  const auditDenied = permissionsReady && !hasPermission(AccessPermissionKey.AUDIT_LOGS_READ);
-  const tenantSummaryDenied =
-    permissionsReady && !hasPermission(AccessPermissionKey.TENANT_SUMMARY_READ);
-  const tenantMeDenied = permissionsReady && !hasPermission(AccessPermissionKey.TENANT_READ);
-  const deniedSources = useMemo<ReadonlySet<DashboardDataSourceId>>(
-    () =>
-      new Set<DashboardDataSourceId>([
-        ...(billingSummaryDenied ? (['billing-summary'] as const) : []),
-        ...(auditDenied ? (['audit'] as const) : []),
-        ...(tenantSummaryDenied ? (['tenant-summary'] as const) : []),
-        ...(tenantMeDenied ? (['tenant-me'] as const) : []),
-      ]),
-    [auditDenied, billingSummaryDenied, tenantMeDenied, tenantSummaryDenied],
+  const permissionsUnavailable =
+    permissionsStatus === 'degraded' && effectivePermissions.size === 0;
+  const composition = useStableValue(composeDashboard(hasPermission));
+  // Una fuente sin la clave de su endpoint no se pide y queda como «sin acceso».
+  const deniedIds = useStableValue(
+    DASHBOARD_SOURCE_IDS.filter(
+      (id) => !DASHBOARD_SOURCE_PERMISSIONS[id].every((key) => hasPermission(key)),
+    ),
   );
+  const deniedSources = useMemo<ReadonlySet<DashboardDataSourceId>>(
+    () => new Set(deniedIds),
+    [deniedIds],
+  );
+  const requestedSources = useStableValue(resolveDashboardDataSources(composition, hasPermission));
 
   const [sources, setSources] = useState<DashboardSourcesState>(() => createInitialSources());
   const [lastFetchedAt, setLastFetchedAt] = useState<string | null>(null);
@@ -1347,16 +1355,16 @@ export function DashboardClient() {
   };
 
   const refresh = async () => {
-    if (!role || activeLoadsRef.current > 0) return;
+    if (!user || permissionsUnavailable || activeLoadsRef.current > 0) return;
     const slug = resolveTenantSlug().slug;
     if (!slug) return;
     setRefreshing(true);
     try {
       await loadSources({
-        sourceIds: resolveDashboardDataSources(role),
+        sourceIds: requestedSources,
         silent: true,
         slug,
-        cacheKey: { userId, role, slug },
+        cacheKey: { userId, role: cacheRole, slug },
         deniedSources,
       });
     } finally {
@@ -1366,28 +1374,33 @@ export function DashboardClient() {
 
   const retrySource = useCallback(
     (sourceId: DashboardDataSourceId) => {
-      if (!role) return;
+      if (!user) return;
       const slug = resolveTenantSlug().slug;
       if (!slug) return;
       void loadSources({
         sourceIds: [sourceId],
         silent: true,
         slug,
-        cacheKey: { userId, role, slug },
+        cacheKey: { userId, role: cacheRole, slug },
         deniedSources,
       });
     },
-    [deniedSources, loadSources, role, userId],
+    [cacheRole, deniedSources, loadSources, user, userId],
   );
 
+  const hasUser = Boolean(user);
   useEffect(() => {
-    if (!role) {
+    if (!hasUser) {
       setInitialLoadDone(true);
       return;
     }
 
-    // Los permisos deciden qué fuentes se piden: se espera a conocerlos.
+    // Los permisos deciden qué se compone y qué fuentes se piden: se espera a conocerlos.
     if (!permissionsResolved) return;
+    if (permissionsUnavailable) {
+      setInitialLoadDone(true);
+      return;
+    }
 
     const slug = resolveTenantSlug().slug;
     if (!slug) {
@@ -1395,7 +1408,7 @@ export function DashboardClient() {
       return;
     }
 
-    const cacheKey: DashboardSessionCacheKey = { userId, role, slug };
+    const cacheKey: DashboardSessionCacheKey = { userId, role: cacheRole, slug };
     const cached = readDashboardSessionCache<DashboardCacheEntry>(cacheKey);
     tenantTimeZoneRef.current = cached?.sources['tenant-summary'].data?.settings.timezone;
     const today = tenantTimeZoneRef.current
@@ -1403,6 +1416,10 @@ export function DashboardClient() {
       : toLocalDayKey();
     if (
       cached &&
+      // Si ahora se compone una fuente que la lectura guardada nunca pidió, se vuelve a pedir.
+      requestedSources.every(
+        (id) => deniedSources.has(id) || cached.sources[id].status !== 'idle',
+      ) &&
       (['today-agenda', 'cutoff'] as const).every((id) => {
         const data = cached.sources[id].data;
         return !data || data.day === today;
@@ -1417,15 +1434,30 @@ export function DashboardClient() {
       return;
     }
 
-    const sourceIds = resolveDashboardDataSources(role);
-    void loadSources({ sourceIds, silent: false, slug, cacheKey, deniedSources });
-  }, [deniedSources, loadSources, permissionsResolved, role, userId]);
+    void loadSources({
+      sourceIds: requestedSources,
+      silent: false,
+      slug,
+      cacheKey,
+      deniedSources,
+    });
+  }, [
+    cacheRole,
+    deniedSources,
+    hasUser,
+    loadSources,
+    permissionsResolved,
+    permissionsUnavailable,
+    requestedSources,
+    userId,
+  ]);
 
   useEffect(() => {
     const onVisibility = () => {
       if (
         document.visibilityState !== 'visible' ||
-        !role ||
+        !hasUser ||
+        permissionsUnavailable ||
         !lastFetchedAt ||
         activeLoadsRef.current > 0
       )
@@ -1440,7 +1472,7 @@ export function DashboardClient() {
         return;
       const slug = resolveTenantSlug().slug;
       if (!slug) return;
-      const operational = resolveDashboardDataSources(role).filter(
+      const operational = requestedSources.filter(
         (id) => id !== 'public-branding' && id !== 'tenant-summary' && id !== 'tenant-me',
       );
       if (operational.length === 0) return;
@@ -1448,13 +1480,22 @@ export function DashboardClient() {
         sourceIds: operational,
         silent: true,
         slug,
-        cacheKey: { userId, role, slug },
+        cacheKey: { userId, role: cacheRole, slug },
         deniedSources,
       });
     };
     document.addEventListener('visibilitychange', onVisibility);
     return () => document.removeEventListener('visibilitychange', onVisibility);
-  }, [deniedSources, lastFetchedAt, loadSources, role, userId]);
+  }, [
+    cacheRole,
+    deniedSources,
+    hasUser,
+    lastFetchedAt,
+    loadSources,
+    permissionsUnavailable,
+    requestedSources,
+    userId,
+  ]);
 
   useLayoutEffect(() => {
     if (!highlightCommercial) return;
@@ -1469,10 +1510,39 @@ export function DashboardClient() {
     }
   }, [highlightCommercial]);
 
-  if (!user || !role || !composition) {
+  if (!user) {
     return (
       <div className="space-y-4">
         <PageHeader title="Inicio" subtitle="No pudimos determinar tu perfil de acceso." />
+      </div>
+    );
+  }
+
+  if (!permissionsResolved) {
+    return (
+      <div className="space-y-4" aria-busy="true">
+        <PageHeader title="Inicio" subtitle="Verificando tu acceso" />
+        <PortalSkeletonBlock className="h-24" />
+        <PortalSkeletonBlock className="h-64" />
+      </div>
+    );
+  }
+
+  // Sin accesos confirmados no hay con qué componer el inicio: se avisa y se deja reintentar.
+  if (permissionsUnavailable) {
+    return (
+      <div className="space-y-4">
+        <PageHeader title="Inicio" />
+        <PortalAlert
+          variant="error"
+          title="No pudimos verificar tu acceso"
+          description="Intenta nuevamente en unos segundos. Si el problema continúa, contacta a un administrador."
+          action={
+            <Button type="button" variant="link" size="lg" className="min-h-11" onClick={retry}>
+              Reintentar
+            </Button>
+          }
+        />
       </div>
     );
   }
@@ -1495,7 +1565,6 @@ export function DashboardClient() {
     Intl.DateTimeFormat().resolvedOptions().timeZone;
   const today = dashboardDayKey(new Date(), timeZone);
 
-  const requestedSources = resolveDashboardDataSources(role);
   const hasAttention = composition.attentionIds.length > 0;
   // Sin permiso sobre una fuente no es un fallo: esa fila no se compone para esta persona.
   const attentionQueue = resolveAttentionQueue({
@@ -1583,14 +1652,20 @@ export function DashboardClient() {
   const hasTrend = trendTabs.length > 0 || (trendLoading && composition.trendIds.length > 0);
   const showDashboardControls = composition.trendIds.length > 0;
 
+  // Sin nada operativo que componer, el historial es lo único del inicio: vista breve, sin «ver todo».
+  const { historyMinimized } = composition;
+  // El inicio completo (ficha de la empresa por su clave) lleva fecha y encabezado sin marco.
+  const fullView = hasPermission(AccessPermissionKey.TENANT_SUMMARY_READ);
+
   const renderBlock = (blockId: DashboardBlockId) =>
     renderDashboardBlock({
       blockId,
       sources,
-      composition,
       highlightCommercial,
       onRetrySource: retrySource,
-      role,
+      historyMinimized,
+      plansOnlyCommercial: composition.commercialAttentionPlansOnly,
+      fieldAttentionMax: composition.fieldAttentionMax,
       today,
       timeZone,
       commercialHeadingRef,
@@ -1649,13 +1724,11 @@ export function DashboardClient() {
           ) : null
         }
         className={
-          role === UserRole.ADMIN
-            ? 'border-0 bg-transparent px-0 py-1 shadow-none dark:bg-transparent'
-            : ''
+          fullView ? 'border-0 bg-transparent px-0 py-1 shadow-none dark:bg-transparent' : ''
         }
         subtitle={
           <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">
-            {role === UserRole.ADMIN ? (
+            {fullView ? (
               <time dateTime={today} className="first-letter:uppercase">
                 {dashboardDateFormatter.format(new Date(`${today}T00:00:00Z`))}
               </time>

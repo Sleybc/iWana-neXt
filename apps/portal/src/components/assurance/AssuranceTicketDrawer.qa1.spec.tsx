@@ -487,9 +487,7 @@ describe('QA1 CA-4 · guarda «Aviso de solo lectura» (sin canOperate)', () => 
   it('sin permiso de operar: el aviso está a la vista sin abrir nada', () => {
     const { dialog } = renderDrawer({ canOperate: false, canManage: false });
     expect(within(dialog).getByText('Acciones restringidas')).toBeVisible();
-    expect(
-      within(dialog).getByText('Tu rol solo tiene acceso de lectura sobre este caso.'),
-    ).toBeVisible();
+    expect(within(dialog).getByText(/Solo puedes consultar este caso/)).toBeVisible();
   });
 });
 

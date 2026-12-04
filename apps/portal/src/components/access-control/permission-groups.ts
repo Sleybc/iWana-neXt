@@ -26,12 +26,6 @@ export const TICKETS_READ_PERMISSIONS: readonly AccessPermissionKey[] = [
   AccessPermissionKey.ASSURANCE_TICKETS_READ_ASSIGNED,
 ];
 
-/** Operar un ticket (comentar, cambiar estado, pedir visita): todos o solo los asignados. */
-export const TICKETS_OPERATE_PERMISSIONS: readonly AccessPermissionKey[] = [
-  AccessPermissionKey.ASSURANCE_TICKETS_MANAGE,
-  AccessPermissionKey.ASSURANCE_TICKETS_MANAGE_ASSIGNED,
-];
-
 /**
  * Visitas pendientes y entrada del menú de Programación (ADR-120 D2, H-11): la agenda completa
  * (`schedule.read`) o solo las solicitudes de visita de origen CRM (`visit_requests.read`).

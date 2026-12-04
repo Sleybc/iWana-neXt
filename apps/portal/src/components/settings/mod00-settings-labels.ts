@@ -177,8 +177,9 @@ export const SETTINGS_HUB_SECTION_COPY: Partial<
 export const ACCESS_SETTINGS_COPY = {
   pageTitle: 'Perfiles de acceso',
   loadingSubtitle: 'Cargando perfiles y accesos',
-  restrictedTitle: 'Vista disponible para administradores',
-  restrictedDescription: 'Solo las personas administradoras pueden acceder a esta sección.',
+  restrictedTitle: 'No tienes acceso a los perfiles de acceso',
+  restrictedDescription:
+    'Tu cuenta no incluye el acceso para consultarlos. Solicítalo a una persona administradora.',
   pageSubtitle:
     'Crear un perfil aquí no cambia a quién lo usa. Para que alguien deje el perfil sugerido, debes reemplazarlo en Usuarios.',
   authPolicyEyebrow: 'Políticas de autenticación',
@@ -197,9 +198,9 @@ export const ACCESS_SETTINGS_COPY = {
   authPolicySaveError:
     'No fue posible guardar la política de verificación en dos pasos. Intenta de nuevo.',
   authPolicyForbiddenError:
-    'Solo las personas administradoras pueden cambiar la política de autenticación.',
+    'Necesitas acceso para cambiar la política de autenticación. Solicítalo a una persona administradora.',
   authPolicyAdminHint:
-    'Este ajuste aplica a toda la empresa y solo puede cambiarlo un administrador.',
+    'Este ajuste aplica a toda la empresa y requiere el acceso para cambiar la política de autenticación.',
   templatesTitle: 'Perfiles sugeridos',
   peekListIntro:
     'Ya están en uso y no se editan aquí. Elegir no mueve a nadie: en Usuarios quitas el sugerido y dejas solo el nuevo.',
@@ -232,7 +233,8 @@ export const ACCESS_SETTINGS_COPY = {
   keepProfileActiveLabel: 'Mantener perfil activo',
   retryAction: 'Reintentar',
   sessionExpiredError: 'Tu sesión expiró. Inicia sesión nuevamente.',
-  forbiddenProfilesError: 'Solo las personas administradoras pueden gestionar perfiles de acceso.',
+  forbiddenProfilesError:
+    'Necesitas acceso para gestionar perfiles de acceso. Solicítalo a una persona administradora.',
   loadProfilesError: 'No pudimos cargar los perfiles de acceso. Intenta nuevamente.',
   saveProfileError: 'No pudimos guardar los cambios. Intenta nuevamente.',
   deleteProfileError: 'No pudimos eliminar el perfil. Intenta nuevamente.',
@@ -361,6 +363,9 @@ export const CALENDAR_SETTINGS_COPY = {
     'Revisa los horarios marcados: cada día abierto necesita inicio y fin, y el fin debe ser posterior.',
   siteLoadError:
     'No pudimos cargar las sedes. Este bloque queda bloqueado hasta que vuelvas a actualizar.',
+  siteListRestrictedTitle: 'Necesitas ver las sedes para editar su horario',
+  siteListRestrictedDescription:
+    'Tu cuenta puede gestionar el horario base y los cierres de la empresa, pero no consultar las sedes. Solicita a una persona administradora el acceso para ver sedes.',
   siteClearAction: 'Volver al horario base',
   siteClearDialogTitle: '¿Quitar el horario personalizado?',
   siteClearDialogDescription:
@@ -523,8 +528,9 @@ export const RULES_SETTINGS_COPY = {
   pageTitle: 'Reglas',
   loadingSubtitle: 'Cargando reglas de catálogo e impuestos',
   pageSubtitle: 'Configura reemplazos, impuestos, su aplicación y verifica con un cliente.',
-  restrictedTitle: 'Vista disponible para administración tributaria',
-  restrictedDescription: 'Solo administración, contabilidad o ventas pueden abrir esta sección.',
+  restrictedTitle: 'No tienes acceso a las reglas',
+  restrictedDescription:
+    'Tu cuenta no incluye el acceso para ver impuestos, reemplazos ni el simulador. Solicítalo a una persona administradora.',
   navAriaLabel: 'Secciones de reglas',
 } as const;
 
@@ -574,7 +580,7 @@ export const ORGANIZATION_SETTINGS_COPY = {
   companyProfileErrorTitle: 'No fue posible guardar el perfil',
   companyProfileSuccessTitle: 'Perfil actualizado',
   companyProfileEditableHint: 'Solo se guardan los campos que puedes editar en esta sección.',
-  companyProfileReadOnlyHint: 'Tu rol tiene acceso solo lectura sobre esta sección.',
+  companyProfileReadOnlyHint: 'Tu acceso a esta sección es de solo lectura.',
   companyProfileSaveAction: 'Guardar perfil empresarial',
   operationalTitle: 'Preferencias regionales',
   operationalDescription: 'Zona horaria, país, idioma y moneda usados en el portal.',

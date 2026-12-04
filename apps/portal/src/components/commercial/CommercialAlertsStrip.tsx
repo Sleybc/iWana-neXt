@@ -8,6 +8,7 @@ import {
   buildCommercialAlerts,
   type CommercialAlert,
 } from '@/components/commercial/commercial-alerts';
+import { useRulesAccess } from '@/components/commercial/commercial-access';
 import type { CommercialNavigateHandler } from '@/components/commercial/commercial-tab-params';
 import { PortalAlert, PortalSkeletonBlock } from '@/components/shared/portal-ui';
 
@@ -44,7 +45,11 @@ interface CommercialAlertItemProps {
 /** Render único de una alerta: PortalAlert + CTA de navegación opcional. */
 function CommercialAlertItem({ alert, onNavigateTab }: CommercialAlertItemProps) {
   const router = useRouter();
-  const canAct = Boolean(onNavigateTab || alert.href);
+  const { canReadTax } = useRulesAccess();
+  // El destino federado (Configuración → Reglas) solo se ofrece a quien puede abrirlo (`taxation.read`):
+  // sin la clave, la alerta informa y no lleva a una página restringida.
+  const canOpenHref = Boolean(alert.href) && canReadTax;
+  const canAct = alert.href ? canOpenHref : Boolean(onNavigateTab);
 
   return (
     <PortalAlert

@@ -23,7 +23,7 @@ import type {
   DashboardAreaId,
   DashboardDataSourceId,
   DashboardModuleHealthStatus,
-} from './dashboard-role-composition';
+} from './dashboard-composition';
 import {
   DashboardBars,
   DashboardStackLegend,

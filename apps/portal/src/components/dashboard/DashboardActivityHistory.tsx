@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { Button } from '@iwana/ui';
-import { AccessPermissionKey, UserRole } from '@iwana/shared';
+import { AccessPermissionKey } from '@iwana/shared';
 import { useAuth } from '@/components/auth/AuthProvider';
 import { usePermissions } from '@/components/access-control/permissions-context';
 import { PageHeader } from '@/components/layout/PageHeader';
@@ -12,13 +12,11 @@ import { RecentActivityPanel } from './RecentActivityPanel';
 
 export function DashboardActivityHistory() {
   const { user, isLoading } = useAuth();
-  const { status, hasPermission } = usePermissions();
-  // ADR-120 ola 7, D-9: ver el historial sale de `audit.logs.read`, no del rol. Con los permisos
-  // degradados se conserva el techo estático (administrador) y el API sigue siendo la autoridad.
-  const canRead =
-    status === 'degraded'
-      ? user?.role === UserRole.ADMIN
-      : hasPermission(AccessPermissionKey.AUDIT_LOGS_READ);
+  const { status, effectivePermissions, hasPermission } = usePermissions();
+  // Ver el historial sale de `audit.logs.read`. Solo sin ningún conjunto confirmado (degradado de
+  // origen) se deja que el API decida: ocultarlo sería inventar un rol que la UI ya no usa.
+  const noConfirmedSet = status === 'degraded' && effectivePermissions.size === 0;
+  const canRead = noConfirmedSet || hasPermission(AccessPermissionKey.AUDIT_LOGS_READ);
   return (
     <div className="space-y-3">
       <PageHeader title="Historial de actividad" />

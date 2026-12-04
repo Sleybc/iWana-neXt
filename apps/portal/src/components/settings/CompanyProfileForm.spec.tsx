@@ -73,9 +73,7 @@ describe('CompanyProfileForm', () => {
   it('should render read-only guidance without save action', () => {
     render(<CompanyProfileForm profile={buildProfile()} canEdit={false} onUpdated={jest.fn()} />);
 
-    expect(
-      screen.getByText('Tu rol tiene acceso solo lectura sobre esta sección.'),
-    ).toBeInTheDocument();
+    expect(screen.getByText('Tu acceso a esta sección es de solo lectura.')).toBeInTheDocument();
     expect(
       screen.queryByRole('button', { name: 'Guardar perfil empresarial' }),
     ).not.toBeInTheDocument();

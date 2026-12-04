@@ -182,7 +182,7 @@ export function TaxSimulatorPanel() {
         <PortalAlert
           variant="info"
           title="Nombres de reglas no disponibles"
-          description="Tu rol puede simular, pero no consultar las definiciones tributarias; los resultados se muestran con un nombre genérico."
+          description="Puedes simular, pero tu acceso no permite consultar las definiciones tributarias; los resultados se muestran con un nombre genérico."
           icon={CircleAlert}
         />
       )}

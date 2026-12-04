@@ -4,13 +4,13 @@
  *
  * UX: docs/specs/2026-09-04-portal-dashboard-centro-mando-ux-spec.md
  */
-import type { DashboardMetricSourceStatus } from './dashboard-role-composition';
+import type { DashboardMetricSourceStatus } from './dashboard-composition';
 import {
   resolveDashboardModuleHealth,
   type DashboardDataSourceId,
   type DashboardModuleHealthId,
   type DashboardModuleHealthStatus,
-} from './dashboard-role-composition';
+} from './dashboard-composition';
 
 export interface ModuleHealthSnapshot {
   requestedSources: ReadonlySet<DashboardDataSourceId>;

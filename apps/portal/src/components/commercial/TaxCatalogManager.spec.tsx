@@ -61,7 +61,7 @@ describe('TaxCatalogManager', () => {
   });
 
   it('muestra Editar y Eliminar en custom y system', async () => {
-    render(<TaxCatalogManager canEdit />);
+    render(<TaxCatalogManager canEdit canDelete />);
 
     await waitFor(() => {
       expect(mockListTaxDefinitions).toHaveBeenCalledWith(
@@ -125,7 +125,7 @@ describe('TaxCatalogManager', () => {
         meta: { ...EMPTY_LIST_META, nextCursor: null, total: 2 },
       });
 
-    render(<TaxCatalogManager canEdit />);
+    render(<TaxCatalogManager canEdit canDelete />);
 
     expect(await screen.findByText('1 de 2 definiciones')).toBeInTheDocument();
     fireEvent.click(await screen.findByRole('button', { name: 'Cargar más' }));
@@ -140,7 +140,7 @@ describe('TaxCatalogManager', () => {
   });
 
   it('abre el diálogo de edición al pulsar Editar', async () => {
-    render(<TaxCatalogManager canEdit />);
+    render(<TaxCatalogManager canEdit canDelete />);
 
     await waitFor(() => {
       expect(mockListTaxDefinitions).toHaveBeenCalled();
@@ -152,5 +152,30 @@ describe('TaxCatalogManager', () => {
 
     expect(await screen.findByText(/Modifica los campos editables de/i)).toBeInTheDocument();
     expect(screen.getByDisplayValue('ICA Bogotá')).toBeInTheDocument();
+  });
+  it('F-11: editar y eliminar dependen de claves distintas', async () => {
+    const { unmount } = render(<TaxCatalogManager canEdit canDelete={false} />);
+    expect(
+      await screen.findByRole('button', { name: 'Editar definición tributaria ICA Bogotá' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /Eliminar definición tributaria/ }),
+    ).not.toBeInTheDocument();
+    unmount();
+
+    render(<TaxCatalogManager canEdit={false} canDelete />);
+    expect(
+      await screen.findByRole('button', { name: 'Eliminar definición tributaria ICA Bogotá' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /Editar definición tributaria/ }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Nueva definición' })).not.toBeInTheDocument();
+  });
+
+  it('F-11: sin ninguna de las dos claves no hay columna de acciones', async () => {
+    render(<TaxCatalogManager canEdit={false} canDelete={false} />);
+    expect(await screen.findByText('ICA Bogotá')).toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: 'Acciones' })).not.toBeInTheDocument();
   });
 });

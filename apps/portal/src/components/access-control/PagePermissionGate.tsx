@@ -66,7 +66,7 @@ export function PagePermissionGate({
   allowedRoles,
   children,
 }: PagePermissionGateProps) {
-  const { status, hasPermission, retry } = usePermissions();
+  const { status, effectivePermissions, hasPermission, retry } = usePermissions();
   const { user } = useAuth();
 
   if (status === 'loading') {
@@ -81,7 +81,8 @@ export function PagePermissionGate({
     );
   }
 
-  if (status === 'ready') {
+  // Degradado con permisos ya confirmados antes: se decide por ese último conjunto (F-07).
+  if (status === 'ready' || (status === 'degraded' && effectivePermissions.size > 0)) {
     const required = Array.isArray(permission) ? permission : [permission];
     if (!required.some((item) => hasPermission(item))) {
       return <RestrictedState canViewUsers={hasPermission(AccessPermissionKey.USERS_READ)} />;

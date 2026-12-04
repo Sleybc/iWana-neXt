@@ -52,6 +52,7 @@ describe('useRulesAccess', () => {
       [K.TAXATION_SIMULATE, 'canSimulate'],
       [K.COMMERCIAL_COMPATIBILITY_READ, 'canReadCompatibility'],
       [K.TAXATION_MANAGE, 'canEditTax'],
+      [K.TAXATION_DEFINITIONS_DELETE, 'canDeleteTaxDefinition'],
       [K.COMMERCIAL_CATALOG_MANAGE, 'canEditCompatibility'],
     ];
     for (const [key, flag] of cases) {

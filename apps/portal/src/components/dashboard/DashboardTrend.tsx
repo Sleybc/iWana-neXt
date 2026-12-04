@@ -6,7 +6,7 @@ import { ChartSkeleton, Tabs, TabsContent, TabsList, TabsTrigger } from '@iwana/
 import { PortalPanel } from '@/components/shared/portal-ui';
 import { PortalChart } from '@/components/shared/portal-chart';
 import type { DashboardTrendTab } from './dashboard-trend';
-import type { DashboardTrendId } from './dashboard-role-composition';
+import type { DashboardTrendId } from './dashboard-composition';
 
 const TREND_TITLE = 'Tendencia';
 

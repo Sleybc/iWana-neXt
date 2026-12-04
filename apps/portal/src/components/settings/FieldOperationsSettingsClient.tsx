@@ -2,8 +2,9 @@
 
 import Link from 'next/link';
 import { AlertTriangle } from 'lucide-react';
-import { UserRole } from '@iwana/shared';
+import { AccessPermissionKey } from '@iwana/shared';
 import { useAuth } from '@/components/auth/AuthProvider';
+import { usePermissions } from '@/components/access-control/permissions-context';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { PortalAlert, PortalPanel, PortalSkeletonBlock } from '@/components/shared/portal-ui';
 import { FIELD_OPERATIONS_SETTINGS_COPY } from './mod00-settings-labels';
@@ -20,6 +21,7 @@ function FieldOperationsSkeleton() {
 
 export function FieldOperationsSettingsClient() {
   const { user, isLoading } = useAuth();
+  const { hasPermission } = usePermissions();
 
   if (isLoading) {
     return (
@@ -50,7 +52,8 @@ export function FieldOperationsSettingsClient() {
     );
   }
 
-  const canEdit = user.role === UserRole.ADMIN;
+  // Los horarios y cierres se editan con `organization.hours.manage`, igual que en el Calendario.
+  const canEdit = hasPermission(AccessPermissionKey.ORGANIZATION_HOURS_MANAGE);
 
   return (
     <div className="space-y-6">

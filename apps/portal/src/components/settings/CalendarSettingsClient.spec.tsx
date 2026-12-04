@@ -109,6 +109,11 @@ const mockExceptions = [
   },
 ];
 
+const HOURS_AND_SITES = [
+  AccessPermissionKey.ORGANIZATION_HOURS_MANAGE,
+  AccessPermissionKey.ORGANIZATION_SITES_READ,
+];
+
 describe('CalendarSettingsClient', () => {
   beforeEach(() => {
     const { organizationApi } = jest.requireMock('@/lib/api-client') as {
@@ -121,7 +126,7 @@ describe('CalendarSettingsClient', () => {
     };
 
     jest.clearAllMocks();
-    mockPermissions([AccessPermissionKey.ORGANIZATION_HOURS_MANAGE]);
+    mockPermissions(HOURS_AND_SITES);
 
     useAuthMock.mockReturnValue({
       user: { id: 'user-1', role: UserRole.ADMIN },
@@ -400,5 +405,50 @@ describe('CalendarSettingsClient', () => {
 
     expect(screen.queryByText('Sin autorización')).not.toBeInTheDocument();
     expect(organizationApi.getCompanyHours).not.toHaveBeenCalled();
+  });
+  describe('horario por sede con solo organization.hours.manage (F-23)', () => {
+    it('no pide el listado de sedes, explica qué falta y deja el horario base y los cierres', async () => {
+      const { organizationApi } = jest.requireMock('@/lib/api-client') as {
+        organizationApi: { list: jest.Mock; getCompanyHours: jest.Mock };
+      };
+      mockPermissions([AccessPermissionKey.ORGANIZATION_HOURS_MANAGE]);
+
+      render(<CalendarSettingsClient />);
+
+      expect(await screen.findByTestId('organization-hours-panel')).toHaveAttribute(
+        'data-can-edit',
+        'true',
+      );
+      expect(organizationApi.list).not.toHaveBeenCalled();
+      expect(screen.getByText('Necesitas ver las sedes para editar su horario')).toBeVisible();
+      expect(screen.queryByText('Bloque temporalmente no disponible')).not.toBeInTheDocument();
+      expect(screen.queryByText(/No pudimos cargar las sedes/)).not.toBeInTheDocument();
+    });
+
+    it('con organization.sites.read además, pide las sedes y no muestra el aviso', async () => {
+      const { organizationApi } = jest.requireMock('@/lib/api-client') as {
+        organizationApi: { list: jest.Mock };
+      };
+
+      render(<CalendarSettingsClient />);
+
+      await screen.findByTestId('organization-hours-panel');
+      expect(organizationApi.list).toHaveBeenCalledTimes(1);
+      expect(
+        screen.queryByText('Necesitas ver las sedes para editar su horario'),
+      ).not.toBeInTheDocument();
+    });
+
+    it('en modo degradado intenta pedir las sedes y decide el API', async () => {
+      const { organizationApi } = jest.requireMock('@/lib/api-client') as {
+        organizationApi: { list: jest.Mock };
+      };
+      mockPermissions([], 'degraded');
+
+      render(<CalendarSettingsClient />);
+
+      await screen.findByTestId('organization-hours-panel');
+      expect(organizationApi.list).toHaveBeenCalledTimes(1);
+    });
   });
 });

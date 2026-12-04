@@ -211,7 +211,11 @@ export function useNavVisibility(): (item: NavItem) => ItemVisibility {
   // vacía para no-ADMIN es inaceptable en cualquier estado.
   const isTripwireActive =
     status === 'ready' && effectivePermissions.size === 0 && user?.role !== UserRole.ADMIN;
-  const useStaticFiltering = status === 'degraded' || isTripwireActive;
+  // Degradado (el refetch falló) con permisos ya confirmados antes: se decide por ese último
+  // conjunto, sin mostrar a nadie lo que su perfil no incluye. Solo cuando nunca hubo uno no hay
+  // claves con qué decidir y se lista el menú completo: el API y el gate de página deciden.
+  const useStaticFiltering =
+    (status === 'degraded' && effectivePermissions.size === 0) || isTripwireActive;
 
   return (item) => {
     if (!item.permission) {

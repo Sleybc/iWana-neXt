@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { ArrowLeft, SearchX } from 'lucide-react';
-import { AccessPermissionKey, UserRole } from '@iwana/shared';
+import { AccessPermissionKey } from '@iwana/shared';
 import type { InternalUser } from '@/lib/api-client';
 import { usePermissions } from '@/components/access-control/permissions-context';
 import { useAuth } from '@/components/auth/AuthProvider';
@@ -18,6 +18,7 @@ import { AssuranceTicketDetail } from './AssuranceTicketDetail';
 import { ASSURANCE_PATH, getAssuranceCreateFromTicketPath } from './assurance-routes';
 import { AssuranceAccessState } from './assurance-ui';
 import {
+  canOperateAssuranceTicket,
   getAssuranceAccess,
   loadOperationalUsers,
   useAssuranceTicketDetail,
@@ -54,7 +55,7 @@ export function AssuranceTicketPageClient() {
   const router = useRouter();
   const { user, isLoading: authLoading } = useAuth();
   const { hasPermission } = usePermissions();
-  const { canView, canManage, canOperate } = getAssuranceAccess(hasPermission);
+  const { canView, canManage } = getAssuranceAccess(hasPermission);
   const [assignees, setAssignees] = useState<InternalUser[]>([]);
   const ticketDetail = useAssuranceTicketDetail();
   const { open } = ticketDetail;
@@ -108,8 +109,8 @@ export function AssuranceTicketPageClient() {
       isLoading={ticketDetail.detailProps.isLoading || (!ticket && !error)}
       assignees={assignees}
       canManage={canManage}
-      canOperate={canOperate}
-      canConfigurePqrOperatorCode={user?.role === UserRole.ADMIN}
+      canOperate={canOperateAssuranceTicket(hasPermission, ticket, user?.id)}
+      canConfigurePqrOperatorCode={hasPermission(AccessPermissionKey.TENANT_SETTINGS_MANAGE)}
       canCorrectPqrReceivedAt={hasPermission(
         AccessPermissionKey.ASSURANCE_TICKETS_PQR_RECEIVED_AT_CORRECT,
       )}

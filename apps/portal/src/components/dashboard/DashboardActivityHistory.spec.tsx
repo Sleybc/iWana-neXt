@@ -26,8 +26,12 @@ jest.mock('@/components/access-control/permissions-context', () => {
 });
 
 function grantPermissions(...keys: AccessPermissionKey[]) {
+  grantWithStatus('ready', ...keys);
+}
+
+function grantWithStatus(status: 'ready' | 'degraded', ...keys: AccessPermissionKey[]) {
   mockUsePermissions.mockReturnValue({
-    status: 'ready',
+    status,
     effectivePermissions: new Set(keys),
     hasPermission: (key: AccessPermissionKey) => keys.includes(key),
     hasAnyPermission: (required: readonly AccessPermissionKey[]) =>
@@ -43,6 +47,7 @@ beforeEach(() => {
 
 it('usa el cursor de la respuesta para pedir la siguiente página', async () => {
   useAuthMock.mockReturnValue({ isLoading: false, user: { id: 'admin-id', role: UserRole.ADMIN } });
+  grantPermissions(AccessPermissionKey.AUDIT_LOGS_READ);
   listPage
     .mockResolvedValueOnce({ data: [], nextCursor: 'older-cursor', total: 21 })
     .mockResolvedValueOnce({ data: [], nextCursor: null, total: 21 });
@@ -62,6 +67,7 @@ it('un perfil no autorizado no solicita el historial', () => {
     isLoading: false,
     user: { id: 'support-id', role: UserRole.SUPPORT },
   });
+  grantPermissions(AccessPermissionKey.SETTINGS_READ);
   render(<DashboardActivityHistory />);
   expect(screen.getByText('No tienes acceso a este historial')).toBeVisible();
   expect(listPage).not.toHaveBeenCalled();
@@ -105,4 +111,27 @@ it('mientras cargan los permisos no concluye que falte el acceso', () => {
 
   expect(screen.queryByText('No tienes acceso a este historial')).not.toBeInTheDocument();
   expect(listPage).not.toHaveBeenCalled();
+});
+
+it('F-06: degradado con un conjunto ya confirmado decide por la clave, no por el rol', () => {
+  useAuthMock.mockReturnValue({ isLoading: false, user: { id: 'admin-id', role: UserRole.ADMIN } });
+  grantWithStatus('degraded', AccessPermissionKey.SETTINGS_READ);
+
+  render(<DashboardActivityHistory />);
+
+  expect(screen.getByText('No tienes acceso a este historial')).toBeVisible();
+  expect(listPage).not.toHaveBeenCalled();
+});
+
+it('F-06: degradado sin ningún conjunto confirmado deja decidir al API, sea cual sea el rol', async () => {
+  useAuthMock.mockReturnValue({
+    isLoading: false,
+    user: { id: 'support-id', role: UserRole.SUPPORT },
+  });
+  listPage.mockResolvedValue({ data: [], nextCursor: null, total: 0 });
+  grantWithStatus('degraded');
+
+  render(<DashboardActivityHistory />);
+
+  await waitFor(() => expect(listPage).toHaveBeenCalledWith({ limit: 20 }));
 });

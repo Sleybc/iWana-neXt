@@ -394,7 +394,9 @@ test.describe('Portal access governance', () => {
     await page.getByRole('button', { name: 'Guardar cambios', exact: true }).click();
 
     await expect(
-      page.getByText('Solo las personas administradoras pueden gestionar perfiles de acceso.'),
+      page.getByText(
+        'Necesitas acceso para gestionar perfiles de acceso. Solicítalo a una persona administradora.',
+      ),
     ).toBeVisible();
     await expect(
       page.getByText('Falta access.profiles.manage para actualizar el perfil.'),
@@ -466,7 +468,9 @@ test.describe('Portal access governance', () => {
     await page.getByRole('button', { name: 'Guardar cambios', exact: true }).click();
 
     await expect(
-      page.getByText('Solo las personas administradoras pueden gestionar perfiles de acceso.'),
+      page.getByText(
+        'Necesitas acceso para gestionar perfiles de acceso. Solicítalo a una persona administradora.',
+      ),
     ).toBeVisible();
     await expect(
       page.getByText('LAST_ADMIN_ACCESS_LOCKOUT: el ultimo camino ADMIN perderia manage.'),

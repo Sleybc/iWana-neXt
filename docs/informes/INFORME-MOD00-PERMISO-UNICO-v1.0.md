@@ -1268,3 +1268,19 @@ Plan: [2026-12-04-adr120-deuda](../plans/2026-12-04-adr120-deuda.md). G6.5 previ
 - **Pruebas:** crm 122/1781, access-control 34/531, inventory 85/874, media 10/145, todo en verde; integración en `iwana_it_deuda_d3` (borrada) 5 suites / 120; portal crm, inventory y scheduling 206/2064. Lint 0 errores; typecheck de API y portal limpios; `permission-authority` 0 pendientes.
 - **Deuda nueva:** mensaje propio para el 403 de descarga en el portal (los soportes restringidos ya no muestran enlace); retirar `stratumEvidenceMediaId` del contrato en una versión posterior; prueba de componente del municipio restringido y del detalle de activo serializado; el interceptor de estrato no cubre otros módulos que devuelvan la entidad `Contract` (el id no se puede firmar sin `address.read`).
 - **No se verificó:** E2E ni navegador.
+
+### D4 — Portal por permiso (2026-12-04)
+
+- **F-05:** perfil, ajustes de empresa, contrato del operador y horarios se deciden por `tenant.profile.manage`, `tenant.settings.manage`, `organization.sites.manage` y `organization.hours.manage`.
+- **F-07:** con permisos degradados y un conjunto ya confirmado, el menú y `PagePermissionGate` deciden por ese conjunto.
+- **F-23:** el calendario no lista sedes sin `organization.sites.read` y lo explica.
+- **F-06:** la composición del inicio sale de claves (`DASHBOARD_SOURCE_PERMISSIONS`; ninguna fuente se pide sin su clave). Decisión del usuario: igualar lo que veía cada perfil estándar; `PRESENTATION_PROFILES` reconoce la presentación por claves, sin leer el rol (tope de Atención de campo, orden, minimización de AUDITOR y chip del técnico iguales). Prueba de equivalencia por perfil con las claves de `ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2` y espejo fuente↔decorador del API. Estados nuevos «Verificando tu acceso» y «No pudimos verificar tu acceso».
+- **F-01 SEC8-03:** el código PQR se configura con `tenant.settings.manage`.
+- **F-08:** los textos hablan de acceso, no de rol (se conservan las categorías de producto reales, como «Solo administrador»).
+- **F-25:** `manage_assigned` solo opera tickets asignados a la sesión, como el servidor.
+- **F-10 / F-11:** el enlace a reglas exige `taxation.read`; borrar definiciones exige `taxation.definitions.delete` (la clave ya existía).
+- **F-16 (web):** la contención de ADMIN pagina con «Cargar más administradores».
+- **Revisión `test-change-reviewer`:** los fixtures del inicio no reflejaban las plantillas reales y ocultaban cambios de presentación; corregido con claves reales y equivalencia por perfil.
+- **Pruebas:** portal (access-control, assurance, commercial, crm/subscribers, dashboard, layout, scheduling, settings, app) 208/2918; web tenants 47 → 50. Lint 0 errores; typecheck del portal limpio. Se estabilizaron los mocks de `SchedulingHomeGate.spec.tsx` (D2), que hacían fallar `jest-context-mocks-stable`.
+- **A D7 (producto):** composición del inicio para perfiles personalizados que no completan una plantilla estándar (hoy, genérica por clave); menú cuando nunca se confirmó un conjunto de permisos (CA-NAV-05); horarios con solo `hours.manage` necesita una lista de sedes acotada en la API; bandeja de tickets predeterminada aún por rol (`getAssuranceDefaultInboxQueue`).
+- **No se verificó:** E2E (dos specs solo cambiaron textos) y navegador; la fixture de plantillas sale de la matriz del API, no de la base sembrada.

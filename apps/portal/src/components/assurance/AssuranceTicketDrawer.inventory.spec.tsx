@@ -987,7 +987,8 @@ describe('Consumidor bandeja (AssuranceClient) — inventario CA-1', () => {
   it.each(bandejaCases)(
     'rol %s: el panel abierto desde la bandeja conserva propiedades y acciones con su guarda',
     async (role, profile) => {
-      mockAuth.user = { ...mockAuth.user, role };
+      // F-25: con solo `manage_assigned` opera el ticket asignado a la propia sesión.
+      mockAuth.user = { ...mockAuth.user, role, id: AGENT.id };
       // Ola 4 de ADR-120: el perfil sale de las claves, no del rol. El técnico lee y opera solo lo asignado.
       if (role === UserRole.TECHNICIAN) {
         mockGrantedPermissions.current = new Set([

@@ -226,4 +226,52 @@ describe('AdminContainmentDialog', () => {
       JSON.stringify({ ...window.localStorage }) + JSON.stringify({ ...window.sessionStorage });
     expect(stored).not.toContain(REASON);
   });
+  describe('paginación de administradores (F-16)', () => {
+    const firstPage = {
+      data: [admin('u-principal', 'principal@demo.co', { isPrincipalAdmin: true })],
+      meta: { nextCursor: 'cursor-2', total: 3 },
+    };
+
+    it('sin página siguiente no ofrece cargar más', async () => {
+      view();
+      await screen.findByRole('radio', { name: /segundo@demo.co/ });
+      expect(screen.queryByRole('button', { name: 'Cargar más administradores' })).toBeNull();
+    });
+
+    it('con página siguiente ofrece cargar más, pide el cursor y suma sin duplicar', async () => {
+      list
+        .mockReset()
+        .mockResolvedValueOnce(firstPage)
+        .mockResolvedValueOnce({
+          data: [admin('u-principal', 'principal@demo.co'), admin('u-2', 'segundo@demo.co')],
+          meta: { nextCursor: null, total: 2 },
+        });
+      view();
+      await screen.findByRole('radio', { name: /principal@demo.co/ });
+      expect(screen.getByText('Se muestran 1 de 3 administradores.')).toBeVisible();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Cargar más administradores' }));
+
+      expect(await screen.findByRole('radio', { name: /segundo@demo.co/ })).toBeEnabled();
+      expect(list).toHaveBeenLastCalledWith('demo', {
+        role: 'ADMIN',
+        limit: 20,
+        cursor: 'cursor-2',
+      });
+      expect(screen.getAllByRole('radio', { name: /principal@demo.co/ })).toHaveLength(1);
+      expect(screen.queryByRole('button', { name: 'Cargar más administradores' })).toBeNull();
+    });
+
+    it('si falla la página siguiente avisa, conserva la lista y deja reintentar', async () => {
+      list.mockReset().mockResolvedValueOnce(firstPage).mockRejectedValueOnce(new Error('red'));
+      view();
+      await screen.findByRole('radio', { name: /principal@demo.co/ });
+
+      fireEvent.click(screen.getByRole('button', { name: 'Cargar más administradores' }));
+
+      expect(await screen.findByText(/No fue posible cargar más administradores/)).toBeVisible();
+      expect(screen.getByRole('radio', { name: /principal@demo.co/ })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Cargar más administradores' })).toBeEnabled();
+    });
+  });
 });

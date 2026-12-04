@@ -997,6 +997,21 @@ describe('Sidebar', () => {
       );
     });
 
+    it('F-07: degradado con permisos confirmados antes decide por ese conjunto, no por el menú completo', () => {
+      mockPermissionsStatus('degraded', [
+        AccessPermissionKey.ASSURANCE_TICKETS_READ,
+        AccessPermissionKey.INVENTORY_STOCK_READ,
+      ]);
+
+      renderSidebar();
+
+      expect(screen.getByRole('link', { name: 'Mesa de ayuda' })).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'Inventario' })).toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: 'Configuración' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: 'Usuarios' })).not.toBeInTheDocument();
+      expect(screen.queryByText(/No pudimos/i)).not.toBeInTheDocument();
+    });
+
     it('CA-NAV-06: no-ADMIN con set vacío en ready cae a filtrado estático (tripwire)', () => {
       useAuthMock.mockReturnValue({ user: { role: UserRole.SUPPORT } });
       mockPermissionsStatus('ready', []);

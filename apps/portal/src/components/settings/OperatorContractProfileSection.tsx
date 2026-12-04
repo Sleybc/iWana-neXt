@@ -120,7 +120,7 @@ function toPayload(values: ContractProfileFormValues): UpdateOperatorContractPro
 type LoadState = 'loading' | 'ready' | 'error' | 'denied';
 
 interface OperatorContractProfileSectionProps {
-  /** ADMIN con permiso de gestionar sedes (PUT). */
+  /** Con `organization.sites.manage` (PUT). */
   canEdit: boolean;
 }
 
@@ -450,7 +450,7 @@ export function OperatorContractProfileSection({ canEdit }: OperatorContractProf
             <p className="min-w-0 break-words text-xs text-gray-500 dark:text-gray-400">
               {canEdit
                 ? 'Los cambios aplican a los contratos que se generen desde ahora.'
-                : 'Solo un administrador con permiso para gestionar sedes puede cambiar estos datos.'}
+                : 'Para cambiar estos datos necesitas acceso para gestionar sedes.'}
             </p>
             {canEdit ? (
               <Button

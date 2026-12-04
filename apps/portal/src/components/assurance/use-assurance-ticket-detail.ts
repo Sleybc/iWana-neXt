@@ -13,11 +13,7 @@ import type {
   RequestAssuranceFieldServiceDto,
   TransitionAssuranceTicketDto,
 } from '@/lib/api-client';
-import {
-  TICKETS_OPERATE_PERMISSIONS,
-  TICKETS_READ_PERMISSIONS,
-  hasAnyOf,
-} from '@/components/access-control/permission-groups';
+import { TICKETS_READ_PERMISSIONS, hasAnyOf } from '@/components/access-control/permission-groups';
 import { ApiError, assuranceApi, usersApi } from '@/lib/api-client';
 
 const USERS_PAGE_SIZE = 100;
@@ -57,15 +53,30 @@ export async function loadOperationalUsers(): Promise<InternalUser[]> {
 
 /**
  * Acceso a la mesa de ayuda por permiso (ADR-120 ola 4): el mismo en la bandeja y en la página del
- * ticket. `canManage` es la clave de gestión total (asignar, vincular, crear); `canOperate` suma
- * la gestión de los tickets asignados (comentar, cambiar estado, pedir visita), y el servidor
- * decide por ticket cuáles acciones ofrece (`allowedTransitions`).
+ * ticket. `canManage` es la clave de gestión total (asignar, vincular, crear). Operar un ticket
+ * concreto (comentar, cambiar estado, pedir visita) lo resuelve `canOperateAssuranceTicket`, porque
+ * `manage_assigned` solo alcanza los tickets asignados a quien consulta; el servidor decide además
+ * cuáles acciones ofrece (`allowedTransitions`).
  */
 export function getAssuranceAccess(hasPermission: (permission: AccessPermissionKey) => boolean) {
   const canManage = hasPermission(AccessPermissionKey.ASSURANCE_TICKETS_MANAGE);
-  const canOperate = hasAnyOf(hasPermission, TICKETS_OPERATE_PERMISSIONS);
   const canView = hasAnyOf(hasPermission, TICKETS_READ_PERMISSIONS);
-  return { canView, canManage, canOperate };
+  return { canView, canManage };
+}
+
+/**
+ * ¿Puede operar ESTE ticket? `assurance.tickets.manage` opera cualquiera; con solo `manage_assigned`,
+ * únicamente el que tiene asignado a quien consulta (misma regla que `assertTicketScope` en el API).
+ * Sin ticket cargado no se decide a favor: el compositor no se monta antes de conocerlo.
+ */
+export function canOperateAssuranceTicket(
+  hasPermission: (permission: AccessPermissionKey) => boolean,
+  ticket: Pick<AssuranceTicket, 'assignedUserId'> | null,
+  userId: string | null | undefined,
+): boolean {
+  if (hasPermission(AccessPermissionKey.ASSURANCE_TICKETS_MANAGE)) return true;
+  if (!hasPermission(AccessPermissionKey.ASSURANCE_TICKETS_MANAGE_ASSIGNED)) return false;
+  return Boolean(ticket && userId && ticket.assignedUserId === userId);
 }
 
 /** Avisos de cada acción, iguales en la bandeja y en la página (spec MOD10 §3 H y §4). */

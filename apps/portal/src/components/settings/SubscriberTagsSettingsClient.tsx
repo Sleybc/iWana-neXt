@@ -448,7 +448,7 @@ export function SubscriberTagsSettingsClient() {
         <PortalAlert
           variant="info"
           title="Solo lectura"
-          description="Solo un administrador puede crear, editar o eliminar etiquetas."
+          description="Tu acceso a las etiquetas es de solo lectura. Solicita a una persona administradora el acceso para gestionarlas."
         />
       )}
 

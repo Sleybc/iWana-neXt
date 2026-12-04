@@ -1027,9 +1027,7 @@ test.describe('Configuración empresarial del portal', () => {
     await page.goto('/dashboard/settings/organization');
     await page.waitForLoadState('networkidle');
 
-    await expect(
-      page.getByText('Tu rol tiene acceso solo lectura sobre esta sección.'),
-    ).toBeVisible();
+    await expect(page.getByText('Tu acceso a esta sección es de solo lectura.')).toBeVisible();
     await expect(page.getByLabel('Correo de contacto')).toBeDisabled();
     await expect(page.getByRole('button', { name: 'Guardar perfil empresarial' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Guardar configuración operativa' })).toHaveCount(
@@ -1048,7 +1046,7 @@ test.describe('Configuración empresarial del portal', () => {
     await page.goto('/dashboard/settings/security');
     await page.waitForLoadState('networkidle');
     await expect(page).toHaveURL(/\/dashboard\/settings\/access(#.*)?$/);
-    await expect(page.getByText('Vista disponible para administradores')).toBeVisible();
+    await expect(page.getByText('No tienes acceso a los perfiles de acceso')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Guardar política' })).toHaveCount(0);
     expect(requestLog.legacyOperatingSiteRequests).toBe(0);
     expect(requestLog.summaryRequests).toBe(0);

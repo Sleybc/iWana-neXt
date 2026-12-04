@@ -105,6 +105,9 @@ export function AdminContainmentDialog({
   const [loadState, setLoadState] = useState<LoadState>('loading');
   const [admins, setAdmins] = useState<UserListItem[]>([]);
   const [totalAdmins, setTotalAdmins] = useState(0);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
+  const [moreError, setMoreError] = useState(false);
   const [targetUserId, setTargetUserId] = useState<string | null>(null);
   const [action, setAction] = useState<ContainmentAction | null>(null);
   const [category, setCategory] = useState('');
@@ -140,6 +143,8 @@ export function AdminContainmentDialog({
         if (cancelled) return;
         setAdmins(response.data);
         setTotalAdmins(response.meta.total);
+        setNextCursor(response.meta.nextCursor);
+        setMoreError(false);
         setLoadState('ready');
       })
       .catch(() => {
@@ -149,6 +154,30 @@ export function AdminContainmentDialog({
       cancelled = true;
     };
   }, [open, tenantSlug]);
+
+  const loadMoreAdmins = async () => {
+    if (!nextCursor || isLoadingMore) return;
+    setIsLoadingMore(true);
+    setMoreError(false);
+    try {
+      const response = await usersApi.list(tenantSlug, {
+        role: 'ADMIN',
+        limit: ADMINS_LIMIT,
+        cursor: nextCursor,
+      });
+      // Un administrador que ya estaba en la lista no se duplica si la página se solapa.
+      setAdmins((current) => {
+        const known = new Set(current.map((admin) => admin.id));
+        return [...current, ...response.data.filter((admin) => !known.has(admin.id))];
+      });
+      setTotalAdmins(response.meta.total);
+      setNextCursor(response.meta.nextCursor);
+    } catch {
+      setMoreError(true);
+    } finally {
+      setIsLoadingMore(false);
+    }
+  };
 
   const target = admins.find((admin) => admin.id === targetUserId) ?? null;
   const trimmedReason = reason.trim();
@@ -317,6 +346,23 @@ export function AdminContainmentDialog({
                   <p className="text-xs text-gray-600 dark:text-gray-300">
                     Se muestran {admins.length} de {totalAdmins} administradores.
                   </p>
+                )}
+                {moreError && (
+                  <Alert variant="error">
+                    No fue posible cargar más administradores. Inténtalo de nuevo.
+                  </Alert>
+                )}
+                {nextCursor && (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    loading={isLoadingMore}
+                    disabled={isSubmitting}
+                    onClick={() => void loadMoreAdmins()}
+                  >
+                    Cargar más administradores
+                  </Button>
                 )}
                 <RadioCardGroup
                   legend="Acción"

@@ -123,7 +123,7 @@ export function formatInstallationText(plan: PlanCatalogItem): string {
 export function mapLoadError(error: unknown): string {
   if (error instanceof ApiError) {
     if (error.status === 403) {
-      return 'Tu rol no tiene permisos para consultar el catálogo de planes.';
+      return 'No tienes acceso para consultar el catálogo de planes.';
     }
     return error.message;
   }

@@ -18,7 +18,6 @@ import {
   TicketFieldDecision,
   TicketListSearchSchema,
   TicketStatus,
-  UserRole,
 } from '@iwana/shared';
 import type { AssuranceWorkQueue, ListMeta } from '@iwana/shared';
 import type {
@@ -70,6 +69,7 @@ import {
   formatPqrCreatedMessage,
 } from './assurance-ticket-model';
 import {
+  canOperateAssuranceTicket,
   getAssuranceAccess,
   loadOperationalUsers,
   mapAssuranceError,
@@ -197,11 +197,8 @@ function AssuranceClientInner() {
   const [assigningTicketId, setAssigningTicketId] = useState<string | null>(null);
   const [assignError, setAssignError] = useState<string | null>(null);
 
-  const {
-    canView: canViewAssurance,
-    canManage: canManageAssurance,
-    canOperate: canOperateAssurance,
-  } = getAssuranceAccess(hasPermission);
+  const { canView: canViewAssurance, canManage: canManageAssurance } =
+    getAssuranceAccess(hasPermission);
   const canViewSummary = hasPermission(AccessPermissionKey.ASSURANCE_DASHBOARD_READ);
   const canReadSlaPolicies = hasPermission(AccessPermissionKey.ASSURANCE_SLA_POLICIES_READ);
   const canCorrectPqrReceivedAt = hasPermission(
@@ -347,7 +344,7 @@ function AssuranceClientInner() {
           if (summaryResult.status === 'fulfilled') {
             setSummary(summaryResult.value);
             if (!summaryResult.value) {
-              setSummaryMessage('Resumen no disponible para tu rol actual.');
+              setSummaryMessage('Resumen no disponible con tus accesos actuales.');
             }
           } else {
             setSummary(null);
@@ -966,7 +963,7 @@ function AssuranceClientInner() {
           ) : (
             <PortalEmptyState
               title="Creación no disponible"
-              description="Tu rol puede consultar el módulo, pero no crear nuevos tickets desde el portal."
+              description="Tus accesos permiten consultar la mesa de ayuda, pero no crear tickets desde el portal."
             />
           )}
         </DialogContent>
@@ -978,8 +975,12 @@ function AssuranceClientInner() {
         navigation={ticketNavigation}
         assignees={assignees}
         canManage={canManageAssurance}
-        canOperate={canOperateAssurance}
-        canConfigurePqrOperatorCode={user?.role === UserRole.ADMIN}
+        canOperate={canOperateAssuranceTicket(
+          hasPermission,
+          ticketDetail.detailProps.ticket,
+          user?.id,
+        )}
+        canConfigurePqrOperatorCode={hasPermission(AccessPermissionKey.TENANT_SETTINGS_MANAGE)}
         canCorrectPqrReceivedAt={canCorrectPqrReceivedAt}
         onCreateFollowUpTicket={canManageAssurance ? openCreateFromTicket : undefined}
         onCreateLinkedTask={() => {

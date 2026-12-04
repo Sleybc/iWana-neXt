@@ -119,7 +119,12 @@ export function RulesSettingsClient() {
         {activeTab === 'compatibility' ? (
           <CompatibilityRulesManager canEdit={access.canEditCompatibility} />
         ) : null}
-        {activeTab === 'tax-catalog' ? <TaxCatalogManager canEdit={access.canEditTax} /> : null}
+        {activeTab === 'tax-catalog' ? (
+          <TaxCatalogManager
+            canEdit={access.canEditTax}
+            canDelete={access.canDeleteTaxDefinition}
+          />
+        ) : null}
         {activeTab === 'tax-rules-app' ? (
           <TaxApplicationRulesManager canEdit={access.canEditTax} />
         ) : null}

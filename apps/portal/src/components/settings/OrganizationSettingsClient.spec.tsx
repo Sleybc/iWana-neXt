@@ -538,9 +538,10 @@ describe('OrganizationSettingsClient', () => {
 
     expect(await screen.findByRole('button', { name: 'Crear sede' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Editar sede Sede centro/i })).toBeInTheDocument();
+    // F-05: los datos del operador (PUT) exigen solo `organization.sites.manage`, sin categoría.
     expect(screen.getByTestId('operator-contract-profile')).toHaveAttribute(
       'data-can-edit',
-      'false',
+      'true',
     );
   });
 
@@ -1472,5 +1473,70 @@ describe('OrganizationSettingsClient', () => {
       ),
     ).toBeInTheDocument();
     expect(screen.queryByText(/sql schema|tenant_42/i)).not.toBeInTheDocument();
+  });
+  describe('perfil y preferencias de la empresa por clave (F-05)', () => {
+    it('con las claves de perfil y de preferencias se editan, aunque la categoría no sea ADMIN', async () => {
+      useAuthMock.mockReturnValue({
+        user: { id: 'user-2', role: UserRole.SUPPORT },
+        isLoading: false,
+      });
+      mockPermissions([
+        AccessPermissionKey.ORGANIZATION_SITES_READ,
+        AccessPermissionKey.TENANT_PROFILE_MANAGE,
+        AccessPermissionKey.TENANT_SETTINGS_MANAGE,
+      ]);
+
+      render(<OrganizationSettingsClient />);
+
+      expect(await screen.findByLabelText('Correo de contacto')).toBeEnabled();
+      expect(
+        screen.getByRole('button', { name: 'Guardar perfil empresarial' }),
+      ).toBeInTheDocument();
+      expect(screen.getByText('Los cambios se aplicarán de inmediato al portal.')).toBeVisible();
+    });
+
+    it('con la categoría ADMIN pero sin las claves, ambos formularios quedan de solo lectura', async () => {
+      mockPermissions([AccessPermissionKey.ORGANIZATION_SITES_READ]);
+
+      render(<OrganizationSettingsClient />);
+
+      expect(await screen.findByLabelText('Correo de contacto')).toBeDisabled();
+      expect(
+        screen.queryByRole('button', { name: 'Guardar perfil empresarial' }),
+      ).not.toBeInTheDocument();
+      expect(screen.getByText('Tu acceso a esta sección es de solo lectura.')).toBeInTheDocument();
+    });
+
+    it('cada formulario sigue su propia clave: el perfil no habilita las preferencias', async () => {
+      mockPermissions([
+        AccessPermissionKey.ORGANIZATION_SITES_READ,
+        AccessPermissionKey.TENANT_PROFILE_MANAGE,
+      ]);
+
+      render(<OrganizationSettingsClient />);
+
+      expect(await screen.findByLabelText('Correo de contacto')).toBeEnabled();
+      expect(
+        screen.getByText('Puedes consultar esta información, pero no cambiarla.'),
+      ).toBeVisible();
+      expect(
+        screen.queryByText('Los cambios se aplicarán de inmediato al portal.'),
+      ).not.toBeInTheDocument();
+    });
+
+    it('los datos del operador para contratos siguen solo a la gestión de sedes', async () => {
+      mockPermissions([
+        AccessPermissionKey.ORGANIZATION_SITES_READ,
+        AccessPermissionKey.TENANT_PROFILE_MANAGE,
+        AccessPermissionKey.TENANT_SETTINGS_MANAGE,
+      ]);
+
+      render(<OrganizationSettingsClient />);
+
+      expect(await screen.findByTestId('operator-contract-profile')).toHaveAttribute(
+        'data-can-edit',
+        'false',
+      );
+    });
   });
 });

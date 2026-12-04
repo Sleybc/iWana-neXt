@@ -273,13 +273,13 @@ describe('AccessControlSettingsClient', () => {
 
     render(<AccessControlSettingsClient />);
 
-    expect(screen.getByText('Vista disponible para administradores')).toBeInTheDocument();
+    expect(screen.getByText('No tienes acceso a los perfiles de acceso')).toBeInTheDocument();
     expect(accessControlApi.listProfiles).not.toHaveBeenCalled();
     expect(
-      screen.getByText('Vista disponible para administradores').closest('div.space-y-4'),
+      screen.getByText('No tienes acceso a los perfiles de acceso').closest('div.space-y-4'),
     ).not.toBeNull();
     expect(
-      screen.getByText('Vista disponible para administradores').closest('div.space-y-6'),
+      screen.getByText('No tienes acceso a los perfiles de acceso').closest('div.space-y-6'),
     ).toBeNull();
   });
 
@@ -304,7 +304,9 @@ describe('AccessControlSettingsClient', () => {
 
       await waitFor(() => expect(accessControlApi.listProfiles).toHaveBeenCalled());
       expect(accessControlApi.listPermissions).toHaveBeenCalled();
-      expect(screen.queryByText('Vista disponible para administradores')).not.toBeInTheDocument();
+      expect(
+        screen.queryByText('No tienes acceso a los perfiles de acceso'),
+      ).not.toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'Crear perfil' })).not.toBeInTheDocument();
       expect(screen.queryByRole('button', { name: /^Editar perfil/ })).not.toBeInTheDocument();
       expect(screen.queryByRole('button', { name: /^Eliminar perfil/ })).not.toBeInTheDocument();
@@ -328,7 +330,7 @@ describe('AccessControlSettingsClient', () => {
 
       render(<AccessControlSettingsClient />);
 
-      expect(screen.getByText('Vista disponible para administradores')).toBeInTheDocument();
+      expect(screen.getByText('No tienes acceso a los perfiles de acceso')).toBeInTheDocument();
       expect(accessControlApi.listProfiles).not.toHaveBeenCalled();
     });
 
@@ -1788,7 +1790,7 @@ describe('AccessControlSettingsClient', () => {
 
     expect(
       await screen.findByText(
-        'Solo las personas administradoras pueden gestionar perfiles de acceso.',
+        'Necesitas acceso para gestionar perfiles de acceso. Solicítalo a una persona administradora.',
       ),
     ).toBeInTheDocument();
     expect(screen.queryByText('forbidden profiles')).not.toBeInTheDocument();
@@ -1863,7 +1865,7 @@ describe('AccessControlSettingsClient', () => {
 
     expect(
       await screen.findByText(
-        'Solo las personas administradoras pueden cambiar la política de autenticación.',
+        'Necesitas acceso para cambiar la política de autenticación. Solicítalo a una persona administradora.',
       ),
     ).toBeInTheDocument();
     expect(screen.queryByText('policy forbidden')).not.toBeInTheDocument();

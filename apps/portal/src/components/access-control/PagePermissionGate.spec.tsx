@@ -172,6 +172,23 @@ describe('PagePermissionGate', () => {
     expect(retryMock).toHaveBeenCalledTimes(1);
   });
 
+  it('F-07: degradado con permisos confirmados antes decide por ese conjunto', () => {
+    mockContext({
+      status: 'degraded',
+      permissions: [AccessPermissionKey.CRM_SUBSCRIBERS_READ],
+    });
+    const { unmount } = renderGate();
+    expect(screen.getByTestId('page-content')).toBeInTheDocument();
+    unmount();
+
+    mockContext({ status: 'degraded', permissions: [AccessPermissionKey.USERS_READ] });
+    renderGate();
+    expect(
+      screen.getByRole('heading', { level: 1, name: 'No tienes acceso a esta sección' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId('page-content')).not.toBeInTheDocument();
+  });
+
   it('degradado con techo que permite la ruta autoriza (continuidad operativa)', () => {
     mockContext({ status: 'degraded' });
 

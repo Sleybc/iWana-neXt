@@ -1,13 +1,14 @@
 import type { Tone } from '@iwana/ui';
 /**
- * Composición tipada del inicio `/dashboard` por rol de tenant.
+ * Composición tipada del inicio `/dashboard` por permiso efectivo (ADR-120, F-06).
  *
- * Contrato interno exhaustivo: `Record<UserRole, …>` sin `default`.
- * Si el enum crece, TypeScript falla en compilación.
+ * Cada pieza (celda, fila de atención, área, pestaña, bloque) se compone si la persona tiene la clave
+ * de la fuente que la sostiene; ninguna se decide por rol ni por categoría. El orden y los topes de
+ * cada lista son el catálogo del inicio completo (el de quien tiene todas las claves).
  *
  * UX spec §4 / §5.3 · HLD-MOD02-DASHBOARD-EMPRESA-v2.0 §5.2
  */
-import { UserRole } from '@iwana/shared';
+import { AccessPermissionKey } from '@iwana/shared';
 import type { ComponentType } from 'react';
 import {
   AlertTriangle,
@@ -18,18 +19,9 @@ import {
   ReceiptText,
   Timer,
   UserCheck,
-  UserRound,
   Users,
   Wallet,
 } from 'lucide-react';
-
-export type DashboardActionId =
-  | 'schedule-visit'
-  | 'view-today-agenda'
-  | 'register-case'
-  | 'new-opportunity'
-  | 'review-plans-without-price'
-  | 'view-profile';
 
 /**
  * Celdas de la franja de pulso (dirección «Pulso y atención» §5.1): `P-1` base activa de
@@ -97,29 +89,27 @@ export type DashboardAreaId =
 /** Pestañas del bloque Tendencia (contrato DS de gráficas §6). */
 export type DashboardTrendId = 'subscribers' | 'collections' | 'cases';
 
-export interface DashboardRoleComposition {
-  primaryActionId: DashboardActionId;
-  secondaryActionId: DashboardActionId | null;
+export interface DashboardComposition {
   /** Celdas de la franja de pulso (B1), máximo 5. */
   metricIds: readonly DashboardMetricId[];
-  /** Filas que la cola de atención (B2) puede mostrar a este rol. */
+  /** Filas que la cola de atención (B2) puede mostrar. */
   attentionIds: readonly DashboardAttentionId[];
   /** Cards «Por área» (B3). */
   areaIds: readonly DashboardAreaId[];
   /** Pestañas de Tendencia (B2 izquierda), en el orden en que se ofrecen. */
   trendIds: readonly DashboardTrendId[];
-  /** Chips de navegación: solo roles de ejecución en campo. */
+  /** Chips de navegación: solo cuando no hay composición operativa. */
   moduleHealthIds: readonly DashboardModuleHealthId[];
   dominantBlockId: DashboardBlockId | null;
   supportBlockIds: readonly DashboardBlockId[];
+  /** Ficha de la empresa: solo cuando no se compone nada operativo. */
   showOperationalTenantCard: boolean;
-}
-
-export interface DashboardActionDefinition {
-  id: DashboardActionId;
-  label: string;
-  /** Ruta verificada en inventario `apps/portal/src/app/dashboard/` + UX §5.3 */
-  href: string;
+  /** Historial de cambios sin «ver todo» (UX §4.9 B2b; C-13 / D-SEC-01). */
+  historyMinimized: boolean;
+  /** Filas de «Atención de campo» (CA-DELTA-05). */
+  fieldAttentionMax: number;
+  /** «Atención comercial» muestra solo planes sin precio vigente (perfil sin ofertas). */
+  commercialAttentionPlansOnly: boolean;
 }
 
 /** Tono de la métrica: `Tone` del DS sin `success` (contrato DS 2026-11-21 §2; danger → error). */
@@ -163,221 +153,13 @@ export type DashboardDataSourceId =
   | 'provisioning'
   | 'replenishment'
   /**
-   * N1 · `GET /billing/dashboard/summary`.
-   * // atajo: composición del inicio por rol, hasta la ola 7. La llamada exige además `billing.dashboard.read`.
+   * N1 · `GET /billing/dashboard/summary` (`billing.dashboard.read`).
    */
   | 'billing-summary'
   /** N2 · `GET /crm/subscribers/dashboard/summary`. */
   | 'subscribers-summary'
   /** N3 · `GET /assurance/dashboard/series`. */
   | 'cases-series';
-
-/**
- * Techo de autorización HLD §5.2 (no composición).
- * La composición debe ser un subconjunto — nunca ampliar.
- */
-export const DASHBOARD_ROLE_AUTHORIZATION_CEILING: Record<
-  UserRole,
-  {
-    metricIds: readonly DashboardMetricId[];
-    attentionIds: readonly DashboardAttentionId[];
-    areaIds: readonly DashboardAreaId[];
-    trendIds: readonly DashboardTrendId[];
-    moduleHealthIds: readonly DashboardModuleHealthId[];
-    blockIds: readonly DashboardBlockId[];
-    actionIds: readonly DashboardActionId[];
-  }
-> = {
-  [UserRole.ADMIN]: {
-    metricIds: ['P-1', 'P-2', 'P-3', 'I-1', 'I-2', 'I-3', 'I-4', 'I-5', 'I-6', 'I-7'],
-    attentionIds: [
-      'cases-breached',
-      'visits-overdue',
-      'requests-overdue',
-      'provisioning-failed',
-      'offers-at-risk',
-      'cases-at-risk',
-      'cutoff-today',
-      'provisioning-unfinished',
-      'requests-ready',
-      'plans-without-price',
-      'fiscal-incomplete',
-      'stock-below-minimum',
-      'configuration-pending',
-    ],
-    areaIds: [
-      'help-desk',
-      'scheduling',
-      'opportunities',
-      'billing',
-      'subscribers',
-      'provisioning',
-      'inventory',
-    ],
-    trendIds: ['subscribers', 'collections', 'cases'],
-    moduleHealthIds: [],
-    blockIds: ['today-agenda', 'field-attention', 'commercial-attention', 'change-history'],
-    actionIds: [
-      'schedule-visit',
-      'view-today-agenda',
-      'register-case',
-      'new-opportunity',
-      'review-plans-without-price',
-      'view-profile',
-    ],
-  },
-  [UserRole.NOC]: {
-    metricIds: ['I-1', 'I-2', 'I-3', 'I-4'],
-    attentionIds: [
-      'cases-breached',
-      'visits-overdue',
-      'requests-overdue',
-      'provisioning-failed',
-      'cases-at-risk',
-      'cutoff-today',
-      'provisioning-unfinished',
-      'requests-ready',
-      'stock-below-minimum',
-    ],
-    areaIds: ['help-desk', 'scheduling', 'provisioning', 'inventory'],
-    trendIds: ['cases'],
-    moduleHealthIds: [],
-    blockIds: ['field-attention'],
-    actionIds: ['schedule-visit', 'view-today-agenda', 'view-profile'],
-  },
-  [UserRole.SUPPORT]: {
-    metricIds: ['I-1', 'I-2', 'I-3', 'I-4'],
-    attentionIds: [
-      'cases-breached',
-      'visits-overdue',
-      'requests-overdue',
-      'cases-at-risk',
-      'cutoff-today',
-      'requests-ready',
-    ],
-    areaIds: ['help-desk', 'scheduling'],
-    trendIds: ['cases'],
-    moduleHealthIds: [],
-    blockIds: ['field-attention'],
-    actionIds: ['register-case', 'new-opportunity', 'view-profile'],
-  },
-  // CTO 2026-11-17: el Ejecutivo comercial también ve dinero (N1 admite SALES).
-  [UserRole.SALES]: {
-    metricIds: ['P-1', 'P-2', 'P-3', 'I-5', 'I-6', 'I-7'],
-    attentionIds: ['offers-at-risk', 'plans-without-price'],
-    areaIds: ['opportunities', 'subscribers', 'billing'],
-    trendIds: ['subscribers', 'collections'],
-    moduleHealthIds: [],
-    blockIds: ['commercial-attention'],
-    actionIds: ['new-opportunity', 'view-profile'],
-  },
-  [UserRole.ACCOUNTANT]: {
-    metricIds: ['P-1', 'P-2', 'P-3', 'I-5'],
-    attentionIds: ['plans-without-price', 'fiscal-incomplete', 'cutoff-today'],
-    areaIds: ['billing', 'subscribers'],
-    trendIds: ['collections', 'subscribers'],
-    moduleHealthIds: [],
-    blockIds: ['commercial-attention'],
-    actionIds: ['review-plans-without-price', 'view-profile'],
-  },
-  [UserRole.TECHNICIAN]: {
-    metricIds: [],
-    attentionIds: [],
-    areaIds: [],
-    trendIds: [],
-    moduleHealthIds: ['scheduling'],
-    blockIds: [],
-    actionIds: ['view-today-agenda', 'view-profile'],
-  },
-  [UserRole.CONTRACTOR]: {
-    metricIds: [],
-    attentionIds: [],
-    areaIds: [],
-    trendIds: [],
-    moduleHealthIds: ['scheduling'],
-    blockIds: [],
-    actionIds: ['view-today-agenda', 'view-profile'],
-  },
-  // D-SEC-01 / C-13: listado aprobado (SEC GO condicionado); sin página «ver todo».
-  [UserRole.AUDITOR]: {
-    metricIds: [],
-    attentionIds: [],
-    areaIds: [],
-    trendIds: [],
-    moduleHealthIds: [],
-    blockIds: ['change-history'],
-    actionIds: ['view-profile'],
-  },
-  [UserRole.HR]: {
-    metricIds: [],
-    attentionIds: [],
-    areaIds: [],
-    trendIds: [],
-    moduleHealthIds: [],
-    blockIds: [],
-    actionIds: ['view-profile'],
-  },
-  [UserRole.SUBSCRIBER]: {
-    metricIds: [],
-    attentionIds: [],
-    areaIds: [],
-    trendIds: [],
-    moduleHealthIds: [],
-    blockIds: [],
-    actionIds: ['view-profile'],
-  },
-  [UserRole.PARTNER]: {
-    metricIds: [],
-    attentionIds: [],
-    areaIds: [],
-    trendIds: [],
-    moduleHealthIds: [],
-    blockIds: [],
-    actionIds: ['view-profile'],
-  },
-  [UserRole.INVESTOR]: {
-    metricIds: [],
-    attentionIds: [],
-    areaIds: [],
-    trendIds: [],
-    moduleHealthIds: [],
-    blockIds: [],
-    actionIds: ['view-profile'],
-  },
-};
-
-export const DASHBOARD_ACTION_REGISTRY: Record<DashboardActionId, DashboardActionDefinition> = {
-  'schedule-visit': {
-    id: 'schedule-visit',
-    label: 'Programar visita',
-    href: '/dashboard/scheduling?open=create',
-  },
-  'view-today-agenda': {
-    id: 'view-today-agenda',
-    label: 'Ver mi agenda de hoy',
-    href: '/dashboard/scheduling/agenda',
-  },
-  'register-case': {
-    id: 'register-case',
-    label: 'Registrar caso',
-    href: '/dashboard/assurance',
-  },
-  'new-opportunity': {
-    id: 'new-opportunity',
-    label: 'Nueva oportunidad',
-    href: '/dashboard/crm/expedientes#nueva-oportunidad',
-  },
-  'review-plans-without-price': {
-    id: 'review-plans-without-price',
-    label: 'Revisar planes sin precio',
-    href: '/dashboard/commercial?tab=plans&missingPrice=1',
-  },
-  'view-profile': {
-    id: 'view-profile',
-    label: 'Ver mi perfil',
-    href: '/dashboard/profile',
-  },
-};
 
 export const DASHBOARD_METRIC_REGISTRY: Record<DashboardMetricId, DashboardMetricDefinition> = {
   'P-1': {
@@ -645,207 +427,6 @@ export const DASHBOARD_MODULE_HEALTH_OVERFLOW_IDS: readonly DashboardModuleHealt
   'operations',
 ];
 
-export const DASHBOARD_ROLE_COMPOSITION: Record<UserRole, DashboardRoleComposition> = {
-  [UserRole.ADMIN]: {
-    primaryActionId: 'new-opportunity',
-    secondaryActionId: 'schedule-visit',
-    metricIds: ['P-1', 'P-2', 'P-3', 'I-3', 'I-1'],
-    attentionIds: [
-      'cases-breached',
-      'visits-overdue',
-      'requests-overdue',
-      'provisioning-failed',
-      'offers-at-risk',
-      'cases-at-risk',
-      'cutoff-today',
-      'provisioning-unfinished',
-      'requests-ready',
-      'plans-without-price',
-      'fiscal-incomplete',
-      'stock-below-minimum',
-      'configuration-pending',
-    ],
-    areaIds: ['help-desk', 'scheduling', 'opportunities', 'billing', 'provisioning', 'inventory'],
-    trendIds: ['subscribers', 'collections', 'cases'],
-    moduleHealthIds: [],
-    dominantBlockId: 'today-agenda',
-    supportBlockIds: ['change-history'],
-    showOperationalTenantCard: false,
-  },
-  [UserRole.NOC]: {
-    primaryActionId: 'schedule-visit',
-    secondaryActionId: 'view-today-agenda',
-    metricIds: ['I-1', 'I-2', 'I-3', 'I-4'],
-    attentionIds: [
-      'cases-breached',
-      'visits-overdue',
-      'requests-overdue',
-      'provisioning-failed',
-      'cases-at-risk',
-      'cutoff-today',
-      'provisioning-unfinished',
-      'requests-ready',
-      'stock-below-minimum',
-    ],
-    areaIds: ['help-desk', 'scheduling', 'provisioning', 'inventory'],
-    trendIds: ['cases'],
-    moduleHealthIds: [],
-    dominantBlockId: 'field-attention',
-    supportBlockIds: [],
-    showOperationalTenantCard: false,
-  },
-  [UserRole.SUPPORT]: {
-    primaryActionId: 'register-case',
-    secondaryActionId: 'new-opportunity',
-    metricIds: ['I-3', 'I-4', 'I-1', 'I-2'],
-    attentionIds: [
-      'cases-breached',
-      'visits-overdue',
-      'requests-overdue',
-      'cases-at-risk',
-      'cutoff-today',
-      'requests-ready',
-    ],
-    areaIds: ['help-desk', 'scheduling'],
-    trendIds: ['cases'],
-    moduleHealthIds: [],
-    dominantBlockId: 'field-attention',
-    supportBlockIds: [],
-    showOperationalTenantCard: false,
-  },
-  [UserRole.SALES]: {
-    primaryActionId: 'new-opportunity',
-    secondaryActionId: null,
-    // Tope de 5 celdas: «Planes sin precio» (I-5) cede su lugar a Recaudo y Cartera y sigue en
-    // la cola de atención (`plans-without-price`).
-    metricIds: ['I-7', 'P-1', 'P-2', 'P-3', 'I-6'],
-    attentionIds: ['offers-at-risk', 'plans-without-price'],
-    areaIds: ['opportunities', 'subscribers', 'billing'],
-    trendIds: ['subscribers', 'collections'],
-    moduleHealthIds: [],
-    dominantBlockId: 'commercial-attention',
-    supportBlockIds: [],
-    showOperationalTenantCard: false,
-  },
-  [UserRole.ACCOUNTANT]: {
-    primaryActionId: 'review-plans-without-price',
-    secondaryActionId: null,
-    metricIds: ['P-2', 'P-3', 'P-1', 'I-5'],
-    attentionIds: ['plans-without-price', 'fiscal-incomplete', 'cutoff-today'],
-    areaIds: ['billing', 'subscribers'],
-    trendIds: ['collections', 'subscribers'],
-    moduleHealthIds: [],
-    dominantBlockId: 'commercial-attention',
-    supportBlockIds: [],
-    showOperationalTenantCard: false,
-  },
-  [UserRole.TECHNICIAN]: {
-    primaryActionId: 'view-today-agenda',
-    secondaryActionId: null,
-    metricIds: [],
-    attentionIds: [],
-    areaIds: [],
-    trendIds: [],
-    moduleHealthIds: ['scheduling'],
-    dominantBlockId: null,
-    supportBlockIds: [],
-    showOperationalTenantCard: true,
-  },
-  [UserRole.CONTRACTOR]: {
-    primaryActionId: 'view-today-agenda',
-    secondaryActionId: null,
-    metricIds: [],
-    attentionIds: [],
-    areaIds: [],
-    trendIds: [],
-    moduleHealthIds: ['scheduling'],
-    dominantBlockId: null,
-    supportBlockIds: [],
-    showOperationalTenantCard: true,
-  },
-  [UserRole.AUDITOR]: {
-    primaryActionId: 'view-profile',
-    secondaryActionId: null,
-    metricIds: [],
-    attentionIds: [],
-    areaIds: [],
-    trendIds: [],
-    moduleHealthIds: [],
-    dominantBlockId: null,
-    // UX §4.9 B2b — historial minimizado (últimos N, sin «ver todo»).
-    supportBlockIds: ['change-history'],
-    showOperationalTenantCard: true,
-  },
-  [UserRole.HR]: {
-    primaryActionId: 'view-profile',
-    secondaryActionId: null,
-    metricIds: [],
-    attentionIds: [],
-    areaIds: [],
-    trendIds: [],
-    moduleHealthIds: [],
-    dominantBlockId: null,
-    supportBlockIds: [],
-    showOperationalTenantCard: true,
-  },
-  [UserRole.SUBSCRIBER]: {
-    primaryActionId: 'view-profile',
-    secondaryActionId: null,
-    metricIds: [],
-    attentionIds: [],
-    areaIds: [],
-    trendIds: [],
-    moduleHealthIds: [],
-    dominantBlockId: null,
-    supportBlockIds: [],
-    showOperationalTenantCard: true,
-  },
-  [UserRole.PARTNER]: {
-    primaryActionId: 'view-profile',
-    secondaryActionId: null,
-    metricIds: [],
-    attentionIds: [],
-    areaIds: [],
-    trendIds: [],
-    moduleHealthIds: [],
-    dominantBlockId: null,
-    supportBlockIds: [],
-    showOperationalTenantCard: true,
-  },
-  [UserRole.INVESTOR]: {
-    primaryActionId: 'view-profile',
-    secondaryActionId: null,
-    metricIds: [],
-    attentionIds: [],
-    areaIds: [],
-    trendIds: [],
-    moduleHealthIds: [],
-    dominantBlockId: null,
-    supportBlockIds: [],
-    showOperationalTenantCard: true,
-  },
-};
-
-/** Roles con ficha operativa vía contrato autenticado (HLD §5.2). */
-const OPERATIONAL_TENANT_ROLES: ReadonlySet<UserRole> = new Set([
-  UserRole.ADMIN,
-  UserRole.NOC,
-  UserRole.SUPPORT,
-  UserRole.ACCOUNTANT,
-]);
-
-export function isUserRole(value: string | null | undefined): value is UserRole {
-  return Object.values(UserRole).includes(value as UserRole);
-}
-
-export function getDashboardRoleComposition(role: UserRole): DashboardRoleComposition {
-  return DASHBOARD_ROLE_COMPOSITION[role];
-}
-
-export function resolveDashboardAction(id: DashboardActionId): DashboardActionDefinition {
-  return DASHBOARD_ACTION_REGISTRY[id];
-}
-
 export function resolveDashboardMetric(id: DashboardMetricId): DashboardMetricDefinition {
   return DASHBOARD_METRIC_REGISTRY[id];
 }
@@ -898,16 +479,384 @@ export function collectDashboardPartSources(
 }
 
 /**
- * Fuentes a pedir en el fan-out para un rol (R-1): solo contratos autorizados y usados por el
- * pulso, la cola de atención, la tendencia, las áreas y los bloques de detalle.
+ * Clave que abre cada fuente del inicio: la misma que exige su endpoint. Es la única autoridad de la
+ * composición; sin la clave la fuente no se pide ni se compone la pieza que la usa. `[]` = pública.
  */
-export function resolveDashboardDataSources(role: UserRole): readonly DashboardDataSourceId[] {
-  const composition = getDashboardRoleComposition(role);
+export const DASHBOARD_SOURCE_PERMISSIONS: Record<
+  DashboardDataSourceId,
+  readonly AccessPermissionKey[]
+> = {
+  'public-branding': [],
+  'tenant-summary': [AccessPermissionKey.TENANT_SUMMARY_READ],
+  'tenant-me': [AccessPermissionKey.TENANT_READ],
+  wfm: [AccessPermissionKey.WFM_DISPATCH_READ],
+  'today-agenda': [AccessPermissionKey.WFM_SCHEDULE_READ],
+  assurance: [AccessPermissionKey.ASSURANCE_DASHBOARD_READ],
+  commercial: [AccessPermissionKey.COMMERCIAL_CATALOG_READ],
+  inventory: [AccessPermissionKey.INVENTORY_STOCK_READ],
+  crm: [AccessPermissionKey.CRM_EXPEDIENTES_READ],
+  audit: [AccessPermissionKey.AUDIT_LOGS_READ],
+  subscribers: [AccessPermissionKey.CRM_SUBSCRIBERS_LIST],
+  cutoff: [AccessPermissionKey.CRM_BILLING_CYCLES_READ],
+  provisioning: [AccessPermissionKey.NETWORK_PROVISIONING_READ],
+  replenishment: [AccessPermissionKey.INVENTORY_STOCK_READ],
+  'billing-summary': [AccessPermissionKey.BILLING_DASHBOARD_READ],
+  'subscribers-summary': [AccessPermissionKey.CRM_SUBSCRIBERS_DASHBOARD_READ],
+  'cases-series': [AccessPermissionKey.ASSURANCE_DASHBOARD_SERIES_READ],
+};
+
+/** Orden del inicio completo; cada composición es este catálogo filtrado por clave. */
+const METRIC_ORDER: readonly DashboardMetricId[] = [
+  'P-1',
+  'P-2',
+  'P-3',
+  'I-3',
+  'I-1',
+  'I-7',
+  'I-2',
+  'I-4',
+  'I-5',
+  'I-6',
+];
+const METRIC_CAP = 5;
+const ATTENTION_ORDER: readonly DashboardAttentionId[] = [
+  'cases-breached',
+  'visits-overdue',
+  'requests-overdue',
+  'provisioning-failed',
+  'offers-at-risk',
+  'cases-at-risk',
+  'cutoff-today',
+  'provisioning-unfinished',
+  'requests-ready',
+  'plans-without-price',
+  'fiscal-incomplete',
+  'stock-below-minimum',
+  'configuration-pending',
+];
+const AREA_ORDER: readonly DashboardAreaId[] = [
+  'help-desk',
+  'scheduling',
+  'opportunities',
+  'billing',
+  'provisioning',
+  'inventory',
+  'subscribers',
+];
+const TREND_ORDER: readonly DashboardTrendId[] = ['subscribers', 'collections', 'cases'];
+const DOMINANT_BLOCK_ORDER: readonly DashboardBlockId[] = [
+  'today-agenda',
+  'field-attention',
+  'commercial-attention',
+];
+
+/** Las ofertas en riesgo exigen además leer ofertas: el catálogo solo no las abre. */
+const OFFERS_PIECES: ReadonlySet<string> = new Set(['I-6', 'offers-at-risk']);
+
+type HasPermission = (permission: AccessPermissionKey) => boolean;
+
+const canOpenSource = (hasPermission: HasPermission, source: DashboardDataSourceId): boolean =>
+  DASHBOARD_SOURCE_PERMISSIONS[source].every((key) => hasPermission(key));
+
+const canOpenSources = (
+  hasPermission: HasPermission,
+  sources: readonly DashboardDataSourceId[],
+): boolean => sources.every((source) => canOpenSource(hasPermission, source));
+
+type ProfileComposition = Omit<
+  DashboardComposition,
+  'historyMinimized' | 'fieldAttentionMax' | 'commercialAttentionPlansOnly'
+> &
+  Partial<
+    Pick<
+      DashboardComposition,
+      'historyMinimized' | 'fieldAttentionMax' | 'commercialAttentionPlansOnly'
+    >
+  >;
+
+interface PresentationProfile {
+  /** Nombre de la presentación (no es un rol: se reconoce por las claves de la persona). */
+  id: string;
+  composition: ProfileComposition;
+  /** Claves que la plantilla del perfil tiene además de las que piden sus piezas. */
+  alsoRequires?: readonly AccessPermissionKey[];
+  /** Claves que descartan la presentación (evita que un perfil mínimo absorba a uno más amplio). */
+  unless?: readonly AccessPermissionKey[];
+}
+
+const EMPTY_COMPOSITION = {
+  metricIds: [],
+  attentionIds: [],
+  areaIds: [],
+  trendIds: [],
+  moduleHealthIds: [],
+  dominantBlockId: null,
+  supportBlockIds: [],
+} as const;
+
+/**
+ * Presentaciones curadas de los perfiles estándar (UX U-D5 §3; ADR-120 F-06). El orden de las
+ * celdas, la pieza dominante y los topes no se derivan de una clave suelta: se reconocen por la
+ * firma de claves de la plantilla (todas las que piden sus piezas) y se aplican tal cual. Va de lo
+ * más amplio a lo más estrecho, así un perfil que incluye al otro gana la presentación completa.
+ * Quien no completa ninguna firma recibe la composición genérica por clave (`composeByKeys`).
+ * Nunca se lee el rol de la sesión.
+ */
+const PRESENTATION_PROFILES: readonly PresentationProfile[] = [
+  {
+    id: 'administración',
+    alsoRequires: [AccessPermissionKey.TENANT_SUMMARY_READ],
+    composition: {
+      metricIds: ['P-1', 'P-2', 'P-3', 'I-3', 'I-1'],
+      attentionIds: [
+        'cases-breached',
+        'visits-overdue',
+        'requests-overdue',
+        'provisioning-failed',
+        'offers-at-risk',
+        'cases-at-risk',
+        'cutoff-today',
+        'provisioning-unfinished',
+        'requests-ready',
+        'plans-without-price',
+        'fiscal-incomplete',
+        'stock-below-minimum',
+        'configuration-pending',
+      ],
+      areaIds: ['help-desk', 'scheduling', 'opportunities', 'billing', 'provisioning', 'inventory'],
+      trendIds: ['subscribers', 'collections', 'cases'],
+      moduleHealthIds: [],
+      dominantBlockId: 'today-agenda',
+      supportBlockIds: ['change-history'],
+      showOperationalTenantCard: false,
+    },
+  },
+  {
+    id: 'comercial',
+    composition: {
+      // Tope de 5 celdas: «Planes sin precio» cede su lugar a Recaudo y Cartera y sigue en la cola.
+      metricIds: ['I-7', 'P-1', 'P-2', 'P-3', 'I-6'],
+      attentionIds: ['offers-at-risk', 'plans-without-price'],
+      areaIds: ['opportunities', 'subscribers', 'billing'],
+      trendIds: ['subscribers', 'collections'],
+      moduleHealthIds: [],
+      dominantBlockId: 'commercial-attention',
+      supportBlockIds: [],
+      showOperationalTenantCard: false,
+    },
+  },
+  {
+    id: 'finanzas',
+    composition: {
+      metricIds: ['P-2', 'P-3', 'P-1', 'I-5'],
+      attentionIds: ['plans-without-price', 'fiscal-incomplete', 'cutoff-today'],
+      areaIds: ['billing', 'subscribers'],
+      trendIds: ['collections', 'subscribers'],
+      moduleHealthIds: [],
+      dominantBlockId: 'commercial-attention',
+      supportBlockIds: [],
+      showOperationalTenantCard: false,
+      commercialAttentionPlansOnly: true,
+    },
+  },
+  {
+    id: 'monitoreo',
+    composition: {
+      metricIds: ['I-1', 'I-2', 'I-3', 'I-4'],
+      attentionIds: [
+        'cases-breached',
+        'visits-overdue',
+        'requests-overdue',
+        'provisioning-failed',
+        'cases-at-risk',
+        'cutoff-today',
+        'provisioning-unfinished',
+        'requests-ready',
+        'stock-below-minimum',
+      ],
+      areaIds: ['help-desk', 'scheduling', 'provisioning', 'inventory'],
+      trendIds: ['cases'],
+      moduleHealthIds: [],
+      dominantBlockId: 'field-attention',
+      supportBlockIds: [],
+      showOperationalTenantCard: false,
+    },
+  },
+  {
+    id: 'soporte',
+    composition: {
+      metricIds: ['I-3', 'I-4', 'I-1', 'I-2'],
+      attentionIds: [
+        'cases-breached',
+        'visits-overdue',
+        'requests-overdue',
+        'cases-at-risk',
+        'cutoff-today',
+        'requests-ready',
+      ],
+      areaIds: ['help-desk', 'scheduling'],
+      trendIds: ['cases'],
+      moduleHealthIds: [],
+      dominantBlockId: 'field-attention',
+      supportBlockIds: [],
+      showOperationalTenantCard: false,
+      fieldAttentionMax: 3,
+    },
+  },
+  {
+    id: 'auditoría',
+    unless: [
+      AccessPermissionKey.WFM_DISPATCH_READ,
+      AccessPermissionKey.BILLING_DASHBOARD_READ,
+      AccessPermissionKey.NETWORK_PROVISIONING_READ,
+      AccessPermissionKey.TENANT_SUMMARY_READ,
+    ],
+    composition: {
+      ...EMPTY_COMPOSITION,
+      // Solo el historial minimizado, aunque tenga claves de lectura comercial u operativa.
+      supportBlockIds: ['change-history'],
+      showOperationalTenantCard: true,
+      historyMinimized: true,
+    },
+  },
+  {
+    id: 'campo',
+    alsoRequires: [AccessPermissionKey.WFM_SCHEDULE_READ],
+    unless: [
+      AccessPermissionKey.ASSURANCE_DASHBOARD_READ,
+      AccessPermissionKey.WFM_DISPATCH_READ,
+      AccessPermissionKey.AUDIT_LOGS_READ,
+      AccessPermissionKey.BILLING_DASHBOARD_READ,
+      AccessPermissionKey.CRM_SUBSCRIBERS_LIST,
+      AccessPermissionKey.COMMERCIAL_CATALOG_READ,
+    ],
+    composition: {
+      ...EMPTY_COMPOSITION,
+      // Chip de navegación a la agenda: no pide el resumen de campo ni los cortes del día.
+      moduleHealthIds: ['scheduling'],
+      showOperationalTenantCard: true,
+    },
+  },
+];
+
+const profileRequiredKeys = (profile: PresentationProfile): readonly AccessPermissionKey[] => {
+  const c = profile.composition;
+  const sources = collectDashboardPartSources({
+    ...c,
+    blockIds: [...(c.dominantBlockId ? [c.dominantBlockId] : []), ...c.supportBlockIds],
+  });
+  const keys = new Set<AccessPermissionKey>(profile.alsoRequires ?? []);
+  for (const source of sources) {
+    for (const key of DASHBOARD_SOURCE_PERMISSIONS[source]) keys.add(key);
+  }
+  const usesOffers = [...c.metricIds, ...c.attentionIds].some((id) => OFFERS_PIECES.has(id));
+  if (usesOffers) keys.add(AccessPermissionKey.COMMERCIAL_OFFERS_READ);
+  // La agenda del día muestra los cortes si puede; no se exigen para reconocer el perfil.
+  if (c.dominantBlockId === 'today-agenda') {
+    keys.delete(AccessPermissionKey.CRM_BILLING_CYCLES_READ);
+  }
+  return Array.from(keys);
+};
+
+const findProfile = (hasPermission: HasPermission) =>
+  PRESENTATION_PROFILES.find(
+    (candidate) =>
+      profileRequiredKeys(candidate).every((key) => hasPermission(key)) &&
+      !(candidate.unless ?? []).some((key) => hasPermission(key)),
+  );
+
+/** Presentación que corresponde a las claves de la persona, o `null` si no completa ninguna firma. */
+export function resolvePresentationProfile(hasPermission: HasPermission): string | null {
+  return findProfile(hasPermission)?.id ?? null;
+}
+
+/** Compone el inicio con las claves de la persona: presentación del perfil estándar o, si no, por clave. */
+export function composeDashboard(hasPermission: HasPermission): DashboardComposition {
+  const profile = findProfile(hasPermission);
+  if (profile) {
+    return {
+      historyMinimized: false,
+      fieldAttentionMax: 5,
+      commercialAttentionPlansOnly: false,
+      ...profile.composition,
+    };
+  }
+  return composeByKeys(hasPermission);
+}
+
+/** Composición genérica para quien no completa la firma de un perfil estándar: solo lo que sus claves abren. */
+function composeByKeys(hasPermission: HasPermission): DashboardComposition {
+  const canOffers = hasPermission(AccessPermissionKey.COMMERCIAL_OFFERS_READ);
+  const allowedPiece = (id: string) => !OFFERS_PIECES.has(id) || canOffers;
+
+  const metricIds = METRIC_ORDER.filter(
+    (id) =>
+      allowedPiece(id) && canOpenSources(hasPermission, DASHBOARD_METRIC_REGISTRY[id].sources),
+  ).slice(0, METRIC_CAP);
+  const attentionIds = ATTENTION_ORDER.filter(
+    (id) => allowedPiece(id) && canOpenSource(hasPermission, DASHBOARD_ATTENTION_SOURCES[id]),
+  );
+  const areaIds = AREA_ORDER.filter((id) =>
+    canOpenSources(hasPermission, DASHBOARD_AREA_REGISTRY[id].sources),
+  );
+  const trendIds = TREND_ORDER.filter((id) =>
+    canOpenSource(hasPermission, DASHBOARD_TREND_REGISTRY[id].source),
+  );
+
+  // La agenda se compone con las visitas (`schedule.read`); los cortes del día son parte del bloque.
+  const dominantBlockId =
+    DOMINANT_BLOCK_ORDER.find((id) => {
+      const sources = DASHBOARD_BLOCK_REGISTRY[id].sources;
+      return id === 'today-agenda'
+        ? canOpenSource(hasPermission, 'today-agenda')
+        : canOpenSources(hasPermission, sources);
+    }) ?? null;
+  const supportBlockIds: DashboardBlockId[] = canOpenSource(hasPermission, 'audit')
+    ? ['change-history']
+    : [];
+
+  const hasOperational =
+    metricIds.length > 0 ||
+    attentionIds.length > 0 ||
+    areaIds.length > 0 ||
+    trendIds.length > 0 ||
+    dominantBlockId !== null;
+  // Quien solo puede abrir Programación (p. ej. solicitudes de visita) entra por el chip de navegación.
+  const moduleHealthIds: DashboardModuleHealthId[] =
+    !hasOperational &&
+    (hasPermission(AccessPermissionKey.WFM_VISIT_REQUESTS_READ) ||
+      hasPermission(AccessPermissionKey.WFM_SCHEDULE_READ))
+      ? ['scheduling']
+      : [];
+
+  return {
+    metricIds,
+    attentionIds,
+    areaIds,
+    trendIds,
+    moduleHealthIds,
+    dominantBlockId,
+    supportBlockIds,
+    showOperationalTenantCard: !hasOperational,
+    historyMinimized: !hasOperational,
+    fieldAttentionMax: 5,
+    commercialAttentionPlansOnly: !canOffers,
+  };
+}
+
+/**
+ * Fuentes a pedir en el fan-out (R-1): la identidad pública, la ficha de la empresa que su clave
+ * abre y las de las piezas compuestas. Nunca una fuente sin su clave.
+ */
+export function resolveDashboardDataSources(
+  composition: DashboardComposition,
+  hasPermission: HasPermission,
+): readonly DashboardDataSourceId[] {
   const sources = new Set<DashboardDataSourceId>(['public-branding']);
 
-  if (role === UserRole.ADMIN) {
+  if (canOpenSource(hasPermission, 'tenant-summary')) {
     sources.add('tenant-summary');
-  } else if (OPERATIONAL_TENANT_ROLES.has(role) && composition.showOperationalTenantCard) {
+  } else if (composition.showOperationalTenantCard && canOpenSource(hasPermission, 'tenant-me')) {
     sources.add('tenant-me');
   }
 
@@ -915,23 +864,22 @@ export function resolveDashboardDataSources(role: UserRole): readonly DashboardD
     ...composition,
     blockIds: listCompositionBlockIds(composition),
   });
-  for (const source of parts) sources.add(source);
+  // Una pieza puede nombrar una fuente opcional (cortes del día): sin su clave no se pide.
+  for (const source of parts) {
+    if (canOpenSource(hasPermission, source)) sources.add(source);
+  }
 
   return Array.from(sources);
 }
 
 export function listCompositionBlockIds(
-  composition: DashboardRoleComposition,
+  composition: DashboardComposition,
 ): readonly DashboardBlockId[] {
   const ids: DashboardBlockId[] = [];
   if (composition.dominantBlockId) ids.push(composition.dominantBlockId);
   ids.push(...composition.supportBlockIds);
   return ids;
 }
-
-/** Icono decorativo de identidad (B3) — no es acción. */
-export const DASHBOARD_IDENTITY_ICON = UserRound;
-
 /**
  * Tinte de métrica del inicio (UX U-D / DS v1.4).
  * `warning`/`error` solo si hay señal (`value > 0` o delta). Cero no es urgencia.

@@ -6,13 +6,19 @@ const mockUsePermissions = jest.fn();
 const replaceMock = jest.fn();
 
 jest.mock('next/navigation', () => ({
-  useRouter: () => ({ replace: replaceMock }),
+  useRouter: (() => {
+    let router: { replace: jest.Mock } | undefined;
+    return () => (router ??= { replace: replaceMock });
+  })(),
 }));
 jest.mock('@/components/access-control/permissions-context', () => ({
   usePermissions: () => mockUsePermissions(),
 }));
 jest.mock('@/components/auth/AuthProvider', () => ({
-  useAuth: () => ({ user: { id: 'user-synthetic', role: 'SALES' } }),
+  useAuth: (() => {
+    let auth: { user: { id: string; role: string } } | undefined;
+    return () => (auth ??= { user: { id: 'user-synthetic', role: 'SALES' } });
+  })(),
 }));
 
 function grant(...permissions: AccessPermissionKey[]) {

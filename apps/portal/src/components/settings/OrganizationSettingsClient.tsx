@@ -24,7 +24,6 @@ import {
 } from '@iwana/ui';
 import {
   AccessPermissionKey,
-  UserRole,
   OrganizationSiteCapability,
   OrganizationSiteType,
   type ListMeta,
@@ -352,8 +351,10 @@ function OrganizationSettingsClientInner() {
   // `sites.read` gobierna solo la sección de sedes: el perfil y los ajustes no dependen de esa clave.
   const canRead = permissionsState !== 'denied';
   const canManageSites = permissionsState === 'granted';
-  // El perfil de la empresa y los ajustes operativos siguen siendo de ADMIN en el API (`PATCH tenants/me/*`).
-  const canEdit = user?.role === UserRole.ADMIN;
+  // Cada formulario decide por la clave de su `PATCH tenants/me/*`: el perfil con
+  // `tenant.profile.manage` y las preferencias con `tenant.settings.manage` (gobierno de la empresa).
+  const canEditProfile = hasPermission(AccessPermissionKey.TENANT_PROFILE_MANAGE);
+  const canEditSettings = hasPermission(AccessPermissionKey.TENANT_SETTINGS_MANAGE);
 
   const {
     control,
@@ -704,7 +705,7 @@ function OrganizationSettingsClientInner() {
       <div className="grid min-w-0 grid-cols-1 gap-6 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         {profile ? (
           <div className="min-w-0 w-full">
-            <CompanyProfileForm profile={profile} canEdit={canEdit} onUpdated={setProfile} />
+            <CompanyProfileForm profile={profile} canEdit={canEditProfile} onUpdated={setProfile} />
           </div>
         ) : null}
 
@@ -712,7 +713,7 @@ function OrganizationSettingsClientInner() {
           <div className="min-w-0 w-full">
             <OperationalSettingsForm
               settings={settings}
-              canEdit={canEdit}
+              canEdit={canEditSettings}
               onUpdated={setSettings}
               companyHours={companyHours}
             />
@@ -721,7 +722,7 @@ function OrganizationSettingsClientInner() {
       </div>
 
       {permissionsState !== 'loading' && permissionsState !== 'denied' ? (
-        <OperatorContractProfileSection canEdit={canEdit && canManageSites} />
+        <OperatorContractProfileSection canEdit={canManageSites} />
       ) : null}
 
       {sitesError ? (

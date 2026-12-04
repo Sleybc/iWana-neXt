@@ -342,7 +342,7 @@ describe('P2a · página /dashboard/assurance/tickets/[id] (§3 K, CA-11)', () =
     primeApi();
     render(<AssuranceTicketPageClient />);
 
-    expect(screen.getByText('Tu rol no tiene acceso a esta vista')).toBeInTheDocument();
+    expect(screen.getByText('No tienes acceso a esta vista')).toBeInTheDocument();
     expect(assuranceApi.tickets.get).not.toHaveBeenCalled();
   });
 

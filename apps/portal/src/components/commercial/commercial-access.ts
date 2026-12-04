@@ -25,6 +25,8 @@ export interface RulesAccess {
   canSimulate: boolean;
   canReadCompatibility: boolean;
   canEditTax: boolean;
+  /** Borrar una definición tributaria: clave propia, separada de `taxation.manage`. */
+  canDeleteTaxDefinition: boolean;
   canEditCompatibility: boolean;
 }
 
@@ -46,6 +48,7 @@ export function useRulesAccess(): RulesAccess {
     canSimulate: hasPermission(AccessPermissionKey.TAXATION_SIMULATE),
     canReadCompatibility: hasPermission(AccessPermissionKey.COMMERCIAL_COMPATIBILITY_READ),
     canEditTax: hasPermission(AccessPermissionKey.TAXATION_MANAGE),
+    canDeleteTaxDefinition: hasPermission(AccessPermissionKey.TAXATION_DEFINITIONS_DELETE),
     canEditCompatibility: hasPermission(AccessPermissionKey.COMMERCIAL_CATALOG_MANAGE),
   };
 }

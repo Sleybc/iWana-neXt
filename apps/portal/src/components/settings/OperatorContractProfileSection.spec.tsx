@@ -104,7 +104,7 @@ describe('OperatorContractProfileSection', () => {
     expect(
       screen.queryByRole('button', { name: 'Agregar medio de atención' }),
     ).not.toBeInTheDocument();
-    expect(screen.getByText(/Solo un administrador/)).toBeInTheDocument();
+    expect(screen.getByText(/necesitas acceso para gestionar sedes/)).toBeInTheDocument();
   });
 
   it('valida con el esquema compartido y no envía datos inválidos', async () => {

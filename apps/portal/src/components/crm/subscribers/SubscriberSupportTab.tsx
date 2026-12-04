@@ -3,7 +3,7 @@
 import { Plus } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { AccessPermissionKey, TicketFieldDecision, UserRole } from '@iwana/shared';
+import { AccessPermissionKey, TicketFieldDecision } from '@iwana/shared';
 import type {
   ContractResponse,
   LinkExecutionOrderBody,
@@ -26,7 +26,6 @@ import { ApiError, assuranceApi, usersApi } from '@/lib/api-client';
 import { mapAssuranceError } from '@/components/assurance/use-assurance-ticket-detail';
 import { TICKETS_READ_PERMISSIONS, hasAnyOf } from '@/components/access-control/permission-groups';
 import { usePermissions } from '@/components/access-control/permissions-context';
-import { useOptionalAuth } from '@/components/auth/AuthProvider';
 import { getAssuranceTicketPath } from '@/components/assurance/assurance-routes';
 import { formatContractAlias, formatSubscriberName } from './subscriber-ui';
 import { SUBSCRIBER_TICKETS_PANEL_ID, SubscriberTicketsSection } from './SubscriberTicketsSection';
@@ -198,7 +197,6 @@ export function SubscriberSupportTab({
   const canReadVisits = canReadDispatch && hasPermission(AccessPermissionKey.WFM_SCHEDULE_READ);
   const canManageWfmSchedule = hasPermission(AccessPermissionKey.WFM_SCHEDULE_MANAGE);
   const canReadUsers = hasPermission(AccessPermissionKey.USERS_READ);
-  const role = useOptionalAuth()?.user?.role;
   // La franja solo se ofrece a quien el servidor la entrega: `dispatch.read` (CA-15).
   const canReadUpcomingVisits = canReadDispatch && !subscriber.privacyRestricted;
   // Nombres de responsables al montar, en paralelo con la lista (spec §12 paso 1, CA-4).
@@ -627,7 +625,7 @@ export function SubscriberSupportTab({
     canManage: canManageTickets,
     canOperate: canManageTickets,
     // atajo: espejo del techo @Roles de los ajustes del tenant, se retira en la ola 7
-    canConfigurePqrOperatorCode: role === UserRole.ADMIN,
+    canConfigurePqrOperatorCode: hasPermission(AccessPermissionKey.TENANT_SETTINGS_MANAGE),
     canCorrectPqrReceivedAt: hasPermission(
       AccessPermissionKey.ASSURANCE_TICKETS_PQR_RECEIVED_AT_CORRECT,
     ),

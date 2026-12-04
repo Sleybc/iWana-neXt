@@ -1,8 +1,20 @@
 import { render, screen } from '@testing-library/react';
-import { UserRole } from '@iwana/shared';
+import { AccessPermissionKey, UserRole } from '@iwana/shared';
 import { FieldOperationsSettingsClient } from './FieldOperationsSettingsClient';
 
 const useAuthMock = jest.fn();
+const usePermissionsMock = jest.fn();
+
+jest.mock('@/components/access-control/permissions-context', () => ({
+  usePermissions: () => usePermissionsMock(),
+}));
+
+function grant(permissions: AccessPermissionKey[]) {
+  usePermissionsMock.mockReturnValue({
+    status: 'ready',
+    hasPermission: (permission: AccessPermissionKey) => permissions.includes(permission),
+  });
+}
 
 jest.mock('@/components/auth/AuthProvider', () => ({
   useAuth: () => useAuthMock(),
@@ -18,6 +30,7 @@ jest.mock('next/link', () => ({
 describe('FieldOperationsSettingsClient', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    grant([]);
   });
 
   it('should render the field operations page with link to calendar for admins', () => {
@@ -46,5 +59,25 @@ describe('FieldOperationsSettingsClient', () => {
 
     expect(screen.getByText('Acceso requerido')).toBeInTheDocument();
     expect(screen.getByText('Vista temporalmente no disponible')).toBeInTheDocument();
+  });
+
+  it('F-05: la ayuda de edición sigue a organization.hours.manage y no a la categoría', () => {
+    useAuthMock.mockReturnValue({
+      user: { id: 'user-2', role: UserRole.SUPPORT },
+      isLoading: false,
+    });
+    grant([AccessPermissionKey.ORGANIZATION_HOURS_MANAGE]);
+    const { unmount } = render(<FieldOperationsSettingsClient />);
+    expect(
+      screen.getByText('Edita horarios y cierres desde el Calendario operativo.'),
+    ).toBeVisible();
+    unmount();
+
+    useAuthMock.mockReturnValue({ user: { id: 'user-1', role: UserRole.ADMIN }, isLoading: false });
+    grant([]);
+    render(<FieldOperationsSettingsClient />);
+    expect(
+      screen.getByText('Consulta los horarios y cierres en el Calendario operativo.'),
+    ).toBeVisible();
   });
 });
