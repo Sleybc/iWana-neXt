@@ -193,6 +193,7 @@ import { AccessCrmKeys2330000000233 } from './233_access_crm_keys';
 import { AccessCommercialKeys2340000000234 } from './234_access_commercial_keys';
 import { AccessGovernanceKeys2350000000235 } from './235_access_governance_keys';
 import { AccessWfmSearchKeys2360000000236 } from './236_access_wfm_search_keys';
+import { BackfillStandardTemplateAssignments2370000000237 } from './237_backfill_standard_template_assignments';
 import { DataSource, MigrationInterface, QueryRunner } from 'typeorm';
 import { SafeTypeOrmLogger } from '../../safe-typeorm.logger';
 import { isMigrationDeferred, type DeferrableMigration } from '../shared/deferred-migration.util';
@@ -467,6 +468,7 @@ export const TENANT_MIGRATIONS: (new () => MigrationInterface)[] = [
   AccessCommercialKeys2340000000234,
   AccessGovernanceKeys2350000000235,
   AccessWfmSearchKeys2360000000236,
+  BackfillStandardTemplateAssignments2370000000237,
 ];
 
 const MIGRATION_LOCK_NAMESPACE = 42;

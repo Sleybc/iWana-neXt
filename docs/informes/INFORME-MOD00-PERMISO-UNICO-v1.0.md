@@ -1212,5 +1212,18 @@ Deuda abierta: la de cada ola, en su sección «Deuda nueva y backlog»; se suma
 
 Despliegue: el estable tiene la ola 1 (228 y 229); faltan la 230 a la 236. Se siguen en orden los pasos «Despliegue al estable» de las olas 2 a 8, tras el G6.5 verde.
 
+Conteos previos en el estable (2026-12-04, 1 tenant, antes de migrar): `cross-category-count` 0; `ola3-pending` código 2, con 2 TECHNICIAN que ganan la lectura de `organization/contract-profile` y `organization/sites`; `ola6-pending` código 2, con 15 ACCOUNTANT o SALES sin plantilla estándar que pierden `taxation.*`. El usuario confirmó el acceso de la ola 3 y admitió la pérdida de la ola 6 (datos de prueba). `ola7-pending` y `ola8-pending` necesitan la tabla de la 230: corren tras el migrador y con la API parada. La cola `users-bulk-create` está vacía y `INTERNAL_QUEUE_SIGNING_KEY` ya está definida.
+
+**Desplegado en el estable (2026-12-04, 16:29 UTC).** api, worker, web y portal en `9d3e07f1`; nginx recreado sin cambio de configuración. El migrador aplicó la 230 a la 236 en `tenant_iwana` (código 0). No se tomó backup dedicado: el punto de restauración es el dump horario de las 16:02 UTC, copiado en `/var/backups/iwana/pre-9d3e07f1/`. Los scripts posteriores dan 0 en `cross-category-count` y en las olas 2, 3 y 4. Las olas 5, 6, 7 y 8 dan código 2 con 46, 15, 63 y 63 marcados: todos inactivos o pendientes de verificación, sin plantilla ni asignaciones; los únicos usuarios activos sin rol ADMIN (2 TECHNICIAN) tienen su plantilla. CA-11 remoto: 93/93. `IMAGE_TAG` de `stable.env` quedó en `9d3e07f1`.
+
 - **Qué no se verificó:** R4.1 contra la API real hasta el G6.5; las migraciones y los scripts de pendientes contra datos del estable.
 - **Riesgo que queda:** SEC7A1-01 y SR8-11.
+
+### Migración 237: plantilla para usuarios que nunca tuvieron perfil (2026-12-04)
+
+Usuarios internos creados antes del 2026-12-01 sin ninguna fila en `user_access_profiles` (en el estable, los importados de UISP el 2026-11-28 como INACTIVE o PENDING_VERIFICATION) entraban sin permisos al activarse: la 119 solo asignó plantilla a ACTIVE (`119_seed_mod00_access_v2_convergencia_rbac.ts:255`) y ningún camino de activación la asigna. Las altas nuevas ya la reciben (`users.service.ts:993`).
+
+- `237_backfill_standard_template_assignments.ts` asigna la plantilla estándar de su rol a quien no tiene ninguna fila (activa o no), sin rol ADMIN ni externo y no borrado. Quien tuvo alguna se respeta. `down()` borra solo lo registrado en `access_template_backfill_237`.
+- Pruebas: `@iwana/db` unit de migraciones 85 suites, 443 tests, 0 fallos; integración de la 237, 3 tests, 0 fallos. Lint (0 errores) y typecheck limpios.
+- Despliegue: migrador y reinicio del API, que vacía la caché de permisos. Sin conteo previo.
+- **No se verificó:** el runner completo sobre datos reales; un rol con plantilla inactiva queda sin asignación y sin aviso.
