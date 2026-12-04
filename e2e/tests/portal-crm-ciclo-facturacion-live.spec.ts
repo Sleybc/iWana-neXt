@@ -2,6 +2,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { expect, request, test, type APIRequestContext, type Page } from '@playwright/test';
 import { platformAccessToken } from '../../scripts/lib/platform-session.mjs';
 import { provisionTenantAdminAccess } from '../../scripts/lib/tenant-admin-recovery.mjs';
+import { allowDisposableTenantSetup } from './helpers/disposable-tenant';
 
 type Envelope<T> = { data: T };
 type Tenant = { id: string; slug: string; schemaName: string; status: string };
@@ -293,12 +294,10 @@ test.describe('MOD05 ciclo de facturación — CA-CF-12 contra Portal y API real
     `Entorno E2E real omitido; faltan variables: ${missingLiveEnvironment.join(', ')}.`,
   );
 
-  // +60 s: la recuperación espera pasos TOTP (operador y administrador).
   test.setTimeout(300_000);
 
   test.beforeAll(async () => {
-    // El timeout de hook es el de 30 s por defecto: aprovisionar el tenant y la recuperación con TOTP lo superan.
-    test.setTimeout(300_000);
+    allowDisposableTenantSetup();
     try {
       await createDisposableTenant();
     } catch (error) {

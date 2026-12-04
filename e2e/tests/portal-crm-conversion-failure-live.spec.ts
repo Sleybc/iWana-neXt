@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import { expect, request, test, type APIRequestContext, type Page } from '@playwright/test';
 import { platformAccessToken } from '../../scripts/lib/platform-session.mjs';
 import { provisionTenantAdminAccess } from '../../scripts/lib/tenant-admin-recovery.mjs';
+import { allowDisposableTenantSetup } from './helpers/disposable-tenant';
 
 type PgResult = { rowCount: number | null; rows: Array<Record<string, unknown>> };
 type PgClient = {
@@ -365,10 +366,10 @@ test.describe('MOD05 E3 — fallo de conversión y reintento contra servicios re
     `Entorno E2E real omitido; faltan variables: ${missingLiveEnvironment.join(', ')}.`,
   );
 
-  // +60 s: la recuperación espera pasos TOTP (operador y administrador).
   test.setTimeout(300_000);
 
   test.beforeAll(async () => {
+    allowDisposableTenantSetup();
     const dbName = requiredEnv(process.env.DB_NAME, 'DB_NAME');
     expect(dbName).toMatch(/^(dbiw|test|iwana_it_[a-z0-9_]+)$/u);
     try {

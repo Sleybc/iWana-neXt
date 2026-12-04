@@ -47,6 +47,7 @@ import {
 import { JPG } from './helpers/cierre-venta-live';
 import { platformAccessToken } from '../../scripts/lib/platform-session.mjs';
 import { provisionTenantAdminAccess } from '../../scripts/lib/tenant-admin-recovery.mjs';
+import { allowDisposableTenantSetup } from './helpers/disposable-tenant';
 
 const API_BASE_URL = process.env.API_BASE_URL ?? 'http://127.0.0.1:3000';
 const API_PREFIX = '/api/v1';
@@ -1219,8 +1220,7 @@ test.describe('MOD14 Primer cobro completo — E2E vivo', () => {
   test.setTimeout(600_000);
 
   test.beforeAll(async () => {
-    // +120 s: la recuperación espera pasos TOTP (operador y administrador).
-    test.setTimeout(420_000);
+    allowDisposableTenantSetup();
     try {
       await createDisposableTenant();
       await chooseCycle();

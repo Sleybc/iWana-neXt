@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { platformAccessToken } from '../../scripts/lib/platform-session.mjs';
 import { provisionTenantAdminAccess } from '../../scripts/lib/tenant-admin-recovery.mjs';
+import { allowDisposableTenantSetup } from './helpers/disposable-tenant';
 
 // Se reutilizan el fixture ZIP sintético y el UISP falso https del módulo (apps/api, CommonJS).
 // El cargador ESM de Playwright no transpila fuera de este paquete: se transpila aquí cada archivo
@@ -505,6 +506,7 @@ test.describe('Importación UISP: usuarios del personal — contra Portal, API, 
   test.setTimeout(480_000);
 
   test.beforeAll(async () => {
+    allowDisposableTenantSetup();
     try {
       uisp = await startUisp();
       await createDisposableTenant();

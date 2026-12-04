@@ -56,6 +56,7 @@ import {
 import ts from 'typescript';
 import { platformAccessToken } from '../../scripts/lib/platform-session.mjs';
 import { provisionTenantAdminAccess } from '../../scripts/lib/tenant-admin-recovery.mjs';
+import { allowDisposableTenantSetup } from './helpers/disposable-tenant';
 
 // Fixture sintético de UISP del módulo de migración (mismo cargador que
 // `portal-importacion-uisp-live.spec.ts`: se transpila a CommonJS con su `require` anclado).
@@ -837,8 +838,7 @@ test.describe('MOD05↔MOD14 Facturación en la ficha estilo UISP — E2E vivo',
   test.setTimeout(300_000);
 
   test.beforeAll(async () => {
-    // +120 s: la recuperación espera pasos TOTP (operador y administrador).
-    test.setTimeout(360_000);
+    allowDisposableTenantSetup();
     try {
       await createDisposableTenant();
       await chooseCycle();
