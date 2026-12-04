@@ -41,7 +41,7 @@ describe('Foto congelada de acceso de las rutas de tenant', () => {
     expect(diffSnapshots(fixture, current)).toEqual([...fixture.admittedDifferences].sort());
   });
 
-  it('lista las cuatro diferencias de la ola 0, las dos de la ola 1, la de la ola 2, la de la ola 3, la de la ola 4 y la de la ola 5, y ninguna otra (plan)', () => {
+  it('lista las cuatro diferencias de la ola 0, las dos de la ola 1 y una por cada ola de la 2 a la 6, y ninguna otra (plan)', () => {
     expect(fixture.planDifferences.map((entry) => entry.split(':')[0])).toEqual([
       'RF-ACC-26',
       'RF-ACC-25',
@@ -53,6 +53,7 @@ describe('Foto congelada de acceso de las rutas de tenant', () => {
       'Ola 3 (D-1 a D-7)',
       'Ola 4 (D-1 a D-10)',
       'Ola 5 (D-1 a D-5)',
+      'Ola 6 (D-1 a D-5)',
     ]);
   });
 
@@ -75,10 +76,17 @@ describe('Foto congelada de acceso de las rutas de tenant', () => {
     // SEC5-02: la ficha deja de mostrar la IP de los consentimientos a quien no revoca.
     const ola5Surface =
       /^(crmSurfaces\[(NOC|SALES|AUDITOR)\]\.\w+ :: -.+|crmSurfaces\[(SUPPORT|SALES|AUDITOR)\]\.expedienteRecord :: -data\.consents\[\]\.ipAddress)$/u;
+    // Ola 6: `@Roles`, `@Permissions` y `guards` de comercial e impuestos, nunca `allowed`.
+    const ola6Route = {
+      test: (entry: string) =>
+        /^route .+ :: (@Roles|@Permissions|guards)$/u.test(entry) &&
+        OLA6_ROUTE.test(entry.slice(6)),
+    };
     expect(
       fixture.admittedDifferences.filter(
         (entry) =>
           !ola3Route.test(entry) &&
+          !ola6Route.test(entry) &&
           !ola5Route.test(entry) &&
           !ola5Surface.test(entry) &&
           !admitted.test(entry),
@@ -92,7 +100,9 @@ describe('Foto congelada de acceso de las rutas de tenant', () => {
   // Rutas de la ola 5: el resto del CRM (expedientes, contratos, cotizaciones, habeas data, atribución, responsabilidad, ciclos y documentos).
   const OLA5_ROUTE =
     /^[A-Z]+ \/(crm\/(contracts|expedientes|billing-cycles|pipeline|execution-orders|subscribers\/:subscriberId\/(contracts|services))|quotes|habeas-data|subscribers\/:subscriberId\/habeas-data)(\/|$)/u;
-  const routeDiffs = (suffix: string, family: 'ola3' | 'ola4' | 'ola5') =>
+  // Rutas de la ola 6: comercial e impuestos, con el alias `commercial/tax-*`.
+  const OLA6_ROUTE = /^[A-Z]+ \/(commercial|taxation)(\/|$)/u;
+  const routeDiffs = (suffix: string, family: 'ola3' | 'ola4' | 'ola5' | 'ola6') =>
     fixture.admittedDifferences
       .filter((entry) => entry.endsWith(suffix))
       .map((entry) => entry.slice(6, -suffix.length))
@@ -100,7 +110,11 @@ describe('Foto congelada de acceso de las rutas de tenant', () => {
         (id) =>
           (family === 'ola4' && OLA4_ROUTE.test(id)) ||
           (family === 'ola5' && OLA5_ROUTE.test(id)) ||
-          (family === 'ola3' && !OLA4_ROUTE.test(id) && !OLA5_ROUTE.test(id)),
+          (family === 'ola6' && OLA6_ROUTE.test(id)) ||
+          (family === 'ola3' &&
+            !OLA4_ROUTE.test(id) &&
+            !OLA5_ROUTE.test(id) &&
+            !OLA6_ROUTE.test(id)),
       );
 
   it('la ola 3 solo admite `@Roles` retirado y los seis `@Permissions` del plan, nunca `allowed`', () => {
@@ -166,6 +180,31 @@ describe('Foto congelada de acceso de las rutas de tenant', () => {
       ...Array(6).fill('TECHNICIAN'),
     ]);
     expect(fixture.admittedDifferences.filter((entry) => entry.endsWith(' :: scope'))).toEqual([]);
+  });
+
+  it('la ola 6 solo admite `@Roles` retirado de las 52 rutas, 32 `@Permissions` y el guard de las 19 de impuestos, nunca `allowed`', () => {
+    const roles = routeDiffs(' :: @Roles', 'ola6');
+    expect(roles).toHaveLength(52);
+    expect(routeDiffs(' :: @Permissions', 'ola6')).toHaveLength(32);
+    const guards = routeDiffs(' :: guards', 'ola6');
+    expect(guards).toHaveLength(19);
+    expect(guards.every((id) => / \/(taxation|commercial\/tax)/u.test(id))).toBe(true);
+    for (const id of roles) {
+      expect(current.routes[id]?.roles).toBeNull();
+      expect(current.routes[id]?.guards).toContain('PermissionsGuard');
+      expect({ id, allowed: current.routes[id]?.allowed }).toEqual({
+        id,
+        allowed: fixture.routes[id]?.allowed,
+      });
+      // Plataforma: SYSTEM_ADMIN entra y IWANA_SUPPORT no, como hoy.
+      expect(current.routes[id]?.allowed).toContain('SYSTEM_ADMIN');
+      expect(current.routes[id]?.allowed).not.toContain('IWANA_SUPPORT');
+    }
+    expect(
+      fixture.admittedDifferences.filter(
+        (entry) => / :: allowed\[/u.test(entry) && OLA6_ROUTE.test(entry.slice(6)),
+      ),
+    ).toEqual([]);
   });
 
   it('cubre las categorías internas, SYSTEM_ADMIN e IWANA_SUPPORT y todas las rutas de tenant', () => {

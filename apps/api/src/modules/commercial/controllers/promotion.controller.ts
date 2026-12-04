@@ -12,9 +12,9 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiExtraModels, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
-import { PlatformRole, AccessPermissionKey, UserRole } from '@iwana/shared';
-import { Roles } from '../../auth/decorators/roles.decorator';
+import { PlatformRole, AccessPermissionKey } from '@iwana/shared';
 import { Permissions } from '../../access-control/decorators/permissions.decorator';
+import { documentRoutePermissions } from '../../access-control/decorators/document-route-permissions';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../../access-control/guards/permissions.guard';
 import { RolesGuard } from '../../auth/guards/roles.guard';
@@ -23,10 +23,6 @@ import { PromotionService } from '../services/promotion.service';
 import { CreatePromotionDto, UpdatePromotionDto } from '../dto/promotion.dto';
 import { CommercialListMetaDto } from '../dto/commercial-list-query.dto';
 import { CommercialOfferListQueryDto } from '../dto/commercial-offer-list-query.dto';
-import {
-  COMMERCIAL_BILLING_WRITE_ROLES,
-  COMMERCIAL_OFFER_READ_ROLES,
-} from '../utils/commercial-roles';
 import { AudienceGuard } from '../../auth/guards/audience.guard';
 import { TenantAudience } from '../../auth/decorators/audience.decorator';
 
@@ -40,8 +36,7 @@ export class PromotionController {
   constructor(private readonly promotionService: PromotionService) {}
 
   @Get()
-  @Roles(...COMMERCIAL_OFFER_READ_ROLES, UserRole.AUDITOR)
-  @Permissions(AccessPermissionKey.COMMERCIAL_CATALOG_READ)
+  @Permissions(AccessPermissionKey.COMMERCIAL_OFFERS_READ)
   @ApiOperation({
     summary: 'Listar promociones activas del tenant (paginación cursor)',
     description:
@@ -57,8 +52,7 @@ export class PromotionController {
   }
 
   @Get(':id')
-  @Roles(...COMMERCIAL_OFFER_READ_ROLES, UserRole.AUDITOR)
-  @Permissions(AccessPermissionKey.COMMERCIAL_CATALOG_READ)
+  @Permissions(AccessPermissionKey.COMMERCIAL_OFFERS_READ)
   @ApiOperation({ summary: 'Obtener promoción por ID' })
   async findOne(@Param('id', ParseUUIDPipe) id: string) {
     const data = await this.promotionService.findOne(id);
@@ -66,8 +60,7 @@ export class PromotionController {
   }
 
   @Post()
-  @Roles(...COMMERCIAL_BILLING_WRITE_ROLES)
-  @Permissions(AccessPermissionKey.COMMERCIAL_CATALOG_MANAGE)
+  @Permissions(AccessPermissionKey.COMMERCIAL_PRICING_MANAGE)
   @ApiOperation({ summary: 'Crear promoción comercial' })
   @ApiResponse({ status: 201, description: 'Promoción creada' })
   @ApiResponse({ status: 409, description: 'Código de promoción ya existe en el tenant' })
@@ -77,8 +70,7 @@ export class PromotionController {
   }
 
   @Patch(':id')
-  @Roles(...COMMERCIAL_BILLING_WRITE_ROLES)
-  @Permissions(AccessPermissionKey.COMMERCIAL_CATALOG_MANAGE)
+  @Permissions(AccessPermissionKey.COMMERCIAL_PRICING_MANAGE)
   @ApiOperation({ summary: 'Actualizar promoción' })
   async update(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdatePromotionDto) {
     const data = await this.promotionService.update(id, dto);
@@ -86,11 +78,12 @@ export class PromotionController {
   }
 
   @Delete(':id')
-  @Roles(...COMMERCIAL_BILLING_WRITE_ROLES)
-  @Permissions(AccessPermissionKey.COMMERCIAL_CATALOG_MANAGE)
+  @Permissions(AccessPermissionKey.COMMERCIAL_PRICING_MANAGE)
   @ApiOperation({ summary: 'Desactivar promoción' })
   async deactivate(@Param('id', ParseUUIDPipe) id: string) {
     await this.promotionService.deactivate(id);
     return { message: 'Promoción desactivada' };
   }
 }
+
+documentRoutePermissions(PromotionController);

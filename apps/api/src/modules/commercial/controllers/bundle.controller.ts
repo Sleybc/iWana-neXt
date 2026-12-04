@@ -19,9 +19,9 @@ import {
   ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
-import { PlatformRole, AccessPermissionKey, CustomerSegment, UserRole } from '@iwana/shared';
-import { Roles } from '../../auth/decorators/roles.decorator';
+import { PlatformRole, AccessPermissionKey, CustomerSegment } from '@iwana/shared';
 import { Permissions } from '../../access-control/decorators/permissions.decorator';
+import { documentRoutePermissions } from '../../access-control/decorators/document-route-permissions';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../../access-control/guards/permissions.guard';
 import { RolesGuard } from '../../auth/guards/roles.guard';
@@ -29,11 +29,6 @@ import { BundleService } from '../services/bundle.service';
 import { BundleListItemDto, CreateBundleDto, UpdateBundleDto } from '../dto/bundle.dto';
 import { CommercialListMetaDto } from '../dto/commercial-list-query.dto';
 import { CommercialOfferListQueryDto } from '../dto/commercial-offer-list-query.dto';
-import {
-  COMMERCIAL_CATALOG_WRITE_ROLES,
-  COMMERCIAL_OFFER_READ_ROLES,
-  COMMERCIAL_PRICE_READ_ROLES,
-} from '../utils/commercial-roles';
 import { AudienceGuard } from '../../auth/guards/audience.guard';
 import { TenantAudience } from '../../auth/decorators/audience.decorator';
 
@@ -47,8 +42,7 @@ export class BundleController {
   constructor(private readonly bundleService: BundleService) {}
 
   @Get()
-  @Roles(...COMMERCIAL_OFFER_READ_ROLES, UserRole.AUDITOR)
-  @Permissions(AccessPermissionKey.COMMERCIAL_CATALOG_READ)
+  @Permissions(AccessPermissionKey.COMMERCIAL_OFFERS_READ)
   @ApiOperation({
     summary: 'Listar bundles activos del tenant (paginación cursor)',
     description:
@@ -64,8 +58,7 @@ export class BundleController {
   }
 
   @Get(':id')
-  @Roles(...COMMERCIAL_OFFER_READ_ROLES, UserRole.AUDITOR)
-  @Permissions(AccessPermissionKey.COMMERCIAL_CATALOG_READ)
+  @Permissions(AccessPermissionKey.COMMERCIAL_OFFERS_READ)
   @ApiOperation({ summary: 'Obtener bundle por ID' })
   async findOne(@Param('id', ParseUUIDPipe) id: string) {
     const data = await this.bundleService.findOne(id);
@@ -73,7 +66,6 @@ export class BundleController {
   }
 
   @Post()
-  @Roles(...COMMERCIAL_CATALOG_WRITE_ROLES)
   @Permissions(AccessPermissionKey.COMMERCIAL_CATALOG_MANAGE)
   @ApiOperation({ summary: 'Crear bundle comercial' })
   @ApiResponse({ status: 201, description: 'Bundle creado' })
@@ -84,7 +76,6 @@ export class BundleController {
   }
 
   @Patch(':id')
-  @Roles(...COMMERCIAL_CATALOG_WRITE_ROLES)
   @Permissions(AccessPermissionKey.COMMERCIAL_CATALOG_MANAGE)
   @ApiOperation({ summary: 'Actualizar bundle' })
   async update(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateBundleDto) {
@@ -93,7 +84,6 @@ export class BundleController {
   }
 
   @Delete(':id')
-  @Roles(...COMMERCIAL_CATALOG_WRITE_ROLES)
   @Permissions(AccessPermissionKey.COMMERCIAL_CATALOG_MANAGE)
   @ApiOperation({ summary: 'Desactivar bundle' })
   async deactivate(@Param('id', ParseUUIDPipe) id: string) {
@@ -102,8 +92,7 @@ export class BundleController {
   }
 
   @Get(':id/price')
-  @Roles(...COMMERCIAL_PRICE_READ_ROLES, UserRole.AUDITOR)
-  @Permissions(AccessPermissionKey.COMMERCIAL_CATALOG_READ)
+  @Permissions(AccessPermissionKey.COMMERCIAL_PRICES_READ)
   @ApiOperation({ summary: 'Calcular precio dinámico del bundle para un segmento' })
   @ApiQuery({ name: 'segment', enum: CustomerSegment, required: true })
   @ApiQuery({
@@ -121,3 +110,5 @@ export class BundleController {
     return { data };
   }
 }
+
+documentRoutePermissions(BundleController);

@@ -3,8 +3,8 @@
 import dynamic from 'next/dynamic';
 import { useCallback } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { UserRole } from '@iwana/shared';
 import { useAuth } from '@/components/auth/AuthProvider';
+import { useRulesAccess } from '@/components/commercial/commercial-access';
 import { PageHeader } from '@/components/layout/PageHeader';
 import {
   PortalAlert,
@@ -12,7 +12,11 @@ import {
   PortalSkeletonBlock,
 } from '@/components/shared/portal-ui';
 import { RULES_SETTINGS_COPY } from '@/components/settings/mod00-settings-labels';
-import { RULES_SETTINGS_NAV_GROUPS, isRulesSettingsNavId } from './rules-settings-nav';
+import {
+  getRulesSettingsNavGroups,
+  getVisibleRulesSettingsTabs,
+  isRulesSettingsNavId,
+} from './rules-settings-nav';
 import { buildRulesSettingsHref, parseRulesSettingsTab } from './rules-settings-params';
 
 function TabPanelFallback() {
@@ -47,16 +51,16 @@ const TaxSimulatorPanel = dynamic(
   { loading: () => <TabPanelFallback /> },
 );
 
-const readableRoles = new Set<UserRole>([UserRole.ADMIN, UserRole.ACCOUNTANT, UserRole.SALES]);
-
 export function RulesSettingsClient() {
   const { user, isLoading: authLoading } = useAuth();
   const router = useRouter();
   const searchParams = useSearchParams();
-  const activeTab = parseRulesSettingsTab(searchParams.get('tab'));
+  const access = useRulesAccess();
+  const requestedTab = parseRulesSettingsTab(searchParams.get('tab'));
 
-  const canEditTax = user?.role === UserRole.ADMIN || user?.role === UserRole.ACCOUNTANT;
-  const canEditCompat = user?.role === UserRole.ADMIN;
+  // «Cualquiera de» las lecturas de la página; la pestaña pedida sin lectura cae a la primera visible.
+  const visibleTabs = getVisibleRulesSettingsTabs(access);
+  const activeTab = visibleTabs.includes(requestedTab) ? requestedTab : visibleTabs[0];
 
   const handleNavChange = useCallback(
     (id: string) => {
@@ -69,7 +73,7 @@ export function RulesSettingsClient() {
     [router],
   );
 
-  if (authLoading) {
+  if (authLoading || access.loading) {
     return (
       <div className="space-y-6">
         <PageHeader
@@ -81,7 +85,7 @@ export function RulesSettingsClient() {
     );
   }
 
-  if (!user || !readableRoles.has(user.role as UserRole)) {
+  if (!user || !activeTab) {
     return (
       <div className="space-y-6">
         <PageHeader
@@ -105,7 +109,7 @@ export function RulesSettingsClient() {
       />
 
       <PortalModuleSubnav
-        groups={RULES_SETTINGS_NAV_GROUPS}
+        groups={getRulesSettingsNavGroups(visibleTabs)}
         value={activeTab}
         onValueChange={handleNavChange}
         ariaLabel={RULES_SETTINGS_COPY.navAriaLabel}
@@ -113,10 +117,12 @@ export function RulesSettingsClient() {
 
       <div className="min-w-0 space-y-6">
         {activeTab === 'compatibility' ? (
-          <CompatibilityRulesManager canEdit={canEditCompat} />
+          <CompatibilityRulesManager canEdit={access.canEditCompatibility} />
         ) : null}
-        {activeTab === 'tax-catalog' ? <TaxCatalogManager canEdit={canEditTax} /> : null}
-        {activeTab === 'tax-rules-app' ? <TaxApplicationRulesManager canEdit={canEditTax} /> : null}
+        {activeTab === 'tax-catalog' ? <TaxCatalogManager canEdit={access.canEditTax} /> : null}
+        {activeTab === 'tax-rules-app' ? (
+          <TaxApplicationRulesManager canEdit={access.canEditTax} />
+        ) : null}
         {activeTab === 'tax-simulator' ? <TaxSimulatorPanel /> : null}
       </div>
     </div>

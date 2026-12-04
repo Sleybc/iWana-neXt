@@ -7,7 +7,10 @@
 
 import { expect, test, type Page } from '@playwright/test';
 import { seedPortalSession } from './helpers/portal-session';
-import { mockEffectivePermissions } from './helpers/effective-permissions';
+import {
+  COMMERCIAL_TAX_ADMIN_PERMISSIONS,
+  mockEffectivePermissions,
+} from './helpers/effective-permissions';
 
 const MOCK_TOKEN =
   'eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.' +
@@ -123,7 +126,7 @@ async function seedSession(page: Page) {
   await mockEffectivePermissions(page, {
     userId: 'user-admin-uuid-001',
     role: 'ADMIN',
-    effectivePermissions: ['commercial.catalog.read', 'commercial.catalog.manage'],
+    effectivePermissions: COMMERCIAL_TAX_ADMIN_PERMISSIONS,
   });
 }
 

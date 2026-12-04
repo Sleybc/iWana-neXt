@@ -295,6 +295,88 @@ const CRM_OLA5_CATALOG: PermissionSeedDefinition[] = CRM_OLA5_KEYS.map(
   }),
 );
 
+/**
+ * Claves de comercial e impuestos de la ola 6 de ADR-120: clave, módulo, acción y descripción. Una
+ * por techo de hoy. `commercial.catalog.manage` cambia de significado (estructura del catálogo; la
+ * 234 la traduce y conserva el nombre) y `commercial.catalog.read` cambia solo su descripción
+ * (SR6-03). Ninguna expone datos personales. La migración tenant 234 siembra los mismos textos.
+ */
+const COMMERCIAL_OLA6_KEYS: ReadonlyArray<
+  readonly [AccessPermissionKey, moduleKey: string, action: string, description: string]
+> = [
+  [
+    AccessPermissionKey.COMMERCIAL_CATALOG_READ,
+    'commercial',
+    'read',
+    'Ver el catálogo comercial: planes, productos y servicios con su precio vigente, y el resumen comercial, que incluye nombres de promociones y combos y conteos tributarios',
+  ],
+  [
+    AccessPermissionKey.COMMERCIAL_CATALOG_MANAGE,
+    'commercial',
+    'manage',
+    'Gestionar la estructura del catálogo comercial: planes, productos, servicios, combos y reglas de compatibilidad',
+  ],
+  [
+    AccessPermissionKey.COMMERCIAL_OFFERS_READ,
+    'commercial',
+    'offers.read',
+    'Ver los combos y las promociones del catálogo comercial',
+  ],
+  [
+    AccessPermissionKey.COMMERCIAL_PRICES_READ,
+    'commercial',
+    'prices.read',
+    'Ver el historial de precios de los planes y el precio de los combos; el precio vigente se ve con «Ver el catálogo comercial»',
+  ],
+  [
+    AccessPermissionKey.COMMERCIAL_COMPATIBILITY_READ,
+    'commercial',
+    'compatibility.read',
+    'Ver las reglas de compatibilidad del catálogo y validar una combinación de planes y adicionales',
+  ],
+  [
+    AccessPermissionKey.COMMERCIAL_PRICING_MANAGE,
+    'commercial',
+    'pricing.manage',
+    'Registrar los precios de los planes y gestionar las promociones',
+  ],
+  [
+    AccessPermissionKey.TAXATION_READ,
+    'taxation',
+    'read',
+    'Ver el catálogo de impuestos, las reglas tributarias y sus aplicaciones',
+  ],
+  [
+    AccessPermissionKey.TAXATION_MANAGE,
+    'taxation',
+    'manage',
+    'Gestionar impuestos: crear y editar definiciones, reglas tributarias y sus aplicaciones; cambia los impuestos que se aplican al facturar',
+  ],
+  [
+    AccessPermissionKey.TAXATION_DEFINITIONS_DELETE,
+    'taxation',
+    'definitions.delete',
+    'Eliminar una definición de impuesto; desactivarla al editarla sigue con «Gestionar impuestos»',
+  ],
+  [
+    AccessPermissionKey.TAXATION_SIMULATE,
+    'taxation',
+    'simulate',
+    'Simular los impuestos de una venta con las reglas tributarias vigentes',
+  ],
+];
+
+const COMMERCIAL_OLA6_CATALOG: PermissionSeedDefinition[] = COMMERCIAL_OLA6_KEYS.map(
+  ([permissionKey, moduleKey, action, description]) => ({
+    permissionKey,
+    moduleKey,
+    action,
+    description,
+    catalogVersion: versionV2,
+    availability: AccessPermissionAvailability.ASSIGNABLE,
+  }),
+);
+
 export const MOD00_ACCESS_V1_CATALOG: PermissionSeedDefinition[] = [
   {
     permissionKey: AccessPermissionKey.SETTINGS_READ,
@@ -1018,22 +1100,7 @@ export const MOD00_ACCESS_V2_CATALOG: PermissionSeedDefinition[] = [
     availability: AccessPermissionAvailability.ASSIGNABLE,
   },
   // ── Promovidas RESERVED→ASSIGNABLE con descripción sin "en fase futura" ──
-  {
-    permissionKey: AccessPermissionKey.COMMERCIAL_CATALOG_READ,
-    moduleKey: 'commercial',
-    action: 'read',
-    description: 'Ver catálogo comercial',
-    catalogVersion: versionV2,
-    availability: AccessPermissionAvailability.ASSIGNABLE,
-  },
-  {
-    permissionKey: AccessPermissionKey.COMMERCIAL_CATALOG_MANAGE,
-    moduleKey: 'commercial',
-    action: 'manage',
-    description: 'Gestionar catálogo comercial',
-    catalogVersion: versionV2,
-    availability: AccessPermissionAvailability.ASSIGNABLE,
-  },
+  ...COMMERCIAL_OLA6_CATALOG,
   {
     permissionKey: AccessPermissionKey.ASSURANCE_TICKETS_READ,
     moduleKey: 'assurance',
@@ -1613,6 +1680,9 @@ export const TECHNICIAN_ASSIGNABLE_ALL_SCOPE_KEYS: readonly AccessPermissionKey[
 /**
  * `organization.sites.read` solo está en NOC, SUPPORT, ACCOUNTANT y HR: es el techo que tenían las
  * tres rutas de sedes y contrato del operador (ADR-120 ola 3, D-4; migración tenant 231).
+ * Comercial e impuestos (ola 6, migración 234): una clave por techo; ACCOUNTANT cambia
+ * `commercial.catalog.manage` por `commercial.pricing.manage`, y la estructura del catálogo y el
+ * borrado de definiciones tributarias quedan solo en ADMIN.
  */
 export const ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2: Record<UserRole, AccessPermissionKey[]> = {
   [UserRole.ADMIN]: [...ADMIN_FULL_ACCESS_PERMISSIONS],
@@ -1686,6 +1756,8 @@ export const ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2: Record<UserRole, AccessPermis
     AccessPermissionKey.INVENTORY_PURCHASING_READ,
     AccessPermissionKey.INVENTORY_PURCHASING_MANAGE,
     AccessPermissionKey.COMMERCIAL_CATALOG_READ,
+    AccessPermissionKey.COMMERCIAL_OFFERS_READ,
+    AccessPermissionKey.COMMERCIAL_COMPATIBILITY_READ,
     ...CRM_SUBSCRIBERS_TEMPLATE_KEYS[UserRole.SUPPORT],
   ],
   [UserRole.SALES]: [
@@ -1714,6 +1786,10 @@ export const ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2: Record<UserRole, AccessPermis
     AccessPermissionKey.CRM_QUOTES_MANAGE,
     AccessPermissionKey.CRM_QUOTES_ACCEPT,
     AccessPermissionKey.COMMERCIAL_CATALOG_READ,
+    AccessPermissionKey.COMMERCIAL_OFFERS_READ,
+    AccessPermissionKey.COMMERCIAL_PRICES_READ,
+    AccessPermissionKey.COMMERCIAL_COMPATIBILITY_READ,
+    AccessPermissionKey.TAXATION_SIMULATE,
     ...CRM_SUBSCRIBERS_TEMPLATE_KEYS[UserRole.SALES],
   ],
   [UserRole.TECHNICIAN]: [
@@ -1746,7 +1822,12 @@ export const ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2: Record<UserRole, AccessPermis
     AccessPermissionKey.BILLING_DASHBOARD_READ,
     AccessPermissionKey.CRM_SUBSCRIBERS_DOCUMENT_READ,
     AccessPermissionKey.COMMERCIAL_CATALOG_READ,
-    AccessPermissionKey.COMMERCIAL_CATALOG_MANAGE,
+    AccessPermissionKey.COMMERCIAL_OFFERS_READ,
+    AccessPermissionKey.COMMERCIAL_PRICES_READ,
+    AccessPermissionKey.COMMERCIAL_PRICING_MANAGE,
+    AccessPermissionKey.TAXATION_READ,
+    AccessPermissionKey.TAXATION_MANAGE,
+    AccessPermissionKey.TAXATION_SIMULATE,
     AccessPermissionKey.CRM_CONTRACTS_PENDING_SIGNATURE_NOTIFY,
     ...CRM_SUBSCRIBERS_TEMPLATE_KEYS[UserRole.ACCOUNTANT],
   ],
@@ -1788,6 +1869,9 @@ export const ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2: Record<UserRole, AccessPermis
     AccessPermissionKey.INVENTORY_STOCK_READ,
     AccessPermissionKey.INVENTORY_PURCHASING_READ,
     AccessPermissionKey.COMMERCIAL_CATALOG_READ,
+    AccessPermissionKey.COMMERCIAL_OFFERS_READ,
+    AccessPermissionKey.COMMERCIAL_PRICES_READ,
+    AccessPermissionKey.COMMERCIAL_COMPATIBILITY_READ,
     AccessPermissionKey.PRIVACY_READ,
     AccessPermissionKey.PRIVACY_MANAGE,
     AccessPermissionKey.PRIVACY_REQUESTS_SENSITIVE_READ,
@@ -1873,7 +1957,7 @@ export const MOD00_ACCESS_V2_SYSTEM_ROLE_TEMPLATES: SystemRoleTemplateDefinition
 /**
  * Techo de hoy de cada clave de la ola 2 que la migración 230 puede suspender por usuario
  * (ADR-120 D7.4, SR2-05), sin ADMIN, que lo tiene todo. Debe coincidir con `OLA2_230_CEILINGS`,
- * `OLA3_231_CEILINGS`, `OLA4_232_CEILINGS` y `OLA5_233_CEILINGS` de las migraciones. Al cambiar de categoría se levantan las suspensiones que la nueva admite.
+ * `OLA3_231_CEILINGS`, `OLA4_232_CEILINGS`, `OLA5_233_CEILINGS` y `OLA6_234_CEILINGS` de las migraciones. Al cambiar de categoría se levantan las suspensiones que la nueva admite.
  */
 export const SUSPENSION_CEILINGS: Readonly<
   Partial<Record<AccessPermissionKey, readonly UserRole[]>>
@@ -2030,6 +2114,37 @@ export const SUSPENSION_CEILINGS: Readonly<
     UserRole.ACCOUNTANT,
     UserRole.AUDITOR,
   ],
+  // Ola 6 (migración 234, `OLA6_234_CEILINGS`): comercial e impuestos. `catalog.read` y
+  // `catalog.manage` ya existían; impuestos no tenía clave y solo la decidía el rol.
+  [AccessPermissionKey.COMMERCIAL_CATALOG_READ]: [
+    UserRole.NOC,
+    UserRole.SUPPORT,
+    UserRole.SALES,
+    UserRole.ACCOUNTANT,
+    UserRole.AUDITOR,
+  ],
+  [AccessPermissionKey.COMMERCIAL_OFFERS_READ]: [
+    UserRole.SUPPORT,
+    UserRole.SALES,
+    UserRole.ACCOUNTANT,
+    UserRole.AUDITOR,
+  ],
+  [AccessPermissionKey.COMMERCIAL_PRICES_READ]: [
+    UserRole.SALES,
+    UserRole.ACCOUNTANT,
+    UserRole.AUDITOR,
+  ],
+  [AccessPermissionKey.COMMERCIAL_COMPATIBILITY_READ]: [
+    UserRole.SUPPORT,
+    UserRole.SALES,
+    UserRole.AUDITOR,
+  ],
+  [AccessPermissionKey.COMMERCIAL_CATALOG_MANAGE]: [],
+  [AccessPermissionKey.COMMERCIAL_PRICING_MANAGE]: [UserRole.ACCOUNTANT],
+  [AccessPermissionKey.TAXATION_READ]: [UserRole.ACCOUNTANT],
+  [AccessPermissionKey.TAXATION_MANAGE]: [UserRole.ACCOUNTANT],
+  [AccessPermissionKey.TAXATION_DEFINITIONS_DELETE]: [],
+  [AccessPermissionKey.TAXATION_SIMULATE]: [UserRole.SALES, UserRole.ACCOUNTANT],
 };
 
 /**

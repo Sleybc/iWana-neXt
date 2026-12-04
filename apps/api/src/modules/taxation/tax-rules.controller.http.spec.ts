@@ -11,6 +11,7 @@ import { JwtPayload } from '../auth/interfaces/jwt-payload.interface';
 import { IS_PUBLIC_KEY } from '../auth/decorators/public.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
+import { PermissionsGuard } from '../access-control/guards/permissions.guard';
 import { TaxRulesController } from './tax-rules.controller';
 import { CommercialTaxAliasController } from './commercial-tax-alias.controller';
 import { TaxApplicationService } from './services/tax-application.service';
@@ -72,6 +73,12 @@ jest.mock('../auth/guards/jwt-auth.guard', () => ({
   },
 }));
 
+// ADR-120 ola 6: sin techo de roles, decide la clave con las de la plantilla de la categoría.
+jest.mock('../access-control/guards/permissions.guard', () => ({
+  PermissionsGuard: jest.requireActual('../access-control/tests/template-permissions-guard')
+    .TemplatePermissionsGuard,
+}));
+
 jest.mock('../auth/guards/roles.guard', () => ({
   RolesGuard: class RolesGuard {
     canActivate(context: {
@@ -121,6 +128,7 @@ describe('TaxRulesController HTTP', () => {
         { provide: TaxApplicationService, useValue: taxApplicationServiceMock },
         JwtAuthGuard,
         RolesGuard,
+        PermissionsGuard,
       ],
     }).compile();
 

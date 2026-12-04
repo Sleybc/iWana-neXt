@@ -14,7 +14,9 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiExtraModels, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { Roles } from '../auth/decorators/roles.decorator';
+import { Permissions } from '../access-control/decorators/permissions.decorator';
+import { documentRoutePermissions } from '../access-control/decorators/document-route-permissions';
+import { PermissionsGuard } from '../access-control/guards/permissions.guard';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { JwtPayload } from '../auth/interfaces/jwt-payload.interface';
@@ -27,12 +29,7 @@ import {
   UpdateTaxRuleApplicationDto,
 } from './dto/tax-rule.dto';
 import { TaxationListMetaDto } from './dto/list-tax-definition-query.dto';
-import {
-  TAXATION_TAX_READ_ROLES,
-  TAXATION_TAX_SIMULATE_ROLES,
-  TAXATION_TAX_WRITE_ROLES,
-} from './utils/taxation-roles';
-import { PlatformRole } from '@iwana/shared';
+import { AccessPermissionKey, PlatformRole } from '@iwana/shared';
 import { AudienceGuard } from '../auth/guards/audience.guard';
 import { TenantAudience } from '../auth/decorators/audience.decorator';
 
@@ -40,21 +37,21 @@ import { TenantAudience } from '../auth/decorators/audience.decorator';
 @ApiTags('commercial-tax')
 @ApiExtraModels(TaxationListMetaDto)
 @ApiBearerAuth('access-token')
-@UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard)
+@UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard, PermissionsGuard)
 @Controller('commercial')
 @TenantAudience(PlatformRole.SYSTEM_ADMIN)
 export class CommercialTaxAliasController {
   constructor(private readonly taxApplicationService: TaxApplicationService) {}
 
   @Get('tax-rules')
-  @Roles(...TAXATION_TAX_READ_ROLES)
+  @Permissions(AccessPermissionKey.TAXATION_READ)
   @ApiOperation({ summary: 'Alias deprecado de GET /taxation/tax-rules', deprecated: true })
   findAllRules(@Query() query: TaxRuleListQueryDto) {
     return this.taxApplicationService.listRules(query);
   }
 
   @Post('tax-rules')
-  @Roles(...TAXATION_TAX_WRITE_ROLES)
+  @Permissions(AccessPermissionKey.TAXATION_MANAGE)
   @ApiOperation({ summary: 'Alias deprecado de POST /taxation/tax-rules', deprecated: true })
   async createRule(@Body() dto: CreateTaxRuleDto, @Request() req: { user: JwtPayload }) {
     const data = await this.taxApplicationService.createRule(dto, req.user.sub);
@@ -62,7 +59,7 @@ export class CommercialTaxAliasController {
   }
 
   @Post('tax/simulate')
-  @Roles(...TAXATION_TAX_SIMULATE_ROLES)
+  @Permissions(AccessPermissionKey.TAXATION_SIMULATE)
   @ApiOperation({ summary: 'Alias deprecado de POST /taxation/tax/simulate', deprecated: true })
   async simulateTax(@Body() dto: SimulateTaxDto) {
     const data = await this.taxApplicationService.simulate({
@@ -75,7 +72,7 @@ export class CommercialTaxAliasController {
   }
 
   @Get('tax-rule-applications')
-  @Roles(...TAXATION_TAX_READ_ROLES)
+  @Permissions(AccessPermissionKey.TAXATION_READ)
   @ApiOperation({
     summary: 'Alias deprecado de GET /taxation/tax-rule-applications',
     deprecated: true,
@@ -85,7 +82,7 @@ export class CommercialTaxAliasController {
   }
 
   @Post('tax-rule-applications')
-  @Roles(...TAXATION_TAX_WRITE_ROLES)
+  @Permissions(AccessPermissionKey.TAXATION_MANAGE)
   @ApiOperation({
     summary: 'Alias deprecado de POST /taxation/tax-rule-applications',
     deprecated: true,
@@ -96,7 +93,7 @@ export class CommercialTaxAliasController {
   }
 
   @Patch('tax-rule-applications/:id')
-  @Roles(...TAXATION_TAX_WRITE_ROLES)
+  @Permissions(AccessPermissionKey.TAXATION_MANAGE)
   @ApiOperation({
     summary: 'Alias deprecado de PATCH /taxation/tax-rule-applications/:id',
     deprecated: true,
@@ -110,7 +107,7 @@ export class CommercialTaxAliasController {
   }
 
   @Delete('tax-rule-applications/:id')
-  @Roles(...TAXATION_TAX_WRITE_ROLES)
+  @Permissions(AccessPermissionKey.TAXATION_MANAGE)
   @ApiOperation({
     summary: 'Alias deprecado de DELETE /taxation/tax-rule-applications/:id',
     deprecated: true,
@@ -120,3 +117,5 @@ export class CommercialTaxAliasController {
     await this.taxApplicationService.deleteApplication(id);
   }
 }
+
+documentRoutePermissions(CommercialTaxAliasController);

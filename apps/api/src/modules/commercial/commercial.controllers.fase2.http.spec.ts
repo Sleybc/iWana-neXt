@@ -160,19 +160,18 @@ describe('Commercial controllers Fase 2 — doble guard', () => {
     dashboardServiceMock.getSummary.mockResolvedValue({ kpis: {} });
   });
 
-  const readRoutes = [
-    '/api/v1/commercial/catalog',
-    '/api/v1/commercial/bundles',
-    '/api/v1/commercial/promotions',
-    '/api/v1/commercial/compatibility-rules',
-    '/api/v1/commercial/plans/search',
-    '/api/v1/commercial/dashboard/summary',
+  // ADR-120 ola 6: cada lectura declara la clave de su techo de hoy.
+  const readRoutes: Array<[string, AccessPermissionKey]> = [
+    ['/api/v1/commercial/catalog', AccessPermissionKey.COMMERCIAL_CATALOG_READ],
+    ['/api/v1/commercial/bundles', AccessPermissionKey.COMMERCIAL_OFFERS_READ],
+    ['/api/v1/commercial/promotions', AccessPermissionKey.COMMERCIAL_OFFERS_READ],
+    ['/api/v1/commercial/compatibility-rules', AccessPermissionKey.COMMERCIAL_COMPATIBILITY_READ],
+    ['/api/v1/commercial/plans/search', AccessPermissionKey.COMMERCIAL_CATALOG_READ],
+    ['/api/v1/commercial/dashboard/summary', AccessPermissionKey.COMMERCIAL_CATALOG_READ],
   ];
 
-  it.each(readRoutes)('%s — 200 para AUDITOR con permiso', async (path) => {
-    permsMock.getEffectivePermissionsForUser.mockResolvedValue([
-      AccessPermissionKey.COMMERCIAL_CATALOG_READ,
-    ]);
+  it.each(readRoutes)('%s — 200 para AUDITOR con %s', async (path, key) => {
+    permsMock.getEffectivePermissionsForUser.mockResolvedValue([key]);
     await request(app.getHttpServer())
       .get(path)
       .set('Authorization', 'Bearer auditor-token')
@@ -186,6 +185,19 @@ describe('Commercial controllers Fase 2 — doble guard', () => {
       .set('Authorization', 'Bearer auditor-token')
       .expect(403);
   });
+
+  it.each(readRoutes.filter(([, key]) => key !== AccessPermissionKey.COMMERCIAL_CATALOG_READ))(
+    '%s — 403 con solo commercial.catalog.read (clave dividida en la ola 6)',
+    async (path) => {
+      permsMock.getEffectivePermissionsForUser.mockResolvedValue([
+        AccessPermissionKey.COMMERCIAL_CATALOG_READ,
+      ]);
+      await request(app.getHttpServer())
+        .get(path)
+        .set('Authorization', 'Bearer auditor-token')
+        .expect(403);
+    },
+  );
 
   it('GET /commercial/catalog — 200 para ACCOUNTANT con permiso (matriz V2)', async () => {
     permsMock.getEffectivePermissionsForUser.mockResolvedValue([

@@ -1,4 +1,9 @@
-import { RULES_SETTINGS_NAV_GROUPS, isRulesSettingsNavId } from './rules-settings-nav';
+import {
+  RULES_SETTINGS_NAV_GROUPS,
+  getRulesSettingsNavGroups,
+  getVisibleRulesSettingsTabs,
+  isRulesSettingsNavId,
+} from './rules-settings-nav';
 
 describe('rules-settings-nav', () => {
   it('expone los cuatro destinos federados', () => {
@@ -15,5 +20,19 @@ describe('rules-settings-nav', () => {
   it('reconoce solo ids de la sección', () => {
     expect(isRulesSettingsNavId('tax-simulator')).toBe(true);
     expect(isRulesSettingsNavId('plans')).toBe(false);
+  });
+
+  it('cada pestaña pide la lectura de su grupo', () => {
+    const none = { canReadTax: false, canSimulate: false, canReadCompatibility: false };
+    expect(getVisibleRulesSettingsTabs(none)).toEqual([]);
+    expect(getVisibleRulesSettingsTabs({ ...none, canReadTax: true })).toEqual([
+      'tax-catalog',
+      'tax-rules-app',
+    ]);
+    expect(getVisibleRulesSettingsTabs({ ...none, canSimulate: true })).toEqual(['tax-simulator']);
+    expect(getVisibleRulesSettingsTabs({ ...none, canReadCompatibility: true })).toEqual([
+      'compatibility',
+    ]);
+    expect(getRulesSettingsNavGroups([])).toEqual([]);
   });
 });

@@ -73,6 +73,7 @@ import {
   catalogVatTreatmentLabel,
   toCatalogVatFormValue,
 } from './catalog-item-vat';
+import { restrictCatalogUpdate } from './catalog-access';
 import { CatalogVatTreatmentField } from './CatalogVatTreatmentField';
 const SERVICE_CHARGE_TYPES = [
   ChargeType.ONE_TIME,
@@ -94,7 +95,10 @@ const serviceFormSchema = z.object({
 type ServiceFormValues = z.infer<typeof serviceFormSchema>;
 
 interface AdditionalServicesPanelProps {
+  /** Estructura (`commercial.catalog.manage`). */
   canEdit: boolean;
+  /** Precio (`commercial.pricing.manage`); por defecto sigue a `canEdit`. */
+  canEditPrice?: boolean | undefined;
   focusId?: string | null | undefined;
   onFocusConsumed?: (() => void) | undefined;
 }
@@ -160,9 +164,12 @@ function filtersEqual(a: ServiceCatalogFilters, b: ServiceCatalogFilters): boole
 
 export function AdditionalServicesPanel({
   canEdit,
+  canEditPrice = canEdit,
   focusId = null,
   onFocusConsumed,
 }: AdditionalServicesPanelProps) {
+  // Crear registra estructura y precio: pide los dos permisos.
+  const canCreate = canEdit && canEditPrice;
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -360,6 +367,8 @@ export function AdditionalServicesPanel({
   }
 
   async function onSubmit(values: ServiceFormValues) {
+    if (!editingServiceId && !canCreate) return;
+
     setSaving(true);
     setFormError(null);
 
@@ -387,7 +396,10 @@ export function AdditionalServicesPanel({
           vatTreatment: vat.treatment,
           vatLegalBasis: vat.legalBasis,
         };
-        await commercialApi.updateAdditionalService(editingServiceId, dto);
+        await commercialApi.updateAdditionalService(
+          editingServiceId,
+          restrictCatalogUpdate(dto, { structure: canEdit, price: canEditPrice }),
+        );
         setSuccessMessage('Servicio actualizado.');
       } else {
         const dto: CreateAdditionalServiceDto = {
@@ -488,7 +500,7 @@ export function AdditionalServicesPanel({
           <Badge variant="neutral">
             {inactiveServicesCount} inactivo{inactiveServicesCount === 1 ? '' : 's'}
           </Badge>
-          {canEdit && (
+          {canCreate && (
             <Button variant="primary" onClick={openCreateForm}>
               <Plus className="h-4 w-4" aria-hidden="true" />
               Agregar servicio
@@ -536,7 +548,7 @@ export function AdditionalServicesPanel({
           title="Aún no hay servicios"
           description="Crea el primero para definir cobros únicos, recurrentes o bajo demanda."
           icon={CheckCircle2}
-          {...(canEdit
+          {...(canCreate
             ? {
                 action: (
                   <Button variant="primary" onClick={openCreateForm}>
@@ -664,7 +676,7 @@ export function AdditionalServicesPanel({
                       <PortalDataTableHead>Precio vigente</PortalDataTableHead>
                       <PortalDataTableHead>Estado</PortalDataTableHead>
                       <PortalDataTableHead>Actualización</PortalDataTableHead>
-                      {canEdit && (
+                      {(canEdit || canEditPrice) && (
                         <PortalDataTableHead className="w-40">Acciones</PortalDataTableHead>
                       )}
                     </tr>
@@ -723,7 +735,7 @@ export function AdditionalServicesPanel({
                             day: '2-digit',
                           })}
                         </td>
-                        {canEdit && (
+                        {(canEdit || canEditPrice) && (
                           <td className={portalDataTableCellClassName}>
                             <div className="flex flex-wrap items-center gap-2">
                               <PortalActionHintButton
@@ -734,19 +746,21 @@ export function AdditionalServicesPanel({
                               >
                                 <Pencil className="h-4 w-4" aria-hidden="true" />
                               </PortalActionHintButton>
-                              <PortalActionHintButton
-                                variant="softDestructive"
-                                aria-label={`Eliminar servicio ${service.name}`}
-                                hint="Eliminar"
-                                onClick={() => {
-                                  setActionError(null);
-                                  setDeleteTarget({ id: service.id, name: service.name });
-                                }}
-                                disabled={deleting === service.id}
-                                loading={deleting === service.id}
-                              >
-                                <Trash2 className="h-4 w-4" aria-hidden="true" />
-                              </PortalActionHintButton>
+                              {canEdit && (
+                                <PortalActionHintButton
+                                  variant="softDestructive"
+                                  aria-label={`Eliminar servicio ${service.name}`}
+                                  hint="Eliminar"
+                                  onClick={() => {
+                                    setActionError(null);
+                                    setDeleteTarget({ id: service.id, name: service.name });
+                                  }}
+                                  disabled={deleting === service.id}
+                                  loading={deleting === service.id}
+                                >
+                                  <Trash2 className="h-4 w-4" aria-hidden="true" />
+                                </PortalActionHintButton>
+                              )}
                             </div>
                           </td>
                         )}
@@ -805,7 +819,7 @@ export function AdditionalServicesPanel({
           className="space-y-5"
           noValidate
         >
-          <section className="space-y-4">
+          <fieldset disabled={!canEdit} className="m-0 min-w-0 space-y-4 border-0 p-0">
             <div>
               <p className="portal-eyebrow">Información básica</p>
               <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
@@ -905,7 +919,7 @@ export function AdditionalServicesPanel({
                 )}
               </div>
             </div>
-          </section>
+          </fieldset>
 
           <section className="space-y-4">
             <div>
@@ -920,6 +934,7 @@ export function AdditionalServicesPanel({
               <div>
                 <Input
                   label="Precio base (COP)"
+                  disabled={!canEditPrice || saving}
                   type="number"
                   min={0}
                   step="100"
@@ -935,6 +950,7 @@ export function AdditionalServicesPanel({
               <div>
                 <Input
                   label="Cargo de instalación (COP)"
+                  disabled={!canEditPrice || saving}
                   type="number"
                   min={0}
                   step="100"
@@ -948,35 +964,37 @@ export function AdditionalServicesPanel({
               </div>
             </div>
 
-            <Controller
-              name="vat"
-              control={control}
-              render={({ field }) => (
-                <CatalogVatTreatmentField
-                  label="IVA del servicio"
-                  helperText="Se aplica al facturar este servicio; por defecto, IVA general del 19 %."
-                  value={field.value}
-                  error={errors.vat?.legalBasis?.message}
-                  onChange={field.onChange}
-                />
-              )}
-            />
+            <fieldset disabled={!canEdit} className="m-0 min-w-0 space-y-4 border-0 p-0">
+              <Controller
+                name="vat"
+                control={control}
+                render={({ field }) => (
+                  <CatalogVatTreatmentField
+                    label="IVA del servicio"
+                    helperText="Se aplica al facturar este servicio; por defecto, IVA general del 19 %."
+                    value={field.value}
+                    error={errors.vat?.legalBasis?.message}
+                    onChange={field.onChange}
+                  />
+                )}
+              />
 
-            <Controller
-              name="isActive"
-              control={control}
-              render={({ field }) => (
-                <CheckboxCard
-                  label="Activo"
-                  description="Disponible para nuevas operaciones comerciales."
-                  checked={field.value}
-                  onChange={(event) => field.onChange(event.target.checked)}
-                  onBlur={field.onBlur}
-                  ref={field.ref}
-                  name={field.name}
-                />
-              )}
-            />
+              <Controller
+                name="isActive"
+                control={control}
+                render={({ field }) => (
+                  <CheckboxCard
+                    label="Activo"
+                    description="Disponible para nuevas operaciones comerciales."
+                    checked={field.value}
+                    onChange={(event) => field.onChange(event.target.checked)}
+                    onBlur={field.onBlur}
+                    ref={field.ref}
+                    name={field.name}
+                  />
+                )}
+              />
+            </fieldset>
           </section>
 
           {formError && (

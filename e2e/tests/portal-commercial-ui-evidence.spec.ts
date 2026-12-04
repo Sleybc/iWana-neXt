@@ -1,7 +1,10 @@
 import path from 'node:path';
 
 import { expect, test, type Page } from '@playwright/test';
-import { mockEffectivePermissions } from './helpers/effective-permissions';
+import {
+  COMMERCIAL_TAX_ADMIN_PERMISSIONS,
+  mockEffectivePermissions,
+} from './helpers/effective-permissions';
 import { evidenceDir } from './helpers/evidence';
 import { seedPortalSession } from './helpers/portal-session';
 
@@ -39,7 +42,7 @@ async function setAuthSession(page: Page) {
   await mockEffectivePermissions(page, {
     userId: 'user-uuid-admin-test',
     role: 'ADMIN',
-    effectivePermissions: ['commercial.catalog.read', 'commercial.catalog.manage'],
+    effectivePermissions: COMMERCIAL_TAX_ADMIN_PERMISSIONS,
   });
 }
 

@@ -43,7 +43,15 @@ jest.mock('next/dynamic', () => ({
 }));
 
 jest.mock('@/components/commercial/catalog/PlanCatalogPanel', () => ({
-  PlanCatalogPanel: () => <div data-testid="plans-panel">Planes panel</div>,
+  PlanCatalogPanel: ({ canEdit, canEditPrice }: { canEdit: boolean; canEditPrice: boolean }) => (
+    <div
+      data-testid="plans-panel"
+      data-can-edit={String(canEdit)}
+      data-can-edit-price={String(canEditPrice)}
+    >
+      Planes panel
+    </div>
+  ),
 }));
 
 jest.mock('@/components/commercial/catalog/AdditionalProductsPanel', () => ({
@@ -55,11 +63,19 @@ jest.mock('@/components/commercial/catalog/AdditionalServicesPanel', () => ({
 }));
 
 jest.mock('@/components/commercial/BundlesManager', () => ({
-  BundlesManager: () => <div data-testid="bundles-panel">Combos panel</div>,
+  BundlesManager: ({ canEdit }: { canEdit: boolean }) => (
+    <div data-testid="bundles-panel" data-can-edit={String(canEdit)}>
+      Combos panel
+    </div>
+  ),
 }));
 
 jest.mock('@/components/commercial/PromotionsManager', () => ({
-  PromotionsManager: () => <div data-testid="promotions-panel">Promociones panel</div>,
+  PromotionsManager: ({ canEdit }: { canEdit: boolean }) => (
+    <div data-testid="promotions-panel" data-can-edit={String(canEdit)}>
+      Promociones panel
+    </div>
+  ),
 }));
 
 jest.mock('@/components/commercial/CompatibilityRulesManager', () => ({
@@ -80,8 +96,15 @@ jest.mock('@/components/commercial/TaxSimulatorPanel', () => ({
   TaxSimulatorPanel: () => <div data-testid="tax-simulator-panel">Simulador panel</div>,
 }));
 
+const fullAccess = {
+  loading: false,
+  canEditStructure: true,
+  canEditPrice: true,
+  canReadOffers: true,
+};
+
 const defaultProps = {
-  canEdit: true,
+  access: fullAccess,
   activeTab: 'plans' as const,
   taxationSubTab: 'tax-catalog' as const,
   onTabChange: jest.fn(),
@@ -183,5 +206,55 @@ describe('CommercialTabLayout', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Promociones' }));
 
     expect(onTabChange).toHaveBeenCalledWith('promotions');
+  });
+
+  describe('acceso por permiso (ADR-120 ola 6)', () => {
+    it('contable: edita precios y promociones, no la estructura ni los combos', async () => {
+      const access = { ...fullAccess, canEditStructure: false };
+      const { rerender } = render(<CommercialTabLayout {...defaultProps} access={access} />);
+
+      const plans = await screen.findByTestId('plans-panel');
+      expect(plans).toHaveAttribute('data-can-edit', 'false');
+      expect(plans).toHaveAttribute('data-can-edit-price', 'true');
+
+      rerender(<CommercialTabLayout {...defaultProps} access={access} activeTab="promotions" />);
+      expect(await screen.findByTestId('promotions-panel')).toHaveAttribute(
+        'data-can-edit',
+        'true',
+      );
+
+      rerender(<CommercialTabLayout {...defaultProps} access={access} activeTab="bundles" />);
+      expect(await screen.findByTestId('bundles-panel')).toHaveAttribute('data-can-edit', 'false');
+    });
+
+    it('sin offers.read no hay pestañas de ofertas y la ruta cae a Planes', async () => {
+      render(
+        <CommercialTabLayout
+          {...defaultProps}
+          access={{ ...fullAccess, canReadOffers: false, canEditStructure: false }}
+          activeTab="bundles"
+        />,
+      );
+
+      expect(screen.queryByRole('button', { name: 'Combos' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Promociones' })).not.toBeInTheDocument();
+      expect(screen.queryByText('Ofertas')).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Planes' })).toBeInTheDocument();
+      expect(await screen.findByTestId('plans-panel')).toBeInTheDocument();
+      expect(screen.queryByTestId('bundles-panel')).not.toBeInTheDocument();
+    });
+
+    it('con los permisos sin resolver no monta ofertas ni las reemplaza por Planes', () => {
+      render(
+        <CommercialTabLayout
+          {...defaultProps}
+          access={{ ...fullAccess, loading: true, canReadOffers: false }}
+          activeTab="promotions"
+        />,
+      );
+
+      expect(screen.queryByTestId('promotions-panel')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('plans-panel')).not.toBeInTheDocument();
+    });
   });
 });

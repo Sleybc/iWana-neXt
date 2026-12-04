@@ -58,10 +58,14 @@ import {
   toCatalogVatFormValue,
 } from '@/components/commercial/catalog/catalog-item-vat';
 import { PlanCatalogTable } from '@/components/commercial/catalog/PlanCatalogTable';
+import { restrictCatalogUpdate } from '@/components/commercial/catalog/catalog-access';
 import { PlanCatalogFormPeek } from '@/components/commercial/catalog/PlanCatalogFormPeek';
 
 interface PlanCatalogPanelProps {
+  /** Estructura del plan (`commercial.catalog.manage`). */
   canEdit: boolean;
+  /** Precio del plan (`commercial.pricing.manage`); por defecto sigue a `canEdit`. */
+  canEditPrice?: boolean | undefined;
   focusId?: string | null | undefined;
   onFocusConsumed?: (() => void) | undefined;
 }
@@ -70,9 +74,12 @@ const PLAN_FILTER_KEYS = ['q', 'status', 'missingPrice', 'missingVatConcept'] as
 
 export function PlanCatalogPanel({
   canEdit,
+  canEditPrice = canEdit,
   focusId = null,
   onFocusConsumed,
 }: PlanCatalogPanelProps) {
+  // Crear un plan registra estructura y precio: pide los dos permisos.
+  const canCreate = canEdit && canEditPrice;
   const {
     page,
     pageSize,
@@ -544,6 +551,10 @@ export function PlanCatalogPanel({
   const onSubmit = async (values: PlanFormValues) => {
     setServerMessage(null);
 
+    if (!editingPlanId && !canCreate) {
+      return;
+    }
+
     if (!editingPlanId && !values.vatConcept) {
       setServerMessage('Selecciona el concepto de cobro para crear el plan.');
       return;
@@ -642,8 +653,13 @@ export function PlanCatalogPanel({
           updatePayload.installationFee = nextInstallationFee;
         }
 
-        if (Object.keys(updatePayload).length > 0) {
-          await commercialApi.updatePlan(editingPlanId, updatePayload);
+        const allowedPayload = restrictCatalogUpdate(updatePayload, {
+          structure: canEdit,
+          price: canEditPrice,
+        });
+
+        if (Object.keys(allowedPayload).length > 0) {
+          await commercialApi.updatePlan(editingPlanId, allowedPayload);
         }
       }
 
@@ -664,7 +680,7 @@ export function PlanCatalogPanel({
           <Badge variant={portalActiveCountBadgeVariant}>
             {activePlansCount} activo{activePlansCount === 1 ? '' : 's'}
           </Badge>
-          {canEdit && (
+          {canCreate && (
             <Button variant="primary" onClick={handleOpenCreateDialog}>
               <Plus className="h-4 w-4" aria-hidden="true" />
               Nuevo plan
@@ -708,7 +724,8 @@ export function PlanCatalogPanel({
 
       <div ref={tableShellRef}>
         <PlanCatalogTable
-          canEdit={canEdit}
+          canEdit={canEdit || canEditPrice}
+          canCreate={canCreate}
           isLoading={isLoading}
           totalPlans={totalPlans}
           filteredPlans={plans}
@@ -738,6 +755,7 @@ export function PlanCatalogPanel({
         open={isDialogOpen}
         onClose={handleCloseFormPeek}
         canEdit={canEdit}
+        canEditPrice={canEditPrice}
         editingPlan={editingPlan}
         editingPlanId={editingPlanId}
         deletingPlanId={deletingPlanId}

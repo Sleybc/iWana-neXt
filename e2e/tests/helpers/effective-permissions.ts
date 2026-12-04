@@ -6,6 +6,20 @@ interface EffectivePermissionsMockOptions {
   effectivePermissions: readonly string[];
 }
 
+/** Claves de Comercial e Impuestos de ADMIN tras la ola 6 de ADR-120 (D-5). */
+export const COMMERCIAL_TAX_ADMIN_PERMISSIONS = [
+  'commercial.catalog.read',
+  'commercial.catalog.manage',
+  'commercial.offers.read',
+  'commercial.prices.read',
+  'commercial.compatibility.read',
+  'commercial.pricing.manage',
+  'taxation.read',
+  'taxation.manage',
+  'taxation.definitions.delete',
+  'taxation.simulate',
+] as const;
+
 export async function mockEffectivePermissions(
   page: Page,
   options: EffectivePermissionsMockOptions,

@@ -175,4 +175,36 @@ describe('AdditionalProductsPanel', () => {
     });
     expect(mockReplace).toHaveBeenCalled();
   });
+
+  it('ADR-120: solo catalog.manage no crea; solo pricing.manage no elimina ni crea', async () => {
+    const { unmount } = render(<AdditionalProductsPanel canEdit canEditPrice={false} />);
+    expect(
+      await screen.findByRole('button', { name: 'Editar producto Router WiFi 6' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Agregar producto/ })).not.toBeInTheDocument();
+    unmount();
+
+    render(<AdditionalProductsPanel canEdit={false} canEditPrice />);
+    expect(
+      await screen.findByRole('button', { name: 'Editar producto Router WiFi 6' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Agregar producto/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Eliminar producto/ })).not.toBeInTheDocument();
+  });
+
+  it('ADR-120: con solo pricing.manage el guardado envía solo el precio', async () => {
+    const user = userEvent.setup();
+    render(<AdditionalProductsPanel canEdit={false} canEditPrice />);
+
+    await user.click(await screen.findByRole('button', { name: 'Editar producto Router WiFi 6' }));
+    const price = await screen.findByLabelText(/Precio base/);
+    await user.clear(price);
+    await user.type(price, '99000');
+    await user.click(screen.getByRole('button', { name: 'Guardar' }));
+
+    await waitFor(() => expect(mockUpdateAdditionalProduct).toHaveBeenCalledTimes(1));
+    const dto = mockUpdateAdditionalProduct.mock.calls[0][1] as Record<string, unknown>;
+    expect(Object.keys(dto).sort()).toEqual(['basePrice']);
+    expect(dto.basePrice).toBe(99000);
+  });
 });

@@ -51,3 +51,8 @@ export function findCommercialNavLabel(id: string): string {
 
   return 'Planes';
 }
+
+/** Ofertas (combos y promociones) solo con `commercial.offers.read`; sin ella no hay pestaña que lleve a un 403. */
+export function getCommercialNavGroups(canReadOffers: boolean): PortalModuleSubnavGroup[] {
+  return COMMERCIAL_NAV_GROUPS.filter((group) => group.id !== 'offers' || canReadOffers);
+}

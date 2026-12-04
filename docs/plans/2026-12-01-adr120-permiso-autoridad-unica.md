@@ -290,6 +290,55 @@ Corrida el 2026-12-03 sobre `8ad9748f`, en serie, `--maxWorkers=1`, sin Turbo ni
 
 Rojos de B0 ajenos a la ola: `retention-expiry*`, claves PII vacías en el entorno local y las suites que exigen `DB_NAME=test`. `ola3-access-keys` fallaba porque la base no estaba migrada al último commit; tras migrarla, pasa.
 
+## Ola 6 — Comercial e impuestos
+
+**Gates de entrada:**
+- G-1: ola 1 en G6 (`c65764c1`).
+- G-2: revisión de seguridad del encargo. GO condicionado, con SR6-01 a SR6-03 incorporadas.
+- G-3: base propia `iwana_it_g7_ola6`.
+
+La rama se rebasó sobre `main` en `69afca36`, que ya integra las olas 2 a 5.
+
+**Alcance.** 52 rutas en 9 controladores:
+- 40 de comercial, incluidas las 7 del alias `commercial/tax-*`;
+- 12 de impuestos.
+
+Se verificaron los roles de las rutas de comercial (requisito del plan). Hay 6 techos bajo 2 claves, así que salen 10 claves, una por techo. Migración tenant **234**. El encargo manda si este resumen diverge.
+
+**Diferencias de acceso admitidas:** 1 a 4 del encargo. En el API ningún `allowed` cambia; en el portal se admite UI-1.
+
+| # | Bloque | Responsable | Depende de | Gate de salida |
+| --- | --- | --- | --- | --- |
+| B0 | Línea base en `iwana_it_g7_ola6` | `gate-verifier` | G-1 a G-3 | Conteo anotado |
+| B1 | Claves, plantillas, migración 234, suspensiones y script de pendientes | `sr-backend` | B0 | 234 con `up`/`down` probados |
+| B2 | Foto y gate de autoridad | `sr-backend` | B1 | Solo metadatos; 19 handlers fuera de pendientes |
+| B3 | Retiro de `@Roles` en 52 rutas y OpenAPI | `sr-backend` | B2 | Foto con solo las diferencias admitidas |
+| B4 | Portal D-5 y E2E | `fe-platform` | B1 | Pruebas del portal en verde |
+| B5 a B8 | `test-change-reviewer`, `boundary-reviewer`, `contract-drift-reviewer` y `sec-eng` | revisores | B3, B4 | Sin hallazgos abiertos |
+| B9 | Gates | `gate-verifier` | B5 a B8 | En verde |
+
+Encargo: [PROMPT-MOD00-PERMISO-UNICO-OLA6-v1.0](../prompts/PROMPT-MOD00-PERMISO-UNICO-OLA6-v1.0.md), con la matriz de dispatch. Lanzador: [PROMPT-MOD00-PERMISO-UNICO-OLA6-LAUNCH-v1.0](../prompts/PROMPT-MOD00-PERMISO-UNICO-OLA6-LAUNCH-v1.0.md).
+
+### Línea base de la ola 6 (B0)
+
+Corrida el 2026-12-03 sobre `69afca36`, en serie, `--maxWorkers=1`, sin Turbo ni Redis. `Tests` cuenta solo los que pasan.
+
+| Paquete | Suites | Tests | Skipped | Rojos |
+| --- | --- | --- | --- | --- |
+| `@iwana/shared` | 72 | 972 | 0 | 0 |
+| `@iwana/db` | 95 | 498 | 0 | 0 |
+| `@iwana/api` | 711 | 10063 | 11 | 0 |
+| `@iwana/api` (solo `*.arch.spec.ts`) | 15 | 160 | 0 | 0 |
+| `@iwana/portal` | 482 | 5912 | 1 | 0 |
+| `@iwana/api` integración PostgreSQL | 147 | 1217 | 36 | 2 suites de entorno |
+| `@iwana/db` integración PostgreSQL | 99 | 423 | 0 | 4 suites de entorno |
+
+Los rojos de entorno son las suites que exigen `DB_NAME=test`:
+- api: `platform-access-settings` y `tenant-active-at-close`;
+- db: 029, 031, 037 y 038.
+
+La integración de api exige `E2E_TENANT_SLUG=test`; sin esa variable, los skips suben a 158.
+
 ## Olas 2 a 8
 
 El alcance y las rutas de cada ola están en [ADR-120 §6](../adrs/ADR-120-Permiso-Unica-Autoridad-de-Acceso-en-el-Tenant.md#6-plan-de-ejecución-resumen). Cada ola sigue ADR-120 D7 y abre aquí su propia sección. Requisitos que este plan añade:

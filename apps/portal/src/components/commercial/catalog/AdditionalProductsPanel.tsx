@@ -37,6 +37,7 @@ import {
   getPortalActiveBadgeVariant,
   portalActiveCountBadgeVariant,
 } from '@/lib/portal-status-badge-rules';
+import { restrictCatalogUpdate } from '@/components/commercial/catalog/catalog-access';
 import {
   hasMissingCurrentPrice,
   MissingCurrentPriceBadge,
@@ -114,7 +115,10 @@ const CATEGORY_ORDER = [
 ];
 
 interface AdditionalProductsPanelProps {
+  /** Estructura (`commercial.catalog.manage`). */
   canEdit: boolean;
+  /** Precio (`commercial.pricing.manage`); por defecto sigue a `canEdit`. */
+  canEditPrice?: boolean | undefined;
   focusId?: string | null | undefined;
   onFocusConsumed?: (() => void) | undefined;
 }
@@ -172,9 +176,12 @@ function filtersEqual(a: ProductCatalogFilters, b: ProductCatalogFilters): boole
 
 export function AdditionalProductsPanel({
   canEdit,
+  canEditPrice = canEdit,
   focusId = null,
   onFocusConsumed,
 }: AdditionalProductsPanelProps) {
+  // Crear registra estructura y precio: pide los dos permisos.
+  const canCreate = canEdit && canEditPrice;
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -408,6 +415,8 @@ export function AdditionalProductsPanel({
   }
 
   async function onSubmit(values: ProductFormValues) {
+    if (!editingProductId && !canCreate) return;
+
     setSaving(true);
     setFormError(null);
 
@@ -436,7 +445,10 @@ export function AdditionalProductsPanel({
           vatLegalBasis: vat.legalBasis,
           basePrice: values.basePrice,
         };
-        await commercialApi.updateAdditionalProduct(editingProductId, dto);
+        await commercialApi.updateAdditionalProduct(
+          editingProductId,
+          restrictCatalogUpdate(dto, { structure: canEdit, price: canEditPrice }),
+        );
         setSuccessMessage('Producto actualizado.');
       } else {
         const dto: CreateAdditionalProductDto = {
@@ -550,7 +562,7 @@ export function AdditionalProductsPanel({
           <Badge variant="neutral">
             {inactiveProductsCount} inactivo{inactiveProductsCount === 1 ? '' : 's'}
           </Badge>
-          {canEdit && (
+          {canCreate && (
             <Button variant="primary" onClick={openCreateDialog}>
               <Plus className="h-4 w-4" aria-hidden="true" />
               Agregar producto
@@ -600,7 +612,7 @@ export function AdditionalProductsPanel({
           title="Aún no hay productos"
           description="Crea el primero para complementar los planes de tu oferta."
           icon={CheckCircle2}
-          {...(canEdit
+          {...(canCreate
             ? {
                 action: (
                   <Button variant="primary" onClick={openCreateDialog}>
@@ -765,7 +777,7 @@ export function AdditionalProductsPanel({
                       <PortalDataTableHead>Precio vigente</PortalDataTableHead>
                       <PortalDataTableHead>Estado</PortalDataTableHead>
                       <PortalDataTableHead>Señales</PortalDataTableHead>
-                      {canEdit && (
+                      {(canEdit || canEditPrice) && (
                         <PortalDataTableHead className="w-40">Acciones</PortalDataTableHead>
                       )}
                     </tr>
@@ -848,7 +860,7 @@ export function AdditionalProductsPanel({
                             )}
                           </div>
                         </td>
-                        {canEdit && (
+                        {(canEdit || canEditPrice) && (
                           <td className={portalDataTableCellClassName}>
                             <div className="flex flex-wrap items-center gap-2">
                               <PortalActionHintButton
@@ -859,19 +871,21 @@ export function AdditionalProductsPanel({
                               >
                                 <Pencil className="h-4 w-4" aria-hidden="true" />
                               </PortalActionHintButton>
-                              <PortalActionHintButton
-                                variant="softDestructive"
-                                aria-label={`Eliminar producto ${product.name}`}
-                                hint="Eliminar"
-                                onClick={() => {
-                                  setActionError(null);
-                                  setDeleteTarget({ id: product.id, name: product.name });
-                                }}
-                                disabled={deleting === product.id}
-                                loading={deleting === product.id}
-                              >
-                                <Trash2 className="h-4 w-4" aria-hidden="true" />
-                              </PortalActionHintButton>
+                              {canEdit && (
+                                <PortalActionHintButton
+                                  variant="softDestructive"
+                                  aria-label={`Eliminar producto ${product.name}`}
+                                  hint="Eliminar"
+                                  onClick={() => {
+                                    setActionError(null);
+                                    setDeleteTarget({ id: product.id, name: product.name });
+                                  }}
+                                  disabled={deleting === product.id}
+                                  loading={deleting === product.id}
+                                >
+                                  <Trash2 className="h-4 w-4" aria-hidden="true" />
+                                </PortalActionHintButton>
+                              )}
                             </div>
                           </td>
                         )}
@@ -930,7 +944,7 @@ export function AdditionalProductsPanel({
           className="space-y-5"
           noValidate
         >
-          <section className="space-y-4">
+          <fieldset disabled={!canEdit} className="m-0 min-w-0 space-y-4 border-0 p-0">
             <div>
               <p className="portal-eyebrow">Información básica</p>
               <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
@@ -1031,7 +1045,7 @@ export function AdditionalProductsPanel({
                 )}
               </div>
             </div>
-          </section>
+          </fieldset>
 
           <section className="space-y-4">
             <div>
@@ -1045,6 +1059,7 @@ export function AdditionalProductsPanel({
             <div>
               <Input
                 label="Precio base (COP)"
+                disabled={!canEditPrice || saving}
                 type="number"
                 min={0}
                 step={1000}
@@ -1059,13 +1074,61 @@ export function AdditionalProductsPanel({
               </p>
             </div>
 
-            <div className="grid gap-3 md:grid-cols-2">
+            <fieldset disabled={!canEdit} className="m-0 min-w-0 space-y-4 border-0 p-0">
+              <div className="grid gap-3 md:grid-cols-2">
+                <Controller
+                  name="isLoan"
+                  control={control}
+                  render={({ field }) => (
+                    <CheckboxCard
+                      label="Comodato"
+                      checked={field.value}
+                      onChange={(event) => field.onChange(event.target.checked)}
+                      onBlur={field.onBlur}
+                      ref={field.ref}
+                      name={field.name}
+                    />
+                  )}
+                />
+
+                <Controller
+                  name="requiresInventory"
+                  control={control}
+                  render={({ field }) => (
+                    <CheckboxCard
+                      label="Requiere control de inventario"
+                      description="Al vender o entregar, debe registrarse salida en Inventario."
+                      checked={field.value}
+                      onChange={(event) => field.onChange(event.target.checked)}
+                      onBlur={field.onBlur}
+                      ref={field.ref}
+                      name={field.name}
+                    />
+                  )}
+                />
+              </div>
+
               <Controller
-                name="isLoan"
+                name="vat"
+                control={control}
+                render={({ field }) => (
+                  <CatalogVatTreatmentField
+                    label="IVA del producto"
+                    helperText="Se aplica al facturar este producto; por defecto, IVA general del 19 %."
+                    value={field.value}
+                    error={errors.vat?.legalBasis?.message}
+                    onChange={field.onChange}
+                  />
+                )}
+              />
+
+              <Controller
+                name="isActive"
                 control={control}
                 render={({ field }) => (
                   <CheckboxCard
-                    label="Comodato"
+                    label="Activo"
+                    description="Disponible para nuevas operaciones comerciales."
                     checked={field.value}
                     onChange={(event) => field.onChange(event.target.checked)}
                     onBlur={field.onBlur}
@@ -1074,53 +1137,7 @@ export function AdditionalProductsPanel({
                   />
                 )}
               />
-
-              <Controller
-                name="requiresInventory"
-                control={control}
-                render={({ field }) => (
-                  <CheckboxCard
-                    label="Requiere control de inventario"
-                    description="Al vender o entregar, debe registrarse salida en Inventario."
-                    checked={field.value}
-                    onChange={(event) => field.onChange(event.target.checked)}
-                    onBlur={field.onBlur}
-                    ref={field.ref}
-                    name={field.name}
-                  />
-                )}
-              />
-            </div>
-
-            <Controller
-              name="vat"
-              control={control}
-              render={({ field }) => (
-                <CatalogVatTreatmentField
-                  label="IVA del producto"
-                  helperText="Se aplica al facturar este producto; por defecto, IVA general del 19 %."
-                  value={field.value}
-                  error={errors.vat?.legalBasis?.message}
-                  onChange={field.onChange}
-                />
-              )}
-            />
-
-            <Controller
-              name="isActive"
-              control={control}
-              render={({ field }) => (
-                <CheckboxCard
-                  label="Activo"
-                  description="Disponible para nuevas operaciones comerciales."
-                  checked={field.value}
-                  onChange={(event) => field.onChange(event.target.checked)}
-                  onBlur={field.onBlur}
-                  ref={field.ref}
-                  name={field.name}
-                />
-              )}
-            />
+            </fieldset>
           </section>
 
           {formError && (

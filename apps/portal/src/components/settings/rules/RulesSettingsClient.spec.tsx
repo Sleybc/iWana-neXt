@@ -1,6 +1,7 @@
 import React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { UserRole } from '@iwana/shared';
+import { AccessPermissionKey, UserRole } from '@iwana/shared';
+import { usePermissions } from '@/components/access-control/permissions-context';
 import { RulesSettingsClient } from './RulesSettingsClient';
 
 const replaceMock = jest.fn();
@@ -23,6 +24,23 @@ jest.mock('@/components/auth/AuthProvider', () => ({
       });
   })(),
 }));
+
+jest.mock('@/components/access-control/permissions-context', () => ({
+  usePermissions: jest.fn(),
+}));
+
+function setPermissions(keys: AccessPermissionKey[], status: 'loading' | 'ready' = 'ready') {
+  (usePermissions as jest.Mock).mockReturnValue({
+    status,
+    hasPermission: (key: AccessPermissionKey) => keys.includes(key),
+  });
+}
+
+const ACCOUNTANT_KEYS = [
+  AccessPermissionKey.TAXATION_READ,
+  AccessPermissionKey.TAXATION_MANAGE,
+  AccessPermissionKey.TAXATION_SIMULATE,
+];
 
 jest.mock('next/dynamic', () => ({
   __esModule: true,
@@ -60,10 +78,18 @@ jest.mock('next/dynamic', () => ({
 }));
 
 jest.mock('@/components/commercial/CompatibilityRulesManager', () => ({
-  CompatibilityRulesManager: () => <div data-testid="compatibility-panel">Reemplazos</div>,
+  CompatibilityRulesManager: ({ canEdit }: { canEdit: boolean }) => (
+    <div data-testid="compatibility-panel" data-can-edit={String(canEdit)}>
+      Reemplazos
+    </div>
+  ),
 }));
 jest.mock('@/components/commercial/TaxCatalogManager', () => ({
-  TaxCatalogManager: () => <div data-testid="tax-catalog-panel">Impuestos</div>,
+  TaxCatalogManager: ({ canEdit }: { canEdit: boolean }) => (
+    <div data-testid="tax-catalog-panel" data-can-edit={String(canEdit)}>
+      Impuestos
+    </div>
+  ),
 }));
 jest.mock('@/components/commercial/TaxApplicationRulesManager', () => ({
   TaxApplicationRulesManager: () => <div data-testid="tax-rules-app-panel">Aplicación</div>,
@@ -75,6 +101,11 @@ jest.mock('@/components/commercial/TaxSimulatorPanel', () => ({
 describe('RulesSettingsClient', () => {
   beforeEach(() => {
     replaceMock.mockReset();
+    setPermissions([
+      ...ACCOUNTANT_KEYS,
+      AccessPermissionKey.COMMERCIAL_COMPATIBILITY_READ,
+      AccessPermissionKey.COMMERCIAL_CATALOG_MANAGE,
+    ]);
     Object.defineProperty(window, 'matchMedia', {
       writable: true,
       value: (query: string) => ({
@@ -112,5 +143,65 @@ describe('RulesSettingsClient', () => {
     expect(replaceMock).toHaveBeenCalledWith('/dashboard/settings/rules?tab=tax-rules-app', {
       scroll: false,
     });
+  });
+
+  it('contable: edita impuestos y no los reemplazos; ve solo las pestañas de su lectura', async () => {
+    setPermissions(ACCOUNTANT_KEYS);
+    render(<RulesSettingsClient />);
+
+    expect(screen.queryByRole('button', { name: 'Reemplazos' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Simulador' })).toBeInTheDocument();
+    expect(await screen.findByTestId('tax-catalog-panel')).toHaveAttribute('data-can-edit', 'true');
+  });
+
+  it('ventas: ve el simulador y no la edición tributaria ni las pestañas de impuestos', async () => {
+    setPermissions([
+      AccessPermissionKey.TAXATION_SIMULATE,
+      AccessPermissionKey.COMMERCIAL_COMPATIBILITY_READ,
+    ]);
+    render(<RulesSettingsClient />);
+
+    expect(screen.getByRole('button', { name: 'Simulador' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Reemplazos' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Impuestos' })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Aplicación de impuestos' }),
+    ).not.toBeInTheDocument();
+    // Sin lectura de impuestos, aterriza en la primera pestaña visible y sin edición.
+    expect(await screen.findByTestId('compatibility-panel')).toHaveAttribute(
+      'data-can-edit',
+      'false',
+    );
+    expect(screen.queryByTestId('tax-catalog-panel')).not.toBeInTheDocument();
+  });
+
+  it('soporte y auditoría: solo compatibilidad, en lectura', async () => {
+    setPermissions([AccessPermissionKey.COMMERCIAL_COMPATIBILITY_READ]);
+    render(<RulesSettingsClient />);
+
+    expect(screen.getByRole('button', { name: 'Reemplazos' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    expect(screen.queryByRole('button', { name: 'Simulador' })).not.toBeInTheDocument();
+    expect(await screen.findByTestId('compatibility-panel')).toHaveAttribute(
+      'data-can-edit',
+      'false',
+    );
+  });
+
+  it('sin ninguna lectura muestra la página restringida', () => {
+    setPermissions([AccessPermissionKey.COMMERCIAL_CATALOG_READ]);
+    render(<RulesSettingsClient />);
+
+    expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('tax-catalog-panel')).not.toBeInTheDocument();
+  });
+
+  it('con los permisos sin resolver muestra la carga y no la restricción', () => {
+    setPermissions([], 'loading');
+    render(<RulesSettingsClient />);
+
+    expect(screen.getByTestId('rules-tab-loading')).toBeInTheDocument();
   });
 });

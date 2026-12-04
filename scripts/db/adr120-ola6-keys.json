@@ -1,0 +1,21 @@
+{
+  "comment": "Claves de la ola 6 de ADR-120 (comercial e impuestos, migración 234). Lo lee db:adr120:ola6-pending; lo verifica adr120-ola6-pending-confirmation.test.mjs contra OLA6_234_CEILINGS.",
+  "keys": [
+    "commercial.catalog.manage",
+    "commercial.catalog.read",
+    "commercial.compatibility.read",
+    "commercial.offers.read",
+    "commercial.prices.read",
+    "commercial.pricing.manage",
+    "taxation.definitions.delete",
+    "taxation.manage",
+    "taxation.read",
+    "taxation.simulate"
+  ],
+  "oldKeys": ["commercial.catalog.manage"],
+  "templateOnlyCeilings": {
+    "taxation.manage": ["ACCOUNTANT"],
+    "taxation.read": ["ACCOUNTANT"],
+    "taxation.simulate": ["ACCOUNTANT", "SALES"]
+  }
+}
