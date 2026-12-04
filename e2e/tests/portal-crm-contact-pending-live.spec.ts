@@ -432,12 +432,15 @@ test.describe('MOD05 E3 — contacto pendiente contra Portal y API reales', () =
   test.setTimeout(300_000);
 
   test.beforeAll(async () => {
+    // El timeout de hook es el de 30 s por defecto: aprovisionar el tenant y la recuperación con TOTP lo superan.
+    test.setTimeout(300_000);
     const dbName = requiredEnv(process.env.DB_NAME, 'DB_NAME');
     expect(dbName).toMatch(/^(dbiw|test|iwana_it_[a-z0-9_]+)$/u);
     try {
       await createDisposableTenant();
     } catch (error) {
-      await deactivateTenantAndVerify();
+      // La limpieza no debe ocultar la causa original del fallo.
+      await deactivateTenantAndVerify().catch(() => undefined);
       throw error;
     }
   });

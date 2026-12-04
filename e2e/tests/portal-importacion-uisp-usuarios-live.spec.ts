@@ -505,6 +505,8 @@ test.describe('Importación UISP: usuarios del personal — contra Portal, API, 
   test.setTimeout(480_000);
 
   test.beforeAll(async () => {
+    // El timeout de hook es el de 30 s por defecto: aprovisionar el tenant y la recuperación con TOTP lo superan.
+    test.setTimeout(300_000);
     try {
       uisp = await startUisp();
       await createDisposableTenant();

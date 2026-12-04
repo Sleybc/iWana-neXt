@@ -1177,8 +1177,13 @@ test.describe('Privacidad fase 1b contra API real de un tenant', () => {
 
     const requestPath = (path: string) =>
       path.replace('{versionId}', documentVersionId).replace('{expedienteId}', party.id);
-    const unauthorizedActors = [sales, technician, accountant];
-    for (const actor of unauthorizedActors) {
+    // ADR-120 SR5-01 / diferencia 3: sin la clave de la ruta el guard responde FORBIDDEN antes del bloqueo de privacidad; SALES la tiene y llega al handler.
+    const unauthorizedActors = [
+      { actor: sales, code: 'PRIVACY_DATA_BLOCKED' },
+      { actor: technician, code: 'FORBIDDEN' },
+      { actor: accountant, code: 'FORBIDDEN' },
+    ];
+    for (const { actor, code } of unauthorizedActors) {
       for (const route of blockedSubresources) {
         const result = await apiResult(
           page,
@@ -1188,7 +1193,7 @@ test.describe('Privacidad fase 1b contra API real de un tenant', () => {
           `/crm/expedientes/${party.id}${requestPath(route.path)}`,
         );
         expect(result.status, `${actor.role} sin permiso especial — ${route.name}`).toBe(403);
-        expect(result.code).toBe('PRIVACY_DATA_BLOCKED');
+        expect(result.code, `${actor.role} — ${route.name}`).toBe(code);
       }
     }
 

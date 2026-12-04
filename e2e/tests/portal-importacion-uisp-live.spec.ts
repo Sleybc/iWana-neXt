@@ -353,6 +353,8 @@ test.describe('Importación desde UISP — ADR-110 contra Portal, API y worker r
   test.setTimeout(420_000);
 
   test.beforeAll(async () => {
+    // El timeout de hook es el de 30 s por defecto: aprovisionar el tenant y la recuperación con TOTP lo superan.
+    test.setTimeout(300_000);
     try {
       await createDisposableTenant();
     } catch (error) {
