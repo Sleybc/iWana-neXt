@@ -69,3 +69,9 @@
 | D9 | `maxItems: 500` fijo en el OpenAPI (no usa la constante); 500 nombres largos con tildes podrían dar 413 | `sr-backend` |
 | D10 | Sin prueba de purga del nombre importado al enlazar, descartar, recuperar o a los 30 días | `sr-qa` |
 | D11 | ~~Tabla de UISP sin verificar~~ Verificada el 2026-12-02: `ucrm."user"` (usuario `unms`) mezcla 9 072 clientes y 76 de personal; los 45 «sin datos» de iWana existen, todos `ROLE_ADMIN` eliminados y con nombre (control 3301 OK). Runbook §4.1 filtra por rol | cerrada |
+
+### 5.1 Despliegue y verificación en el estable (2026-12-02)
+
+- `d56f6c49` (CI 46971350177 success tras relanzar un E2E inestable de facturación ajeno) y `4aaf0d3c` (fix: creador desde el primer comentario de UISP aunque esté vacío; solo api) desplegados por `plat-ops` con respaldo y checksum (`/var/backups/iwana/pre-d56f6c49/`, `pre-4aaf0d3c/`). Migración 229 aplicada en `tenant_iwana`.
+- 45 nombres importados desde `ucrm."user"` (solo personal); 73 equivalencias `USUARIO`. «Actualizar autores» 22:18: 13 tickets, 31 comentarios, 103 pagos, 10 órdenes, sin enlazar 0; 22:33 tras el fix: 1 ticket (creador del 4555 → UISP 2465).
+- Ticket 4555 verificado por identificadores: creador, asignado, comentarios y eventos coinciden con UISP (n.º 2454 es la cuenta de quien importó, confirmado por el usuario).
