@@ -203,7 +203,8 @@ function VisitItem({
         hint="Ver detalle"
         variant="ghost"
         className={cn(
-          'shrink-0 rounded-xl hover:bg-iwana-surface-soft dark:hover:bg-dark-surface-3',
+          // Desde sm la altura visible es 36 px (como la fila); el área táctil sigue en 44 px con ::before.
+          'relative shrink-0 rounded-xl hover:bg-iwana-surface-soft dark:hover:bg-dark-surface-3 sm:h-9 sm:min-h-9 before:absolute before:inset-x-0 before:-inset-y-1 before:content-[""]',
           interactiveFocusClassName,
         )}
         onClick={(event) => {

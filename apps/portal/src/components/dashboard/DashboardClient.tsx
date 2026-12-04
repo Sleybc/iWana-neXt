@@ -1596,6 +1596,17 @@ export function DashboardClient() {
       commercialHeadingRef,
     });
 
+  // Con controles, la ayuda va en su fila (ya de 44 px); sin ellos, en una fila propia.
+  const trendHint =
+    !firstLoadPending &&
+    pulseCells.some(({ id, state }) => id === 'P-1' && state === 'idle') &&
+    (currentData(sources['subscribers-summary'])?.series.length ?? 0) > 1 ? (
+      <PortalInfoHint label="Consultar el gráfico de altas y retiros" text="Altas y retiros">
+        El gráfico muestra las altas menos los retiros de suscriptores de cada mes, durante los
+        últimos 12 meses.
+      </PortalInfoHint>
+    ) : null;
+
   return (
     <div className="space-y-3">
       {/* B0 · Identidad (U-B0bis: sin controles en el encabezado) */}
@@ -1633,6 +1644,7 @@ export function DashboardClient() {
                 <RefreshCw className="size-4" aria-hidden="true" />
                 {refreshing ? 'Actualizando' : 'Actualizar'}
               </Button>
+              {trendHint}
             </div>
           ) : null
         }
@@ -1683,16 +1695,9 @@ export function DashboardClient() {
         labels={DASHBOARD_PULSE_LABELS}
         linkComponent={Link}
       />
-      {!firstLoadPending &&
-        pulseCells.some(({ id, state }) => id === 'P-1' && state === 'idle') &&
-        (currentData(sources['subscribers-summary'])?.series.length ?? 0) > 1 && (
-          <div className="flex justify-end">
-            <PortalInfoHint label="Consultar el gráfico de altas y retiros" text="Altas y retiros">
-              El gráfico muestra las altas menos los retiros de suscriptores de cada mes, durante
-              los últimos 12 meses.
-            </PortalInfoHint>
-          </div>
-        )}
+      {trendHint && !showDashboardControls ? (
+        <div className="flex justify-end">{trendHint}</div>
+      ) : null}
       {showDashboardControls && !hasTrend && period !== 'mes' ? (
         <p role="status" className="text-sm text-gray-600 dark:text-gray-300">
           No hay series disponibles para este periodo.
