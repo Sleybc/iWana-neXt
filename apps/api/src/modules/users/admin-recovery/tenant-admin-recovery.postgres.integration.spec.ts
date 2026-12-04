@@ -8,8 +8,8 @@
 import { randomUUID } from 'node:crypto';
 import { ConfigService } from '@nestjs/config';
 import * as bcrypt from 'bcryptjs';
-import { DataSource, IsNull, type EntityManager, type QueryRunner } from 'typeorm';
-import { dataSourceOptions, RefreshToken, runInTenantSchema, TenantContext } from '@iwana/db';
+import { DataSource, type EntityManager, type QueryRunner } from 'typeorm';
+import { dataSourceOptions, runInTenantSchema, TenantContext } from '@iwana/db';
 import { UserRole, UserStatus } from '@iwana/shared';
 import type { Redis } from 'ioredis';
 import { hashEmail } from '../../../common/crypto/hash-email.util';
@@ -19,6 +19,7 @@ import { AccessControlService } from '../../access-control/access-control.servic
 import { AccessEscalationService } from '../../access-control/services/access-escalation.service';
 import { AccessGovernanceService } from '../../access-control/services/access-governance.service';
 import { EffectivePermissionsService } from '../../access-control/services/effective-permissions.service';
+import { revokeUserSessionsWithin, sessionRevokedAfterKey } from '../../auth/session-revocation';
 import { UsersService } from '../users.service';
 import { TenantAdminRecoveryService } from './tenant-admin-recovery.service';
 import {
@@ -75,6 +76,7 @@ describeWithDb('ADR-120 ola 7 — recuperación del administrador (PostgreSQL re
   const within = <T>(fn: (qr: QueryRunner) => Promise<T>): Promise<T> =>
     runInTenantSchema(dataSource, schemaName, fn);
   let rateSeq = 0;
+  let failPrincipalWrite = false;
   const recover = (
     dto: {
       reason?: string;
@@ -184,9 +186,15 @@ describeWithDb('ADR-120 ola 7 — recuperación del administrador (PostgreSQL re
       findOne: async () => ({ id: tenantId, schemaName, slug: tenantSlug }),
       findById: async () => ({ id: tenantId, schemaName, slug: tenantSlug }),
       getPrincipalAdminUserId: readPrincipal,
-      setPrincipalAdminUserId: async (_id: string, userId: string) => setPrincipal(userId),
+      setPrincipalAdminUserId: async (_id: string, userId: string) => {
+        if (failPrincipalWrite) throw new Error('fallo sintético de la designación');
+        await setPrincipal(userId);
+      },
     } as never;
-    const search = { enqueueUserUpsert: async () => undefined } as never;
+    const search = {
+      enqueueUserUpsert: async () => undefined,
+      enqueueUserDelete: async () => undefined,
+    } as never;
     const mailer = { sendMail: jest.fn().mockResolvedValue(undefined) } as never;
     recovery = new TenantAdminRecoveryService(
       dataSource,
@@ -194,14 +202,20 @@ describeWithDb('ADR-120 ola 7 — recuperación del administrador (PostgreSQL re
       tenants,
       {
         assertPlatformOperatorTotp: async () => undefined,
-        // AuthService está mockeado (otplib ESM): mismo efecto que el método real, con el manager
-        // de la transacción de la recuperación.
-        revokeUserRefreshTokensWithin: (manager: EntityManager, userId: string, reason: string) =>
-          manager.update(
-            RefreshToken,
-            { userId, revokedAt: IsNull() },
-            { revokedAt: new Date(), revokeReason: reason },
-          ),
+        // AuthService está mockeado (otplib ESM): misma vía que el método real (refresh tokens y
+        // marca revoked-after) con el manager de la transacción de la recuperación.
+        revokeUserRefreshTokensWithin: (
+          manager: EntityManager,
+          userId: string,
+          reason: 'ADMIN' | 'PASSWORD_CHANGE',
+          tenant: string,
+        ) =>
+          revokeUserSessionsWithin(manager, redis as unknown as Redis, {
+            tenantId: tenant,
+            userId,
+            reason,
+            accessTokenTtlSeconds: 900,
+          }),
       } as never,
       accessControl,
       effective,
@@ -241,6 +255,7 @@ describeWithDb('ADR-120 ola 7 — recuperación del administrador (PostgreSQL re
     await resetAdmins();
     platformAuditLogWithin.mockClear();
     redis.values.clear();
+    failPrincipalWrite = false;
   });
 
   it('SR7-06: reactiva al principal con la cuenta en su estado final y sin dejar la clave en rastro alguno', async () => {
@@ -373,6 +388,123 @@ describeWithDb('ADR-120 ola 7 — recuperación del administrador (PostgreSQL re
       await sql(`SELECT 1 FROM users WHERE id = $1 AND deleted_at IS NULL`, [only]),
     ).toHaveLength(1);
   });
+  it('SEC7A1-01: suspender, cambiar categoría o borrar con UsersService escribe la marca; editar el perfil no', async () => {
+    const principal = await insertUser(UserRole.ADMIN, UserStatus.ACTIVE);
+    await setPrincipal(principal);
+    const a = await insertUser(UserRole.SUPPORT, UserStatus.ACTIVE);
+    const b = await insertUser(UserRole.SUPPORT, UserStatus.ACTIVE);
+    const c = await insertUser(UserRole.SUPPORT, UserStatus.ACTIVE);
+    const edit = (id: string, dto: Parameters<UsersService['update']>[1]) =>
+      TenantContext.run(context, () =>
+        users.update(id, dto, principal, UserRole.ADMIN, undefined, 'tenant'),
+      );
+
+    await edit(a, { firstName: 'Ana' });
+    expect(redis.values.has(sessionRevokedAfterKey(tenantId, a))).toBe(false);
+
+    await edit(a, { status: UserStatus.INACTIVE });
+    await edit(b, { role: UserRole.NOC });
+    await TenantContext.run(context, () => users.remove(c, principal, UserRole.ADMIN, 'tenant'));
+
+    for (const id of [a, b, c]) {
+      const mark = redis.values.get(sessionRevokedAfterKey(tenantId, id));
+      expect(Math.abs(Number(mark) - Date.now())).toBeLessThan(60_000);
+    }
+  });
+
+  it('B-30: si la designación falla tras crear al ADMIN, repetir con el mismo correo la completa', async () => {
+    await insertUser(UserRole.SUPPORT, UserStatus.ACTIVE);
+    const adminEmail = `reintento-${randomUUID()}@example.test`;
+    failPrincipalWrite = true;
+
+    const first = await recover({ adminEmail });
+
+    expect(first.outcome).toBe('CREATED');
+    expect(await readPrincipal()).toBeNull();
+    failPrincipalWrite = false;
+
+    const retry = await recover({ adminEmail });
+
+    expect(retry).toMatchObject({ outcome: 'REACTIVATED', adminEmail });
+    await expect(
+      bcrypt.compare(
+        retry.temporaryPassword as string,
+        (
+          await sql<{ password_hash: string }>(
+            `SELECT password_hash FROM users WHERE role = 'ADMIN'`,
+          )
+        )[0]!.password_hash,
+      ),
+    ).resolves.toBe(true);
+    const admins = await sql<{ id: string }>(`SELECT id FROM users WHERE role = 'ADMIN'`);
+    expect(admins).toHaveLength(1);
+    expect(await readPrincipal()).toBe(admins[0]?.id);
+    const audits = await sql<{ new_value: { outcome: string; designatePrincipal?: boolean } }>(
+      `SELECT new_value FROM audit_logs
+       WHERE entity_type = 'TenantAdminRecovery' AND entity_id = $1 ORDER BY created_at`,
+      [admins[0]?.id],
+    );
+    expect(audits.map((a) => a.new_value.outcome)).toEqual(['CREATED', 'REACTIVATED']);
+    expect(audits[0]?.new_value.designatePrincipal).toBe(false);
+    expect(audits[1]?.new_value.designatePrincipal).toBe(true);
+  });
+
+  it('B-30: sin la creación pendiente (el ADMIN ya ingresó o el correo es otro) sigue el 409', async () => {
+    const existing = await insertUser(UserRole.ADMIN, UserStatus.ACTIVE);
+    await sql(
+      `UPDATE users SET password_reset_required = true, last_login_at = now() WHERE id = $1`,
+      [existing],
+    );
+    const [row] = await sql<{ email: string }>(`SELECT email FROM users WHERE id = $1`, [existing]);
+
+    await expect(recover({ adminEmail: row!.email })).rejects.toMatchObject({ status: 409 });
+    await expect(
+      recover({ adminEmail: `otro-${randomUUID()}@example.test` }),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(await readPrincipal()).toBeNull();
+  });
+
+  it('SECD1-02/03: con otro ADMIN activo que ya ingresó, el pendiente con ese correo no se retoma (409)', async () => {
+    const loggedIn = await insertUser(UserRole.ADMIN, UserStatus.ACTIVE);
+    await sql(`UPDATE users SET last_login_at = now() WHERE id = $1`, [loggedIn]);
+    const pending = await insertUser(UserRole.ADMIN, UserStatus.ACTIVE);
+    await sql(`UPDATE users SET password_reset_required = true WHERE id = $1`, [pending]);
+    const [row] = await sql<{ email: string }>(`SELECT email FROM users WHERE id = $1`, [pending]);
+
+    await expect(recover({ adminEmail: row!.email })).rejects.toMatchObject({
+      status: 409,
+      response: { code: 'TENANT_ADMIN_RECOVERY_NOT_APPLICABLE' },
+    });
+    expect(await readPrincipal()).toBeNull();
+  });
+
+  it('SEC7A1-03: transferir el principal y desactivar al sucesor a la vez no dejan un principal inactivo', async () => {
+    const principal = await insertUser(UserRole.ADMIN, UserStatus.ACTIVE);
+    await setPrincipal(principal);
+    const successor = await insertUser(UserRole.ADMIN, UserStatus.ACTIVE);
+    await insertUser(UserRole.ADMIN, UserStatus.ACTIVE);
+
+    const settled = await Promise.allSettled([
+      TenantContext.run(context, () => users.transferPrincipalAdmin(successor, principal)),
+      TenantContext.run(context, () =>
+        users.update(
+          successor,
+          { status: UserStatus.INACTIVE },
+          successor,
+          UserRole.ADMIN,
+          undefined,
+          'tenant',
+        ),
+      ),
+    ]);
+
+    expect(settled.filter((r) => r.status === 'rejected').length).toBeLessThanOrEqual(1);
+    const [row] = await sql<{ status: string }>(`SELECT status FROM users WHERE id = $1`, [
+      successor,
+    ]);
+    if ((await readPrincipal()) === successor) expect(row?.status).toBe('ACTIVE');
+  });
+
   describe('contención de un ADMIN comprometido (D-7.4bis, A1)', () => {
     const seedSession = (userId: string) =>
       sql(
@@ -398,6 +530,8 @@ describeWithDb('ADR-120 ola 7 — recuperación del administrador (PostgreSQL re
       ]);
       expect(row?.status).toBe('INACTIVE');
       expect(await liveSessions(target)).toHaveLength(0);
+      // SEC7A1-01: el access token en curso también deja de valer.
+      expect(redis.values.has(sessionRevokedAfterKey(tenantId, target))).toBe(true);
       expect(platformAuditLogWithin.mock.calls[0]![0]).toMatchObject({
         entityId: target,
         newValue: expect.objectContaining({ actorType: 'platform', outcome: 'SUSPENDED' }),
@@ -420,6 +554,7 @@ describeWithDb('ADR-120 ola 7 — recuperación del administrador (PostgreSQL re
       const [row] = await sql<{ role: string }>(`SELECT role FROM users WHERE id = $1`, [target]);
       expect(row?.role).toBe('NOC');
       expect(await liveSessions(target)).toHaveLength(0);
+      expect(redis.values.has(sessionRevokedAfterKey(tenantId, target))).toBe(true);
       const [kept] = await sql<{ role: string }>(`SELECT role FROM users WHERE id = $1`, [
         principal,
       ]);

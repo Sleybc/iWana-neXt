@@ -401,6 +401,44 @@ describe('AuthService', () => {
       expect(jwtService.sign).toHaveBeenCalledTimes(1);
     });
 
+    it('SECD1-01: el access token lleva el claim firmado iatMs (emisión en milisegundos)', async () => {
+      const user = buildUser();
+      (bcrypt.compare as jest.Mock).mockResolvedValue(true);
+      setupRunInTenantSchema({
+        findOne: jest.fn().mockResolvedValue(user),
+        update: jest.fn().mockResolvedValue({ affected: 1 }),
+        save: jest.fn().mockResolvedValue({}),
+        create: jest.fn().mockImplementation((_, p) => p),
+      });
+      const before = Date.now();
+
+      await service.login({ email: 'test@example.com', password: 'Passw0rd!' });
+
+      const payload = jwtService.sign.mock.calls[0]![0] as { iatMs: number };
+      expect(payload.iatMs).toBeGreaterThanOrEqual(before);
+      expect(payload.iatMs).toBeLessThanOrEqual(Date.now());
+    });
+
+    it('SECD1-05: firma con la fila bloqueada, no con la leída antes del bloqueo', async () => {
+      const user = buildUser();
+      const locked = buildUser({ role: UserRole.SUPPORT });
+      (bcrypt.compare as jest.Mock).mockResolvedValue(true);
+      setupRunInTenantSchema({
+        findOne: jest
+          .fn()
+          .mockImplementation(async (_entity: unknown, options?: { lock?: unknown }) =>
+            options?.lock ? locked : user,
+          ),
+        update: jest.fn().mockResolvedValue({ affected: 1 }),
+        save: jest.fn().mockResolvedValue({}),
+        create: jest.fn().mockImplementation((_, p) => p),
+      });
+
+      await service.login({ email: 'test@example.com', password: 'Passw0rd!' });
+
+      expect((jwtService.sign.mock.calls[0]![0] as { role: string }).role).toBe(UserRole.SUPPORT);
+    });
+
     it('lanza UnauthorizedException cuando el usuario no existe', async () => {
       setupRunInTenantSchema({
         findOne: jest.fn().mockResolvedValue(null),
@@ -1110,13 +1148,40 @@ describe('AuthService', () => {
     it('revoca con el manager del llamador las sesiones abiertas del usuario', async () => {
       const manager = { update: jest.fn().mockResolvedValue({ affected: 2 }) };
 
-      await service.revokeUserRefreshTokensWithin(manager as never, 'usr-1', 'ADMIN');
+      await service.revokeUserRefreshTokensWithin(manager as never, 'usr-1', 'ADMIN', 'ten-1');
 
       expect(manager.update).toHaveBeenCalledWith(
         RefreshToken,
         { userId: 'usr-1', revokedAt: IsNull() },
         { revokedAt: expect.any(Date), revokeReason: 'ADMIN' },
       );
+    });
+
+    it('SEC7A1-01: escribe la marca revoked-after del usuario con TTL del access token', async () => {
+      const manager = { update: jest.fn().mockResolvedValue({ affected: 0 }) };
+
+      await service.revokeUserRefreshTokensWithin(
+        manager as never,
+        'usr-1',
+        'PASSWORD_CHANGE',
+        'ten-1',
+      );
+
+      expect(redis['set']).toHaveBeenCalledWith(
+        'session:revoked-after:ten-1:usr-1',
+        expect.any(String),
+        'EX',
+        900,
+      );
+    });
+
+    it('si Redis falla propaga el error (la transacción del llamador se deshace)', async () => {
+      const manager = { update: jest.fn().mockResolvedValue({ affected: 0 }) };
+      redis['set']!.mockRejectedValueOnce(new Error('redis caído'));
+
+      await expect(
+        service.revokeUserRefreshTokensWithin(manager as never, 'usr-1', 'ADMIN', 'ten-1'),
+      ).rejects.toThrow('redis caído');
     });
   });
 
@@ -2759,6 +2824,13 @@ describe('AuthService', () => {
         expect.objectContaining({ userId: user.id }),
         expect.objectContaining({ revokeReason: 'PASSWORD_CHANGE' }),
       );
+      // B-01: y cortar los access tokens ya emitidos
+      expect(redis['set']).toHaveBeenCalledWith(
+        expect.stringMatching(/^session:revoked-after:/),
+        expect.any(String),
+        'EX',
+        900,
+      );
     });
 
     describe('activación por invitación (crear la contraseña prueba el correo)', () => {
@@ -3047,6 +3119,32 @@ describe('AuthService', () => {
         '1',
         'EX',
         expect.any(Number),
+      );
+    });
+
+    it('SEC7A1-01: cambiar la contraseña corta también los access tokens de las demás sesiones', async () => {
+      const user = buildUser();
+      (bcrypt.compare as jest.Mock).mockResolvedValue(true);
+      const { manager } = setupRunInTenantSchema({
+        findOne: jest.fn().mockResolvedValue(user),
+        update: jest.fn().mockResolvedValue({ affected: 1 }),
+      });
+
+      await service.changePassword(tenantActor(user.id), {
+        currentPassword: 'OldPass1!',
+        newPassword: 'NewPass1!',
+      });
+
+      expect(manager.update).toHaveBeenCalledWith(
+        RefreshToken,
+        expect.objectContaining({ userId: user.id }),
+        expect.objectContaining({ revokeReason: 'PASSWORD_CHANGE' }),
+      );
+      expect(mockRedis.set).toHaveBeenCalledWith(
+        `session:revoked-after:tenant-test-uuid:${user.id}`,
+        expect.any(String),
+        'EX',
+        900,
       );
     });
 
@@ -3411,6 +3509,22 @@ describe('AuthService', () => {
         '1',
         'EX',
         expect.any(Number),
+      );
+    });
+
+    it('SECD1-04: changePassword de plataforma escribe la marca revoked-after de la cuenta', async () => {
+      platformUserRepo.findOne.mockResolvedValue(buildPlatformUser());
+
+      await service.changePassword(platformActor(), {
+        currentPassword: 'CredencialArranque1!',
+        newPassword: 'ContrasenaElegida1!',
+      });
+
+      expect(mockRedis.set).toHaveBeenCalledWith(
+        expect.stringMatching(/^session:revoked-after:platform:/),
+        expect.any(String),
+        'EX',
+        900,
       );
     });
 

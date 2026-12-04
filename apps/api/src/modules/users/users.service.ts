@@ -60,6 +60,8 @@ import {
   type PickerSearchResult,
 } from '../../common/pagination';
 import { REDIS_CLIENT } from '../redis/redis.module';
+import { resolveAccessTokenTtlSeconds } from '../auth/token-ttl.constants';
+import { markUserSessionsRevoked, revokeUserSessionsWithin } from '../auth/session-revocation';
 import { MailerService } from '../mailer/mailer.service';
 import { emailVerificationTemplate } from '../mailer/templates/email-verification.template';
 import { loginEmailChangedTemplate } from '../mailer/templates/login-email-changed.template';
@@ -1510,6 +1512,10 @@ export class UsersService {
         user.isOperationalResource = dto.isOperationalResource;
 
       await qr.manager.save(User, user);
+      // SEC7A1-01: el cambio de categoría o de estado no espera a que venza el access token.
+      if (roleChanging || statusChanging) {
+        await this.markSessionsRevoked(tenantId, id);
+      }
 
       // RF-ACC-26: al cambiar de categoría se sustituye la plantilla estándar en esta misma
       // transacción y se conservan los roles de empresa propios; la auditoría lleva el delta.
@@ -2020,6 +2026,7 @@ export class UsersService {
 
       // Soft delete via softRemove — establece deletedAt
       await qr.manager.softRemove(User, user);
+      await this.markSessionsRevoked(tenantId, id);
 
       await this.auditUserWrite(
         {
@@ -2041,6 +2048,16 @@ export class UsersService {
     } catch {
       // degrade silencioso
     }
+  }
+
+  /** Vida máxima del access token: TTL de la marca `revoked-after` (SEC7A1-01). */
+  private accessTokenTtlSeconds(): number {
+    return resolveAccessTokenTtlSeconds(this.configService);
+  }
+
+  /** Corta los access tokens ya emitidos del usuario; dentro de la transacción del cambio. */
+  private markSessionsRevoked(tenantId: string, userId: string): Promise<void> {
+    return markUserSessionsRevoked(this.redis, tenantId, userId, this.accessTokenTtlSeconds());
   }
 
   /**
@@ -2070,7 +2087,13 @@ export class UsersService {
     const { schemaName, tenantId } = TenantContext.getOrThrow();
 
     const successor = await runInTenantSchema(this.dataSource, schemaName, async (qr) => {
-      const user = await qr.manager.findOne(User, { where: { id: newPrincipalUserId } });
+      // SEC7A1-03: mismo bloqueo por empresa que degradar, desactivar o borrar un ADMIN; el estado
+      // del sucesor se comprueba bajo él, así que no se suspende entre la lectura y la designación.
+      await this.accessControlService.lockAdminGovernanceWithin(qr.manager, tenantId);
+      const user = await qr.manager.findOne(User, {
+        where: { id: newPrincipalUserId },
+        lock: { mode: 'pessimistic_write' },
+      });
       if (!user) {
         throw new NotFoundException(`Usuario ${newPrincipalUserId} no encontrado.`);
       }
@@ -2087,10 +2110,11 @@ export class UsersService {
         );
       }
 
+      // Bajo el mismo bloqueo: desactivar o degradar al sucesor espera a que la designación quede
+      // confirmada. No hay escritura pendiente en esta transacción que pueda fallar al confirmar.
+      await this.tenantService.setPrincipalAdminUserId(tenantId, user.id, actorUserId);
       return user;
     });
-
-    await this.tenantService.setPrincipalAdminUserId(tenantId, successor.id, actorUserId);
 
     return this.toDto(successor);
   }
@@ -2177,12 +2201,13 @@ export class UsersService {
       user.failedLoginAttempts = 0;
       user.lockedUntil = null;
       await qr.manager.save(User, user);
-      // Quien tuviera una sesión abierta no la renueva; el access token en curso vence solo.
-      await qr.manager.update(
-        RefreshToken,
-        { userId: user.id, revokedAt: IsNull() },
-        { revokedAt: new Date(), revokeReason: 'ADMIN' },
-      );
+      // Quien tuviera una sesión abierta no la renueva y su access token en curso deja de valer.
+      await revokeUserSessionsWithin(qr.manager, this.redis, {
+        tenantId: contextTenantId,
+        userId: user.id,
+        reason: 'ADMIN',
+        accessTokenTtlSeconds: this.accessTokenTtlSeconds(),
+      });
 
       await this.auditUserWrite(
         {

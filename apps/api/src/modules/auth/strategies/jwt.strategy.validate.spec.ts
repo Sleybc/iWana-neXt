@@ -104,6 +104,90 @@ describe('JwtStrategy.validate() — coherencia entre (iss, aud) y el tipo de to
   });
 });
 
+describe('JwtStrategy.validate() — marca revoked-after (SEC7A1-01)', () => {
+  const MARK_MS = 1_800_000_000_500;
+  const MARK = MARK_MS;
+  /** Redis con marca para el usuario y sin entrada en la lista negra por jti. */
+  const withMark = (mark: string | null): jest.Mock =>
+    jest.fn().mockImplementation(async (key: string) => (key.startsWith('session:') ? mark : null));
+
+  it('un token con iatMs anterior a la marca se rechaza con 401, aunque sea el mismo segundo', async () => {
+    const strategy = buildStrategy(withMark(String(MARK)));
+    await expect(strategy.validate(buildPayload({ iatMs: MARK - 1 }))).rejects.toThrow(
+      UnauthorizedException,
+    );
+  });
+
+  it('un token con iatMs posterior a la marca pasa', async () => {
+    const strategy = buildStrategy(withMark(String(MARK)));
+    await expect(strategy.validate(buildPayload({ iatMs: MARK + 1 }))).resolves.toMatchObject({
+      sub: 'usuario-uuid',
+    });
+  });
+
+  it('un token emitido en el mismo milisegundo de la marca pasa (ingreso inmediato tras el cambio)', async () => {
+    const strategy = buildStrategy(withMark(String(MARK)));
+    await expect(strategy.validate(buildPayload({ iatMs: MARK }))).resolves.toBeDefined();
+  });
+
+  it('un token sin iatMs cae si su iat no supera el segundo de la marca', async () => {
+    const strategy = buildStrategy(withMark(String(MARK)));
+    const second = Math.floor(MARK / 1000);
+    await expect(strategy.validate(buildPayload({ iat: second }))).rejects.toThrow(
+      UnauthorizedException,
+    );
+    await expect(strategy.validate(buildPayload({ iat: second + 1 }))).resolves.toBeDefined();
+  });
+
+  it('sin marca el token pasa', async () => {
+    const strategy = buildStrategy(withMark(null));
+    await expect(strategy.validate(buildPayload({ iatMs: 1 }))).resolves.toBeDefined();
+  });
+
+  it('con marca y un token sin iat se rechaza; una marca ilegible también', async () => {
+    await expect(buildStrategy(withMark(String(MARK))).validate(buildPayload())).rejects.toThrow(
+      UnauthorizedException,
+    );
+    await expect(
+      buildStrategy(withMark('no-es-numero')).validate(buildPayload({ iatMs: MARK + 1 })),
+    ).rejects.toThrow(UnauthorizedException);
+  });
+
+  it('consulta la marca del usuario de su empresa, con clave sin PII', async () => {
+    const redisGet = withMark(null);
+    await buildStrategy(redisGet).validate(buildPayload({ iatMs: 1 }));
+    expect(redisGet).toHaveBeenCalledWith('session:revoked-after:tenant-uuid:usuario-uuid');
+  });
+
+  it('el token de plataforma consulta la marca bajo "platform"', async () => {
+    const redisGet = withMark(null);
+    await buildStrategy(redisGet).validate(
+      buildPayload({
+        type: 'platform',
+        tenantId: null,
+        schemaName: null,
+        iss: JWT_ISSUER_PLATFORM,
+        aud: JWT_AUDIENCE_PLATFORM,
+        iatMs: 1,
+      }),
+    );
+    expect(redisGet).toHaveBeenCalledWith('session:revoked-after:platform:usuario-uuid');
+  });
+
+  it('fail-closed: si Redis no responde al leer la marca, 503 (igual que con la lista negra)', async () => {
+    const redisGet = jest
+      .fn()
+      .mockImplementation(async (key: string) =>
+        key.startsWith('session:') ? Promise.reject(new Error('caído')) : null,
+      );
+    await expect(
+      buildStrategy(redisGet).validate(buildPayload({ iatMs: 1 })),
+    ).rejects.toMatchObject({
+      status: 503,
+    });
+  });
+});
+
 describe('JwtStrategy — elección de la cookie con las dos sesiones abiertas', () => {
   const extract = (headers: Record<string, string>): string | null =>
     (

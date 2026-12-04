@@ -40,5 +40,7 @@ export interface JwtPayload {
   iss?: string;
   aud?: string | string[];
   iat?: number;
+  /** Emisión en ms (claim firmado propio): la marca `revoked-after` resuelve por debajo del segundo. */
+  iatMs?: number;
   exp?: number;
 }

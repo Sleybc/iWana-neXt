@@ -1227,3 +1227,18 @@ Usuarios internos creados antes del 2026-12-01 sin ninguna fila en `user_access_
 - Pruebas: `@iwana/db` unit de migraciones 85 suites, 443 tests, 0 fallos; integración de la 237, 3 tests, 0 fallos. Lint (0 errores) y typecheck limpios.
 - Despliegue: migrador y reinicio del API, que vacía la caché de permisos. Sin conteo previo.
 - **No se verificó:** el runner completo sobre datos reales; un rol con plantilla inactiva queda sin asignación y sin aviso.
+
+## Deuda ADR-120
+
+Plan: [2026-12-04-adr120-deuda](../plans/2026-12-04-adr120-deuda.md). G6.5 previos: `36a0de00` (CI 47382665361, E2E 47382665692) y `35416b1a` (CI 47387333582, E2E 47387333605), en verde.
+
+### D1 — Sesión y gobierno (2026-12-04)
+
+- **B-01 SEC7A1-01:** marca `session:revoked-after:<tenant|platform>:<userId>` en Redis, en milisegundos, comprobada en `JwtStrategy` contra el claim `iatMs` (o `iat` en tokens anteriores). La escriben SUSPEND, DEMOTE, cambio de rol o estado, baja, reset y cambio de contraseña de tenant y de plataforma. Fail-closed (503) si Redis cae, como la lista negra.
+- **B-02:** la revocación de refresh tokens usa `revokeUserRefreshTokensWithin` con motivo `PASSWORD_CHANGE`.
+- **B-03 SEC7A1-03:** `transferPrincipalAdmin` toma el bloqueo de gobierno y la fila del sucesor; la designación va dentro de la transacción.
+- **B-30:** el reintento de una creación de ADMIN fallida retoma la cuenta solo si es el único ADMIN activo, nunca ingresó y hay auditoría `CREATED`; designa principal solo si sigue sin designar, con actor y `designatePrincipal` en la auditoría.
+- **SECD1-05:** el login firma con la fila bloqueada.
+- **Revisión `sec-eng`:** GO condicionado; SECD1-01 a 05 corregidos. Backlog: SECD1-06 (designación por otra conexión del pool), SECD1-07 (`MGET` y NTP entre réplicas), SECD1-08 (cambio de correo y desactivar MFA no cortan sesión).
+- **Pruebas:** auth, users y access-control 76 → 77 suites, 1606 → 1642 tests, 0 fallos, 11 skipped; integración de recuperación 11 → 16; `platform-users-summary` y `auth-credential-races` 67/67; vecinas 151/151. Lint (0 errores) y typecheck limpios.
+- **No se verificó:** la expiración real de la marca con Redis; la carrera de B-03 en integración no es determinista. Los cambios de contraseña de plataforma escriben la marca tras el cambio, sin transacción.

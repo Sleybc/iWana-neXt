@@ -66,6 +66,7 @@ describeWithDb('PlatformUsersService.getSummary — PostgreSQL real', () => {
       dataSource.getRepository(PlatformUser),
       undefined as never,
       { getOrThrow: () => key, get: () => undefined } as never,
+      undefined as never,
     );
 
     baseline = await service.getSummary();
@@ -112,6 +113,7 @@ describeWithDb('PlatformUsersService.getSummary — PostgreSQL real', () => {
       runner.manager.getRepository(PlatformUser),
       { log } as unknown as PlatformAuditService,
       { getOrThrow: () => key } as unknown as ConfigService,
+      undefined as never,
     );
     const actor = { sub: randomUUID(), role: PlatformRole.SYSTEM_ADMIN };
 
@@ -208,7 +210,6 @@ describeWithDb('PlatformUsersService.getSummary — PostgreSQL real', () => {
       const config = new ConfigService({ MFA_ENCRYPTION_KEY: key, PII_HASH_KEY: key });
       const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
       const jwt = new JwtService({ privateKey, publicKey });
-      const users = new PlatformUsersService(repo, audit, config);
       const stored = new Map<string, string>();
       const redis = {
         set: async (key: string, value: string, ...flags: unknown[]) => {
@@ -221,6 +222,7 @@ describeWithDb('PlatformUsersService.getSummary — PostgreSQL real', () => {
         sadd: jest.fn(),
         expire: jest.fn(),
       };
+      const users = new PlatformUsersService(repo, audit, config, redis as never);
       const auth = new AuthService(
         undefined as never,
         repo,

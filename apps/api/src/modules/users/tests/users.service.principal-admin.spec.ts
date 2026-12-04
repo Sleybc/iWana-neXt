@@ -106,6 +106,7 @@ describe('UsersService — administrador principal y objetivos de plataforma', (
     getPrincipalAdminUserId: jest.Mock;
     setPrincipalAdminUserId: jest.Mock;
   };
+  let accessControlMock: ReturnType<typeof accessControlServiceMock>;
   let managerMock: {
     findOne: jest.Mock;
     softRemove: jest.Mock;
@@ -129,6 +130,7 @@ describe('UsersService — administrador principal y objetivos de plataforma', (
 
   beforeEach(async () => {
     mockRunInTenantSchema.mockReset();
+    accessControlMock = accessControlServiceMock();
 
     tenantServiceMock = {
       updateTenantSelfProfile: jest.fn(),
@@ -154,7 +156,7 @@ describe('UsersService — administrador principal y objetivos de plataforma', (
           provide: EffectivePermissionsService,
           useValue: { invalidateUserPermissions: jest.fn().mockResolvedValue(undefined) },
         },
-        { provide: AccessControlService, useValue: accessControlServiceMock() },
+        { provide: AccessControlService, useValue: accessControlMock },
         {
           provide: MailerService,
           useValue: { sendMail: jest.fn().mockResolvedValue(undefined) },
@@ -275,6 +277,25 @@ describe('UsersService — administrador principal y objetivos de plataforma', (
         TENANT_ID,
         SUCESOR_ID,
         ACTOR_ID,
+      );
+    });
+
+    it('SEC7A1-03: toma el bloqueo de gobierno antes de leer al sucesor y designa bajo él', async () => {
+      setupManager(buildUser({ id: SUCESOR_ID }));
+
+      await service.transferPrincipalAdmin(SUCESOR_ID, ACTOR_ID);
+
+      const lock = accessControlMock.lockAdminGovernanceWithin;
+      expect(lock).toHaveBeenCalledWith(managerMock, TENANT_ID);
+      expect(lock.mock.invocationCallOrder[0]).toBeLessThan(
+        managerMock.findOne.mock.invocationCallOrder[0]!,
+      );
+      expect(managerMock.findOne).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ lock: { mode: 'pessimistic_write' } }),
+      );
+      expect(lock.mock.invocationCallOrder[0]).toBeLessThan(
+        tenantServiceMock.setPrincipalAdminUserId.mock.invocationCallOrder[0]!,
       );
     });
 

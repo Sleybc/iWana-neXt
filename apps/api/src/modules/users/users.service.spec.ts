@@ -756,6 +756,13 @@ describe('UsersService', () => {
         { userId: 'usr-target', revokedAt: IsNull() },
         { revokedAt: expect.any(Date), revokeReason: 'ADMIN' },
       );
+      // B-01/B-02: la misma vía corta también los access tokens ya emitidos.
+      expect(redisMock.set).toHaveBeenCalledWith(
+        `session:revoked-after:${MOCK_TENANT_CTX.tenantId}:usr-target`,
+        expect.any(String),
+        'EX',
+        900,
+      );
     });
 
     it('P-5: la plataforma no reinicia la clave de un ADMIN, ni siquiera la del principal (403, sin escribir)', async () => {
@@ -1588,6 +1595,59 @@ describe('UsersService', () => {
       );
     });
 
+    describe('SEC7A1-01: marca revoked-after', () => {
+      const markKey = `session:revoked-after:${MOCK_TENANT_CTX.tenantId}:${TARGET_ID}`;
+      const run = (dto: Parameters<UsersService['update']>[1]) =>
+        service.update(TARGET_ID, dto, ADMIN_ID, UserRole.ADMIN);
+      const entity = () =>
+        buildUserEntity({ id: TARGET_ID, status: UserStatus.ACTIVE, role: UserRole.NOC });
+
+      it('un cambio de estado corta los access tokens ya emitidos, con TTL de 15 min', async () => {
+        setupRunInTenantSchema({
+          findOne: jest.fn().mockResolvedValue(entity()),
+          save: jest.fn().mockResolvedValue(entity()),
+        });
+
+        await run({ status: UserStatus.SUSPENDED });
+
+        expect(redisMock.set).toHaveBeenCalledWith(markKey, expect.any(String), 'EX', 900);
+      });
+
+      it('un cambio de categoría también la escribe', async () => {
+        setupRunInTenantSchema({
+          findOne: jest.fn().mockResolvedValue(entity()),
+          save: jest.fn().mockResolvedValue(entity()),
+        });
+
+        await run({ role: UserRole.SUPPORT });
+
+        expect(redisMock.set).toHaveBeenCalledWith(markKey, expect.any(String), 'EX', 900);
+      });
+
+      it('reenviar el mismo rol y estado, o editar solo el perfil, no la escribe', async () => {
+        setupRunInTenantSchema({
+          findOne: jest.fn().mockResolvedValue(entity()),
+          save: jest.fn().mockResolvedValue(entity()),
+        });
+
+        await run({ role: UserRole.NOC, status: UserStatus.ACTIVE, firstName: 'Ana' });
+
+        expect(
+          redisMock.set.mock.calls.some(([key]) => String(key).startsWith('session:revoked-after')),
+        ).toBe(false);
+      });
+
+      it('si Redis falla la operación falla: no queda un token vivo sin aviso', async () => {
+        setupRunInTenantSchema({
+          findOne: jest.fn().mockResolvedValue(entity()),
+          save: jest.fn().mockResolvedValue(entity()),
+        });
+        redisMock.set.mockRejectedValue(new Error('redis caído'));
+
+        await expect(run({ status: UserStatus.SUSPENDED })).rejects.toThrow('redis caído');
+      });
+    });
+
     it('SEC7-04: una edición solo de perfil no toma el bloqueo', async () => {
       const entity = buildUserEntity({ id: TARGET_ID, role: UserRole.NOC });
       setupRunInTenantSchema({
@@ -2324,6 +2384,20 @@ describe('UsersService', () => {
       await service.remove(TARGET_ID, ADMIN_ID, UserRole.ADMIN);
 
       expect(mgr.softRemove).toHaveBeenCalledWith(expect.anything(), entity);
+    });
+
+    it('SEC7A1-01: el borrado corta los access tokens ya emitidos del usuario', async () => {
+      const entity = buildUserEntity({ id: TARGET_ID, role: UserRole.NOC });
+      setupRunInTenantSchema({ findOne: jest.fn().mockResolvedValue(entity) });
+
+      await service.remove(TARGET_ID, ADMIN_ID, UserRole.ADMIN);
+
+      expect(redisMock.set).toHaveBeenCalledWith(
+        `session:revoked-after:${MOCK_TENANT_CTX.tenantId}:${TARGET_ID}`,
+        expect.any(String),
+        'EX',
+        900,
+      );
     });
 
     it('lanza NotFoundException si el usuario no existe', async () => {

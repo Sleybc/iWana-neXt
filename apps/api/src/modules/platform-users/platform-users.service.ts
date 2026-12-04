@@ -1,11 +1,13 @@
 import {
   BadRequestException,
   ConflictException,
+  Inject,
   Injectable,
   Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import Redis from 'ioredis';
 import { InjectRepository } from '@nestjs/typeorm';
 import * as bcrypt from 'bcryptjs';
 import { randomBytes } from 'node:crypto';
@@ -29,6 +31,9 @@ import {
   DIRECTORY_PAGE_SIZE,
   type SearchPlatformUserDirectory,
 } from './dto/platform-user-directory.dto';
+import { markUserSessionsRevoked } from '../auth/session-revocation';
+import { resolveAccessTokenTtlSeconds } from '../auth/token-ttl.constants';
+import { REDIS_CLIENT } from '../redis/redis.module';
 import { PlatformUserResponseDto } from './dto/platform-user-response.dto';
 import { CreatePlatformUserBootstrapDto } from './dto/create-platform-user-bootstrap.dto';
 import { CreatePlatformUserDto, CreatedPlatformUserDto } from './dto/create-platform-user.dto';
@@ -61,6 +66,7 @@ export class PlatformUsersService {
     private readonly platformUserRepo: Repository<PlatformUser>,
     private readonly platformAuditService: PlatformAuditService,
     private readonly configService: ConfigService,
+    @Inject(REDIS_CLIENT) private readonly redis: Redis,
   ) {
     const keys = loadAesGcmKeyPair(this.configService);
     this.encryptionKey = keys.activeKey;
@@ -449,6 +455,13 @@ export class PlatformUsersService {
 
     const passwordHash = await bcrypt.hash(dto.newPassword, 12);
     await this.updateIfPasswordUnchanged(user, { passwordHash });
+    // SECD1-04: los access tokens ya emitidos de la cuenta dejan de valer.
+    await markUserSessionsRevoked(
+      this.redis,
+      null,
+      user.id,
+      resolveAccessTokenTtlSeconds(this.configService),
+    );
 
     await this.platformAuditService.log({
       action: AuditAction.PASSWORD_CHANGED,

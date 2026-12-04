@@ -25,6 +25,7 @@ jest.mock('@iwana/db', () => {
 
 import { BadRequestException, ConflictException, ForbiddenException, Logger } from '@nestjs/common';
 import { User } from '@iwana/db';
+import { IsNull } from 'typeorm';
 import { AuditAction, UserRole, UserStatus } from '@iwana/shared';
 import { sanitizeAuditPayload } from '../../audit/audit-sanitize.policy';
 import { TenantAdminRecoveryService } from './tenant-admin-recovery.service';
@@ -78,6 +79,7 @@ interface Harness {
   tenantService: {
     findOne: jest.Mock;
     setPrincipalAdminUserId: jest.Mock;
+    getPrincipalAdminUserId: jest.Mock;
   };
   authService: { assertPlatformOperatorTotp: jest.Mock; revokeUserRefreshTokensWithin: jest.Mock };
   accessControl: Record<string, jest.Mock>;
@@ -96,6 +98,8 @@ function build(
     /** Objetivo de `SUSPEND` o `DEMOTE`; se busca por id junto con el principal. */
     target?: User | null;
     principalId?: string | null;
+    /** Rastro `CREATED` de la cuenta en la auditoría de la empresa (B-30); por defecto existe. */
+    createdByRecovery?: boolean;
   } = {},
 ): Harness {
   const principal = options.principal === undefined ? user() : options.principal;
@@ -111,12 +115,18 @@ function build(
     save: jest.fn(async (_entity: unknown, entity: unknown) => entity),
     update: jest.fn(async () => ({ affected: 1 })),
     // Lectura del principal en la misma transacción (public.tenants).
-    query: jest.fn(async () => [
-      {
-        principal_admin_user_id:
-          options.principalId !== undefined ? options.principalId : (principal?.id ?? null),
-      },
-    ]),
+    query: jest.fn(async (sql: string) =>
+      sql.includes('audit_logs')
+        ? options.createdByRecovery === false
+          ? []
+          : [{ '?column?': 1 }]
+        : [
+            {
+              principal_admin_user_id:
+                options.principalId !== undefined ? options.principalId : (principal?.id ?? null),
+            },
+          ],
+    ),
   };
   mockRunInTenantSchema.mockImplementation(
     async (_ds: unknown, _schema: string, run: (qr: { manager: typeof manager }) => unknown) =>
@@ -126,6 +136,7 @@ function build(
   const tenantService = {
     findOne: jest.fn().mockResolvedValue({ id: TENANT_ID, schemaName: SCHEMA }),
     setPrincipalAdminUserId: jest.fn().mockResolvedValue(undefined),
+    getPrincipalAdminUserId: jest.fn().mockResolvedValue(null),
   };
   const authService = {
     assertPlatformOperatorTotp: jest.fn().mockResolvedValue(undefined),
@@ -309,6 +320,7 @@ describe('TenantAdminRecoveryService', () => {
         h.manager,
         PRINCIPAL_ID,
         'ADMIN',
+        TENANT_ID,
       );
       expect(h.manager['update']).not.toHaveBeenCalled();
       expect(h.tenantService.setPrincipalAdminUserId).not.toHaveBeenCalled();
@@ -463,6 +475,7 @@ describe('TenantAdminRecoveryService', () => {
       expect(h.tenantService.setPrincipalAdminUserId).toHaveBeenCalledWith(
         TENANT_ID,
         'nuevo-admin',
+        OPERATOR_ID,
       );
       expect(h.audit.logWithin.mock.calls[0]![0]).toMatchObject({
         newValue: expect.objectContaining({ outcome: 'CREATED', reason: REASON }),
@@ -507,6 +520,130 @@ describe('TenantAdminRecoveryService', () => {
         h.service.recover(input({ adminEmail: 'nuevo@empresa-demo.test' })),
       ).resolves.toMatchObject({
         outcome: 'CREATED',
+      });
+    });
+
+    describe('B-30: reintento tras fallar la designación del principal', () => {
+      const EMAIL = 'nuevo.admin@empresa-demo.test';
+      const unfinished = () =>
+        user({
+          id: 'creado',
+          email: EMAIL,
+          status: UserStatus.ACTIVE,
+          passwordResetRequired: true,
+        });
+
+      it('con el mismo correo retoma al ADMIN sin ingreso previo: nueva clave y lo designa principal', async () => {
+        const created = unfinished();
+        const h = build({ principal: null, activeAdmins: [created], existingByEmail: created });
+
+        const result = await h.service.recover(
+          input({ adminEmail: 'Nuevo.Admin@empresa-demo.test' }),
+        );
+
+        expect(result).toMatchObject({ outcome: 'REACTIVATED', adminEmail: EMAIL });
+        expect(result.temporaryPassword).toBeDefined();
+        expect(h.manager['create']).not.toHaveBeenCalled();
+        expect(h.tenantService.setPrincipalAdminUserId).toHaveBeenCalledWith(
+          TENANT_ID,
+          'creado',
+          OPERATOR_ID,
+        );
+        expect(h.audit.logWithin.mock.calls[0]![0]).toMatchObject({
+          newValue: expect.objectContaining({ outcome: 'REACTIVATED', designatePrincipal: true }),
+        });
+        expect(h.manager['findOne']).toHaveBeenCalledWith(
+          User,
+          expect.objectContaining({
+            where: expect.objectContaining({
+              tenantId: TENANT_ID,
+              email: EMAIL,
+              role: UserRole.ADMIN,
+              status: UserStatus.ACTIVE,
+              lastLoginAt: IsNull(),
+              passwordResetRequired: true,
+            }),
+          }),
+        );
+      });
+
+      it('sin correo, o sin un ADMIN pendiente con ese correo, sigue siendo 409 NOT_APPLICABLE', async () => {
+        const h = build({ principal: null, activeAdmins: [unfinished()], existingByEmail: null });
+
+        await expect(h.service.recover(input())).rejects.toMatchObject({
+          status: 409,
+          response: { code: 'TENANT_ADMIN_RECOVERY_NOT_APPLICABLE' },
+        });
+        await expect(h.service.recover(input({ adminEmail: EMAIL }))).rejects.toMatchObject({
+          status: 409,
+          response: { code: 'TENANT_ADMIN_RECOVERY_NOT_APPLICABLE' },
+        });
+        expect(h.tenantService.setPrincipalAdminUserId).not.toHaveBeenCalled();
+      });
+
+      it('SECD1-02: con otro ADMIN activo que ya ingresó, el pendiente con ese correo no se retoma (409)', async () => {
+        const pending = unfinished();
+        const loggedIn = user({ id: 'ya-ingreso', status: UserStatus.ACTIVE });
+        const h = build({
+          principal: null,
+          activeAdmins: [loggedIn, pending],
+          existingByEmail: pending,
+        });
+
+        await expect(h.service.recover(input({ adminEmail: EMAIL }))).rejects.toMatchObject({
+          status: 409,
+          response: { code: 'TENANT_ADMIN_RECOVERY_NOT_APPLICABLE' },
+        });
+        expect(h.manager['save']).not.toHaveBeenCalled();
+        expect(h.tenantService.setPrincipalAdminUserId).not.toHaveBeenCalled();
+      });
+
+      it('SECD1-02: sin rastro CREATED en la auditoría no se retoma (409)', async () => {
+        const pending = unfinished();
+        const h = build({
+          principal: null,
+          activeAdmins: [pending],
+          existingByEmail: pending,
+          createdByRecovery: false,
+        });
+
+        await expect(h.service.recover(input({ adminEmail: EMAIL }))).rejects.toMatchObject({
+          status: 409,
+        });
+        expect(h.manager['query']).toHaveBeenCalledWith(
+          expect.stringContaining("'TenantAdminRecovery'"),
+          ['creado'],
+        );
+      });
+
+      it('SECD1-03: si otro administrador designó principal entre tanto, no lo pisa', async () => {
+        const created = unfinished();
+        const h = build({ principal: null, activeAdmins: [created], existingByEmail: created });
+        h.tenantService.getPrincipalAdminUserId.mockResolvedValue('otro-principal');
+
+        await expect(h.service.recover(input({ adminEmail: EMAIL }))).resolves.toMatchObject({
+          outcome: 'REACTIVATED',
+        });
+        expect(h.tenantService.setPrincipalAdminUserId).not.toHaveBeenCalled();
+      });
+
+      it('una reactivación normal no designa principal ni lo declara en la auditoría', async () => {
+        const h = build();
+
+        await h.service.recover(input());
+
+        expect(h.audit.logWithin.mock.calls[0]![0]).toMatchObject({
+          newValue: expect.objectContaining({ outcome: 'REACTIVATED', designatePrincipal: false }),
+        });
+        expect(h.tenantService.setPrincipalAdminUserId).not.toHaveBeenCalled();
+      });
+
+      it('con principal designado no busca la creación pendiente', async () => {
+        const h = build({ principalId: PRINCIPAL_ID });
+
+        await h.service.recover(input({ adminEmail: EMAIL }));
+
+        expect(h.tenantService.setPrincipalAdminUserId).not.toHaveBeenCalled();
       });
     });
 
@@ -572,6 +709,7 @@ describe('TenantAdminRecoveryService', () => {
         h.manager,
         TARGET_ID,
         'ADMIN',
+        TENANT_ID,
       );
       expect(h.accessControl['assertAdminRemainsWithin']).toHaveBeenCalledWith(
         h.manager,
@@ -651,6 +789,7 @@ describe('TenantAdminRecoveryService', () => {
         h.manager,
         TARGET_ID,
         'ADMIN',
+        TENANT_ID,
       );
       expect(h.audit.logWithin.mock.calls[0]![0]).toMatchObject({
         newValue: expect.objectContaining({

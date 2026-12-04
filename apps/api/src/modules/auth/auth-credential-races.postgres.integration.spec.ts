@@ -307,7 +307,7 @@ describeWithDb('Carreras de credencial (PostgreSQL real)', () => {
         };
       },
     });
-    return new PlatformUsersService(paused, platformAudit, config);
+    return new PlatformUsersService(paused, platformAudit, config, redis as unknown as Redis);
   }
 
   /**
@@ -388,6 +388,7 @@ describeWithDb('Carreras de credencial (PostgreSQL real)', () => {
       dataSource.getRepository(PlatformUser) as Repository<PlatformUser>,
       platformAudit,
       config,
+      redis as unknown as Redis,
     );
   }, 180_000);
 

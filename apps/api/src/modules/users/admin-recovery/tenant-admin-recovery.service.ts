@@ -13,7 +13,7 @@ import { InjectDataSource } from '@nestjs/typeorm';
 import * as bcrypt from 'bcryptjs';
 import * as crypto from 'crypto';
 import Redis from 'ioredis';
-import { DataSource } from 'typeorm';
+import { DataSource, EntityManager, IsNull } from 'typeorm';
 import { User, runInTenantSchema, summarizeErrorForLog } from '@iwana/db';
 import { AuditAction, isInternalUserRole, UserRole, UserStatus } from '@iwana/shared';
 import { AccessControlService } from '../../access-control/access-control.service';
@@ -163,7 +163,7 @@ export class TenantAdminRecoveryService {
       )
       .catch(() => undefined);
 
-    await this.afterCommit(tenant.id, outcome);
+    await this.afterCommit(tenant.id, outcome, input.actorId);
 
     return {
       outcome: outcome.outcome,
@@ -262,12 +262,39 @@ export class TenantAdminRecoveryService {
       let kind: TenantAdminRecoveryOutcome;
       let keysBefore: Awaited<ReturnType<AccessControlService['effectiveByUser']>>;
 
-      if (principal && principal.role === UserRole.ADMIN) {
+      // B-30: si la designación del principal falló tras crear al ADMIN, el reintento con el mismo
+      // correo retoma ESA cuenta. Solo vale el estado de un CREATED fallido (SECD1-02): el
+      // candidato es el único ADMIN activo, nunca ingresó, tiene clave temporal pendiente y su
+      // creación consta en la auditoría de recuperación. Cualquier otro caso es NOT_APPLICABLE.
+      const retryEmail = input.dto.adminEmail?.toLowerCase().trim();
+      const candidate =
+        !principalAdminUserId && retryEmail && activeAdmins.length === 1
+          ? await manager.findOne(User, {
+              where: {
+                tenantId,
+                email: retryEmail,
+                role: UserRole.ADMIN,
+                status: UserStatus.ACTIVE,
+                lastLoginAt: IsNull(),
+                passwordResetRequired: true,
+              },
+              lock: { mode: 'pessimistic_write' },
+            })
+          : null;
+      const unfinishedCreation =
+        candidate &&
+        activeAdmins[0]?.id === candidate.id &&
+        (await this.wasCreatedByRecovery(manager, candidate.id))
+          ? candidate
+          : null;
+      const reused = principal?.role === UserRole.ADMIN ? principal : unfinishedCreation;
+
+      if (reused) {
         kind = 'REACTIVATED';
-        user = principal;
-        notify.add(principal.email);
+        user = reused;
+        notify.add(reused.email);
         keysBefore = await this.accessControlService.effectiveByUser(manager, tenantId, [
-          principal.id,
+          reused.id,
         ]);
         Object.assign(user, {
           status: UserStatus.ACTIVE,
@@ -339,8 +366,8 @@ export class TenantAdminRecoveryService {
         );
       }
 
-      // Quien tuviera una sesión abierta no la renueva; el access token en curso vence solo.
-      await this.authService.revokeUserRefreshTokensWithin(manager, user.id, 'ADMIN');
+      // Quien tuviera una sesión abierta no la renueva y su access token en curso deja de valer.
+      await this.authService.revokeUserRefreshTokensWithin(manager, user.id, 'ADMIN', tenantId);
 
       const keysAfter = await this.accessControlService.effectiveByUser(manager, tenantId, [
         user.id,
@@ -358,6 +385,8 @@ export class TenantAdminRecoveryService {
           // El motivo solo va a las dos auditorías (SR7-06).
           reason,
           expiresAt: expiresAt.toISOString(),
+          // SECD1-03: deja constancia de que la recuperación retomó una creación sin principal.
+          designatePrincipal: unfinishedCreation !== null && reused === unfinishedCreation,
           permissionDelta: this.accessControlService.permissionDelta(keysBefore, keysAfter),
         },
       };
@@ -375,6 +404,7 @@ export class TenantAdminRecoveryService {
         temporaryPassword,
         expiresAt: expiresAt.toISOString(),
         notify: [...notify],
+        designatePrincipal: unfinishedCreation !== null && reused === unfinishedCreation,
       };
     });
   }
@@ -387,7 +417,7 @@ export class TenantAdminRecoveryService {
    * asignaciones (plantilla ADMIN y roles propios) y solo queda la plantilla de la categoría destino,
    * sin levantar suspensiones D7.4. Esa plantilla es `ASSIGNABLE` por construcción, así que no hay techo
    * que comprobar. Sin contraseña temporal ni cambio de clave o MFA: la cuenta se contiene, no se
-   * restablece. Las sesiones del objetivo se revocan; el access token en curso vence solo.
+   * restablece. Las sesiones del objetivo se revocan, incluido el access token en curso (SEC7A1-01).
    */
   private async executeContainment(
     tenantId: string,
@@ -481,7 +511,7 @@ export class TenantAdminRecoveryService {
           target.role,
         );
       }
-      await this.authService.revokeUserRefreshTokensWithin(manager, target.id, 'ADMIN');
+      await this.authService.revokeUserRefreshTokensWithin(manager, target.id, 'ADMIN', tenantId);
 
       const keysAfter = await this.accessControlService.effectiveByUser(manager, tenantId, [
         target.id,
@@ -520,16 +550,36 @@ export class TenantAdminRecoveryService {
     });
   }
 
+  /** La cuenta nació de una recuperación `CREATED` (rastro en la auditoría de la empresa). */
+  private async wasCreatedByRecovery(manager: EntityManager, userId: string): Promise<boolean> {
+    const rows: unknown[] = await manager.query(
+      `SELECT 1 FROM audit_logs
+       WHERE entity_type = 'TenantAdminRecovery' AND entity_id = $1
+         AND new_value ->> 'outcome' = 'CREATED' LIMIT 1`,
+      [userId],
+    );
+    return rows.length > 0;
+  }
+
   /** Tras el commit; ninguna falla de aquí deshace la recuperación ni muestra datos. */
-  private async afterCommit(tenantId: string, outcome: ExecutedRecovery): Promise<void> {
+  private async afterCommit(
+    tenantId: string,
+    outcome: ExecutedRecovery,
+    actorId: string,
+  ): Promise<void> {
     try {
       if (outcome.outcome === 'CREATED') {
-        await this.tenantService.setPrincipalAdminUserId(tenantId, outcome.userId);
+        await this.tenantService.setPrincipalAdminUserId(tenantId, outcome.userId, actorId);
+      } else if (outcome.designatePrincipal) {
+        // Solo si sigue sin principal: otro administrador pudo designarlo entre tanto.
+        if ((await this.tenantService.getPrincipalAdminUserId(tenantId)) === null) {
+          await this.tenantService.setPrincipalAdminUserId(tenantId, outcome.userId, actorId);
+        }
       }
       await this.effectivePermissionsService.invalidateUserPermissions(tenantId, outcome.userId);
     } catch (error: unknown) {
-      // atajo: si la designación del principal falla tras el commit, el ADMIN creado queda sin
-      // principal (la repetición responde 409); un administrador de la empresa lo designa.
+      // Si la designación del principal falla tras el commit, repetir la recuperación con el
+      // mismo correo y otra clave de idempotencia la completa (B-30).
       this.logger.error(
         `Recuperación de administrador: fallo posterior al commit tenant=${tenantId}: ${summarizeErrorForLog(error)}`,
       );
@@ -560,4 +610,6 @@ interface ExecutedRecovery {
   temporaryPassword?: string;
   expiresAt?: string;
   notify: string[];
+  /** Retoma una creación sin principal designado: la designación va tras el commit. */
+  designatePrincipal?: boolean;
 }

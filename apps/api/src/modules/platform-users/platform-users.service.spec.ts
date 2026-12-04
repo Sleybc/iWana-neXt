@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { REDIS_CLIENT } from '../redis/redis.module';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { Test, TestingModule } from '@nestjs/testing';
 import * as bcrypt from 'bcryptjs';
@@ -62,6 +63,7 @@ describe('PlatformUsersService', () => {
   // S-8: las operaciones de plataforma no tienen TenantContext; su trail es
   // public.platform_audit_logs, no el schema de un tenant.
   const platformAuditServiceMock = { log: jest.fn(), logWithin: jest.fn() };
+  const redisMock = { set: jest.fn().mockResolvedValue('OK') };
   const directoryQuery = {
     select: jest.fn().mockReturnThis(),
     where: jest.fn().mockReturnThis(),
@@ -93,9 +95,11 @@ describe('PlatformUsersService', () => {
           },
         },
         { provide: PlatformAuditService, useValue: platformAuditServiceMock },
+        { provide: REDIS_CLIENT, useValue: redisMock },
         {
           provide: ConfigService,
           useValue: {
+            get: jest.fn(),
             getOrThrow: jest
               .fn()
               .mockReturnValue('0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'),
@@ -657,6 +661,13 @@ describe('PlatformUsersService', () => {
       { passwordHash: 'hashed_nueva_password' },
     );
     expect(repo.save).not.toHaveBeenCalled();
+    // SECD1-04: los access tokens ya emitidos de la cuenta dejan de valer.
+    expect(redisMock.set).toHaveBeenCalledWith(
+      `session:revoked-after:platform:${entity.id}`,
+      expect.any(String),
+      'EX',
+      900,
+    );
     expect(platformAuditServiceMock.log).toHaveBeenCalledWith(
       expect.objectContaining({
         action: AuditAction.PASSWORD_CHANGED,

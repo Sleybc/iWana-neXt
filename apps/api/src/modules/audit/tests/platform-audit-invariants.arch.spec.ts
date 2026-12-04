@@ -34,6 +34,7 @@ import { SKIP_AUDIT_KEY } from '../decorators/skip-audit.decorator';
 import { PlatformBootstrapService } from '../../auth/platform-bootstrap.service';
 import { PlatformUsersController } from '../../platform-users/platform-users.controller';
 import { PlatformUsersService } from '../../platform-users/platform-users.service';
+import { REDIS_CLIENT } from '../../redis/redis.module';
 
 jest.mock('bcryptjs', () => ({
   compare: jest.fn(),
@@ -92,6 +93,7 @@ describe('S-8 — invariantes del audit trail de plataforma', () => {
   let repo: jest.Mocked<Repository<PlatformUser>>;
   let entradas: AuditEntryInput[];
 
+  const redisMock = { set: jest.fn().mockResolvedValue('OK') };
   const configServiceMock = {
     getOrThrow: jest.fn().mockReturnValue(AES_KEY_HEX),
     get: jest.fn(),
@@ -125,6 +127,7 @@ describe('S-8 — invariantes del audit trail de plataforma', () => {
           },
         },
         { provide: PlatformAuditService, useValue: platformAuditServiceMock },
+        { provide: REDIS_CLIENT, useValue: redisMock },
         { provide: ConfigService, useValue: configServiceMock },
       ],
     }).compile();
@@ -211,6 +214,13 @@ describe('S-8 — invariantes del audit trail de plataforma', () => {
         newPassword: 'OtraClaveFicticia!2',
       });
 
+      // SECD1-04: los access tokens ya emitidos de la cuenta dejan de valer.
+      expect(redisMock.set).toHaveBeenCalledWith(
+        `session:revoked-after:platform:${id}`,
+        expect.any(String),
+        'EX',
+        900,
+      );
       const entrada = verificarInvariantes('changePassword');
       expect(entrada.action).not.toBe(AuditAction.CREATE);
       expect(JSON.stringify(entradas)).not.toContain('OtraClaveFicticia!2');

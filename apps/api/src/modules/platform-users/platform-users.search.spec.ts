@@ -12,6 +12,7 @@ import {
 } from './dto/platform-user-directory.dto';
 import { PlatformUsersController } from './platform-users.controller';
 import { PlatformUsersService } from './platform-users.service';
+import { REDIS_CLIENT } from '../redis/redis.module';
 
 jest.mock('../auth/auth.service', () => ({ AuthService: class AuthService {} }));
 
@@ -101,6 +102,7 @@ describe('POST /platform-users/search — contrato', () => {
             useValue: { createQueryBuilder: jest.fn().mockReturnValue(query) },
           },
           { provide: PlatformAuditService, useValue: audit },
+          { provide: REDIS_CLIENT, useValue: {} },
           {
             provide: ConfigService,
             useValue: { getOrThrow: jest.fn().mockReturnValue(TEST_KEY_HEX) },

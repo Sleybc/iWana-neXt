@@ -16,6 +16,7 @@ import {
   JWT_CLAIMS_BY_TOKEN_TYPE,
 } from '../auth.constants';
 import { JwtPayload } from '../interfaces/jwt-payload.interface';
+import { isIssuedBeforeRevocation, sessionRevokedAfterKey } from '../session-revocation';
 import { accessCookieCandidates } from '../session-cookies.constants';
 
 /**
@@ -34,6 +35,8 @@ import { accessCookieCandidates } from '../session-cookies.constants';
  *    entre las dos audiencias.
  * 4. JTI fuera de la blacklist de Redis (tokens revocados por logout o cambio
  *    de contrasena).
+ * 5. `iatMs` no anterior a la marca `revoked-after` del usuario (SEC7A1-01): suspensión, cambio de
+ *    categoría o de contraseña cortan los access tokens ya emitidos.
  *
  * Clave de blacklist Redis: `jti:blacklist:<jti>` con TTL = tiempo restante del token.
  *
@@ -95,13 +98,17 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
 
     // Verificar blacklist de tokens revocados (logout, cambio de password, etc.)
     let revoked: string | null;
+    let revokedAfter: string | null;
     try {
-      revoked = await this.redis.get(`jti:blacklist:${payload.jti}`);
+      [revoked, revokedAfter] = await Promise.all([
+        this.redis.get(`jti:blacklist:${payload.jti}`),
+        this.redis.get(sessionRevokedAfterKey(payload.tenantId, payload.sub)),
+      ]);
     } catch {
-      // Sin la lista negra no se puede validar el token: cerrado, pero no es un error interno.
+      // Fail-closed, igual que la lista negra: sin Redis no se puede saber si el token se cortó.
       throw new ServiceUnavailableException('Intenta de nuevo en unos minutos.');
     }
-    if (revoked) {
+    if (revoked || isIssuedBeforeRevocation(revokedAfter, payload)) {
       throw new UnauthorizedException('El token ha sido revocado.');
     }
 

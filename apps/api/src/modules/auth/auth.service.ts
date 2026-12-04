@@ -61,6 +61,11 @@ import {
 import { JWT_CLAIMS_BY_TOKEN_TYPE } from './auth.constants';
 import { AUTH_ERROR_CODES, SessionEndedException, unauthorizedWithCode } from './auth-errors';
 import {
+  markUserSessionsRevoked,
+  RefreshRevokeReason,
+  revokeUserSessionsWithin,
+} from './session-revocation';
+import {
   resolveAccessTokenTtlSeconds,
   resolveRefreshTokenTtlSeconds,
   resolveSessionMaxSeconds,
@@ -724,7 +729,7 @@ export class AuthService {
         // ADR-117 D1: la contraseña temporal solo sirve para cambiarla, antes de configurar MFA.
         if (user.passwordResetRequired) {
           this.assertTemporaryPasswordNotExpired(locked);
-          const { accessToken } = this.signAccessToken(user, 'password-change');
+          const { accessToken } = this.signAccessToken(locked, 'password-change');
           void this.auditService.log({
             action: AuditAction.LOGIN,
             entityType: 'User',
@@ -744,7 +749,7 @@ export class AuthService {
         // emitir token de alcance limitado (scope='mfa-setup') en lugar de tokens completos.
         // RF-AUTH-04, RF-MFA-04 (HLD-MOD02 §3.2 — DA-MOD02-01)
         if (user.mfaRequired && !user.mfaEnabled) {
-          const { accessToken } = this.signAccessToken(user, 'mfa-setup');
+          const { accessToken } = this.signAccessToken(locked, 'mfa-setup');
           return {
             kind: 'success',
             response: {
@@ -764,7 +769,7 @@ export class AuthService {
 
         // Emitir tokens
         const window = this.openSession('tenant');
-        const { accessToken, jti } = this.signAccessToken(user, undefined, window.accessSeconds);
+        const { accessToken, jti } = this.signAccessToken(locked, undefined, window.accessSeconds);
         const rawRefreshToken = await this.createRefreshToken(
           qr.manager,
           user.id,
@@ -1789,11 +1794,12 @@ export class AuthService {
           : {}),
       });
 
-      // Revocar todos los refresh tokens activos del usuario
-      await qr.manager.update(
-        RefreshToken,
-        { userId: user.id, revokedAt: IsNull() },
-        { revokedAt: new Date(), revokeReason: 'PASSWORD_CHANGE' },
+      // Refresh tokens activos y access tokens ya emitidos (marca `revoked-after`)
+      await this.revokeUserRefreshTokensWithin(
+        qr.manager,
+        user.id,
+        'PASSWORD_CHANGE',
+        TenantContext.getOrThrow().tenantId,
       );
 
       // Registrar reset completado en audit trail — RF-AUD-02 (HLD-MOD02 §4.2)
@@ -1895,11 +1901,12 @@ export class AuthService {
           ...(activatesAccount ? { status: UserStatus.ACTIVE } : {}),
         });
 
-        // Revocar todos los refresh tokens activos del usuario
-        await qr.manager.update(
-          RefreshToken,
-          { userId, revokedAt: IsNull() },
-          { revokedAt: new Date(), revokeReason: 'PASSWORD_CHANGE' },
+        // Refresh tokens activos y access tokens de las demás sesiones (marca `revoked-after`)
+        await this.revokeUserRefreshTokensWithin(
+          qr.manager,
+          userId,
+          'PASSWORD_CHANGE',
+          TenantContext.getOrThrow().tenantId,
         );
 
         // P-05: paridad con la rama de plataforma y con `logout` — el access
@@ -2030,6 +2037,8 @@ export class AuthService {
     if (remainingTtl > 0) {
       await this.redis.set(`jti:blacklist:${actor.jti}`, '1', 'EX', remainingTtl);
     }
+    // SECD1-04: también las demás sesiones de la cuenta (access tokens ya emitidos).
+    await markUserSessionsRevoked(this.redis, null, user.id, this.accessTokenTtlSeconds);
 
     // Sink publico, no `auditService`: una cuenta de plataforma no tiene
     // TenantContext. Cuando se escribio esto, `AuditService.log()` retornaba sin
@@ -2136,19 +2145,21 @@ export class AuthService {
 
   /**
    * Revoca todas las sesiones abiertas de un usuario de empresa dentro de la transacción del
-   * llamador (recuperación del administrador: sin sesión no hay renovación con la clave vieja).
-   * El access token en curso vence solo.
+   * llamador: sus refresh tokens y, con la marca `revoked-after` (SEC7A1-01), los access tokens
+   * ya emitidos. Si Redis falla propaga el error y la transacción del llamador se deshace.
    */
   async revokeUserRefreshTokensWithin(
     manager: EntityManager,
     userId: string,
-    reason: 'ADMIN',
+    reason: RefreshRevokeReason,
+    tenantId: string,
   ): Promise<void> {
-    await manager.update(
-      RefreshToken,
-      { userId, revokedAt: IsNull() },
-      { revokedAt: new Date(), revokeReason: reason },
-    );
+    await revokeUserSessionsWithin(manager, this.redis, {
+      tenantId,
+      userId,
+      reason,
+      accessTokenTtlSeconds: this.accessTokenTtlSeconds,
+    });
   }
 
   /**
@@ -2202,6 +2213,7 @@ export class AuthService {
       tenantId: user.tenantId,
       schemaName: tenantContext.schemaName,
       jti,
+      iatMs: Date.now(),
       type: 'tenant',
       // Indica al frontend si el usuario debe cambiar su contrasena en el primer ingreso
       passwordResetRequired: user.passwordResetRequired ?? false,
@@ -2241,6 +2253,7 @@ export class AuthService {
       tenantId: null,
       schemaName: null,
       jti,
+      iatMs: Date.now(),
       type: 'platform',
       // Indica al frontend si la cuenta debe cambiar la contrasena antes de operar
       passwordResetRequired: user.passwordResetRequired ?? false,
