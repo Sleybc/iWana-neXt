@@ -195,4 +195,35 @@ describe('api-client', () => {
     expect(urls[0]).toMatch(/\/tenants\/summary\?months=24$/);
     expect(urls[1]).toMatch(/\/tenants\/summary$/);
   });
+
+  it('containAdmin envía la acción, el objetivo y la clave de idempotencia a admin-recovery', async () => {
+    (global.fetch as jest.Mock).mockResolvedValue(
+      buildJsonResponse({
+        data: { outcome: 'DEMOTED', adminEmail: 'a@demo.co', message: 'Listo' },
+      }),
+    );
+
+    const result = await tenantApi.containAdmin(
+      't-1',
+      {
+        action: 'DEMOTE',
+        targetUserId: 'u-1',
+        targetCategory: 'NOC',
+        reason: 'Exceso de privilegio detectado',
+        totpCode: '123456',
+      },
+      'clave-1',
+    );
+
+    const [url, init] = (global.fetch as jest.Mock).mock.calls[0] as [string, RequestInit];
+    expect(url).toMatch(/\/tenants\/t-1\/admin-recovery$/);
+    expect(init.method).toBe('POST');
+    expect(new Headers(init.headers).get('Idempotency-Key')).toBe('clave-1');
+    expect(JSON.parse(String(init.body))).toMatchObject({
+      action: 'DEMOTE',
+      targetUserId: 'u-1',
+      targetCategory: 'NOC',
+    });
+    expect(result.outcome).toBe('DEMOTED');
+  });
 });

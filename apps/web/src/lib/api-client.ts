@@ -900,6 +900,17 @@ export const tenantApi = {
       body: JSON.stringify(payload),
     }),
 
+  /**
+   * Contención de un ADMIN que no es el principal (ADR-120 D-7.4bis, opción A1): suspender o degradar.
+   * Mismos controles que `recoverAdmin`; la respuesta no trae contraseña temporal.
+   */
+  containAdmin: (id: string, payload: AdminContainmentPayload, idempotencyKey: string) =>
+    request<AdminContainmentResult>(`/tenants/${encodeURIComponent(id)}/admin-recovery`, {
+      method: 'POST',
+      headers: { 'Idempotency-Key': idempotencyKey },
+      body: JSON.stringify(payload),
+    }),
+
   waitForProvisioning: async (id: string, options: TenantProvisioningWaitOptions = {}) => {
     const maxAttempts = options.maxAttempts ?? 24;
     const delaysMs = [2000, 3000, 5000, 8000];
@@ -1033,6 +1044,23 @@ export interface AdminRecoveryPayload {
   totpCode: string;
   /** Solo si la empresa no tiene ningún administrador activo: el correo del administrador nuevo. */
   adminEmail?: string;
+}
+
+interface AdminContainmentBase {
+  reason: string;
+  totpCode: string;
+  targetUserId: string;
+}
+
+/** Cuerpo de `SUSPEND`/`DEMOTE`; `DEMOTE` exige una categoría interna que no sea ADMIN. */
+export type AdminContainmentPayload =
+  | (AdminContainmentBase & { action: 'SUSPEND' })
+  | (AdminContainmentBase & { action: 'DEMOTE'; targetCategory: string });
+
+export interface AdminContainmentResult {
+  outcome: 'SUSPENDED' | 'DEMOTED';
+  adminEmail: string;
+  message: string;
 }
 
 export interface AdminCredentials {

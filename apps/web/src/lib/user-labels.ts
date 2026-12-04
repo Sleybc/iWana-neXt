@@ -1,3 +1,5 @@
+import { isInternalUserRole } from '@iwana/shared';
+
 export const WEB_USER_ROLES = [
   'ADMIN',
   'NOC',
@@ -68,6 +70,11 @@ export const WEB_USER_ROLE_OPTIONS = WEB_USER_ROLES.map((role) => ({
 // ADR-120 D-10: la plataforma ya no escribe la categoría ADMIN; solo la empresa la asigna.
 export const WEB_USER_ROLE_ASSIGNABLE_OPTIONS = WEB_USER_ROLE_OPTIONS.filter(
   (option) => option.value !== 'ADMIN',
+);
+
+// Categorías destino de la degradación: internas y distintas de ADMIN (ADR-120 D-7.4bis).
+export const WEB_USER_ROLE_DEMOTION_OPTIONS = WEB_USER_ROLE_ASSIGNABLE_OPTIONS.filter((option) =>
+  isInternalUserRole(option.value),
 );
 
 export const WEB_USER_STATUS_OPTIONS = WEB_USER_STATUSES.map((status) => ({

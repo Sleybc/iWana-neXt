@@ -289,7 +289,7 @@ La misma ruta admite dos acciones sobre un ADMIN que **no** es el principal, con
 - Si el comprometido es el **principal**: primero `RECOVER` (le restablece clave y MFA), luego la empresa designa a otro ADMIN como principal y después se aplica `SUSPEND` o `DEMOTE` al anterior.
 - La respuesta trae `outcome` `SUSPENDED` o `DEMOTED` y **no** lleva contraseña temporal.
 - Respuestas: 404 si el usuario no es de la empresa; 409 si no es ADMIN, ya está desactivado (`SUSPEND`), es el principal o es el último ADMIN activo; 400 si `targetCategory` es ADMIN, externa o inexistente.
-- Hoy solo se ejecuta por API: la consola web aún no ofrece estas acciones.
+- En la consola de plataforma, ve a la configuración de la empresa y abre «Contener a un administrador». El diálogo lista hasta 20 ADMIN; si la empresa tiene más, usa la API.
 
 #### Paso de despliegue de la ola 7 (alta masiva firmada)
 
