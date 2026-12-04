@@ -56,7 +56,11 @@ import {
 import ts from 'typescript';
 import { platformAccessToken } from '../../scripts/lib/platform-session.mjs';
 import { provisionTenantAdminAccess } from '../../scripts/lib/tenant-admin-recovery.mjs';
-import { allowDisposableTenantSetup } from './helpers/disposable-tenant';
+import {
+  allowDisposableTenantSetup,
+  retireDisposableTenant,
+  rethrowAfterCleanup,
+} from './helpers/disposable-tenant';
 
 // Fixture sintético de UISP del módulo de migración (mismo cargador que
 // `portal-importacion-uisp-live.spec.ts`: se transpila a CommonJS con su `require` anclado).
@@ -304,20 +308,7 @@ function moneyPattern(value: string): RegExp {
 // ── Tenant y catálogo ───────────────────────────────────────────────────────
 
 async function cleanupTenant(): Promise<void> {
-  if (!api || !platformToken || !tenantId) return;
-  try {
-    await api.fetch(`${API_PREFIX}/tenants/${tenantId}`, {
-      method: 'PATCH',
-      headers: apiHeaders(platformToken),
-      data: { status: 'INACTIVE' },
-    });
-    await api.fetch(`${API_PREFIX}/tenants/${tenantId}`, {
-      method: 'DELETE',
-      headers: apiHeaders(platformToken),
-    });
-  } catch {
-    // Limpieza best-effort: nunca oculta el resultado de la suite.
-  }
+  await retireDisposableTenant({ api, apiPrefix: API_PREFIX, platformToken, tenantId });
 }
 
 async function createDisposableTenant(): Promise<void> {
@@ -845,8 +836,7 @@ test.describe('MOD05↔MOD14 Facturación en la ficha estilo UISP — E2E vivo',
       await seedLegalAndOperator();
       await seedCatalog();
     } catch (error) {
-      await cleanupTenant();
-      throw error;
+      await rethrowAfterCleanup(error, cleanupTenant);
     }
   });
 

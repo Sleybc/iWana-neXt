@@ -70,6 +70,7 @@ const ROLE_PROFILE = {
   SALES: 'Acceso estándar Comercial',
   TECHNICIAN: 'Acceso estándar Técnico',
   ACCOUNTANT: 'Acceso estándar Contable',
+  AUDITOR: 'Acceso estándar Auditoría',
 };
 
 function loadWorkspaceEnv() {
@@ -484,6 +485,7 @@ async function seedUsersAndProfiles(tenant, slug, suffix, adminPassword) {
       sales: await systemProfile(db, tenantId, ROLE_PROFILE.SALES, 'SALES'),
       technician: await systemProfile(db, tenantId, ROLE_PROFILE.TECHNICIAN, 'TECHNICIAN'),
       accountant: await systemProfile(db, tenantId, ROLE_PROFILE.ACCOUNTANT, 'ACCOUNTANT'),
+      auditor: await systemProfile(db, tenantId, ROLE_PROFILE.AUDITOR, 'AUDITOR'),
       billing: await systemProfile(db, tenantId, BILLING_PROFILE, 'ACCOUNTANT'),
     };
     const runnerProfile = await ensureCustomProfile(
@@ -557,6 +559,21 @@ async function seedUsersAndProfiles(tenant, slug, suffix, adminPassword) {
         jobTitle: 'Actor sintético E2E',
         operational: false,
         profileIds: [profileNames.admin, blockedReadAdminProfile],
+      },
+      {
+        // AUDITOR con la plantilla estándar y nada más (sin los perfiles de privacidad ni el CRM
+        // propio de `privacyAdmin`): para comprobar lo que ve el auditor real, p. ej. los soportes
+        // de identidad restringidos (ADR-120 D3). Contraseña derivada como la de `runner`.
+        key: 'auditorStandard',
+        email: userEmail('auditor', suffix),
+        role: 'AUDITOR',
+        password: derivePassword(adminPassword, slug, 'auditor'),
+        resetPassword: true,
+        firstName: 'QA',
+        lastName: 'Auditoría',
+        jobTitle: 'Auditor sintético E2E',
+        operational: false,
+        profileIds: [profileNames.auditor],
       },
       {
         key: 'sales',
@@ -668,6 +685,12 @@ async function seedUsersAndProfiles(tenant, slug, suffix, adminPassword) {
     slug,
   );
   await verifyEffectivePermissions(slug, blockedReaderToken, ['crm.blocked_data.read']);
+  const auditorToken = await tenantLogin(
+    userEmail('auditor', suffix),
+    derivePassword(adminPassword, slug, 'auditor'),
+    slug,
+  );
+  await verifyEffectivePermissions(slug, auditorToken, ['crm.subscribers.read']);
 
   return {
     tenantSlug: slug,
@@ -677,6 +700,7 @@ async function seedUsersAndProfiles(tenant, slug, suffix, adminPassword) {
     catalogPlan: 'active',
     actorRoles: [
       'AUDITOR privacy admin',
+      'AUDITOR standard',
       'ADMIN runner',
       'SALES',
       'TECHNICIAN',

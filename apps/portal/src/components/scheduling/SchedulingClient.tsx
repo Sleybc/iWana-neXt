@@ -211,6 +211,8 @@ export function SchedulingClient({ surface = 'agenda' }: SchedulingClientProps) 
   const [hasLoadedOnce, setHasLoadedOnce] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [infoMessage, setInfoMessage] = useState<string | null>(null);
+  // Aviso del enlace de CRM (`open=create`): la carga de datos reemplaza `infoMessage` y no debe borrarlo.
+  const [linkMessage, setLinkMessage] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [isDemoMode, setIsDemoMode] = useState(false);
 
@@ -507,7 +509,7 @@ export function SchedulingClient({ surface = 'agenda' }: SchedulingClientProps) 
         });
 
         if (!canSchedule) {
-          setInfoMessage(
+          setLinkMessage(
             `El expediente aún no está habilitado para agendar instalación. Debe estar en Listo para instalación y alcanzar al menos el ${INSTALLATION_SCHEDULING_MIN_PROGRESS}% de avance.`,
           );
           return false;
@@ -523,7 +525,7 @@ export function SchedulingClient({ surface = 'agenda' }: SchedulingClientProps) 
         );
 
         if (existingActiveEvent) {
-          setInfoMessage(
+          setLinkMessage(
             'Este expediente ya tiene un evento activo en Programación. Revisa el evento existente antes de crear uno nuevo.',
           );
           await loadEventDetails(existingActiveEvent.id);
@@ -540,7 +542,7 @@ export function SchedulingClient({ surface = 'agenda' }: SchedulingClientProps) 
           resolvedTicketId = ticketResult.ticket.id;
           setInstallationTicketId(ticketResult.ticket.id);
         } catch (ticketError) {
-          setInfoMessage(
+          setLinkMessage(
             `No fue posible asegurar el ticket de instalación. ${mapSchedulingError(ticketError)}`,
           );
           return false;
@@ -554,7 +556,7 @@ export function SchedulingClient({ surface = 'agenda' }: SchedulingClientProps) 
         setIsCreateOpen(true);
         return true;
       } catch (prefillError) {
-        setInfoMessage(mapSchedulingError(prefillError));
+        setLinkMessage(mapSchedulingError(prefillError));
         return false;
       } finally {
         if (options?.clearQueryOnFinish) {
@@ -888,6 +890,20 @@ export function SchedulingClient({ surface = 'agenda' }: SchedulingClientProps) 
   );
 
   useEffect(() => {
+    if (!linkMessage) {
+      return;
+    }
+
+    const timeoutId = window.setTimeout(() => {
+      setLinkMessage((current) => (current === linkMessage ? null : current));
+    }, 8000);
+
+    return () => {
+      window.clearTimeout(timeoutId);
+    };
+  }, [linkMessage]);
+
+  useEffect(() => {
     if (!infoMessage) {
       return;
     }
@@ -958,7 +974,7 @@ export function SchedulingClient({ surface = 'agenda' }: SchedulingClientProps) 
     }
 
     if (!canCreateRequest) {
-      setInfoMessage('Tu acceso actual no permite crear agendamientos desde CRM en Programación.');
+      setLinkMessage('Tu acceso actual no permite crear agendamientos desde CRM en Programación.');
       clearCreateQueryParams();
       return;
     }
@@ -982,7 +998,7 @@ export function SchedulingClient({ surface = 'agenda' }: SchedulingClientProps) 
     }
 
     if (!CRM_EXPEDIENTE_ID_PATTERN.test(expedienteId)) {
-      setInfoMessage('El identificador del expediente no es válido para abrir el agendamiento.');
+      setLinkMessage('El identificador del expediente no es válido para abrir el agendamiento.');
       clearCreateQueryParams();
       return;
     }
@@ -1406,8 +1422,12 @@ export function SchedulingClient({ surface = 'agenda' }: SchedulingClientProps) 
       {eventLinkNotice ? (
         <PortalAlert variant="info" title="Evento no disponible" description={eventLinkNotice} />
       ) : null}
-      {infoMessage && (
-        <PortalAlert variant="info" title="Cobertura parcial" description={infoMessage} />
+      {(linkMessage || infoMessage) && (
+        <PortalAlert
+          variant="info"
+          title="Cobertura parcial"
+          description={[linkMessage, infoMessage].filter(Boolean).join(' ')}
+        />
       )}
 
       {isDashboardSurface ? (

@@ -2,19 +2,15 @@
 
 import { cloneElement, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import {
-  Archive,
   Building2,
   Calendar,
   CheckCircle2,
   CreditCard,
   Edit2,
   MapPin,
-  PauseCircle,
-  PlayCircle,
   Save,
   Trash2,
   X,
-  XCircle,
   ShieldCheck,
 } from 'lucide-react';
 import { Badge, Button, Input, ModalLayer, Select, overlayEdgeClassName, cn } from '@iwana/ui';
@@ -26,7 +22,7 @@ import {
   VatLegalBasis,
   VatTreatment,
 } from '@iwana/shared';
-import type { BillingCycleOption, Contract, ContractStatus } from '@/lib/api-client';
+import type { BillingCycleOption, Contract } from '@/lib/api-client';
 import { ApiError, contractsApi } from '@/lib/api-client';
 import type { LifecycleAction } from '@iwana/shared';
 import type { ContractUpdateInput } from '@iwana/shared';
@@ -55,6 +51,7 @@ import { stratumEvidenceUploadErrorMessage } from './stratum-evidence';
 import { usePortalModalDrawerBroadcast } from '@/components/shared/use-portal-modal-drawer-broadcast';
 import { usePortalSideDrawerA11y } from '@/components/shared/use-portal-side-drawer-a11y';
 import { useSubscriberFieldAccess } from './subscriber-field-access';
+import { CONTRACT_ACTIONS_BY_STATUS, type TransitionAction } from './contract-actions';
 import {
   CONTRACT_STATUS_META,
   formatContractAlias,
@@ -62,70 +59,6 @@ import {
 } from './subscriber-ui';
 
 // ── Constantes de UI ──────────────────────────────────────────────────────────
-
-type TransitionAction = 'activate' | 'suspend' | 'reactivate' | 'terminate' | 'archive';
-
-const ACTIONS_BY_STATUS: Record<
-  ContractStatus,
-  Array<{
-    label: string;
-    action: TransitionAction;
-    icon: React.ReactNode;
-    variant: 'primary' | 'warning' | 'danger' | 'neutral';
-  }>
-> = {
-  DRAFT: [
-    {
-      label: 'Activar',
-      action: 'activate',
-      icon: <PlayCircle className="h-3.5 w-3.5" aria-hidden />,
-      variant: 'primary',
-    },
-  ],
-  ACTIVE: [
-    {
-      label: 'Suspender',
-      action: 'suspend',
-      icon: <PauseCircle className="h-3.5 w-3.5" aria-hidden />,
-      variant: 'warning',
-    },
-    {
-      label: 'Terminar',
-      action: 'terminate',
-      icon: <XCircle className="h-3.5 w-3.5" aria-hidden />,
-      variant: 'danger',
-    },
-  ],
-  SUSPENDED: [
-    {
-      label: 'Reactivar',
-      action: 'reactivate',
-      icon: <PlayCircle className="h-3.5 w-3.5" aria-hidden />,
-      variant: 'primary',
-    },
-    {
-      label: 'Terminar',
-      action: 'terminate',
-      icon: <XCircle className="h-3.5 w-3.5" aria-hidden />,
-      variant: 'danger',
-    },
-    {
-      label: 'Archivar',
-      action: 'archive',
-      icon: <Archive className="h-3.5 w-3.5" aria-hidden />,
-      variant: 'neutral',
-    },
-  ],
-  TERMINATED: [
-    {
-      label: 'Archivar',
-      action: 'archive',
-      icon: <Archive className="h-3.5 w-3.5" aria-hidden />,
-      variant: 'neutral',
-    },
-  ],
-  ARCHIVED: [],
-};
 
 const SEGMENT_LABELS: Record<string, string> = {
   [CustomerSegment.RESIDENTIAL]: 'Residencial',
@@ -742,7 +675,7 @@ export function ContractDetailView({
     }
   };
 
-  const actions = ACTIONS_BY_STATUS[contract.status].filter(({ action }) =>
+  const actions = CONTRACT_ACTIONS_BY_STATUS[contract.status].filter(({ action }) =>
     action === 'activate'
       ? access.manageContracts
       : action === 'archive'
@@ -1404,14 +1337,14 @@ export function ContractDetailView({
         {/* Transiciones de estado */}
         {actions.length > 0 && (
           <div className="flex flex-wrap gap-2">
-            {actions.map(({ label, action, icon, variant }) => (
+            {actions.map(({ label, action, icon, tone }) => (
               <Button
                 loading={transitioning}
                 key={action}
                 type="button"
                 disabled={transitioning}
                 onClick={() => handleTransition(action)}
-                variant={variant === 'danger' ? 'softDestructive' : 'secondary'}
+                variant={tone === 'danger' ? 'softDestructive' : 'secondary'}
                 className="min-h-11"
               >
                 {!transitioning && icon}

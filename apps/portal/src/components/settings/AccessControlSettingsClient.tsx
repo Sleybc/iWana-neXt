@@ -25,6 +25,7 @@ import {
   DialogTitle,
   Input,
   Select,
+  Textarea,
   cn,
   Tooltip,
 } from '@iwana/ui';
@@ -61,7 +62,6 @@ import {
   PortalSidePeek,
   PortalSkeletonBlock,
   interactiveFocusClassName,
-  portalTextareaClassName,
   portalDataTableBodyClassName,
   portalDataTableCellClassName,
   portalDataTableHeadRowClassName,
@@ -141,54 +141,37 @@ function ProfilePurposeField({
   errors: FieldErrors<ProfileFormValues>;
   required: boolean;
 }) {
-  const errorId = `${id}-error`;
-  const helpId = `${id}-help`;
   const error = errors.purpose?.message;
 
   return (
-    <div className="space-y-1">
-      <label htmlFor={id} className="text-sm font-medium text-gray-800 dark:text-gray-100">
-        {ACCESS_SETTINGS_COPY.purposeFieldLabel}
-        {required ? (
-          <span className="ml-1 text-iwana-error-700 dark:text-red-300" aria-hidden={true}>
-            *
-          </span>
-        ) : null}
-      </label>
-      <Controller
-        name="purpose"
-        control={control}
-        render={({ field }) => (
-          <textarea
-            id={id}
-            rows={3}
-            maxLength={ACCESS_PROFILE_PURPOSE_MAX_LENGTH}
-            required={required}
-            aria-invalid={error ? true : undefined}
-            aria-describedby={error ? `${helpId} ${errorId}` : helpId}
-            className={portalTextareaClassName}
-            name={field.name}
-            value={field.value}
-            onChange={(event) => {
-              clearErrors('purpose');
-              field.onChange(event.target.value);
-            }}
-            onBlur={field.onBlur}
-            ref={field.ref}
-          />
-        )}
-      />
-      <p id={helpId} className="text-xs text-gray-500 dark:text-gray-400">
-        {required
-          ? ACCESS_SETTINGS_COPY.purposeFieldHelpRequired
-          : ACCESS_SETTINGS_COPY.purposeFieldHelpOptional}
-      </p>
-      {error ? (
-        <p id={errorId} role="alert" className="text-xs text-iwana-error-700 dark:text-red-300">
-          {error}
-        </p>
-      ) : null}
-    </div>
+    <Controller
+      name="purpose"
+      control={control}
+      render={({ field }) => (
+        <Textarea
+          id={id}
+          label={ACCESS_SETTINGS_COPY.purposeFieldLabel}
+          requiredIndicator={required}
+          helperText={
+            required
+              ? ACCESS_SETTINGS_COPY.purposeFieldHelpRequired
+              : ACCESS_SETTINGS_COPY.purposeFieldHelpOptional
+          }
+          error={error}
+          rows={3}
+          maxLength={ACCESS_PROFILE_PURPOSE_MAX_LENGTH}
+          required={required}
+          name={field.name}
+          value={field.value}
+          onChange={(event) => {
+            clearErrors('purpose');
+            field.onChange(event.target.value);
+          }}
+          onBlur={field.onBlur}
+          ref={field.ref}
+        />
+      )}
+    />
   );
 }
 

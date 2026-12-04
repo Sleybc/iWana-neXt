@@ -10,6 +10,7 @@ import {
   DialogHeader,
   DialogTitle,
   Input,
+  Textarea,
 } from '@iwana/ui';
 import {
   ADMIN_RECOVERY_REASON_MAX,
@@ -78,7 +79,6 @@ export function AdminRecoveryDialog({
   const idempotencyKeyRef = useRef<string | null>(null);
   const reasonRef = useRef<HTMLTextAreaElement>(null);
   const reasonId = useId();
-  const reasonCountId = useId();
 
   useEffect(() => {
     if (!open) {
@@ -157,34 +157,23 @@ export function AdminRecoveryDialog({
         >
           {error && <Alert variant="error">{error}</Alert>}
 
-          <div className="flex flex-col gap-1.5">
-            <label
-              htmlFor={reasonId}
-              className="text-sm font-medium text-gray-700 dark:text-gray-300"
-            >
-              Motivo de la recuperación
-            </label>
-            <textarea
-              ref={reasonRef}
-              id={reasonId}
-              rows={4}
-              value={reason}
-              maxLength={ADMIN_RECOVERY_REASON_MAX}
-              onChange={(event) => setReason(event.target.value)}
-              disabled={isSubmitting}
-              autoComplete="off"
-              aria-describedby={reasonCountId}
-              className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-iwana-primary dark:border-iwana-neutral-600 dark:bg-dark-surface-3 dark:text-white dark:focus-visible:ring-iwana-primary-300"
-            />
-            <p
-              id={reasonCountId}
-              className="text-xs text-gray-600 dark:text-gray-300"
-              aria-live="polite"
-            >
-              Entre {ADMIN_RECOVERY_REASON_MIN} y {ADMIN_RECOVERY_REASON_MAX} caracteres. Queda en
-              la auditoría de la plataforma y de la empresa. Ahora: {trimmedReason.length}.
-            </p>
-          </div>
+          <Textarea
+            ref={reasonRef}
+            id={reasonId}
+            label="Motivo de la recuperación"
+            rows={4}
+            value={reason}
+            maxLength={ADMIN_RECOVERY_REASON_MAX}
+            onChange={(event) => setReason(event.target.value)}
+            disabled={isSubmitting}
+            autoComplete="off"
+            helperText={
+              <span aria-live="polite">
+                Entre {ADMIN_RECOVERY_REASON_MIN} y {ADMIN_RECOVERY_REASON_MAX} caracteres. Queda en
+                la auditoría de la plataforma y de la empresa. Ahora: {trimmedReason.length}.
+              </span>
+            }
+          />
 
           <Input
             label="Código de verificación en dos pasos"

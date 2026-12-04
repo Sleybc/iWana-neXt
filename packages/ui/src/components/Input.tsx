@@ -2,20 +2,8 @@
 'use client';
 
 import * as React from 'react';
+import { mergeAriaDescribedBy } from '../lib/aria';
 import { cn } from '../lib/utils';
-
-/**
- * Mezcla los ids de descripción internos del Input con los ids que pasa el
- * consumidor por `aria-describedby`. El id interno del error (o del helper)
- * nunca se pierde y los ids repetidos se deduplican preservando el orden.
- */
-function mergeAriaDescribedBy(...parts: Array<string | undefined>): string | undefined {
-  const ids = parts
-    .flatMap((part) => (part ?? '').split(/\s+/))
-    .filter((value, index, all) => value !== '' && all.indexOf(value) === index);
-
-  return ids.length > 0 ? ids.join(' ') : undefined;
-}
 
 /**
  * Componente Input del sistema de diseño iWana neXt.

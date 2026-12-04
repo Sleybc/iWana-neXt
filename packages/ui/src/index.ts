@@ -27,6 +27,7 @@ export {
 // Componentes
 export * from './components/Button';
 export * from './components/Input';
+export * from './components/Textarea';
 export * from './components/CheckboxCard';
 export * from './components/RadioCardGroup';
 export * from './components/Select';

@@ -29,7 +29,11 @@ import { execFileSync } from 'node:child_process';
 import { expect, request, test, type APIRequestContext, type Page } from '@playwright/test';
 import { platformAccessToken } from '../../scripts/lib/platform-session.mjs';
 import { provisionTenantAdminAccess } from '../../scripts/lib/tenant-admin-recovery.mjs';
-import { allowDisposableTenantSetup } from './helpers/disposable-tenant';
+import {
+  allowDisposableTenantSetup,
+  retireDisposableTenant,
+  rethrowAfterCleanup,
+} from './helpers/disposable-tenant';
 
 const API_BASE_URL = process.env.API_BASE_URL ?? 'http://127.0.0.1:3000';
 const API_PREFIX = '/api/v1';
@@ -151,22 +155,7 @@ function tenantPsql(sql: string): string {
 }
 
 async function cleanupQaTenants(): Promise<void> {
-  if (!api || !platformToken) return;
-  try {
-    if (tenantId) {
-      await api.fetch(`${API_PREFIX}/tenants/${tenantId}`, {
-        method: 'PATCH',
-        headers: apiHeaders(platformToken),
-        data: { status: 'INACTIVE' },
-      });
-      await api.fetch(`${API_PREFIX}/tenants/${tenantId}`, {
-        method: 'DELETE',
-        headers: apiHeaders(platformToken),
-      });
-    }
-  } catch {
-    // La limpieza es best-effort y nunca oculta el resultado de la suite.
-  }
+  await retireDisposableTenant({ api, apiPrefix: API_PREFIX, platformToken, tenantId });
 }
 
 async function createDisposableTenant(): Promise<void> {
@@ -534,8 +523,7 @@ test.describe('MOD14 Facturación — flujo E2E en navegador (V1-R)', () => {
       await createDisposableTenant();
       await seedBillingFixture();
     } catch (error) {
-      await cleanupQaTenants();
-      throw error;
+      await rethrowAfterCleanup(error, cleanupQaTenants);
     }
   });
 

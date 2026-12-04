@@ -47,7 +47,11 @@ import {
 import { JPG } from './helpers/cierre-venta-live';
 import { platformAccessToken } from '../../scripts/lib/platform-session.mjs';
 import { provisionTenantAdminAccess } from '../../scripts/lib/tenant-admin-recovery.mjs';
-import { allowDisposableTenantSetup } from './helpers/disposable-tenant';
+import {
+  allowDisposableTenantSetup,
+  retireDisposableTenant,
+  rethrowAfterCleanup,
+} from './helpers/disposable-tenant';
 
 const API_BASE_URL = process.env.API_BASE_URL ?? 'http://127.0.0.1:3000';
 const API_PREFIX = '/api/v1';
@@ -270,20 +274,7 @@ function money(value: number): string {
 // ── Tenant, usuarios y catálogo ─────────────────────────────────────────────
 
 async function cleanupTenant(): Promise<void> {
-  if (!api || !platformToken || !tenantId) return;
-  try {
-    await api.fetch(`${API_PREFIX}/tenants/${tenantId}`, {
-      method: 'PATCH',
-      headers: apiHeaders(platformToken),
-      data: { status: 'INACTIVE' },
-    });
-    await api.fetch(`${API_PREFIX}/tenants/${tenantId}`, {
-      method: 'DELETE',
-      headers: apiHeaders(platformToken),
-    });
-  } catch {
-    // Limpieza best-effort: nunca oculta el resultado de la suite.
-  }
+  await retireDisposableTenant({ api, apiPrefix: API_PREFIX, platformToken, tenantId });
 }
 
 async function createDisposableTenant(): Promise<void> {
@@ -1230,8 +1221,7 @@ test.describe('MOD14 Primer cobro completo — E2E vivo', () => {
       await seedCatalog();
       await seedInventory();
     } catch (error) {
-      await cleanupTenant();
-      throw error;
+      await rethrowAfterCleanup(error, cleanupTenant);
     }
   });
 

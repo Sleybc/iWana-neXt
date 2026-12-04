@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Controller, useFieldArray, useForm } from 'react-hook-form';
 import { Plus, RefreshCcw, Trash2 } from 'lucide-react';
-import { Button, FormStatus, Input, Select } from '@iwana/ui';
+import { Button, FormStatus, Input, Select, Textarea } from '@iwana/ui';
 import {
   OPERATOR_CUSTOMER_SERVICE_CHANNEL_KINDS,
   UpdateOperatorContractProfileSchema,
@@ -13,12 +13,7 @@ import {
   type UpdateOperatorContractProfileInput,
 } from '@iwana/shared';
 import { ApiError, organizationApi } from '@/lib/api-client';
-import {
-  PortalAlert,
-  PortalPanel,
-  PortalSkeletonBlock,
-  portalTextareaClassName,
-} from '@/components/shared/portal-ui';
+import { PortalAlert, PortalPanel, PortalSkeletonBlock } from '@/components/shared/portal-ui';
 
 /** Máximo de medios de atención (esquema compartido). */
 export const MAX_CUSTOMER_SERVICE_CHANNELS = 10;
@@ -414,32 +409,15 @@ export function OperatorContractProfileSection({ canEdit }: OperatorContractProf
             ) : null}
           </fieldset>
 
-          <div className="space-y-1">
-            <label htmlFor="contract-other-conditions" className="text-sm font-medium">
-              Otras condiciones (opcional)
-            </label>
-            <textarea
-              id="contract-other-conditions"
-              rows={4}
-              maxLength={10_000}
-              disabled={disabled}
-              aria-invalid={errors.otherConditions ? true : undefined}
-              aria-describedby={
-                errors.otherConditions ? 'contract-other-conditions-error' : undefined
-              }
-              className={portalTextareaClassName}
-              {...register('otherConditions')}
-            />
-            {errors.otherConditions?.message ? (
-              <p
-                id="contract-other-conditions-error"
-                role="alert"
-                className="text-xs text-iwana-error-700 dark:text-red-300"
-              >
-                {errors.otherConditions.message}
-              </p>
-            ) : null}
-          </div>
+          <Textarea
+            id="contract-other-conditions"
+            label="Otras condiciones (opcional)"
+            rows={4}
+            maxLength={10_000}
+            disabled={disabled}
+            error={errors.otherConditions?.message}
+            {...register('otherConditions')}
+          />
 
           <FormStatus
             status={serverError ? 'error' : success ? 'success' : 'idle'}

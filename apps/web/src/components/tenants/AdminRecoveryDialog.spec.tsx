@@ -80,6 +80,15 @@ describe('AdminRecoveryDialog', () => {
     expect(recover).not.toHaveBeenCalled();
   });
 
+  it('el contador de caracteres del motivo es texto vivo y describe el campo', () => {
+    view();
+    const live = screen.getByText(/Entre \d+ y \d+ caracteres/);
+    expect(live.closest('[aria-live="polite"]')).not.toBeNull();
+    expect(reasonField().getAttribute('aria-describedby')).toContain(
+      live.closest('p')?.id as string,
+    );
+  });
+
   it('el código solo admite dígitos y el campo lo declara de un solo uso', () => {
     view();
     fireEvent.change(totpField(), { target: { value: '12ab34cd56' } });

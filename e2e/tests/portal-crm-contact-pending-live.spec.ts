@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { expect, request, test, type APIRequestContext, type Page } from '@playwright/test';
 import { platformAccessToken } from '../../scripts/lib/platform-session.mjs';
 import { provisionTenantAdminAccess } from '../../scripts/lib/tenant-admin-recovery.mjs';
-import { allowDisposableTenantSetup } from './helpers/disposable-tenant';
+import { allowDisposableTenantSetup, rethrowAfterCleanup } from './helpers/disposable-tenant';
 
 /** «Estado actual» es un campo de «Datos del caso» con su insignia (1e16ac4d), no una frase. */
 function currentStatusValue(page: Page) {
@@ -438,9 +438,7 @@ test.describe('MOD05 E3 — contacto pendiente contra Portal y API reales', () =
     try {
       await createDisposableTenant();
     } catch (error) {
-      // La limpieza no debe ocultar la causa original del fallo.
-      await deactivateTenantAndVerify().catch(() => undefined);
-      throw error;
+      await rethrowAfterCleanup(error, deactivateTenantAndVerify);
     }
   });
 

@@ -44,6 +44,7 @@ description: "API e inventario real de @iwana/ui y criterios para nuevas primiti
 | `StackedBar.tsx` | `StackedBar` (tipos `StackedBarSegment` con `emphasis` opcional, `StackedBarProps`; mismo contrato §5.4–§5.5) |
 | `PulseStrip.tsx` | `PulseStrip` (tipos `PulseCellData`, `PulseDeltaTone`, `PulseStripProps`; contrato de consolidación v1.3 §7bis.2; `linkComponent` lo pasa la app) |
 | `AttentionQueue.tsx` | `AttentionQueue` (tipos `AttentionRow`, `AttentionSeverity`, `AttentionQueueProps`; mismo contrato §7bis.3) |
+| `Textarea.tsx` | `Textarea` (tipo `TextareaProps`; contrato `docs/specs/2026-12-04-ui-textarea-contrato.md`: `label`, `helperText`, `error`, `requiredIndicator`, `showCount` con `maxLength`; `rows` 3 por defecto; acepta `ref`) |
 | `Tabs.tsx` | `Tabs`, `TabsList`, `TabsTrigger`, `TabsContent`, `tabsTriggerVariants` |
 | `Tone.ts` | `toneSurfaceVariants`, `toneTextVariants`, `toneFillVariants` (con `emphasis`, v1.1 §5.5), `toneMutedTextVariants` (v1.1 §2.1), tipos `Tone` y `FillEmphasis` (mismo contrato §2) |
 | `ThemeProvider.tsx` | `ThemeProvider`, `useTheme` |
@@ -59,6 +60,7 @@ Los tipos (`*Props`, `AvatarSize`, `AvatarVariant`, `FormStatusState`, `ModalLay
 | Origen | Exportaciones públicas |
 |---|---|
 | `lib/utils.ts` | `cn` |
+| `lib/aria.ts` | `mergeAriaDescribedBy` (interno; lo usan `Input` y `Textarea`, no sale del barrel) |
 | `focus.ts` | `interactiveFocusClassName`, `headerIconControlClassName` |
 | `skeleton.tsx` | `SkeletonBlock` |
 | `hooks/use-deferred-initial-focus.ts` | `useDeferredInitialFocus` (más los tipos `DeferredFocusCleanup`, `DeferredFocusEligibility`, `DeferredFocusScheduler`) |
@@ -66,7 +68,7 @@ Los tipos (`*Props`, `AvatarSize`, `AvatarVariant`, `FormStatusState`, `ModalLay
 
 ### Lo que NO existe hoy
 
-No importar nada de esta lista desde `@iwana/ui`: `Textarea`, `Checkbox` suelto (existe `CheckboxCard`), `Toast`, `Table`, `Sidebar`, `PageHeader` (existe `SectionHeader`), `Stack`, `Inline`, `Container`, `Section`, `Text`, `Heading`, `Label`, `Modal` (existen `Dialog` y `ModalLayer`). Las primitives del portal (`PortalPanel`, `PortalAlert`, `PortalEmptyState`, `PortalSkeletonBlock`) viven en `apps/portal/src/components/shared/portal-ui.tsx`, no en `@iwana/ui`. Sus contratos de densidad (dueño `ds-owner`) viven en `docs/specs/2026-11-10-mod05-ficha-suscriptor-estilo-uisp-ux.md` §8:
+No importar nada de esta lista desde `@iwana/ui`: `Checkbox` suelto (existe `CheckboxCard`), `Toast`, `Table`, `Sidebar`, `PageHeader` (existe `SectionHeader`), `Stack`, `Inline`, `Container`, `Section`, `Text`, `Heading`, `Label`, `Modal` (existen `Dialog` y `ModalLayer`). Las primitives del portal (`PortalPanel`, `PortalAlert`, `PortalEmptyState`, `PortalSkeletonBlock`) viven en `apps/portal/src/components/shared/portal-ui.tsx`, no en `@iwana/ui`. Sus contratos de densidad (dueño `ds-owner`) viven en `docs/specs/2026-11-10-mod05-ficha-suscriptor-estilo-uisp-ux.md` §8:
 
 - v1.0 (2026-11-10, §8.1–8.5) — `PortalPanel density="dense"` y `PortalFieldRow`/`PortalFieldList` (aditivo, D1 MOD05).
 - v1.1 (2026-11-16, §8.6) — `PortalFieldList columns`, `PortalFieldRow emptyLabel` y ancho del panel con riel (aditivo, MOD10).
@@ -144,7 +146,6 @@ Solo las del inventario real existen. La lista siguiente es intencion de diseno;
 
 ### Formularios
 
-- `Textarea`
 - `Checkbox` (hoy solo existe `CheckboxCard`)
 
 `Button`, `Input`, `Select`, `FormField`, `Card`, `Badge`, `Alert` y `EmptyState` salieron de esta lista porque ya se exportan: estan en el inventario. El esqueleto de carga existe como `SkeletonBlock`, no como `Skeleton`.
@@ -202,11 +203,11 @@ export function CustomerSummary() {
 />
 ```
 
-`FormField` envuelve un control que no es `Input` (un `textarea`, un `input` de archivo): recibe `label`, `hint` y `error` como texto y un unico hijo, al que inyecta `id`, `aria-describedby` y `aria-invalid`. Su `error` no admite `undefined` (el repo compila con `exactOptionalPropertyTypes`): se pasa solo cuando existe.
+`FormField` envuelve un control que no es `Input` ni `Textarea` (un `input` de archivo): recibe `label`, `hint` y `error` como texto y un unico hijo, al que inyecta `id`, `aria-describedby` y `aria-invalid`. Su `error` no admite `undefined` (el repo compila con `exactOptionalPropertyTypes`): se pasa solo cuando existe.
 
 ```tsx
-<FormField label="Notas de instalacion" {...(notesError ? { error: notesError } : {})}>
-  <textarea rows={2} {...register('installationNotes')} />
+<FormField label="Archivo de instalacion" {...(fileError ? { error: fileError } : {})}>
+  <input type="file" {...register('installationFile')} />
 </FormField>
 ```
 

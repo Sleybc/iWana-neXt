@@ -96,6 +96,10 @@ describe('TicketListItem (spec §4, dictamen §5.4)', () => {
   it('clip de adjuntos solo con adjuntos', () => {
     const { row } = renderItem({ ticket: item({ attachmentCount: 3 }) });
     expect(within(row).getByTestId('ticket-attachment-clip')).toHaveTextContent('Con 3 adjuntos');
+    expect(within(row).getByTestId('ticket-attachment-clip')).toHaveAttribute(
+      'title',
+      '3 adjuntos',
+    );
   });
 
   it('no muestra la descripción y abre con el botón como origen del foco', () => {

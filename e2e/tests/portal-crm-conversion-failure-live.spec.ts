@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { expect, request, test, type APIRequestContext, type Page } from '@playwright/test';
 import { platformAccessToken } from '../../scripts/lib/platform-session.mjs';
 import { provisionTenantAdminAccess } from '../../scripts/lib/tenant-admin-recovery.mjs';
-import { allowDisposableTenantSetup } from './helpers/disposable-tenant';
+import { allowDisposableTenantSetup, rethrowAfterCleanup } from './helpers/disposable-tenant';
 
 type PgResult = { rowCount: number | null; rows: Array<Record<string, unknown>> };
 type PgClient = {
@@ -375,9 +375,7 @@ test.describe('MOD05 E3 — fallo de conversión y reintento contra servicios re
     try {
       await createDisposableTenant();
     } catch (error) {
-      // La limpieza no debe ocultar la causa original del fallo.
-      await deactivateTenantAndVerify().catch(() => undefined);
-      throw error;
+      await rethrowAfterCleanup(error, deactivateTenantAndVerify);
     }
   });
 

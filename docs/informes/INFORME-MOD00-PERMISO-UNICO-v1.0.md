@@ -1295,3 +1295,16 @@ Plan: [2026-12-04-adr120-deuda](../plans/2026-12-04-adr120-deuda.md). G6.5 previ
 - **Pruebas:** API (access-control, organization, search, wfm) 95/1380 → 95/1384; `@iwana/db` 95/498; integración de migraciones 230 a 238 9/55 y de organización y escalada 4/42, en `iwana_it_deuda_d5` (borrada); `migration-order` 6/6; tooling del script 4/4. Typecheck y lint de `@iwana/api` y `@iwana/db` limpios; `permission-authority` 0 pendientes.
 - **Deuda nueva:** SECD5-01 (un `down` de la 238 tras reactivar perfiles entrega las claves sin confirmar; preflight o runbook), SECD5-04 (`replaceResponsibilities` sin la validación de B-16), SECD5-02 (asignaciones activas fuera de vigencia cuentan como camino activo), prueba de la 238 sobre el schema real migrado. Efecto conocido (SECD5-03): una confirmación previa no deja rastro, así que la 238 vuelve a suspender si la clave ahora solo llega por un camino inactivo.
 - **No se verificó:** el `down` por el runner real (lo bloquea `guard-bash`; cubierto en la integración) ni E2E.
+
+### D6 — Calidad y UI compartida (2026-12-04)
+
+- **F-17:** primitive `Textarea` en `@iwana/ui` según el contrato de `ds-owner` ([2026-12-04-ui-textarea-contrato](../specs/2026-12-04-ui-textarea-contrato.md)); `mergeAriaDescribedBy` pasa a `packages/ui/src/lib/aria.ts`, compartido con `Input`. Migrados los 4 textareas de ADR-120 (finalidad del perfil, condiciones del contrato del operador, motivos de recuperación y contención de ADMIN en web), alineados a `rounded-xl`; el contador de los diálogos web conserva `aria-live`. Inventario de `core-components` actualizado.
+- **F-13:** tabla única de acciones por estado de contrato (`contract-actions.tsx`), usada por la tarjeta y el detalle.
+- **F-21:** el clip de adjuntos de `TicketListItem` recupera su `title`.
+- **F-20:** `retireDisposableTenant` (falla con el id y el estado si la desactivación o el borrado fallan; 404 es idempotente) y `rethrowAfterCleanup` (conserva la causa original); 9 specs vivos dejan de silenciar la limpieza.
+- **F-27:** actor `auditorStandard` en el seed de privacidad, solo con la plantilla estándar de AUDITOR; ningún spec lo consume aún.
+- **F-19:** 14 pruebas de agenda y «Nueva solicitud» (botón, celda de agenda por claves y enlace `open=create`). Destaparon un defecto: la carga de la agenda borraba el aviso del enlace de CRM; corregido con un estado propio (`linkMessage`).
+- **F-18:** no aplica en esta ola; las plantillas WFM no existen en `@iwana/shared` (pasa a D7 como cambio de contrato).
+- **Pruebas:** `packages/ui` 18/192 → 19/201; portal crm/subscribers, assurance y settings 120/1973; scheduling 31/349 (`SchedulingClient.spec` 44 → 58); web tenants 51. Lint 0 errores y typecheck limpio en ui, portal y web; `playwright --list` del portal carga los 431 tests.
+- **Deuda nueva:** contraste del borde por defecto de `Input` y `Textarea` (`gray-300` sobre blanco, 1,47:1, bajo WCAG 1.4.11); 71 textareas crudos restantes en el portal; prueba con `node:test` del helper de tenant desechable.
+- **No se verificó:** E2E (API de desarrollo apagada) ni el seed de AUDITOR contra base real; el borrado estricto del helper puede volver rojo en el primer G6.5 un spec que hoy limpiaba en silencio.

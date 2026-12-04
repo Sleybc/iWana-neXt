@@ -10,19 +10,10 @@ import {
   DropdownMenuTrigger,
 } from '@iwana/ui';
 import { useState } from 'react';
-import {
-  Archive,
-  CalendarDays,
-  ChevronRight,
-  MapPin,
-  MoreVertical,
-  PauseCircle,
-  PlayCircle,
-  Trash2,
-  XCircle,
-} from 'lucide-react';
-import type { BillingCycleOption, Contract, ContractStatus } from '@/lib/api-client';
+import { CalendarDays, ChevronRight, MapPin, MoreVertical, PlayCircle, Trash2 } from 'lucide-react';
+import type { BillingCycleOption, Contract } from '@/lib/api-client';
 import { useSubscriberFieldAccess } from './subscriber-field-access';
+import { CONTRACT_ACTIONS_BY_STATUS, type TransitionAction } from './contract-actions';
 import {
   CONTRACT_STATUS_META,
   formatContractAlias,
@@ -42,69 +33,6 @@ import {
 } from '@/components/shared/portal-ui';
 
 // ── Colores y labels por estado ───────────────────────────────────────────────
-
-// ── Acciones disponibles por estado ──────────────────────────────────────────
-
-type TransitionAction = 'activate' | 'suspend' | 'reactivate' | 'terminate' | 'archive';
-
-const ACTIONS_BY_STATUS: Record<
-  ContractStatus,
-  Array<{
-    label: string;
-    action: TransitionAction;
-    icon: React.ReactNode;
-    /** Tono del ítem: suspender advierte y terminar es destructivo (Firma iWana). */
-    tone?: 'warning' | 'danger';
-  }>
-> = {
-  DRAFT: [
-    {
-      label: 'Activar',
-      action: 'activate',
-      icon: <PlayCircle className="h-3.5 w-3.5" aria-hidden />,
-    },
-  ],
-  ACTIVE: [
-    {
-      label: 'Suspender',
-      action: 'suspend',
-      tone: 'warning',
-      icon: <PauseCircle className="h-3.5 w-3.5" aria-hidden />,
-    },
-    {
-      label: 'Terminar',
-      action: 'terminate',
-      tone: 'danger',
-      icon: <XCircle className="h-3.5 w-3.5" aria-hidden />,
-    },
-  ],
-  SUSPENDED: [
-    {
-      label: 'Reactivar',
-      action: 'reactivate',
-      icon: <PlayCircle className="h-3.5 w-3.5" aria-hidden />,
-    },
-    {
-      label: 'Terminar',
-      action: 'terminate',
-      tone: 'danger',
-      icon: <XCircle className="h-3.5 w-3.5" aria-hidden />,
-    },
-    {
-      label: 'Archivar',
-      action: 'archive',
-      icon: <Archive className="h-3.5 w-3.5" aria-hidden />,
-    },
-  ],
-  TERMINATED: [
-    {
-      label: 'Archivar',
-      action: 'archive',
-      icon: <Archive className="h-3.5 w-3.5" aria-hidden />,
-    },
-  ],
-  ARCHIVED: [],
-};
 
 // ── Props ─────────────────────────────────────────────────────────────────────
 
@@ -146,7 +74,7 @@ export function ContractCard({
       : action === 'archive'
         ? access.overrideContracts
         : access.manageStatus;
-  const actions = ACTIONS_BY_STATUS[contract.status].filter(
+  const actions = CONTRACT_ACTIONS_BY_STATUS[contract.status].filter(
     (item) => item.action !== 'activate' && canRunAction(item.action),
   );
   const canRemoveDraft = access.manageContracts && contract.status === 'DRAFT';

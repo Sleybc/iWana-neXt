@@ -11,7 +11,7 @@ import {
 } from '@iwana/shared';
 import { wfmPermissionsTestState } from '@/test-utils/wfm-permissions';
 import { SchedulingClient } from './SchedulingClient';
-import { ApiError, tasksApi, wfmApi } from '@/lib/api-client';
+import { ApiError, assuranceApi, crmApi, tasksApi, wfmApi } from '@/lib/api-client';
 import { PENDING_VISIT_DRAG_MIME, serializePendingVisitDragPayload } from './daily-schedule-draft';
 
 const useAuthMock = jest.fn();
@@ -170,6 +170,12 @@ const tasksApiMock = tasksApi as unknown as {
   executionOrders: {
     get: jest.Mock;
   };
+};
+
+const crmApiMock = crmApi as unknown as { getExpediente: jest.Mock };
+
+const assuranceApiMock = assuranceApi as unknown as {
+  tickets: { findOrCreateInstallation: jest.Mock };
 };
 
 const wfmApiMock = wfmApi as unknown as {
@@ -1364,6 +1370,230 @@ describe('SchedulingClient', () => {
       } finally {
         jest.useRealTimers();
       }
+    });
+  });
+
+  // F-19: crear una solicitud tiene tres entradas (botón, celda de la agenda y enlace desde CRM)
+  // y las tres piden las mismas claves: `visit_requests.manage`, `tasks.create` y `tasks.manage`.
+  describe('crear solicitud: botón, celda de la agenda y enlace desde CRM (F-19)', () => {
+    const CREATE_KEYS = [
+      AccessPermissionKey.WFM_VISIT_REQUESTS_MANAGE,
+      AccessPermissionKey.OPERATIONS_TASKS_CREATE,
+      AccessPermissionKey.OPERATIONS_TASKS_MANAGE,
+    ];
+    const MISSING_KEY_CASES: Array<[string, AccessPermissionKey]> = [
+      ['sin gestionar solicitudes', AccessPermissionKey.WFM_VISIT_REQUESTS_MANAGE],
+      ['sin crear tareas', AccessPermissionKey.OPERATIONS_TASKS_CREATE],
+      ['sin gestionar tareas', AccessPermissionKey.OPERATIONS_TASKS_MANAGE],
+    ];
+    const EXPEDIENTE_ID = '550e8400-e29b-41d4-a716-446655440111';
+    const CRM_LINK = `open=create&type=INSTALLATION&expedienteId=${EXPEDIENTE_ID}`;
+    const EMPTY_EVENTS_PAGE = {
+      data: [],
+      meta: {
+        nextCursor: null,
+        total: 0,
+        totalIsEstimate: false,
+        page: 1,
+        limit: 100,
+        totalPages: 0,
+        hasMore: false,
+        mode: 'page',
+        capabilities: { randomAccess: true, sortableFields: [] },
+        sort: null,
+      },
+    };
+    const CRM_DENIED_MESSAGE =
+      'Tu acceso actual no permite crear agendamientos desde CRM en Programación.';
+
+    function grantAgenda(without?: AccessPermissionKey): void {
+      wfmPermissionsTestState.override = new Set(
+        [
+          AccessPermissionKey.WFM_SCHEDULE_READ,
+          AccessPermissionKey.WFM_DISPATCH_READ,
+          AccessPermissionKey.WFM_PLANNING_READ,
+          ...CREATE_KEYS,
+        ].filter((permission) => permission !== without),
+      );
+    }
+
+    function buildExpedienteResponse(status: string) {
+      return {
+        data: {
+          id: EXPEDIENTE_ID,
+          status,
+          fullName: 'Cliente sintético',
+          address: 'Calle 1 # 2 - 3',
+          municipality: 'Bogotá',
+          completenessOverall: 90,
+        },
+        completeness: { overall: 90, installationReadiness: { canTransition: true } },
+      };
+    }
+
+    describe('botón «Nueva solicitud»', () => {
+      it('con las tres claves abre la solicitud manual de visita', async () => {
+        grantAgenda();
+
+        render(<SchedulingClient surface="agenda" />);
+
+        fireEvent.click(await screen.findByRole('button', { name: 'Crear solicitud manual' }));
+
+        expect(await screen.findByRole('dialog')).toHaveTextContent('Solicitud manual de visita');
+      });
+    });
+
+    describe('celda de la agenda', () => {
+      // Reloj fijo: ScheduleCalendar descarta las franjas pasadas contra `new Date()` real.
+      beforeEach(() => {
+        jest.useFakeTimers();
+        jest.setSystemTime(new Date('2026-06-23T06:00:00'));
+      });
+      afterEach(() => {
+        jest.useRealTimers();
+      });
+
+      const CELL = /Crear evento para Luisa Campos a las 07:00/i;
+
+      it('con las tres claves abre la creación rápida con la franja de la celda', async () => {
+        grantAgenda();
+
+        render(<SchedulingClient surface="agenda" />);
+
+        fireEvent.click(await screen.findByRole('button', { name: CELL }));
+
+        expect(await screen.findByText('Crear tarea con agenda sugerida')).toBeInTheDocument();
+      });
+
+      it.each(MISSING_KEY_CASES)('%s no abre la creación rápida', async (_label, missing) => {
+        grantAgenda(missing);
+
+        render(<SchedulingClient surface="agenda" />);
+
+        fireEvent.click(await screen.findByRole('button', { name: CELL }));
+
+        expect(screen.queryByText('Crear tarea con agenda sugerida')).not.toBeInTheDocument();
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      });
+
+      it('sin ninguna clave de creación la celda queda deshabilitada', async () => {
+        wfmPermissionsTestState.override = new Set([
+          AccessPermissionKey.WFM_SCHEDULE_READ,
+          AccessPermissionKey.WFM_DISPATCH_READ,
+          AccessPermissionKey.WFM_PLANNING_READ,
+        ]);
+
+        render(<SchedulingClient surface="agenda" />);
+
+        expect(await screen.findByRole('button', { name: CELL })).toBeDisabled();
+      });
+    });
+
+    describe('enlace desde CRM (`open=create`)', () => {
+      // Con la carga inicial pendiente se prueba lo que decide el enlace; la carrera con la carga
+      // se fija en el último caso.
+      beforeEach(() => {
+        wfmApiMock.events.list.mockReturnValue(new Promise(() => undefined));
+      });
+
+      it('sin tipo ni expediente abre la solicitud manual y limpia la dirección', async () => {
+        grantAgenda();
+        searchParamsMock = new URLSearchParams('open=create');
+
+        render(<SchedulingClient surface="agenda" />);
+
+        expect(await screen.findByRole('dialog')).toHaveTextContent('Solicitud manual de visita');
+        expect(replaceMock).toHaveBeenCalledWith('/dashboard/scheduling/agenda');
+        expect(crmApiMock.getExpediente).not.toHaveBeenCalled();
+      });
+
+      it.each(MISSING_KEY_CASES)(
+        '%s avisa, limpia la dirección y no consulta el expediente',
+        async (_label, missing) => {
+          grantAgenda(missing);
+          searchParamsMock = new URLSearchParams(CRM_LINK);
+
+          render(<SchedulingClient surface="agenda" />);
+
+          expect(await screen.findByText(CRM_DENIED_MESSAGE)).toBeInTheDocument();
+          expect(replaceMock).toHaveBeenCalledWith('/dashboard/scheduling/agenda');
+          expect(crmApiMock.getExpediente).not.toHaveBeenCalled();
+          expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+        },
+      );
+
+      // Regresión (F-19): la carga inicial no debe borrar el aviso del enlace.
+      it('el aviso del enlace sin permiso sobrevive a la carga inicial de la agenda', async () => {
+        grantAgenda(AccessPermissionKey.OPERATIONS_TASKS_CREATE);
+        searchParamsMock = new URLSearchParams(CRM_LINK);
+        wfmApiMock.events.list.mockResolvedValue(EMPTY_EVENTS_PAGE);
+
+        render(<SchedulingClient surface="agenda" />);
+
+        expect(await screen.findByText('Despacho diario')).toBeInTheDocument();
+        expect(screen.getByText(CRM_DENIED_MESSAGE)).toBeInTheDocument();
+      });
+
+      it('con un identificador de expediente inválido avisa y no lo consulta', async () => {
+        grantAgenda();
+        searchParamsMock = new URLSearchParams('open=create&type=INSTALLATION&expedienteId=x');
+
+        render(<SchedulingClient surface="agenda" />);
+
+        expect(
+          await screen.findByText(
+            'El identificador del expediente no es válido para abrir el agendamiento.',
+          ),
+        ).toBeInTheDocument();
+        expect(replaceMock).toHaveBeenCalledWith('/dashboard/scheduling/agenda');
+        expect(crmApiMock.getExpediente).not.toHaveBeenCalled();
+      });
+
+      it('con un expediente que aún no está listo para instalar avisa y no abre la creación', async () => {
+        grantAgenda();
+        searchParamsMock = new URLSearchParams(CRM_LINK);
+        crmApiMock.getExpediente.mockResolvedValue(buildExpedienteResponse('EN_REVISION'));
+
+        render(<SchedulingClient surface="agenda" />);
+
+        expect(
+          await screen.findByText(/El expediente aún no está habilitado para agendar instalación/),
+        ).toBeInTheDocument();
+        expect(crmApiMock.getExpediente).toHaveBeenCalledWith(EXPEDIENTE_ID);
+        expect(assuranceApiMock.tickets.findOrCreateInstallation).not.toHaveBeenCalled();
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+        await waitFor(() => {
+          expect(replaceMock).toHaveBeenCalledWith('/dashboard/scheduling/agenda');
+        });
+      });
+
+      it('con un expediente listo asegura el ticket y abre la creación con su contexto', async () => {
+        grantAgenda();
+        searchParamsMock = new URLSearchParams(CRM_LINK);
+        crmApiMock.getExpediente.mockResolvedValue(
+          buildExpedienteResponse('LISTO_PARA_INSTALACION'),
+        );
+        wfmApiMock.events.list.mockResolvedValue(EMPTY_EVENTS_PAGE);
+        assuranceApiMock.tickets.findOrCreateInstallation.mockResolvedValue({
+          ticket: { id: 'ticket-sintetico' },
+        });
+
+        render(<SchedulingClient surface="agenda" />);
+
+        expect(await screen.findByRole('dialog')).toHaveTextContent(
+          'Agendando instalación para Cliente sintético.',
+        );
+        expect(crmApiMock.getExpediente).toHaveBeenCalledWith(EXPEDIENTE_ID);
+        expect(wfmApiMock.events.list).toHaveBeenCalledWith(
+          expect.objectContaining({ expedienteId: EXPEDIENTE_ID }),
+        );
+        expect(assuranceApiMock.tickets.findOrCreateInstallation).toHaveBeenCalledWith(
+          expect.objectContaining({ expedienteId: EXPEDIENTE_ID }),
+        );
+        await waitFor(() => {
+          expect(replaceMock).toHaveBeenCalledWith('/dashboard/scheduling/agenda');
+        });
+      });
     });
   });
 });

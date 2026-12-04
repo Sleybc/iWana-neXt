@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { platformAccessToken } from '../../scripts/lib/platform-session.mjs';
 import { provisionTenantAdminAccess } from '../../scripts/lib/tenant-admin-recovery.mjs';
-import { allowDisposableTenantSetup } from './helpers/disposable-tenant';
+import { allowDisposableTenantSetup, rethrowAfterCleanup } from './helpers/disposable-tenant';
 
 // Se reutiliza el fixture sintético del módulo (apps/api, CommonJS con `jszip` propio). El
 // cargador ESM de Playwright no lo transpila fuera de este paquete, así que se transpila aquí y se
@@ -358,8 +358,7 @@ test.describe('Importación desde UISP — ADR-110 contra Portal, API y worker r
     try {
       await createDisposableTenant();
     } catch (error) {
-      await cleanupQaTenants();
-      throw error;
+      await rethrowAfterCleanup(error, cleanupQaTenants);
     }
   });
 

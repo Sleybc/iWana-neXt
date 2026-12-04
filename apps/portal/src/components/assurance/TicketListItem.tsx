@@ -208,6 +208,7 @@ export function TicketListItem({
             {attachmentsLabel ? (
               <span
                 data-testid="ticket-attachment-clip"
+                title={attachmentsLabel}
                 className="inline-flex shrink-0 items-center gap-1"
               >
                 <Paperclip className="h-3.5 w-3.5" aria-hidden="true" />
@@ -298,6 +299,7 @@ export function TicketListItem({
             {attachmentsLabel ? (
               <span
                 data-testid="ticket-attachment-clip"
+                title={attachmentsLabel}
                 className="inline-flex shrink-0 items-center gap-1"
               >
                 <Paperclip className="h-3.5 w-3.5" aria-hidden="true" />

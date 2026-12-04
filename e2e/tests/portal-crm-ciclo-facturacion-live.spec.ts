@@ -2,7 +2,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { expect, request, test, type APIRequestContext, type Page } from '@playwright/test';
 import { platformAccessToken } from '../../scripts/lib/platform-session.mjs';
 import { provisionTenantAdminAccess } from '../../scripts/lib/tenant-admin-recovery.mjs';
-import { allowDisposableTenantSetup } from './helpers/disposable-tenant';
+import { allowDisposableTenantSetup, rethrowAfterCleanup } from './helpers/disposable-tenant';
 
 type Envelope<T> = { data: T };
 type Tenant = { id: string; slug: string; schemaName: string; status: string };
@@ -301,8 +301,7 @@ test.describe('MOD05 ciclo de facturación — CA-CF-12 contra Portal y API real
     try {
       await createDisposableTenant();
     } catch (error) {
-      await cleanupQaTenants();
-      throw error;
+      await rethrowAfterCleanup(error, cleanupQaTenants);
     }
   });
 
