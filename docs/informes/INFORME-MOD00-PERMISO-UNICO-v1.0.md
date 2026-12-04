@@ -1149,6 +1149,7 @@ Corrida del 2026-12-04 en serie, con `--maxWorkers=1`, bajo `flock` y sin Turbo 
 
 - **Rojo de la ola corregido:** `text-erasure-coverage` (847 frente a 849). Tras añadir la tabla al manifiesto, la suite pasa aislada (6 de 6) y las unitarias de `src/cli` también (15 suites, 196 tests). La integración api completa no se repitió.
 - **Rojos de entorno:** los de las suites que exigen `DB_NAME=test` (api: `platform-access-settings` y `tenant-active-at-close`; db: 029, 031, 037 y 038).
+- **236 por CLI (usuario, 2026-12-04, `iwana_it_g7_ola8`):** `--dry-run` limpio, revert de `AccessWfmSearchKeys2360000000236` en `tenant_test` y `migration:tenant:run` de vuelta, con paridad de 231 migraciones. Los `.env` se enlazan a la raíz del worktree porque la CLI los busca ahí; `DB_NAME` va en la misma línea.
 - **236:** su spec de integración pasa, con `up → down → up` y el `down` que se niega si hay una clave nueva escrita. `ola8-access-keys.postgres.integration.spec.ts` pasa, con SEC8-01.
 - **Typecheck y lint:** shared, db, api y portal con exit 0 y sin errores (warnings: db 5, api 6, portal 42, los mismos de B0).
 - **Gates:** la foto y los tres gates de arquitectura de permisos pasan; `pending` en 0. Sin endpoints nuevos. Sin `logger` ni `console` añadidos en `apps/api` y `apps/worker`.
@@ -1188,11 +1189,10 @@ Corrida del 2026-12-04 en serie, con `--maxWorkers=1`, bajo `flock` y sin Turbo 
 2. **SR8-06:** antes de migrar, correr `pnpm db:adr120:ola8-pending` por tenant en el estable. Cuenta también la plantilla solo con sede, inactiva o vencida, y los usuarios de T-A que hoy entran a `GET visit-requests` o `upcoming-visits` con `schedule.read` de un perfil propio. **Si da más de 0, se escala antes de desplegar.** El conteo se anota aquí, sin PII.
 3. **SEC8-02:** detener todas las instancias del API antes de migrar, para cerrar la ventana de caché de permisos de hasta 60 s.
 4. Migrar y arrancar el API, que vacía la caché.
-5. Revert por CLI de la 236 (lo corre el usuario en su terminal, si quiere la evidencia): `IWANA_ALLOW_DESTRUCTIVE_TENANT_DOWN=true pnpm --filter @iwana/db migration:tenant:revert -- --schema=tenant_test --yes` con `DB_NAME=iwana_it_g7_ola8`, seguido de `migration:tenant:run`.
 
 ### Cierre
 
 - **Tamaño del cambio:** 91 archivos, +5661 / −1067, con docs, prompts y foto incluidos.
 - **Qué se omitió:** E2E, verificación en el navegador, la repetición completa de la integración api tras la corrección del manifiesto y una segunda pasada de B5 a B7.
-- **Qué no se verificó:** la 236 y el script de pendientes contra datos reales del estable; el revert por CLI; las suites que exigen `DB_NAME=test`.
+- **Qué no se verificó:** la 236 y el script de pendientes contra datos reales del estable; las suites que exigen `DB_NAME=test`.
 - **Riesgo que queda:** SR8-11 (PII del suscriptor en WFM sin los grupos de CRM) y H-11.
