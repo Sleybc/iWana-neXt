@@ -1188,7 +1188,7 @@ Corrida del 2026-12-04 en serie, con `--maxWorkers=1`, bajo `flock` y sin Turbo 
 2. **SR8-06:** antes de migrar, correr `pnpm db:adr120:ola8-pending` por tenant en el estable. Cuenta también la plantilla solo con sede, inactiva o vencida, y los usuarios de T-A que hoy entran a `GET visit-requests` o `upcoming-visits` con `schedule.read` de un perfil propio. **Si da más de 0, se escala antes de desplegar.** El conteo se anota aquí, sin PII.
 3. **SEC8-02:** detener todas las instancias del API antes de migrar, para cerrar la ventana de caché de permisos de hasta 60 s.
 4. Migrar y arrancar el API, que vacía la caché.
-5. Revert por CLI de la 236 (lo corre el usuario en su terminal, si quiere la evidencia): `IWANA_ALLOW_DESTRUCTIVE_TENANT_DOWN=true pnpm --filter @iwana/db migration:tenant:revert -- --schema=tenant_test --yes` con `DB_NAME=iwana_it_g7_ola8`, seguido de `migration:tenant:run`.
+5. Revert por CLI de la 236 (lo corre el usuario en su terminal, si quiere la evidencia): `DB_NAME=iwana_it_g7_ola8 IWANA_ALLOW_DESTRUCTIVE_TENANT_DOWN=true pnpm --filter @iwana/db migration:tenant:revert --schema=tenant_test --yes`, seguido de `DB_NAME=iwana_it_g7_ola8 pnpm --filter @iwana/db migration:tenant:run`. Sin `--` (pnpm lo pasa literal y la CLI lo rechaza) y siempre con `DB_NAME` en la misma línea: sin él, la CLI toma la base del `.env`.
 
 ### Cierre
 
