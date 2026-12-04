@@ -1263,7 +1263,7 @@ describe('InventoryClient', () => {
       expect(screen.getByRole('heading', { name: 'Bodegas' })).toBeInTheDocument();
     });
 
-    await user.click(screen.getByRole('button', { name: 'Crear bodega' }));
+    await user.click(screen.getAllByRole('button', { name: 'Crear bodega' })[0]!);
 
     const dialog = await screen.findByRole('dialog');
     await user.type(within(dialog).getByLabelText(/^Nombre de la bodega/), 'Móvil zona norte');

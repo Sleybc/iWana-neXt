@@ -230,3 +230,9 @@ En local pasaron seis comprobaciones de Chromium con teclado y toque en un Pixel
 En Expedientes y en la ficha de Usuarios, cada marca abre su descripción desde la propia etiqueta. En la bandeja de Tickets y en la ficha del usuario, el aviso «Consultar detalles» muestra el responsable completo junto a la información del ticket. Los avisos usan el componente de iWana y admiten teclado y toque.
 
 Chromium comprobó las tres marcas en Expedientes y Usuarios y el nombre completo del responsable en las dos vistas de Tickets. Pasaron seis comprobaciones con teclado y toque en un Pixel 7 emulado, tres regresiones de asignación y 84 pruebas de las suites revisadas. Se usaron datos simulados.
+
+### Origen, producto y responsable de Inventario
+
+Salidas muestra el origen completo desde la lista y el detalle. Las líneas de salida muestran el nombre, la marca, el modelo y el código del producto en un aviso de iWana. En Bodegas, el aviso permite consultar el responsable debajo del nombre de la bodega en pantallas estrechas. La capa del diálogo centrado respeta el ancho y alto visibles.
+
+Chromium comprobó los cuatro avisos con teclado y toque en un Pixel 7 emulado, con datos simulados. Pasaron 113 pruebas de Inventario y seis del sistema de diseño. Una prueba de Inventario quedó omitida.

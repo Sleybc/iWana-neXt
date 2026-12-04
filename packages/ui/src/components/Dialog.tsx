@@ -305,7 +305,7 @@ export const DialogContent = React.forwardRef<HTMLDivElement, DialogContentProps
     return (
       <ModalLayer
         align={placement}
-        {...(placement === 'center' ? { className: 'px-4 py-6' } : {})}
+        {...(placement === 'center' ? { className: 'max-h-dvh max-w-dvw px-4 py-6' } : {})}
         onVeilClick={() => {
           if (!isTopMostDialogLayer(layerId)) {
             return;

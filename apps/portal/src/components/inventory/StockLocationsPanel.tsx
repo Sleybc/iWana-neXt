@@ -20,6 +20,7 @@ import {
   getStockLocationTypeBadgeVariant,
   getStockLocationTypeLabel,
 } from './inventory-labels';
+import { StockLocationResponsibleHint } from './StockLocationResponsibleHint';
 import { formatInventoryResultsLabel } from './inventory-list-pagination';
 
 interface StockLocationsPanelProps {
@@ -72,18 +73,13 @@ export function StockLocationsPanel({
           .filter((balance) => balance.locationId === location.id)
           .reduce((sum, balance) => sum + Number.parseFloat(balance.quantityOnHand), 0);
 
-        const responsibleLabel = location.responsibleRefId
-          ? (userLabelById?.get(location.responsibleRefId) ?? location.responsibleRefId)
-          : 'Sin asignar';
-
         return {
           location,
           totalOnHand,
           occupationLabel: resolveOccupationLabel(totalOnHand, location.maxCapacity),
-          responsibleLabel,
         };
       }),
-    [balances, locations, userLabelById],
+    [balances, locations],
   );
 
   const resolvedTotal = totalCount ?? locations.length;
@@ -151,15 +147,26 @@ export function StockLocationsPanel({
                 <th className={portalDataTableHeadClassName}>Código</th>
                 <th className={portalDataTableHeadClassName}>Tipo</th>
                 <th className={portalDataTableHeadClassName}>Estado</th>
-                <th className={portalDataTableHeadClassName}>Responsable</th>
+                <th className={`${portalDataTableHeadClassName} hidden lg:table-cell`}>
+                  Responsable
+                </th>
                 <th className={portalDataTableHeadClassName}>Capacidad / ocupación</th>
                 <th className={portalDataTableHeadClassName}>Acciones</th>
               </tr>
             </thead>
             <tbody>
-              {rows.map(({ location, occupationLabel, responsibleLabel }) => (
+              {rows.map(({ location, occupationLabel }) => (
                 <tr key={location.id} className={portalTableRowHoverClassName}>
-                  <td className={portalDataTableCellClassName}>{location.name}</td>
+                  <td className={portalDataTableCellClassName}>
+                    {location.name}
+                    <div className="text-xs lg:hidden">
+                      <p className="text-gray-500 dark:text-gray-400">Responsable</p>
+                      <StockLocationResponsibleHint
+                        location={location}
+                        userLabelById={userLabelById}
+                      />
+                    </div>
+                  </td>
                   <td className={portalDataTableCellClassName}>{location.code}</td>
                   <td className={portalDataTableCellClassName}>
                     <Badge variant={getStockLocationTypeBadgeVariant(location.type)}>
@@ -171,7 +178,12 @@ export function StockLocationsPanel({
                       {getStockLocationStatusLabel(location.status)}
                     </Badge>
                   </td>
-                  <td className={portalDataTableCellClassName}>{responsibleLabel}</td>
+                  <td className={`${portalDataTableCellClassName} hidden lg:table-cell`}>
+                    <StockLocationResponsibleHint
+                      location={location}
+                      userLabelById={userLabelById}
+                    />
+                  </td>
                   <td className={portalDataTableCellClassName}>{occupationLabel}</td>
                   <td className={portalDataTableCellClassName}>
                     {onEditLocation ? (

@@ -9,6 +9,7 @@ import type {
   StockBalanceRecord,
   StockLocationRecord,
 } from '@/lib/api-client';
+import { StockLocationResponsibleHint } from './StockLocationResponsibleHint';
 import {
   PortalAlert,
   PortalEmptyState,
@@ -80,29 +81,6 @@ interface OccupationMeta {
   label: string;
   percent: number | null;
   tone: 'neutral' | 'warning' | 'error';
-}
-
-function formatResponsibleRef(
-  ref: string | null,
-  userLabelById?: Map<string, string>,
-): { label: string; title?: string } {
-  if (!ref) {
-    return { label: 'Sin asignar' };
-  }
-
-  const userLabel = userLabelById?.get(ref);
-  if (userLabel) {
-    return { label: userLabel, title: userLabel };
-  }
-
-  if (ref.length <= 16) {
-    return { label: ref, title: ref };
-  }
-
-  return {
-    label: `${ref.slice(0, 8)}…${ref.slice(-4)}`,
-    title: ref,
-  };
 }
 
 function resolveOccupation(totalOnHand: number, maxCapacity: string | null): OccupationMeta {
@@ -528,11 +506,12 @@ export function StockLocationsMatrix({
                     occupation,
                   }) => {
                     const isExpanded = expandedLocationId === location.id;
-                    const responsible = formatResponsibleRef(
-                      location.responsibleRefId,
-                      userLabelById,
+                    const responsibleHint = (
+                      <StockLocationResponsibleHint
+                        location={location}
+                        userLabelById={userLabelById}
+                      />
                     );
-
                     return (
                       <Fragment key={location.id}>
                         <tr className={portalTableRowHoverClassName}>
@@ -543,6 +522,10 @@ export function StockLocationsMatrix({
                             <p className="mt-0.5 font-mono text-xs text-gray-500 dark:text-gray-400">
                               {location.code}
                             </p>
+                            <div className="text-xs lg:hidden">
+                              <p className="text-gray-500 dark:text-gray-400">Responsable</p>
+                              {responsibleHint}
+                            </div>
                           </td>
                           <td className={portalDataTableCellClassName}>
                             <Badge variant={getStockLocationTypeBadgeVariant(location.type)}>
@@ -559,17 +542,8 @@ export function StockLocationsMatrix({
                               portalDataTableCellClassName,
                               'hidden text-sm lg:table-cell',
                             )}
-                            title={responsible.title}
                           >
-                            <span
-                              className={cn(
-                                location.responsibleRefId
-                                  ? 'text-gray-700 dark:text-gray-300'
-                                  : 'text-gray-500 dark:text-gray-400',
-                              )}
-                            >
-                              {responsible.label}
-                            </span>
+                            {responsibleHint}
                           </td>
                           <td className={cn(portalDataTableCellClassName, 'hidden md:table-cell')}>
                             {location.maxCapacity

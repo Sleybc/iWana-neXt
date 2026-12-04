@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { Badge, Button } from '@iwana/ui';
 import { StockIssueStatus } from '@iwana/shared';
 import type { StockIssueRecord, StockLocationRecord } from '@/lib/api-client';
+import { PortalInfoHint } from '@/components/shared/PortalInfoHint';
 import {
   PortalActionToolbar,
   portalDataTableBodyClassName,
@@ -142,6 +143,21 @@ export function StockIssuesTable({
               sourceCode && sourceName
                 ? `${sourceCode} · ${sourceName}`
                 : sourceCode || sourceName || 'Ubicación no disponible';
+            const sourceHint = (
+              <div className="flex min-w-0 items-center gap-1">
+                <span className="max-w-40 truncate">{sourceLabel}</span>
+                <PortalInfoHint
+                  label={`Consultar origen de salida ${issue.id.slice(0, 8).toUpperCase()}`}
+                >
+                  <p className="font-semibold">Origen</p>
+                  <p>
+                    {sourceCode || sourceName
+                      ? sourceLabel
+                      : `Ubicación no disponible · Código ${issue.sourceLocationId}`}
+                  </p>
+                </PortalInfoHint>
+              </div>
+            );
             const destCode =
               issue.destinationLocationCode?.trim() || destination?.code?.trim() || '';
             const destName =
@@ -164,6 +180,7 @@ export function StockIssuesTable({
                   >
                     {issue.id.slice(0, 8).toUpperCase()}
                   </button>
+                  <div className="text-xs lg:hidden">{sourceHint}</div>
                 </td>
                 <td className={portalDataTableCellClassName}>
                   <Badge variant={getStockIssueTypeBadgeVariant(issue.type)}>
@@ -175,11 +192,8 @@ export function StockIssuesTable({
                     {getStockIssueStatusLabel(issue.status)}
                   </Badge>
                 </td>
-                <td
-                  className={`${portalDataTableCellClassName} hidden lg:table-cell`}
-                  title={sourceCode || sourceName ? sourceLabel : issue.sourceLocationId}
-                >
-                  {sourceLabel}
+                <td className={`${portalDataTableCellClassName} hidden lg:table-cell`}>
+                  {sourceHint}
                 </td>
                 <td className={portalDataTableCellClassName}>
                   <span className="block">{destinationLabel}</span>

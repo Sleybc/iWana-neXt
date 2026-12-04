@@ -20,6 +20,7 @@ import type {
   StockIssueDetailRecord,
   StockLocationRecord,
 } from '@/lib/api-client';
+import { PortalInfoHint } from '@/components/shared/PortalInfoHint';
 import {
   PortalAlert,
   PortalEmptyState,
@@ -122,8 +123,7 @@ export function StockIssueDetailDrawer({
         : destCode || destName || (issue.destinationRefId ?? 'Sin destino');
     return {
       sourceLabel,
-      sourceIsFallback: !sourceCode && !sourceName,
-      sourceTitle: !sourceCode && !sourceName ? issue.sourceLocationId : undefined,
+      sourceReference: !sourceCode && !sourceName ? issue.sourceLocationId : undefined,
       destinationLabel,
       movementLabel: issue.stockMovementId ? 'Registrado' : 'Pendiente de despacho',
       handoffLabel: issue.handoffMethod
@@ -306,14 +306,13 @@ export function StockIssueDetailDrawer({
             <div className="grid gap-4 rounded-2xl border border-gray-200 bg-iwana-surface-soft p-4 dark:border-dark-border dark:bg-dark-surface-3 sm:grid-cols-2">
               <dl className="text-sm">
                 <dt className="portal-eyebrow-muted">Origen</dt>
-                <dd
-                  className="mt-1 font-medium text-gray-900 dark:text-white"
-                  title={header.sourceTitle ?? header.sourceLabel}
-                >
-                  {header.sourceLabel}
-                  {header.sourceIsFallback && header.sourceTitle ? (
-                    <span className="sr-only">{`Código ${header.sourceTitle}`}</span>
-                  ) : null}
+                <dd className="mt-1 flex min-w-0 items-center gap-1 font-medium text-gray-900 dark:text-white">
+                  <span className="min-w-0 [overflow-wrap:anywhere]">{header.sourceLabel}</span>
+                  <PortalInfoHint label="Consultar origen de la salida">
+                    <p className="font-semibold">Origen</p>
+                    <p>{header.sourceLabel}</p>
+                    {header.sourceReference && <p>Código {header.sourceReference}</p>}
+                  </PortalInfoHint>
                 </dd>
               </dl>
               <dl className="text-sm">
@@ -390,44 +389,38 @@ export function StockIssueDetailDrawer({
                         ]
                           .filter((part) => part.length > 0)
                           .join(' · ');
-                        const brandModel = resolvedBrandModel;
-                        const accessibleLabel = resolvedName
-                          ? `${resolvedName}${brandModel ? ` · ${brandModel}` : ''}${resolvedSku ? ` · Código ${resolvedSku}` : ''}`
-                          : 'Producto no disponible';
                         return (
                           <tr
                             key={line.id}
                             className={`border-b border-gray-100 dark:border-dark-border ${portalTableRowHoverClassName}`}
                           >
                             <td className={portalDataTableCellClassName}>
-                              {resolvedName ? (
-                                <span className="block min-w-0">
-                                  <span
-                                    className="block truncate font-medium text-gray-900 dark:text-white"
-                                    title={accessibleLabel}
-                                  >
-                                    {resolvedName}
+                              <div className="flex min-w-0 items-center gap-1">
+                                <div className="min-w-0 max-w-48">
+                                  <span className="block truncate font-medium text-gray-900 dark:text-white">
+                                    {resolvedName || 'Producto no disponible'}
                                   </span>
-                                  {brandModel ? (
-                                    <span
-                                      className="mt-0.5 block truncate text-xs text-gray-500 dark:text-gray-400"
-                                      title={brandModel}
-                                    >
-                                      {brandModel}
+                                  {resolvedBrandModel && (
+                                    <span className="block truncate text-xs text-gray-500 dark:text-gray-400">
+                                      {resolvedBrandModel}
                                     </span>
-                                  ) : null}
-                                  {resolvedSku ? (
-                                    <span className="sr-only">{`Código ${resolvedSku}`}</span>
-                                  ) : null}
-                                </span>
-                              ) : (
-                                <span
-                                  className="block truncate font-medium text-gray-900 dark:text-white"
-                                  title={accessibleLabel}
-                                >
-                                  Producto no disponible
-                                </span>
-                              )}
+                                  )}
+                                  {resolvedSku && (
+                                    <span className="sr-only">Código {resolvedSku}</span>
+                                  )}
+                                </div>
+                                {(resolvedName || resolvedBrandModel || resolvedSku) && (
+                                  <PortalInfoHint
+                                    label={`Consultar producto ${resolvedName || resolvedSku || resolvedBrandModel}`}
+                                  >
+                                    <p className="font-semibold">
+                                      {resolvedName || 'Producto no disponible'}
+                                    </p>
+                                    {resolvedBrandModel && <p>{resolvedBrandModel}</p>}
+                                    {resolvedSku && <p>Código {resolvedSku}</p>}
+                                  </PortalInfoHint>
+                                )}
+                              </div>
                             </td>
                             <td className={portalDataTableCellClassName}>
                               {getStockBalanceConditionLabel(line.condition)}
