@@ -6,12 +6,14 @@ import {
   ACCESS_CONTROL_CONTRACT_VERSION,
   ACCESS_CONTROL_ERROR_CODES,
   ADMIN_ONLY_PERMISSION_KEYS,
+  COMPANY_WIDE_ONLY_PERMISSION_KEYS,
   accessPermissionAvailabilitySchema,
   accessProfileViewSchema,
   accessProfileRequiresPurpose,
   createAccessProfileRequestSchema,
   isAccessProfileEffectiveForUser,
   isAdminOnlyPermissionKey,
+  isCompanyWideOnlyPermissionKey,
   isInternalUserRole,
   updateAccessProfileRequestSchema,
 } from './access-control.contract';
@@ -22,13 +24,23 @@ const currentAssignment = { isActive: true, validFrom: '2026-11-01', validTo: nu
 
 describe('contrato v1.0 de autoridad por permiso', () => {
   it('publica la versión congelada y los códigos de error nuevos', () => {
-    expect(ACCESS_CONTROL_CONTRACT_VERSION).toBe('1.3');
+    expect(ACCESS_CONTROL_CONTRACT_VERSION).toBe('1.4');
     expect(Object.values(ACCESS_CONTROL_ERROR_CODES).sort()).toEqual([
       'ACCESS_PERMISSION_ADMIN_ONLY',
+      'ACCESS_PERMISSION_COMPANY_WIDE_ONLY',
       'ACCESS_PROFILE_PURPOSE_REQUIRED',
       'USER_GOVERNANCE_FIELD_FORBIDDEN',
       'USER_ROLE_ADMIN_WRITE_FORBIDDEN',
     ]);
+  });
+
+  it('las claves solo de empresa son wfm.dispatch.read y wfm.dispatch.manage (B-13/F-22)', () => {
+    expect([...COMPANY_WIDE_ONLY_PERMISSION_KEYS].sort()).toEqual([
+      'wfm.dispatch.manage',
+      'wfm.dispatch.read',
+    ]);
+    expect(isCompanyWideOnlyPermissionKey(AccessPermissionKey.WFM_DISPATCH_READ)).toBe(true);
+    expect(isCompanyWideOnlyPermissionKey(AccessPermissionKey.WFM_VISIT_REQUESTS_READ)).toBe(false);
   });
 
   it('la disponibilidad admite ASSIGNABLE, RESERVED y ADMIN_ONLY', () => {

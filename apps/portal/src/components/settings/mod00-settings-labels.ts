@@ -273,6 +273,10 @@ export const ACCESS_SETTINGS_COPY = {
   purposeRequiredError:
     'Escribe la finalidad: este perfil incluye accesos con datos personales y hay que explicar para qué se usarán.',
   personalDataPermissionHint: 'Incluye datos personales: el perfil necesita una finalidad.',
+  companyOnlyPermissionHint:
+    'Solo se concede a toda la empresa: un perfil limitado a una sede no puede incluirlo.',
+  companyOnlyPermissionError:
+    'El acceso al despacho solo se concede a toda la empresa, no a una sede. Quítalo del perfil o quita la sede e intenta de nuevo.',
   adminOnlyPermissionError:
     'Algunos accesos solo los tiene la categoría Administrador y no se pueden incluir en un perfil. Quítalos e intenta de nuevo.',
   nextStepBannerTitle: 'Perfil creado. Debes asignarlo en Usuarios',
@@ -363,9 +367,6 @@ export const CALENDAR_SETTINGS_COPY = {
     'Revisa los horarios marcados: cada día abierto necesita inicio y fin, y el fin debe ser posterior.',
   siteLoadError:
     'No pudimos cargar las sedes. Este bloque queda bloqueado hasta que vuelvas a actualizar.',
-  siteListRestrictedTitle: 'Necesitas ver las sedes para editar su horario',
-  siteListRestrictedDescription:
-    'Tu cuenta puede gestionar el horario base y los cierres de la empresa, pero no consultar las sedes. Solicita a una persona administradora el acceso para ver sedes.',
   siteClearAction: 'Volver al horario base',
   siteClearDialogTitle: '¿Quitar el horario personalizado?',
   siteClearDialogDescription:
@@ -696,13 +697,13 @@ export function getAccessPermissionAvailabilityLabel(value: AccessPermissionAvai
 export function getAccessModuleLabel(moduleKey: string): string {
   const labels: Record<string, string> = {
     settings: 'Configuración',
-    organization: 'Organización',
+    organization: 'Sedes y horarios',
     users: 'Usuarios',
-    access: 'Acceso',
-    'access-control': 'Control de acceso',
+    access: 'Perfiles y asignaciones',
+    'access-control': 'Perfiles y asignaciones',
     operations: 'Operaciones',
-    wfm: 'Programación',
-    crm: 'Oportunidades',
+    wfm: 'Operaciones de campo',
+    crm: 'Suscriptores y oportunidades',
     commercial: 'Comercial',
     taxation: 'Impuestos',
     assurance: 'Mesa de ayuda',
@@ -715,6 +716,7 @@ export function getAccessModuleLabel(moduleKey: string): string {
     parties: 'Terceros',
     network: 'Red',
     privacy: 'Datos personales',
+    portal: 'Búsqueda global',
   };
 
   return labels[moduleKey] ?? 'Sección';

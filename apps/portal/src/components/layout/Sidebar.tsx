@@ -3,7 +3,7 @@
 import React, { Suspense, useEffect, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import Link from 'next/link';
-import { ChevronDown, X } from 'lucide-react';
+import { ChevronDown, RefreshCw, X } from 'lucide-react';
 import { Badge, cn, interactiveFocusClassName, Tooltip } from '@iwana/ui';
 import { usePermissions } from '@/components/access-control/permissions-context';
 import { trackEvent } from '@/lib/analytics';
@@ -32,6 +32,8 @@ const GROUPS_STORAGE_KEY = 'iwana-portal-sidebar-groups';
 const MOBILE_DRAWER_QUERY = '(max-width: 1023px)';
 
 const NAV_LOADING_ANNOUNCEMENT = 'Cargando navegación';
+const NAV_PARTIAL_NOTICE = 'No pudimos cargar tu menú completo.';
+const NAV_RETRY_LABEL = 'Reintentar';
 
 function resolveTenantDisplayName(profile?: TenantSelf | null): string {
   const brandingProductName = profile?.brandingProductName?.trim();
@@ -312,7 +314,9 @@ export const Sidebar = ({
   const tenantDisplayName = resolveTenantDisplayName(profile);
   const [isMobileViewport, setIsMobileViewport] = useState(false);
   const drawerInert = (isMobileViewport && !mobileOpen) || modalDrawerOpen;
-  const { status } = usePermissions();
+  const { status, effectivePermissions, retry } = usePermissions();
+  // Sin conjunto confirmado, el menú queda en Inicio y ofrece reintentar (CA-NAV-05).
+  const menuIsPartial = status === 'degraded' && effectivePermissions.size === 0;
 
   // Persistir estado desktop en localStorage — solo al montar
   const setDesktopCollapsedRef = useRef(setDesktopCollapsed);
@@ -447,6 +451,30 @@ export const Sidebar = ({
           <Suspense fallback={null}>
             <NavItems desktopCollapsed={desktopCollapsed} />
           </Suspense>
+          {menuIsPartial ? (
+            <div
+              role="status"
+              className={cn(
+                'mx-2 mt-2 flex flex-col gap-1 rounded-lg px-3 py-2 text-sm text-gray-700 dark:text-gray-300',
+                desktopCollapsed && 'lg:items-center lg:px-0',
+              )}
+            >
+              <span className={cn(desktopCollapsed && 'lg:sr-only')}>{NAV_PARTIAL_NOTICE}</span>
+              <button
+                type="button"
+                onClick={retry}
+                aria-label={desktopCollapsed ? `${NAV_RETRY_LABEL} cargar el menú` : undefined}
+                className={cn(
+                  'inline-flex min-h-11 items-center gap-2 self-start rounded-lg px-1 text-sm font-semibold text-iwana-primary hover:underline dark:text-iwana-primary-200',
+                  interactiveFocusClassName,
+                  desktopCollapsed && 'lg:min-w-11 lg:justify-center lg:self-center',
+                )}
+              >
+                <RefreshCw className="h-4 w-4" aria-hidden="true" />
+                <span className={cn(desktopCollapsed && 'lg:sr-only')}>{NAV_RETRY_LABEL}</span>
+              </button>
+            </div>
+          ) : null}
         </nav>
       </div>
     </aside>

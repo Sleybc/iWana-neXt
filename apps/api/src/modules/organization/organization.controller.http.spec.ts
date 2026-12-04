@@ -55,6 +55,19 @@ jest.mock('../auth/guards/jwt-auth.guard', () => ({
         return true;
       }
 
+      if (authHeader === 'Bearer hours-only-token') {
+        request.user = {
+          sub: 'usr-hours-only',
+          email: 'hash-hours-only',
+          role: UserRole.SUPPORT,
+          tenantId: 'tenant-test',
+          schemaName: 'tenant_test',
+          jti: 'jti-hours-only',
+          type: 'tenant',
+        };
+        return true;
+      }
+
       if (authHeader === 'Bearer admin-readonly-token') {
         request.user = {
           sub: 'usr-admin-readonly',
@@ -184,6 +197,10 @@ describe('OrganizationController HTTP', () => {
           return [AccessPermissionKey.ORGANIZATION_SITES_READ];
         }
 
+        if (userId === 'usr-hours-only') {
+          return [AccessPermissionKey.ORGANIZATION_HOURS_MANAGE];
+        }
+
         if (userId === 'usr-admin-readonly') {
           return [AccessPermissionKey.SETTINGS_READ];
         }
@@ -282,6 +299,93 @@ describe('OrganizationController HTTP', () => {
           }),
         ]);
       });
+  });
+
+  describe('F-23: GET /organization/business-hours/sites para quien solo tiene hours.manage', () => {
+    const url = '/api/v1/organization/business-hours/sites';
+
+    it('responde 200 solo con id, nombre y estado, sin organization.sites.read', async () => {
+      organizationServiceMock.findAll.mockResolvedValue({
+        data: [
+          {
+            id: '243f5a18-4adc-4ca5-8cce-f55b70a3412e',
+            name: 'Sede norte',
+            code: 'NOR',
+            address: 'Calle de prueba 1',
+            capabilities: [],
+            isActive: true,
+          },
+        ],
+        meta: { page: 1, limit: 20, total: 1 },
+      });
+
+      await request(app.getHttpServer())
+        .get(url)
+        .set('Authorization', 'Bearer hours-only-token')
+        .expect(200)
+        .expect(({ body }) => {
+          expect(body.data).toEqual([
+            { id: '243f5a18-4adc-4ca5-8cce-f55b70a3412e', name: 'Sede norte', isActive: true },
+          ]);
+          expect(body.meta.total).toBe(1);
+        });
+    });
+
+    it.each(['support-token', 'admin-site-scoped-token'])(
+      'responde 403 con %s: solo sites.read, o hours.manage con alcance de sede',
+      async (token) => {
+        organizationServiceMock.findAll.mockClear();
+        await request(app.getHttpServer())
+          .get(`${url}?siteId=243f5a18-4adc-4ca5-8cce-f55b70a3412e`)
+          .set('Authorization', `Bearer ${token}`)
+          .expect(403);
+        expect(organizationServiceMock.findAll).not.toHaveBeenCalled();
+      },
+    );
+  });
+
+  describe('F-23: GET /organization/business-hours/sites/:id', () => {
+    const SITE = '243f5a18-4adc-4ca5-8cce-f55b70a3412e';
+    const url = `/api/v1/organization/business-hours/sites/${SITE}`;
+
+    it('responde 200 solo con id, nombre, estado y horario con hours.manage de empresa', async () => {
+      organizationServiceMock.findOne.mockResolvedValue({
+        id: SITE,
+        name: 'Sede norte',
+        code: 'NOR',
+        address: 'Calle de prueba 1',
+        isActive: true,
+        businessHoursMode: 'OVERRIDE',
+        businessHours: [{ dayOfWeek: 1, opensAt: '08:00', closesAt: '17:00' }],
+        assignments: [],
+      });
+
+      await request(app.getHttpServer())
+        .get(url)
+        .set('Authorization', 'Bearer hours-only-token')
+        .expect(200)
+        .expect(({ body }) => {
+          expect(body.data).toEqual({
+            id: SITE,
+            name: 'Sede norte',
+            isActive: true,
+            businessHoursMode: 'OVERRIDE',
+            businessHours: [{ dayOfWeek: 1, opensAt: '08:00', closesAt: '17:00' }],
+          });
+        });
+    });
+
+    it.each(['support-token', 'admin-site-scoped-token'])(
+      'responde 403 con %s: sin la clave, o con la clave solo de sede',
+      async (token) => {
+        organizationServiceMock.findOne.mockClear();
+        await request(app.getHttpServer())
+          .get(url)
+          .set('Authorization', `Bearer ${token}`)
+          .expect(403);
+        expect(organizationServiceMock.findOne).not.toHaveBeenCalled();
+      },
+    );
   });
 
   it('GET /api/v1/organization/sites retorna 401 sin JWT', async () => {

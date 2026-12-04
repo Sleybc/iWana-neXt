@@ -1,5 +1,6 @@
 import type { BadgeProps } from '@iwana/ui';
 import {
+  AccessPermissionKey,
   formatFullName,
   SlaBreachStatus,
   TicketFieldDecision,
@@ -241,9 +242,19 @@ export const ASSURANCE_INBOX_QUEUES: readonly AssuranceInboxQueueDefinition[] = 
   { value: 'all', label: 'Todos', filters: {} },
 ];
 
-/** Cola al entrar sin filtros (D2): «Todos» para quien administra; «Míos» para el resto. */
-export function getAssuranceDefaultInboxQueue(role: string | null | undefined): 'mine' | 'all' {
-  return role === UserRole.ADMIN ? 'all' : 'mine';
+/**
+ * Cola al entrar sin filtros (D2): «Todos» para quien administra la mesa de ayuda; «Míos» para el
+ * resto. Se decide por claves (ADR-120 D7): administrar = gestionar tickets de toda la empresa y
+ * sus políticas de plazo. Con eso los perfiles estándar conservan su cola: el administrador ve
+ * «Todos» y soporte, monitoreo y técnico siguen en «Míos».
+ */
+export function getAssuranceDefaultInboxQueue(
+  hasPermission: (permission: AccessPermissionKey) => boolean,
+): 'mine' | 'all' {
+  return hasPermission(AccessPermissionKey.ASSURANCE_TICKETS_MANAGE) &&
+    hasPermission(AccessPermissionKey.ASSURANCE_SLA_POLICIES_MANAGE)
+    ? 'all'
+    : 'mine';
 }
 
 export function formatAssuranceDateTime(value: string | Date | null | undefined): string {

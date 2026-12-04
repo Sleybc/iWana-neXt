@@ -212,10 +212,9 @@ export function useNavVisibility(): (item: NavItem) => ItemVisibility {
   const isTripwireActive =
     status === 'ready' && effectivePermissions.size === 0 && user?.role !== UserRole.ADMIN;
   // Degradado (el refetch falló) con permisos ya confirmados antes: se decide por ese último
-  // conjunto, sin mostrar a nadie lo que su perfil no incluye. Solo cuando nunca hubo uno no hay
-  // claves con qué decidir y se lista el menú completo: el API y el gate de página deciden.
-  const useStaticFiltering =
-    (status === 'degraded' && effectivePermissions.size === 0) || isTripwireActive;
+  // conjunto, sin mostrar a nadie lo que su perfil no incluye. Si nunca hubo uno no hay claves con
+  // qué decidir: menú mínimo (solo ítems sin gate) para no ofrecer enlaces que den 403 (CA-NAV-05).
+  const neverConfirmed = status === 'degraded' && effectivePermissions.size === 0;
 
   return (item) => {
     if (!item.permission) {
@@ -230,7 +229,11 @@ export function useNavVisibility(): (item: NavItem) => ItemVisibility {
       }
     }
 
-    if (useStaticFiltering) {
+    if (neverConfirmed) {
+      return 'hidden';
+    }
+
+    if (isTripwireActive) {
       return 'visible';
     }
 

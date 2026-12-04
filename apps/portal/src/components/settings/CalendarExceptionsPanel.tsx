@@ -16,11 +16,7 @@ import {
   Select,
   type SelectOption,
 } from '@iwana/ui';
-import {
-  organizationApi,
-  type OrganizationBusinessHoursExceptionSnapshot,
-  type OrganizationSiteSummary,
-} from '@/lib/api-client';
+import { organizationApi, type OrganizationBusinessHoursExceptionSnapshot } from '@/lib/api-client';
 import {
   PortalAlert,
   PortalDataTableHead,
@@ -36,6 +32,7 @@ import {
   portalWellClassName,
 } from '@/components/shared/portal-ui';
 import { formatDateOnlyEsCo } from '@/lib/format-date';
+import type { CalendarSiteOption } from './CalendarSiteHoursPanel';
 import { CALENDAR_SETTINGS_COPY } from './mod00-settings-labels';
 import { TimeFieldSelect } from '@/components/shared/TimeFieldSelect';
 
@@ -72,7 +69,7 @@ function toDateFromLocalDateValue(value: string): Date | undefined {
 
 function getExceptionSiteName(
   exception: OrganizationBusinessHoursExceptionSnapshot,
-  sites: OrganizationSiteSummary[],
+  sites: CalendarSiteOption[],
 ): string {
   const site = exception.organizationSiteId
     ? sites.find((candidate) => candidate.id === exception.organizationSiteId)
@@ -87,7 +84,7 @@ function getExceptionSiteName(
 
 interface Props {
   exceptions: OrganizationBusinessHoursExceptionSnapshot[];
-  sites: OrganizationSiteSummary[];
+  sites: CalendarSiteOption[];
   canEdit: boolean;
   onCreated: (exception: OrganizationBusinessHoursExceptionSnapshot) => void;
   onDeleted: (id: string) => void;

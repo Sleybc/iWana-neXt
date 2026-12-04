@@ -116,7 +116,7 @@ export class AccessControlController {
   })
   @ApiResponse({
     status: 400,
-    description: `Datos inválidos. \`${ACCESS_CONTROL_ERROR_CODES.PERMISSION_ADMIN_ONLY}\`: el rol de empresa incluye una clave de gobierno. \`${ACCESS_CONTROL_ERROR_CODES.PROFILE_PURPOSE_REQUIRED}\`: incluye un permiso con datos personales y no declara finalidad.`,
+    description: `Datos inválidos. \`${ACCESS_CONTROL_ERROR_CODES.PERMISSION_ADMIN_ONLY}\`: el rol de empresa incluye una clave de gobierno. \`${ACCESS_CONTROL_ERROR_CODES.PROFILE_PURPOSE_REQUIRED}\`: incluye un permiso con datos personales y no declara finalidad. \`${ACCESS_CONTROL_ERROR_CODES.PERMISSION_COMPANY_WIDE_ONLY}\`: un rol con sede incluye \`wfm.dispatch.read\` o \`wfm.dispatch.manage\`, que solo se asignan a nivel de empresa.`,
   })
   async createProfile(
     @Body(new ZodValidationPipe(createAccessProfileRequestSchema)) dto: CreateAccessProfileRequest,
@@ -139,7 +139,7 @@ export class AccessControlController {
   })
   @ApiResponse({
     status: 400,
-    description: `Datos inválidos. \`${ACCESS_CONTROL_ERROR_CODES.PERMISSION_ADMIN_ONLY}\`: el rol de empresa incluye una clave de gobierno. \`${ACCESS_CONTROL_ERROR_CODES.PROFILE_PURPOSE_REQUIRED}\`: incluye un permiso con datos personales y no declara finalidad.`,
+    description: `Datos inválidos. \`${ACCESS_CONTROL_ERROR_CODES.PERMISSION_ADMIN_ONLY}\`: el rol de empresa incluye una clave de gobierno. \`${ACCESS_CONTROL_ERROR_CODES.PROFILE_PURPOSE_REQUIRED}\`: incluye un permiso con datos personales y no declara finalidad. \`${ACCESS_CONTROL_ERROR_CODES.PERMISSION_COMPANY_WIDE_ONLY}\`: un rol con sede incluye \`wfm.dispatch.read\` o \`wfm.dispatch.manage\`, que solo se asignan a nivel de empresa.`,
   })
   async updateProfile(
     @Param('id', ParseUUIDPipe) id: string,
@@ -176,7 +176,7 @@ export class AccessControlController {
   })
   @ApiResponse({
     status: 400,
-    description: `Datos inválidos. \`${ACCESS_CONTROL_ERROR_CODES.PERMISSION_ADMIN_ONLY}\`: el rol de empresa incluye una clave de gobierno. \`${ACCESS_CONTROL_ERROR_CODES.PROFILE_PURPOSE_REQUIRED}\`: incluye un permiso con datos personales y no declara finalidad.`,
+    description: `Datos inválidos. \`${ACCESS_CONTROL_ERROR_CODES.PERMISSION_ADMIN_ONLY}\`: el rol de empresa incluye una clave de gobierno. \`${ACCESS_CONTROL_ERROR_CODES.PROFILE_PURPOSE_REQUIRED}\`: incluye un permiso con datos personales y no declara finalidad. \`${ACCESS_CONTROL_ERROR_CODES.PERMISSION_COMPANY_WIDE_ONLY}\`: un rol con sede incluye \`wfm.dispatch.read\` o \`wfm.dispatch.manage\`, que solo se asignan a nivel de empresa.`,
   })
   async replaceProfilePermissions(
     @Param('id', ParseUUIDPipe) id: string,

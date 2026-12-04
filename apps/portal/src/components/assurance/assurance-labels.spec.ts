@@ -1,4 +1,5 @@
 import {
+  AccessPermissionKey,
   ASSURANCE_WORK_QUEUES,
   ExecutionOrderResult,
   SlaBreachStatus,
@@ -13,6 +14,10 @@ import {
   TicketType,
   UserRole,
 } from '@iwana/shared';
+import {
+  STANDARD_TEMPLATE_DASHBOARD_KEYS,
+  STANDARD_TEMPLATE_TICKET_KEYS,
+} from '@/components/dashboard/dashboard-template-fixtures';
 import type { AssuranceTimelineEvent, InternalUser } from '@/lib/api-client';
 import {
   ASSURANCE_EMPTY_QUEUE_LABEL,
@@ -396,10 +401,35 @@ describe('Bandeja colas de trabajo (spec 2026-11-18 §3 B, J, D2)', () => {
     expect(byValue.fieldService).toEqual({ status: TicketStatus.FIELD_SERVICE_REQUESTED });
   });
 
-  it('D2: «Todos» para quien administra; «Míos» para soporte y técnico', () => {
-    expect(getAssuranceDefaultInboxQueue(UserRole.ADMIN)).toBe('all');
-    expect(getAssuranceDefaultInboxQueue(UserRole.SUPPORT)).toBe('mine');
-    expect(getAssuranceDefaultInboxQueue(UserRole.TECHNICIAN)).toBe('mine');
+  it('D2 (ADR-120 D7): «Todos» para quien administra la mesa; «Míos» para los demás perfiles estándar', () => {
+    const standard = Object.fromEntries(
+      [UserRole.ADMIN, UserRole.SUPPORT, UserRole.NOC, UserRole.TECHNICIAN, UserRole.AUDITOR].map(
+        (role) => [
+          role,
+          [
+            ...(STANDARD_TEMPLATE_DASHBOARD_KEYS[role] ?? []),
+            ...(STANDARD_TEMPLATE_TICKET_KEYS[role] ?? []),
+          ],
+        ],
+      ),
+    ) as Record<UserRole, AccessPermissionKey[]>;
+    const queueFor = (keys: readonly AccessPermissionKey[]) =>
+      getAssuranceDefaultInboxQueue((key) => keys.includes(key));
+
+    expect(queueFor(standard[UserRole.ADMIN])).toBe('all');
+    expect(queueFor(standard[UserRole.SUPPORT])).toBe('mine');
+    expect(queueFor(standard[UserRole.NOC])).toBe('mine');
+    expect(queueFor(standard[UserRole.TECHNICIAN])).toBe('mine');
+    expect(queueFor(standard[UserRole.AUDITOR])).toBe('mine');
+  });
+
+  it('D2: gestionar solo los asignados, o sin ninguna clave, no abre «Todos»', () => {
+    expect(
+      getAssuranceDefaultInboxQueue(
+        (key) => key === AccessPermissionKey.ASSURANCE_TICKETS_MANAGE_ASSIGNED,
+      ),
+    ).toBe('mine');
+    expect(getAssuranceDefaultInboxQueue(() => false)).toBe('mine');
   });
 
   it('el filtro de plazo tiene opciones con nombre de producto', () => {

@@ -172,6 +172,24 @@ describe('PagePermissionGate', () => {
     expect(retryMock).toHaveBeenCalledTimes(1);
   });
 
+  it('CA-NAV-05: sin conjunto confirmado y sin techo, el gate no monta contenido y al confirmarse el conjunto autoriza sin recargar', () => {
+    mockContext({ status: 'degraded' });
+    const { rerender } = renderGate();
+
+    expect(screen.queryByTestId('page-content')).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Ver usuarios y accesos' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
+    expect(retryMock).toHaveBeenCalledTimes(1);
+
+    mockContext({ status: 'ready', permissions: [AccessPermissionKey.CRM_SUBSCRIBERS_READ] });
+    rerender(
+      <PagePermissionGate permission={AccessPermissionKey.CRM_SUBSCRIBERS_READ}>
+        <p data-testid="page-content">Contenido protegido</p>
+      </PagePermissionGate>,
+    );
+    expect(screen.getByTestId('page-content')).toBeInTheDocument();
+  });
+
   it('F-07: degradado con permisos confirmados antes decide por ese conjunto', () => {
     mockContext({
       status: 'degraded',

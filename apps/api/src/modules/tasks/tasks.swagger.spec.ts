@@ -209,6 +209,9 @@ describe('TasksController Swagger', () => {
     expect(published.paths['/tasks/execution-orders/{id}/activities']?.get).toBeDefined();
     expect(published.paths['/tasks/execution-orders/{id}/item-usage']?.get).toBeDefined();
     expect(published.paths['/tasks/execution-orders/{id}/evidences']?.get).toBeDefined();
+    // B-23: el contrato no declara POST que el controlador no tiene (el alta va por /field-work y /evidence).
+    expect(published.paths['/tasks/execution-orders/{id}/activities']?.post).toBeUndefined();
+    expect(published.paths['/tasks/execution-orders/{id}/evidences']?.post).toBeUndefined();
     expect(
       (
         published.paths['/tasks/execution-orders/events/{eventId}/redrive']?.post as {

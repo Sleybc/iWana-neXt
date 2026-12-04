@@ -276,11 +276,45 @@ describe('P2 · J colas de servidor', () => {
 
   it('«Míos» pide workQueue=mine y no envía assignedUserId', async () => {
     mockAuth.user.role = UserRole.SUPPORT;
+    // Perfil de soporte: gestiona tickets pero no las políticas de plazo (ADR-120 D7).
+    mockHasPermission.mockImplementation((key: string) => key !== 'assurance.sla_policies.manage');
     render(<AssuranceClient />);
     await waitFor(() =>
       expect(listTicketsMock).toHaveBeenCalledWith(expect.objectContaining({ workQueue: 'mine' })),
     );
     expect(lastListCall().assignedUserId).toBeUndefined();
+  });
+
+  it('con los permisos llegando tarde no pide la lista hasta confirmarlos y abre en «Todos», sin pasar por «Míos»', async () => {
+    const permissions = mockPermissions as {
+      hasPermission: (key: string) => boolean;
+      status?: string;
+      effectivePermissions?: Set<string>;
+    };
+    permissions.status = 'loading';
+    permissions.effectivePermissions = new Set();
+    mockHasPermission.mockReturnValue(false);
+    const confirmedHasPermission = mockPermissions.hasPermission;
+    try {
+      const view = render(<AssuranceClient />);
+      expect(listTicketsMock).not.toHaveBeenCalled();
+
+      permissions.status = 'ready';
+      permissions.effectivePermissions = new Set(['assurance.tickets.manage']);
+      mockHasPermission.mockReturnValue(true);
+      // Como el contexto real, que entrega una función nueva al confirmar el conjunto.
+      permissions.hasPermission = (key: string) => mockHasPermission(key) as boolean;
+      view.rerender(<AssuranceClient />);
+
+      await waitFor(() => expect(listTicketsMock).toHaveBeenCalled());
+      expect(listTicketsMock.mock.calls.every(([params]) => params?.workQueue === 'all')).toBe(
+        true,
+      );
+    } finally {
+      permissions.hasPermission = confirmedHasPermission;
+      delete permissions.status;
+      delete permissions.effectivePermissions;
+    }
   });
 
   it('D1: «Todos» por defecto pide workQueue=all', async () => {

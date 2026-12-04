@@ -24,6 +24,7 @@ import {
   type CreateAccessProfileRequest,
   isAccessProfileEffectiveForUser,
   isAdminOnlyPermissionKey,
+  isCompanyWideOnlyPermissionKey,
   isInternalUserRole,
   isPlatformOnlyRole,
   type UpdateAccessProfileRequest,
@@ -241,6 +242,7 @@ export class AccessControlService {
         baseRoleConstraint: dto.baseRoleConstraint ?? null,
         purpose: dto.purpose ?? null,
       });
+      this.assertCompanyWideKeys(dto.scopeSiteId, permissionKeys);
       const ceiling = await this.ceilingFor(qr.manager, ctx.tenantId, auditContext);
       this.accessEscalationService.assertKeysWithin(ceiling, permissionKeys);
 
@@ -332,6 +334,11 @@ export class AccessControlService {
           purpose: dto.purpose !== undefined ? dto.purpose : profile.purpose,
         });
       }
+
+      // Sobre la sede final, al fijarla o al reactivar el rol (SECD7-01); renombrar o desactivar no lo exige.
+      const nextSiteId = dto.scopeSiteId !== undefined ? dto.scopeSiteId : profile.scopeSiteId;
+      if (dto.scopeSiteId || (dto.isActive === true && !profile.isActive))
+        this.assertCompanyWideKeys(nextSiteId, before.permissions);
 
       // Anti escalada: reactivar o ampliar el alcance de sede vuelve a conceder sus claves.
       const ceiling = await this.ceilingFor(qr.manager, ctx.tenantId, auditContext);
@@ -448,6 +455,7 @@ export class AccessControlService {
         baseRoleConstraint: profile.baseRoleConstraint,
         purpose: profile.purpose,
       });
+      this.assertCompanyWideKeys(profile.scopeSiteId, dto.permissionKeys);
       const ceiling = await this.ceilingFor(qr.manager, ctx.tenantId, auditContext);
       this.accessEscalationService.assertKeysWithin(ceiling, dto.permissionKeys);
 
@@ -1284,6 +1292,23 @@ export class AccessControlService {
           'El rol de empresa incluye permisos con datos personales: escribe para qué los usará.',
       });
     }
+  }
+
+  /**
+   * B-13/F-22: las claves de `COMPANY_WIDE_ONLY_PERMISSION_KEYS` no se conceden con alcance de
+   * sede; el rol de sede que las trae se rechaza en vez de ignorarlas en silencio.
+   */
+  private assertCompanyWideKeys(
+    scopeSiteId: string | null | undefined,
+    permissionKeys: readonly string[],
+  ): void {
+    if (!scopeSiteId) return;
+    const offending = permissionKeys.filter(isCompanyWideOnlyPermissionKey);
+    if (offending.length === 0) return;
+    throw new BadRequestException({
+      code: ACCESS_CONTROL_ERROR_CODES.PERMISSION_COMPANY_WIDE_ONLY,
+      message: `Los permisos ${offending.join(', ')} solo se asignan a nivel de empresa, no a una sede.`,
+    });
   }
 
   private async replaceProfilePermissionsInternal(

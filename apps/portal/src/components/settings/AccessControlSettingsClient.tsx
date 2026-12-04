@@ -38,6 +38,7 @@ import {
   accessProfilePurposeSchema,
   accessProfileRequiresPurpose,
   isAdminOnlyPermissionKey,
+  isCompanyWideOnlyPermissionKey,
 } from '@iwana/shared';
 import { useAuth } from '@/components/auth/AuthProvider';
 import { usePermissions } from '@/components/access-control/permissions-context';
@@ -257,6 +258,9 @@ function mapAccessControlError(
     }
     if (error.status === 403) {
       return ACCESS_SETTINGS_COPY.forbiddenProfilesError;
+    }
+    if (error.code === ACCESS_CONTROL_ERROR_CODES.PERMISSION_COMPANY_WIDE_ONLY) {
+      return ACCESS_SETTINGS_COPY.companyOnlyPermissionError;
     }
     if (error.code === ACCESS_CONTROL_ERROR_CODES.PERMISSION_ADMIN_ONLY) {
       return ACCESS_SETTINGS_COPY.adminOnlyPermissionError;
@@ -1708,20 +1712,32 @@ export function AccessControlSettingsClient() {
 
                       {filteredActivePermissions.length > 0 ? (
                         <div className="grid gap-2">
-                          {filteredActivePermissions.map((permission) => (
-                            <CheckboxCard
-                              key={permission.id}
-                              label={permission.description}
-                              description={
-                                permission.personalData
-                                  ? ACCESS_SETTINGS_COPY.personalDataPermissionHint
-                                  : undefined
-                              }
-                              checked={draftPermissionKeys.includes(permission.permissionKey)}
-                              disabled={!canWrite}
-                              onChange={() => togglePermission(permission.permissionKey)}
-                            />
-                          ))}
+                          {filteredActivePermissions.map((permission) => {
+                            // Un perfil limitado a una sede no admite las claves solo de empresa: si ya
+                            // la trae, la casilla sirve únicamente para quitarla; si no, no se marca.
+                            const companyOnlyScoped =
+                              profileForPermissions?.scopeSiteId != null &&
+                              isCompanyWideOnlyPermissionKey(permission.permissionKey);
+                            const isChecked = draftPermissionKeys.includes(
+                              permission.permissionKey,
+                            );
+                            return (
+                              <CheckboxCard
+                                key={permission.id}
+                                label={permission.description}
+                                description={
+                                  companyOnlyScoped
+                                    ? ACCESS_SETTINGS_COPY.companyOnlyPermissionHint
+                                    : permission.personalData
+                                      ? ACCESS_SETTINGS_COPY.personalDataPermissionHint
+                                      : undefined
+                                }
+                                checked={isChecked}
+                                disabled={!canWrite || (companyOnlyScoped && !isChecked)}
+                                onChange={() => togglePermission(permission.permissionKey)}
+                              />
+                            );
+                          })}
                         </div>
                       ) : (
                         <PortalEmptyState

@@ -8,6 +8,11 @@ describe('getAccessModuleLabel', () => {
     ['parties', 'Terceros'],
     ['network', 'Red'],
     ['privacy', 'Datos personales'],
+    ['portal', 'Búsqueda global'],
+    ['organization', 'Sedes y horarios'],
+    ['access', 'Perfiles y asignaciones'],
+    ['wfm', 'Operaciones de campo'],
+    ['crm', 'Suscriptores y oportunidades'],
   ])('el módulo «%s» se muestra como «%s», no como «Sección»', (moduleKey, label) => {
     expect(getAccessModuleLabel(moduleKey)).toBe(label);
   });

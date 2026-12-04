@@ -20,8 +20,12 @@ import { UserRole } from '../../enums/user-role.enum';
  *
  * v1.3 (ADR-120 ola 7, D-5 y claves congeladas v1.0 del encargo, aprobadas por AI-EM-ARCH): entra
  * `tenant.settings.manage` en `ADMIN_ONLY` (`features.mfa_required_all` exige MFA a toda la empresa).
+ *
+ * v1.4 (deuda ADR-120 D7, B-13/F-22, decisión del usuario): aditiva. `COMPANY_WIDE_ONLY_PERMISSION_KEYS`
+ * (`wfm.dispatch.read` y `wfm.dispatch.manage`) solo se conceden a un rol de empresa sin sede, y el
+ * código `ACCESS_PERMISSION_COMPANY_WIDE_ONLY` rechaza con 400 el intento contrario.
  */
-export const ACCESS_CONTROL_CONTRACT_VERSION = '1.3' as const;
+export const ACCESS_CONTROL_CONTRACT_VERSION = '1.4' as const;
 
 /** Claves de gobierno: solo las da el acceso completo de ADMIN, nunca un rol de empresa (RF-ACC-24). */
 export const ADMIN_ONLY_PERMISSION_KEYS = [
@@ -38,6 +42,24 @@ const ADMIN_ONLY_PERMISSION_KEY_SET: ReadonlySet<string> = new Set(ADMIN_ONLY_PE
 
 export function isAdminOnlyPermissionKey(permissionKey: string): boolean {
   return ADMIN_ONLY_PERMISSION_KEY_SET.has(permissionKey);
+}
+
+/**
+ * Claves que solo se conceden a nivel de empresa: la agenda de todo el personal no se parte por sede
+ * (B-13/F-22). Un rol con `scopeSiteId` no puede incluirlas; el portal las oculta en el editor de
+ * ese rol.
+ */
+export const COMPANY_WIDE_ONLY_PERMISSION_KEYS = [
+  AccessPermissionKey.WFM_DISPATCH_READ,
+  AccessPermissionKey.WFM_DISPATCH_MANAGE,
+] as const satisfies readonly AccessPermissionKey[];
+
+const COMPANY_WIDE_ONLY_PERMISSION_KEY_SET: ReadonlySet<string> = new Set(
+  COMPANY_WIDE_ONLY_PERMISSION_KEYS,
+);
+
+export function isCompanyWideOnlyPermissionKey(permissionKey: string): boolean {
+  return COMPANY_WIDE_ONLY_PERMISSION_KEY_SET.has(permissionKey);
 }
 
 /** Categorías externas: no reciben roles de empresa (RF-ACC-22). */
@@ -57,6 +79,8 @@ export function isInternalUserRole(role: string): boolean {
 export const ACCESS_CONTROL_ERROR_CODES = {
   /** Una clave `ADMIN_ONLY` en un rol de empresa. */
   PERMISSION_ADMIN_ONLY: 'ACCESS_PERMISSION_ADMIN_ONLY',
+  /** Una clave de `COMPANY_WIDE_ONLY_PERMISSION_KEYS` en un rol con alcance de sede. */
+  PERMISSION_COMPANY_WIDE_ONLY: 'ACCESS_PERMISSION_COMPANY_WIDE_ONLY',
   /** Rol de empresa con una clave de dato personal y sin finalidad. */
   PROFILE_PURPOSE_REQUIRED: 'ACCESS_PROFILE_PURPOSE_REQUIRED',
   /** Escritura de la categoría ADMIN por quien no puede hacerla (RF-ACC-25). */

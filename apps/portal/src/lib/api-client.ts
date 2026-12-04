@@ -5249,6 +5249,11 @@ export interface OrganizationBusinessHoursExceptionSnapshot {
   createdAt: string;
 }
 
+export type OrganizationHoursSiteDetail = Pick<
+  OrganizationSiteDetail,
+  'id' | 'name' | 'isActive' | 'businessHoursMode' | 'businessHours'
+>;
+
 export interface OrganizationSiteDetail extends OrganizationSiteSummary {
   siteType: OrganizationSiteType;
   address: string | null;
@@ -5440,6 +5445,27 @@ export const organizationApi = {
       tenantSlug,
     );
   },
+
+  /** Sedes para elegir el horario con solo `organization.hours.manage` (F-23): id, nombre y estado. */
+  listHoursSites: (params?: { page?: number; limit?: number }, tenantSlug?: string) => {
+    const searchParams = new URLSearchParams();
+    if (params?.page != null) searchParams.set('page', String(params.page));
+    if (params?.limit != null) searchParams.set('limit', String(params.limit));
+    const query = searchParams.toString();
+    return request<ListResponse<Pick<OrganizationSiteSummary, 'id' | 'name' | 'isActive'>>>(
+      `/organization/business-hours/sites${query ? `?${query}` : ''}`,
+      { returnFullResponse: true },
+      tenantSlug,
+    );
+  },
+
+  /** Detalle del horario de una sede con solo `organization.hours.manage` (F-23). */
+  getHoursSite: (id: string, tenantSlug?: string) =>
+    request<OrganizationHoursSiteDetail>(
+      `/organization/business-hours/sites/${id}`,
+      undefined,
+      tenantSlug,
+    ),
 
   get: (id: string, tenantSlug?: string) =>
     request<OrganizationSiteDetail>(`/organization/sites/${id}`, undefined, tenantSlug),

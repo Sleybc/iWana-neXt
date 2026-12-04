@@ -620,6 +620,8 @@ describe('Bandeja paso 1 (spec 2026-11-18 §3 A, B, F, G, H, I)', () => {
 
   it('D2: soporte entra en «Míos»: el listado pide sus tickets', async () => {
     mockAuth.user.role = UserRole.SUPPORT;
+    // Perfil de soporte: gestiona tickets pero no las políticas de plazo (ADR-120 D7).
+    mockHasPermission.mockImplementation((key: string) => key !== 'assurance.sla_policies.manage');
     render(<AssuranceClient />);
     await waitFor(() =>
       // P2 (§3 J): «Míos» es la cola del servidor, no un filtro por responsable.
@@ -814,6 +816,8 @@ describe('Bandeja P1 · correcciones tras QA1 (bandeja)', () => {
   it('Corr. 2: soporte con «Míos» vacío ve un estado propio de la cola con salida a «Todos»', async () => {
     const user = userEvent.setup();
     mockAuth.user.role = UserRole.SUPPORT;
+    // Perfil de soporte: gestiona tickets pero no las políticas de plazo (ADR-120 D7).
+    mockHasPermission.mockImplementation((key: string) => key !== 'assurance.sla_policies.manage');
     listTicketsMock.mockResolvedValue(emptyPage as never);
     render(<AssuranceClient />);
     expect(await screen.findByText('No tienes tickets asignados')).toBeInTheDocument();

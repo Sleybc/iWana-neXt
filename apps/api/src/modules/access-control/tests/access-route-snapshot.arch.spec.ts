@@ -41,7 +41,7 @@ describe('Foto congelada de acceso de las rutas de tenant', () => {
     expect(diffSnapshots(fixture, current)).toEqual([...fixture.admittedDifferences].sort());
   });
 
-  it('lista las cuatro diferencias de la ola 0, las dos de la ola 1, una por cada ola de la 2 a la 8, la H-11 de la deuda D2 y B-17 y F-15 de la D3, y ninguna otra (plan)', () => {
+  it('lista las cuatro diferencias de la ola 0, las dos de la ola 1, una por cada ola de la 2 a la 8, la H-11 de la deuda D2, B-17 y F-15 de la D3 y F-23 de la D7, y ninguna otra (plan)', () => {
     expect(fixture.planDifferences.map((entry) => entry.split(':')[0])).toEqual([
       'RF-ACC-26',
       'RF-ACC-25',
@@ -58,6 +58,7 @@ describe('Foto congelada de acceso de las rutas de tenant', () => {
       'Ola 8 (B3, D-1, D-3 y D-8)',
       'Deuda D2 (H-11)',
       'Deuda D3 (B-17, F-15)',
+      'Deuda D7 (F-23)',
     ]);
   });
 
@@ -101,14 +102,17 @@ describe('Foto congelada de acceso de las rutas de tenant', () => {
         OLA8_ROUTE.test(entry.slice(6).split(' :: ')[0] ?? ''),
     };
     // Deuda D2 (H-11): `GET /wfm/visit-requests` admite también `wfm.visit_requests.read` (SALES lista).
-    const deudaD2H11 = new Set([
+    // Deuda D7 (F-23): rutas nuevas de sedes para el horario, solo `added`.
+    const admittedDebtDifferences = new Set([
+      'route GET /organization/business-hours/sites :: added',
+      'route GET /organization/business-hours/sites/:id :: added',
       'route GET /wfm/visit-requests :: allowed[SALES] gained',
       'route GET /wfm/visit-requests :: scope',
     ]);
     expect(
       fixture.admittedDifferences.filter(
         (entry) =>
-          !deudaD2H11.has(entry) &&
+          !admittedDebtDifferences.has(entry) &&
           !DEUDA_D3.test(entry) &&
           !ola8Route.test(entry) &&
           !ola7Route.test(entry) &&

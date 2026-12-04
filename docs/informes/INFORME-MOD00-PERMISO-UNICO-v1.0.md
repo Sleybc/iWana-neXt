@@ -1308,3 +1308,18 @@ Plan: [2026-12-04-adr120-deuda](../plans/2026-12-04-adr120-deuda.md). G6.5 previ
 - **Pruebas:** `packages/ui` 18/192 → 19/201; portal crm/subscribers, assurance y settings 120/1973; scheduling 31/349 (`SchedulingClient.spec` 44 → 58); web tenants 51. Lint 0 errores y typecheck limpio en ui, portal y web; `playwright --list` del portal carga los 431 tests.
 - **Deuda nueva:** contraste del borde por defecto de `Input` y `Textarea` (`gray-300` sobre blanco, 1,47:1, bajo WCAG 1.4.11); 71 textareas crudos restantes en el portal; prueba con `node:test` del helper de tenant desechable.
 - **No se verificó:** E2E (API de desarrollo apagada) ni el seed de AUDITOR contra base real; el borrado estricto del helper puede volver rojo en el primer G6.5 un spec que hoy limpiaba en silencio.
+
+### D7 — Decisiones (2026-12-04)
+
+Decisiones del usuario: **B-28** suspensión por clave completa aceptada (falla cerrando; el ADMIN la resuelve al confirmar); **B-05** `DEMOTE` sigue limitado a categorías internas; **B-13/F-22** `wfm.dispatch.*` solo de empresa, sin dividir `dispatch.read`; **CA-NAV-05** menú mínimo sin permisos confirmados. Aceptado por AI-EM-ARCH: **F-18** (plantillas WFM en `@iwana/shared`; el portal conserva la copia de prueba).
+
+- **B-13/F-22:** 400 `ACCESS_PERMISSION_COMPANY_WIDE_ONLY` al crear un perfil con sede y `dispatch.*`, al reemplazar sus permisos manteniéndolas, al fijarle sede o al reactivarlo (SECD7-01); renombrar, desactivar o quitar la sede de un perfil antiguo sigue permitido. `COMPANY_WIDE_ONLY_PERMISSION_KEYS` en `@iwana/shared` (contrato de access-control 1.3 → 1.4, aditivo). En el editor, la clave solo puede desmarcarse en un perfil con sede. En el estable: 0 perfiles de sede con esas claves, incluidos los inactivos.
+- **CA-NAV-05:** sin conjunto confirmado el menú muestra solo Inicio y «Reintentar»; spec `2026-08-28-mod00-convergencia-nav-gates-ux` enmendada.
+- **Bandeja de tickets:** la cola predeterminada sale de claves («Todos» con `tickets.manage` y `sla_policies.manage`; equivalente por plantilla estándar) y se decide solo con permisos confirmados.
+- **B-23:** el contrato `tasks-execution-orders.v1.json` deja de declarar `POST /{id}/activities` y `/evidences`, que no existen.
+- **F-23:** rutas `GET /organization/business-hours/sites` y `/sites/:id` con `organization.hours.manage` de empresa (id, nombre, estado y horario); el calendario las usa sin `sites.read`. Diferencias admitidas «Deuda D7 (F-23)» en la foto de acceso.
+- **F-12 / F-24:** copy del aviso del simulador tributario y de las secciones del editor de accesos.
+- **Revisiones:** `sec-eng` GO (SECD7-01 corregido); `test-change-reviewer`: dos regresiones (detalle de sede con solo `hours.manage`; perfil de sede con `dispatch.*` que no se podía guardar) y la bandeja con permisos tardíos, corregidas.
+- **Pruebas:** API access-control 34/546, organization + access-control 44/679 antes de las últimas pruebas de B-13, tasks 43/850, `@iwana/shared` 73/977; portal layout, access-control, assurance, commercial y settings 90/1567. Typecheck y lint sin errores en API y portal.
+- **Deuda nueva:** SECD7-02 (la regla solo vive en la aplicación; aplicarla en importaciones o plantillas por sede si aparecen); SECD7-03 (la ruta de sedes arma el resumen completo antes de proyectar); composición del inicio para perfiles personalizados sigue genérica por clave.
+- **No se verificó:** E2E ni navegador.

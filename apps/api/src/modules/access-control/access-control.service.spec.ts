@@ -1167,6 +1167,180 @@ describe('AccessControlService', () => {
     expect(manager.delete).not.toHaveBeenCalled();
   });
 
+  describe('B-13/F-22: las claves wfm.dispatch.* solo se conceden a nivel de empresa', () => {
+    const SITE_ID = '00000000-0000-4000-8000-000000000001';
+    const DISPATCH_KEYS = [
+      AccessPermissionKey.WFM_DISPATCH_READ,
+      AccessPermissionKey.WFM_DISPATCH_MANAGE,
+    ];
+    const catalog = DISPATCH_KEYS.map((permissionKey) => ({
+      permissionKey,
+      availability: AccessPermissionAvailability.ASSIGNABLE,
+      personalData: false,
+      isActive: true,
+    }));
+    const companyWideRejection = {
+      response: { code: ACCESS_CONTROL_ERROR_CODES.PERMISSION_COMPANY_WIDE_ONLY },
+    };
+
+    it('crear un rol de sede con una clave de despacho se rechaza con 400 y no guarda', async () => {
+      const manager = mockCatalogManager(catalog);
+
+      await expect(
+        service.createProfile({
+          name: 'Despacho de sede',
+          permissionKeys: [AccessPermissionKey.WFM_DISPATCH_READ],
+          scopeSiteId: SITE_ID,
+        }),
+      ).rejects.toMatchObject({ status: 400, ...companyWideRejection });
+      expect(manager.save).not.toHaveBeenCalledWith(AccessProfile, expect.anything());
+    });
+
+    it('crear un rol de sede sin claves de despacho, o uno de empresa con ellas, no se rechaza', async () => {
+      const manager = mockCatalogManager(catalog);
+      manager.findOne.mockImplementation(async (_entity, options?: { where?: object }) =>
+        options?.where && 'name' in options.where
+          ? null
+          : { id: 'profile-new', isSystem: false, isActive: true },
+      );
+
+      await service.createProfile({ name: 'Sede vacía', permissionKeys: [], scopeSiteId: SITE_ID });
+      await service.createProfile({ name: 'Empresa', permissionKeys: DISPATCH_KEYS });
+
+      expect(manager.save).toHaveBeenCalledWith(
+        AccessProfile,
+        expect.objectContaining({ name: 'Empresa', scopeSiteId: null }),
+      );
+    });
+
+    it('reemplazar los permisos de un rol de sede con una clave de despacho se rechaza antes de borrar', async () => {
+      const manager = mockCatalogManager(catalog);
+      manager.findOne.mockResolvedValue({
+        id: 'profile-site',
+        isSystem: false,
+        isActive: true,
+        baseRoleConstraint: null,
+        purpose: null,
+        scopeSiteId: SITE_ID,
+      });
+
+      await expect(
+        service.replaceProfilePermissions('profile-site', {
+          permissionKeys: [AccessPermissionKey.WFM_DISPATCH_MANAGE],
+        }),
+      ).rejects.toMatchObject(companyWideRejection);
+      expect(manager.delete).not.toHaveBeenCalled();
+    });
+
+    it('reactivar un rol de sede inactivo que conserva claves de despacho se rechaza (SECD7-01)', async () => {
+      const manager = mockCatalogManager(catalog);
+      manager.findOne.mockResolvedValue({
+        id: 'profile-site-off',
+        name: 'Despacho de sede',
+        isSystem: false,
+        isActive: false,
+        baseRoleConstraint: null,
+        purpose: null,
+        scopeSiteId: SITE_ID,
+      });
+      jest
+        .spyOn(service as unknown as { loadProfileView: () => Promise<unknown> }, 'loadProfileView')
+        .mockResolvedValue({ permissions: DISPATCH_KEYS, standardTemplateRole: null });
+
+      await expect(
+        service.updateProfile('profile-site-off', { isActive: true }),
+      ).rejects.toMatchObject(companyWideRejection);
+      expect(manager.save).not.toHaveBeenCalledWith(AccessProfile, expect.anything());
+    });
+
+    describe('un rol de sede anterior que ya trae wfm.dispatch.read', () => {
+      function legacySiteProfile() {
+        const manager = mockCatalogManager(catalog);
+        manager.findOne.mockResolvedValue({
+          id: 'profile-legacy',
+          name: 'Despacho de sede',
+          isSystem: false,
+          isActive: true,
+          baseRoleConstraint: null,
+          purpose: null,
+          scopeSiteId: SITE_ID,
+        });
+        jest
+          .spyOn(
+            service as unknown as { loadProfileView: () => Promise<unknown> },
+            'loadProfileView',
+          )
+          .mockResolvedValue({
+            permissions: [AccessPermissionKey.WFM_DISPATCH_READ],
+            standardTemplateRole: null,
+          });
+        return manager;
+      }
+
+      it.each([
+        ['renombrarlo', { name: 'Despacho renombrado' }],
+        ['desactivarlo', { isActive: false }],
+        ['quitarle la sede', { scopeSiteId: null }],
+      ])('se puede %s', async (_caso, dto) => {
+        const manager = legacySiteProfile();
+
+        await service.updateProfile('profile-legacy', dto);
+
+        expect(manager.save).toHaveBeenCalledWith(
+          AccessProfile,
+          expect.objectContaining({ id: 'profile-legacy' }),
+        );
+      });
+
+      it('reemplazar sus permisos sin la clave pasa', async () => {
+        const manager = legacySiteProfile();
+
+        await service.replaceProfilePermissions('profile-legacy', { permissionKeys: [] });
+
+        expect(manager.delete).toHaveBeenCalled();
+      });
+
+      it('reemplazarlos manteniendo la clave da 400', async () => {
+        const manager = legacySiteProfile();
+
+        await expect(
+          service.replaceProfilePermissions('profile-legacy', {
+            permissionKeys: [AccessPermissionKey.WFM_DISPATCH_READ],
+          }),
+        ).rejects.toMatchObject({ status: 400, ...companyWideRejection });
+        expect(manager.delete).not.toHaveBeenCalled();
+      });
+    });
+
+    it('fijar una sede a un rol que ya trae claves de despacho se rechaza; renombrarlo sin tocar la sede no', async () => {
+      const manager = mockCatalogManager(catalog);
+      const profile = {
+        id: 'profile-company',
+        name: 'Despacho',
+        isSystem: false,
+        isActive: true,
+        baseRoleConstraint: null,
+        purpose: null,
+        scopeSiteId: null,
+      };
+      manager.findOne.mockResolvedValue(profile);
+      jest
+        .spyOn(service as unknown as { loadProfileView: () => Promise<unknown> }, 'loadProfileView')
+        .mockResolvedValue({ permissions: DISPATCH_KEYS, standardTemplateRole: null });
+
+      await expect(
+        service.updateProfile('profile-company', { scopeSiteId: SITE_ID }),
+      ).rejects.toMatchObject(companyWideRejection);
+      expect(manager.save).not.toHaveBeenCalledWith(AccessProfile, expect.anything());
+
+      await service.updateProfile('profile-company', { name: 'Despacho general' });
+      expect(manager.save).toHaveBeenCalledWith(
+        AccessProfile,
+        expect.objectContaining({ name: 'Despacho general' }),
+      );
+    });
+  });
+
   describe('confirmación de suspensiones D7.4 (ADR-120 ola 2, SR2-05)', () => {
     const NETWORK_KEYS = [
       AccessPermissionKey.NETWORK_CATALOG_READ,

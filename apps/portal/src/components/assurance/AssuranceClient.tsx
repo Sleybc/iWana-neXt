@@ -141,7 +141,12 @@ function AssuranceClientInner() {
   const ticketIdParam = searchParams.get(ASSURANCE_TICKET_QUERY_KEY);
   const createFromParam = searchParams.get(ASSURANCE_CREATE_FROM_QUERY_KEY);
   const { user, isLoading: authLoading } = useAuth();
-  const { hasPermission } = usePermissions();
+  const { hasPermission, status: permissionsStatus, effectivePermissions } = usePermissions();
+  // La cola inicial sale de las claves: hasta confirmar un conjunto no se pide la lista, para no
+  // abrir en «Míos» y saltar a «Todos» (ADR-120 D7).
+  const permissionsPending =
+    permissionsStatus === 'loading' ||
+    (permissionsStatus === 'degraded' && effectivePermissions.size === 0);
   const canManageWfmSchedule = hasPermission(AccessPermissionKey.WFM_SCHEDULE_MANAGE);
   // K: sin `list`, `read` ni `read_assigned` de suscriptores el servidor solo busca por número y
   // asunto (spec §4; ADR-120 SR-07).
@@ -211,8 +216,8 @@ function AssuranceClientInner() {
 
   const randomAccess = ticketsMeta.capabilities.randomAccess === true;
   const inboxQueue = useMemo(
-    () => resolveInboxQueue(urlFilters, getAssuranceDefaultInboxQueue(user?.role)),
-    [urlFilters, user?.role],
+    () => resolveInboxQueue(urlFilters, getAssuranceDefaultInboxQueue(hasPermission)),
+    [urlFilters, hasPermission],
   );
 
   const listFilters = useMemo((): ListAssuranceTicketsParams => {
@@ -399,12 +404,12 @@ function AssuranceClientInner() {
       return;
     }
 
-    if (!user || !canViewAssurance) {
+    if (!user || !canViewAssurance || permissionsPending) {
       return;
     }
 
     void loadTicketsPage(listFilters, { soft: true, withChrome: !hasLoadedOnceRef.current });
-  }, [authLoading, canViewAssurance, listFilters, loadTicketsPage, user]);
+  }, [authLoading, canViewAssurance, listFilters, loadTicketsPage, permissionsPending, user]);
 
   const selectInboxQueue = useCallback(
     (queue: AssuranceInboxQueue) => {

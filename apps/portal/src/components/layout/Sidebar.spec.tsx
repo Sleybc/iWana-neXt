@@ -1,5 +1,5 @@
 import React from 'react';
-import { act, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { AccessPermissionKey, UserRole } from '@iwana/shared';
 import userEvent from '@testing-library/user-event';
 import { TooltipProvider } from '@iwana/ui';
@@ -983,18 +983,37 @@ describe('Sidebar', () => {
       expect(screen.queryByText('Cargando navegación')).not.toBeInTheDocument();
     });
 
-    it('CA-NAV-05: con el endpoint en error degrada al filtrado estático sin mensajes', () => {
-      mockPermissionsStatus('degraded');
+    it('CA-NAV-05: sin conjunto confirmado el menú queda en Inicio con aviso y Reintentar', () => {
+      const retry = jest.fn();
+      usePermissionsMock.mockReturnValue({
+        status: 'degraded',
+        effectivePermissions: new Set(),
+        hasPermission: () => false,
+        hasAnyPermission: () => false,
+        retry,
+      });
 
       renderSidebar();
 
-      // Filtrado estático: mismos ítems que hoy para SUPPORT
-      expect(screen.getByRole('link', { name: 'Mesa de ayuda' })).toBeInTheDocument();
-      expect(screen.getByRole('link', { name: 'Operaciones' })).toBeInTheDocument();
-      expect(screen.queryByText(/No pudimos/i)).not.toBeInTheDocument();
-      expect(screen.getByRole('navigation', { name: 'Menú principal' })).not.toHaveAttribute(
-        'aria-busy',
-      );
+      const nav = screen.getByRole('navigation', { name: 'Menú principal' });
+      expect(within(nav).getByRole('link', { name: 'Inicio' })).toBeInTheDocument();
+      // Ningún enlace que pueda dar 403: solo Inicio.
+      expect(within(nav).getAllByRole('link')).toHaveLength(1);
+      expect(within(nav).queryByRole('link', { name: 'Mesa de ayuda' })).not.toBeInTheDocument();
+      expect(within(nav).getByText('No pudimos cargar tu menú completo.')).toBeInTheDocument();
+      expect(nav).not.toHaveAttribute('aria-busy');
+
+      fireEvent.click(within(nav).getByRole('button', { name: 'Reintentar' }));
+      expect(retry).toHaveBeenCalledTimes(1);
+    });
+
+    it('CA-NAV-05: con permisos cargando por primera vez no hay aviso ni menú completo', () => {
+      mockPermissionsStatus('loading');
+
+      renderSidebar();
+
+      expect(screen.queryByText('No pudimos cargar tu menú completo.')).not.toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: 'Mesa de ayuda' })).not.toBeInTheDocument();
     });
 
     it('F-07: degradado con permisos confirmados antes decide por ese conjunto, no por el menú completo', () => {

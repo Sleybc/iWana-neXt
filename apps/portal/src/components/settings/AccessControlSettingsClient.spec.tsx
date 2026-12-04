@@ -1111,6 +1111,122 @@ describe('AccessControlSettingsClient', () => {
     requestAnimationFrameSpy.mockRestore();
   });
 
+  it('B-13/F-22: en un perfil limitado a una sede, las claves de despacho no se pueden marcar y explican por qué', async () => {
+    const { accessControlApi } = jest.requireMock('@/lib/api-client') as {
+      accessControlApi: { listPermissions: jest.Mock; listProfiles: jest.Mock };
+    };
+    const dispatchPermission = {
+      ...permissionsCatalog.permissions[2]!,
+      id: 'perm-dispatch',
+      permissionKey: AccessPermissionKey.WFM_DISPATCH_READ,
+      action: 'read',
+      description: 'Ver el despacho de campo',
+    };
+    accessControlApi.listPermissions.mockResolvedValue({
+      ...permissionsCatalog,
+      permissions: [...permissionsCatalog.permissions, dispatchPermission],
+    });
+    const scopedProfile = (id: string, name: string, scopeSiteId: string | null) => ({
+      ...profiles[2]!,
+      id,
+      name,
+      scopeSiteId,
+      permissions: [AccessPermissionKey.WFM_WORK_ORDERS_EXECUTE],
+    });
+    accessControlApi.listProfiles.mockResolvedValue([
+      scopedProfile('profile-site', 'Perfil de una sede', '7b1f6d6e-6b0a-4c0e-9d6e-0f6f1d2c3b4a'),
+      scopedProfile('profile-company', 'Perfil de toda la empresa', null),
+    ]);
+
+    renderAsAdmin();
+
+    fireEvent.click(
+      (
+        await screen.findAllByRole('button', { name: 'Gestionar accesos de Perfil de una sede' })
+      )[0]!,
+    );
+    const lockedBox = await screen.findByLabelText(/Ver el despacho de campo/);
+    expect(lockedBox).toBeDisabled();
+    expect(lockedBox).not.toBeChecked();
+    expect(
+      screen.getByText(
+        'Solo se concede a toda la empresa: un perfil limitado a una sede no puede incluirlo.',
+      ),
+    ).toBeInTheDocument();
+
+    fireEvent.click(
+      (
+        await screen.findAllByRole('button', {
+          name: 'Gestionar accesos de Perfil de toda la empresa',
+        })
+      )[0]!,
+    );
+    expect(await screen.findByLabelText(/Ver el despacho de campo/)).toBeEnabled();
+    expect(screen.queryByText(/limitado a una sede no puede incluirlo/)).not.toBeInTheDocument();
+  });
+
+  it('B-13: un perfil con sede que ya trae la clave de despacho la deja quitar y no volver a marcar', async () => {
+    const { accessControlApi } = jest.requireMock('@/lib/api-client') as {
+      accessControlApi: {
+        listPermissions: jest.Mock;
+        listProfiles: jest.Mock;
+        replaceProfilePermissions: jest.Mock;
+      };
+    };
+    accessControlApi.listPermissions.mockResolvedValue({
+      ...permissionsCatalog,
+      permissions: [
+        ...permissionsCatalog.permissions,
+        {
+          ...permissionsCatalog.permissions[2]!,
+          id: 'perm-dispatch',
+          permissionKey: AccessPermissionKey.WFM_DISPATCH_READ,
+          action: 'read',
+          description: 'Ver el despacho de campo',
+        },
+      ],
+    });
+    accessControlApi.listProfiles.mockResolvedValue([
+      {
+        ...profiles[2]!,
+        id: 'profile-site',
+        name: 'Perfil de una sede',
+        scopeSiteId: '7b1f6d6e-6b0a-4c0e-9d6e-0f6f1d2c3b4a',
+        permissions: [AccessPermissionKey.WFM_DISPATCH_READ],
+      },
+    ]);
+    accessControlApi.replaceProfilePermissions.mockReset();
+    accessControlApi.replaceProfilePermissions.mockResolvedValue({
+      ...profiles[2]!,
+      id: 'profile-site',
+      permissions: [],
+    });
+
+    renderAsAdmin();
+
+    fireEvent.click(
+      (
+        await screen.findAllByRole('button', { name: 'Gestionar accesos de Perfil de una sede' })
+      )[0]!,
+    );
+    const box = await screen.findByLabelText(/Ver el despacho de campo/);
+    expect(box).toBeChecked();
+    expect(box).toBeEnabled();
+    expect(screen.getByText(/limitado a una sede no puede incluirlo/)).toBeInTheDocument();
+
+    fireEvent.click(box);
+    expect(box).not.toBeChecked();
+    expect(box).toBeDisabled();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Guardar cambios' }));
+    await waitFor(() => expect(accessControlApi.replaceProfilePermissions).toHaveBeenCalled());
+    expect(accessControlApi.replaceProfilePermissions.mock.calls[0]?.[1]).toEqual(
+      expect.objectContaining({
+        permissionKeys: expect.not.arrayContaining([AccessPermissionKey.WFM_DISPATCH_READ]),
+      }),
+    );
+  });
+
   it('selects the module with active permissions first and allows filtering inside the tab', async () => {
     const user = userEvent.setup({ delay: null });
     useAuthMock.mockReturnValue({
@@ -1128,7 +1244,7 @@ describe('AccessControlSettingsClient', () => {
 
     const sectionSelect = await screen.findByRole('combobox', { name: 'Sección de accesos' });
     await waitFor(() => {
-      expect(sectionSelect).toHaveTextContent('Organización');
+      expect(sectionSelect).toHaveTextContent('Sedes y horarios');
     });
 
     expect(screen.getByText('Ver sedes de la organización')).toBeInTheDocument();
@@ -2007,7 +2123,7 @@ describe('AccessControlSettingsClient', () => {
     await user.click(await screen.findByRole('option', { name: 'Configuración' }));
     expect(await screen.findByText('Ver centro de Configuración')).toBeInTheDocument();
     await user.click(sectionSelect);
-    await user.click(await screen.findByRole('option', { name: 'Organización' }));
+    await user.click(await screen.findByRole('option', { name: 'Sedes y horarios' }));
     expect(await screen.findByText('Ver sedes de la organización')).toBeInTheDocument();
   });
 
@@ -2317,6 +2433,32 @@ describe('AccessControlSettingsClient', () => {
       expect(screen.queryByText('users.manage no es asignable')).not.toBeInTheDocument();
     });
 
+    it('ACCESS_PERMISSION_COMPANY_WIDE_ONLY del API se muestra en lenguaje claro', async () => {
+      const { ApiError, accessControlApi } = mockApi();
+      accessControlApi.replaceProfilePermissions.mockRejectedValue(
+        new ApiError(400, 'wfm.dispatch.read es de empresa', 'ACCESS_PERMISSION_COMPANY_WIDE_ONLY'),
+      );
+      useAuthMock.mockReturnValue({
+        user: { id: 'admin-1', role: UserRole.ADMIN },
+        isLoading: false,
+      });
+      render(<AccessControlSettingsClient />);
+
+      fireEvent.click(
+        (
+          await screen.findAllByRole('button', { name: 'Gestionar accesos de Perfil Organización' })
+        )[0]!,
+      );
+      fireEvent.click(await screen.findByRole('button', { name: 'Guardar cambios' }));
+
+      expect(
+        await screen.findByText(
+          'El acceso al despacho solo se concede a toda la empresa, no a una sede. Quítalo del perfil o quita la sede e intenta de nuevo.',
+        ),
+      ).toBeInTheDocument();
+      expect(screen.queryByText('wfm.dispatch.read es de empresa')).not.toBeInTheDocument();
+    });
+
     it('RF-ACC-24: una clave de gobierno que traiga la plantilla no se envía al crear el rol', async () => {
       const { accessControlApi } = mockApi();
       accessControlApi.listProfiles.mockResolvedValue([
@@ -2420,7 +2562,7 @@ describe('AccessControlSettingsClient', () => {
 
       const user = userEvent.setup({ delay: null });
       await user.click(await screen.findByRole('combobox', { name: 'Sección de accesos' }));
-      await user.click(await screen.findByRole('option', { name: 'Oportunidades' }));
+      await user.click(await screen.findByRole('option', { name: 'Suscriptores y oportunidades' }));
       fireEvent.click(await screen.findByLabelText(/Ver ficha de suscriptores/));
       const purposeField = await screen.findByLabelText(/Finalidad del uso de datos personales/);
       fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));

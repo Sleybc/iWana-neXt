@@ -54,7 +54,7 @@ export function TaxSimulatorPanel() {
       setDefinitionsError(
         err instanceof ApiError
           ? err.message
-          : 'No fue posible cargar las definiciones tributarias.',
+          : 'No pudimos cargar los nombres de los impuestos. Reintenta en unos minutos.',
       );
     }
   }, []);
@@ -67,7 +67,7 @@ export function TaxSimulatorPanel() {
   const resolveDefinitionLabel = (taxDefinitionId: string): string => {
     const def = definitions.find((item) => item.id === taxDefinitionId);
     if (!def) {
-      return 'Definición tributaria';
+      return 'Impuesto';
     }
     return `${def.name} (${def.code})`;
   };
@@ -182,7 +182,7 @@ export function TaxSimulatorPanel() {
         <PortalAlert
           variant="info"
           title="Nombres de reglas no disponibles"
-          description="Puedes simular, pero tu acceso no permite consultar las definiciones tributarias; los resultados se muestran con un nombre genérico."
+          description="Puedes simular, pero tu acceso no permite ver los nombres de los impuestos. Los resultados se muestran con un nombre general."
           icon={CircleAlert}
         />
       )}
@@ -190,7 +190,7 @@ export function TaxSimulatorPanel() {
       {definitionsError && (
         <PortalAlert
           variant="warning"
-          title="Definiciones tributarias no disponibles"
+          title="Nombres de impuestos no disponibles"
           description={definitionsError}
           icon={CircleAlert}
           action={

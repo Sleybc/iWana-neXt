@@ -303,6 +303,8 @@ describe('QA1 · CA-3 la URL reproduce la cola al recargar o compartir', () => {
   it('QA1-D1: con «Míos» por defecto, elegir un filtro conserva la cola en la URL', async () => {
     const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
     mockAuth.user.role = UserRole.SUPPORT;
+    // Perfil de soporte: gestiona tickets pero no las políticas de plazo (ADR-120 D7).
+    mockHasPermission.mockImplementation((key: string) => key !== 'assurance.sla_policies.manage');
     render(<AssuranceClient />);
     await screen.findByRole('button', { name: /^Míos/ });
     await user.selectOptions(screen.getByLabelText('Prioridad'), TicketPriority.HIGH);

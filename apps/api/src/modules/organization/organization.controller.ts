@@ -231,6 +231,42 @@ export class OrganizationController {
     return { data };
   }
 
+  /**
+   * F-23: quien solo tiene `organization.hours.manage` elige la sede del horario sin
+   * `organization.sites.read`. Proyección mínima; la clave se evalúa a nivel de empresa, como
+   * la del horario base, así que un rol de sede no llega aquí y nunca ve más sedes de las suyas.
+   */
+  @Get('business-hours/sites')
+  @Permissions(AccessPermissionKey.ORGANIZATION_HOURS_MANAGE)
+  @ApiOperation({ summary: 'Listar las sedes para elegir el horario (id, nombre y estado)' })
+  @ApiQuery({ name: 'page', required: false, type: Number, example: 1, minimum: 1 })
+  @ApiQuery({ name: 'limit', required: false, type: Number, example: 20, maximum: 100 })
+  @ApiResponse({ status: 200, description: 'Sedes con `id`, `name` e `isActive`.' })
+  async listHoursSiteOptions(
+    @Query('page', CrmListPagePipe) page?: number,
+    @Query('limit', CrmListLimitPipe) limit?: number,
+  ): Promise<ListResponse<Pick<OrganizationSiteSummary, 'id' | 'name' | 'isActive'>>> {
+    const { data, meta } = await this.organizationService.findAll({
+      ...(page !== undefined ? { page } : {}),
+      ...(limit !== undefined ? { limit } : {}),
+    });
+    return { data: data.map(({ id, name, isActive }) => ({ id, name, isActive })), meta };
+  }
+
+  /** F-23: detalle mínimo de la sede para el horario, con `hours.manage` de empresa y sin `sites.read`. */
+  @Get('business-hours/sites/:id')
+  @Permissions(AccessPermissionKey.ORGANIZATION_HOURS_MANAGE)
+  @ApiOperation({ summary: 'Obtener el horario de una sede (id, nombre, estado y horario)' })
+  @ApiResponse({
+    status: 200,
+    description: 'Sede con `id`, `name`, `isActive`, `businessHours` y `businessHoursMode`.',
+  })
+  async getHoursSite(@Param('id', ParseUUIDPipe) id: string) {
+    const { name, isActive, businessHours, businessHoursMode } =
+      await this.organizationService.findOne(id);
+    return { data: { id, name, isActive, businessHours, businessHoursMode } };
+  }
+
   @Put('business-hours/company')
   @Permissions(AccessPermissionKey.ORGANIZATION_HOURS_MANAGE)
   @ApiOperation({ summary: 'Reemplazar horario base de atención y recaudo a nivel empresa' })

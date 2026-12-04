@@ -1094,43 +1094,6 @@
           "403": { "$ref": "#/components/responses/Forbidden" },
           "404": { "$ref": "#/components/responses/NotFound" }
         }
-      },
-      "post": {
-        "tags": ["tasks-execution-orders"],
-        "operationId": "registerExecutionOrderActivity",
-        "summary": "Registrar actividad en la OT",
-        "parameters": [
-          { "$ref": "#/components/parameters/ExecutionOrderId" },
-          { "$ref": "#/components/parameters/IfMatch" },
-          { "$ref": "#/components/parameters/IdempotencyKey" },
-          { "$ref": "#/components/parameters/CorrelationId" }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": { "$ref": "#/components/schemas/RegisterActivityCommand" }
-            }
-          }
-        },
-        "responses": {
-          "201": {
-            "description": "Actividad registrada.",
-            "content": {
-              "application/json": {
-                "schema": { "$ref": "#/components/schemas/ExecutionOrderActivity" }
-              }
-            }
-          },
-          "400": { "$ref": "#/components/responses/BadRequest" },
-          "401": { "$ref": "#/components/responses/Unauthorized" },
-          "403": { "$ref": "#/components/responses/Forbidden" },
-          "404": { "$ref": "#/components/responses/NotFound" },
-          "409": { "$ref": "#/components/responses/Conflict" },
-          "422": { "$ref": "#/components/responses/Validation" },
-          "429": { "$ref": "#/components/responses/TooManyRequests" },
-          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
-        }
       }
     },
     "/tasks/execution-orders/{id}/item-usage": {
@@ -1223,42 +1186,6 @@
           "401": { "$ref": "#/components/responses/Unauthorized" },
           "403": { "$ref": "#/components/responses/Forbidden" },
           "404": { "$ref": "#/components/responses/NotFound" }
-        }
-      },
-      "post": {
-        "tags": ["tasks-execution-orders"],
-        "operationId": "registerExecutionOrderEvidence",
-        "summary": "Vincular evidencia validada a la OT",
-        "parameters": [
-          { "$ref": "#/components/parameters/ExecutionOrderId" },
-          { "$ref": "#/components/parameters/IfMatch" },
-          { "$ref": "#/components/parameters/IdempotencyKey" },
-          { "$ref": "#/components/parameters/CorrelationId" }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": { "$ref": "#/components/schemas/RegisterEvidenceCommand" }
-            }
-          }
-        },
-        "responses": {
-          "201": {
-            "description": "Evidencia registrada.",
-            "content": {
-              "application/json": {
-                "schema": { "$ref": "#/components/schemas/ExecutionOrderEvidence" }
-              }
-            }
-          },
-          "400": { "$ref": "#/components/responses/BadRequest" },
-          "401": { "$ref": "#/components/responses/Unauthorized" },
-          "403": { "$ref": "#/components/responses/Forbidden" },
-          "404": { "$ref": "#/components/responses/NotFound" },
-          "409": { "$ref": "#/components/responses/Conflict" },
-          "429": { "$ref": "#/components/responses/TooManyRequests" },
-          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
         }
       }
     },
@@ -1636,7 +1563,7 @@
         "summary": "Registrar trabajo realizado en campo",
         "x-required-permissions": { "allOf": ["operations.execution_orders.execute"] },
         "deprecated": true,
-        "description": "Compatibilidad temporal; delega en /activities. Se retirará con telemetría.",
+        "description": "Compatibilidad temporal; delega en el registro de actividades de la OT. Se retirará con telemetría.",
         "parameters": [
           { "$ref": "#/components/parameters/ExecutionOrderId" },
           { "$ref": "#/components/parameters/IfMatch" },

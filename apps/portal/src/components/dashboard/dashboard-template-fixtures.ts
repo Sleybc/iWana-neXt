@@ -87,3 +87,33 @@ export const STANDARD_TEMPLATE_DASHBOARD_KEYS: Readonly<
     'crm.billing_cycles.read',
   ] as AccessPermissionKey[],
 };
+
+/**
+ * Claves de la mesa de ayuda (tickets, plazos) de la plantilla estándar de cada perfil base. Origen:
+ * `ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2` del API, que `STANDARD_TEMPLATE_DASHBOARD_KEYS` filtra y
+ * por eso no las trae. Si la matriz cambia, se regenera aquí.
+ */
+export const STANDARD_TEMPLATE_TICKET_KEYS: Readonly<
+  Partial<Record<UserRole, readonly AccessPermissionKey[]>>
+> = {
+  [UserRole.ADMIN]: [
+    'assurance.tickets.read',
+    'assurance.tickets.manage',
+    'assurance.sla_policies.manage',
+  ] as AccessPermissionKey[],
+  [UserRole.NOC]: [
+    'assurance.tickets.read',
+    'assurance.tickets.manage',
+    'assurance.sla_policies.read',
+  ] as AccessPermissionKey[],
+  [UserRole.SUPPORT]: [
+    'assurance.tickets.read',
+    'assurance.tickets.manage',
+    'assurance.sla_policies.read',
+  ] as AccessPermissionKey[],
+  [UserRole.TECHNICIAN]: ['assurance.tickets.read_assigned'] as AccessPermissionKey[],
+  [UserRole.AUDITOR]: [
+    'assurance.tickets.read',
+    'assurance.sla_policies.read',
+  ] as AccessPermissionKey[],
+};

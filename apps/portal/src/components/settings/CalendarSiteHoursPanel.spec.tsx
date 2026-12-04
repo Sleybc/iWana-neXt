@@ -49,12 +49,14 @@ jest.mock('@iwana/ui', () => {
 });
 
 const getMock = jest.fn();
+const getHoursSiteMock = jest.fn();
 const replaceBusinessHoursMock = jest.fn();
 const clearSiteOverrideMock = jest.fn();
 
 jest.mock('@/lib/api-client', () => ({
   organizationApi: {
     get: (...args: unknown[]) => getMock(...args),
+    getHoursSite: (...args: unknown[]) => getHoursSiteMock(...args),
     replaceBusinessHours: (...args: unknown[]) => replaceBusinessHoursMock(...args),
     clearSiteOverride: (...args: unknown[]) => clearSiteOverrideMock(...args),
   },
@@ -195,6 +197,33 @@ describe('CalendarSiteHoursPanel', () => {
       expect(getMock).toHaveBeenCalledTimes(1);
       expect(screen.getByTestId('site-draft')).toHaveTextContent('08:00');
     });
+  });
+
+  it('con solo hours.manage carga el horario por la ruta de horarios y muestra la sede sin código', async () => {
+    getHoursSiteMock.mockResolvedValueOnce({
+      id: 'site-min',
+      name: 'Sede norte',
+      isActive: true,
+      businessHoursMode: 'BASE' as const,
+      businessHours: [
+        { weekday: BusinessHoursWeekday.MONDAY, isOpen: true, opensAt: '07:00', closesAt: '16:00' },
+      ],
+    });
+
+    render(
+      <CalendarSiteHoursPanel
+        sites={[{ id: 'site-min', name: 'Sede norte' }]}
+        hoursRouteOnly={true}
+        canEdit={true}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('site-draft')).toHaveTextContent('07:00');
+    });
+    expect(getHoursSiteMock).toHaveBeenCalledWith('site-min');
+    expect(getMock).not.toHaveBeenCalled();
+    expect(screen.getByRole('heading', { name: 'Sede norte', level: 3 })).toBeInTheDocument();
   });
 
   it('resetea la selección cuando la sede activa deja de existir en las props', async () => {

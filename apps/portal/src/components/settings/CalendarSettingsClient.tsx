@@ -11,7 +11,6 @@ import {
   organizationApi,
   type OrganizationBusinessHoursExceptionSnapshot,
   type OrganizationCompanyBusinessHoursDay,
-  type OrganizationSiteSummary,
 } from '@/lib/api-client';
 import {
   PortalAlert,
@@ -21,7 +20,7 @@ import {
 } from '@/components/shared/portal-ui';
 import { CALENDAR_SETTINGS_COPY } from './mod00-settings-labels';
 import { CalendarOrganizationHoursPanel } from './CalendarOrganizationHoursPanel';
-import { CalendarSiteHoursPanel } from './CalendarSiteHoursPanel';
+import { CalendarSiteHoursPanel, type CalendarSiteOption } from './CalendarSiteHoursPanel';
 import { CalendarExceptionsPanel } from './CalendarExceptionsPanel';
 import { OperationalEventualitiesPanel } from './OperationalEventualitiesPanel';
 
@@ -47,7 +46,7 @@ export function CalendarSettingsClient() {
   const { user, isLoading: authLoading } = useAuth();
   const { status: permissionsStatus, hasPermission } = usePermissions();
   const [companyHours, setCompanyHours] = useState<OrganizationCompanyBusinessHoursDay[]>([]);
-  const [sites, setSites] = useState<OrganizationSiteSummary[]>([]);
+  const [sites, setSites] = useState<CalendarSiteOption[]>([]);
   const [exceptions, setExceptions] = useState<OrganizationBusinessHoursExceptionSnapshot[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -79,10 +78,9 @@ export function CalendarSettingsClient() {
   const canManageHours = hasPermission(AccessPermissionKey.ORGANIZATION_HOURS_MANAGE);
   const canRead = permissionsStatus === 'degraded' || canManageHours;
   const canEdit = canManageHours;
-  // El listado de sedes pide `organization.sites.read`, que no viene con `hours.manage`: sin esa
-  // clave no se pide (sería un 403 seguro) y el horario por sede explica qué falta. En degradado
-  // se intenta y decide el API.
-  const canListSites =
+  // F-23: con `organization.sites.read` se usa el listado completo; sin ella, el de horarios
+  // (`hours.manage`, proyección mínima: id, nombre y estado). En degradado decide el API.
+  const canListAllSites =
     permissionsStatus === 'degraded' || hasPermission(AccessPermissionKey.ORGANIZATION_SITES_READ);
   // Eventualidades operativas (WFM): listar con `dispatch.read`; crear, cambiar estado y borrar
   // con `eventualities.manage`.
@@ -104,9 +102,9 @@ export function CalendarSettingsClient() {
         // Carga los tres recursos en paralelo para minimizar latencia
         const [hoursResult, sitesResult, exceptionsResult] = await Promise.allSettled([
           organizationApi.getCompanyHours(),
-          canListSites
+          canListAllSites
             ? organizationApi.list({ page: 1, limit: 100 })
-            : Promise.resolve({ data: [] as OrganizationSiteSummary[] }),
+            : organizationApi.listHoursSites({ page: 1, limit: 100 }),
           organizationApi.getExceptions(),
         ]);
 
@@ -140,7 +138,7 @@ export function CalendarSettingsClient() {
         // Si los tres fallan, muestra error global
         if (
           hoursResult.status === 'rejected' &&
-          (sitesResult.status === 'rejected' || !canListSites) &&
+          sitesResult.status === 'rejected' &&
           exceptionsResult.status === 'rejected'
         ) {
           setError(CALENDAR_SETTINGS_COPY.calendarLoadError);
@@ -154,7 +152,7 @@ export function CalendarSettingsClient() {
         }
       }
     },
-    [canListSites],
+    [canListAllSites],
   );
 
   useEffect(() => {
@@ -366,19 +364,7 @@ export function CalendarSettingsClient() {
             aria-label={CALENDAR_SETTINGS_COPY.sitePanelTitle}
             className="order-2 min-w-0"
           >
-            {!canListSites ? (
-              <PortalPanel
-                eyebrow={CALENDAR_SETTINGS_COPY.siteEyebrow}
-                title={CALENDAR_SETTINGS_COPY.sitePanelTitle}
-                description={CALENDAR_SETTINGS_COPY.sitePanelDescription}
-              >
-                <PortalAlert
-                  variant="info"
-                  title={CALENDAR_SETTINGS_COPY.siteListRestrictedTitle}
-                  description={CALENDAR_SETTINGS_COPY.siteListRestrictedDescription}
-                />
-              </PortalPanel>
-            ) : resourceErrors.sites && !loadedResources.sites ? (
+            {resourceErrors.sites && !loadedResources.sites ? (
               renderUnavailablePanel({
                 eyebrow: CALENDAR_SETTINGS_COPY.siteEyebrow,
                 title: CALENDAR_SETTINGS_COPY.sitePanelTitle,
@@ -388,6 +374,7 @@ export function CalendarSettingsClient() {
             ) : (
               <CalendarSiteHoursPanel
                 sites={sites}
+                hoursRouteOnly={!canListAllSites}
                 canEdit={canEdit && !isRefreshing}
                 onDirtyChange={handleSiteDirtyChange}
               />

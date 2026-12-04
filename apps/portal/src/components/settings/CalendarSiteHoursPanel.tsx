@@ -19,7 +19,7 @@ import {
 import {
   organizationApi,
   type OrganizationSiteBusinessHourSnapshot,
-  type OrganizationSiteDetail,
+  type OrganizationHoursSiteDetail,
   type OrganizationSiteSummary,
 } from '@/lib/api-client';
 import {
@@ -42,20 +42,36 @@ import { CALENDAR_SETTINGS_COPY } from './mod00-settings-labels';
 
 const selectClassName = 'rounded-2xl shadow-sm dark:bg-dark-surface-2 md:min-w-[18rem]';
 
+/** Sede del selector: con `hours.manage` sola el API manda solo id, nombre y estado (F-23). */
+export type CalendarSiteOption = Pick<OrganizationSiteSummary, 'id' | 'name'> & {
+  code?: string | undefined;
+};
+
+/** Detalle del horario de una sede; `code` falta cuando viene de la ruta de `hours.manage`. */
+type CalendarSiteDetail = OrganizationHoursSiteDetail & { code?: string | undefined };
+
 interface Props {
-  sites: OrganizationSiteSummary[];
+  sites: CalendarSiteOption[];
+  /** Sin `organization.sites.read`: el detalle se pide por la ruta de horarios (F-23). */
+  hoursRouteOnly?: boolean | undefined;
   canEdit: boolean;
   onDirtyChange?: (isDirty: boolean) => void;
   className?: string | undefined;
 }
 
-export function CalendarSiteHoursPanel({ sites, canEdit, onDirtyChange, className }: Props) {
+export function CalendarSiteHoursPanel({
+  sites,
+  hoursRouteOnly = false,
+  canEdit,
+  onDirtyChange,
+  className,
+}: Props) {
   const siteOptions: SelectOption[] = sites.map((site) => ({
     value: site.id,
-    label: `${site.name} (${site.code})`,
+    label: site.code ? `${site.name} (${site.code})` : site.name,
   }));
   const [selectedSiteId, setSelectedSiteId] = useState<string>(sites[0]?.id ?? '');
-  const [siteDetail, setSiteDetail] = useState<OrganizationSiteDetail | null>(null);
+  const [siteDetail, setSiteDetail] = useState<CalendarSiteDetail | null>(null);
   const [draft, setDraft] = useState<BusinessHourDay[]>(() => buildBusinessHoursDraft([]));
   const [isLoadingDetail, setIsLoadingDetail] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
@@ -113,38 +129,43 @@ export function CalendarSiteHoursPanel({ sites, canEdit, onDirtyChange, classNam
     return mutationRequestIdRef.current === requestId && selectedSiteIdRef.current === siteId;
   }
 
-  const loadDetail = useCallback(async (siteId: string) => {
-    if (!siteId) return;
+  const loadDetail = useCallback(
+    async (siteId: string) => {
+      if (!siteId) return;
 
-    const requestId = loadRequestIdRef.current + 1;
-    loadRequestIdRef.current = requestId;
+      const requestId = loadRequestIdRef.current + 1;
+      loadRequestIdRef.current = requestId;
 
-    setIsLoadingDetail(true);
-    setError(null);
-    setFeedback(null);
+      setIsLoadingDetail(true);
+      setError(null);
+      setFeedback(null);
 
-    try {
-      const detail = await organizationApi.get(siteId);
-      if (!isActiveRequest(siteId, requestId)) {
-        return;
+      try {
+        const detail = hoursRouteOnly
+          ? await organizationApi.getHoursSite(siteId)
+          : await organizationApi.get(siteId);
+        if (!isActiveRequest(siteId, requestId)) {
+          return;
+        }
+
+        setSiteDetail(detail);
+        setDraft(buildBusinessHoursDraft(detail.businessHours));
+      } catch {
+        if (!isActiveRequest(siteId, requestId)) {
+          return;
+        }
+
+        setError(CALENDAR_SETTINGS_COPY.siteDetailLoadError);
+        setSiteDetail(null);
+        setDraft(buildBusinessHoursDraft([]));
+      } finally {
+        if (isActiveRequest(siteId, requestId)) {
+          setIsLoadingDetail(false);
+        }
       }
-
-      setSiteDetail(detail);
-      setDraft(buildBusinessHoursDraft(detail.businessHours));
-    } catch {
-      if (!isActiveRequest(siteId, requestId)) {
-        return;
-      }
-
-      setError(CALENDAR_SETTINGS_COPY.siteDetailLoadError);
-      setSiteDetail(null);
-      setDraft(buildBusinessHoursDraft([]));
-    } finally {
-      if (isActiveRequest(siteId, requestId)) {
-        setIsLoadingDetail(false);
-      }
-    }
-  }, []);
+    },
+    [hoursRouteOnly],
+  );
 
   useEffect(() => {
     if (sites.length === 0) {
@@ -412,7 +433,9 @@ export function CalendarSiteHoursPanel({ sites, canEdit, onDirtyChange, classNam
                   <div className="space-y-1">
                     <p className="portal-eyebrow">{CALENDAR_SETTINGS_COPY.siteSelectedEyebrow}</p>
                     <h3 className="text-base font-semibold text-gray-900 dark:text-white">
-                      {CALENDAR_SETTINGS_COPY.siteSelectedTitle(siteDetail.name, siteDetail.code)}
+                      {siteDetail.code
+                        ? CALENDAR_SETTINGS_COPY.siteSelectedTitle(siteDetail.name, siteDetail.code)
+                        : siteDetail.name}
                     </h3>
                   </div>
 
