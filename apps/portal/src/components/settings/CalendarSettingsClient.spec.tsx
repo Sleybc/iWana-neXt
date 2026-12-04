@@ -54,8 +54,12 @@ jest.mock('@/lib/api-client', () => ({
 jest.spyOn(console, 'error').mockImplementation(() => undefined);
 
 jest.mock('./OperationalEventualitiesPanel', () => ({
-  OperationalEventualitiesPanel: ({ canEdit }: { canEdit: boolean }) => (
-    <div data-testid="operational-eventualities-panel" data-can-edit={String(canEdit)}>
+  OperationalEventualitiesPanel: ({ canEdit, canRead }: { canEdit: boolean; canRead: boolean }) => (
+    <div
+      data-testid="operational-eventualities-panel"
+      data-can-edit={String(canEdit)}
+      data-can-read={String(canRead)}
+    >
       <p>Cambios puntuales</p>
       <p>Cambios puntuales de disponibilidad</p>
     </div>
@@ -334,7 +338,7 @@ describe('CalendarSettingsClient', () => {
     expect(screen.getByText('Sin autorización')).toBeInTheDocument();
   });
 
-  // ADR-120 D-8: horarios por permiso; las eventualidades (WFM) conservan el techo de ADMIN.
+  // ADR-120 D-8: horarios por permiso; ola 8: eventualidades por `dispatch.read` y `eventualities.manage`.
   it('decide por el permiso y no por la categoría: un NOC con la clave edita los horarios', async () => {
     useAuthMock.mockReturnValue({
       user: { id: 'user-noc', role: UserRole.NOC },
@@ -347,10 +351,32 @@ describe('CalendarSettingsClient', () => {
       'data-can-edit',
       'true',
     );
-    expect(screen.getByTestId('operational-eventualities-panel')).toHaveAttribute(
-      'data-can-edit',
-      'false',
-    );
+    const panel = screen.getByTestId('operational-eventualities-panel');
+    expect(panel).toHaveAttribute('data-can-edit', 'false');
+    expect(panel).toHaveAttribute('data-can-read', 'false');
+  });
+
+  it.each([
+    ['solo lee con `dispatch.read`', [AccessPermissionKey.WFM_DISPATCH_READ], 'true', 'false'],
+    [
+      'edita con `eventualities.manage` aunque no sea ADMIN',
+      [AccessPermissionKey.WFM_DISPATCH_READ, AccessPermissionKey.WFM_EVENTUALITIES_MANAGE],
+      'true',
+      'true',
+    ],
+    ['un ADMIN sin las claves no lee ni edita', [], 'false', 'false'],
+  ])('eventualidades: %s', async (_label, extra, canRead, canEdit) => {
+    useAuthMock.mockReturnValue({
+      user: { id: 'user-x', role: _label.includes('ADMIN') ? UserRole.ADMIN : UserRole.NOC },
+      isLoading: false,
+    });
+    mockPermissions([AccessPermissionKey.ORGANIZATION_HOURS_MANAGE, ...extra]);
+
+    render(<CalendarSettingsClient />);
+
+    const panel = await screen.findByTestId('operational-eventualities-panel');
+    expect(panel).toHaveAttribute('data-can-read', canRead);
+    expect(panel).toHaveAttribute('data-can-edit', canEdit);
   });
 
   it('en modo degradado intenta cargar y deja los horarios en solo lectura', async () => {

@@ -1,10 +1,5 @@
 import type { BadgeProps } from '@iwana/ui';
-import {
-  UserRole,
-  VisitRequestStatus,
-  WorkOrderPriority,
-  WorkOrderSourceContext,
-} from '@iwana/shared';
+import { VisitRequestStatus, WorkOrderPriority, WorkOrderSourceContext } from '@iwana/shared';
 import type { ExpedienteRecord, WfmVisitRequest } from '@/lib/api-client';
 import { formatExpedienteDisplayRef } from '@/lib/expediente-labels';
 import { formatLocationLabel } from '@/components/crm/subscribers/subscriber-ui';
@@ -166,13 +161,6 @@ const visitRequestOriginLabels: Record<WorkOrderSourceContext, string> = {
   [WorkOrderSourceContext.MIGRATION]: 'Importación',
 };
 
-const PENDING_VISIT_ROLES = new Set<string>([
-  UserRole.ADMIN,
-  UserRole.NOC,
-  UserRole.SUPPORT,
-  UserRole.SALES,
-]);
-
 const TERMINAL_VISIT_REQUEST_STATUSES = new Set<VisitRequestStatus>([
   VisitRequestStatus.SCHEDULED,
   VisitRequestStatus.CANCELLED,
@@ -191,10 +179,6 @@ export const ACTIONABLE_VISIT_REQUEST_STATUSES = new Set<VisitRequestStatus>([
   VisitRequestStatus.READY_TO_SCHEDULE,
   VisitRequestStatus.REQUIRES_RESCHEDULE,
 ]);
-
-export function canAccessPendingVisits(role: string | null | undefined): boolean {
-  return Boolean(role && PENDING_VISIT_ROLES.has(role));
-}
 
 export function isTerminalVisitRequestStatus(status: VisitRequestStatus): boolean {
   return TERMINAL_VISIT_REQUEST_STATUSES.has(status);

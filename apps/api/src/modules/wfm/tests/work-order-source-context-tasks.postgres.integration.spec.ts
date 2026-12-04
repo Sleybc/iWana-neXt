@@ -6,7 +6,7 @@ import {
   WorkOrder,
   WorkOrderTask,
 } from '@iwana/db';
-import { UserRole, WfmWorkType, WorkOrderSourceContext } from '@iwana/shared';
+import { AccessPermissionKey, UserRole, WfmWorkType, WorkOrderSourceContext } from '@iwana/shared';
 import { DataSource } from 'typeorm';
 import type { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
 import { VisitRequestsService } from '../services/visit-requests.service';
@@ -126,6 +126,8 @@ describeWithDb('WFM — origen TASKS sobre el schema tenant migrado', () => {
           title: 'Visita derivada de tarea ficticia',
         } as never,
         actor,
+        // Origen TASKS: exige `wfm.dispatch.read` de empresa (ADR-120 ola 8, D-1).
+        [AccessPermissionKey.WFM_SCHEDULE_MANAGE, AccessPermissionKey.WFM_DISPATCH_READ],
       ),
     );
 

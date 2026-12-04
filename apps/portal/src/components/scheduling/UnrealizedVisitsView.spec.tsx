@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import {
+  AccessPermissionKey,
   ScheduleEventStatus,
   VisitRequestStatus,
   WorkOrderPriority,
@@ -13,6 +14,29 @@ const listVisitRequestsMock = jest.fn();
 const listEventsMock = jest.fn();
 const listCausesMock = jest.fn();
 const listAssigneesMock = jest.fn();
+const mockPermissions = {
+  current: new Set<string>([
+    AccessPermissionKey.WFM_SCHEDULE_READ,
+    AccessPermissionKey.WFM_DISPATCH_READ,
+    AccessPermissionKey.WFM_DISPATCH_MANAGE,
+    AccessPermissionKey.WFM_PLANNING_READ,
+    AccessPermissionKey.WFM_VISIT_REQUESTS_MANAGE,
+  ]),
+};
+const mockPermissionContexts = new WeakMap<Set<string>, unknown>();
+
+jest.mock('@/components/access-control/permissions-context', () => ({
+  usePermissions: () => {
+    const permissions = mockPermissions.current;
+    if (!mockPermissionContexts.has(permissions)) {
+      mockPermissionContexts.set(permissions, {
+        status: 'ready',
+        hasPermission: (permission: string) => permissions.has(permission),
+      });
+    }
+    return mockPermissionContexts.get(permissions);
+  },
+}));
 
 jest.mock('next/link', () => ({
   __esModule: true,
@@ -224,6 +248,13 @@ function buildVisitRequest(overrides: Partial<WfmVisitRequest> = {}): WfmVisitRe
 
 describe('UnrealizedVisitsView', () => {
   beforeEach(() => {
+    mockPermissions.current = new Set([
+      AccessPermissionKey.WFM_SCHEDULE_READ,
+      AccessPermissionKey.WFM_DISPATCH_READ,
+      AccessPermissionKey.WFM_DISPATCH_MANAGE,
+      AccessPermissionKey.WFM_PLANNING_READ,
+      AccessPermissionKey.WFM_VISIT_REQUESTS_MANAGE,
+    ]);
     listCausesMock.mockResolvedValue([
       {
         id: 'cause-1',
@@ -315,6 +346,33 @@ describe('UnrealizedVisitsView', () => {
       'href',
       '/dashboard/scheduling/pending-visits',
     );
+  });
+
+  it('sin claves de gestión solo lista: no ofrece reprogramar, cerrar ni reclasificar', async () => {
+    mockPermissions.current = new Set([
+      AccessPermissionKey.WFM_SCHEDULE_READ,
+      AccessPermissionKey.WFM_DISPATCH_READ,
+    ]);
+
+    render(<UnrealizedVisitsView />);
+
+    expect(await screen.findByText('Soporte en sitio')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Reprogramar/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Cerrar el caso/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Reclasificar/i })).not.toBeInTheDocument();
+  });
+
+  it('cada carga pide la clave de su ruta: sin `dispatch.read` ni `planning.read` no las consulta', async () => {
+    listVisitRequestsMock.mockClear();
+    listAssigneesMock.mockClear();
+    mockPermissions.current = new Set([AccessPermissionKey.WFM_SCHEDULE_READ]);
+
+    render(<UnrealizedVisitsView />);
+
+    await waitFor(() => expect(listEventsMock).toHaveBeenCalled());
+    expect(listVisitRequestsMock).not.toHaveBeenCalled();
+    expect(listAssigneesMock).not.toHaveBeenCalled();
+    expect(listCausesMock).toHaveBeenCalled();
   });
 
   it('muestra chip Requiere decisión con status REQUIRES_RESCHEDULE real', async () => {

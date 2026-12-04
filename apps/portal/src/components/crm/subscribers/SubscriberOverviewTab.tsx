@@ -174,7 +174,10 @@ export function SubscriberOverviewTab({
   const fieldAccess = useSubscriberFieldAccess();
   const canReadBilling = hasPermission(AccessPermissionKey.BILLING_INVOICES_READ);
   const canReadTickets = hasAnyOf(hasPermission, TICKETS_READ_PERMISSIONS);
-  const canReadVisits = hasPermission(AccessPermissionKey.WFM_SCHEDULE_READ);
+  // El historial de visitas lee solicitudes (`dispatch.read`) y eventos (`schedule.read`): exige ambas.
+  const canReadVisits =
+    hasPermission(AccessPermissionKey.WFM_DISPATCH_READ) &&
+    hasPermission(AccessPermissionKey.WFM_SCHEDULE_READ);
   // Mapa y documento con el mismo criterio con que hoy los muestra la pestaña Datos (CA-4).
   const personalVisible = !anonymizedAt && !subscriber.privacyRestricted;
   // Sin el grupo Dirección el mapa no se muestra (coordenadas son parte del grupo).

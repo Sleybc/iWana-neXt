@@ -1,17 +1,14 @@
 import { randomUUID } from 'node:crypto';
-import { ForbiddenException } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { resolveMigrationDbCredentials, SupportTicket, TenantContext } from '@iwana/db';
 import {
   ScheduleEventStatus,
   SubscriberUpcomingVisitsResponseSchema,
-  UserRole,
   VisitRequestStatus,
   WfmWorkType,
   WorkOrderPriority,
   WorkOrderSourceContext,
 } from '@iwana/shared';
-import type { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
 import {
   applyTenantMigrationsInOrder,
   createTenantDataSource,
@@ -86,17 +83,7 @@ describeWithDb('Próximas visitas del suscriptor en PostgreSQL real (CA-13, CA-1
     }),
   });
 
-  const actorFor = (tenant: TenantFixture, role: UserRole) =>
-    ({
-      sub: actorId,
-      role,
-      tenantId: tenant.id,
-      schemaName: tenant.schema,
-      jti: randomUUID(),
-      type: 'tenant',
-    }) as JwtPayload;
-
-  const listAs = (tenant: TenantFixture, id: string, role: UserRole = UserRole.SUPPORT) => {
+  const listAs = (tenant: TenantFixture, id: string) => {
     const crmPort = crmPortFor(tenant);
     const service = new SubscriberUpcomingVisitsService(
       dataSource,
@@ -105,7 +92,7 @@ describeWithDb('Próximas visitas del suscriptor en PostgreSQL real (CA-13, CA-1
     );
     return TenantContext.run(
       { tenantId: tenant.id, schemaName: tenant.schema, tenantSlug: `it-${tenant.id.slice(0, 8)}` },
-      () => service.list(id, actorFor(tenant, role)),
+      () => service.list(id),
     );
   };
 
@@ -454,12 +441,6 @@ describeWithDb('Próximas visitas del suscriptor en PostgreSQL real (CA-13, CA-1
       [ids.reqTenantB, ids.reqTenantBTicket, ids.eventTenantB].sort(),
     );
     expect(tenantBView.item(ids.reqTenantBTicket)?.origin.ticketNumber).toBe('TCK-IT-B');
-  });
-
-  it('CA-15 un rol de campo no consulta las visitas del suscriptor', async () => {
-    await expect(listAs(tenantA, subscriberId, UserRole.TECHNICIAN)).rejects.toBeInstanceOf(
-      ForbiddenException,
-    );
   });
 
   it('un suscriptor sin visitas devuelve la lista vacía', async () => {

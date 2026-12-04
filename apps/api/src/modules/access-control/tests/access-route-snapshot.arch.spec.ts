@@ -41,7 +41,7 @@ describe('Foto congelada de acceso de las rutas de tenant', () => {
     expect(diffSnapshots(fixture, current)).toEqual([...fixture.admittedDifferences].sort());
   });
 
-  it('lista las cuatro diferencias de la ola 0, las dos de la ola 1 y una por cada ola de la 2 a la 7, y ninguna otra (plan)', () => {
+  it('lista las cuatro diferencias de la ola 0, las dos de la ola 1 y una por cada ola de la 2 a la 8, y ninguna otra (plan)', () => {
     expect(fixture.planDifferences.map((entry) => entry.split(':')[0])).toEqual([
       'RF-ACC-26',
       'RF-ACC-25',
@@ -55,6 +55,7 @@ describe('Foto congelada de acceso de las rutas de tenant', () => {
       'Ola 5 (D-1 a D-5)',
       'Ola 6 (D-1 a D-5)',
       'Ola 7 (B2, D-1 a D-3 y D-6)',
+      'Ola 8 (B3, D-1, D-3 y D-8)',
     ]);
   });
 
@@ -90,9 +91,17 @@ describe('Foto congelada de acceso de las rutas de tenant', () => {
         /^route .+ :: (@Roles|@Permissions|guards|added)$/u.test(entry) &&
         OLA7_ROUTE.test(entry.slice(6).split(' :: ')[0] ?? ''),
     };
+    // Ola 8: `@Permissions` de las 34 rutas de WFM y de `POST /portal/search` (B1), y el retiro de
+    // `@Roles` y `RolesGuard` (B3); nunca `allowed`.
+    const ola8Route = {
+      test: (entry: string) =>
+        /^route .+ :: (@Roles|@Permissions|guards)$/u.test(entry) &&
+        OLA8_ROUTE.test(entry.slice(6).split(' :: ')[0] ?? ''),
+    };
     expect(
       fixture.admittedDifferences.filter(
         (entry) =>
+          !ola8Route.test(entry) &&
           !ola7Route.test(entry) &&
           !ola3Route.test(entry) &&
           !ola6Route.test(entry) &&
@@ -115,7 +124,12 @@ describe('Foto congelada de acceso de las rutas de tenant', () => {
   // lecturas de access-control (D-4).
   const OLA7_ROUTE =
     /^[A-Z]+ \/(users|audit-logs|configuration\/settings-(sections|priority)|media|parties|tenants\/me|access-control\/(permissions|profiles|users\/:userId\/effective-permissions))(\/|$)/u;
-  const routeDiffs = (suffix: string, family: 'ola3' | 'ola4' | 'ola5' | 'ola6' | 'ola7') =>
+  // Rutas de la ola 8: WFM y la búsqueda global del portal (D-8).
+  const OLA8_ROUTE = /^([A-Z]+ \/wfm(\/|$)|POST \/portal\/search$)/u;
+  const routeDiffs = (
+    suffix: string,
+    family: 'ola3' | 'ola4' | 'ola5' | 'ola6' | 'ola7' | 'ola8',
+  ) =>
     fixture.admittedDifferences
       .filter((entry) => entry.endsWith(suffix))
       .map((entry) => entry.slice(6, -suffix.length))
@@ -125,11 +139,13 @@ describe('Foto congelada de acceso de las rutas de tenant', () => {
           (family === 'ola5' && OLA5_ROUTE.test(id)) ||
           (family === 'ola6' && OLA6_ROUTE.test(id)) ||
           (family === 'ola7' && OLA7_ROUTE.test(id)) ||
+          (family === 'ola8' && OLA8_ROUTE.test(id)) ||
           (family === 'ola3' &&
             !OLA4_ROUTE.test(id) &&
             !OLA5_ROUTE.test(id) &&
             !OLA6_ROUTE.test(id) &&
-            !OLA7_ROUTE.test(id)),
+            !OLA7_ROUTE.test(id) &&
+            !OLA8_ROUTE.test(id)),
       );
 
   it('la ola 3 solo admite `@Roles` retirado y los seis `@Permissions` del plan, nunca `allowed`', () => {
@@ -245,6 +261,30 @@ describe('Foto congelada de acceso de las rutas de tenant', () => {
     expect(
       fixture.admittedDifferences.filter(
         (entry) => / :: allowed\[/u.test(entry) && OLA7_ROUTE.test(entry.slice(6)),
+      ),
+    ).toEqual([]);
+  });
+
+  it('la ola 8 solo admite `@Permissions` (B1) y el retiro de `@Roles` y `RolesGuard` (B3) de las 35 rutas, nunca `allowed`', () => {
+    const ids = Object.keys(current.routes).filter((id) => OLA8_ROUTE.test(id));
+    expect(ids).toHaveLength(35);
+    // 31 sin `@Permissions` hasta hoy más las dos que pasan de `schedule.read` a `dispatch.read` (SR8-06).
+    expect(routeDiffs(' :: @Permissions', 'ola8')).toHaveLength(33);
+    expect(routeDiffs(' :: @Roles', 'ola8').sort()).toEqual([...ids].sort());
+    expect(routeDiffs(' :: guards', 'ola8').sort()).toEqual([...ids].sort());
+    for (const id of ids) {
+      expect(current.routes[id]?.roles).toBeNull();
+      expect(current.routes[id]?.guards).toContain('PermissionsGuard');
+      expect(current.routes[id]?.guards).not.toContain('RolesGuard');
+      expect(current.routes[id]?.permissions).toHaveLength(1);
+      expect({ id, allowed: current.routes[id]?.allowed }).toEqual({
+        id,
+        allowed: fixture.routes[id]?.allowed,
+      });
+    }
+    expect(
+      fixture.admittedDifferences.filter(
+        (entry) => / :: allowed\[/u.test(entry) && OLA8_ROUTE.test(entry.slice(6)),
       ),
     ).toEqual([]);
   });

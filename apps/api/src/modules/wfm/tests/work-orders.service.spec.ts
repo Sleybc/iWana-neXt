@@ -7,6 +7,7 @@ import {
 import { DataSource, QueryFailedError } from 'typeorm';
 import { TenantContext, runInTenantSchema } from '@iwana/db';
 import {
+  AccessPermissionKey,
   UserRole,
   WorkOrderStatus,
   WorkOrderPriority,
@@ -15,6 +16,11 @@ import {
   WorkOrderTaskStatus,
 } from '@iwana/shared';
 import { WorkOrdersService } from '../services/work-orders.service';
+import { categoryKeys } from '../../access-control/tests/category-keys';
+
+// ADR-120 ola 8 (D-1): cada actor decide con los permisos de la plantilla de su categoría.
+const ADMIN_KEYS = [...categoryKeys(UserRole.ADMIN)];
+const CONTRACTOR_KEYS = [...categoryKeys(UserRole.CONTRACTOR)];
 
 jest.mock('@iwana/db', () => ({
   TenantContext: {
@@ -143,6 +149,7 @@ describe('WorkOrdersService', () => {
         'wo-001',
         { status: WorkOrderStatus.DONE },
         mockActor as any,
+        ADMIN_KEYS,
       );
 
       expect(updatedData.closedBy).toBe(mockActor.sub);
@@ -166,7 +173,12 @@ describe('WorkOrdersService', () => {
       });
 
       await expect(
-        service.transitionStatus('wo-001', { status: WorkOrderStatus.CANCELLED }, mockActor as any),
+        service.transitionStatus(
+          'wo-001',
+          { status: WorkOrderStatus.CANCELLED },
+          mockActor as any,
+          ADMIN_KEYS,
+        ),
       ).rejects.toThrow(BadRequestException);
     });
 
@@ -179,7 +191,12 @@ describe('WorkOrdersService', () => {
       });
 
       await expect(
-        service.transitionStatus('no-exist', { status: WorkOrderStatus.DONE }, mockActor as any),
+        service.transitionStatus(
+          'no-exist',
+          { status: WorkOrderStatus.DONE },
+          mockActor as any,
+          ADMIN_KEYS,
+        ),
       ).rejects.toThrow(NotFoundException);
     });
 
@@ -205,8 +222,89 @@ describe('WorkOrdersService', () => {
           'wo-010',
           { status: WorkOrderStatus.IN_PROGRESS },
           contractorActor as any,
+          CONTRACTOR_KEYS,
         ),
       ).rejects.toThrow(ForbiddenException);
+    });
+  });
+
+  describe('ADR-120 ola 8: alcance por permiso, no por categoría (D-1, SR8-08, SR8-09)', () => {
+    const othersWo = {
+      id: 'wo-020',
+      tenantId: 'tenant-001',
+      status: WorkOrderStatus.OPEN,
+      assignedUserId: 'someone-else',
+    };
+    const listWith = async (permissions: readonly string[] | undefined) => {
+      const andWhere = jest.fn().mockReturnThis();
+      mockRunInTenantSchema.mockImplementationOnce(async (_ds, _schema, fn) =>
+        fn({
+          manager: {
+            createQueryBuilder: () => ({
+              where: jest.fn().mockReturnThis(),
+              andWhere,
+              orderBy: jest.fn().mockReturnThis(),
+              addOrderBy: jest.fn().mockReturnThis(),
+              skip: jest.fn().mockReturnThis(),
+              take: jest.fn().mockReturnThis(),
+              getManyAndCount: jest.fn().mockResolvedValue([[], 0]),
+            }),
+          },
+        } as any),
+      );
+      await service.list(mockActor as any, permissions);
+      return andWhere;
+    };
+
+    it('list sin permisos en el request: solo las asignadas (SR8-08)', async () => {
+      expect(await listWith(undefined)).toHaveBeenCalledWith('wo.assigned_user_id = :uid', {
+        uid: mockActor.sub,
+      });
+    });
+
+    it('list de un CONTRACTOR con su plantilla: solo las asignadas', async () => {
+      expect(await listWith(CONTRACTOR_KEYS)).toHaveBeenCalledWith('wo.assigned_user_id = :uid', {
+        uid: mockActor.sub,
+      });
+    });
+
+    it('list con wfm.dispatch.read: todas', async () => {
+      expect(await listWith([AccessPermissionKey.WFM_DISPATCH_READ])).not.toHaveBeenCalledWith(
+        'wo.assigned_user_id = :uid',
+        expect.anything(),
+      );
+    });
+
+    it('getById ajena sin wfm.dispatch.read → 403; con ella, la devuelve', async () => {
+      for (let call = 0; call < 3; call += 1) {
+        mockRunInTenantSchema.mockImplementationOnce(async (_ds, _schema, fn) =>
+          fn({ manager: { findOne: jest.fn().mockResolvedValue(othersWo) } } as any),
+        );
+      }
+      await expect(
+        service.getById('wo-020', contractorActor as any, CONTRACTOR_KEYS),
+      ).rejects.toThrow(ForbiddenException);
+      await expect(service.getById('wo-020', contractorActor as any, undefined)).rejects.toThrow(
+        ForbiddenException,
+      );
+      await expect(
+        service.getById('wo-020', contractorActor as any, [AccessPermissionKey.WFM_DISPATCH_READ]),
+      ).resolves.toEqual(othersWo);
+    });
+
+    it('transitionStatus de una ajena pasa con wfm.dispatch.manage', async () => {
+      const update = jest.fn().mockResolvedValue({ affected: 1 });
+      mockRunInTenantSchema.mockImplementationOnce(async (_ds, _schema, fn) =>
+        fn({ manager: { findOne: jest.fn().mockResolvedValue(othersWo), update } } as any),
+      );
+      const result = await service.transitionStatus(
+        'wo-020',
+        { status: WorkOrderStatus.IN_PROGRESS },
+        contractorActor as any,
+        [...CONTRACTOR_KEYS, AccessPermissionKey.WFM_DISPATCH_MANAGE],
+      );
+      expect(result.status).toBe(WorkOrderStatus.IN_PROGRESS);
+      expect(update).toHaveBeenCalled();
     });
   });
 

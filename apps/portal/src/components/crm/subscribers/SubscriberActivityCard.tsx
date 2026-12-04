@@ -88,7 +88,10 @@ export function SubscriberActivityCard({
 }: SubscriberActivityCardProps) {
   const { hasPermission } = usePermissions();
   const canReadTickets = hasAnyOf(hasPermission, TICKETS_READ_PERMISSIONS);
-  const canReadVisits = hasPermission(AccessPermissionKey.WFM_SCHEDULE_READ);
+  // El historial de visitas lee solicitudes (`dispatch.read`) y eventos (`schedule.read`): exige ambas.
+  const canReadVisits =
+    hasPermission(AccessPermissionKey.WFM_DISPATCH_READ) &&
+    hasPermission(AccessPermissionKey.WFM_SCHEDULE_READ);
   const canAnnotate = hasPermission(AccessPermissionKey.CRM_SUBSCRIBERS_ANNOTATE);
   const showBilling = canReadBilling && !anonymized;
 

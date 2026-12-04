@@ -74,6 +74,13 @@ jest.mock('@/lib/api-client', () => ({
   },
 }));
 
+// La franja «Próximas visitas» tiene su propia prueba (proximas-visitas.spec); aquí se aísla
+// para conservar el historial de visitas como única fuente, como antes de ADR-120 ola 8.
+jest.mock('./SubscriberUpcomingVisitsStrip', () => ({
+  ...jest.requireActual('./SubscriberUpcomingVisitsStrip'),
+  SubscriberUpcomingVisitsStrip: () => null,
+}));
+
 const subscriber = {
   id: '8d4943a8-a7d8-4053-942f-a99a0dd16603',
   tenantId: 'tenant-a',
@@ -89,6 +96,7 @@ const ALL = [
   AccessPermissionKey.ASSURANCE_TICKETS_READ,
   AccessPermissionKey.ASSURANCE_TICKETS_MANAGE,
   AccessPermissionKey.WFM_SCHEDULE_READ,
+  AccessPermissionKey.WFM_DISPATCH_READ,
 ];
 
 function ticket(

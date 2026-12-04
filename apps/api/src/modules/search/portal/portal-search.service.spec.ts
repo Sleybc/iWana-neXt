@@ -253,6 +253,35 @@ describe('PortalSearchService', () => {
     expect(byPermission.search).not.toHaveBeenCalled();
   });
 
+  // ADR-120 ola 8 (D-8, H-05): HR con un rol de empresa con `portal.search.use` y los listados de
+  // dos grupos recibe esos dos grupos y no el tercero, aunque su categoría no traiga ninguno.
+  it('HR con los permisos de dos grupos recibe solo esos grupos', async () => {
+    const hr: JwtPayload = { ...support, role: UserRole.HR };
+    const byPermission = (
+      group: PortalSearchGroupType,
+      requiredPermission: AccessPermissionKey,
+    ): PortalSearchProvider => {
+      const { requiredRoles: _roles, ...rest } = provider({ group, requiredPermission });
+      return rest;
+    };
+    const subscribers = byPermission('subscriber', AccessPermissionKey.CRM_SUBSCRIBERS_READ);
+    const opportunities = byPermission('opportunity', AccessPermissionKey.CRM_QUOTES_READ);
+    const users = byPermission('user', AccessPermissionKey.USERS_READ);
+    const { service } = build(
+      [subscribers, opportunities, users],
+      [
+        AccessPermissionKey.PORTAL_SEARCH_USE,
+        AccessPermissionKey.CRM_SUBSCRIBERS_READ,
+        AccessPermissionKey.USERS_READ,
+      ],
+    );
+
+    const result = await run(() => service.search(hr, { q: 'Titular', limit: 5 }));
+
+    expect(result.groups.map((group) => group.type).sort()).toEqual(['subscriber', 'user']);
+    expect(opportunities.search).not.toHaveBeenCalled();
+  });
+
   it('no consulta un proveedor que no reconoce la clase de la consulta', async () => {
     const textOnly = provider({ identifierKinds: [], searchesText: true });
     const { service } = build([textOnly], [AccessPermissionKey.CRM_SUBSCRIBERS_READ]);

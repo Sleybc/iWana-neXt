@@ -1,6 +1,7 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { renderWithTooltips as render } from '@/test-utils/render-with-tooltips';
 import {
+  AccessPermissionKey,
   ScheduleEventStatus,
   UserRole,
   VisitRequestStatus,
@@ -8,6 +9,7 @@ import {
   WorkOrderPriority,
   WorkOrderSourceContext,
 } from '@iwana/shared';
+import { wfmPermissionsTestState } from '@/test-utils/wfm-permissions';
 import { SchedulingClient } from './SchedulingClient';
 import { ApiError, tasksApi, wfmApi } from '@/lib/api-client';
 import { PENDING_VISIT_DRAG_MIME, serializePendingVisitDragPayload } from './daily-schedule-draft';
@@ -74,6 +76,15 @@ jest.mock('next/navigation', () => ({
 
 jest.mock('@/components/auth/AuthProvider', () => ({
   useAuth: () => useAuthMock(),
+}));
+
+// Los permisos salen de las plantillas estándar según el tipo de usuario de la prueba, o del
+// conjunto exacto de `wfmPermissionsTestState.override`.
+jest.mock('@/components/access-control/permissions-context', () => ({
+  usePermissions: () =>
+    jest
+      .requireActual<typeof import('@/test-utils/wfm-permissions')>('@/test-utils/wfm-permissions')
+      .wfmPermissionsContextFor(useAuthMock()?.user?.role),
 }));
 
 jest.mock('@/lib/api-client', () => {
@@ -332,6 +343,7 @@ function buildPendingVisitRequest() {
 describe('SchedulingClient', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    wfmPermissionsTestState.override = null;
     replaceMock.mockReset();
     pushMock.mockReset();
     usePendingCountsMock.mockReturnValue({ toSchedule: null, unrealized: null });
@@ -1136,6 +1148,131 @@ describe('SchedulingClient', () => {
     expect(
       screen.queryByRole('heading', { name: 'Pendientes por programar' }),
     ).not.toBeInTheDocument();
+  });
+
+  it('B4: el despacho completo sale de `dispatch.read`, no del tipo de usuario', async () => {
+    useAuthMock.mockReturnValue({
+      user: buildAuthUser(UserRole.TECHNICIAN),
+      isLoading: false,
+    });
+    wfmPermissionsTestState.override = new Set([
+      AccessPermissionKey.WFM_SCHEDULE_READ,
+      AccessPermissionKey.WFM_DISPATCH_READ,
+      AccessPermissionKey.WFM_VISIT_REQUESTS_MANAGE,
+    ]);
+
+    render(<SchedulingClient surface="agenda" />);
+
+    expect(await screen.findByRole('heading', { name: 'Pendientes por programar' })).toBeVisible();
+    expect(wfmApiMock.visitRequests.list).toHaveBeenCalled();
+  });
+
+  it('B4: un ADMIN sin `dispatch.read` solo ve lo propio y no consulta el despacho', async () => {
+    useAuthMock.mockReturnValue({
+      user: buildAuthUser(UserRole.ADMIN),
+      isLoading: false,
+    });
+    wfmPermissionsTestState.override = new Set([AccessPermissionKey.WFM_SCHEDULE_READ]);
+
+    render(<SchedulingClient surface="agenda" />);
+
+    expect(await screen.findByText('Despacho diario')).toBeInTheDocument();
+    expect(
+      screen.queryByRole('heading', { name: 'Pendientes por programar' }),
+    ).not.toBeInTheDocument();
+    expect(wfmApiMock.visitRequests.list).not.toHaveBeenCalled();
+    expect(wfmApiMock.dashboard.getSummary).not.toHaveBeenCalled();
+  });
+
+  it('B4: el resumen de un usuario sin `dispatch.read` redirige a la agenda', async () => {
+    pathnameMock = '/dashboard/scheduling';
+    useAuthMock.mockReturnValue({
+      user: buildAuthUser(UserRole.ADMIN),
+      isLoading: false,
+    });
+    wfmPermissionsTestState.override = new Set([AccessPermissionKey.WFM_SCHEDULE_READ]);
+
+    render(<SchedulingClient surface="dashboard" />);
+
+    await waitFor(() => {
+      expect(replaceMock).toHaveBeenCalledWith('/dashboard/scheduling/agenda');
+    });
+  });
+
+  it.each([
+    ['ADMIN', UserRole.ADMIN, true],
+    ['NOC', UserRole.NOC, true],
+    ['SUPPORT', UserRole.SUPPORT, true],
+    ['TECHNICIAN', UserRole.TECHNICIAN, false],
+  ])(
+    'B4: «Nueva solicitud» pide las claves del evento y de la tarea (%s)',
+    async (_label, role, visible) => {
+      useAuthMock.mockReturnValue({ user: buildAuthUser(role), isLoading: false });
+
+      render(<SchedulingClient surface="agenda" />);
+
+      expect(await screen.findByText('Despacho diario')).toBeInTheDocument();
+      const button = screen.queryByRole('button', { name: 'Crear solicitud manual' });
+      expect(Boolean(button)).toBe(visible);
+    },
+  );
+
+  it.each([
+    ['sin gestionar solicitudes', AccessPermissionKey.WFM_VISIT_REQUESTS_MANAGE],
+    ['sin crear tareas', AccessPermissionKey.OPERATIONS_TASKS_CREATE],
+    ['sin gestionar tareas', AccessPermissionKey.OPERATIONS_TASKS_MANAGE],
+  ])('B4: «Nueva solicitud» no se ofrece %s', async (_label, missing) => {
+    useAuthMock.mockReturnValue({ user: buildAuthUser(UserRole.ADMIN), isLoading: false });
+    wfmPermissionsTestState.override = new Set(
+      [
+        AccessPermissionKey.WFM_SCHEDULE_READ,
+        AccessPermissionKey.WFM_DISPATCH_READ,
+        AccessPermissionKey.WFM_VISIT_REQUESTS_MANAGE,
+        AccessPermissionKey.OPERATIONS_TASKS_CREATE,
+        AccessPermissionKey.OPERATIONS_TASKS_MANAGE,
+      ].filter((permission) => permission !== missing),
+    );
+
+    render(<SchedulingClient surface="agenda" />);
+
+    expect(await screen.findByText('Despacho diario')).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Crear solicitud manual' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('B4: sin `planning.read` no consulta los responsables elegibles', async () => {
+    useAuthMock.mockReturnValue({ user: buildAuthUser(UserRole.ADMIN), isLoading: false });
+    wfmPermissionsTestState.override = new Set([
+      AccessPermissionKey.WFM_SCHEDULE_READ,
+      AccessPermissionKey.WFM_DISPATCH_READ,
+    ]);
+
+    render(<SchedulingClient surface="agenda" />);
+
+    expect(await screen.findByText('Despacho diario')).toBeInTheDocument();
+    expect(wfmApiMock.eligibleAssignees.list).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['sin `visit_requests.read` no abre la solicitud del enlace', false, 0],
+    ['con `visit_requests.read` abre la solicitud del enlace', true, 1],
+  ])('B4: %s', async (_label, withRead, calls) => {
+    searchParamsMock = new URLSearchParams({
+      source: 'pending-visits',
+      visitRequestId: 'vr-handoff',
+    });
+    useAuthMock.mockReturnValue({ user: buildAuthUser(UserRole.ADMIN), isLoading: false });
+    wfmPermissionsTestState.override = new Set([
+      AccessPermissionKey.WFM_SCHEDULE_READ,
+      AccessPermissionKey.WFM_DISPATCH_READ,
+      ...(withRead ? [AccessPermissionKey.WFM_VISIT_REQUESTS_READ] : []),
+    ]);
+
+    render(<SchedulingClient surface="agenda" />);
+
+    expect(await screen.findByText('Despacho diario')).toBeInTheDocument();
+    await waitFor(() => expect(wfmApiMock.visitRequests.get).toHaveBeenCalledTimes(calls));
   });
 
   it('muestra el rail de pendientes para roles con permiso de despacho', async () => {

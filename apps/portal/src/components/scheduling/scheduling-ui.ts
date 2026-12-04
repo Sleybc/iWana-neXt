@@ -60,18 +60,8 @@ export function isHighDensityScheduleDay(taskCount: number): boolean {
   return taskCount >= HIGH_DENSITY_DAY_THRESHOLD;
 }
 
-export function getDefaultSchedulingViewForRole(role?: string | null): SchedulingView {
-  switch (role) {
-    case UserRole.ADMIN:
-    case UserRole.NOC:
-    case UserRole.SUPPORT:
-    case UserRole.SALES:
-    case UserRole.TECHNICIAN:
-    case UserRole.CONTRACTOR:
-      return 'day';
-    default:
-      return 'day';
-  }
+export function getDefaultSchedulingView(): SchedulingView {
+  return 'day';
 }
 
 export function isPrimarySchedulingView(view: SchedulingView): boolean {
@@ -282,16 +272,6 @@ const availabilityMeta: Record<
   [TechnicianAvailabilityType.TIME_OFF]: { label: 'Fuera de turno', badgeVariant: 'error' },
 };
 
-const SCHEDULING_VIEW_ROLES = new Set<string>([
-  UserRole.ADMIN,
-  UserRole.NOC,
-  UserRole.SUPPORT,
-  UserRole.TECHNICIAN,
-  UserRole.CONTRACTOR,
-]);
-
-const SCHEDULING_MANAGE_ROLES = new Set<string>([UserRole.ADMIN, UserRole.NOC, UserRole.SUPPORT]);
-
 export const SCHEDULE_EVENT_STATUS_OPTIONS: SelectOption<ScheduleEventStatus>[] = Object.entries(
   eventStatusMeta,
 ).map(([value, meta]) => ({ value: value as ScheduleEventStatus, label: meta.label }));
@@ -467,14 +447,6 @@ export function isScheduleEventTerminalStatus(status: ScheduleEventStatus): bool
 
 export function isWorkOrderTerminalStatus(status: WorkOrderStatus): boolean {
   return [WorkOrderStatus.DONE, WorkOrderStatus.CANCELLED].includes(status);
-}
-
-export function canViewScheduling(role: string | null | undefined): boolean {
-  return Boolean(role && SCHEDULING_VIEW_ROLES.has(role));
-}
-
-export function canManageScheduling(role: string | null | undefined): boolean {
-  return Boolean(role && SCHEDULING_MANAGE_ROLES.has(role));
 }
 
 export function filterSchedulableUsers(users: InternalUser[]): InternalUser[] {

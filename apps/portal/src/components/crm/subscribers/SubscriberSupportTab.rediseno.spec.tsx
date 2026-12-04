@@ -64,6 +64,17 @@ jest.mock('@/lib/api-client', () => ({
   },
 }));
 
+// La franja «Próximas visitas» tiene su propia prueba (proximas-visitas.spec); aquí se aísla
+// para conservar el historial de visitas como única fuente, como antes de ADR-120 ola 8.
+jest.mock('./SubscriberUpcomingVisitsStrip', () => ({
+  ...jest.requireActual('./SubscriberUpcomingVisitsStrip'),
+  SubscriberUpcomingVisitsStrip: () => (
+    <section id="subscriber-upcoming-visits-panel">
+      <h3>Próximas visitas</h3>
+    </section>
+  ),
+}));
+
 const subscriber = {
   id: '8d4943a8-a7d8-4053-942f-a99a0dd16603',
   tenantId: 'tenant-a',
@@ -77,7 +88,8 @@ const subscriber = {
 
 const READ = AccessPermissionKey.ASSURANCE_TICKETS_READ;
 const MANAGE = AccessPermissionKey.ASSURANCE_TICKETS_MANAGE;
-const VISITS = AccessPermissionKey.WFM_SCHEDULE_READ;
+const VISITS = AccessPermissionKey.WFM_DISPATCH_READ;
+const SCHEDULE = AccessPermissionKey.WFM_SCHEDULE_READ;
 
 function ticket(
   overrides: Partial<AssuranceTicket> & Pick<AssuranceTicket, 'id'>,
@@ -146,7 +158,7 @@ describe('SubscriberSupportTab — rediseño (spec 2026-11-17)', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     window.history.replaceState(null, '', '/dashboard/crm/subscribers/x?tab=soporte');
-    mockPermissions.current = new Set([READ, MANAGE, VISITS]);
+    mockPermissions.current = new Set([READ, MANAGE, VISITS, SCHEDULE]);
     (assuranceApi.tickets.list as jest.Mock).mockResolvedValue({
       data: [closed, low, overdue, critical],
     });
@@ -403,12 +415,8 @@ describe('SubscriberSupportTab — rediseño (spec 2026-11-17)', () => {
     render(<SubscriberSupportTab subscriber={subscriber} />);
     const figure = await screen.findByRole('button', { name: 'Ver 1 visitas próximas' });
     await user.click(figure);
-    // P3: sin franja (sin rol), la cifra abre y enfoca el «Historial de visitas».
-    expect(screen.getByRole('heading', { name: 'Historial de visitas' })).toHaveFocus();
-    expect(screen.getByRole('button', { name: 'Historial de visitas' })).toHaveAttribute(
-      'aria-expanded',
-      'true',
-    );
+    // Con `dispatch.read` hay franja: la cifra enfoca «Próximas visitas».
+    expect(screen.getByRole('heading', { name: 'Próximas visitas' })).toHaveFocus();
   });
 
   it('sin visitas, la sección es una línea', async () => {

@@ -1,4 +1,4 @@
-import { ConflictException } from '@nestjs/common';
+import { ConflictException, ForbiddenException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { DataSource } from 'typeorm';
 import { UsersService } from '../../users/users.service';
@@ -11,6 +11,7 @@ import { ExpedienteService } from '../../crm/expedientes/expediente.service';
 import { CrmSubscriberReadPort } from '../../crm/ports/crm-subscriber-read.port';
 import { EXECUTION_ORDER_SCHEDULING_PORT } from '../../tasks/ports/execution-order-scheduling.port';
 import {
+  AccessPermissionKey,
   ScheduleEventStatus,
   UserRole,
   VisitRequestStatus,
@@ -18,6 +19,10 @@ import {
   WorkOrderSourceContext,
   WfmWorkType,
 } from '@iwana/shared';
+import { categoryKeys } from '../../access-control/tests/category-keys';
+
+/** Permisos efectivos de la plantilla del rol del actor (ADR-120 ola 8). */
+const permsOf = (actor: { role?: string }): string[] => [...categoryKeys(actor.role as UserRole)];
 
 const mockRunInTenantSchema = jest.fn();
 const mockTenantContextGetOrThrow = jest.fn();
@@ -248,6 +253,7 @@ describe('VisitRequestsService — Fase 3 guarda de unicidad', () => {
           priority: WorkOrderPriority.NORMAL,
         },
         ADMIN_ACTOR,
+        permsOf(ADMIN_ACTOR),
       ),
     ).rejects.toThrow(ConflictException);
 
@@ -291,6 +297,7 @@ describe('VisitRequestsService — Fase 3 guarda de unicidad', () => {
           priority: WorkOrderPriority.NORMAL,
         },
         ADMIN_ACTOR,
+        permsOf(ADMIN_ACTOR),
       );
     } catch (error) {
       caughtError = error as ConflictException;
@@ -331,6 +338,7 @@ describe('VisitRequestsService — Fase 3 guarda de unicidad', () => {
         additionalReason: 'Refuerzo urgente de cuadrilla para terminar en el día',
       },
       ADMIN_ACTOR,
+      permsOf(ADMIN_ACTOR),
     );
 
     // La visita adicional NO debe tomar advisory lock ni verificar duplicados.
@@ -393,6 +401,7 @@ describe('VisitRequestsService — Fase 3 guarda de unicidad', () => {
         priority: WorkOrderPriority.NORMAL,
       },
       ADMIN_ACTOR,
+      permsOf(ADMIN_ACTOR),
     );
 
     // originRef debe persistirse sin espacios
@@ -419,6 +428,7 @@ describe('VisitRequestsService — Fase 3 guarda de unicidad', () => {
         priority: WorkOrderPriority.NORMAL,
       },
       ADMIN_ACTOR,
+      permsOf(ADMIN_ACTOR),
     );
 
     // Sin originRef no debe tomarse advisory lock
@@ -460,6 +470,7 @@ describe('VisitRequestsService — Fase 3 guarda de unicidad', () => {
         createWorkOrder: false,
       },
       ADMIN_ACTOR,
+      permsOf(ADMIN_ACTOR),
     );
 
     expect(result.status).toBe(VisitRequestStatus.SCHEDULED);
@@ -507,6 +518,7 @@ describe('VisitRequestsService — Fase 3 guarda de unicidad', () => {
         createWorkOrder: false,
       },
       ADMIN_ACTOR,
+      permsOf(ADMIN_ACTOR),
     );
 
     // Debe haberse tomado advisory lock para visitas normales
@@ -542,6 +554,7 @@ describe('VisitRequestsService — Fase 3 guarda de unicidad', () => {
         priority: WorkOrderPriority.NORMAL,
       },
       ADMIN_ACTOR,
+      permsOf(ADMIN_ACTOR),
     );
 
     expect(result.id).toBe('vr-reinstalled');
@@ -596,6 +609,7 @@ describe('VisitRequestsService — Fase 3 guarda de unicidad', () => {
           priority: WorkOrderPriority.NORMAL,
         },
         ADMIN_ACTOR,
+        permsOf(ADMIN_ACTOR),
       );
     } catch (error) {
       caughtError = error as ConflictException;
@@ -657,6 +671,7 @@ describe('VisitRequestsService — Fase 3 guarda de unicidad', () => {
           priority: WorkOrderPriority.NORMAL,
         },
         ADMIN_ACTOR,
+        permsOf(ADMIN_ACTOR),
       );
 
       expect(result.id).toBe(`vr-after-${terminalStatus}`);
@@ -688,9 +703,192 @@ describe('VisitRequestsService — Fase 3 guarda de unicidad', () => {
         additionalReason: 'Segunda cuadrilla por refuerzo operativo',
       },
       ADMIN_ACTOR,
+      permsOf(ADMIN_ACTOR),
     );
 
     expect(manager.createQueryBuilder).not.toHaveBeenCalled();
     expect(result.id).toBe('vr-additional-over-scheduled');
+  });
+
+  // ─── ADR-120 ola 8: SR8-02 y SR8-03 ───────────────────────────────────
+
+  describe('ADR-120 ola 8: origen y 409 con los permisos de empresa (SR8-02, SR8-03)', () => {
+    // `schedule.manage` solo por un perfil de sede: el guard deja pasar, pero los permisos
+    // de empresa no lo traen. `dispatch.read` de empresa habilita orígenes no CRM.
+    const SITE_ONLY_MANAGER = [AccessPermissionKey.WFM_DISPATCH_READ];
+    const SITE_A = '7d0f4c6e-3b0a-4f8e-9c1d-2a5b6c7d8e9f';
+
+    async function conflictBody(
+      manager: ReturnType<typeof buildManager>,
+      tenantPermissions: readonly string[],
+      originContext = WorkOrderSourceContext.ASSURANCE,
+    ): Promise<Record<string, unknown>> {
+      mockRunInTenantSchema.mockImplementation(async (_ds, _schemaName, callback) =>
+        callback({ manager }),
+      );
+      const error = await service
+        .createVisitRequest(
+          {
+            originContext,
+            originRef: 'ticket-otra-sede',
+            workType: WfmWorkType.SUPPORT,
+            title: 'Visita de soporte',
+            priority: WorkOrderPriority.NORMAL,
+            organizationSiteId: SITE_A,
+          },
+          ADMIN_ACTOR,
+          tenantPermissions,
+        )
+        .catch((caught: unknown) => caught);
+      expect(error).toBeInstanceOf(ConflictException);
+      return (error as ConflictException).getResponse() as Record<string, unknown>;
+    }
+
+    const duplicate = {
+      id: 'vr-otra-sede',
+      tenantId: TENANT_CONTEXT.tenantId,
+      status: VisitRequestStatus.READY_TO_SCHEDULE,
+      originContext: WorkOrderSourceContext.ASSURANCE,
+      originRef: 'ticket-otra-sede',
+      workType: WfmWorkType.SUPPORT,
+      scheduleEventId: 'se-otra-sede',
+    };
+
+    it('409 por duplicado activo: sin `schedule.manage` de empresa no trae ids', async () => {
+      const manager = buildManager({
+        createQueryBuilder: jest.fn().mockReturnValue(buildDuplicateQb(duplicate)),
+      });
+      expect(await conflictBody(manager, SITE_ONLY_MANAGER)).toEqual({
+        error: 'DUPLICATE_ACTIVE_WORK',
+        originRef: 'ticket-otra-sede',
+      });
+    });
+
+    it('409 por trabajo agendado: sin `schedule.manage` de empresa no trae ids', async () => {
+      const manager = buildManager({
+        createQueryBuilder: jest
+          .fn()
+          .mockReturnValueOnce(buildDuplicateQb(null))
+          .mockReturnValueOnce(
+            buildDuplicateQb({ ...duplicate, status: VisitRequestStatus.SCHEDULED }),
+          ),
+        findOne: jest.fn().mockResolvedValue({
+          id: 'se-otra-sede',
+          tenantId: TENANT_CONTEXT.tenantId,
+          status: ScheduleEventStatus.SCHEDULED,
+          deletedAt: null,
+        }),
+      });
+      expect(await conflictBody(manager, SITE_ONLY_MANAGER)).toEqual({
+        error: 'DUPLICATE_ACTIVE_WORK',
+        originRef: 'ticket-otra-sede',
+      });
+    });
+
+    it('409 de la red de seguridad (23505): sin `schedule.manage` de empresa no trae ids', async () => {
+      const qb = {
+        where: jest.fn().mockReturnThis(),
+        andWhere: jest.fn().mockReturnThis(),
+        orderBy: jest.fn().mockReturnThis(),
+        getOne: jest
+          .fn()
+          .mockResolvedValueOnce(null)
+          .mockResolvedValueOnce(null)
+          .mockResolvedValueOnce(duplicate),
+      };
+      const manager = buildManager({
+        createQueryBuilder: jest.fn().mockReturnValue(qb),
+        save: jest.fn().mockRejectedValue({
+          code: '23505',
+          constraint: 'idx_visit_requests_active_origin_unique',
+        }),
+      });
+      expect(await conflictBody(manager, SITE_ONLY_MANAGER)).toEqual({
+        error: 'DUPLICATE_ACTIVE_WORK',
+        originRef: 'ticket-otra-sede',
+      });
+    });
+
+    it('con `schedule.manage` de empresa el 409 sigue trayendo el id (sin regresión)', async () => {
+      const manager = buildManager({
+        createQueryBuilder: jest.fn().mockReturnValue(buildDuplicateQb(duplicate)),
+      });
+      const body = await conflictBody(manager, [
+        AccessPermissionKey.WFM_SCHEDULE_MANAGE,
+        AccessPermissionKey.WFM_DISPATCH_READ,
+      ]);
+      expect(body.activeVisitRequestId).toBe('vr-otra-sede');
+    });
+
+    it('ADMIN con sede y origen TASKS crea la solicitud con la sede del body', async () => {
+      const manager = buildManager({
+        createQueryBuilder: jest.fn().mockReturnValue(buildDuplicateQb(null)),
+      });
+      mockRunInTenantSchema.mockImplementation(async (_ds, _schemaName, callback) =>
+        callback({ manager }),
+      );
+
+      const result = await service.createVisitRequest(
+        {
+          originContext: WorkOrderSourceContext.TASKS,
+          originRef: 'tarea-001',
+          workType: WfmWorkType.SUPPORT,
+          title: 'Visita de tarea',
+          priority: WorkOrderPriority.NORMAL,
+          organizationSiteId: SITE_A,
+        },
+        ADMIN_ACTOR,
+        permsOf(ADMIN_ACTOR),
+      );
+
+      expect(result.id).toBe('vr-generated');
+      expect(manager.save).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ organizationSiteId: SITE_A }),
+      );
+    });
+
+    it('SALES con `schedule.manage` solo de sede y origen TASKS: 403 sin tocar la base', async () => {
+      const salesActor = { sub: 'sales-001', role: UserRole.SALES } as never;
+      await expect(
+        service.createVisitRequest(
+          {
+            originContext: WorkOrderSourceContext.TASKS,
+            originRef: 'tarea-002',
+            workType: WfmWorkType.SUPPORT,
+            title: 'Visita de tarea',
+            priority: WorkOrderPriority.NORMAL,
+            organizationSiteId: SITE_A,
+          },
+          salesActor,
+          // Permisos de empresa de SALES: su plantilla, sin el `schedule.manage` de la sede.
+          permsOf(salesActor),
+        ),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      expect(mockRunInTenantSchema).not.toHaveBeenCalled();
+    });
+
+    it('SALES con origen CRM y sede: pasa la regla de origen', async () => {
+      const salesActor = { sub: 'sales-001', role: UserRole.SALES } as never;
+      const manager = buildManager({
+        createQueryBuilder: jest.fn().mockReturnValue(buildDuplicateQb(null)),
+      });
+      mockRunInTenantSchema.mockImplementation(async (_ds, _schemaName, callback) =>
+        callback({ manager }),
+      );
+      const result = await service.createVisitRequest(
+        {
+          originContext: WorkOrderSourceContext.CRM,
+          originRef: 'exp-sede-a',
+          workType: WfmWorkType.INSTALLATION,
+          title: 'Instalación',
+          priority: WorkOrderPriority.NORMAL,
+          organizationSiteId: SITE_A,
+        },
+        salesActor,
+        permsOf(salesActor),
+      );
+      expect(result.id).toBe('vr-generated');
+    });
   });
 });

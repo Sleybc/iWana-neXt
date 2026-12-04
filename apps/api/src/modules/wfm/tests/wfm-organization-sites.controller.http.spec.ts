@@ -1,17 +1,12 @@
-import {
-  ForbiddenException,
-  INestApplication,
-  UnauthorizedException,
-  ValidationPipe,
-} from '@nestjs/common';
+import { INestApplication, UnauthorizedException, ValidationPipe } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import request from 'supertest';
 import { OrganizationSiteCapability, UserRole } from '@iwana/shared';
 import { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
 import { IS_PUBLIC_KEY } from '../../auth/decorators/public.decorator';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
-import { RolesGuard } from '../../auth/guards/roles.guard';
 import { PermissionsGuard } from '../../access-control/guards/permissions.guard';
+import { RequestTemplatePermissionsGuard } from '../../access-control/tests/template-permissions-guard';
 import { WfmController } from '../wfm.controller';
 import { WfmOrganizationSitesReadPort } from '../ports/wfm-organization-sites-read.port';
 import { WfmTenantSettingsReadPort } from '../ports/wfm-tenant-settings-read.port';
@@ -81,33 +76,6 @@ jest.mock('../../auth/guards/jwt-auth.guard', () => ({
   },
 }));
 
-jest.mock('../../auth/guards/roles.guard', () => ({
-  RolesGuard: class RolesGuard {
-    canActivate(context: {
-      switchToHttp: () => { getRequest: () => { user?: JwtPayload } };
-      getHandler: () => unknown;
-      getClass: () => unknown;
-    }): boolean {
-      const req = context.switchToHttp().getRequest();
-      const user = req.user;
-      const requiredRoles: string[] =
-        Reflect.getMetadata('roles', context.getHandler() as object) ??
-        Reflect.getMetadata('roles', context.getClass() as object) ??
-        [];
-
-      if (requiredRoles.length === 0) {
-        return true;
-      }
-
-      if (!user || !requiredRoles.includes(user.role)) {
-        throw new ForbiddenException('No tiene permisos para ejecutar esta accion.');
-      }
-
-      return true;
-    }
-  },
-}));
-
 describe('Wfm organization sites HTTP', () => {
   let app: INestApplication;
 
@@ -136,11 +104,10 @@ describe('Wfm organization sites HTTP', () => {
         { provide: WfmOrganizationSitesReadPort, useValue: wfmOrganizationSitesReadPortMock },
         { provide: PermissionsGuard, useValue: { canActivate: () => true } },
         JwtAuthGuard,
-        RolesGuard,
       ],
     })
       .overrideGuard(PermissionsGuard)
-      .useValue({ canActivate: () => true })
+      .useValue(new RequestTemplatePermissionsGuard())
       .compile();
 
     app = moduleRef.createNestApplication();

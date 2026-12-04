@@ -4581,4 +4581,16 @@ export const TEXT_ERASURE_MANIFEST: readonly TextErasureManifestEntry[] = [
     k: 'EXCLUIDA',
     d: 'ENUM: si la migración 235 quitó o añadió la fila respaldada; sin datos del titular',
   },
+  {
+    t: 'access_wfm_search_keys_backup_236',
+    c: 'permission_key',
+    k: 'EXCLUIDA',
+    d: 'CATALOGO: respaldo reversible de las claves de WFM y búsqueda global añadidas a las plantillas de rol (migración 236); sin datos del titular',
+  },
+  {
+    t: 'access_wfm_search_keys_backup_236',
+    c: 'change',
+    k: 'EXCLUIDA',
+    d: 'ENUM: marca que la migración 236 añadió la fila respaldada; sin datos del titular',
+  },
 ];

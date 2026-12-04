@@ -26,7 +26,7 @@ import {
   portalSearchPermissionKeys,
   type PortalSearchProvider,
 } from '../ports/portal-search-provider.port';
-import { PORTAL_SEARCH_ROLES } from './portal-search.controller';
+import { PortalSearchController } from './portal-search.controller';
 
 const config = {
   getOrThrow: (key: string) => {
@@ -157,27 +157,25 @@ describe('Proveedores de búsqueda del portal ↔ listado canónico (ADR-119 D5)
     ]);
   });
 
-  it('@Roles del endpoint conserva su techo hasta la ola 8: la unión de las categorías que antes tenían un grupo con techo (I-1)', () => {
-    const union = new Set<UserRole>();
-    // D-7 y D-9: `invoice`, `equipment`, `ticket` y `execution_order` salen del contrato; su techo
-    // anterior sigue en el endpoint como audiencia.
-    // Ola 5 (D-5): `contract` y `opportunity` salen también; AUDITOR y SUPPORT quedan en la audiencia.
-    // Ola 7 (D-8): `user` sale también; ADMIN queda en la audiencia hasta la ola 8.
-    for (const role of [
-      UserRole.ADMIN,
+  // Ola 8 (D-8): el endpoint deja `@Roles`; lo abre `portal.search.use`, que todas las plantillas
+  // menos HR traen (la misma audiencia que el techo anterior).
+  it('POST /portal/search: sin roles y con portal.search.use, que traen todas las plantillas menos HR', () => {
+    const handler = PortalSearchController.prototype.search;
+    expect(Reflect.getMetadata(ROLES_KEY, handler)).toBeUndefined();
+    expect(Reflect.getMetadata(ROLES_KEY, PortalSearchController)).toBeUndefined();
+    expect(Reflect.getMetadata(PERMISSIONS_KEY, handler)).toEqual([
+      AccessPermissionKey.PORTAL_SEARCH_USE,
+    ]);
+    expect(categoriesHoldingAny(AccessPermissionKey.PORTAL_SEARCH_USE)).toEqual([
       UserRole.ACCOUNTANT,
-      UserRole.SALES,
-      UserRole.NOC,
-      UserRole.TECHNICIAN,
-      UserRole.CONTRACTOR,
+      UserRole.ADMIN,
       UserRole.AUDITOR,
+      UserRole.CONTRACTOR,
+      UserRole.NOC,
+      UserRole.SALES,
       UserRole.SUPPORT,
-    ])
-      union.add(role);
-    expect([...PORTAL_SEARCH_ROLES].sort()).toEqual([...union].sort());
-    // Ningún rol que ningún listado canónico admite llega al servicio.
-    expect(PORTAL_SEARCH_ROLES).not.toContain(UserRole.SUBSCRIBER);
-    expect(PORTAL_SEARCH_ROLES).not.toContain(UserRole.HR);
+      UserRole.TECHNICIAN,
+    ]);
   });
 
   it('los proveedores de B5 solo buscan identificadores, no texto libre', () => {

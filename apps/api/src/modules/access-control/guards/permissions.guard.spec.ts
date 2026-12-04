@@ -205,6 +205,66 @@ describe('PermissionsGuard', () => {
       expect(service.getEffectivePermissionsForUser).toHaveBeenCalledTimes(3);
       expect(service.getEffectivePermissionsForUser).not.toHaveBeenCalledWith('usr-site-a', SITE_A);
     });
+
+    it('ruta marcada con sede: deja los permisos de empresa en `tenantEffectivePermissions`, no los de sede (ADR-120 ola 8, SR8-02)', async () => {
+      const service = {
+        getEffectivePermissionsForUser: jest.fn(async (_userId: string, siteId?: string) =>
+          siteId === SITE_A
+            ? [AccessPermissionKey.WFM_SCHEDULE_MANAGE, AccessPermissionKey.WFM_DISPATCH_READ]
+            : [AccessPermissionKey.WFM_VISIT_REQUESTS_MANAGE],
+        ),
+      } as unknown as EffectivePermissionsService;
+      const guard = new PermissionsGuard(
+        reflectorFor([AccessPermissionKey.WFM_SCHEDULE_MANAGE], {
+          from: 'body',
+          key: 'organizationSiteId',
+        }),
+        service,
+      );
+      const request: Record<string, unknown> = {
+        user,
+        params: {},
+        body: { organizationSiteId: SITE_A },
+      };
+      const context = {
+        getHandler: () => ({ name: 'handler' }),
+        getClass: () => ({ name: 'controller' }),
+        switchToHttp: () => ({ getRequest: () => request }),
+      } as any;
+
+      await expect(guard.canActivate(context)).resolves.toBe(true);
+      expect(request['effectivePermissions']).toBeUndefined();
+      expect(request['tenantEffectivePermissions']).toEqual([
+        AccessPermissionKey.WFM_VISIT_REQUESTS_MANAGE,
+      ]);
+      const calls = (service.getEffectivePermissionsForUser as jest.Mock).mock.calls;
+      expect(calls).toHaveLength(2);
+      expect(calls[1]?.[1]).toBeUndefined();
+    });
+
+    it('ruta marcada sin sede: `tenantEffectivePermissions` son los mismos con que decidió', async () => {
+      const granted = [AccessPermissionKey.WFM_SCHEDULE_MANAGE];
+      const service = {
+        getEffectivePermissionsForUser: jest.fn().mockResolvedValue(granted),
+      } as unknown as EffectivePermissionsService;
+      const guard = new PermissionsGuard(
+        reflectorFor([AccessPermissionKey.WFM_SCHEDULE_MANAGE], {
+          from: 'body',
+          key: 'organizationSiteId',
+        }),
+        service,
+      );
+      const request: Record<string, unknown> = { user, params: {}, body: {} };
+      const context = {
+        getHandler: () => ({ name: 'handler' }),
+        getClass: () => ({ name: 'controller' }),
+        switchToHttp: () => ({ getRequest: () => request }),
+      } as any;
+
+      await expect(guard.canActivate(context)).resolves.toBe(true);
+      expect(request['tenantEffectivePermissions']).toBe(granted);
+      expect(service.getEffectivePermissionsForUser).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('deja en el request los permisos con que decidió; plataforma no recibe ninguno (ADR-120 D4)', async () => {

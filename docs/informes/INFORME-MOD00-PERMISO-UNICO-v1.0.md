@@ -1085,3 +1085,114 @@ El usuario decidió las dos deudas escaladas, y las dos entran en la ola en un c
   | crm/portal-search (módulo) | 50,6 % | 21,3 % |
 
   La baja de portal-search viene de proveedores que este cambio no toca. `opportunities-portal-search.provider.ts` tiene 100 % de líneas y 79,2 % de ramas.
+
+## Ola 8 — WFM y búsqueda global del portal
+
+- **Encargo:** [PROMPT-MOD00-PERMISO-UNICO-OLA8-v1.0](../prompts/PROMPT-MOD00-PERMISO-UNICO-OLA8-v1.0.md) v1.1, con las claves congeladas, D-1 a D-8, SR8-01 a SR8-12 y la matriz de dispatch. Plan: sección «Ola 8».
+- **Migración tenant:** **236**.
+- **Rama:** `claude/adr120-ola8-c83f74`, rebasada sobre `main` en `63b94c94`. Un commit local, sin push.
+- **Base de integración:** la propia, `iwana_it_g7_ola8`.
+
+### Qué entró
+
+- **B1, claves.** 7 claves nuevas: `wfm.dispatch.read`, `wfm.dispatch.manage`, `wfm.visit_requests.read`, `wfm.visit_requests.manage`, `wfm.planning.read`, `wfm.eventualities.manage` y `portal.search.use`. `wfm.work_orders.execute` se amplía a NOC y SUPPORT. `wfm.schedule.read` y `wfm.schedule.manage` se reutilizan. Las 35 rutas (33 de `wfm.controller.ts`, `GET subscribers/:id/upcoming-visits` y `POST /portal/search`) llevan `@Permissions` con la clave de la tabla del encargo, y `documentRoutePermissions` las publica en OpenAPI.
+- **B2, 236.** Catálogo con `personalData` y finalidad (SR8-07), plantillas iguales a la constante, suspensiones D7.4 de las 10 claves con el mecanismo de la ola 2 (`SUSPENSION_CEILINGS` y `access_permission_suspensions`, SR8-04), vaciado de la caché y respaldo fila a fila con `down` que se niega si un administrador escribió una clave nueva (SR8-12). Script nuevo: `pnpm db:adr120:ola8-pending`, que sale con código 2 si marca a alguien.
+- **B3, servicios y retiro de techos.**
+  - D-1: las decisiones por rol de `work-orders`, `schedule-events`, `visit-requests` y `subscriber-upcoming-visits` pasan a permiso con `seesAllDispatch` y `managesAllDispatch` (`wfm-actor-permissions.ts`). `ensureActorCanAccessGlobalVisitRequests`, `ensureActorCanAccessEligibleAssignees` y el `RESTRICTED_ROLES` de upcoming-visits se retiran (SR8-01). Sin permisos en el request, alcance mínimo (SR8-08). Una prueba de arquitectura impide `actor.role` en `modules/wfm`.
+  - **S-10 cerrado:** `POST /wfm/visit-requests` lleva `@SiteScopedPermissions({ from: 'body', key: 'organizationSiteId' })` y su entrada en `SITE_SCOPED_HANDLERS` (regla 5). El guard deja los permisos de empresa en `request.tenantEffectivePermissions`, sin mezclarlos con los de sede (SR8-02); la regla de origen y la redacción de los tres 409 de duplicado leen solo ese conjunto (SR8-03).
+  - Las 35 rutas pierden `@Roles` y `RolesGuard`; queda `AudienceGuard`. `PORTAL_SEARCH_ROLES` se retira (D-8).
+  - **El gate de autoridad baja de 31 pendientes a 0.** `pending` queda vacío en `permission-authority.baseline.json`.
+- **B4, portal.** `components/scheduling/` decide por permiso, sin `UserRole`, con una prueba de arquitectura que lo fija. Las pestañas de suscriptor piden `dispatch.read` para las próximas visitas. La caja de búsqueda global sale de `portal.search.use`. «Nueva solicitud» exige `visit_requests.manage`, `operations.tasks.create` y `operations.tasks.manage`, porque el flujo crea la tarea, el evento y el vínculo. La configuración del calendario y las eventualidades operativas van por sus claves.
+- **Corrección de B9:** `access_wfm_search_keys_backup_236` entra en el manifiesto de borrado de texto (2 columnas, `EXCLUIDA`) y `EXPECTED_MANIFEST_SIZE` pasa a 849.
+
+### Decisiones tomadas durante la ola
+
+| Decisión | Quién | Motivo |
+| --- | --- | --- |
+| P-1: CONTRACTOR conserva `wfm.schedule.read` (dirección de sus visitas asignadas) | AI-EM-ARCH | Manda la equivalencia de D7 |
+| `POST /portal/search` entra en la ola 8 con `portal.search.use` | AI-EM-ARCH | Dejar `pending` en 0; equivalente a `PORTAL_SEARCH_ROLES` |
+| Suspensión por el mecanismo de la ola 2, sin una segunda implementación | AI-EM-ARCH, por SR8-04 | Un solo punto de filtrado en `EffectivePermissionsService` |
+| «Nueva solicitud» exige también las dos claves de tareas | AI-EM-ARCH, por B7 | El flujo llama a `tasks.create`, `events.create` y `link-schedule-event`; con solo `schedule.manage` el botón daba 403 |
+| Reversibilidad de la 236 por la prueba de integración `up → down → up` | AI-EM-ARCH | El revert por CLI lo bloquea `guard-bash`; mismo criterio que la ola 7 |
+
+### Diferencias de acceso (foto congelada)
+
+1. **Ninguna en `allowed`:** las 35 rutas conservan sus categorías.
+2. **Metadatos:** `roles` y `RolesGuard` salen; `permissions` toma la clave; `POST /wfm/visit-requests` registra `siteScope: body.organizationSiteId`.
+3. **Suspensiones D7.4 (no visibles en la foto):** las cubre la integración. En `iwana_it_g7_ola8` el script de pendientes da los resultados de «Pruebas».
+4. **SR8-05, pérdida fuera de la foto:** suspender `wfm.schedule.read` quita también el resumen de visita en tickets (`tickets.service.ts`) y el enlace de visita de la OT (`execution-order-console-links.service.ts`) a categorías fuera de T-C con un perfil propio.
+5. **SR8-11, riesgo residual:** las respuestas de WFM incrustan dirección, coordenadas, `customerDisplayName` y `subscriberId` sin los grupos `crm.subscribers.*`. **RF-ACC-32 no se declara cumplido** para WFM.
+
+### Revisiones
+
+| Bloque | Veredicto | Resultado |
+| --- | --- | --- |
+| G-2, `sec-eng` sobre el encargo | GO condicionado | SR8-01 a SR8-12 incorporadas |
+| B5, `test-change-reviewer` | Con hallazgos | El doble `RequestTemplatePermissionsGuard` fijaba siempre `tenantEffectivePermissions`: ahora imita al guard real. «SALES lista la bandeja» pasa a 403 justificado por la foto (el 200 era un artefacto). Resto corregido |
+| B6, `boundary-reviewer` | Sin bloqueantes | WFM no lee tablas de access-control; decide con los permisos del request. Un hallazgo preexistente (abajo) y uno menor solo en pruebas, corregido |
+| B7, `contract-drift-reviewer` | Sin bloqueantes | Constante, 236 y `keys.json` iguales. 2 mayores y 5 menores en portal y OpenAPI, corregidos (incluido el flujo «Nueva solicitud») |
+| B8, `sec-eng` | GO condicionado → **GO pleno** | SEC8-01 cerrado con una prueba de integración con guard y servicio reales sobre PostgreSQL. SEC8-02 va a «Despliegue». SEC8-03 al backlog |
+
+### Pruebas B0 → B9
+
+Corrida del 2026-12-04 en serie, con `--maxWorkers=1`, bajo `flock` y sin Turbo ni E2E. `Tests` cuenta solo los que pasan.
+
+| Paquete | Suites | Tests | Skipped | Rojos en B9 |
+| --- | --- | --- | --- | --- |
+| `@iwana/shared` | 73 → 73 | 975 → 975 | 0 → 0 | 0 |
+| `@iwana/db` | 95 → 95 | 498 → 498 | 0 → 0 | 0 |
+| `@iwana/api` | 722 → 726 | 10357 → 10522 | 11 → 11 | 0 |
+| `@iwana/api` (solo `*.arch.spec.ts`) | 15 → 16 | 170 → 173 | 0 → 0 | 0 |
+| `@iwana/portal` | 488 → 489 | 5977 → 6053 | 1 → 1 | 0 |
+| `@iwana/api` integración PostgreSQL | 150 → 151 | 1241 → 1246 | 36 → 36 | Las 2 de entorno de B0 |
+| `@iwana/db` integración PostgreSQL | 101 → 102 | 437 → 443 | 0 → 0 | Las 4 de entorno de B0 |
+
+- **Rojo de la ola corregido:** `text-erasure-coverage` (847 frente a 849). Tras añadir la tabla al manifiesto, la suite pasa aislada (6 de 6) y las unitarias de `src/cli` también (15 suites, 196 tests). La integración api completa no se repitió.
+- **Rojos de entorno:** los de las suites que exigen `DB_NAME=test` (api: `platform-access-settings` y `tenant-active-at-close`; db: 029, 031, 037 y 038).
+- **236:** su spec de integración pasa, con `up → down → up` y el `down` que se niega si hay una clave nueva escrita. `ola8-access-keys.postgres.integration.spec.ts` pasa, con SEC8-01.
+- **Typecheck y lint:** shared, db, api y portal con exit 0 y sin errores (warnings: db 5, api 6, portal 42, los mismos de B0).
+- **Gates:** la foto y los tres gates de arquitectura de permisos pasan; `pending` en 0. Sin endpoints nuevos. Sin `logger` ni `console` añadidos en `apps/api` y `apps/worker`.
+- **`pnpm test:tooling`:** 367 pasan y 2 skipped, ninguno de la ola 8. `adr120-ola8-pending-confirmation.test.mjs` pasa.
+- **`db:adr120:ola8-pending` contra `iwana_it_g7_ola8`:** `aplicada_236: true`, `marcados: 0`. Las listas de suspensiones y de pérdida por plantilla (D-7, SR8-06) salen vacías.
+- **Cobertura unitaria focal (líneas / ramas):** wfm 76,7 / 62,8; access-control 91,3 / 75,7. Por archivo tocado: `wfm-actor-permissions.ts` 100 / 100; `visit-requests.service.ts` 86,8 / 73,3; `work-orders.service.ts` 89,6 / 88,9; `schedule-events.service.ts` 73,6 / 63,2; `subscriber-upcoming-visits.service.ts` 47,1 / 52,2; `wfm.controller.ts` 87,5 / 23,5. Lo que hunde a wfm son puertos y adaptadores en 0 %, que la ola no toca y cubre la integración. No hay medición de B0 para comparar, ni de `pnpm test:coverage` global.
+- **Tamaño del cambio:** ver «Cierre».
+
+### Atajos con límite
+
+- `access_wfm_search_keys_backup_236` queda en cada tenant, como las tablas de respaldo de la 225 a la 235.
+- `apps/portal/src/test-utils/wfm-permissions.ts` copia a mano las plantillas WFM; si cambia la matriz, hay que ajustarlo.
+
+### Deuda nueva y backlog
+
+| Severidad | Deuda |
+| --- | --- |
+| Mayor (preexistente) | `visit-requests.service.ts` importa `ExpedienteService` de CRM. La ola no lo empeora (B6) |
+| Media | SR8-11: WFM incrusta PII del suscriptor sin los grupos `crm.subscribers.*`; RF-ACC-32 sin cumplir |
+| Media | H-11: el layout de Programación exige `schedule.read`, así que SALES no llega a `/pending-visits` aunque tenga `visit_requests.*` |
+| Media | `PATCH visit-requests/:id/context` permite mover la sede |
+| Baja | Dividir `dispatch.read` (por ejemplo `wfm.schedule.read_all`) |
+| Baja | Motivos en texto libre que pueden ser datos de salud: ayuda en la UI, *requiere verificación con fuente oficial* |
+| Baja | Correo del personal visible para CONTRACTOR en `eligible-assignees` |
+| Baja | Escrituras de visitas y eventos sin auditoría |
+| Baja | Código muerto idempotente de `requestFieldService`, al que aplicaría SR8-03 |
+| Baja | Oráculo de `customerDisplayName` por `expedienteId` en el `POST` con sede |
+| Baja | Un `dispatch.*` solo de sede se ve en la UI y el API responde 403 |
+| Baja | SEC8-03: `SubscriberSupportTab` decide `canConfigurePqrOperatorCode` por `UserRole.ADMIN` (assurance) |
+| Baja | `DashboardClient`, `nav-counters` y `dashboard-role-composition` siguen por rol |
+| Media | Cobertura unitaria de wfm bajo el 80 % (76,7 % líneas). Dentro del diff, `subscriber-upcoming-visits.service.ts` (47,1 %) y `schedule-events.service.ts` (73,6 %); en ramas, `wfm.controller.ts` (23,5 %). Prioridad de `sr-qa` antes del merge a `main` |
+| Baja | La celda de la agenda y el enlace desde CRM de «Nueva solicitud» no tienen prueba propia; solo el botón |
+
+### Despliegue al estable (pendiente)
+
+1. Push y G6.5 antes de desplegar, porque la 236 cambia plantillas y crea suspensiones. El push lo ordena el usuario, al terminar todas las olas.
+2. **SR8-06:** antes de migrar, correr `pnpm db:adr120:ola8-pending` por tenant en el estable. Cuenta también la plantilla solo con sede, inactiva o vencida, y los usuarios de T-A que hoy entran a `GET visit-requests` o `upcoming-visits` con `schedule.read` de un perfil propio. **Si da más de 0, se escala antes de desplegar.** El conteo se anota aquí, sin PII.
+3. **SEC8-02:** detener todas las instancias del API antes de migrar, para cerrar la ventana de caché de permisos de hasta 60 s.
+4. Migrar y arrancar el API, que vacía la caché.
+5. Revert por CLI de la 236 (lo corre el usuario en su terminal, si quiere la evidencia): `IWANA_ALLOW_DESTRUCTIVE_TENANT_DOWN=true pnpm --filter @iwana/db migration:tenant:revert -- --schema=tenant_test --yes` con `DB_NAME=iwana_it_g7_ola8`, seguido de `migration:tenant:run`.
+
+### Cierre
+
+- **Tamaño del cambio:** 91 archivos, +5661 / −1067, con docs, prompts y foto incluidos.
+- **Qué se omitió:** E2E, verificación en el navegador, la repetición completa de la integración api tras la corrección del manifiesto y una segunda pasada de B5 a B7.
+- **Qué no se verificó:** la 236 y el script de pendientes contra datos reales del estable; el revert por CLI; las suites que exigen `DB_NAME=test`.
+- **Riesgo que queda:** SR8-11 (PII del suscriptor en WFM sin los grupos de CRM) y H-11.

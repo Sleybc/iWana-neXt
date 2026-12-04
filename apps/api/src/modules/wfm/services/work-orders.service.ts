@@ -9,7 +9,6 @@ import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource, EntityManager, QueryFailedError } from 'typeorm';
 import { TenantContext, runInTenantSchema, WorkOrder, WorkOrderTask } from '@iwana/db';
 import {
-  UserRole,
   WorkOrderStatus,
   WorkOrderPriority,
   WorkOrderSourceContext,
@@ -27,9 +26,11 @@ import {
   TransitionWorkOrderSchema,
 } from '../dto';
 import { generateWorkOrderCode } from './work-order-code';
-
-/** Roles con visibilidad restringida (solo ven sus propios registros). */
-const RESTRICTED_ROLES: UserRole[] = [UserRole.TECHNICIAN, UserRole.CONTRACTOR];
+import {
+  managesAllDispatch,
+  seesAllDispatch,
+  type WfmActorPermissions,
+} from './wfm-actor-permissions';
 
 /** Estados terminales — una WO en este estado no puede avanzar excepto si la regla lo permite. */
 const TERMINAL_WO_STATUSES: WorkOrderStatus[] = [WorkOrderStatus.DONE, WorkOrderStatus.CANCELLED];
@@ -165,6 +166,7 @@ export class WorkOrdersService {
   /** Lista Work Orders del tenant con filtro de propiedad para roles restringidos. */
   async list(
     actor: JwtPayload,
+    permissions: WfmActorPermissions,
     filters: { page?: number; limit?: number } = {},
   ): Promise<ListResponse<WorkOrder>> {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
@@ -181,8 +183,8 @@ export class WorkOrdersService {
         .skip((page - 1) * limit)
         .take(limit);
 
-      // Tecnicos y contratistas solo ven sus propias WO
-      if (RESTRICTED_ROLES.includes(actor.role as UserRole)) {
+      // Sin `wfm.dispatch.read`, solo las WO asignadas al actor (ADR-120 D-1).
+      if (!seesAllDispatch(permissions)) {
         qb.andWhere('wo.assigned_user_id = :uid', { uid: actor.sub });
       }
 
@@ -200,8 +202,12 @@ export class WorkOrdersService {
     });
   }
 
-  /** Obtiene una Work Order por id con verificacion de propiedad para roles restringidos. */
-  async getById(id: string, actor: JwtPayload): Promise<WorkOrder> {
+  /** Obtiene una Work Order por id; sin `wfm.dispatch.read`, solo si está asignada al actor. */
+  async getById(
+    id: string,
+    actor: JwtPayload,
+    permissions: WfmActorPermissions,
+  ): Promise<WorkOrder> {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
 
     return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
@@ -213,7 +219,7 @@ export class WorkOrdersService {
         throw new NotFoundException(`Work Order ${id} no encontrada`);
       }
 
-      if (RESTRICTED_ROLES.includes(actor.role as UserRole) && wo.assignedUserId !== actor.sub) {
+      if (!seesAllDispatch(permissions) && wo.assignedUserId !== actor.sub) {
         throw new ForbiddenException('No tienes acceso a esta Work Order');
       }
 
@@ -226,6 +232,7 @@ export class WorkOrdersService {
     id: string,
     input: TransitionWorkOrderInput,
     actor: JwtPayload,
+    permissions: WfmActorPermissions,
   ): Promise<WorkOrder> {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
     const validated = TransitionWorkOrderSchema.parse(input);
@@ -237,7 +244,8 @@ export class WorkOrdersService {
         throw new NotFoundException(`Work Order ${id} no encontrada`);
       }
 
-      if (RESTRICTED_ROLES.includes(actor.role as UserRole) && wo.assignedUserId !== actor.sub) {
+      // Sin `wfm.dispatch.manage`, solo las propias; ajena → 403 (SR8-09).
+      if (!managesAllDispatch(permissions) && wo.assignedUserId !== actor.sub) {
         throw new ForbiddenException('No tienes acceso a esta Work Order');
       }
 

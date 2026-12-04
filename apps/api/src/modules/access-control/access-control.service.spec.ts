@@ -27,6 +27,7 @@ import { OLA4_232_CEILINGS } from '../../../../../packages/database/src/migratio
 import { OLA5_233_CEILINGS } from '../../../../../packages/database/src/migrations/tenant/233_access_crm_keys';
 import { OLA6_234_CEILINGS } from '../../../../../packages/database/src/migrations/tenant/234_access_commercial_keys';
 import { OLA7_235_CEILINGS } from '../../../../../packages/database/src/migrations/tenant/235_access_governance_keys';
+import { OLA8_236_CEILINGS } from '../../../../../packages/database/src/migrations/tenant/236_access_wfm_search_keys';
 
 jest.mock('@iwana/db', () => {
   const actual = jest.requireActual('@iwana/db');
@@ -1382,6 +1383,7 @@ describe('AccessControlService', () => {
         ...OLA5_233_CEILINGS,
         ...OLA6_234_CEILINGS,
         ...OLA7_235_CEILINGS,
+        ...OLA8_236_CEILINGS,
       })
         .filter(([, roles]) => roles.includes(role))
         .map(([key]) => key as AccessPermissionKey);

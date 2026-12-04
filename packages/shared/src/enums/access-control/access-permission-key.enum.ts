@@ -266,6 +266,20 @@ export enum AccessPermissionKey {
   PARTIES_READ = 'parties.read',
   /** Altas, ediciones y bajas de terceros (ola 7). */
   PARTIES_MANAGE = 'parties.manage',
+  /** Agenda y solicitudes de todo el personal y de todos los orígenes (ADR-120 ola 8). */
+  WFM_DISPATCH_READ = 'wfm.dispatch.read',
+  /** Reagendar, editar y cambiar el estado de eventos y órdenes ajenos (ola 8). */
+  WFM_DISPATCH_MANAGE = 'wfm.dispatch.manage',
+  /** Ficha de una solicitud de visita (ola 8). */
+  WFM_VISIT_REQUESTS_READ = 'wfm.visit_requests.read',
+  /** Completar, recomendar, agendar, cancelar y rechazar solicitudes, y crear eventos (ola 8). */
+  WFM_VISIT_REQUESTS_MANAGE = 'wfm.visit_requests.manage',
+  /** Responsables elegibles y ventana operativa para planear la agenda (ola 8). */
+  WFM_PLANNING_READ = 'wfm.planning.read',
+  /** Alta, cambio de estado y baja de eventualidades operativas (ola 8). */
+  WFM_EVENTUALITIES_MANAGE = 'wfm.eventualities.manage',
+  /** Caja de búsqueda global del portal (ola 8, D-8). */
+  PORTAL_SEARCH_USE = 'portal.search.use',
 }
 
 /**

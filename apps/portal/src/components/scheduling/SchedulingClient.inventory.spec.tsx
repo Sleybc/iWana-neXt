@@ -15,6 +15,7 @@ import {
   WorkOrderPriority,
   WorkOrderSourceContext,
 } from '@iwana/shared';
+import { wfmPermissionsTestState } from '@/test-utils/wfm-permissions';
 import { SchedulingClient } from './SchedulingClient';
 import { wfmApi } from '@/lib/api-client';
 import { PENDING_VISIT_DRAG_MIME, serializePendingVisitDragPayload } from './daily-schedule-draft';
@@ -55,6 +56,15 @@ jest.mock('next/navigation', () => ({
 
 jest.mock('@/components/auth/AuthProvider', () => ({
   useAuth: () => useAuthMock(),
+}));
+
+// Los permisos salen de las plantillas estándar según el tipo de usuario de la prueba, o del
+// conjunto exacto de `wfmPermissionsTestState.override`.
+jest.mock('@/components/access-control/permissions-context', () => ({
+  usePermissions: () =>
+    jest
+      .requireActual<typeof import('@/test-utils/wfm-permissions')>('@/test-utils/wfm-permissions')
+      .wfmPermissionsContextFor(useAuthMock()?.user?.role),
 }));
 
 jest.mock('@/lib/api-client', () => {

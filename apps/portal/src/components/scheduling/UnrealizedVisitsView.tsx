@@ -13,7 +13,12 @@ import {
   DialogTitle,
   Select,
 } from '@iwana/ui';
-import { ScheduleEventStatus, VisitRequestStatus, WfmWorkType } from '@iwana/shared';
+import {
+  AccessPermissionKey,
+  ScheduleEventStatus,
+  VisitRequestStatus,
+  WfmWorkType,
+} from '@iwana/shared';
 import type {
   InternalUser,
   NonRealizationCause,
@@ -22,6 +27,7 @@ import type {
   WfmVisitRequest,
 } from '@/lib/api-client';
 import { ApiError, wfmApi } from '@/lib/api-client';
+import { usePermissions } from '@/components/access-control/permissions-context';
 import { PageHeader } from '@/components/layout/PageHeader';
 import {
   PortalAlert,
@@ -82,7 +88,7 @@ interface ReviewDialogState {
 function mapLoadError(error: unknown): string {
   if (error instanceof ApiError) {
     if (error.status === 401) return 'Tu sesión expiró. Inicia sesión nuevamente para continuar.';
-    if (error.status === 403) return 'Tu rol actual no puede revisar visitas sin realizar.';
+    if (error.status === 403) return 'Tu acceso actual no puede revisar visitas sin realizar.';
     return error.message;
   }
   return 'No fue posible cargar la vista de visitas sin realizar.';
@@ -148,6 +154,13 @@ function reviewActionDescription(action: ReviewAction): string {
 // ─── Componente ─────────────────────────────────────────────────────────────
 
 export function UnrealizedVisitsView() {
+  const { hasPermission } = usePermissions();
+  // Cada carga y acción pide la clave de su ruta del API.
+  const canReadSchedule = hasPermission(AccessPermissionKey.WFM_SCHEDULE_READ);
+  const canReadDispatch = hasPermission(AccessPermissionKey.WFM_DISPATCH_READ);
+  const canReadPlanning = hasPermission(AccessPermissionKey.WFM_PLANNING_READ);
+  const canReviewCause = hasPermission(AccessPermissionKey.WFM_DISPATCH_MANAGE);
+  const canCancelRequest = hasPermission(AccessPermissionKey.WFM_VISIT_REQUESTS_MANAGE);
   const [items, setItems] = useState<UnrealizedItem[]>([]);
   const [total, setTotal] = useState(0);
   const [hasMore, setHasMore] = useState(false);
@@ -199,8 +212,8 @@ export function UnrealizedVisitsView() {
     setIsBootstrapping(true);
     try {
       const [causes, assignees] = await Promise.all([
-        wfmApi.nonRealizationCauses.list(),
-        wfmApi.eligibleAssignees.list(),
+        canReadSchedule ? wfmApi.nonRealizationCauses.list() : Promise.resolve([]),
+        canReadPlanning ? wfmApi.eligibleAssignees.list() : Promise.resolve([]),
       ]);
       setNonRealizationCauses(causes);
       setTechniciansById(new Map(assignees.map((user) => [user.id, user])));
@@ -209,30 +222,36 @@ export function UnrealizedVisitsView() {
     } finally {
       setIsBootstrapping(false);
     }
-  }, []);
+  }, [canReadPlanning, canReadSchedule]);
 
   const loadItems = useCallback(async () => {
     setIsLoading(true);
     setError(null);
 
     try {
-      const visitRequestsResponse = await wfmApi.visitRequests.list({
-        status: VisitRequestStatus.REQUIRES_RESCHEDULE,
-        page: 1,
-        limit: 100,
-      });
+      const visitRequestsResponse = canReadDispatch
+        ? await wfmApi.visitRequests.list({
+            status: VisitRequestStatus.REQUIRES_RESCHEDULE,
+            page: 1,
+            limit: 100,
+          })
+        : { items: [] };
 
-      const noShowEvents = await wfmApi.events.list({
-        status: ScheduleEventStatus.NO_SHOW,
-        page: 1,
-        limit: 100,
-      });
+      const noShowEvents = canReadSchedule
+        ? await wfmApi.events.list({
+            status: ScheduleEventStatus.NO_SHOW,
+            page: 1,
+            limit: 100,
+          })
+        : { data: [] };
 
-      const expiredEvents = await wfmApi.events.list({
-        status: ScheduleEventStatus.EXPIRED,
-        page: 1,
-        limit: 100,
-      });
+      const expiredEvents = canReadSchedule
+        ? await wfmApi.events.list({
+            status: ScheduleEventStatus.EXPIRED,
+            page: 1,
+            limit: 100,
+          })
+        : { data: [] };
 
       const allItems: UnrealizedItem[] = [
         ...visitRequestsResponse.items.map(toUnrealizedItem),
@@ -261,7 +280,7 @@ export function UnrealizedVisitsView() {
     } finally {
       setIsLoading(false);
     }
-  }, [filterCauseId, filterTechnician, page]);
+  }, [canReadDispatch, canReadSchedule, filterCauseId, filterTechnician, page]);
 
   useEffect(() => {
     void loadBootstrap();
@@ -521,34 +540,41 @@ export function UnrealizedVisitsView() {
                             </td>
                             <td className={portalDataTableCellClassName}>
                               <div className="flex flex-wrap gap-1.5">
-                                <Button
-                                  type="button"
-                                  variant="secondary"
-                                  size="sm"
-                                  aria-label={`Reprogramar ${item.title}`}
-                                  onClick={() => openReview(item, 'RESCHEDULE')}
-                                >
-                                  Reprogramar
-                                </Button>
-                                <Button
-                                  type="button"
-                                  variant="secondary"
-                                  size="sm"
-                                  aria-label={`Cerrar el caso de ${item.title}`}
-                                  onClick={() => openReview(item, 'CLOSE_CASE')}
-                                >
-                                  Cerrar el caso
-                                </Button>
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="sm"
-                                  aria-label={`Reclasificar ${item.title}`}
-                                  onClick={() => openReview(item, 'RECLASSIFY')}
-                                >
-                                  <Search className="h-3.5 w-3.5" aria-hidden="true" />
-                                  Reclasificar
-                                </Button>
+                                {canReviewCause ? (
+                                  <Button
+                                    type="button"
+                                    variant="secondary"
+                                    size="sm"
+                                    aria-label={`Reprogramar ${item.title}`}
+                                    onClick={() => openReview(item, 'RESCHEDULE')}
+                                  >
+                                    Reprogramar
+                                  </Button>
+                                ) : null}
+                                {(!item.scheduleEventId || canReviewCause) &&
+                                (!item.visitRequestId || canCancelRequest) ? (
+                                  <Button
+                                    type="button"
+                                    variant="secondary"
+                                    size="sm"
+                                    aria-label={`Cerrar el caso de ${item.title}`}
+                                    onClick={() => openReview(item, 'CLOSE_CASE')}
+                                  >
+                                    Cerrar el caso
+                                  </Button>
+                                ) : null}
+                                {canReviewCause ? (
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="sm"
+                                    aria-label={`Reclasificar ${item.title}`}
+                                    onClick={() => openReview(item, 'RECLASSIFY')}
+                                  >
+                                    <Search className="h-3.5 w-3.5" aria-hidden="true" />
+                                    Reclasificar
+                                  </Button>
+                                ) : null}
                               </div>
                             </td>
                           </tr>
