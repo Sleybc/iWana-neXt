@@ -72,7 +72,7 @@ export function suspensionCandidatesParams238(): [string[], string[]] {
  *
  * Reversible sin pérdida: `down()` borra solo las suspensiones registradas en la tabla de
  * procedencia y la elimina. Si el administrador ya confirmó alguna, su fila no existe y no hay nada
- * que borrar. No requiere `IWANA_ALLOW_DESTRUCTIVE_TENANT_DOWN`.
+ * que borrar. No necesita la variable de entorno de guarda de `down()` destructivo.
  */
 export class BackfillInactiveProfileSuspensions2380000000238 implements MigrationInterface {
   name = 'BackfillInactiveProfileSuspensions2380000000238';

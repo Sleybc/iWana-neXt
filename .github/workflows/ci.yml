@@ -1281,7 +1281,8 @@ jobs:
     if: needs.changes.outputs.docs_only != 'true'
     runs-on: ubuntu-24.04
     # Provisional (spec §4.3): se recalibra con ceil(1,5 × máximo) de 5 corridas.
-    timeout-minutes: 25
+    # 30: el aprovisionamiento ya ocupa ~14 de 25 min y dejaba ~7 para Playwright.
+    timeout-minutes: 30
     # Mínimo privilegio: leer el código y, para el resumen saneado, el estado de
     # los jobs del run (`gh api …/actions/runs/<id>/jobs`).
     permissions:
@@ -1328,6 +1329,12 @@ jobs:
       MINIO_MC_IMAGE: 'docker.io/pgsty/mc:RELEASE.2026-09-16T00-00-00Z@sha256:cfc83108c3abb371f8fb84d99c1fdc88f8c237e022409b0081fb7c0a3be634dd'
 
     steps:
+      # Límite de Playwright = inicio del job + 30 min - 4 min para verificar, resumir,
+      # subir artefactos y limpiar. El provisionador lo convierte en --global-timeout.
+      - name: Set Playwright deadline
+        shell: bash
+        run: echo "E2E_PLAYWRIGHT_DEADLINE_MS=$(( $(date +%s%3N) + 26 * 60 * 1000 ))" >> "$GITHUB_ENV"
+
       - name: Checkout
         uses: actions/checkout@v4
 
@@ -1593,7 +1600,7 @@ jobs:
             echo "  docker logs:   ${{ steps.docker-logs.outcome }}"
             echo ""
             echo "marcadores E2E (no secretos):"
-            grep -E '^(E2E_SETUP=OK|E2E_PLAYWRIGHT_(EXIT|PASSED|FAILED|FAILED_TEST|FAILED_ERROR|FAILED_TEST_OMITTED|SKIPPED|DID_NOT_RUN|FLAKY|DURATION_MS|QUARANTINED|SKIP_REASON_COUNT|MISSING_SKIP_REASONS|SHARD|SUITE_TOTAL)=|E2E_MOD13_SPEC_FOUND=|E2E_TOTAL_DURATION_MS=|E2E_CLEANUP=OK)' \
+            grep -E '^(E2E_SETUP=OK|E2E_PLAYWRIGHT_(EXIT|PASSED|FAILED|FAILED_TEST|FAILED_ERROR|FAILED_TEST_OMITTED|SKIPPED|DID_NOT_RUN|FLAKY|DURATION_MS|QUARANTINED|SKIP_REASON_COUNT|MISSING_SKIP_REASONS|SHARD|SUITE_TOTAL|GLOBAL_TIMEOUT_MS|RUN_STATUS|FILE_MS|SLOW_TEST_MS)=|E2E_MOD13_SPEC_FOUND=|E2E_TOTAL_DURATION_MS=|E2E_CLEANUP=OK)' \
               /tmp/e2e-provision.log 2>/dev/null || echo "  (sin marcadores en el log)"
           } > "$SUMMARY"
 
@@ -1606,12 +1613,12 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      # Evidencia de depuración, solo en fallo (failure(): en verde
+      # Evidencia de depuración, solo en fallo o cancelación (en verde
       # no aportan). Capturas, error-context.md y logs de la API,
       # el worker y el provisionador; nunca trazas ni video (repo público: llevan
       # tokens y contraseñas). Antes del safety-net cleanup.
       - name: Upload E2E R4.1 debug artifact
-        if: failure()
+        if: failure() || cancelled()
         uses: actions/upload-artifact@v4
         with:
           name: e2e-r41-debug-${{ matrix.shard }}

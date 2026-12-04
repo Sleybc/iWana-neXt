@@ -1760,6 +1760,7 @@ import { redactSecrets } from ${JSON.stringify(redactSecretsModuleUrl)};
 
 const MAX_FAILED_TEST_MARKERS = 50;
 const MAX_FAILED_TEST_LENGTH = 300;
+const MAX_SLOW_TEST_MARKERS = 15;
 
 function describeFailedTest(test) {
   const file = test.location && test.location.file
@@ -1824,7 +1825,7 @@ class OperationalMarkerReporter {
     }
   }
 
-  onEnd() {
+  onEnd(runResult) {
     let passed = 0;
     let failed = 0;
     let skipped = 0;
@@ -1832,8 +1833,14 @@ class OperationalMarkerReporter {
     let missingSkipReasons = 0;
     const failedTests = [];
     const failedErrors = [];
+    const fileMs = new Map();
+    const testMs = [];
 
     for (const { test, result, annotations } of this.resultsByTest.values()) {
+      const duration = Number(result.duration) || 0;
+      const fileKey = describeFailedTest(test).split(':')[0];
+      fileMs.set(fileKey, (fileMs.get(fileKey) ?? 0) + duration);
+      testMs.push([duration, describeFailedTest(test)]);
       if (result.status === 'passed') {
         passed += 1;
       } else if (result.status === 'skipped') {
@@ -1867,6 +1874,14 @@ class OperationalMarkerReporter {
     process.stdout.write('E2E_PLAYWRIGHT_FLAKY=' + this.retriedTests.size + '\n');
     process.stdout.write('E2E_PLAYWRIGHT_SKIP_REASON_COUNT=' + skipReasonCount + '\n');
     process.stdout.write('E2E_PLAYWRIGHT_MISSING_SKIP_REASONS=' + missingSkipReasons + '\n');
+    // timedout = --global-timeout agotado; la parte falla por did-not-run/interrupted.
+    process.stdout.write('E2E_PLAYWRIGHT_RUN_STATUS=' + (runResult && runResult.status) + '\n');
+    for (const [file, ms] of [...fileMs].sort((a, b) => b[1] - a[1])) {
+      process.stdout.write('E2E_PLAYWRIGHT_FILE_MS=' + ms + '|' + file + '\n');
+    }
+    for (const [ms, title] of testMs.sort((a, b) => b[0] - a[0]).slice(0, MAX_SLOW_TEST_MARKERS)) {
+      process.stdout.write('E2E_PLAYWRIGHT_SLOW_TEST_MS=' + ms + '|' + title + '\n');
+    }
     for (const failedTest of failedTests.sort().slice(0, MAX_FAILED_TEST_MARKERS)) {
       process.stdout.write('E2E_PLAYWRIGHT_FAILED_TEST=' + failedTest + '\n');
     }
@@ -2040,6 +2055,18 @@ function runPlaywright(env, quarantineCount) {
     quarantineCount,
   );
   const playwrightArgs = ['test:e2e:portal', '--retries=0', '--output', outputPath];
+  // El CI fija el instante límite de Playwright (inicio del job + timeout - margen de
+  // limpieza y subida). Con --global-timeout Playwright termina por su cuenta y
+  // escribe reporte y marcadores; sin él, la cancelación del job no deja evidencia.
+  const deadlineMs = Number(process.env.E2E_PLAYWRIGHT_DEADLINE_MS);
+  const globalTimeoutMs =
+    r41Shard && Number.isSafeInteger(deadlineMs) && deadlineMs > 0
+      ? Math.max(60_000, deadlineMs - Date.now())
+      : null;
+  if (globalTimeoutMs !== null) {
+    playwrightArgs.push(`--global-timeout=${globalTimeoutMs}`);
+    console.log(`E2E_PLAYWRIGHT_GLOBAL_TIMEOUT_MS=${globalTimeoutMs}`);
+  }
   let listedTests = [];
   let shardResultsError = null;
   try {
@@ -2070,6 +2097,8 @@ function runPlaywright(env, quarantineCount) {
       stdio: ['ignore', 'pipe', 'pipe'],
       shell: process.platform === 'win32',
       maxBuffer: 20 * 1024 * 1024,
+      // Red de seguridad si Playwright no sale tras su propio límite global.
+      ...(globalTimeoutMs !== null && { timeout: globalTimeoutMs + 90_000 }),
     });
     retainFailedReport =
       process.env.E2E_KEEP_FAILED_PORTAL_REPORT === 'true' &&
@@ -2093,8 +2122,9 @@ function runPlaywright(env, quarantineCount) {
       if (r41Shard) {
         try {
           const executedTests = collectReportTests(report);
-          verifyShardSelection(r41Shard.manifestInfo, r41Shard.index, listedTests, executedTests);
+          // Se escribe antes de verificar: una parte incompleta (timeout) conserva su evidencia.
           writeShardResults(listedTests, executedTests);
+          verifyShardSelection(r41Shard.manifestInfo, r41Shard.index, listedTests, executedTests);
         } catch (error) {
           shardResultsError = error instanceof Error ? error.message : String(error);
         }
@@ -2123,7 +2153,7 @@ function runPlaywright(env, quarantineCount) {
   const markerLines = output
     .split(/\r?\n/u)
     .filter((line) =>
-      /^E2E_PLAYWRIGHT_(?:PASSED|FAILED|FAILED_TEST|FAILED_ERROR|FAILED_TEST_OMITTED|SKIPPED|DID_NOT_RUN|FLAKY|SKIP_REASON_COUNT|MISSING_SKIP_REASONS)=/u.test(
+      /^E2E_PLAYWRIGHT_(?:PASSED|FAILED|FAILED_TEST|FAILED_ERROR|FAILED_TEST_OMITTED|SKIPPED|DID_NOT_RUN|FLAKY|SKIP_REASON_COUNT|MISSING_SKIP_REASONS|RUN_STATUS|FILE_MS|SLOW_TEST_MS)=/u.test(
         line,
       ),
     );

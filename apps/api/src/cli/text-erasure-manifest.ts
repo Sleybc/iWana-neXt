@@ -4593,4 +4593,10 @@ export const TEXT_ERASURE_MANIFEST: readonly TextErasureManifestEntry[] = [
     k: 'EXCLUIDA',
     d: 'ENUM: marca que la migración 236 añadió la fila respaldada; sin datos del titular',
   },
+  {
+    t: 'access_suspension_backfill_238',
+    c: 'permission_key',
+    k: 'EXCLUIDA',
+    d: 'CATALOGO: procedencia de las suspensiones que creó la migración 238 para perfiles y asignaciones inactivos; solo la clave de permiso, sin datos del titular',
+  },
 ];
