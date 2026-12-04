@@ -22,9 +22,9 @@ import {
   type PlanPermanenceOffer,
   type PlanPermanenceOfferUpdate,
 } from '@iwana/shared';
-import { AccessPermissionKey, UserRole } from '@iwana/shared';
-import { Roles } from '../../auth/decorators/roles.decorator';
+import { AccessPermissionKey } from '@iwana/shared';
 import { Permissions } from '../../access-control/decorators/permissions.decorator';
+import { documentRoutePermissions } from '../../access-control/decorators/document-route-permissions';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../../access-control/guards/permissions.guard';
 import { RolesGuard } from '../../auth/guards/roles.guard';
@@ -44,12 +44,6 @@ import { UpdateCatalogItemDto } from '../dto/update-catalog-item.dto';
 import { CatalogQueryDto } from '../dto/catalog-query.dto';
 import { CommercialListMetaDto } from '../dto/commercial-list-query.dto';
 import { CreatePriceDto } from '../dto/create-price.dto';
-import {
-  COMMERCIAL_BILLING_WRITE_ROLES,
-  COMMERCIAL_CATALOG_READ_ROLES,
-  COMMERCIAL_CATALOG_WRITE_ROLES,
-  COMMERCIAL_PRICE_READ_ROLES,
-} from '../utils/commercial-roles';
 import { AudienceGuard } from '../../auth/guards/audience.guard';
 import { TenantAudience } from '../../auth/decorators/audience.decorator';
 
@@ -67,7 +61,6 @@ export class CatalogController {
   ) {}
 
   @Get()
-  @Roles(...COMMERCIAL_CATALOG_READ_ROLES, UserRole.AUDITOR)
   @Permissions(AccessPermissionKey.COMMERCIAL_CATALOG_READ)
   @ApiOperation({
     summary: 'Listar ítems del catálogo con filtros y paginación cursor/page',
@@ -94,7 +87,6 @@ export class CatalogController {
   }
 
   @Get(':id')
-  @Roles(...COMMERCIAL_CATALOG_READ_ROLES, UserRole.AUDITOR)
   @Permissions(AccessPermissionKey.COMMERCIAL_CATALOG_READ)
   @ApiOperation({
     summary: 'Obtener ítem del catálogo por ID',
@@ -108,7 +100,6 @@ export class CatalogController {
   }
 
   @Post()
-  @Roles(...COMMERCIAL_CATALOG_WRITE_ROLES)
   @Permissions(AccessPermissionKey.COMMERCIAL_CATALOG_MANAGE)
   @ApiOperation({
     summary: 'Crear ítem en el catálogo (plan, producto o servicio)',
@@ -125,7 +116,6 @@ export class CatalogController {
   }
 
   @Post('plans')
-  @Roles(...COMMERCIAL_CATALOG_WRITE_ROLES)
   @Permissions(AccessPermissionKey.COMMERCIAL_CATALOG_MANAGE)
   @ApiOperation({
     summary: 'Crear plan comercial',
@@ -137,7 +127,6 @@ export class CatalogController {
   }
 
   @Post('products')
-  @Roles(...COMMERCIAL_CATALOG_WRITE_ROLES)
   @Permissions(AccessPermissionKey.COMMERCIAL_CATALOG_MANAGE)
   @ApiOperation({ summary: 'Crear producto comercial' })
   async createProduct(@Body() dto: CreateProductCatalogItemDto) {
@@ -146,7 +135,6 @@ export class CatalogController {
   }
 
   @Post('services')
-  @Roles(...COMMERCIAL_CATALOG_WRITE_ROLES)
   @Permissions(AccessPermissionKey.COMMERCIAL_CATALOG_MANAGE)
   @ApiOperation({ summary: 'Crear servicio comercial adicional' })
   async createService(@Body() dto: CreateServiceCatalogItemDto) {
@@ -155,7 +143,6 @@ export class CatalogController {
   }
 
   @Patch(':id')
-  @Roles(...COMMERCIAL_CATALOG_WRITE_ROLES)
   @Permissions(AccessPermissionKey.COMMERCIAL_CATALOG_MANAGE)
   @ApiOperation({
     summary: 'Actualizar ítem del catálogo',
@@ -171,7 +158,6 @@ export class CatalogController {
   }
 
   @Delete(':id')
-  @Roles(...COMMERCIAL_CATALOG_WRITE_ROLES)
   @Permissions(AccessPermissionKey.COMMERCIAL_CATALOG_MANAGE)
   @ApiOperation({ summary: 'Eliminar ítem del catálogo (soft delete)' })
   async remove(@Param('id', ParseUUIDPipe) id: string) {
@@ -182,8 +168,7 @@ export class CatalogController {
   // ─── Precios SCD ─────────────────────────────────────────────────────────
 
   @Get(':id/prices')
-  @Roles(...COMMERCIAL_PRICE_READ_ROLES, UserRole.AUDITOR)
-  @Permissions(AccessPermissionKey.COMMERCIAL_CATALOG_READ)
+  @Permissions(AccessPermissionKey.COMMERCIAL_PRICES_READ)
   @ApiOperation({ summary: 'Historial de precios de un ítem' })
   async getPriceHistory(@Param('id', ParseUUIDPipe) id: string) {
     const data = await this.priceHistoryService.getPriceHistory(id);
@@ -191,8 +176,7 @@ export class CatalogController {
   }
 
   @Get(':id/price')
-  @Roles(...COMMERCIAL_PRICE_READ_ROLES, UserRole.AUDITOR)
-  @Permissions(AccessPermissionKey.COMMERCIAL_CATALOG_READ)
+  @Permissions(AccessPermissionKey.COMMERCIAL_PRICES_READ)
   @ApiOperation({ summary: 'Precio vigente de un ítem para un segmento' })
   async getCurrentPrice(
     @Param('id', ParseUUIDPipe) id: string,
@@ -203,8 +187,7 @@ export class CatalogController {
   }
 
   @Post(':id/prices')
-  @Roles(...COMMERCIAL_BILLING_WRITE_ROLES)
-  @Permissions(AccessPermissionKey.COMMERCIAL_CATALOG_MANAGE)
+  @Permissions(AccessPermissionKey.COMMERCIAL_PRICING_MANAGE)
   @ApiOperation({ summary: 'Registrar nuevo precio (SCD Tipo 2)' })
   @ApiResponse({ status: 201, description: 'Precio creado y anterior cerrado atómicamente' })
   @ApiResponse({ status: 409, description: 'Precio idéntico ya vigente' })
@@ -220,7 +203,6 @@ export class CatalogController {
   // ─── Oferta de permanencia sobre installation_fee (cierre de venta, bloque H; fase 2 D1) ─
 
   @Get(':id/permanence-offer')
-  @Roles(...COMMERCIAL_CATALOG_READ_ROLES, UserRole.AUDITOR)
   @Permissions(AccessPermissionKey.COMMERCIAL_CATALOG_READ)
   @ApiOperation({
     summary: 'Oferta de permanencia del plan y su cargo de instalación vigente',
@@ -239,7 +221,6 @@ export class CatalogController {
   }
 
   @Put(':id/permanence-offer')
-  @Roles(...COMMERCIAL_CATALOG_WRITE_ROLES)
   @Permissions(AccessPermissionKey.COMMERCIAL_CATALOG_MANAGE)
   @SkipAudit()
   @ApiOperation({
@@ -264,3 +245,5 @@ export class CatalogController {
     return { data };
   }
 }
+
+documentRoutePermissions(CatalogController);

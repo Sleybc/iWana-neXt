@@ -1,5 +1,8 @@
 import { expect, test } from '@playwright/test';
-import { mockEffectivePermissions } from './helpers/effective-permissions';
+import {
+  COMMERCIAL_TAX_ADMIN_PERMISSIONS,
+  mockEffectivePermissions,
+} from './helpers/effective-permissions';
 import { seedPortalSession } from './helpers/portal-session';
 
 const MOCK_TENANT_SLUG = 'isp-demo';
@@ -50,7 +53,7 @@ async function setAuthSession(page: import('@playwright/test').Page) {
   await mockEffectivePermissions(page, {
     userId: 'user-uuid-admin-test',
     role: 'ADMIN',
-    effectivePermissions: ['commercial.catalog.read', 'commercial.catalog.manage'],
+    effectivePermissions: COMMERCIAL_TAX_ADMIN_PERMISSIONS,
   });
 }
 

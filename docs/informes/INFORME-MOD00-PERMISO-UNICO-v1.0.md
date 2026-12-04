@@ -750,3 +750,124 @@ B0 y B9 corrieron el 2026-12-03 en serie, con `--maxWorkers=1` y sin Turbo. B0 s
 - **Riesgo que queda:**
   - el negocio puede necesitar los campos de la diferencia 6 en NOC, SALES o AUDITOR, y se recuperan con las claves de la tabla;
   - la descarga de la evidencia de estrato por `media` hasta la ola 7.
+
+## Ola 6 — Comercial e impuestos
+
+- **Encargo:** [PROMPT-MOD00-PERMISO-UNICO-OLA6-v1.0](../prompts/PROMPT-MOD00-PERMISO-UNICO-OLA6-v1.0.md). Plan: sección «Ola 6».
+- **Migración tenant:** **234**.
+- **Rama:** rebasada sobre `main` en `69afca36`. Tiene un commit local, sin push.
+- **Base de integración:** la propia, `iwana_it_g7_ola6`.
+
+### Qué entró
+
+- **B1, claves y 234.**
+  - **8 claves nuevas**, una por techo:
+    - `commercial.offers.read`, `commercial.prices.read`, `commercial.compatibility.read` y `commercial.pricing.manage`;
+    - `taxation.read`, `taxation.manage`, `taxation.definitions.delete` y `taxation.simulate`.
+  - `commercial.catalog.manage` cambia de significado: pasa a ser solo la estructura del catálogo y queda solo para ADMIN. ACCOUNTANT la cambia por `pricing.manage`. `commercial.catalog.read` conserva su significado.
+  - Ninguna clave expone datos personales. Las descripciones siguen SR6-03; por ejemplo, la de `taxation.manage` dice que cambia lo que se aplica al facturar.
+  - La 234 trae:
+    - el catálogo;
+    - las plantillas, con `ADDED` y `REMOVED`;
+    - la traducción de perfiles por unión, como en la 233. `catalog.manage` sale de todo perfil que no es plantilla;
+    - la suspensión por usuario de las 10 claves (`OLA6_234_CEILINGS` = `SUSPENSION_CEILINGS`, SR6-01 y SEC5-01);
+    - el respaldo `access_commercial_keys_backup_234`;
+    - un `down` con `IWANA_ALLOW_DESTRUCTIVE_TENANT_DOWN`.
+  - Script nuevo: `pnpm db:adr120:ola6-pending`.
+- **B2 y B3, retiro del techo.**
+  - Los 52 handlers declaran `@Permissions`.
+  - Los 9 controladores usan `AudienceGuard`, `PermissionsGuard` y `@TenantAudience(SYSTEM_ADMIN)`. `IWANA_SUPPORT` sigue fuera.
+  - Se borraron `commercial-roles.ts` y `taxation-roles.ts`. `taxation.module.ts` importa `AccessControlModule`.
+  - La foto suma 103 diferencias admitidas, todas de metadatos. **Ningún `allowed` cambia** en las 555 rutas; lo comprobó AI-EM-ARCH, aparte de la spec.
+  - El gate de autoridad pasa de 89 a 70 pendientes y su tope baja a 70.
+- **B4, portal.**
+  - `commercial-access.ts` sustituye las decisiones por rol de `CommercialClient`, `RulesSettingsClient` y las navegaciones de comercial y de reglas.
+  - En plan, producto y servicio, el precio va con `pricing.manage` y la estructura con `catalog.manage`, sin escrituras parciales (`catalog-access.ts`).
+  - Sin `taxation.read`, el simulador no pide las definiciones.
+  - Los mocks de 5 E2E pasan a `COMMERCIAL_TAX_ADMIN_PERMISSIONS`.
+  - No se editaron `TaxCatalogManager.tsx` ni `TaxApplicationRulesManager.tsx`, que `main` cambió en `36ec3978`.
+
+### Decisiones tomadas durante la ola (AI-EM-ARCH)
+
+| Decisión | Motivo |
+| --- | --- |
+| SR6-01 con la opción (b): suspensión por usuario, en lugar del conteo con `[BLOQUEO]` | Tras el rebase, la 230 ya estaba en `main`. Es la opción que propuso `sec-eng` |
+| Traducción por unión más suspensión (patrón de la 233), no por intersección (ola 1) | Mismo resultado de acceso y un solo patrón vigente |
+| SR6-02: caché resuelta con el vaciado al arrancar el API | Mecanismo de la ola 2. El tope residual es el TTL de 60 s si Redis falla al arrancar |
+| Simulador sin definiciones cuando falta `taxation.read`, en lugar de dar `read` a SALES | Dar `read` a SALES sería ganar acceso. Antes de la ola, SALES ya recibía 403 en esa lectura |
+
+### Diferencias de acceso
+
+1. **API:** ninguna en `allowed`.
+2. **Gate:** 19 handlers de impuestos y del alias salen de pendientes.
+3. **Portal (UI-1):**
+   - ACCOUNTANT ve la edición de precios y promociones, que el API ya le permitía.
+   - SUPPORT y AUDITOR ven Reglas, en la pestaña de compatibilidad.
+   - SALES ya no ve las pestañas de impuestos y aplicación, en las que el API le daba 403. Solo ve el simulador.
+4. **Suspensiones D7.4:** quien recibe una clave de la ola por cualquier perfil y no está en el techo queda suspendido hasta que se confirme. En desarrollo hay 0.
+
+### Revisiones
+
+| Bloque | Veredicto | Resultado |
+| --- | --- | --- |
+| G-2, `sec-eng` sobre el encargo | GO condicionado | SR6-01 a SR6-03 incorporadas |
+| B5, `test-change-reviewer` | Sin regresión | Trinquete de 89 a 70 y E2E sin ajustar: corregidos |
+| B6, `boundary-reviewer` | Sin violaciones | — |
+| B7, `contract-drift-reviewer` | Con deriva | Precio en producto y servicio, mocks E2E, simulador y JSDoc: corregidos. Selectores que leen `catalog.read`: deuda baja |
+| B8, `sec-eng` | GO | BL6-01 y BL6-02 al backlog |
+
+Una vez aplicadas las correcciones de B5 y B7, los revisores no hicieron una segunda pasada.
+
+### Pruebas B0 → B9
+
+En serie, `--maxWorkers=1`, sin Turbo ni E2E. `Tests` cuenta solo los que pasan.
+
+| Paquete | Suites | Tests | Skipped | Rojos en B9 |
+| --- | --- | --- | --- | --- |
+| `@iwana/shared` | 72 → 72 | 972 → 972 | 0 → 0 | 0 |
+| `@iwana/db` | 95 → 95 | 498 → 498 | 0 → 0 | 0 |
+| `@iwana/api` | 711 → 713 | 10063 → 10126 | 11 → 11 | 0 |
+| `@iwana/api` (solo `*.arch.spec.ts`) | 15 → 15 | 160 → 161 | 0 → 0 | 0 |
+| `@iwana/portal` | 482 → 485 | 5912 → 5937 | 1 → 1 | 0 |
+| `@iwana/api` integración PostgreSQL | 147 → 148 | 1217 → 1221 | 36 → 36 | Las 2 de entorno de B0 |
+| `@iwana/db` integración PostgreSQL | 99 → 100 | 423 → 430 | 0 → 0 | Las 4 de entorno de B0 |
+| `adr120-ola6-pending-confirmation.test.mjs` | — | 3 | 0 | 0 |
+
+- Typecheck y lint de api, db, shared y portal: exit 0, sin errores.
+- La 234 tiene `up → down → up` probado en su integración.
+- Sin `any` nuevo y sin PII en logs.
+- Diff de la ola: 60 archivos modificados (+1229, −528) y 15 nuevos (2061 líneas).
+
+### Atajos con límite
+
+- El `down` de la 234 restaura en las dos claves redefinidas los textos de la 119, no los anteriores a la ola.
+
+### Deuda nueva y backlog
+
+| Severidad | Deuda |
+| --- | --- |
+| Baja | BL6-01, transversal de la 230 a la 234: la suspensión ignora los perfiles y las asignaciones inactivos. Un perfil reactivado después de la migración gana la clave sin confirmarla. Se corrige en una ola de mantenimiento |
+| Baja | El botón de borrar una definición tributaria usa `taxation.manage`. Separarlo con `definitions.delete` exige tocar `TaxCatalogManager.tsx` |
+| Baja | Los selectores de promociones, combos y compatibilidad leen `GET /commercial/catalog` (`catalog.read`). Solo falla en un perfil propio sin esa clave |
+| Baja | `CommercialAlertsStrip` puede enlazar a Reglas a quien no las ve. Llega a la página restringida, no a un 403 |
+| Baja | El aviso del simulador sin definiciones necesita revisión de `system-vocabulary-review` |
+| Baja | `createdBy`, el uuid del empleado, sale en precios, promociones y reglas tributarias. Es un seudónimo |
+
+### Despliegue al estable (pendiente)
+
+1. Push y G6.5 antes de desplegar, porque la 234 traduce claves y crea suspensiones. El push lo ordena el usuario.
+2. Antes de migrar, correr `pnpm db:adr120:ola6-pending` por tenant. Cuenta también los usuarios ACCOUNTANT o SALES sin su plantilla estándar, que perderían impuestos o el simulador.
+3. Migrar y después arrancar el API, que vacía la caché. Luego, `pnpm db:adr120:cross-category-count`.
+4. Rollback (BL6-02): revertir primero el código y después correr el `down` de la 234, como en la 233.
+5. Los E2E de comercial, reglas y simulador los corre el CI.
+
+### Cierre
+
+- **Qué se omitió:** los E2E, la cobertura (`test:coverage`) y la verificación en el navegador.
+- **Qué no se verificó:**
+  - la 234 y el script contra datos reales del estable;
+  - las suites que exigen `DB_NAME=test` o Redis;
+  - una segunda pasada de los revisores sobre las correcciones.
+- **Riesgo que queda:**
+  - BL6-01;
+  - un tenant con ACCOUNTANT o SALES sin plantilla estándar, que lo detecta el paso 2.

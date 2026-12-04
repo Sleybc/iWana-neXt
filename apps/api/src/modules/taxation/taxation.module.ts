@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { AccessControlModule } from '../access-control/access-control.module';
 import { TaxDefinitionService } from './services/tax-definition.service';
 import { TaxApplicationService } from './services/tax-application.service';
 import { TaxPresetsSeeder } from './services/tax-presets.seeder';
@@ -28,7 +29,10 @@ import { TaxRuleApplication } from './entities/tax-rule-application.entity';
  * ADR-029, ADR-082.
  */
 @Module({
-  imports: [TypeOrmModule.forFeature([TaxDefinition, TaxRule, TaxRuleApplication])],
+  imports: [
+    TypeOrmModule.forFeature([TaxDefinition, TaxRule, TaxRuleApplication]),
+    AccessControlModule,
+  ],
   controllers: [TaxationController, TaxRulesController, CommercialTaxAliasController],
   providers: [
     TaxDefinitionService,

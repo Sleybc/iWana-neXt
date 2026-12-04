@@ -215,7 +215,10 @@ function PlanCatalogColumnsMenu({
 }
 
 export interface PlanCatalogTableProps {
+  /** Acciones por fila (editar el plan o su precio). */
   canEdit: boolean;
+  /** Alta de planes; por defecto sigue a `canEdit`. */
+  canCreate?: boolean | undefined;
   isLoading: boolean;
   totalPlans: number;
   filteredPlans: PlanCatalogItem[];
@@ -242,6 +245,7 @@ export interface PlanCatalogTableProps {
 
 export function PlanCatalogTable({
   canEdit,
+  canCreate = canEdit,
   isLoading,
   totalPlans,
   filteredPlans,
@@ -357,7 +361,7 @@ export function PlanCatalogTable({
         title="Sin planes registrados"
         description="No hay planes registrados todavía. Crea el primero para empezar a vender."
         icon={CheckCircle2}
-        {...(canEdit
+        {...(canCreate
           ? {
               action: (
                 <Button variant="primary" onClick={onOpenCreate}>

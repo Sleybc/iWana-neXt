@@ -15,8 +15,10 @@ import {
 import { ApiBearerAuth, ApiExtraModels, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
-import { Roles } from '../auth/decorators/roles.decorator';
-import { PlatformRole, UserRole } from '@iwana/shared';
+import { Permissions } from '../access-control/decorators/permissions.decorator';
+import { documentRoutePermissions } from '../access-control/decorators/document-route-permissions';
+import { PermissionsGuard } from '../access-control/guards/permissions.guard';
+import { AccessPermissionKey, PlatformRole } from '@iwana/shared';
 import { TaxDefinitionService } from './services/tax-definition.service';
 import {
   CreateTaxDefinitionInput,
@@ -35,8 +37,8 @@ import { TenantAudience } from '../auth/decorators/audience.decorator';
  * Todos los endpoints requieren JWT válido y resolución de tenant por TenantMiddleware.
  *
  * Accesos:
- * - GET, POST, PATCH: ADMIN | ACCOUNTANT | SYSTEM_ADMIN
- * - DELETE: ADMIN | SYSTEM_ADMIN (solo roles de máxima autoridad)
+ * - GET: `taxation.read`; POST, PATCH: `taxation.manage`
+ * - DELETE: `taxation.definitions.delete` (solo categorías de máxima autoridad)
  *
  * Reglas:
  * - CREATE siempre fuerza origin=CUSTOM.
@@ -46,7 +48,7 @@ import { TenantAudience } from '../auth/decorators/audience.decorator';
 @ApiTags('taxation')
 @ApiBearerAuth('access-token')
 @ApiExtraModels(TaxationListMetaDto)
-@UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard)
+@UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard, PermissionsGuard)
 @Controller('taxation')
 @TenantAudience(PlatformRole.SYSTEM_ADMIN)
 export class TaxationController {
@@ -57,7 +59,7 @@ export class TaxationController {
    * Por defecto excluye inactivas; usar `isActive=false` para incluirlas.
    */
   @Get('definitions')
-  @Roles(UserRole.ADMIN, UserRole.ACCOUNTANT, PlatformRole.SYSTEM_ADMIN)
+  @Permissions(AccessPermissionKey.TAXATION_READ)
   @ApiOperation({
     summary: 'Listar definiciones tributarias del tenant con filtros',
     description:
@@ -69,7 +71,6 @@ export class TaxationController {
     description: 'Respuesta `{ data, meta: { nextCursor, total } }`.',
   })
   @ApiResponse({ status: 401, description: 'Token inválido o expirado.' })
-  @ApiResponse({ status: 403, description: 'Sin permisos suficientes.' })
   async findAll(
     @Query() query: ListTaxDefinitionQueryDto,
   ): Promise<TaxationPaginatedResult<TaxDefinition>> {
@@ -80,11 +81,10 @@ export class TaxationController {
    * Obtiene una definición tributaria por ID.
    */
   @Get('definitions/:id')
-  @Roles(UserRole.ADMIN, UserRole.ACCOUNTANT, PlatformRole.SYSTEM_ADMIN)
+  @Permissions(AccessPermissionKey.TAXATION_READ)
   @ApiOperation({ summary: 'Obtener definición tributaria por ID' })
   @ApiResponse({ status: 200, description: 'Definición tributaria encontrada.' })
   @ApiResponse({ status: 401, description: 'Token inválido o expirado.' })
-  @ApiResponse({ status: 403, description: 'Sin permisos suficientes.' })
   @ApiResponse({ status: 404, description: 'Definición no encontrada.' })
   async findOne(@Param('id', ParseUUIDPipe) id: string): Promise<{ data: TaxDefinition }> {
     const data = await this.taxDefinitionService.findOne(id);
@@ -96,13 +96,12 @@ export class TaxationController {
    * Valida unicidad del código (case-insensitive, normalizado a UPPER).
    */
   @Post('definitions')
-  @Roles(UserRole.ADMIN, UserRole.ACCOUNTANT, PlatformRole.SYSTEM_ADMIN)
+  @Permissions(AccessPermissionKey.TAXATION_MANAGE)
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Crear definición tributaria personalizada (origen CUSTOM)' })
   @ApiResponse({ status: 201, description: 'Definición tributaria creada exitosamente.' })
   @ApiResponse({ status: 400, description: 'Datos inválidos o código duplicado.' })
   @ApiResponse({ status: 401, description: 'Token inválido o expirado.' })
-  @ApiResponse({ status: 403, description: 'Sin permisos suficientes.' })
   async create(@Body() dto: CreateTaxDefinitionInput): Promise<{ data: TaxDefinition }> {
     const data = await this.taxDefinitionService.create(dto);
     return { data };
@@ -112,15 +111,11 @@ export class TaxationController {
    * Actualiza una definición tributaria existente.
    */
   @Patch('definitions/:id')
-  @Roles(UserRole.ADMIN, UserRole.ACCOUNTANT, PlatformRole.SYSTEM_ADMIN)
+  @Permissions(AccessPermissionKey.TAXATION_MANAGE)
   @ApiOperation({ summary: 'Actualizar definición tributaria' })
   @ApiResponse({ status: 200, description: 'Definición tributaria actualizada exitosamente.' })
   @ApiResponse({ status: 400, description: 'Datos inválidos.' })
   @ApiResponse({ status: 401, description: 'Token inválido o expirado.' })
-  @ApiResponse({
-    status: 403,
-    description: 'Sin permisos suficientes.',
-  })
   @ApiResponse({ status: 404, description: 'Definición no encontrada.' })
   async update(
     @Param('id', ParseUUIDPipe) id: string,
@@ -132,20 +127,18 @@ export class TaxationController {
 
   /**
    * Elimina (soft delete) una definición tributaria.
-   * Solo roles con autoridad máxima (ADMIN, SYSTEM_ADMIN).
+   * Exige `taxation.definitions.delete`, que solo traen las categorías de máxima autoridad.
    */
   @Delete('definitions/:id')
-  @Roles(UserRole.ADMIN, PlatformRole.SYSTEM_ADMIN)
+  @Permissions(AccessPermissionKey.TAXATION_DEFINITIONS_DELETE)
   @ApiOperation({ summary: 'Eliminar definición tributaria' })
   @ApiResponse({ status: 200, description: 'Definición tributaria desactivada exitosamente.' })
   @ApiResponse({ status: 401, description: 'Token inválido o expirado.' })
-  @ApiResponse({
-    status: 403,
-    description: 'Sin permisos suficientes.',
-  })
   @ApiResponse({ status: 404, description: 'Definición no encontrada.' })
   async softDelete(@Param('id', ParseUUIDPipe) id: string): Promise<{ message: string }> {
     await this.taxDefinitionService.softDelete(id);
     return { message: 'Definición de impuesto desactivada' };
   }
 }
+
+documentRoutePermissions(TaxationController);

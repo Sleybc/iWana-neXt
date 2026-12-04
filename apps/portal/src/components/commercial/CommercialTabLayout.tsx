@@ -3,9 +3,10 @@
 import dynamic from 'next/dynamic';
 import { PortalModuleSubnav, PortalSkeletonBlock } from '@/components/shared/portal-ui';
 import {
-  COMMERCIAL_NAV_GROUPS,
+  getCommercialNavGroups,
   resolveCommercialNavId,
 } from '@/components/commercial/commercial-nav';
+import type { CommercialAccess } from '@/components/commercial/commercial-access';
 import type { CommercialTab, TaxationSubTab } from '@/components/commercial/commercial-tab-params';
 import { PlanCatalogPanel } from '@/components/commercial/catalog/PlanCatalogPanel';
 
@@ -44,7 +45,7 @@ const PromotionsManager = dynamic(
 );
 
 interface CommercialTabLayoutProps {
-  canEdit: boolean;
+  access: CommercialAccess;
   activeTab: CommercialTab;
   taxationSubTab: TaxationSubTab;
   focusId?: string | null | undefined;
@@ -54,13 +55,18 @@ interface CommercialTabLayoutProps {
 }
 
 export function CommercialTabLayout({
-  canEdit,
-  activeTab,
+  access,
+  activeTab: requestedTab,
   taxationSubTab,
   focusId = null,
   onFocusConsumed,
   onTabChange,
 }: CommercialTabLayoutProps) {
+  const { canEditStructure, canEditPrice, canReadOffers, loading } = access;
+  const isOffersTab = requestedTab === 'bundles' || requestedTab === 'promotions';
+  // Sin `commercial.offers.read` la pestaña de ofertas no existe: se cae a Planes en vez de un 403.
+  const activeTab: CommercialTab =
+    isOffersTab && !loading && !canReadOffers ? 'plans' : requestedTab;
   const catalogFocus =
     activeTab === 'plans' || activeTab === 'products' || activeTab === 'services' ? focusId : null;
   const offersFocus = activeTab === 'bundles' || activeTab === 'promotions' ? focusId : null;
@@ -69,16 +75,19 @@ export function CommercialTabLayout({
   return (
     <div className="space-y-6">
       <PortalModuleSubnav
-        groups={COMMERCIAL_NAV_GROUPS}
+        groups={getCommercialNavGroups(canReadOffers)}
         value={navValue}
         onValueChange={(id) => onTabChange(id as CommercialTab)}
         ariaLabel="Secciones comerciales"
       />
 
       <div className="min-w-0 space-y-6">
+        {isOffersTab && loading ? <TabPanelFallback /> : null}
+
         {activeTab === 'plans' ? (
           <PlanCatalogPanel
-            canEdit={canEdit}
+            canEdit={canEditStructure}
+            canEditPrice={canEditPrice}
             focusId={catalogFocus}
             onFocusConsumed={onFocusConsumed}
           />
@@ -86,7 +95,8 @@ export function CommercialTabLayout({
 
         {activeTab === 'products' ? (
           <AdditionalProductsPanel
-            canEdit={canEdit}
+            canEdit={canEditStructure}
+            canEditPrice={canEditPrice}
             focusId={catalogFocus}
             onFocusConsumed={onFocusConsumed}
           />
@@ -94,23 +104,24 @@ export function CommercialTabLayout({
 
         {activeTab === 'services' ? (
           <AdditionalServicesPanel
-            canEdit={canEdit}
+            canEdit={canEditStructure}
+            canEditPrice={canEditPrice}
             focusId={catalogFocus}
             onFocusConsumed={onFocusConsumed}
           />
         ) : null}
 
-        {activeTab === 'bundles' ? (
+        {activeTab === 'bundles' && !loading ? (
           <BundlesManager
-            canEdit={canEdit}
+            canEdit={canEditStructure}
             focusId={offersFocus}
             onFocusConsumed={onFocusConsumed}
           />
         ) : null}
 
-        {activeTab === 'promotions' ? (
+        {activeTab === 'promotions' && !loading ? (
           <PromotionsManager
-            canEdit={canEdit}
+            canEdit={canEditPrice}
             focusId={offersFocus}
             onFocusConsumed={onFocusConsumed}
           />

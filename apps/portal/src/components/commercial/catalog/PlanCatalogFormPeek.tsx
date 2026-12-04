@@ -61,7 +61,10 @@ function SpeedModeRadioGroup({
 export interface PlanCatalogFormPeekProps {
   open: boolean;
   onClose: () => void;
+  /** Estructura del plan (`commercial.catalog.manage`). */
   canEdit: boolean;
+  /** Precio y valor de instalación (`commercial.pricing.manage`); por defecto sigue a `canEdit`. */
+  canEditPrice?: boolean | undefined;
   editingPlan: PlanCatalogItem | null;
   editingPlanId: string | null;
   deletingPlanId: string | null;
@@ -95,6 +98,7 @@ export function PlanCatalogFormPeek({
   open,
   onClose,
   canEdit,
+  canEditPrice = canEdit,
   editingPlan,
   editingPlanId,
   deletingPlanId,
@@ -148,7 +152,7 @@ export function PlanCatalogFormPeek({
             type="submit"
             form="plan-catalog-form"
             loading={isSubmitting}
-            disabled={!canEdit || isSubmitting}
+            disabled={!(canEdit || canEditPrice) || isSubmitting}
           >
             {editingPlan ? 'Guardar cambios' : 'Crear plan'}
           </Button>
@@ -481,7 +485,7 @@ export function PlanCatalogFormPeek({
             min={0}
             step="1000"
             label="Precio base (COP)"
-            disabled={!canEdit || isSubmitting}
+            disabled={!canEditPrice || isSubmitting}
             error={errors.basePrice?.message}
             {...register('basePrice', { valueAsNumber: true })}
           />
@@ -540,7 +544,7 @@ export function PlanCatalogFormPeek({
                 min={0}
                 step="1000"
                 label="Valor instalación (COP)"
-                disabled={!canEdit || isSubmitting}
+                disabled={!canEditPrice || isSubmitting}
                 error={errors.installationFee?.message}
                 {...register('installationFee', { valueAsNumber: true })}
               />

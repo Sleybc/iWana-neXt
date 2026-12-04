@@ -99,9 +99,10 @@ describe('Gate de autoridad por permiso en las rutas de tenant', () => {
     // Línea base fijada en B2 de la ola 1 (106); la ola 2 sacó el contexto de aprovisionamiento de
     // una orden (marcador D-1, SR2-01) y los textos legales y finalidades vigentes, que ahora exigen
     // `privacy.reference.read`. La ola 5 saca las 14 rutas de atribución, responsabilidad, cobertura,
-    // soportes, consentimientos, intentos de contacto y línea de tiempo del expediente (103 a 89).
-    it('la lista de pendientes no crece sobre su línea base (89)', () => {
-      expect(baseline.pending.length).toBeLessThanOrEqual(89);
+    // soportes, consentimientos, intentos de contacto y línea de tiempo del expediente (103 a 89). La
+    // ola 6 deja el baseline en 70.
+    it('la lista de pendientes no crece sobre su línea base (70)', () => {
+      expect(baseline.pending.length).toBeLessThanOrEqual(70);
     });
 
     it('la lista blanca es solo autoservicio: auth, users/me y permisos efectivos propios', () => {

@@ -115,4 +115,36 @@ describe('AdditionalServicesPanel', () => {
       ).toBe(true);
     });
   });
+
+  it('ADR-120: solo catalog.manage no crea; solo pricing.manage no elimina ni crea', async () => {
+    const { unmount } = render(<AdditionalServicesPanel canEdit canEditPrice={false} />);
+    expect(
+      await screen.findByRole('button', { name: 'Editar servicio IP pública' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Agregar servicio/ })).not.toBeInTheDocument();
+    unmount();
+
+    render(<AdditionalServicesPanel canEdit={false} canEditPrice />);
+    expect(
+      await screen.findByRole('button', { name: 'Editar servicio IP pública' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Agregar servicio/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Eliminar servicio/ })).not.toBeInTheDocument();
+  });
+
+  it('ADR-120: con solo pricing.manage el guardado envía solo el precio', async () => {
+    const user = userEvent.setup();
+    render(<AdditionalServicesPanel canEdit={false} canEditPrice />);
+
+    await user.click(await screen.findByRole('button', { name: 'Editar servicio IP pública' }));
+    const price = await screen.findByLabelText(/Precio base/);
+    await user.clear(price);
+    await user.type(price, '99000');
+    await user.click(screen.getByRole('button', { name: 'Guardar' }));
+
+    await waitFor(() => expect(mockUpdateAdditionalService).toHaveBeenCalledTimes(1));
+    const dto = mockUpdateAdditionalService.mock.calls[0][1] as Record<string, unknown>;
+    expect(Object.keys(dto).sort()).toEqual(['basePrice', 'installationFee']);
+    expect(dto.basePrice).toBe(99000);
+  });
 });

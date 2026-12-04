@@ -1,7 +1,7 @@
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { renderWithTooltips as render } from '@/test-utils/render-with-tooltips';
 import userEvent from '@testing-library/user-event';
-import { InstallationRule, NetworkType } from '@iwana/shared';
+import { InstallationRule, NetworkType, VatConcept } from '@iwana/shared';
 import { PlanCatalogPanel } from './PlanCatalogPanel';
 import { EMPTY_LIST_META } from '@/lib/list-meta';
 import type { PlanCatalogItem } from '@/lib/api-client';
@@ -440,5 +440,52 @@ describe('PlanCatalogPanel', () => {
       const lastCall = mockGetPlans.mock.calls.at(-1)?.[0] as Record<string, unknown>;
       expect(lastCall).toEqual(expect.objectContaining({ name: 'gpon', page: 1, limit: 20 }));
     });
+  });
+
+  it('contable (solo pricing.manage): edita el precio, envía solo precio y no crea planes', async () => {
+    mockGetPlans.mockResolvedValue({
+      data: [
+        buildPlan({ vatConcept: Object.values(VatConcept)[0] as PlanCatalogItem['vatConcept'] }),
+      ],
+      meta: pageMeta({ total: 1 }),
+    });
+    const user = userEvent.setup();
+    render(<PlanCatalogPanel canEdit={false} canEditPrice />);
+
+    await screen.findByText('Hogar 300');
+    expect(screen.queryByRole('button', { name: 'Nuevo plan' })).not.toBeInTheDocument();
+
+    await user.click(await screen.findByRole('button', { name: 'Editar plan Hogar 300' }));
+    expect(screen.getByLabelText('Nombre del plan')).toBeDisabled();
+    const price = screen.getByLabelText('Precio base (COP)');
+    expect(price).toBeEnabled();
+
+    await user.clear(price);
+    await user.type(price, '99900');
+    await user.click(screen.getByRole('button', { name: 'Guardar cambios' }));
+
+    await waitFor(() => expect(mockUpdatePlan).toHaveBeenCalledTimes(1));
+    const [planId, payload] = mockUpdatePlan.mock.calls[0] as [string, Record<string, unknown>];
+    expect(planId).toBe('plan-1');
+    expect(Object.keys(payload).sort()).toEqual(['basePrice', 'installationFee']);
+    expect(payload.basePrice).toBe(99900);
+  });
+
+  it('sin pricing.manage la estructura se edita y el precio queda bloqueado', async () => {
+    mockGetPlans.mockResolvedValue({
+      data: [
+        buildPlan({ vatConcept: Object.values(VatConcept)[0] as PlanCatalogItem['vatConcept'] }),
+      ],
+      meta: pageMeta({ total: 1 }),
+    });
+    const user = userEvent.setup();
+    render(<PlanCatalogPanel canEdit canEditPrice={false} />);
+
+    await screen.findByText('Hogar 300');
+    expect(screen.queryByRole('button', { name: 'Nuevo plan' })).not.toBeInTheDocument();
+
+    await user.click(await screen.findByRole('button', { name: 'Editar plan Hogar 300' }));
+    expect(screen.getByLabelText('Precio base (COP)')).toBeDisabled();
+    expect(screen.getByLabelText('Nombre del plan')).toBeEnabled();
   });
 });

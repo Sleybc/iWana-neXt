@@ -34,6 +34,12 @@ import {
   ACCESS_OLA5_233_CATALOG,
   OLA5_233_CEILINGS,
 } from '../../../../../packages/database/src/migrations/tenant/233_access_crm_keys';
+import {
+  ACCESS_OLA6_234_CATALOG,
+  ACCESS_OLA6_234_TEMPLATE_ADDED,
+  ACCESS_OLA6_234_TEMPLATE_REMOVED,
+  OLA6_234_CEILINGS,
+} from '../../../../../packages/database/src/migrations/tenant/234_access_commercial_keys';
 
 const MODULES_ROOT = join(__dirname, '..');
 
@@ -167,23 +173,12 @@ function extractHandlerContracts(file: string, source: string): HandlerContract[
     const remainingHandler =
       nextHandlerStart < 0 ? following : following.slice(0, nextHandlerStart);
     const rolesMatch = relevantRoles.at(-1) ?? remainingHandler.match(/@Roles\(([\s\S]*?)\)/);
-    let roles: UserRole[] = [];
-    let hasSpreadConstant = false;
-    if (rolesMatch) {
-      const innerRoles = rolesMatch[1] ?? '';
-      hasSpreadConstant = innerRoles.includes('...');
-      const extracted = extractEnumMembers(innerRoles, 'UserRole')
-        .map(resolveUserRole)
-        .filter((role): role is UserRole => role !== undefined);
-      roles = extracted;
-      // Si usa spread constants (COMMERCIAL_*_ROLES), consideramos que declara roles: no es violador de invariante
-      // y para el chequeo de matriz lo excluimos porque no podemos resolver el set exacto sin importar la constante.
-      if (hasSpreadConstant && roles.length === 0) {
-        // Marcar con placeholder para no ser considerado violador; el orphan se filtra después
-        roles = [UserRole.ADMIN];
-        (roles as any)._isSpread = true;
-      }
-    }
+    // Ola 6: ningún handler con @Permissions usa ya constantes de roles con spread.
+    const roles: UserRole[] = rolesMatch
+      ? extractEnumMembers(rolesMatch[1] ?? '', 'UserRole')
+          .map(resolveUserRole)
+          .filter((role): role is UserRole => role !== undefined)
+      : [];
 
     contracts.push({ file, roles, permissions });
   }
@@ -359,14 +354,15 @@ describe('invariante catálogo MOD00_ACCESS_V2', () => {
     expect(roles).not.toContain(UserRole.INVESTOR);
   });
 
-  it('ADMIN V2 contiene 121 claves y descripciones promovidas sin "en fase futura"', () => {
+  it('ADMIN V2 contiene 129 claves y descripciones promovidas sin "en fase futura"', () => {
     // 52: +billing.courtesies.manage (spec MOD14 2026-11-12 D5).
     // 80: ADR-120 ola 1 suma 29 claves de CRM Suscriptores y retira crm.subscribers.manage.
     // +4: la ola 2 divide migration.import.manage en tres y suma dos de privacidad (D-3, D-4).
     // +2: la ola 3 suma inventory.stock.adjust y billing.dashboard.read.
     // +17: la ola 4 suma 17 claves de tareas, órdenes y soporte (ADR-120, migración 232).
     // +18: la ola 5 suma 18 claves de oportunidades, contratos y cotizaciones (migración 233).
-    expect(ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2[UserRole.ADMIN]).toHaveLength(121);
+    // +8: la ola 6 suma 8 claves de comercial e impuestos (migración 234).
+    expect(ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2[UserRole.ADMIN]).toHaveLength(129);
     const promoted = [
       AccessPermissionKey.COMMERCIAL_CATALOG_READ,
       AccessPermissionKey.COMMERCIAL_CATALOG_MANAGE,
@@ -547,6 +543,16 @@ const CONTROLLERS_WITHOUT_ROLES_CEILING = [
   'crm/attributions/attributions.controller.ts',
   'crm/responsibilities/responsibilities.controller.ts',
   'crm/habeas-data/habeas-data.controller.ts',
+  // Ola 6 (ADR-120): comercial e impuestos, con el alias `commercial/tax-*`.
+  'commercial/controllers/catalog.controller.ts',
+  'commercial/controllers/bundle.controller.ts',
+  'commercial/controllers/promotion.controller.ts',
+  'commercial/controllers/compatibility.controller.ts',
+  'commercial/controllers/commercial-picker-search.controller.ts',
+  'commercial/controllers/commercial-dashboard.controller.ts',
+  'taxation/taxation.controller.ts',
+  'taxation/tax-rules.controller.ts',
+  'taxation/commercial-tax-alias.controller.ts',
 ];
 /**
  * Organización conserva `@Roles(ADMIN)` solo en las dos rutas `ADMIN_ONLY` de asignaciones
@@ -581,7 +587,7 @@ describe('invariante Fase 2 — doble guard y excepciones D7', () => {
     AccessPermissionKey.BILLING_DASHBOARD_READ,
   ];
 
-  it('todo handler con @Permissions declara también @Roles, salvo los controladores sin techo (olas 1 a 5)', () => {
+  it('todo handler con @Permissions declara también @Roles, salvo los controladores sin techo (olas 1 a 6)', () => {
     const violators = handlers.filter(
       (h) => h.permissions.length > 0 && h.roles.length === 0 && !withoutRolesCeiling(h.file),
     );
@@ -614,8 +620,6 @@ describe('invariante Fase 2 — doble guard y excepciones D7', () => {
 
   it('toda clave ASSIGNABLE usada está en la matriz V2 de al menos un rol del handler', () => {
     const orphans = handlers.flatMap((handler) => {
-      // Handlers con spread constants no se validan por falta de resolución estática; se cubren por invariante de matriz directa
-      if ((handler.roles as any)._isSpread) return [];
       // Sin techo de roles (ola 1): basta que alguna categoría pueda recibir la clave.
       const candidateRoles = handler.roles.length === 0 ? Object.values(UserRole) : handler.roles;
       return handler.permissions
@@ -714,17 +718,19 @@ describe('invariante Fase 2 — doble guard y excepciones D7', () => {
   });
 
   it('GETs cableados incluyen AUDITOR/TECHNICIAN según ampliaciones deliberadas', () => {
-    // Verificación puntual: inventory, assurance, commercial y expedientes GET deben tener AUDITOR.
     // Suscriptores salió del techo (ola 1): su AUDITOR y su TECHNICIAN los dan las plantillas.
-    const checks: Array<{ filePart: string; mustInclude: string }> = [
-      { filePart: 'catalog.controller.ts', mustInclude: 'AUDITOR' },
-    ];
-    for (const check of checks) {
-      const f = controllerFiles.find((cf) => cf.includes(check.filePart));
-      expect(f).toBeDefined();
-      const src = readFileSync(f!, 'utf8');
-      expect(src).toMatch(new RegExp(check.mustInclude));
-    }
+    // Comercial salió del techo (ola 6): su AUDITOR lee catálogo, ofertas, precios y compatibilidad por plantilla.
+    expect(
+      MOD00_ACCESS_V2_SYSTEM_ROLE_TEMPLATES.find((t) => t.baseRoleConstraint === UserRole.AUDITOR)
+        ?.permissionKeys,
+    ).toEqual(
+      expect.arrayContaining([
+        AccessPermissionKey.COMMERCIAL_CATALOG_READ,
+        AccessPermissionKey.COMMERCIAL_OFFERS_READ,
+        AccessPermissionKey.COMMERCIAL_PRICES_READ,
+        AccessPermissionKey.COMMERCIAL_COMPATIBILITY_READ,
+      ]),
+    );
     // Expedientes salió del techo (ola 5): su AUDITOR lista y lee con `list` y `read` por plantilla.
     const auditor = MOD00_ACCESS_V2_SYSTEM_ROLE_TEMPLATES.find(
       (t) => t.baseRoleConstraint === UserRole.AUDITOR,
@@ -877,11 +883,12 @@ describe('migración 230 frente a la constante (ADR-120 ola 2)', () => {
         ...Object.keys(OLA3_231_CEILINGS),
         ...Object.keys(OLA4_232_CEILINGS),
         ...Object.keys(OLA5_233_CEILINGS),
+        ...Object.keys(OLA6_234_CEILINGS),
       ].sort(),
     );
   });
 
-  it('el techo con el que el API levanta suspensiones es el de la 230, la 231, la 232 y la 233 (C4)', () => {
+  it('el techo con el que el API levanta suspensiones es el de la 230 a la 234 (C4)', () => {
     const sorted = (map: Record<string, readonly string[]>) =>
       Object.fromEntries(Object.entries(map).map(([key, roles]) => [key, [...roles].sort()]));
     expect(sorted(SUSPENSION_CEILINGS)).toEqual(
@@ -890,6 +897,7 @@ describe('migración 230 frente a la constante (ADR-120 ola 2)', () => {
         ...OLA3_231_CEILINGS,
         ...OLA4_232_CEILINGS,
         ...OLA5_233_CEILINGS,
+        ...OLA6_234_CEILINGS,
       }),
     );
   });
@@ -899,6 +907,64 @@ describe('migración 230 frente a la constante (ADR-120 ola 2)', () => {
       expect(template.permissionKeys).toContain(AccessPermissionKey.PRIVACY_REFERENCE_READ);
     }
     expect(SUSPENDABLE_PERMISSION_KEYS).not.toContain(AccessPermissionKey.PRIVACY_REFERENCE_READ);
+  });
+});
+
+describe('migración 234 frente a la constante (ADR-120 ola 6, SR6-03)', () => {
+  const olaKeys = new Set(ACCESS_OLA6_234_CATALOG.map(([key]) => key));
+
+  it('siembra las mismas claves, módulo, acción y descripción, sin datos personales', () => {
+    for (const [key, moduleKey, action, description] of ACCESS_OLA6_234_CATALOG) {
+      expect(MOD00_ACCESS_V2_CATALOG.find((entry) => entry.permissionKey === key)).toMatchObject({
+        moduleKey,
+        action,
+        description,
+        availability: AccessPermissionAvailability.ASSIGNABLE,
+      });
+      expect(PERSONAL_DATA_PERMISSION_PURPOSES[key as AccessPermissionKey]).toBeUndefined();
+    }
+  });
+
+  it('cada una de las 9 plantillas queda en la constante como la deja la 234', () => {
+    const read = AccessPermissionKey.COMMERCIAL_CATALOG_READ;
+    const manage = AccessPermissionKey.COMMERCIAL_CATALOG_MANAGE;
+    // Lo que cada plantilla tenía de comercial antes de la 234.
+    const before: Partial<Record<UserRole, string[]>> = {
+      [UserRole.ADMIN]: [read, manage],
+      [UserRole.NOC]: [read],
+      [UserRole.SUPPORT]: [read],
+      [UserRole.SALES]: [read],
+      [UserRole.ACCOUNTANT]: [read, manage],
+      [UserRole.AUDITOR]: [read],
+    };
+    expect(MOD00_ACCESS_V2_SYSTEM_ROLE_TEMPLATES).toHaveLength(9);
+    for (const template of MOD00_ACCESS_V2_SYSTEM_ROLE_TEMPLATES) {
+      const role = template.baseRoleConstraint;
+      const removed = ACCESS_OLA6_234_TEMPLATE_REMOVED[role] ?? [];
+      expect({
+        role,
+        keys: template.permissionKeys.filter((key) => olaKeys.has(key)).sort(),
+      }).toEqual({
+        role,
+        keys: [
+          ...(before[role] ?? []).filter((key) => !removed.includes(key)),
+          ...(ACCESS_OLA6_234_TEMPLATE_ADDED[role] ?? []),
+        ].sort(),
+      });
+    }
+  });
+
+  it('ninguna plantilla excede el techo de hoy de cada clave de la ola', () => {
+    for (const template of MOD00_ACCESS_V2_SYSTEM_ROLE_TEMPLATES) {
+      if (template.baseRoleConstraint === UserRole.ADMIN) continue;
+      for (const key of template.permissionKeys.filter((candidate) => olaKeys.has(candidate))) {
+        expect({ role: template.baseRoleConstraint, key, inCeiling: true }).toEqual({
+          role: template.baseRoleConstraint,
+          key,
+          inCeiling: (OLA6_234_CEILINGS[key] ?? []).includes(template.baseRoleConstraint),
+        });
+      }
+    }
   });
 });
 

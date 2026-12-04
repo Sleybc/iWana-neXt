@@ -1,4 +1,8 @@
-import { COMMERCIAL_NAV_GROUPS, resolveCommercialNavId } from './commercial-nav';
+import {
+  COMMERCIAL_NAV_GROUPS,
+  getCommercialNavGroups,
+  resolveCommercialNavId,
+} from './commercial-nav';
 
 describe('commercial-nav', () => {
   it('expone cinco destinos planos en catálogo y ofertas', () => {
@@ -28,5 +32,13 @@ describe('commercial-nav', () => {
 
     expect(items).toHaveLength(5);
     expect(items.every((item) => item.icon)).toBe(true);
+  });
+
+  it('sin offers.read (p. ej. NOC) oculta el grupo Ofertas y deja el catálogo', () => {
+    expect(getCommercialNavGroups(false).map((group) => group.label)).toEqual(['Catálogo']);
+    expect(getCommercialNavGroups(true).map((group) => group.label)).toEqual([
+      'Catálogo',
+      'Ofertas',
+    ]);
   });
 });

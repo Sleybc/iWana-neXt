@@ -5,6 +5,7 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { AlertTriangle } from 'lucide-react';
 import { Button } from '@iwana/ui';
 import { useAuth } from '@/components/auth/AuthProvider';
+import { useCommercialAccess } from '@/components/commercial/commercial-access';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { CommercialTabLayout } from '@/components/commercial/CommercialTabLayout';
 import { CommercialAlertsStrip } from '@/components/commercial/CommercialAlertsStrip';
@@ -103,7 +104,7 @@ export function CommercialClient({ initialTab }: CommercialClientProps) {
   const [summaryLoading, setSummaryLoading] = useState(true);
   const [summaryError, setSummaryError] = useState<string | null>(null);
 
-  const canEdit = user?.role === 'ADMIN';
+  const access = useCommercialAccess();
 
   const loadSummary = useCallback(async () => {
     setSummaryLoading(true);
@@ -284,7 +285,7 @@ export function CommercialClient({ initialTab }: CommercialClientProps) {
       />
 
       <CommercialTabLayout
-        canEdit={canEdit}
+        access={access}
         activeTab={route.tab}
         taxationSubTab={route.taxationSubTab}
         focusId={route.focus ?? null}

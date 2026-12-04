@@ -19,6 +19,7 @@ import {
   portalFieldClassName,
   portalSelectTriggerClassName,
 } from '@/components/shared/portal-ui';
+import { useRulesAccess } from '@/components/commercial/commercial-access';
 import {
   TAX_SEGMENT_LABELS,
   TAX_TREATMENT_LABELS,
@@ -26,6 +27,8 @@ import {
 } from '@/components/commercial/commercial-labels';
 
 export function TaxSimulatorPanel() {
+  // `GET /taxation/definitions` exige `taxation.read`; con solo `taxation.simulate` no se consulta.
+  const { loading: accessLoading, canReadTax } = useRulesAccess();
   const [personType, setPersonType] = useState<SimulateTaxDto['personType']>('NATURAL');
   const [segment, setSegment] = useState<SimulateTaxDto['segment']>('RESIDENTIAL');
   const [stratum, setStratum] = useState<string>('');
@@ -57,8 +60,9 @@ export function TaxSimulatorPanel() {
   }, []);
 
   useEffect(() => {
+    if (accessLoading || !canReadTax) return;
     void loadDefinitions();
-  }, [loadDefinitions, definitionsReloadToken]);
+  }, [accessLoading, canReadTax, loadDefinitions, definitionsReloadToken]);
 
   const resolveDefinitionLabel = (taxDefinitionId: string): string => {
     const def = definitions.find((item) => item.id === taxDefinitionId);
@@ -173,6 +177,15 @@ export function TaxSimulatorPanel() {
           </Button>
         </div>
       </PortalPanel>
+
+      {!accessLoading && !canReadTax && (
+        <PortalAlert
+          variant="info"
+          title="Nombres de reglas no disponibles"
+          description="Tu rol puede simular, pero no consultar las definiciones tributarias; los resultados se muestran con un nombre genérico."
+          icon={CircleAlert}
+        />
+      )}
 
       {definitionsError && (
         <PortalAlert

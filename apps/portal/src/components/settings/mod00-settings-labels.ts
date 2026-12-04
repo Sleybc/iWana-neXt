@@ -698,6 +698,7 @@ export function getAccessModuleLabel(moduleKey: string): string {
     wfm: 'Programación',
     crm: 'Oportunidades',
     commercial: 'Comercial',
+    taxation: 'Impuestos',
     assurance: 'Mesa de ayuda',
     inventory: 'Inventario',
     billing: 'Facturación',

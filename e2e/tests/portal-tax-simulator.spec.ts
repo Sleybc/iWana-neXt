@@ -30,6 +30,11 @@ const MOCK_ACCESS_TOKEN =
 
 async function setAuthSession(page: Page) {
   await seedPortalSession(page, { token: MOCK_ACCESS_TOKEN, tenantSlug: MOCK_TENANT_SLUG });
+  await mockEffectivePermissions(page, {
+    userId: 'user-uuid-admin-test',
+    role: 'ADMIN',
+    effectivePermissions: COMMERCIAL_TAX_ADMIN_PERMISSIONS,
+  });
 }
 
 async function setupTaxMocks(page: Page) {

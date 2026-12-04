@@ -2966,28 +2966,30 @@ export const commercialApi = {
     dto: UpdateAdditionalProductDto,
     tenantSlug?: string,
   ) => {
-    await request(
-      `/commercial/catalog/${productId}`,
-      {
-        method: 'PATCH',
-        body: JSON.stringify({
-          ...(dto.name !== undefined && { name: dto.name }),
-          ...(dto.description !== undefined && { description: dto.description }),
-          ...(dto.category !== undefined && { category: dto.category }),
-          ...(dto.isLoan !== undefined && { isLoan: dto.isLoan }),
-          ...(dto.requiresInventory !== undefined && {
-            requiresInventory: dto.requiresInventory,
-          }),
-          ...(dto.vatConcept !== undefined && { vatConcept: dto.vatConcept }),
-          ...(dto.vatTreatment !== undefined && {
-            vatTreatment: dto.vatTreatment,
-            vatLegalBasis: dto.vatLegalBasis ?? null,
-          }),
-          ...(dto.isActive !== undefined && { isActive: dto.isActive }),
-        }),
-      },
-      tenantSlug,
-    );
+    const patchBody = {
+      ...(dto.name !== undefined && { name: dto.name }),
+      ...(dto.description !== undefined && { description: dto.description }),
+      ...(dto.category !== undefined && { category: dto.category }),
+      ...(dto.isLoan !== undefined && { isLoan: dto.isLoan }),
+      ...(dto.requiresInventory !== undefined && {
+        requiresInventory: dto.requiresInventory,
+      }),
+      ...(dto.vatConcept !== undefined && { vatConcept: dto.vatConcept }),
+      ...(dto.vatTreatment !== undefined && {
+        vatTreatment: dto.vatTreatment,
+        vatLegalBasis: dto.vatLegalBasis ?? null,
+      }),
+      ...(dto.isActive !== undefined && { isActive: dto.isActive }),
+    };
+
+    // Sin campos de estructura (solo precio) no hay PATCH: evita un body vacío.
+    if (Object.keys(patchBody).length > 0) {
+      await request(
+        `/commercial/catalog/${productId}`,
+        { method: 'PATCH', body: JSON.stringify(patchBody) },
+        tenantSlug,
+      );
+    }
 
     if (dto.basePrice !== undefined) {
       try {
@@ -3066,24 +3068,26 @@ export const commercialApi = {
     dto: UpdateAdditionalServiceDto,
     tenantSlug?: string,
   ) => {
-    await request(
-      `/commercial/catalog/${serviceId}`,
-      {
-        method: 'PATCH',
-        body: JSON.stringify({
-          ...(dto.name !== undefined && { name: dto.name }),
-          ...(dto.description !== undefined && { description: dto.description }),
-          ...(dto.chargeType !== undefined && { chargeType: dto.chargeType }),
-          ...(dto.vatConcept !== undefined && { vatConcept: dto.vatConcept }),
-          ...(dto.vatTreatment !== undefined && {
-            vatTreatment: dto.vatTreatment,
-            vatLegalBasis: dto.vatLegalBasis ?? null,
-          }),
-          ...(dto.isActive !== undefined && { isActive: dto.isActive }),
-        }),
-      },
-      tenantSlug,
-    );
+    const patchBody = {
+      ...(dto.name !== undefined && { name: dto.name }),
+      ...(dto.description !== undefined && { description: dto.description }),
+      ...(dto.chargeType !== undefined && { chargeType: dto.chargeType }),
+      ...(dto.vatConcept !== undefined && { vatConcept: dto.vatConcept }),
+      ...(dto.vatTreatment !== undefined && {
+        vatTreatment: dto.vatTreatment,
+        vatLegalBasis: dto.vatLegalBasis ?? null,
+      }),
+      ...(dto.isActive !== undefined && { isActive: dto.isActive }),
+    };
+
+    // Sin campos de estructura (solo precio) no hay PATCH: evita un body vacío.
+    if (Object.keys(patchBody).length > 0) {
+      await request(
+        `/commercial/catalog/${serviceId}`,
+        { method: 'PATCH', body: JSON.stringify(patchBody) },
+        tenantSlug,
+      );
+    }
 
     if (dto.basePrice !== undefined) {
       try {

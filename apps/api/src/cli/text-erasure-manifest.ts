@@ -4557,4 +4557,16 @@ export const TEXT_ERASURE_MANIFEST: readonly TextErasureManifestEntry[] = [
     k: 'EXCLUIDA',
     d: 'ENUM: si la migración 233 quitó o añadió la fila respaldada; sin datos del titular',
   },
+  {
+    t: 'access_commercial_keys_backup_234',
+    c: 'permission_key',
+    k: 'EXCLUIDA',
+    d: 'CATALOGO: respaldo reversible de las claves de comercial e impuestos cambiadas en los roles de empresa (migración 234); sin datos del titular',
+  },
+  {
+    t: 'access_commercial_keys_backup_234',
+    c: 'change',
+    k: 'EXCLUIDA',
+    d: 'ENUM: si la migración 234 quitó o añadió la fila respaldada; sin datos del titular',
+  },
 ];

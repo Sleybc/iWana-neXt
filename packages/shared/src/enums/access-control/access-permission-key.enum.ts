@@ -158,8 +158,26 @@ export enum AccessPermissionKey {
   CRM_QUOTES_ACCEPT = 'crm.quotes.accept',
   /** Recibir el aviso diario de contratos pendientes de firma (spec cierre de venta G5; ADR-109 D3). */
   CRM_CONTRACTS_PENDING_SIGNATURE_NOTIFY = 'crm.contracts.pending_signature.notify',
+  /** Catálogo, ficha del plan, precio vigente, resumen comercial y buscadores (ADR-120 ola 6). */
   COMMERCIAL_CATALOG_READ = 'commercial.catalog.read',
+  /** Estructura del catálogo, combos y compatibilidad. Hasta la 234 cubría también precios y promociones. */
   COMMERCIAL_CATALOG_MANAGE = 'commercial.catalog.manage',
+  /** Combos y promociones (ola 6). */
+  COMMERCIAL_OFFERS_READ = 'commercial.offers.read',
+  /** Historial de precios y precio del combo (ola 6). */
+  COMMERCIAL_PRICES_READ = 'commercial.prices.read',
+  /** Reglas de compatibilidad y su validación (ola 6). */
+  COMMERCIAL_COMPATIBILITY_READ = 'commercial.compatibility.read',
+  /** Registrar precios y gestionar promociones (ola 6). */
+  COMMERCIAL_PRICING_MANAGE = 'commercial.pricing.manage',
+  /** Catálogo y reglas tributarias (ola 6). */
+  TAXATION_READ = 'taxation.read',
+  /** Crear y editar definiciones, reglas y aplicaciones tributarias (ola 6). */
+  TAXATION_MANAGE = 'taxation.manage',
+  /** Borrar una definición tributaria (ola 6). */
+  TAXATION_DEFINITIONS_DELETE = 'taxation.definitions.delete',
+  /** Simulador tributario (ola 6). */
+  TAXATION_SIMULATE = 'taxation.simulate',
   /** Todos los tickets. Hasta la migración 232 también cubría las asignadas y los paneles. */
   ASSURANCE_TICKETS_READ = 'assurance.tickets.read',
   /** Solo los tickets asignados al usuario (ADR-120 ola 4). */

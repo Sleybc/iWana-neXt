@@ -72,12 +72,10 @@ jest.mock('../auth/guards/jwt-auth.guard', () => ({
   },
 }));
 
+// ADR-120 ola 6: sin techo de roles, decide la clave con las de la plantilla de la categoría.
 jest.mock('../access-control/guards/permissions.guard', () => ({
-  PermissionsGuard: class PermissionsGuard {
-    canActivate() {
-      return true;
-    }
-  },
+  PermissionsGuard: jest.requireActual('../access-control/tests/template-permissions-guard')
+    .TemplatePermissionsGuard,
 }));
 
 jest.mock('../auth/guards/roles.guard', () => ({

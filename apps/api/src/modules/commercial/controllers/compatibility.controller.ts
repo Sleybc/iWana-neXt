@@ -13,9 +13,9 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiExtraModels, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
-import { PlatformRole, AccessPermissionKey, UserRole } from '@iwana/shared';
-import { Roles } from '../../auth/decorators/roles.decorator';
+import { PlatformRole, AccessPermissionKey } from '@iwana/shared';
 import { Permissions } from '../../access-control/decorators/permissions.decorator';
+import { documentRoutePermissions } from '../../access-control/decorators/document-route-permissions';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../../access-control/guards/permissions.guard';
 import { RolesGuard } from '../../auth/guards/roles.guard';
@@ -26,10 +26,6 @@ import {
   ValidateCombinationDto,
 } from '../dto/compatibility.dto';
 import { CommercialListMetaDto, CommercialListQueryDto } from '../dto/commercial-list-query.dto';
-import {
-  COMMERCIAL_CATALOG_WRITE_ROLES,
-  COMMERCIAL_COMPAT_READ_ROLES,
-} from '../utils/commercial-roles';
 import { AudienceGuard } from '../../auth/guards/audience.guard';
 import { TenantAudience } from '../../auth/decorators/audience.decorator';
 
@@ -43,8 +39,7 @@ export class CompatibilityController {
   constructor(private readonly compatibilityService: CompatibilityService) {}
 
   @Get('compatibility-rules')
-  @Roles(...COMMERCIAL_COMPAT_READ_ROLES, UserRole.AUDITOR)
-  @Permissions(AccessPermissionKey.COMMERCIAL_CATALOG_READ)
+  @Permissions(AccessPermissionKey.COMMERCIAL_COMPATIBILITY_READ)
   @ApiOperation({
     summary: 'Listar reglas de compatibilidad activas (paginación cursor)',
     description:
@@ -59,7 +54,6 @@ export class CompatibilityController {
   }
 
   @Post('compatibility-rules')
-  @Roles(...COMMERCIAL_CATALOG_WRITE_ROLES)
   @Permissions(AccessPermissionKey.COMMERCIAL_CATALOG_MANAGE)
   @ApiOperation({ summary: 'Crear regla de compatibilidad entre ítems' })
   @ApiResponse({ status: 201, description: 'Regla creada' })
@@ -70,7 +64,6 @@ export class CompatibilityController {
   }
 
   @Delete('compatibility-rules/:id')
-  @Roles(...COMMERCIAL_CATALOG_WRITE_ROLES)
   @Permissions(AccessPermissionKey.COMMERCIAL_CATALOG_MANAGE)
   @ApiOperation({ summary: 'Desactivar regla de compatibilidad' })
   async deactivate(@Param('id', ParseUUIDPipe) id: string) {
@@ -79,8 +72,7 @@ export class CompatibilityController {
   }
 
   @Post('compatibility/validate')
-  @Roles(...COMMERCIAL_COMPAT_READ_ROLES, UserRole.AUDITOR)
-  @Permissions(AccessPermissionKey.COMMERCIAL_CATALOG_READ)
+  @Permissions(AccessPermissionKey.COMMERCIAL_COMPATIBILITY_READ)
   @ApiOperation({ summary: 'Validar combinación de ítems contra reglas activas' })
   @ApiResponse({ status: 200, description: 'Resultado de validación con errores y warnings' })
   async validateCombination(@Body() dto: ValidateCombinationDto) {
@@ -89,7 +81,6 @@ export class CompatibilityController {
   }
 
   @Patch('compatibility-rules/:id')
-  @Roles(...COMMERCIAL_CATALOG_WRITE_ROLES)
   @Permissions(AccessPermissionKey.COMMERCIAL_CATALOG_MANAGE)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Actualizar nota, vigencia o estado de regla de compatibilidad' })
@@ -99,3 +90,5 @@ export class CompatibilityController {
     return { data };
   }
 }
+
+documentRoutePermissions(CompatibilityController);
