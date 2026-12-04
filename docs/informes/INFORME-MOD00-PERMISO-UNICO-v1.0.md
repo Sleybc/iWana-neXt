@@ -1004,7 +1004,7 @@ Corrida del 2026-12-03/04 en serie, con `--maxWorkers=1` y sin Turbo ni E2E. `Te
 | Severidad | Deuda |
 | --- | --- |
 | Media | **SEC7A1-01:** `SUSPEND` y `DEMOTE` no cortan el access token en curso, que sigue vivo hasta `JWT_ACCESS_EXPIRATION` (15 min por defecto). El runbook lo avisa. El arreglo es backlog de sr-backend: una marca `revoked-after` por usuario en Redis, que `JwtStrategy` compruebe |
-| Media | La consola web no ofrece `SUSPEND` ni `DEMOTE`: hace falta un selector de ADMIN de la empresa. Hoy se opera por API, como describe el runbook |
+| Media | La consola web ya ofrece «Contener a un administrador» (`AdminContainmentDialog`), pero el diálogo no pagina: lista hasta 20 ADMIN. Un ADMIN en `PENDING_VERIFICATION` se puede elegir, y es la API la que decide. La consola web suma 47 suites y 437 tests, con 0 skipped |
 | Media | Los roles propios con `crm.expedientes.list` y sin `crm.subscribers.lookup` pierden la búsqueda por documento. `db:adr120:ola7-pending` los cuenta en `pierden_busqueda_documento`, y el administrador del tenant decide |
 | Baja | SEC7A1-03, parte H-5: `transferPrincipalAdmin` no toma el bloqueo de gobierno |
 | Baja | Para quien tiene `canSeeBlocked`, la búsqueda por documento de expedientes sigue mostrando al titular bloqueado. En suscriptores, SR-12 lo oculta a todos |

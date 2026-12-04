@@ -14,6 +14,7 @@ interface TenantSettingsPageClientProps {
 export function TenantSettingsPageClient({ tenantId }: TenantSettingsPageClientProps) {
   const [tenantName, setTenantName] = useState<string>('');
   const [tenantStatus, setTenantStatus] = useState<string>('');
+  const [tenantSlug, setTenantSlug] = useState<string>('');
 
   useEffect(() => {
     const loadTenantName = async () => {
@@ -21,9 +22,11 @@ export function TenantSettingsPageClient({ tenantId }: TenantSettingsPageClientP
         const tenant = await tenantApi.getOne(tenantId);
         setTenantName(tenant.name);
         setTenantStatus(tenant.status);
+        setTenantSlug(tenant.slug);
       } catch {
         setTenantName('');
         setTenantStatus('');
+        setTenantSlug('');
       }
     };
 
@@ -57,6 +60,7 @@ export function TenantSettingsPageClient({ tenantId }: TenantSettingsPageClientP
       {tenantStatus && (
         <TenantAdminAccess
           tenantId={tenantId}
+          tenantSlug={tenantSlug}
           tenantName={tenantName}
           tenantStatus={tenantStatus}
         />
