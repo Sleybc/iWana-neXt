@@ -49,7 +49,10 @@ jest.mock('bullmq', () => {
   class FakeBullWorker extends FakeBullQueue {}
   class FakeBullFlowProducer extends FakeBullQueue {}
   class FakeBullQueueEvents extends FakeBullQueue {}
+  // Lo importa la firma de la cola de alta masiva (ADR-120 SEC-1) al cargar el grafo.
+  class FakeUnrecoverableError extends Error {}
   return {
+    UnrecoverableError: FakeUnrecoverableError,
     Queue: FakeBullQueue,
     Worker: FakeBullWorker,
     FlowProducer: FakeBullFlowProducer,

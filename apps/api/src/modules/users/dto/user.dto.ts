@@ -17,6 +17,7 @@ import {
   ApiPropertyOptional,
   ApiSchema,
   IntersectionType,
+  OmitType,
   PartialType,
   PickType,
 } from '@nestjs/swagger';
@@ -131,7 +132,10 @@ export class CreateUserDto {
   /** URL de imagen de perfil */
   @ApiPropertyOptional()
   @IsOptional()
-  @IsUrl({}, { message: 'avatarUrl debe ser una URL válida.' })
+  @IsUrl(
+    { protocols: ['http', 'https'], require_protocol: true },
+    { message: 'avatarUrl debe ser una URL válida con http o https.' },
+  )
   @MaxLength(USER_FIELD_MAX.avatarUrl)
   avatarUrl?: string;
 
@@ -248,14 +252,6 @@ export class ResetPasswordDto {
 export class ResetUserPasswordResultDto {
   @ApiProperty({ description: 'Contraseña temporal que se muestra solo al emitirla.' })
   temporaryPassword: string;
-
-  @ApiPropertyOptional({
-    type: String,
-    format: 'date-time',
-    description:
-      'Vencimiento a las 24 horas. Se incluye si plataforma reinicia la clave de un administrador de empresa.',
-  })
-  expiresAt?: string;
 }
 
 export class ResetUserPasswordEnvelopeDto {
@@ -303,6 +299,12 @@ export class UpdateProfileDto extends IntersectionType(
 ) {}
 
 /**
+ * Cuerpo de `PATCH /users/:id/profile`, solo para OpenAPI: la validación real es
+ * `userProfileDataSchema` (Zod), que responde 403 ante cualquier campo fuera de esta lista.
+ */
+export class UserProfileDataBodyDto extends UpdateProfileDto {}
+
+/**
  * Representacion publica de un usuario.
  * Excluye campos sensibles: passwordHash, mfaSecret, tokens y emailHash.
  * Nota: documentNumber se expone de forma controlada en este DTO para casos de
@@ -315,8 +317,11 @@ export class UserResponseDto {
   @ApiProperty({ description: 'Email de acceso del usuario' })
   email: string;
 
-  @ApiProperty({ enum: UserRole })
-  role: UserRole;
+  @ApiPropertyOptional({
+    enum: UserRole,
+    description: 'Campo de seguridad: solo con `users.security.read` (ADR-120 D-3).',
+  })
+  role?: UserRole;
 
   @ApiProperty({ enum: UserStatus })
   status: UserStatus;
@@ -324,11 +329,11 @@ export class UserResponseDto {
   @ApiProperty()
   tenantId: string;
 
-  @ApiProperty()
-  mfaEnabled: boolean;
+  @ApiPropertyOptional({ description: 'Campo de seguridad: solo con `users.security.read`.' })
+  mfaEnabled?: boolean;
 
-  @ApiProperty()
-  mfaRequired: boolean;
+  @ApiPropertyOptional({ description: 'Campo de seguridad: solo con `users.security.read`.' })
+  mfaRequired?: boolean;
 
   @ApiProperty({
     description:
@@ -336,14 +341,17 @@ export class UserResponseDto {
   })
   isOperationalResource: boolean;
 
-  @ApiProperty()
-  emailVerified: boolean;
+  @ApiPropertyOptional({ description: 'Campo de seguridad: solo con `users.security.read`.' })
+  emailVerified?: boolean;
 
-  @ApiProperty()
-  passwordResetRequired: boolean;
+  @ApiPropertyOptional({ description: 'Campo de seguridad: solo con `users.security.read`.' })
+  passwordResetRequired?: boolean;
 
-  @ApiPropertyOptional({ nullable: true })
-  lastLoginAt: Date | null;
+  @ApiPropertyOptional({
+    nullable: true,
+    description: 'Campo de seguridad: solo con `users.security.read`.',
+  })
+  lastLoginAt?: Date | null;
 
   @ApiProperty()
   createdAt: Date;
@@ -385,9 +393,29 @@ export class UserResponseDto {
    * escritura llega `undefined`: ausencia de dato, no un `false` que la UI
    * pudiera confundir con «no lo es».
    */
-  @ApiPropertyOptional({ description: 'Administrador principal designado de la empresa' })
+  @ApiPropertyOptional({
+    description:
+      'Administrador principal designado de la empresa. Campo de seguridad: solo con `users.security.read`.',
+  })
   isPrincipalAdmin?: boolean;
 }
+
+/**
+ * Usuario con todos sus campos de seguridad: lo que reciben los llamadores internos del
+ * Modulith (sin proyección). Hacia fuera, `UserResponseDto` los omite sin `users.security.read`.
+ */
+export type FullUserDto = UserResponseDto &
+  Required<
+    Pick<
+      UserResponseDto,
+      | 'role'
+      | 'mfaEnabled'
+      | 'mfaRequired'
+      | 'emailVerified'
+      | 'passwordResetRequired'
+      | 'lastLoginAt'
+    >
+  >;
 
 /** Forma interna paginada del listado de usuarios para OpenAPI. */
 export class UserListResponseDto {
@@ -407,10 +435,17 @@ export class UsersListEnvelopeDto {
 /** Máximo de usuarios por exportación síncrona (mismo tope que la auditoría). */
 export const USERS_EXPORT_MAX_ROWS = 5000;
 
-/** Usuario exportado: todos sus datos más los nombres de sus roles de empresa. */
-export class UserExportRowDto extends UserResponseDto {
-  @ApiProperty({ type: [String], description: 'Nombres de los roles de empresa asignados' })
-  companyRoles: string[];
+/**
+ * Usuario exportado: los campos que escribe el CSV del portal, sin `tenantId` ni `deletedAt`
+ * (D-3). Los de seguridad y los roles de empresa solo salen con `users.security.read`.
+ */
+export class UserExportRowDto extends OmitType(UserResponseDto, ['tenantId', 'deletedAt']) {
+  @ApiPropertyOptional({
+    type: [String],
+    description:
+      'Nombres de los roles de empresa asignados. Campo de seguridad: solo con `users.security.read`.',
+  })
+  companyRoles?: string[];
 }
 
 export class UsersExportMetaDto {

@@ -4,8 +4,6 @@ import { AuditService } from './audit.service';
 import { PlatformAuditService } from './platform-audit.service';
 import { AuditQueryService } from './audit-query.service';
 import { AuditActorResolver } from './audit-actor.resolver';
-import { AuditController } from './audit.controller';
-import { PlatformAuditController } from './platform-audit.controller';
 import { AuditInterceptor } from './audit.interceptor';
 
 /**
@@ -20,15 +18,15 @@ import { AuditInterceptor } from './audit.interceptor';
  * - AuditInterceptor: auditoria automatica de operaciones CUD vía HTTP.
  *   Enruta al servicio correcto segun jwt.type ('platform' vs 'tenant').
  *   Registrado como APP_INTERCEPTOR global en AppModule.
- * - AuditQueryService + AuditController: consulta paginada del audit log.
+ * - AuditQueryService: consulta paginada del audit log (expuesta por AuditHttpModule).
  *
  * NOTA: APP_INTERCEPTOR se registra en AppModule (no aqui) para garantizar
  * que Nest lo aplique globalmente despues de inicializar todos los modulos.
  *
  * HLD-MOD01-ARQUITECTURA-v1.0 Seccion 1 (@iwana/audit)
  */
+// Los controladores HTTP viven en `AuditHttpModule` (rompe el ciclo con AccessControlModule, ADR-120 ola 7).
 @Module({
-  controllers: [AuditController, PlatformAuditController],
   providers: [AuditService, PlatformAuditService, AuditQueryService, AuditActorResolver],
   exports: [AuditService, PlatformAuditService, AuditQueryService],
 })

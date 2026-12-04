@@ -8,11 +8,11 @@ import {
   ApiTags,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
-import { AccessPermissionKey, type SettingsPriorityResponse, UserRole } from '@iwana/shared';
+import { AccessPermissionKey, type SettingsPriorityResponse } from '@iwana/shared';
 import { Permissions } from '../access-control/decorators/permissions.decorator';
+import { documentRoutePermissions } from '../access-control/decorators/document-route-permissions';
 import { PermissionsGuard } from '../access-control/guards/permissions.guard';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
-import { Roles } from '../auth/decorators/roles.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { JwtPayload } from '../auth/interfaces/jwt-payload.interface';
@@ -24,7 +24,7 @@ import { TenantAudience } from '../auth/decorators/audience.decorator';
 
 @ApiTags('configuration')
 @ApiBearerAuth('access-token')
-@UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard)
+@UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard, PermissionsGuard)
 @Controller('configuration')
 @TenantAudience()
 export class ConfigurationController {
@@ -34,17 +34,7 @@ export class ConfigurationController {
   ) {}
 
   @Get('settings-sections')
-  @Roles(
-    UserRole.ADMIN,
-    UserRole.NOC,
-    UserRole.SUPPORT,
-    UserRole.SALES,
-    UserRole.TECHNICIAN,
-    UserRole.ACCOUNTANT,
-    UserRole.HR,
-    UserRole.AUDITOR,
-    UserRole.CONTRACTOR,
-  )
+  @Permissions(AccessPermissionKey.SETTINGS_READ)
   @ApiOperation({ summary: 'Listar secciones federadas del centro de settings' })
   @ApiResponse({ status: 200, description: 'Metadata visible del shell de settings.' })
   async listSettingsSections() {
@@ -53,16 +43,14 @@ export class ConfigurationController {
   }
 
   @Get('settings-priority')
-  @UseGuards(PermissionsGuard)
-  @Roles(UserRole.ADMIN)
-  @Permissions(AccessPermissionKey.SETTINGS_READ)
+  @Permissions(AccessPermissionKey.SETTINGS_PRIORITY_READ)
   @ApiOperation({ summary: 'Obtener la prioridad actual del centro de configuración' })
   @ApiOkResponse({
     description: 'Prioridad calculada desde fuentes federadas del tenant autenticado.',
     type: SettingsPriorityApiResponseDto,
   })
   @ApiUnauthorizedResponse({ description: 'Token ausente, inválido o expirado.' })
-  @ApiForbiddenResponse({ description: 'Rol o permiso insuficiente.' })
+  @ApiForbiddenResponse({ description: 'Sin la clave settings.priority.read.' })
   async getSettingsPriority(
     @CurrentUser() user: JwtPayload,
   ): Promise<{ data: SettingsPriorityResponse }> {
@@ -80,3 +68,5 @@ export class ConfigurationController {
     return { data };
   }
 }
+
+documentRoutePermissions(ConfigurationController);

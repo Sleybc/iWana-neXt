@@ -703,6 +703,12 @@ export function getAccessModuleLabel(moduleKey: string): string {
     inventory: 'Inventario',
     billing: 'Facturación',
     migration: 'Importación de datos',
+    audit: 'Historial de cambios',
+    tenant: 'Empresa',
+    media: 'Archivos',
+    parties: 'Terceros',
+    network: 'Red',
+    privacy: 'Datos personales',
   };
 
   return labels[moduleKey] ?? 'Sección';

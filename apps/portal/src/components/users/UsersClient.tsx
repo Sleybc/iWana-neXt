@@ -45,7 +45,12 @@ import { useTableQueryState } from '@/lib/use-table-query-state';
 import { useAuth } from '@/components/auth/AuthProvider';
 import { usePermissions } from '@/components/access-control/permissions-context';
 import { AccessPermissionKey, isPlatformOnlyRole, UserRole } from '@iwana/shared';
-import { PortalAlert, PortalPanel, PortalSuccessAlert } from '@/components/shared/portal-ui';
+import {
+  PortalAlert,
+  PortalPanel,
+  PortalSkeletonBlock,
+  PortalSuccessAlert,
+} from '@/components/shared/portal-ui';
 
 const PARTIAL_CREATE_PROFILES_ERROR =
   'El usuario se creó, pero no se pudieron asignar los roles de empresa. Reintenta solo la asignación desde editar usuario; no vuelvas a crearlo.';
@@ -59,6 +64,13 @@ const OPEN_LINK_NOT_FOUND = 'No encontramos ese usuario. Puede que ya no exista.
 /** Status HTTP cuyos mensajes de API son seguros para mostrar al usuario (FE-16). */
 const USER_FACING_API_STATUSES = new Set([400, 409, 422]);
 const USERS_FILTER_KEYS = ['search', 'status', 'role'] as const;
+/** Columnas de orden que revelan campos de seguridad (ADR-120 ola 7, D-3). */
+const USERS_SECURITY_SORT_FIELDS: ReadonlySet<string> = new Set([
+  'role',
+  'mfa',
+  'reset',
+  'lastLogin',
+]);
 
 function mapError(error: unknown): string {
   if (error instanceof ApiError) {
@@ -72,11 +84,28 @@ function mapError(error: unknown): string {
 
 export function UsersClient() {
   const { user } = useAuth();
-  // `user !== null` primero: TypeScript usa esta condicion con alias para
-  // estrechar `user` en el JSX de abajo. Sin ella, `user?.id` vuelve a ser
-  // `string | undefined` y rompe `exactOptionalPropertyTypes`.
-  const isAdmin = user !== null && (user.role === UserRole.ADMIN || isPlatformOnlyRole(user.role));
   const { hasPermission, status: permissionsStatus } = usePermissions();
+  // ADR-120 ola 7, D-9: ver, editar y exportar salen del permiso efectivo, no del rol. La consola de
+  // plataforma no trae permisos efectivos (SR7-01) y conserva la lectura completa. Con los permisos
+  // degradados, el administrador conserva el acceso (techo estático) y el API sigue siendo la autoridad.
+  // `user !== null` primero: TypeScript usa esta condicion con alias para estrechar `user` en el JSX.
+  const isPlatform = user !== null && isPlatformOnlyRole(user.role);
+  const degradedAdmin =
+    user !== null && permissionsStatus === 'degraded' && user.role === UserRole.ADMIN;
+  const canRead =
+    user !== null && (isPlatform || degradedAdmin || hasPermission(AccessPermissionKey.USERS_READ));
+  const canManage = isPlatform || degradedAdmin || hasPermission(AccessPermissionKey.USERS_MANAGE);
+  const canEditData = hasPermission(AccessPermissionKey.USERS_DATA_MANAGE);
+  const canEdit = canManage || canEditData;
+  const canExport = isPlatform || degradedAdmin || hasPermission(AccessPermissionKey.USERS_EXPORT);
+  const canSeeSecurity =
+    isPlatform || degradedAdmin || hasPermission(AccessPermissionKey.USERS_SECURITY_READ);
+  const canReadProfiles = degradedAdmin || hasPermission(AccessPermissionKey.ACCESS_PROFILES_READ);
+  const canReadCatalog =
+    canReadProfiles &&
+    (degradedAdmin || hasPermission(AccessPermissionKey.ACCESS_PERMISSIONS_READ));
+  /** Orden por un campo de seguridad: el API lo rechaza (403) sin `users.security.read`. */
+  const sortNeedsSecurity = (by: string) => USERS_SECURITY_SORT_FIELDS.has(by);
 
   const [users, setUsers] = useState<InternalUser[]>([]);
   const [meta, setMeta] = useState<UsersPaginationMeta | null>(null);
@@ -195,20 +224,26 @@ export function UsersClient() {
     const params: ListUsersParams = { limit: pageSize };
     if (filters.search) params.search = filters.search;
     if (filters.status) params.status = filters.status;
-    if (filters.role) params.role = filters.role;
+    if (filters.role && canSeeSecurity) params.role = filters.role;
     return params;
-  }, [filters, pageSize]);
+  }, [canSeeSecurity, filters, pageSize]);
   const requestParams = useMemo(
-    () => ({ ...cursorParams, page, ...(sort ? { sortBy: sort.by, sortDir: sort.dir } : {}) }),
-    [cursorParams, page, sort],
+    () => ({
+      ...cursorParams,
+      page,
+      ...(sort && (canSeeSecurity || !sortNeedsSecurity(sort.by))
+        ? { sortBy: sort.by, sortDir: sort.dir }
+        : {}),
+    }),
+    [canSeeSecurity, cursorParams, page, sort],
   );
 
   useEffect(() => {
-    if (!isAdmin) {
+    if (!canRead) {
       return;
     }
     void loadUsers(requestParams);
-  }, [isAdmin, loadUsers, requestParams]);
+  }, [canRead, loadUsers, requestParams]);
 
   useEffect(() => {
     if (resolvedParams === requestParams && meta) {
@@ -218,7 +253,9 @@ export function UsersClient() {
   }, [isPageMode, meta, page, requestParams, resolvedParams, setQuery]);
 
   useEffect(() => {
-    if (!isAdmin) {
+    // Los roles y el catálogo solo los usan el alta, la importación y la edición completa
+    // (`users.manage`); quien solo lee o corrige datos no los pide (evita un 403 de fondo).
+    if (!canRead || !canManage || !canReadProfiles) {
       return;
     }
 
@@ -238,28 +275,30 @@ export function UsersClient() {
       },
     );
 
-    Promise.all([accessControlApi.listPermissions(), profilesRequest])
-      .then(([catalogResponse, profilesResponse]) => {
-        if (!mounted) {
-          return;
-        }
+    if (canReadCatalog) {
+      Promise.all([accessControlApi.listPermissions(), profilesRequest])
+        .then(([catalogResponse, profilesResponse]) => {
+          if (!mounted) {
+            return;
+          }
 
-        setAccessCatalog(catalogResponse);
-        setAvailableProfiles(profilesResponse);
-        setCatalogError(null);
-      })
-      .catch((err: unknown) => {
-        if (!mounted) {
-          return;
-        }
+          setAccessCatalog(catalogResponse);
+          setAvailableProfiles(profilesResponse);
+          setCatalogError(null);
+        })
+        .catch((err: unknown) => {
+          if (!mounted) {
+            return;
+          }
 
-        setCatalogError(mapError(err));
-      });
+          setCatalogError(mapError(err));
+        });
+    }
 
     return () => {
       mounted = false;
     };
-  }, [isAdmin]);
+  }, [canRead, canManage, canReadProfiles, canReadCatalog]);
 
   /** FE-09: cancelar debounce pendiente al desmontar. */
   useEffect(() => {
@@ -322,7 +361,7 @@ export function UsersClient() {
       const result = await usersApi.exportAll({
         ...(filters.search ? { search: filters.search } : {}),
         ...(filters.status ? { status: filters.status } : {}),
-        ...(filters.role ? { role: filters.role } : {}),
+        ...(filters.role && canSeeSecurity ? { role: filters.role } : {}),
       });
       const rows = Array.isArray(result?.data) ? result.data : [];
       const csv = buildUsersExportCsv(rows);
@@ -404,11 +443,14 @@ export function UsersClient() {
       let userUpdated = false;
       if (Object.keys(dto).length > 0) {
         const idempotencyKey = ensureIdempotencyKey(editIdempotencyKeyRef);
-        await usersApi.update(userId, dto, idempotencyKey);
+        // Sin `users.manage` solo se corrigen datos de la persona, por su ruta propia (D-2).
+        await (canManage
+          ? usersApi.update(userId, dto, idempotencyKey)
+          : usersApi.updateProfile(userId, dto, idempotencyKey));
         userUpdated = true;
       }
 
-      if (companyRolesChanged) {
+      if (canManage && companyRolesChanged) {
         try {
           await accessControlApi.replaceUserProfiles(userId, { profileIds: companyRoleIds });
         } catch (err: unknown) {
@@ -510,8 +552,14 @@ export function UsersClient() {
     setNewUserEmail(null);
     editIdempotencyKeyRef.current = crypto.randomUUID();
     try {
-      const summary = await accessControlApi.getEffectivePermissions(userToEdit.id);
-      setSelectedUserCompanyRoleIds(summary.profileSources.map((source) => source.profileId));
+      if (canManage) {
+        const summary = await accessControlApi.getEffectivePermissions(userToEdit.id);
+        setSelectedUserCompanyRoleIds(
+          (summary.profileSources ?? []).map((source) => source.profileId),
+        );
+      } else {
+        setSelectedUserCompanyRoleIds([]);
+      }
     } catch (err: unknown) {
       setActionError(mapError(err));
       setSelectedUserCompanyRoleIds([]);
@@ -540,7 +588,7 @@ export function UsersClient() {
       handledOpenRef.current = '';
       return;
     }
-    if (!isAdmin || handledOpenRef.current === userToOpen) {
+    if (!canRead || !canEdit || handledOpenRef.current === userToOpen) {
       return;
     }
 
@@ -566,7 +614,7 @@ export function UsersClient() {
         );
       },
     );
-  }, [isAdmin, pathname, router, searchParams, userToOpen]);
+  }, [canEdit, canRead, pathname, router, searchParams, userToOpen]);
 
   const openDelete = (userToDelete: InternalUser) => {
     captureActionTrigger();
@@ -657,14 +705,24 @@ export function UsersClient() {
   const metaTotal = meta?.total ?? 0;
   const { from, to } = listPageWindow({ page: effectivePage, limit: metaLimit, total: metaTotal });
 
-  if (!isAdmin) {
+  // Con los permisos sin cargar `hasPermission` responde false: no es una negativa real.
+  if (!canRead && permissionsStatus === 'loading') {
+    return (
+      <div className="space-y-6" aria-busy="true">
+        <PageHeader title="Usuarios" subtitle="Verificando acceso" />
+        <PortalSkeletonBlock className="h-80" />
+      </div>
+    );
+  }
+
+  if (!canRead) {
     return (
       <div className="space-y-6">
         <PageHeader title="Usuarios" subtitle="Acceso restringido" />
         <PortalAlert
           variant="warning"
           title="Permisos insuficientes"
-          description="Solo los administradores pueden gestionar usuarios internos."
+          description="Tu usuario no tiene acceso al listado de usuarios internos."
           icon={ShieldAlert}
         />
       </div>
@@ -799,11 +857,14 @@ export function UsersClient() {
           onClearFilters={handleClearFilters}
           onCreateUser={openCreate}
           onImportCsv={openBulkImport}
-          onExportCsv={() => void handleExport()}
+          onExportCsv={canExport ? () => void handleExport() : undefined}
           isExporting={isExporting}
           currentUserId={user?.id}
           currentUserRole={user?.role}
           preparingEditUserId={preparingEditUserId}
+          canManage={canManage}
+          canEdit={canEdit}
+          canSeeSecurity={canSeeSecurity}
         />
       </PortalPanel>
 
@@ -939,6 +1000,7 @@ export function UsersClient() {
             accessCatalog={accessCatalog}
             availableProfiles={availableProfiles}
             initialCompanyRoleIds={selectedUserCompanyRoleIds}
+            mode={canManage ? 'full' : 'data'}
           />
 
           <DeleteUserDialog

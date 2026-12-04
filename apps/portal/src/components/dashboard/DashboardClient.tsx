@@ -1063,6 +1063,8 @@ function renderDashboardBlock({
       );
     case 'change-history': {
       const audit = sources.audit;
+      // Sin `audit.logs.read` no es un fallo: el bloque no se compone para esta persona.
+      if (audit.error === FORBIDDEN_SUMMARY_MESSAGE) return null;
       return (
         <section key={blockId} aria-label={resolveDashboardBlock(blockId).title}>
           <RecentActivityPanel
@@ -1180,14 +1182,27 @@ export function DashboardClient() {
   const userId = user?.id ?? '';
   const composition = role ? getDashboardRoleComposition(role) : null;
   const { status: permissionsStatus, hasPermission } = usePermissions();
-  // El resumen de facturación exige además la clave `billing.dashboard.read` (ADR-120 D-3); en modo
-  // degradado no se sabe y decide el API.
+  // Las fuentes con clave propia no se piden sin ella: el resumen de facturación (`billing.dashboard.read`,
+  // ADR-120 D-3), el historial de cambios (`audit.logs.read`), el resumen de la empresa
+  // (`tenant.summary.read`) y su ficha (`tenant.read`; ADR-120 ola 7, D-9). En modo degradado no se
+  // sabe y decide el API.
   const permissionsResolved = permissionsStatus !== 'loading';
+  const permissionsReady = permissionsStatus === 'ready';
   const billingSummaryDenied =
-    permissionsStatus === 'ready' && !hasPermission(AccessPermissionKey.BILLING_DASHBOARD_READ);
+    permissionsReady && !hasPermission(AccessPermissionKey.BILLING_DASHBOARD_READ);
+  const auditDenied = permissionsReady && !hasPermission(AccessPermissionKey.AUDIT_LOGS_READ);
+  const tenantSummaryDenied =
+    permissionsReady && !hasPermission(AccessPermissionKey.TENANT_SUMMARY_READ);
+  const tenantMeDenied = permissionsReady && !hasPermission(AccessPermissionKey.TENANT_READ);
   const deniedSources = useMemo<ReadonlySet<DashboardDataSourceId>>(
-    () => new Set<DashboardDataSourceId>(billingSummaryDenied ? ['billing-summary'] : []),
-    [billingSummaryDenied],
+    () =>
+      new Set<DashboardDataSourceId>([
+        ...(billingSummaryDenied ? (['billing-summary'] as const) : []),
+        ...(auditDenied ? (['audit'] as const) : []),
+        ...(tenantSummaryDenied ? (['tenant-summary'] as const) : []),
+        ...(tenantMeDenied ? (['tenant-me'] as const) : []),
+      ]),
+    [auditDenied, billingSummaryDenied, tenantMeDenied, tenantSummaryDenied],
   );
 
   const [sources, setSources] = useState<DashboardSourcesState>(() => createInitialSources());

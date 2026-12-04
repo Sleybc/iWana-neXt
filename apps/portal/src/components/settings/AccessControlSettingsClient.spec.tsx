@@ -16,6 +16,24 @@ jest.mock('@/components/auth/AuthProvider', () => ({
   useAuth: () => useAuthMock(),
 }));
 
+const usePermissionsMock = jest.fn();
+
+jest.mock('@/components/access-control/permissions-context', () => ({
+  usePermissions: () => usePermissionsMock(),
+}));
+
+/** Permisos efectivos del usuario de la prueba (ADR-120 ola 7, D-9). */
+function grantPermissions(...keys: AccessPermissionKey[]) {
+  usePermissionsMock.mockReturnValue({
+    status: 'ready',
+    effectivePermissions: new Set(keys),
+    hasPermission: (key: AccessPermissionKey) => keys.includes(key),
+    hasAnyPermission: (required: readonly AccessPermissionKey[]) =>
+      required.some((key) => keys.includes(key)),
+    retry: () => undefined,
+  });
+}
+
 jest.mock('@/lib/api-client', () => ({
   ApiError: class MockApiError extends Error {
     status: number;
@@ -216,6 +234,8 @@ describe('AccessControlSettingsClient', () => {
     };
 
     jest.clearAllMocks();
+    // El administrador trae todas las claves; cada prueba de permisos acota las suyas.
+    grantPermissions(...Object.values(AccessPermissionKey));
     accessControlApi.listPermissions.mockResolvedValue(permissionsCatalog);
     accessControlApi.listProfiles.mockResolvedValue(profiles);
     accessControlApi.createProfile.mockResolvedValue({
@@ -249,6 +269,7 @@ describe('AccessControlSettingsClient', () => {
       user: { id: 'user-2', role: UserRole.NOC },
       isLoading: false,
     });
+    grantPermissions(AccessPermissionKey.SETTINGS_READ);
 
     render(<AccessControlSettingsClient />);
 
@@ -260,6 +281,86 @@ describe('AccessControlSettingsClient', () => {
     expect(
       screen.getByText('Vista disponible para administradores').closest('div.space-y-6'),
     ).toBeNull();
+  });
+
+  describe('permiso en lugar de rol (ADR-120 ola 7, D-9)', () => {
+    const READ = [
+      AccessPermissionKey.ACCESS_PERMISSIONS_READ,
+      AccessPermissionKey.ACCESS_PROFILES_READ,
+    ];
+
+    it('un usuario que no es ADMIN con las dos lecturas ve los perfiles, sin acciones de escritura', async () => {
+      const { accessControlApi, tenantSelfApi } = jest.requireMock('@/lib/api-client') as {
+        accessControlApi: { listProfiles: jest.Mock; listPermissions: jest.Mock };
+        tenantSelfApi: { getSettings: jest.Mock };
+      };
+      useAuthMock.mockReturnValue({
+        user: { id: 'aud-1', role: UserRole.AUDITOR },
+        isLoading: false,
+      });
+      grantPermissions(...READ);
+
+      render(<AccessControlSettingsClient />);
+
+      await waitFor(() => expect(accessControlApi.listProfiles).toHaveBeenCalled());
+      expect(accessControlApi.listPermissions).toHaveBeenCalled();
+      expect(screen.queryByText('Vista disponible para administradores')).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Crear perfil' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /^Editar perfil/ })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /^Eliminar perfil/ })).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole('toolbar', { name: 'Acciones de accesos' }),
+      ).not.toBeInTheDocument();
+      // Sin tenant.read no se consulta ni se muestra la política de autenticación.
+      expect(tenantSelfApi.getSettings).not.toHaveBeenCalled();
+      expect(screen.queryByText(ACCESS_SETTINGS_COPY.authPolicyTitle)).not.toBeInTheDocument();
+    });
+
+    it('con solo una de las dos lecturas muestra el estado restringido y no consulta nada', async () => {
+      const { accessControlApi } = jest.requireMock('@/lib/api-client') as {
+        accessControlApi: { listProfiles: jest.Mock };
+      };
+      useAuthMock.mockReturnValue({
+        user: { id: 'admin-1', role: UserRole.ADMIN },
+        isLoading: false,
+      });
+      grantPermissions(AccessPermissionKey.ACCESS_PROFILES_READ);
+
+      render(<AccessControlSettingsClient />);
+
+      expect(screen.getByText('Vista disponible para administradores')).toBeInTheDocument();
+      expect(accessControlApi.listProfiles).not.toHaveBeenCalled();
+    });
+
+    it('con tenant.read pero sin tenant.settings.manage la política es de solo lectura', async () => {
+      useAuthMock.mockReturnValue({
+        user: { id: 'aud-1', role: UserRole.AUDITOR },
+        isLoading: false,
+      });
+      grantPermissions(...READ, AccessPermissionKey.TENANT_READ);
+
+      render(<AccessControlSettingsClient />);
+
+      expect(await screen.findByText(ACCESS_SETTINGS_COPY.authPolicyTitle)).toBeInTheDocument();
+      await waitFor(() =>
+        expect(screen.getByLabelText(ACCESS_SETTINGS_COPY.authPolicyToggleLabel)).toBeDisabled(),
+      );
+      expect(
+        screen.queryByRole('button', { name: ACCESS_SETTINGS_COPY.authPolicySaveAction }),
+      ).not.toBeInTheDocument();
+    });
+
+    it('con access.profiles.manage ofrece crear perfiles', async () => {
+      useAuthMock.mockReturnValue({
+        user: { id: 'admin-1', role: UserRole.ADMIN },
+        isLoading: false,
+      });
+      grantPermissions(...READ, AccessPermissionKey.ACCESS_PROFILES_MANAGE);
+
+      render(<AccessControlSettingsClient />);
+
+      expect(await screen.findByRole('button', { name: 'Crear perfil' })).toBeInTheDocument();
+    });
   });
 
   it('uses the same page rhythm while access settings are loading', async () => {

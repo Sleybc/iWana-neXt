@@ -306,8 +306,13 @@ test.describe('Portal settings organization and access', () => {
               'settings.read',
               'organization.sites.read',
               'organization.sites.manage',
+              // ADR-120 ola 7 (D-9): Accesos lee con las dos de access-control y escribe con las `ADMIN_ONLY`.
               'access.permissions.read',
+              'access.profiles.read',
               'access.profiles.manage',
+              'access.assignments.manage',
+              'tenant.read',
+              'tenant.settings.manage',
             ],
             recoveryPermissions: [],
             profileSources: [],

@@ -15,6 +15,10 @@
   - clasificar `PATCH tenants/me/settings` (SR-13);
   - cerrar P-5.
 - **Registro del INFORME:** SEC-1, la firma de la cola `users-bulk-create`, y SEC-3, el último ADMIN frente a la plataforma.
+- **Heredado de la ola 5** (INFORME, deuda de la ola 5):
+  - **SEC5-06, alta:** `signed-url` entrega la evidencia de estrato sin `crm.subscribers.address.read`;
+  - **P5-4:** la búsqueda por documento exacto de `GET /crm/expedientes?documentNumber=` y del proveedor de oportunidades pasa a `lookup` (RF-ACC-33).
+- **Rebase (2026-12-03):** sobre `410ea3b6`, con las olas 2 a 6 integradas. Los pendientes del trinquete están en 70, de los que 40 son de esta ola.
 - **Inventario del 2026-12-02 sobre `5a93937f`:**
   - 66 rutas en la foto. 4 son autoservicio y no cambian.
   - 40 están en pendientes, sin `@Permissions`.
@@ -79,7 +83,7 @@ Fuera de estas, la foto no cambia en rutas, roles, campos ni modos de búsqueda.
 - **D-3 · Exportación y proyección (SR-10, SR7-04).** La exportación devuelve solo los campos que escribe el CSV del portal (`users-export.ts:40-69`), sin `tenantId` ni `deletedAt`. Los de seguridad salen solo con `users.security.read`: `mfaEnabled`, `mfaRequired`, `emailVerified`, `passwordResetRequired`, `lastLoginAt`, `isPrincipalAdmin`, `role` y `companyRoles`. La misma proyección se aplica en todas las superficies que usan el helper de `users.service.ts:2170-2195`: ficha, listado, `/search`, respuestas de POST y PATCH, y el grupo «usuarios» de la búsqueda del portal. `status` es dato básico. La auditoría `LIST_ACCESS` registra si los campos de seguridad salieron. Se conservan el tope de 5000 filas, el límite de 10 por minuto y `no-store`.
 - **D-4 · Access-control.** Se retira `@Roles` de las tres lecturas. Las escrituras conservan `@Roles(ADMIN)` y figuran en la lista blanca de gobierno del gate. Las reglas por rol de `effective-permissions.service.ts:232`, `:307`, `access-control.service.ts:1373`, `:1431`, `:572`, `:581` y `access-escalation.service.ts:49` se excluyen de forma expresa: son `ADMIN_ONLY`, acceso completo de ADMIN o frontera de audiencia.
 - **D-5 · `PATCH tenants/me/settings` (SR-13).** Se clasifica como gobierno, porque `features.mfa_required_all` exige MFA a todo el tenant. La clave es `tenant.settings.manage`, `ADMIN_ONLY`, y la ruta conserva `@Roles(ADMIN)`. No se divide por campo: hoy solo la usa ADMIN y nadie pidió delegarla. `pqrOperatorCode` se queda en la misma ruta.
-- **D-6 · Media.** `generateSignedUrl` en modo genérico pasa de lista negra a **lista blanca**: solo `GENERIC_MEDIA_USAGES`. `DELETE /media/:id` también se limita a los usos genéricos. Los usos privados siguen por sus puertos (OT, tickets y privacidad).
+- **D-6 · Media (cierra SEC5-06).** `generateSignedUrl` en modo genérico pasa de lista negra a **lista blanca**: solo `GENERIC_MEDIA_USAGES`. Por eso la evidencia de estrato y la de OT dejan de firmarse por esta ruta. Si el portal firma hoy la evidencia de estrato por `GET /media/:id/signed-url`, pasa a una ruta del suscriptor con `crm.subscribers.address.read`. Si eso le quita algo a una categoría que hoy lo ve con `address.read`, es `[BLOQUEO]`. Lleva una prueba: sin `address.read` no hay URL de la evidencia de estrato. `DELETE /media/:id` también se limita a los usos genéricos. Los usos privados siguen por sus puertos (OT, tickets y privacidad).
 - **D-7 · Cierre de P-5 (opción A, decidida el 2026-12-03).**
   1. **Barreras para la plataforma.** En `/users`, el actor de plataforma ya no se salta D3.2 (`user-category-write.ts:29`), E-01, la anti escalada (`access-escalation.service.ts:42`), el último ADMIN (`users.service.ts:1379`) ni el principal. Tampoco reinicia la clave ni cambia el correo de un ADMIN. Conserva leer, y dar de alta y editar usuarios que no son ADMIN.
   2. **Tipo de actor (SR-4).** El actor de plataforma se reconoce siempre por `actor.type`, nunca por la cadena del rol (`:1333`, `:1344`, `:1702`, `:1812`, `:1948`). DELETE y PUT `principal-admin` pasan `actorType` al servicio.
@@ -93,6 +97,7 @@ Fuera de estas, la foto no cambia en rutas, roles, campos ni modos de búsqueda.
   5. **Auditoría simétrica.** Toda escritura de plataforma en `/users` deja rastro en las dos auditorías, sin duplicarse.
   6. **SEC-1.** La cola `users-bulk-create` se firma con HMAC-SHA256 sobre JSON canónico. Usa `INTERNAL_QUEUE_SIGNING_KEY` y la clave previa, y verifica con `timingSafeEqual` antes de Zod, con el patrón de `network-execution-event.processor.ts:101-152`. El helper se extrae a `@iwana/shared` y solo lo usa esta cola. Migrar las otras tres copias es backlog.
   7. **Fuera de alcance:** H-5 (`transferPrincipalAdmin`, ADR-120 §5).
+- **D-8bis · P5-4.** La coincidencia por documento exacto de `GET /crm/expedientes?documentNumber=` y del proveedor de oportunidades exige `crm.subscribers.lookup`, con la auditoría y el contador de la ola 1. Sin `lookup`, no compara el documento. Si una categoría tiene hoy esa búsqueda sin `lookup` en su plantilla, es `[BLOQUEO]`: se escala con opciones y no se reduce en silencio.
 - **D-8 · Búsqueda del portal.** El proveedor de usuarios deja `requiredRoles` y queda gobernado por `users.read`, con la suspensión D7.4 aplicada. El servicio y el registro ya toleran proveedores sin `requiredRoles`, como suscriptores. Los demás proveedores no se tocan: son de las olas 3 a 5. `TENANT_ROLES.has` (`:46`, `:198`) se excluye de forma expresa como frontera de audiencia.
 - **D-9 · Portal.** Pasan a decidir por permiso:
   - Menú «Usuarios» (`portal-nav.ts:191`) y las decisiones por rol de `UsersClient`, `EditUserModal` y `UsersTable`. Siguen por rol las de gobierno: E-01 (`can-delete-user.ts`, `can-reset-user-password.ts`) y las filas ADMIN de la carga masiva.
@@ -136,18 +141,18 @@ Mandan sobre D-1 a D-10. Las pruebas de cada condición son obligatorias.
 
 | # | Bloque | Responsable | Depende de | Gate de salida |
 | --- | --- | --- | --- | --- |
-| B0 | Línea base: suites completas de shared, db, api, portal y web, y todas las de integración en la base propia `iwana_it_ola7` | `gate-verifier` | G-1, G-2 | Conteo anotado |
-| B1 | Claves, catálogo, matriz y plantillas; migración tenant 235 con las suspensiones D7.4 y el vaciado de caché | `sr-backend` | B0 | Foto sin diferencias nuevas; 235 con `up`/`down` probados |
-| B2 | D-1, D-2, D-3, D-5 y D-6 en el API | `sr-backend` | B1 | Pruebas de §Pruebas en verde |
+| B0 | Línea base: suites completas de shared, db, api, portal y web, y todas las de integración en la base propia `iwana_it_g7_ola7` | `gate-verifier` | G-1, G-2 | Conteo anotado |
+| B1 | Claves, catálogo, matriz y plantillas; migración tenant 235 con las suspensiones D7.4 y el vaciado de caché; script `pnpm db:adr120:ola7-pending` con el patrón de las olas 5 y 6 | `sr-backend` | B0 | Foto sin diferencias nuevas; 235 con `up`/`down` probados |
+| B2 | D-1, D-2, D-3, D-5, D-6 y D-8bis en el API | `sr-backend` | B1 | Pruebas de §Pruebas en verde |
 | B3 | D-7: P-5, SEC-1 y SEC-3 | `sr-backend` | B2 | Pruebas de P-5 en verde |
 | B4 | Retiro de `@Roles` (salvo `ADMIN_ONLY`), `@Permissions` y `PermissionsGuard` en las 39 rutas pendientes de la ola, D-4, D-8, OpenAPI e inversión de pruebas | `sr-backend` | B3 | Foto solo con las diferencias admitidas; pendientes de la ola en 0, salvo `POST /portal/search` |
 | B5 | Portal D-9 y web D-10 | `fe-platform` | B1 (claves); D-10 tras B3 | Pruebas del portal y de web en verde |
 | B6 | Revisión de pruebas ajustadas | `test-change-reviewer` | B4, B5 | Sin ajuste que oculte una regresión |
 | B7 | Revisión de boundaries y tenancy, y de deriva de contratos | `boundary-reviewer`, `contract-drift-reviewer` | B4, B5 | Sin hallazgos abiertos |
 | B8 | Revisión de seguridad, estricta | `sec-eng` | B4, B5 | GO |
-| B9 | Gates de merge, todas las suites de integración en `iwana_it_ola7` y comparación con B0 | `gate-verifier` | B6 a B8 | En verde |
+| B9 | Gates de merge, todas las suites de integración en `iwana_it_g7_ola7` y comparación con B0 | `gate-verifier` | B6 a B8 | En verde |
 
-**Base de integración propia.** `iwana_it_ola7` se crea con `CREATE DATABASE iwana_it_ola7 TEMPLATE test` y después `scripts/db/apply-least-privilege.sh` con `DB_NAME=iwana_it_ola7 DB_APP_DDL=on`, el procedimiento de `scripts/db/clone-integration-dbs.sh`. Todas las corridas de integración usan `DB_NAME=iwana_it_ola7`. La base `test` solo se usa como plantilla: las olas en paralelo la migran y se pisan.
+**Base de integración propia.** `iwana_it_g7_ola7` se crea con `CREATE DATABASE iwana_it_g7_ola7 TEMPLATE test` y después `scripts/db/apply-least-privilege.sh` con `DB_NAME=iwana_it_g7_ola7 DB_APP_DDL=on`, el procedimiento de `scripts/db/clone-integration-dbs.sh`. Todas las corridas de integración usan `DB_NAME=iwana_it_g7_ola7`. La base `test` solo se usa como plantilla: las olas en paralelo la migran y se pisan.
 
 | Bloque | Subagente (modelo/esfuerzo) | Obligatorias | De apoyo (condición) | Descartadas y por qué |
 | --- | --- | --- | --- | --- |

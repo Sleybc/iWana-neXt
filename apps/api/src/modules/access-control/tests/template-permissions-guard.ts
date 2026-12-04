@@ -13,8 +13,12 @@ export class TemplatePermissionsGuard {
       (Reflect.getMetadata('permissions', context.getHandler()) as AccessPermissionKey[]) ??
       (Reflect.getMetadata('permissions', context.getClass()) as AccessPermissionKey[]) ??
       [];
-    const user = context.switchToHttp().getRequest<{ user?: { role: UserRole } }>().user;
+    const user = context
+      .switchToHttp()
+      .getRequest<{ user?: { role: UserRole; type?: string } }>().user;
     if (required.length === 0) return true;
+    // Como el guard real: un token de plataforma no pasa por permisos de tenant (lo limita la audiencia).
+    if (user?.type === 'platform') return true;
     const granted = user ? categoryKeys(user.role) : new Set<AccessPermissionKey>();
     if (!required.every((key) => granted.has(key))) {
       throw new ForbiddenException('No tiene permisos para ejecutar esta accion.');

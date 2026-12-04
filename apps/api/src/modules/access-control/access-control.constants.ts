@@ -377,6 +377,146 @@ const COMMERCIAL_OLA6_CATALOG: PermissionSeedDefinition[] = COMMERCIAL_OLA6_KEYS
   }),
 );
 
+/**
+ * Claves de gobierno y transversales de la ola 7 de ADR-120: clave, módulo, acción, descripción y
+ * disponibilidad. Una por techo de hoy. `users.read` ya existía y solo cambia su descripción; las
+ * finalidades de las que exponen datos personales están en `PERSONAL_DATA_PERMISSION_PURPOSES`.
+ * `tenant.settings.manage` es `ADMIN_ONLY` (D-5). La migración tenant 235 siembra los mismos textos.
+ */
+const GOVERNANCE_OLA7_KEYS: ReadonlyArray<
+  readonly [
+    AccessPermissionKey,
+    moduleKey: string,
+    action: string,
+    description: string,
+    availability: AccessPermissionAvailability,
+  ]
+> = [
+  [
+    AccessPermissionKey.USERS_EXPORT,
+    'users',
+    'export',
+    'Exportar el listado de usuarios internos a un archivo',
+    AccessPermissionAvailability.ASSIGNABLE,
+  ],
+  [
+    AccessPermissionKey.USERS_SECURITY_READ,
+    'users',
+    'security.read',
+    'Ver los datos de seguridad de las cuentas: categoría, MFA, verificación de correo, último ingreso y administrador principal',
+    AccessPermissionAvailability.ASSIGNABLE,
+  ],
+  [
+    AccessPermissionKey.USERS_DATA_MANAGE,
+    'users',
+    'data.manage',
+    'Editar los datos de contacto del personal interno: nombre, apellido, teléfono, cargo, documento y avatar',
+    AccessPermissionAvailability.ASSIGNABLE,
+  ],
+  [
+    AccessPermissionKey.SETTINGS_PRIORITY_READ,
+    'settings',
+    'priority.read',
+    'Ver la prioridad de configuración que el centro de configuración sugiere a la empresa',
+    AccessPermissionAvailability.ASSIGNABLE,
+  ],
+  [
+    AccessPermissionKey.AUDIT_LOGS_READ,
+    'audit',
+    'logs.read',
+    'Ver el historial de auditoría de la empresa: quién hizo qué y cuándo',
+    AccessPermissionAvailability.ASSIGNABLE,
+  ],
+  [
+    AccessPermissionKey.AUDIT_LOGS_EXPORT,
+    'audit',
+    'logs.export',
+    'Exportar el historial de auditoría de la empresa a un archivo',
+    AccessPermissionAvailability.ASSIGNABLE,
+  ],
+  [
+    AccessPermissionKey.TENANT_READ,
+    'tenant',
+    'read',
+    'Ver la ficha de la empresa, sus ajustes, planes, productos adicionales y cobertura',
+    AccessPermissionAvailability.ASSIGNABLE,
+  ],
+  [
+    AccessPermissionKey.TENANT_SUMMARY_READ,
+    'tenant',
+    'summary.read',
+    'Ver el resumen de uso y estado de la empresa',
+    AccessPermissionAvailability.ASSIGNABLE,
+  ],
+  [
+    AccessPermissionKey.TENANT_PROFILE_MANAGE,
+    'tenant',
+    'profile.manage',
+    'Editar la identidad legal de la empresa',
+    AccessPermissionAvailability.ASSIGNABLE,
+  ],
+  [
+    AccessPermissionKey.TENANT_SETTINGS_MANAGE,
+    'tenant',
+    'settings.manage',
+    'Cambiar los ajustes generales de la empresa, incluida la exigencia de MFA a todos los usuarios',
+    AccessPermissionAvailability.ADMIN_ONLY,
+  ],
+  [
+    AccessPermissionKey.TENANT_BRANDING_MANAGE,
+    'tenant',
+    'branding.manage',
+    'Editar la marca de la empresa y subir o borrar sus archivos de uso genérico',
+    AccessPermissionAvailability.ASSIGNABLE,
+  ],
+  [
+    AccessPermissionKey.TENANT_CATALOG_MANAGE,
+    'tenant',
+    'catalog.manage',
+    'Crear, editar y eliminar los planes y productos adicionales de la empresa',
+    AccessPermissionAvailability.ASSIGNABLE,
+  ],
+  [
+    AccessPermissionKey.TENANT_COVERAGE_MANAGE,
+    'tenant',
+    'coverage.manage',
+    'Crear, editar y eliminar los nodos y zonas de cobertura de la empresa',
+    AccessPermissionAvailability.ASSIGNABLE,
+  ],
+  [
+    AccessPermissionKey.MEDIA_GENERIC_READ,
+    'media',
+    'generic.read',
+    'Obtener el enlace de descarga de los archivos de uso genérico, como el logo y las imágenes de marca',
+    AccessPermissionAvailability.ASSIGNABLE,
+  ],
+  [
+    AccessPermissionKey.PARTIES_READ,
+    'parties',
+    'read',
+    'Ver los terceros de la empresa y sus contactos',
+    AccessPermissionAvailability.ASSIGNABLE,
+  ],
+  [
+    AccessPermissionKey.PARTIES_MANAGE,
+    'parties',
+    'manage',
+    'Crear, editar y dar de baja terceros, sus contactos y sus roles',
+    AccessPermissionAvailability.ASSIGNABLE,
+  ],
+];
+
+const GOVERNANCE_OLA7_CATALOG: PermissionSeedDefinition[] = GOVERNANCE_OLA7_KEYS.map(
+  ([permissionKey, moduleKey, action, description, availability]) => ({
+    permissionKey,
+    moduleKey,
+    action,
+    description,
+    catalogVersion: versionV2,
+    availability,
+  }),
+);
+
 export const MOD00_ACCESS_V1_CATALOG: PermissionSeedDefinition[] = [
   {
     permissionKey: AccessPermissionKey.SETTINGS_READ,
@@ -855,7 +995,8 @@ export const MOD00_ACCESS_V2_CATALOG: PermissionSeedDefinition[] = [
     permissionKey: AccessPermissionKey.USERS_READ,
     moduleKey: 'users',
     action: 'read',
-    description: 'Ver usuarios internos de la empresa',
+    description:
+      'Ver el listado y la ficha de los usuarios internos de la empresa, sin sus datos de seguridad',
     catalogVersion: versionV2,
     availability: AccessPermissionAvailability.ASSIGNABLE,
   },
@@ -1101,6 +1242,7 @@ export const MOD00_ACCESS_V2_CATALOG: PermissionSeedDefinition[] = [
   },
   // ── Promovidas RESERVED→ASSIGNABLE con descripción sin "en fase futura" ──
   ...COMMERCIAL_OLA6_CATALOG,
+  ...GOVERNANCE_OLA7_CATALOG,
   {
     permissionKey: AccessPermissionKey.ASSURANCE_TICKETS_READ,
     moduleKey: 'assurance',
@@ -1497,6 +1639,20 @@ export const PERSONAL_DATA_PERMISSION_PURPOSES: Readonly<
     'Consultar los datos de contacto del personal interno para coordinar la operación.',
   [AccessPermissionKey.USERS_MANAGE]:
     'Crear y administrar las cuentas del personal interno de la empresa.',
+  [AccessPermissionKey.USERS_EXPORT]:
+    'Exportar el listado del personal interno para su gestión administrativa.',
+  [AccessPermissionKey.USERS_SECURITY_READ]:
+    'Consultar el estado de seguridad de las cuentas del personal interno para revisar su acceso.',
+  [AccessPermissionKey.USERS_DATA_MANAGE]:
+    'Mantener al día los datos de contacto del personal interno de la empresa.',
+  [AccessPermissionKey.AUDIT_LOGS_READ]:
+    'Consultar quién hizo qué en el sistema para controlar su uso y revisar incidentes.',
+  [AccessPermissionKey.AUDIT_LOGS_EXPORT]:
+    'Exportar el historial de auditoría para revisarlo fuera del sistema.',
+  [AccessPermissionKey.PARTIES_READ]:
+    'Consultar los datos de los terceros y sus contactos para gestionar la relación con ellos.',
+  [AccessPermissionKey.PARTIES_MANAGE]:
+    'Registrar y mantener los datos de los terceros y sus contactos para gestionar la relación con ellos.',
   [AccessPermissionKey.MIGRATION_CLIENTS_IMPORT_MANAGE]:
     'Importar los datos de los clientes desde otro sistema al iniciar la operación.',
   [AccessPermissionKey.MIGRATION_USERS_IMPORT_MANAGE]:
@@ -1683,12 +1839,18 @@ export const TECHNICIAN_ASSIGNABLE_ALL_SCOPE_KEYS: readonly AccessPermissionKey[
  * Comercial e impuestos (ola 6, migración 234): una clave por techo; ACCOUNTANT cambia
  * `commercial.catalog.manage` por `commercial.pricing.manage`, y la estructura del catálogo y el
  * borrado de definiciones tributarias quedan solo en ADMIN.
+ * Gobierno y transversales (ola 7, migración 235): SUPPORT, HR y AUDITOR dejan de llevar
+ * `users.read`, y AUDITOR las dos lecturas de access-control; el techo `@Roles(ADMIN)` ya las dejaba
+ * sin efecto. NOC, SUPPORT y ACCOUNTANT reciben `tenant.read` y `media.generic.read`, y AUDITOR
+ * `audit.logs.read`: el techo de hoy de esas rutas.
  */
 export const ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2: Record<UserRole, AccessPermissionKey[]> = {
   [UserRole.ADMIN]: [...ADMIN_FULL_ACCESS_PERMISSIONS],
   [UserRole.NOC]: [
     AccessPermissionKey.SETTINGS_READ,
     AccessPermissionKey.PRIVACY_REFERENCE_READ,
+    AccessPermissionKey.TENANT_READ,
+    AccessPermissionKey.MEDIA_GENERIC_READ,
     AccessPermissionKey.ORGANIZATION_SITES_READ,
     AccessPermissionKey.WFM_SCHEDULE_READ,
     AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ,
@@ -1723,8 +1885,9 @@ export const ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2: Record<UserRole, AccessPermis
   [UserRole.SUPPORT]: [
     AccessPermissionKey.SETTINGS_READ,
     AccessPermissionKey.PRIVACY_REFERENCE_READ,
+    AccessPermissionKey.TENANT_READ,
+    AccessPermissionKey.MEDIA_GENERIC_READ,
     AccessPermissionKey.ORGANIZATION_SITES_READ,
-    AccessPermissionKey.USERS_READ,
     AccessPermissionKey.BILLING_INVOICES_READ,
     AccessPermissionKey.BILLING_PAYMENTS_READ,
     AccessPermissionKey.WFM_SCHEDULE_READ,
@@ -1813,6 +1976,8 @@ export const ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2: Record<UserRole, AccessPermis
   [UserRole.ACCOUNTANT]: [
     AccessPermissionKey.SETTINGS_READ,
     AccessPermissionKey.PRIVACY_REFERENCE_READ,
+    AccessPermissionKey.TENANT_READ,
+    AccessPermissionKey.MEDIA_GENERIC_READ,
     AccessPermissionKey.ORGANIZATION_SITES_READ,
     AccessPermissionKey.BILLING_INVOICES_READ,
     AccessPermissionKey.BILLING_INVOICES_MANAGE,
@@ -1835,7 +2000,6 @@ export const ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2: Record<UserRole, AccessPermis
     AccessPermissionKey.SETTINGS_READ,
     AccessPermissionKey.PRIVACY_REFERENCE_READ,
     AccessPermissionKey.ORGANIZATION_SITES_READ,
-    AccessPermissionKey.USERS_READ,
   ],
   [UserRole.SUBSCRIBER]: [],
   [UserRole.CONTRACTOR]: [
@@ -1852,9 +2016,7 @@ export const ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2: Record<UserRole, AccessPermis
   [UserRole.AUDITOR]: [
     AccessPermissionKey.SETTINGS_READ,
     AccessPermissionKey.PRIVACY_REFERENCE_READ,
-    AccessPermissionKey.USERS_READ,
-    AccessPermissionKey.ACCESS_PERMISSIONS_READ,
-    AccessPermissionKey.ACCESS_PROFILES_READ,
+    AccessPermissionKey.AUDIT_LOGS_READ,
     AccessPermissionKey.BILLING_INVOICES_READ,
     AccessPermissionKey.BILLING_PAYMENTS_READ,
     AccessPermissionKey.CRM_EXPEDIENTES_LIST,
@@ -1957,7 +2119,7 @@ export const MOD00_ACCESS_V2_SYSTEM_ROLE_TEMPLATES: SystemRoleTemplateDefinition
 /**
  * Techo de hoy de cada clave de la ola 2 que la migración 230 puede suspender por usuario
  * (ADR-120 D7.4, SR2-05), sin ADMIN, que lo tiene todo. Debe coincidir con `OLA2_230_CEILINGS`,
- * `OLA3_231_CEILINGS`, `OLA4_232_CEILINGS`, `OLA5_233_CEILINGS` y `OLA6_234_CEILINGS` de las migraciones. Al cambiar de categoría se levantan las suspensiones que la nueva admite.
+ * `OLA3_231_CEILINGS`, `OLA4_232_CEILINGS`, `OLA5_233_CEILINGS`, `OLA6_234_CEILINGS` y `OLA7_235_CEILINGS` de las migraciones. Al cambiar de categoría se levantan las suspensiones que la nueva admite.
  */
 export const SUSPENSION_CEILINGS: Readonly<
   Partial<Record<AccessPermissionKey, readonly UserRole[]>>
@@ -2145,6 +2307,26 @@ export const SUSPENSION_CEILINGS: Readonly<
   [AccessPermissionKey.TAXATION_MANAGE]: [UserRole.ACCOUNTANT],
   [AccessPermissionKey.TAXATION_DEFINITIONS_DELETE]: [],
   [AccessPermissionKey.TAXATION_SIMULATE]: [UserRole.SALES, UserRole.ACCOUNTANT],
+  // Ola 7 (migración 235, `OLA7_235_CEILINGS`): gobierno y transversales. Las tres lecturas que ya
+  // existían (`users.read` y las dos de access-control) solo las abría ADMIN por `@Roles`.
+  [AccessPermissionKey.USERS_READ]: [],
+  [AccessPermissionKey.USERS_EXPORT]: [],
+  [AccessPermissionKey.USERS_SECURITY_READ]: [],
+  [AccessPermissionKey.USERS_DATA_MANAGE]: [],
+  [AccessPermissionKey.ACCESS_PERMISSIONS_READ]: [],
+  [AccessPermissionKey.ACCESS_PROFILES_READ]: [],
+  [AccessPermissionKey.SETTINGS_PRIORITY_READ]: [],
+  [AccessPermissionKey.AUDIT_LOGS_READ]: [UserRole.AUDITOR],
+  [AccessPermissionKey.AUDIT_LOGS_EXPORT]: [],
+  [AccessPermissionKey.TENANT_READ]: [UserRole.NOC, UserRole.SUPPORT, UserRole.ACCOUNTANT],
+  [AccessPermissionKey.TENANT_SUMMARY_READ]: [],
+  [AccessPermissionKey.TENANT_PROFILE_MANAGE]: [],
+  [AccessPermissionKey.TENANT_BRANDING_MANAGE]: [],
+  [AccessPermissionKey.TENANT_CATALOG_MANAGE]: [],
+  [AccessPermissionKey.TENANT_COVERAGE_MANAGE]: [],
+  [AccessPermissionKey.MEDIA_GENERIC_READ]: [UserRole.NOC, UserRole.SUPPORT, UserRole.ACCOUNTANT],
+  [AccessPermissionKey.PARTIES_READ]: [],
+  [AccessPermissionKey.PARTIES_MANAGE]: [],
 };
 
 /**

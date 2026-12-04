@@ -1,6 +1,6 @@
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { renderWithTooltips as render } from '@/test-utils/render-with-tooltips';
-import { UserRole, UserStatus } from '@iwana/shared';
+import { AccessPermissionKey, UserRole, UserStatus } from '@iwana/shared';
 import { UsersClient } from './UsersClient';
 import { EMPTY_LIST_META } from '@/lib/list-meta';
 
@@ -8,6 +8,7 @@ const listMock = jest.fn();
 const getByIdMock = jest.fn();
 const createMock = jest.fn();
 const updateMock = jest.fn();
+const updateProfileMock = jest.fn();
 const replaceUserProfilesMock = jest.fn();
 const resetPasswordMock = jest.fn();
 const listPermissionsMock = jest.fn();
@@ -65,6 +66,7 @@ jest.mock('@/lib/api-client', () => {
       exportAll: (...args: unknown[]) => exportAllMock(...args),
       create: (...args: unknown[]) => createMock(...args),
       update: (...args: unknown[]) => updateMock(...args),
+      updateProfile: (...args: unknown[]) => updateProfileMock(...args),
       remove: jest.fn(),
       resetPassword: (...args: unknown[]) => resetPasswordMock(...args),
     },
@@ -122,15 +124,18 @@ jest.mock('./EditUserModal', () => ({
     user,
     onSubmit,
     error,
+    mode,
   }: {
     isOpen: boolean;
     user: { id: string };
     onSubmit: (dto: { firstName: string }, companyRoleIds: string[]) => Promise<void>;
     error: string | null;
+    mode?: string;
   }) =>
     isOpen ? (
       <div>
         <p>{`Editando ${user.id}`}</p>
+        <p>{`Modo ${mode}`}</p>
         <button type="button" onClick={() => void onSubmit({ firstName: 'Ada' }, ['profile-2'])}>
           Confirmar edición mock
         </button>
@@ -223,6 +228,7 @@ describe('UsersClient Ola B1', () => {
     triggerBlobDownloadMock.mockReset();
     createMock.mockReset();
     updateMock.mockReset();
+    updateProfileMock.mockReset();
     replaceUserProfilesMock.mockReset();
     resetPasswordMock.mockReset();
     listPermissionsMock.mockReset().mockResolvedValue({ version: 1, permissions: [] });
@@ -717,16 +723,201 @@ describe('UsersClient Ola B1', () => {
       await waitFor(() => expect(ultimasProps().companyRolesAccess).toBe('unavailable'));
     });
 
-    it('mientras cargan los permisos no concluye que falte el permiso', async () => {
+    it('mientras cargan los permisos no concluye que falte el permiso ni consulta el listado', async () => {
       permisos('loading', false);
-      listProfilesMock.mockResolvedValue([PERFIL]);
 
       render(<UsersClient />);
-      await waitFor(() => expect(listProfilesMock).toHaveBeenCalled());
 
-      expect(ultimasProps().companyRolesAccess).toBe('loading');
+      // ADR-120 ola 7 D-9: ver el listado sale del permiso; sin saberlo no hay alerta ni consulta.
+      expect(await screen.findByText('Verificando acceso')).toBeInTheDocument();
+      expect(screen.queryByText('Permisos insuficientes')).not.toBeInTheDocument();
+      expect(listMock).not.toHaveBeenCalled();
+      expect(listProfilesMock).not.toHaveBeenCalled();
     });
   });
+
+  describe('Permiso en lugar de rol (ADR-120 ola 7, D-9)', () => {
+    const ONLY_READ = [AccessPermissionKey.USERS_READ];
+
+    function conPermisos(...keys: AccessPermissionKey[]) {
+      mockUsePermissions.mockReturnValue({
+        status: 'ready',
+        effectivePermissions: new Set(keys),
+        hasPermission: (key: AccessPermissionKey) => keys.includes(key),
+        hasAnyPermission: (required: readonly AccessPermissionKey[]) =>
+          required.some((key) => keys.includes(key)),
+        retry: () => undefined,
+      });
+    }
+
+    it('con users.read un usuario de otra categoría ve el listado sin acciones de gobierno', async () => {
+      useAuthMock.mockReturnValue({ user: { id: 'hr-1', role: UserRole.HR } });
+      conPermisos(...ONLY_READ);
+      listMock.mockResolvedValue({
+        data: [{ ...sampleUser, role: undefined, mfaEnabled: undefined, lastLoginAt: undefined }],
+        meta: { ...EMPTY_LIST_META, nextCursor: null, total: 1 },
+      });
+
+      render(<UsersClient />);
+
+      expect(await screen.findByText('page@test.com')).toBeInTheDocument();
+      expect(screen.queryByText('Permisos insuficientes')).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Nuevo usuario' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Importar CSV' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Exportar' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /Editar usuario/ })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /Eliminar usuario/ })).not.toBeInTheDocument();
+      // Sin users.security.read no hay filtro ni columnas de seguridad.
+      expect(screen.queryByRole('combobox', { name: 'Rol' })).not.toBeInTheDocument();
+      expect(screen.queryByText('Último acceso')).not.toBeInTheDocument();
+      // Quien solo lee no pide roles ni catálogo de accesos: sería un 403 de fondo.
+      expect(listProfilesMock).not.toHaveBeenCalled();
+      expect(listPermissionsMock).not.toHaveBeenCalled();
+    });
+
+    it('un ADMIN sin users.read recibe «Permisos insuficientes»: manda el permiso, no el rol', async () => {
+      useAuthMock.mockReturnValue({ user: { id: 'admin-2', role: UserRole.ADMIN } });
+      conPermisos(AccessPermissionKey.SETTINGS_READ);
+
+      render(<UsersClient />);
+
+      expect(await screen.findByText('Permisos insuficientes')).toBeInTheDocument();
+      expect(listMock).not.toHaveBeenCalled();
+    });
+
+    it('no envía el filtro de rol sin users.security.read, aunque llegue en la dirección', async () => {
+      useAuthMock.mockReturnValue({ user: { id: 'hr-1', role: UserRole.HR } });
+      conPermisos(...ONLY_READ);
+      mockSearchParams = new URLSearchParams('role=NOC&sort=lastLogin&dir=asc');
+
+      render(<UsersClient />);
+      await waitFor(() => expect(listMock).toHaveBeenCalled());
+
+      const params = listMock.mock.calls.at(-1)?.[0] as Record<string, unknown>;
+      expect(params).not.toHaveProperty('role');
+      expect(params).not.toHaveProperty('sortBy');
+    });
+
+    it('con users.export y users.security.read ofrece exportar y el filtro de rol', async () => {
+      useAuthMock.mockReturnValue({ user: { id: 'aud-1', role: UserRole.AUDITOR } });
+      conPermisos(
+        AccessPermissionKey.USERS_READ,
+        AccessPermissionKey.USERS_EXPORT,
+        AccessPermissionKey.USERS_SECURITY_READ,
+      );
+
+      render(<UsersClient />);
+
+      expect(await screen.findByRole('button', { name: 'Exportar' })).toBeInTheDocument();
+      expect(screen.getByRole('combobox', { name: 'Rol' })).toBeInTheDocument();
+    });
+
+    it('con users.data.manage sin users.manage edita solo los datos por la ruta propia', async () => {
+      useAuthMock.mockReturnValue({ user: { id: 'hr-1', role: UserRole.HR } });
+      conPermisos(AccessPermissionKey.USERS_READ, AccessPermissionKey.USERS_DATA_MANAGE);
+      listMock.mockResolvedValue({
+        data: [sampleUser],
+        meta: { ...EMPTY_LIST_META, nextCursor: null, total: 1 },
+      });
+      updateProfileMock.mockResolvedValue({ ...sampleUser, firstName: 'Ada' });
+
+      render(<UsersClient />);
+      fireEvent.click(await screen.findByRole('button', { name: /Editar usuario page@test.com/ }));
+
+      expect(await screen.findByText('Modo data')).toBeInTheDocument();
+      // No consulta los accesos del usuario: sin users.manage no se editan.
+      expect(getEffectivePermissionsMock).not.toHaveBeenCalled();
+      expect(screen.queryByRole('button', { name: /Eliminar usuario/ })).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole('button', { name: /Reiniciar contraseña/ }),
+      ).not.toBeInTheDocument();
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Confirmar edición mock' }));
+      });
+
+      await waitFor(() => expect(updateProfileMock).toHaveBeenCalledTimes(1));
+      expect(updateProfileMock).toHaveBeenCalledWith(
+        'u-1',
+        { firstName: 'Ada' },
+        expect.any(String),
+      );
+      expect(updateMock).not.toHaveBeenCalled();
+      expect(replaceUserProfilesMock).not.toHaveBeenCalled();
+    });
+
+    it('con users.manage la edición es completa y usa la ruta de gobierno', async () => {
+      conPermisos(
+        AccessPermissionKey.USERS_READ,
+        AccessPermissionKey.USERS_MANAGE,
+        AccessPermissionKey.ACCESS_PROFILES_READ,
+        AccessPermissionKey.ACCESS_PERMISSIONS_READ,
+      );
+      listMock.mockResolvedValue({
+        data: [sampleUser],
+        meta: { ...EMPTY_LIST_META, nextCursor: null, total: 1 },
+      });
+      updateMock.mockResolvedValue(sampleUser);
+      replaceUserProfilesMock.mockResolvedValue(undefined);
+
+      render(<UsersClient />);
+      fireEvent.click(await screen.findByRole('button', { name: /Editar usuario page@test.com/ }));
+      expect(await screen.findByText('Modo full')).toBeInTheDocument();
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Confirmar edición mock' }));
+      });
+
+      await waitFor(() => expect(updateMock).toHaveBeenCalledTimes(1));
+      expect(updateProfileMock).not.toHaveBeenCalled();
+    });
+
+    it('SEC7-01: si el resumen de accesos llega sin profileSources abre la edición sin error', async () => {
+      conPermisos(AccessPermissionKey.USERS_READ, AccessPermissionKey.USERS_MANAGE);
+      listMock.mockResolvedValue({
+        data: [sampleUser],
+        meta: { ...EMPTY_LIST_META, nextCursor: null, total: 1 },
+      });
+      getEffectivePermissionsMock.mockResolvedValue({ userId: 'u-1', effectivePermissions: [] });
+
+      render(<UsersClient />);
+      fireEvent.click(await screen.findByRole('button', { name: /Editar usuario page@test.com/ }));
+
+      expect(await screen.findByText('Modo full')).toBeInTheDocument();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+
+    it('muestra el aviso del API cuando se quiere quitar al último administrador (409)', async () => {
+      const { ApiError } = jest.requireMock<{
+        ApiError: new (message: string, status: number) => Error;
+      }>('@/lib/api-client');
+      conPermisos(AccessPermissionKey.USERS_READ, AccessPermissionKey.USERS_MANAGE);
+      listMock.mockResolvedValue({
+        data: [sampleUser],
+        meta: { ...EMPTY_LIST_META, nextCursor: null, total: 1 },
+      });
+      updateMock.mockRejectedValue(
+        new ApiError(
+          'No se puede quitar ni desactivar al último administrador activo de la empresa.',
+          409,
+        ),
+      );
+
+      render(<UsersClient />);
+      fireEvent.click(await screen.findByRole('button', { name: /Editar usuario page@test.com/ }));
+      await screen.findByText('Modo full');
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Confirmar edición mock' }));
+      });
+
+      expect(
+        await screen.findByText(
+          'No se puede quitar ni desactivar al último administrador activo de la empresa.',
+        ),
+      ).toBeInTheDocument();
+    });
+  });
+
   describe('Enlace ?abrir={id} de la búsqueda global (DEC-4)', () => {
     const OPENED_ID = '5b0c3f4e-7d1a-4c2b-9e8f-0a1b2c3d4e5f';
 

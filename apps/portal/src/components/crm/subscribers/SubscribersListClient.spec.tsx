@@ -226,8 +226,9 @@ describe('SubscribersListClient ADR-065', () => {
     expect(tenantSelfMock).not.toHaveBeenCalled();
   });
 
-  it('B5-H2: un rol sin acceso a GET /tenants/me (SALES) con crm.subscribers.contact.list no consulta el perfil: evita un 403 en cada carga', async () => {
-    mockAuthRole = 'SALES';
+  it('m-2: sin tenant.read no consulta el perfil de la empresa aunque tenga crm.subscribers.contact.list y un rol que antes lo leía', async () => {
+    mockDeniedPermission = AccessPermissionKey.TENANT_READ;
+    mockAuthRole = 'ADMIN';
     mockMatchMediaSmUp(false);
     listMock.mockResolvedValue({
       data: [subscriberFixture('sub-phones', { firstName: 'Ana', lastName: 'Con teléfonos' })],
@@ -241,23 +242,20 @@ describe('SubscribersListClient ADR-065', () => {
     expect(tenantSelfMock).not.toHaveBeenCalled();
   });
 
-  it.each(['ADMIN', 'NOC', 'ACCOUNTANT', 'SUPPORT'])(
-    'B5-H2: el rol %s con crm.subscribers.contact.list consulta el perfil de la empresa',
-    async (role) => {
-      mockAuthRole = role;
-      mockMatchMediaSmUp(false);
-      listMock.mockResolvedValue({
-        data: [subscriberFixture('sub-phones', { firstName: 'Ana', lastName: 'Con teléfonos' })],
-        total: 1,
-        meta: pageMeta({ page: 1, total: 1, totalPages: 1 }),
-      });
+  it('m-2: con tenant.read y crm.subscribers.contact.list consulta el perfil aunque el rol no sea de los antiguos (SALES)', async () => {
+    mockAuthRole = 'SALES';
+    mockMatchMediaSmUp(false);
+    listMock.mockResolvedValue({
+      data: [subscriberFixture('sub-phones', { firstName: 'Ana', lastName: 'Con teléfonos' })],
+      total: 1,
+      meta: pageMeta({ page: 1, total: 1, totalPages: 1 }),
+    });
 
-      render(<SubscribersListClient />);
+    render(<SubscribersListClient />);
 
-      await screen.findByRole('article');
-      await waitFor(() => expect(tenantSelfMock).toHaveBeenCalled());
-    },
-  );
+    await screen.findByRole('article');
+    await waitFor(() => expect(tenantSelfMock).toHaveBeenCalled());
+  });
 
   it('B5-H2: un 403 del perfil de la empresa se trata como prefijo nulo, sin aviso en pantalla', async () => {
     tenantSelfMock.mockRejectedValue(new ApiError(403, 'FORBIDDEN', 'Acceso denegado'));

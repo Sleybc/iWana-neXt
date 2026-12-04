@@ -371,10 +371,15 @@ async function setupAccessUiMocks(
           data: {
             userId: 'user-admin',
             role: 'ADMIN',
+            // ADR-120 ola 7 (D-9): lectura con las dos de access-control; escritura y política con las `ADMIN_ONLY`.
             effectivePermissions: [
               'settings.read',
               'access.permissions.read',
+              'access.profiles.read',
               'access.profiles.manage',
+              'access.assignments.manage',
+              'tenant.read',
+              'tenant.settings.manage',
             ],
             recoveryPermissions: [],
             profileSources: [],

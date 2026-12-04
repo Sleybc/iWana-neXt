@@ -739,8 +739,14 @@ async function setAuthSession(page: Page, role: TenantRole = 'ADMIN') {
       'billing.payments.read',
       // ADR-120 D-3: el resumen de facturación del inicio exige además esta clave.
       'billing.dashboard.read',
+      // ADR-120 ola 7 (D-9): la actividad reciente y la marca salen de estas claves, no del rol.
+      'audit.logs.read',
+      'tenant.read',
+      'tenant.summary.read',
     ],
     NOC: [
+      // Plantilla de NOC tras la ola 7: lee la ficha de la empresa.
+      'tenant.read',
       'assurance.tickets.read',
       'wfm.schedule.read',
       'operations.execution_orders.read',
@@ -761,8 +767,14 @@ async function setAuthSession(page: Page, role: TenantRole = 'ADMIN') {
       'operations.execution_orders.read_assigned',
       'operations.tasks.read_assigned',
     ],
-    SUPPORT: ['assurance.tickets.read', 'wfm.schedule.read', ...crmSubscriberReadKeys('SUPPORT')],
+    SUPPORT: [
+      'tenant.read',
+      'assurance.tickets.read',
+      'wfm.schedule.read',
+      ...crmSubscriberReadKeys('SUPPORT'),
+    ],
     ACCOUNTANT: [
+      'tenant.read',
       'billing.invoices.read',
       'billing.payments.read',
       'billing.dashboard.read',

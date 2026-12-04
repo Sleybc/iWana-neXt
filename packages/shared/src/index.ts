@@ -97,6 +97,7 @@ export * from './operations/task-type-to-wfm-work-type';
 export * from './utils/person-name';
 export * from './utils/normalize-document-number';
 export * from './utils/format-relative-time';
+export * from './utils/internal-queue-signature';
 
 // Schemas Zod (frontend)
 export * from './schemas/auth.schema';

@@ -46,6 +46,7 @@ import {
 } from '@playwright/test';
 import { JPG } from './helpers/cierre-venta-live';
 import { platformAccessToken } from '../../scripts/lib/platform-session.mjs';
+import { provisionTenantAdminAccess } from '../../scripts/lib/tenant-admin-recovery.mjs';
 
 const API_BASE_URL = process.env.API_BASE_URL ?? 'http://127.0.0.1:3000';
 const API_PREFIX = '/api/v1';
@@ -323,27 +324,18 @@ async function createDisposableTenant(): Promise<void> {
     )
     .toBe('ACTIVE');
 
-  const credential = await expectJson<{ adminEmail: string; temporaryPassword: string }>(
-    `/tenants/${tenantId}/regenerate-admin-credentials`,
-    'POST',
-    200,
-    { headers: withKey(apiHeaders(platformToken)) },
-  );
   tenantAdminPassword = `Qa9!${randomBytes(18).toString('hex')}`;
-  const initial = await expectJson<{ accessToken: string }>('/auth/login', 'POST', 200, {
-    headers: { 'X-Tenant-Slug': TENANT_SLUG },
-    data: { email: credential.adminEmail, password: credential.temporaryPassword },
+  // `admin-recovery` (ADR-120 ola 7): motivo y TOTP del operador. La recuperación deja al
+  // administrador con MFA exigido; el helper lo inscribe, quita la exigencia y lo desactiva, para
+  // que el navegador entre con clave sola como antes.
+  const admin = await provisionTenantAdminAccess({
+    apiUrl: `${API_BASE_URL}${API_PREFIX}`,
+    platformToken: platformToken!,
+    tenantId: tenantId!,
+    slug: TENANT_SLUG,
+    newPassword: tenantAdminPassword,
   });
-  await expectJson('/auth/change-password', 'POST', 200, {
-    headers: apiHeaders(initial.accessToken, TENANT_SLUG),
-    data: { currentPassword: credential.temporaryPassword, newPassword: tenantAdminPassword },
-  });
-  adminToken = (
-    await expectJson<{ accessToken: string }>('/auth/login', 'POST', 200, {
-      headers: { 'X-Tenant-Slug': TENANT_SLUG },
-      data: { email: credential.adminEmail, password: tenantAdminPassword },
-    })
-  ).accessToken;
+  adminToken = admin.accessToken;
 
   // RS-13: sin identidad fiscal del emisor no se emite; el contrato también la exige.
   await expectJson('/tenants/me/profile', 'PATCH', 200, {
@@ -1227,7 +1219,8 @@ test.describe('MOD14 Primer cobro completo — E2E vivo', () => {
   test.setTimeout(600_000);
 
   test.beforeAll(async () => {
-    test.setTimeout(300_000);
+    // +120 s: la recuperación espera pasos TOTP (operador y administrador).
+    test.setTimeout(420_000);
     try {
       await createDisposableTenant();
       await chooseCycle();

@@ -15,6 +15,7 @@ import { JwtPayload } from '../../../auth/interfaces/jwt-payload.interface';
 import { SKIP_AUDIT_KEY } from '../../../audit/decorators/skip-audit.decorator';
 import { ContractsBlockedTitularGuard } from '../guards/contracts-blocked-titular.guard';
 import { PermissionsGuard } from '../../../access-control/guards/permissions.guard';
+import { PERMISSIONS_KEY } from '../../../access-control/decorators/permissions.decorator';
 
 /** Factory de contrato mínimo para tests */
 function buildContract(overrides: Partial<Contract> = {}): Contract {
@@ -263,6 +264,17 @@ describe('ContractsController', () => {
         false,
         undefined,
       );
+    });
+  });
+
+  describe('SEC5-06 (ADR-120 ola 7): firma del soporte de estrato', () => {
+    it('exige crm.subscribers.address.read además de leer el contrato; la ruta genérica de media ya no lo firma', () => {
+      const handler = ContractsController.prototype.getStratumEvidenceSignedUrl;
+
+      expect(Reflect.getMetadata(PERMISSIONS_KEY, handler)).toEqual([
+        AccessPermissionKey.CRM_CONTRACTS_READ,
+        AccessPermissionKey.CRM_SUBSCRIBERS_ADDRESS_READ,
+      ]);
     });
   });
 

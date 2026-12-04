@@ -184,6 +184,7 @@ describe('SettingsClient', () => {
         AccessPermissionKey.SETTINGS_READ,
         AccessPermissionKey.ORGANIZATION_SITES_READ,
         AccessPermissionKey.ACCESS_PERMISSIONS_READ,
+        AccessPermissionKey.SETTINGS_PRIORITY_READ,
       ],
       recoveryPermissions: [],
       profileSources: [],
@@ -360,6 +361,22 @@ describe('SettingsClient', () => {
       }
     },
   );
+
+  it('sin settings.priority.read no pide la prioridad de configuración', async () => {
+    const { accessControlApi, configurationApi } = jest.requireMock('@/lib/api-client');
+    accessControlApi.getMyEffectivePermissions.mockResolvedValue({
+      userId: 'user-1',
+      role: UserRole.ADMIN,
+      effectivePermissions: [AccessPermissionKey.SETTINGS_READ],
+      recoveryPermissions: [],
+      profileSources: [],
+    });
+
+    render(<SettingsClient />);
+
+    expect(await screen.findByText('Secciones de configuración')).toBeInTheDocument();
+    expect(configurationApi.settingsPriority.get).not.toHaveBeenCalled();
+  });
 
   it('should degrade unavailable links when requiredPermissions are missing', async () => {
     const { accessControlApi } = jest.requireMock('@/lib/api-client');

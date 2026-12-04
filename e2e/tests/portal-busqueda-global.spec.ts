@@ -957,6 +957,19 @@ test.describe('Búsqueda global — API simulada: grupo Usuarios (B11)', () => {
   }) => {
     const world = await setupMock(page);
     await installUsersScreenMocks(page);
+    // ADR-120 ola 7 (D-8, D-9): el grupo «Usuarios» y la ficha salen de las claves, no del rol ADMIN.
+    await mockEffectivePermissions(page, {
+      userId: 'user-uuid-admin-test',
+      role: 'ADMIN',
+      effectivePermissions: [
+        'users.read',
+        'users.export',
+        'users.security.read',
+        'users.data.manage',
+        'users.manage',
+        ...CRM_SUBSCRIBER_KEYS.ADMIN,
+      ],
+    });
     world.api.respond = (body) => result(body.q, [group('user', [userItem()])]);
     const input = await openDashboard(page);
 
@@ -1002,16 +1015,16 @@ test.describe('Búsqueda global — API simulada: grupo Usuarios (B11)', () => {
     expectNoTermInRequests(world.api.calls, [USER_TERM, encodeURIComponent(USER_TERM), USER_EMAIL]);
   });
 
-  // Qué busca cada rol con los permisos de su plantilla: sus claves y su menú (el techo de rol de
-  // `PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP` ya solo rige Usuarios). Todos tienen `users.read`, pero `GET
-  // /users` es solo del administrador: ninguno ve Usuarios en el menú ni lo busca. Suscriptores no pasa
-  // por el techo de rol (ADR-120): el menú y la búsqueda salen de `crm.subscribers.list`. Auditoría
-  // tiene la ficha (`read`) pero no el listado, y talento humano no recibe ninguna clave de
+  // Qué busca cada rol con los permisos de su plantilla: sus claves y su menú. Desde la ola 7 de
+  // ADR-120 ya no hay techo de rol (`PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP` quedó vacío) y Usuarios
+  // sale de `users.read`; SUPPORT, HR y AUDITOR dejaron de llevarla en su plantilla (D7.2), así que
+  // ninguno ve Usuarios en el menú ni lo busca. Suscriptores sale de `crm.subscribers.list`.
+  // Auditoría tiene la ficha (`read`) pero no el listado, y talento humano no recibe ninguna clave de
   // Suscriptores (P-1): sin Suscriptores tampoco.
   const rolesWithUsersModule = [
     {
       role: 'SUPPORT',
-      permissions: ['users.read', ...CRM_SUBSCRIBER_KEYS.SUPPORT],
+      permissions: [...CRM_SUBSCRIBER_KEYS.SUPPORT],
       subscribersInMenu: true,
       searches: true,
       // Con `crm.contracts.read` y `crm.expedientes.list` de su plantilla (ADR-120 ola 5).
@@ -1020,7 +1033,7 @@ test.describe('Búsqueda global — API simulada: grupo Usuarios (B11)', () => {
     {
       // Auditoría busca contratos (`crm.contracts.read`) y oportunidades (`crm.expedientes.list`), no suscriptores.
       role: 'AUDITOR',
-      permissions: ['users.read', ...CRM_SUBSCRIBER_KEYS.AUDITOR],
+      permissions: [...CRM_SUBSCRIBER_KEYS.AUDITOR],
       subscribersInMenu: false,
       searches: true,
       help: /^Busca contratos y oportunidades, o ve directo a un módulo\.$/u,
@@ -1028,7 +1041,8 @@ test.describe('Búsqueda global — API simulada: grupo Usuarios (B11)', () => {
     {
       // Talento humano se queda sin módulos que ver: no consulta y la ayuda solo ofrece «Ir a».
       role: 'HR',
-      permissions: ['users.read'],
+      // Plantilla de HR tras la ola 7: sin `users.read`; el conjunto no queda vacío (evita el filtrado estático).
+      permissions: ['settings.read', 'privacy.reference.read', 'organization.sites.read'],
       subscribersInMenu: false,
       searches: false,
       help: /^Ve directo a un módulo\.$/u,
@@ -1074,7 +1088,7 @@ test.describe('Búsqueda global — API simulada: grupo Usuarios (B11)', () => {
       });
       const input = await openDashboard(page);
 
-      // Tiene `users.read`, pero el menú no le ofrece el módulo Usuarios.
+      // Sin `users.read` el menú no le ofrece el módulo Usuarios.
       await input.fill('usu');
       await expect(listbox(page).getByRole('option', { name: /^Usuarios/u })).toHaveCount(0);
 
@@ -1085,7 +1099,7 @@ test.describe('Búsqueda global — API simulada: grupo Usuarios (B11)', () => {
 
       await input.fill('Carlos Pérez');
       if (searches) {
-        // El servidor real omite el grupo a quien no es administrador; la lista tampoco lo pinta.
+        // El servidor real omite el grupo a quien no tiene `users.read`; la lista tampoco lo pinta.
         await expect.poll(() => world.api.calls.length).toBeGreaterThanOrEqual(1);
         await expect(groupOf(page, /^Usuarios/u)).toHaveCount(0);
         expect((await exposedByList(page)).toLowerCase()).not.toContain('/dashboard/users?abrir=');

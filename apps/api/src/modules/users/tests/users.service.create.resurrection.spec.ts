@@ -25,6 +25,7 @@ import { PlatformRole, UserRole, UserStatus, USERS_BULK_CREATE_QUEUE } from '@iw
 import { AccessControlService } from '../../access-control/access-control.service';
 import { EffectivePermissionsService } from '../../access-control/services/effective-permissions.service';
 import { AuditService } from '../../audit/audit.service';
+import { PlatformAuditService } from '../../audit/platform-audit.service';
 import { MailerService } from '../../mailer/mailer.service';
 import { REDIS_CLIENT } from '../../redis/redis.module';
 import { SearchQueueService } from '../../search/search-queue.service';
@@ -166,6 +167,10 @@ describe('UsersService.create() — resurreccion de un usuario soft-deleted', ()
         UsersService,
         { provide: DataSource, useValue: {} },
         { provide: AuditService, useValue: { log: jest.fn() } },
+        {
+          provide: PlatformAuditService,
+          useValue: { log: jest.fn().mockResolvedValue(undefined) },
+        },
         { provide: TenantService, useValue: {} },
         {
           provide: SearchQueueService,
@@ -269,6 +274,10 @@ describe('UsersService — allowlist de roles asignables desde el tenant (H-01)'
         UsersService,
         { provide: DataSource, useValue: {} },
         { provide: AuditService, useValue: { log: jest.fn() } },
+        {
+          provide: PlatformAuditService,
+          useValue: { log: jest.fn().mockResolvedValue(undefined) },
+        },
         { provide: TenantService, useValue: {} },
         {
           provide: SearchQueueService,

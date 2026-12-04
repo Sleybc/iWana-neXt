@@ -2,8 +2,9 @@
 
 import { useEffect, useState } from 'react';
 import { Button } from '@iwana/ui';
-import { UserRole } from '@iwana/shared';
+import { AccessPermissionKey, UserRole } from '@iwana/shared';
 import { useAuth } from '@/components/auth/AuthProvider';
+import { usePermissions } from '@/components/access-control/permissions-context';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { PortalAlert } from '@/components/shared/portal-ui';
 import { auditApi, type AuditLogListResponse } from '@/lib/api-client';
@@ -11,12 +12,19 @@ import { RecentActivityPanel } from './RecentActivityPanel';
 
 export function DashboardActivityHistory() {
   const { user, isLoading } = useAuth();
+  const { status, hasPermission } = usePermissions();
+  // ADR-120 ola 7, D-9: ver el historial sale de `audit.logs.read`, no del rol. Con los permisos
+  // degradados se conserva el techo estático (administrador) y el API sigue siendo la autoridad.
+  const canRead =
+    status === 'degraded'
+      ? user?.role === UserRole.ADMIN
+      : hasPermission(AccessPermissionKey.AUDIT_LOGS_READ);
   return (
     <div className="space-y-3">
       <PageHeader title="Historial de actividad" />
-      {isLoading ? (
+      {isLoading || status === 'loading' ? (
         <RecentActivityPanel status="loading" />
-      ) : user?.role === UserRole.ADMIN ? (
+      ) : user && canRead ? (
         <ActivityPages key={user.id} />
       ) : (
         <PortalAlert variant="error" title="No tienes acceso a este historial" />

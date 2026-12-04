@@ -41,7 +41,7 @@ describe('Foto congelada de acceso de las rutas de tenant', () => {
     expect(diffSnapshots(fixture, current)).toEqual([...fixture.admittedDifferences].sort());
   });
 
-  it('lista las cuatro diferencias de la ola 0, las dos de la ola 1 y una por cada ola de la 2 a la 6, y ninguna otra (plan)', () => {
+  it('lista las cuatro diferencias de la ola 0, las dos de la ola 1 y una por cada ola de la 2 a la 7, y ninguna otra (plan)', () => {
     expect(fixture.planDifferences.map((entry) => entry.split(':')[0])).toEqual([
       'RF-ACC-26',
       'RF-ACC-25',
@@ -54,6 +54,7 @@ describe('Foto congelada de acceso de las rutas de tenant', () => {
       'Ola 4 (D-1 a D-10)',
       'Ola 5 (D-1 a D-5)',
       'Ola 6 (D-1 a D-5)',
+      'Ola 7 (B2, D-1 a D-3 y D-6)',
     ]);
   });
 
@@ -82,9 +83,17 @@ describe('Foto congelada de acceso de las rutas de tenant', () => {
         /^route .+ :: (@Roles|@Permissions|guards)$/u.test(entry) &&
         OLA6_ROUTE.test(entry.slice(6)),
     };
+    // Ola 7: `@Roles`, `@Permissions` y `guards` de las rutas de la ola (B4), la ruta nueva de datos
+    // de `PATCH /users/:id/profile` (B2, D-2) y `users.export` (B2, diferencia admitida 2); nunca `allowed`.
+    const ola7Route = {
+      test: (entry: string) =>
+        /^route .+ :: (@Roles|@Permissions|guards|added)$/u.test(entry) &&
+        OLA7_ROUTE.test(entry.slice(6).split(' :: ')[0] ?? ''),
+    };
     expect(
       fixture.admittedDifferences.filter(
         (entry) =>
+          !ola7Route.test(entry) &&
           !ola3Route.test(entry) &&
           !ola6Route.test(entry) &&
           !ola5Route.test(entry) &&
@@ -102,7 +111,11 @@ describe('Foto congelada de acceso de las rutas de tenant', () => {
     /^[A-Z]+ \/(crm\/(contracts|expedientes|billing-cycles|pipeline|execution-orders|subscribers\/:subscriberId\/(contracts|services))|quotes|habeas-data|subscribers\/:subscriberId\/habeas-data)(\/|$)/u;
   // Rutas de la ola 6: comercial e impuestos, con el alias `commercial/tax-*`.
   const OLA6_ROUTE = /^[A-Z]+ \/(commercial|taxation)(\/|$)/u;
-  const routeDiffs = (suffix: string, family: 'ola3' | 'ola4' | 'ola5' | 'ola6') =>
+  // Rutas de la ola 7: usuarios, auditoría, configuración, media, terceros, `tenants/me` y las tres
+  // lecturas de access-control (D-4).
+  const OLA7_ROUTE =
+    /^[A-Z]+ \/(users|audit-logs|configuration\/settings-(sections|priority)|media|parties|tenants\/me|access-control\/(permissions|profiles|users\/:userId\/effective-permissions))(\/|$)/u;
+  const routeDiffs = (suffix: string, family: 'ola3' | 'ola4' | 'ola5' | 'ola6' | 'ola7') =>
     fixture.admittedDifferences
       .filter((entry) => entry.endsWith(suffix))
       .map((entry) => entry.slice(6, -suffix.length))
@@ -111,10 +124,12 @@ describe('Foto congelada de acceso de las rutas de tenant', () => {
           (family === 'ola4' && OLA4_ROUTE.test(id)) ||
           (family === 'ola5' && OLA5_ROUTE.test(id)) ||
           (family === 'ola6' && OLA6_ROUTE.test(id)) ||
+          (family === 'ola7' && OLA7_ROUTE.test(id)) ||
           (family === 'ola3' &&
             !OLA4_ROUTE.test(id) &&
             !OLA5_ROUTE.test(id) &&
-            !OLA6_ROUTE.test(id)),
+            !OLA6_ROUTE.test(id) &&
+            !OLA7_ROUTE.test(id)),
       );
 
   it('la ola 3 solo admite `@Roles` retirado y los seis `@Permissions` del plan, nunca `allowed`', () => {
@@ -207,9 +222,40 @@ describe('Foto congelada de acceso de las rutas de tenant', () => {
     ).toEqual([]);
   });
 
+  it('la ola 7 solo admite `@Roles` retirado de 46 rutas, 41 `@Permissions`, el guard de las 39 pendientes y la ruta nueva, nunca `allowed`', () => {
+    const roles = routeDiffs(' :: @Roles', 'ola7');
+    expect(roles).toHaveLength(46);
+    expect(routeDiffs(' :: @Permissions', 'ola7')).toHaveLength(41);
+    expect(routeDiffs(' :: guards', 'ola7')).toHaveLength(39);
+    expect(routeDiffs(' :: added', 'ola7')).toEqual(['PATCH /users/:id/profile']);
+    for (const id of roles) {
+      expect(current.routes[id]?.roles).toBeNull();
+      expect(current.routes[id]?.guards).toContain('PermissionsGuard');
+      expect({ id, allowed: current.routes[id]?.allowed }).toEqual({
+        id,
+        allowed: fixture.routes[id]?.allowed,
+      });
+    }
+    // Las `ADMIN_ONLY` de la ola conservan `@Roles(ADMIN)`: la ruta de ajustes y las de gobierno de usuarios.
+    expect(current.routes['PATCH /tenants/me/settings']?.roles).toEqual(['ADMIN']);
+    expect(current.routes['PATCH /tenants/me/settings']?.permissions).toEqual([
+      'tenant.settings.manage',
+    ]);
+    expect(current.routes['PATCH /users/:id']?.roles).toEqual(['ADMIN', 'SYSTEM_ADMIN']);
+    expect(
+      fixture.admittedDifferences.filter(
+        (entry) => / :: allowed\[/u.test(entry) && OLA7_ROUTE.test(entry.slice(6)),
+      ),
+    ).toEqual([]);
+  });
+
   it('cubre las categorías internas, SYSTEM_ADMIN e IWANA_SUPPORT y todas las rutas de tenant', () => {
     expect(fixture.roles).toHaveLength(11);
-    expect(Object.keys(fixture.routes)).toHaveLength(Object.keys(current.routes).length);
+    // Una ruta nueva admitida (`:: added`) figura en la foto actual y no en la congelada.
+    const added = fixture.admittedDifferences.filter((entry) => entry.endsWith(' :: added'));
+    expect(Object.keys(fixture.routes)).toHaveLength(
+      Object.keys(current.routes).length - added.length,
+    );
   });
 
   it('registra las superficies del suscriptor de cada categoría interna (ola 1, B1)', () => {

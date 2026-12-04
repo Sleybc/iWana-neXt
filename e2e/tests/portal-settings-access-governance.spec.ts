@@ -1,4 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
+import {
+  ACCESS_SETTINGS_ADMIN_PERMISSIONS,
+  mockEffectivePermissions,
+} from './helpers/effective-permissions';
 import { seedPortalSession } from './helpers/portal-session';
 
 function createAccessToken(): string {
@@ -320,6 +324,13 @@ async function bootstrapAccessGovernancePage(
       contentType: 'application/json',
       body: JSON.stringify({ data: profile }),
     });
+  });
+
+  // ADR-120 ola 7 (D-9): Accesos decide por clave (lecturas y `ADMIN_ONLY`), no por el rol ADMIN.
+  await mockEffectivePermissions(page, {
+    userId: adminUser.id,
+    role: 'ADMIN',
+    effectivePermissions: ACCESS_SETTINGS_ADMIN_PERMISSIONS,
   });
 
   await page.route('**/api/v1/access-control/users/*/effective-permissions', async (route) => {

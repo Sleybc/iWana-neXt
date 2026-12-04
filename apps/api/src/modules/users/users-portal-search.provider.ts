@@ -9,7 +9,6 @@ import {
   UserStatus,
   type PortalSearchIdentifierKind,
   type PortalSearchItem,
-  PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP,
 } from '@iwana/shared';
 import { hashEmail } from '../../common/crypto/hash-email.util';
 import { resolvePiiHashKey } from '../../common/crypto/pii-hash-key.util';
@@ -34,13 +33,12 @@ interface UserRow {
 
 /**
  * Usuarios internos por nombre, o por correo exacto (HMAC); el correo no se devuelve
- * (ADR-119 §2.1). Roles y permiso copiados de `GET /users` (`UsersController.findAll`).
+ * (ADR-119 §2.1). Sin techo de rol: lo gobierna `users.read`, como `GET /users` (ADR-120 ola 7, D-8).
  */
 @PortalSearchProviderMarker()
 @Injectable()
 export class UsersPortalSearchProvider implements PortalSearchProvider {
   readonly group = 'user' as const;
-  readonly requiredRoles = PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP.user;
   readonly requiredPermission = AccessPermissionKey.USERS_READ;
   readonly identifierKinds: PortalSearchIdentifierKind[] = ['email'];
   readonly searchesText = true;
@@ -56,6 +54,7 @@ export class UsersPortalSearchProvider implements PortalSearchProvider {
 
   async search({
     query,
+    actor,
     limit,
     budgetMs,
   }: PortalSearchExecution): Promise<PortalSearchProviderResult> {
@@ -89,13 +88,15 @@ export class UsersPortalSearchProvider implements PortalSearchProvider {
       )) as UserRow[];
     });
 
+    // D-3: la categoría es un campo de seguridad; sin `users.security.read` no sale.
+    const withSecurity = actor.permissions.has(AccessPermissionKey.USERS_SECURITY_READ);
     const items = rows.map((row): PortalSearchItem => {
       const name = [row.first_name, row.last_name].filter(Boolean).join(' ').trim();
       return {
         type: 'user' as const,
         id: row.id,
         title: name ? name.slice(0, 200) : null,
-        role: row.role,
+        ...(withSecurity ? { role: row.role } : {}),
         status: row.status,
         matchedBy: row.matched_by,
       };

@@ -7,7 +7,6 @@ const baseUser: InternalUserExportRow = {
   email: 'persona@empresa.test',
   role: UserRole.SUPPORT,
   status: UserStatus.ACTIVE,
-  tenantId: 'tenant-1',
   mfaEnabled: true,
   mfaRequired: false,
   isOperationalResource: true,
@@ -16,7 +15,6 @@ const baseUser: InternalUserExportRow = {
   lastLoginAt: '2026-11-20T15:30:00.000Z',
   createdAt: '2026-01-01T05:00:00.000Z',
   updatedAt: '2026-01-02T05:00:00.000Z',
-  deletedAt: null,
   firstName: 'Ana',
   lastName: 'Pérez',
   phone: '3000000000',
@@ -88,6 +86,40 @@ describe('buildUsersExportCsv', () => {
       ]),
     );
     expect(row).toContain('"persona@empresa.test","","Coordinadora","",""');
+  });
+
+  it('sin campos de seguridad (sin users.security.read) omite esas columnas y no imprime «No»', () => {
+    const {
+      role: _role,
+      mfaEnabled: _mfaEnabled,
+      mfaRequired: _mfaRequired,
+      emailVerified: _emailVerified,
+      passwordResetRequired: _passwordResetRequired,
+      lastLoginAt: _lastLoginAt,
+      isPrincipalAdmin: _isPrincipalAdmin,
+      companyRoles: _companyRoles,
+      ...basic
+    } = baseUser;
+    const [header = '', row = ''] = parseLines(buildUsersExportCsv([basic]));
+
+    for (const hidden of [
+      'Rol',
+      'Roles de empresa',
+      'Administrador principal',
+      'Verificación en dos pasos activa',
+      'Verificación en dos pasos obligatoria',
+      'Correo verificado',
+      'Debe cambiar la contraseña',
+      'Último acceso',
+    ]) {
+      expect(header).not.toContain(`"${hidden}"`);
+    }
+    expect(header).toContain('"Estado"');
+    expect(header).toContain('"Disponible para despacho operativo"');
+    expect(row).toContain('"Ana","Pérez","persona@empresa.test"');
+    // Lo básico se conserva y nada de seguridad se rellena con «No».
+    expect(row.split('","').length).toBe(header.split('","').length);
+    expect(row).not.toContain('"No"');
   });
 
   it('neutraliza fórmulas y escapa comillas', () => {

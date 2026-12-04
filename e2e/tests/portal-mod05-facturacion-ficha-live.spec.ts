@@ -55,6 +55,7 @@ import {
 } from '@playwright/test';
 import ts from 'typescript';
 import { platformAccessToken } from '../../scripts/lib/platform-session.mjs';
+import { provisionTenantAdminAccess } from '../../scripts/lib/tenant-admin-recovery.mjs';
 
 // Fixture sintético de UISP del módulo de migración (mismo cargador que
 // `portal-importacion-uisp-live.spec.ts`: se transpila a CommonJS con su `require` anclado).
@@ -357,27 +358,18 @@ async function createDisposableTenant(): Promise<void> {
     )
     .toBe('ACTIVE');
 
-  const credential = await expectJson<{ adminEmail: string; temporaryPassword: string }>(
-    `/tenants/${tenantId}/regenerate-admin-credentials`,
-    'POST',
-    200,
-    { headers: withKey(apiHeaders(platformToken)) },
-  );
   tenantAdminPassword = `Qa9!${randomBytes(18).toString('hex')}`;
-  const initial = await expectJson<{ accessToken: string }>('/auth/login', 'POST', 200, {
-    headers: { 'X-Tenant-Slug': TENANT_SLUG },
-    data: { email: credential.adminEmail, password: credential.temporaryPassword },
+  // `admin-recovery` (ADR-120 ola 7): motivo y TOTP del operador. La recuperación deja al
+  // administrador con MFA exigido; el helper lo inscribe, quita la exigencia y lo desactiva, para
+  // que el navegador entre con clave sola como antes.
+  const admin = await provisionTenantAdminAccess({
+    apiUrl: `${API_BASE_URL}${API_PREFIX}`,
+    platformToken: platformToken!,
+    tenantId: tenantId!,
+    slug: TENANT_SLUG,
+    newPassword: tenantAdminPassword,
   });
-  await expectJson('/auth/change-password', 'POST', 200, {
-    headers: apiHeaders(initial.accessToken, TENANT_SLUG),
-    data: { currentPassword: credential.temporaryPassword, newPassword: tenantAdminPassword },
-  });
-  adminToken = (
-    await expectJson<{ accessToken: string }>('/auth/login', 'POST', 200, {
-      headers: { 'X-Tenant-Slug': TENANT_SLUG },
-      data: { email: credential.adminEmail, password: tenantAdminPassword },
-    })
-  ).accessToken;
+  adminToken = admin.accessToken;
 
   // RS-13: sin identidad fiscal del emisor no se emite; la plantilla del correo usa la razón social.
   await expectJson('/tenants/me/profile', 'PATCH', 200, {
@@ -845,7 +837,8 @@ test.describe('MOD05↔MOD14 Facturación en la ficha estilo UISP — E2E vivo',
   test.setTimeout(300_000);
 
   test.beforeAll(async () => {
-    test.setTimeout(240_000);
+    // +120 s: la recuperación espera pasos TOTP (operador y administrador).
+    test.setTimeout(360_000);
     try {
       await createDisposableTenant();
       await chooseCycle();

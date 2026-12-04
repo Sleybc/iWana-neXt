@@ -430,6 +430,7 @@ export class AuthService {
   private consumePlatformSecondFactor(
     read: PlatformUser,
     totpCode: string,
+    options: { recordLogin: boolean } = { recordLogin: true },
   ): Promise<{ reason: PlatformLoginFailureReason; lockedUntil?: Date } | null> {
     return this.platformUserRepository.manager.transaction(async (manager) => {
       const user = await manager.findOne(PlatformUser, {
@@ -475,7 +476,7 @@ export class AuthService {
       await manager.update(PlatformUser, user.id, {
         mfaFailedAttempts: 0,
         mfaLockedUntil: null,
-        lastLoginAt: new Date(),
+        ...(options.recordLogin ? { lastLoginAt: new Date() } : {}),
       });
       return null;
     });
@@ -2134,119 +2135,43 @@ export class AuthService {
   }
 
   /**
-   * Regenera las credenciales temporales del ADMIN inicial de un tenant.
-   *
-   * Este flujo existe para soporte operativo de plataforma cuando el tenant ya fue
-   * provisionado pero el ADMIN inicial no completo el primer ingreso dentro de la
-   * ventana de 24 horas o necesita un nuevo bootstrap controlado.
-   *
-   * La operacion es idempotente por `Idempotency-Key`: si el cliente reintenta con
-   * la misma llave, Redis retorna exactamente la misma respuesta sin volver a
-   * mutar el usuario ni generar otra credencial.
+   * Revoca todas las sesiones abiertas de un usuario de empresa dentro de la transacción del
+   * llamador (recuperación del administrador: sin sesión no hay renovación con la clave vieja).
+   * El access token en curso vence solo.
    */
-  async regenerateTenantAdminCredentials(input: {
-    tenantId: string;
-    schemaName: string;
-    idempotencyKey: string;
-    actorUserId: string;
-    ipAddress: string | null;
-    userAgent: string | null;
-  }): Promise<{
-    message: string;
-    adminEmail: string;
-    temporaryPassword: string;
-    expiresAt: string;
-  }> {
-    // El registro de idempotencia NO guarda la contraseña.
-    //
-    // Antes se cacheaba la respuesta completa 24h, de modo que la credencial
-    // quedaba en claro en Redis y cualquiera que repitiese el `Idempotency-Key`
-    // la recuperaba. Lo que la idempotencia debe garantizar es que un reintento
-    // no rote una segunda vez —dejando dos contraseñas y ambigüedad sobre cuál
-    // quedó aplicada—, no volver a servir el secreto.
-    //
-    // Un reintento recibe ahora 409 con el contexto necesario: la credencial ya
-    // se emitió y solo se mostró una vez. Si se perdió, se regenera con una
-    // clave de idempotencia nueva.
-    const cacheKey = `tenant-admin-credentials:${input.tenantId}:${input.idempotencyKey}`;
-    const alreadyIssued = await this.redis.get(cacheKey);
+  async revokeUserRefreshTokensWithin(
+    manager: EntityManager,
+    userId: string,
+    reason: 'ADMIN',
+  ): Promise<void> {
+    await manager.update(
+      RefreshToken,
+      { userId, revokedAt: IsNull() },
+      { revokedAt: new Date(), revokeReason: reason },
+    );
+  }
 
-    if (alreadyIssued) {
-      const record = JSON.parse(alreadyIssued) as { adminEmail: string; expiresAt: string };
-
-      throw new ConflictException(
-        `Ya se emitieron credenciales para ${record.adminEmail} con esta clave de idempotencia ` +
-          `(vigentes hasta ${record.expiresAt}). La contraseña solo se muestra una vez y no se ` +
-          `conserva. Si se perdió, regenere con una clave de idempotencia nueva.`,
-      );
-    }
-
-    return runInTenantSchema(this.dataSource, input.schemaName, async (qr) => {
-      const adminUser = await qr.manager.findOne(User, {
-        where: { role: UserRole.ADMIN },
-        order: { createdAt: 'ASC' },
-        withDeleted: false,
-      });
-
-      if (!adminUser) {
-        throw new NotFoundException(
-          'No existe el ADMIN inicial del tenant para regenerar credenciales.',
-        );
+  /**
+   * Segundo factor de un operador de plataforma para una operación sensible (SR7-05): verifica y
+   * CONSUME el código TOTP con la misma regla del login (marca de paso usado, contador de fallos y
+   * espera), sin tocar `lastLoginAt`. Un código ya usado, vencido o ajeno falla; un operador sin
+   * MFA activo no puede operar. Responde 403: el operador tiene sesión, falta autorización.
+   */
+  async assertPlatformOperatorTotp(operatorId: string, totpCode: string): Promise<void> {
+    const operator = await this.platformUserRepository.findOne({ where: { id: operatorId } });
+    const rejected =
+      operator?.mfaEnabled && operator.mfaSecret
+        ? await this.consumePlatformSecondFactor(operator, totpCode, { recordLogin: false })
+        : { reason: 'MFA_INVALIDO' as const };
+    if (rejected) {
+      if (rejected.lockedUntil) {
+        await this.reportPlatformMfaLock(operatorId, rejected.lockedUntil);
       }
-
-      const temporaryPassword = this.generateTemporaryPassword();
-      const passwordHash = await bcrypt.hash(temporaryPassword, 12);
-      const expiresAt = buildTemporaryPasswordExpiry();
-
-      await qr.manager.update(User, adminUser.id, {
-        passwordHash,
-        passwordResetRequired: true,
-        passwordResetToken: null,
-        passwordResetTokenExpiresAt: null,
-        passwordResetExpiresAt: expiresAt,
-        failedLoginAttempts: 0,
-        lockedUntil: null,
+      throw new ForbiddenException({
+        code: AUTH_ERROR_CODES.MFA_CODE_INVALID,
+        message: MFA_CODE_REJECTED,
       });
-
-      // Quien tuviera una sesión abierta no la renueva; el access token en curso vence solo.
-      await qr.manager.update(
-        RefreshToken,
-        { userId: adminUser.id, revokedAt: IsNull() },
-        { revokedAt: new Date(), revokeReason: 'ADMIN' },
-      );
-
-      // En la misma transacción: sin rastro no hay credencial. `entityType` no es 'Tenant':
-      // ese alimenta las series de estado de empresa.
-      await this.platformAuditService.logWithin(
-        {
-          userId: input.actorUserId,
-          action: AuditAction.PASSWORD_CHANGED,
-          entityType: 'TenantAdmin',
-          entityId: adminUser.id,
-          newValue: { tenantId: input.tenantId, expiresAt: expiresAt.toISOString() },
-          ipAddress: input.ipAddress?.slice(0, 45) ?? null,
-          userAgent: input.userAgent?.slice(0, 512) ?? null,
-        },
-        qr.manager,
-      );
-
-      const response = {
-        message: 'Credenciales temporales regeneradas para el ADMIN inicial del tenant.',
-        adminEmail: this.decodeStoredValue(adminUser.email),
-        temporaryPassword,
-        expiresAt: expiresAt.toISOString(),
-      };
-
-      // Solo el rastro no secreto: basta para detectar el reintento y explicarlo.
-      await this.redis.set(
-        cacheKey,
-        JSON.stringify({ adminEmail: response.adminEmail, expiresAt: response.expiresAt }),
-        'EX',
-        TEMPORARY_PASSWORD_TTL_SECONDS,
-      );
-
-      return response;
-    });
+    }
   }
 
   // ---------------------------------------------------------------------------

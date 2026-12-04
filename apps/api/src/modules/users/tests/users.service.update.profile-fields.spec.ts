@@ -18,6 +18,7 @@ import { DocumentType, USERS_BULK_CREATE_QUEUE, UserRole, UserStatus } from '@iw
 import { AccessControlService } from '../../access-control/access-control.service';
 import { EffectivePermissionsService } from '../../access-control/services/effective-permissions.service';
 import { AuditService } from '../../audit/audit.service';
+import { PlatformAuditService } from '../../audit/platform-audit.service';
 import { MailerService } from '../../mailer/mailer.service';
 import { REDIS_CLIENT } from '../../redis/redis.module';
 import { SearchQueueService } from '../../search/search-queue.service';
@@ -100,6 +101,10 @@ describe('UsersService — campos de perfil en update() y updateMe()', () => {
         UsersService,
         { provide: DataSource, useValue: { createQueryRunner: () => queryRunnerMock } },
         { provide: AuditService, useValue: { log: jest.fn().mockResolvedValue(undefined) } },
+        {
+          provide: PlatformAuditService,
+          useValue: { log: jest.fn().mockResolvedValue(undefined) },
+        },
         {
           provide: TenantService,
           useValue: {

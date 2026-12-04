@@ -22,6 +22,7 @@ import { AuditAction, UserRole, UserStatus, USERS_BULK_CREATE_QUEUE } from '@iwa
 import { UsersService } from './users.service';
 import { hashEmail } from '../../common/crypto/hash-email.util';
 import { AuditService } from '../audit/audit.service';
+import { PlatformAuditService } from '../audit/platform-audit.service';
 import { MailerService } from '../mailer/mailer.service';
 import { SearchQueueService } from '../search/search-queue.service';
 import { TenantService } from '../tenant/tenant.service';
@@ -145,6 +146,10 @@ describe('UsersService.changeLoginEmail (Ola 2)', () => {
         UsersService,
         { provide: DataSource, useValue: {} },
         { provide: AuditService, useValue: auditServiceMock },
+        {
+          provide: PlatformAuditService,
+          useValue: { log: jest.fn().mockResolvedValue(undefined) },
+        },
         { provide: TenantService, useValue: tenantServiceMock },
         {
           provide: SearchQueueService,

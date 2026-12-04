@@ -17,6 +17,7 @@ import { AccessControlModule } from './modules/access-control/access-control.mod
 import { TenantContextMissingFilter } from './common/filters/tenant-context-missing.filter';
 import { AuditInterceptor } from './modules/audit/audit.interceptor';
 import { AuditModule } from './modules/audit/audit.module';
+import { AuditHttpModule } from './modules/audit/audit-http.module';
 import { PlatformUsersModule } from './modules/platform-users/platform-users.module';
 import { MailerModule } from './modules/mailer/mailer.module';
 import { RedisModule } from './modules/redis/redis.module';
@@ -184,6 +185,7 @@ function preloadDevelopmentLocalEnv(filePath: string): void {
 
     // Modulo de auditoria: audit trail append-only + interceptor global CUD
     AuditModule,
+    AuditHttpModule,
 
     // Modulo de tenants: CRUD + provisioning BullMQ
     TenantModule,

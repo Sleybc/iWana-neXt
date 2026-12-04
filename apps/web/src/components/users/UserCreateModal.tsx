@@ -23,7 +23,7 @@ import {
   Select,
 } from '@iwana/ui';
 import { ApiError, usersApi, type CreateUserPayload, type UserListItem } from '@/lib/api-client';
-import { WEB_USER_ROLE_OPTIONS } from '@/lib/user-labels';
+import { WEB_USER_ROLE_ASSIGNABLE_OPTIONS } from '@/lib/user-labels';
 import {
   FORM_ALERT_ERROR_CLASS,
   FORM_ALERT_SUCCESS_CLASS,
@@ -273,7 +273,7 @@ export function UserCreateModal({
                     render={({ field, fieldState }) => (
                       <Select
                         id="uc-role"
-                        options={WEB_USER_ROLE_OPTIONS}
+                        options={WEB_USER_ROLE_ASSIGNABLE_OPTIONS}
                         value={field.value}
                         name={field.name}
                         onChange={field.onChange}

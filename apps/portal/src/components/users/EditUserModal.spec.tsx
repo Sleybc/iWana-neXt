@@ -83,6 +83,36 @@ const compatibilityMatrix: Record<UserRole, AccessPermissionKey[]> = {
 };
 
 describe('EditUserModal', () => {
+  it('modo datos (users.data.manage): solo los datos de la persona y nunca campos de gobierno', async () => {
+    const onSubmit = jest.fn().mockResolvedValue(undefined);
+    const { container } = render(
+      <EditUserModal {...defaultModalProps} onSubmit={onSubmit} mode="data" />,
+    );
+
+    expect(screen.getByText('Editar datos del usuario')).toBeInTheDocument();
+    // Sin estado, categoría, correo de acceso, accesos efectivos, verificación en dos pasos ni despacho.
+    expect(screen.queryByRole('combobox', { name: 'Estado' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: 'Categoría base' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Correo de inicio de sesión')).not.toBeInTheDocument();
+    expect(screen.queryByText('Requerir verificación en dos pasos')).not.toBeInTheDocument();
+    expect(screen.queryByText('Disponible para despacho operativo')).not.toBeInTheDocument();
+    expect(getEffectivePermissionsMock).not.toHaveBeenCalled();
+    expect(container.ownerDocument.querySelector('details')).toHaveAttribute('open');
+
+    fireEvent.change(screen.getByLabelText('Nombre'), { target: { value: 'Tatiana' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
+
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(onSubmit).toHaveBeenCalledWith({ firstName: 'Tatiana' }, []);
+  });
+
+  it('modo datos: un usuario sin campos de seguridad (rol ausente) se edita sin error', () => {
+    const { role: _role, mfaRequired: _mfa, ...sinSeguridad } = baseUser;
+    render(<EditUserModal {...defaultModalProps} user={sinSeguridad} mode="data" />);
+
+    expect(screen.getByLabelText('Nombre')).toHaveValue('Tania');
+  });
+
   beforeEach(() => {
     changeLoginEmailAsAdminMock.mockReset();
     getEffectivePermissionsMock.mockReset();

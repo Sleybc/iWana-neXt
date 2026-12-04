@@ -39,6 +39,7 @@ import {
   isAdminOnlyPermissionKey,
 } from '@iwana/shared';
 import { useAuth } from '@/components/auth/AuthProvider';
+import { usePermissions } from '@/components/access-control/permissions-context';
 import { PageHeader } from '@/components/layout/PageHeader';
 import {
   accessControlApi,
@@ -370,7 +371,17 @@ export function AccessControlSettingsClient() {
   const shouldFocusNameRef = useRef(false);
   const creationDraftRef = useRef<CreationDraftState | null>(null);
 
-  const isAdmin = user?.role === UserRole.ADMIN;
+  // ADR-120 ola 7, D-9: leer sale de las lecturas de access-control, escribir de las `ADMIN_ONLY`
+  // (perfiles y política de autenticación). El API sigue siendo la autoridad.
+  const { hasPermission, status: permissionsStatus } = usePermissions();
+  const canRead =
+    hasPermission(AccessPermissionKey.ACCESS_PERMISSIONS_READ) &&
+    hasPermission(AccessPermissionKey.ACCESS_PROFILES_READ);
+  const canWrite = hasPermission(AccessPermissionKey.ACCESS_PROFILES_MANAGE);
+  const canReadPolicy = hasPermission(AccessPermissionKey.TENANT_READ);
+  const canManagePolicy =
+    canReadPolicy && hasPermission(AccessPermissionKey.TENANT_SETTINGS_MANAGE);
+  const permissionsLoading = permissionsStatus === 'loading';
   const tenantMfaRequiredAll = tenantSettings?.features.mfa_required_all ?? false;
   const isPolicyDirty = tenantSettings ? draftMfaRequiredAll !== tenantMfaRequiredAll : false;
 
@@ -519,19 +530,29 @@ export function AccessControlSettingsClient() {
       return;
     }
 
-    if (!isAdmin) {
+    // Con los permisos sin cargar `hasPermission` responde false: no es una negativa real.
+    if (permissionsLoading) {
+      return;
+    }
+
+    if (!canRead) {
       setIsLoading(false);
       return;
     }
 
-    void Promise.all([loadAccessControl(), loadAuthenticationPolicy()]);
-  }, [authLoading, isAdmin, loadAccessControl, loadAuthenticationPolicy, user]);
-
-  useEffect(() => {
-    if (!isAdmin) {
-      return;
-    }
-  }, [isAdmin]);
+    void Promise.all([
+      loadAccessControl(),
+      canReadPolicy ? loadAuthenticationPolicy() : Promise.resolve(),
+    ]);
+  }, [
+    authLoading,
+    canRead,
+    canReadPolicy,
+    loadAccessControl,
+    loadAuthenticationPolicy,
+    permissionsLoading,
+    user,
+  ]);
 
   useEffect(() => {
     setDraftMfaRequiredAll(tenantMfaRequiredAll);
@@ -1103,7 +1124,16 @@ export function AccessControlSettingsClient() {
     );
   }
 
-  if (!isAdmin) {
+  if (permissionsLoading) {
+    return (
+      <div className="space-y-4" aria-busy="true">
+        <PageHeader title={ACCESS_SETTINGS_COPY.pageTitle} subtitle="Verificando acceso" />
+        <PortalSkeletonBlock className="h-80" />
+      </div>
+    );
+  }
+
+  if (!canRead) {
     return (
       <div className="space-y-4">
         <PageHeader title={ACCESS_SETTINGS_COPY.pageTitle} subtitle="Acceso restringido" />
@@ -1200,7 +1230,7 @@ export function AccessControlSettingsClient() {
               customRoles.length === 0 ? undefined : ACCESS_SETTINGS_COPY.profilesDescription
             }
             actions={
-              customRoles.length > 0 && !creationDraft ? (
+              canWrite && customRoles.length > 0 && !creationDraft ? (
                 <Button type="button" size="lg" onClick={openCreatePeek}>
                   <Plus className="h-4 w-4" aria-hidden={true} />
                   {ACCESS_SETTINGS_COPY.createProfileAction}
@@ -1241,9 +1271,11 @@ export function AccessControlSettingsClient() {
                       : ACCESS_SETTINGS_COPY.profilesEmptyDescription
                   }
                   action={
-                    <Button type="button" size="lg" onClick={openCreatePeek}>
-                      {ACCESS_SETTINGS_COPY.createProfileAction}
-                    </Button>
+                    canWrite ? (
+                      <Button type="button" size="lg" onClick={openCreatePeek}>
+                        {ACCESS_SETTINGS_COPY.createProfileAction}
+                      </Button>
+                    ) : undefined
                   }
                   icon={ShieldCheck}
                 />
@@ -1297,30 +1329,32 @@ export function AccessControlSettingsClient() {
                             </span>
                           </div>
 
-                          <PortalActionToolbar compact={true} className="mt-4">
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="sm"
-                              aria-label={`Editar perfil ${profile.name}`}
-                              className="min-h-11 min-w-11 justify-center rounded-2xl"
-                              onClick={() => openEditDialog(profile)}
-                            >
-                              <Pencil className="h-4 w-4" aria-hidden={true} />
-                            </Button>
-                            {!profile.isSystem ? (
+                          {canWrite ? (
+                            <PortalActionToolbar compact={true} className="mt-4">
                               <Button
                                 type="button"
                                 variant="ghost"
                                 size="sm"
-                                aria-label={`Eliminar perfil ${profile.name}`}
-                                className="w-full justify-center rounded-2xl hover:bg-red-50 hover:text-red-600 min-h-11 dark:hover:bg-red-900/20 dark:hover:text-red-300"
-                                onClick={() => requestProfileDeletion(profile)}
+                                aria-label={`Editar perfil ${profile.name}`}
+                                className="min-h-11 min-w-11 justify-center rounded-2xl"
+                                onClick={() => openEditDialog(profile)}
                               >
-                                <Trash2 className="h-4 w-4" aria-hidden={true} />
+                                <Pencil className="h-4 w-4" aria-hidden={true} />
                               </Button>
-                            ) : null}
-                          </PortalActionToolbar>
+                              {!profile.isSystem ? (
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  aria-label={`Eliminar perfil ${profile.name}`}
+                                  className="w-full justify-center rounded-2xl hover:bg-red-50 hover:text-red-600 min-h-11 dark:hover:bg-red-900/20 dark:hover:text-red-300"
+                                  onClick={() => requestProfileDeletion(profile)}
+                                >
+                                  <Trash2 className="h-4 w-4" aria-hidden={true} />
+                                </Button>
+                              ) : null}
+                            </PortalActionToolbar>
+                          ) : null}
                         </div>
                       );
                     })}
@@ -1400,30 +1434,32 @@ export function AccessControlSettingsClient() {
                                 </div>
                               </td>
                               <td className={portalDataTableCellClassName}>
-                                <PortalActionToolbar compact={true} align="end">
-                                  <Button
-                                    type="button"
-                                    variant="ghost"
-                                    size="sm"
-                                    aria-label={`Editar perfil ${profile.name}`}
-                                    className="min-h-11 min-w-11 justify-center rounded-2xl"
-                                    onClick={() => openEditDialog(profile)}
-                                  >
-                                    <Pencil className="h-4 w-4" aria-hidden={true} />
-                                  </Button>
-                                  {!profile.isSystem ? (
+                                {canWrite ? (
+                                  <PortalActionToolbar compact={true} align="end">
                                     <Button
                                       type="button"
                                       variant="ghost"
                                       size="sm"
-                                      aria-label={`Eliminar perfil ${profile.name}`}
-                                      className="min-h-11 w-full justify-center rounded-2xl hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-900/20 dark:hover:text-red-300 sm:w-auto"
-                                      onClick={() => requestProfileDeletion(profile)}
+                                      aria-label={`Editar perfil ${profile.name}`}
+                                      className="min-h-11 min-w-11 justify-center rounded-2xl"
+                                      onClick={() => openEditDialog(profile)}
                                     >
-                                      <Trash2 className="h-4 w-4" aria-hidden={true} />
+                                      <Pencil className="h-4 w-4" aria-hidden={true} />
                                     </Button>
-                                  ) : null}
-                                </PortalActionToolbar>
+                                    {!profile.isSystem ? (
+                                      <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="sm"
+                                        aria-label={`Eliminar perfil ${profile.name}`}
+                                        className="min-h-11 w-full justify-center rounded-2xl hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-900/20 dark:hover:text-red-300 sm:w-auto"
+                                        onClick={() => requestProfileDeletion(profile)}
+                                      >
+                                        <Trash2 className="h-4 w-4" aria-hidden={true} />
+                                      </Button>
+                                    ) : null}
+                                  </PortalActionToolbar>
+                                ) : null}
                               </td>
                             </tr>
                           );
@@ -1435,53 +1471,57 @@ export function AccessControlSettingsClient() {
               ) : null}
             </div>
           </PortalPanel>
-          <div id="politicas-de-autenticacion">
-            <PortalPanel
-              compact={true}
-              eyebrow={ACCESS_SETTINGS_COPY.authPolicyEyebrow}
-              title={ACCESS_SETTINGS_COPY.authPolicyTitle}
-              description={ACCESS_SETTINGS_COPY.authPolicyDescription}
-            >
-              <div className="space-y-4">
-                <CheckboxCard
-                  label={ACCESS_SETTINGS_COPY.authPolicyToggleTitle}
-                  description={ACCESS_SETTINGS_COPY.authPolicyToggleDescription}
-                  aria-label={ACCESS_SETTINGS_COPY.authPolicyToggleLabel}
-                  checked={draftMfaRequiredAll}
-                  disabled={!tenantSettings || isPolicySaving}
-                  onChange={(event) => {
-                    setDraftMfaRequiredAll(event.target.checked);
-                    setPolicyError(null);
-                    setFeedback(null);
-                  }}
-                />
-
-                {policyError ? (
-                  <PortalAlert
-                    variant="error"
-                    title="No fue posible actualizar la política"
-                    description={policyError}
+          {canReadPolicy ? (
+            <div id="politicas-de-autenticacion">
+              <PortalPanel
+                compact={true}
+                eyebrow={ACCESS_SETTINGS_COPY.authPolicyEyebrow}
+                title={ACCESS_SETTINGS_COPY.authPolicyTitle}
+                description={ACCESS_SETTINGS_COPY.authPolicyDescription}
+              >
+                <div className="space-y-4">
+                  <CheckboxCard
+                    label={ACCESS_SETTINGS_COPY.authPolicyToggleTitle}
+                    description={ACCESS_SETTINGS_COPY.authPolicyToggleDescription}
+                    aria-label={ACCESS_SETTINGS_COPY.authPolicyToggleLabel}
+                    checked={draftMfaRequiredAll}
+                    disabled={!canManagePolicy || !tenantSettings || isPolicySaving}
+                    onChange={(event) => {
+                      setDraftMfaRequiredAll(event.target.checked);
+                      setPolicyError(null);
+                      setFeedback(null);
+                    }}
                   />
-                ) : null}
 
-                <div className="flex flex-col items-stretch gap-3 sm:flex-row sm:items-center sm:justify-between">
-                  <p className="text-xs text-gray-500 dark:text-gray-400">
-                    {ACCESS_SETTINGS_COPY.authPolicyAdminHint}
-                  </p>
-                  <Button
-                    type="button"
-                    size="lg"
-                    className="w-full sm:w-auto"
-                    onClick={() => void handleSaveAuthenticationPolicy()}
-                    disabled={!tenantSettings || !isPolicyDirty || isPolicySaving}
-                    loading={isPolicySaving}
-                  >
-                    {ACCESS_SETTINGS_COPY.authPolicySaveAction}
-                  </Button>
+                  {policyError ? (
+                    <PortalAlert
+                      variant="error"
+                      title="No fue posible actualizar la política"
+                      description={policyError}
+                    />
+                  ) : null}
+
+                  <div className="flex flex-col items-stretch gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    <p className="text-xs text-gray-500 dark:text-gray-400">
+                      {ACCESS_SETTINGS_COPY.authPolicyAdminHint}
+                    </p>
+                    {canManagePolicy ? (
+                      <Button
+                        type="button"
+                        size="lg"
+                        className="w-full sm:w-auto"
+                        onClick={() => void handleSaveAuthenticationPolicy()}
+                        disabled={!tenantSettings || !isPolicyDirty || isPolicySaving}
+                        loading={isPolicySaving}
+                      >
+                        {ACCESS_SETTINGS_COPY.authPolicySaveAction}
+                      </Button>
+                    ) : null}
+                  </div>
                 </div>
-              </div>
-            </PortalPanel>
-          </div>
+              </PortalPanel>
+            </div>
+          ) : null}
         </div>
 
         <div className="space-y-4">
@@ -1501,7 +1541,7 @@ export function AccessControlSettingsClient() {
             {profileForPermissions ? (
               permissionModules.length > 0 ? (
                 <div className="space-y-4">
-                  {showPanelPurpose ? (
+                  {canWrite && showPanelPurpose ? (
                     <ProfilePurposeField
                       id="profile-purpose-panel"
                       control={control}
@@ -1528,121 +1568,123 @@ export function AccessControlSettingsClient() {
                       aria-hidden={true}
                       className="hidden sm:block h-6 w-px bg-gray-200 dark:bg-dark-border"
                     />
-                    <div
-                      role="toolbar"
-                      aria-label="Acciones de accesos"
-                      className="ml-auto flex flex-wrap items-center gap-1 sm:gap-2"
-                    >
-                      <Tooltip label="Limpiar accesos de este perfil" side="top">
-                        <button
-                          type="button"
-                          aria-label="Limpiar accesos"
-                          className={cn(
-                            portalResourceTabTriggerClassName(false),
-                            'min-h-11 min-w-11',
-                            'hover:text-red-600 dark:hover:text-red-300',
-                          )}
-                          onClick={() => setDraftPermissionKeys([])}
-                          disabled={isSaving}
-                        >
-                          <Trash2
-                            className={portalResourceTabIconClassName(false)}
-                            aria-hidden={true}
-                          />
-                          <span className="hidden sm:inline [@media(hover:none)]:inline">
-                            Limpiar
-                          </span>
-                        </button>
-                      </Tooltip>
-                      <Tooltip label="Restablecer cambios sin guardar" side="top">
-                        <button
-                          type="button"
-                          aria-label="Restablecer cambios"
-                          className={cn(
-                            portalResourceTabTriggerClassName(false),
-                            'min-h-11 min-w-11',
-                          )}
-                          onClick={() =>
-                            setDraftPermissionKeys(
-                              creationDraft?.initialPermissionKeys ??
-                                profileForPermissions.permissions,
-                            )
-                          }
-                          disabled={isSaving}
-                        >
-                          <RefreshCcw
-                            className={portalResourceTabIconClassName(false)}
-                            aria-hidden={true}
-                          />
-                          <span className="hidden sm:inline [@media(hover:none)]:inline">
-                            Restablecer
-                          </span>
-                        </button>
-                      </Tooltip>
-                      <Tooltip
-                        label={
-                          creationDraft
-                            ? ACCESS_SETTINGS_COPY.saveDraftAction
-                            : ACCESS_SETTINGS_COPY.saveChangesAction
-                        }
-                        side="top"
+                    {canWrite ? (
+                      <div
+                        role="toolbar"
+                        aria-label="Acciones de accesos"
+                        className="ml-auto flex flex-wrap items-center gap-1 sm:gap-2"
                       >
-                        <button
-                          type="button"
-                          aria-label={
+                        <Tooltip label="Limpiar accesos de este perfil" side="top">
+                          <button
+                            type="button"
+                            aria-label="Limpiar accesos"
+                            className={cn(
+                              portalResourceTabTriggerClassName(false),
+                              'min-h-11 min-w-11',
+                              'hover:text-red-600 dark:hover:text-red-300',
+                            )}
+                            onClick={() => setDraftPermissionKeys([])}
+                            disabled={isSaving}
+                          >
+                            <Trash2
+                              className={portalResourceTabIconClassName(false)}
+                              aria-hidden={true}
+                            />
+                            <span className="hidden sm:inline [@media(hover:none)]:inline">
+                              Limpiar
+                            </span>
+                          </button>
+                        </Tooltip>
+                        <Tooltip label="Restablecer cambios sin guardar" side="top">
+                          <button
+                            type="button"
+                            aria-label="Restablecer cambios"
+                            className={cn(
+                              portalResourceTabTriggerClassName(false),
+                              'min-h-11 min-w-11',
+                            )}
+                            onClick={() =>
+                              setDraftPermissionKeys(
+                                creationDraft?.initialPermissionKeys ??
+                                  profileForPermissions.permissions,
+                              )
+                            }
+                            disabled={isSaving}
+                          >
+                            <RefreshCcw
+                              className={portalResourceTabIconClassName(false)}
+                              aria-hidden={true}
+                            />
+                            <span className="hidden sm:inline [@media(hover:none)]:inline">
+                              Restablecer
+                            </span>
+                          </button>
+                        </Tooltip>
+                        <Tooltip
+                          label={
                             creationDraft
                               ? ACCESS_SETTINGS_COPY.saveDraftAction
                               : ACCESS_SETTINGS_COPY.saveChangesAction
                           }
-                          className={cn(
-                            portalResourceTabTriggerClassName(true),
-                            'min-h-11 min-w-11',
-                          )}
-                          onClick={() => {
-                            if (creationDraft) {
-                              void handleSubmit(onSubmit)();
-                              return;
-                            }
-
-                            void handleSaveProfilePermissions();
-                          }}
-                          disabled={isSaving}
-                          aria-busy={isSaving || undefined}
+                          side="top"
                         >
-                          {isSaving ? (
-                            <svg
-                              className="h-4 w-4 animate-spin"
-                              xmlns="http://www.w3.org/2000/svg"
-                              fill="none"
-                              viewBox="0 0 24 24"
-                              aria-hidden={true}
-                            >
-                              <circle
-                                className="opacity-25"
-                                cx="12"
-                                cy="12"
-                                r="10"
-                                stroke="currentColor"
-                                strokeWidth="4"
+                          <button
+                            type="button"
+                            aria-label={
+                              creationDraft
+                                ? ACCESS_SETTINGS_COPY.saveDraftAction
+                                : ACCESS_SETTINGS_COPY.saveChangesAction
+                            }
+                            className={cn(
+                              portalResourceTabTriggerClassName(true),
+                              'min-h-11 min-w-11',
+                            )}
+                            onClick={() => {
+                              if (creationDraft) {
+                                void handleSubmit(onSubmit)();
+                                return;
+                              }
+
+                              void handleSaveProfilePermissions();
+                            }}
+                            disabled={isSaving}
+                            aria-busy={isSaving || undefined}
+                          >
+                            {isSaving ? (
+                              <svg
+                                className="h-4 w-4 animate-spin"
+                                xmlns="http://www.w3.org/2000/svg"
+                                fill="none"
+                                viewBox="0 0 24 24"
+                                aria-hidden={true}
+                              >
+                                <circle
+                                  className="opacity-25"
+                                  cx="12"
+                                  cy="12"
+                                  r="10"
+                                  stroke="currentColor"
+                                  strokeWidth="4"
+                                />
+                                <path
+                                  className="opacity-75"
+                                  fill="currentColor"
+                                  d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"
+                                />
+                              </svg>
+                            ) : (
+                              <Save
+                                className={portalResourceTabIconClassName(true)}
+                                aria-hidden={true}
                               />
-                              <path
-                                className="opacity-75"
-                                fill="currentColor"
-                                d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"
-                              />
-                            </svg>
-                          ) : (
-                            <Save
-                              className={portalResourceTabIconClassName(true)}
-                              aria-hidden={true}
-                            />
-                          )}
-                          <span className="hidden sm:inline [@media(hover:none)]:inline">
-                            {creationDraft ? 'Guardar' : 'Guardar'}
-                          </span>
-                        </button>
-                      </Tooltip>
-                    </div>
+                            )}
+                            <span className="hidden sm:inline [@media(hover:none)]:inline">
+                              {creationDraft ? 'Guardar' : 'Guardar'}
+                            </span>
+                          </button>
+                        </Tooltip>
+                      </div>
+                    ) : null}
                   </div>
 
                   {activePermissionModuleConfig ? (
@@ -1693,6 +1735,7 @@ export function AccessControlSettingsClient() {
                                   : undefined
                               }
                               checked={draftPermissionKeys.includes(permission.permissionKey)}
+                              disabled={!canWrite}
                               onChange={() => togglePermission(permission.permissionKey)}
                             />
                           ))}

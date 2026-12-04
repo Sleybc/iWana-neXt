@@ -27,6 +27,11 @@ interface UserProfileFieldsProps<TFieldValues extends FieldValues> {
   /** Create usa ancho completo; edit mantiene 2 columnas con tipo de documento. */
   documentNumberFullWidth?: boolean;
   phonePlaceholder?: string;
+  /**
+   * Muestra la verificación en dos pasos y el despacho operativo (gobierno de la cuenta). Se oculta
+   * en la edición de solo datos (`users.data.manage`, ADR-120 ola 7 D-2).
+   */
+  showGovernanceFields?: boolean;
 }
 
 function fieldPath<TFieldValues extends FieldValues>(name: ProfileFieldName): Path<TFieldValues> {
@@ -47,6 +52,7 @@ export function UserProfileFields<TFieldValues extends FieldValues>({
   operationalResourceDescription,
   documentNumberFullWidth = false,
   phonePlaceholder,
+  showGovernanceFields = true,
 }: UserProfileFieldsProps<TFieldValues>) {
   const phoneError = errors[fieldPath<TFieldValues>('phone')];
   const documentNumberError = errors[fieldPath<TFieldValues>('documentNumber')];
@@ -168,38 +174,42 @@ export function UserProfileFields<TFieldValues extends FieldValues>({
         ) : null}
       </div>
 
-      <div className="col-span-full">
-        <label className="flex cursor-pointer items-center gap-2">
-          <input
-            type="checkbox"
-            disabled={isSubmitting}
-            {...register(fieldPath<TFieldValues>('mfaRequired'))}
-            className="h-4 w-4 rounded border-gray-300 text-iwana-primary focus:ring-iwana-primary dark:border-dark-border dark:bg-dark-surface-3 dark:focus:ring-iwana-primary"
-          />
-          <span className="text-sm text-gray-700 dark:text-gray-300">
-            Requerir verificación en dos pasos
-          </span>
-        </label>
-      </div>
+      {showGovernanceFields && (
+        <>
+          <div className="col-span-full">
+            <label className="flex cursor-pointer items-center gap-2">
+              <input
+                type="checkbox"
+                disabled={isSubmitting}
+                {...register(fieldPath<TFieldValues>('mfaRequired'))}
+                className="h-4 w-4 rounded border-gray-300 text-iwana-primary focus:ring-iwana-primary dark:border-dark-border dark:bg-dark-surface-3 dark:focus:ring-iwana-primary"
+              />
+              <span className="text-sm text-gray-700 dark:text-gray-300">
+                Requerir verificación en dos pasos
+              </span>
+            </label>
+          </div>
 
-      <div className="col-span-full rounded-2xl border border-gray-200 bg-gray-50/80 p-4 dark:border-dark-border dark:bg-dark-surface-3/70">
-        <label className="flex cursor-pointer items-start gap-3">
-          <input
-            type="checkbox"
-            disabled={isSubmitting}
-            {...register(fieldPath<TFieldValues>('isOperationalResource'))}
-            className="mt-0.5 h-4 w-4 rounded border-gray-300 text-iwana-primary focus:ring-iwana-primary dark:border-dark-border dark:bg-dark-surface-3 dark:focus:ring-iwana-primary"
-          />
-          <span className="space-y-1">
-            <span className="block text-sm font-medium text-gray-800 dark:text-gray-100">
-              Disponible para despacho operativo
-            </span>
-            <span className="block text-sm text-gray-600 dark:text-gray-300">
-              {operationalResourceDescription}
-            </span>
-          </span>
-        </label>
-      </div>
+          <div className="col-span-full rounded-2xl border border-gray-200 bg-gray-50/80 p-4 dark:border-dark-border dark:bg-dark-surface-3/70">
+            <label className="flex cursor-pointer items-start gap-3">
+              <input
+                type="checkbox"
+                disabled={isSubmitting}
+                {...register(fieldPath<TFieldValues>('isOperationalResource'))}
+                className="mt-0.5 h-4 w-4 rounded border-gray-300 text-iwana-primary focus:ring-iwana-primary dark:border-dark-border dark:bg-dark-surface-3 dark:focus:ring-iwana-primary"
+              />
+              <span className="space-y-1">
+                <span className="block text-sm font-medium text-gray-800 dark:text-gray-100">
+                  Disponible para despacho operativo
+                </span>
+                <span className="block text-sm text-gray-600 dark:text-gray-300">
+                  {operationalResourceDescription}
+                </span>
+              </span>
+            </label>
+          </div>
+        </>
+      )}
     </>
   );
 }

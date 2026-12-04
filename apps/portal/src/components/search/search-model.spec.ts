@@ -1,8 +1,4 @@
-import {
-  PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP,
-  UserRole,
-  AccessPermissionKey,
-} from '@iwana/shared';
+import { UserRole, AccessPermissionKey } from '@iwana/shared';
 import { EXECUTION_ORDERS_READ_PERMISSIONS } from '@/components/access-control/permission-groups';
 import {
   buildFailedSnapshot,
@@ -253,6 +249,14 @@ describe('search-model: filas del servidor', () => {
     });
     expect(row?.route).not.toMatch(/@|laura|ríos|rios|[?&](q|search|term|text)=/i);
     expect(JSON.stringify(row)).not.toMatch(/\bADMIN\b|\bACTIVE\b/);
+  });
+
+  it('Búsqueda ola 7 D-3: sin users.security.read el ítem no trae rol y el detalle queda vacío, sin «undefined»', () => {
+    const { role: _role, ...sinRol } = userItem({ title: 'Laura Ríos' });
+    const row = toGlobalSearchItem(sinRol);
+
+    expect(row).toMatchObject({ type: 'user', title: 'Laura Ríos', detail: '', status: 'Activo' });
+    expect(JSON.stringify(row)).not.toMatch(/undefined/);
   });
 
   it('Búsqueda DEC-4: sin nombre el usuario sale como «Usuario sin nombre», nunca con el correo', () => {
@@ -627,8 +631,9 @@ describe('search-model: reintento de un grupo y límite de uso', () => {
 
 describe('search-model: menú, texto y ayuda', () => {
   it('Búsqueda CA-4: los tipos que se ofrecen salen del menú que el rol ve', () => {
-    // Contratos exige `crm.contracts.read` (ola 5 D-5): sin permisos conocidos no se ofrece.
-    expect(remoteTypesFor(links, 'ADMIN')).toEqual(['subscriber', 'opportunity', 'user']);
+    // Contratos exige `crm.contracts.read` (ola 5 D-5) y Usuarios `users.read` (ola 7 D-8): sin
+    // permisos conocidos no se ofrecen.
+    expect(remoteTypesFor(links, 'ADMIN')).toEqual(['subscriber', 'opportunity']);
     expect(remoteTypesFor(links, 'ADMIN', () => true)).toEqual([
       'subscriber',
       'contract',
@@ -727,8 +732,8 @@ describe('search-model: menú, texto y ayuda', () => {
         help: 'Busca tickets y órdenes de trabajo, o ve directo a un módulo.',
       },
       {
-        // Talento humano tiene `users.read` pero el menú no le ofrece Usuarios (solo administrador): sin
-        // módulos ni tipos, solo «Ir a».
+        // Talento humano ya no tiene `users.read` en su plantilla (ola 7 D7.2): sin módulos ni tipos,
+        // solo «Ir a».
         role: 'HR',
         menu: menuOf(),
         types: [],
@@ -746,11 +751,14 @@ describe('search-model: menú, texto y ayuda', () => {
     it.each(cases)(
       'Búsqueda: $role con $menu.length módulos ofrece $types.length grupos y su ayuda los nombra',
       ({ role, menu, types, help, orders }) => {
-        // `crm.contracts.read` lo traen las plantillas que hoy buscan contratos (ola 5 D-5).
+        // `crm.contracts.read` lo traen las plantillas que hoy buscan contratos (ola 5 D-5) y
+        // `users.read` la que busca usuarios (ola 7 D-8).
         const hasPermission = (key: AccessPermissionKey) =>
           key === AccessPermissionKey.CRM_CONTRACTS_READ
             ? types.includes('contract')
-            : orders !== false && EXECUTION_ORDERS_READ_PERMISSIONS.includes(key);
+            : key === AccessPermissionKey.USERS_READ
+              ? types.includes('user')
+              : orders !== false && EXECUTION_ORDERS_READ_PERMISSIONS.includes(key);
         expect(remoteTypesFor(menu, role, hasPermission)).toEqual(types);
         expect(
           buildSearchView({
@@ -765,7 +773,7 @@ describe('search-model: menú, texto y ayuda', () => {
       },
     );
 
-    it('Búsqueda: con todos los módulos a la vista, cada rol ofrece los grupos con techo del contrato y Suscriptores por permiso', () => {
+    it('Búsqueda: con todos los módulos a la vista, Usuarios sale de `users.read` y no del rol', () => {
       const everything = menuOf(SUBSCRIBERS, OPPORTUNITIES, TICKETS, OPERATIONS, INVENTORY, USERS);
       const searchable = [
         'subscriber',
@@ -786,10 +794,13 @@ describe('search-model: menú, texto y ayuda', () => {
         // Ola 5 D-5: las oportunidades salen del permiso del menú; los contratos, de `crm.contracts.read`.
         expect(offered).toContain('opportunity');
         expect(offered).not.toContain('contract');
-        // Solo Usuarios conserva el techo de rol del contrato.
-        expect(offered.includes('user')).toBe(
-          (PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP.user as readonly string[]).includes(role),
-        );
+        // Ola 7 D-8: Usuarios ya no tiene techo de rol; sin permisos conocidos no se ofrece.
+        expect(offered).not.toContain('user');
+        // Con `users.read` se ofrece para cualquier rol, también uno distinto de ADMIN.
+        expect(
+          remoteTypesFor(everything, role, (key) => key === AccessPermissionKey.USERS_READ),
+        ).toContain('user');
+        expect(remoteTypesFor(everything, role, () => false)).not.toContain('user');
       }
     });
 
@@ -888,6 +899,7 @@ describe('search-model: menú, texto y ayuda', () => {
       snapshot: null,
       links,
       role: 'ADMIN',
+      hasPermission: (key) => key === AccessPermissionKey.USERS_READ,
     });
 
     expect(view.notice).toBe('help');

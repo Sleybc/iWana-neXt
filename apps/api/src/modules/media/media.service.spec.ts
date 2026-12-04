@@ -759,6 +759,42 @@ describe('MediaService', () => {
       expect(mockStorage.getSignedUrl).not.toHaveBeenCalled();
     });
 
+    it('D-6: la evidencia de ejecución de una OT no se firma por la ruta genérica', async () => {
+      const asset = buildMediaAsset({ usage: MediaUsage.EXECUTION_EVIDENCE });
+      mockRepo.findOne.mockResolvedValue(asset);
+
+      await expect(service.getSignedUrl(asset.id, 'tenant_test_isp')).rejects.toThrow(
+        NotFoundException,
+      );
+      expect(mockStorage.getSignedUrl).not.toHaveBeenCalled();
+    });
+
+    it('D-6: un uso que no es de branding no se firma aunque no esté en la lista de privados', async () => {
+      const asset = buildMediaAsset({ usage: 'uso_futuro' as MediaUsage });
+      mockRepo.findOne.mockResolvedValue(asset);
+
+      await expect(service.getSignedUrl(asset.id, 'tenant_test_isp')).rejects.toThrow(
+        NotFoundException,
+      );
+      expect(mockStorage.getSignedUrl).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      MediaUsage.LOGO,
+      MediaUsage.SEAL,
+      MediaUsage.FAVICON,
+      MediaUsage.LOGIN_BACKGROUND,
+      MediaUsage.GENERAL,
+    ])('D-6: el branding (%s) sigue firmándose por la ruta genérica', async (usage) => {
+      const asset = buildMediaAsset({ usage });
+      mockRepo.findOne.mockResolvedValue(asset);
+      mockStorage.getSignedUrl.mockResolvedValue('https://minio/branding');
+
+      await expect(service.getSignedUrl(asset.id, 'tenant_test_isp')).resolves.toMatchObject({
+        signedUrl: 'https://minio/branding',
+      });
+    });
+
     it('oculta PRIVACY_EVIDENCE del endpoint genérico', async () => {
       const asset = buildMediaAsset({ usage: MediaUsage.PRIVACY_EVIDENCE });
       mockRepo.findOne.mockResolvedValue(asset);
@@ -826,6 +862,7 @@ describe('MediaService', () => {
       MediaUsage.STRATUM_EVIDENCE,
       MediaUsage.PRIVACY_EVIDENCE,
       MediaUsage.TICKET_ATTACHMENT,
+      MediaUsage.EXECUTION_EVIDENCE,
     ])('el borrado genérico no alcanza la evidencia %s', async (usage) => {
       mockRepo.findOne.mockResolvedValue(buildMediaAsset({ usage }));
 

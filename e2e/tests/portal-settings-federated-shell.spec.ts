@@ -187,10 +187,14 @@ async function setupSettingsShellMocks(
         data: {
           userId: MOCK_USER_ID,
           role: 'ADMIN',
+          // ADR-120 ola 7 (D-9): Accesos y Marca se abren por clave, no por el rol ADMIN.
           effectivePermissions: options.effectivePermissions ?? [
             'settings.read',
             'organization.sites.read',
             'access.permissions.read',
+            'access.profiles.read',
+            'tenant.read',
+            'tenant.branding.manage',
           ],
           recoveryPermissions: [],
           profileSources: [],

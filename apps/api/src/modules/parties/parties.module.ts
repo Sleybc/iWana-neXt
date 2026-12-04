@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { AccessControlModule } from '../access-control/access-control.module';
 import { PartiesController } from './parties.controller';
 import { PartyService } from './services/party.service';
 import { PartyRoleService } from './services/party-role.service';
@@ -28,7 +29,11 @@ import { PartiesPrivacyModule } from './privacy/parties-privacy.module';
  * Ref: HLD-MOD08-PARTIES-v1.0 §3, §5
  */
 @Module({
-  imports: [TypeOrmModule.forFeature([Party, PartyRole, PartyContact]), PartiesPrivacyModule],
+  imports: [
+    TypeOrmModule.forFeature([Party, PartyRole, PartyContact]),
+    PartiesPrivacyModule,
+    AccessControlModule,
+  ],
   controllers: [PartiesController],
   providers: [
     PartyService,

@@ -2,9 +2,10 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Bell, BellRing } from 'lucide-react';
-import { formatRelativeTime } from '@iwana/shared';
+import { AccessPermissionKey, formatRelativeTime } from '@iwana/shared';
 import { cn, headerIconControlClassName, Tooltip } from '@iwana/ui';
 import { useAuth } from '@/components/auth/AuthProvider';
+import { usePermissions } from '@/components/access-control/permissions-context';
 import {
   PortalAlert,
   PortalEmptyState,
@@ -62,7 +63,14 @@ export function NotificationBell() {
   const [snapshot, setSnapshot] = useState<AuditFeedSnapshot | null>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
-  const canViewAuditNotifications = new Set(['ADMIN', 'SYSTEM_ADMIN']).has(user?.role ?? '');
+  const { status: permissionsStatus, hasPermission } = usePermissions();
+  // ADR-120 ola 7, D-9: los avisos de auditoría salen de `audit.logs.read`. La consola de plataforma
+  // no trae permisos efectivos y, con los permisos degradados, rige el techo estático de antes.
+  const canViewAuditNotifications =
+    user?.role === 'SYSTEM_ADMIN' ||
+    (permissionsStatus === 'degraded'
+      ? user?.role === 'ADMIN'
+      : hasPermission(AccessPermissionKey.AUDIT_LOGS_READ));
   const closePopover = useCallback((focusTrigger = false) => {
     setOpen(false);
     if (focusTrigger) {

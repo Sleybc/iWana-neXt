@@ -16,6 +16,7 @@
  * - Ningun dato PII real en los tests — solo datos ficticios de prueba.
  */
 
+import { buildTemporaryPasswordExpiry } from '../../common/temporary-password-expiry.policy';
 import {
   ConflictException,
   ForbiddenException,
@@ -612,6 +613,43 @@ describe('AuthService', () => {
       const dto: LoginDto = { email: 'admin@tenant.co', password: 'Passw0rd!' };
       await expect(service.login(dto)).rejects.toThrow(UnauthorizedException);
     });
+
+    // H4: la clave temporal de la recuperación del administrador (24 h) vence de verdad.
+    describe('clave temporal de 24 h de la recuperación del administrador', () => {
+      const issuedAt = Date.parse('2026-12-01T10:00:00.000Z');
+      const dto: LoginDto = { email: 'admin@tenant.co', password: 'Passw0rd!' };
+
+      afterEach(() => jest.restoreAllMocks());
+
+      const loginAt = async (now: number): Promise<unknown> => {
+        jest.spyOn(Date, 'now').mockReturnValue(issuedAt);
+        const expiresAt = buildTemporaryPasswordExpiry();
+        jest.spyOn(Date, 'now').mockReturnValue(now);
+        (bcrypt.compare as jest.Mock).mockResolvedValue(true);
+        setupRunInTenantSchema({
+          findOne: jest
+            .fn()
+            .mockResolvedValue(
+              buildUser({ passwordResetRequired: true, passwordResetExpiresAt: expiresAt }),
+            ),
+        });
+        return service.login(dto).catch((error: unknown) => error);
+      };
+
+      it.each([
+        ['pasadas 24 h', 24 * 3600 * 1000 + 1000],
+        ['justo a las 24 h', 24 * 3600 * 1000],
+      ])('%s el ingreso se rechaza por vencimiento', async (_caso, elapsed) => {
+        const outcome = await loginAt(issuedAt + elapsed);
+        expect(outcome).toBeInstanceOf(UnauthorizedException);
+        expect((outcome as UnauthorizedException).message).toContain('venció');
+      });
+
+      it('antes de las 24 h el vencimiento no es la causa del rechazo', async () => {
+        const outcome = await loginAt(issuedAt + 24 * 3600 * 1000 - 60_000);
+        expect(String((outcome as Error)?.message ?? '')).not.toContain('venció');
+      });
+    });
   });
 
   // ---------------------------------------------------------------------------
@@ -1065,154 +1103,105 @@ describe('AuthService', () => {
   });
 
   // ---------------------------------------------------------------------------
-  // CREDENCIALES TEMPORALES DEL ADMIN INICIAL
+  // TOTP DEL OPERADOR DE PLATAFORMA PARA OPERACIONES SENSIBLES (ADR-120 SR7-05)
   // ---------------------------------------------------------------------------
 
-  const credentialActor = { actorUserId: 'actor-1', ipAddress: '10.0.0.5', userAgent: 'jest' };
+  describe('revokeUserRefreshTokensWithin()', () => {
+    it('revoca con el manager del llamador las sesiones abiertas del usuario', async () => {
+      const manager = { update: jest.fn().mockResolvedValue({ affected: 2 }) };
 
-  describe('regenerateTenantAdminCredentials()', () => {
-    it('registra quién emitió la credencial en la misma transacción y sin el secreto', async () => {
-      const adminUser = buildUser({ role: UserRole.ADMIN, email: 'admin@iwana.co' });
-      const { manager } = setupRunInTenantSchema({
-        findOne: jest.fn().mockResolvedValue(adminUser),
-      });
+      await service.revokeUserRefreshTokensWithin(manager as never, 'usr-1', 'ADMIN');
 
-      const result = await service.regenerateTenantAdminCredentials({
-        tenantId: 'tenant-uuid-1',
-        schemaName: 'tenant_test',
-        idempotencyKey: 'idem-key-audit',
-        ...credentialActor,
-        userAgent: 'x'.repeat(600),
-      });
-
-      const { logWithin } = (
-        service as unknown as { platformAuditService: { logWithin: jest.Mock } }
-      ).platformAuditService;
-      const [entry, usedManager] = logWithin.mock.calls.at(-1) as [unknown, unknown];
-      expect(usedManager).toBe(manager);
-      expect(entry).toEqual({
-        userId: 'actor-1',
-        action: AuditAction.PASSWORD_CHANGED,
-        entityType: 'TenantAdmin',
-        entityId: adminUser.id,
-        newValue: { tenantId: 'tenant-uuid-1', expiresAt: result.expiresAt },
-        ipAddress: '10.0.0.5',
-        userAgent: 'x'.repeat(512),
-      });
-      expect(manager['update']).toHaveBeenCalledWith(
+      expect(manager.update).toHaveBeenCalledWith(
         RefreshToken,
-        { userId: adminUser.id, revokedAt: IsNull() },
+        { userId: 'usr-1', revokedAt: IsNull() },
         { revokedAt: expect.any(Date), revokeReason: 'ADMIN' },
       );
-      const serialized = JSON.stringify(entry);
-      expect(serialized).not.toContain(result.temporaryPassword);
-      expect(serialized).not.toContain('admin@iwana.co');
+    });
+  });
+
+  describe('assertPlatformOperatorTotp()', () => {
+    let platformUserRepo: { findOne: jest.Mock; update: jest.Mock };
+    const verify = (): jest.Mock =>
+      (service as unknown as { totp: { verify: jest.Mock } }).totp.verify;
+    const operator = (overrides: Record<string, unknown> = {}) => ({
+      id: 'p1',
+      passwordHash: '$2b$12$hash',
+      status: UserStatus.ACTIVE,
+      passwordResetRequired: false,
+      mfaEnabled: true,
+      mfaSecret: (service as any).encryptSecret('MFA'),
+      ...overrides,
     });
 
-    it('si el registro falla no entrega la credencial ni marca la clave como usada', async () => {
-      setupRunInTenantSchema({
-        findOne: jest.fn().mockResolvedValue(buildUser({ role: UserRole.ADMIN })),
-      });
-      (
-        service as unknown as { platformAuditService: { logWithin: jest.Mock } }
-      ).platformAuditService.logWithin.mockRejectedValueOnce(new Error('auditoría caída'));
-      mockRedis.set.mockClear();
-
-      await expect(
-        service.regenerateTenantAdminCredentials({
-          tenantId: 'tenant-uuid-1',
-          schemaName: 'tenant_test',
-          idempotencyKey: 'idem-key-audit-fail',
-          ...credentialActor,
-        }),
-      ).rejects.toThrow('auditoría caída');
-      expect(mockRedis.set).not.toHaveBeenCalled();
+    beforeEach(() => {
+      platformUserRepo = (
+        service as unknown as {
+          platformUserRepository: { findOne: jest.Mock; update: jest.Mock };
+        }
+      ).platformUserRepository;
+      platformUserRepo.findOne.mockResolvedValue(operator());
+      mockPlatformQuery.mockImplementation(platformQuery(false, 1));
     });
 
-    it('regenera el password temporal, lo marca como obligatorio y cachea la respuesta por idempotencia', async () => {
-      const adminUser = buildUser({
-        role: UserRole.ADMIN,
-        emailHash: 'admin-hash-1',
-        email: 'admin@iwana.co',
-      });
-      const { manager } = setupRunInTenantSchema({
-        findOne: jest.fn().mockResolvedValue(adminUser),
-        update: jest.fn().mockResolvedValue({ affected: 1 }),
-      });
+    it('un código válido se consume (marca de paso) sin registrar un ingreso', async () => {
+      verify().mockResolvedValueOnce({ valid: true, timeStep: 99 });
 
-      const result = await service.regenerateTenantAdminCredentials({
-        tenantId: 'tenant-uuid-1',
-        schemaName: 'tenant_test',
-        idempotencyKey: 'idem-key-1',
-        ...credentialActor,
-      });
+      await expect(service.assertPlatformOperatorTotp('p1', '123456')).resolves.toBeUndefined();
 
-      expect(result.adminEmail).toBe('admin@iwana.co');
-      expect(result.message).toMatch(/regeneradas/i);
-      expect(result.temporaryPassword).toMatch(/^IwN!a9-/);
-      expect(bcrypt.hash).toHaveBeenCalledWith(expect.stringMatching(/^IwN!a9-/), 12);
-      expect(manager.update).toHaveBeenCalledWith(
-        User,
-        adminUser.id,
-        expect.objectContaining({
-          passwordResetRequired: true,
-          passwordResetToken: null,
-          passwordResetTokenExpiresAt: null,
-          passwordResetExpiresAt: expect.any(Date),
-          failedLoginAttempts: 0,
-          lockedUntil: null,
-        }),
-      );
-      expect(mockRedis.set).toHaveBeenCalledWith(
-        'tenant-admin-credentials:tenant-uuid-1:idem-key-1',
-        expect.any(String),
-        'EX',
-        86400,
-      );
+      expect(
+        mockPlatformQuery.mock.calls.some(([sql]) => String(sql).includes('mfa_last_used_step')),
+      ).toBe(true);
+      const updates = (
+        (service as unknown as { platformUserRepository: { manager: { update: jest.Mock } } })
+          .platformUserRepository.manager.update as jest.Mock
+      ).mock.calls.map(([, , patch]) => patch as Record<string, unknown>);
+      expect(updates.every((patch) => !('lastLoginAt' in patch))).toBe(true);
     });
 
-    it('no vuelve a rotar si llega el mismo Idempotency-Key: rechaza con 409', async () => {
-      // La idempotencia debe impedir una segunda rotación, no reservir el
-      // secreto. Antes se cacheaba la respuesta entera 24h y la contraseña
-      // quedaba en claro en Redis, recuperable por quien repitiera la clave.
-      mockRedis.get.mockResolvedValueOnce(
-        JSON.stringify({
-          adminEmail: 'admin@isptest.co',
-          expiresAt: '2026-03-20T00:00:00.000Z',
-        }),
-      );
+    it('un código incorrecto da 403, cuenta el fallo y no consume el paso', async () => {
+      verify().mockResolvedValueOnce({ valid: false });
 
-      await expect(
-        service.regenerateTenantAdminCredentials({
-          tenantId: 'tenant-uuid-1',
-          schemaName: 'tenant_test',
-          idempotencyKey: 'idem-key-2',
-          ...credentialActor,
-        }),
-      ).rejects.toThrow(ConflictException);
+      await expect(service.assertPlatformOperatorTotp('p1', '000000')).rejects.toMatchObject({
+        status: 403,
+        response: { code: 'AUTH_MFA_CODE_INVALID' },
+      });
 
-      // Lo esencial: el reintento no vuelve a tocar la base ni rehashea.
-      expect(mockRunInTenantSchema).not.toHaveBeenCalled();
-      expect(bcrypt.hash).not.toHaveBeenCalled();
+      expect(
+        mockPlatformQuery.mock.calls.some(([sql]) =>
+          String(sql).includes('mfa_failed_attempts = mfa_failed_attempts + 1'),
+        ),
+      ).toBe(true);
     });
 
-    it('el rastro de idempotencia no contiene la contraseña', async () => {
-      mockRedis.get.mockResolvedValueOnce(null);
+    it('un código ya usado (paso consumido) da 403', async () => {
+      verify().mockResolvedValueOnce({ valid: true, timeStep: 99 });
+      mockPlatformQuery.mockImplementation(platformQuery(false, 0));
 
-      await service.regenerateTenantAdminCredentials({
-        tenantId: 'tenant-uuid-1',
-        schemaName: 'tenant_test',
-        idempotencyKey: 'idem-key-3',
-        ...credentialActor,
+      await expect(service.assertPlatformOperatorTotp('p1', '123456')).rejects.toMatchObject({
+        status: 403,
       });
+    });
 
-      const [, cachedPayload] = mockRedis.set.mock.calls.at(-1) as [string, string];
-
-      expect(cachedPayload).not.toMatch(/IwN!a9-/);
-      expect(JSON.parse(cachedPayload)).toEqual({
-        adminEmail: expect.any(String),
-        expiresAt: expect.any(String),
+    it('un operador sin MFA activo o inexistente no puede operar', async () => {
+      platformUserRepo.findOne.mockResolvedValueOnce(operator({ mfaEnabled: false }));
+      await expect(service.assertPlatformOperatorTotp('p1', '123456')).rejects.toMatchObject({
+        status: 403,
       });
+      platformUserRepo.findOne.mockResolvedValueOnce(null);
+      await expect(service.assertPlatformOperatorTotp('p1', '123456')).rejects.toMatchObject({
+        status: 403,
+      });
+      expect(verify()).not.toHaveBeenCalled();
+    });
+
+    it('un operador en espera por códigos incorrectos no verifica el código', async () => {
+      mockPlatformQuery.mockImplementation(platformQuery(true));
+
+      await expect(service.assertPlatformOperatorTotp('p1', '123456')).rejects.toMatchObject({
+        status: 403,
+      });
+      expect(verify()).not.toHaveBeenCalled();
     });
   });
 
@@ -3493,23 +3482,6 @@ describe('AuthService', () => {
 
       const dto = { email: 'inact@example.com', password: 'Passw0rd!' };
       await expect(service.login(dto)).rejects.toThrow(UnauthorizedException);
-    });
-  });
-
-  describe('regenerateTenantAdminCredentials() — branch adminUser no encontrado', () => {
-    it('lanza NotFoundException cuando el admin inicial no existe en el tenant', async () => {
-      setupRunInTenantSchema({
-        findOne: jest.fn().mockResolvedValue(null),
-      });
-
-      await expect(
-        service.regenerateTenantAdminCredentials({
-          tenantId: 'tenant-uuid-2',
-          schemaName: 'tenant_test',
-          idempotencyKey: 'idem-key-no-admin',
-          ...credentialActor,
-        }),
-      ).rejects.toThrow(NotFoundException);
     });
   });
 

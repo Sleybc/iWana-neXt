@@ -20,6 +20,7 @@ import { ConfigService } from '@nestjs/config';
 import { DocumentType, UserRole, UserStatus, USERS_BULK_CREATE_QUEUE } from '@iwana/shared';
 import { UsersService } from './users.service';
 import { AuditService } from '../audit/audit.service';
+import { PlatformAuditService } from '../audit/platform-audit.service';
 import { MailerService } from '../mailer/mailer.service';
 import { sanitizeAuditPayload } from '../audit/audit-sanitize.policy';
 import { SearchQueueService } from '../search/search-queue.service';
@@ -129,6 +130,10 @@ describe('UsersService.updateMe (Ola 2, P-07)', () => {
         UsersService,
         { provide: DataSource, useValue: {} },
         { provide: AuditService, useValue: auditServiceMock },
+        {
+          provide: PlatformAuditService,
+          useValue: { log: jest.fn().mockResolvedValue(undefined) },
+        },
         {
           provide: TenantService,
           useValue: {

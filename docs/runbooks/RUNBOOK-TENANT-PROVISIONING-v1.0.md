@@ -229,35 +229,53 @@ RESET search_path;
 
 ### Si el tenant quedó `ACTIVE` pero el ADMIN no recibió credenciales iniciales
 
-Actualmente el seed inicial crea el ADMIN y marca `passwordResetRequired=true`, pero la entrega automatizada por email todavía no es el camino operativo estable del repositorio. El workaround vigente y soportado es regenerar credenciales temporales por API, no consultar logs del worker.
+El seed inicial crea el ADMIN con una contraseña que nadie conoce y `passwordResetRequired=true`. La credencial se emite con la recuperación del administrador (ADR-120 D-7.4, P-5 opción A): es la única vía por la que la plataforma toca a un ADMIN, y exige un operador `SYSTEM_ADMIN` con MFA activo. No se consulta el log del worker.
 
 ```bash
 export API_BASE_URL="${API_BASE_URL:-http://localhost:3000/api/v1}"
 
-curl -X POST "$API_BASE_URL/tenants/<tenantId>/regenerate-admin-credentials" \
-  -H "Authorization: Bearer <access_token>" \
-  -H "Idempotency-Key: <uuid-unico>" \
-  -H "Content-Type: application/json"
+curl -X POST "$API_BASE_URL/tenants/<tenantId>/admin-recovery" \
+  -H "Authorization: Bearer <access_token_de_plataforma>" \
+  -H "Idempotency-Key: <uuid-unico, maximo 128 caracteres>" \
+  -H "Content-Type: application/json" \
+  -d '{"reason": "<motivo de 20 a 500 caracteres>", "totpCode": "<codigo vigente del operador>"}'
 ```
+
+Cuerpo:
+
+- `reason` (obligatorio, 20 a 500 caracteres): queda solo en la auditoría de plataforma y en la de la empresa.
+- `totpCode` (obligatorio): código TOTP vigente del operador. Se consume: no se puede reutilizar, y sin él la API responde 403.
+- `adminEmail` (solo si la empresa no tiene ningún ADMIN activo ni principal): correo del administrador nuevo. Con el principal presente se reactiva; sin él y sin ADMIN activo se crea uno con la plantilla de ADMIN y se designa principal.
+
+`Idempotency-Key` es obligatorio (400 si falta o supera 128 caracteres). Tope: 3 intentos por 10 minutos por operador y empresa (429); cuentan los fallidos.
 
 Respuesta esperada:
 
 ```json
 {
   "data": {
-    "message": "Credenciales temporales regeneradas para el ADMIN inicial del tenant.",
+    "outcome": "REACTIVATED",
     "adminEmail": "admin@tenant.com",
     "temporaryPassword": "<solo visible en esta respuesta>",
-    "expiresAt": "2026-03-18T12:00:00.000Z"
+    "expiresAt": "2026-03-18T12:00:00.000Z",
+    "message": "Acceso del administrador principal restablecido. Debe cambiar la contraseña y configurar el MFA al ingresar."
   }
 }
 ```
 
 Reglas operativas:
 
-- La credencial temporal regenerada debe tratarse como secreto operativo de un solo uso.
+- La credencial temporal vence a las 24 horas y debe tratarse como secreto operativo de un solo uso. La recuperación reinicia el MFA del administrador y cierra sus sesiones.
 - No registrarla en tickets, logs, chats ni documentos permanentes.
-- Si el cliente reintenta con el mismo `Idempotency-Key`, recibirá exactamente la misma respuesta mientras la ventana siga vigente.
+- Un reintento con la misma `Idempotency-Key` responde 409 y nunca vuelve a mostrar la contraseña: si se perdió, repetir con una clave nueva.
+- El alias `POST /tenants/<tenantId>/regenerate-admin-credentials` está deprecado: exige el mismo cuerpo (motivo y TOTP) y responde 400 si llega sin él.
+
+#### Paso de despliegue de la ola 7 (alta masiva firmada)
+
+Antes de desplegar la versión que firma los jobs de `users-bulk-create` (ADR-120 SEC-1):
+
+1. Definir `INTERNAL_QUEUE_SIGNING_KEY` en API y worker (obligatoria en producción; ver `RUNBOOK-INTERNAL-QUEUE-SIGNING-KEY-ROTATION-v1.0.md`).
+2. Drenar la cola `users-bulk-create`: los jobs encolados sin firma por la versión anterior se descartan al procesarse, así que no debe quedar ninguno pendiente ni activo al desplegar.
 
 ---
 

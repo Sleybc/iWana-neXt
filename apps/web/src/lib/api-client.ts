@@ -849,7 +849,7 @@ export const tenantApi = {
 
   // `getBootstrapCredentials` se eliminó junto con su endpoint: consultaba una
   // contraseña fija compartida por todas las empresas del despliegue. La
-  // credencial se emite ahora con `regenerateCredentials`, que la genera contra
+  // credencial se emite ahora con `recoverAdmin`, que la genera contra
   // la base y la muestra una sola vez.
 
   getSettings: (id: string) =>
@@ -888,10 +888,16 @@ export const tenantApi = {
     });
   },
 
-  regenerateCredentials: (id: string, idempotencyKey: string) =>
-    request<AdminCredentials>(`/tenants/${encodeURIComponent(id)}/regenerate-admin-credentials`, {
+  /**
+   * Recuperación del administrador de una empresa (ADR-120 D-7.4). Sustituye a
+   * `regenerate-admin-credentials`, que solo queda como alias deprecado. La contraseña temporal sale
+   * una sola vez en la respuesta; el motivo y el código del operador no se registran ni se guardan.
+   */
+  recoverAdmin: (id: string, payload: AdminRecoveryPayload, idempotencyKey: string) =>
+    request<AdminCredentials>(`/tenants/${encodeURIComponent(id)}/admin-recovery`, {
       method: 'POST',
       headers: { 'Idempotency-Key': idempotencyKey },
+      body: JSON.stringify(payload),
     }),
 
   waitForProvisioning: async (id: string, options: TenantProvisioningWaitOptions = {}) => {
@@ -1018,7 +1024,20 @@ export interface UpdateTenantSettingsPayload {
   };
 }
 
+/** Límites del motivo de la recuperación; espejo de `tenant-admin-recovery.dto.ts` del API. */
+export const ADMIN_RECOVERY_REASON_MIN = 20;
+export const ADMIN_RECOVERY_REASON_MAX = 500;
+
+export interface AdminRecoveryPayload {
+  reason: string;
+  totpCode: string;
+  /** Solo si la empresa no tiene ningún administrador activo: el correo del administrador nuevo. */
+  adminEmail?: string;
+}
+
 export interface AdminCredentials {
+  /** `REACTIVATED`: se reactivó al principal; `CREATED`: se creó un administrador nuevo. */
+  outcome: 'REACTIVATED' | 'CREATED';
   message: string;
   adminEmail: string;
   temporaryPassword: string;
@@ -1097,7 +1116,6 @@ export interface ResetUserPasswordPayload {
 
 export interface ResetUserPasswordResponse {
   temporaryPassword: string;
-  expiresAt?: string;
 }
 
 export interface GlobalSearchItem {

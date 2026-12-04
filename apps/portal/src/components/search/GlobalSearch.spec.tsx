@@ -1224,25 +1224,39 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
       expect(searchMock).toHaveBeenCalledTimes(1);
     });
 
-    it('Búsqueda DEC-4: la ayuda nombra usuarios solo al administrador; talento humano, sin módulo Usuarios ni nada que buscar, no consulta', async () => {
-      mockAccess(UserRole.HR, [AccessPermissionKey.USERS_READ]);
+    it('Búsqueda DEC-4: la ayuda nombra usuarios por `users.read`, no por rol (ADR-120 ola 7 D-8)', async () => {
+      // Con permisos vacíos un no ADMIN cae al filtrado estático (tripwire): se da otro permiso.
+      mockAccess(UserRole.HR, [AccessPermissionKey.SETTINGS_READ]);
       const user = setup();
       const { unmount } = render(<GlobalSearch />);
       await user.click(input());
 
+      // Sin `users.read` no hay módulo Usuarios ni nada que buscar: solo «Ir a».
       expect(screen.getByText('Ve directo a un módulo.')).toBeVisible();
-      // `GET /users` es solo del administrador: el menú no ofrece Usuarios aunque el perfil traiga `users.read`.
       expect(screen.queryByRole('option', { name: /^Usuarios/ })).not.toBeInTheDocument();
-      expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(['Inicio']);
       await user.type(input(), 'laura');
       await waitDebounce();
       expect(searchMock).not.toHaveBeenCalled();
       unmount();
 
-      mockAccess(UserRole.ADMIN, [AccessPermissionKey.USERS_READ]);
+      // Con la clave, un rol distinto de ADMIN también busca usuarios.
+      mockAccess(UserRole.HR, [AccessPermissionKey.SETTINGS_READ, AccessPermissionKey.USERS_READ]);
       render(<GlobalSearch />);
       await user.click(input());
       expect(screen.getByText('Busca usuarios, o ve directo a un módulo.')).toBeVisible();
+    });
+
+    it('Búsqueda DEC-4: con permisos vacíos y un usuario que no es ADMIN rige el filtrado estático del menú (tripwire), no un menú vacío', async () => {
+      mockAccess(UserRole.HR, []);
+      const user = setup();
+      render(<GlobalSearch />);
+      await user.click(input());
+
+      // Sin permisos conocidos el menú cae al filtrado estático: Inicio y Usuarios (sin techo de rol) se ofrecen.
+      expect(screen.getByRole('option', { name: /^Inicio/ })).toBeVisible();
+      expect(screen.getByRole('option', { name: /^Usuarios/ })).toBeVisible();
+      // La búsqueda de usuarios sigue atada a `users.read`: la ayuda no los nombra.
+      expect(screen.queryByText(/usuarios,/i)).not.toBeInTheDocument();
     });
 
     it('Búsqueda CA-28: Enter antes de la respuesta pide la búsqueda ya y abre la coincidencia exacta de ese texto', async () => {

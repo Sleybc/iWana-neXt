@@ -5077,15 +5077,19 @@ export const wfmApi = {
 export interface InternalUser {
   id: string;
   email: string;
-  role: string;
   status: string;
   tenantId: string;
-  mfaEnabled: boolean;
-  mfaRequired: boolean;
   isOperationalResource: boolean;
-  emailVerified: boolean;
-  passwordResetRequired: boolean;
-  lastLoginAt: string | null;
+  /**
+   * Campos de seguridad: el API los envía solo con `users.security.read` (ADR-120 ola 7, D-3).
+   * `undefined` significa «la respuesta no trae el dato», no «no» ni `null`.
+   */
+  role?: string | undefined;
+  mfaEnabled?: boolean | undefined;
+  mfaRequired?: boolean | undefined;
+  emailVerified?: boolean | undefined;
+  passwordResetRequired?: boolean | undefined;
+  lastLoginAt?: string | null | undefined;
   createdAt: string;
   updatedAt: string;
   deletedAt: string | null;
@@ -5111,9 +5115,12 @@ export interface GlobalSearchOptions {
   signal?: AbortSignal;
 }
 
-/** Usuario exportado: todos sus datos más los nombres de sus roles de empresa. */
-export interface InternalUserExportRow extends InternalUser {
-  companyRoles: string[];
+/**
+ * Usuario exportado: sus datos más los nombres de sus roles de empresa. Sin `tenantId` ni
+ * `deletedAt`, y los roles de empresa solo llegan con `users.security.read` (D-3).
+ */
+export interface InternalUserExportRow extends Omit<InternalUser, 'tenantId' | 'deletedAt'> {
+  companyRoles?: string[] | undefined;
 }
 
 export interface UsersExportResponse {
@@ -5357,10 +5364,11 @@ export interface EffectivePermissionSource {
 
 export interface EffectivePermissionsSummary {
   userId: string;
-  role: UserRole;
+  /** SEC7-01: el API omite `role` y `profileSources` sin `users.security.read`. */
+  role?: UserRole;
   effectivePermissions: AccessPermissionKey[];
   recoveryPermissions: AccessPermissionKey[];
-  profileSources: EffectivePermissionSource[];
+  profileSources?: EffectivePermissionSource[];
 }
 
 export interface UpdateInternalUserDto {
@@ -5376,6 +5384,12 @@ export interface UpdateInternalUserDto {
   mfaRequired?: boolean | undefined;
   isOperationalResource?: boolean | undefined;
 }
+
+/** Lista cerrada de `PATCH /users/:id/profile`: cualquier otro campo responde 403. */
+export type UpdateUserProfileDataDto = Pick<
+  UpdateInternalUserDto,
+  'firstName' | 'lastName' | 'phone' | 'jobTitle' | 'documentType' | 'documentNumber' | 'avatarUrl'
+>;
 
 export interface SettingsSection {
   key: SettingsSectionKey;
@@ -5702,6 +5716,23 @@ export const usersApi = {
   update: (id: string, dto: UpdateInternalUserDto, idempotencyKey: string, tenantSlug?: string) =>
     request<InternalUser>(
       `/users/${id}`,
+      {
+        method: 'PATCH',
+        headers: { 'Idempotency-Key': idempotencyKey },
+        body: JSON.stringify(dto),
+      },
+      tenantSlug,
+    ),
+
+  /** Datos de la persona con `users.data.manage` (ADR-120 ola 7, D-2): nunca campos de gobierno. */
+  updateProfile: (
+    id: string,
+    dto: UpdateUserProfileDataDto,
+    idempotencyKey: string,
+    tenantSlug?: string,
+  ) =>
+    request<InternalUser>(
+      `/users/${id}/profile`,
       {
         method: 'PATCH',
         headers: { 'Idempotency-Key': idempotencyKey },

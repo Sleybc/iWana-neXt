@@ -871,3 +871,159 @@ En serie, `--maxWorkers=1`, sin Turbo ni E2E. `Tests` cuenta solo los que pasan.
 - **Riesgo que queda:**
   - BL6-01;
   - un tenant con ACCOUNTANT o SALES sin plantilla estándar, que lo detecta el paso 2.
+
+## Ola 7 — Gobierno y transversales
+
+- **Encargo:** [PROMPT-MOD00-PERMISO-UNICO-OLA7-v1.0](../prompts/PROMPT-MOD00-PERMISO-UNICO-OLA7-v1.0.md), con las claves congeladas v1.0, SR7-01 a SR7-13 y la matriz de dispatch. Plan: sección «Ola 7».
+- **Migración tenant:** **235**.
+- **Rama:** rebasada sobre `main` en `410ea3b6`. Tiene un commit local, sin push.
+- **Base de integración:** la propia, `iwana_it_g7_ola7`.
+
+### Qué entró
+
+- **B1, claves y 235.**
+  - **17 claves nuevas:**
+    - usuarios: `users.export`, `users.security.read` y `users.data.manage`;
+    - configuración: `settings.priority.read`;
+    - auditoría: `audit.logs.read` y `audit.logs.export`;
+    - empresa: `tenant.read`, `tenant.summary.read`, `tenant.profile.manage`, `tenant.settings.manage` (`ADMIN_ONLY`), `tenant.branding.manage`, `tenant.catalog.manage` y `tenant.coverage.manage`;
+    - archivos: `media.generic.read`;
+    - terceros: `parties.read` y `parties.manage`.
+  - `users.read` sale de las plantillas SUPPORT, HR y AUDITOR. `access.permissions.read` y `access.profiles.read` salen de la de AUDITOR (D7.2).
+  - La 235 trae:
+    - el catálogo y las plantillas;
+    - la suspensión por usuario de `users.read` y de las lecturas de access-control fuera del techo (D7.4);
+    - ninguna traducción a las claves nuevas (SR7-11);
+    - el respaldo fila a fila y un `down` que se niega si un administrador ya escribió una clave nueva.
+  - Script nuevo: `pnpm db:adr120:ola7-pending`.
+- **B2, API.**
+  - D-1: las lecturas de usuarios se deciden por permiso. La plataforma se reconoce por `actor.type` (SR7-01).
+  - D-2: ruta nueva `PATCH /users/:id/profile` con `users.data.manage`, para una lista cerrada de campos (SR7-02 y SR7-03). Cualquier otro campo, aunque llegue en `null`, da 403 `USER_GOVERNANCE_FIELD_FORBIDDEN`. `avatarUrl` solo admite http y https.
+  - D-3 (SR-10): los campos de seguridad salen solo con `users.security.read`. Aplica a ficha, listado, `/search`, POST y PATCH, exportación, búsqueda del portal y permisos efectivos (SEC7-01). Filtrar u ordenar por ellos sin la clave da 403. La exportación tiene su propia clave, `users.export`.
+  - D-5 (SR-13): `PATCH tenants/me/settings` queda como gobierno (`ADMIN_ONLY`), porque activa el MFA para todo el tenant.
+  - D-6: la firma y el borrado de media pasan a lista blanca. **Cierra SEC5-06.**
+- **B3, P-5 con la opción A, SEC-1 y SEC-3.**
+  - La plataforma conserva la lectura, y el alta y la edición de usuarios que no son ADMIN, con todas las barreras del tenant:
+    - D3.2 y E-01, reconocidos por `actor.type`;
+    - el techo de anti escalada `ASSIGNABLE`, también en la masiva (SR7-08);
+    - el último ADMIN y el principal.
+  - **Ruta nueva `POST /tenants/:id/admin-recovery`**, con `@PlatformAudience(SYSTEM_ADMIN)`. Se describe en `RUNBOOK-TENANT-PROVISIONING-v1.0.md`. Lleva:
+    - motivo de 20 a 500 caracteres y TOTP del operador, que no se reutiliza;
+    - `Idempotency-Key` de 128 caracteres como máximo;
+    - throttle atómico de 3 intentos cada 10 minutos;
+    - `pg_advisory_xact_lock` por tenant;
+    - el estado final de SR7-06;
+    - auditoría en la plataforma y en el tenant, dentro de la transacción;
+    - aviso por correo a los ADMIN, sin la credencial.
+
+    El alias `regenerate-admin-credentials` queda deprecado: usa el mismo handler y el mismo cuerpo (SR7-07).
+  - **SEC-1:** la cola `users-bulk-create` se firma con HMAC-SHA256 sobre el payload completo. Lleva etiqueta de dominio, emisión con antigüedad máxima, `schemaName` derivado y falla cerrado (SR7-09). La canonicalización está en `@iwana/shared`; la firma, en el API.
+  - **SEC-3 (SR7-10):** el último ADMIN se protege con un bloqueo por tenant en PATCH, DELETE y en la recuperación. Responde 409 a cualquier actor.
+- **B4, retiro de techos.**
+  - 46 rutas pierden `@Roles`. Conservan `@Roles(ADMIN)` las de `users.manage`, las escrituras de access-control y `PATCH tenants/me/settings`.
+  - `PermissionsGuard` llega a audit, configuration, media, parties y tenant (SR7-12).
+  - Los controladores de auditoría pasan a `audit-http.module.ts` para no crear el ciclo `AuditModule`↔`AccessControlModule`.
+  - El gate de autoridad baja de **70 a 31 pendientes**: quedan los 30 de WFM y `POST /portal/search`, que pasan a la ola 8.
+  - `PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP` queda vacío y el contrato de búsqueda pasa a la versión 4.
+- **B5, portal y web.**
+  - **Portal:** el menú «Usuarios», Usuarios, Accesos, Marca, la ficha de empresa, el historial y los avisos de auditoría, y el grupo «usuarios» de la búsqueda se deciden por permiso. El CSV tolera que falten los campos de seguridad.
+  - **Web:** la consola de plataforma no ofrece acciones sobre usuarios ADMIN. La recuperación pide motivo y TOTP, y muestra la clave temporal una sola vez. Los E2E y los scripts pasan a `admin-recovery`, con el helper `scripts/lib/tenant-admin-recovery.mjs`.
+
+### Decisiones tomadas durante la ola
+
+| Decisión | Quién | Motivo |
+| --- | --- | --- |
+| P-5: opción A, «barreras + recuperación» | Usuario responsable, 2026-12-03 | Cierra la excepción reconocida rompiendo lo mínimo de `apps/web`. Registrado en PRD-MOD00 §4.3.5 |
+| `PATCH /users/:id/profile` como ruta propia, en lugar de un PATCH mixto | AI-EM-ARCH, por SR7-02 | El PATCH mixto rompía la regla 3 del gate y el decorador «cualquiera de» es del suscriptor |
+| `PATCH tenants/me/settings` entero `ADMIN_ONLY`, sin dividir por campo | AI-EM-ARCH | Hoy solo lo usa ADMIN y nadie pidió delegarlo |
+| Ciclo de auditoría resuelto con un módulo HTTP propio, no registrado como excepción | AI-EM-ARCH, por B7 | AGENTS.md prohíbe los ciclos |
+| `LAST_ADMIN_ACCESS_LOCKOUT` pasa de 403 a 409 en PATCH y en DELETE | AI-EM-ARCH | Mismo error en las dos rutas, con el bloqueo por tenant |
+| E2E vivos: tras la recuperación se limpia el MFA del ADMIN efímero | `sr-qa` | La recuperación exige MFA (SR7-06). Es un atajo solo de prueba |
+
+### Diferencias de acceso (foto congelada)
+
+1. **Suspensiones D7.4:** `users.read`, `access.permissions.read` y `access.profiles.read` fuera del techo. En la base de desarrollo hay 0.
+2. **Exportación:** sin `users.security.read` no salen los campos de seguridad, y nunca salen `tenantId` ni `deletedAt`.
+3. **P-5:** la plataforma pierde en `/users` lo de nivel ADMIN y gana la ruta de recuperación.
+4. **Media:** `signed-url` y el borrado solo sirven usos genéricos.
+
+En `allowed` no cambia nada. La foto suma 125 diferencias de metadatos (`@Roles`, `@Permissions` y guards) más la ruta nueva `PATCH /users/:id/profile`.
+
+### Revisiones
+
+| Bloque | Veredicto | Resultado |
+| --- | --- | --- |
+| G-2, `sec-eng` sobre el encargo | GO condicionado | SR7-01 a SR7-13 incorporadas |
+| B6, `test-change-reviewer` | Con hallazgos | H1 corregido: la consola web ofrecía guardar sobre un ADMIN. H2 a H5 corregidos con pruebas |
+| B7, `boundary-reviewer` | GO condicionado | Ciclo de módulos, revocación por el puerto de auth, lectura del principal bajo bloqueo y comentario: corregidos |
+| B7, `contract-drift-reviewer` | Con deriva | M-1 a M-4 y m-1 a m-4 corregidos: versión 4 de la búsqueda, `avatarUrl` y etiquetas de módulo |
+| B8, `sec-eng` | GO condicionado | SEC7-01 a SEC7-06 corregidos. SEC7-07 aceptado: la auditoría de plataforma por mejor esfuerzo es el patrón previo del interceptor |
+
+Una vez aplicadas las correcciones, los revisores no hicieron una segunda pasada.
+
+### Pruebas B0 → B9
+
+Corrida del 2026-12-03/04 en serie, con `--maxWorkers=1` y sin Turbo ni E2E. `Tests` cuenta solo los que pasan.
+
+| Paquete | Suites | Tests | Skipped | Rojos en B9 |
+| --- | --- | --- | --- | --- |
+| `@iwana/shared` | 72 → 73 | 972 → 975 | 0 → 0 | 0 |
+| `@iwana/db` | 95 → 95 | 498 → 498 | 0 → 0 | 0 |
+| `@iwana/api` | 713 → 720 | 10126 → 10314 | 11 → 11 | 0 |
+| `@iwana/api` (solo `*.arch.spec.ts`) | 15 → 15 | 161 → 170 | 0 → 0 | 0 |
+| `@iwana/portal` | 485 → 488 | 5937 → 5975 | 1 → 1 | 0 |
+| `@iwana/web` | 46 → 46 | 416 → 425 | 0 → 0 | 0 |
+| `@iwana/api` integración PostgreSQL | 148 → 150 | 1221 → 1235 | 36 → 36 | Las 2 de entorno de B0 |
+| `@iwana/db` integración PostgreSQL | 100 → 101 | 430 → 437 | 0 → 0 | Las 4 de entorno de B0 |
+| `pnpm test:tooling` | — | 359 | 0 | 0 |
+
+- **Rojos de entorno:** son los de las suites que exigen `DB_NAME=test`.
+  - api: `platform-access-settings` y `tenant-active-at-close`;
+  - db: 029, 031, 037 y 038.
+- **Inestable fuera del diff:** `CalendarSiteHoursPanel.spec.tsx` falló una vez en la corrida de corrección del portal. Pasó aislada dos veces y también en B9.
+- **235:** 7 de 7 en integración, con `up → down → up` probado y el `down` que se niega si hay una clave nueva escrita.
+- **Typecheck y lint:** shared, db, api, worker, portal y web con exit 0 y sin errores. `sync:agents:check` y `sync:mcp:check` en verde.
+- **Cobertura unitaria focal (líneas / ramas):** users 90,7 / 84,9; access-control 88,7 / 71,5; tenant 81,7 / 71,4; audit 91,4 / 66,3. `tenant-admin-recovery.service`: 99,1 / 90,9. Las ramas de access-control, tenant y audit quedan bajo el 80 %.
+- **PII en logs:** se añaden 3 `logger`, que solo registran `jobId`, `tenantId` y el error resumido. El motivo, la clave temporal y el TOTP no se loguean.
+- **Scripts contra `iwana_it_g7_ola7`:**
+  - `db:adr120:ola7-pending`: `aplicada_235: true`, `marcados: 0`;
+  - `db:adr120:cross-category-count`: `total: 0`.
+- **Tamaño del cambio:** 192 archivos, +11126 / −2672, con docs y foto incluidos. Sin docs ni foto son 188 archivos, +10957 / −2654.
+
+### Atajos con límite
+
+- `// atajo:` si `setPrincipalAdminUserId` falla tras el commit al crear un ADMIN, el reintento recibe 409 `NOT_APPLICABLE`.
+- El throttle de la recuperación es un contador propio en Redis, porque el throttler global corre antes de la autenticación.
+- `access_governance_keys_backup_235` queda en cada tenant.
+- El helper E2E limpia el MFA del ADMIN efímero tras la recuperación, solo en tenants de prueba.
+
+### Deuda nueva y backlog
+
+| Severidad | Deuda |
+| --- | --- |
+| **Alta, escalada** | **Contención de un ADMIN comprometido.** Con E-01 y la opción A, nadie puede desactivar ni degradar a otro ADMIN, y la recuperación solo restablece al principal. sec-eng y AI-EM-ARCH recomiendan que la recuperación sume «suspender o degradar un ADMIN que no es el principal», con los mismos controles. Está pendiente de la decisión del usuario |
+| **Media, escalada** | **P5-4:** la búsqueda por documento exacto de `GET /crm/expedientes?documentNumber=` y del proveedor de oportunidades sigue sin `lookup`. Exigirla le quitaba esa búsqueda a AUDITOR (`[BLOQUEO]`). La recomendación es A': dar `lookup` a la plantilla de AUDITOR, que no gana nada porque no tiene `list`. Está pendiente de decisión |
+| Media | Los specs vivos E2E y el provisionamiento operativo solo se probaron con la API simulada. Exigen `E2E_PLATFORM_TOTP_SECRET` |
+| Baja | Las ramas de access-control, tenant y audit quedan bajo el 80 %, en la medición focal |
+| Baja | `@iwana/ui` no tiene Textarea, y el motivo de la recuperación usa un elemento propio (ds-owner) |
+| Baja | Las etiquetas «Historial de cambios», «Empresa», «Archivos», «Terceros», «Red» y «Datos personales» del editor de perfiles están sin revisar por prod-ux |
+| Baja | `resetPassword` revoca tokens con `manager.update(RefreshToken)` en lugar del método nuevo de `AuthService` |
+| Baja | `PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP` sigue exportado y vacío |
+| Baja | De sec-eng (G-2): la evidencia de OT con bucket público, el nombre actual del actor en la auditoría, y la finalidad de `audit.logs.read` sobre los deltas saneados |
+
+### Despliegue al estable (pendiente)
+
+1. Push y G6.5 antes de desplegar, porque la 235 cambia plantillas y crea suspensiones. Según la memoria del proyecto, el push se hace al terminar todas las olas, y lo ordena el usuario.
+2. Definir `INTERNAL_QUEUE_SIGNING_KEY` y vaciar la cola `users-bulk-create` antes de desplegar: un trabajo sin firma se descarta.
+3. Antes de migrar, correr `pnpm db:adr120:ola7-pending` por tenant. También hay que contar los usuarios internos sin plantilla (SR7-13): pierden `tenants/me`, `settings-sections`, `signed-url` y `audit-logs`. El conteo se anota aquí, sin PII.
+4. Migrar y arrancar el API, que vacía la caché. Después, `pnpm db:adr120:cross-category-count`.
+5. Los operadores de plataforma necesitan su MFA activo para usar la recuperación.
+
+### Cierre
+
+- **Qué se omitió:** E2E, verificación en el navegador, y una segunda pasada de los revisores sobre las correcciones.
+- **Qué no se verificó:**
+  - la 235 y los scripts contra datos reales del estable;
+  - las suites que exigen `DB_NAME=test`;
+  - el aviso por correo de la recuperación, con un SMTP real.
+- **Riesgo que queda:** la contención de un ADMIN comprometido y P5-4, los dos escalados.

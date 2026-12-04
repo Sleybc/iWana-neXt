@@ -40,6 +40,12 @@ import {
   ACCESS_OLA6_234_TEMPLATE_REMOVED,
   OLA6_234_CEILINGS,
 } from '../../../../../packages/database/src/migrations/tenant/234_access_commercial_keys';
+import {
+  ACCESS_OLA7_235_CATALOG,
+  ACCESS_OLA7_235_TEMPLATE_ADDED,
+  ACCESS_OLA7_235_TEMPLATE_REMOVED,
+  OLA7_235_CEILINGS,
+} from '../../../../../packages/database/src/migrations/tenant/235_access_governance_keys';
 
 const MODULES_ROOT = join(__dirname, '..');
 
@@ -354,7 +360,7 @@ describe('invariante catálogo MOD00_ACCESS_V2', () => {
     expect(roles).not.toContain(UserRole.INVESTOR);
   });
 
-  it('ADMIN V2 contiene 129 claves y descripciones promovidas sin "en fase futura"', () => {
+  it('ADMIN V2 contiene 145 claves y descripciones promovidas sin "en fase futura"', () => {
     // 52: +billing.courtesies.manage (spec MOD14 2026-11-12 D5).
     // 80: ADR-120 ola 1 suma 29 claves de CRM Suscriptores y retira crm.subscribers.manage.
     // +4: la ola 2 divide migration.import.manage en tres y suma dos de privacidad (D-3, D-4).
@@ -362,7 +368,8 @@ describe('invariante catálogo MOD00_ACCESS_V2', () => {
     // +17: la ola 4 suma 17 claves de tareas, órdenes y soporte (ADR-120, migración 232).
     // +18: la ola 5 suma 18 claves de oportunidades, contratos y cotizaciones (migración 233).
     // +8: la ola 6 suma 8 claves de comercial e impuestos (migración 234).
-    expect(ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2[UserRole.ADMIN]).toHaveLength(129);
+    // +16: la ola 7 suma 16 claves de gobierno y transversales, una de ellas ADMIN_ONLY (migración 235).
+    expect(ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2[UserRole.ADMIN]).toHaveLength(145);
     const promoted = [
       AccessPermissionKey.COMMERCIAL_CATALOG_READ,
       AccessPermissionKey.COMMERCIAL_CATALOG_MANAGE,
@@ -553,13 +560,24 @@ const CONTROLLERS_WITHOUT_ROLES_CEILING = [
   'taxation/taxation.controller.ts',
   'taxation/tax-rules.controller.ts',
   'taxation/commercial-tax-alias.controller.ts',
+  // Ola 7 (ADR-120): auditoría, configuración, media y terceros. `tenants/me` y usuarios, abajo.
+  'audit/audit.controller.ts',
+  'configuration/configuration.controller.ts',
+  'media/media.controller.ts',
+  'parties/parties.controller.ts',
 ];
 /**
  * Organización conserva `@Roles(ADMIN)` solo en las dos rutas `ADMIN_ONLY` de asignaciones
  * (regla 3 de `permission-authority.arch.spec.ts`); el resto de sus handlers no tiene techo.
+ * Ola 7: usuarios, access-control y `tenants` también (gobierno `ADMIN_ONLY` y, en `tenants`,
+ * las rutas de plataforma); sus lecturas y `tenants/me` por permiso no tienen techo.
  */
 const CONTROLLERS_WITHOUT_ROLES_CEILING_EXCEPT_ADMIN_ONLY = [
   'organization/organization.controller.ts',
+  'users/users.controller.ts',
+  'users/users-bulk.controller.ts',
+  'access-control/access-control.controller.ts',
+  'tenant/tenant.controller.ts',
 ];
 const withoutRolesCeiling = (file: string): boolean =>
   [
@@ -587,7 +605,7 @@ describe('invariante Fase 2 — doble guard y excepciones D7', () => {
     AccessPermissionKey.BILLING_DASHBOARD_READ,
   ];
 
-  it('todo handler con @Permissions declara también @Roles, salvo los controladores sin techo (olas 1 a 6)', () => {
+  it('todo handler con @Permissions declara también @Roles, salvo los controladores sin techo (olas 1 a 7)', () => {
     const violators = handlers.filter(
       (h) => h.permissions.length > 0 && h.roles.length === 0 && !withoutRolesCeiling(h.file),
     );
@@ -884,11 +902,12 @@ describe('migración 230 frente a la constante (ADR-120 ola 2)', () => {
         ...Object.keys(OLA4_232_CEILINGS),
         ...Object.keys(OLA5_233_CEILINGS),
         ...Object.keys(OLA6_234_CEILINGS),
+        ...Object.keys(OLA7_235_CEILINGS),
       ].sort(),
     );
   });
 
-  it('el techo con el que el API levanta suspensiones es el de la 230 a la 234 (C4)', () => {
+  it('el techo con el que el API levanta suspensiones es el de la 230 a la 235 (C4)', () => {
     const sorted = (map: Record<string, readonly string[]>) =>
       Object.fromEntries(Object.entries(map).map(([key, roles]) => [key, [...roles].sort()]));
     expect(sorted(SUSPENSION_CEILINGS)).toEqual(
@@ -898,6 +917,7 @@ describe('migración 230 frente a la constante (ADR-120 ola 2)', () => {
         ...OLA4_232_CEILINGS,
         ...OLA5_233_CEILINGS,
         ...OLA6_234_CEILINGS,
+        ...OLA7_235_CEILINGS,
       }),
     );
   });
@@ -968,6 +988,88 @@ describe('migración 234 frente a la constante (ADR-120 ola 6, SR6-03)', () => {
   });
 });
 
+describe('migración 235 frente a la constante (ADR-120 ola 7)', () => {
+  const olaKeys = new Set(ACCESS_OLA7_235_CATALOG.map(([key]) => key));
+
+  it('siembra las mismas claves, módulo, acción, descripción, disponibilidad y finalidad', () => {
+    expect(ACCESS_OLA7_235_CATALOG).toHaveLength(17);
+    for (const [
+      key,
+      moduleKey,
+      action,
+      description,
+      purpose,
+      availability,
+    ] of ACCESS_OLA7_235_CATALOG) {
+      expect(MOD00_ACCESS_V2_CATALOG.find((entry) => entry.permissionKey === key)).toMatchObject({
+        moduleKey,
+        action,
+        description,
+        availability,
+      });
+      expect(PERSONAL_DATA_PERMISSION_PURPOSES[key as AccessPermissionKey] ?? null).toBe(purpose);
+      expect(description.length).toBeLessThanOrEqual(240);
+    }
+  });
+
+  it('cada una de las 9 plantillas queda en la constante como la deja la 235', () => {
+    // Lo que cada plantilla tenía de la ola antes de la 235 (la matriz V2 de la ola 6).
+    const reads = [
+      AccessPermissionKey.USERS_READ,
+      AccessPermissionKey.ACCESS_PERMISSIONS_READ,
+      AccessPermissionKey.ACCESS_PROFILES_READ,
+    ];
+    const before: Partial<Record<UserRole, string[]>> = {
+      [UserRole.ADMIN]: reads,
+      [UserRole.SUPPORT]: [AccessPermissionKey.USERS_READ],
+      [UserRole.HR]: [AccessPermissionKey.USERS_READ],
+      [UserRole.AUDITOR]: reads,
+    };
+    const touched = new Set<string>([...olaKeys, ...reads]);
+    expect(MOD00_ACCESS_V2_SYSTEM_ROLE_TEMPLATES).toHaveLength(9);
+    for (const template of MOD00_ACCESS_V2_SYSTEM_ROLE_TEMPLATES) {
+      const role = template.baseRoleConstraint;
+      const removed = ACCESS_OLA7_235_TEMPLATE_REMOVED[role] ?? [];
+      expect({
+        role,
+        keys: template.permissionKeys.filter((key) => touched.has(key)).sort(),
+      }).toEqual({
+        role,
+        keys: [
+          ...(before[role] ?? []).filter((key) => !removed.includes(key)),
+          ...(ACCESS_OLA7_235_TEMPLATE_ADDED[role] ?? []),
+        ].sort(),
+      });
+    }
+  });
+
+  it('ninguna plantilla excede el techo de hoy de cada clave de la ola, y la ADMIN_ONLY no va en ninguna', () => {
+    for (const template of MOD00_ACCESS_V2_SYSTEM_ROLE_TEMPLATES) {
+      expect(template.permissionKeys).not.toContain(AccessPermissionKey.TENANT_SETTINGS_MANAGE);
+      if (template.baseRoleConstraint === UserRole.ADMIN) continue;
+      for (const key of template.permissionKeys.filter((candidate) => olaKeys.has(candidate))) {
+        expect({ role: template.baseRoleConstraint, key, inCeiling: true }).toEqual({
+          role: template.baseRoleConstraint,
+          key,
+          inCeiling: (OLA7_235_CEILINGS[key] ?? []).includes(template.baseRoleConstraint),
+        });
+      }
+    }
+  });
+
+  it('SUPPORT, HR y AUDITOR ya no traen users.read, y AUDITOR tampoco las lecturas de access-control (D7.2)', () => {
+    const keysOf = (role: UserRole): readonly AccessPermissionKey[] =>
+      MOD00_ACCESS_V2_SYSTEM_ROLE_TEMPLATES.find((template) => template.baseRoleConstraint === role)
+        ?.permissionKeys ?? [];
+    for (const role of [UserRole.SUPPORT, UserRole.HR, UserRole.AUDITOR]) {
+      expect(keysOf(role)).not.toContain(AccessPermissionKey.USERS_READ);
+    }
+    expect(keysOf(UserRole.AUDITOR)).not.toContain(AccessPermissionKey.ACCESS_PERMISSIONS_READ);
+    expect(keysOf(UserRole.AUDITOR)).not.toContain(AccessPermissionKey.ACCESS_PROFILES_READ);
+    expect(keysOf(UserRole.ADMIN)).toContain(AccessPermissionKey.USERS_READ);
+  });
+});
+
 describe('permiso de cortesías (spec MOD14 2026-11-12 D5)', () => {
   const key = AccessPermissionKey.BILLING_COURTESIES_MANAGE;
   const granted = [UserRole.ADMIN, UserRole.ACCOUNTANT];
@@ -1012,7 +1114,7 @@ describe('autoridad por permiso: ADMIN_ONLY y datos personales (ADR-120, PRD-MOD
       'utf8',
     ).replace(/\s+/gu, ' ');
 
-  it('el catálogo V2 marca ADMIN_ONLY exactamente las seis claves del contrato', () => {
+  it('el catálogo V2 marca ADMIN_ONLY exactamente las siete claves del contrato', () => {
     const adminOnly = MOD00_ACCESS_V2_CATALOG.filter(
       (entry) => entry.availability === AccessPermissionAvailability.ADMIN_ONLY,
     ).map((entry) => entry.permissionKey);
@@ -1056,7 +1158,8 @@ describe('autoridad por permiso: ADMIN_ONLY y datos personales (ADR-120, PRD-MOD
     // sensible de privacidad.
     // 68: la ola 4 suma 10 claves de tareas, órdenes y soporte (migración 232).
     // 79: la ola 5 suma 11 claves de oportunidades, contratos y cotizaciones (migración 233).
-    expect(marked).toHaveLength(79);
+    // 86: la ola 7 suma 7 claves de usuarios, auditoría y terceros (migración 235).
+    expect(marked).toHaveLength(86);
     expect(marked).not.toContain(AccessPermissionKey.CRM_SUBSCRIBERS_MANAGE);
     expect(marked).not.toContain(AccessPermissionKey.CRM_CONTRACTS_PENDING_SIGNATURE_NOTIFY);
     const catalogKeys = new Set<string>(
@@ -1080,8 +1183,11 @@ describe('autoridad por permiso: ADMIN_ONLY y datos personales (ADR-120, PRD-MOD
       ...OLA2_230_CATALOG.map(([key]) => key),
       ...ACCESS_OLA4_232_CATALOG.map(([key]) => key),
       ...ACCESS_OLA5_233_CATALOG.map(([key]) => key),
+      ...ACCESS_OLA7_235_CATALOG.map(([key]) => key),
     ]);
     seededBy228.delete(AccessPermissionKey.CRM_SUBSCRIBERS_READ);
+    // `users.read` ya lo sembraba la 225: la 235 solo cambia su descripción.
+    seededBy228.delete(AccessPermissionKey.USERS_READ);
     for (const [key, text] of Object.entries(PERSONAL_DATA_PERMISSION_PURPOSES)) {
       if (seededBy228.has(key)) continue;
       expect(source).toContain(`'${key}', '${text}'`);
@@ -1100,13 +1206,20 @@ describe('autoridad por permiso: ADMIN_ONLY y datos personales (ADR-120, PRD-MOD
         ([key]) => key,
       ),
     );
+    const by235 = new Set(
+      ACCESS_OLA7_235_CATALOG.filter(
+        ([, , , , , availability]) => availability === 'ADMIN_ONLY',
+      ).map(([key]) => key),
+    );
     for (const key of ADMIN_ONLY_PERMISSION_KEYS) {
-      if (by230.has(key)) continue;
+      if (by230.has(key) || by235.has(key)) continue;
       expect(source).toContain(`'${key}'`);
     }
     expect([...by230].sort()).toEqual(
       ADMIN_ONLY_PERMISSION_KEYS.filter((key) => key.startsWith('migration.')).sort(),
     );
+    // La ola 7 añade `tenant.settings.manage` (D-5): la siembra la 235 como `ADMIN_ONLY`.
+    expect([...by235]).toEqual([AccessPermissionKey.TENANT_SETTINGS_MANAGE]);
     expect(source).toContain(`'${AccessPermissionKey.MIGRATION_IMPORT_MANAGE}'`);
   });
 });

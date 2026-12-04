@@ -8,6 +8,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { platformAccessToken } from '../../scripts/lib/platform-session.mjs';
+import { provisionTenantAdminAccess } from '../../scripts/lib/tenant-admin-recovery.mjs';
 
 // Se reutilizan el fixture ZIP sintético y el UISP falso https del módulo (apps/api, CommonJS).
 // El cargador ESM de Playwright no transpila fuera de este paquete: se transpila aquí cada archivo
@@ -311,26 +312,18 @@ async function createDisposableTenant(): Promise<void> {
     )
     .toBe('ACTIVE');
 
-  const credential = await expectJson<{ adminEmail: string; temporaryPassword: string }>(
-    `/tenants/${created.id}/regenerate-admin-credentials`,
-    'POST',
-    200,
-    { headers: { ...apiHeaders(platformToken), 'Idempotency-Key': randomUUID() } },
-  );
   tenantAdminPassword = `Qa9!${randomBytes(18).toString('hex')}`;
-  const initial = await expectJson<{ accessToken: string }>('/auth/login', 'POST', 200, {
-    headers: { 'X-Tenant-Slug': TENANT_SLUG },
-    data: { email: credential.adminEmail, password: credential.temporaryPassword },
+  // `admin-recovery` (ADR-120 ola 7): motivo y TOTP del operador. La recuperación deja al
+  // administrador con MFA exigido; el helper lo inscribe, quita la exigencia y lo desactiva, para
+  // que el navegador entre con clave sola como antes.
+  const admin = await provisionTenantAdminAccess({
+    apiUrl: `${API_BASE_URL}${API_PREFIX}`,
+    platformToken: platformToken!,
+    tenantId: created.id,
+    slug: TENANT_SLUG,
+    newPassword: tenantAdminPassword,
   });
-  await expectJson('/auth/change-password', 'POST', 200, {
-    headers: apiHeaders(initial.accessToken, TENANT_SLUG),
-    data: { currentPassword: credential.temporaryPassword, newPassword: tenantAdminPassword },
-  });
-  const session = await expectJson<{ accessToken: string }>('/auth/login', 'POST', 200, {
-    headers: { 'X-Tenant-Slug': TENANT_SLUG },
-    data: { email: credential.adminEmail, password: tenantAdminPassword },
-  });
-  tenantAdminToken = session.accessToken;
+  tenantAdminToken = admin.accessToken;
   importerId = jwtSubject(tenantAdminToken);
 
   // Destinos de las equivalencias del lote: un plan con precio y una etiqueta del catálogo.

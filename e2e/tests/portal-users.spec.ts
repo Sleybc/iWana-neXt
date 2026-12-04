@@ -20,6 +20,7 @@
  */
 
 import { expect, test } from '@playwright/test';
+import { mockEffectivePermissions } from './helpers/effective-permissions';
 import { seedPortalSession } from './helpers/portal-session';
 
 // ---------------------------------------------------------------------------
@@ -358,6 +359,25 @@ async function setupAuthenticatedAdminMocks(
       contentType: 'application/json',
       body: JSON.stringify({ code: 'E2E_UNMOCKED', message: route.request().url() }),
     });
+  });
+
+  // ADR-120 ola 7 (D-9): la pantalla de usuarios decide por clave y no por rol ADMIN. Se registra
+  // después del comodín, que si no responde 404 a las claves del propio usuario.
+  await mockEffectivePermissions(page, {
+    userId: 'user-admin-uuid-001',
+    role: 'ADMIN',
+    effectivePermissions: [
+      'settings.read',
+      'users.read',
+      'users.export',
+      'users.security.read',
+      'users.data.manage',
+      'users.manage',
+      'access.permissions.read',
+      'access.profiles.read',
+      'access.profiles.manage',
+      'access.assignments.manage',
+    ],
   });
 }
 

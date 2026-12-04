@@ -340,6 +340,8 @@ async function setupCalendarMocks(page: Page) {
             'settings.read',
             'organization.sites.read',
             'organization.hours.manage',
+            // ADR-120 ola 7 (D-9): la ficha de la empresa del menú sale de `tenant.read`.
+            'tenant.read',
           ],
           recoveryPermissions: [],
           profileSources: [],

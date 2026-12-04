@@ -38,10 +38,7 @@ import {
   numberOrNull,
   slugify,
 } from '@/lib/tenant-form-validation';
-import {
-  getTenantCredentialIdempotencyKey,
-  type TenantCredentialIdempotencyState,
-} from '@/lib/tenant-idempotency';
+import { AdminRecoveryDialog } from './AdminRecoveryDialog';
 import { CredentialsModal } from './CredentialsModal';
 import { TenantCreateSummary } from './TenantCreateSummary';
 
@@ -95,11 +92,11 @@ export function TenantCreateForm() {
   const [createdTenant, setCreatedTenant] = useState<TenantListItem | null>(null);
   const [isPolling, setIsPolling] = useState(false);
   const [credentials, setCredentials] = useState<AdminCredentials | null>(null);
+  const [recoveryOpen, setRecoveryOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [activeSection, setActiveSection] = useState<TenantCreateSection>('esencial');
   const provisioningAbortRef = useRef<AbortController | null>(null);
-  const credentialIdempotencyRef = useRef<TenantCredentialIdempotencyState | null>(null);
 
   useEffect(() => {
     return () => provisioningAbortRef.current?.abort();
@@ -318,25 +315,6 @@ export function TenantCreateForm() {
       if (provisioningAbortRef.current === provisioningAbortController) {
         provisioningAbortRef.current = null;
       }
-    }
-  };
-
-  const getCredentials = async () => {
-    if (!createdTenant) return;
-
-    try {
-      credentialIdempotencyRef.current = getTenantCredentialIdempotencyKey(
-        credentialIdempotencyRef.current,
-        createdTenant.id,
-        () => crypto.randomUUID(),
-      );
-      const creds = await tenantApi.regenerateCredentials(
-        createdTenant.id,
-        credentialIdempotencyRef.current.key,
-      );
-      setCredentials(creds);
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'No fue posible regenerar credenciales.');
     }
   };
 
@@ -731,7 +709,7 @@ export function TenantCreateForm() {
                 {/* "Ver acceso inicial" desapareció con su endpoint: consultaba
                     una contraseña fija compartida por todas las empresas. Emitir
                     la credencial es ahora el único camino, y la muestra una vez. */}
-                <Button type="button" variant="secondary" onClick={getCredentials}>
+                <Button type="button" variant="secondary" onClick={() => setRecoveryOpen(true)}>
                   Emitir credenciales de acceso
                 </Button>
                 <Button
@@ -764,6 +742,18 @@ export function TenantCreateForm() {
         provisioningStatus={provisioningStatus}
       />
 
+      {createdTenant && (
+        <AdminRecoveryDialog
+          open={recoveryOpen}
+          tenantId={createdTenant.id}
+          tenantName={createdTenant.name}
+          onClose={() => setRecoveryOpen(false)}
+          onRecovered={(issued) => {
+            setRecoveryOpen(false);
+            setCredentials(issued);
+          }}
+        />
+      )}
       <CredentialsModal credentials={credentials} onClose={() => setCredentials(null)} />
     </div>
   );

@@ -2,6 +2,7 @@ import { act, fireEvent, render as renderComponent, screen, waitFor } from '@tes
 import { TooltipProvider } from '@iwana/ui';
 import type { ReactElement } from 'react';
 import userEvent from '@testing-library/user-event';
+import { AccessPermissionKey } from '@iwana/shared';
 import { NotificationBell } from './NotificationBell';
 import { __resetAuditFeedCacheForTests } from '@/lib/audit-feed-cache';
 
@@ -33,6 +34,31 @@ jest.mock('@/lib/api-client', () => {
   };
 });
 
+/** Sin valor devuelve el contexto sin proveedor (degradado: rige el techo estático de antes). */
+const mockUsePermissions = jest.fn();
+jest.mock('@/components/access-control/permissions-context', () => {
+  const actual = jest.requireActual<
+    typeof import('@/components/access-control/permissions-context')
+  >('@/components/access-control/permissions-context');
+  return {
+    ...actual,
+    usePermissions: () =>
+      (mockUsePermissions() as ReturnType<typeof actual.usePermissions> | undefined) ??
+      actual.STATIC_FALLBACK_PERMISSIONS_CONTEXT,
+  };
+});
+
+function grantPermissions(...keys: AccessPermissionKey[]) {
+  mockUsePermissions.mockReturnValue({
+    status: 'ready',
+    effectivePermissions: new Set(keys),
+    hasPermission: (key: AccessPermissionKey) => keys.includes(key),
+    hasAnyPermission: (required: readonly AccessPermissionKey[]) =>
+      required.some((key) => keys.includes(key)),
+    retry: () => undefined,
+  });
+}
+
 describe('NotificationBell', () => {
   it('muestra el aviso al enfocar y Escape lo cierra sin abrir el panel', async () => {
     render(<NotificationBell />);
@@ -48,6 +74,7 @@ describe('NotificationBell', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    mockUsePermissions.mockReset();
     __resetAuditFeedCacheForTests();
     useAuthMock.mockReturnValue({
       user: { id: 'u-1', role: 'ADMIN', tenantId: 't-1', displayName: 'Admin' },
@@ -70,6 +97,30 @@ describe('NotificationBell', () => {
         createdAt: new Date().toISOString(),
       },
     ]);
+  });
+
+  it('ADR-120 ola 7 D-9: los avisos de auditoría salen de audit.logs.read, no del rol', async () => {
+    // Un auditor con la clave carga los avisos.
+    useAuthMock.mockReturnValue({
+      user: { id: 'u-2', role: 'AUDITOR', tenantId: 't-1', displayName: 'Auditor' },
+      isLoading: false,
+    });
+    grantPermissions(AccessPermissionKey.AUDIT_LOGS_READ);
+    const { unmount } = render(<NotificationBell />);
+    await waitFor(() => expect(auditList).toHaveBeenCalledTimes(1));
+    unmount();
+
+    // Un administrador sin la clave no los pide.
+    auditList.mockClear();
+    __resetAuditFeedCacheForTests();
+    useAuthMock.mockReturnValue({
+      user: { id: 'u-1', role: 'ADMIN', tenantId: 't-1', displayName: 'Admin' },
+      isLoading: false,
+    });
+    grantPermissions(AccessPermissionKey.SETTINGS_READ);
+    render(<NotificationBell />);
+    await act(async () => undefined);
+    expect(auditList).not.toHaveBeenCalled();
   });
 
   it('muestra vocabulario amigable y oculta enum e identificador', async () => {

@@ -5,9 +5,11 @@ import { AuditQueryService } from './audit-query.service';
 import { QueryAuditLogsDto } from './dto/query-audit-logs.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
-import { Roles } from '../auth/decorators/roles.decorator';
+import { Permissions } from '../access-control/decorators/permissions.decorator';
+import { documentRoutePermissions } from '../access-control/decorators/document-route-permissions';
+import { PermissionsGuard } from '../access-control/guards/permissions.guard';
 import { SkipAudit } from './decorators/skip-audit.decorator';
-import { PlatformRole, UserRole } from '@iwana/shared';
+import { AccessPermissionKey, PlatformRole } from '@iwana/shared';
 import { AuditLogListResponseDto } from './dto/audit-log-response.dto';
 import { AUDIT_EXPORT_TRUNCATED_HEADER } from './helpers/audit-export.helper';
 import { AudienceGuard } from '../auth/guards/audience.guard';
@@ -16,8 +18,9 @@ import { TenantAudience } from '../auth/decorators/audience.decorator';
 /**
  * Controlador de consulta del audit log del tenant.
  *
- * Listado: ADMIN, AUDITOR (tenant) y SYSTEM_ADMIN (plataforma).
- * Export: solo ADMIN + SYSTEM_ADMIN — AUDITOR no exporta (delta home / SEC-REVIEW).
+ * Listado: `audit.logs.read` (plantillas ADMIN y AUDITOR) y SYSTEM_ADMIN (plataforma, por audiencia).
+ * Export: `audit.logs.export` (plantilla ADMIN) y SYSTEM_ADMIN — AUDITOR no exporta (delta home / SEC-REVIEW).
+ * ADR-120 ola 7: el permiso es la única autoridad dentro del tenant; `@Roles` ya no es techo.
  * Schema/tenant solo desde JWT vía TenantContext (SYSTEM_ADMIN: X-Tenant-Slug en middleware
  * de plataforma; roles tenant no amplían schema por header).
  *
@@ -28,7 +31,7 @@ import { TenantAudience } from '../auth/decorators/audience.decorator';
  * PROMPT-MOD02-DASHBOARD-PORTAL-DELTA-UX A-3 / D-SEC-01
  */
 @Controller('audit-logs')
-@UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard)
+@UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard, PermissionsGuard)
 @SkipAudit()
 @ApiTags('audit-logs')
 @ApiBearerAuth('access-token')
@@ -42,7 +45,7 @@ export class AuditController {
    * GET /api/v1/audit-logs?cursor=uuid&limit=50&action=LOGIN&entityType=User
    */
   @Get()
-  @Roles(UserRole.ADMIN, UserRole.AUDITOR, PlatformRole.SYSTEM_ADMIN)
+  @Permissions(AccessPermissionKey.AUDIT_LOGS_READ)
   @ApiOperation({
     summary: 'Consultar audit log del tenant con filtros y paginacion cursor-based',
     description:
@@ -63,7 +66,7 @@ export class AuditController {
    * AUDITOR queda fuera a propósito (home solo necesita listado reciente).
    */
   @Get('export')
-  @Roles(UserRole.ADMIN, PlatformRole.SYSTEM_ADMIN)
+  @Permissions(AccessPermissionKey.AUDIT_LOGS_EXPORT)
   @ApiOperation({
     summary: 'Exportar audit log del tenant a CSV',
     description:
@@ -94,3 +97,5 @@ export class AuditController {
     return new StreamableFile(Buffer.from(result.csv, 'utf-8'));
   }
 }
+
+documentRoutePermissions(AuditController);

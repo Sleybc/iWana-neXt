@@ -119,7 +119,7 @@ export class UsersBulkController {
   @ApiResponse({ status: 401, description: 'Token inválido o expirado.' })
   @ApiResponse({
     status: 403,
-    description: `Sin permisos de administrador o, si hay roles de empresa, sin permiso para asignarlos. Una fila con la categoría ADMIN no da 403 aquí: falla sola en el resultado del lote con \`failed[].code = ${ACCESS_CONTROL_ERROR_CODES.USER_ROLE_ADMIN_WRITE_FORBIDDEN}\` si quien encoló no es un ADMIN activo al procesar (ADR-120 RF-ACC-25).`,
+    description: `Sin permisos de administrador o, si hay roles de empresa, sin permiso para asignarlos. Una fila con la categoría ADMIN no da 403 aquí: falla sola en el resultado del lote con \`failed[].code = ${ACCESS_CONTROL_ERROR_CODES.USER_ROLE_ADMIN_WRITE_FORBIDDEN}\` si quien encoló no es un ADMIN activo de la empresa al procesar; la plataforma tampoco crea ADMIN (ADR-120 RF-ACC-25, P-5).`,
   })
   async bulkCreate(
     @Body(new ZodValidationPipe(BulkCreateUsersRequestSchema))

@@ -201,6 +201,7 @@ describeWithDb('ADR-120 ola 0 — autoridad por permiso (PostgreSQL real)', () =
     users = new UsersService(
       dataSource,
       audit,
+      { log: async () => undefined, logWithin: async () => undefined } as never,
       tenants,
       search,
       effective,
@@ -469,19 +470,21 @@ describeWithDb('ADR-120 ola 0 — autoridad por permiso (PostgreSQL real)', () =
       ),
     ).rejects.toMatchObject(forbidden);
 
-    // P-5: el actor de plataforma, por su tipo de token, conserva lo que hoy admite el endpoint.
+    // P-5 opción A (ADR-120 ola 7): la plataforma no escribe la categoría ADMIN, tampoco ascendiendo.
     const promoted = await createUser(UserRole.SUPPORT);
-    await run(() =>
-      users.update(
-        promoted,
-        { role: UserRole.ADMIN },
-        randomUUID(),
-        PlatformRole.SYSTEM_ADMIN,
-        randomUUID(),
-        'platform',
+    await expect(
+      run(() =>
+        users.update(
+          promoted,
+          { role: UserRole.ADMIN },
+          randomUUID(),
+          PlatformRole.SYSTEM_ADMIN,
+          randomUUID(),
+          'platform',
+        ),
       ),
-    );
-    expect(await activeProfileNames(promoted)).toEqual(['Administrador general']);
+    ).rejects.toMatchObject(forbidden);
+    expect(await activeProfileNames(promoted)).toEqual(['Acceso estándar Soporte']);
   });
 
   it('B4: un rol de empresa sin categoría asignado a un TECHNICIAN cuenta en los sitios del API', async () => {

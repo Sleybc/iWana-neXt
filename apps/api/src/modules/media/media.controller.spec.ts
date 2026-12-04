@@ -1,6 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { TenantContext } from '@iwana/db';
+import { EffectivePermissionsService } from '../access-control/services/effective-permissions.service';
 import { MediaController } from './media.controller';
 import { MediaService } from './media.service';
 import { UploadMediaDto } from './dto/upload-media.dto';
@@ -27,7 +28,13 @@ describe('MediaController', () => {
     jest.clearAllMocks();
     const module: TestingModule = await Test.createTestingModule({
       controllers: [MediaController],
-      providers: [{ provide: MediaService, useValue: mediaService }],
+      providers: [
+        { provide: MediaService, useValue: mediaService },
+        {
+          provide: EffectivePermissionsService,
+          useValue: { getEffectivePermissionsForUser: jest.fn() },
+        },
+      ],
     }).compile();
     controller = module.get(MediaController);
   });

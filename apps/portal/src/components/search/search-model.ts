@@ -1,4 +1,4 @@
-import { AccessPermissionKey, PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP } from '@iwana/shared';
+import { AccessPermissionKey } from '@iwana/shared';
 import type {
   PortalSearchGroup,
   PortalSearchGroupType,
@@ -201,21 +201,21 @@ const NAV_HREF_BY_TYPE: Partial<Record<SearchableType, string>> = {
 };
 
 /**
- * Tipos que el menú del rol deja buscar y que el servidor sirve a ese rol: la intersección del menú
- * con `PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP`, la misma constante que usan los proveedores. El menú
- * muestra módulos que el servidor no busca para ese rol (ventas ve Operaciones): sin el techo la
- * ayuda los nombraría y la consulta saldría sin nada que buscar.
+ * Tipos que el menú deja buscar y que el servidor sirve a quien consulta. El menú muestra módulos
+ * que el servidor no busca para ese rol (ventas ve Operaciones): sin este filtro la ayuda los
+ * nombraría y la consulta saldría sin nada que buscar.
  * Suscriptores, equipos y tickets no pasan por el techo de rol (ADR-120 D6, D-7 y ola 4 D-9), y
  * oportunidades tampoco (ola 5 D-5: su ítem del menú exige `crm.expedientes.list`); contratos
  * exige `crm.contracts.read` y no tiene ítem propio. Su grupo sale del permiso, porque el ítem del
  * menú solo existe con él. Las órdenes de trabajo también salen del permiso, pero «Operaciones» se ve con solo leer tareas: si se pasa
  * `hasPermission`, además exigen la lectura de órdenes (todas o asignadas).
  * Solo decide si se consulta y qué nombra la ayuda; el permiso real lo aplica el servidor y manda su
- * lista de grupos (spec §2.4). Los grupos con techo no se ofrecen sin rol conocido.
+ * lista de grupos (spec §2.4). Usuarios sale de `users.read` y no se ofrece sin permisos conocidos.
+ * `_role` se conserva por compatibilidad de firma: ya ningún grupo tiene techo de rol.
  */
 export function remoteTypesFor(
   links: ReadonlyArray<GlobalSearchNavLink>,
-  role?: string | null,
+  _role?: string | null,
   hasPermission?: (permission: AccessPermissionKey) => boolean,
 ): SearchableType[] {
   const hrefs = new Set(links.map((link) => link.href));
@@ -236,7 +236,8 @@ export function remoteTypesFor(
       type === 'opportunity' ||
       type === 'equipment' ||
       type === 'ticket' ||
-      (PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP.user as readonly string[]).includes(role ?? '')
+      // Usuarios sale de `users.read` (ADR-120 ola 7, D-8): sin permisos conocidos no se ofrece.
+      Boolean(hasPermission?.(AccessPermissionKey.USERS_READ))
     );
   });
 }
@@ -486,7 +487,7 @@ function itemView(item: PortalSearchItem, access: SearchViewAccess): ItemView | 
       // Nunca el correo: el contrato ni lo trae. Sin sede: el servidor no la envía (spec §4.4).
       return {
         title: item.title?.trim() || 'Usuario sin nombre',
-        detail: PORTAL_USER_ROLE_LABELS[item.role] ?? '',
+        detail: (item.role && PORTAL_USER_ROLE_LABELS[item.role]) || '',
         status: PORTAL_USER_STATUS_LABELS[item.status] ?? '',
         route: `/dashboard/users?abrir=${item.id}`,
       };

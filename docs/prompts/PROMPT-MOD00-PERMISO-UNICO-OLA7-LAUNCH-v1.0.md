@@ -6,7 +6,7 @@
 
 | # | Subagente | Encargo (prompt · bloque) | Skills a leer antes de codificar | Contrato congelado |
 | --- | --- | --- | --- | --- |
-| 1 | `gate-verifier` | encargo · B0 (base `iwana_it_ola7`) | `iwana-test-evidence` | — |
+| 1 | `gate-verifier` | encargo · B0 (base `iwana_it_g7_ola7`) | `iwana-test-evidence` | — |
 | 2 | `sr-backend` | encargo §B1, §B2, §B3 y §B4, en orden | matriz del encargo | claves congeladas v1.0, D-1 a D-8 |
 | 3 | `fe-platform` | encargo · B5 | `frontend-dev-guidelines`, `system-vocabulary-review`, `testing-patterns` | claves congeladas v1.0, D-9 y D-10 |
 | 4 | `test-change-reviewer`, `boundary-reviewer`, `contract-drift-reviewer`, `sec-eng` | encargo · B6 a B8 | `security-auditor` (solo `sec-eng`) | — |
@@ -24,7 +24,7 @@
 ### Bloque copiar-pegar
 
 > Actúa como `sr-backend`. Lee `AGENTS.md`, ADR-120 D1, D3 y D7, PRD-MOD00 §4.3.5 (P-5) y tu encargo `docs/prompts/PROMPT-MOD00-PERMISO-UNICO-OLA7-v1.0.md` §B1 a §B4, en orden.
-> Antes de escribir código, lee los `SKILL.md` que la matriz del encargo asigna a cada bloque, en `.agents/skills/<nombre>/SKILL.md`. Confirma que B0 anotó la línea base en `iwana_it_ola7`.
+> Antes de escribir código, lee los `SKILL.md` que la matriz del encargo asigna a cada bloque, en `.agents/skills/<nombre>/SKILL.md`. Confirma que B0 anotó la línea base en `iwana_it_g7_ola7`.
 > Consumes las claves congeladas v1.0, las decisiones D-1 a D-8 y las condiciones SR7-01 a SR7-13. Si un techo no cuadra, emite `[BLOQUEO]` y para.
 > Alcance: users, access-control, configuration, búsqueda (solo el grupo de usuarios), audit, media, tenant y parties. Fuera de alcance: los techos de otros módulos y H-5.
 > Cierras cuando la foto solo muestre las diferencias admitidas y pasen tus pruebas. Reporta los entregables con ruta, el conteo real de pruebas y la deuda nueva por severidad.

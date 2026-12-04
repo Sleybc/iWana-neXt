@@ -6,6 +6,8 @@ import { UserRole } from '../enums/user-role.enum';
  *
  * UX de referencia: `docs/specs/UX-MOD04-BULKCREATE-ASYNC-OLA-C-v1.0.md`.
  * El worker recibe tenant explícito: AsyncLocalStorage no propaga a BullMQ.
+ * Lo que viaja en la cola es `SignedUsersBulkCreateJob` (payload firmado con HMAC, ADR-120 SEC-1);
+ * `UsersBulkCreateJobPayload` es su contenido tras verificar la firma.
  */
 
 export type UsersBulkJobStatus = 'queued' | 'active' | 'completed' | 'failed' | 'unknown';
@@ -79,6 +81,26 @@ export const UsersBulkCreateJobPayloadSchema = z
     users: z.array(UsersBulkCreateJobUserItemSchema),
   })
   .strict() satisfies z.ZodType<UsersBulkCreateJobPayload>;
+
+/** Etiqueta de dominio de la firma: la firma de otra cola con la misma clave no sirve aquí. */
+export const USERS_BULK_CREATE_SIGNATURE_DOMAIN = 'iwana:users-bulk-create:v1' as const;
+
+/** Antigüedad máxima de un job firmado: lo que se conserva su resultado. */
+export const USERS_BULK_CREATE_SIGNATURE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+
+/** Tolerancia ante el desfase de reloj entre el productor y el consumidor. */
+export const USERS_BULK_CREATE_SIGNATURE_CLOCK_SKEW_MS = 5 * 60 * 1000;
+
+/**
+ * Lo que viaja en la cola (ADR-120 SEC-1, SR7-09): el payload completo, la fecha de emisión y el
+ * HMAC-SHA256 en hex sobre su JSON canónico con la etiqueta de dominio. El consumidor verifica
+ * la firma antes de validar con Zod.
+ */
+export interface SignedUsersBulkCreateJob {
+  payload: UsersBulkCreateJobPayload;
+  issuedAt: string;
+  signature: string;
+}
 
 /**
  * Respuesta al aceptar (o reconocer) un lote.

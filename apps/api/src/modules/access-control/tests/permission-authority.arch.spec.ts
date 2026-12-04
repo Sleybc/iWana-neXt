@@ -52,6 +52,7 @@ const ADMIN_ONLY_KEYS: readonly string[] = [
   AccessPermissionKey.ACCESS_PROFILES_MANAGE,
   AccessPermissionKey.ACCESS_ASSIGNMENTS_MANAGE,
   AccessPermissionKey.USERS_MANAGE,
+  AccessPermissionKey.TENANT_SETTINGS_MANAGE,
   AccessPermissionKey.MIGRATION_USERS_IMPORT_MANAGE,
   AccessPermissionKey.MIGRATION_UISP_CONNECTION_MANAGE,
   AccessPermissionKey.ORGANIZATION_ASSIGNMENTS_MANAGE,
@@ -100,9 +101,20 @@ describe('Gate de autoridad por permiso en las rutas de tenant', () => {
     // una orden (marcador D-1, SR2-01) y los textos legales y finalidades vigentes, que ahora exigen
     // `privacy.reference.read`. La ola 5 saca las 14 rutas de atribución, responsabilidad, cobertura,
     // soportes, consentimientos, intentos de contacto y línea de tiempo del expediente (103 a 89). La
-    // ola 6 deja el baseline en 70.
-    it('la lista de pendientes no crece sobre su línea base (70)', () => {
-      expect(baseline.pending.length).toBeLessThanOrEqual(70);
+    // ola 6 deja el baseline en 70 y la ola 7 saca 39 rutas de gobierno y transversales (31).
+    it('la lista de pendientes no crece sobre su línea base (31)', () => {
+      expect(baseline.pending.length).toBeLessThanOrEqual(31);
+    });
+
+    // Ola 7 (B4): auditoría, configuración, media, terceros y `tenants/me` ya declaran `@Permissions`.
+    // Solo queda `POST /portal/search`, que conserva su techo hasta la ola 8; el resto es de la ola 8 (WFM).
+    it('pendientes de la ola 7 en 0 salvo POST /portal/search', () => {
+      const ola7 =
+        /^[A-Z]+ \/(audit-logs|configuration\/|media\/|parties|tenants\/me|portal\/search)/u;
+      expect(baseline.pending.filter((id) => ola7.test(id))).toEqual(['POST /portal/search']);
+      expect(
+        baseline.pending.filter((id) => !ola7.test(id)).every((id) => /\/wfm\//u.test(id)),
+      ).toBe(true);
     });
 
     it('la lista blanca es solo autoservicio: auth, users/me y permisos efectivos propios', () => {
@@ -124,6 +136,22 @@ describe('Gate de autoridad por permiso en las rutas de tenant', () => {
 
     it('ningún handler declara @Permissions sin PermissionsGuard ni marcador (H-1 cerrada)', () => {
       expect(missingGuard).toEqual([]);
+    });
+
+    // SR7-12: estos controladores no entran en la excepción H-1; todos reciben `PermissionsGuard`.
+    it('auditoría, configuración, media, terceros y tenants/me llevan PermissionsGuard', () => {
+      const ola7Controllers = [
+        'AuditController',
+        'ConfigurationController',
+        'MediaController',
+        'PartiesController',
+        'TenantController',
+      ];
+      const offenders = tenantRoutes
+        .filter((route) => ola7Controllers.includes(route.controller))
+        .filter((route) => !hasPermissionsGuard(route))
+        .map((route) => route.id);
+      expect(offenders).toEqual([]);
     });
 
     it('los handlers marcados son exactamente los 35 de la lista cerrada', () => {
@@ -185,6 +213,55 @@ describe('Gate de autoridad por permiso en las rutas de tenant', () => {
         .map((route) => `${route.id} roles=${route.roles?.join(',') ?? '-'}`);
       expect(offenders).toEqual([]);
     });
+  });
+
+  describe('exclusiones expresas de la ola 7 (D-4 y D-8): reglas por rol que se quedan', () => {
+    /**
+     * ADR-120 D7.3: las decisiones por rol dentro de servicios se convierten en permisos o se
+     * excluyen de forma expresa. Estas se excluyen porque son `ADMIN_ONLY`, acceso completo de
+     * ADMIN o frontera de audiencia (ADR-061). Si una desaparece, el plan de la ola debe decir por qué.
+     */
+    const EXCLUDED: ReadonlyArray<{ file: string; rule: RegExp; reason: string }> = [
+      {
+        file: 'services/effective-permissions.service.ts',
+        rule: /user\.role !== UserRole\.ADMIN && isAdminOnlyPermissionKey/u,
+        reason: 'las claves ADMIN_ONLY se descartan para quien no es ADMIN antes de la caché',
+      },
+      {
+        file: 'services/effective-permissions.service.ts',
+        rule: /role === UserRole\.ADMIN/u,
+        reason: 'el acceso completo de ADMIN es ASSIGNABLE más ADMIN_ONLY',
+      },
+      {
+        file: 'access-control.service.ts',
+        rule: /userRole !== UserRole\.ADMIN && isAdminOnlyPermissionKey/u,
+        reason: 'un perfil propio no asigna claves ADMIN_ONLY a quien no es ADMIN',
+      },
+      {
+        file: 'access-control.service.ts',
+        rule: /isPlatformOnlyRole\(user\.role\)/u,
+        reason: 'frontera de audiencia: la plataforma no tiene permisos efectivos de tenant',
+      },
+      {
+        file: 'services/access-escalation.service.ts',
+        rule: /user\.role === UserRole\.ADMIN\) return null/u,
+        reason: 'ADMIN tiene el acceso completo: la anti escalada no lo limita',
+      },
+      {
+        file: '../search/portal/portal-search.service.ts',
+        rule: /!TENANT_ROLES\.has\(user\.role\)/u,
+        reason: 'frontera de audiencia: la búsqueda del portal solo sirve a roles de tenant',
+      },
+    ];
+
+    it.each(EXCLUDED.map((entry) => [`${entry.file}: ${entry.reason}`, entry] as const))(
+      '%s',
+      (_label, entry) => {
+        expect(entry.reason.trim().length).toBeGreaterThan(0);
+        const source = readFileSync(join(__dirname, '..', entry.file), 'utf8');
+        expect(source).toMatch(entry.rule);
+      },
+    );
   });
 
   describe('regla 4: toda ruta de tenant declara su audiencia y la aplica AudienceGuard', () => {

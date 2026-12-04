@@ -257,7 +257,9 @@ export function MigrationUispUserLinkDialog({
                                 {label}
                               </span>
                               <span className="block break-all text-sm text-gray-600 dark:text-gray-300">
-                                {user.email} · {getPortalUserRoleLabel(user.role)}
+                                {user.role
+                                  ? `${user.email} · ${getPortalUserRoleLabel(user.role)}`
+                                  : user.email}
                               </span>
                             </span>
                             <Badge variant={getPortalUserStatusVariant(user.status)}>
