@@ -1177,7 +1177,9 @@ test.describe('Privacidad fase 1b contra API real de un tenant', () => {
 
     const requestPath = (path: string) =>
       path.replace('{versionId}', documentVersionId).replace('{expedienteId}', party.id);
-    // ADR-120 SR5-01 / diferencia 3: sin la clave de la ruta el guard responde FORBIDDEN antes del bloqueo de privacidad; SALES la tiene y llega al handler.
+    // ADR-120: el permiso es la única autoridad. SALES tiene las claves de las seis rutas y llega
+    // al bloqueo del titular; las plantillas estándar de TECHNICIAN y ACCOUNTANT no las tienen y
+    // `PermissionsGuard` los frena antes (FORBIDDEN). En ambos casos el actor no ve los datos.
     const unauthorizedActors = [
       { actor: sales, code: 'PRIVACY_DATA_BLOCKED' },
       { actor: technician, code: 'FORBIDDEN' },
@@ -1194,6 +1196,7 @@ test.describe('Privacidad fase 1b contra API real de un tenant', () => {
         );
         expect(result.status, `${actor.role} sin permiso especial — ${route.name}`).toBe(403);
         expect(result.code, `${actor.role} — ${route.name}`).toBe(code);
+        expect(result.body, `${actor.role} no recibe datos — ${route.name}`).toBeNull();
       }
     }
 

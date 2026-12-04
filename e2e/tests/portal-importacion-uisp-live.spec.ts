@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { platformAccessToken } from '../../scripts/lib/platform-session.mjs';
 import { provisionTenantAdminAccess } from '../../scripts/lib/tenant-admin-recovery.mjs';
+import { allowDisposableTenantSetup } from './helpers/disposable-tenant';
 
 // Se reutiliza el fixture sintético del módulo (apps/api, CommonJS con `jszip` propio). El
 // cargador ESM de Playwright no lo transpila fuera de este paquete, así que se transpila aquí y se
@@ -353,8 +354,7 @@ test.describe('Importación desde UISP — ADR-110 contra Portal, API y worker r
   test.setTimeout(420_000);
 
   test.beforeAll(async () => {
-    // El timeout de hook es el de 30 s por defecto: aprovisionar el tenant y la recuperación con TOTP lo superan.
-    test.setTimeout(300_000);
+    allowDisposableTenantSetup();
     try {
       await createDisposableTenant();
     } catch (error) {

@@ -29,6 +29,7 @@ import { execFileSync } from 'node:child_process';
 import { expect, request, test, type APIRequestContext, type Page } from '@playwright/test';
 import { platformAccessToken } from '../../scripts/lib/platform-session.mjs';
 import { provisionTenantAdminAccess } from '../../scripts/lib/tenant-admin-recovery.mjs';
+import { allowDisposableTenantSetup } from './helpers/disposable-tenant';
 
 const API_BASE_URL = process.env.API_BASE_URL ?? 'http://127.0.0.1:3000';
 const API_PREFIX = '/api/v1';
@@ -528,8 +529,7 @@ test.describe('MOD14 Facturación — flujo E2E en navegador (V1-R)', () => {
   test.setTimeout(600_000);
 
   test.beforeAll(async () => {
-    // El timeout de hook es el de 30 s por defecto: aprovisionar el tenant y la recuperación con TOTP lo superan.
-    test.setTimeout(420_000);
+    allowDisposableTenantSetup();
     try {
       await createDisposableTenant();
       await seedBillingFixture();
