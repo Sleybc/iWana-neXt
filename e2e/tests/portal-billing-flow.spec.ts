@@ -633,8 +633,15 @@ test.describe('MOD14 Facturación — flujo E2E en navegador (V1-R)', () => {
     await expect(page.getByRole('dialog', { name: 'Emitir 1 factura' })).toBeVisible();
     await page.getByRole('button', { name: 'Confirmar emisión' }).click();
     // CA-FAC-04: consecutivo único asignado.
-    await expect(page.getByText('DC-000001')).toBeVisible();
     documentNumber = 'DC-000001';
+    const officialNumberHint = `Consultar número oficial de factura ${documentNumber}`;
+    await page.getByRole('button', { name: officialNumberHint }).click();
+    await expect(
+      page
+        .getByRole('dialog', { name: officialNumberHint })
+        .getByText(documentNumber, { exact: true }),
+    ).toBeVisible();
+    await page.keyboard.press('Escape');
 
     // CA-UX-FAC-04: el filtro de estado de pago queda en la URL.
     await page.getByLabel('Estado de pago').selectOption('PENDIENTE');

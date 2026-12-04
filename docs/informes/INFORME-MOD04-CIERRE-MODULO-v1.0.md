@@ -236,3 +236,9 @@ Chromium comprobó las tres marcas en Expedientes y Usuarios y el nombre complet
 Salidas muestra el origen completo desde la lista y el detalle. Las líneas de salida muestran el nombre, la marca, el modelo y el código del producto en un aviso de iWana. En Bodegas, el aviso permite consultar el responsable debajo del nombre de la bodega en pantallas estrechas. La capa del diálogo centrado respeta el ancho y alto visibles.
 
 Chromium comprobó los cuatro avisos con teclado y toque en un Pixel 7 emulado, con datos simulados. Pasaron 113 pruebas de Inventario y seis del sistema de diseño. Una prueba de Inventario quedó omitida.
+
+### Número oficial de factura y vista previa de Marca
+
+La tabla de Facturas conserva el número corto y abre el número oficial en un aviso de iWana. La vista previa de pestaña en Marca ofrece el título completo desde el texto recortado. En pantallas táctiles, «Cambiar imagen» queda visible debajo de la imagen existente.
+
+Chromium comprobó los dos avisos con teclado y toque en un Pixel 7 emulado. También comprobó que «Cambiar imagen» abre el selector de archivos por toque. Pasaron 53 pruebas de las suites revisadas. La prueba de navegador usó datos simulados.

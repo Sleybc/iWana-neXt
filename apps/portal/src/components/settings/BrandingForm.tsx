@@ -10,6 +10,7 @@ import {
   ExternalLink,
   ImageOff,
   ImageUp,
+  Info,
   RotateCcw,
   Save,
   Trash2,
@@ -29,6 +30,7 @@ import {
   interactiveFocusClassName,
   Tooltip,
 } from '@iwana/ui';
+import { PortalInfoHint } from '@/components/shared/PortalInfoHint';
 import {
   tenantSelfApi,
   type BrandingThemeVariant,
@@ -776,12 +778,19 @@ export function BrandingForm({ profile, canEdit, onUpdated }: BrandingFormProps)
                               )}
 
                               {canEdit && (
-                                <div className="absolute inset-0 flex flex-col items-center justify-center gap-1 rounded-lg bg-black/45 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
+                                <div className="absolute inset-0 flex flex-col items-center justify-center gap-1 rounded-lg bg-black/45 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:hidden">
                                   <Camera className="h-5 w-5 text-white" aria-hidden="true" />
                                   <span className="text-xs font-medium text-white">
                                     {previewUrl ? 'Cambiar imagen' : 'Seleccionar archivo'}
                                   </span>
                                 </div>
+                              )}
+
+                              {canEdit && previewUrl && !isSlotUploading && (
+                                <span className="hidden min-h-11 items-center justify-center gap-2 border-t border-gray-200 px-3 text-sm font-semibold text-iwana-primary dark:border-dark-border dark:text-iwana-primary-200 [@media(hover:none)]:flex">
+                                  <Camera className="h-4 w-4" aria-hidden="true" />
+                                  Cambiar imagen
+                                </span>
                               )}
 
                               {isSlotUploading && (
@@ -907,8 +916,8 @@ export function BrandingForm({ profile, canEdit, onUpdated }: BrandingFormProps)
                 <div className="flex h-full flex-col rounded-2xl border border-gray-200 bg-white px-4 py-4 dark:border-dark-border dark:bg-dark-surface-2">
                   <p className="mb-3 portal-eyebrow-muted">Vista previa de pestaña</p>
                   <div className="flex min-h-[88px] flex-1 items-center rounded-2xl border border-gray-200 bg-iwana-surface-soft px-3 py-3 dark:border-dark-border dark:bg-dark-surface-3">
-                    <div className="flex min-h-12 items-center gap-2 rounded-2xl border border-gray-200 bg-white px-3 py-2 dark:border-dark-border dark:bg-dark-surface-2">
-                      <div className="h-8 w-8 overflow-hidden rounded-md bg-white dark:bg-dark-surface-2">
+                    <div className="flex min-h-12 min-w-0 max-w-full items-center gap-2 rounded-2xl border border-gray-200 bg-white px-3 py-2 dark:border-dark-border dark:bg-dark-surface-2">
+                      <div className="h-8 w-8 shrink-0 overflow-hidden rounded-md bg-white dark:bg-dark-surface-2">
                         {faviconPreviewUrl ? (
                           failedImageUrls.has(faviconPreviewUrl) ? (
                             <ImageOff
@@ -934,12 +943,24 @@ export function BrandingForm({ profile, canEdit, onUpdated }: BrandingFormProps)
                           />
                         )}
                       </div>
-                      <span
-                        className="max-w-[180px] truncate text-sm font-medium text-gray-700 dark:text-gray-200"
-                        title={identityPreview.metadataTitle}
+                      <PortalInfoHint
+                        label="Consultar título completo de la pestaña"
+                        trigger={
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            className="min-h-11 min-w-0 px-2 text-left"
+                          >
+                            <span className="min-w-0 max-w-[180px] truncate">
+                              {identityPreview.metadataTitle}
+                            </span>
+                            <Info className="h-4 w-4" aria-hidden="true" />
+                          </Button>
+                        }
                       >
-                        {identityPreview.metadataTitle}
-                      </span>
+                        <p className="font-semibold">Título de la pestaña</p>
+                        <p>{identityPreview.metadataTitle}</p>
+                      </PortalInfoHint>
                     </div>
                   </div>
                 </div>

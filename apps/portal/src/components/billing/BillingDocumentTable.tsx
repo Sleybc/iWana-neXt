@@ -9,13 +9,14 @@ import {
   type BillingDocumentResponse,
 } from '@iwana/shared';
 import { Badge, Button } from '@iwana/ui';
-import { Ban, Download, Eye, Gift, Mail } from 'lucide-react';
+import { Ban, Download, Eye, Gift, Info, Mail } from 'lucide-react';
 import { usePermissions } from '@/components/access-control/permissions-context';
 import { DOCUMENT_RESTRICTED_LABEL } from '@/components/crm/subscribers/subscriber-document-access';
 import {
   formatBillingDate,
   formatBillingShortDate,
 } from '@/components/crm/subscribers/billing-cycle-ui';
+import { PortalInfoHint } from '@/components/shared/PortalInfoHint';
 import { PortalAlert, PortalSidePeek } from '@/components/shared/portal-ui';
 import { billingApi } from '@/lib/api-client';
 import { BillingConfirmation } from './BillingConfirmation';
@@ -127,6 +128,7 @@ export function BillingDocumentTable({
         alignEnd={['Total', 'Saldo']}
         rows={documents.map((document) => {
           const shortNumber = documentShortNumber(document);
+          const officialNumber = documentReference(document);
           const blocking = document.blockingReason
             ? BLOCKING_REASONS[document.blockingReason]
             : null;
@@ -150,16 +152,25 @@ export function BillingDocumentTable({
                     </label>,
                   ]
                 : []),
-              shortNumber && shortNumber === documentReference(document) ? (
+              shortNumber && shortNumber === officialNumber ? (
                 <span className="font-mono">{shortNumber}</span>
               ) : shortNumber ? (
-                // Se ve corto («DC-2»); el lector de pantalla y la búsqueda leen el número oficial.
-                <span title={documentReference(document)}>
-                  <span aria-hidden="true" className="font-mono">
-                    {shortNumber}
-                  </span>
-                  <span className="sr-only">{documentReference(document)}</span>
-                </span>
+                <PortalInfoHint
+                  label={`Consultar número oficial de factura ${officialNumber}`}
+                  trigger={
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      className="min-h-11 min-w-11 px-2 font-mono"
+                    >
+                      {shortNumber}
+                      <Info className="h-4 w-4" aria-hidden="true" />
+                    </Button>
+                  }
+                >
+                  <p className="font-semibold">Número oficial de factura</p>
+                  <p className="font-mono">{officialNumber}</p>
+                </PortalInfoHint>
               ) : (
                 <span className="text-gray-500 dark:text-gray-400">Sin número</span>
               ),

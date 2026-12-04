@@ -123,6 +123,9 @@ describe('BillingDocumentTable (CA-UX-FAC-05, 07, 13)', () => {
     );
     expect(screen.queryByRole('columnheader', { name: 'Cliente' })).not.toBeInTheDocument();
     expect(screen.getByText('DC-2')).toBeInTheDocument();
+    const numberHint = 'Consultar número oficial de factura DC-000002';
+    fireEvent.click(screen.getByRole('button', { name: numberHint }));
+    expect(screen.getByRole('dialog', { name: numberHint })).toHaveTextContent('DC-000002');
     expect(screen.getByText('13 nov 2026')).toBeInTheDocument();
     expect(screen.getByText('27 nov 2026')).toBeInTheDocument();
     expect(screen.getByText('Pagada')).toBeInTheDocument();
