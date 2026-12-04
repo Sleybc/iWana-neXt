@@ -1,10 +1,13 @@
-import { ForbiddenException } from '@nestjs/common';
+import { ConflictException } from '@nestjs/common';
 import { UserRole, UserStatus } from '@iwana/shared';
 import { AccessGovernanceService } from './access-governance.service';
 
 /** Usuarios activos con categoría ADMIN que devuelve la consulta. */
 function managerWithAdmins(ids: string[]) {
-  return { find: jest.fn().mockResolvedValue(ids.map((id) => ({ id }))) };
+  return {
+    find: jest.fn().mockResolvedValue(ids.map((id) => ({ id }))),
+    query: jest.fn().mockResolvedValue([]),
+  };
 }
 
 describe('AccessGovernanceService — último administrador (RF-ACC-28)', () => {
@@ -30,7 +33,21 @@ describe('AccessGovernanceService — último administrador (RF-ACC-28)', () => 
         userId: 'admin-1',
         nextRole: UserRole.SUPPORT,
       }),
-    ).rejects.toBeInstanceOf(ForbiddenException);
+    ).rejects.toBeInstanceOf(ConflictException);
+  });
+
+  it('SR7-10: toma el bloqueo por tenant antes de contar', async () => {
+    const manager = managerWithAdmins(['admin-1', 'admin-2']);
+    await service.assertAdminRemains(manager as never, 'tenant-x', {
+      userId: 'admin-1',
+      nextStatus: UserStatus.INACTIVE,
+    });
+    expect(manager.query).toHaveBeenCalledWith(expect.stringContaining('pg_advisory_xact_lock'), [
+      'iwana:admin-governance:tenant-x',
+    ]);
+    expect(manager.query.mock.invocationCallOrder[0]).toBeLessThan(
+      manager.find.mock.invocationCallOrder[0]!,
+    );
   });
 
   it('permite el cambio si queda otro administrador activo', async () => {

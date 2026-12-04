@@ -339,6 +339,51 @@ Los rojos de entorno son las suites que exigen `DB_NAME=test`:
 
 La integración de api exige `E2E_TENANT_SLUG=test`; sin esa variable, los skips suben a 158.
 
+## Ola 7 — Gobierno y transversales
+
+**Gates de entrada:**
+- G-1: ola 1 en G6.
+- G-2: GO condicionado de `sec-eng` sobre el encargo, con SR7-01 a SR7-13 incorporadas.
+- G-3: P-5, opción A, decidida por el usuario el 2026-12-03.
+
+La rama se rebasó sobre `main` en `410ea3b6`, con las olas 2 a 6 integradas. Base de integración: `iwana_it_g7_ola7`. Migración tenant **235**.
+
+**Alcance.** 66 rutas de users, access-control, configuration, búsqueda del portal (solo el grupo «usuarios»), audit, media, tenant y parties. 40 estaban pendientes. Se añaden dos rutas: `PATCH /users/:id/profile` y `POST /tenants/:id/admin-recovery`. El encargo manda si este resumen diverge.
+
+**Diferencias de acceso admitidas:** 1 a 4 del encargo (suspensiones, exportación, P-5 y media). En `allowed` no cambia nada.
+
+| # | Bloque | Responsable | Depende de | Gate de salida |
+| --- | --- | --- | --- | --- |
+| B0 | Línea base en `iwana_it_g7_ola7` | `gate-verifier` | G-1, G-2 | Conteo anotado |
+| B1 | Claves, plantillas, 235, suspensiones y script de pendientes | `sr-backend` | B0 | 235 con `up`/`down` probados |
+| B2 | D-1 a D-3, D-5 y D-6 en el API | `sr-backend` | B1 | Pruebas en verde |
+| B3 | P-5 (opción A), SEC-1 y SEC-3 | `sr-backend` | B2, G-3 | Pruebas en verde |
+| B4 | Retiro de `@Roles`, gate y OpenAPI | `sr-backend` | B3 | Foto solo con las diferencias admitidas; pendientes 70 → 31 |
+| B5 | Portal D-9, web D-10 y E2E | `fe-platform`, `sr-qa` | B1; D-10 tras B3 | Portal y web en verde |
+| B6 a B8 | `test-change-reviewer`, `boundary-reviewer`, `contract-drift-reviewer` y `sec-eng` | revisores | B4, B5 | Hallazgos corregidos |
+| B9 | Gates | `gate-verifier` | B6 a B8 | En verde |
+
+Encargo: [PROMPT-MOD00-PERMISO-UNICO-OLA7-v1.0](../prompts/PROMPT-MOD00-PERMISO-UNICO-OLA7-v1.0.md), con la matriz de dispatch. Lanzador: [PROMPT-MOD00-PERMISO-UNICO-OLA7-LAUNCH-v1.0](../prompts/PROMPT-MOD00-PERMISO-UNICO-OLA7-LAUNCH-v1.0.md).
+
+**Decidido por el usuario el 2026-12-04, y dentro de la ola:** P5-4 con la opción A' (`lookup` en la plantilla de AUDITOR) y A1 (`SUSPEND` y `DEMOTE` en la recuperación). El detalle está en el INFORME, ola 7, «Ampliación del 2026-12-04».
+
+### Línea base de la ola 7 (B0)
+
+Corrida el 2026-12-03 sobre `bc0d860f`, en serie, con `--maxWorkers=1`, sin Turbo ni Redis. `Tests` cuenta solo los que pasan.
+
+| Paquete | Suites | Tests | Skipped | Rojos |
+| --- | --- | --- | --- | --- |
+| `@iwana/shared` | 72 | 972 | 0 | 0 |
+| `@iwana/db` | 95 | 498 | 0 | 0 |
+| `@iwana/api` | 713 | 10126 | 11 | 0 |
+| `@iwana/api` (solo `*.arch.spec.ts`) | 15 | 161 | 0 | 0 |
+| `@iwana/portal` | 485 | 5937 | 1 | 0 |
+| `@iwana/web` | 46 | 416 | 0 | 0 |
+| `@iwana/api` integración PostgreSQL | 148 | 1221 | 36 | 2 suites de entorno |
+| `@iwana/db` integración PostgreSQL | 100 | 430 | 0 | 4 suites de entorno |
+
+Para correr la integración hace falta compilar antes `@iwana/storage` y fijar `NODE_ENV=test`.
+
 ## Olas 2 a 8
 
 El alcance y las rutas de cada ola están en [ADR-120 §6](../adrs/ADR-120-Permiso-Unica-Autoridad-de-Acceso-en-el-Tenant.md#6-plan-de-ejecución-resumen). Cada ola sigue ADR-120 D7 y abre aquí su propia sección. Requisitos que este plan añade:
@@ -350,7 +395,7 @@ El alcance y las rutas de cada ola están en [ADR-120 §6](../adrs/ADR-120-Permi
 | 3 | (Detallada arriba) Antes de retirar `@Roles` de Organización: la anti escalada con lista vacía (`organization.service.ts:156`, `access-escalation.service.ts:90`) y el 409 que revela códigos de otras sedes (`:755`). Marcar `PATCH .../exceptions/:id` solo si su servicio filtra por sede |
 | 4 | (Detallada arriba) Decisiones por rol dentro de servicios (`tasks.service.ts`, `comment-visibility.ts`) |
 | 6 | Verificar los roles de 34 rutas de commercial |
-| 7 | Separar el alta de datos de `users.manage`; permiso propio para `GET /users/export` y minimizar sus campos de seguridad (SR-10); clasificar `PATCH tenants/me/settings` (SR-13); cerrar P-5 |
+| 7 | (Detallada arriba) Separar el alta de datos de `users.manage`; permiso propio para `GET /users/export` y minimizar sus campos de seguridad (SR-10); clasificar `PATCH tenants/me/settings` (SR-13); cerrar P-5 |
 | 8 | `POST /wfm/visit-requests` acota por sede antes de marcarse con `@SiteScopedPermissions` (S-10) |
 
 ## Dispatch de agentes y skills (ola 0)

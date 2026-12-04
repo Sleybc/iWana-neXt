@@ -427,7 +427,7 @@ describe('Sidebar', () => {
   });
 
   it('alinea el nav: Comercial en Administración; Usuarios; sin Reportes', () => {
-    // Usuarios es solo del administrador (techo de rol del ítem): el menú alineado es el suyo.
+    // Usuarios sale de `users.read` (ola 7 D-9): el administrador la trae en su plantilla.
     useAuthMock.mockReturnValue({ user: { role: UserRole.ADMIN } });
     renderSidebar();
 
@@ -841,25 +841,23 @@ describe('Sidebar', () => {
       expect(screen.queryByText('Suscriptores')).not.toBeInTheDocument();
     });
 
-    it.each([
-      [UserRole.ADMIN, true],
-      [UserRole.SUPPORT, false],
-      [UserRole.HR, false],
-      [UserRole.AUDITOR, false],
-    ])('Usuarios con el permiso efectivo para %s: visible=%s', (role, visible) => {
-      useAuthMock.mockReturnValue({ user: { role } });
-      mockPermissionsReady([AccessPermissionKey.USERS_READ]);
+    it.each([UserRole.ADMIN, UserRole.SUPPORT, UserRole.HR, UserRole.AUDITOR])(
+      'Usuarios sale del permiso efectivo, no del rol (ADR-120 ola 7 D-9): %s con users.read lo ve y sin él no',
+      (role) => {
+        useAuthMock.mockReturnValue({ user: { role } });
+        mockPermissionsReady([AccessPermissionKey.USERS_READ]);
+        const { unmount } = renderSidebar();
+        expect(screen.getByRole('link', { name: 'Usuarios' })).toHaveAttribute(
+          'href',
+          '/dashboard/users',
+        );
+        unmount();
 
-      renderSidebar();
-
-      const link = screen.queryByRole('link', { name: 'Usuarios' });
-      if (visible) {
-        expect(link).toHaveAttribute('href', '/dashboard/users');
-      } else {
-        // `GET /users` es solo del administrador: el perfil trae `users.read`, el menú no lo ofrece.
-        expect(link).not.toBeInTheDocument();
-      }
-    });
+        mockPermissionsReady([AccessPermissionKey.SETTINGS_READ]);
+        renderSidebar();
+        expect(screen.queryByRole('link', { name: 'Usuarios' })).not.toBeInTheDocument();
+      },
+    );
 
     it('CA-NAV-02: el permiso efectivo decide el ítem, no el rol (ADR-120 D6): el técnico con el listado lo ve y sin él no', () => {
       useAuthMock.mockReturnValue({ user: { role: UserRole.TECHNICIAN } });
@@ -932,9 +930,9 @@ describe('Sidebar', () => {
       // Skeletons con forma de ítem: un li aria-hidden por slot gateado (incluye ambos accesos de Facturación)
       const nav = screen.getByRole('navigation', { name: 'Menú principal' });
       const skeletonRows = nav.querySelectorAll('li[aria-hidden="true"]');
-      // Soporte: Usuarios (solo administrador) no deja esqueleto, el techo de rol se resuelve antes de la carga.
+      // Usuarios ya no tiene techo de rol (ADR-120 ola 7): deja esqueleto como el resto.
       // Red ya no tiene techo de rol (ADR-120 ola 2): sus cuatro ítems dejan esqueleto como el resto.
-      expect(skeletonRows).toHaveLength(15);
+      expect(skeletonRows).toHaveLength(16);
       const focusablePlaceholders = Array.from(skeletonRows).filter(
         (element) => element.querySelector('a, button, [tabindex]:not([tabindex="-1"])') !== null,
       );

@@ -54,6 +54,19 @@ jest.mock('../auth/guards/jwt-auth.guard', () => ({
         return true;
       }
 
+      if (authHeader === 'Bearer noc-reader-token') {
+        request.user = {
+          sub: 'usr-noc-reader',
+          email: 'hash-noc-reader',
+          role: UserRole.NOC,
+          tenantId: 'tenant-test',
+          schemaName: 'tenant_test',
+          jti: 'jti-noc-reader',
+          type: 'tenant',
+        };
+        return true;
+      }
+
       if (authHeader === 'Bearer restricted-admin-token') {
         request.user = {
           sub: 'usr-admin-restricted',
@@ -62,6 +75,19 @@ jest.mock('../auth/guards/jwt-auth.guard', () => ({
           tenantId: 'tenant-test',
           schemaName: 'tenant_test',
           jti: 'jti-admin-restricted',
+          type: 'tenant',
+        };
+        return true;
+      }
+
+      if (authHeader === 'Bearer data-manager-token') {
+        request.user = {
+          sub: 'usr-data-manager',
+          email: 'hash-data-manager',
+          role: UserRole.ADMIN,
+          tenantId: 'tenant-test',
+          schemaName: 'tenant_test',
+          jti: 'jti-data-manager',
           type: 'tenant',
         };
         return true;
@@ -140,6 +166,7 @@ describe('UsersController HTTP', () => {
     updateMe: jest.fn(),
     findOne: jest.fn(),
     update: jest.fn(),
+    updateProfileData: jest.fn(),
     changeLoginEmail: jest.fn(),
     changeLoginEmailAsAdmin: jest.fn(),
     resetPassword: jest.fn(),
@@ -179,11 +206,25 @@ describe('UsersController HTTP', () => {
     jest.clearAllMocks();
     effectivePermissionsServiceMock.getEffectivePermissionsForUser.mockImplementation(
       async (userId: string) => {
-        if (userId === 'usr-admin-restricted') {
+        // ADR-120 ola 7: sin techo de roles, la clave decide. La plantilla NOC no trae las lecturas.
+        if (userId === 'usr-admin-restricted' || userId === 'usr-noc') {
           return [];
         }
 
-        return [AccessPermissionKey.USERS_MANAGE, AccessPermissionKey.USERS_READ];
+        if (userId === 'usr-noc-reader') {
+          return [AccessPermissionKey.USERS_READ];
+        }
+
+        if (userId === 'usr-data-manager') {
+          return [AccessPermissionKey.USERS_DATA_MANAGE];
+        }
+        return [
+          AccessPermissionKey.USERS_MANAGE,
+          AccessPermissionKey.USERS_READ,
+          AccessPermissionKey.USERS_EXPORT,
+          AccessPermissionKey.USERS_SECURITY_READ,
+          AccessPermissionKey.USERS_DATA_MANAGE,
+        ];
       },
     );
   });
@@ -239,6 +280,7 @@ describe('UsersController HTTP', () => {
         role: UserRole.ADMIN,
         search: 'ana',
       }),
+      expect.objectContaining({ userId: 'usr-admin', platform: false }),
     );
   });
 
@@ -284,12 +326,13 @@ describe('UsersController HTTP', () => {
     expect(usersServiceMock.exportUsers).toHaveBeenCalledWith(
       { status: UserStatus.ACTIVE, role: UserRole.SUPPORT, search: 'ana' },
       'usr-admin',
+      expect.objectContaining({ userId: 'usr-admin', platform: false }),
     );
   });
 
   it.each([
-    ['sin USERS_READ', 'restricted-admin-token', 403],
-    ['con rol no autorizado', 'noc-token', 403],
+    ['sin users.export', 'restricted-admin-token', 403],
+    ['con una categoría sin la clave', 'noc-token', 403],
   ])('GET /api/v1/users/export rechaza %s', async (_caso, token, status) => {
     await request(app.getHttpServer())
       .get('/api/v1/users/export')
@@ -313,11 +356,46 @@ describe('UsersController HTTP', () => {
     },
   );
 
-  it('GET /api/v1/users retorna 403 con rol no autorizado', async () => {
+  it('GET /api/v1/users retorna 403 a una categoría sin users.read (NOC estándar)', async () => {
     await request(app.getHttpServer())
       .get('/api/v1/users')
       .set('Authorization', 'Bearer noc-token')
       .expect(403);
+  });
+
+  it('GET /api/v1/users retorna 200 a una categoría que no es ADMIN con users.read en un perfil propio', async () => {
+    usersServiceMock.findAll.mockResolvedValue({
+      data: [],
+      meta: buildCursorMeta({ nextCursor: null, total: 0, limit: 50 }),
+    });
+
+    await request(app.getHttpServer())
+      .get('/api/v1/users')
+      .set('Authorization', 'Bearer noc-reader-token')
+      .expect(200);
+    // Con la lectura no entra a exportar ni a gobernar: cada una tiene su clave.
+    await request(app.getHttpServer())
+      .get('/api/v1/users/export')
+      .set('Authorization', 'Bearer noc-reader-token')
+      .expect(403);
+    await request(app.getHttpServer())
+      .patch('/api/v1/users/00000000-0000-4000-8000-000000000001')
+      .set('Authorization', 'Bearer noc-reader-token')
+      .set('Idempotency-Key', 'idem-noc')
+      .send({ firstName: 'Ana' })
+      .expect(403);
+  });
+
+  it('GET /api/v1/users retorna 200 al SYSTEM_ADMIN: la plataforma entra por audiencia, sin clave', async () => {
+    usersServiceMock.findAll.mockResolvedValue({
+      data: [],
+      meta: buildCursorMeta({ nextCursor: null, total: 0, limit: 50 }),
+    });
+
+    await request(app.getHttpServer())
+      .get('/api/v1/users')
+      .set('Authorization', 'Bearer system-admin-token')
+      .expect(200);
   });
 
   it('POST /api/v1/users retorna 201 con password temporal', async () => {
@@ -341,7 +419,7 @@ describe('UsersController HTTP', () => {
       'usr-admin',
       '::ffff:127.0.0.1',
       'idem-1',
-      { actorType: 'tenant' },
+      { actorType: 'tenant', reader: expect.objectContaining({ userId: 'usr-admin' }) },
     );
   });
 
@@ -449,9 +527,101 @@ describe('UsersController HTTP', () => {
 
     expect(usersServiceMock.findOne).toHaveBeenCalledWith(
       '00000000-0000-4000-a000-000000000001',
-      'usr-admin',
-      UserRole.ADMIN,
+      expect.objectContaining({ userId: 'usr-admin', platform: false }),
     );
+  });
+
+  it('SR7-01: la plataforma lee la ficha de otro usuario con un lector de plataforma', async () => {
+    usersServiceMock.findOne.mockResolvedValue({ id: 'usr-target' });
+
+    await request(app.getHttpServer())
+      .get('/api/v1/users/00000000-0000-4000-a000-000000000001')
+      .set('Authorization', 'Bearer system-admin-token')
+      .expect(200);
+
+    expect(usersServiceMock.findOne).toHaveBeenCalledWith(
+      '00000000-0000-4000-a000-000000000001',
+      expect.objectContaining({ userId: 'usr-system-admin', platform: true }),
+    );
+  });
+
+  describe('PATCH /api/v1/users/:id/profile (D-2)', () => {
+    const URL = '/api/v1/users/00000000-0000-4000-a000-000000000001/profile';
+
+    it('con users.data.manage pasa los datos, el actor y su clave de idempotencia al servicio', async () => {
+      usersServiceMock.updateProfileData.mockResolvedValue({ id: 'usr-target' });
+
+      await request(app.getHttpServer())
+        .patch(URL)
+        .set('Authorization', 'Bearer data-manager-token')
+        .set('Idempotency-Key', 'idem-1')
+        .send({ firstName: 'Ana', phone: null })
+        .expect(200);
+
+      expect(usersServiceMock.updateProfileData).toHaveBeenCalledWith(
+        '00000000-0000-4000-a000-000000000001',
+        { firstName: 'Ana', phone: null },
+        { id: 'usr-data-manager', type: 'tenant' },
+        expect.objectContaining({ userId: 'usr-data-manager', platform: false }),
+        'idem-1',
+      );
+    });
+
+    it('sin users.data.manage responde 403 y no llega al servicio', async () => {
+      await request(app.getHttpServer())
+        .patch(URL)
+        .set('Authorization', 'Bearer restricted-admin-token')
+        .set('Idempotency-Key', 'idem-1')
+        .send({ firstName: 'Ana' })
+        .expect(403);
+
+      expect(usersServiceMock.updateProfileData).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['role en null', { role: null }],
+      ['status en null', { status: null }],
+      ['isOperationalResource', { isOperationalResource: true }],
+      ['mfaRequired', { mfaRequired: false }],
+      ['email', { email: 'otro@empresa.com' }],
+      ['un campo de datos mezclado con uno de gobierno', { firstName: 'Ana', role: 'ADMIN' }],
+    ])(
+      'SR7-02: %s responde 403 USER_GOVERNANCE_FIELD_FORBIDDEN sin escribir',
+      async (_caso, body) => {
+        await request(app.getHttpServer())
+          .patch(URL)
+          .set('Authorization', 'Bearer data-manager-token')
+          .set('Idempotency-Key', 'idem-1')
+          .send(body)
+          .expect(403)
+          .expect(({ body: res }) => {
+            expect(res.code).toBe('USER_GOVERNANCE_FIELD_FORBIDDEN');
+          });
+
+        expect(usersServiceMock.updateProfileData).not.toHaveBeenCalled();
+      },
+    );
+
+    it('un valor inválido de un campo de datos responde 400', async () => {
+      await request(app.getHttpServer())
+        .patch(URL)
+        .set('Authorization', 'Bearer data-manager-token')
+        .set('Idempotency-Key', 'idem-1')
+        .send({ phone: '3001234567' })
+        .expect(400);
+
+      expect(usersServiceMock.updateProfileData).not.toHaveBeenCalled();
+    });
+
+    it('exige Idempotency-Key', async () => {
+      await request(app.getHttpServer())
+        .patch(URL)
+        .set('Authorization', 'Bearer data-manager-token')
+        .send({ firstName: 'Ana' })
+        .expect(400);
+
+      expect(usersServiceMock.updateProfileData).not.toHaveBeenCalled();
+    });
   });
 
   it('H-07: GET /api/v1/users/:id exige USERS_READ', async () => {

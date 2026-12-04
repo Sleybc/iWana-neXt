@@ -234,6 +234,38 @@ export enum AccessPermissionKey {
   MIGRATION_USERS_IMPORT_MANAGE = 'migration.users.import.manage',
   /** Credencial compartida de la conexión con UISP (`ADMIN_ONLY`, D-3). */
   MIGRATION_UISP_CONNECTION_MANAGE = 'migration.uisp_connection.manage',
+  /** Exportar el listado de usuarios (ADR-120 ola 7, D-3). Antes iba con `users.read`. */
+  USERS_EXPORT = 'users.export',
+  /** Campos de seguridad de la ficha, el listado y la exportación de usuarios (ola 7, D-3). */
+  USERS_SECURITY_READ = 'users.security.read',
+  /** Editar los datos de contacto de un usuario por `PATCH /users/:id/profile` (ola 7, D-2). */
+  USERS_DATA_MANAGE = 'users.data.manage',
+  /** Prioridad del centro de configuración. Antes iba con `settings.read` y el techo ADMIN (ola 7). */
+  SETTINGS_PRIORITY_READ = 'settings.priority.read',
+  /** Historial de auditoría de la empresa (ola 7). */
+  AUDIT_LOGS_READ = 'audit.logs.read',
+  /** Exportación del historial de auditoría (ola 7). */
+  AUDIT_LOGS_EXPORT = 'audit.logs.export',
+  /** Ficha de la empresa, sus ajustes, planes, productos adicionales y cobertura (ola 7). */
+  TENANT_READ = 'tenant.read',
+  /** Resumen de uso y estado de la empresa (ola 7). */
+  TENANT_SUMMARY_READ = 'tenant.summary.read',
+  /** Identidad legal de la empresa (ola 7). */
+  TENANT_PROFILE_MANAGE = 'tenant.profile.manage',
+  /** Ajustes generales de la empresa, incluida la exigencia de MFA a todos (`ADMIN_ONLY`, ola 7, D-5). */
+  TENANT_SETTINGS_MANAGE = 'tenant.settings.manage',
+  /** Marca de la empresa y archivos de uso genérico (ola 7). */
+  TENANT_BRANDING_MANAGE = 'tenant.branding.manage',
+  /** Planes y productos adicionales de la empresa (ola 7). */
+  TENANT_CATALOG_MANAGE = 'tenant.catalog.manage',
+  /** Nodos y zonas de cobertura (ola 7). */
+  TENANT_COVERAGE_MANAGE = 'tenant.coverage.manage',
+  /** Enlace de descarga de archivos de uso genérico (ola 7, D-6). */
+  MEDIA_GENERIC_READ = 'media.generic.read',
+  /** Terceros y sus contactos (ola 7). */
+  PARTIES_READ = 'parties.read',
+  /** Altas, ediciones y bajas de terceros (ola 7). */
+  PARTIES_MANAGE = 'parties.manage',
 }
 
 /**

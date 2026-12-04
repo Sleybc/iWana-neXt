@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
-import { UserRole } from '@iwana/shared';
+import { AccessPermissionKey } from '@iwana/shared';
+import { usePermissions } from '@/components/access-control/permissions-context';
 import { useAuth } from '@/components/auth/AuthProvider';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { ApiError, tenantSelfApi, type TenantSelf } from '@/lib/api-client';
@@ -22,6 +23,7 @@ function mapBrandingError(error: unknown): string {
 
 export function BrandingSettingsClient() {
   const { user, isLoading: authLoading } = useAuth();
+  const { hasPermission } = usePermissions();
   const [profile, setProfile] = useState<TenantSelf | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -90,7 +92,7 @@ export function BrandingSettingsClient() {
       />
       <BrandingForm
         profile={profile}
-        canEdit={user?.role === UserRole.ADMIN}
+        canEdit={hasPermission(AccessPermissionKey.TENANT_BRANDING_MANAGE)}
         onUpdated={setProfile}
       />
     </div>

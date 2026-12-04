@@ -349,11 +349,29 @@ async function setupSettingsMocks(page: Page, role: 'ADMIN' | 'NOC' = 'ADMIN') {
           data: {
             userId: 'user-uuid-admin-test',
             role,
-            effectivePermissions: [
-              'settings.read',
-              'organization.sites.read',
-              'access.permissions.read',
-            ],
+            // ADR-120 ola 7 (D-9): Accesos, Marca y la ficha de la empresa se deciden por clave.
+            // ADMIN trae las suyas; NOC conserva lectura de empresa pero no las de Accesos ni Marca.
+            effectivePermissions:
+              role === 'ADMIN'
+                ? [
+                    'settings.read',
+                    'organization.sites.read',
+                    'tenant.read',
+                    'tenant.summary.read',
+                    'tenant.profile.manage',
+                    'tenant.settings.manage',
+                    'tenant.branding.manage',
+                    'access.permissions.read',
+                    'access.profiles.read',
+                    'access.profiles.manage',
+                    'access.assignments.manage',
+                  ]
+                : [
+                    'settings.read',
+                    'organization.sites.read',
+                    'access.permissions.read',
+                    'tenant.read',
+                  ],
             recoveryPermissions: [],
             profileSources: [],
           },

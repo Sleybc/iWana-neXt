@@ -38,13 +38,16 @@ import { memoryStorage } from 'multer';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { AbacGuard } from '../auth/guards/abac.guard';
+import { Permissions } from '../access-control/decorators/permissions.decorator';
+import { documentRoutePermissions } from '../access-control/decorators/document-route-permissions';
+import { PermissionsGuard } from '../access-control/guards/permissions.guard';
 import { SkipAudit } from '../audit/decorators/skip-audit.decorator';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { Public } from '../auth/decorators/public.decorator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { JwtPayload } from '../auth/interfaces/jwt-payload.interface';
-import { AuthService } from '../auth/auth.service';
 import {
+  AccessPermissionKey,
   UpdateTenantUsageVisibilitySchema,
   PlatformRole,
   TENANT_STATUS_SUMMARY_DEFAULT_PERIOD_MONTHS,
@@ -147,9 +150,9 @@ const MEDIA_ASSET_RESPONSE_EXAMPLE = {
  *
  * Expone dos grupos de endpoints:
  *
- * 1. Self-service del tenant autenticado — accesibles para roles internos del tenant
- *    (ADMIN, NOC, ACCOUNTANT, SUPPORT). Prefijo: /tenants/me
- *    Pipeline: JwtAuthGuard → RolesGuard (UserRole)
+ * 1. Self-service del tenant autenticado, por permiso (`tenant.*`, ADR-120 ola 7). Prefijo: /tenants/me
+ *    Pipeline: JwtAuthGuard → AudienceGuard → RolesGuard → PermissionsGuard. Solo
+ *    `PATCH me/settings` conserva `@Roles(ADMIN)` (`tenant.settings.manage`, `ADMIN_ONLY`)
  *
  * 2. Administración de plataforma — solo SYSTEM_ADMIN e IWANA_SUPPORT.
  *    Pipeline: JwtAuthGuard → RolesGuard (PlatformRole)
@@ -163,7 +166,7 @@ const MEDIA_ASSET_RESPONSE_EXAMPLE = {
  */
 
 @Controller('tenants')
-@UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard)
+@UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard, PermissionsGuard)
 @ApiTags('tenants')
 @ApiBearerAuth('access-token')
 @TenantAudience()
@@ -171,7 +174,6 @@ export class TenantController {
   constructor(
     private readonly tenantService: TenantService,
     private readonly provisioningService: TenantProvisioningService,
-    private readonly authService: AuthService,
     private readonly dashboardSummaryService: DashboardSummaryService,
     private readonly tenantUsageService: TenantUsageService,
   ) {}
@@ -216,7 +218,7 @@ export class TenantController {
    * No requiere privilegios de plataforma — solo JWT válido con tenantId.
    */
   @Get('me')
-  @Roles(UserRole.ADMIN, UserRole.NOC, UserRole.ACCOUNTANT, UserRole.SUPPORT)
+  @Permissions(AccessPermissionKey.TENANT_READ)
   @ApiOperation({ summary: 'Obtener datos base del tenant autenticado (self-service)' })
   @ApiResponse({ status: 200, description: 'Datos base del tenant.' })
   @ApiResponse({ status: 404, description: 'Tenant no encontrado.' })
@@ -231,7 +233,7 @@ export class TenantController {
    * Accesible para todos los roles internos del tenant.
    */
   @Get('me/settings')
-  @Roles(UserRole.ADMIN, UserRole.NOC, UserRole.ACCOUNTANT, UserRole.SUPPORT)
+  @Permissions(AccessPermissionKey.TENANT_READ)
   @ApiOperation({
     summary: 'Obtener configuración operativa del tenant autenticado (self-service)',
   })
@@ -249,7 +251,7 @@ export class TenantController {
    * Solo ADMIN puede modificar campos tenant-managed del perfil.
    */
   @Patch('me/profile')
-  @Roles(UserRole.ADMIN)
+  @Permissions(AccessPermissionKey.TENANT_PROFILE_MANAGE)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Actualizar perfil empresarial del tenant autenticado' })
   @ApiResponse({ status: 200, description: 'Perfil empresarial actualizado.' })
@@ -268,6 +270,7 @@ export class TenantController {
    */
   @Patch('me/settings')
   @Roles(UserRole.ADMIN)
+  @Permissions(AccessPermissionKey.TENANT_SETTINGS_MANAGE)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Actualizar configuración operativa del tenant autenticado' })
   @ApiResponse({ status: 200, description: 'Configuración actualizada.' })
@@ -285,7 +288,7 @@ export class TenantController {
    * Solo ADMIN.
    */
   @Patch('me/branding')
-  @Roles(UserRole.ADMIN)
+  @Permissions(AccessPermissionKey.TENANT_BRANDING_MANAGE)
   @HttpCode(HttpStatus.OK)
   @ApiBody({
     description: 'Actualización parcial del branding híbrido del tenant autenticado.',
@@ -345,7 +348,7 @@ export class TenantController {
    * Sube un archivo de branding y lo asigna al tenant autenticado.
    */
   @Post('me/branding/assets')
-  @Roles(UserRole.ADMIN)
+  @Permissions(AccessPermissionKey.TENANT_BRANDING_MANAGE)
   @HttpCode(HttpStatus.CREATED)
   @Throttle({ global: { ttl: 60000, limit: resolveRouteRateLimit(10) } })
   @UseInterceptors(
@@ -406,7 +409,7 @@ export class TenantController {
    * HLD-MOD02-DASHBOARD-EMPRESA-v1.0 §5.2 (Matriz de visibilidad: ADMIN ve todo)
    */
   @Get('me/summary')
-  @Roles(UserRole.ADMIN)
+  @Permissions(AccessPermissionKey.TENANT_SUMMARY_READ)
   @ApiOperation({ summary: 'Obtener summary del dashboard empresarial (solo ADMIN)' })
   @ApiOkResponse({
     description: 'Summary del dashboard (tenant estrecho sin marca, settings y métricas).',
@@ -428,7 +431,7 @@ export class TenantController {
    */
   @Get('me/coverage')
   @UseGuards(JwtAuthGuard, RolesGuard, AbacGuard)
-  @Roles(UserRole.ADMIN, UserRole.NOC, UserRole.ACCOUNTANT, UserRole.SUPPORT)
+  @Permissions(AccessPermissionKey.TENANT_READ)
   @ApiOperation({ summary: 'Obtener cobertura comercial del tenant autenticado' })
   async getMeCoverage(
     @CurrentUser() user: JwtPayload,
@@ -443,7 +446,7 @@ export class TenantController {
    */
   @Get('me/coverage/check')
   @UseGuards(JwtAuthGuard, RolesGuard, AbacGuard)
-  @Roles(UserRole.ADMIN, UserRole.NOC, UserRole.ACCOUNTANT, UserRole.SUPPORT)
+  @Permissions(AccessPermissionKey.TENANT_READ)
   @ApiOperation({ summary: 'Validar factibilidad comercial del tenant autenticado' })
   async checkMeCoverage(
     @CurrentUser() user: JwtPayload,
@@ -461,7 +464,7 @@ export class TenantController {
 
   @Post('me/coverage/nodes')
   @UseGuards(JwtAuthGuard, RolesGuard, AbacGuard)
-  @Roles(UserRole.ADMIN)
+  @Permissions(AccessPermissionKey.TENANT_COVERAGE_MANAGE)
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Crear nodo comercial en cobertura del tenant autenticado' })
   async createCoverageNode(
@@ -479,7 +482,7 @@ export class TenantController {
 
   @Patch('me/coverage/nodes/:nodeId')
   @UseGuards(JwtAuthGuard, RolesGuard, AbacGuard)
-  @Roles(UserRole.ADMIN)
+  @Permissions(AccessPermissionKey.TENANT_COVERAGE_MANAGE)
   @ApiOperation({ summary: 'Actualizar nodo comercial del tenant autenticado' })
   async updateCoverageNode(
     @CurrentUser() user: JwtPayload,
@@ -498,7 +501,7 @@ export class TenantController {
 
   @Delete('me/coverage/nodes/:nodeId')
   @UseGuards(JwtAuthGuard, RolesGuard, AbacGuard)
-  @Roles(UserRole.ADMIN)
+  @Permissions(AccessPermissionKey.TENANT_COVERAGE_MANAGE)
   @ApiOperation({ summary: 'Eliminar (soft-delete) nodo comercial del tenant autenticado' })
   async removeCoverageNode(
     @CurrentUser() user: JwtPayload,
@@ -515,7 +518,7 @@ export class TenantController {
 
   @Post('me/coverage/zones')
   @UseGuards(JwtAuthGuard, RolesGuard, AbacGuard)
-  @Roles(UserRole.ADMIN)
+  @Permissions(AccessPermissionKey.TENANT_COVERAGE_MANAGE)
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Crear zona comercial de cobertura del tenant autenticado' })
   async createCoverageZone(
@@ -533,7 +536,7 @@ export class TenantController {
 
   @Patch('me/coverage/zones/:zoneId')
   @UseGuards(JwtAuthGuard, RolesGuard, AbacGuard)
-  @Roles(UserRole.ADMIN)
+  @Permissions(AccessPermissionKey.TENANT_COVERAGE_MANAGE)
   @ApiOperation({ summary: 'Actualizar zona comercial de cobertura del tenant autenticado' })
   async updateCoverageZone(
     @CurrentUser() user: JwtPayload,
@@ -552,7 +555,7 @@ export class TenantController {
 
   @Delete('me/coverage/zones/:zoneId')
   @UseGuards(JwtAuthGuard, RolesGuard, AbacGuard)
-  @Roles(UserRole.ADMIN)
+  @Permissions(AccessPermissionKey.TENANT_COVERAGE_MANAGE)
   @ApiOperation({ summary: 'Eliminar (soft-delete) zona de cobertura del tenant autenticado' })
   async removeCoverageZone(
     @CurrentUser() user: JwtPayload,
@@ -569,7 +572,7 @@ export class TenantController {
 
   @Get('me/plans')
   @UseGuards(JwtAuthGuard, RolesGuard, AbacGuard)
-  @Roles(UserRole.ADMIN, UserRole.NOC, UserRole.ACCOUNTANT, UserRole.SUPPORT)
+  @Permissions(AccessPermissionKey.TENANT_READ)
   @ApiOperation({ summary: 'Listar catálogo de planes del tenant autenticado' })
   async getPlans(@CurrentUser() user: JwtPayload): Promise<{ data: PlanCatalogItemResponseDto[] }> {
     const data = await this.tenantService.getPlanCatalog(user.tenantId!, user.schemaName!);
@@ -578,7 +581,7 @@ export class TenantController {
 
   @Post('me/plans')
   @UseGuards(JwtAuthGuard, RolesGuard, AbacGuard)
-  @Roles(UserRole.ADMIN)
+  @Permissions(AccessPermissionKey.TENANT_CATALOG_MANAGE)
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Crear plan en catálogo del tenant autenticado' })
   async createPlan(
@@ -596,7 +599,7 @@ export class TenantController {
 
   @Patch('me/plans/:planId')
   @UseGuards(JwtAuthGuard, RolesGuard, AbacGuard)
-  @Roles(UserRole.ADMIN)
+  @Permissions(AccessPermissionKey.TENANT_CATALOG_MANAGE)
   @ApiOperation({ summary: 'Actualizar plan en catálogo del tenant autenticado' })
   async updatePlan(
     @CurrentUser() user: JwtPayload,
@@ -615,7 +618,7 @@ export class TenantController {
 
   @Delete('me/plans/:planId')
   @UseGuards(JwtAuthGuard, RolesGuard, AbacGuard)
-  @Roles(UserRole.ADMIN)
+  @Permissions(AccessPermissionKey.TENANT_CATALOG_MANAGE)
   @ApiOperation({ summary: 'Eliminar (soft-delete) plan del catálogo del tenant autenticado' })
   async removePlan(
     @CurrentUser() user: JwtPayload,
@@ -636,7 +639,7 @@ export class TenantController {
 
   @Get('me/additional-products')
   @UseGuards(JwtAuthGuard, RolesGuard, AbacGuard)
-  @Roles(UserRole.ADMIN, UserRole.NOC, UserRole.ACCOUNTANT, UserRole.SUPPORT)
+  @Permissions(AccessPermissionKey.TENANT_READ)
   @ApiOperation({
     summary: 'Listar productos adicionales del tenant autenticado (legacy)',
     deprecated: true,
@@ -652,7 +655,7 @@ export class TenantController {
 
   @Post('me/additional-products')
   @UseGuards(JwtAuthGuard, RolesGuard, AbacGuard)
-  @Roles(UserRole.ADMIN)
+  @Permissions(AccessPermissionKey.TENANT_CATALOG_MANAGE)
   @HttpCode(HttpStatus.GONE)
   @ApiOperation({
     summary: 'Crear producto adicional (legacy — deshabilitado)',
@@ -675,7 +678,7 @@ export class TenantController {
 
   @Patch('me/additional-products/:productId')
   @UseGuards(JwtAuthGuard, RolesGuard, AbacGuard)
-  @Roles(UserRole.ADMIN)
+  @Permissions(AccessPermissionKey.TENANT_CATALOG_MANAGE)
   @HttpCode(HttpStatus.GONE)
   @ApiOperation({
     summary: 'Actualizar producto adicional (legacy — deshabilitado)',
@@ -699,7 +702,7 @@ export class TenantController {
 
   @Delete('me/additional-products/:productId')
   @UseGuards(JwtAuthGuard, RolesGuard, AbacGuard)
-  @Roles(UserRole.ADMIN)
+  @Permissions(AccessPermissionKey.TENANT_CATALOG_MANAGE)
   @HttpCode(HttpStatus.GONE)
   @ApiOperation({
     summary: 'Eliminar producto adicional (legacy — deshabilitado)',
@@ -742,8 +745,8 @@ export class TenantController {
 
     // Encolar provisioning del schema PostgreSQL (BullMQ worker). Ni el email del
     // administrador (el worker lo lee de `tenants.admin_email`, sec-eng C-2) ni la
-    // credencial viajan por la cola: el seed crea el ADMIN bloqueado y la contraseña se
-    // emite después con regenerate-admin-credentials, que la muestra una sola vez.
+    // credencial viajan por la cola: el seed crea el ADMIN con una clave que nadie conoce y la
+    // contraseña se emite después con POST /tenants/:id/admin-recovery, que la muestra una sola vez.
     await this.provisioningService.enqueue({
       tenantId: tenant.id,
       schemaName: tenant.schemaName,
@@ -1144,66 +1147,9 @@ export class TenantController {
     return { data: updatedTenant };
   }
 
-  // `POST /tenants/:id/bootstrap-admin-credentials` se eliminó.
-  //
-  // Consultaba una contraseña fija compartida por todas las empresas del
-  // despliegue, re-derivada de `TENANT_INITIAL_ADMIN_PASSWORD`. Con el ADMIN
-  // sembrado con un secreto aleatorio que nadie conoce, no queda nada que
-  // consultar: la credencial se **emite** con
-  // `POST /tenants/:id/regenerate-admin-credentials`, que la genera contra la
-  // base y la muestra una sola vez.
-
-  /**
-   * POST /api/v1/tenants/:id/regenerate-admin-credentials
-   * Regenera las credenciales temporales del ADMIN inicial del tenant.
-   *
-   * Requiere `Idempotency-Key` para que reintentos operativos no generen
-   * passwords distintos si el cliente repite la misma operacion.
-   */
-  @PlatformAudience(PlatformRole.SYSTEM_ADMIN)
-  @Post(':id/regenerate-admin-credentials')
-  @Roles(PlatformRole.SYSTEM_ADMIN)
-  // Devuelve la contraseña en claro y no debe apoyarse solo en el saneado del
-  // interceptor: AuthService escribe su propia entrada, sin el secreto.
-  @SkipAudit()
-  @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Regenerar credenciales temporales del ADMIN inicial del tenant' })
-  @ApiHeader({
-    name: 'Idempotency-Key',
-    description: 'Clave de idempotencia obligatoria',
-    required: true,
-  })
-  @ApiResponse({ status: 200, description: 'Credenciales regeneradas.' })
-  @ApiResponse({ status: 400, description: 'Idempotency-Key faltante.' })
-  async regenerateAdminCredentials(
-    @Param('id', ParseUUIDPipe) id: string,
-    @CurrentUser() user: JwtPayload,
-    @Req() req: ExpressRequest,
-    @Headers('idempotency-key') idempotencyKey?: string,
-  ): Promise<{
-    data: {
-      message: string;
-      adminEmail: string;
-      temporaryPassword: string;
-      expiresAt: string;
-    };
-  }> {
-    if (!idempotencyKey?.trim()) {
-      throw new BadRequestException('El header Idempotency-Key es obligatorio.');
-    }
-
-    const tenant = await this.tenantService.findOne(id);
-    const credentials = await this.authService.regenerateTenantAdminCredentials({
-      tenantId: tenant.id,
-      schemaName: tenant.schemaName,
-      idempotencyKey: idempotencyKey.trim(),
-      actorUserId: user.sub,
-      ipAddress: req.ip ?? req.socket?.remoteAddress ?? null,
-      userAgent: req.headers['user-agent'] ?? null,
-    });
-
-    return { data: credentials };
-  }
+  // `POST /tenants/:id/bootstrap-admin-credentials` se eliminó (contraseña fija compartida).
+  // La credencial del administrador se emite con `POST /tenants/:id/admin-recovery`
+  // (módulo de usuarios; ADR-120 D-7.4), que la muestra una sola vez.
 
   /**
    * DELETE /api/v1/tenants/:id
@@ -1229,3 +1175,5 @@ export class TenantController {
     throw new BadRequestException('status inválido para listado de tenants.');
   }
 }
+
+documentRoutePermissions(TenantController);

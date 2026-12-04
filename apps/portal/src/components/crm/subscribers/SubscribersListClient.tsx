@@ -18,7 +18,6 @@ import {
   MAX_SUBSCRIBER_SEARCH_LENGTH,
   PersonType,
   SubscriberStatus,
-  UserRole,
 } from '@iwana/shared';
 import { CircleDashed, Plus } from 'lucide-react';
 import {
@@ -108,17 +107,6 @@ function getSupportedTenantPhonePrefix(countryCode: string | null | undefined): 
   return normalizedCode ? (COUNTRY_PHONE_PREFIX[normalizedCode] ?? null) : null;
 }
 
-/**
- * Roles de empresa que pueden leer `GET /tenants/me`.
- * atajo: espejo del techo @Roles de GET /tenants/me, se retira en la ola de tenant/organización
- */
-const TENANT_PROFILE_ROLES: ReadonlySet<string> = new Set([
-  UserRole.ADMIN,
-  UserRole.NOC,
-  UserRole.ACCOUNTANT,
-  UserRole.SUPPORT,
-]);
-
 /** Errores propios de la búsqueda por identificador (SR-12): 429 con espera y 503 fail-closed. */
 function mapError(error: unknown): string {
   if (error instanceof ApiError) {
@@ -185,8 +173,8 @@ function SubscribersListClientInner() {
   const { user } = useAuth();
   const { hasPermission } = usePermissions();
   const canSeeListPhones = hasPermission(AccessPermissionKey.CRM_SUBSCRIBERS_CONTACT_LIST);
-  // El prefijo sale de GET /tenants/me, que sigue con techo de rol: SALES con el permiso lo recibiría 403.
-  const canReadTenantProfile = Boolean(user?.role && TENANT_PROFILE_ROLES.has(user.role));
+  // El prefijo sale de GET /tenants/me, que se autoriza con `tenant.read` (ADR-120).
+  const canReadTenantProfile = hasPermission(AccessPermissionKey.TENANT_READ);
   const fieldAccess = useSubscriberFieldAccess();
 
   const {

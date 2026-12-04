@@ -3,7 +3,11 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import { TooltipProvider } from '@iwana/ui';
-import { PermissionsProvider } from '@/components/access-control/permissions-context';
+import {
+  PermissionsProvider,
+  usePermissions,
+} from '@/components/access-control/permissions-context';
+import { AccessPermissionKey } from '@iwana/shared';
 import { NavCountersProvider } from '@/components/layout/nav-counters';
 import { Sidebar } from '@/components/layout/Sidebar';
 import { TopHeader } from '@/components/layout/TopHeader';
@@ -54,55 +58,49 @@ function resolveDashboardTitle(profile: TenantSelf | null): string {
   return 'iWana neXt';
 }
 
+/** Techo estático de `GET /tenants/me` antes de ADR-120; solo se usa con los permisos degradados. */
+const TENANT_PROFILE_STATIC_ROLES: ReadonlySet<string> = new Set([
+  'ADMIN',
+  'NOC',
+  'ACCOUNTANT',
+  'SUPPORT',
+]);
+
 /**
- * Layout Base del Portal Suscriptor.
- *
- * Estado de sidebar separado segun HLD-TRANSVERSAL-ADOPCION-TAILADMIN:
- * - sidebarDesktopCollapsed: colapso del sidebar en desktop (persiste en localStorage via Sidebar)
- * - sidebarMobileOpen: drawer overlay en mobile (transitorio, no persiste)
+ * Carga el perfil de la empresa para el menú y el título. Vive dentro de `PermissionsProvider`
+ * porque decide por `tenant.read` (ADR-120 ola 7, D-9) y el layout, su padre, no lo ve.
  */
-export default function PortalDashboardLayout({ children }: { children: ReactNode }) {
-  const router = useRouter();
-  const { user, isLoading: authLoading } = useAuth();
-
-  // Estado desktop: el sidebar arranca expandido
-  const [sidebarDesktopCollapsed, setSidebarDesktopCollapsed] = useState(false);
-  // Estado mobile: el drawer arranca cerrado
-  const [sidebarMobileOpen, setSidebarMobileOpen] = useState(false);
-  // Un drawer modal del portal (p. ej. detalle de producto en Inventario) está
-  // abierto: el chrome (Sidebar y TopHeader) queda bajo el velo —atenuado y
-  // desenfocado— e inerte, y el sidebar mobile se cierra para no coexistir con
-  // el drawer.
-  const [modalDrawerOpen, setModalDrawerOpen] = useState(false);
-  // Perfil del tenant — cargado una vez para sidebar y otros consumidores del layout
-  const [tenantProfile, setTenantProfile] = useState<TenantSelf | null>(null);
-
-  useEffect(() => {
-    if (!authLoading && !user) {
-      router.replace('/auth/login');
-    }
-  }, [authLoading, user, router]);
+function TenantProfileLoader({ onLoaded }: { onLoaded: (profile: TenantSelf | null) => void }) {
+  const { user } = useAuth();
+  const { status, hasPermission } = usePermissions();
+  const canReadTenantProfile = hasPermission(AccessPermissionKey.TENANT_READ);
 
   useEffect(() => {
     if (!user) {
-      setTenantProfile(null);
+      onLoaded(null);
       return;
     }
 
-    // HLD-MOD02 §5.2: GET /tenants/me solo ADMIN/NOC/ACCOUNTANT/SUPPORT.
-    // TÉCNICO/SALES/etc usan public-branding para no generar 403.
-    const operationalRoles = new Set(['ADMIN', 'NOC', 'ACCOUNTANT', 'SUPPORT']);
-    if (!operationalRoles.has(user.role)) {
-      // Fallback no sensible para TÉCNICO: public-branding
+    // Con los permisos sin cargar `hasPermission` responde false: no es una negativa real.
+    if (status === 'loading') {
+      return;
+    }
+
+    // ADR-120 ola 7, D-9: GET /tenants/me lo decide `tenant.read`. Con los permisos degradados rige el
+    // techo estático de antes (HLD-MOD02 §5.2). Sin la clave se usa public-branding para no generar 403.
+    const canReadTenant =
+      status === 'ready' ? canReadTenantProfile : TENANT_PROFILE_STATIC_ROLES.has(user.role);
+    if (!canReadTenant) {
+      // Fallback no sensible para quien no lee la empresa: public-branding
       const slug = resolveTenantSlug().slug;
       if (!slug) {
-        setTenantProfile(null);
+        onLoaded(null);
         return;
       }
       void tenantSelfApi
         .getPublicBranding(slug)
         .then((branding) =>
-          setTenantProfile({
+          onLoaded({
             id: '',
             name: branding.displayName,
             slug,
@@ -140,15 +138,47 @@ export default function PortalDashboardLayout({ children }: { children: ReactNod
             brandingMetadataDescription: branding.metadataDescription,
           }),
         )
-        .catch(() => setTenantProfile(null));
+        .catch(() => onLoaded(null));
       return;
     }
 
     void tenantSelfApi
       .getMe()
-      .then(setTenantProfile)
-      .catch(() => setTenantProfile(null));
-  }, [user]);
+      .then(onLoaded)
+      .catch(() => onLoaded(null));
+  }, [canReadTenantProfile, onLoaded, status, user]);
+
+  return null;
+}
+
+/**
+ * Layout Base del Portal Suscriptor.
+ *
+ * Estado de sidebar separado segun HLD-TRANSVERSAL-ADOPCION-TAILADMIN:
+ * - sidebarDesktopCollapsed: colapso del sidebar en desktop (persiste en localStorage via Sidebar)
+ * - sidebarMobileOpen: drawer overlay en mobile (transitorio, no persiste)
+ */
+export default function PortalDashboardLayout({ children }: { children: ReactNode }) {
+  const router = useRouter();
+  const { user, isLoading: authLoading } = useAuth();
+
+  // Estado desktop: el sidebar arranca expandido
+  const [sidebarDesktopCollapsed, setSidebarDesktopCollapsed] = useState(false);
+  // Estado mobile: el drawer arranca cerrado
+  const [sidebarMobileOpen, setSidebarMobileOpen] = useState(false);
+  // Un drawer modal del portal (p. ej. detalle de producto en Inventario) está
+  // abierto: el chrome (Sidebar y TopHeader) queda bajo el velo —atenuado y
+  // desenfocado— e inerte, y el sidebar mobile se cierra para no coexistir con
+  // el drawer.
+  const [modalDrawerOpen, setModalDrawerOpen] = useState(false);
+  // Perfil del tenant — cargado una vez para sidebar y otros consumidores del layout
+  const [tenantProfile, setTenantProfile] = useState<TenantSelf | null>(null);
+
+  useEffect(() => {
+    if (!authLoading && !user) {
+      router.replace('/auth/login');
+    }
+  }, [authLoading, user, router]);
 
   useEffect(() => {
     const handleBrandingUpdated = (event: Event) => {
@@ -212,6 +242,7 @@ export default function PortalDashboardLayout({ children }: { children: ReactNod
   return (
     <AuthReadyGate>
       <PermissionsProvider>
+        <TenantProfileLoader onLoaded={setTenantProfile} />
         <NavCountersProvider>
           <TooltipProvider>
             <div className="flex min-h-screen overflow-x-hidden bg-white dark:bg-dark-surface-2">

@@ -479,7 +479,7 @@ export function canManageScheduling(role: string | null | undefined): boolean {
 
 export function filterSchedulableUsers(users: InternalUser[]): InternalUser[] {
   return users
-    .filter((user) => !PLATFORM_ONLY_ROLES.has(user.role))
+    .filter((user) => !PLATFORM_ONLY_ROLES.has(user.role ?? ''))
     .filter((user) => user.status === 'ACTIVE')
     .filter((user) => !user.deletedAt)
     .sort((left, right) =>
@@ -519,7 +519,7 @@ export function getTechnicianDisplayName(
 }
 
 export function getTechnicianSubtitle(user: Pick<InternalUser, 'role' | 'email'>): string {
-  return `${getPortalUserRoleLabel(user.role)} · ${user.email}`;
+  return user.role ? `${getPortalUserRoleLabel(user.role)} · ${user.email}` : user.email;
 }
 
 export function buildTechnicianOptions(users: InternalUser[]): SelectOption[] {

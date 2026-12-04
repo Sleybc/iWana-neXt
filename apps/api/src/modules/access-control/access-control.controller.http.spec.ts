@@ -51,6 +51,32 @@ jest.mock('../auth/guards/jwt-auth.guard', () => ({
         return true;
       }
 
+      if (authHeader === 'Bearer support-reader-token') {
+        request.user = {
+          sub: 'usr-support-reader',
+          email: 'hash-support-reader',
+          role: UserRole.SUPPORT,
+          tenantId: 'tenant-test',
+          schemaName: 'tenant_test',
+          jti: 'jti-support-reader',
+          type: 'tenant',
+        };
+        return true;
+      }
+
+      if (authHeader === 'Bearer admin-security-token') {
+        request.user = {
+          sub: 'usr-admin-security',
+          email: 'hash-admin-security',
+          role: UserRole.ADMIN,
+          tenantId: 'tenant-test',
+          schemaName: 'tenant_test',
+          jti: 'jti-admin-security',
+          type: 'tenant',
+        };
+        return true;
+      }
+
       if (authHeader === 'Bearer admin-readonly-token') {
         request.user = {
           sub: 'usr-admin-readonly',
@@ -185,6 +211,22 @@ describe('AccessControlController HTTP', () => {
     jest.clearAllMocks();
     effectivePermissionsServiceMock.getEffectivePermissionsForUser.mockImplementation(
       async (userId: string) => {
+        // ADR-120 ola 7: sin techo de roles, decide la clave; la plantilla SUPPORT no trae lecturas.
+        if (userId === 'usr-support') {
+          return [];
+        }
+
+        if (userId === 'usr-support-reader') {
+          return [AccessPermissionKey.ACCESS_PERMISSIONS_READ];
+        }
+
+        if (userId === 'usr-admin-security') {
+          return [
+            AccessPermissionKey.ACCESS_PROFILES_READ,
+            AccessPermissionKey.USERS_SECURITY_READ,
+          ];
+        }
+
         if (userId === 'usr-admin-readonly') {
           return [AccessPermissionKey.SETTINGS_READ];
         }
@@ -223,10 +265,31 @@ describe('AccessControlController HTTP', () => {
       });
   });
 
-  it('GET /api/v1/access-control/permissions retorna 403 para rol no permitido', async () => {
+  it('GET /api/v1/access-control/permissions retorna 403 sin la clave de lectura (SUPPORT sin perfil que la dé)', async () => {
     await request(app.getHttpServer())
       .get('/api/v1/access-control/permissions')
       .set('Authorization', 'Bearer support-token')
+      .expect(403);
+  });
+
+  it('GET /api/v1/access-control/permissions retorna 200 a una categoría que no es ADMIN con la clave (D-4)', async () => {
+    accessControlServiceMock.listPermissions.mockResolvedValue({
+      version: 'MOD00_ACCESS_V2',
+      permissions: [],
+      compatibilityMatrix: {},
+    });
+
+    await request(app.getHttpServer())
+      .get('/api/v1/access-control/permissions')
+      .set('Authorization', 'Bearer support-reader-token')
+      .expect(200);
+  });
+
+  it('las escrituras de access-control siguen siendo ADMIN_ONLY: la clave sin @Roles(ADMIN) no basta', async () => {
+    await request(app.getHttpServer())
+      .post('/api/v1/access-control/profiles')
+      .set('Authorization', 'Bearer support-reader-token')
+      .send({})
       .expect(403);
   });
 
@@ -426,8 +489,10 @@ describe('AccessControlController HTTP', () => {
       });
   });
 
-  it('GET /api/v1/access-control/users/:id/effective-permissions retorna resumen efectivo', async () => {
-    accessControlServiceMock.getEffectivePermissionsSummary.mockResolvedValue({
+  describe('GET /api/v1/access-control/users/:id/effective-permissions (SEC7-01)', () => {
+    const URL =
+      '/api/v1/access-control/users/243f5a18-4adc-4ca5-8cce-f55b70a3412e/effective-permissions';
+    const summary = {
       userId: '243f5a18-4adc-4ca5-8cce-f55b70a3412e',
       role: UserRole.NOC,
       effectivePermissions: [AccessPermissionKey.SETTINGS_READ],
@@ -439,18 +504,49 @@ describe('AccessControlController HTTP', () => {
           permissions: [AccessPermissionKey.SETTINGS_READ],
         },
       ],
+    };
+
+    beforeEach(() =>
+      accessControlServiceMock.getEffectivePermissionsSummary.mockResolvedValue(summary),
+    );
+
+    it('sin users.security.read omite role y profileSources', async () => {
+      await request(app.getHttpServer())
+        .get(URL)
+        .set('Authorization', 'Bearer admin-token')
+        .expect(200)
+        .expect(({ body }) => {
+          expect(body.data.effectivePermissions).toEqual([AccessPermissionKey.SETTINGS_READ]);
+          expect(body.data).not.toHaveProperty('role');
+          expect(body.data).not.toHaveProperty('profileSources');
+        });
     });
 
-    await request(app.getHttpServer())
-      .get(
-        '/api/v1/access-control/users/243f5a18-4adc-4ca5-8cce-f55b70a3412e/effective-permissions',
-      )
-      .set('Authorization', 'Bearer admin-token')
-      .expect(200)
-      .expect(({ body }) => {
-        expect(body.data.effectivePermissions).toEqual([AccessPermissionKey.SETTINGS_READ]);
-        expect(body.data.profileSources[0].profileName).toBe('Perfil NOC lectura');
+    it('con users.security.read devuelve el resumen completo', async () => {
+      await request(app.getHttpServer())
+        .get(URL)
+        .set('Authorization', 'Bearer admin-security-token')
+        .expect(200)
+        .expect(({ body }) => {
+          expect(body.data.role).toBe(UserRole.NOC);
+          expect(body.data.profileSources[0].profileName).toBe('Perfil NOC lectura');
+        });
+    });
+
+    // La ruta es de audiencia tenant (el AudienceGuard real rechaza el token de plataforma), pero
+    // la proyección conserva la lectura completa para plataforma si la audiencia se ampliara.
+    it('plataforma: resumen completo (proyección del controlador)', async () => {
+      const controller = new AccessControlController(
+        accessControlServiceMock as unknown as AccessControlService,
+      );
+      const result = await controller.getEffectivePermissions(summary.userId, {
+        user: { sub: 'usr-platform', type: 'platform' } as JwtPayload,
+        ip: '127.0.0.1',
+        headers: {},
       });
+      expect(result.data).toMatchObject({ role: UserRole.NOC });
+      expect(result.data).toHaveProperty('profileSources');
+    });
   });
 
   it('OpenAPI: el catálogo declara personalData, purpose y la disponibilidad ADMIN_ONLY (B8-7)', () => {

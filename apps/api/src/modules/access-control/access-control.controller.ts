@@ -27,6 +27,7 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { JwtPayload } from '../auth/interfaces/jwt-payload.interface';
 import { AccessControlService } from './access-control.service';
+import { documentRoutePermissions } from './decorators/document-route-permissions';
 import { Permissions } from './decorators/permissions.decorator';
 import {
   AccessPermissionsCatalogResponseDto,
@@ -44,6 +45,7 @@ import { TenantAudience } from '../auth/decorators/audience.decorator';
 
 type AuthenticatedRequest = {
   user: JwtPayload;
+  effectivePermissions?: readonly AccessPermissionKey[];
   ip: string;
   headers: Record<string, string | string[] | undefined>;
 };
@@ -75,7 +77,6 @@ export class AccessControlController {
   constructor(private readonly accessControlService: AccessControlService) {}
 
   @Get('permissions')
-  @Roles(UserRole.ADMIN)
   @Permissions(AccessPermissionKey.ACCESS_PERMISSIONS_READ)
   @ApiOperation({ summary: 'Obtener el catálogo tenant-aware de permisos MOD00_ACCESS_V2' })
   @ApiResponse({
@@ -90,7 +91,6 @@ export class AccessControlController {
   }
 
   @Get('profiles')
-  @Roles(UserRole.ADMIN)
   @Permissions(AccessPermissionKey.ACCESS_PROFILES_READ)
   @ApiOperation({ summary: 'Listar perfiles de acceso configurables del tenant' })
   @ApiResponse({
@@ -235,16 +235,27 @@ export class AccessControlController {
   }
 
   @Get('users/:userId/effective-permissions')
-  @Roles(UserRole.ADMIN)
   @Permissions(AccessPermissionKey.ACCESS_PROFILES_READ)
   @ApiOperation({ summary: 'Consultar permisos efectivos de un usuario del tenant' })
   @ApiResponse({
     status: 200,
-    description: 'Resumen de permisos efectivos por rol base y perfiles activos.',
+    description:
+      'Resumen de permisos efectivos. `role` y `profileSources` son campos de seguridad (ADR-120 D-3): ' +
+      'solo se emiten con `users.security.read` o desde plataforma; sin esa clave se omiten.',
   })
-  async getEffectivePermissions(@Param('userId', ParseUUIDPipe) userId: string) {
-    const data = await this.accessControlService.getEffectivePermissionsSummary(userId);
+  async getEffectivePermissions(
+    @Param('userId', ParseUUIDPipe) userId: string,
+    @Request() req: AuthenticatedRequest,
+  ) {
+    const { role, profileSources, ...summary } =
+      await this.accessControlService.getEffectivePermissionsSummary(userId);
+    // SEC7-01: la plataforma no trae permisos efectivos en el token y conserva la lectura completa.
+    const mayReadSecurity =
+      req.user.type === 'platform' ||
+      (req.effectivePermissions ?? []).includes(AccessPermissionKey.USERS_SECURITY_READ);
 
-    return { data };
+    return { data: mayReadSecurity ? { ...summary, role, profileSources } : summary };
   }
 }
+
+documentRoutePermissions(AccessControlController);

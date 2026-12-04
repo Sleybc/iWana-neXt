@@ -36,7 +36,7 @@ import {
   type AccessActor,
   type PermissionCeiling,
 } from './services/access-escalation.service';
-import { AccessGovernanceService } from './services/access-governance.service';
+import { AccessGovernanceService, lockAdminGovernance } from './services/access-governance.service';
 import { EffectivePermissionsService } from './services/effective-permissions.service';
 import {
   ADMIN_FULL_ACCESS_PERMISSIONS,
@@ -831,6 +831,11 @@ export class AccessControlService {
     targetUserId: string,
   ): Promise<void> {
     await this.accessEscalationService.assertTargetWithin(manager, tenantId, actor, targetUserId);
+  }
+
+  /** Serializa por tenant todo cambio de quién es ADMIN activo (SR7-10); dentro de la transacción. */
+  async lockAdminGovernanceWithin(manager: EntityManager, tenantId: string): Promise<void> {
+    await lockAdminGovernance(manager, tenantId);
   }
 
   /** Bloqueo del último administrador ante un cambio de categoría o estado (RF-ACC-28). */

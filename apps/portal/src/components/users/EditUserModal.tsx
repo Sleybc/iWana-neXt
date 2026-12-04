@@ -86,6 +86,11 @@ interface EditUserModalProps {
   accessCatalog: AccessPermissionsCatalog | null;
   availableProfiles: AccessProfileView[];
   initialCompanyRoleIds: string[];
+  /**
+   * `full` (`users.manage`): acceso, correo y datos. `data` (`users.data.manage` sin `users.manage`,
+   * ADR-120 ola 7 D-9): solo los datos de la persona; `onSubmit` recibe únicamente esos campos.
+   */
+  mode?: 'full' | 'data';
 }
 
 function mapError(err: unknown): string {
@@ -142,7 +147,9 @@ export function EditUserModal({
   accessCatalog,
   availableProfiles,
   initialCompanyRoleIds,
+  mode = 'full',
 }: EditUserModalProps) {
+  const isDataMode = mode === 'data';
   const [serverError, setServerError] = useState<string | null>(null);
   const [emailError, setEmailError] = useState<string | null>(null);
   const [isSavingEmail, setIsSavingEmail] = useState(false);
@@ -232,9 +239,9 @@ export function EditUserModal({
       changeEmailIdempotencyKeyRef.current = null;
       previousRoleRef.current = user.role;
       setDiscardedProfileIds([]);
-      void loadEffectiveSummary();
+      if (!isDataMode) void loadEffectiveSummary();
     }
-  }, [initialCompanyRoleIds, isOpen, user, reset, loadEffectiveSummary]);
+  }, [initialCompanyRoleIds, isDataMode, isOpen, user, reset, loadEffectiveSummary]);
 
   useEffect(() => {
     if (error) setServerError(error);
@@ -323,8 +330,8 @@ export function EditUserModal({
     const companyRolesChanged =
       normalizedInitialCompanyRoleIds.join('|') !== normalizedSelectedCompanyRoleIds.join('|');
 
-    if (values.status && values.status !== user.status) dto.status = values.status;
-    if (values.role && values.role !== user.role) dto.role = values.role;
+    if (!isDataMode && values.status && values.status !== user.status) dto.status = values.status;
+    if (!isDataMode && values.role && values.role !== user.role) dto.role = values.role;
     if (values.firstName?.trim() !== (user.firstName ?? ''))
       dto.firstName = values.firstName?.trim() || undefined;
     if (values.lastName?.trim() !== (user.lastName ?? ''))
@@ -341,14 +348,14 @@ export function EditUserModal({
     // Persistir cambio de numero de documento (antes se mostraba en UI pero no se enviaba al backend)
     if (values.documentNumber?.trim() !== (user.documentNumber ?? ''))
       dto.documentNumber = values.documentNumber?.trim() || undefined;
-    if (values.mfaRequired !== user.mfaRequired) {
+    if (!isDataMode && values.mfaRequired !== user.mfaRequired) {
       dto.mfaRequired = values.mfaRequired;
     }
-    if (values.isOperationalResource !== user.isOperationalResource) {
+    if (!isDataMode && values.isOperationalResource !== user.isOperationalResource) {
       dto.isOperationalResource = values.isOperationalResource;
     }
 
-    if (Object.keys(dto).length === 0 && !companyRolesChanged) {
+    if (Object.keys(dto).length === 0 && (isDataMode || !companyRolesChanged)) {
       handleClose();
       return;
     }
@@ -356,7 +363,7 @@ export function EditUserModal({
     await onSubmit(dto, normalizedSelectedCompanyRoleIds);
     // El panel refleja el estado guardado: se refresca tras un guardado
     // exitoso (spec MOD00 §4.1 / CA-USR-01).
-    void loadEffectiveSummary();
+    if (!isDataMode) void loadEffectiveSummary();
   };
 
   function toggleCompanyRole(profileId: string) {
@@ -389,7 +396,7 @@ export function EditUserModal({
     setEmailToConfirm(nextEmail);
   };
 
-  const hasPlatformRole = PLATFORM_ONLY_ROLES.has(user.role);
+  const hasPlatformRole = PLATFORM_ONLY_ROLES.has(user.role ?? '');
   const isAdmin = user.role === UserRole.ADMIN || hasPlatformRole;
   const isProtectedRole = isAdmin || hasPlatformRole;
   const companyRolesUnchanged =
@@ -402,7 +409,7 @@ export function EditUserModal({
       open={isOpen}
       onClose={handleClose}
       eyebrow="Perfil interno"
-      title="Editar usuario"
+      title={isDataMode ? 'Editar datos del usuario' : 'Editar usuario'}
       description={user.email}
       footer={
         <div className="flex flex-wrap justify-end gap-2">
@@ -413,7 +420,7 @@ export function EditUserModal({
             type="submit"
             form="edit-user-form"
             variant="primary"
-            disabled={isSubmitting || (!isDirty && companyRolesUnchanged)}
+            disabled={isSubmitting || (!isDirty && (isDataMode || companyRolesUnchanged))}
             loading={isSubmitting}
           >
             Guardar cambios
@@ -427,215 +434,233 @@ export function EditUserModal({
         noValidate
         className="space-y-5"
       >
-        {/* 1. Acceso — decisión principal */}
-        <section className="space-y-3" aria-labelledby="edit-access-heading">
-          <div>
-            <h3 id="edit-access-heading" className="portal-eyebrow">
-              Acceso
-            </h3>
-            <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-              Estado, categoría base y perfiles de la empresa.
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div>
-              <label
-                htmlFor="edit-status"
-                className="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
-              >
-                Estado
-              </label>
-              <Select
-                id="edit-status"
-                disabled={isSubmitting || isProtectedRole}
-                {...register('status')}
-                aria-label="Estado"
-                className={portalSelectTriggerClassName}
-                title={
-                  isProtectedRole ? 'No puedes cambiar el estado de usuarios protegidos' : undefined
-                }
-              >
-                {PORTAL_USER_STATUSES.map((status) => (
-                  <option key={status} value={status}>
-                    {getPortalUserStatusLabel(status)}
-                  </option>
-                ))}
-              </Select>
-              {isProtectedRole && (
-                <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                  No editable para roles protegidos
+        {!isDataMode && (
+          <>
+            {/* 1. Acceso — decisión principal */}
+            <section className="space-y-3" aria-labelledby="edit-access-heading">
+              <div>
+                <h3 id="edit-access-heading" className="portal-eyebrow">
+                  Acceso
+                </h3>
+                <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
+                  Estado, categoría base y perfiles de la empresa.
                 </p>
-              )}
-            </div>
+              </div>
 
-            <div>
-              <label
-                htmlFor="edit-role"
-                className="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
-              >
-                Categoría base
-              </label>
-              <Select
-                id="edit-role"
-                disabled={isSubmitting || isProtectedRole}
-                {...register('role')}
-                aria-label="Categoría base"
-                className={portalSelectTriggerClassName}
-                title={
-                  isProtectedRole ? 'No puedes cambiar el rol de usuarios protegidos' : undefined
-                }
-              >
-                {PLATFORM_ONLY_ROLES.has(user.role) && (
-                  <option value={user.role}>{getPortalUserRoleLabel(user.role)}</option>
-                )}
-                {TENANT_ASSIGNABLE_ROLES.map((role) => (
-                  <option key={role} value={role}>
-                    {getPortalUserRoleLabel(role)}
-                  </option>
-                ))}
-              </Select>
-              {isProtectedRole && (
-                <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                  No editable para roles protegidos
-                </p>
-              )}
-            </div>
-          </div>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label
+                    htmlFor="edit-status"
+                    className="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
+                  >
+                    Estado
+                  </label>
+                  <Select
+                    id="edit-status"
+                    disabled={isSubmitting || isProtectedRole}
+                    {...register('status')}
+                    aria-label="Estado"
+                    className={portalSelectTriggerClassName}
+                    title={
+                      isProtectedRole
+                        ? 'No puedes cambiar el estado de usuarios protegidos'
+                        : undefined
+                    }
+                  >
+                    {PORTAL_USER_STATUSES.map((status) => (
+                      <option key={status} value={status}>
+                        {getPortalUserStatusLabel(status)}
+                      </option>
+                    ))}
+                  </Select>
+                  {isProtectedRole && (
+                    <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                      No editable para roles protegidos
+                    </p>
+                  )}
+                </div>
 
-          <CompanyRolesAssignmentSection
-            layout="flat"
-            baseRole={selectedBaseRole ?? null}
-            availableProfiles={availableProfiles}
-            selectedProfileIds={selectedCompanyRoleIds}
-            compatibilityMatrix={
-              accessCatalog?.compatibilityMatrix ?? ({} as Record<UserRole, AccessPermissionKey[]>)
-            }
-            catalog={accessCatalog}
-            onToggleProfile={toggleCompanyRole}
-          />
-
-          {discardedProfileIds.length > 0 ? (
-            <PortalAlert
-              variant="warning"
-              title="Perfiles descartados por el cambio de tipo de usuario"
-              description={
-                <span className="block space-y-1">
-                  <span className="block">
-                    {formatDiscardedProfilesMessage(
-                      resolveDiscardedProfileNames(discardedProfileIds, availableProfiles),
+                <div>
+                  <label
+                    htmlFor="edit-role"
+                    className="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
+                  >
+                    Categoría base
+                  </label>
+                  <Select
+                    id="edit-role"
+                    disabled={isSubmitting || isProtectedRole}
+                    {...register('role')}
+                    aria-label="Categoría base"
+                    className={portalSelectTriggerClassName}
+                    title={
+                      isProtectedRole
+                        ? 'No puedes cambiar el rol de usuarios protegidos'
+                        : undefined
+                    }
+                  >
+                    {user.role && PLATFORM_ONLY_ROLES.has(user.role) && (
+                      <option value={user.role}>{getPortalUserRoleLabel(user.role)}</option>
                     )}
-                  </span>
-                  <span className="block">
-                    Usa Cancelar para descartar todos los cambios de esta edición.
-                  </span>
-                </span>
-              }
-            />
-          ) : null}
-        </section>
+                    {TENANT_ASSIGNABLE_ROLES.map((role) => (
+                      <option key={role} value={role}>
+                        {getPortalUserRoleLabel(role)}
+                      </option>
+                    ))}
+                  </Select>
+                  {isProtectedRole && (
+                    <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                      No editable para roles protegidos
+                    </p>
+                  )}
+                </div>
+              </div>
 
-        {/* Panel de accesos efectivos guardados — colapsado por defecto (spec MOD00 §4.1) */}
-        <EffectivePermissionsPanel
-          summary={effectiveSummary}
-          catalog={accessCatalog}
-          availableProfiles={availableProfiles}
-          isLoading={isSummaryLoading}
-          hasError={hasSummaryError}
-          onRetry={() => void loadEffectiveSummary()}
-        />
-
-        {/* 2. Correo — flujo sensible, CTA secundaria */}
-        <section
-          className="space-y-3 border-t border-gray-100 pt-5 dark:border-dark-border"
-          aria-labelledby="edit-email-heading"
-        >
-          <div>
-            <h3 id="edit-email-heading" className="portal-eyebrow">
-              Correo de inicio de sesión
-            </h3>
-            <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-              Se guarda aparte del resto del perfil. El colaborador usará este correo para entrar.
-            </p>
-          </div>
-
-          <div>
-            <label
-              htmlFor="edit-email"
-              className="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
-            >
-              Correo electrónico
-            </label>
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-              <input
-                id="edit-email"
-                type="email"
-                disabled={isSubmitting}
-                {...register('email')}
-                className={`${portalFieldClassName} flex-1`}
-                aria-invalid={errors.email ? 'true' : undefined}
+              <CompanyRolesAssignmentSection
+                layout="flat"
+                baseRole={selectedBaseRole ?? null}
+                availableProfiles={availableProfiles}
+                selectedProfileIds={selectedCompanyRoleIds}
+                compatibilityMatrix={
+                  accessCatalog?.compatibilityMatrix ??
+                  ({} as Record<UserRole, AccessPermissionKey[]>)
+                }
+                catalog={accessCatalog}
+                onToggleProfile={toggleCompanyRole}
               />
-              <Button
-                type="button"
-                variant="outline"
-                onClick={requestEmailChange}
-                disabled={isSubmitting || isSavingEmail || emailUnchanged}
-                loading={isSavingEmail}
-                className="shrink-0 sm:self-stretch"
-              >
-                Cambiar correo
-              </Button>
-            </div>
-            {errors.email && (
-              <p className="mt-1 text-xs text-red-600 dark:text-red-400">{errors.email.message}</p>
-            )}
-            {emailError && (
-              <p className="mt-1 text-xs text-red-600 dark:text-red-400">{emailError}</p>
-            )}
-          </div>
 
-          {emailToConfirm && (
-            <PortalAlert
-              variant="warning"
-              title="Confirmar cambio de correo"
-              description={
-                <>
-                  Vas a cambiar el inicio de sesión de <strong>{user.email}</strong> a{' '}
-                  <strong>{emailToConfirm}</strong>.
-                </>
-              }
-              icon={ShieldAlert}
-              action={
-                <div className="flex flex-wrap items-center justify-end gap-2">
+              {discardedProfileIds.length > 0 ? (
+                <PortalAlert
+                  variant="warning"
+                  title="Perfiles descartados por el cambio de tipo de usuario"
+                  description={
+                    <span className="block space-y-1">
+                      <span className="block">
+                        {formatDiscardedProfilesMessage(
+                          resolveDiscardedProfileNames(discardedProfileIds, availableProfiles),
+                        )}
+                      </span>
+                      <span className="block">
+                        Usa Cancelar para descartar todos los cambios de esta edición.
+                      </span>
+                    </span>
+                  }
+                />
+              ) : null}
+            </section>
+
+            {/* Panel de accesos efectivos guardados — colapsado por defecto (spec MOD00 §4.1) */}
+            <EffectivePermissionsPanel
+              summary={effectiveSummary}
+              catalog={accessCatalog}
+              availableProfiles={availableProfiles}
+              isLoading={isSummaryLoading}
+              hasError={hasSummaryError}
+              onRetry={() => void loadEffectiveSummary()}
+            />
+
+            {/* 2. Correo — flujo sensible, CTA secundaria */}
+            <section
+              className="space-y-3 border-t border-gray-100 pt-5 dark:border-dark-border"
+              aria-labelledby="edit-email-heading"
+            >
+              <div>
+                <h3 id="edit-email-heading" className="portal-eyebrow">
+                  Correo de inicio de sesión
+                </h3>
+                <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
+                  Se guarda aparte del resto del perfil. El colaborador usará este correo para
+                  entrar.
+                </p>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="edit-email"
+                  className="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
+                >
+                  Correo electrónico
+                </label>
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                  <input
+                    id="edit-email"
+                    type="email"
+                    disabled={isSubmitting}
+                    {...register('email')}
+                    className={`${portalFieldClassName} flex-1`}
+                    aria-invalid={errors.email ? 'true' : undefined}
+                  />
                   <Button
                     type="button"
                     variant="outline"
-                    size="sm"
-                    onClick={() => setEmailToConfirm(null)}
-                  >
-                    Cancelar
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="primary"
-                    size="sm"
-                    onClick={() => {
-                      void handleSaveEmail(emailToConfirm);
-                      setEmailToConfirm(null);
-                    }}
-                    disabled={isSavingEmail}
+                    onClick={requestEmailChange}
+                    disabled={isSubmitting || isSavingEmail || emailUnchanged}
                     loading={isSavingEmail}
+                    className="shrink-0 sm:self-stretch"
                   >
-                    Confirmar cambio de correo
+                    Cambiar correo
                   </Button>
                 </div>
-              }
-            />
-          )}
-        </section>
+                {errors.email && (
+                  <p className="mt-1 text-xs text-red-600 dark:text-red-400">
+                    {errors.email.message}
+                  </p>
+                )}
+                {emailError && (
+                  <p className="mt-1 text-xs text-red-600 dark:text-red-400">{emailError}</p>
+                )}
+              </div>
+
+              {emailToConfirm && (
+                <PortalAlert
+                  variant="warning"
+                  title="Confirmar cambio de correo"
+                  description={
+                    <>
+                      Vas a cambiar el inicio de sesión de <strong>{user.email}</strong> a{' '}
+                      <strong>{emailToConfirm}</strong>.
+                    </>
+                  }
+                  icon={ShieldAlert}
+                  action={
+                    <div className="flex flex-wrap items-center justify-end gap-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setEmailToConfirm(null)}
+                      >
+                        Cancelar
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="primary"
+                        size="sm"
+                        onClick={() => {
+                          void handleSaveEmail(emailToConfirm);
+                          setEmailToConfirm(null);
+                        }}
+                        disabled={isSavingEmail}
+                        loading={isSavingEmail}
+                      >
+                        Confirmar cambio de correo
+                      </Button>
+                    </div>
+                  }
+                />
+              )}
+            </section>
+          </>
+        )}
 
         {/* 3. Perfil — progressive disclosure */}
-        <details className="group border-t border-gray-100 pt-5 dark:border-dark-border">
+        <details
+          className={cn(
+            'group dark:border-dark-border',
+            !isDataMode && 'border-t border-gray-100 pt-5',
+          )}
+          open={isDataMode || undefined}
+        >
           <summary
             className={cn(
               'flex cursor-pointer list-none items-center justify-between gap-3 rounded-xl',
@@ -662,6 +687,7 @@ export function EditUserModal({
               inputClassName={portalFieldClassName}
               selectClassName={portalSelectTriggerClassName}
               operationalResourceDescription="Si está activo, aparece en agenda diaria, capacidad y recomendaciones. Si no, sigue disponible para agenda general."
+              showGovernanceFields={!isDataMode}
             />
           </div>
         </details>

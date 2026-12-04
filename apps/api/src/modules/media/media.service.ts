@@ -19,6 +19,15 @@ import { validateMagicBytes } from './magic-bytes';
 import { GENERIC_MEDIA_USAGES, type UploadMediaDto } from './dto/upload-media.dto';
 import type { MediaAssetResponseDto } from './dto/media-asset-response.dto';
 
+/**
+ * D-6 (ADR-120 ola 7): la firma y el borrado genéricos son una lista blanca, no una lista negra.
+ * Todo uso que no sea de branding (estrato, privacidad, tickets, evidencia de OT y los que vengan)
+ * responde 404 y se sirve solo por el puerto de su módulo.
+ */
+function isGenericUsage(usage: MediaUsage): boolean {
+  return GENERIC_MEDIA_USAGES.some((generic) => generic === usage);
+}
+
 /** Usos con datos del titular: se sirven solo por URL firmada, sin importar la configuración. */
 const PRIVATE_MEDIA_USAGES: ReadonlySet<MediaUsage> = new Set([
   MediaUsage.STRATUM_EVIDENCE,
@@ -419,7 +428,7 @@ export class MediaService {
     if (
       !asset ||
       asset.deletedAt ||
-      (access === 'generic' && PRIVATE_MEDIA_USAGES.has(asset.usage)) ||
+      (access === 'generic' && !isGenericUsage(asset.usage)) ||
       (access !== 'generic' && asset.usage !== access)
     ) {
       throw new NotFoundException(`Asset ${id} no encontrado.`);
@@ -458,12 +467,12 @@ export class MediaService {
       where: { id, tenantSchema },
     });
 
-    // El borrado genérico no alcanza la evidencia del titular: igual que la firma genérica,
+    // El borrado genérico solo alcanza el branding: igual que la firma genérica, el resto
     // responde 404 para no revelar que existe.
     if (
       !asset ||
       asset.deletedAt ||
-      (access === 'generic' && PRIVATE_MEDIA_USAGES.has(asset.usage)) ||
+      (access === 'generic' && !isGenericUsage(asset.usage)) ||
       (access !== 'generic' && asset.usage !== access)
     ) {
       throw new NotFoundException(`Asset ${id} no encontrado.`);

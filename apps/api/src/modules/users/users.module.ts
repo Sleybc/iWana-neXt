@@ -5,6 +5,7 @@ import { User } from '@iwana/db';
 import { USERS_BULK_CREATE_QUEUE } from '@iwana/shared';
 import { AccessControlModule } from '../access-control/access-control.module';
 import { AuditModule } from '../audit/audit.module';
+import { AuthModule } from '../auth/auth.module';
 import { PlatformUsersModule } from '../platform-users/platform-users.module';
 import { SearchQueueModule } from '../search/search-queue.module';
 import { TenantModule } from '../tenant/tenant.module';
@@ -16,6 +17,8 @@ import { SettingsPriorityUsersReadAdapter } from './ports/settings-priority-user
 import { SettingsPriorityUsersReadPort } from './ports/settings-priority-users-read.port';
 import { UsersPrivacyModule } from './privacy/users-privacy.module';
 import { UsersPortalSearchProvider } from './users-portal-search.provider';
+import { TenantAdminRecoveryController } from './admin-recovery/tenant-admin-recovery.controller';
+import { TenantAdminRecoveryService } from './admin-recovery/tenant-admin-recovery.service';
 
 /**
  * Modulo de gestion de usuarios por tenant.
@@ -34,18 +37,21 @@ import { UsersPortalSearchProvider } from './users-portal-search.provider';
     TenantModule,
     SearchQueueModule,
     UsersPrivacyModule,
+    // Verificación TOTP del operador de plataforma en la recuperación del administrador.
+    AuthModule,
     // Puerto que confirma un actor de plataforma del alta masiva (ADR-120 SEC-1).
     PlatformUsersModule,
     BullModule.registerQueue({
       name: USERS_BULK_CREATE_QUEUE,
     }),
   ],
-  controllers: [UsersController, UsersBulkController],
+  controllers: [UsersController, UsersBulkController, TenantAdminRecoveryController],
   providers: [
     UsersService,
     // Proveedor de la búsqueda del portal; SearchModule lo descubre (ADR-119 D3).
     UsersPortalSearchProvider,
     UsersBulkCreateProcessor,
+    TenantAdminRecoveryService,
     SettingsPriorityUsersReadAdapter,
     { provide: SettingsPriorityUsersReadPort, useExisting: SettingsPriorityUsersReadAdapter },
   ],

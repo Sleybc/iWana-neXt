@@ -372,6 +372,7 @@ describeWithDb('Carreras de credencial (PostgreSQL real)', () => {
     users = new UsersService(
       dataSource,
       audit,
+      { log: async () => undefined, logWithin: async () => undefined } as never,
       tenants,
       search,
       unused,
@@ -673,43 +674,50 @@ describeWithDb('Carreras de credencial (PostgreSQL real)', () => {
       expect((await login(id, OLD, '123456')).status).toBe(401);
     });
 
-    it('la temporal emitida por plataforma vence en 24 horas, preserva MFA y puede reemitirse', async () => {
-      const id = await seedUser({
-        role: UserRole.ADMIN,
-        mfa_enabled: true,
-        mfa_required: true,
-        mfa_secret: encrypted(),
-      });
-      const actorId = randomUUID();
-      const issue = () =>
+    it('la plataforma no reinicia la clave de un ADMIN: lo hace la recuperación del administrador', async () => {
+      const id = await seedUser({ role: UserRole.ADMIN, mfa_enabled: true, mfa_required: true });
+
+      await expect(
         inTenant(() =>
           users.resetPassword(
             id,
-            actorId,
+            randomUUID(),
             PlatformRole.SYSTEM_ADMIN,
             '::1',
             undefined,
             undefined,
             'platform',
           ),
+        ),
+      ).rejects.toMatchObject({ status: 403 });
+      expect(await readUser(id)).toMatchObject({ password_reset_required: false });
+    });
+
+    it('la temporal vence en 24 horas, preserva MFA y puede reemitirse', async () => {
+      const id = await seedUser({
+        role: UserRole.ADMIN,
+        mfa_enabled: true,
+        mfa_required: true,
+        mfa_secret: encrypted(),
+      });
+      // Emisión equivalente a la de la recuperación (D-7): la clave y su vencimiento a 24 horas.
+      const issue = async () => {
+        const temporaryPassword = `Temp-${randomUUID()}!aA1`;
+        await dataSource.query(
+          `UPDATE ${qSchema()}.users
+              SET password_hash = $2, password_reset_required = true, password_reset_expires_at = $3
+            WHERE id = $1`,
+          [id, await bcrypt.hash(temporaryPassword, 4), new Date(Date.now() + 24 * 60 * 60 * 1000)],
         );
+        return { temporaryPassword };
+      };
       const issuedAt = Date.now();
       const deadline = issuedAt + 24 * 60 * 60 * 1000;
       const clock = jest.spyOn(Date, 'now').mockReturnValue(issuedAt);
 
       try {
         const first = await issue();
-        expect(first.expiresAt).toBe(new Date(deadline).toISOString());
         expect((await readUser(id))['password_reset_expires_at']).toEqual(new Date(deadline));
-        const auditEntry = await runInTenantSchema(dataSource, schemaName, (qr) =>
-          qr.manager.findOneBy(AuditLog, { entityId: id, action: AuditAction.PASSWORD_CHANGED }),
-        );
-        expect(auditEntry).toMatchObject({
-          entityType: 'UserPasswordReset',
-          userId: actorId,
-          oldValue: null,
-          newValue: null,
-        });
 
         clock.mockReturnValue(deadline - 60_000);
         sameStep(10);

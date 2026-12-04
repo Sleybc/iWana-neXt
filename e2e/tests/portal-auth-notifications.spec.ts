@@ -92,6 +92,29 @@ function setupPortalApiMocks() {
         return;
       }
 
+      // ADR-120 ola 7 (D-9): los avisos de auditoría y la ficha de la empresa se deciden por clave.
+      if (url.includes('/access-control/me/effective-permissions') && method === 'GET') {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            data: {
+              userId: '2f145de2-aaaa-4abc-9e08-3b768a194777',
+              role: 'ADMIN',
+              effectivePermissions: [
+                'settings.read',
+                'audit.logs.read',
+                'tenant.read',
+                'tenant.summary.read',
+              ],
+              recoveryPermissions: [],
+              profileSources: [],
+            },
+          }),
+        });
+        return;
+      }
+
       if (url.includes('/tenants/me/summary') && method === 'GET') {
         await route.fulfill({
           status: 200,

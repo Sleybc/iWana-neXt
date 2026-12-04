@@ -50,6 +50,7 @@ function item(
   type: string,
   properties: Record<string, SchemaObject>,
   title: SchemaObject = nullableText,
+  optional: readonly string[] = [],
 ): SchemaObject {
   const all: Record<string, SchemaObject> = {
     type: { type: 'string', enum: [type] },
@@ -61,7 +62,7 @@ function item(
   return {
     type: 'object',
     additionalProperties: false,
-    required: Object.keys(all),
+    required: Object.keys(all).filter((key) => !optional.includes(key)),
     properties: all,
   };
 }
@@ -151,10 +152,16 @@ export const PORTAL_SEARCH_ITEM_OPENAPI_SCHEMAS: Record<string, SchemaObject> = 
     },
     shortText,
   ),
-  user: item('user', {
-    role: { type: 'string', enum: Object.values(UserRole) },
-    status: { type: 'string', enum: Object.values(UserStatus) },
-  }),
+  // `role` es un campo de seguridad: solo con `users.security.read` (ADR-120 D-3).
+  user: item(
+    'user',
+    {
+      role: { type: 'string', enum: Object.values(UserRole) },
+      status: { type: 'string', enum: Object.values(UserStatus) },
+    },
+    nullableText,
+    ['role'],
+  ),
 };
 
 export const PORTAL_SEARCH_REQUEST_OPENAPI_SCHEMA: SchemaObject = {

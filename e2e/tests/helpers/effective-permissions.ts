@@ -20,6 +20,21 @@ export const COMMERCIAL_TAX_ADMIN_PERMISSIONS = [
   'taxation.simulate',
 ] as const;
 
+/**
+ * Claves con las que ADMIN abre Accesos tras la ola 7 de ADR-120 (D-9): lectura con las dos
+ * lecturas de access-control, escritura con las `ADMIN_ONLY` y política de autenticación con
+ * `tenant.read` y `tenant.settings.manage`.
+ */
+export const ACCESS_SETTINGS_ADMIN_PERMISSIONS = [
+  'settings.read',
+  'access.permissions.read',
+  'access.profiles.read',
+  'access.profiles.manage',
+  'access.assignments.manage',
+  'tenant.read',
+  'tenant.settings.manage',
+] as const;
+
 export async function mockEffectivePermissions(
   page: Page,
   options: EffectivePermissionsMockOptions,

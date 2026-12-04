@@ -1,13 +1,7 @@
-import type { Request as ExpressRequest } from 'express';
-import type { JwtPayload } from '../auth/interfaces/jwt-payload.interface';
-jest.mock('../auth/auth.service', () => ({
-  AuthService: class AuthService {},
-}));
-
 import { BadRequestException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { MediaUsage } from '@iwana/db';
-import { AuthService } from '../auth/auth.service';
+import { EffectivePermissionsService } from '../access-control/services/effective-permissions.service';
 import { TenantController } from './tenant.controller';
 import { TenantProvisioningService } from './tenant-provisioning.service';
 import { TenantService } from './tenant.service';
@@ -37,28 +31,20 @@ describe('TenantController', () => {
     retryProvisioning: jest.fn(),
   };
 
-  const authService = {
-    getBootstrapTenantAdminCredentials: jest.fn(),
-    regenerateTenantAdminCredentials: jest.fn(),
-  };
-
   const dashboardSummaryService = {
     getSummary: jest.fn(),
   };
-
-  const actor = { sub: 'actor-1' } as JwtPayload;
-  const request = {
-    ip: '10.0.0.5',
-    headers: { 'user-agent': 'jest' },
-  } as unknown as ExpressRequest;
 
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
       controllers: [TenantController],
       providers: [
+        {
+          provide: EffectivePermissionsService,
+          useValue: { getEffectivePermissionsForUser: jest.fn() },
+        },
         { provide: TenantService, useValue: tenantService },
         { provide: TenantProvisioningService, useValue: provisioningService },
-        { provide: AuthService, useValue: authService },
         { provide: DashboardSummaryService, useValue: dashboardSummaryService },
         { provide: TenantUsageService, useValue: { getUsage: jest.fn() } },
       ],
@@ -69,12 +55,6 @@ describe('TenantController', () => {
 
   afterEach(() => {
     jest.clearAllMocks();
-  });
-
-  it('rechaza la regeneracion si falta Idempotency-Key', async () => {
-    await expect(
-      controller.regenerateAdminCredentials('tenant-uuid-1', actor, request, undefined),
-    ).rejects.toThrow(BadRequestException);
   });
 
   it('suspende un tenant usando el servicio de tenant', async () => {
@@ -157,37 +137,6 @@ describe('TenantController', () => {
     expect(
       (controller as unknown as Record<string, unknown>)['getBootstrapAdminCredentials'],
     ).toBeUndefined();
-  });
-
-  it('usa el tenant y delega la regeneracion segura en AuthService', async () => {
-    tenantService.findOne.mockResolvedValue({
-      id: 'tenant-uuid-1',
-      schemaName: 'tenant_isp_test',
-    });
-    authService.regenerateTenantAdminCredentials.mockResolvedValue({
-      message: 'Credenciales temporales regeneradas para el ADMIN inicial del tenant.',
-      adminEmail: 'admin@isptest.co',
-      temporaryPassword: 'IwN!a9-newpass',
-      expiresAt: '2026-03-20T00:00:00.000Z',
-    });
-
-    const result = await controller.regenerateAdminCredentials(
-      'tenant-uuid-1',
-      actor,
-      request,
-      ' idem-1 ',
-    );
-
-    expect(tenantService.findOne).toHaveBeenCalledWith('tenant-uuid-1');
-    expect(authService.regenerateTenantAdminCredentials).toHaveBeenCalledWith({
-      tenantId: 'tenant-uuid-1',
-      schemaName: 'tenant_isp_test',
-      idempotencyKey: 'idem-1',
-      actorUserId: 'actor-1',
-      ipAddress: '10.0.0.5',
-      userAgent: 'jest',
-    });
-    expect(result.data.temporaryPassword).toBe('IwN!a9-newpass');
   });
 
   it('resuelve branding público por slug', async () => {

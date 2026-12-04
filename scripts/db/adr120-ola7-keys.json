@@ -1,0 +1,40 @@
+{
+  "comment": "Claves de la ola 7 de ADR-120 (gobierno y transversales, migración 235). Lo lee db:adr120:ola7-pending; lo verifica adr120-ola7-pending-confirmation.test.mjs contra OLA7_235_CEILINGS.",
+  "keys": [
+    "access.permissions.read",
+    "access.profiles.read",
+    "audit.logs.export",
+    "audit.logs.read",
+    "media.generic.read",
+    "parties.manage",
+    "parties.read",
+    "settings.priority.read",
+    "tenant.branding.manage",
+    "tenant.catalog.manage",
+    "tenant.coverage.manage",
+    "tenant.profile.manage",
+    "tenant.read",
+    "tenant.summary.read",
+    "users.data.manage",
+    "users.export",
+    "users.read",
+    "users.security.read"
+  ],
+  "oldKeys": [],
+  "templateOnlyCeilings": {
+    "audit.logs.read": ["AUDITOR"],
+    "crm.subscribers.lookup": ["AUDITOR"],
+    "media.generic.read": ["ACCOUNTANT", "NOC", "SUPPORT"],
+    "settings.read": [
+      "ACCOUNTANT",
+      "AUDITOR",
+      "CONTRACTOR",
+      "HR",
+      "NOC",
+      "SALES",
+      "SUPPORT",
+      "TECHNICIAN"
+    ],
+    "tenant.read": ["ACCOUNTANT", "NOC", "SUPPORT"]
+  }
+}

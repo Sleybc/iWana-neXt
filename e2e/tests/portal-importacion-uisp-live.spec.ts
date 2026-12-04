@@ -8,6 +8,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { platformAccessToken } from '../../scripts/lib/platform-session.mjs';
+import { provisionTenantAdminAccess } from '../../scripts/lib/tenant-admin-recovery.mjs';
 
 // Se reutiliza el fixture sintético del módulo (apps/api, CommonJS con `jszip` propio). El
 // cargador ESM de Playwright no lo transpila fuera de este paquete, así que se transpila aquí y se
@@ -203,26 +204,18 @@ async function createDisposableTenant(): Promise<void> {
     )
     .toBe('ACTIVE');
 
-  const credential = await expectJson<{ adminEmail: string; temporaryPassword: string }>(
-    `/tenants/${created.id}/regenerate-admin-credentials`,
-    'POST',
-    200,
-    { headers: { ...apiHeaders(platformToken), 'Idempotency-Key': randomUUID() } },
-  );
   tenantAdminPassword = `Qa9!${randomBytes(18).toString('hex')}`;
-  const initial = await expectJson<{ accessToken: string }>('/auth/login', 'POST', 200, {
-    headers: { 'X-Tenant-Slug': TENANT_SLUG },
-    data: { email: credential.adminEmail, password: credential.temporaryPassword },
+  // `admin-recovery` (ADR-120 ola 7): motivo y TOTP del operador. La recuperación deja al
+  // administrador con MFA exigido; el helper lo inscribe, quita la exigencia y lo desactiva, para
+  // que el navegador entre con clave sola como antes.
+  const admin = await provisionTenantAdminAccess({
+    apiUrl: `${API_BASE_URL}${API_PREFIX}`,
+    platformToken: platformToken!,
+    tenantId: created.id,
+    slug: TENANT_SLUG,
+    newPassword: tenantAdminPassword,
   });
-  await expectJson('/auth/change-password', 'POST', 200, {
-    headers: apiHeaders(initial.accessToken, TENANT_SLUG),
-    data: { currentPassword: credential.temporaryPassword, newPassword: tenantAdminPassword },
-  });
-  const session = await expectJson<{ accessToken: string }>('/auth/login', 'POST', 200, {
-    headers: { 'X-Tenant-Slug': TENANT_SLUG },
-    data: { email: credential.adminEmail, password: tenantAdminPassword },
-  });
-  tenantAdminToken = session.accessToken;
+  tenantAdminToken = admin.accessToken;
 
   // Destinos de las equivalencias: un plan activo y una etiqueta del catálogo del tenant.
   const plan = await expectJson<{ id: string }>('/commercial/catalog/plans', 'POST', 201, {

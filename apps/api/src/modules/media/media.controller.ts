@@ -28,11 +28,13 @@ import {
 import { Throttle } from '@nestjs/throttler';
 import { memoryStorage } from 'multer';
 import { TenantContext } from '@iwana/db';
-import { UserRole } from '@iwana/shared';
+import { AccessPermissionKey } from '@iwana/shared';
+import { Permissions } from '../access-control/decorators/permissions.decorator';
+import { documentRoutePermissions } from '../access-control/decorators/document-route-permissions';
+import { PermissionsGuard } from '../access-control/guards/permissions.guard';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { AbacGuard } from '../auth/guards/abac.guard';
-import { Roles } from '../auth/decorators/roles.decorator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import type { JwtPayload } from '../auth/interfaces/jwt-payload.interface';
 import { MediaService } from './media.service';
@@ -50,13 +52,13 @@ import { TenantAudience } from '../auth/decorators/audience.decorator';
  * - GET    /media/:id/signed-url Obtener URL firmada temporal
  * - DELETE /media/:id           Soft delete del asset
  *
- * TODO: agregar permiso granular 'branding:manage' cuando RBAC v2 esté implementado.
- * Por ahora solo ADMIN puede subir/borrar assets.
+ * Subir y borrar: `tenant.branding.manage`. Firmar: `media.generic.read` (solo usos genéricos, D-6).
+ * ADR-120 ola 7: el permiso es la única autoridad; `@Roles` ya no es techo.
  *
  * ADR-034 — Bounded Context Media/Assets
  */
 @Controller('media')
-@UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard, AbacGuard)
+@UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard, PermissionsGuard, AbacGuard)
 @ApiTags('media')
 @ApiBearerAuth('access-token')
 @TenantAudience()
@@ -69,7 +71,7 @@ export class MediaController {
    * Límite de subidas: 20 requests/minuto por tenant (ThrottlerGuard).
    */
   @Post('upload')
-  @Roles(UserRole.ADMIN)
+  @Permissions(AccessPermissionKey.TENANT_BRANDING_MANAGE)
   @HttpCode(HttpStatus.CREATED)
   @Throttle({ global: { ttl: 60000, limit: resolveRouteRateLimit(20) } })
   @UseInterceptors(
@@ -116,7 +118,7 @@ export class MediaController {
    * Genera una URL pre-firmada con expiración máxima de 1 hora.
    */
   @Get(':id/signed-url')
-  @Roles(UserRole.ADMIN, UserRole.NOC, UserRole.ACCOUNTANT, UserRole.SUPPORT)
+  @Permissions(AccessPermissionKey.MEDIA_GENERIC_READ)
   @ApiOperation({ summary: 'Obtener URL firmada temporal para un asset privado' })
   @ApiParam({ name: 'id', type: 'string', format: 'uuid' })
   @ApiQuery({
@@ -143,7 +145,7 @@ export class MediaController {
    * Soft delete — marca deleted_at. La limpieza física se delega al worker.
    */
   @Delete(':id')
-  @Roles(UserRole.ADMIN)
+  @Permissions(AccessPermissionKey.TENANT_BRANDING_MANAGE)
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: 'Eliminar (soft delete) un asset de media' })
   @ApiParam({ name: 'id', type: 'string', format: 'uuid' })
@@ -173,3 +175,5 @@ export class MediaController {
     return context.schemaName;
   }
 }
+
+documentRoutePermissions(MediaController);

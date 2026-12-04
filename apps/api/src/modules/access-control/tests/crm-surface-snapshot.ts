@@ -314,14 +314,17 @@ const config = { getOrThrow: () => 'ab'.repeat(32), get: () => undefined };
 
 function searchHarness(row: Record<string, unknown>) {
   const sql: string[] = [];
+  /** Parámetros de cada consulta: `$3` vacío = el documento no se compara (D-8bis). */
+  const bound: unknown[][] = [];
   const queryRunner = {
     connect: () => Promise.resolve(),
     startTransaction: () => Promise.resolve(),
     commitTransaction: () => Promise.resolve(),
     rollbackTransaction: () => Promise.resolve(),
     release: () => Promise.resolve(),
-    query: (statement: string) => {
+    query: (statement: string, params?: unknown[]) => {
       sql.push(statement);
+      bound.push(params ?? []);
       return Promise.resolve(
         statement.includes('FROM ') && /contracts c|expediente_records e/u.test(statement)
           ? [row]
@@ -330,7 +333,7 @@ function searchHarness(row: Record<string, unknown>) {
     },
     manager: {},
   };
-  return { sql, dataSource: { createQueryRunner: () => queryRunner } };
+  return { sql, bound, dataSource: { createQueryRunner: () => queryRunner } };
 }
 
 const privacyPort = { partyIdsWithActiveMark: () => Promise.resolve([]) } as never;
@@ -365,11 +368,13 @@ async function searchItem(
           matched_by: 'document',
           total: '1',
         };
-  const { sql, dataSource } = searchHarness(row);
+  const { sql, bound, dataSource } = searchHarness(row);
   const provider =
     kind === 'contract'
       ? new ContractsPortalSearchProvider(dataSource as never, privacyPort)
-      : new OpportunitiesPortalSearchProvider(dataSource as never, config as never, privacyPort);
+      : new OpportunitiesPortalSearchProvider(dataSource as never, config as never, privacyPort, {
+          logWithin: () => Promise.resolve(undefined),
+        } as never);
   const result = await provider.search({
     query: {
       normalized: 's:value',
@@ -391,7 +396,9 @@ async function searchItem(
         ]
       : [
           ...(text.includes('full_name ILIKE') ? ['opportunity:text:name'] : []),
-          ...(text.includes('document_number_hmac') ? ['opportunity:document'] : []),
+          ...(bound.some((params) => Array.isArray(params[2]) && params[2].length > 0)
+            ? ['opportunity:document']
+            : []),
         ];
   return { fields: describeFields(result.items[0]), modes };
 }

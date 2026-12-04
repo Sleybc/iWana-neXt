@@ -3,6 +3,7 @@ import {
   CRM_SUBSCRIBERS_228_CATALOG,
   CRM_SUBSCRIBERS_228_TEMPLATE_KEYS,
 } from '../../../../../packages/database/src/migrations/tenant/228_access_subscriber_keys_split';
+import { ACCESS_OLA7_235_TEMPLATE_ADDED } from '../../../../../packages/database/src/migrations/tenant/235_access_governance_keys';
 import {
   ADMIN_FULL_ACCESS_PERMISSIONS,
   CRM_SUBSCRIBERS_TEMPLATE_KEYS,
@@ -23,6 +24,11 @@ describe('Claves de CRM Suscriptores: constante = migración 228', () => {
         ?.permissionKeys ?? []
     )
       .filter((key) => CRM_SUBSCRIBERS_228_CATALOG.some(([candidate]) => candidate === key))
+      // La 235 añade `lookup` a AUDITOR para la búsqueda por documento de expedientes (D-8bis):
+      // no es de la 228 ni de la lista de suscriptores.
+      .filter(
+        (key) => role === UserRole.ADMIN || !ACCESS_OLA7_235_TEMPLATE_ADDED[role]?.includes(key),
+      )
       .sort();
 
   it('el catálogo, la descripción y la finalidad coinciden con la migración', () => {

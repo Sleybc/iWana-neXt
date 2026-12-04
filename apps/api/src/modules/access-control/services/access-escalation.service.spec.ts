@@ -1,5 +1,5 @@
 import { ForbiddenException } from '@nestjs/common';
-import { AccessPermissionKey, UserRole, UserStatus } from '@iwana/shared';
+import { AccessPermissionKey, isAdminOnlyPermissionKey, UserRole, UserStatus } from '@iwana/shared';
 import { AccessEscalationService } from './access-escalation.service';
 import type { EffectivePermissionsService } from './effective-permissions.service';
 
@@ -23,12 +23,34 @@ const tenantActor = { id: 'actor', type: 'tenant' as const };
 
 describe('AccessEscalationService (RF-ACC-27, ADR-120 D3.5)', () => {
   describe('techo del actor', () => {
-    it('el actor de plataforma queda exento por su tipo de token (P-5, SR-4)', async () => {
+    it('el techo del actor de plataforma, por su tipo de token, es el catálogo ASSIGNABLE (P-5, SR7-08)', async () => {
       const { service, manager } = setup(null, {});
-      await expect(
-        service.ceilingFor(manager as never, 't', { id: 'p', type: 'platform' }),
-      ).resolves.toBeNull();
+      const ceiling = await service.ceilingFor(manager as never, 't', {
+        id: 'p',
+        type: 'platform',
+      });
       expect(manager.findOne).not.toHaveBeenCalled();
+      expect(ceiling).not.toBeNull();
+      const keys = [...(ceiling ?? [])];
+      expect(keys.length).toBeGreaterThan(0);
+      expect(keys.some((key) => isAdminOnlyPermissionKey(key))).toBe(false);
+      // Todo el catálogo asignable y nada más: no hay clave de gobierno que la plataforma conceda.
+      expect(keys.sort()).toEqual(
+        Object.values(AccessPermissionKey)
+          .filter((key) => !isAdminOnlyPermissionKey(key))
+          .sort(),
+      );
+    });
+
+    it('la plataforma no concede una clave de gobierno ni toca a quien las tiene (un ADMIN)', async () => {
+      const { service, manager } = setup(null, { admin: [AccessPermissionKey.USERS_MANAGE] });
+      const platform = { id: 'p', type: 'platform' as const };
+
+      const ceiling = await service.ceilingFor(manager as never, 't', platform);
+      expect(() => service.assertKeysWithin(ceiling, [AccessPermissionKey.USERS_MANAGE])).toThrow();
+      await expect(
+        service.assertTargetWithin(manager as never, 't', platform, 'admin'),
+      ).rejects.toThrow();
     });
 
     it('un ADMIN activo del tenant no tiene techo', async () => {

@@ -236,7 +236,11 @@ function setupAdminBootstrapMocks() {
         return;
       }
 
-      if (url.includes('/regenerate-admin-credentials') && method === 'POST') {
+      // `admin-recovery` (ADR-120 ola 7) y su alias deprecado comparten respuesta.
+      if (
+        (url.includes('/admin-recovery') || url.includes('/regenerate-admin-credentials')) &&
+        method === 'POST'
+      ) {
         await route.fulfill({
           status: 200,
           contentType: 'application/json',
@@ -451,6 +455,13 @@ test.describe('Bootstrap operativo admin', () => {
     await page.getByRole('button', { name: 'Crear empresa' }).click();
     await expect(page.getByText('Configuración completada.')).toBeVisible();
     await page.getByRole('button', { name: 'Emitir credenciales de acceso' }).click();
+    // ADR-120 ola 7: la emisión es una recuperación con motivo y código del operador (API simulada).
+    const recoveryDialog = page.getByRole('dialog', { name: 'Recuperar acceso del administrador' });
+    await recoveryDialog
+      .getByLabel('Motivo de la recuperación')
+      .fill('Preparación de una empresa de demostración para pruebas');
+    await recoveryDialog.getByLabel('Código de verificación en dos pasos').fill('123456');
+    await recoveryDialog.getByRole('button', { name: 'Recuperar acceso', exact: true }).click();
     await expect(page.getByText('admin@empresa-demo.test')).toBeVisible();
     await expect(page.getByText('TempPass123!')).toBeVisible();
     await page.getByRole('button', { name: 'Cerrar' }).click();

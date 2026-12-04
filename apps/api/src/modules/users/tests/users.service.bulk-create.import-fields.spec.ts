@@ -46,6 +46,7 @@ import {
 import { AccessControlService } from '../../access-control/access-control.service';
 import { EffectivePermissionsService } from '../../access-control/services/effective-permissions.service';
 import { AuditService } from '../../audit/audit.service';
+import { PlatformAuditService } from '../../audit/platform-audit.service';
 import { MailerService } from '../../mailer/mailer.service';
 import { REDIS_CLIENT } from '../../redis/redis.module';
 import { SearchQueueService } from '../../search/search-queue.service';
@@ -105,6 +106,9 @@ class FakeQueue {
 
   getJob = jest.fn(async (jobId: string) => this.jobs.get(jobId) ?? null);
 }
+
+/** Clave de firma de la cola solo para estas pruebas (32 bytes en base64). */
+const TEST_SIGNING_KEY = Buffer.alloc(32, 7).toString('base64');
 
 describe('UsersService — campos de importación de usuarios (spec 2026-11-28)', () => {
   let service: UsersService;
@@ -185,6 +189,10 @@ describe('UsersService — campos de importación de usuarios (spec 2026-11-28)'
         { provide: DataSource, useValue: dataSourceMock },
         { provide: AuditService, useValue: { log: jest.fn().mockResolvedValue(undefined) } },
         {
+          provide: PlatformAuditService,
+          useValue: { log: jest.fn().mockResolvedValue(undefined) },
+        },
+        {
           provide: TenantService,
           useValue: {
             getPrincipalAdminUserId: jest.fn().mockResolvedValue(null),
@@ -214,6 +222,7 @@ describe('UsersService — campos de importación de usuarios (spec 2026-11-28)'
           useValue: {
             get: jest.fn().mockImplementation((key: string, def?: unknown) => {
               if (key === 'FRONTEND_URL') return 'http://localhost:3001';
+              if (key === 'INTERNAL_QUEUE_SIGNING_KEY') return TEST_SIGNING_KEY;
               return def;
             }),
           },
@@ -346,8 +355,11 @@ describe('UsersService — campos de importación de usuarios (spec 2026-11-28)'
       expect(queue.add).toHaveBeenCalledWith(
         USERS_BULK_CREATE_JOB,
         expect.objectContaining({
-          actorUserId: ACTOR_ID,
-          users: [expect.objectContaining({ status: 'INACTIVE', accessProfileIds: [PROFILE] })],
+          payload: expect.objectContaining({
+            actorUserId: ACTOR_ID,
+            users: [expect.objectContaining({ status: 'INACTIVE', accessProfileIds: [PROFILE] })],
+          }),
+          signature: expect.stringMatching(/^[0-9a-f]{64}$/),
         }),
         expect.anything(),
       );
@@ -509,7 +521,11 @@ describe('UsersService — campos de importación de usuarios (spec 2026-11-28)'
         ),
       );
 
-      const [, payload] = queue.add.mock.calls[0] as unknown as [string, { users: object[] }];
+      const [, signed] = queue.add.mock.calls[0] as unknown as [
+        string,
+        { payload: { users: object[] } },
+      ];
+      const payload = signed.payload;
       expect(payload.users[0]).not.toHaveProperty('status');
       expect(payload.users[0]).not.toHaveProperty('accessProfileIds');
     });

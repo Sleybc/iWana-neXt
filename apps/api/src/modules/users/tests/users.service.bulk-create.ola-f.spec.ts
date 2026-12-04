@@ -29,11 +29,13 @@ import {
   USERS_BULK_CREATE_JOB,
   USERS_BULK_CREATE_QUEUE,
   UserRole,
+  type SignedUsersBulkCreateJob,
   type UsersBulkCreateJobPayload,
 } from '@iwana/shared';
 import { AccessControlService } from '../../access-control/access-control.service';
 import { EffectivePermissionsService } from '../../access-control/services/effective-permissions.service';
 import { AuditService } from '../../audit/audit.service';
+import { PlatformAuditService } from '../../audit/platform-audit.service';
 import { MailerService } from '../../mailer/mailer.service';
 import { REDIS_CLIENT } from '../../redis/redis.module';
 import { SearchQueueService } from '../../search/search-queue.service';
@@ -75,7 +77,7 @@ type JobState = 'waiting' | 'active' | 'delayed' | 'completed' | 'failed' | 'pau
 interface FakeJob {
   id: string;
   name: string;
-  data: UsersBulkCreateJobPayload;
+  data: SignedUsersBulkCreateJob;
   state: JobState;
   failedReason?: string;
   getState: () => Promise<JobState>;
@@ -109,7 +111,7 @@ class FakeQueue {
   add = jest.fn(
     async (
       name: string,
-      data: UsersBulkCreateJobPayload,
+      data: SignedUsersBulkCreateJob,
       opts: { jobId: string },
     ): Promise<FakeJob> => {
       const existing = this.jobs.get(opts.jobId);
@@ -128,11 +130,11 @@ class FakeQueue {
 
   getJob = jest.fn(async (jobId: string): Promise<FakeJob | null> => this.jobs.get(jobId) ?? null);
 
-  seed(jobId: string, data: UsersBulkCreateJobPayload, state: JobState, failedReason?: string) {
+  seed(jobId: string, payload: UsersBulkCreateJobPayload, state: JobState, failedReason?: string) {
     const job: FakeJob = {
       id: jobId,
       name: USERS_BULK_CREATE_JOB,
-      data,
+      data: { payload, issuedAt: new Date().toISOString(), signature: 'f'.repeat(64) },
       state,
       getState: async (): Promise<JobState> => job.state,
     };
@@ -164,6 +166,9 @@ interface StoreLeido {
   failed: { rowIndex: number; email: string; reason: string }[];
   credentialsClaimed: boolean;
 }
+
+/** Clave de firma de la cola solo para estas pruebas (32 bytes en base64). */
+const TEST_SIGNING_KEY = Buffer.alloc(32, 7).toString('base64');
 
 describe('UsersService — regresiones de la Ola F (bulkCreate async)', () => {
   let service: UsersService;
@@ -247,6 +252,10 @@ describe('UsersService — regresiones de la Ola F (bulkCreate async)', () => {
         { provide: DataSource, useValue: dataSourceMock },
         { provide: AuditService, useValue: { log: jest.fn().mockResolvedValue(undefined) } },
         {
+          provide: PlatformAuditService,
+          useValue: { log: jest.fn().mockResolvedValue(undefined) },
+        },
+        {
           provide: TenantService,
           useValue: {
             getPrincipalAdminUserId: jest.fn().mockResolvedValue(null),
@@ -276,6 +285,7 @@ describe('UsersService — regresiones de la Ola F (bulkCreate async)', () => {
           useValue: {
             get: jest.fn().mockImplementation((key: string, def?: unknown) => {
               if (key === 'FRONTEND_URL') return 'http://localhost:3001';
+              if (key === 'INTERNAL_QUEUE_SIGNING_KEY') return TEST_SIGNING_KEY;
               return def;
             }),
           },
@@ -647,6 +657,24 @@ describe('UsersService — regresiones de la Ola F (bulkCreate async)', () => {
       expect(motivo).not.toBe('Error desconocido al crear el usuario.');
       expect(motivo.length).toBeGreaterThan(0);
       expect(motivo).not.toContain('tenant_');
+    });
+  });
+
+  // SEC7-06 (P-5 opción A): la plataforma no escribe la categoría ADMIN ni por la vía masiva.
+  describe('fila ADMIN en una masiva encolada por la plataforma', () => {
+    it('se rechaza la fila sin crear el usuario', async () => {
+      const JOB_ID = 'users-bulk-ola-f-admin-plataforma';
+      const payload: UsersBulkCreateJobPayload = {
+        ...buildPayload(TENANT_A, []),
+        actorType: 'platform',
+        users: [{ email: 'admin.nuevo@empresa-demo.test', role: UserRole.ADMIN }],
+      };
+
+      await service.executeBulkCreateJob(payload, JOB_ID);
+
+      const store = leerStore(TENANT_A.tenantId, JOB_ID);
+      expect(store.summary).toEqual({ total: 1, succeeded: 0, failed: 1 });
+      expect(savedUsers).toEqual([]);
     });
   });
 

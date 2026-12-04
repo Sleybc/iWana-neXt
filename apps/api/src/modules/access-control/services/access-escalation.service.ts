@@ -1,6 +1,6 @@
 import { ForbiddenException, Injectable } from '@nestjs/common';
 import { User } from '@iwana/db';
-import { AccessPermissionKey, UserRole, UserStatus } from '@iwana/shared';
+import { AccessPermissionKey, isAdminOnlyPermissionKey, UserRole, UserStatus } from '@iwana/shared';
 import type { EntityManager } from 'typeorm';
 import { EffectivePermissionsService } from './effective-permissions.service';
 
@@ -10,7 +10,7 @@ export interface AccessActor {
   type: 'tenant' | 'platform';
 }
 
-/** Permisos que el actor puede conceder; `null` = sin techo (ADMIN del tenant o plataforma). */
+/** Permisos que el actor puede conceder; `null` = sin techo (solo el ADMIN activo del tenant). */
 export type PermissionCeiling = ReadonlySet<AccessPermissionKey> | null;
 
 function escalationForbidden(): ForbiddenException {
@@ -26,10 +26,16 @@ function escalationForbidden(): ForbiddenException {
  * da alcance por sede que el actor no tiene.
  *
  * - El techo se calcula ANTES del cambio, dentro de la misma transacción.
- * - El actor de plataforma queda exento por su tipo de token: P-5, reconocida por el CTO hasta la
- *   ola 7. Un ADMIN activo del tenant tampoco tiene techo: ya tiene el acceso completo.
+ * - El actor de plataforma, reconocido por su tipo de token, tiene como techo el catálogo
+ *   `ASSIGNABLE` (P-5 opción A, SR7-08): no concede las claves de gobierno ni toca a quien las tiene
+ *   (un ADMIN). Un ADMIN activo del tenant no tiene techo: ya tiene el acceso completo.
  * - Las sedes las comprueba el módulo dueño de sus tablas (Organización) y entrega aquí el hecho.
  */
+/** Techo de la plataforma: todo el catálogo menos las claves `ADMIN_ONLY`. */
+const PLATFORM_CEILING: ReadonlySet<AccessPermissionKey> = new Set(
+  Object.values(AccessPermissionKey).filter((key) => !isAdminOnlyPermissionKey(key)),
+);
+
 @Injectable()
 export class AccessEscalationService {
   constructor(private readonly effectivePermissions: EffectivePermissionsService) {}
@@ -39,7 +45,7 @@ export class AccessEscalationService {
     tenantId: string,
     actor: AccessActor,
   ): Promise<PermissionCeiling> {
-    if (actor.type === 'platform') return null;
+    if (actor.type === 'platform') return PLATFORM_CEILING;
     const user = await manager.findOne(User, {
       where: { tenantId, id: actor.id },
       select: ['id', 'role', 'status'],

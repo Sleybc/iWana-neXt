@@ -75,10 +75,9 @@ export function SettingsClient() {
     setError(null);
 
     try {
-      const [sectionsResult, permissionsResult, priorityResult] = await Promise.allSettled([
+      const [sectionsResult, permissionsResult] = await Promise.allSettled([
         configurationApi.settingsSections.list(),
         accessControlApi.getMyEffectivePermissions(),
-        configurationApi.settingsPriority.get(),
       ]);
 
       if (sectionsResult.status !== 'fulfilled') {
@@ -90,9 +89,18 @@ export function SettingsClient() {
         return;
       }
 
+      const grantedPermissions = permissionsResult.value.effectivePermissions;
+      // La prioridad solo se pide con `settings.priority.read`: sin él el API respondería 403.
+      const priorityResult = grantedPermissions.includes(AccessPermissionKey.SETTINGS_PRIORITY_READ)
+        ? await configurationApi.settingsPriority.get().then(
+            (value) => value,
+            () => null,
+          )
+        : null;
+
       setSections(sectionsResult.value);
-      setEffectivePermissions(permissionsResult.value.effectivePermissions);
-      setPriority(priorityResult.status === 'fulfilled' ? priorityResult.value : null);
+      setEffectivePermissions(grantedPermissions);
+      setPriority(priorityResult);
     } catch (loadError) {
       setError(mapRegistryError(loadError));
     } finally {

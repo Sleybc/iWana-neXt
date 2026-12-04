@@ -111,21 +111,28 @@ jest.mock('../auth/guards/jwt-auth.guard', () => ({
   },
 }));
 
-jest.mock('../access-control/guards/permissions.guard', () => ({
-  PermissionsGuard: class PermissionsGuard {
-    canActivate(context: {
-      switchToHttp: () => {
-        getRequest: () => { headers: Record<string, string | undefined> };
-      };
-    }): boolean {
-      const authHeader = context.switchToHttp().getRequest().headers.authorization;
-      if (authHeader === 'Bearer admin-no-permission-token') {
-        throw new ForbiddenException('No tiene el permiso requerido.');
+// ADR-120 ola 7: sin techo de roles, decide la clave con las de la plantilla de la categoría. Un
+// token marcado simula a un ADMIN al que se le quitó la clave.
+jest.mock('../access-control/guards/permissions.guard', () => {
+  const { TemplatePermissionsGuard } = jest.requireActual(
+    '../access-control/tests/template-permissions-guard',
+  );
+  return {
+    PermissionsGuard: class PermissionsGuard extends TemplatePermissionsGuard {
+      canActivate(context: {
+        switchToHttp: () => {
+          getRequest: () => { headers: Record<string, string | undefined> };
+        };
+      }): boolean {
+        const authHeader = context.switchToHttp().getRequest().headers.authorization;
+        if (authHeader === 'Bearer admin-no-permission-token') {
+          throw new ForbiddenException('No tiene el permiso requerido.');
+        }
+        return super.canActivate(context as never);
       }
-      return true;
-    }
-  },
-}));
+    },
+  };
+});
 
 jest.mock('../auth/guards/roles.guard', () => ({
   RolesGuard: class RolesGuard {
@@ -278,7 +285,7 @@ describe('ConfigurationController HTTP', () => {
       });
   });
 
-  it('entrega la prioridad calculada para ADMIN con SETTINGS_READ', async () => {
+  it('entrega la prioridad calculada para ADMIN con settings.priority.read', async () => {
     await request(app.getHttpServer())
       .get('/api/v1/configuration/settings-priority')
       .set('Authorization', 'Bearer admin-token')
@@ -327,14 +334,14 @@ describe('ConfigurationController HTTP', () => {
       });
   });
 
-  it('rechaza ADMIN sin SETTINGS_READ', async () => {
+  it('rechaza ADMIN sin la clave de prioridad', async () => {
     await request(app.getHttpServer())
       .get('/api/v1/configuration/settings-priority')
       .set('Authorization', 'Bearer admin-no-permission-token')
       .expect(403);
   });
 
-  it('rechaza un rol distinto de ADMIN en settings-priority', async () => {
+  it('rechaza una categoría sin settings.priority.read (SUPPORT) en settings-priority', async () => {
     await request(app.getHttpServer())
       .get('/api/v1/configuration/settings-priority')
       .set('Authorization', 'Bearer support-token')
@@ -396,7 +403,7 @@ describe('ConfigurationController HTTP', () => {
     expect(responseSchema.properties?.item?.nullable).toBe(true);
   });
 
-  it('rechaza un rol sin acceso al shell federado', async () => {
+  it('rechaza una categoría sin settings.read (SUBSCRIBER) en el shell federado', async () => {
     await request(app.getHttpServer())
       .get('/api/v1/configuration/settings-sections')
       .set('Authorization', 'Bearer subscriber-token')

@@ -179,9 +179,7 @@ export const navGroups: NavGroup[] = [
         href: '/dashboard/users',
         label: 'Usuarios',
         icon: UserCog,
-        // Espejo del @Roles de `GET /users` (users.controller.ts): soporte, talento humano y auditoría
-        // tienen el permiso en sus perfiles, pero el listado solo lo abre el administrador.
-        allowedRoles: [UserRole.ADMIN],
+        // El listado lo decide `users.read` (ADR-120 ola 7, D-9): ya no hay techo de rol.
         permission: AccessPermissionKey.USERS_READ,
       },
       {

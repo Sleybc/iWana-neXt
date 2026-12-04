@@ -28,6 +28,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { expect, request, test, type APIRequestContext, type Page } from '@playwright/test';
 import { platformAccessToken } from '../../scripts/lib/platform-session.mjs';
+import { provisionTenantAdminAccess } from '../../scripts/lib/tenant-admin-recovery.mjs';
 
 const API_BASE_URL = process.env.API_BASE_URL ?? 'http://127.0.0.1:3000';
 const API_PREFIX = '/api/v1';
@@ -223,33 +224,18 @@ async function createDisposableTenant(): Promise<void> {
     )
     .toBe('ACTIVE');
 
-  const credential = await expectJson<{ adminEmail: string; temporaryPassword: string }>(
-    api,
-    `/tenants/${tenantId}/regenerate-admin-credentials`,
-    'POST',
-    200,
-    { headers: { ...apiHeaders(platformToken), 'Idempotency-Key': randomUUID() } },
-  );
   tenantAdminPassword = `Qa9!${randomBytes(18).toString('hex')}`;
-  const initialSession = await expectJson<{ accessToken: string }>(
-    api,
-    '/auth/login',
-    'POST',
-    200,
-    {
-      headers: { 'X-Tenant-Slug': TENANT_SLUG },
-      data: { email: credential.adminEmail, password: credential.temporaryPassword },
-    },
-  );
-  await expectJson(api, '/auth/change-password', 'POST', 200, {
-    headers: apiHeaders(initialSession.accessToken, TENANT_SLUG),
-    data: { currentPassword: credential.temporaryPassword, newPassword: tenantAdminPassword },
+  // `admin-recovery` (ADR-120 ola 7): motivo y TOTP del operador. La recuperación deja al
+  // administrador con MFA exigido; el helper lo inscribe, quita la exigencia y lo desactiva, para
+  // que el navegador entre con clave sola como antes.
+  const admin = await provisionTenantAdminAccess({
+    apiUrl: `${API_BASE_URL}${API_PREFIX}`,
+    platformToken: platformToken!,
+    tenantId: tenantId!,
+    slug: TENANT_SLUG,
+    newPassword: tenantAdminPassword,
   });
-  const tenantSession = await expectJson<{ accessToken: string }>(api, '/auth/login', 'POST', 200, {
-    headers: { 'X-Tenant-Slug': TENANT_SLUG },
-    data: { email: credential.adminEmail, password: tenantAdminPassword },
-  });
-  adminToken = tenantSession.accessToken;
+  adminToken = admin.accessToken;
 
   // Identidad fiscal del emisor (RS-13): sin razón social y NIT no se emite.
   await expectJson(api, '/tenants/me/profile', 'PATCH', 200, {

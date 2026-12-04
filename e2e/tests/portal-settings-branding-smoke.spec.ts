@@ -186,6 +186,27 @@ async function setupBrandingMocks(page: Page, options: BrandingSmokeMockOptions 
       return;
     }
 
+    // ADR-120 ola 7 (D-9): editar la marca sale de `tenant.branding.manage`; NOC solo consulta.
+    if (url.includes('/access-control/me/effective-permissions') && method === 'GET') {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          data: {
+            userId: USER_ID,
+            role,
+            effectivePermissions:
+              role === 'ADMIN'
+                ? ['settings.read', 'tenant.read', 'tenant.branding.manage']
+                : ['settings.read', 'tenant.read'],
+            recoveryPermissions: [],
+            profileSources: [],
+          },
+        }),
+      });
+      return;
+    }
+
     if (/\/access-control\/users\/[^/]+\/effective-permissions$/.test(url) && method === 'GET') {
       await route.fulfill({
         status: 200,

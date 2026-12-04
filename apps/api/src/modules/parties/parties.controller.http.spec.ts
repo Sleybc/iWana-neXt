@@ -21,6 +21,7 @@ import { JwtPayload } from '../auth/interfaces/jwt-payload.interface';
 import { IS_PUBLIC_KEY } from '../auth/decorators/public.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
+import { PermissionsGuard } from '../access-control/guards/permissions.guard';
 import { PartiesController } from './parties.controller';
 import { PartyService } from './services/party.service';
 import { PartyRoleService } from './services/party-role.service';
@@ -97,6 +98,12 @@ jest.mock('../auth/guards/jwt-auth.guard', () => ({
       throw new UnauthorizedException('Token de acceso invalido o expirado.');
     }
   },
+}));
+
+// ADR-120 ola 7: sin techo de roles, decide la clave con las de la plantilla de la categoría.
+jest.mock('../access-control/guards/permissions.guard', () => ({
+  PermissionsGuard: jest.requireActual('../access-control/tests/template-permissions-guard')
+    .TemplatePermissionsGuard,
 }));
 
 // Mock RolesGuard: verifica metadata @Roles() contra user.role
@@ -216,6 +223,7 @@ describe('PartiesController HTTP', () => {
         { provide: IPartyReadPort, useValue: partyReadAdapterMock },
         JwtAuthGuard,
         RolesGuard,
+        PermissionsGuard,
       ],
     }).compile();
 

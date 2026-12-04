@@ -97,9 +97,9 @@ const subscriberItem = {
   matchedBy: 'document',
 };
 
-describe('Contrato de búsqueda del portal v3 (ADR-119, ADR-120)', () => {
+describe('Contrato de búsqueda del portal v4 (ADR-119, ADR-120)', () => {
   it('declara la versión congelada', () => {
-    expect(PORTAL_SEARCH_CONTRACT_VERSION).toBe('3');
+    expect(PORTAL_SEARCH_CONTRACT_VERSION).toBe('4');
   });
 
   // v3 (ADR-120 RF-ACC-33): la fila por identificador trae solo id y nombre visible.
@@ -158,6 +158,17 @@ describe('Contrato de búsqueda del portal v3 (ADR-119, ADR-120)', () => {
         false,
       );
     });
+  });
+
+  it('v4: el ítem de usuario sin role es válido (sin users.security.read)', () => {
+    const { role: _role, ...withoutRole } = userItem;
+    const result = PortalSearchGroupSchema.safeParse({
+      type: 'user',
+      status: 'ok',
+      total: 1,
+      items: [withoutRole],
+    });
+    expect(result.success).toBe(true);
   });
 
   describe('vocabularios cerrados y campos de contrato (B7)', () => {

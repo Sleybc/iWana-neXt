@@ -36,6 +36,7 @@ import {
   verifyShardSelection,
 } from './lib/e2e-r41-shards.mjs';
 import { enrollPlatformMfa, loginPlatform } from './lib/platform-session.mjs';
+import { clearRecoveredAdminMfa, recoverTenantAdmin } from './lib/tenant-admin-recovery.mjs';
 import { seedPrivacyFase1bFixtures } from '../e2e/scripts/seed-privacy-fase-1b-fixtures.mjs';
 
 // Fuente única del piso del vertical R4.1 (tests 4a/4b/4c/4d/4e).
@@ -1145,20 +1146,31 @@ async function waitForActive(token, tenantId, slug) {
   throw new Error(`El tenant ${slug} no alcanzó ACTIVE dentro de 90 segundos.`);
 }
 
+/**
+ * Recupera al administrador principal (`admin-recovery`, ADR-120 ola 7) con el TOTP del operador
+ * de plataforma y devuelve su contraseña temporal. El alias `regenerate-admin-credentials` ya exige
+ * el mismo cuerpo, así que no se usa.
+ */
 async function regenerateAdminCredentials(token, tenantId) {
-  const body = await api(
-    `/tenants/${tenantId}/regenerate-admin-credentials`,
-    jsonRequest(token, {}, { 'Idempotency-Key': idempotencyKey() }),
-    [200],
-  );
-  const data = body.data && typeof body.data === 'object' ? body.data : {};
-  const temporaryPassword = data.temporaryPassword;
+  const { temporaryPassword } = await recoverTenantAdmin({
+    apiUrl: API_PREFIX,
+    platformToken: token,
+    tenantId,
+  });
 
   if (typeof temporaryPassword !== 'string' || !temporaryPassword) {
     throw new Error('La emisión de credenciales temporales no devolvió password.');
   }
 
   return temporaryPassword;
+}
+
+/**
+ * La recuperación deja al administrador con `mfaRequired=true` y sin MFA; el E2E entra con clave
+ * sola. Inscribe un MFA efímero, quita la exigencia y lo desactiva (solo en tenants efímeros).
+ */
+async function clearTenantAdminMfa(email, password, slug) {
+  await clearRecoveredAdminMfa({ apiUrl: API_PREFIX, slug, email, password });
 }
 
 async function tenantLogin(email, password, slug) {
@@ -2219,6 +2231,7 @@ try {
   let tenantAdmin = await tenantLogin(tenantAdminEmail, tenantAdminPassword, tenantSlug);
   if (tenantAdmin.passwordResetRequired) {
     tenantAdminPassword = await completeTenantFirstAccess(tenantAdmin.token, tenantAdminPassword);
+    await clearTenantAdminMfa(tenantAdminEmail, tenantAdminPassword, tenantSlug);
     tenantAdmin = await tenantLogin(tenantAdminEmail, tenantAdminPassword, tenantSlug);
   }
   // El token se emite durante el provisioning y se entrega solo al proceso
@@ -2234,6 +2247,7 @@ try {
       otherTenantAdmin.token,
       otherTenantAdminPassword,
     );
+    await clearTenantAdminMfa(otherTenantAdminEmail, otherTenantAdminPassword, otherTenantSlug);
     otherTenantAdmin = await tenantLogin(
       otherTenantAdminEmail,
       otherTenantAdminPassword,

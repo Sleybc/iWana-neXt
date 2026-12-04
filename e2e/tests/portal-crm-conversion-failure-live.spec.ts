@@ -3,6 +3,7 @@ import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { expect, request, test, type APIRequestContext, type Page } from '@playwright/test';
 import { platformAccessToken } from '../../scripts/lib/platform-session.mjs';
+import { provisionTenantAdminAccess } from '../../scripts/lib/tenant-admin-recovery.mjs';
 
 type PgResult = { rowCount: number | null; rows: Array<Record<string, unknown>> };
 type PgClient = {
@@ -145,35 +146,18 @@ async function createDisposableTenant(): Promise<void> {
     )
     .toBe('ACTIVE');
 
-  const credential = await expectJson<{
-    adminEmail: string;
-    temporaryPassword: string;
-  }>(api, `/tenants/${tenantId}/regenerate-admin-credentials`, 'POST', 200, {
-    headers: {
-      ...apiHeaders(platformToken),
-      'Idempotency-Key': randomUUID(),
-    },
-  });
   tenantAdminPassword = `Qa9!${randomBytes(18).toString('hex')}`;
-  const initialSession = await expectJson<{
-    accessToken: string;
-    mfaSetupRequired?: boolean;
-    mfaRequired?: boolean;
-  }>(api, '/auth/login', 'POST', 200, {
-    headers: { 'X-Tenant-Slug': TENANT_SLUG },
-    data: { email: credential.adminEmail, password: credential.temporaryPassword },
+  // `admin-recovery` (ADR-120 ola 7): motivo y TOTP del operador. La recuperación deja al
+  // administrador con MFA exigido; el helper lo inscribe, quita la exigencia y lo desactiva, para
+  // que el navegador entre con clave sola como antes.
+  const admin = await provisionTenantAdminAccess({
+    apiUrl: `${API_BASE_URL}${API_PREFIX}`,
+    platformToken: platformToken!,
+    tenantId: tenantId!,
+    slug: TENANT_SLUG,
+    newPassword: tenantAdminPassword,
   });
-  expect(initialSession.mfaRequired ?? false).toBe(false);
-  expect(initialSession.mfaSetupRequired ?? false).toBe(false);
-  await expectJson<{ message: string }>(api, '/auth/change-password', 'POST', 200, {
-    headers: apiHeaders(initialSession.accessToken, TENANT_SLUG),
-    data: { currentPassword: credential.temporaryPassword, newPassword: tenantAdminPassword },
-  });
-  const tenantSession = await expectJson<{ accessToken: string }>(api, '/auth/login', 'POST', 200, {
-    headers: { 'X-Tenant-Slug': TENANT_SLUG },
-    data: { email: credential.adminEmail, password: tenantAdminPassword },
-  });
-  tenantAdminToken = tenantSession.accessToken;
+  tenantAdminToken = admin.accessToken;
 }
 
 async function ensureTenantDatabase(): Promise<void> {
@@ -381,7 +365,8 @@ test.describe('MOD05 E3 — fallo de conversión y reintento contra servicios re
     `Entorno E2E real omitido; faltan variables: ${missingLiveEnvironment.join(', ')}.`,
   );
 
-  test.setTimeout(240_000);
+  // +60 s: la recuperación espera pasos TOTP (operador y administrador).
+  test.setTimeout(300_000);
 
   test.beforeAll(async () => {
     const dbName = requiredEnv(process.env.DB_NAME, 'DB_NAME');

@@ -1,5 +1,5 @@
 import { render, screen } from '@testing-library/react';
-import { UserRole } from '@iwana/shared';
+import { AccessPermissionKey, UserRole } from '@iwana/shared';
 import { BrandingSettingsClient } from './BrandingSettingsClient';
 
 const useAuthMock = jest.fn();
@@ -8,9 +8,24 @@ jest.mock('@/components/auth/AuthProvider', () => ({
   useAuth: () => useAuthMock(),
 }));
 
-jest.mock('./BrandingForm', () => ({
-  BrandingForm: () => <div>Formulario de marca</div>,
+const usePermissionsMock = jest.fn();
+
+jest.mock('@/components/access-control/permissions-context', () => ({
+  usePermissions: () => usePermissionsMock(),
 }));
+
+jest.mock('./BrandingForm', () => ({
+  BrandingForm: ({ canEdit }: { canEdit: boolean }) => (
+    <div data-can-edit={String(canEdit)}>Formulario de marca</div>
+  ),
+}));
+
+function grant(...keys: AccessPermissionKey[]) {
+  usePermissionsMock.mockReturnValue({
+    status: 'ready',
+    hasPermission: (key: AccessPermissionKey) => keys.includes(key),
+  });
+}
 
 jest.mock('@/lib/api-client', () => ({
   ApiError: class MockApiError extends Error {
@@ -74,11 +89,30 @@ describe('BrandingSettingsClient', () => {
       isLoading: false,
     });
 
+    grant(AccessPermissionKey.TENANT_BRANDING_MANAGE);
+
     const { tenantSelfApi } = jest.requireMock('@/lib/api-client') as {
       tenantSelfApi: { getProfile: jest.Mock };
     };
 
     tenantSelfApi.getProfile.mockResolvedValue(buildProfile());
+  });
+
+  it('la edición sale de tenant.branding.manage, no del rol (ADR-120 ola 7, D-9)', async () => {
+    const { unmount } = render(<BrandingSettingsClient />);
+    expect((await screen.findByText('Formulario de marca')).dataset.canEdit).toBe('true');
+    unmount();
+
+    // Un ADMIN sin la clave solo mira; otra categoría con la clave edita.
+    grant(AccessPermissionKey.TENANT_READ);
+    const readOnly = render(<BrandingSettingsClient />);
+    expect((await screen.findByText('Formulario de marca')).dataset.canEdit).toBe('false');
+    readOnly.unmount();
+
+    useAuthMock.mockReturnValue({ user: { id: 'u-2', role: UserRole.NOC }, isLoading: false });
+    grant(AccessPermissionKey.TENANT_BRANDING_MANAGE);
+    render(<BrandingSettingsClient />);
+    expect((await screen.findByText('Formulario de marca')).dataset.canEdit).toBe('true');
   });
 
   it('should render normalized enterprise copy without internal wording', async () => {

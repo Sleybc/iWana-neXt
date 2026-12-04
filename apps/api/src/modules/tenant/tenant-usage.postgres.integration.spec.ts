@@ -36,6 +36,7 @@ import { JWT_CLAIMS_BY_TOKEN_TYPE } from '../auth/auth.constants';
 import { JwtStrategy } from '../auth/strategies/jwt.strategy';
 import { AuthService } from '../auth/auth.service';
 import { PlatformAuditService } from '../audit/platform-audit.service';
+import { EffectivePermissionsService } from '../access-control/services/effective-permissions.service';
 import { TenantController } from './tenant.controller';
 import { TenantService } from './tenant.service';
 import { TenantProvisioningService } from './tenant-provisioning.service';
@@ -162,6 +163,8 @@ describeWithDb('GET /tenants/usage — PostgreSQL real', () => {
           },
         },
         { provide: TenantService, useValue: {} },
+        // `PermissionsGuard` de `/tenants/me/*` (ADR-120 ola 7); estas rutas son de plataforma.
+        { provide: EffectivePermissionsService, useValue: {} },
         { provide: TenantProvisioningService, useValue: {} },
         { provide: AuthService, useValue: {} },
         { provide: DashboardSummaryService, useValue: {} },

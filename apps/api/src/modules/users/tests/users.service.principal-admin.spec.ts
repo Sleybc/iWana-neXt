@@ -30,6 +30,7 @@ import { PlatformRole, UserRole, UserStatus, USERS_BULK_CREATE_QUEUE } from '@iw
 import { AccessControlService } from '../../access-control/access-control.service';
 import { EffectivePermissionsService } from '../../access-control/services/effective-permissions.service';
 import { AuditService } from '../../audit/audit.service';
+import { PlatformAuditService } from '../../audit/platform-audit.service';
 import { MailerService } from '../../mailer/mailer.service';
 import { REDIS_CLIENT } from '../../redis/redis.module';
 import { SearchQueueService } from '../../search/search-queue.service';
@@ -140,6 +141,10 @@ describe('UsersService — administrador principal y objetivos de plataforma', (
         UsersService,
         { provide: DataSource, useValue: {} },
         { provide: AuditService, useValue: { log: jest.fn(), logWithin: jest.fn() } },
+        {
+          provide: PlatformAuditService,
+          useValue: { log: jest.fn().mockResolvedValue(undefined) },
+        },
         { provide: TenantService, useValue: tenantServiceMock },
         {
           provide: SearchQueueService,
@@ -181,24 +186,27 @@ describe('UsersService — administrador principal y objetivos de plataforma', (
   });
 
   describe('remove() — ADR-063', () => {
+    // Tras P-5 (ola 7) nadie borra a un ADMIN por /users: ni un ADMIN (E-01) ni la plataforma.
     it('no permite eliminar al administrador principal designado', async () => {
       setupManager(buildUser());
       tenantServiceMock.getPrincipalAdminUserId.mockResolvedValue(PRINCIPAL_ID);
 
-      await expect(
-        service.remove(PRINCIPAL_ID, ACTOR_ID, PlatformRole.SYSTEM_ADMIN),
-      ).rejects.toThrow(ConflictException);
+      await expect(service.remove(PRINCIPAL_ID, ACTOR_ID, UserRole.ADMIN)).rejects.toThrow(
+        ForbiddenException,
+      );
 
       expect(managerMock.softRemove).not.toHaveBeenCalled();
     });
 
-    it('tampoco lo permite a un SYSTEM_ADMIN de plataforma', async () => {
+    it('tampoco lo permite a la plataforma', async () => {
       setupManager(buildUser());
       tenantServiceMock.getPrincipalAdminUserId.mockResolvedValue(PRINCIPAL_ID);
 
       await expect(
-        service.remove(PRINCIPAL_ID, ACTOR_ID, PlatformRole.SYSTEM_ADMIN),
-      ).rejects.toThrow(ConflictException);
+        service.remove(PRINCIPAL_ID, ACTOR_ID, PlatformRole.SYSTEM_ADMIN, 'platform'),
+      ).rejects.toThrow(ForbiddenException);
+
+      expect(managerMock.softRemove).not.toHaveBeenCalled();
     });
 
     it('NO reasigna la designacion como efecto colateral del intento de borrado', async () => {
@@ -206,28 +214,30 @@ describe('UsersService — administrador principal y objetivos de plataforma', (
       tenantServiceMock.getPrincipalAdminUserId.mockResolvedValue(PRINCIPAL_ID);
 
       await expect(
-        service.remove(PRINCIPAL_ID, ACTOR_ID, PlatformRole.SYSTEM_ADMIN),
-      ).rejects.toThrow(ConflictException);
+        service.remove(PRINCIPAL_ID, ACTOR_ID, PlatformRole.SYSTEM_ADMIN, 'platform'),
+      ).rejects.toThrow(ForbiddenException);
 
       expect(tenantServiceMock.setPrincipalAdminUserId).not.toHaveBeenCalled();
     });
 
-    it('permite eliminar a un ADMIN que NO es el principal', async () => {
-      setupManager(buildUser({ id: SUCESOR_ID }));
+    it('permite eliminar a un usuario que no es ADMIN ni el principal', async () => {
+      setupManager(buildUser({ id: SUCESOR_ID, role: UserRole.NOC }));
       tenantServiceMock.getPrincipalAdminUserId.mockResolvedValue(PRINCIPAL_ID);
 
-      await service.remove(SUCESOR_ID, ACTOR_ID, PlatformRole.SYSTEM_ADMIN);
+      await service.remove(SUCESOR_ID, ACTOR_ID, UserRole.ADMIN);
 
       expect(managerMock.softRemove).toHaveBeenCalled();
     });
 
-    it('permite eliminar tras transferir la designacion al sucesor', async () => {
+    it('transferir la designación no abre el borrado del ADMIN anterior', async () => {
       setupManager(buildUser());
       tenantServiceMock.getPrincipalAdminUserId.mockResolvedValue(SUCESOR_ID);
 
-      await service.remove(PRINCIPAL_ID, ACTOR_ID, PlatformRole.SYSTEM_ADMIN);
+      await expect(
+        service.remove(PRINCIPAL_ID, ACTOR_ID, PlatformRole.SYSTEM_ADMIN, 'platform'),
+      ).rejects.toThrow(ForbiddenException);
 
-      expect(managerMock.softRemove).toHaveBeenCalled();
+      expect(managerMock.softRemove).not.toHaveBeenCalled();
     });
   });
 
@@ -248,7 +258,7 @@ describe('UsersService — administrador principal y objetivos de plataforma', (
     it('un actor de plataforma si puede eliminarlo', async () => {
       setupManager(buildUser({ role: PlatformRole.IWANA_SUPPORT as unknown as UserRole }));
 
-      await service.remove(PRINCIPAL_ID, ACTOR_ID, PlatformRole.SYSTEM_ADMIN);
+      await service.remove(PRINCIPAL_ID, ACTOR_ID, PlatformRole.SYSTEM_ADMIN, 'platform');
 
       expect(managerMock.softRemove).toHaveBeenCalled();
     });
@@ -297,15 +307,16 @@ describe('UsersService — administrador principal y objetivos de plataforma', (
   });
 
   describe('update() — barrera del principal (E-01 alcance corregido)', () => {
-    it('permite actualizar solo perfil del principal (SYSTEM_ADMIN)', async () => {
+    // El principal se edita a sí mismo (R-01); la plataforma ya no entra a un ADMIN (P-5, ola 7).
+    it('permite al principal actualizar solo su perfil', async () => {
       setupManager(buildUser());
       tenantServiceMock.getPrincipalAdminUserId.mockResolvedValue(PRINCIPAL_ID);
 
       const result = await service.update(
         PRINCIPAL_ID,
         { firstName: 'Ana' },
-        ACTOR_ID,
-        PlatformRole.SYSTEM_ADMIN,
+        PRINCIPAL_ID,
+        UserRole.ADMIN,
       );
 
       expect(result.firstName).toBe('Ana');
@@ -325,8 +336,8 @@ describe('UsersService — administrador principal y objetivos de plataforma', (
           status: UserStatus.ACTIVE,
           mfaRequired: true,
         },
-        ACTOR_ID,
-        PlatformRole.SYSTEM_ADMIN,
+        PRINCIPAL_ID,
+        UserRole.ADMIN,
       );
 
       expect(result.firstName).toBe('Ana');
@@ -344,8 +355,8 @@ describe('UsersService — administrador principal y objetivos de plataforma', (
         service.update(
           PRINCIPAL_ID,
           { status: UserStatus.SUSPENDED },
-          ACTOR_ID,
-          PlatformRole.SYSTEM_ADMIN,
+          PRINCIPAL_ID,
+          UserRole.ADMIN,
         ),
       ).rejects.toThrow(ConflictException);
 
@@ -357,28 +368,90 @@ describe('UsersService — administrador principal y objetivos de plataforma', (
       tenantServiceMock.getPrincipalAdminUserId.mockResolvedValue(PRINCIPAL_ID);
 
       await expect(
-        service.update(PRINCIPAL_ID, { role: UserRole.NOC }, ACTOR_ID, PlatformRole.SYSTEM_ADMIN),
+        service.update(PRINCIPAL_ID, { role: UserRole.NOC }, PRINCIPAL_ID, UserRole.ADMIN),
       ).rejects.toThrow(ConflictException);
+
+      expect(managerMock.save).not.toHaveBeenCalled();
+    });
+
+    it('la plataforma no actualiza al principal ni su perfil (P-5)', async () => {
+      setupManager(buildUser());
+      tenantServiceMock.getPrincipalAdminUserId.mockResolvedValue(PRINCIPAL_ID);
+
+      await expect(
+        service.update(
+          PRINCIPAL_ID,
+          { firstName: 'Ana' },
+          ACTOR_ID,
+          PlatformRole.SYSTEM_ADMIN,
+          undefined,
+          'platform',
+        ),
+      ).rejects.toThrow(ForbiddenException);
 
       expect(managerMock.save).not.toHaveBeenCalled();
     });
   });
 
+  // H3: la designación del principal es dato (`public.tenants`); si su fila ya no es ADMIN (deriva),
+  // la rama ADR-063 sigue siendo alcanzable y no depende de la barrera de pares ADMIN.
+  describe('principal con categoría que dejó de ser ADMIN (deriva de datos, H3)', () => {
+    const drifted = () => buildUser({ role: UserRole.NOC });
+
+    it('remove(): 409 y no borra', async () => {
+      setupManager(drifted());
+      tenantServiceMock.getPrincipalAdminUserId.mockResolvedValue(PRINCIPAL_ID);
+
+      await expect(service.remove(PRINCIPAL_ID, ACTOR_ID, UserRole.ADMIN)).rejects.toThrow(
+        ConflictException,
+      );
+      expect(managerMock.softRemove).not.toHaveBeenCalled();
+    });
+
+    it('changeLoginEmailAsAdmin(): 409 y no cambia el correo', async () => {
+      setupManager(drifted());
+      tenantServiceMock.getPrincipalAdminUserId.mockResolvedValue(PRINCIPAL_ID);
+
+      await expect(
+        service.changeLoginEmailAsAdmin(
+          PRINCIPAL_ID,
+          { email: 'nuevo@empresa-demo.test' },
+          ACTOR_ID,
+          UserRole.ADMIN,
+        ),
+      ).rejects.toThrow(ConflictException);
+      expect(managerMock.save).not.toHaveBeenCalled();
+    });
+
+    it('update(): 409 al cambiar su estado', async () => {
+      setupManager(drifted());
+      tenantServiceMock.getPrincipalAdminUserId.mockResolvedValue(PRINCIPAL_ID);
+
+      await expect(
+        service.update(PRINCIPAL_ID, { status: UserStatus.SUSPENDED }, ACTOR_ID, UserRole.ADMIN),
+      ).rejects.toThrow(ConflictException);
+      expect(managerMock.save).not.toHaveBeenCalled();
+    });
+  });
+
   describe('resetPassword() — sin barrera de principal', () => {
-    it('permite a SYSTEM_ADMIN resetear la contraseña del principal', async () => {
+    it('la plataforma ya no resetea la contraseña del principal: usa la recuperación (P-5)', async () => {
       setupManager(buildUser());
       tenantServiceMock.getPrincipalAdminUserId.mockResolvedValue(PRINCIPAL_ID);
 
-      const result = await service.resetPassword(
-        PRINCIPAL_ID,
-        ACTOR_ID,
-        PlatformRole.SYSTEM_ADMIN,
-        '127.0.0.1',
-      );
+      await expect(
+        service.resetPassword(
+          PRINCIPAL_ID,
+          ACTOR_ID,
+          PlatformRole.SYSTEM_ADMIN,
+          '127.0.0.1',
+          undefined,
+          undefined,
+          'platform',
+        ),
+      ).rejects.toThrow(ForbiddenException);
 
-      expect(typeof result.temporaryPassword).toBe('string');
-      expect(result.temporaryPassword).toHaveLength(32);
-      expect(managerMock.save).toHaveBeenCalled();
+      expect(managerMock.save).not.toHaveBeenCalled();
     });
 
     it('sigue bloqueando peer-ADMIN (Forbidden)', async () => {

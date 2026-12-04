@@ -33,10 +33,10 @@ import { NotFoundException } from '@nestjs/common';
 import { getDataSourceToken, getRepositoryToken } from '@nestjs/typeorm';
 import { AuditLog, runInTenantSchema, Tenant, User } from '@iwana/db';
 import { TenantStatus, UserRole, UserStatus } from '@iwana/shared';
-import { AuthService } from '../auth/auth.service';
 import type { JwtPayload } from '../auth/interfaces/jwt-payload.interface';
 import { DashboardSummaryService } from './dashboard-summary.service';
 import { TenantUsageService } from './tenant-usage.service';
+import { EffectivePermissionsService } from '../access-control/services/effective-permissions.service';
 import { TenantController } from './tenant.controller';
 import { TenantProvisioningService } from './tenant-provisioning.service';
 import { TenantService } from './tenant.service';
@@ -145,15 +145,17 @@ describe('TenantController — contratos self-service del tenant', () => {
   };
 
   const provisioningService = { enqueue: jest.fn() };
-  const authService = { regenerateTenantAdminCredentials: jest.fn() };
 
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
       controllers: [TenantController],
       providers: [
+        {
+          provide: EffectivePermissionsService,
+          useValue: { getEffectivePermissionsForUser: jest.fn() },
+        },
         { provide: TenantService, useValue: tenantService },
         { provide: TenantProvisioningService, useValue: provisioningService },
-        { provide: AuthService, useValue: authService },
         { provide: DashboardSummaryService, useValue: dashboardSummaryService },
         { provide: TenantUsageService, useValue: { getUsage: jest.fn() } },
       ],
@@ -399,6 +401,10 @@ describe('DashboardSummaryService — contrato del resumen (A-1…A-3)', () => {
     tenantRepo = { findOne: jest.fn() };
     const module: TestingModule = await Test.createTestingModule({
       providers: [
+        {
+          provide: EffectivePermissionsService,
+          useValue: { getEffectivePermissionsForUser: jest.fn() },
+        },
         DashboardSummaryService,
         { provide: getRepositoryToken(Tenant), useValue: tenantRepo },
         { provide: getDataSourceToken(), useValue: {} },

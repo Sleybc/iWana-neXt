@@ -1,7 +1,13 @@
 import { Logger } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getDataSourceToken } from '@nestjs/typeorm';
-import { TenantContext, runInTenantSchema } from '@iwana/db';
+import {
+  AccessProfile,
+  AccessProfilePermission,
+  TenantContext,
+  UserAccessProfile,
+  runInTenantSchema,
+} from '@iwana/db';
 import { ADMIN_ONLY_PERMISSION_KEYS, AccessPermissionKey, UserRole } from '@iwana/shared';
 import { REDIS_CLIENT } from '../../redis/redis.module';
 import { EffectivePermissionsService } from './effective-permissions.service';
@@ -76,7 +82,8 @@ describe('EffectivePermissionsService — caché Redis G1 (3)', () => {
   });
 
   // RF-ACC-24: una clave ADMIN_ONLY que una migración antigua dejó en un perfil no llega a la
-  // caché de quien no es ADMIN; ADMIN conserva las seis por su acceso completo.
+  // caché de quien no es ADMIN; ADMIN conserva las suyas por su acceso completo. `settings.read` es
+  // la clave neutra: `users.read` es suspendible desde la ola 7 y consultaría las suspensiones.
   function mockUserWithLegacyGovernanceProfile(role: UserRole) {
     const manager = {
       findOne: jest.fn().mockResolvedValue({ id: 'u-gov', tenantId: 'tenant-1', role }),
@@ -93,7 +100,7 @@ describe('EffectivePermissionsService — caché Redis G1 (3)', () => {
             profileId: 'legacy',
             permissionKey,
           })),
-          { profileId: 'legacy', permissionKey: AccessPermissionKey.USERS_READ },
+          { profileId: 'legacy', permissionKey: AccessPermissionKey.SETTINGS_READ },
         ]),
     };
     (runInTenantSchema as jest.Mock).mockImplementation(
@@ -107,10 +114,10 @@ describe('EffectivePermissionsService — caché Redis G1 (3)', () => {
 
     const result = await service.getEffectivePermissionsForUser('u-gov');
 
-    expect(result).toEqual([AccessPermissionKey.USERS_READ]);
+    expect(result).toEqual([AccessPermissionKey.SETTINGS_READ]);
     expect(redisMock.set).toHaveBeenCalledWith(
       'access:perms:tenant-1:u-gov',
-      JSON.stringify([AccessPermissionKey.USERS_READ]),
+      JSON.stringify([AccessPermissionKey.SETTINGS_READ]),
       'EX',
       60,
     );
@@ -120,7 +127,7 @@ describe('EffectivePermissionsService — caché Redis G1 (3)', () => {
     mockUserWithLegacyGovernanceProfile(UserRole.NOC);
 
     await expect(service.getEffectivePermissionsForUser('u-gov', 'site-1')).resolves.toEqual([
-      AccessPermissionKey.USERS_READ,
+      AccessPermissionKey.SETTINGS_READ,
     ]);
   });
 
@@ -139,6 +146,74 @@ describe('EffectivePermissionsService — caché Redis G1 (3)', () => {
     const result = await service.getEffectivePermissionsForUser('u-admin');
 
     expect(result).toEqual(expect.arrayContaining([...ADMIN_ONLY_PERMISSION_KEYS]));
+  });
+
+  // H5: la caché de permisos efectivos y la suspensión D7.4 (users.read, ola 7) no se pisan.
+  it('H5: users.read suspendido no entra a la caché; al confirmar e invalidar, sí', async () => {
+    const store = new Map<string, string>();
+    redisMock.get.mockImplementation(async (key: string) => store.get(key) ?? null);
+    redisMock.set.mockImplementation(async (key: string, value: string) => {
+      store.set(key, value);
+      return 'OK';
+    });
+    redisMock.del.mockImplementation(async (...keys: string[]) => {
+      keys.forEach((key) => store.delete(key));
+      return keys.length;
+    });
+    let suspensions: Array<{ permissionKey: string }> = [
+      { permissionKey: AccessPermissionKey.USERS_READ },
+    ];
+    const manager = {
+      findOne: jest
+        .fn()
+        .mockResolvedValue({ id: 'u-sup', tenantId: 'tenant-1', role: UserRole.SUPPORT }),
+      find: jest.fn(async (entity: unknown) => {
+        if (entity === UserAccessProfile) {
+          return [
+            { profileId: 'rol-propio', isActive: true, validFrom: '2026-01-01', validTo: null },
+          ];
+        }
+        if (entity === AccessProfile) {
+          return [
+            {
+              id: 'rol-propio',
+              baseRoleConstraint: UserRole.SUPPORT,
+              scopeSiteId: null,
+              isActive: true,
+            },
+          ];
+        }
+        if (entity === AccessProfilePermission) {
+          return [
+            { profileId: 'rol-propio', permissionKey: AccessPermissionKey.USERS_READ },
+            { profileId: 'rol-propio', permissionKey: AccessPermissionKey.SETTINGS_READ },
+          ];
+        }
+        return [];
+      }),
+      query: jest.fn(async () => suspensions),
+    };
+    (runInTenantSchema as jest.Mock).mockImplementation(
+      async (_ds, _schema, cb: (qr: { manager: typeof manager }) => unknown) => cb({ manager }),
+    );
+    const cacheKey = 'access:perms:tenant-1:u-sup';
+
+    const suspended = await service.getEffectivePermissionsForUser('u-sup');
+    expect(suspended).toEqual([AccessPermissionKey.SETTINGS_READ]);
+    expect(JSON.parse(store.get(cacheKey)!)).not.toContain(AccessPermissionKey.USERS_READ);
+
+    // El administrador confirma (se borra la suspensión): sin invalidar, la caché aún la oculta.
+    suspensions = [];
+    await expect(service.getEffectivePermissionsForUser('u-sup')).resolves.toEqual([
+      AccessPermissionKey.SETTINGS_READ,
+    ]);
+
+    await service.invalidateUserPermissions('tenant-1', 'u-sup');
+    const confirmed = await service.getEffectivePermissionsForUser('u-sup');
+    expect(confirmed).toEqual(
+      expect.arrayContaining([AccessPermissionKey.USERS_READ, AccessPermissionKey.SETTINGS_READ]),
+    );
+    expect(JSON.parse(store.get(cacheKey)!)).toContain(AccessPermissionKey.USERS_READ);
   });
 
   it('fan-out por perfil invalida a usuarios con asignación activa', async () => {

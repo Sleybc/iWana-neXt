@@ -11,6 +11,7 @@ import { JwtPayload } from '../auth/interfaces/jwt-payload.interface';
 import { IS_PUBLIC_KEY } from '../auth/decorators/public.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
+import { PermissionsGuard } from '../access-control/guards/permissions.guard';
 import { AuditController } from './audit.controller';
 import { AuditQueryService } from './audit-query.service';
 
@@ -111,6 +112,12 @@ jest.mock('../auth/guards/jwt-auth.guard', () => ({
   },
 }));
 
+// ADR-120 ola 7: sin techo de roles, decide la clave con las de la plantilla de la categoría.
+jest.mock('../access-control/guards/permissions.guard', () => ({
+  PermissionsGuard: jest.requireActual('../access-control/tests/template-permissions-guard')
+    .TemplatePermissionsGuard,
+}));
+
 jest.mock('../auth/guards/roles.guard', () => ({
   RolesGuard: class RolesGuard {
     canActivate(context: {
@@ -178,6 +185,7 @@ describe('AuditController HTTP (A-3 / D-SEC-01)', () => {
         { provide: AuditQueryService, useValue: auditQueryServiceMock },
         JwtAuthGuard,
         RolesGuard,
+        PermissionsGuard,
       ],
     }).compile();
 
@@ -222,6 +230,15 @@ describe('AuditController HTTP (A-3 / D-SEC-01)', () => {
     await request(app.getHttpServer())
       .get('/api/v1/audit-logs')
       .set('Authorization', 'Bearer admin-token')
+      .expect(200);
+
+    expect(auditQueryServiceMock.query).toHaveBeenCalledTimes(1);
+  });
+
+  it('GET /audit-logs retorna 200 para SYSTEM_ADMIN: la plataforma entra por audiencia, no por clave', async () => {
+    await request(app.getHttpServer())
+      .get('/api/v1/audit-logs')
+      .set('Authorization', 'Bearer system-admin-token')
       .expect(200);
 
     expect(auditQueryServiceMock.query).toHaveBeenCalledTimes(1);

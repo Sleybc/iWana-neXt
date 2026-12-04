@@ -15,8 +15,10 @@ import {
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
-import { Roles } from '../auth/decorators/roles.decorator';
-import { UserRole } from '@iwana/shared';
+import { Permissions } from '../access-control/decorators/permissions.decorator';
+import { documentRoutePermissions } from '../access-control/decorators/document-route-permissions';
+import { PermissionsGuard } from '../access-control/guards/permissions.guard';
+import { AccessPermissionKey } from '@iwana/shared';
 import { PartyService } from './services/party.service';
 import { PartyRoleService } from './services/party-role.service';
 import { PartyContactService } from './services/party-contact.service';
@@ -37,15 +39,14 @@ import { TenantAudience } from '../auth/decorators/audience.decorator';
  * Todos los endpoints requieren JWT válido y tenant resuelto por TenantMiddleware.
  * Los servicios usan TenantContext internamente — el controller no lo pasa.
  *
- * Accesos:
- * - GET, POST, PATCH, DELETE parties: ADMIN
- * - Gestión de roles y contactos: ADMIN
+ * Accesos (ADR-120 ola 7): `parties.read` en las lecturas y `parties.manage` en las escrituras
+ * (altas, ediciones, bajas, roles y contactos); hoy las trae la plantilla ADMIN.
  *
  * Ref: HLD-MOD08-PARTIES-v1.0 §5
  */
 @ApiTags('Parties')
 @ApiBearerAuth()
-@UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard)
+@UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard, PermissionsGuard)
 @Controller('parties')
 @TenantAudience()
 export class PartiesController {
@@ -59,7 +60,7 @@ export class PartiesController {
    * Lista parties con filtros y paginación.
    */
   @Get()
-  @Roles(UserRole.ADMIN)
+  @Permissions(AccessPermissionKey.PARTIES_READ)
   @ApiOperation({ summary: 'Listar parties con filtros opcionales' })
   @ApiResponse({ status: 200, description: 'Listado paginado de parties.' })
   @ApiResponse({ status: 401, description: 'Token inválido o expirado.' })
@@ -72,7 +73,7 @@ export class PartiesController {
    * Crea un nuevo party con validación de unicidad (documentType, documentNumber).
    */
   @Post()
-  @Roles(UserRole.ADMIN)
+  @Permissions(AccessPermissionKey.PARTIES_MANAGE)
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Crear party con validación de unicidad de documento' })
   @ApiResponse({ status: 201, description: 'Party creado exitosamente.' })
@@ -89,7 +90,7 @@ export class PartiesController {
    * Obtiene un party por ID con relaciones (contacts, roles).
    */
   @Get(':id')
-  @Roles(UserRole.ADMIN)
+  @Permissions(AccessPermissionKey.PARTIES_READ)
   @ApiOperation({ summary: 'Obtener party por ID con relaciones' })
   @ApiResponse({ status: 200, description: 'Party encontrado.' })
   @ApiResponse({ status: 401, description: 'Token inválido o expirado.' })
@@ -105,7 +106,7 @@ export class PartiesController {
    * No permite cambiar documento si tiene roles activos.
    */
   @Patch(':id')
-  @Roles(UserRole.ADMIN)
+  @Permissions(AccessPermissionKey.PARTIES_MANAGE)
   @ApiOperation({ summary: 'Actualizar party (protege documento si hay roles activos)' })
   @ApiResponse({ status: 200, description: 'Party actualizado exitosamente.' })
   @ApiResponse({ status: 400, description: 'Datos inválidos.' })
@@ -124,7 +125,7 @@ export class PartiesController {
    * Soft delete de un party (marca deletedAt e inactiva).
    */
   @Delete(':id')
-  @Roles(UserRole.ADMIN)
+  @Permissions(AccessPermissionKey.PARTIES_MANAGE)
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: 'Soft delete de party' })
   @ApiResponse({ status: 204, description: 'Party eliminado exitosamente.' })
@@ -140,7 +141,7 @@ export class PartiesController {
    * Idempotente: reactiva roles inactivos en vez de duplicar.
    */
   @Post(':id/roles')
-  @Roles(UserRole.ADMIN)
+  @Permissions(AccessPermissionKey.PARTIES_MANAGE)
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Asignar rol a party (idempotente)' })
   @ApiResponse({ status: 201, description: 'Rol asignado o reactivado exitosamente.' })
@@ -160,7 +161,7 @@ export class PartiesController {
    * Desactiva un rol de un party (marca validTo = now).
    */
   @Patch(':id/roles/:roleId')
-  @Roles(UserRole.ADMIN)
+  @Permissions(AccessPermissionKey.PARTIES_MANAGE)
   @ApiOperation({ summary: 'Desactivar rol de party' })
   @ApiResponse({ status: 200, description: 'Rol desactivado exitosamente.' })
   @ApiResponse({ status: 401, description: 'Token inválido o expirado.' })
@@ -179,7 +180,7 @@ export class PartiesController {
    * Si isPrimary=true, limpia isPrimary de otros contactos del mismo tipo.
    */
   @Post(':id/contacts')
-  @Roles(UserRole.ADMIN)
+  @Permissions(AccessPermissionKey.PARTIES_MANAGE)
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Upsert contacto de party por tipo' })
   @ApiResponse({ status: 201, description: 'Contacto creado o actualizado exitosamente.' })
@@ -198,7 +199,7 @@ export class PartiesController {
    * Lista contactos de un party.
    */
   @Get(':id/contacts')
-  @Roles(UserRole.ADMIN)
+  @Permissions(AccessPermissionKey.PARTIES_READ)
   @ApiOperation({ summary: 'Listar contactos de party' })
   @ApiResponse({ status: 200, description: 'Listado de contactos.' })
   @ApiResponse({ status: 401, description: 'Token inválido o expirado.' })
@@ -212,7 +213,7 @@ export class PartiesController {
    * Elimina (hard delete) un contacto de un party.
    */
   @Delete(':id/contacts/:contactId')
-  @Roles(UserRole.ADMIN)
+  @Permissions(AccessPermissionKey.PARTIES_MANAGE)
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: 'Eliminar contacto de party' })
   @ApiResponse({ status: 204, description: 'Contacto eliminado exitosamente.' })
@@ -226,3 +227,5 @@ export class PartiesController {
     await this.partyContactService.delete(id, contactId);
   }
 }
+
+documentRoutePermissions(PartiesController);

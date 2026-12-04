@@ -4569,4 +4569,16 @@ export const TEXT_ERASURE_MANIFEST: readonly TextErasureManifestEntry[] = [
     k: 'EXCLUIDA',
     d: 'ENUM: si la migración 234 quitó o añadió la fila respaldada; sin datos del titular',
   },
+  {
+    t: 'access_governance_keys_backup_235',
+    c: 'permission_key',
+    k: 'EXCLUIDA',
+    d: 'CATALOGO: respaldo reversible de las claves de gobierno y transversales cambiadas en las plantillas de rol (migración 235); sin datos del titular',
+  },
+  {
+    t: 'access_governance_keys_backup_235',
+    c: 'change',
+    k: 'EXCLUIDA',
+    d: 'ENUM: si la migración 235 quitó o añadió la fila respaldada; sin datos del titular',
+  },
 ];

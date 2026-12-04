@@ -1,10 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { expect, request, test, type APIRequestContext } from '@playwright/test';
 import { loginAsPlatformAdmin } from './helpers/web-api-mocks';
-import { platformAccessToken } from '../../scripts/lib/platform-session.mjs';
+import { nextTotpCode, platformAccessToken } from '../../scripts/lib/platform-session.mjs';
+import { E2E_ADMIN_RECOVERY_REASON } from '../../scripts/lib/tenant-admin-recovery.mjs';
 
 const platformEmail = process.env['E2E_PLATFORM_EMAIL'];
 const platformPassword = process.env['E2E_PLATFORM_PASSWORD'];
+const platformTotpSecret = process.env['E2E_PLATFORM_TOTP_SECRET'];
 const API_BASE_URL = process.env['API_BASE_URL'] ?? 'http://127.0.0.1:3000';
 const API_PREFIX = '/api/v1';
 
@@ -28,6 +30,12 @@ test.skip(
 test.skip(
   !platformEmail || !platformPassword,
   'Configura E2E_PLATFORM_EMAIL y E2E_PLATFORM_PASSWORD para ejecutar contra infraestructura real.',
+);
+
+// La recuperación del administrador exige el código de verificación en dos pasos del operador.
+test.skip(
+  !platformTotpSecret,
+  'Configura E2E_PLATFORM_TOTP_SECRET: la recuperación del administrador exige el código del operador.',
 );
 
 // El diálogo final muestra una contraseña temporal real: sin traza, captura ni video.
@@ -117,6 +125,17 @@ test.describe('Web tenant create happy path real', () => {
     // y video estén apagados: salir de la página en `finally` evita que guarde la contraseña.
     try {
       await page.getByRole('button', { name: 'Emitir credenciales de acceso' }).click();
+      // ADR-120 ola 7: la emisión es una recuperación con motivo y código del operador.
+      const recoveryDialog = page.getByRole('dialog', {
+        name: 'Recuperar acceso del administrador',
+      });
+      await expect(recoveryDialog).toBeVisible();
+      await recoveryDialog.getByLabel('Motivo de la recuperación').fill(E2E_ADMIN_RECOVERY_REASON);
+      // Paso que este proceso no ha usado: el del login de la consola ya se consumió.
+      await recoveryDialog
+        .getByLabel('Código de verificación en dos pasos')
+        .fill(await nextTotpCode(platformTotpSecret!));
+      await recoveryDialog.getByRole('button', { name: 'Recuperar acceso', exact: true }).click();
       const credentialsDialog = page.getByRole('dialog', {
         name: 'Acceso del administrador inicial',
       });

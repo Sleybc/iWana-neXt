@@ -15,7 +15,10 @@
  * de modo que un job fallido conserva su contenido indefinidamente).
  */
 
+// Lo que viaja en la cola `users-bulk-create` es `SignedUsersBulkCreateJob` (payload + firma
+// HMAC, ADR-120 SEC-1); `UsersBulkCreateJobPayload` es solo su contenido ya verificado.
 export type {
+  SignedUsersBulkCreateJob,
   UsersBulkCreateJobPayload,
   UsersBulkCreateJobUserItem,
 } from './users-bulk-create.contract';

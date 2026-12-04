@@ -11,7 +11,9 @@ const MAX_CODE_RETRIES = 2;
 /** Por debajo de los 15 minutos del access token. */
 const SESSION_REUSE_MS = 10 * 60 * 1000;
 
-let lastStep = -1;
+// Un paso por secreto: el servidor consume los pasos de cada cuenta por separado, y las cuentas de
+// empresa de prueba tienen su propio secreto.
+const lastSteps = new Map();
 const sessions = new Map();
 
 const currentStep = () => Math.floor(Date.now() / 1000 / STEP_SECONDS);
@@ -43,13 +45,14 @@ export function totpCode(secret, step) {
   return String((digest.readUInt32BE(offset) & 0x7fffffff) % 1_000_000).padStart(6, '0');
 }
 
-/** Código de un paso que este proceso no ha usado: espera al siguiente si hace falta. */
+/** Código de un paso que este proceso no ha usado con ese secreto: espera al siguiente si hace falta. */
 export async function nextTotpCode(secret) {
-  while (currentStep() <= lastStep) {
+  while (currentStep() <= (lastSteps.get(secret) ?? -1)) {
     await new Promise((resolve) => setTimeout(resolve, 1000));
   }
-  lastStep = currentStep();
-  return totpCode(secret, lastStep);
+  const step = currentStep();
+  lastSteps.set(secret, step);
+  return totpCode(secret, step);
 }
 
 async function post(url, body, token) {

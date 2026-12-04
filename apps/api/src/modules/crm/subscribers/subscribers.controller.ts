@@ -7,7 +7,6 @@ import {
   ForbiddenException,
   Get,
   HttpCode,
-  HttpException,
   HttpStatus,
   Headers,
   Inject,
@@ -68,7 +67,10 @@ import { Permissions } from '../../access-control/decorators/permissions.decorat
 import { ReadScopePermissions } from '../../access-control/decorators/read-scope-permissions.decorator';
 import { PermissionsGuard } from '../../access-control/guards/permissions.guard';
 import { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
-import { PersonalIdentifierLookupLimiter } from '../../../common/personal-identifier-lookup-limiter';
+import {
+  consumePersonalIdentifierLookup,
+  PersonalIdentifierLookupLimiter,
+} from '../../../common/personal-identifier-lookup-limiter';
 import { SkipAudit } from '../../audit/decorators/skip-audit.decorator';
 import { ZodBodyValidationPipe } from '../pipes/zod-body-validation.pipe';
 import { SubscribersService } from './subscribers.service';
@@ -889,22 +891,7 @@ export class SubscribersController {
   /** Contador por hora de búsquedas por identificador, compartido con el portal (SR-12). */
   private async consumeLookup(user: JwtPayload): Promise<void> {
     const { tenantId } = TenantContext.getOrThrow();
-    if (!this.lookupLimiter) {
-      throw new ServiceUnavailableException({
-        code: 'RATE_LIMIT_STORE_UNAVAILABLE',
-        message: 'La búsqueda no está disponible en este momento. Intenta de nuevo.',
-      });
-    }
-    const decision = await this.lookupLimiter.consume(tenantId, user.sub);
-    if (decision.allowed) return;
-    throw new HttpException(
-      {
-        code: 'SUBSCRIBER_LOOKUP_RATE_LIMITED',
-        message: 'Hiciste muchas búsquedas por documento, teléfono o correo en la última hora.',
-        retryAfterSeconds: decision.retryAfterSeconds,
-      },
-      HttpStatus.TOO_MANY_REQUESTS,
-    );
+    await consumePersonalIdentifierLookup(this.lookupLimiter, tenantId, user.sub);
   }
 
   /**

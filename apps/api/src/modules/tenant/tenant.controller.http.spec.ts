@@ -14,6 +14,7 @@ import { JwtPayload } from '../auth/interfaces/jwt-payload.interface';
 import { IS_PUBLIC_KEY } from '../auth/decorators/public.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
+import { PermissionsGuard } from '../access-control/guards/permissions.guard';
 import { MediaAssetResponseDto } from '../media/dto/media-asset-response.dto';
 import { TenantController } from './tenant.controller';
 import { TenantService } from './tenant.service';
@@ -95,6 +96,12 @@ jest.mock('../auth/guards/jwt-auth.guard', () => ({
   },
 }));
 
+// ADR-120 ola 7: sin techo de roles, decide la clave con las de la plantilla de la categoría.
+jest.mock('../access-control/guards/permissions.guard', () => ({
+  PermissionsGuard: jest.requireActual('../access-control/tests/template-permissions-guard')
+    .TemplatePermissionsGuard,
+}));
+
 jest.mock('../auth/guards/roles.guard', () => ({
   RolesGuard: class RolesGuard {
     canActivate(context: {
@@ -156,7 +163,6 @@ describe('TenantController HTTP', () => {
   const provisioningService = { enqueue: jest.fn(), retryProvisioning: jest.fn() };
   const authService = {
     getBootstrapTenantAdminCredentials: jest.fn(),
-    regenerateTenantAdminCredentials: jest.fn(),
   };
   const dashboardSummaryService = { getSummary: jest.fn() };
 
@@ -171,6 +177,7 @@ describe('TenantController HTTP', () => {
         { provide: TenantUsageService, useValue: { getUsage: jest.fn() } },
         JwtAuthGuard,
         RolesGuard,
+        PermissionsGuard,
       ],
     }).compile();
 
@@ -572,6 +579,7 @@ describe('TenantController HTTP — DT-4 v1.1 T6 (códigos de 409)', () => {
         { provide: TenantUsageService, useValue: { getUsage: jest.fn() } },
         JwtAuthGuard,
         RolesGuard,
+        PermissionsGuard,
       ],
     }).compile();
 

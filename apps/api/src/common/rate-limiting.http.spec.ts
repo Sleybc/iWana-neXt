@@ -211,7 +211,6 @@ async function buildApp(): Promise<INestApplication> {
     verifyEmail: jest.fn(),
     resendVerificationEmail: jest.fn(),
     getBootstrapTenantAdminCredentials: jest.fn(),
-    regenerateTenantAdminCredentials: jest.fn(),
   };
   const tenantService = {
     create: jest.fn().mockResolvedValue({

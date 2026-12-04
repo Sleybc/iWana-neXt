@@ -70,7 +70,7 @@ export class TenantSeedService {
 
       // El ADMIN nace con una contraseña aleatoria que **nadie conoce**: no se
       // devuelve, no se registra y no viaja por la cola. La credencial real se
-      // emite después con `POST /tenants/:id/regenerate-admin-credentials`, que
+      // emite después con `POST /tenants/:id/admin-recovery`, que
       // la genera contra la base y la muestra una sola vez.
       //
       // Antes se sembraba con `TENANT_INITIAL_ADMIN_PASSWORD`, la misma para

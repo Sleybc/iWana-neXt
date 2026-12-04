@@ -34,16 +34,19 @@ import {
   USERS_BULK_CREATE_JOB,
   USERS_BULK_CREATE_QUEUE,
   UserRole,
+  type SignedUsersBulkCreateJob,
   type UsersBulkCreateJobPayload,
 } from '@iwana/shared';
 import { AccessControlService } from '../../access-control/access-control.service';
 import { EffectivePermissionsService } from '../../access-control/services/effective-permissions.service';
 import { AuditService } from '../../audit/audit.service';
+import { PlatformAuditService } from '../../audit/platform-audit.service';
 import { MailerService } from '../../mailer/mailer.service';
 import { REDIS_CLIENT } from '../../redis/redis.module';
 import { SearchQueueService } from '../../search/search-queue.service';
 import { TenantService } from '../../tenant/tenant.service';
 import { UsersService } from '../users.service';
+import { verifySignedUsersBulkCreateJob } from '../users-bulk-create-signature';
 import type { BulkCreateUserItem } from '../dto/bulk-create-users.dto';
 import { accessControlServiceMock } from './access-control-service.mock';
 
@@ -81,7 +84,7 @@ type JobState = 'waiting' | 'active' | 'delayed' | 'completed' | 'failed' | 'pau
 interface FakeJob {
   id: string;
   name: string;
-  data: UsersBulkCreateJobPayload;
+  data: SignedUsersBulkCreateJob;
   state: JobState;
   failedReason?: string;
   getState: () => Promise<JobState>;
@@ -112,7 +115,7 @@ class FakeQueue {
   add = jest.fn(
     async (
       name: string,
-      data: UsersBulkCreateJobPayload,
+      data: SignedUsersBulkCreateJob,
       opts: { jobId: string },
     ): Promise<FakeJob> => {
       const existing = this.jobs.get(opts.jobId);
@@ -132,11 +135,11 @@ class FakeQueue {
   getJob = jest.fn(async (jobId: string): Promise<FakeJob | null> => this.jobs.get(jobId) ?? null);
 
   /** Siembra un job ya existente (estados intermedios y jobs de otro tenant). */
-  seed(jobId: string, data: UsersBulkCreateJobPayload, state: JobState, failedReason?: string) {
+  seed(jobId: string, payload: UsersBulkCreateJobPayload, state: JobState, failedReason?: string) {
     const job: FakeJob = {
       id: jobId,
       name: USERS_BULK_CREATE_JOB,
-      data,
+      data: { payload, issuedAt: new Date().toISOString(), signature: 'f'.repeat(64) },
       state,
       getState: async (): Promise<JobState> => job.state,
     };
@@ -170,6 +173,9 @@ function buildPayload(
     users: emails.map((email) => ({ email, role: UserRole.TECHNICIAN })),
   };
 }
+
+/** Clave de firma de la cola solo para estas pruebas (32 bytes en base64). */
+const TEST_SIGNING_KEY = Buffer.alloc(32, 7).toString('base64');
 
 describe('UsersService — flujo asincrono de bulkCreate (Ola E)', () => {
   let service: UsersService;
@@ -250,6 +256,10 @@ describe('UsersService — flujo asincrono de bulkCreate (Ola E)', () => {
         { provide: DataSource, useValue: dataSourceMock },
         { provide: AuditService, useValue: { log: jest.fn().mockResolvedValue(undefined) } },
         {
+          provide: PlatformAuditService,
+          useValue: { log: jest.fn().mockResolvedValue(undefined) },
+        },
+        {
           provide: TenantService,
           useValue: {
             getPrincipalAdminUserId: jest.fn().mockResolvedValue(null),
@@ -282,6 +292,7 @@ describe('UsersService — flujo asincrono de bulkCreate (Ola E)', () => {
           useValue: {
             get: jest.fn().mockImplementation((key: string, def?: unknown) => {
               if (key === 'FRONTEND_URL') return 'http://localhost:3001';
+              if (key === 'INTERNAL_QUEUE_SIGNING_KEY') return TEST_SIGNING_KEY;
               return def;
             }),
           },
@@ -316,12 +327,40 @@ describe('UsersService — flujo asincrono de bulkCreate (Ola E)', () => {
         status: 'queued',
       });
 
-      const [, payload] = queue.add.mock.calls[0]!;
+      const [, signed] = queue.add.mock.calls[0]!;
+      const payload = signed.payload;
       expect(payload.tenantId).toBe(TENANT_A.tenantId);
       expect(payload.schemaName).toBe(TENANT_A.schemaName);
       expect(payload.tenantSlug).toBe(TENANT_A.tenantSlug);
       expect(payload.actorUserId).toBe(ACTOR_ID);
       expect(payload.ipAddress).toBe('10.0.0.1');
+    });
+
+    it('SEC-1: el job encolado va firmado y la firma verifica con la clave activa', async () => {
+      await TenantContext.run(TENANT_A, () =>
+        service.bulkCreate([buildItem()], ACTOR, '10.0.0.1', IDEMPOTENCY_KEY),
+      );
+
+      const [, signed] = queue.add.mock.calls[0]!;
+      const config = {
+        get: (name: string) =>
+          name === 'INTERNAL_QUEUE_SIGNING_KEY' ? TEST_SIGNING_KEY : undefined,
+      };
+      expect(verifySignedUsersBulkCreateJob(signed, config as never)).toEqual(signed.payload);
+    });
+
+    it('SEC-1: sin clave de firma el productor falla cerrado y no encola ni deja rastro', async () => {
+      const config = (service as unknown as { configService: { get: jest.Mock } }).configService;
+      config.get.mockImplementation(() => undefined);
+
+      await expect(
+        TenantContext.run(TENANT_A, () =>
+          service.bulkCreate([buildItem()], ACTOR, '10.0.0.1', IDEMPOTENCY_KEY),
+        ),
+      ).rejects.toThrow(/INTERNAL_QUEUE_SIGNING_KEY/);
+
+      expect(queue.add).not.toHaveBeenCalled();
+      expect(redis.store.size).toBe(0);
     });
 
     it('invariante: el mismo lote reenviado con la misma clave no duplica el job', async () => {
@@ -393,7 +432,8 @@ describe('UsersService — flujo asincrono de bulkCreate (Ola E)', () => {
         ),
       );
 
-      const [, payload] = queue.add.mock.calls[0]!;
+      const [, signed] = queue.add.mock.calls[0]!;
+      const payload = signed.payload;
       const item = payload.users[0]!;
       expect(item.jobTitle).toBe('Tecnico de campo');
       expect(item.isOperationalResource).toBe(true);
@@ -419,7 +459,8 @@ describe('UsersService — flujo asincrono de bulkCreate (Ola E)', () => {
         ),
       );
 
-      const [, payload] = queue.add.mock.calls[0]!;
+      const [, signed] = queue.add.mock.calls[0]!;
+      const payload = signed.payload;
       expect(payload.users[0]).toEqual({
         email: 'tecnico.uno@empresa-demo.test',
         role: UserRole.TECHNICIAN,
@@ -446,7 +487,8 @@ describe('UsersService — flujo asincrono de bulkCreate (Ola E)', () => {
         service.bulkCreate([buildItem()], ACTOR, '10.0.0.1', IDEMPOTENCY_KEY),
       );
 
-      const [, payload] = queue.add.mock.calls[0]!;
+      const [, signed] = queue.add.mock.calls[0]!;
+      const payload = signed.payload;
       expect(payload.tenantSlug).toBe('alfa');
     });
 
@@ -455,7 +497,8 @@ describe('UsersService — flujo asincrono de bulkCreate (Ola E)', () => {
         service.bulkCreate([buildItem()], ACTOR, '', IDEMPOTENCY_KEY),
       );
 
-      const [, payload] = queue.add.mock.calls[0]!;
+      const [, signed] = queue.add.mock.calls[0]!;
+      const payload = signed.payload;
       expect(payload.ipAddress).toBe('unknown');
     });
 
@@ -464,7 +507,8 @@ describe('UsersService — flujo asincrono de bulkCreate (Ola E)', () => {
         service.bulkCreate([buildItem()], ACTOR, undefined, IDEMPOTENCY_KEY),
       );
 
-      const [, payload] = queue.add.mock.calls[0]!;
+      const [, signed] = queue.add.mock.calls[0]!;
+      const payload = signed.payload;
       expect(payload.ipAddress).toBe('unknown');
     });
 

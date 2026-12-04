@@ -43,18 +43,25 @@ import { PortalRowActions, PortalRowIconButton } from '@/components/shared/porta
 import { getDeleteUserBlockedReason } from './can-delete-user';
 import { getResetPasswordBlockedReason } from './can-reset-user-password';
 
+/** `security`: columna que solo llega con `users.security.read` (ADR-120 ola 7, D-3). */
 const TABLE_HEADERS = [
   { id: 'user', label: 'Usuario', className: 'min-w-[180px]' },
-  { id: 'role', label: 'Rol', className: 'min-w-[140px]' },
+  { id: 'role', label: 'Rol', className: 'min-w-[140px]', security: true },
   { id: 'status', label: 'Estado', className: 'min-w-[110px]' },
   {
     id: 'mfa',
     label: 'Verificación en dos pasos',
     className: 'hidden md:table-cell min-w-[140px]',
+    security: true,
   },
-  { id: 'lastLogin', label: 'Último acceso', className: 'hidden sm:table-cell min-w-[140px]' },
+  {
+    id: 'lastLogin',
+    label: 'Último acceso',
+    className: 'hidden sm:table-cell min-w-[140px]',
+    security: true,
+  },
   { id: 'created', label: 'Creado', className: 'hidden lg:table-cell min-w-[140px]' },
-  { id: 'actions', label: 'Acciones', className: 'w-[140px] text-right' },
+  { id: 'actions', label: 'Acciones', className: 'w-[140px] text-right', actions: true },
 ] as const;
 
 const SKELETON_ROW_COUNT = 5;
@@ -100,6 +107,12 @@ interface UsersTableProps {
   currentUserRole?: string;
   /** Id del usuario cuya edición se está preparando (FE-11). */
   preparingEditUserId?: string | null;
+  /** `users.manage`: alta, importación, reinicio de clave y eliminación (ADR-120 ola 7, D-9). */
+  canManage?: boolean;
+  /** `users.manage` o `users.data.manage`: editar al menos los datos de la persona. */
+  canEdit?: boolean;
+  /** `users.security.read`: columnas y filtro de rol, verificación en dos pasos y último acceso. */
+  canSeeSecurity?: boolean;
 }
 
 function formatDate(value: string | null): string {
@@ -116,6 +129,8 @@ function isInactiveRowStatus(status: string): boolean {
 
 interface UserRowActionsProps {
   user: InternalUser;
+  canEdit: boolean;
+  canManage: boolean;
   deleteBlockedReason: string | null;
   resetBlockedReason: string | null;
   preparingEditUserId: string | null;
@@ -127,6 +142,8 @@ interface UserRowActionsProps {
 
 function UserRowActions({
   user,
+  canEdit,
+  canManage,
   deleteBlockedReason,
   resetBlockedReason,
   preparingEditUserId,
@@ -139,35 +156,41 @@ function UserRowActions({
 
   return (
     <PortalRowActions>
-      <PortalRowIconButton
-        label={`Editar usuario ${user.email}`}
-        hint="Editar usuario"
-        onClick={() => onEdit(user)}
-        disabled={rowBusy}
-        busy={isPreparingEdit}
-      >
-        <Pencil className="h-4 w-4" aria-hidden="true" />
-      </PortalRowIconButton>
-      <PortalRowIconButton
-        label={`Reiniciar contraseña de ${user.email}`}
-        hint="Reiniciar contraseña"
-        onClick={() => onResetPassword(user)}
-        disabled={rowBusy}
-        blockedReason={resetBlockedReason}
-        className="hover:bg-amber-50 hover:text-amber-600 dark:hover:bg-amber-900/20 dark:hover:text-amber-400"
-      >
-        <KeyRound className="h-4 w-4" aria-hidden="true" />
-      </PortalRowIconButton>
-      <PortalRowIconButton
-        label={`Eliminar usuario ${user.email}`}
-        hint="Eliminar usuario"
-        onClick={() => onDelete(user)}
-        disabled={rowBusy}
-        blockedReason={deleteBlockedReason}
-        tone="danger"
-      >
-        <Trash2 className="h-4 w-4" aria-hidden="true" />
-      </PortalRowIconButton>
+      {canEdit && (
+        <PortalRowIconButton
+          label={`Editar usuario ${user.email}`}
+          hint="Editar usuario"
+          onClick={() => onEdit(user)}
+          disabled={rowBusy}
+          busy={isPreparingEdit}
+        >
+          <Pencil className="h-4 w-4" aria-hidden="true" />
+        </PortalRowIconButton>
+      )}
+      {canManage && (
+        <>
+          <PortalRowIconButton
+            label={`Reiniciar contraseña de ${user.email}`}
+            hint="Reiniciar contraseña"
+            onClick={() => onResetPassword(user)}
+            disabled={rowBusy}
+            blockedReason={resetBlockedReason}
+            className="hover:bg-amber-50 hover:text-amber-600 dark:hover:bg-amber-900/20 dark:hover:text-amber-400"
+          >
+            <KeyRound className="h-4 w-4" aria-hidden="true" />
+          </PortalRowIconButton>
+          <PortalRowIconButton
+            label={`Eliminar usuario ${user.email}`}
+            hint="Eliminar usuario"
+            onClick={() => onDelete(user)}
+            disabled={rowBusy}
+            blockedReason={deleteBlockedReason}
+            tone="danger"
+          >
+            <Trash2 className="h-4 w-4" aria-hidden="true" />
+          </PortalRowIconButton>
+        </>
+      )}
     </PortalRowActions>
   );
 }
@@ -203,7 +226,15 @@ export function UsersTable({
   currentUserId,
   currentUserRole,
   preparingEditUserId = null,
+  canManage = true,
+  canEdit = true,
+  canSeeSecurity = true,
 }: UsersTableProps) {
+  const showActions = canEdit || canManage;
+  const headers = TABLE_HEADERS.filter(
+    (header) =>
+      (canSeeSecurity || !('security' in header)) && (showActions || !('actions' in header)),
+  );
   const hasActiveFilters = Boolean(statusFilter || roleFilter || searchValue);
   const exportHintId = useId();
   const exportHint = hasActiveFilters
@@ -213,12 +244,12 @@ export function UsersTable({
   const total = meta?.total ?? users.length;
   const sortableFields = meta?.capabilities.sortableFields ?? [];
   const activeSort = meta?.sort ?? null;
-  const mobileSortOptions = TABLE_HEADERS.filter(({ id }) => sortableFields.includes(id)).flatMap(
-    ({ id, label }) => [
+  const mobileSortOptions = headers
+    .filter(({ id }) => sortableFields.includes(id))
+    .flatMap(({ id, label }) => [
       { value: `${id}:asc`, label: `${label} · ascendente` },
       { value: `${id}:desc`, label: `${label} · descendente` },
-    ],
-  );
+    ]);
   const loadingAnnouncement =
     isLoading && users.length === 0
       ? 'Cargando usuarios'
@@ -239,26 +270,30 @@ export function UsersTable({
             className="min-w-0 flex-1"
           />
           <div className="flex w-full shrink-0 flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
-            <Button
-              type="button"
-              variant="primary"
-              size="sm"
-              className="h-11 min-h-11 w-full px-3 sm:w-auto"
-              onClick={onCreateUser}
-            >
-              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-              Nuevo usuario
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="h-11 min-h-11 w-full px-3 sm:w-auto"
-              onClick={onImportCsv}
-            >
-              <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-              Importar CSV
-            </Button>
+            {canManage && (
+              <>
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="sm"
+                  className="h-11 min-h-11 w-full px-3 sm:w-auto"
+                  onClick={onCreateUser}
+                >
+                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                  Nuevo usuario
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-11 min-h-11 w-full px-3 sm:w-auto"
+                  onClick={onImportCsv}
+                >
+                  <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                  Importar CSV
+                </Button>
+              </>
+            )}
             {onExportCsv && (
               <div>
                 <Tooltip label={exportHint} side="top">
@@ -300,14 +335,16 @@ export function UsersTable({
             className="h-12"
             options={PORTAL_USER_STATUS_FILTER_OPTIONS}
           />
-          <Select
-            id="role-filter"
-            label="Rol"
-            value={roleFilter}
-            onChange={(e) => onRoleChange(e.target.value)}
-            className="h-12"
-            options={PORTAL_TENANT_ROLE_FILTER_OPTIONS}
-          />
+          {canSeeSecurity && (
+            <Select
+              id="role-filter"
+              label="Rol"
+              value={roleFilter}
+              onChange={(e) => onRoleChange(e.target.value)}
+              className="h-12"
+              options={PORTAL_TENANT_ROLE_FILTER_OPTIONS}
+            />
+          )}
           {onSortChange && mobileSortOptions.length > 0 && (
             <div className="lg:hidden">
               <Select
@@ -352,7 +389,7 @@ export function UsersTable({
             </caption>
             <thead className={portalDataTableHeadRowClassName}>
               <tr>
-                {TABLE_HEADERS.map((header) =>
+                {headers.map((header) =>
                   onSortChange && sortableFields.includes(header.id) ? (
                     <PortalDataTableSortableHead
                       key={header.id}
@@ -377,7 +414,7 @@ export function UsersTable({
                 <>
                   {Array.from({ length: SKELETON_ROW_COUNT }, (_, index) => (
                     <tr key={`users-skeleton-${index}`}>
-                      <td className={portalDataTableCellClassName} colSpan={TABLE_HEADERS.length}>
+                      <td className={portalDataTableCellClassName} colSpan={headers.length}>
                         <PortalSkeletonBlock className="h-10 w-full rounded-xl" />
                       </td>
                     </tr>
@@ -388,7 +425,7 @@ export function UsersTable({
               {!isLoading && users.length === 0 && (
                 <tr>
                   <td
-                    colSpan={TABLE_HEADERS.length}
+                    colSpan={headers.length}
                     className={cn(portalDataTableCellClassName, 'py-12')}
                   >
                     {hasActiveFilters ? (
@@ -417,17 +454,23 @@ export function UsersTable({
                         <PortalEmptyState
                           embedded
                           title="Aún no hay usuarios"
-                          description="Crea el primer usuario interno para gestionar los accesos de tu equipo."
+                          description={
+                            canManage
+                              ? 'Crea el primer usuario interno para gestionar los accesos de tu equipo.'
+                              : 'Todavía no hay usuarios internos registrados en la empresa.'
+                          }
                           className="relative w-full text-left"
                           action={
-                            <Button
-                              type="button"
-                              variant="primary"
-                              size="sm"
-                              onClick={onCreateUser}
-                            >
-                              Nuevo usuario
-                            </Button>
+                            canManage ? (
+                              <Button
+                                type="button"
+                                variant="primary"
+                                size="sm"
+                                onClick={onCreateUser}
+                              >
+                                Nuevo usuario
+                              </Button>
+                            ) : undefined
                           }
                         />
                       </div>
@@ -439,7 +482,7 @@ export function UsersTable({
               {users.map((user) => {
                 const deleteRuleParams = {
                   targetId: user.id,
-                  targetRole: user.role,
+                  targetRole: user.role ?? '',
                   targetIsPrincipalAdmin: user.isPrincipalAdmin,
                   actorUserId: currentUserId,
                   actorRole: currentUserRole,
@@ -447,7 +490,7 @@ export function UsersTable({
                 const deleteBlockedReason = getDeleteUserBlockedReason(deleteRuleParams);
                 const isPreparingEdit = preparingEditUserId === user.id;
                 const resetBlockedReason = getResetPasswordBlockedReason({
-                  targetRole: user.role,
+                  targetRole: user.role ?? '',
                   actorRole: currentUserRole,
                 });
 
@@ -469,65 +512,72 @@ export function UsersTable({
                         </span>
                       </div>
                     </td>
-                    <td className={portalDataTableCellClassName}>
-                      <div className="flex flex-col gap-1">
-                        <span className="inline-flex w-fit items-center gap-1.5 rounded-full border border-gray-200 bg-white px-3 py-1 text-xs font-medium text-gray-700 dark:border-dark-border dark:bg-dark-surface-3 dark:text-gray-200">
-                          {(user.role === UserRole.ADMIN || isPlatformOnlyRole(user.role)) && (
-                            <ShieldCheck
-                              className="h-3.5 w-3.5 text-iwana-primary dark:text-iwana-primary-400"
-                              aria-hidden="true"
-                            />
-                          )}
-                          {getPortalUserRoleLabel(user.role)}
-                        </span>
-                        <span
-                          className={
-                            user.isOperationalResource
-                              ? 'text-xs text-iwana-secondary-700 dark:text-iwana-secondary-400'
-                              : 'text-xs text-gray-500 dark:text-gray-400'
-                          }
-                        >
-                          {user.isOperationalResource ? 'Despacho operativo' : 'Agenda general'}
-                        </span>
-                      </div>
-                    </td>
+                    {canSeeSecurity && (
+                      <td className={portalDataTableCellClassName}>
+                        <div className="flex flex-col gap-1">
+                          <span className="inline-flex w-fit items-center gap-1.5 rounded-full border border-gray-200 bg-white px-3 py-1 text-xs font-medium text-gray-700 dark:border-dark-border dark:bg-dark-surface-3 dark:text-gray-200">
+                            {(user.role === UserRole.ADMIN ||
+                              isPlatformOnlyRole(user.role ?? '')) && (
+                              <ShieldCheck
+                                className="h-3.5 w-3.5 text-iwana-primary dark:text-iwana-primary-400"
+                                aria-hidden="true"
+                              />
+                            )}
+                            {getPortalUserRoleLabel(user.role ?? '')}
+                          </span>
+                          <span
+                            className={
+                              user.isOperationalResource
+                                ? 'text-xs text-iwana-secondary-700 dark:text-iwana-secondary-400'
+                                : 'text-xs text-gray-500 dark:text-gray-400'
+                            }
+                          >
+                            {user.isOperationalResource ? 'Despacho operativo' : 'Agenda general'}
+                          </span>
+                        </div>
+                      </td>
+                    )}
                     <td className={portalDataTableCellClassName}>
                       <Badge variant={getPortalUserStatusVariant(user.status)}>
                         {getPortalUserStatusLabel(user.status)}
                       </Badge>
                     </td>
-                    <td className={cn(portalDataTableCellClassName, 'hidden md:table-cell')}>
-                      <div className="flex flex-col gap-0.5">
-                        {user.mfaEnabled ? (
-                          <>
-                            <span className="text-xs text-iwana-secondary-700 dark:text-iwana-secondary-400">
-                              Habilitado
-                            </span>
-                            {user.mfaRequired && (
+                    {canSeeSecurity && (
+                      <>
+                        <td className={cn(portalDataTableCellClassName, 'hidden md:table-cell')}>
+                          <div className="flex flex-col gap-0.5">
+                            {user.mfaEnabled ? (
+                              <>
+                                <span className="text-xs text-iwana-secondary-700 dark:text-iwana-secondary-400">
+                                  Habilitado
+                                </span>
+                                {user.mfaRequired && (
+                                  <span className="text-xs text-amber-700 dark:text-amber-400">
+                                    Requerido
+                                  </span>
+                                )}
+                              </>
+                            ) : user.mfaRequired ? (
                               <span className="text-xs text-amber-700 dark:text-amber-400">
                                 Requerido
                               </span>
+                            ) : (
+                              <span className="text-xs text-gray-500 dark:text-gray-400">
+                                No configurado
+                              </span>
                             )}
-                          </>
-                        ) : user.mfaRequired ? (
-                          <span className="text-xs text-amber-700 dark:text-amber-400">
-                            Requerido
-                          </span>
-                        ) : (
-                          <span className="text-xs text-gray-500 dark:text-gray-400">
-                            No configurado
-                          </span>
-                        )}
-                      </div>
-                    </td>
-                    <td
-                      className={cn(
-                        portalDataTableCellClassName,
-                        'hidden font-mono tabular-nums text-gray-500 sm:table-cell dark:text-gray-400',
-                      )}
-                    >
-                      {formatDate(user.lastLoginAt)}
-                    </td>
+                          </div>
+                        </td>
+                        <td
+                          className={cn(
+                            portalDataTableCellClassName,
+                            'hidden font-mono tabular-nums text-gray-500 sm:table-cell dark:text-gray-400',
+                          )}
+                        >
+                          {formatDate(user.lastLoginAt ?? null)}
+                        </td>
+                      </>
+                    )}
                     <td
                       className={cn(
                         portalDataTableCellClassName,
@@ -536,18 +586,22 @@ export function UsersTable({
                     >
                       {formatDate(user.createdAt)}
                     </td>
-                    <td className={portalDataTableCellClassName}>
-                      <UserRowActions
-                        user={user}
-                        deleteBlockedReason={deleteBlockedReason}
-                        resetBlockedReason={resetBlockedReason}
-                        preparingEditUserId={preparingEditUserId}
-                        isPreparingEdit={isPreparingEdit}
-                        onEdit={onEdit}
-                        onDelete={onDelete}
-                        onResetPassword={onResetPassword}
-                      />
-                    </td>
+                    {showActions && (
+                      <td className={portalDataTableCellClassName}>
+                        <UserRowActions
+                          user={user}
+                          canEdit={canEdit}
+                          canManage={canManage}
+                          deleteBlockedReason={deleteBlockedReason}
+                          resetBlockedReason={resetBlockedReason}
+                          preparingEditUserId={preparingEditUserId}
+                          isPreparingEdit={isPreparingEdit}
+                          onEdit={onEdit}
+                          onDelete={onDelete}
+                          onResetPassword={onResetPassword}
+                        />
+                      </td>
+                    )}
                   </tr>
                 );
               })}

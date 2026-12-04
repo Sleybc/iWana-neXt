@@ -149,6 +149,8 @@ async function setupOrganizationUiMocks(page: Page, options: OrganizationUiMockO
     'organization.sites.manage',
     'access.permissions.read',
     'access.profiles.manage',
+    // ADR-120 ola 7 (D-9): la ficha de la empresa del menú sale de `tenant.read`.
+    'tenant.read',
   ];
 
   await page.route('**/api/v1/**', async (route) => {

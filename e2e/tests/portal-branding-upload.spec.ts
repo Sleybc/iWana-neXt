@@ -184,6 +184,30 @@ async function setupBrandingUploadMocks(page: Page): Promise<{
       return;
     }
 
+    // ADR-120 ola 7 (D-9): Marca, la ficha de la empresa y el historial se deciden por clave.
+    if (url.includes('/access-control/me/effective-permissions') && method === 'GET') {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          data: {
+            userId: 'user-uuid-admin-test',
+            role: 'ADMIN',
+            effectivePermissions: [
+              'settings.read',
+              'tenant.read',
+              'tenant.summary.read',
+              'tenant.branding.manage',
+              'audit.logs.read',
+            ],
+            recoveryPermissions: [],
+            profileSources: [],
+          },
+        }),
+      });
+      return;
+    }
+
     if (/\/access-control\/users\/[^/]+\/effective-permissions$/.test(url) && method === 'GET') {
       await route.fulfill({
         status: 200,

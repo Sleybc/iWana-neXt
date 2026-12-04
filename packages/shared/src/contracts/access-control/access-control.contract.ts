@@ -17,8 +17,11 @@ import { UserRole } from '../../enums/user-role.enum';
  * v1.2 (ADR-120 ola 2, D-3 y SR2-08 del encargo aprobado por AI-EM-ARCH): `migration.import.manage`
  * sale de `ADMIN_ONLY`; entran `migration.users.import.manage` y `migration.uisp_connection.manage`.
  * La importación de clientes pasa a `migration.clients.import.manage`, asignable.
+ *
+ * v1.3 (ADR-120 ola 7, D-5 y claves congeladas v1.0 del encargo, aprobadas por AI-EM-ARCH): entra
+ * `tenant.settings.manage` en `ADMIN_ONLY` (`features.mfa_required_all` exige MFA a toda la empresa).
  */
-export const ACCESS_CONTROL_CONTRACT_VERSION = '1.2' as const;
+export const ACCESS_CONTROL_CONTRACT_VERSION = '1.3' as const;
 
 /** Claves de gobierno: solo las da el acceso completo de ADMIN, nunca un rol de empresa (RF-ACC-24). */
 export const ADMIN_ONLY_PERMISSION_KEYS = [
@@ -28,6 +31,7 @@ export const ADMIN_ONLY_PERMISSION_KEYS = [
   AccessPermissionKey.MIGRATION_USERS_IMPORT_MANAGE,
   AccessPermissionKey.MIGRATION_UISP_CONNECTION_MANAGE,
   AccessPermissionKey.ORGANIZATION_ASSIGNMENTS_MANAGE,
+  AccessPermissionKey.TENANT_SETTINGS_MANAGE,
 ] as const satisfies readonly AccessPermissionKey[];
 
 const ADMIN_ONLY_PERMISSION_KEY_SET: ReadonlySet<string> = new Set(ADMIN_ONLY_PERMISSION_KEYS);
@@ -57,6 +61,8 @@ export const ACCESS_CONTROL_ERROR_CODES = {
   PROFILE_PURPOSE_REQUIRED: 'ACCESS_PROFILE_PURPOSE_REQUIRED',
   /** Escritura de la categoría ADMIN por quien no puede hacerla (RF-ACC-25). */
   USER_ROLE_ADMIN_WRITE_FORBIDDEN: 'USER_ROLE_ADMIN_WRITE_FORBIDDEN',
+  /** `PATCH /users/:id/profile` con un campo de gobierno, aunque sea `null` (D-2, SR7-02). */
+  USER_GOVERNANCE_FIELD_FORBIDDEN: 'USER_GOVERNANCE_FIELD_FORBIDDEN',
 } as const;
 
 export type AccessControlErrorCode =

@@ -66,6 +66,39 @@ function renderTable(overrides: Partial<ComponentProps<typeof UsersTable>> = {})
 }
 
 describe('UsersTable', () => {
+  describe('permiso en lugar de rol (ADR-120 ola 7, D-9)', () => {
+    it('sin users.manage no ofrece alta, importación, reinicio ni eliminación; con edición de datos sí edita', () => {
+      renderTable({ canManage: false, canEdit: true });
+
+      expect(screen.queryByRole('button', { name: 'Nuevo usuario' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Importar CSV' })).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Editar usuario ana@example.com/ })).toBeVisible();
+      expect(
+        screen.queryByRole('button', { name: /Reiniciar contraseña/ }),
+      ).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /Eliminar usuario/ })).not.toBeInTheDocument();
+    });
+
+    it('solo lectura: sin columna ni botones de acciones', () => {
+      renderTable({ canManage: false, canEdit: false });
+
+      expect(screen.queryByRole('columnheader', { name: 'Acciones' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /Editar usuario/ })).not.toBeInTheDocument();
+    });
+
+    it('sin users.security.read oculta el filtro y las columnas de seguridad, y tolera filas sin esos campos', () => {
+      const { role: _role, mfaEnabled: _mfa, lastLoginAt: _last, ...sinSeguridad } = baseUser;
+      renderTable({ users: [sinSeguridad], canSeeSecurity: false });
+
+      expect(screen.queryByRole('combobox', { name: 'Rol' })).not.toBeInTheDocument();
+      for (const name of ['Rol', 'Verificación en dos pasos', 'Último acceso']) {
+        expect(screen.queryByRole('columnheader', { name })).not.toBeInTheDocument();
+      }
+      expect(screen.getByRole('columnheader', { name: 'Estado' })).toBeVisible();
+      expect(screen.getByText('ana@example.com')).toBeVisible();
+    });
+  });
+
   it('explica con el foco qué usuarios se exportan según los filtros', async () => {
     const onExportCsv = jest.fn();
     renderTable({ onExportCsv, searchValue: 'ensayo' });

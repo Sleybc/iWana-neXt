@@ -34,6 +34,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import {
+  AccessPermissionKey,
   PlatformRole,
   UserRole,
   UserStatus,
@@ -45,12 +46,14 @@ import { UsersService } from './users.service';
 import { ConfigService } from '@nestjs/config';
 import { MailerService } from '../mailer/mailer.service';
 import { AuditService } from '../audit/audit.service';
+import { PlatformAuditService } from '../audit/platform-audit.service';
 import { SearchQueueService } from '../search/search-queue.service';
 import { TenantService } from '../tenant/tenant.service';
 import { REDIS_CLIENT } from '../redis/redis.module';
 import { AccessControlService } from '../access-control/access-control.service';
 import { EffectivePermissionsService } from '../access-control/services/effective-permissions.service';
 import { accessControlServiceMock } from './tests/access-control-service.mock';
+import type { UsersReader } from './users-reader';
 
 jest.mock('bcryptjs', () => {
   const actual = jest.requireActual('bcryptjs') as Record<string, unknown>;
@@ -93,6 +96,37 @@ const MOCK_TENANT_CTX = {
 
 /** Actor administrativo generico (H-02) — no es PII real */
 const ACTOR_ID = 'usr-00000000-0000-4000-a000-000000000099';
+
+/** Lectores (D-1, D-3): ADMIN lo tiene todo; el resto, solo lo que se le da. */
+const ALL_USERS_KEYS = [
+  AccessPermissionKey.USERS_READ,
+  AccessPermissionKey.USERS_MANAGE,
+  AccessPermissionKey.USERS_EXPORT,
+  AccessPermissionKey.USERS_SECURITY_READ,
+  AccessPermissionKey.USERS_DATA_MANAGE,
+];
+const readerOf = (
+  userId: string,
+  permissions: readonly AccessPermissionKey[],
+  platform = false,
+): UsersReader => ({ userId, platform, permissions: new Set(permissions) });
+const ADMIN_READER = readerOf(ACTOR_ID, ALL_USERS_KEYS);
+const ADMIN_SELF = 'usr-admin-00000000-0000-4000-a000-0000000000aa';
+
+const READ_ONLY_READER = readerOf(ACTOR_ID, [
+  AccessPermissionKey.USERS_READ,
+  AccessPermissionKey.USERS_EXPORT,
+]);
+/** Campos que solo salen con `users.security.read` (D-3). */
+const SECURITY_FIELDS = [
+  'role',
+  'mfaEnabled',
+  'mfaRequired',
+  'emailVerified',
+  'passwordResetRequired',
+  'lastLoginAt',
+  'isPrincipalAdmin',
+] as const;
 
 /** Usuario base que retorna el mock del manager */
 function buildUserEntity(
@@ -196,6 +230,7 @@ function setupRunInTenantSchema(
 describe('UsersService', () => {
   let service: UsersService;
   let auditServiceMock: { log: jest.Mock; logWithin: jest.Mock };
+  let platformAuditMock: { log: jest.Mock };
   let tenantServiceMock: {
     updateTenantSelfProfile: jest.Mock;
     getPrincipalAdminUserId: jest.Mock;
@@ -206,6 +241,7 @@ describe('UsersService', () => {
   let mailerServiceMock: { sendMail: jest.Mock };
   let configServiceMock: { get: jest.Mock };
   let effectivePermissionsMock: { invalidateUserPermissions: jest.Mock };
+  let accessControlMock: ReturnType<typeof accessControlServiceMock>;
   let bulkQueueMock: {
     add: jest.Mock;
     getJob: jest.Mock;
@@ -217,6 +253,7 @@ describe('UsersService', () => {
     mockTenantContextGetOrThrow.mockReturnValue(MOCK_TENANT_CTX);
 
     auditServiceMock = { log: jest.fn(), logWithin: jest.fn().mockResolvedValue(undefined) };
+    platformAuditMock = { log: jest.fn().mockResolvedValue(undefined) };
     tenantServiceMock = {
       updateTenantSelfProfile: jest.fn(),
       // ADR-063: sin designacion por defecto — ningun usuario es principal.
@@ -246,15 +283,17 @@ describe('UsersService', () => {
       getJob: jest.fn().mockResolvedValue(null),
     };
 
+    accessControlMock = accessControlServiceMock();
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         UsersService,
         { provide: DataSource, useValue: {} },
         { provide: AuditService, useValue: auditServiceMock },
+        { provide: PlatformAuditService, useValue: platformAuditMock },
         { provide: TenantService, useValue: tenantServiceMock },
         { provide: SearchQueueService, useValue: searchQueueServiceMock },
         { provide: EffectivePermissionsService, useValue: effectivePermissionsMock },
-        { provide: AccessControlService, useValue: accessControlServiceMock() },
+        { provide: AccessControlService, useValue: accessControlMock },
         { provide: REDIS_CLIENT, useValue: redisMock },
         { provide: MailerService, useValue: mailerServiceMock },
         { provide: ConfigService, useValue: configServiceMock },
@@ -515,7 +554,9 @@ describe('UsersService', () => {
       );
       auditServiceMock.logWithin.mockRejectedValueOnce(new Error('auditoría caída'));
 
-      await expect(service.exportUsers({}, ACTOR_ID)).rejects.toThrow('auditoría caída');
+      await expect(service.exportUsers({}, ACTOR_ID, ADMIN_READER)).rejects.toThrow(
+        'auditoría caída',
+      );
     });
 
     const exportRow = (id: string, role: UserRole) => ({
@@ -553,7 +594,7 @@ describe('UsersService', () => {
       setupRunInTenantSchema({}, query);
       tenantServiceMock.getPrincipalAdminUserId.mockResolvedValue('usr-b');
 
-      const result = await service.exportUsers({}, ACTOR_ID);
+      const result = await service.exportUsers({}, ACTOR_ID, ADMIN_READER);
 
       expect(result.meta).toEqual({ total: 2, exported: 2, truncated: false, maxRows: 5000 });
       expect(result.data[0]).toMatchObject({
@@ -589,6 +630,7 @@ describe('UsersService', () => {
             statusFilter: null,
             roleFilter: null,
             searchApplied: false,
+            securityFieldsServed: true,
           },
         },
         expect.anything(),
@@ -609,6 +651,7 @@ describe('UsersService', () => {
       const result = await service.exportUsers(
         { status: UserStatus.ACTIVE, role: UserRole.SUPPORT, search: 'Ána' },
         ACTOR_ID,
+        ADMIN_READER,
       );
 
       const pageCall = query.mock.calls[2] as [string, unknown[]];
@@ -715,56 +758,64 @@ describe('UsersService', () => {
       );
     });
 
-    it('emite y registra el vencimiento a las 24 horas cuando plataforma recupera un ADMIN', async () => {
-      const targetUser = buildUserEntity({
-        id: 'usr-target',
-        role: UserRole.ADMIN,
-        mfaEnabled: true,
-        passwordResetExpiresAt: new Date('2026-11-30T12:00:00.000Z'),
+    it('P-5: la plataforma no reinicia la clave de un ADMIN, ni siquiera la del principal (403, sin escribir)', async () => {
+      const mgr = setupRunInTenantSchema({
+        findOne: jest.fn().mockResolvedValue(buildUserEntity({ role: UserRole.ADMIN })),
       });
-      const mgr = setupRunInTenantSchema({ findOne: jest.fn().mockResolvedValue(targetUser) });
-      const clock = jest.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-01T12:00:00.000Z'));
-      try {
-        const result = await service.resetPassword(
+
+      await expect(
+        service.resetPassword(
           'usr-target',
           'usr-platform',
           PlatformRole.SYSTEM_ADMIN,
-          '127.0.0.1',
-        );
+          '::1',
+          undefined,
+          undefined,
+          'platform',
+        ),
+      ).rejects.toThrow(ForbiddenException);
 
-        expect(result.expiresAt).toBe('2026-12-02T12:00:00.000Z');
-        expect(mgr.save).toHaveBeenCalledWith(
-          expect.anything(),
-          expect.objectContaining({
-            mfaEnabled: true,
-            passwordResetRequired: true,
-            passwordResetExpiresAt: new Date(result.expiresAt!),
-          }),
-        );
-        expect(auditServiceMock.logWithin).toHaveBeenCalledWith(
-          {
-            action: AuditAction.PASSWORD_CHANGED,
-            entityType: 'UserPasswordReset',
-            entityId: 'usr-target',
-            userId: 'usr-platform',
-            ipAddress: '127.0.0.1',
-          },
-          expect.objectContaining({ save: mgr.save }),
-        );
-      } finally {
-        clock.mockRestore();
-      }
+      expect(mgr.save).not.toHaveBeenCalled();
+      expect(auditServiceMock.log).not.toHaveBeenCalled();
+      expect(platformAuditMock.log).not.toHaveBeenCalled();
     });
 
-    it('no entrega la temporal de un ADMIN si falla su auditoría', async () => {
+    it('D-7.5: la plataforma reinicia la clave de quien no es ADMIN y queda en las dos auditorías', async () => {
+      setupRunInTenantSchema({
+        findOne: jest
+          .fn()
+          .mockResolvedValue(buildUserEntity({ id: 'usr-target', role: UserRole.SUPPORT })),
+      });
+
+      await service.resetPassword(
+        'usr-target',
+        'usr-platform',
+        PlatformRole.SYSTEM_ADMIN,
+        '127.0.0.1',
+        undefined,
+        undefined,
+        'platform',
+      );
+
+      const entry = expect.objectContaining({
+        action: AuditAction.PASSWORD_CHANGED,
+        entityId: 'usr-target',
+        userId: 'usr-platform',
+      });
+      expect(auditServiceMock.log).toHaveBeenCalledWith(entry);
+      expect(platformAuditMock.log).toHaveBeenCalledWith(entry);
+    });
+
+    it('SR-4: el actor se reconoce por su tipo de token, no por la cadena del rol', async () => {
       setupRunInTenantSchema({
         findOne: jest.fn().mockResolvedValue(buildUserEntity({ role: UserRole.ADMIN })),
       });
-      auditServiceMock.logWithin.mockRejectedValueOnce(new Error('auditoría caída'));
 
+      // Un token del tenant con rol «SYSTEM_ADMIN» no es plataforma: tampoco toca a un ADMIN.
       await expect(
-        service.resetPassword('usr-target', 'usr-platform', PlatformRole.SYSTEM_ADMIN, '::1'),
-      ).rejects.toThrow('auditoría caída');
+        service.resetPassword('usr-target', 'usr-x', PlatformRole.SYSTEM_ADMIN, '::1'),
+      ).rejects.toThrow(ForbiddenException);
+      expect(platformAuditMock.log).not.toHaveBeenCalled();
     });
 
     it('bloquea la fila: un cambio simultáneo del titular no deja la temporal como definitiva', async () => {
@@ -1017,12 +1068,37 @@ describe('UsersService', () => {
   });
 
   describe('changeLoginEmailAsAdmin()', () => {
-    it('actualiza el email de un ADMIN no-principal como SYSTEM_ADMIN', async () => {
+    it('P-5: la plataforma no cambia el correo de un ADMIN, sea o no el principal (403, sin escribir)', async () => {
+      for (const principalId of ['usr-admin-secundario', 'usr-admin-principal-otro']) {
+        const targetUser = buildUserEntity({
+          id: 'usr-admin-secundario',
+          role: UserRole.ADMIN,
+          emailHash: 'hash-viejo',
+        });
+        const mgr = setupRunInTenantSchema({ findOne: jest.fn().mockResolvedValue(targetUser) });
+        tenantServiceMock.getPrincipalAdminUserId.mockResolvedValue(principalId);
+
+        await expect(
+          service.changeLoginEmailAsAdmin(
+            'usr-admin-secundario',
+            { email: 'admin.secundario.nuevo@empresa.com' },
+            'usr-sysadmin-operador',
+            PlatformRole.SYSTEM_ADMIN,
+            undefined,
+            'platform',
+          ),
+        ).rejects.toThrow(ForbiddenException);
+        expect(mgr.save).not.toHaveBeenCalled();
+      }
+      expect(auditServiceMock.log).not.toHaveBeenCalled();
+      expect(platformAuditMock.log).not.toHaveBeenCalled();
+    });
+
+    it('D-7.5: la plataforma cambia el correo de quien no es ADMIN y queda en las dos auditorías', async () => {
       const targetUser = buildUserEntity({
-        id: 'usr-admin-secundario',
-        role: UserRole.ADMIN,
+        id: 'usr-soporte',
+        role: UserRole.SUPPORT,
         emailHash: 'hash-viejo',
-        createdAt: new Date('2025-01-01T00:00:00.000Z'),
       });
       const mgr = setupRunInTenantSchema({
         findOne: jest
@@ -1031,48 +1107,26 @@ describe('UsersService', () => {
           .mockResolvedValueOnce(null)
           .mockResolvedValueOnce(targetUser),
       });
-      // El target NO es el principal — el principal es otro.
-      tenantServiceMock.getPrincipalAdminUserId.mockResolvedValue('usr-admin-principal-otro');
-
-      const result = await service.changeLoginEmailAsAdmin(
-        'usr-admin-secundario',
-        { email: 'admin.secundario.nuevo@empresa.com' },
-        'usr-sysadmin-operador',
-        PlatformRole.SYSTEM_ADMIN,
-      );
-
-      expect(result.email).toBe('admin.secundario.nuevo@empresa.com');
-      expect(mgr.save).toHaveBeenCalled();
-      expect(tenantServiceMock.updateTenantSelfProfile).not.toHaveBeenCalled();
-      expect(auditServiceMock.log).toHaveBeenCalledWith(
-        expect.objectContaining({
-          action: AuditAction.UPDATE,
-          entityType: 'UserLoginEmailAdmin',
-          entityId: 'usr-admin-secundario',
-        }),
-      );
-    });
-
-    it('rechaza cambio de email del administrador principal incluso como SYSTEM_ADMIN', async () => {
-      const targetUser = buildUserEntity({
-        id: 'usr-admin-principal',
-        role: UserRole.ADMIN,
-        emailHash: 'hash-viejo',
-        createdAt: new Date('2025-01-01T00:00:00.000Z'),
-      });
-      setupRunInTenantSchema({
-        findOne: jest.fn().mockResolvedValue(targetUser),
-      });
       tenantServiceMock.getPrincipalAdminUserId.mockResolvedValue('usr-admin-principal');
 
-      await expect(
-        service.changeLoginEmailAsAdmin(
-          'usr-admin-principal',
-          { email: 'admin.principal.nuevo@empresa.com' },
-          'usr-sysadmin-operador',
-          PlatformRole.SYSTEM_ADMIN,
-        ),
-      ).rejects.toThrow(ConflictException);
+      const result = await service.changeLoginEmailAsAdmin(
+        'usr-soporte',
+        { email: 'soporte.nuevo@empresa.com' },
+        'usr-sysadmin-operador',
+        PlatformRole.SYSTEM_ADMIN,
+        undefined,
+        'platform',
+      );
+
+      expect(result.email).toBe('soporte.nuevo@empresa.com');
+      expect(mgr.save).toHaveBeenCalled();
+      const entry = expect.objectContaining({
+        action: AuditAction.UPDATE,
+        entityType: 'UserLoginEmailAdmin',
+        entityId: 'usr-soporte',
+      });
+      expect(auditServiceMock.log).toHaveBeenCalledWith(entry);
+      expect(platformAuditMock.log).toHaveBeenCalledWith(entry);
     });
 
     it('rechaza cuando ADMIN intenta cambiar email de SYSTEM_ADMIN', async () => {
@@ -1119,7 +1173,7 @@ describe('UsersService', () => {
       const entity = buildUserEntity({ role: UserRole.NOC });
       setupRunInTenantSchema({ findOne: jest.fn().mockResolvedValue(entity) });
 
-      const result = await service.findOne(entity.id as string, ACTOR_ID, UserRole.ADMIN);
+      const result = await service.findOne(entity.id as string, ADMIN_READER);
 
       expect(result.id).toBe(entity.id);
       expect(result.role).toBe(UserRole.NOC);
@@ -1128,16 +1182,16 @@ describe('UsersService', () => {
     it('lanza NotFoundException cuando el usuario no existe', async () => {
       setupRunInTenantSchema({ findOne: jest.fn().mockResolvedValue(null) });
 
-      await expect(service.findOne('nonexistent-id', ACTOR_ID, UserRole.ADMIN)).rejects.toThrow(
+      await expect(service.findOne('nonexistent-id', ADMIN_READER)).rejects.toThrow(
         NotFoundException,
       );
     });
 
-    it('H-08: lanza ForbiddenException (403) si no-admin consulta a otro usuario', async () => {
+    it('H-08, D-1: lanza ForbiddenException (403) si quien no tiene users.read consulta a otro usuario', async () => {
       const entity = buildUserEntity({ id: 'usr-otro' });
       setupRunInTenantSchema({ findOne: jest.fn().mockResolvedValue(entity) });
 
-      await expect(service.findOne('usr-otro', 'usr-noc-self', UserRole.NOC)).rejects.toThrow(
+      await expect(service.findOne('usr-otro', readerOf('usr-noc-self', []))).rejects.toThrow(
         ForbiddenException,
       );
     });
@@ -1515,6 +1569,37 @@ describe('UsersService', () => {
       expect(result.id).toBe(TARGET_ID);
     });
 
+    it('SEC7-04: con cambio de rol o estado toma el bloqueo por empresa antes de leer la fila', async () => {
+      const entity = buildUserEntity({
+        id: TARGET_ID,
+        status: UserStatus.ACTIVE,
+        role: UserRole.NOC,
+      });
+      const mgr = setupRunInTenantSchema({
+        findOne: jest.fn().mockResolvedValue(entity),
+        save: jest.fn().mockResolvedValue(entity),
+      });
+
+      await service.update(TARGET_ID, { status: UserStatus.SUSPENDED }, ADMIN_ID, UserRole.ADMIN);
+
+      expect(accessControlMock.lockAdminGovernanceWithin).toHaveBeenCalledTimes(1);
+      expect(accessControlMock.lockAdminGovernanceWithin.mock.invocationCallOrder[0]).toBeLessThan(
+        (mgr.findOne as jest.Mock).mock.invocationCallOrder[0]!,
+      );
+    });
+
+    it('SEC7-04: una edición solo de perfil no toma el bloqueo', async () => {
+      const entity = buildUserEntity({ id: TARGET_ID, role: UserRole.NOC });
+      setupRunInTenantSchema({
+        findOne: jest.fn().mockResolvedValue(entity),
+        save: jest.fn().mockResolvedValue(entity),
+      });
+
+      await service.update(TARGET_ID, { firstName: 'Ana' }, ADMIN_ID, UserRole.ADMIN);
+
+      expect(accessControlMock.lockAdminGovernanceWithin).not.toHaveBeenCalled();
+    });
+
     it('invalida permisos efectivos al cambiar role o status', async () => {
       const entity = buildUserEntity({
         id: TARGET_ID,
@@ -1680,7 +1765,7 @@ describe('UsersService', () => {
         findOne: jest.fn().mockResolvedValue(capturedEntity),
       });
 
-      const result = await service.findOne('usr-dto-test', ACTOR_ID, UserRole.ADMIN);
+      const result = await service.findOne('usr-dto-test', ADMIN_READER);
 
       expect(result.firstName).toBe('María');
       expect(result.lastName).toBe('Rodríguez');
@@ -1695,7 +1780,7 @@ describe('UsersService', () => {
       });
       setupRunInTenantSchema({ findOne: jest.fn().mockResolvedValue(entity) });
 
-      const result = await service.findOne(entity['id'] as string, ACTOR_ID, UserRole.ADMIN);
+      const result = await service.findOne(entity['id'] as string, ADMIN_READER);
 
       expect(result.documentNumber).toBe('123456789');
       expect(result.isOperationalResource).toBe(true);
@@ -1705,7 +1790,7 @@ describe('UsersService', () => {
       const entity = buildUserEntity(); // todos null por defecto
       setupRunInTenantSchema({ findOne: jest.fn().mockResolvedValue(entity) });
 
-      const result = await service.findOne(entity['id'] as string, ACTOR_ID, UserRole.ADMIN);
+      const result = await service.findOne(entity['id'] as string, ADMIN_READER);
 
       expect(result.firstName).toBeNull();
       expect(result.lastName).toBeNull();
@@ -1723,10 +1808,502 @@ describe('UsersService', () => {
       });
       setupRunInTenantSchema({ findOne: jest.fn().mockResolvedValue(entity) });
 
-      const result = await service.findOne(entity['id'] as string, ACTOR_ID, UserRole.ADMIN);
+      const result = await service.findOne(entity['id'] as string, ADMIN_READER);
 
       expect(result.firstName).toBe('Ana');
       expect(result.lastName).toBe('Prueba');
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  // ADR-120 ola 7: lecturas por permiso (D-1), proyección (D-3) y datos (D-2)
+  // -------------------------------------------------------------------------
+
+  describe('ADR-120 ola 7', () => {
+    const TARGET_ID = 'usr-00000000-0000-4000-a000-000000000001';
+    const NO_SECURITY_READER = readerOf(ACTOR_ID, [
+      AccessPermissionKey.USERS_READ,
+      AccessPermissionKey.USERS_MANAGE,
+    ]);
+    const securityRow = () =>
+      buildUserEntity({
+        id: TARGET_ID,
+        role: UserRole.SUPPORT,
+        mfaEnabled: true,
+        mfaRequired: true,
+        emailVerified: true,
+        passwordResetRequired: true,
+        lastLoginAt: new Date('2026-02-01T10:00:00.000Z'),
+        firstName: 'Ana',
+      });
+    const expectNoSecurity = (value: object): void => {
+      for (const field of SECURITY_FIELDS) expect(value).not.toHaveProperty(field);
+    };
+
+    describe('D-1: la ficha ajena se lee por permiso', () => {
+      it.each([
+        ['users.read', readerOf(ACTOR_ID, [AccessPermissionKey.USERS_READ])],
+        ['users.data.manage', readerOf(ACTOR_ID, [AccessPermissionKey.USERS_DATA_MANAGE])],
+        ['plataforma sin permisos efectivos (SR7-01)', readerOf(ACTOR_ID, [], true)],
+      ])('con %s lee la ficha de otro usuario', async (_caso, reader) => {
+        setupRunInTenantSchema({ findOne: jest.fn().mockResolvedValue(securityRow()) });
+
+        await expect(service.findOne(TARGET_ID, reader)).resolves.toMatchObject({ id: TARGET_ID });
+      });
+
+      it('un usuario del tenant sin la clave solo ve la suya', async () => {
+        setupRunInTenantSchema({ findOne: jest.fn().mockResolvedValue(securityRow()) });
+
+        await expect(service.findOne(TARGET_ID, readerOf(ACTOR_ID, []))).rejects.toThrow(
+          ForbiddenException,
+        );
+        await expect(service.findOne(TARGET_ID, readerOf(TARGET_ID, []))).resolves.toMatchObject({
+          id: TARGET_ID,
+        });
+      });
+
+      it('update: editar a otro exige users.manage; sin ella, solo la propia fila', async () => {
+        setupRunInTenantSchema({
+          findOne: jest.fn().mockResolvedValue(securityRow()),
+          save: jest.fn().mockImplementation(async (_e: unknown, instance: unknown) => instance),
+        });
+        const dataOnly = readerOf(ACTOR_ID, [AccessPermissionKey.USERS_DATA_MANAGE]);
+
+        await expect(
+          service.update(
+            TARGET_ID,
+            { firstName: 'Luz' },
+            ACTOR_ID,
+            UserRole.ADMIN,
+            undefined,
+            'tenant',
+            dataOnly,
+          ),
+        ).rejects.toThrow(ForbiddenException);
+        await expect(
+          service.update(
+            TARGET_ID,
+            { firstName: 'Luz' },
+            ACTOR_ID,
+            UserRole.NOC,
+            undefined,
+            'tenant',
+            ADMIN_READER,
+          ),
+        ).resolves.toMatchObject({ id: TARGET_ID });
+      });
+    });
+
+    describe('D-3: los campos de seguridad salen solo con users.security.read', () => {
+      it('ficha: sin la clave no salen; con ella sí', async () => {
+        setupRunInTenantSchema({ findOne: jest.fn().mockResolvedValue(securityRow()) });
+        tenantServiceMock.getPrincipalAdminUserId.mockResolvedValue(TARGET_ID);
+
+        const without = await service.findOne(TARGET_ID, NO_SECURITY_READER);
+        expectNoSecurity(without);
+        expect(without).toMatchObject({
+          id: TARGET_ID,
+          status: UserStatus.ACTIVE,
+          firstName: 'Ana',
+        });
+
+        const withKey = await service.findOne(TARGET_ID, ADMIN_READER);
+        expect(withKey).toMatchObject({
+          role: UserRole.SUPPORT,
+          mfaEnabled: true,
+          mfaRequired: true,
+          emailVerified: true,
+          passwordResetRequired: true,
+          isPrincipalAdmin: true,
+        });
+        expect(withKey.lastLoginAt).toEqual(new Date('2026-02-01T10:00:00.000Z'));
+      });
+
+      it('plataforma conserva los campos de seguridad (SR7-01)', async () => {
+        setupRunInTenantSchema({ findOne: jest.fn().mockResolvedValue(securityRow()) });
+
+        const result = await service.findOne(TARGET_ID, readerOf(ACTOR_ID, [], true));
+
+        expect(result.role).toBe(UserRole.SUPPORT);
+        expect(result.mfaEnabled).toBe(true);
+      });
+
+      it('listado: sin la clave no salen, y filtrar u ordenar por ellos se rechaza', async () => {
+        setupRunInTenantSchema({
+          find: jest.fn().mockResolvedValue([securityRow()]),
+          count: jest.fn().mockResolvedValue(1),
+        });
+
+        const result = await service.findAll({}, NO_SECURITY_READER);
+        expectNoSecurity(result.data[0] ?? {});
+        expect(result.data[0]).toMatchObject({ id: TARGET_ID });
+
+        await expect(service.findAll({ role: UserRole.ADMIN }, NO_SECURITY_READER)).rejects.toThrow(
+          ForbiddenException,
+        );
+        await expect(
+          service.findAll({ page: 1, sort: { by: 'lastLogin', dir: 'desc' } }, NO_SECURITY_READER),
+        ).rejects.toThrow(ForbiddenException);
+        await expect(
+          service.findAll({ role: UserRole.ADMIN }, ADMIN_READER),
+        ).resolves.toBeDefined();
+      });
+
+      it('/search: el typeahead nunca trae campos de seguridad', async () => {
+        const query = jest.fn().mockResolvedValue([
+          {
+            id: TARGET_ID,
+            email: 'ana@empresa.test',
+            first_name: 'Ana',
+            last_name: 'Prueba',
+            job_title: null,
+            total: 1,
+          },
+        ]);
+        setupRunInTenantSchema({}, query);
+
+        const result = await service.searchForPicker({ q: 'ana' });
+
+        expect(result.data.length).toBeGreaterThan(0);
+        for (const item of result.data) expectNoSecurity(item);
+        expect(Object.keys(result.data[0] ?? {}).sort()).toEqual(['id', 'label', 'sublabel']);
+      });
+
+      describe('exportación', () => {
+        const row = (id: string) => ({
+          id,
+          email: `${id}@empresa.test`,
+          role: UserRole.SUPPORT,
+          status: UserStatus.ACTIVE,
+          tenant_id: MOCK_TENANT_CTX.tenantId,
+          mfa_enabled: true,
+          mfa_required: true,
+          email_verified: true,
+          password_reset_required: true,
+          last_login_at: new Date('2026-02-01T10:00:00.000Z'),
+          first_name: 'Ana',
+          last_name: 'Prueba',
+          created_at: new Date('2026-01-15T12:00:00.000Z'),
+          updated_at: new Date('2026-01-15T12:00:00.000Z'),
+          deleted_at: null,
+        });
+        let listProfileNames: jest.Mock;
+
+        beforeEach(() => {
+          listProfileNames = jest.fn().mockResolvedValue(new Map([['usr-a', ['Coordinación']]]));
+          (
+            effectivePermissionsMock as unknown as { listAssignedProfileNamesByUser: jest.Mock }
+          ).listAssignedProfileNamesByUser = listProfileNames;
+        });
+
+        it('sin users.security.read: sin campos de seguridad ni roles de empresa, y la auditoría lo registra', async () => {
+          setupRunInTenantSchema(
+            {},
+            jest
+              .fn()
+              .mockResolvedValueOnce([{ total: 1 }])
+              .mockResolvedValueOnce([row('usr-a')]),
+          );
+
+          const result = await service.exportUsers({}, ACTOR_ID, READ_ONLY_READER);
+
+          const exported = result.data[0] ?? {};
+          expectNoSecurity(exported);
+          expect(exported).not.toHaveProperty('companyRoles');
+          expect(exported).toMatchObject({ id: 'usr-a', status: UserStatus.ACTIVE });
+          expect(listProfileNames).not.toHaveBeenCalled();
+          expect(auditServiceMock.logWithin).toHaveBeenCalledWith(
+            expect.objectContaining({
+              newValue: expect.objectContaining({ securityFieldsServed: false }),
+            }),
+            expect.anything(),
+          );
+        });
+
+        it('con users.security.read: salen los campos de seguridad y los roles de empresa, y la auditoría lo registra', async () => {
+          setupRunInTenantSchema(
+            {},
+            jest
+              .fn()
+              .mockResolvedValueOnce([{ total: 1 }])
+              .mockResolvedValueOnce([row('usr-a')]),
+          );
+
+          const result = await service.exportUsers({}, ACTOR_ID, ADMIN_READER);
+
+          expect(result.data[0]).toMatchObject({
+            role: UserRole.SUPPORT,
+            mfaEnabled: true,
+            mfaRequired: true,
+            emailVerified: true,
+            passwordResetRequired: true,
+            companyRoles: ['Coordinación'],
+          });
+          expect(auditServiceMock.logWithin).toHaveBeenCalledWith(
+            expect.objectContaining({
+              newValue: expect.objectContaining({ securityFieldsServed: true }),
+            }),
+            expect.anything(),
+          );
+        });
+
+        it('nunca incluye tenantId ni deletedAt, ni siquiera con la clave', async () => {
+          setupRunInTenantSchema(
+            {},
+            jest
+              .fn()
+              .mockResolvedValueOnce([{ total: 1 }])
+              .mockResolvedValueOnce([row('usr-a')]),
+          );
+
+          const result = await service.exportUsers({}, ACTOR_ID, ADMIN_READER);
+
+          expect(result.data[0]).not.toHaveProperty('tenantId');
+          expect(result.data[0]).not.toHaveProperty('deletedAt');
+        });
+
+        it('filtrar por categoría sin users.security.read se rechaza antes de leer', async () => {
+          await expect(
+            service.exportUsers({ role: UserRole.ADMIN }, ACTOR_ID, READ_ONLY_READER),
+          ).rejects.toThrow(ForbiddenException);
+          expect(mockRunInTenantSchema).not.toHaveBeenCalled();
+        });
+      });
+
+      it('respuesta de POST y de PATCH: sin la clave no salen', async () => {
+        const entity = securityRow();
+        setupRunInTenantSchema({
+          findOne: jest.fn().mockResolvedValue(entity),
+          save: jest.fn().mockImplementation(async (_e: unknown, instance: unknown) => instance),
+        });
+
+        const patched = await service.update(
+          TARGET_ID,
+          { firstName: 'Luz' },
+          ACTOR_ID,
+          UserRole.ADMIN,
+          undefined,
+          'tenant',
+          NO_SECURITY_READER,
+        );
+        expectNoSecurity(patched);
+        expect(patched.firstName).toBe('Luz');
+
+        setupRunInTenantSchema({ findOne: jest.fn().mockResolvedValue(null) });
+        const created = await service.create(
+          { email: 'nuevo@empresa.test', role: UserRole.NOC },
+          ACTOR_ID,
+          '127.0.0.1',
+          undefined,
+          { reader: NO_SECURITY_READER },
+        );
+        expectNoSecurity(created);
+        expect(created.email).toBe('nuevo@empresa.test');
+      });
+    });
+
+    describe('D-2: updateProfileData', () => {
+      const DATA_READER = readerOf(ACTOR_ID, [AccessPermissionKey.USERS_DATA_MANAGE]);
+      const actor = { id: ACTOR_ID, type: 'tenant' as const };
+      const save = () =>
+        jest.fn().mockImplementation(async (_e: unknown, instance: unknown) => instance);
+
+      it('edita el nombre de un TECHNICIAN y audita solo los nombres de los campos', async () => {
+        const entity = buildUserEntity({
+          id: TARGET_ID,
+          role: UserRole.TECHNICIAN,
+          firstName: 'A',
+        });
+        const saveMock = save();
+        setupRunInTenantSchema({ findOne: jest.fn().mockResolvedValue(entity), save: saveMock });
+
+        const result = await service.updateProfileData(
+          TARGET_ID,
+          { firstName: ' Ana ', phone: '+573001234567', jobTitle: null },
+          actor,
+          DATA_READER,
+          'idem-1',
+        );
+
+        expect(result.firstName).toBe('Ana');
+        expect(saveMock).toHaveBeenCalledTimes(1);
+        const logged = auditServiceMock.log.mock.calls[0]?.[0] as {
+          newValue: { changedFields: string[] };
+        };
+        expect(logged.newValue.changedFields).toEqual(['firstName', 'phone']);
+        expect(JSON.stringify(logged)).not.toContain('573001234567');
+        expect(JSON.stringify(logged)).not.toContain('Ana');
+        expect(searchQueueServiceMock.enqueueUserUpsert).toHaveBeenCalled();
+      });
+
+      it('sobre otro ADMIN responde 403 y no escribe', async () => {
+        const saveMock = save();
+        setupRunInTenantSchema({
+          findOne: jest
+            .fn()
+            .mockResolvedValue(buildUserEntity({ id: TARGET_ID, role: UserRole.ADMIN })),
+          save: saveMock,
+        });
+
+        await expect(
+          service.updateProfileData(TARGET_ID, { firstName: 'Ana' }, actor, DATA_READER, 'idem-1'),
+        ).rejects.toThrow(ForbiddenException);
+        expect(saveMock).not.toHaveBeenCalled();
+      });
+
+      it('la plataforma tampoco edita a otro ADMIN por esta ruta', async () => {
+        setupRunInTenantSchema({
+          findOne: jest
+            .fn()
+            .mockResolvedValue(buildUserEntity({ id: TARGET_ID, role: UserRole.ADMIN })),
+          save: save(),
+        });
+
+        await expect(
+          service.updateProfileData(
+            TARGET_ID,
+            { firstName: 'Ana' },
+            { id: ACTOR_ID, type: 'platform' },
+            readerOf(ACTOR_ID, [], true),
+            'idem-1',
+          ),
+        ).rejects.toThrow(ForbiddenException);
+      });
+
+      it('corregir la propia ficha de ADMIN no se bloquea', async () => {
+        setupRunInTenantSchema({
+          findOne: jest
+            .fn()
+            .mockResolvedValue(buildUserEntity({ id: ACTOR_ID, role: UserRole.ADMIN })),
+          save: save(),
+        });
+
+        await expect(
+          service.updateProfileData(ACTOR_ID, { firstName: 'Ana' }, actor, DATA_READER, 'idem-1'),
+        ).resolves.toMatchObject({ id: ACTOR_ID });
+      });
+
+      it('sobre quien tiene más permisos que el actor responde 403 y no escribe (D3.5)', async () => {
+        const saveMock = save();
+        setupRunInTenantSchema({
+          findOne: jest
+            .fn()
+            .mockResolvedValue(buildUserEntity({ id: TARGET_ID, role: UserRole.SUPPORT })),
+          save: saveMock,
+        });
+        accessControlMock.assertTargetWithinActor.mockRejectedValueOnce(
+          new ForbiddenException('No puedes conceder ni gestionar accesos que tú no tienes.'),
+        );
+
+        await expect(
+          service.updateProfileData(TARGET_ID, { firstName: 'Ana' }, actor, DATA_READER, 'idem-1'),
+        ).rejects.toThrow(ForbiddenException);
+        expect(accessControlMock.assertTargetWithinActor).toHaveBeenCalledWith(
+          expect.anything(),
+          MOCK_TENANT_CTX.tenantId,
+          actor,
+          TARGET_ID,
+        );
+        expect(saveMock).not.toHaveBeenCalled();
+      });
+
+      it('SR7-03: repetir la clave de un ADMIN con users.data.manage responde 403, no la respuesta guardada', async () => {
+        // La clave quedó registrada para este mismo actor y destino; el destino hoy es ADMIN.
+        redisMock.get.mockResolvedValue(
+          JSON.stringify({
+            fingerprint: 'cualquiera',
+            userId: TARGET_ID,
+          }),
+        );
+        setupRunInTenantSchema({
+          findOne: jest
+            .fn()
+            .mockResolvedValue(buildUserEntity({ id: TARGET_ID, role: UserRole.ADMIN })),
+          save: save(),
+        });
+
+        await expect(
+          service.updateProfileData(TARGET_ID, { firstName: 'Ana' }, actor, DATA_READER, 'idem-1'),
+        ).rejects.toThrow(ForbiddenException);
+      });
+
+      it('SR7-03: la clave de idempotencia queda atada al actor', async () => {
+        setupRunInTenantSchema({
+          findOne: jest
+            .fn()
+            .mockResolvedValue(buildUserEntity({ id: TARGET_ID, role: UserRole.NOC })),
+          save: save(),
+        });
+
+        await service.updateProfileData(
+          TARGET_ID,
+          { firstName: 'Ana' },
+          actor,
+          DATA_READER,
+          'idem-1',
+        );
+
+        expect(redisMock.get).toHaveBeenCalledWith(expect.stringContaining(`profile:${ACTOR_ID}`));
+        expect(redisMock.set).toHaveBeenCalledWith(
+          expect.stringContaining(`profile:${ACTOR_ID}`),
+          expect.any(String),
+          'EX',
+          expect.any(Number),
+        );
+      });
+
+      it('repetir la misma petición devuelve el resultado sin volver a escribir; con otro cuerpo, 409', async () => {
+        const saveMock = save();
+        setupRunInTenantSchema({
+          findOne: jest
+            .fn()
+            .mockResolvedValue(buildUserEntity({ id: TARGET_ID, role: UserRole.NOC })),
+          save: saveMock,
+        });
+        await service.updateProfileData(
+          TARGET_ID,
+          { firstName: 'Ana' },
+          actor,
+          DATA_READER,
+          'idem-1',
+        );
+        const stored = redisMock.set.mock.calls[0]?.[1] as string;
+        redisMock.get.mockResolvedValue(stored);
+        saveMock.mockClear();
+
+        await expect(
+          service.updateProfileData(TARGET_ID, { firstName: 'Ana' }, actor, DATA_READER, 'idem-1'),
+        ).resolves.toMatchObject({ id: TARGET_ID });
+        expect(saveMock).not.toHaveBeenCalled();
+        await expect(
+          service.updateProfileData(TARGET_ID, { firstName: 'Luz' }, actor, DATA_READER, 'idem-1'),
+        ).rejects.toThrow('Idempotency-Key');
+      });
+
+      it('lanza NotFoundException si el destino no existe', async () => {
+        setupRunInTenantSchema({ findOne: jest.fn().mockResolvedValue(null) });
+
+        await expect(
+          service.updateProfileData(TARGET_ID, { firstName: 'Ana' }, actor, DATA_READER, 'idem-1'),
+        ).rejects.toThrow(NotFoundException);
+      });
+
+      it('la respuesta omite los campos de seguridad sin users.security.read', async () => {
+        setupRunInTenantSchema({
+          findOne: jest.fn().mockResolvedValue(securityRow()),
+          save: save(),
+        });
+
+        const result = await service.updateProfileData(
+          TARGET_ID,
+          { firstName: 'Luz' },
+          actor,
+          DATA_READER,
+          'idem-1',
+        );
+
+        expectNoSecurity(result);
+      });
     });
   });
 
@@ -1775,13 +2352,53 @@ describe('UsersService', () => {
       );
     });
 
-    it('SYSTEM_ADMIN puede eliminar a un ADMIN de tenant (RF-RBAC-04 no aplica)', async () => {
+    it('P-5: la plataforma no elimina a un ADMIN de la empresa (403, sin escribir)', async () => {
       const otherAdmin = buildUserEntity({ id: TARGET_ID, role: UserRole.ADMIN });
       const mgr = setupRunInTenantSchema({ findOne: jest.fn().mockResolvedValue(otherAdmin) });
 
-      await service.remove(TARGET_ID, ADMIN_ID, PlatformRole.SYSTEM_ADMIN);
+      await expect(
+        service.remove(TARGET_ID, ADMIN_ID, PlatformRole.SYSTEM_ADMIN, 'platform'),
+      ).rejects.toThrow(ForbiddenException);
 
-      expect(mgr.softRemove).toHaveBeenCalledWith(expect.anything(), otherAdmin);
+      expect(mgr.softRemove).not.toHaveBeenCalled();
+      expect(platformAuditMock.log).not.toHaveBeenCalled();
+    });
+
+    it('SEC-3: borrar al último ADMIN activo responde 409 para cualquier actor, sin escribir', async () => {
+      const lastAdmin = buildUserEntity({ id: TARGET_ID, role: UserRole.ADMIN });
+      const mgr = setupRunInTenantSchema({ findOne: jest.fn().mockResolvedValue(lastAdmin) });
+      accessControlMock.assertAdminRemainsWithin.mockRejectedValue(
+        new ConflictException({ code: 'LAST_ADMIN_ACCESS_LOCKOUT' }),
+      );
+
+      for (const [role, type] of [
+        [UserRole.ADMIN, 'tenant'],
+        [PlatformRole.SYSTEM_ADMIN, 'platform'],
+        [UserRole.SUPPORT, undefined],
+      ] as const) {
+        await expect(service.remove(TARGET_ID, ADMIN_ID, role, type)).rejects.toThrow(
+          ConflictException,
+        );
+      }
+
+      expect(accessControlMock.assertAdminRemainsWithin).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.any(String),
+        { userId: TARGET_ID, nextStatus: UserStatus.INACTIVE },
+      );
+      expect(mgr.softRemove).not.toHaveBeenCalled();
+    });
+
+    it('D-7.5: la plataforma elimina a quien no es ADMIN y queda en las dos auditorías', async () => {
+      const entity = buildUserEntity({ id: TARGET_ID, role: UserRole.NOC });
+      setupRunInTenantSchema({ findOne: jest.fn().mockResolvedValue(entity) });
+
+      await service.remove(TARGET_ID, ADMIN_ID, PlatformRole.SYSTEM_ADMIN, 'platform');
+
+      const entry = expect.objectContaining({ action: AuditAction.DELETE, entityId: TARGET_ID });
+      expect(auditServiceMock.log).toHaveBeenCalledWith(entry);
+      expect(platformAuditMock.log).toHaveBeenCalledWith(entry);
+      expect(accessControlMock.assertAdminRemainsWithin).not.toHaveBeenCalled();
     });
 
     it('registra AuditAction.DELETE tras soft delete exitoso', async () => {
@@ -1854,6 +2471,193 @@ describe('UsersService', () => {
         expect.objectContaining({
           where: expect.objectContaining({ role: UserRole.NOC }),
         }),
+      );
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  // P-5 opción A (ADR-120 D-7, SR7-08): barreras de la plataforma en /users
+  // -------------------------------------------------------------------------
+  describe('P-5 · barreras de la plataforma', () => {
+    const PLATFORM_ID = 'plt-00000000-0000-4000-a000-000000000100';
+    const TARGET_ID = 'usr-00000000-0000-4000-a000-000000000001';
+    const platformUpdate = (dto: Parameters<UsersService['update']>[1]) =>
+      service.update(
+        TARGET_ID,
+        dto,
+        PLATFORM_ID,
+        PlatformRole.SYSTEM_ADMIN,
+        undefined,
+        'platform',
+        readerOf(PLATFORM_ID, [], true),
+      );
+    const forbidden = { response: { code: 'USER_ROLE_ADMIN_WRITE_FORBIDDEN' } };
+
+    it('crear un ADMIN → 403 sin escribir', async () => {
+      const mgr = setupRunInTenantSchema({ findOne: jest.fn().mockResolvedValue(null) });
+
+      await expect(
+        service.create(
+          { email: 'nuevo.admin@empresa.com', role: UserRole.ADMIN },
+          PLATFORM_ID,
+          '::1',
+          undefined,
+          { actorType: 'platform' },
+        ),
+      ).rejects.toMatchObject(forbidden);
+
+      expect(mgr.save).not.toHaveBeenCalled();
+      expect(platformAuditMock.log).not.toHaveBeenCalled();
+    });
+
+    it('crear un SUPPORT → 201 con su plantilla y rastro en las dos auditorías', async () => {
+      setupRunInTenantSchema({ findOne: jest.fn().mockResolvedValue(null) });
+      accessControlMock.assignStandardTemplateWithin.mockResolvedValueOnce('tpl-support');
+
+      const result = await service.create(
+        { email: 'nuevo.soporte@empresa.com', role: UserRole.SUPPORT },
+        PLATFORM_ID,
+        '::1',
+        undefined,
+        { actorType: 'platform' },
+      );
+
+      expect(result.role).toBe(UserRole.SUPPORT);
+      expect(accessControlMock.assignStandardTemplateWithin).toHaveBeenCalledWith(
+        expect.anything(),
+        MOCK_TENANT_CTX.tenantId,
+        expect.any(String),
+        UserRole.SUPPORT,
+      );
+      const entry = expect.objectContaining({
+        action: AuditAction.CREATE,
+        userId: PLATFORM_ID,
+        newValue: expect.objectContaining({
+          actorType: 'platform',
+          standardTemplateId: 'tpl-support',
+        }),
+      });
+      expect(auditServiceMock.log).toHaveBeenCalledWith(entry);
+      expect(platformAuditMock.log).toHaveBeenCalledWith(entry);
+    });
+
+    it('promover a ADMIN → 403 sin escribir', async () => {
+      const mgr = setupRunInTenantSchema({
+        findOne: jest
+          .fn()
+          .mockResolvedValue(buildUserEntity({ id: TARGET_ID, role: UserRole.SUPPORT })),
+      });
+      tenantServiceMock.getPrincipalAdminUserId.mockResolvedValue(null);
+
+      await expect(platformUpdate({ role: UserRole.ADMIN })).rejects.toMatchObject(forbidden);
+
+      expect(mgr.save).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['desactivar', { status: UserStatus.INACTIVE }],
+      ['reactivar', { status: UserStatus.ACTIVE }],
+      ['mfaRequired=false', { mfaRequired: false }],
+      ['degradar la categoría', { role: UserRole.NOC }],
+      ['editar los datos', { firstName: 'Ana' }],
+    ])('%s a un ADMIN → 403 sin escribir ni auditar', async (_name, dto) => {
+      const mgr = setupRunInTenantSchema({
+        findOne: jest
+          .fn()
+          .mockResolvedValue(
+            buildUserEntity({ id: TARGET_ID, role: UserRole.ADMIN, status: UserStatus.INACTIVE }),
+          ),
+      });
+      tenantServiceMock.getPrincipalAdminUserId.mockResolvedValue(null);
+
+      await expect(platformUpdate(dto)).rejects.toThrow(ForbiddenException);
+
+      expect(mgr.save).not.toHaveBeenCalled();
+      expect(auditServiceMock.log).not.toHaveBeenCalled();
+      expect(platformAuditMock.log).not.toHaveBeenCalled();
+    });
+
+    it('edita a quien no es ADMIN: anti escalada con tipo plataforma y dos auditorías', async () => {
+      setupRunInTenantSchema({
+        findOne: jest
+          .fn()
+          .mockResolvedValue(
+            buildUserEntity({ id: TARGET_ID, role: UserRole.NOC, status: UserStatus.INACTIVE }),
+          ),
+      });
+      tenantServiceMock.getPrincipalAdminUserId.mockResolvedValue(null);
+
+      await platformUpdate({ status: UserStatus.ACTIVE });
+
+      expect(accessControlMock.assertTargetWithinActor).toHaveBeenCalledWith(
+        expect.anything(),
+        MOCK_TENANT_CTX.tenantId,
+        { id: PLATFORM_ID, type: 'platform' },
+        TARGET_ID,
+      );
+      const entry = expect.objectContaining({ action: AuditAction.UPDATE, userId: PLATFORM_ID });
+      expect(auditServiceMock.log).toHaveBeenCalledWith(entry);
+      expect(platformAuditMock.log).toHaveBeenCalledWith(entry);
+    });
+
+    it('SR-4: sin tipo de token, un rol «SYSTEM_ADMIN» del tenant tampoco salta E-01', async () => {
+      setupRunInTenantSchema({
+        findOne: jest
+          .fn()
+          .mockResolvedValue(buildUserEntity({ id: TARGET_ID, role: UserRole.ADMIN })),
+      });
+      tenantServiceMock.getPrincipalAdminUserId.mockResolvedValue(null);
+
+      await expect(
+        service.update(
+          TARGET_ID,
+          { mfaRequired: false },
+          'usr-otro',
+          PlatformRole.SYSTEM_ADMIN,
+          undefined,
+          'tenant',
+          ADMIN_READER,
+        ),
+      ).rejects.toThrow(ForbiddenException);
+    });
+
+    it('PUT principal-admin → 403 sin leer ni escribir', async () => {
+      const mgr = setupRunInTenantSchema({ findOne: jest.fn() });
+
+      await expect(
+        service.transferPrincipalAdmin(TARGET_ID, PLATFORM_ID, 'platform'),
+      ).rejects.toMatchObject(forbidden);
+
+      expect(mgr.findOne).not.toHaveBeenCalled();
+      expect(tenantServiceMock.setPrincipalAdminUserId).not.toHaveBeenCalled();
+    });
+
+    it('SEC-3: desactivar al último ADMIN consulta el bloqueo para cualquier actor', async () => {
+      setupRunInTenantSchema({
+        findOne: jest
+          .fn()
+          .mockResolvedValue(buildUserEntity({ id: ADMIN_SELF, role: UserRole.ADMIN })),
+      });
+      tenantServiceMock.getPrincipalAdminUserId.mockResolvedValue(null);
+      accessControlMock.assertAdminRemainsWithin.mockRejectedValueOnce(
+        new ConflictException({ code: 'LAST_ADMIN_ACCESS_LOCKOUT' }),
+      );
+
+      await expect(
+        service.update(
+          ADMIN_SELF,
+          { status: UserStatus.INACTIVE },
+          ADMIN_SELF,
+          UserRole.ADMIN,
+          undefined,
+          'tenant',
+          ADMIN_READER,
+        ),
+      ).rejects.toThrow(ConflictException);
+      expect(accessControlMock.assertAdminRemainsWithin).toHaveBeenCalledWith(
+        expect.anything(),
+        MOCK_TENANT_CTX.tenantId,
+        { userId: ADMIN_SELF, nextStatus: UserStatus.INACTIVE },
       );
     });
   });

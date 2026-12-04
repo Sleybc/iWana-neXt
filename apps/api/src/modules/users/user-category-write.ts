@@ -17,8 +17,9 @@ function adminWriteForbidden(message: string): ForbiddenException {
  * RF-ACC-25 (ADR-120 D3.2): solo un ADMIN escribe la categoría ADMIN, por cualquier ruta (alta,
  * edición, alta masiva e importación UISP). El ADMIN se comprueba en la base dentro de la
  * transacción que escribe, así que también vale al procesar un job encolado. El actor de
- * plataforma conserva lo que hoy admite cada endpoint (P-5, hasta la ola 7) y se reconoce por el
- * tipo del token, nunca por la cadena del rol (SR-4).
+ * plataforma se reconoce por el tipo del token, nunca por la cadena del rol (SR-4), y ya no
+ * tiene salto (P-5 opción A, ola 7): no escribe la categoría ADMIN; para eso está la ruta de
+ * recuperación del administrador.
  */
 export async function assertMayWriteAdminCategory(
   manager: EntityManager,
@@ -26,7 +27,11 @@ export async function assertMayWriteAdminCategory(
   actorUserId: string,
   actorType: UserWriteActorType | undefined,
 ): Promise<void> {
-  if (actorType === 'platform') return;
+  if (actorType === 'platform') {
+    throw adminWriteForbidden(
+      'La plataforma no asigna la categoría Administrador: usa la recuperación del administrador.',
+    );
+  }
   const actor = await manager.findOne(User, {
     where: { tenantId, id: actorUserId },
     select: ['id', 'role', 'status'],

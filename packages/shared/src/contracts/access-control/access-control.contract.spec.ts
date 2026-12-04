@@ -22,10 +22,11 @@ const currentAssignment = { isActive: true, validFrom: '2026-11-01', validTo: nu
 
 describe('contrato v1.0 de autoridad por permiso', () => {
   it('publica la versión congelada y los códigos de error nuevos', () => {
-    expect(ACCESS_CONTROL_CONTRACT_VERSION).toBe('1.2');
+    expect(ACCESS_CONTROL_CONTRACT_VERSION).toBe('1.3');
     expect(Object.values(ACCESS_CONTROL_ERROR_CODES).sort()).toEqual([
       'ACCESS_PERMISSION_ADMIN_ONLY',
       'ACCESS_PROFILE_PURPOSE_REQUIRED',
+      'USER_GOVERNANCE_FIELD_FORBIDDEN',
       'USER_ROLE_ADMIN_WRITE_FORBIDDEN',
     ]);
   });
@@ -40,13 +41,14 @@ describe('contrato v1.0 de autoridad por permiso', () => {
     expect(accessPermissionAvailabilitySchema.safeParse('OTRA').success).toBe(false);
   });
 
-  it('las claves ADMIN_ONLY son exactamente las seis de gobierno (v1.2: la importación de clientes es asignable)', () => {
+  it('las claves ADMIN_ONLY son exactamente las siete de gobierno (v1.2: la importación de clientes es asignable; v1.3: ajustes de la empresa)', () => {
     expect([...ADMIN_ONLY_PERMISSION_KEYS].sort()).toEqual([
       'access.assignments.manage',
       'access.profiles.manage',
       'migration.uisp_connection.manage',
       'migration.users.import.manage',
       'organization.assignments.manage',
+      'tenant.settings.manage',
       'users.manage',
     ]);
     expect(isAdminOnlyPermissionKey(AccessPermissionKey.USERS_MANAGE)).toBe(true);

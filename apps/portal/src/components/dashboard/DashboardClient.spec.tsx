@@ -1546,6 +1546,34 @@ describe('DashboardClient · Fase 2 (recaudo, cartera, neto y tendencia)', () =>
     expect(billingSummary).toHaveBeenCalledTimes(1);
   });
 
+  // ADR-120 ola 7, D-9: el historial de cambios sale de `audit.logs.read`, no del rol.
+  it('un auditor con audit.logs.read ve el historial de cambios del inicio', async () => {
+    asRole(UserRole.AUDITOR);
+    mockPermissions('ready', [
+      AccessPermissionKey.AUDIT_LOGS_READ,
+      AccessPermissionKey.TENANT_READ,
+    ]);
+    render(<DashboardClient />);
+
+    expect(await screen.findByTestId('change-history')).toBeInTheDocument();
+    expect(screen.getByTestId('change-history')).toHaveAttribute('data-minimized', 'true');
+  });
+
+  it('un administrador con audit.logs.read recibe el bloque del historial', async () => {
+    mockPermissions('ready', [AccessPermissionKey.AUDIT_LOGS_READ]);
+    render(<DashboardClient />);
+
+    expect(await screen.findByTestId('change-history')).toBeInTheDocument();
+  });
+
+  it('un administrador sin audit.logs.read no recibe el bloque del historial ni lo pide', async () => {
+    mockPermissions('ready', [AccessPermissionKey.BILLING_DASHBOARD_READ]);
+    render(<DashboardClient />);
+
+    expect(await screen.findByRole('region', { name: 'Indicadores núcleo' })).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByTestId('change-history')).not.toBeInTheDocument());
+  });
+
   it('espera los permisos antes de pedir las fuentes del inicio', async () => {
     asRole(UserRole.SALES);
     mockPermissions('loading');

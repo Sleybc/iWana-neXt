@@ -16,5 +16,6 @@ export function accessControlServiceMock() {
     permissionDelta: jest.fn().mockReturnValue([]),
     assertTargetWithinActor: jest.fn().mockResolvedValue(undefined),
     assertAdminRemainsWithin: jest.fn().mockResolvedValue(undefined),
+    lockAdminGovernanceWithin: jest.fn().mockResolvedValue(undefined),
   };
 }

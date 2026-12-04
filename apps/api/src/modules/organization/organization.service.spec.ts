@@ -757,12 +757,14 @@ describe('OrganizationService', () => {
         await expect(replace([], actor)).resolves.toBeDefined();
       });
 
-      it('la plataforma queda exenta por el tipo de su token (P-5), pero con actor', async () => {
+      // Ola 7 (P-5 opción A, SR7-08): la plataforma ya no está exenta; su techo es el catálogo
+      // `ASSIGNABLE`, sin claves de gobierno. Las rutas de Organización no admiten plataforma por audiencia.
+      it('la plataforma ya no queda exenta: su techo es el catálogo ASSIGNABLE (SR7-08)', async () => {
         await build({ previousUserIds: ['actor'], actorScopeCount: 0 });
 
         await expect(
           replace([], { userId: 'plataforma', actorType: 'platform' }),
-        ).resolves.toBeDefined();
+        ).rejects.toBeInstanceOf(ForbiddenException);
       });
     });
   });

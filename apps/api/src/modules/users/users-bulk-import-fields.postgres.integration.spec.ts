@@ -210,6 +210,7 @@ describeWithDb('Importación masiva con estado y roles de empresa (PostgreSQL re
     usersService = new UsersService(
       dataSource,
       audit,
+      { log: async () => undefined, logWithin: async () => undefined } as never,
       tenants,
       search,
       effectivePermissions,

@@ -210,62 +210,55 @@ describe('UserManagementModal', () => {
     expect(onSaved).toHaveBeenCalledWith(updatedUser);
   });
 
-  it.each([
-    { role: 'NOC', expiresAt: undefined },
-    { role: 'ADMIN', expiresAt: '2026-12-03T03:34:56.000Z' },
-  ])('muestra la contraseña temporal de $role', async ({ role, expiresAt }) => {
-    const onSaved = jest.fn();
-    const user = { ...baseUser, role };
-    usersApiMock.getOne.mockResolvedValue(user as never);
-    usersApiMock.resetPassword.mockResolvedValue({
-      temporaryPassword: 'temp1234567890abcdef',
-      ...(expiresAt ? { expiresAt } : {}),
-    });
+  it.each([{ role: 'NOC' }, { role: 'SUPPORT' }])(
+    'muestra la contraseña temporal de $role',
+    async ({ role }) => {
+      const onSaved = jest.fn();
+      const user = { ...baseUser, role };
+      usersApiMock.getOne.mockResolvedValue(user as never);
+      usersApiMock.resetPassword.mockResolvedValue({
+        temporaryPassword: 'temp1234567890abcdef',
+      });
 
-    render(
-      <UserManagementModal
-        open
-        tenantSlug="acme"
-        tenantName="Acme"
-        user={user as never}
-        onClose={jest.fn()}
-        onSaved={onSaved}
-        onDeleted={jest.fn()}
-      />,
-    );
-
-    await screen.findByLabelText('Correo de acceso');
-    fireEvent.click(screen.getByRole('button', { name: 'Generar contraseña temporal' }));
-    expect(usersApiMock.resetPassword).not.toHaveBeenCalled();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Sí, generar contraseña' }));
-
-    await waitFor(() => {
-      expect(usersApiMock.resetPassword).toHaveBeenCalledWith(
-        'acme',
-        baseUser.id,
-        {},
-        expect.any(String),
+      render(
+        <UserManagementModal
+          open
+          tenantSlug="acme"
+          tenantName="Acme"
+          user={user as never}
+          onClose={jest.fn()}
+          onSaved={onSaved}
+          onDeleted={jest.fn()}
+        />,
       );
-    });
 
-    expect(screen.getByLabelText('Contraseña temporal generada')).toHaveTextContent(
-      'temp1234567890abcdef',
-    );
-    if (expiresAt) {
-      const expiry = screen.getByText(/Vence el/u);
-      expect(expiry).toHaveTextContent(/2(\/12\/| dic )2026.*10:34:56.*hora de Colombia/u);
-      expect(expiry.querySelector('time')).toHaveAttribute('datetime', expiresAt);
-    } else {
+      await screen.findByLabelText('Correo de acceso');
+      fireEvent.click(screen.getByRole('button', { name: 'Generar contraseña temporal' }));
+      expect(usersApiMock.resetPassword).not.toHaveBeenCalled();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Sí, generar contraseña' }));
+
+      await waitFor(() => {
+        expect(usersApiMock.resetPassword).toHaveBeenCalledWith(
+          'acme',
+          baseUser.id,
+          {},
+          expect.any(String),
+        );
+      });
+
+      expect(screen.getByLabelText('Contraseña temporal generada')).toHaveTextContent(
+        'temp1234567890abcdef',
+      );
       expect(screen.queryByText(/Vence el/u)).not.toBeInTheDocument();
-    }
-    expect(onSaved).toHaveBeenCalledWith(
-      expect.objectContaining({
-        id: baseUser.id,
-        passwordResetRequired: true,
-      }),
-    );
-  });
+      expect(onSaved).toHaveBeenCalledWith(
+        expect.objectContaining({
+          id: baseUser.id,
+          passwordResetRequired: true,
+        }),
+      );
+    },
+  );
 
   it('al cancelar la generación de contraseña no llama a la API', async () => {
     render(
@@ -341,7 +334,7 @@ describe('UserManagementModal', () => {
     expect(onDeleted).not.toHaveBeenCalled();
   });
 
-  it('para administrador principal muestra aviso, deshabilita eliminar/rol/estado y deja guardar y generar clave', async () => {
+  it('para administrador principal muestra aviso, oculta eliminar y credenciales, bloquea rol/estado y no ofrece guardar', async () => {
     const principalUser = {
       ...baseUser,
       role: 'ADMIN',
@@ -364,16 +357,71 @@ describe('UserManagementModal', () => {
     expect(
       await screen.findByText(/Esta cuenta es el administrador principal de la empresa/i),
     ).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Eliminar usuario' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Eliminar usuario' })).not.toBeInTheDocument();
     expect(screen.getByLabelText('Rol')).toBeDisabled();
     expect(screen.getByLabelText('Estado')).toBeDisabled();
-    expect(screen.getByLabelText('Correo de acceso')).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Actualizar correo de acceso' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Guardar cambios' })).not.toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Generar contraseña temporal' })).not.toBeDisabled();
+    expect(screen.queryByLabelText('Correo de acceso')).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Actualizar correo de acceso' }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Generar contraseña temporal' }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Guardar cambios' })).not.toBeInTheDocument();
+    expect(screen.getByText(/La plataforma no modifica sus datos/)).toBeInTheDocument();
+    expect(screen.queryByText(/Solo puedes actualizar/)).not.toBeInTheDocument();
   });
 
-  it('tras guardar el administrador principal conserva el aviso y los controles bloqueados', async () => {
+  it('para un administrador no principal oculta credenciales y borrado, bloquea los datos y no ofrece guardar', async () => {
+    const adminUser = { ...baseUser, role: 'ADMIN', isPrincipalAdmin: false };
+    usersApiMock.getOne.mockResolvedValue(adminUser as never);
+
+    render(
+      <UserManagementModal
+        open
+        tenantSlug="acme"
+        tenantName="Acme"
+        user={adminUser as never}
+        onClose={jest.fn()}
+        onSaved={jest.fn()}
+        onDeleted={jest.fn()}
+      />,
+    );
+
+    expect(await screen.findByLabelText('Nombres')).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Eliminar usuario' })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Correo de acceso')).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Generar contraseña temporal' }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText(/Requerir verificación en dos pasos/)).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Rol')).toBeDisabled();
+    expect(screen.getByLabelText('Estado')).toBeDisabled();
+
+    expect(screen.queryByRole('button', { name: 'Guardar cambios' })).not.toBeInTheDocument();
+    expect(usersApiMock.update).not.toHaveBeenCalled();
+  });
+
+  it('para un usuario que no es administrador no ofrece la categoría ADMIN', async () => {
+    render(
+      <UserManagementModal
+        open
+        tenantSlug="acme"
+        tenantName="Acme"
+        user={baseUser as never}
+        onClose={jest.fn()}
+        onSaved={jest.fn()}
+        onDeleted={jest.fn()}
+      />,
+    );
+
+    const roleSelect = await screen.findByLabelText('Rol');
+    const values = Array.from(roleSelect.querySelectorAll('option')).map((o) => o.value);
+    expect(values).not.toContain('ADMIN');
+    expect(values).toContain('NOC');
+  });
+
+  it('el administrador principal mantiene el aviso, los controles bloqueados y sin guardar', async () => {
     const principalUser = {
       ...baseUser,
       role: 'ADMIN',
@@ -381,12 +429,6 @@ describe('UserManagementModal', () => {
       isPrincipalAdmin: true,
     };
     usersApiMock.getOne.mockResolvedValue(principalUser as never);
-    usersApiMock.update.mockResolvedValue({
-      ...principalUser,
-      firstName: 'Ana María',
-      isPrincipalAdmin: true,
-    } as never);
-
     render(
       <UserManagementModal
         open
@@ -399,18 +441,13 @@ describe('UserManagementModal', () => {
       />,
     );
 
-    const firstNameInput = await screen.findByLabelText('Nombres');
-    fireEvent.change(firstNameInput, { target: { value: 'Ana María' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
-
-    await waitFor(() => {
-      expect(usersApiMock.update).toHaveBeenCalled();
-    });
-
+    expect(await screen.findByLabelText('Nombres')).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Guardar cambios' })).not.toBeInTheDocument();
+    expect(usersApiMock.update).not.toHaveBeenCalled();
     expect(
       screen.getByText(/Esta cuenta es el administrador principal de la empresa/i),
     ).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Eliminar usuario' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Eliminar usuario' })).not.toBeInTheDocument();
     expect(screen.getByLabelText('Rol')).toBeDisabled();
     expect(screen.getByLabelText('Estado')).toBeDisabled();
   });

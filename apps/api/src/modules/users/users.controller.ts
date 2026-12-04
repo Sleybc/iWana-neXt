@@ -22,12 +22,14 @@ import type { Request } from 'express';
 import { Throttle } from '@nestjs/throttler';
 import {
   ApiBearerAuth,
+  ApiBody,
   ApiExtraModels,
   ApiHeader,
   ApiOperation,
   ApiQuery,
   ApiResponse,
   ApiTags,
+  getSchemaPath,
 } from '@nestjs/swagger';
 import {
   ACCESS_CONTROL_ERROR_CODES,
@@ -38,7 +40,11 @@ import {
   type ListResponse,
 } from '@iwana/shared';
 import { Permissions } from '../access-control/decorators/permissions.decorator';
-import { PermissionsGuard } from '../access-control/guards/permissions.guard';
+import { documentRoutePermissions } from '../access-control/decorators/document-route-permissions';
+import {
+  PermissionsGuard,
+  type RequestWithEffectivePermissions,
+} from '../access-control/guards/permissions.guard';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
@@ -46,6 +52,8 @@ import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { JwtPayload } from '../auth/interfaces/jwt-payload.interface';
 import { SkipAudit } from '../audit/decorators/skip-audit.decorator';
 import { USER_SORT_FIELDS, UsersService } from './users.service';
+import { usersReaderOf } from './users-reader';
+import { parseUserProfileDataBody } from './dto/user-profile-data';
 import { resolveRouteRateLimit } from '../../common/rate-limit-env';
 import {
   AdminChangeUserLoginEmailDto,
@@ -56,6 +64,7 @@ import {
   UpdateProfileDto,
   UpdateUserDto,
   UserListResponseDto,
+  UserProfileDataBodyDto,
   UserResponseDto,
   USERS_EXPORT_MAX_ROWS,
   UsersExportEnvelopeDto,
@@ -77,7 +86,8 @@ import { TenantAudience } from '../auth/decorators/audience.decorator';
  * pertenecer al tenant resuelto por TenantMiddleware.
  *
  * Accesos:
- * - CRUD completo: TENANT_ADMIN (role del tenant) + permisos de acceso
+ * - Lecturas y `PATCH :id/profile`: por permiso (`users.read`, `users.export`, `users.data.manage`).
+ * - Escrituras de gobierno (`users.manage`, `ADMIN_ONLY`): conservan `@Roles(ADMIN, SYSTEM_ADMIN)`.
  * - GET /me y PATCH /me: cualquier usuario autenticado (perfil propio)
  * - Autorizacion de negocio vive en UsersService (H-08)
  *
@@ -85,7 +95,13 @@ import { TenantAudience } from '../auth/decorators/audience.decorator';
  */
 @ApiTags('users')
 @ApiBearerAuth('access-token')
-@ApiExtraModels(UserListResponseDto, UsersListEnvelopeDto, UsersExportEnvelopeDto, ListMetaDto)
+@ApiExtraModels(
+  UserListResponseDto,
+  UsersListEnvelopeDto,
+  UsersExportEnvelopeDto,
+  ListMetaDto,
+  UserProfileDataBodyDto,
+)
 @UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard, PermissionsGuard)
 @Controller('users')
 @TenantAudience(PlatformRole.SYSTEM_ADMIN)
@@ -94,7 +110,7 @@ export class UsersController {
 
   /**
    * Lista usuarios del tenant con paginacion cursor-based.
-   * Solo accesible para administradores del tenant con USERS_READ.
+   * Requiere `users.read`; sin `@Roles` (ADR-120 ola 7). SYSTEM_ADMIN entra por audiencia.
    *
    * Contrato HTTP (H-11): el servicio ya devuelve `{ data, meta }`. El controlador
    * aplica el envelope estándar `{ data: T }` → cuerpo `{ data: { data, meta } }`.
@@ -102,7 +118,6 @@ export class UsersController {
    * No aplanar: es el estándar de facto del módulo users + ApiEnvelope del FE.
    */
   @Get()
-  @Roles(UserRole.ADMIN, PlatformRole.SYSTEM_ADMIN)
   @Permissions(AccessPermissionKey.USERS_READ)
   @ApiOperation({ summary: 'Listar usuarios del tenant por página o cursor' })
   @ApiQuery({
@@ -146,8 +161,10 @@ export class UsersController {
   })
   @ApiResponse({ status: 400, description: 'Parámetros de paginación inválidos o incompatibles.' })
   @ApiResponse({ status: 401, description: 'Token invalido o expirado.' })
-  @ApiResponse({ status: 403, description: 'Sin permisos de administrador o USERS_READ.' })
+  @ApiResponse({ status: 403, description: 'Sin la clave users.read.' })
   async findAll(
+    @CurrentUser() actor: JwtPayload,
+    @Req() req: RequestWithEffectivePermissions,
     @Query('cursor', new ParseUUIDPipe({ optional: true })) cursor?: string,
     @Query('limit', new ParseIntPipe({ optional: true })) limit?: number,
     @Query('status') status?: UserStatus,
@@ -187,7 +204,7 @@ export class UsersController {
     if (search) params.search = search;
     if (sortBy && (sortDir === 'asc' || sortDir === 'desc'))
       params.sort = { by: sortBy, dir: sortDir };
-    const result = await this.usersService.findAll(params);
+    const result = await this.usersService.findAll(params, usersReaderOf(actor, req));
     return { data: result };
   }
 
@@ -197,7 +214,6 @@ export class UsersController {
    * Roles: mismos que listado (ADMIN + USERS_READ).
    */
   @Get('search')
-  @Roles(UserRole.ADMIN, PlatformRole.SYSTEM_ADMIN)
   @Permissions(AccessPermissionKey.USERS_READ)
   @ApiOperation({
     summary: 'Buscar usuarios para picker (typeahead)',
@@ -208,7 +224,7 @@ export class UsersController {
   })
   @ApiResponse({ status: 200, description: 'Resultados typeahead.', type: PickerSearchResponseDto })
   @ApiResponse({ status: 401, description: 'Token inválido o expirado.' })
-  @ApiResponse({ status: 403, description: 'Sin permisos USERS_READ.' })
+  @ApiResponse({ status: 403, description: 'Sin la clave users.read.' })
   async searchForPicker(
     @Query() query: UsersPickerSearchQueryDto,
   ): Promise<PickerSearchResponseDto> {
@@ -228,24 +244,27 @@ export class UsersController {
   @Get('export')
   @Header('Cache-Control', 'no-store')
   @Header('Pragma', 'no-cache')
-  @Roles(UserRole.ADMIN, PlatformRole.SYSTEM_ADMIN)
-  @Permissions(AccessPermissionKey.USERS_READ)
+  @Permissions(AccessPermissionKey.USERS_EXPORT)
   @Throttle({ global: { ttl: 60000, limit: resolveRouteRateLimit(10) } })
   @ApiOperation({
     summary: 'Exportar usuarios del tenant con todos sus datos',
     description:
       'Mismos filtros que el listado (status, role, search), sin paginar. ' +
       `Máximo ${USERS_EXPORT_MAX_ROWS} usuarios; meta.truncated indica si faltan. ` +
-      'Incluye los roles de empresa asignados. Registra una auditoría LIST_ACCESS.',
+      'Solo los campos que escribe el CSV del portal, sin `tenantId` ni `deletedAt`. ' +
+      'Los de seguridad (`role`, `companyRoles`, MFA, correo verificado, cambio de clave, ' +
+      'último acceso, administrador principal) salen solo con `users.security.read`. ' +
+      'Registra una auditoría LIST_ACCESS que indica si salieron.',
   })
   @ApiQuery({ name: 'status', required: false, enum: UserStatus })
   @ApiQuery({ name: 'role', required: false, enum: UserRole })
   @ApiQuery({ name: 'search', required: false, type: String })
   @ApiResponse({ status: 200, description: 'Usuarios exportados.', type: UsersExportEnvelopeDto })
   @ApiResponse({ status: 401, description: 'Token invalido o expirado.' })
-  @ApiResponse({ status: 403, description: 'Sin permisos de administrador o USERS_READ.' })
+  @ApiResponse({ status: 403, description: 'Sin la clave users.export.' })
   async exportUsers(
     @CurrentUser() actor: JwtPayload,
+    @Req() req: RequestWithEffectivePermissions,
     @Query('status') status?: UserStatus,
     @Query('role') role?: UserRole,
     @Query('search') search?: string,
@@ -263,6 +282,7 @@ export class UsersController {
         ...(search ? { search } : {}),
       },
       actor?.sub ?? null,
+      usersReaderOf(actor, req),
     );
     return { data: result };
   }
@@ -289,7 +309,7 @@ export class UsersController {
   @ApiResponse({ status: 401, description: 'Token invalido o expirado.' })
   @ApiResponse({
     status: 403,
-    description: `Sin permisos de administrador. \`${ACCESS_CONTROL_ERROR_CODES.USER_ROLE_ADMIN_WRITE_FORBIDDEN}\`: solo un ADMIN activo crea un usuario con la categoría ADMIN (ADR-120 RF-ACC-25).`,
+    description: `Sin permisos de administrador. \`${ACCESS_CONTROL_ERROR_CODES.USER_ROLE_ADMIN_WRITE_FORBIDDEN}\`: solo un ADMIN activo de la empresa crea un usuario con la categoría ADMIN; la plataforma no la escribe (ADR-120 RF-ACC-25, P-5).`,
   })
   @ApiResponse({
     status: 409,
@@ -298,7 +318,7 @@ export class UsersController {
   async create(
     @Body() createUserDto: CreateUserDto,
     @CurrentUser() actor: JwtPayload,
-    @Req() req: Request,
+    @Req() req: Request & RequestWithEffectivePermissions,
     @Headers('idempotency-key') idempotencyKey?: string,
   ): Promise<{ data: UserResponseDto & { temporaryPassword?: string } }> {
     if (!idempotencyKey?.trim()) {
@@ -314,7 +334,7 @@ export class UsersController {
       actor.sub,
       ipAddress || 'unknown',
       idempotencyKey.trim(),
-      { actorType: actor.type },
+      { actorType: actor.type, reader: usersReaderOf(actor, req) },
     );
     return { data: user };
   }
@@ -363,7 +383,6 @@ export class UsersController {
    * La autorizacion de negocio adicional vive en el servicio (H-08).
    */
   @Get(':id')
-  @Roles(UserRole.ADMIN, PlatformRole.SYSTEM_ADMIN)
   @Permissions(AccessPermissionKey.USERS_READ)
   @ApiOperation({ summary: 'Obtener usuario del tenant por UUID' })
   @ApiResponse({ status: 200, description: 'Usuario encontrado.', type: UserResponseDto })
@@ -373,8 +392,9 @@ export class UsersController {
   async findOne(
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser() user: JwtPayload,
+    @Req() req: RequestWithEffectivePermissions,
   ): Promise<{ data: UserResponseDto }> {
-    const result = await this.usersService.findOne(id, user.sub, user.role);
+    const result = await this.usersService.findOne(id, usersReaderOf(user, req));
     return { data: result };
   }
 
@@ -397,18 +417,20 @@ export class UsersController {
   @ApiResponse({ status: 401, description: 'Token invalido o expirado.' })
   @ApiResponse({
     status: 403,
-    description: `Sin permisos para modificar este usuario. \`${ACCESS_CONTROL_ERROR_CODES.USER_ROLE_ADMIN_WRITE_FORBIDDEN}\`: nadie cambia su propia categoría y solo un ADMIN activo asigna la categoría ADMIN (ADR-120 RF-ACC-25). \`LAST_ADMIN_ACCESS_LOCKOUT\`: no se quita ni desactiva al último ADMIN activo.`,
+    description: `Sin permisos para modificar este usuario. \`${ACCESS_CONTROL_ERROR_CODES.USER_ROLE_ADMIN_WRITE_FORBIDDEN}\`: nadie cambia su propia categoría y solo un ADMIN activo de la empresa asigna la categoría ADMIN o edita a otro ADMIN; la plataforma no (ADR-120 RF-ACC-25, P-5).`,
   })
   @ApiResponse({ status: 404, description: 'Usuario no encontrado.' })
   @ApiResponse({
     status: 409,
-    description: 'Idempotency-Key reutilizada con otro payload.',
+    description:
+      'Idempotency-Key reutilizada con otro payload, o `LAST_ADMIN_ACCESS_LOCKOUT`: no se quita ni desactiva al último ADMIN activo (SR7-10).',
   })
   async update(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() updateUserDto: UpdateUserDto,
     @Headers('idempotency-key') idempotencyKey: string | undefined,
     @CurrentUser() actor: JwtPayload,
+    @Req() req: RequestWithEffectivePermissions,
   ): Promise<{ data: UserResponseDto }> {
     if (!idempotencyKey?.trim()) {
       throw new BadRequestException('El header Idempotency-Key es obligatorio.');
@@ -424,6 +446,55 @@ export class UsersController {
       actor.role,
       idempotencyKey.trim(),
       actor.type,
+      usersReaderOf(actor, req),
+    );
+    return { data: result };
+  }
+
+  /**
+   * Corrige los datos de la persona (nombre, apellido, teléfono, cargo, documento y avatar) con
+   * `users.data.manage`, sin `users.manage` (ADR-120 D-2). Cualquier otro campo del cuerpo,
+   * incluso en `null`, responde 403 sin escribir. Declarada antes de `:id/login-email`.
+   */
+  @Patch(':id/profile')
+  @Permissions(AccessPermissionKey.USERS_DATA_MANAGE)
+  @SkipAudit()
+  @ApiOperation({ summary: 'Corregir los datos personales de un usuario' })
+  @ApiHeader({
+    name: 'Idempotency-Key',
+    description: 'Clave de idempotencia obligatoria (max 128 chars); queda atada a quien la usa',
+    required: true,
+  })
+  @ApiBody({ schema: { $ref: getSchemaPath(UserProfileDataBodyDto) } })
+  @ApiResponse({ status: 200, description: 'Datos actualizados.', type: UserResponseDto })
+  @ApiResponse({ status: 400, description: 'Datos inválidos o Idempotency-Key faltante.' })
+  @ApiResponse({
+    status: 403,
+    description: `Sin permiso, destino con categoría ADMIN o con más permisos que el actor, o un campo de gobierno en el cuerpo (\`${ACCESS_CONTROL_ERROR_CODES.USER_GOVERNANCE_FIELD_FORBIDDEN}\`).`,
+  })
+  @ApiResponse({ status: 404, description: 'Usuario no encontrado.' })
+  @ApiResponse({ status: 409, description: 'Idempotency-Key reutilizada con otro payload.' })
+  async updateProfileData(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: Record<string, unknown>,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
+    @CurrentUser() actor: JwtPayload,
+    @Req() req: RequestWithEffectivePermissions,
+  ): Promise<{ data: UserResponseDto }> {
+    if (!idempotencyKey?.trim()) {
+      throw new BadRequestException('El header Idempotency-Key es obligatorio.');
+    }
+    if (idempotencyKey.trim().length > 128) {
+      throw new BadRequestException('El header Idempotency-Key no puede exceder 128 caracteres.');
+    }
+
+    const data = parseUserProfileDataBody(body);
+    const result = await this.usersService.updateProfileData(
+      id,
+      data,
+      { id: actor.sub, type: actor.type },
+      usersReaderOf(actor, req),
+      idempotencyKey.trim(),
     );
     return { data: result };
   }
@@ -523,7 +594,11 @@ export class UsersController {
     type: ResetUserPasswordEnvelopeDto,
   })
   @ApiResponse({ status: 400, description: 'Idempotency-Key faltante.' })
-  @ApiResponse({ status: 403, description: 'No puedes reiniciar a un SYSTEM_ADMIN.' })
+  @ApiResponse({
+    status: 403,
+    description:
+      'No puedes reiniciar a un SYSTEM_ADMIN. La plataforma no reinicia la clave de un ADMIN: usa la recuperación del administrador (POST /tenants/:id/admin-recovery).',
+  })
   @ApiResponse({
     status: 409,
     description: 'Idempotency-Key ya usada (la contraseña temporal solo se muestra una vez).',
@@ -564,8 +639,8 @@ export class UsersController {
    * RF-RBAC-04 (formulacion unica):
    * 1. No self-delete → BadRequest.
    * 2. Si target tiene rol de plataforma persistido y el actor no → Forbidden.
-   * 3. Si target.role === ADMIN y actorRole !== SYSTEM_ADMIN → Forbidden.
-   * 4. SYSTEM_ADMIN (actor) sí puede eliminar ADMIN.
+   * 3. Si target.role === ADMIN: si es el último ADMIN activo → Conflict para cualquier actor
+   *    (SR7-10); si no, Forbidden también para la plataforma (P-5 opción A).
    * 5. ADR-063: si target es el administrador principal designado → Conflict,
    *    sea quien sea el actor. Hay que transferir la designación primero.
    */
@@ -580,18 +655,19 @@ export class UsersController {
   @ApiResponse({ status: 401, description: 'Token invalido o expirado.' })
   @ApiResponse({
     status: 403,
-    description: 'No se puede eliminar a otro administrador de la empresa.',
+    description: 'No se puede eliminar a un administrador de la empresa (tampoco la plataforma).',
   })
   @ApiResponse({ status: 404, description: 'Usuario no encontrado.' })
   @ApiResponse({
     status: 409,
-    description: 'El usuario es el administrador principal; transfiera la designación primero.',
+    description:
+      'El usuario es el administrador principal (transfiera la designación primero) o el último ADMIN activo (`LAST_ADMIN_ACCESS_LOCKOUT`).',
   })
   async remove(
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser() actor: JwtPayload,
   ): Promise<void> {
-    await this.usersService.remove(id, actor.sub, actor.role);
+    await this.usersService.remove(id, actor.sub, actor.role, actor.type);
   }
 
   /**
@@ -614,12 +690,17 @@ export class UsersController {
     description: 'El usuario no está activo o no tiene rol de administrador.',
   })
   @ApiResponse({ status: 401, description: 'Token invalido o expirado.' })
-  @ApiResponse({ status: 403, description: 'Sin permisos para designar.' })
+  @ApiResponse({
+    status: 403,
+    description: 'Sin permisos para designar. La plataforma no designa al principal (P-5).',
+  })
   @ApiResponse({ status: 404, description: 'Usuario no encontrado.' })
   async setPrincipalAdmin(
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser() actor: JwtPayload,
   ): Promise<{ data: UserResponseDto }> {
-    return { data: await this.usersService.transferPrincipalAdmin(id, actor.sub) };
+    return { data: await this.usersService.transferPrincipalAdmin(id, actor.sub, actor.type) };
   }
 }
+
+documentRoutePermissions(UsersController);

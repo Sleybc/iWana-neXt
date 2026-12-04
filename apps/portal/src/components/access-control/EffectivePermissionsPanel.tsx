@@ -34,6 +34,7 @@ const PANEL_COPY = {
   sourceLabelCustom: 'Perfil personalizado',
   sourceLabelFallback: 'Perfil de acceso',
   permissionFallback: 'Acceso no descrito',
+  restricted: 'Restringido por tu rol',
 } as const;
 
 interface EffectivePermissionsPanelProps {
@@ -93,7 +94,8 @@ export function EffectivePermissionsPanel({
   onRetry,
 }: EffectivePermissionsPanelProps) {
   const hasSourcesSection = Boolean(
-    summary && (summary.recoveryPermissions.length > 0 || summary.profileSources.length > 0),
+    summary &&
+    (summary.recoveryPermissions.length > 0 || (summary.profileSources?.length ?? 0) > 0),
   );
 
   return (
@@ -160,7 +162,7 @@ export function EffectivePermissionsPanel({
             <div className="rounded-2xl border border-gray-200 bg-iwana-surface-soft px-4 py-3 dark:border-dark-border dark:bg-dark-surface-3">
               <p className="portal-eyebrow">Categoría base</p>
               <p className="mt-1 text-sm font-medium text-gray-900 dark:text-white">
-                {getSystemBaseRoleLabel(summary.role)}
+                {summary.role ? getSystemBaseRoleLabel(summary.role) : PANEL_COPY.restricted}
               </p>
             </div>
 
@@ -203,7 +205,7 @@ export function EffectivePermissionsPanel({
                     </div>
                   ) : null}
 
-                  {summary.profileSources.map((source) => {
+                  {(summary.profileSources ?? []).map((source) => {
                     const presentation = resolveProfileSourcePresentation(
                       source.profileId,
                       source.profileName,
@@ -236,7 +238,7 @@ export function EffectivePermissionsPanel({
                 </>
               ) : (
                 <p className="text-sm text-gray-500 dark:text-gray-400">
-                  {PANEL_COPY.emptySourcesText}
+                  {summary.profileSources ? PANEL_COPY.emptySourcesText : PANEL_COPY.restricted}
                 </p>
               )}
             </div>

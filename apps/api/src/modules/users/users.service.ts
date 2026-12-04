@@ -25,18 +25,19 @@ import {
   TenantContext,
 } from '@iwana/db';
 import {
+  ACCESS_CONTROL_ERROR_CODES,
   AccessPermissionKey,
   AuditAction,
   DocumentType,
   isInternalUserRole,
   isPlatformOnlyRole,
   isTenantAssignableRole,
-  PlatformRole,
   USERS_BULK_CREATE_JOB,
   USERS_BULK_CREATE_QUEUE,
   UserRole,
   UserStatus,
   type ListResponse,
+  type SignedUsersBulkCreateJob,
   type UsersBulkCreateAcceptedResponse,
   type UsersBulkCreateFailedItem,
   type UsersBulkCreateJobPayload,
@@ -49,6 +50,8 @@ import { AccessControlService } from '../access-control/access-control.service';
 import { EffectivePermissionsService } from '../access-control/services/effective-permissions.service';
 import { resolvePortalUrl } from '../../common/portal-url';
 import { AuditService } from '../audit/audit.service';
+import { PlatformAuditService } from '../audit/platform-audit.service';
+import type { AuditEntryInput } from '../audit/interfaces/audit-entry.interface';
 import { hashEmail } from '../../common/crypto/hash-email.util';
 import {
   buildCursorMeta,
@@ -65,13 +68,13 @@ import {
   nextFailedAttemptUpdate,
   remainingLockoutMinutes,
 } from '../../common/account-lockout.policy';
-import { buildTemporaryPasswordExpiry } from '../../common/temporary-password-expiry.policy';
 import { SearchQueueService } from '../search/search-queue.service';
 import { TenantService } from '../tenant/tenant.service';
 import {
   AdminChangeUserLoginEmailDto,
   ChangeUserLoginEmailDto,
   CreateUserDto,
+  type FullUserDto,
   type ResetUserPasswordResultDto,
   UpdateProfileDto,
   UpdateUserDto,
@@ -80,6 +83,9 @@ import {
   type UsersExportResult,
 } from './dto/user.dto';
 import type { BulkCreateUserItem } from './dto/bulk-create-users.dto';
+import { readerHas, type UsersReader } from './users-reader';
+import { signUsersBulkCreateJob } from './users-bulk-create-signature';
+import { USER_PROFILE_DATA_FIELDS, type UserProfileData } from './dto/user-profile-data';
 import {
   assertMayWriteAdminCategory,
   assertNotOwnCategoryChange,
@@ -89,6 +95,13 @@ import {
   USER_PASSWORD_BCRYPT_ROUNDS,
   defaultOperationalResourceForRole,
 } from './user-account-defaults';
+
+/** Campos de `PATCH /users/:id/profile` que se guardan sin espacios sobrantes. */
+const USER_PROFILE_TRIMMED_FIELDS: ReadonlySet<string> = new Set([
+  'firstName',
+  'lastName',
+  'documentNumber',
+]);
 
 /** Iteraciones bcrypt para hashes de password de usuarios creados por admin */
 const BCRYPT_ROUNDS = USER_PASSWORD_BCRYPT_ROUNDS;
@@ -130,6 +143,13 @@ const USER_SORT_EXPRESSIONS = {
   reset: 'password_reset_required',
   lastLogin: 'last_login_at',
 } as const;
+/** Columnas de orden que revelan campos de seguridad (D-3). */
+const USER_SECURITY_SORT_FIELDS: ReadonlySet<string> = new Set([
+  'role',
+  'mfa',
+  'reset',
+  'lastLogin',
+]);
 export const USER_SORT_FIELDS = Object.keys(USER_SORT_EXPRESSIONS);
 type UserSortField = keyof typeof USER_SORT_EXPRESSIONS;
 
@@ -147,12 +167,25 @@ interface BulkResultStore {
   credentialsClaimed: boolean;
 }
 
+/** Filtros, página y orden del listado de usuarios. */
+export interface UsersListParams {
+  cursor?: string;
+  page?: number;
+  limit?: number;
+  status?: UserStatus;
+  role?: UserRole;
+  search?: string;
+  sort?: { by: string; dir: 'asc' | 'desc' };
+}
+
 /** Opciones internas de alta; el alta individual (POST /users) no las expone. */
 export interface CreateUserOptions {
   /** Solo la creación masiva la usa (spec 2026-11-28 §2.2). */
   initialStatus?: UserStatus.PENDING_VERIFICATION | UserStatus.INACTIVE;
   /** Tipo del token del actor (RF-ACC-25, SR-4); ausente = actor del tenant. */
   actorType?: UserWriteActorType;
+  /** Quien lee la respuesta (D-3); ausente = llamador interno, sin proyección. */
+  reader?: UsersReader;
 }
 
 export interface SearchIndexUserRecord {
@@ -201,6 +234,7 @@ export class UsersService {
     @InjectDataSource()
     private readonly dataSource: DataSource,
     private readonly auditService: AuditService,
+    private readonly platformAuditService: PlatformAuditService,
     private readonly tenantService: TenantService,
     private readonly searchQueueService: SearchQueueService,
     private readonly effectivePermissionsService: EffectivePermissionsService,
@@ -208,20 +242,56 @@ export class UsersService {
     private readonly configService: ConfigService,
     @Inject(REDIS_CLIENT) private readonly redis: Redis,
     @InjectQueue(USERS_BULK_CREATE_QUEUE)
-    private readonly usersBulkCreateQueue: Queue<UsersBulkCreateJobPayload>,
+    private readonly usersBulkCreateQueue: Queue<SignedUsersBulkCreateJob>,
     // Spec 2026-11-28 §3.3: la creación masiva asigna roles de empresa con el mismo
     // servicio y las mismas validaciones que la pantalla de edición.
     private readonly accessControlService: AccessControlService,
   ) {}
 
-  private assertCanReadUser(id: string, actorUserId: string, actorRole: string): void {
+  /**
+   * D-1 (ADR-120 ola 7): la ficha ajena se lee con `users.read` o `users.data.manage`; sin ellas,
+   * solo la propia. La plataforma conserva la lectura completa por el tipo de su token (SR7-01).
+   */
+  private assertCanReadUser(id: string, reader: UsersReader): void {
     if (
-      actorRole !== UserRole.ADMIN &&
-      actorRole !== PlatformRole.SYSTEM_ADMIN &&
-      actorUserId !== id
+      !readerHas(reader, AccessPermissionKey.USERS_READ) &&
+      !readerHas(reader, AccessPermissionKey.USERS_DATA_MANAGE) &&
+      reader.userId !== id
     ) {
       throw new ForbiddenException('No tienes permisos para ver este usuario.');
     }
+  }
+
+  /** Filtrar u ordenar por un campo de seguridad lo revela por inferencia: exige la misma clave. */
+  private assertSecurityFilterAllowed(
+    withSecurity: boolean,
+    role: UserRole | undefined,
+    sortBy?: string,
+  ): void {
+    if (withSecurity) return;
+    if (role !== undefined || (sortBy !== undefined && USER_SECURITY_SORT_FIELDS.has(sortBy))) {
+      throw new ForbiddenException(
+        'Filtrar u ordenar por campos de seguridad exige el permiso de lectura de seguridad.',
+      );
+    }
+  }
+
+  /** D-3: los campos de seguridad de cualquier superficie de usuarios salen solo con esta clave. */
+  private canReadSecurity(reader: UsersReader | undefined): boolean {
+    return reader === undefined || readerHas(reader, AccessPermissionKey.USERS_SECURITY_READ);
+  }
+
+  /**
+   * Auditoría simétrica (ADR-120 D-7.5): toda escritura va a la auditoría del tenant y, si la hizo
+   * la plataforma, también a la de plataforma. El controlador lleva `@SkipAudit`, así que el
+   * interceptor no duplica ninguna. La de plataforma no lanza (best effort, como el interceptor).
+   */
+  private async auditUserWrite(
+    entry: AuditEntryInput,
+    actorType: UserWriteActorType | undefined,
+  ): Promise<void> {
+    await this.auditService.log(entry);
+    if (actorType === 'platform') await this.platformAuditService.log(entry);
   }
 
   private fingerprintPayload(payload: unknown): string {
@@ -279,8 +349,11 @@ export class UsersService {
    * Sustituye a tres comprobaciones que solo miraban `SYSTEM_ADMIN` y dejaban
    * `IWANA_SUPPORT` sin cubrir.
    */
-  private assertTargetIsNotPlatformUser(targetRole: string, actorRole: string): void {
-    if (isPlatformOnlyRole(targetRole) && !isPlatformOnlyRole(actorRole)) {
+  private assertTargetIsNotPlatformUser(
+    targetRole: string,
+    actorType: UserWriteActorType | undefined,
+  ): void {
+    if (isPlatformOnlyRole(targetRole) && actorType !== 'platform') {
       throw new ForbiddenException(
         'No tienes permisos para administrar a un usuario con rol de plataforma.',
       );
@@ -384,16 +457,19 @@ export class UsersService {
    * Con `search`, la coincidencia ocurre en PostgreSQL (`pg_trgm` + ILIKE),
    * no en memoria Node (ADR-062).
    */
-  async findAll(params: {
-    cursor?: string;
-    page?: number;
-    limit?: number;
-    status?: UserStatus;
-    role?: UserRole;
-    search?: string;
-    sort?: { by: string; dir: 'asc' | 'desc' };
-  }): Promise<ListResponse<UserResponseDto>> {
+  async findAll(
+    params: UsersListParams,
+    reader: UsersReader,
+  ): Promise<ListResponse<UserResponseDto>>;
+  /** Llamador interno del Modulith: sin lector no hay proyección. */
+  async findAll(params: UsersListParams): Promise<ListResponse<FullUserDto>>;
+  async findAll(
+    params: UsersListParams,
+    reader?: UsersReader,
+  ): Promise<ListResponse<UserResponseDto>> {
     const { schemaName, tenantId } = TenantContext.getOrThrow();
+    const withSecurity = this.canReadSecurity(reader);
+    this.assertSecurityFilterAllowed(withSecurity, params.role, params.sort?.by);
     const requested = params.limit ?? 50;
     const limit =
       Number.isFinite(requested) && requested > 0 ? Math.min(Math.floor(requested), 100) : 50;
@@ -443,7 +519,7 @@ export class UsersService {
         const items = hasNext ? users.slice(0, limit) : users;
 
         return {
-          data: items.map((u) => this.toDto(u, principalAdminUserId)),
+          data: items.map((u) => this.toDto(u, principalAdminUserId, withSecurity)),
           meta:
             numbered ??
             buildCursorMeta({
@@ -490,7 +566,7 @@ export class UsersService {
       const items = hasNext ? users.slice(0, limit) : users;
 
       return {
-        data: items.map((u) => this.toDto(u, principalAdminUserId)),
+        data: items.map((u) => this.toDto(u, principalAdminUserId, withSecurity)),
         meta:
           numbered ??
           buildCursorMeta({
@@ -514,8 +590,11 @@ export class UsersService {
   async exportUsers(
     params: { status?: UserStatus; role?: UserRole; search?: string },
     actorUserId: string | null,
+    reader: UsersReader,
   ): Promise<UsersExportResult> {
     const { schemaName, tenantId } = TenantContext.getOrThrow();
+    const withSecurity = this.canReadSecurity(reader);
+    this.assertSecurityFilterAllowed(withSecurity, params.role);
     const normalizedSearch = this.normalizeSearchValue(params.search ?? '');
     const principalAdminUserId = await this.tenantService.getPrincipalAdminUserId(tenantId);
 
@@ -552,6 +631,7 @@ export class UsersService {
             statusFilter: params.status ?? null,
             roleFilter: params.role ?? null,
             searchApplied: Boolean(normalizedSearch),
+            securityFieldsServed: withSecurity,
           },
         },
         qr.manager,
@@ -559,16 +639,23 @@ export class UsersService {
       return { users: exported, total: available };
     });
 
-    const profileNames = await this.effectivePermissionsService.listAssignedProfileNamesByUser(
-      users.map((user) => ({ id: user.id, role: user.role })),
-    );
+    const profileNames = withSecurity
+      ? await this.effectivePermissionsService.listAssignedProfileNamesByUser(
+          users.map((user) => ({ id: user.id, role: user.role })),
+        )
+      : null;
     const truncated = total > users.length;
 
     return {
-      data: users.map((user) => ({
-        ...this.toDto(user, principalAdminUserId),
-        companyRoles: profileNames.get(user.id) ?? [],
-      })),
+      data: users.map((user) => {
+        // El CSV no usa `tenantId` ni `deletedAt` (D-3).
+        const {
+          tenantId: _tenantId,
+          deletedAt: _deletedAt,
+          ...row
+        } = this.toDto(user, principalAdminUserId, withSecurity);
+        return profileNames ? { ...row, companyRoles: profileNames.get(user.id) ?? [] } : row;
+      }),
       meta: { total, exported: users.length, truncated, maxRows: USERS_EXPORT_MAX_ROWS },
     };
   }
@@ -729,14 +816,15 @@ export class UsersService {
    * Obtiene un usuario del tenant por UUID.
    * Lanza NotFoundException si no existe o fue eliminado (soft delete).
    * Cuando se proveen actorUserId/actorRole (ruta HTTP), aplica autorizacion de
-   * negocio (H-08): ADMIN/SYSTEM_ADMIN o el propio usuario. Callers internos
-   * del modulith pueden omitir el actor.
+   * negocio (H-08, D-1): `users.read` o `users.data.manage`, o el propio usuario; la plataforma
+   * lee todo. Sin `users.security.read` la ficha sale sin campos de seguridad (D-3). Callers
+   * internos del modulith pueden omitir el lector.
    */
-  async findOne(id: string, actorUserId?: string, actorRole?: string): Promise<UserResponseDto> {
-    if (actorUserId !== undefined && actorRole !== undefined) {
-      this.assertCanReadUser(id, actorUserId, actorRole);
-    }
-    return this.findUserDtoById(id);
+  async findOne(id: string, reader: UsersReader): Promise<UserResponseDto>;
+  async findOne(id: string): Promise<FullUserDto>;
+  async findOne(id: string, reader?: UsersReader): Promise<UserResponseDto> {
+    if (reader) this.assertCanReadUser(id, reader);
+    return this.findUserDtoById(id, reader);
   }
 
   /**
@@ -825,7 +913,7 @@ export class UsersService {
         this.assertSameIdempotencyFingerprint(lookup.record, fingerprint);
         if (lookup.record.userId) {
           // Reintento: misma clave, mismo payload — devolver el usuario ya creado.
-          return this.findUserDtoById(lookup.record.userId);
+          return this.findUserDtoById(lookup.record.userId, options.reader);
         }
       }
     }
@@ -910,21 +998,24 @@ export class UsersService {
       );
 
       // Audit trail — actor real (H-02); sin PII en newValue.
-      await this.auditService.log({
-        action: AuditAction.CREATE,
-        entityType: 'User',
-        entityId: user.id,
-        userId: actorUserId,
-        newValue: {
-          role: user.role,
-          status: user.status,
-          tenantId: user.tenantId,
-          isOperationalResource: user.isOperationalResource,
-          standardTemplateId,
-          actorType: options.actorType ?? 'tenant',
+      await this.auditUserWrite(
+        {
+          action: AuditAction.CREATE,
+          entityType: 'User',
+          entityId: user.id,
+          userId: actorUserId,
+          newValue: {
+            role: user.role,
+            status: user.status,
+            tenantId: user.tenantId,
+            isOperationalResource: user.isOperationalResource,
+            standardTemplateId,
+            actorType: options.actorType ?? 'tenant',
+          },
+          ipAddress: ipAddress || null,
         },
-        ipAddress: ipAddress || null,
-      });
+        options.actorType,
+      );
 
       if (cacheKey) {
         await this.writeIdempotencyRecord(cacheKey, {
@@ -933,7 +1024,7 @@ export class UsersService {
         });
       }
 
-      const dto_result = this.toDto(user);
+      const dto_result = this.toDto(user, undefined, this.canReadSecurity(options.reader));
       this.fireAndForget(
         this.searchQueueService.enqueueUserUpsert(user.tenantId, user.id),
         'cola de busqueda upsert usuario',
@@ -970,6 +1061,7 @@ export class UsersService {
     // con roles no se consultan permisos.
     if (users.some((u) => (u.accessProfileIds?.length ?? 0) > 0)) {
       const permitido =
+        actor.type !== 'platform' &&
         actor.role === UserRole.ADMIN &&
         (await this.effectivePermissionsService.getEffectivePermissionsForUser(actor.sub)).includes(
           AccessPermissionKey.ACCESS_ASSIGNMENTS_MANAGE,
@@ -1048,15 +1140,20 @@ export class UsersService {
       }),
     };
 
-    const job = await this.usersBulkCreateQueue.add(USERS_BULK_CREATE_JOB, payload, {
-      jobId: `users-bulk-${tenantId}-${key}`,
-      attempts: 3,
-      backoff: { type: 'exponential', delay: 2000 },
-      removeOnComplete: { age: BULK_RESULT_TTL_SECONDS },
-      // Fuera de las familias de B(b), a propósito: el resultado lleva datos de los usuarios
-      // creados y debe expirar en 24 h; un fallido no se conserva más que el resultado.
-      removeOnFail: { age: BULK_RESULT_TTL_SECONDS },
-    });
+    // SEC-1: el payload completo viaja firmado; sin clave válida el lote no se encola.
+    const job = await this.usersBulkCreateQueue.add(
+      USERS_BULK_CREATE_JOB,
+      signUsersBulkCreateJob(payload, this.configService),
+      {
+        jobId: `users-bulk-${tenantId}-${key}`,
+        attempts: 3,
+        backoff: { type: 'exponential', delay: 2000 },
+        removeOnComplete: { age: BULK_RESULT_TTL_SECONDS },
+        // Fuera de las familias de B(b), a propósito: el resultado lleva datos de los usuarios
+        // creados y debe expirar en 24 h; un fallido no se conserva más que el resultado.
+        removeOnFail: { age: BULK_RESULT_TTL_SECONDS },
+      },
+    );
 
     const jobId = String(job.id);
     await this.writeIdempotencyRecord(lookup.cacheKey, { fingerprint, jobId });
@@ -1070,7 +1167,7 @@ export class UsersService {
   async getBulkJobStatus(jobId: string): Promise<UsersBulkJobStatusResponse> {
     const { tenantId } = TenantContext.getOrThrow();
     const job = await this.usersBulkCreateQueue.getJob(jobId);
-    if (!job || job.data.tenantId !== tenantId) {
+    if (!job || job.data.payload?.tenantId !== tenantId) {
       throw new NotFoundException('Importación no encontrada.');
     }
 
@@ -1110,7 +1207,7 @@ export class UsersService {
   async claimBulkJobResult(jobId: string): Promise<UsersBulkJobResultResponse> {
     const { tenantId } = TenantContext.getOrThrow();
     const job = await this.usersBulkCreateQueue.getJob(jobId);
-    if (!job || job.data.tenantId !== tenantId) {
+    if (!job || job.data.payload?.tenantId !== tenantId) {
       throw new NotFoundException('Importación no encontrada.');
     }
 
@@ -1298,6 +1395,7 @@ export class UsersService {
     actorRole: string,
     idempotencyKey?: string,
     actorType?: UserWriteActorType,
+    reader?: UsersReader,
   ): Promise<UserResponseDto> {
     const { schemaName, tenantId } = TenantContext.getOrThrow();
 
@@ -1314,12 +1412,17 @@ export class UsersService {
       if (lookup.record) {
         this.assertSameIdempotencyFingerprint(lookup.record, fingerprint);
         if (lookup.record.userId) {
-          return this.findUserDtoById(lookup.record.userId);
+          return this.findUserDtoById(lookup.record.userId, reader);
         }
       }
     }
 
     return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
+      // SEC7-04: mismo orden que la recuperación del administrador (bloqueo por empresa y luego
+      // la fila); al revés, un cambio de rol o estado y la recuperación se bloquearían entre sí.
+      if (dto.role !== undefined || dto.status !== undefined) {
+        await this.accessControlService.lockAdminGovernanceWithin(qr.manager, tenantId);
+      }
       const user = await qr.manager.findOne(User, {
         where: { id },
         // `save` reescribe lo leído: sin bloqueo restauraría una contraseña cambiada en paralelo.
@@ -1327,22 +1430,20 @@ export class UsersService {
       });
       if (!user) throw new NotFoundException(`Usuario ${id} no encontrado.`);
 
-      // Un usuario no-ADMIN solo puede actualizar su propio perfil
-      if (
-        actorRole !== UserRole.ADMIN &&
-        actorRole !== PlatformRole.SYSTEM_ADMIN &&
-        actorUserId !== id
-      ) {
+      // D-1: editar a otro exige `users.manage` (o plataforma); sin ella, solo la propia fila.
+      // atajo: sin lector (llamador interno) rige la categoría ADMIN del actor; la plataforma se
+      // reconoce por el tipo del token (SR-4), no por la cadena del rol.
+      const mayEditOthers = reader
+        ? readerHas(reader, AccessPermissionKey.USERS_MANAGE)
+        : actorType === 'platform' || actorRole === UserRole.ADMIN;
+      if (!mayEditOthers && actorUserId !== id) {
         throw new ForbiddenException('No tienes permisos para actualizar este usuario.');
       }
 
       // E-01: ADMIN peer barrier — mismo modelo que remove().
-      // R-01: exime self-edit (un ADMIN sí puede editar su propia fila).
-      if (
-        user.id !== actorUserId &&
-        user.role === UserRole.ADMIN &&
-        actorRole !== PlatformRole.SYSTEM_ADMIN
-      ) {
+      // R-01: exime self-edit (un ADMIN sí puede editar su propia fila). La plataforma no es esa
+      // fila: tampoco tiene salto (P-5 opción A, ola 7).
+      if (user.id !== actorUserId && user.role === UserRole.ADMIN) {
         throw new ForbiddenException('No es posible modificar a otro administrador de la empresa.');
       }
 
@@ -1375,8 +1476,8 @@ export class UsersService {
       if (statusChanging && dto.status === UserStatus.ACTIVE) {
         await this.accessControlService.assertTargetWithinActor(qr.manager, tenantId, actor, id);
       }
-      // RF-ACC-28: el último administrador activo no se degrada ni se desactiva. Plataforma: P-5.
-      if ((roleChanging || statusChanging) && actor.type === 'tenant') {
+      // RF-ACC-28: el último administrador activo no se degrada ni se desactiva, para cualquier actor.
+      if (roleChanging || statusChanging) {
         await this.accessControlService.assertAdminRemainsWithin(qr.manager, tenantId, {
           userId: id,
           ...(dto.role !== undefined ? { nextRole: dto.role } : {}),
@@ -1441,19 +1542,22 @@ export class UsersService {
         };
       }
 
-      await this.auditService.log({
-        action: AuditAction.UPDATE,
-        entityType: 'User',
-        entityId: id,
-        userId: actorUserId,
-        oldValue,
-        newValue: {
-          status: user.status,
-          role: user.role,
-          isOperationalResource: user.isOperationalResource,
-          ...categoryChange,
+      await this.auditUserWrite(
+        {
+          action: AuditAction.UPDATE,
+          entityType: 'User',
+          entityId: id,
+          userId: actorUserId,
+          oldValue,
+          newValue: {
+            status: user.status,
+            role: user.role,
+            isOperationalResource: user.isOperationalResource,
+            ...categoryChange,
+          },
         },
-      });
+        actorType,
+      );
 
       if (cacheKey) {
         await this.writeIdempotencyRecord(cacheKey, { fingerprint, userId: user.id });
@@ -1464,13 +1568,89 @@ export class UsersService {
         'cola de busqueda upsert usuario',
       );
       // Conservar isPrincipalAdmin en la respuesta de escritura (misma semántica que findOne).
-      return this.toDto(user, principalAdminUserId);
+      return this.toDto(user, principalAdminUserId, this.canReadSecurity(reader));
     }).then(async (result) => {
       // Tras el commit (RF-ACC-26): si Redis falla, el servicio avisa y reintenta; no deshace.
       if (dto.role !== undefined || dto.status !== undefined) {
         await this.effectivePermissionsService.invalidateUserPermissions(tenantId, id);
       }
       return result;
+    });
+  }
+
+  /**
+   * `PATCH /users/:id/profile` (ADR-120 D-2): corrige los datos de la persona con
+   * `users.data.manage`, sin tocar categoría, estado ni seguridad.
+   *
+   * - El destino se autoriza dentro de la transacción y ANTES de leer la repetición idempotente
+   *   (SR7-03): no puede ser otro ADMIN (E-01) y sus permisos efectivos son un subconjunto de
+   *   los del actor (D3.5, `assertTargetWithinActor`). Corregir la propia ficha no se bloquea.
+   * - La clave de idempotencia se ata al actor: otro usuario no la reutiliza.
+   * - La auditoría registra los nombres de los campos cambiados, nunca sus valores (PII).
+   */
+  async updateProfileData(
+    id: string,
+    data: UserProfileData,
+    actor: { id: string; type: 'tenant' | 'platform' },
+    reader: UsersReader,
+    idempotencyKey: string,
+  ): Promise<UserResponseDto> {
+    const { schemaName, tenantId } = TenantContext.getOrThrow();
+    const fingerprint = this.fingerprintPayload({ actor: actor.id, id, ...data });
+    const lookup = await this.readIdempotencyRecord(`profile:${actor.id}`, idempotencyKey);
+
+    return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
+      const user = await qr.manager.findOne(User, {
+        where: { id },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!user) throw new NotFoundException(`Usuario ${id} no encontrado.`);
+
+      if (isPlatformOnlyRole(user.role) && actor.type !== 'platform') {
+        throw new ForbiddenException(
+          'No tienes permisos para administrar a un usuario con rol de plataforma.',
+        );
+      }
+      if (user.id !== actor.id && user.role === UserRole.ADMIN) {
+        throw new ForbiddenException('No es posible modificar a otro administrador de la empresa.');
+      }
+      await this.accessControlService.assertTargetWithinActor(qr.manager, tenantId, actor, id);
+
+      const principalAdminUserId = await this.tenantService.getPrincipalAdminUserId(user.tenantId);
+      const withSecurity = this.canReadSecurity(reader);
+      if (lookup.record) {
+        this.assertSameIdempotencyFingerprint(lookup.record, fingerprint);
+        return this.toDto(user, principalAdminUserId, withSecurity);
+      }
+
+      const changedFields: string[] = [];
+      for (const field of USER_PROFILE_DATA_FIELDS) {
+        const raw = data[field];
+        if (raw === undefined) continue;
+        const next = raw !== null && USER_PROFILE_TRIMMED_FIELDS.has(field) ? raw.trim() : raw;
+        if ((user[field] ?? null) !== next) changedFields.push(field);
+        Object.assign(user, { [field]: next });
+      }
+      await qr.manager.save(User, user);
+
+      await this.auditUserWrite(
+        {
+          action: AuditAction.UPDATE,
+          entityType: 'UserProfile',
+          entityId: id,
+          userId: actor.id,
+          oldValue: null,
+          newValue: { changedFields, actorType: actor.type },
+        },
+        actor.type,
+      );
+
+      await this.writeIdempotencyRecord(lookup.cacheKey, { fingerprint, userId: id });
+      this.fireAndForget(
+        this.searchQueueService.enqueueUserUpsert(user.tenantId, user.id),
+        'cola de busqueda upsert usuario',
+      );
+      return this.toDto(user, principalAdminUserId, withSecurity);
     });
   }
 
@@ -1696,10 +1876,10 @@ export class UsersService {
       // admite roles de plataforma (enum + CHECK de la migracion tenant 085),
       // pero la comprobacion se hace sobre el literal persistido para cubrir un
       // schema que no haya pasado por el runner.
-      this.assertTargetIsNotPlatformUser(user.role, actorRole);
+      this.assertTargetIsNotPlatformUser(user.role, actorType);
 
-      // E-01: ADMIN peer barrier — mismo modelo que remove().
-      if (user.role === UserRole.ADMIN && actorRole !== PlatformRole.SYSTEM_ADMIN) {
+      // E-01: ADMIN peer barrier — mismo modelo que remove(). Sin salto de plataforma (P-5).
+      if (user.role === UserRole.ADMIN) {
         throw new ForbiddenException(
           'No es posible modificar el email de otro administrador de la empresa.',
         );
@@ -1753,20 +1933,23 @@ export class UsersService {
         );
       }
 
-      await this.auditService.log({
-        action: AuditAction.UPDATE,
-        entityType: 'UserLoginEmailAdmin',
-        entityId: user.id,
-        userId: actorUserId,
-        oldValue: {
-          previousEmailHash,
+      await this.auditUserWrite(
+        {
+          action: AuditAction.UPDATE,
+          entityType: 'UserLoginEmailAdmin',
+          entityId: user.id,
+          userId: actorUserId,
+          oldValue: {
+            previousEmailHash,
+          },
+          newValue: {
+            nextEmailHash,
+            loginEmailChanged: emailChanged,
+            companyContactEmailSynced: shouldUpdateTenantContactEmail,
+          },
         },
-        newValue: {
-          nextEmailHash,
-          loginEmailChanged: emailChanged,
-          companyContactEmailSynced: shouldUpdateTenantContactEmail,
-        },
-      });
+        actorType,
+      );
 
       if (cacheKey) {
         await this.writeIdempotencyRecord(cacheKey, { fingerprint, userId: user.id });
@@ -1784,7 +1967,7 @@ export class UsersService {
    * Soft delete de usuario.
    *
    * RF-RBAC-04: un ADMIN de tenant no puede eliminar a otro ADMIN del mismo
-   * tenant; un SYSTEM_ADMIN de plataforma sí (incluidos ADMINs).
+   * tenant; la plataforma tampoco (P-5 opción A, ola 7): solo la recuperación toca a un ADMIN.
    *
    * ADR-063: el administrador principal designado NO puede eliminarse mientras
    * lo sea — ni siquiera por un SYSTEM_ADMIN. Hay que transferir la designación
@@ -1792,7 +1975,12 @@ export class UsersService {
    * exactamente que el borrado moviera el principal en silencio; permitir el
    * borrado y reasignar aquí lo reintroduciría por otra vía.
    */
-  async remove(id: string, actorUserId: string, actorRole: string): Promise<void> {
+  async remove(
+    id: string,
+    actorUserId: string,
+    _actorRole: string,
+    actorType?: UserWriteActorType,
+  ): Promise<void> {
     const { schemaName, tenantId } = TenantContext.getOrThrow();
 
     await runInTenantSchema(this.dataSource, schemaName, async (qr) => {
@@ -1806,10 +1994,20 @@ export class UsersService {
       // Defensa en profundidad tras ADR-061 §4 — ver `assertTargetIsNotPlatformUser`.
       // Antes esta regla solo miraba `role === ADMIN`, asi que un objetivo con
       // rol de plataforma persistido no quedaba protegido en absoluto.
-      this.assertTargetIsNotPlatformUser(user.role, actorRole);
+      this.assertTargetIsNotPlatformUser(user.role, actorType);
 
-      // RF-RBAC-04: solo aplica para ADMIN de tenant — SYSTEM_ADMIN puede eliminar ADMINs
-      if (user.role === UserRole.ADMIN && actorRole !== PlatformRole.SYSTEM_ADMIN) {
+      // SEC-3 (SR7-10): el último ADMIN activo no se borra, sea cual sea el actor. Va antes que
+      // E-01 para que la respuesta sea la misma (409) para cualquiera; el bloqueo por tenant
+      // serializa los borrados y desactivaciones simultáneos.
+      if (user.role === UserRole.ADMIN) {
+        await this.accessControlService.assertAdminRemainsWithin(qr.manager, tenantId, {
+          userId: id,
+          nextStatus: UserStatus.INACTIVE,
+        });
+      }
+
+      // RF-RBAC-04: nadie borra a otro ADMIN; la plataforma tampoco (P-5 opción A, ola 7).
+      if (user.role === UserRole.ADMIN) {
         throw new ForbiddenException('No es posible eliminar a otro administrador de la empresa.');
       }
 
@@ -1823,12 +2021,15 @@ export class UsersService {
       // Soft delete via softRemove — establece deletedAt
       await qr.manager.softRemove(User, user);
 
-      await this.auditService.log({
-        action: AuditAction.DELETE,
-        entityType: 'User',
-        entityId: id,
-        userId: actorUserId,
-      });
+      await this.auditUserWrite(
+        {
+          action: AuditAction.DELETE,
+          entityType: 'User',
+          entityId: id,
+          userId: actorUserId,
+        },
+        actorType,
+      );
 
       this.fireAndForget(
         this.searchQueueService.enqueueUserDelete(id),
@@ -1857,7 +2058,15 @@ export class UsersService {
   async transferPrincipalAdmin(
     newPrincipalUserId: string,
     actorUserId: string,
+    actorType?: UserWriteActorType,
   ): Promise<UserResponseDto> {
+    // P-5 opción A (ola 7): la plataforma no designa al principal; lo repone la recuperación.
+    if (actorType === 'platform') {
+      throw new ForbiddenException({
+        code: ACCESS_CONTROL_ERROR_CODES.USER_ROLE_ADMIN_WRITE_FORBIDDEN,
+        message: 'La plataforma no designa al administrador principal: usa la recuperación.',
+      });
+    }
     const { schemaName, tenantId } = TenantContext.getOrThrow();
 
     const successor = await runInTenantSchema(this.dataSource, schemaName, async (qr) => {
@@ -1894,17 +2103,17 @@ export class UsersService {
    * compuertas del login aunque la contraseña fuera correcta:
    * - `lockedUntil` / `failedLoginAttempts`: la cuenta bloqueada por intentos
    *   fallidos rechaza el login antes de comparar la contraseña.
-   * - `passwordResetExpiresAt`: reemplaza la expiración heredada. El reinicio
-   *   de un ADMIN por plataforma otorga 24 horas a la nueva contraseña.
+   * - `passwordResetExpiresAt`: se limpia la expiración heredada (la clave temporal de 24 h es
+   *   exclusiva de la recuperación del administrador).
    * - `passwordResetToken` / `passwordResetTokenExpiresAt`: un token de
    *   recuperación previo no debe seguir canjeable tras un reset administrativo.
-   * Mismo contrato que `buildInitialUserState` (H-04) y que
-   * `AuthService.regenerateTenantAdminCredentials`.
+   * Mismo contrato que `buildInitialUserState` (H-04) y que la recuperación del administrador
+   * (`TenantAdminRecoveryService`).
    */
   async resetPassword(
     id: string,
     actorId: string,
-    actorRole: string,
+    _actorRole: string,
     ipAddress: string,
     password?: string,
     idempotencyKey?: string,
@@ -1941,11 +2150,11 @@ export class UsersService {
       }
 
       // Defensa en profundidad tras ADR-061 §4 — ver `assertTargetIsNotPlatformUser`.
-      this.assertTargetIsNotPlatformUser(user.role, actorRole);
+      this.assertTargetIsNotPlatformUser(user.role, actorType);
 
-      // E-01: ADMIN peer barrier — mismo modelo que remove().
-      // ADR-063 no cubre reset de clave por soporte de plataforma: SYSTEM_ADMIN puede.
-      if (user.role === UserRole.ADMIN && actorRole !== PlatformRole.SYSTEM_ADMIN) {
+      // E-01: ADMIN peer barrier — mismo modelo que remove(). La plataforma ya no reinicia la
+      // clave de un ADMIN (P-5 opción A, ola 7): usa la recuperación del administrador.
+      if (user.role === UserRole.ADMIN) {
         throw new ForbiddenException(
           'No es posible reiniciar la contraseña de otro administrador de la empresa.',
         );
@@ -1964,11 +2173,7 @@ export class UsersService {
       // Estado heredado que bloquearía el primer ingreso con la clave nueva.
       user.passwordResetToken = null;
       user.passwordResetTokenExpiresAt = null;
-      const expiresAt =
-        actorRole === PlatformRole.SYSTEM_ADMIN && user.role === UserRole.ADMIN
-          ? buildTemporaryPasswordExpiry()
-          : null;
-      user.passwordResetExpiresAt = expiresAt;
+      user.passwordResetExpiresAt = null;
       user.failedLoginAttempts = 0;
       user.lockedUntil = null;
       await qr.manager.save(User, user);
@@ -1979,19 +2184,16 @@ export class UsersService {
         { revokedAt: new Date(), revokeReason: 'ADMIN' },
       );
 
-      const auditEntry = {
-        action: AuditAction.PASSWORD_CHANGED,
-        entityType: 'UserPasswordReset',
-        entityId: user.id,
-        userId: actorId,
-        ipAddress,
-      };
-      if (expiresAt) {
-        // La emisión de plataforma se revierte si no se puede auditar.
-        await this.auditService.logWithin(auditEntry, qr.manager);
-      } else {
-        await this.auditService.log(auditEntry);
-      }
+      await this.auditUserWrite(
+        {
+          action: AuditAction.PASSWORD_CHANGED,
+          entityType: 'UserPasswordReset',
+          entityId: user.id,
+          userId: actorId,
+          ipAddress,
+        },
+        actorType,
+      );
 
       if (idempotencyKey?.trim()) {
         const { tenantId } = TenantContext.getOrThrow();
@@ -2007,9 +2209,7 @@ export class UsersService {
         });
       }
 
-      return expiresAt
-        ? { temporaryPassword, expiresAt: expiresAt.toISOString() }
-        : { temporaryPassword };
+      return { temporaryPassword };
     });
   }
 
@@ -2149,7 +2349,7 @@ export class UsersService {
   // ---------------------------------------------------------------------------
 
   /** Carga un usuario por id sin re-evaluar autorizacion (uso interno / findMe). */
-  private async findUserDtoById(id: string): Promise<UserResponseDto> {
+  private async findUserDtoById(id: string, reader?: UsersReader): Promise<UserResponseDto> {
     const { schemaName, tenantId } = TenantContext.getOrThrow();
 
     const principalAdminUserId = await this.tenantService.getPrincipalAdminUserId(tenantId);
@@ -2157,7 +2357,7 @@ export class UsersService {
     return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
       const user = await qr.manager.findOne(User, { where: { id } });
       if (!user) throw new NotFoundException(`Usuario ${id} no encontrado.`);
-      return this.toDto(user, principalAdminUserId);
+      return this.toDto(user, principalAdminUserId, this.canReadSecurity(reader));
     });
   }
 
@@ -2166,22 +2366,37 @@ export class UsersService {
    * Perfil en texto plano (H-14: sin ruta de descifrado legacy).
    * documentNumber se devuelve para edicion en portal interno autenticado.
    */
-  private toDto(user: User, principalAdminUserId?: string | null): UserResponseDto {
+  private toDto(user: User, principalAdminUserId?: string | null, withSecurity?: true): FullUserDto;
+  private toDto(
+    user: User,
+    principalAdminUserId: string | null | undefined,
+    withSecurity: boolean,
+  ): UserResponseDto;
+  private toDto(
+    user: User,
+    principalAdminUserId?: string | null,
+    withSecurity = true,
+  ): UserResponseDto {
     return {
-      ...(principalAdminUserId !== undefined
-        ? { isPrincipalAdmin: principalAdminUserId === user.id }
+      // D-3: sin `users.security.read` estos campos no salen, ni como `null`.
+      ...(withSecurity
+        ? {
+            ...(principalAdminUserId !== undefined
+              ? { isPrincipalAdmin: principalAdminUserId === user.id }
+              : {}),
+            role: user.role as UserRole,
+            mfaEnabled: user.mfaEnabled,
+            mfaRequired: user.mfaRequired,
+            emailVerified: user.emailVerified,
+            passwordResetRequired: user.passwordResetRequired,
+            lastLoginAt: user.lastLoginAt,
+          }
         : {}),
       id: user.id,
       email: user.email,
-      role: user.role as UserRole,
       status: user.status as UserStatus,
       tenantId: user.tenantId,
-      mfaEnabled: user.mfaEnabled,
-      mfaRequired: user.mfaRequired,
       isOperationalResource: user.isOperationalResource,
-      emailVerified: user.emailVerified,
-      passwordResetRequired: user.passwordResetRequired,
-      lastLoginAt: user.lastLoginAt,
       createdAt: user.createdAt,
       updatedAt: user.updatedAt,
       deletedAt: user.deletedAt ?? null,

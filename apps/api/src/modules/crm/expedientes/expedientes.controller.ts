@@ -5,6 +5,7 @@ import {
   Delete,
   ForbiddenException,
   Get,
+  Optional,
   Param,
   ParseUUIDPipe,
   Patch,
@@ -36,6 +37,8 @@ import {
   PlatformRole,
   ExpedienteStatus,
   type PrivacyMark,
+  type SubscriberLookupIdentifierKind,
+  type SubscriberLookupSurface,
 } from '@iwana/shared';
 import { Request, Response } from 'express';
 import { DataSource } from 'typeorm';
@@ -103,6 +106,11 @@ import { GuardBlockedTitular } from './guards/guard-blocked-titular.decorator';
 import { ExpedienteDocumentAccessInterceptor } from './expediente-document-access.interceptor';
 import { AudienceGuard } from '../../auth/guards/audience.guard';
 import { TenantAudience } from '../../auth/decorators/audience.decorator';
+import {
+  consumePersonalIdentifierLookup,
+  PersonalIdentifierLookupLimiter,
+} from '../../../common/personal-identifier-lookup-limiter';
+import { SubscriberAccessMonitor } from '../subscribers/access/subscriber-access-monitor.service';
 import { CrmListSurface, CrmPersonalDataInterceptor } from '../crm-personal-data.interceptor';
 import { BlockedDataReadAlternative } from '../../access-control/decorators/blocked-data-read-alternative.decorator';
 import { documentRoutePermissions } from '../../access-control/decorators/document-route-permissions';
@@ -129,6 +137,9 @@ export class ExpedientesController {
     private readonly detailBootstrapService: ExpedienteDetailBootstrapService,
     private readonly auditService: AuditService,
     @InjectDataSource() private readonly dataSource: DataSource,
+    // Opcionales: sin limitador la búsqueda por documento falla cerrado (503).
+    @Optional() private readonly lookupLimiter?: PersonalIdentifierLookupLimiter,
+    @Optional() private readonly accessMonitor?: SubscriberAccessMonitor,
   ) {}
 
   @Post()
@@ -147,7 +158,11 @@ export class ExpedientesController {
   @Get()
   @CrmListSurface()
   @Permissions(AccessPermissionKey.CRM_EXPEDIENTES_LIST)
-  @ApiOperation({ summary: 'Listar expedientes con filtros' })
+  @ApiOperation({
+    summary: 'Listar expedientes con filtros',
+    description:
+      'El filtro `documentNumber` (coincidencia exacta) exige crm.subscribers.lookup además del permiso de lista: sin él responde 403, no ignora el filtro. Con lookup consume el contador por hora compartido con la búsqueda de suscriptores y del portal, y queda auditado también sin resultados.',
+  })
   @ApiExtraModels(CrmListPaginationDto)
   @ApiQuery({ name: 'page', required: false, type: Number, example: 1, minimum: 1 })
   @ApiQuery({ name: 'limit', required: false, type: Number, example: 20, maximum: 100 })
@@ -165,6 +180,20 @@ export class ExpedientesController {
     @RequestPermissions() permissions?: readonly AccessPermissionKey[] | undefined,
   ) {
     const readAccess = this.resolveBlockedReadAccess(permissions);
+    // D-8bis (RF-ACC-33): comparar el documento exacto es una búsqueda por identificador. Sin
+    // `lookup` se rechaza, como la búsqueda exacta de suscriptores: ignorar el filtro devolvería
+    // la lista completa como si fuera el resultado.
+    const lookupDocument = Boolean(documentNumber?.trim());
+    if (lookupDocument) {
+      if (!permissions?.includes(AccessPermissionKey.CRM_SUBSCRIBERS_LOOKUP) || !user) {
+        throw new ForbiddenException({
+          code: 'FORBIDDEN',
+          message: 'No tienes autorización para buscar por documento, teléfono o correo.',
+        });
+      }
+      const { tenantId } = TenantContext.getOrThrow();
+      await consumePersonalIdentifierLookup(this.lookupLimiter, tenantId, user.sub);
+    }
     const result = await this.expedienteService.findAll({
       status: status as ExpedienteStatus | undefined,
       municipality: municipality ?? undefined,
@@ -199,6 +228,23 @@ export class ExpedientesController {
       } else {
         await this.auditService.log(entry);
       }
+    }
+    if (lookupDocument && user) {
+      // SR-12: también sin resultados, sin el documento ni su hash; si no se escribe, 503.
+      await this.logBlockedDataAccess({
+        action: AuditAction.LIST_ACCESS,
+        entityType: 'SubscriberLookup',
+        entityId: 'N/A',
+        userId: user.sub,
+        newValue: {
+          role: user.role,
+          surface: 'crm.expedientes.search' satisfies SubscriberLookupSurface,
+          identifierKinds: ['documentNumber'] satisfies SubscriberLookupIdentifierKind[],
+          resultCount: result.data.length,
+          expedienteIds: result.data.map((record) => record.id),
+        },
+      });
+      await this.accessMonitor?.lookup(user.sub);
     }
     return {
       ...result,

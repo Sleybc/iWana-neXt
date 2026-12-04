@@ -28,8 +28,11 @@ import { UserStatus } from '../../enums/user-status.enum';
  * v3 (ADR-120 ola 1, RF-ACC-33 y SR-12): un suscriptor que coincide por identificador responde
  * solo id y nombre visible. En esa fila `status`, `municipality` y `maskedDocument` llegan en
  * null y `matchedBy` dice por qué identificador coincidió; `status` pasa a admitir null.
+ *
+ * v4 (ADR-120 ola 7, D-3): el ítem `user` trae `role` opcional; solo se emite con
+ * `users.security.read` y sin esa clave el campo se omite.
  */
-export const PORTAL_SEARCH_CONTRACT_VERSION = '3' as const;
+export const PORTAL_SEARCH_CONTRACT_VERSION = '4' as const;
 /** Ruta bajo el prefijo global `api/v1`. El término viaja solo en el cuerpo, nunca en la URL. */
 export const PORTAL_SEARCH_PATH = 'portal/search' as const;
 
@@ -86,15 +89,15 @@ export type PortalSearchGroupType = (typeof PORTAL_SEARCH_GROUP_TYPES)[number];
 
 /**
  * Roles de tenant que pueden buscar cada grupo (ADR-119 D5): única fuente para los proveedores del
- * API y para el portal. `ip_assignment` no figura: ningún proveedor lo produce en la fase 1.
- * `subscriber`, `contract`, `opportunity`, `invoice`, `equipment`, `ticket` y `execution_order`
- * tampoco: su grupo lo decide el permiso (`crm.subscribers.list`, `crm.contracts.read`,
- * `crm.expedientes.list`, `billing.invoices.read`, `inventory.stock.read`, y la lectura «todas» o
- * «asignadas» de tickets y órdenes; ADR-120 D4, D-7, ola 4 D-9 y ola 5 D-5).
+ * API y para el portal. Ya no queda ningún grupo con techo de rol: `ip_assignment` no figura (ningún
+ * proveedor lo produce en la fase 1) y el resto lo decide el permiso (`crm.subscribers.list`,
+ * `crm.contracts.read`, `crm.expedientes.list`, `billing.invoices.read`, `inventory.stock.read`, la
+ * lectura «todas» o «asignadas» de tickets y órdenes, y `users.read` para `user`; ADR-120 D4, D-7,
+ * ola 4 D-9, ola 5 D-5 y ola 7 D-8).
  */
-export const PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP = {
-  user: [UserRole.ADMIN],
-} as const satisfies Partial<Record<PortalSearchGroupType, readonly UserRole[]>>;
+export const PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP = {} as const satisfies Partial<
+  Record<PortalSearchGroupType, readonly UserRole[]>
+>;
 
 export const PORTAL_SEARCH_GROUP_STATUSES = ['ok', 'error', 'timeout'] as const;
 export type PortalSearchGroupStatus = (typeof PORTAL_SEARCH_GROUP_STATUSES)[number];
@@ -217,7 +220,8 @@ export const PortalSearchUserItemSchema = z
     id: idSchema,
     /** Nombre del usuario interno; null si no lo registró. */
     title: shortTextSchema.nullable(),
-    role: z.nativeEnum(UserRole),
+    /** Campo de seguridad: solo con `users.security.read` (ADR-120 D-3). */
+    role: z.nativeEnum(UserRole).optional(),
     status: z.nativeEnum(UserStatus),
     matchedBy: matchedBySchema,
   })

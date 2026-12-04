@@ -3,10 +3,6 @@ jest.mock('../auth/auth.service', () => ({
     getBootstrapTenantAdminCredentials(): Promise<unknown> {
       return Promise.resolve(null);
     }
-
-    regenerateTenantAdminCredentials(): Promise<unknown> {
-      return Promise.resolve(null);
-    }
   },
 }));
 
@@ -16,6 +12,7 @@ import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { AuthService } from '../auth/auth.service';
 import { DashboardSummaryService } from './dashboard-summary.service';
 import { TenantUsageService } from './tenant-usage.service';
+import { EffectivePermissionsService } from '../access-control/services/effective-permissions.service';
 import { TenantController } from './tenant.controller';
 import { TenantProvisioningService } from './tenant-provisioning.service';
 import { TenantService } from './tenant.service';
@@ -50,6 +47,10 @@ describe('TenantController Swagger', () => {
     const moduleRef = await Test.createTestingModule({
       controllers: [TenantController],
       providers: [
+        {
+          provide: EffectivePermissionsService,
+          useValue: { getEffectivePermissionsForUser: jest.fn() },
+        },
         { provide: TenantService, useValue: {} },
         { provide: TenantProvisioningService, useValue: {} },
         { provide: AuthService, useValue: {} },

@@ -98,6 +98,20 @@ describe('Users DTO validation', () => {
       const errors = await validate(dto);
       expect(errors.some((error) => error.property === 'avatarUrl')).toBe(true);
     });
+
+    it.each(['javascript:alert(1)', 'data:text/html;base64,AAAA', 'ftp://host.test/a.png'])(
+      'SEC7-02: rechaza avatarUrl con esquema %s',
+      async (avatarUrl) => {
+        const dto = plainToInstance(UpdateProfileDto, { avatarUrl });
+        const errors = await validate(dto);
+        expect(errors.some((error) => error.property === 'avatarUrl')).toBe(true);
+      },
+    );
+
+    it('acepta avatarUrl https', async () => {
+      const dto = plainToInstance(UpdateProfileDto, { avatarUrl: 'https://cdn.test/a.png' });
+      expect(await validate(dto)).toHaveLength(0);
+    });
   });
 
   describe('UpdateUserDto / UpdateProfileDto (H-10 consolidacion)', () => {

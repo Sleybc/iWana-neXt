@@ -3,6 +3,7 @@ import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { Tenant } from '@iwana/db';
 import { TENANT_PROVISIONING_QUEUE } from '@iwana/shared';
+import { AccessControlModule } from '../access-control/access-control.module';
 import { AuthModule } from '../auth/auth.module';
 import { AuditModule } from '../audit/audit.module';
 import { MediaModule } from '../media/media.module';
@@ -42,6 +43,9 @@ import { TenantLifecycleReadPort } from './ports/tenant-lifecycle-read.port';
   imports: [
     // JwtModule exportado por AuthModule para verificar claims de tenant en middleware
     AuthModule,
+
+    // `PermissionsGuard` de `/tenants/me/*` (ADR-120 ola 7).
+    AccessControlModule,
 
     // AuditModule exporta AuditService (escritura) y AuditQueryService (lectura dashboard)
     AuditModule,
