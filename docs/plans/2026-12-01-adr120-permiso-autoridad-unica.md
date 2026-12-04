@@ -518,6 +518,8 @@ INFORME de la fase: `docs/informes/INFORME-MOD00-PERMISO-UNICO-v1.0.md`. Lo crea
 - lo omitido y el riesgo que queda;
 - el cierre de S-13 (`4ad431b7`) y su G6.5.
 
+**Estado (2026-12-04):** olas 0 a 8 en `main`; cierre técnico en el [INFORME](../informes/INFORME-MOD00-PERMISO-UNICO-v1.0.md#cierre-técnico-de-la-fase-2026-12-04-g65-pendiente), a la espera del G6.5.
+
 ## Lanzamiento
 
 La ola 0 es multiagente. Su launcher, [PROMPT-MOD00-PERMISO-UNICO-OLA0-LAUNCH-v1.0](../prompts/PROMPT-MOD00-PERMISO-UNICO-OLA0-LAUNCH-v1.0.md), es la fuente y prevalece si diverge de este espejo.

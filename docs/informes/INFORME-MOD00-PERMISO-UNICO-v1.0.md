@@ -1196,3 +1196,21 @@ Corrida del 2026-12-04 en serie, con `--maxWorkers=1`, bajo `flock` y sin Turbo 
 - **Qué se omitió:** E2E, verificación en el navegador, la repetición completa de la integración api tras la corrección del manifiesto y una segunda pasada de B5 a B7.
 - **Qué no se verificó:** la 236 y el script de pendientes contra datos reales del estable; las suites que exigen `DB_NAME=test`.
 - **Riesgo que queda:** SR8-11 (PII del suscriptor en WFM sin los grupos de CRM) y H-11.
+
+## Cierre técnico de la fase (2026-12-04, G6.5 pendiente)
+
+Las olas 0 a 8 están en `main`. La fase cierra con el G6.5 verde del SHA que sale en el push de este registro; hasta entonces no está cerrada.
+
+| Paso | Evidencia |
+| --- | --- |
+| Cobertura de wfm sobre el 80 % | `a55b57c6`: 93,4 % líneas, 81,3 % ramas; api 739 suites, 10696 tests, 11 skipped |
+| G6.5 rojo, run 47348624373 | Mocks del portal sin claves (`c57b31d7`), `/tenants/me` sin contexto de tenant (`fda4f745`) y altura del portal (`3ceed621`) |
+| G6.5 rojo, run 47361549348 | E2E R4.1: `beforeAll` sobre 30 s y código de privacidad (`d429fa70`, `5aa66ea4`) |
+| Revisión de las pruebas ajustadas (`test-change-reviewer`) | Sin regresión en `a55b57c6..5049ed87`. Cada clave concedida en los mocks coincide con la que exige su pantalla, y ninguna prueba de denegación pierde sentido. El código `FORBIDDEN` lo fija el orden real: `PermissionsGuard` corta antes que `assertSubresourceReadAccess`, y SR5-01 cambia el código de error (no el 403) para TECHNICIAN y ACCOUNTANT. Los 420 s no tapan un cuelgue: el aprovisionamiento falla a los 120 s. Matices: si falla la desactivación del tenant desechable, queda activo sin aviso; el clip de adjuntos perdió su `title` visible (el texto para lectores de pantalla sigue) |
+
+Deuda abierta: la de cada ola, en su sección «Deuda nueva y backlog»; se suman dos bajas de wfm: `ScheduleEventsService.update` con `organizationSiteId: null` conserva la sede anterior, y la spec de rutas del controlador fija las claves actuales sin contrastarlas con el encargo.
+
+Despliegue: el estable tiene la ola 1 (228 y 229); faltan la 230 a la 236. Se siguen en orden los pasos «Despliegue al estable» de las olas 2 a 8, tras el G6.5 verde.
+
+- **Qué no se verificó:** R4.1 contra la API real hasta el G6.5; las migraciones y los scripts de pendientes contra datos del estable.
+- **Riesgo que queda:** SEC7A1-01 y SR8-11.
