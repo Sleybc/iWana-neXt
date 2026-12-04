@@ -1323,3 +1323,14 @@ Decisiones del usuario: **B-28** suspensión por clave completa aceptada (falla 
 - **Pruebas:** API access-control 34/546, organization + access-control 44/679 antes de las últimas pruebas de B-13, tasks 43/850, `@iwana/shared` 73/977; portal layout, access-control, assurance, commercial y settings 90/1567. Typecheck y lint sin errores en API y portal.
 - **Deuda nueva:** SECD7-02 (la regla solo vive en la aplicación; aplicarla en importaciones o plantillas por sede si aparecen); SECD7-03 (la ruta de sedes arma el resumen completo antes de proyectar); composición del inicio para perfiles personalizados sigue genérica por clave.
 - **No se verificó:** E2E ni navegador.
+
+### E2E antes del push (2026-12-04)
+
+- **Corrida local completa del portal** (build standalone con D1 a D7, API de desarrollo apagada): 324 pasan, 54 fallan, 33 omitidos, 20 sin correr. `e2e-triage`: 0 flaky.
+- **44 fallos de las olas:** specs desactualizados tras D4 y D6, no regresiones de producto. `portal-dashboard-empresa` (31) y `portal-settings-organization-ui` (6) usaban permisos simulados sin las claves reales de las plantillas; `portal-settings-access-ui` (7) tenía el texto anterior del ajuste MFA.
+  - Corrección: los mocks suman las claves de `dashboard-template-fixtures.ts` y las claves de gestión de empresa, sin cambiar lo visible.
+  - Se regeneraron 12 baselines `-chromium-linux.png`: el texto nuevo y el `Textarea` de D6.
+- **1 fallo de la otra sesión:** `portal-inventory-scm:4897`. El responsable de la bodega se muestra dos veces por diseño responsive (`ed9e356a`); el spec apunta ahora a la celda de responsable.
+- **Re-ejecución spec por spec:** dashboard 47/47, settings-access-ui 12/12, settings-organization-ui 10/10, inventory-scm 42/42.
+- **9 fallos de entorno:** los specs `*-live` necesitan la API real. Ya fallaban así antes de D6 y los cubre el job E2E con API real del CI.
+- **Pendiente:** regenerar en Windows los 12 baselines `*-chromium-win32.png` de `settings-access-ui` y `settings-organization-ui`.

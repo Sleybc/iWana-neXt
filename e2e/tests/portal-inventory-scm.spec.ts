@@ -4912,8 +4912,15 @@ test.describe('Portal Inventario / Bodegas', () => {
     await dialog.getByRole('button', { name: 'Guardar cambios' }).click();
 
     await expect(page.getByRole('dialog')).toHaveCount(0);
+    // El responsable sale también dentro de la celda del nombre (solo en pantallas angostas):
+    // en escritorio se afirma sobre la celda de la columna «Responsable» (la quinta).
     await expect(
-      main.locator('tr').filter({ hasText: 'BOD-01' }).getByText(MOBILE_RESPONSIBLE_NAME),
+      main
+        .locator('tr')
+        .filter({ hasText: 'BOD-01' })
+        .getByRole('cell')
+        .nth(4)
+        .getByText(MOBILE_RESPONSIBLE_NAME),
     ).toBeVisible();
     const updated = state.locations.find((location) => location.id === LOC_MAIN);
     expect(updated?.responsibleRefId).toBe(MOBILE_RESPONSIBLE_ID);

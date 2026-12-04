@@ -151,6 +151,9 @@ async function setupOrganizationUiMocks(page: Page, options: OrganizationUiMockO
     'access.profiles.manage',
     // ADR-120 ola 7 (D-9): la ficha de la empresa del menú sale de `tenant.read`.
     'tenant.read',
+    // ADR-120 D4: la ficha y las preferencias de la empresa se editan solo con estas claves.
+    'tenant.profile.manage',
+    'tenant.settings.manage',
     // ADR-120 ola 8 (D-8): pinta la búsqueda del encabezado, que las capturas de referencia incluyen.
     'portal.search.use',
   ];

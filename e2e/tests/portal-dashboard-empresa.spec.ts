@@ -59,6 +59,12 @@ const { AssuranceDashboardSeriesSchema } = requireContract(
   '../../packages/shared/src/contracts/assurance/assurance-dashboard-series.contract',
 ) as typeof import('../../packages/shared/src/contracts/assurance/assurance-dashboard-series.contract');
 
+// Claves de las plantillas estándar de cada perfil (D4: el inicio decide por clave, no por rol).
+// Mismo origen que usan las pruebas unitarias del inicio; no se duplica la matriz del API aquí.
+const { STANDARD_TEMPLATE_DASHBOARD_KEYS, STANDARD_TEMPLATE_TICKET_KEYS } = requireContract(
+  '../../apps/portal/src/components/dashboard/dashboard-template-fixtures',
+) as typeof import('../../apps/portal/src/components/dashboard/dashboard-template-fixtures');
+
 const MOCK_TENANT_SLUG = 'isp-demo';
 const EVIDENCE_DIR = evidenceDir('informes/evidencias/portal-dashboard-recomposicion');
 
@@ -785,7 +791,16 @@ async function setAuthSession(page: Page, role: TenantRole = 'ADMIN') {
   await mockEffectivePermissions(page, {
     userId: `user-uuid-${role.toLowerCase()}-test`,
     role,
-    effectivePermissions: permissionsByRole[role],
+    effectivePermissions: [
+      ...new Set([
+        ...(STANDARD_TEMPLATE_DASHBOARD_KEYS[
+          role as keyof typeof STANDARD_TEMPLATE_DASHBOARD_KEYS
+        ] ?? []),
+        ...(STANDARD_TEMPLATE_TICKET_KEYS[role as keyof typeof STANDARD_TEMPLATE_TICKET_KEYS] ??
+          []),
+        ...permissionsByRole[role],
+      ]),
+    ],
   });
 }
 

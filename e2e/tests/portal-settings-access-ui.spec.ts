@@ -623,7 +623,7 @@ test.describe('Portal settings access UI', () => {
       .getByRole('heading', { name: 'Verificación en dos pasos global' })
       .locator('xpath=ancestor::section[1]');
     const hint = mfaPanel.getByText(
-      'Este ajuste aplica a toda la empresa y solo puede cambiarlo un administrador.',
+      'Este ajuste aplica a toda la empresa y requiere el acceso para cambiar la política de autenticación.',
     );
     const savePolicy = mfaPanel.getByRole('button', { name: 'Guardar política' });
     await expect(savePolicy).toBeAttached();
