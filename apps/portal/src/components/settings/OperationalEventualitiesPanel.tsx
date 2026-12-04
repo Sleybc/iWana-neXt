@@ -146,11 +146,29 @@ function isCompleteLocalDateTime(value: string): boolean {
 }
 
 interface Props {
+  /** Alta, cambio de estado y baja (`wfm.eventualities.manage`). */
   canEdit: boolean;
+  /** Listado (`wfm.dispatch.read`); sin él no se consulta. */
+  canRead: boolean;
   className?: string | undefined;
 }
 
-export function OperationalEventualitiesPanel({ canEdit, className }: Props) {
+export function OperationalEventualitiesPanel({ canEdit, canRead, className }: Props) {
+  if (!canRead) {
+    return (
+      <PortalPanel
+        className={className}
+        title={CALENDAR_SETTINGS_COPY.eventualitiesTitle}
+        description={CALENDAR_SETTINGS_COPY.eventualitiesDescription}
+      >
+        <PortalAlert
+          variant="info"
+          title="Tu acceso actual no incluye consultar las eventualidades operativas."
+        />
+      </PortalPanel>
+    );
+  }
+
   return (
     <Suspense
       fallback={
@@ -168,7 +186,7 @@ export function OperationalEventualitiesPanel({ canEdit, className }: Props) {
   );
 }
 
-function OperationalEventualitiesPanelInner({ canEdit, className }: Props) {
+function OperationalEventualitiesPanelInner({ canEdit, className }: Omit<Props, 'canRead'>) {
   const [items, setItems] = useState<OperationalEventuality[]>([]);
   const [meta, setMeta] = useState<ListMeta>(EMPTY_LIST_META);
   const [users, setUsers] = useState<InternalUser[]>([]);

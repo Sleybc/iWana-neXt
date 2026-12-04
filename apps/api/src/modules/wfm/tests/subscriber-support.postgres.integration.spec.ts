@@ -7,6 +7,7 @@ import {
   VisitRequest,
 } from '@iwana/db';
 import {
+  AccessPermissionKey,
   ScheduleEventStatus,
   UserRole,
   VisitRequestStatus,
@@ -23,6 +24,8 @@ import { VisitRequestsService } from '../services/visit-requests.service';
 import { ScheduleEventsService } from '../services/schedule-events.service';
 import { ephemeralSchemaName } from '../../../../../../packages/database/test/ephemeral-schema';
 
+// ADR-120 ola 8 (D-1): todos los orígenes y todo el personal.
+const DISPATCH_ALL = [AccessPermissionKey.WFM_DISPATCH_READ];
 const dbAvailable = process.env['IWANA_DB_INTEGRATION_AVAILABLE'] === 'true';
 const describeWithDb = dbAvailable ? describe : describe.skip;
 const allowedDatabaseName = /^(test|iwana_it_[a-z0-9_]+)$/u;
@@ -197,7 +200,7 @@ describeWithDb('MOD05 E6 — filtros WFM por suscriptor en PostgreSQL real', () 
     );
 
     const result = await inTenant(() =>
-      service.listVisitRequests({ subscriberId, page: 1, limit: 20 }, actor),
+      service.listVisitRequests({ subscriberId, page: 1, limit: 20 }, DISPATCH_ALL),
     );
 
     expect(result.items.map(({ id }) => id).sort()).toEqual(
@@ -221,7 +224,7 @@ describeWithDb('MOD05 E6 — filtros WFM por suscriptor en PostgreSQL real', () 
       crmSubscriberReadPort as never,
     );
 
-    const result = await inTenant(() => service.list({ subscriberId }, actor));
+    const result = await inTenant(() => service.list({ subscriberId }, actor, DISPATCH_ALL));
 
     expect(result.data.map(({ id }) => id).sort()).toEqual([eventIds[0], eventIds[1]].sort());
     expect(result.meta.total).toBe(2);

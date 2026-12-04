@@ -17,7 +17,6 @@ import {
   WorkOrder,
 } from '@iwana/db';
 import {
-  UserRole,
   NonRealizationCauseCategory,
   ScheduleEventStatus,
   VisitRequestStatus,
@@ -57,10 +56,12 @@ import { OperatingWindowResolverService } from './operating-window-resolver.serv
 import { ScheduleConflictService } from './schedule-conflict.service';
 import { assertScheduleStartNotInPast } from './schedule-past-guard';
 import { WorkOrdersService } from './work-orders.service';
+import {
+  managesAllDispatch,
+  seesAllDispatch,
+  type WfmActorPermissions,
+} from './wfm-actor-permissions';
 import { CrmSubscriberReadPort } from '../../crm/ports/crm-subscriber-read.port';
-
-/** Roles restringidos — solo ven sus propios eventos. */
-const RESTRICTED_ROLES: UserRole[] = [UserRole.TECHNICIAN, UserRole.CONTRACTOR];
 
 /** Estados terminales — no se puede editar ni transicionar desde aqui. */
 const TERMINAL_STATUSES: ScheduleEventStatus[] = [
@@ -170,10 +171,11 @@ export class ScheduleEventsService {
     }>;
   };
 
-  /** Lista eventos del tenant con filtros opcionales y control de acceso por rol. */
+  /** Lista eventos del tenant con filtros opcionales; sin `wfm.dispatch.read`, solo los asignados. */
   async list(
     query: ListScheduleEventsQueryDto,
     actor: JwtPayload,
+    permissions: WfmActorPermissions,
   ): Promise<ListResponse<ScheduleEvent>> {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
     const subscriberExpedienteId = query.subscriberId
@@ -192,7 +194,8 @@ export class ScheduleEventsService {
         .skip((page - 1) * limit)
         .take(limit);
 
-      if (RESTRICTED_ROLES.includes(actor.role as UserRole)) {
+      // Sin `wfm.dispatch.read`, solo los eventos asignados al actor (ADR-120 D-1).
+      if (!seesAllDispatch(permissions)) {
         qb.andWhere('se.assigned_user_id = :uid', { uid: actor.sub });
       }
 
@@ -255,8 +258,12 @@ export class ScheduleEventsService {
     });
   }
 
-  /** Obtiene un evento por id con control de acceso por rol. */
-  async getById(id: string, actor: JwtPayload): Promise<ScheduleEvent> {
+  /** Obtiene un evento por id; sin `wfm.dispatch.read`, solo si está asignado al actor. */
+  async getById(
+    id: string,
+    actor: JwtPayload,
+    permissions: WfmActorPermissions,
+  ): Promise<ScheduleEvent> {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
 
     return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
@@ -268,7 +275,7 @@ export class ScheduleEventsService {
 
       // Fuera del alcance de quien consulta responde igual que inexistente:
       // 404 sin revelar que el evento existe (spec agenda 2026-11-19 CA-9).
-      if (RESTRICTED_ROLES.includes(actor.role as UserRole) && event.assignedUserId !== actor.sub) {
+      if (!seesAllDispatch(permissions) && event.assignedUserId !== actor.sub) {
         throw new NotFoundException(`Evento ${id} no encontrado`);
       }
 
@@ -568,6 +575,7 @@ export class ScheduleEventsService {
     id: string,
     input: TransitionScheduleEventInput,
     actor: JwtPayload,
+    permissions: WfmActorPermissions,
   ): Promise<ScheduleEvent> {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
     const validated = TransitionScheduleEventSchema.parse(input);
@@ -579,7 +587,8 @@ export class ScheduleEventsService {
         throw new NotFoundException(`Evento ${id} no encontrado`);
       }
 
-      if (RESTRICTED_ROLES.includes(actor.role as UserRole) && event.assignedUserId !== actor.sub) {
+      // Sin `wfm.dispatch.manage`, solo los propios (SR8-09).
+      if (!managesAllDispatch(permissions) && event.assignedUserId !== actor.sub) {
         // Mismo 404 que un id inexistente: no revela que el evento existe (CA-9).
         throw new NotFoundException(`Evento ${id} no encontrado`);
       }

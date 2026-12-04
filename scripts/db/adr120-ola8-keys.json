@@ -1,0 +1,65 @@
+{
+  "comment": "Claves de la ola 8 de ADR-120 (WFM y búsqueda global, migración 236). Lo lee db:adr120:ola8-pending; lo verifica adr120-ola8-pending-confirmation.test.mjs contra OLA8_236_CEILINGS y ACCESS_OLA8_236_TEMPLATE_ADDED.",
+  "keys": [
+    "portal.search.use",
+    "wfm.dispatch.manage",
+    "wfm.dispatch.read",
+    "wfm.eventualities.manage",
+    "wfm.planning.read",
+    "wfm.schedule.manage",
+    "wfm.schedule.read",
+    "wfm.visit_requests.manage",
+    "wfm.visit_requests.read",
+    "wfm.work_orders.execute"
+  ],
+  "ceilings": {
+    "portal.search.use": [
+      "ACCOUNTANT",
+      "AUDITOR",
+      "CONTRACTOR",
+      "NOC",
+      "SALES",
+      "SUPPORT",
+      "TECHNICIAN"
+    ],
+    "wfm.dispatch.manage": ["NOC", "SUPPORT"],
+    "wfm.dispatch.read": ["NOC", "SUPPORT"],
+    "wfm.eventualities.manage": [],
+    "wfm.planning.read": ["CONTRACTOR", "NOC", "SALES", "SUPPORT", "TECHNICIAN"],
+    "wfm.schedule.manage": ["NOC", "SALES", "SUPPORT"],
+    "wfm.schedule.read": ["CONTRACTOR", "NOC", "SUPPORT", "TECHNICIAN"],
+    "wfm.visit_requests.manage": ["NOC", "SALES", "SUPPORT"],
+    "wfm.visit_requests.read": ["NOC", "SALES", "SUPPORT"],
+    "wfm.work_orders.execute": ["CONTRACTOR", "NOC", "SUPPORT", "TECHNICIAN"]
+  },
+  "templateAdded": {
+    "ACCOUNTANT": ["portal.search.use"],
+    "AUDITOR": ["portal.search.use"],
+    "CONTRACTOR": ["wfm.planning.read", "portal.search.use"],
+    "NOC": [
+      "wfm.work_orders.execute",
+      "wfm.dispatch.read",
+      "wfm.dispatch.manage",
+      "wfm.visit_requests.read",
+      "wfm.visit_requests.manage",
+      "wfm.planning.read",
+      "portal.search.use"
+    ],
+    "SALES": [
+      "wfm.visit_requests.read",
+      "wfm.visit_requests.manage",
+      "wfm.planning.read",
+      "portal.search.use"
+    ],
+    "SUPPORT": [
+      "wfm.work_orders.execute",
+      "wfm.dispatch.read",
+      "wfm.dispatch.manage",
+      "wfm.visit_requests.read",
+      "wfm.visit_requests.manage",
+      "wfm.planning.read",
+      "portal.search.use"
+    ],
+    "TECHNICIAN": ["wfm.planning.read", "portal.search.use"]
+  }
+}

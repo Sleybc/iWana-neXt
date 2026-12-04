@@ -212,6 +212,7 @@ const READ_PERMISSIONS = [
   AccessPermissionKey.PRIVACY_READ,
   AccessPermissionKey.ASSURANCE_TICKETS_READ,
   AccessPermissionKey.WFM_SCHEDULE_READ,
+  AccessPermissionKey.WFM_DISPATCH_READ,
   AccessPermissionKey.BILLING_INVOICES_READ,
 ];
 

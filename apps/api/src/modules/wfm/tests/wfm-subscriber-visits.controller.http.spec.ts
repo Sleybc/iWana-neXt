@@ -1,14 +1,14 @@
-import { ForbiddenException, INestApplication, UnauthorizedException } from '@nestjs/common';
+import { INestApplication, UnauthorizedException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { AccessPermissionKey, UserRole } from '@iwana/shared';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
-import { RolesGuard } from '../../auth/guards/roles.guard';
 import { PermissionsGuard } from '../../access-control/guards/permissions.guard';
 import { EffectivePermissionsService } from '../../access-control/services/effective-permissions.service';
 import { WfmSubscriberVisitsController } from '../wfm-subscriber-visits.controller';
 import { SubscriberUpcomingVisitsService } from '../services/subscriber-upcoming-visits.service';
+import { categoryKeys } from '../../access-control/tests/category-keys';
 
 const ROLE_BY_TOKEN: Record<string, UserRole> = {
   'Bearer admin-token': UserRole.ADMIN,
@@ -37,21 +37,6 @@ jest.mock('../../auth/guards/jwt-auth.guard', () => ({
     }
   },
 }));
-jest.mock('../../auth/guards/roles.guard', () => ({
-  RolesGuard: class RolesGuard {
-    canActivate(context: {
-      switchToHttp: () => { getRequest: () => { user?: { role: string } } };
-      getHandler: () => object;
-    }): boolean {
-      const roles: string[] = Reflect.getMetadata('roles', context.getHandler()) ?? [];
-      const user = context.switchToHttp().getRequest().user;
-      if (roles.length > 0 && (!user || !roles.includes(user.role))) {
-        throw new ForbiddenException();
-      }
-      return true;
-    }
-  },
-}));
 
 describe('WfmSubscriberVisitsController HTTP (spec 2026-11-20 v1.1, CA-15)', () => {
   let app: INestApplication;
@@ -68,7 +53,6 @@ describe('WfmSubscriberVisitsController HTTP (spec 2026-11-20 v1.1, CA-15)', () 
         Reflector,
         PermissionsGuard,
         JwtAuthGuard,
-        RolesGuard,
       ],
     }).compile();
     app = moduleRef.createNestApplication();
@@ -83,27 +67,26 @@ describe('WfmSubscriberVisitsController HTTP (spec 2026-11-20 v1.1, CA-15)', () 
   beforeEach(() => {
     jest.clearAllMocks();
     permissionsMock.getEffectivePermissionsForUser.mockResolvedValue([
-      AccessPermissionKey.WFM_SCHEDULE_READ,
+      AccessPermissionKey.WFM_DISPATCH_READ,
     ]);
     serviceMock.list.mockResolvedValue({ items: [], total: 0, truncated: false });
   });
 
   const url = (id: string) => `/api/v1/wfm/subscribers/${id}/upcoming-visits`;
 
-  it('responde 200 con wfm.schedule.read y delega con el actor del JWT', async () => {
+  it('responde 200 con wfm.dispatch.read y delega solo con el suscriptor', async () => {
     const response = await request(app.getHttpServer())
       .get(url(SUBSCRIBER_ID))
       .set('Authorization', 'Bearer support-token')
       .expect(200);
     expect(response.body).toEqual({ items: [], total: 0, truncated: false });
-    expect(serviceMock.list).toHaveBeenCalledWith(
-      SUBSCRIBER_ID,
-      expect.objectContaining({ role: UserRole.SUPPORT, tenantId: 'tenant-001' }),
-    );
+    expect(serviceMock.list).toHaveBeenCalledWith(SUBSCRIBER_ID);
   });
 
-  it('deniega sin wfm.schedule.read aunque el rol esté permitido', async () => {
-    permissionsMock.getEffectivePermissionsForUser.mockResolvedValue([]);
+  it('deniega con solo wfm.schedule.read aunque el rol esté permitido (ADR-120 ola 8, SR8-06)', async () => {
+    permissionsMock.getEffectivePermissionsForUser.mockResolvedValue([
+      AccessPermissionKey.WFM_SCHEDULE_READ,
+    ]);
     await request(app.getHttpServer())
       .get(url(SUBSCRIBER_ID))
       .set('Authorization', 'Bearer admin-token')
@@ -111,9 +94,14 @@ describe('WfmSubscriberVisitsController HTTP (spec 2026-11-20 v1.1, CA-15)', () 
     expect(serviceMock.list).not.toHaveBeenCalled();
   });
 
-  it.each(['Bearer sales-token', 'Bearer tech-token'])(
-    'deniega el rol fuera de alcance (%s)',
-    async (token) => {
+  // Ola 8: sin techo de roles, decide la plantilla; SALES y TECHNICIAN no traen wfm.dispatch.read.
+  it.each([
+    ['Bearer sales-token', UserRole.SALES],
+    ['Bearer tech-token', UserRole.TECHNICIAN],
+  ])(
+    'deniega a la categoría cuya plantilla no trae wfm.dispatch.read (%s)',
+    async (token, role) => {
+      permissionsMock.getEffectivePermissionsForUser.mockResolvedValue([...categoryKeys(role)]);
       await request(app.getHttpServer())
         .get(url(SUBSCRIBER_ID))
         .set('Authorization', token)

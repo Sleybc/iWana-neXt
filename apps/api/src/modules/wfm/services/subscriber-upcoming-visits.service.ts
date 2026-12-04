@@ -1,11 +1,10 @@
-import { ForbiddenException, Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { runInTenantSchema, TenantContext } from '@iwana/db';
 import {
   SUBSCRIBER_UPCOMING_VISIT_EVENT_STATUSES,
   SUBSCRIBER_UPCOMING_VISIT_REQUEST_STATUSES,
   SUBSCRIBER_UPCOMING_VISITS_LIMIT,
-  UserRole,
   type ScheduleEventStatus,
   type SubscriberUpcomingVisitItem,
   type SubscriberUpcomingVisitOrigin,
@@ -14,12 +13,8 @@ import {
   type WfmWorkType,
 } from '@iwana/shared';
 import { DataSource } from 'typeorm';
-import type { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
 import { CrmSubscriberReadPort } from '../../crm/ports/crm-subscriber-read.port';
 import { AssuranceSubscriberTicketsReadPort } from '../../assurance/ports/assurance-subscriber-tickets-read.port';
-
-/** Mismos roles que no acceden a la bandeja global de solicitudes. */
-const RESTRICTED_ROLES: UserRole[] = [UserRole.TECHNICIAN, UserRole.CONTRACTOR];
 
 type VisitRequestRow = {
   id: string;
@@ -109,10 +104,7 @@ export class SubscriberUpcomingVisitsService {
     private readonly subscriberTicketsReadPort: AssuranceSubscriberTicketsReadPort,
   ) {}
 
-  async list(subscriberId: string, actor: JwtPayload): Promise<SubscriberUpcomingVisitsResponse> {
-    if (RESTRICTED_ROLES.includes(actor.role as UserRole)) {
-      throw new ForbiddenException('No tienes permisos para consultar las visitas del suscriptor');
-    }
+  async list(subscriberId: string): Promise<SubscriberUpcomingVisitsResponse> {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
 
     // Puertos de los módulos dueños antes de abrir la transacción propia (sin anidar conexiones).

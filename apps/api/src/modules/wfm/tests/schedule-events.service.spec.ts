@@ -1,13 +1,26 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { TenantContext, runInTenantSchema } from '@iwana/db';
-import { ScheduleEventStatus, UserRole, VisitRequestStatus, WorkOrderStatus } from '@iwana/shared';
+import {
+  AccessPermissionKey,
+  ScheduleEventStatus,
+  UserRole,
+  VisitRequestStatus,
+  WorkOrderStatus,
+} from '@iwana/shared';
 import { WfmTenantSettingsReadPort } from '../ports/wfm-tenant-settings-read.port';
 import { OperatingWindowResolverService } from '../services/operating-window-resolver.service';
 import { ScheduleEventsService } from '../services/schedule-events.service';
 import { ScheduleConflictService } from '../services/schedule-conflict.service';
 import { WorkOrdersService } from '../services/work-orders.service';
 import { CrmSubscriberReadPort } from '../../crm/ports/crm-subscriber-read.port';
+import { categoryKeys } from '../../access-control/tests/category-keys';
+
+// ADR-120 ola 8 (D-1): el servicio decide con los permisos del request; cada actor usa los de la
+// plantilla de su categoría.
+const ADMIN_KEYS = [...categoryKeys(UserRole.ADMIN)];
+const TECHNICIAN_KEYS = [...categoryKeys(UserRole.TECHNICIAN)];
+const CONTRACTOR_KEYS = [...categoryKeys(UserRole.CONTRACTOR)];
 
 jest.mock('@iwana/db', () => ({
   TenantContext: {
@@ -463,7 +476,7 @@ describe('ScheduleEventsService', () => {
         return fn(mockQr as any);
       });
 
-      await service.list({}, technicianActor as any);
+      await service.list({}, technicianActor as any, TECHNICIAN_KEYS);
 
       expect(andWhereMock).toHaveBeenCalledWith('se.assigned_user_id = :uid', {
         uid: technicianActor.sub,
@@ -492,11 +505,117 @@ describe('ScheduleEventsService', () => {
         return fn(mockQr as any);
       });
 
-      await service.list({}, contractorActor as any);
+      await service.list({}, contractorActor as any, CONTRACTOR_KEYS);
 
       expect(andWhereMock).toHaveBeenCalledWith('se.assigned_user_id = :uid', {
         uid: contractorActor.sub,
       });
+    });
+  });
+
+  describe('ADR-120 ola 8: alcance por permiso, no por categoría (D-1, SR8-08, SR8-09)', () => {
+    const listWith = async (actor: object, permissions: readonly string[] | undefined) => {
+      const andWhereMock = jest.fn().mockReturnThis();
+      mockRunInTenantSchema.mockImplementationOnce(async (_ds, _schema, fn) =>
+        fn({
+          manager: {
+            createQueryBuilder: () => ({
+              where: jest.fn().mockReturnThis(),
+              andWhere: andWhereMock,
+              orderBy: jest.fn().mockReturnThis(),
+              addOrderBy: jest.fn().mockReturnThis(),
+              skip: jest.fn().mockReturnThis(),
+              take: jest.fn().mockReturnThis(),
+              getManyAndCount: jest.fn().mockResolvedValue([[], 0]),
+            }),
+          },
+        } as any),
+      );
+      await service.list({}, actor as any, permissions);
+      return andWhereMock;
+    };
+    const othersEvent = {
+      id: 'evt-020',
+      tenantId: 'tenant-001',
+      assignedUserId: 'another-tech-999',
+      status: ScheduleEventStatus.SCHEDULED,
+    };
+
+    it('sin permisos en el request, solo lo asignado (SR8-08)', async () => {
+      const andWhereMock = await listWith(adminActor, undefined);
+      expect(andWhereMock).toHaveBeenCalledWith('se.assigned_user_id = :uid', {
+        uid: adminActor.sub,
+      });
+    });
+
+    it('un TECHNICIAN con wfm.dispatch.read ve la agenda completa', async () => {
+      const andWhereMock = await listWith(technicianActor, [
+        ...TECHNICIAN_KEYS,
+        AccessPermissionKey.WFM_DISPATCH_READ,
+      ]);
+      expect(andWhereMock).not.toHaveBeenCalledWith(
+        'se.assigned_user_id = :uid',
+        expect.anything(),
+      );
+    });
+
+    it('un ADMIN sin wfm.dispatch.read solo ve lo asignado: decide el permiso', async () => {
+      const andWhereMock = await listWith(adminActor, [AccessPermissionKey.WFM_SCHEDULE_READ]);
+      expect(andWhereMock).toHaveBeenCalledWith('se.assigned_user_id = :uid', {
+        uid: adminActor.sub,
+      });
+    });
+
+    it('getById ajeno sin permisos en el request → 404 igual que inexistente (SR8-08, CA-9)', async () => {
+      mockRunInTenantSchema.mockImplementationOnce(async (_ds, _schema, fn) =>
+        fn({ manager: { findOne: jest.fn().mockResolvedValue(othersEvent) } } as any),
+      );
+      await expect(service.getById('evt-020', adminActor as any, undefined)).rejects.toThrow(
+        new NotFoundException('Evento evt-020 no encontrado'),
+      );
+    });
+
+    it('transitionStatus de un evento ajeno pasa con wfm.dispatch.manage', async () => {
+      const update = jest.fn();
+      mockRunInTenantSchema.mockImplementationOnce(async (_ds, _schema, fn) =>
+        fn({ manager: { findOne: jest.fn().mockResolvedValue(othersEvent), update } } as any),
+      );
+      const result = await service.transitionStatus(
+        'evt-020',
+        { status: ScheduleEventStatus.IN_PROGRESS } as any,
+        technicianActor as any,
+        [...TECHNICIAN_KEYS, AccessPermissionKey.WFM_DISPATCH_MANAGE],
+      );
+      expect(result.status).toBe(ScheduleEventStatus.IN_PROGRESS);
+      expect(update).toHaveBeenCalled();
+    });
+
+    it('transitionStatus ajeno sin wfm.dispatch.manage → 404 con el cuerpo de un id inexistente (SR8-09)', async () => {
+      mockRunInTenantSchema.mockImplementationOnce(async (_ds, _schema, fn) =>
+        fn({
+          manager: { findOne: jest.fn().mockResolvedValue(othersEvent), update: jest.fn() },
+        } as any),
+      );
+      mockRunInTenantSchema.mockImplementationOnce(async (_ds, _schema, fn) =>
+        fn({ manager: { findOne: jest.fn().mockResolvedValue(null), update: jest.fn() } } as any),
+      );
+      const others = await service
+        .transitionStatus(
+          'evt-020',
+          { status: ScheduleEventStatus.IN_PROGRESS } as any,
+          technicianActor as any,
+          TECHNICIAN_KEYS,
+        )
+        .catch((error: NotFoundException) => error.getResponse());
+      const missing = await service
+        .transitionStatus(
+          'evt-020',
+          { status: ScheduleEventStatus.IN_PROGRESS } as any,
+          technicianActor as any,
+          TECHNICIAN_KEYS,
+        )
+        .catch((error: NotFoundException) => error.getResponse());
+      expect(others).toEqual(missing);
     });
   });
 
@@ -524,7 +643,7 @@ describe('ScheduleEventsService', () => {
         return fn(mockQr as any);
       });
 
-      const result = await service.list({ expedienteId }, adminActor as any);
+      const result = await service.list({ expedienteId }, adminActor as any, ADMIN_KEYS);
 
       expect(andWhereMock).toHaveBeenCalledWith('se.expediente_id = :expedienteId', {
         expedienteId,
@@ -559,7 +678,7 @@ describe('ScheduleEventsService', () => {
         return fn(mockQr as any);
       });
 
-      await service.list({ subscriberId } as never, adminActor as any);
+      await service.list({ subscriberId } as never, adminActor as any, ADMIN_KEYS);
 
       expect(mockCrmSubscriberReadPort.findExpedienteId).toHaveBeenCalledWith(
         adminActor.tenantId,
@@ -597,7 +716,7 @@ describe('ScheduleEventsService', () => {
         return fn(mockQr as any);
       });
 
-      await service.list({ from, to }, adminActor as any);
+      await service.list({ from, to }, adminActor as any, ADMIN_KEYS);
 
       expect(andWhereMock).toHaveBeenCalledWith(
         'se.scheduled_start_at < :to AND se.scheduled_end_at > :from',
@@ -626,7 +745,7 @@ describe('ScheduleEventsService', () => {
         return fn(mockQr as any);
       });
 
-      await service.list({ from }, adminActor as any);
+      await service.list({ from }, adminActor as any, ADMIN_KEYS);
 
       expect(andWhereMock).toHaveBeenCalledWith('se.scheduled_end_at > :from', { from });
     });
@@ -654,6 +773,7 @@ describe('ScheduleEventsService', () => {
           'evt-009',
           { status: ScheduleEventStatus.IN_PROGRESS } as any,
           technicianActor as any,
+          TECHNICIAN_KEYS,
         ),
       ).rejects.toThrow(NotFoundException);
     });
@@ -677,9 +797,9 @@ describe('ScheduleEventsService', () => {
         return fn(mockQr as any);
       });
 
-      await expect(service.getById('evt-003', technicianActor as any)).rejects.toThrow(
-        NotFoundException,
-      );
+      await expect(
+        service.getById('evt-003', technicianActor as any, TECHNICIAN_KEYS),
+      ).rejects.toThrow(NotFoundException);
     });
 
     it('should return the event when TECHNICIAN requests their own event', async () => {
@@ -697,7 +817,7 @@ describe('ScheduleEventsService', () => {
         return fn(mockQr as any);
       });
 
-      const result = await service.getById('evt-004', technicianActor as any);
+      const result = await service.getById('evt-004', technicianActor as any, TECHNICIAN_KEYS);
       expect(result.id).toBe('evt-004');
     });
   });
@@ -720,9 +840,9 @@ describe('ScheduleEventsService', () => {
         return fn(mockQr as any);
       });
 
-      await expect(service.getById('evt-005', contractorActor as any)).rejects.toThrow(
-        NotFoundException,
-      );
+      await expect(
+        service.getById('evt-005', contractorActor as any, CONTRACTOR_KEYS),
+      ).rejects.toThrow(NotFoundException);
     });
   });
 

@@ -104,6 +104,7 @@ const ALL = [
   AccessPermissionKey.ASSURANCE_TICKETS_READ,
   AccessPermissionKey.ASSURANCE_TICKETS_MANAGE,
   AccessPermissionKey.WFM_SCHEDULE_READ,
+  AccessPermissionKey.WFM_DISPATCH_READ,
 ];
 
 function ticket(overrides: Partial<AssuranceTicket> & { id: string }): AssuranceTicket {

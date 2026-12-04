@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { Suspense, useEffect, useRef, useState } from 'react';
 import { Menu, Search } from 'lucide-react';
+import { AccessPermissionKey } from '@iwana/shared';
 import {
   cn,
   headerIconControlClassName,
@@ -13,6 +14,7 @@ import {
 import { DropdownUser } from './DropdownUser';
 import { ThemeToggle } from './ThemeToggle';
 import { NotificationBell } from './NotificationBell';
+import { usePermissions } from '@/components/access-control/permissions-context';
 import { GlobalSearch } from '@/components/search/GlobalSearch';
 import { useMinWidth } from '@/lib/useMinWidth';
 
@@ -41,6 +43,10 @@ export const TopHeader = ({
   const searchTriggerRef = useRef<HTMLButtonElement>(null);
   const wasMobileOpen = useRef(mobileOpen);
   const isDesktop = useMinWidth(1024);
+  // La caja de búsqueda global se ofrece solo con `portal.search.use` (ADR-120 ola 8, D-8).
+  const { status: permissionsStatus, hasPermission } = usePermissions();
+  const canSearch = hasPermission(AccessPermissionKey.PORTAL_SEARCH_USE);
+  const isCheckingSearch = permissionsStatus === 'loading';
   // Escritorio: el popover abierto eleva el header. Móvil: la hoja a pantalla completa.
   const [searchOpen, setSearchOpen] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -158,30 +164,32 @@ export const TopHeader = ({
 
         {/* CENTRO: una sola instancia de GlobalSearch; bajo 1024 px vive en la hoja ShellSearchSheet */}
         <div className="mx-6 flex-1 max-w-lg max-lg:hidden">
-          {isDesktop ? (
+          {canSearch && isDesktop ? (
             <Suspense fallback={<SearchFieldFallback />}>
               <GlobalSearch onOpenChange={setSearchOpen} />
             </Suspense>
-          ) : (
+          ) : canSearch || isCheckingSearch ? (
             <SearchFieldFallback />
-          )}
+          ) : null}
         </div>
 
         {/* DERECHA: acciones + usuario */}
         <div className="flex items-center gap-2">
-          <Tooltip label="Buscar" side="bottom">
-            <button
-              ref={searchTriggerRef}
-              type="button"
-              aria-label="Buscar"
-              aria-expanded={sheetOpen}
-              aria-controls="shell-search-sheet"
-              onClick={() => setSheetOpen(true)}
-              className={cn(headerIconControlClassName, interactiveFocusClassName, 'lg:hidden')}
-            >
-              <Search className="h-5 w-5" aria-hidden="true" />
-            </button>
-          </Tooltip>
+          {canSearch ? (
+            <Tooltip label="Buscar" side="bottom">
+              <button
+                ref={searchTriggerRef}
+                type="button"
+                aria-label="Buscar"
+                aria-expanded={sheetOpen}
+                aria-controls="shell-search-sheet"
+                onClick={() => setSheetOpen(true)}
+                className={cn(headerIconControlClassName, interactiveFocusClassName, 'lg:hidden')}
+              >
+                <Search className="h-5 w-5" aria-hidden="true" />
+              </button>
+            </Tooltip>
+          ) : null}
 
           <ThemeToggle withTooltip />
 
@@ -191,21 +199,26 @@ export const TopHeader = ({
         </div>
       </div>
 
-      <ShellSearchSheet
-        open={sheetOpen}
-        onClose={() => setSheetOpen(false)}
-        title="Buscar"
-        closeLabel="Cerrar búsqueda"
-        triggerRef={searchTriggerRef}
-      >
-        <Suspense fallback={<SearchFieldFallback />}>
-          <GlobalSearch variant="sheet" onNavigate={() => setSheetOpen(false)} />
-        </Suspense>
-      </ShellSearchSheet>
+      {canSearch ? (
+        <ShellSearchSheet
+          open={sheetOpen}
+          onClose={() => setSheetOpen(false)}
+          title="Buscar"
+          closeLabel="Cerrar búsqueda"
+          triggerRef={searchTriggerRef}
+        >
+          <Suspense fallback={<SearchFieldFallback />}>
+            <GlobalSearch variant="sheet" onNavigate={() => setSheetOpen(false)} />
+          </Suspense>
+        </ShellSearchSheet>
+      ) : null}
     </header>
   );
 };
 
 const SearchFieldFallback = () => (
-  <div className="h-11 rounded-lg border border-gray-200 bg-white dark:border-dark-border-2 dark:bg-dark-surface-3" />
+  <div
+    data-testid="search-field-fallback"
+    className="h-11 rounded-lg border border-gray-200 bg-white dark:border-dark-border-2 dark:bg-dark-surface-3"
+  />
 );

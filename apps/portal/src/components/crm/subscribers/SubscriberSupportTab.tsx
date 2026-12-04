@@ -31,7 +31,6 @@ import { getAssuranceTicketPath } from '@/components/assurance/assurance-routes'
 import { formatContractAlias, formatSubscriberName } from './subscriber-ui';
 import { SUBSCRIBER_TICKETS_PANEL_ID, SubscriberTicketsSection } from './SubscriberTicketsSection';
 import {
-  SUBSCRIBER_VISITS_PANEL_ID,
   SubscriberVisitsSection,
   isOpenVisitEntry,
   type VisitEntry,
@@ -169,10 +168,6 @@ function pickEntryTicket(tickets: readonly AssuranceTicket[]): AssuranceTicket |
   return tickets[0] ?? null;
 }
 
-/** Roles que el endpoint de próximas visitas acepta (contrato v1.0); además del permiso (CA-15). */
-// atajo: espejo del techo @Roles de GET wfm/subscribers/:id/upcoming-visits, se retira en la ola de WFM
-const UPCOMING_VISITS_ROLES = new Set<string>([UserRole.ADMIN, UserRole.NOC, UserRole.SUPPORT]);
-
 /** Resultado cumplido cuya carga es un arreglo: lo demás cuenta como fallo de carga. */
 function isFulfilledList<T>(
   result: PromiseSettledResult<T[]>,
@@ -198,13 +193,14 @@ export function SubscriberSupportTab({
   const { hasPermission } = usePermissions();
   const canReadTickets = hasAnyOf(hasPermission, TICKETS_READ_PERMISSIONS);
   const canManageTickets = hasPermission(AccessPermissionKey.ASSURANCE_TICKETS_MANAGE);
-  const canReadVisits = hasPermission(AccessPermissionKey.WFM_SCHEDULE_READ);
+  const canReadDispatch = hasPermission(AccessPermissionKey.WFM_DISPATCH_READ);
+  // El historial de visitas lee solicitudes (`dispatch.read`) y eventos (`schedule.read`): exige ambas.
+  const canReadVisits = canReadDispatch && hasPermission(AccessPermissionKey.WFM_SCHEDULE_READ);
   const canManageWfmSchedule = hasPermission(AccessPermissionKey.WFM_SCHEDULE_MANAGE);
   const canReadUsers = hasPermission(AccessPermissionKey.USERS_READ);
   const role = useOptionalAuth()?.user?.role;
-  // La franja solo se ofrece a quien el servidor la entrega: rol y permiso (CA-15).
-  const canReadUpcomingVisits =
-    canReadVisits && !subscriber.privacyRestricted && !!role && UPCOMING_VISITS_ROLES.has(role);
+  // La franja solo se ofrece a quien el servidor la entrega: `dispatch.read` (CA-15).
+  const canReadUpcomingVisits = canReadDispatch && !subscriber.privacyRestricted;
   // Nombres de responsables al montar, en paralelo con la lista (spec §12 paso 1, CA-4).
   const shouldLoadUsers =
     !subscriber.privacyRestricted && (canManageTickets || (canReadTickets && canReadUsers));
@@ -532,14 +528,10 @@ export function SubscriberSupportTab({
     }
     return ids;
   }, [upcoming]);
+  // La cifra solo existe con la franja (o con historial, que exige `dispatch.read`): lleva a la franja.
   const showVisits = useCallback(() => {
-    if (canReadUpcomingVisits) {
-      focusPanelHeading(SUBSCRIBER_UPCOMING_VISITS_PANEL_ID);
-      return;
-    }
-    setHistoryOpen(true);
-    focusPanelHeading(SUBSCRIBER_VISITS_PANEL_ID);
-  }, [canReadUpcomingVisits]);
+    focusPanelHeading(SUBSCRIBER_UPCOMING_VISITS_PANEL_ID);
+  }, []);
   // La visita de un ticket abre ese ticket en la pestaña (vista dividida o panel), con `ticket=`.
   const openTicketFromVisit = useCallback(
     (ticketId: string, opener: HTMLButtonElement) => {

@@ -47,6 +47,12 @@ import {
   ACCESS_OLA7_235_TEMPLATE_REMOVED,
   OLA7_235_CEILINGS,
 } from '../../../../../packages/database/src/migrations/tenant/235_access_governance_keys';
+import {
+  ACCESS_OLA8_236_CATALOG,
+  ACCESS_OLA8_236_REDEFINED_PREVIOUS,
+  ACCESS_OLA8_236_TEMPLATE_ADDED,
+  OLA8_236_CEILINGS,
+} from '../../../../../packages/database/src/migrations/tenant/236_access_wfm_search_keys';
 
 const MODULES_ROOT = join(__dirname, '..');
 
@@ -370,7 +376,8 @@ describe('invariante catálogo MOD00_ACCESS_V2', () => {
     // +18: la ola 5 suma 18 claves de oportunidades, contratos y cotizaciones (migración 233).
     // +8: la ola 6 suma 8 claves de comercial e impuestos (migración 234).
     // +16: la ola 7 suma 16 claves de gobierno y transversales, una de ellas ADMIN_ONLY (migración 235).
-    expect(ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2[UserRole.ADMIN]).toHaveLength(145);
+    // +7: la ola 8 suma 6 claves de WFM y `portal.search.use` (migración 236).
+    expect(ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2[UserRole.ADMIN]).toHaveLength(152);
     const promoted = [
       AccessPermissionKey.COMMERCIAL_CATALOG_READ,
       AccessPermissionKey.COMMERCIAL_CATALOG_MANAGE,
@@ -566,6 +573,10 @@ const CONTROLLERS_WITHOUT_ROLES_CEILING = [
   'configuration/configuration.controller.ts',
   'media/media.controller.ts',
   'parties/parties.controller.ts',
+  // Ola 8 (ADR-120): agenda, órdenes y solicitudes de visita, y la búsqueda global del portal.
+  'wfm/wfm.controller.ts',
+  'wfm/wfm-subscriber-visits.controller.ts',
+  'search/portal/portal-search.controller.ts',
 ];
 /**
  * Organización conserva `@Roles(ADMIN)` solo en las dos rutas `ADMIN_ONLY` de asignaciones
@@ -606,7 +617,7 @@ describe('invariante Fase 2 — doble guard y excepciones D7', () => {
     AccessPermissionKey.BILLING_DASHBOARD_READ,
   ];
 
-  it('todo handler con @Permissions declara también @Roles, salvo los controladores sin techo (olas 1 a 7)', () => {
+  it('todo handler con @Permissions declara también @Roles, salvo los controladores sin techo (olas 1 a 8)', () => {
     const violators = handlers.filter(
       (h) => h.permissions.length > 0 && h.roles.length === 0 && !withoutRolesCeiling(h.file),
     );
@@ -904,11 +915,12 @@ describe('migración 230 frente a la constante (ADR-120 ola 2)', () => {
         ...Object.keys(OLA5_233_CEILINGS),
         ...Object.keys(OLA6_234_CEILINGS),
         ...Object.keys(OLA7_235_CEILINGS),
+        ...Object.keys(OLA8_236_CEILINGS),
       ].sort(),
     );
   });
 
-  it('el techo con el que el API levanta suspensiones es el de la 230 a la 235 (C4)', () => {
+  it('el techo con el que el API levanta suspensiones es el de la 230 a la 236 (C4)', () => {
     const sorted = (map: Record<string, readonly string[]>) =>
       Object.fromEntries(Object.entries(map).map(([key, roles]) => [key, [...roles].sort()]));
     expect(sorted(SUSPENSION_CEILINGS)).toEqual(
@@ -919,6 +931,7 @@ describe('migración 230 frente a la constante (ADR-120 ola 2)', () => {
         ...OLA5_233_CEILINGS,
         ...OLA6_234_CEILINGS,
         ...OLA7_235_CEILINGS,
+        ...OLA8_236_CEILINGS,
       }),
     );
   });
@@ -1093,6 +1106,199 @@ describe('migración 235 frente a la constante (ADR-120 ola 7)', () => {
   });
 });
 
+describe('claves de WFM y búsqueda global (ADR-120 ola 8, B1)', () => {
+  const K8 = AccessPermissionKey;
+  const ola8New = [
+    K8.WFM_DISPATCH_READ,
+    K8.WFM_DISPATCH_MANAGE,
+    K8.WFM_VISIT_REQUESTS_READ,
+    K8.WFM_VISIT_REQUESTS_MANAGE,
+    K8.WFM_PLANNING_READ,
+    K8.WFM_EVENTUALITIES_MANAGE,
+    K8.PORTAL_SEARCH_USE,
+  ];
+  const wfmKeys = [K8.WFM_SCHEDULE_READ, K8.WFM_SCHEDULE_MANAGE, K8.WFM_WORK_ORDERS_EXECUTE];
+  const touched = new Set<AccessPermissionKey>([...ola8New, ...wfmKeys]);
+  const template = (role: UserRole) =>
+    MOD00_ACCESS_V2_SYSTEM_ROLE_TEMPLATES.find((entry) => entry.baseRoleConstraint === role);
+
+  it('las 7 claves nuevas son ASSIGNABLE, de wfm salvo la búsqueda, con finalidad y descripción ≤ 240', () => {
+    for (const key of ola8New) {
+      const entry = MOD00_ACCESS_V2_CATALOG.find((candidate) => candidate.permissionKey === key);
+      expect({ key, availability: entry?.availability }).toEqual({
+        key,
+        availability: AccessPermissionAvailability.ASSIGNABLE,
+      });
+      expect(entry?.moduleKey).toBe(key === K8.PORTAL_SEARCH_USE ? 'search' : 'wfm');
+      expect(entry?.description.length ?? 0).toBeLessThanOrEqual(240);
+    }
+    // SR8-07: todas, y también `schedule.manage` y `work_orders.execute`, devuelven datos personales.
+    for (const key of touched) {
+      expect({ key, purpose: (PERSONAL_DATA_PERMISSION_PURPOSES[key]?.length ?? 0) > 20 }).toEqual({
+        key,
+        purpose: true,
+      });
+    }
+    const execute = MOD00_ACCESS_V2_CATALOG.find(
+      (entry) => entry.permissionKey === K8.WFM_WORK_ORDERS_EXECUTE,
+    );
+    expect(execute?.description).not.toMatch(/asignadas$/u);
+    expect(execute?.description).toContain('wfm.dispatch.manage');
+  });
+
+  it('cada plantilla lleva exactamente las claves WFM y de búsqueda de la tabla congelada', () => {
+    const expected: Partial<Record<UserRole, AccessPermissionKey[]>> = {
+      [UserRole.NOC]: [...touched].filter(
+        (key) => key !== K8.WFM_SCHEDULE_MANAGE && key !== K8.WFM_EVENTUALITIES_MANAGE,
+      ),
+      [UserRole.SUPPORT]: [...touched].filter(
+        (key) => key !== K8.WFM_SCHEDULE_MANAGE && key !== K8.WFM_EVENTUALITIES_MANAGE,
+      ),
+      [UserRole.SALES]: [
+        K8.WFM_VISIT_REQUESTS_READ,
+        K8.WFM_VISIT_REQUESTS_MANAGE,
+        K8.WFM_PLANNING_READ,
+        K8.PORTAL_SEARCH_USE,
+      ],
+      [UserRole.TECHNICIAN]: [
+        K8.WFM_SCHEDULE_READ,
+        K8.WFM_WORK_ORDERS_EXECUTE,
+        K8.WFM_PLANNING_READ,
+        K8.PORTAL_SEARCH_USE,
+      ],
+      [UserRole.CONTRACTOR]: [
+        K8.WFM_SCHEDULE_READ,
+        K8.WFM_WORK_ORDERS_EXECUTE,
+        K8.WFM_PLANNING_READ,
+        K8.PORTAL_SEARCH_USE,
+      ],
+      [UserRole.ACCOUNTANT]: [K8.PORTAL_SEARCH_USE],
+      [UserRole.AUDITOR]: [K8.PORTAL_SEARCH_USE],
+      [UserRole.HR]: [],
+      [UserRole.ADMIN]: [...touched],
+    };
+    for (const [role, keys] of Object.entries(expected) as Array<
+      [UserRole, AccessPermissionKey[]]
+    >) {
+      expect({
+        role,
+        keys: (template(role)?.permissionKeys ?? []).filter((key) => touched.has(key)).sort(),
+      }).toEqual({ role, keys: [...keys].sort() });
+    }
+  });
+
+  it('los techos de suspensión son los de SR8-04 y ninguna plantilla los excede', () => {
+    expect(
+      Object.fromEntries(
+        [...touched].sort().map((key) => [key, [...(SUSPENSION_CEILINGS[key] ?? [])].sort()]),
+      ),
+    ).toEqual({
+      [K8.PORTAL_SEARCH_USE]: [
+        UserRole.ACCOUNTANT,
+        UserRole.AUDITOR,
+        UserRole.CONTRACTOR,
+        UserRole.NOC,
+        UserRole.SALES,
+        UserRole.SUPPORT,
+        UserRole.TECHNICIAN,
+      ],
+      [K8.WFM_DISPATCH_MANAGE]: [UserRole.NOC, UserRole.SUPPORT],
+      [K8.WFM_DISPATCH_READ]: [UserRole.NOC, UserRole.SUPPORT],
+      [K8.WFM_EVENTUALITIES_MANAGE]: [],
+      [K8.WFM_PLANNING_READ]: [
+        UserRole.CONTRACTOR,
+        UserRole.NOC,
+        UserRole.SALES,
+        UserRole.SUPPORT,
+        UserRole.TECHNICIAN,
+      ],
+      [K8.WFM_SCHEDULE_MANAGE]: [UserRole.NOC, UserRole.SALES, UserRole.SUPPORT],
+      [K8.WFM_SCHEDULE_READ]: [
+        UserRole.CONTRACTOR,
+        UserRole.NOC,
+        UserRole.SUPPORT,
+        UserRole.TECHNICIAN,
+      ],
+      [K8.WFM_VISIT_REQUESTS_MANAGE]: [UserRole.NOC, UserRole.SALES, UserRole.SUPPORT],
+      [K8.WFM_VISIT_REQUESTS_READ]: [UserRole.NOC, UserRole.SALES, UserRole.SUPPORT],
+      [K8.WFM_WORK_ORDERS_EXECUTE]: [
+        UserRole.CONTRACTOR,
+        UserRole.NOC,
+        UserRole.SUPPORT,
+        UserRole.TECHNICIAN,
+      ],
+    });
+    for (const entry of MOD00_ACCESS_V2_SYSTEM_ROLE_TEMPLATES) {
+      if (entry.baseRoleConstraint === UserRole.ADMIN) continue;
+      for (const key of entry.permissionKeys.filter((candidate) => touched.has(candidate))) {
+        expect({ role: entry.baseRoleConstraint, key, inCeiling: true }).toEqual({
+          role: entry.baseRoleConstraint,
+          key,
+          inCeiling: (SUSPENSION_CEILINGS[key] ?? []).includes(entry.baseRoleConstraint),
+        });
+      }
+    }
+  });
+});
+
+describe('migración 236 frente a la constante (ADR-120 ola 8)', () => {
+  const olaKeys = new Set<string>(ACCESS_OLA8_236_CATALOG.map(([key]) => key));
+
+  it('siembra las mismas claves, módulo, acción, descripción y finalidad', () => {
+    expect(ACCESS_OLA8_236_CATALOG).toHaveLength(9);
+    for (const [key, moduleKey, action, description, purpose] of ACCESS_OLA8_236_CATALOG) {
+      expect(MOD00_ACCESS_V2_CATALOG.find((entry) => entry.permissionKey === key)).toMatchObject({
+        moduleKey,
+        action,
+        description,
+        availability: AccessPermissionAvailability.ASSIGNABLE,
+      });
+      expect(PERSONAL_DATA_PERMISSION_PURPOSES[key as AccessPermissionKey]).toBe(purpose);
+    }
+    // `down()` restaura lo que tenían en la V1 del catálogo las dos que ya existían.
+    for (const [
+      key,
+      description,
+      purpose,
+      moduleKey,
+      action,
+    ] of ACCESS_OLA8_236_REDEFINED_PREVIOUS) {
+      expect(MOD00_ACCESS_V1_CATALOG.find((entry) => entry.permissionKey === key)).toMatchObject({
+        moduleKey,
+        action,
+        description,
+      });
+      expect(purpose).toBeNull();
+    }
+  });
+
+  it('cada una de las 9 plantillas queda en la constante como la deja la 236', () => {
+    // Lo que cada plantilla tenía de la ola antes de la 236 (la matriz V2 de la ola 7).
+    const K = AccessPermissionKey;
+    const before: Partial<Record<UserRole, string[]>> = {
+      [UserRole.ADMIN]: [K.WFM_SCHEDULE_READ, K.WFM_SCHEDULE_MANAGE, K.WFM_WORK_ORDERS_EXECUTE],
+      [UserRole.NOC]: [K.WFM_SCHEDULE_READ],
+      [UserRole.SUPPORT]: [K.WFM_SCHEDULE_READ],
+      [UserRole.TECHNICIAN]: [K.WFM_SCHEDULE_READ, K.WFM_WORK_ORDERS_EXECUTE],
+      [UserRole.CONTRACTOR]: [K.WFM_SCHEDULE_READ, K.WFM_WORK_ORDERS_EXECUTE],
+    };
+    const touched = new Set<string>([...olaKeys, K.WFM_SCHEDULE_READ]);
+    expect(MOD00_ACCESS_V2_SYSTEM_ROLE_TEMPLATES).toHaveLength(9);
+    for (const template of MOD00_ACCESS_V2_SYSTEM_ROLE_TEMPLATES) {
+      const role = template.baseRoleConstraint;
+      expect({
+        role,
+        keys: template.permissionKeys.filter((key) => touched.has(key)).sort(),
+      }).toEqual({
+        role,
+        keys: [
+          ...new Set([...(before[role] ?? []), ...(ACCESS_OLA8_236_TEMPLATE_ADDED[role] ?? [])]),
+        ].sort(),
+      });
+    }
+  });
+});
+
 describe('permiso de cortesías (spec MOD14 2026-11-12 D5)', () => {
   const key = AccessPermissionKey.BILLING_COURTESIES_MANAGE;
   const granted = [UserRole.ADMIN, UserRole.ACCOUNTANT];
@@ -1182,7 +1388,8 @@ describe('autoridad por permiso: ADMIN_ONLY y datos personales (ADR-120, PRD-MOD
     // 68: la ola 4 suma 10 claves de tareas, órdenes y soporte (migración 232).
     // 79: la ola 5 suma 11 claves de oportunidades, contratos y cotizaciones (migración 233).
     // 86: la ola 7 suma 7 claves de usuarios, auditoría y terceros (migración 235).
-    expect(marked).toHaveLength(86);
+    // 95: la ola 8 suma las 7 nuevas, `wfm.schedule.manage` y `wfm.work_orders.execute` (SR8-07).
+    expect(marked).toHaveLength(95);
     expect(marked).not.toContain(AccessPermissionKey.CRM_SUBSCRIBERS_MANAGE);
     expect(marked).not.toContain(AccessPermissionKey.CRM_CONTRACTS_PENDING_SIGNATURE_NOTIFY);
     const catalogKeys = new Set<string>(
@@ -1207,6 +1414,7 @@ describe('autoridad por permiso: ADMIN_ONLY y datos personales (ADR-120, PRD-MOD
       ...ACCESS_OLA4_232_CATALOG.map(([key]) => key),
       ...ACCESS_OLA5_233_CATALOG.map(([key]) => key),
       ...ACCESS_OLA7_235_CATALOG.map(([key]) => key),
+      ...ACCESS_OLA8_236_CATALOG.map(([key]) => key),
     ]);
     seededBy228.delete(AccessPermissionKey.CRM_SUBSCRIBERS_READ);
     // `users.read` ya lo sembraba la 225: la 235 solo cambia su descripción.

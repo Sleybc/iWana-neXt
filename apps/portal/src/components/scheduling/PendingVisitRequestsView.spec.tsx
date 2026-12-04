@@ -1,11 +1,13 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import {
+  AccessPermissionKey,
   UserRole,
   VisitRequestStatus,
   WorkOrderPriority,
   WorkOrderSourceContext,
   WfmWorkType,
 } from '@iwana/shared';
+import { wfmPermissionsTestState } from '@/test-utils/wfm-permissions';
 import { PendingVisitRequestsView } from './PendingVisitRequestsView';
 
 const useOperatingWindowMock = jest.fn();
@@ -47,6 +49,15 @@ jest.mock('next/navigation', () => ({
 
 jest.mock('@/components/auth/AuthProvider', () => ({
   useAuth: () => useAuthMock(),
+}));
+
+// Los permisos salen de las plantillas estándar según el tipo de usuario de la prueba, o del
+// conjunto exacto de `wfmPermissionsTestState.override`.
+jest.mock('@/components/access-control/permissions-context', () => ({
+  usePermissions: () =>
+    jest
+      .requireActual<typeof import('@/test-utils/wfm-permissions')>('@/test-utils/wfm-permissions')
+      .wfmPermissionsContextFor(useAuthMock()?.user?.role),
 }));
 
 jest.mock('@/lib/api-client', () => {
@@ -203,6 +214,7 @@ function buildEligibleAssignee(overrides: Record<string, unknown> = {}) {
 describe('PendingVisitRequestsView', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    wfmPermissionsTestState.override = null;
     replaceMock.mockReset();
     searchParamsMock = new URLSearchParams();
     useOperatingWindowMock.mockReturnValue({
@@ -325,7 +337,7 @@ describe('PendingVisitRequestsView', () => {
     expect(await screen.findByText('Modo comercial asistido')).toBeInTheDocument();
     expect(await screen.findByText('Define duración y búsqueda')).toBeInTheDocument();
     expect(
-      screen.getByText(/Tu rol comercial no tiene acceso a la agenda detallada\./i),
+      screen.getByText(/Tu acceso actual no incluye la agenda detallada\./i),
     ).toBeInTheDocument();
     expect(
       screen.queryByRole('link', { name: 'abrir la agenda detallada' }),
@@ -338,6 +350,60 @@ describe('PendingVisitRequestsView', () => {
         sector: 'Chapinero',
       }),
     );
+  });
+
+  it('B4: el modo de solo origen CRM sale de no tener `dispatch.read`, no del tipo de usuario', async () => {
+    useAuthMock.mockReturnValue({ user: buildAuthUser(UserRole.ADMIN), isLoading: false });
+    wfmPermissionsTestState.override = new Set([
+      AccessPermissionKey.WFM_VISIT_REQUESTS_READ,
+      AccessPermissionKey.WFM_VISIT_REQUESTS_MANAGE,
+    ]);
+
+    render(<PendingVisitRequestsView />);
+
+    expect(await screen.findByText('Modo comercial asistido')).toBeInTheDocument();
+    expect(wfmApi.visitRequests.list).not.toHaveBeenCalled();
+  });
+
+  it('B4: sin `visit_requests.manage` el flujo desde una oportunidad no crea la solicitud', async () => {
+    useAuthMock.mockReturnValue({ user: buildAuthUser(UserRole.ADMIN), isLoading: false });
+    wfmPermissionsTestState.override = new Set([
+      AccessPermissionKey.WFM_VISIT_REQUESTS_READ,
+      AccessPermissionKey.WFM_PLANNING_READ,
+    ]);
+    searchParamsMock = new URLSearchParams({
+      expedienteId: '550e8400-e29b-41d4-a716-446655440111',
+    });
+
+    render(<PendingVisitRequestsView />);
+
+    expect(
+      await screen.findByText('Tu acceso actual no permite esta acción en la bandeja de visitas.'),
+    ).toBeInTheDocument();
+    expect(wfmApi.visitRequests.create).not.toHaveBeenCalled();
+  });
+
+  it('B4: sin `planning.read` no consulta los responsables elegibles', async () => {
+    useAuthMock.mockReturnValue({ user: buildAuthUser(UserRole.ADMIN), isLoading: false });
+    wfmPermissionsTestState.override = new Set([
+      AccessPermissionKey.WFM_DISPATCH_READ,
+      AccessPermissionKey.WFM_VISIT_REQUESTS_READ,
+    ]);
+
+    render(<PendingVisitRequestsView />);
+
+    await waitFor(() => expect(wfmApi.visitRequests.list).toHaveBeenCalled());
+    expect(wfmApi.eligibleAssignees.list).not.toHaveBeenCalled();
+  });
+
+  it('B4: sin `dispatch.read` ni `visit_requests.read` la bandeja queda restringida', async () => {
+    useAuthMock.mockReturnValue({ user: buildAuthUser(UserRole.ADMIN), isLoading: false });
+    wfmPermissionsTestState.override = new Set([AccessPermissionKey.WFM_SCHEDULE_READ]);
+
+    render(<PendingVisitRequestsView />);
+
+    expect(await screen.findByText('Acceso restringido')).toBeInTheDocument();
+    expect(wfmApi.visitRequests.list).not.toHaveBeenCalled();
   });
 
   it('hidrata status=READY_TO_SCHEDULE desde la dirección (CA-V2-05 / I-2)', async () => {

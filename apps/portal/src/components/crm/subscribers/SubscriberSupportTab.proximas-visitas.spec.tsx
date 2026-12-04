@@ -97,6 +97,7 @@ const ALL = [
   AccessPermissionKey.ASSURANCE_TICKETS_READ,
   AccessPermissionKey.ASSURANCE_TICKETS_MANAGE,
   AccessPermissionKey.WFM_SCHEDULE_READ,
+  AccessPermissionKey.WFM_DISPATCH_READ,
 ];
 
 function ticket(overrides: Partial<AssuranceTicket> & { id: string }): AssuranceTicket {
@@ -359,20 +360,43 @@ describe('SubscriberSupportTab — próximas visitas y lista densa (P3)', () => 
     });
 
     it.each([
-      ['un rol sin acceso al endpoint', UserRole.TECHNICIAN, ALL],
-      ['sin sesión resuelta', null, ALL],
       [
-        'sin permiso de lectura de programación',
-        UserRole.SUPPORT,
-        [AccessPermissionKey.ASSURANCE_TICKETS_READ],
+        'solo lectura de programación, sin despacho (técnico)',
+        [
+          AccessPermissionKey.ASSURANCE_TICKETS_READ,
+          AccessPermissionKey.ASSURANCE_TICKETS_MANAGE,
+          AccessPermissionKey.WFM_SCHEDULE_READ,
+        ],
       ],
-    ])('CA-15: con %s no se ofrece la franja ni se consulta', async (_label, role, permissions) => {
-      mockAuth.current = role ? { user: { role } } : null;
+      ['sin permiso de despacho', [AccessPermissionKey.ASSURANCE_TICKETS_READ]],
+    ])('CA-15: con %s no se ofrece la franja ni se consulta', async (_label, permissions) => {
       mockPermissions.current = new Set(permissions);
       render(<SubscriberSupportTab subscriber={subscriber} />);
       await waitFor(() => expect(ticketRows()).toHaveLength(2));
       expect(screen.queryByRole('heading', { name: 'Próximas visitas' })).not.toBeInTheDocument();
       expect(wfmApi.subscriberUpcomingVisits).not.toHaveBeenCalled();
+    });
+
+    it('D-4: con `dispatch.read` se consulta la franja sin depender del tipo de usuario', async () => {
+      mockAuth.current = { user: { role: UserRole.TECHNICIAN } };
+      mockPermissions.current = new Set(ALL);
+      render(<SubscriberSupportTab subscriber={subscriber} />);
+      await waitFor(() => expect(ticketRows()).toHaveLength(2));
+      expect(await screen.findByRole('heading', { name: 'Próximas visitas' })).toBeInTheDocument();
+      expect(wfmApi.subscriberUpcomingVisits).toHaveBeenCalled();
+    });
+
+    it('con solo `dispatch.read` hay franja, pero no se consulta el historial', async () => {
+      mockPermissions.current = new Set([
+        AccessPermissionKey.ASSURANCE_TICKETS_READ,
+        AccessPermissionKey.ASSURANCE_TICKETS_MANAGE,
+        AccessPermissionKey.WFM_DISPATCH_READ,
+      ]);
+      render(<SubscriberSupportTab subscriber={subscriber} />);
+      await waitFor(() => expect(ticketRows()).toHaveLength(2));
+      expect(await screen.findByRole('heading', { name: 'Próximas visitas' })).toBeInTheDocument();
+      expect(wfmApi.visitRequests.list).not.toHaveBeenCalled();
+      expect(wfmApi.events.list).not.toHaveBeenCalled();
     });
 
     it('CA-17: con 3 visitas muestra 2 en una línea y «+1 más» despliega la tercera con su detalle', async () => {

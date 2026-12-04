@@ -9,19 +9,21 @@ import { Test } from '@nestjs/testing';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import request from 'supertest';
 import {
+  AccessPermissionKey,
   PlatformRole,
   PortalSearchRateLimitedSchema,
   PortalSearchResponseSchema,
   UserRole,
 } from '@iwana/shared';
+import { PermissionsGuard } from '../../access-control/guards/permissions.guard';
+import { EffectivePermissionsService } from '../../access-control/services/effective-permissions.service';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
-import { RolesGuard } from '../../auth/guards/roles.guard';
 import type { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
 import { PortalSearchController } from './portal-search.controller';
 import { PortalSearchService } from './portal-search.service';
 
 const tokens: Record<string, JwtPayload> = {
-  // HR existe como rol de tenant, pero ningún listado canónico de la búsqueda lo admite.
+  // HR: su plantilla no trae portal.search.use (ADR-120 ola 8, D-8).
   'Bearer tenant-hr': {
     sub: 'hr-sub',
     email: 'hash',
@@ -51,7 +53,7 @@ const tokens: Record<string, JwtPayload> = {
   },
 };
 
-/** Doble del JwtAuthGuard: el RolesGuard real decide la frontera tenant/plataforma. */
+/** Doble del JwtAuthGuard: el AudienceGuard real decide la frontera tenant/plataforma. */
 class FakeJwtAuthGuard implements CanActivate {
   canActivate(context: ExecutionContext): boolean {
     const req = context
@@ -67,11 +69,16 @@ class FakeJwtAuthGuard implements CanActivate {
 describe('POST /portal/search (HTTP)', () => {
   let app: INestApplication;
   const portalSearchService = { search: jest.fn() };
+  const effectivePermissions = { getEffectivePermissionsForUser: jest.fn() };
 
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({
       controllers: [PortalSearchController],
-      providers: [{ provide: PortalSearchService, useValue: portalSearchService }, RolesGuard],
+      providers: [
+        { provide: PortalSearchService, useValue: portalSearchService },
+        { provide: EffectivePermissionsService, useValue: effectivePermissions },
+        PermissionsGuard,
+      ],
     })
       .overrideGuard(JwtAuthGuard)
       .useClass(FakeJwtAuthGuard)
@@ -86,6 +93,20 @@ describe('POST /portal/search (HTTP)', () => {
 
   beforeEach(() => {
     portalSearchService.search.mockReset();
+    effectivePermissions.getEffectivePermissionsForUser.mockResolvedValue([
+      AccessPermissionKey.PORTAL_SEARCH_USE,
+    ]);
+  });
+
+  it('sin portal.search.use recibe 403 sea cual sea la categoría (ADR-120 ola 8, D-8)', async () => {
+    effectivePermissions.getEffectivePermissionsForUser.mockResolvedValue([]);
+    const response = await request(app.getHttpServer())
+      .post('/portal/search')
+      .set('Authorization', 'Bearer tenant-support')
+      .send({ q: 'Titular' });
+
+    expect(response.status).toBe(403);
+    expect(portalSearchService.search).not.toHaveBeenCalled();
   });
 
   it('un token de plataforma recibe 403 y el servicio no se llama (D1, H3)', async () => {
@@ -98,7 +119,10 @@ describe('POST /portal/search (HTTP)', () => {
     expect(portalSearchService.search).not.toHaveBeenCalled();
   });
 
-  it('un rol que ningún proveedor admite recibe 403 antes de llegar al servicio (I-1)', async () => {
+  it('HR sin portal.search.use recibe 403 antes de llegar al servicio (D-8)', async () => {
+    effectivePermissions.getEffectivePermissionsForUser.mockResolvedValue([
+      AccessPermissionKey.CRM_SUBSCRIBERS_LIST,
+    ]);
     const response = await request(app.getHttpServer())
       .post('/portal/search')
       .set('Authorization', 'Bearer tenant-hr')
@@ -106,6 +130,29 @@ describe('POST /portal/search (HTTP)', () => {
 
     expect(response.status).toBe(403);
     expect(portalSearchService.search).not.toHaveBeenCalled();
+  });
+
+  it('HR con un rol de empresa con portal.search.use llega al servicio, que decide los grupos por permiso (D-8)', async () => {
+    effectivePermissions.getEffectivePermissionsForUser.mockResolvedValue([
+      AccessPermissionKey.PORTAL_SEARCH_USE,
+      AccessPermissionKey.CRM_SUBSCRIBERS_LIST,
+    ]);
+    portalSearchService.search.mockResolvedValue({
+      q: 'Titular',
+      queryKind: 'text',
+      exactMatch: null,
+      groups: [],
+    });
+    const response = await request(app.getHttpServer())
+      .post('/portal/search')
+      .set('Authorization', 'Bearer tenant-hr')
+      .send({ q: 'Titular' });
+
+    expect(response.status).toBe(200);
+    expect(portalSearchService.search).toHaveBeenCalledWith(tokens['Bearer tenant-hr'], {
+      q: 'Titular',
+      limit: 5,
+    });
   });
 
   it('responde 200 con el contrato v2 y el término solo en el cuerpo', async () => {

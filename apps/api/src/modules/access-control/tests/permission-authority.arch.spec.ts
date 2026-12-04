@@ -101,20 +101,10 @@ describe('Gate de autoridad por permiso en las rutas de tenant', () => {
     // una orden (marcador D-1, SR2-01) y los textos legales y finalidades vigentes, que ahora exigen
     // `privacy.reference.read`. La ola 5 saca las 14 rutas de atribución, responsabilidad, cobertura,
     // soportes, consentimientos, intentos de contacto y línea de tiempo del expediente (103 a 89). La
-    // ola 6 deja el baseline en 70 y la ola 7 saca 39 rutas de gobierno y transversales (31).
-    it('la lista de pendientes no crece sobre su línea base (31)', () => {
-      expect(baseline.pending.length).toBeLessThanOrEqual(31);
-    });
-
-    // Ola 7 (B4): auditoría, configuración, media, terceros y `tenants/me` ya declaran `@Permissions`.
-    // Solo queda `POST /portal/search`, que conserva su techo hasta la ola 8; el resto es de la ola 8 (WFM).
-    it('pendientes de la ola 7 en 0 salvo POST /portal/search', () => {
-      const ola7 =
-        /^[A-Z]+ \/(audit-logs|configuration\/|media\/|parties|tenants\/me|portal\/search)/u;
-      expect(baseline.pending.filter((id) => ola7.test(id))).toEqual(['POST /portal/search']);
-      expect(
-        baseline.pending.filter((id) => !ola7.test(id)).every((id) => /\/wfm\//u.test(id)),
-      ).toBe(true);
+    // ola 6 deja el baseline en 70, la ola 7 saca 39 rutas de gobierno y transversales (31) y la ola 8
+    // las 30 de WFM y `POST /portal/search` (0).
+    it('la lista de pendientes queda vacía (ola 8)', () => {
+      expect(baseline.pending).toEqual([]);
     });
 
     it('la lista blanca es solo autoservicio: auth, users/me y permisos efectivos propios', () => {
@@ -336,6 +326,11 @@ describe('Gate de autoridad por permiso en las rutas de tenant', () => {
       'PUT /organization/sites/:siteId/business-hours': {
         input: 'params.siteId',
         reason: 'replaceBusinessHours(siteId) reemplaza solo el horario de esa sede',
+      },
+      'POST /wfm/visit-requests': {
+        input: 'body.organizationSiteId',
+        reason:
+          'createVisitRequest() guarda la solicitud en esa sede; origen y 409 con permisos de empresa',
       },
       'PUT /organization/sites/:siteId/responsibilities': {
         input: 'params.siteId',

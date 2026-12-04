@@ -1,6 +1,5 @@
 import {
   BadRequestException,
-  ForbiddenException,
   INestApplication,
   NotFoundException,
   ValidationPipe,
@@ -8,6 +7,7 @@ import {
 import { Test, TestingModule } from '@nestjs/testing';
 import request from 'supertest';
 import {
+  AccessPermissionKey,
   UserRole,
   VisitRequestStatus,
   WorkOrderSourceContext,
@@ -17,8 +17,8 @@ import {
 import { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
 import { IS_PUBLIC_KEY } from '../../auth/decorators/public.decorator';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
-import { RolesGuard } from '../../auth/guards/roles.guard';
 import { PermissionsGuard } from '../../access-control/guards/permissions.guard';
+import { RequestTemplatePermissionsGuard } from '../../access-control/tests/template-permissions-guard';
 import { WfmController } from '../wfm.controller';
 import { WfmOrganizationSitesReadPort } from '../ports/wfm-organization-sites-read.port';
 import { WfmTenantSettingsReadPort } from '../ports/wfm-tenant-settings-read.port';
@@ -119,26 +119,6 @@ jest.mock('../../auth/guards/jwt-auth.guard', () => ({
   },
 }));
 
-jest.mock('../../auth/guards/roles.guard', () => ({
-  RolesGuard: class RolesGuard {
-    canActivate(context: {
-      getHandler: () => unknown;
-      getClass: () => unknown;
-      switchToHttp: () => { getRequest: () => { user?: JwtPayload } };
-    }): boolean {
-      const handler = context.getHandler() as object;
-      const roles = Reflect.getMetadata('roles', handler);
-      if (!roles || roles.length === 0) return true;
-
-      const req = context.switchToHttp().getRequest();
-      const user = req.user;
-      if (!user) return false;
-
-      return roles.includes(user.role);
-    }
-  },
-}));
-
 describe('VisitRequestsController (HTTP Contract)', () => {
   let app: INestApplication;
   const mockScheduleRecommendationsService = {
@@ -176,10 +156,8 @@ describe('VisitRequestsController (HTTP Contract)', () => {
     })
       .overrideGuard(JwtAuthGuard)
       .useValue(new (JwtAuthGuard as any)())
-      .overrideGuard(RolesGuard)
-      .useValue(new (RolesGuard as any)())
       .overrideGuard(PermissionsGuard)
-      .useValue({ canActivate: () => true })
+      .useValue(new RequestTemplatePermissionsGuard())
       .compile();
 
     app = moduleFixture.createNestApplication();
@@ -290,7 +268,7 @@ describe('VisitRequestsController (HTTP Contract)', () => {
           page: 1,
           limit: 20,
         }),
-        expect.objectContaining({ role: UserRole.ADMIN }),
+        expect.arrayContaining([AccessPermissionKey.WFM_DISPATCH_READ]),
       );
     });
 
@@ -309,7 +287,7 @@ describe('VisitRequestsController (HTTP Contract)', () => {
 
       expect(mockVisitRequestsService.listVisitRequests).toHaveBeenCalledWith(
         expect.objectContaining({ subscriberId }),
-        expect.objectContaining({ role: UserRole.ADMIN }),
+        expect.arrayContaining([AccessPermissionKey.WFM_DISPATCH_READ]),
       );
     });
 
@@ -337,7 +315,7 @@ describe('VisitRequestsController (HTTP Contract)', () => {
 
       expect(mockVisitRequestsService.listVisitRequests).toHaveBeenCalledWith(
         expect.objectContaining({ municipality: 'Bogota' }),
-        expect.objectContaining({ role: UserRole.NOC }),
+        expect.arrayContaining([AccessPermissionKey.WFM_DISPATCH_READ]),
       );
     });
 
@@ -370,27 +348,22 @@ describe('VisitRequestsController (HTTP Contract)', () => {
           page: 1,
           limit: 5,
         }),
-        expect.objectContaining({ role: UserRole.ADMIN }),
+        expect.arrayContaining([AccessPermissionKey.WFM_DISPATCH_READ]),
       );
     });
 
-    it('should allow SALES to list visit requests for CRM pre-search', async () => {
-      const originRef = '550e8400-e29b-41d4-a716-446655440010';
-      mockVisitRequestsService.listVisitRequests.mockResolvedValue({
-        items: [],
-        meta: { total: 0, page: 1, limit: 5, totalPages: 0 },
-      });
-
+    // Ola 8 (SR8-06): `GET /wfm/visit-requests` exige wfm.dispatch.read, que la plantilla de SALES
+    // no trae. El portal sí llama a esta ruta en la pre-búsqueda CRM, y SALES ya recibía 403 antes
+    // de la ola (la clave previa, schedule.read, tampoco está en su plantilla): `allowed` no cambia.
+    // El 200 de antes salía solo porque esta spec anulaba el guard de permisos.
+    it('SALES sin wfm.dispatch.read: la bandeja responde 403 sin llegar al servicio', async () => {
       await request(app.getHttpServer())
         .get('/api/v1/wfm/visit-requests')
-        .query({ originRef, page: 1, limit: 5 })
+        .query({ originRef: '550e8400-e29b-41d4-a716-446655440010', page: 1, limit: 5 })
         .set('Authorization', 'Bearer sales-token')
-        .expect(200);
+        .expect(403);
 
-      expect(mockVisitRequestsService.listVisitRequests).toHaveBeenCalledWith(
-        expect.objectContaining({ originRef, page: 1, limit: 5 }),
-        expect.objectContaining({ role: UserRole.SALES }),
-      );
+      expect(mockVisitRequestsService.listVisitRequests).not.toHaveBeenCalled();
     });
 
     it('should return 400 when expedienteId is not a UUID', async () => {
@@ -490,6 +463,7 @@ describe('VisitRequestsController (HTTP Contract)', () => {
           title: 'Instalacion fibra optica',
         }),
         expect.objectContaining({ sub: 'admin-001' }),
+        expect.arrayContaining([AccessPermissionKey.WFM_SCHEDULE_MANAGE]),
       );
     });
 
@@ -519,7 +493,6 @@ describe('VisitRequestsController (HTTP Contract)', () => {
       expect(response.body.sectors).toHaveLength(1);
       expect(mockVisitRequestsService.getFilterOptions).toHaveBeenCalledWith(
         expect.objectContaining({ municipality: 'Bogota' }),
-        expect.objectContaining({ role: UserRole.ADMIN }),
       );
     });
 
@@ -670,6 +643,7 @@ describe('VisitRequestsController (HTTP Contract)', () => {
         VISIT_REQUEST_ID,
         expect.objectContaining(recommendationPayload),
         expect.objectContaining({ role: UserRole.ADMIN }),
+        expect.arrayContaining([AccessPermissionKey.WFM_VISIT_REQUESTS_MANAGE]),
       );
       expect(mockScheduleRecommendationsService.recommend).toHaveBeenCalledWith(
         expect.objectContaining({

@@ -1,7 +1,8 @@
-import { ForbiddenException } from '@nestjs/common';
-import { ScheduleEventStatus, UserRole, WfmWorkType } from '@iwana/shared';
+import { AccessPermissionKey, ScheduleEventStatus, UserRole, WfmWorkType } from '@iwana/shared';
 import type { SubscriberUpcomingVisitItem } from '@iwana/shared';
-import type { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
+import { PERMISSIONS_KEY } from '../../access-control/decorators/permissions.decorator';
+import { categoryKeys } from '../../access-control/tests/category-keys';
+import { WfmSubscriberVisitsController } from '../wfm-subscriber-visits.controller';
 import {
   buildOrigin,
   sortUpcomingVisits,
@@ -50,19 +51,19 @@ describe('SubscriberUpcomingVisitsService (unidad)', () => {
     expect(sorted.map((entry) => entry.key)).toEqual(['new', 'old', 'a', 'b']);
   });
 
+  // CA-15 y ADR-120 ola 8 (D-1): el servicio ya no decide por categoría; TECHNICIAN y CONTRACTOR
+  // quedan fuera en la ruta porque su plantilla no trae `wfm.dispatch.read` (antes en la spec
+  // PostgreSQL, que no necesitaba base para esto).
   it.each([UserRole.TECHNICIAN, UserRole.CONTRACTOR])(
-    'rechaza %s antes de consultar puertos o base',
-    async (role) => {
-      const crm = { findExpedienteId: jest.fn(), listContractIds: jest.fn() };
-      const service = new SubscriberUpcomingVisitsService(
-        {} as never,
-        crm as never,
-        { listSubscriberTicketRefs: jest.fn() } as never,
-      );
-      await expect(service.list('s', { role } as JwtPayload)).rejects.toBeInstanceOf(
-        ForbiddenException,
-      );
-      expect(crm.findExpedienteId).not.toHaveBeenCalled();
+    'CA-15: rechaza %s en la ruta por permiso, antes de consultar puertos o base',
+    (role) => {
+      expect(
+        Reflect.getMetadata(
+          PERMISSIONS_KEY,
+          WfmSubscriberVisitsController.prototype.listUpcomingVisits,
+        ),
+      ).toEqual([AccessPermissionKey.WFM_DISPATCH_READ]);
+      expect(categoryKeys(role).has(AccessPermissionKey.WFM_DISPATCH_READ)).toBe(false);
     },
   );
 });

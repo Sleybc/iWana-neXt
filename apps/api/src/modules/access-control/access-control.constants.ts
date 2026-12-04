@@ -517,6 +517,70 @@ const GOVERNANCE_OLA7_CATALOG: PermissionSeedDefinition[] = GOVERNANCE_OLA7_KEYS
   }),
 );
 
+/**
+ * Claves de WFM y de la búsqueda global de la ola 8 de ADR-120: clave, módulo, acción y descripción,
+ * todas `ASSIGNABLE`. Una por techo de hoy, con lectura y escritura separadas; las finalidades están en
+ * `PERSONAL_DATA_PERMISSION_PURPOSES`. Las respuestas de WFM incrustan dirección, ubicación y nombre
+ * del cliente sin los grupos `crm.subscribers.*` (SR8-11): la descripción lo dice.
+ */
+const WFM_OLA8_KEYS: ReadonlyArray<
+  readonly [AccessPermissionKey, moduleKey: string, action: string, description: string]
+> = [
+  [
+    AccessPermissionKey.WFM_DISPATCH_READ,
+    'wfm',
+    'dispatch.read',
+    'Ver la agenda y las solicitudes de visita de todo el personal y de todos los orígenes, con dirección, ubicación y nombre del cliente, y la disponibilidad y ausencias del personal',
+  ],
+  [
+    AccessPermissionKey.WFM_DISPATCH_MANAGE,
+    'wfm',
+    'dispatch.manage',
+    'Reagendar, editar, retirar y eliminar visitas, revisar sus causas, registrar la disponibilidad del personal y cambiar el estado de visitas y órdenes de otros; trae la dirección del cliente',
+  ],
+  [
+    AccessPermissionKey.WFM_VISIT_REQUESTS_READ,
+    'wfm',
+    'visit_requests.read',
+    'Ver una solicitud de visita con la dirección, la ubicación y el nombre del cliente',
+  ],
+  [
+    AccessPermissionKey.WFM_VISIT_REQUESTS_MANAGE,
+    'wfm',
+    'visit_requests.manage',
+    'Completar, recomendar, agendar, cancelar y rechazar solicitudes de visita y crear visitas en la agenda; las respuestas traen la dirección y la ubicación del cliente',
+  ],
+  [
+    AccessPermissionKey.WFM_PLANNING_READ,
+    'wfm',
+    'planning.read',
+    'Ver los responsables operativos elegibles, con su nombre, correo y cargo, y la ventana operativa para planear la agenda',
+  ],
+  [
+    AccessPermissionKey.WFM_EVENTUALITIES_MANAGE,
+    'wfm',
+    'eventualities.manage',
+    'Registrar, cambiar de estado y eliminar las eventualidades operativas del personal, con su motivo',
+  ],
+  [
+    AccessPermissionKey.PORTAL_SEARCH_USE,
+    'search',
+    'use',
+    'Usar la búsqueda global del portal; cada grupo de resultados exige además el permiso de su listado',
+  ],
+];
+
+const WFM_OLA8_CATALOG: PermissionSeedDefinition[] = WFM_OLA8_KEYS.map(
+  ([permissionKey, moduleKey, action, description]) => ({
+    permissionKey,
+    moduleKey,
+    action,
+    description,
+    catalogVersion: versionV2,
+    availability: AccessPermissionAvailability.ASSIGNABLE,
+  }),
+);
+
 export const MOD00_ACCESS_V1_CATALOG: PermissionSeedDefinition[] = [
   {
     permissionKey: AccessPermissionKey.SETTINGS_READ,
@@ -1060,7 +1124,9 @@ export const MOD00_ACCESS_V2_CATALOG: PermissionSeedDefinition[] = [
     permissionKey: AccessPermissionKey.WFM_WORK_ORDERS_EXECUTE,
     moduleKey: 'wfm',
     action: 'execute',
-    description: 'Ejecutar órdenes de trabajo asignadas',
+    // Ola 8 (SR8-07): sin «asignadas»; las ajenas exigen además `wfm.dispatch.manage`.
+    description:
+      'Cambiar el estado de las visitas y órdenes de trabajo propias, y de las de otros con wfm.dispatch.manage; trae la dirección del cliente',
     catalogVersion: versionV2,
     availability: AccessPermissionAvailability.ASSIGNABLE,
   },
@@ -1243,6 +1309,7 @@ export const MOD00_ACCESS_V2_CATALOG: PermissionSeedDefinition[] = [
   // ── Promovidas RESERVED→ASSIGNABLE con descripción sin "en fase futura" ──
   ...COMMERCIAL_OLA6_CATALOG,
   ...GOVERNANCE_OLA7_CATALOG,
+  ...WFM_OLA8_CATALOG,
   {
     permissionKey: AccessPermissionKey.ASSURANCE_TICKETS_READ,
     moduleKey: 'assurance',
@@ -1695,6 +1762,25 @@ export const PERSONAL_DATA_PERMISSION_PURPOSES: Readonly<
     'Despachar y supervisar las órdenes de trabajo en el domicilio de los clientes.',
   [AccessPermissionKey.WFM_SCHEDULE_READ]:
     'Consultar la agenda de visitas con la dirección del cliente.',
+  // Ola 8 (SR8-07): `schedule.manage` y `work_orders.execute` devuelven la dirección del cliente.
+  [AccessPermissionKey.WFM_SCHEDULE_MANAGE]:
+    'Registrar las solicitudes de visita al domicilio de los clientes.',
+  [AccessPermissionKey.WFM_WORK_ORDERS_EXECUTE]:
+    'Ejecutar las visitas en el domicilio del cliente y registrar su resultado.',
+  [AccessPermissionKey.WFM_DISPATCH_READ]:
+    'Coordinar la agenda de visitas de todo el personal en el domicilio de los clientes.',
+  [AccessPermissionKey.WFM_DISPATCH_MANAGE]:
+    'Reprogramar y supervisar las visitas del personal en el domicilio de los clientes.',
+  [AccessPermissionKey.WFM_VISIT_REQUESTS_READ]:
+    'Consultar las solicitudes de visita de los clientes para darles seguimiento.',
+  [AccessPermissionKey.WFM_VISIT_REQUESTS_MANAGE]:
+    'Gestionar y agendar las solicitudes de visita de los clientes.',
+  [AccessPermissionKey.WFM_PLANNING_READ]:
+    'Consultar los datos de contacto del personal operativo para asignarle visitas.',
+  [AccessPermissionKey.WFM_EVENTUALITIES_MANAGE]:
+    'Registrar las ausencias y eventualidades del personal para planear la agenda.',
+  [AccessPermissionKey.PORTAL_SEARCH_USE]:
+    'Buscar clientes y documentos por nombre o identificador para atenderlos.',
   [AccessPermissionKey.INVENTORY_PURCHASING_READ]:
     'Consultar los proveedores y sus contactos de compra.',
   [AccessPermissionKey.INVENTORY_PURCHASING_MANAGE]:
@@ -1844,6 +1930,9 @@ export const TECHNICIAN_ASSIGNABLE_ALL_SCOPE_KEYS: readonly AccessPermissionKey[
  * sin efecto. NOC, SUPPORT y ACCOUNTANT reciben `tenant.read` y `media.generic.read`, y AUDITOR
  * `audit.logs.read`: el techo de hoy de esas rutas. AUDITOR recibe también `crm.subscribers.lookup`
  * para conservar la búsqueda por documento de expedientes y oportunidades (D-8bis).
+ * WFM y búsqueda global (ola 8, migración 236): una clave por techo de hoy. NOC y SUPPORT reciben
+ * además `wfm.work_orders.execute` (techo T-C) y CONTRACTOR conserva solo lo suyo más
+ * `wfm.planning.read`. `portal.search.use` va en todas salvo HR, como el techo de hoy.
  */
 export const ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2: Record<UserRole, AccessPermissionKey[]> = {
   [UserRole.ADMIN]: [...ADMIN_FULL_ACCESS_PERMISSIONS],
@@ -1854,6 +1943,13 @@ export const ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2: Record<UserRole, AccessPermis
     AccessPermissionKey.MEDIA_GENERIC_READ,
     AccessPermissionKey.ORGANIZATION_SITES_READ,
     AccessPermissionKey.WFM_SCHEDULE_READ,
+    AccessPermissionKey.WFM_WORK_ORDERS_EXECUTE,
+    AccessPermissionKey.WFM_DISPATCH_READ,
+    AccessPermissionKey.WFM_DISPATCH_MANAGE,
+    AccessPermissionKey.WFM_VISIT_REQUESTS_READ,
+    AccessPermissionKey.WFM_VISIT_REQUESTS_MANAGE,
+    AccessPermissionKey.WFM_PLANNING_READ,
+    AccessPermissionKey.PORTAL_SEARCH_USE,
     AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ,
     AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_SUPERVISE,
     AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_RECONCILE,
@@ -1892,6 +1988,13 @@ export const ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2: Record<UserRole, AccessPermis
     AccessPermissionKey.BILLING_INVOICES_READ,
     AccessPermissionKey.BILLING_PAYMENTS_READ,
     AccessPermissionKey.WFM_SCHEDULE_READ,
+    AccessPermissionKey.WFM_WORK_ORDERS_EXECUTE,
+    AccessPermissionKey.WFM_DISPATCH_READ,
+    AccessPermissionKey.WFM_DISPATCH_MANAGE,
+    AccessPermissionKey.WFM_VISIT_REQUESTS_READ,
+    AccessPermissionKey.WFM_VISIT_REQUESTS_MANAGE,
+    AccessPermissionKey.WFM_PLANNING_READ,
+    AccessPermissionKey.PORTAL_SEARCH_USE,
     AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ,
     AccessPermissionKey.OPERATIONS_TASKS_READ,
     AccessPermissionKey.OPERATIONS_TASKS_CREATE,
@@ -1930,6 +2033,10 @@ export const ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2: Record<UserRole, AccessPermis
     AccessPermissionKey.BILLING_INVOICES_READ,
     AccessPermissionKey.BILLING_PAYMENTS_READ,
     AccessPermissionKey.BILLING_DASHBOARD_READ,
+    AccessPermissionKey.WFM_VISIT_REQUESTS_READ,
+    AccessPermissionKey.WFM_VISIT_REQUESTS_MANAGE,
+    AccessPermissionKey.WFM_PLANNING_READ,
+    AccessPermissionKey.PORTAL_SEARCH_USE,
     AccessPermissionKey.OPERATIONS_TASKS_READ_OWN,
     AccessPermissionKey.OPERATIONS_TASKS_CREATE_CRM_INSTALLATION,
     AccessPermissionKey.CRM_SUBSCRIBERS_DOCUMENT_READ,
@@ -1961,6 +2068,8 @@ export const ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2: Record<UserRole, AccessPermis
     AccessPermissionKey.PRIVACY_REFERENCE_READ,
     AccessPermissionKey.WFM_SCHEDULE_READ,
     AccessPermissionKey.WFM_WORK_ORDERS_EXECUTE,
+    AccessPermissionKey.WFM_PLANNING_READ,
+    AccessPermissionKey.PORTAL_SEARCH_USE,
     AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ_ASSIGNED,
     AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_EXECUTE,
     AccessPermissionKey.OPERATIONS_TASKS_READ_ASSIGNED,
@@ -1986,6 +2095,7 @@ export const ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2: Record<UserRole, AccessPermis
     AccessPermissionKey.BILLING_PAYMENTS_REGISTER,
     AccessPermissionKey.BILLING_COURTESIES_MANAGE,
     AccessPermissionKey.BILLING_DASHBOARD_READ,
+    AccessPermissionKey.PORTAL_SEARCH_USE,
     AccessPermissionKey.CRM_SUBSCRIBERS_DOCUMENT_READ,
     AccessPermissionKey.COMMERCIAL_CATALOG_READ,
     AccessPermissionKey.COMMERCIAL_OFFERS_READ,
@@ -2008,6 +2118,8 @@ export const ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2: Record<UserRole, AccessPermis
     AccessPermissionKey.PRIVACY_REFERENCE_READ,
     AccessPermissionKey.WFM_SCHEDULE_READ,
     AccessPermissionKey.WFM_WORK_ORDERS_EXECUTE,
+    AccessPermissionKey.WFM_PLANNING_READ,
+    AccessPermissionKey.PORTAL_SEARCH_USE,
     AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ_ASSIGNED,
     AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_EXECUTE,
     AccessPermissionKey.OPERATIONS_TASKS_READ_ASSIGNED,
@@ -2018,6 +2130,7 @@ export const ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2: Record<UserRole, AccessPermis
     AccessPermissionKey.SETTINGS_READ,
     AccessPermissionKey.PRIVACY_REFERENCE_READ,
     AccessPermissionKey.AUDIT_LOGS_READ,
+    AccessPermissionKey.PORTAL_SEARCH_USE,
     AccessPermissionKey.BILLING_INVOICES_READ,
     AccessPermissionKey.BILLING_PAYMENTS_READ,
     AccessPermissionKey.CRM_EXPEDIENTES_LIST,
@@ -2123,7 +2236,7 @@ export const MOD00_ACCESS_V2_SYSTEM_ROLE_TEMPLATES: SystemRoleTemplateDefinition
 /**
  * Techo de hoy de cada clave de la ola 2 que la migración 230 puede suspender por usuario
  * (ADR-120 D7.4, SR2-05), sin ADMIN, que lo tiene todo. Debe coincidir con `OLA2_230_CEILINGS`,
- * `OLA3_231_CEILINGS`, `OLA4_232_CEILINGS`, `OLA5_233_CEILINGS`, `OLA6_234_CEILINGS` y `OLA7_235_CEILINGS` de las migraciones. Al cambiar de categoría se levantan las suspensiones que la nueva admite.
+ * `OLA3_231_CEILINGS`, `OLA4_232_CEILINGS`, `OLA5_233_CEILINGS`, `OLA6_234_CEILINGS`, `OLA7_235_CEILINGS` y `OLA8_236_CEILINGS` de las migraciones. Al cambiar de categoría se levantan las suspensiones que la nueva admite.
  */
 export const SUSPENSION_CEILINGS: Readonly<
   Partial<Record<AccessPermissionKey, readonly UserRole[]>>
@@ -2331,6 +2444,42 @@ export const SUSPENSION_CEILINGS: Readonly<
   [AccessPermissionKey.MEDIA_GENERIC_READ]: [UserRole.NOC, UserRole.SUPPORT, UserRole.ACCOUNTANT],
   [AccessPermissionKey.PARTIES_READ]: [],
   [AccessPermissionKey.PARTIES_MANAGE]: [],
+  // Ola 8 (migración 236, `OLA8_236_CEILINGS`, SR8-04): WFM y búsqueda global. Las tres que ya
+  // existían (`schedule.read`, `schedule.manage`, `work_orders.execute`) entran con su techo T-C o T-B.
+  [AccessPermissionKey.WFM_SCHEDULE_READ]: [
+    UserRole.NOC,
+    UserRole.SUPPORT,
+    UserRole.TECHNICIAN,
+    UserRole.CONTRACTOR,
+  ],
+  [AccessPermissionKey.WFM_WORK_ORDERS_EXECUTE]: [
+    UserRole.NOC,
+    UserRole.SUPPORT,
+    UserRole.TECHNICIAN,
+    UserRole.CONTRACTOR,
+  ],
+  [AccessPermissionKey.WFM_SCHEDULE_MANAGE]: [UserRole.NOC, UserRole.SUPPORT, UserRole.SALES],
+  [AccessPermissionKey.WFM_VISIT_REQUESTS_READ]: [UserRole.NOC, UserRole.SUPPORT, UserRole.SALES],
+  [AccessPermissionKey.WFM_VISIT_REQUESTS_MANAGE]: [UserRole.NOC, UserRole.SUPPORT, UserRole.SALES],
+  [AccessPermissionKey.WFM_DISPATCH_READ]: [UserRole.NOC, UserRole.SUPPORT],
+  [AccessPermissionKey.WFM_DISPATCH_MANAGE]: [UserRole.NOC, UserRole.SUPPORT],
+  [AccessPermissionKey.WFM_PLANNING_READ]: [
+    UserRole.NOC,
+    UserRole.SUPPORT,
+    UserRole.SALES,
+    UserRole.TECHNICIAN,
+    UserRole.CONTRACTOR,
+  ],
+  [AccessPermissionKey.WFM_EVENTUALITIES_MANAGE]: [],
+  [AccessPermissionKey.PORTAL_SEARCH_USE]: [
+    UserRole.NOC,
+    UserRole.SUPPORT,
+    UserRole.SALES,
+    UserRole.TECHNICIAN,
+    UserRole.ACCOUNTANT,
+    UserRole.CONTRACTOR,
+    UserRole.AUDITOR,
+  ],
 };
 
 /**

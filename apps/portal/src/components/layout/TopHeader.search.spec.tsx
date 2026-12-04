@@ -40,6 +40,7 @@ jest.mock('@/components/access-control/permissions-context', () => ({
       (permissions ??= {
         status: 'ready',
         effectivePermissions: new Set(Object.values(AccessPermissionKey)),
+        hasPermission: () => true,
         hasAnyPermission: () => true,
       });
   })(),

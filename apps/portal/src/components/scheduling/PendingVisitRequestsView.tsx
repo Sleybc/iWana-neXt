@@ -1,11 +1,11 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { AlertTriangle, CheckCircle2, ClipboardList } from 'lucide-react';
 import {
+  AccessPermissionKey,
   formatFullName,
-  UserRole,
   WorkOrderPriority,
   WorkOrderSourceContext,
   WfmWorkType,
@@ -23,6 +23,7 @@ import {
   type WfmScheduleRecommendation,
   wfmApi,
 } from '@/lib/api-client';
+import { usePermissions } from '@/components/access-control/permissions-context';
 import { useAuth } from '@/components/auth/AuthProvider';
 import {
   INSTALLATION_SCHEDULING_MIN_PROGRESS,
@@ -32,7 +33,6 @@ import { PageHeader } from '@/components/layout/PageHeader';
 import { PortalAlert, PortalSkeletonBlock } from '@/components/shared/portal-ui';
 import {
   buildDefaultPendingVisitFilters,
-  canAccessPendingVisits,
   formatVisitRequestLocationLabel,
   hydrateMissingVisitRequestContext,
   hydratePendingVisitFiltersFromSearchParams,
@@ -40,7 +40,6 @@ import {
   type PendingVisitFilters,
 } from './pending-visits-ui';
 import {
-  canViewScheduling,
   filterRecommendationCandidateUsers,
   formatSchedulingExpedienteLabel,
   isScheduleEventTerminalStatus,
@@ -74,10 +73,13 @@ function toOptionalTrimmedText(value: string | null | undefined): string | undef
   return normalized ? normalized : undefined;
 }
 
+const ACCESS_DENIED_MESSAGE = 'Tu acceso actual no permite esta acción en la bandeja de visitas.';
+
 function mapPendingVisitError(error: unknown): string {
+  if (error instanceof Error && error.message === ACCESS_DENIED_MESSAGE) return error.message;
   if (error instanceof ApiError) {
     if (error.status === 401) return 'Tu sesión expiró. Inicia sesión nuevamente para continuar.';
-    if (error.status === 403) return 'Tu rol actual no puede usar la bandeja global de visitas.';
+    if (error.status === 403) return 'Tu acceso actual no puede usar la bandeja global de visitas.';
     if (error.status === 404) return 'La solicitud ya no está disponible.';
     return error.message;
   }
@@ -268,6 +270,7 @@ export function PendingVisitRequestsView() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { user, isLoading: authLoading } = useAuth();
+  const { hasPermission } = usePermissions();
   const [filters, setFilters] = useState<PendingVisitFilters>(() =>
     hydratePendingVisitFiltersFromSearchParams(new URLSearchParams(searchParams.toString())),
   );
@@ -319,9 +322,15 @@ export function PendingVisitRequestsView() {
   const [authorizedAttemptDecision, setAuthorizedAttemptDecision] =
     useState<VisitAttemptDecision | null>(null);
 
-  const canAccess = canAccessPendingVisits(user?.role);
-  const canAccessDetailedAgenda = canViewScheduling(user?.role);
-  const isSalesRole = user?.role === UserRole.SALES;
+  const canReadDispatch = hasPermission(AccessPermissionKey.WFM_DISPATCH_READ);
+  const canAccess = canReadDispatch || hasPermission(AccessPermissionKey.WFM_VISIT_REQUESTS_READ);
+  const canAccessDetailedAgenda = hasPermission(AccessPermissionKey.WFM_SCHEDULE_READ);
+  // Sin `dispatch.read` solo se operan solicitudes de origen CRM abiertas por id.
+  const isCrmOnlyAccess = !canReadDispatch;
+  // Cada acción pide la clave de la ruta que invoca: leer por id, gestionar y personal elegible.
+  const canReadById = hasPermission(AccessPermissionKey.WFM_VISIT_REQUESTS_READ);
+  const canManageRequests = hasPermission(AccessPermissionKey.WFM_VISIT_REQUESTS_MANAGE);
+  const canReadPlanning = hasPermission(AccessPermissionKey.WFM_PLANNING_READ);
   const selectedVisitRequestId = selectedVisitRequest?.id ?? null;
   const selectedVisitRequestCustomerName = useMemo(() => {
     if (
@@ -360,6 +369,17 @@ export function PendingVisitRequestsView() {
     return null;
   }, [crmCustomerNames, selectedVisitRequest]);
 
+  const getVisitRequestById = useCallback(
+    async (visitRequestId: string): Promise<WfmVisitRequest> => {
+      if (!canReadById) {
+        throw new Error(ACCESS_DENIED_MESSAGE);
+      }
+
+      return wfmApi.visitRequests.get(visitRequestId);
+    },
+    [canReadById],
+  );
+
   function handleOpenDispatch(visitRequestId: string) {
     const fromPage = response?.items.find((item) => item.id === visitRequestId) ?? null;
     if (fromPage) {
@@ -377,7 +397,7 @@ export function PendingVisitRequestsView() {
 
     void (async () => {
       try {
-        const visitRequest = await wfmApi.visitRequests.get(visitRequestId);
+        const visitRequest = await getVisitRequestById(visitRequestId);
         if (
           requiresAttemptDecision(visitRequest) &&
           authorizedAttemptDecision !== 'FORCE_RESCHEDULE'
@@ -407,7 +427,7 @@ export function PendingVisitRequestsView() {
 
     void (async () => {
       try {
-        const visitRequest = await wfmApi.visitRequests.get(visitRequestId);
+        const visitRequest = await getVisitRequestById(visitRequestId);
         setExhaustedDecisionVisitRequest(visitRequest);
         setExhaustedDecisionError(null);
         setIsExhaustedDecisionOpen(true);
@@ -431,6 +451,11 @@ export function PendingVisitRequestsView() {
 
     try {
       if (decision === 'CLOSE_CASE') {
+        if (!canManageRequests) {
+          setExhaustedDecisionError(ACCESS_DENIED_MESSAGE);
+          return;
+        }
+
         const reason = closeReason?.trim();
         if (!reason) {
           setExhaustedDecisionError('Indica el motivo del cierre para continuar.');
@@ -441,7 +466,7 @@ export function PendingVisitRequestsView() {
         setIsExhaustedDecisionOpen(false);
         setExhaustedDecisionVisitRequest(null);
         setAuthorizedAttemptDecision(null);
-        if (!isSalesRole) {
+        if (!isCrmOnlyAccess) {
           await loadInbox();
         }
         return;
@@ -473,7 +498,11 @@ export function PendingVisitRequestsView() {
     router.replace(nextQuery ? `${pathname}?${nextQuery}` : pathname);
   }
 
-  async function loadEligibleAssignees(): Promise<Map<string, InternalUser>> {
+  const loadEligibleAssignees = useCallback(async (): Promise<Map<string, InternalUser>> => {
+    if (!canReadPlanning) {
+      return new Map();
+    }
+
     const response = await wfmApi.eligibleAssignees.list();
     const assignees = Array.isArray(response) ? response : [];
     const collected = new Map<string, InternalUser>();
@@ -483,7 +512,7 @@ export function PendingVisitRequestsView() {
     });
 
     return collected;
-  }
+  }, [canReadPlanning]);
 
   async function refreshEligibleAssignees(): Promise<Map<string, InternalUser>> {
     setIsLoadingEligibleAssignees(true);
@@ -500,7 +529,7 @@ export function PendingVisitRequestsView() {
     nextFilters: PendingVisitFilters = filters,
     pinnedVisitRequest?: WfmVisitRequest,
   ): Promise<void> {
-    if (isSalesRole) {
+    if (isCrmOnlyAccess) {
       return;
     }
 
@@ -585,7 +614,7 @@ export function PendingVisitRequestsView() {
   }
 
   async function loadFilterOptions(nextMunicipality = filters.municipality): Promise<void> {
-    if (isSalesRole) {
+    if (isCrmOnlyAccess) {
       return;
     }
 
@@ -603,6 +632,12 @@ export function PendingVisitRequestsView() {
   }
 
   async function bootstrapCrmVisitRequest(expedienteId: string): Promise<void> {
+    if (!canManageRequests) {
+      setInfoMessage(ACCESS_DENIED_MESSAGE);
+      clearCrmQueryParams();
+      return;
+    }
+
     setError(null);
     setInfoMessage(null);
     setFeedback(null);
@@ -663,7 +698,7 @@ export function PendingVisitRequestsView() {
       setIsDispatchDrawerOpen(true);
       setFeedback(`La solicitud ${visitRequest.title} quedó abierta en la bandeja.`);
 
-      if (!isSalesRole) {
+      if (!isCrmOnlyAccess) {
         await loadInbox(clearedFilters, visitRequest);
         void loadFilterOptions();
       }
@@ -677,7 +712,7 @@ export function PendingVisitRequestsView() {
       return;
     }
 
-    if (user.role === UserRole.SALES) {
+    if (isCrmOnlyAccess) {
       return;
     }
 
@@ -685,7 +720,7 @@ export function PendingVisitRequestsView() {
   }, [authLoading, canAccess, filters, user]);
 
   useEffect(() => {
-    if (authLoading || !user || !canAccess || user.role === UserRole.SALES) {
+    if (authLoading || !user || !canAccess || isCrmOnlyAccess) {
       return;
     }
 
@@ -856,7 +891,7 @@ export function PendingVisitRequestsView() {
     void (async () => {
       try {
         const fromPage = response?.items.find((item) => item.id === selectedFromQuery) ?? null;
-        const visitRequest = fromPage ?? (await wfmApi.visitRequests.get(selectedFromQuery));
+        const visitRequest = fromPage ?? (await getVisitRequestById(selectedFromQuery));
         setSelectedVisitRequest(visitRequest);
       } catch (loadError) {
         setError(mapPendingVisitError(loadError));
@@ -868,7 +903,16 @@ export function PendingVisitRequestsView() {
     nextParams.delete('selectedVisitRequestId');
     const nextQuery = nextParams.toString();
     router.replace(nextQuery ? `${pathname}?${nextQuery}` : pathname, { scroll: false });
-  }, [authLoading, canAccess, pathname, response?.items, router, searchParams, user]);
+  }, [
+    authLoading,
+    canAccess,
+    getVisitRequestById,
+    pathname,
+    response?.items,
+    router,
+    searchParams,
+    user,
+  ]);
 
   useEffect(() => {
     const visitRequest = selectedVisitRequest;
@@ -937,7 +981,7 @@ export function PendingVisitRequestsView() {
     return () => {
       cancelled = true;
     };
-  }, [authLoading, canAccess, user]);
+  }, [authLoading, canAccess, loadEligibleAssignees, user]);
 
   function resetRecommendationState() {
     setRecommendations([]);
@@ -954,6 +998,11 @@ export function PendingVisitRequestsView() {
 
   async function handleRecommend(payload: VisitRecommendationDraft): Promise<void> {
     if (!selectedVisitRequest) {
+      return;
+    }
+
+    if (!canManageRequests) {
+      setRecommendationError(ACCESS_DENIED_MESSAGE);
       return;
     }
 
@@ -1066,7 +1115,7 @@ export function PendingVisitRequestsView() {
         <PortalAlert
           variant="warning"
           title="Vista no autorizada"
-          description="Tu rol actual no tiene acceso a la bandeja global de visitas pendientes del portal empresarial."
+          description="Tu acceso actual no tiene acceso a la bandeja global de visitas pendientes del portal empresarial."
           icon={AlertTriangle}
         />
       </div>
@@ -1080,11 +1129,11 @@ export function PendingVisitRequestsView() {
         subtitle="Revisa la bandeja, elige una solicitud y abre el despacho para calcular franjas o confirmar agenda de campo."
       />
 
-      {isSalesRole && (
+      {isCrmOnlyAccess && (
         <PortalAlert
           variant="info"
           title="Modo comercial asistido"
-          description="Como asesor comercial solo puedes operar solicitudes abiertas desde una oportunidad; la bandeja global queda reservada para Operaciones."
+          description="Con tu acceso actual solo puedes operar solicitudes abiertas desde una oportunidad; la bandeja global queda reservada para Operaciones."
           icon={ClipboardList}
         />
       )}
@@ -1150,7 +1199,7 @@ export function PendingVisitRequestsView() {
           onDecideExhaustedAttempts={handleDecideExhaustedAttempts}
           onRefresh={() => {
             setFeedback(null);
-            if (!isSalesRole) {
+            if (!isCrmOnlyAccess) {
               if (filters.page > 1) {
                 setFilters({ ...filters, page: 1 });
               } else {
@@ -1184,6 +1233,11 @@ export function PendingVisitRequestsView() {
                 return;
               }
 
+              if (!canManageRequests) {
+                setError(ACCESS_DENIED_MESSAGE);
+                return;
+              }
+
               setIsSavingContext(true);
               try {
                 const updated = await wfmApi.visitRequests.updateContext(
@@ -1192,7 +1246,7 @@ export function PendingVisitRequestsView() {
                 );
                 setSelectedVisitRequest(updated);
                 setFeedback(`La solicitud ${updated.title} actualizó su contexto operativo.`);
-                if (isSalesRole) {
+                if (isCrmOnlyAccess) {
                   setResponse((current) => upsertVisitRequestResponse(current, updated));
                 } else {
                   await loadInbox();
@@ -1211,7 +1265,7 @@ export function PendingVisitRequestsView() {
             detailedAgendaHref={canAccessDetailedAgenda ? schedulingHref : null}
             detailedAgendaFallbackMessage={
               !canAccessDetailedAgenda && schedulingHref
-                ? 'Tu rol comercial no tiene acceso a la agenda detallada. Si ninguna franja sirve, guarda el contexto y coordina con Operaciones para cerrar el despacho.'
+                ? 'Tu acceso actual no incluye la agenda detallada. Si ninguna franja sirve, guarda el contexto y coordina con Operaciones para cerrar el despacho.'
                 : null
             }
           />
@@ -1232,6 +1286,11 @@ export function PendingVisitRequestsView() {
               return;
             }
 
+            if (!canManageRequests) {
+              setError(ACCESS_DENIED_MESSAGE);
+              return;
+            }
+
             setIsSavingContext(true);
             try {
               const updated = await wfmApi.visitRequests.updateContext(
@@ -1240,7 +1299,7 @@ export function PendingVisitRequestsView() {
               );
               setSelectedVisitRequest(updated);
               setFeedback(`La solicitud ${updated.title} actualizó su contexto operativo.`);
-              if (isSalesRole) {
+              if (isCrmOnlyAccess) {
                 setResponse((current) => upsertVisitRequestResponse(current, updated));
               } else {
                 await loadInbox();
@@ -1334,7 +1393,7 @@ export function PendingVisitRequestsView() {
             setIsConfirmOpen(false);
             setAuthorizedAttemptDecision(null);
             resetRecommendationState();
-            if (!isSalesRole) {
+            if (!isCrmOnlyAccess) {
               await loadInbox();
             }
           } catch (schedulingError) {

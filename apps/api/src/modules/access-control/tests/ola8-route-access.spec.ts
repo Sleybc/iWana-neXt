@@ -1,0 +1,178 @@
+// otplib@13 trae ESM (@scure/base) que el runner CJS de Jest no carga.
+jest.mock('otplib', () => ({
+  TOTP: jest.fn(),
+  NobleCryptoPlugin: jest.fn(),
+  ScureBase32Plugin: jest.fn(),
+}));
+
+import 'reflect-metadata';
+import { readFileSync } from 'node:fs';
+import type { ExecutionContext } from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
+import { AccessPermissionKey, UserRole } from '@iwana/shared';
+import { ROLES_KEY } from '../../auth/decorators/roles.decorator';
+import { PermissionsGuard } from '../guards/permissions.guard';
+import { INTERNAL_TENANT_ROLES } from './access-route-inventory';
+import { SNAPSHOT_FIXTURE_PATH } from './access-snapshot';
+import { categoryKeys } from './category-keys';
+import { OLA8_ROUTES, type Ola8Route } from './ola8-routes';
+
+const K = AccessPermissionKey;
+
+/**
+ * ADR-120 ola 8, B3: sin `@Roles`, pasa quien tiene la clave. `PermissionsGuard` real sobre los
+ * handlers reales: la tabla ruta → clave queda congelada, las plantillas pasan exactamente las
+ * categorías de la foto, y cada clave tiene una categoría que entra y otra con 403.
+ */
+async function passes(
+  route: Ola8Route,
+  role: UserRole,
+  keys: ReadonlySet<AccessPermissionKey> = categoryKeys(role),
+): Promise<boolean> {
+  const context = {
+    getHandler: () => route.handler,
+    getClass: () => (route.controller as { constructor: () => unknown }).constructor,
+    switchToHttp: () => ({
+      getRequest: () => ({
+        user: { sub: `usr-${role}`, role, type: 'tenant' },
+        params: {},
+        query: {},
+        body: {},
+      }),
+    }),
+  } as unknown as ExecutionContext;
+  try {
+    return await new PermissionsGuard(new Reflector(), {
+      getEffectivePermissionsForUser: async () => [...keys],
+    } as never).canActivate(context);
+  } catch {
+    return false;
+  }
+}
+
+/** Tabla congelada ruta → clave (D-1). Cambiarla es cambiar el contrato de acceso. */
+const ROUTE_KEYS: ReadonlyArray<readonly [string, AccessPermissionKey]> = [
+  ['DELETE /wfm/events/:id', K.WFM_DISPATCH_MANAGE],
+  ['DELETE /wfm/operational-eventualities/:id', K.WFM_EVENTUALITIES_MANAGE],
+  ['GET /wfm/dashboard/summary', K.WFM_DISPATCH_READ],
+  ['GET /wfm/dispatch-sites', K.WFM_DISPATCH_READ],
+  ['GET /wfm/eligible-assignees', K.WFM_PLANNING_READ],
+  ['GET /wfm/events', K.WFM_SCHEDULE_READ],
+  ['GET /wfm/events/:id', K.WFM_SCHEDULE_READ],
+  ['GET /wfm/non-realization-causes', K.WFM_SCHEDULE_READ],
+  ['GET /wfm/operational-eventualities', K.WFM_DISPATCH_READ],
+  ['GET /wfm/subscribers/:subscriberId/upcoming-visits', K.WFM_DISPATCH_READ],
+  ['GET /wfm/technicians/availability', K.WFM_DISPATCH_READ],
+  ['GET /wfm/visit-requests', K.WFM_DISPATCH_READ],
+  ['GET /wfm/visit-requests/:id', K.WFM_VISIT_REQUESTS_READ],
+  ['GET /wfm/visit-requests/filter-options', K.WFM_DISPATCH_READ],
+  ['GET /wfm/work-orders', K.WFM_SCHEDULE_READ],
+  ['GET /wfm/work-orders/:id', K.WFM_SCHEDULE_READ],
+  ['PATCH /wfm/events/:id', K.WFM_DISPATCH_MANAGE],
+  ['PATCH /wfm/events/:id/status', K.WFM_WORK_ORDERS_EXECUTE],
+  ['PATCH /wfm/operational-eventualities/:id/status', K.WFM_EVENTUALITIES_MANAGE],
+  ['PATCH /wfm/visit-requests/:id/context', K.WFM_VISIT_REQUESTS_MANAGE],
+  ['PATCH /wfm/work-orders/:id/status', K.WFM_WORK_ORDERS_EXECUTE],
+  ['POST /portal/search', K.PORTAL_SEARCH_USE],
+  ['POST /wfm/events', K.WFM_VISIT_REQUESTS_MANAGE],
+  ['POST /wfm/events/:id/move-to-pending', K.WFM_DISPATCH_MANAGE],
+  ['POST /wfm/events/:id/reschedule', K.WFM_DISPATCH_MANAGE],
+  ['POST /wfm/events/:id/review-cause', K.WFM_DISPATCH_MANAGE],
+  ['POST /wfm/operating-window/resolve', K.WFM_PLANNING_READ],
+  ['POST /wfm/operational-eventualities', K.WFM_EVENTUALITIES_MANAGE],
+  ['POST /wfm/schedule-recommendations', K.WFM_VISIT_REQUESTS_MANAGE],
+  ['POST /wfm/technicians/availability', K.WFM_DISPATCH_MANAGE],
+  ['POST /wfm/visit-requests', K.WFM_SCHEDULE_MANAGE],
+  ['POST /wfm/visit-requests/:id/cancel', K.WFM_VISIT_REQUESTS_MANAGE],
+  ['POST /wfm/visit-requests/:id/reject', K.WFM_VISIT_REQUESTS_MANAGE],
+  ['POST /wfm/visit-requests/:id/schedule', K.WFM_VISIT_REQUESTS_MANAGE],
+  ['POST /wfm/visit-requests/:id/schedule-recommendations', K.WFM_VISIT_REQUESTS_MANAGE],
+];
+
+/** Por clave: una categoría cuya plantilla la trae (entra) y otra que no (403). */
+const KEY_PROBES: ReadonlyArray<readonly [AccessPermissionKey, UserRole, UserRole]> = [
+  [K.WFM_SCHEDULE_READ, UserRole.TECHNICIAN, UserRole.SALES],
+  [K.WFM_SCHEDULE_MANAGE, UserRole.ADMIN, UserRole.NOC],
+  [K.WFM_WORK_ORDERS_EXECUTE, UserRole.CONTRACTOR, UserRole.SALES],
+  [K.WFM_DISPATCH_READ, UserRole.SUPPORT, UserRole.TECHNICIAN],
+  [K.WFM_DISPATCH_MANAGE, UserRole.NOC, UserRole.TECHNICIAN],
+  [K.WFM_VISIT_REQUESTS_READ, UserRole.SALES, UserRole.TECHNICIAN],
+  [K.WFM_VISIT_REQUESTS_MANAGE, UserRole.SALES, UserRole.TECHNICIAN],
+  [K.WFM_PLANNING_READ, UserRole.CONTRACTOR, UserRole.ACCOUNTANT],
+  [K.WFM_EVENTUALITIES_MANAGE, UserRole.ADMIN, UserRole.NOC],
+  [K.PORTAL_SEARCH_USE, UserRole.AUDITOR, UserRole.HR],
+];
+
+/** Gemelas: la de lectura no abre la de gestión ni al revés, y la agenda no abre el despacho. */
+const TWINS: Partial<Record<AccessPermissionKey, AccessPermissionKey[]>> = {
+  [K.WFM_DISPATCH_READ]: [K.WFM_DISPATCH_MANAGE, K.WFM_SCHEDULE_READ],
+  [K.WFM_DISPATCH_MANAGE]: [K.WFM_DISPATCH_READ, K.WFM_SCHEDULE_MANAGE],
+  [K.WFM_VISIT_REQUESTS_READ]: [K.WFM_VISIT_REQUESTS_MANAGE],
+  [K.WFM_VISIT_REQUESTS_MANAGE]: [K.WFM_VISIT_REQUESTS_READ],
+};
+
+const byId = new Map(OLA8_ROUTES.map((route) => [route.id, route]));
+
+const FIXTURE_ALLOWED = (
+  JSON.parse(readFileSync(SNAPSHOT_FIXTURE_PATH, 'utf8')) as {
+    routes: Record<string, { allowed: string[] }>;
+  }
+).routes;
+
+describe('Ola 8: acceso por permiso en WFM y en la búsqueda del portal', () => {
+  it('las 35 rutas declaran exactamente la clave de la tabla congelada y ninguna conserva @Roles', () => {
+    expect(OLA8_ROUTES.map((route) => [route.id, route.keys]).sort()).toEqual(
+      ROUTE_KEYS.map(([id, key]) => [id, [key]]).sort(),
+    );
+    expect(
+      OLA8_ROUTES.filter((route) => Reflect.getMetadata(ROLES_KEY, route.handler) !== undefined),
+    ).toEqual([]);
+  });
+
+  it.each(ROUTE_KEYS)(
+    '%s: con las plantillas pasan exactamente las categorías de la foto',
+    async (id) => {
+      const passing: string[] = [];
+      for (const role of INTERNAL_TENANT_ROLES) {
+        if (await passes(byId.get(id)!, role)) passing.push(role);
+      }
+      expect(passing.sort()).toEqual(
+        FIXTURE_ALLOWED[id]!.allowed.filter((role) =>
+          (INTERNAL_TENANT_ROLES as readonly string[]).includes(role),
+        ).sort(),
+      );
+    },
+  );
+
+  it.each(KEY_PROBES)(
+    '%s: %s entra con su plantilla y %s recibe 403',
+    async (key, inside, outside) => {
+      const routes = ROUTE_KEYS.filter(([, routeKey]) => routeKey === key);
+      expect(routes.length).toBeGreaterThan(0);
+      for (const [id] of routes) {
+        expect({ id, inside: await passes(byId.get(id)!, inside) }).toEqual({ id, inside: true });
+        expect({ id, outside: await passes(byId.get(id)!, outside) }).toEqual({
+          id,
+          outside: false,
+        });
+      }
+    },
+  );
+
+  it.each(Object.entries(TWINS))(
+    'las rutas de %s no se abren con su gemela',
+    async (key, twins) => {
+      for (const [id] of ROUTE_KEYS.filter(([, routeKey]) => routeKey === key)) {
+        // Un rol de empresa con la gemela asignada a una categoría sin claves WFM.
+        expect({ id, open: await passes(byId.get(id)!, UserRole.HR, new Set(twins)) }).toEqual({
+          id,
+          open: false,
+        });
+        expect({
+          id,
+          open: await passes(byId.get(id)!, UserRole.HR, new Set([key as AccessPermissionKey])),
+        }).toEqual({ id, open: true });
+      }
+    },
+  );
+});

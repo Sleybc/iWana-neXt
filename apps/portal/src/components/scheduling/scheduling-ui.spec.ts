@@ -10,7 +10,7 @@ import {
   getSchedulingVisibleDescription,
   getWorkOrderSourceContextLabel,
   getWorkOrderSourceReferenceLabel,
-  getDefaultSchedulingViewForRole,
+  getDefaultSchedulingView,
   getSchedulingViewDescription,
   getSchedulingQueryKeyWithoutViewState,
   hasScheduleEventCoordinates,
@@ -154,7 +154,7 @@ describe('scheduling-ui', () => {
   });
 
   it('expone copy de vista y fallback operativo por rol', () => {
-    expect(getDefaultSchedulingViewForRole()).toBe('day');
+    expect(getDefaultSchedulingView()).toBe('day');
     expect(getSchedulingViewDescription('list')).toBe('Revisa todo el volumen del rango activo.');
   });
 

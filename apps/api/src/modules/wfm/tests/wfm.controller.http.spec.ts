@@ -17,12 +17,13 @@ import {
   WfmWorkType,
 } from '@iwana/shared';
 import { Reflector } from '@nestjs/core';
+import { METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants';
 import { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
 import { IS_PUBLIC_KEY } from '../../auth/decorators/public.decorator';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
-import { RolesGuard } from '../../auth/guards/roles.guard';
 import { PermissionsGuard } from '../../access-control/guards/permissions.guard';
 import { EffectivePermissionsService } from '../../access-control/services/effective-permissions.service';
+import { categoryKeys } from '../../access-control/tests/category-keys';
 import { WfmController } from '../wfm.controller';
 import { WfmOrganizationSitesReadPort } from '../ports/wfm-organization-sites-read.port';
 import { NonRealizationCausesService } from '../services/non-realization-causes.service';
@@ -124,32 +125,31 @@ jest.mock('../../auth/guards/jwt-auth.guard', () => ({
         return true;
       }
 
-      throw new UnauthorizedException('Token de acceso invalido o expirado.');
-    }
-  },
-}));
-
-jest.mock('../../auth/guards/roles.guard', () => ({
-  RolesGuard: class RolesGuard {
-    canActivate(context: {
-      switchToHttp: () => { getRequest: () => { user?: JwtPayload } };
-      getHandler: () => unknown;
-      getClass: () => unknown;
-    }): boolean {
-      const req = context.switchToHttp().getRequest();
-      const user = req.user;
-      const requiredRoles: string[] =
-        Reflect.getMetadata('roles', context.getHandler() as object) ??
-        Reflect.getMetadata('roles', context.getClass() as object) ??
-        [];
-
-      if (requiredRoles.length === 0) return true;
-
-      if (!user || !requiredRoles.includes(user.role)) {
-        throw new ForbiddenException('No tiene permisos para ejecutar esta accion.');
+      if (authHeader === 'Bearer hr-token') {
+        req.user = {
+          sub: 'hr-001',
+          email: 'hr@test.com',
+          role: UserRole.HR,
+          tenantId: 'tenant-001',
+          schemaName: 'tenant_001',
+          jti: 'jti-hr',
+          type: 'tenant',
+        } as any;
+        return true;
       }
 
-      return true;
+      if (authHeader === 'Bearer platform-token') {
+        req.user = {
+          sub: 'platform-001',
+          email: 'platform@test.com',
+          role: 'SYSTEM_ADMIN',
+          jti: 'jti-platform',
+          type: 'platform',
+        } as any;
+        return true;
+      }
+
+      throw new UnauthorizedException('Token de acceso invalido o expirado.');
     }
   },
 }));
@@ -201,6 +201,15 @@ describe('WfmController HTTP', () => {
   };
   const effectivePermissionsServiceMock = {
     getEffectivePermissionsForUser: jest.fn(),
+  };
+
+  const ROLE_BY_USER: Record<string, UserRole> = {
+    'admin-001': UserRole.ADMIN,
+    'noc-001': UserRole.NOC,
+    'tech-001': UserRole.TECHNICIAN,
+    'contractor-001': UserRole.CONTRACTOR,
+    'sales-001': UserRole.SALES,
+    'hr-001': UserRole.HR,
   };
 
   const EVENT_UUID = '11111111-1111-1111-1111-111111111111';
@@ -256,7 +265,6 @@ describe('WfmController HTTP', () => {
         Reflector,
         PermissionsGuard,
         JwtAuthGuard,
-        RolesGuard,
       ],
     }).compile();
 
@@ -279,15 +287,18 @@ describe('WfmController HTTP', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
-    effectivePermissionsServiceMock.getEffectivePermissionsForUser.mockResolvedValue([
-      AccessPermissionKey.WFM_SCHEDULE_READ,
-      AccessPermissionKey.WFM_SCHEDULE_MANAGE,
-    ]);
+    // ADR-120 ola 8: sin `@Roles`, decide la plantilla de la categoría de cada token (ADMIN, su
+    // acceso completo); las pruebas que fijaban el techo de roles lo fijan ahora por permiso.
+    effectivePermissionsServiceMock.getEffectivePermissionsForUser.mockImplementation(
+      async (userId: string) => [...categoryKeys(ROLE_BY_USER[userId] ?? UserRole.HR)],
+    );
   });
 
   describe('Permisos de agenda', () => {
-    it('deniega GET visit-requests sin WFM_SCHEDULE_READ aunque el rol esté permitido', async () => {
-      effectivePermissionsServiceMock.getEffectivePermissionsForUser.mockResolvedValue([]);
+    it('deniega GET visit-requests con solo WFM_SCHEDULE_READ aunque el rol esté permitido (SR8-06)', async () => {
+      effectivePermissionsServiceMock.getEffectivePermissionsForUser.mockResolvedValue([
+        AccessPermissionKey.WFM_SCHEDULE_READ,
+      ]);
 
       await request(app.getHttpServer())
         .get('/api/v1/wfm/visit-requests')
@@ -297,9 +308,9 @@ describe('WfmController HTTP', () => {
       expect(visitRequestsServiceMock.listVisitRequests).not.toHaveBeenCalled();
     });
 
-    it('permite GET visit-requests con WFM_SCHEDULE_READ', async () => {
+    it('permite GET visit-requests con WFM_DISPATCH_READ', async () => {
       effectivePermissionsServiceMock.getEffectivePermissionsForUser.mockResolvedValue([
-        AccessPermissionKey.WFM_SCHEDULE_READ,
+        AccessPermissionKey.WFM_DISPATCH_READ,
       ]);
       visitRequestsServiceMock.listVisitRequests.mockResolvedValue([]);
 
@@ -452,9 +463,7 @@ describe('WfmController HTTP', () => {
           ]);
         });
 
-      expect(visitRequestsServiceMock.listEligibleOperationalAssignees).toHaveBeenCalledWith(
-        expect.objectContaining({ role: UserRole.ADMIN }),
-      );
+      expect(visitRequestsServiceMock.listEligibleOperationalAssignees).toHaveBeenCalledWith();
     });
 
     it('returns 200 for SALES because assisted scheduling depends on this source', async () => {
@@ -528,6 +537,7 @@ describe('WfmController HTTP', () => {
           expect(scheduleEventsServiceMock.list).toHaveBeenCalledWith(
             expect.objectContaining({ expedienteId: EXPEDIENTE_UUID }),
             expect.objectContaining({ sub: 'admin-001', role: UserRole.ADMIN }),
+            expect.arrayContaining([AccessPermissionKey.WFM_DISPATCH_READ]),
           );
         });
     });
@@ -545,6 +555,7 @@ describe('WfmController HTTP', () => {
       expect(scheduleEventsServiceMock.list).toHaveBeenCalledWith(
         expect.objectContaining({ subscriberId }),
         expect.objectContaining({ sub: 'admin-001', role: UserRole.ADMIN }),
+        expect.arrayContaining([AccessPermissionKey.WFM_DISPATCH_READ]),
       );
     });
 
@@ -941,6 +952,169 @@ describe('WfmController HTTP', () => {
         .set('Authorization', 'Bearer admin-token')
         .send({ status: 'INVALID_STATUS' })
         .expect(400);
+    });
+  });
+
+  // ─── ADR-120 ola 8: el permiso es la única autoridad ─────────────────────
+
+  describe('Ola 8: sin techo de roles', () => {
+    const routes = Object.getOwnPropertyNames(WfmController.prototype)
+      // `constructor` es la clase, que también lleva PATH_METADATA ('wfm').
+      .filter((name) => name !== 'constructor')
+      .map((name) => (WfmController.prototype as unknown as Record<string, object>)[name]!)
+      .filter((handler) => Reflect.getMetadata(PATH_METADATA, handler) !== undefined)
+      .map((handler) => {
+        const verb = ['get', 'post', 'put', 'delete', 'patch'][
+          Reflect.getMetadata(METHOD_METADATA, handler) as number
+        ] as 'get' | 'post' | 'put' | 'delete' | 'patch';
+        const path = (Reflect.getMetadata(PATH_METADATA, handler) as string).replace(
+          /:\w+/gu,
+          EVENT_UUID,
+        );
+        return [`${verb.toUpperCase()} /wfm/${path}`, verb, `/api/v1/wfm/${path}`] as const;
+      });
+
+    it('cubre las 33 rutas del controlador', () => {
+      expect(routes).toHaveLength(33);
+    });
+
+    it.each(routes)(
+      '%s: un rol sin clave WFM recibe 403 sin llegar al servicio',
+      async (_id, verb, path) => {
+        // HR: su plantilla no trae ninguna clave de WFM.
+        await request(app.getHttpServer())
+          [verb](path)
+          .set('Authorization', 'Bearer hr-token')
+          .expect(403);
+      },
+    );
+
+    it.each(routes)(
+      '%s: un token de plataforma queda fuera por audiencia',
+      async (_id, verb, path) => {
+        await request(app.getHttpServer())
+          [verb](path)
+          .set('Authorization', 'Bearer platform-token')
+          .expect(403);
+        expect(
+          effectivePermissionsServiceMock.getEffectivePermissionsForUser,
+        ).not.toHaveBeenCalled();
+      },
+    );
+
+    it('un rol de empresa con wfm.dispatch.read sin ser NOC pasa los permisos a la agenda completa', async () => {
+      effectivePermissionsServiceMock.getEffectivePermissionsForUser.mockResolvedValue([
+        AccessPermissionKey.WFM_SCHEDULE_READ,
+        AccessPermissionKey.WFM_DISPATCH_READ,
+      ]);
+      scheduleEventsServiceMock.list.mockResolvedValue([]);
+      visitRequestsServiceMock.listVisitRequests.mockResolvedValue([]);
+
+      await request(app.getHttpServer())
+        .get('/api/v1/wfm/events')
+        .set('Authorization', 'Bearer hr-token')
+        .expect(200);
+      await request(app.getHttpServer())
+        .get('/api/v1/wfm/visit-requests')
+        .set('Authorization', 'Bearer hr-token')
+        .expect(200);
+      expect(scheduleEventsServiceMock.list).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ sub: 'hr-001' }),
+        [AccessPermissionKey.WFM_SCHEDULE_READ, AccessPermissionKey.WFM_DISPATCH_READ],
+      );
+      expect(visitRequestsServiceMock.listVisitRequests).toHaveBeenCalledWith(expect.anything(), [
+        AccessPermissionKey.WFM_SCHEDULE_READ,
+        AccessPermissionKey.WFM_DISPATCH_READ,
+      ]);
+    });
+
+    it('SALES con su plantilla opera las 6 rutas de solicitudes con visit_requests.manage (SR8-01)', async () => {
+      const id = EVENT_UUID;
+      for (const mock of [
+        visitRequestsServiceMock.updateVisitRequestContext,
+        visitRequestsServiceMock.scheduleVisitRequest,
+        visitRequestsServiceMock.cancelVisitRequest,
+        visitRequestsServiceMock.rejectVisitRequest,
+      ]) {
+        mock.mockResolvedValue({ id });
+      }
+      scheduleRecommendationsServiceMock.recommend.mockResolvedValue([]);
+      const agent = (verb: 'post' | 'patch', path: string) =>
+        request(app.getHttpServer())
+          [verb](`/api/v1/wfm/${path}`)
+          .set('Authorization', 'Bearer sales-token');
+
+      // Solo cuenta que el guard deja pasar: el cuerpo lo valida cada DTO después.
+      const statuses = [
+        (await agent('patch', `visit-requests/${id}/context`).send({})).status,
+        (await agent('post', `visit-requests/${id}/schedule-recommendations`).send({})).status,
+        (await agent('post', `visit-requests/${id}/schedule`).send({})).status,
+        (await agent('post', `visit-requests/${id}/cancel`).send({})).status,
+        (await agent('post', `visit-requests/${id}/reject`).send({})).status,
+        (await agent('post', 'schedule-recommendations').send({})).status,
+      ];
+      expect(statuses.filter((status) => status === 403 || status === 401)).toEqual([]);
+    });
+
+    it('POST visit-requests con perfil de sede: el guard decide con la sede y el servicio recibe los de empresa (SR8-02, SEC8-01)', async () => {
+      const SITE_A = '7d0f4c6e-3b0a-4f8e-9c1d-2a5b6c7d8e9f';
+      // SALES: su plantilla en empresa; en la sede A, además `schedule.manage` por un rol de sede.
+      effectivePermissionsServiceMock.getEffectivePermissionsForUser.mockImplementation(
+        async (_userId: string, siteId?: string) => [
+          ...categoryKeys(UserRole.SALES),
+          ...(siteId === SITE_A
+            ? [AccessPermissionKey.WFM_SCHEDULE_MANAGE, AccessPermissionKey.WFM_DISPATCH_READ]
+            : []),
+        ],
+      );
+      visitRequestsServiceMock.createVisitRequest.mockResolvedValue({ id: 'visit-001' });
+      const body = {
+        originContext: WorkOrderSourceContext.CRM,
+        workType: WfmWorkType.INSTALLATION,
+        title: 'Instalación en sede A',
+        organizationSiteId: SITE_A,
+      };
+
+      await request(app.getHttpServer())
+        .post('/api/v1/wfm/visit-requests')
+        .set('Authorization', 'Bearer sales-token')
+        .send(body)
+        .expect(201);
+
+      const tenantPermissions = visitRequestsServiceMock.createVisitRequest.mock
+        .calls[0]?.[2] as string[];
+      expect([...tenantPermissions].sort()).toEqual([...categoryKeys(UserRole.SALES)].sort());
+      expect(tenantPermissions).not.toContain(AccessPermissionKey.WFM_SCHEDULE_MANAGE);
+      expect(tenantPermissions).not.toContain(AccessPermissionKey.WFM_DISPATCH_READ);
+
+      // Sede B y sede nula: el rol de sede A no cuenta.
+      for (const organizationSiteId of ['8e1a5d7f-4c1b-4a9f-8d2e-3b6c7d8e9f0a', undefined]) {
+        await request(app.getHttpServer())
+          .post('/api/v1/wfm/visit-requests')
+          .set('Authorization', 'Bearer sales-token')
+          .send({ ...body, organizationSiteId })
+          .expect(403);
+      }
+      expect(visitRequestsServiceMock.createVisitRequest).toHaveBeenCalledTimes(1);
+    });
+
+    it('PATCH events/:id/status pasa los permisos para que el servicio decida lo ajeno (SR8-09)', async () => {
+      scheduleEventsServiceMock.transitionStatus.mockRejectedValue(
+        new NotFoundException(`Evento ${EVENT_UUID} no encontrado`),
+      );
+
+      await request(app.getHttpServer())
+        .patch(`/api/v1/wfm/events/${EVENT_UUID}/status`)
+        .set('Authorization', 'Bearer tech-token')
+        .send({ status: ScheduleEventStatus.EN_ROUTE })
+        .expect(404);
+      expect(scheduleEventsServiceMock.transitionStatus).toHaveBeenCalledWith(
+        EVENT_UUID,
+        expect.anything(),
+        expect.objectContaining({ sub: 'tech-001' }),
+        expect.not.arrayContaining([AccessPermissionKey.WFM_DISPATCH_MANAGE]),
+      );
     });
   });
 });

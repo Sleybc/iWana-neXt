@@ -26,6 +26,11 @@ import { EffectivePermissionsService } from '../services/effective-permissions.s
  */
 export interface RequestWithEffectivePermissions {
   effectivePermissions?: readonly AccessPermissionKey[];
+  /**
+   * Solo en handlers con `@SiteScopedPermissions`: los de empresa, calculados sin sede, aparte de
+   * los de sede con que decidió el guard y nunca mezclados con ellos (SR8-02, SEC-2).
+   */
+  tenantEffectivePermissions?: readonly AccessPermissionKey[];
   /** Solo en handlers con `@ReadScopePermissions` (SR-03). */
   readAccessScope?: ReadAccessScope;
 }
@@ -105,6 +110,12 @@ export class PermissionsGuard implements CanActivate {
     }
 
     if (scopedSiteId === undefined) request.effectivePermissions = effectivePermissions;
+    if (siteScope) {
+      request.tenantEffectivePermissions =
+        scopedSiteId === undefined
+          ? effectivePermissions
+          : await this.effectivePermissionsService.getEffectivePermissionsForUser(user.sub);
+    }
     if (scope) request.readAccessScope = scope;
     return true;
   }

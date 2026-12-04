@@ -13,6 +13,7 @@ import { ExpedienteService } from '../../crm/expedientes/expediente.service';
 import { CrmSubscriberReadPort } from '../../crm/ports/crm-subscriber-read.port';
 import { EXECUTION_ORDER_SCHEDULING_PORT } from '../../tasks/ports/execution-order-scheduling.port';
 import {
+  AccessPermissionKey,
   PlatformRole,
   UserRole,
   VisitRequestStatus,
@@ -21,6 +22,10 @@ import {
   WfmWorkType,
 } from '@iwana/shared';
 import { VISIT_REQUEST_MISSING_FILTER_VALUE } from '../dto';
+import { categoryKeys } from '../../access-control/tests/category-keys';
+
+/** Permisos efectivos de la plantilla del rol del actor (ADR-120 ola 8). */
+const permsOf = (actor: { role?: string }): string[] => [...categoryKeys(actor.role as UserRole)];
 
 const mockRunInTenantSchema = jest.fn();
 const mockTenantContextGetOrThrow = jest.fn();
@@ -207,6 +212,10 @@ describe('VisitRequestsService', () => {
           sub: 'sales-001',
           role: UserRole.SALES,
         } as never,
+        permsOf({
+          sub: 'sales-001',
+          role: UserRole.SALES,
+        } as never),
       ),
     ).rejects.toBeInstanceOf(ForbiddenException);
   });
@@ -243,6 +252,7 @@ describe('VisitRequestsService', () => {
         priority: WorkOrderPriority.NORMAL,
       },
       actor,
+      permsOf(actor),
     );
 
     expect(result.originContext).toBe(WorkOrderSourceContext.TASKS);
@@ -304,6 +314,10 @@ describe('VisitRequestsService', () => {
         sub: 'support-001',
         role: UserRole.SUPPORT,
       } as never,
+      permsOf({
+        sub: 'support-001',
+        role: UserRole.SUPPORT,
+      } as never),
     );
 
     expect(executionOrdersService.createFromSchedulingWithManager).toHaveBeenCalledWith(
@@ -364,6 +378,10 @@ describe('VisitRequestsService', () => {
           sub: 'admin-001',
           role: UserRole.ADMIN,
         } as never,
+        permsOf({
+          sub: 'admin-001',
+          role: UserRole.ADMIN,
+        } as never),
       ),
     ).rejects.toThrow(ConflictException);
   });
@@ -391,10 +409,13 @@ describe('VisitRequestsService', () => {
       callback({ manager }),
     );
 
-    const result = await service.getVisitRequestById('vr-crm-name', {
-      sub: 'admin-001',
-      role: UserRole.ADMIN,
-    } as never);
+    const result = await service.getVisitRequestById(
+      'vr-crm-name',
+      permsOf({
+        sub: 'admin-001',
+        role: UserRole.ADMIN,
+      } as never),
+    );
 
     expect(expedienteService.findDisplayNameById).toHaveBeenCalledWith(
       '550e8400-e29b-41d4-a716-446655440000',
@@ -428,10 +449,13 @@ describe('VisitRequestsService', () => {
       callback({ manager }),
     );
 
-    const result = await service.getVisitRequestById('vr-crm-code', {
-      sub: 'admin-001',
-      role: UserRole.ADMIN,
-    } as never);
+    const result = await service.getVisitRequestById(
+      'vr-crm-code',
+      permsOf({
+        sub: 'admin-001',
+        role: UserRole.ADMIN,
+      } as never),
+    );
 
     expect(expedienteService.findDisplayNameByShortCode).toHaveBeenCalledWith('30CE4263');
     expect(result.customerDisplayName).toBe('Alcaldía San Antonio del Tequendama');
@@ -460,10 +484,13 @@ describe('VisitRequestsService', () => {
       callback({ manager }),
     );
 
-    const result = await service.getVisitRequestById('vr-stale-get', {
-      sub: 'admin-001',
-      role: UserRole.ADMIN,
-    } as never);
+    const result = await service.getVisitRequestById(
+      'vr-stale-get',
+      permsOf({
+        sub: 'admin-001',
+        role: UserRole.ADMIN,
+      } as never),
+    );
 
     expect(result.status).toBe(VisitRequestStatus.READY_TO_SCHEDULE);
     expect(manager.query).not.toHaveBeenCalled();
@@ -492,10 +519,13 @@ describe('VisitRequestsService', () => {
       callback({ manager }),
     );
 
-    const result = await service.listVisitRequests({ page: 1, limit: 20 }, {
-      sub: 'admin-001',
-      role: UserRole.ADMIN,
-    } as never);
+    const result = await service.listVisitRequests(
+      { page: 1, limit: 20 },
+      permsOf({
+        sub: 'admin-001',
+        role: UserRole.ADMIN,
+      } as never),
+    );
 
     expect(result.items[0]?.status).toBe(VisitRequestStatus.READY_TO_SCHEDULE);
     expect(manager.query).not.toHaveBeenCalled();
@@ -519,10 +549,10 @@ describe('VisitRequestsService', () => {
         originContext: WorkOrderSourceContext.CRM,
         workType: WfmWorkType.INSTALLATION,
       },
-      {
+      permsOf({
         sub: 'admin-001',
         role: UserRole.ADMIN,
-      } as never,
+      } as never),
     );
 
     expect(qb.andWhere).toHaveBeenCalledWith('TRIM(vr.origin_ref) = :originRef', {
@@ -547,10 +577,13 @@ describe('VisitRequestsService', () => {
       callback({ manager }),
     );
 
-    await service.listVisitRequests({ page: 1, limit: 5, expedienteId }, {
-      sub: 'admin-001',
-      role: UserRole.ADMIN,
-    } as never);
+    await service.listVisitRequests(
+      { page: 1, limit: 5, expedienteId },
+      permsOf({
+        sub: 'admin-001',
+        role: UserRole.ADMIN,
+      } as never),
+    );
 
     expect(qb.andWhere).toHaveBeenCalledWith('vr.expediente_id = :expedienteId', {
       expedienteId,
@@ -569,7 +602,7 @@ describe('VisitRequestsService', () => {
 
     await service.listVisitRequests(
       { page: 1, limit: 20, subscriberId } as never,
-      { sub: 'admin-001', role: UserRole.ADMIN } as never,
+      permsOf({ sub: 'admin-001', role: UserRole.ADMIN } as never),
     );
 
     expect(crmSubscriberReadPort.findExpedienteId).toHaveBeenCalledWith(
@@ -594,10 +627,13 @@ describe('VisitRequestsService', () => {
       callback({ manager }),
     );
 
-    await service.listVisitRequests({ page: 1, limit: 20, originRef: 'exp-sales-1' }, {
-      sub: 'sales-001',
-      role: UserRole.SALES,
-    } as never);
+    await service.listVisitRequests(
+      { page: 1, limit: 20, originRef: 'exp-sales-1' },
+      permsOf({
+        sub: 'sales-001',
+        role: UserRole.SALES,
+      } as never),
+    );
 
     expect(qb.andWhere).toHaveBeenCalledWith('vr.origin_context = :salesOriginContext', {
       salesOriginContext: WorkOrderSourceContext.CRM,
@@ -615,10 +651,10 @@ describe('VisitRequestsService', () => {
           limit: 20,
           originContext: WorkOrderSourceContext.ASSURANCE,
         },
-        {
+        permsOf({
           sub: 'sales-001',
           role: UserRole.SALES,
-        } as never,
+        } as never),
       ),
     ).rejects.toBeInstanceOf(ForbiddenException);
   });
@@ -651,6 +687,10 @@ describe('VisitRequestsService', () => {
         sub: 'admin-001',
         role: UserRole.ADMIN,
       } as never,
+      permsOf({
+        sub: 'admin-001',
+        role: UserRole.ADMIN,
+      } as never),
     );
 
     expect(manager.create).toHaveBeenCalledWith(
@@ -697,10 +737,7 @@ describe('VisitRequestsService', () => {
       },
     });
 
-    const result = await service.listEligibleOperationalAssignees({
-      sub: 'admin-001',
-      role: UserRole.ADMIN,
-    } as never);
+    const result = await service.listEligibleOperationalAssignees();
 
     expect(result).toEqual([
       expect.objectContaining({
@@ -765,6 +802,10 @@ describe('VisitRequestsService', () => {
         sub: 'admin-001',
         role: UserRole.ADMIN,
       } as never,
+      permsOf({
+        sub: 'admin-001',
+        role: UserRole.ADMIN,
+      } as never),
     );
 
     expect(workOrdersService.createWithinManager).not.toHaveBeenCalled();
@@ -789,6 +830,10 @@ describe('VisitRequestsService', () => {
           sub: 'admin-001',
           role: UserRole.ADMIN,
         } as never,
+        permsOf({
+          sub: 'admin-001',
+          role: UserRole.ADMIN,
+        } as never),
       ),
     ).rejects.toThrow('No se pueden agendar tareas en una fecha u hora anterior al momento actual');
 
@@ -844,6 +889,10 @@ describe('VisitRequestsService', () => {
         sub: 'admin-001',
         role: UserRole.ADMIN,
       } as never,
+      permsOf({
+        sub: 'admin-001',
+        role: UserRole.ADMIN,
+      } as never),
     );
 
     expect(manager.create).toHaveBeenCalledWith(
@@ -906,6 +955,7 @@ describe('VisitRequestsService', () => {
         createWorkOrder: false,
       },
       { sub: 'admin-001', role: UserRole.ADMIN } as never,
+      permsOf({ sub: 'admin-001', role: UserRole.ADMIN } as never),
     );
 
     expect(manager.create).toHaveBeenCalledWith(
@@ -960,6 +1010,10 @@ describe('VisitRequestsService', () => {
         sub: 'admin-001',
         role: UserRole.ADMIN,
       } as never,
+      permsOf({
+        sub: 'admin-001',
+        role: UserRole.ADMIN,
+      } as never),
     );
 
     expect(result.scheduleEventId).toBe('se-002');
@@ -1008,6 +1062,10 @@ describe('VisitRequestsService', () => {
           sub: 'admin-001',
           role: UserRole.ADMIN,
         } as never,
+        permsOf({
+          sub: 'admin-001',
+          role: UserRole.ADMIN,
+        } as never),
       ),
     ).rejects.toThrow(
       new BadRequestException(
@@ -1064,6 +1122,10 @@ describe('VisitRequestsService', () => {
           sub: 'admin-001',
           role: UserRole.ADMIN,
         } as never,
+        permsOf({
+          sub: 'admin-001',
+          role: UserRole.ADMIN,
+        } as never),
       ),
     ).rejects.toThrow(
       new BadRequestException(
@@ -1123,6 +1185,10 @@ describe('VisitRequestsService', () => {
           sub: 'admin-001',
           role: UserRole.ADMIN,
         } as never,
+        permsOf({
+          sub: 'admin-001',
+          role: UserRole.ADMIN,
+        } as never),
       ),
     ).rejects.toThrow('La instalacion debe quedar dentro del horario operativo configurado.');
   });
@@ -1190,6 +1256,10 @@ describe('VisitRequestsService', () => {
         sub: 'admin-001',
         role: UserRole.ADMIN,
       } as never,
+      permsOf({
+        sub: 'admin-001',
+        role: UserRole.ADMIN,
+      } as never),
     );
 
     expect(result.status).toBe(VisitRequestStatus.SCHEDULED);
@@ -1224,10 +1294,13 @@ describe('VisitRequestsService', () => {
       callback({ manager }),
     );
 
-    const result = await service.getVisitRequestById('vr-requires-get', {
-      sub: 'admin-001',
-      role: UserRole.ADMIN,
-    } as never);
+    const result = await service.getVisitRequestById(
+      'vr-requires-get',
+      permsOf({
+        sub: 'admin-001',
+        role: UserRole.ADMIN,
+      } as never),
+    );
 
     expect(result.status).toBe(VisitRequestStatus.REQUIRES_RESCHEDULE);
     expect(result.retryCount).toBe(2);
@@ -1267,6 +1340,7 @@ describe('VisitRequestsService', () => {
       'vr-requires-ctx',
       { address: 'Calle nueva 10' },
       { sub: 'admin-001', role: UserRole.ADMIN } as never,
+      permsOf({ sub: 'admin-001', role: UserRole.ADMIN } as never),
     );
 
     expect(result.status).toBe(VisitRequestStatus.REQUIRES_RESCHEDULE);
@@ -1312,10 +1386,18 @@ describe('VisitRequestsService', () => {
       subscriberId: null,
     });
 
-    await service.updateVisitRequestContext('vr-ticket-ctx', dto, {
-      sub: 'admin-001',
-      role: UserRole.ADMIN,
-    } as never);
+    await service.updateVisitRequestContext(
+      'vr-ticket-ctx',
+      dto,
+      {
+        sub: 'admin-001',
+        role: UserRole.ADMIN,
+      } as never,
+      permsOf({
+        sub: 'admin-001',
+        role: UserRole.ADMIN,
+      } as never),
+    );
 
     const updates = (manager.update as jest.Mock).mock.calls[0][2];
     expect(updates).toMatchObject({
@@ -1372,6 +1454,7 @@ describe('VisitRequestsService', () => {
           createWorkOrder: false,
         },
         { sub: 'admin-001', role: UserRole.ADMIN } as never,
+        permsOf({ sub: 'admin-001', role: UserRole.ADMIN } as never),
       ),
     ).rejects.toThrow(/attemptDecision/);
   });
@@ -1438,6 +1521,7 @@ describe('VisitRequestsService', () => {
         attemptDecision: 'FORCE_RESCHEDULE',
       },
       { sub: 'admin-001', role: UserRole.ADMIN } as never,
+      permsOf({ sub: 'admin-001', role: UserRole.ADMIN } as never),
     );
 
     expect(result.status).toBe(VisitRequestStatus.SCHEDULED);
@@ -1488,6 +1572,7 @@ describe('VisitRequestsService', () => {
         closeReason: 'El cliente desistió tras tres intentos',
       },
       { sub: 'admin-001', role: UserRole.ADMIN } as never,
+      permsOf({ sub: 'admin-001', role: UserRole.ADMIN } as never),
     );
 
     expect(result.status).toBe(VisitRequestStatus.CANCELLED);
@@ -1547,6 +1632,7 @@ describe('VisitRequestsService', () => {
           attemptDecision: 'CLOSE_CASE',
         },
         { sub: 'admin-001', role: UserRole.ADMIN } as never,
+        permsOf({ sub: 'admin-001', role: UserRole.ADMIN } as never),
       ),
     ).rejects.toThrow(/closeReason/);
 
@@ -1599,6 +1685,7 @@ describe('VisitRequestsService', () => {
           createWorkOrder: false,
         },
         { sub: 'admin-001', role: UserRole.ADMIN } as never,
+        permsOf({ sub: 'admin-001', role: UserRole.ADMIN } as never),
       ),
     ).rejects.toThrow(/vencido/);
   });
@@ -1640,6 +1727,10 @@ describe('VisitRequestsService', () => {
         sub: 'admin-001',
         role: UserRole.ADMIN,
       } as never,
+      permsOf({
+        sub: 'admin-001',
+        role: UserRole.ADMIN,
+      } as never),
     );
 
     expect(manager.update).toHaveBeenCalledWith(
@@ -1692,6 +1783,10 @@ describe('VisitRequestsService', () => {
         sub: 'admin-001',
         role: UserRole.ADMIN,
       } as never,
+      permsOf({
+        sub: 'admin-001',
+        role: UserRole.ADMIN,
+      } as never),
     );
 
     expect(manager.update).toHaveBeenCalledWith(
@@ -1738,10 +1833,7 @@ describe('VisitRequestsService', () => {
       callback({ manager }),
     );
 
-    const result = await service.getFilterOptions({}, {
-      sub: 'admin-001',
-      role: UserRole.ADMIN,
-    } as never);
+    const result = await service.getFilterOptions({});
 
     expect(result.municipalities).toEqual([
       { value: 'Bogotá', label: 'Bogotá', count: 3 },
@@ -1786,10 +1878,7 @@ describe('VisitRequestsService', () => {
       callback({ manager }),
     );
 
-    await service.getFilterOptions({ municipality: 'Bogotá' }, {
-      sub: 'admin-001',
-      role: UserRole.ADMIN,
-    } as never);
+    await service.getFilterOptions({ municipality: 'Bogotá' });
 
     expect(sectorQb.andWhere).toHaveBeenCalledWith('vr.municipality ILIKE :municipality', {
       municipality: '%Bogotá%',
@@ -1831,6 +1920,10 @@ describe('VisitRequestsService', () => {
         sub: 'admin-001',
         role: UserRole.ADMIN,
       } as never,
+      permsOf({
+        sub: 'admin-001',
+        role: UserRole.ADMIN,
+      } as never),
     );
 
     expect(result).toEqual(
@@ -1886,6 +1979,10 @@ describe('VisitRequestsService', () => {
         sub: 'admin-001',
         role: UserRole.ADMIN,
       } as never,
+      permsOf({
+        sub: 'admin-001',
+        role: UserRole.ADMIN,
+      } as never),
     );
 
     expect(result.windowStartAt).not.toBe(persistedStartAt.toISOString());
@@ -1932,6 +2029,10 @@ describe('VisitRequestsService', () => {
           sub: 'admin-001',
           role: UserRole.ADMIN,
         } as never,
+        permsOf({
+          sub: 'admin-001',
+          role: UserRole.ADMIN,
+        } as never),
       );
 
       expect(result.windowStartAt).toBe('2026-06-05T15:00:00.000Z');
@@ -1939,5 +2040,205 @@ describe('VisitRequestsService', () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+
+  describe('ADR-120 ola 8: origen por permiso, no por rol (D-1, SR8-08)', () => {
+    function crmAndAssurance(originContext: WorkOrderSourceContext) {
+      return {
+        id: `vr-${originContext.toLowerCase()}`,
+        tenantId: TENANT_CONTEXT.tenantId,
+        status: VisitRequestStatus.READY_TO_SCHEDULE,
+        originContext,
+        originRef: 'origen-001',
+        originLabel: null,
+        workType: WfmWorkType.SUPPORT,
+        priority: WorkOrderPriority.NORMAL,
+        title: 'Visita',
+      };
+    }
+
+    function withVisitRequest(originContext: WorkOrderSourceContext) {
+      const manager = buildManager({
+        findOne: jest.fn().mockResolvedValue(crmAndAssurance(originContext)),
+      });
+      mockRunInTenantSchema.mockImplementation(async (_ds, _schemaName, callback) =>
+        callback({ manager }),
+      );
+    }
+
+    const sales = { sub: 'sales-001', role: UserRole.SALES } as never;
+
+    it('SALES: `GET visit-requests/:id` de origen no CRM → 403', async () => {
+      withVisitRequest(WorkOrderSourceContext.ASSURANCE);
+      await expect(
+        service.getVisitRequestById('vr-assurance', permsOf(sales)),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+    });
+
+    it('SALES: `GET visit-requests/:id` de origen CRM → la solicitud', async () => {
+      withVisitRequest(WorkOrderSourceContext.CRM);
+      const result = await service.getVisitRequestById('vr-crm', permsOf(sales));
+      expect(result.originContext).toBe(WorkOrderSourceContext.CRM);
+    });
+
+    it('sin permisos en el request (SR8-08): solo origen CRM en la ficha y en el listado', async () => {
+      withVisitRequest(WorkOrderSourceContext.ASSURANCE);
+      await expect(service.getVisitRequestById('vr-assurance', undefined)).rejects.toBeInstanceOf(
+        ForbiddenException,
+      );
+
+      const qb = buildEntityQueryBuilder([], 0);
+      const manager = buildManager({ createQueryBuilder: jest.fn().mockReturnValue(qb) });
+      mockRunInTenantSchema.mockImplementation(async (_ds, _schemaName, callback) =>
+        callback({ manager }),
+      );
+      await service.listVisitRequests({ page: 1, limit: 20 }, undefined);
+      expect(qb.andWhere).toHaveBeenCalledWith('vr.origin_context = :salesOriginContext', {
+        salesOriginContext: WorkOrderSourceContext.CRM,
+      });
+    });
+
+    it('rol de empresa con `wfm.dispatch.read` sin ser NOC: ve todos los orígenes', async () => {
+      const permissions = [
+        ...permsOf({ role: UserRole.SALES }),
+        AccessPermissionKey.WFM_DISPATCH_READ,
+      ];
+      withVisitRequest(WorkOrderSourceContext.ASSURANCE);
+      const record = await service.getVisitRequestById('vr-assurance', permissions);
+      expect(record.originContext).toBe(WorkOrderSourceContext.ASSURANCE);
+
+      const qb = buildEntityQueryBuilder([], 0);
+      const manager = buildManager({ createQueryBuilder: jest.fn().mockReturnValue(qb) });
+      mockRunInTenantSchema.mockImplementation(async (_ds, _schemaName, callback) =>
+        callback({ manager }),
+      );
+      await service.listVisitRequests(
+        { page: 1, limit: 20, originContext: WorkOrderSourceContext.ASSURANCE },
+        permissions,
+      );
+      expect(qb.andWhere).not.toHaveBeenCalledWith(
+        'vr.origin_context = :salesOriginContext',
+        expect.anything(),
+      );
+    });
+
+    // H-04 (SR8-01): SALES con su plantilla opera las solicitudes de origen CRM de punta a punta.
+    describe('SALES con su plantilla sobre una solicitud de origen CRM', () => {
+      const salesPerms = () => permsOf({ role: UserRole.SALES });
+      const crmRequest = (overrides: Record<string, unknown> = {}) => ({
+        id: 'vr-crm-sales',
+        tenantId: TENANT_CONTEXT.tenantId,
+        status: VisitRequestStatus.READY_TO_SCHEDULE,
+        originContext: WorkOrderSourceContext.CRM,
+        originRef: 'exp-sales-001',
+        originLabel: null,
+        workType: WfmWorkType.INSTALLATION,
+        priority: WorkOrderPriority.NORMAL,
+        title: 'Instalación CRM',
+        description: null,
+        organizationSiteId: null,
+        address: 'Cra 1 # 2-3',
+        municipality: 'Bogotá',
+        sector: 'Centro',
+        latitude: null,
+        longitude: null,
+        requestedWindowStartAt: null,
+        requestedWindowEndAt: null,
+        expedienteId: null,
+        subscriberId: null,
+        ticketId: null,
+        contractId: null,
+        scheduleEventId: null,
+        workOrderId: null,
+        executionOrderId: null,
+        retryCount: 0,
+        slaDueAt: null,
+        ...overrides,
+      });
+      function withManager(overrides: Record<string, jest.Mock> = {}) {
+        const manager = buildManager({
+          findOne: jest.fn().mockResolvedValue(crmRequest()),
+          ...overrides,
+        });
+        mockRunInTenantSchema.mockImplementation(async (_ds, _schemaName, callback) =>
+          callback({ manager }),
+        );
+        return manager;
+      }
+
+      it('PATCH context', async () => {
+        const manager = withManager();
+        const result = await service.updateVisitRequestContext(
+          'vr-crm-sales',
+          { address: 'Calle nueva 10' },
+          sales,
+          salesPerms(),
+        );
+        expect(result.originContext).toBe(WorkOrderSourceContext.CRM);
+        expect(manager.update).toHaveBeenCalled();
+      });
+
+      it('POST schedule-recommendations', async () => {
+        withManager();
+        const result = await service.prepareVisitRequestRecommendation(
+          'vr-crm-sales',
+          {
+            durationMinutes: 120,
+            candidateUserIds: ['550e8400-e29b-41d4-a716-446655440000'],
+            searchHorizonDays: 7,
+            maxResults: 5,
+          },
+          sales,
+          salesPerms(),
+        );
+        expect(result).toEqual(expect.objectContaining({ workType: WfmWorkType.INSTALLATION }));
+      });
+
+      it('POST schedule', async () => {
+        withManager({
+          save: jest
+            .fn()
+            .mockImplementationOnce(async (_entity, entity) => ({ id: 'se-sales', ...entity }))
+            .mockImplementationOnce(async (_entity, entity) => entity),
+        });
+        executionOrdersService.createFromSchedulingWithManager.mockResolvedValue({
+          id: 'eo-sales',
+        });
+        const result = await service.scheduleVisitRequest(
+          'vr-crm-sales',
+          {
+            assignedUserId: '550e8400-e29b-41d4-a716-446655440000',
+            scheduledStartAt: '2026-06-24T14:00:00.000Z',
+            scheduledEndAt: '2026-06-24T16:00:00.000Z',
+            createWorkOrder: false,
+          },
+          sales,
+          salesPerms(),
+        );
+        expect(result.status).toBe(VisitRequestStatus.SCHEDULED);
+      });
+
+      it('POST cancel', async () => {
+        withManager();
+        const result = await service.cancelVisitRequest(
+          'vr-crm-sales',
+          { cancelReason: 'El cliente desistió' },
+          sales,
+          salesPerms(),
+        );
+        expect(result.status).toBe(VisitRequestStatus.CANCELLED);
+      });
+
+      it('POST reject', async () => {
+        withManager();
+        const result = await service.rejectVisitRequest(
+          'vr-crm-sales',
+          { rejectReason: 'Fuera de cobertura' },
+          sales,
+          salesPerms(),
+        );
+        expect(result.status).toBe(VisitRequestStatus.REJECTED);
+      });
+    });
   });
 });

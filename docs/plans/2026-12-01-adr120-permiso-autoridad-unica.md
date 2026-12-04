@@ -384,6 +384,48 @@ Corrida el 2026-12-03 sobre `bc0d860f`, en serie, con `--maxWorkers=1`, sin Turb
 
 Para correr la integración hace falta compilar antes `@iwana/storage` y fijar `NODE_ENV=test`.
 
+## Ola 8 — WFM y búsqueda global del portal
+
+**Gates de entrada:**
+- G-1: olas 1 a 7 en G6, integradas en `main` `63b94c94` (local, sin push).
+- G-2: GO condicionado de `sec-eng` sobre el encargo, con SR8-01 a SR8-12 incorporadas.
+
+La rama parte de `63b94c94`. Base de integración: `iwana_it_g7_ola8`. Migración tenant **236**.
+
+**Alcance.** 34 rutas de WFM y `POST /portal/search`, que la ola 7 dejó pendiente. Se cierra S-10 en `POST /wfm/visit-requests`. El encargo manda si este resumen diverge.
+
+**Diferencias de acceso admitidas:** ninguna en `allowed`. Solo metadatos (`permissions`, `roles`, `guards`) y las suspensiones D7.4, que no se ven en la foto.
+
+| # | Bloque | Responsable | Depende de | Gate de salida |
+| --- | --- | --- | --- | --- |
+| B0 | Línea base en `iwana_it_g7_ola8` | `gate-verifier` | G-1, G-2 | Conteo anotado |
+| B1 | 7 claves, plantillas, techos de suspensión y `@Permissions` en las 35 rutas | `sr-backend` | B0 | Foto sin cambios en `allowed` |
+| B2 | Migración 236, suspensiones, script de pendientes y conteo D-7 | `sr-backend` | B1 | 236 con `up`/`down` probados |
+| B3 | Decisiones por rol en servicios, S-10, D-8 y retiro de `@Roles` | `sr-backend` | B2 | Foto solo con las diferencias admitidas; pendientes 31 → 0 |
+| B4 | Portal por permiso (Programación, suscriptor, eventualidades, buscador) | `fe-platform` | B1 | Portal en verde |
+| B5 a B8 | `test-change-reviewer`, `boundary-reviewer`, `contract-drift-reviewer` y `sec-eng` | revisores | B3, B4 | Hallazgos corregidos |
+| B9 | Gates | `gate-verifier` | B5 a B8 | En verde |
+
+Encargo: [PROMPT-MOD00-PERMISO-UNICO-OLA8-v1.0](../prompts/PROMPT-MOD00-PERMISO-UNICO-OLA8-v1.0.md), con la matriz de dispatch. Lanzador: [PROMPT-MOD00-PERMISO-UNICO-OLA8-LAUNCH-v1.0](../prompts/PROMPT-MOD00-PERMISO-UNICO-OLA8-LAUNCH-v1.0.md).
+
+### Línea base de la ola 8 (B0)
+
+Corrida el 2026-12-04 sobre `63b94c94`, en serie, con `--maxWorkers=1` y bajo `flock`, sin Turbo. `Tests` cuenta solo los que pasan.
+
+| Paquete | Suites | Tests | Skipped | Rojos |
+| --- | --- | --- | --- | --- |
+| `@iwana/shared` | 73 | 975 | 0 | 0 |
+| `@iwana/db` | 95 | 498 | 0 | 0 |
+| `@iwana/api` | 722 | 10357 | 11 | 0 |
+| `@iwana/api` (solo `*.arch.spec.ts`) | 15 | 170 | 0 | 0 |
+| `@iwana/portal` | 488 | 5977 | 1 | 0 |
+| `@iwana/api` integración PostgreSQL | 150 | 1241 | 36 | 2 suites de entorno |
+| `@iwana/db` integración PostgreSQL | 101 | 437 | 0 | 4 suites de entorno |
+
+Gate de autoridad: 31 pendientes. La integración necesita `@iwana/storage` compilado y `NODE_ENV` sin el valor de `.env`.
+
+**Cierre (G6, 2026-12-04):** B9 en verde y pendientes en 0. Conteos, revisiones y despliegue en [INFORME-MOD00-PERMISO-UNICO-v1.0 §Ola 8](../informes/INFORME-MOD00-PERMISO-UNICO-v1.0.md#ola-8--wfm-y-búsqueda-global-del-portal).
+
 ## Olas 2 a 8
 
 El alcance y las rutas de cada ola están en [ADR-120 §6](../adrs/ADR-120-Permiso-Unica-Autoridad-de-Acceso-en-el-Tenant.md#6-plan-de-ejecución-resumen). Cada ola sigue ADR-120 D7 y abre aquí su propia sección. Requisitos que este plan añade:
@@ -396,7 +438,7 @@ El alcance y las rutas de cada ola están en [ADR-120 §6](../adrs/ADR-120-Permi
 | 4 | (Detallada arriba) Decisiones por rol dentro de servicios (`tasks.service.ts`, `comment-visibility.ts`) |
 | 6 | Verificar los roles de 34 rutas de commercial |
 | 7 | (Detallada arriba) Separar el alta de datos de `users.manage`; permiso propio para `GET /users/export` y minimizar sus campos de seguridad (SR-10); clasificar `PATCH tenants/me/settings` (SR-13); cerrar P-5 |
-| 8 | `POST /wfm/visit-requests` acota por sede antes de marcarse con `@SiteScopedPermissions` (S-10) |
+| 8 | (Detallada arriba) `POST /wfm/visit-requests` acota por sede antes de marcarse con `@SiteScopedPermissions` (S-10) |
 
 ## Dispatch de agentes y skills (ola 0)
 

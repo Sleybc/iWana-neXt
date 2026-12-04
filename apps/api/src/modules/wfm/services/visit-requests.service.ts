@@ -11,10 +11,10 @@ import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource, EntityManager } from 'typeorm';
 import { runInTenantSchema, ScheduleEvent, TenantContext, VisitRequest } from '@iwana/db';
 import {
+  AccessPermissionKey,
   isPlatformOnlyRole,
   ScheduleEventStatus,
   UserStatus,
-  UserRole,
   VisitRequestStatus,
   WorkOrderPriority,
   WorkOrderSourceContext,
@@ -55,6 +55,7 @@ import { OperatingWindowResolverService } from './operating-window-resolver.serv
 import { ScheduleConflictService } from './schedule-conflict.service';
 import { assertScheduleStartNotInPast } from './schedule-past-guard';
 import { WorkOrdersService } from './work-orders.service';
+import { seesAllDispatch, type WfmActorPermissions } from './wfm-actor-permissions';
 import { ExpedienteService } from '../../crm/expedientes/expediente.service';
 import { CrmSubscriberReadPort } from '../../crm/ports/crm-subscriber-read.port';
 import {
@@ -63,7 +64,8 @@ import {
 } from '../../tasks/ports/execution-order-scheduling.port';
 import { clampPage } from '../../../common/pagination/clamp-page';
 
-const RESTRICTED_ROLES: UserRole[] = [UserRole.TECHNICIAN, UserRole.CONTRACTOR];
+const CRM_ONLY_MESSAGE =
+  'Sin el permiso wfm.dispatch.read solo puedes operar solicitudes originadas desde CRM';
 
 const TERMINAL_VISIT_REQUEST_STATUSES = new Set<VisitRequestStatus>([
   VisitRequestStatus.SCHEDULED,
@@ -142,9 +144,7 @@ export class VisitRequestsService {
     private readonly executionOrdersService?: ExecutionOrderSchedulingPort,
   ) {}
 
-  async listEligibleOperationalAssignees(actor: JwtPayload): Promise<WfmEligibleAssigneeDto[]> {
-    this.ensureActorCanAccessEligibleAssignees(actor);
-
+  async listEligibleOperationalAssignees(): Promise<WfmEligibleAssigneeDto[]> {
     const users = await this.loadSchedulableAssignees();
     return users.map((user) => ({
       id: user.id,
@@ -162,10 +162,8 @@ export class VisitRequestsService {
 
   async listVisitRequests(
     query: ListVisitRequestsQueryDto,
-    actor: JwtPayload,
+    permissions: WfmActorPermissions,
   ): Promise<VisitRequestListResponse> {
-    this.ensureActorCanAccessGlobalVisitRequests(actor);
-
     const { tenantId, schemaName } = TenantContext.getOrThrow();
     const validated = ListVisitRequestsQuerySchema.parse({
       ...query,
@@ -175,12 +173,13 @@ export class VisitRequestsService {
     // D-5 / R-4: validar paginación antes de ocupar conexión del pool.
     const { page, limit } = clampPage(validated.page, validated.limit);
 
+    const allOrigins = seesAllDispatch(permissions);
     if (
-      actor.role === UserRole.SALES &&
+      !allOrigins &&
       validated.originContext &&
       validated.originContext !== WorkOrderSourceContext.CRM
     ) {
-      throw new ForbiddenException('SALES solo puede consultar solicitudes originadas desde CRM');
+      throw new ForbiddenException(CRM_ONLY_MESSAGE);
     }
 
     const subscriberExpedienteId = validated.subscriberId
@@ -197,8 +196,8 @@ export class VisitRequestsService {
         .where('vr.tenant_id = :tenantId', { tenantId })
         .andWhere('vr.deleted_at IS NULL');
 
-      // SALES solo opera orígenes CRM (misma regla que get/create por solicitud).
-      if (actor.role === UserRole.SALES) {
+      // Sin `wfm.dispatch.read`, solo orígenes CRM (misma regla que get/create por solicitud).
+      if (!allOrigins) {
         qb.andWhere('vr.origin_context = :salesOriginContext', {
           salesOriginContext: WorkOrderSourceContext.CRM,
         });
@@ -331,10 +330,7 @@ export class VisitRequestsService {
 
   async getFilterOptions(
     query: VisitRequestFilterOptionsQueryDto,
-    actor: JwtPayload,
   ): Promise<VisitRequestFilterOptionsResponse> {
-    this.ensureActorCanAccessGlobalVisitRequests(actor);
-
     const { tenantId, schemaName } = TenantContext.getOrThrow();
     const validated = VisitRequestFilterOptionsQuerySchema.parse({
       ...query,
@@ -391,9 +387,10 @@ export class VisitRequestsService {
     });
   }
 
-  async getVisitRequestById(id: string, actor: JwtPayload): Promise<VisitRequestResponse> {
-    this.ensureActorCanAccessGlobalVisitRequests(actor);
-
+  async getVisitRequestById(
+    id: string,
+    permissions: WfmActorPermissions,
+  ): Promise<VisitRequestResponse> {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
 
     return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
@@ -405,21 +402,27 @@ export class VisitRequestsService {
         throw new NotFoundException('Visit request not found');
       }
 
-      this.ensureActorCanAccessVisitRequest(actor, visitRequest);
+      this.ensureActorCanAccessVisitRequest(permissions, visitRequest);
 
       return this.enrichVisitRequest(visitRequest, qr.manager);
     });
   }
 
+  /**
+   * `tenantPermissions` son los de empresa, sin sede (SR8-02): deciden el origen y si el 409 de
+   * duplicado trae los ids de lo que ya existe (SR8-03).
+   */
   async createVisitRequest(
     input: CreateVisitRequestInput,
     actor: JwtPayload,
+    tenantPermissions: WfmActorPermissions,
   ): Promise<VisitRequestResponse> {
-    this.ensureActorCanAccessGlobalVisitRequests(actor);
-
     const { tenantId, schemaName } = TenantContext.getOrThrow();
     const validated = CreateVisitRequestSchema.parse(input);
-    this.ensureActorCanCreateVisitRequest(actor, validated.originContext);
+    this.ensureActorCanUseOrigin(tenantPermissions, validated.originContext);
+    // Sin `wfm.schedule.manage` de empresa, el 409 no revela ids de otra sede (SR8-03).
+    const revealsDuplicate =
+      tenantPermissions?.includes(AccessPermissionKey.WFM_SCHEDULE_MANAGE) === true;
 
     return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
       const organizationSiteId = validated.organizationSiteId ?? null;
@@ -450,7 +453,7 @@ export class VisitRequestsService {
           throw new ConflictException({
             error: 'DUPLICATE_ACTIVE_WORK',
             originRef: normalizedOriginRef,
-            activeVisitRequestId: duplicate.id,
+            ...(revealsDuplicate ? { activeVisitRequestId: duplicate.id } : {}),
           });
         }
 
@@ -469,10 +472,12 @@ export class VisitRequestsService {
           throw new ConflictException({
             error: 'DUPLICATE_ACTIVE_WORK',
             originRef: normalizedOriginRef,
-            ...(activeScheduleWork.visitRequestId
+            ...(revealsDuplicate && activeScheduleWork.visitRequestId
               ? { activeVisitRequestId: activeScheduleWork.visitRequestId }
               : {}),
-            activeScheduleEventId: activeScheduleWork.scheduleEventId,
+            ...(revealsDuplicate
+              ? { activeScheduleEventId: activeScheduleWork.scheduleEventId }
+              : {}),
           });
         }
       }
@@ -538,7 +543,7 @@ export class VisitRequestsService {
             throw new ConflictException({
               error: 'DUPLICATE_ACTIVE_WORK',
               originRef: normalizedOriginRef,
-              activeVisitRequestId: existing.id,
+              ...(revealsDuplicate ? { activeVisitRequestId: existing.id } : {}),
             });
           }
         }
@@ -561,9 +566,10 @@ export class VisitRequestsService {
   async requestFieldService(
     input: CreateVisitRequestInput,
     actor: JwtPayload,
+    tenantPermissions: WfmActorPermissions,
   ): Promise<VisitRequestResponse> {
     try {
-      return await this.createVisitRequest(input, actor);
+      return await this.createVisitRequest(input, actor, tenantPermissions);
     } catch (error) {
       if (error instanceof ConflictException) {
         const body = error.getResponse() as {
@@ -572,7 +578,7 @@ export class VisitRequestsService {
         };
         if (body?.error === 'DUPLICATE_ACTIVE_WORK' && body?.activeVisitRequestId) {
           // Idempotente: retornar la visita existente en vez de propagar el error.
-          return this.getVisitRequestById(body.activeVisitRequestId, actor);
+          return this.getVisitRequestById(body.activeVisitRequestId, tenantPermissions);
         }
       }
       throw error;
@@ -583,9 +589,8 @@ export class VisitRequestsService {
     id: string,
     input: UpdateVisitRequestContextInput,
     actor: JwtPayload,
+    permissions: WfmActorPermissions,
   ): Promise<VisitRequestResponse> {
-    this.ensureActorCanAccessGlobalVisitRequests(actor);
-
     const { tenantId, schemaName } = TenantContext.getOrThrow();
     const validated = UpdateVisitRequestContextSchema.parse(input);
 
@@ -598,7 +603,7 @@ export class VisitRequestsService {
         throw new NotFoundException('Visit request not found');
       }
 
-      this.ensureActorCanAccessVisitRequest(actor, visitRequest);
+      this.ensureActorCanAccessVisitRequest(permissions, visitRequest);
 
       if (
         visitRequest.status !== VisitRequestStatus.PENDING &&
@@ -679,9 +684,8 @@ export class VisitRequestsService {
     id: string,
     input: RecommendVisitRequestInput,
     actor: JwtPayload,
+    permissions: WfmActorPermissions,
   ): Promise<ScheduleRecommendationRequest> {
-    this.ensureActorCanAccessGlobalVisitRequests(actor);
-
     const { tenantId, schemaName } = TenantContext.getOrThrow();
     const validated = RecommendVisitRequestSchema.parse(input);
     const timezone = await this.tenantSettingsReadPort.getTimezone(tenantId);
@@ -695,7 +699,7 @@ export class VisitRequestsService {
         throw new NotFoundException('Visit request not found');
       }
 
-      this.ensureActorCanAccessVisitRequest(actor, visitRequest);
+      this.ensureActorCanAccessVisitRequest(permissions, visitRequest);
 
       const horizonWindow = this.resolveSearchHorizonWindow(validated.searchHorizonDays, timezone);
       const hasExplicitWindow = Boolean(validated.windowStartAt || validated.windowEndAt);
@@ -765,9 +769,8 @@ export class VisitRequestsService {
     id: string,
     input: ScheduleVisitRequestInput,
     actor: JwtPayload,
+    permissions: WfmActorPermissions,
   ): Promise<VisitRequestResponse> {
-    this.ensureActorCanAccessGlobalVisitRequests(actor);
-
     const { tenantId, schemaName } = TenantContext.getOrThrow();
     const validated = ScheduleVisitRequestSchema.parse(input);
 
@@ -791,7 +794,7 @@ export class VisitRequestsService {
         throw new NotFoundException('Visit request not found');
       }
 
-      this.ensureActorCanAccessVisitRequest(actor, visitRequest);
+      this.ensureActorCanAccessVisitRequest(permissions, visitRequest);
 
       // F3.5: Reagendar tras no ejecución NO activa la guarda de unicidad.
       // REQUIRES_RESCHEDULE viene de un intento fallido previo (ADR-077 D8):
@@ -1069,9 +1072,8 @@ export class VisitRequestsService {
     id: string,
     input: CancelVisitRequestInput,
     actor: JwtPayload,
+    permissions: WfmActorPermissions,
   ): Promise<VisitRequestResponse> {
-    this.ensureActorCanAccessGlobalVisitRequests(actor);
-
     const { tenantId, schemaName } = TenantContext.getOrThrow();
     const validated = CancelVisitRequestSchema.parse(input);
 
@@ -1084,7 +1086,7 @@ export class VisitRequestsService {
         throw new NotFoundException('Visit request not found');
       }
 
-      this.ensureActorCanAccessVisitRequest(actor, visitRequest);
+      this.ensureActorCanAccessVisitRequest(permissions, visitRequest);
 
       if (visitRequest.status === VisitRequestStatus.CANCELLED) {
         return this.enrichVisitRequest(visitRequest, qr.manager);
@@ -1114,9 +1116,8 @@ export class VisitRequestsService {
     id: string,
     input: RejectVisitRequestInput,
     actor: JwtPayload,
+    permissions: WfmActorPermissions,
   ): Promise<VisitRequestResponse & { rejectReason?: string | undefined }> {
-    this.ensureActorCanAccessGlobalVisitRequests(actor);
-
     const { tenantId, schemaName } = TenantContext.getOrThrow();
     const validated = RejectVisitRequestSchema.parse(input);
 
@@ -1129,7 +1130,7 @@ export class VisitRequestsService {
         throw new NotFoundException('Visit request not found');
       }
 
-      this.ensureActorCanAccessVisitRequest(actor, visitRequest);
+      this.ensureActorCanAccessVisitRequest(permissions, visitRequest);
 
       if (visitRequest.status === VisitRequestStatus.REJECTED) {
         return this.enrichVisitRequest(
@@ -1309,53 +1310,26 @@ export class VisitRequestsService {
     return match?.[1] ? match[1].toUpperCase() : null;
   }
 
-  private ensureActorCanAccessGlobalVisitRequests(actor: JwtPayload): void {
-    if (RESTRICTED_ROLES.includes(actor.role as UserRole)) {
-      throw new ForbiddenException('No tienes permisos para acceder a la bandeja global');
-    }
-  }
-
-  private ensureActorCanAccessEligibleAssignees(actor: JwtPayload): void {
-    if (
-      [
-        UserRole.ADMIN,
-        UserRole.NOC,
-        UserRole.SUPPORT,
-        UserRole.SALES,
-        UserRole.TECHNICIAN,
-        UserRole.CONTRACTOR,
-      ].includes(actor.role as UserRole)
-    ) {
-      return;
-    }
-
-    throw new ForbiddenException('No tienes permisos para consultar responsables operativos');
-  }
-
-  private ensureActorCanCreateVisitRequest(
-    actor: JwtPayload,
+  /** Sin `wfm.dispatch.read` de empresa, solo se crean solicitudes de origen CRM (D-1, SR8-02). */
+  private ensureActorCanUseOrigin(
+    tenantPermissions: WfmActorPermissions,
     originContext: WorkOrderSourceContext,
   ): void {
-    const role = actor.role as UserRole;
-
-    if (role === UserRole.SALES && originContext !== WorkOrderSourceContext.CRM) {
-      throw new ForbiddenException('SALES solo puede crear solicitudes originadas desde CRM');
-    }
-
-    if (
-      originContext === WorkOrderSourceContext.TASKS &&
-      ![UserRole.ADMIN, UserRole.NOC, UserRole.SUPPORT, UserRole.SALES].includes(role)
-    ) {
-      throw new ForbiddenException('Tu rol no puede crear solicitudes derivadas de tareas.');
+    if (originContext !== WorkOrderSourceContext.CRM && !seesAllDispatch(tenantPermissions)) {
+      throw new ForbiddenException(CRM_ONLY_MESSAGE);
     }
   }
 
-  private ensureActorCanAccessVisitRequest(actor: JwtPayload, visitRequest: VisitRequest): void {
+  /** Sin `wfm.dispatch.read`, solo se operan solicitudes de origen CRM (D-1). */
+  private ensureActorCanAccessVisitRequest(
+    permissions: WfmActorPermissions,
+    visitRequest: VisitRequest,
+  ): void {
     if (
-      actor.role === UserRole.SALES &&
-      visitRequest.originContext !== WorkOrderSourceContext.CRM
+      visitRequest.originContext !== WorkOrderSourceContext.CRM &&
+      !seesAllDispatch(permissions)
     ) {
-      throw new ForbiddenException('SALES solo puede operar solicitudes originadas desde CRM');
+      throw new ForbiddenException(CRM_ONLY_MESSAGE);
     }
   }
 

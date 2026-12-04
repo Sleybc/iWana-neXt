@@ -16,6 +16,10 @@ import {
   WorkOrderSourceContext,
   WfmWorkType,
 } from '@iwana/shared';
+import { categoryKeys } from '../../access-control/tests/category-keys';
+
+/** Permisos efectivos de la plantilla del rol del actor (ADR-120 ola 8). */
+const permsOf = (actor: { role?: string }): string[] => [...categoryKeys(actor.role as UserRole)];
 
 const mockRunInTenantSchema = jest.fn();
 const mockTenantContextGetOrThrow = jest.fn();
@@ -199,7 +203,10 @@ describe('VisitRequestsService — listVisitRequests scope=actionable', () => {
       callback({ manager }),
     );
 
-    await service.listVisitRequests({ page: 1, limit: 20, scope: 'actionable' }, ADMIN_ACTOR);
+    await service.listVisitRequests(
+      { page: 1, limit: 20, scope: 'actionable' },
+      permsOf(ADMIN_ACTOR),
+    );
 
     const statusCall = findAndWhereCall(qb, 'vr.status IN (:...actionableStatuses)');
     expect(statusCall).toBeDefined();
@@ -223,7 +230,10 @@ describe('VisitRequestsService — listVisitRequests scope=actionable', () => {
       callback({ manager }),
     );
 
-    await service.listVisitRequests({ page: 1, limit: 20, scope: 'actionable' }, ADMIN_ACTOR);
+    await service.listVisitRequests(
+      { page: 1, limit: 20, scope: 'actionable' },
+      permsOf(ADMIN_ACTOR),
+    );
 
     const driftCall = findAndWhereCall(qb, 'se.id = vr.schedule_event_id');
     expect(driftCall).toBeDefined();
@@ -250,7 +260,10 @@ describe('VisitRequestsService — listVisitRequests scope=actionable', () => {
       callback({ manager }),
     );
 
-    await service.listVisitRequests({ page: 1, limit: 20, scope: 'actionable' }, ADMIN_ACTOR);
+    await service.listVisitRequests(
+      { page: 1, limit: 20, scope: 'actionable' },
+      permsOf(ADMIN_ACTOR),
+    );
 
     const crmCall = findAndWhereCall(qb, 'se_exp.expediente_id = vr.expediente_id');
     expect(crmCall).toBeDefined();
@@ -285,7 +298,7 @@ describe('VisitRequestsService — listVisitRequests scope=actionable', () => {
 
     const result = await service.listVisitRequests(
       { page: 1, limit: 20, scope: 'actionable' },
-      ADMIN_ACTOR,
+      permsOf(ADMIN_ACTOR),
     );
 
     // REQUIRES_RESCHEDULE sobrevive al filtro de estados programables.
@@ -329,7 +342,7 @@ describe('VisitRequestsService — listVisitRequests scope=actionable', () => {
         callback({ manager }),
       );
 
-      const result = await service.listVisitRequests(query, ADMIN_ACTOR);
+      const result = await service.listVisitRequests(query, permsOf(ADMIN_ACTOR));
 
       expect(findAndWhereCall(qb, 'actionableStatuses')).toBeUndefined();
       expect(findAndWhereCall(qb, 'NOT EXISTS')).toBeUndefined();

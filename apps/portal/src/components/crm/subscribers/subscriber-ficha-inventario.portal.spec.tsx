@@ -152,6 +152,7 @@ const BASE_PERMISSIONS = [
   AccessPermissionKey.PRIVACY_READ,
   AccessPermissionKey.ASSURANCE_TICKETS_READ,
   AccessPermissionKey.WFM_SCHEDULE_READ,
+  AccessPermissionKey.WFM_DISPATCH_READ,
 ];
 
 function mockSubscriber(overrides: Partial<SubscriberRecord> = {}) {

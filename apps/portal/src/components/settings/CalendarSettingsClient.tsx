@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { RefreshCcw } from 'lucide-react';
-import { AccessPermissionKey, UserRole } from '@iwana/shared';
+import { AccessPermissionKey } from '@iwana/shared';
 import { Button } from '@iwana/ui';
 import { useAuth } from '@/components/auth/AuthProvider';
 import { usePermissions } from '@/components/access-control/permissions-context';
@@ -79,8 +79,10 @@ export function CalendarSettingsClient() {
   const canManageHours = hasPermission(AccessPermissionKey.ORGANIZATION_HOURS_MANAGE);
   const canRead = permissionsStatus === 'degraded' || canManageHours;
   const canEdit = canManageHours;
-  // Las eventualidades operativas usan WFM, cuyo API sigue con techo de rol ADMIN.
-  const canEditEventualities = user?.role === UserRole.ADMIN;
+  // Eventualidades operativas (WFM): listar con `dispatch.read`; crear, cambiar estado y borrar
+  // con `eventualities.manage`.
+  const canReadEventualities = hasPermission(AccessPermissionKey.WFM_DISPATCH_READ);
+  const canEditEventualities = hasPermission(AccessPermissionKey.WFM_EVENTUALITIES_MANAGE);
   const loadData = useCallback(async (options?: { initial?: boolean }) => {
     const requestSequence = loadRequestSequenceRef.current + 1;
     loadRequestSequenceRef.current = requestSequence;
@@ -379,7 +381,10 @@ export function CalendarSettingsClient() {
             aria-label={CALENDAR_SETTINGS_COPY.eventualitiesTitle}
             className="order-4 min-w-0"
           >
-            <OperationalEventualitiesPanel canEdit={canEditEventualities && !isRefreshing} />
+            <OperationalEventualitiesPanel
+              canRead={canReadEventualities}
+              canEdit={canEditEventualities && !isRefreshing}
+            />
           </div>
         </div>
       </section>

@@ -11,3 +11,12 @@ export const RequestPermissions = createParamDecorator(
   (_data: unknown, context: ExecutionContext): readonly AccessPermissionKey[] | undefined =>
     context.switchToHttp().getRequest<RequestWithEffectivePermissions>().effectivePermissions,
 );
+
+/**
+ * Permisos de empresa (sin sede) de un handler con `@SiteScopedPermissions` (SR8-02): para lo que
+ * no debe decidir un perfil de sede. `undefined` fuera de esos handlers y en tokens de plataforma.
+ */
+export const RequestTenantPermissions = createParamDecorator(
+  (_data: unknown, context: ExecutionContext): readonly AccessPermissionKey[] | undefined =>
+    context.switchToHttp().getRequest<RequestWithEffectivePermissions>().tenantEffectivePermissions,
+);

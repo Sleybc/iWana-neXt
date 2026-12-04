@@ -3,6 +3,7 @@ import { act, render as renderComponent, screen, waitFor } from '@testing-librar
 import { TooltipProvider } from '@iwana/ui';
 import type { ReactElement } from 'react';
 import userEvent from '@testing-library/user-event';
+import { AccessPermissionKey } from '@iwana/shared';
 import { TopHeader } from './TopHeader';
 
 const render = (element: ReactElement) => renderComponent(element, { wrapper: TooltipProvider });
@@ -46,6 +47,28 @@ function mockViewport(isDesktop: boolean) {
   };
 }
 
+// Contexto estable por conjunto de permisos: un objeto nuevo por render relanzaría efectos.
+const mockSearchPermissions = {
+  current: new Set<string>([AccessPermissionKey.PORTAL_SEARCH_USE]),
+  status: 'ready' as 'loading' | 'ready' | 'degraded',
+};
+const mockPermissionContexts = new WeakMap<Set<string>, Map<string, unknown>>();
+jest.mock('@/components/access-control/permissions-context', () => ({
+  usePermissions: () => {
+    const permissions = mockSearchPermissions.current;
+    const key = `${mockSearchPermissions.status}`;
+    const contexts = mockPermissionContexts.get(permissions) ?? new Map<string, unknown>();
+    mockPermissionContexts.set(permissions, contexts);
+    if (!contexts.has(key)) {
+      contexts.set(key, {
+        status: mockSearchPermissions.status,
+        hasPermission: (permission: string) => permissions.has(permission),
+      });
+    }
+    return contexts.get(key);
+  },
+}));
+
 jest.mock('./DropdownUser', () => ({
   DropdownUser: () => <div data-testid="dropdown-user" />,
 }));
@@ -61,6 +84,83 @@ jest.mock('./NotificationBell', () => ({
 describe('TopHeader', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockSearchPermissions.current = new Set([AccessPermissionKey.PORTAL_SEARCH_USE]);
+    mockSearchPermissions.status = 'ready';
+  });
+
+  describe('visibilidad de la búsqueda global (ADR-120 ola 8, D-8)', () => {
+    afterEach(() => {
+      Reflect.deleteProperty(window, 'matchMedia');
+    });
+
+    it.each([
+      ['escritorio', true],
+      ['móvil', false],
+    ])('sin `portal.search.use` no ofrece búsqueda en %s', (_label, isDesktop) => {
+      mockSearchPermissions.current = new Set();
+      mockViewport(isDesktop);
+      render(
+        <TopHeader
+          desktopCollapsed={false}
+          setDesktopCollapsed={jest.fn()}
+          mobileOpen={false}
+          setMobileOpen={jest.fn()}
+        />,
+      );
+
+      expect(screen.queryByTestId('global-search')).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Buscar' })).not.toBeInTheDocument();
+    });
+
+    it('mientras los permisos cargan muestra el marcador del campo y no la búsqueda', () => {
+      mockSearchPermissions.current = new Set();
+      mockSearchPermissions.status = 'loading';
+      mockViewport(true);
+      render(
+        <TopHeader
+          desktopCollapsed={false}
+          setDesktopCollapsed={jest.fn()}
+          mobileOpen={false}
+          setMobileOpen={jest.fn()}
+        />,
+      );
+
+      expect(screen.getByTestId('search-field-fallback')).toBeInTheDocument();
+      expect(screen.queryByTestId('global-search')).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Buscar' })).not.toBeInTheDocument();
+    });
+
+    it('en modo degradado, sin la clave confirmada, no ofrece búsqueda ni marcador', () => {
+      mockSearchPermissions.current = new Set();
+      mockSearchPermissions.status = 'degraded';
+      mockViewport(true);
+      render(
+        <TopHeader
+          desktopCollapsed={false}
+          setDesktopCollapsed={jest.fn()}
+          mobileOpen={false}
+          setMobileOpen={jest.fn()}
+        />,
+      );
+
+      expect(screen.queryByTestId('global-search')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('search-field-fallback')).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Buscar' })).not.toBeInTheDocument();
+    });
+
+    it('con `portal.search.use` ofrece la búsqueda de escritorio', () => {
+      mockViewport(true);
+      render(
+        <TopHeader
+          desktopCollapsed={false}
+          setDesktopCollapsed={jest.fn()}
+          mobileOpen={false}
+          setMobileOpen={jest.fn()}
+        />,
+      );
+
+      expect(screen.getByTestId('global-search')).toBeInTheDocument();
+    });
   });
 
   it('expone targets táctiles ≥ 44 px en hamburger, home mobile y buscar', () => {

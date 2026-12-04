@@ -1,5 +1,9 @@
 import { ForbiddenException, type ExecutionContext } from '@nestjs/common';
 import type { AccessPermissionKey, UserRole } from '@iwana/shared';
+import {
+  SITE_SCOPED_PERMISSIONS_KEY,
+  type SiteScopeInput,
+} from '../decorators/site-scoped-permissions.decorator';
 import { categoryKeys } from './category-keys';
 
 /**
@@ -24,5 +28,35 @@ export class TemplatePermissionsGuard {
       throw new ForbiddenException('No tiene permisos para ejecutar esta accion.');
     }
     return true;
+  }
+}
+
+/**
+ * Igual que `TemplatePermissionsGuard`, y además deja en el request los permisos de la plantilla
+ * como el guard real (ADR-120 ola 8): `effectivePermissions` cuando decide sin sede, y
+ * `tenantEffectivePermissions` solo en handlers con `@SiteScopedPermissions`. Con sede presente
+ * no hay `effectivePermissions`, porque el guard real decidió con los de esa sede.
+ */
+export class RequestTemplatePermissionsGuard extends TemplatePermissionsGuard {
+  override canActivate(context: ExecutionContext): boolean {
+    const allowed = super.canActivate(context);
+    const request = context.switchToHttp().getRequest<{
+      user?: { role: UserRole; type?: string };
+      params?: Record<string, unknown>;
+      query?: Record<string, unknown>;
+      body?: Record<string, unknown>;
+      effectivePermissions?: AccessPermissionKey[];
+      tenantEffectivePermissions?: AccessPermissionKey[];
+    }>();
+    if (!request.user || request.user.type === 'platform') return allowed;
+    const keys = [...categoryKeys(request.user.role)];
+    const siteScope = (Reflect.getMetadata(SITE_SCOPED_PERMISSIONS_KEY, context.getHandler()) ??
+      Reflect.getMetadata(SITE_SCOPED_PERMISSIONS_KEY, context.getClass())) as
+      | SiteScopeInput
+      | undefined;
+    const site: unknown = siteScope ? request[siteScope.from]?.[siteScope.key] : undefined;
+    if (!(typeof site === 'string' && site.length > 0)) request.effectivePermissions = keys;
+    if (siteScope) request.tenantEffectivePermissions = keys;
+    return allowed;
   }
 }

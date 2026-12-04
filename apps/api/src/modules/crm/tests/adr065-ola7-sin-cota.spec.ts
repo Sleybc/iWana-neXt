@@ -22,7 +22,7 @@ import { CommercialCatalogReadPort } from '../../commercial/ports/commercial-cat
 import { AuditService } from '../../audit/audit.service';
 import { MediaService } from '../../media/media.service';
 import { WorkOrdersService } from '../../wfm/services/work-orders.service';
-import { UserRole } from '@iwana/shared';
+import { AccessPermissionKey, UserRole } from '@iwana/shared';
 
 const mockRunInTenantSchema = jest.fn();
 const mockTenantContextGetOrThrow = jest.fn();
@@ -197,7 +197,11 @@ describe('ADR-065 Ola 7 — endpoints sin cota', () => {
     const service = module.get(WorkOrdersService);
 
     const actor = { sub: 'user-1', role: UserRole.ADMIN } as never;
-    const result = await service.list(actor, { page: 1, limit: 500 });
+    // El ADMIN trae `wfm.dispatch.read`: conserva su camino (todas las órdenes) además de la cota.
+    const result = await service.list(actor, [AccessPermissionKey.WFM_DISPATCH_READ], {
+      page: 1,
+      limit: 500,
+    });
 
     expect(result.meta.limit).toBe(100);
     expect(chain.take).toHaveBeenCalledWith(100);

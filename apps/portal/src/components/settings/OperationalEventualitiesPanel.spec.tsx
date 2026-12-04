@@ -301,9 +301,19 @@ describe('OperationalEventualitiesPanel', () => {
     mockUsersList.mockResolvedValue({ data: MOCK_USERS, meta: { total: 1 } });
   });
 
+  it('sin `dispatch.read` no consulta el listado y explica la falta de acceso', () => {
+    render(<OperationalEventualitiesPanel canRead={false} canEdit />);
+
+    expect(
+      screen.getByText('Tu acceso actual no incluye consultar las eventualidades operativas.'),
+    ).toBeInTheDocument();
+    expect(mockUsersList).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('eventualities-table')).not.toBeInTheDocument();
+  });
+
   describe('carga inicial', () => {
     it('muestra estado de carga y luego la tabla', async () => {
-      render(<OperationalEventualitiesPanel canEdit={false} />);
+      render(<OperationalEventualitiesPanel canRead canEdit={false} />);
 
       expect(screen.getByTestId('portal-skeleton-block')).toBeInTheDocument();
 
@@ -316,7 +326,7 @@ describe('OperationalEventualitiesPanel', () => {
     });
 
     it('no presenta violaciones de accesibilidad con el panel real', async () => {
-      const { container } = render(<OperationalEventualitiesPanel canEdit={false} />);
+      const { container } = render(<OperationalEventualitiesPanel canRead canEdit={false} />);
 
       await waitFor(() => {
         expect(screen.getByTestId('eventualities-table')).toBeInTheDocument();
@@ -334,7 +344,7 @@ describe('OperationalEventualitiesPanel', () => {
         },
       });
 
-      render(<OperationalEventualitiesPanel canEdit={false} />);
+      render(<OperationalEventualitiesPanel canRead canEdit={false} />);
 
       await waitFor(() => {
         expect(screen.getByTestId('eventualities-table')).toBeInTheDocument();
@@ -349,7 +359,7 @@ describe('OperationalEventualitiesPanel', () => {
         meta: emptyPageListMeta({ page: 1, limit: 20, total: 0, totalPages: 0, hasMore: false }),
       });
 
-      render(<OperationalEventualitiesPanel canEdit={false} />);
+      render(<OperationalEventualitiesPanel canRead canEdit={false} />);
 
       await waitFor(() => {
         expect(screen.getByTestId('portal-empty-state')).toBeInTheDocument();
@@ -360,7 +370,7 @@ describe('OperationalEventualitiesPanel', () => {
     it('muestra error cuando la carga falla', async () => {
       mockList.mockRejectedValue(new Error('Network error'));
 
-      render(<OperationalEventualitiesPanel canEdit={false} />);
+      render(<OperationalEventualitiesPanel canRead canEdit={false} />);
 
       await waitFor(() => {
         expect(
@@ -374,7 +384,7 @@ describe('OperationalEventualitiesPanel', () => {
     it('oculta el alta cuando la carga inicial falla', async () => {
       mockList.mockRejectedValue(new Error('Network error'));
 
-      render(<OperationalEventualitiesPanel canEdit={true} />);
+      render(<OperationalEventualitiesPanel canRead canEdit={true} />);
 
       await waitFor(() => {
         expect(
@@ -391,7 +401,7 @@ describe('OperationalEventualitiesPanel', () => {
     it('oculta el alta cuando no hay usuarios disponibles para completar el formulario', async () => {
       mockUsersList.mockResolvedValue({ data: [], meta: { total: 0 } });
 
-      render(<OperationalEventualitiesPanel canEdit={true} />);
+      render(<OperationalEventualitiesPanel canRead canEdit={true} />);
 
       await waitFor(() => {
         expect(screen.getByTestId('eventualities-table')).toBeInTheDocument();
@@ -404,7 +414,7 @@ describe('OperationalEventualitiesPanel', () => {
     it('mantiene la tabla disponible si falla el directorio de personas y bloquea solo el alta', async () => {
       mockUsersList.mockRejectedValue(new Error('directory error'));
 
-      render(<OperationalEventualitiesPanel canEdit={true} />);
+      render(<OperationalEventualitiesPanel canRead canEdit={true} />);
 
       await waitFor(() => {
         expect(screen.getByTestId('eventualities-table')).toBeInTheDocument();
@@ -431,7 +441,7 @@ describe('OperationalEventualitiesPanel', () => {
       meta: emptyPageListMeta({ page: 1, limit: 20, total: 1, totalPages: 1, hasMore: false }),
     });
 
-    render(<OperationalEventualitiesPanel canEdit={false} />);
+    render(<OperationalEventualitiesPanel canRead canEdit={false} />);
 
     await waitFor(() => expect(screen.getByTestId('portal-alert')).toBeInTheDocument());
     expect(screen.queryByTestId('portal-empty-state')).not.toBeInTheDocument();
@@ -447,7 +457,7 @@ describe('OperationalEventualitiesPanel', () => {
 
   describe('control de acceso', () => {
     it('muestra botón de registrar para usuarios con canEdit=true', async () => {
-      render(<OperationalEventualitiesPanel canEdit={true} />);
+      render(<OperationalEventualitiesPanel canRead canEdit={true} />);
 
       await waitFor(() => {
         expect(screen.getByTestId('add-eventuality-btn')).toBeInTheDocument();
@@ -455,7 +465,7 @@ describe('OperationalEventualitiesPanel', () => {
     });
 
     it('no muestra botón de registrar para usuarios con canEdit=false', async () => {
-      render(<OperationalEventualitiesPanel canEdit={false} />);
+      render(<OperationalEventualitiesPanel canRead canEdit={false} />);
 
       await waitFor(() => {
         expect(screen.queryByTestId('add-eventuality-btn')).not.toBeInTheDocument();
@@ -463,7 +473,7 @@ describe('OperationalEventualitiesPanel', () => {
     });
 
     it('no muestra columna de acciones con canEdit=false', async () => {
-      render(<OperationalEventualitiesPanel canEdit={false} />);
+      render(<OperationalEventualitiesPanel canRead canEdit={false} />);
 
       await waitFor(() => {
         expect(screen.queryByTestId(`confirm-eventuality-ev-1`)).not.toBeInTheDocument();
@@ -472,7 +482,7 @@ describe('OperationalEventualitiesPanel', () => {
   });
 
   it('muestra una lista apilada en mobile con horario, alcance, estado y acciones operables', async () => {
-    render(<OperationalEventualitiesPanel canEdit={true} />);
+    render(<OperationalEventualitiesPanel canRead canEdit={true} />);
 
     await waitFor(() => {
       expect(screen.getByTestId('eventualities-mobile-list')).toBeInTheDocument();
@@ -489,7 +499,7 @@ describe('OperationalEventualitiesPanel', () => {
 
   describe('formulario de creación', () => {
     it('muestra primero el listado y mantiene el formulario cerrado por defecto', async () => {
-      render(<OperationalEventualitiesPanel canEdit={true} />);
+      render(<OperationalEventualitiesPanel canRead canEdit={true} />);
 
       await waitFor(() => {
         expect(screen.getByTestId('eventualities-table')).toBeInTheDocument();
@@ -506,7 +516,7 @@ describe('OperationalEventualitiesPanel', () => {
     });
 
     it('expone el disclosure con aria y deja un solo control de cierre', async () => {
-      render(<OperationalEventualitiesPanel canEdit={true} />);
+      render(<OperationalEventualitiesPanel canRead canEdit={true} />);
 
       await waitFor(() => {
         expect(screen.getByTestId('add-eventuality-btn')).toBeInTheDocument();
@@ -537,7 +547,7 @@ describe('OperationalEventualitiesPanel', () => {
     });
 
     it('muestra el formulario al hacer clic en Registrar disponibilidad', async () => {
-      render(<OperationalEventualitiesPanel canEdit={true} />);
+      render(<OperationalEventualitiesPanel canRead canEdit={true} />);
 
       await waitFor(() => {
         expect(screen.getByTestId('add-eventuality-btn')).toBeInTheDocument();
@@ -558,7 +568,7 @@ describe('OperationalEventualitiesPanel', () => {
       const newItem = { ...MOCK_ITEMS[0], id: 'ev-2' };
       mockCreate.mockResolvedValue(newItem);
 
-      render(<OperationalEventualitiesPanel canEdit={true} />);
+      render(<OperationalEventualitiesPanel canRead canEdit={true} />);
 
       await waitFor(() => {
         expect(screen.getByTestId('add-eventuality-btn')).toBeInTheDocument();
@@ -595,7 +605,7 @@ describe('OperationalEventualitiesPanel', () => {
     });
 
     it('muestra error de validación cuando inicio >= fin', async () => {
-      render(<OperationalEventualitiesPanel canEdit={true} />);
+      render(<OperationalEventualitiesPanel canRead canEdit={true} />);
 
       await waitFor(() => {
         expect(screen.getByTestId('add-eventuality-btn')).toBeInTheDocument();
@@ -649,7 +659,7 @@ describe('OperationalEventualitiesPanel', () => {
         },
       });
 
-      render(<OperationalEventualitiesPanel canEdit={false} />);
+      render(<OperationalEventualitiesPanel canRead canEdit={false} />);
 
       await waitFor(() =>
         expect(
@@ -663,7 +673,7 @@ describe('OperationalEventualitiesPanel', () => {
     it('confirma un cambio puntual pendiente', async () => {
       mockUpdateStatus.mockResolvedValue({ ...MOCK_ITEMS[0], status: 'confirmed' });
 
-      render(<OperationalEventualitiesPanel canEdit={true} />);
+      render(<OperationalEventualitiesPanel canRead canEdit={true} />);
 
       await waitFor(() => {
         expect(screen.getByTestId('confirm-eventuality-ev-1')).toBeInTheDocument();
@@ -680,7 +690,7 @@ describe('OperationalEventualitiesPanel', () => {
     it('cancela un cambio puntual pendiente', async () => {
       mockUpdateStatus.mockResolvedValue({ ...MOCK_ITEMS[0], status: 'cancelled' });
 
-      render(<OperationalEventualitiesPanel canEdit={true} />);
+      render(<OperationalEventualitiesPanel canRead canEdit={true} />);
 
       await waitFor(() => {
         expect(screen.getByTestId('cancel-eventuality-ev-1')).toBeInTheDocument();
@@ -700,7 +710,7 @@ describe('OperationalEventualitiesPanel', () => {
         status: 'confirmed',
       });
 
-      render(<OperationalEventualitiesPanel canEdit={true} />);
+      render(<OperationalEventualitiesPanel canRead canEdit={true} />);
 
       await waitFor(() => {
         expect(screen.getByTestId('confirm-eventuality-ev-1')).toBeInTheDocument();
@@ -733,7 +743,7 @@ describe('OperationalEventualitiesPanel', () => {
       });
       mockDelete.mockResolvedValue(undefined);
 
-      render(<OperationalEventualitiesPanel canEdit={true} />);
+      render(<OperationalEventualitiesPanel canRead canEdit={true} />);
 
       await waitFor(() => {
         expect(screen.getByTestId('delete-eventuality-ev-1')).toBeInTheDocument();
@@ -775,7 +785,7 @@ describe('OperationalEventualitiesPanel', () => {
       });
       mockDelete.mockResolvedValue(undefined);
 
-      render(<OperationalEventualitiesPanel canEdit={true} />);
+      render(<OperationalEventualitiesPanel canRead canEdit={true} />);
 
       await waitFor(() => {
         expect(screen.getByTestId('delete-eventuality-ev-1')).toBeInTheDocument();
@@ -793,7 +803,7 @@ describe('OperationalEventualitiesPanel', () => {
     it('muestra alerta de error cuando falla la creación', async () => {
       mockCreate.mockRejectedValue(new Error('error'));
 
-      render(<OperationalEventualitiesPanel canEdit={true} />);
+      render(<OperationalEventualitiesPanel canRead canEdit={true} />);
 
       await waitFor(() => {
         expect(screen.getByTestId('add-eventuality-btn')).toBeInTheDocument();
@@ -842,7 +852,7 @@ describe('OperationalEventualitiesPanel', () => {
       });
       mockDelete.mockRejectedValue(new Error('error'));
 
-      render(<OperationalEventualitiesPanel canEdit={true} />);
+      render(<OperationalEventualitiesPanel canRead canEdit={true} />);
 
       await waitFor(() => {
         expect(screen.getByTestId('delete-eventuality-ev-1')).toBeInTheDocument();
@@ -868,7 +878,7 @@ describe('OperationalEventualitiesPanel', () => {
         }),
       });
 
-      const { rerender } = render(<OperationalEventualitiesPanel canEdit={false} />);
+      const { rerender } = render(<OperationalEventualitiesPanel canRead canEdit={false} />);
 
       await waitFor(() => {
         expect(screen.getByTestId('eventualities-table')).toBeInTheDocument();
@@ -893,7 +903,7 @@ describe('OperationalEventualitiesPanel', () => {
         }),
       });
       searchParamsMock = new URLSearchParams('eventualities.page=2');
-      rerender(<OperationalEventualitiesPanel canEdit={false} />);
+      rerender(<OperationalEventualitiesPanel canRead canEdit={false} />);
 
       await waitFor(() => {
         expect(mockList).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2, limit: 20 }));
@@ -908,7 +918,7 @@ describe('OperationalEventualitiesPanel', () => {
       expect(String(pushMock.mock.calls[1]?.[0])).not.toContain('page=');
 
       searchParamsMock = new URLSearchParams('');
-      rerender(<OperationalEventualitiesPanel canEdit={false} />);
+      rerender(<OperationalEventualitiesPanel canRead canEdit={false} />);
 
       await waitFor(() => {
         expect(mockList).toHaveBeenLastCalledWith(expect.objectContaining({ page: 1, limit: 20 }));
@@ -927,7 +937,7 @@ describe('OperationalEventualitiesPanel', () => {
         }),
       });
 
-      const { rerender } = render(<OperationalEventualitiesPanel canEdit={false} />);
+      const { rerender } = render(<OperationalEventualitiesPanel canRead canEdit={false} />);
 
       await waitFor(() => {
         expect(screen.getByTestId('portal-page-size')).toBeInTheDocument();
@@ -944,7 +954,7 @@ describe('OperationalEventualitiesPanel', () => {
       expect(String(replaceMock.mock.calls[0]?.[0])).toContain('eventualities.size=50');
 
       searchParamsMock = new URLSearchParams('eventualities.size=50');
-      rerender(<OperationalEventualitiesPanel canEdit={false} />);
+      rerender(<OperationalEventualitiesPanel canRead canEdit={false} />);
 
       await waitFor(() => {
         expect(mockList).toHaveBeenLastCalledWith(expect.objectContaining({ page: 1, limit: 50 }));
@@ -960,7 +970,7 @@ describe('OperationalEventualitiesPanel', () => {
           }),
       );
 
-      render(<OperationalEventualitiesPanel canEdit={true} />);
+      render(<OperationalEventualitiesPanel canRead canEdit={true} />);
 
       await waitFor(() => {
         expect(screen.getByTestId('confirm-eventuality-ev-1')).toBeInTheDocument();

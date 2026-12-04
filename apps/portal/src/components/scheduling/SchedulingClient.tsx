@@ -17,9 +17,10 @@ import type {
   WfmWorkOrder,
   ExecutionOrderDetailResponse,
 } from '@/lib/api-client';
-import { UserRole } from '@iwana/shared';
+import { AccessPermissionKey } from '@iwana/shared';
 import { ApiError, assuranceApi, crmApi, tasksApi, wfmApi } from '@/lib/api-client';
 import { collectListPages } from '@/lib/list-meta';
+import { usePermissions } from '@/components/access-control/permissions-context';
 import { useAuth } from '@/components/auth/AuthProvider';
 import {
   INSTALLATION_SCHEDULING_MIN_PROGRESS,
@@ -78,14 +79,12 @@ import {
   buildSchedulingSearchParams,
   buildDefaultSchedulingFilters,
   getTechnicianDisplayName,
-  canManageScheduling,
-  canViewScheduling,
   filterRecommendationCandidateUsers,
   filterOperationalTechnicians,
   formatSchedulingExpedienteLabel,
   formatSchedulingRangeLabel,
   formatWfmDayLabel,
-  getDefaultSchedulingViewForRole,
+  getDefaultSchedulingView,
   getSchedulingQueryKeyWithoutViewState,
   getRecommendedSchedulingViewForDensity,
   hydrateSchedulingFiltersFromSearchParams,
@@ -194,10 +193,11 @@ export function SchedulingClient({ surface = 'agenda' }: SchedulingClientProps) 
   const router = useRouter();
   const searchParams = useSearchParams();
   const { user, isLoading: authLoading } = useAuth();
+  const { hasPermission } = usePermissions();
   const [filters, setFilters] = useState<SchedulingFilters>(() =>
     hydrateSchedulingFiltersFromSearchParams(
       new URLSearchParams(searchParams.toString()),
-      buildDefaultSchedulingFilters(getDefaultSchedulingViewForRole()),
+      buildDefaultSchedulingFilters(getDefaultSchedulingView()),
     ),
   );
   const [events, setEvents] = useState<WfmScheduleEvent[]>([]);
@@ -270,23 +270,34 @@ export function SchedulingClient({ surface = 'agenda' }: SchedulingClientProps) 
   const hasLoadedDataRef = useRef(false);
   const handledCreateQueryRef = useRef<string | null>(null);
   const handledPendingVisitQueryRef = useRef<string | null>(null);
-  const appliedRoleDefaultViewRef = useRef(false);
-  const canView = canViewScheduling(user?.role);
-  const canManage = canManageScheduling(user?.role);
+  const canView = hasPermission(AccessPermissionKey.WFM_SCHEDULE_READ);
+  // Sin `dispatch.read` el despacho solo muestra lo asignado al propio usuario.
+  const canDispatchRead = hasPermission(AccessPermissionKey.WFM_DISPATCH_READ);
+  const canManage = hasPermission(AccessPermissionKey.WFM_DISPATCH_MANAGE);
+  // Crear una solicitud (botón, celda de la agenda y enlace desde CRM) crea la tarea (`POST tasks`),
+  // su evento (`POST wfm/events`) y los vincula (`link-schedule-event`): pide las tres claves.
+  const canCreateRequest =
+    hasPermission(AccessPermissionKey.WFM_VISIT_REQUESTS_MANAGE) &&
+    hasPermission(AccessPermissionKey.OPERATIONS_TASKS_CREATE) &&
+    hasPermission(AccessPermissionKey.OPERATIONS_TASKS_MANAGE);
+  // Leer una solicitud por id (`GET visit-requests/:id`) y los responsables elegibles tienen su clave.
+  const canReadRequests = hasPermission(AccessPermissionKey.WFM_VISIT_REQUESTS_READ);
+  const canReadPlanning = hasPermission(AccessPermissionKey.WFM_PLANNING_READ);
+  const canManageRequests = hasPermission(AccessPermissionKey.WFM_VISIT_REQUESTS_MANAGE);
   const isAgendaSurface = surface === 'agenda';
   const isDashboardSurface = surface === 'dashboard';
   const agendaPath = '/dashboard/scheduling/agenda';
   const currentQuery = searchParams.toString();
-  const isExecutionRole = user?.role === UserRole.TECHNICIAN || user?.role === UserRole.CONTRACTOR;
+  const isOwnWorkOnly = !canDispatchRead;
   const pendingCounts = useSchedulingPendingCounts(
-    isAgendaSurface && !authLoading && Boolean(user) && canView && !isExecutionRole,
+    isAgendaSurface && !authLoading && Boolean(user) && canView && canDispatchRead,
     pendingCountsRefreshKey,
   );
   const hasAgendaQueryContext =
     searchParams.get('open') === 'create' ||
     Boolean(readPendingVisitSchedulingHandoff(searchParams));
   const shouldRedirectDashboardToAgenda =
-    isDashboardSurface && (isExecutionRole || hasAgendaQueryContext);
+    isDashboardSurface && (isOwnWorkOnly || hasAgendaQueryContext);
   const { techniciansById, assigneeOptions, calendarDays, selectedTechnician } =
     useSchedulingDerivedState({
       technicians,
@@ -372,14 +383,14 @@ export function SchedulingClient({ surface = 'agenda' }: SchedulingClientProps) 
 
   const handlePendingVisitDrop = useCallback(
     (payload: PendingVisitDropPayload) => {
-      if (!canManage) {
+      if (!canManageRequests) {
         return;
       }
 
       const draft = buildDailyDraftFromDrop(payload);
       setDailyDraft(validateDailyDraft(draft, dailyOperatingWindow, events));
     },
-    [canManage, dailyOperatingWindow, events],
+    [canManageRequests, dailyOperatingWindow, events],
   );
 
   const handleDailyDraftChange = useCallback(
@@ -395,6 +406,11 @@ export function SchedulingClient({ surface = 'agenda' }: SchedulingClientProps) 
 
   const handleDailyDraftConfirm = useCallback(async () => {
     if (!dailyDraft || dailyDraft.validationState !== 'valid') {
+      return;
+    }
+
+    const draftRequestIsLoaded = selectedPendingVisitRequest?.id === dailyDraft.visitRequestId;
+    if (!draftRequestIsLoaded && !canReadRequests) {
       return;
     }
 
@@ -423,7 +439,7 @@ export function SchedulingClient({ surface = 'agenda' }: SchedulingClientProps) 
         `No fue posible preparar la confirmación del borrador. ${mapSchedulingError(confirmError)}`,
       );
     }
-  }, [dailyDraft, selectedPendingVisitRequest]);
+  }, [canReadRequests, dailyDraft, selectedPendingVisitRequest]);
 
   useEffect(() => {
     setDailyDraft((current) => {
@@ -612,136 +628,141 @@ export function SchedulingClient({ surface = 'agenda' }: SchedulingClientProps) 
     [],
   );
 
-  const loadData = useCallback(async (options?: { keepPendingCounts?: boolean }) => {
-    const requestId = loadSequenceRef.current + 1;
-    loadSequenceRef.current = requestId;
-    if (hasLoadedDataRef.current && !options?.keepPendingCounts) {
-      setPendingCountsRefreshKey((key) => key + 1);
-    }
-    hasLoadedDataRef.current = true;
-    setIsLoading(true);
-    setError(null);
-    setInfoMessage(null);
+  const loadData = useCallback(
+    async (options?: { keepPendingCounts?: boolean }) => {
+      const requestId = loadSequenceRef.current + 1;
+      loadSequenceRef.current = requestId;
+      if (hasLoadedDataRef.current && !options?.keepPendingCounts) {
+        setPendingCountsRefreshKey((key) => key + 1);
+      }
+      hasLoadedDataRef.current = true;
+      setIsLoading(true);
+      setError(null);
+      setInfoMessage(null);
 
-    const range = toApiDateRange(filters);
-    const eventParams = {
-      from: range.from,
-      to: range.to,
-      ...(filters.technicianId ? { assignedUserId: filters.technicianId } : {}),
-      ...(filters.type ? { type: filters.type } : {}),
-      ...(filters.status ? { status: filters.status } : {}),
-    };
-    const summaryPromise =
-      canManage && isDashboardSurface
-        ? wfmApi.dashboard.getSummary()
-        : Promise.resolve<WfmDashboardSummary | null>(null);
-    const workOrdersPromise =
-      canManage && (isDashboardSurface || isAgendaSurface)
-        ? collectListPages((page) => wfmApi.workOrders.list({ page, limit: 100 }), {
+      const range = toApiDateRange(filters);
+      const eventParams = {
+        from: range.from,
+        to: range.to,
+        ...(filters.technicianId ? { assignedUserId: filters.technicianId } : {}),
+        ...(filters.type ? { type: filters.type } : {}),
+        ...(filters.status ? { status: filters.status } : {}),
+      };
+      const summaryPromise =
+        canDispatchRead && isDashboardSurface
+          ? wfmApi.dashboard.getSummary()
+          : Promise.resolve<WfmDashboardSummary | null>(null);
+      const workOrdersPromise =
+        canDispatchRead && (isDashboardSurface || isAgendaSurface)
+          ? collectListPages((page) => wfmApi.workOrders.list({ page, limit: 100 }), {
+              maxPages: 20,
+              limit: 100,
+            })
+          : Promise.resolve({ data: [] as WfmWorkOrder[], meta: null });
+      const pendingVisitPromise =
+        canDispatchRead && (isDashboardSurface || (isAgendaSurface && filters.view === 'day'))
+          ? wfmApi.visitRequests.list({
+              page: 1,
+              limit: isDashboardSurface ? 12 : 8,
+              // El backend filtra estados programables y excluye trabajo ya agendado;
+              // el filtro local de pending-visits-ui queda como defensa en profundidad.
+              scope: 'actionable',
+            })
+          : Promise.resolve<ListWfmVisitRequestsResponse | null>(null);
+
+      const [eventsResult, summaryResult, techniciansResult, workOrdersResult, pendingVisitResult] =
+        await Promise.allSettled([
+          collectListPages((page) => wfmApi.events.list({ ...eventParams, page, limit: 100 }), {
             maxPages: 20,
             limit: 100,
-          })
-        : Promise.resolve({ data: [] as WfmWorkOrder[], meta: null });
-    const pendingVisitPromise =
-      canManage && (isDashboardSurface || (isAgendaSurface && filters.view === 'day'))
-        ? wfmApi.visitRequests.list({
-            page: 1,
-            limit: isDashboardSurface ? 12 : 8,
-            // El backend filtra estados programables y excluye trabajo ya agendado;
-            // el filtro local de pending-visits-ui queda como defensa en profundidad.
-            scope: 'actionable',
-          })
-        : Promise.resolve<ListWfmVisitRequestsResponse | null>(null);
+          }),
+          summaryPromise,
+          canReadPlanning ? loadSchedulableUsers() : Promise.resolve([] as InternalUser[]),
+          workOrdersPromise,
+          pendingVisitPromise,
+        ]);
 
-    const [eventsResult, summaryResult, techniciansResult, workOrdersResult, pendingVisitResult] =
-      await Promise.allSettled([
-        collectListPages((page) => wfmApi.events.list({ ...eventParams, page, limit: 100 }), {
-          maxPages: 20,
-          limit: 100,
-        }),
-        summaryPromise,
-        loadSchedulableUsers(),
-        workOrdersPromise,
-        pendingVisitPromise,
-      ]);
+      if (requestId !== loadSequenceRef.current) {
+        return;
+      }
 
-    if (requestId !== loadSequenceRef.current) {
-      return;
-    }
+      if (eventsResult.status === 'rejected') {
+        setError(mapSchedulingError(eventsResult.reason));
+        setIsLoading(false);
+        return;
+      }
 
-    if (eventsResult.status === 'rejected') {
-      setError(mapSchedulingError(eventsResult.reason));
+      const warnings: string[] = [];
+      const resolvedEvents = eventsResult.value.data;
+      const resolvedTechnicians =
+        techniciansResult.status === 'fulfilled' ? techniciansResult.value : null;
+      const resolvedPendingVisitResponse =
+        pendingVisitResult.status === 'fulfilled' ? (pendingVisitResult.value ?? null) : null;
+      const demoState =
+        resolvedTechnicians &&
+        shouldUseSchedulingDemoState({
+          surface,
+          filters,
+          events: resolvedEvents,
+          technicians: resolvedTechnicians,
+          pendingVisitResponse: resolvedPendingVisitResponse,
+        })
+          ? buildSchedulingDemoState(filters)
+          : null;
+
+      setIsDemoMode(!!demoState);
+      setEvents(demoState?.events ?? resolvedEvents);
+
+      if (summaryResult.status === 'fulfilled') {
+        setSummary(summaryResult.value ?? null);
+      } else {
+        warnings.push(
+          'No fue posible actualizar el resumen de operaciones de campo. Se mantiene la última versión disponible.',
+        );
+      }
+
+      if (techniciansResult.status === 'fulfilled') {
+        setTechnicians(
+          Array.isArray(demoState?.technicians)
+            ? demoState.technicians
+            : Array.isArray(techniciansResult.value)
+              ? techniciansResult.value
+              : [],
+        );
+      } else {
+        warnings.push(
+          'No fue posible actualizar el directorio de responsables. Se mantiene la última versión disponible.',
+        );
+      }
+
+      if (workOrdersResult.status === 'fulfilled') {
+        setWorkOrders(workOrdersResult.value.data);
+      } else {
+        warnings.push(
+          'No fue posible actualizar la lista de órdenes de trabajo. Se mantiene la última versión disponible.',
+        );
+      }
+
+      if (pendingVisitResult.status === 'fulfilled') {
+        setPendingVisitResponse(
+          demoState?.pendingVisitResponse ?? pendingVisitResult.value ?? null,
+        );
+      } else {
+        warnings.push(
+          'No fue posible actualizar las decisiones pendientes. Se mantiene la última versión disponible.',
+        );
+      }
+
+      if (demoState) {
+        warnings.push(demoState.infoMessage);
+      }
+
+      setInfoMessage(warnings.length > 0 ? warnings.join(' ') : null);
+      setHasLoadedOnce(true);
       setIsLoading(false);
-      return;
-    }
-
-    const warnings: string[] = [];
-    const resolvedEvents = eventsResult.value.data;
-    const resolvedTechnicians =
-      techniciansResult.status === 'fulfilled' ? techniciansResult.value : null;
-    const resolvedPendingVisitResponse =
-      pendingVisitResult.status === 'fulfilled' ? (pendingVisitResult.value ?? null) : null;
-    const demoState =
-      resolvedTechnicians &&
-      shouldUseSchedulingDemoState({
-        surface,
-        filters,
-        events: resolvedEvents,
-        technicians: resolvedTechnicians,
-        pendingVisitResponse: resolvedPendingVisitResponse,
-      })
-        ? buildSchedulingDemoState(filters)
-        : null;
-
-    setIsDemoMode(!!demoState);
-    setEvents(demoState?.events ?? resolvedEvents);
-
-    if (summaryResult.status === 'fulfilled') {
-      setSummary(summaryResult.value ?? null);
-    } else {
-      warnings.push(
-        'No fue posible actualizar el resumen de operaciones de campo. Se mantiene la última versión disponible.',
-      );
-    }
-
-    if (techniciansResult.status === 'fulfilled') {
-      setTechnicians(
-        Array.isArray(demoState?.technicians)
-          ? demoState.technicians
-          : Array.isArray(techniciansResult.value)
-            ? techniciansResult.value
-            : [],
-      );
-    } else {
-      warnings.push(
-        'No fue posible actualizar el directorio de responsables. Se mantiene la última versión disponible.',
-      );
-    }
-
-    if (workOrdersResult.status === 'fulfilled') {
-      setWorkOrders(workOrdersResult.value.data);
-    } else {
-      warnings.push(
-        'No fue posible actualizar la lista de órdenes de trabajo. Se mantiene la última versión disponible.',
-      );
-    }
-
-    if (pendingVisitResult.status === 'fulfilled') {
-      setPendingVisitResponse(demoState?.pendingVisitResponse ?? pendingVisitResult.value ?? null);
-    } else {
-      warnings.push(
-        'No fue posible actualizar las decisiones pendientes. Se mantiene la última versión disponible.',
-      );
-    }
-
-    if (demoState) {
-      warnings.push(demoState.infoMessage);
-    }
-
-    setInfoMessage(warnings.length > 0 ? warnings.join(' ') : null);
-    setHasLoadedOnce(true);
-    setIsLoading(false);
-  }, [canManage, filters, isAgendaSurface, isDashboardSurface, surface]);
+    },
+    [canDispatchRead, canReadPlanning, filters, isAgendaSurface, isDashboardSurface, surface],
+  );
 
   const finalizeTaskSchedulingCreate = useCallback(
     async (
@@ -829,6 +850,10 @@ export function SchedulingClient({ surface = 'agenda' }: SchedulingClientProps) 
 
   const loadPendingVisitFromHandoff = useCallback(
     async (visitRequestId: string, focusDate?: string | null) => {
+      if (!canReadRequests) {
+        return;
+      }
+
       try {
         const visitRequest = await wfmApi.visitRequests.get(visitRequestId);
         const presentationStatus = getVisitRequestPresentationStatus(visitRequest);
@@ -858,7 +883,7 @@ export function SchedulingClient({ surface = 'agenda' }: SchedulingClientProps) 
         clearPendingVisitQueryParams();
       }
     },
-    [clearPendingVisitQueryParams],
+    [canReadRequests, clearPendingVisitQueryParams],
   );
 
   useEffect(() => {
@@ -896,27 +921,6 @@ export function SchedulingClient({ surface = 'agenda' }: SchedulingClientProps) 
   }, [authLoading, canView, loadData, user]);
 
   useEffect(() => {
-    if (authLoading || !user || appliedRoleDefaultViewRef.current) {
-      return;
-    }
-
-    appliedRoleDefaultViewRef.current = true;
-    const roleDefaultView = getDefaultSchedulingViewForRole(user.role);
-
-    setFilters((current) => {
-      if (current.view !== getDefaultSchedulingViewForRole() || current.view === roleDefaultView) {
-        return current;
-      }
-
-      return {
-        ...current,
-        ...buildSchedulingRangeForView(roleDefaultView, current.fromDate),
-        view: roleDefaultView,
-      };
-    });
-  }, [authLoading, user]);
-
-  useEffect(() => {
     if (
       authLoading ||
       !user ||
@@ -952,8 +956,8 @@ export function SchedulingClient({ surface = 'agenda' }: SchedulingClientProps) 
       return;
     }
 
-    if (!canManage) {
-      setInfoMessage('Tu rol actual no puede crear agendamientos desde CRM en Programación.');
+    if (!canCreateRequest) {
+      setInfoMessage('Tu acceso actual no permite crear agendamientos desde CRM en Programación.');
       clearCreateQueryParams();
       return;
     }
@@ -989,10 +993,17 @@ export function SchedulingClient({ surface = 'agenda' }: SchedulingClientProps) 
     handledCreateQueryRef.current = queryKey;
 
     void hydrateCreateFromExpediente(expedienteId, { clearQueryOnFinish: true });
-  }, [authLoading, canManage, hydrateCreateFromExpediente, isAgendaSurface, searchParams, user]);
+  }, [
+    authLoading,
+    canCreateRequest,
+    hydrateCreateFromExpediente,
+    isAgendaSurface,
+    searchParams,
+    user,
+  ]);
 
   useEffect(() => {
-    if (authLoading || !user || !canView || !isAgendaSurface) {
+    if (authLoading || !user || !canView || !canReadRequests || !isAgendaSurface) {
       return;
     }
 
@@ -1009,7 +1020,15 @@ export function SchedulingClient({ surface = 'agenda' }: SchedulingClientProps) 
 
     handledPendingVisitQueryRef.current = queryKey;
     void loadPendingVisitFromHandoff(handoff.visitRequestId, handoff.focusDate);
-  }, [authLoading, canView, isAgendaSurface, loadPendingVisitFromHandoff, searchParams, user]);
+  }, [
+    authLoading,
+    canReadRequests,
+    canView,
+    isAgendaSurface,
+    loadPendingVisitFromHandoff,
+    searchParams,
+    user,
+  ]);
 
   const pageTitle = isAgendaSurface ? 'Agenda' : 'Programación';
   const pageSubtitle = isAgendaSurface
@@ -1018,7 +1037,7 @@ export function SchedulingClient({ surface = 'agenda' }: SchedulingClientProps) 
 
   const openQuickCreateFromSlot = useCallback(
     (selection: ScheduleCalendarSlotSelection) => {
-      if (!canManage) {
+      if (!canCreateRequest) {
         return;
       }
 
@@ -1035,7 +1054,7 @@ export function SchedulingClient({ surface = 'agenda' }: SchedulingClientProps) 
       } as ScheduleEventFormInitialValues);
       setIsQuickCreateOpen(true);
     },
-    [canManage],
+    [canCreateRequest],
   );
 
   // Spec MOD09 agenda §3 E: vista, fecha base y filtros viajan en la dirección sin recargar.
@@ -1245,8 +1264,8 @@ export function SchedulingClient({ surface = 'agenda' }: SchedulingClientProps) 
           title="Vista no autorizada"
           description={
             isAgendaSurface
-              ? 'Tu rol actual no tiene acceso a la agenda operativa del portal empresarial.'
-              : 'Tu rol actual no tiene acceso al resumen operativo de programación.'
+              ? 'Tu acceso actual no tiene acceso a la agenda operativa del portal empresarial.'
+              : 'Tu acceso actual no tiene acceso al resumen operativo de programación.'
           }
           icon={AlertTriangle}
         />
@@ -1338,7 +1357,7 @@ export function SchedulingClient({ surface = 'agenda' }: SchedulingClientProps) 
                   </Badge>
                 ) : null}
               </Link>
-              {canManage ? (
+              {canCreateRequest ? (
                 <Button
                   type="button"
                   className="h-11 min-h-11 px-4"
@@ -1470,7 +1489,7 @@ export function SchedulingClient({ surface = 'agenda' }: SchedulingClientProps) 
                       view={filters.view}
                       pendingVisitRequests={pendingVisitResponse?.items ?? []}
                       selectedPendingVisitRequestId={selectedPendingVisitRequest?.id ?? null}
-                      showPendingVisitsRail={canManage}
+                      showPendingVisitsRail={canDispatchRead && canManageRequests}
                       pendingAsideContent={
                         filters.view === 'day' && !dailyDraft
                           ? renderPendingDispatchPanel(true)
@@ -1480,7 +1499,7 @@ export function SchedulingClient({ surface = 'agenda' }: SchedulingClientProps) 
                       dailyDraft={dailyDraft}
                       onSelectEvent={(event) => void loadEventDetails(event.id)}
                       onSelectPendingVisit={
-                        filters.view === 'day'
+                        filters.view === 'day' || !canReadRequests
                           ? undefined
                           : (visitRequestId) =>
                               void loadPendingVisitFromHandoff(visitRequestId, filters.fromDate)
@@ -1488,13 +1507,13 @@ export function SchedulingClient({ surface = 'agenda' }: SchedulingClientProps) 
                       onOpenPendingVisitsInbox={() => {
                         router.push('/dashboard/scheduling/pending-visits');
                       }}
-                      onCreateEventSlot={canManage ? openQuickCreateFromSlot : undefined}
-                      onPendingVisitDrop={canManage ? handlePendingVisitDrop : undefined}
-                      onDailyDraftChange={canManage ? handleDailyDraftChange : undefined}
+                      onCreateEventSlot={canCreateRequest ? openQuickCreateFromSlot : undefined}
+                      onPendingVisitDrop={canManageRequests ? handlePendingVisitDrop : undefined}
+                      onDailyDraftChange={canManageRequests ? handleDailyDraftChange : undefined}
                       onDailyDraftConfirm={
-                        canManage ? () => void handleDailyDraftConfirm() : undefined
+                        canManageRequests ? () => void handleDailyDraftConfirm() : undefined
                       }
-                      onDailyDraftDiscard={canManage ? handleDailyDraftDiscard : undefined}
+                      onDailyDraftDiscard={canManageRequests ? handleDailyDraftDiscard : undefined}
                       onOpenDay={openAgendaDay}
                     />
                   )}

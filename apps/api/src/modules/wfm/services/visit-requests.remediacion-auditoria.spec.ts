@@ -23,6 +23,10 @@ import {
   WfmWorkType,
 } from '@iwana/shared';
 import type { AttemptDecisionType, ScheduleVisitRequestInput } from '../dto';
+import { categoryKeys } from '../../access-control/tests/category-keys';
+
+/** Permisos efectivos de la plantilla del rol del actor (ADR-120 ola 8). */
+const permsOf = (actor: { role?: string }): string[] => [...categoryKeys(actor.role as UserRole)];
 
 const mockRunInTenantSchema = jest.fn();
 const mockTenantContextGetOrThrow = jest.fn();
@@ -213,7 +217,7 @@ describe('VisitRequestsService — remediación auditoría MOD09 (B1/B4)', () =>
         callback({ manager }),
       );
 
-      const result = await service.getVisitRequestById('vr-retry-001', adminActor);
+      const result = await service.getVisitRequestById('vr-retry-001', permsOf(adminActor));
 
       expect(result.status).toBe(VisitRequestStatus.REQUIRES_RESCHEDULE);
       expect(result.status).not.toBe(VisitRequestStatus.READY_TO_SCHEDULE);
@@ -231,7 +235,7 @@ describe('VisitRequestsService — remediación auditoría MOD09 (B1/B4)', () =>
         callback({ manager }),
       );
 
-      const result = await service.listVisitRequests({ page: 1, limit: 20 }, adminActor);
+      const result = await service.listVisitRequests({ page: 1, limit: 20 }, permsOf(adminActor));
 
       expect(result.items).toHaveLength(1);
       expect(result.items[0]?.status).toBe(VisitRequestStatus.REQUIRES_RESCHEDULE);
@@ -251,7 +255,7 @@ describe('VisitRequestsService — remediación auditoría MOD09 (B1/B4)', () =>
 
       await service.listVisitRequests(
         { page: 1, limit: 20, status: VisitRequestStatus.READY_TO_SCHEDULE },
-        adminActor,
+        permsOf(adminActor),
       );
 
       const statusFilterClause = qb.andWhere.mock.calls
@@ -294,6 +298,7 @@ describe('VisitRequestsService — remediación auditoría MOD09 (B1/B4)', () =>
           createWorkOrder: false,
         },
         adminActor,
+        permsOf(adminActor),
       );
 
       expect(result.status).toBe(VisitRequestStatus.SCHEDULED);
@@ -332,7 +337,12 @@ describe('VisitRequestsService — remediación auditoría MOD09 (B1/B4)', () =>
 
       let caught: unknown;
       try {
-        await service.scheduleVisitRequest('vr-limit-3', schedulePayloadBase, adminActor);
+        await service.scheduleVisitRequest(
+          'vr-limit-3',
+          schedulePayloadBase,
+          adminActor,
+          permsOf(adminActor),
+        );
       } catch (error: unknown) {
         caught = error;
       }
@@ -353,7 +363,12 @@ describe('VisitRequestsService — remediación auditoría MOD09 (B1/B4)', () =>
         attemptDecision: 'FORCE_RESCHEDULE' satisfies AttemptDecisionType,
       };
 
-      const result = await service.scheduleVisitRequest('vr-limit-3', payload, adminActor);
+      const result = await service.scheduleVisitRequest(
+        'vr-limit-3',
+        payload,
+        adminActor,
+        permsOf(adminActor),
+      );
 
       expect(result.status).toBe(VisitRequestStatus.SCHEDULED);
       expect(manager.update).toHaveBeenCalledWith(
@@ -371,9 +386,9 @@ describe('VisitRequestsService — remediación auditoría MOD09 (B1/B4)', () =>
         attemptDecision: 'CLOSE_CASE' satisfies AttemptDecisionType,
       };
 
-      await expect(service.scheduleVisitRequest('vr-limit-3', payload, adminActor)).rejects.toThrow(
-        /closeReason|motivo/i,
-      );
+      await expect(
+        service.scheduleVisitRequest('vr-limit-3', payload, adminActor, permsOf(adminActor)),
+      ).rejects.toThrow(/closeReason|motivo/i);
     });
 
     it('con attemptDecision CLOSE_CASE y closeReason cierra el caso persistiendo el motivo', async () => {
@@ -385,7 +400,12 @@ describe('VisitRequestsService — remediación auditoría MOD09 (B1/B4)', () =>
         closeReason: 'El cliente desistió tras tres intentos fallidos.',
       };
 
-      const result = await service.scheduleVisitRequest('vr-limit-3', payload, adminActor);
+      const result = await service.scheduleVisitRequest(
+        'vr-limit-3',
+        payload,
+        adminActor,
+        permsOf(adminActor),
+      );
 
       expect(result.status).toBe(VisitRequestStatus.CANCELLED);
       expect(manager.update).toHaveBeenCalledWith(

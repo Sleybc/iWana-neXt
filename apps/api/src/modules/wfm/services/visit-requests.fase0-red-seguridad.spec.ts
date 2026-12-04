@@ -16,6 +16,10 @@ import {
   WorkOrderSourceContext,
   WfmWorkType,
 } from '@iwana/shared';
+import { categoryKeys } from '../../access-control/tests/category-keys';
+
+/** Permisos efectivos de la plantilla del rol del actor (ADR-120 ola 8). */
+const permsOf = (actor: { role?: string }): string[] => [...categoryKeys(actor.role as UserRole)];
 
 const mockRunInTenantSchema = jest.fn();
 const mockTenantContextGetOrThrow = jest.fn();
@@ -243,6 +247,7 @@ describe('VisitRequestsService — Fase 0 red de seguridad (unicidad por origen)
       'vr-001',
       { cancelReason: 'El cliente desiste de la instalación' },
       ADMIN_ACTOR,
+      permsOf(ADMIN_ACTOR),
     );
 
     expect(cancelled.status).toBe(VisitRequestStatus.CANCELLED);
@@ -262,6 +267,7 @@ describe('VisitRequestsService — Fase 0 red de seguridad (unicidad por origen)
         expedienteId: EXPEDIENTE_ID,
       },
       ADMIN_ACTOR,
+      permsOf(ADMIN_ACTOR),
     );
 
     expect(manager.save).toHaveBeenCalledTimes(1);
@@ -306,6 +312,7 @@ describe('VisitRequestsService — Fase 0 red de seguridad (unicidad por origen)
         subscriberId: SHARED_SUBSCRIBER_ID,
       },
       ADMIN_ACTOR,
+      permsOf(ADMIN_ACTOR),
     );
     const second = await service.createVisitRequest(
       {
@@ -318,6 +325,7 @@ describe('VisitRequestsService — Fase 0 red de seguridad (unicidad por origen)
         subscriberId: SHARED_SUBSCRIBER_ID,
       },
       ADMIN_ACTOR,
+      permsOf(ADMIN_ACTOR),
     );
 
     expect(manager.save).toHaveBeenCalledTimes(2);
@@ -389,6 +397,7 @@ describe('VisitRequestsService — Fase 0 red de seguridad (unicidad por origen)
         subscriberId: SHARED_SUBSCRIBER_ID,
       },
       ADMIN_ACTOR,
+      permsOf(ADMIN_ACTOR),
     );
     await service.createVisitRequest(
       {
@@ -401,6 +410,7 @@ describe('VisitRequestsService — Fase 0 red de seguridad (unicidad por origen)
         subscriberId: SHARED_SUBSCRIBER_ID,
       },
       ADMIN_ACTOR,
+      permsOf(ADMIN_ACTOR),
     );
 
     await service.scheduleVisitRequest(
@@ -411,6 +421,7 @@ describe('VisitRequestsService — Fase 0 red de seguridad (unicidad por origen)
         scheduledEndAt: '2026-06-02T15:00:00.000Z',
       },
       ADMIN_ACTOR,
+      permsOf(ADMIN_ACTOR),
     );
     await service.scheduleVisitRequest(
       'vr-nodo-b',
@@ -420,6 +431,7 @@ describe('VisitRequestsService — Fase 0 red de seguridad (unicidad por origen)
         scheduledEndAt: '2026-06-02T17:00:00.000Z',
       },
       ADMIN_ACTOR,
+      permsOf(ADMIN_ACTOR),
     );
 
     expect(workOrdersService.createWithinManager).toHaveBeenCalledTimes(2);
@@ -463,6 +475,7 @@ describe('VisitRequestsService — Fase 0 red de seguridad (unicidad por origen)
         priority: WorkOrderPriority.NORMAL,
       },
       ADMIN_ACTOR,
+      permsOf(ADMIN_ACTOR),
     );
     const second = await service.createVisitRequest(
       {
@@ -472,6 +485,7 @@ describe('VisitRequestsService — Fase 0 red de seguridad (unicidad por origen)
         priority: WorkOrderPriority.NORMAL,
       },
       ADMIN_ACTOR,
+      permsOf(ADMIN_ACTOR),
     );
 
     expect(createQueryBuilder).not.toHaveBeenCalled();
