@@ -4403,10 +4403,9 @@ describe('ExpedienteService', () => {
     await expect(service.findDisplayNameByShortCode('bad')).resolves.toBeNull();
     expect(manager.createQueryBuilder).not.toHaveBeenCalled();
 
-    await expect(service.findDisplayNameByShortCode('abcd1234-extra')).resolves.toEqual({
-      id: 'ABCD1234-exp',
-      displayName: 'Empresa sintética',
-    });
+    await expect(service.findDisplayNameByShortCode('abcd1234-extra')).resolves.toBe(
+      'Empresa sintética',
+    );
     expect(queryBuilder.where).toHaveBeenCalledWith(
       'UPPER(SUBSTRING(expediente.id::text, 1, 8)) = :code',
       { code: 'ABCD1234' },

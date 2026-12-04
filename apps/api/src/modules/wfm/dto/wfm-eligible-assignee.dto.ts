@@ -5,8 +5,11 @@ export class WfmEligibleAssigneeDto {
   @ApiProperty({ format: 'uuid' })
   id: string;
 
-  @ApiProperty({ example: 'tecnica@test.com' })
-  email: string;
+  @ApiPropertyOptional({
+    example: 'tecnica@test.com',
+    description: 'Solo con users.read; sin esa clave la respuesta no trae el campo.',
+  })
+  email?: string;
 
   @ApiPropertyOptional({ example: 'Paula', nullable: true })
   firstName?: string | null;

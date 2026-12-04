@@ -3,6 +3,7 @@ import type { DataSource, QueryRunner } from 'typeorm';
 import { runInTenantSchema } from '@iwana/db';
 import { AccessPermissionKey, ScheduleEventStatus, WfmWorkType } from '@iwana/shared';
 import type { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
+import type { AuditService } from '../../audit/audit.service';
 import type { CrmSubscriberReadPort } from '../../crm/ports/crm-subscriber-read.port';
 import type { WfmTenantSettingsReadPort } from '../ports/wfm-tenant-settings-read.port';
 import type { OperatingWindowResolverService } from '../services/operating-window-resolver.service';
@@ -57,6 +58,7 @@ describe('ScheduleEventsService: update, alcance y lecturas', () => {
   let conflicts: { hasConflict: jest.Mock; hasConflictWithManager: jest.Mock };
   let windowResolver: { resolve: jest.Mock; resolveWithManager: jest.Mock };
   let crmPort: { findExpedienteId: jest.Mock };
+  let audit: { logWithin: jest.Mock };
 
   beforeEach(() => {
     jest.useFakeTimers({ advanceTimers: true });
@@ -81,6 +83,7 @@ describe('ScheduleEventsService: update, alcance y lecturas', () => {
       }),
     };
     crmPort = { findExpedienteId: jest.fn().mockResolvedValue(null) };
+    audit = { logWithin: jest.fn().mockResolvedValue(undefined) };
     service = new ScheduleEventsService(
       {} as DataSource,
       {
@@ -90,6 +93,7 @@ describe('ScheduleEventsService: update, alcance y lecturas', () => {
       conflicts as unknown as ScheduleConflictService,
       {} as WorkOrdersService,
       crmPort as unknown as CrmSubscriberReadPort,
+      audit as unknown as AuditService,
     );
   });
 
@@ -294,6 +298,91 @@ describe('ScheduleEventsService: update, alcance y lecturas', () => {
           longitude: null,
         },
       );
+    });
+
+    describe('B-07: sede del evento', () => {
+      it('`organizationSiteId: null` quita la sede y se escribe `null`', async () => {
+        manager.findOne.mockResolvedValue(buildEvent());
+
+        const result = await service.update(
+          EVENT_ID,
+          { organizationSiteId: null },
+          actorOf(OWNER_ID),
+        );
+
+        expect(result.organizationSiteId).toBeNull();
+        expect(manager.update).toHaveBeenCalledWith(
+          expect.anything(),
+          { id: EVENT_ID, tenantId: 'tenant-001' },
+          expect.objectContaining({ organizationSiteId: null }),
+        );
+      });
+
+      it('sin `organizationSiteId` conserva la sede y no la escribe', async () => {
+        manager.findOne.mockResolvedValue(buildEvent());
+
+        const result = await service.update(EVENT_ID, { title: 'Otro' }, actorOf(OWNER_ID));
+
+        expect(result.organizationSiteId).toBe(SITE_ID);
+        expect(manager.update.mock.calls[0]?.[2]).not.toHaveProperty('organizationSiteId');
+      });
+
+      it('al quitar la sede, la ventana de una instalación se valida sin sede', async () => {
+        manager.findOne.mockResolvedValue(buildEvent({ type: WfmWorkType.INSTALLATION }));
+
+        await service.update(
+          EVENT_ID,
+          {
+            organizationSiteId: null,
+            scheduledStartAt: '2026-06-01T14:00:00Z',
+            scheduledEndAt: '2026-06-01T16:00:00Z',
+          },
+          actorOf(OWNER_ID),
+        );
+
+        expect(windowResolver.resolveWithManager).toHaveBeenCalledWith(
+          manager,
+          expect.objectContaining({ organizationSiteId: null }),
+        );
+      });
+    });
+
+    describe('B-08: auditoría', () => {
+      it('audita UPDATE con los nombres de los campos, sin sus valores', async () => {
+        manager.findOne.mockResolvedValue(buildEvent());
+
+        await service.update(
+          EVENT_ID,
+          { address: 'Calle 1 # 2-3', subscriberId: OTHER_ID, title: 'Visita' },
+          actorOf(OWNER_ID),
+        );
+
+        expect(audit.logWithin).toHaveBeenCalledTimes(1);
+        const [entry, auditManager] = audit.logWithin.mock.calls[0] as [
+          Record<string, unknown>,
+          unknown,
+        ];
+        expect(auditManager).toBe(manager);
+        expect(entry).toMatchObject({
+          action: 'UPDATE',
+          entityType: 'ScheduleEvent',
+          entityId: EVENT_ID,
+          userId: OWNER_ID,
+          newValue: expect.objectContaining({
+            fields: ['title', 'address', 'subscriberId'],
+          }),
+        });
+        const serialized = JSON.stringify(entry);
+        expect(serialized).not.toContain('Calle 1');
+        expect(serialized).not.toContain(OTHER_ID);
+      });
+
+      it('no audita si la actualización se rechaza', async () => {
+        manager.findOne.mockResolvedValue(buildEvent({ status: ScheduleEventStatus.COMPLETED }));
+
+        await expect(service.update(EVENT_ID, { title: 'x' }, actorOf(OWNER_ID))).rejects.toThrow();
+        expect(audit.logWithin).not.toHaveBeenCalled();
+      });
     });
 
     it('convierte la latitud y la longitud numéricas a texto', async () => {

@@ -332,6 +332,11 @@ describe('Gate de autoridad por permiso en las rutas de tenant', () => {
         reason:
           'createVisitRequest() guarda la solicitud en esa sede; origen y 409 con permisos de empresa',
       },
+      'PATCH /wfm/visit-requests/:id/context': {
+        input: 'body.organizationSiteId',
+        reason:
+          'updateVisitRequestContext() exige el alcance sobre la sede actual y la nueva; empresa con manage',
+      },
       'PUT /organization/sites/:siteId/responsibilities': {
         input: 'params.siteId',
         reason: 'replaceResponsibilities(siteId) reemplaza solo los responsables de esa sede',

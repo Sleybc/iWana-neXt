@@ -52,6 +52,7 @@ import {
   getVisitRequestStatusVariant,
   hasExhaustedRetries,
   requiresAttemptDecision,
+  getVisitRequestTitle,
 } from './pending-visits-ui';
 
 function schedulingShortcutClassName(active: boolean): string {
@@ -141,7 +142,7 @@ function getVisitRequestDisplayName(
   visitRequest: WfmVisitRequest,
   crmCustomerNames?: Record<string, string>,
 ): string {
-  return getCrmCustomerName(visitRequest, crmCustomerNames) ?? visitRequest.title;
+  return getCrmCustomerName(visitRequest, crmCustomerNames) ?? getVisitRequestTitle(visitRequest);
 }
 
 function getDispatchActionLabel(isDispatchOpen: boolean, needsDecision: boolean): string {

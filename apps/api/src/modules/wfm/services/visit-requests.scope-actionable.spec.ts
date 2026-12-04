@@ -6,7 +6,10 @@ import { VisitRequestsService } from './visit-requests.service';
 import { ScheduleConflictService } from './schedule-conflict.service';
 import { OperatingWindowResolverService } from './operating-window-resolver.service';
 import { WorkOrdersService } from './work-orders.service';
-import { ExpedienteService } from '../../crm/expedientes/expediente.service';
+import { CrmExpedienteDisplayNameReadPort } from '../../crm/ports/crm-expediente-display-name-read.port';
+import { AuditService } from '../../audit/audit.service';
+import { EffectivePermissionScopePort } from '../../access-control/ports/effective-permission-scope.port';
+import { OrganizationSiteReadPort } from '../../organization/ports/organization-site-read.port';
 import { CrmSubscriberReadPort } from '../../crm/ports/crm-subscriber-read.port';
 import { EXECUTION_ORDER_SCHEDULING_PORT } from '../../tasks/ports/execution-order-scheduling.port';
 import {
@@ -180,12 +183,15 @@ describe('VisitRequestsService — listVisitRequests scope=actionable', () => {
           useValue: { hasConflictWithManager: jest.fn() },
         },
         { provide: WorkOrdersService, useValue: {} },
-        { provide: ExpedienteService, useValue: expedienteService },
+        { provide: CrmExpedienteDisplayNameReadPort, useValue: expedienteService },
         {
           provide: CrmSubscriberReadPort,
           useValue: { findExpedienteId: jest.fn().mockResolvedValue(null) },
         },
         { provide: UsersService, useValue: usersService },
+        { provide: AuditService, useValue: { logWithin: jest.fn().mockResolvedValue(undefined) } },
+        { provide: EffectivePermissionScopePort, useValue: { evaluateSite: jest.fn() } },
+        { provide: OrganizationSiteReadPort, useValue: { findReferenceById: jest.fn() } },
         { provide: EXECUTION_ORDER_SCHEDULING_PORT, useValue: {} },
       ],
     }).compile();

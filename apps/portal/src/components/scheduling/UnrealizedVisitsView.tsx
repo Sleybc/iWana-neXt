@@ -20,7 +20,7 @@ import {
   WfmWorkType,
 } from '@iwana/shared';
 import type {
-  InternalUser,
+  EligibleAssignee,
   NonRealizationCause,
   ReviewNonRealizationDecision,
   WfmScheduleEvent,
@@ -54,6 +54,7 @@ import {
   getVisitRequestReferenceLabel,
   getVisitRequestRetryChip,
   requiresAttemptDecision,
+  getVisitRequestTitle,
 } from './pending-visits-ui';
 import { ExhaustedAttemptsDecisionDialog } from './ExhaustedAttemptsDecisionDialog';
 
@@ -98,7 +99,7 @@ function toUnrealizedItem(visitRequest: WfmVisitRequest): UnrealizedItem {
   return {
     type: 'visit_request',
     id: visitRequest.id,
-    title: visitRequest.title,
+    title: getVisitRequestTitle(visitRequest),
     reference: getVisitRequestReferenceLabel(visitRequest),
     workType: visitRequest.workType,
     status: visitRequest.status,
@@ -172,7 +173,7 @@ export function UnrealizedVisitsView() {
   const [filterTechnician, setFilterTechnician] = useState('');
   const [page, setPage] = useState(1);
   const [nonRealizationCauses, setNonRealizationCauses] = useState<NonRealizationCause[]>([]);
-  const [techniciansById, setTechniciansById] = useState<Map<string, InternalUser>>(new Map());
+  const [techniciansById, setTechniciansById] = useState<Map<string, EligibleAssignee>>(new Map());
   const [reviewDialog, setReviewDialog] = useState<ReviewDialogState | null>(null);
   const [selectedCauseId, setSelectedCauseId] = useState('');
   const [reviewNotes, setReviewNotes] = useState('');

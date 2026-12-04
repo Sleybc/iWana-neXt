@@ -1,12 +1,12 @@
 'use client';
 
 import { useMemo } from 'react';
-import type { InternalUser, WfmScheduleEvent } from '@/lib/api-client';
+import type { EligibleAssignee, WfmScheduleEvent } from '@/lib/api-client';
 import type { SchedulingFilters } from './scheduling-ui';
 import { buildCalendarDays, buildTechnicianOptions } from './scheduling-ui';
 
 interface UseSchedulingDerivedStateParams {
-  technicians: InternalUser[];
+  technicians: EligibleAssignee[];
   events: WfmScheduleEvent[];
   filters: SchedulingFilters;
   selectedEvent: WfmScheduleEvent | null;

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { BadRequestException, ConflictException } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import {
+  AuditLog,
   dataSourceOptions,
   ExecutionOrder,
   ExecutionOrderActivity,
@@ -28,6 +29,7 @@ import { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
 import { ExecutionOrderReliabilityService } from '../../tasks/services/execution-order-reliability.service';
 import { ExecutionOrdersService } from '../../tasks/services/execution-orders.service';
 import { ScheduleConflictService } from '../services/schedule-conflict.service';
+import { AuditService } from '../../audit/audit.service';
 import { ScheduleEventsService } from '../services/schedule-events.service';
 import type { DispatchExecutionOrderInput } from '../../tasks/dto/execution-orders.dto';
 
@@ -140,6 +142,7 @@ describeWithDb('MOD11 E3 — vinculación de OT desde agenda en PostgreSQL real'
     dataSource = new DataSource({
       ...dataSourceOptions,
       entities: [
+        AuditLog,
         ScheduleEvent,
         ScheduleRescheduleLog,
         VisitRequest,
@@ -206,6 +209,7 @@ describeWithDb('MOD11 E3 — vinculación de OT desde agenda en PostgreSQL real'
       new ScheduleConflictService(dataSource),
       {} as never,
       { findExpedienteId: jest.fn().mockResolvedValue(null) } as never,
+      new AuditService(dataSource, {} as never),
       executionOrders,
     );
   });

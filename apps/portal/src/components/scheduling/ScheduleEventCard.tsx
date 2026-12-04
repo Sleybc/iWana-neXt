@@ -2,7 +2,7 @@
 
 import { Clock3, MapPin, UserRound } from 'lucide-react';
 import { Badge } from '@iwana/ui';
-import type { InternalUser, WfmScheduleEvent } from '@/lib/api-client';
+import type { EligibleAssignee, WfmScheduleEvent } from '@/lib/api-client';
 import {
   formatWfmDateRange,
   formatWfmTime,
@@ -12,10 +12,14 @@ import {
   getWfmWorkTypeLabel,
   getWfmWorkTypeVariant,
 } from './scheduling-ui';
+import {
+  formatScheduleEventLocation,
+  useVisitRequestFieldAccess,
+} from './visit-request-field-access';
 
 interface ScheduleEventCardProps {
   event: WfmScheduleEvent;
-  technician?: InternalUser | null;
+  technician?: EligibleAssignee | null;
   variant: 'calendar' | 'timeline' | 'compact';
   onSelect: (event: WfmScheduleEvent) => void;
 }
@@ -26,6 +30,7 @@ export function ScheduleEventCard({
   variant,
   onSelect,
 }: ScheduleEventCardProps) {
+  const { address: addressAllowed } = useVisitRequestFieldAccess();
   const isTimeline = variant === 'timeline';
   const isCompact = variant === 'compact';
   const rangeLabel = isTimeline
@@ -68,8 +73,7 @@ export function ScheduleEventCard({
           </p>
           <p className="flex items-center gap-2">
             <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
-            {[event.address, event.sector, event.municipality].filter(Boolean).join(' · ') ||
-              'Ubicación no disponible'}
+            {formatScheduleEventLocation(event, addressAllowed) || 'Ubicación no disponible'}
           </p>
         </div>
       )}

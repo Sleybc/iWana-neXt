@@ -7,6 +7,7 @@ import {
   WorkOrderSourceContext,
 } from '@iwana/shared';
 import type {
+  EligibleAssignee,
   InternalUser,
   ListWfmVisitRequestsResponse,
   WfmScheduleEvent,
@@ -20,7 +21,7 @@ const DEMO_USER_ID = '00000000-0000-4000-8000-000000000001';
 interface SchedulingDemoDataset {
   events: WfmScheduleEvent[];
   pendingVisitResponse: ListWfmVisitRequestsResponse;
-  technicians: InternalUser[];
+  technicians: EligibleAssignee[];
 }
 
 export interface SchedulingDemoState extends SchedulingDemoDataset {
@@ -32,7 +33,7 @@ interface SchedulingDemoEligibilityInput {
   events: WfmScheduleEvent[];
   filters: SchedulingFilters;
   pendingVisitResponse: ListWfmVisitRequestsResponse | null;
-  technicians: InternalUser[];
+  technicians: EligibleAssignee[];
   surface: 'agenda' | 'dashboard';
 }
 

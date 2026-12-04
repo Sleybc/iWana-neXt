@@ -3,6 +3,7 @@ import { VisitRequestStatus, WorkOrderPriority, WorkOrderSourceContext } from '@
 import type { ExpedienteRecord, WfmVisitRequest } from '@/lib/api-client';
 import { formatExpedienteDisplayRef } from '@/lib/expediente-labels';
 import { formatLocationLabel } from '@/components/crm/subscribers/subscriber-ui';
+import { getWfmWorkTypeLabel } from './scheduling-ui';
 
 type BadgeVariant = NonNullable<BadgeProps['variant']>;
 
@@ -242,6 +243,13 @@ export function getVisitRequestOriginLabel(originContext: WorkOrderSourceContext
   return visitRequestOriginLabels[originContext];
 }
 
+/** Título visible; la API lo devuelve `null` sin identidad del suscriptor (ADR-120 D2): cae al tipo de trabajo. */
+export function getVisitRequestTitle(
+  visitRequest: Pick<WfmVisitRequest, 'title' | 'workType'>,
+): string {
+  return visitRequest.title?.trim() || getWfmWorkTypeLabel(visitRequest.workType);
+}
+
 export function getVisitRequestReferenceLabel(visitRequest: WfmVisitRequest): string {
   if (visitRequest.originLabel?.trim()) {
     return visitRequest.originLabel;
@@ -280,10 +288,14 @@ export function formatVisitRequestTerritory(
   return municipalityLabel || sectorLabel || 'Municipio no definido';
 }
 
-export function getVisitRequestMissingFields(visitRequest: WfmVisitRequest): string[] {
+export function getVisitRequestMissingFields(
+  visitRequest: WfmVisitRequest,
+  options: { addressRestricted?: boolean } = {},
+): string[] {
   const missing: string[] = [];
 
-  if (!visitRequest.address?.trim()) {
+  // Una dirección restringida por permisos no «falta»: la API no la entregó.
+  if (!options.addressRestricted && !visitRequest.address?.trim()) {
     missing.push('Dirección operativa');
   }
 

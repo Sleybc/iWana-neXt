@@ -11,10 +11,18 @@ import {
   DialogTitle,
   Input,
 } from '@iwana/ui';
-import type { InternalUser, WfmScheduleRecommendation, WfmVisitRequest } from '@/lib/api-client';
+import type {
+  EligibleAssignee,
+  WfmScheduleRecommendation,
+  WfmVisitRequest,
+} from '@/lib/api-client';
 import { PortalAlert } from '@/components/shared/portal-ui';
 import { formatWfmDateTime, getTechnicianDisplayName, getWfmWorkTypeLabel } from './scheduling-ui';
-import { getVisitRequestOriginLabel, getVisitRequestReferenceLabel } from './pending-visits-ui';
+import {
+  getVisitRequestOriginLabel,
+  getVisitRequestReferenceLabel,
+  getVisitRequestTitle,
+} from './pending-visits-ui';
 import { toIsoFromLocalDateAndTime } from './schedule-event-time';
 import type { MatrixManualScheduleDraft } from './matrix-scheduling-selection';
 
@@ -33,7 +41,7 @@ interface ScheduleVisitRequestConfirmDialogProps {
   visitRequest: WfmVisitRequest | null;
   recommendation: WfmScheduleRecommendation | null;
   manualSelectionDraft?: MatrixManualScheduleDraft | null;
-  techniciansById: Map<string, InternalUser>;
+  techniciansById: Map<string, EligibleAssignee>;
   isSubmitting: boolean;
   createWorkOrder: boolean;
   workOrderNotes: string;
@@ -99,7 +107,7 @@ export function ScheduleVisitRequestConfirmDialog({
           <div className="space-y-4">
             <div className="space-y-2 rounded-2xl border border-gray-200 bg-gray-50/70 p-4 dark:border-dark-border dark:bg-dark-surface-3">
               <p className="text-base font-semibold text-gray-900 dark:text-white">
-                {visitRequest.title}
+                {getVisitRequestTitle(visitRequest)}
               </p>
               <p className="text-sm text-gray-500 dark:text-gray-400">
                 {getVisitRequestReferenceLabel(visitRequest)}

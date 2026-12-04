@@ -1,3 +1,4 @@
+import { SchedulingHomeGate } from '@/components/scheduling/SchedulingHomeGate';
 import { SchedulingClient } from '@/components/scheduling/SchedulingClient';
 
 export const metadata = {
@@ -7,5 +8,9 @@ export const metadata = {
 };
 
 export default function SchedulingPage() {
-  return <SchedulingClient surface="dashboard" />;
+  return (
+    <SchedulingHomeGate>
+      <SchedulingClient surface="dashboard" />
+    </SchedulingHomeGate>
+  );
 }

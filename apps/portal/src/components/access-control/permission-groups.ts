@@ -32,6 +32,15 @@ export const TICKETS_OPERATE_PERMISSIONS: readonly AccessPermissionKey[] = [
   AccessPermissionKey.ASSURANCE_TICKETS_MANAGE_ASSIGNED,
 ];
 
+/**
+ * Visitas pendientes y entrada del menú de Programación (ADR-120 D2, H-11): la agenda completa
+ * (`schedule.read`) o solo las solicitudes de visita de origen CRM (`visit_requests.read`).
+ */
+export const PENDING_VISITS_READ_PERMISSIONS: readonly AccessPermissionKey[] = [
+  AccessPermissionKey.WFM_VISIT_REQUESTS_READ,
+  AccessPermissionKey.WFM_SCHEDULE_READ,
+];
+
 /** `true` si el usuario tiene al menos una de las claves; acepta el `hasPermission` del contexto. */
 export function hasAnyOf(
   hasPermission: (permission: AccessPermissionKey) => boolean,

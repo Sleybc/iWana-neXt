@@ -9,7 +9,10 @@ import { VisitRequestsService } from './visit-requests.service';
 import { ScheduleConflictService } from './schedule-conflict.service';
 import { OperatingWindowResolverService } from './operating-window-resolver.service';
 import { WorkOrdersService } from './work-orders.service';
-import { ExpedienteService } from '../../crm/expedientes/expediente.service';
+import { CrmExpedienteDisplayNameReadPort } from '../../crm/ports/crm-expediente-display-name-read.port';
+import { AuditService } from '../../audit/audit.service';
+import { EffectivePermissionScopePort } from '../../access-control/ports/effective-permission-scope.port';
+import { OrganizationSiteReadPort } from '../../organization/ports/organization-site-read.port';
 import { CrmSubscriberReadPort } from '../../crm/ports/crm-subscriber-read.port';
 import { EXECUTION_ORDER_SCHEDULING_PORT } from '../../tasks/ports/execution-order-scheduling.port';
 import {
@@ -98,6 +101,9 @@ describe('VisitRequestsService', () => {
   let usersService: { findAll: jest.Mock };
   let executionOrdersService: { createFromSchedulingWithManager: jest.Mock };
   let crmSubscriberReadPort: { findExpedienteId: jest.Mock };
+  let auditService: { logWithin: jest.Mock };
+  let sitePermissionScope: { evaluateSite: jest.Mock };
+  let organizationSiteReadPort: { findReferenceById: jest.Mock };
 
   beforeEach(async () => {
     jest.useFakeTimers({ advanceTimers: true });
@@ -149,6 +155,11 @@ describe('VisitRequestsService', () => {
     crmSubscriberReadPort = {
       findExpedienteId: jest.fn().mockResolvedValue(null),
     };
+    auditService = { logWithin: jest.fn().mockResolvedValue(undefined) };
+    sitePermissionScope = { evaluateSite: jest.fn().mockResolvedValue('OUT_OF_SCOPE') };
+    organizationSiteReadPort = {
+      findReferenceById: jest.fn().mockResolvedValue({ id: 'site', isActive: true }),
+    };
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -158,8 +169,11 @@ describe('VisitRequestsService', () => {
         { provide: OperatingWindowResolverService, useValue: operatingWindowResolver },
         { provide: ScheduleConflictService, useValue: { hasConflictWithManager: jest.fn() } },
         { provide: WorkOrdersService, useValue: workOrdersService },
-        { provide: ExpedienteService, useValue: expedienteService },
+        { provide: CrmExpedienteDisplayNameReadPort, useValue: expedienteService },
         { provide: UsersService, useValue: usersService },
+        { provide: AuditService, useValue: auditService },
+        { provide: EffectivePermissionScopePort, useValue: sitePermissionScope },
+        { provide: OrganizationSiteReadPort, useValue: organizationSiteReadPort },
         { provide: CrmSubscriberReadPort, useValue: crmSubscriberReadPort },
         { provide: EXECUTION_ORDER_SCHEDULING_PORT, useValue: executionOrdersService },
       ],
@@ -440,10 +454,9 @@ describe('VisitRequestsService', () => {
       findOne: jest.fn().mockResolvedValue(visitRequest),
     });
 
-    expedienteService.findDisplayNameByShortCode.mockResolvedValue({
-      id: '30ce4263-e29b-41d4-a716-446655440000',
-      displayName: 'Alcaldía San Antonio del Tequendama',
-    });
+    expedienteService.findDisplayNameByShortCode.mockResolvedValue(
+      'Alcaldía San Antonio del Tequendama',
+    );
 
     mockRunInTenantSchema.mockImplementation(async (_ds, _schemaName, callback) =>
       callback({ manager }),
@@ -737,7 +750,7 @@ describe('VisitRequestsService', () => {
       },
     });
 
-    const result = await service.listEligibleOperationalAssignees();
+    const result = await service.listEligibleOperationalAssignees([AccessPermissionKey.USERS_READ]);
 
     expect(result).toEqual([
       expect.objectContaining({

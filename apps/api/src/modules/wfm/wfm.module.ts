@@ -12,7 +12,7 @@ import {
 } from '@iwana/db';
 import { OrganizationModule } from '../organization/organization.module';
 import { TenantModule } from '../tenant/tenant.module';
-import { ExpedientesModule } from '../crm/expedientes/expedientes.module';
+import { ExpedienteDisplayNameReadModule } from '../crm/expedientes/expediente-display-name-read.module';
 import { SubscribersModule } from '../crm/subscribers/subscribers.module';
 import { UsersModule } from '../users/users.module';
 import { ExecutionOrderSchedulingModule } from '../tasks/execution-order-scheduling.module';
@@ -41,6 +41,7 @@ import { FieldServiceWorkAdapter } from './ports/field-service-work.adapter';
 import { FieldServiceWorkPort } from '../assurance/ports/field-service-work.port';
 import { WfmPrivacyModule } from './privacy/wfm-privacy.module';
 import { AccessControlModule } from '../access-control/access-control.module';
+import { AuditModule } from '../audit/audit.module';
 
 /**
  * Modulo WFM — Fase 01: Agenda, Work Orders y disponibilidad de tecnicos.
@@ -51,7 +52,9 @@ import { AccessControlModule } from '../access-control/access-control.module';
   imports: [
     TenantModule,
     OrganizationModule,
-    ExpedientesModule,
+    // Nombre del expediente por puerto de CRM (B-11): WFM no importa el servicio ni el módulo de expedientes.
+    ExpedienteDisplayNameReadModule,
+    AuditModule,
     SubscribersModule,
     UsersModule,
     // Puerto tipado MOD09→MOD11 (ADR-047): módulo fino sin AssuranceModule,

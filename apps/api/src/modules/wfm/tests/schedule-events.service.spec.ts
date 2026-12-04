@@ -13,6 +13,7 @@ import { OperatingWindowResolverService } from '../services/operating-window-res
 import { ScheduleEventsService } from '../services/schedule-events.service';
 import { ScheduleConflictService } from '../services/schedule-conflict.service';
 import { WorkOrdersService } from '../services/work-orders.service';
+import type { AuditService } from '../../audit/audit.service';
 import { CrmSubscriberReadPort } from '../../crm/ports/crm-subscriber-read.port';
 import { categoryKeys } from '../../access-control/tests/category-keys';
 
@@ -71,6 +72,7 @@ describe('ScheduleEventsService', () => {
     cancelFromSchedulingWithManager: jest.Mock;
   };
   let mockCrmSubscriberReadPort: { findExpedienteId: jest.Mock };
+  let mockAuditService: { logWithin: jest.Mock };
 
   const adminActor = {
     sub: 'admin-001',
@@ -167,6 +169,7 @@ describe('ScheduleEventsService', () => {
     mockCrmSubscriberReadPort = {
       findExpedienteId: jest.fn().mockResolvedValue(null),
     };
+    mockAuditService = { logWithin: jest.fn().mockResolvedValue(undefined) };
 
     service = new ScheduleEventsService(
       mockDataSource as DataSource,
@@ -175,6 +178,7 @@ describe('ScheduleEventsService', () => {
       mockConflictService,
       mockWorkOrdersService,
       mockCrmSubscriberReadPort as unknown as CrmSubscriberReadPort,
+      mockAuditService as unknown as AuditService,
       mockExecutionOrdersService,
     );
   });
@@ -211,6 +215,84 @@ describe('ScheduleEventsService', () => {
           assignedUserId: validCreateInput.assignedUserId,
         }),
       );
+    });
+
+    it('B-08: audita el alta una sola vez, con el manager de la transacción y sin datos del suscriptor', async () => {
+      const savedEvent = {
+        id: 'evt-aud',
+        tenantId: 'tenant-001',
+        status: ScheduleEventStatus.DRAFT,
+        type: validCreateInput.type,
+        assignedUserId: validCreateInput.assignedUserId,
+        organizationSiteId: null,
+        scheduledStartAt: new Date(validCreateInput.scheduledStartAt),
+        scheduledEndAt: new Date(validCreateInput.scheduledEndAt),
+        address: 'Calle 1 # 2-3',
+        subscriberId: '33333333-3333-4333-8333-333333333333',
+      };
+      const manager = {
+        create: jest.fn().mockReturnValue(savedEvent),
+        save: jest.fn().mockResolvedValue(savedEvent),
+      };
+      mockRunInTenantSchema.mockImplementationOnce(async (_ds, _schema, fn) =>
+        fn({ manager } as any),
+      );
+
+      await service.create(validCreateInput, adminActor as any);
+
+      expect(mockAuditService.logWithin).toHaveBeenCalledTimes(1);
+      const [entry, auditManager] = mockAuditService.logWithin.mock.calls[0];
+      expect(auditManager).toBe(manager);
+      expect(entry).toMatchObject({
+        action: 'CREATE',
+        entityType: 'ScheduleEvent',
+        entityId: 'evt-aud',
+        userId: adminActor.sub,
+        oldValue: null,
+      });
+      const serialized = JSON.stringify(entry);
+      expect(serialized).not.toContain('Calle 1');
+      expect(serialized).not.toContain('33333333');
+    });
+
+    it('B-08: la repetición exacta de una orden de ejecución no crea ni audita otro evento', async () => {
+      const existing = {
+        id: 'evt-replay',
+        tenantId: 'tenant-001',
+        type: validCreateInput.type,
+        title: validCreateInput.title,
+        description: null,
+        scheduledStartAt: new Date(validCreateInput.scheduledStartAt),
+        scheduledEndAt: new Date(validCreateInput.scheduledEndAt),
+        assignedUserId: validCreateInput.assignedUserId,
+        organizationSiteId: null,
+        address: null,
+        municipality: null,
+        sector: null,
+        latitude: null,
+        longitude: null,
+        expedienteId: null,
+        subscriberId: null,
+        ticketId: null,
+        contractId: null,
+      };
+      const manager = { findOne: jest.fn().mockResolvedValue(existing), create: jest.fn() };
+      mockRunInTenantSchema.mockImplementationOnce(async (_ds, _schema, fn) =>
+        fn({ manager } as any),
+      );
+
+      const result = await service.create(
+        {
+          ...validCreateInput,
+          description: undefined,
+          executionOrderId: '88888888-8888-4888-8888-888888888888',
+        },
+        adminActor as any,
+      );
+
+      expect(result.id).toBe('evt-replay');
+      expect(manager.create).not.toHaveBeenCalled();
+      expect(mockAuditService.logWithin).not.toHaveBeenCalled();
     });
 
     it('should throw BadRequestException when conflict is detected', async () => {
@@ -1263,6 +1345,18 @@ describe('ScheduleEventsService', () => {
         expect.objectContaining({ status: ScheduleEventStatus.CANCELLED }),
       );
       expect(softDeleteMock).toHaveBeenCalled();
+
+      // B-08: la baja queda auditada como DELETE, en la misma transacción
+      expect(mockAuditService.logWithin).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'DELETE',
+          entityType: 'ScheduleEvent',
+          entityId: 'evt-cancel',
+          userId: adminActor.sub,
+          newValue: null,
+        }),
+        expect.anything(),
+      );
 
       // VisitRequest → READY_TO_SCHEDULE
       expect(updateMock).toHaveBeenCalledWith(

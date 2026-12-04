@@ -2,7 +2,7 @@
 
 import { UsersRound } from 'lucide-react';
 import { Badge, Button } from '@iwana/ui';
-import type { InternalUser, WfmDashboardSummary } from '@/lib/api-client';
+import type { EligibleAssignee, WfmDashboardSummary } from '@/lib/api-client';
 import { PortalEmptyState, PortalPanel } from '@/components/shared/portal-ui';
 import {
   getTechnicianDisplayName,
@@ -12,7 +12,7 @@ import {
 
 interface TechnicianLoadStripProps {
   summary: WfmDashboardSummary | null;
-  techniciansById: Map<string, InternalUser>;
+  techniciansById: Map<string, EligibleAssignee>;
   selectedTechnicianId: string;
   onFilterTechnician: (technicianId: string) => void;
 }

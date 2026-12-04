@@ -1,6 +1,7 @@
 import type { WfmVisitRequest } from '@/lib/api-client';
 import { assuranceApi, crmApi, wfmApi } from '@/lib/api-client';
 import { WorkOrderSourceContext } from '@iwana/shared';
+import { getVisitRequestTitle } from './pending-visits-ui';
 import { syncExpedienteAfterScheduleEvent } from './scheduling-expediente-sync';
 import type { ManualSchedulePayload } from './VisitRequestRecommendationPanel';
 
@@ -39,9 +40,9 @@ export async function scheduleVisitRequestWithFollowUp({
     ...(attemptDecision ? { attemptDecision } : {}),
   });
 
-  let feedbackMessage = `La solicitud ${visitRequest.title} quedó agendada correctamente.`;
+  let feedbackMessage = `La solicitud ${getVisitRequestTitle(visitRequest)} quedó agendada correctamente.`;
   if (isAdditional) {
-    feedbackMessage = `La segunda visita para ${visitRequest.title} quedó agendada. El motivo quedó registrado en la orden de trabajo.`;
+    feedbackMessage = `La segunda visita para ${getVisitRequestTitle(visitRequest)} quedó agendada. El motivo quedó registrado en la orden de trabajo.`;
   }
   const syncWarnings: string[] = [];
 

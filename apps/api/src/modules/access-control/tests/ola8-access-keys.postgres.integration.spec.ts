@@ -49,6 +49,7 @@ import {
   PERSONAL_DATA_PERMISSION_PURPOSES,
 } from '../access-control.constants';
 import type { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
+import { AuditService } from '../../audit/audit.service';
 import { VisitRequestsService } from '../../wfm/services/visit-requests.service';
 import { WfmController } from '../../wfm/wfm.controller';
 import { PermissionsGuard } from '../guards/permissions.guard';
@@ -435,6 +436,9 @@ describeWithDb('ADR-120 ola 8 — D7.4, SR8-04 y D-7 (PostgreSQL real)', () => {
       } as never,
       {} as never,
       { findExpedienteId: async () => null } as never,
+      new AuditService(dataSource, {} as never),
+      {} as never,
+      {} as never,
     );
     const actor = {
       sub: users.salesSiteA!,
@@ -495,5 +499,39 @@ describeWithDb('ADR-120 ola 8 — D7.4, SR8-04 y D-7 (PostgreSQL real)', () => {
       error: 'DUPLICATE_ACTIVE_WORK',
       originRef: crm.originRef,
     });
+  });
+  it('SECD2-06: el guard real del PATCH de contexto da 403 a un perfil de sede sin sede en el cuerpo, con sede nula o con otra sede', async () => {
+    const siteOnly = await seedUser(UserRole.SALES);
+    await assignOwnProfile(siteOnly, [K.WFM_VISIT_REQUESTS_MANAGE], SITE_A);
+    const actor = {
+      sub: siteOnly,
+      role: UserRole.SALES,
+      type: 'tenant',
+      tenantId,
+      schemaName,
+    } as unknown as JwtPayload;
+    const passes = (body: Record<string, unknown>) =>
+      TenantContext.run(context, async () => {
+        const guard = new PermissionsGuard(
+          new Reflector(),
+          new EffectivePermissionsService(dataSource, new MemoryRedis() as unknown as Redis),
+        );
+        try {
+          return await guard.canActivate({
+            getHandler: () => WfmController.prototype.updateVisitRequestContext,
+            getClass: () => WfmController,
+            switchToHttp: () => ({
+              getRequest: () => ({ user: actor, params: {}, query: {}, body }),
+            }),
+          } as unknown as ExecutionContext);
+        } catch (error) {
+          if (error instanceof ForbiddenException) return false;
+          throw error;
+        }
+      });
+    expect(await passes({ organizationSiteId: SITE_A })).toBe(true);
+    expect(await passes({ organizationSiteId: SITE_B })).toBe(false);
+    expect(await passes({ organizationSiteId: null })).toBe(false);
+    expect(await passes({ address: 'Otra' })).toBe(false);
   });
 });

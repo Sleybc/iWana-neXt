@@ -1,6 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import { AccessPermissionKey, ScheduleEventStatus } from '@iwana/shared';
 import { PERMISSIONS_KEY } from '../../access-control/decorators/permissions.decorator';
+import { READ_SCOPE_PERMISSIONS_KEY } from '../../access-control/decorators/read-scope-permissions.decorator';
 import {
   SITE_SCOPED_PERMISSIONS_KEY,
   type SiteScopeInput,
@@ -36,10 +37,16 @@ const actor: JwtPayload = {
 };
 
 /** Clave de permiso que protege cada handler. Un cambio aquí es un cambio de autorización. */
-const ROUTE_PERMISSIONS: ReadonlyArray<readonly [keyof WfmController, AccessPermissionKey]> = [
+const ROUTE_PERMISSIONS: ReadonlyArray<
+  readonly [keyof WfmController, AccessPermissionKey | readonly AccessPermissionKey[]]
+> = [
   ['listDispatchSites', AccessPermissionKey.WFM_DISPATCH_READ],
   ['resolveOperatingWindow', AccessPermissionKey.WFM_PLANNING_READ],
-  ['listVisitRequests', AccessPermissionKey.WFM_DISPATCH_READ],
+  // H-11: «todos los orígenes» con dispatch.read; la clave reducida limita al origen CRM.
+  [
+    'listVisitRequests',
+    [AccessPermissionKey.WFM_DISPATCH_READ, AccessPermissionKey.WFM_VISIT_REQUESTS_READ],
+  ],
   ['listEligibleOperationalAssignees', AccessPermissionKey.WFM_PLANNING_READ],
   ['createVisitRequest', AccessPermissionKey.WFM_SCHEDULE_MANAGE],
   ['getVisitRequestFilterOptions', AccessPermissionKey.WFM_DISPATCH_READ],
@@ -132,7 +139,9 @@ describe('WfmController: permiso por ruta y paso de parámetros', () => {
 
   describe('permiso por ruta', () => {
     it.each(ROUTE_PERMISSIONS)('%s exige exactamente %s', (handler, key) => {
-      expect(Reflect.getMetadata(PERMISSIONS_KEY, WfmController.prototype[handler])).toEqual([key]);
+      expect(Reflect.getMetadata(PERMISSIONS_KEY, WfmController.prototype[handler])).toEqual(
+        [key].flat(),
+      );
     });
 
     it('cubre todas las rutas del controlador, ninguna sin clave', () => {
@@ -161,7 +170,25 @@ describe('WfmController: permiso por ruta y paso de parámetros', () => {
         Reflect.hasMetadata(SITE_SCOPED_PERMISSIONS_KEY, WfmController.prototype[handler]),
       );
 
-      expect(scoped).toEqual(['createVisitRequest']);
+      expect(scoped).toEqual(['createVisitRequest', 'updateVisitRequestContext']);
+    });
+
+    it('B-06: corregir el contexto lee la sede nueva del cuerpo; el servicio exige también la actual', () => {
+      const scope: SiteScopeInput | undefined = Reflect.getMetadata(
+        SITE_SCOPED_PERMISSIONS_KEY,
+        WfmController.prototype.updateVisitRequestContext,
+      );
+
+      expect(scope).toEqual({ from: 'body', key: 'organizationSiteId' });
+    });
+
+    it('H-11: el listado acepta dispatch.read (todos) o visit_requests.read (reducida)', () => {
+      expect(
+        Reflect.getMetadata(READ_SCOPE_PERMISSIONS_KEY, WfmController.prototype.listVisitRequests),
+      ).toEqual({
+        all: AccessPermissionKey.WFM_DISPATCH_READ,
+        assigned: AccessPermissionKey.WFM_VISIT_REQUESTS_READ,
+      });
     });
   });
 
@@ -252,7 +279,7 @@ describe('WfmController: permiso por ruta y paso de parámetros', () => {
 
   describe('delegación al servicio dueño', () => {
     it('actualizar un evento pasa id, cuerpo y actor', async () => {
-      await controller.updateEvent(ID, { title: 'Nuevo título' }, actor);
+      await controller.updateEvent(ID, { title: 'Nuevo título' }, actor, []);
 
       expect(schedule.update).toHaveBeenCalledWith(ID, { title: 'Nuevo título' }, actor);
     });
@@ -266,7 +293,7 @@ describe('WfmController: permiso por ruta y paso de parámetros', () => {
     it('la revisión de causa delega con el actor que revisa', async () => {
       const dto = { nonRealizationCauseId: ID };
 
-      await controller.reviewNonRealizationCause(ID, dto, actor);
+      await controller.reviewNonRealizationCause(ID, dto, actor, []);
 
       expect(schedule.reviewNonRealizationCause).toHaveBeenCalledWith(ID, dto, actor);
     });

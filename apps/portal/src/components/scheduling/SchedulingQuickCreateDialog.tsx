@@ -1,6 +1,6 @@
 'use client';
 
-import type { InternalUser } from '@/lib/api-client';
+import type { EligibleAssignee } from '@/lib/api-client';
 import type { ScheduleEventFormInitialValues } from './ScheduleEventForm';
 import {
   CreateTaskSchedulingDialog,
@@ -10,7 +10,7 @@ import {
 interface SchedulingQuickCreateDialogProps {
   open: boolean;
   initialValues: ScheduleEventFormInitialValues | null;
-  technicians: InternalUser[];
+  technicians: EligibleAssignee[];
   internalAreaOptions: Array<{ value: string; label: string }>;
   responsibleLabelById?: Map<string, string> | undefined;
   isSubmitting: boolean;

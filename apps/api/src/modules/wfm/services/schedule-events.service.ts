@@ -17,6 +17,7 @@ import {
   WorkOrder,
 } from '@iwana/db';
 import {
+  AuditAction,
   NonRealizationCauseCategory,
   ScheduleEventStatus,
   VisitRequestStatus,
@@ -62,6 +63,7 @@ import {
   type WfmActorPermissions,
 } from './wfm-actor-permissions';
 import { CrmSubscriberReadPort } from '../../crm/ports/crm-subscriber-read.port';
+import { AuditService } from '../../audit/audit.service';
 
 /** Estados terminales — no se puede editar ni transicionar desde aqui. */
 const TERMINAL_STATUSES: ScheduleEventStatus[] = [
@@ -136,6 +138,7 @@ export class ScheduleEventsService {
     private readonly workOrdersService: WorkOrdersService,
     @Inject(CrmSubscriberReadPort)
     private readonly crmSubscriberReadPort: CrmSubscriberReadPort,
+    private readonly auditService: AuditService,
     @Optional()
     @Inject(EXECUTION_ORDER_SCHEDULING_PORT)
     private readonly executionOrdersService?: ExecutionOrderSchedulingPort,
@@ -283,6 +286,33 @@ export class ScheduleEventsService {
     });
   }
 
+  /** Estado del evento sin dirección, coordenadas ni referencias al suscriptor, para la auditoría. */
+  private auditSnapshot(event: ScheduleEvent): Record<string, unknown> {
+    return {
+      type: event.type,
+      status: event.status,
+      assignedUserId: event.assignedUserId,
+      organizationSiteId: event.organizationSiteId ?? null,
+      scheduledStartAt: event.scheduledStartAt,
+      scheduledEndAt: event.scheduledEndAt,
+    };
+  }
+
+  /** Auditoría dentro de la transacción de la escritura: si falla, la escritura se revierte. */
+  private auditWrite(
+    manager: EntityManager,
+    actor: JwtPayload,
+    action: AuditAction,
+    entityId: string,
+    oldValue: Record<string, unknown> | null,
+    newValue: Record<string, unknown> | null,
+  ): Promise<void> {
+    return this.auditService.logWithin(
+      { action, entityType: 'ScheduleEvent', entityId, userId: actor.sub, oldValue, newValue },
+      manager,
+    );
+  }
+
   /** Crea un evento de agenda con deteccion de conflictos y Work Order embebida opcional. */
   async create(input: CreateScheduleEventInput, actor: JwtPayload): Promise<ScheduleEvent> {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
@@ -362,6 +392,18 @@ export class ScheduleEventsService {
       });
 
       const savedEvent = await qr.manager.save(ScheduleEvent, event);
+      // Una sola entrada por evento creado, sea cual sea el camino de vínculo que cierre la creación.
+      const audited = async (created: ScheduleEvent): Promise<ScheduleEvent> => {
+        await this.auditWrite(
+          qr.manager,
+          actor,
+          AuditAction.CREATE,
+          created.id,
+          null,
+          this.auditSnapshot(created),
+        );
+        return created;
+      };
 
       if (validated.executionOrderId) {
         const executionOrder = await this.assertExecutionOrderPort().linkFromSchedulingWithManager(
@@ -381,12 +423,12 @@ export class ScheduleEventsService {
 
         savedEvent.executionOrderId = executionOrder.id;
         savedEvent.updatedBy = actor.sub;
-        return qr.manager.save(ScheduleEvent, savedEvent);
+        return audited(await qr.manager.save(ScheduleEvent, savedEvent));
       }
 
       if (!validated.workOrder) {
         if (!this.executionOrdersService) {
-          return savedEvent;
+          return audited(savedEvent);
         }
 
         const executionOrder = await this.executionOrdersService.createFromSchedulingWithManager(
@@ -419,7 +461,7 @@ export class ScheduleEventsService {
           savedEvent.executionOrderId = executionOrder.id;
           savedEvent.updatedBy = actor.sub;
         }
-        return qr.manager.save(ScheduleEvent, savedEvent);
+        return audited(await qr.manager.save(ScheduleEvent, savedEvent));
       }
 
       const workOrder = await this.workOrdersService.createWithinManager(
@@ -467,7 +509,7 @@ export class ScheduleEventsService {
         }
       }
       savedEvent.updatedBy = actor.sub;
-      return qr.manager.save(ScheduleEvent, savedEvent);
+      return audited(await qr.manager.save(ScheduleEvent, savedEvent));
     });
   }
 
@@ -493,7 +535,11 @@ export class ScheduleEventsService {
         );
       }
 
-      const organizationSiteId = validated.organizationSiteId ?? event.organizationSiteId ?? null;
+      // `undefined` = sin cambio; `null` quita la sede (B-07).
+      const organizationSiteId =
+        validated.organizationSiteId !== undefined
+          ? validated.organizationSiteId
+          : (event.organizationSiteId ?? null);
 
       // Si se cambia el horario, verificar conflictos excluyendo el evento actual
       if (validated.scheduledStartAt || validated.scheduledEndAt) {
@@ -566,7 +612,15 @@ export class ScheduleEventsService {
       }
 
       await qr.manager.update(ScheduleEvent, { id, tenantId }, updates);
-      return { ...event, ...updates } as ScheduleEvent;
+      const updated = { ...event, ...updates } as ScheduleEvent;
+      await this.auditWrite(qr.manager, actor, AuditAction.UPDATE, id, this.auditSnapshot(event), {
+        ...this.auditSnapshot(updated),
+        // Solo los nombres de los campos enviados: los valores pueden ser datos del suscriptor.
+        fields: Object.keys(validated).filter(
+          (field) => validated[field as keyof UpdateScheduleEventInput] !== undefined,
+        ),
+      });
+      return updated;
     });
   }
 
@@ -1235,6 +1289,14 @@ export class ScheduleEventsService {
         { status: ScheduleEventStatus.CANCELLED, updatedBy: actor.sub },
       );
       await qr.manager.softDelete(ScheduleEvent, { id, tenantId });
+      await this.auditWrite(
+        qr.manager,
+        actor,
+        AuditAction.DELETE,
+        id,
+        this.auditSnapshot(event),
+        null,
+      );
 
       // 5. VisitRequest → READY_TO_SCHEDULE (debe poder reagendarse)
       if (visitRequest) {

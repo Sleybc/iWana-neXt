@@ -4216,7 +4216,8 @@ export interface WfmVisitRequest {
   customerDisplayName?: string | null;
   workType: WfmWorkType;
   priority: WorkOrderPriority;
-  title: string;
+  /** `null` cuando el actor no tiene la identidad del suscriptor (ADR-120 D2, SECD2-01). */
+  title: string | null;
   description: string | null;
   requestedWindowStartAt: string | null;
   requestedWindowEndAt: string | null;
@@ -4770,7 +4771,11 @@ export const wfmApi = {
 
   eligibleAssignees: {
     list: (tenantSlug?: string) =>
-      request<InternalUser[]>('/wfm/eligible-assignees', { returnFullResponse: true }, tenantSlug),
+      request<EligibleAssignee[]>(
+        '/wfm/eligible-assignees',
+        { returnFullResponse: true },
+        tenantSlug,
+      ),
   },
 
   /** Franja «Próximas visitas» de la pestaña Soporte (contrato v1.0, spec 2026-11-20 bloque I). */
@@ -5108,6 +5113,12 @@ export interface InternalUser {
    */
   isPrincipalAdmin?: boolean | undefined;
 }
+
+/**
+ * Responsable elegible de `GET /wfm/eligible-assignees`: el correo sale solo con `users.read`
+ * (ADR-120 D2, B-14). `undefined` significa «la respuesta no trae el dato».
+ */
+export type EligibleAssignee = Omit<InternalUser, 'email'> & { email?: string | undefined };
 
 export interface GlobalSearchOptions {
   /** Reintento de un grupo: acota la búsqueda a esos tipos (ADR-119 §2.1). Sin él se piden todos los que el rol lee. */

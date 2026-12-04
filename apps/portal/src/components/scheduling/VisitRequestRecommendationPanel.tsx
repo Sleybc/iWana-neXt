@@ -4,7 +4,7 @@ import { useEffect, useId, useState } from 'react';
 import { AlertTriangle, CalendarPlus, ChevronDown, Clock3, Sparkles, X } from 'lucide-react';
 import { Badge, Button, DatePicker, Input, OperationalSidePeek, Select } from '@iwana/ui';
 import type {
-  InternalUser,
+  EligibleAssignee,
   UpdateWfmVisitRequestContextDto,
   WfmScheduleRecommendation,
   WfmVisitRequest,
@@ -45,14 +45,20 @@ import {
   getVisitRequestStatusLabel,
   getVisitRequestStatusVariant,
   isTerminalVisitRequestStatus,
+  getVisitRequestTitle,
 } from './pending-visits-ui';
 import type { MatrixCellSelection, MatrixManualScheduleDraft } from './matrix-scheduling-selection';
 import { DispatchDrawerPortal } from './DispatchDrawerPortal';
+import {
+  isRestrictedValue,
+  useVisitRequestFieldAccess,
+  VISIT_REQUEST_RESTRICTED_LABEL,
+} from './visit-request-field-access';
 
 interface VisitRequestRecommendationPanelProps {
   selectedVisitRequest: WfmVisitRequest | null;
   customerDisplayName?: string | null;
-  techniciansById: Map<string, InternalUser>;
+  techniciansById: Map<string, EligibleAssignee>;
   recommendations: WfmScheduleRecommendation[];
   selectedRecommendationId: string | null;
   matrixCellSelection?: MatrixCellSelection | null;
@@ -124,10 +130,17 @@ function formatDurationLabel(value: string): string {
   return remainderMinutes > 0 ? `${hours} h ${remainderMinutes} min` : `${hours} h`;
 }
 
-function buildContextPayload(draft: ContextDraft): UpdateWfmVisitRequestContextDto {
+function buildContextPayload(
+  draft: ContextDraft,
+  addressRestricted: boolean,
+  organizationSiteId: string | null,
+): UpdateWfmVisitRequestContextDto {
   return {
+    // B-06: la API valida la sede actual y la nueva; sin esta clave un perfil de sede recibe 403.
+    organizationSiteId,
     description: toNullableTrimmedText(draft.description),
-    address: toNullableTrimmedText(draft.address),
+    // Con la dirección restringida no se envía: un `null` la borraría.
+    ...(addressRestricted ? {} : { address: toNullableTrimmedText(draft.address) }),
     municipality: toNullableTrimmedText(draft.municipality),
     sector: toNullableTrimmedText(draft.sector),
     requestedWindowStartAt: toNullableIsoFromLocalDateAndTime(
@@ -505,11 +518,17 @@ export function VisitRequestRecommendationPanel({
     selectedVisitRequest,
   ]);
 
+  const fieldAccess = useVisitRequestFieldAccess();
+
   if (!selectedVisitRequest) {
     return null;
   }
 
-  const missingFields = getVisitRequestMissingFields(selectedVisitRequest);
+  const addressRestricted = isRestrictedValue(selectedVisitRequest.address, fieldAccess.address);
+  const identityRestricted =
+    !customerDisplayName &&
+    isRestrictedValue(selectedVisitRequest.customerDisplayName, fieldAccess.identity);
+  const missingFields = getVisitRequestMissingFields(selectedVisitRequest, { addressRestricted });
   const presentationStatus = getVisitRequestPresentationStatus(selectedVisitRequest);
   const isTerminalVisitRequest = isTerminalVisitRequestStatus(selectedVisitRequest.status);
   const selectedMatrixTechnician = matrixCellSelection
@@ -531,7 +550,7 @@ export function VisitRequestRecommendationPanel({
   const displayTitle =
     customerDisplayName && selectedVisitRequest.originContext === 'CRM'
       ? customerDisplayName
-      : selectedVisitRequest.title;
+      : getVisitRequestTitle(selectedVisitRequest);
   const footerLabel = selectedRecommendation
     ? 'Confirmar franja seleccionada'
     : hasReadyManualSelection
@@ -599,6 +618,11 @@ export function VisitRequestRecommendationPanel({
               <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
                 {customerDisplayName ?? getVisitRequestReferenceLabel(selectedVisitRequest)}
               </p>
+              {identityRestricted && (
+                <p className="mt-0.5 text-[11px] text-gray-600 dark:text-gray-300">
+                  Cliente: {VISIT_REQUEST_RESTRICTED_LABEL}
+                </p>
+              )}
               {customerDisplayName && (
                 <p className="mt-0.5 text-[11px] text-gray-400 dark:text-gray-400">
                   {getVisitRequestReferenceLabel(selectedVisitRequest)}
@@ -650,7 +674,9 @@ export function VisitRequestRecommendationPanel({
                 Dirección operativa
               </dt>
               <dd className="mt-1 text-sm text-gray-700 dark:text-gray-200">
-                {selectedVisitRequest.address || 'Sin dirección operativa'}
+                {addressRestricted
+                  ? VISIT_REQUEST_RESTRICTED_LABEL
+                  : selectedVisitRequest.address || 'Sin dirección operativa'}
               </dd>
             </div>
             <div className="border-t border-gray-200 pt-3 dark:border-dark-border">
@@ -920,7 +946,13 @@ export function VisitRequestRecommendationPanel({
               onClick={async () => {
                 try {
                   setContextError(null);
-                  await onSaveContext(buildContextPayload(contextDraft));
+                  await onSaveContext(
+                    buildContextPayload(
+                      contextDraft,
+                      addressRestricted,
+                      selectedVisitRequest.organizationSiteId ?? null,
+                    ),
+                  );
                   await onRecommend({
                     durationMinutes: Number(durationMinutes),
                     searchHorizonDays: Number(searchHorizonDays),
@@ -1275,7 +1307,8 @@ export function VisitRequestRecommendationPanel({
                 id="visit-request-address"
                 label="Dirección operativa"
                 value={contextDraft.address}
-                disabled={isTerminalVisitRequest}
+                disabled={isTerminalVisitRequest || addressRestricted}
+                helperText={addressRestricted ? VISIT_REQUEST_RESTRICTED_LABEL : undefined}
                 onChange={(event) =>
                   setContextDraft((current) => ({ ...current, address: event.target.value }))
                 }
@@ -1412,7 +1445,13 @@ export function VisitRequestRecommendationPanel({
                   onClick={async () => {
                     try {
                       setContextError(null);
-                      await onSaveContext(buildContextPayload(contextDraft));
+                      await onSaveContext(
+                        buildContextPayload(
+                          contextDraft,
+                          addressRestricted,
+                          selectedVisitRequest.organizationSiteId ?? null,
+                        ),
+                      );
                     } catch (error) {
                       setContextError(error instanceof Error ? error.message : 'Error inesperado.');
                     }

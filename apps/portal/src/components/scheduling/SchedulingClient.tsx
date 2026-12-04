@@ -7,7 +7,7 @@ import { AlertTriangle, CheckCircle2, Plus } from 'lucide-react';
 import { WfmWorkType, WorkOrderSourceContext, TaskOriginContext } from '@iwana/shared';
 import { Badge, Button } from '@iwana/ui';
 import type {
-  InternalUser,
+  EligibleAssignee,
   ListWfmVisitRequestsResponse,
   UpdateWfmVisitRequestContextDto,
   WfmDashboardSummary,
@@ -100,6 +100,7 @@ import {
 import {
   getVisitRequestPresentationStatus,
   isTerminalVisitRequestStatus,
+  getVisitRequestTitle,
 } from './pending-visits-ui';
 import type { MatrixManualScheduleDraft } from './matrix-scheduling-selection';
 
@@ -123,7 +124,7 @@ function mapSchedulingError(error: unknown): string {
   return 'No fue posible completar la operación. Intenta de nuevo.';
 }
 
-async function loadSchedulableUsers(): Promise<InternalUser[]> {
+async function loadSchedulableUsers(): Promise<EligibleAssignee[]> {
   const response = await wfmApi.eligibleAssignees.list();
   return Array.isArray(response) ? response : [];
 }
@@ -202,7 +203,7 @@ export function SchedulingClient({ surface = 'agenda' }: SchedulingClientProps) 
   );
   const [events, setEvents] = useState<WfmScheduleEvent[]>([]);
   const [summary, setSummary] = useState<WfmDashboardSummary | null>(null);
-  const [technicians, setTechnicians] = useState<InternalUser[]>([]);
+  const [technicians, setTechnicians] = useState<EligibleAssignee[]>([]);
   const [workOrders, setWorkOrders] = useState<WfmWorkOrder[]>([]);
   const [pendingVisitResponse, setPendingVisitResponse] =
     useState<ListWfmVisitRequestsResponse | null>(null);
@@ -677,7 +678,7 @@ export function SchedulingClient({ surface = 'agenda' }: SchedulingClientProps) 
             limit: 100,
           }),
           summaryPromise,
-          canReadPlanning ? loadSchedulableUsers() : Promise.resolve([] as InternalUser[]),
+          canReadPlanning ? loadSchedulableUsers() : Promise.resolve([] as EligibleAssignee[]),
           workOrdersPromise,
           pendingVisitPromise,
         ]);
@@ -1208,7 +1209,9 @@ export function SchedulingClient({ surface = 'agenda' }: SchedulingClientProps) 
               payload,
             );
             setSelectedPendingVisitRequest(updated);
-            setFeedback(`La solicitud ${updated.title} actualizó su contexto operativo.`);
+            setFeedback(
+              `La solicitud ${getVisitRequestTitle(updated)} actualizó su contexto operativo.`,
+            );
           } catch (pendingError) {
             throw new Error(mapSchedulingError(pendingError));
           } finally {

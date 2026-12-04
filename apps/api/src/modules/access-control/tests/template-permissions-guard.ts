@@ -1,6 +1,11 @@
 import { ForbiddenException, type ExecutionContext } from '@nestjs/common';
 import type { AccessPermissionKey, UserRole } from '@iwana/shared';
 import {
+  READ_SCOPE_PERMISSIONS_KEY,
+  resolveReadAccessScope,
+  type ReadScopePermissionsInput,
+} from '../decorators/read-scope-permissions.decorator';
+import {
   SITE_SCOPED_PERMISSIONS_KEY,
   type SiteScopeInput,
 } from '../decorators/site-scoped-permissions.decorator';
@@ -24,7 +29,15 @@ export class TemplatePermissionsGuard {
     // Como el guard real: un token de plataforma no pasa por permisos de tenant (lo limita la audiencia).
     if (user?.type === 'platform') return true;
     const granted = user ? categoryKeys(user.role) : new Set<AccessPermissionKey>();
-    if (!required.every((key) => granted.has(key))) {
+    // Como el guard real: con «cualquiera de» (`@ReadScopePermissions`) basta una de sus claves.
+    const readScope = (Reflect.getMetadata(READ_SCOPE_PERMISSIONS_KEY, context.getHandler()) ??
+      Reflect.getMetadata(READ_SCOPE_PERMISSIONS_KEY, context.getClass())) as
+      | ReadScopePermissionsInput
+      | undefined;
+    const allowed = readScope
+      ? resolveReadAccessScope(granted, readScope) !== null
+      : required.every((key) => granted.has(key));
+    if (!allowed) {
       throw new ForbiddenException('No tiene permisos para ejecutar esta accion.');
     }
     return true;

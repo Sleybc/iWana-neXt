@@ -18,7 +18,9 @@ describe('Ola 8: OpenAPI declara la clave y el 403 de cada ruta de WFM y de la b
         | undefined;
       expect({ route: route.id, value: extension?.['x-required-permissions'] }).toEqual({
         route: route.id,
-        value: { allOf: route.keys },
+        // H-11: la bandeja de solicitudes acepta «cualquiera de» dos claves.
+        value:
+          route.id === 'GET /wfm/visit-requests' ? { anyOf: route.keys } : { allOf: route.keys },
       });
       const responses = Reflect.getMetadata(DECORATORS.API_RESPONSE, route.handler) as
         | Record<string, unknown>

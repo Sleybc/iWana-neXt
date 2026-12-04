@@ -11,7 +11,7 @@ import {
   WorkOrderStatus,
 } from '@iwana/shared';
 import type {
-  InternalUser,
+  EligibleAssignee,
   WfmDashboardSummary,
   WfmScheduleEvent,
   WfmTechnicianAvailability,
@@ -449,7 +449,7 @@ export function isWorkOrderTerminalStatus(status: WorkOrderStatus): boolean {
   return [WorkOrderStatus.DONE, WorkOrderStatus.CANCELLED].includes(status);
 }
 
-export function filterSchedulableUsers(users: InternalUser[]): InternalUser[] {
+export function filterSchedulableUsers(users: EligibleAssignee[]): EligibleAssignee[] {
   return users
     .filter((user) => !PLATFORM_ONLY_ROLES.has(user.role ?? ''))
     .filter((user) => user.status === 'ACTIVE')
@@ -459,7 +459,7 @@ export function filterSchedulableUsers(users: InternalUser[]): InternalUser[] {
     );
 }
 
-export function filterOperationalTechnicians(users: InternalUser[]): InternalUser[] {
+export function filterOperationalTechnicians(users: EligibleAssignee[]): EligibleAssignee[] {
   return users
     .filter(
       (user) =>
@@ -474,7 +474,7 @@ export function filterOperationalTechnicians(users: InternalUser[]): InternalUse
     );
 }
 
-export function filterRecommendationCandidateUsers(users: InternalUser[]): InternalUser[] {
+export function filterRecommendationCandidateUsers(users: EligibleAssignee[]): EligibleAssignee[] {
   const operationalUsers = filterOperationalTechnicians(users);
   if (operationalUsers.length > 0) {
     return operationalUsers;
@@ -484,17 +484,18 @@ export function filterRecommendationCandidateUsers(users: InternalUser[]): Inter
 }
 
 export function getTechnicianDisplayName(
-  user: Pick<InternalUser, 'firstName' | 'lastName' | 'email'>,
+  user: Pick<EligibleAssignee, 'firstName' | 'lastName' | 'email'>,
 ): string {
   const fullName = formatFullName(user.firstName, user.lastName).trim();
-  return fullName || user.email;
+  return fullName || user.email || 'Responsable sin nombre';
 }
 
-export function getTechnicianSubtitle(user: Pick<InternalUser, 'role' | 'email'>): string {
-  return user.role ? `${getPortalUserRoleLabel(user.role)} · ${user.email}` : user.email;
+export function getTechnicianSubtitle(user: Pick<EligibleAssignee, 'role' | 'email'>): string {
+  const role = user.role ? getPortalUserRoleLabel(user.role) : '';
+  return [role, user.email].filter(Boolean).join(' · ');
 }
 
-export function buildTechnicianOptions(users: InternalUser[]): SelectOption[] {
+export function buildTechnicianOptions(users: EligibleAssignee[]): SelectOption[] {
   return filterSchedulableUsers(users).map((user) => ({
     value: user.id,
     label: getTechnicianDisplayName(user),
@@ -837,7 +838,7 @@ export function getEventsForLocalDay(
 
 export function buildTimelineGroups(
   events: WfmScheduleEvent[],
-  techniciansById: Map<string, InternalUser>,
+  techniciansById: Map<string, EligibleAssignee>,
   dayKey: string,
 ): SchedulingTimelineGroup[] {
   const grouped = new Map<string, WfmScheduleEvent[]>();

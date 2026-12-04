@@ -9,7 +9,7 @@ import { WfmWorkType, WorkOrderPriority, WorkOrderSourceContext } from '@iwana/s
 import { Clock3 } from 'lucide-react';
 import type {
   CreateWfmScheduleEventDto,
-  InternalUser,
+  EligibleAssignee,
   WfmScheduleRecommendation,
   WfmScheduleRecommendationRequestDto,
 } from '@/lib/api-client';
@@ -180,7 +180,7 @@ type ScheduleEventFormValues = z.infer<typeof scheduleEventFormSchema>;
 export type ScheduleEventFormInitialValues = Partial<ScheduleEventFormValues>;
 
 interface ScheduleEventFormProps {
-  technicians: InternalUser[];
+  technicians: EligibleAssignee[];
   onSubmit: (payload: CreateWfmScheduleEventDto) => Promise<void>;
   onFindRecommendations?: (
     payload: WfmScheduleRecommendationRequestDto,

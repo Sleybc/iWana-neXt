@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import type { InternalUser, WfmDashboardSummary, WfmScheduleEvent } from '@/lib/api-client';
+import type { EligibleAssignee, WfmDashboardSummary, WfmScheduleEvent } from '@/lib/api-client';
 import { PortalAlert, PortalPanel } from '@/components/shared/portal-ui';
 import { SchedulingAlertRail } from './SchedulingAlertRail';
 import { SchedulingTimelineBoard } from './SchedulingTimelineBoard';
@@ -9,7 +9,7 @@ import { SchedulingTimelineBoard } from './SchedulingTimelineBoard';
 interface SchedulingOverviewProps {
   summary: WfmDashboardSummary | null;
   events: WfmScheduleEvent[];
-  techniciansById: Map<string, InternalUser>;
+  techniciansById: Map<string, EligibleAssignee>;
   selectedDayKey: string;
   partialCoverageMessage?: string | null;
   onSelectEvent: (event: WfmScheduleEvent) => void;

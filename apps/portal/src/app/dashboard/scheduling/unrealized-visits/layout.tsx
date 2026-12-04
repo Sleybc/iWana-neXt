@@ -1,12 +1,10 @@
-// apps/portal/src/app/dashboard/scheduling/layout.tsx
-// Gate de página Programación (spec MOD00 §2.2 #6): wfm.schedule.read.
-// La ruta padre gatea y las subrutas (/agenda, /pending-visits,
-// /unrealized-visits) heredan.
+// apps/portal/src/app/dashboard/scheduling/unrealized-visits/layout.tsx
+// Gate por subruta de Programación (ADR-120 D2, H-11): esta subruta exige wfm.schedule.read.
 import type { ReactNode } from 'react';
 import { AccessPermissionKey } from '@iwana/shared';
 import { PagePermissionGate } from '@/components/access-control/PagePermissionGate';
 
-export default function SchedulingLayout({ children }: { children: ReactNode }) {
+export default function SchedulingunrealizedvisitsLayout({ children }: { children: ReactNode }) {
   return (
     <PagePermissionGate permission={AccessPermissionKey.WFM_SCHEDULE_READ}>
       {children}

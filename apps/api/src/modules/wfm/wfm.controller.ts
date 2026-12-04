@@ -34,12 +34,20 @@ import {
   RequestTenantPermissions,
 } from '../access-control/decorators/request-permissions.decorator';
 import { SiteScopedPermissions } from '../access-control/decorators/site-scoped-permissions.decorator';
+import { ReadScopePermissions } from '../access-control/decorators/read-scope-permissions.decorator';
+import { SkipAudit } from '../audit/decorators/skip-audit.decorator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { JwtPayload } from '../auth/interfaces/jwt-payload.interface';
 import { NonRealizationCausesService } from './services/non-realization-causes.service';
 import { NonRealizationSlaService } from './services/non-realization-sla.service';
 import { ScheduleEventsService } from './services/schedule-events.service';
 import { VisitRequestsService } from './services/visit-requests.service';
+import {
+  projectScheduleEventPage,
+  projectScheduleEventSubscriberData,
+  projectVisitRequestPage,
+  projectVisitRequestSubscriberData,
+} from './services/visit-request-subscriber-projection';
 import { ScheduleRecommendationsService } from './services/schedule-recommendations.service';
 import { WorkOrdersService } from './services/work-orders.service';
 import { TechnicianAvailabilityService } from './services/technician-availability.service';
@@ -142,18 +150,26 @@ export class WfmController {
   // ─── Visit Requests ───────────────────────────────────────────────────────
 
   @Get('visit-requests')
-  // Ola 8 (SR8-06): la bandeja de todos los orígenes es de despacho, no de agenda propia.
-  @Permissions(AccessPermissionKey.WFM_DISPATCH_READ)
+  // Ola 8 (SR8-06): la bandeja de todos los orígenes es de despacho. H-11: `visit_requests.read` es la
+  // clave reducida y limita el listado al origen CRM (alcance por origen, no por usuario); el servicio
+  // lo decide con `wfm.dispatch.read` y nunca devuelve más que con ella.
+  @ReadScopePermissions({
+    all: AccessPermissionKey.WFM_DISPATCH_READ,
+    assigned: AccessPermissionKey.WFM_VISIT_REQUESTS_READ,
+  })
   @ApiOperation({
     summary: 'Listar solicitudes pendientes de visita del tenant',
     description:
-      'Soporta subscriberId para filtrar por vínculo directo o expediente CRM (sin solicitudes de ticket), y originRef/expedienteId (ADR-076) para pre-buscar trabajo activo por unidad de origen antes de POST create. Exige wfm.dispatch.read.',
+      'Soporta subscriberId para filtrar por vínculo directo o expediente CRM (sin solicitudes de ticket), y originRef/expedienteId (ADR-076) para pre-buscar trabajo activo por unidad de origen antes de POST create. Con wfm.dispatch.read lista todos los orígenes; con solo wfm.visit_requests.read, únicamente los de origen CRM (otro originContext da 403). Nombre del cliente, subscriberId, dirección y coordenadas salen según los grupos crm.subscribers.* del actor (null sin ellos).',
   })
-  listVisitRequests(
+  async listVisitRequests(
     @Query() query: ListVisitRequestsQueryDto,
     @RequestPermissions() permissions: readonly string[] | undefined,
   ) {
-    return this.visitRequestsService.listVisitRequests(query, permissions);
+    return projectVisitRequestPage(
+      await this.visitRequestsService.listVisitRequests(query, permissions),
+      permissions,
+    );
   }
 
   @Get('eligible-assignees')
@@ -162,8 +178,10 @@ export class WfmController {
     summary: 'Listar responsables operativos activos elegibles para recomendaciones y agenda',
   })
   @ApiResponse({ status: 200, type: [WfmEligibleAssigneeDto] })
-  listEligibleOperationalAssignees() {
-    return this.visitRequestsService.listEligibleOperationalAssignees();
+  listEligibleOperationalAssignees(
+    @RequestPermissions() permissions: readonly string[] | undefined,
+  ) {
+    return this.visitRequestsService.listEligibleOperationalAssignees(permissions);
   }
 
   @Post('visit-requests')
@@ -181,15 +199,21 @@ export class WfmController {
       'Sin wfm.schedule.manage de empresa ni de la sede indicada, u origen distinto de CRM sin wfm.dispatch.read de empresa.',
   })
   @ApiResponse({ status: 409, description: 'Ya hay trabajo activo para el mismo origen.' })
-  createVisitRequest(
+  // La auditoría de la escritura la emite el servicio, sin datos del suscriptor.
+  @SkipAudit()
+  async createVisitRequest(
     @Body() dto: CreateVisitRequestDto,
     @CurrentUser() actor: JwtPayload,
     @RequestTenantPermissions() tenantPermissions: readonly string[] | undefined,
   ) {
-    return this.visitRequestsService.createVisitRequest(
-      toCreateVisitRequestInput(dto),
-      actor,
+    return projectVisitRequestSubscriberData(
+      await this.visitRequestsService.createVisitRequest(
+        toCreateVisitRequestInput(dto),
+        actor,
+        tenantPermissions,
+      ),
       tenantPermissions,
+      'record',
     );
   }
 
@@ -204,23 +228,44 @@ export class WfmController {
   @Get('visit-requests/:id')
   @Permissions(AccessPermissionKey.WFM_VISIT_REQUESTS_READ)
   @ApiOperation({ summary: 'Obtener solicitud operativa de visita por id' })
-  getVisitRequest(
+  async getVisitRequest(
     @Param('id', ParseUUIDPipe) id: string,
     @RequestPermissions() permissions: readonly string[] | undefined,
   ) {
-    return this.visitRequestsService.getVisitRequestById(id, permissions);
+    return projectVisitRequestSubscriberData(
+      await this.visitRequestsService.getVisitRequestById(id, permissions),
+      permissions,
+      'record',
+    );
   }
 
   @Patch('visit-requests/:id/context')
   @Permissions(AccessPermissionKey.WFM_VISIT_REQUESTS_MANAGE)
-  @ApiOperation({ summary: 'Completar o corregir contexto de una solicitud de visita' })
-  updateVisitRequestContext(
+  // B-06: la sede nueva la comprueba el guard con el perfil de sede; el servicio exige además la actual.
+  @SiteScopedPermissions({ from: 'body', key: 'organizationSiteId' })
+  @ApiOperation({
+    summary: 'Completar o corregir contexto de una solicitud de visita',
+    description:
+      'Exige wfm.visit_requests.manage de empresa, o de la sede actual de la solicitud y de la nueva (organizationSiteId del cuerpo; una solicitud o un destino sin sede exige empresa). La sede nueva debe existir y estar activa.',
+  })
+  @ApiResponse({
+    status: 403,
+    description:
+      'Sin wfm.visit_requests.manage de empresa ni de la sede actual y la nueva, u origen distinto de CRM sin wfm.dispatch.read de empresa.',
+  })
+  // La auditoría de la escritura la emite el servicio, sin datos del suscriptor.
+  @SkipAudit()
+  async updateVisitRequestContext(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateVisitRequestContextDto,
     @CurrentUser() actor: JwtPayload,
-    @RequestPermissions() permissions: readonly string[] | undefined,
+    @RequestTenantPermissions() tenantPermissions: readonly string[] | undefined,
   ) {
-    return this.visitRequestsService.updateVisitRequestContext(id, dto, actor, permissions);
+    return projectVisitRequestSubscriberData(
+      await this.visitRequestsService.updateVisitRequestContext(id, dto, actor, tenantPermissions),
+      tenantPermissions,
+      'record',
+    );
   }
 
   @Post('visit-requests/:id/schedule-recommendations')
@@ -254,39 +299,55 @@ export class WfmController {
       'Acepta READY_TO_SCHEDULE y REQUIRES_RESCHEDULE. Con retryCount >= 3 exige attemptDecision FORCE_RESCHEDULE|CLOSE_CASE (ADR-077 D4).',
   })
   @ApiResponse({ status: 201, description: 'Solicitud agendada' })
-  scheduleVisitRequest(
+  async scheduleVisitRequest(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: ScheduleVisitRequestDto,
     @CurrentUser() actor: JwtPayload,
     @RequestPermissions() permissions: readonly string[] | undefined,
   ) {
-    return this.visitRequestsService.scheduleVisitRequest(id, dto, actor, permissions);
+    return projectVisitRequestSubscriberData(
+      await this.visitRequestsService.scheduleVisitRequest(id, dto, actor, permissions),
+      permissions,
+      'record',
+    );
   }
 
   @Post('visit-requests/:id/cancel')
   @HttpCode(HttpStatus.OK)
   @Permissions(AccessPermissionKey.WFM_VISIT_REQUESTS_MANAGE)
   @ApiOperation({ summary: 'Cancelar una solicitud de visita' })
-  cancelVisitRequest(
+  // La auditoría de la escritura la emite el servicio, sin datos del suscriptor.
+  @SkipAudit()
+  async cancelVisitRequest(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: CancelVisitRequestDto,
     @CurrentUser() actor: JwtPayload,
     @RequestPermissions() permissions: readonly string[] | undefined,
   ) {
-    return this.visitRequestsService.cancelVisitRequest(id, dto, actor, permissions);
+    return projectVisitRequestSubscriberData(
+      await this.visitRequestsService.cancelVisitRequest(id, dto, actor, permissions),
+      permissions,
+      'record',
+    );
   }
 
   @Post('visit-requests/:id/reject')
   @HttpCode(HttpStatus.OK)
   @Permissions(AccessPermissionKey.WFM_VISIT_REQUESTS_MANAGE)
   @ApiOperation({ summary: 'Rechazar una solicitud de visita' })
-  rejectVisitRequest(
+  // La auditoría de la escritura la emite el servicio, sin el motivo.
+  @SkipAudit()
+  async rejectVisitRequest(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: RejectVisitRequestDto,
     @CurrentUser() actor: JwtPayload,
     @RequestPermissions() permissions: readonly string[] | undefined,
   ) {
-    return this.visitRequestsService.rejectVisitRequest(id, dto, actor, permissions);
+    return projectVisitRequestSubscriberData(
+      await this.visitRequestsService.rejectVisitRequest(id, dto, actor, permissions),
+      permissions,
+      'record',
+    );
   }
 
   // ─── Schedule Events ──────────────────────────────────────────────────────
@@ -310,12 +371,16 @@ export class WfmController {
       'subscriberId filtra por vínculo directo o expediente CRM del suscriptor y excluye eventos originados en tickets.',
   })
   @ApiResponse({ status: 200, description: 'Lista de eventos de agenda' })
-  listEvents(
+  async listEvents(
     @Query() query: ListScheduleEventsQueryDto,
     @CurrentUser() actor: JwtPayload,
     @RequestPermissions() permissions: readonly string[] | undefined,
   ) {
-    return this.scheduleEventsService.list(query, actor, permissions);
+    return projectScheduleEventPage(
+      await this.scheduleEventsService.list(query, actor, permissions),
+      permissions,
+      actor.sub,
+    );
   }
 
   @Post('events')
@@ -323,8 +388,19 @@ export class WfmController {
   @ApiOperation({ summary: 'Crear evento de agenda con Work Order embebida opcional' })
   @ApiResponse({ status: 201, description: 'Evento creado' })
   @ApiResponse({ status: 400, description: 'Conflicto de agenda o datos invalidos' })
-  createEvent(@Body() dto: CreateScheduleEventDto, @CurrentUser() actor: JwtPayload) {
-    return this.scheduleEventsService.create(toCreateScheduleEventInput(dto), actor);
+  // La auditoría de la escritura la emite el servicio, sin datos del suscriptor.
+  @SkipAudit()
+  async createEvent(
+    @Body() dto: CreateScheduleEventDto,
+    @CurrentUser() actor: JwtPayload,
+    @RequestPermissions() permissions: readonly string[] | undefined,
+  ) {
+    return projectScheduleEventSubscriberData(
+      await this.scheduleEventsService.create(toCreateScheduleEventInput(dto), actor),
+      permissions,
+      'record',
+      actor.sub,
+    );
   }
 
   // IMPORTANTE: las sub-rutas especificas deben declararse ANTES de /:id
@@ -332,25 +408,36 @@ export class WfmController {
   @Permissions(AccessPermissionKey.WFM_WORK_ORDERS_EXECUTE)
   @ApiOperation({ summary: 'Transicionar estado de un evento de agenda' })
   @ApiParam({ name: 'id', format: 'uuid' })
-  transitionEventStatus(
+  async transitionEventStatus(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: TransitionScheduleEventDto,
     @CurrentUser() actor: JwtPayload,
     @RequestPermissions() permissions: readonly string[] | undefined,
   ) {
-    return this.scheduleEventsService.transitionStatus(id, dto, actor, permissions);
+    return projectScheduleEventSubscriberData(
+      await this.scheduleEventsService.transitionStatus(id, dto, actor, permissions),
+      permissions,
+      'record',
+      actor.sub,
+    );
   }
 
   @Post('events/:id/reschedule')
   @Permissions(AccessPermissionKey.WFM_DISPATCH_MANAGE)
   @ApiOperation({ summary: 'Reagendar un evento con motivo obligatorio' })
   @ApiParam({ name: 'id', format: 'uuid' })
-  rescheduleEvent(
+  async rescheduleEvent(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: RescheduleEventDto,
     @CurrentUser() actor: JwtPayload,
+    @RequestPermissions() permissions: readonly string[] | undefined,
   ) {
-    return this.scheduleEventsService.reschedule(id, dto, actor);
+    return projectScheduleEventSubscriberData(
+      await this.scheduleEventsService.reschedule(id, dto, actor),
+      permissions,
+      'record',
+      actor.sub,
+    );
   }
 
   @Post('events/:id/move-to-pending')
@@ -360,36 +447,54 @@ export class WfmController {
     summary: 'Retirar un evento de agenda y devolver su solicitud vinculada a pendiente',
   })
   @ApiParam({ name: 'id', format: 'uuid' })
-  moveEventToPending(
+  async moveEventToPending(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: MoveScheduleEventToPendingDto,
     @CurrentUser() actor: JwtPayload,
+    @RequestPermissions() permissions: readonly string[] | undefined,
   ) {
-    return this.scheduleEventsService.moveToPending(id, dto, actor);
+    return projectVisitRequestSubscriberData(
+      await this.scheduleEventsService.moveToPending(id, dto, actor),
+      permissions,
+      'record',
+    );
   }
 
   @Get('events/:id')
   @Permissions(AccessPermissionKey.WFM_SCHEDULE_READ)
   @ApiOperation({ summary: 'Obtener evento de agenda por id' })
   @ApiParam({ name: 'id', format: 'uuid' })
-  getEvent(
+  async getEvent(
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser() actor: JwtPayload,
     @RequestPermissions() permissions: readonly string[] | undefined,
   ) {
-    return this.scheduleEventsService.getById(id, actor, permissions);
+    return projectScheduleEventSubscriberData(
+      await this.scheduleEventsService.getById(id, actor, permissions),
+      permissions,
+      'record',
+      actor.sub,
+    );
   }
 
   @Patch('events/:id')
   @Permissions(AccessPermissionKey.WFM_DISPATCH_MANAGE)
   @ApiOperation({ summary: 'Actualizar campos editables del evento' })
   @ApiParam({ name: 'id', format: 'uuid' })
-  updateEvent(
+  // La auditoría de la escritura la emite el servicio, sin datos del suscriptor.
+  @SkipAudit()
+  async updateEvent(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateScheduleEventDto,
     @CurrentUser() actor: JwtPayload,
+    @RequestPermissions() permissions: readonly string[] | undefined,
   ) {
-    return this.scheduleEventsService.update(id, dto, actor);
+    return projectScheduleEventSubscriberData(
+      await this.scheduleEventsService.update(id, dto, actor),
+      permissions,
+      'record',
+      actor.sub,
+    );
   }
 
   @Delete('events/:id')
@@ -398,6 +503,8 @@ export class WfmController {
   @ApiOperation({ summary: 'Eliminar (soft-delete) un evento de agenda' })
   @ApiParam({ name: 'id', format: 'uuid' })
   @ApiResponse({ status: 204, description: 'Evento eliminado' })
+  // La auditoría de la escritura la emite el servicio, sin datos del suscriptor.
+  @SkipAudit()
   async deleteEvent(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() actor: JwtPayload) {
     await this.scheduleEventsService.cancel(id, actor);
   }
@@ -552,8 +659,14 @@ export class WfmController {
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: ReviewNonRealizationDto,
     @CurrentUser() actor: JwtPayload,
+    @RequestPermissions() permissions: readonly string[] | undefined,
   ) {
-    return this.reviewCause(id, dto, actor);
+    return projectScheduleEventSubscriberData(
+      await this.reviewCause(id, dto, actor),
+      permissions,
+      'record',
+      actor.sub,
+    );
   }
 
   /**

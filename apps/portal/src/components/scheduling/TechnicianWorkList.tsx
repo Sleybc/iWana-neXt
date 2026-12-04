@@ -3,7 +3,7 @@
 import { HardHat, Wrench } from 'lucide-react';
 import { Badge } from '@iwana/ui';
 import type {
-  InternalUser,
+  EligibleAssignee,
   WfmDashboardSummary,
   WfmTechnicianAvailability,
   WfmWorkOrder,
@@ -26,7 +26,7 @@ import {
 } from './scheduling-ui';
 
 interface TechnicianWorkListProps {
-  technicians: InternalUser[];
+  technicians: EligibleAssignee[];
   workOrders: WfmWorkOrder[];
   summary: WfmDashboardSummary | null;
   availability: WfmTechnicianAvailability[];

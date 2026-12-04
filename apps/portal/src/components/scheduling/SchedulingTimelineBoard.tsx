@@ -2,14 +2,14 @@
 
 import { Clock3 } from 'lucide-react';
 import { Badge } from '@iwana/ui';
-import type { InternalUser, WfmScheduleEvent } from '@/lib/api-client';
+import type { EligibleAssignee, WfmScheduleEvent } from '@/lib/api-client';
 import { PortalEmptyState, PortalPanel } from '@/components/shared/portal-ui';
 import { buildTimelineGroups } from './scheduling-ui';
 import { ScheduleEventCard } from './ScheduleEventCard';
 
 interface SchedulingTimelineBoardProps {
   events: WfmScheduleEvent[];
-  techniciansById: Map<string, InternalUser>;
+  techniciansById: Map<string, EligibleAssignee>;
   selectedDayKey: string;
   onSelectEvent: (event: WfmScheduleEvent) => void;
   eyebrow?: string;

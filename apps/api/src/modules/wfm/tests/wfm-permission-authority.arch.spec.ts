@@ -46,6 +46,16 @@ describe('WFM: el permiso es la única autoridad (ADR-120 ola 8)', () => {
     expect(offenders).toEqual([]);
   });
 
+  it('WFM no importa ExpedienteService ni ExpedientesModule: lee el nombre por el puerto de CRM (B-11)', () => {
+    const offenders = files.flatMap((file) =>
+      readFileSync(file, 'utf8')
+        .split('\n')
+        .filter((line) => /\b(ExpedienteService|ExpedientesModule)\b/u.test(line))
+        .map((line) => `${relative(WFM_ROOT, file)}: ${line.trim()}`),
+    );
+    expect(offenders).toEqual([]);
+  });
+
   it('detecta una decisión por rol sembrada y admite el rol del usuario destino', () => {
     expect(
       roleDecisions(

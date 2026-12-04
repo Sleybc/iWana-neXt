@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { CalendarRange } from 'lucide-react';
 import { Button, Popover, PopoverContent, PopoverTrigger, cn } from '@iwana/ui';
 import type {
-  InternalUser,
+  EligibleAssignee,
   WfmScheduleEvent,
   WfmScheduleRecommendation,
   WfmTechnicianAvailability,
@@ -22,7 +22,7 @@ import type { MatrixCellSelection, MatrixManualScheduleDraft } from './matrix-sc
 import { buildMatrixCellKey } from './matrix-scheduling-selection';
 
 interface WeeklyTechnicianMatrixProps {
-  technicians: InternalUser[];
+  technicians: EligibleAssignee[];
   events: WfmScheduleEvent[];
   availability: WfmTechnicianAvailability[];
   rangeStart: Date;

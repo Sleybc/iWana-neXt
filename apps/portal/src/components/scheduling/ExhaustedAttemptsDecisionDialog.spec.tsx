@@ -83,6 +83,19 @@ function buildVisitRequest(overrides: Partial<WfmVisitRequest> = {}): WfmVisitRe
 }
 
 describe('ExhaustedAttemptsDecisionDialog', () => {
+  it('con title y nombre null (sin identidad) muestra el tipo de trabajo, no un texto vacío', () => {
+    render(
+      <ExhaustedAttemptsDecisionDialog
+        open
+        visitRequest={buildVisitRequest({ title: null, customerDisplayName: null })}
+        onOpenChange={jest.fn()}
+        onConfirm={jest.fn()}
+      />,
+    );
+
+    expect(screen.getAllByText('Instalación').length).toBeGreaterThan(0);
+  });
+
   it('no preselecciona ninguna decisión y exige motivo para cerrar', async () => {
     const onConfirm = jest.fn();
 

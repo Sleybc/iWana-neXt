@@ -6,7 +6,7 @@ import { Controller } from 'react-hook-form';
 import { Button, DatePicker, Input, Select } from '@iwana/ui';
 import { WfmWorkType } from '@iwana/shared';
 import { Clock3 } from 'lucide-react';
-import type { InternalUser, WfmScheduleRecommendation } from '@/lib/api-client';
+import type { EligibleAssignee, WfmScheduleRecommendation } from '@/lib/api-client';
 import { wfmApi } from '@/lib/api-client';
 import { PortalAlert } from '@/components/shared/portal-ui';
 import {
@@ -32,7 +32,7 @@ import { getOperatingWindowMessage, useOperatingWindow } from './useOperatingWin
 
 export interface TaskAgendaStepProps {
   form: UseFormReturn<any>;
-  technicians: InternalUser[];
+  technicians: EligibleAssignee[];
 }
 
 export function TaskAgendaStep({ form, technicians }: TaskAgendaStepProps) {

@@ -14,7 +14,7 @@ import {
   ApiError,
   assuranceApi,
   crmApi,
-  type InternalUser,
+  type EligibleAssignee,
   type ListWfmVisitRequestsResponse,
   type UpdateWfmVisitRequestContextDto,
   type VisitAttemptDecision,
@@ -38,13 +38,16 @@ import {
   hydratePendingVisitFiltersFromSearchParams,
   requiresAttemptDecision,
   type PendingVisitFilters,
+  getVisitRequestTitle,
 } from './pending-visits-ui';
 import {
   filterRecommendationCandidateUsers,
   formatSchedulingExpedienteLabel,
+  getWfmWorkTypeLabel,
   isScheduleEventTerminalStatus,
   parseOptionalCoordinate,
 } from './scheduling-ui';
+import { CRM_VISIT_REQUEST_ORIGIN_LABEL } from './visit-request-origin-orchestration';
 import { PendingVisitRequestInbox } from './PendingVisitRequestInbox';
 import { PendingVisitRequestDetailPanel } from './PendingVisitRequestDetailPanel';
 import { buildPendingVisitSchedulingHref } from './pending-visit-scheduling-handoff';
@@ -87,12 +90,27 @@ function mapPendingVisitError(error: unknown): string {
   return 'No fue posible completar la operación. Intenta de nuevo.';
 }
 
+/** Guardar el contexto: 403 y 400 de la sede de la solicitud (ADR-120 D2, B-06/B-07). */
+function mapSaveContextError(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (error.status === 403) {
+      // La API nombra la sede en su mensaje solo cuando el rechazo es de alcance de sede.
+      return /sede/i.test(error.message)
+        ? 'Tu perfil no cubre la sede actual de esta solicitud o la sede elegida. Pide a un administrador ampliar tu alcance o coordina con Operaciones.'
+        : 'Tu acceso actual no permite guardar cambios en esta solicitud.';
+    }
+    if (error.status === 400 && /sede/i.test(error.message)) {
+      return 'La sede elegida no existe o está inactiva. Elige una sede activa e intenta de nuevo.';
+    }
+  }
+  return mapPendingVisitError(error);
+}
+
 function buildCrmVisitRequestDraft(
   response: Awaited<ReturnType<typeof crmApi.getExpediente>>,
   ticketId: string,
 ) {
   const expedienteLabel = formatSchedulingExpedienteLabel(response.data.id);
-  const customerName = toOptionalTrimmedText(response.data.fullName) ?? expedienteLabel;
   const operationalNotes = [response.data.specialAccessNotes, response.data.technicalObservations]
     .filter((value): value is string => Boolean(value?.trim()))
     .join(' | ')
@@ -101,13 +119,11 @@ function buildCrmVisitRequestDraft(
   return {
     originContext: WorkOrderSourceContext.CRM,
     originRef: response.data.id,
-    originLabel: `Cliente ${customerName}`.slice(0, 160),
+    originLabel: CRM_VISIT_REQUEST_ORIGIN_LABEL,
     workType: WfmWorkType.INSTALLATION,
     priority: WorkOrderPriority.NORMAL,
-    title: `Instalación para ${customerName}`.slice(0, 160),
-    description:
-      operationalNotes ||
-      `Solicitud creada desde la oportunidad ${expedienteLabel} para ${customerName}.`,
+    title: getWfmWorkTypeLabel(WfmWorkType.INSTALLATION),
+    description: operationalNotes || `Solicitud creada desde la oportunidad ${expedienteLabel}.`,
     address: toOptionalTrimmedText(response.data.address),
     municipality: toOptionalTrimmedText(
       formatVisitRequestLocationLabel(response.data.municipality),
@@ -293,7 +309,7 @@ export function PendingVisitRequestsView() {
   const pinnedCrmVisitRequestRef = useRef<WfmVisitRequest | null>(null);
   const crmCustomerLookupInFlightRef = useRef<Set<string>>(new Set());
   const inboxLoadSequenceRef = useRef(0);
-  const [techniciansById, setTechniciansById] = useState<Map<string, InternalUser>>(new Map());
+  const [techniciansById, setTechniciansById] = useState<Map<string, EligibleAssignee>>(new Map());
   const [recommendations, setRecommendations] = useState<WfmScheduleRecommendation[]>([]);
   const [selectedRecommendationId, setSelectedRecommendationId] = useState<string | null>(null);
   const [manualSelectionDraft, setManualSelectionDraft] =
@@ -462,13 +478,11 @@ export function PendingVisitRequestsView() {
           return;
         }
         await wfmApi.visitRequests.cancel(visitRequest.id, { cancelReason: reason });
-        setFeedback(`El caso de ${visitRequest.title} quedó cerrado.`);
+        setFeedback(`El caso de ${getVisitRequestTitle(visitRequest)} quedó cerrado.`);
         setIsExhaustedDecisionOpen(false);
         setExhaustedDecisionVisitRequest(null);
         setAuthorizedAttemptDecision(null);
-        if (!isCrmOnlyAccess) {
-          await loadInbox();
-        }
+        await loadInbox();
         return;
       }
 
@@ -498,14 +512,14 @@ export function PendingVisitRequestsView() {
     router.replace(nextQuery ? `${pathname}?${nextQuery}` : pathname);
   }
 
-  const loadEligibleAssignees = useCallback(async (): Promise<Map<string, InternalUser>> => {
+  const loadEligibleAssignees = useCallback(async (): Promise<Map<string, EligibleAssignee>> => {
     if (!canReadPlanning) {
       return new Map();
     }
 
     const response = await wfmApi.eligibleAssignees.list();
     const assignees = Array.isArray(response) ? response : [];
-    const collected = new Map<string, InternalUser>();
+    const collected = new Map<string, EligibleAssignee>();
 
     assignees.forEach((assignee) => {
       collected.set(assignee.id, assignee);
@@ -514,7 +528,7 @@ export function PendingVisitRequestsView() {
     return collected;
   }, [canReadPlanning]);
 
-  async function refreshEligibleAssignees(): Promise<Map<string, InternalUser>> {
+  async function refreshEligibleAssignees(): Promise<Map<string, EligibleAssignee>> {
     setIsLoadingEligibleAssignees(true);
     try {
       const collected = await loadEligibleAssignees();
@@ -529,10 +543,6 @@ export function PendingVisitRequestsView() {
     nextFilters: PendingVisitFilters = filters,
     pinnedVisitRequest?: WfmVisitRequest,
   ): Promise<void> {
-    if (isCrmOnlyAccess) {
-      return;
-    }
-
     const loadSequence = inboxLoadSequenceRef.current + 1;
     inboxLoadSequenceRef.current = loadSequence;
     const append = nextFilters.page > 1;
@@ -696,12 +706,12 @@ export function PendingVisitRequestsView() {
       setResponse((current) => upsertVisitRequestResponse(current, visitRequest));
       setSelectedVisitRequest(visitRequest);
       setIsDispatchDrawerOpen(true);
-      setFeedback(`La solicitud ${visitRequest.title} quedó abierta en la bandeja.`);
+      setFeedback(
+        `La solicitud ${getVisitRequestTitle(visitRequest)} quedó abierta en la bandeja.`,
+      );
 
-      if (!isCrmOnlyAccess) {
-        await loadInbox(clearedFilters, visitRequest);
-        void loadFilterOptions();
-      }
+      await loadInbox(clearedFilters, visitRequest);
+      void loadFilterOptions();
     } catch (bootstrapError) {
       setError(mapPendingVisitError(bootstrapError));
     }
@@ -712,10 +722,7 @@ export function PendingVisitRequestsView() {
       return;
     }
 
-    if (isCrmOnlyAccess) {
-      return;
-    }
-
+    // Con solo `visit_requests.read` la API entrega las solicitudes de origen CRM (ADR-120 D2).
     void loadInbox();
   }, [authLoading, canAccess, filters, user]);
 
@@ -1133,7 +1140,7 @@ export function PendingVisitRequestsView() {
         <PortalAlert
           variant="info"
           title="Modo comercial asistido"
-          description="Con tu acceso actual solo puedes operar solicitudes abiertas desde una oportunidad; la bandeja global queda reservada para Operaciones."
+          description="Con tu acceso actual ves y operas solo las solicitudes abiertas desde una oportunidad; el resto de la bandeja y sus filtros por territorio quedan reservados para Operaciones."
           icon={ClipboardList}
         />
       )}
@@ -1199,14 +1206,12 @@ export function PendingVisitRequestsView() {
           onDecideExhaustedAttempts={handleDecideExhaustedAttempts}
           onRefresh={() => {
             setFeedback(null);
-            if (!isCrmOnlyAccess) {
-              if (filters.page > 1) {
-                setFilters({ ...filters, page: 1 });
-              } else {
-                void loadInbox({ ...filters, page: 1 });
-              }
-              void loadFilterOptions();
+            if (filters.page > 1) {
+              setFilters({ ...filters, page: 1 });
+            } else {
+              void loadInbox({ ...filters, page: 1 });
             }
+            void loadFilterOptions();
           }}
         />
       </div>
@@ -1245,14 +1250,12 @@ export function PendingVisitRequestsView() {
                   payload,
                 );
                 setSelectedVisitRequest(updated);
-                setFeedback(`La solicitud ${updated.title} actualizó su contexto operativo.`);
-                if (isCrmOnlyAccess) {
-                  setResponse((current) => upsertVisitRequestResponse(current, updated));
-                } else {
-                  await loadInbox();
-                }
+                setFeedback(
+                  `La solicitud ${getVisitRequestTitle(updated)} actualizó su contexto operativo.`,
+                );
+                await loadInbox();
               } catch (saveError) {
-                throw new Error(mapPendingVisitError(saveError));
+                throw new Error(mapSaveContextError(saveError));
               } finally {
                 setIsSavingContext(false);
               }
@@ -1296,14 +1299,12 @@ export function PendingVisitRequestsView() {
                 payload,
               );
               setSelectedVisitRequest(updated);
-              setFeedback(`La solicitud ${updated.title} actualizó su contexto operativo.`);
-              if (isCrmOnlyAccess) {
-                setResponse((current) => upsertVisitRequestResponse(current, updated));
-              } else {
-                await loadInbox();
-              }
+              setFeedback(
+                `La solicitud ${getVisitRequestTitle(updated)} actualizó su contexto operativo.`,
+              );
+              await loadInbox();
             } catch (saveError) {
-              throw new Error(mapPendingVisitError(saveError));
+              throw new Error(mapSaveContextError(saveError));
             } finally {
               setIsSavingContext(false);
             }
@@ -1391,9 +1392,7 @@ export function PendingVisitRequestsView() {
             setIsConfirmOpen(false);
             setAuthorizedAttemptDecision(null);
             resetRecommendationState();
-            if (!isCrmOnlyAccess) {
-              await loadInbox();
-            }
+            await loadInbox();
           } catch (schedulingError) {
             setRecommendationError(mapPendingVisitError(schedulingError));
           } finally {

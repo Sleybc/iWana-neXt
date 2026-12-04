@@ -1484,7 +1484,7 @@ test('admin agenda instalación desde CRM vía recomendaciones (recommendation-f
 
   await expect(
     page.getByText(
-      'La solicitud Instalación para Empresa Demo SAS quedó agendada correctamente. La oportunidad quedó marcada como instalación agendada.',
+      'La solicitud Instalación quedó agendada correctamente. La oportunidad quedó marcada como instalación agendada.',
     ),
   ).toBeVisible({ timeout: 10000 });
 });

@@ -466,6 +466,31 @@ describe('Sidebar', () => {
     ]);
   });
 
+  describe('Programación por permiso (ADR-120 D2, H-11)', () => {
+    it('quien solo tiene wfm.visit_requests.read ve Programación', () => {
+      useAuthMock.mockReturnValue({ user: { role: UserRole.SALES } });
+      mockPermissionsReady([AccessPermissionKey.WFM_VISIT_REQUESTS_READ]);
+      renderSidebar();
+
+      expect(screen.getByRole('link', { name: 'Programación' })).toHaveAttribute(
+        'href',
+        '/dashboard/scheduling',
+      );
+    });
+
+    it('con wfm.schedule.read sigue visible y sin ninguna de las dos se oculta', () => {
+      useAuthMock.mockReturnValue({ user: { role: UserRole.TECHNICIAN } });
+      mockPermissionsReady([AccessPermissionKey.WFM_SCHEDULE_READ]);
+      const { unmount } = renderSidebar();
+      expect(screen.getByRole('link', { name: 'Programación' })).toBeInTheDocument();
+      unmount();
+
+      mockPermissionsReady([AccessPermissionKey.WFM_PLANNING_READ]);
+      renderSidebar();
+      expect(screen.queryByRole('link', { name: 'Programación' })).not.toBeInTheDocument();
+    });
+  });
+
   describe('reagrupación por área de trabajo (spec 2026-11-30)', () => {
     const ALL_PERMISSIONS = Object.values(AccessPermissionKey);
     // Spec §5: el encabezado del grupo es un button con aria-expanded (antes un <p>).

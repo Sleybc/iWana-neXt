@@ -3,7 +3,7 @@
 import { CircleDashed } from 'lucide-react';
 import { ScheduleEventStatus } from '@iwana/shared';
 import { Badge, Button, cn } from '@iwana/ui';
-import type { InternalUser, WfmScheduleEvent } from '@/lib/api-client';
+import type { EligibleAssignee, WfmScheduleEvent } from '@/lib/api-client';
 import {
   PortalAlert,
   PortalDataTableHead,
@@ -23,10 +23,14 @@ import {
   getWfmWorkTypeLabel,
   getWfmWorkTypeVariant,
 } from './scheduling-ui';
+import {
+  formatScheduleEventLocation,
+  useVisitRequestFieldAccess,
+} from './visit-request-field-access';
 
 interface ScheduleListProps {
   events: WfmScheduleEvent[];
-  techniciansById: Map<string, InternalUser>;
+  techniciansById: Map<string, EligibleAssignee>;
   onSelectEvent: (event: WfmScheduleEvent) => void;
 }
 
@@ -39,6 +43,7 @@ const actionRequiredStatuses = new Set<ScheduleEventStatus>([
 ]);
 
 export function ScheduleList({ events, techniciansById, onSelectEvent }: ScheduleListProps) {
+  const { address: addressAllowed } = useVisitRequestFieldAccess();
   const activeEventsCount = events.filter((event) =>
     actionRequiredStatuses.has(event.status),
   ).length;
@@ -184,9 +189,7 @@ export function ScheduleList({ events, techniciansById, onSelectEvent }: Schedul
                           {formatWfmDateRange(event.scheduledStartAt, event.scheduledEndAt)}
                         </td>
                         <td role="gridcell" className={portalDataTableCellClassName}>
-                          {[event.address, event.sector, event.municipality]
-                            .filter(Boolean)
-                            .join(' · ') || 'No disponible'}
+                          {formatScheduleEventLocation(event, addressAllowed) || 'No disponible'}
                         </td>
                         <td
                           role="gridcell"

@@ -27,6 +27,7 @@ import {
   getVisitRequestStatusLabel,
   getVisitRequestStatusVariant,
   isTerminalVisitRequestStatus,
+  getVisitRequestTitle,
 } from './pending-visits-ui';
 import {
   getWorkOrderPriorityLabel,
@@ -35,6 +36,11 @@ import {
 } from './scheduling-ui';
 import { toIsoFromLocalDateAndTime, toLocalDateTimeParts } from './schedule-event-time';
 import { DispatchDrawerPortal } from './DispatchDrawerPortal';
+import {
+  isRestrictedValue,
+  useVisitRequestFieldAccess,
+  VISIT_REQUEST_RESTRICTED_LABEL,
+} from './visit-request-field-access';
 
 interface PendingVisitRequestDetailPanelProps {
   selectedVisitRequest: WfmVisitRequest | null;
@@ -67,9 +73,16 @@ function toNullableIsoFromLocalDateAndTime(dateLocal: string, timeLocal: string)
   return toIsoFromLocalDateAndTime(dateLocal, timeLocal) ?? null;
 }
 
-function buildContextPayload(draft: ContextDraft): UpdateWfmVisitRequestContextDto {
+function buildContextPayload(
+  draft: ContextDraft,
+  addressRestricted: boolean,
+  organizationSiteId: string | null,
+): UpdateWfmVisitRequestContextDto {
   return {
-    address: toNullableTrimmedText(draft.address),
+    // B-06: la API valida la sede actual y la nueva; sin esta clave un perfil de sede recibe 403.
+    organizationSiteId,
+    // Con la dirección restringida no se envía: un `null` la borraría.
+    ...(addressRestricted ? {} : { address: toNullableTrimmedText(draft.address) }),
     municipality: toNullableTrimmedText(draft.municipality),
     sector: toNullableTrimmedText(draft.sector),
     description: toNullableTrimmedText(draft.description),
@@ -135,8 +148,10 @@ export function PendingVisitRequestDetailPanel({
   const presentationStatus = selectedVisitRequest
     ? getVisitRequestPresentationStatus(selectedVisitRequest)
     : null;
+  const fieldAccess = useVisitRequestFieldAccess();
+  const addressRestricted = isRestrictedValue(selectedVisitRequest?.address, fieldAccess.address);
   const missingFields = selectedVisitRequest
-    ? getVisitRequestMissingFields(selectedVisitRequest)
+    ? getVisitRequestMissingFields(selectedVisitRequest, { addressRestricted })
     : [];
   const isTerminalVisitRequest = selectedVisitRequest
     ? isTerminalVisitRequestStatus(selectedVisitRequest.status)
@@ -144,7 +159,9 @@ export function PendingVisitRequestDetailPanel({
   const displayTitle =
     customerDisplayName && selectedVisitRequest?.originContext === 'CRM'
       ? customerDisplayName
-      : (selectedVisitRequest?.title ?? '');
+      : selectedVisitRequest
+        ? getVisitRequestTitle(selectedVisitRequest)
+        : '';
   const { operatingWindow, operatingWindowError } = useOperatingWindow({
     workType: selectedVisitRequest?.workType,
     dateLocal: contextDraft.requestedWindowStartDate || null,
@@ -298,7 +315,8 @@ export function PendingVisitRequestDetailPanel({
           id="pending-visit-address"
           label="Dirección operativa"
           value={contextDraft.address}
-          disabled={isTerminalVisitRequest}
+          disabled={isTerminalVisitRequest || addressRestricted}
+          helperText={addressRestricted ? VISIT_REQUEST_RESTRICTED_LABEL : undefined}
           onChange={(event) => {
             setContextDraft((current) => ({ ...current, address: event.target.value }));
             setSaveError(null);
@@ -485,7 +503,13 @@ export function PendingVisitRequestDetailPanel({
             onClick={async () => {
               try {
                 setSaveError(null);
-                await onSaveContext(buildContextPayload(contextDraft));
+                await onSaveContext(
+                  buildContextPayload(
+                    contextDraft,
+                    addressRestricted,
+                    selectedVisitRequest.organizationSiteId ?? null,
+                  ),
+                );
               } catch (error) {
                 setSaveError(
                   error instanceof Error

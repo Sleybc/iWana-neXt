@@ -8,6 +8,8 @@ import {
   getEventReferenceLabel,
   getRecommendedSchedulingViewForDensity,
   getSchedulingVisibleDescription,
+  getTechnicianDisplayName,
+  getTechnicianSubtitle,
   getWorkOrderSourceContextLabel,
   getWorkOrderSourceReferenceLabel,
   getDefaultSchedulingView,
@@ -21,6 +23,7 @@ import {
   parseSchedulingView,
   WORK_ORDER_SOURCE_CONTEXT_OPTIONS,
 } from './scheduling-ui';
+import { formatScheduleEventLocation } from './visit-request-field-access';
 
 describe('scheduling-ui', () => {
   it('las opciones de origen de entrada no incluyen MIGRATION (solo lo asigna la importación)', () => {
@@ -281,5 +284,29 @@ describe('scheduling-ui', () => {
         new URLSearchParams('open=create&type=INSTALLATION&expedienteId=x&workType=REPAIR'),
       ),
     ).toBe('open=create&type=INSTALLATION&expedienteId=x');
+  });
+});
+
+describe('ADR-120 D2: responsable sin correo y ubicación restringida', () => {
+  it('sin nombre ni correo el responsable tiene texto de respaldo', () => {
+    expect(getTechnicianDisplayName({ firstName: null, lastName: null })).toBe(
+      'Responsable sin nombre',
+    );
+    expect(getTechnicianSubtitle({ role: undefined })).toBe('');
+  });
+
+  it('el subtítulo omite el correo ausente en lugar de imprimir undefined', () => {
+    expect(getTechnicianSubtitle({ role: 'TECHNICIAN' })).not.toContain('undefined');
+  });
+
+  it('la dirección null sin permiso se dice restringida; con permiso se omite', () => {
+    const event = { address: null, sector: 'Chapinero', municipality: 'Bogotá' };
+    expect(formatScheduleEventLocation(event, false)).toBe(
+      'Dirección restringida por tus permisos · Chapinero · Bogotá',
+    );
+    expect(formatScheduleEventLocation(event, true)).toBe('Chapinero · Bogotá');
+    expect(formatScheduleEventLocation({ ...event, address: 'Cra 1' }, false)).toBe(
+      'Cra 1 · Chapinero · Bogotá',
+    );
   });
 });

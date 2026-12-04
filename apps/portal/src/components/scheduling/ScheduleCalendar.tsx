@@ -22,7 +22,7 @@ import {
 } from '@iwana/ui';
 import { formatFullName, ScheduleEventStatus } from '@iwana/shared';
 import type {
-  InternalUser,
+  EligibleAssignee,
   WfmScheduleEvent,
   WfmVisitRequest,
   WfmWorkOrder,
@@ -66,8 +66,8 @@ import { isScheduleDaySlotInPast } from './schedule-event-time';
 
 interface ScheduleCalendarProps {
   days: SchedulingCalendarDay[];
-  technicians: InternalUser[];
-  techniciansById: Map<string, InternalUser>;
+  technicians: EligibleAssignee[];
+  techniciansById: Map<string, EligibleAssignee>;
   workOrdersById?: Map<string, WfmWorkOrder> | undefined;
   view: Exclude<SchedulingView, 'list'>;
   pendingVisitRequests?: WfmVisitRequest[] | undefined;
@@ -145,7 +145,7 @@ function getDraftValidationMessage(validationState: DailyDraftEvent['validationS
 function DailyResponsibleIdentity({
   technician,
 }: {
-  technician: Pick<InternalUser, 'firstName' | 'lastName' | 'email'>;
+  technician: Pick<EligibleAssignee, 'firstName' | 'lastName' | 'email'>;
 }) {
   const fullName = getTechnicianDisplayName(technician);
   // El avatar nunca deriva del email (contrato §5): sin nombre → icono.
@@ -337,9 +337,9 @@ function getDayEventBlockClass(status: ScheduleEventStatus): string {
 }
 
 function buildDailyTechnicianRows(
-  technicians: InternalUser[],
+  technicians: EligibleAssignee[],
   days: SchedulingCalendarDay[],
-): Array<{ technician: InternalUser; events: WfmScheduleEvent[] }> {
+): Array<{ technician: EligibleAssignee; events: WfmScheduleEvent[] }> {
   const dayEvents = days[0]?.events ?? [];
 
   return technicians.map((technician) => ({

@@ -20,6 +20,27 @@ describe('sanitizeAuditPayload (SEC-P1)', () => {
     expect(AUDIT_ALWAYS_OMITTED_KEYS.has('municipality')).toBe(true);
   });
 
+  it('omite los textos libres de motivos, notas y etiqueta de origen (SECD2-03)', () => {
+    for (const key of [
+      'originlabel',
+      'cancelreason',
+      'rejectreason',
+      'additionalreason',
+      'failurereason',
+      'reviewnotes',
+    ]) {
+      expect(AUDIT_ALWAYS_OMITTED_KEYS.has(key)).toBe(true);
+    }
+    expect(
+      sanitizeAuditPayload({
+        id: 'x',
+        originLabel: 'Cliente Ficticio',
+        cancelReason: 'texto',
+        cancelReasonLength: 5,
+      }),
+    ).toEqual({ id: 'x', cancelReasonLength: 5 });
+  });
+
   it('omite fullName, latitude y longitude (string y number) del payload', () => {
     const sanitized = sanitizeAuditPayload({
       id: 'evt-synth-1',

@@ -118,6 +118,22 @@ describe('scheduleVisitRequestWithFollowUp', () => {
     expect(transitionExpedienteSyncMock).toHaveBeenCalledTimes(1);
   });
 
+  it('con title null (sin identidad del suscriptor) usa el tipo de trabajo, nunca «null»', async () => {
+    const message = await scheduleVisitRequestWithFollowUp({
+      visitRequest: buildVisitRequest({ title: null }),
+      payload: {
+        assignedUserId: 'tech-1',
+        scheduledStartAt: '2026-06-01T14:00:00.000Z',
+        scheduledEndAt: '2026-06-01T16:00:00.000Z',
+      },
+      createWorkOrder: true,
+      workOrderNotes: null,
+    });
+
+    expect(message).toContain('La solicitud Instalación quedó agendada correctamente.');
+    expect(message).not.toMatch(/null|undefined/);
+  });
+
   it('mantiene el éxito principal y agrega advertencias cuando fallan sincronizaciones auxiliares', async () => {
     linkWorkOrderMock.mockRejectedValue(new Error('assurance down'));
     linkInstallationOperationalRefsMock.mockRejectedValue(new Error('crm down'));

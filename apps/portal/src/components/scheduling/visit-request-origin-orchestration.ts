@@ -20,7 +20,14 @@ import {
 } from './pending-visit-scheduling-handoff';
 import { isTerminalVisitRequestStatus } from './pending-visits-ui';
 import { toLocalDateValue } from './schedule-event-time';
-import { isScheduleEventTerminalStatus, parseOptionalCoordinate } from './scheduling-ui';
+import {
+  getWfmWorkTypeLabel,
+  isScheduleEventTerminalStatus,
+  parseOptionalCoordinate,
+} from './scheduling-ui';
+
+/** Origen genérico de las solicitudes creadas desde CRM. */
+export const CRM_VISIT_REQUEST_ORIGIN_LABEL = 'Solicitud desde cliente';
 
 export type VisitRequestNextAction = 'schedule-now' | 'send-to-pending';
 
@@ -407,10 +414,11 @@ export async function createCrmVisitRequestAndRoute(input: {
       wfmApi.visitRequests.create({
         originContext: WorkOrderSourceContext.CRM,
         originRef: input.expedienteId,
-        originLabel: `Cliente ${input.customerLabel}`.slice(0, 160),
+        // Sin el nombre del cliente: el texto libre de WFM no debe guardar datos del suscriptor.
+        originLabel: CRM_VISIT_REQUEST_ORIGIN_LABEL,
         workType: WfmWorkType.INSTALLATION,
         priority: WorkOrderPriority.NORMAL,
-        title: `Instalación para ${input.customerLabel}`.slice(0, 160),
+        title: getWfmWorkTypeLabel(WfmWorkType.INSTALLATION),
         expedienteId: input.expedienteId,
         ticketId: ticketResult.ticket.id,
         municipality: input.municipality ?? null,

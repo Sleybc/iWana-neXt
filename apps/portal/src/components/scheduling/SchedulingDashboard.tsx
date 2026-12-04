@@ -4,7 +4,7 @@ import { useMemo } from 'react';
 import Link from 'next/link';
 import { Users } from 'lucide-react';
 import { Badge } from '@iwana/ui';
-import type { InternalUser, WfmDashboardSummary, WfmScheduleEvent } from '@/lib/api-client';
+import type { EligibleAssignee, WfmDashboardSummary, WfmScheduleEvent } from '@/lib/api-client';
 import { PortalEmptyState, PortalPanel } from '@/components/shared/portal-ui';
 import { getTechnicianLoadRiskLabel, getTechnicianLoadRiskVariant } from './scheduling-ui';
 import { SchedulingAlertRail } from './SchedulingAlertRail';
@@ -14,7 +14,7 @@ import { SchedulingTimelineBoard } from './SchedulingTimelineBoard';
 interface SchedulingDashboardProps {
   summary: WfmDashboardSummary | null;
   events: WfmScheduleEvent[];
-  techniciansById: Map<string, InternalUser>;
+  techniciansById: Map<string, EligibleAssignee>;
   selectedDayKey: string;
   isLoading: boolean;
   onSelectEvent: (event: WfmScheduleEvent) => void;
@@ -26,7 +26,7 @@ function SchedulingCapacityPanel({
   techniciansById,
 }: {
   summary: WfmDashboardSummary | null;
-  techniciansById: Map<string, InternalUser>;
+  techniciansById: Map<string, EligibleAssignee>;
 }) {
   const loadRows = useMemo(
     () =>

@@ -5,7 +5,9 @@ import {
   formatVisitRequestLocationLabel,
   formatVisitRequestTerritory,
   getVisitRequestOriginLabel,
+  getVisitRequestMissingFields,
   getVisitRequestRetryChip,
+  getVisitRequestTitle,
   hydratePendingVisitFiltersFromSearchParams,
   requiresAttemptDecision,
 } from './pending-visits-ui';
@@ -106,5 +108,23 @@ describe('getVisitRequestRetryChip / requiresAttemptDecision', () => {
         retryCount: 3,
       } as WfmVisitRequest),
     ).toBe(false);
+  });
+});
+
+describe('ADR-120 D2: título y dirección restringidos', () => {
+  const base = { workType: 'INSTALLATION', address: null, municipality: 'Bogotá' };
+
+  it('el título null cae al tipo de trabajo, no a un vacío', () => {
+    expect(getVisitRequestTitle({ title: null, workType: 'INSTALLATION' } as never)).toBe(
+      'Instalación',
+    );
+    expect(getVisitRequestTitle({ title: 'Visita norte', workType: 'INSTALLATION' } as never)).toBe(
+      'Visita norte',
+    );
+  });
+
+  it('una dirección restringida no cuenta como dato faltante; una vacía sí', () => {
+    expect(getVisitRequestMissingFields(base as never)).toEqual(['Dirección operativa']);
+    expect(getVisitRequestMissingFields(base as never, { addressRestricted: true })).toEqual([]);
   });
 });

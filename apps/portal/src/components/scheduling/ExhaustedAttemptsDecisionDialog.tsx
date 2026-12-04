@@ -12,7 +12,7 @@ import {
 } from '@iwana/ui';
 import type { VisitAttemptDecision, WfmVisitRequest } from '@/lib/api-client';
 import { PortalAlert } from '@/components/shared/portal-ui';
-import { getVisitRequestReferenceLabel } from './pending-visits-ui';
+import { getVisitRequestReferenceLabel, getVisitRequestTitle } from './pending-visits-ui';
 
 export type ExhaustedAttemptChoice = VisitAttemptDecision;
 
@@ -48,7 +48,8 @@ export function ExhaustedAttemptsDecisionDialog({
   }, [open, visitRequest?.id]);
 
   const customerLabel =
-    visitRequest?.customerDisplayName?.trim() || visitRequest?.title || 'esta solicitud';
+    visitRequest?.customerDisplayName?.trim() ||
+    (visitRequest ? getVisitRequestTitle(visitRequest) : 'esta solicitud');
 
   const canSubmit =
     choice === 'FORCE_RESCHEDULE' || (choice === 'CLOSE_CASE' && closeReason.trim().length > 0);
@@ -68,7 +69,7 @@ export function ExhaustedAttemptsDecisionDialog({
           <div className="space-y-4">
             <div className="rounded-2xl border border-gray-200 bg-iwana-surface-soft p-4 dark:border-dark-border dark:bg-dark-surface-3">
               <p className="text-sm font-semibold text-gray-900 dark:text-white">
-                {visitRequest.title}
+                {getVisitRequestTitle(visitRequest)}
               </p>
               <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
                 {getVisitRequestReferenceLabel(visitRequest)}

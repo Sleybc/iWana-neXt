@@ -60,6 +60,7 @@ import {
 import { CompletenessCalculator } from './completeness-calculator.service';
 import { titularAnonymizedConflict } from '../subscribers/guards/titular-anonymized-conflict';
 import { CrmActorReadPort } from '../ports/crm-actor-read.port';
+import { CrmExpedienteDisplayNameReadPort } from '../ports/crm-expediente-display-name-read.port';
 import {
   ExpedienteActivatedEvent,
   ExpedienteDiscardedEvent,
@@ -269,7 +270,7 @@ const DOCUMENT_SUPPORT_PERSON_TYPE_ALIASES: Readonly<
  * PRD v2.0 §4.1
  */
 @Injectable()
-export class ExpedienteService {
+export class ExpedienteService implements CrmExpedienteDisplayNameReadPort {
   private readonly encryptionKey: Buffer;
   private readonly encryptionKeyPrevious: Buffer[];
   private readonly piiHashKey: Buffer;
@@ -1097,9 +1098,7 @@ export class ExpedienteService {
     return map;
   }
 
-  async findDisplayNameByShortCode(
-    code: string,
-  ): Promise<{ id: string; displayName: string } | null> {
+  async findDisplayNameByShortCode(code: string): Promise<string | null> {
     const { schemaName } = TenantContext.getOrThrow();
     const normalizedCode = code.trim().slice(0, 8).toUpperCase();
 
@@ -1123,7 +1122,7 @@ export class ExpedienteService {
 
     const displayName = entity ? this.resolveDisplayName(entity) : null;
 
-    return entity && displayName ? { id: entity.id, displayName } : null;
+    return displayName ?? null;
   }
 
   /**

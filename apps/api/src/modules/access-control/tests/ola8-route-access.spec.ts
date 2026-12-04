@@ -122,7 +122,11 @@ const FIXTURE_ALLOWED = (
 describe('Ola 8: acceso por permiso en WFM y en la búsqueda del portal', () => {
   it('las 35 rutas declaran exactamente la clave de la tabla congelada y ninguna conserva @Roles', () => {
     expect(OLA8_ROUTES.map((route) => [route.id, route.keys]).sort()).toEqual(
-      ROUTE_KEYS.map(([id, key]) => [id, [key]]).sort(),
+      ROUTE_KEYS.map(([id, key]) => [
+        id,
+        // H-11 (deuda D2): la bandeja admite también la clave de las solicitudes.
+        id === 'GET /wfm/visit-requests' ? [key, K.WFM_VISIT_REQUESTS_READ] : [key],
+      ]).sort(),
     );
     expect(
       OLA8_ROUTES.filter((route) => Reflect.getMetadata(ROLES_KEY, route.handler) !== undefined),
@@ -136,11 +140,12 @@ describe('Ola 8: acceso por permiso en WFM y en la búsqueda del portal', () => 
       for (const role of INTERNAL_TENANT_ROLES) {
         if (await passes(byId.get(id)!, role)) passing.push(role);
       }
-      expect(passing.sort()).toEqual(
-        FIXTURE_ALLOWED[id]!.allowed.filter((role) =>
-          (INTERNAL_TENANT_ROLES as readonly string[]).includes(role),
-        ).sort(),
+      const expected = FIXTURE_ALLOWED[id]!.allowed.filter((role) =>
+        (INTERNAL_TENANT_ROLES as readonly string[]).includes(role),
       );
+      // H-11: SALES (con `wfm.visit_requests.read`) también lista la bandeja.
+      if (id === 'GET /wfm/visit-requests') expected.push(UserRole.SALES);
+      expect(passing.sort()).toEqual(expected.sort());
     },
   );
 

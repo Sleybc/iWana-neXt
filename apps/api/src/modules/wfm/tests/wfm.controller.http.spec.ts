@@ -312,7 +312,10 @@ describe('WfmController HTTP', () => {
       effectivePermissionsServiceMock.getEffectivePermissionsForUser.mockResolvedValue([
         AccessPermissionKey.WFM_DISPATCH_READ,
       ]);
-      visitRequestsServiceMock.listVisitRequests.mockResolvedValue([]);
+      visitRequestsServiceMock.listVisitRequests.mockResolvedValue({
+        items: [],
+        meta: { total: 0, page: 1, limit: 20, totalPages: 0 },
+      });
 
       await request(app.getHttpServer())
         .get('/api/v1/wfm/visit-requests')
@@ -320,6 +323,25 @@ describe('WfmController HTTP', () => {
         .set('Authorization', 'Bearer admin-token')
         .expect(200);
       expect(visitRequestsServiceMock.listVisitRequests).toHaveBeenCalled();
+    });
+
+    it('H-11: permite GET visit-requests con solo WFM_VISIT_REQUESTS_READ y pasa sus permisos al servicio', async () => {
+      effectivePermissionsServiceMock.getEffectivePermissionsForUser.mockResolvedValue([
+        AccessPermissionKey.WFM_VISIT_REQUESTS_READ,
+      ]);
+      visitRequestsServiceMock.listVisitRequests.mockResolvedValue({
+        items: [],
+        meta: { total: 0, page: 1, limit: 20, totalPages: 0 },
+      });
+
+      await request(app.getHttpServer())
+        .get('/api/v1/wfm/visit-requests')
+        .set('Authorization', 'Bearer sales-token')
+        .expect(200);
+      // Sin `wfm.dispatch.read` el servicio limita el listado al origen CRM.
+      expect(visitRequestsServiceMock.listVisitRequests).toHaveBeenCalledWith(expect.anything(), [
+        AccessPermissionKey.WFM_VISIT_REQUESTS_READ,
+      ]);
     });
 
     it('deniega GET events sin WFM_SCHEDULE_READ', async () => {
@@ -463,7 +485,10 @@ describe('WfmController HTTP', () => {
           ]);
         });
 
-      expect(visitRequestsServiceMock.listEligibleOperationalAssignees).toHaveBeenCalledWith();
+      // El correo sale solo con `users.read` (B-14): el controlador pasa los permisos del request.
+      expect(visitRequestsServiceMock.listEligibleOperationalAssignees).toHaveBeenCalledWith(
+        expect.arrayContaining([AccessPermissionKey.USERS_READ]),
+      );
     });
 
     it('returns 200 for SALES because assisted scheduling depends on this source', async () => {
@@ -493,20 +518,20 @@ describe('WfmController HTTP', () => {
     });
 
     it('returns 200 with list of events for ADMIN', async () => {
-      scheduleEventsServiceMock.list.mockResolvedValue([mockEvent]);
+      scheduleEventsServiceMock.list.mockResolvedValue({ data: [mockEvent], meta: {} });
 
       await request(app.getHttpServer())
         .get('/api/v1/wfm/events')
         .set('Authorization', 'Bearer admin-token')
         .expect(200)
         .expect(({ body }) => {
-          expect(Array.isArray(body)).toBe(true);
-          expect(body).toHaveLength(1);
+          expect(Array.isArray(body.data)).toBe(true);
+          expect(body.data).toHaveLength(1);
         });
     });
 
     it('returns 200 for TECHNICIAN (restricted role)', async () => {
-      scheduleEventsServiceMock.list.mockResolvedValue([mockEvent]);
+      scheduleEventsServiceMock.list.mockResolvedValue({ data: [mockEvent], meta: {} });
 
       await request(app.getHttpServer())
         .get('/api/v1/wfm/events')
@@ -515,7 +540,7 @@ describe('WfmController HTTP', () => {
     });
 
     it('returns 200 for CONTRACTOR (restricted role)', async () => {
-      scheduleEventsServiceMock.list.mockResolvedValue([mockEvent]);
+      scheduleEventsServiceMock.list.mockResolvedValue({ data: [mockEvent], meta: {} });
 
       await request(app.getHttpServer())
         .get('/api/v1/wfm/events')
@@ -523,10 +548,62 @@ describe('WfmController HTTP', () => {
         .expect(200);
     });
 
+    describe('SECD2-02: datos del suscriptor en los eventos por grupos crm.subscribers.*', () => {
+      const withPii = (assignedUserId: string) => ({
+        ...mockEvent,
+        assignedUserId,
+        title: 'Soporte a Cliente Sintético',
+        address: 'Cra 1 # 2-3',
+        latitude: '4.6',
+        longitude: '-74.1',
+        subscriberId: '33333333-3333-4333-8333-333333333333',
+      });
+
+      it('NOC (dispatch.read y schedule.read, sin address) no ve la dirección ni las coordenadas', async () => {
+        scheduleEventsServiceMock.list.mockResolvedValue({
+          data: [withPii('tech-001')],
+          meta: {},
+        });
+        const { body } = await request(app.getHttpServer())
+          .get('/api/v1/wfm/events')
+          .set('Authorization', 'Bearer noc-token')
+          .expect(200);
+        expect(body.data[0]).toMatchObject({ address: null, latitude: null, longitude: null });
+      });
+
+      it('CONTRACTOR no ve PII en su propio evento', async () => {
+        scheduleEventsServiceMock.getById.mockResolvedValue(withPii('contractor-001'));
+        const { body } = await request(app.getHttpServer())
+          .get(`/api/v1/wfm/events/${EVENT_UUID}`)
+          .set('Authorization', 'Bearer contractor-token')
+          .expect(200);
+        expect(body).toMatchObject({
+          address: null,
+          latitude: null,
+          longitude: null,
+          subscriberId: null,
+          title: 'Instalación',
+        });
+      });
+
+      it('TECHNICIAN conserva la dirección y la identidad de su evento asignado', async () => {
+        scheduleEventsServiceMock.getById.mockResolvedValue(withPii('tech-001'));
+        const { body } = await request(app.getHttpServer())
+          .get(`/api/v1/wfm/events/${EVENT_UUID}`)
+          .set('Authorization', 'Bearer tech-token')
+          .expect(200);
+        expect(body).toMatchObject({
+          address: 'Cra 1 # 2-3',
+          title: 'Soporte a Cliente Sintético',
+        });
+      });
+    });
+
     it('accepts expedienteId as filter for CRM scheduling flows', async () => {
-      scheduleEventsServiceMock.list.mockResolvedValue([
-        { ...mockEvent, expedienteId: EXPEDIENTE_UUID },
-      ]);
+      scheduleEventsServiceMock.list.mockResolvedValue({
+        data: [{ ...mockEvent, expedienteId: EXPEDIENTE_UUID }],
+        meta: {},
+      });
 
       await request(app.getHttpServer())
         .get('/api/v1/wfm/events')
@@ -544,7 +621,7 @@ describe('WfmController HTTP', () => {
 
     it('accepts subscriberId as a UUID filter', async () => {
       const subscriberId = '550e8400-e29b-41d4-a716-446655440011';
-      scheduleEventsServiceMock.list.mockResolvedValue([]);
+      scheduleEventsServiceMock.list.mockResolvedValue({ data: [], meta: {} });
 
       await request(app.getHttpServer())
         .get('/api/v1/wfm/events')
@@ -1007,8 +1084,11 @@ describe('WfmController HTTP', () => {
         AccessPermissionKey.WFM_SCHEDULE_READ,
         AccessPermissionKey.WFM_DISPATCH_READ,
       ]);
-      scheduleEventsServiceMock.list.mockResolvedValue([]);
-      visitRequestsServiceMock.listVisitRequests.mockResolvedValue([]);
+      scheduleEventsServiceMock.list.mockResolvedValue({ data: [], meta: {} });
+      visitRequestsServiceMock.listVisitRequests.mockResolvedValue({
+        items: [],
+        meta: { total: 0, page: 1, limit: 20, totalPages: 0 },
+      });
 
       await request(app.getHttpServer())
         .get('/api/v1/wfm/events')

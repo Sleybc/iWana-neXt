@@ -4,7 +4,7 @@ import { CalendarClock, Crosshair, MapPin, Route, Ticket } from 'lucide-react';
 import { Badge, Button, OperationalSidePeek, SkeletonBlock } from '@iwana/ui';
 import { ScheduleEventStatus } from '@iwana/shared';
 import type {
-  InternalUser,
+  EligibleAssignee,
   WfmScheduleEvent,
   ExecutionOrderDetailResponse,
   ExecutionOrderRecord,
@@ -23,13 +23,19 @@ import {
   getWfmWorkTypeVariant,
   isScheduleEventTerminalStatus,
 } from './scheduling-ui';
+import {
+  formatScheduleEventLocation,
+  isRestrictedValue,
+  useVisitRequestFieldAccess,
+  VISIT_REQUEST_RESTRICTED_LABEL,
+} from './visit-request-field-access';
 
 export type { ExecutionOrderSyncState } from '@/components/operations/ExecutionOrderSummary';
 
 export interface ScheduleEventDrawerProps {
   open: boolean;
   event: WfmScheduleEvent | null;
-  technician: InternalUser | null;
+  technician: EligibleAssignee | null;
   executionOrder?: ExecutionOrderRecord | ExecutionOrderDetailResponse | null;
   syncState?: ExecutionOrderSyncState;
   onOpenChange: (open: boolean) => void;
@@ -79,6 +85,7 @@ export function ScheduleEventDrawer({
   workOrderWarning = null,
   onRetry,
 }: ScheduleEventDrawerProps) {
+  const { address: addressAllowed } = useVisitRequestFieldAccess();
   const terminalEvent = event ? isScheduleEventTerminalStatus(event.status) : true;
   const coordinatesLabel = event ? formatScheduleEventCoordinates(event) : null;
   const hasExecutionOrder = Boolean(event?.executionOrderId);
@@ -149,14 +156,18 @@ export function ScheduleEventDrawer({
               <p className="flex items-start gap-2">
                 <MapPin className="mt-0.5 h-4 w-4 text-iwana-primary" aria-hidden="true" />
                 <span>
-                  {[event.address, event.sector, event.municipality].filter(Boolean).join(' · ') ||
-                    'Ubicación no disponible'}
+                  {formatScheduleEventLocation(event, addressAllowed) || 'Ubicación no disponible'}
                 </span>
               </p>
               {coordinatesLabel ? (
                 <p className="flex items-start gap-2">
                   <Crosshair className="mt-0.5 h-4 w-4 text-iwana-primary" aria-hidden="true" />
                   <span>Coordenadas: {coordinatesLabel}</span>
+                </p>
+              ) : event && isRestrictedValue(event.latitude, addressAllowed) ? (
+                <p className="flex items-start gap-2">
+                  <Crosshair className="mt-0.5 h-4 w-4 text-iwana-primary" aria-hidden="true" />
+                  <span>Coordenadas: {VISIT_REQUEST_RESTRICTED_LABEL}</span>
                 </p>
               ) : null}
               <p className="flex items-start gap-2">

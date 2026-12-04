@@ -352,18 +352,114 @@ describe('VisitRequestsController (HTTP Contract)', () => {
       );
     });
 
-    // Ola 8 (SR8-06): `GET /wfm/visit-requests` exige wfm.dispatch.read, que la plantilla de SALES
-    // no trae. El portal sí llama a esta ruta en la pre-búsqueda CRM, y SALES ya recibía 403 antes
-    // de la ola (la clave previa, schedule.read, tampoco está en su plantilla): `allowed` no cambia.
-    // El 200 de antes salía solo porque esta spec anulaba el guard de permisos.
-    it('SALES sin wfm.dispatch.read: la bandeja responde 403 sin llegar al servicio', async () => {
+    // Ola 8 (SR8-06): la bandeja de todos los orígenes es de `wfm.dispatch.read`. H-11 (deuda D2): la
+    // plantilla de SALES trae `wfm.visit_requests.read`, que ahora también abre la ruta; el servicio,
+    // sin `dispatch.read`, limita el listado al origen CRM. Antes era 403 (la spec anulaba el guard).
+    it('H-11: SALES con solo wfm.visit_requests.read entra a la bandeja y el servicio recibe sus permisos', async () => {
+      mockVisitRequestsService.listVisitRequests.mockResolvedValue({
+        items: [],
+        meta: { total: 0, page: 1, limit: 5, totalPages: 0 },
+      });
+
       await request(app.getHttpServer())
         .get('/api/v1/wfm/visit-requests')
         .query({ originRef: '550e8400-e29b-41d4-a716-446655440010', page: 1, limit: 5 })
         .set('Authorization', 'Bearer sales-token')
+        .expect(200);
+
+      const permissions = mockVisitRequestsService.listVisitRequests.mock.calls[0][1] as string[];
+      expect(permissions).toContain(AccessPermissionKey.WFM_VISIT_REQUESTS_READ);
+      expect(permissions).not.toContain(AccessPermissionKey.WFM_DISPATCH_READ);
+    });
+
+    it('H-11: TECHNICIAN, sin ninguna de las dos claves, sigue en 403 sin llegar al servicio', async () => {
+      await request(app.getHttpServer())
+        .get('/api/v1/wfm/visit-requests')
+        .set('Authorization', 'Bearer tech-token')
         .expect(403);
 
       expect(mockVisitRequestsService.listVisitRequests).not.toHaveBeenCalled();
+    });
+
+    describe('SR8-11: datos del suscriptor por grupos crm.subscribers.*', () => {
+      const row = {
+        id: 'vr-1',
+        status: VisitRequestStatus.READY_TO_SCHEDULE,
+        municipality: 'Bogotá',
+        address: 'Cra 1 # 2-3',
+        latitude: 4.6,
+        longitude: -74.1,
+        subscriberId: '550e8400-e29b-41d4-a716-446655440011',
+        customerDisplayName: 'Cliente de prueba',
+      };
+      const page = () => ({
+        items: [{ ...row }],
+        meta: { total: 1, page: 1, limit: 20, totalPages: 1 },
+      });
+
+      it('el listado de NOC (crm.subscribers.list, sin direcciones) oculta dirección y coordenadas y deja la identidad', async () => {
+        mockVisitRequestsService.listVisitRequests.mockResolvedValue(page());
+
+        const { body } = await request(app.getHttpServer())
+          .get('/api/v1/wfm/visit-requests')
+          .set('Authorization', 'Bearer noc-token')
+          .expect(200);
+
+        expect(body.items[0]).toMatchObject({
+          customerDisplayName: 'Cliente de prueba',
+          subscriberId: row.subscriberId,
+          municipality: 'Bogotá',
+          address: null,
+          latitude: null,
+          longitude: null,
+        });
+        expect(body.meta.total).toBe(1);
+      });
+
+      it('el listado de ADMIN, con todos los grupos, no se toca', async () => {
+        mockVisitRequestsService.listVisitRequests.mockResolvedValue(page());
+
+        const { body } = await request(app.getHttpServer())
+          .get('/api/v1/wfm/visit-requests')
+          .set('Authorization', 'Bearer admin-token')
+          .expect(200);
+
+        expect(body.items[0]).toMatchObject({ address: 'Cra 1 # 2-3', latitude: 4.6 });
+      });
+
+      it('la ficha de SALES (read y address.read) conserva todo; la bandeja no trae la dirección (address.list)', async () => {
+        mockVisitRequestsService.getVisitRequestById.mockResolvedValue({ ...row });
+        mockVisitRequestsService.listVisitRequests.mockResolvedValue(page());
+
+        const detail = await request(app.getHttpServer())
+          .get(`/api/v1/wfm/visit-requests/${VISIT_REQUEST_ID}`)
+          .set('Authorization', 'Bearer sales-token')
+          .expect(200);
+        const list = await request(app.getHttpServer())
+          .get('/api/v1/wfm/visit-requests')
+          .set('Authorization', 'Bearer sales-token')
+          .expect(200);
+
+        expect(detail.body).toMatchObject({
+          address: 'Cra 1 # 2-3',
+          customerDisplayName: 'Cliente de prueba',
+        });
+        expect(list.body.items[0]).toMatchObject({
+          customerDisplayName: 'Cliente de prueba',
+          address: null,
+        });
+      });
+
+      it('la ficha de NOC no trae la dirección (sin address.read) pero sí el nombre', async () => {
+        mockVisitRequestsService.getVisitRequestById.mockResolvedValue({ ...row });
+
+        const { body } = await request(app.getHttpServer())
+          .get(`/api/v1/wfm/visit-requests/${VISIT_REQUEST_ID}`)
+          .set('Authorization', 'Bearer noc-token')
+          .expect(200);
+
+        expect(body).toMatchObject({ customerDisplayName: 'Cliente de prueba', address: null });
+      });
     });
 
     it('should return 400 when expedienteId is not a UUID', async () => {

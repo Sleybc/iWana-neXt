@@ -4,7 +4,7 @@ import { Clock3, GripVertical, MapPin } from 'lucide-react';
 import { Badge } from '@iwana/ui';
 import type { WfmVisitRequest } from '@/lib/api-client';
 import { formatWfmDayLabel, getWfmWorkTypeLabel } from './scheduling-ui';
-import { formatVisitRequestTerritory } from './pending-visits-ui';
+import { formatVisitRequestTerritory, getVisitRequestTitle } from './pending-visits-ui';
 import {
   PENDING_VISIT_DRAG_MIME,
   serializePendingVisitDragPayload,
@@ -24,13 +24,14 @@ function buildDragPayload(visitRequest: WfmVisitRequest): PendingVisitDragPayloa
     organizationSiteId: visitRequest.organizationSiteId ?? null,
     workType: visitRequest.workType,
     durationMinutes: getDefaultDurationForWorkType(visitRequest.workType),
-    customerDisplayName: visitRequest.customerDisplayName?.trim() || visitRequest.title,
-    title: visitRequest.title,
+    customerDisplayName:
+      visitRequest.customerDisplayName?.trim() || getVisitRequestTitle(visitRequest),
+    title: getVisitRequestTitle(visitRequest),
   };
 }
 
 function getClientName(visitRequest: WfmVisitRequest): string {
-  return visitRequest.customerDisplayName?.trim() || visitRequest.title;
+  return visitRequest.customerDisplayName?.trim() || getVisitRequestTitle(visitRequest);
 }
 
 export function PendingVisitRailCard({

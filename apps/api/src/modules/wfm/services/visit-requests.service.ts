@@ -12,6 +12,7 @@ import { DataSource, EntityManager } from 'typeorm';
 import { runInTenantSchema, ScheduleEvent, TenantContext, VisitRequest } from '@iwana/db';
 import {
   AccessPermissionKey,
+  AuditAction,
   isPlatformOnlyRole,
   ScheduleEventStatus,
   UserStatus,
@@ -56,8 +57,11 @@ import { ScheduleConflictService } from './schedule-conflict.service';
 import { assertScheduleStartNotInPast } from './schedule-past-guard';
 import { WorkOrdersService } from './work-orders.service';
 import { seesAllDispatch, type WfmActorPermissions } from './wfm-actor-permissions';
-import { ExpedienteService } from '../../crm/expedientes/expediente.service';
+import { CrmExpedienteDisplayNameReadPort } from '../../crm/ports/crm-expediente-display-name-read.port';
 import { CrmSubscriberReadPort } from '../../crm/ports/crm-subscriber-read.port';
+import { OrganizationSiteReadPort } from '../../organization/ports/organization-site-read.port';
+import { EffectivePermissionScopePort } from '../../access-control/ports/effective-permission-scope.port';
+import { AuditService } from '../../audit/audit.service';
 import {
   EXECUTION_ORDER_SCHEDULING_PORT,
   ExecutionOrderSchedulingPort,
@@ -135,20 +139,30 @@ export class VisitRequestsService {
     private readonly operatingWindowResolver: OperatingWindowResolverService,
     private readonly conflictService: ScheduleConflictService,
     private readonly workOrdersService: WorkOrdersService,
-    private readonly expedienteService: ExpedienteService,
+    @Inject(CrmExpedienteDisplayNameReadPort)
+    private readonly expedienteNames: CrmExpedienteDisplayNameReadPort,
     private readonly usersService: UsersService,
     @Inject(CrmSubscriberReadPort)
     private readonly crmSubscriberReadPort: CrmSubscriberReadPort,
+    private readonly auditService: AuditService,
+    @Inject(EffectivePermissionScopePort)
+    private readonly sitePermissionScope: EffectivePermissionScopePort,
+    @Inject(OrganizationSiteReadPort)
+    private readonly organizationSiteReadPort: OrganizationSiteReadPort,
     @Optional()
     @Inject(EXECUTION_ORDER_SCHEDULING_PORT)
     private readonly executionOrdersService?: ExecutionOrderSchedulingPort,
   ) {}
 
-  async listEligibleOperationalAssignees(): Promise<WfmEligibleAssigneeDto[]> {
+  /** El correo del personal sale solo con `users.read` (B-14); sin esa clave la respuesta no lo trae. */
+  async listEligibleOperationalAssignees(
+    permissions: WfmActorPermissions,
+  ): Promise<WfmEligibleAssigneeDto[]> {
     const users = await this.loadSchedulableAssignees();
+    const withEmail = permissions?.includes(AccessPermissionKey.USERS_READ) === true;
     return users.map((user) => ({
       id: user.id,
-      email: user.email,
+      ...(withEmail ? { email: user.email } : {}),
       firstName: user.firstName ?? null,
       lastName: user.lastName ?? null,
       role: user.role,
@@ -525,6 +539,10 @@ export class VisitRequestsService {
 
       try {
         const savedVisitRequest = await qr.manager.save(VisitRequest, visitRequest);
+        await this.auditWrite(qr.manager, actor, AuditAction.CREATE, savedVisitRequest.id, null, {
+          ...this.auditSnapshot(savedVisitRequest),
+          isAdditional: validated.isAdditional === true,
+        });
         return this.enrichVisitRequest(savedVisitRequest, qr.manager);
       } catch (error) {
         if (this.isActiveOriginUniqueViolation(error)) {
@@ -585,25 +603,54 @@ export class VisitRequestsService {
     }
   }
 
+  /**
+   * `tenantPermissions` son los de empresa, sin sede (SR8-02): deciden el origen y si el actor
+   * opera cualquier sede. Sin `wfm.visit_requests.manage` de empresa, el perfil de sede debe
+   * cubrir la sede actual de la solicitud y la nueva (B-06).
+   */
   async updateVisitRequestContext(
     id: string,
     input: UpdateVisitRequestContextInput,
     actor: JwtPayload,
-    permissions: WfmActorPermissions,
+    tenantPermissions: WfmActorPermissions,
   ): Promise<VisitRequestResponse> {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
     const validated = UpdateVisitRequestContextSchema.parse(input);
 
+    // B-06: el alcance y la sede se resuelven antes de abrir la transacción de escritura, para no
+    // retener su conexión mientras otros puertos abren las suyas.
+    const preRead = await runInTenantSchema(this.dataSource, schemaName, (qr) =>
+      qr.manager.findOne(VisitRequest, { where: { id, tenantId } }),
+    );
+    if (!preRead) {
+      throw new NotFoundException('Visit request not found');
+    }
+    this.ensureActorCanAccessVisitRequest(tenantPermissions, preRead);
+    const checkedSiteId = preRead.organizationSiteId ?? null;
+    await this.assertContextSiteScope(
+      actor,
+      tenantPermissions,
+      checkedSiteId,
+      validated.organizationSiteId,
+    );
+
     return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
       const visitRequest = await qr.manager.findOne(VisitRequest, {
         where: { id, tenantId },
+        lock: { mode: 'pessimistic_write' },
       });
 
       if (!visitRequest) {
         throw new NotFoundException('Visit request not found');
       }
 
-      this.ensureActorCanAccessVisitRequest(permissions, visitRequest);
+      // Si otra petición movió la solicitud de sede entre la comprobación y la escritura, el alcance
+      // evaluado ya no vale.
+      if ((visitRequest.organizationSiteId ?? null) !== checkedSiteId) {
+        throw new ConflictException('La sede de la solicitud cambió; vuelve a intentarlo.');
+      }
+      // atajo: la sede nueva se valida (existe y está activa) antes de la transacción y no se
+      // revalida dentro; subir si se permite desactivar sedes mientras se editan solicitudes.
 
       if (
         visitRequest.status !== VisitRequestStatus.PENDING &&
@@ -676,6 +723,20 @@ export class VisitRequestsService {
       };
 
       await qr.manager.update(VisitRequest, { id, tenantId }, updates);
+      await this.auditWrite(
+        qr.manager,
+        actor,
+        AuditAction.UPDATE,
+        id,
+        this.auditSnapshot(visitRequest),
+        {
+          ...this.auditSnapshot({ ...visitRequest, ...updates } as VisitRequest),
+          // Solo los nombres de los campos enviados: los valores son datos del suscriptor.
+          fields: Object.keys(validated).filter(
+            (field) => validated[field as keyof UpdateVisitRequestContextInput] !== undefined,
+          ),
+        },
+      );
       return this.enrichVisitRequest({ ...visitRequest, ...updates } as VisitRequest, qr.manager);
     });
   }
@@ -1108,6 +1169,18 @@ export class VisitRequestsService {
       };
 
       await qr.manager.update(VisitRequest, { id, tenantId }, updates);
+      await this.auditWrite(
+        qr.manager,
+        actor,
+        AuditAction.UPDATE,
+        id,
+        this.auditSnapshot(visitRequest),
+        {
+          ...this.auditSnapshot({ ...visitRequest, ...updates } as VisitRequest),
+          // El motivo es texto libre: se audita su longitud, no su contenido.
+          cancelReasonLength: validated.cancelReason.length,
+        },
+      );
       return this.enrichVisitRequest({ ...visitRequest, ...updates } as VisitRequest, qr.manager);
     });
   }
@@ -1151,6 +1224,18 @@ export class VisitRequestsService {
       };
 
       await qr.manager.update(VisitRequest, { id, tenantId }, updates);
+      await this.auditWrite(
+        qr.manager,
+        actor,
+        AuditAction.UPDATE,
+        id,
+        this.auditSnapshot(visitRequest),
+        {
+          ...this.auditSnapshot({ ...visitRequest, ...updates } as VisitRequest),
+          // El motivo es texto libre: se audita su longitud, no su contenido.
+          cancelReasonLength: validated.rejectReason.length,
+        },
+      );
       return this.enrichVisitRequest(
         {
           ...visitRequest,
@@ -1160,6 +1245,68 @@ export class VisitRequestsService {
         qr.manager,
       );
     });
+  }
+
+  /** Estado de la solicitud sin datos del suscriptor ni texto libre, para la auditoría. */
+  private auditSnapshot(visitRequest: VisitRequest): Record<string, unknown> {
+    return {
+      status: visitRequest.status,
+      originContext: visitRequest.originContext,
+      workType: visitRequest.workType,
+      priority: visitRequest.priority,
+      organizationSiteId: visitRequest.organizationSiteId ?? null,
+    };
+  }
+
+  /** Auditoría dentro de la transacción de la escritura: si falla, la escritura se revierte. */
+  private auditWrite(
+    manager: EntityManager,
+    actor: JwtPayload,
+    action: AuditAction,
+    entityId: string,
+    oldValue: Record<string, unknown> | null,
+    newValue: Record<string, unknown>,
+  ): Promise<void> {
+    return this.auditService.logWithin(
+      { action, entityType: 'VisitRequest', entityId, userId: actor.sub, oldValue, newValue },
+      manager,
+    );
+  }
+
+  /**
+   * B-06: con `wfm.visit_requests.manage` de empresa se opera cualquier sede; sin ella, el perfil
+   * de sede debe cubrir la sede actual y la nueva (una solicitud o un destino sin sede exige
+   * empresa). La sede nueva debe existir y estar activa en el tenant. `undefined` = sin cambio.
+   */
+  private async assertContextSiteScope(
+    actor: JwtPayload,
+    tenantPermissions: WfmActorPermissions,
+    currentSiteId: string | null,
+    requestedSiteId: string | null | undefined,
+  ): Promise<void> {
+    const nextSiteId = requestedSiteId === undefined ? currentSiteId : requestedSiteId;
+    if (!tenantPermissions?.includes(AccessPermissionKey.WFM_VISIT_REQUESTS_MANAGE)) {
+      for (const siteId of new Set([currentSiteId, nextSiteId])) {
+        const decision = siteId
+          ? await this.sitePermissionScope.evaluateSite({
+              actorId: actor.sub,
+              siteId,
+              permissionKey: AccessPermissionKey.WFM_VISIT_REQUESTS_MANAGE,
+            })
+          : null;
+        if (decision !== 'ALLOWED') {
+          throw new ForbiddenException(
+            'Sin el permiso wfm.visit_requests.manage sobre la sede actual y la nueva de la solicitud',
+          );
+        }
+      }
+    }
+    if (nextSiteId && nextSiteId !== currentSiteId) {
+      const site = await this.organizationSiteReadPort.findReferenceById(nextSiteId);
+      if (!site?.isActive) {
+        throw new BadRequestException('La sede indicada no existe o no está activa.');
+      }
+    }
   }
 
   private async enrichVisitRequest<T extends VisitRequest>(
@@ -1199,7 +1346,7 @@ export class VisitRequestsService {
 
     const displayNameMap =
       crmIds.length > 0
-        ? await this.expedienteService.findDisplayNamesByIds(manager, crmIds)
+        ? await this.expedienteNames.findDisplayNamesByIds(manager, crmIds)
         : new Map<string, string | null>();
 
     return visitRequests.map((vr, i) => {
@@ -1217,7 +1364,7 @@ export class VisitRequestsService {
 
     const expedienteId = this.resolveCrmExpedienteId(visitRequest);
     if (expedienteId) {
-      return this.expedienteService.findDisplayNameById(expedienteId);
+      return this.expedienteNames.findDisplayNameById(expedienteId);
     }
 
     const opportunityCode = this.resolveCrmOpportunityCode(visitRequest.originLabel);
@@ -1225,8 +1372,7 @@ export class VisitRequestsService {
       return null;
     }
 
-    const match = await this.expedienteService.findDisplayNameByShortCode(opportunityCode);
-    return match?.displayName ?? null;
+    return this.expedienteNames.findDisplayNameByShortCode(opportunityCode);
   }
 
   private async assertEligibleOperationalCandidates(candidateUserIds: string[]): Promise<void> {

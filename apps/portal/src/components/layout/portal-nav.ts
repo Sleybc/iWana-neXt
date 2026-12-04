@@ -23,6 +23,7 @@ import {
 import { useAuth } from '@/components/auth/AuthProvider';
 import {
   EXECUTION_ORDERS_READ_PERMISSIONS,
+  PENDING_VISITS_READ_PERMISSIONS,
   TASKS_READ_PERMISSIONS,
   TICKETS_READ_PERMISSIONS,
 } from '@/components/access-control/permission-groups';
@@ -96,7 +97,9 @@ export const navGroups: NavGroup[] = [
         href: '/dashboard/scheduling',
         label: 'Programación',
         icon: CalendarClock,
-        permission: AccessPermissionKey.WFM_SCHEDULE_READ,
+        // H-11: quien solo lee solicitudes de visita entra por /dashboard/scheduling y el gate de la
+        // raíz lo lleva a Visitas pendientes.
+        permission: PENDING_VISITS_READ_PERMISSIONS,
       },
       {
         href: '/dashboard/operations',

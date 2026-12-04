@@ -41,7 +41,7 @@ describe('Foto congelada de acceso de las rutas de tenant', () => {
     expect(diffSnapshots(fixture, current)).toEqual([...fixture.admittedDifferences].sort());
   });
 
-  it('lista las cuatro diferencias de la ola 0, las dos de la ola 1 y una por cada ola de la 2 a la 8, y ninguna otra (plan)', () => {
+  it('lista las cuatro diferencias de la ola 0, las dos de la ola 1, una por cada ola de la 2 a la 8 y la H-11 de la deuda D2, y ninguna otra (plan)', () => {
     expect(fixture.planDifferences.map((entry) => entry.split(':')[0])).toEqual([
       'RF-ACC-26',
       'RF-ACC-25',
@@ -56,6 +56,7 @@ describe('Foto congelada de acceso de las rutas de tenant', () => {
       'Ola 6 (D-1 a D-5)',
       'Ola 7 (B2, D-1 a D-3 y D-6)',
       'Ola 8 (B3, D-1, D-3 y D-8)',
+      'Deuda D2 (H-11)',
     ]);
   });
 
@@ -98,9 +99,15 @@ describe('Foto congelada de acceso de las rutas de tenant', () => {
         /^route .+ :: (@Roles|@Permissions|guards)$/u.test(entry) &&
         OLA8_ROUTE.test(entry.slice(6).split(' :: ')[0] ?? ''),
     };
+    // Deuda D2 (H-11): `GET /wfm/visit-requests` admite también `wfm.visit_requests.read` (SALES lista).
+    const deudaD2H11 = new Set([
+      'route GET /wfm/visit-requests :: allowed[SALES] gained',
+      'route GET /wfm/visit-requests :: scope',
+    ]);
     expect(
       fixture.admittedDifferences.filter(
         (entry) =>
+          !deudaD2H11.has(entry) &&
           !ola8Route.test(entry) &&
           !ola7Route.test(entry) &&
           !ola3Route.test(entry) &&
@@ -179,7 +186,12 @@ describe('Foto congelada de acceso de las rutas de tenant', () => {
       expect(current.routes[id]?.allowed).toEqual(fixture.routes[id]?.allowed);
       expect(current.routes[id]?.scope).toEqual(fixture.routes[id]?.scope);
     }
-    expect(fixture.admittedDifferences.filter((entry) => entry.endsWith(' :: scope'))).toEqual([]);
+    expect(
+      fixture.admittedDifferences.filter(
+        (entry) =>
+          entry.endsWith(' :: scope') && !entry.startsWith('route GET /wfm/visit-requests '),
+      ),
+    ).toEqual([]);
     expect(Object.values(fixture.routes).filter((route) => route.scope !== undefined)).toHaveLength(
       25,
     );
@@ -210,7 +222,12 @@ describe('Foto congelada de acceso de las rutas de tenant', () => {
       ...Array(6).fill('ACCOUNTANT'),
       ...Array(6).fill('TECHNICIAN'),
     ]);
-    expect(fixture.admittedDifferences.filter((entry) => entry.endsWith(' :: scope'))).toEqual([]);
+    expect(
+      fixture.admittedDifferences.filter(
+        (entry) =>
+          entry.endsWith(' :: scope') && !entry.startsWith('route GET /wfm/visit-requests '),
+      ),
+    ).toEqual([]);
   });
 
   it('la ola 6 solo admite `@Roles` retirado de las 52 rutas, 32 `@Permissions` y el guard de las 19 de impuestos, nunca `allowed`', () => {
@@ -265,7 +282,7 @@ describe('Foto congelada de acceso de las rutas de tenant', () => {
     ).toEqual([]);
   });
 
-  it('la ola 8 solo admite `@Permissions` (B1) y el retiro de `@Roles` y `RolesGuard` (B3) de las 35 rutas, nunca `allowed`', () => {
+  it('la ola 8 solo admite `@Permissions` (B1) y el retiro de `@Roles` y `RolesGuard` (B3) de las 35 rutas, y `allowed` solo en la H-11', () => {
     const ids = Object.keys(current.routes).filter((id) => OLA8_ROUTE.test(id));
     expect(ids).toHaveLength(35);
     // 31 sin `@Permissions` hasta hoy más las dos que pasan de `schedule.read` a `dispatch.read` (SR8-06).
@@ -276,7 +293,11 @@ describe('Foto congelada de acceso de las rutas de tenant', () => {
       expect(current.routes[id]?.roles).toBeNull();
       expect(current.routes[id]?.guards).toContain('PermissionsGuard');
       expect(current.routes[id]?.guards).not.toContain('RolesGuard');
-      expect(current.routes[id]?.permissions).toHaveLength(1);
+      // H-11: la bandeja de solicitudes admite dos claves («cualquiera de»).
+      expect(current.routes[id]?.permissions).toHaveLength(
+        id === 'GET /wfm/visit-requests' ? 2 : 1,
+      );
+      if (id === 'GET /wfm/visit-requests') continue;
       expect({ id, allowed: current.routes[id]?.allowed }).toEqual({
         id,
         allowed: fixture.routes[id]?.allowed,
@@ -286,7 +307,7 @@ describe('Foto congelada de acceso de las rutas de tenant', () => {
       fixture.admittedDifferences.filter(
         (entry) => / :: allowed\[/u.test(entry) && OLA8_ROUTE.test(entry.slice(6)),
       ),
-    ).toEqual([]);
+    ).toEqual(['route GET /wfm/visit-requests :: allowed[SALES] gained']);
   });
 
   it('cubre las categorías internas, SYSTEM_ADMIN e IWANA_SUPPORT y todas las rutas de tenant', () => {

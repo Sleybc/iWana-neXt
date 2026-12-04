@@ -12,6 +12,8 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { Permissions } from '../access-control/decorators/permissions.decorator';
 import { documentRoutePermissions } from '../access-control/decorators/document-route-permissions';
 import { PermissionsGuard } from '../access-control/guards/permissions.guard';
+import { RequestPermissions } from '../access-control/decorators/request-permissions.decorator';
+import { projectVisitRequestSubscriberData } from './services/visit-request-subscriber-projection';
 import { SubscriberUpcomingVisitsService } from './services/subscriber-upcoming-visits.service';
 import { SUBSCRIBER_UPCOMING_VISITS_OPENAPI } from './subscriber-upcoming-visits.openapi';
 import { AudienceGuard } from '../auth/guards/audience.guard';
@@ -41,10 +43,16 @@ export class WfmSubscriberVisitsController {
     status: 403,
     description: 'Token de plataforma o sin el permiso wfm.dispatch.read',
   })
-  listUpcomingVisits(
+  async listUpcomingVisits(
     @Param('subscriberId', ParseUUIDPipe) subscriberId: string,
+    @RequestPermissions() permissions: readonly string[] | undefined,
   ): Promise<SubscriberUpcomingVisitsResponse> {
-    return this.upcomingVisitsService.list(subscriberId);
+    // SECD2-02: la dirección de cada visita sigue el grupo `crm.subscribers.address.list`.
+    const page = await this.upcomingVisitsService.list(subscriberId);
+    return {
+      ...page,
+      items: page.items.map((item) => projectVisitRequestSubscriberData(item, permissions, 'list')),
+    };
   }
 }
 

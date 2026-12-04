@@ -1,5 +1,6 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import {
+  AuditLog,
   resolveMigrationDbCredentials,
   TenantContext,
   VisitRequest,
@@ -9,6 +10,7 @@ import {
 import { AccessPermissionKey, UserRole, WfmWorkType, WorkOrderSourceContext } from '@iwana/shared';
 import { DataSource } from 'typeorm';
 import type { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
+import { AuditService } from '../../audit/audit.service';
 import { VisitRequestsService } from '../services/visit-requests.service';
 import { WorkOrdersService } from '../services/work-orders.service';
 import {
@@ -65,7 +67,7 @@ describeWithDb('WFM — origen TASKS sobre el schema tenant migrado', () => {
       username: credentials.username,
       password: credentials.password,
       database: databaseName,
-      entities: [VisitRequest, WorkOrder, WorkOrderTask],
+      entities: [AuditLog, VisitRequest, WorkOrder, WorkOrderTask],
       migrations: [],
       synchronize: false,
       logging: false,
@@ -100,6 +102,9 @@ describeWithDb('WFM — origen TASKS sobre el schema tenant migrado', () => {
       { findDisplayNamesByIds: jest.fn().mockResolvedValue(new Map()) } as never,
       {} as never,
       { findExpedienteId: jest.fn().mockResolvedValue(null) } as never,
+      new AuditService(dataSource, {} as never),
+      {} as never,
+      {} as never,
     );
   }, 180_000);
 

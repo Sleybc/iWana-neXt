@@ -362,7 +362,10 @@ describe('PendingVisitRequestsView', () => {
     render(<PendingVisitRequestsView />);
 
     expect(await screen.findByText('Modo comercial asistido')).toBeInTheDocument();
-    expect(wfmApi.visitRequests.list).not.toHaveBeenCalled();
+    // ADR-120 D2: con `visit_requests.read` la API entrega las solicitudes CRM; `filter-options`
+    // sigue exigiendo `dispatch.read` y no se pide.
+    await waitFor(() => expect(wfmApi.visitRequests.list).toHaveBeenCalled());
+    expect(wfmApi.visitRequests.filterOptions).not.toHaveBeenCalled();
   });
 
   it('B4: sin `visit_requests.manage` el flujo desde una oportunidad no crea la solicitud', async () => {
@@ -523,5 +526,154 @@ describe('PendingVisitRequestsView', () => {
     expect(wfmApi.visitRequests.list).toHaveBeenCalledWith(
       expect.objectContaining({ page: 2, limit: 20 }),
     );
+  });
+
+  describe('ADR-120 D2: datos del suscriptor restringidos y sede', () => {
+    const OPERATE = [
+      AccessPermissionKey.WFM_DISPATCH_READ,
+      AccessPermissionKey.WFM_VISIT_REQUESTS_READ,
+      AccessPermissionKey.WFM_VISIT_REQUESTS_MANAGE,
+    ];
+
+    async function openFirstDispatch() {
+      const buttons = await screen.findAllByRole('button', { name: /Abrir despacho para/ });
+      fireEvent.click(buttons[0]!);
+    }
+
+    it('dirección null sin permiso de dirección dice «Restringido por tus permisos»', async () => {
+      wfmPermissionsTestState.override = new Set([
+        ...OPERATE,
+        AccessPermissionKey.CRM_SUBSCRIBERS_LIST,
+      ]);
+      wfmApi.visitRequests.list.mockResolvedValue({
+        items: [buildVisitRequest({ address: null })],
+        meta: { total: 1, page: 1, limit: 20, totalPages: 1 },
+      });
+
+      render(<PendingVisitRequestsView />);
+      await openFirstDispatch();
+
+      expect((await screen.findAllByText('Restringido por tus permisos')).length).toBeGreaterThan(
+        0,
+      );
+      expect(screen.queryByText('Sin dirección operativa')).not.toBeInTheDocument();
+    });
+
+    it('dirección null con permiso de dirección es «sin dato», no restricción', async () => {
+      wfmPermissionsTestState.override = new Set([
+        ...OPERATE,
+        AccessPermissionKey.CRM_SUBSCRIBERS_LIST,
+        AccessPermissionKey.CRM_SUBSCRIBERS_ADDRESS_LIST,
+      ]);
+      wfmApi.visitRequests.list.mockResolvedValue({
+        items: [buildVisitRequest({ address: null })],
+        meta: { total: 1, page: 1, limit: 20, totalPages: 1 },
+      });
+
+      render(<PendingVisitRequestsView />);
+      await openFirstDispatch();
+
+      expect(await screen.findByText('Sin dirección operativa')).toBeInTheDocument();
+      expect(screen.queryByText('Restringido por tus permisos')).not.toBeInTheDocument();
+    });
+
+    it('con la dirección restringida no la envía al guardar el contexto (un null la borraría)', async () => {
+      wfmPermissionsTestState.override = new Set(OPERATE);
+      wfmApi.visitRequests.list.mockResolvedValue({
+        items: [
+          buildVisitRequest({
+            originContext: WorkOrderSourceContext.MANUAL,
+            customerDisplayName: null,
+            address: null,
+          }),
+        ],
+        meta: { total: 1, page: 1, limit: 20, totalPages: 1 },
+      });
+      wfmApi.visitRequests.updateContext.mockResolvedValue(buildVisitRequest({ address: null }));
+
+      render(<PendingVisitRequestsView />);
+      await openFirstDispatch();
+      expect(await screen.findByLabelText('Dirección operativa')).toBeDisabled();
+      fireEvent.click(screen.getByRole('button', { name: 'Guardar contexto' }));
+
+      await waitFor(() => expect(wfmApi.visitRequests.updateContext).toHaveBeenCalled());
+      const payload = wfmApi.visitRequests.updateContext.mock.calls[0]?.[1];
+      expect(payload).not.toHaveProperty('address');
+      // B-06: siempre viaja la sede actual de la solicitud.
+      expect(payload).toHaveProperty('organizationSiteId', '77777777-7777-4777-8777-777777777777');
+    });
+
+    it.each([
+      [403, 'Sin el permiso sobre la sede actual', /Tu perfil no cubre la sede actual/],
+      [403, 'Forbidden', /Tu acceso actual no permite guardar cambios/],
+      [400, 'La sede indicada no existe o no está activa.', /no existe o está inactiva/],
+    ])(
+      'guardar el contexto con %s de sede muestra un mensaje claro',
+      async (status, apiMessage, expected) => {
+        wfmPermissionsTestState.override = new Set([
+          ...OPERATE,
+          AccessPermissionKey.CRM_SUBSCRIBERS_ADDRESS_LIST,
+        ]);
+        wfmApi.visitRequests.list.mockResolvedValue({
+          items: [buildVisitRequest({ originContext: WorkOrderSourceContext.MANUAL })],
+          meta: { total: 1, page: 1, limit: 20, totalPages: 1 },
+        });
+        const { ApiError } = jest.requireMock('@/lib/api-client') as {
+          ApiError: new (status: number, code: string, message: string) => Error;
+        };
+        wfmApi.visitRequests.updateContext.mockRejectedValue(
+          new ApiError(status, 'ERR', apiMessage),
+        );
+
+        render(<PendingVisitRequestsView />);
+        await openFirstDispatch();
+        fireEvent.click(await screen.findByRole('button', { name: 'Guardar contexto' }));
+
+        expect(await screen.findByText(expected)).toBeInTheDocument();
+      },
+    );
+
+    it('guardar el contexto envía la sede actual, o null si la solicitud no tiene sede', async () => {
+      wfmPermissionsTestState.override = new Set([
+        ...OPERATE,
+        AccessPermissionKey.CRM_SUBSCRIBERS_ADDRESS_LIST,
+      ]);
+      wfmApi.visitRequests.list.mockResolvedValue({
+        items: [
+          buildVisitRequest({
+            originContext: WorkOrderSourceContext.MANUAL,
+            organizationSiteId: null,
+          }),
+        ],
+        meta: { total: 1, page: 1, limit: 20, totalPages: 1 },
+      });
+      wfmApi.visitRequests.updateContext.mockResolvedValue(buildVisitRequest());
+
+      render(<PendingVisitRequestsView />);
+      await openFirstDispatch();
+      fireEvent.click(await screen.findByRole('button', { name: 'Guardar contexto' }));
+
+      await waitFor(() => expect(wfmApi.visitRequests.updateContext).toHaveBeenCalled());
+      expect(wfmApi.visitRequests.updateContext.mock.calls[0]?.[1]).toHaveProperty(
+        'organizationSiteId',
+        null,
+      );
+    });
+
+    it('sin correo del responsable elegible usa un texto de respaldo y no «undefined»', async () => {
+      wfmPermissionsTestState.override = new Set([
+        ...OPERATE,
+        AccessPermissionKey.WFM_PLANNING_READ,
+      ]);
+      wfmApi.eligibleAssignees.list.mockResolvedValue([
+        buildEligibleAssignee({ email: undefined, firstName: null, lastName: null }),
+      ]);
+
+      render(<PendingVisitRequestsView />);
+      await openFirstDispatch();
+
+      await waitFor(() => expect(wfmApi.eligibleAssignees.list).toHaveBeenCalled());
+      expect(screen.queryByText(/undefined/)).not.toBeInTheDocument();
+    });
   });
 });

@@ -400,6 +400,8 @@ describe('VisitRequestRecommendationPanel - agenda manual', () => {
 
     await waitFor(() => {
       expect(onSaveContext).toHaveBeenCalledWith({
+        // B-06: la sede actual de la solicitud viaja siempre.
+        organizationSiteId: '77777777-7777-4777-8777-777777777777',
         description: null,
         address: null,
         municipality: null,

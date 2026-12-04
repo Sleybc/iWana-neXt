@@ -10,6 +10,7 @@ import {
   WorkOrderStatus,
 } from '@iwana/shared';
 import type { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
+import type { AuditService } from '../../audit/audit.service';
 import type { CrmSubscriberReadPort } from '../../crm/ports/crm-subscriber-read.port';
 import type { ExecutionOrderSchedulingPort } from '../../tasks/ports/execution-order-scheduling.port';
 import type { WfmTenantSettingsReadPort } from '../ports/wfm-tenant-settings-read.port';
@@ -124,6 +125,7 @@ describe('ScheduleEventsService: errores y ciclo de vida', () => {
       conflicts as unknown as ScheduleConflictService,
       workOrders as unknown as WorkOrdersService,
       { findExpedienteId: jest.fn().mockResolvedValue(null) } as unknown as CrmSubscriberReadPort,
+      { logWithin: jest.fn().mockResolvedValue(undefined) } as unknown as AuditService,
       withEoPort ? (eoPort as unknown as ExecutionOrderSchedulingPort) : undefined,
     );
 

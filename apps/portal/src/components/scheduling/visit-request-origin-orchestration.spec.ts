@@ -112,8 +112,13 @@ describe('visit-request-origin-orchestration', () => {
         sector: 'Chapinero',
         latitude: 4.711,
         longitude: -74.0721,
+        // SECD2-01: ni el título ni el origen guardan el nombre del cliente.
+        title: 'Instalación',
+        originLabel: 'Solicitud desde cliente',
       }),
     );
+    const created = JSON.stringify(visitRequestsCreateMock.mock.calls[0]?.[0]);
+    expect(created).not.toContain('Cliente Demo');
     expect(result.href).toBe(
       '/dashboard/scheduling/agenda?source=pending-visits&visitRequestId=vr-001',
     );

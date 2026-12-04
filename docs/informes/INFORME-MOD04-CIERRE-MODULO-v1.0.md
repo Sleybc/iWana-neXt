@@ -242,3 +242,7 @@ Chromium comprobó los cuatro avisos con teclado y toque en un Pixel 7 emulado, 
 La tabla de Facturas conserva el número corto y abre el número oficial en un aviso de iWana. La vista previa de pestaña en Marca ofrece el título completo desde el texto recortado. En pantallas táctiles, «Cambiar imagen» queda visible debajo de la imagen existente.
 
 Chromium comprobó los dos avisos con teclado y toque en un Pixel 7 emulado. También comprobó que «Cambiar imagen» abre el selector de archivos por toque. Pasaron 53 pruebas de las suites revisadas. La prueba de navegador usó datos simulados.
+
+### Área solicitante en Compras
+
+La celda de área solicitante muestra el nombre completo en varias líneas y se retiró el aviso duplicado. La tabla puede recibir foco para desplazarse con las flechas. Chromium comprobó la lectura de un nombre largo con teclado y por toque en un Pixel 7 emulado, con datos simulados. Pasaron siete pruebas de las suites revisadas.
