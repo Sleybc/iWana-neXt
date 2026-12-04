@@ -82,7 +82,12 @@ export function PurchaseRequestsTable({
   }
 
   return (
-    <div className="overflow-x-auto">
+    <div
+      role="region"
+      aria-label="Solicitudes de compra"
+      tabIndex={0}
+      className={`overflow-x-auto ${interactiveFocusClassName}`}
+    >
       <table className="min-w-full text-sm">
         <thead className={portalDataTableHeadRowClassName}>
           <tr>
@@ -132,8 +137,7 @@ export function PurchaseRequestsTable({
                   </Badge>
                 </td>
                 <td
-                  className={portalDataTableCellClassName}
-                  title={request.requestingArea ?? undefined}
+                  className={`${portalDataTableCellClassName} min-w-32 max-w-64 [overflow-wrap:anywhere]`}
                 >
                   {request.requestingArea ?? 'Sin área'}
                 </td>
