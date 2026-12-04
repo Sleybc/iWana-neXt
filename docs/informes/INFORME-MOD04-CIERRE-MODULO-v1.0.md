@@ -224,3 +224,9 @@ Chromium verificó los ocho flujos con datos simulados. Tab mueve el foco entre 
 «Marcar como reportado» usa el diálogo compartido. En Visitas pendientes, el despacho de CRM y el detalle de las demás solicitudes usan su variante lateral. Los paneles reciben el foco al abrirse, admiten el cierre con Escape y devuelven el foco al control de origen cuando existe. Si el panel abre la confirmación de agendamiento, el primer Escape cierra solo esa confirmación.
 
 En local pasaron seis comprobaciones de Chromium con teclado y toque en un Pixel 7 emulado, con datos simulados. También pasó la regresión de agendamiento desde CRM, junto con 42 pruebas del portal y seis del sistema de diseño.
+
+### Marcas de privacidad y responsable de tickets
+
+En Expedientes y en la ficha de Usuarios, cada marca abre su descripción desde la propia etiqueta. En la bandeja de Tickets y en la ficha del usuario, el aviso «Consultar detalles» muestra el responsable completo junto a la información del ticket. Los avisos usan el componente de iWana y admiten teclado y toque.
+
+Chromium comprobó las tres marcas en Expedientes y Usuarios y el nombre completo del responsable en las dos vistas de Tickets. Pasaron seis comprobaciones con teclado y toque en un Pixel 7 emulado, tres regresiones de asignación y 84 pruebas de las suites revisadas. Se usaron datos simulados.

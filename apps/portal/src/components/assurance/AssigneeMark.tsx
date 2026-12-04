@@ -26,7 +26,7 @@ const sizeClassName = {
 
 /**
  * Responsable como iniciales en círculo (spec 2026-11-20 asignación visible, bloque B). El nombre
- * completo va como texto accesible y como `title`; sin responsable, círculo punteado vacío. Las
+ * completo también está en el aviso de detalles del ticket. Sin responsable, círculo punteado vacío. Las
  * iniciales son decorativas: el lector de pantalla oye el rótulo completo una sola vez.
  *
  * Local a Mesa de ayuda: `Avatar` de `@iwana/ui` no tiene tamaño de 20 px ni variante «vacío»;
@@ -46,7 +46,6 @@ export function AssigneeMark({
   return (
     <span
       data-testid="assignee-mark"
-      title={label}
       className={cn(
         'inline-flex min-w-0 items-center gap-1.5',
         showName ? 'max-w-full' : 'shrink-0',

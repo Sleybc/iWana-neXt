@@ -1,6 +1,7 @@
-import { Badge } from '@iwana/ui';
+import { badgeVariants, cn, interactiveFocusClassName } from '@iwana/ui';
 import { ShieldAlert, ShieldCheck, ShieldX } from 'lucide-react';
 import type { PrivacyMark } from '@iwana/shared';
+import { PortalInfoHint } from '@/components/shared/PortalInfoHint';
 import { MARK_LABELS } from './privacy-labels';
 
 const MARK_ICONS: Record<PrivacyMark, typeof ShieldCheck> = {
@@ -29,14 +30,26 @@ export function PrivacyMarks({
         const Icon = MARK_ICONS[mark];
         return (
           <li key={mark}>
-            <Badge
-              variant="warning"
-              title={MARK_DESCRIPTIONS[mark]}
-              className="inline-flex min-h-7 items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium"
+            <PortalInfoHint
+              label={`Consultar marca: ${MARK_LABELS[mark]}`}
+              trigger={
+                <button
+                  type="button"
+                  className={cn(
+                    badgeVariants({ variant: 'warning' }),
+                    interactiveFocusClassName,
+                    'min-h-11 min-w-11 cursor-pointer gap-1.5 text-left',
+                    compact && 'justify-center',
+                  )}
+                >
+                  <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  {!compact && MARK_LABELS[mark]}
+                </button>
+              }
             >
-              <Icon className="h-3.5 w-3.5" aria-hidden="true" />
-              {compact ? <span className="sr-only">{MARK_LABELS[mark]}</span> : MARK_LABELS[mark]}
-            </Badge>
+              <p className="font-semibold">{MARK_LABELS[mark]}</p>
+              <p className="mt-1">{MARK_DESCRIPTIONS[mark]}</p>
+            </PortalInfoHint>
           </li>
         );
       })}

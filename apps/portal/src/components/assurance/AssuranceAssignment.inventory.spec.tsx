@@ -12,7 +12,7 @@
  * Toda aserción sin marca protege CA-7 y no debe cambiar de expectativa.
  */
 import type { ComponentProps } from 'react';
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {
   AccessPermissionKey,
@@ -364,9 +364,13 @@ describe('Inventario W0 · responsable en la fila de la ficha (TicketListItem, b
       );
       const row = screen.getByRole('button', { name: /^Abrir ticket/u });
       // CAMBIA-ASIG-B (ajustada por el bloque B, CA-4): iniciales en círculo; el nombre completo
-      // queda como texto accesible y como `title` del círculo. El rótulo del dato no cambia.
+      // queda como texto accesible y en el aviso de detalles del ticket.
       expect(within(row).getByText(label)).toHaveClass('sr-only');
-      expect(within(row).getByTestId('assignee-mark')).toHaveAttribute('title', label);
+      expect(within(row).getByTestId('assignee-mark')).not.toHaveAttribute('title');
+      fireEvent.click(
+        screen.getByRole('button', { name: `Consultar detalles de ${baseItem.ticketNumber}` }),
+      );
+      expect(within(screen.getByRole('dialog')).getByText(`Responsable: ${label}`)).toBeVisible();
       if (dense) {
         expect(screen.getByText(new RegExp(`Responsable ${label}`))).toBeInTheDocument();
       } else {
@@ -435,15 +439,16 @@ describe('Inventario W0 · bandeja (AssuranceTicketsTable, bloques B y C)', () =
     renderTable();
     expect(screen.getByRole('columnheader', { name: 'Responsable y área' })).toBeInTheDocument();
     // CAMBIA-ASIG-B y CAMBIA-ASIG-C (ajustadas, CA-4 y CA-5): iniciales con nombre accesible y
-    // `title`; con permiso de gestión y `onReassign`, el responsable es un botón. Rótulos iguales.
+    // aviso de detalles; con permiso de gestión y `onReassign`, el responsable es un botón. Rótulos iguales.
     expect(within(rowOf('TK-A')).getByText('Agente Uno')).toBeInTheDocument();
     expect(within(rowOf('TK-NONE')).getByText('Sin asignar')).toBeInTheDocument();
     expect(within(rowOf('TK-GONE')).getByText('Responsable no disponible')).toBeInTheDocument();
     expect(within(rowOf('TK-A')).getByText(/Soporte/)).toBeInTheDocument();
-    expect(within(rowOf('TK-A')).getByTestId('assignee-mark')).toHaveAttribute(
-      'title',
-      'Agente Uno',
+    expect(within(rowOf('TK-A')).getByTestId('assignee-mark')).not.toHaveAttribute('title');
+    fireEvent.click(
+      within(rowOf('TK-A')).getByRole('button', { name: 'Consultar detalles de TK-A' }),
     );
+    expect(within(screen.getByRole('dialog')).getByText('Responsable: Agente Uno')).toBeVisible();
     // Ajuste del usuario (2026-11-20): en la bandeja el nombre también se ve junto a las
     // iniciales, truncado si no cabe; en la ficha (TicketListItem) siguen solo las iniciales.
     expect(within(rowOf('TK-A')).getByText('Agente Uno')).not.toHaveClass('sr-only');

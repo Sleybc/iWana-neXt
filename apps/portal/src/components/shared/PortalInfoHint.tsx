@@ -1,16 +1,18 @@
 'use client';
 
-import { useCallback, useState, type ReactNode } from 'react';
+import { useCallback, useState, type ReactElement, type ReactNode } from 'react';
 import { Info } from 'lucide-react';
 import { Button, Popover, PopoverContent, PopoverTrigger, cn } from '@iwana/ui';
 
 export function PortalInfoHint({
   label,
   text,
+  trigger,
   children,
 }: {
   label: string;
   text?: string;
+  trigger?: ReactElement;
   children: ReactNode;
 }) {
   const [container, setContainer] = useState<HTMLElement | null>(null);
@@ -20,19 +22,23 @@ export function PortalInfoHint({
 
   return (
     <Popover>
-      <PopoverTrigger asChild>
-        <Button
-          ref={setTrigger}
-          type="button"
-          variant="ghost"
-          size={text ? 'sm' : 'icon'}
-          className={cn('min-h-11 min-w-11 shrink-0', text && 'px-2')}
-          onClick={(event) => event.stopPropagation()}
-          aria-label={label}
-        >
-          <Info className="h-4 w-4" aria-hidden />
-          {text}
-        </Button>
+      <PopoverTrigger
+        asChild
+        ref={setTrigger}
+        onClick={(event) => event.stopPropagation()}
+        aria-label={label}
+      >
+        {trigger ?? (
+          <Button
+            type="button"
+            variant="ghost"
+            size={text ? 'sm' : 'icon'}
+            className={cn('min-h-11 min-w-11 shrink-0', text && 'px-2')}
+          >
+            <Info className="h-4 w-4" aria-hidden />
+            {text}
+          </Button>
+        )}
       </PopoverTrigger>
       <PopoverContent
         container={container}

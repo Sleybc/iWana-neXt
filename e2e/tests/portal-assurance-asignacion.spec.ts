@@ -440,7 +440,13 @@ test.describe('Mesa de ayuda — asignación visible', () => {
     });
     await expect(trigger).toBeVisible();
     const mark = trigger.getByTestId('assignee-mark');
-    await expect(mark).toHaveAttribute('title', NOC_NAME);
+    await expect(mark).not.toHaveAttribute('title');
+    const details = row.getByRole('button', { name: 'Consultar detalles de TK-20261120-001' });
+    await details.click();
+    await expect(
+      page.getByRole('dialog', { name: 'Consultar detalles de TK-20261120-001' }),
+    ).toContainText(`Responsable: ${NOC_NAME}`);
+    await page.keyboard.press('Escape');
     await expectInitialsNotClipped(mark, NOC_INITIALS);
     // Nombre visible (no sr-only) junto a las iniciales.
     const visibleName = mark.locator('span.truncate', { hasText: NOC_NAME });
@@ -462,7 +468,12 @@ test.describe('Mesa de ayuda — asignación visible', () => {
     const item = page.locator('li', { hasText: 'TK-20261120-001' }).first();
     await expect(item).toBeVisible();
     const mark = item.getByTestId('assignee-mark').first();
-    await expect(mark).toHaveAttribute('title', NOC_NAME);
+    await expect(mark).not.toHaveAttribute('title');
+    await item.getByRole('button', { name: 'Consultar detalles de TK-20261120-001' }).click();
+    await expect(
+      page.getByRole('dialog', { name: 'Consultar detalles de TK-20261120-001' }),
+    ).toContainText(`Responsable: ${NOC_NAME}`);
+    await page.keyboard.press('Escape');
     await expectInitialsNotClipped(mark, NOC_INITIALS);
     // El nombre no se pinta en la fila estrecha, pero llega al lector de pantalla.
     const srName = mark.locator('span.sr-only', { hasText: NOC_NAME });
@@ -537,8 +548,12 @@ test.describe('Mesa de ayuda — asignación visible', () => {
     const row = inboxRow(page, 'TK-20261120-001');
     await expect(row.getByRole('button', { name: /Cambiar responsable/ })).toHaveCount(0);
     const mark = row.getByTestId('assignee-mark');
-    await expect(mark).toHaveAttribute('title', NOC_NAME);
+    await expect(mark).not.toHaveAttribute('title');
     await expect(mark).toContainText(NOC_NAME);
+    await row.getByRole('button', { name: 'Consultar detalles de TK-20261120-001' }).click();
+    await expect(
+      page.getByRole('dialog', { name: 'Consultar detalles de TK-20261120-001' }),
+    ).toContainText(`Responsable: ${NOC_NAME}`);
   });
 
   test('CA-9: teclado del popover, axe claro/oscuro con el popover abierto y 375 px', async ({

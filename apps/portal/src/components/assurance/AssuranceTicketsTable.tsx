@@ -433,6 +433,7 @@ export function AssuranceTicketsTable({
                                   <p>Cliente: {ticket.requesterDisplayName}</p>
                                 )}
                                 {story && <p className="whitespace-pre-wrap">{story}</p>}
+                                <p>Responsable: {assigneeLabel}</p>
                                 {fieldWork && <p>{fieldWork.label}</p>}
                                 {due?.exactDate && <p>Vence: {due.exactDate}</p>}
                               </div>
