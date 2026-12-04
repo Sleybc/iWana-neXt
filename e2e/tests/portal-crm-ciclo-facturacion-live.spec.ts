@@ -297,6 +297,8 @@ test.describe('MOD05 ciclo de facturación — CA-CF-12 contra Portal y API real
   test.setTimeout(300_000);
 
   test.beforeAll(async () => {
+    // El timeout de hook es el de 30 s por defecto: aprovisionar el tenant y la recuperación con TOTP lo superan.
+    test.setTimeout(300_000);
     try {
       await createDisposableTenant();
     } catch (error) {

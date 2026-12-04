@@ -444,7 +444,7 @@ test.describe('Operaciones — sub-rutas y bandeja de OT (CA-01…CA-07)', () =>
     // Listado con su marco de módulo y su pie numerado (alcance del API: 45).
     await expect(page.getByRole('heading', { name: 'Operaciones' })).toBeVisible();
     await expect(page.getByText('Bandeja de órdenes de ejecución')).toBeVisible();
-    await expect(page.getByRole('button', { name: 'OT-P1-0' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'OT-P1-0', exact: true })).toBeVisible();
     await expect(
       visiblePagerCount(page, 'Mostrando 1–20 de 45 órdenes de ejecución'),
     ).toBeVisible();
@@ -456,7 +456,7 @@ test.describe('Operaciones — sub-rutas y bandeja de OT (CA-01…CA-07)', () =>
     await expect(page).toHaveURL(/\/dashboard\/operations\/execution-orders\?.*status=ASSIGNED/);
 
     // Apertura de la OT desde la fila: el detalle vive en la URL.
-    await page.getByRole('button', { name: 'OT-P1-0' }).click();
+    await page.getByRole('button', { name: 'OT-P1-0', exact: true }).click();
     await expect(page).toHaveURL(/executionOrderId=eo-p1-0/);
     await expect(page.getByRole('heading', { name: 'OT-P1-0' })).toBeVisible();
   });
@@ -489,16 +489,16 @@ test.describe('Operaciones — sub-rutas y bandeja de OT (CA-01…CA-07)', () =>
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto('/dashboard/operations/execution-orders');
 
-    await expect(page.getByRole('button', { name: 'OT-P1-0' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'OT-P1-0', exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Siguiente' }).click();
 
     await expect(page).toHaveURL(/page=2/);
-    await expect(page.getByRole('button', { name: 'OT-P2-0' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'OT-P2-0', exact: true })).toBeVisible();
 
     await page.goBack();
 
     await expect(page).not.toHaveURL(/page=2/);
-    await expect(page.getByRole('button', { name: 'OT-P1-0' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'OT-P1-0', exact: true })).toBeVisible();
   });
 
   test('CA-04: cambiar filtro reinicia a página 1 y lo refleja con replace', async ({ page }) => {
@@ -508,14 +508,14 @@ test.describe('Operaciones — sub-rutas y bandeja de OT (CA-01…CA-07)', () =>
 
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto('/dashboard/operations/execution-orders?page=2');
-    await expect(page.getByRole('button', { name: 'OT-P2-0' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'OT-P2-0', exact: true })).toBeVisible();
 
     await page.getByRole('combobox', { name: 'Estado' }).click();
     await page.getByRole('option', { name: 'Asignada' }).click();
 
     await expect(page).toHaveURL(/status=ASSIGNED/);
     await expect(page).not.toHaveURL(/page=2/);
-    await expect(page.getByRole('button', { name: 'OT-P1-0' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'OT-P1-0', exact: true })).toBeVisible();
   });
 
   test('CA-05: cada tabla monta un solo pie, elegido por randomAccess', async ({ page }) => {
@@ -561,9 +561,9 @@ test.describe('Operaciones — sub-rutas y bandeja de OT (CA-01…CA-07)', () =>
 
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto('/dashboard/operations/execution-orders?status=ASSIGNED&page=2');
-    await expect(page.getByRole('button', { name: 'OT-P2-0' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'OT-P2-0', exact: true })).toBeVisible();
 
-    await page.getByRole('button', { name: 'OT-P2-0' }).click();
+    await page.getByRole('button', { name: 'OT-P2-0', exact: true }).click();
     await expect(page).toHaveURL(/executionOrderId=eo-p2-0/);
     await expect(page.getByRole('heading', { name: 'OT-P2-0' })).toBeVisible();
 
@@ -572,7 +572,7 @@ test.describe('Operaciones — sub-rutas y bandeja de OT (CA-01…CA-07)', () =>
     await expect(page).not.toHaveURL(/executionOrderId=/);
     await expect(page).toHaveURL(/status=ASSIGNED/);
     await expect(page).toHaveURL(/page=2/);
-    await expect(page.getByRole('button', { name: 'OT-P2-0' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'OT-P2-0', exact: true })).toBeVisible();
   });
 
   test('CA-06: cerrar el drawer de tareas conserva filtros, página y orden', async ({ page }) => {
@@ -663,13 +663,13 @@ test.describe('Operaciones — sub-rutas y bandeja de OT (CA-01…CA-07)', () =>
 
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto('/dashboard/operations/execution-orders');
-    await expect(page.getByRole('button', { name: 'OT-P1-0' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'OT-P1-0', exact: true })).toBeVisible();
 
     state.ordersFailNext = true;
     await page.getByRole('button', { name: 'Actualizar' }).click();
 
     await expect(page.getByText('No pudimos cargar la información')).toBeVisible();
-    await expect(page.getByRole('button', { name: 'OT-P1-0' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'OT-P1-0', exact: true })).toBeVisible();
     await expect(page.getByText('Todavía no hay órdenes de ejecución')).toHaveCount(0);
   });
 

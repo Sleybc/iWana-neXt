@@ -11,6 +11,7 @@
  */
 
 import { expect, test } from '@playwright/test';
+import { WFM_ADMIN_PERMISSIONS, WFM_TECHNICIAN_PERMISSIONS } from './helpers/effective-permissions';
 import { seedPortalSession as seedPortalSessionByCookie } from './helpers/portal-session';
 
 const MOCK_TENANT_SLUG = 'tenant-wfm-demo';
@@ -597,10 +598,9 @@ async function setupSchedulingMocks(
           data: {
             userId: role === 'ADMIN' ? 'admin-001' : TECHNICIAN_ID,
             role,
+            // ADR-120 ola 8: Programación decide por las claves de WFM de la plantilla, no por el rol.
             effectivePermissions:
-              role === 'ADMIN'
-                ? ['wfm.schedule.read', 'wfm.schedule.manage']
-                : ['wfm.schedule.read'],
+              role === 'ADMIN' ? [...WFM_ADMIN_PERMISSIONS] : [...WFM_TECHNICIAN_PERMISSIONS],
             recoveryPermissions: [],
             profileSources: [],
           },

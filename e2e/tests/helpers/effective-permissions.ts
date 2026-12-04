@@ -35,6 +35,49 @@ export const ACCESS_SETTINGS_ADMIN_PERMISSIONS = [
   'tenant.settings.manage',
 ] as const;
 
+/**
+ * Claves con las que ADMIN usa la búsqueda global tras la ola 8 de ADR-120 (D-8): la caja sale de
+ * `portal.search.use` y cada grupo, del ítem del menú o la clave de su tipo. Se suma a
+ * `CRM_SUBSCRIBER_KEYS.ADMIN` (suscriptores, oportunidades y contratos).
+ */
+export const PORTAL_SEARCH_ADMIN_PERMISSIONS = [
+  'portal.search.use',
+  'assurance.tickets.read',
+] as const;
+
+/**
+ * Claves de WFM de ADMIN tras la ola 8 de ADR-120: las nueve de Programación más las dos de
+ * tareas que pide crear una solicitud de visita. Espejo de `wfm-permissions.ts` del portal.
+ */
+export const WFM_ADMIN_PERMISSIONS = [
+  'wfm.schedule.read',
+  'wfm.schedule.manage',
+  'wfm.work_orders.execute',
+  'wfm.dispatch.read',
+  'wfm.dispatch.manage',
+  'wfm.visit_requests.read',
+  'wfm.visit_requests.manage',
+  'wfm.planning.read',
+  'wfm.eventualities.manage',
+  'operations.tasks.create',
+  'operations.tasks.manage',
+] as const;
+
+/** Claves de WFM de TECHNICIAN en su plantilla estándar (ola 8): solo lo suyo. */
+export const WFM_TECHNICIAN_PERMISSIONS = [
+  'wfm.schedule.read',
+  'wfm.work_orders.execute',
+  'wfm.planning.read',
+] as const;
+
+/** Claves de Inventario y Compras de NOC en su plantilla estándar (ADR-120 ola 3, migración 231). */
+export const INVENTORY_NOC_PERMISSIONS = [
+  'inventory.stock.read',
+  'inventory.stock.manage',
+  'inventory.purchasing.read',
+  'inventory.purchasing.manage',
+] as const;
+
 export async function mockEffectivePermissions(
   page: Page,
   options: EffectivePermissionsMockOptions,

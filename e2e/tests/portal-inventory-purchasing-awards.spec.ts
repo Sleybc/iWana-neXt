@@ -15,6 +15,7 @@
 
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { AxeBuilder } from '@axe-core/playwright';
+import { INVENTORY_NOC_PERMISSIONS } from './helpers/effective-permissions';
 import { seedPortalSession as seedPortalSessionByCookie } from './helpers/portal-session';
 
 const MOCK_TENANT_SLUG = 'tenant-awards-demo';
@@ -301,6 +302,24 @@ async function setupAwardsMocks(page: import('@playwright/test').Page, state: Aw
             schemaName: 'tenant_awards_001',
             jti: 'jti-noc-awards',
             type: 'tenant',
+          },
+        }),
+      });
+      return;
+    }
+
+    // ADR-120 ola 3: Inventario y Compras se abren con las claves de la plantilla de NOC, no con el rol.
+    if (pathname.endsWith('/access-control/me/effective-permissions') && method === 'GET') {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          data: {
+            userId: NOC_USER_ID,
+            role: 'NOC',
+            effectivePermissions: INVENTORY_NOC_PERMISSIONS,
+            recoveryPermissions: [],
+            profileSources: [],
           },
         }),
       });

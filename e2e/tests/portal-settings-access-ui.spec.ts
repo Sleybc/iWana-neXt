@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
+import { ACCESS_SETTINGS_ADMIN_PERMISSIONS } from './helpers/effective-permissions';
 import { seedPortalSession } from './helpers/portal-session';
 
 function createAccessToken(): string {
@@ -371,16 +372,9 @@ async function setupAccessUiMocks(
           data: {
             userId: 'user-admin',
             role: 'ADMIN',
-            // ADR-120 ola 7 (D-9): lectura con las dos de access-control; escritura y política con las `ADMIN_ONLY`.
-            effectivePermissions: [
-              'settings.read',
-              'access.permissions.read',
-              'access.profiles.read',
-              'access.profiles.manage',
-              'access.assignments.manage',
-              'tenant.read',
-              'tenant.settings.manage',
-            ],
+            // ADR-120 ola 7 (D-9): claves de Accesos. Ola 8 (D-8): `portal.search.use` pinta la búsqueda del
+            // encabezado, que las capturas de referencia incluyen.
+            effectivePermissions: [...ACCESS_SETTINGS_ADMIN_PERMISSIONS, 'portal.search.use'],
             recoveryPermissions: [],
             profileSources: [],
           },

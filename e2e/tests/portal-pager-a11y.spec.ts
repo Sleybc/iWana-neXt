@@ -1141,7 +1141,7 @@ test.describe('PortalTablePager — foco (v2-25) y a11y (v2-34)', () => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto('/dashboard/operations/execution-orders');
 
-    await expect(page.getByRole('button', { name: 'OT-P1-0' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'OT-P1-0', exact: true })).toBeVisible();
     await expect(
       visiblePagerCount(page, 'Mostrando 1–20 de 45 órdenes de ejecución'),
     ).toBeVisible();

@@ -24,7 +24,10 @@ import {
   unwrap,
 } from './helpers/cierre-venta-live';
 import { CRM_SUBSCRIBER_KEYS } from './helpers/crm-subscriber-permissions';
-import { mockEffectivePermissions } from './helpers/effective-permissions';
+import {
+  mockEffectivePermissions,
+  PORTAL_SEARCH_ADMIN_PERMISSIONS,
+} from './helpers/effective-permissions';
 import { seedPortalSession } from './helpers/portal-session';
 
 // ── Sesión sintética (modo simulado) ─────────────────────────────────────────
@@ -650,6 +653,13 @@ function registerScenarios(
 async function setupMock(page: Page): Promise<World & { api: MockApi }> {
   await seedPortalSession(page, { token: buildAccessToken('ADMIN'), tenantSlug: MOCK_TENANT_SLUG });
   const mockApi = await installMockApi(page);
+  // ADR-120 ola 8 (D-8): la caja de búsqueda sale de `portal.search.use` y cada grupo, de sus claves,
+  // no del rol ADMIN.
+  await mockEffectivePermissions(page, {
+    userId: 'user-uuid-admin-test',
+    role: 'ADMIN',
+    effectivePermissions: [...PORTAL_SEARCH_ADMIN_PERMISSIONS, ...CRM_SUBSCRIBER_KEYS.ADMIN],
+  });
 
   return {
     documentText: '10.000.001',
@@ -962,6 +972,7 @@ test.describe('Búsqueda global — API simulada: grupo Usuarios (B11)', () => {
       userId: 'user-uuid-admin-test',
       role: 'ADMIN',
       effectivePermissions: [
+        'portal.search.use',
         'users.read',
         'users.export',
         'users.security.read',
@@ -1024,38 +1035,22 @@ test.describe('Búsqueda global — API simulada: grupo Usuarios (B11)', () => {
   const rolesWithUsersModule = [
     {
       role: 'SUPPORT',
-      permissions: [...CRM_SUBSCRIBER_KEYS.SUPPORT],
+      permissions: ['portal.search.use', ...CRM_SUBSCRIBER_KEYS.SUPPORT],
       subscribersInMenu: true,
-      searches: true,
-      // Con `crm.contracts.read` y `crm.expedientes.list` de su plantilla (ADR-120 ola 5).
-      help: /^Busca suscriptores, contratos y oportunidades, o ve directo a un módulo\.$/u,
+      // Con `crm.contracts.read` y `crm.expedientes.list` de su plantilla (ADR-120 ola 5): los contratos viajan
+      // con los suscriptores y la ayuda no los nombra aparte (`buildHelpText`).
+      help: /^Busca suscriptores y oportunidades, o ve directo a un módulo\.$/u,
     },
     {
       // Auditoría busca contratos (`crm.contracts.read`) y oportunidades (`crm.expedientes.list`), no suscriptores.
       role: 'AUDITOR',
-      permissions: [...CRM_SUBSCRIBER_KEYS.AUDITOR],
+      permissions: ['portal.search.use', ...CRM_SUBSCRIBER_KEYS.AUDITOR],
       subscribersInMenu: false,
-      searches: true,
       help: /^Busca contratos y oportunidades, o ve directo a un módulo\.$/u,
-    },
-    {
-      // Talento humano se queda sin módulos que ver: no consulta y la ayuda solo ofrece «Ir a».
-      role: 'HR',
-      // Plantilla de HR tras la ola 7: sin `users.read`; el conjunto no queda vacío (evita el filtrado estático).
-      permissions: ['settings.read', 'privacy.reference.read', 'organization.sites.read'],
-      subscribersInMenu: false,
-      searches: false,
-      help: /^Ve directo a un módulo\.$/u,
     },
   ] as const;
 
-  for (const {
-    role,
-    permissions,
-    subscribersInMenu,
-    searches,
-    help: expectedHelp,
-  } of rolesWithUsersModule) {
+  for (const { role, permissions, subscribersInMenu, help: expectedHelp } of rolesWithUsersModule) {
     test(`${role}: sin el módulo Usuarios en «Ir a» ni el grupo «Usuarios» en la búsqueda`, async ({
       page,
     }) => {
@@ -1098,17 +1093,10 @@ test.describe('Búsqueda global — API simulada: grupo Usuarios (B11)', () => {
       ).toHaveCount(subscribersInMenu ? 1 : 0);
 
       await input.fill('Carlos Pérez');
-      if (searches) {
-        // El servidor real omite el grupo a quien no tiene `users.read`; la lista tampoco lo pinta.
-        await expect.poll(() => world.api.calls.length).toBeGreaterThanOrEqual(1);
-        await expect(groupOf(page, /^Usuarios/u)).toHaveCount(0);
-        expect((await exposedByList(page)).toLowerCase()).not.toContain('/dashboard/users?abrir=');
-      } else {
-        // Sin nada que buscar para el rol: no hay petición y el texto se resuelve solo con «Ir a».
-        await expect(page.getByRole('status')).toContainText(/Sin resultados|resultado/u);
-        expect(world.api.calls).toHaveLength(0);
-        await expect(groupOf(page, /^Suscriptores|^Usuarios/u)).toHaveCount(0);
-      }
+      // El servidor real omite el grupo a quien no tiene `users.read`; la lista tampoco lo pinta.
+      await expect.poll(() => world.api.calls.length).toBeGreaterThanOrEqual(1);
+      await expect(groupOf(page, /^Usuarios/u)).toHaveCount(0);
+      expect((await exposedByList(page)).toLowerCase()).not.toContain('/dashboard/users?abrir=');
 
       // La ayuda (campo vacío) nombra solo lo que el rol puede buscar, nunca «usuarios».
       await input.fill('');
@@ -1117,6 +1105,44 @@ test.describe('Búsqueda global — API simulada: grupo Usuarios (B11)', () => {
       );
     });
   }
+
+  // Talento humano no recibe `portal.search.use` en su plantilla (ADR-120 ola 8, D-8): el
+  // encabezado no le ofrece la caja ni el botón móvil, y no sale ninguna consulta.
+  test('HR: sin `portal.search.use` el encabezado no ofrece la búsqueda', async ({ page }) => {
+    const world = await setupMock(page);
+    await seedPortalSession(page, { token: buildAccessToken('HR'), tenantSlug: MOCK_TENANT_SLUG });
+    await page.route('**/api/v1/auth/me', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          data: {
+            sub: 'user-uuid-admin-test',
+            email: 'aabbccdd11223344',
+            role: 'HR',
+            tenantId: 'tenant-uuid-test',
+            schemaName: 'tenant_test_isp',
+            jti: 'jti-busqueda-hr',
+            type: 'tenant',
+          },
+        }),
+      });
+    });
+    // Plantilla de HR tras la ola 7: el conjunto no queda vacío (evita el filtrado estático).
+    await mockEffectivePermissions(page, {
+      userId: 'user-uuid-admin-test',
+      role: 'HR',
+      effectivePermissions: ['settings.read', 'privacy.reference.read', 'organization.sites.read'],
+    });
+    await page.goto('/dashboard');
+
+    // El grupo «Administración» del menú solo aparece con los permisos ya resueltos: antes, la
+    // ausencia de la caja no se distingue de «cargando».
+    await expect(page.getByText('Administración', { exact: true })).toBeVisible();
+    await expect(combobox(page)).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Buscar', exact: true })).toHaveCount(0);
+    expect(world.api.calls).toHaveLength(0);
+  });
 });
 
 // ── Modo real ────────────────────────────────────────────────────────────────

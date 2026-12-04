@@ -504,6 +504,11 @@ async function seedUsersAndProfiles(tenant, slug, suffix, adminPassword) {
       ...AUDITOR_CRM_SUBSCRIBER_KEYS,
       // Techo de AUDITOR tras la ola 5 de ADR-120: lista, ficha y soportes; `manage` ya es de SALES y SUPPORT.
       ...AUDITOR_CRM_EXPEDIENTES_KEYS,
+      // Contratos y cotizaciones de la plantilla AUDITOR (ola 5) y la búsqueda por documento de
+      // oportunidades (ola 7, D-8bis): `CRM_SUBSCRIBER_KEYS.AUDITOR` del helper E2E las exige.
+      'crm.contracts.read',
+      'crm.quotes.read',
+      'crm.subscribers.lookup',
       'commercial.catalog.read',
     ];
     const auditorCrmProfile = await ensureCustomProfile(

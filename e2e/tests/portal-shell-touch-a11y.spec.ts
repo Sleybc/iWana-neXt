@@ -4,6 +4,7 @@
  */
 import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
+import { mockEffectivePermissions } from './helpers/effective-permissions';
 import { evidenceDir } from './helpers/evidence';
 import { seedPortalSession } from './helpers/portal-session';
 
@@ -124,6 +125,12 @@ test.describe('Portal shell — touch targets + evidencia visual', () => {
       tenantSlug: MOCK_TENANT_SLUG,
     });
     await setupShellMocks(page);
+    // ADR-120 ola 8 (D-8): el botón «Buscar» del encabezado sale de `portal.search.use`, no del rol ADMIN.
+    await mockEffectivePermissions(page, {
+      userId: 'user-uuid-admin-test',
+      role: 'ADMIN',
+      effectivePermissions: ['portal.search.use'],
+    });
   });
 
   test('hitboxes ≥ 44 px a 375 + capturas claro/oscuro', async ({ page }) => {

@@ -983,6 +983,11 @@ async function setupTask8Mocks(page: import('@playwright/test').Page, state: Flo
             'operations.tasks.read',
             'operations.execution_orders.read',
             'wfm.schedule.read',
+            // ADR-120 ola 8: sin `wfm.dispatch.read` la agenda solo muestra lo asignado al propio usuario y
+            // sin `wfm.planning.read` no lista responsables. La plantilla de SUPPORT trae ambas (y también
+            // las de gestión, que aquí se omiten a propósito).
+            'wfm.dispatch.read',
+            'wfm.planning.read',
             'inventory.stock.read',
           ],
           recoveryPermissions: [],

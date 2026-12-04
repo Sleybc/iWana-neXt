@@ -174,7 +174,8 @@ async function setupMocks(page: Page) {
       return route.fulfill({
         json: {
           data: {
-            effectivePermissions: [...CRM_SUBSCRIBER_KEYS.ADMIN],
+            // ADR-120 ola 7 (D-9): el prefijo telefónico sale de `GET /tenants/me`, que decide `tenant.read`.
+            effectivePermissions: [...CRM_SUBSCRIBER_KEYS.ADMIN, 'tenant.read'],
             isAdmin: true,
           },
         },

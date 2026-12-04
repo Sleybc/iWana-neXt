@@ -284,6 +284,8 @@ async function setupMocks(
     'assurance.dashboard.read',
     'assurance.sla_policies.read',
     'wfm.schedule.read',
+    // ADR-120 ola 8: las próximas visitas piden también `wfm.dispatch.read`, que la plantilla de SUPPORT trae.
+    'wfm.dispatch.read',
   ];
   const calls = {
     tickets: [] as string[],
@@ -658,7 +660,8 @@ test.describe('MOD05 · pestaña Soporte', () => {
     await expect(withFiles).toBeVisible();
     const clip = withFiles.getByTestId('ticket-attachment-clip');
     await expect(clip).toBeVisible();
-    await expect(clip).toHaveAttribute('title', 'Con 3 adjuntos');
+    // El clip declara «Con 3 adjuntos» con texto solo para lectores de pantalla, ya no con `title`.
+    await expect(clip).toContainText('Con 3 adjuntos');
     await expect(clip).toContainText('3');
 
     const withoutFiles = page.getByRole('button', {

@@ -342,6 +342,10 @@ async function setupCalendarMocks(page: Page) {
             'organization.hours.manage',
             // ADR-120 ola 7 (D-9): la ficha de la empresa del menú sale de `tenant.read`.
             'tenant.read',
+            // ADR-120 ola 8 (D-3): las eventualidades se leen con `wfm.dispatch.read` y se editan con
+            // `wfm.eventualities.manage`, ya no por el rol ADMIN.
+            'wfm.dispatch.read',
+            'wfm.eventualities.manage',
           ],
           recoveryPermissions: [],
           profileSources: [],
