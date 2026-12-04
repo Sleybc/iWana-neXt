@@ -488,6 +488,12 @@ export class OrganizationService {
         [...new Set([...previous, ...dto.assignments].map((entry) => entry.userId))],
         auditContext,
       );
+      // B-16: solo las altas; una baja de quien ya está inactivo debe seguir siendo posible.
+      await this.accessEscalationService.assertInternalActiveUsers(
+        qr.manager,
+        ctx.tenantId,
+        dto.assignments.filter((entry) => entry.isActive !== false).map((entry) => entry.userId),
+      );
 
       if (previous.length > 0) {
         const today = this.currentDate();

@@ -1,7 +1,13 @@
-import { ForbiddenException, Injectable } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
 import { User } from '@iwana/db';
-import { AccessPermissionKey, isAdminOnlyPermissionKey, UserRole, UserStatus } from '@iwana/shared';
-import type { EntityManager } from 'typeorm';
+import {
+  AccessPermissionKey,
+  isAdminOnlyPermissionKey,
+  isInternalUserRole,
+  UserRole,
+  UserStatus,
+} from '@iwana/shared';
+import { In, type EntityManager } from 'typeorm';
 import { EffectivePermissionsService } from './effective-permissions.service';
 
 /** Quien ejecuta un cambio de acceso. El tipo sale del token verificado, nunca del rol (SR-4). */
@@ -102,6 +108,32 @@ export class AccessEscalationService {
     if (ceiling === null || input.userIds.length === 0) return;
     if (input.userIds.includes(input.actorId) || !input.actorHasSiteScope) {
       throw escalationForbidden();
+    }
+  }
+
+  /**
+   * B-16: el alcance de sede solo se da a usuarios internos activos del tenant. Un usuario que no
+   * existe, está borrado, inactivo o es externo falla igual, sin decir cuál (no es un oráculo de ids).
+   */
+  async assertInternalActiveUsers(
+    manager: EntityManager,
+    tenantId: string,
+    userIds: readonly string[],
+  ): Promise<void> {
+    const wanted = [...new Set(userIds)];
+    if (wanted.length === 0) return;
+    const users = await manager.find(User, {
+      where: { tenantId, id: In(wanted) },
+      select: ['id', 'role', 'status'],
+    });
+    const eligible = users.filter(
+      (user) => user.status === UserStatus.ACTIVE && isInternalUserRole(user.role),
+    );
+    if (eligible.length !== wanted.length) {
+      throw new BadRequestException({
+        code: 'SITE_ASSIGNEE_NOT_ELIGIBLE',
+        message: 'Solo puedes asignar a una sede a usuarios internos activos de la empresa.',
+      });
     }
   }
 }

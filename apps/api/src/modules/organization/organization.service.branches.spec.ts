@@ -27,6 +27,7 @@ describe('OrganizationService: ramas de sedes, horarios y excepciones', () => {
   const escalation = {
     ceilingFor: jest.fn().mockResolvedValue(null),
     assertSiteScopeWithin: jest.fn(),
+    assertInternalActiveUsers: jest.fn().mockResolvedValue(undefined),
   };
   const service = new OrganizationService({} as never, audit as never, escalation as never);
 
@@ -558,6 +559,35 @@ describe('OrganizationService: ramas de sedes, horarios y excepciones', () => {
       )![1] as Record<string, unknown>;
       expect(created).toMatchObject({ userId: userA, isActive: true, validTo: null });
       expect(created['validFrom']).toMatch(/^\d{4}-\d{2}-\d{2}$/u);
+    });
+
+    it('asignaciones: solo valida a quien queda activo y, si alguno no es elegible, no escribe (B-16)', async () => {
+      const userB = '22222222-2222-4222-8222-222222222222';
+      const assignments = [
+        { userId: userA, assignmentType: OrganizationSiteAssignmentType.HOME_SITE },
+        {
+          userId: userB,
+          assignmentType: OrganizationSiteAssignmentType.HOME_SITE,
+          isActive: false,
+        },
+      ];
+      await service.replaceAssignments(
+        'site-1',
+        { assignments } as never,
+        { userId: 'u1' } as never,
+      );
+      expect(escalation.assertInternalActiveUsers).toHaveBeenLastCalledWith(
+        manager,
+        expect.any(String),
+        [userA],
+      );
+
+      manager.save.mockClear();
+      escalation.assertInternalActiveUsers.mockRejectedValueOnce(new BadRequestException());
+      await expect(
+        service.replaceAssignments('site-1', { assignments } as never, { userId: 'u1' } as never),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(manager.save).not.toHaveBeenCalled();
     });
 
     it('asignaciones: sin previas ni nuevas no escribe y 404 si la sede no existe', async () => {

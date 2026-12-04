@@ -87,18 +87,6 @@ export const PORTAL_SEARCH_GROUP_TYPES = [
 ] as const;
 export type PortalSearchGroupType = (typeof PORTAL_SEARCH_GROUP_TYPES)[number];
 
-/**
- * Roles de tenant que pueden buscar cada grupo (ADR-119 D5): única fuente para los proveedores del
- * API y para el portal. Ya no queda ningún grupo con techo de rol: `ip_assignment` no figura (ningún
- * proveedor lo produce en la fase 1) y el resto lo decide el permiso (`crm.subscribers.list`,
- * `crm.contracts.read`, `crm.expedientes.list`, `billing.invoices.read`, `inventory.stock.read`, la
- * lectura «todas» o «asignadas» de tickets y órdenes, y `users.read` para `user`; ADR-120 D4, D-7,
- * ola 4 D-9, ola 5 D-5 y ola 7 D-8).
- */
-export const PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP = {} as const satisfies Partial<
-  Record<PortalSearchGroupType, readonly UserRole[]>
->;
-
 export const PORTAL_SEARCH_GROUP_STATUSES = ['ok', 'error', 'timeout'] as const;
 export type PortalSearchGroupStatus = (typeof PORTAL_SEARCH_GROUP_STATUSES)[number];
 

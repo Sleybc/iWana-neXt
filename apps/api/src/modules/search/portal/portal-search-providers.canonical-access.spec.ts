@@ -1,8 +1,5 @@
-import {
-  AccessPermissionKey,
-  PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP,
-  UserRole,
-} from '@iwana/shared';
+import * as shared from '@iwana/shared';
+import { AccessPermissionKey, UserRole } from '@iwana/shared';
 import { PERMISSIONS_KEY } from '../../access-control/decorators/permissions.decorator';
 import { AssuranceController } from '../../assurance/assurance.controller';
 import { TicketsPortalSearchProvider } from '../../assurance/tickets-portal-search.provider';
@@ -109,21 +106,8 @@ describe('Proveedores de búsqueda del portal ↔ listado canónico (ADR-119 D5)
     },
   );
 
-  it('el contrato compartido ya no trae los grupos de contratos, oportunidades, facturas, equipos, tickets ni órdenes', () => {
-    for (const group of [
-      'contract',
-      'opportunity',
-      'invoice',
-      'equipment',
-      'ticket',
-      'execution_order',
-    ])
-      expect(Object.keys(PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP)).not.toContain(group);
-  });
-
-  it('el contrato compartido ya no trae ningún grupo con techo de rol (ola 7, D-8)', () => {
-    expect(PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP).toEqual({});
-    expect(Object.keys(PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP)).not.toContain('user');
+  it('el contrato compartido ya no exporta un techo de roles por grupo (B-24)', () => {
+    expect(shared).not.toHaveProperty('PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP');
   });
 
   // ADR-120 ola 1: suscriptores sale del techo de roles; lo gobiernan `crm.subscribers.list` y
@@ -138,10 +122,6 @@ describe('Proveedores de búsqueda del portal ↔ listado canónico (ADR-119 D5)
       ...portalSearchPermissionKeys(subscribers),
     ]);
     expect(subscribers.requiredPermission).toBe(AccessPermissionKey.CRM_SUBSCRIBERS_LIST);
-  });
-
-  it('el contrato compartido ya no trae el grupo de suscriptores', () => {
-    expect(Object.keys(PORTAL_SEARCH_REQUIRED_ROLES_BY_GROUP)).not.toContain('subscriber');
   });
 
   it('TECHNICIAN y AUDITOR no tienen el grupo de suscriptores: su plantilla no trae crm.subscribers.list', () => {

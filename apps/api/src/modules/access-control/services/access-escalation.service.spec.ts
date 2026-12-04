@@ -1,4 +1,4 @@
-import { ForbiddenException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { AccessPermissionKey, isAdminOnlyPermissionKey, UserRole, UserStatus } from '@iwana/shared';
 import { AccessEscalationService } from './access-escalation.service';
 import type { EffectivePermissionsService } from './effective-permissions.service';
@@ -169,6 +169,44 @@ describe('AccessEscalationService (RF-ACC-27, ADR-120 D3.5)', () => {
           actorHasSiteScope: false,
         }),
       ).not.toThrow();
+    });
+  });
+
+  describe('usuarios elegibles para una sede (B-16)', () => {
+    const run = async (
+      rows: Array<{ id: string; role: string; status: string }>,
+      ids: string[],
+    ) => {
+      const { service } = setup(null, {});
+      const manager = { find: jest.fn().mockResolvedValue(rows) };
+      await service.assertInternalActiveUsers(manager as never, 't', ids);
+      return manager;
+    };
+
+    it('acepta usuarios internos activos, también repetidos, y no consulta con lista vacía', async () => {
+      const manager = await run(
+        [
+          { id: 'a', role: UserRole.SUPPORT, status: UserStatus.ACTIVE },
+          { id: 'b', role: UserRole.ADMIN, status: UserStatus.ACTIVE },
+        ],
+        ['a', 'b', 'a'],
+      );
+      expect(manager.find).toHaveBeenCalledTimes(1);
+      expect((await run([], [])).find).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['inactivo', [{ id: 'a', role: UserRole.SUPPORT, status: UserStatus.INACTIVE }]],
+      ['externo', [{ id: 'a', role: UserRole.SUBSCRIBER, status: UserStatus.ACTIVE }]],
+      ['inexistente o de otro tenant o borrado', []],
+    ])('rechaza a un usuario %s con el mismo error', async (_name, rows) => {
+      await expect(run(rows, ['a'])).rejects.toBeInstanceOf(BadRequestException);
+    });
+
+    it('rechaza si uno solo de varios no es elegible', async () => {
+      await expect(
+        run([{ id: 'a', role: UserRole.SUPPORT, status: UserStatus.ACTIVE }], ['a', 'b']),
+      ).rejects.toMatchObject({ response: { code: 'SITE_ASSIGNEE_NOT_ELIGIBLE' } });
     });
   });
 });

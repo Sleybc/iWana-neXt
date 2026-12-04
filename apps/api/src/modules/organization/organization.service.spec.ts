@@ -39,6 +39,7 @@ describe('OrganizationService', () => {
   const accessEscalationMock = {
     ceilingFor: jest.fn().mockResolvedValue(null),
     assertSiteScopeWithin: jest.fn(),
+    assertInternalActiveUsers: jest.fn().mockResolvedValue(undefined),
   };
 
   beforeEach(async () => {
@@ -666,11 +667,21 @@ describe('OrganizationService', () => {
             ? { id: 'actor', role: 'SUPPORT', status: 'ACTIVE' }
             : { id: siteId, tenantId: 'tenant-test' },
         ),
-        find: jest
-          .fn()
-          .mockResolvedValue(
-            options.previousUserIds.map((userId) => ({ userId, isActive: true, validTo: null })),
-          ),
+        // Los usuarios consultados por B-16 son todos elegibles; lo demás son las asignaciones previas.
+        find: jest.fn(
+          async (entity: { name?: string }, query?: { where?: { id?: { value: string[] } } }) =>
+            entity?.name === 'User'
+              ? (query?.where?.id?.value ?? []).map((id) => ({
+                  id,
+                  role: 'SUPPORT',
+                  status: 'ACTIVE',
+                }))
+              : options.previousUserIds.map((userId) => ({
+                  userId,
+                  isActive: true,
+                  validTo: null,
+                })),
+        ),
         count: jest.fn().mockResolvedValue(options.actorScopeCount),
         save: jest.fn(),
         create: jest.fn((_entity: unknown, value: unknown) => value),

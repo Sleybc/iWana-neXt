@@ -572,38 +572,6 @@ export class VisitRequestsService {
   }
 
   /**
-   * Versión idempotente de createVisitRequest.
-   *
-   * Si ya existe una visita activa (no-terminal) para el mismo origen,
-   * retorna la visita existente en vez de lanzar ConflictException.
-   * Esto evita que callers como el flujo de tickets tengan que manejar
-   * el error — simplemente obtienen la visita que ya existe.
-   *
-   * F4.3 — requestFieldService idempotente (V8).
-   */
-  async requestFieldService(
-    input: CreateVisitRequestInput,
-    actor: JwtPayload,
-    tenantPermissions: WfmActorPermissions,
-  ): Promise<VisitRequestResponse> {
-    try {
-      return await this.createVisitRequest(input, actor, tenantPermissions);
-    } catch (error) {
-      if (error instanceof ConflictException) {
-        const body = error.getResponse() as {
-          error?: string;
-          activeVisitRequestId?: string;
-        };
-        if (body?.error === 'DUPLICATE_ACTIVE_WORK' && body?.activeVisitRequestId) {
-          // Idempotente: retornar la visita existente en vez de propagar el error.
-          return this.getVisitRequestById(body.activeVisitRequestId, tenantPermissions);
-        }
-      }
-      throw error;
-    }
-  }
-
-  /**
    * `tenantPermissions` son los de empresa, sin sede (SR8-02): deciden el origen y si el actor
    * opera cualquier sede. Sin `wfm.visit_requests.manage` de empresa, el perfil de sede debe
    * cubrir la sede actual de la solicitud y la nueva (B-06).

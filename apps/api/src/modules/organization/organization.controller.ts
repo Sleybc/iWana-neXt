@@ -181,6 +181,10 @@ export class OrganizationController {
   @SiteScopedPermissions({ from: 'params', key: 'siteId' })
   @ApiOperation({ summary: 'Reemplazar asignaciones activas de usuarios para una sede' })
   @ApiResponse({ status: 200, description: 'Asignaciones actualizadas.' })
+  @ApiResponse({
+    status: 400,
+    description: 'Algún usuario no es interno activo de la empresa (`SITE_ASSIGNEE_NOT_ELIGIBLE`).',
+  })
   async replaceAssignments(
     @Param('siteId', ParseUUIDPipe) siteId: string,
     @Body(new ZodValidationPipe(replaceSiteAssignmentsSchema)) dto: ReplaceSiteAssignmentsDto,
