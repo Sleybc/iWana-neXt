@@ -89,20 +89,34 @@ interface Harness {
 }
 
 function build(
-  options: { principal?: User | null; activeAdmins?: User[]; existingByEmail?: User | null } = {},
+  options: {
+    principal?: User | null;
+    activeAdmins?: User[];
+    existingByEmail?: User | null;
+    /** Objetivo de `SUSPEND` o `DEMOTE`; se busca por id junto con el principal. */
+    target?: User | null;
+    principalId?: string | null;
+  } = {},
 ): Harness {
   const principal = options.principal === undefined ? user() : options.principal;
   const activeAdmins = options.activeAdmins ?? [];
   const manager: Record<string, jest.Mock> = {
-    findOne: jest.fn(async (_entity: unknown, query: { where: Record<string, unknown> }) =>
-      'id' in query.where ? principal : (options.existingByEmail ?? null),
-    ),
+    findOne: jest.fn(async (_entity: unknown, query: { where: Record<string, unknown> }) => {
+      if (!('id' in query.where)) return options.existingByEmail ?? null;
+      if (options.target === undefined) return principal;
+      return [principal, options.target].find((u) => u?.id === query.where['id']) ?? null;
+    }),
     find: jest.fn(async () => activeAdmins),
     create: jest.fn((_entity: unknown, data: object) => ({ id: 'nuevo-admin', ...data })),
     save: jest.fn(async (_entity: unknown, entity: unknown) => entity),
     update: jest.fn(async () => ({ affected: 1 })),
     // Lectura del principal en la misma transacción (public.tenants).
-    query: jest.fn(async () => [{ principal_admin_user_id: principal?.id ?? null }]),
+    query: jest.fn(async () => [
+      {
+        principal_admin_user_id:
+          options.principalId !== undefined ? options.principalId : (principal?.id ?? null),
+      },
+    ]),
   };
   mockRunInTenantSchema.mockImplementation(
     async (_ds: unknown, _schema: string, run: (qr: { manager: typeof manager }) => unknown) =>
@@ -124,6 +138,8 @@ function build(
       .fn()
       .mockReturnValue([{ userId: 'x', added: ['users.manage'], removed: [] }]),
     assignStandardTemplateWithin: jest.fn().mockResolvedValue('tpl-admin'),
+    deactivateUserProfilesWithin: jest.fn().mockResolvedValue([]),
+    assertAdminRemainsWithin: jest.fn().mockResolvedValue(undefined),
   };
   const effective = { invalidateUserPermissions: jest.fn().mockResolvedValue(undefined) };
   const audit = { logWithin: jest.fn().mockResolvedValue(undefined) };
@@ -505,6 +521,276 @@ describe('TenantAdminRecoveryService', () => {
       });
       expect(error).toHaveBeenCalled();
       error.mockRestore();
+    });
+  });
+  describe('contención de un ADMIN comprometido (ADR-120 D-7.4bis, A1)', () => {
+    const TARGET_ID = '00000000-0000-4000-a000-0000000000c1';
+    const OTHER_ADMIN = user({
+      id: '00000000-0000-4000-a000-0000000000d1',
+      email: 'otro@empresa-demo.test',
+      status: UserStatus.ACTIVE,
+    });
+    const target = (overrides: Partial<User> = {}) =>
+      user({
+        id: TARGET_ID,
+        email: 'comprometido@empresa-demo.test',
+        status: UserStatus.ACTIVE,
+        ...overrides,
+      });
+    const suspend = (overrides: Record<string, unknown> = {}) =>
+      input({ action: 'SUSPEND', targetUserId: TARGET_ID, ...overrides });
+    const demote = (overrides: Record<string, unknown> = {}) =>
+      input({
+        action: 'DEMOTE',
+        targetUserId: TARGET_ID,
+        targetCategory: UserRole.NOC,
+        ...overrides,
+      });
+    const harness = (t: User | null = target(), extra: Parameters<typeof build>[0] = {}) =>
+      build({
+        principal: user({ id: PRINCIPAL_ID, status: UserStatus.ACTIVE }),
+        target: t,
+        activeAdmins: [OTHER_ADMIN, ...(t ? [t] : [])],
+        ...extra,
+      });
+
+    it('SUSPEND: desactiva, revoca sesiones, bloquea antes de leer y no entrega clave', async () => {
+      const h = harness();
+      const result = await h.service.recover(suspend());
+
+      expect(result).toMatchObject({
+        outcome: 'SUSPENDED',
+        adminEmail: 'comprometido@empresa-demo.test',
+      });
+      expect(result.temporaryPassword).toBeUndefined();
+      expect(result.expiresAt).toBeUndefined();
+      expect(h.manager['query']).toHaveBeenCalledWith(expect.stringMatching(/FOR UPDATE$/), [
+        TENANT_ID,
+      ]);
+      expect((h.manager['save']!.mock.calls[0]![1] as User).status).toBe(UserStatus.INACTIVE);
+      expect(h.authService.revokeUserRefreshTokensWithin).toHaveBeenCalledWith(
+        h.manager,
+        TARGET_ID,
+        'ADMIN',
+      );
+      expect(h.accessControl['assertAdminRemainsWithin']).toHaveBeenCalledWith(
+        h.manager,
+        TENANT_ID,
+        {
+          userId: TARGET_ID,
+          nextStatus: UserStatus.INACTIVE,
+        },
+      );
+      expect(
+        h.accessControl['lockAdminGovernanceWithin']!.mock.invocationCallOrder[0],
+      ).toBeLessThan(h.manager['findOne']!.mock.invocationCallOrder[0]!);
+      expect(h.effective.invalidateUserPermissions).toHaveBeenCalledWith(TENANT_ID, TARGET_ID);
+    });
+
+    it('SUSPEND: auditoría doble con actorType=platform, motivo y delta; y aviso a los ADMIN restantes sin datos', async () => {
+      const h = harness();
+      await h.service.recover(suspend());
+      await new Promise(setImmediate);
+
+      const tenantAudit = h.audit.logWithin.mock.calls[0]![0];
+      const platformAudit = h.platformAudit.logWithin.mock.calls[0]![0];
+      for (const entry of [tenantAudit, platformAudit]) {
+        expect(entry).toMatchObject({
+          entityId: TARGET_ID,
+          userId: OPERATOR_ID,
+          oldValue: { role: UserRole.ADMIN, status: UserStatus.ACTIVE },
+          newValue: expect.objectContaining({
+            actorType: 'platform',
+            outcome: 'SUSPENDED',
+            action: 'SUSPEND',
+            reason: REASON,
+            permissionDelta: expect.any(Array),
+          }),
+        });
+      }
+      const recipients = h.mailer.sendMail.mock.calls.map((c) => (c[0] as { to: string }).to);
+      expect(recipients).toEqual([OTHER_ADMIN.email]);
+      const mail = JSON.stringify(h.mailer.sendMail.mock.calls[0]![0]);
+      expect(mail).not.toContain(REASON);
+      expect(mail).not.toContain('comprometido@');
+      expect(mail).toContain('desactivó');
+    });
+
+    it('DEMOTE: cambia la categoría, desactiva todas sus asignaciones, asigna solo la plantilla destino y revoca sesiones', async () => {
+      const h = harness();
+      const result = await h.service.recover(demote());
+
+      expect(result.outcome).toBe('DEMOTED');
+      expect(result.temporaryPassword).toBeUndefined();
+      expect((h.manager['save']!.mock.calls[0]![1] as User).role).toBe(UserRole.NOC);
+      expect(h.accessControl['deactivateUserProfilesWithin']).toHaveBeenCalledWith(
+        h.manager,
+        TENANT_ID,
+        TARGET_ID,
+      );
+      expect(h.accessControl['assignStandardTemplateWithin']).toHaveBeenCalledWith(
+        h.manager,
+        TENANT_ID,
+        TARGET_ID,
+        UserRole.NOC,
+      );
+      expect(
+        h.accessControl['deactivateUserProfilesWithin']!.mock.invocationCallOrder[0],
+      ).toBeLessThan(h.accessControl['assignStandardTemplateWithin']!.mock.invocationCallOrder[0]!);
+      // Sin `replaceStandardTemplateWithin`: no levanta suspensiones ni conserva roles propios.
+      expect(h.accessControl['replaceStandardTemplateWithin']).toBeUndefined();
+      expect(h.accessControl['assertAdminRemainsWithin']).toHaveBeenCalledWith(
+        h.manager,
+        TENANT_ID,
+        {
+          userId: TARGET_ID,
+          nextRole: UserRole.NOC,
+        },
+      );
+      expect(h.authService.revokeUserRefreshTokensWithin).toHaveBeenCalledWith(
+        h.manager,
+        TARGET_ID,
+        'ADMIN',
+      );
+      expect(h.audit.logWithin.mock.calls[0]![0]).toMatchObject({
+        newValue: expect.objectContaining({
+          outcome: 'DEMOTED',
+          role: UserRole.NOC,
+          reason: REASON,
+        }),
+      });
+      expect(h.platformAudit.logWithin).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ['la categoría ADMIN', { targetCategory: UserRole.ADMIN }],
+      ['una categoría externa', { targetCategory: UserRole.SUBSCRIBER }],
+      ['una categoría inexistente', { targetCategory: 'SYSTEM_ADMIN' }],
+    ])('DEMOTE a %s → 400 sin escribir', async (_name, extra) => {
+      const h = harness();
+      await expect(h.service.recover(demote(extra))).rejects.toMatchObject({
+        status: 400,
+        response: { code: 'TENANT_ADMIN_CONTAINMENT_CATEGORY_INVALID' },
+      });
+      expect(h.manager['save']).not.toHaveBeenCalled();
+      expect(h.audit.logWithin).not.toHaveBeenCalled();
+    });
+
+    it('sin targetUserId, o DEMOTE sin categoría → 400 antes de gastar un intento', async () => {
+      const h = harness();
+      await expect(h.service.recover(input({ action: 'SUSPEND' }))).rejects.toMatchObject({
+        status: 400,
+      });
+      await expect(
+        h.service.recover(input({ action: 'DEMOTE', targetUserId: TARGET_ID })),
+      ).rejects.toMatchObject({ status: 400 });
+      expect(h.redis.eval).not.toHaveBeenCalled();
+    });
+
+    it('el principal no se toca: 409 en ambas acciones, sin escribir', async () => {
+      const h = harness(target({ id: PRINCIPAL_ID }));
+      for (const body of [
+        suspend({ targetUserId: PRINCIPAL_ID }),
+        demote({ targetUserId: PRINCIPAL_ID }),
+      ]) {
+        await expect(
+          h.service.recover({ ...body, idempotencyKey: `k-${Math.random()}` }),
+        ).rejects.toMatchObject({
+          status: 409,
+          response: { code: 'TENANT_ADMIN_CONTAINMENT_TARGET_IS_PRINCIPAL' },
+        });
+      }
+      expect(h.manager['save']).not.toHaveBeenCalled();
+    });
+
+    it('un objetivo que no es ADMIN → 409', async () => {
+      const h = harness(target({ role: UserRole.NOC }));
+      await expect(h.service.recover(suspend())).rejects.toMatchObject({
+        status: 409,
+        response: { code: 'TENANT_ADMIN_CONTAINMENT_TARGET_NOT_ADMIN' },
+      });
+      expect(h.manager['save']).not.toHaveBeenCalled();
+    });
+
+    it('un objetivo de otra empresa (no existe en este schema) → 404', async () => {
+      const h = harness(null);
+      await expect(h.service.recover(suspend())).rejects.toMatchObject({ status: 404 });
+      expect(h.manager['save']).not.toHaveBeenCalled();
+    });
+
+    it('SUSPEND sobre un ADMIN ya desactivado → 409', async () => {
+      const h = harness(target({ status: UserStatus.INACTIVE }));
+      await expect(h.service.recover(suspend())).rejects.toMatchObject({
+        status: 409,
+        response: { code: 'TENANT_ADMIN_CONTAINMENT_TARGET_NOT_ACTIVE' },
+      });
+    });
+
+    it('último ADMIN activo → 409 bajo el bloqueo y sin escribir ni avisar', async () => {
+      const h = harness();
+      h.accessControl['assertAdminRemainsWithin']!.mockRejectedValue(
+        new ConflictException({ code: 'LAST_ADMIN_ACCESS_LOCKOUT' }),
+      );
+      await expect(h.service.recover(suspend())).rejects.toMatchObject({ status: 409 });
+      expect(h.manager['save']).not.toHaveBeenCalled();
+      expect(h.audit.logWithin).not.toHaveBeenCalled();
+      expect(h.mailer.sendMail).not.toHaveBeenCalled();
+    });
+
+    it('mismos controles previos: sin TOTP → 403, TOTP rechazado → 403, motivo corto → 400, sin tocar nada', async () => {
+      const h = harness();
+      await expect(h.service.recover(suspend({ totpCode: undefined }))).rejects.toBeInstanceOf(
+        ForbiddenException,
+      );
+      await expect(h.service.recover(suspend({ reason: 'corto' }))).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
+      h.authService.assertPlatformOperatorTotp.mockRejectedValue(new ForbiddenException());
+      await expect(h.service.recover(suspend())).rejects.toBeInstanceOf(ForbiddenException);
+      expect(mockRunInTenantSchema).not.toHaveBeenCalled();
+    });
+
+    it('mismo throttle: el cuarto intento en la ventana → 429', async () => {
+      const h = harness();
+      h.authService.assertPlatformOperatorTotp.mockRejectedValue(new ForbiddenException());
+      for (let attempt = 0; attempt < 3; attempt++) {
+        await expect(h.service.recover(suspend())).rejects.toBeInstanceOf(ForbiddenException);
+      }
+      await expect(h.service.recover(suspend())).rejects.toMatchObject({ status: 429 });
+    });
+
+    it('misma idempotencia: la repetición con la misma clave → 409 sin escribir y sin hablar de contraseña', async () => {
+      const h = harness();
+      await h.service.recover(suspend());
+      mockRunInTenantSchema.mockClear();
+      await expect(h.service.recover(suspend())).rejects.toMatchObject({
+        status: 409,
+        response: {
+          code: 'TENANT_ADMIN_RECOVERY_REPLAY',
+          message: expect.not.stringMatching(/contraseña/i),
+        },
+      });
+      expect(mockRunInTenantSchema).not.toHaveBeenCalled();
+    });
+
+    it('si la escritura falla se libera la clave', async () => {
+      const comprometido = target();
+      const h = harness(comprometido);
+      h.audit.logWithin.mockRejectedValueOnce(new Error('auditoría caída'));
+      await expect(h.service.recover(suspend())).rejects.toThrow('auditoría caída');
+      // El doble no revierte la transacción: se restaura el estado que dejaría el rollback.
+      comprometido.status = UserStatus.ACTIVE;
+      await expect(h.service.recover(suspend({ totpCode: '654321' }))).resolves.toMatchObject({
+        outcome: 'SUSPENDED',
+      });
+    });
+
+    it('el cuerpo heredado (sin action) sigue recuperando al principal', async () => {
+      const h = build();
+      await expect(h.service.recover(input())).resolves.toMatchObject({ outcome: 'REACTIVATED' });
+      await expect(
+        h.service.recover({ ...input({ action: 'RECOVER' }), idempotencyKey: 'otra' }),
+      ).resolves.toMatchObject({ outcome: 'REACTIVATED' });
     });
   });
 });

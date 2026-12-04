@@ -140,6 +140,7 @@ const permissionsByUser = new Map<string, AccessPermissionKey[]>([
   [
     ids.sales,
     [
+      AccessPermissionKey.CRM_SUBSCRIBERS_LOOKUP,
       AccessPermissionKey.CRM_EXPEDIENTES_READ,
       AccessPermissionKey.CRM_EXPEDIENTES_LIST,
       AccessPermissionKey.CRM_CONTRACTS_READ,
@@ -340,7 +341,12 @@ describeWithDb('Búsqueda global del portal — PostgreSQL real (ADR-119 B4)', (
         new AuditService(dataSource, {} as never),
       ),
       new ContractsPortalSearchProvider(dataSource, privacyMarks as never),
-      new OpportunitiesPortalSearchProvider(dataSource, config, privacyMarks as never),
+      new OpportunitiesPortalSearchProvider(
+        dataSource,
+        config,
+        privacyMarks as never,
+        new AuditService(dataSource, {} as never),
+      ),
       new UsersPortalSearchProvider(dataSource, config),
       ...(includeSlowProvider ? [slowProvider] : []),
     ];
@@ -584,15 +590,26 @@ describeWithDb('Búsqueda global del portal — PostgreSQL real (ADR-119 B4)', (
     const lookupRows = async () =>
       (await dataSource.query(
         `SELECT new_value FROM "${schemaName}".audit_logs
-          WHERE entity_type = 'SubscriberLookup' ORDER BY created_at DESC`,
+          WHERE entity_type = 'SubscriberLookup' AND new_value ? 'subscriberIds'
+          ORDER BY created_at DESC`,
+      )) as Array<{ new_value: Record<string, unknown> }>;
+    // D-8bis: la coincidencia por documento de la oportunidad se audita aparte, con `expedienteIds`.
+    const opportunityRows = async () =>
+      (await dataSource.query(
+        `SELECT new_value FROM "${schemaName}".audit_logs
+          WHERE entity_type = 'SubscriberLookup' AND new_value ? 'expedienteIds'
+          ORDER BY created_at DESC`,
       )) as Array<{ new_value: Record<string, unknown> }>;
     const before = (await lookupRows()).length;
+    const beforeOpportunity = (await opportunityRows()).length;
 
     const blind = await search(tenantActor(ids.supportNoLookup, UserRole.SUPPORT), '10000001');
     expect(group(blind, 'subscriber')).toMatchObject({ total: 0, items: [] });
-    // La oportunidad sigue con su regla hasta la ola 5 (SR-14); el suscriptor no salta.
-    expect(blind.exactMatch?.type).not.toBe('subscriber');
+    // D-8bis: sin lookup tampoco se compara el documento de la oportunidad, y nada se audita.
+    expect(group(blind, 'opportunity')?.items ?? []).toEqual([]);
+    expect(blind.exactMatch).toBeNull();
     expect(await lookupRows()).toHaveLength(before);
+    expect(await opportunityRows()).toHaveLength(beforeOpportunity);
 
     const found = await search(tenantActor(ids.support, UserRole.SUPPORT), '10000001');
     expect(group(found, 'subscriber')!.items).toEqual([
@@ -605,6 +622,16 @@ describeWithDb('Búsqueda global del portal — PostgreSQL real (ADR-119 B4)', (
     ]);
     const missing = await search(tenantActor(ids.support, UserRole.SUPPORT), '10000002');
     expect(group(missing, 'subscriber')).toMatchObject({ total: 0 });
+    const opportunityLookup = await search(tenantActor(ids.sales, UserRole.SALES), '40000004');
+    expect(group(opportunityLookup, 'opportunity')!.items).toHaveLength(1);
+    const [opportunityAudit] = await opportunityRows();
+    expect(opportunityAudit!.new_value).toMatchObject({
+      surface: 'portal.search',
+      identifierKinds: ['documentNumber'],
+      resultCount: 1,
+      expedienteIds: [openExpediente.id],
+    });
+    expect(JSON.stringify(opportunityAudit)).not.toContain('40000004');
     const [last, previous] = await lookupRows();
     expect(previous!.new_value).toMatchObject({
       surface: 'portal.search',

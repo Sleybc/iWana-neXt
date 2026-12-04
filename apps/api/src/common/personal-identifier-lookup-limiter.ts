@@ -1,4 +1,11 @@
-import { Inject, Injectable, Optional, ServiceUnavailableException } from '@nestjs/common';
+import {
+  HttpException,
+  HttpStatus,
+  Inject,
+  Injectable,
+  Optional,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import type Redis from 'ioredis';
 import { PORTAL_SEARCH_RATE_LIMITS } from '@iwana/shared';
 import { REDIS_CLIENT } from '../modules/redis/redis.module';
@@ -70,4 +77,31 @@ export class PersonalIdentifierLookupLimiter {
       retryAfterSeconds: Math.min(Math.max(1, Math.ceil(remaining / 1000)), 3600),
     };
   }
+}
+
+/**
+ * Consume la cubeta compartida o responde como la búsqueda por identificador de suscriptores
+ * (SR-12): 429 con el tiempo de espera, y 503 sin limitador o sin Redis (falla cerrado).
+ */
+export async function consumePersonalIdentifierLookup(
+  limiter: PersonalIdentifierLookupLimiter | undefined,
+  tenantId: string,
+  actorId: string,
+): Promise<void> {
+  if (!limiter) {
+    throw new ServiceUnavailableException({
+      code: 'RATE_LIMIT_STORE_UNAVAILABLE',
+      message: 'La búsqueda no está disponible en este momento. Intenta de nuevo.',
+    });
+  }
+  const decision = await limiter.consume(tenantId, actorId);
+  if (decision.allowed) return;
+  throw new HttpException(
+    {
+      code: 'SUBSCRIBER_LOOKUP_RATE_LIMITED',
+      message: 'Hiciste muchas búsquedas por documento, teléfono o correo en la última hora.',
+      retryAfterSeconds: decision.retryAfterSeconds,
+    },
+    HttpStatus.TOO_MANY_REQUESTS,
+  );
 }

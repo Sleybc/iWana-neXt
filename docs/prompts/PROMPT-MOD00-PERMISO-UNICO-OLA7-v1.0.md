@@ -94,10 +94,20 @@ Fuera de estas, la foto no cambia en rutas, roles, campos ni modos de búsqueda.
      - Es idempotente por clave.
      - Deja auditoría doble: en plataforma y en el tenant, con `actorType=platform`, el motivo y el delta de permisos.
      - Absorbe `regenerate-admin-credentials`, que queda como alias deprecado y apunta al principal (ADR-063), no al más antiguo.
+  4bis. **Contención de un ADMIN comprometido (opción A1, decidida por el usuario el 2026-12-04).** La misma ruta admite dos acciones nuevas sobre un ADMIN que no es el principal: «suspender» (desactivarlo) y «degradarlo a la categoría X».
+     - Llevan los mismos controles que la recuperación: audiencia `SYSTEM_ADMIN`, motivo, TOTP, throttle, bloqueo por tenant, auditoría doble y aviso por correo a los ADMIN.
+     - El tenant nunca se queda sin ADMIN activo, y el principal no se toca por esta vía.
+     - E-01 no cambia.
+     - sec-eng hace una revisión expresa de esta ampliación.
   5. **Auditoría simétrica.** Toda escritura de plataforma en `/users` deja rastro en las dos auditorías, sin duplicarse.
   6. **SEC-1.** La cola `users-bulk-create` se firma con HMAC-SHA256 sobre JSON canónico. Usa `INTERNAL_QUEUE_SIGNING_KEY` y la clave previa, y verifica con `timingSafeEqual` antes de Zod, con el patrón de `network-execution-event.processor.ts:101-152`. El helper se extrae a `@iwana/shared` y solo lo usa esta cola. Migrar las otras tres copias es backlog.
   7. **Fuera de alcance:** H-5 (`transferPrincipalAdmin`, ADR-120 §5).
 - **D-8bis · P5-4.** La coincidencia por documento exacto de `GET /crm/expedientes?documentNumber=` y del proveedor de oportunidades exige `crm.subscribers.lookup`, con la auditoría y el contador de la ola 1. Sin `lookup`, no compara el documento. Si una categoría tiene hoy esa búsqueda sin `lookup` en su plantilla, es `[BLOQUEO]`: se escala con opciones y no se reduce en silencio.
+  - **Decisión del usuario, 2026-12-04: opción A'.** La plantilla de AUDITOR recibe `crm.subscribers.lookup`, en código y en la migración 235. Condiciones:
+    - AUDITOR conserva y audita la búsqueda por documento en las dos superficies.
+    - AUDITOR sigue sin la búsqueda por identificador, porque no tiene `crm.subscribers.list`.
+    - Ninguna categoría gana ni pierde `searchModes`.
+    - `db:adr120:ola7-pending` reporta cualquier categoría que se quede sin `lookup`.
 - **D-8 · Búsqueda del portal.** El proveedor de usuarios deja `requiredRoles` y queda gobernado por `users.read`, con la suspensión D7.4 aplicada. El servicio y el registro ya toleran proveedores sin `requiredRoles`, como suscriptores. Los demás proveedores no se tocan: son de las olas 3 a 5. `TENANT_ROLES.has` (`:46`, `:198`) se excluye de forma expresa como frontera de audiencia.
 - **D-9 · Portal.** Pasan a decidir por permiso:
   - Menú «Usuarios» (`portal-nav.ts:191`) y las decisiones por rol de `UsersClient`, `EditUserModal` y `UsersTable`. Siguen por rol las de gobierno: E-01 (`can-delete-user.ts`, `can-reset-user-password.ts`) y las filas ADMIN de la carga masiva.

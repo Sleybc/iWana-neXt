@@ -130,11 +130,13 @@ function ExpedientesLandingClientInner() {
 
   const activeView = parseViewFilter(filters.view);
   const urlSearch = filters.search ?? '';
-  const urlDocument = filters.documentNumber ?? '';
   const allViewsEnabled = filters.allViews === '1';
 
   // El resumen del pipeline exige `crm.expedientes.read` (el listado, solo `list`) y el alta, `manage`.
   const { hasPermission } = usePermissions();
+  // ADR-120 ola 7: la API responde 403 a `documentNumber` sin `crm.subscribers.lookup`; sin él se ignora.
+  const canLookupDocument = hasPermission(AccessPermissionKey.CRM_SUBSCRIBERS_LOOKUP);
+  const urlDocument = canLookupDocument ? (filters.documentNumber ?? '') : '';
   const canRead = hasPermission(AccessPermissionKey.CRM_EXPEDIENTES_READ);
   const canCreate = hasPermission(AccessPermissionKey.CRM_EXPEDIENTES_MANAGE);
   // D-3: sin `address.list` el municipio no llega; no es «Sin municipio».
@@ -686,14 +688,16 @@ function ExpedientesLandingClientInner() {
             label="Buscar oportunidad"
           />
 
-          <Input
-            id="expediente-document-filter"
-            aria-label="Documento"
-            value={documentDraft}
-            onChange={(event) => setDocumentDraft(event.target.value)}
-            placeholder="Número de documento"
-            className="h-12"
-          />
+          {canLookupDocument && (
+            <Input
+              id="expediente-document-filter"
+              aria-label="Documento"
+              value={documentDraft}
+              onChange={(event) => setDocumentDraft(event.target.value)}
+              placeholder="Número de documento"
+              className="h-12"
+            />
+          )}
 
           <label className="flex min-h-12 items-center gap-2 text-sm text-gray-700 dark:text-gray-200">
             <input

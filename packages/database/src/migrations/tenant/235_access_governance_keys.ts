@@ -24,6 +24,8 @@ const TENANT_COVERAGE_MANAGE = 'tenant.coverage.manage';
 const MEDIA_GENERIC_READ = 'media.generic.read';
 const PARTIES_READ = 'parties.read';
 const PARTIES_MANAGE = 'parties.manage';
+// Ya existe (228): AUDITOR la recibe para conservar la búsqueda por documento de expedientes (D-8bis).
+const SUBSCRIBERS_LOOKUP = 'crm.subscribers.lookup';
 
 /**
  * Claves de la ola 7 de ADR-120 (gobierno y transversales): clave, módulo, acción, descripción,
@@ -218,7 +220,7 @@ export const ACCESS_OLA7_235_TEMPLATE_ADDED: Readonly<Record<string, readonly st
   NOC: [TENANT_READ, MEDIA_GENERIC_READ],
   SUPPORT: [TENANT_READ, MEDIA_GENERIC_READ],
   ACCOUNTANT: [TENANT_READ, MEDIA_GENERIC_READ],
-  AUDITOR: [AUDIT_READ],
+  AUDITOR: [AUDIT_READ, SUBSCRIBERS_LOOKUP],
 };
 
 /**
@@ -265,7 +267,9 @@ export const OLA7_235_CEILINGS: Readonly<Record<string, readonly string[]>> = {
  * lo que ganaría efecto al retirar el techo (D7.4). Copia el patrón de la 234.
  *
  * - Catálogo: alta de las 16 claves nuevas y nueva descripción de `users.read`. `down()` la restaura.
- * - Plantillas estándar: las listas de `ACCESS_OLA7_235_TEMPLATE_ADDED` y `_REMOVED`.
+ * - Plantillas estándar: las listas de `ACCESS_OLA7_235_TEMPLATE_ADDED` y `_REMOVED`. AUDITOR recibe
+ *   además `crm.subscribers.lookup` (clave de la 228), que conserva su búsqueda por documento en
+ *   expedientes y oportunidades (P5-4, ADR-120 D-8bis); `down()` la quita solo donde la 235 la puso.
  * - Perfiles propios y de sistema que no son plantilla: no se traduce nada (SR7-11). Ninguna clave
  *   nueva tiene una antigua de la que heredar: `users.read` y `settings.read` conservan su
  *   significado y los techos de hoy son `@Roles` sin clave. Un perfil propio con `users.read` queda
@@ -407,6 +411,13 @@ export class AccessGovernanceKeys2350000000235 implements MigrationInterface {
       }
       await queryRunner.query(
         `DELETE FROM access_profile_permissions WHERE permission_key = ANY($1::text[])`,
+        [NEW_KEYS],
+      );
+      // Claves que ya existían y la 235 añadió a una plantilla: solo esas filas, por el respaldo.
+      await queryRunner.query(
+        `DELETE FROM access_profile_permissions app
+          USING ${BACKUP_TABLE} b
+          WHERE b.id = app.id AND b.change = 'ADDED' AND b.permission_key <> ALL($1::text[])`,
         [NEW_KEYS],
       );
       await queryRunner.query(

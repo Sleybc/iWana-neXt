@@ -188,4 +188,71 @@ describe('TenantAdminRecoveryController HTTP', () => {
       );
     });
   });
+  describe('acciones de contención (D-7.4bis)', () => {
+    const TARGET = '00000000-0000-4000-a000-0000000000c1';
+
+    it.each([
+      ['SUSPEND', { action: 'SUSPEND', targetUserId: TARGET }],
+      ['DEMOTE', { action: 'DEMOTE', targetUserId: TARGET, targetCategory: 'NOC' }],
+    ])(
+      '%s: SYSTEM_ADMIN con motivo y TOTP → 200 y el servicio recibe la acción',
+      async (_n, extra) => {
+        await post('admin-recovery', 'platform-admin-token', {
+          reason: REASON,
+          totpCode: '123456',
+          ...extra,
+        }).expect(200);
+        expect(recovery.recover).toHaveBeenCalledWith(
+          expect.objectContaining({ tenantId: TENANT_ID, dto: expect.objectContaining(extra) }),
+        );
+      },
+    );
+
+    it.each(['tenant-admin-token', 'platform-support-token'])(
+      'la audiencia es la misma: %s → 403',
+      async (token) => {
+        await post('admin-recovery', token, {
+          reason: REASON,
+          totpCode: '123456',
+          action: 'SUSPEND',
+          targetUserId: TARGET,
+        }).expect(403);
+        expect(recovery.recover).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each([
+      ['acción desconocida', { action: 'DELETE', targetUserId: TARGET }],
+      ['SUSPEND sin objetivo', { action: 'SUSPEND' }],
+      ['objetivo que no es UUID', { action: 'SUSPEND', targetUserId: 'no-uuid' }],
+      ['DEMOTE sin categoría', { action: 'DEMOTE', targetUserId: TARGET }],
+      [
+        'DEMOTE con categoría inexistente',
+        { action: 'DEMOTE', targetUserId: TARGET, targetCategory: 'ROOT' },
+      ],
+      ['SUSPEND sin motivo', { action: 'SUSPEND', targetUserId: TARGET, reason: 'corto' }],
+    ])('%s → 400', async (_n, extra) => {
+      await post('admin-recovery', 'platform-admin-token', {
+        reason: REASON,
+        totpCode: '123456',
+        ...extra,
+      }).expect(400);
+      expect(recovery.recover).not.toHaveBeenCalled();
+    });
+
+    it('el alias deprecado no admite las acciones nuevas → 400; con RECOVER sí', async () => {
+      await post('regenerate-admin-credentials', 'platform-admin-token', {
+        reason: REASON,
+        totpCode: '123456',
+        action: 'SUSPEND',
+        targetUserId: TARGET,
+      }).expect(400);
+      expect(recovery.recover).not.toHaveBeenCalled();
+      await post('regenerate-admin-credentials', 'platform-admin-token', {
+        reason: REASON,
+        totpCode: '123456',
+        action: 'RECOVER',
+      }).expect(200);
+    });
+  });
 });

@@ -275,6 +275,7 @@ export type SubscriberLookupIdentifierKind = (typeof SUBSCRIBER_LOOKUP_IDENTIFIE
 export type SubscriberLookupSurface =
   | 'crm.subscribers.search'
   | 'crm.subscribers.search.text'
+  | 'crm.expedientes.search'
   | 'portal.search'
   | 'migration.pending-mappings'
   | 'migration.mappings';

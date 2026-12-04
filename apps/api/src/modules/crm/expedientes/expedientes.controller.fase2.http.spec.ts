@@ -15,6 +15,8 @@ import { RolesGuard } from '../../auth/guards/roles.guard';
 import { PermissionsGuard } from '../../access-control/guards/permissions.guard';
 import { EffectivePermissionsService } from '../../access-control/services/effective-permissions.service';
 import { AuditService } from '../../audit/audit.service';
+import { PersonalIdentifierLookupLimiter } from '../../../common/personal-identifier-lookup-limiter';
+import { SubscriberAccessMonitor } from '../subscribers/access/subscriber-access-monitor.service';
 import { ExpedientesController } from './expedientes.controller';
 import { ExpedienteService } from './expediente.service';
 import { StatusTransitionService } from './status-transition.service';
@@ -149,6 +151,8 @@ describe('ExpedientesController Fase2', () => {
     release: jest.fn().mockResolvedValue(undefined),
     manager: {},
   };
+  const limiterMock = { consume: jest.fn() };
+  const monitorMock = { lookup: jest.fn().mockResolvedValue(undefined) };
   const dataSourceMock = { createQueryRunner: jest.fn(() => queryRunnerMock) };
   let tenantContextSpy: jest.SpyInstance;
   let runInTenantSchemaSpy: jest.SpyInstance;
@@ -175,6 +179,8 @@ describe('ExpedientesController Fase2', () => {
         { provide: EffectivePermissionsService, useValue: permsMock },
         { provide: AuditService, useValue: auditMock },
         { provide: getDataSourceToken(), useValue: dataSourceMock },
+        { provide: PersonalIdentifierLookupLimiter, useValue: limiterMock },
+        { provide: SubscriberAccessMonitor, useValue: monitorMock },
         ExpedientesBlockedTitularGuard,
         Reflector,
         PermissionsGuard,
@@ -215,6 +221,100 @@ describe('ExpedientesController Fase2', () => {
       .set('Authorization', 'Bearer auditor-token')
       .expect(200);
   });
+  describe('GET lista con documentNumber (D-8bis, RF-ACC-33)', () => {
+    const list = (token = 'auditor-token') =>
+      request(app.getHttpServer())
+        .get('/api/v1/crm/expedientes?documentNumber=1000000001')
+        .set('Authorization', `Bearer ${token}`);
+
+    beforeEach(() => {
+      limiterMock.consume.mockReset().mockResolvedValue({ allowed: true });
+      monitorMock.lookup.mockClear();
+    });
+
+    it('sin crm.subscribers.lookup responde 403 y no compara ni consume el contador', async () => {
+      permsMock.getEffectivePermissionsForUser.mockResolvedValue([
+        AccessPermissionKey.CRM_EXPEDIENTES_LIST,
+      ]);
+      await list().expect(403);
+      expect(expedienteServiceMock.findAll).not.toHaveBeenCalled();
+      expect(limiterMock.consume).not.toHaveBeenCalled();
+      expect(auditMock.logWithin).not.toHaveBeenCalled();
+    });
+
+    it('con lookup (AUDITOR): compara, audita la consulta y suma al aviso, también sin resultados', async () => {
+      permsMock.getEffectivePermissionsForUser.mockResolvedValue([
+        AccessPermissionKey.CRM_EXPEDIENTES_LIST,
+        AccessPermissionKey.CRM_SUBSCRIBERS_LOOKUP,
+      ]);
+      expedienteServiceMock.findAll.mockResolvedValueOnce({ data: [], meta: {} });
+      await list().expect(200);
+      expect(expedienteServiceMock.findAll).toHaveBeenCalledWith(
+        expect.objectContaining({ documentNumber: '1000000001' }),
+      );
+      expect(limiterMock.consume).toHaveBeenCalledWith('tenant-001', 'auditor-001');
+      const entry = auditMock.logWithin.mock.calls.map(([logged]) => logged)[0];
+      expect(entry).toMatchObject({
+        action: AuditAction.LIST_ACCESS,
+        entityType: 'SubscriberLookup',
+        userId: 'auditor-001',
+        newValue: {
+          surface: 'crm.expedientes.search',
+          identifierKinds: ['documentNumber'],
+          resultCount: 0,
+          expedienteIds: [],
+        },
+      });
+      expect(JSON.stringify(entry)).not.toContain('1000000001');
+      expect(monitorMock.lookup).toHaveBeenCalledWith('auditor-001');
+    });
+
+    it('con lookup y coincidencias registra los ids', async () => {
+      permsMock.getEffectivePermissionsForUser.mockResolvedValue([
+        AccessPermissionKey.CRM_EXPEDIENTES_LIST,
+        AccessPermissionKey.CRM_SUBSCRIBERS_LOOKUP,
+      ]);
+      expedienteServiceMock.findAll.mockResolvedValueOnce({
+        data: [{ id: 'exp-1', privacyMarks: [], anonymizedAt: null }],
+        meta: {},
+      });
+      await list('sales-token').expect(200);
+      expect(auditMock.logWithin.mock.calls[0]?.[0]).toMatchObject({
+        newValue: { resultCount: 1, expedienteIds: ['exp-1'] },
+      });
+    });
+
+    it('con el contador agotado responde 429 sin consultar', async () => {
+      permsMock.getEffectivePermissionsForUser.mockResolvedValue([
+        AccessPermissionKey.CRM_EXPEDIENTES_LIST,
+        AccessPermissionKey.CRM_SUBSCRIBERS_LOOKUP,
+      ]);
+      limiterMock.consume.mockResolvedValue({ allowed: false, retryAfterSeconds: 60 });
+      await list().expect(429);
+      expect(expedienteServiceMock.findAll).not.toHaveBeenCalled();
+    });
+
+    it('si la auditoría no se escribe responde 503', async () => {
+      permsMock.getEffectivePermissionsForUser.mockResolvedValue([
+        AccessPermissionKey.CRM_EXPEDIENTES_LIST,
+        AccessPermissionKey.CRM_SUBSCRIBERS_LOOKUP,
+      ]);
+      auditMock.logWithin.mockRejectedValueOnce(new Error('sin auditoría'));
+      await list().expect(503);
+    });
+
+    it('sin documentNumber la lista no exige lookup ni toca el contador', async () => {
+      permsMock.getEffectivePermissionsForUser.mockResolvedValue([
+        AccessPermissionKey.CRM_EXPEDIENTES_LIST,
+      ]);
+      await request(app.getHttpServer())
+        .get('/api/v1/crm/expedientes?search=ana')
+        .set('Authorization', 'Bearer auditor-token')
+        .expect(200);
+      expect(limiterMock.consume).not.toHaveBeenCalled();
+    });
+  });
+
   it('GET lista — AUDITOR sin permiso 403', async () => {
     permsMock.getEffectivePermissionsForUser.mockResolvedValue([]);
     await request(app.getHttpServer())

@@ -268,6 +268,27 @@ describe('ExpedientesLandingClient', () => {
     });
   });
 
+  describe('filtro por documento (ADR-120 ola 7, crm.subscribers.lookup)', () => {
+    it('con el permiso muestra el filtro de documento', async () => {
+      renderLanding();
+
+      await waitFor(() => expect(crmApiMock.listExpedientes).toHaveBeenCalled());
+      expect(screen.getByLabelText('Documento')).toBeInTheDocument();
+    });
+
+    it('sin el permiso oculta el filtro e ignora documentNumber de la URL', async () => {
+      mockHasPermission.mockImplementation((permission) => permission !== 'crm.subscribers.lookup');
+      searchParamsMock = new URLSearchParams({ documentNumber: '900123456' });
+      renderLanding();
+
+      await waitFor(() => expect(crmApiMock.listExpedientes).toHaveBeenCalled());
+      expect(screen.queryByLabelText('Documento')).not.toBeInTheDocument();
+      for (const call of crmApiMock.listExpedientes.mock.calls) {
+        expect(call[0]).not.toHaveProperty('documentNumber');
+      }
+    });
+  });
+
   it('muestra empty state distinto para En instalación y Cerradas', async () => {
     crmApiMock.listExpedientes.mockResolvedValue(emptyListResponse());
 

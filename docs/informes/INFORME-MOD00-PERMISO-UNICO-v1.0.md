@@ -934,6 +934,8 @@ En serie, `--maxWorkers=1`, sin Turbo ni E2E. `Tests` cuenta solo los que pasan.
 | Decisión | Quién | Motivo |
 | --- | --- | --- |
 | P-5: opción A, «barreras + recuperación» | Usuario responsable, 2026-12-03 | Cierra la excepción reconocida rompiendo lo mínimo de `apps/web`. Registrado en PRD-MOD00 §4.3.5 |
+| P5-4: opción A', la plantilla de AUDITOR recibe `crm.subscribers.lookup` | Usuario responsable, 2026-12-04 | AUDITOR conserva la búsqueda por documento sin ganar la búsqueda por identificador, porque no tiene `list` |
+| A1: la recuperación admite `SUSPEND` y `DEMOTE` sobre un ADMIN que no es el principal | Usuario responsable, 2026-12-04 | Contiene a un ADMIN comprometido sin tocar E-01 |
 | `PATCH /users/:id/profile` como ruta propia, en lugar de un PATCH mixto | AI-EM-ARCH, por SR7-02 | El PATCH mixto rompía la regla 3 del gate y el decorador «cualquiera de» es del suscriptor |
 | `PATCH tenants/me/settings` entero `ADMIN_ONLY`, sin dividir por campo | AI-EM-ARCH | Hoy solo lo usa ADMIN y nadie pidió delegarlo |
 | Ciclo de auditoría resuelto con un módulo HTTP propio, no registrado como excepción | AI-EM-ARCH, por B7 | AGENTS.md prohíbe los ciclos |
@@ -1001,8 +1003,12 @@ Corrida del 2026-12-03/04 en serie, con `--maxWorkers=1` y sin Turbo ni E2E. `Te
 
 | Severidad | Deuda |
 | --- | --- |
-| **Alta, escalada** | **Contención de un ADMIN comprometido.** Con E-01 y la opción A, nadie puede desactivar ni degradar a otro ADMIN, y la recuperación solo restablece al principal. sec-eng y AI-EM-ARCH recomiendan que la recuperación sume «suspender o degradar un ADMIN que no es el principal», con los mismos controles. Está pendiente de la decisión del usuario |
-| **Media, escalada** | **P5-4:** la búsqueda por documento exacto de `GET /crm/expedientes?documentNumber=` y del proveedor de oportunidades sigue sin `lookup`. Exigirla le quitaba esa búsqueda a AUDITOR (`[BLOQUEO]`). La recomendación es A': dar `lookup` a la plantilla de AUDITOR, que no gana nada porque no tiene `list`. Está pendiente de decisión |
+| Media | **SEC7A1-01:** `SUSPEND` y `DEMOTE` no cortan el access token en curso, que sigue vivo hasta `JWT_ACCESS_EXPIRATION` (15 min por defecto). El runbook lo avisa. El arreglo es backlog de sr-backend: una marca `revoked-after` por usuario en Redis, que `JwtStrategy` compruebe |
+| Media | La consola web no ofrece `SUSPEND` ni `DEMOTE`: hace falta un selector de ADMIN de la empresa. Hoy se opera por API, como describe el runbook |
+| Media | Los roles propios con `crm.expedientes.list` y sin `crm.subscribers.lookup` pierden la búsqueda por documento. `db:adr120:ola7-pending` los cuenta en `pierden_busqueda_documento`, y el administrador del tenant decide |
+| Baja | SEC7A1-03, parte H-5: `transferPrincipalAdmin` no toma el bloqueo de gobierno |
+| Baja | Para quien tiene `canSeeBlocked`, la búsqueda por documento de expedientes sigue mostrando al titular bloqueado. En suscriptores, SR-12 lo oculta a todos |
+| Baja | `DEMOTE` solo admite categorías internas |
 | Media | Los specs vivos E2E y el provisionamiento operativo solo se probaron con la API simulada. Exigen `E2E_PLATFORM_TOTP_SECRET` |
 | Baja | Las ramas de access-control, tenant y audit quedan bajo el 80 %, en la medición focal |
 | Baja | `@iwana/ui` no tiene Textarea, y el motivo de la recuperación usa un elemento propio (ds-owner) |
@@ -1026,4 +1032,56 @@ Corrida del 2026-12-03/04 en serie, con `--maxWorkers=1` y sin Turbo ni E2E. `Te
   - la 235 y los scripts contra datos reales del estable;
   - las suites que exigen `DB_NAME=test`;
   - el aviso por correo de la recuperación, con un SMTP real.
-- **Riesgo que queda:** la contención de un ADMIN comprometido y P5-4, los dos escalados.
+- **Riesgo que queda:** el margen de hasta 15 minutos de SEC7A1-01.
+
+### Ampliación del 2026-12-04: P5-4 (opción A') y A1
+
+El usuario decidió las dos deudas escaladas, y las dos entran en la ola en un commit sobre `39f53354`.
+
+- **P5-4 (D-8bis).**
+  - **Expedientes:** `GET /crm/expedientes?documentNumber=` responde 403 si falta `crm.subscribers.lookup`. Con la clave, consume el contador de RF-ACC-33, que se extrajo a `consumePersonalIdentifierLookup` y comparte con suscriptores. Además, audita `SubscriberLookup` con `surface: 'crm.expedientes.search'`, también cuando no hay resultados.
+  - **Oportunidades del portal:** sin la clave, el proveedor no compara el documento. Con ella, audita con `surface: 'portal.search'`.
+  - **Pantalla del portal:** oculta el filtro por documento a quien no tiene la clave.
+  - **Migración 235:** la plantilla de AUDITOR recibe la clave, con `down` simétrico y respaldo `ADDED`.
+  - **Foto:** no cambia, y ninguna categoría gana ni pierde `searchModes`.
+  - **Pruebas:** AUDITOR conserva y audita la búsqueda en las dos superficies, y sigue sin la búsqueda por identificador.
+- **A1 (D-7 4bis).**
+  - **Cuerpo de la petición:** `POST /tenants/:id/admin-recovery` admite `action` `SUSPEND` o `DEMOTE`, con `targetUserId` y `targetCategory`. Lleva los mismos controles que la recuperación. Sin `action` se comporta como antes, y el alias deprecado rechaza las acciones nuevas.
+  - **Invariantes:** si la acción dejaría al tenant sin ADMIN activo, responde 409. El principal también da 409, y se lee con `FOR UPDATE` bajo el bloqueo.
+  - **`DEMOTE`:** desactiva todas las asignaciones, incluidos los roles propios, y asigna solo la plantilla destino, sin levantar suspensiones.
+  - **Runbook:** gana la sección «Contener a un ADMIN comprometido».
+  - **sec-eng:** dio GO condicionado. SEC7A1-02, 03, 04, 05 y 07 están corregidos. El código de SEC7A1-01 y el bloqueo de `transferPrincipalAdmin` quedan como backlog.
+
+**Pruebas de la ampliación (B9 repetido).** Todo corrió en serie, con `--maxWorkers=1` y bajo `flock`. `Tests` cuenta solo los que pasan.
+
+| Paquete | B0 | B9 previo | B9 nuevo |
+| --- | --- | --- | --- |
+| shared | 72 / 972 / 0 | 73 / 975 / 0 | 73 / 975 / 0 |
+| db | 95 / 498 / 0 | 95 / 498 / 0 | 95 / 498 / 0 |
+| api | 713 / 10126 / 11 | 720 / 10314 / 11 | 722 / 10357 / 11 |
+| api, solo arquitectura | 15 / 161 / 0 | 15 / 170 / 0 | 15 / 170 / 0 |
+| portal | 485 / 5937 / 1 | 488 / 5975 / 1 | 488 / 5977 / 1 |
+| web | 46 / 416 / 0 | 46 / 425 / 0 | 46 / 425 / 0 |
+| integración api | 148 / 1221 / 36 | 150 / 1235 / 36 | 150 / 1241 / 36 |
+| integración db | 100 / 430 / 0 | 101 / 437 / 0 | 101 / 437 / 0 |
+| `test:tooling` | — | 359 | 361, más 1 skipped |
+
+- **Ampliación sin pruebas de BD reales:** el test skipped de `test:tooling` es el del script contra PostgreSQL, que solo corre con `IWANA_DB_INTEGRATION_AVAILABLE`. Corre aparte y pasa.
+- **Rojos:** en integración api y db solo quedan los de entorno de B0.
+- **Regresión corregida:** el primer B9 repetido detectó una, en la prueba de hermeticidad: el spec de A1 usaba `LIKE … INCLUDING ALL`. Se corrigió, y el subconjunto de arquitectura (170 de 170) y la integración de admin-recovery (11 de 11) volvieron a correr.
+- **Gates en verde:**
+  - typecheck y lint de los 6 paquetes;
+  - la foto y `permission-authority.baseline.json`, sin cambios;
+  - sin PII en logs;
+  - `db:adr120:ola7-pending`: `marcados: 0`;
+  - `cross-category-count`: `total: 0`.
+- **Cobertura (líneas / ramas):**
+
+  | Alcance | Líneas | Ramas |
+  | --- | --- | --- |
+  | users | 90,4 % | 85,3 % |
+  | crm/expedientes | 91,6 % | 80,7 % |
+  | `tenant-admin-recovery.service.ts` | 99,4 % | 91,7 % |
+  | crm/portal-search (módulo) | 50,6 % | 21,3 % |
+
+  La baja de portal-search viene de proveedores que este cambio no toca. `opportunities-portal-search.provider.ts` tiene 100 % de líneas y 79,2 % de ramas.

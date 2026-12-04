@@ -162,6 +162,7 @@ const AUDITOR = [
   'crm.subscribers.contact.read',
   'crm.subscribers.address.read',
   'crm.subscribers.personal.read',
+  'crm.subscribers.lookup',
 ] as const;
 
 export const CRM_SUBSCRIBER_KEYS = { ADMIN, SUPPORT, SALES, ACCOUNTANT, AUDITOR } as const;

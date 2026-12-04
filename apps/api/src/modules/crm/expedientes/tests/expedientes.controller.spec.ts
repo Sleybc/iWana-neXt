@@ -16,6 +16,7 @@ import {
   ExpedienteStatus,
   UserRole,
 } from '@iwana/shared';
+import { PersonalIdentifierLookupLimiter } from '../../../../common/personal-identifier-lookup-limiter';
 import { ExpedientesController, PipelineController } from '../expedientes.controller';
 import { CompletenessCalculator } from '../completeness-calculator.service';
 import { ExpedienteService } from '../expediente.service';
@@ -91,6 +92,10 @@ describe('ExpedientesController', () => {
     AccessPermissionKey.CRM_EXPEDIENTES_READ,
     AccessPermissionKey.CRM_BLOCKED_DATA_READ,
   ];
+  const lookupReader = [
+    AccessPermissionKey.CRM_EXPEDIENTES_LIST,
+    AccessPermissionKey.CRM_SUBSCRIBERS_LOOKUP,
+  ];
   const authenticatedReader = {
     sub: 'reader-001',
     email: 'reader@example.invalid',
@@ -119,6 +124,10 @@ describe('ExpedientesController', () => {
         { provide: EffectivePermissionsService, useValue: {} },
         { provide: AuditService, useValue: auditServiceMock },
         { provide: getDataSourceToken(), useValue: dataSourceMock },
+        {
+          provide: PersonalIdentifierLookupLimiter,
+          useValue: { consume: jest.fn().mockResolvedValue({ allowed: true }) },
+        },
       ],
     }).compile();
 
@@ -129,14 +138,21 @@ describe('ExpedientesController', () => {
   it('propaga assignedTo y documentNumber al listado de expedientes', async () => {
     expedienteServiceMock.findAll.mockResolvedValue({ data: [], total: 0 });
 
-    await (controller as any).findAll(
-      undefined,
-      undefined,
-      'Cliente demo',
-      1,
-      20,
-      '00000000-0000-4000-a000-000000000111',
-      '900123456',
+    // D-8bis: el documento exacto exige `lookup`.
+    await withTenantContext(() =>
+      (controller as any).findAll(
+        undefined,
+        undefined,
+        'Cliente demo',
+        1,
+        20,
+        '00000000-0000-4000-a000-000000000111',
+        '900123456',
+        undefined,
+        undefined,
+        authenticatedReader,
+        lookupReader,
+      ),
     );
 
     expect(expedienteServiceMock.findAll).toHaveBeenCalledWith(
@@ -162,16 +178,20 @@ describe('ExpedientesController', () => {
   it('propaga view e includeCompleted al servicio', async () => {
     expedienteServiceMock.findAll.mockResolvedValue({ data: [], total: 0 });
 
-    await (controller as any).findAll(
-      undefined,
-      undefined,
-      'Cliente demo',
-      1,
-      20,
-      undefined,
-      '900123456',
-      'true',
-      'converted',
+    await withTenantContext(() =>
+      (controller as any).findAll(
+        undefined,
+        undefined,
+        'Cliente demo',
+        1,
+        20,
+        undefined,
+        '900123456',
+        'true',
+        'converted',
+        authenticatedReader,
+        lookupReader,
+      ),
     );
 
     expect(expedienteServiceMock.findAll).toHaveBeenCalledWith(

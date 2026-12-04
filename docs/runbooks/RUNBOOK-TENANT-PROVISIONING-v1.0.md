@@ -270,6 +270,27 @@ Reglas operativas:
 - Un reintento con la misma `Idempotency-Key` responde 409 y nunca vuelve a mostrar la contraseña: si se perdió, repetir con una clave nueva.
 - El alias `POST /tenants/<tenantId>/regenerate-admin-credentials` está deprecado: exige el mismo cuerpo (motivo y TOTP) y responde 400 si llega sin él.
 
+#### Contener a un ADMIN comprometido (ADR-120 D-7.4bis, opción A1)
+
+La misma ruta admite dos acciones sobre un ADMIN que **no** es el principal, con los mismos controles que la recuperación (operador `SYSTEM_ADMIN`, motivo, TOTP, tope de 3 intentos por 10 minutos, `Idempotency-Key`, bloqueo por empresa, auditoría doble y aviso por correo a los ADMIN restantes):
+
+```bash
+# Suspender: desactiva la cuenta y cierra sus sesiones
+-d '{"action": "SUSPEND", "targetUserId": "<uuid del ADMIN>", "reason": "<20 a 500 caracteres>", "totpCode": "<codigo>"}'
+
+# Degradar: quita la categoría Administrador, asigna la categoría y su plantilla, y cierra sus sesiones
+-d '{"action": "DEMOTE", "targetUserId": "<uuid del ADMIN>", "targetCategory": "NOC", "reason": "<...>", "totpCode": "<codigo>"}'
+```
+
+- `action` ausente equivale a `RECOVER`: el cuerpo anterior no cambia. El alias deprecado no admite `SUSPEND` ni `DEMOTE` (400).
+- Cuándo usar cada una: **credencial comprometida → `SUSPEND`; exceso de privilegio → `DEMOTE`**. `DEMOTE` no cambia la clave ni el MFA del usuario: no sirve para cortar el acceso de quien tiene la credencial.
+- `DEMOTE` desactiva todas las asignaciones del usuario (plantilla de ADMIN y roles propios de la empresa) y le deja solo la plantilla de la categoría destino. No levanta las suspensiones D7.4 que existan.
+- Ambas cierran las sesiones (refresh tokens), pero **el access token en curso sigue vivo hasta su vencimiento** (`JWT_ACCESS_EXPIRATION`, 15 minutos por defecto): ninguna de las dos lo corta. Tenerlo presente ante una credencial comprometida.
+- Si el comprometido es el **principal**: primero `RECOVER` (le restablece clave y MFA), luego la empresa designa a otro ADMIN como principal y después se aplica `SUSPEND` o `DEMOTE` al anterior.
+- La respuesta trae `outcome` `SUSPENDED` o `DEMOTED` y **no** lleva contraseña temporal.
+- Respuestas: 404 si el usuario no es de la empresa; 409 si no es ADMIN, ya está desactivado (`SUSPEND`), es el principal o es el último ADMIN activo; 400 si `targetCategory` es ADMIN, externa o inexistente.
+- Hoy solo se ejecuta por API: la consola web aún no ofrece estas acciones.
+
 #### Paso de despliegue de la ola 7 (alta masiva firmada)
 
 Antes de desplegar la versión que firma los jobs de `users-bulk-create` (ADR-120 SEC-1):

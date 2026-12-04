@@ -9,6 +9,7 @@ import {
 } from '@iwana/shared';
 import {
   ADMIN_FULL_ACCESS_PERMISSIONS,
+  CRM_SUBSCRIBERS_TEMPLATE_KEYS,
   MOD00_ACCESS_V1_CATALOG,
   MOD00_ACCESS_V2_CATALOG,
   MOD00_ACCESS_V2_DEPRECATED_KEYS,
@@ -1037,7 +1038,8 @@ describe('migración 235 frente a la constante (ADR-120 ola 7)', () => {
         role,
         keys: [
           ...(before[role] ?? []).filter((key) => !removed.includes(key)),
-          ...(ACCESS_OLA7_235_TEMPLATE_ADDED[role] ?? []),
+          // `lookup` (D-8bis) tiene su propia prueba: no es una clave de la ola.
+          ...(ACCESS_OLA7_235_TEMPLATE_ADDED[role] ?? []).filter((key) => touched.has(key)),
         ].sort(),
       });
     }
@@ -1067,6 +1069,27 @@ describe('migración 235 frente a la constante (ADR-120 ola 7)', () => {
     expect(keysOf(UserRole.AUDITOR)).not.toContain(AccessPermissionKey.ACCESS_PERMISSIONS_READ);
     expect(keysOf(UserRole.AUDITOR)).not.toContain(AccessPermissionKey.ACCESS_PROFILES_READ);
     expect(keysOf(UserRole.ADMIN)).toContain(AccessPermissionKey.USERS_READ);
+  });
+
+  it('D-8bis: toda plantilla con `crm.expedientes.list` lleva `lookup`, y AUDITOR lo recibe sin `crm.subscribers.list`', () => {
+    for (const template of MOD00_ACCESS_V2_SYSTEM_ROLE_TEMPLATES) {
+      if (!template.permissionKeys.includes(AccessPermissionKey.CRM_EXPEDIENTES_LIST)) continue;
+      expect({
+        role: template.baseRoleConstraint,
+        lookup: template.permissionKeys.includes(AccessPermissionKey.CRM_SUBSCRIBERS_LOOKUP),
+      }).toEqual({ role: template.baseRoleConstraint, lookup: true });
+    }
+    const auditor = MOD00_ACCESS_V2_SYSTEM_ROLE_TEMPLATES.find(
+      (template) => template.baseRoleConstraint === UserRole.AUDITOR,
+    )?.permissionKeys;
+    expect(auditor).not.toContain(AccessPermissionKey.CRM_SUBSCRIBERS_LIST);
+    // La 235 añade la clave a la plantilla; la 228 no cambia (sigue sin `lookup` en suscriptores).
+    expect(ACCESS_OLA7_235_TEMPLATE_ADDED['AUDITOR']).toContain(
+      AccessPermissionKey.CRM_SUBSCRIBERS_LOOKUP,
+    );
+    expect(CRM_SUBSCRIBERS_TEMPLATE_KEYS[UserRole.AUDITOR]).not.toContain(
+      AccessPermissionKey.CRM_SUBSCRIBERS_LOOKUP,
+    );
   });
 });
 

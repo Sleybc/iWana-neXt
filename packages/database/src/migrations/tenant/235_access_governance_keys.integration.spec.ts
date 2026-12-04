@@ -27,6 +27,7 @@ if (dbAvailable && !INTEGRATION_DATABASE_NAME.test(process.env['DB_NAME'] ?? '')
 const USERS_READ = 'users.read';
 const ACCESS_READ = 'access.profiles.read';
 const OTHER = 'settings.read';
+const LOOKUP = 'crm.subscribers.lookup';
 const TENANT_READ = 'tenant.read';
 const AUDIT_READ = 'audit.logs.read';
 const SETTINGS_MANAGE = 'tenant.settings.manage';
@@ -65,7 +66,7 @@ const PROFILES: ProfileSeed[] = [
   template('ADMIN', [USERS_READ, ACCESS_READ, OTHER], ['ADMIN', 'SUPPORT']),
   template('NOC', [OTHER]),
   template('SUPPORT', [USERS_READ, OTHER]),
-  template('SALES', [OTHER]),
+  template('SALES', [OTHER, LOOKUP]),
   template('TECHNICIAN', [OTHER]),
   template('ACCOUNTANT', [OTHER]),
   template('HR', [USERS_READ, OTHER]),
@@ -334,7 +335,9 @@ describeWithDb('Migración 235 — claves de gobierno y transversales', () => {
     for (const name of ['Plantilla SUPPORT', 'Plantilla HR', 'Plantilla AUDITOR']) {
       expect({ name, has: keys[name]!.includes(USERS_READ) }).toEqual({ name, has: false });
     }
-    expect(keys['Plantilla AUDITOR']).toEqual(sorted([AUDIT_READ, OTHER]));
+    expect(keys['Plantilla AUDITOR']).toEqual(sorted([AUDIT_READ, LOOKUP, OTHER]));
+    // D-8bis: solo AUDITOR gana `lookup`; la de SALES no cambia.
+    expect(keys['Plantilla SALES']).toEqual(sorted([OTHER, LOOKUP]));
     expect(keys['Plantilla NOC']).toEqual(sorted([TENANT_READ, 'media.generic.read', OTHER]));
     expect(keys['Plantilla SUPPORT']).toEqual(sorted([TENANT_READ, 'media.generic.read', OTHER]));
     expect(keys['Plantilla ACCOUNTANT']).toEqual(
@@ -437,7 +440,8 @@ describeWithDb('Migración 235 — claves de gobierno y transversales', () => {
     expect(await backup('Plantilla AUDITOR', 'REMOVED')).toEqual(
       sorted([USERS_READ, 'access.permissions.read', ACCESS_READ]),
     );
-    expect(await backup('Plantilla AUDITOR', 'ADDED')).toEqual([AUDIT_READ]);
+    expect(await backup('Plantilla AUDITOR', 'ADDED')).toEqual(sorted([AUDIT_READ, LOOKUP]));
+    expect(await backup('Plantilla SALES', 'ADDED')).toEqual([]);
     expect(await backup('Plantilla HR', 'REMOVED')).toEqual([USERS_READ]);
     expect(await backup('Plantilla NOC', 'ADDED')).toEqual(
       sorted([TENANT_READ, 'media.generic.read']),

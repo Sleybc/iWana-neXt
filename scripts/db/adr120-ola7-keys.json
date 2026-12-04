@@ -23,6 +23,7 @@
   "oldKeys": [],
   "templateOnlyCeilings": {
     "audit.logs.read": ["AUDITOR"],
+    "crm.subscribers.lookup": ["AUDITOR"],
     "media.generic.read": ["ACCOUNTANT", "NOC", "SUPPORT"],
     "settings.read": [
       "ACCOUNTANT",

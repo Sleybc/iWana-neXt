@@ -75,7 +75,15 @@ describeWithDb('ADR-120 ola 7 — recuperación del administrador (PostgreSQL re
   const within = <T>(fn: (qr: QueryRunner) => Promise<T>): Promise<T> =>
     runInTenantSchema(dataSource, schemaName, fn);
   let rateSeq = 0;
-  const recover = (dto: { reason?: string; adminEmail?: string } = {}) =>
+  const recover = (
+    dto: {
+      reason?: string;
+      adminEmail?: string;
+      action?: 'RECOVER' | 'SUSPEND' | 'DEMOTE';
+      targetUserId?: string;
+      targetCategory?: UserRole;
+    } = {},
+  ) =>
     recovery.recover({
       tenantId,
       // Un operador distinto por llamada: el tope de 3 intentos tiene su propia prueba unitaria.
@@ -265,7 +273,7 @@ describeWithDb('ADR-120 ola 7 — recuperación del administrador (PostgreSQL re
     const expires = new Date(row['password_reset_expires_at'] as string).getTime();
     expect(Math.abs(expires - Date.now() - 24 * 3600 * 1000)).toBeLessThan(60_000);
     await expect(
-      bcrypt.compare(result.temporaryPassword, row['password_hash'] as string),
+      bcrypt.compare(result.temporaryPassword as string, row['password_hash'] as string),
     ).resolves.toBe(true);
     const live = await sql(
       `SELECT 1 FROM refresh_tokens WHERE user_id = $1 AND revoked_at IS NULL`,
@@ -364,5 +372,204 @@ describeWithDb('ADR-120 ola 7 — recuperación del administrador (PostgreSQL re
     expect(
       await sql(`SELECT 1 FROM users WHERE id = $1 AND deleted_at IS NULL`, [only]),
     ).toHaveLength(1);
+  });
+  describe('contención de un ADMIN comprometido (D-7.4bis, A1)', () => {
+    const seedSession = (userId: string) =>
+      sql(
+        `INSERT INTO refresh_tokens (user_id, token_hash, expires_at, family_id)
+         VALUES ($1, $2, now() + interval '7 day', $3)`,
+        [userId, `hash-${randomUUID()}`, randomUUID()],
+      );
+    const liveSessions = (userId: string) =>
+      sql(`SELECT 1 FROM refresh_tokens WHERE user_id = $1 AND revoked_at IS NULL`, [userId]);
+
+    it('SUSPEND: desactiva al ADMIN no principal, revoca sus sesiones y deja la auditoría de plataforma', async () => {
+      const principal = await insertUser(UserRole.ADMIN, UserStatus.ACTIVE);
+      await setPrincipal(principal);
+      const target = await insertUser(UserRole.ADMIN, UserStatus.ACTIVE);
+      await seedSession(target);
+
+      const result = await recover({ action: 'SUSPEND', targetUserId: target });
+
+      expect(result.outcome).toBe('SUSPENDED');
+      expect(result.temporaryPassword).toBeUndefined();
+      const [row] = await sql<{ status: string }>(`SELECT status FROM users WHERE id = $1`, [
+        target,
+      ]);
+      expect(row?.status).toBe('INACTIVE');
+      expect(await liveSessions(target)).toHaveLength(0);
+      expect(platformAuditLogWithin.mock.calls[0]![0]).toMatchObject({
+        entityId: target,
+        newValue: expect.objectContaining({ actorType: 'platform', outcome: 'SUSPENDED' }),
+      });
+    });
+
+    it('DEMOTE: quita ADMIN, asigna la categoría y revoca sesiones; el principal sigue ADMIN', async () => {
+      const principal = await insertUser(UserRole.ADMIN, UserStatus.ACTIVE);
+      await setPrincipal(principal);
+      const target = await insertUser(UserRole.ADMIN, UserStatus.ACTIVE);
+      await seedSession(target);
+
+      const result = await recover({
+        action: 'DEMOTE',
+        targetUserId: target,
+        targetCategory: UserRole.NOC,
+      });
+
+      expect(result.outcome).toBe('DEMOTED');
+      const [row] = await sql<{ role: string }>(`SELECT role FROM users WHERE id = $1`, [target]);
+      expect(row?.role).toBe('NOC');
+      expect(await liveSessions(target)).toHaveLength(0);
+      const [kept] = await sql<{ role: string }>(`SELECT role FROM users WHERE id = $1`, [
+        principal,
+      ]);
+      expect(kept?.role).toBe('ADMIN');
+    });
+
+    it('el principal no se toca (409) y el último ADMIN activo no se suspende (409)', async () => {
+      const principal = await insertUser(UserRole.ADMIN, UserStatus.ACTIVE);
+      await setPrincipal(principal);
+      await expect(recover({ action: 'SUSPEND', targetUserId: principal })).rejects.toMatchObject({
+        status: 409,
+      });
+
+      // El principal queda inactivo: el objetivo es el único ADMIN activo.
+      await sql(`UPDATE users SET status = 'INACTIVE' WHERE id = $1`, [principal]);
+      const only = await insertUser(UserRole.ADMIN, UserStatus.ACTIVE);
+      await expect(recover({ action: 'SUSPEND', targetUserId: only })).rejects.toMatchObject({
+        status: 409,
+        response: { code: 'LAST_ADMIN_ACCESS_LOCKOUT' },
+      });
+      const [row] = await sql<{ status: string }>(`SELECT status FROM users WHERE id = $1`, [only]);
+      expect(row?.status).toBe('ACTIVE');
+    });
+
+    it('un ADMIN que solo existe en el schema de otra empresa → 404 y su fila no cambia', async () => {
+      const principal = await insertUser(UserRole.ADMIN, UserStatus.ACTIVE);
+      await setPrincipal(principal);
+      await insertUser(UserRole.ADMIN, UserStatus.ACTIVE);
+
+      // Segundo schema con su propia tabla `users`; el id del ADMIN ajeno no existe en el primero.
+      const otherSchema = ephemeralSchemaName('tenant_adr120o7b_');
+      const foreignId = randomUUID();
+      await dataSource.query(`CREATE SCHEMA "${otherSchema}"`);
+      try {
+        // DDL mínimo explícito: solo las columnas que esta prueba escribe y lee.
+        await dataSource.query(
+          `CREATE TABLE "${otherSchema}".users (
+             id uuid PRIMARY KEY,
+             email varchar(255) NOT NULL,
+             email_hmac varchar(128),
+             password_hash varchar(255) NOT NULL,
+             role varchar(30) NOT NULL,
+             status varchar(30) NOT NULL,
+             tenant_id uuid NOT NULL,
+             mfa_enabled boolean NOT NULL,
+             mfa_required boolean NOT NULL,
+             is_operational_resource boolean NOT NULL,
+             password_reset_required boolean NOT NULL,
+             failed_login_attempts int NOT NULL,
+             email_verified boolean NOT NULL
+           )`,
+        );
+        const email = `ajeno-${foreignId}@example.test`;
+        await dataSource.query(
+          `INSERT INTO "${otherSchema}".users (id, email, email_hmac, password_hash, role, status, tenant_id, mfa_enabled, mfa_required, is_operational_resource, password_reset_required, failed_login_attempts, email_verified)
+           VALUES ($1, $2, $3, 'x', 'ADMIN', 'ACTIVE', $4, true, false, false, false, 0, true)`,
+          [foreignId, email, hashEmail(email, Buffer.from(PII_KEY, 'hex')), randomUUID()],
+        );
+
+        await expect(recover({ action: 'SUSPEND', targetUserId: foreignId })).rejects.toMatchObject(
+          { status: 404 },
+        );
+        await expect(
+          recover({
+            action: 'DEMOTE',
+            targetUserId: foreignId,
+            targetCategory: UserRole.NOC,
+          }),
+        ).rejects.toMatchObject({ status: 404 });
+
+        const [row] = await dataSource.query(
+          `SELECT role, status FROM "${otherSchema}".users WHERE id = $1`,
+          [foreignId],
+        );
+        expect(row).toEqual({ role: 'ADMIN', status: 'ACTIVE' });
+      } finally {
+        await dataSource.query(`DROP SCHEMA IF EXISTS "${otherSchema}" CASCADE`);
+      }
+    });
+
+    it('DEMOTE: los roles propios del degradado quedan desactivados y solo queda la plantilla destino', async () => {
+      const principal = await insertUser(UserRole.ADMIN, UserStatus.ACTIVE);
+      await setPrincipal(principal);
+      const target = await insertUser(UserRole.ADMIN, UserStatus.ACTIVE);
+
+      // Las plantillas estándar pueden existir ya (siembra): se reutilizan o se crean.
+      const template = async (role: UserRole): Promise<string> => {
+        const found = await sql<{ id: string }>(
+          `SELECT id FROM access_profiles
+            WHERE standard_template_role = $1 AND is_system = true AND is_active = true
+              AND deleted_at IS NULL`,
+          [role],
+        );
+        if (found[0]) return found[0].id;
+        const id = randomUUID();
+        await sql(
+          `INSERT INTO access_profiles (id, tenant_id, name, is_system, is_active, standard_template_role)
+           VALUES ($1, $2, $3, true, true, $4)`,
+          [id, tenantId, `plantilla-${role}-${id}`, role],
+        );
+        return id;
+      };
+      let ownRole = '';
+      try {
+        const adminTemplate = await template(UserRole.ADMIN);
+        const nocTemplate = await template(UserRole.NOC);
+        ownRole = randomUUID();
+        await sql(
+          `INSERT INTO access_profiles (id, tenant_id, name, is_system, is_active)
+           VALUES ($1, $2, $3, false, true)`,
+          [ownRole, tenantId, `rol-propio-${ownRole}`],
+        );
+        for (const profileId of [adminTemplate, ownRole]) {
+          await sql(
+            `INSERT INTO user_access_profiles (tenant_id, user_id, profile_id, is_active)
+             VALUES ($1, $2, $3, true)`,
+            [tenantId, target, profileId],
+          );
+        }
+
+        await recover({
+          action: 'DEMOTE',
+          targetUserId: target,
+          targetCategory: UserRole.NOC,
+        });
+
+        const active = await sql<{ profile_id: string }>(
+          `SELECT profile_id FROM user_access_profiles WHERE user_id = $1 AND is_active = true`,
+          [target],
+        );
+        expect(active.map((row) => row.profile_id)).toEqual([nocTemplate]);
+        const [row] = await sql<{ role: string }>(`SELECT role FROM users WHERE id = $1`, [target]);
+        expect(row?.role).toBe('NOC');
+      } finally {
+        await sql(`DELETE FROM user_access_profiles`);
+        if (ownRole) await sql(`DELETE FROM access_profiles WHERE id = $1`, [ownRole]);
+      }
+    });
+
+    it('un usuario que no es ADMIN → 409 y uno inexistente en esta empresa → 404', async () => {
+      const principal = await insertUser(UserRole.ADMIN, UserStatus.ACTIVE);
+      await setPrincipal(principal);
+      await insertUser(UserRole.ADMIN, UserStatus.ACTIVE);
+      const noc = await insertUser(UserRole.NOC, UserStatus.ACTIVE);
+      await expect(recover({ action: 'SUSPEND', targetUserId: noc })).rejects.toMatchObject({
+        status: 409,
+      });
+      await expect(
+        recover({ action: 'SUSPEND', targetUserId: randomUUID() }),
+      ).rejects.toMatchObject({ status: 404 });
+    });
   });
 });

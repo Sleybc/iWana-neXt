@@ -365,7 +365,7 @@ La rama se rebasó sobre `main` en `410ea3b6`, con las olas 2 a 6 integradas. Ba
 
 Encargo: [PROMPT-MOD00-PERMISO-UNICO-OLA7-v1.0](../prompts/PROMPT-MOD00-PERMISO-UNICO-OLA7-v1.0.md), con la matriz de dispatch. Lanzador: [PROMPT-MOD00-PERMISO-UNICO-OLA7-LAUNCH-v1.0](../prompts/PROMPT-MOD00-PERMISO-UNICO-OLA7-LAUNCH-v1.0.md).
 
-**Escalado y pendiente:** P5-4 (`lookup` en la búsqueda por documento) y la contención de un ADMIN que no es el principal. Ver el INFORME, ola 7.
+**Decidido por el usuario el 2026-12-04, y dentro de la ola:** P5-4 con la opción A' (`lookup` en la plantilla de AUDITOR) y A1 (`SUSPEND` y `DEMOTE` en la recuperación). El detalle está en el INFORME, ola 7, «Ampliación del 2026-12-04».
 
 ### Línea base de la ola 7 (B0)
 

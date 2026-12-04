@@ -61,9 +61,12 @@ export class TenantAdminRecoveryController {
   @HttpCode(HttpStatus.OK)
   @Header('Cache-Control', 'no-store')
   @ApiOperation({
-    summary: 'Recuperar al administrador de una empresa (motivo y TOTP del operador)',
+    summary:
+      'Recuperar, suspender o degradar a un administrador de una empresa (motivo y TOTP del operador)',
     description:
-      'Con el principal presente lo reactiva, le pone una contraseña temporal de 24 h y le reinicia el MFA. ' +
+      'Según `action` (por defecto `RECOVER`). `SUSPEND` y `DEMOTE` contienen a un ADMIN comprometido que no es el principal ' +
+      '(`targetUserId`; `targetCategory` en `DEMOTE`), revocan sus sesiones y nunca dejan a la empresa sin ADMIN activo. ' +
+      'Con `RECOVER` y el principal presente lo reactiva, le pone una contraseña temporal de 24 h y le reinicia el MFA. ' +
       'Si la empresa no tiene ningún ADMIN activo ni principal, crea uno con su plantilla (exige `adminEmail`) y lo designa principal. ' +
       'Tope de 3 intentos por 10 minutos por operador y empresa.',
   })
@@ -76,17 +79,17 @@ export class TenantAdminRecoveryController {
   @ApiResponse({
     status: 400,
     description:
-      'Motivo fuera de 20 a 500 caracteres, `Idempotency-Key` ausente o de más de 128 caracteres, o falta `adminEmail`.',
+      'Motivo fuera de 20 a 500 caracteres, `Idempotency-Key` ausente o de más de 128 caracteres, falta `adminEmail`, falta `targetUserId` o `targetCategory`, o categoría destino inválida.',
   })
   @ApiResponse({
     status: 403,
     description: 'Token de empresa, sin TOTP del operador o TOTP incorrecto o ya usado.',
   })
-  @ApiResponse({ status: 404, description: 'Empresa no encontrada.' })
+  @ApiResponse({ status: 404, description: 'Empresa o usuario objetivo no encontrado.' })
   @ApiResponse({
     status: 409,
     description:
-      'Clave de idempotencia ya usada, empresa con ADMIN activo pero sin principal, o correo ya en uso.',
+      'Clave de idempotencia ya usada, empresa con ADMIN activo pero sin principal, correo ya en uso, objetivo que no es ADMIN activo o es el principal, o último ADMIN activo.',
   })
   @ApiResponse({ status: 429, description: 'Más de 3 intentos en 10 minutos.' })
   async adminRecovery(
@@ -147,6 +150,12 @@ export class TenantAdminRecoveryController {
     @Req() req: Request,
     @Headers('idempotency-key') idempotencyKey?: string,
   ): Promise<{ data: TenantAdminRecoveryResultDto }> {
+    // El alias deprecado solo recupera al principal: las acciones nuevas viven en `admin-recovery`.
+    if (dto.action && dto.action !== 'RECOVER') {
+      throw new BadRequestException(
+        'Este alias solo admite la recuperación del principal: usa admin-recovery para suspender o degradar.',
+      );
+    }
     return this.adminRecovery(id, dto, actor, req, idempotencyKey);
   }
 }

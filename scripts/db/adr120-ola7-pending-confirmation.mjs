@@ -11,6 +11,12 @@
  *   categoría ni la clave por otro perfil. Hoy abren `tenants/me`, `settings-sections`,
  *   `signed-url` o `audit-logs` solo por el rol; esas claves entran por plantilla y pierden la ruta
  *   al retirar el techo. Es el conteo previo al corte en el estable.
+ * - `pierden_busqueda_documento` (D-8bis, P5-4): conteo por categoría de los usuarios internos que
+ *   hoy tienen `crm.expedientes.list` efectivo y no tendrán `crm.subscribers.lookup` tras la 235.
+ *   Efectivo = como `EffectivePermissionsService`: asignación y perfil activos y vigentes, sin
+ *   claves suspendidas; cuenta la plantilla estándar, los roles propios y los de sistema. ADMIN lo
+ *   tiene todo. La 235 solo añade `lookup` a la plantilla de AUDITOR (se simula si aún no corrió);
+ *   el permiso de los roles propios lo decide el administrador. Sin ids ni datos personales.
  * - `aplicada_235: false` si el schema aún no tiene la copia de seguridad de la 235; entonces solo
  *   reporta `pierden_rutas_por_plantilla`.
  *
@@ -63,6 +69,46 @@ const OTHER_TEMPLATE_SQL = (schema) => `
      AND p.standard_template_role <> u.role::text AND u.role::text <> 'ADMIN'
    ORDER BY u.id, p.id`;
 
+const LIST_KEY = 'crm.expedientes.list';
+const LOOKUP_KEY = 'crm.subscribers.lookup';
+
+/**
+ * Por usuario interno (sin ADMIN): si tiene `list` efectivo y si tendrá `lookup` tras la 235. Solo
+ * devuelve categoría y banderas, nunca ids. La plantilla de AUDITOR cuenta como `lookup` aunque la
+ * 235 aún no corra: la 235 se lo añade.
+ */
+export const DOCUMENT_SEARCH_SQL = (schema) => `
+  WITH today AS (SELECT (now() AT TIME ZONE 'America/Bogota')::date AS d),
+  held AS (
+    SELECT u.id AS user_id, u.role::text AS role, app.permission_key,
+           (p.is_system AND p.standard_template_role = 'AUDITOR') AS auditor_template,
+           EXISTS (SELECT 1 FROM "${schema}".access_permission_suspensions s
+                    WHERE s.user_id = u.id AND s.permission_key = app.permission_key) AS suspended
+      FROM "${schema}".users u
+      JOIN "${schema}".user_access_profiles a ON a.user_id = u.id AND a.is_active
+      JOIN "${schema}".access_profiles p ON p.id = a.profile_id AND p.is_active AND p.deleted_at IS NULL
+      JOIN "${schema}".access_profile_permissions app ON app.profile_id = p.id
+      CROSS JOIN today
+     WHERE u.deleted_at IS NULL AND u.role::text NOT IN ('ADMIN', 'SUBSCRIBER', 'PARTNER', 'INVESTOR')
+       AND a.valid_from::date <= today.d AND (a.valid_to IS NULL OR a.valid_to::date >= today.d)
+  )
+  SELECT role,
+         bool_or(permission_key = '${LIST_KEY}' AND NOT suspended) AS has_list,
+         bool_or(permission_key = '${LOOKUP_KEY}' AND NOT suspended) OR bool_or(auditor_template) AS has_lookup
+    FROM held
+   GROUP BY user_id, role`;
+
+/** Conteo por categoría de quienes buscan hoy por documento en expedientes y dejarán de poder. */
+export function usersLosingDocumentSearch(rows) {
+  const lost = {};
+  for (const row of rows) {
+    if (row.has_list && !row.has_lookup) lost[row.role] = (lost[row.role] ?? 0) + 1;
+  }
+  return Object.fromEntries(Object.entries(lost).sort(([a], [b]) => a.localeCompare(b)));
+}
+
+const total = (counts) => Object.values(counts).reduce((sum, n) => sum + n, 0);
+
 async function main() {
   loadEnv();
   const client = createDbClient();
@@ -97,14 +143,18 @@ async function main() {
           ).rows,
           OLA7_KEYS.templateOnlyCeilings,
         );
+        const pierdenBusqueda = usersLosingDocumentSearch(
+          (await client.query(DOCUMENT_SEARCH_SQL(schema))).rows,
+        );
         if (!present[0]?.present) {
-          flagged += sinPlantilla.length;
+          flagged += sinPlantilla.length + total(pierdenBusqueda);
           console.log(
             JSON.stringify({
               tenant: tenant.slug,
               schema,
               aplicada_235: false,
               pierden_rutas_por_plantilla: sinPlantilla,
+              pierden_busqueda_documento: pierdenBusqueda,
             }),
           );
           continue;
@@ -116,7 +166,11 @@ async function main() {
           usuario: row.user_id,
           perfil: row.profile_id,
         }));
-        flagged += summary.usuarios.length + otraCategoria.length + sinPlantilla.length;
+        flagged +=
+          summary.usuarios.length +
+          otraCategoria.length +
+          sinPlantilla.length +
+          total(pierdenBusqueda);
         console.log(
           JSON.stringify({
             tenant: tenant.slug,
@@ -125,6 +179,7 @@ async function main() {
             ...summary,
             plantilla_de_otra_categoria: otraCategoria,
             pierden_rutas_por_plantilla: sinPlantilla,
+            pierden_busqueda_documento: pierdenBusqueda,
           }),
         );
       } finally {
@@ -134,7 +189,7 @@ async function main() {
     console.log(JSON.stringify({ tenants: tenants.length, marcados: flagged }));
     if (flagged > 0) {
       console.error(
-        'ADR-120 D7.4 (ola 7): hay claves suspendidas, usuarios que pierden una ruta transversal por no tener la plantilla de su categoría, o plantillas de otra categoría pendientes de que el administrador los confirme.',
+        'ADR-120 D7.4 (ola 7): hay claves suspendidas, usuarios que pierden una ruta transversal por no tener la plantilla de su categoría, usuarios que pierden la búsqueda por documento de expedientes, o plantillas de otra categoría pendientes de que el administrador los confirme.',
       );
       process.exitCode = 2;
     }

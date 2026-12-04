@@ -1842,7 +1842,8 @@ export const TECHNICIAN_ASSIGNABLE_ALL_SCOPE_KEYS: readonly AccessPermissionKey[
  * Gobierno y transversales (ola 7, migración 235): SUPPORT, HR y AUDITOR dejan de llevar
  * `users.read`, y AUDITOR las dos lecturas de access-control; el techo `@Roles(ADMIN)` ya las dejaba
  * sin efecto. NOC, SUPPORT y ACCOUNTANT reciben `tenant.read` y `media.generic.read`, y AUDITOR
- * `audit.logs.read`: el techo de hoy de esas rutas.
+ * `audit.logs.read`: el techo de hoy de esas rutas. AUDITOR recibe también `crm.subscribers.lookup`
+ * para conservar la búsqueda por documento de expedientes y oportunidades (D-8bis).
  */
 export const ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2: Record<UserRole, AccessPermissionKey[]> = {
   [UserRole.ADMIN]: [...ADMIN_FULL_ACCESS_PERMISSIONS],
@@ -2038,6 +2039,9 @@ export const ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2: Record<UserRole, AccessPermis
     AccessPermissionKey.PRIVACY_MANAGE,
     AccessPermissionKey.PRIVACY_REQUESTS_SENSITIVE_READ,
     ...CRM_SUBSCRIBERS_TEMPLATE_KEYS[UserRole.AUDITOR],
+    // Búsqueda por documento de expedientes y oportunidades (ola 7, D-8bis, migración 235). Va aquí
+    // y no en la lista de suscriptores: AUDITOR sigue sin `crm.subscribers.list`.
+    AccessPermissionKey.CRM_SUBSCRIBERS_LOOKUP,
   ],
   [UserRole.INVESTOR]: [],
 };

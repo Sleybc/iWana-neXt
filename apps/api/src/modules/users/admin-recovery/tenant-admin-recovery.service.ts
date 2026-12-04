@@ -7,6 +7,7 @@ import {
   Injectable,
   Logger,
   BadRequestException,
+  NotFoundException,
 } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import * as bcrypt from 'bcryptjs';
@@ -14,7 +15,7 @@ import * as crypto from 'crypto';
 import Redis from 'ioredis';
 import { DataSource } from 'typeorm';
 import { User, runInTenantSchema, summarizeErrorForLog } from '@iwana/db';
-import { AuditAction, UserRole, UserStatus } from '@iwana/shared';
+import { AuditAction, isInternalUserRole, UserRole, UserStatus } from '@iwana/shared';
 import { AccessControlService } from '../../access-control/access-control.service';
 import { EffectivePermissionsService } from '../../access-control/services/effective-permissions.service';
 import { AuthService } from '../../auth/auth.service';
@@ -55,7 +56,21 @@ export const ADMIN_RECOVERY_ERROR_CODES = {
   ADMIN_EMAIL_REQUIRED: 'TENANT_ADMIN_RECOVERY_EMAIL_REQUIRED',
   EMAIL_IN_USE: 'TENANT_ADMIN_RECOVERY_EMAIL_IN_USE',
   IDEMPOTENCY_REPLAY: 'TENANT_ADMIN_RECOVERY_REPLAY',
+  TARGET_REQUIRED: 'TENANT_ADMIN_CONTAINMENT_TARGET_REQUIRED',
+  TARGET_NOT_ADMIN: 'TENANT_ADMIN_CONTAINMENT_TARGET_NOT_ADMIN',
+  TARGET_NOT_ACTIVE: 'TENANT_ADMIN_CONTAINMENT_TARGET_NOT_ACTIVE',
+  TARGET_IS_PRINCIPAL: 'TENANT_ADMIN_CONTAINMENT_TARGET_IS_PRINCIPAL',
+  CATEGORY_INVALID: 'TENANT_ADMIN_CONTAINMENT_CATEGORY_INVALID',
 } as const;
+
+const ADMIN_RECOVERY_MESSAGES: Record<TenantAdminRecoveryOutcome, string> = {
+  CREATED:
+    'Administrador creado y designado principal. Debe cambiar la contraseña y configurar el MFA al ingresar.',
+  REACTIVATED:
+    'Acceso del administrador principal restablecido. Debe cambiar la contraseña y configurar el MFA al ingresar.',
+  SUSPENDED: 'Administrador desactivado y sesiones revocadas.',
+  DEMOTED: 'Administrador degradado a la categoría indicada y sesiones revocadas.',
+};
 
 export interface TenantAdminRecoveryInput {
   /** Siempre el `:id` de la ruta; nunca el contexto ni `X-Tenant-Slug`. */
@@ -110,6 +125,9 @@ export class TenantAdminRecoveryService {
       );
     }
 
+    const action = input.dto.action ?? 'RECOVER';
+    if (action !== 'RECOVER') this.assertContainmentTarget(input.dto, action);
+
     await this.consumeRateLimit(tenant.id, input.actorId);
     const totpCode = input.dto.totpCode?.trim();
     if (!totpCode) {
@@ -125,7 +143,10 @@ export class TenantAdminRecoveryService {
 
     let outcome: ExecutedRecovery;
     try {
-      outcome = await this.execute(tenant.id, tenant.schemaName, input, reason);
+      outcome =
+        action === 'RECOVER'
+          ? await this.execute(tenant.id, tenant.schemaName, input, reason)
+          : await this.executeContainment(tenant.id, tenant.schemaName, input, reason, action);
     } catch (error: unknown) {
       // Sin escritura confirmada no hay nada que proteger: se libera la clave para reintentar.
       await this.redis.del(claimKey).catch(() => undefined);
@@ -147,13 +168,27 @@ export class TenantAdminRecoveryService {
     return {
       outcome: outcome.outcome,
       adminEmail: outcome.adminEmail,
-      temporaryPassword: outcome.temporaryPassword,
-      expiresAt: outcome.expiresAt,
-      message:
-        outcome.outcome === 'CREATED'
-          ? 'Administrador creado y designado principal. Debe cambiar la contraseña y configurar el MFA al ingresar.'
-          : 'Acceso del administrador principal restablecido. Debe cambiar la contraseña y configurar el MFA al ingresar.',
+      ...(outcome.temporaryPassword
+        ? { temporaryPassword: outcome.temporaryPassword, expiresAt: outcome.expiresAt }
+        : {}),
+      message: ADMIN_RECOVERY_MESSAGES[outcome.outcome],
     };
+  }
+
+  /** Las acciones de contención exigen el objetivo (y la categoría en `DEMOTE`) antes de gastar un intento. */
+  private assertContainmentTarget(dto: TenantAdminRecoveryDto, action: 'SUSPEND' | 'DEMOTE'): void {
+    if (!dto.targetUserId) {
+      throw new BadRequestException({
+        code: ADMIN_RECOVERY_ERROR_CODES.TARGET_REQUIRED,
+        message: 'Indica el administrador sobre el que se actúa.',
+      });
+    }
+    if (action === 'DEMOTE' && !dto.targetCategory) {
+      throw new BadRequestException({
+        code: ADMIN_RECOVERY_ERROR_CODES.CATEGORY_INVALID,
+        message: 'Indica la categoría a la que se degrada al administrador.',
+      });
+    }
   }
 
   private async consumeRateLimit(tenantId: string, actorId: string): Promise<void> {
@@ -182,8 +217,8 @@ export class TenantAdminRecoveryService {
       throw new ConflictException({
         code: ADMIN_RECOVERY_ERROR_CODES.IDEMPOTENCY_REPLAY,
         message:
-          'Esta clave de idempotencia ya se usó. La contraseña solo se muestra una vez y no se ' +
-          'conserva: si se perdió, repite la recuperación con una clave nueva.',
+          'Esta clave de idempotencia ya se usó: la operación ya se aplicó o está en curso. ' +
+          'Para repetirla, usa una clave nueva.',
       });
     }
   }
@@ -344,6 +379,147 @@ export class TenantAdminRecoveryService {
     });
   }
 
+  /**
+   * Contención de un ADMIN comprometido (ADR-120 D-7.4bis, opción A1): suspenderlo o degradarlo.
+   * Mismo bloqueo por tenant y misma auditoría doble que la recuperación. Bajo el bloqueo se
+   * comprueba: el objetivo es ADMIN de esta empresa, no es el principal y el tenant conserva otro
+   * ADMIN activo. En `DEMOTE` la categoría es interna y no ADMIN; se desactivan TODAS sus
+   * asignaciones (plantilla ADMIN y roles propios) y solo queda la plantilla de la categoría destino,
+   * sin levantar suspensiones D7.4. Esa plantilla es `ASSIGNABLE` por construcción, así que no hay techo
+   * que comprobar. Sin contraseña temporal ni cambio de clave o MFA: la cuenta se contiene, no se
+   * restablece. Las sesiones del objetivo se revocan; el access token en curso vence solo.
+   */
+  private async executeContainment(
+    tenantId: string,
+    schemaName: string,
+    input: TenantAdminRecoveryInput,
+    reason: string,
+    action: 'SUSPEND' | 'DEMOTE',
+  ): Promise<ExecutedRecovery> {
+    const targetUserId = input.dto.targetUserId as string;
+    const targetCategory = input.dto.targetCategory;
+    return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
+      const manager = qr.manager;
+      await this.accessControlService.lockAdminGovernanceWithin(manager, tenantId);
+
+      const principalRows: Array<{ principal_admin_user_id: string | null }> = await manager.query(
+        // FOR UPDATE: el principal no cambia entre esta lectura y el commit.
+        'SELECT principal_admin_user_id FROM public.tenants WHERE id = $1 FOR UPDATE',
+        [tenantId],
+      );
+      const principalAdminUserId = principalRows[0]?.principal_admin_user_id ?? null;
+
+      // El schema es el del tenant de `:id`: un usuario de otra empresa no aparece (404).
+      const target = await manager.findOne(User, {
+        where: { id: targetUserId, tenantId },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!target) throw new NotFoundException('Usuario no encontrado en esta empresa.');
+      if (target.role !== UserRole.ADMIN) {
+        throw new ConflictException({
+          code: ADMIN_RECOVERY_ERROR_CODES.TARGET_NOT_ADMIN,
+          message: 'El usuario no es administrador de la empresa.',
+        });
+      }
+      if (principalAdminUserId !== null && principalAdminUserId === target.id) {
+        throw new ConflictException({
+          code: ADMIN_RECOVERY_ERROR_CODES.TARGET_IS_PRINCIPAL,
+          message:
+            'El administrador principal no se suspende ni se degrada por esta vía: designa primero a otro principal.',
+        });
+      }
+      if (action === 'SUSPEND' && target.status !== UserStatus.ACTIVE) {
+        throw new ConflictException({
+          code: ADMIN_RECOVERY_ERROR_CODES.TARGET_NOT_ACTIVE,
+          message: 'El administrador ya está desactivado.',
+        });
+      }
+      if (
+        action === 'DEMOTE' &&
+        (!targetCategory ||
+          targetCategory === UserRole.ADMIN ||
+          !isInternalUserRole(targetCategory))
+      ) {
+        throw new BadRequestException({
+          code: ADMIN_RECOVERY_ERROR_CODES.CATEGORY_INVALID,
+          message: 'La categoría destino debe ser una categoría interna distinta de Administrador.',
+        });
+      }
+
+      // El tenant nunca se queda sin ADMIN activo (409 LAST_ADMIN_ACCESS_LOCKOUT).
+      await this.accessControlService.assertAdminRemainsWithin(manager, tenantId, {
+        userId: target.id,
+        ...(action === 'SUSPEND'
+          ? { nextStatus: UserStatus.INACTIVE }
+          : { nextRole: targetCategory as UserRole }),
+      });
+
+      const activeAdmins = await manager.find(User, {
+        where: { tenantId, role: UserRole.ADMIN, status: UserStatus.ACTIVE },
+        select: ['id', 'email'],
+      });
+      // Avisa a los ADMIN que siguen activos; la cuenta contenida no recibe el aviso.
+      const notify = activeAdmins.filter((a) => a.id !== target.id).map((a) => a.email);
+
+      const keysBefore = await this.accessControlService.effectiveByUser(manager, tenantId, [
+        target.id,
+      ]);
+      const previous = { role: target.role, status: target.status };
+
+      if (action === 'SUSPEND') {
+        target.status = UserStatus.INACTIVE;
+        await manager.save(User, target);
+      } else {
+        target.role = targetCategory as UserRole;
+        await manager.save(User, target);
+        // No `replaceStandardTemplateWithin`: conserva los roles propios y levanta suspensiones.
+        await this.accessControlService.deactivateUserProfilesWithin(manager, tenantId, target.id);
+        await this.accessControlService.assignStandardTemplateWithin(
+          manager,
+          tenantId,
+          target.id,
+          target.role,
+        );
+      }
+      await this.authService.revokeUserRefreshTokensWithin(manager, target.id, 'ADMIN');
+
+      const keysAfter = await this.accessControlService.effectiveByUser(manager, tenantId, [
+        target.id,
+      ]);
+      const kind: TenantAdminRecoveryOutcome = action === 'SUSPEND' ? 'SUSPENDED' : 'DEMOTED';
+      const entry: AuditEntryInput = {
+        action: AuditAction.UPDATE,
+        entityType: 'TenantAdminRecovery',
+        entityId: target.id,
+        userId: input.actorId,
+        ipAddress: input.ipAddress?.slice(0, 45) ?? null,
+        userAgent: input.userAgent?.slice(0, 512) ?? null,
+        oldValue: previous,
+        newValue: {
+          actorType: 'platform',
+          outcome: kind,
+          action,
+          reason,
+          role: target.role,
+          status: target.status,
+          permissionDelta: this.accessControlService.permissionDelta(keysBefore, keysAfter),
+        },
+      };
+      await this.auditService.logWithin({ ...entry, tenantId, schemaName }, manager);
+      await this.platformAuditService.logWithin(
+        { ...entry, newValue: { ...entry.newValue, tenantId } },
+        manager,
+      );
+
+      return {
+        outcome: kind,
+        userId: target.id,
+        adminEmail: target.email,
+        notify,
+      };
+    });
+  }
+
   /** Tras el commit; ninguna falla de aquí deshace la recuperación ni muestra datos. */
   private async afterCommit(tenantId: string, outcome: ExecutedRecovery): Promise<void> {
     try {
@@ -358,7 +534,15 @@ export class TenantAdminRecoveryService {
         `Recuperación de administrador: fallo posterior al commit tenant=${tenantId}: ${summarizeErrorForLog(error)}`,
       );
     }
-    const notice = adminRecoveryNoticeTemplate({ occurredAt: new Date().toISOString() });
+    const notice = adminRecoveryNoticeTemplate({
+      occurredAt: new Date().toISOString(),
+      kind:
+        outcome.outcome === 'SUSPENDED'
+          ? 'SUSPEND'
+          : outcome.outcome === 'DEMOTED'
+            ? 'DEMOTE'
+            : 'RECOVERY',
+    });
     for (const to of outcome.notify) {
       void this.mailerService.sendMail({ to, ...notice }).catch((error: unknown) => {
         this.logger.warn(`Aviso de recuperación no enviado: ${summarizeErrorForLog(error)}`);
@@ -372,7 +556,8 @@ interface ExecutedRecovery {
   outcome: TenantAdminRecoveryOutcome;
   userId: string;
   adminEmail: string;
-  temporaryPassword: string;
-  expiresAt: string;
+  /** Solo en la recuperación; la contención no restablece la cuenta. */
+  temporaryPassword?: string;
+  expiresAt?: string;
   notify: string[];
 }

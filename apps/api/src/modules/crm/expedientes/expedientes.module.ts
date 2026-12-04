@@ -23,6 +23,8 @@ import { ResponsibilitiesModule } from '../responsibilities/responsibilities.mod
 import { ExpedienteDetailBootstrapService } from './expediente-detail-bootstrap.service';
 import { AccessControlModule } from '../../access-control/access-control.module';
 import { PrivacyModule } from '../../privacy/privacy.module';
+import { PersonalIdentifierLookupLimiter } from '../../../common/personal-identifier-lookup-limiter';
+import { SubscriberAccessMonitorModule } from '../subscribers/access/subscriber-access-monitor.module';
 import { ExpedientesBlockedTitularGuard } from './guards/expedientes-blocked-titular.guard';
 
 @Module({
@@ -42,6 +44,7 @@ import { ExpedientesBlockedTitularGuard } from './guards/expedientes-blocked-tit
     ResponsibilitiesModule,
     AccessControlModule,
     PrivacyModule,
+    SubscriberAccessMonitorModule,
   ],
   controllers: [ExpedientesController, PipelineController],
   providers: [
@@ -52,6 +55,7 @@ import { ExpedientesBlockedTitularGuard } from './guards/expedientes-blocked-tit
     PipelineRecommendationService,
     ExpedienteDetailBootstrapService,
     ExpedientesBlockedTitularGuard,
+    PersonalIdentifierLookupLimiter,
     { provide: CrmActorReadPort, useClass: CrmActorReadAdapter },
   ],
   exports: [ExpedienteService],
