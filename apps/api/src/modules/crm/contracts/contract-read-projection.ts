@@ -118,6 +118,8 @@ export async function projectContractsForRead(
         fiscalAddress: null,
       });
     }
+    // F-15: se calcula al final, tras los null de anonimizado o bloqueado.
+    projected.hasStratumEvidence = projected.stratumEvidenceMediaId != null;
     return projected;
   });
   return { data, blockedServed };

@@ -33,6 +33,7 @@ import {
   formatInventoryQuantity,
   getReplenishmentCriticalityLabel,
 } from './inventory-labels';
+import { supplierNameLabel, useCanReadSupplierNames } from './supplier-name-access';
 
 interface StockReplenishmentPanelProps {
   onGeneratePurchaseRequest: (values: PurchaseComposerInitialValues) => void;
@@ -120,6 +121,7 @@ export function StockReplenishmentPanel({
   const [quantities, setQuantities] = useState<Record<string, string>>({});
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const canReadSupplierNames = useCanReadSupplierNames();
 
   useEffect(() => {
     let cancelled = false;
@@ -263,9 +265,11 @@ export function StockReplenishmentPanel({
             {suggestions.map((row) => {
               const selected = selectedIds.has(row.itemId);
               const quantity = quantities[row.itemId] ?? row.suggestedQty;
-              const supplierLabel =
-                row.preferredSupplier?.displayName?.trim() ||
-                (row.preferredSupplier ? 'Proveedor no identificado' : 'Sin proveedor');
+              const supplierLabel = supplierNameLabel(
+                row.preferredSupplier?.displayName,
+                Boolean(row.preferredSupplier),
+                canReadSupplierNames,
+              );
 
               return (
                 <tr key={row.itemId} className={portalTableRowHoverClassName}>

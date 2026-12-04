@@ -6,6 +6,15 @@ import {
   PurchaseRequestType,
 } from '@iwana/shared';
 import { inventoryApi, type ReplenishmentSuggestionRecord } from '@/lib/api-client';
+const mockPermissions = {
+  status: 'ready',
+  effectivePermissions: new Set(['inventory.stock.read']),
+  hasPermission: (key: string) => key === 'inventory.stock.read',
+};
+jest.mock('@/components/access-control/permissions-context', () => ({
+  usePermissions: () => mockPermissions,
+}));
+
 import { StockReplenishmentPanel } from './StockReplenishmentPanel';
 
 jest.mock('@/lib/api-client', () => {
@@ -49,6 +58,19 @@ function buildSuggestion(
 describe('StockReplenishmentPanel', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+  });
+
+  it('distingue proveedor restringido (sin purchasing.read) de sin proveedor (B-19)', async () => {
+    listReplenishmentSuggestionsMock.mockResolvedValue([
+      buildSuggestion({
+        itemSku: 'RES-01',
+        preferredSupplier: { partyRefId: 'party-1', displayName: null },
+      }),
+      buildSuggestion({ itemId: 'item-2', itemSku: 'NON-01', preferredSupplier: null }),
+    ]);
+    render(<StockReplenishmentPanel onGeneratePurchaseRequest={jest.fn()} />);
+    expect(await screen.findByText('Restringido')).toBeInTheDocument();
+    expect(screen.getByText('Sin proveedor')).toBeInTheDocument();
   });
 
   it('carga sugerencias y preselecciona criticidad sin stock', async () => {

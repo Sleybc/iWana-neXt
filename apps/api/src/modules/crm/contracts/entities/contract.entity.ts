@@ -33,6 +33,9 @@ export class Contract {
   /** Marca del suscriptor asociada a las proyecciones HTTP; no es columna de contracts. */
   titularAnonymizedAt: string | null = null;
 
+  /** F-15: existencia del soporte de estrato tras la proyección; no es columna de contracts. */
+  hasStratumEvidence = false;
+
   @PrimaryGeneratedColumn('uuid')
   id: string;
 

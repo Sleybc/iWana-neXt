@@ -1015,6 +1015,7 @@ describe('ExpedientesController', () => {
         jti: 'jti-1',
         type: 'tenant',
       },
+      undefined,
       'PERSONA_JURIDICA',
     );
 
@@ -1048,6 +1049,7 @@ describe('ExpedientesController', () => {
         jti: 'jti-1',
         type: 'tenant',
       },
+      [AccessPermissionKey.CRM_SUBSCRIBERS_DOCUMENT_READ],
       'PERSONA_JURIDICA',
     );
 
@@ -1082,6 +1084,7 @@ describe('ExpedientesController', () => {
         jti: 'jti-1',
         type: 'tenant',
       },
+      undefined,
       'PERSONA_JURIDICA',
     );
 

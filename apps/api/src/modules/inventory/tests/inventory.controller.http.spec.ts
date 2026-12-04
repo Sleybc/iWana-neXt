@@ -669,6 +669,7 @@ describe('InventoryController HTTP', () => {
     expect(inventoryItemServiceMock.listCatalogOptions).toHaveBeenCalledWith(
       { search: 'ont' },
       expect.objectContaining({ sub: 'support-001' }),
+      false,
     );
   });
 

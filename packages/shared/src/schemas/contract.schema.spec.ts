@@ -132,6 +132,13 @@ describe('C-API-3 contrato', () => {
     expect(parsed.success).toBe(true);
   });
 
+  it('F-15: hasStratumEvidence es un booleano opcional en la respuesta', () => {
+    const field = ContractResponseSchema.shape.hasStratumEvidence;
+    expect(field.safeParse(true).success).toBe(true);
+    expect(field.safeParse(undefined).success).toBe(true);
+    expect(field.safeParse('si').success).toBe(false);
+  });
+
   it('MOD14 R2: valida el IVA congelado de la instalación y de los adicionales', () => {
     const frozen = {
       treatment: 'STANDARD',

@@ -141,8 +141,19 @@ export class ContractResponseDto {
   @ApiPropertyOptional({ minimum: 1, maximum: 6, nullable: true })
   installationStratum: number | null;
 
-  @ApiPropertyOptional({ format: 'uuid', nullable: true })
+  @ApiPropertyOptional({
+    format: 'uuid',
+    nullable: true,
+    deprecated: true,
+    description: 'Obsoleto: usar `hasStratumEvidence`. Se retira cuando el portal migre (F-15).',
+  })
   stratumEvidenceMediaId: string | null;
+
+  @ApiProperty({
+    description:
+      'Hay soporte de estrato visible para quien consulta. Sin la lectura de datos bloqueados o con el titular anonimizado es false.',
+  })
+  hasStratumEvidence: boolean;
 
   @ApiPropertyOptional({ type: ContractVatSnapshotResponseDto, nullable: true })
   vatSnapshot: ContractVatSnapshotResponseDto | null;

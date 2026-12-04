@@ -6,6 +6,7 @@ import {
   InventoryItemKind,
   InventoryItemStatus,
   InventoryTrackingMode,
+  PartyType,
   UserRole,
 } from '@iwana/shared';
 import { InventoryItem, runInTenantSchema, TenantContext } from '@iwana/db';
@@ -478,6 +479,46 @@ describe('InventoryItemService', () => {
     expect(result.purchasable).toBe(false);
   });
 
+  it.each([
+    [false, null],
+    [true, 'Persona Prueba'],
+  ])(
+    'B-19: la opción de catálogo oculta el nombre del proveedor persona natural sin la clave de compras (permiso: %s)',
+    async (canReadNaturalSupplier, expectedName) => {
+      queryBuilder.getMany.mockResolvedValue([
+        {
+          id: 'item-001',
+          sku: 'ONT-001',
+          name: 'ONT WiFi 6',
+          categoryId: '11111111-1111-4111-8111-111111111111',
+          category: InventoryItemCategory.CPE,
+          itemKind: InventoryItemKind.SERIALIZED,
+          unitOfMeasure: 'UNIT',
+          purchaseUnitOfMeasure: null,
+          standardCost: '120000.00',
+          preferredSupplierRefId: 'supplier-1',
+          supplierSku: null,
+          inventoryCategory: { id: 'cat-cpe', name: 'CPE', code: 'CPE' },
+        },
+      ]);
+      supplierPartyPort.getSupplierSummary.mockResolvedValue({
+        partyRefId: 'supplier-1',
+        displayName: 'Persona Prueba',
+        partyType: PartyType.NATURAL,
+        primaryContact: null,
+        phone: null,
+        email: null,
+        city: null,
+        status: 'ACTIVE',
+      });
+
+      const options = await service.listCatalogOptions({}, actor, canReadNaturalSupplier);
+
+      expect(options[0]?.preferredSupplierName).toBe(expectedName);
+      expect(options[0]?.preferredSupplierRefId).toBe('supplier-1');
+    },
+  );
+
   it('lists only active purchasable catalog options with supplier names', async () => {
     queryBuilder.getMany.mockResolvedValue([
       {
@@ -502,6 +543,7 @@ describe('InventoryItemService', () => {
     supplierPartyPort.getSupplierSummary.mockResolvedValue({
       partyRefId: 'supplier-1',
       displayName: 'Proveedor Alfa',
+      partyType: PartyType.ORGANIZATION,
       primaryContact: null,
       phone: null,
       email: null,

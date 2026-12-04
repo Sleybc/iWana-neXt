@@ -590,6 +590,241 @@ describe('ExpedientesController Fase2', () => {
     expect(expedienteServiceMock.getDocumentSupportFile).toHaveBeenCalled();
   });
 
+  // B-17: los soportes de identidad y `fileName`/`note` exigen `crm.subscribers.document.read`.
+  const supportsBase =
+    '/api/v1/crm/expedientes/00000000-0000-4000-8000-000000000001/document-supports';
+  const supportVersion = {
+    id: 'version-fixture',
+    fileName: 'nombre-del-titular.pdf',
+    mimeType: 'application/pdf',
+    sizeBytes: 10,
+    uploadedAt: '2026-12-01T00:00:00.000Z',
+    uploadedBy: 'Equipo interno',
+    status: 'UPLOADED',
+    note: 'Observación',
+    downloadUrl: '/x',
+  };
+  const supportsResponse = () => ({
+    personType: 'NATURAL',
+    items: [
+      { key: 'identity_document', label: 'Identidad', hint: '', versions: [supportVersion] },
+      { key: 'utility_bill', label: 'Recibo', hint: '', versions: [supportVersion] },
+    ],
+    summary: { requiredCount: 2, uploadedCount: 2, approvedCount: 0, blockStatus: 'EN_REVISION' },
+  });
+  const readableExpediente = () => {
+    expedienteServiceMock.findById.mockResolvedValue({
+      id: '00000000-0000-4000-8000-000000000001',
+      anonymizedAt: null,
+    });
+    expedienteServiceMock.getPrivacyMarksForExpediente.mockResolvedValue([]);
+  };
+
+  it('GET soportes — sin document.read oculta las versiones de identidad y el nombre y la nota del resto', async () => {
+    permsMock.getEffectivePermissionsForUser.mockResolvedValue([
+      AccessPermissionKey.CRM_EXPEDIENTES_SUPPORTS_READ,
+    ]);
+    readableExpediente();
+    expedienteServiceMock.getDocumentSupports.mockResolvedValue(supportsResponse());
+
+    const { body } = await request(app.getHttpServer())
+      .get(supportsBase)
+      .set('Authorization', 'Bearer auditor-token')
+      .expect(200);
+
+    expect(body.data.items[0]).toMatchObject({
+      key: 'identity_document',
+      versions: [],
+      restricted: true,
+      requiredPermission: 'crm.subscribers.document.read',
+    });
+    expect(body.data.items[1].versions[0]).toMatchObject({ fileName: null, note: null });
+    expect(JSON.stringify(body)).not.toContain('nombre-del-titular');
+  });
+
+  it('GET soportes — con document.read devuelve las versiones completas', async () => {
+    permsMock.getEffectivePermissionsForUser.mockResolvedValue([
+      AccessPermissionKey.CRM_EXPEDIENTES_SUPPORTS_READ,
+      AccessPermissionKey.CRM_SUBSCRIBERS_DOCUMENT_READ,
+    ]);
+    readableExpediente();
+    expedienteServiceMock.getDocumentSupports.mockResolvedValue(supportsResponse());
+
+    const { body } = await request(app.getHttpServer())
+      .get(supportsBase)
+      .set('Authorization', 'Bearer auditor-token')
+      .expect(200);
+
+    expect(body.data.items[0].versions[0].fileName).toBe('nombre-del-titular.pdf');
+    expect(body.data.items[0].restricted).toBeUndefined();
+  });
+
+  it.each(['identity_document', 'legal_representative_id'])(
+    'GET archivo de %s — sin document.read recibe 403 y no toca el servicio',
+    async (documentKey) => {
+      permsMock.getEffectivePermissionsForUser.mockResolvedValue([
+        AccessPermissionKey.CRM_EXPEDIENTES_SUPPORTS_READ,
+        AccessPermissionKey.CRM_EXPEDIENTES_READ,
+      ]);
+      readableExpediente();
+      expedienteServiceMock.getDocumentSupportFile.mockClear();
+
+      await request(app.getHttpServer())
+        .get(`${supportsBase}/${documentKey}/version-fixture/file`)
+        .set('Authorization', 'Bearer auditor-token')
+        .expect(403)
+        .expect(({ body }) => expect(body.code).toBe('CRM_DOCUMENT_READ_REQUIRED'));
+      expect(expedienteServiceMock.getDocumentSupportFile).not.toHaveBeenCalled();
+    },
+  );
+
+  // SECD3-01: la ficha y el listado solo cuentan versiones; nunca id, nombre, nota ni autor.
+  const rawSupports = () => ({
+    identity_document: {
+      versions: [
+        {
+          id: 'version-secreta',
+          fileName: 'cedula-titular.pdf',
+          storedFileName: 'almacenado-secreto.pdf',
+          uploadedByUserId: 'user-secreto',
+          uploadedByName: 'Autor Secreto',
+          status: 'UPLOADED',
+          note: 'nota-secreta',
+        },
+      ],
+    },
+    utility_bill: { versions: [] },
+  });
+
+  it.each([
+    ['auditor-token', 'AUDITOR'],
+    ['support-token', 'NOC/SUPPORT sin claves de soporte'],
+  ])('GET ficha y listado — %s ve solo el estado de las versiones de soporte', async (token) => {
+    permsMock.getEffectivePermissionsForUser.mockResolvedValue([
+      AccessPermissionKey.CRM_EXPEDIENTES_READ,
+      AccessPermissionKey.CRM_EXPEDIENTES_LIST,
+    ]);
+    const id = '00000000-0000-4000-8000-000000000001';
+    expedienteServiceMock.findById.mockResolvedValue({
+      id,
+      anonymizedAt: null,
+      documentSupports: rawSupports(),
+    });
+    expedienteServiceMock.getPrivacyMarksForExpediente.mockResolvedValue([]);
+    expedienteServiceMock.findAll.mockResolvedValueOnce({
+      data: [{ id, anonymizedAt: null, documentSupports: rawSupports() }],
+      meta: {},
+    });
+
+    const ficha = await request(app.getHttpServer())
+      .get(`/api/v1/crm/expedientes/${id}`)
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+    const lista = await request(app.getHttpServer())
+      .get('/api/v1/crm/expedientes')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+
+    for (const supports of [
+      ficha.body.data.documentSupports,
+      lista.body.data[0].documentSupports,
+    ]) {
+      expect(supports).toEqual({
+        identity_document: { versions: [{ status: 'UPLOADED' }] },
+        utility_bill: { versions: [] },
+      });
+    }
+    const serialized = JSON.stringify([ficha.body, lista.body]);
+    for (const secret of [
+      'version-secreta',
+      'cedula-titular',
+      'almacenado',
+      'Autor Secreto',
+      'nota-secreta',
+    ]) {
+      expect(serialized).not.toContain(secret);
+    }
+  });
+
+  it.each([
+    ['PATCH', 'identity_document', 'status'],
+    ['PATCH', 'legal_representative_id', 'status'],
+    ['DELETE', 'identity_document', ''],
+    ['DELETE', 'legal_representative_id', ''],
+  ])(
+    '%s de %s sin document.read responde 403 antes de tocar el servicio',
+    async (method, documentKey, suffix) => {
+      permsMock.getEffectivePermissionsForUser.mockResolvedValue([
+        AccessPermissionKey.CRM_EXPEDIENTES_MANAGE,
+      ]);
+      readableExpediente();
+      expedienteServiceMock.updateDocumentSupportStatus.mockClear();
+      expedienteServiceMock.deleteDocumentSupport.mockClear();
+      const url = `${supportsBase}/${documentKey}/version-fixture${suffix ? `/${suffix}` : ''}`;
+      const call =
+        method === 'PATCH'
+          ? request(app.getHttpServer()).patch(url).send({ status: 'APPROVED' })
+          : request(app.getHttpServer()).delete(url);
+
+      await call
+        .set('Authorization', 'Bearer sales-token')
+        .expect(403)
+        .expect(({ body }) => expect(body.code).toBe('CRM_DOCUMENT_READ_REQUIRED'));
+      expect(expedienteServiceMock.updateDocumentSupportStatus).not.toHaveBeenCalled();
+      expect(expedienteServiceMock.deleteDocumentSupport).not.toHaveBeenCalled();
+    },
+  );
+
+  it('PATCH y DELETE de identidad con document.read llegan al servicio', async () => {
+    permsMock.getEffectivePermissionsForUser.mockResolvedValue([
+      AccessPermissionKey.CRM_EXPEDIENTES_MANAGE,
+      AccessPermissionKey.CRM_SUBSCRIBERS_DOCUMENT_READ,
+    ]);
+    readableExpediente();
+    await request(app.getHttpServer())
+      .patch(`${supportsBase}/identity_document/version-fixture/status`)
+      .set('Authorization', 'Bearer sales-token')
+      .send({ status: 'APPROVED' })
+      .expect(200);
+    await request(app.getHttpServer())
+      .delete(`${supportsBase}/identity_document/version-fixture`)
+      .set('Authorization', 'Bearer sales-token')
+      .expect(200);
+    expect(expedienteServiceMock.updateDocumentSupportStatus).toHaveBeenCalled();
+    expect(expedienteServiceMock.deleteDocumentSupport).toHaveBeenCalled();
+  });
+
+  it('GET archivo de identidad — con document.read se descarga con su nombre', async () => {
+    permsMock.getEffectivePermissionsForUser.mockResolvedValue([
+      AccessPermissionKey.CRM_EXPEDIENTES_SUPPORTS_READ,
+      AccessPermissionKey.CRM_SUBSCRIBERS_DOCUMENT_READ,
+    ]);
+    readableExpediente();
+
+    const response = await request(app.getHttpServer())
+      .get(`${supportsBase}/identity_document/version-fixture/file`)
+      .set('Authorization', 'Bearer auditor-token')
+      .expect(200);
+
+    expect(response.headers['content-disposition']).toContain('fixture.txt');
+  });
+
+  it('GET archivo de otro soporte — sin document.read no filtra el nombre original en el encabezado', async () => {
+    permsMock.getEffectivePermissionsForUser.mockResolvedValue([
+      AccessPermissionKey.CRM_EXPEDIENTES_SUPPORTS_READ,
+      AccessPermissionKey.CRM_EXPEDIENTES_READ,
+    ]);
+    readableExpediente();
+
+    const response = await request(app.getHttpServer())
+      .get(`${supportsBase}/rut/version-fixture/file`)
+      .set('Authorization', 'Bearer auditor-token')
+      .expect(200);
+
+    expect(response.headers['content-disposition']).toContain('rut.txt');
+    expect(response.headers['content-disposition']).not.toContain('fixture');
+  });
+
   it('GET subrecurso bloqueado — SALES con CRM_EXPEDIENTES_READ pero sin permiso especial recibe PRIVACY_DATA_BLOCKED', async () => {
     permsMock.getEffectivePermissionsForUser.mockResolvedValue([
       AccessPermissionKey.CRM_EXPEDIENTES_READ,

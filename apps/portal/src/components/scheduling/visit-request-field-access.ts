@@ -3,6 +3,8 @@ import { usePermissions } from '@/components/access-control/permissions-context'
 
 /** Texto neutro de un dato de suscriptor que la API no entrega por permisos (ADR-120 D2, SR8-11). */
 export const VISIT_REQUEST_RESTRICTED_LABEL = 'Restringido por tus permisos';
+/** Mismo texto para el municipio de un servicio y los soportes del expediente (ADR-120 D3). */
+export const RESTRICTED_BY_PERMISSIONS_LABEL = VISIT_REQUEST_RESTRICTED_LABEL;
 
 const IDENTITY_KEYS = [
   AccessPermissionKey.CRM_SUBSCRIBERS_READ,

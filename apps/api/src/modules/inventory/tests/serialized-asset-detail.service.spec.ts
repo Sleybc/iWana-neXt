@@ -3,6 +3,8 @@ import { DataSource } from 'typeorm';
 import {
   AssetLifecycleEventType,
   InventoryResponsibleType,
+  PartyStatus,
+  PartyType,
   SerializedAssetStatus,
   StockLocationType,
   StockMovementOrigin,
@@ -100,6 +102,7 @@ describe('SerializedAssetService.getById composition', () => {
       getSupplierSummary: jest.fn().mockResolvedValue({
         partyRefId: PARTY_REF_ID,
         displayName: 'Proveedor Andino',
+        partyType: PartyType.ORGANIZATION,
         primaryContact: null,
         phone: null,
         email: null,
@@ -253,6 +256,67 @@ describe('SerializedAssetService.getById composition', () => {
     });
     expect(supplierPartyPort.getSupplierSummary).toHaveBeenCalledWith(PARTY_REF_ID);
   });
+
+  it.each([
+    [false, null],
+    [true, 'Persona Prueba'],
+  ])(
+    'B-19: el nombre de un proveedor persona natural sale solo con la clave de compras (permiso: %s)',
+    async (canReadNaturalSupplier, expectedName) => {
+      const asset = buildAsset();
+      const receiptLineQb = {
+        innerJoin: jest.fn().mockReturnThis(),
+        where: jest.fn().mockReturnThis(),
+        andWhere: jest.fn().mockReturnThis(),
+        orderBy: jest.fn().mockReturnThis(),
+        getOne: jest.fn().mockResolvedValue({ movementId: MOV_ID, unitCost: '10.00' }),
+      };
+      const manager = {
+        findOne: jest
+          .fn()
+          .mockResolvedValueOnce(asset)
+          .mockResolvedValueOnce({
+            id: ITEM_ID,
+            sku: 'ONU-01',
+            name: 'ONU GPON',
+            categoryId: 'cat-001',
+            inventoryCategory: { name: 'Equipos' },
+          })
+          .mockResolvedValueOnce({
+            id: LOCATION_ID,
+            code: 'BC',
+            name: 'Bodega central',
+            type: StockLocationType.MAIN_WAREHOUSE,
+          })
+          .mockResolvedValueOnce({ id: PO_ID, orderNumber: 'OC-000001', partyRefId: PARTY_REF_ID })
+          .mockResolvedValueOnce({ id: MOV_ID, originRefId: GR_ID })
+          .mockResolvedValueOnce({
+            id: GR_ID,
+            purchaseOrderId: PO_ID,
+            receivedAt: new Date('2024-01-02T10:00:00.000Z'),
+          }),
+        createQueryBuilder: jest.fn().mockReturnValue(receiptLineQb),
+      };
+      supplierPartyPort.getSupplierSummary.mockResolvedValue({
+        partyRefId: PARTY_REF_ID,
+        displayName: 'Persona Prueba',
+        partyType: PartyType.NATURAL,
+        primaryContact: null,
+        phone: null,
+        email: null,
+        city: null,
+        status: PartyStatus.ACTIVE,
+      });
+      runInTenantSchemaMock.mockImplementation(async (_ds, _schema, work) =>
+        work({ manager } as never),
+      );
+
+      const result = await service.getById(ASSET_ID, undefined, canReadNaturalSupplier);
+
+      expect(result.purchaseOrigin?.supplierDisplayName).toBe(expectedName);
+      expect(result.purchaseOrigin?.supplierPartyRefId).toBe(PARTY_REF_ID);
+    },
+  );
 
   it('returns null purchase origin when purchase order ref is missing', async () => {
     const asset = buildAsset({ purchaseOrderRef: null });

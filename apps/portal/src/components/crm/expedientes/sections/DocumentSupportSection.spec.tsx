@@ -162,6 +162,31 @@ describe('DocumentSupportSection', () => {
     jest.restoreAllMocks();
   });
 
+  it('dice que el soporte está restringido en lugar de «sin archivo» (B-17)', async () => {
+    mockGetDocumentSupports.mockResolvedValue(
+      buildPayloadFromItems([
+        {
+          ...buildItem([], { key: 'identity_document', label: 'Documento de identidad' }),
+          restricted: true,
+          requiredPermission: 'crm.subscribers.document.read',
+        },
+      ]),
+    );
+    render(<DocumentSupportSection expedienteId="exp-1" />);
+    expect(await screen.findByText('Restringido por tus permisos')).toBeInTheDocument();
+    expect(screen.getByText('Restringido')).toBeInTheDocument();
+    expect(screen.queryByText(/Aún no se ha cargado/)).toBeNull();
+  });
+
+  it('muestra un texto de respaldo cuando el nombre del archivo llega null', async () => {
+    mockGetDocumentSupports.mockResolvedValue(
+      buildPayloadFromItems([buildItem([{ ...buildVersion(), fileName: null, note: null }])]),
+    );
+    render(<DocumentSupportSection expedienteId="exp-1" />);
+    expect(await screen.findByText('Nombre no disponible')).toBeInTheDocument();
+    expect(screen.queryByText(/Nota:/)).toBeNull();
+  });
+
   it('elimina la versión actual y promueve la versión previa como archivo activo', async () => {
     const currentVersion = buildVersion({
       id: 'version-actual',

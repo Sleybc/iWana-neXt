@@ -31,6 +31,10 @@ import {
 import { usePermissions } from '@/components/access-control/permissions-context';
 import { getSafeCrmErrorMessage } from '@/components/crm/expedientes/crm-error-message';
 import {
+  DOCUMENT_SUPPORT_RESTRICTED_LABEL,
+  documentFileLabel,
+} from '@/components/crm/document-support-access';
+import {
   PortalAlert,
   PortalDataTableHead,
   PortalDataTableSortableHead,
@@ -165,13 +169,26 @@ export function safeSignedUrl(value: string | null | undefined): string | null {
 
 export function supportRows(items: ExpedienteDocumentItem[]): SubscriberDocumentRow[] {
   return items.flatMap((item) => {
+    if (item.restricted) {
+      return [
+        {
+          key: `soporte-restringido:${item.key}`,
+          type: item.label,
+          category: 'venta' as const,
+          date: null,
+          author: null,
+          version: DOCUMENT_SUPPORT_RESTRICTED_LABEL,
+          visibleToClient: false,
+        },
+      ];
+    }
     const versions = item.versions.map((version, index): SubscriberDocumentRow => {
       const href = safeDocumentHref(version.downloadUrl);
       return {
         key: `soporte:${version.id}`,
         type: item.label,
         category: 'venta',
-        fileName: version.fileName,
+        fileName: documentFileLabel(version.fileName),
         sizeBytes: version.sizeBytes,
         reviewStatus: version.status,
         date: version.uploadedAt,
@@ -196,7 +213,7 @@ export function stratumRows(
   canOpen = false,
 ): SubscriberDocumentRow[] {
   return contracts
-    .filter((contract) => Boolean(contract.stratumEvidenceMediaId))
+    .filter((contract) => Boolean(contract.hasStratumEvidence))
     .map((contract) => ({
       key: `estrato:${contract.id}`,
       category: 'estrato' as const,

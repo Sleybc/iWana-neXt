@@ -54,7 +54,12 @@ import { DOCUMENT_RESTRICTED_EDIT_HELP } from './subscriber-document-access';
 import { stratumEvidenceUploadErrorMessage } from './stratum-evidence';
 import { usePortalModalDrawerBroadcast } from '@/components/shared/use-portal-modal-drawer-broadcast';
 import { usePortalSideDrawerA11y } from '@/components/shared/use-portal-side-drawer-a11y';
-import { CONTRACT_STATUS_META, formatContractAlias, formatLocationLabel } from './subscriber-ui';
+import { useSubscriberFieldAccess } from './subscriber-field-access';
+import {
+  CONTRACT_STATUS_META,
+  formatContractAlias,
+  formatRestrictableLocation,
+} from './subscriber-ui';
 
 // ── Constantes de UI ──────────────────────────────────────────────────────────
 
@@ -381,6 +386,7 @@ export function ContractDetailView({
 }: ContractDetailViewProps) {
   const isPage = layout === 'page';
   const access = useSubscriberActionAccess();
+  const fieldAccess = useSubscriberFieldAccess();
   // Sin `crm.subscribers.document.read` el documento fiscal llega enmascarado y la API
   // rechaza cambiarlo: solo lectura (S-13).
   const fiscalDocumentRestricted = !usePermissions().hasPermission(
@@ -408,7 +414,7 @@ export function ContractDetailView({
     contract.installationStratum?.toString() ?? '',
   );
   const [hasStratumEvidence, setHasStratumEvidence] = useState(
-    Boolean(contract.stratumEvidenceMediaId),
+    Boolean(contract.hasStratumEvidence),
   );
   const [pendingEvidenceFile, setPendingEvidenceFile] = useState<File | null>(null);
   const [evidenceUploadError, setEvidenceUploadError] = useState<string | null>(null);
@@ -430,7 +436,7 @@ export function ContractDetailView({
   useEffect(() => {
     if (isEditing || isEditingServicePoint) return;
     setCurrentContract(contract);
-    setHasStratumEvidence(Boolean(contract.stratumEvidenceMediaId));
+    setHasStratumEvidence(Boolean(contract.hasStratumEvidence));
     // Solo cuando cambia el contrato recibido; el modo de edición no debe reiniciarlo.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [contract]);
@@ -552,7 +558,7 @@ export function ContractDetailView({
         }
         setCurrentContract(updatedContract);
         onContractUpdated?.(updatedContract);
-        setHasStratumEvidence(Boolean(updatedContract.stratumEvidenceMediaId));
+        setHasStratumEvidence(Boolean(updatedContract.hasStratumEvidence));
         setPendingEvidenceFile(null);
       }
       setIsEditing(false);
@@ -585,7 +591,7 @@ export function ContractDetailView({
     setForm(buildEditForm(currentContract));
     setServiceUsage(currentContract.serviceUsage ?? '');
     setInstallationStratum(currentContract.installationStratum?.toString() ?? '');
-    setHasStratumEvidence(Boolean(currentContract.stratumEvidenceMediaId));
+    setHasStratumEvidence(Boolean(currentContract.hasStratumEvidence));
     setPendingEvidenceFile(null);
     setEvidenceUploadError(null);
     setIsEditing(false);
@@ -634,7 +640,7 @@ export function ContractDetailView({
       }
       setServiceUsage(updatedContract.serviceUsage ?? '');
       setInstallationStratum(updatedContract.installationStratum?.toString() ?? '');
-      setHasStratumEvidence(Boolean(updatedContract.stratumEvidenceMediaId));
+      setHasStratumEvidence(Boolean(updatedContract.hasStratumEvidence));
       setIsEditingServicePoint(false);
       await onReload();
     } catch (err) {
@@ -662,7 +668,7 @@ export function ContractDetailView({
   const handleCancelServicePoint = () => {
     setServiceUsage(currentContract.serviceUsage ?? '');
     setInstallationStratum(currentContract.installationStratum?.toString() ?? '');
-    setHasStratumEvidence(Boolean(currentContract.stratumEvidenceMediaId));
+    setHasStratumEvidence(Boolean(currentContract.hasStratumEvidence));
     setPendingEvidenceFile(null);
     setEvidenceUploadError(null);
     setIsEditingServicePoint(false);
@@ -746,6 +752,11 @@ export function ContractDetailView({
   const SectionC = isPage ? DenseSection : Section;
   const FieldC = isPage ? DenseDetailField : DetailField;
   const isEditingAny = isEditing || isEditingServicePoint;
+  const locationAccess = {
+    privacyRestricted,
+    anonymizedAt: currentContract.titularAnonymizedAt,
+    addressAllowed: fieldAccess.address,
+  };
   const contractTitle = privacyDisplayValue(
     privacyRestricted || currentContract.titularAnonymizedAt
       ? null
@@ -866,10 +877,13 @@ export function ContractDetailView({
             value={currentContract.titularAnonymizedAt ? null : contract.installationAddress}
             emptyValue={currentContract.titularAnonymizedAt ? 'Anonimizado' : undefined}
           />
-          <FieldC label="Ciudad" value={formatLocationLabel(contract.installationCity)} />
+          <FieldC
+            label="Ciudad"
+            value={formatRestrictableLocation(contract.installationCity, locationAccess)}
+          />
           <FieldC
             label="Departamento"
-            value={formatLocationLabel(contract.installationDepartment)}
+            value={formatRestrictableLocation(contract.installationDepartment, locationAccess)}
           />
           <FieldC
             label="Código postal"
@@ -1111,7 +1125,7 @@ export function ContractDetailView({
             onRemoveEvidence={async () => {
               const updated = await contractsApi.deleteStratumEvidence(contract.id);
               setCurrentContract(updated);
-              setHasStratumEvidence(Boolean(updated.stratumEvidenceMediaId));
+              setHasStratumEvidence(Boolean(updated.hasStratumEvidence));
               setPendingEvidenceFile(null);
               await onReload();
             }}
@@ -1159,7 +1173,7 @@ export function ContractDetailView({
                 onClick={() => {
                   setServiceUsage(currentContract.serviceUsage ?? '');
                   setInstallationStratum(currentContract.installationStratum?.toString() ?? '');
-                  setHasStratumEvidence(Boolean(currentContract.stratumEvidenceMediaId));
+                  setHasStratumEvidence(Boolean(currentContract.hasStratumEvidence));
                   setPendingEvidenceFile(null);
                   setEvidenceUploadError(null);
                   setIsEditingServicePoint(true);

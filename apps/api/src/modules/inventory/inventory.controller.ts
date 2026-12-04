@@ -26,6 +26,7 @@ import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { Permissions } from '../access-control/decorators/permissions.decorator';
+import { RequestPermissions } from '../access-control/decorators/request-permissions.decorator';
 import { PermissionsGuard } from '../access-control/guards/permissions.guard';
 import { JwtPayload } from '../auth/interfaces/jwt-payload.interface';
 import {
@@ -128,6 +129,7 @@ import { AssetLoanService } from './services/asset-loan.service';
 import { InventoryCategoryService } from './services/inventory-category.service';
 import { InventoryItemService } from './services/inventory-item.service';
 import { ReplenishmentService } from './services/replenishment.service';
+import { canReadNaturalSupplierIdentity } from './utils/supplier-identity-access';
 import { SerializedAssetService } from './services/serialized-asset.service';
 import { StockBalanceService } from './services/stock-balance.service';
 import { StockLedgerService } from './services/stock-ledger.service';
@@ -207,10 +209,12 @@ export class InventoryController {
   listCatalogOptions(
     @Query(new ZodValidationPipe(ListCatalogOptionsQuerySchema)) query: ListCatalogOptionsQueryDto,
     @CurrentUser() actor: JwtPayload,
+    @RequestPermissions() permissions: readonly AccessPermissionKey[] | undefined,
   ) {
     return this.inventoryItemService.listCatalogOptions(
       ListCatalogOptionsQuerySchema.parse(query),
       actor,
+      canReadNaturalSupplierIdentity(permissions),
     );
   }
 
@@ -430,10 +434,12 @@ export class InventoryController {
     @Param('id', ParseUUIDPipe) id: string,
     @Query(new ZodValidationPipe(GetSerializedAssetDetailQuerySchema))
     query: GetSerializedAssetDetailQueryDto,
+    @RequestPermissions() permissions: readonly AccessPermissionKey[] | undefined,
   ) {
     return this.serializedAssetService.getById(
       id,
       GetSerializedAssetDetailQuerySchema.parse(query),
+      canReadNaturalSupplierIdentity(permissions),
     );
   }
 
@@ -814,8 +820,10 @@ export class InventoryController {
   @Get('replenishment/suggestions')
   @Permissions(AccessPermissionKey.INVENTORY_STOCK_READ)
   @ApiOperation({ summary: 'Consultar sugerencias de reposición de inventario' })
-  listReplenishmentSuggestions() {
-    return this.replenishmentService.listSuggestions();
+  listReplenishmentSuggestions(
+    @RequestPermissions() permissions: readonly AccessPermissionKey[] | undefined,
+  ) {
+    return this.replenishmentService.listSuggestions(canReadNaturalSupplierIdentity(permissions));
   }
 
   @Get('counts')

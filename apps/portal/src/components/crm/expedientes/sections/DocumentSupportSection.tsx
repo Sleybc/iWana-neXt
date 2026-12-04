@@ -13,6 +13,10 @@ import {
 import { usePortalConfirmation } from '@/components/shared/use-portal-confirmation';
 import { usePermissions } from '@/components/access-control/permissions-context';
 import { getSafeCrmErrorMessage } from '../crm-error-message';
+import {
+  DOCUMENT_SUPPORT_RESTRICTED_LABEL,
+  documentFileLabel,
+} from '@/components/crm/document-support-access';
 
 interface DocumentSupportSectionProps {
   expedienteId: string;
@@ -268,12 +272,12 @@ export function DocumentSupportSection({
     documentKey: string,
     documentLabel: string,
     versionId: string,
-    fileName: string,
+    fileName: string | null,
   ) => {
     if (
       !(await confirm({
         title: 'Eliminar versión',
-        description: `Archivo "${fileName}" de ${documentLabel}. Si existe una versión previa, quedará activa de nuevo.`,
+        description: `Archivo "${documentFileLabel(fileName)}" de ${documentLabel}. Si existe una versión previa, quedará activa de nuevo.`,
         confirmLabel: 'Eliminar versión',
         cancelLabel: 'Volver',
       }))
@@ -373,9 +377,13 @@ export function DocumentSupportSection({
                       </p>
                       <p className="text-xs text-gray-500 dark:text-gray-400">{document.hint}</p>
                     </div>
-                    <Badge variant={getStatusVariant(currentStatus)}>
-                      {getStatusLabel(currentStatus)}
-                    </Badge>
+                    {document.restricted ? (
+                      <Badge variant="neutral">Restringido</Badge>
+                    ) : (
+                      <Badge variant={getStatusVariant(currentStatus)}>
+                        {getStatusLabel(currentStatus)}
+                      </Badge>
+                    )}
                   </div>
 
                   {currentVersion ? (
@@ -385,7 +393,7 @@ export function DocumentSupportSection({
                           Archivo actual
                         </p>
                         <p className="mt-1 truncate font-semibold text-gray-900 dark:text-white">
-                          {currentVersion.fileName}
+                          {documentFileLabel(currentVersion.fileName)}
                         </p>
                       </div>
                       <div>
@@ -403,7 +411,9 @@ export function DocumentSupportSection({
                     </div>
                   ) : (
                     <div className="mt-4 rounded-2xl border border-dashed border-gray-200 bg-gray-50/60 px-4 py-4 text-xs text-gray-500 dark:border-dark-border dark:bg-dark-surface-3 dark:text-gray-400">
-                      Aún no se ha cargado un archivo para este requisito.
+                      {document.restricted
+                        ? DOCUMENT_SUPPORT_RESTRICTED_LABEL
+                        : 'Aún no se ha cargado un archivo para este requisito.'}
                     </div>
                   )}
                 </div>
@@ -548,7 +558,7 @@ export function DocumentSupportSection({
                       >
                         <div className="min-w-0 flex-1">
                           <p className="truncate font-semibold text-gray-900 dark:text-white">
-                            V{versions.length - index} · {version.fileName}
+                            V{versions.length - index} · {documentFileLabel(version.fileName)}
                           </p>
                           <p className="mt-0.5 text-gray-500 dark:text-gray-400">
                             {formatDateTime(version.uploadedAt)} · {version.uploadedBy}

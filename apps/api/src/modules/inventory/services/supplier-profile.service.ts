@@ -10,6 +10,7 @@ import { SupplierProfile, TenantContext, runInTenantSchema } from '@iwana/db';
 import {
   DocumentTypeParty,
   PartyRoleType,
+  PartyType,
   SupplierProfileStatus,
   type ListMeta,
 } from '@iwana/shared';
@@ -256,11 +257,13 @@ export class SupplierProfileService {
   async lookupByDocument(
     documentType: DocumentTypeParty,
     documentNumber: string,
+    canMatchNaturalPerson = false,
   ): Promise<{ match: SupplierIdentityMatch | null; hasSupplierProfile: boolean }> {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
 
     const match = await this.supplierPartyPort.findIdentityByDocument(documentType, documentNumber);
-    if (!match) {
+    // Sin la clave de alta, una persona natural responde igual que un documento sin tercero.
+    if (!match || (match.partyType !== PartyType.ORGANIZATION && !canMatchNaturalPerson)) {
       return { match: null, hasSupplierProfile: false };
     }
 

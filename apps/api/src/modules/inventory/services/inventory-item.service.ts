@@ -44,6 +44,7 @@ import {
   type InventoryItemUpdatedEvent,
 } from '../events/inventory.events';
 import { SupplierPartyPort } from '../ports/supplier-party.port';
+import { visibleSupplierName } from '../utils/supplier-identity-access';
 import { InventoryCategoryService } from './inventory-category.service';
 import { SERIAL_COMMIT_TERMINAL_STATUSES } from './stock-issue-serial.constants';
 import {
@@ -488,6 +489,7 @@ export class InventoryItemService {
 
   private async resolveSupplierNames(
     refIds: Array<string | null | undefined>,
+    canReadNaturalSupplier: boolean,
   ): Promise<Map<string, string>> {
     const uniqueIds = [...new Set(refIds.filter((id): id is string => Boolean(id)))];
     if (uniqueIds.length === 0) {
@@ -497,7 +499,8 @@ export class InventoryItemService {
     const entries = await Promise.all(
       uniqueIds.map(async (partyRefId) => {
         const summary = await this.supplierPartyPort.getSupplierSummary(partyRefId);
-        return summary ? ([partyRefId, summary.displayName] as const) : null;
+        const name = visibleSupplierName(summary, canReadNaturalSupplier);
+        return name !== null ? ([partyRefId, name] as const) : null;
       }),
     );
 
@@ -1175,6 +1178,7 @@ export class InventoryItemService {
   async listCatalogOptions(
     query: ListCatalogOptionsQueryInput,
     actor: JwtPayload,
+    canReadNaturalSupplier = false,
   ): Promise<InventoryCatalogOption[]> {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
     const validated = ListCatalogOptionsQuerySchema.parse(query);
@@ -1216,6 +1220,7 @@ export class InventoryItemService {
       const items = await qb.getMany();
       const supplierNames = await this.resolveSupplierNames(
         items.map((item) => item.preferredSupplierRefId),
+        canReadNaturalSupplier,
       );
 
       const options = items.map((item) => ({

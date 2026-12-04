@@ -22,7 +22,12 @@ import {
   XCircle,
 } from 'lucide-react';
 import type { BillingCycleOption, Contract, ContractStatus } from '@/lib/api-client';
-import { CONTRACT_STATUS_META, formatContractAlias, formatLocationLabel } from './subscriber-ui';
+import { useSubscriberFieldAccess } from './subscriber-field-access';
+import {
+  CONTRACT_STATUS_META,
+  formatContractAlias,
+  formatRestrictableLocation,
+} from './subscriber-ui';
 import { useSubscriberActionAccess } from './subscriber-field-access';
 import { PrivacyAnonymizedBadge } from '@/components/privacy/PrivacyAnonymizedBadge';
 import { privacyDisplayValue } from '@/components/privacy/privacy-display';
@@ -130,6 +135,7 @@ export function ContractCard({
 }: ContractCardProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const { address: addressAllowed } = useSubscriberFieldAccess();
 
   const statusMeta = CONTRACT_STATUS_META[contract.status];
   // «Activar» vive como botón visible en el pie del borrador; el menú no lo repite.
@@ -182,7 +188,11 @@ export function ContractCard({
     : 'Acciones de este servicio';
 
   const locationLine = [
-    formatLocationLabel(contract.installationCity),
+    formatRestrictableLocation(contract.installationCity, {
+      privacyRestricted,
+      anonymizedAt: contract.titularAnonymizedAt,
+      addressAllowed,
+    }),
     privacyDisplayValue(contract.titularAnonymizedAt ? null : contract.installationAddress, {
       anonymizedAt: contract.titularAnonymizedAt,
       emptyValue: contract.titularAnonymizedAt ? 'Anonimizado' : '',

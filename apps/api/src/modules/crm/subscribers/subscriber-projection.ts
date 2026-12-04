@@ -252,7 +252,9 @@ export const SUBSCRIBER_360_CONTRACT_FIELD_GROUPS: Readonly<
   customerSegment: 'NONE',
   serviceUsage: 'NONE',
   installationStratum: 'NONE',
-  stratumEvidenceMediaId: 'NONE',
+  // SECD3-02: apunta a un recibo con la dirección del predio.
+  stratumEvidenceMediaId: 'ADDRESS',
+  hasStratumEvidence: 'NONE',
   vatSnapshot: 'NONE',
   additionalProductIds: 'NONE',
   additionalServiceIds: 'NONE',

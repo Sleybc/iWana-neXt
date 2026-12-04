@@ -422,6 +422,46 @@ describe('SupplierProfileService', () => {
     ).rejects.toThrow('inactivo');
   });
 
+  describe('lookupByDocument (B-20)', () => {
+    const naturalMatch = {
+      partyRefId: PARTY_REF_ID,
+      partyType: PartyType.NATURAL,
+      documentType: DocumentTypeParty.CC,
+      displayName: 'Persona Prueba',
+      legalName: null,
+      summary: partySummary,
+    };
+
+    it('sin la clave de alta una persona natural responde como un documento sin tercero', async () => {
+      supplierPartyPort.findIdentityByDocument.mockResolvedValue(naturalMatch);
+
+      await expect(service.lookupByDocument(DocumentTypeParty.CC, '123')).resolves.toEqual({
+        match: null,
+        hasSupplierProfile: false,
+      });
+    });
+
+    it('con la clave de alta devuelve la identidad de la persona natural', async () => {
+      supplierPartyPort.findIdentityByDocument.mockResolvedValue(naturalMatch);
+
+      const result = await service.lookupByDocument(DocumentTypeParty.CC, '123', true);
+
+      expect(result.match?.partyRefId).toBe(PARTY_REF_ID);
+    });
+
+    it('una organización se resuelve sin la clave de alta', async () => {
+      supplierPartyPort.findIdentityByDocument.mockResolvedValue({
+        ...naturalMatch,
+        partyType: PartyType.ORGANIZATION,
+        documentType: DocumentTypeParty.NIT,
+      });
+
+      const result = await service.lookupByDocument(DocumentTypeParty.NIT, '900');
+
+      expect(result.match?.partyType).toBe(PartyType.ORGANIZATION);
+    });
+  });
+
   describe('assertNotBlockedForPurchasingBatch', () => {
     const OTHER_PARTY_REF_ID = '77777777-7777-4777-8777-777777777777';
 

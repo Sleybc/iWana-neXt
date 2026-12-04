@@ -46,6 +46,8 @@ interface SerializedAssetDetailDrawerProps {
   onOpenKardex?: (assetId: string) => void;
 }
 
+import { supplierNameLabel, useCanReadSupplierNames } from './supplier-name-access';
+
 function renderOptionalValue(value: string | null | undefined): string {
   return value?.trim() ? value : 'Sin dato';
 }
@@ -138,6 +140,7 @@ export function SerializedAssetDetailDrawer({
   onOpenKardex,
 }: SerializedAssetDetailDrawerProps) {
   const [highlightedMovementId, setHighlightedMovementId] = useState<string | null>(null);
+  const canReadSupplierNames = useCanReadSupplierNames();
 
   const handleGoToMovement = useCallback(
     (movementId: string, detailRecord: SerializedAssetDetailRecord) => {
@@ -293,7 +296,11 @@ export function SerializedAssetDetailDrawer({
                   <div>
                     <dt className="text-gray-500 dark:text-gray-400">Proveedor</dt>
                     <dd className="font-medium text-gray-900 dark:text-white">
-                      {detail.purchaseOrigin.supplierDisplayName ?? 'Proveedor no identificado'}
+                      {supplierNameLabel(
+                        detail.purchaseOrigin.supplierDisplayName,
+                        Boolean(detail.purchaseOrigin.supplierPartyRefId),
+                        canReadSupplierNames,
+                      )}
                     </dd>
                   </div>
                   <div>

@@ -80,6 +80,7 @@ import { ContractFiscalDocumentAccessInterceptor } from './contract-fiscal-docum
 import { AudienceGuard } from '../../auth/guards/audience.guard';
 import { TenantAudience } from '../../auth/decorators/audience.decorator';
 import { documentRoutePermissions } from '../../access-control/decorators/document-route-permissions';
+import { StratumEvidenceIdInterceptor } from './stratum-evidence-id.interceptor';
 
 const rejectClientStratumEvidenceGuard = new RejectClientStratumEvidenceGuard();
 
@@ -145,7 +146,11 @@ function lifecyclePreviewBodySchema() {
 @ApiTags('contracts')
 @ApiBearerAuth('access-token')
 @UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard, PermissionsGuard)
-@UseInterceptors(ContractFiscalDocumentAccessInterceptor, CrmPersonalDataInterceptor)
+@UseInterceptors(
+  ContractFiscalDocumentAccessInterceptor,
+  CrmPersonalDataInterceptor,
+  StratumEvidenceIdInterceptor,
+)
 @Controller()
 @TenantAudience(PlatformRole.SYSTEM_ADMIN)
 export class ContractsController {

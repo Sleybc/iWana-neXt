@@ -23,6 +23,7 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { Permissions } from '../access-control/decorators/permissions.decorator';
 import { PermissionsGuard } from '../access-control/guards/permissions.guard';
+import { RequestPermissions } from '../access-control/decorators/request-permissions.decorator';
 import { JwtPayload } from '../auth/interfaces/jwt-payload.interface';
 import {
   AddSupplierQuoteDto,
@@ -470,9 +471,15 @@ export class PurchasingController {
   lookupSupplierByDocument(
     @Query(new ZodValidationPipe(LookupSupplierDocumentSchema))
     query: LookupSupplierDocumentQueryDto,
+    @RequestPermissions() permissions: readonly AccessPermissionKey[] | undefined,
   ) {
     const parsed = LookupSupplierDocumentSchema.parse(query);
-    return this.supplierProfileService.lookupByDocument(parsed.documentType, parsed.documentNumber);
+    return this.supplierProfileService.lookupByDocument(
+      parsed.documentType,
+      parsed.documentNumber,
+      // B-20: la identidad de una persona natural por su documento es solo para quien da de alta.
+      permissions?.includes(AccessPermissionKey.INVENTORY_PURCHASING_MANAGE) === true,
+    );
   }
 
   @Get('suppliers/:partyRefId')

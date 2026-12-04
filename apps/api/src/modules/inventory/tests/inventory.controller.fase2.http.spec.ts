@@ -109,7 +109,9 @@ describe('InventoryController Fase 2 — doble guard', () => {
   const emptyList = { data: [], meta: { nextCursor: null, total: 0 } };
   const inventoryItemServiceMock = {
     list: jest.fn().mockResolvedValue(emptyList),
+    listCatalogOptions: jest.fn().mockResolvedValue([]),
   };
+  const replenishmentServiceMock = { listSuggestions: jest.fn().mockResolvedValue([]) };
   const stockBalanceServiceMock = {
     list: jest.fn().mockResolvedValue(emptyList),
   };
@@ -131,7 +133,7 @@ describe('InventoryController Fase 2 — doble guard', () => {
         { provide: StockIssuePickingService, useValue: {} },
         { provide: CounterPurchaseService, useValue: {} },
         { provide: InventoryDashboardService, useValue: {} },
-        { provide: ReplenishmentService, useValue: {} },
+        { provide: ReplenishmentService, useValue: replenishmentServiceMock },
         { provide: CycleCountService, useValue: {} },
         { provide: AssetLoanService, useValue: {} },
         { provide: WriteOffService, useValue: {} },
@@ -157,6 +159,34 @@ describe('InventoryController Fase 2 — doble guard', () => {
     stockBalanceServiceMock.list.mockResolvedValue(emptyList);
     effectivePermissionsMock.getEffectivePermissionsForUser.mockResolvedValue([]);
   });
+
+  it.each([
+    ['solo stock.read', [AccessPermissionKey.INVENTORY_STOCK_READ], false],
+    [
+      'stock.read y purchasing.read',
+      [AccessPermissionKey.INVENTORY_STOCK_READ, AccessPermissionKey.INVENTORY_PURCHASING_READ],
+      true,
+    ],
+  ])(
+    'B-19: opciones de catálogo y reposición piden la identidad del proveedor persona natural según el permiso (%s)',
+    async (_name, keys, expected) => {
+      effectivePermissionsMock.getEffectivePermissionsForUser.mockResolvedValue(keys);
+      await request(app.getHttpServer())
+        .get('/api/v1/inventory/items/catalog/options')
+        .set('Authorization', 'Bearer support-token')
+        .expect(200);
+      await request(app.getHttpServer())
+        .get('/api/v1/inventory/replenishment/suggestions')
+        .set('Authorization', 'Bearer support-token')
+        .expect(200);
+      expect(inventoryItemServiceMock.listCatalogOptions).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.anything(),
+        expected,
+      );
+      expect(replenishmentServiceMock.listSuggestions).toHaveBeenCalledWith(expected);
+    },
+  );
 
   it('GET /inventory/items — 200 para SUPPORT con permiso inventory.stock.read', async () => {
     effectivePermissionsMock.getEffectivePermissionsForUser.mockResolvedValue([

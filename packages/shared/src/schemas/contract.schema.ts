@@ -175,7 +175,10 @@ export const ContractResponseSchema = z
     customerSegment: z.nativeEnum(CustomerSegment).nullable(),
     serviceUsage: z.nativeEnum(ServiceUsage).nullable(),
     installationStratum: z.number().int().min(1).max(6).nullable(),
+    /** @deprecated Usar `hasStratumEvidence`; se retira cuando el portal migre (F-15). */
     stratumEvidenceMediaId: z.string().guid().nullable(),
+    /** F-15: hay soporte de estrato visible. Opcional en el tipo; la API siempre lo envía. */
+    hasStratumEvidence: z.boolean().optional(),
     vatSnapshot: ContractVatSnapshotSchema.nullable(),
     additionalProductIds: z.array(z.string()),
     additionalServiceIds: z.array(z.string()),

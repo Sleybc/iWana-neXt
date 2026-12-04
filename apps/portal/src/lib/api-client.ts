@@ -6163,7 +6163,8 @@ export type DocumentReviewStatus = 'PENDING' | 'UPLOADED' | 'OBSERVED' | 'APPROV
 
 export interface ExpedienteDocumentVersion {
   id: string;
-  fileName: string;
+  /** Null sin `crm.subscribers.document.read` (ADR-120 B-17). */
+  fileName: string | null;
   mimeType: string;
   sizeBytes: number;
   uploadedAt: string;
@@ -6178,6 +6179,9 @@ export interface ExpedienteDocumentItem {
   label: string;
   hint: string;
   versions: ExpedienteDocumentVersion[];
+  /** Soporte de identidad sin `crm.subscribers.document.read`: `versions` llega vacío (B-17). */
+  restricted?: true;
+  requiredPermission?: string;
 }
 
 export interface ExpedienteDocumentSummary {

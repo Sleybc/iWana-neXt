@@ -365,6 +365,8 @@ describeWithDb('Contratos: IVA por punto de servicio con PostgreSQL real', () =>
         }) => {
           context.switchToHttp().getRequest().effectivePermissions = [
             AccessPermissionKey.CRM_SUBSCRIBERS_DOCUMENT_READ,
+            // SECD3-02: sin `address.read` el id del soporte sale en null.
+            AccessPermissionKey.CRM_SUBSCRIBERS_ADDRESS_READ,
           ];
           return true;
         },

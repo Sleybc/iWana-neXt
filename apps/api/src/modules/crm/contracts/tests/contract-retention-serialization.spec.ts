@@ -11,6 +11,7 @@ describe('Contract retention serialization', () => {
       id: 'contract-test',
       status: 'TERMINATED',
       titularAnonymizedAt: null,
+      hasStratumEvidence: false,
     });
     expect(contract.terminatedAt.toISOString()).toBe('2020-01-01T00:00:00.000Z');
   });

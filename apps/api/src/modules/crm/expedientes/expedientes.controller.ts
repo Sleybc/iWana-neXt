@@ -18,6 +18,7 @@ import {
   UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
+import { extname } from 'node:path';
 import { InjectDataSource } from '@nestjs/typeorm';
 import {
   ApiBearerAuth,
@@ -63,6 +64,12 @@ import { StatusTransitionService } from './status-transition.service';
 import { CompletenessCalculator } from './completeness-calculator.service';
 import { PipelineRecommendationService } from './pipeline-recommendation.service';
 import { ExpedienteDetailBootstrapService } from './expediente-detail-bootstrap.service';
+import { IDENTITY_DOCUMENT_SUPPORT_KEYS } from './document-support.types';
+import {
+  canReadSupportDocuments,
+  projectDocumentSupportsForRead,
+  reduceDocumentSupportsToStatus,
+} from './document-support-projection';
 import { ExpedienteDetailBootstrapResponseDto } from './dto/expediente-detail-bootstrap.dto';
 import { parseExpedienteListView } from './expediente-list-view';
 import { CreateExpedienteDto, CreateExpedienteSchema } from './dto/create-expediente.dto';
@@ -151,7 +158,7 @@ export class ExpedientesController {
     @Body(new ZodBodyValidationPipe(CreateExpedienteSchema)) dto: CreateExpedienteDto,
     @CurrentUser() user: JwtPayload,
   ) {
-    const data = await this.expedienteService.create(dto, user.sub);
+    const data = reduceDocumentSupportsToStatus(await this.expedienteService.create(dto, user.sub));
     return { data };
   }
 
@@ -352,13 +359,15 @@ export class ExpedientesController {
       });
     }
 
-    const data = await this.expedienteService.updateSection(
-      id,
-      {
-        section: section as ExpedienteSection,
-        data: dto.data,
-      },
-      user.sub,
+    const data = reduceDocumentSupportsToStatus(
+      await this.expedienteService.updateSection(
+        id,
+        {
+          section: section as ExpedienteSection,
+          data: dto.data,
+        },
+        user.sub,
+      ),
     );
     return { data };
   }
@@ -387,7 +396,9 @@ export class ExpedientesController {
       });
     }
 
-    const data = await this.expedienteService.transitionStatus(id, dto, user.sub);
+    const data = reduceDocumentSupportsToStatus(
+      await this.expedienteService.transitionStatus(id, dto, user.sub),
+    );
     const completeness = await this.completenessCalculator.calculate(id);
     const pipelineRecommendation = await this.pipelineRecommendationService.getRecommendation(id);
     return {
@@ -415,7 +426,9 @@ export class ExpedientesController {
   @SkipAudit()
   @ApiOperation({ summary: 'Reactivar expediente descartado' })
   async reactivate(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: JwtPayload) {
-    const data = await this.expedienteService.reactivate(id, user.sub);
+    const data = reduceDocumentSupportsToStatus(
+      await this.expedienteService.reactivate(id, user.sub),
+    );
     return { data };
   }
 
@@ -529,9 +542,9 @@ export class ExpedientesController {
       permissions,
       AccessPermissionKey.CRM_EXPEDIENTES_SUPPORTS_READ,
     );
-    const data = await this.expedienteService.getDocumentSupports(id, personTypeOverride);
-    await this.auditBlockedListAccess(id, user, access, this.countSubresourceRows(data));
-    return { data };
+    const supports = await this.expedienteService.getDocumentSupports(id, personTypeOverride);
+    await this.auditBlockedListAccess(id, user, access, this.countSubresourceRows(supports));
+    return { data: projectDocumentSupportsForRead(supports, permissions) };
   }
 
   @Post(':id/document-supports/:documentKey/upload')
@@ -546,6 +559,7 @@ export class ExpedientesController {
     @Param('documentKey') documentKey: string,
     @UploadedFile() file: UploadedDocumentFile,
     @CurrentUser() user: JwtPayload,
+    @RequestPermissions() permissions: readonly AccessPermissionKey[] | undefined,
     @Query('personType') personTypeOverride?: string,
   ) {
     const data = await this.expedienteService.uploadDocumentSupport(
@@ -555,7 +569,7 @@ export class ExpedientesController {
       user.sub,
       personTypeOverride,
     );
-    return { data };
+    return { data: projectDocumentSupportsForRead(data, permissions) };
   }
 
   @Patch(':id/document-supports/:documentKey/:versionId/status')
@@ -570,8 +584,10 @@ export class ExpedientesController {
     @Body(new ZodBodyValidationPipe(UpdateDocumentSupportStatusSchema))
     dto: UpdateDocumentSupportStatusBodyDto,
     @CurrentUser() user: JwtPayload,
+    @RequestPermissions() permissions: readonly AccessPermissionKey[] | undefined,
     @Query('personType') personTypeOverride?: string,
   ) {
+    this.assertIdentitySupportAccess(documentKey, permissions);
     const data = await this.expedienteService.updateDocumentSupportStatus(
       id,
       documentKey,
@@ -581,7 +597,7 @@ export class ExpedientesController {
       dto.note,
       personTypeOverride,
     );
-    return { data };
+    return { data: projectDocumentSupportsForRead(data, permissions) };
   }
 
   @Delete(':id/document-supports/:documentKey/:versionId')
@@ -594,8 +610,10 @@ export class ExpedientesController {
     @Param('documentKey') documentKey: string,
     @Param('versionId') versionId: string,
     @CurrentUser() user: JwtPayload,
+    @RequestPermissions() permissions: readonly AccessPermissionKey[] | undefined,
     @Query('personType') personTypeOverride?: string,
   ) {
+    this.assertIdentitySupportAccess(documentKey, permissions);
     const data = await this.expedienteService.deleteDocumentSupport(
       id,
       documentKey,
@@ -603,7 +621,7 @@ export class ExpedientesController {
       user.sub,
       personTypeOverride,
     );
-    return { data };
+    return { data: projectDocumentSupportsForRead(data, permissions) };
   }
 
   @Get(':id/document-supports/:documentKey/:versionId/file')
@@ -628,6 +646,7 @@ export class ExpedientesController {
         message: 'No tienes permiso para consultar este soporte.',
       });
     }
+    this.assertIdentitySupportAccess(documentKey, permissions);
     const access = await this.assertSubresourceReadAccess(
       id,
       user,
@@ -639,7 +658,11 @@ export class ExpedientesController {
     response.setHeader('Content-Type', file.mimeType);
     // La ruta la arma el servicio (no el cliente); sin `allow`, Express responde 404 si un
     // directorio padre empieza por punto (p. ej. `.claude/worktrees/` o `~/.local/`).
-    return response.download(file.filePath, file.fileName, { dotfiles: 'allow' });
+    // B-17: sin la lectura del documento el nombre original no sale ni en el encabezado.
+    const downloadName = canReadSupportDocuments(permissions)
+      ? file.fileName
+      : `${documentKey}${extname(file.fileName)}`;
+    return response.download(file.filePath, downloadName, { dotfiles: 'allow' });
   }
 
   @Post(':id/contact-attempts')
@@ -790,8 +813,26 @@ export class ExpedientesController {
     dto: LinkInstallationOperationalRefsDto,
     @CurrentUser() user: JwtPayload,
   ) {
-    const data = await this.expedienteService.linkInstallationOperationalRefs(id, dto, user.sub);
+    const data = reduceDocumentSupportsToStatus(
+      await this.expedienteService.linkInstallationOperationalRefs(id, dto, user.sub),
+    );
     return { data };
+  }
+
+  /** B-17 y SECD3-01: los escaneos de identidad exigen la lectura del documento (P5-3), también para escribir. */
+  private assertIdentitySupportAccess(
+    documentKey: string,
+    permissions: readonly AccessPermissionKey[] | undefined,
+  ): void {
+    if (
+      IDENTITY_DOCUMENT_SUPPORT_KEYS.includes(documentKey) &&
+      !canReadSupportDocuments(permissions)
+    ) {
+      throw new ForbiddenException({
+        code: 'CRM_DOCUMENT_READ_REQUIRED',
+        message: 'No tienes permiso para consultar este soporte.',
+      });
+    }
   }
 
   /** Los permisos son los del guard; sin ellos (plataforma) no se ve lo bloqueado (H-4, SR-09). */
@@ -934,7 +975,7 @@ export class ExpedientesController {
     const privacyMarks = (source['privacyMarks'] as PrivacyMark[] | undefined) ?? [];
     const privacyRestricted = this.isBlocked(privacyMarks, anonymizedAt) && !canSeeBlocked;
     const result: Record<string, unknown> = {
-      ...source,
+      ...reduceDocumentSupportsToStatus(source),
       anonymizedAt: anonymizedAt ?? null,
       anonymizedRequestId: source['anonymizedRequestId'] ?? null,
       privacyMarks,

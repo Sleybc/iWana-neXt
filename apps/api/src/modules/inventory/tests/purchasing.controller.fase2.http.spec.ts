@@ -98,6 +98,9 @@ describe('PurchasingController Fase 2 — doble guard', () => {
   const purchasingQueryServiceMock = {
     listRequests: jest.fn().mockResolvedValue(emptyList),
   };
+  const supplierProfileServiceMock = {
+    lookupByDocument: jest.fn().mockResolvedValue({ match: null, hasSupplierProfile: false }),
+  };
   const effectivePermissionsMock = { getEffectivePermissionsForUser: jest.fn() };
 
   beforeAll(async () => {
@@ -110,7 +113,7 @@ describe('PurchasingController Fase 2 — doble guard', () => {
         { provide: RfqService, useValue: {} },
         { provide: RfqPdfService, useValue: {} },
         { provide: PurchaseOrderPdfService, useValue: {} },
-        { provide: SupplierProfileService, useValue: {} },
+        { provide: SupplierProfileService, useValue: supplierProfileServiceMock },
         { provide: EffectivePermissionsService, useValue: effectivePermissionsMock },
         Reflector,
         PermissionsGuard,
@@ -142,6 +145,32 @@ describe('PurchasingController Fase 2 — doble guard', () => {
       .set('Authorization', 'Bearer support-token')
       .expect(200);
   });
+
+  it.each([
+    ['solo purchasing.read', [AccessPermissionKey.INVENTORY_PURCHASING_READ], false],
+    [
+      'purchasing.read y manage',
+      [
+        AccessPermissionKey.INVENTORY_PURCHASING_READ,
+        AccessPermissionKey.INVENTORY_PURCHASING_MANAGE,
+      ],
+      true,
+    ],
+  ])(
+    'GET /purchasing/suppliers/lookup — B-20: la persona natural por documento solo se resuelve con manage (%s)',
+    async (_name, keys, canMatchNatural) => {
+      effectivePermissionsMock.getEffectivePermissionsForUser.mockResolvedValue(keys);
+      await request(app.getHttpServer())
+        .get('/api/v1/purchasing/suppliers/lookup?documentType=CC&documentNumber=123')
+        .set('Authorization', 'Bearer support-token')
+        .expect(200);
+      expect(supplierProfileServiceMock.lookupByDocument).toHaveBeenCalledWith(
+        'CC',
+        '123',
+        canMatchNatural,
+      );
+    },
+  );
 
   it('GET /purchasing/requests — 403 para SUPPORT sin permiso aunque rol pase', async () => {
     await request(app.getHttpServer())

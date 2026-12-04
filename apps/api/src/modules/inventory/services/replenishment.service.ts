@@ -12,6 +12,7 @@ import {
 } from '@iwana/db';
 import { InventoryItemStatus, PurchaseOrderStatus, PurchaseRequestLineStatus } from '@iwana/shared';
 import { SupplierPartyPort } from '../ports/supplier-party.port';
+import { visibleSupplierName } from '../utils/supplier-identity-access';
 import { resolveValuationUnitCost } from './inventory-costing.service';
 
 export type ReplenishmentCriticality = 'out' | 'below-minimum' | 'below-reorder';
@@ -111,7 +112,7 @@ export class ReplenishmentService {
    * que compute y materialice el resultado en una tabla cacheada,
    * consultada luego vía un endpoint de listado convencional con paginación.
    */
-  async listSuggestions(): Promise<ReplenishmentSuggestionRecord[]> {
+  async listSuggestions(canReadNaturalSupplier = false): Promise<ReplenishmentSuggestionRecord[]> {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
 
     const candidates = await runInTenantSchema(this.dataSource, schemaName, async (qr) => {
@@ -246,7 +247,7 @@ export class ReplenishmentService {
         const summary = supplierSummaries.get(preferredRefId);
         preferredSupplier = {
           partyRefId: preferredRefId,
-          displayName: summary?.displayName ?? null,
+          displayName: visibleSupplierName(summary, canReadNaturalSupplier),
         };
       }
 

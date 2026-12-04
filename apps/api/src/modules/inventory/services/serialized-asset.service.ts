@@ -40,6 +40,7 @@ import {
   UsefulLifeStatus,
 } from '../types/serialized-asset-detail.types';
 import { SupplierPartyPort } from '../ports/supplier-party.port';
+import { visibleSupplierName } from '../utils/supplier-identity-access';
 import {
   assertExclusivePageCursor,
   buildCursorMeta,
@@ -420,6 +421,7 @@ export class SerializedAssetService {
   async getById(
     id: string,
     query?: GetSerializedAssetDetailQueryInput,
+    canReadNaturalSupplier = false,
   ): Promise<SerializedAssetDetailRecord> {
     const validated = GetSerializedAssetDetailQuerySchema.parse(query ?? {});
     const { tenantId, schemaName } = TenantContext.getOrThrow();
@@ -435,7 +437,7 @@ export class SerializedAssetService {
         asset.currentLocationId
           ? this.resolveLocationSummary(qr.manager, tenantId, asset.currentLocationId)
           : Promise.resolve(null),
-        this.resolvePurchaseOrigin(qr.manager, tenantId, asset),
+        this.resolvePurchaseOrigin(qr.manager, tenantId, asset, canReadNaturalSupplier),
         this.assetLoanService.listForAsset(qr.manager, tenantId, id),
       ]);
 
@@ -682,6 +684,7 @@ export class SerializedAssetService {
     manager: EntityManager,
     tenantId: string,
     asset: SerializedAsset,
+    canReadNaturalSupplier: boolean,
   ): Promise<SerializedAssetPurchaseOrigin | null> {
     if (!asset.purchaseOrderRef) {
       return null;
@@ -738,7 +741,7 @@ export class SerializedAssetService {
       goodsReceiptId: goodsReceipt.id,
       receivedAt: goodsReceipt.receivedAt,
       supplierPartyRefId: purchaseOrder.partyRefId,
-      supplierDisplayName: supplierSummary?.displayName ?? null,
+      supplierDisplayName: visibleSupplierName(supplierSummary, canReadNaturalSupplier),
       unitCost: receiptLine.unitCost,
     };
   }

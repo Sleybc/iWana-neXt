@@ -10,6 +10,10 @@ import {
 } from '@iwana/shared';
 import { portalActiveBadgeVariant } from '@/lib/portal-status-badge-rules';
 import { DEPARTAMENTOS } from '@/components/crm/expedientes/expediente-ui';
+import {
+  isRestrictedValue,
+  RESTRICTED_BY_PERMISSIONS_LABEL,
+} from '@/components/scheduling/visit-request-field-access';
 import { DOCUMENT_RESTRICTED_LABEL, showsRestrictedDocument } from './subscriber-document-access';
 
 const LOCATION_CONNECTORS = new Set(['de', 'del', 'la', 'las', 'los', 'y', 'e', 'o', 'u']);
@@ -261,6 +265,28 @@ export function formatSubscriberListIdentityDetails(
   ].join(' · ');
 }
 
+export interface MunicipalityAccess {
+  privacyRestricted?: boolean;
+  anonymizedAt?: string | null;
+  /** `useSubscriberFieldAccess().address`; con permisos sin resolver llega true. */
+  addressAllowed?: boolean;
+}
+
+/**
+ * Municipio o departamento de un servicio (F-14). `null` puede ser restringido (anonimizado, datos
+ * bloqueados o sin permiso de dirección) o simplemente vacío: solo el segundo se muestra como vacío.
+ */
+export function formatRestrictableLocation(
+  value: string | null | undefined,
+  { privacyRestricted = false, anonymizedAt = null, addressAllowed = true }: MunicipalityAccess,
+): string {
+  const label = formatLocationLabel(value);
+  if (label) return label;
+  if (anonymizedAt) return 'Anonimizado';
+  if (privacyRestricted) return 'Datos bloqueados';
+  return isRestrictedValue(value, addressAllowed) ? RESTRICTED_BY_PERMISSIONS_LABEL : '';
+}
+
 export function formatSubscriberPrimaryService(subscriber: SubscriberListItem): {
   title: string;
   details: string;
@@ -270,8 +296,11 @@ export function formatSubscriberPrimaryService(subscriber: SubscriberListItem): 
     return { title: 'Sin servicio principal', details: 'Sin servicios vigentes' };
   }
 
-  const privacyRedacted = subscriber.privacyRestricted || Boolean(subscriber.anonymizedAt);
-  const location = privacyRedacted ? '' : formatLocationLabel(service.city) || 'Sin ubicación';
+  const location =
+    formatRestrictableLocation(service.city, {
+      privacyRestricted: subscriber.privacyRestricted,
+      anonymizedAt: subscriber.anonymizedAt,
+    }) || 'Sin ubicación';
   const details =
     service.status === 'DRAFT'
       ? [...(location ? [location] : []), 'Borrador', 'Sin servicios vigentes'].join(' · ')

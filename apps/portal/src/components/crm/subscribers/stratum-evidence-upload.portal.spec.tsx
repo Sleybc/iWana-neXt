@@ -186,7 +186,11 @@ describe('MOD05 — soporte de estrato en PDF: carga y rechazo de tipos no admit
       contractFixture({ ...payload, status: 'DRAFT' }),
     );
     mockUploadStratumEvidence.mockResolvedValue(
-      contractFixture({ status: 'DRAFT', stratumEvidenceMediaId: 'private-id' }),
+      contractFixture({
+        status: 'DRAFT',
+        stratumEvidenceMediaId: 'private-id',
+        hasStratumEvidence: true,
+      }),
     );
     mockUpdateServicePoint.mockImplementation(async (_id: string, payload: Partial<Contract>) =>
       contractFixture({
@@ -373,6 +377,7 @@ describe('MOD05 — soporte de estrato en PDF: carga y rechazo de tipos no admit
           serviceUsage: ServiceUsage.RESIDENTIAL,
           installationStratum: 2,
           stratumEvidenceMediaId: 'existing-private-id',
+          hasStratumEvidence: true,
         }),
       );
       fireEvent.click(screen.getByRole('button', { name: 'Editar contrato' }));

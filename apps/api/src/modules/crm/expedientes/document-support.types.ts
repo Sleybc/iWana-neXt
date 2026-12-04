@@ -37,6 +37,12 @@ export const DOCUMENT_SUPPORT_KEYS = [
 ] as const;
 
 export type DocumentSupportKey = (typeof DOCUMENT_SUPPORT_KEYS)[number];
+
+/** B-17: escaneos de un documento de identidad; exigen `crm.subscribers.document.read` (P5-3). */
+export const IDENTITY_DOCUMENT_SUPPORT_KEYS: readonly string[] = [
+  'identity_document',
+  'legal_representative_id',
+];
 export type DocumentSupportFlags = Partial<Record<DocumentSupportKey, boolean>>;
 
 export interface DocumentSupportDefinition {
@@ -47,12 +53,14 @@ export interface DocumentSupportDefinition {
 
 export interface ExpedienteDocumentVersionDto {
   id: string;
-  fileName: string;
+  /** Null sin `crm.subscribers.document.read` (B-17): el nombre del archivo puede llevar el del titular. */
+  fileName: string | null;
   mimeType: string;
   sizeBytes: number;
   uploadedAt: string;
   uploadedBy: string;
   status: DocumentSupportStatus;
+  /** Null sin `crm.subscribers.document.read` (B-17). */
   note: string | null;
   downloadUrl: string;
 }
@@ -62,6 +70,10 @@ export interface ExpedienteDocumentItemDto {
   label: string;
   hint: string;
   versions: ExpedienteDocumentVersionDto[];
+  /** B-17: soporte de identidad sin `crm.subscribers.document.read`; las versiones no salen. */
+  restricted?: true;
+  /** Clave que levanta la restricción; solo viene con `restricted`. */
+  requiredPermission?: string;
 }
 
 export interface ExpedienteDocumentSummaryDto {

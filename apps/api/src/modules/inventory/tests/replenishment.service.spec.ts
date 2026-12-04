@@ -2,6 +2,7 @@ import { DataSource } from 'typeorm';
 import {
   InventoryItemStatus,
   PartyStatus,
+  PartyType,
   PurchaseOrderStatus,
   PurchaseRequestLineStatus,
 } from '@iwana/shared';
@@ -365,6 +366,7 @@ describe('ReplenishmentService', () => {
           {
             partyRefId: 'party-001',
             displayName: 'Proveedor Fibra',
+            partyType: PartyType.ORGANIZATION,
             primaryContact: null,
             phone: null,
             email: null,
@@ -383,6 +385,43 @@ describe('ReplenishmentService', () => {
       true,
     );
   });
+
+  it.each([
+    [false, null],
+    [true, 'Persona Prueba'],
+  ])(
+    'B-19: la sugerencia oculta el nombre del proveedor persona natural sin la clave de compras (permiso: %s)',
+    async (canReadNaturalSupplier, expectedName) => {
+      mockTenantData({
+        items: [buildItem({ id: 'item-001', preferredSupplierRefId: 'party-001' })],
+        balances: [{ itemId: 'item-001', quantityOnHand: '0.00', quantityReserved: '0.00' }],
+      });
+      supplierPartyPort.getSupplierSummariesBatch.mockResolvedValue(
+        new Map([
+          [
+            'party-001',
+            {
+              partyRefId: 'party-001',
+              displayName: 'Persona Prueba',
+              partyType: PartyType.NATURAL,
+              primaryContact: null,
+              phone: null,
+              email: null,
+              city: null,
+              status: PartyStatus.ACTIVE,
+            },
+          ],
+        ]),
+      );
+
+      const [row] = await service.listSuggestions(canReadNaturalSupplier);
+
+      expect(row?.preferredSupplier).toEqual({
+        partyRefId: 'party-001',
+        displayName: expectedName,
+      });
+    },
+  );
 
   it('ordena por criticidad out → below-minimum → below-reorder y menor cobertura', async () => {
     mockTenantData({

@@ -134,7 +134,7 @@ export function ConvertExpedienteToContractDialog({
       setEvidenceUploadError(null);
       try {
         const updated = await contractsApi.uploadStratumEvidence(savedDraftId, pendingEvidenceFile);
-        setHasStratumEvidence(Boolean(updated.stratumEvidenceMediaId));
+        setHasStratumEvidence(Boolean(updated.hasStratumEvidence));
         setPendingEvidenceFile(null);
         await onSuccess();
       } catch (uploadError) {
@@ -168,7 +168,7 @@ export function ConvertExpedienteToContractDialog({
         setSavedDraftId(created.id);
         try {
           const updated = await contractsApi.uploadStratumEvidence(created.id, pendingEvidenceFile);
-          setHasStratumEvidence(Boolean(updated.stratumEvidenceMediaId));
+          setHasStratumEvidence(Boolean(updated.hasStratumEvidence));
           setPendingEvidenceFile(null);
         } catch (uploadError) {
           setEvidenceUploadError(stratumEvidenceUploadErrorMessage(uploadError));
@@ -327,7 +327,7 @@ export function ConvertExpedienteToContractDialog({
                   onRemoveEvidence: async () => {
                     if (hasStratumEvidence) {
                       const updated = await contractsApi.deleteStratumEvidence(savedDraftId);
-                      setHasStratumEvidence(Boolean(updated.stratumEvidenceMediaId));
+                      setHasStratumEvidence(Boolean(updated.hasStratumEvidence));
                     }
                     setPendingEvidenceFile(null);
                     setEvidenceUploadError(null);

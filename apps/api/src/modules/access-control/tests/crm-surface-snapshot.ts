@@ -111,6 +111,25 @@ export function sentinelExpediente(withRelations = false): Record<string, unknow
   const record = sentinelOf(EXPEDIENTE_FIELD_GROUPS);
   delete record['salesAttributions'];
   for (const relation of EXPEDIENTE_RELATIONS) delete record[relation];
+  // SECD3-01: estructura interna real de los soportes, para que la foto vea qué campos salen.
+  record['documentSupports'] = {
+    identity_document: {
+      versions: [
+        {
+          id: ID,
+          fileName: 's:documentSupports',
+          storedFileName: 's:documentSupports',
+          mimeType: 'application/pdf',
+          sizeBytes: 1,
+          uploadedAt: '2026-01-01T00:00:00.000Z',
+          uploadedByUserId: ID,
+          uploadedByName: 's:documentSupports',
+          status: 'UPLOADED',
+          note: 's:documentSupports',
+        },
+      ],
+    },
+  };
   if (withRelations) {
     record['contactAttempts'] = [sentinelRelation(CONTACT_ATTEMPT_FIELD_GROUPS)];
     record['consents'] = [sentinelRelation(CONSENT_FIELD_GROUPS)];

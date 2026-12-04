@@ -12,6 +12,8 @@ import { PartyIdentitySnapshot } from '../../parties/ports/party-write.port';
 export interface SupplierPartySummary {
   partyRefId: string;
   displayName: string;
+  /** Persona natural u organización. El adaptador siempre lo informa; B-19 lo usa para proyectar. */
+  partyType?: PartyType;
   primaryContact: string | null;
   phone: string | null;
   email: string | null;
@@ -87,7 +89,13 @@ export class SupplierPartyPortAdapter extends SupplierPartyPort {
     }
 
     const contacts = await this.partyReadPort.listContacts(partyRefId);
-    return this.composeSummary(party.id, party.displayName, party.status, contacts);
+    return this.composeSummary(
+      party.id,
+      party.displayName,
+      party.partyType,
+      party.status,
+      contacts,
+    );
   }
 
   async getSupplierSummariesBatch(
@@ -103,7 +111,7 @@ export class SupplierPartyPortAdapter extends SupplierPartyPort {
       const contacts = contactsMap.get(party.id) ?? [];
       result.set(
         party.id,
-        this.composeSummary(party.id, party.displayName, party.status, contacts),
+        this.composeSummary(party.id, party.displayName, party.partyType, party.status, contacts),
       );
     }
     return result;
@@ -122,6 +130,7 @@ export class SupplierPartyPortAdapter extends SupplierPartyPort {
     return this.composeSummary(
       identity.partyId,
       identity.displayName,
+      identity.partyType,
       identity.status,
       identity.contacts,
     );
@@ -137,7 +146,13 @@ export class SupplierPartyPortAdapter extends SupplierPartyPort {
     }
 
     const contacts = await this.partyReadPort.listContacts(party.id);
-    const summary = this.composeSummary(party.id, party.displayName, party.status, contacts);
+    const summary = this.composeSummary(
+      party.id,
+      party.displayName,
+      party.partyType,
+      party.status,
+      contacts,
+    );
 
     return {
       partyRefId: party.id,
@@ -152,6 +167,7 @@ export class SupplierPartyPortAdapter extends SupplierPartyPort {
   private composeSummary(
     partyRefId: string,
     displayName: string,
+    partyType: PartyType,
     status: PartyStatus,
     contacts: SummaryContactInput[],
   ): SupplierPartySummary {
@@ -164,6 +180,7 @@ export class SupplierPartyPortAdapter extends SupplierPartyPort {
     return {
       partyRefId,
       displayName,
+      partyType,
       primaryContact,
       phone: primaryPhone?.value ?? null,
       email: primaryEmail?.value ?? null,

@@ -167,7 +167,11 @@ describe('MOD05 — criterios UX IVA por punto de servicio', () => {
       contractFixture({ ...payload, status: 'DRAFT' }),
     );
     mockUploadStratumEvidence.mockResolvedValue(
-      contractFixture({ status: 'DRAFT', stratumEvidenceMediaId: 'private-id' }),
+      contractFixture({
+        status: 'DRAFT',
+        stratumEvidenceMediaId: 'private-id',
+        hasStratumEvidence: true,
+      }),
     );
     mockDeleteStratumEvidence.mockResolvedValue(
       contractFixture({ status: 'DRAFT', stratumEvidenceMediaId: null }),
@@ -335,6 +339,7 @@ describe('MOD05 — criterios UX IVA por punto de servicio', () => {
         serviceUsage: ServiceUsage.RESIDENTIAL,
         installationStratum: 2,
         stratumEvidenceMediaId: 'existing-private-id',
+        hasStratumEvidence: true,
       }),
     );
     fireEvent.click(screen.getByRole('button', { name: 'Editar contrato' }));
@@ -356,6 +361,7 @@ describe('MOD05 — criterios UX IVA por punto de servicio', () => {
         serviceUsage: ServiceUsage.RESIDENTIAL,
         installationStratum: 2,
         stratumEvidenceMediaId: 'existing-private-id',
+        hasStratumEvidence: true,
       }),
     );
     fireEvent.click(screen.getByRole('button', { name: 'Editar contrato' }));
@@ -369,7 +375,11 @@ describe('MOD05 — criterios UX IVA por punto de servicio', () => {
     mockUploadStratumEvidence
       .mockRejectedValueOnce(new Error('network failure'))
       .mockResolvedValueOnce(
-        contractFixture({ status: 'DRAFT', stratumEvidenceMediaId: 'private-id' }),
+        contractFixture({
+          status: 'DRAFT',
+          stratumEvidenceMediaId: 'private-id',
+          hasStratumEvidence: true,
+        }),
       );
     render(
       <ConvertExpedienteToContractDialog

@@ -41,7 +41,7 @@ describe('Foto congelada de acceso de las rutas de tenant', () => {
     expect(diffSnapshots(fixture, current)).toEqual([...fixture.admittedDifferences].sort());
   });
 
-  it('lista las cuatro diferencias de la ola 0, las dos de la ola 1, una por cada ola de la 2 a la 8 y la H-11 de la deuda D2, y ninguna otra (plan)', () => {
+  it('lista las cuatro diferencias de la ola 0, las dos de la ola 1, una por cada ola de la 2 a la 8, la H-11 de la deuda D2 y B-17 y F-15 de la D3, y ninguna otra (plan)', () => {
     expect(fixture.planDifferences.map((entry) => entry.split(':')[0])).toEqual([
       'RF-ACC-26',
       'RF-ACC-25',
@@ -57,6 +57,7 @@ describe('Foto congelada de acceso de las rutas de tenant', () => {
       'Ola 7 (B2, D-1 a D-3 y D-6)',
       'Ola 8 (B3, D-1, D-3 y D-8)',
       'Deuda D2 (H-11)',
+      'Deuda D3 (B-17, F-15)',
     ]);
   });
 
@@ -108,6 +109,7 @@ describe('Foto congelada de acceso de las rutas de tenant', () => {
       fixture.admittedDifferences.filter(
         (entry) =>
           !deudaD2H11.has(entry) &&
+          !DEUDA_D3.test(entry) &&
           !ola8Route.test(entry) &&
           !ola7Route.test(entry) &&
           !ola3Route.test(entry) &&
@@ -133,6 +135,11 @@ describe('Foto congelada de acceso de las rutas de tenant', () => {
     /^[A-Z]+ \/(users|audit-logs|configuration\/settings-(sections|priority)|media|parties|tenants\/me|access-control\/(permissions|profiles|users\/:userId\/effective-permissions))(\/|$)/u;
   // Rutas de la ola 8: WFM y la búsqueda global del portal (D-8).
   const OLA8_ROUTE = /^([A-Z]+ \/wfm(\/|$)|POST \/portal\/search$)/u;
+  // Deuda D3 (B-17, F-15): `hasStratumEvidence` en los contratos y los soportes de identidad
+  // del expediente sin versiones para quien no tiene `crm.subscribers.document.read` (AUDITOR);
+  // SECD3-01 y SECD3-02: `documentSupports` reducido a estados y `stratumEvidenceMediaId` sin `address.read`.
+  const DEUDA_D3 =
+    /^crmSurfaces\[[A-Z_]+\]\.(contract(List|Record|sOfSubscriber) :: \+data(\[\])?\.hasStratumEvidence|expedienteList :: (\+|-)data\[\]\.documentSupports(\.identity_document\.versions\[\]\.status)?|expedienteRecord :: (\+|-)data\.documentSupports(\.identity_document\.versions\[\]\.status)?|contractList :: -data\[\]\.stratumEvidenceMediaId|expedienteDocumentSupports :: (\+data\.items\[\]\.(requiredPermission|restricted=true)|-data\.items\[\]\.versions\[\]\.(fileName|id|note|status)))$/u;
   const routeDiffs = (
     suffix: string,
     family: 'ola3' | 'ola4' | 'ola5' | 'ola6' | 'ola7' | 'ola8',
@@ -336,7 +343,9 @@ describe('Foto congelada de acceso de las rutas de tenant', () => {
   });
 
   it('la diferencia admitida 6 de la ola 5 solo quita campos a NOC, SALES y AUDITOR, y la IP de la ficha; ADMIN no cambia', () => {
-    const lost = fixture.admittedDifferences.filter((entry) => entry.startsWith('crmSurfaces['));
+    const lost = fixture.admittedDifferences.filter(
+      (entry) => entry.startsWith('crmSurfaces[') && !DEUDA_D3.test(entry),
+    );
     expect(lost.every((entry) => / :: -/u.test(entry))).toBe(true);
     const count = new Map<string, number>();
     for (const entry of lost) {
