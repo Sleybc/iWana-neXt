@@ -104,6 +104,10 @@ Solo con el gate en GO (y, en el caso C, con el paso 5 limpio): `git commit` con
 y commitlint. Si lint-staged reformatea, revisa que los tests que leen código como texto sigan pasando.
 Comprueba después que `git stash list` quedó como estaba: lint-staged usa su propio stash y lo limpia.
 
+### 6-bis. Versión al cerrar fase o módulo (ADR-121 (propuesto))
+
+Solo en el commit que cierra una fase o un módulo. Agrega a `unreleased` de `packages/shared/src/release/release-notes.json` una o dos frases para el usuario del ISP (`system-vocabulary-review`). Commitéalas con la ola y después ejecuta `pnpm release patch`, o `pnpm release minor` si se cierra un módulo. El comando hace su propio commit y crea el tag. En el paso 7 se publica con `--follow-tags`.
+
 ### 7. Push por tren, solo si el usuario lo ordenó (ADR-107 D2, D3 y D5)
 
 Se publica cuando alguien o algo necesita el código: otra sesión o máquina, evidencia que solo existe en CI, la corrección de un rojo, el cierre de fase o una jornada de commits sin respaldo. No por ola ni para ver el verde.
@@ -111,7 +115,7 @@ Se publica cuando alguien o algo necesita el código: otra sesión o máquina, e
 - **Una migración que agrega NOT NULL, CHECK o FK que el código vigente no cumple no se pushea sola.** Va en el
   mismo push que el código que la satisface (2026-10-17: `main` quedó rojo unas 3,5 h).
 - `git fetch` primero. Si `origin/main` avanzó: `[BLOQUEO]`, sin rebase ni merge por tu cuenta.
-- Mira `git log origin/main..HEAD`. Si hay commits ajenos que el usuario no autorizó, publica solo hasta el SHA autorizado, en avance rápido: `git push origin <sha>:refs/heads/main`. Si no, `git push origin main`. Nunca con `--force`.
+- Mira `git log origin/main..HEAD`. Si hay commits ajenos que el usuario no autorizó, publica solo hasta el SHA autorizado, en avance rápido: `git push origin <sha>:refs/heads/main`. Si no, `git push origin main`. Si hay un tag de versión nuevo (paso 6-bis), agrega `--follow-tags`. Nunca con `--force`.
 - No publiques con `main` en rojo, salvo la corrección (D5), ni con una corrida en curso y otra en espera: GitHub cancelaría la que espera.
 - **G6.5:** localiza la corrida con `gh run list --commit <sha>` y vigílala **en segundo plano** con `gh run watch <id> --exit-status`. Informa al usuario cuando termine, sin esperar a que pregunte. Revisa la corrida de **cada** push. Si falla, `gh run view <id> --log-failed`. Con CI en rojo no corrijas ni reviertas: clasifica el job y el primer error, y emite `[BLOQUEO]`. Puedes relanzar solo los jobs fallidos (`gh run rerun <id> --failed`) si se cumplen dos condiciones:
   - el fallo es una prueba inestable con evidencia (el commit no toca la prueba y esa misma prueba pasó en la corrida anterior);

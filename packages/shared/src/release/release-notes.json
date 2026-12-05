@@ -1,0 +1,12 @@
+{
+  "unreleased": [],
+  "releases": [
+    {
+      "version": "0.1.0",
+      "date": "2026-12-05",
+      "highlights": [
+        "Empezamos a numerar las versiones de iWana neXt: cada entrega tiene ahora un número y una nota de novedades."
+      ]
+    }
+  ]
+}

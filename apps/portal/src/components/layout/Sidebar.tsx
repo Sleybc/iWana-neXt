@@ -4,6 +4,7 @@ import React, { Suspense, useEffect, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import Link from 'next/link';
 import { ChevronDown, RefreshCw, X } from 'lucide-react';
+import { APP_VERSION } from '@iwana/shared';
 import { Badge, cn, interactiveFocusClassName, Tooltip } from '@iwana/ui';
 import { usePermissions } from '@/components/access-control/permissions-context';
 import { trackEvent } from '@/lib/analytics';
@@ -476,6 +477,21 @@ export const Sidebar = ({
             </div>
           ) : null}
         </nav>
+      </div>
+
+      {/* PIE: versión del sistema, discreta; colapsado solo `v{versión}` */}
+      <div className="px-2 pb-3">
+        <Link
+          href="/dashboard/novedades"
+          aria-label={`iWana neXt versión ${APP_VERSION}, ver novedades`}
+          className={cn(
+            'flex min-h-11 items-center rounded-lg px-3 text-xs text-iwana-secondary-700 hover:underline dark:text-gray-400 dark:hover:text-white',
+            interactiveFocusClassName,
+            desktopCollapsed && 'lg:justify-center lg:px-2',
+          )}
+        >
+          <span className={cn(desktopCollapsed && 'lg:hidden')}>iWana neXt </span>v{APP_VERSION}
+        </Link>
       </div>
     </aside>
   );

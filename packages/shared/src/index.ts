@@ -109,3 +109,6 @@ export * from './schemas/subscriber-tag.schema';
 export * from './schemas/contract.schema';
 export * from './schemas/billing-cycle.schema';
 export * from './schemas/tax-profile-snapshot';
+
+// Versionado del sistema
+export * from './release';

@@ -12,7 +12,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { PLATFORM_USERS_SEARCH_SECTION, PlatformRole } from '@iwana/shared';
+import { APP_VERSION, PLATFORM_USERS_SEARCH_SECTION, PlatformRole } from '@iwana/shared';
 import { cn, interactiveFocusClassName, Tooltip } from '@iwana/ui';
 import { useAuth } from '@/components/auth/AuthProvider';
 import { usePlatformBrandingAssets } from '@/components/branding/PlatformBrandingProvider';
@@ -233,6 +233,16 @@ export const Sidebar = ({
           </Suspense>
         </nav>
       </div>
+
+      {/* PIE: versión del sistema; colapsado solo `v{versión}` */}
+      <p
+        className={cn(
+          'flex min-h-11 items-center px-5 pb-3 text-xs text-iwana-secondary-700 dark:text-gray-400',
+          desktopCollapsed && 'lg:justify-center lg:px-2',
+        )}
+      >
+        <span className={cn(desktopCollapsed && 'lg:sr-only')}>iWana neXt </span>v{APP_VERSION}
+      </p>
     </aside>
   );
 };

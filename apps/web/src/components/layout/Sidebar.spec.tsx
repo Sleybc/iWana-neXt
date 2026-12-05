@@ -1,7 +1,7 @@
 import '@testing-library/jest-dom';
 import React from 'react';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
-import { PlatformRole } from '@iwana/shared';
+import { APP_VERSION, PlatformRole } from '@iwana/shared';
 import { interactiveFocusClassName, TooltipProvider } from '@iwana/ui';
 import { Sidebar } from './Sidebar';
 import { PLATFORM_UI_COPY } from '@/lib/platform-ui-copy';
@@ -191,5 +191,19 @@ describe('Sidebar (CA-NAV)', () => {
     act(() => link.focus());
     expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
     expect(link).not.toHaveAttribute('title');
+  });
+
+  it('muestra el pie de versión como texto, sin enlace', () => {
+    renderSidebar();
+    const footer = screen.getByText(`v${APP_VERSION}`, { exact: false });
+    expect(footer).toHaveTextContent(`iWana neXt v${APP_VERSION}`);
+    expect(within(footer).queryByRole('link')).not.toBeInTheDocument();
+  });
+
+  it('colapsado deja el prefijo solo para lectores de pantalla', () => {
+    renderSidebar({ desktopCollapsed: true });
+    const footer = screen.getByText(`v${APP_VERSION}`, { exact: false });
+    expect(footer).toHaveTextContent(`iWana neXt v${APP_VERSION}`);
+    expect(footer.querySelector('span')?.className).toMatch(/lg:sr-only/);
   });
 });

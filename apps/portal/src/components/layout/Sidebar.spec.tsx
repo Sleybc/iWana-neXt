@@ -1,6 +1,6 @@
 import React from 'react';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
-import { AccessPermissionKey, UserRole } from '@iwana/shared';
+import { AccessPermissionKey, APP_VERSION, UserRole } from '@iwana/shared';
 import userEvent from '@testing-library/user-event';
 import { TooltipProvider } from '@iwana/ui';
 import { Sidebar } from './Sidebar';
@@ -1056,6 +1056,27 @@ describe('Sidebar', () => {
 
       expect(screen.getByText('Ventas y atención')).toBeInTheDocument();
       expect(screen.queryByText('Administración')).not.toBeInTheDocument();
+    });
+  });
+
+  describe('pie de versión', () => {
+    it('enlaza a novedades con la versión y un nombre accesible completo', () => {
+      renderSidebar();
+
+      const link = screen.getByRole('link', {
+        name: `iWana neXt versión ${APP_VERSION}, ver novedades`,
+      });
+      expect(link).toHaveAttribute('href', '/dashboard/novedades');
+      expect(link).toHaveTextContent(`iWana neXt v${APP_VERSION}`);
+      expect(link.className).toMatch(/min-h-11/);
+    });
+
+    it('colapsado conserva el enlace y oculta el prefijo de marca', () => {
+      renderSidebar({ desktopCollapsed: true });
+
+      const link = screen.getByRole('link', { name: /ver novedades/ });
+      expect(link.querySelector('span')?.className).toMatch(/lg:hidden/);
+      expect(link).toHaveTextContent(`v${APP_VERSION}`);
     });
   });
 });

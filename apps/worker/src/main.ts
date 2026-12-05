@@ -1,5 +1,7 @@
+import { Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { summarizeErrorForLog } from '@iwana/db';
+import { APP_VERSION } from '@iwana/shared';
 import { Buffer } from 'node:buffer';
 import { WorkerModule } from './worker.module';
 
@@ -47,6 +49,7 @@ async function bootstrap(): Promise<void> {
     validateProductionInternalQueueSigningKey();
     const app = await NestFactory.create(WorkerModule);
     await app.init();
+    new Logger('Bootstrap').log(`iWana neXt worker v${APP_VERSION}`);
   } catch (error) {
     console.error(`WORKER_STARTUP_FAILED ${summarizeErrorForLog(error)}`);
     process.exitCode = 1;

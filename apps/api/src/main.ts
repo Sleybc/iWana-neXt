@@ -1,5 +1,6 @@
 import './common/startup-node-env';
 import { join } from 'node:path';
+import { Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
@@ -7,6 +8,7 @@ import cookieParser from 'cookie-parser';
 import { createRequire } from 'node:module';
 import type { NextFunction, Request, Response } from 'express';
 import helmet from 'helmet';
+import { APP_VERSION } from '@iwana/shared';
 import { AppModule } from './app.module';
 import { consoleSurfaceMiddleware } from './common/console-surface';
 import { surfaceOriginMiddleware } from './common/surface-origin';
@@ -130,7 +132,7 @@ async function bootstrap(): Promise<void> {
     const config = new DocumentBuilder()
       .setTitle('iWana neXt API')
       .setDescription('API REST del sistema ISP/OSS/BSS/NMS/EMS/ERP iWana neXt Colombia')
-      .setVersion('1.0')
+      .setVersion(APP_VERSION)
       .addBearerAuth({ type: 'http', scheme: 'bearer', bearerFormat: 'JWT' }, 'access-token')
       .addTag('auth', 'Autenticacion, MFA TOTP y gestion de sesiones')
       .addTag('tenants', 'Gestion de tenants (SYSTEM_ADMIN)')
@@ -164,6 +166,7 @@ async function bootstrap(): Promise<void> {
     (process.env['NODE_ENV'] === 'production' ? '0.0.0.0' : '127.0.0.1');
 
   await app.listen(port, bindHost);
+  new Logger('Bootstrap').log(`iWana neXt API v${APP_VERSION}`);
 }
 
 void bootstrap();

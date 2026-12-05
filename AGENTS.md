@@ -85,6 +85,7 @@ Viven en `docs/prompts/` como el resto, con el subtipo `PROMPT-OPERATIVO-` que l
 | E2E web | `pnpm test:e2e` |
 | E2E portal | `pnpm test:e2e:portal` |
 | Limpiar artefactos | `pnpm clean` |
+| Versión del sistema al cerrar fase o módulo ([ADR-121](docs/adrs/ADR-121-Versionado-del-Sistema.md)) | `pnpm release <patch\|minor>` |
 
 | Caso puntual | Comando |
 | --- | --- |
@@ -343,4 +344,4 @@ Tabla completa, restricciones y skills externas fuera del dispatch: `.agents/ski
 
 If coverage drops below 80%, identify untested areas and prioritize writing new tests before merging.
 
-**Commit y push ([ADR-107](docs/adrs/ADR-107-Publicacion-por-Lotes-y-G6.5-Asincrono.md)):** cada ola se commitea en local al llegar a G6. El push sale por tren: cierre de fase, código que otra sesión o el CI necesita, corrección de un rojo o una jornada sin respaldo. G6.5 se exige para cerrar la fase y no para lanzar la ola siguiente, salvo en olas de CI o infraestructura, migraciones con NOT NULL, CHECK o FK, y correcciones de un rojo. Tabla completa en `docs/informes/INFORME-TRANSVERSAL-TIEMPOS-ENTREGA-v1.0.md` §4; procedimiento en la skill `iwana-checkpoint-commit`.
+**Commit y push ([ADR-107](docs/adrs/ADR-107-Publicacion-por-Lotes-y-G6.5-Asincrono.md)):** cada ola se commitea en local al llegar a G6. El push sale por tren: cierre de fase, código que otra sesión o el CI necesita, corrección de un rojo o una jornada sin respaldo. G6.5 se exige para cerrar la fase y no para lanzar la ola siguiente, salvo en olas de CI o infraestructura, migraciones con NOT NULL, CHECK o FK, y correcciones de un rojo. Tabla completa en `docs/informes/INFORME-TRANSVERSAL-TIEMPOS-ENTREGA-v1.0.md` §4; procedimiento en la skill `iwana-checkpoint-commit`. Al cerrar una fase se ejecuta `pnpm release patch`, y al cerrar un módulo `pnpm release minor`, con sus frases ya agregadas en `unreleased` ([ADR-121](docs/adrs/ADR-121-Versionado-del-Sistema.md)). El tag sale con `git push --follow-tags`.
