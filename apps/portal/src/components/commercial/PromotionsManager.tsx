@@ -354,6 +354,21 @@ export function PromotionsManager({
 
   const showLoadErrorOnly = Boolean(loadError) && promotions.length === 0 && !isLoading;
 
+  // El control del filtro vive fuera de la lista: un error no debe esconderlo.
+  const expiringFilterBanner =
+    offerStatusFilter === 'expiring' ? (
+      <PortalAlert
+        variant="info"
+        title="Filtro activo"
+        description="Mostrando promociones que vencen pronto o están cerca del límite de usos."
+        action={
+          <Button type="button" variant="ghost" size="sm" onClick={clearExpiringFilter}>
+            Quitar filtro
+          </Button>
+        }
+      />
+    ) : null;
+
   return (
     <PortalPanel
       eyebrow="Ofertas"
@@ -382,22 +397,25 @@ export function PromotionsManager({
           <PortalSkeletonBlock className="h-12 rounded-xl" />
         </div>
       ) : showLoadErrorOnly ? (
-        <PortalAlert
-          variant="error"
-          title="No fue posible cargar promociones"
-          description={loadError}
-          icon={CircleAlert}
-          action={
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              onClick={() => void loadContext(buildPromotionListParams())}
-            >
-              Reintentar
-            </Button>
-          }
-        />
+        <div className="space-y-4">
+          {expiringFilterBanner}
+          <PortalAlert
+            variant="error"
+            title="No fue posible cargar promociones"
+            description={loadError}
+            icon={CircleAlert}
+            action={
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => void loadContext(buildPromotionListParams())}
+              >
+                Reintentar
+              </Button>
+            }
+          />
+        </div>
       ) : offerStatusFilter === 'expiring' && promotions.length === 0 ? (
         <div className="space-y-4">
           {successMessage ? (
@@ -460,18 +478,7 @@ export function PromotionsManager({
             />
           )}
 
-          {offerStatusFilter === 'expiring' ? (
-            <PortalAlert
-              variant="info"
-              title="Filtro activo"
-              description="Mostrando promociones que vencen pronto o están cerca del límite de usos."
-              action={
-                <Button type="button" variant="ghost" size="sm" onClick={clearExpiringFilter}>
-                  Quitar filtro
-                </Button>
-              }
-            />
-          ) : null}
+          {expiringFilterBanner}
 
           <PortalResultsStrip badge={<Badge variant="neutral">{resultsLabel}</Badge>} />
 

@@ -283,4 +283,20 @@ describe('PromotionsManager', () => {
       expect.objectContaining({ cursor: 'cursor-2' }),
     );
   });
+
+  it('si la carga falla con el filtro «vencen pronto», conserva el filtro y reintenta con él', async () => {
+    mockSearchParams = new URLSearchParams('tab=promotions&offerStatus=expiring');
+    mockGetPromotions.mockRejectedValueOnce(new Error('boom'));
+
+    render(<PromotionsManager canEdit />);
+
+    expect(await screen.findByText('No fue posible cargar promociones')).toBeInTheDocument();
+    expect(screen.getByText('Filtro activo')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Quitar filtro' })).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
+
+    await waitFor(() => expect(mockGetPromotions).toHaveBeenCalledTimes(2));
+    expect(mockGetPromotions.mock.calls.at(-1)?.[0]).toMatchObject({ offerStatus: 'expiring' });
+  });
 });

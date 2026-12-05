@@ -529,8 +529,6 @@ export function AdditionalProductsPanel({
     ? `${products.length} de ${totalProducts} ${resourceWord}`
     : `${totalProducts} ${resourceWord}`;
 
-  const showLoadErrorOnly = Boolean(loadError) && products.length === 0 && !loading;
-
   // Con la primera carga hecha, recargar no desmonta los filtros: solo la lista muestra su esqueleto.
   const loadingSkeleton = (
     <div className="space-y-2" aria-busy="true">
@@ -540,6 +538,39 @@ export function AdditionalProductsPanel({
       <PortalSkeletonBlock className="h-12 rounded-xl" />
     </div>
   );
+
+  // El error vive en la zona de la lista: los filtros siguen montados para corregir el que lo causó.
+  const loadErrorAlert = loadError ? (
+    <PortalAlert
+      variant="error"
+      title="No fue posible cargar productos adicionales"
+      description={loadError}
+      icon={CircleAlert}
+      action={
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          onClick={() => {
+            if (products.length > 0) handleLoadMore();
+            else
+              void loadProducts(
+                buildProductListParams({
+                  q: debouncedSearch,
+                  status: statusFilter,
+                  category: categoryFilter,
+                  model: commercialModelFilter,
+                  sort: sortMode,
+                  ...(missingVatConceptFilter ? { missingVatConcept: true } : {}),
+                }),
+              );
+          }}
+        >
+          Reintentar
+        </Button>
+      }
+    />
+  ) : null;
 
   return (
     <PortalPanel
@@ -566,35 +597,7 @@ export function AdditionalProductsPanel({
     >
       {loading && !hasLoaded ? (
         loadingSkeleton
-      ) : showLoadErrorOnly ? (
-        <PortalAlert
-          variant="error"
-          title="No fue posible cargar productos adicionales"
-          description={loadError}
-          icon={CircleAlert}
-          action={
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              onClick={() =>
-                void loadProducts(
-                  buildProductListParams({
-                    q: debouncedSearch,
-                    status: statusFilter,
-                    category: categoryFilter,
-                    model: commercialModelFilter,
-                    sort: sortMode,
-                    ...(missingVatConceptFilter ? { missingVatConcept: true } : {}),
-                  }),
-                )
-              }
-            >
-              Reintentar
-            </Button>
-          }
-        />
-      ) : products.length === 0 && !hasActiveFilters && !loading ? (
+      ) : products.length === 0 && !hasActiveFilters && !loading && !loadError ? (
         <PortalEmptyState
           title="Aún no hay productos"
           description="Crea el primero para complementar los planes de tu oferta."
@@ -710,11 +713,11 @@ export function AdditionalProductsPanel({
             )}
           </div>
 
-          {loading ? null : (
+          {loading || loadError ? null : (
             <PortalResultsStrip badge={<Badge variant="neutral">{resultsLabel}</Badge>} />
           )}
 
-          {!loading && categoryTotals.length > 0 && (
+          {!loading && !loadError && categoryTotals.length > 0 && (
             <div className={portalFilterChipGroupClassName}>
               <PortalFilterChip
                 active={categoryFilter === 'ALL'}
@@ -737,9 +740,11 @@ export function AdditionalProductsPanel({
             </div>
           )}
 
+          {loading ? null : loadErrorAlert}
+
           {loading ? (
             loadingSkeleton
-          ) : products.length === 0 ? (
+          ) : products.length === 0 && loadError ? null : products.length === 0 ? (
             <PortalEmptyState
               title="No hay productos para los filtros seleccionados"
               description="Ajusta búsqueda, categoría, estado o modelo comercial para recuperar resultados."

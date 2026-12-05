@@ -460,4 +460,34 @@ test.describe('Portal Comercial - Catalogo de productos y servicios', () => {
     await expect(search).toHaveValue('antena');
     await expect(search).toBeFocused();
   });
+
+  test('si la búsqueda de productos falla, los filtros siguen montados y Reintentar recupera la lista', async ({
+    page,
+  }) => {
+    await setupCommercialMocks(page);
+    await setAuthSession(page);
+    // La ruta se registra después de los mocks, así que tiene prioridad: falla solo la búsqueda.
+    let failSearch = true;
+    await page.route(/\/commercial\/catalog\?(?=.*type=PRODUCT)(?=.*name=)/, async (route) => {
+      if (!failSearch) return route.fallback();
+      await route.fulfill({ status: 500, contentType: 'application/json', body: '{}' });
+    });
+
+    await page.goto('/dashboard/commercial?tab=products');
+    const search = page.getByLabel('Buscar producto');
+    await expect(search).toBeVisible();
+
+    await search.pressSequentially('ant');
+    const alert = page.getByText('No fue posible cargar productos adicionales');
+    await expect(alert).toBeVisible();
+    await expect(search).toBeFocused();
+    await expect(search).toHaveValue('ant');
+
+    failSearch = false;
+    const retryRequest = page.waitForRequest(/name=ant/);
+    await page.getByRole('button', { name: 'Reintentar' }).click();
+    await retryRequest;
+    await expect(alert).toBeHidden();
+    await expect(search).toHaveValue('ant');
+  });
 });

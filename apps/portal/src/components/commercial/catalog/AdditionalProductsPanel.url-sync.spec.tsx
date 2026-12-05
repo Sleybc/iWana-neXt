@@ -108,4 +108,74 @@ describe('AdditionalProductsPanel — sincronización de filtros con la URL', ()
     expect(screen.getByLabelText('Buscar producto')).toBe(input);
     expect(input).toHaveFocus();
   });
+
+  it('si la recarga falla, conserva los filtros con foco y texto y reintenta con ellos', async () => {
+    render(<AdditionalProductsPanel canEdit />);
+    const input = await screen.findByLabelText('Buscar producto');
+    input.focus();
+
+    mockGetAdditionalProducts.mockRejectedValueOnce(new Error('boom'));
+    fireEvent.change(input, { target: { value: 'ant' } });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 400));
+    });
+
+    expect(
+      await screen.findByText('No fue posible cargar productos adicionales'),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText('Buscar producto')).toBe(input);
+    expect(input).toHaveFocus();
+    expect(input).toHaveValue('ant');
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
+    });
+
+    const retryParams = mockGetAdditionalProducts.mock.calls.at(-1)?.[0];
+    expect(retryParams).toMatchObject({ name: 'ant' });
+    expect(
+      screen.queryByText('No fue posible cargar productos adicionales'),
+    ).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Buscar producto')).toBe(input);
+    expect(input).toHaveFocus();
+    expect(input).toHaveValue('ant');
+  });
+
+  it('si la primera carga falla, muestra los filtros y el error con Reintentar', async () => {
+    mockGetAdditionalProducts.mockReset();
+    mockGetAdditionalProducts.mockRejectedValueOnce(new Error('boom'));
+    mockGetAdditionalProducts.mockResolvedValue({
+      data: [
+        {
+          id: 'prod-1',
+          name: 'Router WiFi 6',
+          description: 'Equipo empresarial',
+          category: 'NETWORKING',
+          isLoan: false,
+          requiresInventory: true,
+          isActive: true,
+          createdAt: '2026-05-01T10:00:00.000Z',
+          updatedAt: '2026-05-02T11:00:00.000Z',
+        },
+      ],
+      meta: { ...EMPTY_LIST_META, nextCursor: null, total: 1 },
+    });
+    render(<AdditionalProductsPanel canEdit />);
+
+    expect(
+      await screen.findByText('No fue posible cargar productos adicionales'),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText('Buscar producto')).toBeInTheDocument();
+    expect(screen.queryByText('Router WiFi 6')).not.toBeInTheDocument();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
+    });
+
+    expect(await screen.findByText('Router WiFi 6')).toBeInTheDocument();
+    expect(
+      screen.queryByText('No fue posible cargar productos adicionales'),
+    ).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Buscar producto')).toBeInTheDocument();
+  });
 });

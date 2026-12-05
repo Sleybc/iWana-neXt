@@ -329,6 +329,21 @@ export function BundlesManager({ canEdit, focusId = null, onFocusConsumed }: Bun
 
   const showLoadErrorOnly = Boolean(loadError) && bundles.length === 0 && !isLoading;
 
+  // El control del filtro vive fuera de la lista: un error no debe esconderlo.
+  const expiringFilterBanner =
+    offerStatusFilter === 'expiring' ? (
+      <PortalAlert
+        variant="info"
+        title="Filtro activo"
+        description="Mostrando combos que vencen en los próximos 7 días."
+        action={
+          <Button type="button" variant="ghost" size="sm" onClick={clearExpiringFilter}>
+            Quitar filtro
+          </Button>
+        }
+      />
+    ) : null;
+
   return (
     <PortalPanel
       eyebrow="Ofertas"
@@ -357,22 +372,25 @@ export function BundlesManager({ canEdit, focusId = null, onFocusConsumed }: Bun
           <PortalSkeletonBlock className="h-12 rounded-xl" />
         </div>
       ) : showLoadErrorOnly ? (
-        <PortalAlert
-          variant="error"
-          title="No fue posible cargar combos"
-          description={loadError}
-          icon={CircleAlert}
-          action={
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              onClick={() => void loadBundles(buildBundleListParams())}
-            >
-              Reintentar
-            </Button>
-          }
-        />
+        <div className="space-y-4">
+          {expiringFilterBanner}
+          <PortalAlert
+            variant="error"
+            title="No fue posible cargar combos"
+            description={loadError}
+            icon={CircleAlert}
+            action={
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => void loadBundles(buildBundleListParams())}
+              >
+                Reintentar
+              </Button>
+            }
+          />
+        </div>
       ) : offerStatusFilter === 'expiring' && bundles.length === 0 ? (
         <div className="space-y-4">
           {successMessage ? (
@@ -435,18 +453,7 @@ export function BundlesManager({ canEdit, focusId = null, onFocusConsumed }: Bun
             />
           )}
 
-          {offerStatusFilter === 'expiring' ? (
-            <PortalAlert
-              variant="info"
-              title="Filtro activo"
-              description="Mostrando combos que vencen en los próximos 7 días."
-              action={
-                <Button type="button" variant="ghost" size="sm" onClick={clearExpiringFilter}>
-                  Quitar filtro
-                </Button>
-              }
-            />
-          ) : null}
+          {expiringFilterBanner}
 
           <PortalResultsStrip badge={<Badge variant="neutral">{resultsLabel}</Badge>} />
 

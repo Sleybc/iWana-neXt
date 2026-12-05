@@ -261,4 +261,20 @@ describe('BundlesManager', () => {
       expect.objectContaining({ cursor: 'cursor-2' }),
     );
   });
+
+  it('si la carga falla con el filtro «vencen pronto», conserva el filtro y reintenta con él', async () => {
+    mockSearchParams = new URLSearchParams('tab=bundles&offerStatus=expiring');
+    mockGetBundles.mockRejectedValueOnce(new Error('boom'));
+
+    render(<BundlesManager canEdit />);
+
+    expect(await screen.findByText('No fue posible cargar combos')).toBeInTheDocument();
+    expect(screen.getByText('Filtro activo')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Quitar filtro' })).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
+
+    await waitFor(() => expect(mockGetBundles).toHaveBeenCalledTimes(2));
+    expect(mockGetBundles.mock.calls.at(-1)?.[0]).toMatchObject({ offerStatus: 'expiring' });
+  });
 });

@@ -479,8 +479,6 @@ export function AdditionalServicesPanel({
     ? `${filteredServices.length} de ${totalServices} ${resourceWord}`
     : `${totalServices} ${resourceWord}`;
 
-  const showLoadErrorOnly = Boolean(loadError) && services.length === 0 && !loading;
-
   // Con la primera carga hecha, recargar no desmonta los filtros: solo la lista muestra su esqueleto.
   const loadingSkeleton = (
     <div className="space-y-2" aria-busy="true">
@@ -490,6 +488,37 @@ export function AdditionalServicesPanel({
       <PortalSkeletonBlock className="h-12 rounded-xl" />
     </div>
   );
+
+  // El error vive en la zona de la lista: los filtros siguen montados para corregir el que lo causó.
+  const loadErrorAlert = loadError ? (
+    <PortalAlert
+      variant="error"
+      title="No fue posible cargar servicios"
+      description={loadError}
+      icon={CircleAlert}
+      action={
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          onClick={() => {
+            if (services.length > 0) handleLoadMore();
+            else
+              void loadServices(
+                buildServiceListParams({
+                  q: debouncedSearch,
+                  status: statusFilter,
+                  charge: chargeTypeFilter,
+                  ...(missingVatConceptFilter ? { missingVatConcept: true } : {}),
+                }),
+              );
+          }}
+        >
+          Reintentar
+        </Button>
+      }
+    />
+  ) : null;
 
   return (
     <PortalPanel
@@ -516,33 +545,7 @@ export function AdditionalServicesPanel({
     >
       {loading && !hasLoaded ? (
         loadingSkeleton
-      ) : showLoadErrorOnly ? (
-        <PortalAlert
-          variant="error"
-          title="No fue posible cargar servicios"
-          description={loadError}
-          icon={CircleAlert}
-          action={
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              onClick={() =>
-                void loadServices(
-                  buildServiceListParams({
-                    q: debouncedSearch,
-                    status: statusFilter,
-                    charge: chargeTypeFilter,
-                    ...(missingVatConceptFilter ? { missingVatConcept: true } : {}),
-                  }),
-                )
-              }
-            >
-              Reintentar
-            </Button>
-          }
-        />
-      ) : services.length === 0 && !hasActiveFilters && !loading ? (
+      ) : services.length === 0 && !hasActiveFilters && !loading && !loadError ? (
         <PortalEmptyState
           title="Aún no hay servicios"
           description="Crea el primero para definir cobros únicos, recurrentes o bajo demanda."
@@ -645,13 +648,15 @@ export function AdditionalServicesPanel({
             )}
           </div>
 
-          {loading ? null : (
+          {loading || loadError ? null : (
             <PortalResultsStrip badge={<Badge variant="neutral">{resultsLabel}</Badge>} />
           )}
 
+          {loading ? null : loadErrorAlert}
+
           {loading ? (
             loadingSkeleton
-          ) : filteredServices.length === 0 ? (
+          ) : services.length === 0 && loadError ? null : filteredServices.length === 0 ? (
             <PortalEmptyState
               title="No hay servicios para los filtros seleccionados"
               description="Ajusta la búsqueda, estado o tipo de cobro para recuperar resultados."

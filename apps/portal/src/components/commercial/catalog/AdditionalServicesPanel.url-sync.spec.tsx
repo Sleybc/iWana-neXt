@@ -108,4 +108,66 @@ describe('AdditionalServicesPanel — sincronización de filtros con la URL', ()
     expect(screen.getByLabelText('Buscar servicio')).toBe(input);
     expect(input).toHaveFocus();
   });
+
+  it('si la recarga falla, conserva los filtros con foco y texto y reintenta con ellos', async () => {
+    render(<AdditionalServicesPanel canEdit />);
+    const input = await screen.findByLabelText('Buscar servicio');
+    input.focus();
+
+    mockGetAdditionalProducts.mockRejectedValueOnce(new Error('boom'));
+    fireEvent.change(input, { target: { value: 'ant' } });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 400));
+    });
+
+    expect(await screen.findByText('No fue posible cargar servicios')).toBeInTheDocument();
+    expect(screen.getByLabelText('Buscar servicio')).toBe(input);
+    expect(input).toHaveFocus();
+    expect(input).toHaveValue('ant');
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
+    });
+
+    const retryParams = mockGetAdditionalProducts.mock.calls.at(-1)?.[0];
+    expect(retryParams).toMatchObject({ name: 'ant' });
+    expect(screen.queryByText('No fue posible cargar servicios')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Buscar servicio')).toBe(input);
+    expect(input).toHaveFocus();
+    expect(input).toHaveValue('ant');
+  });
+
+  it('si la primera carga falla, muestra los filtros y el error con Reintentar', async () => {
+    mockGetAdditionalProducts.mockReset();
+    mockGetAdditionalProducts.mockRejectedValueOnce(new Error('boom'));
+    mockGetAdditionalProducts.mockResolvedValue({
+      data: [
+        {
+          id: 'srv-1',
+          name: 'IP pública',
+          description: 'Servicio recurrente',
+          chargeType: 'RECURRING',
+          basePrice: 78000,
+          installationFee: 0,
+          isActive: true,
+          createdAt: '2026-05-01T10:00:00.000Z',
+          updatedAt: '2026-05-02T11:00:00.000Z',
+        },
+      ],
+      meta: { ...EMPTY_LIST_META, nextCursor: null, total: 1 },
+    });
+    render(<AdditionalServicesPanel canEdit />);
+
+    expect(await screen.findByText('No fue posible cargar servicios')).toBeInTheDocument();
+    expect(screen.getByLabelText('Buscar servicio')).toBeInTheDocument();
+    expect(screen.queryByText('IP pública')).not.toBeInTheDocument();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
+    });
+
+    expect(await screen.findByText('IP pública')).toBeInTheDocument();
+    expect(screen.queryByText('No fue posible cargar servicios')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Buscar servicio')).toBeInTheDocument();
+  });
 });

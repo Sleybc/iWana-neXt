@@ -78,6 +78,8 @@ En local, tras la corrección: `portal-privacy` 5/5, `portal-settings-access-ui`
 | `InventoryCategoryDrawer` e `InventoryClient` (prefijo sugerido) | Consulta de más | El efecto depende del prefijo escrito a mano |
 | `AdditionalProductsPanel` y `AdditionalServicesPanel` | Parpadeo: la búsqueda volvía a vacío mientras se actualizaba la URL | Se descarta el eco de la URL que escribe el propio panel |
 | `AdditionalProductsPanel` y `AdditionalServicesPanel` (previo al barrido) | Cada recarga pintaba el esqueleto en lugar de los filtros: el buscador se desmontaba, perdía el foco y las teclas escritas tras una pausa | El esqueleto completo solo en la primera carga; después solo la lista muestra el estado de carga |
+| `AdditionalProductsPanel` y `AdditionalServicesPanel` (error de carga) | Un error con la lista vacía reemplazaba todo el panel por la alerta y ocultaba los filtros; un error al cargar más filas no se mostraba | La alerta con «Reintentar» va en la zona de la lista, bajo los filtros, también en la primera carga y en la paginación |
+| `BundlesManager` y `PromotionsManager` | Con «vencen pronto» activo, un error ocultaba «Quitar filtro» | El aviso del filtro se muestra también sobre la alerta de error |
 | `useTableQueryState.setQuery` (hook compartido) | Recargas de más en las tablas con paginación ante cualquier parámetro de URL | `setQuery` lee la URL por ref y es estable |
 | Usuarios de la consola web (empresas) | Consulta de más | Carga una vez y lee la empresa de la URL por ref |
 | `UsersClient`, `SchedulingClient`, `PurchaseWorkspace`, `PrivacyWorkspace` | Falsos positivos | Prueba de caracterización de carga única |
@@ -90,7 +92,7 @@ Cada corrección tiene una prueba que falla sin ella, y las specs existentes sol
 | --- | --- |
 | Jobs del worker | Un evento `ExecutionOrderCancelledV1` sembrado en el outbox de `test` lo recogió el relay, lo procesó `ExecutionOrderEventsProcessor` en ~16 ms y quedó en el inbox, sin reintentos ni DLQ (Redis DB 14). Filas y DB 14 limpiadas |
 | Usuarios de la consola web | La lista de empresas se pide una vez por montaje (2 peticiones en desarrollo por el modo estricto, igual que `auth/me`). «Atrás» con otra empresa no se puede probar: en desarrollo solo hay una empresa activa |
-| Buscador de Productos y Servicios | Escribiendo con pausas de 1 s, el campo conserva foco y texto («antena ext», «televi») mientras la URL se actualiza |
+| Buscador de Productos y Servicios | Escribiendo con pausas de 1 s, el campo conserva foco y texto («antena ext», «televi») mientras la URL se actualiza. Con la búsqueda forzada a 500 desde la página, los filtros siguen visibles, el campo conserva foco y valor, y la alerta muestra «Reintentar» |
 
 ## Revisiones omitidas
 
@@ -101,4 +103,4 @@ Cada corrección tiene una prueba que falla sin ella, y las specs existentes sol
 - Aprobación de ADR-121 (propuesto) por el CTO.
 - G6.5: la corrida de la corrección en verde.
 
-**Omitido / sin verificar / riesgo:** no hay versión en `/health` (por decisión), ni Novedades en la consola web, ni aviso de versiones distintas entre API y frontends. No se verificaron la ruta de reintentos y DLQ del worker, ni los procesadores con efectos en otros módulos, ni «Atrás» con otra empresa en Usuarios de la consola web (una sola empresa activa en desarrollo); con un error de carga los paneles del catálogo siguen ocultando los filtros; las capturas de Linux y `release.test.mjs` en Linux solo los confirma el CI. Riesgo: tras un release, el `dist` de shared sirve la versión anterior hasta que se recompile.
+**Omitido / sin verificar / riesgo:** no hay versión en `/health` (por decisión), ni Novedades en la consola web, ni aviso de versiones distintas entre API y frontends. No se verificaron la ruta de reintentos y DLQ del worker, ni los procesadores con efectos en otros módulos, ni «Atrás» con otra empresa en Usuarios de la consola web (una sola empresa activa en desarrollo); el error con «vencen pronto» en Combos y Promociones solo lo cubre la prueba unitaria; las capturas de Linux y `release.test.mjs` en Linux solo los confirma el CI. Riesgo: tras un release, el `dist` de shared sirve la versión anterior hasta que se recompile.
