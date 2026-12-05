@@ -606,6 +606,7 @@ describe('SeguimientoTab', () => {
       expect(
         screen.getByText(
           'Intento de contacto guardado. No fue posible actualizar la bitácora; puedes reintentar.',
+          { selector: 'p' },
         ),
       ).toBeInTheDocument(),
     );

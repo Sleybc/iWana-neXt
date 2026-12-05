@@ -15,6 +15,7 @@ import {
   type ExpedienteOperationalMetadata,
   type ResponsibilitySnapshot,
 } from '@/lib/api-client';
+import { PortalAlert } from '@/components/shared/portal-ui';
 import { SearchablePicker, type SearchablePickerItem } from '@/components/shared/SearchablePicker';
 import { getPortalUserRoleLabel } from '@/lib/user-labels';
 import {
@@ -193,7 +194,9 @@ export function SeguimientoTab({
   const [revokeReason, setRevokeReason] = useState('');
   const [savingAttribution, setSavingAttribution] = useState(false);
 
-  const [msg, setMsg] = useState<{ text: string; tone: 'success' | 'error' } | null>(null);
+  const [msg, setMsg] = useState<{ text: string; tone: 'success' | 'error'; id: number } | null>(
+    null,
+  );
 
   const activePanelMeta: Record<
     Exclude<ActivePanel, null>,
@@ -296,8 +299,7 @@ export function SeguimientoTab({
   // ─── Helpers ──────────────────────────────────────────────────────────────
 
   const showMsg = (text: string, tone: 'success' | 'error') => {
-    setMsg({ text, tone });
-    setTimeout(() => setMsg(null), 4500);
+    setMsg((current) => ({ text, tone, id: (current?.id ?? 0) + 1 }));
   };
 
   const searchActiveUsers = useCallback(async (query: string, signal: AbortSignal) => {
@@ -306,6 +308,7 @@ export function SeguimientoTab({
   }, []);
 
   const togglePanel = (panel: Exclude<ActivePanel, null>) => {
+    setMsg(null);
     setActivePanel((current) => (current === panel ? null : panel));
   };
 
@@ -519,19 +522,22 @@ export function SeguimientoTab({
   // ─── Render ───────────────────────────────────────────────────────────────
 
   return (
-    <div className="space-y-5">
-      {/* Feedback */}
-      {msg && (
-        <p
-          className={`rounded-[20px] border px-4 py-3 text-sm shadow-sm ${
-            msg.tone === 'success'
-              ? 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900/40 dark:bg-emerald-900/20 dark:text-emerald-300'
-              : 'border-red-200 bg-red-50 text-red-700 dark:border-red-900/40 dark:bg-red-900/20 dark:text-red-300'
-          }`}
-        >
-          {msg.text}
-        </p>
-      )}
+    <div>
+      <div className={msg ? 'mb-5' : undefined}>
+        <div role="alert" aria-atomic="true">
+          {msg?.tone === 'error' && (
+            <PortalAlert key={msg.id} variant="error" title={msg.text} live="off" />
+          )}
+        </div>
+        <div aria-live="polite" aria-atomic="true" className="sr-only">
+          {msg?.tone === 'success' ? msg.text : ''}
+        </div>
+        {msg?.tone === 'success' && (
+          <div aria-hidden="true">
+            <PortalAlert variant="success" title={msg.text} live="off" />
+          </div>
+        )}
+      </div>
 
       {/* Layout dos columnas */}
       <div className="grid gap-6 lg:grid-cols-[1fr_300px]">
@@ -666,7 +672,7 @@ export function SeguimientoTab({
                     type="button"
                     variant="secondary"
                     size="sm"
-                    onClick={() => setActivePanel(null)}
+                    onClick={() => togglePanel('contact')}
                   >
                     Cancelar
                   </Button>
@@ -724,7 +730,7 @@ export function SeguimientoTab({
                     variant="secondary"
                     size="sm"
                     onClick={() => {
-                      setActivePanel(null);
+                      togglePanel('responsibility');
                       setResponsibilityForm({ responsibleUserId: '', notes: '' });
                       setResponsibleSelectedItem(null);
                     }}
@@ -814,7 +820,7 @@ export function SeguimientoTab({
                     variant="secondary"
                     size="sm"
                     onClick={() => {
-                      setActivePanel(null);
+                      togglePanel('attribution');
                       setAttributionForm((curr) => ({
                         ...curr,
                         notes: '',

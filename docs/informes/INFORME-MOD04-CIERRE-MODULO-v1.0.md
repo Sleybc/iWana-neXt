@@ -252,3 +252,11 @@ La celda de área solicitante muestra el nombre completo en varias líneas y se 
 El panel de Notificaciones respeta los márgenes laterales en pantallas estrechas y permite desplazarse hasta el último aviso con teclado o toque. En Registrar pago, un monto vacío, inválido o igual a cero muestra un aviso de iWana en español junto al campo. El aviso queda asociado al campo, devuelve el foco y desaparece al corregir el monto.
 
 Chromium verificó ambos flujos con teclado y toque en un móvil emulado de 320 px de ancho. Las pruebas usaron datos simulados y comprobaron que un monto inválido no envía el registro.
+
+### Avisos de Seguimiento en Expedientes
+
+Los resultados de las acciones de Seguimiento usan los avisos de iWana. El error se expone como alerta inmediata y el éxito como aviso de estado. El error se mantiene al editar los datos hasta que otro resultado lo reemplaza o se cancela la acción.
+
+Con datos simulados, Chromium verificó el error y el éxito al registrar un contacto, tanto con teclado como por toque en un Pixel 7 emulado. El árbol de accesibilidad expuso ambos textos completos. El error seguía visible después de 4,8 segundos y durante la edición de las notas. El reintento correcto lo reemplazó por el aviso de éxito.
+
+Orca con Edge anunció ambos textos completos en dos pruebas de registro de contacto, una con teclado y otra por toque en un Pixel 7 emulado. Pasaron 23 pruebas de dos suites del portal, la comprobación de tipos y ESLint para el componente. Queda pendiente la lectura con un lector nativo de un teléfono físico.
