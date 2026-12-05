@@ -181,12 +181,15 @@ export class CommercialDashboardService {
     return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
       const em = qr.manager;
 
-      const [catalogRows, kpi, attentionCandidates, recentChangeRows] = await Promise.all([
-        this.fetchCatalogCounts(em, tenantId),
-        this.fetchOfferKpis(em, tenantId, now, windowEnd),
-        this.fetchAttentionCandidates(em, tenantId, now, windowEnd),
-        this.fetchRecentChangeCandidates(em, tenantId, recentWindowStart, now),
-      ]);
+      const catalogRows = await this.fetchCatalogCounts(em, tenantId);
+      const kpi = await this.fetchOfferKpis(em, tenantId, now, windowEnd);
+      const attentionCandidates = await this.fetchAttentionCandidates(em, tenantId, now, windowEnd);
+      const recentChangeRows = await this.fetchRecentChangeCandidates(
+        em,
+        tenantId,
+        recentWindowStart,
+        now,
+      );
 
       const empty = { total: 0, active: 0, sellable: 0, missingResidentialPrice: 0 };
       const catalogCounts = {

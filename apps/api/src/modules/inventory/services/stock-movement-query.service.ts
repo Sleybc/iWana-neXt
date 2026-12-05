@@ -173,17 +173,15 @@ export class StockMovementQueryService {
     const locationIds = [...new Set(lines.map((line) => line.locationId))];
     const lotIds = [...new Set(lines.map((line) => line.lotId).filter((id): id is string => !!id))];
 
-    const [items, locations, lots] = await Promise.all([
-      itemIds.length > 0
-        ? manager.find(InventoryItem, { where: { id: In(itemIds), tenantId } })
-        : Promise.resolve([]),
-      locationIds.length > 0
-        ? manager.find(StockLocation, { where: { id: In(locationIds), tenantId } })
-        : Promise.resolve([]),
-      lotIds.length > 0
-        ? manager.find(StockLot, { where: { id: In(lotIds), tenantId } })
-        : Promise.resolve([]),
-    ]);
+    const items = await (itemIds.length > 0
+      ? manager.find(InventoryItem, { where: { id: In(itemIds), tenantId } })
+      : Promise.resolve([]));
+    const locations = await (locationIds.length > 0
+      ? manager.find(StockLocation, { where: { id: In(locationIds), tenantId } })
+      : Promise.resolve([]));
+    const lots = await (lotIds.length > 0
+      ? manager.find(StockLot, { where: { id: In(lotIds), tenantId } })
+      : Promise.resolve([]));
 
     const itemById = new Map(items.map((item) => [item.id, item]));
     const locationById = new Map(locations.map((location) => [location.id, location]));

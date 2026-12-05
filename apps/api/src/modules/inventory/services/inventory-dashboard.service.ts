@@ -24,13 +24,11 @@ export class InventoryDashboardService {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
 
     return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
-      const [items, locations, assets, balances, categories] = await Promise.all([
-        qr.manager.find(InventoryItem, { where: { tenantId } }),
-        qr.manager.find(StockLocation, { where: { tenantId } }),
-        qr.manager.find(SerializedAsset, { where: { tenantId } }),
-        qr.manager.find(StockBalance, { where: { tenantId } }),
-        qr.manager.find(InventoryCategory, { where: { tenantId } }),
-      ]);
+      const items = await qr.manager.find(InventoryItem, { where: { tenantId } });
+      const locations = await qr.manager.find(StockLocation, { where: { tenantId } });
+      const assets = await qr.manager.find(SerializedAsset, { where: { tenantId } });
+      const balances = await qr.manager.find(StockBalance, { where: { tenantId } });
+      const categories = await qr.manager.find(InventoryCategory, { where: { tenantId } });
 
       const itemsCount = items.length;
       const locationsCount = locations.length;

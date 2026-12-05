@@ -20,19 +20,17 @@ export class SettingsPriorityOrganizationReadAdapter extends SettingsPriorityOrg
       const siteRepository = queryRunner.manager.getRepository(OrganizationSite);
       const hoursRepository = queryRunner.manager.getRepository(OrganizationCompanyBusinessHours);
 
-      const [activeOrganizationSites, validOpenCompanyDays] = await Promise.all([
-        siteRepository.count({
-          where: { tenantId: input.tenantId, isActive: true },
-        }),
-        hoursRepository
-          .createQueryBuilder('hours')
-          .where('hours.tenantId = :tenantId', { tenantId: input.tenantId })
-          .andWhere('hours.isOpen = :isOpen', { isOpen: true })
-          .andWhere('hours.opensAt IS NOT NULL')
-          .andWhere('hours.closesAt IS NOT NULL')
-          .andWhere('hours.opensAt < hours.closesAt')
-          .getCount(),
-      ]);
+      const activeOrganizationSites = await siteRepository.count({
+        where: { tenantId: input.tenantId, isActive: true },
+      });
+      const validOpenCompanyDays = await hoursRepository
+        .createQueryBuilder('hours')
+        .where('hours.tenantId = :tenantId', { tenantId: input.tenantId })
+        .andWhere('hours.isOpen = :isOpen', { isOpen: true })
+        .andWhere('hours.opensAt IS NOT NULL')
+        .andWhere('hours.closesAt IS NOT NULL')
+        .andWhere('hours.opensAt < hours.closesAt')
+        .getCount();
 
       return { activeOrganizationSites, validOpenCompanyDays };
     });

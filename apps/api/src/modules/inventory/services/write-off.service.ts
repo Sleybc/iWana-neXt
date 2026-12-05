@@ -124,20 +124,20 @@ export class WriteOffService {
     tenantId: string,
     writeOff: InventoryWriteOff,
   ): Promise<WriteOffDetail> {
-    const [location, item, serializedAsset, movement] = await Promise.all([
-      manager.findOne(StockLocation, { where: { id: writeOff.locationId, tenantId } }),
-      writeOff.itemId
-        ? manager.findOne(InventoryItem, { where: { id: writeOff.itemId, tenantId } })
-        : Promise.resolve(null),
-      writeOff.serializedAssetId
-        ? manager.findOne(SerializedAsset, {
-            where: { id: writeOff.serializedAssetId, tenantId },
-          })
-        : Promise.resolve(null),
-      writeOff.stockMovementId
-        ? manager.findOne(StockMovement, { where: { id: writeOff.stockMovementId, tenantId } })
-        : Promise.resolve(null),
-    ]);
+    const location = await manager.findOne(StockLocation, {
+      where: { id: writeOff.locationId, tenantId },
+    });
+    const item = await (writeOff.itemId
+      ? manager.findOne(InventoryItem, { where: { id: writeOff.itemId, tenantId } })
+      : Promise.resolve(null));
+    const serializedAsset = await (writeOff.serializedAssetId
+      ? manager.findOne(SerializedAsset, {
+          where: { id: writeOff.serializedAssetId, tenantId },
+        })
+      : Promise.resolve(null));
+    const movement = await (writeOff.stockMovementId
+      ? manager.findOne(StockMovement, { where: { id: writeOff.stockMovementId, tenantId } })
+      : Promise.resolve(null));
 
     return {
       ...writeOff,
@@ -298,9 +298,10 @@ export class WriteOffService {
         .take(limit)
         .getMany();
 
-      const data = await Promise.all(
-        writeOffs.map((writeOff) => this.enrichWriteOff(qr.manager, tenantId, writeOff)),
-      );
+      const data: WriteOffDetail[] = [];
+      for (const writeOff of writeOffs) {
+        data.push(await this.enrichWriteOff(qr.manager, tenantId, writeOff));
+      }
 
       return {
         data,

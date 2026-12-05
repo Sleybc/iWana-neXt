@@ -389,10 +389,8 @@ export class VisitRequestsService {
         this.applyMunicipalityFilter(sectorQb, validated.municipality);
       }
 
-      const [municipalityRows, sectorRows] = await Promise.all([
-        municipalityQb.getRawMany<RawFilterOptionRow>(),
-        sectorQb.getRawMany<RawFilterOptionRow>(),
-      ]);
+      const municipalityRows = await municipalityQb.getRawMany<RawFilterOptionRow>();
+      const sectorRows = await sectorQb.getRawMany<RawFilterOptionRow>();
 
       return {
         municipalities: municipalityRows.map((row) => this.toFilterOption(row)),

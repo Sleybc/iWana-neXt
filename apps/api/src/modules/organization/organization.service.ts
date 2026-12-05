@@ -159,23 +159,22 @@ export class OrganizationService {
       : new Set<never>();
     const today = this.currentDate();
     const actorSite = { tenantId, siteId, userId: actorId, validFrom: LessThanOrEqual(today) };
-    const [assignments, responsibilities] =
-      ceiling === null || actorId === ''
-        ? [0, 0]
-        : await Promise.all([
-            manager.count(OrganizationSiteAssignment, {
-              where: [
-                { ...actorSite, isActive: true, validTo: IsNull() },
-                { ...actorSite, isActive: true, validTo: MoreThanOrEqual(today) },
-              ],
-            }),
-            manager.count(OrganizationSiteResponsibilityEntity, {
-              where: [
-                { ...actorSite, validTo: IsNull() },
-                { ...actorSite, validTo: MoreThanOrEqual(today) },
-              ],
-            }),
-          ]);
+    let assignments = 0;
+    let responsibilities = 0;
+    if (ceiling !== null && actorId !== '') {
+      assignments = await manager.count(OrganizationSiteAssignment, {
+        where: [
+          { ...actorSite, isActive: true, validTo: IsNull() },
+          { ...actorSite, isActive: true, validTo: MoreThanOrEqual(today) },
+        ],
+      });
+      responsibilities = await manager.count(OrganizationSiteResponsibilityEntity, {
+        where: [
+          { ...actorSite, validTo: IsNull() },
+          { ...actorSite, validTo: MoreThanOrEqual(today) },
+        ],
+      });
+    }
     this.accessEscalationService.assertSiteScopeWithin(ceiling, {
       actorId,
       userIds,
@@ -682,29 +681,26 @@ export class OrganizationService {
     id: string,
   ): Promise<OrganizationSiteDetail> {
     const site = await this.findSiteEntity(manager, tenantId, id);
-    const [capabilities, siteBusinessHours, companyBusinessHours, assignments, responsibilities] =
-      await Promise.all([
-        manager.find(OrganizationSiteCapabilityEntity, {
-          where: { tenantId, siteId: id, isEnabled: true },
-          order: { capability: 'ASC' },
-        }),
-        manager.find(OrganizationSiteBusinessHour, {
-          where: { tenantId, siteId: id },
-          order: { weekday: 'ASC' },
-        }),
-        manager.find(OrganizationCompanyBusinessHours, {
-          where: { tenantId },
-          order: { weekday: 'ASC' },
-        }),
-        manager.find(OrganizationSiteAssignment, {
-          where: { tenantId, siteId: id, isActive: true },
-          order: { validFrom: 'ASC' },
-        }),
-        manager.find(OrganizationSiteResponsibilityEntity, {
-          where: { tenantId, siteId: id, validTo: IsNull() },
-          order: { validFrom: 'ASC' },
-        }),
-      ]);
+    const capabilities = await manager.find(OrganizationSiteCapabilityEntity, {
+      where: { tenantId, siteId: id, isEnabled: true },
+      order: { capability: 'ASC' },
+    });
+    const siteBusinessHours = await manager.find(OrganizationSiteBusinessHour, {
+      where: { tenantId, siteId: id },
+      order: { weekday: 'ASC' },
+    });
+    const companyBusinessHours = await manager.find(OrganizationCompanyBusinessHours, {
+      where: { tenantId },
+      order: { weekday: 'ASC' },
+    });
+    const assignments = await manager.find(OrganizationSiteAssignment, {
+      where: { tenantId, siteId: id, isActive: true },
+      order: { validFrom: 'ASC' },
+    });
+    const responsibilities = await manager.find(OrganizationSiteResponsibilityEntity, {
+      where: { tenantId, siteId: id, validTo: IsNull() },
+      order: { validFrom: 'ASC' },
+    });
 
     const businessHoursMode: 'BASE' | 'OVERRIDE' =
       siteBusinessHours.length > 0 ? 'OVERRIDE' : 'BASE';

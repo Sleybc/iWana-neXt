@@ -926,10 +926,8 @@ export class SubscribersService implements CrmSubscriberReadPort {
         const sortResult = applySort(query, SORTABLE_FIELDS, filters.sortBy, filters.sortDir);
         query.skip((page - 1) * limit).take(limit);
 
-        const [result, count] = await Promise.all([
-          query.getRawAndEntities(),
-          query.clone().getCount(),
-        ]);
+        const result = await query.getRawAndEntities();
+        const count = await query.clone().getCount();
         const rows = mapOperationalRows(result.entities, result.raw as OperationalServiceRaw[]);
         return { data: rows, total: count, sortResult };
       },

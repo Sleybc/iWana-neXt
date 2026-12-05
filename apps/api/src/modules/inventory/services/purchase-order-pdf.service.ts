@@ -115,15 +115,13 @@ export class PurchaseOrderPdfService {
       this.dataSource,
       schemaName,
       async (qr) => {
-        const [requestOrders, request] = await Promise.all([
-          qr.manager.find(PurchaseOrder, {
-            where: { tenantId, purchaseRequestId },
-            order: { createdAt: 'ASC' },
-          }),
-          qr.manager.findOne(PurchaseRequest, {
-            where: { id: purchaseRequestId, tenantId },
-          }),
-        ]);
+        const requestOrders = await qr.manager.find(PurchaseOrder, {
+          where: { tenantId, purchaseRequestId },
+          order: { createdAt: 'ASC' },
+        });
+        const request = await qr.manager.findOne(PurchaseRequest, {
+          where: { id: purchaseRequestId, tenantId },
+        });
 
         return {
           orders: requestOrders.filter((order) => order.status !== PurchaseOrderStatus.CANCELLED),
@@ -191,25 +189,23 @@ export class PurchaseOrderPdfService {
         [new Set<string>(), new Set<string>()],
       );
 
-      const [request, items, awards] = await Promise.all([
-        order.purchaseRequestId
-          ? qr.manager.findOne(PurchaseRequest, {
-              where: { id: order.purchaseRequestId, tenantId },
-            })
-          : Promise.resolve(null),
-        qr.manager.find(InventoryItem, {
-          where: { tenantId, id: In([...itemIds]) },
-        }),
-        requestLineIds.size > 0
-          ? qr.manager.find(PurchaseRequestLineAward, {
-              where: {
-                tenantId,
-                purchaseRequestLineId: In([...requestLineIds]),
-                awardedPartyRefId: order.partyRefId,
-              },
-            })
-          : Promise.resolve([] as PurchaseRequestLineAward[]),
-      ]);
+      const request = await (order.purchaseRequestId
+        ? qr.manager.findOne(PurchaseRequest, {
+            where: { id: order.purchaseRequestId, tenantId },
+          })
+        : Promise.resolve(null));
+      const items = await qr.manager.find(InventoryItem, {
+        where: { tenantId, id: In([...itemIds]) },
+      });
+      const awards = await (requestLineIds.size > 0
+        ? qr.manager.find(PurchaseRequestLineAward, {
+            where: {
+              tenantId,
+              purchaseRequestLineId: In([...requestLineIds]),
+              awardedPartyRefId: order.partyRefId,
+            },
+          })
+        : Promise.resolve([] as PurchaseRequestLineAward[]));
 
       const lineLabels = new Map(items.map((item) => [item.id, `${item.sku} · ${item.name}`]));
 

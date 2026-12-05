@@ -246,10 +246,16 @@ export class PurchasingQueryService {
     requests: PurchaseRequest[],
   ): Promise<PurchaseRequestListRow[]> {
     const requestIds = requests.map((request) => request.id);
-    const [fulfillmentByRequestId, coverageByRequestId] = await Promise.all([
-      this.resolveFulfillmentByRequestId(manager, tenantId, requestIds),
-      this.resolveAwardCoverageByRequestId(manager, tenantId, requestIds),
-    ]);
+    const fulfillmentByRequestId = await this.resolveFulfillmentByRequestId(
+      manager,
+      tenantId,
+      requestIds,
+    );
+    const coverageByRequestId = await this.resolveAwardCoverageByRequestId(
+      manager,
+      tenantId,
+      requestIds,
+    );
 
     return requests.map((request) =>
       Object.assign(request, {
@@ -407,50 +413,46 @@ export class PurchasingQueryService {
         throw new NotFoundException('Solicitud de compra no encontrada.');
       }
 
-      const [lines, quotes, orders, activeRfq] = await Promise.all([
-        qr.manager.find(PurchaseRequestLine, {
-          where: { tenantId, purchaseRequestId },
-          order: { createdAt: 'ASC' },
-        }),
-        qr.manager.find(SupplierQuote, {
-          where: { tenantId, purchaseRequestId },
-          order: { createdAt: 'ASC' },
-        }),
-        qr.manager.find(PurchaseOrder, {
-          where: { tenantId, purchaseRequestId },
-          order: { createdAt: 'ASC' },
-        }),
-        qr.manager
-          .createQueryBuilder(PurchaseRfq, 'rfq')
-          .where('rfq.tenant_id = :tenantId', { tenantId })
-          .andWhere('rfq.purchase_request_id = :purchaseRequestId', { purchaseRequestId })
-          .andWhere('rfq.status IN (:...statuses)', { statuses: ACTIVE_RFQ_STATUSES })
-          .orderBy('rfq.created_at', 'DESC')
-          .getOne(),
-      ]);
+      const lines = await qr.manager.find(PurchaseRequestLine, {
+        where: { tenantId, purchaseRequestId },
+        order: { createdAt: 'ASC' },
+      });
+      const quotes = await qr.manager.find(SupplierQuote, {
+        where: { tenantId, purchaseRequestId },
+        order: { createdAt: 'ASC' },
+      });
+      const orders = await qr.manager.find(PurchaseOrder, {
+        where: { tenantId, purchaseRequestId },
+        order: { createdAt: 'ASC' },
+      });
+      const activeRfq = await qr.manager
+        .createQueryBuilder(PurchaseRfq, 'rfq')
+        .where('rfq.tenant_id = :tenantId', { tenantId })
+        .andWhere('rfq.purchase_request_id = :purchaseRequestId', { purchaseRequestId })
+        .andWhere('rfq.status IN (:...statuses)', { statuses: ACTIVE_RFQ_STATUSES })
+        .orderBy('rfq.created_at', 'DESC')
+        .getOne();
 
       const lineIds = lines.map((line) => line.id);
       const quoteIds = quotes.map((quote) => quote.id);
-      const [awards, quoteLines, quoteTaxes] = await Promise.all([
-        lineIds.length
-          ? qr.manager.find(PurchaseRequestLineAward, {
-              where: { tenantId, purchaseRequestLineId: In(lineIds) },
-              order: { createdAt: 'ASC' },
-            })
-          : Promise.resolve([] as PurchaseRequestLineAward[]),
-        quoteIds.length
-          ? qr.manager.find(SupplierQuoteLine, {
-              where: { tenantId, supplierQuoteId: In(quoteIds) },
-              order: { createdAt: 'ASC' },
-            })
-          : Promise.resolve([] as SupplierQuoteLine[]),
-        quoteIds.length
-          ? qr.manager.find(SupplierQuoteTax, {
-              where: { tenantId, supplierQuoteId: In(quoteIds) },
-              order: { createdAt: 'ASC' },
-            })
-          : Promise.resolve([] as SupplierQuoteTax[]),
-      ]);
+      const awards = await (lineIds.length
+        ? qr.manager.find(PurchaseRequestLineAward, {
+            where: { tenantId, purchaseRequestLineId: In(lineIds) },
+            order: { createdAt: 'ASC' },
+          })
+        : Promise.resolve([] as PurchaseRequestLineAward[]));
+      const quoteLines = await (quoteIds.length
+        ? qr.manager.find(SupplierQuoteLine, {
+            where: { tenantId, supplierQuoteId: In(quoteIds) },
+            order: { createdAt: 'ASC' },
+          })
+        : Promise.resolve([] as SupplierQuoteLine[]));
+      const quoteTaxes = await (quoteIds.length
+        ? qr.manager.find(SupplierQuoteTax, {
+            where: { tenantId, supplierQuoteId: In(quoteIds) },
+            order: { createdAt: 'ASC' },
+          })
+        : Promise.resolve([] as SupplierQuoteTax[]));
 
       const quoteLinesByQuoteId = new Map<string, SupplierQuoteLine[]>();
       for (const quoteLine of quoteLines) {

@@ -60,18 +60,16 @@ export class ExecutorCustodyService {
       }
 
       const offset = (page - 1) * limit;
-      const [assets, assetsTotal, balancesPage] = await Promise.all([
-        qr.manager.find(SerializedAsset, {
-          where: { tenantId, currentLocationId: location.id },
-          order: { updatedAt: 'DESC', id: 'DESC' },
-          skip: offset,
-          take: limit,
-        }),
-        qr.manager.count(SerializedAsset, {
-          where: { tenantId, currentLocationId: location.id },
-        }),
-        this.listBalancesPage(qr, tenantId, location.id, offset, limit),
-      ]);
+      const assets = await qr.manager.find(SerializedAsset, {
+        where: { tenantId, currentLocationId: location.id },
+        order: { updatedAt: 'DESC', id: 'DESC' },
+        skip: offset,
+        take: limit,
+      });
+      const assetsTotal = await qr.manager.count(SerializedAsset, {
+        where: { tenantId, currentLocationId: location.id },
+      });
+      const balancesPage = await this.listBalancesPage(qr, tenantId, location.id, offset, limit);
 
       return {
         location: {

@@ -367,17 +367,19 @@ export class RfqService {
 
     return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
       const rfq = await this.requireRfq(qr.manager, tenantId, rfqId);
-      const [invitations, request, lines] = await Promise.all([
-        qr.manager.find(PurchaseRfqInvitation, {
-          where: { tenantId, rfqId },
-          order: { createdAt: 'ASC' },
-        }),
-        this.requirePurchaseRequest(qr.manager, tenantId, rfq.purchaseRequestId),
-        qr.manager.find(PurchaseRequestLine, {
-          where: { tenantId, purchaseRequestId: rfq.purchaseRequestId },
-          order: { createdAt: 'ASC' },
-        }),
-      ]);
+      const invitations = await qr.manager.find(PurchaseRfqInvitation, {
+        where: { tenantId, rfqId },
+        order: { createdAt: 'ASC' },
+      });
+      const request = await this.requirePurchaseRequest(
+        qr.manager,
+        tenantId,
+        rfq.purchaseRequestId,
+      );
+      const lines = await qr.manager.find(PurchaseRequestLine, {
+        where: { tenantId, purchaseRequestId: rfq.purchaseRequestId },
+        order: { createdAt: 'ASC' },
+      });
 
       return { rfq, invitations, request, lines };
     });

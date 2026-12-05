@@ -414,16 +414,22 @@ export class StockLedgerService {
           throw new BadRequestException('La transferencia requiere acta o evidencia de entrega.');
         }
 
-        const [sourceLocation, destinationLocation, sourceAvailability] = await Promise.all([
-          this.findLocation(manager, tenantId, input.sourceLocationId),
-          this.findLocation(manager, tenantId, input.destinationLocationId),
-          this.stockBalanceService.getAvailabilityWithManager(manager, tenantId, {
+        const sourceLocation = await this.findLocation(manager, tenantId, input.sourceLocationId);
+        const destinationLocation = await this.findLocation(
+          manager,
+          tenantId,
+          input.destinationLocationId,
+        );
+        const sourceAvailability = await this.stockBalanceService.getAvailabilityWithManager(
+          manager,
+          tenantId,
+          {
             itemId: input.itemId,
             locationId: input.sourceLocationId,
             lotId: input.lotId ?? null,
             condition: input.condition,
-          }),
-        ]);
+          },
+        );
 
         if (!sourceLocation) {
           throw new NotFoundException('La ubicación origen no existe.');
@@ -523,10 +529,12 @@ export class StockLedgerService {
       throw new BadRequestException('El despacho debe incluir al menos una línea.');
     }
 
-    const [sourceLocation, destinationLocation] = await Promise.all([
-      this.findLocation(manager, tenantId, input.sourceLocationId),
-      this.findLocation(manager, tenantId, input.destinationLocationId),
-    ]);
+    const sourceLocation = await this.findLocation(manager, tenantId, input.sourceLocationId);
+    const destinationLocation = await this.findLocation(
+      manager,
+      tenantId,
+      input.destinationLocationId,
+    );
 
     if (!sourceLocation) {
       throw new NotFoundException('La ubicación origen no existe.');

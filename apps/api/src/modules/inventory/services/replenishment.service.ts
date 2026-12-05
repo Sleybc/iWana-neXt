@@ -116,39 +116,37 @@ export class ReplenishmentService {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
 
     const candidates = await runInTenantSchema(this.dataSource, schemaName, async (qr) => {
-      const [items, balances, poLines, requestLines] = await Promise.all([
-        qr.manager.find(InventoryItem, {
-          where: {
-            tenantId,
-            purchasable: true,
-            status: InventoryItemStatus.ACTIVE,
-          },
-        }),
-        qr.manager.find(StockBalance, { where: { tenantId } }),
-        qr.manager
-          .createQueryBuilder(PurchaseOrderLine, 'line')
-          .innerJoin(
-            PurchaseOrder,
-            'po',
-            'po.id = line.purchaseOrderId AND po.tenantId = line.tenantId',
-          )
-          .where('line.tenantId = :tenantId', { tenantId })
-          .andWhere('po.status IN (:...statuses)', {
-            statuses: [PurchaseOrderStatus.APPROVED, PurchaseOrderStatus.PARTIALLY_RECEIVED],
-          })
-          .andWhere('CAST(line.quantity AS numeric) - CAST(line.receivedQuantity AS numeric) > 0')
-          .getMany(),
-        qr.manager.find(PurchaseRequestLine, {
-          where: {
-            tenantId,
-            lineStatus: In([
-              PurchaseRequestLineStatus.OPEN,
-              PurchaseRequestLineStatus.PENDING_QUOTE,
-              PurchaseRequestLineStatus.AWARDED,
-            ]),
-          },
-        }),
-      ]);
+      const items = await qr.manager.find(InventoryItem, {
+        where: {
+          tenantId,
+          purchasable: true,
+          status: InventoryItemStatus.ACTIVE,
+        },
+      });
+      const balances = await qr.manager.find(StockBalance, { where: { tenantId } });
+      const poLines = await qr.manager
+        .createQueryBuilder(PurchaseOrderLine, 'line')
+        .innerJoin(
+          PurchaseOrder,
+          'po',
+          'po.id = line.purchaseOrderId AND po.tenantId = line.tenantId',
+        )
+        .where('line.tenantId = :tenantId', { tenantId })
+        .andWhere('po.status IN (:...statuses)', {
+          statuses: [PurchaseOrderStatus.APPROVED, PurchaseOrderStatus.PARTIALLY_RECEIVED],
+        })
+        .andWhere('CAST(line.quantity AS numeric) - CAST(line.receivedQuantity AS numeric) > 0')
+        .getMany();
+      const requestLines = await qr.manager.find(PurchaseRequestLine, {
+        where: {
+          tenantId,
+          lineStatus: In([
+            PurchaseRequestLineStatus.OPEN,
+            PurchaseRequestLineStatus.PENDING_QUOTE,
+            PurchaseRequestLineStatus.AWARDED,
+          ]),
+        },
+      });
 
       const availableByItem = new Map<string, number>();
       for (const balance of balances) {

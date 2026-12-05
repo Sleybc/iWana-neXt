@@ -313,48 +313,46 @@ export class StockIssuePickingService {
     locationId: string,
     itemIds: string[],
   ): Promise<StockIssuePickableItem[]> {
-    const [foundItems, conditionRows, lotRows, serialRows] = await Promise.all([
-      manager.find(InventoryItem, { where: { tenantId, id: In(itemIds) } }),
-      manager
-        .createQueryBuilder(StockBalance, 'balance')
-        .select('balance.item_id', 'itemId')
-        .addSelect('balance.condition', 'condition')
-        .addSelect('SUM(balance.quantity_on_hand::numeric)', 'sumOnHand')
-        .addSelect('SUM(balance.quantity_reserved::numeric)', 'sumReserved')
-        .where('balance.tenant_id = :tenantId', { tenantId })
-        .andWhere('balance.location_id = :locationId', { locationId })
-        .andWhere('balance.item_id IN (:...pickingItemIds)', { pickingItemIds: itemIds })
-        .groupBy('balance.item_id')
-        .addGroupBy('balance.condition')
-        .getRawMany<ConditionAggregateRaw>(),
-      manager
-        .createQueryBuilder(StockBalance, 'balance')
-        .select('balance.item_id', 'itemId')
-        .addSelect('balance.lot_id', 'lotId')
-        .addSelect('balance.condition', 'condition')
-        .addSelect('SUM(balance.quantity_on_hand::numeric)', 'sumOnHand')
-        .addSelect('SUM(balance.quantity_reserved::numeric)', 'sumReserved')
-        .where('balance.tenant_id = :tenantId', { tenantId })
-        .andWhere('balance.location_id = :locationId', { locationId })
-        .andWhere('balance.item_id IN (:...pickingItemIds)', { pickingItemIds: itemIds })
-        .andWhere('balance.lot_id IS NOT NULL')
-        .groupBy('balance.item_id')
-        .addGroupBy('balance.lot_id')
-        .addGroupBy('balance.condition')
-        .getRawMany<LotAggregateRaw>(),
-      manager
-        .createQueryBuilder(SerializedAsset, 'asset')
-        .select('asset.inventory_item_id', 'itemId')
-        .addSelect('COUNT(*)', 'serialCount')
-        .where('asset.tenant_id = :tenantId', { tenantId })
-        .andWhere('asset.inventory_item_id IN (:...pickingItemIds)', { pickingItemIds: itemIds })
-        .andWhere('asset.current_location_id = :locationId', { locationId })
-        .andWhere('asset.current_status IN (:...pickingSerialStatuses)', {
-          pickingSerialStatuses: SERIAL_DISPATCHABLE_STATUSES,
-        })
-        .groupBy('asset.inventory_item_id')
-        .getRawMany<SerialCountRaw>(),
-    ]);
+    const foundItems = await manager.find(InventoryItem, { where: { tenantId, id: In(itemIds) } });
+    const conditionRows = await manager
+      .createQueryBuilder(StockBalance, 'balance')
+      .select('balance.item_id', 'itemId')
+      .addSelect('balance.condition', 'condition')
+      .addSelect('SUM(balance.quantity_on_hand::numeric)', 'sumOnHand')
+      .addSelect('SUM(balance.quantity_reserved::numeric)', 'sumReserved')
+      .where('balance.tenant_id = :tenantId', { tenantId })
+      .andWhere('balance.location_id = :locationId', { locationId })
+      .andWhere('balance.item_id IN (:...pickingItemIds)', { pickingItemIds: itemIds })
+      .groupBy('balance.item_id')
+      .addGroupBy('balance.condition')
+      .getRawMany<ConditionAggregateRaw>();
+    const lotRows = await manager
+      .createQueryBuilder(StockBalance, 'balance')
+      .select('balance.item_id', 'itemId')
+      .addSelect('balance.lot_id', 'lotId')
+      .addSelect('balance.condition', 'condition')
+      .addSelect('SUM(balance.quantity_on_hand::numeric)', 'sumOnHand')
+      .addSelect('SUM(balance.quantity_reserved::numeric)', 'sumReserved')
+      .where('balance.tenant_id = :tenantId', { tenantId })
+      .andWhere('balance.location_id = :locationId', { locationId })
+      .andWhere('balance.item_id IN (:...pickingItemIds)', { pickingItemIds: itemIds })
+      .andWhere('balance.lot_id IS NOT NULL')
+      .groupBy('balance.item_id')
+      .addGroupBy('balance.lot_id')
+      .addGroupBy('balance.condition')
+      .getRawMany<LotAggregateRaw>();
+    const serialRows = await manager
+      .createQueryBuilder(SerializedAsset, 'asset')
+      .select('asset.inventory_item_id', 'itemId')
+      .addSelect('COUNT(*)', 'serialCount')
+      .where('asset.tenant_id = :tenantId', { tenantId })
+      .andWhere('asset.inventory_item_id IN (:...pickingItemIds)', { pickingItemIds: itemIds })
+      .andWhere('asset.current_location_id = :locationId', { locationId })
+      .andWhere('asset.current_status IN (:...pickingSerialStatuses)', {
+        pickingSerialStatuses: SERIAL_DISPATCHABLE_STATUSES,
+      })
+      .groupBy('asset.inventory_item_id')
+      .getRawMany<SerialCountRaw>();
 
     const itemById = new Map(foundItems.map((item) => [item.id, item]));
 

@@ -17,18 +17,16 @@ export class SettingsPriorityUsersReadAdapter extends SettingsPriorityUsersReadP
   async getSnapshot(input: SettingsPriorityUsersReadInput): Promise<SettingsPriorityUsersSnapshot> {
     return runInTenantSchema(this.dataSource, input.schemaName, async (queryRunner) => {
       const repository = queryRunner.manager.getRepository(User);
-      const [activeUsers, mfaEnabledActiveUsers] = await Promise.all([
-        repository.count({
-          where: { tenantId: input.tenantId, status: UserStatus.ACTIVE },
-        }),
-        repository.count({
-          where: {
-            tenantId: input.tenantId,
-            status: UserStatus.ACTIVE,
-            mfaEnabled: true,
-          },
-        }),
-      ]);
+      const activeUsers = await repository.count({
+        where: { tenantId: input.tenantId, status: UserStatus.ACTIVE },
+      });
+      const mfaEnabledActiveUsers = await repository.count({
+        where: {
+          tenantId: input.tenantId,
+          status: UserStatus.ACTIVE,
+          mfaEnabled: true,
+        },
+      });
 
       return { activeUsers, mfaEnabledActiveUsers };
     });

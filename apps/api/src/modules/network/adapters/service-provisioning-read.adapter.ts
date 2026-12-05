@@ -14,13 +14,11 @@ export class ServiceProvisioningReadAdapter implements ServiceProvisioningReadPo
   ): Promise<{ enforced: boolean; status: ServiceProvisioningStatus | null }> {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
     return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
-      const [setting, provisioning] = await Promise.all([
-        qr.manager.findOne(NetworkSetting, { where: { tenantId } }),
-        qr.manager.findOne(ServiceProvisioning, {
-          where: { tenantId, executionOrderId },
-          order: { updatedAt: 'DESC' },
-        }),
-      ]);
+      const setting = await qr.manager.findOne(NetworkSetting, { where: { tenantId } });
+      const provisioning = await qr.manager.findOne(ServiceProvisioning, {
+        where: { tenantId, executionOrderId },
+        order: { updatedAt: 'DESC' },
+      });
       return {
         enforced: setting?.enforceProvisioningOnInstallClose ?? false,
         status: (provisioning?.status as ServiceProvisioningStatus | undefined) ?? null,

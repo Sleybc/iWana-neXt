@@ -756,30 +756,28 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
         return { progress: 0, completed: 0, total: 0 };
       }
 
-      const [activities, evidences, itemUsages] = await Promise.all([
-        qr.manager
-          .createQueryBuilder(ExecutionOrderActivity, 'activity')
-          .select(['activity.activityType'])
-          .where('activity.execution_order_id = :executionOrderId', { executionOrderId })
-          .andWhere('activity.tenant_id = :tenantId', { tenantId })
-          .getMany(),
-        qr.manager
-          .createQueryBuilder(ExecutionOrderEvidence, 'evidence')
-          .select(['evidence.evidenceType', 'evidence.requirementKey', 'evidence.assetStatus'])
-          .where('evidence.execution_order_id = :executionOrderId', { executionOrderId })
-          .andWhere('evidence.tenant_id = :tenantId', { tenantId })
-          .getMany(),
-        qr.manager
-          .createQueryBuilder(ExecutionOrderItemUsage, 'usage')
-          // Proyección explícita (MOD11 T1 B1, trampa §3): `finalDisposition`
-          // debe viajar al contexto del evaluador; sin ella el predicado de
-          // disposición sería siempre falso y el requisito quedaría
-          // permanentemente pendiente (defecto invertido).
-          .select(['usage.id', 'usage.itemId', 'usage.finalDisposition', 'usage.requirementKey'])
-          .where('usage.execution_order_id = :executionOrderId', { executionOrderId })
-          .andWhere('usage.tenant_id = :tenantId', { tenantId })
-          .getMany(),
-      ]);
+      const activities = await qr.manager
+        .createQueryBuilder(ExecutionOrderActivity, 'activity')
+        .select(['activity.activityType'])
+        .where('activity.execution_order_id = :executionOrderId', { executionOrderId })
+        .andWhere('activity.tenant_id = :tenantId', { tenantId })
+        .getMany();
+      const evidences = await qr.manager
+        .createQueryBuilder(ExecutionOrderEvidence, 'evidence')
+        .select(['evidence.evidenceType', 'evidence.requirementKey', 'evidence.assetStatus'])
+        .where('evidence.execution_order_id = :executionOrderId', { executionOrderId })
+        .andWhere('evidence.tenant_id = :tenantId', { tenantId })
+        .getMany();
+      const itemUsages = await qr.manager
+        .createQueryBuilder(ExecutionOrderItemUsage, 'usage')
+        // Proyección explícita (MOD11 T1 B1, trampa §3): `finalDisposition`
+        // debe viajar al contexto del evaluador; sin ella el predicado de
+        // disposición sería siempre falso y el requisito quedaría
+        // permanentemente pendiente (defecto invertido).
+        .select(['usage.id', 'usage.itemId', 'usage.finalDisposition', 'usage.requirementKey'])
+        .where('usage.execution_order_id = :executionOrderId', { executionOrderId })
+        .andWhere('usage.tenant_id = :tenantId', { tenantId })
+        .getMany();
 
       // Misma lectura que `close()` (puerto MOD13 `getGateStatus`), solo si la
       // plantilla exige PROVISIONING. Fallo cerrado: sin puerto o con error se

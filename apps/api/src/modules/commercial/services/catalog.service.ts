@@ -699,26 +699,24 @@ export class CatalogService {
     if (!items.length) return [];
 
     const ids = items.map((item) => item.id);
-    const [planDetails, productDetails, serviceDetails, prices] = await Promise.all([
-      manager
-        .createQueryBuilder(PlanDetail, 'pd')
-        .where('pd.item_id = ANY(:ids)', { ids })
-        .getMany(),
-      manager
-        .createQueryBuilder(ProductDetail, 'prd')
-        .where('prd.item_id = ANY(:ids)', { ids })
-        .getMany(),
-      manager
-        .createQueryBuilder(ServiceDetail, 'sd')
-        .where('sd.item_id = ANY(:ids)', { ids })
-        .getMany(),
-      manager
-        .createQueryBuilder(CatalogPriceHistory, 'ph')
-        .where('ph.item_id = ANY(:ids)', { ids })
-        .andWhere('ph.customer_segment = :segment', { segment: CustomerSegment.RESIDENTIAL })
-        .andWhere('ph.is_current = true')
-        .getMany(),
-    ]);
+    const planDetails = await manager
+      .createQueryBuilder(PlanDetail, 'pd')
+      .where('pd.item_id = ANY(:ids)', { ids })
+      .getMany();
+    const productDetails = await manager
+      .createQueryBuilder(ProductDetail, 'prd')
+      .where('prd.item_id = ANY(:ids)', { ids })
+      .getMany();
+    const serviceDetails = await manager
+      .createQueryBuilder(ServiceDetail, 'sd')
+      .where('sd.item_id = ANY(:ids)', { ids })
+      .getMany();
+    const prices = await manager
+      .createQueryBuilder(CatalogPriceHistory, 'ph')
+      .where('ph.item_id = ANY(:ids)', { ids })
+      .andWhere('ph.customer_segment = :segment', { segment: CustomerSegment.RESIDENTIAL })
+      .andWhere('ph.is_current = true')
+      .getMany();
 
     const planMap = new Map(planDetails.map((row) => [row.itemId, row]));
     const productMap = new Map(productDetails.map((row) => [row.itemId, row]));

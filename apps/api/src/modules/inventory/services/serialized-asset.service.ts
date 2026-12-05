@@ -432,14 +432,17 @@ export class SerializedAssetService {
         throw new NotFoundException('Activo serializado no encontrado.');
       }
 
-      const [item, currentLocation, purchaseOrigin, loans] = await Promise.all([
-        this.resolveItemSummary(qr.manager, tenantId, asset.inventoryItemId),
-        asset.currentLocationId
-          ? this.resolveLocationSummary(qr.manager, tenantId, asset.currentLocationId)
-          : Promise.resolve(null),
-        this.resolvePurchaseOrigin(qr.manager, tenantId, asset, canReadNaturalSupplier),
-        this.assetLoanService.listForAsset(qr.manager, tenantId, id),
-      ]);
+      const item = await this.resolveItemSummary(qr.manager, tenantId, asset.inventoryItemId);
+      const currentLocation = await (asset.currentLocationId
+        ? this.resolveLocationSummary(qr.manager, tenantId, asset.currentLocationId)
+        : Promise.resolve(null));
+      const purchaseOrigin = await this.resolvePurchaseOrigin(
+        qr.manager,
+        tenantId,
+        asset,
+        canReadNaturalSupplier,
+      );
+      const loans = await this.assetLoanService.listForAsset(qr.manager, tenantId, id);
 
       return {
         ...this.toDetailRoot(asset),

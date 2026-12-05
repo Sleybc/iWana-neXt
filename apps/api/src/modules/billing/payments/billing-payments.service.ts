@@ -929,9 +929,10 @@ export class BillingPaymentsService extends BillingAccountReadPort {
           LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
         [...params, limit, (page - 1) * limit],
       )) as PaymentRow[];
-      const payments = await Promise.all(
-        rows.map((row) => this.toPaymentResponse(qr.manager, row)),
-      );
+      const payments: BillingPaymentResponse[] = [];
+      for (const row of rows) {
+        payments.push(await this.toPaymentResponse(qr.manager, row));
+      }
       return { payments, total: countRows[0]?.total ?? 0 };
     });
 
@@ -1181,9 +1182,10 @@ export class BillingPaymentsService extends BillingAccountReadPort {
           ORDER BY p.paid_at DESC, p.created_at DESC, p.id DESC`,
         [tenantId, subscriberId],
       )) as PaymentRow[];
-      const paymentResponses = await Promise.all(
-        payments.map((payment) => this.toPaymentResponse(qr.manager, payment, buyerProtected)),
-      );
+      const paymentResponses: BillingPaymentResponse[] = [];
+      for (const payment of payments) {
+        paymentResponses.push(await this.toPaymentResponse(qr.manager, payment, buyerProtected));
+      }
 
       const courtesyRows = (await qr.manager.query(
         `SELECT ${COURTESY_COLUMNS} FROM billing_courtesies c
