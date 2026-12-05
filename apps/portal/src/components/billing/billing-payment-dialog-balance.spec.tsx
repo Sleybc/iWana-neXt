@@ -1,6 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { BillingAccountStatement, BillingDocumentResponse } from '@iwana/shared';
+import { billingApi } from '@/lib/api-client';
 import { BillingPaymentDialog } from './BillingPaymentDialog';
 import { formatBillingMoneyExact } from './billing-copy';
 
@@ -84,6 +85,33 @@ describe('BillingPaymentDialog — saldo exacto', () => {
     expect(await screen.findByText(`Saldo pendiente: ${money('108548.39')}`)).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Pagar el saldo completo' }));
     expect(screen.getByLabelText('Monto del pago (COP)')).toHaveValue('108548.39');
+  });
+
+  it('explica el monto inválido en el campo y bloquea el registro', async () => {
+    const user = userEvent.setup();
+    render(
+      <BillingPaymentDialog
+        statement={STATEMENT}
+        subscriberId={SUBSCRIBER_ID}
+        onClose={jest.fn()}
+        onSaved={jest.fn()}
+      />,
+    );
+    const amount = await screen.findByLabelText('Monto del pago (COP)');
+    const submit = screen.getByRole('button', { name: 'Registrar pago' });
+    await user.click(submit);
+    expect(screen.getByRole('alert')).toHaveTextContent('Ingresa el monto del pago en pesos.');
+    expect(amount).toHaveAccessibleDescription('Ingresa el monto del pago en pesos.');
+    expect(amount).toHaveFocus();
+    await user.type(amount, '0');
+    await user.click(submit);
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Ingresa un monto válido mayor que cero, con hasta dos decimales.',
+    );
+    expect(billingApi.registerPayment).not.toHaveBeenCalled();
+    await user.clear(amount);
+    await user.type(amount, '100,25');
+    expect(amount).not.toHaveAttribute('aria-invalid', 'true');
   });
 
   it('avisa cuando un monto redondeado deja centavos sin pagar', async () => {

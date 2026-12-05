@@ -1334,3 +1334,16 @@ Decisiones del usuario: **B-28** suspensión por clave completa aceptada (falla 
 - **Re-ejecución spec por spec:** dashboard 47/47, settings-access-ui 12/12, settings-organization-ui 10/10, inventory-scm 42/42.
 - **9 fallos de entorno:** los specs `*-live` necesitan la API real. Ya fallaban así antes de D6 y los cubre el job E2E con API real del CI.
 - **Pendiente:** regenerar en Windows los 12 baselines `*-chromium-win32.png` de `settings-access-ui` y `settings-organization-ui`.
+
+### G6.5 de la deuda ADR-120 (2026-12-04)
+
+| Commit | Run | Resultado |
+| --- | --- | --- |
+| `7322dc6d` | CI 47437239753 | Rojo: unit (`tenant-migration-revert`), integración (manifiesto de borrado 849 → 850) y R4.1 cancelado a los 25 min |
+| `154565f8` | CI 47445628041 | Rojo solo en R4.1: dos specs de cobro agotan 600 s |
+| `b09a4e6a` | CI 47454399274 · E2E Web Admin Smoke 47454399314 | **Verde.** R4.1: parte 1 en 21,2 min, parte 2 en 17,7 min |
+
+- **Migración 238:** su JSDoc nombraba la variable del `down()` destructivo, y el inventario la contaba como si la leyera. Además, `access_suspension_backfill_238.permission_key` entra al manifiesto como `EXCLUIDA`/`CATALOGO`.
+- **R4.1 más lento:** desde `284e9ac6` la tabla de facturas muestra el número corto. Tres specs vivos de cobro (IVA y cortesías, primer cobro y ficha del suscriptor) buscaban la fila por el número oficial y esperaban 600 s. Ahora la localizan por el botón «Ver detalle de la factura …» y tienen un `actionTimeout` de 30 s.
+- **Seeds E2E de privacidad 1b y MOD11 R5:** fijaban `valid_from` con `CURRENT_DATE` (UTC), y la API evalúa la vigencia con la fecha de Bogotá. Fallaban entre las 00:00 y las 05:00 UTC. Ahora usan la fecha de Bogotá.
+- **Evidencia de R4.1 ante un timeout:** el job pasa a 30 min y Playwright usa un `--global-timeout` derivado del límite del job. El artefacto de depuración se sube también al cancelar, y el resumen trae la duración por archivo y los 15 tests más lentos.

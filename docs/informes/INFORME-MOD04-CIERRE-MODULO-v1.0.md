@@ -246,3 +246,9 @@ Chromium comprobó los dos avisos con teclado y toque en un Pixel 7 emulado. Tam
 ### Área solicitante en Compras
 
 La celda de área solicitante muestra el nombre completo en varias líneas y se retiró el aviso duplicado. La tabla puede recibir foco para desplazarse con las flechas. Chromium comprobó la lectura de un nombre largo con teclado y por toque en un Pixel 7 emulado, con datos simulados. Pasaron siete pruebas de las suites revisadas.
+
+### Centro de actividad y validación del monto de pago
+
+El panel de Notificaciones respeta los márgenes laterales en pantallas estrechas y permite desplazarse hasta el último aviso con teclado o toque. En Registrar pago, un monto vacío, inválido o igual a cero muestra un aviso de iWana en español junto al campo. El aviso queda asociado al campo, devuelve el foco y desaparece al corregir el monto.
+
+Chromium verificó ambos flujos con teclado y toque en un móvil emulado de 320 px de ancho. Las pruebas usaron datos simulados y comprobaron que un monto inválido no envía el registro.

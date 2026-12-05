@@ -150,7 +150,7 @@ export function NotificationBell() {
         : '';
 
   return (
-    <div className="relative">
+    <div className="sm:relative">
       <Tooltip label="Notificaciones" side="bottom">
         <button
           ref={triggerRef}
@@ -178,8 +178,10 @@ export function NotificationBell() {
         ref={dropdownRef}
         role="region"
         aria-label="Centro de actividad del portal"
+        tabIndex={0}
         className={cn(
-          'absolute right-0 mt-3 w-80 overflow-hidden rounded-2xl border border-gray-200 bg-white dark:border-dark-border dark:bg-dark-surface-2',
+          'absolute inset-x-2 top-full mt-2 max-h-[calc(100dvh-5rem)] overflow-y-auto overscroll-contain rounded-2xl border border-gray-200 bg-white shadow-iwana-soft sm:right-0 sm:left-auto sm:w-80 sm:max-h-[min(calc(100dvh-5rem),25rem)] dark:border-dark-border dark:bg-dark-surface-2',
+          interactiveFocusClassName,
           open ? 'block' : 'hidden',
         )}
       >
@@ -195,7 +197,7 @@ export function NotificationBell() {
           </p>
         </div>
 
-        <ul className="max-h-72 overflow-auto py-2">
+        <ul className="py-2">
           {error ? (
             <li className="px-4 py-3">
               <PortalAlert

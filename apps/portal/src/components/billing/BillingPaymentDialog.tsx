@@ -196,6 +196,9 @@ function PaymentForm({
   onClose: () => void;
 }) {
   const [amount, setAmount] = useState('');
+  const [amountError, setAmountError] = useState<string | null>(null);
+  const amountRef = useRef<HTMLInputElement>(null);
+  const amountErrorId = useId();
   const [paidAt, setPaidAt] = useState(date);
   const [method, setMethod] = useState('');
   const [reference, setReference] = useState('');
@@ -289,8 +292,24 @@ function PaymentForm({
     ]);
   }
 
+  function updateAmount(nextAmount: string) {
+    setAmount(nextAmount);
+    setAmountError(null);
+  }
+
   function submit(event: FormEvent) {
     event.preventDefault();
+    if (!(cents > 0)) {
+      mutation.setError(null);
+      setAmountError(
+        amount.trim()
+          ? 'Ingresa un monto válido mayor que cero, con hasta dos decimales.'
+          : 'Ingresa el monto del pago en pesos.',
+      );
+      amountRef.current?.focus();
+      return;
+    }
+    setAmountError(null);
     const amounts = pending.map((document) => ({
       document,
       input: appliedAmounts[document.id] || '0',
@@ -318,7 +337,7 @@ function PaymentForm({
       subscriberId,
       method,
       paidAt,
-      amount: cents > 0 ? fromMoneyCents(cents) : '',
+      amount: fromMoneyCents(cents),
       ...(reference.trim() ? { reference: reference.trim() } : {}),
       ...(note.trim() ? { note: note.trim() } : {}),
       allocations: amounts
@@ -340,7 +359,7 @@ function PaymentForm({
   }
 
   return (
-    <form className="space-y-4" onSubmit={submit}>
+    <form className="space-y-4" onSubmit={submit} noValidate>
       <fieldset disabled={mutation.busy} className="space-y-3">
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="block space-y-1 text-sm">
@@ -364,13 +383,29 @@ function PaymentForm({
               Monto del pago (COP)
               <input
                 className={billingInputClass}
+                ref={amountRef}
                 inputMode="decimal"
                 value={amount}
                 required
-                aria-describedby={eligibleOptions ? receivedHintId : undefined}
-                onChange={(event) => setAmount(event.target.value)}
+                aria-invalid={amountError ? true : undefined}
+                aria-describedby={
+                  [eligibleOptions && receivedHintId, amountError && amountErrorId]
+                    .filter(Boolean)
+                    .join(' ') || undefined
+                }
+                onChange={(event) => updateAmount(event.target.value)}
               />
             </label>
+            {amountError && (
+              <div id={amountErrorId}>
+                <PortalAlert
+                  variant="error"
+                  title={amountError}
+                  density="compact"
+                  live="assertive"
+                />
+              </div>
+            )}
             {eligibleOptions ? (
               <p id={receivedHintId} className="text-xs text-gray-600 dark:text-gray-400">
                 Valor recibido, sin las retenciones.
@@ -405,7 +440,7 @@ function PaymentForm({
               className="min-h-11"
               // Con retenciones, el valor recibido es el saldo menos lo retenido.
               onClick={() =>
-                setAmount(fromMoneyCents(Math.max(0, pendingTotalCents - withholdingCents)))
+                updateAmount(fromMoneyCents(Math.max(0, pendingTotalCents - withholdingCents)))
               }
             >
               Pagar el saldo completo
