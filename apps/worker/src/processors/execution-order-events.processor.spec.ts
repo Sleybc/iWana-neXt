@@ -1360,7 +1360,7 @@ describe('ExecutionOrderEventsProcessor', () => {
       });
     });
 
-    it('omite todos los IDs si uno es inválido y elimina el job tras escribir el diagnóstico', async () => {
+    it('omite solo los IDs inválidos, conserva los válidos y elimina el job tras escribir el diagnóstico', async () => {
       const remove = jest.fn().mockResolvedValue(undefined);
       const rawValue = 'UNSAFE_RAW_EVENT_VALUE';
       const error = new Error('UNSAFE_RAW_EXCEPTION_MESSAGE');
@@ -1394,13 +1394,30 @@ describe('ExecutionOrderEventsProcessor', () => {
         error,
       );
 
-      const [, diagnostic] = dlqQueue.add.mock.calls[0] as [string, Record<string, unknown>];
-      expect(diagnostic).toMatchObject({ attemptsMade: 8, errorType: 'Error' });
-      expect(diagnostic).not.toHaveProperty('tenantId');
-      expect(diagnostic).not.toHaveProperty('eventId');
+      // Cae al diagnóstico genérico: así el outbox y el inbox terminal dejan rastro del evento.
+      const [name, diagnostic] = dlqQueue.add.mock.calls[0] as [string, Record<string, unknown>];
+      expect(name).toBe('failed-execution-event');
+      expect(diagnostic).toMatchObject({
+        kind: 'execution-event',
+        tenantId: '10000000-0000-4000-8000-000000000001',
+        eventId: 'e0000000-0000-4000-8000-000000000001',
+        aggregateId: 'a0000000-0000-4000-8000-000000000001',
+        attemptsMade: 8,
+        errorType: 'Error',
+      });
       expect(diagnostic).not.toHaveProperty('executionOrderId');
       expect(diagnostic).not.toHaveProperty('inventoryRequestId');
-      expect(Object.keys(diagnostic).sort()).toEqual(['attemptsMade', 'errorType', 'failedAt']);
+      expect(Object.keys(diagnostic).sort()).toEqual([
+        'aggregateId',
+        'aggregateVersion',
+        'attemptsMade',
+        'errorType',
+        'eventId',
+        'failedAt',
+        'kind',
+        'origin',
+        'tenantId',
+      ]);
       expect(JSON.stringify(diagnostic)).not.toContain(rawValue);
       expect(JSON.stringify(diagnostic)).not.toContain(error.message);
       expect(loggerError.mock.calls.flat().join(' ')).not.toContain(rawValue);
@@ -1447,8 +1464,42 @@ describe('ExecutionOrderEventsProcessor', () => {
       expect(remove).not.toHaveBeenCalled();
     });
 
+    it('con ids de inventario inválidos y la DLQ caída, registra sin mensaje crudo y conserva el job', async () => {
+      const remove = jest.fn().mockResolvedValue(undefined);
+      const loggerError = jest.spyOn(
+        (processor as unknown as { logger: { error: (message: string) => void } }).logger,
+        'error',
+      );
+      dlqQueue.add.mockRejectedValueOnce(new Error('UNSAFE_DLQ_DOWN_MESSAGE'));
+
+      await expect(
+        processor.onFailed(
+          {
+            data: {
+              tenantId: '10000000-0000-4000-8000-000000000001',
+              envelope: {
+                ...makeEnvelope({ eventType: 'InventoryConsumptionRequestedV2' }),
+                payload: { inventoryRequestId: 'NO-ES-UUID' },
+              },
+            },
+            attemptsMade: 8,
+            opts: { attempts: 8 },
+            id: 'job-generic-dlq-down',
+            remove,
+          } as unknown as Job<{ tenantId: string; envelope: OperationalEventEnvelopeV1 }>,
+          new Error('processor failure'),
+        ),
+      ).resolves.toBeUndefined();
+
+      const logs = loggerError.mock.calls.flat().join(' ');
+      expect(logs).toContain('execution_dlq_enqueue_failed');
+      expect(logs).not.toContain('UNSAFE_DLQ_DOWN_MESSAGE');
+      expect(remove).not.toHaveBeenCalled();
+    });
+
     it('sanitiza también el DLQ genérico y no registra mensajes crudos', async () => {
       const rawValue = 'UNSAFE_GENERIC_VALUE';
+      const remove = jest.fn().mockResolvedValue(undefined);
       const error = new Error('UNSAFE_GENERIC_EXCEPTION');
       const loggerError = jest.spyOn(
         (processor as unknown as { logger: { error: (message: string) => void } }).logger,
@@ -1468,6 +1519,7 @@ describe('ExecutionOrderEventsProcessor', () => {
           attemptsMade: 8,
           opts: { attempts: 8 },
           id: 'job-generic',
+          remove,
         } as unknown as Job<{ tenantId: string; envelope: OperationalEventEnvelopeV1 }>,
         error,
       );
@@ -1478,6 +1530,8 @@ describe('ExecutionOrderEventsProcessor', () => {
       expect(diagnostic).not.toHaveProperty('eventId');
       expect(diagnostic).not.toHaveProperty('aggregateId');
       expect(diagnostic).not.toHaveProperty('envelope');
+      expect(diagnostic).not.toHaveProperty('origin');
+      expect(remove).not.toHaveBeenCalled();
       expect(JSON.stringify(diagnostic)).not.toContain(rawValue);
       expect(JSON.stringify(diagnostic)).not.toContain(error.message);
       expect(dlqQueue.add.mock.calls[0]?.[2]).toMatchObject({

@@ -23,6 +23,8 @@ interface ExecutionEventDlqJob {
   eventId?: string;
   aggregateId?: string;
   aggregateVersion?: number;
+  /** Evento de inventario sin ids de payload válidos: el rastro se toma del outbox. */
+  origin?: 'inventory';
   failedAt: string;
   attemptsMade: number;
   errorType: string;
@@ -35,8 +37,10 @@ interface ExecutionOrderDlqCleanupJob {
 interface SafeExecutionFailure {
   tenantId: string;
   eventId: string;
-  aggregateId: string;
-  aggregateVersion: number;
+  aggregateId: string | null;
+  aggregateVersion: number | null;
+  /** Origen inventario: aggregate_id y aggregate_version salen del outbox, no del job. */
+  fromOutbox: boolean;
   failedAt: string;
   attemptsMade: number;
   errorType: string;
@@ -108,6 +112,19 @@ function normalizeExecutionFailure(value: Record<string, unknown>): SafeExecutio
   const eventId = safeUuid(value['eventId']);
   const aggregateId = safeUuid(value['aggregateId']);
   const aggregateVersion = value['aggregateVersion'];
+  if (value['origin'] === 'inventory') {
+    if (!tenantId || !eventId) return null;
+    return {
+      tenantId,
+      eventId,
+      aggregateId: null,
+      aggregateVersion: null,
+      fromOutbox: true,
+      failedAt: safeFailureTimestamp(value['failedAt']),
+      attemptsMade: safeAttempts(value['attemptsMade']),
+      errorType: safeErrorType(value['errorType']),
+    };
+  }
   if (
     !tenantId ||
     !eventId ||
@@ -123,6 +140,7 @@ function normalizeExecutionFailure(value: Record<string, unknown>): SafeExecutio
     eventId,
     aggregateId,
     aggregateVersion,
+    fromOutbox: false,
     failedAt: safeFailureTimestamp(value['failedAt']),
     attemptsMade: safeAttempts(value['attemptsMade']),
     errorType: safeErrorType(value['errorType']),
@@ -177,7 +195,15 @@ function sanitizeLegacyExecutionFailure(value: Record<string, unknown>): Executi
     errorType: legacyDiagnostic['errorName'],
   });
 
-  if (normalized) return { kind: 'execution-event', ...normalized };
+  if (normalized?.aggregateId != null && normalized.aggregateVersion != null) {
+    const { fromOutbox: _fromOutbox, ...safe } = normalized;
+    return {
+      kind: 'execution-event',
+      ...safe,
+      aggregateId: normalized.aggregateId,
+      aggregateVersion: normalized.aggregateVersion,
+    };
+  }
   return {
     kind: 'execution-event',
     failedAt: safeFailureTimestamp(legacyDiagnostic['failedAt']),
@@ -382,10 +408,10 @@ export class ExecutionOrderDlqProcessor
   }
 
   private async processExecutionFailure(diagnostic: SafeExecutionFailure): Promise<void> {
-    const { tenantId, eventId, aggregateId, aggregateVersion } = diagnostic;
+    const { tenantId, eventId } = diagnostic;
     this.logger.error(
       `[execution-dlq] execution_event_failed event=${eventId} tenant=${tenantId} ` +
-        `aggregate=${aggregateId} attempts=${diagnostic.attemptsMade} ` +
+        `aggregate=${diagnostic.aggregateId ?? 'omitted'} attempts=${diagnostic.attemptsMade} ` +
         `error_type=${diagnostic.errorType} failed_at=${diagnostic.failedAt}`,
     );
     let client: PoolClient | undefined;
@@ -394,7 +420,9 @@ export class ExecutionOrderDlqProcessor
       client = await this.pool.connect();
       const tenant = await client.query<{ schema_name: string }>(
         `SELECT schema_name FROM public.tenants
-         WHERE id = $1 AND deleted_at IS NULL`,
+         WHERE id = $1 AND deleted_at IS NULL${
+           diagnostic.fromOutbox ? ` AND status <> 'MARKED_FOR_DELETION'` : ''
+         }`,
         [tenantId],
       );
 
@@ -407,6 +435,27 @@ export class ExecutionOrderDlqProcessor
       await client.query('BEGIN');
       transactionOpen = true;
       await client.query(`SET LOCAL search_path TO "${schemaName}"`);
+
+      let aggregateId = diagnostic.aggregateId;
+      let aggregateVersion = diagnostic.aggregateVersion;
+      if (diagnostic.fromOutbox) {
+        // Origen inventario: la fuente durable es el outbox; sin su fila no hay rastro que escribir.
+        const source = await client.query<{ aggregate_id: string; aggregate_version: number }>(
+          `SELECT aggregate_id, aggregate_version FROM execution_order_outbox_events
+            WHERE tenant_id = $1 AND event_id = $2`,
+          [tenantId, eventId],
+        );
+        aggregateId = source.rows[0]?.aggregate_id ?? null;
+        aggregateVersion = source.rows[0]?.aggregate_version ?? null;
+      }
+      if (aggregateId === null || aggregateVersion === null) {
+        await client.query('COMMIT');
+        transactionOpen = false;
+        this.logger.warn(
+          `[execution-dlq] execution_dlq_source_missing event=${eventId} tenant=${tenantId}`,
+        );
+        return;
+      }
 
       // Actualizar el outbox con el último error para visibilidad del operador
       const updated = await client.query(

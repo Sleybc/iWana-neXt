@@ -90,6 +90,8 @@ interface ExecutionEventDlqJob {
   eventId?: string;
   aggregateId?: string;
   aggregateVersion?: number;
+  /** Evento de inventario sin ids de payload válidos: la DLQ toma el rastro del outbox. */
+  origin?: 'inventory';
   failedAt: string;
   attemptsMade: number;
   errorType: string;
@@ -226,30 +228,30 @@ export class ExecutionOrderEventsProcessor extends WorkerHost {
     const failedAt = new Date().toISOString();
     const attemptsMade = safeAttemptsMade(job.attemptsMade);
 
-    if (
+    const isInventoryEvent =
       typeof eventType === 'string' &&
-      INVENTORY_EVENT_TYPES.has(eventType as OperationalEventTypeV1)
-    ) {
-      const identifiers =
-        tenantId && eventId && aggregateId && safePayloadExecutionOrderId && safeInventoryRequestId
+      INVENTORY_EVENT_TYPES.has(eventType as OperationalEventTypeV1);
+    const identifiers =
+      isInventoryEvent &&
+      (tenantId && eventId && aggregateId && safePayloadExecutionOrderId && safeInventoryRequestId
+        ? {
+            tenantId,
+            eventId,
+            executionOrderId: safePayloadExecutionOrderId,
+            inventoryRequestId: safeInventoryRequestId,
+          }
+        : tenantId && eventId && aggregateId && safePayloadExecutionOrderId && safeReversalRequestId
           ? {
               tenantId,
               eventId,
               executionOrderId: safePayloadExecutionOrderId,
-              inventoryRequestId: safeInventoryRequestId,
+              reversalRequestId: safeReversalRequestId,
             }
-          : tenantId &&
-              eventId &&
-              aggregateId &&
-              safePayloadExecutionOrderId &&
-              safeReversalRequestId
-            ? {
-                tenantId,
-                eventId,
-                executionOrderId: safePayloadExecutionOrderId,
-                reversalRequestId: safeReversalRequestId,
-              }
-            : {};
+          : null);
+
+    // Sin los ids de inventario válidos el diagnóstico de inventario perdería la correlación:
+    // se cae al genérico, que conserva solo los ids que pasan UUID y deja rastro en el outbox.
+    if (identifiers) {
       const diagnostic: InventoryDlqJob = {
         ...identifiers,
         failedAt,
@@ -284,6 +286,7 @@ export class ExecutionOrderEventsProcessor extends WorkerHost {
       aggregateVersion > 0
         ? { aggregateVersion }
         : {}),
+      ...(isInventoryEvent ? { origin: 'inventory' as const } : {}),
       failedAt,
       attemptsMade,
       errorType: safeExecutionErrorType(error),
@@ -300,11 +303,22 @@ export class ExecutionOrderEventsProcessor extends WorkerHost {
         `attempts=${attemptsMade} error_type=${diagnostic.errorType} failed_at=${failedAt}`,
     );
 
-    await this.dlqQueue.add('failed-execution-event', diagnostic, {
-      jobId: `dlq-${eventId ?? randomUUID()}-${Date.now()}`,
-      removeOnComplete: true,
-      removeOnFail: { age: DLQ_RETENTION_SECONDS },
-    });
+    try {
+      await this.dlqQueue.add('failed-execution-event', diagnostic, {
+        jobId: `dlq-${eventId ?? randomUUID()}-${Date.now()}`,
+        removeOnComplete: true,
+        removeOnFail: { age: DLQ_RETENTION_SECONDS },
+      });
+    } catch (enqueueError) {
+      // Sin mensaje crudo y con el job conservado: la retención del job fallido lo limpia.
+      this.logger.error(
+        `[execution-events] execution_dlq_enqueue_failed ` +
+          `error_type=${safeExecutionErrorType(enqueueError)} attempts=${attemptsMade} failed_at=${failedAt}`,
+      );
+      return;
+    }
+    // El job de inventario conserva el payload en Redis: se retira tras aceptar el diagnóstico.
+    if (isInventoryEvent) await job.remove();
   }
 
   @SanitizeFailedReason()

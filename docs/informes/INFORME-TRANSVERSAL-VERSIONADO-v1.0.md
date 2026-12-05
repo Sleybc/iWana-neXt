@@ -94,6 +94,10 @@ Cada corrección tiene una prueba que falla sin ella, y las specs existentes sol
 | Usuarios de la consola web | La lista de empresas se pide una vez por montaje (2 peticiones en desarrollo por el modo estricto, igual que `auth/me`). «Atrás» con otra empresa no se puede probar: en desarrollo solo hay una empresa activa |
 | Buscador de Productos y Servicios | Escribiendo con pausas de 1 s, el campo conserva foco y texto («antena ext», «televi») mientras la URL se actualiza. Con la búsqueda forzada a 500 desde la página, los filtros siguen visibles, el campo conserva foco y valor, y la alerta muestra «Reintentar» |
 
+## Worker: ruta de fallo y procesadores
+
+En el entorno aislado (Redis DB 14, base `test`): un error irrecuperable va directo a la DLQ, un error inesperado se reintenta 8 veces con espera exponencial y después va a la DLQ, y un evento fuera de orden se omite (ADR-068). Los 16 procesadores del worker fallan de forma controlada con un job inválido, sin colgar el proceso ni registrar datos personales. Defecto corregido: un evento de inventario con ids inválidos terminaba sin rastro durable; ahora deja `last_error` y la fila inbox terminal, tomados del outbox. El cambio está documentado en la adenda del 2026-12-05 de `INFORME-MOD11-MOD12-INVENTARIO-S2-SEC-ENG-v1.2.md`. Resultados: worker 32 suites y 365 tests en verde; integración, 18 pasan y 15 omitidos por sus variables de entorno. El aviso `DB_PURGER_USER no definido` en desarrollo se debe a la configuración local: faltan `DB_PURGER_USER` y `DB_PURGER_PASSWORD` en `.env.development.local`. Lo agrega el usuario.
+
 ## Revisiones omitidas
 
 `boundary-reviewer` no se lanzó, porque en api y worker solo se importa `APP_VERSION` de `@iwana/shared` en `main.ts` y no hay acceso entre módulos. `test-change-reviewer` tampoco: los specs existentes solo ganan casos, y no cambia ningún fixture ni expectativa.
