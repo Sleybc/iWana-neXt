@@ -348,8 +348,14 @@ async function main() {
         await db.query(
           `INSERT INTO ${schema}.user_access_profiles
              (tenant_id,user_id,profile_id,valid_from,is_active)
-           VALUES ($1,$2,$3,CURRENT_DATE,TRUE)`,
-          [tenant.id, profile.userId, profileId],
+           VALUES ($1,$2,$3,$4::date,TRUE)`,
+          [
+            tenant.id,
+            profile.userId,
+            profileId,
+            // Fecha civil de Bogotá, la que usa la API para la vigencia (CURRENT_DATE es UTC).
+            new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota' }).format(new Date()),
+          ],
         );
       }
     }

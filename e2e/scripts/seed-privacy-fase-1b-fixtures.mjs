@@ -392,31 +392,39 @@ async function ensureCustomProfile(db, tenantId, name, role, permissionKeys) {
   return profileId;
 }
 
+// La API evalúa la vigencia de los perfiles con la fecha civil de Bogotá; `CURRENT_DATE` de
+// PostgreSQL (UTC) va un día adelante entre las 19:00 y las 24:00 de Bogotá y dejaba al actor sin
+// permisos.
+function bogotaCivilDate() {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota' }).format(new Date());
+}
+
 async function assignProfiles(db, tenantId, userId, profileIds) {
+  const today = bogotaCivilDate();
   const result = await db.query(
     `SELECT profile_id, valid_from, valid_to FROM user_access_profiles
      WHERE tenant_id=$1 AND user_id=$2 AND is_active=TRUE`,
     [tenantId, userId],
   );
   const current = result.rows
-    .filter((row) => row.valid_from <= new Date().toISOString().slice(0, 10))
-    .filter((row) => !row.valid_to || row.valid_to >= new Date().toISOString().slice(0, 10))
+    .filter((row) => row.valid_from <= today)
+    .filter((row) => !row.valid_to || row.valid_to >= today)
     .map((row) => row.profile_id)
     .sort();
   const desired = [...profileIds].sort();
   if (JSON.stringify(current) === JSON.stringify(desired)) return;
 
   await db.query(
-    `UPDATE user_access_profiles SET is_active=FALSE, valid_to=COALESCE(valid_to,CURRENT_DATE)
+    `UPDATE user_access_profiles SET is_active=FALSE, valid_to=COALESCE(valid_to,$3::date)
      WHERE tenant_id=$1 AND user_id=$2 AND is_active=TRUE`,
-    [tenantId, userId],
+    [tenantId, userId, today],
   );
   for (const profileId of desired) {
     await db.query(
       `INSERT INTO user_access_profiles (tenant_id,user_id,profile_id,valid_from,valid_to,is_active)
-       VALUES ($1,$2,$3,CURRENT_DATE,NULL,TRUE)
+       VALUES ($1,$2,$3,$4::date,NULL,TRUE)
        ON CONFLICT (tenant_id,user_id,profile_id) WHERE is_active=TRUE DO NOTHING`,
-      [tenantId, userId, profileId],
+      [tenantId, userId, profileId, today],
     );
   }
 }

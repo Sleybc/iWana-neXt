@@ -819,7 +819,25 @@ function emailLogRows(container: Locator): Locator {
     .getByRole('row');
 }
 
-test.use({ trace: 'retain-on-failure', screenshot: 'only-on-failure', video: 'off' });
+// Sin límite propio una acción sobre un elemento ausente espera todo el `setTimeout` del test (5 min).
+test.use({
+  trace: 'retain-on-failure',
+  screenshot: 'only-on-failure',
+  video: 'off',
+  actionTimeout: 30_000,
+  navigationTimeout: 60_000,
+});
+
+// El texto visible de la tabla de facturas es el número corto (`DC-1`); el oficial
+// (`DC-000001`) solo está en el nombre accesible de las acciones de la fila.
+function documentRowByNumber(scope: Locator, number: string): Locator {
+  return scope.getByRole('row').filter({
+    has: scope.page().getByRole('button', {
+      name: `Ver detalle de la factura ${number}`,
+      exact: true,
+    }),
+  });
+}
 
 test.describe('MOD05↔MOD14 Facturación en la ficha estilo UISP — E2E vivo', () => {
   test.skip(
@@ -894,7 +912,7 @@ test.describe('MOD05↔MOD14 Facturación en la ficha estilo UISP — E2E vivo',
     ).toBeVisible();
     await expect(facturas.getByRole('button', { name: 'Ver política' })).toBeVisible();
 
-    const row = facturas.getByRole('row').filter({ hasText: number });
+    const row = documentRowByNumber(facturas, number);
     await expect(row).toBeVisible({ timeout: 30_000 });
     // Una sola columna de estado: una factura emitida muestra su estado de pago.
     await expect(row).toContainText(/Pendiente|Vencida|Pago parcial|Pagada/u);
@@ -1100,9 +1118,7 @@ test.describe('MOD05↔MOD14 Facturación en la ficha estilo UISP — E2E vivo',
     const settled = await settledEmail(seed.subscriberId, entries[0]!.id);
     expect(settled).toMatchObject({ status: 'ENVIADO', recipientMasked: 'q***@e***.invalid' });
 
-    await facturas
-      .getByRole('row')
-      .filter({ hasText: issued.number! })
+    await documentRowByNumber(facturas, issued.number!)
       .getByRole('button', { name: 'Ver detalle' })
       .click();
     let detail = page.getByRole('dialog', { name: issued.number! });
@@ -1128,9 +1144,7 @@ test.describe('MOD05↔MOD14 Facturación en la ficha estilo UISP — E2E vivo',
       reasonCode: 'SIN_CORREO',
       recipientMasked: null,
     });
-    await facturas
-      .getByRole('row')
-      .filter({ hasText: issuedNoEmail.number! })
+    await documentRowByNumber(facturas, issuedNoEmail.number!)
       .getByRole('button', { name: 'Ver detalle' })
       .click();
     detail = page.getByRole('dialog', { name: issuedNoEmail.number! });
@@ -1456,7 +1470,7 @@ test.describe('MOD05↔MOD14 Facturación en la ficha estilo UISP — E2E vivo',
     // axe por subpestaña en claro y oscuro, con sus datos cargados.
     const ready: Record<Subtab, (panel: Locator) => Promise<void>> = {
       facturas: (panel) =>
-        expect(panel.getByRole('row').filter({ hasText: issued.number! })).toBeVisible({
+        expect(documentRowByNumber(panel, issued.number!)).toBeVisible({
           timeout: 30_000,
         }),
       pagos: (panel) =>

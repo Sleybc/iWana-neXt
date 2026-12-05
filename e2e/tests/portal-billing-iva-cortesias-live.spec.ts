@@ -579,8 +579,12 @@ async function loginInPortal(page: Page, email: string, password: string): Promi
   await expect(page).toHaveURL(/\/dashboard$/u);
 }
 
+// El texto visible de la celda es el número corto (`DC-1`); el oficial (`DC-000001`)
+// solo está en el nombre accesible de las acciones de la fila.
 function documentRow(page: Page, number: string) {
-  return page.getByRole('row').filter({ hasText: number });
+  return page.getByRole('row').filter({
+    has: page.getByRole('button', { name: `Ver detalle de la factura ${number}`, exact: true }),
+  });
 }
 
 async function openCourtesyDialog(page: Page, number: string) {
@@ -603,7 +607,14 @@ async function expectNoSeriousAxeViolations(page: Page, label: string): Promise<
   expect(blocking, `axe ${label}: ${blocking.map((v) => v.id).join(', ')}`).toEqual([]);
 }
 
-test.use({ trace: 'retain-on-failure', screenshot: 'only-on-failure', video: 'off' });
+// Sin límite propio una acción sobre un elemento ausente espera todo el `setTimeout` del test (10 min).
+test.use({
+  trace: 'retain-on-failure',
+  screenshot: 'only-on-failure',
+  video: 'off',
+  actionTimeout: 30_000,
+  navigationTimeout: 60_000,
+});
 
 test.describe('MOD14 IVA por concepto y cortesías — E2E vivo', () => {
   test.skip(

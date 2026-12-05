@@ -1146,10 +1146,9 @@ async function loginInPortal(page: Page): Promise<void> {
 
 async function openDocumentDetail(page: Page, number: string): Promise<Locator> {
   await page.goto(DOCUMENTS_URL);
+  // El texto visible es el número corto (`DC-1`); el oficial solo está en el nombre accesible.
   await page
-    .getByRole('row')
-    .filter({ hasText: number })
-    .getByRole('button', { name: /^Ver detalle de la factura/u })
+    .getByRole('button', { name: `Ver detalle de la factura ${number}`, exact: true })
     .click();
   const section = page.getByRole('region', { name: BREAKDOWN_HEADING });
   await expect(section).toBeVisible({ timeout: 30_000 });
@@ -1201,7 +1200,14 @@ async function fillWithholding(
   return group;
 }
 
-test.use({ trace: 'retain-on-failure', screenshot: 'only-on-failure', video: 'off' });
+// Sin límite propio una acción sobre un elemento ausente espera todo el `setTimeout` del test (10 min).
+test.use({
+  trace: 'retain-on-failure',
+  screenshot: 'only-on-failure',
+  video: 'off',
+  actionTimeout: 30_000,
+  navigationTimeout: 60_000,
+});
 
 test.describe('MOD14 Primer cobro completo — E2E vivo', () => {
   test.skip(
