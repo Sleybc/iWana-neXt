@@ -3254,6 +3254,8 @@ export class ExpedienteService implements CrmExpedienteDisplayNameReadPort {
   ): Promise<boolean> {
     const { schemaName, tenantId } = TenantContext.getOrThrow();
     let errorCode: string | null = null;
+    // El código persistido es genérico; la causa (sin PII) solo va al log para poder diagnosticar.
+    let cause = 'el evento no tuvo efecto';
     try {
       await this.eventEmitter.emitAsync(eventName, payload);
       if (!(await this.pipelineEventHasEffect(eventName, expedienteId))) {
@@ -3261,6 +3263,7 @@ export class ExpedienteService implements CrmExpedienteDisplayNameReadPort {
       }
     } catch (error) {
       errorCode = this.pipelineErrorCode(error);
+      cause = summarizeErrorForLog(error);
     }
 
     if (errorCode) {
@@ -3283,7 +3286,7 @@ export class ExpedienteService implements CrmExpedienteDisplayNameReadPort {
         return false;
       }
       this.logger.warn(
-        `[PIPELINE_EVENT] Falló emisión ${eventName} para expediente ${expedienteId}: ${errorCode}`,
+        `[PIPELINE_EVENT] Falló emisión ${eventName} para expediente ${expedienteId}: ${errorCode} (${cause})`,
       );
       return false;
     }
