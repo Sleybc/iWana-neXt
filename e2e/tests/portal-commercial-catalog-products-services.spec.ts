@@ -432,4 +432,32 @@ test.describe('Portal Comercial - Catalogo de productos y servicios', () => {
     await expect(page.getByText(/45\.000/)).toBeVisible();
     expect(mocks.getCapturedPriceUpdates()).toContain('srv-prioritario');
   });
+
+  test('el buscador de productos conserva foco y texto al escribir con pausas', async ({
+    page,
+  }) => {
+    await setupCommercialMocks(page);
+    await setAuthSession(page);
+    // La búsqueda tarda: el bloque de filtros no debe desmontarse mientras la lista recarga.
+    await page.route(/\/commercial\/catalog\?(?=.*type=PRODUCT)(?=.*name=)/, async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 600));
+      await route.fallback();
+    });
+
+    await page.goto('/dashboard/commercial?tab=products');
+    const search = page.getByLabel('Buscar producto');
+    await expect(search).toBeVisible();
+
+    const searchRequest = page.waitForRequest(/name=ant/);
+    await search.pressSequentially('ant');
+    // El debounce dispara la recarga, que la ruta demora: aquí la lista está cargando.
+    await searchRequest;
+    await expect(page).toHaveURL(/q=ant/);
+    await expect(search).toBeFocused();
+    await expect(search).toHaveValue('ant');
+
+    await page.keyboard.type('ena');
+    await expect(search).toHaveValue('antena');
+    await expect(search).toBeFocused();
+  });
 });

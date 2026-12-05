@@ -77,11 +77,20 @@ En local, tras la corrección: `portal-privacy` 5/5, `portal-settings-access-ui`
 | `PendingVisitRequestsView` (nombres de cliente) | Resultado perdido: una respuesta descartada dejaba el nombre sin resolver | La respuesta ya no se descarta |
 | `InventoryCategoryDrawer` e `InventoryClient` (prefijo sugerido) | Consulta de más | El efecto depende del prefijo escrito a mano |
 | `AdditionalProductsPanel` y `AdditionalServicesPanel` | Parpadeo: la búsqueda volvía a vacío mientras se actualizaba la URL | Se descarta el eco de la URL que escribe el propio panel |
+| `AdditionalProductsPanel` y `AdditionalServicesPanel` (previo al barrido) | Cada recarga pintaba el esqueleto en lugar de los filtros: el buscador se desmontaba, perdía el foco y las teclas escritas tras una pausa | El esqueleto completo solo en la primera carga; después solo la lista muestra el estado de carga |
 | `useTableQueryState.setQuery` (hook compartido) | Recargas de más en las tablas con paginación ante cualquier parámetro de URL | `setQuery` lee la URL por ref y es estable |
 | Usuarios de la consola web (empresas) | Consulta de más | Carga una vez y lee la empresa de la URL por ref |
 | `UsersClient`, `SchedulingClient`, `PurchaseWorkspace`, `PrivacyWorkspace` | Falsos positivos | Prueba de caracterización de carga única |
 
-Cada corrección tiene una prueba que falla sin ella, y las specs existentes solo ganan casos. Gate (gate-verifier, GO): portal 498 suites y 6.096 tests (6.095 pasan, 1 omitido), web 47 y 444/444, lint y typecheck sin errores ni warnings nuevos, y E2E de agenda, inventario (incluida la federada), catálogo comercial, compras y usuarios de la consola web: 84 pasadas, sin capturas nuevas.
+Cada corrección tiene una prueba que falla sin ella, y las specs existentes solo ganan casos. Gate (gate-verifier, GO): portal 498 suites y 6.096 tests (6.095 pasan, 1 omitido), web 47 y 444/444, lint y typecheck sin errores ni warnings nuevos, y E2E de agenda, inventario (incluida la federada), catálogo comercial, compras y usuarios de la consola web: 84 pasadas, sin capturas nuevas. La pérdida de foco del buscador, hallada en el navegador después, suma 2 pruebas unitarias y 1 E2E que fallan sin el arreglo: portal 498 suites y 6.098 tests (6.097 pasan, 1 omitido); `portal-commercial-catalog-products-services` 2/2.
+
+## Verificación en ejecución y en el navegador
+
+| Punto | Resultado |
+| --- | --- |
+| Jobs del worker | Un evento `ExecutionOrderCancelledV1` sembrado en el outbox de `test` lo recogió el relay, lo procesó `ExecutionOrderEventsProcessor` en ~16 ms y quedó en el inbox, sin reintentos ni DLQ (Redis DB 14). Filas y DB 14 limpiadas |
+| Usuarios de la consola web | La lista de empresas se pide una vez por montaje (2 peticiones en desarrollo por el modo estricto, igual que `auth/me`). «Atrás» con otra empresa no se puede probar: en desarrollo solo hay una empresa activa |
+| Buscador de Productos y Servicios | Escribiendo con pausas de 1 s, el campo conserva foco y texto («antena ext», «televi») mientras la URL se actualiza |
 
 ## Revisiones omitidas
 
@@ -92,4 +101,4 @@ Cada corrección tiene una prueba que falla sin ella, y las specs existentes sol
 - Aprobación de ADR-121 (propuesto) por el CTO.
 - G6.5: la corrida de la corrección en verde.
 
-**Omitido / sin verificar / riesgo:** no hay versión en `/health` (por decisión), ni Novedades en la consola web, ni aviso de versiones distintas entre API y frontends. No se verificó el procesamiento de jobs del worker (colas vacías), ni en el navegador el caso «Atrás» con otra empresa en Usuarios de la consola web; las capturas de Linux y `release.test.mjs` en Linux solo los confirma el CI. Riesgo: tras un release, el `dist` de shared sirve la versión anterior hasta que se recompile.
+**Omitido / sin verificar / riesgo:** no hay versión en `/health` (por decisión), ni Novedades en la consola web, ni aviso de versiones distintas entre API y frontends. No se verificaron la ruta de reintentos y DLQ del worker, ni los procesadores con efectos en otros módulos, ni «Atrás» con otra empresa en Usuarios de la consola web (una sola empresa activa en desarrollo); con un error de carga los paneles del catálogo siguen ocultando los filtros; las capturas de Linux y `release.test.mjs` en Linux solo los confirma el CI. Riesgo: tras un release, el `dist` de shared sirve la versión anterior hasta que se recompile.

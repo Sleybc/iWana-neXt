@@ -174,6 +174,7 @@ export function AdditionalServicesPanel({
 
   const [services, setServices] = useState<AdditionalService[]>([]);
   const [loading, setLoading] = useState(true);
+  const [hasLoaded, setHasLoaded] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -290,6 +291,7 @@ export function AdditionalServicesPanel({
       setLoadError('No se pudieron cargar los servicios adicionales.');
     } finally {
       setLoading(false);
+      setHasLoaded(true);
       setLoadingMore(false);
     }
   }, []);
@@ -479,6 +481,16 @@ export function AdditionalServicesPanel({
 
   const showLoadErrorOnly = Boolean(loadError) && services.length === 0 && !loading;
 
+  // Con la primera carga hecha, recargar no desmonta los filtros: solo la lista muestra su esqueleto.
+  const loadingSkeleton = (
+    <div className="space-y-2" aria-busy="true">
+      <PortalSkeletonBlock className="h-10 rounded-xl" />
+      <PortalSkeletonBlock className="h-12 rounded-xl" />
+      <PortalSkeletonBlock className="h-12 rounded-xl" />
+      <PortalSkeletonBlock className="h-12 rounded-xl" />
+    </div>
+  );
+
   return (
     <PortalPanel
       eyebrow="Catálogo"
@@ -502,13 +514,8 @@ export function AdditionalServicesPanel({
       }
       contentClassName="space-y-4"
     >
-      {loading ? (
-        <div className="space-y-2" aria-busy="true">
-          <PortalSkeletonBlock className="h-10 rounded-xl" />
-          <PortalSkeletonBlock className="h-12 rounded-xl" />
-          <PortalSkeletonBlock className="h-12 rounded-xl" />
-          <PortalSkeletonBlock className="h-12 rounded-xl" />
-        </div>
+      {loading && !hasLoaded ? (
+        loadingSkeleton
       ) : showLoadErrorOnly ? (
         <PortalAlert
           variant="error"
@@ -535,7 +542,7 @@ export function AdditionalServicesPanel({
             </Button>
           }
         />
-      ) : services.length === 0 && !hasActiveFilters ? (
+      ) : services.length === 0 && !hasActiveFilters && !loading ? (
         <PortalEmptyState
           title="Aún no hay servicios"
           description="Crea el primero para definir cobros únicos, recurrentes o bajo demanda."
@@ -638,9 +645,13 @@ export function AdditionalServicesPanel({
             )}
           </div>
 
-          <PortalResultsStrip badge={<Badge variant="neutral">{resultsLabel}</Badge>} />
+          {loading ? null : (
+            <PortalResultsStrip badge={<Badge variant="neutral">{resultsLabel}</Badge>} />
+          )}
 
-          {filteredServices.length === 0 ? (
+          {loading ? (
+            loadingSkeleton
+          ) : filteredServices.length === 0 ? (
             <PortalEmptyState
               title="No hay servicios para los filtros seleccionados"
               description="Ajusta la búsqueda, estado o tipo de cobro para recuperar resultados."

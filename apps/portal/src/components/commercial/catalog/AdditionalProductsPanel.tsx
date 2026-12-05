@@ -184,6 +184,7 @@ export function AdditionalProductsPanel({
 
   const [products, setProducts] = useState<AdditionalProduct[]>([]);
   const [loading, setLoading] = useState(true);
+  const [hasLoaded, setHasLoaded] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -316,6 +317,7 @@ export function AdditionalProductsPanel({
       setLoadError('No se pudieron cargar los productos adicionales.');
     } finally {
       setLoading(false);
+      setHasLoaded(true);
       setLoadingMore(false);
     }
   }, []);
@@ -529,6 +531,16 @@ export function AdditionalProductsPanel({
 
   const showLoadErrorOnly = Boolean(loadError) && products.length === 0 && !loading;
 
+  // Con la primera carga hecha, recargar no desmonta los filtros: solo la lista muestra su esqueleto.
+  const loadingSkeleton = (
+    <div className="space-y-2" aria-busy="true">
+      <PortalSkeletonBlock className="h-10 rounded-xl" />
+      <PortalSkeletonBlock className="h-12 rounded-xl" />
+      <PortalSkeletonBlock className="h-12 rounded-xl" />
+      <PortalSkeletonBlock className="h-12 rounded-xl" />
+    </div>
+  );
+
   return (
     <PortalPanel
       eyebrow="Catálogo"
@@ -552,13 +564,8 @@ export function AdditionalProductsPanel({
       }
       contentClassName="space-y-4"
     >
-      {loading ? (
-        <div className="space-y-2" aria-busy="true">
-          <PortalSkeletonBlock className="h-10 rounded-xl" />
-          <PortalSkeletonBlock className="h-12 rounded-xl" />
-          <PortalSkeletonBlock className="h-12 rounded-xl" />
-          <PortalSkeletonBlock className="h-12 rounded-xl" />
-        </div>
+      {loading && !hasLoaded ? (
+        loadingSkeleton
       ) : showLoadErrorOnly ? (
         <PortalAlert
           variant="error"
@@ -587,7 +594,7 @@ export function AdditionalProductsPanel({
             </Button>
           }
         />
-      ) : products.length === 0 && !hasActiveFilters ? (
+      ) : products.length === 0 && !hasActiveFilters && !loading ? (
         <PortalEmptyState
           title="Aún no hay productos"
           description="Crea el primero para complementar los planes de tu oferta."
@@ -703,9 +710,11 @@ export function AdditionalProductsPanel({
             )}
           </div>
 
-          <PortalResultsStrip badge={<Badge variant="neutral">{resultsLabel}</Badge>} />
+          {loading ? null : (
+            <PortalResultsStrip badge={<Badge variant="neutral">{resultsLabel}</Badge>} />
+          )}
 
-          {categoryTotals.length > 0 && (
+          {!loading && categoryTotals.length > 0 && (
             <div className={portalFilterChipGroupClassName}>
               <PortalFilterChip
                 active={categoryFilter === 'ALL'}
@@ -728,7 +737,9 @@ export function AdditionalProductsPanel({
             </div>
           )}
 
-          {products.length === 0 ? (
+          {loading ? (
+            loadingSkeleton
+          ) : products.length === 0 ? (
             <PortalEmptyState
               title="No hay productos para los filtros seleccionados"
               description="Ajusta búsqueda, categoría, estado o modelo comercial para recuperar resultados."

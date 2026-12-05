@@ -80,4 +80,32 @@ describe('AdditionalServicesPanel — sincronización de filtros con la URL', ()
     });
     expect(input).toHaveValue('ro');
   });
+
+  it('mantiene el campo montado, con foco y texto, mientras recarga la lista', async () => {
+    render(<AdditionalServicesPanel canEdit />);
+    const input = await screen.findByLabelText('Buscar servicio');
+    input.focus();
+
+    // La recarga por el filtro tarda: durante ese lapso no debe desmontarse el bloque de filtros.
+    let release: () => void = () => undefined;
+    mockGetAdditionalProducts.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = () =>
+            resolve({ data: [], meta: { ...EMPTY_LIST_META, nextCursor: null, total: 0 } });
+        }),
+    );
+    fireEvent.change(input, { target: { value: 'ant' } });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 400));
+    });
+
+    expect(screen.getByLabelText('Buscar servicio')).toBe(input);
+    expect(input).toHaveFocus();
+    expect(input).toHaveValue('ant');
+
+    await act(async () => release());
+    expect(screen.getByLabelText('Buscar servicio')).toBe(input);
+    expect(input).toHaveFocus();
+  });
 });
