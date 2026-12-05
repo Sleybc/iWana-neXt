@@ -237,7 +237,7 @@ export const Sidebar = ({
       {/* PIE: versión del sistema; colapsado solo `v{versión}` */}
       <p
         className={cn(
-          'flex min-h-11 items-center px-5 pb-3 text-xs text-iwana-secondary-700 dark:text-gray-400',
+          'flex min-h-11 items-center gap-1 px-5 pb-3 text-xs text-iwana-secondary-700 dark:text-gray-400',
           desktopCollapsed && 'lg:justify-center lg:px-2',
         )}
       >

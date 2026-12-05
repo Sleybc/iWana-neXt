@@ -34,9 +34,20 @@ La línea base del portal se midió con el árbol ya modificado (495/6.082). La 
 
 Las 4 suites rojas de api que ya fallaban en la línea base son `bootstrap-platform-admin`, `portal-url`, `access-permission-catalog.invariant` y `ola4-scope.arch`. El único cambio de la ola en api es `main.ts`.
 
-`test:tooling` da 350 pass, 2 fallos previos en `lan-ops.test.mjs` y 26 canceladas: son las pruebas de R7 contra Postgres, que se cancelaron porque Docker estaba apagado.
+`test:tooling`, repetido con Docker arriba, da 380 tests: 376 pass, 0 canceladas, 2 skipped y 2 fallos previos en `lan-ops.test.mjs`, la CA interna y la copia offsite. Frente a la línea base son 7 tests más, los de `release.test.mjs`.
 
 Lint y typecheck pasan con exit 0 en shared, api, worker, portal y web. `sync:skills:check` y `sync:agents:check` dan OK, y la auditoría de citas, 0 bloqueantes.
+
+## Evidencia en el navegador (2026-12-05, `pnpm dev`)
+
+| Superficie | Resultado |
+| --- | --- |
+| Swagger (`/api/v1/docs-json`) | `"version":"0.1.0"` |
+| Portal `/dashboard/novedades` | «Versión 0.1.0 · 05/12/2026» con su frase, en modo oscuro, móvil y escritorio, sin errores nuevos en consola |
+| Pie del portal | Expandido: «iWana neXt v0.1.0», 44 px de alto, enlace a Novedades. Colapsado: «v0.1.0», con el nombre accesible «iWana neXt versión 0.1.0, ver novedades» |
+| Pie de la consola web | «iWana neXt v0.1.0», 44 px de alto, sin enlace |
+
+La verificación encontró un defecto que las pruebas no detectan. En los dos pies se leía «iWana neXtv0.1.0»: el contenedor `flex` descartaba el espacio del final del `<span>`, aunque `textContent` sí lo conservaba. Se corrigió con `gap-1` en ambos contenedores y quedan 4 px medidos. Los specs de Sidebar dan 81/81 en portal y 10/10 en web. El indicador de Next.js, que solo aparece en desarrollo, tapa la esquina del pie.
 
 ## Revisiones omitidas
 
@@ -45,8 +56,6 @@ Lint y typecheck pasan con exit 0 en shared, api, worker, portal y web. `sync:sk
 ## Pendientes
 
 - Aprobación de ADR-121 (propuesto) por el CTO.
-- Tag `v0.1.0` sobre el commit de la ola y push con `--follow-tags` en el tren. G6.5 se declara con el CI de `main` en verde.
-- Evidencia en el navegador del pie y de Novedades: no se tomó porque Docker y `pnpm dev` estaban apagados.
-- Repetir `test:tooling` con Docker arriba para cerrar las 26 canceladas.
+- Push con `--follow-tags` en el tren: el tag `v0.1.0` ya está sobre `95ebcf3d`. G6.5 se declara con el CI de `main` en verde.
 
-**Omitido / sin verificar / riesgo:** no hay versión en `/health` (por decisión), ni Novedades en la consola web, ni aviso de versiones distintas entre API y frontends. Faltan el navegador, R7 con Docker y la ruta de fallo del commit dentro de `pnpm release`. Riesgo: tras un release, el `dist` de shared sirve la versión anterior hasta que se recompile.
+**Omitido / sin verificar / riesgo:** no hay versión en `/health` (por decisión), ni Novedades en la consola web, ni aviso de versiones distintas entre API y frontends. No se verificó el log de arranque en ejecución, ni la ruta de fallo del commit dentro de `pnpm release`. Riesgo: tras un release, el `dist` de shared sirve la versión anterior hasta que se recompile.

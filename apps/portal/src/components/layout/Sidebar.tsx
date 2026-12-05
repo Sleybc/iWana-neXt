@@ -485,7 +485,7 @@ export const Sidebar = ({
           href="/dashboard/novedades"
           aria-label={`iWana neXt versión ${APP_VERSION}, ver novedades`}
           className={cn(
-            'flex min-h-11 items-center rounded-lg px-3 text-xs text-iwana-secondary-700 hover:underline dark:text-gray-400 dark:hover:text-white',
+            'flex min-h-11 items-center gap-1 rounded-lg px-3 text-xs text-iwana-secondary-700 hover:underline dark:text-gray-400 dark:hover:text-white',
             interactiveFocusClassName,
             desktopCollapsed && 'lg:justify-center lg:px-2',
           )}
