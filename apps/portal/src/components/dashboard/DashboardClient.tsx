@@ -1225,6 +1225,17 @@ export function DashboardClient() {
   const lastFetchedAtRef = useRef<string | null>(null);
   const tenantTimeZoneRef = useRef<string | undefined>(undefined);
   const commercialHeadingRef = useRef<HTMLHeadingElement | null>(null);
+  const pendingCacheWriteRef = useRef<{
+    key: DashboardSessionCacheKey;
+    value: DashboardCacheEntry;
+  } | null>(null);
+
+  useEffect(() => {
+    const pending = pendingCacheWriteRef.current;
+    if (!pending) return;
+    pendingCacheWriteRef.current = null;
+    writeDashboardSessionCache<DashboardCacheEntry>(pending.key, pending.value);
+  }, [sources]);
 
   const loadSources = useCallback(
     async (options: {
@@ -1318,11 +1329,15 @@ export function DashboardClient() {
         const nextLastFetchedAt = allSucceeded ? fetchedAt : previousComplete;
         const nextPartialStale = !allSucceeded && Boolean(nextLastFetchedAt);
         // R-5 · snapshot de sesión para volver con «Atrás» sin refetch (clave con la persona).
-        writeDashboardSessionCache<DashboardCacheEntry>(cacheKey, {
-          sources: next,
-          lastFetchedAt: nextLastFetchedAt,
-          partialStale: nextPartialStale,
-        });
+        // Se guarda tras el commit: escribir aquí avisa al menú en pleno render (setState ajeno).
+        pendingCacheWriteRef.current = {
+          key: cacheKey,
+          value: {
+            sources: next,
+            lastFetchedAt: nextLastFetchedAt,
+            partialStale: nextPartialStale,
+          },
+        };
         return next;
       });
 
