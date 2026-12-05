@@ -1329,7 +1329,8 @@ describeWithDb('Carreras de credencial (PostgreSQL real)', () => {
           expect((await readPlatform(id)).mfaEnabled).toBe(true);
 
           await recover();
-          expect(statSync(output).mode & 0o777).toBe(0o600);
+          // Windows no aplica permisos POSIX: el modo reportado es siempre 0o666.
+          if (process.platform !== 'win32') expect(statSync(output).mode & 0o777).toBe(0o600);
           const temporary = /^contrasena=(.+)$/mu.exec(readFileSync(output, 'utf8'))![1]!;
           expect((await enter()).status).toBe(401);
           expect((await enter(temporary)).value).toMatchObject({ passwordResetRequired: true });

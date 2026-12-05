@@ -115,6 +115,19 @@ Defecto corregido: `captureItemSnapshots` lanzaba 4 consultas a la vez sobre el 
 
 Segundo defecto corregido: en la cola de red, un evento con firma válida y esquema inválido se reintentaba 8 veces, aunque el fallo es determinista. Ahora termina en el primer intento como `UnrecoverableError`, y el inbox se sigue registrando igual. La prueba nueva falla sin el arreglo; los specs del procesador pasan 19/19 y su integración con Postgres 5/5.
 
+## Cierre de pendientes (segunda ronda)
+
+| Punto | Resultado |
+| --- | --- |
+| Consultas simultáneas sobre el cliente de una transacción | 33 `Promise.all` en 21 servicios y adaptadores de la API pasan a secuenciales (`196c113e`); el worker no tiene ninguno. La guarda `single-client-promise-all.arch.spec.ts` falla si el patrón vuelve: se comprobó revirtiendo tres sitios. API: 744 suites pasan y fallan las 4 previas; tests 10.857 pasan, 9 fallan y 11 se omiten |
+| Matriz de motivos MOD11↔MOD12 | `inventory-execution-request.ola3d` deja la base fija y corre en el job de integración del CI (`a8028d33`). Pasa 13/13 con los 8 motivos, incluidos `REVERSAL_ASSET_MOVED`, `REVERSAL_CUSTODY_INACTIVE` y `REVERSAL_LOAN_MISMATCH`; romper cada rama hace fallar su caso. El hook `rejection-reason-coverage` ya no cuenta como cobertura una spec omitida |
+| Integración completa de la API | Tras migrar `test`, las 9 suites que fallaban por migraciones atrasadas pasan (118/118). K2 pasa 5/5 en la base desechable `iwana_it_g7_ci`. La aserción de permisos `0o600` de `auth-credential-races` se omite solo en Windows, que no aplica permisos POSIX (63/63) |
+| «Atrás» con otra empresa en Usuarios | La E2E `web-users-tenant-history.spec.ts` (3 empresas simuladas) encontró un bucle de recargas al cambiar `?tenant=` por el historial: los efectos de adoptar y de persistir la empresa se deshacían. Corregido en `1cda5c59`; la E2E pasa 2/2 y falla sin el arreglo. El selector usa `router.replace` y no deja historial; no se cambió |
+| Rol de purga del worker | `iwana_purger` autentica con la configuración de `.env.development.local`, y el worker arranca sin el aviso «DB_PURGER_USER no definido» |
+| Espera real entre reintentos | `operations-execution-events`: 8 intentos con espera exponencial de 1 s. Medidas: 1,25 · 2,14 · 4,15 · 8,32 · 16,23 · 32,29 · 64,37 s; la DLQ recibe el evento a los 128,8 s y deja `last_error` y la fila inbox terminal |
+| Cola de red con una cola real | Un job firmado con esquema inválido termina con `attemptsMade = 1`, `UnrecoverableError` y sin `delayed` |
+| Scripts en Linux | `release.test.mjs` pasa 10/10 y `lan-ops.test.mjs` 7/7 en `node:24.13.1-bookworm`. En Windows las 2 pruebas de la LAN se omiten con su motivo (`8e9470e0`). `test:tooling` en Windows: 380 pasan, 0 fallan y 4 se omiten; las 2 de ADR-120 pasan 3/3 con Postgres real |
+
 ## Revisiones omitidas
 
 `boundary-reviewer` no se lanzó, porque en api y worker solo se importa `APP_VERSION` de `@iwana/shared` en `main.ts` y no hay acceso entre módulos. `test-change-reviewer` tampoco: los specs existentes solo ganan casos, y no cambia ningún fixture ni expectativa.
@@ -122,8 +135,6 @@ Segundo defecto corregido: en la cola de red, un evento con firma válida y esqu
 ## Pendientes
 
 - Aprobación de ADR-121 (propuesto) por el CTO.
-- G6.5: la corrida de la corrección en verde.
-- Barrido de `Promise.all` sobre el `manager` de una transacción: el mismo patrón sigue en unos 15 servicios de la API (inventario, red, organización).
-- La spec que ejecuta cada motivo de rechazo MOD11↔MOD12 (`inventory-execution-request.ola3d.postgres.integration.spec.ts`) siempre se omite en CI: exige otra base y Redis DB 15. El hook `rejection-reason-coverage` solo comprueba que el motivo aparezca.
+- G6.5: la corrida de la corrección en verde, que además confirma la matriz de motivos y la integración en CI.
 
-**Omitido / sin verificar / riesgo:** no hay versión en `/health` (por decisión), ni Novedades en la consola web, ni aviso de versiones distintas entre API y frontends. Sin verificar: «Atrás» con otra empresa en Usuarios de la consola web, porque en desarrollo solo hay una empresa activa; la espera real entre reintentos de BullMQ, solo simulada; los reversos `REVERSAL_ASSET_MOVED`, `REVERSAL_CUSTODY_INACTIVE` y `REVERSAL_LOAN_MISMATCH` en ejecución real; el reintento único de red con una cola real; `release.test.mjs` en Linux, que solo lo confirma el CI. Quedan filas de auditoría de estas pruebas en la base `test` (append-only): 27 en `public.platform_audit_logs` y 2 en `tenant_test.audit_logs`. Riesgo: tras un release, el `dist` de shared sirve la versión anterior hasta que se recompile.
+**Omitido / sin verificar / riesgo:** no hay versión en `/health` (por decisión), ni Novedades en la consola web, ni aviso de versiones distintas entre API y frontends. La ruta DLQ genérica (no inventario) se verificó contra Postgres real en su spec, no con el worker en marcha. La matriz de motivos con 4 workers y clones solo la confirma el CI. Quedan en la base `test` filas de auditoría de estas pruebas (append-only), y en la Redis DB 15 de desarrollo unas 19.800 claves `bull:*` anteriores a esta ronda. Riesgo: tras un release, el `dist` de shared sirve la versión anterior hasta que se recompile.
