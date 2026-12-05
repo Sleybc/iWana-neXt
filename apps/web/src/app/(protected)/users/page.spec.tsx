@@ -191,6 +191,36 @@ describe('UsersPage', () => {
     expect(usersApi.list).toHaveBeenCalledTimes(1);
   });
 
+  it('adopta la empresa que trae la URL (p. ej. «Atrás») sin reescribirla con la anterior ni pedir las empresas', async () => {
+    const otherTenant = {
+      id: 'tenant-2',
+      name: 'Empresa Otra',
+      slug: 'empresa-otra',
+      status: 'ACTIVE',
+    };
+    tenantApi.list.mockResolvedValue([activeTenant, otherTenant]);
+    usersApi.list.mockResolvedValue({ data: [], meta: { total: 0 } });
+    const { rerender } = render(<UsersPage />);
+    await waitFor(() =>
+      expect(usersApi.list).toHaveBeenLastCalledWith('empresa-demo', expect.anything()),
+    );
+    routerReplaceMock.mockClear();
+
+    searchParamsMock = new URLSearchParams('tenant=empresa-otra');
+    rerender(<UsersPage />);
+
+    await waitFor(() =>
+      expect(usersApi.list).toHaveBeenLastCalledWith('empresa-otra', expect.anything()),
+    );
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    });
+    // Revertir la URL a la empresa anterior (`replace` con `empresa-demo`) provoca el bucle.
+    expect(routerReplaceMock).not.toHaveBeenCalled();
+    expect(tenantApi.list).toHaveBeenCalledTimes(1);
+    expect(usersApi.list).toHaveBeenCalledTimes(2);
+  });
+
   it('explica el estado vacío con contexto de empresa y búsqueda', async () => {
     searchParamsMock = new URLSearchParams('tenant=empresa-demo&search=ana');
     usersApi.list.mockResolvedValue({

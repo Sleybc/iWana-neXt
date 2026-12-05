@@ -86,8 +86,22 @@ export default function UsersPage() {
   }, [requestedTenantSlug, tenants]);
 
   // Persistencia URL: tenant (+ conserva search/status/role/openUser)
+  const lastRequestedTenantSlugRef = useRef(requestedTenantSlug);
   useEffect(() => {
+    const urlChanged = lastRequestedTenantSlugRef.current !== requestedTenantSlug;
+    lastRequestedTenantSlugRef.current = requestedTenantSlug;
+
     if (!tenantSlug) {
+      return;
+    }
+
+    // Una empresa nueva en la URL (p. ej. «Atrás») la adopta el efecto anterior. Escribir aquí la
+    // elegida, aún la vieja, la revertiría y los dos efectos se pelearían sin fin.
+    if (
+      urlChanged &&
+      requestedTenantSlug !== tenantSlug &&
+      tenants.some((item) => item.slug === requestedTenantSlug)
+    ) {
       return;
     }
 
@@ -108,9 +122,11 @@ export default function UsersPage() {
     requestedRole,
     requestedSearch,
     requestedStatus,
+    requestedTenantSlug,
     requestedUserId,
     router,
     searchParams,
+    tenants,
     tenantSlug,
   ]);
 
