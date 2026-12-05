@@ -93,39 +93,39 @@ export class InventoryDomainEventPublisher {
       return result;
     }
 
-    const [items, balances, poLines, requestLines] = await Promise.all([
-      manager.find(InventoryItem, {
-        where: { tenantId, id: In(uniqueIds) },
-      }),
-      manager.find(StockBalance, {
-        where: { tenantId, itemId: In(uniqueIds) },
-      }),
-      manager
-        .createQueryBuilder(PurchaseOrderLine, 'line')
-        .innerJoin(
-          PurchaseOrder,
-          'po',
-          'po.id = line.purchaseOrderId AND po.tenantId = line.tenantId',
-        )
-        .where('line.tenantId = :tenantId', { tenantId })
-        .andWhere('line.itemId IN (:...itemIds)', { itemIds: uniqueIds })
-        .andWhere('po.status IN (:...statuses)', {
-          statuses: [PurchaseOrderStatus.APPROVED, PurchaseOrderStatus.PARTIALLY_RECEIVED],
-        })
-        .andWhere('CAST(line.quantity AS numeric) - CAST(line.receivedQuantity AS numeric) > 0')
-        .getMany(),
-      manager.find(PurchaseRequestLine, {
-        where: {
-          tenantId,
-          inventoryItemId: In(uniqueIds),
-          lineStatus: In([
-            PurchaseRequestLineStatus.OPEN,
-            PurchaseRequestLineStatus.PENDING_QUOTE,
-            PurchaseRequestLineStatus.AWARDED,
-          ]),
-        },
-      }),
-    ]);
+    // Secuencial: `manager` es de una transacción con un solo cliente pg; consultas concurrentes
+    // sobre él están deprecadas en pg@8 y fallarán en pg@9.
+    const items = await manager.find(InventoryItem, {
+      where: { tenantId, id: In(uniqueIds) },
+    });
+    const balances = await manager.find(StockBalance, {
+      where: { tenantId, itemId: In(uniqueIds) },
+    });
+    const poLines = await manager
+      .createQueryBuilder(PurchaseOrderLine, 'line')
+      .innerJoin(
+        PurchaseOrder,
+        'po',
+        'po.id = line.purchaseOrderId AND po.tenantId = line.tenantId',
+      )
+      .where('line.tenantId = :tenantId', { tenantId })
+      .andWhere('line.itemId IN (:...itemIds)', { itemIds: uniqueIds })
+      .andWhere('po.status IN (:...statuses)', {
+        statuses: [PurchaseOrderStatus.APPROVED, PurchaseOrderStatus.PARTIALLY_RECEIVED],
+      })
+      .andWhere('CAST(line.quantity AS numeric) - CAST(line.receivedQuantity AS numeric) > 0')
+      .getMany();
+    const requestLines = await manager.find(PurchaseRequestLine, {
+      where: {
+        tenantId,
+        inventoryItemId: In(uniqueIds),
+        lineStatus: In([
+          PurchaseRequestLineStatus.OPEN,
+          PurchaseRequestLineStatus.PENDING_QUOTE,
+          PurchaseRequestLineStatus.AWARDED,
+        ]),
+      },
+    });
 
     const availableByItem = new Map<string, number>();
     for (const balance of balances) {

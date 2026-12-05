@@ -1,4 +1,5 @@
 import { EventEmitter2 } from '@nestjs/event-emitter';
+import type { EntityManager } from 'typeorm';
 import { InventoryItemStatus, StockMovementOrigin } from '@iwana/shared';
 import {
   evaluateStockLowLevels,
@@ -233,5 +234,30 @@ describe('InventoryDomainEventPublisher', () => {
       actorUserId: 'user-1',
       operation,
     });
+  });
+});
+
+describe('InventoryDomainEventPublisher.captureItemSnapshots', () => {
+  it('consulta el manager de una en una: un cliente pg no admite consultas concurrentes', async () => {
+    let inFlight = 0;
+    let maxInFlight = 0;
+    const query = async (): Promise<never[]> => {
+      inFlight += 1;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      await new Promise((resolve) => setImmediate(resolve));
+      inFlight -= 1;
+      return [];
+    };
+    const builder: Record<string, unknown> = {};
+    for (const method of ['innerJoin', 'where', 'andWhere']) builder[method] = () => builder;
+    builder['getMany'] = query;
+    const manager = { find: query, createQueryBuilder: () => builder } as unknown as EntityManager;
+
+    const publisher = new InventoryDomainEventPublisher({
+      emit: jest.fn(),
+    } as unknown as EventEmitter2);
+    await publisher.captureItemSnapshots(manager, 'tenant-1', ['item-1']);
+
+    expect(maxInFlight).toBe(1);
   });
 });
