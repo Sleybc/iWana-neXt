@@ -133,19 +133,31 @@ async function main() {
     const options = (await prettier.resolveConfig(file)) ?? {};
     writeFileSync(file, await prettier.format(content, { ...options, filepath: file }));
   }
+  const list = paths.join(', ');
+  const undo =
+    'git restore --source=HEAD --staged --worktree -- <archivos> (descarta los cambios del release en esos archivos)';
+  let step = 'git add';
   try {
     git(['add', '--', ...paths]);
+    step = 'git commit';
     git(['commit', '-m', `chore(release): v${version}`, '--', ...paths]);
+    step = 'git tag';
     git(['tag', '-a', tag, '-m', `iWana neXt ${tag}`]);
   } catch (e) {
     const reason = String(e.stderr ?? '').trim() || String(e.message).split('\n')[0];
-    fail(
-      [
-        `falló git tras escribir los archivos (${reason}).`,
-        `Quedaron modificados, sin commit completo: ${paths.join(', ')}.`,
-        `Revisa con git status; para deshacer (los archivos ya están en el índice): git restore --source=HEAD --staged --worktree -- <archivos> y, si existe, git tag -d ${tag}.`,
-      ].join('\n'),
-    );
+    const state =
+      step === 'git tag'
+        ? [
+            `El commit chore(release): v${version} ya existe y el tag ${tag} no.`,
+            `Para completarlo, sin deshacer el commit: git tag -a ${tag} -m "iWana neXt ${tag}"`,
+          ]
+        : [
+            step === 'git add'
+              ? `Archivos escritos, sin commit ni tag y con el índice posiblemente a medias: ${list}.`
+              : `Quedaron modificados y preparados, sin commit ni tag: ${list}.`,
+            `Para deshacer: ${undo}.`,
+          ];
+    fail([`falló ${step}: ${reason}`, ...state].join('\n'));
   }
   console.log(`Release v${version} creado (commit y tag local).`);
   console.log('Siguiente paso: git push --follow-tags (en el tren de ADR-107)');

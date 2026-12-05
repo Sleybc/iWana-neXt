@@ -82,7 +82,8 @@ test('setPackageVersion: cambia solo version y conserva el resto y el salto fina
   );
 });
 
-test('release: si git commit falla, sale ≠ 0, no crea el tag y el restore indicado deja el árbol limpio', () => {
+// Repo temporal con el script copiado y listo para publicar una versión; hace falta solo provocar el fallo.
+function setupRepo() {
   const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
   const dir = mkdtempSync(join(tmpdir(), 'release-fail-'));
   const git = (...args) => execFileSync('git', args, { cwd: dir, encoding: 'utf8' }).trim();
@@ -90,40 +91,95 @@ test('release: si git commit falla, sale ≠ 0, no crea el tag y el restore indi
     mkdirSync(dirname(join(dir, rel)), { recursive: true });
     writeFileSync(join(dir, rel), content);
   };
+  mkdirSync(join(dir, 'scripts'));
+  copyFileSync(join(repoRoot, 'scripts/release.mjs'), join(dir, 'scripts/release.mjs'));
+  // Prettier se resuelve desde node_modules; 'junction' no exige privilegios en Windows.
+  symlinkSync(join(repoRoot, 'node_modules'), join(dir, 'node_modules'), 'junction');
+  const pkg = '{\n  "name": "x",\n  "version": "0.1.0"\n}\n';
+  const dirs = ['.', ...['api', 'portal', 'web', 'worker'].map((n) => 'apps/' + n)];
+  dirs.push(...['config', 'database', 'shared', 'storage', 'ui'].map((n) => 'packages/' + n));
+  for (const d of dirs) put(d + '/package.json', pkg);
+  const notes = {
+    unreleased: ['Frase de prueba.'],
+    releases: [{ version: '0.1.0', date: '2026-12-05', highlights: ['Primera versión.'] }],
+  };
+  put('packages/shared/src/release/release-notes.json', JSON.stringify(notes, null, 2) + '\n');
+  put('CHANGELOG.md', renderChangelog(notes));
+  put('.gitignore', 'node_modules\n');
+  git('init', '-q', '-b', 'main');
+  git('config', 'user.email', 't@example.test');
+  git('config', 'user.name', 'test');
+  git('config', 'core.autocrlf', 'false');
+  git('add', '-A');
+  git('commit', '-q', '-m', 'base');
+  const release = () =>
+    spawnSync('node', ['scripts/release.mjs', 'patch'], { cwd: dir, encoding: 'utf8' });
+  return { dir, git, release };
+}
+
+test('release: si git add falla, sale ≠ 0, sin commit ni tag, y el restore indicado deja el árbol limpio', () => {
+  const { dir, git, release } = setupRepo();
   try {
-    mkdirSync(join(dir, 'scripts'));
-    copyFileSync(join(repoRoot, 'scripts/release.mjs'), join(dir, 'scripts/release.mjs'));
-    // Prettier se resuelve desde node_modules; 'junction' no exige privilegios en Windows.
-    symlinkSync(join(repoRoot, 'node_modules'), join(dir, 'node_modules'), 'junction');
-    const pkg = '{\n  "name": "x",\n  "version": "0.1.0"\n}\n';
-    const dirs = ['.', ...['api', 'portal', 'web', 'worker'].map((n) => 'apps/' + n)];
-    dirs.push(...['config', 'database', 'shared', 'storage', 'ui'].map((n) => 'packages/' + n));
-    for (const d of dirs) put(d + '/package.json', pkg);
-    const notes = {
-      unreleased: ['Frase de prueba.'],
-      releases: [{ version: '0.1.0', date: '2026-12-05', highlights: ['Primera versión.'] }],
-    };
-    put('packages/shared/src/release/release-notes.json', JSON.stringify(notes, null, 2) + '\n');
-    put('CHANGELOG.md', renderChangelog(notes));
-    put('.gitignore', 'node_modules\n');
-    git('init', '-q', '-b', 'main');
-    git('config', 'user.email', 't@example.test');
-    git('config', 'user.name', 'test');
-    git('config', 'core.autocrlf', 'false');
-    git('add', '-A');
-    git('commit', '-q', '-m', 'base');
+    // Un index.lock presente hace fallar solo git add: el guard y la escritura previos pasan.
+    writeFileSync(join(dir, '.git/index.lock'), '');
+    const run = release();
+    assert.notEqual(run.status, 0);
+    assert.match(run.stderr, /falló git add: .*index\.lock/s);
+    assert.match(run.stderr, /--source=HEAD --staged --worktree/);
+    assert.equal(git('rev-list', '--count', 'HEAD'), '1');
+    assert.equal(git('tag'), '');
+    assert.notEqual(git('status', '--porcelain'), '');
+
+    rmSync(join(dir, '.git/index.lock'));
+    git('restore', '--source=HEAD', '--staged', '--worktree', '--', '.');
+    assert.equal(git('status', '--porcelain'), '');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('release: si git commit falla, sale ≠ 0, no crea el tag y el restore indicado deja el árbol limpio', () => {
+  const { dir, git, release } = setupRepo();
+  try {
     const hook = join(dir, '.git/hooks/pre-commit');
     writeFileSync(hook, '#!/bin/sh\necho "hook de prueba: rechazado" >&2\nexit 1\n');
     chmodSync(hook, 0o755);
 
-    const run = spawnSync('node', ['scripts/release.mjs', 'patch'], { cwd: dir, encoding: 'utf8' });
+    const run = release();
     assert.notEqual(run.status, 0);
-    assert.match(run.stderr, /hook de prueba: rechazado/);
+    assert.match(run.stderr, /falló git commit: .*hook de prueba: rechazado/s);
     assert.match(run.stderr, /--source=HEAD --staged --worktree/);
+    assert.equal(git('rev-list', '--count', 'HEAD'), '1');
     assert.equal(git('tag'), '');
     assert.notEqual(git('status', '--porcelain'), '');
 
     git('restore', '--source=HEAD', '--staged', '--worktree', '--', '.');
+    assert.equal(git('status', '--porcelain'), '');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('release: si git tag falla, el commit existe, el tag no, y el git tag -a indicado lo completa', () => {
+  const { dir, git, release } = setupRepo();
+  try {
+    // Un tag v0.1.1/x ocupa el prefijo de refs/tags/v0.1.1: el guard no ve v0.1.1, pero crearlo choca.
+    git('tag', 'v0.1.1/x');
+    const run = release();
+    assert.notEqual(run.status, 0);
+    assert.match(run.stderr, /falló git tag: /);
+    assert.match(run.stderr, /ya existe y el tag v0\.1\.1 no/);
+    assert.doesNotMatch(run.stderr, /restore|reset/);
+    assert.equal(git('log', '-1', '--format=%s'), 'chore(release): v0.1.1');
+    assert.equal(git('status', '--porcelain'), '');
+    assert.equal(git('tag', '-l', 'v0.1.1'), '');
+
+    // El tag que choca es solo el mecanismo de la prueba: se retira y se ejecuta lo que dice el mensaje.
+    git('tag', '-d', 'v0.1.1/x');
+    const cmd = run.stderr.match(/git tag -a v0\.1\.1 -m "iWana neXt v0\.1\.1"/);
+    assert.ok(cmd, 'el mensaje debe traer el comando git tag -a completo');
+    git('tag', '-a', 'v0.1.1', '-m', 'iWana neXt v0.1.1');
+    assert.equal(git('tag', '-l', 'v0.1.1'), 'v0.1.1');
     assert.equal(git('status', '--porcelain'), '');
   } finally {
     rmSync(dir, { recursive: true, force: true });
