@@ -1,15 +1,15 @@
 # INFORME — Versionado del sistema iWana neXt
 
-**Fecha:** 2026-12-05 · **Decisión:** [ADR-121 (propuesto)](../adrs/ADR-121-Versionado-del-Sistema.md), pendiente del CTO · **Plan:** [2026-12-05-versionado-sistema](../plans/2026-12-05-versionado-sistema.md)
+**Fecha:** 2026-12-05 · **Decisión:** [ADR-121](../adrs/ADR-121-Versionado-del-Sistema.md), aprobado por el CTO el 2026-12-05 · **Plan:** [2026-12-05-versionado-sistema](../plans/2026-12-05-versionado-sistema.md)
 **Estado:** G6 ✅. Publicado en `95ebcf3d` y `28b71d7d` con el tag `v0.1.0`. G6.5 en rojo (corrida 47544523443); corrección de E2E en curso.
 
 ## Resultado
 
-El sistema queda en `v0.1.0`, con una sola versión para todo y una única fuente: `packages/shared/src/release/release-notes.json`, de donde salen `APP_VERSION` y `RELEASE_NOTES`. La versión se ve en el pie del menú lateral del portal y de la consola, en `/dashboard/novedades` del portal, en Swagger y en el log de arranque de la API y del worker. `pnpm release <patch|minor|major>` sube la versión, regenera `CHANGELOG.md`, commitea solo sus rutas y crea el tag anotado. Nunca hace push. `/health` sigue sin versión (ADR-121 (propuesto) D8).
+El sistema queda en `v0.1.0`, con una sola versión para todo y una única fuente: `packages/shared/src/release/release-notes.json`, de donde salen `APP_VERSION` y `RELEASE_NOTES`. La versión se ve en el pie del menú lateral del portal y de la consola, en `/dashboard/novedades` del portal, en Swagger y en el log de arranque de la API y del worker. `pnpm release <patch|minor|major>` sube la versión, regenera `CHANGELOG.md`, commitea solo sus rutas y crea el tag anotado. Nunca hace push. `/health` sigue sin versión (ADR-121 D8).
 
 | Bloque | Rol | Entrega |
 | --- | --- | --- |
-| B1 | AI-EM-ARCH | ADR-121 (propuesto), plan, `AGENTS.md` y paso 6-bis de `iwana-checkpoint-commit` |
+| B1 | AI-EM-ARCH | ADR-121, plan, `AGENTS.md` y paso 6-bis de `iwana-checkpoint-commit` |
 | B2 | plat-ops | `release/` en shared, `scripts/release.mjs` y su prueba, `CHANGELOG.md` |
 | B3 | sr-backend | `setVersion(APP_VERSION)` y log de arranque en `apps/api` y `apps/worker` |
 | B4 | fe-platform | Pie del `Sidebar` de portal y web, página Novedades y sus specs |
@@ -134,7 +134,6 @@ Segundo defecto corregido: en la cola de red, un evento con firma válida y esqu
 
 ## Pendientes
 
-- Aprobación de ADR-121 (propuesto) por el CTO.
 - G6.5: la corrida de la corrección en verde, que además confirma la matriz de motivos y la integración en CI.
 
 **Omitido / sin verificar / riesgo:** no hay versión en `/health` (por decisión), ni Novedades en la consola web, ni aviso de versiones distintas entre API y frontends. La ruta DLQ genérica (no inventario) se verificó contra Postgres real en su spec, no con el worker en marcha. La matriz de motivos con 4 workers y clones solo la confirma el CI. Quedan en la base `test` filas de auditoría de estas pruebas (append-only), y en la Redis DB 15 de desarrollo unas 19.800 claves `bull:*` anteriores a esta ronda. Riesgo: tras un release, el `dist` de shared sirve la versión anterior hasta que se recompile.

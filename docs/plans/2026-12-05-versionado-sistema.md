@@ -1,6 +1,6 @@
 # Plan — Versionado del sistema iWana neXt
 
-**Fecha:** 2026-12-05 · **Decisión:** [ADR-121](../adrs/ADR-121-Versionado-del-Sistema.md) (Propuesto) · **Emitido por:** AI-EM-ARCH (modo Orquestador)
+**Fecha:** 2026-12-05 · **Decisión:** [ADR-121](../adrs/ADR-121-Versionado-del-Sistema.md) (Aprobado, 2026-12-05) · **Emitido por:** AI-EM-ARCH (modo Orquestador)
 **Ola única.** La ejecuta esta misma sesión con subagentes, así que no lleva archivo de lanzamiento (TEMPLATE-PROMPT-LANZAMIENTO regla 6, ADR-107 D8.2).
 
 ## Bloques y ruta crítica
@@ -9,7 +9,7 @@ B1 → B2 → (B3 ∥ B4) → B5. B1 y B2 corren en paralelo porque no comparten
 
 | Bloque | Alcance | Archivos |
 | --- | --- | --- |
-| B1 | ADR-121 (propuesto), `AGENTS.md` y paso 6-bis de la skill `iwana-checkpoint-commit` | `docs/adrs/ADR-121-*`, `AGENTS.md`, `.agents/skills/iwana-checkpoint-commit/SKILL.md` |
+| B1 | ADR-121, `AGENTS.md` y paso 6-bis de la skill `iwana-checkpoint-commit` | `docs/adrs/ADR-121-*`, `AGENTS.md`, `.agents/skills/iwana-checkpoint-commit/SKILL.md` |
 | B2 | Fuente única y comando de versión | `packages/shared/src/release/*`, `packages/shared/src/index.ts`, `scripts/release{,.test}.mjs`, `package.json`, `CHANGELOG.md` |
 | B3 | `setVersion(APP_VERSION)` en Swagger y log de arranque de API y worker | `apps/api/src/main.ts`, `apps/worker/src/main.ts` |
 | B4 | Pie del menú lateral en portal y consola, y página «Novedades» del portal | `apps/{portal,web}/src/components/layout/Sidebar.tsx` (+ specs), `apps/portal/src/app/dashboard/novedades/` |

@@ -1,7 +1,7 @@
 # ADR-121: Versionado del sistema iWana neXt
 
 **Versión:** 1.0
-**Estado:** Propuesto
+**Estado:** Aprobado (CTO, 2026-12-05)
 **Fecha:** 2026-12-05
 **Autor:** AI-EM-ARCH (modo Architect), con las decisiones del usuario del 2026-12-05
 **Aprobador requerido:** CTO

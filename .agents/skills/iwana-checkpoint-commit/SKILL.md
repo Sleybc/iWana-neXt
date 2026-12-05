@@ -104,7 +104,7 @@ Solo con el gate en GO (y, en el caso C, con el paso 5 limpio): `git commit` con
 y commitlint. Si lint-staged reformatea, revisa que los tests que leen código como texto sigan pasando.
 Comprueba después que `git stash list` quedó como estaba: lint-staged usa su propio stash y lo limpia.
 
-### 6-bis. Versión al cerrar fase o módulo (ADR-121 (propuesto))
+### 6-bis. Versión al cerrar fase o módulo (ADR-121)
 
 Solo en el commit que cierra una fase o un módulo. Agrega a `unreleased` de `packages/shared/src/release/release-notes.json` una o dos frases para el usuario del ISP (`system-vocabulary-review`). Commitéalas con la ola y después ejecuta `pnpm release patch`, o `pnpm release minor` si se cierra un módulo. El comando hace su propio commit y crea el tag. En el paso 7 se publica con `--follow-tags`.
 
