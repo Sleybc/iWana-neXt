@@ -128,6 +128,17 @@ Segundo defecto corregido: en la cola de red, un evento con firma válida y esqu
 | Cola de red con una cola real | Un job firmado con esquema inválido termina con `attemptsMade = 1`, `UnrecoverableError` y sin `delayed` |
 | Scripts en Linux | `release.test.mjs` pasa 10/10 y `lan-ops.test.mjs` 7/7 en `node:24.13.1-bookworm`. En Windows las 2 pruebas de la LAN se omiten con su motivo (`8e9470e0`). `test:tooling` en Windows: 380 pasan, 0 fallan y 4 se omiten; las 2 de ADR-120 pasan 3/3 con Postgres real |
 
+## Rojo de `f464ae07` y duración del CI
+
+| Punto | Causa | Corrección |
+| --- | --- | --- |
+| `portal-mod05-cierre-venta-f2-live.spec.ts:150` intermitente (corridas 47510773450 y 47572924054; pasó en la 47513413617) | El documento CC sintético era `CF` más 10 caracteres base36 al azar. Si ninguno era dígito, la normalización de CC lo dejaba vacío y la conversión fallaba con `CONVERSION_FAILED (class=BadRequestException)`: sin suscriptor ni aviso de contrato, el `expect.poll` agotaba sus 30 s. Probabilidad por documento: (26/36)^10 ≈ 3,9 % | `e2e/tests/helpers/synthetic-document.ts` genera 10 dígitos, y lo usan las 10 specs live que armaban el documento con prefijo y sufijo al azar (`dc5f5d21`) |
+| El CI pasó de ≤13–14 min a 20–22 min | Desde `39f53354` (ADR-120 ola 7, 2026-12-04), cada empresa desechable recupera su administrador con tres códigos TOTP del mismo secreto, y `nextTotpCode` esperaba un paso completo de 30 s entre ellos. R4.1 parte 1 pasó de 741 s a 1.089 s con las mismas pruebas | `nextTotpCode` usa el paso actual y luego el siguiente, que el servidor acepta (`epochTolerance: 30`, verificado con el `TOTP` de la API en los segundos 0, 1, 15 y 29 del paso), y solo espera si ambos ya se usaron (`21ebef27`). Tres pruebas nuevas con reloj simulado fallan con la versión anterior. `test:tooling`: 383 pasan, 0 fallan y 4 se omiten (380 + 3). El servidor no cambia |
+
+Ahorro estimado, sin medir: unos 30 s por empresa desechable, del orden de 5 min por parte de R4.1. La cifra real la da la siguiente corrida.
+
+Residual de producto: la API guarda en el expediente un CC sin dígitos y solo falla después, al convertir, con un `CONVERSION_FAILED` genérico. Validarlo en la frontera cambia el contrato y queda a decisión del usuario.
+
 ## Revisiones omitidas
 
 `boundary-reviewer` no se lanzó, porque en api y worker solo se importa `APP_VERSION` de `@iwana/shared` en `main.ts` y no hay acceso entre módulos. `test-change-reviewer` tampoco: los specs existentes solo ganan casos, y no cambia ningún fixture ni expectativa.
@@ -136,4 +147,4 @@ Segundo defecto corregido: en la cola de red, un evento con firma válida y esqu
 
 - G6.5: la corrida de la corrección en verde, que además confirma la matriz de motivos y la integración en CI.
 
-**Omitido / sin verificar / riesgo:** no hay versión en `/health` (por decisión), ni Novedades en la consola web, ni aviso de versiones distintas entre API y frontends. La ruta DLQ genérica (no inventario) se verificó contra Postgres real en su spec, no con el worker en marcha. La matriz de motivos con 4 workers y clones solo la confirma el CI. Quedan en la base `test` filas de auditoría de estas pruebas (append-only), y en la Redis DB 15 de desarrollo unas 19.800 claves `bull:*` anteriores a esta ronda. Riesgo: tras un release, el `dist` de shared sirve la versión anterior hasta que se recompile.
+**Omitido / sin verificar / riesgo:** no hay versión en `/health` (por decisión), ni Novedades en la consola web, ni aviso de versiones distintas entre API y frontends. La ruta DLQ genérica (no inventario) se verificó contra Postgres real en su spec, no con el worker en marcha. La matriz de motivos con 4 workers y clones solo la confirma el CI. Quedan en la base `test` filas de auditoría de estas pruebas (append-only), y en la Redis DB 15 de desarrollo unas 19.800 claves `bull:*` anteriores a esta ronda. El ahorro de las esperas TOTP es una estimación hasta la siguiente corrida, y con un reloj del cliente adelantado respecto al servidor el segundo código seguido podría rechazarse (aplica a `scripts/ca11/ensayo-ca11.mjs` contra un servidor remoto, no al CI). Riesgo: tras un release, el `dist` de shared sirve la versión anterior hasta que se recompile.
