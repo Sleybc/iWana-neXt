@@ -18,6 +18,9 @@ import test from 'node:test';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const lan = join(repo, 'scripts/lan');
+const soloLinux =
+  process.platform === 'win32' &&
+  'los scripts de la LAN solo corren en Linux; en CI corre en Ubuntu';
 const run = (cmd, args, env = {}) =>
   spawnSync(cmd, args, { encoding: 'utf8', env: { ...process.env, ...env } });
 
@@ -47,43 +50,47 @@ test('DOCKER-USER script rejects malformed CIDR, IP and interface', () => {
   }
 });
 
-test('internal CA is name-constrained, encrypted and refuses out-of-scope names', (t) => {
-  const dir = mkdtempSync(join(tmpdir(), 'iwana-ca-'));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const pass = join(dir, 'pass');
-  writeFileSync(pass, 'frase-de-prueba');
-  const env = { IWANA_CA_PASSFILE: pass };
-  const ca = join(lan, 'issue-internal-ca.sh');
+test(
+  'internal CA is name-constrained, encrypted and refuses out-of-scope names',
+  { skip: soloLinux },
+  (t) => {
+    const dir = mkdtempSync(join(tmpdir(), 'iwana-ca-'));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const pass = join(dir, 'pass');
+    writeFileSync(pass, 'frase-de-prueba');
+    const env = { IWANA_CA_PASSFILE: pass };
+    const ca = join(lan, 'issue-internal-ca.sh');
 
-  assert.equal(run('bash', [ca, 'ca', join(dir, 'ca')], env).status, 0);
-  assert.match(readFileSync(join(dir, 'ca/root-ca.key'), 'utf8'), /BEGIN ENCRYPTED PRIVATE KEY/);
-  const ext = run('openssl', [
-    'x509',
-    '-in',
-    join(dir, 'ca/root-ca.crt'),
-    '-noout',
-    '-ext',
-    'nameConstraints',
-  ]);
-  assert.match(ext.stdout, /critical[\s\S]*Permitted:\s*IP:10\.0\.0\.254\/255\.255\.255\.255/);
-  assert.notEqual(
-    run('bash', [ca, 'ca', join(dir, 'ca')], env).status,
-    0,
-    'no sobrescribe la raíz',
-  );
+    assert.equal(run('bash', [ca, 'ca', join(dir, 'ca')], env).status, 0);
+    assert.match(readFileSync(join(dir, 'ca/root-ca.key'), 'utf8'), /BEGIN ENCRYPTED PRIVATE KEY/);
+    const ext = run('openssl', [
+      'x509',
+      '-in',
+      join(dir, 'ca/root-ca.crt'),
+      '-noout',
+      '-ext',
+      'nameConstraints',
+    ]);
+    assert.match(ext.stdout, /critical[\s\S]*Permitted:\s*IP:10\.0\.0\.254\/255\.255\.255\.255/);
+    assert.notEqual(
+      run('bash', [ca, 'ca', join(dir, 'ca')], env).status,
+      0,
+      'no sobrescribe la raíz',
+    );
 
-  assert.equal(
-    run('bash', [ca, 'server', join(dir, 'ca'), join(dir, 'ok'), 'IP:10.0.0.254'], env).status,
-    0,
-  );
-  assert.ok(existsSync(join(dir, 'ok/fullchain.pem')) && existsSync(join(dir, 'ok/privkey.pem')));
+    assert.equal(
+      run('bash', [ca, 'server', join(dir, 'ca'), join(dir, 'ok'), 'IP:10.0.0.254'], env).status,
+      0,
+    );
+    assert.ok(existsSync(join(dir, 'ok/fullchain.pem')) && existsSync(join(dir, 'ok/privkey.pem')));
 
-  for (const san of ['IP:10.0.0.99', 'DNS:example.com']) {
-    const out = join(dir, san.replace(/\W/g, '_'));
-    assert.notEqual(run('bash', [ca, 'server', join(dir, 'ca'), out, san], env).status, 0, san);
-    assert.ok(!existsSync(join(out, 'privkey.pem')), `${san} no deja material en el destino`);
-  }
-});
+    for (const san of ['IP:10.0.0.99', 'DNS:example.com']) {
+      const out = join(dir, san.replace(/\W/g, '_'));
+      assert.notEqual(run('bash', [ca, 'server', join(dir, 'ca'), out, san], env).status, 0, san);
+      assert.ok(!existsSync(join(out, 'privkey.pem')), `${san} no deja material en el destino`);
+    }
+  },
+);
 
 test('systemd units point to versioned scripts and backups fail closed without config', () => {
   const units = readdirSync(join(lan, 'systemd')).filter((f) => /\.(service|timer)$/.test(f));
@@ -109,41 +116,45 @@ test('systemd units point to versioned scripts and backups fail closed without c
   }
 });
 
-test('offsite copy pins the SSH host, only adds backups and rejects unsafe config', (t) => {
-  const dir = mkdtempSync(join(tmpdir(), 'iwana-offsite-'));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const file = (name, body, mode) => {
-    writeFileSync(join(dir, name), body);
-    chmodSync(join(dir, name), mode);
-    return join(dir, name);
-  };
-  file('restic', '#!/bin/sh\nprintf "%s\\n" "$@"\n', 0o755);
-  const env = {
-    PATH: `${dir}:${process.env.PATH}`,
-    IWANA_OFFSITE_SSH: 'iwana-backup@10.8.0.2',
-    IWANA_OFFSITE_KEY: file('key', 'x', 0o600),
-    IWANA_OFFSITE_KNOWN_HOSTS: file('known', 'x', 0o644),
-    RESTIC_PASSWORD_FILE: file('pass', 'x', 0o600),
-  };
-  const offsite = (arg, extra = {}) =>
-    run('bash', [join(lan, 'offsite-restic.sh'), arg], { ...env, ...extra });
+test(
+  'offsite copy pins the SSH host, only adds backups and rejects unsafe config',
+  { skip: soloLinux },
+  (t) => {
+    const dir = mkdtempSync(join(tmpdir(), 'iwana-offsite-'));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const file = (name, body, mode) => {
+      writeFileSync(join(dir, name), body);
+      chmodSync(join(dir, name), mode);
+      return join(dir, name);
+    };
+    file('restic', '#!/bin/sh\nprintf "%s\\n" "$@"\n', 0o755);
+    const env = {
+      PATH: `${dir}:${process.env.PATH}`,
+      IWANA_OFFSITE_SSH: 'iwana-backup@10.8.0.2',
+      IWANA_OFFSITE_KEY: file('key', 'x', 0o600),
+      IWANA_OFFSITE_KNOWN_HOSTS: file('known', 'x', 0o644),
+      RESTIC_PASSWORD_FILE: file('pass', 'x', 0o600),
+    };
+    const offsite = (arg, extra = {}) =>
+      run('bash', [join(lan, 'offsite-restic.sh'), arg], { ...env, ...extra });
 
-  const ok = offsite(dir);
-  assert.equal(ok.status, 0, ok.stderr);
-  assert.match(
-    ok.stdout,
-    /rclone\.program=ssh .*StrictHostKeyChecking=yes .*iwana-backup@10\.8\.0\.2\n/,
-  );
-  assert.match(ok.stdout, /\nbackup\n--quiet\n/);
-  assert.equal(offsite('forget').status, 2);
-  assert.equal(offsite(join(dir, 'no-existe')).status, 2);
-  for (const ssh of ['-oProxyCommand=x@h', 'a@h -oProxyCommand=x', 'a@-h']) {
-    assert.equal(offsite(dir, { IWANA_OFFSITE_SSH: ssh }).status, 2, ssh);
-  }
-  assert.equal(offsite(dir, { RESTIC_PASSWORD_FILE: file('open', 'x', 0o644) }).status, 2);
-  file('restic', '#!/bin/sh\nexit 7\n', 0o755);
-  assert.equal(offsite(dir).status, 7, 'el fallo del destino llega a systemd');
-});
+    const ok = offsite(dir);
+    assert.equal(ok.status, 0, ok.stderr);
+    assert.match(
+      ok.stdout,
+      /rclone\.program=ssh .*StrictHostKeyChecking=yes .*iwana-backup@10\.8\.0\.2\n/,
+    );
+    assert.match(ok.stdout, /\nbackup\n--quiet\n/);
+    assert.equal(offsite('forget').status, 2);
+    assert.equal(offsite(join(dir, 'no-existe')).status, 2);
+    for (const ssh of ['-oProxyCommand=x@h', 'a@h -oProxyCommand=x', 'a@-h']) {
+      assert.equal(offsite(dir, { IWANA_OFFSITE_SSH: ssh }).status, 2, ssh);
+    }
+    assert.equal(offsite(dir, { RESTIC_PASSWORD_FILE: file('open', 'x', 0o644) }).status, 2);
+    file('restic', '#!/bin/sh\nexit 7\n', 0o755);
+    assert.equal(offsite(dir).status, 7, 'el fallo del destino llega a systemd');
+  },
+);
 
 test('IP-port proxy config serves portal and files on their own ports', () => {
   const { status, stdout } = run('bash', [join(lan, 'render-nginx-ip-ports.sh')]);
