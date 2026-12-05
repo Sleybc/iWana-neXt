@@ -45,14 +45,23 @@ export function totpCode(secret, step) {
   return String((digest.readUInt32BE(offset) & 0x7fffffff) % 1_000_000).padStart(6, '0');
 }
 
-/** Código de un paso que este proceso no ha usado con ese secreto: espera al siguiente si hace falta. */
+/**
+ * Código de un paso que este proceso no ha usado con ese secreto. El servidor acepta el paso
+ * anterior, el actual y el siguiente (`epochTolerance: 30`, otplib 13) y exige que el paso crezca:
+ * se usa el menor de {actual, siguiente} mayor que el último, y solo espera si ninguno sirve.
+ * Nunca el anterior: cerca del borde del paso puede quedar fuera de la ventana.
+ */
 export async function nextTotpCode(secret) {
-  while (currentStep() <= (lastSteps.get(secret) ?? -1)) {
+  for (;;) {
+    const current = currentStep();
+    const last = lastSteps.get(secret) ?? -1;
+    const step = current > last ? current : current + 1 > last ? current + 1 : null;
+    if (step !== null) {
+      lastSteps.set(secret, step);
+      return totpCode(secret, step);
+    }
     await new Promise((resolve) => setTimeout(resolve, 1000));
   }
-  const step = currentStep();
-  lastSteps.set(secret, step);
-  return totpCode(secret, step);
 }
 
 async function post(url, body, token) {
