@@ -357,6 +357,7 @@ export function AccessControlSettingsClient() {
   const peekWasOpenRef = useRef(false);
   const shouldFocusNameRef = useRef(false);
   const creationDraftRef = useRef<CreationDraftState | null>(null);
+  const selectedProfileIdRef = useRef<string | null>(null);
 
   // ADR-120 ola 7, D-9: leer sale de las lecturas de access-control, escribir de las `ADMIN_ONLY`
   // (perfiles y política de autenticación). El API sigue siendo la autoridad.
@@ -398,6 +399,10 @@ export function AccessControlSettingsClient() {
   useEffect(() => {
     creationDraftRef.current = creationDraft;
   }, [creationDraft]);
+
+  useEffect(() => {
+    selectedProfileIdRef.current = selectedProfileId;
+  }, [selectedProfileId]);
 
   useEffect(() => {
     if (!creationDraft || !shouldFocusNameRef.current) {
@@ -476,7 +481,7 @@ export function AccessControlSettingsClient() {
       }
 
       const customProfiles = accessProfiles.filter((p) => !p.isSystem);
-      const nextSelectedProfileId = selectedProfileId ?? customProfiles[0]?.id ?? null;
+      const nextSelectedProfileId = selectedProfileIdRef.current ?? customProfiles[0]?.id ?? null;
       setSelectedProfileId(nextSelectedProfileId);
 
       if (nextSelectedProfileId) {
@@ -492,7 +497,10 @@ export function AccessControlSettingsClient() {
     } finally {
       setIsLoading(false);
     }
-  }, [selectedProfileId]);
+    // Sin `selectedProfileId` en las dependencias: la selección se lee por ref. Con ella, cada cambio
+    // de selección recreaba el callback, relanzaba el efecto de carga y dos cargas en vuelo se
+    // devolvían la selección una a la otra sin parar.
+  }, []);
 
   const loadAuthenticationPolicy = useCallback(async () => {
     setPolicyError(null);

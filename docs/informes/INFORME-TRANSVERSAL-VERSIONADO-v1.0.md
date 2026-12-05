@@ -57,9 +57,17 @@ La verificación encontró un defecto que las pruebas no detectan. En los dos pi
 | --- | --- | --- |
 | `portal-privacy.spec.ts:508`, `:525` | `getByLabel('Versión')` también encontraba el enlace del pie («iWana neXt versión 0.1.0, ver novedades») | `{ exact: true }` en el selector |
 | 8 capturas `{access,organization}-{tablet,desktop}-{light,dark}` | Texto nuevo del pie: 520–560 px en el recuadro del pie, más 2 y 6 píxeles de antialiasing en el borde del aside en `access-desktop` | Las de Linux, de los `actual` del artefacto `e2e-portal-failure-1`; las de win32, regeneradas en el host Windows |
-| `portal-settings-organization-access.spec.ts:12` | Inestable: la página de accesos repite GET a `profiles`, `permissions` y `settings` unas 65 veces por segundo y la tabla parpadea. El perfil sí se creó. Aislado en local pasa 4/4 | Sin cambio en esta corrección; el bucle de `AccessControlSettingsClient.tsx` queda abierto |
+| `portal-settings-organization-access.spec.ts:12` | Bucle de recarga previo al versionado (viene de ADR-120 ola 0): `loadAccessControl` dependía de `selectedProfileId` y lo reescribía. Al crear un perfil, dos cargas en vuelo se devolvían la selección y la tabla parpadeaba | La selección se lee por ref y el callback queda estable. En la E2E, `profiles` baja de 209 a 3 peticiones; 2 pruebas unitarias nuevas fallan sin el arreglo; la E2E aislada pasa 5/5 |
 
-En local, tras la corrección: `portal-privacy` 5/5, `portal-settings-access-ui` 12/12 y `portal-settings-organization-ui` 10/10. G6.5 se declara con la corrida de esta corrección en verde.
+En local, tras la corrección: `portal-privacy` 5/5, `portal-settings-access-ui` 12/12 y `portal-settings-organization-ui` 10/10, sin capturas nuevas tras el arreglo del bucle. Portal sin caché: 495 suites, 6.083 pasan, 1 skipped, 6.084 en total (línea base 6.082 + 2).
+
+## Verificaciones pendientes cerradas
+
+| Punto | Resultado |
+| --- | --- |
+| Log de arranque de la API | Verificado: una instancia aparte en el puerto 3900, con Redis DB 14, imprime `[Bootstrap] iWana neXt API v0.1.0` |
+| Log de arranque del worker | Parcial: el `dist/main.js` real con Nest simulado imprime `iWana neXt worker v0.1.0` tras `app.init()`. No se arrancó contra las colas y el outbox de desarrollo |
+| Fallo del commit en `pnpm release` | Sale con 1 y sin tag, pero el mensaje proponía `git restore -- <archivos>`, que no deshace archivos ya preparados. Ahora indica `git restore --source=HEAD --staged --worktree` y muestra el stderr de git; `release.test.mjs` cubre la ruta (8/8) | G6.5 se declara con la corrida de esta corrección en verde.
 
 ## Revisiones omitidas
 
@@ -69,6 +77,6 @@ En local, tras la corrección: `portal-privacy` 5/5, `portal-settings-access-ui`
 
 - Aprobación de ADR-121 (propuesto) por el CTO.
 - G6.5: la corrida de la corrección en verde.
-- Bucle de recarga en la página de accesos del portal (`AccessControlSettingsClient.tsx`), causa del fallo intermitente de `portal-settings-organization-access`.
+- Revisar el mismo patrón (callback de carga que depende de la selección que reescribe) en `UsersClient`, `SchedulingClient`, `PurchaseWorkspace` y `PrivacyWorkspace`.
 
-**Omitido / sin verificar / riesgo:** no hay versión en `/health` (por decisión), ni Novedades en la consola web, ni aviso de versiones distintas entre API y frontends. No se verificó el log de arranque en ejecución, ni la ruta de fallo del commit dentro de `pnpm release`. Riesgo: tras un release, el `dist` de shared sirve la versión anterior hasta que se recompile.
+**Omitido / sin verificar / riesgo:** no hay versión en `/health` (por decisión), ni Novedades en la consola web, ni aviso de versiones distintas entre API y frontends. No se verificó el arranque real del worker, ni los fallos de `git add` y `git tag` dentro de `pnpm release`; las capturas de Linux solo las confirma el CI. Riesgo: tras un release, el `dist` de shared sirve la versión anterior hasta que se recompile.

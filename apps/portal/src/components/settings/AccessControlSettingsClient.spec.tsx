@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { renderWithTooltips as render } from '@/test-utils/render-with-tooltips';
 import userEvent from '@testing-library/user-event';
 import {
@@ -2609,6 +2609,57 @@ describe('AccessControlSettingsClient', () => {
         description: 'Perfil de consulta',
         isActive: true,
       });
+    });
+  });
+
+  describe('carga de perfiles', () => {
+    async function settle() {
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 150));
+      });
+    }
+
+    it('should load profiles once on mount and not refetch without user action', async () => {
+      const { accessControlApi } = jest.requireMock('@/lib/api-client') as {
+        accessControlApi: { listProfiles: jest.Mock };
+      };
+
+      renderAsAdmin();
+      await screen.findByRole('heading', { name: 'Perfiles personalizados' });
+      await settle();
+
+      expect(accessControlApi.listProfiles).toHaveBeenCalledTimes(1);
+    });
+
+    it('should not keep refetching after creating a profile that changes the selection', async () => {
+      const { accessControlApi } = jest.requireMock('@/lib/api-client') as {
+        accessControlApi: { listProfiles: jest.Mock };
+      };
+      accessControlApi.listProfiles.mockResolvedValueOnce(profiles).mockResolvedValue([
+        ...profiles,
+        {
+          ...profiles[2],
+          id: 'profile-3',
+          name: 'Perfil soporte',
+          baseRoleConstraint: UserRole.SUPPORT,
+        },
+      ]);
+      accessControlApi.listProfiles.mockClear();
+
+      renderAsAdmin();
+      const peek = await openCreationPeek();
+      fireEvent.click(peek.getByRole('button', { name: 'Empezar desde cero' }));
+      fireEvent.change(await screen.findByLabelText('Nombre'), {
+        target: { value: 'Perfil soporte' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Guardar perfil' }));
+      await screen.findByText('Perfil creado. Debes asignarlo en Usuarios');
+      await settle();
+      const callsAfterCreate = accessControlApi.listProfiles.mock.calls.length;
+      await settle();
+
+      expect(accessControlApi.listProfiles.mock.calls.length).toBe(callsAfterCreate);
+      expect(callsAfterCreate).toBeLessThanOrEqual(3);
     });
   });
 });
