@@ -1419,6 +1419,12 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
     void loadSupplierOptions();
   }, [catalogDrawerOpen, canReadPurchasing, loadSupplierOptions]);
 
+  // Solo el prefijo escrito a mano viaja a la API: depender de `createCategoryInlineCodePrefix`
+  // volvía a pedir la sugerencia cada vez que la respuesta anterior cambiaba el prefijo.
+  const typedInlineCodePrefix = createCategoryInlinePrefixTouched
+    ? createCategoryInlineCodePrefix.trim()
+    : '';
+
   useEffect(() => {
     if (!createProductOpen || !createCategoryInlineOpen || !createCategoryInlineName.trim()) {
       return;
@@ -1432,9 +1438,7 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
       void inventoryApi
         .suggestCategoryPrefix({
           name: trimmedName,
-          ...(createCategoryInlinePrefixTouched && createCategoryInlineCodePrefix.trim()
-            ? { codePrefix: createCategoryInlineCodePrefix.trim() }
-            : {}),
+          ...(typedInlineCodePrefix ? { codePrefix: typedInlineCodePrefix } : {}),
         })
         .then((suggestion) => {
           if (cancelled) return;
@@ -1460,12 +1464,12 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
     };
   }, [
     categories,
-    createCategoryInlineCodePrefix,
     createCategoryInlineName,
     createCategoryInlineOpen,
     createCategoryInlinePrefixTouched,
     createProductOpen,
     takenCategoryCodePrefixes,
+    typedInlineCodePrefix,
   ]);
 
   function resetInlineCategoryState() {

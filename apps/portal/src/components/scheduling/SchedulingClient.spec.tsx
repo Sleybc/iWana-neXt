@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { renderWithTooltips as render } from '@/test-utils/render-with-tooltips';
 import {
   AccessPermissionKey,
@@ -463,6 +463,18 @@ describe('SchedulingClient', () => {
 
     expect(screen.getByText('Servicio caído')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Reintentar carga' })).toBeInTheDocument();
+  });
+
+  it('carga la agenda una sola vez y no la repite sin una acción del usuario', async () => {
+    render(<SchedulingClient surface="agenda" />);
+
+    await waitFor(() => expect(wfmApiMock.events.list).toHaveBeenCalled());
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 150));
+    });
+
+    expect(wfmApiMock.events.list).toHaveBeenCalledTimes(1);
+    expect(wfmApiMock.eligibleAssignees.list).toHaveBeenCalledTimes(1);
   });
 
   it('muestra estado vacío cuando no hay eventos en la lista del rango', async () => {

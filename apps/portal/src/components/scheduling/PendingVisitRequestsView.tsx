@@ -758,18 +758,14 @@ export function PendingVisitRequestsView() {
       return;
     }
 
-    let isCancelled = false;
-
+    // Sin cancelar al re-ejecutarse: la clave ya figura «en curso» y no se vuelve a pedir, así que
+    // descartar la respuesta cuando otra ya cambió `crmCustomerNames` dejaba ese nombre sin resolver.
     pendingExpedienteIds.forEach((expedienteId) => {
       crmCustomerLookupInFlightRef.current.add(`id:${expedienteId}`);
 
       void crmApi
         .getExpediente(expedienteId)
         .then((expedienteResponse) => {
-          if (isCancelled) {
-            return;
-          }
-
           const fullName = toExpedienteDisplayName(expedienteResponse.data);
           if (!fullName) {
             return;
@@ -804,7 +800,7 @@ export function PendingVisitRequestsView() {
 
       void findExpedienteByOpportunityCode(opportunityCode)
         .then((matchedExpediente) => {
-          if (isCancelled || !matchedExpediente) {
+          if (!matchedExpediente) {
             return;
           }
 
@@ -835,10 +831,6 @@ export function PendingVisitRequestsView() {
           crmCustomerLookupInFlightRef.current.delete(`code:${opportunityCode}`);
         });
     });
-
-    return () => {
-      isCancelled = true;
-    };
   }, [crmCustomerNames, response?.items]);
 
   useEffect(() => {

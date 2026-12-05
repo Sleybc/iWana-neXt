@@ -590,6 +590,28 @@ describe('PrivacyWorkspace', () => {
     expect(mockRouterReplace).toHaveBeenCalled();
   });
 
+  it('pide las solicitudes una sola vez y no las repite sin una acción del usuario', async () => {
+    setMockSearch('view=requests');
+    mockUsePermissions.mockReturnValue({
+      status: 'ready',
+      effectivePermissions: new Set([AccessPermissionKey.PRIVACY_READ]),
+      hasPermission: () => true,
+      hasAnyPermission: () => true,
+      retry: jest.fn(),
+    });
+    mockPrivacyApi.listRequests.mockResolvedValue({
+      data: [],
+      meta: { total: 0, nextCursor: null, limit: 20 },
+    });
+
+    render(<PrivacyWorkspace />);
+
+    await waitFor(() => expect(mockPrivacyApi.listRequests).toHaveBeenCalled());
+    await new Promise((resolve) => setTimeout(resolve, 150));
+
+    expect(mockPrivacyApi.listRequests).toHaveBeenCalledTimes(1);
+  });
+
   it.each([
     [true, 'sí'],
     [false, 'no'],

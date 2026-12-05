@@ -168,6 +168,29 @@ describe('UsersPage', () => {
     );
   });
 
+  it('pide la lista de empresas una sola vez aunque la URL pase a llevar la empresa elegida', async () => {
+    searchParamsMock = new URLSearchParams();
+    usersApi.list.mockResolvedValue({ data: [], meta: { total: 0 } });
+    // Como el router real: aplica el `replace` a la URL que lee `useSearchParams`.
+    routerReplaceMock.mockImplementation((href: string) => {
+      searchParamsMock = new URLSearchParams(href.split('?')[1] ?? '');
+    });
+    const { rerender } = render(<UsersPage />);
+
+    await waitFor(() => expect(routerReplaceMock).toHaveBeenCalledTimes(1));
+    rerender(<UsersPage />);
+    await waitFor(() =>
+      expect(usersApi.list).toHaveBeenCalledWith('empresa-demo', expect.anything()),
+    );
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    });
+
+    expect(searchParamsMock.get('tenant')).toBe('empresa-demo');
+    expect(tenantApi.list).toHaveBeenCalledTimes(1);
+    expect(usersApi.list).toHaveBeenCalledTimes(1);
+  });
+
   it('explica el estado vacío con contexto de empresa y búsqueda', async () => {
     searchParamsMock = new URLSearchParams('tenant=empresa-demo&search=ana');
     usersApi.list.mockResolvedValue({

@@ -153,15 +153,6 @@ function formatCurrency(value: number): string {
   }).format(value);
 }
 
-function filtersEqual(a: ServiceCatalogFilters, b: ServiceCatalogFilters): boolean {
-  return (
-    a.q === b.q &&
-    a.status === b.status &&
-    a.charge === b.charge &&
-    Boolean(a.missingVatConcept) === Boolean(b.missingVatConcept)
-  );
-}
-
 export function AdditionalServicesPanel({
   canEdit,
   canEditPrice = canEdit,
@@ -211,26 +202,27 @@ export function AdditionalServicesPanel({
     defaultValues: getDefaultServiceFormValues(),
   });
 
+  // Ecos de la URL: `router.replace` se aplica un instante después. Sin ignorarlos, el efecto
+  // devolvía el campo al valor anterior mientras el usuario seguía escribiendo.
+  const pendingUrlQueriesRef = useRef(new Set<string>());
+
   useEffect(() => {
-    const current: ServiceCatalogFilters = {
-      q: searchValue,
-      status: statusFilter,
-      charge: chargeTypeFilter,
-      ...(missingVatConceptFilter ? { missingVatConcept: true } : {}),
-    };
-    if (filtersEqual(current, filtersFromUrl)) {
+    if (pendingUrlQueriesRef.current.delete(searchParamsKey)) {
       return;
     }
     setSearchValue(filtersFromUrl.q);
     setStatusFilter(filtersFromUrl.status);
     setChargeTypeFilter(filtersFromUrl.charge);
     setMissingVatConceptFilter(filtersFromUrl.missingVatConcept ?? false);
-  }, [filtersFromUrl, searchValue, statusFilter, chargeTypeFilter, missingVatConceptFilter]);
+  }, [filtersFromUrl, searchParamsKey]);
 
   function syncFiltersToUrl(next: ServiceCatalogFilters) {
     const params = new URLSearchParams(searchParams.toString());
     applyServiceCatalogFilters(params, next);
     const query = params.toString();
+    if (query !== searchParamsKey) {
+      pendingUrlQueriesRef.current.add(query);
+    }
     router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
   }
 

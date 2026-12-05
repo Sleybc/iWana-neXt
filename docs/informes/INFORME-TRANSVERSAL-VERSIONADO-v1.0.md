@@ -59,15 +59,29 @@ La verificación encontró un defecto que las pruebas no detectan. En los dos pi
 | 8 capturas `{access,organization}-{tablet,desktop}-{light,dark}` | Texto nuevo del pie: 520–560 px en el recuadro del pie, más 2 y 6 píxeles de antialiasing en el borde del aside en `access-desktop` | Las de Linux, de los `actual` del artefacto `e2e-portal-failure-1`; las de win32, regeneradas en el host Windows |
 | `portal-settings-organization-access.spec.ts:12` | Bucle de recarga previo al versionado (viene de ADR-120 ola 0): `loadAccessControl` dependía de `selectedProfileId` y lo reescribía. Al crear un perfil, dos cargas en vuelo se devolvían la selección y la tabla parpadeaba | La selección se lee por ref y el callback queda estable. En la E2E, `profiles` baja de 209 a 3 peticiones; 2 pruebas unitarias nuevas fallan sin el arreglo; la E2E aislada pasa 5/5 |
 
-En local, tras la corrección: `portal-privacy` 5/5, `portal-settings-access-ui` 12/12 y `portal-settings-organization-ui` 10/10, sin capturas nuevas tras el arreglo del bucle. Portal sin caché: 495 suites, 6.083 pasan, 1 skipped, 6.084 en total (línea base 6.082 + 2).
+En local, tras la corrección: `portal-privacy` 5/5, `portal-settings-access-ui` 12/12 y `portal-settings-organization-ui` 10/10, sin capturas nuevas tras el arreglo del bucle. Portal sin caché: 495 suites, 6.083 pasan, 1 skipped, 6.084 en total (línea base 6.082 + 2). G6.5 se declara con la corrida de esta corrección en verde.
 
 ## Verificaciones pendientes cerradas
 
 | Punto | Resultado |
 | --- | --- |
 | Log de arranque de la API | Verificado: una instancia aparte en el puerto 3900, con Redis DB 14, imprime `[Bootstrap] iWana neXt API v0.1.0` |
-| Log de arranque del worker | Parcial: el `dist/main.js` real con Nest simulado imprime `iWana neXt worker v0.1.0` tras `app.init()`. No se arrancó contra las colas y el outbox de desarrollo |
-| Fallo del commit en `pnpm release` | Sale con 1 y sin tag, pero el mensaje proponía `git restore -- <archivos>`, que no deshace archivos ya preparados. Ahora indica `git restore --source=HEAD --staged --worktree` y muestra el stderr de git; `release.test.mjs` cubre la ruta (8/8) | G6.5 se declara con la corrida de esta corrección en verde.
+| Log de arranque del worker | Verificado: el worker real (`node dist/main`) con `DB_NAME=test` y `REDIS_DB=14` imprime `iWana neXt worker v0.1.0` tras `app.init()`, sin errores; sus conexiones solo aparecieron en la DB 14 y en `test`. La DB 14 se vació al terminar |
+| Fallos de git en `pnpm release` | Salía con 1 y sin tag, pero el mensaje proponía `git restore -- <archivos>`, que no deshace archivos ya preparados, y ante un fallo de `git tag` decía que no había commit. Ahora `git add` y `git commit` indican `git restore --source=HEAD --staged --worktree`, `git tag` indica el `git tag -a` que lo completa sin deshacer el commit, y se muestra el stderr de git. `release.test.mjs` provoca los tres fallos y ejecuta la recuperación (10/10) |
+
+## Barrido del mismo patrón de recarga (portal y consola web)
+
+| Caso | Clasificación | Corrección |
+| --- | --- | --- |
+| `PendingVisitRequestsView` (expediente de la solicitud) | Bucle real: más de 40 consultas | `hydrateMissingVisitRequestContext` devuelve el mismo objeto si nada cambia |
+| `PendingVisitRequestsView` (nombres de cliente) | Resultado perdido: una respuesta descartada dejaba el nombre sin resolver | La respuesta ya no se descarta |
+| `InventoryCategoryDrawer` e `InventoryClient` (prefijo sugerido) | Consulta de más | El efecto depende del prefijo escrito a mano |
+| `AdditionalProductsPanel` y `AdditionalServicesPanel` | Parpadeo: la búsqueda volvía a vacío mientras se actualizaba la URL | Se descarta el eco de la URL que escribe el propio panel |
+| `useTableQueryState.setQuery` (hook compartido) | Recargas de más en las tablas con paginación ante cualquier parámetro de URL | `setQuery` lee la URL por ref y es estable |
+| Usuarios de la consola web (empresas) | Consulta de más | Carga una vez y lee la empresa de la URL por ref |
+| `UsersClient`, `SchedulingClient`, `PurchaseWorkspace`, `PrivacyWorkspace` | Falsos positivos | Prueba de caracterización de carga única |
+
+Cada corrección tiene una prueba que falla sin ella, y las specs existentes solo ganan casos. Gate (gate-verifier, GO): portal 498 suites y 6.096 tests (6.095 pasan, 1 omitido), web 47 y 444/444, lint y typecheck sin errores ni warnings nuevos, y E2E de agenda, inventario (incluida la federada), catálogo comercial, compras y usuarios de la consola web: 84 pasadas, sin capturas nuevas.
 
 ## Revisiones omitidas
 
@@ -77,6 +91,5 @@ En local, tras la corrección: `portal-privacy` 5/5, `portal-settings-access-ui`
 
 - Aprobación de ADR-121 (propuesto) por el CTO.
 - G6.5: la corrida de la corrección en verde.
-- Revisar el mismo patrón (callback de carga que depende de la selección que reescribe) en `UsersClient`, `SchedulingClient`, `PurchaseWorkspace` y `PrivacyWorkspace`.
 
-**Omitido / sin verificar / riesgo:** no hay versión en `/health` (por decisión), ni Novedades en la consola web, ni aviso de versiones distintas entre API y frontends. No se verificó el arranque real del worker, ni los fallos de `git add` y `git tag` dentro de `pnpm release`; las capturas de Linux solo las confirma el CI. Riesgo: tras un release, el `dist` de shared sirve la versión anterior hasta que se recompile.
+**Omitido / sin verificar / riesgo:** no hay versión en `/health` (por decisión), ni Novedades en la consola web, ni aviso de versiones distintas entre API y frontends. No se verificó el procesamiento de jobs del worker (colas vacías), ni en el navegador el caso «Atrás» con otra empresa en Usuarios de la consola web; las capturas de Linux y `release.test.mjs` en Linux solo los confirma el CI. Riesgo: tras un release, el `dist` de shared sirve la versión anterior hasta que se recompile.

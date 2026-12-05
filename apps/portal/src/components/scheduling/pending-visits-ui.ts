@@ -83,18 +83,27 @@ export function hydrateMissingVisitRequestContext(
     return normalized || undefined;
   };
 
-  return {
-    ...visitRequest,
-    address: normalize(visitRequest.address) ?? normalize(expediente.address) ?? null,
-    municipality:
-      normalize(visitRequest.municipality) ??
-      normalize(formatVisitRequestLocationLabel(expediente.municipality)) ??
-      null,
-    sector:
-      normalize(visitRequest.sector) ??
-      normalize(formatVisitRequestLocationLabel(expediente.neighborhood)) ??
-      null,
-  };
+  const address = normalize(visitRequest.address) ?? normalize(expediente.address) ?? null;
+  const municipality =
+    normalize(visitRequest.municipality) ??
+    normalize(formatVisitRequestLocationLabel(expediente.municipality)) ??
+    null;
+  const sector =
+    normalize(visitRequest.sector) ??
+    normalize(formatVisitRequestLocationLabel(expediente.neighborhood)) ??
+    null;
+
+  // Misma referencia si nada cambia: quien la guarda en estado y la vigila en un efecto
+  // (PendingVisitRequestsView) no puede volver a consultar el expediente en bucle.
+  if (
+    address === visitRequest.address &&
+    municipality === visitRequest.municipality &&
+    sector === visitRequest.sector
+  ) {
+    return visitRequest;
+  }
+
+  return { ...visitRequest, address, municipality, sector };
 }
 
 const visitRequestStatusMeta: Record<

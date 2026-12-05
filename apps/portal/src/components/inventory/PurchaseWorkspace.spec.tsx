@@ -227,6 +227,15 @@ describe('PurchaseWorkspace', () => {
     expect(screen.getByText('Tabla compras')).toBeInTheDocument();
   });
 
+  it('pide la lista una sola vez y no la repite sin una acción del usuario', async () => {
+    render(<PurchaseWorkspace {...baseProps} />);
+
+    await waitFor(() => expect(listRequestsMock).toHaveBeenCalled());
+    await new Promise((resolve) => setTimeout(resolve, 150));
+
+    expect(listRequestsMock).toHaveBeenCalledTimes(1);
+  });
+
   it('abre el composer con prefill desde reposición', async () => {
     const onConsumed = jest.fn();
 

@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { mergeUrlSearchParams, withSearchParams } from '@/lib/merge-url-search-params';
 import { PORTAL_DEFAULT_PAGE_SIZE, PORTAL_PAGE_SIZE_OPTIONS } from '@/lib/portal-page-size';
@@ -88,6 +88,11 @@ export function useTableQueryState(options: UseTableQueryStateOptions = {}): Tab
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
+  // `setQuery` lee la URL vigente por ref: con `searchParams` en sus dependencias cada parámetro
+  // ajeno a la tabla (un panel abierto, una pestaña) lo recreaba y relanzaba los cargadores que
+  // dependen de él.
+  const searchParamsRef = useRef(searchParams);
+  searchParamsRef.current = searchParams;
 
   const pageKey = namespacedKey(namespace, 'page');
   const sizeKey = namespacedKey(namespace, 'size');
@@ -172,7 +177,7 @@ export function useTableQueryState(options: UseTableQueryStateOptions = {}): Tab
         }
       }
 
-      const query = mergeUrlSearchParams(searchParams, patch);
+      const query = mergeUrlSearchParams(searchParamsRef.current, patch);
       const href = withSearchParams(pathname, query);
       if (history === 'push') {
         router.push(href, { scroll: false });
@@ -180,17 +185,7 @@ export function useTableQueryState(options: UseTableQueryStateOptions = {}): Tab
         router.replace(href, { scroll: false });
       }
     },
-    [
-      defaultPageSize,
-      namespace,
-      pageKey,
-      pathname,
-      router,
-      searchParams,
-      sizeKey,
-      sortByKey,
-      sortDirKey,
-    ],
+    [defaultPageSize, namespace, pageKey, pathname, router, sizeKey, sortByKey, sortDirKey],
   );
 
   const setPage = useCallback(

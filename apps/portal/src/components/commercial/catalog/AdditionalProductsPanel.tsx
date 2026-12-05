@@ -163,17 +163,6 @@ function formatCurrency(value: number): string {
   }).format(value);
 }
 
-function filtersEqual(a: ProductCatalogFilters, b: ProductCatalogFilters): boolean {
-  return (
-    a.q === b.q &&
-    a.category === b.category &&
-    a.status === b.status &&
-    a.model === b.model &&
-    a.sort === b.sort &&
-    Boolean(a.missingVatConcept) === Boolean(b.missingVatConcept)
-  );
-}
-
 export function AdditionalProductsPanel({
   canEdit,
   canEditPrice = canEdit,
@@ -227,16 +216,12 @@ export function AdditionalProductsPanel({
     defaultValues: getDefaultProductFormValues(),
   });
 
+  // Ecos de la URL: `router.replace` se aplica un instante después. Sin ignorarlos, el efecto
+  // devolvía el campo al valor anterior mientras el usuario seguía escribiendo.
+  const pendingUrlQueriesRef = useRef(new Set<string>());
+
   useEffect(() => {
-    const current: ProductCatalogFilters = {
-      q: searchValue,
-      category: categoryFilter,
-      status: statusFilter,
-      model: commercialModelFilter,
-      sort: sortMode,
-      ...(missingVatConceptFilter ? { missingVatConcept: true } : {}),
-    };
-    if (filtersEqual(current, filtersFromUrl)) {
+    if (pendingUrlQueriesRef.current.delete(searchParamsKey)) {
       return;
     }
     setSearchValue(filtersFromUrl.q);
@@ -245,20 +230,15 @@ export function AdditionalProductsPanel({
     setCommercialModelFilter(filtersFromUrl.model);
     setSortMode(filtersFromUrl.sort);
     setMissingVatConceptFilter(filtersFromUrl.missingVatConcept ?? false);
-  }, [
-    filtersFromUrl,
-    searchValue,
-    categoryFilter,
-    statusFilter,
-    commercialModelFilter,
-    sortMode,
-    missingVatConceptFilter,
-  ]);
+  }, [filtersFromUrl, searchParamsKey]);
 
   function syncFiltersToUrl(next: ProductCatalogFilters) {
     const params = new URLSearchParams(searchParams.toString());
     applyProductCatalogFilters(params, next);
     const query = params.toString();
+    if (query !== searchParamsKey) {
+      pendingUrlQueriesRef.current.add(query);
+    }
     router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
   }
 

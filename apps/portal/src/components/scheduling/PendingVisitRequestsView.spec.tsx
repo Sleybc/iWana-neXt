@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import {
   AccessPermissionKey,
   UserRole,
@@ -526,6 +526,85 @@ describe('PendingVisitRequestsView', () => {
     expect(wfmApi.visitRequests.list).toHaveBeenCalledWith(
       expect.objectContaining({ page: 2, limit: 20 }),
     );
+  });
+
+  it('no repite la consulta del expediente cuando este no trae el contexto que le falta a la solicitud', async () => {
+    wfmApi.visitRequests.list.mockResolvedValue({
+      items: [buildVisitRequest({ sector: null })],
+      meta: { total: 1, page: 1, limit: 20, totalPages: 1 },
+    });
+    // El expediente tampoco tiene barrio: la solicitud sigue sin sector después de hidratarla.
+    // Tras 40 llamadas deja de responder para que un bucle falle por conteo y no por timeout.
+    let expedienteCalls = 0;
+    crmApi.getExpediente.mockImplementation(() => {
+      expedienteCalls += 1;
+      return expedienteCalls > 40
+        ? new Promise(() => undefined)
+        : Promise.resolve({
+            data: {
+              id: '550e8400-e29b-41d4-a716-446655440111',
+              fullName: 'María Gómez',
+              address: 'Cra 10 # 10 - 10',
+              municipality: 'Bogotá',
+              neighborhood: null,
+            },
+          });
+    });
+
+    render(<PendingVisitRequestsView />);
+    const dispatchButtons = await screen.findAllByRole('button', {
+      name: 'Abrir despacho para María Gómez',
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    });
+
+    fireEvent.click(dispatchButtons[0]!);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 300));
+    });
+
+    // Una consulta por el nombre del cliente y otra por el contexto de la solicitud abierta.
+    expect(expedienteCalls).toBeLessThanOrEqual(3);
+  });
+
+  it('resuelve el nombre de todas las oportunidades aunque una respuesta llegue antes que otra', async () => {
+    const idA = '550e8400-e29b-41d4-a716-446655440111';
+    const idB = '550e8400-e29b-41d4-a716-446655440222';
+    wfmApi.visitRequests.list.mockResolvedValue({
+      items: [
+        buildVisitRequest({
+          id: 'vr-a',
+          expedienteId: idA,
+          originRef: idA,
+          customerDisplayName: null,
+        }),
+        buildVisitRequest({
+          id: 'vr-b',
+          expedienteId: idB,
+          originRef: idB,
+          customerDisplayName: null,
+        }),
+      ],
+      meta: { total: 2, page: 1, limit: 20, totalPages: 1 },
+    });
+    // La primera responde de inmediato y la segunda después: su respuesta llega con la primera ya aplicada.
+    crmApi.getExpediente.mockImplementation((id: string) =>
+      id === idA
+        ? Promise.resolve({ data: { id: idA, fullName: 'Ana Pérez' } })
+        : new Promise((resolve) =>
+            setTimeout(() => resolve({ data: { id: idB, fullName: 'Bruno Díaz' } }), 300),
+          ),
+    );
+
+    render(<PendingVisitRequestsView />);
+
+    expect(
+      (await screen.findAllByRole('button', { name: 'Abrir despacho para Ana Pérez' }))[0],
+    ).toBeInTheDocument();
+    expect(
+      (await screen.findAllByRole('button', { name: 'Abrir despacho para Bruno Díaz' }))[0],
+    ).toBeInTheDocument();
   });
 
   describe('ADR-120 D2: datos del suscriptor restringidos y sede', () => {

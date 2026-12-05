@@ -2769,6 +2769,16 @@ describe('InventoryClient', () => {
         expect(prefix()).toHaveValue('NVO');
       });
 
+      it('aplicar la sugerencia no dispara otra consulta con el mismo nombre', async () => {
+        const calls = await openInline();
+        await changeName('Consumibles FO');
+        expect(calls).toHaveLength(1);
+        await settle(() => calls[0]!.resolve(suggestion('NVO')));
+        await settle(() => undefined, 1000);
+        expect(prefix()).toHaveValue('NVO');
+        expect(calls).toHaveLength(1);
+      });
+
       it('una respuesta anterior no pisa el prefijo escrito a mano ni reinicia la espera', async () => {
         const calls = await openInline();
         await changeName('Consumibles FO');

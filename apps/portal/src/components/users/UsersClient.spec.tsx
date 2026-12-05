@@ -585,6 +585,17 @@ describe('UsersClient Ola B1', () => {
     });
   });
 
+  it('pide el listado una sola vez y no lo repite sin una acción del usuario', async () => {
+    render(<UsersClient />);
+
+    await waitFor(() => expect(listMock).toHaveBeenCalled());
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(500);
+    });
+
+    expect(listMock).toHaveBeenCalledTimes(1);
+  });
+
   describe('Exportar', () => {
     it('descarga los usuarios de los filtros aplicados con todos sus datos', async () => {
       mockSearchParams = new URLSearchParams('status=ACTIVE&search=ana');

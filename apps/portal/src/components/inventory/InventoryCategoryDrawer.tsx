@@ -118,6 +118,10 @@ export function InventoryCategoryDrawer({
     setForm(initialForm);
   }, [open, category]);
 
+  // Solo el prefijo escrito a mano viaja a la API: depender de `form.codePrefix` volvía a pedir la
+  // sugerencia cada vez que la respuesta anterior cambiaba el prefijo.
+  const typedCodePrefix = codePrefixTouched ? form.codePrefix.trim() : '';
+
   useEffect(() => {
     if (!open || isEditing || !form.name.trim()) {
       return;
@@ -128,9 +132,7 @@ export function InventoryCategoryDrawer({
     const timeout = window.setTimeout(() => {
       const params = {
         name: form.name.trim(),
-        ...(codePrefixTouched && form.codePrefix.trim()
-          ? { codePrefix: form.codePrefix.trim() }
-          : {}),
+        ...(typedCodePrefix ? { codePrefix: typedCodePrefix } : {}),
       };
 
       void inventoryApi
@@ -162,7 +164,7 @@ export function InventoryCategoryDrawer({
     open,
     isEditing,
     form.name,
-    form.codePrefix,
+    typedCodePrefix,
     codePrefixTouched,
     sortOrderTouched,
     takenCodePrefixes,

@@ -137,6 +137,31 @@ describe('InventoryCategoryDrawer', () => {
     expect(screen.getByLabelText('Orden')).toHaveValue(3);
   });
 
+  it('pide la sugerencia una sola vez: aplicarla no dispara otra consulta', async () => {
+    jest.useFakeTimers();
+    inventoryApiMock.suggestCategoryPrefix.mockResolvedValue({
+      code: 'CONSUMIBLESRD',
+      codePrefix: 'ZQX',
+      sortOrder: 3,
+    });
+
+    renderDrawer({
+      existingCategories: [buildCategory({ id: 'cat-existing', codePrefix: 'CFO', sortOrder: 1 })],
+    });
+    fireEvent.change(screen.getByLabelText('Nombre'), { target: { value: 'Consumibles RD' } });
+
+    // Un `act` por tramo: React aplica la respuesta al salir de cada uno y recién entonces
+    // programa el siguiente efecto.
+    for (let step = 0; step < 4; step += 1) {
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(400);
+      });
+    }
+
+    expect(screen.getByLabelText('Prefijo de código')).toHaveValue('ZQX');
+    expect(inventoryApiMock.suggestCategoryPrefix).toHaveBeenCalledTimes(1);
+  });
+
   describe('sugerencias en vuelo', () => {
     type Suggestion = Awaited<ReturnType<typeof inventoryApi.suggestCategoryPrefix>>;
     let pending: Array<{ resolve: (value: Suggestion) => void; reject: (error: Error) => void }>;

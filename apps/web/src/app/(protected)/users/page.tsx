@@ -15,6 +15,10 @@ import { PICKER_SOFT_CAP } from '@/lib/picker-soft-cap';
 
 const PAGE_SIZE = 20;
 
+function pickTenant(tenants: TenantListItem[], slug: string): TenantListItem | null {
+  return tenants.find((item) => item.slug === slug) ?? tenants[0] ?? null;
+}
+
 export default function UsersPage() {
   const router = useRouter();
   const pathname = usePathname();
@@ -43,6 +47,11 @@ export default function UsersPage() {
   // marca, una recarga de `users` en ese intervalo reabría la ficha.
   const closingUserIdRef = useRef<string | null>(null);
 
+  // La carga de empresas lee la de la URL por ref: con `requestedTenantSlug` en sus dependencias
+  // volvía a pedir la lista cuando la URL pasaba a llevar la empresa elegida.
+  const requestedTenantSlugRef = useRef(requestedTenantSlug);
+  requestedTenantSlugRef.current = requestedTenantSlug;
+
   useEffect(() => {
     const loadTenants = async () => {
       try {
@@ -53,8 +62,7 @@ export default function UsersPage() {
           status: 'ACTIVE',
         });
         setTenants(active);
-        const initialTenant =
-          active.find((item) => item.slug === requestedTenantSlug) ?? active[0] ?? null;
+        const initialTenant = pickTenant(active, requestedTenantSlugRef.current);
 
         if (initialTenant) {
           setTenantSlug(initialTenant.slug);
@@ -66,7 +74,16 @@ export default function UsersPage() {
     };
 
     void loadTenants();
-  }, [requestedTenantSlug]);
+  }, []);
+
+  // Una empresa distinta en la URL (p. ej. «Atrás») cambia la elegida sin pedir la lista otra vez.
+  useEffect(() => {
+    const requested = tenants.find((item) => item.slug === requestedTenantSlug);
+
+    if (requested) {
+      setTenantSlug((current) => (current === requested.slug ? current : requested.slug));
+    }
+  }, [requestedTenantSlug, tenants]);
 
   // Persistencia URL: tenant (+ conserva search/status/role/openUser)
   useEffect(() => {
