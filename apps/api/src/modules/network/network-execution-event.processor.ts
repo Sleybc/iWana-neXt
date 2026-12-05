@@ -25,6 +25,7 @@ import {
   TenantContext,
 } from '@iwana/db';
 import { DataSource, EntityManager, In } from 'typeorm';
+import { ZodError } from 'zod';
 import {
   EXECUTION_ORDER_READ_PORT,
   type ExecutionOrderReadPort,
@@ -266,6 +267,10 @@ export class NetworkExecutionEventProcessor extends WorkerHost {
       this.logger.warn(
         '[network-execution-events] retry code=omitted event=omitted tenant=omitted',
       );
+      // Esquema inválido con firma válida es determinista: reintentar no lo arregla.
+      if (error instanceof ZodError) {
+        throw new UnrecoverableError('Evento de red con esquema inválido.');
+      }
       throw error;
     }
   }

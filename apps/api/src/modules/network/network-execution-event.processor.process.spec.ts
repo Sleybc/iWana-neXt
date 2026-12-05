@@ -6,6 +6,7 @@ import {
   canonicalizeNetworkExecutionEvent,
   type NetworkExecutionEvent,
 } from '@iwana/shared';
+import { UnrecoverableError } from 'bullmq';
 import { createHmac, randomUUID } from 'node:crypto';
 import type { DataSource } from 'typeorm';
 import { NetworkActivationListenerError } from './events/network-activation-listener.error';
@@ -263,6 +264,15 @@ describe('NetworkExecutionEventProcessor.process', () => {
       expect.stringContaining('INSERT INTO network_inbox_events'),
       expect.arrayContaining([tenant.id, state.envelope.eventId, 'ORDER_NOT_FOUND']),
     );
+  });
+
+  it('lanza UnrecoverableError si la firma es válida pero el envelope incumple el esquema', async () => {
+    const state = createHarness();
+    const envelope = { ...state.envelope, aggregateVersion: 'no-numerico' } as never;
+
+    await expect(
+      state.processor.process({ data: signed(tenant.id, envelope) } as never),
+    ).rejects.toBeInstanceOf(UnrecoverableError);
   });
 
   it('persiste una identidad de firma inválida sin registrar sus identificadores en el log', async () => {

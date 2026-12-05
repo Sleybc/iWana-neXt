@@ -61,6 +61,8 @@ La verificación encontró un defecto que las pruebas no detectan. En los dos pi
 
 En local, tras la corrección: `portal-privacy` 5/5, `portal-settings-access-ui` 12/12 y `portal-settings-organization-ui` 10/10, sin capturas nuevas tras el arreglo del bucle. Portal sin caché: 495 suites, 6.083 pasan, 1 skipped, 6.084 en total (línea base 6.082 + 2). G6.5 se declara con la corrida de esta corrección en verde.
 
+Capturas de Linux antes del push: `portal-settings-access-ui` y `portal-settings-organization-ui` corridas en `mcr.microsoft.com/playwright:v1.58.2-noble` (Ubuntu 24.04, como el runner) sobre `git archive` de `9ed56e42`, sin `--update-snapshots`. Pasan 22, con 0 fallidas, 0 omitidas y 0 inestables, y las 8 capturas Linux versionadas coinciden. Los commits posteriores no tocan portal, ui, shared ni e2e.
+
 ## Verificaciones pendientes cerradas
 
 | Punto | Resultado |
@@ -99,6 +101,20 @@ Cada corrección tiene una prueba que falla sin ella, y las specs existentes sol
 
 En el entorno aislado (Redis DB 14, base `test`): un error irrecuperable va directo a la DLQ, un error inesperado se reintenta 8 veces con espera exponencial y después va a la DLQ, y un evento fuera de orden se omite (ADR-068). Los 16 procesadores del worker fallan de forma controlada con un job inválido, sin colgar el proceso ni registrar datos personales. Defecto corregido: un evento de inventario con ids inválidos terminaba sin rastro durable; ahora deja `last_error` y la fila inbox terminal, tomados del outbox. El cambio está documentado en la adenda del 2026-12-05 de `INFORME-MOD11-MOD12-INVENTARIO-S2-SEC-ENG-v1.2.md`. Segundo defecto corregido: la ruta DLQ genérica (no inventario) resolvía una empresa marcada para eliminación que tenía `deleted_at` vacío, y escribía en su esquema. Ahora filtra igual que `process()` y que la ruta de inventario. La prueba «empresa MARCADA sin reloj de eliminación» falla sin el arreglo, y otra prueba cubre el fallo transitorio que se recupera al reintentar. Resultados: worker 32 suites y 365 tests en verde; integración, 20 pasan y 15 omitidos por sus variables de entorno (el spec del rastro DLQ, 7/7). El aviso `DB_PURGER_USER no definido` en desarrollo se debe a la configuración local: faltan `DB_PURGER_USER` y `DB_PURGER_PASSWORD` en `.env.development.local`. Lo agrega el usuario.
 
+## API: consumidores de colas con efectos en otros módulos
+
+La API (puerto 3901) y el worker (3902) corrieron juntos, con Redis DB 13, base `test` y firma real. Pasaron por todo el circuito: outbox, relay, firma, cola, consumidor, recibo y proyección.
+
+| Consumidor | Resultado |
+| --- | --- |
+| Consumo de inventario de la OT | Se confirman el consumo, la instalación y el ítem con serial, y el saldo baja de 100 a 98. Los rechazos `CUSTODY_INSUFFICIENT`, `SERIAL_NOT_IN_CUSTODY`, `SUBSCRIBER_REQUIRED` e `ITEM_INACTIVE` dejan el motivo en el recibo y en el uso, sin movimiento. El reverso confirmado sube el saldo de 98 a 99, y con el original inexistente se rechaza con `REVERSAL_ORIGINAL_NOT_FOUND`. Repetir una solicitud ya decidida no duplica nada. Los 10 jobs inválidos (firma, payload alterado, empresa inexistente, esquema) fallan sin reintentos y dejan su rastro en la DLQ |
+| Red | El cierre de la instalación queda procesado en el inbox. Una firma inválida deja `SIGNATURE_INVALID` sin reintentos. Una OT inexistente se reintenta a propósito y deja `ORDER_NOT_FOUND`. La activación CERTIFIED → ACTIVE la cubre `network-execution-event.postgres.integration.spec.ts` |
+| Facturación de la instalación | Con contrato, crea el desglose y su auditoría. Sin contrato, lo descarta tras 3 intentos sin escribir. Firma inválida, empresa inexistente y job desconocido fallan sin reintentos; la OT inexistente y la repetición terminan sin escribir |
+
+Defecto corregido: `captureItemSnapshots` lanzaba 4 consultas a la vez sobre el cliente pg de la transacción. pg@8 avisaba en cada consumo o reverso, y pg@9 lo rechazará. Ahora van una tras otra, y una prueba exige una sola consulta en vuelo (falla con 4). Tras el arreglo el aviso no reaparece en ejecución real. API sin caché: 743 suites pasan y 4 fallan, las 4 previas (`bootstrap-platform-admin`, `portal-url`, `access-permission-catalog.invariant`, `ola4-scope.arch`). Tests: 10.853 pasan, 9 fallan y 11 se omiten. Las integraciones de red y facturación de la instalación pasan 3/3, con 23 tests.
+
+Segundo defecto corregido: en la cola de red, un evento con firma válida y esquema inválido se reintentaba 8 veces, aunque el fallo es determinista. Ahora termina en el primer intento como `UnrecoverableError`, y el inbox se sigue registrando igual. La prueba nueva falla sin el arreglo; los specs del procesador pasan 19/19 y su integración con Postgres 5/5.
+
 ## Revisiones omitidas
 
 `boundary-reviewer` no se lanzó, porque en api y worker solo se importa `APP_VERSION` de `@iwana/shared` en `main.ts` y no hay acceso entre módulos. `test-change-reviewer` tampoco: los specs existentes solo ganan casos, y no cambia ningún fixture ni expectativa.
@@ -107,5 +123,7 @@ En el entorno aislado (Redis DB 14, base `test`): un error irrecuperable va dire
 
 - Aprobación de ADR-121 (propuesto) por el CTO.
 - G6.5: la corrida de la corrección en verde.
+- Barrido de `Promise.all` sobre el `manager` de una transacción: el mismo patrón sigue en unos 15 servicios de la API (inventario, red, organización).
+- La spec que ejecuta cada motivo de rechazo MOD11↔MOD12 (`inventory-execution-request.ola3d.postgres.integration.spec.ts`) siempre se omite en CI: exige otra base y Redis DB 15. El hook `rejection-reason-coverage` solo comprueba que el motivo aparezca.
 
-**Omitido / sin verificar / riesgo:** no hay versión en `/health` (por decisión), ni Novedades en la consola web, ni aviso de versiones distintas entre API y frontends. No se verificaron la ruta de reintentos y DLQ del worker, ni los procesadores con efectos en otros módulos, ni «Atrás» con otra empresa en Usuarios de la consola web (una sola empresa activa en desarrollo); el error con «vencen pronto» en Combos y Promociones solo lo cubre la prueba unitaria; las capturas de Linux y `release.test.mjs` en Linux solo los confirma el CI. Riesgo: tras un release, el `dist` de shared sirve la versión anterior hasta que se recompile.
+**Omitido / sin verificar / riesgo:** no hay versión en `/health` (por decisión), ni Novedades en la consola web, ni aviso de versiones distintas entre API y frontends. Sin verificar: «Atrás» con otra empresa en Usuarios de la consola web, porque en desarrollo solo hay una empresa activa; la espera real entre reintentos de BullMQ, solo simulada; los reversos `REVERSAL_ASSET_MOVED`, `REVERSAL_CUSTODY_INACTIVE` y `REVERSAL_LOAN_MISMATCH` en ejecución real; el reintento único de red con una cola real; `release.test.mjs` en Linux, que solo lo confirma el CI. Quedan filas de auditoría de estas pruebas en la base `test` (append-only): 27 en `public.platform_audit_logs` y 2 en `tenant_test.audit_logs`. Riesgo: tras un release, el `dist` de shared sirve la versión anterior hasta que se recompile.
