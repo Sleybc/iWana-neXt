@@ -420,9 +420,7 @@ export class ExecutionOrderDlqProcessor
       client = await this.pool.connect();
       const tenant = await client.query<{ schema_name: string }>(
         `SELECT schema_name FROM public.tenants
-         WHERE id = $1 AND deleted_at IS NULL${
-           diagnostic.fromOutbox ? ` AND status <> 'MARKED_FOR_DELETION'` : ''
-         }`,
+         WHERE id = $1 AND deleted_at IS NULL AND status <> 'MARKED_FOR_DELETION'`,
         [tenantId],
       );
 

@@ -61,11 +61,65 @@ describe('DLQ de inventario con payload inválido deja rastro durable (PostgreSQ
   let events: ExecutionOrderEventsProcessor | undefined;
   let dlq: ExecutionOrderDlqProcessor | undefined;
   let tenantId = '';
+  const connection = () => ({
+    host: process.env.DB_HOST ?? 'localhost',
+    port: Number.parseInt(process.env.DB_PORT ?? '5433', 10),
+    user: process.env.DB_USER ?? 'iwana',
+    password: process.env.DB_PASSWORD ?? '',
+    database: INTEGRATION_DB_NAME,
+  });
   const schemaName = ephemeralSchemaName('tenant_eo_dlq_trace_');
+  const markedSchemaName = ephemeralSchemaName('tenant_eo_dlq_mark_');
   const executionOrderId = '00000000-0000-4000-8000-0000000000c1';
   const eventId = '00000000-0000-4000-8000-0000000000c2';
   const correlationId = '00000000-0000-4000-8000-0000000000c3';
   const added: Array<{ name: string; data: unknown }> = [];
+  const inventoryRequests = { add: jest.fn(async (..._args: unknown[]) => undefined) };
+
+  // Esquema mínimo que lee la proyección de cierre; outbox e inbox salen de 090 y 093.
+  async function provisionTenantSchema(name: string): Promise<void> {
+    if (!database) throw new Error('[BLOCKED] El setup PostgreSQL no terminó.');
+    const conn = connection();
+    await database.query(`CREATE SCHEMA IF NOT EXISTS "${name}"`);
+    await database.query(`CREATE EXTENSION IF NOT EXISTS "pgcrypto"`);
+    await database.query(`
+      CREATE TABLE "${name}".execution_orders (
+        id UUID NOT NULL, tenant_id UUID NOT NULL, schedule_event_id UUID,
+        work_type VARCHAR(40) NOT NULL, task_id VARCHAR(80)
+      )
+    `);
+    await database.query(
+      `CREATE TYPE "${name}".visit_request_status
+         AS ENUM ('CREATED', 'CANCELLED', 'REJECTED', 'EXPIRED')`,
+    );
+    await database.query(`
+      CREATE TABLE "${name}".visit_requests (
+        id UUID NOT NULL, tenant_id UUID NOT NULL, execution_order_id UUID NOT NULL,
+        status "${name}".visit_request_status NOT NULL, updated_at TIMESTAMPTZ
+      )
+    `);
+    const migrationDataSource = new DataSource({
+      type: 'postgres',
+      host: conn.host,
+      port: conn.port,
+      username: conn.user,
+      password: conn.password,
+      database: INTEGRATION_DB_NAME,
+      synchronize: false,
+      extra: { max: 1, options: `-c search_path="${name}"` },
+    });
+    await migrationDataSource.initialize();
+    try {
+      const runner = migrationDataSource.createQueryRunner();
+      await runner.connect();
+      await runner.query(`SET search_path TO "${name}"`);
+      await new ExecutionOrderContractReliability0900000000000().up(runner);
+      await new ExtendVisitRequestStatusAndOutboxOccurredAt0930000000000().up(runner);
+      await runner.release();
+    } finally {
+      await migrationDataSource.destroy();
+    }
+  }
 
   beforeAll(async () => {
     if (!isDisposableIntegrationDatabase(INTEGRATION_DB_NAME)) {
@@ -79,14 +133,8 @@ describe('DLQ de inventario con payload inválido deja rastro durable (PostgreSQ
       );
     }
 
-    const connection = {
-      host: process.env.DB_HOST ?? 'localhost',
-      port: Number.parseInt(process.env.DB_PORT ?? '5433', 10),
-      user: process.env.DB_USER ?? 'iwana',
-      password: process.env.DB_PASSWORD ?? '',
-      database: INTEGRATION_DB_NAME,
-    };
-    database = new Pool({ ...connection, max: 2 });
+    const conn = connection();
+    database = new Pool({ ...conn, max: 2 });
     await database.query(`CREATE SCHEMA "${schemaName}"`);
     tenantId =
       (
@@ -100,52 +148,15 @@ describe('DLQ de inventario con payload inválido deja rastro durable (PostgreSQ
       ).rows[0]?.id ?? '';
     if (!tenantId) throw new Error('[BLOCKED] No fue posible crear el tenant de integración.');
 
-    // Esquema mínimo que lee la proyección de cierre; outbox e inbox salen de 090 y 093.
-    await database.query(`CREATE EXTENSION IF NOT EXISTS "pgcrypto"`);
-    await database.query(`
-      CREATE TABLE "${schemaName}".execution_orders (
-        id UUID NOT NULL, tenant_id UUID NOT NULL, schedule_event_id UUID,
-        work_type VARCHAR(40) NOT NULL, task_id VARCHAR(80)
-      )
-    `);
-    await database.query(
-      `CREATE TYPE "${schemaName}".visit_request_status
-         AS ENUM ('CREATED', 'CANCELLED', 'REJECTED', 'EXPIRED')`,
-    );
-    await database.query(`
-      CREATE TABLE "${schemaName}".visit_requests (
-        id UUID NOT NULL, tenant_id UUID NOT NULL, execution_order_id UUID NOT NULL,
-        status "${schemaName}".visit_request_status NOT NULL, updated_at TIMESTAMPTZ
-      )
-    `);
-    const migrationDataSource = new DataSource({
-      type: 'postgres',
-      host: connection.host,
-      port: connection.port,
-      username: connection.user,
-      password: connection.password,
-      database: INTEGRATION_DB_NAME,
-      synchronize: false,
-      extra: { max: 1, options: `-c search_path="${schemaName}"` },
-    });
-    await migrationDataSource.initialize();
-    try {
-      const runner = migrationDataSource.createQueryRunner();
-      await runner.connect();
-      await runner.query(`SET search_path TO "${schemaName}"`);
-      await new ExecutionOrderContractReliability0900000000000().up(runner);
-      await new ExtendVisitRequestStatusAndOutboxOccurredAt0930000000000().up(runner);
-      await runner.release();
-    } finally {
-      await migrationDataSource.destroy();
-    }
+    await provisionTenantSchema(schemaName);
 
     const values: Record<string, unknown> = {
-      DB_HOST: connection.host,
-      DB_PORT: connection.port,
-      DB_USER: connection.user,
-      DB_PASSWORD: connection.password,
+      DB_HOST: conn.host,
+      DB_PORT: conn.port,
+      DB_USER: conn.user,
+      DB_PASSWORD: conn.password,
       DB_NAME: INTEGRATION_DB_NAME,
+      INTERNAL_QUEUE_SIGNING_KEY: randomBytes(32).toString('base64'),
     };
     const config = {
       get: <T>(key: string, fallback?: T): T => (values[key] as T | undefined) ?? (fallback as T),
@@ -159,7 +170,7 @@ describe('DLQ de inventario con payload inválido deja rastro durable (PostgreSQ
     events = new ExecutionOrderEventsProcessor(
       config,
       dlqQueue as unknown as Queue,
-      unused as unknown as Queue,
+      inventoryRequests as unknown as Queue,
     );
     dlq = new ExecutionOrderDlqProcessor(
       config,
@@ -175,25 +186,25 @@ describe('DLQ de inventario con payload inválido deja rastro durable (PostgreSQ
       }
     }
     if (!database) return;
-    for (const table of [
-      'execution_order_outbox_events',
-      'execution_order_inbox_events',
-      'execution_order_idempotency_records',
-      'execution_order_audit_intents',
-      'visit_requests',
-      'execution_orders',
-    ]) {
+    for (const name of [schemaName, markedSchemaName]) {
+      for (const table of [
+        'execution_order_outbox_events',
+        'execution_order_inbox_events',
+        'execution_order_idempotency_records',
+        'execution_order_audit_intents',
+        'visit_requests',
+        'execution_orders',
+      ]) {
+        await database.query(`DROP TABLE IF EXISTS "${name}"."${table}"`).catch(() => undefined);
+      }
       await database
-        .query(`DROP TABLE IF EXISTS "${schemaName}"."${table}"`)
+        .query(`DROP TYPE IF EXISTS "${name}".visit_request_status`)
+        .catch(() => undefined);
+      await database.query(`DROP SCHEMA IF EXISTS "${name}"`).catch(() => undefined);
+      await database
+        .query(`DELETE FROM public.tenants WHERE schema_name = $1`, [name])
         .catch(() => undefined);
     }
-    await database
-      .query(`DROP TYPE IF EXISTS "${schemaName}".visit_request_status`)
-      .catch(() => undefined);
-    await database.query(`DROP SCHEMA IF EXISTS "${schemaName}"`).catch(() => undefined);
-    await database
-      .query(`DELETE FROM public.tenants WHERE schema_name = $1`, [schemaName])
-      .catch(() => undefined);
     await database.end().catch(() => undefined);
   });
 
@@ -204,18 +215,21 @@ describe('DLQ de inventario con payload inválido deja rastro durable (PostgreSQ
     seedOutbox?: boolean;
     outboxVersion?: number;
     jobVersion?: number | undefined;
+    target?: { tenantId: string; schemaName: string };
   }): Promise<{ remove: jest.Mock }> {
     if (!events || !dlq || !database) throw new Error('[BLOCKED] El setup PostgreSQL no terminó.');
+    const tid = options.target?.tenantId ?? tenantId;
+    const sch = options.target?.schemaName ?? schemaName;
     const occurredAt = new Date().toISOString();
     if (options.seedOutbox !== false) {
       await database.query(
-        `INSERT INTO "${schemaName}".execution_order_outbox_events
+        `INSERT INTO "${sch}".execution_order_outbox_events
            (event_id, tenant_id, aggregate_id, aggregate_version, event_type, payload,
             correlation_id, occurred_at)
          VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8)`,
         [
           options.id,
-          tenantId,
+          tid,
           executionOrderId,
           options.outboxVersion ?? 1,
           options.eventType,
@@ -230,11 +244,11 @@ describe('DLQ de inventario con payload inválido deja rastro durable (PostgreSQ
     await events.onFailed(
       {
         data: {
-          tenantId,
+          tenantId: tid,
           envelope: {
             eventId: options.id,
             eventType: options.eventType,
-            tenantId,
+            tenantId: tid,
             aggregateId: executionOrderId,
             ...(options.jobVersion === undefined ? {} : { aggregateVersion: options.jobVersion }),
             occurredAt,
@@ -254,10 +268,12 @@ describe('DLQ de inventario con payload inválido deja rastro durable (PostgreSQ
     return { remove };
   }
 
-  async function readTrace(id: string) {
+  async function readTrace(id: string, target?: { tenantId: string; schemaName: string }) {
+    const tid = target?.tenantId ?? tenantId;
+    const sch = target?.schemaName ?? schemaName;
     if (!database) throw new Error('[BLOCKED] El setup PostgreSQL no terminó.');
     const outbox = await database.query<{ last_error: string | null }>(
-      `SELECT last_error FROM "${schemaName}".execution_order_outbox_events WHERE event_id = $1`,
+      `SELECT last_error FROM "${sch}".execution_order_outbox_events WHERE event_id = $1`,
       [id],
     );
     const inbox = await database.query<{
@@ -267,9 +283,9 @@ describe('DLQ de inventario con payload inválido deja rastro durable (PostgreSQ
       aggregate_version: number;
     }>(
       `SELECT last_error, processed_at, aggregate_id, aggregate_version
-         FROM "${schemaName}".execution_order_inbox_events
+         FROM "${sch}".execution_order_inbox_events
         WHERE tenant_id = $1 AND consumer = 'mod11-dlq-terminal' AND event_id = $2`,
-      [tenantId, id],
+      [tid, id],
     );
     return { outbox: outbox.rows[0]?.last_error ?? null, inbox: inbox.rows };
   }
@@ -342,6 +358,163 @@ describe('DLQ de inventario con payload inválido deja rastro durable (PostgreSQ
       seedOutbox: false,
       jobVersion: 1,
     });
+    const trace = await readTrace(id);
+    expect(trace.outbox).toBeNull();
+    expect(trace.inbox).toHaveLength(0);
+  });
+
+  it('empresa MARCADA sin reloj de eliminación: la DLQ de origen inventario no escribe en su esquema', async () => {
+    if (!events || !database) throw new Error('[BLOCKED] El setup PostgreSQL no terminó.');
+    const id = '00000000-0000-4000-8000-0000000000c8';
+    const payload = { executionOrderId };
+    // El trigger trg_tenants_deletion_clock fija deleted_at al marcar por UPDATE, y entonces
+    // `deleted_at IS NULL` ya la excluye. Un alta con status marcado y deleted_at NULL no pasa
+    // por el reloj: es el único caso donde actúa el filtro por estado (defensa en profundidad).
+    await provisionTenantSchema(markedSchemaName);
+    const markedTenantId =
+      (
+        await database.query<{ id: string }>(
+          `INSERT INTO public.tenants (name, slug, schema_name, status, contact_email)
+           VALUES ('Rastro DLQ marcada', $1, $2, 'MARKED_FOR_DELETION', 'eo-dlq-mark@invalid.test')
+           RETURNING id::text AS id`,
+          [`eo-dlq-mark-${process.pid}`, markedSchemaName],
+        )
+      ).rows[0]?.id ?? '';
+    expect(markedTenantId).not.toBe('');
+    const target = { tenantId: markedTenantId, schemaName: markedSchemaName };
+
+    // Control 1: process() resuelve la empresa y la trata como inexistente (no reintenta).
+    await expect(
+      events.process({
+        data: {
+          tenantId: markedTenantId,
+          envelope: {
+            eventId: id,
+            eventType: 'InventoryConsumptionRequestedV2',
+            tenantId: markedTenantId,
+            aggregateId: executionOrderId,
+            aggregateVersion: 1,
+            occurredAt: new Date().toISOString(),
+            correlationId,
+            payload,
+          },
+        },
+        attemptsMade: 0,
+        opts: {},
+      } as unknown as ExecutionEventJob),
+    ).rejects.toBeInstanceOf(UnrecoverableError);
+
+    // Control 2: la DLQ tampoco la resuelve, así que no toca su esquema.
+    await failEvent({
+      id,
+      eventType: 'InventoryConsumptionRequestedV2',
+      payload,
+      jobVersion: 1,
+      target,
+    });
+    const trace = await readTrace(id, target);
+    expect(trace.outbox).toBeNull();
+    expect(trace.inbox).toHaveLength(0);
+
+    // Ruta genérica (no inventario): misma resolución de empresa, mismo resultado.
+    const genericId = '00000000-0000-4000-8000-0000000000ca';
+    await database.query(
+      `INSERT INTO "${markedSchemaName}".execution_order_outbox_events
+         (event_id, tenant_id, aggregate_id, aggregate_version, event_type, payload,
+          correlation_id, occurred_at)
+       VALUES ($1, $2, $3, 1, 'ExecutionOrderCancelledV1', $4::jsonb, $5, now())`,
+      [
+        genericId,
+        markedTenantId,
+        executionOrderId,
+        JSON.stringify({ executionOrderId }),
+        correlationId,
+      ],
+    );
+    await dlq?.process({
+      data: {
+        kind: 'execution-event',
+        tenantId: markedTenantId,
+        eventId: genericId,
+        aggregateId: executionOrderId,
+        aggregateVersion: 1,
+        failedAt: new Date().toISOString(),
+        attemptsMade: 8,
+        errorType: 'Error',
+      },
+    } as never);
+    const generic = await readTrace(genericId, target);
+    expect(generic.outbox).toBeNull();
+    expect(generic.inbox).toHaveLength(0);
+  });
+
+  it('fallo transitorio en el primer intento: reintenta, procesa y no deja rastro de DLQ', async () => {
+    if (!events || !dlq || !database) throw new Error('[BLOCKED] El setup PostgreSQL no terminó.');
+    const id = '00000000-0000-4000-8000-0000000000c9';
+    const payload = {
+      executionOrderId,
+      reversalRequestId: '00000000-0000-4000-8000-0000000000d1',
+      inventoryRequestId: '00000000-0000-4000-8000-0000000000d2',
+      originalStockMovementId: '00000000-0000-4000-8000-0000000000d3',
+      technicianCustodyId: 'custodia-tecnico-001',
+      actorUserId: '00000000-0000-4000-8000-0000000000d4',
+    };
+    const occurredAt = new Date().toISOString();
+    await database.query(
+      `INSERT INTO "${schemaName}".execution_order_outbox_events
+         (event_id, tenant_id, aggregate_id, aggregate_version, event_type, payload,
+          correlation_id, occurred_at)
+       VALUES ($1, $2, $3, 1, 'InventoryConsumptionReversalRequestedV1', $4::jsonb, $5, $6)`,
+      [id, tenantId, executionOrderId, JSON.stringify(payload), correlationId, occurredAt],
+    );
+    const envelope = {
+      eventId: id,
+      eventType: 'InventoryConsumptionReversalRequestedV1',
+      tenantId,
+      aggregateId: executionOrderId,
+      aggregateVersion: 1,
+      occurredAt,
+      correlationId,
+      payload,
+    } as OperationalEventEnvelopeV1;
+    const remove = jest.fn(async () => undefined);
+    const attempt = (attemptsMade: number) =>
+      ({
+        data: { tenantId, envelope },
+        attemptsMade,
+        opts: { attempts: 8 },
+        remove,
+      }) as unknown as ExecutionEventJob;
+    const inboxRows = async () =>
+      (
+        await database?.query<{ consumer: string; processed_at: Date | null }>(
+          `SELECT consumer, processed_at FROM "${schemaName}".execution_order_inbox_events
+            WHERE tenant_id = $1 AND event_id = $2`,
+          [tenantId, id],
+        )
+      )?.rows ?? [];
+
+    added.length = 0;
+    inventoryRequests.add.mockClear();
+    // Dependencia caída solo en el primer intento (Redis al encolar la solicitud firmada).
+    inventoryRequests.add.mockRejectedValueOnce(new Error('ECONNRESET'));
+
+    // Intento 1: falla y revierte la transacción; BullMQ emite `failed` con intentos restantes.
+    const firstError = await events.process(attempt(0)).catch((error: unknown) => error);
+    expect(firstError).toBeInstanceOf(Error);
+    expect(firstError).not.toBeInstanceOf(UnrecoverableError);
+    await events.onFailed(attempt(1), firstError as Error);
+    expect(added).toHaveLength(0);
+    expect(remove).not.toHaveBeenCalled();
+    expect(await inboxRows()).toHaveLength(0);
+
+    // Intento 2: el mismo evento se procesa.
+    await events.process(attempt(1));
+    expect(inventoryRequests.add).toHaveBeenCalledTimes(2);
+    const rows = await inboxRows();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.processed_at).not.toBeNull();
+    expect(added).toHaveLength(0);
     const trace = await readTrace(id);
     expect(trace.outbox).toBeNull();
     expect(trace.inbox).toHaveLength(0);
