@@ -505,7 +505,7 @@ test.describe('Privacidad en el portal', () => {
     await expect(page.getByRole('heading', { name: 'Textos legales' })).toBeVisible();
     await page.getByRole('button', { name: 'Crear nueva versión' }).click();
     await page.getByLabel('Tipo').selectOption('POLITICA_TRATAMIENTO');
-    await page.getByLabel('Versión').fill('1.0-prueba');
+    await page.getByLabel('Versión', { exact: true }).fill('1.0-prueba');
     await page
       .getByLabel('Contenido')
       .fill('# Política sintética\n\n| Campo | Valor |\n| --- | --- |\n| Ejemplo | Prueba |');
@@ -522,7 +522,7 @@ test.describe('Privacidad en el portal', () => {
     await page.keyboard.press('Escape');
     await expect(confirmation).toHaveCount(0);
     await expect(publish).toBeFocused();
-    await expect(page.getByLabel('Versión')).toHaveValue('1.0-prueba');
+    await expect(page.getByLabel('Versión', { exact: true })).toHaveValue('1.0-prueba');
     await page.keyboard.press('Enter');
     await expect(confirmation.getByRole('button', { name: 'Volver' })).toBeFocused();
     await page.keyboard.press('Tab');

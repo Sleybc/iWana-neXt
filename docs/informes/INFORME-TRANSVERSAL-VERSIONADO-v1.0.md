@@ -1,7 +1,7 @@
 # INFORME — Versionado del sistema iWana neXt
 
 **Fecha:** 2026-12-05 · **Decisión:** [ADR-121 (propuesto)](../adrs/ADR-121-Versionado-del-Sistema.md), pendiente del CTO · **Plan:** [2026-12-05-versionado-sistema](../plans/2026-12-05-versionado-sistema.md)
-**Estado:** G6 ✅ en local, sin commit al emitir este informe. G6.5 pendiente del push.
+**Estado:** G6 ✅. Publicado en `95ebcf3d` y `28b71d7d` con el tag `v0.1.0`. G6.5 en rojo (corrida 47544523443); corrección de E2E en curso.
 
 ## Resultado
 
@@ -49,6 +49,18 @@ Lint y typecheck pasan con exit 0 en shared, api, worker, portal y web. `sync:sk
 
 La verificación encontró un defecto que las pruebas no detectan. En los dos pies se leía «iWana neXtv0.1.0»: el contenedor `flex` descartaba el espacio del final del `<span>`, aunque `textContent` sí lo conservaba. Se corrigió con `gap-1` en ambos contenedores y quedan 4 px medidos. Los specs de Sidebar dan 81/81 en portal y 10/10 en web. El indicador de Next.js, que solo aparece en desarrollo, tapa la esquina del pie.
 
+## CI de main tras el push (G6.5)
+
+`28b71d7d` se publicó con el tag `v0.1.0`. La corrida 47544523443 quedó en rojo en «E2E portal» y en las dos partes de R4.1, por el pie nuevo:
+
+| Fallo | Causa | Corrección |
+| --- | --- | --- |
+| `portal-privacy.spec.ts:508`, `:525` | `getByLabel('Versión')` también encontraba el enlace del pie («iWana neXt versión 0.1.0, ver novedades») | `{ exact: true }` en el selector |
+| 8 capturas `{access,organization}-{tablet,desktop}-{light,dark}` | Texto nuevo del pie: 520–560 px en el recuadro del pie, más 2 y 6 píxeles de antialiasing en el borde del aside en `access-desktop` | Las de Linux, de los `actual` del artefacto `e2e-portal-failure-1`; las de win32, regeneradas en el host Windows |
+| `portal-settings-organization-access.spec.ts:12` | Inestable: la página de accesos repite GET a `profiles`, `permissions` y `settings` unas 65 veces por segundo y la tabla parpadea. El perfil sí se creó. Aislado en local pasa 4/4 | Sin cambio en esta corrección; el bucle de `AccessControlSettingsClient.tsx` queda abierto |
+
+En local, tras la corrección: `portal-privacy` 5/5, `portal-settings-access-ui` 12/12 y `portal-settings-organization-ui` 10/10. G6.5 se declara con la corrida de esta corrección en verde.
+
 ## Revisiones omitidas
 
 `boundary-reviewer` no se lanzó, porque en api y worker solo se importa `APP_VERSION` de `@iwana/shared` en `main.ts` y no hay acceso entre módulos. `test-change-reviewer` tampoco: los specs existentes solo ganan casos, y no cambia ningún fixture ni expectativa.
@@ -56,6 +68,7 @@ La verificación encontró un defecto que las pruebas no detectan. En los dos pi
 ## Pendientes
 
 - Aprobación de ADR-121 (propuesto) por el CTO.
-- Push con `--follow-tags` en el tren: el tag `v0.1.0` ya está sobre `95ebcf3d`. G6.5 se declara con el CI de `main` en verde.
+- G6.5: la corrida de la corrección en verde.
+- Bucle de recarga en la página de accesos del portal (`AccessControlSettingsClient.tsx`), causa del fallo intermitente de `portal-settings-organization-access`.
 
 **Omitido / sin verificar / riesgo:** no hay versión en `/health` (por decisión), ni Novedades en la consola web, ni aviso de versiones distintas entre API y frontends. No se verificó el log de arranque en ejecución, ni la ruta de fallo del commit dentro de `pnpm release`. Riesgo: tras un release, el `dist` de shared sirve la versión anterior hasta que se recompile.
