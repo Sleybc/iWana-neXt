@@ -138,12 +138,12 @@ async function main() {
     git(['commit', '-m', `chore(release): v${version}`, '--', ...paths]);
     git(['tag', '-a', tag, '-m', `iWana neXt ${tag}`]);
   } catch (e) {
-    const first = String(e.message).split('\n')[0];
+    const reason = String(e.stderr ?? '').trim() || String(e.message).split('\n')[0];
     fail(
       [
-        `falló git tras escribir los archivos (${first}).`,
+        `falló git tras escribir los archivos (${reason}).`,
         `Quedaron modificados, sin commit completo: ${paths.join(', ')}.`,
-        `Revisa con git status; para deshacer: git restore -- <archivos> y, si existe, git tag -d ${tag}.`,
+        `Revisa con git status; para deshacer (los archivos ya están en el índice): git restore --source=HEAD --staged --worktree -- <archivos> y, si existe, git tag -d ${tag}.`,
       ].join('\n'),
     );
   }

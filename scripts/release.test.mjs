@@ -1,5 +1,18 @@
 import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import {
+  chmodSync,
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 
 import { applyRelease, nextVersion, renderChangelog, setPackageVersion } from './release.mjs';
 
@@ -67,4 +80,52 @@ test('setPackageVersion: cambia solo version y conserva el resto y el salto fina
     setPackageVersion(raw, '0.2.0'),
     '{\n  "name": "x",\n  "version": "0.2.0",\n  "private": true\n}\n',
   );
+});
+
+test('release: si git commit falla, sale ≠ 0, no crea el tag y el restore indicado deja el árbol limpio', () => {
+  const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
+  const dir = mkdtempSync(join(tmpdir(), 'release-fail-'));
+  const git = (...args) => execFileSync('git', args, { cwd: dir, encoding: 'utf8' }).trim();
+  const put = (rel, content) => {
+    mkdirSync(dirname(join(dir, rel)), { recursive: true });
+    writeFileSync(join(dir, rel), content);
+  };
+  try {
+    mkdirSync(join(dir, 'scripts'));
+    copyFileSync(join(repoRoot, 'scripts/release.mjs'), join(dir, 'scripts/release.mjs'));
+    // Prettier se resuelve desde node_modules; 'junction' no exige privilegios en Windows.
+    symlinkSync(join(repoRoot, 'node_modules'), join(dir, 'node_modules'), 'junction');
+    const pkg = '{\n  "name": "x",\n  "version": "0.1.0"\n}\n';
+    const dirs = ['.', ...['api', 'portal', 'web', 'worker'].map((n) => 'apps/' + n)];
+    dirs.push(...['config', 'database', 'shared', 'storage', 'ui'].map((n) => 'packages/' + n));
+    for (const d of dirs) put(d + '/package.json', pkg);
+    const notes = {
+      unreleased: ['Frase de prueba.'],
+      releases: [{ version: '0.1.0', date: '2026-12-05', highlights: ['Primera versión.'] }],
+    };
+    put('packages/shared/src/release/release-notes.json', JSON.stringify(notes, null, 2) + '\n');
+    put('CHANGELOG.md', renderChangelog(notes));
+    put('.gitignore', 'node_modules\n');
+    git('init', '-q', '-b', 'main');
+    git('config', 'user.email', 't@example.test');
+    git('config', 'user.name', 'test');
+    git('config', 'core.autocrlf', 'false');
+    git('add', '-A');
+    git('commit', '-q', '-m', 'base');
+    const hook = join(dir, '.git/hooks/pre-commit');
+    writeFileSync(hook, '#!/bin/sh\necho "hook de prueba: rechazado" >&2\nexit 1\n');
+    chmodSync(hook, 0o755);
+
+    const run = spawnSync('node', ['scripts/release.mjs', 'patch'], { cwd: dir, encoding: 'utf8' });
+    assert.notEqual(run.status, 0);
+    assert.match(run.stderr, /hook de prueba: rechazado/);
+    assert.match(run.stderr, /--source=HEAD --staged --worktree/);
+    assert.equal(git('tag'), '');
+    assert.notEqual(git('status', '--porcelain'), '');
+
+    git('restore', '--source=HEAD', '--staged', '--worktree', '--', '.');
+    assert.equal(git('status', '--porcelain'), '');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
