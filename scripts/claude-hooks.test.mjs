@@ -294,6 +294,30 @@ test('rejection-reason-coverage: exige un *.integration.spec.ts por motivo de re
   }
 });
 
+test('rejection-reason-coverage: una spec listada como omitida en CI no cuenta', () => {
+  const contract = 'packages/shared/src/contracts/operations/execution-orders.ts';
+  const skips = 'apps/api/integration-expected-skips.json';
+  const dir = gitFixture({
+    [contract]:
+      "export const INVENTORY_CONSUMPTION_REJECTION_REASON_CODES = [\n  'ITEM_INACTIVE',\n] as const;\n",
+    'apps/api/src/a.integration.spec.ts': "reason: 'ITEM_INACTIVE'",
+    [skips]: JSON.stringify({
+      expectedSkips: [{ spec: 'apps/api/src/a.integration.spec.ts', reason: 'x' }],
+    }),
+  });
+  try {
+    const run = (file) => runHook('rejection-reason-coverage.mjs', edit(join(dir, file)), dir);
+    const blocked = run(contract);
+    assert.equal(blocked.code, 2);
+    assert.match(blocked.stderr, /ITEM_INACTIVE/);
+
+    writeFileSync(join(dir, skips), JSON.stringify({ expectedSkips: [] }));
+    assert.equal(run(skips).code, 0);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('pii-log-guard: señala logs que interpolan datos personales, no los que usan el id', () => {
   const dir = fixture({
     'apps/api/src/crm/a.service.ts':

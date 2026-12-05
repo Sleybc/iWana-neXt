@@ -69,13 +69,15 @@ import { ExecutionOrderReliabilityService } from '../../tasks/services/execution
 import { ExecutionOrdersService } from '../../tasks/services/execution-orders.service';
 import { signInventoryExecutionRequestForTest } from './helpers/sign-inventory-execution-request';
 
-const SYNTHETIC_DB = 'i4_qa_20261006_a1';
-const REDIS_DB = 15;
+// Base desechable `test` o clon `iwana_it_*` de CI; Redis desde REDIS_TEST_URL (CI: 6390/2, local: DB 15).
+const DISPOSABLE_DB = /^(test|iwana_it_[a-z0-9_]+)$/u;
 const integrationTenantSlug = process.env['E2E_TENANT_SLUG'];
-const syntheticDbAvailable =
+const redisTestUrl = process.env['REDIS_TEST_URL'];
+const servicesAvailable =
   process.env['IWANA_DB_INTEGRATION_AVAILABLE'] === 'true' &&
-  process.env['DB_NAME'] === SYNTHETIC_DB;
-const describeWithDb = syntheticDbAvailable && integrationTenantSlug ? describe : describe.skip;
+  DISPOSABLE_DB.test(process.env['DB_NAME'] ?? '');
+const describeWithDb =
+  servicesAvailable && integrationTenantSlug && redisTestUrl ? describe : describe.skip;
 
 type OutboxRow = {
   event_id: string;
@@ -827,9 +829,6 @@ describeWithDb('R-CA04 — API: MOD11 → Redis → MOD12 → recibo y evento de
   }
 
   beforeAll(async () => {
-    if (process.env['DB_NAME'] !== SYNTHETIC_DB) {
-      throw new Error('La prueba exige la base sintética i4_qa_20261006_a1.');
-    }
     dataSource = new DataSource({
       ...dataSourceOptions,
       entities: [
@@ -860,9 +859,7 @@ describeWithDb('R-CA04 — API: MOD11 → Redis → MOD12 → recibo y evento de
       'SELECT id, schema_name FROM public.tenants WHERE slug = $1 LIMIT 1',
       [integrationTenantSlug],
     )) as Array<{ id: string; schema_name: string }>;
-    if (!tenants[0] || !tenants[0].schema_name.startsWith('tenant_i4_qa_')) {
-      throw new Error('El tenant de integración no pertenece al esquema sintético permitido.');
-    }
+    if (!tenants[0]) throw new Error('El tenant de integración no existe en la base desechable.');
     tenantId = tenants[0].id;
     schemaName = tenants[0].schema_name;
 
@@ -874,14 +871,15 @@ describeWithDb('R-CA04 — API: MOD11 → Redis → MOD12 → recibo y evento de
     const dbCredentials = resolveMigrationDbCredentials();
     configValues['DB_USER'] = dbCredentials.username;
     configValues['DB_PASSWORD'] = dbCredentials.password;
-    configValues['DB_NAME'] = SYNTHETIC_DB;
+    configValues['DB_NAME'] = process.env['DB_NAME']!;
     configValues['INTERNAL_QUEUE_SIGNING_KEY'] = signingKey;
 
+    const redisUrl = new URL(redisTestUrl!);
     const connection = {
-      host: '127.0.0.1',
-      port: 6380,
-      db: REDIS_DB,
-      password: process.env['REDIS_PASSWORD'],
+      host: redisUrl.hostname,
+      port: Number(redisUrl.port || 6379),
+      db: Number(redisUrl.pathname.slice(1) || 0),
+      ...(redisUrl.password ? { password: decodeURIComponent(redisUrl.password) } : {}),
     };
     const queueOptions = { connection, prefix: redisPrefix };
     requestQueue = new Queue(INVENTORY_EXECUTION_REQUESTS_QUEUE, queueOptions);
@@ -1092,6 +1090,10 @@ describeWithDb('R-CA04 — API: MOD11 → Redis → MOD12 → recibo y evento de
       );
       await dataSource.destroy();
     }
+    // El prefijo es único por corrida: se borra todo lo que dejaron las colas en Redis.
+    await Promise.all(
+      [requestQueue, eventsQueue, dlqQueue].map((queue) => queue?.obliterate({ force: true })),
+    );
     await Promise.all([requestQueue?.close(), eventsQueue?.close(), dlqQueue?.close()]);
   });
 
