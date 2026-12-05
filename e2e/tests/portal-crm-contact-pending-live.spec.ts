@@ -5,6 +5,7 @@ import { expect, request, test, type APIRequestContext, type Page } from '@playw
 import { platformAccessToken } from '../../scripts/lib/platform-session.mjs';
 import { provisionTenantAdminAccess } from '../../scripts/lib/tenant-admin-recovery.mjs';
 import { allowDisposableTenantSetup, rethrowAfterCleanup } from './helpers/disposable-tenant';
+import { syntheticCcDocument } from './helpers/synthetic-document';
 
 /** «Estado actual» es un campo de «Datos del caso» con su insignia (1e16ac4d), no una frase. */
 function currentStatusValue(page: Page) {
@@ -226,7 +227,7 @@ async function seedExpediente(
   await updateSection('identification', {
     personType: 'PERSONA_NATURAL',
     documentType: 'CC',
-    documentNumber: `QA-${suffix}`,
+    documentNumber: syntheticCcDocument(),
     firstName: 'Persona',
     lastName: `Sintética ${suffix}`,
   });

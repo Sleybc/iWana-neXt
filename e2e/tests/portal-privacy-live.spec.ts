@@ -1,5 +1,6 @@
 import { createHmac, randomUUID } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
+import { syntheticCcDocument } from './helpers/synthetic-document';
 
 /** «Estado actual» es un campo de «Datos del caso» con su insignia (1e16ac4d), no una frase. */
 function currentStatusValue(page: Page) {
@@ -123,7 +124,7 @@ async function createExpedienteFixture(
   await updateSection('identification', {
     personType: 'PERSONA_NATURAL',
     documentType: 'CC',
-    documentNumber: `QA-${suffix}`,
+    documentNumber: syntheticCcDocument(),
     firstName: 'Prueba',
     lastName: suffix,
   });

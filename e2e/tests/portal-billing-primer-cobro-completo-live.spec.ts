@@ -52,6 +52,7 @@ import {
   retireDisposableTenant,
   rethrowAfterCleanup,
 } from './helpers/disposable-tenant';
+import { syntheticCcDocument } from './helpers/synthetic-document';
 
 const API_BASE_URL = process.env.API_BASE_URL ?? 'http://127.0.0.1:3000';
 const API_PREFIX = '/api/v1';
@@ -958,8 +959,7 @@ async function seedBusinessContract(
       legalRepresentative: {
         fullName: `Representante QA ${RUN_ID}`,
         documentType: 'CC',
-        // Cédula: solo dígitos. Con «RL» + hex podía quedar sin dígitos y la API la rechazaba.
-        documentNumber: String(Number.parseInt(RUN_ID.slice(0, 8), 16)).padStart(10, '1'),
+        documentNumber: syntheticCcDocument(),
       },
       email: `qa-${tag}-${RUN_ID}@example.invalid`,
       address: `Dirección sintética ${RUN_ID}`,

@@ -3,6 +3,7 @@ import { expect, request, test, type APIRequestContext, type Page } from '@playw
 import { platformAccessToken } from '../../scripts/lib/platform-session.mjs';
 import { provisionTenantAdminAccess } from '../../scripts/lib/tenant-admin-recovery.mjs';
 import { allowDisposableTenantSetup, rethrowAfterCleanup } from './helpers/disposable-tenant';
+import { syntheticCcDocument } from './helpers/synthetic-document';
 
 type Envelope<T> = { data: T };
 type Tenant = { id: string; slug: string; schemaName: string; status: string };
@@ -210,7 +211,7 @@ async function seedContractFixture(): Promise<{
       personType: 'NATURAL',
       customerSegment: 'RESIDENTIAL',
       documentType: 'CC',
-      documentNumber: `QA-${suffix}`,
+      documentNumber: syntheticCcDocument(),
       firstName: 'Titular',
       lastName: `Sintético ${suffix}`,
       stratum: 4,

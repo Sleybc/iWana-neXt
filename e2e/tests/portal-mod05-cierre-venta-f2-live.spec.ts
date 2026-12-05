@@ -23,6 +23,7 @@ import {
   type Session,
 } from './helpers/cierre-venta-live';
 import { seedPortalSession } from './helpers/portal-session';
+import { syntheticCcDocument } from './helpers/synthetic-document';
 
 // QA · spec 2026-11-11 Cierre de venta fase 2 (contrato automático e instalación), CA-1 a CA-6.
 // API y worker reales del `pnpm dev` en el tenant de desarrollo (`E2E_TENANT_SLUG`); datos
@@ -63,7 +64,7 @@ async function createOpportunity(page: Page, admin: Session, planId: string, suf
       {
         personType: 'PERSONA_NATURAL',
         documentType: 'CC',
-        documentNumber: 'CF' + suffix.slice(0, 10),
+        documentNumber: syntheticCcDocument(),
         firstName: 'Titular',
         lastName: suffix,
       },

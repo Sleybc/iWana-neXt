@@ -5,6 +5,7 @@ import { expect, request, test, type APIRequestContext, type Page } from '@playw
 import { platformAccessToken } from '../../scripts/lib/platform-session.mjs';
 import { provisionTenantAdminAccess } from '../../scripts/lib/tenant-admin-recovery.mjs';
 import { allowDisposableTenantSetup, rethrowAfterCleanup } from './helpers/disposable-tenant';
+import { syntheticCcDocument } from './helpers/synthetic-document';
 
 type PgResult = { rowCount: number | null; rows: Array<Record<string, unknown>> };
 type PgClient = {
@@ -294,7 +295,7 @@ async function createCompleteExpedienteWithoutConsent(): Promise<{ id: string; f
   await updateSection('identification', {
     personType: 'PERSONA_NATURAL',
     documentType: 'CC',
-    documentNumber: `QA-${suffix}`,
+    documentNumber: syntheticCcDocument(),
     firstName: 'Persona',
     lastName: `Sintética ${suffix}`,
   });

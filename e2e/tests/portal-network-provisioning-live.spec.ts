@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { seedPortalSession } from './helpers/portal-session';
+import { syntheticCcDocument } from './helpers/synthetic-document';
 
 const API_BASE = process.env.API_BASE_URL ?? 'http://127.0.0.1:3000';
 const API_PREFIX = API_BASE + '/api/v1';
@@ -461,7 +462,7 @@ async function createCommercialFixture(
   await updateSection('identification', {
     personType: 'PERSONA_NATURAL',
     documentType: 'CC',
-    documentNumber: 'QA-' + suffix,
+    documentNumber: syntheticCcDocument(),
     firstName: 'Titular',
     lastName: suffix,
   });

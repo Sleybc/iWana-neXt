@@ -1,6 +1,7 @@
 import { createHmac, randomUUID } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
 import { CRM_SUBSCRIBER_KEYS } from './helpers/crm-subscriber-permissions';
+import { syntheticCcDocument } from './helpers/synthetic-document';
 
 test.use({ trace: 'off', screenshot: 'off', video: 'off', baseURL: 'http://localhost:3002' });
 
@@ -62,7 +63,7 @@ async function createConvertedSubscriber(page: Page): Promise<string> {
       {
         personType: 'PERSONA_NATURAL',
         documentType: 'CC',
-        documentNumber: `QW-${suffix}`,
+        documentNumber: syntheticCcDocument(),
         firstName: 'Titular',
         lastName: suffix,
       },
