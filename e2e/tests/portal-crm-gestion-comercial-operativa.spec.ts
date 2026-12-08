@@ -849,7 +849,9 @@ test.describe('CRM Gestion Comercial y Operativa — MOD05 Fase 01', () => {
       .fill('Caso reasignado a usuario sintético');
     await responsibilityPanel.getByRole('button', { name: /guardar responsable/i }).click();
 
-    await expect(page.getByText(/responsable actualizado/i)).toBeVisible({ timeout: 5000 });
+    await expect(
+      page.locator('[aria-live="polite"]').filter({ hasText: /responsable actualizado/i }),
+    ).toHaveText(/responsable actualizado/i, { timeout: 5000 });
 
     const payload = mocks.getCapturedResponsibilityPayload();
     expect(payload).toMatchObject({

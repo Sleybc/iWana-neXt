@@ -1720,7 +1720,11 @@ test.describe('CRM expedientes - cierre Sprint 02', () => {
     await page.getByLabel('Notas').fill('Seguimiento inicial validado');
     await page.getByRole('button', { name: /registrar contacto/i }).click();
 
-    await expect(page.getByText(/intento de contacto registrado correctamente/i)).toBeVisible();
+    await expect(
+      page
+        .locator('[aria-live="polite"]')
+        .filter({ hasText: /intento de contacto registrado correctamente/i }),
+    ).toHaveText(/intento de contacto registrado correctamente/i);
     await expect(page.getByText(/seguimiento inicial validado/i).first()).toBeVisible();
     await expect(page.getByText(/bitácora de actividad/i)).toBeVisible();
   });
