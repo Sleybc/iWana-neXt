@@ -655,6 +655,8 @@ test.describe('Portal settings organization UI', () => {
         await expect(page).toHaveScreenshot(`organization-${viewport.name}-${theme}.png`, {
           fullPage: true,
           animations: 'disabled',
+          // El pie muestra la versión del sistema; cambia con cada release.
+          mask: [page.getByRole('link', { name: /ver novedades/i })],
         });
       });
     }
