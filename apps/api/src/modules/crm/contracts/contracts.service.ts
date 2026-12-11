@@ -54,10 +54,7 @@ import { projectSubscriberForList } from '../subscribers/subscriber-projection';
 import { ContractsTenantSettingsReadPort } from './ports/contracts-tenant-settings-read.port';
 import { BillingAccountReadPort } from '../../billing/ports/billing-account-read.port';
 import { getTenantLocalDate } from './billing-cycle-date.util';
-import {
-  CONTRACT_PLAN_UUID_PATTERN,
-  resolvePlanInstallationFee,
-} from './utils/plan-installation-fee.util';
+import { CONTRACT_PLAN_UUID_PATTERN } from './utils/plan-installation-fee.util';
 import { freezeAdditionalsVat, freezeInstallationVat } from './utils/contract-item-vat.util';
 import { appendContractActivatedEvent } from './contract-activation-events';
 import { CreateContractDto } from './dto/create-contract.dto';
@@ -171,6 +168,14 @@ function sortMissingFields(
 function isUniqueViolation(error: unknown): boolean {
   const candidate = error as { code?: string; driverError?: { code?: string } };
   return candidate?.code === '23505' || candidate?.driverError?.code === '23505';
+}
+
+/** Instalación pactada y marca de importación de la copia anterior, solo si las tenía. */
+function keptInstallationFee(copy: Record<string, unknown> | null | undefined) {
+  const kept: Record<string, unknown> = {};
+  if (copy && 'installationFee' in copy) kept.installationFee = copy.installationFee;
+  if (copy && 'importedFrom' in copy) kept.importedFrom = copy.importedFrom;
+  return kept;
 }
 
 function round2Money(value: number): number {
@@ -299,11 +304,11 @@ export class ContractsService {
         paymentMethod: dto.paymentMethod ?? null,
         billingCycle: dto.billingCycle ?? null,
         billingCycleDay: dto.billingCycleDay ?? null,
-        installationFee: await this.resolveInstallationFee(
-          qr.manager,
-          planId,
-          subscriber.customerSegment,
-        ),
+        // Pactada con la misma copia del plan (una sola lectura del catálogo, misma transacción).
+        installationFee:
+          Number.isFinite(planSnapshot.installationFee) && planSnapshot.installationFee >= 0
+            ? round2Money(planSnapshot.installationFee)
+            : null,
         // Spec MOD14 2026-11-12 R2: el IVA de la instalación y de cada adicional se congela con
         // el contrato, como el cargo de instalación.
         installationVatSnapshot: await this.freezeInstallationVat(qr.manager, planId),
@@ -1503,9 +1508,30 @@ export class ContractsService {
         installationFee: entity.installationFee,
         installationVatSnapshot: entity.installationVatSnapshot ?? null,
       };
+      const draftInstallationFee = snapshot.installationFee;
+      if (
+        entity.status === ContractStatus.DRAFT &&
+        !(Number.isFinite(draftInstallationFee) && draftInstallationFee >= 0)
+      ) {
+        throw new UnprocessableEntityException({
+          code: 'PLAN_PRICE_REQUIRED',
+          message: 'El plan no tiene un cargo de instalación válido para el segmento del servicio.',
+        });
+      }
+      // Activo: la instalación ya ocurrió; la copia nueva conserva la pactada antes (o ninguna)
+      // y nunca toma la del plan nuevo.
+      const { installationFee: planFee, ...copyWithoutFee } = snapshot;
+      const nextCopy: Record<string, unknown> = {
+        ...(entity.status === ContractStatus.DRAFT ? { installationFee: planFee } : {}),
+        ...copyWithoutFee,
+        snapshotAt: snapshot.snapshotAt.toISOString(),
+        ...(entity.status === ContractStatus.DRAFT
+          ? {}
+          : keptInstallationFee(entity.planSnapshotJson)),
+      };
       const next: Contract = Object.assign(new Contract(), entity, {
         planId: command.planId,
-        planSnapshotJson: { ...snapshot, snapshotAt: snapshot.snapshotAt.toISOString() },
+        planSnapshotJson: nextCopy,
         // El contrato queda con el segmento del titular, el de la tarifa que se le aplicó.
         customerSegment: subscriber.customerSegment,
         vatSnapshot: null,
@@ -1513,7 +1539,7 @@ export class ContractsService {
         // Activo: la instalación ya ocurrió y conserva el cargo congelado.
         installationFee:
           entity.status === ContractStatus.DRAFT
-            ? round2Money(snapshot.installationFee)
+            ? round2Money(draftInstallationFee)
             : entity.installationFee,
         // El IVA de la instalación acompaña al cargo: se congela de nuevo solo en borrador.
         installationVatSnapshot:
@@ -1607,27 +1633,6 @@ export class ContractsService {
         newValue: { accepted: false, reason: 'PLAN_CHANGED' },
       },
       manager,
-    );
-  }
-
-  /**
-   * `installation_fee` vigente del plan para el segmento (fase 2, D1), leído por el puerto de
-   * MOD06 dentro de la transacción. Null si el plan es un identificador heredado, no está
-   * activo o no tiene precio vigente para el segmento: el contrato se crea igual y el cobro de
-   * instalación no aplica.
-   */
-  private async resolveInstallationFee(
-    manager: EntityManager,
-    planId: string,
-    segment: CustomerSegment | null,
-  ): Promise<number | null> {
-    const { schemaName, tenantId } = TenantContext.getOrThrow();
-    return resolvePlanInstallationFee(
-      this.commercialCatalogPort,
-      { tenantId, schemaName },
-      manager,
-      planId,
-      segment,
     );
   }
 

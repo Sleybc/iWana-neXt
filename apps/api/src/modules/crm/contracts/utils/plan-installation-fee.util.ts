@@ -1,43 +1,45 @@
-import { NotFoundException } from '@nestjs/common';
-import type { CustomerSegment } from '@iwana/shared';
-import type { EntityManager } from 'typeorm';
-import type { CommercialCatalogReadPort } from '../../../commercial/ports/commercial-catalog-read.port';
-
 /** Un plan del catálogo de MOD06 es un UUID; los identificadores heredados no lo son. */
 export const CONTRACT_PLAN_UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 
-function round2Money(value: number): number {
-  return Math.round(value * 100) / 100;
+/**
+ * Decimal estricto no negativo (mismo criterio que `isBillablePriceText` de facturación; no se
+ * importa de `billing/generation` por el boundary): rechaza espacios, hexadecimal y exponente.
+ */
+export function parseBillableAmount(value: unknown): number | null {
+  if (typeof value === 'number') return Number.isFinite(value) && value >= 0 ? value : null;
+  if (typeof value !== 'string' || !/^\d+(\.\d+)?$/u.test(value)) return null;
+  const amount = Number(value);
+  return Number.isFinite(amount) ? amount : null;
 }
 
 /**
- * `installation_fee` vigente (`catalog_price_history.is_current`) del plan para el segmento,
- * leído por el puerto de MOD06 dentro de la transacción del llamante (fase 2, D1). Null si el
- * plan es un identificador heredado, no está activo o no tiene precio vigente para el segmento.
- * Regla única para la creación del contrato y para el congelamiento del primer cobro (R4).
+ * Contrato migrado de UISP que ya estaba instalado: la importación marca la copia solo en los
+ * estados distintos de borrador, y el lote de importación lo confirma. Nunca se exime a un
+ * contrato creado en el sistema.
  */
-export async function resolvePlanInstallationFee(
-  catalog: CommercialCatalogReadPort,
-  scope: { tenantId: string; schemaName: string },
-  manager: EntityManager,
-  planId: string,
-  segment: CustomerSegment | null,
-): Promise<number | null> {
-  if (!CONTRACT_PLAN_UUID_PATTERN.test(planId)) return null;
-  try {
-    const snapshot = await catalog.createSnapshot(
-      scope.tenantId,
-      scope.schemaName,
-      planId,
-      segment ?? undefined,
-      { manager },
-    );
-    return Number.isFinite(snapshot.installationFee) && snapshot.installationFee >= 0
-      ? round2Money(snapshot.installationFee)
-      : null;
-  } catch (error) {
-    if (error instanceof NotFoundException) return null;
-    throw error;
+export function isUispImported(
+  copy: Record<string, unknown> | null | undefined,
+  importBatchId: string | null | undefined,
+): boolean {
+  return copy?.importedFrom === 'UISP' && importBatchId != null;
+}
+
+/**
+ * Instalación pactada efectiva de un contrato: `installation_fee` y, si es null, la de la copia
+ * del plan. Un contrato importado de UISP sin `installation_fee` no cobra instalación (decisión
+ * del dueño, M-2; en borrador sí se cobra). Null si no hay ninguna válida.
+ */
+export function agreedInstallationFee(
+  installationFee: number | string | null | undefined,
+  copy: Record<string, unknown> | null | undefined,
+  importBatchId: string | null | undefined,
+): { amount: number; source: 'CONTRACT' | 'PLAN_SNAPSHOT' } | null {
+  if (installationFee != null) {
+    const amount = parseBillableAmount(installationFee);
+    return amount == null ? null : { amount, source: 'CONTRACT' };
   }
+  if (isUispImported(copy, importBatchId)) return null;
+  const amount = parseBillableAmount(copy?.installationFee);
+  return amount == null ? null : { amount, source: 'PLAN_SNAPSHOT' };
 }

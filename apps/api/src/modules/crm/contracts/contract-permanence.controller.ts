@@ -52,8 +52,8 @@ export class ContractPermanenceController {
     summary: 'Aceptar o rechazar la permanencia mínima (solo contrato en borrador)',
     description:
       'Con accepted=true copia meses y valor de la oferta vigente del plan; el cargo es el ' +
-      'installation_fee congelado en el contrato (o el vigente del plan y segmento si no lo tiene) ' +
-      'y el valor no lo supera. accepted=false (sin permanencia) siempre es posible.',
+      'installation_fee congelado en el contrato (o la instalación de su copia del plan si no lo ' +
+      'tiene; sin ninguna, 409 CONTRACT_INSTALLATION_FEE_REQUIRED) y el valor no lo supera. accepted=false (sin permanencia) siempre es posible.',
   })
   @ApiBody({
     schema: {

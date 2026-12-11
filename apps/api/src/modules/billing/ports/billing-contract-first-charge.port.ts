@@ -14,7 +14,8 @@ export interface ContractActivationAnchor {
 }
 
 export interface InstallationFeeFreezeResult {
-  outcome: Exclude<BillingFirstChargeInstallationOutcome, 'NOT_APPLICABLE'>;
+  /** `NOT_APPLICABLE`: contrato importado sin instalación pactada; no se cobra. */
+  outcome: BillingFirstChargeInstallationOutcome;
   /** Cargo congelado en el contrato tras la operación; null si sigue sin valor. */
   amount: string | null;
 }
@@ -42,8 +43,8 @@ export abstract class BillingContractFirstChargePort {
   abstract findActivationAnchor(contractId: string): Promise<ContractActivationAnchor | null>;
 
   /**
-   * R4: si `contracts.installation_fee` es NULL congela el vigente del plan y segmento con
-   * auditoría; un valor existente (incluido `0`) no se toca.
+   * R4: si `contracts.installation_fee` es NULL congela la instalación de la copia del plan del
+   * contrato (nunca la del catálogo) con auditoría; un valor existente (incluido `0`) no se toca.
    */
   abstract freezeInstallationFeeIfMissing(
     contractId: string,

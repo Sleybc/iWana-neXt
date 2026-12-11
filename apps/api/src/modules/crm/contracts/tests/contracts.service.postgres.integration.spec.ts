@@ -37,6 +37,7 @@ import { ContractsController } from '../contracts.controller';
 import { BillingCyclesController } from '../billing-cycles.controller';
 import { MediaController } from '../../../media/media.controller';
 import { ContractsService } from '../contracts.service';
+import { BillingContractFirstChargeAdapter } from '../billing-contract-first-charge.adapter';
 import { SubscriberFiscalCompletenessService } from '../../subscribers/subscriber-fiscal-completeness.service';
 import { SubscriberLifecycleService } from '../../subscribers/subscriber-lifecycle.service';
 import { Contract } from '../entities/contract.entity';
@@ -879,6 +880,43 @@ describeWithDb('Contratos: IVA por punto de servicio con PostgreSQL real', () =>
       qr.query(`SELECT installation_fee FROM contracts WHERE id = $1`, [contractId]),
     )) as Array<{ installation_fee: string }>;
     expect(row?.installation_fee).toBe('150000.00');
+
+    // Riesgos 297 y 298: tras subir también la tarifa mensual del catálogo, la copia del
+    // contrato (que leen el PDF y facturación) conserva lo pactado, y un primer cobro sin
+    // `installation_fee` toma la instalación de esa copia, no la del catálogo (175.000).
+    await runInTenantSchema(dataSource, testSchemaName, async (qr) => {
+      await qr.query(
+        `UPDATE catalog_price_history SET is_current = false, valid_to = now()
+          WHERE item_id = $1 AND customer_segment = 'RESIDENTIAL' AND is_current`,
+        [planId],
+      );
+      await qr.query(
+        `INSERT INTO catalog_price_history
+           (item_id, tenant_id, customer_segment, base_price, installation_fee, created_by)
+         VALUES ($1, $2, 'RESIDENTIAL', 95000, 180000, $3)`,
+        [planId, tenantId, actor.sub],
+      );
+      await qr.query(`UPDATE contracts SET installation_fee = NULL WHERE id = $1`, [contractId]);
+    });
+    const [copy] = (await runInTenantSchema(dataSource, testSchemaName, (qr) =>
+      qr.query(`SELECT plan_snapshot_json AS copy FROM contracts WHERE id = $1`, [contractId]),
+    )) as Array<{ copy: { monthlyPrice: number; installationFee: number } }>;
+    expect(copy?.copy).toMatchObject({ monthlyPrice: 90000, installationFee: 150000 });
+    const firstCharge = new BillingContractFirstChargeAdapter(
+      dataSource,
+      {} as never,
+      app.get(CommercialCatalogReadPort),
+      app.get(AuditService),
+      new ConfigService({
+        PII_ENCRYPTION_KEY: '56'.repeat(32),
+        MFA_ENCRYPTION_KEY: '56'.repeat(32),
+        PII_HASH_KEY: '57'.repeat(32),
+      }),
+    );
+    const frozen = await TenantContext.run(tenantContext(), () =>
+      firstCharge.freezeInstallationFeeIfMissing(contractId, actor.sub),
+    );
+    expect(frozen).toEqual({ outcome: 'FROZEN', amount: '150000.00' });
 
     // El segmento del contrato es el del titular: un titular PYME recibe la instalación PYME.
     await runInTenantSchema(dataSource, testSchemaName, (qr) =>

@@ -45,7 +45,7 @@ function emptySummary(): BillingGenerationSummary {
  * 1. Ancla: fecha civil de activación que entrega CRM por su puerto (evento de activación,
  *    `start_date` o `status_changed_at`, en ese orden).
  * 2. R4 y R7: mientras el contrato no tenga documentos fuera de BORRADOR, CRM congela antes el
- *    `installation_fee` vigente del plan si es NULL y los datos fiscales que falten.
+ *    `installation_fee` de la copia del plan del contrato si es NULL y los datos fiscales que falten.
  * 3. Primer cobro por la ruta `firstChargeFrom` de ADR-109 (con la línea de instalación).
  * 4. Puesta al día: genera cada periodo posterior cuya generación ya llegó, hasta el vigente.
  * 5. Con periodos previos, regulariza sus borradores: desbloquea SIN_DATOS_FISCALES (R7) y

@@ -316,6 +316,23 @@ describe('ContractsService.changePlan', () => {
       response: { code: 'PLAN_PRICE_REQUIRED' },
     });
   });
+  it.each([NaN, -1, Infinity])(
+    'DRAFT rechaza una instalación inválida del plan nuevo (%s) sin guardar',
+    async (installationFee) => {
+      catalog.createSnapshot.mockResolvedValue({ ...snapshot, installationFee });
+      await expect(service.changePlan(contract.id, command)).rejects.toMatchObject({
+        status: 422,
+        response: { code: 'PLAN_PRICE_REQUIRED' },
+      });
+    },
+  );
+  it('ACTIVE: la copia nueva conserva la instalación de la anterior y nunca la del plan nuevo', async () => {
+    contract.status = ContractStatus.ACTIVE;
+    contract.planSnapshotJson = { name: 'Anterior', monthlyPrice: 1, installationFee: '40000' };
+    catalog.createSnapshot.mockResolvedValue({ ...snapshot, installationFee: 120_000 });
+    const result = await service.changePlan(contract.id, command);
+    expect(result.planSnapshotJson).toMatchObject({ installationFee: '40000' });
+  });
   it('propaga el error de auditoría para revertir la transacción', async () => {
     audit.logWithin.mockRejectedValue(new Error('Auditoría no disponible'));
     await expect(service.changePlan(contract.id, command)).rejects.toThrow(

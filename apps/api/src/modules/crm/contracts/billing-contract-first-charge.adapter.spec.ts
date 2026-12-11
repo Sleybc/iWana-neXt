@@ -98,8 +98,9 @@ describe('BillingContractFirstChargeAdapter', () => {
   describe('freezeInstallationFeeIfMissing', () => {
     const row = (overrides: Record<string, unknown> = {}) => ({
       installation_fee: null,
+      copy: { name: 'Plan', installationFee: '50000' },
+      import_batch_id: null,
       plan_id: '34648e27-4540-4529-a089-3e3b4fb23bd5',
-      segment: 'RESIDENTIAL',
       anonymized: false,
       ...overrides,
     });
@@ -114,19 +115,64 @@ describe('BillingContractFirstChargeAdapter', () => {
       expect(query).toHaveBeenCalledTimes(1);
     });
 
-    it('UNRESOLVED si el plan no tiene precio vigente', async () => {
-      query.mockResolvedValueOnce([row()]);
-      catalog.createSnapshot.mockRejectedValueOnce(new NotFoundException());
+    it.each([undefined, null, '', 'abc', '-1', -1, '1e3', '0x1F4', ' 5', '5 '])(
+      'UNRESOLVED sin instalación pactada válida en la copia (%p) y sin consultar el catálogo',
+      async (pactado) => {
+        query.mockResolvedValueOnce([row({ copy: { name: 'Plan', installationFee: pactado } })]);
+        expect(await run(() => adapter.freezeInstallationFeeIfMissing(contractId, 'u'))).toEqual({
+          outcome: 'UNRESOLVED',
+          amount: null,
+        });
+        expect(catalog.createSnapshot).not.toHaveBeenCalled();
+        expect(audit.logWithin).not.toHaveBeenCalled();
+      },
+    );
+
+    it('NOT_APPLICABLE en un contrato importado de UISP sin instalación propia, aunque la copia traiga la del catálogo', async () => {
+      query.mockResolvedValueOnce([
+        row({
+          copy: { name: 'Plan', installationFee: 50000, importedFrom: 'UISP' },
+          import_batch_id: 'lote-1',
+        }),
+      ]);
       expect(await run(() => adapter.freezeInstallationFeeIfMissing(contractId, 'u'))).toEqual({
-        outcome: 'UNRESOLVED',
+        outcome: 'NOT_APPLICABLE',
         amount: null,
       });
+      expect(query).toHaveBeenCalledTimes(1);
       expect(audit.logWithin).not.toHaveBeenCalled();
     });
 
-    it('congela el vigente, sube la versión y audita', async () => {
+    it('la marca sin lote de importación no exime: cobra la instalación de la copia (N-2)', async () => {
+      query
+        .mockResolvedValueOnce([
+          row({
+            copy: { name: 'Plan', installationFee: 50000, importedFrom: 'UISP' },
+            import_batch_id: null,
+          }),
+        ])
+        .mockResolvedValueOnce([[], 1]);
+      expect(await run(() => adapter.freezeInstallationFeeIfMissing(contractId, 'u'))).toEqual({
+        outcome: 'FROZEN',
+        amount: '50000.00',
+      });
+    });
+
+    it('una instalación pactada de 0 congela 0.00', async () => {
+      query
+        .mockResolvedValueOnce([row({ copy: { installationFee: '0' } })])
+        .mockResolvedValueOnce([[], 1]);
+      expect(await run(() => adapter.freezeInstallationFeeIfMissing(contractId, 'u'))).toEqual({
+        outcome: 'FROZEN',
+        amount: '0.00',
+      });
+    });
+
+    it('congela la instalación pactada (no la del catálogo), sube la versión y audita', async () => {
       query.mockResolvedValueOnce([row()]).mockResolvedValueOnce([[], 1]);
-      catalog.createSnapshot.mockResolvedValueOnce({ installationFee: 50000 });
+      // El catálogo del día tiene otro precio; el IVA se lee con `getItemVatTreatments` y el monto
+      // nunca sale del catálogo.
+      catalog.createSnapshot.mockResolvedValue({ installationFee: 99999 });
       expect(await run(() => adapter.freezeInstallationFeeIfMissing(contractId, 'u'))).toEqual({
         outcome: 'FROZEN',
         amount: '50000.00',
@@ -148,7 +194,11 @@ describe('BillingContractFirstChargeAdapter', () => {
         expect.objectContaining({
           entityType: 'Contract',
           oldValue: { installationFee: null },
-          newValue: { installationFee: '50000.00', reason: 'PRIMER_COBRO_CONTRATO_HEREDADO' },
+          newValue: {
+            installationFee: '50000.00',
+            reason: 'PRIMER_COBRO_CONTRATO_HEREDADO',
+            source: 'PLAN_SNAPSHOT',
+          },
         }),
         expect.anything(),
       );
@@ -156,7 +206,6 @@ describe('BillingContractFirstChargeAdapter', () => {
 
     it('falla si otra escritura fijó el cargo entre la lectura y la actualización', async () => {
       query.mockResolvedValueOnce([row()]).mockResolvedValueOnce([[], 0]);
-      catalog.createSnapshot.mockResolvedValueOnce({ installationFee: 50000 });
       await expect(
         run(() => adapter.freezeInstallationFeeIfMissing(contractId, 'u')),
       ).rejects.toThrow('cambió');

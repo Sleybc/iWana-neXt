@@ -238,6 +238,8 @@ const CONTRACT_EXTRA_FIELD_GROUPS = {
   fiscalDocumentEncrypted: 'DOCUMENT',
   fiscalDocumentHmac: 'DOCUMENT',
   terminatedAt: 'NONE',
+  // Lote de la importación de UISP: identificador interno, sin dato personal.
+  importBatchId: 'NONE',
 } as const satisfies Record<string, CrmFieldGroup>;
 
 /** Líneas de la cronología y del bootstrap que llevan texto libre del asesor sobre el titular. */

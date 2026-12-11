@@ -172,8 +172,8 @@ export class ContractResponseDto {
     nullable: true,
     minimum: 0,
     description:
-      'Cargo de instalación congelado al crear el contrato (installation_fee vigente del plan y ' +
-      'segmento). Null en contratos heredados o sin precio vigente.',
+      'Cargo de instalación congelado al crear el contrato (de la copia del plan). Null en ' +
+      'contratos heredados o importados sin instalación pactada.',
   })
   installationFee: number | null;
 

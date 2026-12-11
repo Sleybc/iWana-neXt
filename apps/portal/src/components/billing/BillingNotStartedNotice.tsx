@@ -51,8 +51,10 @@ export function firstChargeResultMessage(result: BillingFirstChargeResult): Resu
     );
   } else if (installationFee.outcome === 'UNRESOLVED') {
     parts.push(
-      'El plan no tiene un cargo de instalación vigente para este servicio, así que no se incluyó.',
+      'Este servicio no tiene una instalación pactada; el primer cobro sale sin instalación.',
     );
+  } else if (installationFee.outcome === 'NOT_APPLICABLE') {
+    parts.push('No se cobra instalación en este servicio.');
   }
   if (fiscalData.outcome === 'FROZEN') {
     parts.push('Se tomaron de la ficha los datos fiscales que le faltaban al contrato.');
@@ -178,7 +180,7 @@ export function BillingNotStartedNotice({
       {target ? (
         <BillingConfirmation
           title={FIRST_CHARGE_ACTION}
-          description={`Se cobrará ${target.alias ? `«${target.alias}»` : 'este contrato'} desde la activación del contrato, con los periodos vencidos hasta hoy. Si el contrato no tiene cargo de instalación, se fijará el vigente del plan y saldrá en el primer cobro.`}
+          description={`Se cobrará ${target.alias ? `«${target.alias}»` : 'este contrato'} desde la activación del contrato, con los periodos vencidos hasta hoy. Se incluye la instalación pactada en el contrato; si no tiene una, el primer cobro sale sin instalación.`}
           confirm={FIRST_CHARGE_ACTION}
           onClose={() => setTarget(null)}
           onConfirm={async (key) => {

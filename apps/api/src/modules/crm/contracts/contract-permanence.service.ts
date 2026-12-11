@@ -21,6 +21,8 @@ import {
   shiftPermanenceEndDate,
 } from './utils/permanence-schedule.util';
 
+import { agreedInstallationFee } from './utils/plan-installation-fee.util';
+
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 
 /** Vista de lectura: permanencia del contrato y oferta vigente del plan. */
@@ -32,7 +34,7 @@ export interface ContractPermanenceView {
   permanence: ContractPermanence;
   /**
    * Oferta actual del plan del contrato para su segmento; null si el plan no está en el catálogo.
-   * `installationFee` es el congelado en el contrato si lo tiene; si no, el vigente.
+   * `installationFee` es la pactada del contrato (columna o copia del plan); null si no hay.
    */
   planOffer: PlanPermanenceOffer | null;
 }
@@ -226,6 +228,8 @@ export class ContractPermanenceService {
         subscriberId: true,
         customerSegment: true,
         installationFee: true,
+        planSnapshotJson: true,
+        importBatchId: true,
       },
       ...(lock ? { lock: { mode: 'pessimistic_write' as const } } : {}),
     });
@@ -240,8 +244,14 @@ export class ContractPermanenceService {
     if (!UUID_PATTERN.test(contract.planId)) return null;
     const segment = contract.customerSegment ?? (await this.subscriberSegment(manager, contract));
     const offer = await this.planOfferPort.getOffer(contract.planId, { manager, segment });
-    if (!offer || contract.installationFee === null) return offer;
-    return { ...offer, installationFee: contract.installationFee };
+    if (!offer) return offer;
+    // Instalación pactada del contrato (columna o copia del plan); nunca la del catálogo del día.
+    const agreed = agreedInstallationFee(
+      contract.installationFee,
+      contract.planSnapshotJson,
+      contract.importBatchId,
+    );
+    return { ...offer, installationFee: agreed?.amount ?? null };
   }
 
   private async subscriberSegment(
@@ -258,5 +268,12 @@ export class ContractPermanenceService {
 
 type ContractForPermanence = Pick<
   Contract,
-  'id' | 'status' | 'planId' | 'subscriberId' | 'customerSegment' | 'installationFee'
+  | 'id'
+  | 'status'
+  | 'planId'
+  | 'subscriberId'
+  | 'customerSegment'
+  | 'installationFee'
+  | 'planSnapshotJson'
+  | 'importBatchId'
 >;

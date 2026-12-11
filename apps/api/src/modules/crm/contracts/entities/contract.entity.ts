@@ -131,8 +131,8 @@ export class Contract {
   paymentMethod: string | null;
 
   /**
-   * Cargo de instalación congelado al crear el contrato (`installation_fee` vigente del plan y
-   * segmento; migración 191). Null en contratos heredados o sin precio vigente.
+   * Cargo de instalación congelado al crear el contrato (de la copia del plan; migración 191).
+   * Null en contratos heredados o importados sin instalación pactada.
    */
   @Column({
     type: 'numeric',
@@ -168,6 +168,10 @@ export class Contract {
    */
   @Column({ type: 'uuid', name: 'source_expediente_id', nullable: true })
   sourceExpedienteId?: string | null;
+
+  /** Lote de la importación de UISP; null en contratos creados en el sistema. */
+  @Column({ type: 'uuid', name: 'import_batch_id', nullable: true })
+  importBatchId?: string | null;
 
   @Column({ type: 'varchar', length: 200, name: 'fiscal_name', nullable: true })
   fiscalName: string | null;

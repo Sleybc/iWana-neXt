@@ -376,7 +376,9 @@ export class CrmMigrationImportAdapter extends MigrationCrmImportPort {
           ? input.individualPrice
           : snapshot.monthlyPrice,
       snapshotAt: snapshot.snapshotAt.toISOString(),
-      importedFrom: 'UISP',
+      // Solo un servicio ya instalado en UISP queda exento de instalación; uno en borrador
+      // aún no se instaló y cobra la de su copia.
+      ...(input.status === 'DRAFT' ? {} : { importedFrom: 'UISP' }),
     };
     const residential = input.personType === 'NATURAL' && input.stratum !== null;
     const terminatedAt =

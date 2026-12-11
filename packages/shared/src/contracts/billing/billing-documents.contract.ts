@@ -252,9 +252,11 @@ export const BILLING_FIRST_CHARGE_ANCHOR_SOURCES = [
 export type BillingFirstChargeAnchorSource = (typeof BILLING_FIRST_CHARGE_ANCHOR_SOURCES)[number];
 
 /**
- * Resultado del congelamiento del cargo de instalación (R4): `FROZEN` lo congeló ahora,
- * `ALREADY_SET` el contrato ya lo tenía (incluido `0`), `UNRESOLVED` el plan no tiene precio
- * vigente para el segmento y `NOT_APPLICABLE` el contrato ya tenía periodos.
+ * Resultado del congelamiento del cargo de instalación (R4): `FROZEN` lo congeló ahora desde
+ * la copia del plan del contrato, `ALREADY_SET` el contrato ya lo tenía (incluido `0`),
+ * `UNRESOLVED` la copia no trae una instalación pactada válida (contrato antiguo) y
+ * `NOT_APPLICABLE` no se cobra instalación: el contrato ya tenía periodos o se importó ya
+ * instalado desde UISP.
  */
 export const BILLING_FIRST_CHARGE_INSTALLATION_OUTCOMES = [
   'FROZEN',

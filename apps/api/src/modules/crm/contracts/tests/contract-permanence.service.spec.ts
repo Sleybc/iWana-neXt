@@ -46,6 +46,8 @@ function build(options: {
   offer?: PlanPermanenceOffer | null;
   planId?: string;
   installationFee?: number | null;
+  /** Instalación de la copia del plan; por defecto 200.000 (null/undefined explícito: sin ella). */
+  copyInstallationFee?: number | string | null;
   customerSegment?: CustomerSegment | null;
   subscriberSegment?: CustomerSegment | null;
 }) {
@@ -59,6 +61,10 @@ function build(options: {
           subscriberId: '55555555-5555-4555-8555-555555555555',
           customerSegment: options.customerSegment ?? null,
           installationFee: options.installationFee === undefined ? null : options.installationFee,
+          planSnapshotJson: {
+            installationFee:
+              options.copyInstallationFee === undefined ? 200_000 : options.copyInstallationFee,
+          },
         };
   const manager = {
     findOne: jest.fn(async (entity: unknown) => {
@@ -232,11 +238,26 @@ describe('ContractPermanenceService (bloque H)', () => {
       expect(view.planOffer?.installationFee).toBe(180_000);
     });
 
-    it('contrato heredado sin valor congelado usa el vigente del plan', async () => {
-      const { service } = build({ installationFee: null });
+    it('contrato heredado sin valor congelado usa la instalación de su copia, no la del catálogo', async () => {
+      const { service } = build({
+        installationFee: null,
+        copyInstallationFee: '150000',
+        offer: { ...OFFER, installationFee: 999_999 },
+      });
       const view = await inTenant(() => service.set(CONTRACT_ID, true, ACTOR));
-      expect(view.permanence.connectionFee).toBe(200_000);
+      expect(view.planOffer?.installationFee).toBe(150_000);
+      expect(view.permanence.connectionFee).toBe(150_000);
     });
+
+    it.each([null, 'abc', '1e3', '-1'])(
+      '409 CONTRACT_INSTALLATION_FEE_REQUIRED sin columna ni copia válida (%p), aunque el catálogo tenga cargo',
+      async (copyInstallationFee) => {
+        const { service } = build({ installationFee: null, copyInstallationFee });
+        await expect(inTenant(() => service.set(CONTRACT_ID, true, ACTOR))).rejects.toMatchObject({
+          response: { code: 'CONTRACT_INSTALLATION_FEE_REQUIRED' },
+        });
+      },
+    );
 
     it('409 PERMANENCE_EXCEEDS_INSTALLATION_FEE si el valor supera el cargo congelado', async () => {
       const { service, manager } = build({ installationFee: 100_000 });
@@ -247,7 +268,7 @@ describe('ContractPermanenceService (bloque H)', () => {
     });
 
     it('409 CONTRACT_INSTALLATION_FEE_REQUIRED sin cargo congelado ni vigente', async () => {
-      const { service } = build({ offer: { ...OFFER, installationFee: null } });
+      const { service } = build({ copyInstallationFee: null });
       await expect(inTenant(() => service.set(CONTRACT_ID, true, ACTOR))).rejects.toMatchObject({
         response: { code: 'CONTRACT_INSTALLATION_FEE_REQUIRED' },
       });

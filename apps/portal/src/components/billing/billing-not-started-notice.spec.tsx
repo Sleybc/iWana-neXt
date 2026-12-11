@@ -375,7 +375,7 @@ describe('firstChargeResultMessage', () => {
     );
   });
 
-  it('plan sin cargo vigente y documentos incompletos: aviso de revisión', () => {
+  it('instalación sin pactar y documentos incompletos: aviso de revisión', () => {
     const message = firstChargeResultMessage(
       firstCharge({
         installationFee: { outcome: 'UNRESOLVED', amount: null },
@@ -384,11 +384,14 @@ describe('firstChargeResultMessage', () => {
     );
     expect(message.variant).toBe('warning');
     expect(message.title).toBe('Se generaron 2 facturas');
-    expect(message.description).toContain('no se incluyó');
+    expect(message.description).toContain(
+      'Este servicio no tiene una instalación pactada; el primer cobro sale sin instalación.',
+    );
+    expect(message.description).not.toMatch(/UNRESOLVED|catálogo|plan no tiene/u);
     expect(message.description).toContain('revísalas en Facturación');
   });
 
-  it('repetida sobre un contrato con periodos: no duplica y lo dice', () => {
+  it('repetida sobre un contrato con periodos o ya instalado: no duplica y avisa sin afirmar la causa', () => {
     const message = firstChargeResultMessage(
       firstCharge({
         anchorDate: null,
@@ -400,7 +403,7 @@ describe('firstChargeResultMessage', () => {
     expect(message).toEqual({
       variant: 'warning',
       title: 'El contrato ya tenía facturas generadas',
-      description: '',
+      description: 'No se cobra instalación en este servicio.',
     });
   });
 

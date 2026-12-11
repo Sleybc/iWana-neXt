@@ -1,3 +1,4 @@
+import { BillingContractFirstChargeAdapter } from '../billing-contract-first-charge.adapter';
 import { randomUUID } from 'node:crypto';
 import { ConfigService } from '@nestjs/config';
 import { DataSource } from 'typeorm';
@@ -58,7 +59,8 @@ describeWithDb('Cambio de plan: PostgreSQL y auditoría atómica en schema sint�
     uploadSpeed: 200,
     technology: 'FIBER',
     monthlyPrice: 80000,
-    installationFee: 0,
+    // Distinta de 0: un cero escondería que el contrato activo no debe tomar la del plan nuevo.
+    installationFee: 75000,
     vatConcept: VatConcept.INTERNET_ACCESS,
     networkType: NetworkType.FIXED,
     snapshotAt: new Date('2026-10-30T12:00:00.000Z'),
@@ -241,6 +243,14 @@ describeWithDb('Cambio de plan: PostgreSQL y auditoría atómica en schema sint�
       const saved = await persisted(contract.id);
       expect(saved.planId).toBe('plan-new');
       expect(saved.planSnapshotJson).toMatchObject({ monthlyPrice: 80000, downloadSpeed: 500 });
+      if (status === ContractStatus.DRAFT) {
+        expect(saved.planSnapshotJson).toMatchObject({ installationFee: 75000 });
+        expect(saved.installationFee).toBe(75000);
+      } else {
+        // La instalación ya ocurrió: la copia nueva no toma la del plan nuevo.
+        expect(saved.planSnapshotJson).not.toHaveProperty('installationFee');
+        expect(saved.installationFee).toBeNull();
+      }
       expect(result.updatedAt.getTime()).toBeGreaterThan(contract.updatedAt.getTime());
       if (status === ContractStatus.ACTIVE)
         expect(saved.vatSnapshot).toMatchObject({ ratePercent: 19 });
@@ -264,6 +274,64 @@ describeWithDb('Cambio de plan: PostgreSQL y auditoría atómica en schema sint�
       );
     },
   );
+  it('riesgo 297: en ACTIVE el cambio de plan conserva la instalación pactada o ninguna, y el primer cobro la respeta', async () => {
+    const firstCharge = new BillingContractFirstChargeAdapter(
+      dataSource,
+      {} as never,
+      catalog as unknown as CommercialCatalogReadPort,
+      audit,
+      config,
+    );
+    // Sin instalación en la copia ni en la columna: sigue sin dato aunque el plan nuevo la tenga.
+    const sinDato = await fixture(ContractStatus.ACTIVE);
+    await inContext(() => service.changePlan(sinDato.id, command(sinDato), actorId));
+    expect((await persisted(sinDato.id)).planSnapshotJson).not.toHaveProperty('installationFee');
+    expect(
+      await inContext(() => firstCharge.freezeInstallationFeeIfMissing(sinDato.id, actorId)),
+    ).toEqual({ outcome: 'UNRESOLVED', amount: null });
+
+    // Con la pactada X en la copia anterior: se conserva X, no la del plan nuevo (75.000).
+    const conDato = await fixture(ContractStatus.ACTIVE);
+    await runInTenantSchema(dataSource, schemaName, (qr) =>
+      qr.query(
+        `UPDATE contracts
+            SET plan_snapshot_json = plan_snapshot_json || '{"installationFee": 120000}'::jsonb
+          WHERE id = $1`,
+        [conDato.id],
+      ),
+    );
+    const current = await persisted(conDato.id);
+    await inContext(() => service.changePlan(conDato.id, command(current), actorId));
+    const saved = await persisted(conDato.id);
+    expect(saved.planSnapshotJson).toMatchObject({ monthlyPrice: 80000, installationFee: 120000 });
+    expect(
+      await inContext(() => firstCharge.freezeInstallationFeeIfMissing(conDato.id, actorId)),
+    ).toEqual({ outcome: 'FROZEN', amount: '120000.00' });
+  });
+
+  it('riesgo 297 (N-1): un importado en borrador cobra la instalación de su copia, también tras cambiar de plan', async () => {
+    const firstCharge = new BillingContractFirstChargeAdapter(
+      dataSource,
+      {} as never,
+      catalog as unknown as CommercialCatalogReadPort,
+      audit,
+      config,
+    );
+    const imported = await fixture(ContractStatus.DRAFT);
+    await runInTenantSchema(dataSource, schemaName, (qr) =>
+      qr.query(`UPDATE contracts SET import_batch_id = $2 WHERE id = $1`, [
+        imported.id,
+        randomUUID(),
+      ]),
+    );
+    const current = await persisted(imported.id);
+    await inContext(() => service.changePlan(imported.id, command(current), actorId));
+    expect((await persisted(imported.id)).planSnapshotJson).not.toHaveProperty('importedFrom');
+    expect(
+      await inContext(() => firstCharge.freezeInstallationFeeIfMissing(imported.id, actorId)),
+    ).toEqual({ outcome: 'ALREADY_SET', amount: '75000.00' }); // el borrador ya la congeló
+  });
+
   it('R4: en DRAFT con permanencia aceptada, cambiar a un plan con menor cargo la anula y audita', async () => {
     const contract = await fixture(ContractStatus.DRAFT);
     await runInTenantSchema(dataSource, schemaName, async (qr) => {
@@ -396,7 +464,11 @@ describeWithDb('Cambio de plan: PostgreSQL y auditoría atómica en schema sint�
         expect(secondOutcome.error).toBeUndefined();
         expect(secondOutcome.value?.alias).toBe('Edici�n concurrente');
         expect(saved.planId).toBe('plan-new');
-        expect(saved.planSnapshotJson).toMatchObject({ monthlyPrice: 80000, downloadSpeed: 500 });
+        expect(saved.planSnapshotJson).toMatchObject({
+          monthlyPrice: 80000,
+          downloadSpeed: 500,
+          installationFee: 75000,
+        });
         expect(await audits(contract.id)).toHaveLength(1);
       } else {
         expect(firstOutcome.error).toBeUndefined();

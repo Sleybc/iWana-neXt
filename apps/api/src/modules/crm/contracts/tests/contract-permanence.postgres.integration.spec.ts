@@ -70,6 +70,8 @@ describeWithDb('Permanencia mínima (bloque H) con PostgreSQL real', () => {
     planId: string,
     status = ContractStatus.DRAFT,
     installationFee: number | null = null,
+    copyInstallationFee?: number,
+    importBatchId?: string,
   ): Promise<string> {
     const subscriberId = randomUUID();
     const tag = subscriberId.slice(0, 8);
@@ -104,10 +106,14 @@ describeWithDb('Permanencia mínima (bloque H) con PostgreSQL real', () => {
           quoteId: null,
           subscriberId,
           planId,
-          planSnapshotJson: { id: planId },
+          planSnapshotJson: {
+            id: planId,
+            ...(copyInstallationFee === undefined ? {} : { installationFee: copyInstallationFee }),
+          },
           status,
           customerSegment: CustomerSegment.RESIDENTIAL,
           installationFee,
+          importBatchId: importBatchId ?? null,
           alias: 'Servicio permanencia',
           additionalProductIds: [],
           additionalServiceIds: [],
@@ -252,6 +258,62 @@ describeWithDb('Permanencia mínima (bloque H) con PostgreSQL real', () => {
     });
   });
 
+  it('riesgo 297 (M-1): sin columna la permanencia usa la copia del plan, no el catálogo; sin ninguna, 409', async () => {
+    const planId = await insertPlan(200_000);
+    await inTenant(() =>
+      plans.updateOffer(
+        planId,
+        { offersPermanence: true, months: 12, discountedOrDeferredAmount: 120_000 },
+        actorId,
+      ),
+    );
+    const withCopy = await insertContract(planId, ContractStatus.DRAFT, null, 150_000);
+    const view = await inTenant(() => permanence.set(withCopy, true, actorId));
+    expect(view.planOffer?.installationFee).toBe(150_000);
+    expect(view.permanence.connectionFee).toBe(150_000);
+
+    const withoutAny = await insertContract(planId);
+    await expect(inTenant(() => permanence.set(withoutAny, true, actorId))).rejects.toMatchObject({
+      response: { code: 'CONTRACT_INSTALLATION_FEE_REQUIRED' },
+    });
+  });
+
+  it('riesgo 297 (N-1): un importado de UISP que estaba en borrador (sin marca) acepta permanencia con la instalación de su copia', async () => {
+    const planId = await insertPlan(200_000);
+    await inTenant(() =>
+      plans.updateOffer(
+        planId,
+        { offersPermanence: true, months: 12, discountedOrDeferredAmount: 120_000 },
+        actorId,
+      ),
+    );
+    const imported = await insertContract(
+      planId,
+      ContractStatus.DRAFT,
+      null,
+      150_000,
+      randomUUID(),
+    );
+    const view = await inTenant(() => permanence.set(imported, true, actorId));
+    expect(view.permanence.connectionFee).toBe(150_000);
+
+    // Importado ya instalado (con marca y lote): sin instalación propia no hay cargo que aplicar.
+    const installed = await insertContract(
+      planId,
+      ContractStatus.DRAFT,
+      null,
+      150_000,
+      randomUUID(),
+    );
+    await q(
+      `UPDATE contracts SET plan_snapshot_json = plan_snapshot_json || '{"importedFrom":"UISP"}'::jsonb WHERE id = $1`,
+      [installed],
+    );
+    await expect(inTenant(() => permanence.set(installed, true, actorId))).rejects.toMatchObject({
+      response: { code: 'CONTRACT_INSTALLATION_FEE_REQUIRED' },
+    });
+  });
+
   it('flujo completo: oferta → aceptación en DRAFT → activación → suspensión', async () => {
     const planId = await insertPlan(200_000);
     await inTenant(() =>
@@ -265,7 +327,8 @@ describeWithDb('Permanencia mínima (bloque H) con PostgreSQL real', () => {
         actorId,
       ),
     );
-    const contractId = await insertContract(planId);
+    // Sin columna: la instalación pactada sale de la copia del plan (200.000).
+    const contractId = await insertContract(planId, ContractStatus.DRAFT, null, 200_000);
 
     const accepted = await inTenant(() => permanence.set(contractId, true, actorId));
     expect(accepted.permanence).toMatchObject({

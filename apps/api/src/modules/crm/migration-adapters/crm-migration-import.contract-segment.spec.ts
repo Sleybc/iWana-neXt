@@ -77,3 +77,23 @@ describe('CrmMigrationImportAdapter.createContract — segmento del titular (B-3
     expect(calls.some((call) => call.sql.includes('INSERT INTO contracts'))).toBe(false);
   });
 });
+
+describe('CrmMigrationImportAdapter.createContract — marca de instalación exenta (N-1)', () => {
+  const copyOf = async (status: ImportedContractInput['status']) => {
+    const { adapter, calls, ctx } = setup('RESIDENTIAL');
+    await adapter.createContract(ctx, { ...input, status });
+    const insert = calls.find((call) => call.sql.includes('INSERT INTO contracts'))!;
+    return JSON.parse(insert.params[3] as string) as Record<string, unknown>;
+  };
+
+  it.each(['ACTIVE', 'SUSPENDED', 'TERMINATED'] as const)(
+    'un servicio %s ya instalado queda marcado de UISP',
+    async (status) => {
+      expect(await copyOf(status)).toMatchObject({ importedFrom: 'UISP' });
+    },
+  );
+
+  it('un servicio en borrador no se marca: cobra la instalación de su copia', async () => {
+    expect(await copyOf('DRAFT')).not.toHaveProperty('importedFrom');
+  });
+});

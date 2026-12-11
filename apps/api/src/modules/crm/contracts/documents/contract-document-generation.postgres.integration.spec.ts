@@ -1,8 +1,8 @@
+import { decryptAes256Gcm } from '../../../../common/crypto/aes-gcm.util';
 import { randomUUID } from 'node:crypto';
 import { ConfigService } from '@nestjs/config';
 import { DataSource } from 'typeorm';
 import { AuditLog, TenantContext, dataSourceOptions, runInTenantSchema } from '@iwana/db';
-import { NetworkType, VatConcept } from '@iwana/shared';
 import { AuditService } from '../../../audit/audit.service';
 import { PlatformAuditService } from '../../../audit/platform-audit.service';
 import { ContractStatus } from '../../enums/contract-status.enum';
@@ -21,6 +21,10 @@ const describeWithDb =
  * (schema sintético con todas las migraciones tenant): PENDING con snapshot cifrado,
  * idempotencia por versión, motivos FAILED y CHECK de la migración 186.
  */
+const PII_KEY_HEX = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+// Copia pactada: el catálogo del día no interviene en el PDF (riesgo 298).
+const AGREED_PLAN = { name: 'Fibra pactada', monthlyPrice: '65000.00', technology: 'FIBER' };
+
 describeWithDb('Generación del contrato: PostgreSQL en schema sintético', () => {
   let dataSource: DataSource;
   let service: ContractDocumentGenerationService;
@@ -52,7 +56,10 @@ describeWithDb('Generación del contrato: PostgreSQL en schema sintético', () =
     updatedAt: null,
   };
 
-  async function fixture(): Promise<string> {
+  async function fixture(
+    planSnapshotJson: Record<string, unknown> = AGREED_PLAN,
+    installationFee: number | null = null,
+  ): Promise<string> {
     const subscriberId = randomUUID();
     const contractId = randomUUID();
     await runInTenantSchema(dataSource, schemaName, async (qr) => {
@@ -84,6 +91,8 @@ describeWithDb('Generación del contrato: PostgreSQL en schema sintético', () =
       installationCity: null,
       installationDepartment: null,
       vatSnapshot: null,
+      installationFee,
+      planSnapshotJson,
     });
     orders.getExecutionSnapshot.mockResolvedValue({
       isAnnulled: false,
@@ -157,27 +166,13 @@ describeWithDb('Generación del contrato: PostgreSQL en schema sintético', () =
           planOffer: null,
         }),
       } as never,
-      {
-        createSnapshot: jest.fn().mockResolvedValue({
-          planId: 'plan-1',
-          name: 'Fibra 300',
-          downloadSpeed: 300,
-          uploadSpeed: 150,
-          technology: 'FIBER',
-          monthlyPrice: 80000,
-          installationFee: 0,
-          vatConcept: VatConcept.INTERNET_ACCESS,
-          networkType: NetworkType.FIXED,
-          snapshotAt: new Date(),
-        }),
-      } as never,
       { listInstalledAtCustomer: jest.fn().mockResolvedValue([]) } as never,
       operator as never,
       legalTexts as never,
       orders as never,
       audit,
       new ConfigService({
-        PII_ENCRYPTION_KEY: '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
+        PII_ENCRYPTION_KEY: PII_KEY_HEX,
         MFA_ENCRYPTION_KEY: 'fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210',
       }),
     );
@@ -224,6 +219,36 @@ describeWithDb('Generación del contrato: PostgreSQL en schema sintético', () =
       service.latest(contractId, orderId, { sub: actorId } as never, []),
     );
     expect(latest?.generationId).toBe(first.generationId);
+  });
+
+  it('riesgo 298: el snapshot cifrado lleva la tarifa pactada y sin copia no se genera', async () => {
+    const contractId = await fixture();
+    await inContext(() => service.request(contractId, orderId, { sub: actorId } as never, []));
+    const [stored] = await rows(contractId);
+    const snapshot = JSON.parse(
+      decryptAes256Gcm(stored!.snapshot_encrypted!, Buffer.from(PII_KEY_HEX, 'hex')),
+    ) as { service: { planName: string; monthlyPrice: number } };
+    expect(snapshot.service).toMatchObject({ planName: 'Fibra pactada', monthlyPrice: 65000 });
+
+    // Instalación efectiva: columna null y copia con valor => la de la copia; columna manda.
+    for (const [columna, esperada] of [
+      [null, 120000],
+      [90000, 90000],
+    ] as const) {
+      const id = await fixture({ ...AGREED_PLAN, installationFee: 120000 }, columna);
+      await inContext(() => service.request(id, orderId, { sub: actorId } as never, []));
+      const [row] = await rows(id);
+      const body = JSON.parse(
+        decryptAes256Gcm(row!.snapshot_encrypted!, Buffer.from(PII_KEY_HEX, 'hex')),
+      ) as { service: { installationFee: number } };
+      expect(body.service.installationFee).toBe(esperada);
+    }
+
+    const sinCopia = await fixture({});
+    await expect(
+      inContext(() => service.request(sinCopia, orderId, { sub: actorId } as never, [])),
+    ).rejects.toMatchObject({ response: { code: 'CONTRACT_PLAN_SNAPSHOT_MISSING' } });
+    expect(await rows(sinCopia)).toHaveLength(0);
   });
 
   it('registra FAILED OPERATOR_DATA_MISSING con la lista y permite una generación posterior', async () => {

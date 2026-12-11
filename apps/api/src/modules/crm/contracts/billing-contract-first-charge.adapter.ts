@@ -6,7 +6,6 @@ import {
   AuditAction,
   type BillingFirstChargeFiscalField,
   calculateNitVerificationDigit,
-  type CustomerSegment,
   parseExpedienteNit,
 } from '@iwana/shared';
 import { DataSource } from 'typeorm';
@@ -25,7 +24,7 @@ import {
 import { CommercialCatalogReadPort } from '../../commercial/ports/commercial-catalog-read.port';
 import { SettingsPriorityTenantReadPort } from '../../tenant/ports/settings-priority-tenant-read.port';
 import { getTenantLocalDate } from './billing-cycle-date.util';
-import { resolvePlanInstallationFee } from './utils/plan-installation-fee.util';
+import { agreedInstallationFee, isUispImported } from './utils/plan-installation-fee.util';
 import { freezeInstallationVat } from './utils/contract-item-vat.util';
 
 const CIVIL_DATE = /^\d{4}-\d{2}-\d{2}$/u;
@@ -41,8 +40,11 @@ interface AnchorRow {
 
 interface InstallationRow {
   installation_fee: string | null;
+  /** Copia del plan pactada (`plan_snapshot_json`). */
+  copy: Record<string, unknown> | null;
+  /** Lote de importación; null en contratos creados en el sistema. */
+  import_batch_id: string | null;
   plan_id: string;
-  segment: CustomerSegment | null;
   anonymized: boolean;
 }
 
@@ -70,8 +72,7 @@ function present(value: string | null | undefined): value is string {
 
 /**
  * Adaptador CRM del puerto «Generar primer cobro» (spec 2026-11-11 R3/R4/R7). Lee y escribe solo
- * tablas de CRM; el cargo vigente del plan sale del puerto de MOD06 con la misma regla que la
- * creación del contrato (`resolvePlanInstallationFee`).
+ * tablas de CRM; la instalación sale de la copia del plan del contrato, no del catálogo.
  */
 @Injectable()
 export class BillingContractFirstChargeAdapter extends BillingContractFirstChargePort {
@@ -142,7 +143,7 @@ export class BillingContractFirstChargeAdapter extends BillingContractFirstCharg
     return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
       const rows = (await qr.query(
         `SELECT c.installation_fee::text AS installation_fee, c.plan_id,
-                COALESCE(c.customer_segment::text, s.customer_segment::text) AS segment,
+                c.plan_snapshot_json AS copy, c.import_batch_id::text AS import_batch_id,
                 (s.anonymized_at IS NOT NULL OR s.anonymized_request_id IS NOT NULL) AS anonymized
            FROM contracts c
            JOIN subscribers s ON s.id = c.subscriber_id AND s.tenant_id = c.tenant_id
@@ -161,15 +162,15 @@ export class BillingContractFirstChargeAdapter extends BillingContractFirstCharg
       if (row.installation_fee != null) {
         return { outcome: 'ALREADY_SET', amount: row.installation_fee };
       }
-      const fee = await resolvePlanInstallationFee(
-        this.catalog,
-        { tenantId, schemaName },
-        qr.manager,
-        row.plan_id,
-        row.segment,
-      );
-      if (fee == null) return { outcome: 'UNRESOLVED', amount: null };
-      const amount = fee.toFixed(2);
+      // Riesgo 297: solo la instalación pactada (copia del plan); el catálogo del día nunca
+      // llega a un cobro. Un contrato importado de UISP no cobra instalación; sin dato válido
+      // (contrato antiguo) queda UNRESOLVED, que el portal avisa.
+      if (isUispImported(row.copy, row.import_batch_id))
+        return { outcome: 'NOT_APPLICABLE', amount: null };
+      const agreed = agreedInstallationFee(null, row.copy, row.import_batch_id);
+      if (!agreed) return { outcome: 'UNRESOLVED', amount: null };
+      const fee = agreed.amount;
+      const amount = (Math.round(fee * 100) / 100).toFixed(2);
       // Spec MOD14 2026-11-12 R2: el IVA de la instalación se congela con el cargo; uno ya
       // congelado no se toca.
       const installationVat = await freezeInstallationVat(
@@ -200,7 +201,11 @@ export class BillingContractFirstChargeAdapter extends BillingContractFirstCharg
           entityId: contractId,
           userId: actorId,
           oldValue: { installationFee: null },
-          newValue: { installationFee: amount, reason: 'PRIMER_COBRO_CONTRATO_HEREDADO' },
+          newValue: {
+            installationFee: amount,
+            reason: 'PRIMER_COBRO_CONTRATO_HEREDADO',
+            source: agreed.source,
+          },
         },
         qr.manager,
       );

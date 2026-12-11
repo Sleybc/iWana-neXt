@@ -33,7 +33,6 @@ import {
 } from '@iwana/shared';
 import { encryptAes256Gcm, loadPiiAesGcmKeyPair } from '../../../../common/crypto/aes-gcm.util';
 import { AuditService } from '../../../audit/audit.service';
-import { CommercialCatalogReadPort } from '../../../commercial/ports/commercial-catalog-read.port';
 import { InstalledEquipmentReadPort } from '../../../inventory/ports/installed-equipment-read.port';
 import { OperatorContractProfileReadPort } from '../../../organization/ports/operator-contract-profile-read.port';
 import { IPrivacyLegalTextReadPort } from '../../../privacy/ports/privacy-legal-text-read.port';
@@ -46,6 +45,7 @@ import { ContractStatus } from '../../enums/contract-status.enum';
 import { SubscribersService } from '../../subscribers/subscribers.service';
 import type { Subscriber } from '../../subscribers/entities/subscriber.entity';
 import { ContractPermanenceService } from '../contract-permanence.service';
+import { agreedInstallationFee, parseBillableAmount } from '../utils/plan-installation-fee.util';
 import { ContractsService } from '../contracts.service';
 import type { Contract } from '../entities/contract.entity';
 
@@ -106,6 +106,35 @@ export function snapshotDigest(snapshot: ContractDocumentSnapshot): string {
   return createHash('sha256').update(JSON.stringify(stable)).digest('hex');
 }
 
+interface AgreedPlan {
+  name: string;
+  technology: string | null;
+  downloadSpeed: number | null;
+  uploadSpeed: number | null;
+  monthlyPrice: number;
+}
+
+/** Copia del plan pactada en el contrato; sin nombre y tarifa válidos el PDF no se genera. */
+function readAgreedPlan(copy: Record<string, unknown> | null | undefined): AgreedPlan {
+  // Mismo criterio que facturación (`billing-contract-read.adapter.ts`): nombre y tarifa de la copia.
+  const monthlyPrice = parseBillableAmount(copy?.monthlyPrice ?? copy?.basePrice);
+  const name = copy?.name ?? copy?.planName;
+  if (typeof name !== 'string' || name.trim() === '' || monthlyPrice === null) {
+    throw new UnprocessableEntityException({
+      code: 'CONTRACT_PLAN_SNAPSHOT_MISSING',
+      message: 'El contrato no tiene la copia del plan con su tarifa pactada.',
+    });
+  }
+  const speed = (value: unknown) => (typeof value === 'number' ? value : NaN);
+  return {
+    name,
+    technology: typeof copy?.technology === 'string' ? copy.technology : null,
+    downloadSpeed: speed(copy?.downloadSpeed),
+    uploadSpeed: speed(copy?.uploadSpeed),
+    monthlyPrice,
+  };
+}
+
 function round2(value: number): number {
   return Math.round(value * 100) / 100;
 }
@@ -131,7 +160,6 @@ export class ContractDocumentGenerationService {
     private readonly contractsService: ContractsService,
     private readonly subscribersService: SubscribersService,
     private readonly permanenceService: ContractPermanenceService,
-    private readonly commercialCatalogPort: CommercialCatalogReadPort,
     private readonly installedEquipmentPort: InstalledEquipmentReadPort,
     private readonly operatorProfilePort: OperatorContractProfileReadPort,
     @Inject(IPrivacyLegalTextReadPort)
@@ -371,17 +399,11 @@ export class ContractDocumentGenerationService {
     template: { id: string; version: string },
     operator: Awaited<ReturnType<OperatorContractProfileReadPort['getForTenant']>>,
   ): Promise<ContractDocumentSnapshot> {
-    const { tenantId, schemaName } = TenantContext.getOrThrow();
     const subscriber = (await this.subscribersService.findById(
       contract.subscriberId,
     )) as SubscriberWithPii;
-    const segment = contract.customerSegment ?? subscriber.customerSegment ?? undefined;
-    const plan = await this.commercialCatalogPort.createSnapshot(
-      tenantId,
-      schemaName,
-      contract.planId,
-      segment,
-    );
+    // Riesgo 298: el PDF muestra la copia del plan pactada en el contrato, nunca el catálogo del día.
+    const plan = readAgreedPlan(contract.planSnapshotJson);
     const equipment = await this.installedEquipmentPort.listInstalledAtCustomer(
       executionOrderId,
       contract.subscriberId,
@@ -432,7 +454,12 @@ export class ContractDocumentGenerationService {
         stratum: contract.installationStratum ?? subscriber.stratum ?? null,
         serviceUsage: contract.serviceUsage ?? null,
         // Mismo valor que la vista previa del alta y el cobro (CA-6): el congelado en el contrato.
-        installationFee: contract.installationFee ?? null,
+        installationFee:
+          agreedInstallationFee(
+            contract.installationFee,
+            contract.planSnapshotJson,
+            contract.importBatchId,
+          )?.amount ?? null,
         // IVA y adicionales congelados en el contrato (spec MOD14 2026-11-12): nunca el vigente.
         installationVat: contract.installationVatSnapshot
           ? {

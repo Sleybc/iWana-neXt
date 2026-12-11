@@ -109,6 +109,12 @@ describeDb('Contrato activo sin cobros — primer cobro (PostgreSQL real)', () =
     subscriberId?: string;
     status?: string;
     fee?: string | null;
+    /** Instalación pactada en la copia del plan; sin valor reproduce el contrato antiguo sin el dato. */
+    pactada?: number | string;
+    /** Marca de importación de la copia (`importedFrom`). */
+    importedFrom?: string;
+    /** Lote de importación (`import_batch_id`); sin valor, contrato creado en el sistema. */
+    importBatchId?: string;
     planId?: string;
     startDate?: string | null;
     statusChangedAt?: string | null;
@@ -122,9 +128,9 @@ describeDb('Contrato activo sin cobros — primer cobro (PostgreSQL real)', () =
     await sql(
       `INSERT INTO contracts (id,tenant_id,subscriber_id,status,billing_cycle_day,start_date,
                               status_changed_at,plan_id,plan_snapshot_json,vat_snapshot,
-                              fiscal_document,installation_fee,updated_at)
+                              fiscal_document,installation_fee,updated_at,import_batch_id)
        VALUES ($1,$2,$3,$4,$5,$6::date,$7::timestamptz,$8,$9::jsonb,$10::jsonb,$12,$11,
-               '2026-10-30T00:00:00Z')`,
+               '2026-10-30T00:00:00Z',$13)`,
       [
         contractId,
         tenantId,
@@ -134,10 +140,16 @@ describeDb('Contrato activo sin cobros — primer cobro (PostgreSQL real)', () =
         input.startDate ?? null,
         input.statusChangedAt === undefined ? '2026-10-30T23:49:05Z' : input.statusChangedAt,
         input.planId ?? PLAN_ID,
-        JSON.stringify({ name: 'Plan sintético', monthlyPrice: '100000.00' }),
+        JSON.stringify({
+          name: 'Plan sintético',
+          monthlyPrice: '100000.00',
+          ...(input.pactada === undefined ? {} : { installationFee: input.pactada }),
+          ...(input.importedFrom === undefined ? {} : { importedFrom: input.importedFrom }),
+        }),
         JSON.stringify(VAT),
         input.fee === undefined ? null : input.fee,
         input.fiscalDocument === undefined ? '900000001' : input.fiscalDocument,
+        input.importBatchId ?? null,
       ],
     );
     if (input.eventStart) {
@@ -333,7 +345,7 @@ describeDb('Contrato activo sin cobros — primer cobro (PostgreSQL real)', () =
   });
 
   it('CA-2 + CA-3 contrato heredado: congela la instalación, ancla en la activación y se pone al día', async () => {
-    const { contractId } = await seedContract({ fee: null });
+    const { contractId } = await seedContract({ fee: null, pactada: 40000 });
     const before = await contractRow(contractId);
 
     const result = await firstCharge(contractId);
@@ -342,7 +354,7 @@ describeDb('Contrato activo sin cobros — primer cobro (PostgreSQL real)', () =
       contractId,
       anchorDate: '2026-10-30',
       anchorSource: 'STATUS_CHANGED_AT',
-      installationFee: { outcome: 'FROZEN', amount: '50000.00' },
+      installationFee: { outcome: 'FROZEN', amount: '40000.00' },
       fiscalData: { outcome: 'FROZEN', frozenFields: ['NAME'], missingFields: ['ADDRESS'] },
       summary: expect.objectContaining({ generated: 2, failed: 0, existing: 0, blocked: 0 }),
       regularizedDrafts: { unblocked: 0, rescheduled: 0 },
@@ -360,10 +372,10 @@ describeDb('Contrato activo sin cobros — primer cobro (PostgreSQL real)', () =
       ['2026-11-01', '2026-11-01', 'PLAN'],
     ]);
     const install = (await lines(contractId)).find(({ kind }) => kind === 'INSTALACION');
-    expect(install?.base_amount).toBe('50000.00');
+    expect(install?.base_amount).toBe('40000.00');
 
     const after = await contractRow(contractId);
-    expect(after.installation_fee).toBe('50000.00');
+    expect(after.installation_fee).toBe('40000.00');
     // MOD14 R2: el IVA de la instalación se congela junto con el cargo del contrato heredado.
     const [frozenVat] = await sql<{ installation_vat_snapshot: Record<string, unknown> }>(
       'SELECT installation_vat_snapshot FROM contracts WHERE id = $1',
@@ -376,20 +388,20 @@ describeDb('Contrato activo sin cobros — primer cobro (PostgreSQL real)', () =
       source: 'DEFAULT',
     });
     expect(after.updated_at.getTime()).toBeGreaterThan(before.updated_at.getTime());
-    expect(catalog.createSnapshot).toHaveBeenCalledWith(
-      tenantId,
-      schemaName,
-      PLAN_ID,
-      'RESIDENTIAL',
-      expect.objectContaining({ manager: expect.anything() }),
-    );
+    // Riesgo 297: el catálogo del día vale 50.000, pero se cobra lo pactado (40.000) y el
+    // catálogo ni se consulta para el monto.
+    expect(catalog.createSnapshot).not.toHaveBeenCalled();
     expect(audit.logWithin).toHaveBeenCalledWith(
       expect.objectContaining({
         entityType: 'Contract',
         entityId: contractId,
         userId: actorId,
         oldValue: { installationFee: null },
-        newValue: { installationFee: '50000.00', reason: 'PRIMER_COBRO_CONTRATO_HEREDADO' },
+        newValue: {
+          installationFee: '40000.00',
+          reason: 'PRIMER_COBRO_CONTRATO_HEREDADO',
+          source: 'PLAN_SNAPSHOT',
+        },
       }),
       expect.anything(),
     );
@@ -400,7 +412,7 @@ describeDb('Contrato activo sin cobros — primer cobro (PostgreSQL real)', () =
   });
 
   it('CA-2 idempotencia: repetir (en serie y en paralelo) no duplica periodos ni instalación', async () => {
-    const { contractId } = await seedContract({ fee: null });
+    const { contractId } = await seedContract({ fee: null, pactada: 50000 });
     const [a, b] = await Promise.all([firstCharge(contractId), firstCharge(contractId)]);
     expect(a.summary.generated + b.summary.generated).toBe(2);
     const once = await counts(contractId);
@@ -459,8 +471,8 @@ describeDb('Contrato activo sin cobros — primer cobro (PostgreSQL real)', () =
     expect(result.summary.generated).toBe(2);
   });
 
-  it('CA-3 plan heredado sin precio vigente: no congela y genera sin instalación', async () => {
-    const { contractId } = await seedContract({ fee: null, planId: 'plan-heredado' });
+  it('riesgo 297 contrato antiguo sin instalación pactada: UNRESOLVED, no cobra la del catálogo', async () => {
+    const { contractId } = await seedContract({ fee: null });
 
     const result = await firstCharge(contractId);
 
@@ -468,6 +480,85 @@ describeDb('Contrato activo sin cobros — primer cobro (PostgreSQL real)', () =
     expect(catalog.createSnapshot).not.toHaveBeenCalled();
     expect((await contractRow(contractId)).installation_fee).toBeNull();
     expect((await lines(contractId)).some(({ kind }) => kind === 'INSTALACION')).toBe(false);
+  });
+
+  it('CA-3 plan heredado (no UUID) con instalación pactada: la congela con IVA por defecto sin abortar', async () => {
+    const { contractId } = await seedContract({
+      fee: null,
+      pactada: 30000,
+      planId: 'plan-heredado',
+    });
+
+    const result = await firstCharge(contractId);
+
+    expect(result.installationFee).toEqual({ outcome: 'FROZEN', amount: '30000.00' });
+    expect(catalog.createSnapshot).not.toHaveBeenCalled();
+    const [row] = await sql<{ installation_vat_snapshot: Record<string, unknown> }>(
+      'SELECT installation_vat_snapshot FROM contracts WHERE id = $1',
+      [contractId],
+    );
+    expect(row?.installation_vat_snapshot).toMatchObject({
+      treatment: 'STANDARD',
+      source: 'DEFAULT',
+    });
+    expect((await lines(contractId)).find(({ kind }) => kind === 'INSTALACION')?.base_amount).toBe(
+      '30000.00',
+    );
+  });
+
+  it("riesgo 297: una instalación pactada '0' congela 0.00 y no cobra instalación", async () => {
+    const { contractId } = await seedContract({ fee: null, pactada: '0' });
+
+    const result = await firstCharge(contractId);
+
+    expect(result.installationFee).toEqual({ outcome: 'FROZEN', amount: '0.00' });
+    expect((await contractRow(contractId)).installation_fee).toBe('0.00');
+  });
+
+  it.each(['1e3', '0x1F4', ' 5', '-1'])(
+    'riesgo 297: una instalación pactada %p en la copia no es válida: UNRESOLVED',
+    async (pactada) => {
+      const { contractId } = await seedContract({ fee: null, pactada });
+      const result = await firstCharge(contractId);
+      expect(result.installationFee).toEqual({ outcome: 'UNRESOLVED', amount: null });
+      expect((await contractRow(contractId)).installation_fee).toBeNull();
+    },
+  );
+
+  it('riesgo 297 (M-2): contrato migrado de UISP sin instalación propia: NOT_APPLICABLE, sin línea de instalación', async () => {
+    // La importación copia la instalación del catálogo en la copia; aun así no se cobra.
+    const { contractId } = await seedContract({
+      fee: null,
+      pactada: 50000,
+      importedFrom: 'UISP',
+      importBatchId: randomUUID(),
+    });
+
+    const result = await firstCharge(contractId);
+
+    expect(result.installationFee).toEqual({ outcome: 'NOT_APPLICABLE', amount: null });
+    expect(catalog.createSnapshot).not.toHaveBeenCalled();
+    expect((await contractRow(contractId)).installation_fee).toBeNull();
+    expect((await lines(contractId)).some(({ kind }) => kind === 'INSTALACION')).toBe(false);
+  });
+
+  it('riesgo 297 (N-2): la marca de UISP sin lote de importación no exime: cobra la de su copia', async () => {
+    const { contractId } = await seedContract({ fee: null, pactada: 50000, importedFrom: 'UISP' });
+    const result = await firstCharge(contractId);
+    expect(result.installationFee).toEqual({ outcome: 'FROZEN', amount: '50000.00' });
+  });
+
+  it('riesgo 297 (N-1): importado que estaba en borrador (sin marca) cobra la instalación de su copia', async () => {
+    const { contractId } = await seedContract({
+      fee: null,
+      pactada: 50000,
+      importBatchId: randomUUID(),
+    });
+    const result = await firstCharge(contractId);
+    expect(result.installationFee).toEqual({ outcome: 'FROZEN', amount: '50000.00' });
+    expect((await lines(contractId)).find(({ kind }) => kind === 'INSTALACION')?.base_amount).toBe(
+      '50000.00',
+    );
   });
 
   it('rechaza contratos no activos (409) e inexistentes (404) sin generar nada', async () => {
@@ -482,7 +573,12 @@ describeDb('Contrato activo sin cobros — primer cobro (PostgreSQL real)', () =
   /** Estado previo a R7/R8 de fe648c40: borradores bloqueados y octubre vencido el 14-oct. */
   async function seedLegacyDrafts(): Promise<{ contractId: string; subscriberId: string }> {
     const subscriberId = await seedNaturalSubscriber();
-    const seeded = await seedContract({ subscriberId, fee: null, fiscalDocument: null });
+    const seeded = await seedContract({
+      subscriberId,
+      fee: null,
+      pactada: 50000,
+      fiscalDocument: null,
+    });
     await run(() =>
       generation.generate({
         contractId: seeded.contractId,

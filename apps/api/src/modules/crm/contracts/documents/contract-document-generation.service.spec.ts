@@ -85,7 +85,6 @@ describe('ContractDocumentGenerationService', () => {
   const contracts = { findOne: jest.fn(), assertContractNotBlocked: jest.fn() };
   const subscribers = { findById: jest.fn() };
   const permanence = { get: jest.fn() };
-  const catalog = { createSnapshot: jest.fn() };
   const equipment = { listInstalledAtCustomer: jest.fn() };
   const operator = { getForTenant: jest.fn() };
   const legalTexts = { current: jest.fn() };
@@ -112,6 +111,16 @@ describe('ContractDocumentGenerationService', () => {
       installationDepartment: 'Cundinamarca',
       vatSnapshot: { ratePercent: 19 },
       installationFee: 130000,
+      // Copia pactada del plan (riesgo 298): el PDF no consulta el catálogo.
+      planSnapshotJson: {
+        planId: 'plan-1',
+        name: 'Fibra 300',
+        downloadSpeed: 300,
+        uploadSpeed: 150,
+        technology: 'FIBER',
+        monthlyPrice: 80000,
+        installationFee: 130000,
+      },
     });
     contracts.assertContractNotBlocked.mockResolvedValue(undefined);
     orders.getExecutionSnapshot.mockResolvedValue({
@@ -137,18 +146,6 @@ describe('ContractDocumentGenerationService', () => {
       city: null,
       department: null,
     });
-    catalog.createSnapshot.mockResolvedValue({
-      planId: 'plan-1',
-      name: 'Fibra 300',
-      downloadSpeed: 300,
-      uploadSpeed: 150,
-      technology: 'FIBER',
-      monthlyPrice: 80000,
-      installationFee: 0,
-      vatConcept: VatConcept.INTERNET_ACCESS,
-      networkType: NetworkType.FIXED,
-      snapshotAt: new Date(),
-    });
     equipment.listInstalledAtCustomer.mockResolvedValue([
       { serialNumber: 'SN-1', macAddress: null, model: 'ONT' },
     ]);
@@ -172,7 +169,6 @@ describe('ContractDocumentGenerationService', () => {
       contracts as never,
       subscribers as never,
       permanence as never,
-      catalog as never,
       equipment as never,
       operator as never,
       legalTexts as never,
@@ -254,6 +250,70 @@ describe('ContractDocumentGenerationService', () => {
     ) as ContractDocumentSnapshot;
     expect(snapshot.service.installationVat).toBeNull();
     expect(snapshot.service.additionals).toEqual([]);
+  });
+
+  it('el PDF lleva la tarifa y el plan pactados en la copia del contrato', async () => {
+    contracts.findOne.mockResolvedValueOnce({
+      ...(await contracts.findOne()),
+      planSnapshotJson: { name: 'Fibra pactada', monthlyPrice: '65000.00' },
+    });
+    await run(() => service.request(CONTRACT_ID, ORDER_ID, actor, grants));
+    const snapshot = JSON.parse(
+      decryptAes256Gcm(insertCall()[1][6] as string, Buffer.from(KEY_HEX, 'hex')),
+    ) as ContractDocumentSnapshot;
+    expect(snapshot.service.planName).toBe('Fibra pactada');
+    expect(snapshot.service.monthlyPrice).toBe(65000);
+    expect(snapshot.service.monthlyTotal).toBe(77350);
+    expect(snapshot.service.installationFee).toBe(130000);
+  });
+
+  it('toma basePrice como facturación cuando la copia no trae monthlyPrice', async () => {
+    contracts.findOne.mockResolvedValueOnce({
+      ...(await contracts.findOne()),
+      planSnapshotJson: { planName: 'Fibra heredada', basePrice: '70000' },
+    });
+    await run(() => service.request(CONTRACT_ID, ORDER_ID, actor, grants));
+    const snapshot = JSON.parse(
+      decryptAes256Gcm(insertCall()[1][6] as string, Buffer.from(KEY_HEX, 'hex')),
+    ) as ContractDocumentSnapshot;
+    expect(snapshot.service.planName).toBe('Fibra heredada');
+    expect(snapshot.service.monthlyPrice).toBe(70000);
+  });
+
+  it.each([
+    ['la columna manda sobre la copia', 90000, 130000, 90000],
+    ['sin columna toma la instalación de la copia', null, 120000, 120000],
+    ['sin columna ni copia válida no consigna instalación', null, '1e3', null],
+  ])('instalación efectiva del PDF: %s', async (_caso, columna, copia, esperada) => {
+    contracts.findOne.mockResolvedValueOnce({
+      ...(await contracts.findOne()),
+      installationFee: columna,
+      planSnapshotJson: { name: 'Fibra', monthlyPrice: 80000, installationFee: copia },
+    });
+    await run(() => service.request(CONTRACT_ID, ORDER_ID, actor, grants));
+    const snapshot = JSON.parse(
+      decryptAes256Gcm(insertCall()[1][6] as string, Buffer.from(KEY_HEX, 'hex')),
+    ) as ContractDocumentSnapshot;
+    expect(snapshot.service.installationFee).toBe(esperada);
+  });
+
+  it.each([
+    ['sin copia', {}],
+    ['sin tarifa', { name: 'Fibra' }],
+    ['tarifa no numérica', { name: 'Fibra', monthlyPrice: 'abc' }],
+    ['tarifa con exponente', { name: 'Fibra', monthlyPrice: '1e3' }],
+    ['tarifa hexadecimal', { name: 'Fibra', monthlyPrice: '0x1F4' }],
+    ['tarifa con espacio', { name: 'Fibra', monthlyPrice: ' 5' }],
+    ['tarifa negativa', { name: 'Fibra', monthlyPrice: -1 }],
+  ])('falla cerrado y no encola si el contrato %s', async (_caso, copia) => {
+    contracts.findOne.mockResolvedValueOnce({
+      ...(await contracts.findOne()),
+      planSnapshotJson: copia,
+    });
+    await expect(
+      run(() => service.request(CONTRACT_ID, ORDER_ID, actor, grants)),
+    ).rejects.toMatchObject({ response: { code: 'CONTRACT_PLAN_SNAPSHOT_MISSING' } });
+    expect(queue.add).not.toHaveBeenCalled();
   });
 
   it('toma el snapshot cifrado, persiste PENDING y encola solo identificadores', async () => {

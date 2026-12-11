@@ -287,7 +287,6 @@ describeWithServices('Firma del contrato: PostgreSQL + Redis reales', () => {
       {} as never,
       {} as never,
       {} as never,
-      {} as never,
       {
         getExecutionSnapshot: jest.fn(async (id: string) => {
           const order = orders.get(id);
