@@ -723,6 +723,8 @@ test.describe('Portal settings access UI', () => {
         await expect(page).toHaveScreenshot(`access-${viewport.name}-${theme}.png`, {
           fullPage: true,
           animations: 'disabled',
+          // El pie muestra la versión del sistema; cambia con cada release.
+          mask: [page.getByRole('link', { name: /ver novedades/i })],
         });
       });
     }
