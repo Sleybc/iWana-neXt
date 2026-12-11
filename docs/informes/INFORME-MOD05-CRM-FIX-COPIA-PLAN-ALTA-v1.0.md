@@ -28,30 +28,30 @@ Corrección separada de la ola visual, pedida por el usuario el 2026-12-11 con r
 
 ## 3. Revisiones
 
-| Revisión | Veredicto |
-| --- | --- |
-| sec-eng (diff) | Aprobado con observaciones. L-1, L-2, I-1 y la auditoría de M-1 quedaron corregidos |
-| sec-eng (endpoint de tarifa) | GO. B-1 (prueba entre tenants) quedó cubierto |
-| test-change-reviewer | Sin aserciones debilitadas para ocultar fallos. Seed E2E sin tarifas y alta sin segmento quedaron corregidos |
-| contract-drift-reviewer | H1 (regresión de permisos de Soporte) corregido con el endpoint de tarifa; H2, H4 y H6 corregidos; H3 aceptado (el DTO convierte `"80000"` a número, y como solo se compara con la tarifa vigente no permite fijar precio) |
-| boundary-reviewer | Sin violaciones. La guarda de transacción quedó ampliada |
+| Revisión                     | Veredicto                                                                                                                                                                                                                  |
+| ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| sec-eng (diff)               | Aprobado con observaciones. L-1, L-2, I-1 y la auditoría de M-1 quedaron corregidos                                                                                                                                        |
+| sec-eng (endpoint de tarifa) | GO. B-1 (prueba entre tenants) quedó cubierto                                                                                                                                                                              |
+| test-change-reviewer         | Sin aserciones debilitadas para ocultar fallos. Seed E2E sin tarifas y alta sin segmento quedaron corregidos                                                                                                               |
+| contract-drift-reviewer      | H1 (regresión de permisos de Soporte) corregido con el endpoint de tarifa; H2, H4 y H6 corregidos; H3 aceptado (el DTO convierte `"80000"` a número, y como solo se compara con la tarifa vigente no permite fijar precio) |
+| boundary-reviewer            | Sin violaciones. La guarda de transacción quedó ampliada                                                                                                                                                                   |
 
 ## 4. Evidencia de gates
 
-| Gate | Estado | Evidencia |
-| --- | --- | --- |
-| G6 — calidad | **GO** | Ver §5 |
-| G6.5 | Pendiente | Al publicar el tren |
+| Gate         | Estado                 | Evidencia                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| ------------ | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| G6 — calidad | **GO**                 | Ver §5                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| G6.5         | **NO-GO → corrección** | Push `77fb0d29..48eaf352` (incluye `4b5d3278`, `62111d62`, `48eaf352`). CI `48875816407`: failure solo en «E2E operativo R4.1 (parte 2/2)», 10 jobs más en success; E2E Web Admin Smoke `48875816309` success. Falla `portal-privacy-fase-1b-live.spec.ts:1014`: el seed con tarifas hace que el `PATCH` fiscal dispare el contrato automático del expediente y quedaban dos contratos abiertos; `reject` exige entonces `DEBER_CONTRACTUAL` (409). Regresión de la prueba, no del producto (e2e-triage). Corregido en la prueba, que reutiliza el contrato automático; su G6.5 va en el siguiente commit funcional |
 
 ## 5. Gate del commit
 
 Caso C de ADR-107 D6: había cambios ajenos en `packages/ui` y en el portal, así que el gate corrió con stash `--keep-index` sobre el índice de 45 archivos. El pop fue limpio, sin archivos parcialmente en el índice.
 
-| Paquete | Lint | Typecheck | Tests (Turbo `--force`) |
-| --- | --- | --- | --- |
-| `@iwana/shared` | limpio | OK | 74/74 suites · 991 pasan |
-| `@iwana/api` | 0 errores, 6 avisos previos | OK | 748/748 suites · 10 917 pasan · 11 omitidas |
-| `@iwana/portal` | 0 errores, 42 avisos previos | OK | 499/499 suites · 6 127 pasan · 1 omitida |
+| Paquete         | Lint                         | Typecheck | Tests (Turbo `--force`)                     |
+| --------------- | ---------------------------- | --------- | ------------------------------------------- |
+| `@iwana/shared` | limpio                       | OK        | 74/74 suites · 991 pasan                    |
+| `@iwana/api`    | 0 errores, 6 avisos previos  | OK        | 748/748 suites · 10 917 pasan · 11 omitidas |
+| `@iwana/portal` | 0 errores, 42 avisos previos | OK        | 499/499 suites · 6 127 pasan · 1 omitida    |
 
 Integración CRM y Billing con Postgres: 48 suites y 421 tests pasan; 5 suites (42 tests) omitidas por entorno (Redis o tenant real), ninguna tocada por el arreglo. Documentos: `audit:adr-citations` BLOQUEANTE: 0, `audit:doc-locations` sin hallazgos. `pnpm install --frozen-lockfile` OK.
 
@@ -59,28 +59,28 @@ Integración CRM y Billing con Postgres: 48 suites y 421 tests pasan; 5 suites (
 
 El commit `62111d62` dejó tres decisiones abiertas. El dueño las resolvió el 2026-12-11 y se aplican en una segunda entrega, que reemplaza lo que §2 dice del segmento y de la auditoría del PATCH.
 
-| Decisión | Regla aplicada |
-| --- | --- |
-| **M-1** — segmento | El segmento del contrato es siempre el del titular. Alta, alta desde expediente, PATCH y el endpoint de tarifa del alta ya no aceptan `customerSegment` (400). El cambio de plan usa el del suscriptor y lo escribe en el contrato. Al editar el segmento del suscriptor, se propaga en la misma transacción a sus contratos DRAFT, ACTIVE y SUSPENDED, con auditoría `ContractSegmentSync` por contrato y **sin cambiar la copia ni el precio** (riesgo 285: un contrato activo solo cambia de precio con un cambio de plan). La importación UISP toma el segmento del suscriptor destino. Suscriptor sin segmento → 422 `CUSTOMER_SEGMENT_REQUIRED` (rama defensiva: la columna es NOT NULL) |
-| **H5** — precio 0 | Se permiten planes de precio 0 para dar servicio de cortesía a los trabajadores de la empresa. El alta acepta `expectedMonthlyPrice` = 0 igual que el cambio de plan. El 0 solo puede venir de una tarifa del catálogo: el servidor exige igualdad con ella |
-| **M-2** — contratos anteriores | Medir y reportar, sin cambiar cobros: `scripts/mod05-m2-plan-snapshot-drift-readonly.sql` (solo lectura, sin PII) lista por tenant los contratos cuya copia no coincide con la tarifa vigente en su `snapshotAt` para el segmento del titular. La base de desarrollo no tiene tenants: se validó con datos sintéticos y falta ejecutarla en una base con clientes |
+| Decisión                       | Regla aplicada                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **M-1** — segmento             | El segmento del contrato es siempre el del titular. Alta, alta desde expediente, PATCH y el endpoint de tarifa del alta ya no aceptan `customerSegment` (400). El cambio de plan usa el del suscriptor y lo escribe en el contrato. Al editar el segmento del suscriptor, se propaga en la misma transacción a sus contratos DRAFT, ACTIVE y SUSPENDED, con auditoría `ContractSegmentSync` por contrato y **sin cambiar la copia ni el precio** (riesgo 285: un contrato activo solo cambia de precio con un cambio de plan). La importación UISP toma el segmento del suscriptor destino. Suscriptor sin segmento → 422 `CUSTOMER_SEGMENT_REQUIRED` (rama defensiva: la columna es NOT NULL) |
+| **H5** — precio 0              | Se permiten planes de precio 0 para dar servicio de cortesía a los trabajadores de la empresa. El alta acepta `expectedMonthlyPrice` = 0 igual que el cambio de plan. El 0 solo puede venir de una tarifa del catálogo: el servidor exige igualdad con ella                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| **M-2** — contratos anteriores | Medir y reportar, sin cambiar cobros: `scripts/mod05-m2-plan-snapshot-drift-readonly.sql` (solo lectura, sin PII) lista por tenant los contratos cuya copia no coincide con la tarifa vigente en su `snapshotAt` para el segmento del titular. La base de desarrollo no tiene tenants: se validó con datos sintéticos y falta ejecutarla en una base con clientes                                                                                                                                                                                                                                                                                                                              |
 
 También en esta entrega: `GET /crm/contracts/:id/plan-price` bajo `crm.contracts.manage` y `@GuardBlockedTitular`, para que Soporte pueda cambiar de plan sin `commercial.prices.read`; el portal del cambio de plan lo usa y distingue 422 `PLAN_PRICE_REQUIRED`, `PLAN_UNAVAILABLE` y `CUSTOMER_SEGMENT_REQUIRED`. La auditoría de `changePlan` incluye el segmento. La guarda de transacción cubre `resolvePlanSnapshot` y `resolveCreationPlanSnapshot` y rechaza `this.dataSource.manager`.
 
-| Revisión (segunda entrega) | Veredicto |
-| --- | --- |
-| sec-eng | Aprobado. M-1a (propagación del segmento) y B-1 a B-3 cerrados en la re-revisión. N-2 (importación: leer el segmento con `FOR SHARE` y fallar cerrado) y N-3 (orden del bloqueo) corregidos; N-1 queda en §7 |
-| test-change-reviewer | Sin aserciones debilitadas. El 404 tratado como «sin tarifa» en el cambio de plan quedó corregido |
-| regulatory-reviewer | Ver deuda: factura de $0 sin fuente aprobada |
-| contract-drift-reviewer | Un E2E (`portal-mod05-deuda-fiscal-live`) aún enviaba `customerSegment` en el alta; corregido (todos sus contratos son de titulares PYME, la tarifa no cambia) |
+| Revisión (segunda entrega) | Veredicto                                                                                                                                                                                                    |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| sec-eng                    | Aprobado. M-1a (propagación del segmento) y B-1 a B-3 cerrados en la re-revisión. N-2 (importación: leer el segmento con `FOR SHARE` y fallar cerrado) y N-3 (orden del bloqueo) corregidos; N-1 queda en §7 |
+| test-change-reviewer       | Sin aserciones debilitadas. El 404 tratado como «sin tarifa» en el cambio de plan quedó corregido                                                                                                            |
+| regulatory-reviewer        | Ver deuda: factura de $0 sin fuente aprobada                                                                                                                                                                 |
+| contract-drift-reviewer    | Un E2E (`portal-mod05-deuda-fiscal-live`) aún enviaba `customerSegment` en el alta; corregido (todos sus contratos son de titulares PYME, la tarifa no cambia)                                               |
 
 **Gate del commit de la segunda entrega** (caso C, stash `--keep-index` sobre 49 archivos, pop limpio):
 
-| Paquete | Lint | Typecheck | Tests (Turbo `--force`) |
-| --- | --- | --- | --- |
-| `@iwana/shared` | limpio | OK | 74/74 suites · 994 pasan |
-| `@iwana/api` | 0 errores, 6 avisos previos | OK | 749/749 suites · 10 955 pasan · 11 omitidas |
-| `@iwana/portal` | 0 errores, 42 avisos previos | OK | 499/499 suites · 6 135 pasan · 1 omitida |
+| Paquete         | Lint                         | Typecheck | Tests (Turbo `--force`)                     |
+| --------------- | ---------------------------- | --------- | ------------------------------------------- |
+| `@iwana/shared` | limpio                       | OK        | 74/74 suites · 994 pasan                    |
+| `@iwana/api`    | 0 errores, 6 avisos previos  | OK        | 749/749 suites · 10 955 pasan · 11 omitidas |
+| `@iwana/portal` | 0 errores, 42 avisos previos | OK        | 499/499 suites · 6 135 pasan · 1 omitida    |
 
 Integración CRM, Billing y Migración con Postgres: 51 suites y 447 tests pasan; 7 suites (97 tests) omitidas por entorno. `audit:adr-citations` BLOQUEANTE: 0, `audit:doc-locations` sin hallazgos, `pnpm install --frozen-lockfile` OK.
 

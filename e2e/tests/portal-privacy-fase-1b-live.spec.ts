@@ -542,35 +542,53 @@ async function convertToParty(
   });
 
   const planId = session.planId;
-  // El alta exige la tarifa vigente del segmento como `expectedMonthlyPrice`.
-  const planPrice = record(
-    await api<JsonRecord>(
-      page,
-      session,
-      session.admin,
-      'GET',
-      `/commercial/catalog/${planId}/price?segment=RESIDENTIAL`,
-    ),
-  );
-  const contract = await api<{ id: string }>(
+  // Completar los datos fiscales dispara el contrato automático del expediente (borrador con
+  // el plan de interés). Se reutiliza ese contrato: crear otro dejaría dos abiertos por titular.
+  const subscriberContracts = await api<Array<JsonRecord>>(
     page,
     session,
     session.admin,
-    'POST',
+    'GET',
     `/crm/subscribers/${subscriberId}/contracts`,
-    {
-      subscriberId,
-      planId,
-      expectedMonthlyPrice: Number(planPrice['basePrice']),
-      alias: 'Servicio sintético E2E',
-      serviceUsage: 'RESIDENTIAL',
-      installationStratum: 3,
-      installationAddress: prospect.address,
-      installationCity: 'Bogotá',
-      installationDepartment: 'Cundinamarca',
-      installationPostalCode: '110111',
-    },
   );
+  const automaticContract = subscriberContracts.find(
+    (candidate) => candidate['status'] === 'DRAFT' && candidate['planId'] === planId,
+  );
+  let contractId: string;
+  if (automaticContract && typeof automaticContract['id'] === 'string') {
+    contractId = automaticContract['id'];
+  } else {
+    // El alta exige la tarifa vigente del segmento como `expectedMonthlyPrice`.
+    const planPrice = record(
+      await api<JsonRecord>(
+        page,
+        session,
+        session.admin,
+        'GET',
+        `/commercial/catalog/${planId}/price?segment=RESIDENTIAL`,
+      ),
+    );
+    const contract = await api<{ id: string }>(
+      page,
+      session,
+      session.admin,
+      'POST',
+      `/crm/subscribers/${subscriberId}/contracts`,
+      {
+        subscriberId,
+        planId,
+        expectedMonthlyPrice: Number(planPrice['basePrice']),
+        alias: 'Servicio sintético E2E',
+        serviceUsage: 'RESIDENTIAL',
+        installationStratum: 3,
+        installationAddress: prospect.address,
+        installationCity: 'Bogotá',
+        installationDepartment: 'Cundinamarca',
+        installationPostalCode: '110111',
+      },
+    );
+    contractId = contract.id;
+  }
   const billingCycles = await api<Array<JsonRecord>>(
     page,
     session,
@@ -585,11 +603,11 @@ async function convertToParty(
   if (typeof billingCycleDay !== 'number') {
     throw new Error('El catálogo no contiene un ciclo de facturación activo para el fixture.');
   }
-  await api(page, session, session.admin, 'POST', `/crm/contracts/${contract.id}/activate`, {
+  await api(page, session, session.admin, 'POST', `/crm/contracts/${contractId}/activate`, {
     billingCycleDay,
   });
 
-  return { ...prospect, partyId, subscriberId, contractId: contract.id };
+  return { ...prospect, partyId, subscriberId, contractId };
 }
 
 async function filePrivacyRequest(
