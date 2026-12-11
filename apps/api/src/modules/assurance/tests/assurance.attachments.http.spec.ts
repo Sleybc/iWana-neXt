@@ -24,6 +24,15 @@ const USERS: Record<string, JwtPayload> = {
     jti: 'jti-support',
     type: 'tenant',
   },
+  'Bearer tech-token': {
+    sub: 'tech-001',
+    email: 'tech@example.test',
+    role: UserRole.TECHNICIAN,
+    tenantId: 'tenant-001',
+    schemaName: 'tenant_001',
+    jti: 'jti-tech',
+    type: 'tenant',
+  },
   'Bearer auditor-token': {
     sub: 'auditor-001',
     email: 'auditor@example.test',
@@ -63,7 +72,10 @@ jest.mock('../../access-control/guards/permissions.guard', () => ({
         '../../access-control/tests/role-permissions',
       ) as typeof import('../../access-control/tests/role-permissions');
       const req = context.switchToHttp().getRequest();
-      const granted = permissionsFor({ role: req.user?.role ?? '' });
+      const base = permissionsFor({ role: req.user?.role ?? '' });
+      // Perfil propio del técnico: ninguna plantilla trae `manage_assigned` (como en el spec HTTP del controlador).
+      const granted = new Set(base);
+      if (req.user?.role === 'TECHNICIAN') granted.add('assurance.tickets.manage_assigned');
       const required: string[] = Reflect.getMetadata('permissions', context.getHandler()) ?? [];
       const scoped = Reflect.getMetadata('readScopePermissions', context.getHandler()) as
         | { all: string }
@@ -179,18 +191,112 @@ describe('AssuranceController — adjuntos de tickets (HTTP)', () => {
   });
 
   it('exige body y rechaza campos de texto desconocidos', async () => {
-    await request(app.getHttpServer())
+    const sinBody = await request(app.getHttpServer())
       .post(URL)
       .set('Authorization', 'Bearer support-token')
       .field('isInternal', 'false')
       .expect(400);
-    await request(app.getHttpServer())
+    expect(sinBody.body.details.fieldErrors).toHaveProperty('body');
+    const textoInvalido = await request(app.getHttpServer())
       .post(URL)
       .set('Authorization', 'Bearer support-token')
       .field('body', 'x')
       .field('isInternal', 'quizás')
       .expect(400);
+    expect(textoInvalido.body.details.fieldErrors).toHaveProperty('isInternal');
     expect(attachments.createCommentWithAttachments).not.toHaveBeenCalled();
+  });
+
+  it('multipart sin isInternal responde 400 y no guarda nada', async () => {
+    const response = await request(app.getHttpServer())
+      .post(URL)
+      .set('Authorization', 'Bearer support-token')
+      .field('body', 'x')
+      .expect(400);
+    expect(response.body).toMatchObject({ code: 'VALIDATION_ERROR' });
+    expect(response.body.details.fieldErrors).toHaveProperty('isInternal');
+    expect(attachments.createCommentWithAttachments).not.toHaveBeenCalled();
+  });
+
+  it('JSON sin isInternal responde 400 y no llega al servicio', async () => {
+    const response = await request(app.getHttpServer())
+      .post(`/api/v1/assurance/tickets/${TICKET}/comments`)
+      .set('Authorization', 'Bearer support-token')
+      .send({ body: 'Hola' })
+      .expect(400);
+    expect(response.body).toMatchObject({ code: 'VALIDATION_ERROR' });
+    expect(response.body.details.fieldErrors).toHaveProperty('isInternal');
+    expect(comments.addComment).not.toHaveBeenCalled();
+  });
+
+  it('JSON con isInternal en texto o null responde 400 y no llega al servicio', async () => {
+    for (const isInternal of ['false', null]) {
+      const response = await request(app.getHttpServer())
+        .post(`/api/v1/assurance/tickets/${TICKET}/comments`)
+        .set('Authorization', 'Bearer support-token')
+        .send({ body: 'Hola', isInternal })
+        .expect(400);
+      expect(response.body.details.fieldErrors).toHaveProperty('isInternal');
+    }
+    expect(comments.addComment).not.toHaveBeenCalled();
+  });
+
+  describe('M-1: comentario interno sin permiso de leerlos', () => {
+    it('técnico con isInternal true en JSON responde 403 y no guarda', async () => {
+      tickets.getById.mockResolvedValue({ id: TICKET });
+      const response = await request(app.getHttpServer())
+        .post(`/api/v1/assurance/tickets/${TICKET}/comments`)
+        .set('Authorization', 'Bearer tech-token')
+        .send({ body: 'Nota', isInternal: true })
+        .expect(403);
+      expect(response.body).toMatchObject({ code: 'INTERNAL_COMMENTS_FORBIDDEN' });
+      expect(comments.addComment).not.toHaveBeenCalled();
+    });
+
+    it('técnico con isInternal true en multipart responde 403 y no guarda', async () => {
+      const response = await request(app.getHttpServer())
+        .post(URL)
+        .set('Authorization', 'Bearer tech-token')
+        .field('body', 'Nota')
+        .field('isInternal', 'true')
+        .expect(403);
+      expect(response.body).toMatchObject({ code: 'INTERNAL_COMMENTS_FORBIDDEN' });
+      expect(attachments.createCommentWithAttachments).not.toHaveBeenCalled();
+    });
+
+    it('técnico con isInternal false responde 201 en JSON y en multipart', async () => {
+      tickets.getById.mockResolvedValue({ id: TICKET });
+      comments.addComment.mockResolvedValue({ id: 'c1', isInternal: false });
+      attachments.createCommentWithAttachments.mockResolvedValue({ id: 'c2', attachments: [] });
+      await request(app.getHttpServer())
+        .post(`/api/v1/assurance/tickets/${TICKET}/comments`)
+        .set('Authorization', 'Bearer tech-token')
+        .send({ body: 'Visita hecha', isInternal: false })
+        .expect(201);
+      await request(app.getHttpServer())
+        .post(URL)
+        .set('Authorization', 'Bearer tech-token')
+        .field('body', 'Visita hecha')
+        .field('isInternal', 'false')
+        .expect(201);
+    });
+
+    it('soporte con isInternal true responde 201 en JSON y en multipart', async () => {
+      tickets.getById.mockResolvedValue({ id: TICKET });
+      comments.addComment.mockResolvedValue({ id: 'c1', isInternal: true });
+      attachments.createCommentWithAttachments.mockResolvedValue({ id: 'c2', attachments: [] });
+      await request(app.getHttpServer())
+        .post(`/api/v1/assurance/tickets/${TICKET}/comments`)
+        .set('Authorization', 'Bearer support-token')
+        .send({ body: 'Nota', isInternal: true })
+        .expect(201);
+      await request(app.getHttpServer())
+        .post(URL)
+        .set('Authorization', 'Bearer support-token')
+        .field('body', 'Nota')
+        .field('isInternal', 'true')
+        .expect(201);
+    });
   });
 
   it('un auditor no crea comentarios con adjuntos (403)', async () => {
@@ -207,7 +313,7 @@ describe('AssuranceController — adjuntos de tickets (HTTP)', () => {
     const response = await request(app.getHttpServer())
       .post(`/api/v1/assurance/tickets/${TICKET}/comments`)
       .set('Authorization', 'Bearer support-token')
-      .send({ body: 'Hola' })
+      .send({ body: 'Hola', isInternal: false })
       .expect(201);
     expect(response.body).toEqual({ id: 'c1', body: 'Hola', isInternal: false, attachments: [] });
     // H3: el campo existe siempre y es un arreglo vacío (no ausente, no null).

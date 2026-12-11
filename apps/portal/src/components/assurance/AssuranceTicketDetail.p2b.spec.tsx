@@ -29,6 +29,7 @@ import { toBogotaDateTimeInputValue } from './assurance-ticket-model';
 
 const mockGranted: { current: ReadonlySet<AccessPermissionKey> } = { current: new Set() };
 const mockPermissions = {
+  status: 'ready' as const,
   hasPermission: (permission: AccessPermissionKey) => mockGranted.current.has(permission),
 };
 

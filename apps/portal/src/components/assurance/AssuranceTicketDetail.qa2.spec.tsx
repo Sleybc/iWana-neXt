@@ -37,6 +37,7 @@ import { AssuranceTicketPageClient } from './AssuranceTicketPageClient';
 
 const mockGranted: { current: ReadonlySet<AccessPermissionKey> } = { current: new Set() };
 const mockPermissions = {
+  status: 'ready' as const,
   hasPermission: (permission: AccessPermissionKey) => mockGranted.current.has(permission),
 };
 const mockRouter = { push: jest.fn(), replace: jest.fn(), back: jest.fn() };

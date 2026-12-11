@@ -487,18 +487,30 @@ describe('useAssuranceTicketDetail · comentario', () => {
 
     let ok: boolean | undefined;
     await act(async () => {
-      ok = await result.current.detailProps.onAddComment({ body: 'Uno', files: [] });
+      ok = await result.current.detailProps.onAddComment({
+        body: 'Uno',
+        isInternal: true,
+        files: [],
+      });
     });
     expect(ok).toBe(true);
 
     await act(async () => {
-      ok = await result.current.detailProps.onAddComment({ body: 'Dos', files: [] });
+      ok = await result.current.detailProps.onAddComment({
+        body: 'Dos',
+        isInternal: true,
+        files: [],
+      });
     });
     expect(ok).toBe(false);
 
     const empty = renderHook(() => useAssuranceTicketDetail());
     await act(async () => {
-      ok = await empty.result.current.detailProps.onAddComment({ body: 'Tres', files: [] });
+      ok = await empty.result.current.detailProps.onAddComment({
+        body: 'Tres',
+        isInternal: true,
+        files: [],
+      });
     });
     expect(ok).toBe(false);
   });
@@ -510,7 +522,11 @@ describe('useAssuranceTicketDetail · comentario', () => {
 
     let ok: boolean | undefined;
     await act(async () => {
-      ok = await result.current.detailProps.onAddComment({ body: 'Uno', files: [] });
+      ok = await result.current.detailProps.onAddComment({
+        body: 'Uno',
+        isInternal: true,
+        files: [],
+      });
     });
 
     expect(ok).toBe(true);

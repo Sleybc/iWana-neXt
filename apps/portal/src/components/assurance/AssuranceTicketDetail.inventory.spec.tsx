@@ -58,6 +58,7 @@ const mockAuth = {
   isLoading: false,
 };
 const mockPermissions = {
+  status: 'ready' as const,
   hasPermission: (_permission: AccessPermissionKey) => true,
 };
 

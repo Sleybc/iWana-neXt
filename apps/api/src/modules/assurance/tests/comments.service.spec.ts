@@ -1,6 +1,7 @@
 import { titularAnonymizedConflict } from '../../crm/subscribers/guards/titular-anonymized-conflict';
 import { ForbiddenException } from '@nestjs/common';
 import { DataSource } from 'typeorm';
+import { ZodError } from 'zod';
 import { runInTenantSchema } from '@iwana/db';
 import { TicketTimelineEventType, UserRole } from '@iwana/shared';
 import { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
@@ -101,6 +102,7 @@ describe('CommentsService', () => {
   });
 
   it('records a timeline event when adding a comment', async () => {
+    const create = jest.fn((_entity, payload) => payload);
     mockRunInTenantSchema.mockImplementationOnce(async (_ds, _schemaName, fn) => {
       const mockQr = {
         manager: {
@@ -109,7 +111,7 @@ describe('CommentsService', () => {
             tenantId: 'tenant-001',
             assignedUserId: technicianActor.sub,
           }),
-          create: jest.fn((_entity, payload) => payload),
+          create,
           save: jest.fn().mockResolvedValue({
             id: 'comment-001',
             ticketId: 'ticket-003',
@@ -125,11 +127,15 @@ describe('CommentsService', () => {
 
     await service.addComment(
       'ticket-003',
-      { body: 'Comentario de avance' },
+      { body: 'Comentario de avance', isInternal: false },
       technicianActor,
       'ALL',
     );
 
+    expect(create).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ body: 'Comentario de avance', isInternal: false }),
+    );
     expect(timelineService.recordWithManager).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({
@@ -143,6 +149,16 @@ describe('CommentsService', () => {
       }),
     );
   });
+  it('rechaza un comentario sin isInternal y no abre transacción', async () => {
+    mockRunInTenantSchema.mockClear();
+    const error: unknown = await service
+      .addComment('ticket-003', { body: 'Sin visibilidad' } as never, technicianActor, 'ALL')
+      .catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(ZodError);
+    expect((error as ZodError).issues.map((issue) => issue.path)).toEqual([['isInternal']]);
+    expect(mockRunInTenantSchema).not.toHaveBeenCalled();
+  });
+
   it('D-BT-7 el comentario propaga el 409 de CRM sin guardar texto', async () => {
     const guard = {
       assertWritableReferences: jest.fn().mockRejectedValue(titularAnonymizedConflict()),
@@ -163,7 +179,7 @@ describe('CommentsService', () => {
       } as never),
     );
     await expect(
-      guarded.addComment('ticket', { body: 'Sonda' }, technicianActor, 'ALL'),
+      guarded.addComment('ticket', { body: 'Sonda', isInternal: false }, technicianActor, 'ALL'),
     ).rejects.toMatchObject({ status: 409, response: { code: 'PRIVACY_TITULAR_ANONYMIZED' } });
     expect(save).not.toHaveBeenCalled();
   });

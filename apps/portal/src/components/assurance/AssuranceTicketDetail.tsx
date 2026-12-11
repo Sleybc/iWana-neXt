@@ -433,9 +433,15 @@ export function AssuranceTicketDetail({
   onCorrectPqrReceivedAt,
   isPqrReceivedAtSubmitting = false,
 }: AssuranceTicketDetailProps) {
-  const { hasPermission } = usePermissions();
+  const { hasPermission, status: permissionsStatus } = usePermissions();
   const [commentBody, setCommentBody] = useState('');
-  const [commentIsInternal, setCommentIsInternal] = useState(false);
+  const [commentIsInternal, setCommentIsInternal] = useState(true);
+  // Sin permiso de leer internos no se ofrece la casilla: su nota saldría oculta para él mismo.
+  // Falla cerrado: con permisos sin resolver se asume interno; si no lo tiene, el servidor responde 403.
+  const canMarkInternal =
+    permissionsStatus !== 'ready' ||
+    hasPermission(AccessPermissionKey.ASSURANCE_TICKETS_INTERNAL_COMMENTS_READ);
+  const audienceIsInternal = canMarkInternal && commentIsInternal;
   const [commentFiles, setCommentFiles] = useState<File[]>([]);
   const [composerFocused, setComposerFocused] = useState(false);
   const [nextStatus, setNextStatus] = useState('');
@@ -498,9 +504,6 @@ export function AssuranceTicketDetail({
     setAssignedUserId(ticket.assignedUserId ?? '');
     setQueueName(ticket.queueName ?? '');
     setAssignmentNote('');
-    setCommentBody('');
-    setCommentIsInternal(false);
-    setCommentFiles([]);
     setNextStatus('');
     setStatusNotes('');
     setFieldServiceNotes('');
@@ -514,6 +517,9 @@ export function AssuranceTicketDetail({
   const ticketId = ticket?.id ?? null;
   useEffect(() => {
     setActionSource(null);
+    setCommentBody('');
+    setCommentIsInternal(true);
+    setCommentFiles([]);
     setVisitFormOpen(false);
     setWorkOrderFormOpen(false);
     setPqrReceivedAtFormOpen(false);
@@ -786,6 +792,9 @@ export function AssuranceTicketDetail({
           rows={composerExpanded ? 3 : 1}
           value={commentBody}
           onChange={(event) => setCommentBody(event.target.value)}
+          aria-describedby={
+            composerExpanded && !canMarkInternal ? `${idPrefix}-comment-audience` : undefined
+          }
           placeholder="Escribe un comentario: diagnóstico, conversación o siguiente paso."
           className={cn(
             assuranceTextareaClassName,
@@ -803,15 +812,28 @@ export function AssuranceTicketDetail({
                 disabled={isCommentSubmitting}
               />
             </div>
-            <label className="mr-auto flex min-h-11 items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
-              <input
-                type="checkbox"
-                checked={commentIsInternal}
-                onChange={(event) => setCommentIsInternal(event.target.checked)}
-                className="h-4 w-4 rounded border-gray-300 text-iwana-primary focus:ring-iwana-primary"
-              />
-              Interno
-            </label>
+            <div className="mr-auto flex flex-col">
+              {canMarkInternal ? (
+                <label className="flex min-h-11 items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
+                  <input
+                    type="checkbox"
+                    checked={commentIsInternal}
+                    onChange={(event) => setCommentIsInternal(event.target.checked)}
+                    aria-describedby={`${idPrefix}-comment-audience`}
+                    className="h-4 w-4 rounded border-gray-300 text-iwana-primary focus:ring-iwana-primary"
+                  />
+                  Interno
+                </label>
+              ) : null}
+              <p
+                id={`${idPrefix}-comment-audience`}
+                className="text-sm text-gray-600 dark:text-gray-300"
+              >
+                {audienceIsInternal
+                  ? 'Solo lo ve el equipo interno'
+                  : 'También lo verán los técnicos y contratistas asignados'}
+              </p>
+            </div>
             {isCommentSubmitting && commentFiles.length > 0 ? (
               <p role="status" className="text-sm text-gray-600 dark:text-gray-300">
                 Subiendo {formatTicketAttachmentCount(commentFiles.length)}…
@@ -827,13 +849,13 @@ export function AssuranceTicketDetail({
             setActionSource('comment');
             const saved = await onAddComment({
               body: commentBody.trim(),
-              isInternal: commentIsInternal,
+              isInternal: audienceIsInternal,
               files: commentFiles,
             });
             // Si no se guardó, el texto y los archivos quedan para reintentar.
             if (saved === false) return;
             setCommentBody('');
-            setCommentIsInternal(false);
+            setCommentIsInternal(true);
             setCommentFiles([]);
           }}
         >

@@ -1,3 +1,4 @@
+import { ForbiddenException } from '@nestjs/common';
 import { AccessPermissionKey, TicketTimelineEventType } from '@iwana/shared';
 import type { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
 
@@ -8,6 +9,22 @@ import type { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
  */
 export function canSeeInternal(permissions: ReadonlySet<string>): boolean {
   return permissions.has(AccessPermissionKey.ASSURANCE_TICKETS_INTERNAL_COMMENTS_READ);
+}
+
+/**
+ * Quien no puede leer los comentarios internos tampoco puede crearlos: se rechaza para que no
+ * escriba algo que luego no ve (riesgo 218, M-1). Misma fuente de verdad que `canSeeInternal`.
+ */
+export function assertCanCreateInternal(
+  isInternal: boolean,
+  permissions: ReadonlySet<string>,
+): void {
+  if (isInternal && !canSeeInternal(permissions)) {
+    throw new ForbiddenException({
+      code: 'INTERNAL_COMMENTS_FORBIDDEN',
+      message: 'No tienes permiso para crear comentarios internos.',
+    });
+  }
 }
 
 /**

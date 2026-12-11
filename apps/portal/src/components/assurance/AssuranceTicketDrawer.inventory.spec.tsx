@@ -75,6 +75,7 @@ const mockAuth = {
 const mockGrantedPermissions = { current: null as Set<AccessPermissionKey> | null };
 // Referencia estable: un objeto nuevo por render relanza las cargas en bucle (AssuranceClient.spec).
 const mockPermissions = {
+  status: 'ready' as const,
   hasPermission: (permission: AccessPermissionKey) =>
     mockGrantedPermissions.current === null || mockGrantedPermissions.current.has(permission),
 };
@@ -415,6 +416,8 @@ interface GuardContext {
    * (guarda nueva, más estricta; ayuda visible probada en `AssuranceTicketDetail.p2b.spec.tsx`).
    */
   canReadExecutionOrders: boolean;
+  /** Sin `internal_comments.read` no se ofrece la casilla «Interno» (los comentarios salen visibles). */
+  canReadInternalComments: boolean;
   status: TicketStatus;
   slaBreachStatus: SlaBreachStatus;
 }
@@ -559,7 +562,8 @@ const ACTION_INVENTORY: Record<string, ActionSpec> = {
     surface: 'thread',
     locate: (p) => within(p).queryByRole('checkbox', { name: 'Interno' }),
     // Spec 2026-11-20 ticket cerrado §2: sin redactor en cerrado o cancelado.
-    expected: (c) => (c.canOperate && !isTerminal(c.status) ? 'enabled' : 'absent'),
+    expected: (c) =>
+      c.canOperate && c.canReadInternalComments && !isTerminal(c.status) ? 'enabled' : 'absent',
   },
   commentAttach: {
     surface: 'thread',
@@ -736,6 +740,11 @@ function ctxFor(profile: ConsumerProfile, ticket: AssuranceTicket): GuardContext
     canReadExecutionOrders:
       mockGrantedPermissions.current === null ||
       mockGrantedPermissions.current.has(AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ),
+    canReadInternalComments:
+      mockGrantedPermissions.current === null ||
+      mockGrantedPermissions.current.has(
+        AccessPermissionKey.ASSURANCE_TICKETS_INTERNAL_COMMENTS_READ,
+      ),
     status: ticket.status as TicketStatus,
     slaBreachStatus: ticket.slaBreachStatus as SlaBreachStatus,
   };
@@ -889,7 +898,7 @@ describe('AssuranceTicketDrawer — inventario CA-1: acciones que dependen de lo
     });
   });
 
-  it('redactor: habilita «Agregar comentario» con texto y envía la marca de interno', async () => {
+  it('redactor: habilita «Agregar comentario» con texto y envía interno por defecto; al desmarcar, no interno', async () => {
     const user = userEvent.setup();
     const onAddComment = jest.fn(async () => true);
     const ticket = fullTicket();
@@ -900,13 +909,15 @@ describe('AssuranceTicketDrawer — inventario CA-1: acciones que dependen de lo
       within(panel).getByRole('textbox', { name: 'Nuevo comentario' }),
       'Texto sintético',
     );
-    await user.click(within(panel).getByRole('checkbox', { name: 'Interno' }));
+    const internal = within(panel).getByRole('checkbox', { name: 'Interno' });
+    expect(internal).toBeChecked();
+    await user.click(internal);
     const submit = within(panel).getByRole('button', { name: 'Agregar comentario' });
     expect(submit).toBeEnabled();
     await user.click(submit);
     expect(onAddComment).toHaveBeenCalledWith({
       body: 'Texto sintético',
-      isInternal: true,
+      isInternal: false,
       files: [],
     });
   });

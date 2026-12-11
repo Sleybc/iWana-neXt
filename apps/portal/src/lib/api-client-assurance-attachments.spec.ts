@@ -69,6 +69,16 @@ describe('assuranceApi — adjuntos de tickets (MOD09)', () => {
     expect(new Headers(init.headers).has('Content-Type')).toBe(false);
   });
 
+  it('en multipart envía isInternal también cuando es false', async () => {
+    const fetchMock = mockFetch(201, { id: 'c1', attachments: [] });
+    await assuranceApi.tickets.submitComment(
+      TICKET_ID,
+      { body: 'Visible', isInternal: false, files: [new File(['x'], 'a.pdf')] },
+      'tenant-demo',
+    );
+    expect((call(fetchMock).init.body as FormData).get('isInternal')).toBe('false');
+  });
+
   it('sin archivos usa el endpoint JSON de siempre', async () => {
     const fetchMock = mockFetch(201, { id: 'c1', attachments: [] });
 
@@ -92,7 +102,7 @@ describe('assuranceApi — adjuntos de tickets (MOD09)', () => {
     const error = await assuranceApi.tickets
       .submitComment(
         TICKET_ID,
-        { body: 'x', files: [new File(['x'], 'informe.exe')] },
+        { body: 'x', isInternal: true, files: [new File(['x'], 'informe.exe')] },
         'tenant-demo',
       )
       .catch((cause: unknown) => cause);

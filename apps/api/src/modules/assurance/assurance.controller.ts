@@ -94,7 +94,7 @@ import { CommentsService } from './services/comments.service';
 import { SlaService } from './services/sla.service';
 import { TicketsService } from './services/tickets.service';
 import { TimelineService } from './services/timeline.service';
-import { redactAssignmentNotes } from './services/comment-visibility';
+import { assertCanCreateInternal, redactAssignmentNotes } from './services/comment-visibility';
 import { TicketAttachmentsService } from './services/ticket-attachments.service';
 import { TicketAttachmentsUploadSizeInterceptor } from './ticket-attachments-upload-size.interceptor';
 import {
@@ -269,12 +269,23 @@ export class AssuranceController {
     description: 'Comentario creado; `attachments` siempre vacío en este endpoint.',
     schema: TICKET_COMMENT_WITH_ATTACHMENTS_OPENAPI,
   })
+  @ApiResponse({
+    status: HttpStatus.BAD_REQUEST,
+    description: 'VALIDATION_ERROR: `body` vacío o `isInternal` ausente o que no es booleano.',
+  })
+  @ApiResponse({
+    status: HttpStatus.FORBIDDEN,
+    description:
+      'INTERNAL_COMMENTS_FORBIDDEN: `isInternal: true` sin el permiso de leer comentarios internos.',
+  })
   async addComment(
     @Param('id', ParseUUIDPipe) id: string,
     @Body(new ZodValidationPipe(AddCommentSchema)) dto: AddCommentDto,
     @CurrentUser() actor: JwtPayload,
     @RequestAccessScope() scope: ReadAccessScope,
+    @RequestPermissions() permissions: readonly string[] | undefined,
   ) {
+    assertCanCreateInternal(dto.isInternal, new Set(permissions ?? []));
     await this.ticketsService.getById(id, actor, scope);
     const comment = await this.commentsService.addComment(id, dto, actor, scope);
     return { ...comment, attachments: [] };
@@ -314,11 +325,11 @@ export class AssuranceController {
   @ApiBody({
     schema: {
       type: 'object',
-      required: ['body'],
+      required: ['body', 'isInternal'],
       additionalProperties: false,
       properties: {
         body: { type: 'string', minLength: 1 },
-        isInternal: { type: 'string', enum: ['true', 'false'], default: 'false' },
+        isInternal: { type: 'string', enum: ['true', 'false'] },
         files: {
           type: 'array',
           maxItems: TICKET_ATTACHMENTS_MAX_PER_COMMENT,
@@ -331,6 +342,11 @@ export class AssuranceController {
     status: HttpStatus.CREATED,
     description: 'Comentario creado con sus adjuntos.',
     schema: TICKET_COMMENT_WITH_ATTACHMENTS_OPENAPI,
+  })
+  @ApiResponse({
+    status: HttpStatus.FORBIDDEN,
+    description:
+      'INTERNAL_COMMENTS_FORBIDDEN: `isInternal: "true"` sin el permiso de leer comentarios internos. No se guarda nada.',
   })
   @ApiResponse({
     status: HttpStatus.BAD_REQUEST,
@@ -362,7 +378,9 @@ export class AssuranceController {
     @UploadedFiles() files: Express.Multer.File[] | undefined,
     @CurrentUser() actor: JwtPayload,
     @RequestAccessScope() scope: ReadAccessScope,
+    @RequestPermissions() permissions: readonly string[] | undefined,
   ) {
+    assertCanCreateInternal(dto.isInternal, new Set(permissions ?? []));
     return this.attachmentsService.createCommentWithAttachments(id, dto, files ?? [], actor, scope);
   }
 

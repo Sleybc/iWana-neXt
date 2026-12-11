@@ -135,6 +135,7 @@ async function seedPortalSession(page: import('@playwright/test').Page) {
       'assurance.tickets.manage',
       'assurance.dashboard.read',
       'assurance.sla_policies.read',
+      'assurance.tickets.internal_comments.read',
       ...crmSubscriberReadKeys('SUPPORT'),
       // MOD10 §3 L: el buscador de la orden exige ver órdenes de trabajo.
       'operations.execution_orders.read',
@@ -586,12 +587,21 @@ async function setupAssuranceMocks(page: import('@playwright/test').Page) {
 
       if (action === 'comments' && method === 'POST') {
         const payload = JSON.parse(request.postData() ?? '{}') as Record<string, unknown>;
+        // Como el servidor: isInternal es obligatorio.
+        if (typeof payload.isInternal !== 'boolean') {
+          await route.fulfill({
+            status: 400,
+            contentType: 'application/json',
+            body: JSON.stringify({ code: 'VALIDATION_ERROR', message: 'isInternal requerido' }),
+          });
+          return;
+        }
         const nextComment: MockComment = {
           id: `comment-${(commentsByTicket.get(ticketId) ?? []).length + 1}`,
           ticketId,
           tenantId: 'tenant-assurance-001',
           body: String(payload.body),
-          isInternal: Boolean(payload.isInternal),
+          isInternal: payload.isInternal,
           authorUserId: SUPPORT_USER_ID,
           createdAt: nowIso(2),
         };

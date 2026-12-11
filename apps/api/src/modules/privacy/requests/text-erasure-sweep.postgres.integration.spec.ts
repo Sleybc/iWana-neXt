@@ -726,7 +726,7 @@ describeWithDb('B4 — barrido de texto libre por la API sobre migraciones reale
     const comment = await inTenant(() =>
       commentsService.addComment(
         ids.ticket1,
-        { body: canary('ticket_comments', 'body', 'R4-REAL') },
+        { body: canary('ticket_comments', 'body', 'R4-REAL'), isInternal: false },
         actor,
         'ALL',
       ),
@@ -1324,7 +1324,12 @@ describeWithDb('B4 — barrido de texto libre por la API sobre migraciones reale
     ).toEqual([{ body: 'ANONIMIZADO' }]);
     await expect(
       inTenant(() =>
-        commentsService.addComment(ids.ticket1, { body: 'Comentario tardío B4' }, actor, 'ALL'),
+        commentsService.addComment(
+          ids.ticket1,
+          { body: 'Comentario tardío B4', isInternal: false },
+          actor,
+          'ALL',
+        ),
       ),
     ).rejects.toMatchObject({
       status: 409,

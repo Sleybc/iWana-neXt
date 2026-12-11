@@ -95,6 +95,7 @@ function actor(sub: string, role: UserRole, tenantId: string, schemaName: string
 const USERS: Record<string, JwtPayload> = {
   'Bearer support-a': actor(supportId, UserRole.SUPPORT, tenantA, schemaA),
   'Bearer technician-a': actor(technicianId, UserRole.TECHNICIAN, tenantA, schemaA),
+  'Bearer technician-manage-a': actor(technicianId, UserRole.TECHNICIAN, tenantA, schemaA),
   'Bearer support-b': actor(randomUUID(), UserRole.SUPPORT, tenantB, schemaB),
 };
 
@@ -114,6 +115,12 @@ jest.mock('../../auth/guards/jwt-auth.guard', () => ({
   },
 }));
 
+// Ningún rol del sistema concede «gestionar asignados» sin leer los internos: se simula el perfil
+// personalizado que sí lo hace, para alcanzar INTERNAL_COMMENTS_FORBIDDEN con permisos reales.
+const mockExtraGrants: Record<string, string[]> = {
+  'Bearer technician-manage-a': ['assurance.tickets.manage_assigned'],
+};
+
 jest.mock('../../access-control/guards/permissions.guard', () => ({
   PermissionsGuard: class PermissionsGuard {
     canActivate(context: {
@@ -124,7 +131,9 @@ jest.mock('../../access-control/guards/permissions.guard', () => ({
         '../../access-control/tests/role-permissions',
       ) as typeof import('../../access-control/tests/role-permissions');
       const req = context.switchToHttp().getRequest();
-      const granted = permissionsFor({ role: req.user?.role ?? '' });
+      const base = permissionsFor({ role: req.user?.role ?? '' });
+      const auth = (req as { headers?: Record<string, string | undefined> }).headers?.authorization;
+      const granted = new Set([...base, ...(mockExtraGrants[auth ?? ''] ?? [])]);
       const required: string[] = Reflect.getMetadata('permissions', context.getHandler()) ?? [];
       const scoped = Reflect.getMetadata('readScopePermissions', context.getHandler()) as
         | { all: string }
@@ -408,6 +417,7 @@ describeWithDb('Adjuntos de tickets — HTTP real contra PostgreSQL real', () =>
       .post(withAttachmentsUrl(ticketId))
       .set('Authorization', 'Bearer support-a')
       .field('body', 'Con un ejecutable disfrazado')
+      .field('isInternal', 'false')
       .attach('files', syntheticPdf(), { filename: 'valido.pdf', contentType: 'application/pdf' })
       .attach('files', syntheticFakeExecutable(), {
         filename: 'foto.png',
@@ -438,6 +448,7 @@ describeWithDb('Adjuntos de tickets — HTTP real contra PostgreSQL real', () =>
       .post(withAttachmentsUrl(ticketId))
       .set('Authorization', 'Bearer support-a')
       .field('body', 'Foto para el cliente')
+      .field('isInternal', 'false')
       .attach('files', syntheticPng(), { filename: 'publico.png', contentType: 'image/png' })
       .expect(201);
     const internalId = (internal.body as CommentView).attachments[0]!.id;
@@ -485,12 +496,42 @@ describeWithDb('Adjuntos de tickets — HTTP real contra PostgreSQL real', () =>
       .expect(200);
   });
 
+  it('M-1: un perfil técnico con gestión asignada y sin lectura de internos no puede crear comentarios internos (403, sin persistir) pero sí públicos (201)', async () => {
+    const ticketId = await insertTicket(technicianId);
+    // El técnico estándar ni siquiera puede comentar: el guard de permisos lo corta antes.
+    await http()
+      .post(commentsUrl(ticketId))
+      .set('Authorization', 'Bearer technician-a')
+      .send({ body: 'Nota', isInternal: false })
+      .expect(403);
+    for (const url of [commentsUrl(ticketId), withAttachmentsUrl(ticketId)]) {
+      const req = http().post(url).set('Authorization', 'Bearer technician-manage-a');
+      const forbidden = await (
+        url === commentsUrl(ticketId)
+          ? req.send({ body: 'Nota interna', isInternal: true })
+          : req.field('body', 'Nota interna').field('isInternal', 'true')
+      ).expect(403);
+      expect(forbidden.body).toMatchObject({ code: 'INTERNAL_COMMENTS_FORBIDDEN' });
+    }
+    expect(await countIn('ticket_comments', ticketId)).toBe(0);
+    expect(await countIn('ticket_comment_attachments', ticketId)).toBe(0);
+
+    const created = await http()
+      .post(commentsUrl(ticketId))
+      .set('Authorization', 'Bearer technician-manage-a')
+      .send({ body: 'Avance visible', isInternal: false })
+      .expect(201);
+    expect((created.body as CommentView).isInternal).toBe(false);
+    expect(await countIn('ticket_comments', ticketId)).toBe(1);
+  });
+
   it('multi-tenancy: un JWT de otro tenant no lista ni firma adjuntos del primero (404) y no sube a su ticket', async () => {
     const ticketId = await insertTicket(null);
     const created = await http()
       .post(withAttachmentsUrl(ticketId))
       .set('Authorization', 'Bearer support-a')
       .field('body', 'Adjunto del tenant A')
+      .field('isInternal', 'false')
       .attach('files', syntheticPng(), { filename: 'tenant-a.png', contentType: 'image/png' })
       .expect(201);
     const attachmentId = (created.body as CommentView).attachments[0]!.id;
@@ -509,6 +550,7 @@ describeWithDb('Adjuntos de tickets — HTTP real contra PostgreSQL real', () =>
       .post(withAttachmentsUrl(ticketId))
       .set('Authorization', 'Bearer support-b')
       .field('body', 'Intento cruzado')
+      .field('isInternal', 'false')
       .attach('files', syntheticPng(), { filename: 'cruzado.png', contentType: 'image/png' });
     expect(upload.status).toBe(404);
     expect(await countIn('ticket_comment_attachments', ticketId)).toBe(1);

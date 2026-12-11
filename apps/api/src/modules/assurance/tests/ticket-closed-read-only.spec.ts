@@ -118,7 +118,10 @@ function setup(status: TicketStatus) {
 
 type Ctx = ReturnType<typeof setup>;
 const operations: Array<[string, (ctx: Ctx) => Promise<unknown>]> = [
-  ['comentar', (c) => c.comments.addComment(TICKET, { body: 'Hola' }, support, 'ALL')],
+  [
+    'comentar',
+    (c) => c.comments.addComment(TICKET, { body: 'Hola', isInternal: false }, support, 'ALL'),
+  ],
   [
     'comentar con nota interna',
     (c) => c.comments.addComment(TICKET, { body: 'Nota', isInternal: true }, support, 'ALL'),

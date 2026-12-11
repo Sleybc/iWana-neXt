@@ -283,7 +283,7 @@ describe('AssuranceController HTTP', () => {
       const response = await request(app.getHttpServer())
         .post(`/api/v1/assurance/tickets/${TICKET_UUID}/comments`)
         .set('Authorization', 'Bearer support-token')
-        .send({ body: 'Hola' })
+        .send({ body: 'Hola', isInternal: false })
         .expect(409);
       expect(response.body).toMatchObject({ code: 'TICKET_CLOSED_READ_ONLY' });
     });

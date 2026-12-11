@@ -232,7 +232,12 @@ async function setupMocks(page: Page, options: MockOptions) {
     },
   ];
   const calls = {
-    uploads: [] as Array<{ contentType: string; filenames: string[]; body: string }>,
+    uploads: [] as Array<{
+      contentType: string;
+      filenames: string[];
+      body: string;
+      isInternal: boolean | null;
+    }>,
     links: [] as Array<{ attachmentId: string; disposition: string }>,
   };
   /** Como la API real: TECHNICIAN y CONTRACTOR no reciben comentarios internos. */
@@ -402,12 +407,20 @@ async function setupMocks(page: Page, options: MockOptions) {
       const raw = request.postDataBuffer() ?? Buffer.alloc(0);
       const filenames = multipartFilenames(raw);
       const text = raw.toString('latin1');
-      calls.uploads.push({ contentType, filenames, body: raw.toString('utf8') });
+      const internalMatch = text.match(/name="isInternal"\r\n\r\n(true|false)\r\n--/u);
+      calls.uploads.push({
+        contentType,
+        filenames,
+        body: raw.toString('utf8'),
+        isInternal: internalMatch ? internalMatch[1] === 'true' : null,
+      });
       if (options.uploadFailure) {
         return json(options.uploadFailure.body, options.uploadFailure.status);
       }
       const bodyMatch = text.match(/name="body"\r\n\r\n([\s\S]*?)\r\n--/u);
-      const internalMatch = text.match(/name="isInternal"\r\n\r\n(true|false)\r\n--/u);
+      // Como el servidor: isInternal es obligatorio.
+      if (!internalMatch)
+        return json({ code: 'VALIDATION_ERROR', message: 'isInternal requerido' }, 400);
       const contentTypes: Record<string, string> = {
         png: 'image/png',
         pdf: 'application/pdf',
@@ -418,7 +431,7 @@ async function setupMocks(page: Page, options: MockOptions) {
         ticketId: TICKET_ID,
         tenantId: TENANT_ID,
         body: Buffer.from(bodyMatch?.[1] ?? '', 'latin1').toString('utf8'),
-        isInternal: internalMatch?.[1] === 'true',
+        isInternal: internalMatch[1] === 'true',
         authorUserId: options.userId,
         createdAt: nowIso(1),
         attachments: filenames.map((filename, index) => ({
@@ -464,6 +477,8 @@ async function setupMocks(page: Page, options: MockOptions) {
       'assurance.tickets.manage',
       'assurance.dashboard.read',
       'assurance.sla_policies.read',
+      // Solo SUPPORT lee comentarios internos (plantilla real); el técnico no ve la casilla.
+      ...(options.role === 'SUPPORT' ? ['assurance.tickets.internal_comments.read'] : []),
     ],
   });
 
@@ -577,6 +592,8 @@ test.describe('MOD09 · adjuntos en comentarios de tickets', () => {
       'recorrido.mp4',
     ]);
     expect(calls.uploads[0]!.body).toContain('Evidencia de la visita sintética.');
+    // SUPPORT lee internos: la casilla «Interno» llega marcada y viaja isInternal=true.
+    expect(calls.uploads[0]!.isInternal).toBe(true);
     await expect(selected).toHaveCount(0);
 
     // En revisión: sin miniatura, sin abrir ni descargar, y sin pedir enlaces.

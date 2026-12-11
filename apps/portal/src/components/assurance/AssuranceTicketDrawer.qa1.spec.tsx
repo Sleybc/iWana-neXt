@@ -59,6 +59,7 @@ const mockAuth = {
 };
 const mockGrantedPermissions = { current: null as Set<AccessPermissionKey> | null };
 const mockPermissions = {
+  status: 'ready' as const,
   hasPermission: (permission: AccessPermissionKey) =>
     mockGrantedPermissions.current === null || mockGrantedPermissions.current.has(permission),
 };
@@ -508,7 +509,7 @@ describe('QA1 CA-4 · guarda «Alerta de plazo» (estado del plazo distinto de e
 });
 
 describe('QA1 CA-4 · guarda «Redactor» (canOperate)', () => {
-  it('con permiso: envía el comentario con la marca de interno', async () => {
+  it('con permiso: envía el comentario con la marca de interno desmarcada', async () => {
     const user = userEvent.setup();
     const { dialog, props } = renderDrawer();
     await user.type(within(dialog).getByRole('textbox', { name: 'Nuevo comentario' }), 'Texto QA');
@@ -516,7 +517,7 @@ describe('QA1 CA-4 · guarda «Redactor» (canOperate)', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Agregar comentario' }));
     expect(props.onAddComment).toHaveBeenCalledWith({
       body: 'Texto QA',
-      isInternal: true,
+      isInternal: false,
       files: [],
     });
   });

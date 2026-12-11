@@ -35,7 +35,7 @@ const mockAuth = {
   isLoading: false,
 };
 let mockGrantsAll = true;
-const mockPermissions = { hasPermission: () => mockGrantsAll };
+const mockPermissions = { status: 'ready' as const, hasPermission: () => mockGrantsAll };
 
 jest.mock('next/navigation', () => ({
   useRouter: () => mockRouter,

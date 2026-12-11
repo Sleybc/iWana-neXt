@@ -2,6 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { renderWithTooltips as render } from '@/test-utils/render-with-tooltips';
 import userEvent from '@testing-library/user-event';
 import {
+  AccessPermissionKey,
   SlaBreachStatus,
   TicketFieldDecision,
   TicketPriority,
@@ -23,6 +24,21 @@ import {
 } from './ticket-attachment-navigation';
 import { AssuranceTicketDrawer } from './AssuranceTicketDrawer';
 
+const mockCanReadInternal = { current: true };
+const mockStatus = { current: 'ready' as 'loading' | 'ready' | 'degraded' };
+const mockPermissions = {
+  get status() {
+    return mockStatus.current;
+  },
+  hasPermission: (permission: AccessPermissionKey) =>
+    permission === AccessPermissionKey.ASSURANCE_TICKETS_INTERNAL_COMMENTS_READ &&
+    mockCanReadInternal.current,
+};
+
+jest.mock('@/components/access-control/permissions-context', () => ({
+  usePermissions: () => mockPermissions,
+}));
+
 jest.mock('@/components/shared/use-portal-modal-drawer-broadcast', () => ({
   usePortalModalDrawerBroadcast: () => undefined,
 }));
@@ -41,9 +57,9 @@ const getAttachmentLink = assuranceApi.tickets.getAttachmentLink as jest.Mock;
 const MIB = 1024 * 1024;
 const TICKET_ID = '6f0f2c1e-3c43-4f1e-9a43-6c2d9b1f0a11';
 
-function ticket(): AssuranceTicket {
+function ticket(id = TICKET_ID): AssuranceTicket {
   return {
-    id: TICKET_ID,
+    id,
     tenantId: 'tenant-1',
     ticketNumber: 'TK-2001',
     type: TicketType.CUSTOMER_INCIDENT,
@@ -123,10 +139,10 @@ function renderDrawer({
   isCommentSubmitting?: boolean;
 } = {}) {
   const noop = jest.fn(async () => undefined);
-  render(
+  const build = (current: AssuranceTicket) => (
     <AssuranceTicketDrawer
       open
-      ticket={ticket()}
+      ticket={current}
       comments={comments}
       timeline={[]}
       assignees={[]}
@@ -147,9 +163,13 @@ function renderDrawer({
       onAssign={noop}
       onRequestFieldService={noop}
       onLinkWorkOrder={noop}
-    />,
+    />
   );
-  return { onAddComment };
+  const view = render(build(ticket()));
+  // Misma ficha como objeto nuevo: lo que hace la recarga tras cada acción.
+  const reloadSameTicket = () => view.rerender(build(ticket()));
+  const switchTicket = () => view.rerender(build(ticket('0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d')));
+  return { onAddComment, reloadSameTicket, switchTicket };
 }
 
 function fakeFile(name: string, type: string, size: number): File {
@@ -166,6 +186,7 @@ function commentArticle(body: string): HTMLElement {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockCanReadInternal.current = true;
 });
 
 describe('Nuevo comentario con archivos (criterio 1)', () => {
@@ -211,7 +232,7 @@ describe('Nuevo comentario con archivos (criterio 1)', () => {
 
     expect(onAddComment).toHaveBeenCalledWith({
       body: 'Se cambió la ONU',
-      isInternal: true,
+      isInternal: false,
       files: [photo, pdf],
     });
     await waitFor(() =>
@@ -227,7 +248,117 @@ describe('Nuevo comentario con archivos (criterio 1)', () => {
     const { onAddComment } = renderDrawer();
     await user.type(screen.getByLabelText('Nuevo comentario'), 'Solo texto');
     await user.click(screen.getByRole('button', { name: 'Agregar comentario' }));
-    expect(onAddComment).toHaveBeenCalledWith({ body: 'Solo texto', isInternal: false, files: [] });
+    expect(onAddComment).toHaveBeenCalledWith({ body: 'Solo texto', isInternal: true, files: [] });
+  });
+
+  it('el destino escrito cambia con la casilla «Interno»', async () => {
+    const user = userEvent.setup();
+    renderDrawer();
+    await user.click(screen.getByLabelText('Nuevo comentario'));
+    const checkbox = screen.getByRole('checkbox', { name: 'Interno' });
+    expect(checkbox).toBeChecked();
+    expect(checkbox).toHaveAccessibleDescription('Solo lo ve el equipo interno');
+    await user.click(checkbox);
+    expect(checkbox).not.toBeChecked();
+    expect(checkbox).toHaveAccessibleDescription(
+      'También lo verán los técnicos y contratistas asignados',
+    );
+  });
+
+  it('tras enviar vuelve a interno', async () => {
+    const user = userEvent.setup();
+    renderDrawer();
+    await user.type(screen.getByLabelText('Nuevo comentario'), 'Uno');
+    await user.click(screen.getByRole('checkbox', { name: 'Interno' }));
+    await user.click(screen.getByRole('button', { name: 'Agregar comentario' }));
+    await waitFor(() => expect(screen.getByLabelText('Nuevo comentario')).toHaveValue(''));
+    expect(screen.getByRole('checkbox', { name: 'Interno' })).toBeChecked();
+  });
+
+  it('una recarga del mismo caso no reinicia el borrador ni la casilla', async () => {
+    const user = userEvent.setup();
+    const { reloadSameTicket } = renderDrawer();
+    await user.type(screen.getByLabelText('Nuevo comentario'), 'Borrador');
+    await user.click(screen.getByRole('checkbox', { name: 'Interno' }));
+    reloadSameTicket();
+    expect(screen.getByLabelText('Nuevo comentario')).toHaveValue('Borrador');
+    expect(screen.getByRole('checkbox', { name: 'Interno' })).not.toBeChecked();
+  });
+
+  it('al cambiar de caso, la casilla vuelve a interno y el borrador queda vacío', async () => {
+    const user = userEvent.setup();
+    const { switchTicket } = renderDrawer();
+    await user.type(screen.getByLabelText('Nuevo comentario'), 'Borrador del caso A');
+    await user.click(screen.getByRole('checkbox', { name: 'Interno' }));
+    expect(screen.getByRole('checkbox', { name: 'Interno' })).not.toBeChecked();
+    switchTicket();
+    await user.click(screen.getByLabelText('Nuevo comentario'));
+    expect(screen.getByLabelText('Nuevo comentario')).toHaveValue('');
+    expect(screen.getByRole('checkbox', { name: 'Interno' })).toBeChecked();
+  });
+
+  describe('sin permiso para leer comentarios internos', () => {
+    beforeEach(() => {
+      mockCanReadInternal.current = false;
+    });
+
+    it('no ofrece la casilla, envía isInternal false y muestra el destino enlazado al campo', async () => {
+      const user = userEvent.setup();
+      const { onAddComment } = renderDrawer();
+      const field = screen.getByLabelText('Nuevo comentario');
+      await user.type(field, 'Nota del técnico');
+      expect(screen.queryByRole('checkbox', { name: 'Interno' })).toBeNull();
+      expect(
+        screen.getByText('También lo verán los técnicos y contratistas asignados'),
+      ).toBeVisible();
+      expect(field).toHaveAccessibleDescription(
+        'También lo verán los técnicos y contratistas asignados',
+      );
+      await user.click(screen.getByRole('button', { name: 'Agregar comentario' }));
+      expect(onAddComment).toHaveBeenCalledWith({
+        body: 'Nota del técnico',
+        isInternal: false,
+        files: [],
+      });
+    });
+  });
+
+  describe.each(['loading', 'degraded'] as const)('con permisos %s', (status) => {
+    beforeEach(() => {
+      mockStatus.current = status;
+      mockCanReadInternal.current = false;
+    });
+    afterEach(() => {
+      mockStatus.current = 'ready';
+      mockCanReadInternal.current = true;
+    });
+
+    it('falla cerrado: casilla marcada y envía isInternal true', async () => {
+      const user = userEvent.setup();
+      const { onAddComment } = renderDrawer();
+      await user.type(screen.getByLabelText('Nuevo comentario'), 'Nota');
+      expect(screen.getByRole('checkbox', { name: 'Interno' })).toBeChecked();
+      await user.click(screen.getByRole('button', { name: 'Agregar comentario' }));
+      expect(onAddComment).toHaveBeenCalledWith({ body: 'Nota', isInternal: true, files: [] });
+    });
+  });
+
+  it('un 403 al enviar conserva el borrador y la casilla', async () => {
+    const user = userEvent.setup();
+    const onAddComment = jest.fn(async () => false);
+    renderDrawer({ onAddComment });
+    await user.type(screen.getByLabelText('Nuevo comentario'), 'Borrador');
+    await user.click(screen.getByRole('button', { name: 'Agregar comentario' }));
+    expect(onAddComment).toHaveBeenCalledTimes(1);
+    expect(screen.getByLabelText('Nuevo comentario')).toHaveValue('Borrador');
+    expect(screen.getByRole('checkbox', { name: 'Interno' })).toBeChecked();
+  });
+
+  it('con el permiso, la casilla «Interno» llega marcada por defecto', async () => {
+    const user = userEvent.setup();
+    renderDrawer();
+    await user.click(screen.getByLabelText('Nuevo comentario'));
+    expect(screen.getByRole('checkbox', { name: 'Interno' })).toBeChecked();
   });
 
   it('si no se guardó, conserva el texto y los archivos para reintentar', async () => {

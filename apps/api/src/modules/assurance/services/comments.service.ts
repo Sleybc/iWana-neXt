@@ -53,7 +53,7 @@ export class CommentsService {
         ticketId,
         tenantId,
         body: validated.body,
-        isInternal: validated.isInternal ?? false,
+        isInternal: validated.isInternal,
         authorUserId: actor.sub,
       });
 

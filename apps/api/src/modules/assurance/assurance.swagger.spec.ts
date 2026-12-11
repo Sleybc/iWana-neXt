@@ -187,12 +187,21 @@ describe('AssuranceController Swagger', () => {
     const upload = document.paths['/assurance/tickets/{id}/comments/with-attachments']?.post;
     expect(upload?.requestBody).toMatchObject({
       content: {
-        'multipart/form-data': { schema: expect.objectContaining({ required: ['body'] }) },
+        'multipart/form-data': {
+          schema: expect.objectContaining({ required: ['body', 'isInternal'] }),
+        },
       },
     });
     expect(Object.keys(upload?.responses ?? {})).toEqual(
-      expect.arrayContaining(['201', '400', '411', '413', '503']),
+      expect.arrayContaining(['201', '400', '403', '411', '413', '503']),
     );
+    const json = document.paths['/assurance/tickets/{id}/comments']?.post;
+    expect(Object.keys(json?.responses ?? {})).toEqual(
+      expect.arrayContaining(['201', '400', '403']),
+    );
+    // B-2: `isInternal` es requerido también en el cuerpo JSON.
+    const addComment = document.components?.schemas?.AddCommentDto as { required?: string[] };
+    expect(addComment.required).toEqual(expect.arrayContaining(['body', 'isInternal']));
     expect(document.paths['/assurance/tickets/{id}/attachments']?.get).toBeDefined();
     const link = document.paths['/assurance/tickets/{id}/attachments/{attachmentId}/link']?.get;
     expect(Object.keys(link?.responses ?? {})).toEqual(

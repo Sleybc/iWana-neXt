@@ -3678,7 +3678,7 @@ export interface TransitionAssuranceTicketDto {
 
 export interface AddAssuranceCommentDto {
   body: string;
-  isInternal?: boolean | undefined;
+  isInternal: boolean;
 }
 
 export interface AssignAssuranceTicketDto {
@@ -3770,7 +3770,7 @@ function addAssuranceCommentWithAttachments(
 ) {
   const body = new FormData();
   body.append('body', dto.body);
-  if (dto.isInternal !== undefined) body.append('isInternal', String(dto.isInternal));
+  body.append('isInternal', String(dto.isInternal));
   for (const file of files) body.append('files', file);
   return request<AssuranceTicketComment>(
     `/assurance/tickets/${id}/comments/with-attachments`,

@@ -110,7 +110,8 @@ export const TransitionTicketSchema = z
 
 export const AddCommentSchema = z.object({
   body: z.string().min(1),
-  isInternal: z.boolean().optional().default(false),
+  // Obligatorio: sin valor explícito no se adivina la visibilidad (falla cerrado).
+  isInternal: z.boolean(),
 });
 
 /**
@@ -120,10 +121,7 @@ export const AddCommentSchema = z.object({
 export const AddCommentWithAttachmentsSchema = z
   .object({
     body: z.string().min(1),
-    isInternal: z
-      .enum(['true', 'false'])
-      .optional()
-      .transform((value) => value === 'true'),
+    isInternal: z.enum(['true', 'false']).transform((value) => value === 'true'),
   })
   .strict();
 export type AddCommentWithAttachmentsInput = z.output<typeof AddCommentWithAttachmentsSchema>;
@@ -367,12 +365,12 @@ export class AddCommentDto {
   @Allow()
   body!: string;
 
-  @ApiPropertyOptional({
-    default: false,
-    description: 'Comentario interno — no visible al solicitante',
+  @ApiProperty({
+    type: Boolean,
+    description: 'Comentario interno — no visible al solicitante. Obligatorio.',
   })
   @Allow()
-  isInternal?: boolean;
+  isInternal!: boolean;
 }
 
 /**
