@@ -8,7 +8,7 @@ import type { Contract, PlanCatalogItem } from '@/lib/api-client';
 import { PortalAlert, PortalSkeletonBlock } from '@/components/shared/portal-ui';
 import { SearchablePicker, type SearchablePickerItem } from '@/components/shared/SearchablePicker';
 import { usePortalSideDrawerA11y } from '@/components/shared/use-portal-side-drawer-a11y';
-import { useContractPlan } from './use-contract-plan';
+import { fetchSegmentPlanPrice, useContractPlan } from './use-contract-plan';
 
 type PlanSummary = Pick<
   ReturnType<typeof useContractPlan>,
@@ -101,19 +101,11 @@ export function ChangeContractPlanDialog({ contract, customerSegment, onClose, o
     setLoading(true);
     void Promise.all([
       commercialApi.getPlanById(selection.id),
-      commercialApi.getPlanPrice(selection.id, customerSegment).catch((cause: unknown) => {
-        if (cause instanceof ApiError && cause.status === 404) return null;
-        throw cause;
-      }),
+      fetchSegmentPlanPrice(selection.id, customerSegment),
     ]).then(
-      ([plan, price]) => {
+      ([plan, amount]) => {
         if (!cancelled) {
-          const amount =
-            price == null || String(price.basePrice).trim() === '' ? null : Number(price.basePrice);
-          setResolved({
-            ...plan,
-            basePrice: amount != null && Number.isFinite(amount) && amount >= 0 ? amount : null,
-          });
+          setResolved({ ...plan, basePrice: amount });
           setLoading(false);
         }
       },

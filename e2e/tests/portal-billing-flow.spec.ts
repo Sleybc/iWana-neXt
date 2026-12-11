@@ -364,7 +364,7 @@ async function seedBillingFixture(): Promise<void> {
         data: {
           subscriberId: subscriber.id,
           planId: plan.id,
-          planSnapshotJson: { id: plan.id, name: plan.name, monthlyPrice: '100.00' },
+          expectedMonthlyPrice: 100,
           alias: `Servicio QA ${tag} ${RUN_ID}`,
           installationAddress: `Dirección sintética ${RUN_ID}`,
           installationCity: 'Bogotá',

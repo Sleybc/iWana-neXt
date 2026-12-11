@@ -7520,6 +7520,22 @@ export const contractsApi = {
     );
   },
 
+  /** Tarifa mensual del plan para el alta, bajo el permiso del alta (sin `commercial.prices.read`). */
+  getPlanPrice: (
+    subscriberId: string,
+    planId: string,
+    customerSegment?: CustomerSegment,
+    tenantSlug?: string,
+  ) =>
+    request<{ planId: string; customerSegment: CustomerSegment; monthlyPrice: number }>(
+      `/crm/subscribers/${subscriberId}/contracts/plan-price?${new URLSearchParams({
+        planId,
+        ...(customerSegment ? { customerSegment } : {}),
+      }).toString()}`,
+      undefined,
+      tenantSlug,
+    ),
+
   /** Crea un contrato directo para un subscriber. */
   createForSubscriber: (
     subscriberId: string,

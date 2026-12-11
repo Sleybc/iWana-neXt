@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useState } from 'react';
 import {
+  CustomerSegment,
   ExpedienteStatus,
   PersonType,
   ServiceUsage,
@@ -30,6 +31,11 @@ jest.mock('@/lib/api-client', () => {
       ...actual.contractsApi,
       createForSubscriber: (...args: unknown[]) => mockCreateForSubscriber(...args),
       createFromExpediente: (...args: unknown[]) => mockCreateFromExpediente(...args),
+      getPlanPrice: async () => ({
+        planId: 'plan-1',
+        customerSegment: 'RESIDENTIAL',
+        monthlyPrice: 99000,
+      }),
       update: (...args: unknown[]) => mockUpdateContract(...args),
       updateServicePoint: (...args: unknown[]) => mockUpdateServicePoint(...args),
       uploadStratumEvidence: (...args: unknown[]) => mockUploadStratumEvidence(...args),
@@ -342,13 +348,19 @@ describe('MOD05 — soporte de estrato en PDF: carga y rechazo de tipos no admit
       );
       const onSuccess = jest.fn(async () => undefined);
       render(
-        <CreateContractDialog subscriberId="sub-1" onClose={jest.fn()} onSuccess={onSuccess} />,
+        <CreateContractDialog
+          subscriberId="sub-1"
+          customerSegment={CustomerSegment.RESIDENTIAL}
+          onClose={jest.fn()}
+          onSuccess={onSuccess}
+        />,
       );
       fireEvent.change(screen.getByRole('combobox', { name: /^Plan/ }), {
         target: { value: 'Fi' },
       });
       fireEvent.click(await screen.findByRole('option', { name: /Plan Fibra 200/i }));
       await waitFor(() => expect(mockGetPlanById).toHaveBeenCalledWith('plan-1'));
+      expect(await screen.findByText(/Tarifa mensual \(Residencial\)/)).toBeInTheDocument();
       await chooseResidentialStratumTwo();
       const pdf = pdfFile();
       fireEvent.change(screen.getByLabelText('Soporte del estrato'), {

@@ -140,7 +140,6 @@ const AUDITABLE_CONTRACT_UPDATE_FIELDS = new Set([
   'fiscalAddress',
   'startDate',
   'endDate',
-  'planSnapshotJson',
 ]);
 
 export type ContractAutoCreationOutcome =
@@ -261,12 +260,28 @@ export class ContractsService {
       const alias =
         dto.alias?.trim() || this._buildAlias(dto.installationCity, dto.installationAddress);
 
+      // La copia y su precio salen del catálogo, nunca del cliente; el usuario confirma el precio
+      // que vio con `expectedMonthlyPrice` (mismo contrato que el cambio de plan).
+      const planSnapshot = await this.resolveCreationPlanSnapshot(
+        qr.manager,
+        tenantId,
+        schemaName,
+        planId,
+        dto.customerSegment ?? subscriber.customerSegment,
+      );
+      if (planSnapshot.monthlyPrice !== dto.expectedMonthlyPrice) {
+        throw new ConflictException({
+          code: 'PLAN_PRICE_CHANGED',
+          message: 'La tarifa del plan cambió. Revisa el precio vigente antes de confirmar.',
+        });
+      }
+
       const entity = qr.manager.create(Contract, {
         tenantId,
         quoteId: dto.quoteId ?? null,
         subscriberId: dto.subscriberId,
         planId,
-        planSnapshotJson: dto.planSnapshotJson,
+        planSnapshotJson: { ...planSnapshot, snapshotAt: planSnapshot.snapshotAt.toISOString() },
         status: ContractStatus.DRAFT,
         alias,
         installationAddress: dto.installationAddress ?? null,
@@ -312,21 +327,28 @@ export class ContractsService {
       this.advanceContractVersion(entity);
       const saved = await qr.manager.save(Contract, entity);
       await this.clearAutoCreationIssue(qr, dto.subscriberId, tenantId);
-      return this.projectContractForMutation(saved, qr.manager);
+      return {
+        contract: await this.projectContractForMutation(saved, qr.manager),
+        requestedSegment: dto.customerSegment ?? null,
+        effectiveSegment: dto.customerSegment ?? subscriber.customerSegment,
+        monthlyPrice: planSnapshot.monthlyPrice,
+      };
     });
+    const { contract: createdContract, ...segmentAudit } = created;
     await this.auditService.log({
       action: AuditAction.CREATE,
       entityType: 'Contract',
-      entityId: created.id,
+      entityId: createdContract.id,
       userId: actorId ?? null,
       newValue: {
-        subscriberId: created.subscriberId,
-        planId: created.planId,
-        status: created.status,
-        billingCycleDay: created.billingCycleDay,
+        subscriberId: createdContract.subscriberId,
+        planId: createdContract.planId,
+        status: createdContract.status,
+        billingCycleDay: createdContract.billingCycleDay,
+        ...segmentAudit,
       },
     });
-    return created;
+    return createdContract;
   }
 
   /**
@@ -1167,6 +1189,7 @@ export class ContractsService {
       });
       if (!entity) throw new NotFoundException(`Contrato ${id} no encontrado.`);
       const previousBillingCycleDay = entity.billingCycleDay;
+      const previousCustomerSegment = entity.customerSegment ?? null;
 
       const servicePointFieldsChanged =
         dto.serviceUsage !== undefined || dto.installationStratum !== undefined;
@@ -1180,11 +1203,6 @@ export class ContractsService {
           code: 'SERVICE_POINT_REQUIRES_DEDICATED_ACTION',
           message: 'El punto de servicio solo se modifica en borradores o por la acción dedicada.',
         });
-      }
-      if (dto.planSnapshotJson !== undefined && entity.status !== ContractStatus.DRAFT) {
-        throw new ConflictException(
-          'CONTRACT_IMMUTABLE_AFTER_SIGN: El snapshot del plan no puede modificarse después de activar el contrato.',
-        );
       }
       if (servicePointFieldsChanged) {
         const nextUsage = dto.serviceUsage ?? entity.serviceUsage;
@@ -1237,7 +1255,6 @@ export class ContractsService {
       if (dto.fiscalAddress !== undefined) entity.fiscalAddress = dto.fiscalAddress ?? null;
       if (dto.startDate !== undefined) entity.startDate = dto.startDate ?? null;
       if (dto.endDate !== undefined) entity.endDate = dto.endDate ?? null;
-      if (dto.planSnapshotJson !== undefined) entity.planSnapshotJson = dto.planSnapshotJson;
       if (dto.fiscalDocument === undefined) prepareFiscalDocumentForSave(entity);
       else setFiscalDocumentStorage(entity, dto.fiscalDocument, this.fiscalDocumentCrypto);
       if (dto.billingCycleDay !== undefined)
@@ -1249,9 +1266,12 @@ export class ContractsService {
         status: entity.status,
         previousBillingCycleDay,
         billingCycleDay: entity.billingCycleDay,
+        previousCustomerSegment,
+        customerSegment: entity.customerSegment ?? null,
       };
     });
     const updated = result.updated;
+    const segmentChanged = result.previousCustomerSegment !== result.customerSegment;
     const changedFields = Object.keys(dto).filter((field) =>
       AUDITABLE_CONTRACT_UPDATE_FIELDS.has(field),
     );
@@ -1265,13 +1285,150 @@ export class ContractsService {
         ...(dto.billingCycleDay !== undefined
           ? { billingCycleDay: result.previousBillingCycleDay }
           : {}),
+        ...(segmentChanged ? { customerSegment: result.previousCustomerSegment } : {}),
       },
       newValue: {
         changedFields,
         ...(dto.billingCycleDay !== undefined ? { billingCycleDay: result.billingCycleDay } : {}),
+        ...(segmentChanged ? { customerSegment: result.customerSegment } : {}),
       },
     });
     return updated;
+  }
+
+  /**
+   * Tarifa que el alta aceptaría como `expectedMonthlyPrice` para el plan y el segmento efectivo
+   * (`customerSegment ?? segmento del suscriptor`). Solo lectura; mismas reglas y errores 422 del alta.
+   */
+  async getPlanPriceForCreation(
+    subscriberId: string,
+    planId: string,
+    customerSegment?: CustomerSegment,
+  ): Promise<{ planId: string; customerSegment: CustomerSegment; monthlyPrice: number }> {
+    const { schemaName, tenantId } = TenantContext.getOrThrow();
+    return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
+      const subscriber = await qr.manager.findOne(Subscriber, {
+        where: { id: subscriberId, tenantId },
+        select: { id: true, tenantId: true, customerSegment: true },
+      });
+      if (!subscriber) throw new NotFoundException('Suscriptor del contrato no encontrado.');
+      const effectiveSegment = customerSegment ?? subscriber.customerSegment;
+      const snapshot = await this.resolveCreationPlanSnapshot(
+        qr.manager,
+        tenantId,
+        schemaName,
+        planId,
+        effectiveSegment,
+      );
+      // `resolveCreationPlanSnapshot` ya exige segmento efectivo: aquí no es nulo.
+      return {
+        planId,
+        customerSegment: effectiveSegment as CustomerSegment,
+        monthlyPrice: snapshot.monthlyPrice,
+      };
+    });
+  }
+
+  /** Reglas de tarifa del alta: plan UUID disponible, segmento efectivo y precio vigente > 0. */
+  private async resolveCreationPlanSnapshot(
+    manager: EntityManager,
+    tenantId: string,
+    schemaName: string,
+    planId: string,
+    effectiveSegment: CustomerSegment | null | undefined,
+  ): Promise<CommercialItemSnapshot> {
+    // Un identificador heredado no UUID no está en el catálogo; consultarlo aborta la transacción.
+    if (!CONTRACT_PLAN_UUID_PATTERN.test(planId)) {
+      throw new UnprocessableEntityException({
+        code: 'PLAN_UNAVAILABLE',
+        message: 'El plan seleccionado no está disponible.',
+      });
+    }
+    // Sin segmento efectivo el catálogo asumiría RESIDENTIAL: se exige en vez de cobrar otra tarifa.
+    if (!effectiveSegment) {
+      throw new UnprocessableEntityException({
+        code: 'CUSTOMER_SEGMENT_REQUIRED',
+        message: 'Define el segmento del servicio para calcular la tarifa del plan.',
+      });
+    }
+    const snapshot = await this.resolvePlanSnapshot(
+      manager,
+      tenantId,
+      schemaName,
+      planId,
+      effectiveSegment,
+    );
+    if (snapshot.monthlyPrice <= 0) {
+      throw new UnprocessableEntityException({
+        code: 'PLAN_PRICE_REQUIRED',
+        message: 'El plan no tiene una tarifa vigente para el segmento del servicio.',
+      });
+    }
+    return snapshot;
+  }
+
+  /**
+   * Copia del plan armada en el servidor desde el catálogo de MOD06 para el segmento dado: la
+   * fuente de `plan_snapshot_json` en el alta por HTTP (vía `resolveCreationPlanSnapshot`);
+   * `changePlan` no la usa y arma su copia con su propia lectura del catálogo. 422
+   * `PLAN_UNAVAILABLE` si el plan no existe o está inactivo; `PLAN_PRICE_REQUIRED` si no hay
+   * tarifa vigente para el segmento o no es un número finito no negativo.
+   */
+  private async resolvePlanSnapshot(
+    manager: EntityManager,
+    tenantId: string,
+    schemaName: string,
+    planId: string,
+    segment: CustomerSegment | null | undefined,
+  ): Promise<CommercialItemSnapshot> {
+    const unavailable = () =>
+      new UnprocessableEntityException({
+        code: 'PLAN_UNAVAILABLE',
+        message: 'El plan seleccionado no está disponible.',
+      });
+    let plan;
+    try {
+      plan = await this.commercialCatalogPort.getPlanById(tenantId, schemaName, planId, {
+        manager,
+      });
+    } catch (error) {
+      // Los identificadores heredados son texto; un UUID inválido tampoco es un plan disponible.
+      if (
+        error instanceof Error &&
+        'driverError' in error &&
+        (error.driverError as { code?: string } | undefined)?.code === '22P02'
+      )
+        throw unavailable();
+      throw error;
+    }
+    if (!plan?.isActive) throw unavailable();
+    const priceRequired = () =>
+      new UnprocessableEntityException({
+        code: 'PLAN_PRICE_REQUIRED',
+        message: 'El plan no tiene una tarifa vigente para el segmento del servicio.',
+      });
+    let snapshot;
+    try {
+      snapshot = await this.commercialCatalogPort.createSnapshot(
+        tenantId,
+        schemaName,
+        planId,
+        segment ?? undefined,
+        { manager },
+      );
+    } catch (error) {
+      if (!(error instanceof NotFoundException)) throw error;
+      const stillAvailable = await this.commercialCatalogPort.getPlanById(
+        tenantId,
+        schemaName,
+        planId,
+        { manager },
+      );
+      if (!stillAvailable?.isActive) throw unavailable();
+      throw priceRequired();
+    }
+    if (!Number.isFinite(snapshot.monthlyPrice) || snapshot.monthlyPrice < 0) throw priceRequired();
+    return snapshot;
   }
 
   /** Aplica el cambio comercial y su auditoría en una única transacción tenant. */

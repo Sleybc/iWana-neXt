@@ -40,6 +40,7 @@ export function CreateContractPageClient() {
             layout="page"
             subscriberId={subscriberId}
             personType={subscriber.personType}
+            customerSegment={subscriber.customerSegment}
             onClose={back}
             onSuccess={async () => back()}
           />

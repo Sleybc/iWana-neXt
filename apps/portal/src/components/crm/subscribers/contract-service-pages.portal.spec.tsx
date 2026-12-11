@@ -1,6 +1,6 @@
 import { axe } from 'jest-axe';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { AccessPermissionKey, PersonType, ServiceUsage } from '@iwana/shared';
+import { AccessPermissionKey, CustomerSegment, PersonType, ServiceUsage } from '@iwana/shared';
 import type { Contract, PlanCatalogItem, Subscriber360Response } from '@/lib/api-client';
 import {
   ApiError,
@@ -25,6 +25,11 @@ jest.mock('next/navigation', () => ({
   useRouter: () => mockRouter,
 }));
 
+const PLAN_PRICE = {
+  planId: 'plan-1',
+  customerSegment: CustomerSegment.RESIDENTIAL,
+  monthlyPrice: 120000,
+};
 const granted = new Set<string>();
 const mockPermissions = { hasPermission: (key: string) => granted.has(key) };
 jest.mock('@/components/access-control/permissions-context', () => ({
@@ -165,6 +170,8 @@ beforeEach(() => {
   routeParams = { id: 'subscriber-test', contractId: 'contract-1' };
   granted.clear();
   jest.spyOn(commercialApi, 'getPlanById').mockResolvedValue(PLAN);
+  jest.spyOn(commercialApi, 'getPlanPrice').mockResolvedValue({ basePrice: '120000.00' });
+  jest.spyOn(contractsApi, 'getPlanPrice').mockResolvedValue(PLAN_PRICE);
   jest.spyOn(networkApi, 'listSubscriberProvisioning').mockResolvedValue([]);
 });
 
@@ -374,7 +381,11 @@ describe('Alta de servicio en página', () => {
   });
 
   async function renderCreate(subscriber = {}) {
-    jest.spyOn(subscribersApi, 'get360').mockResolvedValue(build360([], subscriber));
+    jest
+      .spyOn(subscribersApi, 'get360')
+      .mockResolvedValue(
+        build360([], { customerSegment: CustomerSegment.RESIDENTIAL, ...subscriber }),
+      );
     render(<CreateContractPageClient />);
     await screen.findByRole('heading', { level: 1, name: 'Nuevo servicio contratado' });
   }
@@ -458,12 +469,37 @@ describe('Alta de servicio en página', () => {
           alias: 'Casa',
           serviceUsage: ServiceUsage.RESIDENTIAL,
           installationStratum: 4,
+          expectedMonthlyPrice: 120000,
         }),
       ),
     );
+    expect(create.mock.calls[0]?.[1]).not.toHaveProperty('planSnapshotJson');
     await waitFor(() =>
       expect(push).toHaveBeenCalledWith('/dashboard/crm/subscribers/subscriber-test?tab=servicios'),
     );
+  });
+
+  it('sin segmento avisa, no consulta la tarifa y bloquea el borrador', async () => {
+    jest.useFakeTimers();
+    const create = jest.spyOn(contractsApi, 'createForSubscriber');
+    await renderCreate({ customerSegment: null });
+    fireEvent.change(screen.getByRole('combobox', { name: /^Plan/ }), {
+      target: { value: 'Fi' },
+    });
+    await act(async () => {
+      jest.advanceTimersByTime(300);
+    });
+    fireEvent.click(screen.getByRole('option', { name: /Fibra 300/ }));
+    await waitFor(() => expect(commercialApi.getPlanById).toHaveBeenCalledWith('plan-1'));
+
+    expect(
+      await screen.findByText('Elige el segmento del cliente para ver la tarifa del plan.'),
+    ).toBeInTheDocument();
+    expect(contractsApi.getPlanPrice).not.toHaveBeenCalled();
+    for (const button of screen.getAllByRole('button', { name: 'Crear servicio en borrador' })) {
+      expect(button).toBeDisabled();
+    }
+    expect(create).not.toHaveBeenCalled();
   });
 
   it('suscriptor cancelado: explica el rechazo y conserva el formulario', async () => {
@@ -528,6 +564,7 @@ describe('Alta de servicio en página', () => {
     await waitFor(() => expect(preview).toHaveBeenCalledWith({}));
     expect(await within(card).findByText('Vencimiento')).toBeInTheDocument();
     expect(within(card).getByText('Valor mensual')).toBeInTheDocument();
+    expect(within(card).getByText(/120\.000/)).toBeInTheDocument();
     expect(within(card).getByText('Instalación')).toBeInTheDocument();
     expect(within(card).getByText('Estimado')).toBeInTheDocument();
   });

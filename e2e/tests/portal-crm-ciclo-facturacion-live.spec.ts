@@ -205,6 +205,11 @@ async function seedContractFixture(): Promise<{
       },
     },
   );
+  // El alta exige la tarifa vigente del segmento (`expectedMonthlyPrice`): el plan necesita una.
+  await expectJson(api!, `/commercial/catalog/${plan.id}/prices`, 'POST', 201, {
+    headers,
+    data: { customerSegment: 'RESIDENTIAL', basePrice: '55000.00', installationFee: '0' },
+  });
   const subscriber = await expectJson<{ id: string }>(api!, '/crm/subscribers', 'POST', 201, {
     headers,
     data: {
@@ -241,7 +246,7 @@ async function seedContractFixture(): Promise<{
       data: {
         subscriberId: subscriber.id,
         planId: plan.id,
-        planSnapshotJson: { id: plan.id, name: plan.name },
+        expectedMonthlyPrice: 55000,
         alias: `Servicio QA ciclo ${suffix}`,
         installationAddress: `Dirección sintética ${suffix}`,
         installationCity: 'Bogotá',

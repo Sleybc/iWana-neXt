@@ -339,7 +339,7 @@ describe('CRM subrecursos Fase 2 — doble guard', () => {
       await request(app.getHttpServer())
         .post(`/api/v1/crm/subscribers/${SUB_ID}/contracts`)
         .set('Authorization', 'Bearer sales-token')
-        .send({ subscriberId: SUB_ID, planId: 'plan-1', planSnapshotJson: {} })
+        .send({ subscriberId: SUB_ID, planId: 'plan-1', expectedMonthlyPrice: 80000 })
         .expect(409)
         .expect(({ body }) => expect(body.code).toBe('PRIVACY_DATA_BLOCKED'));
 
@@ -437,7 +437,7 @@ describe('CRM subrecursos Fase 2 — doble guard', () => {
         .send({
           subscriberId: SUB_ID,
           planId: 'plan-1',
-          planSnapshotJson: {},
+          expectedMonthlyPrice: 80000,
         })
         .expect(201);
       expect(contractsServiceMock.assertSubscriberNotBlockedForMutation).toHaveBeenCalledWith(
@@ -453,7 +453,7 @@ describe('CRM subrecursos Fase 2 — doble guard', () => {
         .send({
           subscriberId: SUB_ID,
           planId: 'plan-1',
-          planSnapshotJson: {},
+          expectedMonthlyPrice: 80000,
         })
         .expect(403);
     });

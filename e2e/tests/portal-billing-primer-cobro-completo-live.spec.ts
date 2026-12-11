@@ -917,11 +917,7 @@ async function seedResidentialContract(tag: string): Promise<ContractSeed> {
       data: {
         subscriberId: subscriber.id,
         planId: catalog.residentialPlanId,
-        planSnapshotJson: {
-          id: catalog.residentialPlanId,
-          name: catalog.residentialPlanName,
-          monthlyPrice: '55000.00',
-        },
+        expectedMonthlyPrice: 55000,
         alias: `Servicio QA ${tag} ${RUN_ID}`,
         installationAddress: `Dirección sintética ${RUN_ID}`,
         installationCity: 'Bogotá',
@@ -980,11 +976,7 @@ async function seedBusinessContract(
       data: {
         subscriberId: subscriber.id,
         planId: catalog.businessPlanId,
-        planSnapshotJson: {
-          id: catalog.businessPlanId,
-          name: catalog.businessPlanName,
-          monthlyPrice: '1000000.00',
-        },
+        expectedMonthlyPrice: 1000000,
         alias: `Servicio QA ${tag} ${RUN_ID}`,
         installationAddress: `Dirección sintética ${RUN_ID}`,
         installationCity: 'Bogotá',

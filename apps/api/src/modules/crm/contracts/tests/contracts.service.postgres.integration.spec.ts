@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { INestApplication, ValidationPipe } from '@nestjs/common';
+import { INestApplication } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { APP_INTERCEPTOR } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
@@ -32,6 +32,7 @@ import {
 } from '@iwana/shared';
 import { hmacPiiValue } from '@iwana/db';
 import { decryptAes256Gcm } from '../../../../common/crypto/aes-gcm.util';
+import { createGlobalValidationPipe } from '../../../../common/pipes/global-validation.pipe';
 import { ContractsController } from '../contracts.controller';
 import { BillingCyclesController } from '../billing-cycles.controller';
 import { MediaController } from '../../../media/media.controller';
@@ -375,7 +376,7 @@ describeWithDb('Contratos: IVA por punto de servicio con PostgreSQL real', () =>
 
     app = moduleRef.createNestApplication();
     app.setGlobalPrefix('api/v1');
-    app.useGlobalPipes(new ValidationPipe({ transform: true, whitelist: true }));
+    app.useGlobalPipes(createGlobalValidationPipe());
     await app.init();
   });
 
@@ -596,7 +597,7 @@ describeWithDb('Contratos: IVA por punto de servicio con PostgreSQL real', () =>
           {
             subscriberId: randomUUID(),
             planId: 'plan-integration-fixed',
-            planSnapshotJson: { id: 'plan-integration-fixed' },
+            expectedMonthlyPrice: 90000,
             billingCycleDay: 7,
           },
           actor.sub,
@@ -613,7 +614,7 @@ describeWithDb('Contratos: IVA por punto de servicio con PostgreSQL real', () =>
         {
           subscriberId: healthySubscriberId,
           planId: 'plan-integration-fixed',
-          planSnapshotJson: { id: 'plan-integration-fixed' },
+          expectedMonthlyPrice: 90000,
           billingCycleDay: 7,
         },
         actor.sub,
@@ -847,7 +848,7 @@ describeWithDb('Contratos: IVA por punto de servicio con PostgreSQL real', () =>
     const response = await TenantContext.run(tenantContext(), () =>
       request(app.getHttpServer())
         .post('/api/v1/crm/contracts')
-        .send({ subscriberId, planId, planSnapshotJson: { id: planId }, billingCycleDay: 1 }),
+        .send({ subscriberId, planId, expectedMonthlyPrice: 90000, billingCycleDay: 1 }),
     );
     expect(response.status).toBe(201);
     expect(response.body.data.installationFee).toBe(150000);
@@ -881,7 +882,7 @@ describeWithDb('Contratos: IVA por punto de servicio con PostgreSQL real', () =>
         {
           subscriberId,
           planId,
-          planSnapshotJson: { id: planId },
+          expectedMonthlyPrice: 90000,
           billingCycleDay: 1,
           customerSegment: CustomerSegment.PYME,
         },
@@ -890,18 +891,20 @@ describeWithDb('Contratos: IVA por punto de servicio con PostgreSQL real', () =>
     );
     expect(pyme.installationFee).toBe(250000);
 
-    const legacy = await TenantContext.run(tenantContext(), () =>
-      app.get(ContractsService).create(
-        {
-          subscriberId,
-          planId: 'plan-integration-fixed',
-          planSnapshotJson: { id: 'plan-integration-fixed' },
-          billingCycleDay: 1,
-        },
-        actor.sub,
+    // Un identificador heredado ya no se acepta: la copia sale del catálogo.
+    await expect(
+      TenantContext.run(tenantContext(), () =>
+        app.get(ContractsService).create(
+          {
+            subscriberId,
+            planId: 'plan-integration-fixed',
+            expectedMonthlyPrice: 90000,
+            billingCycleDay: 1,
+          },
+          actor.sub,
+        ),
       ),
-    );
-    expect(legacy.installationFee).toBeNull();
+    ).rejects.toMatchObject({ status: 422, response: { code: 'PLAN_UNAVAILABLE' } });
   });
 
   it('MOD14 R2: el contrato congela el IVA de la instalación y de cada adicional del catálogo', async () => {
@@ -938,7 +941,7 @@ describeWithDb('Contratos: IVA por punto de servicio con PostgreSQL real', () =>
         .send({
           subscriberId,
           planId,
-          planSnapshotJson: { id: planId },
+          expectedMonthlyPrice: 90000,
           billingCycleDay: 1,
           additionalProductIds: [productId],
           additionalServiceIds: [serviceId],
@@ -1011,24 +1014,264 @@ describeWithDb('Contratos: IVA por punto de servicio con PostgreSQL real', () =>
     ]);
   });
 
+  it('riesgo 299: la copia sale del catálogo con el segmento del suscriptor y el cliente no la envía', async () => {
+    const { id: subscriberId } = await insertSubscriber();
+    const planId = randomUUID();
+    await runInTenantSchema(dataSource, testSchemaName, async (qr) => {
+      await qr.query(`UPDATE subscribers SET customer_segment = 'PYME' WHERE id = $1`, [
+        subscriberId,
+      ]);
+      await qr.query(
+        `INSERT INTO catalog_items (id, tenant_id, type, name, is_active)
+         VALUES ($1, $2, 'PLAN', 'Plan segmentado sintético', true)`,
+        [planId, tenantId],
+      );
+      await qr.query(
+        `INSERT INTO catalog_price_history
+           (item_id, tenant_id, customer_segment, base_price, installation_fee, created_by)
+         VALUES ($1, $2, 'RESIDENTIAL', 90000, 0, $3), ($1, $2, 'PYME', 150000, 0, $3)`,
+        [planId, tenantId, actor.sub],
+      );
+    });
+    const post = (body: Record<string, unknown>) =>
+      TenantContext.run(tenantContext(), () =>
+        request(app.getHttpServer())
+          .post('/api/v1/crm/contracts')
+          .send({ subscriberId, planId, billingCycleDay: 1, ...body }),
+      );
+
+    // La tarifa residencial que mostró el portal no vale para un suscriptor PYME.
+    const stale = await post({ expectedMonthlyPrice: 90000 });
+    expect(stale.status).toBe(409);
+    expect(stale.body.code).toBe('PLAN_PRICE_CHANGED');
+    // El cliente no puede fijar la copia: el arnés usa la config global (forbidNonWhitelisted).
+    const forged = await post({
+      expectedMonthlyPrice: 150000,
+      planSnapshotJson: { monthlyPrice: 1 },
+    });
+    expect(forged.status).toBe(400);
+
+    const created = await post({ expectedMonthlyPrice: 150000 });
+    expect(created.status).toBe(201);
+    // El PATCH tampoco acepta la copia del plan.
+    const forgedPatch = await TenantContext.run(tenantContext(), () =>
+      request(app.getHttpServer())
+        .patch(`/api/v1/crm/contracts/${created.body.data.id}`)
+        .send({ planSnapshotJson: { monthlyPrice: 1 } }),
+    );
+    expect(forgedPatch.status).toBe(400);
+    // Con la conversión implícita global, el precio como texto numérico se acepta.
+    const asString = await post({ expectedMonthlyPrice: '150000' });
+    expect(asString.status).toBe(201);
+    expect(created.body.data.planSnapshotJson).toMatchObject({ monthlyPrice: 150000 });
+    const [row] = (await runInTenantSchema(dataSource, testSchemaName, (qr) =>
+      qr.query(`SELECT plan_snapshot_json->>'monthlyPrice' AS price FROM contracts WHERE id = $1`, [
+        created.body.data.id,
+      ]),
+    )) as Array<{ price: string }>;
+    expect(row?.price).toBe('150000');
+  });
+
+  it('riesgo 299: plan-price devuelve la tarifa que el alta acepta como expectedMonthlyPrice', async () => {
+    const { id: subscriberId } = await insertSubscriber();
+    const planId = randomUUID();
+    await runInTenantSchema(dataSource, testSchemaName, async (qr) => {
+      await qr.query(`UPDATE subscribers SET customer_segment = 'PYME' WHERE id = $1`, [
+        subscriberId,
+      ]);
+      await qr.query(
+        `INSERT INTO catalog_items (id, tenant_id, type, name, is_active)
+         VALUES ($1, $2, 'PLAN', 'Plan tarifa sintético', true)`,
+        [planId, tenantId],
+      );
+      await qr.query(
+        `INSERT INTO catalog_price_history
+           (item_id, tenant_id, customer_segment, base_price, installation_fee, created_by)
+         VALUES ($1, $2, 'RESIDENTIAL', 90000, 0, $3), ($1, $2, 'PYME', 150000, 0, $3)`,
+        [planId, tenantId, actor.sub],
+      );
+    });
+    const quote = (query: string, id = subscriberId) =>
+      TenantContext.run(tenantContext(), () =>
+        request(app.getHttpServer()).get(
+          `/api/v1/crm/subscribers/${id}/contracts/plan-price?${query}`,
+        ),
+      );
+
+    const bySubscriber = await quote(`planId=${planId}`);
+    expect(bySubscriber.status).toBe(200);
+    expect(bySubscriber.body.data).toEqual({
+      planId,
+      customerSegment: 'PYME',
+      monthlyPrice: 150000,
+    });
+    const overridden = await quote(`planId=${planId}&customerSegment=RESIDENTIAL`);
+    expect(overridden.body.data.monthlyPrice).toBe(90000);
+    // Lo cotizado es exactamente lo que el alta acepta.
+    const created = await TenantContext.run(tenantContext(), () =>
+      request(app.getHttpServer()).post('/api/v1/crm/contracts').send({
+        subscriberId,
+        planId,
+        billingCycleDay: 1,
+        expectedMonthlyPrice: bySubscriber.body.data.monthlyPrice,
+      }),
+    );
+    expect(created.status).toBe(201);
+
+    expect((await quote(`planId=${planId}`, randomUUID())).status).toBe(404);
+    // Un identificador heredado no UUID no está en el catálogo.
+    const unavailable = await quote('planId=plan-heredado');
+    expect(unavailable.status).toBe(422);
+    expect(unavailable.body.code).toBe('PLAN_UNAVAILABLE');
+  });
+
+  it('riesgo 299 (sec-eng B-1): plan-price y alta no ven suscriptores ni planes de otro tenant', async () => {
+    const otherTenantId = randomUUID();
+    const otherSchema = ephemeralSchemaName('tenant_iva_other_');
+    const otherSubscriberId = randomUUID();
+    const otherPlanId = randomUUID();
+    const quote = (subscriberId: string, planId: string) =>
+      TenantContext.run(tenantContext(), () =>
+        request(app.getHttpServer()).get(
+          `/api/v1/crm/subscribers/${subscriberId}/contracts/plan-price?planId=${planId}`,
+        ),
+      );
+    const createFor = (subscriberId: string, planId: string) =>
+      TenantContext.run(tenantContext(), () =>
+        request(app.getHttpServer())
+          .post('/api/v1/crm/contracts')
+          .send({ subscriberId, planId, billingCycleDay: 1, expectedMonthlyPrice: 90000 }),
+      );
+
+    // Plan propio válido: aísla que el 404 sale del suscriptor y no del plan.
+    const { id: ownSubscriberId } = await insertSubscriber();
+    const ownPlanId = randomUUID();
+    await runInTenantSchema(dataSource, testSchemaName, async (qr) => {
+      await qr.query(
+        `INSERT INTO catalog_items (id, tenant_id, type, name, is_active)
+         VALUES ($1, $2, 'PLAN', 'Plan propio aislamiento', true)`,
+        [ownPlanId, tenantId],
+      );
+      await qr.query(
+        `INSERT INTO catalog_price_history
+           (item_id, tenant_id, customer_segment, base_price, installation_fee, created_by)
+         VALUES ($1, $2, 'RESIDENTIAL', 90000, 0, $3)`,
+        [ownPlanId, tenantId, actor.sub],
+      );
+    });
+
+    // Otro tenant = otro schema: suscriptor y plan viven solo allí.
+    await dataSource.query(
+      `INSERT INTO public.tenants (id, name, slug, schema_name, status, contact_email)
+       VALUES ($1, 'Otro tenant sintético', $2, $3, 'ACTIVE', 'otro-tenant@example.invalid')`,
+      [otherTenantId, `otro-${otherTenantId.slice(0, 8)}`, otherSchema],
+    );
+    await dataSource.query('CREATE SCHEMA ' + quoteIdentifier(otherSchema));
+    try {
+      const otherDataSource = createTenantDataSource(dataSource, otherSchema, 'otro-tenant');
+      await otherDataSource.initialize();
+      try {
+        await applyTenantMigrationsInOrder(otherDataSource);
+      } finally {
+        await otherDataSource.destroy();
+      }
+      await runInTenantSchema(dataSource, otherSchema, async (qr) => {
+        await qr.query(
+          [
+            'INSERT INTO subscribers (',
+            'id, tenant_id, party_id, person_type, customer_segment,',
+            'document_type, document_number_encrypted, first_name, last_name, stratum,',
+            'nit, business_name, email_encrypted, phone_encrypted,',
+            'vat_treatment, tax_regime, vat_responsibility, rut_responsibilities, address, created_by',
+            ') VALUES (',
+            "$1, $2, $3, 'NATURAL', 'RESIDENTIAL', 'CC', 'cifrado-x', 'Fixture', 'Otro', 2,",
+            "'900000001-x', 'Otro SAS', 'cifrado-x', 'cifrado-x', 'STANDARD', 'SIMPLIFIED',",
+            "'RESPONSABLE', ARRAY['O-13']::text[], 'Dirección sintética de fixture', $4",
+            ')',
+          ].join('\n'),
+          [otherSubscriberId, otherTenantId, randomUUID(), actor.sub],
+        );
+        await qr.query(
+          `INSERT INTO catalog_items (id, tenant_id, type, name, is_active)
+           VALUES ($1, $2, 'PLAN', 'Plan de otro tenant', true)`,
+          [otherPlanId, otherTenantId],
+        );
+        await qr.query(
+          `INSERT INTO catalog_price_history
+             (item_id, tenant_id, customer_segment, base_price, installation_fee, created_by)
+           VALUES ($1, $2, 'RESIDENTIAL', 90000, 0, $3)`,
+          [otherPlanId, otherTenantId, actor.sub],
+        );
+      });
+
+      // Suscriptor de otro tenant: mismo 404 que uno inexistente.
+      const missing = await quote(randomUUID(), ownPlanId);
+      expect(missing.status).toBe(404);
+      const foreign = await quote(otherSubscriberId, ownPlanId);
+      expect(foreign.status).toBe(404);
+      expect(foreign.body.message).toBe(missing.body.message);
+
+      // Alta con suscriptor de otro tenant: también 404 y no crea contrato.
+      const foreignCreate = await createFor(otherSubscriberId, ownPlanId);
+      expect(foreignCreate.status).toBe(404);
+
+      // Plan de otro tenant con suscriptor propio: indistinguible de un UUID inexistente
+      // (el catálogo del tenant no lo ve; hoy responde 422 PLAN_PRICE_REQUIRED, no PLAN_UNAVAILABLE).
+      const missingPlan = await quote(ownSubscriberId, randomUUID());
+      expect(missingPlan.status).toBe(422);
+      const foreignPlan = await quote(ownSubscriberId, otherPlanId);
+      expect(foreignPlan.status).toBe(422);
+      expect(foreignPlan.body.code).toBe(missingPlan.body.code);
+      const foreignPlanCreate = await createFor(ownSubscriberId, otherPlanId);
+      expect(foreignPlanCreate.status).toBe(422);
+      expect(foreignPlanCreate.body.code).toBe(missingPlan.body.code);
+
+      const contracts = (await runInTenantSchema(dataSource, testSchemaName, (qr) =>
+        qr.query(`SELECT id FROM contracts WHERE subscriber_id = ANY($1::uuid[])`, [
+          [otherSubscriberId, ownSubscriberId],
+        ]),
+      )) as unknown[];
+      expect(contracts).toHaveLength(0);
+
+      // Control: con lo propio la misma cotización responde 200.
+      const own = await quote(ownSubscriberId, ownPlanId);
+      expect(own.status).toBe(200);
+    } finally {
+      await dataSource.query('DROP SCHEMA IF EXISTS ' + quoteIdentifier(otherSchema) + ' CASCADE');
+      await dataSource.query('DELETE FROM public.tenants WHERE id = $1', [otherTenantId]);
+    }
+  });
+
   it('audita crear, activar y /service-point sin persistir nombre ni documento fiscales', async () => {
     const { id: subscriberId } = await insertSubscriber();
+    const planId = randomUUID();
+    await runInTenantSchema(dataSource, testSchemaName, async (qr) => {
+      await qr.query(
+        `INSERT INTO catalog_items (id, tenant_id, type, name, is_active)
+         VALUES ($1, $2, 'PLAN', 'Plan auditoría sintético', true)`,
+        [planId, tenantId],
+      );
+      await qr.query(
+        `INSERT INTO catalog_price_history
+           (item_id, tenant_id, customer_segment, base_price, installation_fee, created_by)
+         VALUES ($1, $2, 'RESIDENTIAL', 90000, 0, $3)`,
+        [planId, tenantId, actor.sub],
+      );
+    });
 
     const fiscalNameMarker = 'synthetic-fiscal-name';
     const fiscalDocumentMarker = 'synthetic-fiscal-created';
     const createResponse = await TenantContext.run(tenantContext(), () =>
-      request(app.getHttpServer())
-        .post('/api/v1/crm/contracts')
-        .send({
-          subscriberId,
-          planId: 'plan-integration-fixed',
-          planSnapshotJson: { id: 'plan-integration-fixed' },
-          billingCycleDay: 1,
-          serviceUsage: ServiceUsage.RESIDENTIAL,
-          installationStratum: 2,
-          fiscalName: fiscalNameMarker,
-          fiscalDocument: fiscalDocumentMarker,
-        }),
+      request(app.getHttpServer()).post('/api/v1/crm/contracts').send({
+        subscriberId,
+        planId,
+        expectedMonthlyPrice: 90000,
+        billingCycleDay: 1,
+        serviceUsage: ServiceUsage.RESIDENTIAL,
+        installationStratum: 2,
+        fiscalName: fiscalNameMarker,
+        fiscalDocument: fiscalDocumentMarker,
+      }),
     );
     expect(createResponse.status).toBe(201);
     expect(createResponse.body.data.fiscalDocument).toBe(fiscalDocumentMarker);

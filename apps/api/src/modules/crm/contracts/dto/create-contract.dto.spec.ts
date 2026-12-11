@@ -1,6 +1,8 @@
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
+import { createGlobalValidationPipe } from '../../../../common/pipes/global-validation.pipe';
 import { CreateContractDto } from './create-contract.dto';
+import { UpdateContractDto } from './update-contract.dto';
 import { CONTRACT_PLAN_ID_MAX_LENGTH } from '../utils/contract-plan-id.util';
 
 /** Pasa por plainToInstance, como el ValidationPipe, para que el recorte de planId se aplique. */
@@ -8,7 +10,7 @@ function buildCreateDto(planId: unknown): CreateContractDto {
   return plainToInstance(CreateContractDto, {
     subscriberId: '00000000-0000-4000-8000-000000000001',
     planId,
-    planSnapshotJson: {},
+    expectedMonthlyPrice: 80000,
   });
 }
 
@@ -52,5 +54,55 @@ describe('CreateContractDto', () => {
     const errors = await validate(buildCreateDto('p'.repeat(CONTRACT_PLAN_ID_MAX_LENGTH)));
 
     expect(planIdErrors(errors)).toEqual([]);
+  });
+
+  it.each([undefined, 0, -1, '80000x', Number.NaN, Number.POSITIVE_INFINITY])(
+    'rechaza un expectedMonthlyPrice inválido: %p',
+    async (value) => {
+      const dto = buildCreateDto('plan-fibra-300');
+      (dto as unknown as Record<string, unknown>).expectedMonthlyPrice = value;
+
+      const errors = await validate(dto);
+
+      expect(errors.some((error) => error.property === 'expectedMonthlyPrice')).toBe(true);
+    },
+  );
+
+  it('responde 400 si el cliente envía la copia del plan (la arma el servidor)', async () => {
+    const pipe = createGlobalValidationPipe();
+
+    await expect(
+      pipe.transform(
+        {
+          subscriberId: '00000000-0000-4000-8000-000000000001',
+          planId: 'plan-fibra-300',
+          expectedMonthlyPrice: 80000,
+          planSnapshotJson: { monthlyPrice: 1 },
+        },
+        { type: 'body', metatype: CreateContractDto },
+      ),
+    ).rejects.toMatchObject({ status: 400 });
+  });
+
+  it('responde 400 en el PATCH si el cliente envía la copia del plan', async () => {
+    await expect(
+      createGlobalValidationPipe().transform(
+        { planSnapshotJson: { monthlyPrice: 1 } },
+        { type: 'body', metatype: UpdateContractDto },
+      ),
+    ).rejects.toMatchObject({ status: 400 });
+  });
+
+  it('con la config global, un expectedMonthlyPrice numérico en texto se convierte a número', async () => {
+    const dto = await createGlobalValidationPipe().transform(
+      {
+        subscriberId: '00000000-0000-4000-8000-000000000001',
+        planId: 'plan-fibra-300',
+        expectedMonthlyPrice: '80000', // solo confirma: se compara con la tarifa vigente, no fija precio
+      },
+      { type: 'body', metatype: CreateContractDto },
+    );
+
+    expect(dto.expectedMonthlyPrice).toBe(80000);
   });
 });

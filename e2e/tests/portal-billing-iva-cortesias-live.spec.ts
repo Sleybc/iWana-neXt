@@ -458,7 +458,7 @@ async function seedContract(seed: ContractSeed): Promise<{
       data: {
         subscriberId: subscriber.id,
         planId: seed.planId,
-        planSnapshotJson: { id: seed.planId, name: seed.planName, monthlyPrice: '55000.00' },
+        expectedMonthlyPrice: 55000,
         alias: `Servicio QA ${seed.tag} ${RUN_ID}`,
         installationAddress: `Dirección sintética ${RUN_ID}`,
         installationCity: 'Bogotá',

@@ -488,12 +488,13 @@ describeWithDb('CRM · marcas de privacidad dentro de la transacción (PostgreSQ
 
     it('CA-1 · el alta de contrato responde sin pedir otra conexión', async () => {
       const { subscriberId } = await insertSubscriber();
+      const createdPlanId = await seedCatalogPlan();
       const created = await asTenant(() =>
         contractsOnSingle.create(
           {
             subscriberId,
-            planId: 'plan-privacy-marks-created',
-            planSnapshotJson: { id: 'plan-privacy-marks-created' },
+            planId: createdPlanId,
+            expectedMonthlyPrice: 100,
             billingCycleDay: 1,
             serviceUsage: ServiceUsage.RESIDENTIAL,
             installationStratum: 2,
@@ -628,6 +629,7 @@ describeWithDb('CRM · marcas de privacidad dentro de la transacción (PostgreSQ
     it('CA-3 · el alta: la proyección falla después del save y no queda fila nueva', async () => {
       const probed: unknown[] = [];
       const { subscriberId } = await insertSubscriber();
+      const failingPlanId = await seedCatalogPlan();
       const failingContracts = buildContractsService(
         poolDataSource,
         buildProjectionFailingPort({
@@ -641,8 +643,8 @@ describeWithDb('CRM · marcas de privacidad dentro de la transacción (PostgreSQ
           failingContracts.create(
             {
               subscriberId,
-              planId: 'plan-privacy-marks-failing',
-              planSnapshotJson: { id: 'plan-privacy-marks-failing' },
+              planId: failingPlanId,
+              expectedMonthlyPrice: 100,
               billingCycleDay: 1,
               serviceUsage: ServiceUsage.RESIDENTIAL,
               installationStratum: 2,

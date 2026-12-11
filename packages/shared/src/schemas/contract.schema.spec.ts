@@ -3,6 +3,7 @@ import {
   ContractPlanChangeSchema,
   ContractResponseSchema,
   ContractServicePointUpdateSchema,
+  ContractUpdateSchema,
 } from './contract.schema';
 import { ServiceUsage, VatConcept } from '../enums/taxation';
 
@@ -30,12 +31,24 @@ describe('ContractPlanChangeSchema', () => {
   });
 });
 
+describe('ContractUpdateSchema', () => {
+  it('acepta un cambio de alias', () => {
+    expect(ContractUpdateSchema.safeParse({ alias: 'Casa' }).success).toBe(true);
+  });
+
+  it('rechaza planSnapshotJson: la copia del plan solo la fija el API', () => {
+    expect(ContractUpdateSchema.safeParse({ alias: 'Casa', planSnapshotJson: {} }).success).toBe(
+      false,
+    );
+  });
+});
+
 describe('C-API-3 contrato', () => {
   it('rechaza que el cliente asigne el id del soporte de estrato', () => {
     const parsed = ContractCreateSchema.safeParse({
       subscriberId: '00000000-0000-4000-8000-000000000001',
       planId: 'plan-1',
-      planSnapshotJson: {},
+      expectedMonthlyPrice: 80000,
       serviceUsage: ServiceUsage.RESIDENTIAL,
       installationStratum: 2,
       stratumEvidenceMediaId: '00000000-0000-4000-8000-000000000002',
@@ -48,11 +61,26 @@ describe('C-API-3 contrato', () => {
     const parsed = ContractCreateSchema.safeParse({
       subscriberId: '00000000-0000-4000-8000-000000000001',
       planId: 'plan-1',
-      planSnapshotJson: {},
+      expectedMonthlyPrice: 80000,
       serviceUsage: ServiceUsage.RESIDENTIAL,
     });
 
     expect(parsed.success).toBe(false);
+  });
+
+  it.each([
+    { planSnapshotJson: {} },
+    { expectedMonthlyPrice: 0 },
+    { expectedMonthlyPrice: -1 },
+    { expectedMonthlyPrice: '80000' },
+    { expectedMonthlyPrice: undefined },
+  ])('rechaza el alta con precio inválido o copia del plan: %j', (patch) => {
+    const base = {
+      subscriberId: '00000000-0000-4000-8000-000000000001',
+      planId: 'plan-1',
+      expectedMonthlyPrice: 80000,
+    };
+    expect(ContractCreateSchema.safeParse({ ...base, ...patch }).success).toBe(false);
   });
 
   it('permite un borrador incompleto sin serviceUsage', () => {
@@ -60,7 +88,7 @@ describe('C-API-3 contrato', () => {
       ContractCreateSchema.safeParse({
         subscriberId: '00000000-0000-4000-8000-000000000001',
         planId: 'plan-1',
-        planSnapshotJson: {},
+        expectedMonthlyPrice: 80000,
       }).success,
     ).toBe(true);
   });
@@ -76,7 +104,7 @@ describe('C-API-3 contrato', () => {
     const parsed = ContractCreateSchema.safeParse({
       subscriberId: '00000000-0000-4000-8000-000000000001',
       planId: 'plan-1',
-      planSnapshotJson: {},
+      expectedMonthlyPrice: 80000,
       vatConcept: VatConcept.INTERNET_ACCESS,
       vatSnapshot: null,
     });

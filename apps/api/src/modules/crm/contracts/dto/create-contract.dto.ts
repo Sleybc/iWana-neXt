@@ -4,8 +4,9 @@ import {
   IsArray,
   IsEnum,
   IsInt,
-  IsObject,
+  IsNumber,
   IsOptional,
+  IsPositive,
   IsString,
   IsUUID,
   Max,
@@ -39,9 +40,15 @@ export class CreateContractDto {
   @MaxLength(CONTRACT_PLAN_ID_MAX_LENGTH)
   planId: string;
 
-  @ApiProperty({ description: 'Snapshot del plan en el momento de contratación' })
-  @IsObject()
-  planSnapshotJson: Record<string, unknown>;
+  @ApiProperty({
+    minimum: 0,
+    exclusiveMinimum: true,
+    description:
+      'Precio mensual que vio el usuario. Si difiere del vigente del catálogo para el segmento, responde 409 PLAN_PRICE_CHANGED. La copia del plan la arma el servidor.',
+  })
+  @IsNumber({ allowNaN: false, allowInfinity: false })
+  @IsPositive()
+  expectedMonthlyPrice: number;
 
   @ApiPropertyOptional({
     description: 'Alias visible del servicio. Si no se provee se autogenera desde la dirección.',

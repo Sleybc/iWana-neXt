@@ -238,6 +238,12 @@ async function createConvertedSubscriberFixture(page: Page): Promise<{
     rutResponsibilities: ['R-99-PN'],
   });
 
+  // El alta exige la tarifa vigente del segmento como `expectedMonthlyPrice`.
+  const planPrice = await apiJson<{ basePrice: string | number }>(
+    page,
+    `/api/v1/commercial/catalog/${expediente.planId}/price?segment=RESIDENTIAL`,
+    'GET',
+  );
   const contract = await apiJson<{ id: string }>(
     page,
     `/api/v1/crm/subscribers/${subscriberId}/contracts`,
@@ -245,7 +251,7 @@ async function createConvertedSubscriberFixture(page: Page): Promise<{
     {
       subscriberId,
       planId: expediente.planId,
-      planSnapshotJson: { id: expediente.planId, name: plan.name, vatConcept: 'INTERNET_ACCESS' },
+      expectedMonthlyPrice: Number(planPrice.basePrice),
       alias: 'Servicio E2E',
       serviceUsage: 'RESIDENTIAL',
       installationStratum: 3,

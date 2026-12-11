@@ -36,9 +36,14 @@ function money(amount: number): string {
   return roundCents(amount).toFixed(2);
 }
 
+/** Decimal estricto no negativo: rechaza espacios, hexadecimal, exponente y vacío que `Number()` aceptaría. */
+export function isBillablePriceText(price: string | null | undefined): price is string {
+  return typeof price === 'string' && /^\d+(\.\d+)?$/.test(price) && Number.isFinite(Number(price));
+}
+
 export function buildPlanLine(input: PlanLineInput): BillingLineValue {
   const numericPrice = Number(input.price);
-  if (!Number.isFinite(numericPrice) || numericPrice < 0) {
+  if (!isBillablePriceText(input.price)) {
     throw new RangeError('El precio mensual debe ser válido y no negativo.');
   }
   if (!Number.isInteger(input.coveredDays) || input.coveredDays < 0) {

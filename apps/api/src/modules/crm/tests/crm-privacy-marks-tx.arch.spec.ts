@@ -173,11 +173,14 @@ describe('CRM · lecturas de Privacy dentro de la transacción (CA-6)', () => {
       if (!ts.isCallExpression(node)) return;
       const name = callName(node, source);
       const target = callTargetText(node, source);
-      if (name === 'getPlanById' && target.includes('commercialCatalogPort')) {
+      if (
+        (name === 'getPlanById' || name === 'createSnapshot') &&
+        target.includes('commercialCatalogPort')
+      ) {
         checked.set(name, (checked.get(name) ?? 0) + 1);
-        const argument = argumentText(node, 3, source);
+        const argument = argumentText(node, name === 'getPlanById' ? 3 : 4, source);
         if (argument === null || !/manager\b/u.test(argument)) {
-          violations.push(`${describeSite(node, source)} · getPlanById sin manager`);
+          violations.push(`${describeSite(node, source)} · ${name} sin manager`);
         }
       } else if (name === 'findOne' && target.includes('mediaService')) {
         checked.set(name, (checked.get(name) ?? 0) + 1);
@@ -203,6 +206,8 @@ describe('CRM · lecturas de Privacy dentro de la transacción (CA-6)', () => {
 
     expect(violations).toEqual([]);
     expect(checked.get('getPlanById') ?? 0).toBeGreaterThanOrEqual(3);
+    // resolvePlanSnapshot, changePlan y loadExpedientePlanSnapshot.
+    expect(checked.get('createSnapshot') ?? 0).toBeGreaterThanOrEqual(3);
     expect(checked.get('findOne') ?? 0).toBeGreaterThanOrEqual(1);
   });
 

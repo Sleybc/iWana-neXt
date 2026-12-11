@@ -559,7 +559,7 @@ async function createCommercialFixture(
     {
       subscriberId,
       planId: plan.id,
-      planSnapshotJson: { id: plan.id, name: plan.name, vatConcept: 'INTERNET_ACCESS' },
+      expectedMonthlyPrice: 55000,
       alias: 'Servicio MOD13 ' + suffix,
       serviceUsage: 'RESIDENTIAL',
       installationStratum: 3,
@@ -612,6 +612,12 @@ async function createPcqPlanFixture(
     installationRule: 'ON_DEMAND',
   });
   expect(createdPlan.id).toMatch(/^[0-9a-f-]{36}$/iu);
+  // El alta exige la tarifa vigente del segmento (`expectedMonthlyPrice`): el plan necesita una.
+  await api(page, admin.token, 'POST', '/commercial/catalog/' + createdPlan.id + '/prices', {
+    customerSegment: 'RESIDENTIAL',
+    basePrice: '55000.00',
+    installationFee: '0',
+  });
 
   const profile = await api<PlanProfile>(
     page,

@@ -310,7 +310,7 @@ describe('ContractsController', () => {
         'sub-1',
         {
           planId: 'plan-1',
-          planSnapshotJson: {},
+          expectedMonthlyPrice: 80000,
           subscriberId: 'ignorado-se-sobreescribe',
         },
         { sub: 'actor-1' } as JwtPayload,
@@ -558,6 +558,8 @@ describe('ContractsController', () => {
         maximum: 28,
       });
       expect(contractCreate?.properties?.billingCycle).toMatchObject({ deprecated: true });
+      expect(contractCreate?.properties).not.toHaveProperty('planSnapshotJson');
+      expect(contractCreate?.properties?.expectedMonthlyPrice).toBeDefined();
     } finally {
       await app.close();
     }

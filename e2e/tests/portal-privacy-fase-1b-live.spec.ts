@@ -542,8 +542,15 @@ async function convertToParty(
   });
 
   const planId = session.planId;
-  const plan = record(
-    await api<JsonRecord>(page, session, session.admin, 'GET', `/commercial/catalog/${planId}`),
+  // El alta exige la tarifa vigente del segmento como `expectedMonthlyPrice`.
+  const planPrice = record(
+    await api<JsonRecord>(
+      page,
+      session,
+      session.admin,
+      'GET',
+      `/commercial/catalog/${planId}/price?segment=RESIDENTIAL`,
+    ),
   );
   const contract = await api<{ id: string }>(
     page,
@@ -554,11 +561,7 @@ async function convertToParty(
     {
       subscriberId,
       planId,
-      planSnapshotJson: {
-        id: planId,
-        name: String(plan['name'] ?? 'Plan sintético'),
-        vatConcept: 'INTERNET_ACCESS',
-      },
+      expectedMonthlyPrice: Number(planPrice['basePrice']),
       alias: 'Servicio sintético E2E',
       serviceUsage: 'RESIDENTIAL',
       installationStratum: 3,

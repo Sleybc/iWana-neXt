@@ -106,7 +106,8 @@ describeWithDb('BillingGenerationService y BillingDocumentsService contra Postgr
     candidates = [
       ...Array.from({ length: 19 }, (_, index) => candidate(index)),
       candidate(19, { status: 'TERMINATED', terminatedAt: '2026-11-02' }),
-      candidate(20, { monthlyPrice: null }),
+      // Copia con precio no numérico: debe quedar SIN_PRECIO, no lanzar RangeError (riesgo 299).
+      candidate(20, { monthlyPrice: 'precio-invalido' }),
       candidate(21, { vatSnapshot: null }),
     ];
     dataSource = new DataSource({

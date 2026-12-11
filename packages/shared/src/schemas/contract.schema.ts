@@ -27,7 +27,8 @@ const contractCreateFields = {
   quoteId: z.string().guid().optional(),
   subscriberId: z.string().guid(),
   planId: z.string().min(1).max(120),
-  planSnapshotJson: z.record(z.string(), z.unknown()),
+  /** Precio mensual que el usuario vio y confirma; el API lo compara con el vigente del segmento. */
+  expectedMonthlyPrice: z.number().finite().positive(),
   alias: z.string().max(120).optional(),
   installationAddress: z.string().max(255).optional(),
   installationCity: z.string().max(120).optional(),
@@ -117,7 +118,6 @@ export const ContractUpdateSchema = z
     fiscalAddress: contractCreateFields.fiscalAddress,
     startDate: contractCreateFields.startDate.nullable().optional(),
     endDate: contractCreateFields.endDate.nullable().optional(),
-    planSnapshotJson: contractCreateFields.planSnapshotJson.optional(),
   })
   .strict()
   .superRefine((value, context) =>

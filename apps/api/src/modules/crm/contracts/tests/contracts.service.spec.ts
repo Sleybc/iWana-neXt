@@ -285,6 +285,7 @@ describe('ContractsService', () => {
     commercialCatalogPort.createSnapshot.mockImplementation(
       async (...args: [string, string, string]) => planSnapshotOf(...args),
     );
+    commercialCatalogPort.getPlanById.mockResolvedValue({ id: 'plan', isActive: true });
     commercialCatalogPort.getItemVatTreatments.mockResolvedValue([]);
     mockRunInTenantSchema.mockReset();
     mockLockedContractStatus = ContractStatus.DRAFT;
@@ -1010,7 +1011,7 @@ describe('ContractsService', () => {
           {
             subscriberId: 'sub-1',
             planId: '00000000-0000-4000-8000-000000000001',
-            planSnapshotJson: {},
+            expectedMonthlyPrice: 80000,
           },
           'actor-1',
         ),
@@ -1051,7 +1052,7 @@ describe('ContractsService', () => {
           {
             subscriberId: 'sub-1',
             planId: '00000000-0000-4000-8000-000000000001',
-            planSnapshotJson: {},
+            expectedMonthlyPrice: 80000,
           },
           'actor-1',
         ),
@@ -1093,7 +1094,8 @@ describe('ContractsService', () => {
         {
           subscriberId: 'sub-natural-sin-rut',
           planId: '00000000-0000-4000-8000-000000000001',
-          planSnapshotJson: {},
+          customerSegment: CustomerSegment.RESIDENTIAL,
+          expectedMonthlyPrice: 80000,
         },
         'actor-1',
       );
@@ -1130,7 +1132,7 @@ describe('ContractsService', () => {
           {
             subscriberId: 'sub-juridica-sin-rut',
             planId: '00000000-0000-4000-8000-000000000001',
-            planSnapshotJson: {},
+            expectedMonthlyPrice: 80000,
           },
           'actor-1',
         ),
@@ -1159,8 +1161,9 @@ describe('ContractsService', () => {
       await service.create(
         {
           subscriberId: 'sub-audit',
-          planId: 'plan-audit',
-          planSnapshotJson: {},
+          planId: '00000000-0000-4000-8000-000000000001',
+          customerSegment: CustomerSegment.RESIDENTIAL,
+          expectedMonthlyPrice: 80000,
           fiscalName: 'synthetic-fiscal-name-marker',
           fiscalDocument: 'synthetic-fiscal-document-marker',
           installationNotes: 'synthetic-installation-notes-marker',
@@ -1175,9 +1178,12 @@ describe('ContractsService', () => {
         userId: 'actor-audit',
         newValue: {
           subscriberId: 'sub-audit',
-          planId: 'plan-audit',
+          planId: '00000000-0000-4000-8000-000000000001',
           status: ContractStatus.DRAFT,
           billingCycleDay: null,
+          requestedSegment: CustomerSegment.RESIDENTIAL,
+          effectiveSegment: CustomerSegment.RESIDENTIAL,
+          monthlyPrice: 80000,
         },
       });
       const entry = JSON.stringify(auditService.log.mock.calls[0]?.[0]);
@@ -1202,14 +1208,19 @@ describe('ContractsService', () => {
       );
 
       await service.create(
-        { subscriberId: 'sub-1', planId: '  plan-fibra-300 ', planSnapshotJson: {} },
+        {
+          subscriberId: 'sub-1',
+          planId: ' 00000000-0000-4000-8000-000000000001 ',
+          customerSegment: CustomerSegment.RESIDENTIAL,
+          expectedMonthlyPrice: 80000,
+        },
         'actor-1',
       );
 
-      expect(savedPlanId).toBe('plan-fibra-300');
+      expect(savedPlanId).toBe('00000000-0000-4000-8000-000000000001');
       expect(auditService.log).toHaveBeenCalledWith(
         expect.objectContaining({
-          newValue: expect.objectContaining({ planId: 'plan-fibra-300' }),
+          newValue: expect.objectContaining({ planId: '00000000-0000-4000-8000-000000000001' }),
         }),
       );
     });
@@ -1220,7 +1231,7 @@ describe('ContractsService', () => {
       ['de más de 120 caracteres', 'p'.repeat(CONTRACT_PLAN_ID_MAX_LENGTH + 1)],
     ])('rechaza un planId %s antes de abrir la transacción', async (_motivo, planId) => {
       await expect(
-        service.create({ subscriberId: 'sub-1', planId, planSnapshotJson: {} }, 'actor-1'),
+        service.create({ subscriberId: 'sub-1', planId, expectedMonthlyPrice: 80000 }, 'actor-1'),
       ).rejects.toThrow(BadRequestException);
       expect(mockRunInTenantSchema).not.toHaveBeenCalled();
       expect(auditService.log).not.toHaveBeenCalled();
@@ -1239,7 +1250,8 @@ describe('ContractsService', () => {
       const result = await service.create({
         subscriberId: 'sub-1',
         planId: '00000000-0000-4000-8000-000000000001',
-        planSnapshotJson: {},
+        customerSegment: CustomerSegment.RESIDENTIAL,
+        expectedMonthlyPrice: 80000,
         installationCity: 'EL_COLEGIO',
         installationAddress: 'CR 2 2 02',
       });
@@ -1286,7 +1298,8 @@ describe('ContractsService', () => {
       const result = (await service.create({
         subscriberId: 'sub-1',
         planId,
-        planSnapshotJson: {},
+        customerSegment: CustomerSegment.RESIDENTIAL,
+        expectedMonthlyPrice: 80000,
         additionalServiceIds: [serviceId],
         additionalProductIds: ['legacy-product'],
       })) as unknown as Record<string, unknown>;
@@ -1328,7 +1341,8 @@ describe('ContractsService', () => {
       const result = await service.create({
         subscriberId: 'sub-1',
         planId: '00000000-0000-4000-8000-000000000001',
-        planSnapshotJson: {},
+        customerSegment: CustomerSegment.RESIDENTIAL,
+        expectedMonthlyPrice: 80000,
         alias: 'Mi alias personalizado',
       });
 
@@ -1349,9 +1363,252 @@ describe('ContractsService', () => {
         }),
       );
 
-      await service.create({ subscriberId: 'sub-1', planId: 'p-1', planSnapshotJson: {} });
+      await service.create({
+        subscriberId: 'sub-1',
+        planId: '00000000-0000-4000-8000-000000000001',
+        customerSegment: CustomerSegment.RESIDENTIAL,
+        expectedMonthlyPrice: 80000,
+      });
 
       expect(savedData.quoteId).toBeNull();
+    });
+
+    describe('copia del plan armada en el servidor (riesgo 299)', () => {
+      const planId = '00000000-0000-4000-8000-000000000001';
+      let savedData: Record<string, unknown>;
+      let segmentOfSubscriber: CustomerSegment | null;
+      beforeEach(() => {
+        savedData = {};
+        segmentOfSubscriber = CustomerSegment.RESIDENTIAL;
+        mockRunInTenantSchema.mockImplementation(async (_ds, _schema, cb) =>
+          cb({
+            manager: {
+              findOne: async () => ({
+                id: 'sub-1',
+                tenantId: 'ten-1',
+                personType: PersonType.NATURAL,
+                partyId: 'party-test-uuid',
+                customerSegment: segmentOfSubscriber,
+              }),
+              create: (_e: unknown, data: Record<string, unknown>) => data,
+              save: async (_e: unknown, data: Record<string, unknown>) => {
+                savedData = data;
+                return { ...data, id: 'ctr-snap' };
+              },
+            },
+          }),
+        );
+      });
+
+      it('pide la copia al catálogo con el segmento del suscriptor y no con uno del cliente', async () => {
+        segmentOfSubscriber = CustomerSegment.PYME;
+        commercialCatalogPort.createSnapshot.mockImplementation(
+          async (_t: string, _s: string, id: string, segment?: CustomerSegment) => ({
+            ...planSnapshotOf('t', 's', id),
+            monthlyPrice: segment === CustomerSegment.PYME ? 150000 : 80000,
+          }),
+        );
+
+        await service.create({ subscriberId: 'sub-1', planId, expectedMonthlyPrice: 150000 });
+
+        expect(commercialCatalogPort.createSnapshot).toHaveBeenCalledWith(
+          'ten-1',
+          'tenant_test',
+          planId,
+          CustomerSegment.PYME,
+          expect.objectContaining({ manager: expect.anything() }),
+        );
+        expect(savedData.planSnapshotJson).toMatchObject({
+          monthlyPrice: 150000,
+          snapshotAt: '2026-11-11T00:00:00.000Z',
+        });
+      });
+
+      it('rechaza con 422 CUSTOMER_SEGMENT_REQUIRED si ni el alta ni el suscriptor traen segmento', async () => {
+        segmentOfSubscriber = null;
+
+        await expect(
+          service.create({ subscriberId: 'sub-1', planId, expectedMonthlyPrice: 80000 }),
+        ).rejects.toMatchObject({
+          status: 422,
+          response: { code: 'CUSTOMER_SEGMENT_REQUIRED' },
+        });
+        expect(commercialCatalogPort.createSnapshot).not.toHaveBeenCalled();
+        expect(savedData).toEqual({});
+      });
+
+      it('audita el segmento pedido, el efectivo y el precio de la copia, sin datos personales', async () => {
+        segmentOfSubscriber = CustomerSegment.RESIDENTIAL;
+        commercialCatalogPort.createSnapshot.mockResolvedValue({
+          ...planSnapshotOf('t', 's', planId),
+          monthlyPrice: 150000,
+        });
+
+        await service.create(
+          {
+            subscriberId: 'sub-1',
+            planId,
+            expectedMonthlyPrice: 150000,
+            customerSegment: CustomerSegment.PYME,
+          },
+          'actor-1',
+        );
+
+        expect(auditService.log).toHaveBeenCalledWith(
+          expect.objectContaining({
+            action: AuditAction.CREATE,
+            newValue: expect.objectContaining({
+              requestedSegment: CustomerSegment.PYME,
+              effectiveSegment: CustomerSegment.PYME,
+              monthlyPrice: 150000,
+            }),
+          }),
+        );
+      });
+
+      it('rechaza con 409 PLAN_PRICE_CHANGED si el precio visto no es el del segmento', async () => {
+        segmentOfSubscriber = CustomerSegment.PYME;
+        commercialCatalogPort.createSnapshot.mockImplementation(
+          async (_t: string, _s: string, id: string, segment?: CustomerSegment) => ({
+            ...planSnapshotOf('t', 's', id),
+            monthlyPrice: segment === CustomerSegment.PYME ? 150000 : 80000,
+          }),
+        );
+
+        // El portal mostró la tarifa residencial a un suscriptor PYME.
+        await expect(
+          service.create({ subscriberId: 'sub-1', planId, expectedMonthlyPrice: 80000 }),
+        ).rejects.toMatchObject({ status: 409, response: { code: 'PLAN_PRICE_CHANGED' } });
+        expect(savedData).toEqual({});
+      });
+
+      it.each([0, Number.NaN])(
+        'rechaza con 422 PLAN_PRICE_REQUIRED un plan con precio %p y no crea el contrato',
+        async (price) => {
+          commercialCatalogPort.createSnapshot.mockResolvedValue({
+            ...planSnapshotOf('t', 's', planId),
+            monthlyPrice: price,
+          });
+
+          await expect(
+            service.create({ subscriberId: 'sub-1', planId, expectedMonthlyPrice: 80000 }),
+          ).rejects.toMatchObject({ status: 422, response: { code: 'PLAN_PRICE_REQUIRED' } });
+          expect(savedData).toEqual({});
+        },
+      );
+
+      it('rechaza con 422 PLAN_PRICE_REQUIRED si no hay tarifa vigente para el segmento', async () => {
+        commercialCatalogPort.createSnapshot.mockRejectedValueOnce(new NotFoundException());
+
+        await expect(
+          service.create({ subscriberId: 'sub-1', planId, expectedMonthlyPrice: 80000 }),
+        ).rejects.toMatchObject({ status: 422, response: { code: 'PLAN_PRICE_REQUIRED' } });
+      });
+
+      it('rechaza con 422 PLAN_UNAVAILABLE un plan inactivo', async () => {
+        commercialCatalogPort.getPlanById.mockResolvedValue({ id: planId, isActive: false });
+
+        await expect(
+          service.create({ subscriberId: 'sub-1', planId, expectedMonthlyPrice: 80000 }),
+        ).rejects.toMatchObject({ status: 422, response: { code: 'PLAN_UNAVAILABLE' } });
+        expect(commercialCatalogPort.createSnapshot).not.toHaveBeenCalled();
+      });
+
+      describe('getPlanPriceForCreation (tarifa que acepta el alta)', () => {
+        const priceBySegment = (_t: string, _s: string, id: string, segment?: CustomerSegment) => ({
+          ...planSnapshotOf('t', 's', id),
+          monthlyPrice: segment === CustomerSegment.PYME ? 150000 : 80000,
+        });
+
+        it('usa el segmento del suscriptor y devuelve el precio que el alta acepta como expectedMonthlyPrice', async () => {
+          segmentOfSubscriber = CustomerSegment.PYME;
+          commercialCatalogPort.createSnapshot.mockImplementation(async (...args) =>
+            priceBySegment(...(args as [string, string, string, CustomerSegment?])),
+          );
+
+          const quoted = await service.getPlanPriceForCreation('sub-1', planId);
+
+          expect(quoted).toEqual({
+            planId,
+            customerSegment: CustomerSegment.PYME,
+            monthlyPrice: 150000,
+          });
+          await expect(
+            service.create({
+              subscriberId: 'sub-1',
+              planId,
+              expectedMonthlyPrice: quoted.monthlyPrice,
+            }),
+          ).resolves.toBeDefined();
+          expect(savedData.planSnapshotJson).toMatchObject({ monthlyPrice: 150000 });
+        });
+
+        it('el segmento pedido prevalece sobre el del suscriptor, igual que en el alta', async () => {
+          segmentOfSubscriber = CustomerSegment.RESIDENTIAL;
+          commercialCatalogPort.createSnapshot.mockImplementation(async (...args) =>
+            priceBySegment(...(args as [string, string, string, CustomerSegment?])),
+          );
+
+          await expect(
+            service.getPlanPriceForCreation('sub-1', planId, CustomerSegment.PYME),
+          ).resolves.toMatchObject({ customerSegment: CustomerSegment.PYME, monthlyPrice: 150000 });
+        });
+
+        it('es solo lectura: no guarda ni audita', async () => {
+          await service.getPlanPriceForCreation('sub-1', planId);
+
+          expect(savedData).toEqual({});
+          expect(auditService.log).not.toHaveBeenCalled();
+        });
+
+        it('responde 404 si el suscriptor no existe en el tenant', async () => {
+          mockRunInTenantSchema.mockImplementationOnce(async (_ds, _schema, cb) =>
+            cb({ manager: { findOne: async () => null } }),
+          );
+
+          await expect(service.getPlanPriceForCreation('sub-x', planId)).rejects.toMatchObject({
+            status: 404,
+          });
+        });
+
+        it('responde 422 CUSTOMER_SEGMENT_REQUIRED sin segmento pedido ni del suscriptor', async () => {
+          segmentOfSubscriber = null;
+
+          await expect(service.getPlanPriceForCreation('sub-1', planId)).rejects.toMatchObject({
+            status: 422,
+            response: { code: 'CUSTOMER_SEGMENT_REQUIRED' },
+          });
+        });
+
+        it.each(['plan-heredado', planId])(
+          'responde 422 PLAN_UNAVAILABLE si el plan %p no está disponible',
+          async (id) => {
+            commercialCatalogPort.getPlanById.mockResolvedValue({ id, isActive: false });
+
+            await expect(service.getPlanPriceForCreation('sub-1', id)).rejects.toMatchObject({
+              status: 422,
+              response: { code: 'PLAN_UNAVAILABLE' },
+            });
+          },
+        );
+
+        it('responde 422 PLAN_PRICE_REQUIRED sin tarifa vigente o con precio 0', async () => {
+          commercialCatalogPort.createSnapshot.mockRejectedValueOnce(new NotFoundException());
+          await expect(service.getPlanPriceForCreation('sub-1', planId)).rejects.toMatchObject({
+            status: 422,
+            response: { code: 'PLAN_PRICE_REQUIRED' },
+          });
+
+          commercialCatalogPort.createSnapshot.mockResolvedValueOnce({
+            ...planSnapshotOf('t', 's', planId),
+            monthlyPrice: 0,
+          });
+          await expect(service.getPlanPriceForCreation('sub-1', planId)).rejects.toMatchObject({
+            status: 422,
+            response: { code: 'PLAN_PRICE_REQUIRED' },
+          });
+        });
+      });
     });
 
     it('crea un punto residencial con sus campos fiscales cuando el titular es persona natural', async () => {
@@ -1376,8 +1633,8 @@ describe('ContractsService', () => {
 
       const result = await service.create({
         subscriberId: 'sub-1',
-        planId: 'plan-fibra-300',
-        planSnapshotJson: { id: 'plan-fibra-300' },
+        planId: '00000000-0000-4000-8000-000000000001',
+        expectedMonthlyPrice: 80000,
         quoteId: 'quote-1',
         alias: ' Punto principal ',
         installationAddress: 'Cra 10 #20-30',
@@ -1436,7 +1693,7 @@ describe('ContractsService', () => {
       service.create({
         subscriberId: 'sub-1',
         planId: '00000000-0000-4000-8000-000000000001',
-        planSnapshotJson: {},
+        expectedMonthlyPrice: 80000,
       }),
     ).rejects.toMatchObject({ response: { code: 'PRIVACY_DATA_BLOCKED' } });
     expect(auditService.log).not.toHaveBeenCalled();
@@ -2495,6 +2752,29 @@ describe('ContractsService', () => {
       expect(entry).not.toContain('installationNotes');
     });
 
+    it('audita el segmento anterior y el nuevo solo si customerSegment cambia', async () => {
+      const entity = buildContract({
+        status: ContractStatus.DRAFT,
+        customerSegment: CustomerSegment.RESIDENTIAL,
+      });
+      mockRunInTenantSchema
+        .mockImplementationOnce(async (_ds, _schema, cb) =>
+          cb({ manager: { findOne: async () => entity } }),
+        )
+        .mockImplementationOnce(async (_ds, _schema, cb) =>
+          cb({ manager: { save: async (_entity: unknown, contract: Contract) => contract } }),
+        );
+
+      await service.update('ctr-1', { customerSegment: CustomerSegment.PYME }, 'actor-1');
+
+      expect(auditService.log).toHaveBeenCalledWith(
+        expect.objectContaining({
+          oldValue: expect.objectContaining({ customerSegment: CustomerSegment.RESIDENTIAL }),
+          newValue: expect.objectContaining({ customerSegment: CustomerSegment.PYME }),
+        }),
+      );
+    });
+
     it('restringe los campos fiscales al estado DRAFT', async () => {
       const contract = buildContract({ status: ContractStatus.ACTIVE });
       mockRunInTenantSchema.mockImplementationOnce(async (_ds, _schema, cb) =>
@@ -2503,17 +2783,6 @@ describe('ContractsService', () => {
 
       await expect(
         service.update('ctr-1', { fiscalAddress: 'Dirección de prueba' }),
-      ).rejects.toThrow(ConflictException);
-    });
-
-    it('lanza ConflictException al intentar cambiar planSnapshotJson en contrato ACTIVE', async () => {
-      const contract = buildContract({ status: ContractStatus.ACTIVE });
-      mockRunInTenantSchema.mockImplementationOnce(async (_ds, _schema, cb) =>
-        cb({ manager: { findOne: async () => contract } }),
-      );
-
-      await expect(
-        service.update('ctr-1', { planSnapshotJson: { id: 'plan-nuevo' } }),
       ).rejects.toThrow(ConflictException);
     });
 
@@ -2581,7 +2850,6 @@ describe('ContractsService', () => {
         fiscalAddress: 'Calle de prueba',
         startDate: '2026-10-01',
         endDate: null,
-        planSnapshotJson: { id: 'plan-fibra-300', revision: 2 },
       };
       const result = await service.update('ctr-1', patch as never);
 
@@ -2604,7 +2872,8 @@ describe('ContractsService', () => {
         fiscalAddress: 'Calle de prueba',
         startDate: '2026-10-01',
         endDate: null,
-        planSnapshotJson: { id: 'plan-fibra-300', revision: 2 },
+        // La copia del plan no se edita por PATCH: conserva la del contrato.
+        planSnapshotJson: { id: 'plan-fibra-300' },
       });
     });
   });
@@ -3340,7 +3609,7 @@ describe('ContractsService', () => {
           {
             subscriberId: 'sub-x',
             planId: 'plan-fibra-300',
-            planSnapshotJson: {},
+            expectedMonthlyPrice: 80000,
             serviceUsage: ServiceUsage.RESIDENTIAL,
             installationStratum: 2,
           },
@@ -3413,7 +3682,7 @@ describe('ContractsService', () => {
             ? service.create({
                 subscriberId: 'sub-1',
                 planId: '00000000-0000-4000-8000-000000000001',
-                planSnapshotJson: {},
+                expectedMonthlyPrice: 80000,
                 billingCycleDay: 15,
               })
             : service.createFromExpediente('sub-1', { billingCycleDay: 15 });
@@ -3436,7 +3705,7 @@ describe('ContractsService', () => {
             ? service.create({
                 subscriberId: 'sub-1',
                 planId: '00000000-0000-4000-8000-000000000001',
-                planSnapshotJson: {},
+                expectedMonthlyPrice: 80000,
                 billingCycleDay: 15,
               })
             : service.createFromExpediente('sub-1', { billingCycleDay: 15 });

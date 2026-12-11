@@ -74,6 +74,11 @@ jest.mock('@/lib/api-client', () => {
       ...actual.contractsApi,
       createForSubscriber: (...args: unknown[]) => mockCreateForSubscriber(...args),
       createFromExpediente: (...args: unknown[]) => mockCreateFromExpediente(...args),
+      getPlanPrice: async () => ({
+        planId: 'plan-1',
+        customerSegment: 'RESIDENTIAL',
+        monthlyPrice: 99000,
+      }),
     },
     commercialApi: {
       ...actual.commercialApi,
@@ -827,6 +832,7 @@ describe('MOD05 deuda B3 — punto 4: completitud fiscal (D-M05)', () => {
     render(
       <CreateContractDialog
         subscriberId="subscriber-1"
+        customerSegment={CustomerSegment.RESIDENTIAL}
         onClose={jest.fn()}
         onSuccess={onSuccess}
       />,
@@ -835,6 +841,7 @@ describe('MOD05 deuda B3 — punto 4: completitud fiscal (D-M05)', () => {
     fireEvent.change(screen.getByRole('combobox', { name: /^Plan/ }), { target: { value: 'Fi' } });
     fireEvent.click(await screen.findByRole('option', { name: /Plan Fibra 200/i }));
     await waitFor(() => expect(mockGetPlanById).toHaveBeenCalledWith('plan-1'));
+    expect(await screen.findByText(/Tarifa mensual \(Residencial\)/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('combobox', { name: 'Uso del servicio' }));
     fireEvent.click(
       within(await screen.findByRole('listbox')).getByRole('option', { name: 'No residencial' }),
@@ -977,6 +984,7 @@ describe('QW6 — carga de acciones y bloques', () => {
     render(
       <CreateContractDialog
         subscriberId="subscriber-1"
+        customerSegment={CustomerSegment.RESIDENTIAL}
         onClose={jest.fn()}
         onSuccess={jest.fn(async () => undefined)}
       />,
@@ -992,6 +1000,7 @@ describe('QW6 — carga de acciones y bloques', () => {
     render(
       <CreateContractDialog
         subscriberId="subscriber-1"
+        customerSegment={CustomerSegment.RESIDENTIAL}
         onClose={jest.fn()}
         onSuccess={jest.fn(async () => undefined)}
       />,
@@ -999,6 +1008,7 @@ describe('QW6 — carga de acciones y bloques', () => {
     fireEvent.change(screen.getByRole('combobox', { name: /^Plan/ }), { target: { value: 'Fi' } });
     fireEvent.click(await screen.findByRole('option', { name: /Plan Fibra 200/i }));
     await waitFor(() => expect(mockGetPlanById).toHaveBeenCalledWith('plan-1'));
+    expect(await screen.findByText(/Tarifa mensual \(Residencial\)/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('combobox', { name: 'Uso del servicio' }));
     fireEvent.click(
       within(await screen.findByRole('listbox')).getByRole('option', { name: 'No residencial' }),

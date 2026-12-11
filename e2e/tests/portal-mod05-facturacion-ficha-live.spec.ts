@@ -482,7 +482,7 @@ async function createContract(
       data: {
         subscriberId,
         planId: input.planId,
-        planSnapshotJson: { id: input.planId, name: input.planName, monthlyPrice: input.price },
+        expectedMonthlyPrice: Number(input.price),
         alias: `Servicio QA ${RUN_ID}`,
         installationAddress: `Dirección sintética ${RUN_ID}`,
         installationCity: 'Bogotá',

@@ -260,12 +260,48 @@ async function ensurePublishedAuthorizationText(slug, token, suffix) {
   );
 }
 
+// Segmentos con tarifa vigente: el alta de contrato exige la del segmento como `expectedMonthlyPrice`.
+const SEED_PRICE_SEGMENTS = ['RESIDENTIAL', 'PYME'];
+
+async function ensureCurrentPlanPrices(headers, planId) {
+  for (const segment of SEED_PRICE_SEGMENTS) {
+    const current = await api(`/commercial/catalog/${planId}/price?segment=${segment}`, {
+      headers,
+    });
+    if (current.response.ok) continue;
+    assert(
+      current.response.status === 404,
+      `Consulta de tarifa ${segment} HTTP ${current.response.status}.`,
+    );
+    const created = await api(`/commercial/catalog/${planId}/prices`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        customerSegment: segment,
+        basePrice: '89900.00',
+        installationFee: '0.00',
+      }),
+    });
+    assert(
+      created.response.status === 201 || created.response.status === 409,
+      `Alta de tarifa ${segment} HTTP ${created.response.status}.`,
+    );
+  }
+}
+
+// El plan que recibe las tarifas es el primer activo del catálogo: el mismo que toman los E2E.
 async function ensureActiveCatalogPlan(slug, token, suffix) {
   const headers = tenantLoginHeaders(slug, token);
   const current = await api('/commercial/catalog?type=PLAN&isActive=true&limit=100', { headers });
   assert(current.response.ok, `Consulta del catálogo HTTP ${current.response.status}.`);
   const plans = current.body?.data?.data;
-  if (Array.isArray(plans) && plans.some((plan) => plan?.type === 'PLAN' && plan?.isActive)) return;
+  const existing = Array.isArray(plans)
+    ? plans.find((plan) => plan?.type === 'PLAN' && plan?.isActive)
+    : undefined;
+  if (existing) {
+    await ensureCurrentPlanPrices(headers, existing.id);
+    return;
+  }
 
   const created = await api('/commercial/catalog/plans', {
     method: 'POST',
@@ -288,6 +324,7 @@ async function ensureActiveCatalogPlan(slug, token, suffix) {
     typeof created.body?.data?.id === 'string' && created.body.data.isActive === true,
     'El plan sintético no quedó disponible en el catálogo.',
   );
+  await ensureCurrentPlanPrices(headers, created.body.data.id);
 }
 
 function userEmail(kind, suffix) {
@@ -501,7 +538,7 @@ async function seedUsersAndProfiles(tenant, slug, suffix, adminPassword) {
       tenantId,
       `E2E Privacy admin ${suffix}`,
       'ADMIN',
-      ['privacy.read', 'privacy.manage'],
+      ['privacy.read', 'privacy.manage', 'commercial.prices.read', 'commercial.pricing.manage'],
     );
     const blockedReadAdminProfile = await ensureCustomProfile(
       db,
@@ -685,6 +722,8 @@ async function seedUsersAndProfiles(tenant, slug, suffix, adminPassword) {
     'privacy.manage',
     'users.manage',
     'commercial.catalog.manage',
+    'commercial.prices.read',
+    'commercial.pricing.manage',
   ]);
   await ensureActiveCatalogPlan(slug, runnerToken, suffix);
   const blockedReaderToken = await tenantLogin(

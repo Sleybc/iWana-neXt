@@ -1237,6 +1237,12 @@ async function seedLiveWorld(page: Page): Promise<LiveWorld> {
       installationRule: 'ON_DEMAND',
     },
   );
+  // El alta exige la tarifa vigente del segmento (`expectedMonthlyPrice`): el plan necesita una.
+  await api(page, admin.token, 'POST', `/commercial/catalog/${plan.id}/prices`, {
+    customerSegment: 'RESIDENTIAL',
+    basePrice: '55000.00',
+    installationFee: '0',
+  });
   const cycles = await api<Array<{ active?: unknown; cycleDay?: unknown }>>(
     page,
     admin.token,
@@ -1273,7 +1279,7 @@ async function seedLiveWorld(page: Page): Promise<LiveWorld> {
       {
         subscriberId: subscriber.id,
         planId: plan.id,
-        planSnapshotJson: { id: plan.id, name: plan.name, vatConcept: 'INTERNET_ACCESS' },
+        expectedMonthlyPrice: 55000,
         alias: `Servicio QA búsqueda ${tag}`,
         serviceUsage: 'RESIDENTIAL',
         installationStratum: 3,

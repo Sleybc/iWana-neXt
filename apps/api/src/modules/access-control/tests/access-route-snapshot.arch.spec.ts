@@ -103,7 +103,10 @@ describe('Foto congelada de acceso de las rutas de tenant', () => {
     };
     // Deuda D2 (H-11): `GET /wfm/visit-requests` admite también `wfm.visit_requests.read` (SALES lista).
     // Deuda D7 (F-23): rutas nuevas de sedes para el horario, solo `added`.
+    // Riesgo 299 (ronda 3): `GET /crm/subscribers/:subscriberId/contracts/plan-price` (tarifa del alta
+    // bajo `crm.contracts.manage`), solo `added`.
     const admittedDebtDifferences = new Set([
+      'route GET /crm/subscribers/:subscriberId/contracts/plan-price :: added',
       'route GET /organization/business-hours/sites :: added',
       'route GET /organization/business-hours/sites/:id :: added',
       'route GET /wfm/visit-requests :: allowed[SALES] gained',

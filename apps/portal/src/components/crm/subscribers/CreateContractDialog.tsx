@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Plus, X } from 'lucide-react';
 import {
   AccessPermissionKey,
@@ -32,6 +32,7 @@ import {
 import { PageHeader } from '@/components/layout/PageHeader';
 import { usePermissions } from '@/components/access-control/permissions-context';
 import { DOCUMENT_RESTRICTED_CREATE_HELP } from './subscriber-document-access';
+import { formatBillingMoney } from '@/components/billing/billing-copy';
 import { FirstChargePreview } from './FirstChargePreview';
 import { FiscalDataIncompleteAlert } from './FiscalDataIncompleteAlert';
 import { readFiscalDataIncompleteError } from './subscriber-fiscal';
@@ -87,6 +88,8 @@ const sectionTitleCls =
 interface CreateContractDialogProps {
   subscriberId: string;
   personType?: PersonType;
+  /** Segmento del suscriptor: define la tarifa que se muestra y se confirma. */
+  customerSegment?: CustomerSegment | null;
   onClose: () => void;
   onSuccess: () => Promise<void>;
 }
@@ -95,6 +98,15 @@ interface CreateContractDialogProps {
 export interface CreateContractFormProps extends CreateContractDialogProps {
   layout: 'dialog' | 'page';
 }
+
+const PLAN_UNAVAILABLE_MESSAGE = 'Este plan ya no está disponible. Elige otro.';
+const SEGMENT_REQUIRED_MESSAGE = 'Elige el segmento del cliente para crear el servicio.';
+
+/** Tarifa vigente del plan para el segmento del servicio (`amount` null = sin tarifa). */
+type PlanPriceState =
+  | { status: 'idle' | 'loading' }
+  | { status: 'error'; message?: string }
+  | { status: 'ready'; amount: number | null };
 
 // ── Estado del formulario ─────────────────────────────────────────────────────
 
@@ -148,6 +160,7 @@ export function CreateContractForm({
   layout,
   subscriberId,
   personType = PersonType.NATURAL,
+  customerSegment = null,
   onClose,
   onSuccess,
 }: CreateContractFormProps) {
@@ -194,6 +207,52 @@ export function CreateContractForm({
     }
     onClose();
   });
+
+  // El servicio hereda el segmento del suscriptor salvo que se elija otro (igual que el API).
+  const segment = (form.customerSegment || customerSegment || null) as CustomerSegment | null;
+  const segmentLabel = SEGMENT_OPTIONS.find((o) => o.value === segment)?.label ?? '';
+  const [priceState, setPriceState] = useState<PlanPriceState>({ status: 'idle' });
+  const [priceReload, setPriceReload] = useState(0);
+  const selectedPlanId = form.planId;
+
+  useEffect(() => {
+    if (!selectedPlanId || !segment) {
+      setPriceState({ status: 'idle' });
+      return;
+    }
+    let cancelled = false;
+    setPriceState({ status: 'loading' });
+    contractsApi
+      .getPlanPrice(
+        subscriberId,
+        selectedPlanId,
+        (form.customerSegment || undefined) as CustomerSegment | undefined,
+      )
+      .then(
+        ({ monthlyPrice: amount }) => {
+          if (!cancelled)
+            setPriceState({ status: 'ready', amount: Number.isFinite(amount) ? amount : null });
+        },
+        (cause: unknown) => {
+          if (cancelled) return;
+          const code = cause instanceof ApiError ? cause.code : undefined;
+          if (code === 'PLAN_PRICE_REQUIRED') setPriceState({ status: 'ready', amount: null });
+          else if (code === 'PLAN_UNAVAILABLE')
+            setPriceState({ status: 'error', message: PLAN_UNAVAILABLE_MESSAGE });
+          else if (code === 'CUSTOMER_SEGMENT_REQUIRED')
+            setPriceState({ status: 'error', message: SEGMENT_REQUIRED_MESSAGE });
+          else setPriceState({ status: 'error' });
+        },
+      );
+    return () => {
+      cancelled = true;
+    };
+  }, [subscriberId, selectedPlanId, segment, form.customerSegment, priceReload]);
+
+  const monthlyPrice =
+    priceState.status === 'ready' && priceState.amount != null && priceState.amount > 0
+      ? priceState.amount
+      : null;
 
   const searchPlans = useCallback(async (query: string, signal: AbortSignal) => {
     const response = await commercialApi.searchPlansForPicker(
@@ -298,28 +357,21 @@ export function CreateContractForm({
       setSaveError('Selecciona un plan antes de continuar.');
       return;
     }
+    if (monthlyPrice == null) {
+      setSaveError('Espera a que cargue la tarifa del plan para crear el servicio.');
+      return;
+    }
 
     setSaving(true);
     setSaveError(null);
     setFiscalMissing(null);
     try {
-      const planSnapshotJson: Record<string, unknown> = {
-        id: form.selectedPlan.id,
-        name: form.selectedPlan.name,
-        technology: form.selectedPlan.technology,
-        downloadSpeedMbps: form.selectedPlan.downloadSpeedMbps,
-        uploadSpeedMbps: form.selectedPlan.uploadSpeedMbps,
-        basePrice: form.selectedPlan.basePrice,
-        installationFee: form.selectedPlan.installationFee,
-        currentPrice: form.selectedPlan.currentPrice,
-      };
-
       const additionalProductIds = form.additionalProducts.map((item) => item.id);
       const additionalServiceIds = form.additionalServices.map((item) => item.id);
 
       const created = await contractsApi.createForSubscriber(subscriberId, {
         planId: form.planId,
-        planSnapshotJson,
+        expectedMonthlyPrice: monthlyPrice,
         ...(form.alias ? { alias: form.alias } : {}),
         ...(form.installationAddress ? { installationAddress: form.installationAddress } : {}),
         ...(form.installationCity ? { installationCity: form.installationCity } : {}),
@@ -369,6 +421,19 @@ export function CreateContractForm({
         err.code === 'SUBSCRIBER_CANCELLED'
       ) {
         setSaveError('No puedes crear ni activar servicios para un suscriptor cancelado.');
+      } else if (err instanceof ApiError && err.code === 'PLAN_PRICE_CHANGED') {
+        // Se conserva el formulario: solo se recarga la tarifa para que el usuario la revise.
+        setPriceReload((value) => value + 1);
+        setSaveError('La tarifa del plan cambió. Revisa el nuevo valor y confirma de nuevo.');
+      } else if (err instanceof ApiError && err.code === 'PLAN_PRICE_REQUIRED') {
+        setPriceReload((value) => value + 1);
+        setSaveError(
+          'Este plan no tiene una tarifa vigente para el segmento del cliente. Elige otro plan.',
+        );
+      } else if (err instanceof ApiError && err.code === 'PLAN_UNAVAILABLE') {
+        setSaveError(PLAN_UNAVAILABLE_MESSAGE);
+      } else if (err instanceof ApiError && err.code === 'CUSTOMER_SEGMENT_REQUIRED') {
+        setSaveError(SEGMENT_REQUIRED_MESSAGE);
       } else if (err instanceof ApiError && err.status === 422) {
         const detail = `${err.message} ${JSON.stringify(err.details ?? '')}`.toLowerCase();
         if (detail.includes('installationstratum')) {
@@ -416,6 +481,43 @@ export function CreateContractForm({
           {form.selectedPlan.technology} · ↓{form.selectedPlan.downloadSpeedMbps} Mbps · ↑
           {form.selectedPlan.uploadSpeedMbps} Mbps
         </p>
+      )}
+      {form.selectedPlan && !planResolving && (
+        <div className="mt-2" data-testid="contract-plan-price">
+          {!segment ? (
+            <PortalAlert
+              variant="warning"
+              title="Elige el segmento del cliente para ver la tarifa del plan."
+            />
+          ) : priceState.status === 'error' ? (
+            <PortalAlert
+              variant="error"
+              title={priceState.message ?? 'No fue posible cargar la tarifa del plan'}
+              action={
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={() => setPriceReload((value) => value + 1)}
+                >
+                  Reintentar
+                </Button>
+              }
+            />
+          ) : priceState.status === 'ready' && monthlyPrice == null ? (
+            <PortalAlert
+              variant="warning"
+              title={`Este plan no tiene una tarifa vigente para el segmento ${segmentLabel}. Elige otro plan.`}
+            />
+          ) : monthlyPrice != null ? (
+            <p className="text-sm font-medium tabular-nums text-gray-900 dark:text-white">
+              {`Tarifa mensual (${segmentLabel}): ${formatBillingMoney(monthlyPrice)}`}
+            </p>
+          ) : (
+            <div role="status" aria-label="Cargando la tarifa del plan">
+              <PortalSkeletonBlock className="h-4 w-48 rounded" />
+            </div>
+          )}
+        </div>
       )}
     </>
   );
@@ -689,13 +791,18 @@ export function CreateContractForm({
 
   const firstChargePreview = isPage ? (
     <FirstChargePreview
-      plan={form.selectedPlan}
+      plan={
+        form.selectedPlan
+          ? { ...form.selectedPlan, basePrice: monthlyPrice, currentPrice: null }
+          : null
+      }
       billingCycleDay={form.billingCycleDay ? Number(form.billingCycleDay) : null}
       {...(savedDraftId ? { contractInstallationFee: savedDraftInstallationFee } : {})}
     />
   ) : null;
 
-  const submitDisabled = saving || planResolving || (!form.planId && !savedDraftId);
+  const submitDisabled =
+    saving || planResolving || (!savedDraftId && (!form.planId || monthlyPrice == null));
 
   const formStatus = (
     <>

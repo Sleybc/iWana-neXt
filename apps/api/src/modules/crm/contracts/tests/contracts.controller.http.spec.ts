@@ -4,11 +4,13 @@ import {
   INestApplication,
   UnauthorizedException,
   ConflictException,
+  NotFoundException,
+  UnprocessableEntityException,
 } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
 import request from 'supertest';
-import { AccessPermissionKey, UserRole } from '@iwana/shared';
+import { AccessPermissionKey, CustomerSegment, UserRole } from '@iwana/shared';
 import { JwtPayload } from '../../../auth/interfaces/jwt-payload.interface';
 import { JwtAuthGuard } from '../../../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../../../auth/guards/roles.guard';
@@ -89,6 +91,7 @@ describe('ContractsController lifecycle permissions over HTTP (RF-LO-20)', () =>
     changePlan: jest.fn(),
     findOneForRead: jest.fn(),
     findAll: jest.fn(),
+    getPlanPriceForCreation: jest.fn(),
   };
   const effectivePermissionsServiceMock = {
     getEffectivePermissionsForUser: jest.fn(),
@@ -174,6 +177,89 @@ describe('ContractsController lifecycle permissions over HTTP (RF-LO-20)', () =>
       expect(contractsServiceMock[action]).not.toHaveBeenCalled();
     },
   );
+
+  describe('GET plan-price (tarifa del alta bajo CRM_CONTRACTS_MANAGE)', () => {
+    const SUBSCRIBER_ID = '5a1f9d2e-3c4b-4e7a-8d6f-0a1b2c3d4e5f';
+    const PLAN_ID = '11111111-1111-4111-8111-111111111111';
+    const quote = { planId: PLAN_ID, customerSegment: CustomerSegment.PYME, monthlyPrice: 150000 };
+    const get = (token = 'expedientes-only-token', query = `planId=${PLAN_ID}`) =>
+      request(app.getHttpServer())
+        .get(`${API_PREFIX}/crm/subscribers/${SUBSCRIBER_ID}/contracts/plan-price?${query}`)
+        .set('Authorization', `Bearer ${token.replace(/^Bearer /u, '')}`);
+
+    it('un SUPPORT con solo CRM_CONTRACTS_MANAGE obtiene 200 con la tarifa', async () => {
+      contractsServiceMock.getPlanPriceForCreation.mockResolvedValue(quote);
+      const response = await get();
+      expect(response.status).toBe(200);
+      expect(response.body).toEqual({ data: quote });
+      expect(contractsServiceMock.getPlanPriceForCreation).toHaveBeenCalledWith(
+        SUBSCRIBER_ID,
+        PLAN_ID,
+        undefined,
+      );
+    });
+    it('reenvía el segmento pedido', async () => {
+      contractsServiceMock.getPlanPriceForCreation.mockResolvedValue(quote);
+      await get('expedientes-only-token', `planId=${PLAN_ID}&customerSegment=PYME`);
+      expect(contractsServiceMock.getPlanPriceForCreation).toHaveBeenCalledWith(
+        SUBSCRIBER_ID,
+        PLAN_ID,
+        CustomerSegment.PYME,
+      );
+    });
+    it('responde 403 sin CRM_CONTRACTS_MANAGE', async () => {
+      const response = await get('subscribers-manage-token');
+      expect(response.status).toBe(403);
+      expect(contractsServiceMock.getPlanPriceForCreation).not.toHaveBeenCalled();
+    });
+    it('responde 401 sin sesión', async () => {
+      const response = await request(app.getHttpServer()).get(
+        `${API_PREFIX}/crm/subscribers/${SUBSCRIBER_ID}/contracts/plan-price?planId=${PLAN_ID}`,
+      );
+      expect(response.status).toBe(401);
+    });
+    it.each(['', 'planId=', `planId=${PLAN_ID}&customerSegment=NOPE`, `planId=${PLAN_ID}&x=1`])(
+      'responde 400 con la consulta inválida %j',
+      async (query) => {
+        expect((await get('expedientes-only-token', query)).status).toBe(400);
+        expect(contractsServiceMock.getPlanPriceForCreation).not.toHaveBeenCalled();
+      },
+    );
+    it.each(['CUSTOMER_SEGMENT_REQUIRED', 'PLAN_UNAVAILABLE', 'PLAN_PRICE_REQUIRED'])(
+      'propaga 422 %s',
+      async (code) => {
+        contractsServiceMock.getPlanPriceForCreation.mockRejectedValueOnce(
+          new UnprocessableEntityException({ code }),
+        );
+        const response = await get();
+        expect(response.status).toBe(422);
+        expect(response.body.code).toBe(code);
+      },
+    );
+    it('propaga 404 si el suscriptor no existe', async () => {
+      contractsServiceMock.getPlanPriceForCreation.mockRejectedValueOnce(new NotFoundException());
+      expect((await get()).status).toBe(404);
+    });
+    it('publica OpenAPI con 200 tipado y los errores del alta', () => {
+      const doc = SwaggerModule.createDocument(
+        app,
+        new DocumentBuilder().addBearerAuth(undefined, 'access-token').build(),
+      );
+      const operation =
+        doc.paths['/api/v1/crm/subscribers/{subscriberId}/contracts/plan-price']?.get;
+      expect(operation?.responses['200']).toMatchObject({
+        content: {
+          'application/json': {
+            schema: { $ref: '#/components/schemas/ContractPlanPriceResponseDto' },
+          },
+        },
+      });
+      expect(Object.keys(operation?.responses ?? {})).toEqual(
+        expect.arrayContaining(['200', '400', '401', '403', '404', '422']),
+      );
+      expect(operation?.security).toEqual([{ 'access-token': [] }]);
+    });
+  });
 
   describe('POST plan-change', () => {
     const body = {

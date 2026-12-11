@@ -2,7 +2,11 @@
 import { randomUUID } from 'node:crypto';
 import { TenantContext } from '@iwana/db';
 import type { BillableContract } from '../ports/billing-contract-read.port';
-import { BillingGenerationService, draftBlockingReason } from './billing-generation.service';
+import {
+  BillingGenerationService,
+  draftBlockingReason,
+  hasBillablePrice,
+} from './billing-generation.service';
 
 const query = jest.fn();
 jest.mock('@iwana/db', () => {
@@ -29,6 +33,16 @@ describe('draftBlockingReason', () => {
   it('prioriza precio, luego IVA, luego datos fiscales', () => {
     expect(draftBlockingReason(contract())).toBeNull();
     expect(draftBlockingReason(contract({ monthlyPrice: null }))).toBe('SIN_PRECIO');
+    // Riesgo 299: un precio no numérico o negativo es «sin precio», no una excepción al facturar.
+    expect(draftBlockingReason(contract({ monthlyPrice: 'precio-invalido' }))).toBe('SIN_PRECIO');
+    expect(draftBlockingReason(contract({ monthlyPrice: 'NaN' }))).toBe('SIN_PRECIO');
+    expect(draftBlockingReason(contract({ monthlyPrice: '-1' }))).toBe('SIN_PRECIO');
+    expect(hasBillablePrice(contract({ monthlyPrice: 'precio-invalido' }))).toBe(false);
+    expect(hasBillablePrice(contract({ monthlyPrice: '100000.00' }))).toBe(true);
+    // Decimal estricto: lo que `Number()` acepta pero `parseFloat` del prorrateo leería distinto.
+    for (const text of [' ', '', ' 100 ', '0x10', '1e3', '.5', '5.', '+5'])
+      expect(draftBlockingReason(contract({ monthlyPrice: text }))).toBe('SIN_PRECIO');
+    expect(hasBillablePrice(contract({ monthlyPrice: '0' }))).toBe(true);
     expect(draftBlockingReason(contract({ vatSnapshot: null }))).toBe('SIN_TRATAMIENTO_IVA');
     expect(
       draftBlockingReason(

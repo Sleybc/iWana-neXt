@@ -2,6 +2,24 @@ import { computeBillingPeriod, prorate } from '@iwana/shared';
 import { buildAdditionalLine, buildPlanLine } from './billing-generation.math';
 
 describe('billing generation math', () => {
+  it.each([' ', '', '0x10', '1e3', ' 100'])(
+    'buildPlanLine rechaza el precio %p que no es decimal estricto',
+    (price) => {
+      expect(() =>
+        buildPlanLine({
+          price,
+          coveredDays: 10,
+          periodDays: 30,
+          method: 'DIAS_REALES',
+          treatment: 'STANDARD',
+          ratePercent: 19,
+          legalBasis: null,
+          description: 'Plan',
+        }),
+      ).toThrow(RangeError);
+    },
+  );
+
   it.each([28, 29, 30, 31])(
     'BR-2.4 cobra el precio exacto en un periodo completo MES_30 de %i días',
     (days) => {

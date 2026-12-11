@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { ExpedienteStatus, PersonType, ServiceUsage } from '@iwana/shared';
+import { CustomerSegment, ExpedienteStatus, PersonType, ServiceUsage } from '@iwana/shared';
 import type { Contract, PlanCatalogItem, Subscriber360Response } from '@/lib/api-client';
 import { ApiError, commercialApi, contractsApi } from '@/lib/api-client';
 import { ContractDetailDrawer } from './ContractDetailDrawer';
@@ -71,6 +71,12 @@ const EXPEDIENTE: NonNullable<Subscriber360Response['expedienteSummary']> = {
   additionalServiceIds: [],
   commercialNotes: null,
 };
+
+const planPrice = (monthlyPrice: number, customerSegment = CustomerSegment.PYME) => ({
+  planId: 'plan-1',
+  customerSegment,
+  monthlyPrice,
+});
 
 const PLAN = {
   id: 'plan-1',
@@ -277,6 +283,7 @@ describe('CreateContractDialog — selección y guardado', () => {
       total: 1,
     });
     jest.spyOn(commercialApi, 'getPlanById').mockResolvedValue(PLAN);
+    jest.spyOn(contractsApi, 'getPlanPrice').mockResolvedValue(planPrice(99000));
     jest.spyOn(commercialApi, 'searchAdditionalProductsForPicker').mockResolvedValue({
       data: [{ id: 'product-1', label: 'Router Wi-Fi', sublabel: 'Equipo' }],
       total: 1,
@@ -290,6 +297,7 @@ describe('CreateContractDialog — selección y guardado', () => {
     render(
       <CreateContractDialog
         subscriberId="subscriber-test"
+        customerSegment={CustomerSegment.RESIDENTIAL}
         onClose={jest.fn()}
         onSuccess={onSuccess}
       />,
@@ -302,6 +310,7 @@ describe('CreateContractDialog — selección y guardado', () => {
     });
     fireEvent.click(screen.getByRole('option', { name: /Fibra 300/ }));
     await waitFor(() => expect(commercialApi.getPlanById).toHaveBeenCalledWith('plan-1'));
+    expect(await screen.findByText(/Tarifa mensual \(Residencial\)/)).toBeInTheDocument();
 
     const productPicker = screen.getByRole('combobox', { name: 'Productos adicionales' });
     fireEvent.change(productPicker, { target: { value: 'Router' } });
@@ -341,9 +350,11 @@ describe('CreateContractDialog — selección y guardado', () => {
     jest
       .spyOn(contractsApi, 'createForSubscriber')
       .mockRejectedValue(new ApiError(422, 'VALIDATION_ERROR', 'serviceUsage no válido'));
+    jest.spyOn(contractsApi, 'getPlanPrice').mockResolvedValue(planPrice(99000));
     render(
       <CreateContractDialog
         subscriberId="subscriber-test"
+        customerSegment={CustomerSegment.RESIDENTIAL}
         onClose={jest.fn()}
         onSuccess={jest.fn(async () => undefined)}
       />,
@@ -357,6 +368,7 @@ describe('CreateContractDialog — selección y guardado', () => {
     });
     fireEvent.click(screen.getByRole('option', { name: /Fibra 300/ }));
     await waitFor(() => expect(commercialApi.getPlanById).toHaveBeenCalledWith('plan-1'));
+    expect(await screen.findByText(/Tarifa mensual \(Residencial\)/)).toBeInTheDocument();
     await chooseOption('Uso del servicio', 'No residencial');
     fireEvent.click(screen.getByRole('button', { name: 'Crear servicio en borrador' }));
 
@@ -364,6 +376,205 @@ describe('CreateContractDialog — selección y guardado', () => {
       await screen.findByText('Selecciona el uso del servicio para continuar.'),
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Crear servicio en borrador' })).toBeEnabled();
+  });
+});
+
+describe('CreateContractDialog — tarifa del segmento (riesgo 299)', () => {
+  afterEach(() => {
+    jest.useRealTimers();
+    jest.restoreAllMocks();
+  });
+
+  async function renderAndPickPlan(segment: CustomerSegment | null = CustomerSegment.PYME) {
+    jest.useFakeTimers();
+    jest.spyOn(commercialApi, 'searchPlansForPicker').mockResolvedValue({
+      data: [{ id: 'plan-1', label: 'Fibra 300', sublabel: 'FTTH' }],
+      total: 1,
+    });
+    jest.spyOn(commercialApi, 'getPlanById').mockResolvedValue(PLAN);
+    render(
+      <CreateContractDialog
+        subscriberId="subscriber-test"
+        customerSegment={segment}
+        onClose={jest.fn()}
+        onSuccess={jest.fn(async () => undefined)}
+      />,
+    );
+    fireEvent.change(screen.getByRole('combobox', { name: /^Plan/ }), { target: { value: 'Fi' } });
+    await act(async () => {
+      jest.advanceTimersByTime(300);
+    });
+    fireEvent.click(screen.getByRole('option', { name: /Fibra 300/ }));
+    await waitFor(() => expect(commercialApi.getPlanById).toHaveBeenCalledWith('plan-1'));
+  }
+
+  const submit = () =>
+    fireEvent.click(screen.getByRole('button', { name: 'Crear servicio en borrador' }));
+
+  it('un suscriptor Pyme ve y envía la tarifa Pyme, sin copia del plan', async () => {
+    const price = jest.spyOn(contractsApi, 'getPlanPrice').mockResolvedValue(planPrice(150000));
+    const create = jest.spyOn(contractsApi, 'createForSubscriber').mockResolvedValue(CONTRACT);
+    await renderAndPickPlan(CustomerSegment.PYME);
+
+    const shown = await screen.findByTestId('contract-plan-price');
+    await waitFor(() => expect(shown).toHaveTextContent(/Tarifa mensual \(Pyme\).*150\.000/));
+    expect(shown).not.toHaveTextContent('99.000');
+    expect(price).toHaveBeenCalledWith('subscriber-test', 'plan-1', undefined);
+
+    submit();
+    await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+    const payload = create.mock.calls[0]?.[1] as unknown as Record<string, unknown>;
+    expect(payload.expectedMonthlyPrice).toBe(150000);
+    expect(payload).not.toHaveProperty('planSnapshotJson');
+  });
+
+  it('el segmento elegido en el formulario manda sobre el del suscriptor', async () => {
+    const price = jest
+      .spyOn(contractsApi, 'getPlanPrice')
+      .mockImplementation(async (_sub, _id, segment) =>
+        segment === CustomerSegment.CORPORATE
+          ? planPrice(300000, CustomerSegment.CORPORATE)
+          : planPrice(99000, CustomerSegment.RESIDENTIAL),
+      );
+    await renderAndPickPlan(CustomerSegment.RESIDENTIAL);
+    await screen.findByText(/Tarifa mensual \(Residencial\)/);
+
+    fireEvent.change(screen.getByLabelText('Segmento del cliente'), {
+      target: { value: CustomerSegment.CORPORATE },
+    });
+
+    expect(await screen.findByText(/Tarifa mensual \(Corporativo\).*300\.000/)).toBeInTheDocument();
+    expect(price).toHaveBeenLastCalledWith('subscriber-test', 'plan-1', CustomerSegment.CORPORATE);
+  });
+
+  it('un plan sin tarifa para el segmento avisa y bloquea el alta', async () => {
+    jest
+      .spyOn(contractsApi, 'getPlanPrice')
+      .mockRejectedValue(new ApiError(422, 'PLAN_PRICE_REQUIRED', 'Sin precio'));
+    const create = jest.spyOn(contractsApi, 'createForSubscriber').mockResolvedValue(CONTRACT);
+    await renderAndPickPlan(CustomerSegment.PYME);
+
+    expect(
+      await screen.findByText(
+        'Este plan no tiene una tarifa vigente para el segmento Pyme. Elige otro plan.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Crear servicio en borrador' })).toBeDisabled();
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('sin segmento no muestra tarifa ni deja crear', async () => {
+    jest.spyOn(contractsApi, 'getPlanPrice').mockResolvedValue(planPrice(99000));
+    await renderAndPickPlan(null);
+
+    expect(
+      await screen.findByText('Elige el segmento del cliente para ver la tarifa del plan.'),
+    ).toBeInTheDocument();
+    expect(contractsApi.getPlanPrice).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Crear servicio en borrador' })).toBeDisabled();
+  });
+
+  it('ante PLAN_PRICE_CHANGED recarga la tarifa, avisa y conserva el formulario', async () => {
+    const price = jest
+      .spyOn(contractsApi, 'getPlanPrice')
+      .mockResolvedValueOnce(planPrice(150000))
+      .mockResolvedValue(planPrice(160000));
+    const create = jest
+      .spyOn(contractsApi, 'createForSubscriber')
+      .mockRejectedValueOnce(new ApiError(409, 'PLAN_PRICE_CHANGED', 'La tarifa cambió'))
+      .mockResolvedValue(CONTRACT);
+    await renderAndPickPlan(CustomerSegment.PYME);
+    await screen.findByText(/150\.000/);
+    fireEvent.change(screen.getByPlaceholderText(/Hogar Cra 10/), {
+      target: { value: 'Sede norte' },
+    });
+
+    submit();
+
+    expect(
+      await screen.findByText(
+        'La tarifa del plan cambió. Revisa el nuevo valor y confirma de nuevo.',
+      ),
+    ).toBeInTheDocument();
+    expect(await screen.findByText(/160\.000/)).toBeInTheDocument();
+    expect(price).toHaveBeenCalledTimes(2);
+    expect(screen.getByPlaceholderText(/Hogar Cra 10/)).toHaveValue('Sede norte');
+    expect(screen.getByRole('combobox', { name: /^Plan/ })).toHaveValue('Fibra 300');
+
+    submit();
+    await waitFor(() => expect(create).toHaveBeenCalledTimes(2));
+    expect(create.mock.calls[1]?.[1]).toEqual(
+      expect.objectContaining({ expectedMonthlyPrice: 160000, alias: 'Sede norte' }),
+    );
+  });
+
+  it('ante PLAN_PRICE_REQUIRED al crear muestra el error claro del plan sin tarifa', async () => {
+    jest.spyOn(contractsApi, 'getPlanPrice').mockResolvedValue(planPrice(150000));
+    jest
+      .spyOn(contractsApi, 'createForSubscriber')
+      .mockRejectedValue(new ApiError(422, 'PLAN_PRICE_REQUIRED', 'El plan no tiene precio'));
+    await renderAndPickPlan(CustomerSegment.PYME);
+    await screen.findByText(/150\.000/);
+
+    submit();
+
+    expect(
+      await screen.findByText(
+        'Este plan no tiene una tarifa vigente para el segmento del cliente. Elige otro plan.',
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('consulta la tarifa en CRM y no en el catálogo comercial, así que Soporte puede crear', async () => {
+    const commercialPrice = jest
+      .spyOn(commercialApi, 'getPlanPrice')
+      .mockRejectedValue(new ApiError(403, 'FORBIDDEN', 'Sin permiso commercial.prices.read'));
+    jest.spyOn(contractsApi, 'getPlanPrice').mockResolvedValue(planPrice(150000));
+    const create = jest.spyOn(contractsApi, 'createForSubscriber').mockResolvedValue(CONTRACT);
+    await renderAndPickPlan(CustomerSegment.PYME);
+
+    await screen.findByText(/Tarifa mensual \(Pyme\).*150\.000/);
+    submit();
+
+    await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+    expect(commercialPrice).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['PLAN_UNAVAILABLE', 'Este plan ya no está disponible. Elige otro.'],
+    ['CUSTOMER_SEGMENT_REQUIRED', 'Elige el segmento del cliente para crear el servicio.'],
+    [
+      'PLAN_PRICE_REQUIRED',
+      'Este plan no tiene una tarifa vigente para el segmento Pyme. Elige otro plan.',
+    ],
+  ])(
+    'si la consulta de tarifa responde %s muestra su texto y bloquea el alta',
+    async (code, message) => {
+      jest
+        .spyOn(contractsApi, 'getPlanPrice')
+        .mockRejectedValue(new ApiError(422, code, 'Rechazado'));
+      await renderAndPickPlan(CustomerSegment.PYME);
+
+      expect(await screen.findByText(message)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Crear servicio en borrador' })).toBeDisabled();
+    },
+  );
+
+  it.each([
+    ['PLAN_UNAVAILABLE', 'Este plan ya no está disponible. Elige otro.'],
+    ['CUSTOMER_SEGMENT_REQUIRED', 'Elige el segmento del cliente para crear el servicio.'],
+  ])('ante %s muestra su aviso y conserva el formulario', async (code, message) => {
+    jest.spyOn(contractsApi, 'getPlanPrice').mockResolvedValue(planPrice(150000));
+    jest
+      .spyOn(contractsApi, 'createForSubscriber')
+      .mockRejectedValue(new ApiError(422, code, 'Rechazado'));
+    await renderAndPickPlan(CustomerSegment.PYME);
+    await screen.findByText(/150\.000/);
+
+    submit();
+
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: /^Plan/ })).toHaveValue('Fibra 300');
   });
 });
 

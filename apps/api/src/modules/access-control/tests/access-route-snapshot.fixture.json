@@ -346,6 +346,7 @@
     "route GET /crm/pipeline/summary :: @Roles",
     "route GET /crm/subscribers/:subscriberId/contracts :: @Permissions",
     "route GET /crm/subscribers/:subscriberId/contracts :: @Roles",
+    "route GET /crm/subscribers/:subscriberId/contracts/plan-price :: added",
     "route GET /inventory/assets :: @Roles",
     "route GET /inventory/assets/:id :: @Roles",
     "route GET /inventory/assets/search :: @Roles",

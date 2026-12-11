@@ -29,6 +29,7 @@ import {
   buildAdditionalLine,
   buildInstallationLine,
   buildPlanLine,
+  isBillablePriceText,
   type BillingLineValue,
 } from './billing-generation.math';
 
@@ -91,9 +92,14 @@ function previousPeriodStart(cycleDay: number, periodStart: string): string {
     : computeBillingPeriod(cycleDay, year, month - 1).periodStart;
 }
 
+/** La copia del plan puede traer texto no numérico: eso es «sin precio», no una excepción. */
+export function hasBillablePrice(contract: BillableContract): boolean {
+  return isBillablePriceText(contract.monthlyPrice);
+}
+
 /** Motivo que impide emitir el borrador de este contrato (RF-FAC-15); null si se puede emitir. */
 export function draftBlockingReason(contract: BillableContract): BillingBlockingReason | null {
-  return !contract.monthlyPrice
+  return !hasBillablePrice(contract)
     ? 'SIN_PRECIO'
     : !contract.vatSnapshot
       ? 'SIN_TRATAMIENTO_IVA'
@@ -602,9 +608,9 @@ export class BillingGenerationService {
     const blockingReason = draftBlockingReason(contract);
     const hasTax = contract.vatSnapshot !== null;
     const line =
-      contract.monthlyPrice && hasTax
+      hasBillablePrice(contract) && hasTax
         ? buildPlanLine({
-            price: contract.monthlyPrice,
+            price: contract.monthlyPrice!,
             coveredDays,
             periodDays,
             method: effectivePolicy.proration_method,

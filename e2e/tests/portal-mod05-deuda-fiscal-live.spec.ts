@@ -61,6 +61,8 @@ interface Session {
   tenantSlug: string;
   schemaName: string;
   planId: string;
+  /** Tarifa vigente PYME del plan del seed: el alta la exige como `expectedMonthlyPrice`. */
+  planMonthlyPrice: number;
   legalTextId: string;
   consentVersion: string;
   admin: Actor;
@@ -336,6 +338,20 @@ async function createSession(page: Page): Promise<Session> {
   const planId = plans.find((plan) => plan['type'] === 'PLAN' && plan['isActive'] === true)?.['id'];
   if (typeof planId !== 'string') throw new Error('El seed no dejó un plan activo.');
 
+  const planPrice = record(
+    await api<JsonRecord>(
+      page,
+      { tenantSlug },
+      admin,
+      'GET',
+      `/commercial/catalog/${planId}/price?segment=PYME`,
+    ),
+  );
+  const planMonthlyPrice = Number(planPrice['basePrice']);
+  if (!Number.isFinite(planMonthlyPrice) || planMonthlyPrice <= 0) {
+    throw new Error('El plan del seed no tiene tarifa vigente PYME.');
+  }
+
   const legalText = record(
     await api<JsonRecord>(
       page,
@@ -354,6 +370,7 @@ async function createSession(page: Page): Promise<Session> {
     tenantSlug,
     schemaName,
     planId,
+    planMonthlyPrice,
     legalTextId: legalText['id'],
     consentVersion: legalText['version'],
     admin,
@@ -537,7 +554,7 @@ function contractPayload(
   return {
     subscriberId,
     planId: session.planId,
-    planSnapshotJson: { id: session.planId, name: 'Plan sintético', vatConcept: 'INTERNET_ACCESS' },
+    expectedMonthlyPrice: session.planMonthlyPrice,
     alias: `Servicio sintético ${session.tag}`,
     serviceUsage: 'NON_RESIDENTIAL',
     customerSegment: 'PYME',

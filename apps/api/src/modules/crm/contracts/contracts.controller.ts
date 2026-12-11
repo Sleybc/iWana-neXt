@@ -65,6 +65,10 @@ import { CrmListLimitPipe, CrmListPagePipe } from '../pipes/crm-list-pagination.
 import { ContractStatus } from '../enums/contract-status.enum';
 import { CreateContractDto } from './dto/create-contract.dto';
 import { UpdateContractDto } from './dto/update-contract.dto';
+import {
+  ContractPlanPriceQueryDto,
+  ContractPlanPriceResponseDto,
+} from './dto/contract-plan-price-query.dto';
 import { CreateContractFromExpedienteDto } from './dto/create-contract-from-expediente.dto';
 import { UpdateServicePointDto } from './dto/update-service-point.dto';
 import { ContractResponseEnvelopeDto } from './dto/contract-response.dto';
@@ -333,12 +337,54 @@ export class ContractsController {
   @Permissions(AccessPermissionKey.CRM_CONTRACTS_MANAGE)
   @SkipAudit()
   @ApiOperation({ summary: 'Crear servicio contratado para un suscriptor (estado DRAFT)' })
+  @ApiResponse({
+    status: 409,
+    description: 'PLAN_PRICE_CHANGED: la tarifa vigente difiere de expectedMonthlyPrice',
+  })
+  @ApiResponse({
+    status: 422,
+    description:
+      'CUSTOMER_SEGMENT_REQUIRED, PLAN_UNAVAILABLE o PLAN_PRICE_REQUIRED (sin tarifa vigente > 0 para el segmento), entre otros',
+  })
+  @ApiResponse({
+    status: 400,
+    description: 'Cuerpo inválido o propiedad no permitida (p. ej. planSnapshotJson)',
+  })
   async createForSubscriber(
     @Param('subscriberId', ParseUUIDPipe) subscriberId: string,
     @Body() dto: CreateContractDto,
     @CurrentUser() actor: JwtPayload,
   ): Promise<{ data: Contract }> {
     const data = await this.contractsService.create({ ...dto, subscriberId }, actor.sub);
+    return { data };
+  }
+
+  @Get('crm/subscribers/:subscriberId/contracts/plan-price')
+  @UsePipes(new ValidationPipe({ transform: true, whitelist: true, forbidNonWhitelisted: true }))
+  @Permissions(AccessPermissionKey.CRM_CONTRACTS_MANAGE)
+  @ApiOperation({
+    summary:
+      'Tarifa vigente del plan para el alta de un servicio (la que acepta expectedMonthlyPrice)',
+  })
+  @ApiResponse({ status: 200, type: ContractPlanPriceResponseDto })
+  @ApiResponse({ status: 400, description: 'Parámetros de consulta inválidos' })
+  @ApiResponse({ status: 401, description: 'Sesión requerida' })
+  @ApiResponse({ status: 403, description: 'Permisos insuficientes' })
+  @ApiResponse({ status: 404, description: 'Suscriptor no encontrado' })
+  @ApiResponse({
+    status: 422,
+    description:
+      'CUSTOMER_SEGMENT_REQUIRED, PLAN_UNAVAILABLE o PLAN_PRICE_REQUIRED (sin tarifa vigente > 0 para el segmento)',
+  })
+  async getPlanPrice(
+    @Param('subscriberId', ParseUUIDPipe) subscriberId: string,
+    @Query() query: ContractPlanPriceQueryDto,
+  ): Promise<{ data: ContractPlanPriceResponseDto }> {
+    const data = await this.contractsService.getPlanPriceForCreation(
+      subscriberId,
+      query.planId,
+      query.customerSegment,
+    );
     return { data };
   }
 
@@ -394,6 +440,19 @@ export class ContractsController {
   @Permissions(AccessPermissionKey.CRM_CONTRACTS_MANAGE)
   @SkipAudit()
   @ApiOperation({ summary: 'Crear contrato (uso directo sin subscriber en path)' })
+  @ApiResponse({
+    status: 409,
+    description: 'PLAN_PRICE_CHANGED: la tarifa vigente difiere de expectedMonthlyPrice',
+  })
+  @ApiResponse({
+    status: 422,
+    description:
+      'CUSTOMER_SEGMENT_REQUIRED, PLAN_UNAVAILABLE o PLAN_PRICE_REQUIRED (sin tarifa vigente > 0 para el segmento), entre otros',
+  })
+  @ApiResponse({
+    status: 400,
+    description: 'Cuerpo inválido o propiedad no permitida (p. ej. planSnapshotJson)',
+  })
   async create(
     @Body() dto: CreateContractDto,
     @CurrentUser() actor: JwtPayload,
@@ -457,6 +516,10 @@ export class ContractsController {
   @Permissions(AccessPermissionKey.CRM_CONTRACTS_MANAGE)
   @SkipAudit()
   @ApiOperation({ summary: 'Actualizar datos del contrato (no cambia estado)' })
+  @ApiResponse({
+    status: 400,
+    description: 'Cuerpo inválido o propiedad no permitida (p. ej. planSnapshotJson)',
+  })
   async update(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateContractDto,

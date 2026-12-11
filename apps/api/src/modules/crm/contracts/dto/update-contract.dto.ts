@@ -3,7 +3,6 @@ import {
   IsArray,
   IsEnum,
   IsInt,
-  IsObject,
   IsOptional,
   IsString,
   IsUUID,
@@ -148,9 +147,4 @@ export class UpdateContractDto {
   endDate?: string | null;
 
   // ── Snapshot ──────────────────────────────────────────────────────────────
-
-  @ApiPropertyOptional({ description: 'Snapshot actualizado del plan (solo en DRAFT)' })
-  @IsOptional()
-  @IsObject()
-  planSnapshotJson?: Record<string, unknown>;
 }
