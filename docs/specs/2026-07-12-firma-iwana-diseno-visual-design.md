@@ -35,18 +35,20 @@ Direcciones descartadas: "Consolidación sistémica" (no resuelve la ausencia de
 Estos rasgos, combinados, hacen una pantalla reconocible como iWana sin logo:
 
 1. **Barra lima de navegación activa:** ítem activo con tinte suave + barra `w-1 rounded-r-full` en `iwana-secondary` + icono lima. La sidebar se mantiene visualmente atenuada (patrón Linear "dim the sidebar") para que los datos dominen.
-2. **Sombra dual azulada:** dos niveles con intención — `soft` (reposo) y `active` (foco/edición/elemento en curso), siempre derivados de `#17163A`. Es la única técnica de profundidad del sistema; el glass es excepcional (ver §5).
+2. **Profundidad por borde y sombra de tres niveles:** el contenedor en reposo lleva borde de 1 px (`--color-line`) y una sombra casi imperceptible (`rest`). La sombra marcada, azulada y derivada de `iwana-primary` (`active`), se reserva a lo activo o en edición; las superficies flotantes (menú, popover, modal, side-peek, toast) llevan la sombra multicapa con anillo fino (`overlay`). Es la única técnica de profundidad del sistema; el glass es excepcional (ver §5).
+
+   > **Enmienda dueño/CTO 2026-12-08:** reemplaza la «sombra dual» `soft`/`active`. Valores y recetas en el [contrato DS del lenguaje visual único](2026-12-08-lenguaje-visual-unico-ds-contrato.md) §2.3 y §6.1.
 3. **Degradado azul→lima solo para progreso:** barras de avance `from-iwana-primary to-iwana-secondary` con porcentaje destacado en lima. Prohibido como fondo decorativo.
 4. **Par tonal lima accesible** para completitud/éxito: fondo `iwana-secondary-100` + texto `iwana-secondary-900` (equivalente al par `#EDF8CC`/`#48531D` de los prototipos). Texto lima suelto siempre `iwana-secondary-700+`.
 5. **Gramática de 3 estados de workflow** (acordeones, wizards, checklists): activo = borde primario + sombra `active` + fondo blanco; completado = hundido (`bg` suave, borde transparente) + badge tonal lima; pendiente = neutro con hover lima.
 6. **Mono técnico:** IDs, SKUs, coordenadas, timestamps y cifras de columnas de datos en JetBrains Mono / cifras tabulares (evita saltos de layout y da precisión "tech").
-7. **Escala tipográfica dual** con Exo 2: roles `title` (títulos y cifras grandes, hasta pesos Thin en cifras de dashboard) separados de roles `theme/UI` (12-14px con line-height fijo para densidad operativa).
+7. **Escala tipográfica dual** con Exo 2: roles `title` (títulos y cifras grandes; la cifra de indicador va en `font-bold`, no en Thin, por corrección del dueño 2026-12-08) separados de roles `theme/UI` (12-14px con line-height fijo para densidad operativa).
 8. **Badges generativos:** fórmula única `rounded-full bg-{tono-50} text-{tono-700}` (dark: `bg-{tono}/15`); nunca enums crudos visibles.
 9. **Decoración orgánica de costo cero:** blob lima al 5% con `blur-3xl` o patrón de puntos, solo en empty states de primera vez, auth y pantallas de marca.
 
 ### Reglas semánticas del lima (no negociables)
 
-- Lima = avance, éxito, completitud, señal de interacción (nav activa, progreso, badges tonales, focus/acento).
+- Lima = avance, éxito, completitud, señal de interacción (nav activa, progreso, badges tonales, acento). El foco **no** es lima: token único `--color-focus` (enmienda dueño/CTO 2026-12-08, [contrato](2026-12-08-lenguaje-visual-unico-ds-contrato.md) §2.4).
 - Lima **≠** botón filled de CTA de página del portal operativo (enmienda CTO 2026-07-23).
 - Lima **nunca** = urgencia, prioridad alta, alerta (usar escalas `warning`/`error`).
 - Lima **nunca** como fondo base de paneles/toolbars/empty states (regla existente de `iwana-secondary-50`; el fondo suave es `iwana-surface-soft`).
@@ -67,8 +69,8 @@ Estos rasgos, combinados, hacen una pantalla reconocible como iWana sin logo:
 | 1.3 | Hex → tokens | `text-[#17163A]` → `text-iwana-primary`, sombra inline de `Card.tsx` → `shadow-iwana-card`; eliminar la deriva `#F8F8FB` (gana `#F8FAF5` = `iwana-surface-soft`). |
 | 1.4 | FOUC de tema | Script inline en `<head>` que aplica `.dark` antes de la hidratación. |
 | 1.5 | Fuentes | Migrar Exo 2 + JetBrains Mono de `@import` CDN a `next/font`. |
-| 1.6 | Focus ring firma | Anillo 3-4px lima al 15-20% + borde que sube un paso, integrado a `interactiveFocusClassName`. |
-| 1.7 | Sombra dual | Consolidar `shadow-iwana-soft`/`-active` como los dos niveles normados; documentar cuándo va cada uno. |
+| 1.6 | Focus ring firma | Token único de foco `--color-focus` (`iwana-primary`; en oscuro `iwana-primary-300`), anillo de 2 px, integrado a `interactiveFocusClassName`. **Enmienda dueño/CTO 2026-12-08:** sustituye el anillo lima de 3-4 px al 15-20 % (el lima da 2,01:1 y no pasa 2.4.11); ver [contrato DS del lenguaje visual único](2026-12-08-lenguaje-visual-unico-ds-contrato.md) §2.4 y §6.3. |
+| 1.7 | Sombras de tres niveles | Normar `rest`, `active` y `overlay`; documentar cuándo va cada uno. **Enmienda dueño/CTO 2026-12-08:** sustituye los dos niveles `soft`/`active`; `soft`, `card`, `lg` quedan deprecados. Ver [contrato DS del lenguaje visual único](2026-12-08-lenguaje-visual-unico-ds-contrato.md) §2.3 y §6.3. |
 
 ### Fase 2 — Componentes firma
 
@@ -92,7 +94,7 @@ Estos rasgos, combinados, hacen una pantalla reconocible como iWana sin logo:
 | 3.3 | Timeline de actividad | Línea con degradado a transparente + nodos anillados + timestamps mono; primitive para expedientes y auditoría. |
 | 3.4 | Tracker bars de salud | Estilo uptime de Tremor para salud de red/OLT por nodo — firma visual propia del dominio ISP. |
 | 3.5 | Auth secundario | Rediseñar verify-email, forgot/reset password y MFA con el sistema del login (referencia de identidad) + dark mode completo. |
-| 3.6 | Regla de radios | `full` = botones pill; `2xl` = superficies (cards, paneles, inputs destacados); `xl` = controles internos; documentada en `globals.css`. |
+| 3.6 | Regla de radios | `2xl` (24 px) = superficies: cards, paneles, KPI, tablas, menús, modales, avisos, toast; `xl` (16 px) = controles: botones, campos, segmentado y su pista, ítems de menú y de sidebar, tooltip; `lg` (12 px) = ítems internos de una pista; `sm` (6 px) = checkbox, `kbd`, enlace en línea; `full` = filtros de periodo, badges, chips, avatares e indicadores. Los botones dejan de ser píldora; `md` (8 px) queda fuera de la escala por rol. Documentada en `globals.css`. **Enmienda dueño/CTO 2026-12-08 (escala «Actual unificada»):** reemplaza la regla con botones pill; la versión 8/12 de la misma fecha queda superada; ver [contrato DS del lenguaje visual único](2026-12-08-lenguaje-visual-unico-ds-contrato.md) §2.1 y §6.2. |
 | 3.7 | Consolidación de shell | Sidebar/TopHeader/PageHeader compartidos entre portal y web. |
 
 ### Refinamientos transversales (de `ui-ux-pro-max`, subordinados a esta spec)
@@ -104,8 +106,8 @@ Estos rasgos, combinados, hacen una pantalla reconocible como iWana sin logo:
 
 ## 5. Anti-patrones (vigilados por `iwana-identity-ui-review`)
 
-- Glass en superficies de contenido (cards de datos, tablas, formularios); solo overlays, chrome sticky y chips sobre fondo oscuro. Una sola técnica de profundidad: la sombra dual.
-- Neumorfismo; **neubrutalismo** (bordes duros, sombra sólida desplazada, color plano saturado — incompatible con la sombra dual como única técnica de profundidad y con las reglas semánticas del lima; ratificado por AI-DS-OWNER 2026-07-19, incorporado por [ADR-056](../adrs/ADR-056-Integridad-Base-Normativa-Diseno.md)); bento grid decorativo (el grid sale de la jerarquía de datos); >12 KPIs por vista; gradientes vibrantes como fondo de datos; micro-animación en cada hover de tabla; "AI-washing" visual.
+- Glass en superficies de contenido (cards de datos, tablas, formularios); solo overlays, chrome sticky y chips sobre fondo oscuro. Una sola técnica de profundidad: borde + sombra de tres niveles (enmienda 2026-12-08).
+- Neumorfismo; **neubrutalismo** (bordes duros, sombra sólida desplazada, color plano saturado — incompatible con la sombra de tres niveles como única técnica de profundidad y con las reglas semánticas del lima; ratificado por AI-DS-OWNER 2026-07-19, incorporado por [ADR-056](../adrs/ADR-056-Integridad-Base-Normativa-Diseno.md)); bento grid decorativo (el grid sale de la jerarquía de datos); >12 KPIs por vista; gradientes vibrantes como fondo de datos; micro-animación en cada hover de tabla; "AI-washing" visual.
 - Lima como urgencia o fondo base; enums crudos visibles; hex sin tokenizar; `tailwind.config.js` (el sistema es CSS-first por ADR).
 - Del propio TailAdmin, NO copiar: paleta literal (#465FFF/Outfit), expand-on-hover del sidebar por CSS, guerra de z-index (`z-99999`), preloader manual, mecánica Alpine.js.
 
@@ -146,6 +148,7 @@ Sección creada el 2026-07-26 por AI-DS-OWNER. Es el artefacto físico del entre
 | 2026-07-26 | `MultiSelect` (`MultiSelect.tsx:145`) | Texto guía del estado vacío: `text-gray-400 dark:text-gray-500` → `text-gray-500 dark:text-gray-400` | WCAG AA 1.4.3: 2,60:1 (claro) y 2,97:1 (oscuro) → 4,84:1 y 5,52:1. Misma causa raíz que D-3 | ~30 archivos consumidores | N-12 de `INFORME-ADR065-DISPOSICION-CIERRE-v1.0`; alineación ordenada en Firma §9 nota 9.1, ejecutada por AI-EM-ARCH | **Conforme** |
 | 2026-10-20 | `Button` (`Button.tsx:28`) | Primario oscuro: hover `iwana-primary-400` → `iwana-primary-600`; active `iwana-primary-600` → `iwana-primary-800`; se conserva base `iwana-primary-500` y el texto blanco | Axe detectó falta de contraste en el hover oscuro de CA-311/CA-UX-08; los estados estabilizados mantienen WCAG AA y hover/active quedan diferenciados con tokens existentes | Botón primario compartido en portal y web; sin cambios de API ni tokens | Falla de CI en `portal-inventory-purchasing-awards.spec.ts` (run 39465599851); regresión E2E cubre tema oscuro, `:active`, reposo y hover con Axe sin reglas excluidas. Revisión DS-OWNER: conforme | **Conforme — carril rápido** |
 | 2026-11-16 | `PortalTimeline` (nueva, `portal-ui.tsx`) | Contrato congelado **v1.1**: `<ol aria-label>`, nodo `bg-iwana-secondary` (actual) y `bg-iwana-primary/20 dark:bg-iwana-primary-400/20` (pasado), `<time>` en `font-mono`, estados cargando, recargando, vacío, error con o sin items y «Ver más» con `PortalTablePagination`; respecto al borrador añade `formatAt`, `headingRef`, `aria-current` y los pares oscuros | Cuatro timelines hechas a mano (`SerializedAssetDetailDrawer`, `TaskTimeline`, `ExpedienteTimelinePanel`, `SubscriberActivityCard`); la quinta, Historial de equipos, nace sobre la primitive | Solo portal; sin tokens nuevos; las cuatro existentes no migran en esta fase (deuda de `fe-platform`) | Spec `2026-11-16-mod05-mod12-equipos-del-suscriptor.md` §3.1; plan bloque DS; implementa `fe-platform` en F1 | **Conforme — carril rápido** |
+| 2026-12-08 | Lenguaje visual único (radios, bordes, sombras, foco, alturas, recetas de formulario, card, alerta, KPI, menús) | Contrato DS aprobado; Firma enmendada en §3 elem. 2 y §4 ítems 1.6, 1.7 y 3.6 | Un solo lenguaje visual para formularios, contenedores, botones, avisos, dashboard, menús y submenús; reutilización total en `@iwana/ui` | Todo el producto (portal y web); cambio visual global **mayor** que invalida snapshots; tokens nuevos (`rest`, `overlay`, `--color-focus`, `line-control`) y deprecación de `soft`/`card`/`lg` | Decisión del dueño/CTO 2026-12-08 tras la lámina `docs/prototipo/prototipo_lenguaje_visual_unico.html` (radios: escala «Actual unificada» 24/16/12 px y píldora, que supera la 8/12 inicial del mismo día); contrato [2026-12-08-lenguaje-visual-unico-ds-contrato.md](2026-12-08-lenguaje-visual-unico-ds-contrato.md). Implementa fe-platform y valida sr-qa en una ola coordinada | **Aprobado — no es carril rápido** |
 
 ### Nota 9.1 — veredicto D-3 (2026-07-26)
 

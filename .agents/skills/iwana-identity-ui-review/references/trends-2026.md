@@ -47,7 +47,7 @@ Estas filas **no tienen autoridad propia**: resumen una regla que ya está norma
 | **AI-native dashboards** (resúmenes/priorización por IA) | **Adaptar con cautela** | Firma **§5** prohíbe el "AI-washing" visual. La ruta "vía EM-ARCH" es proceso, no spec | DS-OWNER 2026-07-19 |
 | **Micro-animaciones generalizadas** | **Adaptar** | Firma **§4 Refinamientos transversales** — literal: 150–300ms, salidas ~60-70%, solo `transform`/`opacity`, `prefers-reduced-motion` + **§5** (nunca en cada hover de fila) | DS-OWNER 2026-07-19 |
 | **Bento grids decorativos** | **Rechazar** | Firma **§5** — "el grid sale de la jerarquía de datos" | DS-OWNER 2026-07-19 |
-| **Glassmorphism masivo** | **Rechazar** | Firma **§5** (glass solo overlays/chrome sticky/chips) + **§3 elem. 2** (sombra dual = única profundidad) | DS-OWNER 2026-07-19 |
+| **Glassmorphism masivo** | **Rechazar** | Firma **§5** (glass solo overlays/chrome sticky/chips) + **§3 elem. 2** (borde + sombra de tres niveles = única profundidad) | DS-OWNER 2026-07-19 |
 | **Neumorfismo** | **Rechazar** | Firma **§5** — nombrado explícitamente | DS-OWNER 2026-07-19 |
 | **Gradientes vibrantes como fondo de datos** | **Rechazar** | Firma **§5** + **§3 elem. 3** — "Prohibido como fondo decorativo" | DS-OWNER 2026-07-19 |
 | **Maximalismo de KPIs** (>12 por vista) | **Rechazar** | Firma **§5** (>12) y **§4/Fase2 ítem 2.1** (5–9). ⚠️ La spec convive con dos umbrales | DS-OWNER 2026-07-19 |
@@ -60,7 +60,7 @@ Estas filas **añaden** criterio que no está en ningún artefacto normativo. Se
 | Tendencia | Estado | Alcance y condiciones |
 | --- | --- | --- |
 | **Inline editing de un solo campo** en tablas | **Ratificado DS-OWNER** 2026-07-19 (carril rápido) | Un campo → inline; multi-campo → side peek (receta #9). Amplía el contrato de celda de `DataTable` (Firma §4/Fase2 ítem 2.3) con variante `editable` y estados requeridos: `readonly`/`hover`/`focus`/`editing`/`saving`/`error`/`success`/`disabled`. Sin tokens nuevos (reusa focus ring §4/Fase1 ítem 1.6 + par tonal lima §3 elem. 4). **Recortado:** la política de "guardado deliberado en flujos financieros" no es contrato de componente sino política de transacción → **EM-ARCH** |
-| **Neubrutalismo** (bordes duros, sombra sólida desplazada, color plano saturado) | **Ratificado DS-OWNER** 2026-07-19 (carril rápido) — **Rechazar** | No aparece en la spec (§5 solo nombra neumorfismo). El rechazo se **deriva** de reglas normadas: choca con la sombra dual como única profundidad (§3 elem. 2) y con las reglas semánticas del lima (§3). Sin token ni componente implicado. **Pendiente:** añadir a §5 en la próxima revisión de la spec |
+| **Neubrutalismo** (bordes duros, sombra sólida desplazada, color plano saturado) | **Ratificado DS-OWNER** 2026-07-19 (carril rápido) — **Rechazar** | No aparece en la spec (§5 solo nombra neumorfismo). El rechazo se **deriva** de reglas normadas: choca con borde + sombra de tres niveles como única profundidad (§3 elem. 2, enmendado 2026-12-08) y con las reglas semánticas del lima (§3). Sin token ni componente implicado. **Pendiente:** añadir a §5 en la próxima revisión de la spec |
 | **Role-based dashboards** (UI según rol, no solo permisos) | **Requiere EM-ARCH** — DS-OWNER fuera de carril 2026-07-19 | Que la composición dependa del claim de rol es alcance funcional + superficie de autorización. Aun aprobado, el DS solo aportaría **slots de composición**: lógica de rol dentro de un componente de `@iwana/ui` sería **boundary violado** |
 
 ## Cómo usar esta tabla

@@ -20,14 +20,9 @@ Postura de la marca: **visualmente sobrio, interactivamente denso**. El color co
 
 El `dark:text-iwana-secondary` del icono es lo que hace hoy el código; ADR-056 §2 pide `-400` o más claro sobre oscuro. Conflicto abierto: `tokens.md` → «Divergencias conocidas».
 
-## 2. Sombra dual azulada
+## 2. Profundidad por borde y sombra de tres niveles
 
-Dos niveles con intención, siempre derivados de `#17163A`. Es la **única técnica de profundidad** del sistema (glass es excepción acotada).
-
-```
-reposo:        shadow-iwana-soft     (cards, paneles)
-foco/edición:  shadow-iwana-active   (elemento en curso, paso activo de wizard)
-```
+Borde `border-line` + sombra `rest` en reposo, `active` para foco/edición/elemento en curso (paso activo de wizard) y `overlay` para superficies flotantes; todas derivadas de `iwana-primary`. Es la **única técnica de profundidad** del sistema (glass es excepción acotada). Clases y valores en el [contrato DS 2026-12-08](../../../../docs/specs/2026-12-08-lenguaje-visual-unico-ds-contrato.md) §2.3 (enmienda Firma 2026-12-08).
 
 ## 3. Degradado azul→lima solo para progreso
 
@@ -48,7 +43,7 @@ Para acordeones, wizards y checklists (patrón del prototipo de expedientes):
 
 | Estado | Receta |
 | --- | --- |
-| **Activo** | Borde primario (`border-iwana-primary/20`) + `shadow-iwana-active` + fondo blanco |
+| **Activo** | Borde primario pleno (`border-iwana-primary`, oscuro `iwana-primary-300`; ≥ 3:1, contrato DS v1.7 §3.3) + `shadow-iwana-active` + fondo blanco |
 | **Completado** | "Hundido": fondo suave (`bg-gray-50/50`), borde transparente + badge par tonal lima con check |
 | **Pendiente** | Neutro (`bg-gray-100 text-gray-500`) con hover que revela acento lima |
 
@@ -58,7 +53,7 @@ IDs, SKUs, coordenadas, timestamps y cifras de columnas en `font-mono` (JetBrain
 
 ## 7. Escala tipográfica dual (Exo 2)
 
-Roles *title* (títulos y cifras grandes; hasta peso Thin `.font-thin-exo` en dashboards) separados de roles *UI* (12–14 px, line-height fijo para densidad operativa). Jerarquía real: h1 > título de panel > cuerpo.
+Roles *title* (títulos y cifras grandes; la cifra de indicador va en `font-bold`, no en Thin; `.font-thin-exo` queda para titulares de marca) separados de roles *UI* (12–14 px, line-height fijo para densidad operativa). Jerarquía real: h1 > título de panel > cuerpo.
 
 ## 8. Badges generativos
 
@@ -79,7 +74,7 @@ Blob lima al 5% (`bg-iwana-secondary/5 rounded-full blur-3xl`) o patrón de punt
 
 ## Reglas semánticas del lima (no negociables)
 
-- Lima **=** avance, éxito, completitud, señal de interacción (nav, progreso, badges tonales, focus/acento).
+- Lima **=** avance, éxito, completitud, señal de interacción (nav, progreso, badges tonales, acento). El foco no es lima: token único `--color-focus` ([contrato DS 2026-12-08](../../../../docs/specs/2026-12-08-lenguaje-visual-unico-ds-contrato.md) §2.4).
 - Lima **≠** botón filled de CTA de página del portal operativo (enmienda CTO 2026-07-23).
 - Lima **nunca =** urgencia, prioridad alta, alerta → eso usa las escalas `warning`/`error`.
 - Lima **nunca** como fondo base de paneles, toolbars o empty states → el fondo suave es `iwana-surface-soft`.

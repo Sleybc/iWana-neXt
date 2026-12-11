@@ -43,7 +43,7 @@ Un prototipo **nunca se copia como código**: se lee su patrón y se implementa 
 
 ### `Login-prototipo.html` — Auth (login + reset forzado)
 
-- **Aporta:** split-screen (panel oscuro de marca con imagen `mix-blend-lighten` + gradiente + pills glass de features / card blanca `rounded-2xl shadow-2xl`), inputs h-14 con icono, medidor de fuerza de contraseña segmentado, checklist de requisitos con checks lima, patrón de puntos radial lima.
+- **Aporta:** split-screen (panel oscuro de marca con imagen `mix-blend-lighten` + gradiente + pills glass de features / card blanca `rounded-2xl shadow-2xl` — valor previo al contrato DS 2026-12-08; se actualiza en la ola 5), inputs h-14 con icono, medidor de fuerza de contraseña segmentado, checklist de requisitos con checks lima, patrón de puntos radial lima.
 - **⚠️ Config vieja — no canónica:** usa lima como `primary` y dark plano `#181818`. Los valores de color de este archivo NO se citan; la identidad canónica es la de los otros tres prototipos y `globals.css`. En código real: `AuthPremiumShell` de `@iwana/ui`.
 
 ### `prototipo_datos_usuario.html` — Shell CRM + formulario de edición

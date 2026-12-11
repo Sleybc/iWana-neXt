@@ -108,7 +108,7 @@ Emparejamiento (ADR-056 §2): estas superficies definen el fondo, no lo que va e
 
 Los tres se declaran en el bloque `@theme inline` de `globals.css`.
 
-- **Escala dual (Firma iWana §3):** rol *title* (títulos y cifras grandes, Exo 2, hasta peso Thin `.font-thin-exo` en dashboards) separado del rol *UI/theme* (12–14 px, line-height fijo para densidad).
+- **Escala dual (Firma iWana §3):** rol *title* (títulos y cifras grandes, Exo 2, la cifra de indicador va en `font-bold`, no en Thin; `.font-thin-exo` queda para titulares de marca) separado del rol *UI/theme* (12–14 px, line-height fijo para densidad).
 - IDs, SKUs, coordenadas, timestamps y columnas numéricas: `font-mono` o `tabular-nums`.
 - Nada por debajo de 12 px para contenido operativo; los 10 px están reservados al eyebrow del sistema (`.portal-eyebrow`).
 
@@ -116,17 +116,21 @@ Los tres se declaran en el bloque `@theme inline` de `globals.css`.
 
 `--radius-sm 0.375rem` · `--radius-md 0.5rem` · `--radius-lg 0.75rem` · `--radius-xl 1rem` · `--radius-2xl 1.5rem` · `--radius-full 9999px`.
 
-**Regla de radios (Firma iWana §3.6):** `full` = botones pill · `2xl` = superficies (cards, paneles, inputs destacados) · `xl` = controles internos. `rounded-2xl` es el estándar iWana de superficie.
+**Regla de radios (Firma iWana §3.6, enmienda dueño/CTO 2026-12-08):** escala «Actual unificada»: `2xl` (24 px) = superficies (cards, paneles, KPI, tablas, menús, modales, avisos, toast) · `xl` (16 px) = controles (botones, campos, segmentado y su pista, ítems de menú y de sidebar, tooltip) · `lg` (12 px) = ítems internos de una pista · `sm` = checkbox, `kbd`, enlace en línea · `full` = filtros de periodo, badges, chips y avatares (los botones no son píldora). `md` (8 px) queda fuera de la escala por rol; el código existente migra por ola. Detalle y valores en el [contrato DS del lenguaje visual único](../../../../docs/specs/2026-12-08-lenguaje-visual-unico-ds-contrato.md) §2.1.
 
 ## Sombras (única técnica de profundidad)
 
 | Token | Rol |
 | --- | --- |
-| `--shadow-iwana-soft` | Reposo (cards, paneles) |
+| `--shadow-iwana-rest` | Reposo (cards, paneles), con borde `border-line` |
 | `--shadow-iwana-active` | Foco / edición / elemento en curso |
-| `--shadow-iwana` / `-lg` / `-card` | Variantes base derivadas de `rgba(23,22,58,…)` |
+| `--shadow-iwana-overlay` | Dropdown, popover, modal, side-peek, toast |
+| `--shadow-iwana-stuck` (contrato DS v1.7) | Solo la barra de acciones de formulario mientras está fijada abajo (sombra hacia arriba) |
+| `--shadow-iwana-soft` / `-card` / `-lg` / `--shadow-iwana` | **Deprecados** (siguen definidos hasta migrar su último consumidor); no usar en código nuevo |
 
-Toda sombra deriva del azul noche. Glass (`.iwana-glass`) es excepcional: overlays, drawers, controles flotantes — nunca tablas ni formularios.
+Tres niveles desde la enmienda dueño/CTO 2026-12-08: valores y reglas de uso en el [contrato DS del lenguaje visual único](../../../../docs/specs/2026-12-08-lenguaje-visual-unico-ds-contrato.md) §2.3. Foco: token único `--color-focus` (`iwana-primary`, anillo de 2 px); el lima no es foco (§2.4).
+
+Toda sombra deriva de `iwana-primary` (`color-mix`). Glass (`.iwana-glass`) es excepcional: overlays, drawers, controles flotantes — nunca tablas ni formularios.
 
 ## Utilidades del sistema (existen en `globals.css`)
 

@@ -75,8 +75,8 @@ Cada construccion o refinamiento de UI sigue estos pasos — es lo que garantiza
 
 1. **Clasifica la pantalla**: dashboard · tabla operativa · formulario · detalle/expediente · auth · settings · modal/drawer · estado (empty/error). Define la tarea principal del usuario en una frase.
 2. **Lee la receta del patron** en `references/component-recipes.md` y usa las primitives/class-tokens reales que indica (`portal-ui.tsx`, `@iwana/ui`). Estilar a mano lo que ya existe como primitive es el error mas caro.
-3. **Aplica ≥2 elementos de firma con funcion real** de `references/firma-elements.md` (barra lima activa, sombra dual, par tonal, gramatica de 3 estados, mono tecnico, etc.). Verifica las reglas semanticas del lima: nunca urgencia, nunca fondo base, y texto lima segun el fondo: `-700` sobre blanco o `iwana-surface-soft`, `-800` sobre `iwana-primary-50`, `-400` o mas claro sobre oscuro (ADR-056 §2; tabla en `references/tokens.md`).
-4. **Verifica cada token contra `references/tokens.md`** (y ante la duda, contra `globals.css`): superficies, dark con `dark-surface-*`, radios (2xl superficie / xl control / full pill), sombra dual como unica profundidad.
+3. **Aplica ≥2 elementos de firma con funcion real** de `references/firma-elements.md` (barra lima activa, profundidad por borde y sombra de tres niveles, par tonal, gramatica de 3 estados, mono tecnico, etc.). Verifica las reglas semanticas del lima: nunca urgencia, nunca fondo base, y texto lima segun el fondo: `-700` sobre blanco o `iwana-surface-soft`, `-800` sobre `iwana-primary-50`, `-400` o mas claro sobre oscuro (ADR-056 §2; tabla en `references/tokens.md`).
+4. **Verifica cada token contra `references/tokens.md`** (y ante la duda, contra `globals.css`): superficies, dark con `dark-surface-*`, radios, sombras y foco segun el [contrato DS 2026-12-08](../../../docs/specs/2026-12-08-lenguaje-visual-unico-ds-contrato.md) §2 (superficie `rounded-2xl` 24 px, control `rounded-xl` 16 px, item interno de pista `rounded-lg` 12 px, pildora en filtros de periodo/badge/chip/avatar; botones no son pildora; sombras `rest`/`active`/`overlay`; foco unico `--color-focus`), borde + sombra como unica profundidad.
 5. **Corre el script de auditoria** sobre los archivos tocados (seccion siguiente) y corrige los hallazgos deterministas antes de entregar.
 6. **Checklist de cierre** (seccion "Validacion antes de cerrar"): reconocible sin logo, tarea visible en primer viewport, AA, estados completos, patron promovible identificado.
 
@@ -105,7 +105,7 @@ Orden de prioridad al construir o revisar (el detalle vive en las referencias):
 | --- | --- | --- | --- |
 | 1 | Accesibilidad | AA (texto lima: `-700` sobre blanco o `iwana-surface-soft`, `-800` sobre `iwana-primary-50`, `-400` o mas claro en oscuro), foco visible (`interactiveFocusClassName`), teclado, labels, no-solo-color | `text-iwana-secondary` sobre blanco; foco invisible |
 | 2 | Identidad / firma | ≥2 elementos de firma con funcion; lima = avance/exito/señal de interaccion, nunca urgencia ni fondo base; duo azul→lima solo progreso | Lima en alertas; degradado decorativo; pantalla "de template" |
-| 3 | Superficie y profundidad | Card blanca + `iwana-surface-soft` de apoyo; sombra dual unica profundidad; dark solo `dark-surface-*` | `dark:bg-gray-800`; glass en tablas; cards anidadas |
+| 3 | Superficie y profundidad | Card blanca + `iwana-surface-soft` de apoyo; borde + sombra de tres niveles ([contrato DS 2026-12-08](../../../docs/specs/2026-12-08-lenguaje-visual-unico-ds-contrato.md) §2.3) unica profundidad; dark solo `dark-surface-*` | `dark:bg-gray-800`; glass en tablas; cards anidadas |
 | 4 | Primitives y tokens | Receta del patron antes que estilo manual; tokens antes que hex; promocion de repetidos | Reimplementar `PortalPanel`; hex `#17163A` en codigo |
 | 5 | Tipografia y datos | Escala dual title/UI; mono/tabular en IDs y cifras; eyebrows del sistema; nada <12px operativo | Cifras que saltan; eyebrow manual |
 | 6 | Densidad y responsive | 5-9 KPIs nucleo; targets ≥44px; acciones frecuentes visibles; tablas scrollean en su shell | >12 KPIs; acciones solo en hover; scroll horizontal de layout |
@@ -151,7 +151,7 @@ Estas reglas son mecanicamente comprobables en el codigo (el script cubre las ma
 | ⚙ Hex de marca sin tokenizar (`#17163A`, `#A5C330`, `#F8F8FB`, `#EDF8CC`, ...) fuera de `globals.css` | grep de hex de marca en codigo de apps | P2 |
 | ⚙ `iwana-secondary-50` como fondo base de paneles, toolbars o empty states — reservado a acentos de interaccion; el fondo suave es `iwana-surface-soft` | grep `bg-iwana-secondary-50` en contenedores | P2 |
 | Valores arbitrarios repetidos (`tracking-[...]`, hex, sombras locales) sin promocion a utility o primitive | grep de valores arbitrarios duplicados | P2 |
-| Cards dentro de cards sin funcion (superficies anidadas) | `rounded-2xl` + borde/sombra anidados | P2 |
+| Cards dentro de cards sin funcion (superficies anidadas) | superficie (`rounded-2xl` + borde/sombra) anidada en otra superficie | P2 |
 | Glass, gradiente o blur masivo en tablas o formularios — glassmorphism es selectivo (overlays, drawers, controles flotantes) | `.iwana-glass` / `backdrop-blur` fuera de overlays | P2 |
 | ⚙ Degradado azul→lima fuera de indicadores de progreso — es firma de avance, no decoracion | `from-iwana-primary to-iwana-secondary` (o `.iwana-gradient`) en fondos, headers o cards sin semantica de progreso | P2 |
 | ⚙ Guerra de z-index heredada de template (`z-9999+`) — la escala son los tokens `--z-*` de `globals.css` (ADR-075); el z literal esta prohibido | grep `z-[9]{3,}` | P2 |
@@ -253,7 +253,7 @@ Ejemplo de hallazgo bien formado:
 ## Validacion antes de cerrar (modos diseño y review)
 
 - La primera vista muestra que se puede hacer y donde actuar.
-- La pantalla se reconoce como iWana sin depender del logo (≥2 elementos de firma de `references/firma-elements.md` presentes **con funcion**: barra lima activa, sombra dual, badge tonal de completitud, degradado de progreso, mono tecnico, gramatica de estados).
+- La pantalla se reconoce como iWana sin depender del logo (≥2 elementos de firma de `references/firma-elements.md` presentes **con funcion**: barra lima activa, borde + sombra de tres niveles, badge tonal de completitud, degradado de progreso, mono tecnico, gramatica de estados).
 - El lima solo comunica avance, exito o señal de interaccion; nunca urgencia ni fondo base, ni el boton principal de una pagina operativa.
 - Mobile y desktop mantienen jerarquia y acciones operables.
 - Contraste y foco pasan revision basica WCAG AA.
