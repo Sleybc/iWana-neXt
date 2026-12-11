@@ -10,7 +10,7 @@ import {
   Min,
   ValidateIf,
 } from 'class-validator';
-import { CustomerSegment, ServiceUsage } from '@iwana/shared';
+import { ServiceUsage } from '@iwana/shared';
 
 /**
  * DTO para crear un contrato a partir del interés comercial registrado en el expediente.
@@ -58,11 +58,6 @@ export class CreateContractFromExpedienteDto {
   @IsOptional()
   @IsString()
   installationNotes?: string;
-
-  @ApiPropertyOptional({ enum: CustomerSegment })
-  @IsOptional()
-  @IsEnum(CustomerSegment)
-  customerSegment?: CustomerSegment;
 
   @ApiPropertyOptional({ enum: ServiceUsage })
   @ValidateIf((_object, value: unknown) => value !== undefined)

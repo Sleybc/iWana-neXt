@@ -2,6 +2,7 @@ import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { createGlobalValidationPipe } from '../../../../common/pipes/global-validation.pipe';
 import { CreateContractDto } from './create-contract.dto';
+import { CreateContractFromExpedienteDto } from './create-contract-from-expediente.dto';
 import { UpdateContractDto } from './update-contract.dto';
 import { CONTRACT_PLAN_ID_MAX_LENGTH } from '../utils/contract-plan-id.util';
 
@@ -56,7 +57,7 @@ describe('CreateContractDto', () => {
     expect(planIdErrors(errors)).toEqual([]);
   });
 
-  it.each([undefined, 0, -1, '80000x', Number.NaN, Number.POSITIVE_INFINITY])(
+  it.each([undefined, -1, '80000x', Number.NaN, Number.POSITIVE_INFINITY])(
     'rechaza un expectedMonthlyPrice inválido: %p',
     async (value) => {
       const dto = buildCreateDto('plan-fibra-300');
@@ -67,6 +68,27 @@ describe('CreateContractDto', () => {
       expect(errors.some((error) => error.property === 'expectedMonthlyPrice')).toBe(true);
     },
   );
+
+  it('acepta un expectedMonthlyPrice de 0 (plan de cortesía)', async () => {
+    const dto = buildCreateDto('plan-fibra-300');
+    dto.expectedMonthlyPrice = 0;
+
+    expect(await validate(dto)).toEqual([]);
+  });
+
+  it('responde 400 si el cliente envía un segmento (siempre es el del titular)', async () => {
+    await expect(
+      createGlobalValidationPipe().transform(
+        {
+          subscriberId: '00000000-0000-4000-8000-000000000001',
+          planId: 'plan-fibra-300',
+          expectedMonthlyPrice: 80000,
+          customerSegment: 'PYME',
+        },
+        { type: 'body', metatype: CreateContractDto },
+      ),
+    ).rejects.toMatchObject({ status: 400 });
+  });
 
   it('responde 400 si el cliente envía la copia del plan (la arma el servidor)', async () => {
     const pipe = createGlobalValidationPipe();
@@ -89,6 +111,18 @@ describe('CreateContractDto', () => {
       createGlobalValidationPipe().transform(
         { planSnapshotJson: { monthlyPrice: 1 } },
         { type: 'body', metatype: UpdateContractDto },
+      ),
+    ).rejects.toMatchObject({ status: 400 });
+  });
+
+  it.each([
+    ['PATCH', UpdateContractDto],
+    ['alta desde expediente', CreateContractFromExpedienteDto],
+  ])('responde 400 en %s si el cliente envía un segmento', async (_name, metatype) => {
+    await expect(
+      createGlobalValidationPipe().transform(
+        { customerSegment: 'PYME' },
+        { type: 'body', metatype },
       ),
     ).rejects.toMatchObject({ status: 400 });
   });

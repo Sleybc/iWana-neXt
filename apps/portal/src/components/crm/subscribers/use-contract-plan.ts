@@ -1,28 +1,19 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import type { CustomerSegment } from '@iwana/shared';
-import { ApiError, commercialApi } from '@/lib/api-client';
+import { commercialApi } from '@/lib/api-client';
 import type { Contract, PlanCatalogItem } from '@/lib/api-client';
+
+/** Texto del 422 `CUSTOMER_SEGMENT_REQUIRED`: el segmento del contrato es el del titular. */
+export const CUSTOMER_SEGMENT_REQUIRED_MESSAGE =
+  'El cliente no tiene segmento. Complétalo en sus datos para crear el servicio.';
+export const CUSTOMER_SEGMENT_REQUIRED_CHANGE_MESSAGE =
+  'El cliente no tiene segmento. Complétalo en sus datos para cambiar el plan.';
 
 function planNumber(value: unknown): number | undefined {
   if (typeof value !== 'number' && (typeof value !== 'string' || !value.trim())) return undefined;
   const parsed = Number(value);
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : undefined;
-}
-
-/** Tarifa mensual vigente del plan para el segmento; `null` si no tiene precio (404 o valor inválido). */
-export async function fetchSegmentPlanPrice(
-  planId: string,
-  segment: CustomerSegment,
-): Promise<number | null> {
-  const price = await commercialApi.getPlanPrice(planId, segment).catch((cause: unknown) => {
-    if (cause instanceof ApiError && cause.status === 404) return null;
-    throw cause;
-  });
-  if (price == null || String(price.basePrice).trim() === '') return null;
-  const amount = Number(price.basePrice);
-  return Number.isFinite(amount) && amount >= 0 ? amount : null;
 }
 
 /** Conserva los valores contratados y completa solo los ausentes desde el plan seleccionado. */

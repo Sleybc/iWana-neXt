@@ -7521,17 +7521,17 @@ export const contractsApi = {
   },
 
   /** Tarifa mensual del plan para el alta, bajo el permiso del alta (sin `commercial.prices.read`). */
-  getPlanPrice: (
-    subscriberId: string,
-    planId: string,
-    customerSegment?: CustomerSegment,
-    tenantSlug?: string,
-  ) =>
+  getPlanPrice: (subscriberId: string, planId: string, tenantSlug?: string) =>
     request<{ planId: string; customerSegment: CustomerSegment; monthlyPrice: number }>(
-      `/crm/subscribers/${subscriberId}/contracts/plan-price?${new URLSearchParams({
-        planId,
-        ...(customerSegment ? { customerSegment } : {}),
-      }).toString()}`,
+      `/crm/subscribers/${subscriberId}/contracts/plan-price?${new URLSearchParams({ planId }).toString()}`,
+      undefined,
+      tenantSlug,
+    ),
+
+  /** Tarifa del plan para el cambio de plan del contrato; el segmento lo fija el servidor, bajo el permiso del cambio de plan. */
+  getPlanPriceForChange: (contractId: string, planId: string, tenantSlug?: string) =>
+    request<{ planId: string; customerSegment: CustomerSegment; monthlyPrice: number }>(
+      `/crm/contracts/${contractId}/plan-price?${new URLSearchParams({ planId }).toString()}`,
       undefined,
       tenantSlug,
     ),

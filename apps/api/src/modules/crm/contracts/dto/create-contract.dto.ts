@@ -6,7 +6,6 @@ import {
   IsInt,
   IsNumber,
   IsOptional,
-  IsPositive,
   IsString,
   IsUUID,
   Max,
@@ -15,7 +14,7 @@ import {
   Min,
   ValidateIf,
 } from 'class-validator';
-import { CustomerSegment, ServiceUsage } from '@iwana/shared';
+import { ServiceUsage } from '@iwana/shared';
 import { CONTRACT_PLAN_ID_MAX_LENGTH } from '../utils/contract-plan-id.util';
 
 /** Recorta los espacios antes de validar; la regla coincide con la ruta desde expediente. */
@@ -42,12 +41,11 @@ export class CreateContractDto {
 
   @ApiProperty({
     minimum: 0,
-    exclusiveMinimum: true,
     description:
-      'Precio mensual que vio el usuario. Si difiere del vigente del catálogo para el segmento, responde 409 PLAN_PRICE_CHANGED. La copia del plan la arma el servidor.',
+      'Precio mensual que vio el usuario (0 permitido: cortesía). Si difiere del vigente del catálogo para el segmento del titular, responde 409 PLAN_PRICE_CHANGED. La copia del plan la arma el servidor.',
   })
   @IsNumber({ allowNaN: false, allowInfinity: false })
-  @IsPositive()
+  @Min(0)
   expectedMonthlyPrice: number;
 
   @ApiPropertyOptional({
@@ -88,13 +86,6 @@ export class CreateContractDto {
   @IsOptional()
   @IsString()
   installationNotes?: string;
-
-  // ── Segmento override ─────────────────────────────────────────────────────
-
-  @ApiPropertyOptional({ enum: CustomerSegment })
-  @IsOptional()
-  @IsEnum(CustomerSegment)
-  customerSegment?: CustomerSegment;
 
   @ApiPropertyOptional({ enum: ServiceUsage })
   @ValidateIf((_object, value: unknown) => value !== undefined)

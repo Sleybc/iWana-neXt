@@ -471,7 +471,7 @@ async function seedCatalog(): Promise<void> {
 
 async function createContract(
   subscriberId: string,
-  input: { planId: string; planName: string; price: string; segment: string; fiscal: Dict },
+  input: { planId: string; planName: string; price: string; fiscal: Dict },
 ): Promise<string> {
   const contract = await expectJson<{ id: string }>(
     `/crm/subscribers/${subscriberId}/contracts`,
@@ -487,7 +487,6 @@ async function createContract(
         installationAddress: `Dirección sintética ${RUN_ID}`,
         installationCity: 'Bogotá',
         installationDepartment: 'Cundinamarca',
-        customerSegment: input.segment,
         serviceUsage: 'NON_RESIDENTIAL',
         fiscalAddress: `Dirección sintética ${RUN_ID}`,
         startDate: periodStart,
@@ -525,7 +524,6 @@ async function seedResidential(tag: string, withEmail = true): Promise<Seed> {
     planId: catalog.residentialPlanId,
     planName: catalog.residentialPlanName,
     price: '80000.00',
-    segment: 'RESIDENTIAL',
     fiscal: { fiscalName: `Titular ${tag} Sintético`, fiscalDocument: `${tag}-${RUN_ID}` },
   });
   return { subscriberId: subscriber.id, contractId, email };
@@ -563,7 +561,6 @@ async function seedBusinessO23(tag: string): Promise<Seed> {
     planId: catalog.businessPlanId,
     planName: catalog.businessPlanName,
     price: '1000000.00',
-    segment: 'PYME',
     fiscal: {
       fiscalName: `Empresa QA ${tag} ${RUN_ID} S.A.S.`,
       fiscalDocument: `${nit}-${nitVerificationDigit(nit)}`,

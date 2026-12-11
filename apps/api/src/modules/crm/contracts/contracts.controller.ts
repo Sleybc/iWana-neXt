@@ -66,6 +66,7 @@ import { ContractStatus } from '../enums/contract-status.enum';
 import { CreateContractDto } from './dto/create-contract.dto';
 import { UpdateContractDto } from './dto/update-contract.dto';
 import {
+  ContractPlanChangePriceQueryDto,
   ContractPlanPriceQueryDto,
   ContractPlanPriceResponseDto,
 } from './dto/contract-plan-price-query.dto';
@@ -344,11 +345,12 @@ export class ContractsController {
   @ApiResponse({
     status: 422,
     description:
-      'CUSTOMER_SEGMENT_REQUIRED, PLAN_UNAVAILABLE o PLAN_PRICE_REQUIRED (sin tarifa vigente > 0 para el segmento), entre otros',
+      'CUSTOMER_SEGMENT_REQUIRED (el titular no tiene segmento), PLAN_UNAVAILABLE o PLAN_PRICE_REQUIRED (sin tarifa vigente para el segmento del titular), entre otros',
   })
   @ApiResponse({
     status: 400,
-    description: 'Cuerpo inválido o propiedad no permitida (p. ej. planSnapshotJson)',
+    description:
+      'Cuerpo inválido o propiedad no permitida (p. ej. planSnapshotJson o customerSegment)',
   })
   async createForSubscriber(
     @Param('subscriberId', ParseUUIDPipe) subscriberId: string,
@@ -374,17 +376,13 @@ export class ContractsController {
   @ApiResponse({
     status: 422,
     description:
-      'CUSTOMER_SEGMENT_REQUIRED, PLAN_UNAVAILABLE o PLAN_PRICE_REQUIRED (sin tarifa vigente > 0 para el segmento)',
+      'CUSTOMER_SEGMENT_REQUIRED (el titular no tiene segmento), PLAN_UNAVAILABLE o PLAN_PRICE_REQUIRED (sin tarifa vigente para el segmento del titular)',
   })
   async getPlanPrice(
     @Param('subscriberId', ParseUUIDPipe) subscriberId: string,
     @Query() query: ContractPlanPriceQueryDto,
   ): Promise<{ data: ContractPlanPriceResponseDto }> {
-    const data = await this.contractsService.getPlanPriceForCreation(
-      subscriberId,
-      query.planId,
-      query.customerSegment,
-    );
+    const data = await this.contractsService.getPlanPriceForCreation(subscriberId, query.planId);
     return { data };
   }
 
@@ -447,11 +445,12 @@ export class ContractsController {
   @ApiResponse({
     status: 422,
     description:
-      'CUSTOMER_SEGMENT_REQUIRED, PLAN_UNAVAILABLE o PLAN_PRICE_REQUIRED (sin tarifa vigente > 0 para el segmento), entre otros',
+      'CUSTOMER_SEGMENT_REQUIRED (el titular no tiene segmento), PLAN_UNAVAILABLE o PLAN_PRICE_REQUIRED (sin tarifa vigente para el segmento del titular), entre otros',
   })
   @ApiResponse({
     status: 400,
-    description: 'Cuerpo inválido o propiedad no permitida (p. ej. planSnapshotJson)',
+    description:
+      'Cuerpo inválido o propiedad no permitida (p. ej. planSnapshotJson o customerSegment)',
   })
   async create(
     @Body() dto: CreateContractDto,
@@ -518,7 +517,8 @@ export class ContractsController {
   @ApiOperation({ summary: 'Actualizar datos del contrato (no cambia estado)' })
   @ApiResponse({
     status: 400,
-    description: 'Cuerpo inválido o propiedad no permitida (p. ej. planSnapshotJson)',
+    description:
+      'Cuerpo inválido o propiedad no permitida (p. ej. planSnapshotJson o customerSegment)',
   })
   async update(
     @Param('id', ParseUUIDPipe) id: string,
@@ -684,6 +684,34 @@ export class ContractsController {
 
   // ── Transiciones de estado ──────────────────────────────────────────────────
 
+  @Get('crm/contracts/:id/plan-price')
+  @GuardBlockedTitular('params.id')
+  @UsePipes(new ValidationPipe({ transform: true, whitelist: true, forbidNonWhitelisted: true }))
+  @Permissions(AccessPermissionKey.CRM_CONTRACTS_MANAGE)
+  @ApiOperation({
+    summary:
+      'Tarifa vigente del plan para el cambio de plan de un contrato (la que acepta expectedMonthlyPrice)',
+    description:
+      'Mismo permiso y guardas que el cambio de plan. El segmento es el del suscriptor, como en el cambio. Solo lectura.',
+  })
+  @ApiResponse({ status: 200, type: ContractPlanPriceResponseDto })
+  @ApiResponse({ status: 400, description: 'Parámetros de consulta inválidos' })
+  @ApiResponse({ status: 401, description: 'Sesión requerida' })
+  @ApiResponse({ status: 403, description: 'Permisos insuficientes' })
+  @ApiResponse({ status: 404, description: 'Contrato no encontrado' })
+  @ApiResponse({ status: 409, description: 'Titular bloqueado' })
+  @ApiResponse({
+    status: 422,
+    description:
+      'CUSTOMER_SEGMENT_REQUIRED (el titular no tiene segmento), PLAN_UNAVAILABLE o PLAN_PRICE_REQUIRED (sin tarifa vigente para el segmento del titular)',
+  })
+  async getPlanChangePrice(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query() query: ContractPlanChangePriceQueryDto,
+  ): Promise<{ data: ContractPlanPriceResponseDto }> {
+    return { data: await this.contractsService.getPlanPriceForChange(id, query.planId) };
+  }
+
   @Post('crm/contracts/:id/plan-change')
   @GuardBlockedTitular('params.id')
   @Permissions(AccessPermissionKey.CRM_CONTRACTS_MANAGE)
@@ -719,7 +747,8 @@ export class ContractsController {
   })
   @ApiResponse({
     status: 422,
-    description: 'PLAN_UNAVAILABLE, PLAN_PRICE_REQUIRED o datos fiscales incompletos',
+    description:
+      'CUSTOMER_SEGMENT_REQUIRED, PLAN_UNAVAILABLE, PLAN_PRICE_REQUIRED o datos fiscales incompletos',
   })
   async changePlan(
     @Param('id', ParseUUIDPipe) id: string,

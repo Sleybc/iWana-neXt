@@ -40,7 +40,7 @@ M-1 solo aplica a perfiles personalizados: la plantilla estándar de técnico no
 | Gate | Estado | Evidencia |
 | --- | --- | --- |
 | G6 — calidad | **GO** | Ver §5 (gate del commit sobre el índice aislado) |
-| G6.5 | Pendiente | Al publicar el tren |
+| G6.5 | **GO** | Push `9069e6d1..77fb0d29` (merge de `22713d69` con la release v0.1.1). CI `48819245222` success: 12 jobs, incluidos E2E portal e Integration; E2E Web Admin Smoke `48819245171` success |
 
 ## 5. Gate del commit
 
@@ -55,6 +55,6 @@ Integración Postgres de assurance y `text-erasure-sweep`: 14 suites · 136 test
 
 ## 6. Atajos y deuda
 
-- E2E `portal-assurance.spec.ts` y `portal-assurance-adjuntos.spec.ts` modificados y no ejecutados en local: el build standalone del portal era anterior al cambio. Los corre el CI del tren.
+- E2E `portal-assurance.spec.ts` y `portal-assurance-adjuntos.spec.ts`: no se ejecutaron en local; pasaron en el CI del tren (job «E2E portal» de `48819245222`).
 - El spec de integración HTTP usa la matriz real de permisos con los guards simulados; el guard de producción no se ejerce.
 - No se midió cuántos comentarios ya están guardados como visibles por tenant. Hace falta antes de abrir un canal hacia el cliente.

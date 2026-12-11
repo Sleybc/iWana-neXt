@@ -299,6 +299,7 @@
     "route GET /crm/contracts/:id/document-generations/latest :: @Roles",
     "route GET /crm/contracts/:id/permanence :: @Permissions",
     "route GET /crm/contracts/:id/permanence :: @Roles",
+    "route GET /crm/contracts/:id/plan-price :: added",
     "route GET /crm/contracts/:id/stratum-evidence/signed-url :: @Permissions",
     "route GET /crm/contracts/:id/stratum-evidence/signed-url :: @Roles",
     "route GET /crm/execution-orders/:executionOrderId/contract :: @Permissions",

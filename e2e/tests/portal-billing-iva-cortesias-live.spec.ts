@@ -463,7 +463,6 @@ async function seedContract(seed: ContractSeed): Promise<{
         installationAddress: `Dirección sintética ${RUN_ID}`,
         installationCity: 'Bogotá',
         installationDepartment: 'Cundinamarca',
-        customerSegment: 'RESIDENTIAL',
         serviceUsage: seed.residentialStratum2 ? 'RESIDENTIAL' : 'NON_RESIDENTIAL',
         ...(seed.residentialStratum2 ? { installationStratum: 2 } : {}),
         fiscalName: `Titular ${seed.tag} Sintético`,

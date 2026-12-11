@@ -369,7 +369,6 @@ async function seedBillingFixture(): Promise<void> {
           installationAddress: `Dirección sintética ${RUN_ID}`,
           installationCity: 'Bogotá',
           installationDepartment: 'Cundinamarca',
-          customerSegment: 'RESIDENTIAL',
           serviceUsage: 'NON_RESIDENTIAL',
           fiscalName,
           fiscalDocument,

@@ -170,7 +170,6 @@ beforeEach(() => {
   routeParams = { id: 'subscriber-test', contractId: 'contract-1' };
   granted.clear();
   jest.spyOn(commercialApi, 'getPlanById').mockResolvedValue(PLAN);
-  jest.spyOn(commercialApi, 'getPlanPrice').mockResolvedValue({ basePrice: '120000.00' });
   jest.spyOn(contractsApi, 'getPlanPrice').mockResolvedValue(PLAN_PRICE);
   jest.spyOn(networkApi, 'listSubscriberProvisioning').mockResolvedValue([]);
 });
@@ -493,7 +492,9 @@ describe('Alta de servicio en página', () => {
     await waitFor(() => expect(commercialApi.getPlanById).toHaveBeenCalledWith('plan-1'));
 
     expect(
-      await screen.findByText('Elige el segmento del cliente para ver la tarifa del plan.'),
+      await screen.findByText(
+        'El cliente no tiene segmento. Complétalo en sus datos para crear el servicio.',
+      ),
     ).toBeInTheDocument();
     expect(contractsApi.getPlanPrice).not.toHaveBeenCalled();
     for (const button of screen.getAllByRole('button', { name: 'Crear servicio en borrador' })) {

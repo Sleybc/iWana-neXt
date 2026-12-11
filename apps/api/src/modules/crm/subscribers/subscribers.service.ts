@@ -15,7 +15,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { ModuleRef } from '@nestjs/core';
 import { InjectDataSource } from '@nestjs/typeorm';
-import { DataSource, SelectQueryBuilder } from 'typeorm';
+import { DataSource, EntityManager, SelectQueryBuilder } from 'typeorm';
 import { z } from 'zod';
 import {
   LISTED_SUBSCRIBER_SCOPE_SQL,
@@ -1159,6 +1159,7 @@ export class SubscribersService implements CrmSubscriberReadPort {
 
       // Actualizar campos
       if (dto.personType) entity.personType = dto.personType;
+      const previousSegment = entity.customerSegment;
       if (dto.customerSegment) entity.customerSegment = dto.customerSegment;
       if (dto.documentType !== undefined)
         entity.documentType = (dto.documentType as DocumentType | undefined) ?? null;
@@ -1275,6 +1276,15 @@ export class SubscribersService implements CrmSubscriberReadPort {
         entity.legalRepresentativeDisplayName = representative.identity.displayName;
       }
       await qr.manager.save(Subscriber, entity);
+      if (dto.customerSegment && dto.customerSegment !== previousSegment) {
+        await this.propagateSegmentToOpenContracts(
+          qr.manager,
+          tenantId,
+          id,
+          dto.customerSegment,
+          actorId,
+        );
+      }
       if (entity.contractAutoCreationIssue && entity.expedienteId) {
         pendingAutoContractExpedienteId = entity.expedienteId;
       }
@@ -1299,6 +1309,47 @@ export class SubscribersService implements CrmSubscriberReadPort {
     }
 
     return this.findById(id);
+  }
+
+  /**
+   * El segmento del contrato es siempre el del titular: al cambiarlo se alinean los contratos no
+   * terminados en la misma transacción. No toca la copia del plan ni el precio (riesgo 285): el
+   * precio cambia solo con el cambio de plan.
+   */
+  private async propagateSegmentToOpenContracts(
+    manager: EntityManager,
+    tenantId: string,
+    subscriberId: string,
+    segment: CustomerSegment,
+    actorId: string,
+  ): Promise<void> {
+    // TypeORM devuelve `[filas, afectadas]` en un UPDATE ... RETURNING de PostgreSQL.
+    const [rows] = (await manager.query(
+      `WITH prev AS (
+         SELECT id, customer_segment FROM contracts
+          WHERE subscriber_id = $2 AND tenant_id = $3 AND deleted_at IS NULL
+            AND status IN ('DRAFT', 'ACTIVE', 'SUSPENDED')
+            AND customer_segment IS DISTINCT FROM $1
+          ORDER BY id
+          FOR UPDATE)
+       UPDATE contracts c SET customer_segment = $1, updated_at = now()
+         FROM prev WHERE c.id = prev.id
+       RETURNING c.id::text AS id, prev.customer_segment AS previous`,
+      [segment, subscriberId, tenantId],
+    )) as [Array<{ id: string; previous: string | null }>, number];
+    for (const row of rows) {
+      await this.auditService.logWithin(
+        {
+          action: AuditAction.UPDATE,
+          entityType: 'ContractSegmentSync',
+          entityId: row.id,
+          userId: actorId,
+          oldValue: { customerSegment: row.previous },
+          newValue: { customerSegment: segment, subscriberId },
+        },
+        manager,
+      );
+    }
   }
 
   /**

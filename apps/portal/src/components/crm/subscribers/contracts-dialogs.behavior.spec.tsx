@@ -419,32 +419,44 @@ describe('CreateContractDialog — tarifa del segmento (riesgo 299)', () => {
     const shown = await screen.findByTestId('contract-plan-price');
     await waitFor(() => expect(shown).toHaveTextContent(/Tarifa mensual \(Pyme\).*150\.000/));
     expect(shown).not.toHaveTextContent('99.000');
-    expect(price).toHaveBeenCalledWith('subscriber-test', 'plan-1', undefined);
+    expect(price).toHaveBeenCalledWith('subscriber-test', 'plan-1');
 
     submit();
     await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
     const payload = create.mock.calls[0]?.[1] as unknown as Record<string, unknown>;
     expect(payload.expectedMonthlyPrice).toBe(150000);
     expect(payload).not.toHaveProperty('planSnapshotJson');
+    expect(payload).not.toHaveProperty('customerSegment');
   });
 
-  it('el segmento elegido en el formulario manda sobre el del suscriptor', async () => {
+  it('muestra el segmento del titular de solo lectura, sin selector ni envío en el alta ni en la consulta', async () => {
     const price = jest
       .spyOn(contractsApi, 'getPlanPrice')
-      .mockImplementation(async (_sub, _id, segment) =>
-        segment === CustomerSegment.CORPORATE
-          ? planPrice(300000, CustomerSegment.CORPORATE)
-          : planPrice(99000, CustomerSegment.RESIDENTIAL),
-      );
-    await renderAndPickPlan(CustomerSegment.RESIDENTIAL);
-    await screen.findByText(/Tarifa mensual \(Residencial\)/);
-
-    fireEvent.change(screen.getByLabelText('Segmento del cliente'), {
-      target: { value: CustomerSegment.CORPORATE },
-    });
+      .mockResolvedValue(planPrice(300000, CustomerSegment.CORPORATE));
+    const create = jest.spyOn(contractsApi, 'createForSubscriber').mockResolvedValue(CONTRACT);
+    await renderAndPickPlan(CustomerSegment.CORPORATE);
 
     expect(await screen.findByText(/Tarifa mensual \(Corporativo\).*300\.000/)).toBeInTheDocument();
-    expect(price).toHaveBeenLastCalledWith('subscriber-test', 'plan-1', CustomerSegment.CORPORATE);
+    expect(screen.queryByLabelText('Segmento del cliente')).not.toBeInTheDocument();
+    expect(price).toHaveBeenLastCalledWith('subscriber-test', 'plan-1');
+
+    submit();
+    await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+    expect(create.mock.calls[0]?.[1]).not.toHaveProperty('customerSegment');
+  });
+
+  it('un plan de precio 0 (cortesía) se muestra como $0 y permite crear enviando 0', async () => {
+    jest.spyOn(contractsApi, 'getPlanPrice').mockResolvedValue(planPrice(0));
+    const create = jest.spyOn(contractsApi, 'createForSubscriber').mockResolvedValue(CONTRACT);
+    await renderAndPickPlan(CustomerSegment.PYME);
+
+    expect(await screen.findByText(/Tarifa mensual \(Pyme\).*\$\s?0/)).toBeInTheDocument();
+    const button = screen.getByRole('button', { name: 'Crear servicio en borrador' });
+    expect(button).toBeEnabled();
+
+    submit();
+    await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+    expect(create.mock.calls[0]?.[1]).toEqual(expect.objectContaining({ expectedMonthlyPrice: 0 }));
   });
 
   it('un plan sin tarifa para el segmento avisa y bloquea el alta', async () => {
@@ -463,12 +475,14 @@ describe('CreateContractDialog — tarifa del segmento (riesgo 299)', () => {
     expect(create).not.toHaveBeenCalled();
   });
 
-  it('sin segmento no muestra tarifa ni deja crear', async () => {
+  it('titular sin segmento: avisa que se complete en sus datos, no consulta la tarifa y bloquea el alta', async () => {
     jest.spyOn(contractsApi, 'getPlanPrice').mockResolvedValue(planPrice(99000));
     await renderAndPickPlan(null);
 
     expect(
-      await screen.findByText('Elige el segmento del cliente para ver la tarifa del plan.'),
+      await screen.findByText(
+        'El cliente no tiene segmento. Complétalo en sus datos para crear el servicio.',
+      ),
     ).toBeInTheDocument();
     expect(contractsApi.getPlanPrice).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: 'Crear servicio en borrador' })).toBeDisabled();
@@ -542,7 +556,10 @@ describe('CreateContractDialog — tarifa del segmento (riesgo 299)', () => {
 
   it.each([
     ['PLAN_UNAVAILABLE', 'Este plan ya no está disponible. Elige otro.'],
-    ['CUSTOMER_SEGMENT_REQUIRED', 'Elige el segmento del cliente para crear el servicio.'],
+    [
+      'CUSTOMER_SEGMENT_REQUIRED',
+      'El cliente no tiene segmento. Complétalo en sus datos para crear el servicio.',
+    ],
     [
       'PLAN_PRICE_REQUIRED',
       'Este plan no tiene una tarifa vigente para el segmento Pyme. Elige otro plan.',
@@ -562,7 +579,10 @@ describe('CreateContractDialog — tarifa del segmento (riesgo 299)', () => {
 
   it.each([
     ['PLAN_UNAVAILABLE', 'Este plan ya no está disponible. Elige otro.'],
-    ['CUSTOMER_SEGMENT_REQUIRED', 'Elige el segmento del cliente para crear el servicio.'],
+    [
+      'CUSTOMER_SEGMENT_REQUIRED',
+      'El cliente no tiene segmento. Complétalo en sus datos para crear el servicio.',
+    ],
   ])('ante %s muestra su aviso y conserva el formulario', async (code, message) => {
     jest.spyOn(contractsApi, 'getPlanPrice').mockResolvedValue(planPrice(150000));
     jest

@@ -97,7 +97,6 @@ export function ContractDetailPageClient() {
               billingCyclesLoading={billingCycles.loading}
               billingCyclesError={billingCycles.error}
               onRetryBillingCycles={billingCycles.retry}
-              customerSegment={subscriber.customerSegment}
               personType={subscriber.personType}
               privacyRestricted={subscriber.privacyRestricted}
               anonymizedRequestId={subscriber.anonymizedRequestId}

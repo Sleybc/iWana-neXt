@@ -38,6 +38,7 @@ import { FiscalDataIncompleteAlert } from './FiscalDataIncompleteAlert';
 import { readFiscalDataIncompleteError } from './subscriber-fiscal';
 import { BillingCycleField } from './BillingCycleField';
 import { useBillingCycles } from './use-billing-cycles';
+import { CUSTOMER_SEGMENT_REQUIRED_MESSAGE } from './use-contract-plan';
 import { usePortalModalDrawerBroadcast } from '@/components/shared/use-portal-modal-drawer-broadcast';
 import { usePortalSideDrawerA11y } from '@/components/shared/use-portal-side-drawer-a11y';
 import {
@@ -88,7 +89,7 @@ const sectionTitleCls =
 interface CreateContractDialogProps {
   subscriberId: string;
   personType?: PersonType;
-  /** Segmento del suscriptor: define la tarifa que se muestra y se confirma. */
+  /** Segmento del titular: define la tarifa; el servicio siempre lo hereda (solo lectura). */
   customerSegment?: CustomerSegment | null;
   onClose: () => void;
   onSuccess: () => Promise<void>;
@@ -100,7 +101,7 @@ export interface CreateContractFormProps extends CreateContractDialogProps {
 }
 
 const PLAN_UNAVAILABLE_MESSAGE = 'Este plan ya no está disponible. Elige otro.';
-const SEGMENT_REQUIRED_MESSAGE = 'Elige el segmento del cliente para crear el servicio.';
+const SEGMENT_REQUIRED_MESSAGE = CUSTOMER_SEGMENT_REQUIRED_MESSAGE;
 
 /** Tarifa vigente del plan para el segmento del servicio (`amount` null = sin tarifa). */
 type PlanPriceState =
@@ -120,7 +121,6 @@ interface FormState {
   installationDepartment: string;
   installationPostalCode: string;
   installationNotes: string;
-  customerSegment: string;
   additionalProducts: SearchablePickerItem[];
   additionalServices: SearchablePickerItem[];
   paymentMethod: string;
@@ -140,7 +140,6 @@ const INITIAL_FORM: FormState = {
   installationDepartment: '',
   installationPostalCode: '',
   installationNotes: '',
-  customerSegment: '',
   additionalProducts: [],
   additionalServices: [],
   paymentMethod: '',
@@ -208,8 +207,7 @@ export function CreateContractForm({
     onClose();
   });
 
-  // El servicio hereda el segmento del suscriptor salvo que se elija otro (igual que el API).
-  const segment = (form.customerSegment || customerSegment || null) as CustomerSegment | null;
+  const segment = customerSegment;
   const segmentLabel = SEGMENT_OPTIONS.find((o) => o.value === segment)?.label ?? '';
   const [priceState, setPriceState] = useState<PlanPriceState>({ status: 'idle' });
   const [priceReload, setPriceReload] = useState(0);
@@ -222,37 +220,29 @@ export function CreateContractForm({
     }
     let cancelled = false;
     setPriceState({ status: 'loading' });
-    contractsApi
-      .getPlanPrice(
-        subscriberId,
-        selectedPlanId,
-        (form.customerSegment || undefined) as CustomerSegment | undefined,
-      )
-      .then(
-        ({ monthlyPrice: amount }) => {
-          if (!cancelled)
-            setPriceState({ status: 'ready', amount: Number.isFinite(amount) ? amount : null });
-        },
-        (cause: unknown) => {
-          if (cancelled) return;
-          const code = cause instanceof ApiError ? cause.code : undefined;
-          if (code === 'PLAN_PRICE_REQUIRED') setPriceState({ status: 'ready', amount: null });
-          else if (code === 'PLAN_UNAVAILABLE')
-            setPriceState({ status: 'error', message: PLAN_UNAVAILABLE_MESSAGE });
-          else if (code === 'CUSTOMER_SEGMENT_REQUIRED')
-            setPriceState({ status: 'error', message: SEGMENT_REQUIRED_MESSAGE });
-          else setPriceState({ status: 'error' });
-        },
-      );
+    contractsApi.getPlanPrice(subscriberId, selectedPlanId).then(
+      ({ monthlyPrice: amount }) => {
+        if (!cancelled)
+          setPriceState({ status: 'ready', amount: Number.isFinite(amount) ? amount : null });
+      },
+      (cause: unknown) => {
+        if (cancelled) return;
+        const code = cause instanceof ApiError ? cause.code : undefined;
+        if (code === 'PLAN_PRICE_REQUIRED') setPriceState({ status: 'ready', amount: null });
+        else if (code === 'PLAN_UNAVAILABLE')
+          setPriceState({ status: 'error', message: PLAN_UNAVAILABLE_MESSAGE });
+        else if (code === 'CUSTOMER_SEGMENT_REQUIRED')
+          setPriceState({ status: 'error', message: SEGMENT_REQUIRED_MESSAGE });
+        else setPriceState({ status: 'error' });
+      },
+    );
     return () => {
       cancelled = true;
     };
-  }, [subscriberId, selectedPlanId, segment, form.customerSegment, priceReload]);
+  }, [subscriberId, selectedPlanId, segment, priceReload]);
 
   const monthlyPrice =
-    priceState.status === 'ready' && priceState.amount != null && priceState.amount > 0
-      ? priceState.amount
-      : null;
+    priceState.status === 'ready' && priceState.amount != null ? priceState.amount : null;
 
   const searchPlans = useCallback(async (query: string, signal: AbortSignal) => {
     const response = await commercialApi.searchPlansForPicker(
@@ -382,9 +372,6 @@ export function CreateContractForm({
           ? { installationPostalCode: form.installationPostalCode }
           : {}),
         ...(form.installationNotes ? { installationNotes: form.installationNotes } : {}),
-        ...(form.customerSegment
-          ? { customerSegment: form.customerSegment as CustomerSegment }
-          : {}),
         ...(serviceUsage ? { serviceUsage } : {}),
         installationStratum:
           serviceUsage === ServiceUsage.RESIDENTIAL ? Number(installationStratum) : null,
@@ -482,14 +469,14 @@ export function CreateContractForm({
           {form.selectedPlan.uploadSpeedMbps} Mbps
         </p>
       )}
-      {form.selectedPlan && !planResolving && (
+      {!segment && (
+        <div className="mt-2" data-testid="contract-segment-required">
+          <PortalAlert variant="warning" title={SEGMENT_REQUIRED_MESSAGE} />
+        </div>
+      )}
+      {segment && form.selectedPlan && !planResolving && (
         <div className="mt-2" data-testid="contract-plan-price">
-          {!segment ? (
-            <PortalAlert
-              variant="warning"
-              title="Elige el segmento del cliente para ver la tarifa del plan."
-            />
-          ) : priceState.status === 'error' ? (
+          {priceState.status === 'error' ? (
             <PortalAlert
               variant="error"
               title={priceState.message ?? 'No fue posible cargar la tarifa del plan'}
@@ -537,24 +524,6 @@ export function CreateContractForm({
           className={inputCls}
           maxLength={120}
         />
-      </div>
-      <div>
-        <label htmlFor={`${fieldId}-customerSegment`} className={labelCls}>
-          Segmento del cliente
-        </label>
-        <select
-          id={`${fieldId}-customerSegment`}
-          value={form.customerSegment}
-          onChange={set('customerSegment')}
-          className={selectCls}
-        >
-          <option value="">— Hereda del suscriptor —</option>
-          {SEGMENT_OPTIONS.map((o) => (
-            <option key={o.value} value={o.value}>
-              {o.label}
-            </option>
-          ))}
-        </select>
       </div>
     </div>
   );
@@ -802,7 +771,9 @@ export function CreateContractForm({
   ) : null;
 
   const submitDisabled =
-    saving || planResolving || (!savedDraftId && (!form.planId || monthlyPrice == null));
+    saving ||
+    planResolving ||
+    (!savedDraftId && (!segment || !form.planId || monthlyPrice == null));
 
   const formStatus = (
     <>

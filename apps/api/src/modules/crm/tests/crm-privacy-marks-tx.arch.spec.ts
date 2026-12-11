@@ -82,6 +82,10 @@ interface Rule {
   managerArgument: number;
 }
 
+// `this.dataSource.manager` termina en `manager` pero abre otra conexión: no vale.
+const isTransactionalManager = (argument: string): boolean =>
+  /manager\b/u.test(argument) && !/dataSource/u.test(argument);
+
 const TRANSACTIONAL_RULES: readonly Rule[] = [
   { callee: 'activeMarks', managerArgument: 1 },
   { callee: 'hasActive', managerArgument: 2 },
@@ -91,6 +95,8 @@ const TRANSACTIONAL_RULES: readonly Rule[] = [
   { callee: 'getPlanById', managerArgument: 3 },
   { callee: 'createSnapshot', managerArgument: 4 },
   { callee: '_resolveVatSnapshot', managerArgument: 2 },
+  { callee: 'resolvePlanSnapshot', managerArgument: 0 },
+  { callee: 'resolveCreationPlanSnapshot', managerArgument: 0 },
 ];
 
 describe('CRM · lecturas de Privacy dentro de la transacción (CA-6)', () => {
@@ -108,7 +114,7 @@ describe('CRM · lecturas de Privacy dentro de la transacción (CA-6)', () => {
         if (!rule) return;
         checked.set(name, (checked.get(name) ?? 0) + 1);
         const argument = argumentText(child, rule.managerArgument, source);
-        if (argument === null || !/manager\b/u.test(argument)) {
+        if (argument === null || !isTransactionalManager(argument)) {
           violations.push(`${describeSite(child, source)} · ${name} sin manager`);
         }
       });
@@ -120,9 +126,11 @@ describe('CRM · lecturas de Privacy dentro de la transacción (CA-6)', () => {
     expect(checked.get('assertSubscriberNotBlocked') ?? 0).toBeGreaterThanOrEqual(10);
     expect(checked.get('requireContractualAuthorization') ?? 0).toBeGreaterThanOrEqual(2);
     // D3: catálogo y ayuda de IVA dentro de la transacción.
-    expect(checked.get('getPlanById') ?? 0).toBeGreaterThanOrEqual(2);
-    expect(checked.get('createSnapshot') ?? 0).toBeGreaterThanOrEqual(1);
+    // `getPlanById` y `createSnapshot` de `changePlan` y del alta viven en `resolvePlanSnapshot`,
+    // fuera de una `runInTenantSchema` textual: los cubre la guarda siguiente.
     expect(checked.get('_resolveVatSnapshot') ?? 0).toBeGreaterThanOrEqual(5);
+    expect(checked.get('resolvePlanSnapshot') ?? 0).toBeGreaterThanOrEqual(2);
+    expect(checked.get('resolveCreationPlanSnapshot') ?? 0).toBeGreaterThanOrEqual(2);
   });
 
   it('toda lectura de catálogo y media en contratos lleva el manager cuando corre en transacción (D3)', () => {
@@ -133,7 +141,7 @@ describe('CRM · lecturas de Privacy dentro de la transacción (CA-6)', () => {
     const checkManager = (node: ts.CallExpression, name: string, managerArgument: number) => {
       checked.set(name, (checked.get(name) ?? 0) + 1);
       const argument = argumentText(node, managerArgument, source);
-      if (argument === null || !/manager\b/u.test(argument)) {
+      if (argument === null || !isTransactionalManager(argument)) {
         violations.push(`${describeSite(node, source)} · ${name} sin manager`);
       }
     };
@@ -156,8 +164,8 @@ describe('CRM · lecturas de Privacy dentro de la transacción (CA-6)', () => {
     });
 
     expect(violations).toEqual([]);
-    expect(checked.get('getPlanById') ?? 0).toBeGreaterThanOrEqual(2);
-    expect(checked.get('createSnapshot') ?? 0).toBeGreaterThanOrEqual(1);
+    // `getPlanById` y `createSnapshot` del alta y del cambio de plan viven en `resolvePlanSnapshot`,
+    // fuera de una `runInTenantSchema` textual: los cubre la guarda siguiente.
     expect(checked.get('_resolveVatSnapshot') ?? 0).toBeGreaterThanOrEqual(5);
   });
 
@@ -179,13 +187,13 @@ describe('CRM · lecturas de Privacy dentro de la transacción (CA-6)', () => {
       ) {
         checked.set(name, (checked.get(name) ?? 0) + 1);
         const argument = argumentText(node, name === 'getPlanById' ? 3 : 4, source);
-        if (argument === null || !/manager\b/u.test(argument)) {
+        if (argument === null || !isTransactionalManager(argument)) {
           violations.push(`${describeSite(node, source)} · ${name} sin manager`);
         }
       } else if (name === 'findOne' && target.includes('mediaService')) {
         checked.set(name, (checked.get(name) ?? 0) + 1);
         const argument = argumentText(node, 2, source);
-        if (argument === null || !/manager\b/u.test(argument)) {
+        if (argument === null || !isTransactionalManager(argument)) {
           violations.push(`${describeSite(node, source)} · mediaService.findOne sin manager`);
         }
       } else if (
@@ -196,7 +204,7 @@ describe('CRM · lecturas de Privacy dentro de la transacción (CA-6)', () => {
         // `getStratumEvidenceSignedUrl` (fuera de transacción) no lo pasa y
         // conserva la conexión propia, así que solo se exige si hay argumento.
         const argument = argumentText(node, 2, source);
-        if (argument !== null && !/manager\b/u.test(argument)) {
+        if (argument !== null && !isTransactionalManager(argument)) {
           violations.push(
             `${describeSite(node, source)} · _hasVerifiedStratumEvidence sin manager`,
           );
@@ -206,8 +214,8 @@ describe('CRM · lecturas de Privacy dentro de la transacción (CA-6)', () => {
 
     expect(violations).toEqual([]);
     expect(checked.get('getPlanById') ?? 0).toBeGreaterThanOrEqual(3);
-    // resolvePlanSnapshot, changePlan y loadExpedientePlanSnapshot.
-    expect(checked.get('createSnapshot') ?? 0).toBeGreaterThanOrEqual(3);
+    // resolvePlanSnapshot (alta, cambio de plan y su tarifa) y loadExpedientePlanSnapshot.
+    expect(checked.get('createSnapshot') ?? 0).toBeGreaterThanOrEqual(2);
     expect(checked.get('findOne') ?? 0).toBeGreaterThanOrEqual(1);
   });
 
@@ -220,7 +228,7 @@ describe('CRM · lecturas de Privacy dentro de la transacción (CA-6)', () => {
       if (!ts.isCallExpression(node) || callName(node, source) !== 'activeMarks') return;
       sites.push(describeSite(node, source));
       const argument = argumentText(node, 1, source);
-      if (argument === null || !/manager\b/u.test(argument)) {
+      if (argument === null || !isTransactionalManager(argument)) {
         violations.push(`${describeSite(node, source)} · activeMarks sin manager`);
       }
     });
@@ -239,7 +247,7 @@ describe('CRM · lecturas de Privacy dentro de la transacción (CA-6)', () => {
         return;
       sites += 1;
       const argument = argumentText(node, 0, source);
-      if (argument === null || !/manager\b/u.test(argument)) {
+      if (argument === null || !isTransactionalManager(argument)) {
         violations.push(`${describeSite(node, source)} · projectContractsForRead sin manager`);
       }
     });

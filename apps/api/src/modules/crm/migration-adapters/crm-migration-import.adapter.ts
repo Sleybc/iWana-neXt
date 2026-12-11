@@ -27,6 +27,7 @@ import {
   type ComplementSubscriberInput,
   type CrmRevertResult,
   type ImportedContractInput,
+  type ImportedContractRejection,
   type ImportedSubscriberDocumentInput,
   type ImportedSubscriberInput,
   type ImportedSubscriberNote,
@@ -337,7 +338,7 @@ export class CrmMigrationImportAdapter extends MigrationCrmImportPort {
   async createContract(
     ctx: MigrationWriteContext,
     input: ImportedContractInput,
-  ): Promise<{ id: string } | { rejected: 'PLAN_SIN_EQUIVALENCIA' | 'CICLO_SIN_EQUIVALENCIA' }> {
+  ): Promise<{ id: string } | { rejected: ImportedContractRejection }> {
     if (!UUID.test(input.planId)) return { rejected: 'PLAN_SIN_EQUIVALENCIA' };
     if (input.billingCycleDay !== null) {
       const cycles = (await ctx.manager.query(
@@ -346,7 +347,15 @@ export class CrmMigrationImportAdapter extends MigrationCrmImportPort {
       )) as unknown[];
       if (cycles.length === 0) return { rejected: 'CICLO_SIN_EQUIVALENCIA' };
     }
-    const segment = input.personType === 'JURIDICA' ? 'PYME' : 'RESIDENTIAL';
+    // El segmento del contrato es el del titular. Se lee con FOR SHARE para que no cambie bajo el
+    // INSERT; si no se puede leer, falla cerrado (no se deriva del tipo de persona del lote).
+    const holder = (await ctx.manager.query(
+      `SELECT customer_segment::text AS segment FROM subscribers
+        WHERE id = $1 AND tenant_id = $2 FOR SHARE`,
+      [input.subscriberId, ctx.tenantId],
+    )) as Array<{ segment: string | null }>;
+    const segment = holder[0]?.segment;
+    if (!segment) return { rejected: 'DEPENDE_DE_TITULAR_RECHAZADO' };
     let snapshot;
     try {
       snapshot = await this.catalog.createSnapshot(

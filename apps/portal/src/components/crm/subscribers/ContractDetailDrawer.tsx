@@ -86,7 +86,6 @@ interface EditForm {
   installationDepartment: string;
   installationPostalCode: string;
   installationNotes: string;
-  customerSegment: string;
   paymentMethod: string;
   billingCycleDay: string;
   fiscalName: string;
@@ -104,7 +103,6 @@ function buildEditForm(contract: Contract): EditForm {
       ? ''
       : (contract.installationPostalCode ?? ''),
     installationNotes: contract.titularAnonymizedAt ? '' : (contract.installationNotes ?? ''),
-    customerSegment: contract.customerSegment ?? '',
     paymentMethod: contract.paymentMethod ?? '',
     billingCycleDay: contract.billingCycleDay == null ? '' : String(contract.billingCycleDay),
     fiscalName: contract.titularAnonymizedAt ? '' : (contract.fiscalName ?? ''),
@@ -122,7 +120,6 @@ interface ContractDetailDrawerProps {
   billingCyclesError?: boolean;
   onRetryBillingCycles?: () => void;
   personType?: PersonType;
-  customerSegment?: CustomerSegment;
   privacyRestricted?: boolean;
   anonymizedRequestId?: string | null;
   canReadPrivacy?: boolean;
@@ -306,7 +303,6 @@ export function ContractDetailView({
   billingCyclesError = false,
   onRetryBillingCycles,
   personType = PersonType.NATURAL,
-  customerSegment = CustomerSegment.RESIDENTIAL,
   privacyRestricted = false,
   anonymizedRequestId,
   canReadPrivacy = false,
@@ -452,9 +448,6 @@ export function ContractDetailView({
           : {}),
         ...(form.installationNotes !== undefined
           ? { installationNotes: form.installationNotes }
-          : {}),
-        ...(form.customerSegment
-          ? { customerSegment: form.customerSegment as CustomerSegment }
           : {}),
         ...(form.paymentMethod !== undefined ? { paymentMethod: form.paymentMethod } : {}),
         ...(form.billingCycleDay ? { billingCycleDay: Number(form.billingCycleDay) } : {}),
@@ -768,20 +761,6 @@ export function ContractDetailView({
           />
           <FieldC label="Creado" value={createdDate} />
         </>
-      )}
-      {isEditing && (
-        <Select
-          label="Segmento del cliente"
-          value={form.customerSegment}
-          onChange={handleField('customerSegment')}
-        >
-          <option value="">— Sin especificar —</option>
-          {Object.entries(SEGMENT_LABELS).map(([val, lbl]) => (
-            <option key={val} value={val}>
-              {lbl}
-            </option>
-          ))}
-        </Select>
       )}
     </SectionC>
   );
@@ -1393,7 +1372,6 @@ export function ContractDetailView({
   const planDialog = changingPlan ? (
     <ChangeContractPlanDialog
       contract={currentContract}
-      customerSegment={currentContract.customerSegment ?? customerSegment}
       onClose={() => setChangingPlan(false)}
       onUpdated={(updated, changed) => {
         setCurrentContract(updated);

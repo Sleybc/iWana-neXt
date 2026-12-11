@@ -92,6 +92,7 @@ describe('ContractsController lifecycle permissions over HTTP (RF-LO-20)', () =>
     findOneForRead: jest.fn(),
     findAll: jest.fn(),
     getPlanPriceForCreation: jest.fn(),
+    getPlanPriceForChange: jest.fn(),
   };
   const effectivePermissionsServiceMock = {
     getEffectivePermissionsForUser: jest.fn(),
@@ -178,6 +179,81 @@ describe('ContractsController lifecycle permissions over HTTP (RF-LO-20)', () =>
     },
   );
 
+  describe('GET /crm/contracts/:id/plan-price (tarifa del cambio de plan)', () => {
+    const PLAN_ID = '11111111-1111-4111-8111-111111111111';
+    const quote = { planId: PLAN_ID, customerSegment: CustomerSegment.SOHO, monthlyPrice: 80000 };
+    const get = (token = 'expedientes-only-token', query = `planId=${PLAN_ID}`) =>
+      request(app.getHttpServer())
+        .get(`${API_PREFIX}/crm/contracts/${CONTRACT_ID}/plan-price?${query}`)
+        .set('Authorization', `Bearer ${token.replace(/^Bearer /u, '')}`);
+
+    it('un rol con CRM_CONTRACTS_MANAGE y sin commercial.prices.read obtiene 200', async () => {
+      contractsServiceMock.getPlanPriceForChange.mockResolvedValue(quote);
+      const response = await get();
+      expect(response.status).toBe(200);
+      expect(response.body).toEqual({ data: quote });
+      expect(contractsServiceMock.getPlanPriceForChange).toHaveBeenCalledWith(CONTRACT_ID, PLAN_ID);
+      expect(contractsServiceMock.assertContractNotBlocked).toHaveBeenCalledWith(CONTRACT_ID);
+    });
+    it('responde 403 sin CRM_CONTRACTS_MANAGE', async () => {
+      const response = await get('subscribers-manage-token');
+      expect(response.status).toBe(403);
+      expect(contractsServiceMock.getPlanPriceForChange).not.toHaveBeenCalled();
+    });
+    it('responde 401 sin sesión', async () => {
+      const response = await request(app.getHttpServer()).get(
+        `${API_PREFIX}/crm/contracts/${CONTRACT_ID}/plan-price?planId=${PLAN_ID}`,
+      );
+      expect(response.status).toBe(401);
+    });
+    it.each(['', 'planId=', `planId=${PLAN_ID}&customerSegment=PYME`])(
+      'responde 400 con la consulta inválida %j (el segmento no se acepta)',
+      async (query) => {
+        expect((await get('expedientes-only-token', query)).status).toBe(400);
+        expect(contractsServiceMock.getPlanPriceForChange).not.toHaveBeenCalled();
+      },
+    );
+    it('responde 400 con un id que no es UUID', async () => {
+      const response = await request(app.getHttpServer())
+        .get(`${API_PREFIX}/crm/contracts/no-uuid/plan-price?planId=${PLAN_ID}`)
+        .set('Authorization', 'Bearer expedientes-only-token');
+      expect(response.status).toBe(400);
+    });
+    it.each(['CUSTOMER_SEGMENT_REQUIRED', 'PLAN_UNAVAILABLE', 'PLAN_PRICE_REQUIRED'])(
+      'propaga 422 %s',
+      async (code) => {
+        contractsServiceMock.getPlanPriceForChange.mockRejectedValueOnce(
+          new UnprocessableEntityException({ code }),
+        );
+        const response = await get();
+        expect(response.status).toBe(422);
+        expect(response.body.code).toBe(code);
+      },
+    );
+    it('propaga 404 si el contrato no existe', async () => {
+      contractsServiceMock.getPlanPriceForChange.mockRejectedValueOnce(new NotFoundException());
+      expect((await get()).status).toBe(404);
+    });
+    it('publica OpenAPI con 200 tipado y los errores del cambio', () => {
+      const doc = SwaggerModule.createDocument(
+        app,
+        new DocumentBuilder().addBearerAuth(undefined, 'access-token').build(),
+      );
+      const operation = doc.paths['/api/v1/crm/contracts/{id}/plan-price']?.get;
+      expect(operation?.responses['200']).toMatchObject({
+        content: {
+          'application/json': {
+            schema: { $ref: '#/components/schemas/ContractPlanPriceResponseDto' },
+          },
+        },
+      });
+      expect(Object.keys(operation?.responses ?? {})).toEqual(
+        expect.arrayContaining(['200', '400', '401', '403', '404', '409', '422']),
+      );
+      expect(operation?.security).toEqual([{ 'access-token': [] }]);
+    });
+  });
+
   describe('GET plan-price (tarifa del alta bajo CRM_CONTRACTS_MANAGE)', () => {
     const SUBSCRIBER_ID = '5a1f9d2e-3c4b-4e7a-8d6f-0a1b2c3d4e5f';
     const PLAN_ID = '11111111-1111-4111-8111-111111111111';
@@ -195,17 +271,15 @@ describe('ContractsController lifecycle permissions over HTTP (RF-LO-20)', () =>
       expect(contractsServiceMock.getPlanPriceForCreation).toHaveBeenCalledWith(
         SUBSCRIBER_ID,
         PLAN_ID,
-        undefined,
       );
     });
-    it('reenvía el segmento pedido', async () => {
-      contractsServiceMock.getPlanPriceForCreation.mockResolvedValue(quote);
-      await get('expedientes-only-token', `planId=${PLAN_ID}&customerSegment=PYME`);
-      expect(contractsServiceMock.getPlanPriceForCreation).toHaveBeenCalledWith(
-        SUBSCRIBER_ID,
-        PLAN_ID,
-        CustomerSegment.PYME,
+    it('responde 400 si el cliente envía un segmento (siempre es el del titular)', async () => {
+      const response = await get(
+        'expedientes-only-token',
+        `planId=${PLAN_ID}&customerSegment=PYME`,
       );
+      expect(response.status).toBe(400);
+      expect(contractsServiceMock.getPlanPriceForCreation).not.toHaveBeenCalled();
     });
     it('responde 403 sin CRM_CONTRACTS_MANAGE', async () => {
       const response = await get('subscribers-manage-token');

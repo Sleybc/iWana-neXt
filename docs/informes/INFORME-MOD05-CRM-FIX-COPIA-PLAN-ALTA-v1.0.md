@@ -55,11 +55,41 @@ Caso C de ADR-107 D6: había cambios ajenos en `packages/ui` y en el portal, as�
 
 Integración CRM y Billing con Postgres: 48 suites y 421 tests pasan; 5 suites (42 tests) omitidas por entorno (Redis o tenant real), ninguna tocada por el arreglo. Documentos: `audit:adr-citations` BLOQUEANTE: 0, `audit:doc-locations` sin hallazgos. `pnpm install --frozen-lockfile` OK.
 
-## 6. Pendientes y deuda
+## 6. Segunda entrega: decisiones del dueño (2026-12-11)
 
-- **M-1 (producto):** quien crea el contrato puede elegir un segmento distinto al del titular, y con él otra tarifa; el endpoint de tarifa permite consultar la vigente de cualquier segmento. Falta decidir si se permite, con qué permiso, y si el PATCH de `customerSegment` debe recalcular la copia.
-- **M-2 (facturación o producto):** los contratos creados antes de este arreglo conservan la copia que armó el cliente. Falta medirlos por tenant y decidir su corrección.
-- **H5 (producto):** el alta rechaza un plan con precio 0 y el cambio de plan lo acepta.
-- El cambio de plan sigue dependiendo de `commercial.prices.read` (anterior a este arreglo): Soporte no puede cambiar de plan desde el portal. Necesita un endpoint de tarifa equivalente.
-- E2E modificados (10 specs y el seed) no se ejecutaron en local; los corre el CI del tren.
+El commit `62111d62` dejó tres decisiones abiertas. El dueño las resolvió el 2026-12-11 y se aplican en una segunda entrega, que reemplaza lo que §2 dice del segmento y de la auditoría del PATCH.
+
+| Decisión | Regla aplicada |
+| --- | --- |
+| **M-1** — segmento | El segmento del contrato es siempre el del titular. Alta, alta desde expediente, PATCH y el endpoint de tarifa del alta ya no aceptan `customerSegment` (400). El cambio de plan usa el del suscriptor y lo escribe en el contrato. Al editar el segmento del suscriptor, se propaga en la misma transacción a sus contratos DRAFT, ACTIVE y SUSPENDED, con auditoría `ContractSegmentSync` por contrato y **sin cambiar la copia ni el precio** (riesgo 285: un contrato activo solo cambia de precio con un cambio de plan). La importación UISP toma el segmento del suscriptor destino. Suscriptor sin segmento → 422 `CUSTOMER_SEGMENT_REQUIRED` (rama defensiva: la columna es NOT NULL) |
+| **H5** — precio 0 | Se permiten planes de precio 0 para dar servicio de cortesía a los trabajadores de la empresa. El alta acepta `expectedMonthlyPrice` = 0 igual que el cambio de plan. El 0 solo puede venir de una tarifa del catálogo: el servidor exige igualdad con ella |
+| **M-2** — contratos anteriores | Medir y reportar, sin cambiar cobros: `scripts/mod05-m2-plan-snapshot-drift-readonly.sql` (solo lectura, sin PII) lista por tenant los contratos cuya copia no coincide con la tarifa vigente en su `snapshotAt` para el segmento del titular. La base de desarrollo no tiene tenants: se validó con datos sintéticos y falta ejecutarla en una base con clientes |
+
+También en esta entrega: `GET /crm/contracts/:id/plan-price` bajo `crm.contracts.manage` y `@GuardBlockedTitular`, para que Soporte pueda cambiar de plan sin `commercial.prices.read`; el portal del cambio de plan lo usa y distingue 422 `PLAN_PRICE_REQUIRED`, `PLAN_UNAVAILABLE` y `CUSTOMER_SEGMENT_REQUIRED`. La auditoría de `changePlan` incluye el segmento. La guarda de transacción cubre `resolvePlanSnapshot` y `resolveCreationPlanSnapshot` y rechaza `this.dataSource.manager`.
+
+| Revisión (segunda entrega) | Veredicto |
+| --- | --- |
+| sec-eng | Aprobado. M-1a (propagación del segmento) y B-1 a B-3 cerrados en la re-revisión. N-2 (importación: leer el segmento con `FOR SHARE` y fallar cerrado) y N-3 (orden del bloqueo) corregidos; N-1 queda en §7 |
+| test-change-reviewer | Sin aserciones debilitadas. El 404 tratado como «sin tarifa» en el cambio de plan quedó corregido |
+| regulatory-reviewer | Ver deuda: factura de $0 sin fuente aprobada |
+| contract-drift-reviewer | Un E2E (`portal-mod05-deuda-fiscal-live`) aún enviaba `customerSegment` en el alta; corregido (todos sus contratos son de titulares PYME, la tarifa no cambia) |
+
+**Gate del commit de la segunda entrega** (caso C, stash `--keep-index` sobre 49 archivos, pop limpio):
+
+| Paquete | Lint | Typecheck | Tests (Turbo `--force`) |
+| --- | --- | --- | --- |
+| `@iwana/shared` | limpio | OK | 74/74 suites · 994 pasan |
+| `@iwana/api` | 0 errores, 6 avisos previos | OK | 749/749 suites · 10 955 pasan · 11 omitidas |
+| `@iwana/portal` | 0 errores, 42 avisos previos | OK | 499/499 suites · 6 135 pasan · 1 omitida |
+
+Integración CRM, Billing y Migración con Postgres: 51 suites y 447 tests pasan; 7 suites (97 tests) omitidas por entorno. `audit:adr-citations` BLOQUEANTE: 0, `audit:doc-locations` sin hallazgos, `pnpm install --frozen-lockfile` OK.
+
+## 7. Pendientes y deuda
+
+- **Factura de $0 por cortesía (CTO y contador):** hoy un plan a $0 genera un documento interno de $0, numerado, que nace pagado y lleva la leyenda «sin validez como factura electrónica DIAN». Ninguna fuente aprobada dice si un servicio gratuito a trabajadores exige factura electrónica ni qué IVA lleva; la consulta `INFORME-CONSULTA-CONTADOR-IVA-FACTURACION-v1.0.md` sigue sin respuesta. Debe resolverse antes de la Fase 02 DIAN. El plan de cortesía necesita su tratamiento de IVA configurado o queda en `SIN_TRATAMIENTO_IVA`.
+- **N-1 (sec-eng, bajo):** quien edita el segmento del suscriptor (`crm.subscribers.create`) cambia también el segmento de sus contratos abiertos sin tener `crm.contracts.manage`. En la matriz por defecto no ocurre (SALES tiene ambos); solo con un rol personalizado. Queda auditado. Falta decidir si se documenta el efecto en la descripción del permiso o se exige `crm.contracts.manage` cuando hay contratos abiertos.
+- **M-2:** ejecutar la consulta en una base con tenants y decidir la corrección con facturación.
+- La importación UISP (B-3) no tiene prueba contra Postgres real.
+- La propagación del segmento bloquea los contratos del titular y audita uno por uno dentro del PATCH; con muchos contratos por titular puede alargar la transacción.
+- E2E modificados no se ejecutaron en local; los corre el CI del tren.
 - En la integración, el stub de `getPlanById` no distingue tenant: un plan de otro tenant responde `PLAN_PRICE_REQUIRED` en el arnés; con el adaptador real sería `PLAN_UNAVAILABLE`. En ambos casos sin revelar existencia.

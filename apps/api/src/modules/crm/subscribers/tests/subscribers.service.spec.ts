@@ -45,7 +45,10 @@ import { calculateNitVerificationDigit } from '../../../../common/crypto/nit-ver
 // Mocks para multi-tenant
 const mockRunInTenantSchema = jest.fn();
 const mockTenantContextGetOrThrow = jest.fn();
-const auditServiceMock = { log: jest.fn().mockResolvedValue(undefined) };
+const auditServiceMock = {
+  log: jest.fn().mockResolvedValue(undefined),
+  logWithin: jest.fn().mockResolvedValue(undefined),
+};
 const partyWritePortMock = {
   ensurePartyWithRole: jest.fn().mockResolvedValue({
     partyId: 'party-test-uuid',
@@ -1301,6 +1304,47 @@ describe('SubscribersService', () => {
       });
     });
 
+    describe('segmento del titular → contratos no terminados', () => {
+      const run = async (existing: Subscriber, dto: { customerSegment: CustomerSegment }) => {
+        const query = jest.fn().mockResolvedValue([[{ id: 'c-1', previous: 'RESIDENTIAL' }], 1]);
+        const manager = { save: async () => existing, findOne: async () => existing, query };
+        mockRunInTenantSchema.mockImplementation(async (_ds, _schema, callback) =>
+          callback({ manager }),
+        );
+        await service.update(existing.id, dto, 'actor-1');
+        return { query, manager };
+      };
+
+      it('en la misma transacción alinea solo DRAFT/ACTIVE/SUSPENDED sin tocar el plan y audita cada contrato', async () => {
+        const existing = buildSubscriber({ customerSegment: CustomerSegment.RESIDENTIAL });
+        const { query, manager } = await run(existing, { customerSegment: CustomerSegment.PYME });
+        const sql = String(query.mock.calls[0]![0]);
+        expect(sql).toContain("status IN ('DRAFT', 'ACTIVE', 'SUSPENDED')");
+        expect(sql).not.toMatch(/plan_snapshot_json|installation_fee|plan_id =/u);
+        expect(query.mock.calls[0]![1]).toEqual([
+          CustomerSegment.PYME,
+          existing.id,
+          expect.any(String),
+        ]);
+        expect(auditServiceMock.logWithin).toHaveBeenCalledWith(
+          expect.objectContaining({
+            entityType: 'ContractSegmentSync',
+            entityId: 'c-1',
+            oldValue: { customerSegment: 'RESIDENTIAL' },
+            newValue: expect.objectContaining({ customerSegment: CustomerSegment.PYME }),
+          }),
+          manager,
+        );
+      });
+
+      it('si el segmento no cambia no consulta contratos', async () => {
+        const existing = buildSubscriber({ customerSegment: CustomerSegment.PYME });
+        const { query } = await run(existing, { customerSegment: CustomerSegment.PYME });
+        expect(query).not.toHaveBeenCalled();
+        expect(auditServiceMock.logWithin).not.toHaveBeenCalled();
+      });
+    });
+
     it('permite editar el teléfono de un responsable de IVA con RUT vacío', async () => {
       const existing = buildSubscriber({
         vatResponsibility: VatResponsibility.RESPONSABLE,
@@ -2403,6 +2447,7 @@ describe('SubscribersService', () => {
         manager: {
           save: async () => subscriber,
           findOne: async () => subscriber,
+          query: async () => [[], 0],
         },
       }),
     );

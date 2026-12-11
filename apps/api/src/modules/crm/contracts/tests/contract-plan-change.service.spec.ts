@@ -70,6 +70,7 @@ describe('ContractsService.changePlan', () => {
   const manager = { findOne: jest.fn(), find: jest.fn(), save: jest.fn() };
 
   beforeEach(() => {
+    Object.assign(subscriber, { customerSegment: CustomerSegment.SOHO });
     jest.resetAllMocks();
     contract = Object.assign(new Contract(), {
       id: 'contract-test',
@@ -146,8 +147,12 @@ describe('ContractsService.changePlan', () => {
     expect(audit.logWithin).toHaveBeenCalledWith(
       expect.objectContaining({
         entityType: 'ContractPlanChange',
-        oldValue: expect.objectContaining({ planId: 'plan-old' }),
-        newValue: expect.objectContaining({ planId: 'plan-new', effectiveAt: expect.any(String) }),
+        oldValue: expect.objectContaining({ planId: 'plan-old', customerSegment: null }),
+        newValue: expect.objectContaining({
+          planId: 'plan-new',
+          customerSegment: CustomerSegment.SOHO,
+          effectiveAt: expect.any(String),
+        }),
       }),
       manager,
     );
@@ -220,7 +225,7 @@ describe('ContractsService.changePlan', () => {
     expect(result.installationVatSnapshot).toEqual(frozen);
     expect(catalog.getItemVatTreatments).not.toHaveBeenCalled();
   });
-  it('ACTIVE resuelve IVA con el mismo snapshot capturado y segmento override', async () => {
+  it('ACTIVE resuelve IVA con el mismo snapshot capturado y el segmento del suscriptor', async () => {
     contract.status = ContractStatus.ACTIVE;
     contract.customerSegment = CustomerSegment.CORPORATE;
     const result = await service.changePlan(contract.id, command);
@@ -228,7 +233,7 @@ describe('ContractsService.changePlan', () => {
       'tenant-test',
       'tenant_plan_test',
       'plan-new',
-      CustomerSegment.CORPORATE,
+      CustomerSegment.SOHO,
       expect.objectContaining({ manager: expect.anything() }),
     );
     expect(catalog.getPlanById).toHaveBeenCalledTimes(1);
@@ -240,6 +245,28 @@ describe('ContractsService.changePlan', () => {
       }),
     );
     expect(result.vatSnapshot).toMatchObject({ ratePercent: 19 });
+  });
+  it.each([null, CustomerSegment.CORPORATE])(
+    'deja el segmento del contrato en el del suscriptor al cambiar de plan (contrato con %p)',
+    async (previous) => {
+      contract.customerSegment = previous;
+      const result = await service.changePlan(contract.id, command);
+      expect(result.customerSegment).toBe(CustomerSegment.SOHO);
+      expect(manager.save).toHaveBeenCalledWith(
+        Contract,
+        expect.objectContaining({ customerSegment: CustomerSegment.SOHO }),
+      );
+    },
+  );
+  it('rechaza con 422 CUSTOMER_SEGMENT_REQUIRED si el suscriptor no tiene segmento, sin guardar', async () => {
+    Object.assign(subscriber, { customerSegment: null });
+    await expect(service.changePlan(contract.id, command)).rejects.toMatchObject({
+      status: 422,
+      response: { code: 'CUSTOMER_SEGMENT_REQUIRED' },
+    });
+    expect(catalog.createSnapshot).not.toHaveBeenCalled();
+    expect(manager.save).not.toHaveBeenCalled();
+    expect(audit.logWithin).not.toHaveBeenCalled();
   });
   it('mismo plan retorna sin save, consulta de catálogo ni auditoría', async () => {
     await service.changePlan(contract.id, { ...command, planId: contract.planId });
@@ -320,5 +347,77 @@ describe('ContractsService.changePlan', () => {
     manager.findOne.mockResolvedValue(null);
     await expect(service.changePlan(contract.id, command)).rejects.toMatchObject({ status: 404 });
     expect(manager.save).not.toHaveBeenCalled();
+  });
+  describe('getPlanPriceForChange (tarifa que acepta changePlan)', () => {
+    it('usa el segmento del suscriptor y devuelve el precio que changePlan acepta', async () => {
+      const quoted = await service.getPlanPriceForChange(contract.id, command.planId);
+      expect(quoted).toEqual({
+        planId: command.planId,
+        customerSegment: CustomerSegment.SOHO,
+        monthlyPrice: 80000,
+      });
+      expect(catalog.createSnapshot).toHaveBeenCalledWith(
+        'tenant-test',
+        'tenant_plan_test',
+        'plan-new',
+        CustomerSegment.SOHO,
+        expect.objectContaining({ manager }),
+      );
+      await expect(
+        service.changePlan(contract.id, { ...command, expectedMonthlyPrice: quoted.monthlyPrice }),
+      ).resolves.toBeDefined();
+    });
+    it('ignora el segmento guardado en el contrato: siempre es el del suscriptor', async () => {
+      contract.customerSegment = CustomerSegment.CORPORATE;
+      const quoted = await service.getPlanPriceForChange(contract.id, command.planId);
+      expect(quoted.customerSegment).toBe(CustomerSegment.SOHO);
+      expect(catalog.createSnapshot).toHaveBeenCalledWith(
+        'tenant-test',
+        'tenant_plan_test',
+        'plan-new',
+        CustomerSegment.SOHO,
+        expect.anything(),
+      );
+    });
+    it('responde 422 CUSTOMER_SEGMENT_REQUIRED si el suscriptor no tiene segmento', async () => {
+      Object.assign(subscriber, { customerSegment: null });
+      await expect(
+        service.getPlanPriceForChange(contract.id, command.planId),
+      ).rejects.toMatchObject({ status: 422, response: { code: 'CUSTOMER_SEGMENT_REQUIRED' } });
+      expect(catalog.createSnapshot).not.toHaveBeenCalled();
+    });
+    it('acepta precio 0 como changePlan (cortesía, H5)', async () => {
+      catalog.createSnapshot.mockResolvedValue({ ...snapshot, monthlyPrice: 0 });
+      await expect(
+        service.getPlanPriceForChange(contract.id, command.planId),
+      ).resolves.toMatchObject({ monthlyPrice: 0 });
+    });
+    it('es solo lectura: no guarda ni audita', async () => {
+      await service.getPlanPriceForChange(contract.id, command.planId);
+      expect(manager.save).not.toHaveBeenCalled();
+      expect(audit.logWithin).not.toHaveBeenCalled();
+    });
+    it('responde 404 si el contrato o su suscriptor no existen', async () => {
+      manager.findOne.mockResolvedValue(null);
+      await expect(
+        service.getPlanPriceForChange(contract.id, command.planId),
+      ).rejects.toMatchObject({ status: 404 });
+    });
+    it.each([null, { isActive: false }])('422 PLAN_UNAVAILABLE con plan %j', async (plan) => {
+      catalog.getPlanById.mockResolvedValue(plan);
+      await expect(
+        service.getPlanPriceForChange(contract.id, command.planId),
+      ).rejects.toMatchObject({ response: { code: 'PLAN_UNAVAILABLE' }, status: 422 });
+    });
+    it('422 PLAN_PRICE_REQUIRED sin tarifa vigente o con precio inválido', async () => {
+      catalog.createSnapshot.mockRejectedValue(new NotFoundException('Sin tarifa'));
+      await expect(
+        service.getPlanPriceForChange(contract.id, command.planId),
+      ).rejects.toMatchObject({ response: { code: 'PLAN_PRICE_REQUIRED' }, status: 422 });
+      catalog.createSnapshot.mockResolvedValue({ ...snapshot, monthlyPrice: -1 });
+      await expect(
+        service.getPlanPriceForChange(contract.id, command.planId),
+      ).rejects.toMatchObject({ response: { code: 'PLAN_PRICE_REQUIRED' } });
+    });
   });
 });

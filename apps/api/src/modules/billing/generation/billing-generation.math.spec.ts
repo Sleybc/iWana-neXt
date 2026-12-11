@@ -20,6 +20,21 @@ describe('billing generation math', () => {
     },
   );
 
+  it('buildPlanLine cobra $0 con un plan de cortesía (precio "0", H5)', () => {
+    expect(
+      buildPlanLine({
+        price: '0',
+        coveredDays: 30,
+        periodDays: 30,
+        method: 'MES_30',
+        treatment: 'STANDARD',
+        ratePercent: 19,
+        legalBasis: null,
+        description: 'Plan',
+      }),
+    ).toMatchObject({ unitPrice: '0.00', baseAmount: '0.00', taxAmount: '0.00', total: '0.00' });
+  });
+
   it.each([28, 29, 30, 31])(
     'BR-2.4 cobra el precio exacto en un periodo completo MES_30 de %i días',
     (days) => {

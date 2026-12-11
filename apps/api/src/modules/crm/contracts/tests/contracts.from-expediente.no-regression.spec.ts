@@ -21,6 +21,7 @@ import {
   AccessPermissionKey,
   ManualContractActivationSchema,
   NetworkType,
+  CustomerSegment,
   VatConcept,
   VatLegalBasis,
   VatTreatment,
@@ -123,7 +124,7 @@ function subscriber(overrides: Record<string, unknown> = {}): Record<string, unk
     city: 'Ciudad sintética',
     department: 'Departamento sintético',
     postalCode: null,
-    customerSegment: null,
+    customerSegment: CustomerSegment.RESIDENTIAL,
     ...overrides,
   };
 }

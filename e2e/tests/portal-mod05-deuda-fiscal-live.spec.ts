@@ -557,7 +557,6 @@ function contractPayload(
     expectedMonthlyPrice: session.planMonthlyPrice,
     alias: `Servicio sintético ${session.tag}`,
     serviceUsage: 'NON_RESIDENTIAL',
-    customerSegment: 'PYME',
     installationAddress: address,
     installationCity: 'Bogotá',
     installationDepartment: 'Cundinamarca',

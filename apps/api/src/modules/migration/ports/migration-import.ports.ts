@@ -157,6 +157,12 @@ export interface ImportedSubscriberResult {
   partyCreated: boolean;
 }
 
+/** `DEPENDE_DE_TITULAR_RECHAZADO`: el titular del contrato no se puede leer en CRM. */
+export type ImportedContractRejection =
+  | 'PLAN_SIN_EQUIVALENCIA'
+  | 'CICLO_SIN_EQUIVALENCIA'
+  | 'DEPENDE_DE_TITULAR_RECHAZADO';
+
 export interface ImportedContractInput {
   externalId: string;
   subscriberId: string;
@@ -225,7 +231,7 @@ export abstract class MigrationCrmImportPort {
   abstract createContract(
     ctx: MigrationWriteContext,
     input: ImportedContractInput,
-  ): Promise<{ id: string } | { rejected: 'PLAN_SIN_EQUIVALENCIA' | 'CICLO_SIN_EQUIVALENCIA' }>;
+  ): Promise<{ id: string } | { rejected: ImportedContractRejection }>;
 
   /** Periodos de suspensión al historial del ciclo de vida (`source = 'IMPORTADO'`). */
   abstract recordSuspensionHistory(

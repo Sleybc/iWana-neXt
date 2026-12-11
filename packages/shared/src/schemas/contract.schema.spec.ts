@@ -1,5 +1,6 @@
 import {
   ContractCreateSchema,
+  ContractFromExpedienteCreateSchema,
   ContractPlanChangeSchema,
   ContractResponseSchema,
   ContractServicePointUpdateSchema,
@@ -70,11 +71,11 @@ describe('C-API-3 contrato', () => {
 
   it.each([
     { planSnapshotJson: {} },
-    { expectedMonthlyPrice: 0 },
+    { customerSegment: 'PYME' },
     { expectedMonthlyPrice: -1 },
     { expectedMonthlyPrice: '80000' },
     { expectedMonthlyPrice: undefined },
-  ])('rechaza el alta con precio inválido o copia del plan: %j', (patch) => {
+  ])('rechaza el alta con precio inválido, copia del plan o segmento: %j', (patch) => {
     const base = {
       subscriberId: '00000000-0000-4000-8000-000000000001',
       planId: 'plan-1',
@@ -82,6 +83,23 @@ describe('C-API-3 contrato', () => {
     };
     expect(ContractCreateSchema.safeParse({ ...base, ...patch }).success).toBe(false);
   });
+
+  it('acepta el alta con precio 0 (plan de cortesía)', () => {
+    expect(
+      ContractCreateSchema.safeParse({
+        subscriberId: '00000000-0000-4000-8000-000000000001',
+        planId: 'plan-1',
+        expectedMonthlyPrice: 0,
+      }).success,
+    ).toBe(true);
+  });
+
+  it.each([ContractUpdateSchema, ContractFromExpedienteCreateSchema])(
+    'rechaza un segmento declarado por el cliente (siempre es el del titular)',
+    (schema) => {
+      expect(schema.safeParse({ customerSegment: 'PYME' }).success).toBe(false);
+    },
+  );
 
   it('permite un borrador incompleto sin serviceUsage', () => {
     expect(

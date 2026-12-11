@@ -11,7 +11,7 @@ import {
   Min,
   ValidateIf,
 } from 'class-validator';
-import { CustomerSegment, ServiceUsage } from '@iwana/shared';
+import { ServiceUsage } from '@iwana/shared';
 
 /**
  * DTO de actualización parcial de contrato.
@@ -60,13 +60,6 @@ export class UpdateContractDto {
   @IsOptional()
   @IsString()
   installationNotes?: string;
-
-  // ── Segmento override ─────────────────────────────────────────────────────
-
-  @ApiPropertyOptional({ enum: CustomerSegment })
-  @IsOptional()
-  @IsEnum(CustomerSegment)
-  customerSegment?: CustomerSegment;
 
   @ApiPropertyOptional({ enum: ServiceUsage })
   @ValidateIf((_object, value: unknown) => value !== undefined)

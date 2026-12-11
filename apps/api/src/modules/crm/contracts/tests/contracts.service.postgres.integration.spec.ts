@@ -40,6 +40,7 @@ import { ContractsService } from '../contracts.service';
 import { SubscriberFiscalCompletenessService } from '../../subscribers/subscriber-fiscal-completeness.service';
 import { SubscriberLifecycleService } from '../../subscribers/subscriber-lifecycle.service';
 import { Contract } from '../entities/contract.entity';
+import { ContractPermanenceRecord } from '../entities/contract-permanence.entity';
 import { ContractStatus } from '../../enums/contract-status.enum';
 import { Subscriber } from '../../subscribers/entities/subscriber.entity';
 import { CommercialCatalogReadPort } from '../../../commercial/ports/commercial-catalog-read.port';
@@ -65,6 +66,7 @@ import {
   applyTenantMigrationsInOrder,
   createTenantDataSource,
 } from '../../../../../../../packages/database/src/migrations/tenant/runner';
+import { isBillablePriceText } from '../../../billing/generation/billing-generation.math';
 import { ephemeralSchemaName } from '../../../../../../../packages/database/test/ephemeral-schema';
 
 const dbAvailable = process.env['IWANA_DB_INTEGRATION_AVAILABLE'] === 'true';
@@ -226,6 +228,7 @@ describeWithDb('Contratos: IVA por punto de servicio con PostgreSQL real', () =>
       ...dataSourceOptions,
       entities: [
         Contract,
+        ContractPermanenceRecord,
         Subscriber,
         AuditLog,
         MediaAsset,
@@ -877,6 +880,10 @@ describeWithDb('Contratos: IVA por punto de servicio con PostgreSQL real', () =>
     )) as Array<{ installation_fee: string }>;
     expect(row?.installation_fee).toBe('150000.00');
 
+    // El segmento del contrato es el del titular: un titular PYME recibe la instalación PYME.
+    await runInTenantSchema(dataSource, testSchemaName, (qr) =>
+      qr.query(`UPDATE subscribers SET customer_segment = 'PYME' WHERE id = $1`, [subscriberId]),
+    );
     const pyme = await TenantContext.run(tenantContext(), () =>
       app.get(ContractsService).create(
         {
@@ -884,7 +891,6 @@ describeWithDb('Contratos: IVA por punto de servicio con PostgreSQL real', () =>
           planId,
           expectedMonthlyPrice: 90000,
           billingCycleDay: 1,
-          customerSegment: CustomerSegment.PYME,
         },
         actor.sub,
       ),
@@ -1050,9 +1056,13 @@ describeWithDb('Contratos: IVA por punto de servicio con PostgreSQL real', () =>
       planSnapshotJson: { monthlyPrice: 1 },
     });
     expect(forged.status).toBe(400);
+    // M-1: el segmento no se elige, ni siquiera el del propio suscriptor.
+    const withSegment = await post({ expectedMonthlyPrice: 90000, customerSegment: 'RESIDENTIAL' });
+    expect(withSegment.status).toBe(400);
 
     const created = await post({ expectedMonthlyPrice: 150000 });
     expect(created.status).toBe(201);
+    expect(created.body.data.customerSegment).toBe('PYME');
     // El PATCH tampoco acepta la copia del plan.
     const forgedPatch = await TenantContext.run(tenantContext(), () =>
       request(app.getHttpServer())
@@ -1060,6 +1070,12 @@ describeWithDb('Contratos: IVA por punto de servicio con PostgreSQL real', () =>
         .send({ planSnapshotJson: { monthlyPrice: 1 } }),
     );
     expect(forgedPatch.status).toBe(400);
+    const segmentPatch = await TenantContext.run(tenantContext(), () =>
+      request(app.getHttpServer())
+        .patch(`/api/v1/crm/contracts/${created.body.data.id}`)
+        .send({ customerSegment: 'RESIDENTIAL' }),
+    );
+    expect(segmentPatch.status).toBe(400);
     // Con la conversión implícita global, el precio como texto numérico se acepta.
     const asString = await post({ expectedMonthlyPrice: '150000' });
     expect(asString.status).toBe(201);
@@ -1070,6 +1086,41 @@ describeWithDb('Contratos: IVA por punto de servicio con PostgreSQL real', () =>
       ]),
     )) as Array<{ price: string }>;
     expect(row?.price).toBe('150000');
+  });
+
+  it('H5: un plan de precio 0 se da de alta, la copia queda con 0 y facturación lo cobra a $0', async () => {
+    const { id: subscriberId } = await insertSubscriber();
+    const planId = randomUUID();
+    await runInTenantSchema(dataSource, testSchemaName, async (qr) => {
+      await qr.query(
+        `INSERT INTO catalog_items (id, tenant_id, type, name, is_active)
+         VALUES ($1, $2, 'PLAN', 'Plan cortesía sintético', true)`,
+        [planId, tenantId],
+      );
+      await qr.query(
+        `INSERT INTO catalog_price_history
+           (item_id, tenant_id, customer_segment, base_price, installation_fee, created_by)
+         VALUES ($1, $2, 'RESIDENTIAL', 0, 0, $3)`,
+        [planId, tenantId, actor.sub],
+      );
+    });
+
+    const created = await TenantContext.run(tenantContext(), () =>
+      request(app.getHttpServer())
+        .post('/api/v1/crm/contracts')
+        .send({ subscriberId, planId, billingCycleDay: 1, expectedMonthlyPrice: 0 }),
+    );
+    expect(created.status).toBe(201);
+    // Misma expresión con la que el adaptador de facturación lee el precio de la copia.
+    const [row] = (await runInTenantSchema(dataSource, testSchemaName, (qr) =>
+      qr.query(
+        `SELECT COALESCE(plan_snapshot_json->>'monthlyPrice', plan_snapshot_json->>'basePrice') AS price
+           FROM contracts WHERE id = $1`,
+        [created.body.data.id],
+      ),
+    )) as Array<{ price: string }>;
+    expect(row?.price).toBe('0');
+    expect(isBillablePriceText(row?.price)).toBe(true);
   });
 
   it('riesgo 299: plan-price devuelve la tarifa que el alta acepta como expectedMonthlyPrice', async () => {
@@ -1105,8 +1156,8 @@ describeWithDb('Contratos: IVA por punto de servicio con PostgreSQL real', () =>
       customerSegment: 'PYME',
       monthlyPrice: 150000,
     });
-    const overridden = await quote(`planId=${planId}&customerSegment=RESIDENTIAL`);
-    expect(overridden.body.data.monthlyPrice).toBe(90000);
+    // M-1: el segmento no se puede pedir en la consulta.
+    expect((await quote(`planId=${planId}&customerSegment=RESIDENTIAL`)).status).toBe(400);
     // Lo cotizado es exactamente lo que el alta acepta.
     const created = await TenantContext.run(tenantContext(), () =>
       request(app.getHttpServer()).post('/api/v1/crm/contracts').send({
@@ -1123,6 +1174,189 @@ describeWithDb('Contratos: IVA por punto de servicio con PostgreSQL real', () =>
     const unavailable = await quote('planId=plan-heredado');
     expect(unavailable.status).toBe(422);
     expect(unavailable.body.code).toBe('PLAN_UNAVAILABLE');
+  });
+
+  it('riesgo 299: plan-price del cambio devuelve la tarifa que changePlan acepta, con el segmento del suscriptor', async () => {
+    const { id: subscriberId } = await insertSubscriber();
+    const planA = randomUUID();
+    const planB = randomUUID();
+    await runInTenantSchema(dataSource, testSchemaName, async (qr) => {
+      await qr.query(`UPDATE subscribers SET customer_segment = 'PYME' WHERE id = $1`, [
+        subscriberId,
+      ]);
+      for (const [id, name, residential, pyme] of [
+        [planA, 'Plan cambio A', 90000, 150000],
+        [planB, 'Plan cambio B', 110000, 200000],
+      ] as const) {
+        await qr.query(
+          `INSERT INTO catalog_items (id, tenant_id, type, name, is_active)
+           VALUES ($1, $2, 'PLAN', $3, true)`,
+          [id, tenantId, name],
+        );
+        await qr.query(
+          `INSERT INTO catalog_price_history
+             (item_id, tenant_id, customer_segment, base_price, installation_fee, created_by)
+           VALUES ($1, $2, 'RESIDENTIAL', $3, 0, $5), ($1, $2, 'PYME', $4, 0, $5)`,
+          [id, tenantId, residential, pyme, actor.sub],
+        );
+      }
+    });
+    const created = await TenantContext.run(tenantContext(), () =>
+      request(app.getHttpServer())
+        .post('/api/v1/crm/contracts')
+        .send({ subscriberId, planId: planA, billingCycleDay: 1, expectedMonthlyPrice: 150000 }),
+    );
+    expect(created.status).toBe(201);
+    const contractId = created.body.data.id as string;
+    const quote = (id: string, planId: string) =>
+      TenantContext.run(tenantContext(), () =>
+        request(app.getHttpServer()).get(`/api/v1/crm/contracts/${id}/plan-price?planId=${planId}`),
+      );
+    const changePlan = async (planId: string, expectedMonthlyPrice: number) => {
+      const [row] = (await runInTenantSchema(dataSource, testSchemaName, (qr) =>
+        qr.query(`SELECT updated_at FROM contracts WHERE id = $1`, [contractId]),
+      )) as { updated_at: Date }[];
+      return TenantContext.run(tenantContext(), () =>
+        request(app.getHttpServer()).post(`/api/v1/crm/contracts/${contractId}/plan-change`).send({
+          planId,
+          expectedUpdatedAt: row?.updated_at.toISOString(),
+          expectedMonthlyPrice,
+        }),
+      );
+    };
+
+    const bySubscriber = await quote(contractId, planB);
+    expect(bySubscriber.status).toBe(200);
+    expect(bySubscriber.body.data).toEqual({
+      planId: planB,
+      customerSegment: 'PYME',
+      monthlyPrice: 200000,
+    });
+    expect((await changePlan(planB, 199999)).status).toBe(409);
+    const accepted = await changePlan(planB, bySubscriber.body.data.monthlyPrice);
+    expect(accepted.status).toBe(200);
+
+    // Un segmento del contrato desfasado no cuenta: manda el del suscriptor, y el cambio lo corrige.
+    await runInTenantSchema(dataSource, testSchemaName, (qr) =>
+      qr.query(`UPDATE contracts SET customer_segment = 'RESIDENTIAL' WHERE id = $1`, [contractId]),
+    );
+    const byContract = await quote(contractId, planA);
+    expect(byContract.body.data).toEqual({
+      planId: planA,
+      customerSegment: 'PYME',
+      monthlyPrice: 150000,
+    });
+    expect((await changePlan(planA, byContract.body.data.monthlyPrice)).status).toBe(200);
+    const [synced] = (await runInTenantSchema(dataSource, testSchemaName, (qr) =>
+      qr.query(`SELECT customer_segment FROM contracts WHERE id = $1`, [contractId]),
+    )) as Array<{ customer_segment: string }>;
+    expect(synced?.customer_segment).toBe('PYME');
+
+    expect((await quote(randomUUID(), planA)).status).toBe(404);
+    // Un plan que no es UUID responde PLAN_UNAVAILABLE solo con el adaptador real de getPlanById
+    // (22P02); el arnés lo sustituye, así que aquí solo se prueba el plan sin tarifa.
+    const noPrice = await quote(contractId, randomUUID());
+    expect(noPrice.status).toBe(422);
+    expect(noPrice.body.code).toBe('PLAN_PRICE_REQUIRED');
+  });
+
+  it('riesgo 299: plan-price del cambio responde 404 igual para un contrato de otro tenant y uno inexistente', async () => {
+    const otherTenantId = randomUUID();
+    const otherSchema = ephemeralSchemaName('tenant_iva_other_');
+    const otherSubscriberId = randomUUID();
+    const otherContractId = randomUUID();
+    const { id: ownSubscriberId } = await insertSubscriber();
+    const ownPlanId = randomUUID();
+    await runInTenantSchema(dataSource, testSchemaName, async (qr) => {
+      await qr.query(
+        `INSERT INTO catalog_items (id, tenant_id, type, name, is_active)
+         VALUES ($1, $2, 'PLAN', 'Plan propio cambio aislamiento', true)`,
+        [ownPlanId, tenantId],
+      );
+      await qr.query(
+        `INSERT INTO catalog_price_history
+           (item_id, tenant_id, customer_segment, base_price, installation_fee, created_by)
+         VALUES ($1, $2, 'RESIDENTIAL', 90000, 0, $3)`,
+        [ownPlanId, tenantId, actor.sub],
+      );
+    });
+    const created = await TenantContext.run(tenantContext(), () =>
+      request(app.getHttpServer()).post('/api/v1/crm/contracts').send({
+        subscriberId: ownSubscriberId,
+        planId: ownPlanId,
+        billingCycleDay: 1,
+        expectedMonthlyPrice: 90000,
+      }),
+    );
+    expect(created.status).toBe(201);
+    const quote = (id: string) =>
+      TenantContext.run(tenantContext(), () =>
+        request(app.getHttpServer()).get(
+          `/api/v1/crm/contracts/${id}/plan-price?planId=${ownPlanId}`,
+        ),
+      );
+
+    await dataSource.query(
+      `INSERT INTO public.tenants (id, name, slug, schema_name, status, contact_email)
+       VALUES ($1, 'Otro tenant sintético', $2, $3, 'ACTIVE', 'otro-tenant@example.invalid')`,
+      [otherTenantId, `otro-${otherTenantId.slice(0, 8)}`, otherSchema],
+    );
+    await dataSource.query('CREATE SCHEMA ' + quoteIdentifier(otherSchema));
+    try {
+      const otherDataSource = createTenantDataSource(dataSource, otherSchema, 'otro-tenant');
+      await otherDataSource.initialize();
+      try {
+        await applyTenantMigrationsInOrder(otherDataSource);
+      } finally {
+        await otherDataSource.destroy();
+      }
+      await runInTenantSchema(dataSource, otherSchema, async (qr) => {
+        await qr.query(
+          [
+            'INSERT INTO subscribers (',
+            'id, tenant_id, party_id, person_type, customer_segment,',
+            'document_type, document_number_encrypted, first_name, last_name, stratum,',
+            'nit, business_name, email_encrypted, phone_encrypted,',
+            'vat_treatment, tax_regime, vat_responsibility, rut_responsibilities, address, created_by',
+            ') VALUES (',
+            "$1, $2, $3, 'NATURAL', 'RESIDENTIAL', 'CC', 'cifrado-x', 'Fixture', 'Otro', 2,",
+            "'900000001-x', 'Otro SAS', 'cifrado-x', 'cifrado-x', 'STANDARD', 'SIMPLIFIED',",
+            "'RESPONSABLE', ARRAY['O-13']::text[], 'Dirección sintética de fixture', $4",
+            ')',
+          ].join('\n'),
+          [otherSubscriberId, otherTenantId, randomUUID(), actor.sub],
+        );
+        await qr.manager.save(
+          Contract,
+          Object.assign(new Contract(), {
+            id: otherContractId,
+            tenantId: otherTenantId,
+            subscriberId: otherSubscriberId,
+            planId: 'plan-otro',
+            planSnapshotJson: { name: 'Plan otro', monthlyPrice: 1 },
+            status: ContractStatus.DRAFT,
+            billingCycleDay: 1,
+            additionalProductIds: [],
+            additionalServiceIds: [],
+          }),
+        );
+      });
+
+      const missing = await quote(randomUUID());
+      expect(missing.status).toBe(404);
+      const foreign = await quote(otherContractId);
+      expect(foreign.status).toBe(404);
+      // El mensaje del guard nombra el id consultado; salvo ese id, es el mismo.
+      const withoutId = (body: { message: string }, id: string) => body.message.replace(id, '<id>');
+      expect(withoutId(foreign.body, otherContractId)).toBe(
+        withoutId(missing.body, missing.request.url.match(/contracts\/([^/]+)\//u)?.[1] ?? ''),
+      );
+      // Control: el contrato propio con el mismo plan responde 200.
+      expect((await quote(created.body.data.id as string)).status).toBe(200);
+    } finally {
+      await dataSource.query('DROP SCHEMA IF EXISTS ' + quoteIdentifier(otherSchema) + ' CASCADE');
+      await dataSource.query('DELETE FROM public.tenants WHERE id = $1', [otherTenantId]);
+    }
   });
 
   it('riesgo 299 (sec-eng B-1): plan-price y alta no ven suscriptores ni planes de otro tenant', async () => {

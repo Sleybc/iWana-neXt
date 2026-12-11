@@ -251,7 +251,6 @@ async function seedContractFixture(): Promise<{
         installationAddress: `Dirección sintética ${suffix}`,
         installationCity: 'Bogotá',
         installationDepartment: 'Cundinamarca',
-        customerSegment: 'RESIDENTIAL',
         serviceUsage: 'NON_RESIDENTIAL',
       },
     },

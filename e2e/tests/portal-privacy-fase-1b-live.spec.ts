@@ -565,7 +565,6 @@ async function convertToParty(
       alias: 'Servicio sintético E2E',
       serviceUsage: 'RESIDENTIAL',
       installationStratum: 3,
-      customerSegment: 'RESIDENTIAL',
       installationAddress: prospect.address,
       installationCity: 'Bogotá',
       installationDepartment: 'Cundinamarca',

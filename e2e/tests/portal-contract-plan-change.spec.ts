@@ -143,9 +143,13 @@ async function installFixture(page: Page, status: 'DRAFT' | 'ACTIVE') {
       expect(request.headers()['x-tenant-slug']).toBe(TENANT);
       return fulfill(route, [{ id: 'qa-plan-new', label: newPlan.name }]);
     }
-    if (path.endsWith('/commercial/catalog/qa-plan-new/price')) {
-      expect(url.searchParams.get('segment')).toBe('RESIDENTIAL');
-      return fulfill(route, { basePrice: '80000.00' });
+    if (path.endsWith(`/crm/contracts/${CONTRACT_ID}/plan-price`)) {
+      expect(url.searchParams.get('planId')).toBe('qa-plan-new');
+      return fulfill(route, {
+        planId: 'qa-plan-new',
+        customerSegment: 'RESIDENTIAL',
+        monthlyPrice: 80000,
+      });
     }
     if (path.endsWith('/commercial/catalog/qa-plan-new'))
       return fulfill(route, {

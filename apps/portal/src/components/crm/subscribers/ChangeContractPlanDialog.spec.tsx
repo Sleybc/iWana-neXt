@@ -50,6 +50,9 @@ function buildContract(overrides: Partial<Contract> = {}): Contract {
     ...overrides,
   };
 }
+function planPrice(monthlyPrice: number) {
+  return { planId: 'plan-2', customerSegment: CustomerSegment.RESIDENTIAL, monthlyPrice };
+}
 function buildPlan(overrides: Partial<PlanCatalogItem> = {}): PlanCatalogItem {
   return {
     id: 'plan-2',
@@ -69,14 +72,7 @@ function buildPlan(overrides: Partial<PlanCatalogItem> = {}): PlanCatalogItem {
 function setupDialog(contract = buildContract()) {
   const onClose = jest.fn();
   const onUpdated = jest.fn();
-  render(
-    <ChangeContractPlanDialog
-      contract={contract}
-      customerSegment={CustomerSegment.CORPORATE}
-      onClose={onClose}
-      onUpdated={onUpdated}
-    />,
-  );
+  render(<ChangeContractPlanDialog contract={contract} onClose={onClose} onUpdated={onUpdated} />);
   return { onClose, onUpdated };
 }
 async function choosePlan() {
@@ -95,7 +91,10 @@ describe('Cambio de plan del contrato', () => {
       .spyOn(commercialApi, 'searchPlansForPicker')
       .mockResolvedValue({ data: [{ id: 'plan-2', label: 'Fibra 600' }], total: 1 });
     jest.spyOn(commercialApi, 'getPlanById').mockResolvedValue(buildPlan());
-    jest.spyOn(commercialApi, 'getPlanPrice').mockResolvedValue({ basePrice: '105000.00' });
+    jest
+      .spyOn(commercialApi, 'getPlanPrice')
+      .mockRejectedValue(new ApiError(403, 'FORBIDDEN', 'Sin permiso'));
+    jest.spyOn(contractsApi, 'getPlanPriceForChange').mockResolvedValue(planPrice(105000));
     jest.spyOn(contractsApi, 'changePlan').mockResolvedValue(
       buildContract({
         planId: 'plan-2',
@@ -165,7 +164,8 @@ describe('Cambio de plan del contrato', () => {
     expect(screen.getByText(/75[.,]000/)).toBeInTheDocument();
     expect(screen.getByText(/105[.,]000/)).toBeInTheDocument();
     expect(screen.getByLabelText('Bajada: 600 Mbps. Subida: 300 Mbps')).toBeInTheDocument();
-    expect(commercialApi.getPlanPrice).toHaveBeenCalledWith('plan-2', CustomerSegment.CORPORATE);
+    expect(contractsApi.getPlanPriceForChange).toHaveBeenCalledWith('contract-1', 'plan-2');
+    expect(commercialApi.getPlanPrice).not.toHaveBeenCalled();
     fireEvent.click(confirmButton());
     await waitFor(() =>
       expect(onUpdated).toHaveBeenCalledWith(expect.objectContaining({ planId: 'plan-2' }), true),
@@ -208,12 +208,94 @@ describe('Cambio de plan del contrato', () => {
   });
   it('no permite confirmar un plan sin tarifa para el segmento', async () => {
     jest
-      .spyOn(commercialApi, 'getPlanPrice')
-      .mockRejectedValue(new ApiError(404, 'NOT_FOUND', 'No disponible'));
+      .spyOn(contractsApi, 'getPlanPriceForChange')
+      .mockRejectedValue(new ApiError(422, 'PLAN_PRICE_REQUIRED', 'Sin tarifa'));
     setupDialog();
     await choosePlan();
     expect(
       await screen.findByText('Este plan no tiene una tarifa vigente. Elige otro.'),
+    ).toBeInTheDocument();
+    expect(confirmButton()).toBeDisabled();
+  });
+  it('plan no disponible al consultar la tarifa: avisa y no permite confirmar', async () => {
+    jest
+      .spyOn(contractsApi, 'getPlanPriceForChange')
+      .mockRejectedValue(new ApiError(422, 'PLAN_UNAVAILABLE', 'No disponible'));
+    setupDialog();
+    await choosePlan();
+    expect(
+      await screen.findByText('Este plan ya no está disponible. Elige otro.'),
+    ).toBeInTheDocument();
+    expect(confirmButton()).toBeDisabled();
+  });
+  it('contrato inexistente (404) al consultar la tarifa: error genérico, no «sin tarifa»', async () => {
+    jest
+      .spyOn(contractsApi, 'getPlanPriceForChange')
+      .mockRejectedValue(new ApiError(404, 'NOT_FOUND', 'No existe'));
+    setupDialog();
+    await choosePlan();
+    expect(
+      await screen.findByText('No fue posible cargar el plan seleccionado'),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText('Este plan no tiene una tarifa vigente. Elige otro.'),
+    ).not.toBeInTheDocument();
+    expect(confirmButton()).toBeDisabled();
+  });
+  it('titular sin segmento al consultar la tarifa: avisa y no permite confirmar', async () => {
+    jest
+      .spyOn(contractsApi, 'getPlanPriceForChange')
+      .mockRejectedValue(new ApiError(422, 'CUSTOMER_SEGMENT_REQUIRED', 'Sin segmento'));
+    setupDialog();
+    await choosePlan();
+    expect(
+      await screen.findByText(
+        'El cliente no tiene segmento. Complétalo en sus datos para cambiar el plan.',
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText('No fue posible cargar el plan seleccionado'),
+    ).not.toBeInTheDocument();
+    expect(confirmButton()).toBeDisabled();
+  });
+  it('ante CUSTOMER_SEGMENT_REQUIRED al confirmar muestra el aviso y bloquea la confirmación', async () => {
+    jest
+      .spyOn(contractsApi, 'changePlan')
+      .mockRejectedValue(new ApiError(422, 'CUSTOMER_SEGMENT_REQUIRED', 'Sin segmento'));
+    setupDialog();
+    await choosePlan();
+    await waitFor(() => expect(confirmButton()).toBeEnabled());
+    fireEvent.click(confirmButton());
+    expect(
+      (
+        await screen.findAllByText(
+          'El cliente no tiene segmento. Complétalo en sus datos para cambiar el plan.',
+        )
+      ).length,
+    ).toBeGreaterThan(0);
+    expect(confirmButton()).toBeDisabled();
+  });
+  it('permite cambiar a un plan de precio 0 y envía 0', async () => {
+    jest.spyOn(contractsApi, 'getPlanPriceForChange').mockResolvedValue(planPrice(0));
+    setupDialog();
+    await choosePlan();
+    await waitFor(() => expect(confirmButton()).toBeEnabled());
+    fireEvent.click(confirmButton());
+    await waitFor(() =>
+      expect(contractsApi.changePlan).toHaveBeenCalledWith(
+        'contract-1',
+        expect.objectContaining({ planId: 'plan-2', expectedMonthlyPrice: 0 }),
+      ),
+    );
+  });
+  it('muestra el error de tarifa como antes cuando el servidor falla', async () => {
+    jest
+      .spyOn(contractsApi, 'getPlanPriceForChange')
+      .mockRejectedValue(new ApiError(422, 'UNPROCESSABLE', 'No procesable'));
+    setupDialog();
+    await choosePlan();
+    expect(
+      await screen.findByText('No fue posible cargar el plan seleccionado'),
     ).toBeInTheDocument();
     expect(confirmButton()).toBeDisabled();
   });
@@ -264,7 +346,7 @@ describe('Cambio de plan del contrato', () => {
     fireEvent.click(confirmButton());
     expect(await screen.findByText(/La tarifa del plan cambió/)).toBeInTheDocument();
     expect(confirmButton()).toBeDisabled();
-    jest.spyOn(commercialApi, 'getPlanPrice').mockResolvedValue({ basePrice: '115000' });
+    jest.spyOn(contractsApi, 'getPlanPriceForChange').mockResolvedValue(planPrice(115000));
     fireEvent.click(screen.getByRole('button', { name: 'Actualizar precio del plan' }));
     expect(await screen.findByText(/115[.,]000/)).toBeInTheDocument();
     await waitFor(() => expect(confirmButton()).toBeEnabled());

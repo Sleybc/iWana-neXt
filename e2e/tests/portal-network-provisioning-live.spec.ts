@@ -563,7 +563,6 @@ async function createCommercialFixture(
       alias: 'Servicio MOD13 ' + suffix,
       serviceUsage: 'RESIDENTIAL',
       installationStratum: 3,
-      customerSegment: 'RESIDENTIAL',
       installationAddress: 'Carrera de prueba 999',
       installationCity: 'Bogotá',
       installationDepartment: 'Cundinamarca',

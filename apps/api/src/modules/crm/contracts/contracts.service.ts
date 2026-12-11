@@ -29,7 +29,7 @@ import {
   type ContractActivationSource,
   type ContractPlanChangeInput,
   type ContractPlanTaxSnapshot,
-  type CustomerSegment,
+  CustomerSegment,
   type CutoffAgendaQuery,
   type CutoffAgendaResponse,
   type CutoffAgendaItem,
@@ -127,7 +127,6 @@ const AUDITABLE_CONTRACT_UPDATE_FIELDS = new Set([
   'installationCity',
   'installationDepartment',
   'installationPostalCode',
-  'customerSegment',
   'serviceUsage',
   'installationStratum',
   'additionalProductIds',
@@ -267,7 +266,7 @@ export class ContractsService {
         tenantId,
         schemaName,
         planId,
-        dto.customerSegment ?? subscriber.customerSegment,
+        subscriber.customerSegment,
       );
       if (planSnapshot.monthlyPrice !== dto.expectedMonthlyPrice) {
         throw new ConflictException({
@@ -289,7 +288,8 @@ export class ContractsService {
         installationDepartment: dto.installationDepartment ?? null,
         installationPostalCode: dto.installationPostalCode ?? null,
         installationNotes: dto.installationNotes ?? null,
-        customerSegment: dto.customerSegment ?? null,
+        // El segmento del contrato es siempre el del titular (decisión M-1).
+        customerSegment: subscriber.customerSegment,
         serviceUsage,
         installationStratum,
         stratumEvidenceMediaId: null,
@@ -302,7 +302,7 @@ export class ContractsService {
         installationFee: await this.resolveInstallationFee(
           qr.manager,
           planId,
-          dto.customerSegment ?? subscriber.customerSegment ?? null,
+          subscriber.customerSegment,
         ),
         // Spec MOD14 2026-11-12 R2: el IVA de la instalación y de cada adicional se congela con
         // el contrato, como el cargo de instalación.
@@ -314,7 +314,7 @@ export class ContractsService {
             serviceIds: dto.additionalServiceIds ?? [],
           },
           [],
-          dto.customerSegment ?? subscriber.customerSegment ?? null,
+          subscriber.customerSegment,
         ),
         fiscalName: dto.fiscalName ?? null,
         fiscalDocument: null,
@@ -329,8 +329,7 @@ export class ContractsService {
       await this.clearAutoCreationIssue(qr, dto.subscriberId, tenantId);
       return {
         contract: await this.projectContractForMutation(saved, qr.manager),
-        requestedSegment: dto.customerSegment ?? null,
-        effectiveSegment: dto.customerSegment ?? subscriber.customerSegment,
+        customerSegment: subscriber.customerSegment,
         monthlyPrice: planSnapshot.monthlyPrice,
       };
     });
@@ -503,8 +502,9 @@ export class ContractsService {
               ? (expediente.stratum ?? subscriberStratum)
               : subscriberStratum;
 
-        const customerSegment =
-          dto.customerSegment ?? expediente.customerSegment ?? subscriber.customerSegment ?? null;
+        // Segmento del titular (decisión M-1); sin él no hay tarifa que aplicar.
+        const customerSegment = subscriber.customerSegment;
+        if (!customerSegment) throw this.customerSegmentRequired();
         // Uso del servicio: lo declarado o, si no, la regla de ADR-093 (backfill de la 144).
         // Un uso RESIDENTIAL derivado sin estrato del punto no se deriva: queda como faltante
         // (automático) o sin uso hasta la firma (manual), nunca un residencial inválido.
@@ -1189,7 +1189,6 @@ export class ContractsService {
       });
       if (!entity) throw new NotFoundException(`Contrato ${id} no encontrado.`);
       const previousBillingCycleDay = entity.billingCycleDay;
-      const previousCustomerSegment = entity.customerSegment ?? null;
 
       const servicePointFieldsChanged =
         dto.serviceUsage !== undefined || dto.installationStratum !== undefined;
@@ -1227,7 +1226,6 @@ export class ContractsService {
         entity.installationPostalCode = dto.installationPostalCode ?? null;
       if (dto.installationNotes !== undefined)
         entity.installationNotes = dto.installationNotes ?? null;
-      if (dto.customerSegment !== undefined) entity.customerSegment = dto.customerSegment ?? null;
       if (dto.serviceUsage !== undefined) entity.serviceUsage = dto.serviceUsage;
       if (dto.installationStratum !== undefined)
         entity.installationStratum = dto.installationStratum ?? null;
@@ -1266,12 +1264,9 @@ export class ContractsService {
         status: entity.status,
         previousBillingCycleDay,
         billingCycleDay: entity.billingCycleDay,
-        previousCustomerSegment,
-        customerSegment: entity.customerSegment ?? null,
       };
     });
     const updated = result.updated;
-    const segmentChanged = result.previousCustomerSegment !== result.customerSegment;
     const changedFields = Object.keys(dto).filter((field) =>
       AUDITABLE_CONTRACT_UPDATE_FIELDS.has(field),
     );
@@ -1285,25 +1280,22 @@ export class ContractsService {
         ...(dto.billingCycleDay !== undefined
           ? { billingCycleDay: result.previousBillingCycleDay }
           : {}),
-        ...(segmentChanged ? { customerSegment: result.previousCustomerSegment } : {}),
       },
       newValue: {
         changedFields,
         ...(dto.billingCycleDay !== undefined ? { billingCycleDay: result.billingCycleDay } : {}),
-        ...(segmentChanged ? { customerSegment: result.customerSegment } : {}),
       },
     });
     return updated;
   }
 
   /**
-   * Tarifa que el alta aceptaría como `expectedMonthlyPrice` para el plan y el segmento efectivo
-   * (`customerSegment ?? segmento del suscriptor`). Solo lectura; mismas reglas y errores 422 del alta.
+   * Tarifa que el alta aceptaría como `expectedMonthlyPrice` para el plan y el segmento del
+   * suscriptor. Solo lectura; mismas reglas y errores 422 del alta.
    */
   async getPlanPriceForCreation(
     subscriberId: string,
     planId: string,
-    customerSegment?: CustomerSegment,
   ): Promise<{ planId: string; customerSegment: CustomerSegment; monthlyPrice: number }> {
     const { schemaName, tenantId } = TenantContext.getOrThrow();
     return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
@@ -1312,24 +1304,63 @@ export class ContractsService {
         select: { id: true, tenantId: true, customerSegment: true },
       });
       if (!subscriber) throw new NotFoundException('Suscriptor del contrato no encontrado.');
-      const effectiveSegment = customerSegment ?? subscriber.customerSegment;
       const snapshot = await this.resolveCreationPlanSnapshot(
         qr.manager,
         tenantId,
         schemaName,
         planId,
-        effectiveSegment,
+        subscriber.customerSegment,
       );
-      // `resolveCreationPlanSnapshot` ya exige segmento efectivo: aquí no es nulo.
+      // `resolveCreationPlanSnapshot` ya exige el segmento: aquí no es nulo.
       return {
         planId,
-        customerSegment: effectiveSegment as CustomerSegment,
+        customerSegment: subscriber.customerSegment as CustomerSegment,
         monthlyPrice: snapshot.monthlyPrice,
       };
     });
   }
 
-  /** Reglas de tarifa del alta: plan UUID disponible, segmento efectivo y precio vigente > 0. */
+  /**
+   * Tarifa que `changePlan` aceptaría como `expectedMonthlyPrice` para el contrato: segmento del
+   * suscriptor y mismas reglas que el cambio. Solo lectura, sin auditoría.
+   */
+  async getPlanPriceForChange(
+    contractId: string,
+    planId: string,
+  ): Promise<{ planId: string; customerSegment: CustomerSegment; monthlyPrice: number }> {
+    const { schemaName, tenantId } = TenantContext.getOrThrow();
+    return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
+      const contract = await qr.manager.findOne(Contract, { where: { id: contractId, tenantId } });
+      if (!contract) throw new NotFoundException('Contrato no encontrado.');
+      const subscriber = await qr.manager.findOne(Subscriber, {
+        where: { id: contract.subscriberId, tenantId },
+        select: { id: true, tenantId: true, customerSegment: true },
+      });
+      if (!subscriber) throw new NotFoundException('Contrato no encontrado.');
+      if (!subscriber.customerSegment) throw this.customerSegmentRequired();
+      const snapshot = await this.resolvePlanSnapshot(
+        qr.manager,
+        tenantId,
+        schemaName,
+        planId,
+        subscriber.customerSegment,
+      );
+      return {
+        planId,
+        customerSegment: subscriber.customerSegment,
+        monthlyPrice: snapshot.monthlyPrice,
+      };
+    });
+  }
+
+  private customerSegmentRequired(): UnprocessableEntityException {
+    return new UnprocessableEntityException({
+      code: 'CUSTOMER_SEGMENT_REQUIRED',
+      message: 'Define el segmento del titular para calcular la tarifa del plan.',
+    });
+  }
+
+  /** Reglas de tarifa del alta: plan UUID disponible, segmento del titular y precio vigente ≥ 0. */
   private async resolveCreationPlanSnapshot(
     manager: EntityManager,
     tenantId: string,
@@ -1344,33 +1375,16 @@ export class ContractsService {
         message: 'El plan seleccionado no está disponible.',
       });
     }
-    // Sin segmento efectivo el catálogo asumiría RESIDENTIAL: se exige en vez de cobrar otra tarifa.
-    if (!effectiveSegment) {
-      throw new UnprocessableEntityException({
-        code: 'CUSTOMER_SEGMENT_REQUIRED',
-        message: 'Define el segmento del servicio para calcular la tarifa del plan.',
-      });
-    }
-    const snapshot = await this.resolvePlanSnapshot(
-      manager,
-      tenantId,
-      schemaName,
-      planId,
-      effectiveSegment,
-    );
-    if (snapshot.monthlyPrice <= 0) {
-      throw new UnprocessableEntityException({
-        code: 'PLAN_PRICE_REQUIRED',
-        message: 'El plan no tiene una tarifa vigente para el segmento del servicio.',
-      });
-    }
-    return snapshot;
+    // Sin segmento el catálogo asumiría RESIDENTIAL: se exige en vez de cobrar otra tarifa.
+    if (!effectiveSegment) throw this.customerSegmentRequired();
+    // Precio 0 es válido (cortesía, H5); `resolvePlanSnapshot` rechaza negativo, no finito o sin tarifa.
+    return this.resolvePlanSnapshot(manager, tenantId, schemaName, planId, effectiveSegment);
   }
 
   /**
    * Copia del plan armada en el servidor desde el catálogo de MOD06 para el segmento dado: la
-   * fuente de `plan_snapshot_json` en el alta por HTTP (vía `resolveCreationPlanSnapshot`);
-   * `changePlan` no la usa y arma su copia con su propia lectura del catálogo. 422
+   * fuente de `plan_snapshot_json` en el alta por HTTP (vía `resolveCreationPlanSnapshot`) y en
+   * `changePlan`; ambos aceptan precio 0 (cortesía, H5). 422
    * `PLAN_UNAVAILABLE` si el plan no existe o está inactivo; `PLAN_PRICE_REQUIRED` si no hay
    * tarifa vigente para el segmento o no es un número finito no negativo.
    */
@@ -1467,54 +1481,14 @@ export class ContractsService {
       if (command.planId === entity.planId)
         return this.projectContractForMutation(entity, qr.manager);
 
-      const unavailable = () =>
-        new UnprocessableEntityException({
-          code: 'PLAN_UNAVAILABLE',
-          message: 'El plan seleccionado no está disponible.',
-        });
-      let plan;
-      try {
-        plan = await this.commercialCatalogPort.getPlanById(tenantId, schemaName, command.planId, {
-          manager: qr.manager,
-        });
-      } catch (error) {
-        // Los identificadores heredados son texto; un UUID inválido tampoco es un plan disponible.
-        if (
-          error instanceof Error &&
-          'driverError' in error &&
-          (error.driverError as { code?: string } | undefined)?.code === '22P02'
-        )
-          throw unavailable();
-        throw error;
-      }
-      if (!plan?.isActive) throw unavailable();
-      const priceRequired = () =>
-        new UnprocessableEntityException({
-          code: 'PLAN_PRICE_REQUIRED',
-          message: 'El plan no tiene una tarifa vigente para el segmento del servicio.',
-        });
-      let snapshot;
-      try {
-        snapshot = await this.commercialCatalogPort.createSnapshot(
-          tenantId,
-          schemaName,
-          command.planId,
-          entity.customerSegment ?? subscriber.customerSegment,
-          { manager: qr.manager },
-        );
-      } catch (error) {
-        if (!(error instanceof NotFoundException)) throw error;
-        const stillAvailable = await this.commercialCatalogPort.getPlanById(
-          tenantId,
-          schemaName,
-          command.planId,
-          { manager: qr.manager },
-        );
-        if (!stillAvailable?.isActive) throw unavailable();
-        throw priceRequired();
-      }
-      if (!Number.isFinite(snapshot.monthlyPrice) || snapshot.monthlyPrice < 0)
-        throw priceRequired();
+      if (!subscriber.customerSegment) throw this.customerSegmentRequired();
+      const snapshot = await this.resolvePlanSnapshot(
+        qr.manager,
+        tenantId,
+        schemaName,
+        command.planId,
+        subscriber.customerSegment,
+      );
       if (snapshot.monthlyPrice !== command.expectedMonthlyPrice) {
         throw new ConflictException({
           code: 'PLAN_PRICE_CHANGED',
@@ -1523,6 +1497,7 @@ export class ContractsService {
       }
       const oldValue = {
         planId: entity.planId,
+        customerSegment: entity.customerSegment,
         planSnapshotJson: entity.planSnapshotJson,
         vatSnapshot: entity.vatSnapshot,
         installationFee: entity.installationFee,
@@ -1531,6 +1506,8 @@ export class ContractsService {
       const next: Contract = Object.assign(new Contract(), entity, {
         planId: command.planId,
         planSnapshotJson: { ...snapshot, snapshotAt: snapshot.snapshotAt.toISOString() },
+        // El contrato queda con el segmento del titular, el de la tarifa que se le aplicó.
+        customerSegment: subscriber.customerSegment,
         vatSnapshot: null,
         // En borrador la venta aún no se instala: el cargo se congela con el plan nuevo.
         // Activo: la instalación ya ocurrió y conserva el cargo congelado.
@@ -1569,6 +1546,7 @@ export class ContractsService {
           oldValue,
           newValue: {
             planId: saved.planId,
+            customerSegment: saved.customerSegment,
             planSnapshotJson: saved.planSnapshotJson,
             vatSnapshot: saved.vatSnapshot,
             installationFee: saved.installationFee,

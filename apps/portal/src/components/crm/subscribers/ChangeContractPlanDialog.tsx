@@ -1,6 +1,5 @@
 'use client';
 
-import { CustomerSegment } from '@iwana/shared';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button, ModalLayer, cn, overlayEdgeClassName } from '@iwana/ui';
 import { ApiError, commercialApi, contractsApi, mapPickerSearchResponse } from '@/lib/api-client';
@@ -8,7 +7,7 @@ import type { Contract, PlanCatalogItem } from '@/lib/api-client';
 import { PortalAlert, PortalSkeletonBlock } from '@/components/shared/portal-ui';
 import { SearchablePicker, type SearchablePickerItem } from '@/components/shared/SearchablePicker';
 import { usePortalSideDrawerA11y } from '@/components/shared/use-portal-side-drawer-a11y';
-import { fetchSegmentPlanPrice, useContractPlan } from './use-contract-plan';
+import { CUSTOMER_SEGMENT_REQUIRED_CHANGE_MESSAGE, useContractPlan } from './use-contract-plan';
 
 type PlanSummary = Pick<
   ReturnType<typeof useContractPlan>,
@@ -60,12 +59,11 @@ async function searchPlans(query: string, signal: AbortSignal) {
 
 interface Props {
   contract: Contract;
-  customerSegment: CustomerSegment;
   onClose: () => void;
   onUpdated: (contract: Contract, changed: boolean) => void;
 }
 
-export function ChangeContractPlanDialog({ contract, customerSegment, onClose, onUpdated }: Props) {
+export function ChangeContractPlanDialog({ contract, onClose, onUpdated }: Props) {
   const panelRef = useRef<HTMLDivElement>(null);
   const currentPlan = useContractPlan(contract);
   const [selection, setSelection] = useState<SearchablePickerItem | null>(() =>
@@ -80,6 +78,7 @@ export function ChangeContractPlanDialog({ contract, customerSegment, onClose, o
   const [loading, setLoading] = useState(false);
   const [retry, setRetry] = useState(0);
   const [detailError, setDetailError] = useState(false);
+  const [segmentMissing, setSegmentMissing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [priceChanged, setPriceChanged] = useState(false);
   const [stale, setStale] = useState(false);
@@ -93,6 +92,7 @@ export function ChangeContractPlanDialog({ contract, customerSegment, onClose, o
   useEffect(() => {
     setResolved(null);
     setDetailError(false);
+    setSegmentMissing(false);
     if (!selection || selection.id === contract.planId) {
       setLoading(false);
       return;
@@ -101,25 +101,38 @@ export function ChangeContractPlanDialog({ contract, customerSegment, onClose, o
     setLoading(true);
     void Promise.all([
       commercialApi.getPlanById(selection.id),
-      fetchSegmentPlanPrice(selection.id, customerSegment),
+      contractsApi.getPlanPriceForChange(contract.id, selection.id).then(
+        (price) => ({ amount: price.monthlyPrice, unavailable: false }),
+        (cause: unknown) => {
+          // 422 PLAN_PRICE_REQUIRED: sin tarifa vigente para el segmento. 404 es contrato inexistente.
+          if (cause instanceof ApiError && cause.code === 'PLAN_PRICE_REQUIRED')
+            return { amount: null, unavailable: false };
+          if (cause instanceof ApiError && cause.code === 'PLAN_UNAVAILABLE')
+            return { amount: null, unavailable: true };
+          throw cause;
+        },
+      ),
     ]).then(
-      ([plan, amount]) => {
+      ([plan, { amount, unavailable }]) => {
         if (!cancelled) {
-          setResolved({ ...plan, basePrice: amount });
+          setResolved({ ...plan, isActive: plan.isActive && !unavailable, basePrice: amount });
           setLoading(false);
         }
       },
-      () => {
-        if (!cancelled) {
+      (cause: unknown) => {
+        if (cancelled) return;
+        if (cause instanceof ApiError && cause.code === 'CUSTOMER_SEGMENT_REQUIRED') {
+          setSegmentMissing(true);
+        } else {
           setDetailError(true);
-          setLoading(false);
         }
+        setLoading(false);
       },
     );
     return () => {
       cancelled = true;
     };
-  }, [selection, contract.planId, customerSegment, retry]);
+  }, [selection, contract.id, contract.planId, retry]);
 
   const available = resolved?.id === selection?.id && resolved?.isActive;
   const hasPrice =
@@ -129,6 +142,7 @@ export function ChangeContractPlanDialog({ contract, customerSegment, onClose, o
     hasPrice &&
     !loading &&
     !detailError &&
+    !segmentMissing &&
     !saving &&
     !stale &&
     !priceChanged &&
@@ -157,6 +171,9 @@ export function ChangeContractPlanDialog({ contract, customerSegment, onClose, o
         setError(
           'La tarifa del plan cambió. Actualiza el precio y revísalo antes de confirmar nuevamente.',
         );
+      } else if (cause instanceof ApiError && cause.code === 'CUSTOMER_SEGMENT_REQUIRED') {
+        setSegmentMissing(true);
+        setError(CUSTOMER_SEGMENT_REQUIRED_CHANGE_MESSAGE);
       } else {
         setError(
           cause instanceof ApiError
@@ -257,6 +274,9 @@ export function ChangeContractPlanDialog({ contract, customerSegment, onClose, o
             <Button variant="secondary" onClick={() => setRetry((value) => value + 1)}>
               Reintentar
             </Button>
+          ) : null}
+          {segmentMissing ? (
+            <PortalAlert variant="warning" title={CUSTOMER_SEGMENT_REQUIRED_CHANGE_MESSAGE} />
           ) : null}
           {resolved && selection?.id === resolved.id && !loading ? (
             <section aria-labelledby="selected-plan-title">

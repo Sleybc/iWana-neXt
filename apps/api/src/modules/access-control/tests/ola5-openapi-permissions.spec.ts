@@ -71,8 +71,8 @@ const ROUTES = CONTROLLERS.flatMap(routesOf);
 
 describe('Ola 5: OpenAPI declara la clave y el 403 de cada ruta del CRM restante', () => {
   it('todas las rutas de los controladores de la ola llevan clave y ninguna conserva el techo de roles', () => {
-    // 72 de la ola + `GET …/contracts/plan-price` (riesgo 299, tarifa del alta).
-    expect(ROUTES.length).toBe(73);
+    // 72 de la ola + las dos `GET …/plan-price` (riesgo 299, tarifa del alta y del cambio de plan).
+    expect(ROUTES.length).toBe(74);
     expect(ROUTES.filter((route) => route.keys.length === 0).map((route) => route.name)).toEqual(
       [],
     );

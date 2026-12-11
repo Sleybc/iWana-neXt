@@ -255,7 +255,6 @@ async function createConvertedSubscriberFixture(page: Page): Promise<{
       alias: 'Servicio E2E',
       serviceUsage: 'RESIDENTIAL',
       installationStratum: 3,
-      customerSegment: 'RESIDENTIAL',
       installationAddress: 'Carrera de prueba 999',
       installationCity: 'Bogotá',
       installationDepartment: 'Cundinamarca',

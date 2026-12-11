@@ -1283,7 +1283,6 @@ async function seedLiveWorld(page: Page): Promise<LiveWorld> {
         alias: `Servicio QA búsqueda ${tag}`,
         serviceUsage: 'RESIDENTIAL',
         installationStratum: 3,
-        customerSegment: 'RESIDENTIAL',
         installationAddress: `Dirección sintética ${tag}`,
         installationCity: 'Bogotá',
         installationDepartment: 'Cundinamarca',
