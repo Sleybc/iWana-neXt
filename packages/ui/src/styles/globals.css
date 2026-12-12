@@ -241,8 +241,11 @@ body {
 }
 
 /* Foco no tapado (WCAG 2.4.11, contrato 2026-12-08 §3.13): `--bar-h` lo publica `FormActionBar`
-   solo mientras está fijada y `--toast-h` la región de `Toast`. */
+   solo mientras está fijada y `--toast-h` la región de `Toast`. Arriba, `ShellHeader` es sticky sobre
+   el scroll del documento: sin este relleno, un ancla (`#seccion`) o el foco dejan el contenido bajo
+   la cabecera y axe lo cuenta como objetivo parcialmente tapado (`target-size`). */
 html {
+  scroll-padding-top: calc(var(--portal-sticky-offset) + 12px);
   scroll-padding-bottom: calc(var(--bar-h, 0px) + var(--toast-h, 0px) + 12px);
 }
 

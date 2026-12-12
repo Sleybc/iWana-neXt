@@ -1158,3 +1158,12 @@ Tras los retornos de B9 (`ThemeToggle` como `Button secondary icon`, × de `Shel
   - Las E2E que simulan `/search/global`: no usan `exactMatch` ni el 429, así que no se tocaron ni se corrieron.
   - El texto del registro con `prod-ux`.
 
+
+### Corrección post-tren: target-size en usuarios de UISP (`fe-platform`)
+
+- **Rojo:** CI 48991722290, «E2E operativo R4.1 (parte 1/2)», `portal-importacion-uisp-usuarios-live.spec.ts:533` (axe `target-size` sobre «Importar nombres»). Verde en 99ca5672; rojo desde la ola 2 (6dea2ede).
+- **Causa (confirmada, no era la hipótesis del `sr-only`):** `ShellHeader` es sticky de 64 px sobre el scroll del documento (un solo modelo de scroll). Al abrir `/dashboard/settings/imports#usuarios-uisp` la sección queda con su borde superior en y=0 y los botones de acciones quedan bajo la cabecera. Axe lo mide así: «partially obscured (smallest space is 175px by 13.5px)» y «safe clickable space 17px». Antes de la ola 2 la cabecera no cubría el contenido. El `<input type="file" class="sr-only">` toca solo la esquina del botón y axe no lo cuenta. Reproducido con mocks (página con 30 filas, campana visible por `audit.logs.read`, ancla de la sección): sin la campana no falla, con ella sí; falla en la misma ruta de selector del CI.
+- **Arreglo (una vez, en el shell):** `html { scroll-padding-top: calc(var(--portal-sticky-offset) + 12px) }` en `packages/ui/src/styles/globals.css`, junto al `scroll-padding-bottom` existente. Ancla y foco por teclado aterrizan bajo la cabecera (también WCAG 2.4.11 arriba). No se tocó el componente de UISP, ni la regla de axe, ni se excluyó `target-size`.
+- **Otros `<input type="file" class="sr-only">`** (`TicketAttachmentPicker`, `BrandingForm`, `EvidenceUploadField`, `TenantBrandingForm`): no comparten la causa; no se tocaron. Cualquier ancla del portal o de la consola con el botón bajo la cabecera queda cubierta por el mismo relleno.
+- **Verificación:** con el relleno, la reproducción pasa (0 violaciones; antes 1 `target-size`). `portal-shell-navegacion` + `portal-settings-access-ui` 22/22; `web-shell-navegacion` 9/9; jest `@iwana/ui` `src/architecture` + `src/styles` 3 suites / 82 tests; lint de `@iwana/ui` y Prettier limpios. La spec de reproducción era temporal y se borró.
+- **No verificado:** la spec live real contra API, worker y UISP falso (necesita el stack completo; solo se reprodujo con mocks); typecheck (solo CSS); la sección de «Usuarios de UISP» en oscuro; el resto de las E2E live de R4.1.
