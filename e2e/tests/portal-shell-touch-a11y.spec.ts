@@ -119,6 +119,9 @@ async function measureBox(locator: ReturnType<Page['locator']>) {
 }
 
 test.describe('Portal shell — touch targets + evidencia visual', () => {
+  // §3.6 y §3.7: los controles miden 40 px con puntero fino y 44 con `pointer-coarse`; el objetivo táctil se mide con puntero grueso.
+  test.use({ hasTouch: true });
+
   test.beforeEach(async ({ page }) => {
     await seedPortalSession(page, {
       token: MOCK_ACCESS_TOKEN,
@@ -129,7 +132,8 @@ test.describe('Portal shell — touch targets + evidencia visual', () => {
     await mockEffectivePermissions(page, {
       userId: 'user-uuid-admin-test',
       role: 'ADMIN',
-      effectivePermissions: ['portal.search.use'],
+      // §3.7 (v2.10): la campana «Actividad reciente» no se dibuja sin `audit.logs.read`.
+      effectivePermissions: ['portal.search.use', 'audit.logs.read'],
     });
   });
 
@@ -143,11 +147,6 @@ test.describe('Portal shell — touch targets + evidencia visual', () => {
     expect(openBox.width).toBeGreaterThanOrEqual(44);
     expect(openBox.height).toBeGreaterThanOrEqual(44);
 
-    const home = page.getByRole('link', { name: 'Ir al inicio' });
-    const homeBox = await measureBox(home);
-    expect(homeBox.height).toBeGreaterThanOrEqual(44);
-    expect(homeBox.width).toBeGreaterThanOrEqual(44);
-
     const search = page.getByRole('button', { name: 'Buscar' });
     const searchBox = await measureBox(search);
     expect(searchBox.width).toBeGreaterThanOrEqual(44);
@@ -158,17 +157,24 @@ test.describe('Portal shell — touch targets + evidencia visual', () => {
     expect(themeBox.width).toBeGreaterThanOrEqual(44);
     expect(themeBox.height).toBeGreaterThanOrEqual(44);
 
-    const bell = page.getByRole('button', { name: 'Notificaciones' });
+    // §3.7 y §3.38: un solo nombre, «Actividad reciente» más su estado (antes «Notificaciones»).
+    const bell = page.getByRole('button', { name: /^Actividad reciente/ });
     const bellBox = await measureBox(bell);
     expect(bellBox.width).toBeGreaterThanOrEqual(44);
     expect(bellBox.height).toBeGreaterThanOrEqual(44);
 
     await openMenu.click();
-    const sidebar = page.getByRole('complementary');
+    // §3.6 (B1b): abierto bajo `lg`, el cajón es un `dialog` modal, ya no un `complementary`.
+    const sidebar = page.getByRole('dialog', { name: 'Navegación principal' });
     const closeBtn = sidebar.getByRole('button', { name: 'Cerrar menú' });
     const closeBox = await measureBox(closeBtn);
     expect(closeBox.width).toBeGreaterThanOrEqual(44);
     expect(closeBox.height).toBeGreaterThanOrEqual(44);
+
+    // §3.7: la cabecera móvil ya no lleva el logo; el enlace al inicio es el de la cabecera del cajón.
+    const brand = sidebar.locator('a[href="/dashboard"]').first();
+    const brandBox = await measureBox(brand);
+    expect(brandBox.height).toBeGreaterThanOrEqual(44);
 
     const navLink = page
       .getByRole('navigation', { name: 'Menú principal' })
@@ -197,7 +203,7 @@ test.describe('Portal shell — touch targets + evidencia visual', () => {
     await page.evaluate(() => document.documentElement.classList.remove('dark'));
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/dashboard');
-    await expect(page.getByRole('button', { name: 'Colapsar menú lateral' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Contraer menú lateral' })).toBeVisible();
 
     await page.screenshot({
       path: path.join(EVIDENCE_DIR, '1440-light-shell.png'),

@@ -10,6 +10,8 @@ import { useCallback, useEffect, useRef, useSyncExternalStore, type RefObject } 
  */
 interface Layer {
   id: number;
+  /** `false`: capa no modal (flyout del menú): sin candado de scroll ni foco de retorno propio. */
+  modal: boolean;
   onEscape: { current: (() => void) | undefined };
 }
 
@@ -97,17 +99,17 @@ function handleEscape(event: KeyboardEvent): void {
   handler();
 }
 
+const modalCount = () => layers.filter((layer) => layer.modal).length;
+
 function lockScroll(): void {
   document.body.classList.add('overflow-hidden');
   // Reserva el hueco de la barra para que la página no salte al bloquear.
   document.documentElement.style.scrollbarGutter = 'stable';
-  document.addEventListener('keydown', handleEscape);
 }
 
 function unlockScroll(): void {
   document.body.classList.remove('overflow-hidden');
   document.documentElement.style.scrollbarGutter = '';
-  document.removeEventListener('keydown', handleEscape);
 }
 
 function subscribe(listener: () => void): () => void {
@@ -115,7 +117,16 @@ function subscribe(listener: () => void): () => void {
   return () => subscribers.delete(listener);
 }
 
-const getLayerCount = () => layers.length;
+const getLayerCount = () => modalCount();
+
+export interface LayerOptions {
+  /**
+   * Por defecto `true`. `false` registra una capa no modal (el flyout del menú contraído, §3.6):
+   * participa en Escape (solo la superior) pero no bloquea el scroll, no cuenta para
+   * `useHasOpenLayer` y no devuelve el foco: lo gobierna quien la abre.
+   */
+  modal?: boolean;
+}
 
 export interface LayerHandle {
   /** `true` si esta capa es la superior del registro en este momento. */
@@ -136,7 +147,9 @@ export function useLayerStack(
    * el foco sigue en `body` y no queda otra capa abierta: no pisa un foco ya colocado.
    */
   returnFocusFallbackRef?: RefObject<HTMLElement | null>,
+  options?: LayerOptions,
 ): LayerHandle {
+  const modal = options?.modal ?? true;
   const idRef = useRef(0);
   if (idRef.current === 0) {
     nextLayerId += 1;
@@ -150,15 +163,19 @@ export function useLayerStack(
 
   useEffect(() => {
     if (!open || typeof document === 'undefined') return;
-    const opener = takeOpener();
-    if (layers.length === 0) lockScroll();
-    layers.push({ id, onEscape: escapeRef });
+    // Una capa no modal no consume la pulsación guardada: es del siguiente modal.
+    const opener = modal ? takeOpener() : null;
+    if (layers.length === 0) document.addEventListener('keydown', handleEscape);
+    if (modal && modalCount() === 0) lockScroll();
+    layers.push({ id, modal, onEscape: escapeRef });
     notify();
     return () => {
       const index = layers.findIndex((layer) => layer.id === id);
       if (index >= 0) layers.splice(index, 1);
-      if (layers.length === 0) unlockScroll();
+      if (modal && modalCount() === 0) unlockScroll();
+      if (layers.length === 0) document.removeEventListener('keydown', handleEscape);
       notify();
+      if (!modal) return;
       // Foco de vuelta: disparador, su dueño (menú cerrado), el respaldo de la pantalla y, al final,
       // el `<main>`; nunca `body`.
       const target = [opener?.el, opener?.owner, fallbackRef.current?.current].find(
@@ -178,7 +195,7 @@ export function useLayerStack(
       if (!main.hasAttribute('tabindex')) main.setAttribute('tabindex', '-1');
       main.focus({ preventScroll: true });
     };
-  }, [id, open]);
+  }, [id, open, modal]);
 
   const isTop = useCallback(() => layers[layers.length - 1]?.id === id, [id]);
   return { isTop };

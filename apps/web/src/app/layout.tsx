@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import { Suspense } from 'react';
 import '@iwana/ui/styles/globals.css';
 import './web-typography.css';
-import { ThemeProvider, THEME_BOOTSTRAP_SCRIPT } from '@iwana/ui';
+import { SIDEBAR_NAV_BOOTSTRAP_SCRIPT, ThemeProvider, THEME_BOOTSTRAP_SCRIPT } from '@iwana/ui';
 import localFont from 'next/font/local';
 import { AuthProvider } from '@/components/auth/AuthProvider';
 import { PlatformBrandingProvider } from '@/components/branding/PlatformBrandingProvider';
@@ -50,6 +50,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="es" suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_BOOTSTRAP_SCRIPT }} />
+        {/* Fija `data-nav` antes del primer pintado (§3.6): el estado contraído del menú no parpadea. */}
+        <script dangerouslySetInnerHTML={{ __html: SIDEBAR_NAV_BOOTSTRAP_SCRIPT }} />
       </head>
       <body className={`${exo2.className} ${exo2.variable} ${jetbrainsMono.variable} antialiased`}>
         <ThemeProvider>

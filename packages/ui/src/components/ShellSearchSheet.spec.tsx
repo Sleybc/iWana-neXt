@@ -2,6 +2,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from './Dialog';
 import { ShellSearchSheet } from './ShellSearchSheet';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -97,5 +98,58 @@ describe('ShellSearchSheet: trampa de Tab', () => {
     act(() => byText('Cerrar búsqueda').focus());
 
     expect(pressTab().defaultPrevented).toBe(false);
+  });
+});
+
+describe('ShellSearchSheet: capas (§3.16)', () => {
+  const dialogs = () => document.body.querySelectorAll('[role="dialog"]');
+  const escape = () =>
+    act(
+      () =>
+        void document.body.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+        ),
+    );
+
+  it('con un Dialog encima, Escape cierra solo el Dialog; el siguiente cierra la hoja', () => {
+    const onClose = jest.fn();
+    const onDialogChange = jest.fn();
+    const Stack = ({ dialog }: { dialog: boolean }) => (
+      <>
+        <ShellSearchSheet
+          open
+          onClose={onClose}
+          title="Buscar"
+          closeLabel="Cerrar búsqueda"
+          triggerRef={{ current: null }}
+        >
+          <input role="combobox" aria-label="Buscar en el portal" />
+        </ShellSearchSheet>
+        <Dialog open={dialog} onOpenChange={onDialogChange}>
+          <DialogContent>
+            <DialogTitle>Diálogo</DialogTitle>
+            <DialogDescription>Descripción</DialogDescription>
+          </DialogContent>
+        </Dialog>
+      </>
+    );
+    act(() => root.render(<Stack dialog={false} />));
+    act(() => root.render(<Stack dialog />));
+    expect(dialogs()).toHaveLength(2);
+    escape();
+    expect(onDialogChange).toHaveBeenCalledWith(false);
+    expect(onClose).not.toHaveBeenCalled();
+    act(() => root.render(<Stack dialog={false} />));
+    escape();
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('el × es `Button ghost icon` de 40 px (44 con puntero grueso), no un óvalo (§3.7, P2-1 de B9)', () => {
+    mountSheet();
+    const close = byText('Cerrar búsqueda');
+    expect(close.className).toContain('size-10');
+    expect(close.className).toContain('pointer-coarse:size-11');
+    expect(close.className).not.toContain('w-14');
+    expect(close.className).not.toContain('rounded-2xl');
   });
 });

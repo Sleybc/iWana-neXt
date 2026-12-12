@@ -21,6 +21,10 @@ const PLURAL_KEY = {
   MARKED_FOR_DELETION: 'statusMarkedForDeletion',
 } as const satisfies Record<TenantStatus, keyof typeof PLATFORM_UI_COPY.dashboard>;
 
+export function isTenantStatus(value: string): value is TenantStatus {
+  return value in PLURAL_KEY;
+}
+
 function singularFromPlural(plural: string): string {
   if (plural.endsWith('as') || plural.endsWith('os')) {
     return plural.slice(0, -1);

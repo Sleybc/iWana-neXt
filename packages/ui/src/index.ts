@@ -14,8 +14,13 @@
 
 // Utilidades
 export * from './lib/utils';
-export { headerIconControlClassName, interactiveFocusClassName } from './focus';
-export { useHasOpenLayer, useLayerStack, type LayerHandle } from './lib/layer-stack';
+export { interactiveFocusClassName } from './focus';
+export {
+  useHasOpenLayer,
+  useLayerStack,
+  type LayerHandle,
+  type LayerOptions,
+} from './lib/layer-stack';
 export { SkeletonBlock } from './skeleton';
 export type { SkeletonBlockProps } from './skeleton';
 export {
@@ -86,11 +91,18 @@ export * from './components/ShellSearchSheet';
 export * from './components/OperationalSidePeek';
 export * from './components/Popover';
 export * from './components/Tooltip';
+export * from './components/SidebarNav';
+export * from './components/ShellHeader';
+export * from './components/ShellLayout';
+export * from './components/ActivityEventRow';
+export * from './components/ActivityBell';
 export * from './components/Calendar';
 export * from './components/DatePicker';
 export * from './components/MultiSelect';
 export * from './components/SearchHighlight';
 export * from './components/ListboxOption';
+export * from './components/GlobalSearch';
+export * from './components/GlobalSearchModel';
 // Marco de gráficas sin Recharts; el SVG va en la entrada `@iwana/ui/chart` (ADR-112).
 export { Chart, ChartSkeleton } from './components/Chart';
 export type {

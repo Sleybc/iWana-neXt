@@ -21,6 +21,7 @@ let latestSidebarProps: {
   modalDrawerOpen?: boolean;
 } = {};
 let latestTopHeaderProps: {
+  mobileOpen?: boolean;
   modalDrawerOpen?: boolean;
 } = {};
 
@@ -67,7 +68,7 @@ jest.mock('@iwana/ui', () => ({
 }));
 
 jest.mock('@/components/layout/TopHeader', () => ({
-  TopHeader: (props: { modalDrawerOpen?: boolean }) => {
+  TopHeader: (props: { mobileOpen?: boolean; modalDrawerOpen?: boolean }) => {
     latestTopHeaderProps = props;
     return <div data-testid="top-header" />;
   },
@@ -193,7 +194,7 @@ describe('PortalDashboardLayout', () => {
     expect(replaceMock).not.toHaveBeenCalled();
   });
 
-  it('usa lienzo iwana-neutral-50 y capas semánticas ADR-075 sin z-35', async () => {
+  it('monta el marco ShellLayout: lienzo iwana-neutral-50, <main> enfocable y sin overflow en el contenedor', async () => {
     getMeMock.mockResolvedValue({
       id: 'tenant-1',
       name: 'iWana',
@@ -209,21 +210,28 @@ describe('PortalDashboardLayout', () => {
     const main = screen.getByRole('main');
     expect(main.className).toMatch(/bg-iwana-neutral-50/);
     expect(main.className).toMatch(/dark:bg-dark-surface/);
+    // §3.6 y §3.7: el <main> es el del primitive (enfocable por programa) y ningún ancestro
+    // recorta el desplazamiento del documento (rompe el sticky de cabecera y menú).
+    expect(main).toHaveAttribute('tabindex', '-1');
+    expect(container.querySelectorAll('main')).toHaveLength(1);
+    expect(container.innerHTML).not.toContain('overflow-x-hidden');
     expect(container.innerHTML).not.toContain('z-35');
     expect(container.innerHTML).not.toMatch(/bg-slate-50/);
+    // §3.4: el host de avisos del shell vive siempre en el árbol.
+    expect(screen.getByRole('region', { name: 'Avisos del sistema' })).toBeInTheDocument();
 
     await waitFor(() => {
       expect(typeof latestSidebarProps.setMobileOpen).toBe('function');
     });
 
+    // El cajón lo comparten el menú y el botón de la cabecera: el layout guarda un solo estado.
+    expect(latestSidebarProps.mobileOpen).toBe(false);
     act(() => {
       latestSidebarProps.setMobileOpen?.(true);
     });
-
     await waitFor(() => {
-      const overlay = container.querySelector('[aria-hidden="true"].fixed');
-      expect(overlay?.className).toMatch(/z-\(--z-shell-raised\)/);
-      expect(container.innerHTML).not.toContain('z-35');
+      expect(latestSidebarProps.mobileOpen).toBe(true);
+      expect(latestTopHeaderProps.mobileOpen).toBe(true);
     });
   });
 
@@ -234,7 +242,7 @@ describe('PortalDashboardLayout', () => {
       showTenantName: true,
     });
 
-    const { container } = render(
+    render(
       <PortalDashboardLayout>
         <div>Contenido protegido</div>
       </PortalDashboardLayout>,
@@ -249,7 +257,7 @@ describe('PortalDashboardLayout', () => {
       latestSidebarProps.setMobileOpen?.(true);
     });
     await waitFor(() => {
-      expect(container.querySelector('[aria-hidden="true"].fixed')).not.toBeNull();
+      expect(latestSidebarProps.mobileOpen).toBe(true);
     });
 
     // Un drawer modal del portal abre
@@ -261,7 +269,7 @@ describe('PortalDashboardLayout', () => {
 
     await waitFor(() => {
       // El sidebar mobile se cierra (no coexisten dos overlays)
-      expect(container.querySelector('[aria-hidden="true"].fixed')).toBeNull();
+      expect(latestSidebarProps.mobileOpen).toBe(false);
       // El layout difunde el estado al chrome: Sidebar y TopHeader quedan
       // inertes bajo el velo, que los atenua y desenfoca.
       expect(latestSidebarProps.modalDrawerOpen).toBe(true);
@@ -298,7 +306,7 @@ describe('PortalDashboardLayout', () => {
       );
     }
 
-    const { rerender, container } = render(
+    const { rerender } = render(
       <PortalDashboardLayout>
         <Harness peekOpen={false} />
       </PortalDashboardLayout>,
@@ -314,7 +322,7 @@ describe('PortalDashboardLayout', () => {
       latestSidebarProps.setMobileOpen?.(true);
     });
     await waitFor(() => {
-      expect(container.querySelector('[aria-hidden="true"].fixed')).not.toBeNull();
+      expect(latestSidebarProps.mobileOpen).toBe(true);
     });
 
     // El peek abre DENTRO del layout: el chrome reacciona al estado difundido.
@@ -327,7 +335,7 @@ describe('PortalDashboardLayout', () => {
     await waitFor(() => {
       expect(screen.getByRole('dialog', { name: 'Detalle lateral' })).toBeInTheDocument();
       // El sidebar mobile se cierra (no coexisten dos overlays)
-      expect(container.querySelector('[aria-hidden="true"].fixed')).toBeNull();
+      expect(latestSidebarProps.mobileOpen).toBe(false);
       // El chrome queda inerte bajo el velo mientras el peek viva.
       expect(latestSidebarProps.modalDrawerOpen).toBe(true);
       expect(latestTopHeaderProps.modalDrawerOpen).toBe(true);

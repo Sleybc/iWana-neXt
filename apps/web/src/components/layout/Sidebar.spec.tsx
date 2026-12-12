@@ -1,8 +1,8 @@
 import '@testing-library/jest-dom';
 import React from 'react';
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { APP_VERSION, PlatformRole } from '@iwana/shared';
-import { interactiveFocusClassName, TooltipProvider } from '@iwana/ui';
+import { TooltipProvider } from '@iwana/ui';
 import { Sidebar } from './Sidebar';
 import { PLATFORM_UI_COPY } from '@/lib/platform-ui-copy';
 
@@ -47,20 +47,13 @@ const NAV_DESTINATIONS = [
 ] as const;
 
 function renderSidebar(overrides?: Partial<React.ComponentProps<typeof Sidebar>>) {
-  const setDesktopCollapsed = jest.fn();
   const setMobileOpen = jest.fn();
   render(
     <TooltipProvider>
-      <Sidebar
-        desktopCollapsed={false}
-        setDesktopCollapsed={setDesktopCollapsed}
-        mobileOpen
-        setMobileOpen={setMobileOpen}
-        {...overrides}
-      />
+      <Sidebar mobileOpen={false} setMobileOpen={setMobileOpen} {...overrides} />
     </TooltipProvider>,
   );
-  return { setDesktopCollapsed, setMobileOpen };
+  return { setMobileOpen };
 }
 
 describe('PLATFORM_UI_COPY.shell', () => {
@@ -120,77 +113,44 @@ describe('Sidebar (CA-NAV)', () => {
     expect(screen.queryByRole('link', { name: 'Usuarios de empresa' })).not.toBeInTheDocument();
   });
 
-  it('usa landmarks y cierre desde el catálogo, con aria-current en la ruta activa', () => {
+  it('§3.6 y §3.37: el aside es un SidebarNav con la etiqueta «Plataforma» y la marca de la consola', () => {
     renderSidebar();
 
     const aside = screen.getByRole('complementary', { name: PLATFORM_UI_COPY.shell.navLandmark });
+    expect(aside).toHaveAttribute('id', 'sidebar');
+    // Fill blanco es la receta (§3.6); no reabrir navy ni translucidez.
     expect(aside).toHaveClass('bg-white');
-    expect(aside.className).toContain('z-(--z-shell-panel)');
-    expect(aside.className).toContain('dark:bg-dark-surface-2');
-    // BLOQUEO-3 / navy Superado: fill blanco es la receta; no reabrir bg-iwana-primary.
     expect(aside.className).not.toMatch(/backdrop-blur|bg-white\/95|bg-iwana-primary/);
-
-    expect(screen.getByRole('button', { name: PLATFORM_UI_COPY.shell.closeMenu })).toHaveClass(
-      'h-11',
-      'w-11',
-    );
-
-    const home = within(screen.getByRole('navigation')).getByRole('link', {
-      name: PLATFORM_UI_COPY.navigation.home,
-    });
-    expect(home).toHaveAttribute('aria-current', 'page');
-    expect(home.className).toMatch(/min-h-11/);
-    expect(home.className).toContain(interactiveFocusClassName);
-    expect(home.querySelector('[aria-hidden="true"]')?.className).toMatch(
-      /h-6 w-1.*rounded-r-full.*bg-iwana-secondary/,
-    );
-
-    const brandExpanded = within(aside).getByRole('link', { name: /iWana neXt/i });
-    expect(brandExpanded.className).toMatch(/min-h-11/);
-    expect(brandExpanded.className).toContain(interactiveFocusClassName);
-
-    const brandCollapsed = within(aside).getByRole('link', {
-      name: PLATFORM_UI_COPY.shell.goHome,
-    });
-    expect(brandCollapsed.className).toMatch(/min-h-11/);
-    expect(brandCollapsed.className).toContain(interactiveFocusClassName);
-
-    expect(
-      screen.getByRole('button', { name: PLATFORM_UI_COPY.shell.closeMenu }).className,
-    ).toContain(interactiveFocusClassName);
+    // «Plataforma» es también el rótulo de hoy de Ajustes (riesgo 233): la etiqueta es la que no está en el menú.
+    const badge = within(aside)
+      .getAllByText('Plataforma')
+      .find((element) => element.closest('nav') === null);
+    expect(badge?.className).toMatch(/bg-iwana-primary-100/);
+    const brand = within(aside).getByRole('link', { name: /iWana neXt/ });
+    expect(brand).toHaveAttribute('href', '/dashboard');
+    expect(within(aside).queryByText(PLATFORM_UI_COPY.shell.workspace)).not.toBeInTheDocument();
   });
 
-  it('cierra el drawer mobile con Escape', () => {
+  it('marca con aria-current solo la ruta activa, con el rótulo de hoy', () => {
+    renderSidebar();
+
+    const nav = screen.getByRole('navigation', { name: PLATFORM_UI_COPY.shell.menuLandmark });
+    const current = within(nav)
+      .getAllByRole('link')
+      .filter((link) => link.getAttribute('aria-current') === 'page');
+    expect(current.map((link) => link.textContent?.trim())).toEqual([
+      PLATFORM_UI_COPY.navigation.home,
+    ]);
+  });
+
+  it('con el cajón abierto lo cierra con su botón de cierre', () => {
+    // Bajo `lg` el cajón es el diálogo; el jsdom sin matchMedia no cruza el ancho, así que se
+    // comprueba el contrato del botón de cierre del primitive.
     const { setMobileOpen } = renderSidebar({ mobileOpen: true });
 
-    fireEvent.keyDown(document, { key: 'Escape' });
+    const close = screen.getByRole('button', { name: 'Cerrar menú de navegación' });
+    fireEvent.click(close);
     expect(setMobileOpen).toHaveBeenCalledWith(false);
-  });
-
-  it('muestra el aviso de iWana al enfocar el menú colapsado y lo cierra con Escape', async () => {
-    renderSidebar({ desktopCollapsed: true, mobileOpen: false });
-
-    const link = within(screen.getByRole('navigation')).getByRole('link', {
-      name: PLATFORM_UI_COPY.navigation.home,
-    });
-    act(() => link.focus());
-    expect(await screen.findByRole('tooltip')).toHaveTextContent(PLATFORM_UI_COPY.navigation.home);
-    expect(link).not.toHaveAttribute('title');
-    expect(link).not.toHaveAccessibleDescription();
-
-    fireEvent.keyDown(document, { key: 'Escape' });
-    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
-    expect(link).toHaveFocus();
-  });
-
-  it('usa el texto del enlace como etiqueta cuando el menú está expandido', () => {
-    renderSidebar();
-    const link = within(screen.getByRole('navigation')).getByRole('link', {
-      name: PLATFORM_UI_COPY.navigation.home,
-    });
-    act(() => link.focus());
-    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
-    expect(link).not.toHaveAttribute('title');
   });
 
   it('muestra el pie de versión como texto, sin enlace', () => {
@@ -200,10 +160,11 @@ describe('Sidebar (CA-NAV)', () => {
     expect(within(footer).queryByRole('link')).not.toBeInTheDocument();
   });
 
-  it('colapsado deja el prefijo solo para lectores de pantalla', () => {
-    renderSidebar({ desktopCollapsed: true });
+  it('contraído deja solo `v{versión}` a la vista: el prefijo pasa a sr-only con data-nav, sin ocultarlo al lector', () => {
+    renderSidebar();
     const footer = screen.getByText(`v${APP_VERSION}`, { exact: false });
-    expect(footer).toHaveTextContent(`iWana neXt v${APP_VERSION}`);
-    expect(footer.querySelector('span')?.className).toMatch(/lg:sr-only/);
+    const prefix = footer.querySelector('span')?.className ?? '';
+    expect(prefix).toMatch(/in-data-\[nav=collapsed\]:sr-only/);
+    expect(prefix).not.toMatch(/hidden/);
   });
 });

@@ -49,7 +49,7 @@ export interface PlatformActivitySource {
   oldValue?: Record<string, unknown> | null;
 }
 
-function isSafeVisibleName(value: string): boolean {
+export function isSafeVisibleName(value: string): boolean {
   const trimmed = value.trim();
   if (!trimmed || trimmed.includes('@')) {
     return false;
@@ -112,6 +112,14 @@ export function describePlatformActivityLine(entry: PlatformActivitySource): str
 
 export function describePlatformActionLabel(action: string): string {
   return lookupCopy(PLATFORM_UI_COPY.audit.actionLabels, action) ?? 'Cambio';
+}
+
+/** Línea corta de la campana y del historial: «Acción · entidad»; las acciones de sesión van sin entidad. */
+export function describePlatformFeedSummary(action: string, entityType: string): string {
+  const label = describePlatformActionLabel(action);
+  return STANDALONE_ACTIONS.has(action.toLowerCase())
+    ? label
+    : `${label} · ${describePlatformEntityLabel(entityType)}`;
 }
 
 export function describePlatformEntityLabel(entityType: string): string {

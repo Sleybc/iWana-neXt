@@ -1,20 +1,10 @@
 import '@testing-library/jest-dom';
 import React from 'react';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, render as renderComponent, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { TooltipProvider } from '@iwana/ui';
 import { NotificationBell } from './NotificationBell';
-import { TenantStatus } from '@iwana/shared';
-import { PLATFORM_UI_COPY } from '@/lib/platform-ui-copy';
-import { makeTenantStatusSummary } from '@/test-utils/tenant-status-summary';
-
-function attention(overrides: {
-  id: string;
-  name: string;
-  status: TenantStatus;
-  updatedAt?: string;
-}) {
-  return { updatedAt: '2026-06-27T12:00:00.000Z', ...overrides };
-}
+import { platformAuditApi } from '@/lib/api-client';
 
 jest.mock('next/link', () => ({
   __esModule: true,
@@ -32,151 +22,173 @@ jest.mock('next/link', () => ({
   ),
 }));
 
-jest.mock('@/lib/api-client', () => ({
-  tenantApi: {
-    list: jest.fn(),
-    summary: jest.fn(),
-  },
-}));
+jest.mock('@/lib/api-client', () => {
+  class MockApiError extends Error {
+    status: number;
+    constructor(status: number, message: string) {
+      super(message);
+      Object.setPrototypeOf(this, MockApiError.prototype);
+      this.name = 'ApiError';
+      this.status = status;
+    }
+  }
+  return { ApiError: MockApiError, platformAuditApi: { list: jest.fn() } };
+});
 
-describe('NotificationBell', () => {
-  it('muestra el aviso de iWana al enfocar la campana y lo cierra sin abrir el panel', async () => {
-    render(<NotificationBell />, { wrapper: TooltipProvider });
-    const button = screen.getByRole('button', {
-      name: PLATFORM_UI_COPY.tenants.notificationsTitle,
-    });
-    act(() => button.focus());
+const listMock = platformAuditApi.list as jest.Mock;
+const { ApiError } = jest.requireMock('@/lib/api-client') as {
+  ApiError: new (status: number, message: string) => Error;
+};
 
-    expect(await screen.findByRole('tooltip')).toHaveTextContent(
-      PLATFORM_UI_COPY.tenants.notificationsTitle,
-    );
-    fireEvent.keyDown(document, { key: 'Escape' });
-    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
-    expect(button).toHaveAttribute('aria-expanded', 'false');
-    expect(button).toHaveFocus();
-  });
+const render = (element: React.ReactElement) =>
+  renderComponent(element, { wrapper: TooltipProvider });
 
-  const { tenantApi } = jest.requireMock('@/lib/api-client') as {
-    tenantApi: { list: jest.Mock; summary: jest.Mock };
-  };
+/** Datos ficticios; la IP, los valores y el agente de usuario nunca deben llegar a la pantalla. */
+const entry = (overrides: Record<string, unknown> = {}) => ({
+  id: 'a-1',
+  userId: 'u-1',
+  actor: { id: 'u-1', type: 'platform', displayName: 'Ana Plataforma' },
+  action: 'UPDATE',
+  entityType: 'Tenant',
+  entityId: 'tenant-uuid-1',
+  oldValue: { secreto: 'valor-anterior' },
+  newValue: { secreto: 'valor-nuevo' },
+  ipAddress: '203.0.113.7',
+  userAgent: 'AgenteDePrueba/1.0',
+  requestId: null,
+  createdAt: new Date().toISOString(),
+  ...overrides,
+});
 
+const page = (data: unknown[]) => ({ data, nextCursor: null, total: data.length });
+const bellTrigger = () => screen.getByRole('button', { name: /^Actividad reciente/ });
+
+describe('NotificationBell de la consola (ActivityBell, §3.26 y §3.38)', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    listMock.mockResolvedValue(page([entry()]));
   });
 
-  function withAttention(items: ReturnType<typeof attention>[]) {
-    tenantApi.summary.mockResolvedValue(makeTenantStatusSummary({}, { attention: items }));
-  }
+  it('pide los últimos 5 cambios de la plataforma sin consultas de acceso', async () => {
+    render(<NotificationBell />);
 
-  function openBell() {
-    fireEvent.click(
-      screen.getByRole('button', { name: PLATFORM_UI_COPY.tenants.notificationsTitle }),
+    await waitFor(() => expect(listMock).toHaveBeenCalledTimes(1));
+    expect(listMock).toHaveBeenCalledWith({ limit: 5, excludeAccessEvents: true });
+  });
+
+  it('el nombre lleva el estado y no hay «Avisos del directorio» ni empresas en atención', async () => {
+    render(<NotificationBell />);
+
+    expect(await screen.findByRole('button', { name: 'Actividad reciente, 1 evento reciente' }));
+    expect(screen.queryByText(/Avisos del directorio/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/requieren atención/)).not.toBeInTheDocument();
+  });
+
+  it('la fila dice acción, entidad, actor y enlaza a la empresa, sin IP, valores ni agente', async () => {
+    const user = userEvent.setup();
+    render(<NotificationBell />);
+    await screen.findByRole('button', { name: 'Actividad reciente, 1 evento reciente' });
+
+    await user.click(bellTrigger());
+
+    const dialog = await screen.findByRole('dialog', { name: 'Actividad reciente' });
+    const list = within(dialog).getByRole('list', { name: 'Últimos eventos' });
+    expect(within(list).getByText(/Cambio · empresa/)).toBeInTheDocument();
+    expect(within(list).getByText('Ana Plataforma')).toBeInTheDocument();
+    expect(within(list).getByRole('link', { name: /Cambio · empresa/ })).toHaveAttribute(
+      'href',
+      '/tenants/tenant-uuid-1/settings',
     );
-  }
-
-  it('usa el vocabulario canónico de estado y no expone el identificador', async () => {
-    withAttention([
-      attention({ id: 't-fail', name: 'Empresa Demo', status: TenantStatus.PROVISIONING_FAILED }),
-    ]);
-
-    render(<NotificationBell />, { wrapper: TooltipProvider });
-    openBell();
-
-    expect(await screen.findByText('Empresa Demo')).toBeInTheDocument();
-    expect(screen.getByText('Con error')).toBeInTheDocument();
-    expect(screen.queryByText(/PROVISIONING_FAILED/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/Configuración fallida/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/Configuración en curso/)).not.toBeInTheDocument();
-    expect(screen.getByText(PLATFORM_UI_COPY.tenants.notificationsTitle)).toBeInTheDocument();
+    for (const hidden of ['203.0.113.7', 'AgenteDePrueba', 'valor-nuevo', 'valor-anterior']) {
+      expect(dialog.textContent).not.toContain(hidden);
+    }
+    expect(dialog.textContent).not.toContain('tenant-uuid-1');
   });
 
-  it('E-2: pinta attention del resumen y no pide la lista de empresas', async () => {
-    withAttention([]);
+  it('omite el actor cuando solo hay un correo y no enlaza entidades que no son empresa', async () => {
+    const user = userEvent.setup();
+    listMock.mockResolvedValue(
+      page([
+        entry({
+          actor: { id: 'u-1', type: 'platform', displayName: 'ana@example.com' },
+          entityType: 'PlatformUser',
+        }),
+      ]),
+    );
+    render(<NotificationBell />);
+    await screen.findByRole('button', { name: 'Actividad reciente, 1 evento reciente' });
 
-    render(<NotificationBell />, { wrapper: TooltipProvider });
-    openBell();
+    await user.click(bellTrigger());
+
+    const dialog = await screen.findByRole('dialog', { name: 'Actividad reciente' });
+    expect(dialog.textContent).not.toContain('ana@example.com');
+    expect(within(dialog).queryByRole('link', { name: /Cambio/ })).not.toBeInTheDocument();
+  });
+
+  it('«Ver todo» va al Registro de actividad', async () => {
+    const user = userEvent.setup();
+    render(<NotificationBell />);
+    await screen.findByRole('button', { name: 'Actividad reciente, 1 evento reciente' });
+    await user.click(bellTrigger());
+
+    const link = await screen.findByRole('link', { name: /Ver todo/ });
+    expect(link).toHaveAttribute('href', '/audit-logs');
+    expect(link).toHaveAccessibleName(/Ver todo\s*,\s*Registro de actividad/);
+  });
+
+  it('sin eventos muestra el vacío propio de la consola', async () => {
+    const user = userEvent.setup();
+    listMock.mockResolvedValue(page([]));
+    render(<NotificationBell />);
+    await screen.findByRole('button', { name: 'Actividad reciente, sin eventos' });
+    await user.click(bellTrigger());
 
     expect(
-      await screen.findByText(PLATFORM_UI_COPY.tenants.notificationsEmpty),
-    ).toBeInTheDocument();
-    expect(tenantApi.summary).toHaveBeenCalledTimes(1);
-    expect(tenantApi.list).not.toHaveBeenCalled();
+      await screen.findByText('Cuando el equipo de la plataforma haga cambios, aparecerán aquí.'),
+    ).toBeVisible();
   });
 
-  it('respeta el orden del servidor aunque contradiga severidad visual y fecha', async () => {
-    // Orden adverso a cualquier heurística del cliente: un aviso «warning» antiguo
-    // antes que dos «error», y el error más antiguo antes que el más reciente.
-    withAttention([
-      attention({
-        id: 't-susp-old',
-        name: 'Suspendida antigua',
-        status: TenantStatus.SUSPENDED,
-        updatedAt: '2026-01-01T12:00:00.000Z',
-      }),
-      attention({
-        id: 't-fail-old',
-        name: 'Error antiguo',
-        status: TenantStatus.PROVISIONING_FAILED,
-        updatedAt: '2026-02-01T12:00:00.000Z',
-      }),
-      attention({
-        id: 't-del-new',
-        name: 'Baja reciente',
-        status: TenantStatus.MARKED_FOR_DELETION,
-        updatedAt: '2026-11-20T12:00:00.000Z',
-      }),
-    ]);
+  it('con 403 no se dibuja la campana', async () => {
+    listMock.mockRejectedValue(new ApiError(403, 'Sin permiso'));
+    render(<NotificationBell />);
 
-    render(<NotificationBell />, { wrapper: TooltipProvider });
-    openBell();
-
-    expect(await screen.findByText('Suspendida antigua')).toBeInTheDocument();
-    expect(screen.getAllByRole('link').map((link) => link.getAttribute('href'))).toEqual([
-      '/tenants/t-susp-old/settings',
-      '/tenants/t-fail-old/settings',
-      '/tenants/t-del-new/settings',
-    ]);
-  });
-
-  it('L-8: el error no cuenta como aviso y «Reintentar» vuelve a pedir el resumen', async () => {
-    tenantApi.summary.mockRejectedValueOnce(new Error('boom'));
-    withAttention([
-      attention({ id: 't-fail', name: 'Empresa Demo', status: TenantStatus.PROVISIONING_FAILED }),
-    ]);
-
-    render(<NotificationBell />, { wrapper: TooltipProvider });
-    openBell();
-
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      PLATFORM_UI_COPY.tenants.notificationsError,
+    await waitFor(() => expect(listMock).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: /^Actividad reciente/ })).not.toBeInTheDocument(),
     );
-    expect(screen.queryAllByRole('link')).toHaveLength(0);
-
-    fireEvent.click(screen.getByRole('button', { name: PLATFORM_UI_COPY.dashboard.retry }));
-
-    expect(await screen.findByText('Empresa Demo')).toBeInTheDocument();
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expect(tenantApi.summary).toHaveBeenCalledTimes(2);
   });
 
-  it('cierra con Escape y restaura el foco al disparador', async () => {
-    withAttention([
-      attention({ id: 't-fail', name: 'Empresa Demo', status: TenantStatus.PROVISIONING_FAILED }),
-    ]);
+  it('con un fallo muestra el error con «Reintentar», que vuelve a pedir', async () => {
+    const user = userEvent.setup();
+    listMock.mockRejectedValueOnce(new ApiError(500, 'Error interno de prueba'));
+    render(<NotificationBell />);
+    await screen.findByRole('button', { name: 'Actividad reciente, no se pudo cargar' });
+    await user.click(bellTrigger());
 
-    render(<NotificationBell />, { wrapper: TooltipProvider });
-    const trigger = screen.getByRole('button', {
-      name: PLATFORM_UI_COPY.tenants.notificationsTitle,
-    });
-    fireEvent.click(trigger);
-    expect(await screen.findByText('Empresa Demo')).toBeInTheDocument();
+    expect(await screen.findByText('No pudimos cargar la actividad')).toBeVisible();
+    expect(screen.queryByText('Error interno de prueba')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Reintentar' }));
+
+    await waitFor(() => expect(listMock).toHaveBeenCalledTimes(2));
+    expect(
+      await screen.findByRole('button', { name: 'Actividad reciente, 1 evento reciente' }),
+    ).toBeInTheDocument();
+  });
+
+  it('abrirla y pulsar Escape la cierra devolviendo el foco', async () => {
+    const user = userEvent.setup();
+    render(<NotificationBell />);
+    await screen.findByRole('button', { name: 'Actividad reciente, 1 evento reciente' });
+    const trigger = bellTrigger();
+    act(() => trigger.focus());
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+
+    await user.click(trigger);
     expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    await user.keyboard('{Escape}');
 
-    fireEvent.keyDown(document, { key: 'Escape' });
-
-    await waitFor(() => {
-      expect(trigger).toHaveAttribute('aria-expanded', 'false');
-      expect(trigger).toHaveFocus();
-    });
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    expect(trigger).toHaveFocus();
   });
 });

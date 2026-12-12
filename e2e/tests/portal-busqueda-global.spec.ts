@@ -321,11 +321,27 @@ interface World {
 const combobox = (page: Page) => page.getByRole('combobox', { name: 'Buscar en el portal' });
 const listbox = (page: Page) => page.getByRole('listbox', { name: 'Resultados de búsqueda' });
 const groupOf = (page: Page, name: RegExp | string) => page.getByRole('group', { name });
-/** Raíz del buscador: el campo y su lista; deja fuera el resto del tablero. */
-const searchRoot = (page: Page) => combobox(page).locator('xpath=..');
-/** Aviso de texto de la lista (no la región en vivo, que repite el mensaje). */
+/** Raíz del buscador: la cabecera, que contiene el campo y su panel (§3.38: el panel es hermano del campo); deja fuera el tablero. */
+const searchRoot = (page: Page) => page.getByRole('banner');
+/**
+ * Aviso de la lista (no la región en vivo, que repite el mensaje). §3.38: es un `Alert` sin `role` con
+ * el título y la descripción en elementos distintos; el texto se busca tolerando el corte entre ambos.
+ */
 const notice = (page: Page, text: string | RegExp) =>
-  searchRoot(page).locator('p', { hasText: text });
+  searchRoot(page)
+    .locator('div:has(> div > h3)')
+    .filter({
+      hasText:
+        typeof text === 'string'
+          ? new RegExp(
+              text
+                .split(/(?<=\.)\s+/u)
+                .map((sentence) => sentence.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&'))
+                .join('\\s*'),
+              'u',
+            )
+          : text,
+    });
 
 async function openDashboard(page: Page): Promise<Locator> {
   await page.goto('/dashboard');
@@ -532,49 +548,54 @@ function registerScenarios(
       await expect(input).toBeFocused();
     });
 
-    test('hoja móvil bajo 1024 px: diálogo modal, foco en el campo, Esc devuelve el foco, cierre a 1024 px y objetivos de 44 px (CA-10, CA-12)', async ({
-      page,
-    }) => {
-      const world = await setup(page);
-      await page.setViewportSize({ width: 375, height: 812 });
-      await page.goto('/dashboard');
+    test.describe('con puntero táctil', () => {
+      // §3.38: «Borrar búsqueda» mide 32 px con puntero fino y 44 con `pointer-coarse`; el objetivo táctil se mide con puntero grueso.
+      test.use({ hasTouch: true });
 
-      const trigger = page.getByRole('button', { name: 'Buscar', exact: true });
-      await expect(trigger).toBeVisible();
-      await trigger.click();
+      test('hoja móvil bajo 1024 px: diálogo modal, foco en el campo, Esc devuelve el foco, cierre a 1024 px y objetivos de 44 px (CA-10, CA-12)', async ({
+        page,
+      }) => {
+        const world = await setup(page);
+        await page.setViewportSize({ width: 375, height: 812 });
+        await page.goto('/dashboard');
 
-      const dialog = page.getByRole('dialog', { name: 'Buscar' });
-      await expect(dialog).toBeVisible();
-      await expect(dialog).toHaveAttribute('aria-modal', 'true');
-      const input = dialog.getByRole('combobox', { name: 'Buscar en el portal' });
-      await expect(input).toBeFocused();
-      // Una sola instancia: el campo del encabezado de escritorio no existe bajo 1024 px.
-      await expect(combobox(page)).toHaveCount(1);
+        const trigger = page.getByRole('button', { name: 'Buscar', exact: true });
+        await expect(trigger).toBeVisible();
+        await trigger.click();
 
-      await input.fill(world.homonymText);
-      const options = dialog.getByRole('option');
-      await expect(options.first()).toBeVisible();
-      for (const box of await Promise.all(
-        (await options.all()).map((option) => option.boundingBox()),
-      )) {
-        expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
-      }
-      const clear = dialog.getByRole('button', { name: 'Borrar búsqueda' });
-      const clearBox = await clear.boundingBox();
-      expect(clearBox?.width ?? 0).toBeGreaterThanOrEqual(44);
-      expect(clearBox?.height ?? 0).toBeGreaterThanOrEqual(44);
+        const dialog = page.getByRole('dialog', { name: 'Buscar' });
+        await expect(dialog).toBeVisible();
+        await expect(dialog).toHaveAttribute('aria-modal', 'true');
+        const input = dialog.getByRole('combobox', { name: 'Buscar en el portal' });
+        await expect(input).toBeFocused();
+        // Una sola instancia: el campo del encabezado de escritorio no existe bajo 1024 px.
+        await expect(combobox(page)).toHaveCount(1);
 
-      // Esc cierra y el foco vuelve al botón «Buscar» del encabezado.
-      await input.focus();
-      await page.keyboard.press('Escape');
-      await expect(dialog).toHaveCount(0);
-      await expect(trigger).toBeFocused();
+        await input.fill(world.homonymText);
+        const options = dialog.getByRole('option');
+        await expect(options.first()).toBeVisible();
+        for (const box of await Promise.all(
+          (await options.all()).map((option) => option.boundingBox()),
+        )) {
+          expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
+        }
+        const clear = dialog.getByRole('button', { name: 'Borrar búsqueda' });
+        const clearBox = await clear.boundingBox();
+        expect(clearBox?.width ?? 0).toBeGreaterThanOrEqual(44);
+        expect(clearBox?.height ?? 0).toBeGreaterThanOrEqual(44);
 
-      // Al cruzar a 1024 px la hoja abierta se cierra.
-      await trigger.click();
-      await expect(dialog).toBeVisible();
-      await page.setViewportSize({ width: 1100, height: 800 });
-      await expect(dialog).toHaveCount(0);
+        // Esc cierra y el foco vuelve al botón «Buscar» del encabezado.
+        await input.focus();
+        await page.keyboard.press('Escape');
+        await expect(dialog).toHaveCount(0);
+        await expect(trigger).toBeFocused();
+
+        // Al cruzar a 1024 px la hoja abierta se cierra.
+        await trigger.click();
+        await expect(dialog).toBeVisible();
+        await page.setViewportSize({ width: 1100, height: 800 });
+        await expect(dialog).toHaveCount(0);
+      });
     });
 
     test('hoja móvil con resultados: Tab y Shift+Tab no salen de la hoja (CA-10)', async ({
@@ -726,9 +747,10 @@ test.describe('Búsqueda global — API simulada: estados que el servidor real n
     const input = await openDashboard(page);
 
     await input.fill('Carlos Pérez');
-    const tickets = groupOf(page, /^Tickets/u);
+    // §3.36: el grupo de `ticket` se rotula «Casos» (antes «Tickets»).
+    const tickets = groupOf(page, /^Casos/u);
     await expect(
-      tickets.getByRole('option', { name: /No pudimos buscar en Tickets\..*Reintentar/u }),
+      tickets.getByRole('option', { name: /No pudimos buscar en Casos\..*Reintentar/u }),
     ).toBeVisible();
     await expect(groupOf(page, /^Suscriptores/u).getByRole('option')).toHaveCount(2);
     await expect(groupOf(page, /^Oportunidades/u).getByRole('option')).toHaveCount(1);
@@ -739,7 +761,7 @@ test.describe('Búsqueda global — API simulada: estados que el servidor real n
     ).toHaveCount(0);
     expect(world.api.calls).toHaveLength(1);
 
-    // Teclado: ↓ ×3 llega a la fila de error; Enter reintenta solo Tickets.
+    // Teclado: ↓ ×3 llega a la fila de error; Enter reintenta solo Casos.
     for (let step = 0; step < 3; step += 1) {
       await input.press('ArrowDown');
     }
@@ -750,7 +772,7 @@ test.describe('Búsqueda global — API simulada: estados que el servidor real n
     await expect.poll(() => world.api.calls.length).toBe(2);
     expect(world.api.calls[1]?.body).toEqual({ q: 'Carlos Pérez', limit: 5, groups: ['ticket'] });
     await expect(tickets.getByRole('option', { name: /TCK-000123/u })).toBeVisible();
-    await expect(page.getByText(/No pudimos buscar en Tickets/u)).toHaveCount(0);
+    await expect(page.getByText(/No pudimos buscar en Casos/u)).toHaveCount(0);
     // Los demás grupos siguen intactos tras el reintento.
     await expect(groupOf(page, /^Suscriptores/u).getByRole('option')).toHaveCount(2);
     await expect(groupOf(page, /^Oportunidades/u).getByRole('option')).toHaveCount(1);
@@ -765,13 +787,14 @@ test.describe('Búsqueda global — API simulada: estados que el servidor real n
     const input = await openDashboard(page);
 
     await input.fill('Carlos Pérez');
+    // §3.38: dentro del panel el `Alert` va sin `role` (la región viva ya lo anuncia); se localiza por su título.
     await expect(
-      page.getByRole('alert').filter({
-        hasText: 'No pudimos completar la búsqueda. Revisa tu conexión e inténtalo de nuevo.',
-      }),
+      notice(page, 'No pudimos completar la búsqueda. Revisa tu conexión e inténtalo de nuevo.'),
     ).toBeVisible();
+    await expect(searchRoot(page).getByRole('alert')).toHaveCount(0);
     await expect(page.getByText(/No encontramos resultados/u)).toHaveCount(0);
-    await expect(listbox(page).getByRole('option', { name: 'Reintentar' })).toHaveCount(1);
+    // §3.38: «Reintentar» del error total es un `Button` del aviso, fuera del listbox (el de un grupo sí es opción).
+    await expect(searchRoot(page).getByRole('button', { name: 'Reintentar' })).toHaveCount(1);
   });
 
   test('el 403 del buscador no pinta aviso ni grupo vacío; «Ir a» sigue disponible (CA-4, CA-23)', async ({

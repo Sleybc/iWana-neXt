@@ -19,9 +19,12 @@ function notify(): void {
   }
 }
 
+/** Mensaje del 403: quien lo recibe no tiene `audit.logs.read` y la campana no se dibuja (riesgo 98). */
+export const AUDIT_FEED_FORBIDDEN_MESSAGE = 'Sin permisos para ver el historial de cambios.';
+
 function mapAuditFeedError(error: unknown): string {
   if (error instanceof ApiError && error.status === 403) {
-    return 'Sin permisos para ver el historial de cambios.';
+    return AUDIT_FEED_FORBIDDEN_MESSAGE;
   }
   return 'No pudimos cargar el historial de cambios. Reintenta en unos minutos.';
 }

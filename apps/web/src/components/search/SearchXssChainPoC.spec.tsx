@@ -2,9 +2,9 @@ import '@testing-library/jest-dom';
 import { createElement } from 'react';
 import type { DOMAttributes, ReactElement } from 'react';
 import { render } from '@testing-library/react';
-import { GlobalSearchResultItem } from './GlobalSearchResultItem';
-import { SearchHighlight } from '@iwana/ui';
-import type { GlobalSearchItem } from '@/lib/api-client';
+import { ListboxOption, parseSearchHighlight, SearchHighlight } from '@iwana/ui';
+import { buildGlobalSearchView } from './search-view';
+import { searchResponse, userItem, usersGroup } from './search-test-fixtures';
 
 /**
  * Prueba de concepto del hallazgo C-7 (C-7b)
@@ -15,18 +15,19 @@ import type { GlobalSearchItem } from '@/lib/api-client';
  *      libre (name, legalName, firstName, lastName, jobTitle).
  *   2. El campo se indexa en el motor de busqueda.
  *   3. Un usuario de plataforma busca un termino que haga match.
- *   4. La consola renderiza el fragmento resaltado; con el sink eliminado
+ *   4. La consola renderiza el nombre resaltado; con el sink eliminado
  *      (HTML crudo) el payload ejecutaba en el origen de apps/web.
  *   5. El script leia localStorage['iwana.web.access-token'].
  *
- * El motor de busqueda reenvia el fragmento crudo con la coincidencia envuelta
- * en <mark>...</mark> (extractHighlights, apps/api/src/modules/search/search.service.ts:185-222).
- * Aqui se simula exactamente esa forma de salida como entrada del render.
+ * El nombre llega del servidor como dato del tenant. Desde el shell unico (§3.38)
+ * la consola ya no pinta los fragmentos del motor: arma el titulo con la
+ * coincidencia entre <mark>...</mark> (search-view.ts) y SearchHighlight lo
+ * parsea. Aqui se simula esa cadena con el nombre como entrada del render.
  *
  * La correccion elimino el sink: SearchHighlight.tsx parsea el fragmento a
  * segmentos de React y todo lo que no es el delimitador de resaltado se emite
  * como texto literal. Este PoC lo verifica sobre el render real de
- * GlobalSearchResultItem y de SearchHighlight, y anade el control negativo
+ * ListboxOption (con la fila que arma search-view) y de SearchHighlight, y anade el control negativo
  * SinkControlForPoc (el sink reintroducido) para demostrar que la bateria de
  * aserciones detecta la clase de defecto.
  */
@@ -79,28 +80,34 @@ const PAYLOAD_CASES: PayloadCase[] = [
   },
 ];
 
-function buildSearchItem(highlight: string): GlobalSearchItem {
-  return {
-    id: 'user-poc-1',
-    type: 'user',
-    title: 'Liliana Ruiz',
-    subtitle: 'Empresa Demo · lili@empresa.com',
-    meta: 'Administrador · Activo',
-    route: '/users?tenant=empresa-demo&openUser=user-poc-1',
-    highlights: [highlight],
-  };
-}
-
-function renderSearchItem(highlight: string) {
+/** Fila real de la consola para un nombre dado: `buildGlobalSearchView` y `ListboxOption`. */
+function renderSearchRow(title: string, query: string) {
+  const view = buildGlobalSearchView({
+    text: query,
+    searchable: true,
+    snapshot: {
+      query,
+      outcome: 'ok',
+      response: searchResponse(query, [usersGroup([userItem({ title })])]),
+    },
+    pending: false,
+    links: [],
+  });
+  const row = view.groups[0]!.rows[0]!;
   return render(
-    <GlobalSearchResultItem
-      item={buildSearchItem(highlight)}
-      isActive={false}
-      onClick={jest.fn()}
-      onMouseEnter={jest.fn()}
+    <ListboxOption
+      href={row.href}
+      icon={row.icon}
+      title={row.title}
+      titleSnippet={row.titleSnippet}
+      type={row.typeLabel}
+      detail={row.detail}
     />,
   );
 }
+
+/** El nombre que produjo el fragmento del caso: la misma cadena sin las marcas del motor. */
+const titleOf = (snippet: string) => snippet.replace(/<\/?mark>/g, '');
 
 function readProbe(): unknown {
   return (window as unknown as ProbeWindow).__xssProbe;
@@ -114,7 +121,7 @@ describe('C-7b PoC — la cadena simulada se muestra como texto literal sobre el
   it.each<PayloadCase>(PAYLOAD_CASES)(
     '$label: no materializa elementos, conserva el resaltado y deja la sonda intacta',
     ({ snippet, matchText, payloadMarkup, materializedSelector }) => {
-      const { container } = renderSearchItem(snippet);
+      const { container } = renderSearchRow(titleOf(snippet), matchText);
 
       // La coincidencia legitima sigue resaltada por el delimitador del motor.
       const mark = container.querySelector('mark');
@@ -167,7 +174,7 @@ describe('C-7b PoC — variantes representativas fuera de tabla sobre SearchHigh
  * deliberadamente el sink que la correccion elimino (HTML crudo via el prop de
  * React) para demostrar que la bateria de aserciones del PoC detecta la clase
  * de defecto. El nombre del prop se compone en tiempo de ejecucion para que la
- * guarda de directorio de GlobalSearchResultItem.spec.tsx no liste este archivo
+ * guarda de directorio de GlobalSearch.spec.tsx no liste este archivo
  * como infractor.
  */
 function SinkControlForPoc({ snippet }: { snippet: string }): ReactElement {
@@ -192,7 +199,7 @@ describe('C-7b PoC — control negativo: con el sink reintroducido el payload se
   it('should distinguir el cierre del sink con la misma sonda de asercion', () => {
     const payload = PAYLOAD_CASES[0]!.snippet;
 
-    const fixed = renderSearchItem(payload);
+    const fixed = renderSearchRow(titleOf(payload), 'analista');
     expect(fixed.container.querySelector('script')).toBeNull();
     expect(fixed.container.textContent).toContain('<script>window.__xssProbe = true</script>');
 
@@ -202,8 +209,8 @@ describe('C-7b PoC — control negativo: con el sink reintroducido el payload se
   });
 });
 
-describe('C-7b PoC — borde cosmetico declarado: la etiqueta de marca literal', () => {
-  it('should interpretar la cadena literal de marca del tenant como delimitador', () => {
+describe('C-7b PoC — borde cosmetico cerrado: la etiqueta de marca literal', () => {
+  it('should interpretar la cadena literal de marca como delimitador solo en SearchHighlight', () => {
     const snippet = 'equipo <mark>norte</mark> 24/7';
     const { container } = render(<SearchHighlight snippet={snippet} />);
 
@@ -221,13 +228,41 @@ describe('C-7b PoC — borde cosmetico declarado: la etiqueta de marca literal',
     expect(container.textContent).toBe(snippet);
   });
 
-  it('should no tener consecuencia de seguridad sobre el item completo', () => {
-    const snippet = 'equipo <mark>norte</mark> 24/7';
-    const { container } = renderSearchItem(snippet);
+  it('should mostrar como texto el nombre con marca literal y no resaltar nada', () => {
+    // search-view no arma fragmento si el nombre trae marcas: el borde cosmetico que
+    // SearchHighlight conserva ya no llega desde un nombre del tenant.
+    const title = 'equipo <mark>norte</mark> 24/7';
+    const { container } = renderSearchRow(title, 'norte');
 
-    expect(container.querySelector('mark')).toHaveTextContent('norte');
+    expect(container.querySelector('mark')).toBeNull();
+    expect(container.textContent).toContain(title);
     expect(container.querySelectorAll('script, img, iframe, svg[onload]')).toHaveLength(0);
     expect(container.querySelector('[onerror], [onload]')).toBeNull();
     expect(readProbe()).toBeUndefined();
+  });
+});
+
+// Antes en GlobalSearchResultItem.spec.tsx: el parser del fragmento sigue sin otra prueba directa.
+describe('parseSearchHighlight', () => {
+  it('should separar el fragmento en segmentos coincidentes y no coincidentes', () => {
+    expect(parseSearchHighlight('ab<mark>cd</mark>ef')).toEqual([
+      { text: 'ab', isMatch: false },
+      { text: 'cd', isMatch: true },
+      { text: 'ef', isMatch: false },
+    ]);
+  });
+
+  it('should conservar el marcado del payload como texto del segmento', () => {
+    expect(parseSearchHighlight('<script>alert(1)</script>')).toEqual([
+      { text: '<script>alert(1)</script>', isMatch: false },
+    ]);
+  });
+
+  it('should tolerar un fragmento vacio y no crear segmento de marca vacio', () => {
+    expect(parseSearchHighlight('')).toEqual([]);
+    expect(parseSearchHighlight('a<mark></mark>b')).toEqual([
+      { text: 'a', isMatch: false },
+      { text: 'b', isMatch: false },
+    ]);
   });
 });

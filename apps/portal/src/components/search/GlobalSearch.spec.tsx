@@ -1,4 +1,8 @@
 import '@testing-library/jest-dom';
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { useRef, useState } from 'react';
+import { useGlobalSearchShortcut, type GlobalSearchHandle } from '@iwana/ui';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { axe } from 'jest-axe';
@@ -110,6 +114,12 @@ function setup() {
   return userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
 }
 
+/** Título visible de una fila (el nombre accesible suma tipo, estado y detalle: `ListboxOption`). */
+const rowTitle = (option: Element) => option.querySelector('.truncate')?.textContent;
+
+/** Texto de la fila sin las comas `sr-only` que `ListboxOption` intercala entre las partes del detalle. */
+const rowText = (option: Element) => (option.textContent ?? '').replace(/·\s*,\s*/g, '· ');
+
 const input = () => screen.getByRole('combobox', { name: 'Buscar en el portal' });
 
 async function waitDebounce(ms = 250) {
@@ -122,6 +132,22 @@ async function typeAndSettle(user: ReturnType<typeof setup>, text: string) {
   await user.click(input());
   await user.type(input(), text);
   await waitDebounce();
+}
+
+/** Estado de apertura que en producción pone `TopHeader` (§3.38): aquí lo lleva un contenedor mínimo. */
+function Harness(props: Partial<React.ComponentProps<typeof GlobalSearch>> = {}) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<GlobalSearchHandle>(null);
+  useGlobalSearchShortcut(ref);
+  return (
+    <GlobalSearch
+      ref={ref}
+      open={open}
+      onOpenChange={setOpen}
+      onSheetOpenChange={jest.fn()}
+      {...props}
+    />
+  );
 }
 
 describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
@@ -146,13 +172,15 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
   describe('consulta, privacidad y datos', () => {
     it('Búsqueda CA-44: con 2 caracteres no consulta y pide al menos 3; con 3 espera 250 ms', async () => {
       const user = setup();
-      render(<GlobalSearch />);
+      render(<Harness />);
       await user.click(input());
       await user.type(input(), 'an');
       await waitDebounce(1000);
 
       expect(searchMock).not.toHaveBeenCalled();
-      expect(screen.getByText('Escribe al menos 3 caracteres.')).toBeInTheDocument();
+      // El texto está a la vista y en la región viva (§3.38: «El mismo texto»).
+      expect(screen.getAllByText('Escribe al menos 3 caracteres.')).toHaveLength(2);
+      expect(screen.getByRole('status')).toHaveTextContent('Escribe al menos 3 caracteres.');
 
       await user.type(input(), 'a');
       await waitDebounce(249);
@@ -169,7 +197,7 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
 
     it('Búsqueda CA-44: los espacios y caracteres de control no cuentan para el mínimo', async () => {
       const user = setup();
-      render(<GlobalSearch />);
+      render(<Harness />);
       await user.click(input());
       await user.type(input(), '  a ');
       await waitDebounce(1000);
@@ -179,7 +207,7 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
 
     it('Búsqueda CA-1: ni el texto, ni los atributos ni el nombre accesible llevan documento, teléfono o correo', async () => {
       const user = setup();
-      render(<GlobalSearch />);
+      render(<Harness />);
       await typeAndSettle(user, 'ana');
       await screen.findByRole('option', { name: /Ana Gómez/ });
 
@@ -189,13 +217,14 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
         expect(rendered).not.toContain(value);
       }
       for (const option of within(listbox).getAllByRole('option')) {
-        expect(option.getAttribute('aria-label')).not.toMatch(/10\.?000\.?001|3000000000|@/);
+        expect(option.textContent).not.toMatch(/10\.?000\.?001|3000000000|@/);
+        expect(option.getAttribute('aria-label') ?? '').not.toMatch(/10\.?000\.?001|3000000000|@/);
       }
     });
 
     it('Búsqueda CA-2: un término que solo coincide con el correo o el documento no resalta nada', async () => {
       const user = setup();
-      render(<GlobalSearch />);
+      render(<Harness />);
       await typeAndSettle(user, PII.email);
       await screen.findByRole('option', { name: /Ana Gómez/ });
 
@@ -204,7 +233,7 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
 
     it('Búsqueda CA-2: el resaltado aplica solo al título cuando el texto coincide con él', async () => {
       const user = setup();
-      render(<GlobalSearch />);
+      render(<Harness />);
       await typeAndSettle(user, 'gómez');
       await screen.findByRole('option', { name: /Ana Gómez/ });
 
@@ -215,11 +244,12 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
 
     it('Búsqueda CA-3: ningún texto trae «?» sustituyendo un carácter ni el carácter de reemplazo', async () => {
       const user = setup();
-      render(<GlobalSearch />);
+      render(<Harness />);
       await user.click(input());
       // Ningún texto de la búsqueda lleva «?»: ni sustituyendo un carácter ni como separador « ? ».
       expect(document.body.textContent).not.toMatch(/\?|\uFFFD/);
-      expect(screen.getByText('Ventas y atención')).toBeInTheDocument();
+      // Una fila por ítem del área en `portal-nav.ts` (Oportunidades, Suscriptores, Mesa de ayuda).
+      expect(screen.getAllByText('Ventas y atención')).toHaveLength(3);
 
       await user.type(input(), 'ana');
       await waitDebounce();
@@ -236,7 +266,7 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
         searchResult(query, [okGroup('opportunity', [opportunityItem()])]),
       );
       const user = setup();
-      render(<GlobalSearch />);
+      render(<Harness />);
       await typeAndSettle(user, 'carlos');
 
       await screen.findByRole('option', { name: /Carlos Pérez/ });
@@ -253,7 +283,7 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
         searchResult(query, [okGroup('opportunity', [opportunityItem()])]),
       );
       const user = setup();
-      render(<GlobalSearch />);
+      render(<Harness />);
       await user.click(input());
 
       expect(document.body.textContent).not.toMatch(/suscriptores/i);
@@ -270,7 +300,7 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
     it('Búsqueda CA-4: un 403 de la búsqueda no deja error ni «sin resultados»: solo «Ir a»', async () => {
       searchMock.mockRejectedValue(new ApiError(403, 'FORBIDDEN', 'Sin acceso'));
       const user = setup();
-      render(<GlobalSearch />);
+      render(<Harness />);
       await typeAndSettle(user, 'ventas');
 
       await screen.findByRole('option', { name: /Oportunidades/ });
@@ -283,7 +313,7 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
     it('Búsqueda CA-5: un grupo que falla pinta su fila con «Reintentar» y deja visibles los demás', async () => {
       respondWith(okGroup('subscriber', [subscriberItem()]), failedGroup('opportunity'));
       const user = setup();
-      render(<GlobalSearch />);
+      render(<Harness />);
       await typeAndSettle(user, 'ana');
 
       await screen.findByRole('option', { name: /Ana Gómez/ });
@@ -297,11 +327,11 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
     it('Búsqueda CA-5: un grupo en timeout se trata igual que uno en error', async () => {
       respondWith(okGroup('subscriber', [subscriberItem()]), failedGroup('ticket', 'timeout'));
       const user = setup();
-      render(<GlobalSearch />);
+      render(<Harness />);
       await typeAndSettle(user, 'ana');
 
       expect(
-        await screen.findByRole('option', { name: 'No pudimos buscar en Tickets. Reintentar' }),
+        await screen.findByRole('option', { name: 'No pudimos buscar en Casos. Reintentar' }),
       ).toBeInTheDocument();
       expect(screen.getByRole('option', { name: /Ana Gómez/ })).toBeInTheDocument();
     });
@@ -309,7 +339,7 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
     it('Búsqueda CA-5: un grupo Usuarios que falla pinta «No pudimos buscar en Usuarios» con «Reintentar» y deja visibles los demás', async () => {
       respondWith(okGroup('subscriber', [subscriberItem()]), failedGroup('user'));
       const user = setup();
-      render(<GlobalSearch />);
+      render(<Harness />);
       await typeAndSettle(user, 'ana');
 
       await screen.findByRole('option', { name: /Ana Gómez/ });
@@ -331,7 +361,7 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
             ]);
       });
       const user = setup();
-      render(<GlobalSearch />);
+      render(<Harness />);
       await typeAndSettle(user, 'ana');
       const failed = await screen.findByRole('option', {
         name: 'No pudimos buscar en Oportunidades. Reintentar',
@@ -356,20 +386,20 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
     it('Búsqueda CA-5: si fallan todos se ve el error total y nunca «sin resultados»', async () => {
       respondWith(failedGroup('subscriber'), failedGroup('opportunity', 'timeout'));
       const user = setup();
-      render(<GlobalSearch />);
+      render(<Harness />);
       await typeAndSettle(user, 'ana');
 
-      expect(await screen.findByRole('alert')).toHaveTextContent(
-        'No pudimos completar la búsqueda. Revisa tu conexión e inténtalo de nuevo.',
-      );
-      expect(screen.getByRole('option', { name: 'Reintentar' })).toBeInTheDocument();
+      // §3.38 «Error total»: aviso con «Reintentar» como botón (no como opción), sin región `alert` propia.
+      expect(await screen.findByText('No pudimos completar la búsqueda.')).toBeInTheDocument();
+      expect(screen.getByText('Revisa tu conexión e inténtalo de nuevo.')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Reintentar' })).toBeInTheDocument();
       expect(screen.queryByText(/No encontramos resultados/)).not.toBeInTheDocument();
     });
 
     it('sin coincidencias muestra el mensaje y la sugerencia según lo escrito', async () => {
       respondWith();
       const user = setup();
-      render(<GlobalSearch />);
+      render(<Harness />);
       await typeAndSettle(user, 'zzzq');
 
       expect(await screen.findByText('No encontramos resultados para “zzzq”.')).toBeInTheDocument();
@@ -380,7 +410,7 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
 
     it('Búsqueda CA-9: los resultados abren por id y sin correo, nombre ni término en la ruta', async () => {
       const user = setup();
-      render(<GlobalSearch />);
+      render(<Harness />);
       await typeAndSettle(user, 'ana');
       await screen.findByRole('option', { name: /Ana Gómez/ });
 
@@ -394,7 +424,7 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
 
     it('Búsqueda CA-14: muestra etiquetas en español y no valores crudos', async () => {
       const user = setup();
-      render(<GlobalSearch />);
+      render(<Harness />);
       await typeAndSettle(user, 'ana');
       await screen.findByRole('option', { name: /Ana Gómez/ });
 
@@ -414,38 +444,48 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
         AccessPermissionKey.CRM_SUBSCRIBERS_LIST,
         AccessPermissionKey.SETTINGS_READ,
       ]);
-      render(<GlobalSearch />);
+      render(<Harness />);
       await user.click(input());
 
       const options = screen.getAllByRole('option');
-      expect(
-        options.map((option) => [option.getAttribute('aria-label'), option.getAttribute('href')]),
-      ).toEqual([
-        ['Inicio, Módulo', '/dashboard'],
-        ['Suscriptores, Módulo', '/dashboard/crm/subscribers'],
-        ['Configuración, Módulo', '/dashboard/settings'],
+      expect(options.map((option) => [rowTitle(option), option.getAttribute('href')])).toEqual([
+        ['Inicio', '/dashboard'],
+        ['Suscriptores', '/dashboard/crm/subscribers'],
+        ['Configuración', '/dashboard/settings'],
       ]);
-      expect(screen.getByRole('group', { name: 'Ir a, Ventas y atención' })).toBeInTheDocument();
+      // §3.38: un solo grupo «Ir a»; el área del menú viaja en el detalle de cada fila.
+      expect(screen.getByRole('group', { name: 'Ir a' })).toBeInTheDocument();
+      expect(within(options[1]!).getByText('Ventas y atención')).toBeInTheDocument();
       expect(document.body.textContent).not.toMatch(/\bCRM\b|Comercial|Usuarios/);
     });
 
     it('Búsqueda CA-6: con otro rol cambian los módulos y siguen el orden del menú', async () => {
       const user = setup();
       mockAccess(UserRole.ADMIN, Object.values(AccessPermissionKey));
-      render(<GlobalSearch />);
+      render(<Harness />);
       await user.click(input());
 
-      const labels = screen
-        .getAllByRole('option')
-        .map((option) => option.getAttribute('aria-label')?.replace(', Módulo', ''));
-      expect(labels.slice(0, 4)).toEqual([
+      // §3.38 «Vacío inicial»: «Ir a» muestra todas las secciones que el rol ve, en el orden del menú.
+      const labels = screen.getAllByRole('option').map(rowTitle);
+      expect(labels).toEqual([
         'Inicio',
         'Oportunidades',
         'Suscriptores',
         'Mesa de ayuda',
+        'Programación',
+        'Operaciones',
+        'Inventario',
+        'Aprovisionamiento',
+        'Routers',
+        'Redes IPv4',
+        'Ajustes de red',
+        'Facturas',
+        'Pagos',
+        'Configuración',
+        'Usuarios',
+        'Comercial',
+        'Privacidad',
       ]);
-      expect(labels).toContain('Usuarios');
-      expect(labels).toContain('Comercial');
     });
 
     it('con permisos en carga solo ofrece el módulo que el menú ya muestra', async () => {
@@ -455,16 +495,16 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
         effectivePermissions: new Set(),
         hasAnyPermission: () => false,
       });
-      render(<GlobalSearch />);
+      render(<Harness />);
       await user.click(input());
 
-      expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(['Inicio']);
+      expect(screen.getAllByRole('option').map(rowTitle)).toEqual(['Inicio']);
     });
 
     it('encuentra un módulo por su nombre y lo abre sin consultar si el rol no ve listados', async () => {
       mockAccess(UserRole.SUPPORT, [AccessPermissionKey.SETTINGS_READ]);
       const user = setup();
-      render(<GlobalSearch />);
+      render(<Harness />);
       await typeAndSettle(user, 'confi');
 
       const option = await screen.findByRole('option', { name: /Configuración/ });
@@ -478,7 +518,7 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
   describe('teclado, ARIA y estados', () => {
     it('Búsqueda CA-7: un combobox, un listbox, grupos con nombre y foco siempre en el campo', async () => {
       const user = setup();
-      render(<GlobalSearch />);
+      render(<Harness />);
       await typeAndSettle(user, 'ana');
       await screen.findByRole('option', { name: /Ana Gómez/ });
 
@@ -507,7 +547,7 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
 
     it('Búsqueda CA-7: sin violaciones de ARIA (axe) con resultados', async () => {
       const user = setup();
-      render(<GlobalSearch />);
+      render(<Harness />);
       await typeAndSettle(user, 'ana');
       await screen.findByRole('option', { name: /Ana Gómez/ });
       await user.keyboard('{ArrowDown}');
@@ -517,7 +557,7 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
 
     it('Búsqueda CA-7: sin violaciones de ARIA (axe) en el estado inicial, sin resultados y con error', async () => {
       const user = setup();
-      render(<GlobalSearch />);
+      render(<Harness />);
       await user.click(input());
       await expectNoAxeViolations();
 
@@ -530,22 +570,20 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
       respondWith(failedGroup('subscriber'), failedGroup('opportunity'));
       await user.type(input(), 'x');
       await waitDebounce();
-      await screen.findByRole('alert');
+      await screen.findByText('No pudimos completar la búsqueda.');
       await expectNoAxeViolations();
     });
 
     it('Búsqueda CA-5: un rechazo genérico de search deja el error total visible, no «sin resultados»', async () => {
       searchMock.mockRejectedValue(new Error('boom'));
       const user = setup();
-      render(<GlobalSearch />);
+      render(<Harness />);
       await typeAndSettle(user, 'ana');
 
-      expect(await screen.findByRole('alert')).toHaveTextContent(
-        'No pudimos completar la búsqueda.',
-      );
-      expect(screen.getByRole('option', { name: 'Reintentar' })).toBeInTheDocument();
+      expect(await screen.findByText('No pudimos completar la búsqueda.')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Reintentar' })).toBeInTheDocument();
       expect(screen.queryByText(/No encontramos resultados/)).not.toBeInTheDocument();
-      expect(screen.getByRole('listbox')).toHaveAttribute('aria-busy', 'false');
+      expect(screen.getByRole('listbox')).not.toHaveAttribute('aria-busy');
     });
 
     it('un aborto por texto nuevo no pinta error y gana la respuesta del texto vigente', async () => {
@@ -562,7 +600,7 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
           }),
       );
       const user = setup();
-      render(<GlobalSearch />);
+      render(<Harness />);
       await typeAndSettle(user, 'ana');
 
       await user.type(input(), 'x');
@@ -571,18 +609,17 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
       expect(await screen.findByRole('option', { name: /Ana Gómez/ })).toBeInTheDocument();
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
       expect(screen.queryByText(/No pudimos/)).not.toBeInTheDocument();
-      expect(screen.getByRole('listbox')).toHaveAttribute('aria-busy', 'false');
+      expect(screen.getByRole('listbox')).not.toHaveAttribute('aria-busy');
     });
 
     it('un 401 no pinta nada propio ni deja aria-busy colgado', async () => {
       searchMock.mockRejectedValue(new ApiError(401, 'UNAUTHORIZED', 'Sesión vencida'));
       const user = setup();
-      render(<GlobalSearch />);
+      render(<Harness />);
       await typeAndSettle(user, 'ana');
 
-      await waitFor(() =>
-        expect(screen.getByRole('listbox')).toHaveAttribute('aria-busy', 'false'),
-      );
+      // §3.38 «Sesión caducada»: la primitive cierra el panel y deja el diálogo al shell; sin listbox ni aviso.
+      await waitFor(() => expect(screen.queryByRole('listbox')).not.toBeInTheDocument());
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
       expect(screen.queryByText(/No pudimos|No encontramos/)).not.toBeInTheDocument();
       expect(screen.queryAllByRole('option')).toHaveLength(0);
@@ -592,7 +629,7 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
     it('Enter sobre «Reintentar» reintenta solo ese grupo', async () => {
       respondWith(okGroup('subscriber', [subscriberItem()]), failedGroup('opportunity'));
       const user = setup();
-      render(<GlobalSearch />);
+      render(<Harness />);
       await typeAndSettle(user, 'ana');
       await screen.findByRole('option', { name: /Ana Gómez/ });
       searchMock.mockClear();
@@ -607,23 +644,9 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
       );
     });
 
-    it('en la hoja móvil el listbox va en línea, sin pie de teclas ni atajo, y Esc lo atiende la hoja', async () => {
-      const user = setup();
-      render(<GlobalSearch variant="sheet" />);
-
-      expect(screen.getByRole('listbox')).toBeInTheDocument();
-      expect(input()).not.toHaveAttribute('aria-describedby');
-      expect(screen.queryByText(/Esc para cerrar/)).not.toBeInTheDocument();
-      expect(screen.queryByText('Ctrl')).not.toBeInTheDocument();
-
-      await user.type(input(), 'ana');
-      await user.keyboard('{Escape}');
-      expect(input()).toHaveValue('ana');
-    });
-
     it('Búsqueda CA-8: Enter con texto sin respuesta no abre el resultado anterior y pide la búsqueda ya', async () => {
       const user = setup();
-      render(<GlobalSearch />);
+      render(<Harness />);
       await typeAndSettle(user, 'ana');
       await screen.findByRole('option', { name: /Ana Gómez/ });
       await user.keyboard('{ArrowDown}');
@@ -640,7 +663,7 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
 
     it('Enter abre la opción activa para el texto actual y ↑ desde la primera la desactiva', async () => {
       const user = setup();
-      render(<GlobalSearch />);
+      render(<Harness />);
       await typeAndSettle(user, 'ana');
       await screen.findByRole('option', { name: /Ana Gómez/ });
 
@@ -654,7 +677,7 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
 
     it('sin opción activa Enter no navega y lo anuncia por la región en vivo', async () => {
       const user = setup();
-      render(<GlobalSearch />);
+      render(<Harness />);
       await typeAndSettle(user, 'ana');
       await screen.findByRole('option', { name: /Ana Gómez/ });
 
@@ -667,7 +690,7 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
     it('Ctrl+Enter abre la opción activa en una pestaña nueva', async () => {
       const openMock = jest.spyOn(window, 'open').mockImplementation(() => null);
       const user = setup();
-      render(<GlobalSearch />);
+      render(<Harness />);
       await typeAndSettle(user, 'ana');
       await screen.findByRole('option', { name: /Ana Gómez/ });
 
@@ -689,7 +712,7 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
       Element.prototype.scrollIntoView =
         scrollMock as unknown as typeof Element.prototype.scrollIntoView;
       const user = setup();
-      render(<GlobalSearch />);
+      render(<Harness />);
       await user.click(input());
 
       await user.keyboard('{ArrowDown}{ArrowDown}{ArrowDown}{ArrowUp}');
@@ -703,7 +726,7 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
 
     it('Búsqueda CA-15: al cambiar el texto conserva los resultados con aria-busy y sin opción activa', async () => {
       const user = setup();
-      render(<GlobalSearch />);
+      render(<Harness />);
       await typeAndSettle(user, 'ana');
       await screen.findByRole('option', { name: /Ana Gómez/ });
       await user.keyboard('{ArrowDown}');
@@ -727,13 +750,14 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
         ),
       );
       const user = setup();
-      render(<GlobalSearch />);
+      render(<Harness />);
       await typeAndSettle(user, 'ana');
 
       expect(
         await screen.findByRole('group', { name: /^Suscriptores\s*,\s*5 de 12$/ }),
       ).toBeInTheDocument();
       expect(screen.getByText('Hay 7 más. Afina la búsqueda para verlos.')).toBeInTheDocument();
+      await waitDebounce(100);
       expect(screen.getByRole('status')).toHaveTextContent('5 resultados en 1 grupo');
     });
 
@@ -744,7 +768,7 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
           new Promise((resolve) => (release = () => resolve(remoteResponse(query)))),
       );
       const user = setup();
-      render(<GlobalSearch />);
+      render(<Harness />);
       await typeAndSettle(user, 'ana');
       expect(screen.getByRole('status')).toBeEmptyDOMElement();
 
@@ -756,7 +780,7 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
 
     it('Esc cierra la lista y conserva el texto; con la lista cerrada borra el texto', async () => {
       const user = setup();
-      render(<GlobalSearch />);
+      render(<Harness />);
       await user.click(input());
       await user.type(input(), 'ana');
 
@@ -769,8 +793,8 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
     });
 
     it('Ctrl+K abre la búsqueda y enfoca el campo; fuera de Apple el atajo dice Ctrl', async () => {
-      render(<GlobalSearch />);
-      expect(screen.getByText('Ctrl')).toBeInTheDocument();
+      render(<Harness />);
+      expect(screen.getByText('Ctrl K')).toBeInTheDocument();
       expect(document.activeElement).not.toBe(input());
 
       await act(async () => {
@@ -780,29 +804,58 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
       await waitFor(() => expect(document.activeElement).toBe(input()));
     });
 
-    it('limpia el texto, cierra el popover y avisa con onNavigate al cambiar de ruta', async () => {
+    it('limpia el texto y cierra el popover al cambiar de ruta', async () => {
       const user = setup();
-      const onNavigate = jest.fn();
-      const { rerender } = render(<GlobalSearch onNavigate={onNavigate} />);
+      const { rerender } = render(<Harness />);
       await user.click(input());
       await user.type(input(), 'ana');
       expect(input()).toHaveValue('ana');
 
       pathnameMock = '/dashboard/users';
       searchParamsMock = new URLSearchParams('search=ana');
-      expect(onNavigate).not.toHaveBeenCalled();
       expect(input()).toHaveAttribute('aria-expanded', 'true');
-      rerender(<GlobalSearch onNavigate={onNavigate} />);
+      rerender(<Harness />);
 
       await waitFor(() => expect(input()).toHaveValue(''));
       expect(input()).toHaveAttribute('aria-expanded', 'false');
       expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
-      expect(onNavigate).toHaveBeenCalledTimes(1);
+    });
+
+    it('con la hoja abierta, un cambio de ruta la cierra y limpia el texto', async () => {
+      Object.defineProperty(window, 'matchMedia', {
+        configurable: true,
+        writable: true,
+        value: jest.fn().mockReturnValue({
+          matches: false,
+          addEventListener: jest.fn(),
+          removeEventListener: jest.fn(),
+        }),
+      });
+      try {
+        const user = setup();
+        const { rerender } = render(<Harness />);
+        await user.click(screen.getByRole('button', { name: 'Buscar' }));
+        const dialog = screen.getByRole('dialog', { name: 'Buscar' });
+        await user.type(within(dialog).getByRole('combobox'), 'ana');
+        expect(within(dialog).getByRole('combobox')).toHaveValue('ana');
+
+        pathnameMock = '/dashboard/users';
+        searchParamsMock = new URLSearchParams('search=ana');
+        rerender(<Harness />);
+
+        await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+        await user.click(screen.getByRole('button', { name: 'Buscar' }));
+        expect(
+          within(screen.getByRole('dialog', { name: 'Buscar' })).getByRole('combobox'),
+        ).toHaveValue('');
+      } finally {
+        Reflect.deleteProperty(window, 'matchMedia');
+      }
     });
 
     it('«Borrar búsqueda» limpia el campo y devuelve el foco', async () => {
       const user = setup();
-      render(<GlobalSearch />);
+      render(<Harness />);
       await user.click(input());
       await user.type(input(), 'ana');
 
@@ -816,7 +869,7 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
   describe('contraste y tamaño', () => {
     it('Búsqueda CA-11: ningún texto usa gray-400, ni en claro ni en oscuro', async () => {
       const user = setup();
-      const { container } = render(<GlobalSearch />);
+      const { container } = render(<Harness />);
       await user.click(input());
       await user.type(input(), 'ana');
       await waitDebounce();
@@ -824,32 +877,34 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
       await user.keyboard('{ArrowDown}');
 
       expect(container.innerHTML).not.toContain('gray-400');
-      expect(input()).toHaveClass('placeholder:text-gray-500');
+      // El color del marcador lo fija `Input` (primitive); aquí solo se vigila que no vuelva gray-400.
     });
 
     it('Búsqueda CA-11: la opción activa se marca con barra y anillo, no solo con color', async () => {
       const user = setup();
-      render(<GlobalSearch />);
+      render(<Harness />);
       await typeAndSettle(user, 'ana');
       await screen.findByRole('option', { name: /Ana Gómez/ });
       await user.keyboard('{ArrowDown}');
 
       const active = screen.getByRole('option', { selected: true });
-      expect(active).toHaveClass('ring-2', 'bg-iwana-surface-soft');
+      // Fondo y anillo son variantes `aria-selected:` de la primitive (`listboxOptionClassName`); la barra es un nodo.
+      expect(active.className).toMatch(/aria-selected:ring-2/);
+      expect(active.className).toMatch(/aria-selected:bg-iwana-surface-soft/);
       expect(active.querySelector('span[aria-hidden="true"].bg-iwana-secondary')).not.toBeNull();
     });
 
-    it('Búsqueda CA-12: filas, borrar y cerrar miden 44 px en móvil y 24 px como mínimo en escritorio', async () => {
+    it('Búsqueda CA-12: cada fila mide 44 px como mínimo', async () => {
       const user = setup();
-      render(<GlobalSearch />);
+      render(<Harness />);
       await typeAndSettle(user, 'ana');
       await screen.findByRole('option', { name: /Ana Gómez/ });
 
       for (const option of screen.getAllByRole('option')) {
         expect(option).toHaveClass('min-h-11');
       }
-      const clear = screen.getByRole('button', { name: 'Borrar búsqueda' });
-      expect(clear).toHaveClass('h-11', 'w-11', 'lg:h-8', 'lg:w-8');
+      // El tamaño del botón «Borrar búsqueda» (icon-sm) lo cubre la spec de `Button` en `@iwana/ui`.
+      expect(screen.getByRole('button', { name: 'Borrar búsqueda' })).toBeInTheDocument();
     });
   });
 
@@ -862,7 +917,7 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
 
     it('Búsqueda CA-16: una sola consulta por texto, con el término y el límite, sin pedir grupos', async () => {
       const user = setup();
-      render(<GlobalSearch />);
+      render(<Harness />);
       await typeAndSettle(user, 'ana');
       await screen.findByRole('option', { name: /Ana Gómez/ });
 
@@ -872,7 +927,7 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
 
     it('Búsqueda CA-19: el portal envía el teléfono tal como se escribió; el servidor lo normaliza', async () => {
       const user = setup();
-      render(<GlobalSearch />);
+      render(<Harness />);
       await typeAndSettle(user, '300 000 0000');
 
       expect(searchMock).toHaveBeenCalledWith('300 000 0000', 5, expect.any(Object));
@@ -886,7 +941,7 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
         }),
       );
       const user = setup();
-      render(<GlobalSearch />);
+      render(<Harness />);
       await typeAndSettle(user, '10.000.001');
 
       const best = await screen.findByRole('group', { name: 'Mejor coincidencia' });
@@ -910,10 +965,10 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
         ),
       );
       const user = setup();
-      render(<GlobalSearch />);
+      render(<Harness />);
       await typeAndSettle(user, 'CUN-2026-0001');
 
-      expect(await screen.findByRole('option', { name: /CUN-2026-0001, Ticket/ })).toBeVisible();
+      expect(await screen.findByRole('option', { name: /CUN-2026-0001\s*,\s*Caso/ })).toBeVisible();
       await user.keyboard('{Enter}');
       expect(pushMock).toHaveBeenCalledWith(`/dashboard/assurance/tickets/${fixtureId(3)}`);
     });
@@ -921,7 +976,7 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
     it('Búsqueda CA-20: un documento incompleto no encuentra nada y explica que se busca con el número completo', async () => {
       respondWith();
       const user = setup();
-      render(<GlobalSearch />);
+      render(<Harness />);
       await typeAndSettle(user, '1000');
 
       expect(
@@ -949,16 +1004,16 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
         ]),
       );
       const user = setup();
-      render(<GlobalSearch />);
+      render(<Harness />);
       await typeAndSettle(user, 'carlos perez');
 
       const rows = await screen.findAllByRole('option', { name: /Carlos Pérez/ });
-      expect(new Set(rows.map((row) => row.getAttribute('aria-label'))).size).toBe(3);
-      expect(rows.map((row) => row.getAttribute('aria-label'))).toEqual([
-        'Carlos Pérez, Suscriptor, Persona natural · Bogotá · Doc. ···1111, Activo',
-        'Carlos Pérez, Suscriptor, Persona natural · Cali · Doc. ···2222, Activo',
-        'Carlos Pérez, Suscriptor, Persona natural · Doc. ···3333, Activo',
-      ]);
+      // `ListboxOption` no lleva `aria-label`: el nombre sale del contenido (título, tipo, estado, detalle).
+      const texts = rows.map(rowText);
+      expect(new Set(texts).size).toBe(3);
+      expect(texts[0]).toMatch(/Persona natural · Bogotá · Doc\. ···1111/);
+      expect(texts[1]).toMatch(/Persona natural · Cali · Doc\. ···2222/);
+      expect(texts[2]).toMatch(/Persona natural · Doc\. ···3333/);
       expect(screen.queryByRole('option', { selected: true })).not.toBeInTheDocument();
       expect(screen.queryByRole('group', { name: 'Mejor coincidencia' })).not.toBeInTheDocument();
 
@@ -976,7 +1031,7 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
         ]),
       );
       const user = setup();
-      render(<GlobalSearch />);
+      render(<Harness />);
       await typeAndSettle(user, '3000000000');
 
       const rows = await screen.findAllByRole('option', { name: /Ana Gómez/ });
@@ -995,13 +1050,11 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
       ]);
       respondWith(okGroup('opportunity', [opportunityItem()]));
       const user = setup();
-      render(<GlobalSearch />);
+      render(<Harness />);
       await typeAndSettle(user, 'carlos');
 
       await screen.findByRole('option', { name: /Carlos Pérez/ });
-      expect(
-        screen.queryByRole('group', { name: /Tickets|^Suscriptores/ }),
-      ).not.toBeInTheDocument();
+      expect(screen.queryByRole('group', { name: /Casos|^Suscriptores/ })).not.toBeInTheDocument();
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
       expect(screen.queryByText(/acceso|permiso|ocult/i)).not.toBeInTheDocument();
     });
@@ -1010,7 +1063,7 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
       // «Operaciones» se ve con solo leer tareas, pero sin lectura de órdenes no hay qué buscar ahí.
       mockAccess(UserRole.TECHNICIAN, [AccessPermissionKey.OPERATIONS_TASKS_READ_OWN]);
       const user = setup();
-      render(<GlobalSearch />);
+      render(<Harness />);
       await user.click(input());
 
       expect(screen.getByText('Ve directo a un módulo.')).toBeVisible();
@@ -1018,7 +1071,7 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
       await waitDebounce();
 
       expect(searchMock).not.toHaveBeenCalled();
-      expect(screen.getByRole('option', { name: /^Operaciones, Módulo/ })).toBeVisible();
+      expect(screen.getByRole('option', { name: /^Operaciones\s*,\s*Módulo/ })).toBeVisible();
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     });
 
@@ -1029,7 +1082,7 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
         }),
       );
       const user = setup();
-      render(<GlobalSearch />);
+      render(<Harness />);
       await typeAndSettle(user, '3000000000');
       await screen.findByRole('group', { name: 'Mejor coincidencia' });
       await expectNoAxeViolations();
@@ -1058,13 +1111,12 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
         ]),
       );
       const user = setup();
-      render(<GlobalSearch />);
+      render(<Harness />);
       await typeAndSettle(user, 'ana');
 
       const row = await screen.findByRole('option', { name: /Suscriptor anonimizado/ });
-      expect(row).toHaveAttribute(
-        'aria-label',
-        'Suscriptor anonimizado, Suscriptor, Persona natural · Doc. ···0001, Activo',
+      expect(rowText(row)).toMatch(
+        /Suscriptor anonimizado.*Suscriptor.*Activo.*Persona natural · Doc\. ···0001/,
       );
       const rendered = `${row.textContent} ${row.innerHTML}`;
       expect(rendered).not.toMatch(/Bogotá|Sin ubicación|10\.?000\.?001|•/);
@@ -1081,7 +1133,7 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
         okGroup('user', [userItem()]),
       );
       const user = setup();
-      render(<GlobalSearch />);
+      render(<Harness />);
       await typeAndSettle(user, 'ana');
       await screen.findByRole('option', { name: /Ana Gómez/ });
 
@@ -1126,7 +1178,7 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
         ),
       );
       const user = setup();
-      render(<GlobalSearch />);
+      render(<Harness />);
       await typeAndSettle(user, 'ana');
       await screen.findByRole('group', { name: 'Mejor coincidencia' });
 
@@ -1135,7 +1187,7 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
       ).toEqual([
         'Mejor coincidencia',
         'Suscriptores',
-        'Tickets, 5 de 12',
+        'Casos, 5 de 12',
         'Contratos',
         'Oportunidades',
         'Órdenes de trabajo',
@@ -1155,7 +1207,7 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
         ),
       );
       const user = setup();
-      render(<GlobalSearch />);
+      render(<Harness />);
       await typeAndSettle(user, 'FAC-0001');
 
       await screen.findByRole('option', { name: /Ana Gómez/ });
@@ -1168,7 +1220,7 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
     it('Búsqueda CA-30: el error de factura, que no tiene destino por id, no se pinta', async () => {
       respondWith(okGroup('subscriber', [subscriberItem()]), failedGroup('invoice', 'timeout'));
       const user = setup();
-      render(<GlobalSearch />);
+      render(<Harness />);
       await typeAndSettle(user, 'FAC-0001');
 
       await screen.findByRole('option', { name: /Ana Gómez/ });
@@ -1188,15 +1240,15 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
         ]),
       );
       const user = setup();
-      render(<GlobalSearch />);
+      render(<Harness />);
       await typeAndSettle(user, 'laura');
 
       expect(await screen.findByRole('group', { name: 'Usuarios' })).toBeVisible();
       const row = screen.getByRole('option', {
-        name: /Laura Ríos.*Usuario.*Administrador.*Activo/,
+        name: /Laura Ríos\s*,\s*Usuario\s*,\s*Activo\s*,\s*Administrador/,
       });
       const unnamed = screen.getByRole('option', {
-        name: /Usuario sin nombre.*Usuario.*Técnico de campo.*Suspendido/,
+        name: /Usuario sin nombre\s*,\s*Usuario\s*,\s*Suspendido\s*,\s*Técnico de campo/,
       });
       expect(row).toHaveAttribute('href', `/dashboard/users?abrir=${fixtureId(8)}`);
       expect(unnamed).toHaveAttribute('href', `/dashboard/users?abrir=${fixtureId(9)}`);
@@ -1210,14 +1262,14 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
       useAuthMock.mockReturnValue({ user: null, isLoading: true });
       respondWith(okGroup('user', [userItem()]));
       const user = setup();
-      const { rerender } = render(<GlobalSearch />);
+      const { rerender } = render(<Harness />);
       await typeAndSettle(user, 'laura');
 
       expect(searchMock).not.toHaveBeenCalled();
       expect(screen.queryByText(/No encontramos resultados/)).not.toBeInTheDocument();
 
       useAuthMock.mockReturnValue({ user: { role: UserRole.ADMIN }, isLoading: false });
-      rerender(<GlobalSearch />);
+      rerender(<Harness />);
       await waitDebounce();
 
       expect(await screen.findByRole('option', { name: /Laura Ríos/ })).toBeVisible();
@@ -1228,7 +1280,7 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
       // Con permisos vacíos un no ADMIN cae al filtrado estático (tripwire): se da otro permiso.
       mockAccess(UserRole.HR, [AccessPermissionKey.SETTINGS_READ]);
       const user = setup();
-      const { unmount } = render(<GlobalSearch />);
+      const { unmount } = render(<Harness />);
       await user.click(input());
 
       // Sin `users.read` no hay módulo Usuarios ni nada que buscar: solo «Ir a».
@@ -1241,7 +1293,7 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
 
       // Con la clave, un rol distinto de ADMIN también busca usuarios.
       mockAccess(UserRole.HR, [AccessPermissionKey.SETTINGS_READ, AccessPermissionKey.USERS_READ]);
-      render(<GlobalSearch />);
+      render(<Harness />);
       await user.click(input());
       expect(screen.getByText('Busca usuarios, o ve directo a un módulo.')).toBeVisible();
     });
@@ -1249,12 +1301,15 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
     it('Búsqueda DEC-4: con permisos vacíos y un usuario que no es ADMIN rige el filtrado estático del menú (tripwire), no un menú vacío', async () => {
       mockAccess(UserRole.HR, []);
       const user = setup();
-      render(<GlobalSearch />);
+      render(<Harness />);
       await user.click(input());
 
       // Sin permisos conocidos el menú cae al filtrado estático: Inicio y Usuarios (sin techo de rol) se ofrecen.
+      // §3.38: «Ir a» ofrece todas las secciones; aquí se comprueba por búsqueda que Usuarios entra por el filtrado estático.
       expect(screen.getByRole('option', { name: /^Inicio/ })).toBeVisible();
-      expect(screen.getByRole('option', { name: /^Usuarios/ })).toBeVisible();
+      await user.type(input(), 'usuar');
+      await waitDebounce();
+      expect(await screen.findByRole('option', { name: /^Usuarios/ })).toBeVisible();
       // La búsqueda de usuarios sigue atada a `users.read`: la ayuda no los nombra.
       expect(screen.queryByText(/usuarios,/i)).not.toBeInTheDocument();
     });
@@ -1265,7 +1320,7 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
         () => new Promise<PortalSearchResult>((resolve) => (release = resolve)),
       );
       const user = setup();
-      render(<GlobalSearch />);
+      render(<Harness />);
       await user.click(input());
       await user.type(input(), '10000001');
       await user.keyboard('{Enter}');
@@ -1303,7 +1358,7 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
         hasAnyPermission: () => false,
       });
       const user = setup();
-      const { rerender } = render(<GlobalSearch />);
+      const { rerender } = render(<Harness />);
       await user.click(input());
       await user.type(input(), '10000001');
       await user.keyboard('{Enter}');
@@ -1313,7 +1368,7 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
       expect(pushMock).not.toHaveBeenCalled();
 
       mockAccess(UserRole.ADMIN, Object.values(AccessPermissionKey));
-      rerender(<GlobalSearch />);
+      rerender(<Harness />);
       await waitDebounce(1000);
 
       await waitFor(() =>
@@ -1333,7 +1388,7 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
         )
         .mockImplementation(async (query: string) => remoteResponse(query));
       const user = setup();
-      render(<GlobalSearch />);
+      render(<Harness />);
       await user.click(input());
       await user.type(input(), '10000001');
       await user.keyboard('{Enter}');
@@ -1349,7 +1404,7 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
 
     it('Búsqueda CA-46: el límite por minuto avisa con la espera, conserva los resultados previos y no reintenta solo', async () => {
       const user = setup();
-      render(<GlobalSearch />);
+      render(<Harness />);
       await typeAndSettle(user, 'ana');
       await screen.findByRole('option', { name: /Ana Gómez/ });
 
@@ -1364,12 +1419,13 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
       await user.type(input(), 'x');
       await waitDebounce();
 
+      // §3.38 «Límite de uso»: título y descripción a la vista y el texto completo en la región viva.
       const message = 'Hiciste muchas búsquedas seguidas. Podrás volver a buscar en 42 segundos.';
-      // Una vez a la vista y otra en la región en vivo.
-      expect(await screen.findAllByText(message)).toHaveLength(2);
+      expect(await screen.findByText('Podrás volver a buscar en 42 segundos.')).toBeInTheDocument();
+      await waitDebounce(100);
       expect(screen.getByRole('status')).toHaveTextContent(message);
       expect(screen.getByRole('option', { name: /Ana Gómez/ })).toBeInTheDocument();
-      expect(screen.getByRole('listbox')).toHaveAttribute('aria-busy', 'false');
+      expect(screen.getByRole('listbox')).not.toHaveAttribute('aria-busy');
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 
       // Los previos son de otro texto: se ven y se pueden abrir con el ratón, pero el teclado no los toma.
@@ -1383,6 +1439,9 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
       await waitDebounce();
       expect(searchMock).toHaveBeenCalledTimes(1);
       expect(screen.getAllByText(/Podrás volver a buscar en \d+ segundos\./)).toHaveLength(2);
+      expect(screen.getByRole('status')).toHaveTextContent(
+        /Podrás volver a buscar en \d+ segundos\./,
+      );
     });
 
     it('Búsqueda CA-46: el límite por hora dice minutos y recuerda que «Ir a» sigue disponible', async () => {
@@ -1394,15 +1453,21 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
         }),
       );
       const user = setup();
-      render(<GlobalSearch />);
+      render(<Harness />);
       await typeAndSettle(user, 'ventas');
 
       expect(
-        await screen.findAllByText(
-          'Llegaste al límite de búsquedas por documento, teléfono o correo. Podrás volver a buscar en 30 minutos. Mientras tanto, «Ir a» sigue disponible.',
+        await screen.findByText(
+          'Podrás volver a buscar en 30 minutos. Mientras tanto, «Ir a» sigue disponible.',
         ),
-      ).toHaveLength(2);
-      expect(screen.getByRole('option', { name: /Oportunidades, Módulo/ })).toBeInTheDocument();
+      ).toBeInTheDocument();
+      await waitDebounce(100);
+      expect(screen.getByRole('status')).toHaveTextContent(
+        'Llegaste al límite de búsquedas por documento, teléfono o correo.',
+      );
+      expect(
+        screen.getByRole('option', { name: /Oportunidades\s*,\s*Módulo/ }),
+      ).toBeInTheDocument();
       await user.keyboard('{ArrowDown}{Enter}');
       expect(pushMock).toHaveBeenCalledWith('/dashboard/crm/expedientes');
     });
@@ -1415,10 +1480,11 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
         }),
       );
       const user = setup();
-      render(<GlobalSearch />);
+      render(<Harness />);
       await typeAndSettle(user, '3000000000');
       const hourMessage = /Podrás volver a buscar en 30 minutos\./;
-      expect(await screen.findAllByText(hourMessage)).toHaveLength(2);
+      // A la vista y en la región viva, que se escribe 60 ms después de asentarse la consulta.
+      await waitFor(() => expect(screen.getAllByText(hourMessage)).toHaveLength(2));
       expect(searchMock).toHaveBeenCalledTimes(1);
 
       // Otro documento o teléfono: sin consulta y con el aviso a la vista.
@@ -1433,14 +1499,14 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
       await waitDebounce();
       expect(await screen.findByRole('option', { name: /Ana Gómez/ })).toBeInTheDocument();
       expect(searchMock).toHaveBeenCalledTimes(2);
-      expect(screen.queryByText(hourMessage)).not.toBeInTheDocument();
+      await waitFor(() => expect(screen.queryByText(hourMessage)).not.toBeInTheDocument());
 
       // Un correo vuelve a ser identificador personal: se frena de nuevo.
       await user.clear(input());
       await user.type(input(), 'ana@example.test');
       await waitDebounce();
       expect(searchMock).toHaveBeenCalledTimes(2);
-      expect(screen.getAllByText(hourMessage)).toHaveLength(2);
+      await waitFor(() => expect(screen.getAllByText(hourMessage)).toHaveLength(2));
     });
 
     it('un 429 que no es de la búsqueda, o sin ventana legible, y un 503 son un error genérico con «Reintentar»', async () => {
@@ -1451,14 +1517,12 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
       ]) {
         searchMock.mockRejectedValue(failure);
         const user = setup();
-        const { unmount } = render(<GlobalSearch />);
+        const { unmount } = render(<Harness />);
         await typeAndSettle(user, 'ana');
 
-        expect(await screen.findByRole('alert')).toHaveTextContent(
-          'No pudimos completar la búsqueda.',
-        );
+        expect(await screen.findByText('No pudimos completar la búsqueda.')).toBeInTheDocument();
         expect(screen.queryByText(/Podrás volver a buscar/)).not.toBeInTheDocument();
-        expect(screen.getByRole('option', { name: 'Reintentar' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Reintentar' })).toBeInTheDocument();
         unmount();
       }
     });
@@ -1466,9 +1530,9 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
     it('«Reintentar» del error total repite la consulta completa, sin acotar grupos', async () => {
       searchMock.mockRejectedValueOnce(new Error('boom'));
       const user = setup();
-      render(<GlobalSearch />);
+      render(<Harness />);
       await typeAndSettle(user, 'ana');
-      await user.click(await screen.findByRole('option', { name: 'Reintentar' }));
+      await user.click(await screen.findByRole('button', { name: 'Reintentar' }));
       await waitDebounce(0);
 
       expect(searchMock).toHaveBeenCalledTimes(2);
@@ -1479,11 +1543,97 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
     it('una respuesta que no corresponde al texto buscado no se pinta como si lo fuera', async () => {
       searchMock.mockResolvedValue(remoteResponse('otro texto'));
       const user = setup();
-      render(<GlobalSearch />);
+      render(<Harness />);
       await typeAndSettle(user, 'ana');
 
-      expect(await screen.findByRole('alert')).toBeInTheDocument();
+      expect(await screen.findByText('No pudimos completar la búsqueda.')).toBeInTheDocument();
       expect(screen.queryByRole('option', { name: /Ana Gómez/ })).not.toBeInTheDocument();
+    });
+  });
+
+  /**
+   * Control negativo del cierre de C-10 (SECURITY-REVIEW-TRANSVERSAL-XSS-BUSQUEDA-GLOBAL-v1.0), antes en
+   * `GlobalSearchResultItem.spec.tsx`. El título es dato del tenant: viaja como texto o como fragmento
+   * que `SearchHighlight` parsea, y ningún elemento de la carga se materializa.
+   */
+  describe('control negativo de XSS almacenado', () => {
+    const scriptPayload = '<script>window.__xssProbe = true;</script>';
+    const attributePayload = '<img src="x" onerror="window.__xssProbe = true" />';
+    const probe = () => (window as unknown as Record<string, unknown>).__xssProbe;
+
+    afterEach(() => {
+      delete (window as unknown as Record<string, unknown>).__xssProbe;
+    });
+
+    async function renderWithTitle(title: string, query = 'empresa') {
+      respondWith(okGroup('subscriber', [subscriberItem({ title })]));
+      const user = setup();
+      render(<Harness />);
+      await typeAndSettle(user, query);
+      return screen.findByRole('listbox');
+    }
+
+    it('renderiza una carga de script en el título como texto literal', async () => {
+      const listbox = await renderWithTitle(`Empresa ${scriptPayload}`);
+
+      expect(listbox.querySelector('script')).toBeNull();
+      expect(listbox.textContent).toContain(scriptPayload);
+      expect(probe()).toBeUndefined();
+    });
+
+    it('renderiza una carga basada en atributos como texto literal', async () => {
+      const listbox = await renderWithTitle(`Empresa ${attributePayload}`);
+
+      expect(listbox.querySelector('img')).toBeNull();
+      expect(listbox.textContent).toContain(attributePayload);
+      expect(probe()).toBeUndefined();
+    });
+
+    it('un `<mark>` literal en el título se muestra como texto y no se resalta nada', async () => {
+      // `titleSnippetOf` no arma fragmento si el título trae marcas literales: no hay forma de que
+      // un `<mark>` del tenant se confunda con el resaltado.
+      const listbox = await renderWithTitle('Ana <mark>VIP</mark> Gómez', 'gómez');
+
+      expect(listbox.querySelector('mark')).toBeNull();
+      expect(listbox.textContent).toContain('Ana <mark>VIP</mark> Gómez');
+    });
+
+    it('resalta sin distinguir mayúsculas ni tildes y solo el título', async () => {
+      const listbox = await renderWithTitle('María Gómez', 'MARIA');
+
+      expect(Array.from(listbox.querySelectorAll('mark')).map((mark) => mark.textContent)).toEqual([
+        'María',
+      ]);
+    });
+
+    it('mantiene libres de sinks de HTML crudo los directorios del resaltado', () => {
+      // Se compone en tiempo de ejecución para que este archivo no sea su propia coincidencia.
+      // CA-C10-01 / P5 del contrato DS.
+      const sink = ['dangerously', 'SetInnerHTML'].join('');
+      const collect = (directory: string): string[] =>
+        readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
+          const fullPath = join(directory, entry.name);
+          if (entry.isDirectory()) return collect(fullPath);
+          return /\.(ts|tsx)$/.test(entry.name) ? [fullPath] : [];
+        });
+      const uiComponentsDirectory = join(
+        __dirname,
+        '..',
+        '..',
+        '..',
+        '..',
+        '..',
+        'packages',
+        'ui',
+        'src',
+        'components',
+      );
+
+      const offenders = [__dirname, uiComponentsDirectory]
+        .flatMap(collect)
+        .filter((file) => readFileSync(file, 'utf8').includes(sink));
+
+      expect(offenders).toEqual([]);
     });
   });
 });

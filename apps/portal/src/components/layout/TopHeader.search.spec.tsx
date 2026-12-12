@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom';
-import { act, render as renderComponent, screen, waitFor } from '@testing-library/react';
+import { act, render as renderComponent, screen, waitFor, within } from '@testing-library/react';
 import { TooltipProvider } from '@iwana/ui';
 import type { ReactElement } from 'react';
 import userEvent from '@testing-library/user-event';
@@ -74,24 +74,18 @@ describe('TopHeader con la búsqueda real en la hoja móvil', () => {
   it('Búsqueda CA-10: abre la hoja con el combobox real enfocado y Esc la cierra devolviendo el foco', async () => {
     const user = userEvent.setup();
     mockMobileViewport();
-    render(
-      <TopHeader
-        desktopCollapsed={false}
-        setDesktopCollapsed={jest.fn()}
-        mobileOpen={false}
-        setMobileOpen={jest.fn()}
-      />,
-    );
+    render(<TopHeader mobileOpen={false} setMobileOpen={jest.fn()} />);
     const trigger = screen.getByRole('button', { name: 'Buscar' });
 
     await user.click(trigger);
 
     const dialog = screen.getByRole('dialog', { name: 'Buscar' });
-    const combobox = screen.getByRole('combobox', { name: 'Buscar en el portal' });
-    expect(dialog).toContainElement(combobox);
+    // jsdom no evalúa `lg:block`/`lg:hidden`: el campo del encabezado sigue en el DOM junto al de la hoja.
+    const combobox = within(dialog).getByRole('combobox', { name: 'Buscar en el portal' });
     await waitFor(() => expect(combobox).toHaveFocus());
-    expect(screen.getAllByRole('combobox')).toHaveLength(1);
-    expect(screen.getByRole('listbox', { name: 'Resultados de búsqueda' })).toBeInTheDocument();
+    expect(
+      within(dialog).getByRole('listbox', { name: 'Resultados de búsqueda' }),
+    ).toBeInTheDocument();
 
     await user.keyboard('{Escape}');
 
@@ -102,18 +96,13 @@ describe('TopHeader con la búsqueda real en la hoja móvil', () => {
   it('Búsqueda CA-10: elegir un módulo desde la hoja la cierra', async () => {
     const user = userEvent.setup();
     mockMobileViewport();
-    render(
-      <TopHeader
-        desktopCollapsed={false}
-        setDesktopCollapsed={jest.fn()}
-        mobileOpen={false}
-        setMobileOpen={jest.fn()}
-      />,
-    );
+    render(<TopHeader mobileOpen={false} setMobileOpen={jest.fn()} />);
     await user.click(screen.getByRole('button', { name: 'Buscar' }));
-    await waitFor(() => expect(screen.getByRole('combobox')).toHaveFocus());
+    const dialog = screen.getByRole('dialog', { name: 'Buscar' });
+    await waitFor(() => expect(within(dialog).getByRole('combobox')).toHaveFocus());
 
-    await user.click(screen.getByRole('option', { name: /Configuración/ }));
+    // §3.38 «Vacío inicial»: «Ir a» ofrece todas las secciones que el rol ve; se elige una por su nombre.
+    await user.click(within(dialog).getByRole('option', { name: /^Configuración/ }));
 
     await act(async () => undefined);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();

@@ -652,3 +652,411 @@ Código, render real de 15 primitives en claro y oscuro a 1280 y 390 px (compone
 - **Publicación y G6.5 (2026-12-12):** commits `9d608326` (olas 0 y 1), `45219a23` (PNG `chromium-linux`) y `0fae1835` (contrato v2.34 y ADR-112 v1.1), en un push a `main`. CI 48928786275 en **failure**: 1 test rojo de 6142 en el portal (`ui-reuse.arch.spec.ts:39`, base U5 de `DashboardClient.tsx` holgada: 9 frente a 8, porque el commit dejó fuera el import ajeno de `hasPortalMetricSeries`); E2E Web Admin Smoke 48928786273 en success. Corregido en `99ca5672` (base 9 → 8): CI 48958797198 y E2E Web Admin Smoke 48958797280 en **success**. G6.5 en verde. La sesión de la minigráfica, cuando commitee, debe subir esa base a 9 con justificación o importar por otra vía.
 - **Pendientes de ejecución:** PNG `win32` (dueño, Windows); `Chart` v1.0 → área y alto responsivo (antes de adoptar `ChartCard`); `<main>` con `tabIndex={-1}` en el shell (ola 2); «Volver a la lista» con `min-h-11` y `h-14` de `LoginForm` (olas 5/6).
 - **No verificado:** navegador real de los primitives que no renderizó B9 (`Toast`, `Dialog`, `ConfirmDialog`, `ModuleDashboard`, `ChartCard`), Safari/Mac y táctil reales, lector de pantalla, E2E fuera del humo tras los cambios de foco, specs «live», cobertura y la atribución exacta de las altas por bloque. Líneas agregadas y quitadas de la ola no medidas: el árbol mezcla la ola 0 sin commitear y cambios de otras sesiones.
+
+## Ola 2 — Shell
+
+Encargo: `docs/prompts/PROMPT-TRANSVERSAL-LENGUAJE-VISUAL-OLA2-v1.0.md`.
+
+### Línea base (B0)
+
+`gate-verifier`, 2026-12-12, 05:17-05:28, `HEAD` `8efd6785`. Última corrida de CI de `main` (`gh run list --branch main --limit 1`): `E2E Web Admin Smoke`, run 48958797280, success.
+
+**Cambios ajenos sin commitear (otras sesiones, no tocados):** `apps/api/src/modules/crm/attributions/tests/attributions.service.spec.ts`, `apps/api/src/modules/crm/expedientes/dto/create-contact-attempt.dto.ts` y `create-coverage-check.dto.ts`, y en el portal `components/dashboard/DashboardClient.tsx`, `DashboardClient.spec.tsx` y `components/shared/portal-ui.tsx`. Propios de la ola: el plan y los dos prompts de la ola 2.
+
+**Tests** (en serie, `pnpm exec turbo run test --filter=<paquete> --force --concurrency=1 -- --maxWorkers=2`, `Cached: 0 cached, 2 total` en los tres):
+
+| Paquete | Suites | Tests (pasados / fallidos / total) | Skipped | Cobertura | Duración |
+| --- | --- | --- | --- | --- | --- |
+| `@iwana/ui` | 54/54 | 596 / 0 / 596 | 0 | no medida | 10,4 s |
+| `@iwana/web` | 48/48 | 449 / 0 / 449 | 0 | no medida | 27,3 s |
+| `@iwana/portal` | 499/500 (1 falla) | 6142 / 1 / 6144 | 1 | no medida | 353 s |
+
+**E2E** (`pnpm exec playwright test --config e2e/playwright.<app>.config.ts --workers=1 --retries=0`, sin `--update-snapshots`; cada app por separado):
+
+| App | Spec | Pasados | Fallidos | Skipped |
+| --- | --- | --- | --- | --- |
+| web | `web-shell-sidebar-touch-a11y` | 1 | 0 | 0 |
+| web | `web-auth-dashboard` | 6 | 0 | 0 |
+| web | `web-centro-control-portada` | 41 | 0 | 0 |
+| web | `web-platform-users-search` | 1 | 0 | 0 |
+| **web** | **total** | **49** | **0** | **0** |
+| portal | `portal-shell-touch-a11y` | 1 | 0 | 0 |
+| portal | `portal-busqueda-global` | 18 | 0 | 9 |
+| portal | `portal-settings-federated-shell` | 9 | 0 | 0 |
+| portal | `portal-auth-notifications` | 1 | 0 | 0 |
+| portal | `portal-dashboard-empresa` | 47 | 0 | 0 |
+| **portal** | **total** | **76** | **0** | **9** |
+
+Los 9 skipped de `portal-busqueda-global` son los de «API real» (8 de «Búsqueda global — API real» y 1 de «API real: permisos»): la spec los salta por falta de variables `E2E_*` para sembrar la API real. No se ejecutaron; sin evidencia de ellos. No se actualizó ningún snapshot y `git status` no cambió tras las E2E.
+
+**Gate de reutilización, archivos del shell** (`ui-reuse.baseline.json`; los `layout-client.tsx` de las dos apps no tienen entradas: 0 hallazgos):
+
+| Archivo | Portal U1 | Portal U2 | Portal U5 | Web U1 | Web U2 | Web U5 |
+| --- | --- | --- | --- | --- | --- | --- |
+| `layout-client.tsx` | 0 | 0 | 0 | 0 | 0 | 0 |
+| `components/layout/DropdownUser.tsx` | button 1 | 0 | imported 1 | button 1 | 0 | imported 1 |
+| `components/layout/NotificationBell.tsx` | button 1 | 0 | imported 2, portal-ui-import 2 | button 1 | 0 | imported 2 |
+| `components/layout/Sidebar.tsx` | button 3 | 0 | imported 1 | button 1 | 0 | imported 1 |
+| `components/layout/TopHeader.tsx` | button 3 | 0 | imported 2 | button 3 | 0 | imported 2 |
+| `components/layout/PlatformBrandMark.tsx` | no existe | no existe | no existe | 0 | 0 | declared 3 |
+| `components/search/GlobalSearch.tsx` | button 1, input 1 | 1 | imported 1 | input 1 | 1 | imported 1 |
+| `components/search/GlobalSearchOverlay.tsx` | 0 | 1 | 0 | button 1 | 1 | 0 |
+| `components/search/GlobalSearchResultItem.tsx` | 0 | 0 | declared 3 | button 1 | 0 | 0 |
+| **Total** | **button 9, input 1** | **2** | **12** | **button 8, input 1** | **2** | **10** |
+
+Fuera de U1, U2 y U5, el shell arrastra U4: portal `gray` 68 (DropdownUser 5, NotificationBell 9, PageHeader 3, Sidebar 16, TopHeader 1, GlobalSearch 13, GlobalSearchOverlay 15, GlobalSearchResultItem 15), `palette-state` 3, `shadow-arbitrary` 3 y `rounded-arbitrary` 1; web `gray` 94, `palette-state` 14, `shadow-arbitrary` 4 y `rounded-arbitrary` 1.
+
+**Rojo preexistente (1):** `apps/portal/src/architecture/ui-reuse.arch.spec.ts`, «no sube la línea base»: `U5:portal-ui-import components/dashboard/DashboardClient.tsx: 9 supera la línea base de 8`. Causa (leída del diff): `DashboardClient.tsx` tiene cambios sin commitear de otra sesión que agregan la importación `hasPortalMetricSeries` desde `@/components/shared/portal-ui` (el commit `99ca5672` bajó esa línea base a 8 sobre el árbol commiteado). No es del shell ni de la ola; el cierre no puede sumar fallos nuevos a este.
+
+- **Contra el cierre de la ola 1** (54 / 596 · 48 / 449 · 500 / 6144): sin diferencia en suites ni tests de ui, web y portal. Skipped del portal: el mismo de la ola 1 (`InventoryClient.spec.tsx`).
+- **No verificado:** lint, typecheck, cobertura, `pnpm ui:baseline`, las 9 E2E de «API real» de la búsqueda, E2E fuera de las nueve specs del encargo.
+
+### B1 — Menú lateral (`fe-platform`)
+
+- **Primitives (§3.6, §3.37):** `SidebarNav` (aside, cabecera con ranura `badge`, cajón bajo `lg` con `inert`, velo, foco de ida y vuelta, oyente único de `Ctrl/⌘+B`), `SidebarGroup`, `SidebarItem` (+ contador sólido contraído «99+»), `SidebarItemSkeleton`, `SidebarSubmenu` (flyout contraído como divulgación, padre `button`); estado `data-nav` con `SIDEBAR_NAV_BOOTSTRAP_SCRIPT`, `setSidebarCollapsed`, `toggleSidebarCollapsed`, `useSidebarCollapsed`, `getSidebarShortcutKeys`.
+- **Archivos:** nuevos `SidebarNav.tsx` y cinco specs, `lib/layer-stack.spec.tsx`, `lib/sidebar-testing.ts`; modificados `lib/layer-stack.ts` (opción `{ modal: false }`: participa en Escape, sin candado de scroll ni foco de retorno), `Tooltip.tsx` (receta §3.6: `rounded-xl`, `shadow-iwana-overlay`, `dark:bg-iwana-neutral-50`, `sideOffset`), `index.ts`, `ui-reuse.baseline.json` de ui (−2 U4 de `Tooltip`), inventario de `core-components` (330 exportaciones).
+- **Conteo real (verificado por el orquestador):** `@iwana/ui` 60 suites, 688 tests (B0: 54/596). Por el cambio compartido de `Tooltip` y `layer-stack`: web completo 48/449 y 53 specs del portal que montan tooltip, diálogo o shell, 833 tests, en verde.
+- **Para veredicto de B9:** capas no modales en `layer-stack`; aspecto nuevo de todos los `Tooltip`; barra activa contraída `-left-6`/`-left-5.5`; hijo activo `-left-3.25`; aside `lg:sticky lg:h-dvh` con scroll en todo el aside; contador solo `error`/`warning` (el portal usa `primary`: mapear o par sólido nuevo); `SidebarGroup pending` solo en el nombre accesible.
+- **Deuda:** P1 el cajón no atrapa Tab (igual que hoy; el contrato no lo exige); P2 flyout sin `max-height`; P2 `Ctrl+B` con el foco en un padre con subsecciones lo remonta y pierde el foco; P2 línea guía a ~1,5 px del centro del icono; P2 contraste del tooltip oscuro sin medir; P3 script previo al pintado sin nonce de CSP.
+- **No verificado:** navegador (geometría, transiciones, claro/oscuro), `PointerEvent` real, lector de pantalla, capturas de las apps con el `Tooltip` nuevo.
+
+### B2 — Cabecera y marco (`fe-platform`)
+
+- **Primitives (§3.7, §3.4, §3.16, §3.37):** `ShellHeader` (sticky `h-16` con borde, `raised` a `--z-shell-raised`, botón de contraer `max-lg:hidden` con tooltip y `kbd`, botón de menú `lg:hidden`, ranuras `search` y `actions`); `ShellLayout` (rejilla 18 ↔ 5,5 rem por `data-nav`, una transición de 200 ms, orden cabecera → franja → avisos → `<main id="main" tabIndex={-1} isolate>`, desplazamiento del documento); `ShellNoticeRegion` (host `role="region"` «Avisos del sistema», `aria-live="polite"`, siempre montado). `Tooltip` gana `shortcut` (`kbd`).
+- **Archivos:** nuevos `ShellHeader.tsx`, `ShellLayout.tsx` y sus specs; modificados `Tooltip.tsx`, `index.ts` y el inventario de `core-components` (335 exportaciones). `layer-stack.ts` sin cambios.
+- **Conteo real (verificado por el orquestador):** `@iwana/ui` 62 suites, 707 tests. Incluye la prueba de dos capas (cajón + `Dialog`: Escape cierra solo la superior y el foco vuelve en cada paso) y el último recurso de foco a `<main>`.
+- **Para veredicto de B9:** `ShellLayout` y `ShellNoticeRegion` no figuran en §4.1 (marco sin valores nuevos); franja como prop del marco, no del header; rejilla `1fr` con `min-w-0`; `<main>` sin el `lg:rounded-3xl` del portal; `id="main"` (la lámina usa `contenido`); botón de menú sin tooltip.
+- **Para B5/B6:** quitar `overflow-x-hidden` de los layouts (rompe el sticky); el campo de búsqueda trae su `max-w-lg`; un solo `TooltipProvider` en el shell; retirar `headerIconControlClassName` cuando no quede consumidor (`ShellSearchSheet` también lo usa).
+- **No verificado:** transición y sticky en navegador, contraste de la franja `primary-300` en oscuro, `pnpm sync:skills:check`.
+
+### B3 — Campana (`fe-platform`)
+
+- **Primitives (§3.26, §3.38):** `ActivityEventRow` (`<li>`, pastilla de 32 px con los pares de `Badge`, `<time>`, enlace solo con ruta interna validada por `isSafeActivityHref`) y `ActivityEventRowSkeleton`; `ActivityBell` (un nombre con estado, popover `role="dialog"` portalado `w-96 max-w-[calc(100vw-1rem)]`, foco atrapado sin `aria-modal`, Escape y × devuelven el foco, clic fuera y «Ver todo» no, cargando/vacío/error con «Reintentar», `open`/`onOpenChange` controlables para que el shell la cierre al abrir la búsqueda). Se registra en `layer-stack` con `{ modal: false }` y devuelve el foco por su cuenta. El mapa acción → icono y tono y el formato de hora quedan en cada app.
+- **Archivos:** nuevos `ActivityEventRow.tsx`, `ActivityBell.tsx` y sus specs; `index.ts`; inventario de `core-components` (Prettier reformateó la tabla, sin cambio de contenido). `layer-stack.ts` sin cambios.
+- **Conteo real (verificado por el orquestador):** `@iwana/ui` 64 suites, 743 tests; incluye dos capas (campana + `Dialog` real dentro de `ShellLayout`).
+- **Para veredicto de B9:** hora ya formateada por la app; «Ver todo, {destino}» en el nombre accesible; textos por defecto de vacío y error en `ui`; el clic fuera solo cierra si la campana es la capa superior; `txt-strong`/`txt-muted` resueltos a `text-iwana-primary` y `text-iwana-neutral-700`.
+- **Deuda:** media, sin variante larga de `ActivityEventRow` para el historial (ola 3).
+- **No verificado:** navegador, colocación real, lector de pantalla, contraste del popover oscuro.
+
+### B4 — Búsqueda global (`fe-platform`)
+
+- **Primitives (§3.38, §3.7):** `GlobalSearch` (campo desde `lg`, panel §3.10, botón «Buscar» y `ShellSearchSheet` con el mismo árbol bajo `lg`, un `listbox` con grupos y conteo, «Mejor coincidencia», «Ir a», reintento por grupo, doce estados, región viva con 60/300 ms, teclado APG, `open`/`onOpenChange`, `onSheetOpenChange` para `raised`) y `useGlobalSearchShortcut` (oyente único de `Ctrl/⌘+K`; no actúa con capa modal; `preventDefault` solo si abre); tipos `GlobalSearchView`/`Group`/`Row`/`Copy` en `GlobalSearchModel.ts`. `ListboxOption` exporta su receta; `ShellSearchSheet` pasa su Escape a `layer-stack` (`modal: false`): antes un `Dialog` encima no impedía que Escape cerrara la hoja (prueba nueva que falla sin el cambio).
+- **Qué queda en las apps:** espera, cancelación, descarte de respuestas viejas, orden §6.1, cálculo de «Mejor coincidencia», `titleSnippet`, cierre al cambiar de ruta y el cableado campana ↔ búsqueda (la lógica de portal y consola no es idéntica).
+- **Conteo real:** `@iwana/ui` 65 suites, 792 tests (verificado por el orquestador). Retorno: el comentario de `GlobalSearchModel.ts:6` nombraba el sink de HTML crudo y rompía los controles XSS de `GlobalSearchResultItem.spec.tsx` de web y portal (barren `packages/ui/src/components`); reescrito sin tocar las specs: web `search` 3/34 y portal `search` + `layout` 9/266 en verde.
+- **Para veredicto de B9:** «Ir a» como un solo grupo con el área en el detalle; la región viva no cuenta «Ir a»; las filas previas no se deshabilitan mientras carga; `kbd` «Ctrl K» en la primera pintura y «⌘ K» tras montar en Apple; cruzar 1024 px cierra la búsqueda; hoja como capa no modal.
+- **Deuda:** media, cada app debe armar `titleSnippet`; baja, `SearchSnippetPill` deprecado hasta B6; baja, contrastes del resaltado y de `opacity-60` sin medir (riesgo 269).
+- **No verificado:** navegador, posición y `z-index` del panel, lector de pantalla, contraste oscuro.
+
+### B5 — Adopción en el portal (`fe-platform`)
+
+- **Resultado:** `layout-client.tsx` monta `ShellLayout` (un `TooltipProvider`, sin `overflow-x-hidden` ni `<main>` propio); `app/layout.tsx` inserta el script de `data-nav` en `<head>`; `Sidebar.tsx` sobre `SidebarNav`/`Group`/`Item`; `TopHeader.tsx` sobre `ShellHeader` con `GlobalSearch` y `useGlobalSearchShortcut`; `NotificationBell.tsx` queda como envoltorio fino de `ActivityBell` (lo importa `DashboardClient.spec.tsx`, de otra sesión) con el mapa `lib/audit-activity-map.ts` y la regla de permiso del API (403 → sin campana, riesgo 98); `DropdownUser.tsx` solo en lo visual. Borrados `GlobalSearchOverlay.tsx`, `GlobalSearchResultItem.tsx` y su spec (los controles XSS pasan a `GlobalSearch.spec.tsx`). Los cuatro contadores del menú son «en riesgo» y mapean a `error` sin ambigüedad.
+- **Gate del shell (B0 → B5):** U1 `button` 9 → 1 (`DropdownUser`), U1 `input` 1 → 0, U2 2 → 0, U5 12 → 2; U4 `gray` 78 → 0. Base del portal bajada a mano solo a la baja (23 entradas): `pnpm ui:baseline` se niega por el rojo ajeno de `DashboardClient.tsx`.
+- **Specs modificadas (para B8):** `layout/Sidebar.spec.tsx`, `TopHeader.spec.tsx` (reescrita), `TopHeader.search.spec.tsx`, `NotificationBell.spec.tsx` (reescrita), `nav-counters.spec.tsx`, `search/search-model.spec.ts`, `search/GlobalSearch.spec.tsx`, `app/dashboard/layout.spec.tsx`; nuevas `search/search-view.spec.ts` y `lib/audit-activity-map.spec.ts`. Comportamiento que cambia: un `<mark>` literal en un título ya no se interpreta nunca. Fuera del encargo: con 403 o sin módulos buscables y texto escrito, el adaptador devuelve `idle` en lugar de «sin resultados» (CA-4 de la spec de búsqueda).
+- **[BLOQUEO] devueltos a `@iwana/ui` (B4b):** `index.ts` no exportaba `GlobalSearch` ni `GlobalSearchModel` (typecheck del portal rojo); «Ir a» se recortaba a 3 filas también en «Vacío inicial» (§3.38 pide todas).
+- **Hueco de backend (fuera de la ola):** `QueryAuditLogsDto` no tiene `excludeAccessEvents` para el historial de la empresa; la campana filtra `LIST_ACCESS`/`RECORD_ACCESS` en el cliente (`// atajo:`) y puede mostrar menos de 5. Va a `sr-backend`.
+- **Deuda:** P2 ayuda del buscador dependiente de permisos, no el texto fijo de §3.38; P2 tonos antiguos de cuatro acciones en `audit-activity-map` (riesgo 102, prod-ux); P2 la cabecera solo sube a `--z-shell-raised` con la hoja abierta (antes también con el panel de escritorio, §3.7 solo lo pide con la hoja); P3 se quitó el enlace del logo en la cabecera móvil (lo da el cajón).
+- **No verificado:** navegador, E2E (B7), contraste, lint del paquete completo; typecheck y jest con la config oficial quedan para después de B4b.
+
+### B1b y B4b — Correcciones de `@iwana/ui` (`fe-platform`)
+
+B1b lo autorizó el usuario (mensaje de la sesión de la ola 0, 2026-12-12: «Sí, pásalo como B1b después de B5»); B4b son los retornos de B5.
+
+- **B4b-1:** `index.ts` exporta `GlobalSearch` y `GlobalSearchModel` (sin colisiones); el typecheck del portal queda limpio.
+- **B4b-2:** `visibleRows(group, status)`: «Ir a» muestra todas las secciones en «Vacío inicial» y «Corto»; el tope de 3 rige con texto buscado (§3.38). Prueba que falla sin el arreglo.
+- **B1b-1:** bajo `lg`, el cajón abierto es `role="dialog"` `aria-modal="true"` con Tab atrapado (trampa extraída de `ShellSearchSheet` a `lib/focus-trap.ts`); `ShellLayout` expone `useShellContentInert`, que `SidebarNav` llama: cabecera, franja, avisos y `<main>` quedan `inert` y se liberan antes de que `layer-stack` devuelva el foco al botón de menú (Escape, velo y navegación). La prueba de retorno emula que el navegador ignora el foco en `inert` y falla si se invierte el orden.
+- **B1b-2:** `Ctrl/⌘+B` con el foco en un subítem, el chevron o el flyout deja el foco en el padre visible; un segundo `Ctrl/⌘+B` lo deja en el mismo ítem.
+- **Conteo real:** `@iwana/ui` 65 suites, 805 tests; typecheck y lint de ui limpios; typecheck del portal limpio; web `layout` + `search` 7/61 en verde; `pnpm sync:skills:check` OK. Portal `layout` + `search` + `app/dashboard`: 2 rojos esperados (`Sidebar.spec.tsx` busca `complementary` con el cajón abierto; `GlobalSearch.spec.tsx` CA-6 espera 3 filas de «Ir a» en vacío), devueltos a B5. `layer-stack.ts` sin cambios.
+- **Para veredicto de B9:** lectura de «Corto» sin tope; «Cargando» con tope de 3 (salto de 14 a 3 filas al escribir); `role="dialog"` en el `aside` junto a «Navegación principal» (validar con lector); `useShellContentInert` fuera de §4.1.
+- **Deuda:** `Dialog` y `ActivityBell` conservan su propia trampa de Tab (migrar a `lib/focus-trap.ts`).
+- **No verificado:** navegador, lector de pantalla, `checkVisibility` real.
+
+### B6 — Adopción en la consola (`fe-platform`)
+
+- **Resultado:** `layout-client.tsx` monta `ShellLayout` con franja (sin `h-screen overflow-hidden` ni `<main overflow-y-auto>`: desplaza el documento); script de `data-nav` en `app/layout.tsx`; `Sidebar.tsx` sobre `SidebarNav` con los rótulos y permisos de hoy y `Badge` «Plataforma» en la ranura `badge`; `TopHeader.tsx` sobre `ShellHeader` con un solo `GlobalSearch` y `useGlobalSearchShortcut`; `NotificationBell.tsx` es `ActivityBell` sobre el registro de plataforma (sin «Avisos del directorio»). Nuevos `platform-nav.ts` (fuente única del menú y de «Ir a»), `search-view.ts`, `lib/platform-activity-map.ts`, `search-test-fixtures.ts`, `TopHeader.spec.tsx`. Borrados `GlobalSearchOverlay.tsx`, `GlobalSearchResultItem.tsx` y su spec (controles XSS movidos a `GlobalSearch.spec.tsx` y `SearchXssChainPoC.spec.tsx`).
+- **Conteo real (verificado por el orquestador):** `@iwana/web` 48 suites, 461 tests (B0: 48/449); typecheck limpio; lint 0 errores (7 avisos previos, ninguno en archivos tocados).
+- **Gate del shell (B0 → B6):** U1 `button` 8 → 1 (`DropdownUser`), `input` 1 → 0, U2 2 → 0, U5 10 → 4 (`DropdownUser` 1, `PlatformBrandMark` 3); U4 del shell en 0. Base de web bajada con el motor solo sobre `apps/web`, solo a la baja.
+- **Specs modificadas (para B8):** `Sidebar.spec.tsx` (landmarks y clases → §3.6/§3.37; Escape del cajón y tooltip contraído pasan a las specs del primitive), `NotificationBell.spec.tsx` y `search/GlobalSearch.spec.tsx` (reescritas), `SearchXssChainPoC.spec.tsx` (renderiza la fila real), `layout.spec.tsx` (+1).
+- **Huecos de backend (fuera de la ola; `sr-backend` con `sec-eng`):** `/search/global` sigue enviando el correo en `subtitle`, en `title` sin nombre y en `route` (el cliente lo quita de la fila, pero el dato viaja al navegador); sin señal de coincidencia exacta («Mejor coincidencia» no construible), sin límites ni auditoría de la consulta ni «N suscriptores» (riesgo 259); estado y rol llegan como texto en inglés o mayúsculas y se remapean con heurística; «Coincide el correo» se infiere del resaltado.
+- **Decisiones del dueño abiertas:** dos «Plataforma» en el aside (etiqueta de marca y rótulo de Ajustes, riesgo 233); «Ver todo» dice «Registro de actividad» y el menú «Historial de cambios»; área de «Ir a» inferida («Página principal» y «Plataforma»).
+- **Deuda:** P2 duplicación portal/consola (`foldText`, `titleSnippetOf`, «Ir a», esqueleto del hook, mapa de actividad); P2 `PlatformBrandMark` con 3 U5; P2 la clave de plegado pasa a la compartida y la preferencia se reinicia una vez; P3 claves `PLATFORM_UI_COPY.shell.*` sin consumidor.
+- **No verificado:** navegador, E2E, pantallas que dependieran del `<main overflow-y-auto>` anterior, lector de pantalla.
+
+### B7 — Gate y E2E (`sr-qa`)
+
+- **E2E (`--workers=1 --retries=0`):** web 57 pasados, 1 fallido (B0: 49/49; suma `admin-bootstrap` y la spec nueva); portal 112 pasados, 5 fallidos, 9 skipped de «API real» (B0: 76 + 9 skipped).
+- **[DEFECTO B2] P1:** a 390 px el documento mide 854 px (1150 px a 1024) en `/dashboard/settings/organization`: los `span.sr-only` absolutos de la tabla (`OrganizationSettingsClient.tsx:812-813`) escapan del `overflow-x-auto`, y `ShellLayout` ya no lleva el `overflow-x-hidden` que lo tapaba. Afecta a toda tabla con `sr-only` en un contenedor con desplazamiento horizontal; la spec solo miraba `body`. Devuelto a `fe-platform` (recorte `overflow-x-clip` en la columna del shell).
+- **[DEFECTO B1] P2:** el enlace de marca del cajón mide 32 px con puntero grueso (`SidebarNav.tsx:~969`); rompe CA-T1 de web y los 44 px del portal. Devuelto a `fe-platform`.
+- **Specs ajustadas (para B8), §3.6, §3.7, §3.38:** `web-shell-sidebar-touch-a11y` (cajón `dialog`, `hasTouch`), `web-centro-control-portada` (CA-PP2-03 un `listbox`; CA-PP-06 y CA-PP2-04 con los dos GET a `/platform-audit-logs`), `portal-auth-notifications` (campana «Actividad reciente»), `portal-busqueda-global` (hoja con `hasTouch`, `Alert` sin `role` en el panel, «Reintentar» fuera del `listbox`), `portal-shell-touch-a11y` (`hasTouch`, permiso `audit.logs.read`, marca medida en el cajón), `portal-settings-organization-ui` (`scrollTo(0,0)` antes de la captura completa: el documento es ahora el que desplaza); `e2e/r41-shards.json` con la spec nueva del portal (gate de reparto 23/23; `baseline.passed` sin tocar, es de `plat-ops`).
+- **E2E nuevas:** `web-shell-navegacion.spec.ts` (9/9) y `portal-shell-navegacion.spec.ts` (9): contraer con botón y `Ctrl+B` con persistencia, exclusiones del atajo, tooltip por teclado, cajón a 390 px modal con foco atrapado y retorno, cruzar 1024 px, Escape con dos capas, campana, `Ctrl+K` (panel, hoja y sin efecto con el cajón abierto), cabecera de 64 px sticky, `main#main[tabindex=-1]`, desplazamiento del documento en una pantalla larga de web. Flyout contraído no ejecutable: ninguna app monta `SidebarSubmenu` (lo cubre su spec de `@iwana/ui`).
+- **PNG `chromium-linux` regenerados (8):** `portal-settings-access-ui` 6 y `organization-desktop` 2 (cabecera 69 → 64 px, aside, campana, `Tooltip`). No se regeneraron `organization-mobile`/`tablet` (fijarían el desborde). `win32` para el dueño.
+- **Gate `src/architecture`:** web 2/2 suites, 5/5; portal rojo solo por el U5 ajeno de `DashboardClient.tsx`. Ninguna base del shell subió.
+- **No verificado:** resto de la suite E2E, lector de pantalla, contraste oscuro, PNG `win32`.
+
+#### Segunda corrida
+
+Tras el cambio de `fe-platform` en `@iwana/ui` (`ShellLayout.tsx:71` con `overflow-x-clip` en la columna del contenido; `SidebarNav.tsx:969` con `pointer-coarse:min-h-11 pointer-coarse:min-w-11` en el enlace de marca). Todo en serie, `--workers=1 --retries=0`, sin código de producción tocado.
+
+- **[DEFECTO B1] cerrado:** `web-shell-sidebar-touch-a11y` 1/1 y `portal-shell-touch-a11y` (`hitboxes ≥ 44 px`) pasan.
+- **[DEFECTO B2/B5] sigue abierto: el arreglo no recorta el desborde.** Ancho medido de `document.documentElement.scrollWidth` en `/dashboard/settings/organization`:
+
+  | Ventana | `scrollWidth` | `clientWidth` | Cabecera con `scrollY` 600 |
+  | --- | --- | --- | --- |
+  | 390 px | 854 | 390 | `top` 0, alto 64 (sticky) |
+  | 1024 px | 1150 | 1024 | `top` 0, alto 64 (sticky) |
+  | 1440 px | 1440 | 1440 | `top` 0, alto 64 (sticky) |
+
+  Causa: los dos `span.sr-only` absolutos de la tabla (derecha en 731 y 854 px) tienen como bloque contenedor el inicial, porque ninguno de sus ancestros está posicionado (la columna calcula `overflow-x: clip` y `position: static`). Un `overflow` en un ancestro no posicionado no recorta a un descendiente absoluto. Hace falta `relative` en la columna de `ShellLayout` o en el contenedor `overflow-x-auto` de la tabla (`OrganizationSettingsClient.tsx:812-813`), o que el `sr-only` de la tabla quede dentro de un contenedor posicionado.
+- **PNG `organization-{mobile,tablet}-{light,dark}`: no regenerados**, porque el desborde sigue y fijarían 854 y 1150 px como línea base. Siguen rojos (4).
+- **Efecto lateral del cambio:** `portal-settings-access-ui` `tablet light` y `tablet dark` pasaron a rojo (566 y 683 px distintos, mismo tamaño 1024 × 1194, determinista en dos corridas). Es una diferencia de glifos en la tabla de perfiles, sin cambio de maquetación. No se regeneraron: queda para decidir si se aceptan con la corrección del desborde.
+- **Ajuste de prueba propio:** `web-shell-navegacion` y `portal-shell-navegacion` (caso del marco) rechazaban cualquier `overflow` no `visible` en los ancestros de `<main>`; ahora aceptan `clip` en el eje X, que no crea contenedor de scroll ni rompe `sticky`. Con eso ambos casos pasan.
+- **Conteos finales:** web 58/58 (`web-shell-sidebar-touch-a11y`, `web-auth-dashboard`, `web-centro-control-portada`, `web-platform-users-search`, `admin-bootstrap`, `web-shell-navegacion` 9/9). Portal 111 pasan, 6 fallan (4 de `organization-ui` mobile/tablet y 2 de `access-ui` tablet), 9 skipped de «API real»; `portal-shell-navegacion` 9/9.
+- **No verificado:** PNG `win32`, lector de pantalla, contraste oscuro, resto de la suite E2E.
+
+#### Tercera corrida
+
+Tras `relative` junto a `overflow-x-clip` en la columna de `ShellLayout` (`ShellLayout.tsx:72`). Todo en serie, `--workers=1 --retries=0`, sin código de producción tocado.
+
+- **[DEFECTO B2/B5] cerrado.** `document.documentElement.scrollWidth` en `/dashboard/settings/organization`, con la cabecera medida tras desplazar a `scrollY` 600:
+
+  | Ventana | `scrollWidth` | `clientWidth` | Cabecera |
+  | --- | --- | --- | --- |
+  | 390 px | 390 | 390 | `top` 0, alto 64 (sticky) |
+  | 1024 px | 1024 | 1024 | `top` 0, alto 64 (sticky) |
+  | 1440 px | 1440 | 1440 | `top` 0, alto 64 (sticky) |
+
+- **PNG `chromium-linux` regenerados (6) y confirmados con una corrida sin `--update-snapshots`:**
+  - `organization-{mobile,tablet}-{light,dark}` (4): el documento mide 390 × 4103 px y 1024 × 2935 px (antes 854 y 1150 de ancho por el desborde); la tabla de sedes desplaza dentro de su tarjeta. Cambia además el shell (cabecera de 64 px, aside, campana, `Tooltip`).
+  - `access-tablet-{light,dark}` (2): `access-ui` tablet seguía rojo sin actualizar (1946 y 2463 px distintos, mismo tamaño 1024 × 1194, sin movimiento de bloques visible); es diferencia de glifos tras el `relative` y el recorte de la columna. Regenerados por instrucción; `ds-owner` los juzga en B9.
+- **Conteos finales:** web 58/58 (`web-auth-dashboard` 6, `web-centro-control-portada` 41, `web-platform-users-search` 1, `web-shell-navegacion` 9, `web-shell-sidebar-touch-a11y` 1) más `web/admin-bootstrap` 1/1 aparte. Portal 117 pasan, 0 fallan, 9 skipped de «API real» (`portal-busqueda-global` 27, `portal-dashboard-empresa` 47, `portal-settings-access-ui` 13, `portal-settings-organization-ui` 11, `portal-settings-federated-shell` 9, `portal-shell-navegacion` 9, `portal-settings-branding-smoke` 6, `portal-login-branding` 2, `portal-auth-notifications` 1, `portal-shell-touch-a11y` 1).
+- **Corrección a corridas anteriores:** `admin-bootstrap` vive en `e2e/tests/web/admin-bootstrap.spec.ts`, fuera del patrón de las corridas previas (filtro por `e2e/tests/admin-bootstrap.spec.ts`, sin coincidencia); se corrió por separado en esta pasada.
+- **No verificado:** PNG `win32`, lector de pantalla, contraste oscuro, resto de la suite E2E, el gate `src/architecture` tras los cambios de `@iwana/ui` (último dato: web verde y portal rojo solo por el U5 ajeno de `DashboardClient.tsx`).
+
+### B8 — Revisión de pruebas (`test-change-reviewer`)
+
+Solo lectura; `git diff HEAD` de las specs existentes modificadas o borradas de B1-B7 (no las nuevas; sin `DashboardClient.spec.tsx`). Corridas aisladas en serie, `--maxWorkers=2`: portal `search` + `NotificationBell` + `TopHeader` ×2 + `nav-counters` + `Sidebar` + `app/dashboard/layout` 9 suites / 255 tests en verde; web `search` + `NotificationBell` + `Sidebar` 4 / 57 y `(protected)/layout` 4 tests; ui `ShellSearchSheet` 4 tests. No corrí Playwright.
+
+**Veredicto: condicionado.** Los ajustes de rótulos, roles, clases y estructura los exige el contrato v2.34 (§3.4, §3.6, §3.7, §3.16 req. 4, §3.26, §3.37, §3.38). Los controles XSS de búsqueda sobreviven en las dos apps, la regla de permiso de la campana (riesgo 98) y la exclusión de consultas de acceso están cubiertas. Quedan 3 **posibles regresiones** (Media) sin regla que las justifique y 8 hallazgos Bajos; las Medias no deben cerrarse sin respuesta de `fe-platform` o decisión de AI-EM-ARCH.
+
+| Spec | Cambio | Motivo en producción | Regla | Veredicto |
+| --- | --- | --- | --- | --- |
+| portal `app/dashboard/layout.spec.tsx` | velo `.fixed` → estado `mobileOpen`; `<main tabindex=-1>`, un solo `<main>`, sin `overflow-x-hidden`, región «Avisos del sistema» | `ShellLayout` y `SidebarNav` | §3.4, §3.6, §3.16 req. 4; el velo lo cubre `SidebarNav.spec.tsx:126-132` | justificado |
+| portal `Sidebar.spec.tsx` | cajón = `dialog` modal; borde `border-line`; icono `neutral-700`; contador `error`; plegado por clase `hidden` | `SidebarNav` | §3.6 (aside, ítem, contador, cajón B1b) | justificado, salvo CA-12 (hallazgo 2) |
+| portal `TopHeader.spec.tsx` | reescrita: de 15 casos a 6 | `ShellHeader` + cableado campana ↔ búsqueda | §3.7, §3.38 | posible regresión (hallazgo 1) |
+| portal `TopHeader.search.spec.tsx` | un combobox → `within(dialog)`; clic en la primera opción | `GlobalSearch` único en `@iwana/ui` | §3.38 (una sola búsqueda) | justificado (hallazgo 9) |
+| portal `NotificationBell.spec.tsx` | «Notificaciones» → «Actividad reciente»; sin punto, sin amber | `ActivityBell` | §3.26, §3.38; riesgo 98 | justificado (hallazgo 8) |
+| portal `nav-counters.spec.tsx` | nombre con «,»; punto → contador sólido `bg-error-700` | `SidebarItem` | §3.6 «Contador contraído» (`error`/`warning`); gana sobre la spec 2026-11-30 §2 (`primary`, punto) | justificado |
+| portal `GlobalSearch.spec.tsx` | `Harness`; un grupo «Ir a»; error total como `Button`; límite como `Alert`; XSS migrado | `GlobalSearch` de `@iwana/ui` | §3.38 | justificado, salvo hallazgos 3, 4, 5, 6 |
+| portal `search-model.spec.ts` | `buildSearchView` → `buildGlobalSearchView`; borra `rateLimitMessage` | modelo de vista | §3.38 | justificado (hallazgo 4) |
+| portal `GlobalSearchResultItem.spec.tsx` (borrada) | 12 casos | fila → `ListboxOption` | §3.38 | casos 1-11 migrados; falta Ctrl/⌘+clic (hallazgo 3) |
+| web `(protected)/layout.spec.tsx` | +1 caso (franja, un `<main>`, sin `overflow`) | `ShellLayout` | §3.37, §3.6 | justificado (aditivo) |
+| web `NotificationBell.spec.tsx` | E-2, L-8 y «orden del servidor» salen; entran 9 casos de actividad | `ActivityBell` sobre `platform-audit-logs` | §3.38 «Sale de la campana» (retira «Avisos del directorio»); `list({limit:5, excludeAccessEvents:true})` en `:76` | justificado |
+| web `Sidebar.spec.tsx` | aside `complementary` + clases → `SidebarNav`; Escape y tooltip pasan al primitive | `SidebarNav` | §3.6, §3.37 | justificado (hallazgos 7, 10) |
+| web `GlobalSearch.spec.tsx` | reescrita (`Harness`, un listbox, error sin texto del servidor) | `GlobalSearch` | §3.38 (retira error crudo y `listbox` por grupo) | justificado (hallazgos 5, 6, 11) |
+| web `SearchXssChainPoC.spec.tsx` | renderiza la fila real (`buildGlobalSearchView` + `ListboxOption`) | la consola ya no pinta fragmentos del motor; `item.highlights` solo se lee para detectar `@` (`search-view.ts:93`) | §3.38 | justificado: 5 cargas, sonda de sink y parser conservados |
+| web `GlobalSearchResultItem.spec.tsx` (borrada) | 9 casos | fila → `ListboxOption` | §3.38 | `parseSearchHighlight` y XSS migrados; «varios fragmentos» y «dos primeros» salen con la función |
+| ui `ShellSearchSheet.spec.tsx` | +1 caso de dos capas; los 3 de trampa de Tab intactos aunque la trampa pasó a `lib/focus-trap.ts` | B1b | §3.16 | justificado (aditivo) |
+| E2E `portal-auth-notifications`, `portal-busqueda-global`, `portal-shell-touch-a11y`, `web-shell-sidebar-touch-a11y`, `web-centro-control-portada`, `portal-settings-organization-ui` | roles, nombres, `hasTouch`, dos GET a `platform-audit-logs`, `scrollTo(0,0)` | shell nuevo | §3.6 (cajón `dialog`, 40/44 px), §3.7 (sin logo en la cabecera), §3.38 (`Alert` sin `role`, «Reintentar» fuera del listbox, campana `limit=5` + `excludeAccessEvents`), §2.12 | justificado |
+| `e2e/r41-shards.json` | +`portal-shell-navegacion.spec.ts` en la parte 1 | spec nueva | `balance.estimatedSeconds` y `baseline.passed` sin tocar (de `plat-ops`) | justificado |
+
+**Cobertura que no se perdió** (buscada antes de declararla perdida): Escape del cajón, velo, foco de ida y vuelta y dos capas en `SidebarNav.spec.tsx:136, 205-290` y `ShellLayout.spec.tsx:157-250`; tooltip contraído, Escape y foco en `SidebarItem.spec.tsx:141-190`; separador entre grupos en `SidebarGroup.spec.tsx:112-123`; hoja móvil, `Ctrl+K`, un solo oyente, campana ↔ búsqueda en `GlobalSearch.spec.tsx` de ui; sink de HTML crudo y cargas de script e `img` en las dos apps (`GlobalSearch.spec.tsx` portal `:1510-1590`, web `:369-441`); `href` externos en ui `:856`; 44 px del enlace de marca en `SidebarNav.spec.tsx:77-78` y en `portal-shell-touch-a11y`.
+
+| # | Gravedad | Hallazgo | Devolver a |
+| --- | --- | --- | --- |
+| 1 | Media | **Posible regresión.** Se borran «mientras los permisos cargan muestra el marcador del campo» y «en modo degradado no ofrece búsqueda ni marcador» (HEAD `TopHeader.spec.tsx:115-150`). Producción: `SearchFieldFallback` ya no existe (`TopHeader.tsx:45-72`; `search={canSearch ? … : null}`), así que con `status: 'loading'` la cabecera no reserva el campo y lo pinta al cargar los permisos (salto de maquetación). §3.7 y §3.38 no retiran el marcador ni piden esa regla. El caso nuevo (`TopHeader.spec.tsx:84`) solo prueba permiso sí/no. Falta una prueba de `loading` | `fe-platform`; si el contrato lo retira, decisión AI-EM-ARCH |
+| 2 | Media | **Posible regresión.** `Sidebar.spec.tsx:724` invierte «grupo recogido con contador muestra el punto» a `span.rounded-full` nulo. Producción: `SidebarNav.tsx:410` solo añade «, con pendientes» a `sr-only`; el punto `h-2 w-2` del encabezado del grupo (HEAD `Sidebar.tsx:167`) desaparece. §3.6 «Contador contraído» sustituye el punto del **ítem** contraído (HEAD `:267`), no el del **grupo** plegado; hoy un usuario vidente no ve pendientes en un grupo plegado. El informe B1 lo lista solo «para veredicto de B9». Requiere decisión | AI-EM-ARCH (regla ambigua) y `ds-owner` |
+| 3 | Media | **Cobertura perdida.** El caso borrado «clic normal navega y cierra; Ctrl+clic deja la búsqueda como está» (HEAD `GlobalSearchResultItem.spec.tsx`) no existe en ningún sitio. `GlobalSearch.tsx:362-371` (`onRowClick`: `button !== 0`, `metaKey`, `ctrlKey`, `shiftKey`, `altKey`) no tiene prueba; ui `GlobalSearch.spec.tsx:664` cubre solo el clic simple en la hoja, y `:337` solo `Ctrl+Enter`. §3.38 «Opción» exige que `Ctrl/⌘+clic` abra en pestaña nueva. Ninguna E2E nueva lo toca. Tampoco hay clic simple en el panel de escritorio | `fe-platform` (ui `GlobalSearch.spec.tsx`) |
+| 4 | Baja | `rateLimitMessage` se borra (`search-model.spec.ts`, HEAD `:626-636`) y el equivalente de ui (`GlobalSearch.spec.tsx:538-556`) solo prueba 1 s, 20 s y 600 s. Ya no se prueba el redondeo hacia arriba (`GlobalSearchModel.ts:117`, `Math.ceil`: 61 s → «2 minutos») ni «1 minuto». Cambiar `ceil` por `floor` pasa en verde | `fe-platform` |
+| 5 | Baja | Igualdades relajadas a `>0`: portal `GlobalSearch.spec.tsx:182, 250, 1395, 1438, 1445, 1460` (antes `toHaveLength(2)`: a la vista y en la región viva) y web `GlobalSearch.spec.tsx:113`; `aria-busy` `'false'` → «no `true`» (portal `:567, 593, 1381`). El motivo (el texto sale en el panel y en `role=status`) es válido, pero ya no se detecta que falte la región viva en «Corto» (§3.38: «El mismo texto») ni en los avisos de persistencia. Afirmar `getByRole('status')` en `:182` y `:113` | `fe-platform` |
+| 6 | Baja | Regla sin documento: un `<mark>` literal en el título deja la fila **sin resaltado alguno** (portal `GlobalSearch.spec.tsx:1543`, web `:404`, `SearchXssChainPoC` último `describe`; antes el portal resaltaba solo la coincidencia real y mostraba la marca literal como texto). Producción: `search-view.ts` portal `:90` y web `:45`. Es fail-safe y no abre XSS, pero §3.38 no lo dice. Falta también el caso «`<mark>` literal sin coincidencia» (HEAD `GlobalSearchResultItem.spec.tsx`). Requiere decisión: documentarlo en §3.38 | AI-EM-ARCH; `sec-eng` si lo juzga |
+| 7 | Baja | Web `Sidebar.spec.tsx:160` y `Sidebar.tsx:62`: contraído, el prefijo «iWana neXt» pasa de `lg:sr-only` a oculto (el lector ya no lo lee); el portal ya lo ocultaba, §3.6 no lo fija. Se pierde además la guarda negativa «no reabrir `bg-iwana-primary`/`backdrop-blur`/`bg-white/95`» (BLOQUEO-3 del `Sidebar.spec.tsx` web de HEAD); `SidebarNav.spec.tsx:99-114` no afirma `bg-white` ni esa negación | `fe-platform` |
+| 8 | Baja | Regla de permiso de la campana (`NotificationBell.tsx:46-52`): `NotificationBell.spec.tsx:134` solo prueba degradado + 403. Sin prueba: degradado + 200 (debe dibujarla), `status: 'loading'` (no debe pedir), sin `user`. El filtro de accesos (`:52-55`, `trim().toUpperCase()`) solo se prueba con mayúsculas exactas. La regla coincide con `DashboardActivityHistory.tsx:18-19` | `fe-platform` |
+| 9 | Baja | `TopHeader.search.spec.tsx:104-105`: el clic pasa de «Configuración» a la primera opción con un comentario obsoleto («tope de filas»); B4b-2 ya muestra todas las secciones en «Vacío inicial». Mismo patrón en portal `GlobalSearch.spec.tsx:468`: el orden de «Ir a» se afirma en 3 posiciones (antes 4) y el resto con `arrayContaining`, aunque `portal-nav.ts` no cambió | `fe-platform` |
+| 10 | Baja | Web `GlobalSearch.spec.tsx:352` («con 401 no pinta ningún mensaje propio») no afirma que el panel se cierre (§3.38 «Sesión caducada»); la del portal sí (`:601-604`) | `fe-platform` |
+| 11 | Baja | La hoja y el cambio de ruta: el caso `onNavigate` se borra (`GlobalSearch.spec.tsx` portal `:788`) y el nuevo solo prueba el panel; la hoja se cierra por el mismo estado `open` (`GlobalSearch.tsx:138`, `routeKey` `:65-75`), sin prueba propia | `fe-platform` |
+
+**Sin hallazgo, con alcance declarado:** controles XSS (los de `GlobalSearchResultItem.spec.tsx` de portal y web están en `GlobalSearch.spec.tsx` de cada app y en `SearchXssChainPoC.spec.tsx`; el vector original —fragmentos crudos del motor— ya no llega al render); exclusión de consultas de acceso (portal por filtro de cliente con `// atajo:`, web por `list({limit:5, excludeAccessEvents:true})`, E2E `web-centro-control-portada` verifica el query); `hasTouch` en las E2E táctiles mide 44 px con puntero grueso y no afirma los 40 px con puntero fino (los cubre `VisualLanguage.spec.tsx` de la ola 1); la retirada del enlace del logo en la cabecera móvil (`portal-shell-touch-a11y`) la respalda §3.7 (la tabla no lo lista) y el informe B5 ya la declara P3.
+
+**No verificado:** ninguna E2E (no las corrí; me apoyo en los conteos de B7); los 12 PNG `chromium-linux` regenerados (juicio de B9); `r41-shards.json` contra el gate de reparto, `baseline.passed` y `estimatedSeconds`; las specs nuevas (`ui`, `search-view.spec.ts`, `audit-activity-map.spec.ts`, `web TopHeader.spec.tsx`); mutaciones de los hallazgos 3-4 (inferidas por lectura, no ejecutadas); lector de pantalla; el comportamiento real de `pointer: coarse` con solo `hasTouch` (lo respalda que B7 detectó con él el defecto del enlace de marca).
+
+### Retornos de B8 (`fe-platform`)
+
+Cerrados #1, #3, #4, #5, #7, #8, #9, #10 y #11; #2 y #6 quedan fuera (ds-owner y orquestador). Sin valores nuevos ni cambios de contrato.
+
+| # | Cierre | Archivos |
+| --- | --- | --- |
+| 1 | `SearchFieldFallback` vuelve en el portal: con permisos en `loading`, `SkeletonBlock h-10` (`pointer-coarse:h-11`) en un contenedor `hidden max-w-lg lg:block`, la medida de `Input md` de §3.38. Dos casos: `loading` reserva el campo sin montar la búsqueda; `degraded` sin la clave no ofrece ni reserva. La consola no tiene este caso (`TopHeader` no consulta permisos: siempre monta la búsqueda) | `apps/portal/src/components/layout/TopHeader.tsx` y `.spec.tsx` |
+| 3 | El código ya cumplía §3.38. Casos nuevos: clic normal navega con `onOpenRow` y cierra y limpia; Ctrl, ⌘, Mayús, Alt y clic central no cierran, no limpian ni cancelan la navegación nativa; sin `onOpenRow` el clic simple deja navegar al enlace | `packages/ui/src/components/GlobalSearch.spec.tsx` |
+| 4 | Límite por hora: 61 s → «2 minutos», 60 s → «1 minuto», 1,2 s → «1 minuto». La regla de `minute` no redondea (usa los segundos tal cual) | ídem |
+| 5 | Igualdades exactas a `toHaveLength(2)` (texto a la vista más región viva) y `getByRole('status')` en «Corto» (portal y web); 3 filas «Ventas y atención» (una por ítem de `portal-nav.ts`). `aria-busy`: el primitive no emite `'false'` (`loading \|\| undefined`), así que se afirma `not.toHaveAttribute('aria-busy')`, más estricto que «no `true`». Esperas con `waitFor` donde la región viva llega 60 ms después | `apps/portal` y `apps/web` `src/components/search/GlobalSearch.spec.tsx` |
+| 7 | Prefijo «iWana neXt» contraído vuelve a `lg:in-data-[nav=collapsed]:sr-only`; la guarda contra `bg-iwana-primary`, `backdrop-blur` y `bg-white/95` (más `bg-white`) vuelve | `apps/web/src/components/layout/Sidebar.tsx` y `.spec.tsx` |
+| 8 | Campana del portal: degradado + 200 la dibuja, degradado con conjunto sin la clave no pide, `loading` no pide, sin `user` no pide, acción `' record_access '` filtrada | `apps/portal/src/components/layout/NotificationBell.spec.tsx` |
+| 9 | Clic por nombre («Configuración») y orden completo de «Ir a» (17 etiquetas, igual que `portal-nav.ts`) | `TopHeader.search.spec.tsx`, portal `GlobalSearch.spec.tsx` |
+| 10 | Web, 401: el panel se cierra, sin opciones y con la región viva vacía | web `GlobalSearch.spec.tsx` |
+| 11 | Hoja abierta + cambio de ruta: se cierra y al reabrir el campo está vacío, en las dos apps | portal y web `GlobalSearch.spec.tsx` |
+
+**Mutaciones (temporales, revertidas):** `ceil`→`floor` rompe 2 casos de #4; quitar el filtro de modificadores de `onRowClick` o solo `button !== 0` rompe #3; quitar el cierre por ruta rompe #11 en las dos apps; `sr-only`→`hidden` y `bg-white/95 backdrop-blur` en `SidebarNav` rompen #7; quitar `Boolean(user)`, `status === 'degraded'` o el `trim().toUpperCase()` rompe #8; quitar el marcador rompe #1; `showLive=false` rompe 4+ casos de #5; no cerrar con `session-expired` rompe #10; renombrar «Pagos» rompe #9.
+
+**Conteos:** typecheck y lint de `@iwana/ui`, `portal` y `web` sin errores (warnings previos: portal 42, web 7). Jest ui 65 suites / 810 tests (antes 65/805, +5). Portal `layout`+`search`+`app/dashboard` 21 suites / 347 tests en verde. Web completo 48 suites / 462 tests (antes 48/461).
+
+**No verificado:** E2E y Playwright; salto de maquetación real en navegador (solo clases); el conteo previo del portal por carpetas; la prueba de #9 en `TopHeader.search` no se mutó (solo la de orden).
+
+### B9 — Veredicto visual (`ds-owner`)
+
+Render real de portal (`/dashboard`) y consola (Centro de control), builds de producción servidos por Playwright con mocks propios (specs en el scratchpad, `--workers=1 --retries=0`, sin tocar `e2e/` ni código): claro y oscuro, 1280 y 390 px, expandido, contraído con tooltip, cajón, cabecera, búsqueda (panel y hoja: vacío con «Ir a», corto, resultados, activa, sin resultados, error total; límite y error de grupo solo en el portal), campana (eventos, vacío, error, cargando). Más contrato v2.34 y los 12 PNG contra `HEAD`. **Aprobado con observaciones, 84/100: P0 0, P1 0, P2 5, P3 8.** Los P2 no bloquean el cierre de la ola; los cuatro primeros devuelven un bloque, el quinto pide decisión del dueño.
+
+**Hallazgos**
+
+| # | Sev. | Hallazgo | Archivo:línea | Bloque / arreglo |
+| --- | --- | --- | --- | --- |
+| 1 | P2 | El conmutador de tema de las dos cabeceras es un óvalo de 44×56 con `rounded-2xl`, borde `gray-200` y fondo `dark-surface-3`, entre botones cuadrados de 40 px (visible en todas las capturas; el botón × de la hoja de búsqueda también es óvalo). §3.7 retira ese control y pide `Button secondary icon` | `packages/ui/src/focus.ts:17`, `packages/ui/src/components/ThemeToggle.tsx:7,24`, `ShellSearchSheet.tsx` (importa la constante) | B2 dejó dos consumidores sin migrar y B5/B6 no lo vieron. `fe-platform`: ambos pasan a `Button variant="secondary" size="icon"` y se borra `headerIconControlClassName` |
+| 2 | P2 | Cajón de la consola a 390 px: «iWana neXt» se trunca a «iWa…» junto a la etiqueta «Plataforma» (el nombre cede, la etiqueta no) | `SidebarNav` ranura `badge` (cabecera del aside) + `apps/web/.../Sidebar.tsx:58` | B1/B6. Ver enmienda E5 (el contrato fija la etiqueta «al final de la cabecera», no cómo cabe en 288 px) |
+| 3 | P2 | La ayuda del campo del portal dice «Busca tickets y usuarios, o ve directo a un módulo.»: «Ticket» no puede verse (§3.36, «Nunca» de §3.38) y no es el texto fijo de §3.38. B5 solo lo anotó como ayuda dependiente de permisos | `apps/portal/src/components/search/search-view.ts:46`, rótulo `'Tickets'` en `search-model.ts:257` | B5. Vocabulario: `system-vocabulary-review`/prod-ux (riesgo 262). No es un valor del DS |
+| 4 | P2 | Con los grupos del menú plegados (estado inicial del portal en `/dashboard`: los tres), el usuario vidente no ve ningún pendiente; antes lo daba el punto del encabezado. Es B8 #2, ver veredicto 2 | `SidebarNav.tsx:410` | B1. Decisión del dueño/CTO |
+| 5 | P2 | Consola contraída (88 px) y bajo `lg` con el cajón cerrado: ningún texto dice «Plataforma» (la etiqueta se oculta contraída, la cabecera móvil no lleva marca, la franja es `aria-hidden`, sin `sr-only`). §3.37 dice que la franja «nunca es la única señal»; ahí lo es. §3.37 admite «contraído y cajón: no dibujados» (riesgo 234) | `Sidebar.tsx:58` (`lg:in-data-[nav=collapsed]:hidden`), `ShellLayout.tsx:74-79` | B6 por construcción del contrato. Enmienda E5 |
+| 6 | P3 | A 390 px, tras entrar a la consola el documento quedó en `scrollY` 6 y la franja de 4 px (`top` 58) queda bajo la cabecera de 64 px: en la captura no se ve. A 1280 no pasa. Causa no hallada (¿foco a `<main>` tras el login?) | `ShellLayout.tsx` | B2, a investigar; no reproducido fuera del flujo de login |
+| 7 | P3 | «Ir a» de la consola repite el área «Plataforma» en cinco de seis filas: no informa. Origen: `platform-nav.ts` | `apps/web/.../platform-nav.ts:39-64` | B6; se resuelve con veredicto 5 |
+| 8 | P3 | La primera fila de la campana es el único enlace subrayado (solo hay ruta segura en ella): el subrayado parece jerarquía y es dato | `ActivityEventRow` | B3, observación |
+| 9 | P3 | Los PNG de página completa fijan que el borde y el fondo del aside terminan a 768 px (aside `lg:sticky lg:h-dvh`): artefacto de la captura, no del uso | PNG `access-*`, `organization-*` | B2/B7, aceptado |
+| 10 | P3 | En la hoja de búsqueda el × va a la izquierda del título «Buscar» (preexistente de `ShellSearchSheet`) | `ShellSearchSheet.tsx` | observación |
+| 11 | P3 | Cajón oscuro: `dark-surface-2` sobre el velo se separa poco del fondo (el contrato lo asume: «lo cargan superficie y velo») | §3.6 | aceptado |
+| 12 | P3 | Con el grupo del menú plegado y el rótulo de grupo `text-xs`, «Administración» etc. no cambia de tono al haber ruta activa dentro | `SidebarNav` | observación |
+| 13 | P3 | Banner de shell, flyout y submenú sin consumidor en las dos apps: sus valores no se vieron en render | — | no verificable aquí |
+
+**Lo que se ve bien:** cabecera de 64 px con borde y botón de contraer con tooltip y `kbd` «Ctrl B»; barra lima de la ruta activa a ras del borde contraído; tooltip invertido en claro y oscuro, a 8 px de la barra; franja de 4 px de la consola (`primary` en claro, `primary-300` en oscuro) bajo la cabecera; etiqueta «Plataforma» en `Badge primary` al final de la cabecera del aside; panel de búsqueda con superficie de §3.10, pie de teclas, «5 de 7», «Hay 2 más», opción activa con barra lima y anillo (en oscuro con el mismo fondo del hover, como pide v2.34), «Ir a» sigue operable en «sin resultados» y con una coincidencia; error total como `Alert` con «Reintentar» fuera del `listbox`; campana con eventos, vacío, error con «Reintentar» y cargando con esqueleto, de `w-96` a 1280 y `100vw − 1rem` a 390; cajón de 288 px con velo; documento sin desborde horizontal (390 = 390).
+
+**Veredicto 1 — decisiones «Para veredicto de B9»**
+
+| Bloque | Decisión | Veredicto |
+| --- | --- | --- |
+| B1 | `Tooltip` nuevo en todas las apps | Acepto: es la receta de §3.6 y se ve igual en claro y oscuro. No vi otros tooltips de las apps; lo cubre el humo de B7 |
+| B1 | Capas no modales en `layer-stack` (`{ modal: false }`) | Acepto: mecanismo sin valores visuales. Aclaración E7 |
+| B1 | Barra contraída `-left-6`/`-left-5.5`; hijo activo `-left-3.25` | Acepto la primera (vista a ras del borde en las dos apps); la segunda no se ve en render (ninguna app monta submenú), queda derivada del contrato |
+| B1 | Aside `lg:sticky lg:h-dvh` con desplazamiento en todo el aside | Acepto (hallazgo 9 es solo de captura) |
+| B1 | Contador solo `error`/`warning`; el portal mapea `primary` a `error` | Acepto: es §3.6. No lo vi pintado (mocks sin cifras) |
+| B1 | `SidebarGroup pending` solo en el nombre accesible | Ver veredicto 2 (P2) |
+| B2 | `ShellLayout`, `ShellNoticeRegion` y `useShellContentInert` fuera de §4.1 | Acepto las piezas, no el silencio: E1 los agrega a §4.1 |
+| B2 | Franja como prop del marco, no de la cabecera | Acepto: §3.37 la llama «opción de franja del shell» |
+| B2 | `<main>` sin `lg:rounded-3xl`; `id="main"` en vez de `contenido`; botón de menú sin tooltip | Acepto: `rounded-3xl` está prohibido por §4.2 P3 y el lienzo plano se ve correcto; `id` es de la lámina, no del contrato; el menú no pide tooltip |
+| B3 | Hora formateada por la app; «Ver todo, {destino}» en el nombre; clic fuera solo cierra si es la capa superior; `txt-strong/muted` a `primary` y `neutral-700` | Acepto las cuatro |
+| B4 | «Ir a» como un grupo con el área en el detalle | Acepto (es §3.38); el área repetida es el hallazgo 7 |
+| B4 | La región viva no cuenta «Ir a»; filas previas no se deshabilitan al cargar; `kbd` «Ctrl K» y «⌘ K»; cruzar 1024 px cierra; hoja como capa no modal | Acepto las cuatro primeras. La hoja: §3.7 la llama «modal» y B4 la registra `modal: false`; falta confirmar que bloquea el desplazamiento del documento (no verificado) |
+| B1b/B4b | Salto de 14 a 3 filas al escribir | Acepto: con 3 o más caracteres «Ir a» filtra y se topa en 3 (§3.38); no es movimiento de maquetación sino otra lista |
+| B1b | Cajón `role="dialog"` `aria-modal` con «Navegación principal» | Acepto con reserva: validar con lector de pantalla, que sigue sin hacerse |
+| B5/B6 | `<mark>` literal sin resaltado; ayuda dependiente de permisos; clave de plegado compartida (la preferencia se reinicia una vez); quitar el logo de la cabecera móvil | Acepto los tres primeros (el segundo con el hallazgo 3); el cuarto: §3.7 no lo lista, pero deja a la consola sin marca bajo `lg` (hallazgo 5) |
+| B5 | Cabecera sube a `--z-shell-raised` solo con la hoja | Acepto (es lo que dice §3.7) |
+
+**Veredicto 2 — B8 #2 (punto del grupo plegado):** no acepto la regresión tal cual. §3.6 sustituye el punto del ítem contraído, no el del grupo; hoy un vidente con los grupos plegados (estado inicial) no ve ningún pendiente. Propongo una receta aditiva para el dueño/CTO (E2): el encabezado de un grupo plegado con pendientes lleva un punto `size-2 rounded-full` `aria-hidden` al lado del nombre, del tono del peor contador de sus ítems (`bg-error-700` / `dark:bg-error-400`; `warning` en `-700` / `-400`), sin cifra, y conserva «, con pendientes» en el nombre accesible. No depende solo del color (presencia más texto para lector), pares ya medidos en §3.6. Alternativa si prefieren no añadir punto: el grupo con pendientes se abre solo.
+
+**Veredicto 3 — B8 #6 (`<mark>` literal):** sí, aclaración aditiva a §3.38 «Resaltado» (E3): «si el título trae marcas `<mark>` literales, la fila no se resalta y el título se pinta como texto; nunca se interpretan». Es alcanzable: el contrato de la API acota el título solo por longitud (`portal-search.contract.ts:137`). Pruebas ya cubren las dos apps.
+
+**Veredicto 4 — PNG `chromium-linux`:** son **12**, no 14 (`access` ×6 y `organization` ×6); acepto los 12. Todos pierden 5 px de alto (cabecera 69 a 64). Los 4 móviles: cero píxeles distintos bajo la cabecera con ese desplazamiento. `access-tablet-{light,dark}`: vistos uno a uno contra `HEAD`; la maquetación es la misma y el glifo cambia porque el aside pasa de 290 a 288 px y la columna se corre 2 px (posición subpíxel del texto), sin bloque movido; además salen el botón de campana (la mock no da `audit.logs.read`, §3.7 «v2.10») y el botón de contraer. `organization-tablet-light` visto: mismas causas. Los demás (`desktop`, `organization-*-dark`) por tamaño y diferencia, no uno a uno. `win32` sigue pendiente del dueño.
+
+**Veredicto 5 — «Plataforma» ×2 y «Registro de actividad» vs «Historial de cambios»:** un solo arreglo para los dos. Recomiendo al dueño aplicar el menú provisional que ya fija §3.37 (riesgo 233): **Inicio · Empresas · Usuarios · Registro de actividad · Ajustes**. Así «Plataforma» queda solo como etiqueta y rol, el rótulo de Ajustes deja de chocar y «Ver todo → Registro de actividad» coincide con el menú. Lo ejecutan prod-ux y `system-vocabulary-review` (rutas y permisos no cambian). Si el dueño no quiere renombrar aún, el mínimo es no tocar «Ver todo» (§3.38 lo fija) y renombrar solo «Historial de cambios». Con el menú nuevo, «Ir a» de la consola deja de repetir «Plataforma» (hallazgo 7).
+
+**Enmiendas propuestas (aditivas; no las apruebo ni edité el contrato)**
+
+- **E1 (§4.1):** fila «Marco del shell» con `ShellLayout`, `ShellNoticeRegion`, `useShellContentInert`, y `Tooltip` con `shortcut`.
+- **E2 (§3.6):** punto del grupo plegado con pendientes (veredicto 2).
+- **E3 (§3.38 «Resaltado»):** título con `<mark>` literal, sin resaltado.
+- **E4 (§3.38 «Resultados por app»):** la ayuda del campo puede nombrar solo los grupos que el rol busca, con el vocabulario de §3.36 («casos», nunca «tickets»).
+- **E5 (§3.37):** (a) la consola contraída y bajo `lg` lleva una señal de texto: nombre accesible del enlace de marca «iWana neXt, consola de plataforma» y el mismo texto en el tooltip del logo contraído; (b) en el cajón, el nombre de producto no se trunca: la etiqueta pasa a su propia línea bajo la cabecera (`px-5 pb-2`) en lugar de competir en `w-72`.
+- **E6 (§3.7):** el conmutador de tema y el cierre de la hoja son `Button secondary icon` (aclaración del hallazgo 1).
+- **E7 (§2.12/§3.16):** las capas no modales (campana, hoja) participan en Escape y no bloquean el desplazamiento; aclarar si la hoja de búsqueda debe bloquearlo.
+
+**Qué devuelve a quién:** `fe-platform` hallazgos 1, 6 y 7; prod-ux/`system-vocabulary-review` hallazgo 3 y veredicto 5; dueño/CTO E2, E3, E5 y el menú. Ningún P0/P1: la ola puede cerrar.
+
+**No verificado:** contrastes (tooltip oscuro, resaltado, `opacity-60`, franja `primary-300`, punto propuesto: usa pares ya medidos pero no los recalculé); lector de pantalla; contadores del menú (los mocks no los pintaron), flyout, hijo activo y banner de shell; resultados con filas en el portal (mi mock no pasó la validación del contrato y el panel mostró «error total»; el primitive es el mismo que el de la consola, que sí se vio con resultados, activa, sin resultados y error); límite por minuto y por hora y error de grupo del portal (capturas hechas, no revisadas) y límite en la consola (la mock devolvió el error genérico); estados de la hoja de la consola en oscuro; transición de 200 ms; puntero grueso; `win32`; si el desplazamiento de 6 px a 390 px ocurre fuera del flujo de login.
+
+### Retornos de B9 (`fe-platform`)
+
+Cierra P2-1, P2-2 y P2-3 del veredicto B9 (P2-4 y P2-5 esperan la enmienda del dueño; no se tocaron). Sin valores nuevos.
+
+- **P2-1 (§3.7):** `ThemeToggle` es `Button secondary icon` y el × de `ShellSearchSheet` es `Button ghost icon` (40 px, 44 con puntero grueso). Se borró `headerIconControlClassName` (`focus.ts` e `index.ts`); no quedan otros consumidores en `packages/ui` ni `apps/*` (el `ThemeToggle` del portal solo reexporta). Base U4 `focus.ts` de `ui` bajó de 3 a 0.
+- **P2-2 (§3.37):** cabecera de `SidebarNav` con `flex-wrap`; bajo `lg` la ranura `badge` baja a su línea (`order-last basis-full`) y el nombre de marca no cede; desde `lg` vuelve a una línea (`lg:flex-nowrap lg:h-16`, badge `lg:order-none lg:basis-auto`). El × del cajón usa `ml-auto`. Es el mismo efecto de E5(b) con clases existentes; si el dueño lo rechaza, se revierte en `SidebarNav.tsx`.
+- **P2-3 (§3.36, §3.38):** rótulo de grupo «Casos» y de tipo «Caso» en `search-model.ts`; la ayuda dependiente de permisos conserva su lógica y dice «casos». Sin otros «ticket» visibles en el shell ni la búsqueda de las dos apps (la consola no tenía).
+- **Archivos:** `packages/ui/src/{focus.ts,index.ts}`, `components/{ThemeToggle,ShellSearchSheet,SidebarNav}.tsx`, specs `ThemeToggle.spec.tsx` (nueva), `ShellSearchSheet.spec.tsx`, `SidebarNav.spec.tsx`, `architecture/ui-reuse.baseline.json`; portal `search-model.ts`, `search-model.spec.ts`, `GlobalSearch.spec.tsx`; `e2e/tests/portal-busqueda-global.spec.ts` (dos textos «Tickets» a «Casos», no ejecutado).
+- **Conteos:** typecheck y lint de `ui`, `portal`, `web` sin errores (lint: 42 y 7 avisos preexistentes). `ui` jest 66/813 (antes 65/810). Portal (layout, search, app/dashboard, architecture) 22 de 23 suites, 351 de 352 tests; el rojo es U5 `DashboardClient.tsx` 9 sobre 8, ajeno y sin tocar. `web` jest 48/462 (igual que antes).
+- **No verificado:** navegador real (390 px del cajón: el ajuste está probado solo por clases), alto de la cabecera del cajón con la etiqueta en su línea, E2E, otros «Tickets» visibles fuera del shell y la búsqueda (p. ej. `subscriber-activity.ts`, `migration-labels.ts`).
+
+### B10 — Gates (`gate-verifier`)
+
+2026-12-12, `HEAD` `8efd6785`, todo en serie. Tests: `pnpm exec turbo run test --filter=<paquete> --force --concurrency=1 -- --maxWorkers=2`, `Cached: 0 cached, 2 total` en los tres. Ajenos sin tocar: CRM de `apps/api` (3 archivos), `DashboardClient.tsx`/`.spec.tsx` y `portal-ui.tsx`.
+
+| Paquete | Suites B0 → ahora | Tests B0 → ahora | Fallidos | Skipped B0 → ahora | Duración |
+| --- | --- | --- | --- | --- | --- |
+| `@iwana/ui` | 54 → **66** | 596 → **813** | 0 | 0 → 0 | 8,8 s |
+| `@iwana/web` | 48 → 48 | 449 → **462** | 0 | 0 → 0 | 22,7 s |
+| `@iwana/portal` | 500 → **501** (500 pasan, 1 falla) | 6144 → 6144 (6142 pasan, 1 falla, 1 skipped) | 1 (ajeno, igual que B0) | 1 → 1 | 396 s |
+
+- **Carraca:** ni `Tests` ni `Suites` bajan en ningún paquete y `Skipped` no sube. El portal conserva 6144 tests aunque se borraron `GlobalSearchResultItem.spec.tsx` y `GlobalSearchOverlay` (portal y web); la suite total sube de 500 a 501 porque entraron specs nuevas. No se verificó caso por caso que lo borrado se movió; eso es del veredicto de B8 (`test-change-reviewer`).
+- **Único rojo de tests:** `apps/portal/src/architecture/ui-reuse.arch.spec.ts` por `U5:portal-ui-import components/dashboard/DashboardClient.tsx: 9 supera la línea base de 8`. Es el rojo ajeno de B0 (cambios sin commitear de otra sesión). Sin fallos nuevos.
+
+| Gate | Estado | Evidencia |
+| --- | --- | --- |
+| Lint | cumple | `pnpm --filter @iwana/{ui,portal,web} lint`: 0 errores; avisos ui 0, portal 42, web 7 (los mismos de la ola 1) |
+| Typecheck | cumple | `pnpm --filter @iwana/{ui,portal,web} typecheck`: exit 0 los tres |
+| Tests | cumple con el rojo ajeno | tabla de arriba |
+| `pnpm ui:baseline` | se niega (rojo ajeno) | `[portal] ui:baseline se niega a subir números: U5 DashboardClient.tsx 8 -> 9`; `[web]` y `[ui]` «sin cambios». Comprobado a mano con `git diff -U0` de los tres `ui-reuse.baseline.json`: solo líneas retiradas (shell, `GlobalSearch*`, `Tooltip`, `focus.ts`; portal +2/-27, web -24, ui -5); ningún número subió ni entró un archivo nuevo |
+| `sync:skills:check` / `sync:agents:check` | cumple | OK 43 skills; OK 16 agentes |
+| Sin PII en logs | cumple | ningún `console.*`/`logger.*` agregado en el diff ni en archivos nuevos de `apps/web/src`, `apps/portal/src`, `packages/ui/src` |
+| OpenAPI / migraciones / boundaries / cobertura | no aplica / no medida | sin endpoints, migraciones ni backend; cobertura no medida |
+
+**E2E** (`--workers=1 --retries=0`, sin `--update-snapshots`, cada app por separado):
+
+| App | Spec | Pasados | Fallidos | Skipped |
+| --- | --- | --- | --- | --- |
+| web | `web-shell-navegacion` | 10 | 0 | 0 |
+| web | `web-shell-sidebar-touch-a11y` | 1 | 0 | 0 |
+| web | `web-auth-dashboard` | 6 | 0 | 0 |
+| web | `web-platform-users-search` | 1 | 0 | 0 |
+| web | `web-centro-control-portada` | 41 | 0 | 0 |
+| web | `web/admin-bootstrap` | 1 | 0 | 0 |
+| **web** | **total** | **60** | **0** | **0** |
+| portal | `portal-shell-navegacion` + `portal-shell-touch-a11y` + `portal-busqueda-global` + `portal-settings-federated-shell` + `portal-auth-notifications` (una corrida) | 37 | 1 | 9 |
+| portal | `portal-dashboard-empresa` + `portal-settings-branding-smoke` + `portal-login-branding` (una corrida) | 55 | 0 | 0 |
+| portal | `portal-settings-access-ui` | 6 | 6 | 0 |
+| portal | `portal-settings-organization-ui` | 6 | 6 | 0 |
+| **portal** | **total** | **104** | **13** | **9** |
+
+Los 9 skipped de la búsqueda son los de «API real» (igual que B0).
+
+**Fallos E2E (no se corrigió ni regeneró nada):**
+
+1. **`portal-busqueda-global.spec.ts:723`** («un fallo parcial solo marca su grupo y “Reintentar”…»): el spec busca `groupOf(page, /^Tickets/u)` (líneas 750 y 763), pero los retornos de B9 (P2-3) renombraron el rótulo del grupo a «Casos» en `search-model.ts:257`. Es una expectativa de E2E que quedó atrás del cambio de producción: **falla**, derivada a `test-change-reviewer`/`sr-qa`. No es regresión de comportamiento: el propio mensaje esperado ya dice «Casos».
+2. **12 capturas de `portal-settings-access-ui` y `portal-settings-organization-ui`** (mobile/tablet/desktop × claro/oscuro): `toHaveScreenshot` con 64 a 337 px distintos (ratio 0,01). Coincide con el cambio posterior a los PNG de B7: `ThemeToggle` pasó a `Button secondary icon` y la cabecera del cajón (retornos B9 P2-1 y P2-2). No regenerados; **falla** a la espera de que `ds-owner` confirme el diff y `sr-qa` regenere los PNG en un commit aparte.
+
+**Veredicto G6: rojo.** Lint, typecheck, conteos contra B0, línea base de UI, sync y PII están en verde (con el rojo ajeno U5 sin variación). Quedan abiertos 13 fallos de E2E del portal (1 spec de búsqueda desactualizada + 12 PNG de ajustes por el conmutador de tema y el cajón). La E2E de la consola está 60/60 en verde.
+
+**Gates abiertos:** (1) spec `portal-busqueda-global` con «Tickets» → «Casos»; (2) PNG de `portal-settings-access-ui` y `portal-settings-organization-ui`; (3) U5 de `DashboardClient.tsx` (ajeno, de otra sesión).
+
+**No verificado:** cobertura ≥80 %, `pnpm audit` (no cambian dependencias), E2E fuera de las 16 specs del encargo, las 9 de «API real», justificación por prueba de lo borrado (B8), navegador a 390 px del cajón, lector de pantalla.
+
+### Retornos de B10 (`sr-qa`)
+
+Tras los retornos de B9 (`ThemeToggle` como `Button secondary icon`, × de `ShellSearchSheet` como `ghost icon`, cabecera del cajón con `flex-wrap`) y el rótulo «Casos» del grupo de búsqueda (§3.36, `search-model.ts:257`). Todo en serie, `--workers=1 --retries=0`, sin código de producción tocado.
+
+- **Spec ajustada:** `portal-busqueda-global.spec.ts` (grupo `^Tickets` → `^Casos` y su comentario de teclado; regla §3.36 citada en una línea). Spec completa: 18 pasan y 9 skipped de «API real».
+- **PNG `chromium-linux` regenerados (12), confirmados con una corrida sin `--update-snapshots` (34/34):** antes de regenerar, el diff de Playwright de los 12 quedó dentro de la cabecera (`y` < 64), solo en el botón de tema; la altura de cada captura no cambió. El × de la hoja y la cabecera del cajón no aparecen en estas capturas (hoja y cajón cerrados). La comparación a nivel de píxel dio 0 px fuera de la cabecera salvo ruido bajo el umbral de Playwright en `organization-desktop` (máximo 4/255, más 25 px de borde de glifo con máximo 50/255), sin cambio de bloque.
+
+  | PNG (`access-` y `organization-`) | px distintos | Qué cambió |
+  | --- | --- | --- |
+  | `mobile-light` | 252 | botón de tema: de píldora a cuadrado redondeado de 40 px con borde `secondary`; la lupa se desplaza 16 px a la derecha |
+  | `mobile-dark` | 145 | ídem, en oscuro |
+  | `tablet-light` | 337 | botón de tema, mismo cambio |
+  | `tablet-dark` | 274 | ídem, en oscuro |
+  | `desktop-light` | 122 | botón de tema, mismo cambio |
+  | `desktop-dark` | 64 | ídem, en oscuro |
+
+  Los seis valores se repiten entre `access-ui` y `organization-ui`, y su origen es la cabecera compartida.
+- **Conteos:** `portal-settings-access-ui` 13/13, `portal-settings-organization-ui` 11/11, `portal-shell-navegacion` 9/9, `portal-shell-touch-a11y` 1/1.
+- **Corrección a la tercera corrida:** `portal-busqueda-global` figuraba con 27 pasan; son 18 pasan y 9 skipped (el total de 117 pasan y 9 skipped era correcto).
+- **No verificado:** PNG `win32`; la cabecera del cajón con `flex-wrap` y el × de la hoja de búsqueda no tienen captura de regresión (solo las cubren las aserciones de `portal-shell-navegacion` y `portal-busqueda-global`); lector de pantalla; contraste en oscuro; los 9 casos de «API real»; web no se volvió a correr en esta pasada.
+
+### Cierre de la ola 2
+
+- **Terminado:** un solo shell en portal y consola sobre `@iwana/ui` (`SidebarNav` y familia, `ShellHeader`, `ShellLayout`, `ShellNoticeRegion`, `GlobalSearch`, `ActivityBell`, `ActivityEventRow`); `<main tabIndex={-1}>` y región de avisos de shell; cabecera de 64 px; un solo modelo de desplazamiento; cajón modal con foco atrapado; `headerIconControlClassName` retirado. Gate del shell: portal U1 10 → 1, U2 2 → 0, U5 12 → 2; web U1 9 → 1, U2 2 → 0, U5 10 → 4; U4 del shell en 0.
+- **Gates (B10 y retornos):** ui 54/596 → 66/813, web 48/449 → 48/462, portal 500/6144 → 501/6144 (1 rojo ajeno, U5 de `DashboardClient.tsx`, igual que B0; 1 skipped); lint 0 errores; typecheck verde; bases del gate solo bajan; `sync:skills:check` y `sync:agents:check` OK. E2E: web 60/60; portal 117 pasan tras los retornos (incluye `portal-busqueda-global` 18 + 9 skipped de «API real», ajustes 24/24 con los 12 PNG regenerados por el botón de tema). **G6: verde salvo el rojo ajeno.**
+- **Decisiones para el dueño/CTO:** (1) enmiendas E1-E7 de B9 (marco del shell en §4.1; punto del grupo plegado, B8 #2 / P2-4; aclaración del `<mark>` literal; señal de texto «Plataforma» con la consola contraída, P2-5; etiqueta en su línea bajo `lg`, ya aplicada como E5(b) y reversible); (2) menú de la consola con los nombres de §3.37 (riesgo 233), que resuelve el doble «Plataforma» y «Registro de actividad».
+- **A otros dueños (fuera de la ola):** `sr-backend` + `sec-eng`: `/search/global` envía el correo de personas al navegador; sin señal de coincidencia exacta, límites ni auditoría en la consola (riesgo 259); `QueryAuditLogsDto` sin `excludeAccessEvents` para la campana del portal. `prod-ux`: tonos de cuatro acciones en `audit-activity-map` (riesgo 102); otros «Tickets» visibles fuera del shell (`subscriber-activity.ts`, `migration-labels.ts`). Sesión de `DashboardClient.tsx`: su base U5. Los pendientes que el informe de la ola 0 asignó a «Ola 2» (franjas del Inicio, selector de periodo, `actionLabel` de web) son de las olas 3 y 5.
+- **Atajos vivos:** filtro cliente de consultas de acceso en la campana del portal (`// atajo:`); `Dialog` y `ActivityBell` con su propia trampa de Tab (migrar a `lib/focus-trap.ts`); duplicación portal/consola en la lógica de búsqueda y el mapa de actividad.
+- **No verificado:** PNG `win32` (dueño, Windows), lector de pantalla real (cajón `dialog`, flyout, campana), contraste en oscuro medido, cobertura, E2E fuera de las 16 specs del shell, las 9 E2E de «API real», el cajón con `flex-wrap` y el × de la hoja sin captura de regresión.

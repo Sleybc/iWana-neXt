@@ -3,22 +3,9 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
-import { cn } from '../lib/utils';
-import { headerIconControlClassName, interactiveFocusClassName } from '../focus';
-
-const FOCUSABLE_SELECTOR =
-  'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]';
-
-/**
- * Controles a los que Tab llega de verdad. El buscador pinta filas `<a role="option" tabindex="-1">`
- * que reciben el foco por `aria-activedescendant` y nunca por Tab: contarlas como «último» dejaba
- * escapar el Tab desde el último control real.
- */
-function tabbableIn(container: HTMLElement): HTMLElement[] {
-  return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
-    (element) => element.tabIndex >= 0 && !element.closest('[hidden], [inert]'),
-  );
-}
+import { Button } from './Button';
+import { trapTab } from '../lib/focus-trap';
+import { useLayerStack } from '../lib/layer-stack';
 
 interface ShellSearchSheetProps {
   open: boolean;
@@ -54,7 +41,7 @@ interface ShellSearchSheetProps {
  * Por eso no consume `ModalLayer`, cuya capa siempre pinta velo.
  *
  * Estados de a11y que el constructo debe y que ninguna de las dos app-shells tenía completos:
- * `role="dialog"` + `aria-modal`, trampa de `Tab`, Escape, foco inicial en el campo, retorno
+ * `role="dialog"` + `aria-modal`, trampa de `Tab`, Escape (por `layer-stack`: solo la capa superior), foco inicial en el campo, retorno
  * del foco al disparador, y cierre al cruzar a desktop — sin ese último, el estado seguiría
  * abierto con la trampa viva sobre un overlay ya no renderizado.
  */
@@ -92,48 +79,18 @@ export function ShellSearchSheet({
     return undefined;
   }, [open, triggerRef]);
 
-  // Escape y trampa de Tab.
+  // Escape: capa no modal del registro único (§3.16), así que con otra capa encima (un diálogo) solo
+  // cierra la superior. No bloquea el scroll y el foco de retorno es el efecto de arriba.
+  useLayerStack(open, () => onCloseRef.current(), undefined, { modal: false });
+
+  // Trampa de Tab.
   useEffect(() => {
     if (!open) {
       return;
     }
 
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        onCloseRef.current();
-        return;
-      }
-
-      if (event.key !== 'Tab') {
-        return;
-      }
-
-      const sheet = sheetRef.current;
-      if (!sheet) {
-        return;
-      }
-
-      const focusables = tabbableIn(sheet);
-      const first = focusables[0];
-      const last = focusables[focusables.length - 1];
-      if (!first || !last) {
-        return;
-      }
-
-      const active = document.activeElement;
-
-      if (event.shiftKey) {
-        if (active === first || !sheet.contains(active)) {
-          event.preventDefault();
-          last.focus();
-        }
-        return;
-      }
-
-      if (active === last || !sheet.contains(active)) {
-        event.preventDefault();
-        first.focus();
-      }
+      if (sheetRef.current) trapTab(event, sheetRef.current);
     };
 
     document.addEventListener('keydown', onKeyDown);
@@ -173,14 +130,9 @@ export function ShellSearchSheet({
       className="fixed inset-0 z-(--z-modal) flex flex-col bg-white lg:hidden dark:bg-dark-surface"
     >
       <div className="flex items-center gap-2 border-b border-gray-100 px-3 py-2 dark:border-dark-border">
-        <button
-          type="button"
-          aria-label={closeLabel}
-          onClick={onClose}
-          className={cn(headerIconControlClassName, interactiveFocusClassName)}
-        >
-          <X className="h-5 w-5" aria-hidden="true" />
-        </button>
+        <Button type="button" variant="ghost" size="icon" aria-label={closeLabel} onClick={onClose}>
+          <X className="size-5" aria-hidden="true" />
+        </Button>
         <p className="truncate text-sm font-semibold text-iwana-primary dark:text-white">{title}</p>
       </div>
       <div className="flex-1 overflow-y-auto p-4">{children}</div>

@@ -276,13 +276,11 @@ test.describe('Portal auth + notifications', () => {
       page.getByRole('heading', { level: 1, name: 'ISP Prueba Colombia' }),
     ).toBeVisible();
 
-    await page.getByRole('button', { name: 'Notificaciones' }).click();
-    await expect(page.getByText('Notificaciones del portal')).toBeVisible();
-    await expect(
-      page
-        .getByRole('region', { name: 'Centro de actividad del portal' })
-        .getByText('Inicio de sesión', { exact: true }),
-    ).toBeVisible();
+    // §3.7 y §3.38: «Notificaciones» es ahora la campana «Actividad reciente»: un popover `dialog`, sin región propia.
+    await page.getByRole('button', { name: /^Actividad reciente/ }).click();
+    const activity = page.getByRole('dialog', { name: 'Actividad reciente' });
+    await expect(activity).toBeVisible();
+    await expect(activity.getByText('Inicio de sesión', { exact: true })).toBeVisible();
 
     await page.getByRole('button', { name: 'Menú de usuario' }).click();
     await page.getByRole('menuitem', { name: 'Cerrar sesión' }).click();

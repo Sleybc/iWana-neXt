@@ -2,7 +2,7 @@
 'use client';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
-import { TooltipProvider } from '@iwana/ui';
+import { ShellLayout, TooltipProvider } from '@iwana/ui';
 import {
   PermissionsProvider,
   usePermissions,
@@ -152,18 +152,15 @@ function TenantProfileLoader({ onLoaded }: { onLoaded: (profile: TenantSelf | nu
 }
 
 /**
- * Layout Base del Portal Suscriptor.
+ * Layout Base del Portal Suscriptor (marco `ShellLayout`, contrato DS §3.6, §3.7 y §3.37).
  *
- * Estado de sidebar separado segun HLD-TRANSVERSAL-ADOPCION-TAILADMIN:
- * - sidebarDesktopCollapsed: colapso del sidebar en desktop (persiste en localStorage via Sidebar)
- * - sidebarMobileOpen: drawer overlay en mobile (transitorio, no persiste)
+ * - El plegado del menú en escritorio vive en `data-nav` de `<html>` (fuente única, §3.6): aquí no hay estado.
+ * - sidebarMobileOpen: cajón bajo `lg` (transitorio, no persiste)
  */
 export default function PortalDashboardLayout({ children }: { children: ReactNode }) {
   const router = useRouter();
   const { user, isLoading: authLoading } = useAuth();
 
-  // Estado desktop: el sidebar arranca expandido
-  const [sidebarDesktopCollapsed, setSidebarDesktopCollapsed] = useState(false);
   // Estado mobile: el drawer arranca cerrado
   const [sidebarMobileOpen, setSidebarMobileOpen] = useState(false);
   // Un drawer modal del portal (p. ej. detalle de producto en Inventario) está
@@ -245,49 +242,25 @@ export default function PortalDashboardLayout({ children }: { children: ReactNod
         <TenantProfileLoader onLoaded={setTenantProfile} />
         <NavCountersProvider>
           <TooltipProvider>
-            <div className="flex min-h-screen overflow-x-hidden bg-white dark:bg-dark-surface-2">
-              {/* OVERLAY para mobile — cierra el drawer al hacer click externo.
-              Adopta el token `--color-veil` (/45 en claro, /60 en oscuro) y gana
-              así el valor de modo oscuro que no tenía. NO consume `ModalLayer`:
-              es la excepción de §2bis —su panel es el `Sidebar`, chrome que no
-              puede portalarse—, así que sigue siendo un constructo de dos
-              escalones con el velo por DEBAJO del panel. Sin desenfoque a
-              propósito: es el único velo de la familia que no debe desenfocar. */}
-              {sidebarMobileOpen && (
-                <div
-                  className="fixed inset-0 z-(--z-shell-raised) bg-(--color-veil) lg:hidden"
-                  onClick={() => setSidebarMobileOpen(false)}
-                  aria-hidden="true"
+            <ShellLayout
+              sidebar={
+                <Sidebar
+                  mobileOpen={sidebarMobileOpen}
+                  setMobileOpen={setSidebarMobileOpen}
+                  profile={tenantProfile}
+                  modalDrawerOpen={modalDrawerOpen}
                 />
-              )}
-
-              {/* COMPONENTE SIDEBAR */}
-              <Sidebar
-                desktopCollapsed={sidebarDesktopCollapsed}
-                setDesktopCollapsed={setSidebarDesktopCollapsed}
-                mobileOpen={sidebarMobileOpen}
-                setMobileOpen={setSidebarMobileOpen}
-                profile={tenantProfile}
-                modalDrawerOpen={modalDrawerOpen}
-              />
-
-              {/* ÁREA DE CONTENIDO PRINCIPAL */}
-              <div className="relative flex min-h-screen flex-1 flex-col overflow-x-hidden">
-                {/* HEADER */}
+              }
+              header={
                 <TopHeader
-                  desktopCollapsed={sidebarDesktopCollapsed}
-                  setDesktopCollapsed={setSidebarDesktopCollapsed}
                   mobileOpen={sidebarMobileOpen}
                   setMobileOpen={setSidebarMobileOpen}
                   modalDrawerOpen={modalDrawerOpen}
                 />
-
-                {/* CONTENIDO DE LA PÁGINA */}
-                <main className="flex-1 bg-iwana-neutral-50 dark:bg-dark-surface lg:rounded-3xl">
-                  <div className="mx-auto max-w-screen-2xl p-4 md:p-6 2xl:p-10">{children}</div>
-                </main>
-              </div>
-            </div>
+              }
+            >
+              <div className="mx-auto max-w-screen-2xl p-4 md:p-6 2xl:p-10">{children}</div>
+            </ShellLayout>
           </TooltipProvider>
         </NavCountersProvider>
       </PermissionsProvider>

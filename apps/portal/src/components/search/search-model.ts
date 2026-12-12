@@ -5,8 +5,10 @@ import type {
   PortalSearchItem,
   PortalSearchResult,
 } from '@iwana/shared';
+import type { BadgeProps } from '@iwana/ui';
 import {
   getAssuranceTicketStatusLabel,
+  getAssuranceTicketStatusVariant,
   getAssuranceTicketTypeLabel,
   formatAssuranceDateTime,
 } from '@/components/assurance/assurance-labels';
@@ -19,6 +21,7 @@ import { navGroups } from '@/components/layout/portal-nav';
 import {
   formatAcquisitionChannel,
   formatExpedienteStatus,
+  getStatusBadgeVariant,
 } from '@/components/crm/expedientes/expediente-ui';
 import {
   CONTRACT_STATUS_META,
@@ -28,7 +31,10 @@ import {
   SUBSCRIBER_STATUS_META,
 } from '@/components/crm/subscribers/subscriber-ui';
 import { PORTAL_USER_ROLE_LABELS, PORTAL_USER_STATUS_LABELS } from '@/lib/user-labels';
-import { getSerializedAssetStatusLabel } from '@/components/inventory/inventory-labels';
+import {
+  getSerializedAssetStatusBadgeVariant,
+  getSerializedAssetStatusLabel,
+} from '@/components/inventory/inventory-labels';
 import {
   EXECUTION_ORDER_STATUS_LABELS,
   EXECUTION_ORDER_WORK_TYPE_LABELS,
@@ -38,7 +44,7 @@ import {
 export const SEARCH_MIN_CHARS = 3;
 export const SEARCH_DEBOUNCE_MS = 250;
 export const SEARCH_MAX_CHARS = 80;
-/** Máximo de filas por grupo (§6.1); «Ir a» muestra 3. */
+/** Máximo de filas por grupo de registros (§6.1); «Ir a» en reposo las muestra todas (§3.38). */
 export const SEARCH_ROWS_PER_GROUP = 5;
 export const SEARCH_GOTO_ROWS = 3;
 
@@ -70,8 +76,10 @@ export interface GlobalSearchItem {
   title: string;
   typeLabel: string;
   detail: string;
-  /** Etiqueta de estado en español (chip a la derecha). */
+  /** Etiqueta de estado en español (`Badge` a la derecha). */
   status: string | null;
+  /** Variante del `Badge` según el mapa de estados del módulo del registro (§3.38); sin mapa, neutral. */
+  statusVariant: NonNullable<BadgeProps['variant']>;
   /** «Coincide el teléfono»: solo cuando lo que coincidió no es el título (spec §4.3). */
   matchChip: string | null;
   /** Ruta por id: sin texto de búsqueda ni PII. */
@@ -246,7 +254,7 @@ export const GLOBAL_SEARCH_GROUP_LABELS: Record<GlobalSearchGroupKey, string> = 
   best: 'Mejor coincidencia',
   goto: 'Ir a',
   subscriber: 'Suscriptores',
-  ticket: 'Tickets',
+  ticket: 'Casos',
   contract: 'Contratos',
   invoice: 'Facturas',
   opportunity: 'Oportunidades',
@@ -258,7 +266,7 @@ export const GLOBAL_SEARCH_GROUP_LABELS: Record<GlobalSearchGroupKey, string> = 
 
 const TYPE_LABELS: Record<SearchableType, string> = {
   subscriber: 'Suscriptor',
-  ticket: 'Ticket',
+  ticket: 'Caso',
   contract: 'Contrato',
   opportunity: 'Oportunidad',
   execution_order: 'Orden de trabajo',
@@ -266,14 +274,18 @@ const TYPE_LABELS: Record<SearchableType, string> = {
   user: 'Usuario',
 };
 
+/** Área de Inicio, que no pertenece a ningún grupo del menú (§3.38 «Ir a»). */
+const HOME_AREA_LABEL = 'Página principal';
+
 function moduleItem(link: GlobalSearchNavLink): GlobalSearchItem {
   return {
     id: `module:${link.href}`,
     type: 'module',
     title: link.label,
     typeLabel: 'Módulo',
-    detail: link.area ?? '',
+    detail: link.area ?? HOME_AREA_LABEL,
     status: null,
+    statusVariant: 'neutral',
     matchChip: null,
     route: link.href,
   };
@@ -303,18 +315,21 @@ export function buildModuleGroup(
   };
 }
 
-/** Estado vacío: todos los módulos visibles, agrupados por área como el menú. */
-export function buildAreaGroups(links: ReadonlyArray<GlobalSearchNavLink>) {
-  const areas: Array<{ area: string | null; items: GlobalSearchItem[] }> = [];
-  for (const link of links) {
-    const last = areas[areas.length - 1];
-    if (last && last.area === link.area) {
-      last.items.push(moduleItem({ ...link, area: null }));
-    } else {
-      areas.push({ area: link.area, items: [moduleItem({ ...link, area: null })] });
-    }
+/** Campo vacío o texto corto: «Ir a» con todos los módulos que el rol ve, en el orden del menú (§3.38). */
+export function buildAllModulesGroup(
+  links: ReadonlyArray<GlobalSearchNavLink>,
+): GlobalSearchGroup | null {
+  if (links.length === 0) {
+    return null;
   }
-  return areas;
+
+  return {
+    key: 'goto',
+    label: GLOBAL_SEARCH_GROUP_LABELS.goto,
+    total: links.length,
+    state: 'ok',
+    items: links.map(moduleItem),
+  };
 }
 
 /** «Ir a» sube al primer lugar si el texto abre una etiqueta del menú o de un área. */
@@ -384,6 +399,7 @@ interface ItemView {
   title: string;
   detail: string;
   status: string;
+  statusVariant?: GlobalSearchItem['statusVariant'];
   route: string;
 }
 
@@ -423,6 +439,7 @@ function itemView(item: PortalSearchItem, access: SearchViewAccess): ItemView | 
         ]),
         // En la fila por identificador el estado llega en null (v3): sin chip.
         status: item.status ? (SUBSCRIBER_STATUS_META[item.status]?.label ?? '') : '',
+        ...(item.status ? { statusVariant: SUBSCRIBER_STATUS_META[item.status]?.variant } : {}),
         route: `/dashboard/crm/subscribers/${item.id}`,
       };
     }
@@ -438,6 +455,7 @@ function itemView(item: PortalSearchItem, access: SearchViewAccess): ItemView | 
           formatAssuranceDateTime(item.createdAt),
         ]),
         status: formatExpedienteStatus(item.status),
+        statusVariant: getStatusBadgeVariant(item.status),
         route: access.canOpenExpediente
           ? `/dashboard/crm/expedientes/${item.id}`
           : '/dashboard/crm/expedientes',
@@ -450,6 +468,7 @@ function itemView(item: PortalSearchItem, access: SearchViewAccess): ItemView | 
           formatAssuranceDateTime(item.filedAt),
         ]),
         status: getAssuranceTicketStatusLabel(item.status),
+        statusVariant: getAssuranceTicketStatusVariant(item.status),
         route: `/dashboard/assurance/tickets/${item.id}`,
       };
     case 'contract':
@@ -460,6 +479,7 @@ function itemView(item: PortalSearchItem, access: SearchViewAccess): ItemView | 
           locationOf(item.municipality, item.privacy !== 'none', addressRestricted),
         ]),
         status: CONTRACT_STATUS_META[item.status]?.label ?? '',
+        statusVariant: CONTRACT_STATUS_META[item.status]?.variant,
         route: `/dashboard/crm/subscribers/${item.subscriberId}/services/${item.id}`,
       };
     case 'execution_order':
@@ -481,6 +501,7 @@ function itemView(item: PortalSearchItem, access: SearchViewAccess): ItemView | 
           item.warehouse ?? '',
         ]),
         status: getSerializedAssetStatusLabel(item.status),
+        statusVariant: getSerializedAssetStatusBadgeVariant(item.status),
         route: `/dashboard/inventory?abrir=${item.id}`,
       };
     case 'user':
@@ -513,6 +534,7 @@ export function toGlobalSearchItem(
     typeLabel: TYPE_LABELS[item.type],
     detail: view.detail,
     status: view.status || null,
+    statusVariant: view.statusVariant ?? 'neutral',
     matchChip: matchChipOf(item),
     route: view.route,
   };

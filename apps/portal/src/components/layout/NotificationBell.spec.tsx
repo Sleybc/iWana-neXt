@@ -1,4 +1,4 @@
-import { act, fireEvent, render as renderComponent, screen, waitFor } from '@testing-library/react';
+import { act, render as renderComponent, screen, waitFor } from '@testing-library/react';
 import { TooltipProvider } from '@iwana/ui';
 import type { ReactElement } from 'react';
 import userEvent from '@testing-library/user-event';
@@ -59,19 +59,26 @@ function grantPermissions(...keys: AccessPermissionKey[]) {
   });
 }
 
-describe('NotificationBell', () => {
-  it('muestra el aviso al enfocar y Escape lo cierra sin abrir el panel', async () => {
-    render(<NotificationBell />);
-    const trigger = screen.getByRole('button', { name: 'Notificaciones' });
-    act(() => trigger.focus());
+const entry = (overrides: Record<string, unknown> = {}) => ({
+  id: 'a-1',
+  tenantId: 't-1',
+  userId: 'u-1',
+  actor: { id: 'u-1', type: 'tenant', displayName: 'Ana Operaciones' },
+  action: 'MFA_ENABLED',
+  entityType: 'User',
+  entityId: 'entity-uuid-should-not-render',
+  oldValue: null,
+  newValue: null,
+  ipAddress: null,
+  userAgent: null,
+  requestId: null,
+  createdAt: new Date().toISOString(),
+  ...overrides,
+});
 
-    expect(await screen.findByRole('tooltip')).toHaveTextContent('Notificaciones');
-    fireEvent.keyDown(document, { key: 'Escape' });
-    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
-    expect(trigger).toHaveAttribute('aria-expanded', 'false');
-    expect(trigger).toHaveFocus();
-  });
+const bellTrigger = () => screen.getByRole('button', { name: /^Actividad reciente/ });
 
+describe('NotificationBell (ActivityBell del portal, §3.26)', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockUsePermissions.mockReset();
@@ -80,37 +87,37 @@ describe('NotificationBell', () => {
       user: { id: 'u-1', role: 'ADMIN', tenantId: 't-1', displayName: 'Admin' },
       isLoading: false,
     });
-    auditList.mockResolvedValue([
-      {
-        id: 'a-1',
-        tenantId: 't-1',
-        userId: 'u-1',
-        actor: { id: 'u-1', type: 'tenant', displayName: 'Ana Operaciones' },
-        action: 'MFA_ENABLED',
-        entityType: 'User',
-        entityId: 'entity-uuid-should-not-render',
-        oldValue: null,
-        newValue: null,
-        ipAddress: null,
-        userAgent: null,
-        requestId: null,
-        createdAt: new Date().toISOString(),
-      },
-    ]);
+    grantPermissions(AccessPermissionKey.AUDIT_LOGS_READ);
+    auditList.mockResolvedValue([entry()]);
   });
 
-  it('ADR-120 ola 7 D-9: los avisos de auditoría salen de audit.logs.read, no del rol', async () => {
-    // Un auditor con la clave carga los avisos.
+  it('§3.26: enfocar no abre el panel; abrirlo y pulsar Escape lo cierra devolviendo el foco', async () => {
+    const user = userEvent.setup();
+    render(<NotificationBell />);
+    await waitFor(() => expect(auditList).toHaveBeenCalledTimes(1));
+    const trigger = bellTrigger();
+    act(() => trigger.focus());
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+
+    await user.click(trigger);
+    expect(trigger).toHaveAttribute('aria-expanded', 'true');
+
+    await user.keyboard('{Escape}');
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    expect(trigger).toHaveFocus();
+  });
+
+  it('ADR-120 ola 7 D-9: el historial sale de audit.logs.read, no del rol', async () => {
+    // Un auditor con la clave carga la actividad.
     useAuthMock.mockReturnValue({
       user: { id: 'u-2', role: 'AUDITOR', tenantId: 't-1', displayName: 'Auditor' },
       isLoading: false,
     });
-    grantPermissions(AccessPermissionKey.AUDIT_LOGS_READ);
     const { unmount } = render(<NotificationBell />);
     await waitFor(() => expect(auditList).toHaveBeenCalledTimes(1));
     unmount();
 
-    // Un administrador sin la clave no los pide.
+    // Un administrador sin la clave no la pide ni dibuja la campana.
     auditList.mockClear();
     __resetAuditFeedCacheForTests();
     useAuthMock.mockReturnValue({
@@ -121,60 +128,126 @@ describe('NotificationBell', () => {
     render(<NotificationBell />);
     await act(async () => undefined);
     expect(auditList).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: /^Actividad reciente/ })).not.toBeInTheDocument();
   });
 
-  it('muestra vocabulario amigable y oculta enum e identificador', async () => {
-    const user = userEvent.setup();
+  it('riesgo 98: sin conjunto confirmado (degradado) decide el API y un 403 no dibuja la campana', async () => {
+    mockUsePermissions.mockReturnValue(undefined); // STATIC_FALLBACK: degradado y vacío
+    const { ApiError } = jest.requireMock('@/lib/api-client') as {
+      ApiError: new (status: number, message: string) => Error;
+    };
+    auditList.mockRejectedValue(new ApiError(403, 'Forbidden'));
+
     render(<NotificationBell />);
 
-    await waitFor(() => {
-      expect(auditList).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(auditList).toHaveBeenCalledTimes(1));
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: /^Actividad reciente/ })).not.toBeInTheDocument(),
+    );
+  });
+
+  it('riesgo 98: sin conjunto confirmado (degradado) y con un 200 decide el API y dibuja la campana', async () => {
+    mockUsePermissions.mockReturnValue(undefined); // STATIC_FALLBACK: degradado y vacío
+
+    render(<NotificationBell />);
+
+    await waitFor(() => expect(auditList).toHaveBeenCalledTimes(1));
+    expect(
+      await screen.findByRole('button', { name: 'Actividad reciente, 1 evento reciente' }),
+    ).toBeInTheDocument();
+  });
+
+  it('riesgo 98: degradado con un conjunto confirmado sin la clave no pide ni dibuja', async () => {
+    mockUsePermissions.mockReturnValue({
+      status: 'degraded',
+      effectivePermissions: new Set([AccessPermissionKey.SETTINGS_READ]),
+      hasPermission: () => false,
+      hasAnyPermission: () => false,
+      retry: () => undefined,
     });
 
-    await user.click(screen.getByRole('button', { name: 'Notificaciones' }));
-    expect(screen.getByText('Verificación en dos pasos activada · usuario')).toBeInTheDocument();
+    render(<NotificationBell />);
+    await act(async () => undefined);
+
+    expect(auditList).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: /^Actividad reciente/ })).not.toBeInTheDocument();
+  });
+
+  it('con los permisos cargando (`loading`) no pide ni dibuja la campana', async () => {
+    mockUsePermissions.mockReturnValue({
+      status: 'loading',
+      effectivePermissions: new Set(),
+      hasPermission: () => false,
+      hasAnyPermission: () => false,
+      retry: () => undefined,
+    });
+
+    render(<NotificationBell />);
+    await act(async () => undefined);
+
+    expect(auditList).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: /^Actividad reciente/ })).not.toBeInTheDocument();
+  });
+
+  it('sin `user` no pide ni dibuja la campana, aunque tenga la clave', async () => {
+    useAuthMock.mockReturnValue({ user: null, isLoading: false });
+
+    render(<NotificationBell />);
+    await act(async () => undefined);
+
+    expect(auditList).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: /^Actividad reciente/ })).not.toBeInTheDocument();
+  });
+
+  it('muestra vocabulario amigable, sin enum ni identificador, y «Ver todo» lleva al historial', async () => {
+    const user = userEvent.setup();
+    render(<NotificationBell />);
+    await waitFor(() => expect(auditList).toHaveBeenCalledTimes(1));
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Actividad reciente, 1 evento reciente' }),
+    );
+
+    expect(screen.getByText(/Verificación en dos pasos activada/)).toBeInTheDocument();
+    expect(screen.getByText(/Ana Operaciones/)).toBeInTheDocument();
     expect(screen.queryByText('MFA_ENABLED')).not.toBeInTheDocument();
     expect(screen.queryByText(/entity-uuid/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/ID:/i)).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Historial de actividad/ })).toHaveAttribute(
+      'href',
+      '/dashboard/actividad',
+    );
   });
 
-  it('usa warning/error y nunca lima como señal de avisos', async () => {
+  it('§3.26: las consultas a datos personales no aparecen en la campana', async () => {
+    auditList.mockResolvedValue([
+      entry({ id: 'a-2', action: 'RECORD_ACCESS', entityType: 'Subscriber' }),
+      entry({ id: 'a-3', action: 'LIST_ACCESS', entityType: 'Subscriber' }),
+      // El filtro recorta espacios y no distingue mayúsculas.
+      entry({ id: 'a-4', action: ' record_access ', entityType: 'Subscriber' }),
+      entry(),
+    ]);
     render(<NotificationBell />);
 
-    await waitFor(() => {
-      expect(auditList).toHaveBeenCalledTimes(1);
-    });
-
-    const trigger = screen.getByRole('button', { name: 'Notificaciones' });
-    await waitFor(() => {
-      expect(trigger.innerHTML).toMatch(/bg-amber-500|text-amber-600/);
-    });
-    expect(trigger.innerHTML).not.toMatch(/bg-iwana-secondary/);
-    expect(trigger.innerHTML).not.toMatch(/text-iwana-secondary/);
+    expect(
+      await screen.findByRole('button', { name: 'Actividad reciente, 1 evento reciente' }),
+    ).toBeInTheDocument();
   });
 
-  it('marca error cuando el historial falla, sin lima de recuento', async () => {
+  it('con el historial vacío lo dice en el nombre y con el fallo ofrece reintentar sin lima ni amarillo', async () => {
+    auditList.mockResolvedValue([]);
+    const { unmount } = render(<NotificationBell />);
+    expect(
+      await screen.findByRole('button', { name: 'Actividad reciente, sin eventos' }),
+    ).toBeInTheDocument();
+    unmount();
+
+    __resetAuditFeedCacheForTests();
     auditList.mockRejectedValue(new Error('boom'));
     render(<NotificationBell />);
-
-    const trigger = screen.getByRole('button', { name: 'Notificaciones' });
-    await waitFor(() => {
-      expect(trigger.innerHTML).toMatch(/bg-error-500|text-error-600/);
+    const trigger = await screen.findByRole('button', {
+      name: 'Actividad reciente, no se pudo cargar',
     });
-    expect(trigger.innerHTML).not.toMatch(/bg-iwana-secondary/);
-  });
-
-  it('no pide historial cuando el perfil no ve la campana', async () => {
-    useAuthMock.mockReturnValue({
-      user: { id: 'u-2', role: 'SUPPORT', tenantId: 't-1', displayName: 'Soporte' },
-      isLoading: false,
-    });
-
-    render(<NotificationBell />);
-
-    await waitFor(() => {
-      expect(screen.getByRole('button', { name: 'Notificaciones' })).toBeInTheDocument();
-    });
-    expect(auditList).not.toHaveBeenCalled();
+    expect(trigger.innerHTML).not.toMatch(/bg-iwana-secondary|amber/);
   });
 });

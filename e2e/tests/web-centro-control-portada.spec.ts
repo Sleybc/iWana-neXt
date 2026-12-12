@@ -377,7 +377,8 @@ test.describe('Centro de control — pulso de plataforma (datos completos)', () 
 
     const search = page.getByRole('combobox', { name: 'Buscar en la plataforma' });
     await search.click();
-    await page.getByRole('link', { name: /^Usuarios internos Consulta/ }).click();
+    // §3.38: la fila de «Ir a» es una opción `<a role="option">` del único listbox, no un enlace.
+    await page.getByRole('option', { name: /^Usuarios internos/ }).click();
     await expectDirectory();
     await page.goBack();
     await expect(page).toHaveURL(/\/dashboard$/);
@@ -411,9 +412,10 @@ test.describe('Centro de control — pulso de plataforma (datos completos)', () 
       }),
     );
     await search.fill('usuarios');
+    // §3.38: un solo listbox «Resultados de búsqueda» (sin uno por grupo); «Ir a» sale del menú del rol.
     await page
-      .getByRole('listbox', { name: 'Secciones' })
-      .getByRole('option', { name: /^Usuarios / })
+      .getByRole('listbox', { name: 'Resultados de búsqueda' })
+      .getByRole('option', { name: /^Usuarios internos/ })
       .click();
     await expectDirectory();
   });
@@ -735,16 +737,22 @@ test.describe('Centro de control — pulso de plataforma (datos completos)', () 
   test('CA-PP-06 / CA-PP2-04: actividad pedida sin sesión al servidor, máx. 5 y con <time>', async ({
     page,
   }) => {
-    const auditRequest = page.waitForRequest(
-      (req) => req.method() === 'GET' && req.url().includes('/platform-audit-logs'),
-    );
+    const auditQueries: URLSearchParams[] = [];
+    page.on('request', (req) => {
+      if (req.method() === 'GET' && req.url().includes('/platform-audit-logs'))
+        auditQueries.push(new URL(req.url()).searchParams);
+    });
     await loginToPulse(page);
-    const params = new URL((await auditRequest).url()).searchParams;
-    expect(params.get('excludeSessionEvents')).toBe('true');
-    expect(params.get('limit')).toBe('5');
     const { activity } = blocks(page);
     const items = activity.getByRole('listitem');
     await expect(items).toHaveCount(5);
+    // El Inicio pide sin sesión y máx. 5; §3.38: la campana pide su propia lectura (`limit=5` sin consultas de acceso).
+    await expect.poll(() => auditQueries.length).toBeGreaterThanOrEqual(2);
+    const home = auditQueries.find((params) => params.get('excludeSessionEvents') === 'true');
+    expect(home?.get('limit')).toBe('5');
+    const bell = auditQueries.find((params) => !params.has('excludeSessionEvents'));
+    expect(bell?.get('limit')).toBe('5');
+    expect(bell?.get('excludeAccessEvents')).toBe('true');
     await expect(activity).not.toContainText(/sesi[oó]n|inici[oó]|cerr[oó]|renov/i);
     const times = activity.locator('time[datetime]');
     await expect(times).toHaveCount(5);

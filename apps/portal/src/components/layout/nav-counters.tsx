@@ -66,8 +66,8 @@ const HOME_PATH = '/dashboard';
 
 export interface NavCounter {
   count: number;
-  /** Nombre accesible del ítem: «{ítem}, {título de la fila}». */
-  accessibleName: string;
+  /** El conteo con su significado («3 casos superaron su tiempo de atención»): entra al nombre del ítem. */
+  description: string;
 }
 
 const NavCountersContext = createContext<Readonly<Record<string, NavCounter>>>({});
@@ -166,7 +166,7 @@ export function NavCountersProvider({ children }: { children: ReactNode }) {
     if (count && count > 0) {
       counters[item.href] = {
         count,
-        accessibleName: `${item.label}, ${describeAttention(row, count)}`,
+        description: describeAttention(row, count),
       };
     }
   }

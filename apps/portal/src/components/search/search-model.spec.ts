@@ -27,7 +27,7 @@ import {
   ticketItem,
   userItem,
 } from './search-test-fixtures';
-import { buildSearchView, rateLimitMessage } from './search-view';
+import { buildGlobalSearchView, buildSearchCopy } from './search-view';
 
 jest.mock('@/components/auth/AuthProvider', () => ({ useAuth: jest.fn() }));
 jest.mock('@/components/access-control/permissions-context', () => ({
@@ -421,12 +421,16 @@ describe('search-model: grupos y «Mejor coincidencia»', () => {
     ]);
     expect(snapshot.groups[2]).toMatchObject({ total: 12 });
     expect(snapshot.groups[2]?.items).toHaveLength(5);
-    expect(
-      buildSearchView({ text: 'ana', searchable: true, snapshot, links }).sections[2],
-    ).toMatchObject({
-      counter: '5 de 12',
-      extra: 7,
+    // §3.38: la primitive deriva «5 de 12» y «Hay 7 más» de `total` y de las filas entregadas.
+    const view = buildGlobalSearchView({
+      text: 'ana',
+      searchable: true,
+      snapshot,
+      pending: false,
+      links,
     });
+    expect(view.groups[2]).toMatchObject({ key: 'ticket', total: 12 });
+    expect(view.groups[2]?.rows).toHaveLength(5);
   });
 
   it('Búsqueda CA-47: el total y el «Hay N más» salen del servidor, que ya cuenta solo lo visible', () => {
@@ -443,9 +447,13 @@ describe('search-model: grupos y «Mejor coincidencia»', () => {
     expect(snapshot.exact).not.toBeNull();
     expect(snapshot.groups.every((group) => group.total <= 1)).toBe(true);
     expect(
-      buildSearchView({ text: '3000000000', searchable: true, snapshot, links }).sections.every(
-        (section) => section.extra === 0,
-      ),
+      buildGlobalSearchView({
+        text: '3000000000',
+        searchable: true,
+        snapshot,
+        pending: false,
+        links,
+      }).groups.every((group) => (group.total ?? 0) <= group.rows.length),
     ).toBe(true);
   });
 
@@ -529,9 +537,10 @@ describe('search-model: grupos y «Mejor coincidencia»', () => {
 
     expect(snapshot.allFailed).toBe(true);
     expect(snapshot.searchedRemote).toBe(true);
-    expect(buildSearchView({ text: 'ana', searchable: true, snapshot, links }).notice).toBe(
-      'error',
-    );
+    expect(
+      buildGlobalSearchView({ text: 'ana', searchable: true, snapshot, pending: false, links })
+        .status,
+    ).toBe('failed');
   });
 
   it('«Ir a» sube al primer lugar solo si el texto abre una etiqueta del menú o de un área', () => {
@@ -612,20 +621,10 @@ describe('search-model: reintento de un grupo y límite de uso', () => {
       ['goto', false],
       ['subscriber', true],
     ]);
-    expect(buildSearchView({ text: 'usu', searchable: true, snapshot, links }).notice).toBe(
-      'rate-limit',
-    );
-  });
-
-  it('Búsqueda CA-46: el mensaje dice la ventana y la espera, en segundos o en minutos', () => {
-    expect(rateLimitMessage({ window: 'minute', seconds: 42 })).toBe(
-      'Hiciste muchas búsquedas seguidas. Podrás volver a buscar en 42 segundos.',
-    );
-    expect(rateLimitMessage({ window: 'minute', seconds: 1 })).toContain('en 1 segundo.');
-    expect(rateLimitMessage({ window: 'hour', seconds: 1800 })).toBe(
-      'Llegaste al límite de búsquedas por documento, teléfono o correo. Podrás volver a buscar en 30 minutos. Mientras tanto, «Ir a» sigue disponible.',
-    );
-    expect(rateLimitMessage({ window: 'hour', seconds: 61 })).toContain('en 2 minutos.');
+    // El mensaje con la ventana y la espera es de `GlobalSearch` (primitive); el portal solo lo pasa.
+    expect(
+      buildGlobalSearchView({ text: 'usu', searchable: true, snapshot, pending: false, links }),
+    ).toMatchObject({ status: 'ready', rateLimit: { window: 'minute', seconds: 42 } });
   });
 });
 
@@ -680,19 +679,19 @@ describe('search-model: menú, texto y ayuda', () => {
           'equipment',
           'user',
         ],
-        help: 'Busca suscriptores, tickets, oportunidades, órdenes de trabajo, equipos y usuarios, o ve directo a un módulo.',
+        help: 'Busca suscriptores, casos, oportunidades, órdenes de trabajo, equipos y usuarios, o ve directo a un módulo.',
       },
       {
         role: 'NOC',
         menu: menuOf(SUBSCRIBERS, OPPORTUNITIES, TICKETS, OPERATIONS, INVENTORY),
         types: ['subscriber', 'ticket', 'opportunity', 'execution_order', 'equipment'],
-        help: 'Busca suscriptores, tickets, oportunidades, órdenes de trabajo y equipos, o ve directo a un módulo.',
+        help: 'Busca suscriptores, casos, oportunidades, órdenes de trabajo y equipos, o ve directo a un módulo.',
       },
       {
         role: 'SUPPORT',
         menu: menuOf(SUBSCRIBERS, OPPORTUNITIES, TICKETS, OPERATIONS, INVENTORY),
         types: ['subscriber', 'ticket', 'contract', 'opportunity', 'execution_order', 'equipment'],
-        help: 'Busca suscriptores, tickets, oportunidades, órdenes de trabajo y equipos, o ve directo a un módulo.',
+        help: 'Busca suscriptores, casos, oportunidades, órdenes de trabajo y equipos, o ve directo a un módulo.',
       },
       {
         // Ventas ve Operaciones por sus tareas, pero sin lectura de órdenes no busca órdenes de trabajo.
@@ -703,12 +702,12 @@ describe('search-model: menú, texto y ayuda', () => {
         help: 'Busca suscriptores y oportunidades, o ve directo a un módulo.',
       },
       {
-        // El técnico no ve Suscriptores (el listado lo rechaza): busca tickets y órdenes. Con
+        // El técnico no ve Suscriptores (el listado lo rechaza): busca casos y órdenes. Con
         // `inventory.stock.read` (ADR-120 ola 3) ve Inventario y busca equipos.
         role: 'TECHNICIAN',
         menu: menuOf(TICKETS, OPERATIONS, INVENTORY),
         types: ['ticket', 'execution_order', 'equipment'],
-        help: 'Busca tickets, órdenes de trabajo y equipos, o ve directo a un módulo.',
+        help: 'Busca casos, órdenes de trabajo y equipos, o ve directo a un módulo.',
       },
       {
         // Contabilidad ve Suscriptores y busca suscriptores, no contratos.
@@ -723,13 +722,13 @@ describe('search-model: menú, texto y ayuda', () => {
         role: 'AUDITOR',
         menu: menuOf(OPPORTUNITIES, TICKETS, INVENTORY),
         types: ['ticket', 'contract', 'opportunity', 'equipment'],
-        help: 'Busca tickets, contratos, oportunidades y equipos, o ve directo a un módulo.',
+        help: 'Busca casos, contratos, oportunidades y equipos, o ve directo a un módulo.',
       },
       {
         role: 'CONTRACTOR',
         menu: menuOf(TICKETS, OPERATIONS),
         types: ['ticket', 'execution_order'],
-        help: 'Busca tickets y órdenes de trabajo, o ve directo a un módulo.',
+        help: 'Busca casos y órdenes de trabajo, o ve directo a un módulo.',
       },
       {
         // Talento humano ya no tiene `users.read` en su plantilla (ola 7 D7.2): sin módulos ni tipos,
@@ -760,16 +759,7 @@ describe('search-model: menú, texto y ayuda', () => {
               ? types.includes('user')
               : orders !== false && EXECUTION_ORDERS_READ_PERMISSIONS.includes(key);
         expect(remoteTypesFor(menu, role, hasPermission)).toEqual(types);
-        expect(
-          buildSearchView({
-            text: '',
-            searchable: false,
-            snapshot: null,
-            links: menu,
-            role,
-            hasPermission,
-          }).helpText,
-        ).toBe(help);
+        expect(buildSearchCopy(menu, role, hasPermission).help).toBe(help);
       },
     );
 
@@ -855,19 +845,19 @@ describe('search-model: menú, texto y ayuda', () => {
       const menu = menuOf(TICKETS, USERS);
 
       for (const role of ['', null, undefined]) {
-        // Tickets sigue al permiso (su ítem de menú); Usuarios conserva el techo de rol.
+        // Casos sigue al permiso (su ítem de menú); Usuarios conserva el techo de rol.
         expect(remoteTypesFor(menu, role)).toEqual(['ticket']);
         // Suscriptores no depende del rol: lo trae el permiso del menú.
         expect(remoteTypesFor(menuOf(SUBSCRIBERS), role)).toEqual(['subscriber']);
-        const view = buildSearchView({
+        const view = buildGlobalSearchView({
           text: '',
           searchable: false,
           snapshot: null,
+          pending: false,
           links: menu,
-          role,
         });
-        expect(view.helpText).toBe('Busca tickets, o ve directo a un módulo.');
-        expect(view.options.map((option) => option.key)).toEqual([
+        expect(buildSearchCopy(menu, role).help).toBe('Busca casos, o ve directo a un módulo.');
+        expect(view.groups[0]?.rows.map((row) => row.id)).toEqual([
           `module:${TICKETS}`,
           `module:${USERS}`,
         ]);
@@ -892,25 +882,33 @@ describe('search-model: menú, texto y ayuda', () => {
     ]);
   });
 
-  it('el estado vacío agrupa los módulos por área como el menú y la ayuda nombra solo lo que el rol busca', () => {
-    const view = buildSearchView({
+  it('el estado vacío ofrece todos los módulos en un solo grupo «Ir a» y la ayuda nombra solo lo que el rol busca', () => {
+    const view = buildGlobalSearchView({
       text: '',
       searchable: false,
       snapshot: null,
+      pending: false,
       links,
-      role: 'ADMIN',
-      hasPermission: (key) => key === AccessPermissionKey.USERS_READ,
     });
 
-    expect(view.notice).toBe('help');
-    expect(view.sections.map((section) => section.name)).toEqual([
-      'Ir a',
-      'Ir a, Ventas y atención',
-      'Ir a, Administración',
-    ]);
-    expect(view.helpText).toBe(
-      'Busca suscriptores, oportunidades y usuarios, o ve directo a un módulo.',
-    );
+    expect(view.status).toBe('idle');
+    expect(view.groups.map((group) => [group.kind, group.label])).toEqual([['goto', 'Ir a']]);
+    expect(view.groups[0]?.rows).toHaveLength(links.length);
+    expect(
+      buildSearchCopy(links, 'ADMIN', (key) => key === AccessPermissionKey.USERS_READ).help,
+    ).toBe('Busca suscriptores, oportunidades y usuarios, o ve directo a un módulo.');
+  });
+
+  it('con un texto de menos de 2 caracteres el estado es `short` y sigue ofreciendo «Ir a»', () => {
+    expect(
+      buildGlobalSearchView({
+        text: 'a',
+        searchable: false,
+        snapshot: null,
+        pending: false,
+        links,
+      }).status,
+    ).toBe('short');
   });
 
   it('la ayuda enumera con comas y «y» cuando el rol busca varios tipos', () => {
@@ -921,9 +919,8 @@ describe('search-model: menú, texto y ayuda', () => {
       { href: '/dashboard/inventory', label: 'Inventario', area: 'Campo' },
     ];
 
-    expect(
-      buildSearchView({ text: '', searchable: false, snapshot: null, links: wide, role: 'ADMIN' })
-        .helpText,
-    ).toBe('Busca suscriptores, tickets, órdenes de trabajo y equipos, o ve directo a un módulo.');
+    expect(buildSearchCopy(wide, 'ADMIN').help).toBe(
+      'Busca suscriptores, casos, órdenes de trabajo y equipos, o ve directo a un módulo.',
+    );
   });
 });

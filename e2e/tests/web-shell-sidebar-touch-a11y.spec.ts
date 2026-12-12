@@ -14,8 +14,9 @@ const EVIDENCE_DIR = evidenceDir('quality/evidence-web-shell-sidebar-touch');
 async function openMobileSidebar(page: Page) {
   await page.setViewportSize({ width: 375, height: 812 });
   await page.getByRole('button', { name: 'Abrir menú' }).click();
+  // §3.6 (B1b): abierto bajo `lg`, el cajón es un `dialog` modal, ya no un `complementary`.
   await expect(
-    page.getByRole('complementary', { name: 'Navegación principal' }).getByRole('button', {
+    page.getByRole('dialog', { name: 'Navegación principal' }).getByRole('button', {
       name: 'Cerrar menú',
     }),
   ).toBeVisible();
@@ -28,6 +29,9 @@ async function measureBox(locator: ReturnType<Page['locator']>) {
 }
 
 test.describe('Web shell sidebar — touch targets + evidencia visual', () => {
+  // §3.6 y §3.7: los controles miden 40 px con puntero fino y 44 con `pointer-coarse`; el objetivo táctil se mide con puntero grueso.
+  test.use({ hasTouch: true });
+
   test.beforeEach(
     setupWebApiMocks({
       tenants: DASHBOARD_TENANTS.filter((tenant) => tenant.status === 'ACTIVE'),
@@ -39,7 +43,7 @@ test.describe('Web shell sidebar — touch targets + evidencia visual', () => {
     await loginToDashboard(page);
     await openMobileSidebar(page);
 
-    const sidebar = page.getByRole('complementary', { name: 'Navegación principal' });
+    const sidebar = page.getByRole('dialog', { name: 'Navegación principal' });
     const closeBtn = sidebar.getByRole('button', { name: 'Cerrar menú' });
     const closeBox = await measureBox(closeBtn);
     expect(closeBox.width, 'cierre ancho').toBeGreaterThanOrEqual(44);

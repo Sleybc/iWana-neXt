@@ -1,64 +1,96 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { sanitizeGlobalSearchInput } from '@iwana/ui';
 import { ApiError, globalSearchApi, type GlobalSearchResponse } from '@/lib/api-client';
 
-interface UseGlobalSearchResult {
-  results: GlobalSearchResponse | null;
-  isLoading: boolean;
-  error: string | null;
+/** Spec del portal §6 y §3.38: mínimo 3 caracteres y espera de 250 ms (Enter la adelanta). */
+export const SEARCH_MIN_CHARS = 3;
+const SEARCH_DEBOUNCE_MS = 250;
+const SEARCH_ROWS_PER_GROUP = 5;
+
+export type SearchSnapshot =
+  | { query: string; outcome: 'ok'; response: GlobalSearchResponse }
+  | { query: string; outcome: 'failed' | 'session-expired' };
+
+export interface UseGlobalSearchResult {
+  /** Última captura recibida; puede ser de un texto anterior mientras se escribe. */
+  snapshot: SearchSnapshot | null;
+  /** Texto actual sin caracteres de control ni espacios en los extremos. */
+  text: string;
+  /** El texto llega al mínimo para consultar. */
+  searchable: boolean;
+  /** `snapshot` responde al texto actual. */
+  settled: boolean;
+  /** Pide la búsqueda ya (Enter adelanta la espera). */
+  flush: () => void;
+  /** Repite la búsqueda entera: la consola consulta todos los grupos en una sola petición. */
+  retry: () => void;
 }
 
+/**
+ * Consulta `GET /search/global` con espera de 250 ms y una sola petición activa: cada texto nuevo
+ * cancela la anterior y las respuestas de textos que ya no son el actual se descartan.
+ */
 export function useGlobalSearch(query: string, enabled: boolean): UseGlobalSearchResult {
-  const [results, setResults] = useState<GlobalSearchResponse | null>(null);
-  const [isLoading, setIsLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const text = sanitizeGlobalSearchInput(query).trim();
+  const searchable = text.length >= SEARCH_MIN_CHARS;
+  const active = enabled && searchable;
+
+  const [snapshot, setSnapshot] = useState<SearchSnapshot | null>(null);
+  const [runId, setRunId] = useState(0);
+  const immediateRef = useRef(false);
+  const loadingTextRef = useRef<string | null>(null);
+  const settled = snapshot?.query === text;
+  const settledRef = useRef(settled);
+  settledRef.current = settled;
+  const textRef = useRef(text);
+  textRef.current = text;
 
   useEffect(() => {
-    const normalizedQuery = query.trim();
-
-    if (!enabled || normalizedQuery.length < 2) {
-      setResults(null);
-      setIsLoading(false);
-      setError(null);
-      return;
+    if (!active) {
+      setSnapshot(null);
+      return undefined;
     }
 
     const controller = new AbortController();
+    const delay = immediateRef.current ? 0 : SEARCH_DEBOUNCE_MS;
+    immediateRef.current = false;
+
     const timeoutId = window.setTimeout(async () => {
+      loadingTextRef.current = text;
       try {
-        setIsLoading(true);
-        setError(null);
-        const nextResults = await globalSearchApi.search(normalizedQuery, 5, {
+        const response = await globalSearchApi.search(text, SEARCH_ROWS_PER_GROUP, {
           signal: controller.signal,
         });
-        if (!controller.signal.aborted) {
-          setResults(nextResults);
-        }
-      } catch (fetchError) {
-        if (controller.signal.aborted) {
-          return;
-        }
-
-        if (fetchError instanceof ApiError) {
-          setError(fetchError.message);
-        } else if (fetchError instanceof Error) {
-          setError(fetchError.message);
-        } else {
-          setError('No fue posible consultar la búsqueda global.');
-        }
+        if (!controller.signal.aborted) setSnapshot({ query: text, outcome: 'ok', response });
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        // El 401 lo resuelve el shell con «Sesión vencida»: la búsqueda no pinta nada propio.
+        const expired = error instanceof ApiError && error.status === 401;
+        setSnapshot({ query: text, outcome: expired ? 'session-expired' : 'failed' });
       } finally {
-        if (!controller.signal.aborted) {
-          setIsLoading(false);
-        }
+        if (!controller.signal.aborted) loadingTextRef.current = null;
       }
-    }, 180);
+    }, delay);
 
     return () => {
       controller.abort();
       window.clearTimeout(timeoutId);
+      if (loadingTextRef.current === text) loadingTextRef.current = null;
     };
-  }, [enabled, query]);
+  }, [active, text, runId]);
 
-  return { results, isLoading, error };
+  const flush = useCallback(() => {
+    if (!active || settledRef.current || loadingTextRef.current === textRef.current) return;
+    immediateRef.current = true;
+    setRunId((current) => current + 1);
+  }, [active]);
+
+  const retry = useCallback(() => {
+    immediateRef.current = true;
+    setRunId((current) => current + 1);
+  }, []);
+
+  return { snapshot, text, searchable, settled, flush, retry };
 }

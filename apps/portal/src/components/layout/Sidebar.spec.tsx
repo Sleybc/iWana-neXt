@@ -85,41 +85,39 @@ function mockPermissionsStatus(
   });
 }
 
-type MatchMediaListener = (event: MediaQueryListEvent) => void;
+// Radix mide el trigger del tooltip con ResizeObserver, que jsdom no trae.
+globalThis.ResizeObserver ??= class {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+};
 
-function mockMatchMedia(matches: boolean) {
-  const listeners = new Set<MatchMediaListener>();
-
-  const mediaQuery = {
-    matches,
-    media: '(max-width: 1023px)',
-    onchange: null,
-    addEventListener: jest.fn((_event: 'change', listener: MatchMediaListener) => {
-      listeners.add(listener);
-    }),
-    removeEventListener: jest.fn((_event: 'change', listener: MatchMediaListener) => {
-      listeners.delete(listener);
-    }),
-    addListener: jest.fn((listener: MatchMediaListener) => {
-      listeners.add(listener);
-    }),
-    removeListener: jest.fn((listener: MatchMediaListener) => {
-      listeners.delete(listener);
-    }),
-    dispatchEvent: jest.fn(),
-  } as MediaQueryList;
-
+/** `matchMedia` por consulta: `mobile` = cajón (< lg); si no, escritorio (≥ lg), como lo lee `SidebarNav`. */
+function mockMatchMedia(mobile: boolean) {
   Object.defineProperty(window, 'matchMedia', {
     writable: true,
     configurable: true,
-    value: jest.fn().mockImplementation(() => mediaQuery),
+    value: jest.fn().mockImplementation((query: string) => ({
+      matches: query.includes('min-width') ? !mobile : mobile,
+      media: query,
+      onchange: null,
+      addEventListener: jest.fn(),
+      removeEventListener: jest.fn(),
+      addListener: jest.fn(),
+      removeListener: jest.fn(),
+      dispatchEvent: jest.fn(),
+    })),
   });
 }
 
-function renderSidebar(overrides: Partial<React.ComponentProps<typeof Sidebar>> = {}) {
+type SidebarOverrides = Partial<React.ComponentProps<typeof Sidebar>> & {
+  /** Menú contraído: `data-nav` de `<html>` es la fuente única (§3.6); no es una prop. */
+  collapsed?: boolean;
+};
+
+function renderSidebar({ collapsed = false, ...overrides }: SidebarOverrides = {}) {
+  document.documentElement.setAttribute('data-nav', collapsed ? 'collapsed' : 'expanded');
   const props: React.ComponentProps<typeof Sidebar> = {
-    desktopCollapsed: false,
-    setDesktopCollapsed: jest.fn(),
     mobileOpen: false,
     setMobileOpen: jest.fn(),
     profile: null,
@@ -154,6 +152,10 @@ describe('Sidebar', () => {
     });
     mockPermissionsReady();
     mockMatchMedia(false);
+  });
+
+  afterEach(() => {
+    document.documentElement.removeAttribute('data-nav');
   });
 
   it('usa brandingProductName como nombre visible de la empresa cuando existe', () => {
@@ -275,20 +277,19 @@ describe('Sidebar', () => {
     const { rerender } = renderSidebar({ mobileOpen: false });
 
     rerender(
-      <Sidebar
-        desktopCollapsed={false}
-        setDesktopCollapsed={jest.fn()}
-        mobileOpen
-        setMobileOpen={jest.fn()}
-        profile={null}
-      />,
+      <TooltipProvider>
+        <Sidebar mobileOpen setMobileOpen={jest.fn()} profile={null} />
+      </TooltipProvider>,
     );
 
-    const sidebar = screen.getByRole('complementary');
+    // §3.6 «Cajón»: abierto bajo `lg` es `dialog` modal (B1b); cerrado o en escritorio, `complementary`.
+    const sidebar = screen.getByRole('dialog');
+    expect(sidebar).toHaveAttribute('aria-modal', 'true');
     expect(sidebar).not.toHaveAttribute('inert');
     expect(sidebar).not.toHaveAttribute('aria-hidden');
     expect(screen.getByRole('link', { name: 'Inicio' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Cerrar menú' })).toHaveFocus();
+    // §3.6 «Cajón»: el foco entra al botón de cerrar del primitive.
+    expect(screen.getByRole('button', { name: 'Cerrar menú de navegación' })).toHaveFocus();
   });
 
   it('Escape con drawer abierto invoca el cierre', () => {
@@ -383,47 +384,30 @@ describe('Sidebar', () => {
     expect(screen.queryByRole('link', { name: 'Inicio' })).not.toBeInTheDocument();
   });
 
-  it('el sidebar no cambia de escalon con un drawer modal: lo cubre la capa del drawer', () => {
+  it('el sidebar no cambia de escalón con un drawer modal: lo cubre la capa del drawer', () => {
     mockMatchMedia(false);
 
     renderSidebar({ mobileOpen: false, modalDrawerOpen: true });
 
     const sidebar = screen.getByRole('complementary', { hidden: true });
-    // `lg:static` deja el token z-(--z-shell-panel) sin efecto en desktop: el
-    // velo del drawer modal viaja DENTRO de su propia capa `--z-modal`
-    // (C-DS-04 §2bis) y pinta encima, atenuando + desenfocando el chrome.
-    expect(sidebar.className).toMatch(/lg:static/);
-    expect(sidebar.className).not.toMatch(/lg:relative/);
-    // El escalón NO cambia: degradar el chrome exigía un viaje de evento y un
-    // re-render, y el retardo se veía. La capa del drawer (`--z-modal`) es la
-    // que se monta por encima.
+    // Desde `lg` el aside es columna `sticky` de la rejilla (`lg:z-auto`): el velo del drawer modal
+    // viaja DENTRO de su propia capa `--z-modal` (C-DS-04 §2bis) y pinta encima.
+    expect(sidebar.className).toMatch(/lg:sticky/);
     expect(sidebar.className).toMatch(/z-\(--z-shell-panel\)/);
-    // `--z-base` quedó retirado por C-DS-04 (sin consumidor; `z-index: 0` no
-    // equivale a `auto`). El guardia se conserva: la vía de regresión que
-    // cierra es reintroducirlo para degradar el chrome bajo el velo.
+    // El escalón NO cambia: degradar el chrome exigía un viaje de evento y un re-render.
     expect(sidebar.className).not.toMatch(/z-\(--z-base\)/);
-    // `transition-all` arrastraría cualquier propiedad futura, `z-index`
-    // incluido, que es interpolable y convertiría un cambio de capa en
-    // animación.
-    expect(sidebar.className).toMatch(/transition-\[width,transform\]/);
+    // El cajón solo anima `transform` (§3.6); `transition-all` arrastraría `z-index`.
+    expect(sidebar.className).toMatch(/transition-transform/);
     expect(sidebar.className).not.toMatch(/transition-all/);
   });
 
-  it('targets táctiles del shell: cierre h-11 w-11 y filas/marca min-h-11', () => {
+  it('targets táctiles del shell: filas h-10 con h-11 táctil y cierre del cajón con nombre', () => {
     mockMatchMedia(true);
     renderSidebar({ mobileOpen: true });
 
-    const closeBtn = screen.getByRole('button', { name: 'Cerrar menú' });
-    expect(closeBtn.className).toMatch(/h-11/);
-    expect(closeBtn.className).toMatch(/w-11/);
-
-    const brand = screen
-      .getAllByRole('link', { name: /./ })
-      .find((el) => el.getAttribute('href') === '/dashboard');
-    expect(brand?.className).toMatch(/min-h-11/);
-
+    expect(screen.getByRole('button', { name: 'Cerrar menú de navegación' })).toBeInTheDocument();
     const homeNav = screen.getByRole('link', { name: 'Inicio' });
-    expect(homeNav.className).toMatch(/min-h-11/);
+    expect(homeNav.className).toMatch(/pointer-coarse:h-11/);
   });
 
   it('alinea el nav: Comercial en Administración; Usuarios; sin Reportes', () => {
@@ -456,7 +440,7 @@ describe('Sidebar', () => {
     expect(screen.getByText('Administración')).toBeInTheDocument();
 
     const adminHeading = screen.getByText('Administración');
-    const adminGroup = adminHeading.closest('div');
+    const adminGroup = adminHeading.closest('section');
     expect(adminGroup).not.toBeNull();
     const adminLinks = within(adminGroup!).getAllByRole('link');
     expect(adminLinks.map((link) => link.getAttribute('href'))).toEqual([
@@ -563,13 +547,13 @@ describe('Sidebar', () => {
       );
     });
 
-    it('CA-6: el ícono inactivo usa gray-500 y no gray-400', () => {
+    it('CA-6: el ícono inactivo usa neutral-700 y ninguna escala gray (§3.6, §2.9)', () => {
       renderSidebar();
 
       const inactiveIcon = screen.getByRole('link', { name: 'Mesa de ayuda' }).querySelector('svg')
         ?.className.baseVal;
-      expect(inactiveIcon).toMatch(/(^|\s)text-gray-500(\s|$)/);
-      expect(inactiveIcon).not.toMatch(/(^|\s)text-gray-400(\s|$)/);
+      expect(inactiveIcon).toMatch(/(^|\s)text-iwana-neutral-700(\s|$)/);
+      expect(inactiveIcon).not.toMatch(/gray-/);
     });
 
     it('CA-4: ningún ícono del menú se repite', () => {
@@ -581,7 +565,7 @@ describe('Sidebar', () => {
     it('CA-7: colapsado, el foco por teclado abre el tooltip y Escape lo cierra sin perder el foco', async () => {
       useAuthMock.mockReturnValue({ user: { role: UserRole.ADMIN } });
       mockPermissionsReady(ALL_PERMISSIONS);
-      renderSidebar({ desktopCollapsed: true });
+      renderSidebar({ collapsed: true });
 
       const link = screen.getByRole('link', { name: 'Suscriptores' });
       act(() => link.focus());
@@ -606,27 +590,32 @@ describe('Sidebar', () => {
       expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
     });
 
-    it('CA-5: colapsado hay un separador entre grupos y cada ítem conserva su nombre', () => {
+    it('CA-5: contraído hay un separador entre grupos y cada ítem conserva su nombre', () => {
       useAuthMock.mockReturnValue({ user: { role: UserRole.ADMIN } });
       mockPermissionsReady(ALL_PERMISSIONS);
 
-      renderSidebar({ desktopCollapsed: true });
+      renderSidebar({ collapsed: true });
 
       const nav = screen.getByRole('navigation', { name: 'Menú principal' });
-      const groups = Array.from(nav.children).filter((child) => child.tagName === 'DIV');
+      const groups = Array.from(nav.querySelectorAll('section'));
       expect(groups).toHaveLength(6);
-      expect(groups.filter((group) => /lg:border-t/.test(group.className))).toHaveLength(5);
-      expect(groups[0]?.className).not.toMatch(/lg:border-t/);
+      // §3.6 «Grupo»: separador `h-px` en cada grupo (el primero se oculta por CSS) y sin encabezado.
+      groups.forEach((group) =>
+        expect(group.querySelector('div[aria-hidden="true"].h-px')).not.toBeNull(),
+      );
+      expect(groups[0]?.className).toMatch(/group\/nav-group/);
       nav
         .querySelectorAll('button')
-        .forEach((heading) => expect(heading.className).toMatch(/lg:hidden/));
+        .forEach((heading) =>
+          expect(heading.className).toMatch(/lg:in-data-\[nav=collapsed\]:hidden/),
+        );
       expect(screen.getByRole('link', { name: 'Suscriptores' })).not.toHaveAttribute('title');
     });
   });
 
   describe('grupos plegables y aside sin borde (spec 2026-11-30 §5)', () => {
     const ADMIN_PERMISSIONS = Object.values(AccessPermissionKey);
-    const header = (name: string) => screen.getByRole('button', { name });
+    const header = (name: string | RegExp) => screen.getByRole('button', { name });
 
     beforeEach(() => {
       localStorage.clear();
@@ -644,11 +633,11 @@ describe('Sidebar', () => {
         expect(header(name)).toHaveAttribute('aria-expanded', 'false');
       }
       expect(screen.getByRole('link', { name: 'Routers' })).toBeInTheDocument();
-      expect(screen.queryByRole('link', { name: 'Mesa de ayuda' })).not.toBeInTheDocument();
       expect(header('Red')).toHaveAttribute('aria-controls', 'sidebar-group-red');
-      expect(document.getElementById('sidebar-group-red')).not.toHaveAttribute('hidden');
+      // §3.6: el plegado es de CSS (`hidden` hasta `lg` contraído); jsdom no lo evalúa, se afirma por clase.
+      expect(document.getElementById('sidebar-group-red')?.className).not.toMatch(/(^|\s)hidden/);
       for (const id of ['ventas-atencion', 'campo', 'facturacion', 'administracion']) {
-        expect(document.getElementById(`sidebar-group-${id}`)).toHaveAttribute('hidden');
+        expect(document.getElementById(`sidebar-group-${id}`)?.className).toMatch(/(^|\s)hidden/);
       }
     });
 
@@ -658,7 +647,7 @@ describe('Sidebar', () => {
       expect(screen.getAllByRole('button', { expanded: false })).toHaveLength(5);
       expect(screen.queryAllByRole('button', { expanded: true })).toHaveLength(0);
       expect(screen.getByRole('link', { name: 'Inicio' })).toBeInTheDocument();
-      expect(screen.queryByRole('link', { name: 'Routers' })).not.toBeInTheDocument();
+      expect(document.getElementById('sidebar-group-red')?.className).toMatch(/(^|\s)hidden/);
     });
 
     it('CA-10: clic, Enter y Espacio abren sin cerrar los demás y se recuerdan al recargar', async () => {
@@ -694,7 +683,7 @@ describe('Sidebar', () => {
       await user.click(header('Red'));
 
       expect(header('Red')).toHaveAttribute('aria-expanded', 'false');
-      expect(screen.queryByRole('link', { name: 'Routers' })).not.toBeInTheDocument();
+      expect(document.getElementById('sidebar-group-red')?.className).toMatch(/(^|\s)hidden/);
 
       unmount();
       renderSidebar();
@@ -712,12 +701,7 @@ describe('Sidebar', () => {
       usePathnameMock.mockReturnValue('/dashboard/operations');
       rerender(
         <TooltipProvider>
-          <Sidebar
-            desktopCollapsed={false}
-            setDesktopCollapsed={jest.fn()}
-            mobileOpen={false}
-            setMobileOpen={jest.fn()}
-          />
+          <Sidebar mobileOpen={false} setMobileOpen={jest.fn()} />
         </TooltipProvider>,
       );
 
@@ -737,75 +721,93 @@ describe('Sidebar', () => {
       expect(screen.getByRole('link', { name: 'Operaciones' })).toBeInTheDocument();
     });
 
-    it('CA-12: un grupo recogido con contador muestra el punto y su nombre lo dice', () => {
+    it('CA-12: un grupo recogido con contador lo dice en su nombre y no pinta punto (§3.6)', () => {
       localStorage.setItem(GROUPS_KEY, JSON.stringify({ 'ventas-atencion': false }));
       useNavCountersMock.mockReturnValue({
         '/dashboard/assurance': {
           count: 3,
-          accessibleName: 'Mesa de ayuda, 3 casos superaron su tiempo de atención',
+          description: '3 casos superaron su tiempo de atención',
         },
       });
 
       renderSidebar();
 
-      const grouped = header('Ventas y atención, con pendientes');
-      const dot = grouped.querySelector('span.rounded-full');
-      expect(dot).toHaveAttribute('aria-hidden', 'true');
-      expect(dot?.textContent).toBe('');
+      const grouped = header(/^Ventas y atención\s*,\s*con pendientes$/);
+      expect(grouped.querySelector('span.rounded-full')).toBeNull();
       // Recogidos sin pendientes conservan su nombre simple.
       expect(header('Campo')).not.toHaveAccessibleName(/con pendientes/);
     });
 
-    it('CA-12: con el grupo abierto el contador vive en su ítem y no hay punto en el encabezado', () => {
+    it('CA-12: con el grupo abierto el contador vive en su ítem, con su significado en el nombre', () => {
       localStorage.setItem(GROUPS_KEY, JSON.stringify({ 'ventas-atencion': true }));
       useNavCountersMock.mockReturnValue({
-        '/dashboard/assurance': { count: 3, accessibleName: 'Mesa de ayuda, 3 casos' },
+        '/dashboard/assurance': { count: 3, description: '3 casos' },
       });
 
       renderSidebar();
 
       expect(header('Ventas y atención')).toBeInTheDocument();
-      expect(header('Ventas y atención').querySelector('span.rounded-full')).toBeNull();
-      expect(screen.getByRole('link', { name: 'Mesa de ayuda, 3 casos' })).toBeInTheDocument();
+      expect(
+        screen.getByRole('link', { name: /^Mesa de ayuda\s*,\s*3 casos$/ }),
+      ).toBeInTheDocument();
     });
 
-    it('CA-13: colapsado en escritorio se ven todos los iconos aunque el grupo esté recogido', () => {
+    it('§3.6 «Contador»: es `error` (filas «En riesgo» del inicio), tonal expandido y sólido contraído, con «99+» desde 100', () => {
+      useNavCountersMock.mockReturnValue({
+        '/dashboard/assurance': { count: 3, description: '3 casos' },
+        '/dashboard/scheduling': { count: 120, description: '120 visitas vencidas sin cerrar' },
+      });
+
+      renderSidebar();
+
+      const assurance = screen.getByRole('link', { name: /^Mesa de ayuda\s*,\s*3 casos$/ });
+      const tonal = Array.from(assurance.querySelectorAll('span[aria-hidden="true"]')).find(
+        (element) => element.textContent === '3' && /bg-error-50/.test(element.className),
+      );
+      expect(tonal).toBeDefined();
+      expect(assurance.querySelector('[data-sidebar-counter]')?.className).toMatch(/bg-error-700/);
+      expect(screen.getByRole('link', { name: /Programación/ })).toHaveTextContent('99+');
+    });
+
+    it('CA-13: contraído se ven todos los iconos aunque el grupo esté recogido', () => {
       seedGroups(false);
 
-      renderSidebar({ desktopCollapsed: true });
+      renderSidebar({ collapsed: true });
 
       const nav = screen.getByRole('navigation', { name: 'Menú principal' });
       expect(within(nav).getAllByRole('link')).toHaveLength(17);
-      nav.querySelectorAll('ul').forEach((list) => expect(list).not.toHaveAttribute('hidden'));
-      // jsdom no evalúa Tailwind: la visibilidad en escritorio se afirma por la clase.
-      const lists = nav.querySelectorAll('ul[id^="sidebar-group-"]');
+      // jsdom no evalúa Tailwind: la visibilidad contraída se afirma por la clase de la receta §3.6.
+      const lists = nav.querySelectorAll('ul[id^="sidebar-group-"]:not(#sidebar-group-inicio)');
       expect(lists).toHaveLength(5);
-      lists.forEach((list) => expect(list.className).toMatch(/(^|\s)lg:flex(\s|$)/));
+      lists.forEach((list) => expect(list.className).toMatch(/lg:in-data-\[nav=collapsed\]:flex/));
       nav
         .querySelectorAll('button')
-        .forEach((button) => expect(button.className).toMatch(/lg:hidden/));
+        .forEach((button) =>
+          expect(button.className).toMatch(/lg:in-data-\[nav=collapsed\]:hidden/),
+        );
     });
 
-    it('CA-13: en el drawer móvil con el colapso de escritorio guardado, el grupo recogido sigue oculto', () => {
+    it('CA-13: en el cajón móvil con el contraído guardado, el grupo recogido sigue oculto', () => {
       mockMatchMedia(true);
       seedGroups(false);
 
-      renderSidebar({ desktopCollapsed: true, mobileOpen: true });
+      renderSidebar({ collapsed: true, mobileOpen: true });
 
       const nav = screen.getByRole('navigation', { name: 'Menú principal' });
-      nav.querySelectorAll('ul[id^="sidebar-group-"]').forEach((list) => {
-        // `hidden` sin prefijo aplica en móvil; `lg:flex` solo lo revierte desde escritorio.
-        expect(list.className).toMatch(/(^|\s)hidden(\s|$)/);
-        expect(list.className).toMatch(/(^|\s)lg:flex(\s|$)/);
-      });
-      // Los encabezados siguen visibles en móvil: `lg:hidden` solo los quita en escritorio.
+      nav
+        .querySelectorAll('ul[id^="sidebar-group-"]:not(#sidebar-group-inicio)')
+        .forEach((list) => {
+          // `hidden` sin prefijo aplica en móvil; solo el contraído de escritorio lo revierte.
+          expect(list.className).toMatch(/(^|\s)hidden(\s|$)/);
+        });
+      // Los encabezados siguen visibles en el cajón: solo el contraído de escritorio los quita.
       nav.querySelectorAll('button').forEach((button) => {
         expect(button.className).not.toMatch(/(^|\s)hidden(\s|$)/);
         expect(button).toHaveAttribute('aria-expanded', 'false');
       });
     });
 
-    it('un contador de un ítem oculto por permisos no enciende el punto del grupo', () => {
+    it('un contador de un ítem oculto por permisos no marca el grupo con pendientes', () => {
       localStorage.setItem(GROUPS_KEY, JSON.stringify({ 'ventas-atencion': false }));
       mockPermissionsReady(
         ADMIN_PERMISSIONS.filter(
@@ -815,29 +817,29 @@ describe('Sidebar', () => {
         ),
       );
       useNavCountersMock.mockReturnValue({
-        '/dashboard/assurance': { count: 3, accessibleName: 'Mesa de ayuda, 3 casos' },
+        '/dashboard/assurance': { count: 3, description: '3 casos' },
       });
 
       renderSidebar();
 
       expect(header('Ventas y atención')).toBeInTheDocument();
-      expect(header('Ventas y atención').querySelector('span.rounded-full')).toBeNull();
+      expect(header('Ventas y atención')).not.toHaveAccessibleName(/con pendientes/);
     });
 
-    it('CA-14: el borde derecho del aside es transparente en claro y oscuro', () => {
+    it('CA-14: el aside lleva borde `border-line` (§3.6) y ya no el transparente', () => {
       renderSidebar();
 
       const aside = screen.getByRole('complementary');
       expect(aside.className).toMatch(/(^|\s)border-r(\s|$)/);
-      expect(aside.className).toMatch(/(^|\s)border-transparent(\s|$)/);
-      expect(aside.className).not.toMatch(/border-gray-200|dark:border-dark-border-2/);
+      expect(aside.className).toMatch(/(^|\s)border-line(\s|$)/);
+      expect(aside.className).not.toMatch(/border-transparent|border-gray-200/);
     });
 
-    it('el chevron gira solo con motion-safe y no hay animación de altura', () => {
+    it('el chevron gira sin animar en motion-reduce y no hay animación de altura', () => {
       renderSidebar();
 
       const chevron = header('Campo').querySelector('svg');
-      expect(chevron?.getAttribute('class')).toMatch(/motion-safe:transition-transform/);
+      expect(chevron?.getAttribute('class')).toMatch(/motion-reduce:transition-none/);
       document
         .querySelectorAll('ul[id^="sidebar-group-"]')
         .forEach((list) => expect(list.className).not.toMatch(/transition/));
@@ -965,10 +967,7 @@ describe('Sidebar', () => {
 
       // Anuncio sr-only y aria-busy del contenedor del menú
       expect(screen.getByText('Cargando navegación')).toHaveAttribute('role', 'status');
-      expect(screen.getByRole('navigation', { name: 'Menú principal' })).toHaveAttribute(
-        'aria-busy',
-        'true',
-      );
+      expect(nav.querySelector('[aria-busy="true"]')).not.toBeNull();
     });
 
     it('CA-NAV-04: con datos ya resueltos ningún ítem visible se oculta después (sin flash)', () => {
@@ -1001,9 +1000,9 @@ describe('Sidebar', () => {
       expect(within(nav).getAllByRole('link')).toHaveLength(1);
       expect(within(nav).queryByRole('link', { name: 'Mesa de ayuda' })).not.toBeInTheDocument();
       expect(within(nav).getByText('No pudimos cargar tu menú completo.')).toBeInTheDocument();
-      expect(nav).not.toHaveAttribute('aria-busy');
+      expect(nav.querySelector('[aria-busy="true"]')).toBeNull();
 
-      fireEvent.click(within(nav).getByRole('button', { name: 'Reintentar' }));
+      fireEvent.click(within(nav).getByRole('button', { name: /Reintentar/ }));
       expect(retry).toHaveBeenCalledTimes(1);
     });
 
@@ -1071,11 +1070,11 @@ describe('Sidebar', () => {
       expect(link.className).toMatch(/min-h-11/);
     });
 
-    it('colapsado conserva el enlace y oculta el prefijo de marca', () => {
-      renderSidebar({ desktopCollapsed: true });
+    it('contraído conserva el enlace y oculta el prefijo de marca', () => {
+      renderSidebar({ collapsed: true });
 
       const link = screen.getByRole('link', { name: /ver novedades/ });
-      expect(link.querySelector('span')?.className).toMatch(/lg:hidden/);
+      expect(link.querySelector('span')?.className).toMatch(/lg:in-data-\[nav=collapsed\]:hidden/);
       expect(link).toHaveTextContent(`v${APP_VERSION}`);
     });
   });

@@ -23,18 +23,35 @@ export interface ListboxOptionProps extends Omit<
   /** Título en texto plano: es el nombre accesible. */
   title: string;
   /** El mismo título con la coincidencia entre `<mark>` (lo interpreta `SearchHighlight`). */
-  titleSnippet?: string;
+  titleSnippet?: string | undefined;
   /** Tipo del registro («Suscriptor»): va en el nombre porque el lector no lee el grupo. */
   type: string;
   /** `Badge` de estado con el mapa de su módulo. */
-  status?: React.ReactNode;
+  status?: React.ReactNode | undefined;
   /** Partes del detalle, separadas por « · » visible. Hasta 2 líneas. */
-  detail?: readonly string[];
+  detail?: readonly string[] | undefined;
   /** Qué coincidió cuando no es el título («Coincide el documento»); nunca el valor. */
-  matchLabel?: string;
+  matchLabel?: string | undefined;
   /** Opción activa del combobox (`aria-selected`). */
   active?: boolean;
   disabled?: boolean;
+}
+
+/** Superficie de la opción y sus tres señales de activa; la reutiliza la opción «Reintentar» de la búsqueda. */
+export const listboxOptionClassName = cn(
+  'relative flex min-h-11 w-full items-center gap-3 rounded-xl px-3 py-2 text-left no-underline outline-none',
+  'aria-[selected=false]:hover:bg-iwana-neutral-100 dark:aria-[selected=false]:hover:bg-dark-surface-4',
+  'aria-selected:bg-iwana-surface-soft aria-selected:ring-2 aria-selected:ring-inset aria-selected:ring-focus dark:aria-selected:bg-dark-surface-4',
+);
+
+/** Barra lima de 4 px de la opción activa (segunda señal, junto al fondo y al anillo). */
+export function ListboxActiveBar() {
+  return (
+    <span
+      aria-hidden="true"
+      className="absolute left-0 top-1/2 h-6 w-1 -translate-y-1/2 rounded-r-full bg-iwana-secondary dark:bg-iwana-secondary-400"
+    />
+  );
 }
 
 const ListboxOption = React.forwardRef<HTMLAnchorElement, ListboxOptionProps>(
@@ -69,20 +86,13 @@ const ListboxOption = React.forwardRef<HTMLAnchorElement, ListboxOptionProps>(
         onClick?.(event);
       }}
       className={cn(
-        'relative flex min-h-11 w-full items-center gap-3 rounded-xl px-3 py-2 text-left no-underline outline-none',
-        'aria-[selected=false]:hover:bg-iwana-neutral-100 dark:aria-[selected=false]:hover:bg-dark-surface-4',
-        'aria-selected:bg-iwana-surface-soft aria-selected:ring-2 aria-selected:ring-inset aria-selected:ring-focus dark:aria-selected:bg-dark-surface-4',
+        listboxOptionClassName,
         disabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer',
         className,
       )}
       {...props}
     >
-      {active ? (
-        <span
-          aria-hidden="true"
-          className="absolute left-0 top-1/2 h-6 w-1 -translate-y-1/2 rounded-r-full bg-iwana-secondary dark:bg-iwana-secondary-400"
-        />
-      ) : null}
+      {active ? <ListboxActiveBar /> : null}
       <span
         aria-hidden="true"
         className="grid size-9 shrink-0 place-items-center rounded-xl bg-iwana-primary-100 text-iwana-primary dark:bg-iwana-primary-800/50 dark:text-iwana-primary-200 [&_svg]:size-5"

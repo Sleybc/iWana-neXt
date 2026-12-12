@@ -672,6 +672,8 @@ test.describe('Portal settings organization UI', () => {
         expect(results.violations).toEqual([]);
 
         await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+        // §2.12 y §3.7: el documento es el que se desplaza; sin volver arriba, la cabecera y el menú pegajosos saldrían a media altura de la captura completa.
+        await page.evaluate(() => window.scrollTo(0, 0));
         await expect(page).toHaveScreenshot(`organization-${viewport.name}-${theme}.png`, {
           fullPage: true,
           animations: 'disabled',

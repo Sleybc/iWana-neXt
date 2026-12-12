@@ -316,6 +316,10 @@
       "shard": 2
     },
     {
+      "file": "portal-shell-navegacion.spec.ts",
+      "shard": 1
+    },
+    {
       "file": "portal-shell-touch-a11y.spec.ts",
       "shard": 2
     },

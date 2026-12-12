@@ -59,21 +59,30 @@ export const DropdownUser = () => {
           asChild
           aria-label="Menú de usuario"
           aria-controls={menuId}
-          className={cn('flex min-h-11 items-center gap-2 rounded-xl', interactiveFocusClassName)}
+          className={cn(
+            'flex items-center gap-2 rounded-full pointer-coarse:min-h-11 pointer-coarse:min-w-11',
+            interactiveFocusClassName,
+          )}
         >
           <button type="button">
             <span className="hidden text-right lg:block">
-              <span id={nameId} className="block text-sm font-medium text-gray-800 dark:text-white">
+              <span
+                id={nameId}
+                className="block text-sm font-medium text-iwana-primary dark:text-white/90"
+              >
                 {displayName}
               </span>
-              <span className="block text-xs text-gray-500 dark:text-gray-400">{subtitle}</span>
+              <span className="block text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                {subtitle}
+              </span>
             </span>
 
-            <Avatar size="md" variant="soft" name={displayName} labelledById={nameId} />
+            <Avatar size="sm" name={displayName} labelledById={nameId} />
 
             <ChevronDown
+              aria-hidden="true"
               className={cn(
-                'hidden w-4 h-4 text-gray-500 dark:text-gray-400 transition-transform sm:block',
+                'size-4 text-iwana-neutral-700 transition-transform max-sm:hidden dark:text-iwana-neutral-400',
                 open && 'rotate-180',
               )}
             />

@@ -82,17 +82,15 @@ function signIn(role: UserRole, permissions: AccessPermissionKey[] = ALL_PERMISS
   });
 }
 
-function renderMenu(desktopCollapsed = false) {
+/** Nombre accesible del ítem con contador: el primitive separa etiqueta y significado con «,» (§3.6). */
+const withCounter = (label: string, meaning: string) => new RegExp(`^${label}\\s*,\\s*${meaning}$`);
+
+function renderMenu(collapsed = false) {
+  document.documentElement.setAttribute('data-nav', collapsed ? 'collapsed' : 'expanded');
   return render(
     <TooltipProvider>
       <NavCountersProvider>
-        <Sidebar
-          desktopCollapsed={desktopCollapsed}
-          setDesktopCollapsed={jest.fn()}
-          mobileOpen={false}
-          setMobileOpen={jest.fn()}
-          profile={null}
-        />
+        <Sidebar mobileOpen={false} setMobileOpen={jest.fn()} profile={null} />
       </NavCountersProvider>
     </TooltipProvider>,
   );
@@ -149,7 +147,7 @@ describe('contadores del menú (spec 2026-11-30 §2)', () => {
     renderMenu();
 
     const link = await screen.findByRole('link', {
-      name: 'Mesa de ayuda, 3 casos superaron su tiempo de atención',
+      name: withCounter('Mesa de ayuda', '3 casos superaron su tiempo de atención'),
     });
     // Misma función que la cola del inicio: el número del menú es el que ella calcula.
     const expected = attentionCounts(
@@ -163,15 +161,22 @@ describe('contadores del menú (spec 2026-11-30 §2)', () => {
     );
     expect(link).toHaveTextContent(String(expected['cases-breached']));
     expect(
-      screen.getByRole('link', { name: 'Programación, 2 visitas vencidas sin cerrar' }),
+      screen.getByRole('link', {
+        name: withCounter('Programación', '2 visitas vencidas sin cerrar'),
+      }),
     ).toHaveTextContent(String(expected['visits-overdue']));
     expect(
-      screen.getByRole('link', { name: 'Aprovisionamiento, 1 servicio quedó sin aprovisionar' }),
+      screen.getByRole('link', {
+        name: withCounter('Aprovisionamiento', '1 servicio quedó sin aprovisionar'),
+      }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole('link', { name: 'Comercial, 4 ofertas en riesgo' }),
+      screen.getByRole('link', { name: withCounter('Comercial', '4 ofertas en riesgo') }),
     ).toBeInTheDocument();
-    expect(screen.getByText('3')).toHaveAttribute('aria-hidden', 'true');
+    // Tonal y sólido pintan la cifra; ambos decorativos (el significado va en el nombre).
+    screen
+      .getAllByText('3')
+      .forEach((badge) => expect(badge).toHaveAttribute('aria-hidden', 'true'));
     expect(requestedSources().sort()).toEqual(['assurance', 'commercial', 'provisioning', 'wfm']);
     expect(listProvisioningInbox).toHaveBeenCalledWith({ queue: 'FAILED', limit: 1 }, 'demo-isp');
   });
@@ -183,7 +188,7 @@ describe('contadores del menú (spec 2026-11-30 §2)', () => {
     renderMenu();
 
     const link = await screen.findByRole('link', {
-      name: 'Mesa de ayuda, 120 casos superaron su tiempo de atención',
+      name: withCounter('Mesa de ayuda', '120 casos superaron su tiempo de atención'),
     });
     expect(link).toHaveTextContent('99+');
     expect(navBadges().map((badge) => badge.textContent)).toContain('99+');
@@ -199,7 +204,7 @@ describe('contadores del menú (spec 2026-11-30 §2)', () => {
 
     expect(
       await screen.findByRole('link', {
-        name: 'Aprovisionamiento, 1 servicio quedó sin aprovisionar',
+        name: withCounter('Aprovisionamiento', '1 servicio quedó sin aprovisionar'),
       }),
     ).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Mesa de ayuda' })).toHaveTextContent(
@@ -216,7 +221,7 @@ describe('contadores del menú (spec 2026-11-30 §2)', () => {
     renderMenu();
 
     await screen.findByRole('link', {
-      name: 'Mesa de ayuda, 3 casos superaron su tiempo de atención',
+      name: withCounter('Mesa de ayuda', '3 casos superaron su tiempo de atención'),
     });
     expect(requestedSources().sort()).toEqual(['assurance', 'wfm']);
     // El menú sigue al permiso, no al rol (ADR-120 ola 2): Comercial se ve por su clave, sin cifra y sin
@@ -243,7 +248,7 @@ describe('contadores del menú (spec 2026-11-30 §2)', () => {
     renderMenu();
 
     await screen.findByRole('link', {
-      name: 'Mesa de ayuda, 3 casos superaron su tiempo de atención',
+      name: withCounter('Mesa de ayuda', '3 casos superaron su tiempo de atención'),
     });
     expect(requestedSources()).toEqual(['assurance']);
   });
@@ -276,19 +281,19 @@ describe('contadores del menú (spec 2026-11-30 §2)', () => {
     expect(requestedSources()).toEqual([]);
   });
 
-  it('CA-6: colapsado muestra un punto sin número y conserva la cifra en el nombre', async () => {
+  it('CA-6 (§3.6 «Contador»): contraído el contador es sólido y el significado sigue en el nombre', async () => {
     signIn(UserRole.ADMIN);
 
     renderMenu(true);
 
     const link = await screen.findByRole('link', {
-      name: 'Mesa de ayuda, 3 casos superaron su tiempo de atención',
+      name: withCounter('Mesa de ayuda', '3 casos superaron su tiempo de atención'),
     });
-    const dot = link.querySelector('span.rounded-full');
-    expect(dot).toHaveAttribute('aria-hidden', 'true');
-    expect(dot?.textContent).toBe('');
-    expect(dot?.className).toMatch(/ring-white/);
-    expect(link.querySelector('[aria-hidden="true"].ml-auto')?.className).toMatch(/lg:hidden/);
+    // La visibilidad por ancho la resuelve CSS (`lg:in-data-[nav=collapsed]`); jsdom la afirma por clase.
+    const solid = link.querySelector('[data-sidebar-counter]');
+    expect(solid).toHaveAttribute('aria-hidden', 'true');
+    expect(solid?.className).toMatch(/bg-error-700/);
+    expect(solid?.className).toMatch(/lg:in-data-\[nav=collapsed\]:/);
   });
 
   describe('ciclo de vida', () => {
@@ -313,7 +318,7 @@ describe('contadores del menú (spec 2026-11-30 §2)', () => {
 
       expect(
         await screen.findByRole('link', {
-          name: 'Mesa de ayuda, 7 casos superaron su tiempo de atención',
+          name: withCounter('Mesa de ayuda', '7 casos superaron su tiempo de atención'),
         }),
       ).toBeInTheDocument();
       expect(requestedSources()).toEqual([]);
@@ -328,7 +333,7 @@ describe('contadores del menú (spec 2026-11-30 §2)', () => {
       now.mockReturnValue(1_000_000);
 
       renderMenu();
-      await screen.findByRole('link', { name: /^Mesa de ayuda, 3 casos/ });
+      await screen.findByRole('link', { name: /^Mesa de ayuda\s*,\s*3 casos/ });
       expect(getAssuranceSummary).toHaveBeenCalledTimes(1);
 
       now.mockReturnValue(1_030_000);
@@ -345,7 +350,7 @@ describe('contadores del menú (spec 2026-11-30 §2)', () => {
       expect(getAssuranceSummary).toHaveBeenCalledTimes(2);
       // Mientras revalida conserva el último valor y luego pasa al nuevo.
       expect(
-        await screen.findByRole('link', { name: /^Mesa de ayuda, 5 casos/ }),
+        await screen.findByRole('link', { name: /^Mesa de ayuda\s*,\s*5 casos/ }),
       ).toBeInTheDocument();
       now.mockRestore();
     });

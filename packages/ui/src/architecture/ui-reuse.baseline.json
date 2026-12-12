@@ -28,11 +28,6 @@
     "components/SectionAccordion.tsx": 31,
     "components/SectionHeader.tsx": 4,
     "components/ShellSearchSheet.tsx": 1,
-    "components/Tooltip.tsx": 1,
-    "focus.ts": 3,
     "skeleton.tsx": 1
-  },
-  "U4:dark-bg-gray": {
-    "components/Tooltip.tsx": 1
   }
 }

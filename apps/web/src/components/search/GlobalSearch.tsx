@@ -1,189 +1,91 @@
 'use client';
 
-import { startTransition, useEffect, useMemo, useRef, useState } from 'react';
+import { startTransition, useEffect, useRef, useState, type Ref } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { Search } from 'lucide-react';
-import { cn, interactiveFocusClassName } from '@iwana/ui';
-import { GlobalSearchOverlay } from './GlobalSearchOverlay';
-import { useGlobalSearch } from './useGlobalSearch';
-import type { GlobalSearchItem } from '@/lib/api-client';
+import {
+  GlobalSearch as GlobalSearchField,
+  sanitizeGlobalSearchInput,
+  type GlobalSearchHandle,
+  type GlobalSearchRow,
+} from '@iwana/ui';
+import { useVisiblePlatformNavItems } from '@/components/layout/platform-nav';
 import { guardLeave } from '@/lib/leave-guard';
+import { useGlobalSearch } from './useGlobalSearch';
+import { buildGlobalSearchView, PLATFORM_SEARCH_COPY } from './search-view';
 
-function getShortcutLabel() {
-  if (typeof window === 'undefined') {
-    return 'Ctrl+K';
-  }
+export type GlobalSearchProps = {
+  /** Asa del shell para `Ctrl/⌘+K` (`useGlobalSearchShortcut`): un solo oyente, no uno por campo. */
+  ref?: Ref<GlobalSearchHandle>;
+  /** Estado abierto controlado: el shell lo cierra al abrir la campana (§3.38, una sola capa a la vez). */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  /** La hoja bajo `lg` abrió o cerró: el shell sube la cabecera. */
+  onSheetOpenChange?: (open: boolean) => void;
+};
 
-  const platform = window.navigator.platform ?? window.navigator.userAgent ?? '';
-  return /mac|iphone|ipad/i.test(platform) ? '⌘K' : 'Ctrl+K';
-}
-
-export function GlobalSearch() {
+/**
+ * Búsqueda global de la consola: arma el modelo de vista de `GlobalSearch` de `@iwana/ui` (§3.38)
+ * con la consulta de `useGlobalSearch` y navega con el router. «Ir a» sale del menú que el rol ve.
+ */
+export function GlobalSearch({
+  ref,
+  open: openProp,
+  onOpenChange,
+  onSheetOpenChange,
+}: GlobalSearchProps) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const containerRef = useRef<HTMLDivElement | null>(null);
-  const inputRef = useRef<HTMLInputElement | null>(null);
   const [query, setQuery] = useState('');
-  const [isOpen, setIsOpen] = useState(false);
-  const [activeIndex, setActiveIndex] = useState(0);
-  const [shortcutLabel, setShortcutLabel] = useState('Ctrl+K');
-  const { results, isLoading, error } = useGlobalSearch(query, isOpen);
+  const [innerOpen, setInnerOpen] = useState(false);
+  const isOpen = openProp ?? innerOpen;
+  const links = useVisiblePlatformNavItems();
+  const search = useGlobalSearch(query, isOpen);
+
+  const setOpen = (next: boolean) => {
+    setInnerOpen(next);
+    onOpenChange?.(next);
+  };
+
+  // Un cambio de ruta cierra la búsqueda y limpia el texto (spec del portal §8).
   const routeKey = `${pathname}?${searchParams.toString()}`;
-
-  const flatItems = useMemo(
-    () => (results?.groups ?? []).flatMap((group) => group.items),
-    [results?.groups],
-  );
-
+  const previousRouteKey = useRef(routeKey);
   useEffect(() => {
-    if (!isOpen) {
-      return;
-    }
-
-    const handlePointerDown = (event: MouseEvent) => {
-      if (containerRef.current?.contains(event.target as Node)) {
-        return;
-      }
-
-      setIsOpen(false);
-    };
-
-    document.addEventListener('mousedown', handlePointerDown);
-    return () => document.removeEventListener('mousedown', handlePointerDown);
-  }, [isOpen]);
-
-  useEffect(() => {
-    setShortcutLabel(getShortcutLabel());
-  }, []);
-
-  useEffect(() => {
-    const handleShortcut = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
-        event.preventDefault();
-        setIsOpen(true);
-        inputRef.current?.focus();
-        inputRef.current?.select();
-        return;
-      }
-
-      if (event.key === 'Escape') {
-        setIsOpen(false);
-      }
-    };
-
-    document.addEventListener('keydown', handleShortcut);
-    return () => document.removeEventListener('keydown', handleShortcut);
-  }, []);
-
-  useEffect(() => {
-    setActiveIndex(0);
-  }, [results?.groups]);
-
-  useEffect(() => {
+    if (previousRouteKey.current === routeKey) return;
+    previousRouteKey.current = routeKey;
     setQuery('');
-    setIsOpen(false);
-    setActiveIndex(0);
+    setInnerOpen(false);
+    onOpenChange?.(false);
+    // `onOpenChange` cambia en cada render del padre: solo la ruta dispara el cierre.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [routeKey]);
 
-  const activeItem = flatItems[activeIndex] ?? null;
+  const view = buildGlobalSearchView({
+    text: search.text,
+    searchable: search.searchable,
+    snapshot: search.snapshot,
+    pending: search.searchable && !search.settled,
+    links,
+  });
 
-  const navigateToItem = (item: GlobalSearchItem) => {
-    setQuery('');
-    setIsOpen(false);
-    setActiveIndex(0);
-    guardLeave(() => {
-      startTransition(() => {
-        router.push(item.route);
-      });
-    });
+  // Con cambios sin guardar la salida espera la confirmación (`guardLeave`).
+  const openRow = (row: GlobalSearchRow) => {
+    guardLeave(() => startTransition(() => router.push(row.href)));
   };
 
   return (
-    <div ref={containerRef} className="relative">
-      <span
-        aria-hidden="true"
-        className="pointer-events-none absolute top-1/2 left-3 z-10 -translate-y-1/2 text-gray-500 dark:text-gray-400"
-      >
-        <Search className="h-4 w-4" />
-      </span>
-
-      <input
-        ref={inputRef}
-        type="text"
-        role="combobox"
-        aria-label="Buscar en la plataforma"
-        aria-autocomplete="list"
-        aria-expanded={isOpen}
-        aria-controls="global-search-results"
-        placeholder="Busca una empresa, un usuario o una sección"
-        value={query}
-        onFocus={() => setIsOpen(true)}
-        onClick={() => setIsOpen(true)}
-        onChange={(event) => {
-          setQuery(event.target.value);
-          if (!isOpen) {
-            setIsOpen(true);
-          }
-        }}
-        onKeyDown={(event) => {
-          if (!isOpen) {
-            return;
-          }
-
-          if (event.key === 'ArrowDown') {
-            event.preventDefault();
-            setActiveIndex((current) =>
-              flatItems.length === 0 ? 0 : Math.min(current + 1, flatItems.length - 1),
-            );
-          }
-
-          if (event.key === 'ArrowUp') {
-            event.preventDefault();
-            setActiveIndex((current) => (flatItems.length === 0 ? 0 : Math.max(current - 1, 0)));
-          }
-
-          if (event.key === 'Enter' && activeItem) {
-            event.preventDefault();
-            navigateToItem(activeItem);
-          }
-
-          if (event.key === 'Escape') {
-            event.preventDefault();
-            setIsOpen(false);
-          }
-        }}
-        className={cn(
-          'portal-input-surface h-11 w-full border pl-10 pr-16 text-sm text-gray-700 placeholder:text-gray-400 dark:text-gray-200 dark:placeholder:text-gray-400',
-          interactiveFocusClassName,
-        )}
-      />
-
-      <span
-        aria-hidden="true"
-        className="pointer-events-none absolute top-1/2 right-2.5 flex -translate-y-1/2 items-center gap-0.5 rounded-lg border border-gray-100 bg-white px-1.5 py-0.5 text-xs text-gray-500 shadow-[var(--shadow-iwana-card)] dark:border-dark-border-2 dark:bg-dark-surface-3 dark:text-gray-400"
-      >
-        <span>{shortcutLabel}</span>
-      </span>
-
-      <GlobalSearchOverlay
-        isOpen={isOpen}
-        query={query}
-        isLoading={isLoading}
-        error={error}
-        groups={results?.groups ?? []}
-        activeItem={activeItem}
-        activeItemId={activeItem?.id ?? null}
-        shortcutLabel={shortcutLabel}
-        onSelect={navigateToItem}
-        onHover={(item) => {
-          const nextIndex = flatItems.findIndex((candidate) => candidate.id === item.id);
-          if (nextIndex >= 0) {
-            setActiveIndex(nextIndex);
-          }
-        }}
-        onClose={() => setIsOpen(false)}
-      />
-    </div>
+    <GlobalSearchField
+      ref={ref}
+      value={query}
+      onValueChange={(value) => setQuery(sanitizeGlobalSearchInput(value))}
+      view={view}
+      copy={PLATFORM_SEARCH_COPY}
+      open={isOpen}
+      onOpenChange={setOpen}
+      onSheetOpenChange={onSheetOpenChange}
+      onFlush={search.flush}
+      onRetry={search.retry}
+      onOpenRow={openRow}
+    />
   );
 }

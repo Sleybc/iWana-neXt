@@ -116,4 +116,19 @@ describe('ProtectedLayout', () => {
     // Con sesión el layout no redirige
     expect(replaceMock).not.toHaveBeenCalled();
   });
+
+  it('§3.6, §3.37: monta ShellLayout con la franja y el desplazamiento del documento', () => {
+    const { container } = render(
+      <ProtectedLayout>
+        <div>Contenido protegido</div>
+      </ProtectedLayout>,
+    );
+
+    const main = container.querySelector('main#main');
+    expect(main).toHaveTextContent('Contenido protegido');
+    expect(container.querySelectorAll('main')).toHaveLength(1);
+    // Franja de marca decorativa de 4 px bajo la cabecera y un solo modelo de desplazamiento.
+    expect(container.querySelector('[aria-hidden="true"].h-1')).not.toBeNull();
+    expect(container.querySelector('.h-screen, .overflow-hidden, .overflow-y-auto')).toBeNull();
+  });
 });

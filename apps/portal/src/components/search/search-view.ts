@@ -1,42 +1,39 @@
-import type { AccessPermissionKey, PortalSearchGroupType } from '@iwana/shared';
+import { createElement } from 'react';
+import type { PortalSearchGroupType } from '@iwana/shared';
 import {
-  buildAreaGroups,
+  ClipboardList,
+  FileSignature,
+  FileText,
+  LayoutDashboard,
+  LifeBuoy,
+  Package,
+  UserRound,
+  Users,
+  type LucideIcon,
+} from 'lucide-react';
+import {
+  Badge,
+  type GlobalSearchCopy,
+  type GlobalSearchGroup as ViewGroup,
+  type GlobalSearchRow,
+  type GlobalSearchView,
+} from '@iwana/ui';
+import { navGroups } from '@/components/layout/portal-nav';
+import {
+  buildAllModulesGroup,
   GLOBAL_SEARCH_GROUP_LABELS,
   remoteTypesFor,
+  splitTitleMatch,
+  type GlobalSearchGroup,
   type GlobalSearchItem,
   type GlobalSearchNavLink,
-  type GlobalSearchRateLimit,
   type GlobalSearchSnapshot,
 } from './search-model';
 
-export type SearchOptionModel =
-  | { kind: 'item'; key: string; item: GlobalSearchItem; stale: boolean }
-  | { kind: 'retry'; key: string; group: PortalSearchGroupType | null; text: string };
-
-export interface SearchSection {
-  key: string;
-  /** Nombre accesible del grupo. */
-  name: string;
-  /** Encabezado visible; `null` si el grupo solo se nombra para lectores de pantalla. */
-  heading: string | null;
-  /** «5 de 12» cuando hay más de lo mostrado. */
-  counter: string | null;
-  /** Cuántos resultados más hay sin mostrar. */
-  extra: number;
-  options: SearchOptionModel[];
-}
-
-export type SearchNotice = 'help' | 'min-chars' | 'empty' | 'error' | 'rate-limit';
-
-export interface SearchView {
-  notice: SearchNotice | null;
-  /** Ventana superada y espera, cuando `notice` es `rate-limit`. */
-  rateLimit: GlobalSearchRateLimit | null;
-  helpText: string;
-  sections: SearchSection[];
-  /** Todas las opciones en orden de lectura: es lo que recorren las flechas. */
-  options: SearchOptionModel[];
-}
+/** Textos propios del portal (§3.38 «Resultados por app»); el resto del copy es de `@iwana/ui`. */
+export const PORTAL_SEARCH_LABEL = 'Buscar en el portal';
+export const PORTAL_SEARCH_EMPTY_HINT =
+  'Revisa la ortografía o prueba con el apellido o la razón social.';
 
 /** La ayuda solo nombra lo que el rol puede buscar: sin pistas de grupos ocultos (spec §2.4). */
 export function buildHelpText(types: ReadonlyArray<PortalSearchGroupType>): string {
@@ -50,144 +47,123 @@ export function buildHelpText(types: ReadonlyArray<PortalSearchGroupType>): stri
     : 'Ve directo a un módulo.';
 }
 
-/** Mensaje del límite de uso con la espera restante (spec §7). */
-export function rateLimitMessage({ window, seconds }: GlobalSearchRateLimit): string {
-  if (window === 'minute') {
-    return `Hiciste muchas búsquedas seguidas. Podrás volver a buscar en ${seconds} ${seconds === 1 ? 'segundo' : 'segundos'}.`;
-  }
-
-  const minutes = Math.ceil(seconds / 60);
-  return `Llegaste al límite de búsquedas por documento, teléfono o correo. Podrás volver a buscar en ${minutes} ${minutes === 1 ? 'minuto' : 'minutos'}. Mientras tanto, «Ir a» sigue disponible.`;
-}
-
-function itemOption(item: GlobalSearchItem, stale = false): SearchOptionModel {
-  return { kind: 'item', key: item.id, item, stale };
-}
-
-function moduleSections(links: ReadonlyArray<GlobalSearchNavLink>): SearchSection[] {
-  return buildAreaGroups(links).map(({ area, items }) => ({
-    key: `goto:${area ?? 'inicio'}`,
-    name: area ? `${GLOBAL_SEARCH_GROUP_LABELS.goto}, ${area}` : GLOBAL_SEARCH_GROUP_LABELS.goto,
-    heading: area ?? GLOBAL_SEARCH_GROUP_LABELS.goto,
-    counter: null,
-    extra: 0,
-    options: items.map((item) => itemOption(item)),
-  }));
-}
-
-function snapshotSections(snapshot: GlobalSearchSnapshot): SearchSection[] {
-  const sections: SearchSection[] = [];
-
-  for (const group of snapshot.groups) {
-    if (group.state === 'error') {
-      // Cuando fallan todos se pinta un solo «Reintentar», no una fila por grupo.
-      if (!snapshot.allFailed) {
-        sections.push({
-          key: group.key,
-          name: group.label,
-          heading: group.label,
-          counter: null,
-          extra: 0,
-          options: [
-            {
-              kind: 'retry',
-              key: `retry:${group.key}`,
-              group: group.key as PortalSearchGroupType,
-              text: `No pudimos buscar en ${group.label}.`,
-            },
-          ],
-        });
-      }
-      continue;
-    }
-
-    const shown = group.items.length;
-    const hasMore = group.total > shown;
-    sections.push({
-      key: group.key,
-      name: group.label,
-      heading: group.label,
-      counter: hasMore ? `${shown} de ${group.total}` : null,
-      extra: hasMore ? group.total - shown : 0,
-      options: group.items.map((item) => itemOption(item, group.stale)),
-    });
-  }
-
-  if (snapshot.allFailed) {
-    sections.push({
-      key: 'retry-all',
-      name: 'Reintentar búsqueda',
-      heading: null,
-      counter: null,
-      extra: 0,
-      options: [{ kind: 'retry', key: 'retry:all', group: null, text: '' }],
-    });
-  }
-
-  return sections;
-}
-
-export function buildSearchView(params: {
-  text: string;
-  searchable: boolean;
-  snapshot: GlobalSearchSnapshot | null;
-  links: ReadonlyArray<GlobalSearchNavLink>;
-  /** Rol de la sesión: algunos tipos solo los busca un rol (p. ej. usuarios). */
-  role?: string | null | undefined;
-  /** Permisos de la sesión: las órdenes de trabajo exigen su lectura aunque el menú las muestre. */
-  hasPermission?: ((permission: AccessPermissionKey) => boolean) | undefined;
-}): SearchView {
-  const { text, searchable, snapshot, links, role, hasPermission } = params;
-  const helpText = buildHelpText(remoteTypesFor(links, role, hasPermission));
-
-  if (!searchable) {
-    const sections = moduleSections(links);
-    return {
-      notice: text.length > 0 ? 'min-chars' : 'help',
-      rateLimit: null,
-      helpText,
-      sections,
-      options: sections.flatMap((section) => section.options),
-    };
-  }
-
-  const sections = snapshot ? snapshotSections(snapshot) : [];
-  let notice: SearchNotice | null = null;
-
-  if (snapshot && !snapshot.sessionExpired) {
-    const hasErrors = snapshot.groups.some((group) => group.state === 'error');
-    const hasRemoteItems = snapshot.groups.some(
-      (group) => group.key !== 'goto' && group.items.length > 0,
-    );
-    const hasGoto = snapshot.groups.some((group) => group.key === 'goto');
-
-    if (snapshot.rateLimit) {
-      notice = 'rate-limit';
-    } else if (snapshot.allFailed) {
-      notice = 'error';
-    } else if (!hasErrors && !hasRemoteItems && (snapshot.searchedRemote || !hasGoto)) {
-      notice = 'empty';
-    }
-  }
-
+export function buildSearchCopy(
+  links: ReadonlyArray<GlobalSearchNavLink>,
+  role?: string | null,
+  hasPermission?: Parameters<typeof remoteTypesFor>[2],
+): GlobalSearchCopy {
   return {
-    notice,
-    rateLimit: snapshot?.rateLimit ?? null,
-    helpText,
-    sections,
-    options: sections.flatMap((section) => section.options),
+    label: PORTAL_SEARCH_LABEL,
+    help: buildHelpText(remoteTypesFor(links, role, hasPermission)),
+    emptyHint: PORTAL_SEARCH_EMPTY_HINT,
   };
 }
 
-/** Sugerencia del estado «sin resultados» según lo que se escribió (spec §7). */
-export function emptySuggestion(text: string): string {
-  if (text.includes('@')) {
-    return 'Los correos se buscan completos, por ejemplo nombre@ejemplo.com.';
+/** Icono por tipo: los módulos usan el mismo del menú; cada tipo de registro, uno propio sin repetirse. */
+const moduleIconByHref = new Map(
+  navGroups.flatMap((navGroup) => navGroup.items).map((item) => [item.href, item.icon] as const),
+);
+
+const recordIconByType: Record<Exclude<GlobalSearchItem['type'], 'module'>, LucideIcon> = {
+  subscriber: Users,
+  ticket: LifeBuoy,
+  contract: FileSignature,
+  opportunity: FileText,
+  execution_order: ClipboardList,
+  equipment: Package,
+  user: UserRound,
+};
+
+function resolveIcon(item: GlobalSearchItem) {
+  return item.type === 'module'
+    ? (moduleIconByHref.get(item.route) ?? LayoutDashboard)
+    : recordIconByType[item.type];
+}
+
+/** Marcas de resaltado literales: si el título las trae, no se resalta (el título es dato del tenant). */
+const LITERAL_MARK = /<\/?mark>/i;
+
+/**
+ * Título con la coincidencia entre `<mark>` para `SearchHighlight`, que lo parte en segmentos y pinta
+ * todo como texto. Sin coincidencia, o con un `<mark>` literal en el título, no hay fragmento.
+ */
+function titleSnippetOf(title: string, query: string): string | undefined {
+  if (LITERAL_MARK.test(title)) return undefined;
+  const segments = splitTitleMatch(title, query);
+  if (!segments.some((segment) => segment.isMatch)) return undefined;
+  return segments
+    .map((segment) => (segment.isMatch ? `<mark>${segment.text}</mark>` : segment.text))
+    .join('');
+}
+
+function toRow(item: GlobalSearchItem, query: string): GlobalSearchRow {
+  const Icon = resolveIcon(item);
+  return {
+    id: item.id,
+    href: item.route,
+    icon: createElement(Icon, { 'aria-hidden': true }),
+    title: item.title,
+    titleSnippet: item.type === 'module' ? undefined : titleSnippetOf(item.title, query),
+    typeLabel: item.typeLabel,
+    status: item.status
+      ? createElement(Badge, { variant: item.statusVariant }, item.status)
+      : undefined,
+    detail: item.detail ? item.detail.split(' · ') : undefined,
+    matchLabel: item.matchChip ?? undefined,
+  };
+}
+
+function toViewGroup(group: GlobalSearchGroup, query: string): ViewGroup {
+  return {
+    key: group.key,
+    kind: group.key === 'best' ? 'best' : group.key === 'goto' ? 'goto' : 'records',
+    label: group.label,
+    total: group.total,
+    failed: group.state === 'error',
+    stale: group.stale,
+    rows: group.items.map((item) => toRow(item, query)),
+  };
+}
+
+/**
+ * Modelo de vista de `GlobalSearch` (§3.38) a partir de la última captura. La captura puede ser de
+ * un texto anterior mientras se escribe: con `pending` el estado es `loading` y las filas previas se
+ * conservan sin operar. Los doce estados salen de `status`, `groups` y `rateLimit`.
+ */
+export function buildGlobalSearchView(params: {
+  text: string;
+  searchable: boolean;
+  snapshot: GlobalSearchSnapshot | null;
+  /** Hay una consulta pendiente o en curso para el texto actual. */
+  pending: boolean;
+  links: ReadonlyArray<GlobalSearchNavLink>;
+}): GlobalSearchView {
+  const { text, searchable, snapshot, pending, links } = params;
+
+  if (!searchable) {
+    const goto = buildAllModulesGroup(links);
+    return {
+      status: text.length > 0 ? 'short' : 'idle',
+      query: text,
+      groups: goto ? [toViewGroup(goto, text)] : [],
+    };
   }
 
-  if (/^[\d\s.+-]+$/.test(text)) {
-    return 'Los documentos y teléfonos se buscan con el número completo.';
+  const query = snapshot?.query ?? text;
+  const groups = (snapshot?.groups ?? []).map((group) => toViewGroup(group, query));
+
+  if (pending) return { status: 'loading', query, groups };
+  if (snapshot?.sessionExpired) return { status: 'session-expired', query, groups: [] };
+  if (snapshot?.allFailed) {
+    // Cuando fallan todos se pinta un solo «Reintentar», no una fila por grupo.
+    return { status: 'failed', query, groups: groups.filter((group) => !group.failed) };
   }
 
-  return 'Revisa la ortografía o prueba con el apellido o la razón social.';
+  if (snapshot && !snapshot.searchedRemote && !snapshot.rateLimit) {
+    // Sin consulta al servidor (403 del servidor o rol sin nada que buscar): solo «Ir a». `ready` pintaría
+    // «No encontramos resultados» junto a módulos que sí se ofrecen, así que se queda en `idle` (spec §6, CA-4).
+    return { status: 'idle', query, groups };
+  }
+
+  return { status: 'ready', query, groups, rateLimit: snapshot?.rateLimit ?? null };
 }
