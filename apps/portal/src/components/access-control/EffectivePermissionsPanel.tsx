@@ -141,7 +141,7 @@ export function EffectivePermissionsPanel({
             description={PANEL_COPY.errorText}
             icon={ShieldCheck}
             action={
-              <Button type="button" variant="link" size="lg" className="min-h-11" onClick={onRetry}>
+              <Button type="button" variant="link" onClick={onRetry}>
                 {PANEL_COPY.retryAction}
               </Button>
             }

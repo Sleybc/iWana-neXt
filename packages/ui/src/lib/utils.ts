@@ -1,6 +1,28 @@
 // packages/ui/src/lib/utils.ts
 import { clsx, type ClassValue } from 'clsx';
-import { twMerge } from 'tailwind-merge';
+import { extendTailwindMerge } from 'tailwind-merge';
+
+/**
+ * `tailwind-merge` no conoce las sombras de marca: sin declararlas, `shadow-iwana-rest` cae en el
+ * grupo de color de sombra y `shadow-none` o `shadow-md` no lo reemplazan. Se declaran como escala
+ * de sombra (contrato DS 2026-12-08 §2.3; las cuatro deprecadas siguen mientras tengan consumidores).
+ */
+const twMerge = extendTailwindMerge({
+  extend: {
+    theme: {
+      shadow: [
+        'iwana-rest',
+        'iwana-active',
+        'iwana-overlay',
+        'iwana-stuck',
+        'iwana',
+        'iwana-lg',
+        'iwana-soft',
+        'iwana-card',
+      ],
+    },
+  },
+});
 
 /**
  * Combina clases Tailwind resolviendo conflictos.

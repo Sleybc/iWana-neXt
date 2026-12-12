@@ -140,7 +140,7 @@ describe('Dashboard metrics states (D-1/D-2/D-7)', () => {
     expect(screen.queryByText('Sin dato disponible')).not.toBeInTheDocument();
   });
 
-  it('cáscara de métrica usa sombra dual soft + active en interacción (D-7)', () => {
+  it('cáscara de métrica usa sombra de reposo + active en interacción (D-7)', () => {
     render(
       <PortalDashboardMetric
         eyebrow="Agenda"
@@ -152,7 +152,8 @@ describe('Dashboard metrics states (D-1/D-2/D-7)', () => {
     );
 
     const link = screen.getByRole('link', { name: 'Visitas de hoy' });
-    expect(link.className).toMatch(/shadow-iwana-soft/);
+    // contrato 2026-12-08 §2.3: contenedor en reposo = `shadow-iwana-rest`; `active` solo en interacción
+    expect(link.className).toMatch(/shadow-iwana-rest/);
     expect(link.className).toMatch(/hover:shadow-iwana-active/);
   });
 
@@ -179,9 +180,10 @@ describe('Dashboard metrics states (D-1/D-2/D-7)', () => {
     );
 
     const dangerDescription = screen.getByText('Acuerdo de servicio en riesgo');
-    expect(dangerDescription.className).toMatch(/text-gray-700/);
-    expect(dangerDescription.className).toMatch(/dark:text-gray-200/);
-    expect(dangerDescription.className).not.toMatch(/text-gray-500/);
+    // contrato 2026-12-08 §2.8/§2.9: los grises pasan a `iwana-neutral` (gray-700 → neutral-800, gray-500 → neutral-700)
+    expect(dangerDescription.className).toMatch(/text-iwana-neutral-800/);
+    expect(dangerDescription.className).toMatch(/dark:text-iwana-neutral-200/);
+    expect(dangerDescription.className).not.toMatch(/text-iwana-neutral-700/);
 
     rerender(
       <PortalDashboardMetric
@@ -194,7 +196,7 @@ describe('Dashboard metrics states (D-1/D-2/D-7)', () => {
     );
 
     const primaryDescription = screen.getByText('Catálogo incompleto para facturar');
-    expect(primaryDescription.className).toMatch(/text-gray-500/);
-    expect(primaryDescription.className).toMatch(/dark:text-gray-400/);
+    expect(primaryDescription.className).toMatch(/text-iwana-neutral-700/);
+    expect(primaryDescription.className).toMatch(/dark:text-iwana-neutral-400/);
   });
 });

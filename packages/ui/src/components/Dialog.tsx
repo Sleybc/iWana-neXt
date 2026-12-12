@@ -1,9 +1,12 @@
 'use client';
 
 import * as React from 'react';
+import { X } from 'lucide-react';
+import { Button } from './Button';
 import { ModalLayer } from './ModalLayer';
 import { overlayEdgeClassName } from './ModalLayer';
 import { cn } from '../lib/utils';
+import { useLayerStack } from '../lib/layer-stack';
 import { useDeferredInitialFocus } from '../hooks/use-deferred-initial-focus';
 
 interface DialogContextValue {
@@ -13,7 +16,21 @@ interface DialogContextValue {
 
 const DialogContext = React.createContext<DialogContextValue | null>(null);
 
+/** Anchos del contrato DS 2026-12-08 §3.16: 28, 36 y 48 rem, siempre acotados al viewport. */
+export type DialogSize = 'sm' | 'md' | 'lg';
+
+const dialogSizeClassName: Record<DialogSize, string> = {
+  sm: 'w-[min(28rem,calc(100vw-2rem))]',
+  md: 'w-[min(36rem,calc(100vw-2rem))]',
+  lg: 'w-[min(48rem,calc(100vw-2rem))]',
+};
+
 interface DialogContentContextValue {
+  /** Con `size` el diálogo es estructurado (cabecera, cuerpo y pie); sin él, el modo heredado. */
+  structured: boolean;
+  /** Operación en curso: Escape, velo y × no cierran la capa (§3.16, requisito 7). */
+  busy: boolean;
+  close: () => void;
   titleId: string | undefined;
   descriptionId: string | undefined;
   registerTitleId: (id: string | undefined) => void;
@@ -21,26 +38,6 @@ interface DialogContentContextValue {
 }
 
 const DialogContentContext = React.createContext<DialogContentContextValue | null>(null);
-const openDialogLayers: number[] = [];
-let nextDialogLayerId = 0;
-
-function registerOpenDialogLayer(layerId: number): void {
-  if (!openDialogLayers.includes(layerId)) {
-    openDialogLayers.push(layerId);
-  }
-}
-
-function unregisterOpenDialogLayer(layerId: number): void {
-  const index = openDialogLayers.lastIndexOf(layerId);
-
-  if (index >= 0) {
-    openDialogLayers.splice(index, 1);
-  }
-}
-
-function isTopMostDialogLayer(layerId: number): boolean {
-  return openDialogLayers[openDialogLayers.length - 1] === layerId;
-}
 
 function useDialogContext(componentName: string): DialogContextValue {
   const ctx = React.useContext(DialogContext);
@@ -126,6 +123,20 @@ export interface DialogContentProps extends React.HTMLAttributes<HTMLDivElement>
   initialFocusRef?: React.RefObject<HTMLElement | null>;
   enableFocusTrap?: boolean;
   placement?: 'center' | 'end';
+  /**
+   * Con `size` el contenido es estructurado (`DialogHeader`, `DialogBody`, `DialogFooter`; sin
+   * relleno propio y con el cuerpo como único bloque que desplaza). Sin `size` conserva el modo
+   * heredado (`p-6`, `max-w-2xl`). // atajo: el modo heredado sostiene ~84 usos que aún no migran;
+   * se retira cuando la ola 6 los pase a `size`.
+   */
+  size?: DialogSize;
+  /**
+   * Operación en curso (§3.16, requisito 7): Escape, velo y × no cierran la capa, el × queda
+   * `disabled`, la superficie lleva `aria-busy` y el cuerpo `inert`.
+   */
+  busy?: boolean;
+  /** Destino de retorno del foco si el control que abrió el diálogo ya no existe (§3.16, req. 4). */
+  returnFocusFallbackRef?: React.RefObject<HTMLElement | null>;
 }
 
 export const DialogContent = React.forwardRef<HTMLDivElement, DialogContentProps>(
@@ -137,33 +148,42 @@ export const DialogContent = React.forwardRef<HTMLDivElement, DialogContentProps
       initialFocusRef,
       enableFocusTrap = true,
       placement = 'center',
+      size,
+      busy = false,
+      returnFocusFallbackRef,
       ...props
     },
     ref,
   ) => {
     const { open, setOpen } = useDialogContext('DialogContent');
     const contentRef = React.useRef<HTMLDivElement | null>(null);
-    const previousActiveElementRef = React.useRef<HTMLElement | null>(null);
-    const layerIdRef = React.useRef<number | null>(null);
+    const touchedRef = React.useRef(false);
     const [mounted, setMounted] = React.useState(false);
     const [titleId, setTitleId] = React.useState<string | undefined>(undefined);
     const [descriptionId, setDescriptionId] = React.useState<string | undefined>(undefined);
     const scheduleInitialFocus = useDeferredInitialFocus();
 
-    if (layerIdRef.current === null) {
-      nextDialogLayerId += 1;
-      layerIdRef.current = nextDialogLayerId;
-    }
-    const layerId = layerIdRef.current as number;
+    const structured = size !== undefined;
+    const isAlertDialog = props.role === 'alertdialog';
+    const layer = useLayerStack(
+      open,
+      () => {
+        if (!busy) setOpen(false);
+      },
+      returnFocusFallbackRef,
+    );
 
     const contentContextValue = React.useMemo<DialogContentContextValue>(
       () => ({
+        structured,
+        busy,
+        close: () => setOpen(false),
         titleId,
         descriptionId,
         registerTitleId: setTitleId,
         registerDescriptionId: setDescriptionId,
       }),
-      [descriptionId, titleId],
+      [busy, descriptionId, setOpen, structured, titleId],
     );
 
     const getFocusableElements = React.useCallback(() => {
@@ -190,31 +210,32 @@ export const DialogContent = React.forwardRef<HTMLDivElement, DialogContentProps
         return;
       }
 
-      const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-      previousActiveElementRef.current = opener;
+      touchedRef.current = false;
 
+      // Estructurado (§3.16): el foco inicial es el primer campo editable; en una lectura sin
+      // campos, el primer enfocable (el × de la cabecera).
+      const firstField = structured
+        ? contentRef.current?.querySelector<HTMLElement>(
+            'input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled])',
+          )
+        : null;
       const focusTarget =
-        initialFocusRef?.current ?? getFocusableElements()[0] ?? contentRef.current;
+        initialFocusRef?.current ?? firstField ?? getFocusableElements()[0] ?? contentRef.current;
 
       if (!focusTarget) {
         return;
       }
 
       return scheduleInitialFocus(focusTarget);
-    }, [getFocusableElements, initialFocusRef, mounted, open, scheduleInitialFocus]);
+    }, [getFocusableElements, initialFocusRef, mounted, open, scheduleInitialFocus, structured]);
 
     React.useEffect(() => {
       if (!open) return;
 
       const handleKeyDown = (event: KeyboardEvent) => {
-        if (event.defaultPrevented || !isTopMostDialogLayer(layerId)) {
+        // Escape lo resuelve el registro de capas (`useLayerStack`); aquí solo el atrapado de foco.
+        if (event.defaultPrevented || !layer.isTop()) {
           return;
-        }
-
-        // Cierra con Escape para cumplir expectativa de accesibilidad básica de dialogs.
-        if (event.key === 'Escape') {
-          event.preventDefault();
-          setOpen(false);
         }
 
         if (event.key !== 'Tab' || !enableFocusTrap) {
@@ -264,29 +285,9 @@ export const DialogContent = React.forwardRef<HTMLDivElement, DialogContentProps
 
       document.addEventListener('keydown', handleKeyDown);
       return () => document.removeEventListener('keydown', handleKeyDown);
-    }, [enableFocusTrap, getFocusableElements, layerId, open, setOpen]);
+    }, [enableFocusTrap, getFocusableElements, layer, open]);
 
-    React.useEffect(() => {
-      if (!open || typeof document === 'undefined') {
-        return;
-      }
-
-      registerOpenDialogLayer(layerId);
-      document.body.classList.add('overflow-hidden');
-
-      return () => {
-        unregisterOpenDialogLayer(layerId);
-        if (openDialogLayers.length === 0) {
-          document.body.classList.remove('overflow-hidden');
-        }
-
-        const previousActiveElement = previousActiveElementRef.current;
-
-        if (previousActiveElement?.isConnected) {
-          previousActiveElement.focus();
-        }
-      };
-    }, [layerId, open]);
+    const sheet = size === 'md' || size === 'lg';
 
     if (!open || !mounted || typeof document === 'undefined') {
       return null;
@@ -305,9 +306,18 @@ export const DialogContent = React.forwardRef<HTMLDivElement, DialogContentProps
     return (
       <ModalLayer
         align={placement}
-        {...(placement === 'center' ? { className: 'max-h-dvh max-w-dvw px-4 py-6' } : {})}
+        {...(placement === 'center'
+          ? { className: cn('max-h-dvh max-w-dvw px-4 py-6', sheet && 'max-sm:p-0') }
+          : {})}
         onVeilClick={() => {
-          if (!isTopMostDialogLayer(layerId)) {
+          if (!layer.isTop()) {
+            return;
+          }
+
+          // Estructurado (§3.16, requisito 5): el velo es inerte con `busy`, en un `alertdialog`
+          // o con campos tocados. // atajo: cierra al presionar (contrato de `ModalLayer`), no
+          // exige que la pulsación empiece y termine en el velo; subir si un arrastre cierra.
+          if (structured && (busy || isAlertDialog || touchedRef.current)) {
             return;
           }
 
@@ -333,21 +343,40 @@ export const DialogContent = React.forwardRef<HTMLDivElement, DialogContentProps
             {...(titleId ? { 'aria-labelledby': titleId } : {})}
             {...(descriptionId ? { 'aria-describedby': descriptionId } : {})}
             tabIndex={-1}
+            {...(structured && busy ? { 'aria-busy': true } : {})}
+            // «Campo tocado» (§3.16, requisito 5): el velo deja de cerrar tras editar un campo.
+            onInputCapture={() => {
+              touchedRef.current = true;
+            }}
             className={cn(
               // Sin z: el contenido es descendiente de la capa `--z-modal` y
               // pinta sobre el velo por orden de documento. Un z propio aquí
               // crearía un contexto de apilamiento que atraparía a los
               // descendientes en `--z-popover` que no se portalan (Popover).
               overlayEdgeClassName,
-              'relative w-full bg-white shadow-2xl dark:bg-dark-surface-2',
+              'relative bg-white shadow-iwana-overlay dark:bg-dark-surface-3',
               placement === 'end'
-                ? 'flex h-dvh max-w-[560px] flex-col overflow-hidden border-l'
-                : 'max-h-[90vh] max-w-2xl overflow-y-auto rounded-2xl border p-6',
+                ? 'flex h-dvh w-full max-w-[560px] flex-col overflow-hidden border-l'
+                : size
+                  ? cn(
+                      'flex max-h-[calc(100dvh-2rem)] flex-col overflow-hidden rounded-2xl border p-0',
+                      dialogSizeClassName[size],
+                      // Hoja desde abajo bajo 640 px (`md` y `lg`); `sm` queda centrado.
+                      sheet &&
+                        'max-sm:max-h-[90dvh] max-sm:w-full max-sm:max-w-none max-sm:self-end max-sm:rounded-b-none max-sm:rounded-t-2xl max-sm:border-b-0',
+                    )
+                  : 'max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border p-6',
 
               className,
             )}
             {...props}
           >
+            {sheet ? (
+              <div
+                aria-hidden="true"
+                className="mx-auto mt-2 -mb-1 h-1 w-10 shrink-0 rounded-full bg-iwana-neutral-300 sm:hidden dark:bg-iwana-neutral-600"
+              />
+            ) : null}
             {children}
           </div>
         </DialogContentContext.Provider>
@@ -358,8 +387,122 @@ export const DialogContent = React.forwardRef<HTMLDivElement, DialogContentProps
 
 DialogContent.displayName = 'DialogContent';
 
-export function DialogHeader({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn('mb-4 space-y-1', className)} {...props} />;
+export interface DialogHeaderProps extends React.HTMLAttributes<HTMLDivElement> {
+  /** Oculta el × (§3.16). Solo en estructurado; el modo heredado nunca lo pinta. */
+  hideClose?: boolean;
+}
+
+export function DialogHeader({
+  className,
+  children,
+  hideClose = false,
+  ...props
+}: DialogHeaderProps) {
+  const context = React.useContext(DialogContentContext);
+  const structured = context?.structured ?? false;
+
+  if (!structured) {
+    return (
+      <div className={cn('mb-4 space-y-1', className)} {...props}>
+        {children}
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className={cn(
+        'flex shrink-0 items-start gap-3 border-b border-line-subtle px-5 py-4',
+        className,
+      )}
+      {...props}
+    >
+      <div className="min-w-0 flex-1 space-y-1">{children}</div>
+      {hideClose ? null : (
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          className="-mr-2 -mt-1 shrink-0"
+          aria-label="Cerrar"
+          disabled={context?.busy ?? false}
+          onClick={context?.close}
+        >
+          <X aria-hidden="true" />
+        </Button>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Único bloque que desplaza dentro de un diálogo con `size` (contrato DS 2026-12-08 §3.16). Si
+ * desplaza y no contiene un control enfocable, se vuelve región enfocable para que el teclado
+ * pueda desplazarlo. Con `busy` queda `inert`.
+ */
+export function DialogBody({
+  className,
+  children,
+  ...props
+}: React.HTMLAttributes<HTMLDivElement>) {
+  const context = React.useContext(DialogContentContext);
+  const ref = React.useRef<HTMLDivElement | null>(null);
+  const [scrollable, setScrollable] = React.useState(false);
+
+  React.useEffect(() => {
+    const node = ref.current;
+    if (!node) return;
+    const measure = () => {
+      const needsFocus =
+        node.scrollHeight > node.clientHeight &&
+        !node.querySelector(
+          'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        );
+      setScrollable(needsFocus);
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [children]);
+
+  return (
+    <div
+      ref={ref}
+      className={cn(
+        'min-h-0 flex-1 overflow-y-auto overscroll-contain p-5',
+        scrollable &&
+          'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus',
+        className,
+      )}
+      {...(scrollable && context?.titleId
+        ? { tabIndex: 0, role: 'region', 'aria-labelledby': context.titleId }
+        : {})}
+      {...(context?.busy ? { inert: true } : {})}
+      {...props}
+    >
+      {children}
+    </div>
+  );
+}
+
+/**
+ * Pie de acciones: la primaria va a la derecha del todo y el pie no desplaza. Bajo 640 px los
+ * botones se reparten el ancho y, en la hoja, respetan el área segura del borde inferior.
+ */
+export function DialogFooter({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
+  const structured = React.useContext(DialogContentContext)?.structured ?? false;
+  return (
+    <div
+      className={cn(
+        'flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-line-subtle px-5 py-3',
+        structured && 'max-sm:pb-[max(0.75rem,env(safe-area-inset-bottom))] max-sm:[&>*]:flex-1',
+        className,
+      )}
+      {...props}
+    />
+  );
 }
 
 export const DialogTitle = React.forwardRef<
@@ -369,6 +512,7 @@ export const DialogTitle = React.forwardRef<
   const dialogContentContext = React.useContext(DialogContentContext);
   const generatedId = React.useId();
   const resolvedId = props.id ?? generatedId;
+  const structured = dialogContentContext?.structured ?? false;
 
   React.useEffect(() => {
     dialogContentContext?.registerTitleId(resolvedId);
@@ -382,7 +526,11 @@ export const DialogTitle = React.forwardRef<
     <h2
       ref={ref}
       id={resolvedId}
-      className={cn('text-lg font-semibold text-gray-900 dark:text-white', className)}
+      className={cn(
+        structured ? 'text-base' : 'text-lg',
+        'font-semibold text-iwana-primary dark:text-white/90',
+        className,
+      )}
       {...props}
     />
   );
@@ -409,7 +557,7 @@ export function DialogDescription({
   return (
     <p
       id={resolvedId}
-      className={cn('text-sm text-gray-500 dark:text-gray-400', className)}
+      className={cn('text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400', className)}
       {...props}
     />
   );

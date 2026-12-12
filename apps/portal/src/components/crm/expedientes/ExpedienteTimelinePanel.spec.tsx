@@ -190,9 +190,10 @@ describe('ExpedienteTimelinePanel — paginación de bitácora', () => {
 
     const previous = within(nav).getByRole('button', { name: 'Anterior' });
     const next = within(nav).getByRole('button', { name: 'Siguiente' });
-    expect(previous).toHaveClass('rounded-full', 'border-iwana-primary/25', 'text-xs');
+    // contrato 2026-12-08 §3.1: secondary es `rounded-xl` con borde primary-300 (ya no píldora)
+    expect(previous).toHaveClass('rounded-xl', 'border-iwana-primary-300', 'text-xs');
     expect(previous).not.toHaveClass('min-h-11');
-    expect(next).toHaveClass('rounded-full', 'border-iwana-primary/25', 'text-xs');
+    expect(next).toHaveClass('rounded-xl', 'border-iwana-primary-300', 'text-xs');
     expect(next).not.toHaveClass('min-h-11');
     expect(within(nav).getByText('Página 2 de 3', { selector: 'span' })).toHaveClass('sm:hidden');
   });

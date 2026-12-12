@@ -134,7 +134,8 @@ describe('PagePermissionGate', () => {
 
     const homeLink = screen.getByRole('link', { name: 'Volver a inicio' });
     expect(homeLink).toHaveAttribute('href', '/dashboard');
-    expect(homeLink.className).toMatch(/min-h-11/);
+    // §3.1 v2.32: el alto táctil lo da Button, no un className.
+    expect(homeLink.className).toMatch(/pointer-coarse:h-11/);
 
     // Sin users.read el enlace secundario no existe en el DOM
     expect(screen.queryByRole('link', { name: 'Ver usuarios y accesos' })).not.toBeInTheDocument();

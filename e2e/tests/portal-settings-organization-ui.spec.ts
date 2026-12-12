@@ -596,9 +596,27 @@ test.describe('Portal settings organization UI', () => {
     );
   });
 
+  test.describe('con puntero grueso', () => {
+    // contrato DS §3.1 v2.32 (D3): `Button` md pasa de 40 a 44 px con `pointer-coarse`.
+    test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+
+    test('Crear sede mide 44 px', async ({ page }) => {
+      await setupOrganizationUiMocks(page);
+      await seedAdminSession(page);
+      await page.goto('/dashboard/settings/organization');
+      await page.waitForLoadState('networkidle');
+      await expect(page.getByRole('table')).toBeVisible();
+      expect(await page.evaluate(() => matchMedia('(pointer: coarse)').matches)).toBe(true);
+
+      const create = page.getByRole('button', { name: 'Crear sede' }).first();
+      await create.scrollIntoViewIfNeeded();
+      expect((await create.boundingBox())?.height).toBe(44);
+    });
+  });
+
   for (const viewport of viewports) {
     for (const theme of themes) {
-      test(`cumple overflow, target 44px, axe y captura en ${viewport.name} ${theme}`, async ({
+      test(`cumple overflow, alto de Button md con ratón, axe y captura en ${viewport.name} ${theme}`, async ({
         page,
       }) => {
         test.setTimeout(60_000);
@@ -627,7 +645,9 @@ test.describe('Portal settings organization UI', () => {
         const createButton = page.getByRole('button', { name: 'Crear sede' }).first();
         await createButton.scrollIntoViewIfNeeded();
         const createSiteBox = await createButton.boundingBox();
-        expect(createSiteBox?.height).toBeGreaterThanOrEqual(44);
+        // contrato DS §3.1 v2.32 (D3): `Button` md mide 40 px con puntero fino y 44 solo con `pointer-coarse`;
+        // este contexto es de ratón, así que 40 exacto (un 44 o 48 aquí sería el `min-h-11` o el `lg` retirados).
+        expect(createSiteBox?.height).toBe(40);
 
         const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
         if (results.violations.length > 0) {

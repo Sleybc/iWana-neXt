@@ -4,6 +4,19 @@ import * as React from 'react';
 import { overlayEdgeClassName } from './ModalLayer';
 import { createPortal } from 'react-dom';
 import { Check, ChevronDown } from 'lucide-react';
+import {
+  fieldBoxClassName,
+  fieldErrorClassName,
+  fieldSizeClassName,
+  type FieldSize,
+} from '../lib/field';
+import {
+  FieldError,
+  FieldHint,
+  FieldLabel,
+  fieldContainerClassName,
+  type FieldErrorOrigin,
+} from '../lib/field-parts';
 import { cn } from '../lib/utils';
 
 export interface SelectOption {
@@ -11,7 +24,11 @@ export interface SelectOption {
   label: string;
 }
 
-export interface SelectProps extends React.SelectHTMLAttributes<HTMLSelectElement> {
+export interface SelectProps extends Omit<React.SelectHTMLAttributes<HTMLSelectElement>, 'size'> {
+  /** Alto del campo: `md` 40 px (defecto), `sm` 32 px para tablas y filtros (contrato DS §2.5). */
+  size?: FieldSize;
+  /** Origen del error (§3.2): `blur` anuncia con `role="alert"`; `submit` no lleva `role`. */
+  errorOrigin?: FieldErrorOrigin;
   label?: string;
   helperText?: string;
   error?: string;
@@ -84,6 +101,9 @@ const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
   (
     {
       className,
+      size = 'md',
+      // Sin `role` por defecto: el error del Select nunca lo llevó (a diferencia de Input y Textarea).
+      errorOrigin = 'submit',
       label,
       helperText,
       error,
@@ -421,7 +441,7 @@ const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
     return (
       <div
         ref={wrapperRef}
-        className="flex w-full flex-col gap-1.5"
+        className={fieldContainerClassName}
         onBlurCapture={(event) => {
           const nextTarget = event.relatedTarget as Node | null;
           if (!wrapperRef.current?.contains(nextTarget) && !menuRef.current?.contains(nextTarget)) {
@@ -431,13 +451,9 @@ const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
         }}
       >
         {label && (
-          <label
-            id={labelId}
-            htmlFor={selectId}
-            className="text-sm font-medium text-gray-700 dark:text-gray-300"
-          >
+          <FieldLabel id={labelId} htmlFor={selectId}>
             {label}
-          </label>
+          </FieldLabel>
         )}
 
         <div className="relative">
@@ -490,14 +506,12 @@ const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
             {...invalidState}
             {...requiredState}
             className={cn(
-              'flex h-11 w-full items-center justify-between rounded-xl border border-gray-200 bg-white px-4 py-2.5 text-left text-sm text-iwana-primary shadow-iwana-soft transition-all duration-200',
-              'focus:border-iwana-secondary focus:outline-none focus:ring-2 focus:ring-iwana-secondary/50',
-              'disabled:pointer-events-none disabled:cursor-not-allowed disabled:border-gray-200 disabled:bg-gray-50 disabled:text-gray-400 dark:disabled:border-dark-border dark:disabled:bg-dark-surface-3 dark:disabled:text-gray-400',
-              'dark:border-iwana-neutral-600 dark:bg-dark-surface-3 dark:text-white/90',
-              'dark:focus:border-iwana-secondary dark:focus:ring-iwana-secondary/30',
-              open && 'border-iwana-secondary ring-2 ring-iwana-secondary/20',
-              error && 'border-iwana-error focus:ring-iwana-error/50',
-              !selectedOption && 'text-gray-500 dark:text-gray-400',
+              fieldBoxClassName,
+              fieldSizeClassName[size],
+              'flex items-center justify-between gap-2 text-left',
+              // Sin `placeholder:`: el trigger es un botón; el valor vacío usa el par de §2.8.
+              !selectedOption && 'text-iwana-neutral-700 dark:text-iwana-neutral-400',
+              error && fieldErrorClassName,
               className,
             )}
             onClick={() => {
@@ -555,7 +569,7 @@ const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
             </span>
             <ChevronDown
               className={cn(
-                'h-4 w-4 shrink-0 text-gray-400 transition-transform',
+                'size-4 shrink-0 text-iwana-neutral-700 transition-transform dark:text-iwana-neutral-400',
                 open && 'rotate-180',
               )}
               aria-hidden="true"
@@ -572,7 +586,7 @@ const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
                   aria-label={label ?? placeholder ?? 'Opciones'}
                   className={cn(
                     overlayEdgeClassName,
-                    'max-h-[38vh] overflow-y-auto overscroll-contain rounded-[28px] border bg-white/98 p-2 shadow-(--shadow-iwana-lg) ring-1 ring-black/5 backdrop-blur-md sm:max-h-72 dark:bg-dark-surface-2/98 dark:ring-white/10',
+                    'max-h-[38vh] overflow-y-auto overscroll-contain rounded-2xl border bg-white p-1 shadow-iwana-overlay outline-none sm:max-h-72 dark:bg-dark-surface-3',
                     menuClassName,
                   )}
                   style={menuStyle}
@@ -599,14 +613,12 @@ const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
                         disabled={option.disabled}
                         {...optionState}
                         className={cn(
-                          'flex w-full items-center justify-between rounded-[20px] px-4 py-3 text-left text-sm transition',
-                          option.disabled && 'cursor-not-allowed text-gray-400 dark:text-gray-400',
+                          'flex min-h-8 w-full items-center justify-between gap-2 rounded-xl px-3 py-1.5 text-left text-sm font-medium transition-colors pointer-coarse:min-h-11',
+                          'text-iwana-neutral-800 dark:text-iwana-neutral-300',
+                          option.disabled && 'cursor-not-allowed opacity-50',
                           !option.disabled &&
                             isHighlighted &&
-                            'bg-iwana-secondary-50 text-iwana-primary dark:bg-dark-surface-3',
-                          !option.disabled &&
-                            !isHighlighted &&
-                            'text-gray-700 hover:bg-iwana-primary-50 dark:text-gray-200 dark:hover:bg-dark-surface-3',
+                            'bg-iwana-neutral-100 text-iwana-primary dark:bg-dark-surface-4 dark:text-white',
                           isSelected && 'font-semibold text-iwana-primary dark:text-white',
                         )}
                         onClick={() => {
@@ -652,7 +664,7 @@ const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
                         <span className="truncate">{option.label}</span>
                         {isSelected ? (
                           <Check
-                            className="h-4 w-4 shrink-0 text-iwana-secondary-700 dark:text-iwana-secondary"
+                            className="size-4 shrink-0 text-iwana-secondary-700 dark:text-iwana-secondary-400"
                             aria-hidden="true"
                           />
                         ) : null}
@@ -675,7 +687,10 @@ const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
                     zIndex: 'var(--z-popover)',
                     width: 'min(320px, calc(100vw - 24px))',
                   }}
-                  className="rounded-2xl border border-gray-200 bg-white/98 px-3.5 py-2.5 text-sm font-medium leading-snug text-gray-900 shadow-(--shadow-iwana-lg) ring-1 ring-black/5 backdrop-blur-md dark:border-dark-border dark:bg-dark-surface-2/98 dark:text-white dark:ring-white/10"
+                  className={cn(
+                    overlayEdgeClassName,
+                    'rounded-xl border bg-white px-3 py-2 text-sm font-medium leading-snug text-iwana-primary shadow-iwana-overlay dark:bg-dark-surface-3 dark:text-white/90',
+                  )}
                   onMouseEnter={() => setHoverHintOpen(true)}
                   onMouseLeave={() => setHoverHintOpen(false)}
                 >
@@ -687,14 +702,12 @@ const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
         </div>
 
         {error ? (
-          <p id={`${selectId}-error`} className="text-xs text-iwana-error-700 dark:text-red-300">
+          <FieldError id={`${selectId}-error`} origin={errorOrigin}>
             {error}
-          </p>
+          </FieldError>
         ) : null}
         {!error && helperText ? (
-          <p id={`${selectId}-helper`} className="text-xs text-gray-500 dark:text-gray-400">
-            {helperText}
-          </p>
+          <FieldHint id={`${selectId}-helper`}>{helperText}</FieldHint>
         ) : null}
       </div>
     );

@@ -5,7 +5,7 @@ import type { ReactNode } from 'react';
 import Link from 'next/link';
 import { Lock } from 'lucide-react';
 import { AccessPermissionKey, UserRole } from '@iwana/shared';
-import { Badge, Button, buttonVariants, cn } from '@iwana/ui';
+import { Badge, Button, buttonVariants } from '@iwana/ui';
 import { useAuth } from '@/components/auth/AuthProvider';
 import { PortalAlert, PortalSkeletonBlock } from '@/components/shared/portal-ui';
 import { usePermissions } from './permissions-context';
@@ -106,7 +106,7 @@ export function PagePermissionGate({
       title={ERROR_COPY.title}
       description={ERROR_COPY.description}
       action={
-        <Button type="button" variant="link" size="lg" className="min-h-11" onClick={retry}>
+        <Button type="button" variant="link" onClick={retry}>
           {ERROR_COPY.action}
         </Button>
       }
@@ -131,17 +131,11 @@ function RestrictedState({ canViewUsers }: { canViewUsers: boolean }) {
         {RESTRICTED_COPY.description}
       </p>
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-        <Link
-          href="/dashboard"
-          className={cn(buttonVariants({ variant: 'primary', size: 'lg' }), 'min-h-11')}
-        >
+        <Link href="/dashboard" className={buttonVariants({ variant: 'primary' })}>
           {RESTRICTED_COPY.primaryAction}
         </Link>
         {canViewUsers ? (
-          <Link
-            href="/dashboard/users"
-            className={cn(buttonVariants({ variant: 'ghost', size: 'lg' }), 'min-h-11')}
-          >
+          <Link href="/dashboard/users" className={buttonVariants({ variant: 'ghost' })}>
             {RESTRICTED_COPY.secondaryAction}
           </Link>
         ) : null}

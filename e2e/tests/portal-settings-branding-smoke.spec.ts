@@ -13,7 +13,7 @@ import { seedPortalSession } from './helpers/portal-session';
  *   navegación sin navy sólido (`bg-iwana-primary` = 0 en el preview).
  * - Error de validación de URL: role=alert visible, merge de aria-describedby
  *   (el id del mensaje de error queda asociado al input) y color de texto de
- *   error AA en light (rgb(220, 38, 38) = --color-iwana-error-700 #DC2626).
+ *   error AA en light (el color resuelto es el de `--color-error-700`, contrato DS 2026-12-08 §3.2).
  * - Dark desktop: mismo estado de error sin violaciones de contraste.
  * - Mobile 390×844: control de carga operativo por teclado con el anillo del
  *   contrato (`interactiveFocusClassName`). Nota: `SettingsSubTabs` (P1-A11y-3)
@@ -433,7 +433,7 @@ test.describe('Portal settings branding smoke (G6 a11y)', () => {
     await capture(page, 'branding-light-desktop');
   });
 
-  test('light desktop: URL inválida expone role=alert, aria-describedby y color AA #DC2626', async ({
+  test('light desktop: URL inválida expone role=alert, aria-describedby y color AA de error', async ({
     page,
   }) => {
     await setupBrandingMocks(page);
@@ -457,8 +457,21 @@ test.describe('Portal settings branding smoke (G6 a11y)', () => {
     expect(describedByIds).toContain('sealLightUrl-error');
     await expect(urlInput).toHaveAttribute('aria-invalid', 'true');
 
-    // P1-A11y-1: token de error AA en light (--color-iwana-error-700 = #DC2626).
-    await expect(alert).toHaveCSS('color', 'rgb(220, 38, 38)');
+    // P1-A11y-1: token de error AA. contrato 2026-12-08 §3.2: el error es `text-error-700` (oklch, no el
+    // `#DC2626` anterior); el contraste lo valida axe justo debajo.
+    await expect(alert).toHaveClass(/(^|\s)text-error-700(\s|$)/);
+    // §3.2: el color realmente resuelto es el de `--color-error-700` (no un literal ni el `#DC2626` anterior).
+    const resolved = await alert.evaluate((el) => {
+      const probe = document.createElement('span');
+      probe.style.color = 'var(--color-error-700)';
+      document.body.appendChild(probe);
+      const expected = getComputedStyle(probe).color;
+      probe.remove();
+      return { actual: getComputedStyle(el).color, expected };
+    });
+    expect(resolved.expected).not.toBe('');
+    expect(resolved.actual).toBe(resolved.expected);
+    expect(resolved.actual).not.toBe('rgb(220, 38, 38)');
 
     await expectNoAxeViolations(page, 'light-desktop-error');
     await capture(page, 'branding-error-light-desktop');
@@ -502,7 +515,8 @@ test.describe('Portal settings branding smoke (G6 a11y)', () => {
     await uploadLabel.focus();
     await expect(uploadLabel).toBeFocused();
     await expect(uploadLabel).toHaveClass(/focus-visible:ring-2/);
-    await expect(uploadLabel).toHaveClass(/focus-visible:ring-iwana-primary/);
+    // contrato 2026-12-08 §2.4: foco único `ring-focus` (primary en claro, primary-300 en oscuro por token)
+    await expect(uploadLabel).toHaveClass(/focus-visible:ring-focus/);
     await expect(uploadLabel).toHaveClass(/focus-visible:ring-offset-2/);
     await expect(uploadLabel).not.toHaveClass(/focus-visible:ring-iwana-secondary/);
 

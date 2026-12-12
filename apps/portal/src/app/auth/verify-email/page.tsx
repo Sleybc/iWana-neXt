@@ -156,12 +156,7 @@ function VerifyEmailContent() {
                 message={verifyError ?? verifyMessage ?? undefined}
               />
 
-              <Button
-                type="submit"
-                className="w-full"
-                size="lg"
-                loading={verifyForm.formState.isSubmitting}
-              >
+              <Button type="submit" className="w-full" loading={verifyForm.formState.isSubmitting}>
                 {verifyForm.formState.isSubmitting ? 'Verificando...' : 'Verificar correo'}
               </Button>
             </form>
@@ -227,7 +222,6 @@ function VerifyEmailContent() {
                 type="submit"
                 variant="secondary"
                 className="w-full"
-                size="lg"
                 loading={resendForm.formState.isSubmitting}
               >
                 {resendForm.formState.isSubmitting ? 'Enviando...' : 'Reenviar verificación'}

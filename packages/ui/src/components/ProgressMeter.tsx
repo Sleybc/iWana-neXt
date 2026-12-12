@@ -23,9 +23,11 @@ interface ProgressMeterProps {
 }
 
 /**
- * ProgressMeter — barra de progreso con degradado iWana y badges de dimensión.
- * Basado en el prototipo HTML prototipo_expediente.html.
- * - Track gris claro, relleno degradado primary → secondary.
+ * ProgressMeter — barra de avance (contrato DS 2026-12-08 §3.5bis, v2.28).
+ * - Pista `iwana-neutral-200` (oscuro `dark-surface-4`) con borde `line-control`: sin borde la pista
+ *   mide 1,27:1 contra la tarjeta (riesgo 282).
+ * - Relleno: degradado `--chart-1` → `--chart-2` en claro (único uso del degradado azul→lima);
+ *   en oscuro, `--chart-1` liso: el lima no aporta y `--chart-3` no llega a 3:1 sobre la pista.
  * - Porcentaje grande en verde lima accesible (secondary-700).
  */
 function ProgressMeter({
@@ -40,8 +42,13 @@ function ProgressMeter({
   const bar = (
     <progress
       className={cn(
-        'w-full overflow-hidden rounded-full [&::-webkit-progress-bar]:bg-[#d9dde5] [&::-webkit-progress-value]:bg-gradient-to-r [&::-webkit-progress-value]:from-iwana-primary [&::-webkit-progress-value]:to-iwana-secondary [&::-moz-progress-bar]:bg-iwana-primary dark:[&::-webkit-progress-bar]:bg-dark-surface-4',
-        compact ? 'block h-2' : 'h-3.5',
+        'w-full appearance-none overflow-hidden rounded-full border border-line-control',
+        '[&::-webkit-progress-bar]:bg-iwana-neutral-200 dark:[&::-webkit-progress-bar]:bg-dark-surface-4',
+        '[&::-webkit-progress-value]:bg-linear-to-r [&::-webkit-progress-value]:from-(--chart-1) [&::-webkit-progress-value]:to-(--chart-2)',
+        '[&::-moz-progress-bar]:bg-linear-to-r [&::-moz-progress-bar]:from-(--chart-1) [&::-moz-progress-bar]:to-(--chart-2)',
+        'dark:[&::-webkit-progress-value]:bg-none dark:[&::-webkit-progress-value]:bg-(--chart-1)',
+        'dark:[&::-moz-progress-bar]:bg-none dark:[&::-moz-progress-bar]:bg-(--chart-1)',
+        compact ? 'block h-2' : 'block h-3',
       )}
       aria-label={ariaLabel ?? `${label}: ${pct}%`}
       value={pct}
@@ -50,7 +57,8 @@ function ProgressMeter({
   );
 
   if (compact) {
-    return <div className={className}>{bar}</div>;
+    // §3.5bis: el hueco `visual` es flex; sin ancho propio la barra compact colapsa a ~2 px.
+    return <div className={cn('w-full', className)}>{bar}</div>;
   }
 
   return (
@@ -73,14 +81,12 @@ function ProgressMeter({
                 'flex items-center gap-1',
                 dim.value === 100
                   ? 'font-medium text-iwana-secondary-700 dark:text-iwana-secondary-400'
-                  : dim.value > 0
-                    ? 'text-gray-500 dark:text-gray-400'
-                    : 'text-gray-400 dark:text-gray-400',
+                  : 'text-iwana-neutral-700 dark:text-iwana-neutral-400',
               )}
             >
               {dim.value === 100 ? (
                 <svg
-                  className="h-3.5 w-3.5 shrink-0"
+                  className="size-4 shrink-0"
                   viewBox="0 0 20 20"
                   fill="currentColor"
                   aria-hidden="true"
@@ -93,7 +99,7 @@ function ProgressMeter({
                 </svg>
               ) : (
                 <svg
-                  className="h-3.5 w-3.5 shrink-0"
+                  className="size-4 shrink-0"
                   viewBox="0 0 20 20"
                   fill="none"
                   stroke="currentColor"

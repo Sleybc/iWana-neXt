@@ -111,13 +111,7 @@ export function MfaVerifyForm() {
         className="w-full"
       />
 
-      <Button
-        type="submit"
-        size="lg"
-        loading={loading}
-        disabled={code.length !== 6}
-        className="w-full"
-      >
+      <Button type="submit" loading={loading} disabled={code.length !== 6} className="w-full">
         {loading ? 'Verificando...' : 'Verificar código'}
       </Button>
 

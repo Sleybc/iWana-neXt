@@ -915,7 +915,10 @@ describe('AccessControlSettingsClient', () => {
     expect(
       peek.queryByRole('button', { name: /Crear a partir de este perfil/ }),
     ).not.toBeInTheDocument();
-    expect(peek.getByRole('button', { name: 'Usar este perfil' }).className).toMatch(/min-h-11/);
+    // §3.1 v2.32: el alto táctil lo da Button, no un className.
+    expect(peek.getByRole('button', { name: 'Usar este perfil' }).className).toMatch(
+      /pointer-coarse:h-11/,
+    );
     expect(peek.getByRole('button', { name: 'Volver a la lista' })).toBeInTheDocument();
   });
 
@@ -1525,7 +1528,8 @@ describe('AccessControlSettingsClient', () => {
     fireEvent.click(firstRow);
     const useThisProfile = peek.getByRole('button', { name: 'Usar este perfil' });
     const backToList = peek.getByRole('button', { name: 'Volver a la lista' });
-    expect(useThisProfile.className).toMatch(/min-h-11/);
+    // §3.1 v2.32: el alto táctil lo da Button, no un className.
+    expect(useThisProfile.className).toMatch(/pointer-coarse:h-11/);
     expect(useThisProfile.className).toMatch(/w-full/);
     expect(backToList.className).toMatch(/min-h-11/);
     expect(useThisProfile.closest('footer')).not.toBeNull();
@@ -2247,8 +2251,9 @@ describe('AccessControlSettingsClient', () => {
       expect(selectionButton).toHaveAttribute('aria-pressed', 'true');
       expect(selectionButton.querySelector('button, a, input, select, textarea')).toBeNull();
       expect(selectionButton.closest('[role="button"]')).toBeNull();
+      // contrato 2026-12-08 §2.4: foco único `ring-focus`; el offset oscuro se conserva
       expect(selectionButton).toHaveClass(
-        'dark:focus-visible:ring-iwana-primary-300',
+        'focus-visible:ring-focus',
         'dark:focus-visible:ring-offset-dark-surface-2',
       );
     }

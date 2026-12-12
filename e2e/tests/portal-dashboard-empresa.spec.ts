@@ -1241,6 +1241,8 @@ test.describe('Dashboard empresarial — CA-V2-05 hidratación destino', () => {
     await expectLoadedDashboard(page);
 
     // Cola de atención — mesa de ayuda con slaBreachStatus (patrón I-3 ya estable)
+    // §3.33 v2.32: la cola muestra cuatro filas; la quinta queda tras «Ver los N restantes».
+    await page.getByRole('button', { name: /^Ver los \d+ restantes$/ }).click();
     await page.getByRole('link', { name: /casos? en riesgo de incumplir/i }).click();
     await expect(page).toHaveURL(/\/dashboard\/assurance\?.*slaBreachStatus=AT_RISK/);
     await expect(page.getByRole('heading', { name: /mesa de ayuda/i }).first()).toBeVisible({
@@ -1275,6 +1277,8 @@ test.describe('Dashboard empresarial — CA-V2-05 hidratación destino', () => {
     await expectLoadedDashboard(page);
 
     // Cola de atención — bandeja status
+    // §3.33 v2.32: al volver al Inicio la cola se recoge; esta fila también queda tras «Ver los N restantes».
+    await page.getByRole('button', { name: /^Ver los \d+ restantes$/ }).click();
     await page.getByRole('link', { name: /solicitud(es)? listas? para programar/i }).click();
     await expect(page).toHaveURL(
       /\/dashboard\/scheduling\/pending-visits\?.*status=READY_TO_SCHEDULE/,
@@ -1622,7 +1626,10 @@ test.describe('Fase 2 · Dinero por rol (CA-PA-03, CA-PA-04, CA-PA-08)', () => {
         const all = Array.from(document.querySelectorAll('[class]')).filter((el) => {
           const cls = el.getAttribute('class') ?? '';
           return (
-            /gradient|bg-linear/.test(cls) && /iwana-secondary/.test(cls) && !sidebar?.contains(el)
+            // contrato 2026-12-08 §3.5bis: el degradado `--chart-1`→`--chart-2` ya no nombra `iwana-secondary`
+            /gradient|bg-linear/.test(cls) &&
+            /iwana-secondary|--chart-2/.test(cls) &&
+            !sidebar?.contains(el)
           );
         });
         return {
@@ -1640,7 +1647,8 @@ test.describe('Fase 2 · Dinero por rol (CA-PA-03, CA-PA-04, CA-PA-08)', () => {
       const limeNodes = await surface.evaluate(
         (el) =>
           [el, ...Array.from(el.querySelectorAll('[class]'))].filter((node) =>
-            /iwana-secondary/.test(node.getAttribute('class') ?? ''),
+            // §3.5bis: el lima también entra como `--chart-2`; sin él la guarda no vería el degradado nuevo.
+            /iwana-secondary|--chart-2/.test(node.getAttribute('class') ?? ''),
           ).length,
       );
       expect(limeNodes, 'lima en mora o vencidos').toBe(0);

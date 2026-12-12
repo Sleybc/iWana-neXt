@@ -2175,14 +2175,19 @@ describe('InventoryClient', () => {
       await settle(() => fireEvent.click(screen.getByRole('button', { name: 'Actualizar' })));
       expect(requests).toHaveLength(3);
       const refreshButton = screen.getByRole('button', { name: /Actualizar/ });
-      expect(refreshButton).toBeDisabled();
+      // contrato 2026-12-08 §3.1: `loading` usa aria-disabled + aria-busy, no `disabled`
+      expect(refreshButton).toHaveAttribute('aria-disabled', 'true');
+      expect(refreshButton).toHaveAttribute('aria-busy', 'true');
 
       await settle(() => requests[1]!.reject(new Error('fallo viejo')));
       expect(screen.queryByText('No fue posible cargar el catálogo')).not.toBeInTheDocument();
-      expect(refreshButton).toBeDisabled();
+      expect(refreshButton).toHaveAttribute('aria-disabled', 'true');
 
       await settle(() => requests[2]!.resolve(page(['Vigente'])));
+      // §3.1: terminada la carga el botón vuelve a estar habilitado y sin estado ocupado.
       expect(refreshButton).toBeEnabled();
+      expect(refreshButton).not.toHaveAttribute('aria-disabled', 'true');
+      expect(refreshButton).not.toHaveAttribute('aria-busy', 'true');
       expect(visible('Vigente')).toBe(true);
     });
 

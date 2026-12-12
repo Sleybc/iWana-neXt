@@ -5,10 +5,13 @@ import * as React from 'react';
 import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from '../lib/utils';
 
+export type TabsVariant = 'default' | 'underline';
+
 interface TabsContextValue {
   value: string;
   setValue: (next: string) => void;
   baseId: string;
+  variant: TabsVariant;
 }
 
 const TabsContext = React.createContext<TabsContextValue | null>(null);
@@ -22,12 +25,26 @@ function useTabsContext(componentName: string): TabsContextValue {
 }
 
 export interface TabsProps extends React.HTMLAttributes<HTMLDivElement> {
+  /**
+   * `underline`: secciones de módulo y de ficha, con subrayado lima de 2 px (contrato DS 2026-12-08
+   * §3.8). `default`: pestañas en pista, para alternar vistas dentro de un panel; el
+   * `SegmentedControl` de la ola 1 las reemplaza.
+   */
+  variant?: TabsVariant;
   value?: string;
   defaultValue?: string;
   onValueChange?: (value: string) => void;
 }
 
-function Tabs({ value, defaultValue, onValueChange, className, children, ...props }: TabsProps) {
+function Tabs({
+  variant = 'default',
+  value,
+  defaultValue,
+  onValueChange,
+  className,
+  children,
+  ...props
+}: TabsProps) {
   const generatedId = React.useId();
   const [internalValue, setInternalValue] = React.useState(defaultValue ?? '');
   const isControlled = value !== undefined;
@@ -44,8 +61,8 @@ function Tabs({ value, defaultValue, onValueChange, className, children, ...prop
   );
 
   const contextValue = React.useMemo(
-    () => ({ value: resolvedValue ?? '', setValue, baseId: generatedId }),
-    [generatedId, resolvedValue, setValue],
+    () => ({ value: resolvedValue ?? '', setValue, baseId: generatedId, variant }),
+    [generatedId, resolvedValue, setValue, variant],
   );
 
   return (
@@ -58,8 +75,33 @@ function Tabs({ value, defaultValue, onValueChange, className, children, ...prop
 }
 
 function TabsList({ className, onKeyDown, ...props }: React.HTMLAttributes<HTMLDivElement>) {
+  const { variant } = useTabsContext('TabsList');
+  const listRef = React.useRef<HTMLDivElement | null>(null);
+
+  // Desborde (§3.8): con más pestañas que ancho, `data-fade-start` / `data-fade-end` atenúan solo
+  // el lado con contenido oculto; el CSS (`.iwana-tabs-fade`, globals.css) compone la máscara.
+  React.useEffect(() => {
+    const list = listRef.current;
+    if (variant !== 'underline' || !list) return;
+    const update = () => {
+      const start = list.scrollLeft > 1;
+      const end = list.scrollLeft + list.clientWidth < list.scrollWidth - 1;
+      list.toggleAttribute('data-fade-start', start);
+      list.toggleAttribute('data-fade-end', end);
+    };
+    update();
+    list.addEventListener('scroll', update, { passive: true });
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update);
+    observer?.observe(list);
+    return () => {
+      list.removeEventListener('scroll', update);
+      observer?.disconnect();
+    };
+  }, [variant]);
+
   return (
     <div
+      ref={listRef}
       role="tablist"
       onKeyDown={(event) => {
         onKeyDown?.(event);
@@ -85,29 +127,50 @@ function TabsList({ className, onKeyDown, ...props }: React.HTMLAttributes<HTMLD
         // Activación manual (WAI-ARIA): las flechas solo mueven el foco; Enter o Espacio activan.
         tabs[destination]?.focus();
       }}
-      className={cn('flex gap-1 rounded-xl bg-gray-100/80 p-1 dark:bg-dark-surface-3', className)}
+      className={cn(
+        variant === 'underline'
+          ? 'iwana-tabs-fade no-scrollbar flex scroll-px-6 items-end gap-1 overflow-x-auto border-b border-line'
+          : 'flex gap-1 rounded-xl bg-iwana-neutral-100 p-1 dark:bg-dark-surface-3',
+        className,
+      )}
       {...props}
     />
   );
 }
 
 const tabsTriggerVariants = cva(
-  'relative inline-flex items-center justify-center rounded-lg px-4 py-2 text-sm font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-iwana-primary disabled:pointer-events-none disabled:cursor-not-allowed disabled:text-gray-400 data-[state=active]:bg-white data-[state=active]:text-gray-900 data-[state=active]:shadow-sm data-[state=active]:dark:bg-dark-surface-2 data-[state=active]:dark:text-white dark:disabled:text-gray-400',
+  'relative inline-flex items-center justify-center whitespace-nowrap text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50',
   {
     variants: {
       variant: {
-        default: 'text-gray-600 hover:text-gray-800 dark:text-gray-300 dark:hover:text-gray-100',
-        danger: 'text-red-500 hover:text-red-600 dark:text-red-400 dark:hover:text-red-300',
+        default: cn(
+          'rounded-lg px-4 py-2 text-iwana-neutral-800 hover:text-iwana-primary dark:text-iwana-neutral-300 dark:hover:text-white',
+          'data-[state=active]:bg-white data-[state=active]:text-iwana-primary data-[state=active]:shadow-iwana-rest dark:data-[state=active]:bg-dark-surface-4 dark:data-[state=active]:text-white',
+        ),
+        danger: 'rounded-lg px-4 py-2 text-error-700 hover:text-error-700 dark:text-error-400',
+      },
+      // Subrayado lima (§3.8): el foco va dentro (`ring-inset`) porque la lista recorta con `overflow`.
+      layout: {
+        pill: '',
+        underline: cn(
+          '-mb-px h-10 gap-2 border-b-2 border-transparent px-3 pointer-coarse:h-11 focus-visible:ring-inset',
+          'text-iwana-neutral-700 hover:border-iwana-neutral-300 hover:text-iwana-primary dark:text-iwana-neutral-400 dark:hover:border-iwana-neutral-600 dark:hover:text-white',
+          'data-[state=active]:border-iwana-secondary data-[state=active]:font-semibold data-[state=active]:text-iwana-primary data-[state=active]:hover:border-iwana-secondary dark:data-[state=active]:border-iwana-secondary-400 dark:data-[state=active]:text-white dark:data-[state=active]:hover:border-iwana-secondary-400',
+          '[&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-iwana-neutral-600 data-[state=active]:[&_svg]:text-iwana-secondary-700 dark:data-[state=active]:[&_svg]:text-iwana-secondary-400',
+        ),
       },
     },
     defaultVariants: {
       variant: 'default',
+      layout: 'pill',
     },
   },
 );
 
 export interface TabsTriggerProps
-  extends React.ButtonHTMLAttributes<HTMLButtonElement>, VariantProps<typeof tabsTriggerVariants> {
+  extends
+    React.ButtonHTMLAttributes<HTMLButtonElement>,
+    Pick<VariantProps<typeof tabsTriggerVariants>, 'variant'> {
   value: string;
   hasIndicator?: boolean;
   indicatorLabel?: string;
@@ -123,11 +186,18 @@ const TabsTrigger = React.forwardRef<HTMLButtonElement, TabsTriggerProps>(
       indicatorLabel = 'Tiene errores',
       children,
       onClick,
+      onFocus,
       ...props
     },
     ref,
   ) => {
-    const { value: activeValue, setValue, baseId } = useTabsContext('TabsTrigger');
+    const {
+      value: activeValue,
+      setValue,
+      baseId,
+      variant: tabsVariant,
+    } = useTabsContext('TabsTrigger');
+    const underline = tabsVariant === 'underline';
     const selected = activeValue === value;
     const triggerId = `${baseId}-trigger-${value}`;
     const contentId = `${baseId}-content-${value}`;
@@ -142,7 +212,19 @@ const TabsTrigger = React.forwardRef<HTMLButtonElement, TabsTriggerProps>(
         aria-selected={selected}
         aria-controls={contentId}
         data-state={selected ? 'active' : 'inactive'}
-        className={cn(tabsTriggerVariants({ variant }), className)}
+        className={cn(
+          tabsTriggerVariants({
+            variant: underline ? null : variant,
+            layout: underline ? 'underline' : 'pill',
+          }),
+          className,
+        )}
+        onFocus={(event) => {
+          onFocus?.(event);
+          // `focus()` no desplaza una pestaña a medio ver; `scrollIntoView` sí respeta `scroll-px-6`.
+          if (underline)
+            event.currentTarget.scrollIntoView?.({ inline: 'nearest', block: 'nearest' });
+        }}
         onClick={(event) => {
           onClick?.(event);
           if (!event.defaultPrevented) {
@@ -153,7 +235,7 @@ const TabsTrigger = React.forwardRef<HTMLButtonElement, TabsTriggerProps>(
       >
         {children}
         {hasIndicator && (
-          <span className="absolute -right-0.5 -top-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-red-500 text-[10px] font-bold text-white">
+          <span className="absolute -right-0.5 -top-0.5 flex size-4 items-center justify-center rounded-full bg-error-600 text-[10px] font-bold text-white">
             <span className="sr-only">{indicatorLabel}</span>!
           </span>
         )}

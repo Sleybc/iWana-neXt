@@ -225,7 +225,6 @@ function ProfileIdentityFields({
             helperText={ACCESS_SETTINGS_COPY.roleFieldHelp}
             error={errors.baseRoleConstraint?.message ?? ''}
             options={roleOptions}
-            className="min-h-11"
             name={field.name}
             value={field.value}
             onChange={(event) => field.onChange(event.target.value)}
@@ -1163,7 +1162,7 @@ export function AccessControlSettingsClient() {
                 )
           }
           action={
-            <Button asChild={true} size="lg" className="min-h-11">
+            <Button asChild={true}>
               <Link href={ACCESS_SETTINGS_COPY.usersPath}>
                 {ACCESS_SETTINGS_COPY.nextStepBannerAction}
               </Link>
@@ -1182,13 +1181,7 @@ export function AccessControlSettingsClient() {
           title="No fue posible completar la operación"
           description={error}
           action={
-            <Button
-              type="button"
-              variant="link"
-              size="lg"
-              className="min-h-11"
-              onClick={() => void loadAccessControl()}
-            >
+            <Button type="button" variant="link" onClick={() => void loadAccessControl()}>
               <RefreshCcw className="h-4 w-4" aria-hidden={true} />
               {ACCESS_SETTINGS_COPY.retryAction}
             </Button>
@@ -1202,13 +1195,7 @@ export function AccessControlSettingsClient() {
           title={ACCESS_SETTINGS_COPY.draftBannerTitle}
           description={ACCESS_SETTINGS_COPY.draftBannerDescription(creationDraft.sourceName)}
           action={
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="min-h-11"
-              onClick={cancelCreationDraft}
-            >
+            <Button type="button" variant="ghost" size="sm" onClick={cancelCreationDraft}>
               Cancelar nuevo perfil
             </Button>
           }
@@ -1226,7 +1213,7 @@ export function AccessControlSettingsClient() {
             }
             actions={
               canWrite && customRoles.length > 0 && !creationDraft ? (
-                <Button type="button" size="lg" onClick={openCreatePeek}>
+                <Button type="button" onClick={openCreatePeek}>
                   <Plus className="h-4 w-4" aria-hidden={true} />
                   {ACCESS_SETTINGS_COPY.createProfileAction}
                 </Button>
@@ -1267,7 +1254,7 @@ export function AccessControlSettingsClient() {
                   }
                   action={
                     canWrite ? (
-                      <Button type="button" size="lg" onClick={openCreatePeek}>
+                      <Button type="button" onClick={openCreatePeek}>
                         {ACCESS_SETTINGS_COPY.createProfileAction}
                       </Button>
                     ) : undefined
@@ -1503,7 +1490,6 @@ export function AccessControlSettingsClient() {
                     {canManagePolicy ? (
                       <Button
                         type="button"
-                        size="lg"
                         className="w-full sm:w-auto"
                         onClick={() => void handleSaveAuthenticationPolicy()}
                         disabled={!tenantSettings || !isPolicyDirty || isPolicySaving}
@@ -1556,7 +1542,6 @@ export function AccessControlSettingsClient() {
                           value: module.moduleKey,
                           label: getAccessModuleLabel(module.moduleKey),
                         }))}
-                        className="min-h-11"
                       />
                     </div>
                     <span
@@ -1756,8 +1741,6 @@ export function AccessControlSettingsClient() {
                             <Button
                               type="button"
                               variant="link"
-                              size="lg"
-                              className="min-h-11"
                               onClick={() => setPermissionSearch('')}
                             >
                               {ACCESS_SETTINGS_COPY.clearSearchAction}
@@ -1802,8 +1785,7 @@ export function AccessControlSettingsClient() {
               <Button
                 type="button"
                 variant="primary"
-                size="lg"
-                className="min-h-11 w-full"
+                className="w-full"
                 onClick={() => beginCreationFromTemplate(creationPeekDetail)}
               >
                 {ACCESS_SETTINGS_COPY.useThisProfileAction}
@@ -1955,11 +1937,11 @@ export function AccessControlSettingsClient() {
 
               <div className="flex justify-end gap-3">
                 <DialogClose asChild>
-                  <Button type="button" variant="ghost" className="min-h-11">
+                  <Button type="button" variant="ghost">
                     {ACCESS_SETTINGS_COPY.cancelAction}
                   </Button>
                 </DialogClose>
-                <Button type="submit" size="lg" loading={isSaving} disabled={isSaving}>
+                <Button type="submit" loading={isSaving} disabled={isSaving}>
                   {ACCESS_SETTINGS_COPY.saveChangesAction}
                 </Button>
               </div>
@@ -1986,19 +1968,12 @@ export function AccessControlSettingsClient() {
             <DialogDescription>{ACCESS_SETTINGS_COPY.deleteDialogDescription}</DialogDescription>
           </DialogHeader>
           <div className="flex justify-end gap-3">
-            <Button
-              type="button"
-              variant="ghost"
-              className="min-h-11"
-              disabled={isSaving}
-              onClick={closeDeletionDialog}
-            >
+            <Button type="button" variant="ghost" disabled={isSaving} onClick={closeDeletionDialog}>
               {ACCESS_SETTINGS_COPY.cancelAction}
             </Button>
             <Button
               type="button"
               variant="destructive"
-              className="min-h-11"
               loading={isSaving}
               disabled={isSaving}
               onClick={() => void confirmProfileDeletion()}

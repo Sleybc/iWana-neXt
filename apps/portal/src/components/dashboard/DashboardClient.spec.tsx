@@ -595,7 +595,10 @@ describe('DashboardClient', () => {
     const visits = screen.getByRole('link', { name: /Visitas de hoy/i });
     expect(within(visits).getByText('Sin dato disponible')).toBeInTheDocument();
     expect(within(visits).queryByText('0')).not.toBeInTheDocument();
-    expect(within(visits).getByText('Sin dato disponible').className).toMatch(/text-gray-700/);
+    // Contrato DS §2.9: el texto atenuado de una cifra sin dato es `iwana-neutral-800` (AA sobre blanco).
+    expect(within(visits).getByText('Sin dato disponible').className).toMatch(
+      /text-iwana-neutral-800/,
+    );
   });
 
   it('error de fuente anuncia PortalAlert sin gradiente lineal (D-1 backgroundImage)', async () => {
@@ -962,7 +965,13 @@ describe('DashboardClient', () => {
 
   // ── Dirección «Pulso y atención» (spec 2026-11-16) ────────────────────────────────────────
 
-  const attentionRows = () => screen.getAllByRole('link', { name: /^(En riesgo|Atención): / });
+  // Contrato DS §3.33: el botón de la fila se llama «Ver: {asunto}»; severidad y área viven en el texto de la fila.
+  const attentionRows = () => screen.getAllByRole('link', { name: /^Ver: / });
+  const queueLabels = () =>
+    attentionRows().map((link) => {
+      const [head, area] = Array.from(link.closest('li')?.querySelectorAll('span.block') ?? []);
+      return `${head?.textContent ?? ''}. ${area?.textContent ?? ''}`;
+    });
 
   function setRole(role: UserRole) {
     useAuthMock.mockReturnValue({
@@ -1006,7 +1015,8 @@ describe('DashboardClient', () => {
       'Visitas de hoy',
     ]);
     // Una sola superficie: la sombra vive en la franja, no en cada celda.
-    expect(pulse.className).toMatch(/shadow-iwana-soft/);
+    // Contrato DS §2.3: la sombra en reposo es `shadow-iwana-rest` (sustituye a `soft`).
+    expect(pulse.className).toMatch(/shadow-iwana-rest/);
     for (const cell of within(pulse).getAllByRole('link')) {
       expect(cell.className).not.toMatch(/shadow-iwana/);
     }
@@ -1073,26 +1083,27 @@ describe('DashboardClient', () => {
     );
   });
 
-  it('cola de atención: En riesgo primero, seis visibles y el resto bajo «Ver los restantes»', async () => {
+  it('cola de atención: En riesgo primero, cuatro visibles y el resto bajo «Ver los restantes»', async () => {
     cutoffAgenda.mockResolvedValue({ date: '2026-11-16', items: [], meta: { total: 5 } });
     const user = userEvent.setup();
     render(<DashboardClient />);
 
     await screen.findByRole('link', { name: /1 caso superó su tiempo de atención/ });
     const rows = attentionRows();
-    expect(rows).toHaveLength(6);
-    expect(rows.map((row) => row.getAttribute('aria-label'))).toEqual([
+    // Contrato DS §3.33 v2.32: cuatro filas visibles por defecto.
+    expect(rows).toHaveLength(4);
+    expect(queueLabels()).toEqual([
       'En riesgo: 1 caso superó su tiempo de atención. Mesa de ayuda',
       'En riesgo: 1 visita vencida sin cerrar. Programación',
       'En riesgo: 1 solicitud de visita con atención vencida. Programación',
       'En riesgo: 4 ofertas en riesgo. Comercial',
-      'Atención: 2 casos en riesgo de incumplir. Mesa de ayuda',
-      'Atención: 5 servicios entran a corte hoy. Suscriptores',
     ]);
     expect(rows[0]).toHaveAttribute('href', '/dashboard/assurance?queue=breached');
 
-    await user.click(screen.getByRole('button', { name: 'Ver los 2 restantes' }));
+    await user.click(screen.getByRole('button', { name: 'Ver los 4 restantes' }));
     expect(attentionRows()).toHaveLength(8);
+    // Contrato DS §3.33 v2.32: al expandir el orden se mantiene, las filas desde la quinta son «Atención».
+    for (const label of queueLabels().slice(4)) expect(label).toMatch(/^Atención:/);
     expect(screen.getByRole('button', { name: 'Ver menos' })).toHaveAttribute(
       'aria-expanded',
       'true',
@@ -1138,7 +1149,7 @@ describe('DashboardClient', () => {
     render(<DashboardClient />);
 
     expect(await screen.findByText('Todo al día')).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: /^(En riesgo|Atención): / })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /^Ver: / })).not.toBeInTheDocument();
   });
 
   it('contiene fallos parciales: un contrato caído no borra el resto ni finge «todo al día»', async () => {
@@ -1148,7 +1159,7 @@ describe('DashboardClient', () => {
     expect(await screen.findByRole('link', { name: /^Casos abiertos: / })).toHaveTextContent('5');
     expect(screen.getByText('No pudimos revisar todas las áreas.')).toBeInTheDocument();
     expect(screen.queryByText('Todo al día')).not.toBeInTheDocument();
-    expect(attentionRows().map((row) => row.getAttribute('aria-label'))).toEqual([
+    expect(queueLabels()).toEqual([
       'En riesgo: 1 caso superó su tiempo de atención. Mesa de ayuda',
       'En riesgo: 4 ofertas en riesgo. Comercial',
       'Atención: 2 casos en riesgo de incumplir. Mesa de ayuda',
@@ -1251,7 +1262,7 @@ describe('DashboardClient', () => {
       'Planes sin precio vigente',
     ]);
 
-    expect(attentionRows().map((row) => row.getAttribute('aria-label'))).toEqual([
+    expect(queueLabels()).toEqual([
       'Atención: 2 planes sin precio vigente. Comercial',
       'Atención: 7 suscriptores con datos fiscales incompletos. Suscriptores',
     ]);

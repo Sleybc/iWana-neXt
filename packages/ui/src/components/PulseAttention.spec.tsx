@@ -201,7 +201,7 @@ describe('PulseStrip (contrato DS v1.3 §7bis.2)', () => {
 
   it.each<[PulseDeltaTone, string]>([
     ['progress', 'bg-iwana-secondary-100'],
-    ['neutral', 'bg-gray-100'],
+    ['neutral', 'bg-iwana-neutral-100'], // contrato DS 2026-12-08 §3.11: Badge neutral en tokens
     ['primary', 'bg-iwana-primary-100'],
     ['success', 'bg-success-50'],
     ['warning', 'bg-warning-50'],
@@ -256,6 +256,8 @@ describe('AttentionQueue (contrato DS v1.3 §7bis.3)', () => {
     expect(container.querySelector('h2')?.textContent).toBe('Requiere tu atención');
     expect(container.querySelector('[aria-busy="true"]')).not.toBeNull();
     expect(text()).not.toContain('Todo al día');
+    // Contrato DS §3.33 v2.32: el esqueleto son cuatro filas, como la cola con datos.
+    expect(container.querySelectorAll('li')).toHaveLength(4);
   });
 
   it('vacío: «Todo al día» con su frase y sin contador', () => {
@@ -269,7 +271,7 @@ describe('AttentionQueue (contrato DS v1.3 §7bis.3)', () => {
     const onRetry = jest.fn();
     queue({ partial: true, onRetry });
     expect(text()).toContain('No pudimos revisar todo.');
-    expect(container.querySelector('[aria-live="polite"]')).not.toBeNull();
+    expect(container.querySelector('[role="status"]')).not.toBeNull();
     expect(text()).not.toContain('Todo al día');
     click(buttonByText('Reintentar'));
     expect(onRetry).toHaveBeenCalled();
@@ -279,28 +281,43 @@ describe('AttentionQueue (contrato DS v1.3 §7bis.3)', () => {
     queue({ partial: true, rows: [row(1, 'at-risk')] });
     expect(text()).toContain('No pudimos revisar todo.');
     const link = container.querySelector('a');
-    expect(link?.getAttribute('aria-label')).toBe('En riesgo: Fila 1. Empresas');
+    // Contrato DS 2026-12-08 §3.5ter: el nombre accesible del botón es «{acción}: {asunto}».
+    expect(link?.getAttribute('aria-label')).toBe('Ver: Fila 1');
     expect(link?.getAttribute('href')).toBe('/r/1');
   });
 
-  it('7 filas: 6 visibles, contador 7 y expandir/contraer', () => {
-    queue({ rows: Array.from({ length: 7 }, (_, i) => row(i + 1)) });
-    expect(container.querySelectorAll('a')).toHaveLength(6);
-    expect(text()).toContain('7');
+  it('5 filas: 4 visibles, contador 5 y expandir/contraer', () => {
+    // Contrato DS §3.33 v2.32: cuatro filas visibles por defecto; el resto tras «Ver N más».
+    queue({ rows: Array.from({ length: 5 }, (_, i) => row(i + 1)) });
+    expect(container.querySelectorAll('a')).toHaveLength(4);
+    expect(text()).toContain('5');
 
     const toggle = buttonByText('Ver los 1 restantes');
     expect(toggle?.getAttribute('aria-expanded')).toBe('false');
     click(toggle);
-    expect(container.querySelectorAll('a')).toHaveLength(7);
+    expect(container.querySelectorAll('a')).toHaveLength(5);
     click(buttonByText('Ver menos'));
+    expect(container.querySelectorAll('a')).toHaveLength(4);
+  });
+
+  it('4 filas: sin «Ver N más»; maxVisible explícito sigue mandando', () => {
+    // Contrato DS §3.33 v2.32: el tope por defecto es 4 y el consumidor puede pasar otro.
+    queue({ rows: Array.from({ length: 4 }, (_, i) => row(i + 1)) });
+    expect(container.querySelectorAll('a')).toHaveLength(4);
+    expect(container.querySelector('[aria-expanded]')).toBeNull();
+    queue({ rows: Array.from({ length: 7 }, (_, i) => row(i + 1)), maxVisible: 6 });
     expect(container.querySelectorAll('a')).toHaveLength(6);
   });
 
   it('severidad: at-risk en tono error y attention en warning, sin amber', () => {
     queue({ rows: [row(1, 'at-risk'), row(2)] });
-    const [risk, attention] = Array.from(container.querySelectorAll('a'));
+    const [risk, attention] = Array.from(container.querySelectorAll('li'));
     expect(risk?.querySelector('span')?.className).toContain('bg-error-50');
     expect(attention?.querySelector('span')?.className).toContain('bg-warning-50');
     expect(container.innerHTML).not.toMatch(/amber-/);
+    // §3.5ter: la severidad (texto para lector) y el área siguen en la fila aunque el botón sea «Ver».
+    expect(risk?.textContent).toContain('En riesgo: Fila 1');
+    expect(risk?.textContent).toContain('Empresas');
+    expect(attention?.textContent).toContain('Atención: Fila 2');
   });
 });

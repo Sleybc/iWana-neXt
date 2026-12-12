@@ -1,7 +1,7 @@
 # PROMPT — TRANSVERSAL · Lenguaje visual único, ola 0 (base)
 
 **Versión:** 1.1 · **Fecha:** 2026-12-11 (v1.0: 2026-12-08) · **Emitido por:** AI-EM-ARCH
-**Plan:** [`docs/plans/2026-12-08-lenguaje-visual-unico.md`](../plans/2026-12-08-lenguaje-visual-unico.md) v1.1 · **Contrato congelado:** [`docs/specs/2026-12-08-lenguaje-visual-unico-ds-contrato.md`](../specs/2026-12-08-lenguaje-visual-unico-ds-contrato.md) **v2.29** (Aprobado)
+**Plan:** [`docs/plans/2026-12-08-lenguaje-visual-unico.md`](../plans/2026-12-08-lenguaje-visual-unico.md) v1.1 · **Contrato congelado:** [`docs/specs/2026-12-08-lenguaje-visual-unico-ds-contrato.md`](../specs/2026-12-08-lenguaje-visual-unico-ds-contrato.md) **v2.32** (Aprobado; v2.32 incorpora la enmienda de B5)
 
 ## Entradas
 

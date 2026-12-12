@@ -1,46 +1,93 @@
 // packages/ui/src/components/Card.tsx
 import * as React from 'react';
+import { interactiveFocusClassName } from '../focus';
 import { cn } from '../lib/utils';
 
 /**
- * Componente Card del sistema de diseño iWana neXt.
- * Variantes: default (blanco), glass (glassmorphism sobre oscuro) y outline
- * (borde sin sombra, para tablas y cabeceras; contrato DS 2026-11-21 §5.1).
+ * Card / Panel del sistema de diseño iWana neXt (contrato DS 2026-12-08 §3.3): una sola pieza.
+ * Contenedor en reposo = borde 1 px `line` + sombra casi imperceptible (D1); la sombra marcada es
+ * solo de `active`. Sin `'use client'`: la densidad y el relleno viajan por `data-*` y las partes
+ * (`CardHeader`, `CardContent`…) los leen con variantes `group-data-*`, así que sigue siendo
+ * renderizable desde Server Components.
  */
+type CardVariant = 'default' | 'soft' | 'interactive' | 'active' | 'danger' | 'glass' | 'outline';
 
-const Card = React.forwardRef<
-  HTMLDivElement,
-  React.HTMLAttributes<HTMLDivElement> & { variant?: 'default' | 'glass' | 'outline' }
->(({ className, variant = 'default', ...props }, ref) => (
-  <div
-    ref={ref}
-    className={cn(
-      'rounded-2xl',
-      variant === 'default' &&
-        'bg-white shadow-iwana-card dark:bg-dark-surface-2 dark:shadow-none dark:border dark:border-dark-border-2',
-      variant === 'glass' && 'bg-white/10 backdrop-blur-md border border-white/20',
-      variant === 'outline' &&
-        'border border-gray-200 bg-white dark:border-dark-border dark:bg-dark-surface-2',
-      className,
-    )}
-    {...props}
-  />
-));
+const cardVariantClassName: Record<CardVariant, string> = {
+  default: '',
+  // Pozo interior: nunca una card con sombra dentro de otra card.
+  soft: 'border-line-subtle bg-iwana-surface-soft shadow-none dark:bg-dark-surface-3',
+  // Clicable: sin sombra marcada al pasar el cursor.
+  interactive: cn(
+    'hover:border-iwana-neutral-400 dark:hover:border-iwana-neutral-500',
+    interactiveFocusClassName,
+  ),
+  // En edición o seleccionada (igual que el KPI seleccionado, §3.5).
+  active: 'border-iwana-primary shadow-iwana-active dark:border-iwana-primary-300',
+  // Bloque de acciones destructivas de una página (§3.18); el título lo tiñe `CardTitle`.
+  danger: 'border-error-600/40 dark:border-error-400/40',
+  // Deprecado: `glass` sale de `Card` y vive en `AuthPremiumShell` (contrato §3.3); se retira con él.
+  glass: 'border-white/20 bg-white/10 shadow-none backdrop-blur-md dark:bg-white/10',
+  // Deprecado: `outline` es el `default` actual; alias hasta migrar sus llamadores (contrato §5).
+  outline: '',
+};
+
+export interface CardProps extends React.HTMLAttributes<HTMLDivElement> {
+  variant?: CardVariant;
+  /** `compact`: cabecera `px-4 py-3` y cuerpo `p-4`. Absorbe `dense`. */
+  density?: 'default' | 'compact';
+  /** `none`: cuerpo sin relleno (tabla dentro del panel). */
+  padding?: 'default' | 'none';
+  /** `aria-busy`; el contenido se sustituye por skeleton, nunca por `opacity`. */
+  busy?: boolean;
+}
+
+const Card = React.forwardRef<HTMLDivElement, CardProps>(
+  (
+    { className, variant = 'default', density = 'default', padding = 'default', busy, ...props },
+    ref,
+  ) => (
+    <div
+      ref={ref}
+      data-variant={variant}
+      data-density={density}
+      data-padding={padding}
+      aria-busy={busy || undefined}
+      className={cn(
+        'group/card rounded-2xl border border-line bg-white shadow-iwana-rest dark:bg-dark-surface-2',
+        cardVariantClassName[variant],
+        className,
+      )}
+      {...props}
+    />
+  ),
+);
 Card.displayName = 'Card';
 
 const CardHeader = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElement>>(
   ({ className, ...props }, ref) => (
-    <div ref={ref} className={cn('flex flex-col space-y-1.5 p-6', className)} {...props} />
+    <div
+      ref={ref}
+      className={cn(
+        'flex items-start justify-between gap-4 border-b border-line-subtle px-5 py-4 group-data-[density=compact]/card:px-4 group-data-[density=compact]/card:py-3',
+        className,
+      )}
+      {...props}
+    />
   ),
 );
 CardHeader.displayName = 'CardHeader';
 
-const CardTitle = React.forwardRef<HTMLParagraphElement, React.HTMLAttributes<HTMLHeadingElement>>(
-  ({ className, ...props }, ref) => (
-    <h3
+export interface CardTitleProps extends React.HTMLAttributes<HTMLHeadingElement> {
+  /** Nivel del encabezado según el lugar de la página; por defecto `h3`. */
+  as?: 'h2' | 'h3' | 'h4';
+}
+
+const CardTitle = React.forwardRef<HTMLHeadingElement, CardTitleProps>(
+  ({ className, as: Heading = 'h3', ...props }, ref) => (
+    <Heading
       ref={ref}
       className={cn(
-        'text-lg font-semibold leading-none tracking-tight text-iwana-primary dark:text-white/90',
+        'text-base font-semibold text-iwana-primary group-data-[variant=danger]/card:text-error-700 dark:text-white/90 dark:group-data-[variant=danger]/card:text-error-400',
         className,
       )}
       {...props}
@@ -49,18 +96,44 @@ const CardTitle = React.forwardRef<HTMLParagraphElement, React.HTMLAttributes<HT
 );
 CardTitle.displayName = 'CardTitle';
 
+const CardDescription = React.forwardRef<
+  HTMLParagraphElement,
+  React.HTMLAttributes<HTMLParagraphElement>
+>(({ className, ...props }, ref) => (
+  <p
+    ref={ref}
+    className={cn('mt-1 text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400', className)}
+    {...props}
+  />
+));
+CardDescription.displayName = 'CardDescription';
+
 const CardContent = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElement>>(
   ({ className, ...props }, ref) => (
-    <div ref={ref} className={cn('p-6 pt-0', className)} {...props} />
+    <div
+      ref={ref}
+      className={cn(
+        'p-5 group-data-[density=compact]/card:p-4 group-data-[padding=none]/card:p-0',
+        className,
+      )}
+      {...props}
+    />
   ),
 );
 CardContent.displayName = 'CardContent';
 
 const CardFooter = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElement>>(
   ({ className, ...props }, ref) => (
-    <div ref={ref} className={cn('flex items-center p-6 pt-0', className)} {...props} />
+    <div
+      ref={ref}
+      className={cn(
+        'flex items-center justify-end gap-2 border-t border-line-subtle px-5 py-3 group-data-[density=compact]/card:px-4',
+        className,
+      )}
+      {...props}
+    />
   ),
 );
 CardFooter.displayName = 'CardFooter';
 
-export { Card, CardHeader, CardTitle, CardContent, CardFooter };
+export { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter };

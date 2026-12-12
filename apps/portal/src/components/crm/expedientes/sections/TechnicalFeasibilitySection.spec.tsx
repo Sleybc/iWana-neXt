@@ -138,7 +138,8 @@ describe('TechnicalFeasibilitySection', () => {
   it('muestra contador neutral sin opciones seleccionadas', () => {
     renderSection();
 
-    expect(screen.getByText('0 opciones')).toHaveClass('bg-gray-100');
+    // contrato 2026-12-08 §3.11: Badge neutral en tokens (neutral-100), no gray-100
+    expect(screen.getByText('0 opciones')).toHaveClass('bg-iwana-neutral-100');
     expect(screen.queryByRole('combobox', { name: 'Opción principal' })).not.toBeInTheDocument();
   });
 

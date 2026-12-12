@@ -5,8 +5,20 @@ import { format } from 'date-fns';
 import { es } from 'date-fns/locale';
 import { Calendar as CalendarIcon } from 'lucide-react';
 
+import {
+  fieldBoxClassName,
+  fieldErrorClassName,
+  fieldSizeClassName,
+  type FieldSize,
+} from '../lib/field';
+import {
+  FieldError,
+  FieldHint,
+  FieldLabel,
+  fieldContainerClassName,
+  type FieldErrorOrigin,
+} from '../lib/field-parts';
 import { cn } from '../lib/utils';
-import { Button } from './Button';
 import { Calendar } from './Calendar';
 import { Popover, PopoverContent, PopoverTrigger } from './Popover';
 
@@ -26,6 +38,10 @@ export interface DatePickerProps {
   className?: string;
   buttonClassName?: string;
   disabled?: boolean;
+  /** Alto del campo: `md` 40 px (defecto), `sm` 32 px para tablas y filtros (contrato DS §2.5). */
+  size?: FieldSize;
+  /** Origen del error (§3.2): `blur` anuncia con `role="alert"`; `submit` no lleva `role`. */
+  errorOrigin?: FieldErrorOrigin;
 }
 
 export function DatePicker({
@@ -44,6 +60,8 @@ export function DatePicker({
   className,
   buttonClassName,
   disabled = false,
+  size = 'md',
+  errorOrigin,
 }: DatePickerProps) {
   const [open, setOpen] = React.useState(false);
   const generatedId = React.useId();
@@ -53,35 +71,25 @@ export function DatePicker({
   const errorId = `${triggerId}-error`;
 
   return (
-    <div className={cn('flex flex-col gap-1.5 w-full', className)}>
+    <div className={cn(fieldContainerClassName, className)}>
       {label && (
-        <label
-          id={labelId}
-          htmlFor={triggerId}
-          className="text-sm font-medium text-gray-700 dark:text-gray-300"
-        >
+        <FieldLabel id={labelId} htmlFor={triggerId} required={requiredIndicator}>
           {label}
-          {requiredIndicator && (
-            <span className="ml-1 text-red-500" aria-hidden="true">
-              *
-            </span>
-          )}
-        </label>
+        </FieldLabel>
       )}
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger asChild>
-          <Button
+          <button
             type="button"
             id={triggerId}
             name={name}
-            variant="outline"
             disabled={disabled}
             className={cn(
-              'w-full h-10 justify-start rounded-xl border-gray-300 px-3 text-left font-normal text-gray-900 shadow-none',
-              'dark:border-dark-border-2 dark:bg-dark-surface-3 dark:text-white',
-              'focus-visible:ring-iwana-primary',
-              !value && 'text-gray-500 dark:text-gray-400',
-              error && 'border-red-500 focus-visible:ring-red-500',
+              fieldBoxClassName,
+              fieldSizeClassName[size],
+              'flex items-center justify-start gap-2 text-left',
+              !value && 'text-iwana-neutral-700 dark:text-iwana-neutral-400',
+              error && fieldErrorClassName,
               buttonClassName,
             )}
             onBlur={onBlur}
@@ -89,7 +97,7 @@ export function DatePicker({
             aria-describedby={error ? errorId : helperText ? helperId : undefined}
             {...(error ? { 'aria-invalid': 'true' } : {})}
           >
-            <CalendarIcon className="mr-2 h-4 w-4" />
+            <CalendarIcon className="size-4 shrink-0" aria-hidden="true" />
             {value ? (
               formatLabel ? (
                 formatLabel(value)
@@ -99,13 +107,9 @@ export function DatePicker({
             ) : (
               <span>{placeholder}</span>
             )}
-          </Button>
+          </button>
         </PopoverTrigger>
-        <PopoverContent
-          className="w-auto rounded-2xl border border-gray-200 p-0 shadow-xl dark:border-dark-border"
-          align="start"
-          sideOffset={6}
-        >
+        <PopoverContent className="w-auto p-0" align="start" sideOffset={6}>
           <Calendar
             mode="single"
             required={preserveSelectionOnReselect}
@@ -120,26 +124,11 @@ export function DatePicker({
       </Popover>
 
       {error && (
-        <p
-          id={errorId}
-          className="flex items-center gap-1 text-xs text-iwana-error-700 dark:text-red-300"
-          role="alert"
-        >
-          <svg className="h-3 w-3 shrink-0" fill="currentColor" viewBox="0 0 20 20">
-            <path
-              fillRule="evenodd"
-              d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7 4a1 1 0 11-2 0 1 1 0 012 0zm-1-9a1 1 0 00-1 1v4a1 1 0 102 0V6a1 1 0 00-1-1z"
-              clipRule="evenodd"
-            />
-          </svg>
+        <FieldError id={errorId} origin={errorOrigin}>
           {error}
-        </p>
+        </FieldError>
       )}
-      {helperText && !error && (
-        <p id={helperId} className="text-xs text-gray-500 dark:text-gray-400">
-          {helperText}
-        </p>
-      )}
+      {helperText && !error && <FieldHint id={helperId}>{helperText}</FieldHint>}
     </div>
   );
 }

@@ -32,7 +32,7 @@ import { cn } from '../lib/utils';
  * La geometría no viaja aquí — `border-l` en un drawer lateral, `border` + radio en un diálogo
  * centrado o un menú — porque difiere entre consumidores.
  */
-export const overlayEdgeClassName = 'border-gray-200 dark:border-iwana-neutral-600';
+export const overlayEdgeClassName = 'border-line dark:border-iwana-neutral-600';
 
 export type ModalLayerAlign = 'end' | 'center';
 

@@ -2,14 +2,34 @@
 'use client';
 
 import * as React from 'react';
+import { Eye, EyeOff } from 'lucide-react';
 import { mergeAriaDescribedBy } from '../lib/aria';
+import {
+  fieldBoxClassName,
+  fieldErrorClassName,
+  fieldReadOnlyClassName,
+  fieldSizeClassName,
+  type FieldSize,
+} from '../lib/field';
+import {
+  FieldError,
+  FieldHint,
+  FieldLabel,
+  fieldContainerClassName,
+  type FieldErrorOrigin,
+} from '../lib/field-parts';
 import { cn } from '../lib/utils';
+import { Button } from './Button';
 
 /**
  * Componente Input del sistema de diseño iWana neXt.
  * Con soporte para label, helper text, error message y password toggle.
  */
-export interface InputProps extends React.InputHTMLAttributes<HTMLInputElement> {
+export interface InputProps extends Omit<React.InputHTMLAttributes<HTMLInputElement>, 'size'> {
+  /** Alto del campo: `md` 40 px (defecto), `sm` 32 px para tablas y filtros (contrato DS §2.5). */
+  size?: FieldSize;
+  /** Origen del error (§3.2): `blur` anuncia con `role="alert"`; `submit` no lleva `role`. */
+  errorOrigin?: FieldErrorOrigin;
   label?: React.ReactNode;
   helperText?: React.ReactNode;
   error?: React.ReactNode | undefined;
@@ -26,6 +46,8 @@ const Input = React.forwardRef<HTMLInputElement, InputProps>(
     {
       className,
       containerClassName,
+      size = 'md',
+      errorOrigin,
       label,
       helperText,
       error,
@@ -54,22 +76,17 @@ const Input = React.forwardRef<HTMLInputElement, InputProps>(
     const mergedDescribedBy = mergeAriaDescribedBy(internalDescribedBy, ariaDescribedByProp);
 
     return (
-      <div className={cn('flex flex-col gap-1.5 w-full', containerClassName)}>
+      <div className={cn(fieldContainerClassName, containerClassName)}>
         {label && (
-          <label htmlFor={inputId} className="text-sm font-medium text-gray-700 dark:text-gray-300">
+          <FieldLabel htmlFor={inputId} required={requiredIndicator}>
             {label}
-            {requiredIndicator && (
-              <span className="ml-1 text-red-500" aria-hidden="true">
-                *
-              </span>
-            )}
-          </label>
+          </FieldLabel>
         )}
         <div className="relative">
           {startIcon && (
             <span
               className={cn(
-                'pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400',
+                'pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-iwana-neutral-600',
                 startIconClassName,
               )}
               aria-hidden="true"
@@ -82,13 +99,10 @@ const Input = React.forwardRef<HTMLInputElement, InputProps>(
             type={inputType}
             ref={ref}
             className={cn(
-              'flex h-10 w-full rounded-xl border bg-white px-3 py-2 text-sm text-gray-900 dark:bg-dark-surface-3 dark:text-white dark:placeholder:text-gray-400',
-              'transition-colors duration-200',
-              'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-iwana-primary focus-visible:border-transparent dark:focus-visible:ring-iwana-primary-300',
-              'disabled:pointer-events-none disabled:cursor-not-allowed disabled:border-gray-200 disabled:bg-gray-50 disabled:text-gray-500 disabled:placeholder:text-gray-400 dark:disabled:border-dark-border dark:disabled:bg-dark-surface-3 dark:disabled:text-gray-400 dark:disabled:placeholder:text-gray-400',
-              error
-                ? 'border-red-500 dark:border-red-500 focus-visible:ring-red-500'
-                : 'border-gray-300 dark:border-iwana-neutral-600 hover:border-gray-400 dark:hover:border-gray-500',
+              fieldBoxClassName,
+              fieldReadOnlyClassName,
+              fieldSizeClassName[size],
+              error && fieldErrorClassName,
               startIcon && 'pl-9',
               endAdornment ? 'pr-16' : isPassword ? 'pr-10' : undefined,
               className,
@@ -103,79 +117,25 @@ const Input = React.forwardRef<HTMLInputElement, InputProps>(
             </div>
           ) : null}
           {isPassword && !endAdornment && (
-            <button
+            <Button
               type="button"
+              variant="ghost"
+              size="icon-sm"
               onClick={() => setShowPassword((v) => !v)}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 dark:text-gray-400 dark:hover:text-gray-300 focus:outline-none disabled:pointer-events-none disabled:cursor-not-allowed disabled:text-gray-300 dark:disabled:text-gray-400"
+              className="absolute right-1 top-1/2 -translate-y-1/2"
               aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
               disabled={props.disabled}
             >
-              {showPassword ? (
-                <svg
-                  className="h-4 w-4"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  stroke="currentColor"
-                  aria-hidden="true"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2}
-                    d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l3.59 3.59m0 0A9.953 9.953 0 0112 5c4.478 0 8.268 2.943 9.543 7a10.025 10.025 0 01-4.132 4.411m0 0L21 21"
-                  />
-                </svg>
-              ) : (
-                <svg
-                  className="h-4 w-4"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  stroke="currentColor"
-                  aria-hidden="true"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2}
-                    d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"
-                  />
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2}
-                    d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"
-                  />
-                </svg>
-              )}
-            </button>
+              {showPassword ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
+            </Button>
           )}
         </div>
         {error && (
-          <p
-            id={`${inputId}-error`}
-            role="alert"
-            className="flex items-center gap-1 text-xs text-iwana-error-700 dark:text-red-300"
-          >
-            <svg
-              className="h-3 w-3 shrink-0"
-              fill="currentColor"
-              viewBox="0 0 20 20"
-              aria-hidden="true"
-            >
-              <path
-                fillRule="evenodd"
-                d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7 4a1 1 0 11-2 0 1 1 0 012 0zm-1-9a1 1 0 00-1 1v4a1 1 0 102 0V6a1 1 0 00-1-1z"
-                clipRule="evenodd"
-              />
-            </svg>
+          <FieldError id={`${inputId}-error`} origin={errorOrigin}>
             {error}
-          </p>
+          </FieldError>
         )}
-        {helperText && !error && (
-          <p id={`${inputId}-helper`} className="text-xs text-gray-500 dark:text-gray-400">
-            {helperText}
-          </p>
-        )}
+        {helperText && !error && <FieldHint id={`${inputId}-helper`}>{helperText}</FieldHint>}
       </div>
     );
   },

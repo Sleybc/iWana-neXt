@@ -110,7 +110,7 @@
 
   /* Radio de bordes */
   --radius-sm: 0.375rem;
-  --radius-md: 0.5rem;
+  --radius-md: 0.5rem; /* deprecado: contrato 2026-12-08 §5 (fuera de la escala por rol, §2.1) */
   --radius-lg: 0.75rem;
   --radius-xl: 1rem;
   --radius-2xl: 1.5rem;
@@ -141,14 +141,33 @@
   --color-dark-border: #2e2e2e; /* border principal (reemplaza gray-800) */
   --color-dark-border-2: #383838; /* border secundario (reemplaza gray-700) */
 
-  /* Sombras iWana — escala definida en Manual de Implementacion */
-  /* Base (Manual secc. 3.1) */
-  --shadow-iwana: 0 1px 3px 0 rgba(23, 22, 58, 0.1), 0 1px 2px 0 rgba(23, 22, 58, 0.06);
-  --shadow-iwana-lg: 0 10px 15px -3px rgba(23, 22, 58, 0.1), 0 4px 6px -2px rgba(23, 22, 58, 0.05);
-  /* Extendidas — usadas en Card, PageHeader y contenedores elevados */
-  --shadow-iwana-soft: 0 10px 40px -10px rgba(23, 22, 58, 0.08);
-  --shadow-iwana-active: 0 8px 30px -5px rgba(23, 22, 58, 0.12);
-  --shadow-iwana-card: 0 1px 3px 0 rgba(23, 22, 58, 0.1), 0 1px 2px 0 rgba(23, 22, 58, 0.06);
+  /* Sombras iWana — contrato 2026-12-08 §2.3. Las cuatro vigentes (`rest`, `active`, `overlay`,
+     `stuck`) apuntan a una variable de respaldo definida en `:root` y redefinida en `.dark` (más
+     abajo). Tailwind 4.2 inlinea el valor literal de un `--shadow-*` al generar `shadow-*`, de modo
+     que redefinir el token directo en `.dark` no cambiaría nada; con `var()` la utilidad
+     conserva la referencia y una sola clase sirve a los dos temas (hallazgo G3, informe B1). */
+  --shadow-iwana-rest: var(--iwana-shadow-rest);
+  --shadow-iwana-active: var(--iwana-shadow-active);
+  --shadow-iwana-overlay: var(--iwana-shadow-overlay);
+  --shadow-iwana-stuck: var(--iwana-shadow-stuck);
+
+  /* Deprecadas (contrato 2026-12-08 §2.3): siguen definidas hasta migrar su último consumidor. */
+  --shadow-iwana:
+    0 1px 3px 0 rgba(23, 22, 58, 0.1), 0 1px 2px 0 rgba(23, 22, 58, 0.06); /* deprecado: contrato 2026-12-08 §5 */
+  --shadow-iwana-lg:
+    0 10px 15px -3px rgba(23, 22, 58, 0.1), 0 4px 6px -2px rgba(23, 22, 58, 0.05); /* deprecado: contrato 2026-12-08 §5 */
+  --shadow-iwana-soft: 0 10px 40px -10px rgba(23, 22, 58, 0.08); /* deprecado: contrato 2026-12-08 §5 */
+  --shadow-iwana-card:
+    0 1px 3px 0 rgba(23, 22, 58, 0.1), 0 1px 2px 0 rgba(23, 22, 58, 0.06); /* deprecado: contrato 2026-12-08 §5 */
+
+  /* Bordes, foco y superficies de tabla — contrato 2026-12-08 §2.2, §2.4 y §2.10. Se redefinen en
+     `.dark` para que una sola clase (`border-line`, `ring-focus`) sirva a los dos temas. */
+  --color-line: var(--color-iwana-neutral-200);
+  --color-line-subtle: var(--color-iwana-neutral-100);
+  --color-line-control: var(--color-iwana-neutral-600);
+  --color-focus: var(--color-iwana-primary);
+  --sticky-shadow: color-mix(in srgb, var(--color-iwana-primary) 18%, transparent);
+  --color-row-selected: var(--color-iwana-primary-50);
 
   /* Capas de superposición — ADR-075 §1, tabla reemplazada por la Adenda A de
      la enmienda C-DS-04 (aprobada por el CTO el 2026-09-07). Fuente de verdad
@@ -166,8 +185,8 @@
   /* Barra del shell en reposo, adherida al scroll, que pinta sobre el
      contenido que la atraviesa. */
   --z-sticky: 100;
-  /* Offset sticky bajo el TopHeader del portal (py-3 + h-11 + border-b). */
-  --portal-sticky-offset: 69px;
+  /* Offset sticky bajo el TopHeader del portal (`h-16`, borde incluido; contrato 2026-12-08 §2.10). */
+  --portal-sticky-offset: 64px;
   /* Superficie del shell que se eleva sobre OTRA barra en reposo del mismo
      shell sin llegar a ser panel. El escalón describe la vecindad, no el
      mueble: un shell sin ese competidor deja su barra en --z-sticky. */
@@ -181,8 +200,8 @@
   /* Superficie flotante anclada a un disparador, que puede vivir dentro de una
      capa modal y aun así debe seguir visible (Select, Popover, menús). */
   --z-popover: 500;
-  /* RESERVADO — sin consumidor ni componente en el monorepo. El escalón se
-     mantiene tomado para que exista antes que el componente. */
+  /* Toast (contrato 2026-12-08 §2.10 y §2.12): pasa de reservado a en uso. El primitive
+     llega en la ola 1; el valor no cambia y queda sobre `--z-modal`. */
   --z-toast: 600;
 
   /* Velo de las capas modales — contrato `docs/specs/2026-09-07-contrato-modal-layer-velo.md`.
@@ -221,6 +240,12 @@ body {
   background-color: #ffffff;
 }
 
+/* Foco no tapado (WCAG 2.4.11, contrato 2026-12-08 §3.13): `--bar-h` lo publica `FormActionBar`
+   solo mientras está fijada y `--toast-h` la región de `Toast`. */
+html {
+  scroll-padding-bottom: calc(var(--bar-h, 0px) + var(--toast-h, 0px) + 12px);
+}
+
 /* Dark mode base — aplicado via clase .dark en <html> */
 .dark body {
   color: #f0f0f0;
@@ -232,7 +257,40 @@ body {
    al velo aunque la capa modal esté portalada a <body>: el portal cuelga del
    mismo <html>. Va fuera de `@theme` (que emite en `@layer theme`) para que
    gane por estar sin capa, no por especificidad. */
+:root {
+  --iwana-shadow-rest: 0 1px 1px 0 color-mix(in srgb, var(--color-iwana-primary) 4%, transparent);
+  --iwana-shadow-stuck: 0 -4px 12px -2px
+    color-mix(in srgb, var(--color-iwana-primary) 14%, transparent);
+  --iwana-shadow-active:
+    0 0 1px 0 color-mix(in srgb, var(--color-iwana-primary) 20%, transparent),
+    0 4px 12px -2px color-mix(in srgb, var(--color-iwana-primary) 12%, transparent);
+  --iwana-shadow-overlay:
+    0 0 0 1px color-mix(in srgb, var(--color-iwana-primary) 8%, transparent),
+    0 2px 4px -1px color-mix(in srgb, var(--color-iwana-primary) 6%, transparent),
+    0 8px 16px -4px color-mix(in srgb, var(--color-iwana-primary) 14%, transparent);
+}
+
 .dark {
+  /* Contrato 2026-12-08 §2.11, bloque `.dark`. `--color-line-control` no se redefine. */
+  --color-line: var(--color-dark-border-2);
+  --color-line-subtle: var(--color-dark-border);
+  --color-focus: var(--color-iwana-primary-300);
+  --sticky-shadow: color-mix(in srgb, var(--color-iwana-primary-950) 80%, transparent);
+  --color-row-selected: color-mix(
+    in srgb,
+    var(--color-iwana-primary-800) 30%,
+    var(--color-dark-surface-2)
+  );
+  /* «Transparente» y no `none`: Tailwind compone `box-shadow` como lista. */
+  --iwana-shadow-rest: 0 0 0 0 transparent;
+  --iwana-shadow-stuck: 0 -4px 12px -2px
+    color-mix(in srgb, var(--color-iwana-primary-950) 70%, transparent);
+  --iwana-shadow-active:
+    0 0 1px 0 color-mix(in srgb, var(--color-iwana-primary-300) 40%, transparent),
+    0 4px 12px -2px color-mix(in srgb, var(--color-iwana-primary-950) 60%, transparent);
+  --iwana-shadow-overlay:
+    0 2px 4px -1px color-mix(in srgb, var(--color-iwana-primary-950) 50%, transparent),
+    0 8px 16px -4px color-mix(in srgb, var(--color-iwana-primary-950) 70%, transparent);
   --color-veil: rgb(0 0 0 / 60%);
   --chart-1: var(--color-iwana-primary-300);
   --chart-2: var(--color-iwana-secondary-400);
@@ -332,7 +390,34 @@ body {
 
   /* Eyebrow operativo iWana — variante muted para fondos coloreados */
   .portal-eyebrow-muted {
-    @apply text-[10px] font-semibold uppercase tracking-widest text-gray-500 dark:text-gray-400;
+    @apply text-[10px] font-semibold uppercase tracking-widest text-iwana-neutral-700 dark:text-iwana-neutral-400;
+  }
+
+  /* Desborde de las pestañas con subrayado (contrato 2026-12-08 §3.8): máscara solo del lado con
+     contenido oculto. El primitive pone `data-fade-start` / `data-fade-end`; sin ninguno, sin máscara. */
+  .iwana-tabs-fade[data-fade-start]:not([data-fade-end]) {
+    -webkit-mask-image: linear-gradient(to right, transparent, black 1.5rem);
+    mask-image: linear-gradient(to right, transparent, black 1.5rem);
+  }
+  .iwana-tabs-fade[data-fade-end]:not([data-fade-start]) {
+    -webkit-mask-image: linear-gradient(to right, black calc(100% - 1.5rem), transparent);
+    mask-image: linear-gradient(to right, black calc(100% - 1.5rem), transparent);
+  }
+  .iwana-tabs-fade[data-fade-start][data-fade-end] {
+    -webkit-mask-image: linear-gradient(
+      to right,
+      transparent,
+      black 1.5rem,
+      black calc(100% - 1.5rem),
+      transparent
+    );
+    mask-image: linear-gradient(
+      to right,
+      transparent,
+      black 1.5rem,
+      black calc(100% - 1.5rem),
+      transparent
+    );
   }
 
   /* Campo operativo iWana para busquedas y filtros compactos */
@@ -346,3 +431,11 @@ body {
    Activa estilos oscuros cuando el elemento html tiene clase 'dark'
    ================================================================ */
 @variant dark (&:where(.dark, .dark *));
+
+/* Entrada del toast (contrato 2026-12-08 §3.4): 150 ms; el primitive la aplica con `motion-safe`. */
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(0.5rem);
+  }
+}

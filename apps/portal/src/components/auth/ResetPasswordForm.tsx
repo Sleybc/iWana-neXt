@@ -158,7 +158,7 @@ export function ResetPasswordForm() {
           {outcome === 'invalid-link' && (
             <div className="space-y-5">
               <FormStatus status="error" message={INVALID_LINK_MESSAGE} />
-              <Button asChild className="w-full" size="lg">
+              <Button asChild className="w-full">
                 <Link href={FORGOT_PASSWORD_HREF}>Pedir un enlace nuevo</Link>
               </Button>
             </div>
@@ -167,7 +167,7 @@ export function ResetPasswordForm() {
           {outcome === 'success' && (
             <div className="space-y-5">
               <FormStatus status="success" message={copy.success} />
-              <Button asChild className="w-full" size="lg">
+              <Button asChild className="w-full">
                 <Link href={LOGIN_HREF}>Iniciar sesión</Link>
               </Button>
             </div>
@@ -261,7 +261,7 @@ export function ResetPasswordForm() {
                 message={serverError ?? undefined}
               />
 
-              <Button type="submit" className="w-full" size="lg" loading={isSubmitting}>
+              <Button type="submit" className="w-full" loading={isSubmitting}>
                 {isSubmitting ? 'Guardando...' : copy.submit}
               </Button>
             </form>

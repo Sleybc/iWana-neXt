@@ -142,6 +142,17 @@ const ACTIVITY_ERROR = 'No pudimos cargar la actividad reciente.';
 const FIXED_NOW = Date.parse('2026-06-26T12:00:00.000Z');
 const minutesAgo = (minutes: number) => new Date(FIXED_NOW - minutes * 60 * 1000).toISOString();
 
+/**
+ * contrato 2026-12-08 §3.33: el enlace de cada fila de «Requiere tu atención» es un `Button` con nombre
+ * «{acción}: {asunto}»; la severidad (texto para lector) y el área viven en el texto de la fila.
+ */
+function expectQueueRow(link: HTMLElement, severity: string, area: string) {
+  const row = link.closest('li');
+  expect(row).not.toBeNull();
+  expect(row).toHaveTextContent(`${severity}: `);
+  expect(row).toHaveTextContent(area);
+}
+
 describe('DashboardClient', () => {
   const { tenantApi, platformAuditApi, platformUsersApi, healthApi, platformHealthApi, ApiError } =
     jest.requireMock('@/lib/api-client') as {
@@ -299,12 +310,10 @@ describe('DashboardClient', () => {
     );
     await renderReady();
 
-    const failed = screen.getByRole('link', {
-      name: /^En riesgo: Puesta en marcha con error\. Fibra Sur/,
-    });
-    const suspended = screen.getByRole('link', {
-      name: /^Atención: Empresa suspendida\. Red Norte/,
-    });
+    const failed = screen.getByRole('link', { name: 'Ver: Puesta en marcha con error' });
+    const suspended = screen.getByRole('link', { name: 'Ver: Empresa suspendida' });
+    expectQueueRow(failed, 'En riesgo', 'Fibra Sur');
+    expectQueueRow(suspended, 'Atención', 'Red Norte');
     expect(failed).toHaveAttribute('href', '/tenants/t-err/settings');
     expect(suspended).toHaveAttribute('href', '/tenants/t-sus/settings');
     // En riesgo precede a Atención en el orden del documento.
@@ -319,11 +328,9 @@ describe('DashboardClient', () => {
     healthApi.get.mockResolvedValue({ ...HEALTH_OK, status: 'degraded', db: 'error' });
     const { unmount } = render(<DashboardClient />);
 
-    expect(
-      await screen.findByRole('link', {
-        name: 'En riesgo: Base de datos sin servicio. Salud de plataforma',
-      }),
-    ).toHaveAttribute('href', '#salud-de-plataforma');
+    const down = await screen.findByRole('link', { name: 'Ver: Base de datos sin servicio' });
+    expect(down).toHaveAttribute('href', '#salud-de-plataforma');
+    expectQueueRow(down, 'En riesgo', 'Salud de plataforma');
     unmount();
 
     healthApi.get.mockResolvedValue(HEALTH_OK);
@@ -341,11 +348,11 @@ describe('DashboardClient', () => {
   it('F2-D3: usuarios internos sin verificación en dos pasos entran como Atención', async () => {
     platformUsersApi.summary.mockResolvedValue(makePlatformUsersSummary({ withoutMfa: 3 }));
     const { unmount } = render(<DashboardClient />);
-    expect(
-      await screen.findByRole('link', {
-        name: 'Atención: 3 usuarios sin verificación en dos pasos. Usuarios internos',
-      }),
-    ).toHaveAttribute('href', '/platform-users');
+    const withoutMfa = await screen.findByRole('link', {
+      name: 'Ver: 3 usuarios sin verificación en dos pasos',
+    });
+    expect(withoutMfa).toHaveAttribute('href', '/platform-users');
+    expectQueueRow(withoutMfa, 'Atención', 'Usuarios internos');
     unmount();
 
     platformUsersApi.summary.mockResolvedValue(makePlatformUsersSummary({ withoutMfa: 0 }));
@@ -353,7 +360,7 @@ describe('DashboardClient', () => {
     render(<DashboardClient />);
     expect(await screen.findByText('Todo al día')).toBeInTheDocument();
     expect(
-      screen.queryByRole('link', { name: /sin verificación en dos pasos\. Usuarios internos/ }),
+      screen.queryByRole('link', { name: /^Ver: .*sin verificación en dos pasos/ }),
     ).toBeNull();
   });
 
@@ -1181,11 +1188,11 @@ describe('DashboardClient', () => {
       const queues = screen.getByRole('region', { name: 'Colas de trabajo' });
       expect(within(queues).getByText('Con fallos')).toBeInTheDocument();
       expect(within(queues).queryByText('Acumulación')).toBeNull();
-      expect(
-        await screen.findByRole('link', {
-          name: 'Atención: 14 trabajos fallidos en 72 h. Colas de trabajo · 1 cola',
-        }),
-      ).toHaveAttribute('href', '#colas-de-trabajo');
+      const failedQueue = await screen.findByRole('link', {
+        name: 'Ver: 14 trabajos fallidos en 72 h',
+      });
+      expect(failedQueue).toHaveAttribute('href', '#colas-de-trabajo');
+      expectQueueRow(failedQueue, 'Atención', 'Colas de trabajo · 1 cola');
       expect(screen.queryByText('Todo al día')).not.toBeInTheDocument();
     });
 
@@ -1252,11 +1259,11 @@ describe('DashboardClient', () => {
         name: /Puesta en marcha|Aprovisionamiento|empresas/i,
       });
       expect(provisioning).not.toHaveTextContent('en total');
-      expect(
-        await screen.findByRole('link', {
-          name: 'Atención: 4 trabajos fallidos en 72 h. Colas de trabajo · 2 colas',
-        }),
-      ).toHaveAttribute('href', '#colas-de-trabajo');
+      const failedQueues = await screen.findByRole('link', {
+        name: 'Ver: 4 trabajos fallidos en 72 h',
+      });
+      expect(failedQueues).toHaveAttribute('href', '#colas-de-trabajo');
+      expectQueueRow(failedQueues, 'Atención', 'Colas de trabajo · 2 colas');
     });
 
     it('C-D2: una espera reciente (< 5 min) se lista pero no avisa ni entra en atención', async () => {
@@ -1285,11 +1292,9 @@ describe('DashboardClient', () => {
 
       const queues = screen.getByRole('region', { name: 'Colas de trabajo' });
       expect(within(queues).getByText('Acumulación')).toBeInTheDocument();
-      expect(
-        await screen.findByRole('link', {
-          name: 'Atención: 2 trabajos en espera. Colas de trabajo · 1 cola',
-        }),
-      ).toHaveAttribute('href', '#colas-de-trabajo');
+      const waiting = await screen.findByRole('link', { name: 'Ver: 2 trabajos en espera' });
+      expect(waiting).toHaveAttribute('href', '#colas-de-trabajo');
+      expectQueueRow(waiting, 'Atención', 'Colas de trabajo · 1 cola');
     });
 
     it('defecto 3: sin colas con novedad, una línea «sin novedad» y sin rótulo de aviso', async () => {
@@ -1484,23 +1489,31 @@ describe('DashboardClient', () => {
       });
       await renderReady();
 
-      expect(
-        await screen.findByRole('link', {
-          name: 'Atención: Llegó al cupo de suscriptores. Llena · 1 de 1 suscriptor',
-        }),
-      ).toHaveAttribute('href', '/tenants/t1/settings');
-      expect(
-        screen.getByRole('link', {
-          name: 'Atención: Superó el cupo de suscriptores. Pasada · 1.210 de 1.200 suscriptores',
-        }),
-      ).toHaveAttribute('href', '/tenants/t2/settings');
-      expect(
-        screen.getByRole('link', {
-          name: 'Atención: Superó el cupo de suscriptores. Cerrada · 7 de 0 suscriptores',
-        }),
-      ).toHaveAttribute('href', '/tenants/t3/settings');
+      await screen.findByRole('link', { name: 'Ver: Llegó al cupo de suscriptores' });
+      // contrato 2026-12-08 §3.33: el nombre del enlace es «{acción}: {asunto}»; la empresa va en el área de la fila.
+      const links = screen.getAllByRole('link', { name: /^Ver: .* cupo de suscriptores$/ });
+      const byHref = (href: string) => links.find((link) => link.getAttribute('href') === href)!;
+      expect(links).toHaveLength(3);
+      expect(byHref('/tenants/t1/settings')).toHaveAccessibleName(
+        'Ver: Llegó al cupo de suscriptores',
+      );
+      expect(byHref('/tenants/t2/settings')).toHaveAccessibleName(
+        'Ver: Superó el cupo de suscriptores',
+      );
+      expect(byHref('/tenants/t3/settings')).toHaveAccessibleName(
+        'Ver: Superó el cupo de suscriptores',
+      );
+      const full = byHref('/tenants/t1/settings');
+      expectQueueRow(full, 'Atención', 'Llena · 1 de 1 suscriptor');
+      expectQueueRow(
+        byHref('/tenants/t2/settings'),
+        'Atención',
+        'Pasada · 1.210 de 1.200 suscriptores',
+      );
+      expectQueueRow(byHref('/tenants/t3/settings'), 'Atención', 'Cerrada · 7 de 0 suscriptores');
+      const queueList = full.closest('ul')!;
       for (const name of ['Vacía', 'Casi', 'Sin Cupo', 'Nueva']) {
-        expect(screen.queryByRole('link', { name: new RegExp(`cupo.*${name} ·`) })).toBeNull();
+        expect(queueList).not.toHaveTextContent(new RegExp(`${name} ·`));
       }
     });
 

@@ -268,7 +268,6 @@ export function CompanyProfileForm({ profile, canEdit, onUpdated }: CompanyProfi
             {canEdit && (
               <Button
                 type="submit"
-                size="lg"
                 className="w-full shrink-0 sm:w-auto"
                 loading={isSubmitting}
                 disabled={isSubmitting || !isDirty}

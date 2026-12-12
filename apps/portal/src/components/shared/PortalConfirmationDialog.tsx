@@ -49,10 +49,10 @@ export function PortalConfirmationDialog({
           <DialogDescription className="break-words">{description}</DialogDescription>
         </DialogHeader>
         <div className="flex flex-col gap-2 pt-2 sm:flex-row sm:justify-end">
-          <Button ref={cancelRef} type="button" size="lg" variant="secondary" onClick={onCancel}>
+          <Button ref={cancelRef} type="button" variant="secondary" onClick={onCancel}>
             {cancelLabel}
           </Button>
-          <Button type="button" size="lg" variant={confirmVariant} onClick={onConfirm}>
+          <Button type="button" variant={confirmVariant} onClick={onConfirm}>
             {confirmLabel}
           </Button>
         </div>

@@ -1,23 +1,41 @@
-// packages/ui/src/components/FormField.tsx
 import * as React from 'react';
 import { cn } from '../lib/utils';
+import {
+  FieldError,
+  FieldHint,
+  FieldLabel,
+  fieldContainerClassName,
+  type FieldErrorOrigin,
+} from '../lib/field-parts';
 
 interface FormFieldProps {
   label: string;
   error?: string;
   hint?: string;
   required?: boolean;
+  /** Muestra «(opcional)» junto a la etiqueta. */
+  optional?: boolean;
+  /** Origen del error; ver `FieldErrorOrigin`. Por defecto `blur`. */
+  errorOrigin?: FieldErrorOrigin;
   className?: string;
   children: React.ReactNode;
 }
 
 /**
- * Envoltorio de campo de formulario del sistema iWana neXt.
- * Provee label accesible (uppercase, gris, tracking) + mensaje de error o pista.
- * El id del input hijo es vinculado automáticamente si el hijo expone htmlFor
- * o mediante React.cloneElement con id generado.
+ * Envoltorio de campo de formulario del sistema iWana neXt (anatomía única, contrato §3.2).
+ * Provee etiqueta accesible + mensaje de error o ayuda.
+ * El id del control hijo se vincula automáticamente: se usa el suyo o uno generado.
  */
-function FormField({ label, error, hint, required, className, children }: FormFieldProps) {
+function FormField({
+  label,
+  error,
+  hint,
+  required,
+  optional,
+  errorOrigin,
+  className,
+  children,
+}: FormFieldProps) {
   const fieldId = React.useId();
 
   // Inyectar id y aria-describedby al primer hijo si es un elemento React
@@ -33,35 +51,24 @@ function FormField({ label, error, hint, required, className, children }: FormFi
     : child;
 
   return (
-    <div className={cn('flex flex-col gap-1.5 w-full', className)}>
-      <label
+    <div className={cn(fieldContainerClassName, className)}>
+      <FieldLabel
         htmlFor={(children as React.ReactElement<{ id?: string }>).props?.id ?? fieldId}
-        className="text-[11px] font-bold text-gray-400 uppercase tracking-wider"
+        required={required}
+        optional={optional}
       >
         {label}
-        {required && (
-          <span className="ml-1 text-iwana-error" aria-hidden="true">
-            *
-          </span>
-        )}
-      </label>
+      </FieldLabel>
       {enrichedChild}
       {error && (
-        <p
-          id={`${fieldId}-error`}
-          role="alert"
-          className="text-xs text-iwana-error-700 dark:text-red-300"
-        >
+        <FieldError id={`${fieldId}-error`} origin={errorOrigin}>
           {error}
-        </p>
+        </FieldError>
       )}
-      {!error && hint && (
-        <p id={`${fieldId}-hint`} className="text-xs text-gray-400">
-          {hint}
-        </p>
-      )}
+      {!error && hint && <FieldHint id={`${fieldId}-hint`}>{hint}</FieldHint>}
     </div>
   );
 }
 
 export { FormField };
+export type { FieldErrorOrigin };

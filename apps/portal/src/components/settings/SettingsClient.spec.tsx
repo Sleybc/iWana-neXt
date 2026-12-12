@@ -161,9 +161,10 @@ describe('SettingsSubTabs', () => {
     const tab = screen.getByRole('tab', { name: 'Planes' });
 
     expect(tab).toHaveClass('focus-visible:ring-2');
-    expect(tab).toHaveClass('focus-visible:ring-iwana-primary');
+    // contrato 2026-12-08 §2.4: un solo foco `ring-focus` (primary en claro, primary-300 en oscuro por token)
+    expect(tab).toHaveClass('focus-visible:ring-focus');
     expect(tab).toHaveClass('focus-visible:ring-offset-2');
-    expect(tab).toHaveClass('dark:focus-visible:ring-iwana-primary-300');
+    expect(tab.className.split(/\s+/)).not.toContain('focus-visible:ring-iwana-primary');
     expect(tab.className.split(/\s+/)).not.toContain('focus-visible:ring-iwana-secondary');
   });
 });

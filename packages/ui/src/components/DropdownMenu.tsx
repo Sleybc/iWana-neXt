@@ -190,7 +190,7 @@ export interface DropdownMenuContentProps extends React.HTMLAttributes<HTMLDivEl
 }
 
 const DropdownMenuContent = React.forwardRef<HTMLDivElement, DropdownMenuContentProps>(
-  ({ className, align = 'end', sideOffset = 6, width = 'w-52', children, ...props }, ref) => {
+  ({ className, align = 'end', sideOffset = 6, width = 'w-56', children, ...props }, ref) => {
     const { open, setOpen, triggerRef, contentRef } = useDropdownMenuContext('DropdownMenuContent');
     const [style, setStyle] = React.useState<React.CSSProperties>({});
     const [mounted, setMounted] = React.useState(false);
@@ -322,7 +322,7 @@ const DropdownMenuContent = React.forwardRef<HTMLDivElement, DropdownMenuContent
         style={style}
         className={cn(
           overlayEdgeClassName,
-          'overflow-hidden rounded-xl border bg-white py-1 shadow-lg outline-none dark:bg-dark-surface-2',
+          'overflow-hidden rounded-2xl border bg-white p-1 shadow-iwana-overlay outline-none dark:bg-dark-surface-3',
           width,
           className,
         )}
@@ -336,19 +336,20 @@ const DropdownMenuContent = React.forwardRef<HTMLDivElement, DropdownMenuContent
 );
 DropdownMenuContent.displayName = 'DropdownMenuContent';
 
+// Ítem de menú (contrato DS 2026-12-08 §3.10): `h-8` (44 px en táctil), foco con anillo interior
+// porque el contenedor recorta con `overflow-hidden`; el color de texto de cada tono cumple AA.
 const dropdownMenuItemVariants = cva(
-  'flex w-full items-center gap-2 px-4 py-2.5 text-left text-sm transition-colors focus-visible:outline-none disabled:pointer-events-none disabled:cursor-not-allowed disabled:text-gray-400 dark:disabled:text-gray-400',
+  'flex h-8 w-full items-center gap-2 rounded-xl px-3 text-left text-sm font-medium transition-colors pointer-coarse:h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50',
   {
     variants: {
       variant: {
         default:
-          'text-gray-700 hover:bg-gray-50 focus-visible:bg-gray-50 dark:text-gray-300 dark:hover:bg-dark-surface-3 dark:focus-visible:bg-dark-surface-3',
-        danger:
-          'text-red-700 hover:bg-red-50 focus-visible:bg-red-50 dark:text-red-400 dark:hover:bg-red-500/10 dark:focus-visible:bg-red-500/10',
+          'text-iwana-neutral-800 hover:bg-iwana-neutral-100 hover:text-iwana-primary dark:text-iwana-neutral-300 dark:hover:bg-dark-surface-4 dark:hover:text-white aria-[current=page]:bg-iwana-neutral-100 aria-[current=page]:font-semibold aria-[current=page]:text-iwana-primary dark:aria-[current=page]:bg-dark-surface-4 dark:aria-[current=page]:text-white',
+        danger: 'text-error-700 hover:bg-error-50 dark:text-error-400 dark:hover:bg-error-500/10',
         success:
-          'text-emerald-700 hover:bg-emerald-50 focus-visible:bg-emerald-50 dark:text-emerald-400 dark:hover:bg-emerald-500/10 dark:focus-visible:bg-emerald-500/10',
+          'text-success-700 hover:bg-success-50 dark:text-success-400 dark:hover:bg-success-500/10',
         warning:
-          'text-amber-700 hover:bg-amber-50 focus-visible:bg-amber-50 dark:text-amber-400 dark:hover:bg-amber-500/10 dark:focus-visible:bg-amber-500/10',
+          'text-warning-700 hover:bg-warning-50 dark:text-warning-400 dark:hover:bg-warning-500/10',
       },
     },
     defaultVariants: {
@@ -414,13 +415,11 @@ export interface DropdownMenuHeaderProps extends React.HTMLAttributes<HTMLDivEle
 
 const DropdownMenuHeader = React.forwardRef<HTMLDivElement, DropdownMenuHeaderProps>(
   ({ title, subtitle, className, ...props }, ref) => (
-    <div
-      ref={ref}
-      className={cn('border-b border-gray-100 px-4 py-3 dark:border-dark-border-2', className)}
-      {...props}
-    >
-      <p className="text-sm font-medium text-gray-800 dark:text-white">{title}</p>
-      {subtitle ? <p className="text-xs text-gray-500 dark:text-gray-400">{subtitle}</p> : null}
+    <div ref={ref} className={cn('border-b border-line-subtle px-3 py-2', className)} {...props}>
+      <p className="text-sm font-semibold text-iwana-primary dark:text-white/90">{title}</p>
+      {subtitle ? (
+        <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">{subtitle}</p>
+      ) : null}
     </div>
   ),
 );
@@ -433,7 +432,7 @@ const DropdownMenuSeparator = React.forwardRef<HTMLDivElement, DropdownMenuSepar
     <div
       ref={ref}
       role="separator"
-      className={cn('my-1 h-px bg-gray-100 dark:bg-dark-border-2', className)}
+      className={cn('my-1 h-px bg-line-subtle', className)}
       {...props}
     />
   ),

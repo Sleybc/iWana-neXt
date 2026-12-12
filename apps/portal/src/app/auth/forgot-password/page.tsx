@@ -113,7 +113,7 @@ export default function ForgotPasswordPage() {
               message={serverError ?? serverMessage ?? undefined}
             />
 
-            <Button type="submit" className="w-full" size="lg" loading={isSubmitting}>
+            <Button type="submit" className="w-full" loading={isSubmitting}>
               {isSubmitting ? 'Enviando...' : 'Enviar enlace de recuperación'}
             </Button>
           </form>

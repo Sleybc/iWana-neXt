@@ -58,6 +58,8 @@ interface ChartCommon<K extends string> {
   /** Solo con `status='error'`. */
   onRetry?: () => void;
   defaultView?: 'chart' | 'table';
+  /** `false`: no pinta su región viva; la pantalla o la `ChartCard` aporta la única (contrato de gráficas §2.5 y §2.6). */
+  liveRegion?: boolean;
   /** Lo inyecta `PortalChart`; las pantallas no lo pasan. */
   Plot: React.ComponentType<ChartPlotProps<K>>;
 }
@@ -167,6 +169,63 @@ export function ChartSwatch({
         strokeWidth={mark === 'outline' ? 2 : 0}
       />
     </svg>
+  );
+}
+
+export interface ChartLegendProps<K extends string> {
+  kind: ChartKind;
+  series: readonly ChartSeries<K>[];
+  /** Último punto de la serie; `undefined` o `pending` pintan «—» (carga, vacío o error de la `ChartCard`). */
+  lastPoint?: ChartPoint<K> | undefined;
+  pending?: boolean;
+  formatValue: (v: number) => string;
+}
+
+/** Leyenda con muestra, etiqueta y último valor. La comparten `Chart` y los estados de la `ChartCard`. */
+export function ChartLegend<K extends string>({
+  kind,
+  series,
+  lastPoint,
+  pending = false,
+  formatValue,
+}: ChartLegendProps<K>) {
+  return (
+    <ul className="m-0 flex list-none flex-wrap items-center gap-x-4 gap-y-1 p-0 text-xs text-gray-600 dark:text-gray-400">
+      {series.map((item) => (
+        <li key={item.key} className="flex items-center gap-1.5">
+          <ChartSwatch kind={kind} token={item.token} mark={item.mark} />
+          <span>{item.label}</span>
+          <span className="font-mono font-semibold tabular-nums text-iwana-primary dark:text-gray-100">
+            {pending ? '—' : formatMaybe(lastPoint?.[item.key], formatValue)}
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export interface ChartViewToggleProps {
+  view: 'chart' | 'table';
+  controls: string;
+  onToggle: () => void;
+  disabled?: boolean;
+}
+
+/** Conmutador «Ver como tabla» / «Ver como gráfica» (contrato de gráficas §4). */
+export function ChartViewToggle({ view, controls, onToggle, disabled }: ChartViewToggleProps) {
+  return (
+    <button
+      type="button"
+      aria-controls={controls}
+      disabled={disabled}
+      onClick={onToggle}
+      className={cn(
+        'inline-flex min-h-11 items-center rounded-full px-3 text-xs font-semibold text-iwana-primary hover:bg-iwana-surface-soft disabled:cursor-not-allowed disabled:opacity-50 dark:text-iwana-primary-300 dark:hover:bg-dark-surface-3',
+        interactiveFocusClassName,
+      )}
+    >
+      {view === 'chart' ? 'Ver como tabla' : 'Ver como gráfica'}
+    </button>
   );
 }
 
@@ -285,6 +344,7 @@ export function Chart<K extends string>(props: ChartProps<K>) {
     emptyAction,
     onRetry,
     defaultView = 'chart',
+    liveRegion = true,
     Plot,
   } = props;
 
@@ -341,29 +401,13 @@ export function Chart<K extends string>(props: ChartProps<K>) {
   return (
     <figure className="m-0 flex flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <ul className="m-0 flex list-none flex-wrap items-center gap-x-4 gap-y-1 p-0 text-xs text-gray-600 dark:text-gray-400">
-          {series.map((item) => (
-            <li key={item.key} className="flex items-center gap-1.5">
-              <ChartSwatch kind={kind} token={item.token} mark={item.mark} />
-              <span>{item.label}</span>
-              <span className="font-mono font-semibold tabular-nums text-iwana-primary dark:text-gray-100">
-                {formatMaybe(lastPoint?.[item.key], formatValue)}
-              </span>
-            </li>
-          ))}
-        </ul>
+        <ChartLegend kind={kind} series={series} lastPoint={lastPoint} formatValue={formatValue} />
         {plotFailed ? null : (
-          <button
-            type="button"
-            aria-controls={bodyId}
-            onClick={() => setView((current) => (current === 'chart' ? 'table' : 'chart'))}
-            className={cn(
-              'inline-flex min-h-11 items-center rounded-full px-3 text-xs font-semibold text-iwana-primary hover:bg-iwana-surface-soft dark:text-iwana-primary-300 dark:hover:bg-dark-surface-3',
-              interactiveFocusClassName,
-            )}
-          >
-            {view === 'chart' ? 'Ver como tabla' : 'Ver como gráfica'}
-          </button>
+          <ChartViewToggle
+            view={view}
+            controls={bodyId}
+            onToggle={() => setView((current) => (current === 'chart' ? 'table' : 'chart'))}
+          />
         )}
       </div>
 
@@ -415,9 +459,11 @@ export function Chart<K extends string>(props: ChartProps<K>) {
         </div>
       )}
 
-      <span className="sr-only" aria-live="polite">
-        {updating ? 'Actualizando' : ''}
-      </span>
+      {liveRegion ? (
+        <span className="sr-only" aria-live="polite">
+          {updating ? 'Actualizando' : ''}
+        </span>
+      ) : null}
     </figure>
   );
 }

@@ -4,7 +4,7 @@ export const AUTH_FORM_PANEL_PREMIUM_CLASS =
 export const AUTH_FORM_LABEL_CLASS = 'text-sm font-bold text-dark-surface dark:text-white';
 
 export const AUTH_FORM_INPUT_BASE_CLASS =
-  'h-14 w-full rounded-2xl border bg-iwana-surface-soft pl-12 text-base text-slate-900 placeholder:text-slate-400 transition-all focus:border-transparent focus:outline-none focus:ring-2 dark:border-iwana-neutral-600 dark:bg-dark-surface-3 dark:text-white dark:placeholder:text-gray-400';
+  'h-10 w-full rounded-xl border pointer-coarse:h-11 bg-iwana-surface-soft pl-12 text-base text-slate-900 placeholder:text-slate-400 transition-all focus:border-transparent focus:outline-none focus:ring-2 dark:border-iwana-neutral-600 dark:bg-dark-surface-3 dark:text-white dark:placeholder:text-gray-400';
 
 export const AUTH_FORM_INPUT_WITH_LEADING_ICON_CLASS = `${AUTH_FORM_INPUT_BASE_CLASS} pr-4`;
 export const AUTH_FORM_INPUT_WITH_BOTH_ICONS_CLASS = `${AUTH_FORM_INPUT_BASE_CLASS} pr-12`;
@@ -34,7 +34,7 @@ export const AUTH_FORM_INFO_BOX_CLASS =
   'rounded-[24px] border border-iwana-primary-100 bg-[linear-gradient(135deg,rgba(248,250,245,0.96),rgba(255,255,255,0.92))] p-4 shadow-iwana-soft dark:border-dark-border dark:bg-dark-surface-3 dark:shadow-none';
 
 export const AUTH_FORM_PRIMARY_BUTTON_CLASS =
-  'mt-4 flex !h-14 w-full items-center justify-center gap-2 rounded-2xl !bg-iwana-secondary text-lg font-bold !text-dark-surface shadow-lg shadow-iwana-secondary/20 transition-all hover:!bg-[#94b126] active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-70';
+  'mt-4 flex w-full items-center justify-center gap-2 rounded-xl !bg-iwana-secondary text-lg font-bold !text-dark-surface shadow-lg shadow-iwana-secondary/20 transition-all hover:!bg-[#94b126] active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-70';
 
 export const AUTH_FORM_SECURE_FOOTER_CLASS =
   'mt-8 flex flex-col items-center gap-2 border-t border-slate-100 pt-6 text-center dark:border-dark-border';

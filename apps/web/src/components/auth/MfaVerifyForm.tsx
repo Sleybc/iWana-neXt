@@ -147,7 +147,6 @@ export function MfaVerifyForm() {
 
       <Button
         type="submit"
-        size="lg"
         loading={loading}
         disabled={code.length !== 6 || contextMissing}
         className="w-full"

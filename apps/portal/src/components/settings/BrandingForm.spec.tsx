@@ -262,7 +262,8 @@ describe('BrandingForm', () => {
     const saveButton = screen.getByRole('button', { name: 'Guardar marca' });
 
     expect(saveButton).toHaveClass('bg-iwana-primary');
-    expect(restoreButton).toHaveClass('border-gray-300');
+    // contrato 2026-12-08 §3.1: secondary lleva borde primary-300 (ya no gray-300)
+    expect(restoreButton).toHaveClass('border-iwana-primary-300');
     expect(restoreButton).not.toHaveClass('text-red-600');
   });
 

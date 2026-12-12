@@ -3,6 +3,14 @@
 
 import * as React from 'react';
 import { mergeAriaDescribedBy } from '../lib/aria';
+import { fieldBoxClassName, fieldErrorClassName, fieldReadOnlyClassName } from '../lib/field';
+import {
+  FieldError,
+  FieldHint,
+  FieldLabel,
+  fieldContainerClassName,
+  type FieldErrorOrigin,
+} from '../lib/field-parts';
 import { cn } from '../lib/utils';
 
 /**
@@ -15,6 +23,8 @@ export interface TextareaProps extends React.TextareaHTMLAttributes<HTMLTextArea
   error?: React.ReactNode | undefined;
   requiredIndicator?: boolean;
   containerClassName?: string;
+  /** Origen del error (§3.2): `blur` anuncia con `role="alert"`; `submit` no lleva `role`. */
+  errorOrigin?: FieldErrorOrigin;
   /** Contador `{n}/{maxLength} caracteres`; exige `maxLength`. */
   showCount?: boolean;
 }
@@ -24,6 +34,7 @@ const Textarea = React.forwardRef<HTMLTextAreaElement, TextareaProps>(
     {
       className,
       containerClassName,
+      errorOrigin,
       label,
       helperText,
       error,
@@ -56,39 +67,22 @@ const Textarea = React.forwardRef<HTMLTextAreaElement, TextareaProps>(
       limit !== undefined ? `${textareaId}-count` : undefined,
       ariaDescribedByProp,
     );
-    const inactive = props.disabled || props.readOnly;
-
     return (
-      <div className={cn('flex flex-col gap-1.5 w-full', containerClassName)}>
+      <div className={cn(fieldContainerClassName, containerClassName)}>
         {label && (
-          <label
-            htmlFor={textareaId}
-            className="text-sm font-medium text-gray-700 dark:text-gray-300"
-          >
+          <FieldLabel htmlFor={textareaId} required={requiredIndicator}>
             {label}
-            {requiredIndicator && (
-              <span className="ml-1 text-red-500" aria-hidden="true">
-                *
-              </span>
-            )}
-          </label>
+          </FieldLabel>
         )}
         <textarea
           id={textareaId}
           ref={ref}
           rows={rows}
           className={cn(
-            'w-full min-h-24 resize-y rounded-xl border bg-white px-3 py-2 text-sm text-gray-900 dark:bg-dark-surface-3 dark:text-white dark:placeholder:text-gray-400',
-            'transition-colors duration-200',
-            'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-iwana-primary focus-visible:border-transparent dark:focus-visible:ring-iwana-primary-300',
-            'disabled:cursor-not-allowed disabled:border-gray-200 disabled:bg-gray-50 disabled:text-gray-500 disabled:placeholder:text-gray-400 dark:disabled:border-dark-border dark:disabled:bg-dark-surface-3 dark:disabled:text-gray-400 dark:disabled:placeholder:text-gray-400',
-            'read-only:border-gray-200 read-only:bg-gray-50 dark:read-only:border-dark-border dark:read-only:bg-dark-surface-2 dark:read-only:text-white',
-            error
-              ? 'border-red-500 dark:border-red-500 focus-visible:ring-red-500'
-              : cn(
-                  'border-gray-300 dark:border-iwana-neutral-600',
-                  !inactive && 'hover:border-gray-400 dark:hover:border-gray-500',
-                ),
+            fieldBoxClassName,
+            fieldReadOnlyClassName,
+            'min-h-24 resize-y py-2',
+            error && fieldErrorClassName,
             className,
           )}
           aria-invalid={error ? true : undefined}
@@ -102,31 +96,11 @@ const Textarea = React.forwardRef<HTMLTextAreaElement, TextareaProps>(
           {...props}
         />
         {error && (
-          <p
-            id={`${textareaId}-error`}
-            role="alert"
-            className="flex items-center gap-1 text-xs text-iwana-error-700 dark:text-red-300"
-          >
-            <svg
-              className="h-3 w-3 shrink-0"
-              fill="currentColor"
-              viewBox="0 0 20 20"
-              aria-hidden="true"
-            >
-              <path
-                fillRule="evenodd"
-                d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7 4a1 1 0 11-2 0 1 1 0 012 0zm-1-9a1 1 0 00-1 1v4a1 1 0 102 0V6a1 1 0 00-1-1z"
-                clipRule="evenodd"
-              />
-            </svg>
+          <FieldError id={`${textareaId}-error`} origin={errorOrigin}>
             {error}
-          </p>
+          </FieldError>
         )}
-        {helperText && !error && (
-          <p id={`${textareaId}-helper`} className="text-xs text-gray-500 dark:text-gray-400">
-            {helperText}
-          </p>
-        )}
+        {helperText && !error && <FieldHint id={`${textareaId}-helper`}>{helperText}</FieldHint>}
         {limit !== undefined && (
           <p
             id={`${textareaId}-count`}
@@ -134,8 +108,8 @@ const Textarea = React.forwardRef<HTMLTextAreaElement, TextareaProps>(
             className={cn(
               'text-right text-xs',
               count >= limit
-                ? 'text-iwana-error-700 dark:text-red-300'
-                : 'text-gray-500 dark:text-gray-400',
+                ? 'text-error-700 dark:text-error-400'
+                : 'text-iwana-neutral-700 dark:text-iwana-neutral-400',
             )}
           >
             {count}/{limit} caracteres

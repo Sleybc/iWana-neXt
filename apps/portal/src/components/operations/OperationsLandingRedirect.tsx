@@ -17,7 +17,7 @@ import { useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Lock } from 'lucide-react';
-import { Badge, Button, buttonVariants, cn } from '@iwana/ui';
+import { Badge, Button, buttonVariants } from '@iwana/ui';
 import { restrictedShellClassName } from '@/components/access-control/PagePermissionGate';
 import {
   EXECUTION_ORDERS_READ_PERMISSIONS,
@@ -89,10 +89,7 @@ export function OperationsLandingRedirect() {
         sección.
       </p>
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-        <Link
-          href="/dashboard"
-          className={cn(buttonVariants({ variant: 'primary', size: 'lg' }), 'min-h-11')}
-        >
+        <Link href="/dashboard" className={buttonVariants({ variant: 'primary' })}>
           Volver a inicio
         </Link>
       </div>

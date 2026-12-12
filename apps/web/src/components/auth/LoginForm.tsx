@@ -245,7 +245,6 @@ export function LoginForm() {
 
         <Button
           type="submit"
-          size="lg"
           className={authClassNames.primaryButton}
           loading={emailForm.formState.isSubmitting}
         >
@@ -361,19 +360,12 @@ export function LoginForm() {
         )}
 
         <div className="mt-2 flex gap-3">
-          <Button
-            type="button"
-            variant="secondary"
-            size="lg"
-            onClick={handleBackToEmail}
-            className="flex-1"
-          >
+          <Button type="button" variant="secondary" onClick={handleBackToEmail} className="flex-1">
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
             Atrás
           </Button>
           <Button
             type="submit"
-            size="lg"
             className="flex-[2] rounded-2xl"
             loading={passwordForm.formState.isSubmitting}
           >
@@ -482,7 +474,6 @@ export function LoginForm() {
 
       <Button
         type="submit"
-        size="lg"
         className={authClassNames.primaryButton}
         loading={loginForm.formState.isSubmitting}
       >

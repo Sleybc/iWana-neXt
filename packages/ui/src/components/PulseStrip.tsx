@@ -4,12 +4,11 @@ import * as React from 'react';
 import { cn } from '../lib/utils';
 import { interactiveFocusClassName } from '../focus';
 import { SkeletonBlock } from '../skeleton';
-import { Badge } from './Badge';
+import { DeltaBadge, type DeltaData, type DeltaTone } from '../lib/delta';
 import { Button } from './Button';
-import type { Tone } from './Tone';
 
 /** `progress` (lima) es exclusivo de la señal del pulso; nunca entra en `Tone` (contrato DS §7bis.2, R7). */
-export type PulseDeltaTone = Tone | 'progress';
+export type PulseDeltaTone = DeltaTone;
 
 export interface PulseCellData {
   id: string;
@@ -18,7 +17,8 @@ export interface PulseCellData {
   value: number | null;
   /** Por defecto, entero con `Intl` es-CO. */
   formatValue?: ((value: number) => string) | undefined;
-  delta?: { label: string; tone: PulseDeltaTone } | undefined;
+  /** Variación del periodo; el primitive la omite del todo si no hay (la fila `h-5` se reserva). */
+  delta?: DeltaData | undefined;
   hint?: string | undefined;
   /** Solo con dato real (p. ej. `StackedBar`). */
   visual?: React.ReactNode;
@@ -42,15 +42,6 @@ export interface PulseStripProps {
   className?: string | undefined;
 }
 
-const deltaBadgeVariant = {
-  progress: 'lime',
-  neutral: 'neutral',
-  primary: 'primary',
-  success: 'success',
-  warning: 'warning',
-  error: 'error',
-} as const satisfies Record<PulseDeltaTone, string>;
-
 // Clases literales por mapa: Tailwind no ve clases interpoladas.
 const pulseColumns: Record<number, string> = {
   1: 'xl:grid-cols-1',
@@ -63,13 +54,18 @@ const pulseColumns: Record<number, string> = {
 const integerFormatter = new Intl.NumberFormat('es-CO', { maximumFractionDigits: 0 });
 const formatInteger = (value: number) => integerFormatter.format(value);
 
+// Celda de la franja (contrato DS 2026-12-08 §3.5bis): rótulo de 2 líneas, cifra, fila de variación
+// `h-5` y hueco `h-8` reservados en TODAS las celdas para que la franja no cambie de alto.
 const cellClassName =
-  'flex min-h-36 flex-col gap-1.5 bg-white px-5 py-4 text-left dark:bg-dark-surface-2';
+  'flex min-h-48 flex-col gap-1.5 bg-white px-5 py-4 text-left dark:bg-dark-surface-2';
+// Foco interior: la celda vive dentro de un contenedor con `overflow-hidden` (§2.4, tercera forma).
 const interactiveCellClassName = cn(
-  'transition-colors hover:bg-iwana-surface-soft focus-visible:ring-inset dark:hover:bg-dark-surface-3',
+  'transition-colors hover:bg-iwana-surface-soft dark:hover:bg-dark-surface-3',
   interactiveFocusClassName,
+  'focus-visible:ring-inset focus-visible:ring-offset-0',
 );
-const missingValueClassName = 'text-sm font-semibold text-gray-700 dark:text-gray-200';
+const missingValueClassName =
+  'text-sm font-semibold text-iwana-neutral-800 dark:text-iwana-neutral-300';
 
 /**
  * Pulso: una sola superficie dividida en hasta cinco celdas (contrato DS v1.3 §7bis.2).
@@ -91,8 +87,8 @@ export function PulseStrip({
       aria-label={ariaLabel}
       aria-busy={loading || undefined}
       className={cn(
-        // `gap-px` sobre fondo gris dibuja los divisores en cualquier retícula.
-        'grid grid-cols-1 gap-px overflow-hidden rounded-2xl border border-gray-200 bg-gray-200 shadow-iwana-soft dark:border-dark-border dark:bg-dark-border sm:grid-cols-2',
+        // `gap-px` sobre `bg-line` dibuja los divisores en cualquier retícula; sin sombra marcada.
+        'grid grid-cols-1 gap-px overflow-hidden rounded-2xl border border-line bg-line shadow-iwana-rest sm:grid-cols-2',
         pulseColumns[Math.min(cells.length, 5)],
         className,
       )}
@@ -108,9 +104,10 @@ export function PulseStrip({
               aria-busy={!loading || undefined}
               className={cellClassName}
             >
-              <SkeletonBlock className="h-3 w-28 rounded-md" />
+              <SkeletonBlock className="h-3 w-28 rounded-lg" />
               <SkeletonBlock className="h-9 w-20 rounded-lg" />
-              <SkeletonBlock className="h-4 w-32 rounded-md" />
+              <SkeletonBlock className="h-4 w-32 rounded-lg" />
+              <SkeletonBlock className="mt-auto h-8 w-full rounded-lg" />
             </article>
           );
         }
@@ -145,13 +142,22 @@ export function PulseStrip({
                 {valueText}
               </span>
             )}
-            {!isError && cell.delta ? (
-              <span id={deltaId}>
-                <Badge variant={deltaBadgeVariant[cell.delta.tone]}>{cell.delta.label}</Badge>
-              </span>
-            ) : null}
+            {/* Fila reservada con o sin badge: la alineación cifra-frase-hueco no se rompe. */}
+            <span
+              className="flex h-5 items-center"
+              {...(!isError && cell.delta ? {} : { 'aria-hidden': true })}
+            >
+              {!isError && cell.delta ? (
+                <span id={deltaId}>
+                  <DeltaBadge delta={cell.delta} />
+                </span>
+              ) : null}
+            </span>
             {!isError && cell.hint ? (
-              <span id={hintId} className="text-xs text-gray-600 dark:text-gray-400">
+              <span
+                id={hintId}
+                className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400"
+              >
                 {cell.hint}
               </span>
             ) : null}
@@ -160,9 +166,10 @@ export function PulseStrip({
                 {labels.updating}
               </span>
             ) : null}
-            {!isError && cell.visual ? (
-              <span className="mt-auto block pt-1">{cell.visual}</span>
-            ) : null}
+            {/* Hueco reservado en todos los estados; la pantalla pasa `visual`, no estilos. */}
+            <span className="mt-auto flex h-8 w-full items-end pt-1">
+              {!isError ? cell.visual : null}
+            </span>
           </>
         );
 

@@ -1,0 +1,38 @@
+{
+  "U4:hex": {
+    "components/auth/auth-form-styles.ts": 1,
+    "components/auth/AuthPremiumShell.tsx": 1
+  },
+  "U4:rounded-arbitrary": {
+    "components/auth/auth-form-styles.ts": 4,
+    "components/Chart.tsx": 1,
+    "components/SectionAccordion.tsx": 1
+  },
+  "U4:shadow-arbitrary": {
+    "components/auth/AuthPremiumShell.tsx": 1,
+    "components/SectionAccordion.tsx": 2
+  },
+  "U4:palette-state": {
+    "components/auth/auth-form-styles.ts": 21,
+    "components/OtpInput.tsx": 1
+  },
+  "U4:gray": {
+    "components/auth/auth-form-styles.ts": 6,
+    "components/Chart.tsx": 15,
+    "components/CheckboxCard.tsx": 6,
+    "components/EmptyState.tsx": 2,
+    "components/FormSection.tsx": 5,
+    "components/OperationalSidePeek.tsx": 7,
+    "components/OtpInput.tsx": 5,
+    "components/RadioCardGroup.tsx": 11,
+    "components/SectionAccordion.tsx": 31,
+    "components/SectionHeader.tsx": 4,
+    "components/ShellSearchSheet.tsx": 1,
+    "components/Tooltip.tsx": 1,
+    "focus.ts": 3,
+    "skeleton.tsx": 1
+  },
+  "U4:dark-bg-gray": {
+    "components/Tooltip.tsx": 1
+  }
+}

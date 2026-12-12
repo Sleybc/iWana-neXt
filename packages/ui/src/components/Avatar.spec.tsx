@@ -79,15 +79,20 @@ describe('Avatar (contrato docs/specs/2026-09-04-contrato-avatar.md v1.0)', () =
     expect(html).toContain('aria-label="Avatar de usuario sin nombre"');
   });
 
-  it('tamaños cerrados sm/md/lg/xl, siempre circular', () => {
+  it('tamaños cerrados sm/md/lg/xl, circular por defecto', () => {
     expect(renderToStaticMarkup(<Avatar name="A" size="sm" />)).toContain('h-8 w-8');
     expect(renderToStaticMarkup(<Avatar name="A" size="md" />)).toContain('h-10 w-10');
     expect(renderToStaticMarkup(<Avatar name="A" size="lg" />)).toContain('h-16 w-16');
     expect(renderToStaticMarkup(<Avatar name="A" size="xl" />)).toContain('h-20 w-20');
 
-    const source = readFileSync(join(__dirname, 'Avatar.tsx'), 'utf8');
-    expect(source).toContain('rounded-full');
-    expect(source).not.toMatch(/rounded-(lg|xl|2xl|md)/);
+    // El `tile` (v1.7) trajo `rounded-xl/2xl` al archivo; la regla se afirma sobre lo pintado.
+    for (const size of ['sm', 'md', 'lg', 'xl'] as const) {
+      for (const variant of ['default', 'soft'] as const) {
+        const html = renderToStaticMarkup(<Avatar name="A" size={size} variant={variant} />);
+        expect(html).toContain('rounded-full');
+        expect(html).not.toMatch(/rounded-(lg|xl|2xl|md)/);
+      }
+    }
   });
 
   it('variantes por token de marca, sin hex', () => {
@@ -124,5 +129,60 @@ describe('Avatar (contrato docs/specs/2026-09-04-contrato-avatar.md v1.0)', () =
     const source = readFileSync(join(__dirname, 'Avatar.tsx'), 'utf8');
     expect(source).toContain('onError');
     expect(source).toContain('setImgFailed(true)');
+  });
+});
+
+describe('Avatar shape="tile" (contrato DS 2026-12-08 §2.1, §3.14, §3.15)', () => {
+  it('el defecto sigue siendo circular', () => {
+    const html = renderToStaticMarkup(<Avatar name="Ada Lovelace" labelledById="n" />);
+
+    expect(html).toContain('rounded-full');
+    expect(html).not.toContain('rounded-2xl');
+  });
+
+  it.each<['sm' | 'md' | 'lg', string, string]>([
+    ['sm', 'size-7', 'rounded-xl'],
+    ['md', 'size-9', 'rounded-xl'],
+    ['lg', 'size-12', 'rounded-2xl'],
+  ])('tile %s mide %s con radio %s', (size, side, radius) => {
+    const html = renderToStaticMarkup(
+      <Avatar shape="tile" size={size} name="Ada Lovelace" labelledById="n" />,
+    );
+
+    expect(html).toContain(side);
+    expect(html).toContain(radius);
+    expect(html).not.toContain('rounded-full');
+  });
+
+  it('tile no admite size="xl" en el tipo', () => {
+    // @ts-expect-error `xl` no existe en la baldosa (§3.14): el tipo lo rechaza.
+    const invalid = <Avatar shape="tile" size="xl" name="Ada Lovelace" labelledById="n" />;
+    expect(invalid).toBeDefined();
+  });
+
+  it('tile usa su par de color y ignora variant; un xl que llegue en ejecución se trata como lg', () => {
+    const html = renderToStaticMarkup(
+      <Avatar
+        shape="tile"
+        size={'xl' as 'lg'}
+        variant="soft"
+        name="Ada Lovelace"
+        labelledById="n"
+      />,
+    );
+
+    expect(html).toContain('bg-iwana-primary-100 text-iwana-primary');
+    expect(html).toContain('dark:bg-dark-surface-4');
+    expect(html).toContain('size-12');
+    expect(html).not.toContain('text-iwana-primary-700');
+  });
+
+  it('tile conserva el contrato de nombre: decorativo con labelledById, role img si va solo', () => {
+    expect(
+      renderToStaticMarkup(<Avatar shape="tile" name="Ada Lovelace" labelledById="n" />),
+    ).toContain('aria-hidden="true"');
+    const solo = renderToStaticMarkup(<Avatar shape="tile" name="Ada Lovelace" />);
+    expect(solo).toContain('role="img"');
+    expect(solo).toContain('aria-label="Avatar de Ada Lovelace"');
   });
 });

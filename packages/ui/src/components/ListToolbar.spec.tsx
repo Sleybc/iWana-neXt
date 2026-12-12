@@ -1,0 +1,286 @@
+/** @jest-environment jsdom */
+import { act, createRef } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { ListToolbar, type ListToolbarProps } from './ListToolbar';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+let container: HTMLDivElement;
+let root: Root;
+
+beforeEach(() => {
+  jest.useFakeTimers();
+  container = document.createElement('div');
+  document.body.append(container);
+  root = createRoot(container);
+});
+
+afterEach(() => {
+  act(() => root.unmount());
+  container.remove();
+  jest.useRealTimers();
+});
+
+const render = (props: ListToolbarProps) => act(() => root.render(<ListToolbar {...props} />));
+const input = () => container.querySelector<HTMLInputElement>('input[type="search"]')!;
+const type = (value: string) =>
+  act(() => {
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+    setter?.call(input(), value);
+    input().dispatchEvent(new Event('input', { bubbles: true }));
+  });
+const button = (text: string) =>
+  Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find((b) =>
+    b.textContent?.includes(text),
+  )!;
+const settle = () => act(() => void jest.advanceTimersByTime(20));
+
+const sortOptions = [
+  { value: 'recent', label: 'Más recientes primero' },
+  { value: 'name', label: 'Nombre, A a Z' },
+  { value: 'balance', label: 'Saldo, mayor a menor' },
+];
+
+describe('ListToolbar · buscador', () => {
+  it('es un campo de búsqueda con nombre accesible y placeholder del dominio', () => {
+    render({
+      search: {
+        value: '',
+        onSearchChange: () => undefined,
+        label: 'Buscar suscriptor',
+        placeholder: 'Nombre, documento, teléfono o correo',
+      },
+    });
+
+    expect(input().getAttribute('aria-label')).toBe('Buscar suscriptor');
+    expect(input().placeholder).toBe('Nombre, documento, teléfono o correo');
+    expect(input().autocomplete).toBe('off');
+  });
+
+  it('emite una sola vez, 200 ms después de la última tecla', () => {
+    const onSearchChange = jest.fn();
+    render({ search: { value: '', onSearchChange, label: 'Buscar' } });
+
+    type('a');
+    act(() => void jest.advanceTimersByTime(150));
+    type('an');
+    act(() => void jest.advanceTimersByTime(199));
+    expect(onSearchChange).not.toHaveBeenCalled();
+    act(() => void jest.advanceTimersByTime(1));
+    expect(onSearchChange).toHaveBeenCalledTimes(1);
+    expect(onSearchChange).toHaveBeenCalledWith('an');
+  });
+
+  it('un cambio externo (Limpiar filtros) reemplaza el texto y cancela lo pendiente', () => {
+    const onSearchChange = jest.fn();
+    render({ search: { value: 'ana', onSearchChange, label: 'Buscar' } });
+    expect(input().value).toBe('ana');
+
+    type('anab');
+    render({ search: { value: '', onSearchChange, label: 'Buscar' } });
+    expect(input().value).toBe('');
+    act(() => void jest.advanceTimersByTime(300));
+    expect(onSearchChange).not.toHaveBeenCalled();
+  });
+
+  it('el eco del valor ya emitido no pisa lo que se sigue tecleando', () => {
+    const onSearchChange = jest.fn();
+    render({ search: { value: '', onSearchChange, label: 'Buscar' } });
+    type('an');
+    act(() => void jest.advanceTimersByTime(200));
+    type('ana');
+    // La URL devuelve «an» mientras el usuario ya escribió «ana».
+    render({ search: { value: 'an', onSearchChange, label: 'Buscar' } });
+    expect(input().value).toBe('ana');
+  });
+
+  it('expone el campo por ref para devolverle el foco', () => {
+    const inputRef = createRef<HTMLInputElement>();
+    render({ search: { value: '', onSearchChange: () => undefined, label: 'Buscar', inputRef } });
+    expect(inputRef.current).toBe(input());
+  });
+});
+
+describe('ListToolbar · chips de estado', () => {
+  const statusFilter = (onValueChange = jest.fn()) => ({
+    label: 'Filtrar por estado',
+    value: 'all',
+    onValueChange,
+    options: [
+      { value: 'all', label: 'Todos', count: 120 },
+      { value: 'active', label: 'Activos', count: 14, ariaLabel: 'Activos, 14 suscriptores' },
+    ],
+  });
+
+  it('es un grupo con un chip por estado, exactamente uno pulsado y el conteo tabular', () => {
+    render({ statusFilter: statusFilter() });
+    const group = container.querySelector('[role="group"]')!;
+    const chips = Array.from(group.querySelectorAll('button'));
+
+    expect(group.getAttribute('aria-label')).toBe('Filtrar por estado');
+    expect(chips.map((c) => c.getAttribute('aria-pressed'))).toEqual(['true', 'false']);
+    expect(chips[1]!.getAttribute('aria-label')).toBe('Activos, 14 suscriptores');
+    expect(chips[1]!.querySelector('.tabular-nums')?.textContent).toBe('14');
+  });
+
+  it('pulsar otro estado lo elige; pulsar el activo no lo apaga', () => {
+    const onValueChange = jest.fn();
+    render({ statusFilter: statusFilter(onValueChange) });
+
+    act(() => button('Todos').click());
+    expect(onValueChange).not.toHaveBeenCalled();
+    act(() => button('Activos').click());
+    expect(onValueChange).toHaveBeenCalledWith('active');
+  });
+});
+
+describe('ListToolbar · más filtros', () => {
+  it('es un botón con haspopup dialog y sin badge cuando no hay filtros secundarios', () => {
+    const onOpen = jest.fn();
+    render({ moreFilters: { activeCount: 0, onOpen } });
+
+    expect(button('Más filtros').getAttribute('aria-haspopup')).toBe('dialog');
+    expect(container.querySelector('[aria-hidden="true"].rounded-full')).toBeNull();
+    expect(container.querySelector('.sr-only')).toBeNull();
+    act(() => button('Más filtros').click());
+    expect(onOpen).toHaveBeenCalledTimes(1);
+  });
+
+  it('con filtros activos el número es decorativo y el lector oye «, N activos»', () => {
+    render({ moreFilters: { activeCount: 2, onOpen: () => undefined } });
+    const badge = container.querySelector('[aria-hidden="true"].rounded-full')!;
+
+    expect(badge.textContent).toBe('2');
+    expect(container.querySelector('.sr-only')?.textContent).toBe(', 2 activos');
+
+    render({ moreFilters: { activeCount: 1, onOpen: () => undefined } });
+    expect(container.querySelector('.sr-only')?.textContent).toBe(', 1 activo');
+  });
+});
+
+describe('ListToolbar · orden', () => {
+  const sort = (onValueChange = jest.fn()) => ({
+    options: sortOptions,
+    value: 'name',
+    onValueChange,
+  });
+  const menu = () => document.body.querySelector<HTMLElement>('[role="menu"]');
+  const radios = () =>
+    Array.from(document.body.querySelectorAll<HTMLElement>('[role="menuitemradio"]'));
+
+  it('desde md es un menú de menuitemradio con check y el foco inicial en la opción marcada', () => {
+    render({ sort: sort() });
+    const trigger = button('Ordenar');
+
+    expect(trigger.getAttribute('aria-haspopup')).toBe('menu');
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(trigger.className).toContain('max-md:hidden');
+
+    act(() => trigger.click());
+    settle();
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    expect(radios().map((r) => r.getAttribute('aria-checked'))).toEqual(['false', 'true', 'false']);
+    expect(radios()[1]!.querySelector('svg')).not.toBeNull();
+    expect(document.activeElement).toBe(radios()[1]);
+  });
+
+  it('las flechas, Inicio y Fin recorren las opciones y Esc cierra devolviendo el foco', () => {
+    render({ sort: sort() });
+    act(() => button('Ordenar').click());
+    settle();
+    const press = (key: string) =>
+      act(() => {
+        document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+      });
+
+    press('ArrowDown');
+    expect(document.activeElement).toBe(radios()[2]);
+    press('ArrowDown');
+    expect(document.activeElement).toBe(radios()[0]);
+    press('ArrowUp');
+    expect(document.activeElement).toBe(radios()[2]);
+    press('Home');
+    expect(document.activeElement).toBe(radios()[0]);
+    press('End');
+    expect(document.activeElement).toBe(radios()[2]);
+
+    press('Escape');
+    expect(menu()).toBeNull();
+    expect(document.activeElement).toBe(button('Ordenar'));
+  });
+
+  it('elegir una opción informa el valor y cierra el menú', () => {
+    const onValueChange = jest.fn();
+    render({ sort: sort(onValueChange) });
+    act(() => button('Ordenar').click());
+    settle();
+
+    act(() => radios()[2]!.click());
+    expect(onValueChange).toHaveBeenCalledWith('balance');
+    expect(menu()).toBeNull();
+  });
+
+  it('bajo md ofrece un Select «Ordenar por» con las mismas opciones', () => {
+    const onValueChange = jest.fn();
+    render({ sort: sort(onValueChange) });
+    const combobox = container.querySelector<HTMLButtonElement>('[role="combobox"]')!;
+
+    expect(combobox.getAttribute('aria-label')).toBe('Ordenar por');
+    expect(combobox.closest('.md\\:hidden')).not.toBeNull();
+    expect(combobox.textContent).toContain('Nombre, A a Z');
+
+    act(() => combobox.click());
+    const options = Array.from(document.body.querySelectorAll<HTMLElement>('[role="option"]'));
+    expect(options.map((o) => o.textContent)).toEqual(sortOptions.map((o) => o.label));
+    act(() => options[0]!.click());
+    expect(onValueChange).toHaveBeenCalledWith('recent');
+  });
+});
+
+describe('ListToolbar · densidad y carga', () => {
+  it('la densidad es un radiogroup en píldora, oculto bajo md', () => {
+    const onValueChange = jest.fn();
+    render({ density: { value: 'comfy', onValueChange } });
+    const group = container.querySelector<HTMLElement>('[role="radiogroup"]')!;
+
+    expect(group.getAttribute('aria-label')).toBe('Densidad de filas');
+    expect(group.className).toContain('rounded-full');
+    expect(group.className).toContain('max-md:hidden');
+    const radios = Array.from(group.querySelectorAll<HTMLElement>('[role="radio"]'));
+    expect(radios.map((r) => r.textContent)).toEqual(['Cómoda', 'Compacta']);
+    expect(radios[0]!.getAttribute('aria-checked')).toBe('true');
+
+    act(() => radios[1]!.click());
+    expect(onValueChange).toHaveBeenCalledWith('compact');
+  });
+
+  it('cargando deshabilita Más filtros, orden y densidad, pero no el buscador ni los chips', () => {
+    render({
+      busy: true,
+      search: { value: '', onSearchChange: () => undefined, label: 'Buscar' },
+      moreFilters: { activeCount: 0, onOpen: () => undefined },
+      sort: { options: sortOptions, value: 'name', onValueChange: () => undefined },
+      density: { value: 'comfy', onValueChange: () => undefined },
+      statusFilter: {
+        label: 'Filtrar por estado',
+        value: 'all',
+        onValueChange: () => undefined,
+        options: [{ value: 'all', label: 'Todos', count: 120 }],
+      },
+    });
+
+    expect(button('Más filtros').disabled).toBe(true);
+    expect(button('Ordenar').disabled).toBe(true);
+    expect(container.querySelector<HTMLButtonElement>('[role="combobox"]')!.disabled).toBe(true);
+    expect(
+      Array.from(container.querySelectorAll<HTMLButtonElement>('[role="radio"]')).every(
+        (r) => r.disabled,
+      ),
+    ).toBe(true);
+    expect(input().disabled).toBe(false);
+    expect(button('Todos').disabled).toBe(false);
+    // Los conteos se conservan mientras carga.
+    expect(button('Todos').querySelector('.tabular-nums')?.textContent).toBe('120');
+  });
+});

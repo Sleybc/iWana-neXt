@@ -36,19 +36,23 @@ describe('Select — contraste del placeholder (contrato §7.3 / D-3)', () => {
     return screen.getByRole('combobox', { name: 'Campo de prueba' });
   }
 
-  it('el placeholder claro usa text-gray-500 (nunca text-gray-400)', () => {
+  it('el placeholder claro usa text-iwana-neutral-700 (nunca un gris más claro)', () => {
     const trigger = renderTrigger();
     const classes = trigger.className.split(/\s+/);
 
-    expect(classes).toContain('text-gray-500');
+    // contrato 2026-12-08 §3.2/§2.9: el par de texto atenuado pasa a `iwana-neutral` (n700 sobre blanco 5,02:1)
+    expect(classes).toContain('text-iwana-neutral-700');
     expect(classes).not.toContain('text-gray-400');
+    expect(classes).not.toContain('text-iwana-neutral-400');
   });
 
-  it('el placeholder oscuro usa dark:text-gray-400 (nunca dark:text-gray-500)', () => {
+  it('el placeholder oscuro usa dark:text-iwana-neutral-400 (nunca dark:text-iwana-neutral-500)', () => {
     const trigger = renderTrigger();
     const classes = trigger.className.split(/\s+/);
 
-    expect(classes).toContain('dark:text-gray-400');
+    // contrato 2026-12-08 §3.2: n400 sobre dark-surface-3 mide 7,24:1
+    expect(classes).toContain('dark:text-iwana-neutral-400');
     expect(classes).not.toContain('dark:text-gray-500');
+    expect(classes).not.toContain('dark:text-iwana-neutral-500');
   });
 });

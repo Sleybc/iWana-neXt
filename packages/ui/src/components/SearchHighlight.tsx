@@ -15,7 +15,8 @@ import { Fragment } from 'react';
  * de modo que la clase de defecto desaparece en lugar de quedar contenida.
  *
  * Contrato congelado: docs/specs/2026-08-09-search-highlight-ds-contrato.md v1.0.
- * El `<mark>` usa el par tonal lima (spec §4.1), identico al Badge lime. Sin
+ * El `<mark>` usa el fondo lima de la spec §4.1 y hereda el color del texto en claro (contrato
+ * DS 2026-12-08 §3.38: `text-inherit`, solo sobre el título); en oscuro, `secondary-400`. Sin
  * directiva 'use client': no usa hooks ni eventos (spec §2), renderizable desde
  * Server Components y client components.
  */
@@ -65,7 +66,7 @@ export function SearchHighlight({ snippet }: SearchHighlightProps) {
         segment.isMatch ? (
           <mark
             key={`match-${index}`}
-            className="bg-iwana-secondary-100 text-iwana-secondary-900 dark:bg-iwana-secondary-700/20 dark:text-iwana-secondary-400"
+            className="rounded-sm bg-iwana-secondary-100 text-inherit dark:bg-iwana-secondary-700/20 dark:text-iwana-secondary-400"
           >
             {segment.text}
           </mark>
@@ -78,12 +79,12 @@ export function SearchHighlight({ snippet }: SearchHighlightProps) {
 }
 
 /**
- * Chip que envuelve el fragmento resaltado. Receta canonica de la spec §6,
- * consolidada aqui porque era byte-identica en ambas apps.
+ * Chip que envuelve el fragmento resaltado. Deprecado: el contrato 2026-12-08 §3.38 lo retira
+ * (cargaba correo y documento) y lo reemplaza por un `Badge neutral`; sigue hasta migrar a `apps/web`.
  */
 export function SearchSnippetPill({ snippet }: SearchHighlightProps) {
   return (
-    <span className="rounded-full bg-gray-100 px-2 py-1 text-[11px] text-gray-600 dark:bg-dark-surface-3 dark:text-gray-300">
+    <span className="rounded-full bg-iwana-neutral-100 px-2 py-1 text-xs text-iwana-neutral-800 dark:bg-dark-surface-3 dark:text-iwana-neutral-300">
       <SearchHighlight snippet={snippet} />
     </span>
   );

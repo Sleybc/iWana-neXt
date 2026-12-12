@@ -443,13 +443,7 @@ export function BillingPolicySettingsClient() {
   }
 
   const saveButton = (
-    <Button
-      type="submit"
-      form="billing-policy-form"
-      variant="primary"
-      size="lg"
-      disabled={!canSave}
-    >
+    <Button type="submit" form="billing-policy-form" variant="primary" disabled={!canSave}>
       {isSaving ? 'Guardando…' : 'Guardar cambios'}
     </Button>
   );

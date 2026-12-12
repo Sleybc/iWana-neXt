@@ -223,7 +223,7 @@ export function UserCreateModal({
               </div>
             </div>
 
-            <Button type="button" size="lg" onClick={handleConfirmTempPassword}>
+            <Button type="button" onClick={handleConfirmTempPassword}>
               Entendido, cerrar
             </Button>
           </div>
@@ -474,10 +474,10 @@ export function UserCreateModal({
               </div>
 
               <div className="flex items-center gap-3 border-t border-gray-100 pt-4 dark:border-dark-border">
-                <Button type="submit" size="lg" loading={isSubmitting}>
+                <Button type="submit" loading={isSubmitting}>
                   Crear usuario
                 </Button>
-                <Button type="button" variant="secondary" size="lg" onClick={onClose}>
+                <Button type="button" variant="secondary" onClick={onClose}>
                   Cerrar
                 </Button>
               </div>

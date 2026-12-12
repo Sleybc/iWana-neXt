@@ -3,7 +3,15 @@
 import * as React from 'react';
 import * as PopoverPrimitive from '@radix-ui/react-popover';
 import { Check, ChevronDown, Search, X } from 'lucide-react';
+import { fieldBoxClassName, fieldErrorClassName } from '../lib/field';
+import {
+  FieldError,
+  FieldLabel,
+  fieldContainerClassName,
+  type FieldErrorOrigin,
+} from '../lib/field-parts';
 import { cn } from '../lib/utils';
+import { overlayEdgeClassName } from './ModalLayer';
 
 export interface MultiSelectOption {
   value: string;
@@ -22,6 +30,8 @@ export interface MultiSelectProps {
   error?: string | undefined;
   disabled?: boolean;
   className?: string;
+  /** Origen del error (§3.2). Por defecto `submit` (sin `role`), como era antes. */
+  errorOrigin?: FieldErrorOrigin;
 }
 
 /**
@@ -38,6 +48,7 @@ export function MultiSelect({
   error,
   disabled = false,
   className,
+  errorOrigin = 'submit',
 }: MultiSelectProps) {
   const [open, setOpen] = React.useState(false);
   const [search, setSearch] = React.useState('');
@@ -90,15 +101,11 @@ export function MultiSelect({
   const hasOptions = Array.from(filtered.values()).some((g) => g.length > 0);
 
   return (
-    <div className={cn('flex flex-col gap-1.5', className)}>
+    <div className={cn(fieldContainerClassName, className)}>
       {label && (
-        <label
-          id={labelId}
-          htmlFor={triggerId}
-          className="text-xs font-semibold uppercase tracking-[0.18em] text-gray-600 dark:text-gray-300"
-        >
+        <FieldLabel id={labelId} htmlFor={triggerId}>
           {label}
-        </label>
+        </FieldLabel>
       )}
 
       <PopoverPrimitive.Root
@@ -118,12 +125,9 @@ export function MultiSelect({
             aria-invalid={error ? true : undefined}
             disabled={disabled}
             className={cn(
-              'flex min-h-[42px] w-full flex-wrap items-center gap-1.5 rounded-2xl border px-3 py-2 text-left text-sm transition-colors',
-              'border-gray-200 bg-white dark:border-iwana-neutral-600 dark:bg-dark-surface-3',
-              'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-iwana-secondary/30',
-              open && 'border-iwana-secondary ring-2 ring-iwana-secondary/30',
-              error && 'border-red-400 focus-visible:ring-red-200',
-              disabled && 'cursor-not-allowed opacity-50',
+              fieldBoxClassName,
+              'flex min-h-10 flex-wrap items-center gap-1 py-1 text-left pointer-coarse:min-h-11 pointer-coarse:text-base',
+              error && fieldErrorClassName,
             )}
           >
             {/* Chips de seleccionados */}
@@ -134,7 +138,7 @@ export function MultiSelect({
                 return (
                   <span
                     key={optValue}
-                    className="inline-flex items-center gap-1 rounded-lg bg-iwana-primary-100 px-2 py-0.5 text-xs font-medium text-iwana-primary dark:bg-iwana-primary-800/50 dark:text-iwana-primary-200"
+                    className="inline-flex h-6 items-center gap-1 rounded-full bg-iwana-primary-100 px-2 text-xs font-medium text-iwana-primary dark:bg-iwana-primary-800/50 dark:text-iwana-primary-200"
                   >
                     {lbl}
                     {!disabled && (
@@ -142,29 +146,32 @@ export function MultiSelect({
                         role="button"
                         tabIndex={0}
                         aria-label={`Quitar ${lbl}`}
-                        className="ml-0.5 rounded-full hover:text-red-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-iwana-primary dark:focus-visible:ring-iwana-primary-300"
+                        className="rounded-full hover:text-error-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus dark:hover:text-error-400"
                         onClick={(e) => remove(e, optValue)}
                         onKeyDown={(e) => {
                           if (e.key === 'Enter' || e.key === ' ')
                             remove(e as unknown as React.MouseEvent, optValue);
                         }}
                       >
-                        <X className="h-3 w-3" />
+                        <X className="size-4" aria-hidden="true" />
                       </span>
                     )}
                   </span>
                 );
               })
             ) : (
-              <span className="text-gray-500 dark:text-gray-400">{placeholder}</span>
+              <span className="text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                {placeholder}
+              </span>
             )}
 
             {/* Ícono de apertura */}
             <ChevronDown
               className={cn(
-                'ml-auto h-4 w-4 shrink-0 text-gray-400 transition-transform duration-150',
+                'ml-auto size-4 shrink-0 text-iwana-neutral-700 transition-transform duration-150 dark:text-iwana-neutral-400',
                 open && 'rotate-180',
               )}
+              aria-hidden="true"
             />
           </button>
         </PopoverPrimitive.Trigger>
@@ -174,8 +181,9 @@ export function MultiSelect({
             align="start"
             sideOffset={4}
             className={cn(
-              'z-(--z-popover) w-[var(--radix-popover-trigger-width)] overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-lg',
-              'dark:border-dark-border-2 dark:bg-dark-surface-2',
+              overlayEdgeClassName,
+              'z-(--z-popover) w-[var(--radix-popover-trigger-width)] overflow-hidden rounded-2xl border bg-white shadow-iwana-overlay outline-none',
+              'dark:bg-dark-surface-3',
               'data-[state=open]:animate-in data-[state=closed]:animate-out',
               'data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0',
               'data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95',
@@ -183,30 +191,36 @@ export function MultiSelect({
             )}
           >
             {/* Buscador */}
-            <div className="flex items-center gap-2 border-b border-gray-100 px-3 py-2 dark:border-dark-border">
-              <Search className="h-3.5 w-3.5 shrink-0 text-gray-400" />
+            <div className="flex items-center gap-2 border-b border-line-subtle px-3 py-2">
+              <Search
+                className="size-4 shrink-0 text-iwana-neutral-700 dark:text-iwana-neutral-400"
+                aria-hidden="true"
+              />
               <input
                 ref={searchRef}
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder={searchPlaceholder}
-                className="w-full bg-transparent text-sm text-gray-800 placeholder:text-gray-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-iwana-primary dark:text-gray-100 dark:focus-visible:ring-iwana-primary-300"
+                className="w-full bg-transparent text-sm text-iwana-primary placeholder:text-iwana-neutral-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus dark:text-white/90 dark:placeholder:text-iwana-neutral-400"
               />
               {search && (
                 <button
                   type="button"
                   onClick={() => setSearch('')}
-                  className="text-gray-400 hover:text-gray-600"
+                  aria-label="Limpiar búsqueda"
+                  className="rounded-full text-iwana-neutral-700 hover:text-iwana-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus dark:text-iwana-neutral-400 dark:hover:text-white"
                 >
-                  <X className="h-3 w-3" />
+                  <X className="size-4" aria-hidden="true" />
                 </button>
               )}
             </div>
 
             {/* Lista de opciones agrupadas */}
-            <div className="max-h-60 overflow-y-auto py-1">
+            <div className="max-h-60 overflow-y-auto p-1">
               {!hasOptions && (
-                <p className="px-3 py-2 text-center text-sm text-gray-400">Sin resultados.</p>
+                <p className="px-3 py-2 text-center text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                  Sin resultados.
+                </p>
               )}
 
               {Array.from(filtered.entries()).map(([group, groupOptions]) => {
@@ -215,7 +229,7 @@ export function MultiSelect({
                 return (
                   <div key={group}>
                     {group && (
-                      <p className="px-3 pb-1 pt-2 text-[10px] font-semibold uppercase tracking-[0.18em] text-gray-400 dark:text-gray-400">
+                      <p className="px-3 pb-1 pt-2 text-xs font-semibold text-iwana-neutral-700 dark:text-iwana-neutral-400">
                         {group}
                       </p>
                     )}
@@ -230,22 +244,22 @@ export function MultiSelect({
                           disabled={opt.disabled}
                           onClick={() => toggle(opt.value)}
                           className={cn(
-                            'flex w-full items-center gap-2 px-3 py-2 text-sm transition-colors',
-                            'text-gray-800 hover:bg-gray-50 dark:text-gray-100 dark:hover:bg-dark-surface-3',
-                            selected && 'bg-iwana-primary-50 dark:bg-iwana-primary-900/20',
-                            opt.disabled && 'cursor-not-allowed opacity-40',
+                            'flex min-h-8 w-full items-center gap-2 rounded-xl px-3 text-left text-sm font-medium transition-colors pointer-coarse:min-h-11',
+                            'text-iwana-neutral-800 hover:bg-iwana-neutral-100 hover:text-iwana-primary dark:text-iwana-neutral-300 dark:hover:bg-dark-surface-4 dark:hover:text-white',
+                            selected && 'text-iwana-primary dark:text-white',
+                            opt.disabled && 'cursor-not-allowed opacity-50',
                           )}
                         >
                           {/* Checkbox visual */}
                           <span
                             className={cn(
-                              'flex h-4 w-4 shrink-0 items-center justify-center rounded border',
+                              'flex size-4 shrink-0 items-center justify-center rounded-sm border',
                               selected
-                                ? 'border-iwana-primary bg-iwana-primary text-white'
-                                : 'border-gray-300 bg-white dark:border-gray-600 dark:bg-transparent',
+                                ? 'border-iwana-primary bg-iwana-primary text-white dark:border-iwana-primary-500 dark:bg-iwana-primary-500'
+                                : 'border-line-control bg-white dark:bg-transparent',
                             )}
                           >
-                            {selected && <Check className="h-3 w-3" />}
+                            {selected && <Check className="size-3" aria-hidden="true" />}
                           </span>
                           <span className="truncate">{opt.label}</span>
                         </button>
@@ -258,14 +272,14 @@ export function MultiSelect({
 
             {/* Footer con contador */}
             {value.length > 0 && (
-              <div className="flex items-center justify-between border-t border-gray-100 px-3 py-1.5 dark:border-dark-border">
-                <span className="text-xs text-gray-400">
+              <div className="flex items-center justify-between border-t border-line-subtle px-3 py-2">
+                <span className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
                   {value.length} seleccionado{value.length !== 1 ? 's' : ''}
                 </span>
                 <button
                   type="button"
                   onClick={() => onChange([])}
-                  className="text-xs text-red-400 hover:text-red-600"
+                  className="rounded-sm text-xs font-medium text-error-700 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus dark:text-error-400"
                 >
                   Limpiar
                 </button>
@@ -276,9 +290,9 @@ export function MultiSelect({
       </PopoverPrimitive.Root>
 
       {error && (
-        <p id={errorId} className="text-xs text-iwana-error-700 dark:text-red-300">
+        <FieldError id={errorId} origin={errorOrigin}>
           {error}
-        </p>
+        </FieldError>
       )}
     </div>
   );

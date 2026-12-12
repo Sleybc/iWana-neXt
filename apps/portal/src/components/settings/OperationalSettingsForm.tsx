@@ -427,7 +427,6 @@ export function OperationalSettingsForm({
               </p>
               <Button
                 type="submit"
-                size="lg"
                 className="w-full 2xl:w-auto 2xl:shrink-0"
                 loading={isSubmitting}
                 disabled={isSubmitting || !isDirty}

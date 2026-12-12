@@ -51,24 +51,40 @@ describe('toneVariants', () => {
 describe('toneFillVariants con emphasis (v1.1 §5.5)', () => {
   const EXPECTED: Record<Tone, Record<FillEmphasis, string>> = {
     neutral: {
-      soft: 'bg-gray-400 dark:bg-gray-500',
-      default: 'bg-gray-400 dark:bg-gray-500',
-      strong: 'bg-gray-400 dark:bg-gray-500',
+      soft: 'bg-iwana-neutral-400 dark:bg-iwana-neutral-500',
+      default: 'bg-iwana-neutral-400 dark:bg-iwana-neutral-500',
+      strong: 'bg-iwana-neutral-400 dark:bg-iwana-neutral-500',
+      graphic: 'bg-iwana-neutral-600 dark:bg-iwana-neutral-600',
     },
     primary: {
       soft: 'bg-iwana-primary-400',
-      default: 'bg-iwana-primary',
+      default: 'bg-iwana-primary dark:bg-iwana-primary-300',
       strong: 'bg-iwana-primary dark:bg-iwana-primary-300',
+      graphic: 'bg-iwana-primary dark:bg-iwana-primary-300',
     },
-    success: { soft: 'bg-success-500', default: 'bg-success-500', strong: 'bg-success-500' },
-    warning: { soft: 'bg-warning-400', default: 'bg-warning-500', strong: 'bg-warning-600' },
-    error: { soft: 'bg-error-400', default: 'bg-error-500', strong: 'bg-error-600' },
+    success: {
+      soft: 'bg-success-500',
+      default: 'bg-success-500',
+      strong: 'bg-success-500',
+      graphic: 'bg-success-600 dark:bg-success-500',
+    },
+    warning: {
+      soft: 'bg-warning-400',
+      default: 'bg-warning-500',
+      strong: 'bg-warning-600',
+      graphic: 'bg-warning-600 dark:bg-warning-500',
+    },
+    error: {
+      soft: 'bg-error-400',
+      default: 'bg-error-500',
+      strong: 'bg-error-600',
+      graphic: 'bg-error-600 dark:bg-error-500',
+    },
   };
   const CASES = TONES.flatMap((tone) =>
-    (['soft', 'default', 'strong'] as FillEmphasis[]).map((emphasis): [Tone, FillEmphasis] => [
-      tone,
-      emphasis,
-    ]),
+    (['soft', 'default', 'strong', 'graphic'] as FillEmphasis[]).map(
+      (emphasis): [Tone, FillEmphasis] => [tone, emphasis],
+    ),
   );
 
   it.each(CASES)('%s / %s da la clase de la tabla, sin conflicto', (tone, emphasis) => {
@@ -84,18 +100,18 @@ describe('toneFillVariants con emphasis (v1.1 §5.5)', () => {
 
 describe('toneMutedTextVariants (v1.1 §2.1)', () => {
   it.each([
-    ['neutral', 'text-gray-500 dark:text-gray-400'],
-    ['primary', 'text-gray-500 dark:text-gray-400'],
-    ['success', 'text-gray-700 dark:text-gray-200'],
-    ['warning', 'text-gray-700 dark:text-gray-200'],
-    ['error', 'text-gray-700 dark:text-gray-200'],
+    ['neutral', 'text-iwana-neutral-700 dark:text-iwana-neutral-400'],
+    ['primary', 'text-iwana-neutral-700 dark:text-iwana-neutral-400'],
+    ['success', 'text-iwana-neutral-800 dark:text-iwana-neutral-200'],
+    ['warning', 'text-iwana-neutral-800 dark:text-iwana-neutral-200'],
+    ['error', 'text-iwana-neutral-800 dark:text-iwana-neutral-200'],
   ] as Array<[Tone, string]>)('%s → %s', (tone, expected) => {
     expect(toneMutedTextVariants({ tone })).toBe(expected);
   });
 });
 
-describe('MetricCard', () => {
-  it.each(TONES)('pinta el tono %s como article con eyebrow, cifra, total y título', (tone) => {
+describe('MetricCard (contrato DS 2026-12-08 §3.5, v2.17)', () => {
+  it.each(TONES)('el tono %s no tiñe el fondo: la carcasa es siempre la de superficie', (tone) => {
     act(() =>
       root.render(
         <MetricCard tone={tone} label="Suspendidos" value={4} total={10} eyebrow="Red" />,
@@ -104,34 +120,60 @@ describe('MetricCard', () => {
     const article = container.querySelector('article');
     expect(article).not.toBeNull();
     expect(article?.className).toContain('rounded-2xl');
-    expect(article?.className).toContain('min-h-37');
-    expect(article?.className).toContain(toneSurfaceVariants({ tone }).split(' ')[0]);
+    expect(article?.className).toContain('border-line');
+    expect(article?.className).toContain('shadow-iwana-rest');
+    expect(article?.className).not.toMatch(/bg-(success|warning|error)-50|min-h-37/);
+    // §3.5: la tarjeta en reposo no reacciona al cursor (sombra solo en lo activo).
     expect(article?.className).not.toMatch(/hover:shadow/);
-    expect(container.textContent).toBe('Red4/ 10Suspendidos');
+    expect(container.textContent).toBe('RedSuspendidos4/ 10');
   });
 
-  it('el texto atenuado sobre aviso y error es gray-700 / gray-200', () => {
+  it('la descripción es una línea neutra en neutral-700 / 400', () => {
     act(() => root.render(<MetricCard tone="error" label="A" value={1} description="Detalle" />));
-    expect(container.textContent).toContain('Detalle');
     const description = [...container.querySelectorAll('span')].find(
       (s) => s.textContent === 'Detalle',
     );
-    expect(description?.className).toContain('text-gray-700');
+    expect(description?.className).toContain('text-iwana-neutral-700');
   });
 
-  it('con onActivate es un botón con aria-pressed y foco compartido', () => {
-    const onActivate = jest.fn();
+  it('reserva la fila de variación (h-5, aria-hidden) y el hueco visual solo si se pide', () => {
+    act(() => root.render(<MetricCard label="A" value={1} />));
+    const delta = container.querySelector('span.h-5');
+    expect(delta?.getAttribute('aria-hidden')).toBe('true');
+    expect(container.querySelector('span.h-8')).toBeNull();
+
+    act(() => root.render(<MetricCard label="A" value={1} visual={null} />));
+    expect(container.querySelector('span.h-8')).not.toBeNull();
+  });
+
+  it('muestra la variación con su flecha y un anuncio solo para el lector', () => {
     act(() =>
       root.render(
-        <MetricCard label="Vencidos" value={2} tone="error" isActive onActivate={onActivate} />,
+        <MetricCard
+          label="A"
+          value={1}
+          delta={{ label: '+4 %', tone: 'success', direction: 'up' }}
+        />,
       ),
+    );
+    expect(container.querySelector('span.h-5')?.hasAttribute('aria-hidden')).toBe(false);
+    expect(container.textContent).toContain('Subió +4 %');
+  });
+
+  it('con onActivate es un botón con aria-pressed, foco compartido y estado seleccionado', () => {
+    const onActivate = jest.fn();
+    act(() =>
+      root.render(<MetricCard label="Vencidos" value={2} isActive onActivate={onActivate} />),
     );
     const button = container.querySelector('button');
     expect(button?.getAttribute('type')).toBe('button');
     expect(button?.getAttribute('aria-pressed')).toBe('true');
-    expect(button?.className).toContain('ring-iwana-primary/40');
+    expect(button?.className).toContain('border-iwana-primary');
+    expect(button?.className).toContain('shadow-iwana-active');
+    // §2.4: foco único de 2 px con `ring-focus` (forma con desfase).
     expect(button?.className).toContain('focus-visible:ring-2');
-    expect(button?.className).toContain('hover:shadow-iwana-active');
+    expect(button?.className).toContain('focus-visible:ring-focus');
+    expect(button?.textContent).toContain('(seleccionada)');
     act(() => button?.click());
     expect(onActivate).toHaveBeenCalledTimes(1);
   });
@@ -170,27 +212,42 @@ describe('MetricCard', () => {
     expect(link?.getAttribute('href')).toBe('/tenants?status=active');
     expect(link?.getAttribute('aria-label')).toBe('Activos: 7');
     expect(link?.className).toContain('min-h-22');
-    expect(link?.textContent).toBe('7Activos');
+    expect(link?.textContent).toBe('Activos7');
   });
 
-  it('emphasized solo aplica si no está activa', () => {
+  it('emphasized se acepta y no cambia nada (el anillo de énfasis desapareció)', () => {
     act(() => root.render(<MetricCard label="A" value={1} emphasized />));
-    expect(container.querySelector('article')?.className).toContain('ring-iwana-primary/25');
+    expect(container.querySelector('article')?.className).not.toContain('ring-');
   });
 
-  it('en carga muestra un esqueleto con la misma caja', () => {
+  it('en carga muestra un esqueleto de la misma caja, ocupado y sin cifra', () => {
     act(() => root.render(<MetricCard label="A" value={1} state="loading" size="compact" />));
-    const skeleton = container.querySelector('[aria-hidden="true"]');
+    const skeleton = container.querySelector('article');
+    expect(skeleton?.getAttribute('aria-busy')).toBe('true');
     expect(skeleton?.className).toContain('min-h-22');
-    expect(skeleton?.className).toContain('animate-pulse');
     expect(container.textContent).toBe('');
   });
 
-  it('metricCardVariants expone la carcasa por tono y tamaño', () => {
-    const classes = metricCardVariants({ tone: 'warning', size: 'compact' });
-    expect(classes).toContain('min-h-22');
-    expect(classes).toContain('bg-warning-50');
-    expect(metricCardVariants()).toContain('min-h-37');
+  it('value null dice «Sin dato» y nunca una cifra 0', () => {
+    act(() => root.render(<MetricCard label="Cobros" value={null} />));
+    expect(container.textContent).toContain('Sin dato');
+    expect(container.textContent).not.toContain('0');
+  });
+
+  it('en error dice «No se pudo cargar» y «Volver a cargar» reintenta solo esta tarjeta', () => {
+    const onRetry = jest.fn();
+    act(() => root.render(<MetricCard label="Cobros" value={3} state="error" onRetry={onRetry} />));
+    expect(container.textContent).toContain('No se pudo cargar');
+    const retry = container.querySelector('button');
+    expect(retry?.getAttribute('aria-label')).toBe('Volver a cargar Cobros');
+    act(() => retry?.click());
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it('metricCardVariants expone la carcasa por tamaño e ignora el tono', () => {
+    expect(metricCardVariants({ tone: 'warning', size: 'compact' })).toContain('min-h-22');
+    expect(metricCardVariants({ tone: 'warning' })).not.toContain('bg-warning-50');
+    expect(metricCardVariants()).not.toContain('min-h-');
   });
 });
 
@@ -219,7 +276,10 @@ describe('ErrorState', () => {
       ),
     );
     const button = container.querySelector('button');
-    expect(button?.disabled).toBe(true);
+    // Contrato DS 2026-12-08 §3.1: `loading` es aria-disabled + aria-busy, nunca `disabled`
+    // (el foco no se pierde y el lector sigue encontrando el botón).
+    expect(button?.disabled).toBe(false);
+    expect(button?.getAttribute('aria-disabled')).toBe('true');
     expect(button?.getAttribute('aria-busy')).toBe('true');
   });
 });
@@ -253,6 +313,7 @@ describe('StackedBar', () => {
       'Distribución: Activos 3 clientes, Cancelados 1 clientes',
     );
     expect(bar?.className).toContain('h-2.5');
+    expect(bar?.className).toContain('gap-0.5');
     const spans = bar?.querySelectorAll('span') ?? [];
     expect(spans).toHaveLength(2);
     expect((spans[0] as HTMLElement).style.width).toBe('75%');
@@ -294,7 +355,7 @@ describe('Card variant outline', () => {
   it('lleva borde sin sombra', () => {
     act(() => root.render(<Card variant="outline" />));
     const card = container.firstElementChild;
-    expect(card?.className).toContain('border-gray-200');
+    expect(card?.className).toContain('border-line');
     expect(card?.className).not.toContain('shadow-iwana-card');
   });
 });

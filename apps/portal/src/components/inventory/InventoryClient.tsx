@@ -2486,13 +2486,7 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
             esta sección.
           </p>
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-            <Button
-              type="button"
-              variant="primary"
-              size="lg"
-              className="min-h-11"
-              onClick={() => handleTabChange('overview')}
-            >
+            <Button type="button" variant="primary" onClick={() => handleTabChange('overview')}>
               Volver a Vista general
             </Button>
           </div>

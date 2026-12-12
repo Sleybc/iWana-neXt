@@ -1,7 +1,7 @@
 # Plan — Lenguaje visual único en portal y consola
 
-**Versión:** 1.1 · **Fecha:** 2026-12-11 (v1.0: 2026-12-08) · **Emitido por:** AI-EM-ARCH (modo Orquestador)
-**Contrato:** [`docs/specs/2026-12-08-lenguaje-visual-unico-ds-contrato.md`](../specs/2026-12-08-lenguaje-visual-unico-ds-contrato.md) **v2.29** (Aprobado, dueño/CTO; recetas §3.1-§3.40, riesgos §7 1-296). v1.1 alinea alcance y secciones por ola con v2.29; no cambia orden ni bloques
+**Versión:** 1.2 · **Fecha:** 2026-12-11 (v1.1 y v1.0: 2026-12-11 y 2026-12-08) · **Emitido por:** AI-EM-ARCH (modo Orquestador)
+**Contrato:** [`docs/specs/2026-12-08-lenguaje-visual-unico-ds-contrato.md`](../specs/2026-12-08-lenguaje-visual-unico-ds-contrato.md) **v2.32** (Aprobado, dueño/CTO; recetas §3.1-§3.40; v2.32 incorpora la enmienda de B5, ver el contrato; riesgos §7 1-300). v1.1 alinea alcance y secciones por ola con v2.29 (el contrato vigente es v2.32); no cambia orden ni bloques
 **Dirección:** [Firma iWana](../specs/2026-07-12-firma-iwana-diseno-visual-design.md), enmendada el 2026-12-08 · [ADR-023](../adrs/ADR-023-Referencia-TailAdmin-Shell-Dashboard.md) · [ADR-056](../adrs/ADR-056-Integridad-Base-Normativa-Diseno.md)
 **Lámina aprobada:** [`docs/prototipo/prototipo_lenguaje_visual_unico.html`](../prototipo/prototipo_lenguaje_visual_unico.html) · **Radios:** escala «Actual unificada» (superficies 24 px, controles 16 px, píldora en filtros, badges y chips), elegida por el dueño el 2026-12-08 contra el dashboard desplegado; reemplaza 12/8
 **Informe de la fase:** `docs/informes/INFORME-TRANSVERSAL-LENGUAJE-VISUAL-UNICO-v1.0.md` (lo crea el B0 de la ola 0)
@@ -17,7 +17,7 @@ Que botones, campos, paneles, avisos, dashboard, menús y submenús tengan un so
 | G1 Dirección visual | Cerrado: Firma enmendada, decisiones D1-D5 y §7 resueltas por el dueño/CTO el 2026-12-08 |
 | G2 Contrato de componentes | Cerrado: contrato §2-§5 aprobado |
 | G3 Factibilidad | Abierto: lo cierra el B1 de la ola 0 (fe-platform confirma que §2.11 compila en Tailwind 4.2 y lista los primitives afectados) |
-| G4 Encargo | Cerrado para la ola 0: [`PROMPT-TRANSVERSAL-LENGUAJE-VISUAL-OLA0-v1.0.md`](../prompts/PROMPT-TRANSVERSAL-LENGUAJE-VISUAL-OLA0-v1.0.md). Las olas 1-6 reciben su encargo al cerrar la anterior |
+| G4 Encargo | Ola 0: [`PROMPT-TRANSVERSAL-LENGUAJE-VISUAL-OLA0-v1.0.md`](../prompts/PROMPT-TRANSVERSAL-LENGUAJE-VISUAL-OLA0-v1.0.md). Ola 1: [`PROMPT-TRANSVERSAL-LENGUAJE-VISUAL-OLA1-v1.0.md`](../prompts/PROMPT-TRANSVERSAL-LENGUAJE-VISUAL-OLA1-v1.0.md). Las olas 2-6 reciben su encargo al cerrar la anterior |
 
 ## Olas
 
@@ -65,6 +65,26 @@ Skills verificadas en disco el 2026-12-08 (`ls .agents/skills/<nombre>/SKILL.md`
 
 Modelos (informe de roles §19): base de cada frontmatter; `fe-platform` en high (cambia primitives compartidos y sus estados accesibles); `ds-owner` en medium.
 
+## Bloques y dispatch de la ola 1
+
+Encargo: [`PROMPT-TRANSVERSAL-LENGUAJE-VISUAL-OLA1-v1.0.md`](../prompts/PROMPT-TRANSVERSAL-LENGUAJE-VISUAL-OLA1-v1.0.md) (alcance, lo que queda fuera y por qué). Solo primitives transversales; las insignias de dominio son receta en el módulo (§3.39) y las piezas de un solo módulo se construyen en su ola. `Sparkline` espera la enmienda de ADR-112. Orden B0 → B10, en serie. Skills verificadas en disco el 2026-12-11.
+
+| Bloque | Subagente | Entrega | Skills obligatorias | Apoyo (condición) | Descartadas y por qué | Gate ejecutable |
+| --- | --- | --- | --- | --- | --- | --- |
+| B0 Línea base | `gate-verifier` | Conteos de ui, web y portal; sección en el informe | `iwana-test-evidence` | — | `testing-patterns`: no escribe pruebas | `turbo run test --filter=<paquete> --force --concurrency=1 -- --maxWorkers=2`, uno tras otro |
+| B1 Capas y avisos | `fe-platform` | `Toast*`, registro de capas, `Dialog` por `size`, `ConfirmDialog`, `Alert shell`, `StatusPage`, `EmptyState variant` | `core-components`, `tailwind-patterns`, `iwana-identity-ui-review` | `wcag-audit-patterns` si un par no está en §2.8; `typescript-expert` si una prop pública cambia; `modern-web-guidance:modern-web-guidance (solo Claude Code)` para `<dialog>` y foco | `frontend-dev-guidelines`: no toca pantallas | `pnpm --filter @iwana/ui typecheck && pnpm --filter @iwana/ui exec jest --maxWorkers=2` |
+| B2 Selección y campos | `fe-platform` | `Checkbox`, `Switch`, `SegmentedControl`, `FilterChip`, `ListboxOption`, `CodeField` | ídem B1 | ídem B1 | ídem B1 | ídem B1 |
+| B3 Tabla y listado | `fe-platform` | `Table*`, `ListToolbar`, `BulkActionBar`, `DataList` | ídem B1 | ídem B1 | ídem B1 | ídem B1 |
+| B4 Datos y ficha | `fe-platform` | `FieldList`, `Timeline`, `DescriptionList`, `EntityHeader`, `KeyFactsPanel`, `EditableCard`, `Money`, `FormPage`, `FormActionBar`, `FormErrorSummary` | ídem B1 | ídem B1; `i18n-localization` para `Money` | ídem B1 | ídem B1 |
+| B5 Tableros | `fe-platform` | `ModuleDashboard`, `ChartCard`, `ReceiptProgress` | ídem B1 | ídem B1 | ídem B1 | ídem B1 |
+| B6 Retiro `size="lg"` | `fe-platform` | `Button` sin `lg`; 25 archivos de `apps/` a `md` | `core-components`, `frontend-dev-guidelines` | `testing-patterns` si una spec del llamador cambia | `tailwind-patterns`: no agrega clases | `pnpm --filter @iwana/{portal,web} typecheck` y las specs de los archivos tocados |
+| B7 Gate, hueco B, PNG | `sr-qa` | U1 `<table>` y checkbox encendidas; fixture de 5+ filas; PNG `chromium-linux`; humo E2E | `testing-patterns`, `e2e-testing-patterns` | `iwana-test-evidence` para el conteo | `wcag-audit-patterns`: auditoría completa en la ola 6 | `pnpm --filter @iwana/{portal,web} exec jest src/architecture --maxWorkers=2`; Playwright `--workers=1` |
+| B8 Revisión de pruebas | `test-change-reviewer` | Veredicto por spec modificada | — (su perfil) | — | — | — |
+| B9 Veredicto visual | `ds-owner` | P0-P3 de los primitives y de los PNG | `iwana-identity-ui-review` | `wcag-audit-patterns` si hay contraste dudoso; `anthropic-skills:built-in-browser (solo Claude Code)` para capturas | `core-components`: no define primitives | — |
+| B10 Gates | `gate-verifier` | Lint, typecheck, tests contra B0 | `iwana-test-evidence` | `verification-before-completion` | — | `pnpm --filter @iwana/{ui,portal,web} lint`, `typecheck` y tests sin caché |
+
+Modelos (informe de roles §19): `fe-platform` en high (primitives compartidos y estados accesibles); `ds-owner` en medium; el resto, el de su frontmatter.
+
 ## Restricciones
 
 - Ningún valor visual fuera de tokens o variantes (contrato §4.2-§4.3). Si una pantalla rompe con el cambio, se arregla con una variante del primitive o queda en la línea base; nunca con un estilo local.
@@ -74,13 +94,15 @@ Modelos (informe de roles §19): base de cada frontmatter; `fe-platform` en high
 
 ## Línea base de pruebas
 
-La llena B0 antes de tocar código.
+Llenada por B0 el 2026-12-11 sobre `4b5d3278` con cambios ajenos sin commitear (detalle y comandos en `docs/informes/INFORME-TRANSVERSAL-LENGUAJE-VISUAL-UNICO-v1.0.md`). Sin rojos preexistentes.
 
 | Paquete | Suites | Tests | Skipped | Cobertura |
 | --- | --- | --- | --- | --- |
-| `@iwana/ui` | | | | |
-| `@iwana/portal` | | | | |
-| `@iwana/web` | | | | |
+| `@iwana/ui` | 19/19 | 201 (0 fallidos) | 0 | no medida |
+| `@iwana/portal` | 498/498 | 6126 (6125 pasados, 0 fallidos) | 1 | no medida |
+| `@iwana/web` | 47/47 | 445 (0 fallidos) | 0 | no medida |
+
+**Ola 1 (B0, 2026-12-11, `b934fd06` con cambios sin commitear):** ui 23/23 suites, 312 tests, 0 skipped · web 48/48, 449, 0 · portal 500/500, 6144 (6143 pasados), 1 skipped. Sin rojos.
 
 ## Cierre de la fase
 
@@ -88,6 +110,6 @@ Ola 6 en G6, revisión `docs-governance` una vez, informe con comparación antes
 
 ## Lanzamiento
 
-Fuente: [`PROMPT-TRANSVERSAL-LENGUAJE-VISUAL-OLA0-LAUNCH-v1.0.md`](../prompts/PROMPT-TRANSVERSAL-LENGUAJE-VISUAL-OLA0-LAUNCH-v1.0.md); prevalece si diverge con esta sección.
+Ola 1: [`PROMPT-TRANSVERSAL-LENGUAJE-VISUAL-OLA1-LAUNCH-v1.0.md`](../prompts/PROMPT-TRANSVERSAL-LENGUAJE-VISUAL-OLA1-LAUNCH-v1.0.md) (prevalece si diverge). Ola 0, fuente: [`PROMPT-TRANSVERSAL-LENGUAJE-VISUAL-OLA0-LAUNCH-v1.0.md`](../prompts/PROMPT-TRANSVERSAL-LENGUAJE-VISUAL-OLA0-LAUNCH-v1.0.md); prevalece si diverge con esta sección.
 
 > Actúa como `fe-platform`. Lee `AGENTS.md`, este plan, el contrato y tu encargo `docs/prompts/PROMPT-TRANSVERSAL-LENGUAJE-VISUAL-OLA0-v1.0.md` §B1. Antes de escribir código lee los `SKILL.md` de `core-components`, `tailwind-patterns` e `iwana-identity-ui-review`. Confirma que B0 anotó la línea base. El contrato está congelado: si un valor no compila o rompe AA, emite `[BLOQUEO]` y para.

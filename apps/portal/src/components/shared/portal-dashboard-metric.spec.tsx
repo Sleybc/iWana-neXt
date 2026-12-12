@@ -171,8 +171,9 @@ describe('PortalDashboardMetric', () => {
     );
 
     expect(screen.getByText('Crítico')).toHaveClass('portal-eyebrow-muted');
-    expect(screen.getByText('Crítico')).toHaveClass('text-gray-700');
-    expect(screen.getByText('Crítico')).toHaveClass('dark:text-gray-200');
+    // contrato 2026-12-08 §2.8/§2.9: gray-700 → neutral-800 y gray-200 → neutral-200 (mismos pares AA)
+    expect(screen.getByText('Crítico')).toHaveClass('text-iwana-neutral-800');
+    expect(screen.getByText('Crítico')).toHaveClass('dark:text-iwana-neutral-200');
 
     rerender(
       <PortalDashboardMetric
@@ -185,7 +186,7 @@ describe('PortalDashboardMetric', () => {
     );
 
     expect(screen.getByText('Atención')).toHaveClass('portal-eyebrow-muted');
-    expect(screen.getByText('Atención')).toHaveClass('text-gray-700');
+    expect(screen.getByText('Atención')).toHaveClass('text-iwana-neutral-800');
 
     rerender(
       <PortalDashboardMetric
@@ -198,7 +199,7 @@ describe('PortalDashboardMetric', () => {
     );
 
     expect(screen.getByText('Agenda')).toHaveClass('portal-eyebrow-muted');
-    expect(screen.getByText('Agenda')).not.toHaveClass('text-gray-700');
+    expect(screen.getByText('Agenda')).not.toHaveClass('text-iwana-neutral-800');
   });
 
   it('usa cáscara default min-h-24 y no reserva 148 px (DS v1.4 / v1.6)', () => {

@@ -38,7 +38,7 @@ export function OperationsCreateTaskAction() {
     : CREATE_TASK_PATH;
 
   return (
-    <Button asChild={true} variant="primary" size="lg" className="min-h-11">
+    <Button asChild={true} variant="primary">
       <Link href={href}>Crear tarea</Link>
     </Button>
   );

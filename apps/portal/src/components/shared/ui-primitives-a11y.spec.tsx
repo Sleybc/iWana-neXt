@@ -46,7 +46,7 @@ function DialogHarness() {
 }
 
 describe('shared ui primitives', () => {
-  it('should render disabled buttons without the global opacity utility', () => {
+  it('should render disabled buttons with the contract disabled state', () => {
     render(
       <Button type="button" variant="primary" disabled={true}>
         Guardar
@@ -55,21 +55,24 @@ describe('shared ui primitives', () => {
 
     const button = screen.getByRole('button', { name: 'Guardar' });
 
+    expect(button).toBeDisabled();
+    // contrato 2026-12-08 §3.1: disabled = `opacity-50` + cursor bloqueado (ya no colores explícitos; inactivo exento de 1.4.3)
     expect(button).toHaveClass('disabled:cursor-not-allowed');
-    expect(button.className).not.toContain('disabled:opacity-50');
-    expect(button).toHaveClass('disabled:bg-gray-200');
+    expect(button).toHaveClass('disabled:pointer-events-none');
+    expect(button).toHaveClass('disabled:opacity-50');
   });
 
-  it('should render disabled password inputs with explicit disabled styles and an inactive toggle', () => {
+  it('should render disabled password inputs with the contract disabled state and an inactive toggle', () => {
     render(<Input type="password" label="Clave" disabled={true} placeholder="Temporal" />);
 
     const input = screen.getByLabelText('Clave');
     const toggle = screen.getByRole('button', { name: 'Mostrar contraseña' });
 
-    expect(input).toHaveClass('disabled:pointer-events-none');
-    expect(input.className).not.toContain('disabled:opacity-50');
-    expect(input).toHaveClass('disabled:bg-gray-50');
-    expect(input).toHaveClass('disabled:text-gray-500');
+    expect(input).toBeDisabled();
+    // contrato 2026-12-08 §3.2: disabled = fondo neutral-50 + `opacity-50` + cursor bloqueado
+    expect(input).toHaveClass('disabled:cursor-not-allowed');
+    expect(input).toHaveClass('disabled:bg-iwana-neutral-50');
+    expect(input).toHaveClass('disabled:opacity-50');
     expect(toggle).toBeDisabled();
   });
 
@@ -78,8 +81,8 @@ describe('shared ui primitives', () => {
 
     const alert = screen.getByRole('alert');
 
-    expect(alert).toHaveClass('text-iwana-error-700');
-    expect(alert).toHaveClass('dark:text-red-300');
+    expect(alert).toHaveClass('text-error-700');
+    expect(alert).toHaveClass('dark:text-error-400');
     expect(alert.className.split(/\s+/)).not.toContain('text-iwana-error');
   });
 
@@ -95,10 +98,11 @@ describe('shared ui primitives', () => {
     const message = screen.getByText('Selecciona un área.');
     const trigger = screen.getByRole('combobox', { name: 'Área' });
 
-    expect(message).toHaveClass('text-iwana-error-700');
-    expect(message).toHaveClass('dark:text-red-300');
+    expect(message).toHaveClass('text-error-700');
+    expect(message).toHaveClass('dark:text-error-400');
     expect(message.className.split(/\s+/)).not.toContain('text-iwana-error');
-    expect(trigger).toHaveClass('border-iwana-error');
+    // contrato 2026-12-08 §3.2: error de campo = `border-error-600` (dark `error-400`)
+    expect(trigger).toHaveClass('border-error-600');
   });
 
   it('should render multi-select error messages with the AA error token', () => {
@@ -115,10 +119,10 @@ describe('shared ui primitives', () => {
     const message = screen.getByText('Selecciona al menos un área.');
     const trigger = screen.getByRole('combobox', { name: 'Áreas' });
 
-    expect(message).toHaveClass('text-iwana-error-700');
-    expect(message).toHaveClass('dark:text-red-300');
+    expect(message).toHaveClass('text-error-700');
+    expect(message).toHaveClass('dark:text-error-400');
     expect(message.className.split(/\s+/)).not.toContain('text-iwana-error');
-    expect(trigger).toHaveClass('border-red-400');
+    expect(trigger).toHaveClass('border-error-600');
   });
 
   it('should render date picker error messages with the AA error token', () => {
@@ -127,10 +131,10 @@ describe('shared ui primitives', () => {
     const message = screen.getByRole('alert');
     const trigger = screen.getByRole('button', { name: 'Fecha' });
 
-    expect(message).toHaveClass('text-iwana-error-700');
-    expect(message).toHaveClass('dark:text-red-300');
+    expect(message).toHaveClass('text-error-700');
+    expect(message).toHaveClass('dark:text-error-400');
     expect(message.className.split(/\s+/)).not.toContain('text-iwana-error');
-    expect(trigger).toHaveClass('border-red-500');
+    expect(trigger).toHaveClass('border-error-600');
   });
 
   it('should render form field error messages with the AA error token while keeping the base token on the required marker', () => {
@@ -143,11 +147,12 @@ describe('shared ui primitives', () => {
     const message = screen.getByRole('alert');
     const requiredMarker = container.querySelector('label span');
 
-    expect(message).toHaveClass('text-iwana-error-700');
-    expect(message).toHaveClass('dark:text-red-300');
+    expect(message).toHaveClass('text-error-700');
+    expect(message).toHaveClass('dark:text-error-400');
     expect(message.className.split(/\s+/)).not.toContain('text-iwana-error');
     expect(requiredMarker).not.toBeNull();
-    expect(requiredMarker).toHaveClass('text-iwana-error');
+    // contrato 2026-12-08 §3.2 (FormField): marcador obligatorio `text-error-700 dark:text-error-400`
+    expect(requiredMarker).toHaveClass('text-error-700');
   });
 
   it('should render otp digit text in error state with the AA error token while keeping the base token on the border', () => {
@@ -199,7 +204,7 @@ describe('shared ui primitives', () => {
     expect(document.getElementById('brand-url-helper')).toBeInTheDocument();
   });
 
-  it('should render disabled select triggers without the global opacity utility', () => {
+  it('should render disabled select triggers with the contract disabled state', () => {
     render(
       <Select
         label="Área"
@@ -211,12 +216,14 @@ describe('shared ui primitives', () => {
 
     const trigger = screen.getByRole('combobox', { name: 'Área' });
 
-    expect(trigger).toHaveClass('disabled:pointer-events-none');
-    expect(trigger.className).not.toContain('disabled:opacity-50');
-    expect(trigger).toHaveClass('disabled:bg-gray-50');
+    // contrato 2026-12-08 §3.2: disabled = fondo neutral-50 + `opacity-50` + cursor bloqueado
+    expect(trigger).toBeDisabled();
+    expect(trigger).toHaveClass('disabled:cursor-not-allowed');
+    expect(trigger).toHaveClass('disabled:bg-iwana-neutral-50');
+    expect(trigger).toHaveClass('disabled:opacity-50');
   });
 
-  it('should render disabled select options with explicit text styles', () => {
+  it('should render disabled select options with the contract disabled state', () => {
     render(
       <Select label="Equipo" placeholder="Selecciona una opción">
         <option value="noc">NOC</option>
@@ -231,11 +238,12 @@ describe('shared ui primitives', () => {
     const disabledOption = screen.getByRole('option', { name: 'Auditoría' });
 
     expect(disabledOption).toBeDisabled();
-    expect(disabledOption.className).not.toContain('opacity-50');
-    expect(disabledOption).toHaveClass('text-gray-400');
+    // contrato 2026-12-08 §3.10: opción deshabilitada = `opacity-50` + cursor bloqueado
+    expect(disabledOption).toHaveClass('opacity-50');
+    expect(disabledOption).toHaveClass('cursor-not-allowed');
   });
 
-  it('should render disabled tabs without the global opacity utility', () => {
+  it('should render disabled tabs with the contract disabled state', () => {
     render(
       <Tabs defaultValue="general">
         <TabsList>
@@ -248,12 +256,13 @@ describe('shared ui primitives', () => {
 
     const tab = screen.getByRole('tab', { name: 'General' });
 
+    // contrato 2026-12-08 §3.8/§3.1: disabled = `opacity-50`, sin puntero
+    expect(tab).toBeDisabled();
     expect(tab).toHaveClass('disabled:pointer-events-none');
-    expect(tab.className).not.toContain('disabled:opacity-50');
-    expect(tab).toHaveClass('disabled:text-gray-400');
+    expect(tab).toHaveClass('disabled:opacity-50');
   });
 
-  it('should render disabled dropdown items without the global opacity utility', () => {
+  it('should render disabled dropdown items with the contract disabled state', () => {
     render(
       <DropdownMenu defaultOpen={true}>
         <DropdownMenuTrigger>Acciones</DropdownMenuTrigger>
@@ -266,9 +275,9 @@ describe('shared ui primitives', () => {
     const item = screen.getByRole('menuitem', { name: 'Eliminar' });
 
     expect(item).toBeDisabled();
+    // contrato 2026-12-08 §3.10: ítem deshabilitado = `opacity-50`, sin puntero
     expect(item).toHaveClass('disabled:pointer-events-none');
-    expect(item.className).not.toContain('disabled:opacity-50');
-    expect(item).toHaveClass('disabled:text-gray-400');
+    expect(item).toHaveClass('disabled:opacity-50');
   });
 
   it('should render disabled otp inputs with explicit disabled styles', () => {

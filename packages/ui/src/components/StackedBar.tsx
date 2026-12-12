@@ -2,7 +2,10 @@ import * as React from 'react';
 import { cn } from '../lib/utils';
 import { toneFillVariants, type FillEmphasis, type Tone } from './Tone';
 
-/** Barra apilada por tonos (U-3, contrato DS 2026-11-21 §5.4). Sin leyenda en v1.0. */
+/**
+ * Barra apilada por tonos (U-3, contrato DS 2026-11-21 §5.4). Sin leyenda en v1.0.
+ * Segmentos contiguos se separan por forma (`gap-0.5`), no solo por color (contrato 2026-12-08 §3.5bis).
+ */
 export interface StackedBarSegment {
   key: string;
   label: string;
@@ -39,7 +42,7 @@ export function StackedBar({
       role="img"
       aria-label={name}
       className={cn(
-        'flex w-full gap-0.5 overflow-hidden rounded-full bg-gray-100 dark:bg-dark-surface-3',
+        'flex w-full gap-0.5 overflow-hidden rounded-full bg-iwana-neutral-100 dark:bg-dark-surface-3',
         size === 'sm' ? 'h-2' : 'h-2.5',
         className,
       )}

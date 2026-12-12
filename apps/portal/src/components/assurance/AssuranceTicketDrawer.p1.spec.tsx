@@ -198,7 +198,9 @@ describe('AssuranceTicketDrawer P1 — propiedades y vocabulario (§3 C, §4)', 
     // Área vive solo en la cabecera (añadido aprobado 2026-11-16): su vacío se lee en el control.
     const area = within(dialog).getByRole('combobox', { name: 'Área' });
     expect(area.textContent?.trim()).toBe('Sin área');
-    expect(area.className).toContain('text-gray-500');
+    // contrato 2026-12-08 §3.2/§2.8: el valor vacío del campo va en texto neutro `neutral-700`
+    // token exacto: un `toContain` sobre el string también acierta con variantes (`dark:`, `hover:`).
+    expect(area.className.split(/\s+/)).toContain('text-iwana-neutral-700');
   });
 
   // Spec 2026-11-20 §3 A: un panel con Estado y asignación, Visita y orden de trabajo, Datos del

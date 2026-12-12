@@ -675,9 +675,39 @@ test.describe('Portal settings access UI', () => {
     expect(backBox!.y + backBox!.height).toBeLessThanOrEqual(844);
   });
 
+  test.describe('con puntero grueso', () => {
+    // contrato DS §3.1 v2.32 (D3): `Button` md pasa de 40 a 44 px con `pointer-coarse`.
+    test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+
+    test('Crear perfil y Usar este perfil miden 44 px', async ({ page }) => {
+      await setupAccessUiMocks(page, {
+        includeCustomProfiles: false,
+        includeFullSuggestedCatalog: true,
+      });
+      await seedAdminSession(page);
+      await openAccessSettings(page);
+      await page.waitForLoadState('networkidle');
+      expect(await page.evaluate(() => matchMedia('(pointer: coarse)').matches)).toBe(true);
+
+      const create = page.getByRole('button', { name: 'Crear perfil' }).first();
+      await create.scrollIntoViewIfNeeded();
+      expect((await create.boundingBox())?.height).toBe(44);
+
+      await create.click();
+      const peek = page.getByRole('dialog');
+      await peek
+        .getByRole('button', { name: /Ver lo que permite / })
+        .first()
+        .click();
+      const useThisProfile = peek.getByRole('button', { name: 'Usar este perfil' });
+      await expect(useThisProfile).toBeVisible();
+      expect((await useThisProfile.boundingBox())?.height).toBe(44);
+    });
+  });
+
   for (const viewport of viewports) {
     for (const theme of themes) {
-      test(`cumple overflow, target 44px, axe y captura en ${viewport.name} ${theme}`, async ({
+      test(`cumple overflow, alto de Button md con ratón, axe y captura en ${viewport.name} ${theme}`, async ({
         page,
       }) => {
         test.setTimeout(60_000);
@@ -695,7 +725,9 @@ test.describe('Portal settings access UI', () => {
         const createButton = page.getByRole('button', { name: 'Crear perfil' }).first();
         await createButton.scrollIntoViewIfNeeded();
         const createProfileBox = await createButton.boundingBox();
-        expect(createProfileBox?.height).toBeGreaterThanOrEqual(44);
+        // contrato DS §3.1 v2.32 (D3): `Button` md mide 40 px con puntero fino y 44 solo con `pointer-coarse`;
+        // este contexto es de ratón, así que 40 exacto (un 44 o 48 aquí sería el `min-h-11` o el `lg` retirados).
+        expect(createProfileBox?.height).toBe(40);
 
         const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
         if (results.violations.length > 0) {

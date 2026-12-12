@@ -1,0 +1,300 @@
+// packages/ui/src/components/ListToolbar.tsx
+'use client';
+
+import * as React from 'react';
+import { Check, ChevronDown, Search, SlidersHorizontal } from 'lucide-react';
+import { cn } from '../lib/utils';
+import { Badge } from './Badge';
+import { Button } from './Button';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from './DropdownMenu';
+import { FilterChip } from './FilterChip';
+import { Input } from './Input';
+import { SegmentedControl } from './SegmentedControl';
+import { Select } from './Select';
+import type { TableDensity } from './Table';
+
+const SEARCH_DEBOUNCE_MS = 200;
+
+export interface ListToolbarSearch {
+  /** Valor vigente en la URL. */
+  value: string;
+  /** Se llama tras 200 ms sin teclear; la pantalla vuelve a página 1 y limpia la selección. */
+  onSearchChange: (value: string) => void;
+  /** Nombre accesible del buscador: «Buscar suscriptor». */
+  label: string;
+  /** Lo que busca: «Nombre, documento, teléfono o correo». */
+  placeholder?: string;
+  /** Para devolverle el foco tras «Limpiar filtros». */
+  inputRef?: React.Ref<HTMLInputElement>;
+}
+
+export interface ListToolbarStatusOption {
+  value: string;
+  label: string;
+  /** Conteo del estado; se conserva mientras el listado carga. */
+  count?: number;
+  /** Debe empezar por el texto visible (2.5.3): «Activos, 14 suscriptores». */
+  ariaLabel?: string;
+}
+
+export interface ListToolbarStatusFilter {
+  /** Nombre del grupo: «Filtrar por estado». */
+  label: string;
+  options: readonly ListToolbarStatusOption[];
+  value: string;
+  onValueChange: (value: string) => void;
+}
+
+export interface ListToolbarMoreFilters {
+  /** Filtros **secundarios** activos; el badge se oculta en 0. */
+  activeCount: number;
+  /** Abre el panel «Más filtros» (`OperationalSidePeek`, de la pantalla). */
+  onOpen: () => void;
+  buttonRef?: React.Ref<HTMLButtonElement>;
+}
+
+export interface ListToolbarSortOption {
+  value: string;
+  label: string;
+}
+
+export interface ListToolbarSort {
+  /** Opciones del dominio: «Más recientes primero», «Nombre, A a Z». */
+  options: readonly ListToolbarSortOption[];
+  value: string;
+  onValueChange: (value: string) => void;
+}
+
+export interface ListToolbarProps {
+  search?: ListToolbarSearch;
+  statusFilter?: ListToolbarStatusFilter;
+  moreFilters?: ListToolbarMoreFilters;
+  sort?: ListToolbarSort;
+  /** Densidad de filas (solo desde `md`: bajo `md` no hay tabla). La persistencia es de la pantalla. */
+  density?: { value: TableDensity; onValueChange: (value: TableDensity) => void };
+  /**
+   * Listado cargando: deshabilita «Más filtros», orden y densidad. El buscador y los chips no se
+   * deshabilitan: el primero perdería el foco al teclear y los conteos se conservan (§3.15).
+   */
+  busy?: boolean;
+  className?: string;
+}
+
+const DENSITY_OPTIONS = [
+  { value: 'comfy', label: 'Cómoda' },
+  { value: 'compact', label: 'Compacta' },
+] as const;
+
+function SearchField({ search }: { search: ListToolbarSearch }) {
+  const { value, onSearchChange } = search;
+  const [draft, setDraft] = React.useState(value);
+  const timer = React.useRef<number | undefined>(undefined);
+  const lastEmitted = React.useRef(value);
+
+  // Un cambio externo (p. ej. «Limpiar filtros») reemplaza el borrador; el eco del propio valor emitido no.
+  React.useEffect(() => {
+    if (value === lastEmitted.current) return;
+    window.clearTimeout(timer.current);
+    lastEmitted.current = value;
+    setDraft(value);
+  }, [value]);
+  React.useEffect(() => () => window.clearTimeout(timer.current), []);
+
+  return (
+    <Input
+      ref={search.inputRef}
+      type="search"
+      size="md"
+      aria-label={search.label}
+      {...(search.placeholder ? { placeholder: search.placeholder } : {})}
+      autoComplete="off"
+      startIcon={<Search className="size-4" />}
+      containerClassName="relative min-w-0 flex-1 basis-64"
+      value={draft}
+      onChange={(event) => {
+        const next = event.target.value;
+        setDraft(next);
+        window.clearTimeout(timer.current);
+        timer.current = window.setTimeout(() => {
+          lastEmitted.current = next;
+          onSearchChange(next);
+        }, SEARCH_DEBOUNCE_MS);
+      }}
+    />
+  );
+}
+
+/** Orden desde `md`: menú de `menuitemradio` con check; el foco inicial va a la opción marcada. */
+function SortMenu({ sort, busy }: { sort: ListToolbarSort; busy: boolean }) {
+  const [open, setOpen] = React.useState(false);
+  const menuRef = React.useRef<HTMLDivElement | null>(null);
+
+  React.useEffect(() => {
+    if (!open) return;
+    const frame = window.requestAnimationFrame(() =>
+      menuRef.current?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus(),
+    );
+    return () => window.cancelAnimationFrame(frame);
+  }, [open]);
+
+  // `DropdownMenu` mueve el foco solo entre `menuitem`: las flechas de `menuitemradio` son de este menú.
+  const onKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    const items = Array.from(
+      event.currentTarget.querySelectorAll<HTMLElement>('[role="menuitemradio"]'),
+    );
+    const current = items.indexOf(document.activeElement as HTMLElement);
+    const last = items.length - 1;
+    const next =
+      event.key === 'ArrowDown'
+        ? (current + 1) % items.length
+        : event.key === 'ArrowUp'
+          ? current <= 0
+            ? last
+            : current - 1
+          : event.key === 'Home'
+            ? 0
+            : event.key === 'End'
+              ? last
+              : -1;
+    if (next < 0 || items.length === 0) return;
+    event.preventDefault();
+    items[next]?.focus();
+  };
+
+  return (
+    <DropdownMenu open={open} onOpenChange={setOpen}>
+      <DropdownMenuTrigger asChild>
+        <Button
+          type="button"
+          variant="secondary"
+          size="md"
+          disabled={busy}
+          className="max-md:hidden"
+        >
+          Ordenar
+          <ChevronDown aria-hidden="true" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent ref={menuRef} width="w-64" onKeyDown={onKeyDown}>
+        {sort.options.map((option) => {
+          const checked = option.value === sort.value;
+          return (
+            <DropdownMenuItem
+              key={option.value}
+              role="menuitemradio"
+              aria-checked={checked}
+              onClick={() => sort.onValueChange(option.value)}
+            >
+              {option.label}
+              {checked ? <Check aria-hidden="true" className="ml-auto" /> : null}
+            </DropdownMenuItem>
+          );
+        })}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+/**
+ * Barra de herramientas del listado (contrato DS 2026-12-08 §3.15 «ListToolbar»): buscador con
+ * debounce de 200 ms, «Más filtros» con conteo, orden (menú desde `md`, `Select` «Ordenar por» bajo
+ * `md`, las mismas opciones), chips de estado (siempre exactamente uno pulsado) y densidad. El
+ * estado vive en la URL de la pantalla y llega por callbacks; la franja de filtros activos y el
+ * orden vigente son de `TableResultsStrip`.
+ */
+function ListToolbar({
+  search,
+  statusFilter,
+  moreFilters,
+  sort,
+  density,
+  busy = false,
+  className,
+}: ListToolbarProps) {
+  return (
+    <div className={cn('flex flex-col gap-3 px-4 py-4 md:px-5', className)}>
+      <div className="flex flex-wrap items-center gap-2">
+        {search ? <SearchField search={search} /> : null}
+        {moreFilters ? (
+          <Button
+            ref={moreFilters.buttonRef}
+            type="button"
+            variant="secondary"
+            size="md"
+            aria-haspopup="dialog"
+            disabled={busy}
+            onClick={moreFilters.onOpen}
+          >
+            <SlidersHorizontal aria-hidden="true" />
+            Más filtros
+            {moreFilters.activeCount > 0 ? (
+              <>
+                <Badge variant="primary" aria-hidden="true">
+                  {moreFilters.activeCount}
+                </Badge>
+                <span className="sr-only">
+                  , {moreFilters.activeCount} {moreFilters.activeCount === 1 ? 'activo' : 'activos'}
+                </span>
+              </>
+            ) : null}
+          </Button>
+        ) : null}
+        {sort ? (
+          <>
+            <SortMenu sort={sort} busy={busy} />
+            <div className="min-w-40 flex-1 md:hidden">
+              <Select
+                aria-label="Ordenar por"
+                disabled={busy}
+                value={sort.value}
+                options={sort.options.map((option) => ({ ...option }))}
+                onChange={(event) => sort.onValueChange(event.target.value)}
+              />
+            </div>
+          </>
+        ) : null}
+        {density ? (
+          <SegmentedControl
+            aria-label="Densidad de filas"
+            size="sm"
+            shape="pill"
+            className="max-md:hidden"
+            disabled={busy}
+            options={DENSITY_OPTIONS}
+            value={density.value}
+            onValueChange={(next) => density.onValueChange(next as TableDensity)}
+          />
+        ) : null}
+      </div>
+      {statusFilter ? (
+        <div role="group" aria-label={statusFilter.label} className="flex flex-wrap gap-2">
+          {statusFilter.options.map((option) => {
+            const pressed = option.value === statusFilter.value;
+            return (
+              <FilterChip
+                key={option.value}
+                pressed={pressed}
+                {...(option.count !== undefined ? { count: option.count } : {})}
+                {...(option.ariaLabel ? { 'aria-label': option.ariaLabel } : {})}
+                // Pulsar el activo no lo apaga: siempre hay exactamente uno.
+                onClick={() => {
+                  if (!pressed) statusFilter.onValueChange(option.value);
+                }}
+              >
+                {option.label}
+              </FilterChip>
+            );
+          })}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+ListToolbar.displayName = 'ListToolbar';
+
+export { ListToolbar };

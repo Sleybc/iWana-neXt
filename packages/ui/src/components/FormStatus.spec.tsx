@@ -65,7 +65,7 @@ describe('FormStatus', () => {
 
     expect(html).toContain('id="form-estado"');
     expect(html).toContain('mt-2');
-    expect(html).toContain('border-red-200');
+    expect(html).toContain('border-l-error-500');
   });
 
   it('autoDismissMs con error no rompe el render (el error no se auto-oculta)', () => {

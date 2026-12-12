@@ -156,12 +156,7 @@ export function MfaSetupForm() {
         >
           {errorMessage}
         </div>
-        <Button
-          type="button"
-          size="lg"
-          className="w-full"
-          onClick={() => router.replace('/auth/login')}
-        >
+        <Button type="button" className="w-full" onClick={() => router.replace('/auth/login')}>
           Volver al inicio de sesión
         </Button>
       </div>
@@ -236,7 +231,6 @@ export function MfaSetupForm() {
 
       <Button
         type="submit"
-        size="lg"
         loading={loading}
         disabled={code.length !== 6 || loading}
         className="w-full"

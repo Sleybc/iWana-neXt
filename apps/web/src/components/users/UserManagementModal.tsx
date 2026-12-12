@@ -803,7 +803,6 @@ export function UserManagementModal({
                         type="button"
                         variant="destructive"
                         onClick={() => setPendingConfirm('delete')}
-                        size="default"
                         loading={isDeleting}
                         disabled={isPrincipalAdmin}
                       >
@@ -818,7 +817,7 @@ export function UserManagementModal({
                     </div>
                   )}
                   {!isAdminTarget && (
-                    <Button type="submit" size="lg" loading={isSaving}>
+                    <Button type="submit" loading={isSaving}>
                       Guardar cambios
                     </Button>
                   )}

@@ -242,7 +242,9 @@ describe('ExpedienteSections', () => {
     expect(sectionShell).toHaveClass('border-gray-200');
     expect(sectionShell).toHaveClass('shadow-iwana-soft');
     expect(saveButton).toHaveClass('bg-iwana-primary');
-    expect(saveButton).not.toHaveClass('rounded-xl');
+    // contrato 2026-12-08 §3.1: el botón deja de ser píldora (`rounded-full` → `rounded-xl`)
+    expect(saveButton).toHaveClass('rounded-xl');
+    expect(saveButton).not.toHaveClass('rounded-full');
   });
 
   it('habilita «Guardar cambios» solo en la sección con cambios y ofrece «Descartar»', () => {

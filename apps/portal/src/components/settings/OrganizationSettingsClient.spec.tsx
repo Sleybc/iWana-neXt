@@ -782,7 +782,8 @@ describe('OrganizationSettingsClient', () => {
     const table = await screen.findByRole('table');
     expect(within(table).getByRole('row', { name: /Sede centro/i })).toBeInTheDocument();
     expect(within(table).getByText('Activa')).toHaveClass('text-success-700');
-    expect(within(table).getByText('Gestión administrativa')).toHaveClass('text-gray-600');
+    // contrato 2026-12-08 §3.11: Badge neutral en tokens (texto neutral-800)
+    expect(within(table).getByText('Gestión administrativa')).toHaveClass('text-iwana-neutral-800');
   });
 
   it('confirms site deactivation in an iWana dialog', async () => {

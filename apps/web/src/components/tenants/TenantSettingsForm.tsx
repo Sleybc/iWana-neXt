@@ -414,7 +414,7 @@ export function TenantSettingsForm({ tenantId }: { tenantId: string }) {
             </FormPanel>
 
             <div className="flex justify-end">
-              <Button type="submit" size="lg" loading={settingsForm.formState.isSubmitting}>
+              <Button type="submit" loading={settingsForm.formState.isSubmitting}>
                 Guardar configuración
               </Button>
             </div>
@@ -590,7 +590,7 @@ export function TenantSettingsForm({ tenantId }: { tenantId: string }) {
             </FormPanel>
 
             <div className="flex justify-end">
-              <Button type="submit" size="lg" loading={businessForm.formState.isSubmitting}>
+              <Button type="submit" loading={businessForm.formState.isSubmitting}>
                 Guardar datos de empresa
               </Button>
             </div>
@@ -639,7 +639,6 @@ export function TenantSettingsForm({ tenantId }: { tenantId: string }) {
             <Button
               type="button"
               variant="destructive"
-              size="lg"
               onClick={() => setDeleteConfirmOpen(true)}
               className="w-full md:w-auto"
             >

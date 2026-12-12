@@ -54,6 +54,10 @@ const TENANTS: WebTenantMock[] = [
   tenant('emp-e', 'Empresa Épsilon', 'PROVISIONING', 5),
   tenant('emp-f', 'Empresa Zeta', 'ACTIVE', 6),
   tenant('emp-g', 'Empresa Eta', 'ACTIVE', 7),
+  // Más antiguas que las demás: completan las 5 filas de empresa que el resumen reporta en `attention`
+  // y, con la fila de colas, hacen que la cola traiga 6 y no 4 (§3.33 v2.32: el tope de 4 solo se prueba con más de 4).
+  tenant('emp-h', 'Empresa Theta', 'SUSPENDED', 8),
+  tenant('emp-i', 'Empresa Iota', 'PROVISIONING_FAILED', 9),
 ];
 
 /** 12 meses de altas y bajas (52 y 14); el mes en curso (último) da neto +3. */
@@ -138,6 +142,19 @@ function blocks(page: Page) {
   };
 }
 
+/**
+ * §3.33 v2.32: la cola muestra 4 filas y el resto queda tras «Ver los N restantes». La fixture trae 6,
+ * así que los casos que buscan una fila concreta la despliegan primero. Espera a que la cola termine de
+ * cargar y a que el botón exista: si no aparece, el caso falla en vez de seguir con la cola plegada.
+ */
+async function expandQueue(page: Page) {
+  const { queue } = blocks(page);
+  await expect(queue).not.toHaveAttribute('aria-busy', 'true');
+  const more = queue.getByRole('button', { name: /^Ver (el restante|los \d+ restantes)$/ });
+  await expect(more).toBeVisible();
+  await more.click();
+}
+
 /** Gráfica de barras «Altas y bajas» de la tendencia (su leyenda dice «Bajas»). */
 function flowFigure(trend: Locator): Locator {
   return trend.locator('figure').filter({ hasText: 'Bajas' });
@@ -216,19 +233,36 @@ test.describe('Centro de control — pulso de plataforma (datos completos)', () 
   }) => {
     await loginToPulse(page);
     const rows = blocks(page).queue.getByRole('listitem').getByRole('link');
-    const labels = await rows.evaluateAll((els) => els.map((el) => el.getAttribute('aria-label')));
-    expect(labels.length).toBeGreaterThan(0);
-    expect(labels.length).toBeLessThanOrEqual(6);
-    const firstAttention = labels.findIndex((label) => label?.startsWith('Atención:'));
-    const lastAtRisk = labels.map((l) => l?.startsWith('En riesgo:')).lastIndexOf(true);
-    expect(lastAtRisk, 'hay al menos una fila En riesgo').toBeGreaterThanOrEqual(0);
-    expect(firstAttention, 'hay al menos una fila Atención').toBeGreaterThan(lastAtRisk);
+    // contrato 2026-12-08 §3.33: el enlace se llama «{acción}: {asunto}»; severidad y empresa viven en el texto de la fila
+    const rowTexts = () =>
+      rows.evaluateAll((els) => els.map((el) => el.closest('li')?.textContent?.trim() ?? null));
+    const expectSeverityOrder = (labels: Array<string | null>) => {
+      const firstAttention = labels.findIndex((label) => label?.startsWith('Atención:'));
+      const lastAtRisk = labels.map((l) => l?.startsWith('En riesgo:')).lastIndexOf(true);
+      expect(lastAtRisk, 'hay al menos una fila En riesgo').toBeGreaterThanOrEqual(0);
+      expect(firstAttention, 'hay al menos una fila Atención').toBeGreaterThan(lastAtRisk);
+    };
+
+    // contrato DS §3.33 v2.32: exactamente cuatro filas visibles por defecto; la fixture trae 6, así que un regreso a 6 rompe esta igualdad
+    const labels = await rowTexts();
+    expect(labels).toHaveLength(4);
+    expectSeverityOrder(labels);
     expect(labels[0]).toContain('Empresa Beta');
 
     await expect(rows.first()).toHaveAttribute('href', '/tenants/emp-b/settings');
     await expect(
-      blocks(page).queue.getByRole('link', { name: /^Atención: .*Empresa Alfa/ }),
+      blocks(page)
+        .queue.getByRole('listitem')
+        .filter({ hasText: /Atención: .*Empresa Alfa/ })
+        .getByRole('link'),
     ).toHaveAttribute('href', '/tenants/emp-a/settings');
+
+    // Desplegada, las 6 filas conservan el orden En riesgo → Atención (§3.33 v2.32: el resto va tras «Ver los N restantes»).
+    await expandQueue(page);
+    const expanded = await rowTexts();
+    expect(expanded).toHaveLength(6);
+    expect(expanded.slice(0, 4)).toEqual(labels);
+    expectSeverityOrder(expanded);
   });
 
   // Fase 4 (ADR-114 §6): la visibilidad de P4 por rol la cubre web-centro-control-uso-empresa.spec.ts.
@@ -323,12 +357,17 @@ test.describe('Centro de control — pulso de plataforma (datos completos)', () 
     const sidebarLink = page
       .getByRole('navigation', { name: 'Menú principal' })
       .getByRole('link', { name: 'Usuarios internos' });
+    const queueLink = page.getByRole('link', {
+      name: 'Ver: 2 usuarios sin verificación en dos pasos',
+    });
     for (const link of [
       team,
-      page.getByRole('link', { name: /Atención: 2 usuarios sin verificación en dos pasos/ }),
+      queueLink,
       users.getByRole('link', { name: 'Ver usuarios' }),
       sidebarLink,
     ]) {
+      // §3.33 v2.32: con 6 filas, la de usuarios sin verificación queda tras «Ver los N restantes»; al volver, la cola se pliega.
+      if (link === queueLink) await expandQueue(page);
       await link.click();
       await expectDirectory();
       await expect(sidebarLink).toHaveAttribute('aria-current', 'page');
@@ -831,7 +870,8 @@ test.describe('Centro de control — durante la carga (CA-PP-04)', () => {
     await expect(pulse).toBeVisible();
     await expect(pulse).not.toContainText(/\d/);
     await expect(queue).toHaveAttribute('aria-busy', 'true');
-    await expect(queue.getByRole('listitem')).toHaveCount(0);
+    // §3.33 v2.32: el esqueleto son cuatro `li` sin enlace; una fila real siempre trae su enlace.
+    await expect(queue.getByRole('link')).toHaveCount(0);
     await expect(queue.getByText('Todo al día')).toHaveCount(0);
   });
 });
@@ -1030,9 +1070,10 @@ test.describe('Centro de control — disponibilidad y colas P2 (CA-PP3-01/02/03)
     }
     // Hay fallidos: el rótulo es «Con fallos» y la cola de atención enlaza al bloque.
     await expect(area.getByText('Con fallos', { exact: true })).toBeVisible();
+    await expandQueue(page); // §3.33 v2.32: la fila de colas es la 5.ª o la 6.ª de la cola
     await expect(
       page.getByRole('link', {
-        name: /389 trabajos fallidos en 72 h\. Colas de trabajo · 2 colas/,
+        name: 'Ver: 389 trabajos fallidos en 72 h',
       }),
     ).toHaveAttribute('href', '#colas-de-trabajo');
   });
@@ -1447,9 +1488,10 @@ test.describe('Centro de control — fallidos en 72 h menores que el total (§8.
 
   test('el aviso dice 12 en 72 h y la fila muestra «389 en total»', async ({ page }) => {
     await loginToPulse(page);
+    await expandQueue(page); // §3.33 v2.32: la fila de colas es la 5.ª o la 6.ª de la cola
     await expect(
       page.getByRole('link', {
-        name: /12 trabajos fallidos en 72 h\. Colas de trabajo · 1 cola/,
+        name: 'Ver: 12 trabajos fallidos en 72 h',
       }),
     ).toHaveAttribute('href', '#colas-de-trabajo');
     await expect(page.getByRole('link', { name: /389 trabajos fallidos/ })).toHaveCount(0);
@@ -1478,6 +1520,10 @@ test.describe('Centro de control — solo fallidos históricos (§8.0)', () => {
     const area = page.getByRole('region', { name: 'Colas de trabajo' });
     await expect(area.getByText('Sin novedad en la única cola.', { exact: true })).toBeVisible();
     await expect(area.getByText('Con fallos', { exact: true })).toHaveCount(0);
+    // §3.33 v2.32: la cola trae 6 filas (5 empresas y usuarios sin verificación) y solo 4 se ven plegadas;
+    // se despliega para que los dos `toHaveCount(0)` siguientes recorran todas, no solo las visibles.
+    await expandQueue(page);
+    await expect(blocks(page).queue.getByRole('listitem')).toHaveCount(6);
     await expect(page.getByRole('link', { name: /trabajos? fallidos?/ })).toHaveCount(0);
     await expect(page.getByRole('link', { name: /Colas de trabajo ·/ })).toHaveCount(0);
   });

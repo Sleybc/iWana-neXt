@@ -255,7 +255,7 @@ export default function ChangePasswordPage() {
             </div>
           )}
 
-          <Button type="submit" size="lg" className="mt-2 w-full" loading={isSubmitting}>
+          <Button type="submit" className="mt-2 w-full" loading={isSubmitting}>
             {isSubmitting ? (
               'Guardando cambios'
             ) : (

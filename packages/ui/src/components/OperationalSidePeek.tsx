@@ -5,6 +5,7 @@ import { Button } from './Button';
 import { ModalLayer } from './ModalLayer';
 import { overlayEdgeClassName } from './ModalLayer';
 import { cn } from '../lib/utils';
+import { useLayerStack } from '../lib/layer-stack';
 import { useDeferredInitialFocus } from '../hooks/use-deferred-initial-focus';
 
 export interface OperationalSidePeekProps {
@@ -43,7 +44,6 @@ export function OperationalSidePeek({
   const titleId = useId();
   const descriptionId = useId();
   const panelRef = useRef<HTMLElement>(null);
-  const previousFocusRef = useRef<HTMLElement | null>(null);
   const onOpenChangeRef = useRef(onOpenChange);
   const onBeforeCloseRef = useRef(onBeforeClose);
   const scheduleInitialFocus = useDeferredInitialFocus();
@@ -71,37 +71,22 @@ export function OperationalSidePeek({
 
   useEffect(() => {
     if (!open) return;
-    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    previousFocusRef.current = opener;
-    const fallbackFocusTarget = returnFocusFallbackRef?.current ?? null;
     const explicitTarget = initialFocusRef?.current;
     const focusTarget = explicitTarget ?? focusables()[0] ?? panelRef.current;
     const cancelInitialFocus = scheduleInitialFocus(focusTarget);
-    document.body.classList.add('overflow-hidden');
     return () => {
       cancelInitialFocus();
-      document.body.classList.remove('overflow-hidden');
-      const previousFocus = previousFocusRef.current;
-      const canRestorePreviousFocus =
-        previousFocus?.isConnected &&
-        previousFocus !== document.body &&
-        previousFocus !== document.documentElement;
-      const focusTarget = canRestorePreviousFocus
-        ? previousFocus
-        : (fallbackFocusTarget ?? previousFocus);
-      focusTarget?.focus();
     };
-  }, [focusables, initialFocusRef, open, returnFocusFallbackRef, scheduleInitialFocus]);
+  }, [focusables, initialFocusRef, open, scheduleInitialFocus]);
+
+  // Registro de capas compartido (§3.16): Escape cierra solo la capa superior y el candado de
+  // scroll cuenta las capas apiladas.
+  const layer = useLayerStack(open, () => void requestClose(), returnFocusFallbackRef);
 
   useEffect(() => {
     if (!open) return;
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        void requestClose();
-        return;
-      }
-      if (event.key !== 'Tab') return;
+      if (event.key !== 'Tab' || !layer.isTop()) return;
       const items = focusables();
       const panel = panelRef.current;
       if (!panel || items.length === 0) {
@@ -122,7 +107,7 @@ export function OperationalSidePeek({
     };
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [focusables, open, requestClose]);
+  }, [focusables, layer, open]);
 
   if (!open) return null;
 

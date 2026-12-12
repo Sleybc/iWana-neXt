@@ -1553,7 +1553,7 @@ export function DashboardClient() {
           title="No pudimos verificar tu acceso"
           description="Intenta nuevamente en unos segundos. Si el problema continúa, contacta a un administrador."
           action={
-            <Button type="button" variant="link" size="lg" className="min-h-11" onClick={retry}>
+            <Button type="button" variant="link" onClick={retry}>
               Reintentar
             </Button>
           }

@@ -688,13 +688,7 @@ function OrganizationSettingsClientInner() {
           title="No fue posible completar la operación"
           description={error}
           action={
-            <Button
-              type="button"
-              variant="link"
-              size="lg"
-              className="min-h-11"
-              onClick={() => void loadOrganization()}
-            >
+            <Button type="button" variant="link" onClick={() => void loadOrganization()}>
               <RefreshCcw className="h-4 w-4" aria-hidden={true} />
               Reintentar
             </Button>
@@ -732,13 +726,7 @@ function OrganizationSettingsClientInner() {
           description={sitesError}
           action={
             canRead ? (
-              <Button
-                type="button"
-                variant="link"
-                size="lg"
-                className="min-h-11"
-                onClick={() => void loadSites()}
-              >
+              <Button type="button" variant="link" onClick={() => void loadSites()}>
                 <RefreshCcw className="h-4 w-4" aria-hidden={true} />
                 {ORGANIZATION_SETTINGS_COPY.retrySitesAction}
               </Button>
@@ -764,8 +752,6 @@ function OrganizationSettingsClientInner() {
             <Button
               type="button"
               variant="link"
-              size="lg"
-              className="min-h-11"
               onClick={() => {
                 retryPermissions();
                 void loadOrganization();
@@ -784,7 +770,7 @@ function OrganizationSettingsClientInner() {
           description={ORGANIZATION_SETTINGS_COPY.sitesPanelDescription}
           actions={
             canManageSites && sites.length > 0 && !isSitesInitialLoading ? (
-              <Button type="button" size="lg" onClick={openCreateDialog}>
+              <Button type="button" onClick={openCreateDialog}>
                 <Plus className="h-4 w-4" aria-hidden={true} />
                 {ORGANIZATION_SETTINGS_COPY.createSiteAction}
               </Button>
@@ -807,7 +793,7 @@ function OrganizationSettingsClientInner() {
               }
               action={
                 canManageSites ? (
-                  <Button type="button" size="lg" onClick={openCreateDialog}>
+                  <Button type="button" onClick={openCreateDialog}>
                     {ORGANIZATION_SETTINGS_COPY.createFirstSiteAction}
                   </Button>
                 ) : undefined
@@ -895,7 +881,6 @@ function OrganizationSettingsClientInner() {
                                     type="button"
                                     variant="secondary"
                                     size="sm"
-                                    className="min-h-11"
                                     onClick={() => void openEditDialog(site.id)}
                                   >
                                     {ORGANIZATION_SETTINGS_COPY.editSiteAction}
@@ -906,7 +891,6 @@ function OrganizationSettingsClientInner() {
                                       type="button"
                                       variant="ghost"
                                       size="sm"
-                                      className="min-h-11"
                                       onClick={() => requestSiteDeactivation(site)}
                                     >
                                       {ORGANIZATION_SETTINGS_COPY.deactivateSiteAction}
@@ -975,10 +959,10 @@ function OrganizationSettingsClientInner() {
             ) : null}
             <Tabs value={dialogTab} onValueChange={setDialogTab}>
               <TabsList className="grid w-full grid-cols-2">
-                <TabsTrigger value="informacion" className="min-h-11">
+                <TabsTrigger value="informacion">
                   {ORGANIZATION_SETTINGS_COPY.informationTab}
                 </TabsTrigger>
-                <TabsTrigger value="servicios" className="min-h-11">
+                <TabsTrigger value="servicios">
                   {ORGANIZATION_SETTINGS_COPY.servicesTab}
                 </TabsTrigger>
               </TabsList>
@@ -1145,11 +1129,11 @@ function OrganizationSettingsClientInner() {
 
             <div className="flex justify-end gap-3">
               <DialogClose asChild>
-                <Button type="button" variant="ghost" className="min-h-11">
+                <Button type="button" variant="ghost">
                   Cancelar
                 </Button>
               </DialogClose>
-              <Button type="submit" size="lg" disabled={isSaving}>
+              <Button type="submit" disabled={isSaving}>
                 {editingSiteId ? 'Guardar cambios' : 'Crear sede'}
               </Button>
             </div>
@@ -1183,7 +1167,6 @@ function OrganizationSettingsClientInner() {
             <Button
               type="button"
               variant="ghost"
-              className="min-h-11"
               disabled={isDeactivating}
               onClick={closeDeactivationDialog}
             >
@@ -1192,7 +1175,6 @@ function OrganizationSettingsClientInner() {
             <Button
               type="button"
               variant="destructive"
-              className="min-h-11"
               loading={isDeactivating}
               disabled={isDeactivating}
               onClick={() => void confirmSiteDeactivation()}

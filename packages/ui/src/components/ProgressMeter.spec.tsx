@@ -2,7 +2,9 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it } from '@jest/globals';
+import { MetricCard } from './MetricCard';
 import { ProgressMeter } from './ProgressMeter';
+import { PulseStrip } from './PulseStrip';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -41,5 +43,27 @@ describe('ProgressMeter', () => {
     expect(bar?.getAttribute('value')).toBe('100');
     expect(bar?.className).toMatch(/\bh-2\b/);
     expect(container.textContent).toBe('');
+  });
+
+  // §3.5bis: el hueco `visual` es flex; sin `w-full` la barra compact colapsa a ~2 px.
+  it('compact: el contenedor ocupa todo el ancho dentro del hueco visual de MetricCard y PulseStrip', () => {
+    const meter = <ProgressMeter compact value={40} label="Recaudo" />;
+    act(() => root.render(<MetricCard label="Recaudo" value="40 %" visual={meter} />));
+    expect(container.querySelector('progress')?.parentElement?.className).toMatch(/\bw-full\b/);
+    act(() =>
+      root.render(
+        <PulseStrip
+          ariaLabel="Pulso"
+          labels={{
+            unavailable: 'No disponible',
+            noData: 'Sin datos',
+            retry: 'Reintentar',
+            updating: 'Actualizando',
+          }}
+          cells={[{ id: 'a', label: 'Recaudo', value: 40, state: 'idle', visual: meter }]}
+        />,
+      ),
+    );
+    expect(container.querySelector('progress')?.parentElement?.className).toMatch(/\bw-full\b/);
   });
 });

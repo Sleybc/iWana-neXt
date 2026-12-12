@@ -1021,7 +1021,6 @@ function IncidentsSurface() {
           <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
             <Button
               ref={cancelReportRef}
-              size="lg"
               variant="secondary"
               disabled={saving}
               onClick={() => setReported(null)}
@@ -1029,7 +1028,6 @@ function IncidentsSurface() {
               Cancelar
             </Button>
             <Button
-              size="lg"
               disabled={saving || !reportedAt || !externalReference.trim()}
               onClick={() => void markReported()}
             >

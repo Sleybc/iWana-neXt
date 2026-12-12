@@ -190,11 +190,19 @@ describe('MigrationUispUserNamesImport', () => {
     const { onOutcome } = renderImport();
     await userEvent.setup().upload(screen.getByLabelText(LABEL), csvFile('numero,nombre\n1,Ana\n'));
     await waitFor(() => expect(screen.getByLabelText(LABEL)).toBeDisabled());
-    expect(screen.getByRole('button', { name: /Importar nombres/ })).toBeDisabled();
+    // contrato 2026-12-08 §3.1: `loading` usa aria-disabled + aria-busy, no `disabled`
+    const busyButton = screen.getByRole('button', { name: /Importar nombres/ });
+    expect(busyButton).toHaveAttribute('aria-disabled', 'true');
+    expect(busyButton).toHaveAttribute('aria-busy', 'true');
     expect(onOutcome).not.toHaveBeenCalled();
     await act(async () => finish(RESULT));
     await waitFor(() => expect(screen.getByLabelText(LABEL)).toBeEnabled());
+    // §3.1: terminada la importación el botón vuelve a estar habilitado y sin aria-disabled.
     expect(screen.getByRole('button', { name: 'Importar nombres' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Importar nombres' })).not.toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
     expect(onOutcome).toHaveBeenCalledTimes(1);
   });
 

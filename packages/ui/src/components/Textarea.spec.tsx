@@ -74,14 +74,14 @@ describe('Textarea', () => {
     expect(count.textContent).toBe('3/5 caracteres');
     expect(count.getAttribute('aria-live')).toBe('polite');
     expect(area().getAttribute('aria-describedby')).toBe('t-count');
-    expect(count.className).not.toContain('text-iwana-error-700');
+    expect(count.className).not.toContain('text-error-700');
     const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set;
     act(() => {
       setter?.call(area(), 'abcde');
       area().dispatchEvent(new Event('input', { bubbles: true }));
     });
     expect(byId('t-count')?.textContent).toBe('5/5 caracteres');
-    expect(byId('t-count')?.className).toContain('text-iwana-error-700');
+    expect(byId('t-count')?.className).toContain('text-error-700');
   });
 
   it('cuenta caracteres de un campo no controlado desde defaultValue y onInput', () => {

@@ -234,10 +234,9 @@ export function OperatorContractProfileSection({ canEdit }: OperatorContractProf
             <Button
               type="button"
               variant="link"
-              size="lg"
               // Sobre el fondo rojo de PortalAlert el verde del enlace no llega a 4,5:1;
               // usa el color de título de la alerta de error (WCAG 1.4.3).
-              className="min-h-11 text-red-900 dark:text-red-100"
+              className="text-red-900 dark:text-red-100"
               onClick={() => void load()}
             >
               <RefreshCcw className="h-4 w-4" aria-hidden={true} />
@@ -375,8 +374,7 @@ export function OperatorContractProfileSection({ canEdit }: OperatorContractProf
                     <Button
                       type="button"
                       variant="ghost"
-                      size="lg"
-                      className="min-h-11 md:mt-6"
+                      className="md:mt-6"
                       aria-label={`Quitar medio de atención ${index + 1}`}
                       disabled={isSubmitting}
                       onClick={() => remove(index)}
@@ -392,8 +390,6 @@ export function OperatorContractProfileSection({ canEdit }: OperatorContractProf
                 <Button
                   type="button"
                   variant="outline"
-                  size="lg"
-                  className="min-h-11"
                   disabled={isSubmitting || fields.length >= MAX_CUSTOMER_SERVICE_CHANNELS}
                   onClick={() => append({ kind: 'PHONE', value: '', label: '' })}
                 >
@@ -433,7 +429,6 @@ export function OperatorContractProfileSection({ canEdit }: OperatorContractProf
             {canEdit ? (
               <Button
                 type="submit"
-                size="lg"
                 className="w-full shrink-0 sm:w-auto"
                 loading={isSubmitting}
                 disabled={isSubmitting || !isDirty}

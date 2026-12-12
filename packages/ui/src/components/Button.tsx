@@ -5,83 +5,125 @@ import * as React from 'react';
 import { Slot } from '@radix-ui/react-slot';
 import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from '../lib/utils';
+import { interactiveFocusClassName } from '../focus';
 
 /**
- * Componente Button del sistema de diseño iWana neXt.
- * Variantes: primary (CTA de página y acción de sección/modal — Firma enmienda CTO 2026-07-23),
- * lime (marca/auth/avance explícito; no es el default de header/empty operativo),
- * secondary/outline/ghost, destructive, link.
- * ADR-026: shadcn/ui + CVA. Spec Firma: azul noche = acción principal de página y sección;
- * lima = avance/éxito/completitud fuera del botón filled operativo de listados.
+ * Componente Button del sistema de diseño iWana neXt (contrato DS 2026-12-08 §3.1 y §2.5).
+ * Variantes: primary (CTA de página y acción de sección/modal), secondary (absorbe `outline`),
+ * ghost, destructive, softDestructive, lime (marca/auth/avance explícito; no es CTA operativo) y link.
+ * Tamaños: sm 32 px, md 40 px (defecto), icon, icon-sm; 44 px con puntero grueso (`pointer-coarse`).
+ * Sin sombra en ninguna variante. Foco único `--color-focus` con desfase (§2.4).
+ * ADR-026: shadcn/ui + CVA.
  */
+const secondaryClassName =
+  'border border-iwana-primary-300 bg-white text-iwana-primary hover:border-iwana-primary-500 hover:bg-iwana-primary-50 active:bg-iwana-primary-100 dark:border-iwana-primary-300/40 dark:bg-dark-surface-2 dark:text-iwana-primary-300 dark:hover:border-iwana-primary-300 dark:hover:bg-dark-surface-3 dark:active:bg-dark-surface-4';
+
 const buttonVariants = cva(
-  'inline-flex items-center justify-center gap-2 whitespace-nowrap text-sm font-semibold transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-white disabled:pointer-events-none disabled:cursor-not-allowed dark:focus-visible:ring-iwana-primary-300 dark:focus-visible:ring-offset-dark-surface-2 [&_svg]:pointer-events-none [&_svg]:shrink-0',
+  cn(
+    'inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-xl text-sm font-medium transition-colors duration-150 disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50 aria-busy:cursor-progress [&_svg]:size-4 [&_svg]:shrink-0',
+    interactiveFocusClassName,
+  ),
   {
     variants: {
       variant: {
         // Marca / auth / avance explícito — no es el CTA default de página (enmienda CTO 2026-07-23).
-        // Light: lima AA fondo secondary-700 + texto blanco.
-        lime: 'rounded-full bg-iwana-secondary-700 text-white shadow-sm hover:bg-iwana-secondary-700/90 focus-visible:ring-iwana-secondary-700 active:bg-iwana-secondary-800 disabled:bg-gray-200 disabled:text-gray-500 dark:bg-iwana-secondary dark:text-iwana-primary dark:hover:bg-iwana-secondary-400 dark:focus-visible:ring-iwana-secondary dark:disabled:bg-dark-surface-3 dark:disabled:text-gray-400',
-        // Light: iwana-primary — CTA de página y acciones de sección/modal.
-        // Dark: iwana-primary-500 con texto blanco — contraste ~7:1 (WCAG AA 4.5:1).
-        // El hover usa iwana-primary-600 para conservar AA y distinguirse de la base.
+        lime: 'bg-iwana-secondary-700 text-white hover:bg-iwana-secondary-800 active:bg-iwana-secondary-900 dark:bg-iwana-secondary dark:text-iwana-primary dark:hover:bg-iwana-secondary-400 dark:active:bg-iwana-secondary-300',
+        // CTA de página y acciones de sección/modal. El oscuro sube a primary-500 para 6,97:1.
         primary:
-          'rounded-full bg-iwana-primary text-white shadow-sm hover:bg-iwana-primary-600 focus-visible:ring-iwana-primary active:bg-iwana-primary-800 disabled:bg-gray-200 disabled:text-gray-500 dark:bg-iwana-primary-500 dark:hover:bg-iwana-primary-600 dark:active:bg-iwana-primary-800 dark:disabled:bg-dark-surface-3 dark:disabled:text-gray-400',
-        // Light: borde+texto azul noche, fondo transparente.
-        // Dark: borde+texto iwana-primary-300 — supera WCAG AA sobre dark-surface-2.
-        secondary:
-          'rounded-full border border-iwana-primary/25 bg-white text-iwana-primary hover:border-iwana-primary hover:bg-iwana-primary-50 focus-visible:ring-iwana-primary active:bg-iwana-primary-100 disabled:border-gray-200 disabled:bg-gray-50 disabled:text-gray-400 dark:border-iwana-primary-300/40 dark:bg-dark-surface-2 dark:text-iwana-primary-300 dark:hover:border-iwana-primary-300 dark:hover:bg-dark-surface-3 dark:disabled:border-dark-border dark:disabled:bg-dark-surface-3 dark:disabled:text-gray-400',
-        outline:
-          'rounded-xl border border-gray-300 bg-white hover:bg-gray-100 hover:text-gray-900 disabled:border-gray-200 disabled:bg-gray-50 disabled:text-gray-400 dark:border-dark-border-2 dark:bg-dark-surface-3 dark:hover:bg-dark-surface-2 dark:text-white dark:hover:text-gray-50 dark:disabled:border-dark-border dark:disabled:bg-dark-surface-3 dark:disabled:text-gray-400 focus-visible:ring-iwana-primary',
-        // Dark: texto e icono en gris claro visible.
+          'bg-iwana-primary text-white hover:bg-iwana-primary-600 active:bg-iwana-primary-800 dark:bg-iwana-primary-500 dark:hover:bg-iwana-primary-600 dark:active:bg-iwana-primary-800',
+        secondary: secondaryClassName,
+        // Alias de `secondary` durante un ciclo (§3.1); se retira con la ola 6.
+        outline: secondaryClassName,
         ghost:
-          'rounded-full text-gray-700 hover:bg-gray-100 focus-visible:ring-iwana-primary disabled:text-gray-400 dark:text-gray-300 dark:hover:bg-dark-surface-3 dark:disabled:text-gray-400',
-        // Rojo funciona bien en ambos modos — aclarar hover en dark.
-        destructive:
-          'rounded-full bg-red-600 text-white shadow-sm hover:bg-red-700 focus-visible:ring-red-600 active:bg-red-800 disabled:bg-red-100 disabled:text-red-400 dark:bg-red-500 dark:hover:bg-red-400 dark:disabled:bg-dark-surface-3 dark:disabled:text-red-400',
+          'text-iwana-neutral-800 hover:bg-iwana-neutral-100 hover:text-iwana-primary active:bg-iwana-neutral-200 dark:text-iwana-neutral-300 dark:hover:bg-dark-surface-3 dark:hover:text-white dark:active:bg-dark-surface-4',
+        // `error-*` no tiene escalón 800: active = hover.
+        destructive: 'bg-error-600 text-white hover:bg-error-700 active:bg-error-700',
         softDestructive:
-          'rounded-full border border-red-200 bg-white text-red-600 hover:bg-red-50 focus-visible:ring-red-500 active:bg-red-100 disabled:border-red-100 disabled:bg-red-50 disabled:text-red-300 dark:border-red-500/30 dark:bg-dark-surface-2 dark:text-red-300 dark:hover:bg-red-500/10 dark:active:bg-red-500/20 dark:disabled:border-dark-border dark:disabled:bg-dark-surface-3 dark:disabled:text-red-400',
-        // Dark: usar iwana-secondary, que tiene 6.1:1 sobre dark-surface-2 — contraste excelente.
-        link: 'rounded-none h-auto p-0 text-iwana-secondary-700 underline-offset-4 hover:underline focus-visible:ring-iwana-secondary-700 disabled:text-gray-400 disabled:no-underline dark:text-iwana-secondary-400 dark:disabled:text-gray-400',
+          'border border-error-600/40 bg-white text-error-700 hover:bg-error-50 active:bg-error-50 dark:border-error-400/40 dark:bg-dark-surface-2 dark:text-error-400 dark:hover:bg-error-500/10 dark:active:bg-error-500/20',
+        link: 'rounded-sm text-iwana-secondary-700 underline-offset-4 hover:underline dark:text-iwana-secondary-400',
       },
       size: {
-        sm: 'h-8 px-3.5 text-xs',
-        default: 'h-10 px-5 py-2',
-        lg: 'h-12 px-7 text-base',
-        icon: 'h-10 w-10 rounded-full p-0',
+        sm: 'h-8 px-3 pointer-coarse:h-11 pointer-coarse:min-w-11',
+        md: 'h-10 px-4 pointer-coarse:h-11',
+        icon: 'size-10 p-0 pointer-coarse:size-11',
+        'icon-sm': 'size-8 p-0 pointer-coarse:size-11',
       },
+      // Solo `link`: en línea dentro de una frase (sin objetivo táctil) o suelto (§3.1, «Enlace»).
+      inline: { true: '', false: '' },
     },
+    compoundVariants: [
+      {
+        variant: 'link',
+        inline: false,
+        className: 'h-auto p-0 pointer-coarse:min-h-11 pointer-coarse:min-w-11',
+      },
+      {
+        variant: 'link',
+        inline: true,
+        className: 'h-auto min-w-0 p-0 pointer-coarse:h-auto pointer-coarse:min-w-0',
+      },
+    ],
     defaultVariants: {
       variant: 'primary',
-      size: 'default',
+      size: 'md',
+      inline: false,
     },
   },
 );
 
 export interface ButtonProps
-  extends React.ButtonHTMLAttributes<HTMLButtonElement>, VariantProps<typeof buttonVariants> {
+  extends
+    Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, 'children'>,
+    Omit<VariantProps<typeof buttonVariants>, 'inline'> {
   asChild?: boolean;
+  /**
+   * Envío en curso (§3.1): `aria-disabled` + `aria-busy`, spinner antes del rótulo y clic bloqueado.
+   * No es `disabled`: el botón conserva el foco y el lector sigue anunciándolo como «ocupado».
+   */
   loading?: boolean;
+  /** Solo `variant="link"`: enlace dentro de una frase (sin objetivo táctil de 44 px). */
+  inline?: boolean;
+  children?: React.ReactNode;
 }
 
 const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
   (
-    { className, variant, size, asChild = false, loading = false, children, disabled, ...props },
+    {
+      className,
+      variant,
+      size,
+      inline = false,
+      asChild = false,
+      loading = false,
+      children,
+      disabled,
+      onClick,
+      ...props
+    },
     ref,
   ) => {
     const Comp = asChild ? Slot : 'button';
     return (
       <Comp
-        className={cn(buttonVariants({ variant, size }), className)}
+        className={cn(buttonVariants({ variant, size, inline }), className)}
         ref={ref}
-        disabled={disabled || loading}
-        aria-busy={loading}
+        disabled={disabled}
+        aria-busy={loading || undefined}
+        aria-disabled={loading || undefined}
+        onClick={(event: React.MouseEvent<HTMLButtonElement>) => {
+          // Bloquea clic y envío del `<form>`: `aria-disabled` no los impide por sí solo.
+          if (loading) {
+            event.preventDefault();
+            return;
+          }
+          onClick?.(event);
+        }}
         {...props}
       >
         {loading ? (
           <>
             <svg
-              className="animate-spin h-4 w-4"
+              className="size-4 animate-spin motion-reduce:animate-none"
               xmlns="http://www.w3.org/2000/svg"
               fill="none"
               viewBox="0 0 24 24"

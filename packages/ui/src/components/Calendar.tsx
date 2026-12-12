@@ -7,6 +7,7 @@ import type { DropdownProps } from 'react-day-picker';
 import { es } from 'react-day-picker/locale';
 
 import { cn } from '../lib/utils';
+import { overlayEdgeClassName } from './ModalLayer';
 import { interactiveFocusClassName } from '../focus';
 
 export type CalendarProps = React.ComponentProps<typeof DayPicker>;
@@ -114,7 +115,7 @@ function CalendarDropdown({ value, onChange, options, ...rest }: DropdownProps) 
         onClick={() => (open ? closeDropdown() : setOpen(true))}
         onKeyDown={handleTriggerKeyDown}
         className={cn(
-          'flex items-center gap-1 rounded px-1.5 py-1 text-sm font-semibold text-gray-900 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-dark-surface-3',
+          'flex items-center gap-1 rounded-lg px-1.5 py-1 text-sm font-semibold text-iwana-primary hover:bg-iwana-neutral-100 dark:text-white dark:hover:bg-dark-surface-4',
           interactiveFocusClassName,
         )}
         aria-haspopup="listbox"
@@ -129,7 +130,10 @@ function CalendarDropdown({ value, onChange, options, ...rest }: DropdownProps) 
         <ul
           role="listbox"
           aria-label={rest['aria-label']}
-          className="absolute top-full left-0 z-(--z-popover) mt-1 max-h-52 min-w-[6rem] overflow-y-auto rounded-xl border border-gray-200 bg-white py-1 shadow-(--shadow-iwana-lg) dark:border-dark-border-2 dark:bg-dark-surface-2"
+          className={cn(
+            overlayEdgeClassName,
+            'absolute top-full left-0 z-(--z-popover) mt-1 max-h-52 min-w-[6rem] overflow-y-auto rounded-2xl border bg-white p-1 shadow-iwana-overlay dark:bg-dark-surface-3',
+          )}
         >
           {(options ?? []).map((opt) => {
             const enabledIndex = enabledOptions.findIndex((option) => option.value === opt.value);
@@ -147,11 +151,11 @@ function CalendarDropdown({ value, onChange, options, ...rest }: DropdownProps) 
                 tabIndex={enabledIndex === activeIndex ? 0 : -1}
                 disabled={opt.disabled}
                 className={cn(
-                  'block w-full cursor-pointer px-3 py-1.5 text-left text-sm transition-colors focus-visible:ring-inset',
+                  'block w-full cursor-pointer rounded-xl px-3 py-1.5 text-left text-sm transition-colors focus-visible:ring-inset focus-visible:ring-offset-0',
                   interactiveFocusClassName,
                   opt.value === Number(value)
-                    ? 'bg-iwana-primary font-medium text-white'
-                    : 'text-gray-800 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-dark-surface-3',
+                    ? 'bg-iwana-primary font-medium text-white dark:bg-iwana-primary-500'
+                    : 'text-iwana-neutral-800 hover:bg-iwana-neutral-100 dark:text-iwana-neutral-300 dark:hover:bg-dark-surface-4',
                   opt.disabled && 'cursor-not-allowed opacity-40',
                 )}
                 onClick={() => selectOption(opt)}
@@ -209,16 +213,16 @@ function Calendar({
         // nav no se renderiza con navLayout="around"; dejarlo vacío por si acaso
         nav: '',
         button_previous: cn(
-          'inline-flex h-7 w-7 items-center justify-center rounded-md',
-          'border border-gray-300 bg-white text-gray-700 hover:bg-gray-100',
-          'dark:border-dark-border-2 dark:bg-dark-surface-3 dark:text-gray-400 dark:hover:bg-dark-surface-2',
+          'inline-flex size-8 items-center justify-center rounded-xl pointer-coarse:size-11',
+          'border border-line-control bg-white text-iwana-neutral-800 hover:bg-iwana-neutral-100',
+          'dark:bg-dark-surface-3 dark:text-iwana-neutral-300 dark:hover:bg-dark-surface-4',
           interactiveFocusClassName,
           'disabled:opacity-30 disabled:cursor-not-allowed',
         ),
         button_next: cn(
-          'inline-flex h-7 w-7 items-center justify-center rounded-md',
-          'border border-gray-300 bg-white text-gray-700 hover:bg-gray-100',
-          'dark:border-dark-border-2 dark:bg-dark-surface-3 dark:text-gray-400 dark:hover:bg-dark-surface-2',
+          'inline-flex size-8 items-center justify-center rounded-xl pointer-coarse:size-11',
+          'border border-line-control bg-white text-iwana-neutral-800 hover:bg-iwana-neutral-100',
+          'dark:bg-dark-surface-3 dark:text-iwana-neutral-300 dark:hover:bg-dark-surface-4',
           interactiveFocusClassName,
           'disabled:opacity-30 disabled:cursor-not-allowed',
         ),
@@ -226,27 +230,28 @@ function Calendar({
         // month_grid ocupa las 3 columnas del grid
         month_grid: 'col-span-3 w-full border-collapse',
         weekdays: 'flex',
-        weekday: 'w-9 text-center text-[0.72rem] font-normal text-gray-400 dark:text-gray-400',
+        weekday:
+          'w-9 text-center text-xs font-normal text-iwana-neutral-700 dark:text-iwana-neutral-400 pointer-coarse:w-11',
         weeks: 'w-full',
         week: 'flex w-full mt-1',
 
         // Celda y botón de día
-        day: 'h-9 w-9 p-0 text-center text-sm',
+        day: 'size-9 p-0 text-center text-sm pointer-coarse:size-11',
         day_button: cn(
-          'inline-flex h-9 w-9 items-center justify-center rounded-lg text-sm font-normal',
-          'text-gray-900 dark:text-gray-400',
-          'hover:bg-gray-100 dark:hover:bg-dark-surface-3',
+          'inline-flex size-9 items-center justify-center rounded-lg text-sm font-normal pointer-coarse:size-11',
+          'text-iwana-primary dark:text-white/90',
+          'hover:bg-iwana-neutral-100 dark:hover:bg-dark-surface-4',
           interactiveFocusClassName,
           'transition-colors duration-150',
         ),
 
         // Estados
         selected:
-          '[&>button]:bg-iwana-primary [&>button]:text-white [&>button]:rounded-lg [&>button]:hover:bg-iwana-primary',
-        today: '[&>button]:font-bold [&>button]:text-iwana-primary',
-        outside: '[&>button]:text-gray-300 dark:[&>button]:text-gray-400',
-        disabled: '[&>button]:opacity-30 [&>button]:cursor-not-allowed',
-        range_middle: 'bg-gray-100 dark:bg-dark-surface-3',
+          '[&>button]:bg-iwana-primary [&>button]:text-white [&>button]:rounded-lg [&>button]:hover:bg-iwana-primary dark:[&>button]:bg-iwana-primary-500 dark:[&>button]:hover:bg-iwana-primary-500',
+        today: '[&>button]:border [&>button]:border-line-control',
+        outside: '[&>button]:text-iwana-neutral-800 dark:[&>button]:text-iwana-neutral-300',
+        disabled: '[&>button]:opacity-50 [&>button]:cursor-not-allowed',
+        range_middle: 'bg-iwana-primary-100 dark:bg-iwana-primary-800/50',
         range_end: 'rounded-r-lg',
         range_start: 'rounded-l-lg',
         hidden: 'invisible',

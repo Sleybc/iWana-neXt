@@ -689,7 +689,7 @@ export function TenantCreateForm() {
               </FormPanel>
             </TabsContent>
 
-            <Button type="submit" size="lg" className="w-full" loading={isSubmitting || isPolling}>
+            <Button type="submit" className="w-full" loading={isSubmitting || isPolling}>
               Crear empresa
             </Button>
           </form>

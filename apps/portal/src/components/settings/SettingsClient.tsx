@@ -140,7 +140,7 @@ export function SettingsClient() {
           title="Vista temporalmente no disponible"
           description={error ?? 'No se pudo cargar la configuración empresarial.'}
           action={
-            <Button type="button" variant="secondary" size="lg" onClick={() => void loadSettings()}>
+            <Button type="button" variant="secondary" onClick={() => void loadSettings()}>
               {SETTINGS_HUB_COPY.retryAction}
             </Button>
           }
@@ -161,7 +161,7 @@ export function SettingsClient() {
           description={priorityCopy.description}
           className="border-iwana-primary/15 bg-iwana-surface-soft dark:border-dark-border dark:bg-dark-surface-3"
           actions={
-            <Button asChild={true} size="lg">
+            <Button asChild={true}>
               <Link href={actionablePriority.item.targetPath}>{priorityCopy.actionLabel}</Link>
             </Button>
           }
