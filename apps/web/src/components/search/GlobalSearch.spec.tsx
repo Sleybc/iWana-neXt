@@ -37,6 +37,7 @@ jest.mock('@/lib/api-client', () => ({
       public readonly status: number,
       public readonly code: string,
       message: string,
+      public readonly details?: unknown,
     ) {
       super(message);
       this.name = 'ApiError';
@@ -375,6 +376,80 @@ describe('GlobalSearch de la consola (§3.38)', () => {
       expect(await screen.findByRole('option', { name: LILIANA })).toBeInTheDocument();
     });
 
+    it('con el límite de uso avisa, conserva lo anterior sin operarlo y no reintenta solo', async () => {
+      const user = setup();
+      respondWith(usersGroup([userItem()]));
+      render(<Harness />);
+      await typeAndSettle(user, 'lil');
+      expect(await screen.findByRole('option', { name: LILIANA })).toBeInTheDocument();
+
+      searchMock.mockRejectedValue(
+        new ApiError(429, 'GLOBAL_SEARCH_RATE_LIMITED', 'Hiciste muchas búsquedas.', {
+          code: 'GLOBAL_SEARCH_RATE_LIMITED',
+          window: 'minute',
+          retryAfterSeconds: 30,
+        }),
+      );
+      await user.type(input(), 'i');
+      await waitDebounce();
+
+      expect(await screen.findAllByText('Hiciste muchas búsquedas seguidas.')).not.toHaveLength(0);
+      expect(screen.getAllByText('Podrás volver a buscar en 30 segundos.')).not.toHaveLength(0);
+      expect(screen.queryByText('No pudimos completar la búsqueda.')).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Reintentar' })).not.toBeInTheDocument();
+
+      // Con el límite activo, seguir escribiendo no consulta de nuevo.
+      const calls = searchMock.mock.calls.length;
+      await user.type(input(), 'a');
+      await waitDebounce(1000);
+      expect(searchMock).toHaveBeenCalledTimes(calls);
+    });
+
+    it('con el límite por hora solo frena los textos con «@»', async () => {
+      const user = setup();
+      searchMock.mockRejectedValue(
+        new ApiError(429, 'GLOBAL_SEARCH_RATE_LIMITED', 'Hiciste muchas búsquedas.', {
+          code: 'GLOBAL_SEARCH_RATE_LIMITED',
+          window: 'hour',
+          retryAfterSeconds: 600,
+        }),
+      );
+      render(<Harness />);
+      await typeAndSettle(user, 'ana@');
+      expect(
+        await screen.findAllByText(
+          'Llegaste al límite de búsquedas por documento, teléfono o correo.',
+        ),
+      ).not.toHaveLength(0);
+
+      // Otro texto con «@» no llega al API y conserva el aviso.
+      const calls = searchMock.mock.calls.length;
+      await user.type(input(), 'x');
+      await waitDebounce();
+      expect(searchMock).toHaveBeenCalledTimes(calls);
+      expect(
+        screen.getAllByText('Llegaste al límite de búsquedas por documento, teléfono o correo.'),
+      ).not.toHaveLength(0);
+
+      // Un texto sin «@» sí consulta.
+      respondWith(usersGroup([userItem()]));
+      await user.clear(input());
+      await user.type(input(), 'lil');
+      await waitDebounce();
+      expect(searchMock).toHaveBeenCalledTimes(calls + 1);
+      expect(await screen.findByRole('option', { name: LILIANA })).toBeInTheDocument();
+    });
+
+    it('un 429 que no es el límite de la búsqueda es un error total', async () => {
+      const user = setup();
+      searchMock.mockRejectedValue(new ApiError(429, 'THROTTLED', 'Demasiadas peticiones'));
+      render(<Harness />);
+      await typeAndSettle(user, 'lil');
+
+      expect(await screen.findAllByText('No pudimos completar la búsqueda.')).not.toHaveLength(0);
+      expect(screen.queryByText('Hiciste muchas búsquedas seguidas.')).not.toBeInTheDocument();
+    });
+
     it('con 401 la búsqueda no pinta ningún mensaje propio', async () => {
       const user = setup();
       searchMock.mockRejectedValue(new ApiError(401, 'UNAUTHORIZED', 'No autorizado'));
@@ -388,6 +463,77 @@ describe('GlobalSearch de la consola (§3.38)', () => {
       await waitFor(() => expect(screen.queryByRole('listbox')).not.toBeInTheDocument());
       expect(screen.queryAllByRole('option')).toHaveLength(0);
       expect(screen.getByRole('status')).toBeEmptyDOMElement();
+    });
+  });
+
+  describe('«Mejor coincidencia» (§3.38)', () => {
+    const groupLabels = (listbox: HTMLElement) =>
+      Array.from(
+        listbox.querySelectorAll('[role="group"]'),
+        (group) =>
+          // El encabezado trae el conteo tras la coma (`sr-only`): solo importa el nombre.
+          (
+            document.getElementById(group.getAttribute('aria-labelledby') ?? '')?.textContent ?? ''
+          ).split(',')[0],
+      );
+
+    const respondExact = (text: string, matchedBy: 'email' | 'slug' | null) =>
+      searchMock.mockImplementation(async (query: string) => ({
+        ...searchResponse(query, [
+          tenantsGroup([tenantItem({ id: 'tenant-2', title: 'Empresa Sur' })], 3),
+          usersGroup([userItem({ matchedBy })]),
+        ]),
+        exactMatch: text ? { type: 'users' as const, id: 'user-1' } : null,
+      }));
+
+    it('arma el grupo de una fila, ya activa, sin repetir el registro en su grupo', async () => {
+      const user = setup();
+      respondExact('x', 'email');
+      render(<Harness />);
+      await typeAndSettle(user, 'lili.ruiz');
+
+      const listbox = await screen.findByRole('listbox');
+      expect(groupLabels(listbox)).toEqual(['Mejor coincidencia', 'Empresas']);
+      const options = within(listbox).getAllByRole('option');
+      expect(options).toHaveLength(2);
+      expect(options[0]).toHaveAccessibleName(expect.stringContaining('Usuario de empresa'));
+      expect(rowText(options[0] as Element)).toContain('Coincide el correo');
+      expect(input()).toHaveAttribute('aria-activedescendant', options[0]?.id);
+      expect(document.body.textContent).not.toContain('@');
+    });
+
+    it('dice «Coincide el identificador» cuando coincidió el identificador', async () => {
+      const user = setup();
+      respondExact('x', 'slug');
+      render(<Harness />);
+      await typeAndSettle(user, 'empresa-demo');
+
+      const option = (await screen.findAllByRole('option'))[0] as Element;
+      expect(option).toHaveAccessibleName(expect.stringContaining('Usuario de empresa'));
+      expect(rowText(option)).toContain('Coincide el identificador');
+    });
+
+    it('«Ir a» va primero solo si el texto empieza una etiqueta del menú; si no, al final', async () => {
+      const user = setup();
+      respondExact('x', 'email');
+      render(<Harness />);
+      await typeAndSettle(user, 'empresas');
+      expect(groupLabels(await screen.findByRole('listbox'))).toEqual([
+        'Ir a',
+        'Mejor coincidencia',
+        'Empresas',
+      ]);
+
+      await user.clear(input());
+      await user.type(input(), 'mpresas');
+      await waitDebounce();
+      await waitFor(() =>
+        expect(groupLabels(screen.getByRole('listbox'))).toEqual([
+          'Mejor coincidencia',
+          'Empresas',
+          'Ir a',
+        ]),
+      );
     });
   });
 

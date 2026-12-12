@@ -54,6 +54,8 @@ export class ApiError extends Error {
     public readonly status: number,
     public readonly code: string,
     message: string,
+    /** Cuerpo del error cuando el llamador lo necesita (p. ej. ventana y espera del 429 de la búsqueda). */
+    public readonly details?: unknown,
   ) {
     super(message);
     this.name = 'ApiError';
@@ -296,6 +298,7 @@ async function request<T>(path: string, options?: RequestOptions): Promise<T> {
       res.status,
       typeof body['code'] === 'string' ? body['code'] : 'UNKNOWN',
       normalizeApiErrorMessage(body) || 'Error del servidor',
+      body['details'] ?? body,
     );
   }
 
@@ -1170,7 +1173,7 @@ export interface GlobalSearchResponse {
   query: string;
   groups: GlobalSearchGroup[];
   tookMs: number;
-  /** Registro único cuyo identificador completo es el texto («Mejor coincidencia»); aún sin uso. */
+  /** Registro único cuyo identificador completo es el texto («Mejor coincidencia»). */
   exactMatch?: { type: 'tenants' | 'users'; id: string } | null;
 }
 

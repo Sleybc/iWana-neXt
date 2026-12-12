@@ -25,7 +25,17 @@ export const PLATFORM_SEARCH_COPY: GlobalSearchCopy = {
 };
 
 const MIN_CHARS = 3;
-const GROUP_LABELS = { tenants: 'Empresas', users: 'Usuarios de empresa', goto: 'Ir a' } as const;
+const GROUP_LABELS = {
+  best: 'Mejor coincidencia',
+  tenants: 'Empresas',
+  users: 'Usuarios de empresa',
+  goto: 'Ir a',
+} as const;
+/** Qué coincidió, nunca el valor (§3.38). */
+const MATCHED_BY_LABELS = {
+  email: 'Coincide el correo',
+  slug: 'Coincide el identificador',
+} as const;
 /** Orden fijo de los grupos de registros (§3.38). */
 const RECORD_GROUPS = ['tenants', 'users'] as const;
 
@@ -102,18 +112,35 @@ function userRow(item: GlobalSearchItem, query: string): GlobalSearchRow {
   };
 }
 
+/**
+ * Grupo de registros. El de «Mejor coincidencia» sale de su grupo y de su total, así no se repite
+ * ni cambia el «Hay N más». Con `stale` (límite de uso) no hay mejor coincidencia.
+ */
 function recordGroup(
   key: (typeof RECORD_GROUPS)[number],
   group: ServerGroup,
   query: string,
-): GlobalSearchGroup {
+  exactId: string | null,
+  stale = false,
+): { group: GlobalSearchGroup | null; best: GlobalSearchRow | null } {
   const toRow = key === 'tenants' ? tenantRow : userRow;
+  const exact = exactId ? group.items.find((item) => item.id === exactId) : undefined;
+  const rest = group.items.filter((item) => item !== exact);
+  const best = exact ? toRow(exact, query) : null;
   return {
-    key,
-    kind: 'records',
-    label: GROUP_LABELS[key],
-    total: group.total,
-    rows: group.items.map((item) => toRow(item, query)),
+    best:
+      best && exact?.matchedBy ? { ...best, matchLabel: MATCHED_BY_LABELS[exact.matchedBy] } : best,
+    group:
+      rest.length === 0
+        ? null
+        : {
+            key,
+            kind: 'records',
+            label: GROUP_LABELS[key],
+            total: group.total - (exact ? 1 : 0),
+            ...(stale ? { stale } : {}),
+            rows: rest.map((item) => toRow(item, query)),
+          },
   };
 }
 
@@ -159,7 +186,8 @@ function gotoLeads(links: ReadonlyArray<SearchLink>, query: string): boolean {
 /**
  * Modelo de vista de `GlobalSearch` (§3.38) a partir de la última captura. La captura puede ser de
  * un texto anterior mientras se escribe: con `pending` el estado es `loading` y las filas previas se
- * conservan. Orden: grupos de registros y «Ir a» (que sube si el texto abre un módulo).
+ * conservan. Orden (spec del portal §6.1): «Mejor coincidencia», grupos de registros y «Ir a», que sube
+ * al primer lugar si el texto abre una etiqueta del menú.
  */
 export function buildGlobalSearchView(params: {
   text: string;
@@ -176,15 +204,33 @@ export function buildGlobalSearchView(params: {
     return { status: text.length > 0 ? 'short' : 'idle', query: text, groups: goto ? [goto] : [] };
   }
 
+  const limited = snapshot?.outcome === 'rate-limited';
+  // Bajo el límite se muestran, sin operar, los resultados de la última respuesta buena.
+  const served = snapshot?.outcome === 'ok' ? snapshot : limited ? snapshot.previous : null;
   const query = snapshot?.query ?? text;
   const goto = gotoGroup(links, query);
-  const records =
-    snapshot?.outcome === 'ok'
-      ? RECORD_GROUPS.flatMap((key) => {
-          const group = snapshot.response.groups.find((candidate) => candidate.type === key);
-          return group && group.items.length > 0 ? [recordGroup(key, group, query)] : [];
-        })
-      : [];
+  const built = served
+    ? RECORD_GROUPS.flatMap((key) => {
+        const group = served.response.groups.find((candidate) => candidate.type === key);
+        const exact = served.response.exactMatch;
+        return group && group.items.length > 0
+          ? [
+              recordGroup(
+                key,
+                group,
+                served.query,
+                !limited && exact?.type === key ? exact.id : null,
+                limited,
+              ),
+            ]
+          : [];
+      })
+    : [];
+  const bestRow = built.find((entry) => entry.best)?.best;
+  const best: GlobalSearchGroup[] = bestRow
+    ? [{ key: 'best', kind: 'best', label: GROUP_LABELS.best, total: 1, rows: [bestRow] }]
+    : [];
+  const records = [...best, ...built.flatMap((entry) => entry.group ?? [])];
   const groups = goto
     ? gotoLeads(links, query)
       ? [goto, ...records]
@@ -197,5 +243,10 @@ export function buildGlobalSearchView(params: {
   if (snapshot?.outcome === 'failed') {
     return { status: 'failed', query, groups: goto ? [goto] : [] };
   }
-  return { status: 'ready', query, groups };
+  return {
+    status: 'ready',
+    query,
+    groups,
+    ...(snapshot?.outcome === 'rate-limited' ? { rateLimit: snapshot.rateLimit } : {}),
+  };
 }

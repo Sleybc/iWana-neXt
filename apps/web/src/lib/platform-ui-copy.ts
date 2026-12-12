@@ -536,6 +536,7 @@ export const PLATFORM_UI_COPY = {
       role: 'categoría base',
       accessprofile: 'perfil de acceso',
       expediente: 'oportunidad',
+      platformglobalsearch: 'búsqueda global',
     },
     actorFallback: 'Alguien del equipo',
     actionVerbs: {
@@ -580,6 +581,7 @@ export const PLATFORM_UI_COPY = {
       session: 'la sesión',
       auditlog: 'el historial',
       tenantusage: 'el uso por empresa',
+      platformglobalsearch: 'la búsqueda global',
       auth: 'un acceso',
     },
   },

@@ -1,6 +1,7 @@
 import {
   describeAuditFieldLabel,
   describePlatformActivityLine,
+  describePlatformFeedSummary,
   shouldOmitAuditFieldInReading,
 } from './platform-audit-vocabulary';
 
@@ -14,6 +15,18 @@ describe('describePlatformActivityLine', () => {
     expect(line).toBe('Ana Ruiz consultó el uso por empresa');
     expect(line).not.toContain('registró un cambio');
     expect(line).not.toContain('un registro');
+  });
+
+  it('nombra la consulta de la búsqueda global en la frase y en la línea corta', () => {
+    const line = describePlatformActivityLine({
+      action: 'LIST_ACCESS',
+      entityType: 'PlatformGlobalSearch',
+      actor: { displayName: 'Ana Ruiz' },
+    });
+    expect(line).toBe('Ana Ruiz consultó la búsqueda global');
+    expect(describePlatformFeedSummary('LIST_ACCESS', 'PlatformGlobalSearch')).toBe(
+      'Consulta · búsqueda global',
+    );
   });
 
   it('arma una frase con verbo y sin enum', () => {

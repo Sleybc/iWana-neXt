@@ -1,4 +1,11 @@
-import { ApiError, authApi, healthApi, persistAccessToken, tenantApi } from './api-client';
+import {
+  ApiError,
+  authApi,
+  globalSearchApi,
+  healthApi,
+  persistAccessToken,
+  tenantApi,
+} from './api-client';
 
 const buildJsonResponse = (body: unknown, status = 200) =>
   ({
@@ -15,6 +22,30 @@ describe('api-client', () => {
 
   afterEach(() => {
     jest.restoreAllMocks();
+  });
+
+  it('el ApiError de la búsqueda global conserva el cuerpo del 429 (ventana y espera)', async () => {
+    persistAccessToken('valid-token');
+    (global.fetch as jest.Mock).mockResolvedValue(
+      buildJsonResponse(
+        {
+          code: 'GLOBAL_SEARCH_RATE_LIMITED',
+          message: 'Hiciste muchas búsquedas en el último minuto.',
+          window: 'minute',
+          retryAfterSeconds: 42,
+        },
+        429,
+      ),
+    );
+
+    const error = await globalSearchApi.search('empresa', 5).catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error).toMatchObject({
+      status: 429,
+      code: 'GLOBAL_SEARCH_RATE_LIMITED',
+      details: expect.objectContaining({ window: 'minute', retryAfterSeconds: 42 }),
+    });
   });
 
   it('reutiliza un solo refresh token cuando dos requests reciben 401 en paralelo', async () => {

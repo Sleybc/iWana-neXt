@@ -1133,10 +1133,7 @@ Tras los retornos de B9 (`ThemeToggle` como `Button secondary icon`, × de `Shel
     | integración PostgreSQL | — | 2/8 |
 
   - Typecheck de api y portal en verde; lint y Prettier limpios; sin migraciones ni dependencias.
-- **Para `fe-platform`:**
-  - La consola trata el 429 de la búsqueda como un fallo genérico; falta el aviso de límite de uso de §3.38.
-  - «Mejor coincidencia» con `exactMatch`.
-  - Etiqueta de `PlatformGlobalSearch` en el registro de actividad: hoy cae a «registro»; vocabulario a validar con `system-vocabulary-review`.
+- **Para `fe-platform`:** resuelto en «Consola: límite, «Mejor coincidencia» y registro».
 - **No verificado:**
   - Typesense real: el descarte de palabras y la búsqueda por prefijo se dedujeron de sus valores por defecto.
   - La escritura de la auditoría contra PostgreSQL: probada solo con un doble.
@@ -1145,4 +1142,19 @@ Tras los retornos de B9 (`ThemeToggle` como `Button secondary icon`, × de `Shel
   - Revisiones de `boundary-reviewer` y `test-change-reviewer`.
   - G6.5.
   - Ley 1581 con fuente oficial.
+
+### Consola: límite, «Mejor coincidencia» y registro (`fe-platform`)
+
+- **Límite de uso (§3.38):**
+  - `ApiError` de la consola guarda el cuerpo del error en `details`.
+  - `useGlobalSearch.ts` lleva a `GlobalSearchView.rateLimit` solo un 429 `GLOBAL_SEARCH_RATE_LIMITED` con ventana y segundos válidos; otro 429 sigue siendo error total.
+  - Sin reintento automático: la ventana por minuto frena toda consulta mientras dura, y la de por hora solo los textos con «@», como cuenta el API.
+  - Se conservan los resultados anteriores sin operarlos.
+- **«Mejor coincidencia»:** `search-view.ts` arma el grupo `best` con `exactMatch`, saca el registro de su grupo y de su total, y dice «Coincide el correo» o «Coincide el identificador» según `matchedBy`, sin el valor. Orden de la spec del portal §6.1.
+- **Registro de actividad:** `PlatformGlobalSearch` se muestra como «búsqueda global» («consultó la búsqueda global»), en `platform-ui-copy.ts`. `system-vocabulary-review` lo da por aprobable; **provisional hasta que lo confirme `prod-ux`**.
+- **Pruebas:** web completa 48/462 → 48/470. Las 7 pruebas nuevas fallan sin el cambio, incluida la de la ventana por hora (rojo forzando que frene siempre). Typecheck de web en verde; eslint y Prettier limpios.
+- **No verificado:**
+  - El aviso y «Mejor coincidencia» contra el API real y en el navegador.
+  - Las E2E que simulan `/search/global`: no usan `exactMatch` ni el 429, así que no se tocaron ni se corrieron.
+  - El texto del registro con `prod-ux`.
 
