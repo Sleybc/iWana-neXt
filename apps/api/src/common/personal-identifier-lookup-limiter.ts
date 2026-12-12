@@ -16,7 +16,8 @@ const REDIS_TIMEOUT_MS = 200;
 /**
  * Cubeta horaria de búsquedas por documento, teléfono o correo de un actor. La comparten la
  * búsqueda del portal (`PortalSearchRateLimiter`) y la búsqueda por identificador del CRM
- * (ADR-120 SR-12): un solo contador de 120 por hora por tenant y actor.
+ * (ADR-120 SR-12): un solo contador de 120 por hora por tenant y actor. La consola de plataforma
+ * usa el ámbito `platform` en lugar del tenant (riesgo 259).
  */
 export function personalIdentifierHourKey(tenantId: string, actorId: string): string {
   return `portal-search:${tenantId}:${actorId}:hour-personal`;

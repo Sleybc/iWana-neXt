@@ -31,3 +31,19 @@ describe('QueryPlatformAuditLogsDto.excludeSessionEvents', () => {
     expect(errors.map((e) => e.property)).toEqual(['excludeSessionEvents']);
   });
 });
+
+/** El pipe global usa `enableImplicitConversion`: `'false'` no puede llegar como `true`. */
+describe('QueryPlatformAuditLogsDto con conversión implícita', () => {
+  it.each(['excludeSessionEvents', 'excludeAccessEvents'] as const)(
+    "%s='false' queda en false",
+    async (key) => {
+      const dto = plainToInstance(
+        QueryPlatformAuditLogsDto,
+        { [key]: 'false' },
+        { enableImplicitConversion: true },
+      );
+      expect(dto[key]).toBe(false);
+      expect(await validate(dto)).toHaveLength(0);
+    },
+  );
+});

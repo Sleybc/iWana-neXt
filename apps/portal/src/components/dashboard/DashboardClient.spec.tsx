@@ -558,7 +558,10 @@ describe('DashboardClient', () => {
       expect(screen.getByTestId('change-history')).toHaveTextContent(/· 1$/);
     });
 
-    expect(auditList).toHaveBeenCalledWith({ limit: 8 }, expect.any(String));
+    expect(auditList).toHaveBeenCalledWith(
+      { limit: 8, excludeAccessEvents: true },
+      expect.any(String),
+    );
     expect(auditList).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId('change-history')).toHaveAttribute('data-minimized', 'true');
     expect(wfmGetSummary).not.toHaveBeenCalled();

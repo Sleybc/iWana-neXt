@@ -1,15 +1,17 @@
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsInt, IsOptional, IsString, Max, MaxLength, Min, MinLength } from 'class-validator';
 
 export class GlobalSearchQueryDto {
   @ApiProperty({
     example: 'lili',
-    minLength: 2,
-    description: 'Texto de búsqueda global. Requiere mínimo 2 caracteres.',
+    minLength: 3,
+    description: 'Texto de búsqueda global. Requiere mínimo 3 caracteres (§3.38).',
   })
+  // El mínimo se mide sin espacios: `  *` no puede llegar a Typesense como comodín.
+  @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value))
   @IsString()
-  @MinLength(2)
+  @MinLength(3)
   @MaxLength(120)
   q: string;
 

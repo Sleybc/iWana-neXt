@@ -11,6 +11,7 @@ import {
 } from 'class-validator';
 import { Transform, Type } from 'class-transformer';
 import { AuditAction } from '@iwana/shared';
+import { parseQueryBoolean } from './query-platform-audit-logs.dto';
 
 /**
  * DTO de filtros para consulta de audit logs del tenant.
@@ -102,12 +103,7 @@ export class QueryAuditLogsDto {
     description: 'Excluye las consultas a datos personales (LIST_ACCESS, RECORD_ACCESS).',
   })
   @IsOptional()
-  // Lee el valor crudo de `obj`: con `enableImplicitConversion` (pipe global), `value` ya llega
-  // como `Boolean('false') === true`.
-  @Transform(({ obj, key }: { obj: Record<string, unknown>; key: string }) => {
-    const raw = obj[key];
-    return raw === true || raw === 'true' ? true : raw === false || raw === 'false' ? false : raw;
-  })
+  @Transform(parseQueryBoolean)
   @IsBoolean()
   excludeAccessEvents?: boolean = false;
 }

@@ -17,9 +17,6 @@ import { auditActivityPresentation } from '@/lib/audit-activity-map';
 import { auditEntityTypeLabel, auditFeedSummary } from '@/lib/audit-vocabulary';
 import type { AuditLogEntry } from '@/lib/api-client';
 
-/** Consultas a datos personales: la campana no las muestra aunque el historial las traiga (§3.26). */
-const PERSONAL_DATA_ACCESS_ACTIONS = new Set(['LIST_ACCESS', 'RECORD_ACCESS']);
-
 function toBellEvent(entry: AuditLogEntry): ActivityBellEvent {
   const href = resolveAuditEntityHref(entry.entityType, entry.entityId);
   const entityLabel = auditEntityTypeLabel(entry.entityType);
@@ -77,12 +74,8 @@ export function NotificationBell({
     return null;
   }
 
-  // atajo: el API no tiene `excludeAccessEvents` en el historial de la empresa; se filtra la lectura
-  // compartida (8 eventos), así que con muchas consultas la campana puede mostrar menos de 5.
-  // Subir cuando el API acepte el parámetro y la campana pida `limit=5` sin consultas.
-  const events = (snapshot?.entries ?? [])
-    .filter((entry) => !PERSONAL_DATA_ACCESS_ACTIONS.has(entry.action.trim().toUpperCase()))
-    .map(toBellEvent);
+  // La lectura compartida ya llega sin consultas a datos personales (§3.26, `excludeAccessEvents`).
+  const events = (snapshot?.entries ?? []).map(toBellEvent);
   const status = snapshot === null ? 'loading' : snapshot.error ? 'error' : 'ready';
 
   return (

@@ -1,5 +1,15 @@
-import { Injectable, ServiceUnavailableException } from '@nestjs/common';
-import { PLATFORM_USERS_SEARCH_SECTION } from '@iwana/shared';
+import {
+  HttpException,
+  HttpStatus,
+  Injectable,
+  Logger,
+  ServiceUnavailableException,
+} from '@nestjs/common';
+import { InjectDataSource } from '@nestjs/typeorm';
+import { DataSource } from 'typeorm';
+import { summarizeErrorForLog } from '@iwana/db';
+import { AuditAction, PLATFORM_USERS_SEARCH_SECTION } from '@iwana/shared';
+import { PlatformAuditService } from '../audit/platform-audit.service';
 import {
   GlobalSearchExactMatchDto,
   GlobalSearchGroupDto,
@@ -7,6 +17,7 @@ import {
   GlobalSearchResponseDto,
   GlobalSearchRebuildResponseDto,
 } from './dto/global-search-response.dto';
+import { PortalSearchRateLimiter } from './portal/portal-search-rate-limiter.service';
 import { SearchIndexerService } from './search-indexer.service';
 import {
   SearchTypesenseClient,
@@ -37,29 +48,118 @@ const USER_HIGHLIGHT_FIELDS: ReadonlySet<string> = new Set([
 
 const fold = (value: string | undefined) => (value ?? '').trim().toLowerCase();
 
+/**
+ * Cubeta de la consola en el limitador del portal (riesgo 259): mismos límites, clave
+ * `portal-search:platform:<actor>`; un tenant nunca tiene el id `platform`.
+ */
+const PLATFORM_RATE_SCOPE = 'platform';
+
+/**
+ * El correo es el único identificador personal indexado. Basta una `@`: Typesense busca por
+ * prefijo y descarta palabras sin resultado, así que `ana@` o `ana@x.co zz` también lo sondean.
+ * Marcar de más solo adelanta el límite.
+ */
+const looksLikeEmail = (query: string) => query.includes('@');
+
+const SEARCH_UNAVAILABLE = 'La búsqueda global no está disponible en este momento.';
+
 @Injectable()
 export class SearchService {
+  private readonly logger = new Logger(SearchService.name);
   private bootstrapPromise: Promise<void> | null = null;
 
   constructor(
     private readonly typesenseClient: SearchTypesenseClient,
     private readonly searchIndexerService: SearchIndexerService,
+    private readonly rateLimiter: PortalSearchRateLimiter,
+    private readonly platformAuditService: PlatformAuditService,
+    @InjectDataSource() private readonly dataSource: DataSource,
   ) {}
 
-  async searchGlobal(query: string, limit = 5): Promise<GlobalSearchResponseDto> {
+  /**
+   * Búsqueda de la consola (riesgo 259): límite de uso por actor antes de buscar y una entrada
+   * `LIST_ACCESS` por consulta antes de responder, sin el texto buscado.
+   */
+  async searchGlobal(
+    query: string,
+    limit: number,
+    actorId: string,
+  ): Promise<GlobalSearchResponseDto> {
     const normalizedQuery = query.trim();
+    const personal = looksLikeEmail(normalizedQuery);
 
-    try {
-      return await this.executeSearch(normalizedQuery, limit);
-    } catch (error) {
-      if (this.shouldBootstrapCollections(error)) {
-        await this.bootstrapCollections();
-        return this.executeSearch(normalizedQuery, limit);
-      }
-
-      throw new ServiceUnavailableException(
-        'La búsqueda global no está disponible en este momento.',
+    const decision = await this.rateLimiter.consume(PLATFORM_RATE_SCOPE, actorId, personal);
+    if (!decision.allowed) {
+      // Sin término, sin hash ni longitud.
+      this.logger.warn(
+        `Límite de búsqueda de la consola superado: ventana=${decision.window} actor=${actorId}`,
       );
+      throw new HttpException(
+        {
+          code: 'GLOBAL_SEARCH_RATE_LIMITED',
+          message:
+            decision.window === 'minute'
+              ? 'Hiciste muchas búsquedas en el último minuto.'
+              : 'Hiciste muchas búsquedas por correo en la última hora.',
+          window: decision.window,
+          retryAfterSeconds: decision.retryAfterSeconds,
+        },
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+
+    const result = await this.searchWithBootstrap(normalizedQuery, limit);
+    await this.audit(actorId, personal, result);
+    return result;
+  }
+
+  private async searchWithBootstrap(
+    normalizedQuery: string,
+    limit: number,
+  ): Promise<GlobalSearchResponseDto> {
+    try {
+      try {
+        return await this.executeSearch(normalizedQuery, limit);
+      } catch (error) {
+        if (!this.shouldBootstrapCollections(error)) throw error;
+        await this.bootstrapCollections();
+        return await this.executeSearch(normalizedQuery, limit);
+      }
+    } catch (error) {
+      this.logger.warn(`Búsqueda global no disponible: ${summarizeErrorForLog(error)}`);
+      throw new ServiceUnavailableException(SEARCH_UNAVAILABLE);
+    }
+  }
+
+  /** Una entrada por consulta; si no se escribe, la consulta falla (igual que el portal, D9). */
+  private async audit(
+    actorId: string,
+    personal: boolean,
+    result: GlobalSearchResponseDto,
+  ): Promise<void> {
+    try {
+      await this.platformAuditService.logWithin(
+        {
+          action: AuditAction.LIST_ACCESS,
+          entityType: 'PlatformGlobalSearch',
+          entityId: 'N/A',
+          userId: actorId,
+          newValue: {
+            identifierKind: personal ? 'email' : null,
+            exactMatch: result.exactMatch !== null,
+            groups: result.groups.map((group) => ({
+              type: group.type,
+              total: group.total,
+              served: group.items.length,
+            })),
+            tookMs: result.tookMs,
+          },
+        },
+        this.dataSource.manager,
+      );
+    } catch (error) {
+      this.logger.error(`No se pudo auditar la búsqueda global: ${summarizeErrorForLog(error)}`);
+      throw new ServiceUnavailableException(SEARCH_UNAVAILABLE);
     }
   }
 

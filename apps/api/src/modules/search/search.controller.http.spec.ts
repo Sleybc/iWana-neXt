@@ -157,15 +157,20 @@ describe('SearchController HTTP', () => {
         expect(body.data.tookMs).toBe(8);
       });
 
-    expect(searchService.searchGlobal).toHaveBeenCalledWith('lili', 5);
+    expect(searchService.searchGlobal).toHaveBeenCalledWith('lili', 5, 'platform-support-sub');
   });
 
-  it('GET /api/v1/search/global retorna 400 con query menor a 2 caracteres', async () => {
-    await request(app.getHttpServer())
-      .get('/api/v1/search/global?q=a')
-      .set('Authorization', 'Bearer platform-admin-token')
-      .expect(400);
-  });
+  it.each(['a', 'ab', '%20%20a', '%20%20*%20'])(
+    'GET /api/v1/search/global retorna 400 con query menor a 3 caracteres (%s)',
+    async (q) => {
+      await request(app.getHttpServer())
+        .get(`/api/v1/search/global?q=${q}`)
+        .set('Authorization', 'Bearer platform-admin-token')
+        .expect(400);
+
+      expect(searchService.searchGlobal).not.toHaveBeenCalled();
+    },
+  );
 
   it('GET /api/v1/search/global retorna 403 para rol tenant', async () => {
     await request(app.getHttpServer())

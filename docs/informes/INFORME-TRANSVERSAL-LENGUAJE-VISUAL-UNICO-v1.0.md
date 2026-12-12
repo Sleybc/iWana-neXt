@@ -1069,23 +1069,13 @@ Tras los retornos de B9 (`ThemeToggle` como `Button secondary icon`, × de `Shel
 - **Contrato (aditivo):** `matchedBy: 'email' | 'slug' | null` por resultado (qué coincidió, sin el valor) y `exactMatch: { type, id } | null`, que da el registro único cuyo slug o correo completo es el texto, para «Mejor coincidencia». `// atajo:` la unicidad se cuenta entre los resultados recibidos (`limit`), no en todo el índice.
 - **Consola:** «Coincide el correo» sale de `matchedBy`, no del resaltado. Se ajustaron los fixtures, `GlobalSearch.spec.tsx` (fila por la ruta con id) y los tipos de `api-client.ts`. **«Mejor coincidencia» no se cablea en `search-view.ts`:** el API ya la entrega y su adopción es de `fe-platform`.
 - **sec-eng: aprobado con condiciones.** Se aplicaron el H1 (entrada de `highlights[]` sin `field` fallaba abierta) y el H2 (lista de exclusión → lista de permitidos). El oráculo de prefijos sobre el correo («Coincide el correo») no es peor que buscar por correo y es aceptable para `SYSTEM_ADMIN`/`IWANA_SUPPORT`; Ley 1581 sin verificar con fuente oficial.
-- **Pendiente para cerrar el riesgo 259 (encargo aparte, `sr-backend` S, ~150-250 líneas, revisión `sec-eng`):**
-  1. Límite de uso propio por actor, igual que el portal: por minuto, y por hora con correo.
-  2. Una entrada `LIST_ACCESS` en `platform_audit_logs` por consulta, sin el texto `q`, que falle cerrada.
-  3. Mínimo de 3 caracteres, hoy 2.
-  4. Envolver el reintento tras `bootstrap` (`search.service.ts:48`).
-  5. «N suscriptores» por empresa no entra en este contrato.
+- **Cierre del riesgo 259 (91bf4646 + ola siguiente):** ver «Cierre de los pendientes».
 
 ### 2. `excludeAccessEvents` en el historial de la empresa (riesgo 100)
 
 - **Cambio:** `QueryAuditLogsDto.excludeAccessEvents` saca `LIST_ACCESS` y `RECORD_ACCESS` del listado, del total y de la exportación. En la exportación lo hace también junto a un filtro de `action`. El listado y el total comparten ahora `applyFilters`. El portal tiene el parámetro en `auditApi` (`api-client.ts`).
-- **Hallazgo:** con `enableImplicitConversion` del pipe global, `@Transform` recibe `Boolean('false') === true`; el DTO nuevo lee el valor crudo de `obj`. **El DTO de plataforma (`query-platform-audit-logs.dto.ts`) tiene el defecto:** `?excludeSessionEvents=false` y `?excludeAccessEvents=false` llegan como `true` (comprobado con `plainToInstance`). Va a `sr-backend`.
-- **Pendiente en el portal (por decisión de la sesión de la ola, el archivo `DashboardClient.spec.tsx` tiene cambios ajenos sin commitear):**
-  1. Pasar `excludeAccessEvents: true` en `audit-feed-cache.ts`. Así la campana y el Inicio, §3.5ter y §3.26, quedan sin consultas.
-  2. Ajustar `DashboardClient.spec.tsx:561` a `{ limit: 8, excludeAccessEvents: true }`.
-  3. Quitar el filtro de cliente y su `// atajo:` de `NotificationBell.tsx`, cuyo comentario dice ya, sin razón, que el API no tiene el parámetro.
-
-  Se aplica cuando `DashboardClient` quede libre. Mientras tanto, la campana puede mostrar menos de 5.
+- **Hallazgo:** con `enableImplicitConversion` del pipe global, `@Transform` recibía `Boolean('false') === true`; también lo sufría el DTO de plataforma. Corregido en «Cierre de los pendientes».
+- **Portal:** resuelto en «Cierre de los pendientes».
 
 ### Pruebas y gates (`gate-verifier`)
 
@@ -1107,3 +1097,52 @@ Tras los retornos de B9 (`ThemeToggle` como `Button secondary icon`, × de `Shel
   Sin `skipped`.
 - **Gates:** typecheck de api, web y portal en verde; lint y Prettier de los archivos de la ola limpios; sin logs nuevos; sin migraciones ni dependencias.
 - **No verificado:** suites completas de api y portal; cobertura; Typesense real (las formas de resaltado se validaron con el tipo del cliente y mocks); registros de acceso del proxy con `q`; E2E de la consola y de la campana; revisiones `boundary-reviewer`, `test-change-reviewer` y `contract-drift-reviewer`; G6.5.
+
+### Cierre de los pendientes (`sr-backend`, revisión `sec-eng`)
+
+- **Riesgo 259, `/search/global`:**
+  - Límite por persona con el limitador del portal (`PortalSearchRateLimiter`, ámbito `platform`, claves `portal-search:platform:<actor>:*`). Son 30 consultas por minuto y 120 por hora si la consulta lleva `@`. Al superarlo responde 429 `GLOBAL_SEARCH_RATE_LIMITED` con la ventana y los segundos restantes; sin Redis responde 503.
+  - Una entrada `LIST_ACCESS` (`PlatformGlobalSearch`) en `platform_audit_logs` por consulta, sin el texto buscado: tipo de identificador, coincidencia exacta, conteos por grupo y `tookMs`. Si no se escribe, responde 503.
+  - Mínimo de 3 caracteres medido tras el `trim`.
+  - El reintento tras crear las colecciones de Typesense responde 503, no 500.
+  - OpenAPI documenta el 429 y el 503.
+- **sec-eng: aprobado con condiciones, ya aplicadas.**
+  - H1 (medio): el límite horario se esquivaba con `ana@` o `ana@x.co zz`. Ahora cualquier `@` cuenta como consulta personal.
+  - H2 (bajo): `q=  *` pasaba el mínimo y llegaba a Typesense como comodín.
+  - Sin colisión de claves con tenants.
+  - Ninguno de los 3 logs nuevos registra datos personales.
+- **DTO de plataforma:** `parseQueryBoolean` (lee el valor crudo de `obj`) corrige `?excludeSessionEvents=false` y `?excludeAccessEvents=false`, que llegaban como `true`. El DTO de la empresa lo reusa.
+- **Portal:**
+  - `audit-feed-cache.ts` pide `excludeAccessEvents: true` para el Inicio y la campana (§3.5ter, §3.26).
+  - `NotificationBell.tsx` pierde el filtro de cliente y su `// atajo:`.
+  - Se ajustó una línea de `DashboardClient.spec.tsx` (la aserción de `auditList`); los demás cambios de ese archivo son de otra sesión y no entran en este commit.
+- **Pruebas:**
+  - Rojo sin el cambio:
+    - búsqueda: 8 de 21;
+    - H1 y H2: 3 de 20;
+    - DTO de plataforma: 2 de 6;
+    - portal: 3 de 81.
+  - Conteos (base 91bf4646 → ahora):
+
+    | Corrida | Base | Ahora |
+    | --- | --- | --- |
+    | api `search` + `audit` | 27/294 | 27/305 |
+    | portal `NotificationBell` + `audit-feed-cache` + `api-client` | 18/143 | 18/143 |
+    | portal `DashboardClient.spec.tsx` | — | 1/68 |
+    | web completa | 48/462 | 48/462 |
+    | integración PostgreSQL | — | 2/8 |
+
+  - Typecheck de api y portal en verde; lint y Prettier limpios; sin migraciones ni dependencias.
+- **Para `fe-platform`:**
+  - La consola trata el 429 de la búsqueda como un fallo genérico; falta el aviso de límite de uso de §3.38.
+  - «Mejor coincidencia» con `exactMatch`.
+  - Etiqueta de `PlatformGlobalSearch` en el registro de actividad: hoy cae a «registro»; vocabulario a validar con `system-vocabulary-review`.
+- **No verificado:**
+  - Typesense real: el descarte de palabras y la búsqueda por prefijo se dedujeron de sus valores por defecto.
+  - La escritura de la auditoría contra PostgreSQL: probada solo con un doble.
+  - E2E de la consola y del portal.
+  - Suites completas de api y portal, y cobertura.
+  - Revisiones de `boundary-reviewer` y `test-change-reviewer`.
+  - G6.5.
+  - Ley 1581 con fuente oficial.
+

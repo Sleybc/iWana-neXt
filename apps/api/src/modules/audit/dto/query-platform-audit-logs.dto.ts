@@ -13,6 +13,21 @@ import { Transform, Type } from 'class-transformer';
 import { AuditAction } from '@iwana/shared';
 
 /**
+ * Lee el valor crudo de `obj`: con `enableImplicitConversion` (pipe global), `value` ya llega
+ * como `Boolean('false') === true`.
+ */
+export function parseQueryBoolean({
+  obj,
+  key,
+}: {
+  obj: Record<string, unknown>;
+  key: string;
+}): unknown {
+  const raw = obj[key];
+  return raw === true || raw === 'true' ? true : raw === false || raw === 'false' ? false : raw;
+}
+
+/**
  * DTO de filtros para consulta de platform_audit_logs.
  * Paridad con QueryAuditLogsDto (fromDate/toDate ISO) — RF-AUD-03 / Fase WEB-UIUX-04.
  */
@@ -81,13 +96,7 @@ export class QueryPlatformAuditLogsDto {
       'Excluye las acciones de sesión (AUDIT_SESSION_ACTIONS: LOGIN, LOGOUT, LOGIN_FAILED, REFRESH).',
   })
   @IsOptional()
-  @Transform(({ value }: { value: unknown }) =>
-    value === true || value === 'true'
-      ? true
-      : value === false || value === 'false'
-        ? false
-        : value,
-  )
+  @Transform(parseQueryBoolean)
   @IsBoolean()
   excludeSessionEvents?: boolean = false;
 
@@ -97,13 +106,7 @@ export class QueryPlatformAuditLogsDto {
     description: 'Excluye las lecturas auditadas (LIST_ACCESS, RECORD_ACCESS).',
   })
   @IsOptional()
-  @Transform(({ value }: { value: unknown }) =>
-    value === true || value === 'true'
-      ? true
-      : value === false || value === 'false'
-        ? false
-        : value,
-  )
+  @Transform(parseQueryBoolean)
   @IsBoolean()
   excludeAccessEvents?: boolean = false;
 }

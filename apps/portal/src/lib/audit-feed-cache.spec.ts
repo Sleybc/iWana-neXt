@@ -46,7 +46,10 @@ describe('audit-feed-cache', () => {
     const first = loadAuditFeed({ slug: 'demo-isp' });
     const second = loadAuditFeed({ slug: 'demo-isp', force: true });
     expect(auditList).toHaveBeenCalledTimes(1);
-    expect(auditList).toHaveBeenCalledWith({ limit: AUDIT_FEED_LIMIT }, 'demo-isp');
+    expect(auditList).toHaveBeenCalledWith(
+      { limit: AUDIT_FEED_LIMIT, excludeAccessEvents: true },
+      'demo-isp',
+    );
 
     resolveList([{ id: 'a-1', action: 'UPDATE', entityType: 'User' }]);
     await expect(first).resolves.toHaveLength(1);

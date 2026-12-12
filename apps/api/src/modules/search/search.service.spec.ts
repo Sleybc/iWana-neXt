@@ -1,4 +1,9 @@
+import { HttpException, ServiceUnavailableException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
+import { getDataSourceToken } from '@nestjs/typeorm';
+import { AuditAction } from '@iwana/shared';
+import { PlatformAuditService } from '../audit/platform-audit.service';
+import { PortalSearchRateLimiter } from './portal/portal-search-rate-limiter.service';
 import { SearchIndexerService } from './search-indexer.service';
 import { SearchService } from './search.service';
 import { SearchTypesenseClient, TypesenseHttpError } from './typesense/typesense.client';
@@ -15,17 +20,27 @@ describe('SearchService', () => {
     rebuildAll: jest.fn(),
   };
 
+  const ACTOR = 'platform-actor-1';
+  const rateLimiter = { consume: jest.fn() };
+  const platformAuditService = { logWithin: jest.fn() };
+  const manager = { name: 'public-manager' };
+
   beforeEach(async () => {
     const moduleRef: TestingModule = await Test.createTestingModule({
       providers: [
         SearchService,
         { provide: SearchTypesenseClient, useValue: typesenseClient },
         { provide: SearchIndexerService, useValue: searchIndexerService },
+        { provide: PortalSearchRateLimiter, useValue: rateLimiter },
+        { provide: PlatformAuditService, useValue: platformAuditService },
+        { provide: getDataSourceToken(), useValue: { manager } },
       ],
     }).compile();
 
     service = moduleRef.get(SearchService);
     jest.clearAllMocks();
+    rateLimiter.consume.mockResolvedValue({ allowed: true });
+    platformAuditService.logWithin.mockResolvedValue(undefined);
   });
 
   it('should agrupar resultados de empresas, usuarios y módulos', async () => {
@@ -90,7 +105,7 @@ describe('SearchService', () => {
         ],
       });
 
-    const result = await service.searchGlobal('lili', 5);
+    const result = await service.searchGlobal('lili', 5, ACTOR);
 
     expect(result.query).toBe('lili');
     expect(result.groups).toHaveLength(3);
@@ -157,7 +172,7 @@ describe('SearchService', () => {
       },
     });
 
-    const result = await service.searchGlobal('lili', 5);
+    const result = await service.searchGlobal('lili', 5, ACTOR);
 
     expect(searchIndexerService.rebuildAll).toHaveBeenCalledWith(false);
     expect(typesenseClient.searchDocuments).toHaveBeenCalledTimes(6);
@@ -214,7 +229,7 @@ describe('SearchService', () => {
         ],
       );
 
-      const result = await service.searchGlobal('sin.nombre', 5);
+      const result = await service.searchGlobal('sin.nombre', 5, ACTOR);
       const item = result.groups[0]?.items[0];
 
       expect(JSON.stringify(result)).not.toContain('example.com');
@@ -244,7 +259,7 @@ describe('SearchService', () => {
         ],
       );
 
-      const result = await service.searchGlobal('sin', 5);
+      const result = await service.searchGlobal('sin', 5, ACTOR);
 
       expect(JSON.stringify(result)).not.toMatch(/example\.com|300/);
       expect(result.groups[0]?.items[0]).toMatchObject({
@@ -257,7 +272,7 @@ describe('SearchService', () => {
     it('marca «Mejor coincidencia» con el correo completo de un solo registro, sin el valor', async () => {
       respond([], [userHit({}), userHit({ id: 'user-10', email: 'otra@example.com' })]);
 
-      const result = await service.searchGlobal('  Sin.Nombre@Example.com ', 5);
+      const result = await service.searchGlobal('  Sin.Nombre@Example.com ', 5, ACTOR);
 
       expect(result.exactMatch).toEqual({ type: 'users', id: 'user-9' });
     });
@@ -281,7 +296,7 @@ describe('SearchService', () => {
         [],
       );
 
-      const result = await service.searchGlobal('empresa-demo', 5);
+      const result = await service.searchGlobal('empresa-demo', 5, ACTOR);
 
       expect(result.exactMatch).toEqual({ type: 'tenants', id: 'tenant-1' });
       expect(result.groups[0]?.items[0]?.matchedBy).toBe('slug');
@@ -289,10 +304,99 @@ describe('SearchService', () => {
 
     it('no marca «Mejor coincidencia» con coincidencia parcial ni con dos registros iguales', async () => {
       respond([], [userHit({})]);
-      expect((await service.searchGlobal('sin.nombre', 5)).exactMatch).toBeNull();
+      expect((await service.searchGlobal('sin.nombre', 5, ACTOR)).exactMatch).toBeNull();
 
       respond([], [userHit({}), userHit({ id: 'user-10', tenantSlug: 'otra' })]);
-      expect((await service.searchGlobal('sin.nombre@example.com', 5)).exactMatch).toBeNull();
+      expect(
+        (await service.searchGlobal('sin.nombre@example.com', 5, ACTOR)).exactMatch,
+      ).toBeNull();
+    });
+  });
+
+  describe('límite de uso y auditoría de la consulta (riesgo 259)', () => {
+    const emptyResults = () => {
+      for (let i = 0; i < 3; i++) {
+        typesenseClient.searchDocuments.mockResolvedValueOnce({
+          found: 0,
+          search_time_ms: 1,
+          hits: [],
+        });
+      }
+    };
+
+    it('consume la cubeta de la consola por actor y marca toda consulta con @ como personal', async () => {
+      for (const q of ['ana@example.com', 'ana@example.com zz', 'ana@', 'empresa demo']) {
+        emptyResults();
+        await service.searchGlobal(q, 5, ACTOR);
+      }
+
+      expect(rateLimiter.consume.mock.calls).toEqual([
+        ['platform', ACTOR, true],
+        ['platform', ACTOR, true],
+        ['platform', ACTOR, true],
+        ['platform', ACTOR, false],
+      ]);
+    });
+
+    it('con el límite superado responde 429 sin buscar ni auditar', async () => {
+      rateLimiter.consume.mockResolvedValue({
+        allowed: false,
+        window: 'hour',
+        retryAfterSeconds: 120,
+      });
+
+      const error = await service.searchGlobal('ana@example.com', 5, ACTOR).catch((e) => e);
+
+      expect(error).toBeInstanceOf(HttpException);
+      expect((error as HttpException).getStatus()).toBe(429);
+      expect((error as HttpException).getResponse()).toEqual({
+        code: 'GLOBAL_SEARCH_RATE_LIMITED',
+        message: 'Hiciste muchas búsquedas por correo en la última hora.',
+        window: 'hour',
+        retryAfterSeconds: 120,
+      });
+      expect(JSON.stringify((error as HttpException).getResponse())).not.toContain('example.com');
+      expect(typesenseClient.searchDocuments).not.toHaveBeenCalled();
+      expect(platformAuditService.logWithin).not.toHaveBeenCalled();
+    });
+
+    it('deja una entrada LIST_ACCESS por consulta, sin el texto buscado', async () => {
+      emptyResults();
+
+      await service.searchGlobal('ana@example.com', 5, ACTOR);
+
+      expect(platformAuditService.logWithin).toHaveBeenCalledTimes(1);
+      const [entry, usedManager] = platformAuditService.logWithin.mock.calls[0] ?? [];
+      expect(usedManager).toBe(manager);
+      expect(entry).toEqual({
+        action: AuditAction.LIST_ACCESS,
+        entityType: 'PlatformGlobalSearch',
+        entityId: 'N/A',
+        userId: ACTOR,
+        newValue: { identifierKind: 'email', exactMatch: false, groups: [], tookMs: 3 },
+      });
+      expect(JSON.stringify(entry)).not.toContain('ana');
+    });
+
+    it('si la auditoría no se escribe, la consulta falla con 503', async () => {
+      emptyResults();
+      platformAuditService.logWithin.mockRejectedValue(new Error('sin base'));
+
+      await expect(service.searchGlobal('empresa', 5, ACTOR)).rejects.toBeInstanceOf(
+        ServiceUnavailableException,
+      );
+    });
+
+    it('si el reintento tras crear las colecciones falla, responde 503 y no 500', async () => {
+      typesenseClient.searchDocuments
+        .mockRejectedValueOnce(new TypesenseHttpError(404, 'Collection not found'))
+        .mockRejectedValueOnce(new TypesenseHttpError(404, 'Collection not found'));
+      searchIndexerService.rebuildAll.mockResolvedValue({ collections: [], counts: {} });
+
+      await expect(service.searchGlobal('empresa', 5, ACTOR)).rejects.toBeInstanceOf(
+        ServiceUnavailableException,
+      );
+      expect(platformAuditService.logWithin).not.toHaveBeenCalled();
     });
   });
 });

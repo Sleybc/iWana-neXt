@@ -1,6 +1,9 @@
 import { ApiError, auditApi, type AuditLogEntry } from '@/lib/api-client';
 
-/** Cota compartida: cubre el inicio (8) y la campana (5). Una sola lectura por oleada. */
+/**
+ * Cota compartida: cubre el inicio (8) y la campana (5). Una sola lectura por oleada, sin consultas
+ * a datos personales: ninguno de los dos las muestra (§3.5ter, §3.26) y el API las excluye.
+ */
 export const AUDIT_FEED_LIMIT = 8;
 
 export interface AuditFeedSnapshot {
@@ -54,7 +57,10 @@ export async function loadAuditFeed(options?: {
 
   const request = (async () => {
     try {
-      const entries = await auditApi.list({ limit: AUDIT_FEED_LIMIT }, options?.slug);
+      const entries = await auditApi.list(
+        { limit: AUDIT_FEED_LIMIT, excludeAccessEvents: true },
+        options?.slug,
+      );
       snapshot = {
         entries,
         error: null,

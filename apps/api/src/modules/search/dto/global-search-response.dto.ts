@@ -79,6 +79,20 @@ export class GlobalSearchResponseDto {
   tookMs: number;
 }
 
+export class GlobalSearchRateLimitedDto {
+  @ApiProperty({ enum: ['GLOBAL_SEARCH_RATE_LIMITED'] })
+  code: 'GLOBAL_SEARCH_RATE_LIMITED';
+
+  @ApiProperty()
+  message: string;
+
+  @ApiProperty({ enum: ['minute', 'hour'] })
+  window: 'minute' | 'hour';
+
+  @ApiProperty({ minimum: 1, maximum: 3600 })
+  retryAfterSeconds: number;
+}
+
 export class GlobalSearchRebuildResponseDto {
   @ApiProperty({ type: [String] })
   collections: string[];

@@ -219,19 +219,17 @@ describe('NotificationBell (ActivityBell del portal, §3.26)', () => {
     );
   });
 
-  it('§3.26: las consultas a datos personales no aparecen en la campana', async () => {
-    auditList.mockResolvedValue([
-      entry({ id: 'a-2', action: 'RECORD_ACCESS', entityType: 'Subscriber' }),
-      entry({ id: 'a-3', action: 'LIST_ACCESS', entityType: 'Subscriber' }),
-      // El filtro recorta espacios y no distingue mayúsculas.
-      entry({ id: 'a-4', action: ' record_access ', entityType: 'Subscriber' }),
-      entry(),
-    ]);
+  it('§3.26: pide el historial sin consultas a datos personales', async () => {
+    auditList.mockResolvedValue([entry()]);
     render(<NotificationBell />);
 
     expect(
       await screen.findByRole('button', { name: 'Actividad reciente, 1 evento reciente' }),
     ).toBeInTheDocument();
+    expect(auditList).toHaveBeenCalledWith(
+      expect.objectContaining({ excludeAccessEvents: true }),
+      undefined,
+    );
   });
 
   it('con el historial vacío lo dice en el nombre y con el fallo ofrece reintentar sin lima ni amarillo', async () => {
