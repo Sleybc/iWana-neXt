@@ -1066,7 +1066,7 @@
     "components/crm/subscribers/TaxProfileBlock.tsx": 4,
     "components/dashboard/DashboardActivityHistory.tsx": 1,
     "components/dashboard/DashboardAreaCards.tsx": 3,
-    "components/dashboard/DashboardClient.tsx": 9,
+    "components/dashboard/DashboardClient.tsx": 8,
     "components/dashboard/DashboardTodayAgenda.tsx": 4,
     "components/dashboard/DashboardTrend.tsx": 1,
     "components/dashboard/OnboardingAlerts.tsx": 4,
