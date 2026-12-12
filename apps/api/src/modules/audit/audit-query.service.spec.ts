@@ -1,4 +1,4 @@
-import { DataSource } from 'typeorm';
+import { DataSource, In, Not } from 'typeorm';
 import { AuditAction } from '@iwana/shared';
 import { AuditQueryService } from './audit-query.service';
 import { AuditActorResolver } from './audit-actor.resolver';
@@ -269,6 +269,25 @@ describe('AuditQueryService', () => {
     );
   });
 
+  it('excludeAccessEvents saca las consultas a datos personales del listado y del total (riesgo 100)', async () => {
+    await service.query({ limit: 5, excludeAccessEvents: true });
+
+    for (const builder of [queryBuilder, countBuilder]) {
+      expect(builder.andWhere).toHaveBeenCalledWith('audit.action NOT IN (:...accessActions)', {
+        accessActions: [AuditAction.LIST_ACCESS, AuditAction.RECORD_ACCESS],
+      });
+    }
+  });
+
+  it('sin excludeAccessEvents no filtra las consultas', async () => {
+    await service.query({ limit: 5 });
+
+    expect(queryBuilder.andWhere).not.toHaveBeenCalledWith(
+      'audit.action NOT IN (:...accessActions)',
+      expect.anything(),
+    );
+  });
+
   describe('exportCsv', () => {
     const baseEntry = {
       id: 'audit-1',
@@ -315,6 +334,12 @@ describe('AuditQueryService', () => {
       expect(result.truncated).toBe(true);
       expect(result.rowCount).toBe(5000);
       expect(result.csv.startsWith('"Export limitado a 5000 registros"')).toBe(true);
+    });
+    it('excludeAccessEvents también saca las consultas de la exportación', async () => {
+      await service.exportCsv({ excludeAccessEvents: true });
+
+      const where = (find.mock.calls[0]?.[0] as { where: { action?: unknown } }).where;
+      expect(where.action).toEqual(Not(In([AuditAction.LIST_ACCESS, AuditAction.RECORD_ACCESS])));
     });
   });
 });

@@ -583,6 +583,8 @@ export interface AuditLogQueryParams {
   action?: string;
   fromDate?: string;
   toDate?: string;
+  /** Excluye las consultas a datos personales (LIST_ACCESS, RECORD_ACCESS). */
+  excludeAccessEvents?: boolean;
 }
 
 export interface AuditLogListResponse {
@@ -1599,6 +1601,9 @@ function buildAuditLogSearchParams(params?: AuditLogQueryParams): string {
   }
   if (params?.toDate) {
     searchParams.set('toDate', params.toDate);
+  }
+  if (params?.excludeAccessEvents) {
+    searchParams.set('excludeAccessEvents', 'true');
   }
 
   return searchParams.toString();

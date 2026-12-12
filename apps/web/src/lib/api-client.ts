@@ -1153,7 +1153,10 @@ export interface GlobalSearchItem {
   subtitle: string;
   meta?: string;
   route: string;
+  /** Nunca traen el correo: ese campo coincide solo como `matchedBy`. */
   highlights: string[];
+  /** Identificador que coincidió, sin su valor («Coincide el correo»). */
+  matchedBy?: 'email' | 'slug' | null;
 }
 
 export interface GlobalSearchGroup {
@@ -1167,6 +1170,8 @@ export interface GlobalSearchResponse {
   query: string;
   groups: GlobalSearchGroup[];
   tookMs: number;
+  /** Registro único cuyo identificador completo es el texto («Mejor coincidencia»); aún sin uso. */
+  exactMatch?: { type: 'tenants' | 'users'; id: string } | null;
 }
 
 // Entrada de audit log — registro de una operación CUD en el sistema

@@ -90,7 +90,6 @@ function userRow(item: GlobalSearchItem, query: string): GlobalSearchRow {
     ? getWebUserRoleLabel(role.replace(/\s+/g, '_'))
     : role;
   const titleSnippet = titleSnippetOf(title, query);
-  const emailMatched = item.highlights.some((h) => h.replace(/<\/?mark>/gi, '').includes('@'));
   return {
     id: `users:${item.id}`,
     href: item.route,
@@ -99,7 +98,7 @@ function userRow(item: GlobalSearchItem, query: string): GlobalSearchRow {
     titleSnippet,
     typeLabel: 'Usuario de empresa',
     detail: [...subtitleParts(item.subtitle), ...(roleLabel ? [roleLabel] : [])],
-    matchLabel: !titleSnippet && emailMatched ? 'Coincide el correo' : undefined,
+    matchLabel: !titleSnippet && item.matchedBy === 'email' ? 'Coincide el correo' : undefined,
   };
 }
 

@@ -244,14 +244,7 @@ describe('GlobalSearch de la consola (§3.38)', () => {
 
     it('la fila de una persona no lleva el correo y «Coincide el correo» no dice el valor', async () => {
       const user = setup();
-      respondWith(
-        usersGroup([
-          userItem({
-            subtitle: 'Empresa Demo · lili.ruiz@example.com',
-            highlights: ['<mark>lili.ruiz</mark>@example.com'],
-          }),
-        ]),
-      );
+      respondWith(usersGroup([userItem({ matchedBy: 'email' })]));
       render(<Harness />);
       await typeAndSettle(user, 'lili.ruiz');
 
@@ -289,7 +282,7 @@ describe('GlobalSearch de la consola (§3.38)', () => {
       expect(rowText(tenant)).toContain('Empresa Demo S.A.S.');
       expect(rowText(tenant)).toContain('Con error');
       expect(rowText(tenant)).not.toMatch(/Provisioning|PROVISIONING/);
-      const person = optionAt('/users?tenant=empresa-demo&openUser=user-1');
+      const person = optionAt('/users?tenant=empresa-demo&search=user-1&openUser=user-1');
       expect(rowText(person)).toContain('Contabilidad');
       expect(rowText(person)).not.toContain('ACCOUNTANT');
     });

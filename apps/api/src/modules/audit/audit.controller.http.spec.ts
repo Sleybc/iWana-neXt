@@ -235,6 +235,23 @@ describe('AuditController HTTP (A-3 / D-SEC-01)', () => {
     expect(auditQueryServiceMock.query).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    ['true', true],
+    ['false', false],
+  ])(
+    'GET /audit-logs?excludeAccessEvents=%s llega al servicio como %s (riesgo 100)',
+    async (raw, expected) => {
+      await request(app.getHttpServer())
+        .get(`/api/v1/audit-logs?limit=8&excludeAccessEvents=${raw}`)
+        .set('Authorization', 'Bearer admin-token')
+        .expect(200);
+
+      expect(auditQueryServiceMock.query).toHaveBeenCalledWith(
+        expect.objectContaining({ limit: 8, excludeAccessEvents: expected }),
+      );
+    },
+  );
+
   it('GET /audit-logs retorna 200 para SYSTEM_ADMIN: la plataforma entra por audiencia, no por clave', async () => {
     await request(app.getHttpServer())
       .get('/api/v1/audit-logs')

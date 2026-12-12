@@ -164,4 +164,135 @@ describe('SearchService', () => {
     expect(result.groups).toHaveLength(1);
     expect(result.groups[0]?.label).toBe('Empresas');
   });
+
+  describe('sin datos personales en la respuesta (riesgo 259)', () => {
+    const userHit = (
+      document: Partial<Record<string, unknown>>,
+      highlight: Record<string, unknown> = {},
+    ) => ({
+      document: {
+        id: 'user-9',
+        type: 'user',
+        tenantId: 'tenant-1',
+        tenantSlug: 'empresa-demo',
+        tenantName: 'Empresa Demo',
+        email: 'sin.nombre@example.com',
+        role: 'ADMIN',
+        status: 'ACTIVE',
+        // Índice anterior a 6895d9b4: la ruta guardada aún lleva el correo.
+        route: '/users?tenant=empresa-demo&search=sin.nombre%40example.com&openUser=user-9',
+        updatedAt: Date.now(),
+        ...document,
+      },
+      ...highlight,
+    });
+
+    const respond = (tenantHits: unknown[], userHits: unknown[]) => {
+      typesenseClient.searchDocuments
+        .mockResolvedValueOnce({ found: tenantHits.length, search_time_ms: 1, hits: tenantHits })
+        .mockResolvedValueOnce({ found: userHits.length, search_time_ms: 1, hits: userHits })
+        .mockResolvedValueOnce({ found: 0, search_time_ms: 1, hits: [] });
+    };
+
+    it('no envía el correo en título, subtítulo, ruta ni resaltados, y dice qué coincidió', async () => {
+      respond(
+        [],
+        [
+          userHit(
+            {},
+            {
+              highlights: [
+                { field: 'email', snippet: '<mark>sin.nombre</mark>@example.com' },
+                { field: 'tenantName', snippet: '<mark>Empresa</mark> Demo' },
+              ],
+              highlight: {
+                email: { snippet: '<mark>sin.nombre</mark>@example.com' },
+                tenantName: { snippet: '<mark>Empresa</mark> Demo' },
+              },
+            },
+          ),
+        ],
+      );
+
+      const result = await service.searchGlobal('sin.nombre', 5);
+      const item = result.groups[0]?.items[0];
+
+      expect(JSON.stringify(result)).not.toContain('example.com');
+      expect(item).toMatchObject({
+        title: 'Usuario sin nombre',
+        subtitle: 'Empresa Demo',
+        route: '/users?tenant=empresa-demo&search=user-9&openUser=user-9',
+        matchedBy: 'email',
+      });
+      expect(item?.highlights).toEqual(['<mark>Empresa</mark> Demo', '<mark>Empresa</mark> Demo']);
+    });
+
+    it('descarta el resaltado sin campo o de un campo fuera de la lista de permitidos', async () => {
+      respond(
+        [],
+        [
+          userHit(
+            { firstName: 'Ana' },
+            {
+              highlight: '<mark>sin</mark>@example.com',
+              highlights: [
+                { snippet: '<mark>sin</mark>.nombre@example.com' },
+                { field: 'phone', snippet: '<mark>300</mark> 000 0000' },
+              ],
+            },
+          ),
+        ],
+      );
+
+      const result = await service.searchGlobal('sin', 5);
+
+      expect(JSON.stringify(result)).not.toMatch(/example\.com|300/);
+      expect(result.groups[0]?.items[0]).toMatchObject({
+        title: 'Ana',
+        matchedBy: null,
+        highlights: [],
+      });
+    });
+
+    it('marca «Mejor coincidencia» con el correo completo de un solo registro, sin el valor', async () => {
+      respond([], [userHit({}), userHit({ id: 'user-10', email: 'otra@example.com' })]);
+
+      const result = await service.searchGlobal('  Sin.Nombre@Example.com ', 5);
+
+      expect(result.exactMatch).toEqual({ type: 'users', id: 'user-9' });
+    });
+
+    it('marca «Mejor coincidencia» con el slug completo de una empresa', async () => {
+      respond(
+        [
+          {
+            document: {
+              id: 'tenant-1',
+              type: 'tenant',
+              name: 'Empresa Demo',
+              slug: 'empresa-demo',
+              status: 'ACTIVE',
+              route: '/tenants/tenant-1/settings',
+              updatedAt: Date.now(),
+            },
+            highlights: [{ field: 'slug', snippet: '<mark>empresa-demo</mark>' }],
+          },
+        ],
+        [],
+      );
+
+      const result = await service.searchGlobal('empresa-demo', 5);
+
+      expect(result.exactMatch).toEqual({ type: 'tenants', id: 'tenant-1' });
+      expect(result.groups[0]?.items[0]?.matchedBy).toBe('slug');
+    });
+
+    it('no marca «Mejor coincidencia» con coincidencia parcial ni con dos registros iguales', async () => {
+      respond([], [userHit({})]);
+      expect((await service.searchGlobal('sin.nombre', 5)).exactMatch).toBeNull();
+
+      respond([], [userHit({}), userHit({ id: 'user-10', tenantSlug: 'otra' })]);
+      expect((await service.searchGlobal('sin.nombre@example.com', 5)).exactMatch).toBeNull();
+    });
+  });
 });

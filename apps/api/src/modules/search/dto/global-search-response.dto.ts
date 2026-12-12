@@ -7,20 +7,43 @@ export class GlobalSearchItemDto {
   @ApiProperty({ enum: ['tenant', 'user', 'module'] })
   type: 'tenant' | 'user' | 'module';
 
-  @ApiProperty()
+  @ApiProperty({
+    description:
+      'Nombre visible. Un usuario sin nombre lleva «Usuario sin nombre», nunca su correo.',
+  })
   title: string;
 
-  @ApiProperty()
+  @ApiProperty({ description: 'Detalle sin datos personales (en usuarios, la empresa).' })
   subtitle: string;
 
   @ApiPropertyOptional()
   meta?: string;
 
-  @ApiProperty()
+  @ApiProperty({ description: 'Ruta de la consola armada con ids, sin datos personales.' })
   route: string;
 
-  @ApiProperty({ type: [String] })
+  @ApiProperty({
+    type: [String],
+    description:
+      'Fragmentos resaltados. Nunca incluyen el correo del usuario: ese campo coincide solo como `matchedBy`.',
+  })
   highlights: string[];
+
+  @ApiProperty({
+    enum: ['email', 'slug'],
+    nullable: true,
+    description:
+      'Identificador que coincidió con la búsqueda, sin su valor («Coincide el correo»). `null` si coincidió por texto.',
+  })
+  matchedBy: 'email' | 'slug' | null;
+}
+
+export class GlobalSearchExactMatchDto {
+  @ApiProperty({ enum: ['tenants', 'users'] })
+  type: 'tenants' | 'users';
+
+  @ApiProperty()
+  id: string;
 }
 
 export class GlobalSearchGroupDto {
@@ -43,6 +66,14 @@ export class GlobalSearchResponseDto {
 
   @ApiProperty({ type: [GlobalSearchGroupDto] })
   groups: GlobalSearchGroupDto[];
+
+  @ApiProperty({
+    type: GlobalSearchExactMatchDto,
+    nullable: true,
+    description:
+      'Registro único cuyo identificador completo (slug de empresa o correo) es el texto buscado: alimenta «Mejor coincidencia». Solo tipo e id.',
+  })
+  exactMatch: GlobalSearchExactMatchDto | null;
 
   @ApiProperty()
   tookMs: number;

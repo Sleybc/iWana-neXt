@@ -1,6 +1,15 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { IsEnum, IsISO8601, IsOptional, IsString, IsUUID, Max, Min } from 'class-validator';
-import { Type } from 'class-transformer';
+import {
+  IsBoolean,
+  IsEnum,
+  IsISO8601,
+  IsOptional,
+  IsString,
+  IsUUID,
+  Max,
+  Min,
+} from 'class-validator';
+import { Transform, Type } from 'class-transformer';
 import { AuditAction } from '@iwana/shared';
 
 /**
@@ -82,4 +91,23 @@ export class QueryAuditLogsDto {
   @IsOptional()
   @IsISO8601()
   toDate?: string;
+
+  /**
+   * Excluye las consultas a datos personales (LIST_ACCESS, RECORD_ACCESS). La campana y el Inicio
+   * del portal nunca las muestran (§3.26, §3.5ter, riesgo 100); igual que en la plataforma.
+   */
+  @ApiPropertyOptional({
+    type: Boolean,
+    default: false,
+    description: 'Excluye las consultas a datos personales (LIST_ACCESS, RECORD_ACCESS).',
+  })
+  @IsOptional()
+  // Lee el valor crudo de `obj`: con `enableImplicitConversion` (pipe global), `value` ya llega
+  // como `Boolean('false') === true`.
+  @Transform(({ obj, key }: { obj: Record<string, unknown>; key: string }) => {
+    const raw = obj[key];
+    return raw === true || raw === 'true' ? true : raw === false || raw === 'false' ? false : raw;
+  })
+  @IsBoolean()
+  excludeAccessEvents?: boolean = false;
 }

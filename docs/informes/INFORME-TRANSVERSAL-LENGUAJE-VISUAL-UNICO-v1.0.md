@@ -1060,3 +1060,50 @@ Tras los retornos de B9 (`ThemeToggle` como `Button secondary icon`, × de `Shel
 - **A otros dueños (fuera de la ola):** `sr-backend` + `sec-eng`: `/search/global` envía el correo de personas al navegador; sin señal de coincidencia exacta, límites ni auditoría en la consola (riesgo 259); `QueryAuditLogsDto` sin `excludeAccessEvents` para la campana del portal. `prod-ux`: tonos de cuatro acciones en `audit-activity-map` (riesgo 102); otros «Tickets» visibles fuera del shell (`subscriber-activity.ts`, `migration-labels.ts`). Sesión de `DashboardClient.tsx`: su base U5. Los pendientes que el informe de la ola 0 asignó a «Ola 2» (franjas del Inicio, selector de periodo, `actionLabel` de web) son de las olas 3 y 5.
 - **Atajos vivos:** filtro cliente de consultas de acceso en la campana del portal (`// atajo:`); `Dialog` y `ActivityBell` con su propia trampa de Tab (migrar a `lib/focus-trap.ts`); duplicación portal/consola en la lógica de búsqueda y el mapa de actividad.
 - **No verificado:** PNG `win32` (dueño, Windows), lector de pantalla real (cajón `dialog`, flyout, campana), contraste en oscuro medido, cobertura, E2E fuera de las 16 specs del shell, las 9 E2E de «API real», el cajón con `flex-wrap` y el × de la hoja sin captura de regresión.
+
+## Huecos de backend de la ola 2 (`sr-backend`, revisión `sec-eng`)
+
+### 1. `GET /search/global` sin correo (riesgo 259)
+
+- **Cambio:** `search.service.ts` deja de enviar el correo de los usuarios de empresa. El título sin nombre es «Usuario sin nombre». El subtítulo es solo la empresa. La ruta se arma con ids: los índices anteriores a 6895d9b4 aún guardan el correo en la suya. Los resaltados de usuario pasan por una lista de permitidos (`firstName`, `lastName`, `jobTitle`, `tenantName`, `tenantSlug`), y un resaltado sin campo o de otro campo no viaja. El correo sigue en `query_by`.
+- **Contrato (aditivo):** `matchedBy: 'email' | 'slug' | null` por resultado (qué coincidió, sin el valor) y `exactMatch: { type, id } | null`, que da el registro único cuyo slug o correo completo es el texto, para «Mejor coincidencia». `// atajo:` la unicidad se cuenta entre los resultados recibidos (`limit`), no en todo el índice.
+- **Consola:** «Coincide el correo» sale de `matchedBy`, no del resaltado. Se ajustaron los fixtures, `GlobalSearch.spec.tsx` (fila por la ruta con id) y los tipos de `api-client.ts`. **«Mejor coincidencia» no se cablea en `search-view.ts`:** el API ya la entrega y su adopción es de `fe-platform`.
+- **sec-eng: aprobado con condiciones.** Se aplicaron el H1 (entrada de `highlights[]` sin `field` fallaba abierta) y el H2 (lista de exclusión → lista de permitidos). El oráculo de prefijos sobre el correo («Coincide el correo») no es peor que buscar por correo y es aceptable para `SYSTEM_ADMIN`/`IWANA_SUPPORT`; Ley 1581 sin verificar con fuente oficial.
+- **Pendiente para cerrar el riesgo 259 (encargo aparte, `sr-backend` S, ~150-250 líneas, revisión `sec-eng`):**
+  1. Límite de uso propio por actor, igual que el portal: por minuto, y por hora con correo.
+  2. Una entrada `LIST_ACCESS` en `platform_audit_logs` por consulta, sin el texto `q`, que falle cerrada.
+  3. Mínimo de 3 caracteres, hoy 2.
+  4. Envolver el reintento tras `bootstrap` (`search.service.ts:48`).
+  5. «N suscriptores» por empresa no entra en este contrato.
+
+### 2. `excludeAccessEvents` en el historial de la empresa (riesgo 100)
+
+- **Cambio:** `QueryAuditLogsDto.excludeAccessEvents` saca `LIST_ACCESS` y `RECORD_ACCESS` del listado, del total y de la exportación. En la exportación lo hace también junto a un filtro de `action`. El listado y el total comparten ahora `applyFilters`. El portal tiene el parámetro en `auditApi` (`api-client.ts`).
+- **Hallazgo:** con `enableImplicitConversion` del pipe global, `@Transform` recibe `Boolean('false') === true`; el DTO nuevo lee el valor crudo de `obj`. **El DTO de plataforma (`query-platform-audit-logs.dto.ts`) tiene el defecto:** `?excludeSessionEvents=false` y `?excludeAccessEvents=false` llegan como `true` (comprobado con `plainToInstance`). Va a `sr-backend`.
+- **Pendiente en el portal (por decisión de la sesión de la ola, el archivo `DashboardClient.spec.tsx` tiene cambios ajenos sin commitear):**
+  1. Pasar `excludeAccessEvents: true` en `audit-feed-cache.ts`. Así la campana y el Inicio, §3.5ter y §3.26, quedan sin consultas.
+  2. Ajustar `DashboardClient.spec.tsx:561` a `{ limit: 8, excludeAccessEvents: true }`.
+  3. Quitar el filtro de cliente y su `// atajo:` de `NotificationBell.tsx`, cuyo comentario dice ya, sin razón, que el API no tiene el parámetro.
+
+  Se aplica cuando `DashboardClient` quede libre. Mientras tanto, la campana puede mostrar menos de 5.
+
+### Pruebas y gates (`gate-verifier`)
+
+- **Rojo sin el cambio:**
+  - `search.service.spec.ts`: 5 de 8 fallan con el servicio y el DTO de `HEAD` (sin diagnóstico de tipos).
+  - Unitarias del historial: 10 de 28 fallan.
+  - `GlobalSearch.spec.tsx`: «Coincide el correo» falla con el `search-view.ts` de `HEAD`.
+  - La integración y `api-client-audit.spec.ts` del portal no compilan sin el cambio.
+- **Conteos (base → ahora):**
+
+  | Corrida | Base | Ahora |
+  | --- | --- | --- |
+  | api `search` + `audit` | 24/276 | 27/294 |
+  | web `components/search` | 2/40 | 2/40 |
+  | web completo | — | 48/462 |
+  | portal `NotificationBell` + `audit-feed-cache` + `api-client` | 17/141 | 18/143 |
+  | integración PostgreSQL (`audit-query-exclude-access`, `platform-audit-exclude-session`) | — | 2/8 |
+
+  Sin `skipped`.
+- **Gates:** typecheck de api, web y portal en verde; lint y Prettier de los archivos de la ola limpios; sin logs nuevos; sin migraciones ni dependencias.
+- **No verificado:** suites completas de api y portal; cobertura; Typesense real (las formas de resaltado se validaron con el tipo del cliente y mocks); registros de acceso del proxy con `q`; E2E de la consola y de la campana; revisiones `boundary-reviewer`, `test-change-reviewer` y `contract-drift-reviewer`; G6.5.

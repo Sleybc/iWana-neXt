@@ -1,7 +1,8 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
-import { Brackets, DataSource } from 'typeorm';
+import { And, Brackets, DataSource, Equal, In, Not, SelectQueryBuilder } from 'typeorm';
 import { AuditLog, runInTenantSchema, TenantContext } from '@iwana/db';
+import { PLATFORM_AUDIT_ACCESS_ACTIONS } from '@iwana/shared';
 import { QueryAuditLogsDto } from './dto/query-audit-logs.dto';
 import { AuditActorResolver } from './audit-actor.resolver';
 import { sanitizeAuditPayload } from './audit-sanitize.policy';
@@ -53,14 +54,7 @@ export class AuditQueryService {
         .addOrderBy('audit.id', 'DESC')
         .take(limit + 1); // +1 para saber si hay pagina siguiente
 
-      // Filtros estáticos
-      if (dto.action) qb.andWhere('audit.action = :action', { action: dto.action });
-      if (dto.entityType)
-        qb.andWhere('audit.entityType = :entityType', { entityType: dto.entityType });
-      if (dto.entityId) qb.andWhere('audit.entityId = :entityId', { entityId: dto.entityId });
-      if (dto.userId) qb.andWhere('audit.userId = :userId', { userId: dto.userId });
-
-      applyCreatedAtFilter(qb, 'audit', dto.fromDate, dto.toDate);
+      this.applyFilters(qb, dto);
 
       // Cursor compuesto (DEF-3)
       if (dto.cursor) {
@@ -80,13 +74,7 @@ export class AuditQueryService {
       const data = await qb.getMany();
 
       // Total sin cursor (el COUNT se computa sin el predicado de cursor)
-      const countQb = qr.manager.createQueryBuilder(AuditLog, 'audit');
-      if (dto.action) countQb.andWhere('audit.action = :action', { action: dto.action });
-      if (dto.entityType)
-        countQb.andWhere('audit.entityType = :entityType', { entityType: dto.entityType });
-      if (dto.entityId) countQb.andWhere('audit.entityId = :entityId', { entityId: dto.entityId });
-      if (dto.userId) countQb.andWhere('audit.userId = :userId', { userId: dto.userId });
-      applyCreatedAtFilter(countQb, 'audit', dto.fromDate, dto.toDate);
+      const countQb = this.applyFilters(qr.manager.createQueryBuilder(AuditLog, 'audit'), dto);
       const total = await countQb.getCount();
 
       const hasNext = data.length > limit;
@@ -149,10 +137,36 @@ export class AuditQueryService {
     });
   }
 
+  /** Filtros de la consulta: los comparten el listado y su total. Cursor y límite no son filtros. */
+  private applyFilters(
+    qb: SelectQueryBuilder<AuditLog>,
+    dto: QueryAuditLogsDto,
+  ): SelectQueryBuilder<AuditLog> {
+    if (dto.action) qb.andWhere('audit.action = :action', { action: dto.action });
+    if (dto.entityType)
+      qb.andWhere('audit.entityType = :entityType', { entityType: dto.entityType });
+    if (dto.entityId) qb.andWhere('audit.entityId = :entityId', { entityId: dto.entityId });
+    if (dto.userId) qb.andWhere('audit.userId = :userId', { userId: dto.userId });
+    if (dto.excludeAccessEvents) {
+      qb.andWhere('audit.action NOT IN (:...accessActions)', {
+        accessActions: [...PLATFORM_AUDIT_ACCESS_ACTIONS],
+      });
+    }
+    applyCreatedAtFilter(qb, 'audit', dto.fromDate, dto.toDate);
+    return qb;
+  }
+
   private buildExportWhere(dto: QueryAuditLogsDto): Record<string, unknown> {
     const where: Record<string, unknown> = {};
 
-    if (dto.action) where['action'] = dto.action;
+    const accessActions = Not(In([...PLATFORM_AUDIT_ACCESS_ACTIONS]));
+    if (dto.action) {
+      where['action'] = dto.excludeAccessEvents
+        ? And(Equal(dto.action), accessActions)
+        : dto.action;
+    } else if (dto.excludeAccessEvents) {
+      where['action'] = accessActions;
+    }
     if (dto.entityType) where['entityType'] = dto.entityType;
     if (dto.entityId) where['entityId'] = dto.entityId;
     if (dto.userId) where['userId'] = dto.userId;
