@@ -2,7 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { And, Brackets, DataSource, Equal, In, Not, SelectQueryBuilder } from 'typeorm';
 import { AuditLog, runInTenantSchema, TenantContext } from '@iwana/db';
-import { PLATFORM_AUDIT_ACCESS_ACTIONS } from '@iwana/shared';
+import { AUDIT_ACCESS_ACTIONS } from '@iwana/shared';
 import { QueryAuditLogsDto } from './dto/query-audit-logs.dto';
 import { AuditActorResolver } from './audit-actor.resolver';
 import { sanitizeAuditPayload } from './audit-sanitize.policy';
@@ -149,7 +149,7 @@ export class AuditQueryService {
     if (dto.userId) qb.andWhere('audit.userId = :userId', { userId: dto.userId });
     if (dto.excludeAccessEvents) {
       qb.andWhere('audit.action NOT IN (:...accessActions)', {
-        accessActions: [...PLATFORM_AUDIT_ACCESS_ACTIONS],
+        accessActions: [...AUDIT_ACCESS_ACTIONS],
       });
     }
     applyCreatedAtFilter(qb, 'audit', dto.fromDate, dto.toDate);
@@ -159,7 +159,7 @@ export class AuditQueryService {
   private buildExportWhere(dto: QueryAuditLogsDto): Record<string, unknown> {
     const where: Record<string, unknown> = {};
 
-    const accessActions = Not(In([...PLATFORM_AUDIT_ACCESS_ACTIONS]));
+    const accessActions = Not(In([...AUDIT_ACCESS_ACTIONS]));
     if (dto.action) {
       where['action'] = dto.excludeAccessEvents
         ? And(Equal(dto.action), accessActions)

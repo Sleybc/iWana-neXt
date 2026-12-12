@@ -331,10 +331,10 @@ describe('SearchService', () => {
       }
 
       expect(rateLimiter.consume.mock.calls).toEqual([
-        ['platform', ACTOR, true],
-        ['platform', ACTOR, true],
-        ['platform', ACTOR, true],
-        ['platform', ACTOR, false],
+        [{ kind: 'platform' }, ACTOR, true],
+        [{ kind: 'platform' }, ACTOR, true],
+        [{ kind: 'platform' }, ACTOR, true],
+        [{ kind: 'platform' }, ACTOR, false],
       ]);
     });
 

@@ -1,4 +1,8 @@
 import { Injectable, Logger } from '@nestjs/common';
+import {
+  PLATFORM_SEARCH_RATE_SCOPE,
+  tenantSearchRateScope,
+} from '../../../common/personal-identifier-lookup-limiter';
 import { DiscoveryModule, type DiscoveryService } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
 import { TenantContext } from '@iwana/db';
@@ -408,7 +412,11 @@ describe('PortalSearchService', () => {
       {} as never,
     );
     await run(() => service.search(support, { q: '10.000.001', limit: 5, groups: ['ticket'] }));
-    expect(consume).toHaveBeenCalledWith(tenant.tenantId, support.sub, true);
+    expect(consume).toHaveBeenCalledWith(
+      { kind: 'tenant', tenantId: tenant.tenantId },
+      support.sub,
+      true,
+    );
   });
 
   it('con documento, si el grupo de oportunidades falla no hay exactMatch', async () => {
@@ -594,7 +602,9 @@ describe('PortalSearchRateLimiter (D1)', () => {
     const redis = { eval: jest.fn().mockResolvedValue(reply) };
     const limiter = new PortalSearchRateLimiter(redis as never);
 
-    await expect(limiter.consume('tenant-1', 'actor-1', true)).resolves.toEqual(decision);
+    await expect(
+      limiter.consume(tenantSearchRateScope('tenant-1'), 'actor-1', true),
+    ).resolves.toEqual(decision);
     expect(redis.eval).toHaveBeenCalledWith(
       expect.any(String),
       2,
@@ -610,11 +620,35 @@ describe('PortalSearchRateLimiter (D1)', () => {
 
   it('falla cerrado sin Redis', async () => {
     await expect(
-      new PortalSearchRateLimiter(undefined).consume('t', 'a', false),
+      new PortalSearchRateLimiter(undefined).consume(tenantSearchRateScope('t'), 'a', false),
     ).rejects.toMatchObject({ status: 503 });
     const broken = new PortalSearchRateLimiter({
       eval: jest.fn().mockRejectedValue(new Error('caída')),
     } as never);
-    await expect(broken.consume('t', 'a', false)).rejects.toMatchObject({ status: 503 });
+    await expect(broken.consume(tenantSearchRateScope('t'), 'a', false)).rejects.toMatchObject({
+      status: 503,
+    });
+  });
+
+  it('la consola usa su propio ámbito, aparte de toda empresa (riesgo 259)', async () => {
+    const redis = { eval: jest.fn().mockResolvedValue([0, 0]) };
+
+    await new PortalSearchRateLimiter(redis as never).consume(
+      PLATFORM_SEARCH_RATE_SCOPE,
+      'actor-1',
+      true,
+    );
+
+    expect(redis.eval).toHaveBeenCalledWith(
+      expect.any(String),
+      2,
+      'portal-search:platform:actor-1:minute',
+      'portal-search:platform:actor-1:hour-personal',
+      '60000',
+      '3600000',
+      '30',
+      '120',
+      '1',
+    );
   });
 });

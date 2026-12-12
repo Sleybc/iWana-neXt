@@ -14,7 +14,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { DataSource, type QueryRunner } from 'typeorm';
 import { PlatformAuditLog, resolveMigrationDbCredentials } from '@iwana/db';
-import { AUDIT_SESSION_ACTIONS, AuditAction, PLATFORM_AUDIT_ACCESS_ACTIONS } from '@iwana/shared';
+import { AUDIT_SESSION_ACTIONS, AuditAction, AUDIT_ACCESS_ACTIONS } from '@iwana/shared';
 import { PlatformAuditService } from './platform-audit.service';
 
 const dbAvailable = process.env['IWANA_DB_INTEGRATION_AVAILABLE'] === 'true';
@@ -67,7 +67,7 @@ describeWithDb('PlatformAuditService — filtros de exclusión, PostgreSQL real'
 
     const actions = [
       ...AUDIT_SESSION_ACTIONS,
-      ...PLATFORM_AUDIT_ACCESS_ACTIONS,
+      ...AUDIT_ACCESS_ACTIONS,
       AuditAction.CREATE,
       AuditAction.UPDATE,
     ];
@@ -94,14 +94,14 @@ describeWithDb('PlatformAuditService — filtros de exclusión, PostgreSQL real'
     }
   });
 
-  const ALL = AUDIT_SESSION_ACTIONS.length + PLATFORM_AUDIT_ACCESS_ACTIONS.length + 2;
+  const ALL = AUDIT_SESSION_ACTIONS.length + AUDIT_ACCESS_ACTIONS.length + 2;
 
   it('listado con excludeSessionEvents=true quita las de sesión en datos y total', async () => {
     const result = await service.query({ entityType: ENTITY_TYPE, excludeSessionEvents: true });
 
-    expect(result.total).toBe(PLATFORM_AUDIT_ACCESS_ACTIONS.length + 2);
+    expect(result.total).toBe(AUDIT_ACCESS_ACTIONS.length + 2);
     expect(result.data.map((row) => row.action).sort()).toEqual(
-      ['CREATE', 'UPDATE', ...PLATFORM_AUDIT_ACCESS_ACTIONS].sort(),
+      ['CREATE', 'UPDATE', ...AUDIT_ACCESS_ACTIONS].sort(),
     );
   });
 

@@ -14,13 +14,32 @@ const HOUR_MS = 3_600_000;
 const REDIS_TIMEOUT_MS = 200;
 
 /**
+ * Ámbito de las cubetas de búsqueda (ADR-119 D1, enmienda del riesgo 259): una empresa, por su
+ * id, o la consola de plataforma. La unión obliga a decir cuál; un id suelto no se acepta.
+ */
+export type SearchRateScope = { kind: 'tenant'; tenantId: string } | { kind: 'platform' };
+
+export const PLATFORM_SEARCH_RATE_SCOPE: SearchRateScope = { kind: 'platform' };
+
+export const tenantSearchRateScope = (tenantId: string): SearchRateScope => ({
+  kind: 'tenant',
+  tenantId,
+});
+
+/**
+ * Segmento de la clave. Se conserva el formato `portal-search:<tenantId>:…` para no reiniciar
+ * los contadores en curso; `platform` no choca con un tenant porque sus ids son UUID.
+ */
+export const searchRateScopeKey = (scope: SearchRateScope): string =>
+  scope.kind === 'platform' ? 'platform' : scope.tenantId;
+
+/**
  * Cubeta horaria de búsquedas por documento, teléfono o correo de un actor. La comparten la
  * búsqueda del portal (`PortalSearchRateLimiter`) y la búsqueda por identificador del CRM
- * (ADR-120 SR-12): un solo contador de 120 por hora por tenant y actor. La consola de plataforma
- * usa el ámbito `platform` en lugar del tenant (riesgo 259).
+ * (ADR-120 SR-12): un solo contador de 120 por hora por ámbito y actor.
  */
-export function personalIdentifierHourKey(tenantId: string, actorId: string): string {
-  return `portal-search:${tenantId}:${actorId}:hour-personal`;
+export function personalIdentifierHourKey(scope: SearchRateScope, actorId: string): string {
+  return `portal-search:${searchRateScopeKey(scope)}:${actorId}:hour-personal`;
 }
 
 const CONSUME = `
@@ -48,7 +67,7 @@ export class PersonalIdentifierLookupLimiter {
         this.redis.eval(
           CONSUME,
           1,
-          personalIdentifierHourKey(tenantId, actorId),
+          personalIdentifierHourKey(tenantSearchRateScope(tenantId), actorId),
           String(HOUR_MS),
           String(PORTAL_SEARCH_RATE_LIMITS.personalIdentifierPerHour),
         ),

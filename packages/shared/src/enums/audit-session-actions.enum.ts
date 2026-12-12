@@ -13,10 +13,8 @@ export const AUDIT_SESSION_ACTIONS = [
 ] as const;
 
 /**
- * Lecturas auditadas (p. ej. `GET tenants/usage`, ADR-114): se conservan en el historial, pero no
- * son actividad. `GET /api/v1/platform-audit-logs?excludeAccessEvents=true` las saca del feed.
+ * Lecturas auditadas (p. ej. `GET tenants/usage`, ADR-114; consultas a datos personales): se
+ * conservan en el historial, pero no son actividad. `excludeAccessEvents=true` las saca del feed
+ * en las dos auditorías: `GET /api/v1/platform-audit-logs` y `GET /api/v1/audit-logs` (riesgo 100).
  */
-export const PLATFORM_AUDIT_ACCESS_ACTIONS = [
-  AuditAction.LIST_ACCESS,
-  AuditAction.RECORD_ACCESS,
-] as const;
+export const AUDIT_ACCESS_ACTIONS = [AuditAction.LIST_ACCESS, AuditAction.RECORD_ACCESS] as const;

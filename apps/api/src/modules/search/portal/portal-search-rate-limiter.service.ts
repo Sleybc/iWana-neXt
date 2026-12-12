@@ -1,7 +1,11 @@
 import { Inject, Injectable, Optional, ServiceUnavailableException } from '@nestjs/common';
 import type Redis from 'ioredis';
 import { PORTAL_SEARCH_RATE_LIMITS, type PortalSearchRateLimitWindow } from '@iwana/shared';
-import { personalIdentifierHourKey } from '../../../common/personal-identifier-lookup-limiter';
+import {
+  personalIdentifierHourKey,
+  searchRateScopeKey,
+  type SearchRateScope,
+} from '../../../common/personal-identifier-lookup-limiter';
 import { REDIS_CLIENT } from '../../redis/redis.module';
 
 const KEY_PREFIX = 'portal-search';
@@ -29,17 +33,17 @@ export type PortalSearchRateDecision =
   | { allowed: true }
   | { allowed: false; window: PortalSearchRateLimitWindow; retryAfterSeconds: number };
 
-/** Límite por tenant y actor en Redis compartido entre réplicas; falla cerrado sin Redis. */
+/** Límite por ámbito (empresa o consola) y actor en Redis compartido; falla cerrado sin Redis. */
 @Injectable()
 export class PortalSearchRateLimiter {
   constructor(@Optional() @Inject(REDIS_CLIENT) private readonly redis?: Redis) {}
 
   async consume(
-    tenantId: string,
+    scope: SearchRateScope,
     actorId: string,
     personal: boolean,
   ): Promise<PortalSearchRateDecision> {
-    const base = `${KEY_PREFIX}:${tenantId}:${actorId}`;
+    const base = `${KEY_PREFIX}:${searchRateScopeKey(scope)}:${actorId}`;
     let result: unknown;
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
@@ -50,7 +54,7 @@ export class PortalSearchRateLimiter {
           2,
           `${base}:minute`,
           // Misma cubeta que la búsqueda por identificador del CRM (ADR-120 SR-12).
-          personalIdentifierHourKey(tenantId, actorId),
+          personalIdentifierHourKey(scope, actorId),
           String(MINUTE_MS),
           String(HOUR_MS),
           String(PORTAL_SEARCH_RATE_LIMITS.perMinute),

@@ -26,6 +26,7 @@ import {
 import { EffectivePermissionsService } from '../../access-control/services/effective-permissions.service';
 import { AuditService } from '../../audit/audit.service';
 import type { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
+import { tenantSearchRateScope } from '../../../common/personal-identifier-lookup-limiter';
 import {
   portalSearchPermissionKeys,
   type PortalSearchClassifiedQuery,
@@ -125,7 +126,11 @@ export class PortalSearchService {
     const { tenantId, schemaName, role } = this.assertTenantActor(user);
     const query = classifyPortalSearchQuery(request.q);
 
-    const decision = await this.rateLimiter.consume(tenantId, user.sub, query.personal);
+    const decision = await this.rateLimiter.consume(
+      tenantSearchRateScope(tenantId),
+      user.sub,
+      query.personal,
+    );
     if (!decision.allowed) {
       // Alerta de D1: sin término, sin hash ni longitud.
       this.logger.warn(

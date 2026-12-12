@@ -1,6 +1,6 @@
 # ADR-119: Búsqueda global del portal con endpoint de servidor sobre PostgreSQL
 
-**Versión:** 1.0
+**Versión:** 1.1 (enmienda §7, 2026-12-12)
 **Estado:** Aprobado
 **Aprobación:** CTO, 2026-11-30 («Apruebo ambos»: este ADR y la spec v1.1).
 **Fecha:** 2026-11-30
@@ -97,6 +97,14 @@ AI-SEC-ENG, 2026-11-30. **GO condicionado** a H1-H3, incorporados en esta versi�
 | B3 | Baja | Telemetría con hash o longitud del término | D9 |
 
 Requiere verificación con fuente oficial: si el valor de una factura es dato financiero semiprivado (Ley 1581) y si registrar los ids servidos en consultas por identificador personal responde a un deber legal. Mientras no se verifique rige la opción restrictiva: la factura sale sin valor (§2.1) y la auditoría no guarda ids. Ninguna decisión de este ADR depende de esa respuesta; solo la habilitaría.
+
+## 7. Enmienda v1.1 (2026-12-12): cubeta de la consola de plataforma
+
+Aprobada por el usuario el 2026-12-12 («Sí, pídele que corrija H1 y H2»), a partir de la revisión `boundary-reviewer` del riesgo 259 ([contrato DS](../specs/2026-12-08-lenguaje-visual-unico-ds-contrato.md)).
+
+- **D1 se extiende a `GET /api/v1/search/global`** (consola, ADR-036): mismo limitador (`PortalSearchRateLimiter`) y mismos límites, con el ámbito `platform` en lugar del tenant. Una consulta con «@» cuenta en la cubeta horaria.
+- **D9 se extiende:** cada consulta de la consola deja una entrada `LIST_ACCESS` (`PlatformGlobalSearch`) en `platform_audit_logs`, sin el término. Si no se escribe, la consulta falla.
+- **Ámbito tipado:** el limitador recibe `SearchRateScope` (`{ kind: 'tenant', tenantId }` o `{ kind: 'platform' }`, en `common/personal-identifier-lookup-limiter.ts`), no un id suelto. La clave conserva `portal-search:<tenantId|platform>:<actor>` para no reiniciar los contadores en curso. `platform` no choca con un tenant porque sus ids son UUID.
 
 ## Referencias
 

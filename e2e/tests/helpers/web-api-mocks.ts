@@ -101,7 +101,7 @@ export const { AuditAction } = requireShared(
  * Acciones que filtra el API: `excludeSessionEvents=true` (sesión) y `excludeAccessEvents=true`
  * (lecturas auditadas). Mismas listas que usa el servidor.
  */
-export const { AUDIT_SESSION_ACTIONS, PLATFORM_AUDIT_ACCESS_ACTIONS } = requireShared(
+export const { AUDIT_SESSION_ACTIONS, AUDIT_ACCESS_ACTIONS } = requireShared(
   '../../../packages/shared/src/enums/audit-session-actions.enum',
 ) as typeof import('../../../packages/shared/src/enums/audit-session-actions.enum');
 
@@ -860,7 +860,7 @@ export function setupWebApiMocks(options: SetupWebApiMocksOptions = {}) {
         }
         if (searchParams.get('excludeAccessEvents') === 'true') {
           filtered = filtered.filter(
-            (entry) => !(PLATFORM_AUDIT_ACCESS_ACTIONS as readonly string[]).includes(entry.action),
+            (entry) => !(AUDIT_ACCESS_ACTIONS as readonly string[]).includes(entry.action),
           );
         }
         if (fromParam) {

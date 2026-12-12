@@ -2,7 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { Brackets, DataSource, type EntityManager, SelectQueryBuilder } from 'typeorm';
 import { PlatformAuditLog, summarizeErrorForLog } from '@iwana/db';
-import { AUDIT_SESSION_ACTIONS, PLATFORM_AUDIT_ACCESS_ACTIONS } from '@iwana/shared';
+import { AUDIT_SESSION_ACTIONS, AUDIT_ACCESS_ACTIONS } from '@iwana/shared';
 import {
   isTenantStatusSummaryPeriodMonths,
   TENANT_STATUS_SUMMARY_DEFAULT_PERIOD_MONTHS,
@@ -356,7 +356,7 @@ export class PlatformAuditService {
     }
     if (dto.excludeAccessEvents) {
       qb.andWhere('audit.action NOT IN (:...accessActions)', {
-        accessActions: [...PLATFORM_AUDIT_ACCESS_ACTIONS],
+        accessActions: [...AUDIT_ACCESS_ACTIONS],
       });
     }
     applyCreatedAtFilter(qb, 'audit', dto.fromDate, dto.toDate);

@@ -9,6 +9,7 @@ import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
 import { summarizeErrorForLog } from '@iwana/db';
 import { AuditAction, PLATFORM_USERS_SEARCH_SECTION } from '@iwana/shared';
+import { PLATFORM_SEARCH_RATE_SCOPE } from '../../common/personal-identifier-lookup-limiter';
 import { PlatformAuditService } from '../audit/platform-audit.service';
 import {
   GlobalSearchExactMatchDto,
@@ -49,12 +50,6 @@ const USER_HIGHLIGHT_FIELDS: ReadonlySet<string> = new Set([
 const fold = (value: string | undefined) => (value ?? '').trim().toLowerCase();
 
 /**
- * Cubeta de la consola en el limitador del portal (riesgo 259): mismos límites, clave
- * `portal-search:platform:<actor>`; un tenant nunca tiene el id `platform`.
- */
-const PLATFORM_RATE_SCOPE = 'platform';
-
-/**
  * El correo es el único identificador personal indexado. Basta una `@`: Typesense busca por
  * prefijo y descarta palabras sin resultado, así que `ana@` o `ana@x.co zz` también lo sondean.
  * Marcar de más solo adelanta el límite.
@@ -88,7 +83,7 @@ export class SearchService {
     const normalizedQuery = query.trim();
     const personal = looksLikeEmail(normalizedQuery);
 
-    const decision = await this.rateLimiter.consume(PLATFORM_RATE_SCOPE, actorId, personal);
+    const decision = await this.rateLimiter.consume(PLATFORM_SEARCH_RATE_SCOPE, actorId, personal);
     if (!decision.allowed) {
       // Sin término, sin hash ni longitud.
       this.logger.warn(
