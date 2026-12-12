@@ -998,6 +998,7 @@ describe('SubscribersController', () => {
 
       expect(subscribersServiceMock.update).toHaveBeenCalledWith('sub-001', dto, 'user-001', {
         canWriteDocument: false,
+        canManageContracts: false,
       });
       expect(result.data.personType).toBe(PersonType.JURIDICA);
       expect(result.data.vatTreatment).toBe(VatTreatment.STANDARD);
@@ -1016,8 +1017,22 @@ describe('SubscribersController', () => {
 
       expect(subscribersServiceMock.update).toHaveBeenCalledWith('sub-001', dto, 'user-001', {
         canWriteDocument: false,
+        canManageContracts: false,
       });
       expect(result.data.city).toBe('Medellín');
+    });
+
+    it('pasa canManageContracts=true al servicio con crm.contracts.manage (N-1)', async () => {
+      grant([AccessPermissionKey.CRM_CONTRACTS_MANAGE]);
+      subscribersServiceMock.update.mockResolvedValue(mockSubscriber);
+      const dto = { customerSegment: CustomerSegment.PYME };
+
+      await controller.update('sub-001', dto, mockUser, access());
+
+      expect(subscribersServiceMock.update).toHaveBeenCalledWith('sub-001', dto, 'user-001', {
+        canWriteDocument: false,
+        canManageContracts: true,
+      });
     });
 
     it('rechaza con 409 la edición de un titular bloqueado', async () => {
@@ -1055,7 +1070,7 @@ describe('SubscribersController', () => {
         'contact',
         { email: 'contact-test@example.invalid' },
         'user-001',
-        { canWriteDocument: false },
+        { canWriteDocument: false, canManageContracts: false },
       );
       expect(result.data.id).toBe('sub-001');
     });

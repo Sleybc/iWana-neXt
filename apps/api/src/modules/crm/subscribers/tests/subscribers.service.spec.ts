@@ -1305,19 +1305,37 @@ describe('SubscribersService', () => {
     });
 
     describe('segmento del titular → contratos no terminados', () => {
-      const run = async (existing: Subscriber, dto: { customerSegment: CustomerSegment }) => {
-        const query = jest.fn().mockResolvedValue([[{ id: 'c-1', previous: 'RESIDENTIAL' }], 1]);
-        const manager = { save: async () => existing, findOne: async () => existing, query };
+      const run = async (
+        existing: Subscriber,
+        dto: { customerSegment: CustomerSegment },
+        options: { canManageContracts?: boolean; openContracts?: number } = {
+          canManageContracts: true,
+        },
+      ) => {
+        const query = jest.fn(async (sql: string, _params?: unknown[]) =>
+          sql.startsWith('SELECT id FROM contracts')
+            ? Array.from({ length: options.openContracts ?? 0 }, (_, i) => ({ id: `c-${i}` }))
+            : [[{ id: 'c-1', previous: 'RESIDENTIAL' }], 1],
+        );
+        const save = jest.fn(async () => existing);
+        const manager = { save, findOne: async () => existing, query };
         mockRunInTenantSchema.mockImplementation(async (_ds, _schema, callback) =>
           callback({ manager }),
         );
-        await service.update(existing.id, dto, 'actor-1');
-        return { query, manager };
+        const outcome = service.update(existing.id, dto, 'actor-1', {
+          ...(options.canManageContracts !== undefined
+            ? { canManageContracts: options.canManageContracts }
+            : {}),
+        });
+        return { query, manager, save, outcome };
       };
 
       it('en la misma transacción alinea solo DRAFT/ACTIVE/SUSPENDED sin tocar el plan y audita cada contrato', async () => {
         const existing = buildSubscriber({ customerSegment: CustomerSegment.RESIDENTIAL });
-        const { query, manager } = await run(existing, { customerSegment: CustomerSegment.PYME });
+        const { query, manager, outcome } = await run(existing, {
+          customerSegment: CustomerSegment.PYME,
+        });
+        await outcome;
         const sql = String(query.mock.calls[0]![0]);
         expect(sql).toContain("status IN ('DRAFT', 'ACTIVE', 'SUSPENDED')");
         expect(sql).not.toMatch(/plan_snapshot_json|installation_fee|plan_id =/u);
@@ -1339,9 +1357,53 @@ describe('SubscribersService', () => {
 
       it('si el segmento no cambia no consulta contratos', async () => {
         const existing = buildSubscriber({ customerSegment: CustomerSegment.PYME });
-        const { query } = await run(existing, { customerSegment: CustomerSegment.PYME });
+        const { query, outcome } = await run(
+          existing,
+          { customerSegment: CustomerSegment.PYME },
+          { canManageContracts: false, openContracts: 2 },
+        );
+        await outcome;
         expect(query).not.toHaveBeenCalled();
         expect(auditServiceMock.logWithin).not.toHaveBeenCalled();
+      });
+
+      it('sin crm.contracts.manage y con contratos abiertos → 403 y no escribe nada (N-1)', async () => {
+        const existing = buildSubscriber({ customerSegment: CustomerSegment.RESIDENTIAL });
+        const { query, save, outcome } = await run(
+          existing,
+          { customerSegment: CustomerSegment.PYME },
+          { canManageContracts: false, openContracts: 1 },
+        );
+        const error = await outcome.catch((reason: unknown) => reason);
+        expect(error).toBeInstanceOf(ForbiddenException);
+        expect((error as ForbiddenException).getResponse()).toMatchObject({
+          code: 'SUBSCRIBER_SEGMENT_REQUIRES_CONTRACTS_MANAGE',
+        });
+        expect(save).not.toHaveBeenCalled();
+        expect(query).toHaveBeenCalledTimes(1);
+        expect(auditServiceMock.logWithin).not.toHaveBeenCalled();
+        expect(auditServiceMock.log).not.toHaveBeenCalled();
+      });
+
+      it('sin crm.contracts.manage y sin contratos abiertos → guarda sin propagar', async () => {
+        const existing = buildSubscriber({ customerSegment: CustomerSegment.RESIDENTIAL });
+        const { save, outcome } = await run(
+          existing,
+          { customerSegment: CustomerSegment.PYME },
+          { canManageContracts: false, openContracts: 0 },
+        );
+        await expect(outcome).resolves.toMatchObject({ id: existing.id });
+        expect(save).toHaveBeenCalled();
+      });
+
+      it('sin el permiso por omisión (opciones vacías) también rechaza', async () => {
+        const existing = buildSubscriber({ customerSegment: CustomerSegment.RESIDENTIAL });
+        const { outcome } = await run(
+          existing,
+          { customerSegment: CustomerSegment.PYME },
+          { openContracts: 1 },
+        );
+        await expect(outcome).rejects.toThrow(ForbiddenException);
       });
     });
 
@@ -1571,7 +1633,7 @@ describe('SubscribersService', () => {
         manualOverrideReason: 'Razón sintética suficientemente larga',
       };
 
-      await service.update(existing.id, dto, 'actor-1');
+      await service.update(existing.id, dto, 'actor-1', { canManageContracts: true });
 
       expect(existing).toMatchObject({
         personType: PersonType.JURIDICA,

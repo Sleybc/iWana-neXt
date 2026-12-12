@@ -25,9 +25,8 @@ import {
 } from './subscriber-field-access';
 import {
   DOCUMENT_RESTRICTED_EDIT_HELP,
-  DOCUMENT_WRITE_FORBIDDEN_MESSAGE,
   isDocumentNumberRestricted,
-  isDocumentWriteForbidden,
+  saveForbiddenMessage,
 } from './subscriber-document-access';
 import {
   DEPARTAMENTOS,
@@ -404,11 +403,7 @@ export function SubscriberSections({ subscriber, onSave }: SubscriberSectionsPro
       await onSave(partial);
       setEditingIdent(false);
     } catch (error) {
-      setErrorIdent(
-        isDocumentWriteForbidden(error)
-          ? DOCUMENT_WRITE_FORBIDDEN_MESSAGE
-          : 'No fue posible guardar la identificación.',
-      );
+      setErrorIdent(saveForbiddenMessage(error) ?? 'No fue posible guardar la identificación.');
     } finally {
       setSavingIdent(false);
     }

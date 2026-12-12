@@ -963,7 +963,7 @@ export class SubscribersController {
   @ApiResponse({
     status: 403,
     description:
-      'Sin crm.subscribers.create, o el cuerpo trae `documentNumber` sin crm.subscribers.document.read (`SUBSCRIBER_DOCUMENT_WRITE_FORBIDDEN`).',
+      'Sin crm.subscribers.create; `documentNumber` sin crm.subscribers.document.read (`SUBSCRIBER_DOCUMENT_WRITE_FORBIDDEN`); o cambio de segmento con contratos abiertos sin crm.contracts.manage (`SUBSCRIBER_SEGMENT_REQUIRES_CONTRACTS_MANAGE`).',
   })
   async update(
     @Param('id', ParseUUIDPipe) id: string,
@@ -975,6 +975,7 @@ export class SubscribersController {
     this.assertDocumentWriteAllowed(dto.documentNumber, canReadDocument);
     const subscriber = await this.subscribersService.update(id, dto, user.sub, {
       canWriteDocument: canReadDocument,
+      canManageContracts: this.canManageContracts(user, access),
     });
     const privacyMarks = await this.getPrivacyMarks(subscriber.partyId);
     return { data: this.sanitizeResponse(subscriber, access, privacyMarks) };
@@ -998,7 +999,7 @@ export class SubscribersController {
   @ApiResponse({
     status: 403,
     description:
-      'Sin crm.subscribers.create, o el cuerpo trae `documentNumber` sin crm.subscribers.document.read (`SUBSCRIBER_DOCUMENT_WRITE_FORBIDDEN`).',
+      'Sin crm.subscribers.create; `documentNumber` sin crm.subscribers.document.read (`SUBSCRIBER_DOCUMENT_WRITE_FORBIDDEN`); o cambio de segmento con contratos abiertos sin crm.contracts.manage (`SUBSCRIBER_SEGMENT_REQUIRES_CONTRACTS_MANAGE`).',
   })
   async updateSection(
     @Param('id', ParseUUIDPipe) id: string,
@@ -1025,6 +1026,7 @@ export class SubscribersController {
     }
     const updated = await this.subscribersService.updateSection(id, section, payload, user.sub, {
       canWriteDocument: canReadDocument,
+      canManageContracts: this.canManageContracts(user, access),
     });
     const privacyMarks = await this.getPrivacyMarks(updated.partyId);
     // SEC-02: la plataforma ve el documento completo solo si lo escribió en esta petición, y la
@@ -1371,6 +1373,16 @@ export class SubscribersController {
       return 'CRM_BLOCKED_DATA_READ';
     }
     return undefined;
+  }
+
+  /**
+   * Como las mutaciones de contrato (N-1b): en plataforma solo SYSTEM_ADMIN; en empresa, la clave
+   * `crm.contracts.manage`.
+   */
+  private canManageContracts(user: JwtPayload, access: SubscriberProjectionAccess): boolean {
+    return user.type === 'platform'
+      ? user.role === PlatformRole.SYSTEM_ADMIN
+      : access.granted.has(AccessPermissionKey.CRM_CONTRACTS_MANAGE);
   }
 
   /** Registrar o cambiar el número de documento exige `crm.subscribers.document.read`. */

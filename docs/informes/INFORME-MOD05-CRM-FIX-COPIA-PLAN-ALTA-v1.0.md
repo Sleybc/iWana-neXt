@@ -106,9 +106,23 @@ Decisiones:
 | sec-eng (dos rondas) | Aprobado. M-1, M-2, L-1, L-2 e I-1 a I-4 cerrados; N-1 (exención solo para migrados instalados) y N-2 (`import_batch_id`) corregidos             |
 | test-change-reviewer | Sin aserciones debilitadas. El caso «plan heredado» y el fixture de cambio de plan con instalación 0, que escondían el caso, quedaron corregidos |
 
-**Gate del commit** (caso C, stash `--keep-index` sobre 27 archivos, pop limpio): shared 74/74 suites · 994 pasan; API 749/749 suites · 10 991 pasan · 11 omitidas; portal 499/499 suites · 6 135 pasan · 1 omitida. Lint con 0 errores (6 y 42 avisos previos) y typecheck OK en los tres. Integración CRM, Billing y Migración con Postgres: 51 suites y 461 tests pasan; 7 suites (97 tests) omitidas por entorno. `audit:adr-citations` BLOQUEANTE: 0, `audit:doc-locations` sin hallazgos, `pnpm install --frozen-lockfile` OK. G6.5 al publicar el tren.
+**Gate del commit** (caso C, stash `--keep-index` sobre 27 archivos, pop limpio): shared 74/74 suites · 994 pasan; API 749/749 suites · 10 991 pasan · 11 omitidas; portal 499/499 suites · 6 135 pasan · 1 omitida. Lint con 0 errores (6 y 42 avisos previos) y typecheck OK en los tres. Integración CRM, Billing y Migración con Postgres: 51 suites y 461 tests pasan; 7 suites (97 tests) omitidas por entorno. `audit:adr-citations` BLOQUEANTE: 0, `audit:doc-locations` sin hallazgos, `pnpm install --frozen-lockfile` OK. **G6.5 GO:** push `ec17c709..f7e09574`; CI `48895032941` success en los 12 jobs, incluidos E2E portal, Integration y las dos partes de E2E operativo R4.1; E2E Web Admin Smoke `48895032918` success.
 
-## 8. Pendientes y deuda
+## 8. N-1: permiso para cambiar el segmento de un titular con contratos (2026-12-11)
+
+Hallazgo bajo de sec-eng en la segunda entrega, corregido a pedido del dueño con su revisión. Quien editaba el segmento del suscriptor (`crm.subscribers.create`) cambiaba también el de sus contratos abiertos sin `crm.contracts.manage`.
+
+- **Regla (AI-EM-ARCH):** si el PATCH del suscriptor (completo o por sección) cambia el segmento y el titular tiene algún contrato DRAFT, ACTIVE o SUSPENDED con otro segmento, el actor necesita `crm.contracts.manage`; en plataforma, solo `SYSTEM_ADMIN`, igual que en las mutaciones de contrato. Si no, 403 `SUBSCRIBER_SEGMENT_REQUIRES_CONTRACTS_MANAGE` y no se guarda nada. Sin contratos abiertos o sin cambio de segmento, nada cambia.
+- **Servicio:** la comprobación corre tras el `FOR UPDATE` del suscriptor y antes de cualquier escritura; falla cerrado si el llamador no informa el permiso. Las altas y mutaciones de contrato bloquean antes al suscriptor, así que no hay carrera.
+- **Portal:** el formulario y la sección de identificación muestran «No puedes cambiar el segmento: el cliente tiene servicios activos y tu perfil de acceso no permite gestionar servicios. Pide a un administrador que lo cambie.» sin perder lo escrito.
+
+| Revisión | Veredicto                                                                                                                                                                                                   |
+| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| sec-eng  | Aprobado. N-1 cerrado; N-1b (el token `IWANA_SUPPORT` pasaba como cualquier plataforma) corregido con su prueba, que sec-eng aceptó sin nueva revisión. Sin otra vía que escriba el segmento del suscriptor |
+
+**Gate del commit** (caso C, stash `--keep-index` sobre 11 archivos, pop limpio): API 749/749 suites · 11 000 pasan · 11 omitidas; portal 499/499 suites · 6 137 pasan · 1 omitida. Lint con 0 errores (6 y 42 avisos previos) y typecheck OK. Integración CRM con Postgres: 31 suites y 253 tests pasan; 3 suites (25 tests) omitidas por entorno. `audit:adr-citations` BLOQUEANTE: 0, `audit:doc-locations` sin hallazgos, `pnpm install --frozen-lockfile` OK. G6.5 al publicar el tren.
+
+## 9. Pendientes y deuda
 
 - **Datos ya importados (297):** contratos importados de UISP antes de este arreglo llevan la marca de importación aunque hayan llegado en borrador, y quedan exentos de instalación. No se escribió migración de datos (dev sin tenants); si existen en un tenant, hay que retirar la marca de los que llegaron en borrador.
 - **Permanencia de un migrado ya instalado:** responde 409 `CONTRACT_INSTALLATION_FEE_REQUIRED` porque no hay instalación a la cual aplicar el descuento. Solo afecta a contratos en borrador; el mensaje no explica la causa.
@@ -116,7 +130,6 @@ Decisiones:
 - El PDF real no se renderizó; se probó el snapshot cifrado que alimenta al worker.
 
 - **Factura de $0 por cortesía (CTO y contador):** hoy un plan a $0 genera un documento interno de $0, numerado, que nace pagado y lleva la leyenda «sin validez como factura electrónica DIAN». Ninguna fuente aprobada dice si un servicio gratuito a trabajadores exige factura electrónica ni qué IVA lleva; la consulta `INFORME-CONSULTA-CONTADOR-IVA-FACTURACION-v1.0.md` sigue sin respuesta. Debe resolverse antes de la Fase 02 DIAN. El plan de cortesía necesita su tratamiento de IVA configurado o queda en `SIN_TRATAMIENTO_IVA`.
-- **N-1 (sec-eng, bajo):** quien edita el segmento del suscriptor (`crm.subscribers.create`) cambia también el segmento de sus contratos abiertos sin tener `crm.contracts.manage`. En la matriz por defecto no ocurre (SALES tiene ambos); solo con un rol personalizado. Queda auditado. Falta decidir si se documenta el efecto en la descripción del permiso o se exige `crm.contracts.manage` cuando hay contratos abiertos.
 - **M-2:** ejecutar la consulta en una base con tenants y decidir la corrección con facturación.
 - La importación UISP (B-3) no tiene prueba contra Postgres real.
 - La propagación del segmento bloquea los contratos del titular y audita uno por uno dentro del PATCH; con muchos contratos por titular puede alargar la transacción.

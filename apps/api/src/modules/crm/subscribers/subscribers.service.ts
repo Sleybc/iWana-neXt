@@ -1085,7 +1085,7 @@ export class SubscribersService implements CrmSubscriberReadPort {
       manualOverrideReason?: string | null | undefined;
     },
     actorId: string,
-    options: { canWriteDocument?: boolean } = {},
+    options: { canWriteDocument?: boolean; canManageContracts?: boolean } = {},
   ): Promise<Subscriber> {
     const { schemaName, tenantId } = TenantContext.getOrThrow();
     let pendingAutoContractExpedienteId: string | null = null;
@@ -1096,6 +1096,16 @@ export class SubscribersService implements CrmSubscriberReadPort {
       });
       if (!entity) throw new NotFoundException(`Suscriptor ${id} no encontrado`);
       if (entity.anonymizedAt != null) throw titularAnonymizedConflict();
+      // N-1: el segmento se propaga a contratos; sin crm.contracts.manage no se escribe nada.
+      if (dto.customerSegment && dto.customerSegment !== entity.customerSegment) {
+        await this.assertCanSyncOpenContracts(
+          qr.manager,
+          tenantId,
+          id,
+          dto.customerSegment,
+          options.canManageContracts === true,
+        );
+      }
 
       const effectivePersonType = dto.personType ?? entity.personType;
       const effectiveVatResponsibility = dto.vatResponsibility ?? entity.vatResponsibility;
@@ -1309,6 +1319,32 @@ export class SubscribersService implements CrmSubscriberReadPort {
     }
 
     return this.findById(id);
+  }
+
+  /** Sin `crm.contracts.manage`, rechaza si el cambio de segmento alcanzaría contratos abiertos (N-1). */
+  private async assertCanSyncOpenContracts(
+    manager: EntityManager,
+    tenantId: string,
+    subscriberId: string,
+    segment: CustomerSegment,
+    canManageContracts: boolean,
+  ): Promise<void> {
+    if (canManageContracts) return;
+    // Mismo predicado que la propagación; FOR UPDATE las deja fijas hasta el cierre de la transacción.
+    const open = (await manager.query(
+      `SELECT id FROM contracts
+        WHERE subscriber_id = $2 AND tenant_id = $3 AND deleted_at IS NULL
+          AND status IN ('DRAFT', 'ACTIVE', 'SUSPENDED')
+          AND customer_segment IS DISTINCT FROM $1
+        ORDER BY id FOR UPDATE`,
+      [segment, subscriberId, tenantId],
+    )) as unknown[];
+    if (open.length === 0) return;
+    throw new ForbiddenException({
+      code: 'SUBSCRIBER_SEGMENT_REQUIRES_CONTRACTS_MANAGE',
+      message:
+        'Cambiar el segmento también actualiza los contratos abiertos del titular y necesitas permiso para gestionar contratos.',
+    });
   }
 
   /**
@@ -2087,7 +2123,7 @@ export class SubscribersService implements CrmSubscriberReadPort {
     section: string,
     payload: Record<string, unknown>,
     actorId: string,
-    options: { canWriteDocument?: boolean } = {},
+    options: { canWriteDocument?: boolean; canManageContracts?: boolean } = {},
   ): Promise<Subscriber> {
     const schema =
       SUBSCRIBER_SECTION_SCHEMAS[section as keyof typeof SUBSCRIBER_SECTION_SCHEMAS] ?? null;

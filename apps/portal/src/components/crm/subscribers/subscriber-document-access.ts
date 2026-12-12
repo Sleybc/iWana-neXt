@@ -22,7 +22,12 @@ export const DOCUMENT_RESTRICTED_CREATE_NATURAL_MESSAGE =
 export const DOCUMENT_WRITE_FORBIDDEN_MESSAGE =
   'Tu perfil de acceso no permite registrar ni cambiar el número de documento. Pide a un administrador que lo haga.';
 
+/** 403 de `PATCH /crm/subscribers/:id[/section/:section]`: cambiar el segmento exige `crm.contracts.manage` si hay servicios abiertos. */
+export const SEGMENT_CHANGE_FORBIDDEN_MESSAGE =
+  'No puedes cambiar el segmento: el cliente tiene servicios activos y tu perfil de acceso no permite gestionar servicios. Pide a un administrador que lo cambie.';
+
 const DOCUMENT_WRITE_FORBIDDEN_CODE = 'SUBSCRIBER_DOCUMENT_WRITE_FORBIDDEN';
+const SEGMENT_CHANGE_FORBIDDEN_CODE = 'SUBSCRIBER_SEGMENT_REQUIRES_CONTRACTS_MANAGE';
 
 /** true cuando la API marcó el documento como restringido para quien lo lee. */
 export function isDocumentNumberRestricted(
@@ -43,7 +48,23 @@ export function showsRestrictedDocument(
 
 /** 403 de la API por intentar registrar o cambiar el documento sin el permiso. */
 export function isDocumentWriteForbidden(error: unknown): boolean {
+  return isForbiddenWithCode(error, DOCUMENT_WRITE_FORBIDDEN_CODE);
+}
+
+/** 403 de la API por cambiar el segmento de un cliente con servicios abiertos sin `crm.contracts.manage`. */
+export function isSegmentChangeForbidden(error: unknown): boolean {
+  return isForbiddenWithCode(error, SEGMENT_CHANGE_FORBIDDEN_CODE);
+}
+
+/** Mensaje claro para los 403 de guardado que la API distingue por código; `null` si es otro error. */
+export function saveForbiddenMessage(error: unknown): string | null {
+  if (isDocumentWriteForbidden(error)) return DOCUMENT_WRITE_FORBIDDEN_MESSAGE;
+  if (isSegmentChangeForbidden(error)) return SEGMENT_CHANGE_FORBIDDEN_MESSAGE;
+  return null;
+}
+
+function isForbiddenWithCode(error: unknown, expected: string): boolean {
   if (typeof error !== 'object' || error === null) return false;
   const { status, code } = error as { status?: unknown; code?: unknown };
-  return status === 403 && code === DOCUMENT_WRITE_FORBIDDEN_CODE;
+  return status === 403 && code === expected;
 }

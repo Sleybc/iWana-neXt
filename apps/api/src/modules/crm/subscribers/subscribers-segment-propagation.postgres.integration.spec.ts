@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { ForbiddenException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
 import { DataSource } from 'typeorm';
@@ -155,6 +156,7 @@ describeWithDb('Suscriptores: el segmento del titular se propaga a sus contratos
     await TenantContext.run(tenantContext(), () =>
       service.update(subscriberId, { customerSegment: CustomerSegment.PYME }, actorId, {
         canWriteDocument: true,
+        canManageContracts: true,
       }),
     );
 
@@ -208,5 +210,65 @@ describeWithDb('Suscriptores: el segmento del titular se propaga a sus contratos
       [contract],
     );
     expect(audits).toHaveLength(0);
+  });
+
+  describe('sin crm.contracts.manage (N-1)', () => {
+    const change = (subscriberId: string, canManageContracts: boolean) =>
+      TenantContext.run(tenantContext(), () =>
+        service.update(subscriberId, { customerSegment: CustomerSegment.PYME }, actorId, {
+          canWriteDocument: true,
+          canManageContracts,
+        }),
+      );
+    const readSegment = async (subscriberId: string) =>
+      (
+        await sql<Array<{ customer_segment: string }>>(
+          'SELECT customer_segment FROM subscribers WHERE id = $1',
+          [subscriberId],
+        )
+      )[0]!.customer_segment;
+
+    it('con un contrato abierto responde 403 y no cambia ni el suscriptor ni los contratos', async () => {
+      const subscriberId = await insertSubscriber();
+      const open = await insertContract(subscriberId, 'ACTIVE');
+      const terminated = await insertContract(subscriberId, 'TERMINATED');
+
+      const error = await change(subscriberId, false).catch((reason: unknown) => reason);
+
+      expect(error).toBeInstanceOf(ForbiddenException);
+      expect((error as ForbiddenException).getResponse()).toMatchObject({
+        code: 'SUBSCRIBER_SEGMENT_REQUIRES_CONTRACTS_MANAGE',
+      });
+      expect(await readSegment(subscriberId)).toBe('RESIDENTIAL');
+      expect((await readContract(open)).customer_segment).toBe('RESIDENTIAL');
+      expect((await readContract(terminated)).customer_segment).toBe('RESIDENTIAL');
+      const audits = await sql<unknown[]>(
+        `SELECT 1 FROM audit_logs WHERE entity_type = 'ContractSegmentSync' AND entity_id = $1`,
+        [open],
+      );
+      expect(audits).toHaveLength(0);
+    });
+
+    it('con el permiso propaga a los contratos abiertos', async () => {
+      const subscriberId = await insertSubscriber();
+      const open = await insertContract(subscriberId, 'DRAFT');
+      await change(subscriberId, true);
+      expect(await readSegment(subscriberId)).toBe('PYME');
+      expect((await readContract(open)).customer_segment).toBe('PYME');
+    });
+
+    it('sin contratos abiertos responde 200 sin el permiso', async () => {
+      const subscriberId = await insertSubscriber();
+      await change(subscriberId, false);
+      expect(await readSegment(subscriberId)).toBe('PYME');
+    });
+
+    it('con solo un contrato terminado responde 200 sin el permiso y no lo toca', async () => {
+      const subscriberId = await insertSubscriber();
+      const terminated = await insertContract(subscriberId, 'TERMINATED');
+      await change(subscriberId, false);
+      expect(await readSegment(subscriberId)).toBe('PYME');
+      expect((await readContract(terminated)).customer_segment).toBe('RESIDENTIAL');
+    });
   });
 });

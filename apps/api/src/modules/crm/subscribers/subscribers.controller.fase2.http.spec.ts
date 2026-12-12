@@ -10,6 +10,7 @@ import {
   CustomerSegment,
   DocumentType,
   PersonType,
+  PlatformRole,
   SubscriberStatus,
   UserRole,
   VatTreatment,
@@ -93,6 +94,17 @@ jest.mock('../../auth/guards/jwt-auth.guard', () => ({
           tenantId: 'tenant-001',
           schemaName: 'tenant_001',
           type: 'tenant',
+        } as JwtPayload;
+        return true;
+      }
+      if (h === 'Bearer platform-admin-token' || h === 'Bearer platform-support-token') {
+        req.user = {
+          sub: 'platform-001',
+          role:
+            h === 'Bearer platform-admin-token'
+              ? PlatformRole.SYSTEM_ADMIN
+              : PlatformRole.IWANA_SUPPORT,
+          type: 'platform',
         } as JwtPayload;
         return true;
       }
@@ -940,10 +952,77 @@ describe('SubscribersController Fase 2 — doble guard', () => {
         'identification',
         { nit: '12345678', nitVerificationDigit: '9' },
         'sales-001',
-        { canWriteDocument },
+        { canWriteDocument, canManageContracts: false },
       );
     },
   );
+
+  it.each([
+    { permissions: [], canManageContracts: false },
+    { permissions: [AccessPermissionKey.CRM_CONTRACTS_MANAGE], canManageContracts: true },
+  ])(
+    'PATCH /crm/subscribers/:id — pasa canManageContracts=$canManageContracts al servicio (N-1)',
+    async ({ permissions, canManageContracts }) => {
+      effectivePermissionsMock.getEffectivePermissionsForUser.mockResolvedValue([
+        ...OLD_MANAGE_EQUIVALENT,
+        ...permissions,
+      ]);
+      subscribersServiceMock.update.mockResolvedValue({ ...listSubscriber });
+
+      await request(app.getHttpServer())
+        .patch('/api/v1/crm/subscribers/00000000-0000-4000-a000-000000000014')
+        .set('Authorization', 'Bearer sales-token')
+        .send({ customerSegment: 'PYME' })
+        .expect(200);
+
+      expect(subscribersServiceMock.update).toHaveBeenCalledWith(
+        '00000000-0000-4000-a000-000000000014',
+        { customerSegment: 'PYME' },
+        'sales-001',
+        { canWriteDocument: false, canManageContracts },
+      );
+    },
+  );
+
+  it.each([
+    { token: 'platform-admin-token', canManageContracts: true },
+    { token: 'platform-support-token', canManageContracts: false },
+  ])(
+    'PATCH /crm/subscribers/:id/section/:section — plataforma ($token) pasa canManageContracts=$canManageContracts (N-1b)',
+    async ({ token, canManageContracts }) => {
+      subscribersServiceMock.updateSection.mockResolvedValue({ ...listSubscriber });
+
+      await request(app.getHttpServer())
+        .patch('/api/v1/crm/subscribers/00000000-0000-4000-a000-000000000014/section/segmentFiscal')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ customerSegment: 'PYME' })
+        .expect(200);
+
+      expect(subscribersServiceMock.updateSection).toHaveBeenCalledWith(
+        '00000000-0000-4000-a000-000000000014',
+        'segmentFiscal',
+        { customerSegment: 'PYME' },
+        'platform-001',
+        { canWriteDocument: true, canManageContracts },
+      );
+    },
+  );
+
+  it('PATCH /crm/subscribers/:id — 403 con el código propio cuando el servicio lo rechaza (N-1)', async () => {
+    effectivePermissionsMock.getEffectivePermissionsForUser.mockResolvedValue([
+      ...OLD_MANAGE_EQUIVALENT,
+    ]);
+    subscribersServiceMock.update.mockRejectedValue(
+      new ForbiddenException({ code: 'SUBSCRIBER_SEGMENT_REQUIRES_CONTRACTS_MANAGE' }),
+    );
+
+    const response = await request(app.getHttpServer())
+      .patch('/api/v1/crm/subscribers/00000000-0000-4000-a000-000000000014')
+      .set('Authorization', 'Bearer sales-token')
+      .send({ customerSegment: 'PYME' })
+      .expect(403);
+    expect(response.body).toMatchObject({ code: 'SUBSCRIBER_SEGMENT_REQUIRES_CONTRACTS_MANAGE' });
+  });
 
   it('POST /crm/subscribers — 201 con crm.subscribers.create y document.read (SALES)', async () => {
     effectivePermissionsMock.getEffectivePermissionsForUser.mockResolvedValue([

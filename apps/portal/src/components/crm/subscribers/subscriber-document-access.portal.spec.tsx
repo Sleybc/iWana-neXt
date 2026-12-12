@@ -20,6 +20,8 @@ import {
   DOCUMENT_RESTRICTED_EDIT_HELP,
   DOCUMENT_WRITE_FORBIDDEN_MESSAGE,
   isDocumentWriteForbidden,
+  isSegmentChangeForbidden,
+  SEGMENT_CHANGE_FORBIDDEN_MESSAGE,
 } from './subscriber-document-access';
 import { formatSubscriberListIdentityDetails } from './subscriber-ui';
 
@@ -124,6 +126,14 @@ function documentForbiddenError(): ApiError {
     403,
     'SUBSCRIBER_DOCUMENT_WRITE_FORBIDDEN',
     'No tienes autorización para registrar o cambiar el número de documento.',
+  );
+}
+
+function segmentForbiddenError(): ApiError {
+  return new ApiError(
+    403,
+    'SUBSCRIBER_SEGMENT_REQUIRES_CONTRACTS_MANAGE',
+    'Cambiar el segmento exige crm.contracts.manage.',
   );
 }
 
@@ -256,6 +266,22 @@ describe('acceso al número de documento — pestaña Datos', () => {
       await within(identification).findByText(DOCUMENT_WRITE_FORBIDDEN_MESSAGE),
     ).toBeInTheDocument();
   });
+
+  it('traduce el rechazo por cambiar el segmento y conserva lo escrito', async () => {
+    const user = userEvent.setup();
+    const onSave = jest.fn().mockRejectedValue(segmentForbiddenError());
+    render(<SubscriberSections subscriber={subscriberFixture()} onSave={onSave} />);
+
+    const identification = screen.getByRole('region', { name: 'Identificación' });
+    await user.click(within(identification).getByRole('button', { name: 'Editar identificación' }));
+    await user.type(within(identification).getByLabelText('Apellido'), ' Prueba');
+    await user.click(within(identification).getByRole('button', { name: 'Guardar cambios' }));
+
+    expect(
+      await within(identification).findByText(SEGMENT_CHANGE_FORBIDDEN_MESSAGE),
+    ).toBeInTheDocument();
+    expect(within(identification).getByLabelText('Apellido')).toHaveValue('Pérez Prueba');
+  });
 });
 
 describe('acceso al número de documento — alta y edición con formulario', () => {
@@ -344,6 +370,20 @@ describe('acceso al número de documento — alta y edición con formulario', ()
     expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ documentNumber: '1234564050' }));
   });
 
+  it('traduce el rechazo por cambiar el segmento y conserva lo escrito', async () => {
+    const user = userEvent.setup();
+    const onSave = jest.fn().mockRejectedValue(segmentForbiddenError());
+    render(<SubscriberForm initialData={subscriberFixture()} onSave={onSave} />);
+
+    const lastName = screen.getByLabelText('Apellido');
+    await user.type(lastName, ' Prueba');
+    await user.click(screen.getByRole('button', { name: 'Guardar cambios' }));
+
+    expect(await screen.findByText(SEGMENT_CHANGE_FORBIDDEN_MESSAGE)).toBeInTheDocument();
+    expect(screen.queryByText('No fue posible guardar el suscriptor.')).toBeNull();
+    expect(screen.getByLabelText('Apellido')).toHaveValue('Pérez Prueba');
+  });
+
   it('reconoce solo el 403 de escritura del documento', () => {
     expect(isDocumentWriteForbidden(documentForbiddenError())).toBe(true);
     expect(isDocumentWriteForbidden(new ApiError(403, 'FORBIDDEN', 'x'))).toBe(false);
@@ -351,5 +391,13 @@ describe('acceso al número de documento — alta y edición con formulario', ()
       isDocumentWriteForbidden(new ApiError(422, 'SUBSCRIBER_DOCUMENT_WRITE_FORBIDDEN', 'x')),
     ).toBe(false);
     expect(isDocumentWriteForbidden(null)).toBe(false);
+    expect(isDocumentWriteForbidden(segmentForbiddenError())).toBe(false);
+    expect(isSegmentChangeForbidden(segmentForbiddenError())).toBe(true);
+    expect(isSegmentChangeForbidden(new ApiError(403, 'FORBIDDEN', 'x'))).toBe(false);
+    expect(
+      isSegmentChangeForbidden(
+        new ApiError(422, 'SUBSCRIBER_SEGMENT_REQUIRES_CONTRACTS_MANAGE', 'x'),
+      ),
+    ).toBe(false);
   });
 });

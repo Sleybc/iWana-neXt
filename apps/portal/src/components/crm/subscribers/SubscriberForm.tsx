@@ -37,9 +37,8 @@ import {
   DOCUMENT_RESTRICTED_CREATE_HELP,
   DOCUMENT_RESTRICTED_CREATE_NATURAL_MESSAGE,
   DOCUMENT_RESTRICTED_EDIT_HELP,
-  DOCUMENT_WRITE_FORBIDDEN_MESSAGE,
   isDocumentNumberRestricted,
-  isDocumentWriteForbidden,
+  saveForbiddenMessage,
 } from './subscriber-document-access';
 
 const CONSENT_CHANNEL_OPTIONS = [
@@ -421,11 +420,7 @@ export function SubscriberForm({ initialData, onSave, onCancel }: SubscriberForm
         setSubmitError(error.issues[0]?.message ?? 'No fue posible validar el formulario.');
         return;
       }
-      setSubmitError(
-        isDocumentWriteForbidden(error)
-          ? DOCUMENT_WRITE_FORBIDDEN_MESSAGE
-          : 'No fue posible guardar el suscriptor.',
-      );
+      setSubmitError(saveForbiddenMessage(error) ?? 'No fue posible guardar el suscriptor.');
     }
   };
 
