@@ -217,9 +217,9 @@ test.describe('Gate navegador — alertas comerciales sobre tabs (Fase F)', () =
     const alertsRegion = page.getByRole('region', { name: 'Alertas operativas' });
     await expect(alertsRegion).toBeVisible();
     await alertsRegion.getByRole('button', { name: 'Ver 2 alertas más' }).click();
-    await expect(page.getByText('Ofertas en riesgo')).toBeVisible();
-    await expect(page.getByText('Catálogo incompleto')).toBeVisible();
-    await expect(page.getByText('Reglas incompletas')).toBeVisible();
+    await expect(alertsRegion.getByText('Ofertas en riesgo')).toBeVisible();
+    await expect(alertsRegion.getByText('Catálogo incompleto')).toBeVisible();
+    await expect(alertsRegion.getByText('Reglas incompletas')).toBeVisible();
 
     // H17: live=off → no role=alert/status en las PortalAlert de la tira
     const stripAlerts = alertsRegion.locator('[role="alert"], [role="status"]');
@@ -230,7 +230,7 @@ test.describe('Gate navegador — alertas comerciales sobre tabs (Fase F)', () =
       await expect(alertsRegion).toBeVisible();
       const expandAlerts = alertsRegion.getByRole('button', { name: 'Ver 2 alertas más' });
       if (await expandAlerts.isVisible()) await expandAlerts.click();
-      await expect(page.getByText('Ofertas en riesgo')).toBeVisible();
+      await expect(alertsRegion.getByText('Ofertas en riesgo')).toBeVisible();
     }
 
     await page.getByRole('button', { name: 'Ver ofertas' }).click();
