@@ -1,7 +1,7 @@
 # Plan — Lenguaje visual único en portal y consola
 
 **Versión:** 1.2 · **Fecha:** 2026-12-11 (v1.1 y v1.0: 2026-12-11 y 2026-12-08) · **Emitido por:** AI-EM-ARCH (modo Orquestador)
-**Contrato:** [`docs/specs/2026-12-08-lenguaje-visual-unico-ds-contrato.md`](../specs/2026-12-08-lenguaje-visual-unico-ds-contrato.md) **v2.32** (Aprobado, dueño/CTO; recetas §3.1-§3.40; v2.32 incorpora la enmienda de B5, ver el contrato; riesgos §7 1-300). v1.1 alinea alcance y secciones por ola con v2.29 (el contrato vigente es v2.32); no cambia orden ni bloques
+**Contrato:** [`docs/specs/2026-12-08-lenguaje-visual-unico-ds-contrato.md`](../specs/2026-12-08-lenguaje-visual-unico-ds-contrato.md) **v2.34** (Aprobado, dueño/CTO; recetas §3.1-§3.40; v2.32 incorpora la enmienda de B5, ver el contrato; riesgos §7 1-300). v1.1 alinea alcance y secciones por ola con v2.29 (el contrato vigente es v2.34); no cambia orden ni bloques
 **Dirección:** [Firma iWana](../specs/2026-07-12-firma-iwana-diseno-visual-design.md), enmendada el 2026-12-08 · [ADR-023](../adrs/ADR-023-Referencia-TailAdmin-Shell-Dashboard.md) · [ADR-056](../adrs/ADR-056-Integridad-Base-Normativa-Diseno.md)
 **Lámina aprobada:** [`docs/prototipo/prototipo_lenguaje_visual_unico.html`](../prototipo/prototipo_lenguaje_visual_unico.html) · **Radios:** escala «Actual unificada» (superficies 24 px, controles 16 px, píldora en filtros, badges y chips), elegida por el dueño el 2026-12-08 contra el dashboard desplegado; reemplaza 12/8
 **Informe de la fase:** `docs/informes/INFORME-TRANSVERSAL-LENGUAJE-VISUAL-UNICO-v1.0.md` (lo crea el B0 de la ola 0)
