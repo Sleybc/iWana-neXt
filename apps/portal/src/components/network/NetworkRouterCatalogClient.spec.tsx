@@ -137,8 +137,10 @@ describe('NetworkRouterCatalogClient', () => {
         return router;
       });
     render(<NetworkRouterCatalogClient />);
+    // En jsdom no hay CSS: la tarjeta móvil (`md:hidden`) también está en el árbol; las acciones se prueban en la tabla.
+    const table = await screen.findByRole('table');
 
-    const deactivate = await screen.findByRole('button', {
+    const deactivate = await within(table).findByRole('button', {
       name: 'Desactivar router Router de prueba',
     });
     expect(deactivate).toHaveTextContent('Desactivar');
@@ -146,7 +148,7 @@ describe('NetworkRouterCatalogClient', () => {
     act(() => deactivate.focus());
     expect(await screen.findByRole('tooltip')).toHaveTextContent('Desactivar');
     for (const name of ['Ver router Router de prueba', 'Editar router Router de prueba']) {
-      const button = screen.getByRole('button', { name });
+      const button = within(table).getByRole('button', { name });
       expect(button).toHaveTextContent(name.split(' ')[0]!);
       expect(button).not.toHaveAttribute('title');
       expect(button).toHaveClass('min-h-11', 'min-w-11');
@@ -154,7 +156,7 @@ describe('NetworkRouterCatalogClient', () => {
     expect(deactivate).toHaveClass('min-h-11', 'min-w-11');
     fireEvent.click(deactivate);
 
-    const activate = await screen.findByRole('button', {
+    const activate = await within(table).findByRole('button', {
       name: 'Activar router Router de prueba',
     });
     expect(activate).toHaveTextContent('Activar');
@@ -166,7 +168,7 @@ describe('NetworkRouterCatalogClient', () => {
     fireEvent.click(activate);
 
     expect(
-      await screen.findByRole('button', { name: 'Desactivar router Router de prueba' }),
+      await within(table).findByRole('button', { name: 'Desactivar router Router de prueba' }),
     ).toHaveTextContent('Desactivar');
     expect(setStatus).toHaveBeenNthCalledWith(2, router.id, 2, 'ACTIVE');
     expect(
@@ -186,8 +188,10 @@ describe('NetworkRouterCatalogClient', () => {
         }),
     );
     render(<NetworkRouterCatalogClient />);
+    // En jsdom no hay CSS: la tarjeta móvil (`md:hidden`) también está en el árbol; las acciones se prueban en la tabla.
+    const table = await screen.findByRole('table');
 
-    const deactivate = await screen.findByRole('button', {
+    const deactivate = await within(table).findByRole('button', {
       name: 'Desactivar router Router de prueba',
     });
     fireEvent.click(deactivate);
@@ -219,6 +223,24 @@ describe('NetworkRouterCatalogClient', () => {
     expect(
       within(row).queryByRole('button', { name: 'Desactivar router Router de prueba' }),
     ).not.toBeInTheDocument();
+  });
+
+  it('ofrece bajo md la misma lista como tarjetas con «Ver router» a la vista y oculta la tabla', async () => {
+    jest.mocked(networkApi.listRouters).mockResolvedValue(routerPage(buildRouter()));
+    render(<NetworkRouterCatalogClient />);
+
+    const table = await screen.findByRole('table');
+    // Una sola copia por punto de quiebre (display:none por CSS): la tabla bajo md, las tarjetas desde md.
+    expect(table.parentElement).toHaveClass('max-md:hidden');
+    const list = screen.getByRole('list', { name: 'Routers' });
+    expect(list.parentElement).toHaveClass('md:hidden');
+    const card = await within(list).findByRole('article');
+    expect(within(card).getByText('Router de prueba')).toBeInTheDocument();
+    expect(within(card).getByText('192.0.2.5')).toBeInTheDocument();
+    expect(within(card).getByText('Activo')).toBeInTheDocument();
+    expect(
+      within(card).getByRole('button', { name: 'Ver router Router de prueba' }),
+    ).toBeInTheDocument();
   });
 
   it('muestra la asociación con el nodo comercial sin consultar el catálogo de cobertura', async () => {
@@ -274,7 +296,7 @@ describe('NetworkRouterCatalogClient', () => {
       'Detalle y acciones',
     ]);
 
-    const row = within(table).getByRole('row', { name: /Router de prueba/ });
+    const row = await within(table).findByRole('row', { name: /Router de prueba/ });
     expect(within(row).getByRole('rowheader', { name: router.name })).toBeInTheDocument();
     const cells = within(row).getAllByRole('cell');
     expect(cells.slice(0, -1).map((cell) => cell.textContent?.trim())).toEqual([
@@ -312,7 +334,8 @@ describe('NetworkRouterCatalogClient', () => {
 
       const { container } = render(<NetworkRouterCatalogClient />);
 
-      expect(await screen.findByText('Cargando routers')).toBeInTheDocument();
+      // La tarjeta móvil repite el anuncio de carga (en jsdom no se oculta por CSS).
+      expect((await screen.findAllByText('Cargando routers')).length).toBeGreaterThan(0);
       const skeletonTable = container.querySelector('table');
       const skeletonColumnCount = skeletonTable?.querySelectorAll('thead th').length ?? 0;
       expect(skeletonColumnCount).toBeGreaterThan(0);

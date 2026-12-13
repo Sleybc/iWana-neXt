@@ -279,8 +279,8 @@ describe('TaskForm', () => {
       TaskExecutionMode.FIELD_SERVICE,
     );
 
-    expect(screen.getByRole('button', { name: 'Agendar ahora' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Enviar a pendientes' })).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: 'Agendar ahora' })).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: 'Enviar a pendientes' })).toBeInTheDocument();
   });
 
   it('shows execution mode before any scheduling fields and keeps responsible and recipient separated', async () => {

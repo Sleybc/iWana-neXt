@@ -2,11 +2,17 @@
 
 import { AlertTriangle } from 'lucide-react';
 import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
   Badge,
   Button,
+  Checkbox,
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
   Input,
@@ -16,7 +22,6 @@ import type {
   WfmScheduleRecommendation,
   WfmVisitRequest,
 } from '@/lib/api-client';
-import { PortalAlert } from '@/components/shared/portal-ui';
 import { formatWfmDateTime, getTechnicianDisplayName, getWfmWorkTypeLabel } from './scheduling-ui';
 import {
   getVisitRequestOriginLabel,
@@ -95,8 +100,8 @@ export function ScheduleVisitRequestConfirmDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-2xl">
-        <DialogHeader>
+      <DialogContent size="lg" busy={isSubmitting}>
+        <DialogHeader closeLabel="Cerrar revisión del agendamiento">
           <DialogTitle>Confirmar agendamiento</DialogTitle>
           <DialogDescription>
             Revisa la solicitud, la franja y el técnico antes de convertirla en evento operativo.
@@ -104,135 +109,136 @@ export function ScheduleVisitRequestConfirmDialog({
         </DialogHeader>
 
         {visitRequest && hasSelection ? (
-          <div className="space-y-4">
-            <div className="space-y-2 rounded-2xl border border-gray-200 bg-gray-50/70 p-4 dark:border-dark-border dark:bg-dark-surface-3">
-              <p className="text-base font-semibold text-gray-900 dark:text-white">
-                {getVisitRequestTitle(visitRequest)}
-              </p>
-              <p className="text-sm text-gray-500 dark:text-gray-400">
-                {getVisitRequestReferenceLabel(visitRequest)}
-              </p>
-              <div className="flex flex-wrap gap-2">
-                <Badge variant="neutral">
-                  {getVisitRequestOriginLabel(visitRequest.originContext)}
-                </Badge>
-                <Badge variant="info">{getWfmWorkTypeLabel(visitRequest.workType)}</Badge>
-              </div>
-            </div>
-
-            {/* ADR-076 — advertencia de colisión de origen */}
-            {hasOriginCollision && (
-              <PortalAlert
-                variant="warning"
-                title={
-                  collisionInfo?.collisionWorkType
-                    ? `Este ${collisionInfo.collisionWorkType.toLowerCase()} ya tiene una visita agendada`
-                    : 'Esta solicitud ya tiene una visita agendada'
-                }
-                description={
-                  collisionInfo?.collisionDate
-                    ? `Ya hay trabajo agendado para el ${formatWfmDateTime(collisionInfo.collisionDate ?? '')}${collisionInfo.collisionTechnician ? ` con ${collisionInfo.collisionTechnician}` : ''}. Si necesitas una segunda visita, explica el motivo antes de continuar.`
-                    : 'Ya existe trabajo activo para este origen. Si necesitas una segunda visita, explica el motivo antes de continuar.'
-                }
-                icon={AlertTriangle}
-              />
-            )}
-
-            {/* ADR-076 — motivo de visita adicional */}
-            {hasOriginCollision && (
-              <div className="rounded-2xl border border-gray-200 p-4 dark:border-dark-border">
-                <Input
-                  id="confirm-visit-request-additional-reason"
-                  label="Motivo de la segunda visita"
-                  value={additionalReason}
-                  disabled={isSubmitting}
-                  placeholder="Ej. Trabajo quedó incompleto o el cliente cambió la fecha"
-                  helperText="Se guarda en la orden de trabajo para que el técnico sepa por qué hay dos."
-                  error={
-                    additionalReason.trim().length === 0
-                      ? 'Escribe el motivo para poder agendar la segunda visita.'
-                      : undefined
-                  }
-                  onChange={(event) => onAdditionalReasonChange?.(event.target.value)}
-                  requiredIndicator
-                />
-              </div>
-            )}
-
-            <div className="grid gap-3 rounded-2xl border border-gray-200 p-4 text-sm text-gray-600 dark:border-dark-border dark:text-gray-300">
-              <p className="text-xs font-semibold uppercase tracking-[0.12em] text-iwana-secondary-700 dark:text-iwana-secondary-400">
-                {confirmTitle}
-              </p>
-              <p>
-                <span className="font-semibold text-gray-900 dark:text-white">Técnico:</span>{' '}
-                {technician
-                  ? getTechnicianDisplayName(technician)
-                  : (recommendation?.technicianId ?? manualSelectionDraft?.technicianId)}
-              </p>
-              <p>
-                <span className="font-semibold text-gray-900 dark:text-white">Franja:</span>{' '}
-                {recommendation
-                  ? `${formatWfmDateTime(recommendation.scheduledStartAt)} - ${formatWfmDateTime(recommendation.scheduledEndAt)}`
-                  : manualStartAt && manualEndAt
-                    ? `${formatWfmDateTime(manualStartAt)} - ${formatWfmDateTime(manualEndAt)}`
-                    : 'Sin franja válida'}
-              </p>
-              {recommendation ? (
-                <p>
-                  <span className="font-semibold text-gray-900 dark:text-white">Score:</span>{' '}
-                  {recommendation.score}
+          <>
+            <DialogBody className="space-y-4">
+              <div className="space-y-2 rounded-2xl border border-gray-200 bg-gray-50/70 p-4 dark:border-dark-border dark:bg-dark-surface-3">
+                <p className="text-base font-semibold text-gray-900 dark:text-white">
+                  {getVisitRequestTitle(visitRequest)}
                 </p>
-              ) : (
-                <p>
-                  <span className="font-semibold text-gray-900 dark:text-white">Origen:</span> Hora
-                  libre seleccionada desde la agenda
+                <p className="text-sm text-gray-500 dark:text-gray-400">
+                  {getVisitRequestReferenceLabel(visitRequest)}
                 </p>
+                <div className="flex flex-wrap gap-2">
+                  <Badge variant="neutral">
+                    {getVisitRequestOriginLabel(visitRequest.originContext)}
+                  </Badge>
+                  <Badge variant="info">{getWfmWorkTypeLabel(visitRequest.workType)}</Badge>
+                </div>
+              </div>
+
+              {/* ADR-076 — advertencia de colisión de origen */}
+              {hasOriginCollision && (
+                <Alert variant="warning" icon={<AlertTriangle />} live="polite">
+                  <AlertTitle>
+                    {collisionInfo?.collisionWorkType
+                      ? `Este ${collisionInfo.collisionWorkType.toLowerCase()} ya tiene una visita agendada`
+                      : 'Esta solicitud ya tiene una visita agendada'}
+                  </AlertTitle>
+                  <AlertDescription>
+                    {collisionInfo?.collisionDate
+                      ? `Ya hay trabajo agendado para el ${formatWfmDateTime(collisionInfo.collisionDate ?? '')}${collisionInfo.collisionTechnician ? ` con ${collisionInfo.collisionTechnician}` : ''}. Si necesitas una segunda visita, explica el motivo antes de continuar.`
+                      : 'Ya existe trabajo activo para este origen. Si necesitas una segunda visita, explica el motivo antes de continuar.'}
+                  </AlertDescription>
+                </Alert>
               )}
-              {/* ADR-076 — consolidado: advertencias operativas de franja como PortalAlert */}
-              {manualSelectionDraft?.riskMessages.length ? (
-                <PortalAlert
-                  variant="warning"
-                  title="Advertencias operativas"
-                  description={
-                    manualSelectionDraft.riskMessages.length === 1
-                      ? manualSelectionDraft.riskMessages[0]
-                      : manualSelectionDraft.riskMessages.map((m) => `· ${m}`).join('\n')
-                  }
-                  icon={AlertTriangle}
-                />
-              ) : null}
-            </div>
 
-            <div className="space-y-3 rounded-2xl border border-gray-200 p-4 dark:border-dark-border">
-              <label className="flex items-start gap-3 text-sm text-gray-700 dark:text-gray-200">
-                <input
-                  type="checkbox"
+              {/* ADR-076 — motivo de visita adicional */}
+              {hasOriginCollision && (
+                <div className="rounded-2xl border border-gray-200 p-4 dark:border-dark-border">
+                  <Input
+                    id="confirm-visit-request-additional-reason"
+                    label="Motivo de la segunda visita"
+                    value={additionalReason}
+                    disabled={isSubmitting}
+                    placeholder="Ej. Trabajo quedó incompleto o el cliente cambió la fecha"
+                    helperText="Se guarda en la orden de trabajo para que el técnico sepa por qué hay dos."
+                    error={
+                      additionalReason.trim().length === 0
+                        ? 'Escribe el motivo para poder agendar la segunda visita.'
+                        : undefined
+                    }
+                    onChange={(event) => onAdditionalReasonChange?.(event.target.value)}
+                    requiredIndicator
+                  />
+                </div>
+              )}
+
+              <div className="grid gap-3 rounded-2xl border border-gray-200 p-4 text-sm text-gray-600 dark:border-dark-border dark:text-gray-300">
+                <p className="text-xs font-semibold uppercase tracking-[0.12em] text-iwana-secondary-700 dark:text-iwana-secondary-400">
+                  {confirmTitle}
+                </p>
+                <p>
+                  <span className="font-semibold text-gray-900 dark:text-white">Técnico:</span>{' '}
+                  {technician
+                    ? getTechnicianDisplayName(technician)
+                    : (recommendation?.technicianId ?? manualSelectionDraft?.technicianId)}
+                </p>
+                <p>
+                  <span className="font-semibold text-gray-900 dark:text-white">Franja:</span>{' '}
+                  {recommendation
+                    ? `${formatWfmDateTime(recommendation.scheduledStartAt)} - ${formatWfmDateTime(recommendation.scheduledEndAt)}`
+                    : manualStartAt && manualEndAt
+                      ? `${formatWfmDateTime(manualStartAt)} - ${formatWfmDateTime(manualEndAt)}`
+                      : 'Sin franja válida'}
+                </p>
+                {recommendation ? (
+                  <p>
+                    <span className="font-semibold text-gray-900 dark:text-white">Score:</span>{' '}
+                    {recommendation.score}
+                  </p>
+                ) : (
+                  <p>
+                    <span className="font-semibold text-gray-900 dark:text-white">Origen:</span>{' '}
+                    Hora libre seleccionada desde la agenda
+                  </p>
+                )}
+                {/* ADR-076 — consolidado: advertencias operativas de franja como Alert */}
+                {manualSelectionDraft?.riskMessages.length ? (
+                  <Alert variant="warning" icon={<AlertTriangle />} live="polite">
+                    <AlertTitle>Advertencias operativas</AlertTitle>
+                    <AlertDescription>
+                      {manualSelectionDraft.riskMessages.length === 1
+                        ? manualSelectionDraft.riskMessages[0]
+                        : manualSelectionDraft.riskMessages.map((m) => `· ${m}`).join('\n')}
+                    </AlertDescription>
+                  </Alert>
+                ) : null}
+              </div>
+
+              <div className="space-y-3 rounded-2xl border border-gray-200 p-4 dark:border-dark-border">
+                <Checkbox
                   checked={createWorkOrder}
                   onChange={(event) => onCreateWorkOrderChange(event.target.checked)}
-                  className="mt-1 h-4 w-4 rounded border-gray-300 text-iwana-primary-500 focus:ring-iwana-primary-500"
+                  label={
+                    <>
+                      <span className="block font-semibold text-gray-900 dark:text-white">
+                        Crear orden de trabajo operativa
+                      </span>
+                      <span className="block text-xs text-gray-500 dark:text-gray-400">
+                        Desactívala si por ahora solo quieres reservar la franja en agenda.
+                      </span>
+                    </>
+                  }
                 />
-                <span>
-                  <span className="block font-semibold text-gray-900 dark:text-white">
-                    Crear orden de trabajo operativa
-                  </span>
-                  <span className="block text-xs text-gray-500 dark:text-gray-400">
-                    Desactívala si por ahora solo quieres reservar la franja en agenda.
-                  </span>
-                </span>
-              </label>
 
-              <Input
-                id="confirm-visit-request-work-order-notes"
-                label="Notas para la orden de trabajo"
-                value={workOrderNotes}
-                disabled={!createWorkOrder}
-                placeholder="Ej. Coordinar ingreso con portería o validar material antes de salir"
-                onChange={(event) => onWorkOrderNotesChange(event.target.value)}
-              />
-            </div>
+                <Input
+                  id="confirm-visit-request-work-order-notes"
+                  label="Notas para la orden de trabajo"
+                  value={workOrderNotes}
+                  disabled={!createWorkOrder}
+                  placeholder="Ej. Coordinar ingreso con portería o validar material antes de salir"
+                  onChange={(event) => onWorkOrderNotesChange(event.target.value)}
+                />
+              </div>
+            </DialogBody>
 
-            <div className="flex items-center justify-end gap-2">
-              <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={isSubmitting}
+                onClick={() => onOpenChange(false)}
+              >
                 Volver
               </Button>
               <Button
@@ -243,8 +249,8 @@ export function ScheduleVisitRequestConfirmDialog({
               >
                 {hasOriginCollision ? 'Agendar de todas formas' : 'Confirmar agenda'}
               </Button>
-            </div>
-          </div>
+            </DialogFooter>
+          </>
         ) : null}
       </DialogContent>
     </Dialog>

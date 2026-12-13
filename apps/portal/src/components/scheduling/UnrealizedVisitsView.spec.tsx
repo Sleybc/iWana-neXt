@@ -8,6 +8,7 @@ import {
   WfmWorkType,
 } from '@iwana/shared';
 import type { WfmVisitRequest } from '@/lib/api-client';
+import { pressVeil } from '@/test-utils/layer-veil';
 import { UnrealizedVisitsView } from './UnrealizedVisitsView';
 
 const listVisitRequestsMock = jest.fn();
@@ -48,6 +49,7 @@ jest.mock('next/link', () => ({
 jest.mock('@iwana/ui', () => {
   const React = require('react') as typeof import('react');
   return {
+    ...jest.requireActual('@iwana/ui'),
     Badge: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,
     Button: ({
       children,
@@ -91,12 +93,6 @@ jest.mock('@iwana/ui', () => {
         </select>
       </label>
     ),
-    Dialog: ({ children, open }: { children: React.ReactNode; open: boolean }) =>
-      open ? <div>{children}</div> : null,
-    DialogContent: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-    DialogHeader: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-    DialogTitle: ({ children }: { children: React.ReactNode }) => <h2>{children}</h2>,
-    DialogDescription: ({ children }: { children: React.ReactNode }) => <p>{children}</p>,
   };
 });
 
@@ -116,66 +112,6 @@ jest.mock('@/components/layout/PageHeader', () => ({
       {actions}
     </header>
   ),
-}));
-
-jest.mock('@/components/shared/portal-ui', () => ({
-  PortalDataTableHead: ({
-    children,
-    className,
-  }: {
-    children: React.ReactNode;
-    className?: string;
-  }) => <th className={className}>{children}</th>,
-  PortalAlert: ({ title, description }: { title: string; description: string }) => (
-    <div role="alert">
-      <strong>{title}</strong>
-      <span>{description}</span>
-    </div>
-  ),
-  PortalEmptyState: ({ title, description }: { title: string; description: string }) => (
-    <div>
-      <h3>{title}</h3>
-      <p>{description}</p>
-    </div>
-  ),
-  PortalPanel: ({
-    title,
-    description,
-    children,
-  }: {
-    title: string;
-    description?: string;
-    children: React.ReactNode;
-  }) => (
-    <section>
-      <h2>{title}</h2>
-      {description ? <p>{description}</p> : null}
-      {children}
-    </section>
-  ),
-  PortalResultsStrip: ({ badge }: { badge: React.ReactNode }) => <div>{badge}</div>,
-  PortalSkeletonBlock: ({ className }: { className?: string }) => (
-    <div data-testid="skeleton" className={className} />
-  ),
-  PortalTablePagination: ({
-    hasMore,
-    onLoadMore,
-    loading,
-  }: {
-    hasMore: boolean;
-    onLoadMore: () => void;
-    loading: boolean;
-  }) =>
-    hasMore ? (
-      <button type="button" onClick={onLoadMore} disabled={loading}>
-        Cargar más
-      </button>
-    ) : null,
-  portalDataTableBodyClassName: 'portal-data-table-body',
-  portalDataTableCellClassName: 'portal-data-table-cell',
-  portalDataTableHeadRowClassName: 'portal-data-table-head-row',
-  portalDataTableShellClassName: 'portal-data-table-shell',
-  portalTableRowHoverClassName: 'portal-table-row-hover',
 }));
 
 jest.mock('@/lib/api-client', () => ({
@@ -418,5 +354,44 @@ describe('UnrealizedVisitsView', () => {
     expect(await screen.findByText('Soporte página 21')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Cargar más' })).not.toBeInTheDocument();
     expect(listVisitRequestsMock.mock.calls.length).toBeGreaterThanOrEqual(2);
+  });
+
+  // Ola 4 · B1 (remate): el diálogo de revisión es estructurado y su velo respeta el campo tocado (§3.16 req. 5).
+  describe('diálogo de revisión de causa', () => {
+    async function openCloseCaseDialog() {
+      render(<UnrealizedVisitsView />);
+      await screen.findByText('Soporte en sitio');
+      fireEvent.click(screen.getByRole('button', { name: /Cerrar el caso de Soporte en sitio/i }));
+      return screen.findByRole('dialog');
+    }
+
+    it('con el motivo escrito, el velo no lo cierra y conserva el texto', async () => {
+      await openCloseCaseDialog();
+      fireEvent.change(screen.getByLabelText('Motivo del cierre'), {
+        target: { value: 'El cliente desistió' },
+      });
+
+      pressVeil();
+
+      expect(screen.getByRole('dialog')).toBeInTheDocument();
+      expect(screen.getByLabelText('Motivo del cierre')).toHaveValue('El cliente desistió');
+    });
+
+    it('sin cambios, el velo lo cierra', async () => {
+      await openCloseCaseDialog();
+
+      pressVeil();
+
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    });
+
+    it('la × no colisiona por prefijo con las acciones «Cerrar el caso» de las filas', async () => {
+      await openCloseCaseDialog();
+
+      const close = screen.getByRole('button', { name: 'Cerrar revisión de la visita' });
+      expect(close).toBeInTheDocument();
+      // Solo las dos filas; el nombre de la × no empieza por «Cerrar el caso».
+      expect(screen.getAllByRole('button', { name: /^Cerrar el caso/i })).toHaveLength(2);
+    });
   });
 });

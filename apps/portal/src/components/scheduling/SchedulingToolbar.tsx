@@ -2,9 +2,8 @@
 
 import { useState } from 'react';
 import { ChevronLeft, ChevronRight, RefreshCcw } from 'lucide-react';
-import { Button, DatePicker, Select, cn } from '@iwana/ui';
+import { Button, Card, CardContent, DatePicker, SegmentedControl, Select, cn } from '@iwana/ui';
 import { PortalActionHintButton } from '@/components/shared/PortalActionHintButton';
-import { PortalPanel } from '@/components/shared/portal-ui';
 import type { SchedulingFilters } from './scheduling-ui';
 import {
   buildSchedulingRangeForView,
@@ -37,7 +36,7 @@ const calendarViewOptions: Array<{ value: SchedulingView; label: string }> = [
 ];
 
 const allFilterOption = { value: '', label: 'Todos' };
-const filterFieldClassName = 'min-w-0 xl:w-32';
+const filterFieldLayout = 'min-w-0 xl:w-32';
 
 /**
  * Barra de la agenda en una fila (spec MOD09 agenda §3 B): Hoy, rango, vistas y filtros.
@@ -86,147 +85,138 @@ export function SchedulingToolbar({
   const anchorDate = getSchedulingAnchorDate(filters);
 
   return (
-    <PortalPanel compact>
-      <h2 className="sr-only">Control de agenda</h2>
-      <div className="mb-3 flex gap-2 xl:hidden">
-        <Button
-          type="button"
-          variant={activeMobileTab === 'agenda' ? 'primary' : 'secondary'}
-          onClick={() => setActiveMobileTab('agenda')}
-          aria-label="Ver agenda"
-          aria-pressed={activeMobileTab === 'agenda'}
-        >
-          Agenda
-        </Button>
-        <Button
-          type="button"
-          variant={activeMobileTab === 'filters' ? 'primary' : 'secondary'}
-          onClick={() => setActiveMobileTab('filters')}
-          aria-label="Ver filtros"
-          aria-pressed={activeMobileTab === 'filters'}
-        >
-          Filtros
-        </Button>
-      </div>
+    <Card density="compact">
+      <CardContent>
+        <h2 className="sr-only">Control de agenda</h2>
+        <div className="mb-3 flex gap-2 xl:hidden">
+          <Button
+            type="button"
+            variant={activeMobileTab === 'agenda' ? 'primary' : 'secondary'}
+            onClick={() => setActiveMobileTab('agenda')}
+            aria-label="Ver agenda"
+            aria-pressed={activeMobileTab === 'agenda'}
+          >
+            Agenda
+          </Button>
+          <Button
+            type="button"
+            variant={activeMobileTab === 'filters' ? 'primary' : 'secondary'}
+            onClick={() => setActiveMobileTab('filters')}
+            aria-label="Ver filtros"
+            aria-pressed={activeMobileTab === 'filters'}
+          >
+            Filtros
+          </Button>
+        </div>
 
-      <div className="flex flex-wrap items-end gap-2">
-        <div
-          className={cn(
-            'flex-wrap items-center gap-2',
-            activeMobileTab === 'agenda' ? 'flex' : 'hidden',
-            'xl:flex',
-          )}
-        >
-          <Button type="button" variant="secondary" className="px-4" onClick={resetToToday}>
-            Hoy
-          </Button>
-          <Button
-            type="button"
-            variant="secondary"
-            size="icon"
-            aria-label="Ir al rango anterior"
-            onClick={() => shiftRange(-1)}
-          >
-            <ChevronLeft className="h-4 w-4" aria-hidden="true" />
-          </Button>
-          <Button
-            type="button"
-            variant="secondary"
-            size="icon"
-            aria-label="Ir al rango siguiente"
-            onClick={() => shiftRange(1)}
-          >
-            <ChevronRight className="h-4 w-4" aria-hidden="true" />
-          </Button>
+        <div className="flex flex-wrap items-end gap-2">
           <div
-            className="flex flex-wrap items-center gap-1"
-            role="group"
-            aria-label="Vista de agenda"
+            className={cn(
+              'flex-wrap items-center gap-2',
+              activeMobileTab === 'agenda' ? 'flex' : 'hidden',
+              'xl:flex',
+            )}
           >
-            {calendarViewOptions.map((option) => {
-              const isActive = filters.view === option.value;
+            <Button type="button" variant="secondary" onClick={resetToToday}>
+              Hoy
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              size="icon"
+              aria-label="Ir al rango anterior"
+              onClick={() => shiftRange(-1)}
+            >
+              <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              size="icon"
+              aria-label="Ir al rango siguiente"
+              onClick={() => shiftRange(1)}
+            >
+              <ChevronRight className="h-4 w-4" aria-hidden="true" />
+            </Button>
+            {/* Bajo md no hay lista agrupada por día (§3.19): `wrap="scroll"` (v2.36) deja las cuatro
+                vistas en una fila; ya no hay override local del layout del primitive. */}
+            <SegmentedControl
+              aria-label="Vista de agenda"
+              options={calendarViewOptions}
+              value={filters.view}
+              onValueChange={(view) => setView(view as SchedulingView)}
+              wrap="scroll"
+            />
+          </div>
 
-              return (
-                <Button
-                  key={option.value}
-                  type="button"
-                  variant={isActive ? 'primary' : 'secondary'}
-                  className="px-3.5"
-                  aria-pressed={isActive}
-                  onClick={() => setView(option.value)}
-                >
-                  {option.label}
-                </Button>
-              );
-            })}
+          <div
+            className={cn(
+              'w-full grid-cols-1 items-end gap-2 sm:grid-cols-2',
+              activeMobileTab === 'filters' ? 'grid' : 'hidden',
+              'xl:flex xl:w-auto xl:flex-wrap',
+            )}
+          >
+            <div className={cn(filterFieldLayout, 'xl:w-36')}>
+              <DatePicker
+                id="scheduling-anchor-date"
+                label="Fecha base"
+                value={anchorDate}
+                onChange={(date) =>
+                  onFiltersChange({
+                    ...filters,
+                    ...buildSchedulingRangeForView(filters.view, date ?? new Date()),
+                  })
+                }
+              />
+            </div>
+            <div className={filterFieldLayout}>
+              <Select
+                id="scheduling-assignee-filter"
+                label="Responsable"
+                value={filters.technicianId}
+                options={[allFilterOption, ...assigneeOptions]}
+                onChange={(event) => update('technicianId', event.target.value)}
+              />
+            </div>
+            <div className={filterFieldLayout}>
+              <Select
+                id="scheduling-type-filter"
+                label="Tipo"
+                value={filters.type}
+                options={[allFilterOption, ...WFM_WORK_TYPE_OPTIONS]}
+                onChange={(event) =>
+                  update('type', event.target.value as SchedulingFilters['type'])
+                }
+              />
+            </div>
+            <div className={filterFieldLayout}>
+              <Select
+                id="scheduling-status-filter"
+                label="Estado"
+                value={filters.status}
+                options={[allFilterOption, ...SCHEDULE_EVENT_STATUS_OPTIONS]}
+                onChange={(event) =>
+                  update('status', event.target.value as SchedulingFilters['status'])
+                }
+              />
+            </div>
+            {/* Sigue habilitado mientras recarga: pedir de nuevo descarta la respuesta vieja. */}
+            <PortalActionHintButton
+              type="button"
+              variant="secondary"
+              aria-label="Actualizar"
+              hint="Actualizar agenda"
+              aria-busy={isRefreshing}
+              onClick={onRefresh}
+            >
+              <RefreshCcw
+                className={cn('h-4 w-4', isRefreshing && 'motion-safe:animate-spin')}
+                aria-hidden="true"
+              />
+            </PortalActionHintButton>
           </div>
         </div>
-
-        <div
-          className={cn(
-            'w-full grid-cols-1 items-end gap-2 sm:grid-cols-2',
-            activeMobileTab === 'filters' ? 'grid' : 'hidden',
-            'xl:flex xl:w-auto xl:flex-wrap',
-          )}
-        >
-          <div className={cn(filterFieldClassName, 'xl:w-36')}>
-            <DatePicker
-              id="scheduling-anchor-date"
-              label="Fecha base"
-              value={anchorDate}
-              onChange={(date) =>
-                onFiltersChange({
-                  ...filters,
-                  ...buildSchedulingRangeForView(filters.view, date ?? new Date()),
-                })
-              }
-            />
-          </div>
-          <div className={filterFieldClassName}>
-            <Select
-              id="scheduling-assignee-filter"
-              label="Responsable"
-              value={filters.technicianId}
-              options={[allFilterOption, ...assigneeOptions]}
-              onChange={(event) => update('technicianId', event.target.value)}
-            />
-          </div>
-          <div className={filterFieldClassName}>
-            <Select
-              id="scheduling-type-filter"
-              label="Tipo"
-              value={filters.type}
-              options={[allFilterOption, ...WFM_WORK_TYPE_OPTIONS]}
-              onChange={(event) => update('type', event.target.value as SchedulingFilters['type'])}
-            />
-          </div>
-          <div className={filterFieldClassName}>
-            <Select
-              id="scheduling-status-filter"
-              label="Estado"
-              value={filters.status}
-              options={[allFilterOption, ...SCHEDULE_EVENT_STATUS_OPTIONS]}
-              onChange={(event) =>
-                update('status', event.target.value as SchedulingFilters['status'])
-              }
-            />
-          </div>
-          {/* Sigue habilitado mientras recarga: pedir de nuevo descarta la respuesta vieja. */}
-          <PortalActionHintButton
-            type="button"
-            variant="secondary"
-            aria-label="Actualizar"
-            hint="Actualizar agenda"
-            aria-busy={isRefreshing}
-            onClick={onRefresh}
-          >
-            <RefreshCcw
-              className={cn('h-4 w-4', isRefreshing && 'motion-safe:animate-spin')}
-              aria-hidden="true"
-            />
-          </PortalActionHintButton>
-        </div>
-      </div>
-    </PortalPanel>
+      </CardContent>
+    </Card>
   );
 }

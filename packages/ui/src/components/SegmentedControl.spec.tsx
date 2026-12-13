@@ -200,4 +200,41 @@ describe('SegmentedControl', () => {
     expect(radio('Compacta').className).not.toContain('font-semibold');
     expect(radio('Cómoda').className).toContain('focus-visible:ring-inset');
   });
+  describe('wrap (v2.36, §3.9)', () => {
+    const group = () => container.querySelector('[role="radiogroup"]') as HTMLElement;
+
+    it('por defecto apila bajo sm y no desplaza', () => {
+      mount();
+      expect(group().className).toContain('max-sm:flex-col');
+      expect(group().className).not.toContain('overflow-x-auto');
+      expect(radio('Cómoda').className).not.toContain('shrink-0');
+    });
+
+    it('scroll deja una fila desplazable bajo sm y los ítems no se encogen', () => {
+      mount({ wrap: 'scroll' });
+      expect(group().className).not.toContain('max-sm:flex-col');
+      expect(group().className).toContain('max-sm:max-w-full');
+      expect(group().className).toContain('max-sm:overflow-x-auto');
+      expect(radio('Cómoda').className).toContain('shrink-0');
+      expect(radio('Cómoda').className).toContain('whitespace-nowrap');
+    });
+
+    it('scroll: la flecha lleva el foco al ítem y lo desplaza a la vista', () => {
+      mount({ wrap: 'scroll' });
+      const target = radio('Compacta');
+      const scrollIntoView = jest.fn();
+      target.scrollIntoView = scrollIntoView as unknown as typeof target.scrollIntoView;
+      press('Cómoda', 'ArrowRight');
+      expect(scrollIntoView).toHaveBeenCalledWith(expect.objectContaining({ inline: 'nearest' }));
+    });
+
+    it('stack: el foco no desplaza', () => {
+      mount();
+      const target = radio('Compacta');
+      const scrollIntoView = jest.fn();
+      target.scrollIntoView = scrollIntoView as unknown as typeof target.scrollIntoView;
+      press('Cómoda', 'ArrowRight');
+      expect(scrollIntoView).not.toHaveBeenCalled();
+    });
+  });
 });

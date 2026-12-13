@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import {
   VisitRequestStatus,
@@ -6,39 +7,8 @@ import {
   WfmWorkType,
 } from '@iwana/shared';
 import type { WfmVisitRequest } from '@/lib/api-client';
+import { pressVeil } from '@/test-utils/layer-veil';
 import { ExhaustedAttemptsDecisionDialog } from './ExhaustedAttemptsDecisionDialog';
-
-jest.mock('@iwana/ui', () => {
-  const React = require('react') as typeof import('react');
-  return {
-    RadioCardGroup: jest.requireActual('@iwana/ui').RadioCardGroup,
-    Button: ({
-      children,
-      disabled,
-      onClick,
-      ...props
-    }: React.ButtonHTMLAttributes<HTMLButtonElement>) => (
-      <button type="button" disabled={disabled} onClick={onClick} {...props}>
-        {children}
-      </button>
-    ),
-    Dialog: ({ children, open }: { children: React.ReactNode; open: boolean }) =>
-      open ? <div>{children}</div> : null,
-    DialogContent: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-    DialogHeader: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-    DialogTitle: ({ children }: { children: React.ReactNode }) => <h2>{children}</h2>,
-    DialogDescription: ({ children }: { children: React.ReactNode }) => <p>{children}</p>,
-  };
-});
-
-jest.mock('@/components/shared/portal-ui', () => ({
-  PortalAlert: ({ title, description }: { title: string; description: string }) => (
-    <div role="alert">
-      <strong>{title}</strong>
-      <span>{description}</span>
-    </div>
-  ),
-}));
 
 function buildVisitRequest(overrides: Partial<WfmVisitRequest> = {}): WfmVisitRequest {
   return {
@@ -149,6 +119,74 @@ describe('ExhaustedAttemptsDecisionDialog', () => {
 
     await waitFor(() => {
       expect(onConfirm).toHaveBeenCalledWith('FORCE_RESCHEDULE', undefined);
+    });
+  });
+
+  // Ola 4 · B1 (remate): diálogo estructurado; el velo respeta el campo tocado (§3.16 req. 5).
+  describe('capa del DS', () => {
+    it('con una decisión elegida, el velo no cierra y conserva la elección y el motivo', () => {
+      const onOpenChange = jest.fn();
+      render(
+        <ExhaustedAttemptsDecisionDialog
+          open
+          visitRequest={buildVisitRequest()}
+          onOpenChange={onOpenChange}
+          onConfirm={jest.fn()}
+        />,
+      );
+
+      fireEvent.click(screen.getByLabelText(/Cerrar el caso/i));
+      fireEvent.change(screen.getByLabelText('Motivo del cierre'), {
+        target: { value: 'El cliente desistió' },
+      });
+      pressVeil();
+
+      expect(onOpenChange).not.toHaveBeenCalled();
+      expect(screen.getByLabelText('Motivo del cierre')).toHaveValue('El cliente desistió');
+    });
+
+    it('sin cambios, el velo cierra', () => {
+      const onOpenChange = jest.fn();
+      render(
+        <ExhaustedAttemptsDecisionDialog
+          open
+          visitRequest={buildVisitRequest()}
+          onOpenChange={onOpenChange}
+          onConfirm={jest.fn()}
+        />,
+      );
+
+      pressVeil();
+
+      expect(onOpenChange).toHaveBeenCalledWith(false);
+    });
+
+    it('al cerrar con Escape, el foco vuelve al botón que lo abrió', () => {
+      function Harness() {
+        const [open, setOpen] = useState(false);
+        return (
+          <>
+            <button type="button" onClick={() => setOpen(true)}>
+              Decidir
+            </button>
+            <ExhaustedAttemptsDecisionDialog
+              open={open}
+              visitRequest={buildVisitRequest()}
+              onOpenChange={setOpen}
+              onConfirm={jest.fn()}
+            />
+          </>
+        );
+      }
+      render(<Harness />);
+      const trigger = screen.getByRole('button', { name: 'Decidir' });
+
+      fireEvent.click(trigger);
+      expect(screen.getByRole('dialog')).toBeInTheDocument();
+      fireEvent.keyDown(document, { key: 'Escape' });
+
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(trigger).toHaveFocus();
     });
   });
 });

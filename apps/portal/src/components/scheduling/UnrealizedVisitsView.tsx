@@ -2,16 +2,32 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { AlertTriangle, CircleDashed, Search } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, CircleAlert, CircleDashed, Search } from 'lucide-react';
 import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
   Badge,
   Button,
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
+  EmptyState,
+  Panel,
   Select,
+  SkeletonBlock,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableResultsStrip,
+  TableRow,
+  Textarea,
 } from '@iwana/ui';
 import {
   AccessPermissionKey,
@@ -29,20 +45,6 @@ import type {
 import { ApiError, wfmApi } from '@/lib/api-client';
 import { usePermissions } from '@/components/access-control/permissions-context';
 import { PageHeader } from '@/components/layout/PageHeader';
-import {
-  PortalAlert,
-  PortalDataTableHead,
-  PortalEmptyState,
-  PortalPanel,
-  PortalResultsStrip,
-  PortalSkeletonBlock,
-  PortalTablePagination,
-  portalDataTableBodyClassName,
-  portalDataTableCellClassName,
-  portalDataTableHeadRowClassName,
-  portalDataTableShellClassName,
-  portalTableRowHoverClassName,
-} from '@/components/shared/portal-ui';
 import {
   formatWfmDateRange,
   formatWfmDateTime,
@@ -380,224 +382,230 @@ export function UnrealizedVisitsView() {
       />
 
       {feedback ? (
-        <PortalAlert variant="success" title="Operación aplicada" description={feedback} />
+        <Alert variant="success" icon={<CheckCircle2 />} live="polite">
+          <AlertTitle>Operación aplicada</AlertTitle>
+          <AlertDescription>{feedback}</AlertDescription>
+        </Alert>
       ) : null}
 
-      <PortalPanel className="overflow-hidden p-0" contentClassName="p-0">
-        <div className="grid gap-3 px-5 py-3 sm:grid-cols-2 xl:grid-cols-[repeat(2,minmax(0,1fr))_auto] xl:items-end">
-          <Select
-            id="unrealized-cause-filter"
-            label="Causa"
-            value={filterCauseId}
-            placeholder="Todas las causas"
-            options={causeOptions}
-            onChange={(e) => {
-              setFilterCauseId(e.target.value);
-              setPage(1);
-            }}
-          />
-          <Select
-            id="unrealized-technician-filter"
-            label="Técnico"
-            value={filterTechnician}
-            placeholder="Todos los técnicos"
-            options={technicianOptions}
-            onChange={(e) => {
-              setFilterTechnician(e.target.value);
-              setPage(1);
-            }}
-          />
-          <Button asChild variant="primary">
-            <Link href="/dashboard/scheduling/pending-visits">Ir a pendientes</Link>
-          </Button>
-        </div>
-
-        <div className="space-y-4 px-5 pb-5">
-          {items.length > 0 && (
-            <PortalResultsStrip
-              badge={<Badge variant="neutral">{total} visitas sin realizar</Badge>}
+      <Panel title="Visitas sin realizar por revisar">
+        <div className="space-y-4">
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-[repeat(2,minmax(0,1fr))_auto] xl:items-end">
+            <Select
+              id="unrealized-cause-filter"
+              label="Causa"
+              value={filterCauseId}
+              placeholder="Todas las causas"
+              options={causeOptions}
+              onChange={(e) => {
+                setFilterCauseId(e.target.value);
+                setPage(1);
+              }}
             />
-          )}
+            <Select
+              id="unrealized-technician-filter"
+              label="Técnico"
+              value={filterTechnician}
+              placeholder="Todos los técnicos"
+              options={technicianOptions}
+              onChange={(e) => {
+                setFilterTechnician(e.target.value);
+                setPage(1);
+              }}
+            />
+            <Button asChild variant="primary">
+              <Link href="/dashboard/scheduling/pending-visits">Ir a pendientes</Link>
+            </Button>
+          </div>
 
-          {error && !isLoading && !isBootstrapping && (
-            <PortalAlert
-              variant="error"
-              title="No fue posible cargar la vista"
-              description={error}
-              icon={AlertTriangle}
-              action={
+          <div className="space-y-4">
+            {items.length > 0 && (
+              <TableResultsStrip
+                loadMoreCount={{
+                  shown: items.length,
+                  total,
+                  resource: {
+                    singular: 'visita sin realizar',
+                    plural: 'visitas sin realizar',
+                    feminine: true,
+                  },
+                }}
+              />
+            )}
+
+            {error && !isLoading && !isBootstrapping && (
+              <Alert
+                variant="error"
+                icon={<AlertTriangle />}
+                live="polite"
+                action={
+                  <Button
+                    type="button"
+                    onClick={() => {
+                      void loadBootstrap();
+                      void loadItems();
+                    }}
+                  >
+                    Reintentar
+                  </Button>
+                }
+              >
+                <AlertTitle>No fue posible cargar la vista</AlertTitle>
+                <AlertDescription>{error}</AlertDescription>
+              </Alert>
+            )}
+
+            {(isLoading || isBootstrapping) && <SkeletonBlock className="h-100" />}
+
+            {!isLoading && !isBootstrapping && !error && (
+              <Table caption="Visitas sin realizar" wide>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Trabajo</TableHead>
+                    <TableHead>Tipo</TableHead>
+                    <TableHead>Fecha</TableHead>
+                    <TableHead>Técnico</TableHead>
+                    <TableHead>Causa</TableHead>
+                    <TableHead>Intento</TableHead>
+                    <TableHead>Acción</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {items.length === 0 ? (
+                    <TableRow>
+                      <TableCell colSpan={7}>
+                        <EmptyState
+                          variant="embedded"
+                          icon={<CircleDashed />}
+                          title="No hay visitas sin realizar"
+                          message={
+                            filterCauseId || filterTechnician
+                              ? 'Ninguna visita coincide con los filtros actuales.'
+                              : 'Todo el trabajo agendado se ejecutó o está en curso.'
+                          }
+                        />
+                      </TableCell>
+                    </TableRow>
+                  ) : (
+                    items.map((item) => {
+                      const technician = techniciansById.get(item.technicianId);
+                      const technicianDisplay = technician
+                        ? getTechnicianDisplayName(technician)
+                        : 'No disponible';
+                      const retryChip =
+                        item.visitRequest != null
+                          ? getVisitRequestRetryChip(item.visitRequest)
+                          : null;
+
+                      return (
+                        <TableRow key={`${item.type}:${item.id}`}>
+                          <TableCell className="max-w-60">
+                            <span className="block truncate font-medium">{item.title}</span>
+                            <span className="block truncate text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                              {item.reference}
+                            </span>
+                          </TableCell>
+                          <TableCell>
+                            <Badge variant={getWfmWorkTypeVariant(item.workType)}>
+                              {getWfmWorkTypeLabel(item.workType)}
+                            </Badge>
+                          </TableCell>
+                          <TableCell>
+                            {item.endDate
+                              ? formatWfmDateRange(item.date, item.endDate)
+                              : formatWfmDateTime(item.date)}
+                          </TableCell>
+                          <TableCell>{technicianDisplay}</TableCell>
+                          <TableCell>
+                            {item.causeLabel ? (
+                              <Badge variant="warning">{item.causeLabel}</Badge>
+                            ) : !item.isClassified ? (
+                              <Badge
+                                variant="error"
+                                aria-label="La franja venció y no se registró el cierre. Confirma qué pasó antes de decidir."
+                              >
+                                Sin reporte
+                              </Badge>
+                            ) : (
+                              <Badge variant="neutral">Sin causa</Badge>
+                            )}
+                          </TableCell>
+                          <TableCell>
+                            {retryChip ? (
+                              <Badge
+                                variant={retryChip.variant}
+                                aria-label={retryChip.accessibleText}
+                              >
+                                {retryChip.label}
+                              </Badge>
+                            ) : (
+                              <span aria-hidden="true">—</span>
+                            )}
+                          </TableCell>
+                          <TableCell>
+                            <div className="flex flex-wrap gap-1.5">
+                              {canReviewCause ? (
+                                <Button
+                                  type="button"
+                                  variant="secondary"
+                                  size="sm"
+                                  aria-label={`Reprogramar ${item.title}`}
+                                  onClick={() => openReview(item, 'RESCHEDULE')}
+                                >
+                                  Reprogramar
+                                </Button>
+                              ) : null}
+                              {(!item.scheduleEventId || canReviewCause) &&
+                              (!item.visitRequestId || canCancelRequest) ? (
+                                <Button
+                                  type="button"
+                                  variant="secondary"
+                                  size="sm"
+                                  aria-label={`Cerrar el caso de ${item.title}`}
+                                  onClick={() => openReview(item, 'CLOSE_CASE')}
+                                >
+                                  Cerrar el caso
+                                </Button>
+                              ) : null}
+                              {canReviewCause ? (
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  aria-label={`Reclasificar ${item.title}`}
+                                  onClick={() => openReview(item, 'RECLASSIFY')}
+                                >
+                                  <Search className="h-3.5 w-3.5" aria-hidden="true" />
+                                  Reclasificar
+                                </Button>
+                              ) : null}
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })
+                  )}
+                </TableBody>
+              </Table>
+            )}
+
+            {hasMore ? (
+              <div className="flex justify-center">
                 <Button
                   type="button"
-                  onClick={() => {
-                    void loadBootstrap();
-                    void loadItems();
-                  }}
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => setPage((p) => p + 1)}
+                  disabled={isLoading}
+                  loading={isLoading}
                 >
-                  Reintentar
+                  Cargar más
                 </Button>
-              }
-            />
-          )}
-
-          {(isLoading || isBootstrapping) && <PortalSkeletonBlock className="h-[400px]" />}
-
-          {!isLoading && !isBootstrapping && !error && (
-            <div className={portalDataTableShellClassName}>
-              <div className="overflow-x-auto">
-                <table className="min-w-[960px] w-full text-sm" aria-label="Visitas sin realizar">
-                  <thead className={portalDataTableHeadRowClassName}>
-                    <tr>
-                      <PortalDataTableHead className="align-middle">Trabajo</PortalDataTableHead>
-                      <PortalDataTableHead className="align-middle">Tipo</PortalDataTableHead>
-                      <PortalDataTableHead className="align-middle">Fecha</PortalDataTableHead>
-                      <PortalDataTableHead className="align-middle">Técnico</PortalDataTableHead>
-                      <PortalDataTableHead className="align-middle">Causa</PortalDataTableHead>
-                      <PortalDataTableHead className="align-middle">Intento</PortalDataTableHead>
-                      <PortalDataTableHead className="align-middle">Acción</PortalDataTableHead>
-                    </tr>
-                  </thead>
-                  <tbody className={portalDataTableBodyClassName}>
-                    {items.length === 0 ? (
-                      <tr>
-                        <td colSpan={7} className={`${portalDataTableCellClassName} py-12`}>
-                          <PortalEmptyState
-                            title="No hay visitas sin realizar"
-                            description={
-                              filterCauseId || filterTechnician
-                                ? 'Ninguna visita coincide con los filtros actuales.'
-                                : 'Todo el trabajo agendado se ejecutó o está en curso.'
-                            }
-                            icon={CircleDashed}
-                            className="w-full text-left"
-                          />
-                        </td>
-                      </tr>
-                    ) : (
-                      items.map((item) => {
-                        const technician = techniciansById.get(item.technicianId);
-                        const technicianDisplay = technician
-                          ? getTechnicianDisplayName(technician)
-                          : 'No disponible';
-                        const retryChip =
-                          item.visitRequest != null
-                            ? getVisitRequestRetryChip(item.visitRequest)
-                            : null;
-
-                        return (
-                          <tr
-                            key={`${item.type}:${item.id}`}
-                            className={portalTableRowHoverClassName}
-                          >
-                            <td className={`${portalDataTableCellClassName} max-w-[240px]`}>
-                              <span className="block truncate font-medium text-gray-900 dark:text-white">
-                                {item.title}
-                              </span>
-                              <span className="block truncate text-xs text-gray-500 dark:text-gray-400">
-                                {item.reference}
-                              </span>
-                            </td>
-                            <td className={portalDataTableCellClassName}>
-                              <Badge variant={getWfmWorkTypeVariant(item.workType)}>
-                                {getWfmWorkTypeLabel(item.workType)}
-                              </Badge>
-                            </td>
-                            <td
-                              className={`${portalDataTableCellClassName} text-xs text-gray-600 dark:text-gray-300`}
-                            >
-                              {item.endDate
-                                ? formatWfmDateRange(item.date, item.endDate)
-                                : formatWfmDateTime(item.date)}
-                            </td>
-                            <td
-                              className={`${portalDataTableCellClassName} text-sm text-gray-600 dark:text-gray-300`}
-                            >
-                              {technicianDisplay}
-                            </td>
-                            <td className={portalDataTableCellClassName}>
-                              {item.causeLabel ? (
-                                <Badge variant="warning">{item.causeLabel}</Badge>
-                              ) : !item.isClassified ? (
-                                <Badge
-                                  variant="error"
-                                  aria-label="La franja venció y no se registró el cierre. Confirma qué pasó antes de decidir."
-                                >
-                                  Sin reporte
-                                </Badge>
-                              ) : (
-                                <Badge variant="neutral">Sin causa</Badge>
-                              )}
-                            </td>
-                            <td className={portalDataTableCellClassName}>
-                              {retryChip ? (
-                                <Badge
-                                  variant={retryChip.variant}
-                                  aria-label={retryChip.accessibleText}
-                                >
-                                  {retryChip.label}
-                                </Badge>
-                              ) : (
-                                <span className="text-xs text-gray-400">—</span>
-                              )}
-                            </td>
-                            <td className={portalDataTableCellClassName}>
-                              <div className="flex flex-wrap gap-1.5">
-                                {canReviewCause ? (
-                                  <Button
-                                    type="button"
-                                    variant="secondary"
-                                    size="sm"
-                                    aria-label={`Reprogramar ${item.title}`}
-                                    onClick={() => openReview(item, 'RESCHEDULE')}
-                                  >
-                                    Reprogramar
-                                  </Button>
-                                ) : null}
-                                {(!item.scheduleEventId || canReviewCause) &&
-                                (!item.visitRequestId || canCancelRequest) ? (
-                                  <Button
-                                    type="button"
-                                    variant="secondary"
-                                    size="sm"
-                                    aria-label={`Cerrar el caso de ${item.title}`}
-                                    onClick={() => openReview(item, 'CLOSE_CASE')}
-                                  >
-                                    Cerrar el caso
-                                  </Button>
-                                ) : null}
-                                {canReviewCause ? (
-                                  <Button
-                                    type="button"
-                                    variant="ghost"
-                                    size="sm"
-                                    aria-label={`Reclasificar ${item.title}`}
-                                    onClick={() => openReview(item, 'RECLASSIFY')}
-                                  >
-                                    <Search className="h-3.5 w-3.5" aria-hidden="true" />
-                                    Reclasificar
-                                  </Button>
-                                ) : null}
-                              </div>
-                            </td>
-                          </tr>
-                        );
-                      })
-                    )}
-                  </tbody>
-                </table>
               </div>
-            </div>
-          )}
-
-          <PortalTablePagination
-            hasMore={hasMore}
-            onLoadMore={() => setPage((p) => p + 1)}
-            loading={isLoading}
-            resourceLabel="visitas"
-            shown={items.length}
-            total={total}
-          />
+            ) : null}
+          </div>
         </div>
-      </PortalPanel>
+      </Panel>
 
       <Dialog
         open={reviewDialog != null}
@@ -608,17 +616,17 @@ export function UnrealizedVisitsView() {
           }
         }}
       >
-        <DialogContent className="sm:max-w-xl">
+        <DialogContent size="md" busy={isSubmittingReview}>
           {reviewDialog ? (
             <>
-              <DialogHeader>
+              <DialogHeader closeLabel="Cerrar revisión de la visita">
                 <DialogTitle>{reviewActionTitle(reviewDialog.action)}</DialogTitle>
                 <DialogDescription>
                   {reviewActionDescription(reviewDialog.action)}
                 </DialogDescription>
               </DialogHeader>
 
-              <div className="space-y-4">
+              <DialogBody className="space-y-4">
                 <div className="rounded-2xl border border-gray-200 bg-iwana-surface-soft p-4 dark:border-dark-border dark:bg-dark-surface-3">
                   <p className="text-sm font-semibold text-gray-900 dark:text-white">
                     {reviewDialog.item.title}
@@ -637,56 +645,49 @@ export function UnrealizedVisitsView() {
                   onChange={(e) => setSelectedCauseId(e.target.value)}
                 />
 
-                <div className="space-y-2">
-                  <label
-                    htmlFor="unrealized-review-notes"
-                    className="text-sm font-medium text-gray-700 dark:text-gray-200"
-                  >
-                    {reviewDialog.action === 'CLOSE_CASE'
+                <Textarea
+                  id="unrealized-review-notes"
+                  label={
+                    reviewDialog.action === 'CLOSE_CASE'
                       ? 'Motivo del cierre'
-                      : 'Notas del coordinador'}
-                  </label>
-                  <textarea
-                    id="unrealized-review-notes"
-                    value={reviewNotes}
-                    onChange={(e) => setReviewNotes(e.target.value)}
-                    rows={3}
-                    maxLength={500}
-                    placeholder={
-                      reviewDialog.action === 'CLOSE_CASE'
-                        ? 'Indica por qué se cierra el caso'
-                        : 'Opcional'
-                    }
-                    className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm text-gray-900 placeholder:text-gray-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-iwana-primary dark:border-dark-border dark:bg-dark-surface-2 dark:text-white"
-                  />
-                </div>
+                      : 'Notas del coordinador'
+                  }
+                  value={reviewNotes}
+                  onChange={(e) => setReviewNotes(e.target.value)}
+                  rows={3}
+                  maxLength={500}
+                  placeholder={
+                    reviewDialog.action === 'CLOSE_CASE'
+                      ? 'Indica por qué se cierra el caso'
+                      : 'Opcional'
+                  }
+                />
 
                 {reviewError ? (
-                  <PortalAlert
-                    variant="error"
-                    title="No fue posible aplicar la acción"
-                    description={reviewError}
-                  />
+                  <Alert variant="error" icon={<CircleAlert />} live="polite">
+                    <AlertTitle>No fue posible aplicar la acción</AlertTitle>
+                    <AlertDescription>{reviewError}</AlertDescription>
+                  </Alert>
                 ) : null}
+              </DialogBody>
 
-                <div className="flex flex-wrap justify-end gap-2">
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    disabled={isSubmittingReview}
-                    onClick={() => setReviewDialog(null)}
-                  >
-                    Cancelar
-                  </Button>
-                  <Button
-                    type="button"
-                    disabled={isSubmittingReview}
-                    onClick={() => void submitReview()}
-                  >
-                    {isSubmittingReview ? 'Aplicando…' : 'Confirmar'}
-                  </Button>
-                </div>
-              </div>
+              <DialogFooter>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={isSubmittingReview}
+                  onClick={() => setReviewDialog(null)}
+                >
+                  Cancelar
+                </Button>
+                <Button
+                  type="button"
+                  disabled={isSubmittingReview}
+                  onClick={() => void submitReview()}
+                >
+                  {isSubmittingReview ? 'Aplicando…' : 'Confirmar'}
+                </Button>
+              </DialogFooter>
             </>
           ) : null}
         </DialogContent>

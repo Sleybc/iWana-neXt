@@ -882,3 +882,38 @@ describe('Foco del índice: volver a pulsar la línea activa no roba el foco de 
     expect(screen.getByRole('heading', { name: 'Registrar actividad' })).toHaveFocus();
   });
 });
+
+// Ola 4 · B6 H3 (v2.35 E1, WCAG 2.5.3): la × del panel y «Cerrar OT» conviven con nombres distintos.
+describe('Nombre accesible de la × frente a «Cerrar OT»', () => {
+  it('con la orden en progreso la × cierra el detalle y «Cerrar OT» sigue siendo otro botón', () => {
+    renderDrawer({
+      order: detail({
+        status: ExecutionOrderStatus.IN_PROGRESS,
+        allowedActions: [...REGISTER, 'CLOSE'],
+      }),
+    });
+
+    const cross = screen.getByRole('button', { name: /^Cerrar detalle de OTE-B0-001/ });
+    const closeOrder = screen.getByRole('button', { name: 'Cerrar OT' });
+    expect(cross).not.toBe(closeOrder);
+
+    // «Cerrar OT» (nombre exacto) no devuelve la ×: su nombre no coincide con /Cerrar OT/.
+    const matches = screen.getAllByRole('button', { name: /Cerrar OT/ });
+    expect(matches).toContain(closeOrder);
+    expect(matches).not.toContain(cross);
+    expect(cross).not.toHaveAccessibleName('Cerrar OT');
+  });
+
+  it('sin orden la × se llama «Cerrar detalle de la orden»', () => {
+    renderDrawer({ order: null });
+
+    expect(screen.getByRole('button', { name: 'Cerrar detalle de la orden' })).toBeInTheDocument();
+  });
+
+  it('con acceso prohibido (allowedActions null) la × se llama «Cerrar detalle de la orden»', () => {
+    renderDrawer({ order: detail({ allowedActions: null as never }) });
+
+    expect(screen.getByRole('button', { name: 'Cerrar detalle de la orden' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Cerrar OT/ })).not.toBeInTheDocument();
+  });
+});

@@ -13,6 +13,7 @@
 import { expect, test } from '@playwright/test';
 import { WFM_ADMIN_PERMISSIONS, WFM_TECHNICIAN_PERMISSIONS } from './helpers/effective-permissions';
 import { seedPortalSession as seedPortalSessionByCookie } from './helpers/portal-session';
+import { expectShellInert } from './helpers/shell-inert';
 
 const MOCK_TENANT_SLUG = 'tenant-wfm-demo';
 
@@ -1664,10 +1665,11 @@ test('technician solo visualiza trabajos asignados en su agenda', async ({ page 
   await expect(
     page.getByRole('button', { name: new RegExp(`Evento ${MOCK_EVENT_TITLE}`, 'i') }),
   ).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Crear solicitud manual' })).toHaveCount(0);
+  // WCAG 2.5.3: nombre accesible «Nueva solicitud manual» (contiene el texto visible «Nueva solicitud»).
+  await expect(page.getByRole('button', { name: 'Nueva solicitud manual' })).toHaveCount(0);
 
-  await page.getByRole('button', { name: 'Lista' }).click();
-  await expect(page.getByRole('gridcell', { name: 'Luisa Campos' }).first()).toBeVisible();
+  await page.getByRole('radio', { name: 'Lista', exact: true }).click();
+  await expect(page.getByRole('cell', { name: 'Luisa Campos' }).first()).toBeVisible();
   await expect(page.getByRole('button', { name: /Ver detalle de/i })).toBeVisible();
 });
 
@@ -1682,10 +1684,10 @@ test('admin conserva una agenda operativa usable en viewport movil', async ({ pa
   await page.getByRole('button', { name: 'Ver filtros' }).click();
   await expect(page.getByRole('button', { name: 'Actualizar' })).toBeVisible();
   await page.getByRole('button', { name: 'Ver agenda' }).click();
-  await expect(page.getByRole('button', { name: 'Crear solicitud manual' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Nueva solicitud manual' })).toBeVisible();
 
   await shiftAgendaToMockEventDay(page, { mobile: true });
-  await page.getByRole('button', { name: 'Lista' }).click();
+  await page.getByRole('radio', { name: 'Lista', exact: true }).click();
   await expect(page.getByRole('button', { name: /Ver detalle de/i })).toBeVisible();
 
   await page
@@ -1707,8 +1709,11 @@ test('admin visualiza resumen operativo y abre detalle desde la jornada', async 
 
   await expect(page.getByRole('heading', { name: 'Programación' })).toBeVisible();
   await expect(page.getByText('Pendientes por agendar')).toBeVisible();
-  await expect(page.getByText('Riesgos que requieren atención')).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Ir a agenda' })).toBeVisible();
+  await expect(page.getByText('Requiere atención', { exact: true }).first()).toBeVisible();
+  await expect(page.getByRole('link', { name: /Activas hoy/ })).toHaveAttribute(
+    'href',
+    '/dashboard/scheduling/agenda',
+  );
   await page.goto('/dashboard/scheduling/pending-visits');
   await expect(page.getByRole('heading', { name: 'Visitas pendientes' })).toBeVisible();
 
@@ -1727,13 +1732,13 @@ test('admin consulta agenda por rango diario, semanal y mensual', async ({ page 
   await setupSchedulingMocks(page, 'ADMIN');
 
   await page.goto('/dashboard/scheduling/agenda');
-  await page.getByRole('button', { name: 'Lista' }).click();
+  await page.getByRole('radio', { name: 'Lista', exact: true }).click();
   await page.getByRole('button', { name: 'Hoy' }).click();
   await page.getByRole('button', { name: 'Actualizar' }).click();
   await expect(page.getByText('Sin eventos en el rango')).toBeVisible();
 
   await shiftAgendaToMockEventDay(page);
-  await page.getByRole('button', { name: 'Lista' }).click();
+  await page.getByRole('radio', { name: 'Lista', exact: true }).click();
   await expect(page.getByRole('button', { name: /Ver detalle de/i })).toBeVisible();
 
   await getAnalyticalViewButton(page, 'Mes').click();
@@ -1746,7 +1751,7 @@ test('admin puede abrir detalle desde teclado en vista lista', async ({ page }) 
 
   await page.goto('/dashboard/scheduling/agenda');
   await shiftAgendaToMockEventDay(page);
-  await page.getByRole('button', { name: 'Lista' }).click();
+  await page.getByRole('radio', { name: 'Lista', exact: true }).click();
 
   const actionButton = page.getByRole('button', {
     name: 'Ver detalle de Instalacion inicial de fibra',
@@ -1767,7 +1772,7 @@ test('admin cierra drawer con Escape y regresa foco a la lista', async ({ page }
 
   await page.goto('/dashboard/scheduling/agenda');
   await shiftAgendaToMockEventDay(page);
-  await page.getByRole('button', { name: 'Lista' }).click();
+  await page.getByRole('radio', { name: 'Lista', exact: true }).click();
 
   const actionButton = page.getByRole('button', {
     name: 'Ver detalle de Instalacion inicial de fibra',
@@ -1788,6 +1793,58 @@ test('admin cierra drawer con Escape y regresa foco a la lista', async ({ page }
   ).toHaveCount(0);
 
   await expect(actionButton).toBeVisible();
+});
+
+test('ola 4 · capa del evento: inerta el menú y el contenido y devuelve el foco al disparador', async ({
+  page,
+}) => {
+  await seedPortalSession(page, 'ADMIN', 'admin-001');
+  await setupSchedulingMocks(page, 'ADMIN');
+
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/dashboard/scheduling/agenda');
+  await shiftAgendaToMockEventDay(page);
+  await page.getByRole('radio', { name: 'Lista', exact: true }).click();
+  await expectShellInert(page, false);
+
+  const trigger = page.getByRole('button', {
+    name: 'Ver detalle de Instalacion inicial de fibra',
+  });
+  await trigger.focus();
+  await page.keyboard.press('Enter');
+  const drawer = page
+    .getByRole('dialog')
+    .filter({ has: page.getByRole('heading', { name: 'Instalacion inicial de fibra' }) });
+  await expect(drawer).toBeVisible();
+  await expectShellInert(page, true);
+
+  await page.keyboard.press('Escape');
+  await expect(drawer).toHaveCount(0);
+  await expectShellInert(page, false);
+  await expect(trigger).toBeFocused();
+});
+
+test('ola 4 · capa del despacho: inerta el menú y el contenido y devuelve el foco al disparador', async ({
+  page,
+}) => {
+  await seedPortalSession(page, 'ADMIN', 'admin-001');
+  await setupSchedulingMocks(page, 'ADMIN');
+
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/dashboard/scheduling/pending-visits');
+  await expect(page.getByRole('heading', { name: 'Visitas pendientes' })).toBeVisible();
+  await expectShellInert(page, false);
+
+  const trigger = pendingVisitDispatchButton(page);
+  await trigger.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('Despacho de la solicitud')).toBeVisible();
+  await expectShellInert(page, true);
+
+  await page.locator('button[aria-label="Cerrar panel"]').click();
+  await expect(page.getByText('Despacho de la solicitud')).toHaveCount(0);
+  await expectShellInert(page, false);
+  await expect(trigger).toBeFocused();
 });
 
 async function shiftAgendaToMockEventDay(
@@ -1815,6 +1872,69 @@ async function shiftAgendaToMockEventDay(
   }
 }
 
+// Contraste no textual (WCAG 1.4.11, ≥3:1) del color computado de cada icono decorativo frente al fondo efectivo de su superficie.
+async function measureIconContrast(root: import('@playwright/test').Locator) {
+  return root.evaluate((container) => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 1;
+    canvas.height = 1;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    if (!ctx) {
+      throw new Error('canvas 2d no disponible');
+    }
+    // El canvas resuelve oklch/color-mix a sRGB, que es lo que ve el usuario.
+    const toRgba = (css: string): [number, number, number, number] => {
+      ctx.clearRect(0, 0, 1, 1);
+      ctx.fillStyle = '#000';
+      ctx.fillStyle = css;
+      ctx.fillRect(0, 0, 1, 1);
+      const [r, g, b, a] = ctx.getImageData(0, 0, 1, 1).data;
+      return [r ?? 0, g ?? 0, b ?? 0, (a ?? 0) / 255];
+    };
+    const over = (
+      top: [number, number, number, number],
+      bottom: [number, number, number],
+    ): [number, number, number] => [
+      top[0] * top[3] + bottom[0] * (1 - top[3]),
+      top[1] * top[3] + bottom[1] * (1 - top[3]),
+      top[2] * top[3] + bottom[2] * (1 - top[3]),
+    ];
+    const backgroundOf = (node: Element): [number, number, number] => {
+      const layers: Array<[number, number, number, number]> = [];
+      for (let el: Element | null = node; el; el = el.parentElement) {
+        const layer = toRgba(getComputedStyle(el).backgroundColor);
+        if (layer[3] > 0) {
+          layers.push(layer);
+          if (layer[3] === 1) {
+            break;
+          }
+        }
+      }
+      let acc: [number, number, number] = [255, 255, 255];
+      for (const layer of layers.reverse()) {
+        acc = over(layer, acc);
+      }
+      return acc;
+    };
+    const luminance = ([r, g, b]: [number, number, number]) => {
+      const channel = (value: number) => {
+        const s = value / 255;
+        return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+      };
+      return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
+    };
+    return Array.from(container.querySelectorAll('svg[aria-hidden="true"]')).map((icon) => {
+      const background = backgroundOf(icon);
+      const foreground = over(toRgba(getComputedStyle(icon).color), background);
+      const [light, dark] = [luminance(foreground), luminance(background)].sort((a, b) => b - a);
+      return {
+        icon: icon.getAttribute('class') ?? '',
+        ratio: ((light ?? 0) + 0.05) / ((dark ?? 0) + 0.05),
+      };
+    });
+  });
+}
+
 function pendingVisitDispatchButton(page: import('@playwright/test').Page) {
   return page
     .getByRole('button', {
@@ -1825,14 +1945,14 @@ function pendingVisitDispatchButton(page: import('@playwright/test').Page) {
 
 function getOperationalViewButton(page: import('@playwright/test').Page, view: 'Día' | 'Lista') {
   return page
-    .getByRole('group', { name: 'Vista de agenda' })
-    .getByRole('button', { name: view, exact: true });
+    .getByRole('radiogroup', { name: 'Vista de agenda' })
+    .getByRole('radio', { name: view, exact: true });
 }
 
 function getAnalyticalViewButton(page: import('@playwright/test').Page, view: 'Semana' | 'Mes') {
   return page
-    .getByRole('group', { name: 'Vista de agenda' })
-    .getByRole('button', { name: view, exact: true });
+    .getByRole('radiogroup', { name: 'Vista de agenda' })
+    .getByRole('radio', { name: view, exact: true });
 }
 
 function getQuickDurationButton(page: import('@playwright/test').Page, duration: string) {
@@ -1870,7 +1990,7 @@ test('admin arranca en vista Día al abrir control de agenda', async ({ page }) 
   await page.goto('/dashboard/scheduling/agenda');
 
   await expect(page.getByRole('heading', { name: 'Control de agenda' })).toBeAttached();
-  await expect(getOperationalViewButton(page, 'Día')).toHaveAttribute('aria-pressed', 'true');
+  await expect(getOperationalViewButton(page, 'Día')).toBeChecked();
 });
 
 test('admin ve recomendación de alto volumen en Día con 20+ tareas', async ({ page }) => {
@@ -1881,7 +2001,7 @@ test('admin ve recomendación de alto volumen en Día con 20+ tareas', async ({ 
 
   await shiftAgendaToMockEventDay(page);
 
-  await expect(getOperationalViewButton(page, 'Día')).toHaveAttribute('aria-pressed', 'true');
+  await expect(getOperationalViewButton(page, 'Día')).toBeChecked();
   await expect(page.getByText('Jornada de alto volumen')).toBeVisible();
   await expect(
     page.getByText(
@@ -1901,22 +2021,22 @@ test('admin cambia entre vistas sin auto-switch al refrescar la jornada densa', 
   await shiftAgendaToMockEventDay(page);
 
   await getOperationalViewButton(page, 'Lista').click();
-  await expect(getOperationalViewButton(page, 'Lista')).toHaveAttribute('aria-pressed', 'true');
+  await expect(getOperationalViewButton(page, 'Lista')).toBeChecked();
   await expect(page.getByText('Superficie recomendada activa')).toBeVisible();
 
   await getAnalyticalViewButton(page, 'Semana').click();
-  await expect(getAnalyticalViewButton(page, 'Semana')).toHaveAttribute('aria-pressed', 'true');
+  await expect(getAnalyticalViewButton(page, 'Semana')).toBeChecked();
   await expect(page.getByRole('heading', { name: 'Capacidad semanal' })).toBeAttached();
 
   await getAnalyticalViewButton(page, 'Mes').click();
-  await expect(getAnalyticalViewButton(page, 'Mes')).toHaveAttribute('aria-pressed', 'true');
+  await expect(getAnalyticalViewButton(page, 'Mes')).toBeChecked();
   await expect(page.getByRole('heading', { name: 'Mapa mensual' })).toBeAttached();
 
   await page.getByRole('button', { name: 'Actualizar' }).click();
-  await expect(getAnalyticalViewButton(page, 'Mes')).toHaveAttribute('aria-pressed', 'true');
+  await expect(getAnalyticalViewButton(page, 'Mes')).toBeChecked();
 
   await getOperationalViewButton(page, 'Día').click();
-  await expect(getOperationalViewButton(page, 'Día')).toHaveAttribute('aria-pressed', 'true');
+  await expect(getOperationalViewButton(page, 'Día')).toBeChecked();
 });
 
 test('admin deriva desde Semana y Mes hacia Día con Abrir día', async ({ page }) => {
@@ -1926,25 +2046,136 @@ test('admin deriva desde Semana y Mes hacia Día con Abrir día', async ({ page 
   await page.goto('/dashboard/scheduling/agenda');
 
   await getAnalyticalViewButton(page, 'Semana').click();
-  await expect(getAnalyticalViewButton(page, 'Semana')).toHaveAttribute('aria-pressed', 'true');
+  await expect(getAnalyticalViewButton(page, 'Semana')).toBeChecked();
 
   const openDayFromWeek = page.getByRole('button', { name: /Abrir día/i }).first();
   await expect(openDayFromWeek).toBeVisible();
   await openDayFromWeek.click();
 
-  await expect(getOperationalViewButton(page, 'Día')).toHaveAttribute('aria-pressed', 'true');
+  await expect(getOperationalViewButton(page, 'Día')).toBeChecked();
   await expect(page.getByRole('heading', { name: 'Despacho diario' })).toBeVisible();
 
   await getAnalyticalViewButton(page, 'Mes').click();
-  await expect(getAnalyticalViewButton(page, 'Mes')).toHaveAttribute('aria-pressed', 'true');
+  await expect(getAnalyticalViewButton(page, 'Mes')).toBeChecked();
 
   const openDayFromMonth = page.getByRole('button', { name: /Abrir día/i }).first();
   await expect(openDayFromMonth).toBeVisible();
   await openDayFromMonth.click();
 
-  await expect(getOperationalViewButton(page, 'Día')).toHaveAttribute('aria-pressed', 'true');
+  await expect(getOperationalViewButton(page, 'Día')).toBeChecked();
   await expect(page.getByRole('heading', { name: 'Despacho diario' })).toBeVisible();
 });
+
+test('a 390 px el selector de vistas de la agenda queda en una fila y alcanzable', async ({
+  page,
+}) => {
+  await seedPortalSession(page, 'ADMIN', 'admin-001');
+  await setupSchedulingMocks(page, 'ADMIN');
+  await page.setViewportSize({ width: 390, height: 844 });
+
+  await page.goto('/dashboard/scheduling/agenda');
+
+  // Bajo md no existe la lista agrupada por día de §3.19: las cuatro vistas son la única vía a los datos.
+  const group = page.getByRole('radiogroup', { name: 'Vista de agenda' });
+  await expect(group).toBeVisible();
+  const radios = group.getByRole('radio');
+  await expect(radios).toHaveCount(4);
+  const boxes = await radios.evaluateAll((nodes) =>
+    nodes.map((node) => {
+      const rect = node.getBoundingClientRect();
+      return { top: Math.round(rect.top), right: Math.round(rect.right) };
+    }),
+  );
+  expect(new Set(boxes.map((box) => box.top)).size, 'las cuatro vistas en una sola fila').toBe(1);
+  expect(Math.max(...boxes.map((box) => box.right)), 'caben en 390 px').toBeLessThanOrEqual(390);
+});
+
+for (const width of [390, 1280]) {
+  test(`ola 4 retorno A2 · a ${width} px el conmutador «Vista de agenda» deja las cuatro vistas en una fila y sin desborde de la página`, async ({
+    page,
+  }) => {
+    await seedPortalSession(page, 'ADMIN', 'admin-001');
+    await setupSchedulingMocks(page, 'ADMIN');
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+
+    await page.goto('/dashboard/scheduling/agenda');
+
+    const group = page.getByRole('radiogroup', { name: 'Vista de agenda' });
+    await expect(group).toBeVisible();
+    const radios = group.getByRole('radio');
+    await expect(radios).toHaveCount(4);
+    const boxes = await radios.evaluateAll((nodes) =>
+      nodes.map((node) => {
+        const rect = node.getBoundingClientRect();
+        return { top: Math.round(rect.top), left: rect.left, right: rect.right };
+      }),
+    );
+    expect(new Set(boxes.map((box) => box.top)).size, 'las cuatro vistas en una sola fila').toBe(1);
+    expect(Math.min(...boxes.map((box) => box.left))).toBeGreaterThanOrEqual(0);
+    expect(Math.max(...boxes.map((box) => box.right))).toBeLessThanOrEqual(width);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+      'la página no se desplaza en horizontal',
+    ).toBe(true);
+  });
+}
+
+// Retorno A5: los iconos del detalle del evento y de «Mover a pendientes» dejaron de usar
+// `text-iwana-primary` (1,21:1 en oscuro). Se mide el color computado, no la clase.
+for (const theme of ['light', 'dark'] as const) {
+  for (const width of [390, 1280]) {
+    test(`ola 4 retorno A5 · ${theme} a ${width} px: los iconos del detalle del evento y de «Mover a pendientes» alcanzan 3:1`, async ({
+      page,
+    }) => {
+      await seedPortalSession(page, 'ADMIN', 'admin-001');
+      await setupSchedulingMocks(page, 'ADMIN');
+      await page.emulateMedia({ colorScheme: theme });
+      await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+
+      await page.goto('/dashboard/scheduling/agenda');
+      await page.evaluate(
+        (dark) => document.documentElement.classList.toggle('dark', dark),
+        theme === 'dark',
+      );
+      const mobile = width === 390;
+      await shiftAgendaToMockEventDay(page, { mobile });
+      await getOperationalViewButton(page, 'Lista').click();
+      await page
+        .getByRole('button', { name: `Ver detalle de ${MOCK_EVENT_TITLE}` })
+        .first()
+        .click();
+
+      const drawer = page
+        .getByRole('dialog')
+        .filter({ has: page.getByRole('heading', { name: MOCK_EVENT_TITLE }) });
+      await expect(drawer).toBeVisible();
+      expect(
+        await page.evaluate(() => document.documentElement.classList.contains('dark')),
+        'el tema activo es el pedido',
+      ).toBe(theme === 'dark');
+
+      const drawerIcons = await measureIconContrast(drawer);
+      expect(
+        drawerIcons.length,
+        'el detalle del evento tiene iconos decorativos',
+      ).toBeGreaterThanOrEqual(5);
+      for (const icon of drawerIcons) {
+        expect(icon.ratio, `detalle del evento · ${icon.icon}`).toBeGreaterThanOrEqual(3);
+      }
+
+      await drawer.getByRole('button', { name: 'Mover a pendientes' }).click();
+      const moveDialog = page.getByRole('dialog', { name: 'Mover a pendientes' });
+      await expect(moveDialog).toBeVisible();
+      const moveIcons = await measureIconContrast(moveDialog);
+      expect(moveIcons.length, 'el diálogo tiene sus 2 iconos decorativos').toBeGreaterThanOrEqual(
+        2,
+      );
+      for (const icon of moveIcons) {
+        expect(icon.ratio, `Mover a pendientes · ${icon.icon}`).toBeGreaterThanOrEqual(3);
+      }
+    });
+  }
+}
 
 test('admin usa Lista para revisar una jornada de alto volumen sin recortes', async ({ page }) => {
   await seedPortalSession(page, 'ADMIN', 'admin-001');

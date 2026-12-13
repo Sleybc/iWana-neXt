@@ -8,8 +8,8 @@ import {
   type ContractDocumentGeneration,
   type ContractSigner,
 } from '@iwana/shared';
-import { Badge, Button, Input, Select } from '@iwana/ui';
-import { PortalAlert } from '@/components/shared/portal-ui';
+import { Badge, Button, Input, Select, Alert, AlertTitle, AlertDescription } from '@iwana/ui';
+
 import { ApiError, contractSigningApi } from '@/lib/api-client';
 import { BillingCycleMissingNotice } from '@/components/crm/subscribers/contract-auto-creation-ui';
 import { ensureIdempotencyKey } from '@/lib/idempotency-key';
@@ -29,6 +29,7 @@ import {
   type ContractStepError,
   type ExecutionOrderContractContext,
 } from './execution-order-contract-signing';
+import { AlertCircle, Info } from 'lucide-react';
 
 // Paso «Contrato» de la consola de OT (cierre de venta, bloque C; CA-1, CA-12; ADR-109).
 //
@@ -424,9 +425,9 @@ export function ExecutionOrderContractStep({
         <div className="space-y-3">
           {cycleMissing ? <BillingCycleMissingNotice announce /> : null}
           {error ? (
-            <PortalAlert
+            <Alert
               variant="error"
-              title={error.message}
+              icon={<AlertCircle />}
               live="assertive"
               action={
                 error.kind === 'retry' && phase.kind === 'idle' ? (
@@ -435,7 +436,9 @@ export function ExecutionOrderContractStep({
                   </Button>
                 ) : undefined
               }
-            />
+            >
+              <AlertTitle>{error.message}</AlertTitle>
+            </Alert>
           ) : null}
 
           {phase.kind === 'loading' ? (
@@ -468,10 +471,18 @@ export function ExecutionOrderContractStep({
           ) : null}
 
           {failure ? (
-            <PortalAlert
+            <Alert
               variant="error"
-              title={failure.title}
-              description={
+              icon={<AlertCircle />}
+              live="polite"
+              action={
+                <Button type="button" className="min-h-11" onClick={() => void generate()}>
+                  {COPY.retryGeneration}
+                </Button>
+              }
+            >
+              <AlertTitle>{failure.title}</AlertTitle>
+              <div className="mt-1 text-sm">
                 <div className="space-y-2">
                   {failure.missingFields.length > 0 ? (
                     <ul aria-label="Datos de la empresa que faltan" className="list-disc pl-5">
@@ -482,13 +493,8 @@ export function ExecutionOrderContractStep({
                   ) : null}
                   <p>{failure.description}</p>
                 </div>
-              }
-              action={
-                <Button type="button" className="min-h-11" onClick={() => void generate()}>
-                  {COPY.retryGeneration}
-                </Button>
-              }
-            />
+              </div>
+            </Alert>
           ) : null}
 
           {readyGeneration ? (
@@ -500,11 +506,14 @@ export function ExecutionOrderContractStep({
               >
                 {COPY.documentTitle}
               </h4>
-              <PortalAlert variant="info" title={COPY.readingNotice} live="off" />
+              <Alert variant="primary" icon={<Info />} live="off">
+                <AlertTitle>{COPY.readingNotice}</AlertTitle>
+              </Alert>
               {documentError ? (
-                <PortalAlert
+                <Alert
                   variant="error"
-                  title={documentError}
+                  icon={<AlertCircle />}
+                  live="polite"
                   action={
                     <Button
                       type="button"
@@ -514,7 +523,9 @@ export function ExecutionOrderContractStep({
                       Reintentar
                     </Button>
                   }
-                />
+                >
+                  <AlertTitle>{documentError}</AlertTitle>
+                </Alert>
               ) : documentUrl ? (
                 <iframe
                   title={COPY.documentTitle}

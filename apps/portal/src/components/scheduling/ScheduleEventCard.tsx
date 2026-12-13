@@ -1,7 +1,7 @@
 'use client';
 
 import { Clock3, MapPin, UserRound } from 'lucide-react';
-import { Badge } from '@iwana/ui';
+import { Badge, ListRow } from '@iwana/ui';
 import type { EligibleAssignee, WfmScheduleEvent } from '@/lib/api-client';
 import {
   formatWfmDateRange,
@@ -38,12 +38,7 @@ export function ScheduleEventCard({
     : formatWfmDateRange(event.scheduledStartAt, event.scheduledEndAt);
 
   return (
-    <button
-      type="button"
-      onClick={() => onSelect(event)}
-      aria-label={`Evento ${event.title} ${rangeLabel}`}
-      className="w-full rounded-2xl border border-gray-200 bg-white p-4 text-left transition hover:border-iwana-primary/30 hover:bg-iwana-surface-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-iwana-primary focus-visible:ring-offset-2 dark:border-dark-border dark:bg-dark-surface-2 dark:hover:border-iwana-primary-300/40 dark:focus-visible:ring-offset-dark-surface-2"
-    >
+    <ListRow onClick={() => onSelect(event)} aria-label={`Evento ${event.title} ${rangeLabel}`}>
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
           <p className="font-medium text-gray-900 dark:text-white">{event.title}</p>
@@ -77,6 +72,6 @@ export function ScheduleEventCard({
           </p>
         </div>
       )}
-    </button>
+    </ListRow>
   );
 }

@@ -1,14 +1,13 @@
 'use client';
 
-import { HardHat, Wrench } from 'lucide-react';
-import { Badge } from '@iwana/ui';
+import { HardHat, Info, Wrench } from 'lucide-react';
+import { Alert, AlertDescription, AlertTitle, Badge, EmptyState, Panel } from '@iwana/ui';
 import type {
   EligibleAssignee,
   WfmDashboardSummary,
   WfmTechnicianAvailability,
   WfmWorkOrder,
 } from '@/lib/api-client';
-import { PortalAlert, PortalEmptyState, PortalPanel } from '@/components/shared/portal-ui';
 import {
   getActiveWorkOrdersForTechnician,
   getAvailabilityForTechnician,
@@ -61,38 +60,32 @@ export function TechnicianWorkList({
   const hiddenUsersCount = Math.max(filteredUsers.length - visibleUsers.length, 0);
 
   return (
-    <PortalPanel
-      eyebrow="Capacidad operativa"
+    <Panel
       title="Carga por recurso"
       description="Consolida agenda del día, ordenes de trabajo abiertas y bloqueos del rango activo."
       actions={
         <div className="flex items-center gap-2">
-          <Badge variant="neutral" className="px-3 py-1 text-[11px] uppercase tracking-[0.18em]">
-            {visibleUsers.length} visibles
-          </Badge>
-          {hiddenUsersCount > 0 && (
-            <Badge variant="info" className="px-3 py-1 text-[11px] uppercase tracking-[0.18em]">
-              +{hiddenUsersCount} adicionales
-            </Badge>
-          )}
+          <Badge variant="neutral">{visibleUsers.length} visibles</Badge>
+          {hiddenUsersCount > 0 && <Badge variant="info">+{hiddenUsersCount} adicionales</Badge>}
         </div>
       }
-      className="h-full"
     >
       {visibleUsers.length === 0 ? (
-        <PortalEmptyState
+        <EmptyState
+          variant="embedded"
+          icon={<HardHat />}
           title="Sin recursos operativos visibles"
-          description="No hay personal operativo cargado para la empresa en este momento."
-          icon={HardHat}
+          message="No hay personal operativo cargado para la empresa en este momento."
         />
       ) : (
         <div className="space-y-4">
           {!summary && (
-            <PortalAlert
-              variant="info"
-              title="Resumen de carga no disponible"
-              description="Se muestran datos operativos básicos de la carga de campo."
-            />
+            <Alert variant="neutral" icon={<Info />} live="polite">
+              <AlertTitle>Resumen de carga no disponible</AlertTitle>
+              <AlertDescription>
+                Se muestran datos operativos básicos de la carga de campo.
+              </AlertDescription>
+            </Alert>
           )}
 
           {visibleUsers.map((user) => {
@@ -216,6 +209,6 @@ export function TechnicianWorkList({
           })}
         </div>
       )}
-    </PortalPanel>
+    </Panel>
   );
 }

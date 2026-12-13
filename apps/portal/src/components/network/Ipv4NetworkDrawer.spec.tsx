@@ -47,6 +47,13 @@ const network: Ipv4NetworkExtendedDto = {
   updatedAt: '2026-10-26T12:00:00.000Z',
 };
 
+// El Select del DS es un combobox: se espera a que termine de cargar las interfaces y se abre.
+async function openInterfaceSelect() {
+  const combobox = await screen.findByRole('combobox', { name: 'Interfaz asociada' });
+  await waitFor(() => expect(combobox).toBeEnabled());
+  fireEvent.click(combobox);
+}
+
 describe('Ipv4NetworkDrawer', () => {
   beforeEach(() => {
     jest.restoreAllMocks();
@@ -67,7 +74,11 @@ describe('Ipv4NetworkDrawer', () => {
       />,
     );
 
-    expect(await screen.findByRole('option', { name: /ethernet-clientes/ })).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByRole('combobox', { name: 'Interfaz asociada' })).toHaveTextContent(
+        /bridge-clientes/,
+      ),
+    );
     fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
 
     await waitFor(() => expect(networkApi.updateIpv4Network).toHaveBeenCalled());
@@ -86,8 +97,8 @@ describe('Ipv4NetworkDrawer', () => {
       />,
     );
 
-    const selector = await screen.findByLabelText('Interfaz asociada');
-    fireEvent.change(selector, { target: { value: '' } });
+    await openInterfaceSelect();
+    fireEvent.click(await screen.findByRole('option', { name: 'Sin interfaz asociada' }));
     fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
 
     await waitFor(() => expect(networkApi.updateIpv4Network).toHaveBeenCalled());
@@ -106,9 +117,8 @@ describe('Ipv4NetworkDrawer', () => {
       />,
     );
 
-    const selector = await screen.findByLabelText('Interfaz asociada');
-    expect(await screen.findByRole('option', { name: /ethernet-clientes/ })).toBeInTheDocument();
-    fireEvent.change(selector, { target: { value: nextInterface.id } });
+    await openInterfaceSelect();
+    fireEvent.click(await screen.findByRole('option', { name: /ethernet-clientes/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
 
     await waitFor(() => expect(networkApi.updateIpv4Network).toHaveBeenCalled());

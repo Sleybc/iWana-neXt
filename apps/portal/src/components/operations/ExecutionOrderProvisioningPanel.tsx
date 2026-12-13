@@ -18,10 +18,17 @@ import {
   DialogTitle,
   Input,
   Select,
+  SkeletonBlock,
+  Textarea,
+  cn,
+  toneTextVariants,
+  Alert,
+  AlertTitle,
+  AlertDescription,
 } from '@iwana/ui';
-import { Clipboard, RotateCw } from 'lucide-react';
+import { Clipboard, RotateCw, AlertCircle, AlertTriangle, CheckCircle2 } from 'lucide-react';
 import { usePermissions } from '@/components/access-control/permissions-context';
-import { PortalAlert, PortalSkeletonBlock } from '@/components/shared/portal-ui';
+
 import { collectListPages } from '@/lib/list-meta';
 import { ApiError, networkApi } from '@/lib/api-client';
 import {
@@ -369,18 +376,14 @@ export function ExecutionOrderProvisioningBody({
           <p className="sr-only" role="status" aria-live="polite">
             Cargando aprovisionamiento de la orden
           </p>
-          <PortalSkeletonBlock className="h-20 rounded-xl" />
-          <PortalSkeletonBlock className="h-36 rounded-xl" />
+          <SkeletonBlock className="h-20 rounded-xl" />
+          <SkeletonBlock className="h-36 rounded-xl" />
         </div>
       ) : loadError ? (
-        <PortalAlert
+        <Alert
           variant="error"
-          title={
-            loadError === NETWORK_PROVISIONING_COPY.readDenied
-              ? 'Sin acceso'
-              : 'No pudimos consultar el aprovisionamiento'
-          }
-          description={loadError}
+          icon={<AlertCircle />}
+          live="polite"
           action={
             loadError === NETWORK_PROVISIONING_COPY.readDenied ? undefined : (
               <Button
@@ -393,7 +396,14 @@ export function ExecutionOrderProvisioningBody({
               </Button>
             )
           }
-        />
+        >
+          <AlertTitle>
+            {loadError === NETWORK_PROVISIONING_COPY.readDenied
+              ? 'Sin acceso'
+              : 'No pudimos consultar el aprovisionamiento'}
+          </AlertTitle>
+          <AlertDescription>{loadError}</AlertDescription>
+        </Alert>
       ) : technicianView ? (
         <div className="space-y-3">
           <p className="text-sm text-gray-600 dark:text-gray-300">
@@ -431,25 +441,24 @@ export function ExecutionOrderProvisioningBody({
       ) : context ? (
         <div className="space-y-4">
           {reservationsPaused ? (
-            <PortalAlert
-              variant="warning"
-              title="Reservas pausadas"
-              description="Las reservas están pausadas temporalmente. Inténtalo más tarde."
-            />
+            <Alert variant="warning" icon={<AlertTriangle />} live="polite">
+              <AlertTitle>Reservas pausadas</AlertTitle>
+              <AlertDescription>
+                Las reservas están pausadas temporalmente. Inténtalo más tarde.
+              </AlertDescription>
+            </Alert>
           ) : null}
           {actionError ? (
-            <PortalAlert
-              variant="error"
-              title="No fue posible completar la acción"
-              description={actionError}
-            />
+            <Alert variant="error" icon={<AlertCircle />} live="polite">
+              <AlertTitle>No fue posible completar la acción</AlertTitle>
+              <AlertDescription>{actionError}</AlertDescription>
+            </Alert>
           ) : null}
           {success ? (
-            <PortalAlert
-              variant="success"
-              title="Aprovisionamiento actualizado"
-              description={success}
-            />
+            <Alert variant="success" icon={<CheckCircle2 />} live="polite">
+              <AlertTitle>Aprovisionamiento actualizado</AlertTitle>
+              <AlertDescription>{success}</AlertDescription>
+            </Alert>
           ) : null}
           <dl className="grid gap-3 rounded-xl bg-iwana-surface-soft p-4 text-sm dark:bg-dark-surface-3 sm:grid-cols-2">
             {showOrderFacts ? (
@@ -516,11 +525,13 @@ export function ExecutionOrderProvisioningBody({
           </dl>
 
           {!context.cpe && canReserve ? (
-            <PortalAlert
-              variant="warning"
-              title="No hay equipo instalado asociado"
-              description="La instrucción se generará sin datos del equipo. Revísala antes de aplicarla en el router."
-            />
+            <Alert variant="warning" icon={<AlertTriangle />} live="polite">
+              <AlertTitle>No hay equipo instalado asociado</AlertTitle>
+              <AlertDescription>
+                La instrucción se generará sin datos del equipo. Revísala antes de aplicarla en el
+                router.
+              </AlertDescription>
+            </Alert>
           ) : null}
 
           {provisioning ? (
@@ -658,10 +669,10 @@ export function ExecutionOrderProvisioningBody({
             <div className="space-y-4 rounded-xl border border-gray-200 p-4 dark:border-dark-border">
               <h4 className="font-semibold text-gray-900 dark:text-white">Reservar dirección IP</h4>
               {catalogError ? (
-                <PortalAlert
+                <Alert
                   variant="error"
-                  title="No pudimos cargar el catálogo"
-                  description={catalogError}
+                  icon={<AlertCircle />}
+                  live="polite"
                   action={
                     <Button
                       type="button"
@@ -672,11 +683,14 @@ export function ExecutionOrderProvisioningBody({
                       Reintentar
                     </Button>
                   }
-                />
+                >
+                  <AlertTitle>No pudimos cargar el catálogo</AlertTitle>
+                  <AlertDescription>{catalogError}</AlertDescription>
+                </Alert>
               ) : null}
               {catalogLoading ? (
                 <div aria-busy="true">
-                  <PortalSkeletonBlock className="h-36 rounded-xl" />
+                  <SkeletonBlock className="h-36 rounded-xl" />
                 </div>
               ) : (
                 <div className="grid gap-3 sm:grid-cols-2">
@@ -799,7 +813,7 @@ export function ExecutionOrderProvisioningBody({
                 </p>
               ) : null}
               {selectedNetwork && selectedNetwork.occupancy.free === 0 ? (
-                <p className="text-sm text-amber-800 dark:text-amber-200">
+                <p className={cn('text-sm', toneTextVariants({ tone: 'warning' }))}>
                   Esta red no tiene direcciones libres. Elige otra red o revisa su rango y
                   exclusiones.
                 </p>
@@ -830,11 +844,13 @@ export function ExecutionOrderProvisioningBody({
           ) : null}
 
           {!provisioning && context.executionOrder.assignedTechnician === null && canExecute ? (
-            <PortalAlert
-              variant="warning"
-              title="Falta asignar un técnico"
-              description="Asigna un técnico a la orden antes de reservar, certificar o regularizar. Actualiza la orden y vuelve a intentarlo."
-            />
+            <Alert variant="warning" icon={<AlertTriangle />} live="polite">
+              <AlertTitle>Falta asignar un técnico</AlertTitle>
+              <AlertDescription>
+                Asigna un técnico a la orden antes de reservar, certificar o regularizar. Actualiza
+                la orden y vuelve a intentarlo.
+              </AlertDescription>
+            </Alert>
           ) : null}
         </div>
       ) : null}
@@ -850,28 +866,22 @@ export function ExecutionOrderProvisioningBody({
             asociada.
           </DialogDescription>
           {actionError ? (
-            <PortalAlert
-              variant="error"
-              title="No fue posible liberar el servicio"
-              description={actionError}
-            />
+            <Alert variant="error" icon={<AlertCircle />} live="polite">
+              <AlertTitle>No fue posible liberar el servicio</AlertTitle>
+              <AlertDescription>{actionError}</AlertDescription>
+            </Alert>
           ) : null}
-          <label
-            className="mt-4 block space-y-1.5 text-sm font-medium text-gray-800 dark:text-gray-100"
-            htmlFor="provisioning-release-reason"
-          >
-            Motivo
-            <textarea
-              id="provisioning-release-reason"
-              minLength={10}
-              maxLength={500}
-              rows={4}
-              value={releaseReason}
-              disabled={saving}
-              onChange={(event) => setReleaseReason(event.target.value)}
-              className="portal-input-surface min-h-24 w-full px-3 py-2 text-sm text-gray-900 dark:text-white"
-            />
-          </label>
+          <Textarea
+            id="provisioning-release-reason"
+            containerClassName="mt-4"
+            label="Motivo"
+            minLength={10}
+            maxLength={500}
+            rows={4}
+            value={releaseReason}
+            disabled={saving}
+            onChange={(event) => setReleaseReason(event.target.value)}
+          />
           <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
             <Button
               type="button"

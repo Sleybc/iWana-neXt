@@ -1,15 +1,37 @@
 'use client';
 
-import { useEffect, useId, useState } from 'react';
-import { AlertTriangle, CalendarPlus, ChevronDown, Clock3, Sparkles, X } from 'lucide-react';
-import { Badge, Button, DatePicker, Input, OperationalSidePeek, Select } from '@iwana/ui';
+import { useEffect, useId, useState, type ComponentProps } from 'react';
+import {
+  AlertTriangle,
+  CalendarPlus,
+  ChevronDown,
+  CircleAlert,
+  Clock3,
+  Info,
+  Sparkles,
+  X,
+} from 'lucide-react';
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Badge,
+  Button,
+  DatePicker,
+  EmptyState,
+  Input,
+  ListRow,
+  OperationalSidePeek,
+  Select,
+  Textarea,
+  useMarkTouched,
+} from '@iwana/ui';
 import type {
   EligibleAssignee,
   UpdateWfmVisitRequestContextDto,
   WfmScheduleRecommendation,
   WfmVisitRequest,
 } from '@/lib/api-client';
-import { PortalAlert, PortalEmptyState } from '@/components/shared/portal-ui';
 import { TimeFieldSelect } from '@/components/shared/TimeFieldSelect';
 import {
   filterRecommendationCandidateUsers,
@@ -103,6 +125,24 @@ interface ContextDraft {
   requestedWindowStartTime: string;
   requestedWindowEndDate: string;
   requestedWindowEndTime: string;
+}
+
+/**
+ * Botón de valor rápido (duración, hora): cambia el estado sin eventos `input`/`change`, así que
+ * marca la capa como tocada (§3.16 req. 5). Es un componente aparte porque el panel pinta el
+ * `OperationalSidePeek` y `useMarkTouched` solo alcanza a sus descendientes.
+ */
+function TouchedButton({ onClick, ...props }: ComponentProps<typeof Button>) {
+  const markTouched = useMarkTouched();
+  return (
+    <Button
+      {...props}
+      onClick={(event) => {
+        markTouched();
+        onClick?.(event);
+      }}
+    />
+  );
 }
 
 function toNullableTrimmedText(value: string): string | null {
@@ -578,7 +618,7 @@ export function VisitRequestRecommendationPanel({
       ) : null}
       <Button
         type="button"
-        className="min-h-11 w-full"
+        className="w-full"
         variant="primary"
         disabled={(!selectedRecommendation && !hasReadyManualSelection) || isTerminalVisitRequest}
         onClick={onOpenConfirm}
@@ -597,8 +637,8 @@ export function VisitRequestRecommendationPanel({
           ? 'contents'
           : presentation === 'inline'
             ? compactRail
-              ? 'flex h-full min-h-[520px] flex-1 flex-col overflow-hidden bg-white dark:bg-dark-surface-2'
-              : 'flex h-full min-h-[720px] flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm dark:border-dark-border dark:bg-dark-surface-2'
+              ? 'flex h-full min-h-130 flex-1 flex-col overflow-hidden bg-white dark:bg-dark-surface-2'
+              : 'flex h-full min-h-180 flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm dark:border-dark-border dark:bg-dark-surface-2'
             : 'flex min-h-0 flex-1 flex-col'
       }
     >
@@ -635,7 +675,6 @@ export function VisitRequestRecommendationPanel({
                 onClick={() => onClose?.()}
                 variant="secondary"
                 size="icon"
-                className="min-h-11 min-w-11 shrink-0"
                 aria-label="Cerrar panel"
               >
                 <X className="h-4 w-4" aria-hidden="true" />
@@ -735,73 +774,77 @@ export function VisitRequestRecommendationPanel({
               )}
             </div>
             {manualSelectionDraft?.source === 'manual' && (
-              <PortalAlert
-                variant="warning"
-                title="Hora definida manualmente"
-                description="La disponibilidad definitiva se valida al confirmar contra ventana operativa y conflictos del técnico."
-              />
+              <Alert variant="warning" icon={<AlertTriangle />} live="polite">
+                <AlertTitle>Hora definida manualmente</AlertTitle>
+                <AlertDescription>
+                  La disponibilidad definitiva se valida al confirmar contra ventana operativa y
+                  conflictos del técnico.
+                </AlertDescription>
+              </Alert>
             )}
             {matrixCellSelection.riskMessages.length > 0 && (
-              <PortalAlert
-                variant="warning"
-                title="Advertencias del día seleccionado"
-                description={
-                  <ul className="list-disc space-y-1 pl-5">
-                    {matrixCellSelection.riskMessages.map((message) => (
-                      <li key={message}>{message}</li>
-                    ))}
-                  </ul>
-                }
-              />
+              <Alert variant="warning" icon={<AlertTriangle />} live="polite">
+                <AlertTitle>Advertencias del día seleccionado</AlertTitle>
+                <AlertDescription>
+                  {
+                    <ul className="list-disc space-y-1 pl-5">
+                      {matrixCellSelection.riskMessages.map((message) => (
+                        <li key={message}>{message}</li>
+                      ))}
+                    </ul>
+                  }
+                </AlertDescription>
+              </Alert>
             )}
           </div>
         )}
 
         {missingFields.length > 0 && (
-          <PortalAlert
-            variant="warning"
-            title="Completa contexto antes de recomendar"
-            description={`Aún faltan: ${missingFields.join(', ')}. Abre el bloque de contexto para completarlos.`}
-            icon={AlertTriangle}
-          />
+          <Alert variant="warning" icon={<AlertTriangle />} live="polite">
+            <AlertTitle>Completa contexto antes de recomendar</AlertTitle>
+            <AlertDescription>{`Aún faltan: ${missingFields.join(', ')}. Abre el bloque de contexto para completarlos.`}</AlertDescription>
+          </Alert>
         )}
 
         {isTerminalVisitRequest && (
-          <PortalAlert
-            variant="info"
-            title="Solicitud cerrada para despacho"
-            description="Esta solicitud está en estado terminal y ya no permite completar contexto ni recalcular recomendaciones."
-          />
+          <Alert variant="neutral" icon={<Info />} live="polite">
+            <AlertTitle>Solicitud cerrada para despacho</AlertTitle>
+            <AlertDescription>
+              Esta solicitud está en estado terminal y ya no permite completar contexto ni
+              recalcular recomendaciones.
+            </AlertDescription>
+          </Alert>
         )}
 
         {contextError && (
-          <PortalAlert
-            variant="error"
-            title="No se pudo guardar el contexto"
-            description={contextError}
-          />
+          <Alert variant="error" icon={<CircleAlert />} live="polite">
+            <AlertTitle>No se pudo guardar el contexto</AlertTitle>
+            <AlertDescription>{contextError}</AlertDescription>
+          </Alert>
         )}
 
         {selectedVisitRequest.workType === 'INSTALLATION' && operatingWindowError && (
-          <PortalAlert
-            variant="warning"
-            title="No fue posible resolver la ventana operativa"
-            description={operatingWindowError}
-          />
+          <Alert variant="warning" icon={<AlertTriangle />} live="polite">
+            <AlertTitle>No fue posible resolver la ventana operativa</AlertTitle>
+            <AlertDescription>{operatingWindowError}</AlertDescription>
+          </Alert>
         )}
 
         {selectedVisitRequest.workType === 'INSTALLATION' &&
           !operatingWindowError &&
           operatingWindowMessage && (
-            <PortalAlert
-              variant={operatingWindow?.status === 'OPEN' ? 'info' : 'warning'}
-              title={
-                operatingWindow?.status === 'OPEN'
+            <Alert
+              variant={operatingWindow?.status === 'OPEN' ? 'neutral' : 'warning'}
+              icon={operatingWindow?.status === 'OPEN' ? <Info /> : <AlertTriangle />}
+              live="polite"
+            >
+              <AlertTitle>
+                {operatingWindow?.status === 'OPEN'
                   ? 'Ventana operativa aplicada'
-                  : 'Fecha cerrada para recomendar'
-              }
-              description={operatingWindowMessage}
-            />
+                  : 'Fecha cerrada para recomendar'}
+              </AlertTitle>
+              <AlertDescription>{operatingWindowMessage}</AlertDescription>
+            </Alert>
           )}
 
         <div className="space-y-3 rounded-2xl border border-gray-200 p-4 dark:border-dark-border">
@@ -830,26 +873,30 @@ export function VisitRequestRecommendationPanel({
               </div>
 
               <div className="flex items-center gap-2 rounded-2xl border border-gray-200 bg-white p-1 dark:border-dark-border-2 dark:bg-dark-surface-2">
-                <Button
+                <TouchedButton
                   type="button"
                   variant={durationMode === 'quick' ? 'primary' : 'ghost'}
                   size="sm"
                   aria-pressed={durationMode === 'quick'}
                   disabled={isTerminalVisitRequest}
-                  onClick={() => setDurationMode('quick')}
+                  onClick={() => {
+                    setDurationMode('quick');
+                  }}
                 >
                   Duración rápida
-                </Button>
-                <Button
+                </TouchedButton>
+                <TouchedButton
                   type="button"
                   variant={durationMode === 'custom' ? 'primary' : 'ghost'}
                   size="sm"
                   aria-pressed={durationMode === 'custom'}
                   disabled={isTerminalVisitRequest}
-                  onClick={() => setDurationMode('custom')}
+                  onClick={() => {
+                    setDurationMode('custom');
+                  }}
                 >
                   Personalizada
-                </Button>
+                </TouchedButton>
               </div>
             </div>
 
@@ -859,7 +906,7 @@ export function VisitRequestRecommendationPanel({
                   const isActive = durationValue === option.minutes;
 
                   return (
-                    <Button
+                    <TouchedButton
                       key={option.minutes}
                       type="button"
                       variant={isActive ? 'primary' : 'secondary'}
@@ -872,7 +919,7 @@ export function VisitRequestRecommendationPanel({
                       }}
                     >
                       {option.label}
-                    </Button>
+                    </TouchedButton>
                   );
                 })}
               </div>
@@ -979,18 +1026,18 @@ export function VisitRequestRecommendationPanel({
           </div>
 
           {recommendationError && (
-            <PortalAlert
-              variant="error"
-              title="No fue posible calcular recomendaciones"
-              description={recommendationError}
-            />
+            <Alert variant="error" icon={<CircleAlert />} live="polite">
+              <AlertTitle>No fue posible calcular recomendaciones</AlertTitle>
+              <AlertDescription>{recommendationError}</AlertDescription>
+            </Alert>
           )}
 
           {recommendations.length === 0 ? (
-            <PortalEmptyState
+            <EmptyState
+              variant="embedded"
+              icon={<Sparkles />}
               title="Sin recomendaciones todavía"
-              description="Cuando la solicitud esté lista, el panel mostrará técnicos y franjas ordenadas por cercanía territorial y continuidad de ruta."
-              icon={Sparkles}
+              message="Cuando la solicitud esté lista, el panel mostrará técnicos y franjas ordenadas por cercanía territorial y continuidad de ruta."
             />
           ) : (
             <div className="space-y-2">
@@ -1000,15 +1047,10 @@ export function VisitRequestRecommendationPanel({
                 const isSelected = recommendationKey === selectedRecommendationId;
 
                 return (
-                  <button
+                  <ListRow
                     key={`${recommendation.technicianId}-${recommendation.scheduledStartAt}`}
-                    type="button"
+                    selected={isSelected}
                     onClick={() => onSelectRecommendation(recommendationKey)}
-                    className={`w-full rounded-xl border px-3 py-2.5 text-left transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-iwana-primary focus-visible:ring-offset-2 ${
-                      isSelected
-                        ? 'border-emerald-500 bg-emerald-50 dark:border-emerald-600 dark:bg-emerald-950/30'
-                        : 'border-gray-300 bg-white hover:border-gray-400 hover:bg-gray-50 dark:border-dark-border dark:bg-dark-surface-2 dark:hover:bg-dark-surface-3'
-                    }`}
                   >
                     <div className="flex items-baseline justify-between gap-3">
                       <div>
@@ -1022,9 +1064,7 @@ export function VisitRequestRecommendationPanel({
                           {formatWfmDateTime(recommendation.scheduledEndAt)}
                         </p>
                       </div>
-                      <span className="whitespace-nowrap text-xs font-medium text-emerald-700 dark:text-emerald-400">
-                        Puntuación: {recommendation.score}
-                      </span>
+                      <Badge variant="lime">Puntuación: {recommendation.score}</Badge>
                     </div>
                     <div className="mt-1.5 flex flex-wrap gap-1.5 text-xs text-gray-500 dark:text-gray-400">
                       <span>
@@ -1041,7 +1081,7 @@ export function VisitRequestRecommendationPanel({
                         </>
                       )}
                     </div>
-                  </button>
+                  </ListRow>
                 );
               })}
               {onCancelRecommendations ? (
@@ -1062,9 +1102,10 @@ export function VisitRequestRecommendationPanel({
         </div>
 
         <div className="space-y-3 rounded-2xl border border-gray-200 p-4 dark:border-dark-border">
-          <button
+          <Button
             type="button"
-            className="flex w-full items-start justify-between gap-3 rounded-2xl text-left transition-colors hover:bg-gray-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-iwana-primary focus-visible:ring-offset-2 dark:hover:bg-dark-surface-3"
+            variant="bare"
+            className="w-full items-start justify-between gap-3 text-left"
             aria-expanded={isManualFormOpen}
             aria-controls="visit-request-manual-schedule-panel"
             onClick={() => {
@@ -1090,7 +1131,7 @@ export function VisitRequestRecommendationPanel({
               }`}
               aria-hidden="true"
             />
-          </button>
+          </Button>
 
           {isManualFormOpen && (
             <div
@@ -1098,43 +1139,38 @@ export function VisitRequestRecommendationPanel({
               className="space-y-3 border-t border-gray-100 pt-3 dark:border-dark-border"
             >
               {missingFields.length > 0 && (
-                <PortalAlert
-                  variant="warning"
-                  title="Completa contexto antes de agendar manualmente"
-                  description={`Aún faltan: ${missingFields.join(', ')}.`}
-                  icon={AlertTriangle}
-                />
+                <Alert variant="warning" icon={<AlertTriangle />} live="polite">
+                  <AlertTitle>Completa contexto antes de agendar manualmente</AlertTitle>
+                  <AlertDescription>{`Aún faltan: ${missingFields.join(', ')}.`}</AlertDescription>
+                </Alert>
               )}
 
               {selectedVisitRequest.workType === 'INSTALLATION' &&
                 !operatingWindowError &&
                 operatingWindow?.status === 'CLOSED' && (
-                  <PortalAlert
-                    variant="warning"
-                    title="Fecha cerrada para agendar"
-                    description={
-                      operatingWindowMessage ??
-                      'La fecha seleccionada no tiene una ventana operativa habilitada.'
-                    }
-                  />
+                  <Alert variant="warning" icon={<AlertTriangle />} live="polite">
+                    <AlertTitle>Fecha cerrada para agendar</AlertTitle>
+                    <AlertDescription>
+                      {operatingWindowMessage ??
+                        'La fecha seleccionada no tiene una ventana operativa habilitada.'}
+                    </AlertDescription>
+                  </Alert>
                 )}
 
               {selectedVisitRequest.workType === 'INSTALLATION' && manualOperatingWindowError && (
-                <PortalAlert
-                  variant="warning"
-                  title="No fue posible validar la ventana operativa del técnico"
-                  description={manualOperatingWindowError}
-                />
+                <Alert variant="warning" icon={<AlertTriangle />} live="polite">
+                  <AlertTitle>No fue posible validar la ventana operativa del técnico</AlertTitle>
+                  <AlertDescription>{manualOperatingWindowError}</AlertDescription>
+                </Alert>
               )}
 
               {selectedVisitRequest.workType === 'INSTALLATION' &&
                 !manualOperatingWindowError &&
                 manualWindowWarning && (
-                  <PortalAlert
-                    variant="warning"
-                    title="La hora requiere validación adicional"
-                    description={manualWindowWarning}
-                  />
+                  <Alert variant="warning" icon={<AlertTriangle />} live="polite">
+                    <AlertTitle>La hora requiere validación adicional</AlertTitle>
+                    <AlertDescription>{manualWindowWarning}</AlertDescription>
+                  </Alert>
                 )}
 
               <Select
@@ -1214,21 +1250,19 @@ export function VisitRequestRecommendationPanel({
                   {manualSuggestedTimeOptions.length > 0 && (
                     <div className="flex flex-wrap gap-2">
                       {manualSuggestedTimeOptions.map((option) => (
-                        <button
+                        <TouchedButton
                           key={option.value}
                           type="button"
-                          className={`rounded-full border px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-iwana-primary ${
-                            manualStartTime === option.value
-                              ? 'border-emerald-400 bg-emerald-50 text-emerald-900 dark:border-emerald-700 dark:bg-emerald-950/20 dark:text-emerald-100'
-                              : 'border-gray-200 bg-white text-gray-700 hover:bg-gray-50 dark:border-dark-border dark:bg-dark-surface-3 dark:text-gray-200 dark:hover:bg-dark-surface-2'
-                          }`}
+                          size="sm"
+                          variant={manualStartTime === option.value ? 'primary' : 'secondary'}
+                          aria-pressed={manualStartTime === option.value}
                           onClick={() => {
                             setManualStartTime(option.value);
                             setManualErrors([]);
                           }}
                         >
                           {option.label}
-                        </button>
+                        </TouchedButton>
                       ))}
                     </div>
                   )}
@@ -1242,17 +1276,18 @@ export function VisitRequestRecommendationPanel({
               )}
 
               {manualErrors.length > 0 && (
-                <PortalAlert
-                  variant="error"
-                  title="No se pudo confirmar la agenda manual"
-                  description={
-                    <ul className="list-disc space-y-1 pl-5">
-                      {manualErrors.map((message) => (
-                        <li key={message}>{message}</li>
-                      ))}
-                    </ul>
-                  }
-                />
+                <Alert variant="error" icon={<CircleAlert />} live="polite">
+                  <AlertTitle>No se pudo confirmar la agenda manual</AlertTitle>
+                  <AlertDescription>
+                    {
+                      <ul className="list-disc space-y-1 pl-5">
+                        {manualErrors.map((message) => (
+                          <li key={message}>{message}</li>
+                        ))}
+                      </ul>
+                    }
+                  </AlertDescription>
+                </Alert>
               )}
 
               <div className="flex justify-end">
@@ -1270,9 +1305,10 @@ export function VisitRequestRecommendationPanel({
         </div>
 
         <div className="rounded-2xl border border-gray-200 p-4 dark:border-dark-border">
-          <button
+          <Button
             type="button"
-            className="flex w-full items-start justify-between gap-3 rounded-2xl text-left transition-colors hover:bg-gray-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-iwana-primary focus-visible:ring-offset-2 dark:hover:bg-dark-surface-3"
+            variant="bare"
+            className="w-full items-start justify-between gap-3 text-left"
             aria-expanded={isContextExpanded}
             aria-controls="visit-request-context-panel"
             onClick={() => setIsContextExpanded((current) => !current)}
@@ -1296,7 +1332,7 @@ export function VisitRequestRecommendationPanel({
               }`}
               aria-hidden="true"
             />
-          </button>
+          </Button>
 
           {isContextExpanded && (
             <div
@@ -1404,21 +1440,18 @@ export function VisitRequestRecommendationPanel({
                   />
                 </div>
               </div>
-              <label className="grid gap-1 text-sm font-medium text-gray-700 dark:text-gray-300">
-                Nota operativa
-                <textarea
-                  value={contextDraft.description}
-                  disabled={isTerminalVisitRequest}
-                  onChange={(event) =>
-                    setContextDraft((current) => ({
-                      ...current,
-                      description: event.target.value,
-                    }))
-                  }
-                  rows={3}
-                  className="rounded-2xl border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 outline-none focus:border-iwana-primary dark:border-dark-border dark:bg-dark-surface-2 dark:text-white"
-                />
-              </label>
+              <Textarea
+                label="Nota operativa"
+                value={contextDraft.description}
+                disabled={isTerminalVisitRequest}
+                onChange={(event) =>
+                  setContextDraft((current) => ({
+                    ...current,
+                    description: event.target.value,
+                  }))
+                }
+                rows={3}
+              />
               <div className="flex flex-wrap items-center justify-end gap-2">
                 <Button
                   type="button"

@@ -1,14 +1,18 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Camera, CheckCircle2, FileText, MapPin } from 'lucide-react';
+import { Camera, CheckCircle2, FileText, MapPin, AlertTriangle, Info } from 'lucide-react';
+import { OperationsLoadMore } from './OperationsLoadMore';
 import type { ExecutionOrderEvidence } from '@iwana/shared';
-import { Badge, Button, SkeletonBlock } from '@iwana/ui';
 import {
-  PortalAlert,
-  PortalEmptyState,
-  PortalTablePagination,
-} from '@/components/shared/portal-ui';
+  Badge,
+  Button,
+  SkeletonBlock,
+  Alert,
+  AlertTitle,
+  AlertDescription,
+  EmptyState,
+} from '@iwana/ui';
 import { collectionCountLabel } from './execution-order-collections';
 import { templateRequirementLabel } from './execution-order-requirements';
 import type {
@@ -248,10 +252,10 @@ export function ExecutionOrderEvidenceAction({
 
   if (action.requirementKey.trim().length === 0) {
     return (
-      <PortalAlert
+      <Alert
         variant="warning"
-        title="Requisito de evidencia no disponible"
-        description="No hay un requisito de evidencia válido para asociar el archivo. Actualiza el detalle antes de intentarlo."
+        icon={<AlertTriangle />}
+        live="polite"
         action={
           onRefreshDetail ? (
             <Button type="button" onClick={() => void onRefreshDetail()}>
@@ -259,7 +263,13 @@ export function ExecutionOrderEvidenceAction({
             </Button>
           ) : undefined
         }
-      />
+      >
+        <AlertTitle>Requisito de evidencia no disponible</AlertTitle>
+        <AlertDescription>
+          No hay un requisito de evidencia válido para asociar el archivo. Actualiza el detalle
+          antes de intentarlo.
+        </AlertDescription>
+      </Alert>
     );
   }
 
@@ -322,10 +332,10 @@ export function ExecutionOrderEvidenceHistory({
       </h3>
       <div className="mt-3 space-y-2">
         {evidenceState === 'unavailable' ? (
-          <PortalAlert
+          <Alert
             variant="warning"
-            title="Evidencias no disponibles"
-            description="No pudimos consultar las evidencias en este momento. La orden sigue disponible y podrás intentarlo cuando el servicio esté disponible."
+            icon={<AlertTriangle />}
+            live="polite"
             action={
               onRefreshDetail ? (
                 <Button type="button" onClick={() => void onRefreshDetail()}>
@@ -333,15 +343,23 @@ export function ExecutionOrderEvidenceHistory({
                 </Button>
               ) : undefined
             }
-          />
+          >
+            <AlertTitle>Evidencias no disponibles</AlertTitle>
+            <AlertDescription>
+              No pudimos consultar las evidencias en este momento. La orden sigue disponible y
+              podrás intentarlo cuando el servicio esté disponible.
+            </AlertDescription>
+          </Alert>
         ) : evidenceState === 'loading' ? (
           <div aria-busy="true" aria-label="Cargando evidencias">
             <SkeletonBlock className="h-20" />
           </div>
         ) : requirementEvidence.length === 0 ? (
-          <PortalEmptyState
+          <EmptyState
+            variant="block"
+            icon={<Info />}
             title="Todavía no hay evidencias para este requisito"
-            description={
+            message={
               HISTORY_EMPTY_DESCRIPTION[requirement.evidenceType] ??
               'Las evidencias que guardes aparecerán aquí.'
             }
@@ -380,7 +398,7 @@ export function ExecutionOrderEvidenceHistory({
                 </Badge>
               </article>
             ))}
-            <PortalTablePagination
+            <OperationsLoadMore
               hasMore={evidenceMeta?.hasMore === true}
               onLoadMore={() => void onLoadMoreEvidence()}
               loading={isLoadingMoreEvidence}

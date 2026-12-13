@@ -255,7 +255,8 @@ describe('ExpedientesLandingClient', () => {
       expect(screen.getByRole('tab', { name: 'Abiertas 6' })).toBeInTheDocument();
     });
     expect(screen.queryByText('Resumen ejecutivo')).not.toBeInTheDocument();
-    expect(screen.getByText('Abiertas')).toBeInTheDocument();
+    // La pestaña lleva el texto dos veces: visible y la copia `aria-hidden` que reserva el semibold.
+    expect(screen.getAllByText('Abiertas').length).toBeGreaterThan(0);
     expect(screen.getByRole('tab', { name: 'Abiertas 6' })).toHaveAttribute(
       'aria-selected',
       'true',

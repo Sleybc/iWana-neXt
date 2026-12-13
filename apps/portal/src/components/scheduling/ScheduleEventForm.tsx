@@ -4,16 +4,27 @@ import { useEffect, useId, useMemo, useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { Button, DatePicker, Input, Select } from '@iwana/ui';
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Badge,
+  Button,
+  Checkbox,
+  DatePicker,
+  Input,
+  ListRow,
+  Select,
+  Textarea,
+} from '@iwana/ui';
 import { WfmWorkType, WorkOrderPriority, WorkOrderSourceContext } from '@iwana/shared';
-import { Clock3 } from 'lucide-react';
+import { AlertTriangle, CircleAlert, Clock3, Info } from 'lucide-react';
 import type {
   CreateWfmScheduleEventDto,
   EligibleAssignee,
   WfmScheduleRecommendation,
   WfmScheduleRecommendationRequestDto,
 } from '@/lib/api-client';
-import { PortalAlert } from '@/components/shared/portal-ui';
 import {
   WORK_ORDER_PRIORITY_OPTIONS,
   WORK_ORDER_SOURCE_CONTEXT_OPTIONS,
@@ -425,15 +436,20 @@ export function ScheduleEventForm({
       })}
     >
       {error && (
-        <PortalAlert variant="error" title="No fue posible crear el evento" description={error} />
+        <Alert variant="error" icon={<CircleAlert />} live="polite">
+          <AlertTitle>No fue posible crear el evento</AlertTitle>
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
       )}
 
       {isManualFlow && (
-        <PortalAlert
-          variant="info"
-          title="Solicitud manual de visita"
-          description="Usa este flujo solo cuando la visita no proviene de una oportunidad, mesa de ayuda o tareas."
-        />
+        <Alert variant="neutral" icon={<Info />} live="polite">
+          <AlertTitle>Solicitud manual de visita</AlertTitle>
+          <AlertDescription>
+            Usa este flujo solo cuando la visita no proviene de una oportunidad, mesa de ayuda o
+            tareas.
+          </AlertDescription>
+        </Alert>
       )}
 
       <section className="space-y-4 rounded-2xl border border-gray-200 bg-white p-4 dark:border-dark-border dark:bg-dark-surface-2">
@@ -472,30 +488,14 @@ export function ScheduleEventForm({
           {...register('title')}
         />
 
-        <div>
-          <label
-            htmlFor="schedule-event-description"
-            className="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
-          >
-            Descripción
-          </label>
-          <textarea
-            id="schedule-event-description"
-            rows={4}
-            disabled={isSubmitting}
-            className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-iwana-primary dark:border-dark-border-2 dark:bg-dark-surface-3 dark:text-white"
-            {...register('description')}
-          />
-          {errors.description?.message && (
-            <p
-              className="mt-1 text-xs text-red-600 dark:text-red-400"
-              role="alert"
-              id="schedule-description-error"
-            >
-              {errors.description.message}
-            </p>
-          )}
-        </div>
+        <Textarea
+          id="schedule-event-description"
+          label="Descripción"
+          rows={4}
+          disabled={isSubmitting}
+          {...(errors.description?.message ? { error: errors.description.message } : {})}
+          {...register('description')}
+        />
       </section>
 
       <section className="space-y-4 rounded-2xl border border-gray-200 bg-iwana-surface-soft p-4 dark:border-dark-border dark:bg-dark-surface-3">
@@ -654,7 +654,7 @@ export function ScheduleEventForm({
 
           {errors.durationMinutes?.message && (
             <p
-              className="text-xs text-red-600 dark:text-red-400"
+              className="text-xs text-error-700 dark:text-error-400"
               role="alert"
               id="schedule-duration-error"
             >
@@ -675,27 +675,28 @@ export function ScheduleEventForm({
           disabled={isSubmitting}
           startIcon={<Clock3 className="h-4 w-4" />}
           helperText="Se calcula automáticamente a partir de la hora de llegada y la duración estimada."
-          className="cursor-default bg-iwana-surface-soft font-medium text-gray-700 dark:bg-dark-surface-2 dark:text-gray-100"
         />
 
         {type === WfmWorkType.INSTALLATION && operatingWindowError && (
-          <PortalAlert
-            variant="warning"
-            title="No fue posible resolver la ventana operativa"
-            description={operatingWindowError}
-          />
+          <Alert variant="warning" icon={<AlertTriangle />} live="polite">
+            <AlertTitle>No fue posible resolver la ventana operativa</AlertTitle>
+            <AlertDescription>{operatingWindowError}</AlertDescription>
+          </Alert>
         )}
 
         {type === WfmWorkType.INSTALLATION && !operatingWindowError && operatingWindowMessage && (
-          <PortalAlert
-            variant={operatingWindow?.status === 'OPEN' ? 'info' : 'warning'}
-            title={
-              operatingWindow?.status === 'OPEN'
+          <Alert
+            variant={operatingWindow?.status === 'OPEN' ? 'neutral' : 'warning'}
+            icon={operatingWindow?.status === 'OPEN' ? <Info /> : <AlertTriangle />}
+            live="polite"
+          >
+            <AlertTitle>
+              {operatingWindow?.status === 'OPEN'
                 ? 'Ventana operativa aplicada'
-                : 'Fecha cerrada para programación'
-            }
-            description={operatingWindowMessage}
-          />
+                : 'Fecha cerrada para programación'}
+            </AlertTitle>
+            <AlertDescription>{operatingWindowMessage}</AlertDescription>
+          </Alert>
         )}
 
         {type === WfmWorkType.INSTALLATION && isLoadingOperatingWindow && (
@@ -825,11 +826,10 @@ export function ScheduleEventForm({
           </div>
 
           {recommendationError && (
-            <PortalAlert
-              variant="warning"
-              title="Sin recomendación aplicable"
-              description={recommendationError}
-            />
+            <Alert variant="warning" icon={<AlertTriangle />} live="polite">
+              <AlertTitle>Sin recomendación aplicable</AlertTitle>
+              <AlertDescription>{recommendationError}</AlertDescription>
+            </Alert>
           )}
 
           {recommendations.length > 0 && (
@@ -841,15 +841,12 @@ export function ScheduleEventForm({
                 const isSelected = assignedUserId === recommendation.technicianId;
 
                 return (
-                  <button
+                  <ListRow
                     key={`${recommendation.technicianId}-${recommendation.scheduledStartAt}`}
-                    type="button"
-                    className={`rounded-2xl border p-4 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-iwana-primary focus-visible:ring-offset-2 dark:focus-visible:ring-offset-dark-surface-2 ${
+                    selected={
                       isSelected &&
                       scheduledStartTimeLocal === toLocalTimeValue(recommendation.scheduledStartAt)
-                        ? 'border-iwana-primary bg-iwana-primary-50/70 dark:border-iwana-primary-300 dark:bg-iwana-primary-400/10'
-                        : 'border-gray-200 bg-iwana-surface-soft hover:border-iwana-primary/40 dark:border-dark-border dark:bg-dark-surface-3'
-                    }`}
+                    }
                     onClick={() => {
                       const startAt = new Date(recommendation.scheduledStartAt);
                       setValue('assignedUserId', recommendation.technicianId, {
@@ -877,18 +874,13 @@ export function ScheduleEventForm({
                           {formatRecommendationRange(recommendation)}
                         </p>
                       </div>
-                      <span className="rounded-full bg-iwana-secondary-100 px-2.5 py-1 text-xs font-semibold text-iwana-secondary-700 dark:bg-iwana-secondary-400/15 dark:text-iwana-secondary-300">
-                        {recommendation.score} pts
-                      </span>
+                      <Badge variant="lime">{recommendation.score} pts</Badge>
                     </div>
                     <div className="mt-3 flex flex-wrap gap-2">
                       {recommendation.labels.map((label) => (
-                        <span
-                          key={label}
-                          className="rounded-full border border-gray-200 bg-white px-2 py-1 text-xs text-gray-600 dark:border-dark-border dark:bg-dark-surface-2 dark:text-gray-300"
-                        >
+                        <Badge key={label} variant="neutral">
                           {label}
-                        </span>
+                        </Badge>
                       ))}
                     </div>
                     <p className="mt-3 text-xs text-gray-500 dark:text-gray-400">
@@ -896,7 +888,7 @@ export function ScheduleEventForm({
                         ? `Referencia cercana a ${recommendation.distanceKm} km.`
                         : 'Recomendación basada en disponibilidad, carga y horario.'}
                     </p>
-                  </button>
+                  </ListRow>
                 );
               })}
             </div>
@@ -1008,21 +1000,20 @@ export function ScheduleEventForm({
           />
         </div>
 
-        <label className="flex items-start gap-3 rounded-2xl border border-gray-200 bg-iwana-surface-soft px-4 py-3 text-sm text-gray-700 dark:border-dark-border dark:bg-dark-surface-3 dark:text-gray-200">
-          <input
-            type="checkbox"
-            disabled={isSubmitting || Boolean(lockOperationalFlow)}
-            {...register('createWorkOrder')}
-          />
-          <span>
-            <span className="block font-medium text-gray-900 dark:text-white">
-              Crear orden de trabajo asociada
-            </span>
-            <span className="mt-1 block text-xs text-gray-500 dark:text-gray-400">
-              Crea una orden de trabajo para dar continuidad operativa al evento.
-            </span>
-          </span>
-        </label>
+        <Checkbox
+          disabled={isSubmitting || Boolean(lockOperationalFlow)}
+          label={
+            <>
+              <span className="block font-medium text-gray-900 dark:text-white">
+                Crear orden de trabajo asociada
+              </span>
+              <span className="mt-1 block text-xs text-gray-500 dark:text-gray-400">
+                Crea una orden de trabajo para dar continuidad operativa al evento.
+              </span>
+            </>
+          }
+          {...register('createWorkOrder')}
+        />
 
         {createWorkOrder && (
           <div className="space-y-4 rounded-2xl border border-gray-200 bg-iwana-surface-soft p-4 dark:border-dark-border dark:bg-dark-surface-3">
@@ -1102,21 +1093,13 @@ export function ScheduleEventForm({
               />
             )}
 
-            <div>
-              <label
-                htmlFor="schedule-work-order-notes"
-                className="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
-              >
-                Notas internas
-              </label>
-              <textarea
-                id="schedule-work-order-notes"
-                rows={3}
-                disabled={isSubmitting}
-                className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-iwana-primary dark:border-dark-border-2 dark:bg-dark-surface-3 dark:text-white"
-                {...register('workOrderNotes')}
-              />
-            </div>
+            <Textarea
+              id="schedule-work-order-notes"
+              label="Notas internas"
+              rows={3}
+              disabled={isSubmitting}
+              {...register('workOrderNotes')}
+            />
           </div>
         )}
       </section>

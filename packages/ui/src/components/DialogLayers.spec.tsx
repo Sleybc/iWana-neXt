@@ -18,6 +18,7 @@ import { DatePicker } from './DatePicker';
 import { Switch } from './Switch';
 import { SegmentedControl } from './SegmentedControl';
 import { MultiSelect } from './MultiSelect';
+import { useMarkTouched } from '../index';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -734,3 +735,50 @@ describe('controles sin evento DOM marcan la capa como tocada (§3.16, requisito
     });
   });
 });
+
+/** Botón de la app (sin `input`/`change`) que marca la capa por el hook exportado del paquete. */
+function TouchingButton() {
+  const markTouched = useMarkTouched();
+  return (
+    <button type="button" onClick={markTouched}>
+      Elegir
+    </button>
+  );
+}
+
+describe('`useMarkTouched` exportado por el paquete (v2.36, §3.16 req. 5)', () => {
+  const dialogWithButton = () => (
+    <Dialog defaultOpen>
+      <DialogContent size="md">
+        <DialogHeader>
+          <DialogTitle>Título</DialogTitle>
+        </DialogHeader>
+        <DialogBody>
+          <TouchingButton />
+        </DialogBody>
+      </DialogContent>
+    </Dialog>
+  );
+
+  it('control: sin llamar al hook el velo cierra el diálogo', () => {
+    render(dialogWithButton());
+    mouseDown(veil());
+    expect(document.querySelectorAll('[aria-modal="true"]')).toHaveLength(0);
+  });
+
+  it('Dialog: un control de la app que lo llama deja el velo inerte', () => {
+    render(dialogWithButton());
+    click(buttonNamed('Elegir'));
+    mouseDown(veil());
+    expect(document.querySelectorAll('[aria-modal="true"]')).toHaveLength(1);
+  });
+
+  it('fuera de una capa no hace nada ni lanza', () => {
+    render(<TouchingButton />);
+    expect(() => click(buttonNamed('Elegir'))).not.toThrow();
+  });
+});
+
+function buttonNamed(name: string) {
+  return Array.from(document.querySelectorAll('button')).find((b) => b.textContent === name);
+}

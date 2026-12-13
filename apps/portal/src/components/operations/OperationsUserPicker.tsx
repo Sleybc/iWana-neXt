@@ -15,8 +15,10 @@
 
 import { useCallback, useState } from 'react';
 import { ApiError, usersApi } from '@/lib/api-client';
-import { PortalAlert } from '@/components/shared/portal-ui';
+
 import { SearchablePicker, type SearchablePickerItem } from '@/components/shared/SearchablePicker';
+import { AlertTriangle } from 'lucide-react';
+import { Alert, AlertDescription, AlertTitle, cn, toneTextVariants } from '@iwana/ui';
 
 /** Límite canónico del typeahead E-4 (máx. dominio ≤20). */
 const USER_PICKER_LIMIT = 20;
@@ -92,14 +94,13 @@ export function OperationsUserPicker({
       />
 
       {unavailable ? (
-        <PortalAlert
-          variant="warning"
-          title={unavailableTitle}
-          description={unavailableDescription}
-        />
+        <Alert variant="warning" icon={<AlertTriangle />} live="polite">
+          <AlertTitle>{unavailableTitle}</AlertTitle>
+          <AlertDescription>{unavailableDescription}</AlertDescription>
+        </Alert>
       ) : null}
 
-      {error ? <p className="text-sm text-red-600 dark:text-red-400">{error}</p> : null}
+      {error ? <p className={cn('text-sm', toneTextVariants({ tone: 'error' }))}>{error}</p> : null}
     </div>
   );
 }

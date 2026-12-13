@@ -24,11 +24,26 @@ import type {
   RouterInterfaceIpv4AddressDto,
   RouterInterfaceKind,
 } from '@iwana/shared';
-import { Badge, Button, Input, OperationalSidePeek } from '@iwana/ui';
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  Checkbox,
+  DescriptionItem,
+  DescriptionList,
+  EmptyState,
+  Input,
+  OperationalSidePeek,
+  Panel,
+  Select,
+  SkeletonBlock,
+} from '@iwana/ui';
 import { useForm } from 'react-hook-form';
 import type { z } from 'zod';
-import { PortalAlert, PortalEmptyState, PortalSkeletonBlock } from '@/components/shared/portal-ui';
-import { NetworkFormField, networkFormControlProps } from './NetworkCatalogDrawerFrame';
 import {
   getCatalogStatusLabel,
   getCatalogIpProtectionState,
@@ -413,71 +428,57 @@ export function NetworkRouterDetailSidePeek({
           Información del router
         </h3>
         {detailError ? (
-          <PortalAlert
+          <Alert
             variant="error"
-            title="No pudimos cargar el router"
-            description={detailError}
             action={
-              <Button
-                type="button"
-                variant="secondary"
-                className="min-h-11"
-                onClick={() => void loadDetails()}
-              >
+              <Button type="button" variant="secondary" onClick={() => void loadDetails()}>
                 Reintentar
               </Button>
             }
-          />
+          >
+            <AlertTitle>No pudimos cargar el router</AlertTitle>
+            <AlertDescription>{detailError}</AlertDescription>
+          </Alert>
         ) : loading && !detail ? (
           <section aria-busy="true" className="space-y-3">
-            <PortalSkeletonBlock className="h-20 w-full" />
-            <PortalSkeletonBlock className="h-32 w-full" />
+            <SkeletonBlock className="h-20 w-full" />
+            <SkeletonBlock className="h-32 w-full" />
           </section>
         ) : detail ? (
           <>
             {successMessage ? (
-              <PortalAlert
-                variant="success"
-                title="Cambios guardados"
-                description={successMessage}
-              />
+              <Alert variant="success">
+                <AlertTitle>Cambios guardados</AlertTitle>
+                <AlertDescription>{successMessage}</AlertDescription>
+              </Alert>
             ) : null}
             {mutationError ? (
-              <PortalAlert
-                variant="error"
-                title="No se guardaron los cambios"
-                description={mutationError}
-              />
+              <Alert variant="error">
+                <AlertTitle>No se guardaron los cambios</AlertTitle>
+                <AlertDescription>{mutationError}</AlertDescription>
+              </Alert>
             ) : null}
 
-            <section className="space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <h3 className="text-base font-semibold text-gray-900 dark:text-white">
-                  Identificación
-                </h3>
+            <Panel
+              title="Identificación"
+              headingLevel={3}
+              actions={
                 <Badge variant={getCatalogStatusVariant(detail.status)}>
                   {getCatalogStatusLabel(detail.status)} en el catálogo
                 </Badge>
-              </div>
-              <p className="text-sm leading-6 text-gray-600 dark:text-gray-300">
-                {detail.status === 'ACTIVE'
-                  ? 'Activo en el catálogo. La disponibilidad para reservas se muestra por separado en cada red.'
-                  : 'Inactivo en el catálogo. No acepta nuevas reservas y conserva los servicios existentes.'}
-              </p>
-              <dl className="grid gap-3 rounded-2xl border border-gray-200 bg-white p-4 dark:border-dark-border dark:bg-dark-surface-2 sm:grid-cols-2">
-                <div>
-                  <dt className="text-xs font-medium text-gray-600 dark:text-gray-300">
-                    Dirección de administración
-                  </dt>
-                  <dd className="mt-1 break-all font-mono text-sm text-gray-900 dark:text-white">
+              }
+            >
+              <div className="space-y-3">
+                <p className="text-sm leading-6 text-iwana-neutral-800 dark:text-iwana-neutral-300">
+                  {detail.status === 'ACTIVE'
+                    ? 'Activo en el catálogo. La disponibilidad para reservas se muestra por separado en cada red.'
+                    : 'Inactivo en el catálogo. No acepta nuevas reservas y conserva los servicios existentes.'}
+                </p>
+                <DescriptionList>
+                  <DescriptionItem label="Dirección de administración">
                     {detail.managementHost}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-xs font-medium text-gray-600 dark:text-gray-300">
-                    Métodos de control
-                  </dt>
-                  <dd className="mt-1 text-sm text-gray-900 dark:text-white">
+                  </DescriptionItem>
+                  <DescriptionItem label="Métodos de control">
                     {detail.supportedControlMethods
                       .map((method) =>
                         method === 'SIMPLE_QUEUE_STATIC_IP'
@@ -485,74 +486,54 @@ export function NetworkRouterDetailSidePeek({
                           : 'Lista de direcciones PCQ',
                       )
                       .join(' · ')}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-xs font-medium text-gray-600 dark:text-gray-300">
-                    Sede física
-                  </dt>
-                  <dd className="mt-1 text-sm text-gray-900 dark:text-white">
+                  </DescriptionItem>
+                  <DescriptionItem label="Sede física">
                     {detail.organizationSiteId
                       ? detail.organizationSite
                         ? `${detail.organizationSite.name} · ${getOrganizationSiteTypeLabel(detail.organizationSite.siteType)} · ${detail.organizationSite.isActive ? 'Activa' : 'Inactiva'}`
                         : 'No disponible'
                       : 'Sin sede física asociada'}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-xs font-medium text-gray-600 dark:text-gray-300">
-                    Nodo comercial
-                  </dt>
-                  <dd className="mt-1 text-sm text-gray-900 dark:text-white">
+                  </DescriptionItem>
+                  <DescriptionItem label="Nodo comercial">
                     {detail.commercialNodeId
                       ? detail.commercialNode
                         ? `${detail.commercialNode.name} · ${detail.commercialNode.isActive ? 'Activo' : 'Inactivo'}`
                         : 'No disponible'
                       : 'Sin nodo comercial asociado'}
-                  </dd>
-                </div>
-              </dl>
-              {detail.lanInterface ? (
-                <div className="rounded-xl border border-gray-200 bg-iwana-surface-soft p-3 dark:border-dark-border dark:bg-dark-surface-3">
-                  <p className="text-sm font-medium text-gray-900 dark:text-white">
-                    Referencia LAN anterior:{' '}
-                    <span className="font-mono">{detail.lanInterface}</span>
-                  </p>
-                  <p className="mt-1 text-xs leading-5 text-gray-600 dark:text-gray-300">
-                    Dato heredado. No es una interfaz registrada.
-                  </p>
-                  {detail.legacyLanInterfaceId ? (
-                    <p className="mt-2 text-sm text-gray-700 dark:text-gray-200">
-                      Convertida en una interfaz registrada.
-                    </p>
-                  ) : canManage ? (
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      className="mt-3 min-h-11"
-                      onClick={() => setInterfaceForm('convert')}
-                    >
-                      Convertir en interfaz
-                    </Button>
-                  ) : null}
-                </div>
-              ) : null}
-            </section>
+                  </DescriptionItem>
+                </DescriptionList>
+                {detail.lanInterface ? (
+                  <Card variant="soft">
+                    <CardContent className="space-y-2">
+                      <p className="text-sm font-medium">
+                        Referencia LAN anterior: <span>{detail.lanInterface}</span>
+                      </p>
+                      <p className="text-xs leading-5 text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                        Dato heredado. No es una interfaz registrada.
+                      </p>
+                      {detail.legacyLanInterfaceId ? (
+                        <p className="text-sm">Convertida en una interfaz registrada.</p>
+                      ) : canManage ? (
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          onClick={() => setInterfaceForm('convert')}
+                        >
+                          Convertir en interfaz
+                        </Button>
+                      ) : null}
+                    </CardContent>
+                  </Card>
+                ) : null}
+              </div>
+            </Panel>
 
-            <section className="space-y-3" aria-labelledby="router-interfaces-title">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h3
-                    id="router-interfaces-title"
-                    className="text-base font-semibold text-gray-900 dark:text-white"
-                  >
-                    Interfaces
-                  </h3>
-                  <p className="text-sm text-gray-600 dark:text-gray-300">
-                    Registra las interfaces que ya existen en el router.
-                  </p>
-                </div>
-                {canManage ? (
+            <Panel
+              title="Interfaces"
+              headingLevel={3}
+              description="Registra las interfaces que ya existen en el router."
+              actions={
+                canManage ? (
                   <Button
                     type="button"
                     variant="primary"
@@ -561,229 +542,218 @@ export function NetworkRouterDetailSidePeek({
                   >
                     Añadir interfaz
                   </Button>
+                ) : undefined
+              }
+            >
+              <div className="space-y-3">
+                {catalogMetaError ? (
+                  <Alert variant="warning">
+                    <AlertTitle>Protección sin verificar</AlertTitle>
+                    <AlertDescription>{catalogMetaError}</AlertDescription>
+                  </Alert>
+                ) : catalogMetaState === 'pending' ? (
+                  <Alert variant="warning">
+                    <AlertTitle>Registro de direcciones no disponible</AlertTitle>
+                    <AlertDescription>
+                      Todavía no puedes registrar ni cambiar direcciones locales. Puedes continuar
+                      registrando interfaces y redes con bloque y puerta de enlace.
+                    </AlertDescription>
+                  </Alert>
+                ) : catalogMetaState === 'active' ? (
+                  <p className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                    El servidor habilitó la administración de direcciones IP locales. El estado del
+                    catálogo del router es independiente.
+                  </p>
                 ) : null}
-              </div>
-              {catalogMetaError ? (
-                <PortalAlert
-                  variant="warning"
-                  title="Protección sin verificar"
-                  description={catalogMetaError}
-                />
-              ) : catalogMetaState === 'pending' ? (
-                <PortalAlert
-                  variant="warning"
-                  title="Registro de direcciones no disponible"
-                  description="Todavía no puedes registrar ni cambiar direcciones locales. Puedes continuar registrando interfaces y redes con bloque y puerta de enlace."
-                />
-              ) : catalogMetaState === 'active' ? (
-                <p className="text-sm text-gray-600 dark:text-gray-300">
-                  El servidor habilitó la administración de direcciones IP locales. El estado del
-                  catálogo del router es independiente.
-                </p>
-              ) : null}
-              {interfacesError ? (
-                <PortalAlert
-                  variant="error"
-                  title="No pudimos cargar las interfaces"
-                  description={interfacesError}
-                  action={
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      className="min-h-11"
-                      onClick={() => void loadInterfaces(1, false)}
-                    >
-                      Reintentar
-                    </Button>
-                  }
-                />
-              ) : interfacesLoading && interfaces.length === 0 ? (
-                <div aria-busy="true" className="space-y-2">
-                  <PortalSkeletonBlock className="h-24 w-full" />
-                  <PortalSkeletonBlock className="h-24 w-full" />
-                </div>
-              ) : interfaces.length === 0 ? (
-                <PortalEmptyState
-                  title="Este router aún no tiene interfaces registradas."
-                  description={
-                    canManage
-                      ? 'Añade una interfaz para organizar sus direcciones y asociar redes.'
-                      : 'Las interfaces aparecerán cuando se registren en el catálogo.'
-                  }
-                  action={
-                    canManage ? (
+                {interfacesError ? (
+                  <Alert
+                    variant="error"
+                    action={
                       <Button
                         type="button"
                         variant="secondary"
-                        className="min-h-11"
-                        onClick={() => setInterfaceForm('create')}
+                        onClick={() => void loadInterfaces(1, false)}
                       >
-                        Añadir interfaz
+                        Reintentar
                       </Button>
-                    ) : undefined
-                  }
-                />
-              ) : (
-                <div className="space-y-3">
-                  {interfaces.map((item) => {
-                    const addressPage = addressPages[item.id];
-                    const expanded = expandedInterfaceId === item.id;
-                    return (
-                      <article
-                        key={item.id}
-                        className="rounded-2xl border border-gray-200 bg-white p-4 dark:border-dark-border dark:bg-dark-surface-2"
-                      >
-                        <div className="flex flex-wrap items-start justify-between gap-3">
-                          <div className="min-w-0">
-                            <h4 className="break-words font-semibold text-gray-900 dark:text-white">
-                              {item.name}
-                            </h4>
-                            <p className="mt-1 text-sm text-gray-600 dark:text-gray-300">
-                              {getInterfaceKindLabel(item.kind)} ·{' '}
-                              {getInterfaceStatusLabel(item.status)}
-                            </p>
-                            {item.status === 'INACTIVE' ? (
-                              <p className="mt-1 text-xs leading-5 text-gray-600 dark:text-gray-300">
-                                No admite nuevas reservas. Sus direcciones registradas se conservan.
-                              </p>
-                            ) : null}
-                          </div>
-                          <div className="flex flex-wrap gap-2">
-                            <Button
-                              type="button"
-                              variant="secondary"
-                              className="min-h-11"
-                              onClick={() => toggleInterfaceAddresses(item.id)}
-                            >
-                              {expanded
-                                ? 'Ocultar direcciones'
-                                : `Ver direcciones (${item.ipv4AddressCount})`}
-                            </Button>
-                            {canManage ? (
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                className="min-h-11"
-                                disabled={pendingInterfaceId === item.id}
-                                onClick={() => void toggleInterfaceStatus(item)}
-                                aria-label={`${item.status === 'ACTIVE' ? 'Inactivar' : 'Activar'} interfaz ${item.name}`}
-                              >
-                                {item.status === 'ACTIVE'
-                                  ? 'Inactivar interfaz'
-                                  : 'Activar interfaz'}
-                              </Button>
-                            ) : null}
-                          </div>
-                        </div>
-                        {expanded ? (
-                          <div className="mt-4 space-y-3 border-t border-gray-100 pt-4 dark:border-dark-border">
-                            {addressPage?.error ? (
-                              <PortalAlert
-                                variant="error"
-                                title="No pudimos cargar las direcciones"
-                                description={addressPage.error}
-                                action={
+                    }
+                  >
+                    <AlertTitle>No pudimos cargar las interfaces</AlertTitle>
+                    <AlertDescription>{interfacesError}</AlertDescription>
+                  </Alert>
+                ) : interfacesLoading && interfaces.length === 0 ? (
+                  <div aria-busy="true" className="space-y-2">
+                    <SkeletonBlock className="h-24 w-full" />
+                    <SkeletonBlock className="h-24 w-full" />
+                  </div>
+                ) : interfaces.length === 0 ? (
+                  <EmptyState
+                    variant="embedded"
+                    title="Este router aún no tiene interfaces registradas."
+                    message={
+                      canManage
+                        ? 'Añade una interfaz para organizar sus direcciones y asociar redes.'
+                        : 'Las interfaces aparecerán cuando se registren en el catálogo.'
+                    }
+                    action={
+                      canManage ? (
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          onClick={() => setInterfaceForm('create')}
+                        >
+                          Añadir interfaz
+                        </Button>
+                      ) : undefined
+                    }
+                  />
+                ) : (
+                  <div className="space-y-3">
+                    {interfaces.map((item) => {
+                      const addressPage = addressPages[item.id];
+                      const expanded = expandedInterfaceId === item.id;
+                      return (
+                        <Card key={item.id} variant="soft">
+                          <CardContent>
+                            <div className="flex flex-wrap items-start justify-between gap-3">
+                              <div className="min-w-0">
+                                <h4 className="break-words text-sm font-semibold">{item.name}</h4>
+                                <p className="mt-1 text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                                  {getInterfaceKindLabel(item.kind)} ·{' '}
+                                  {getInterfaceStatusLabel(item.status)}
+                                </p>
+                                {item.status === 'INACTIVE' ? (
+                                  <p className="mt-1 text-xs leading-5 text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                                    No admite nuevas reservas. Sus direcciones registradas se
+                                    conservan.
+                                  </p>
+                                ) : null}
+                              </div>
+                              <div className="flex flex-wrap gap-2">
+                                <Button
+                                  type="button"
+                                  variant="secondary"
+                                  onClick={() => toggleInterfaceAddresses(item.id)}
+                                >
+                                  {expanded
+                                    ? 'Ocultar direcciones'
+                                    : `Ver direcciones (${item.ipv4AddressCount})`}
+                                </Button>
+                                {canManage ? (
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    disabled={pendingInterfaceId === item.id}
+                                    onClick={() => void toggleInterfaceStatus(item)}
+                                    aria-label={`${item.status === 'ACTIVE' ? 'Inactivar' : 'Activar'} interfaz ${item.name}`}
+                                  >
+                                    {item.status === 'ACTIVE'
+                                      ? 'Inactivar interfaz'
+                                      : 'Activar interfaz'}
+                                  </Button>
+                                ) : null}
+                              </div>
+                            </div>
+                            {expanded ? (
+                              <div className="mt-4 space-y-3 border-t border-line-subtle pt-4">
+                                {addressPage?.error ? (
+                                  <Alert
+                                    variant="error"
+                                    action={
+                                      <Button
+                                        type="button"
+                                        variant="secondary"
+                                        onClick={() => void loadAddresses(item.id, 1, false)}
+                                      >
+                                        Reintentar
+                                      </Button>
+                                    }
+                                  >
+                                    <AlertTitle>No pudimos cargar las direcciones</AlertTitle>
+                                    <AlertDescription>{addressPage.error}</AlertDescription>
+                                  </Alert>
+                                ) : addressPage?.loading && addressPage.items.length === 0 ? (
+                                  <div aria-busy="true">
+                                    <SkeletonBlock className="h-16 w-full" />
+                                  </div>
+                                ) : addressPage?.items.length ? (
+                                  <ul className="space-y-2">
+                                    {addressPage.items.map((address) => (
+                                      <li
+                                        key={address.id}
+                                        className="flex flex-wrap items-center justify-between gap-2"
+                                      >
+                                        <span className="font-mono text-sm">
+                                          {address.addressWithPrefix}
+                                        </span>
+                                        {showAddressActions && item.status === 'ACTIVE' ? (
+                                          <Button
+                                            type="button"
+                                            variant="ghost"
+                                            onClick={() => setCorrectingAddress(address)}
+                                          >
+                                            Corregir dirección
+                                          </Button>
+                                        ) : null}
+                                      </li>
+                                    ))}
+                                  </ul>
+                                ) : (
+                                  <p className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                                    Sin direcciones registradas.
+                                  </p>
+                                )}
+                                {showAddressActions && item.status === 'ACTIVE' ? (
                                   <Button
                                     type="button"
                                     variant="secondary"
-                                    className="min-h-11"
-                                    onClick={() => void loadAddresses(item.id, 1, false)}
+                                    onClick={() => setAddingAddressTo(item.id)}
                                   >
-                                    Reintentar
+                                    Añadir dirección
                                   </Button>
-                                }
-                              />
-                            ) : addressPage?.loading && addressPage.items.length === 0 ? (
-                              <div aria-busy="true">
-                                <PortalSkeletonBlock className="h-16 w-full" />
-                              </div>
-                            ) : addressPage?.items.length ? (
-                              <ul className="space-y-2">
-                                {addressPage.items.map((address) => (
-                                  <li
-                                    key={address.id}
-                                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-iwana-surface-soft px-3 py-2 dark:bg-dark-surface-3"
+                                ) : null}
+                                {addressPage?.hasMore ? (
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    disabled={addressPage.loading}
+                                    onClick={() =>
+                                      void loadAddresses(item.id, addressPage.page + 1, true)
+                                    }
                                   >
-                                    <span className="font-mono text-sm text-gray-900 dark:text-white">
-                                      {address.addressWithPrefix}
-                                    </span>
-                                    {showAddressActions && item.status === 'ACTIVE' ? (
-                                      <Button
-                                        type="button"
-                                        variant="ghost"
-                                        className="min-h-11"
-                                        onClick={() => setCorrectingAddress(address)}
-                                      >
-                                        Corregir dirección
-                                      </Button>
-                                    ) : null}
-                                  </li>
-                                ))}
-                              </ul>
-                            ) : (
-                              <p className="text-sm text-gray-600 dark:text-gray-300">
-                                Sin direcciones registradas.
-                              </p>
-                            )}
-                            {showAddressActions && item.status === 'ACTIVE' ? (
-                              <Button
-                                type="button"
-                                variant="secondary"
-                                className="min-h-11"
-                                onClick={() => setAddingAddressTo(item.id)}
-                              >
-                                Añadir dirección
-                              </Button>
+                                    Cargar más direcciones
+                                  </Button>
+                                ) : null}
+                              </div>
                             ) : null}
-                            {addressPage?.hasMore ? (
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                className="min-h-11"
-                                disabled={addressPage.loading}
-                                onClick={() =>
-                                  void loadAddresses(item.id, addressPage.page + 1, true)
-                                }
-                              >
-                                Cargar más direcciones
-                              </Button>
-                            ) : null}
-                          </div>
-                        ) : null}
-                      </article>
-                    );
-                  })}
-                  {interfacesHaveMore ? (
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      className="min-h-11"
-                      disabled={interfacesLoading}
-                      onClick={() => void loadInterfaces(interfacePage + 1, true)}
-                    >
-                      Cargar más interfaces
-                    </Button>
-                  ) : null}
-                </div>
-              )}
-            </section>
+                          </CardContent>
+                        </Card>
+                      );
+                    })}
+                    {interfacesHaveMore ? (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        disabled={interfacesLoading}
+                        onClick={() => void loadInterfaces(interfacePage + 1, true)}
+                      >
+                        Cargar más interfaces
+                      </Button>
+                    ) : null}
+                  </div>
+                )}
+              </div>
+            </Panel>
 
-            <section className="space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h3 className="text-base font-semibold text-gray-900 dark:text-white">
-                    Redes IPv4
-                  </h3>
-                  <p className="text-sm text-gray-600 dark:text-gray-300">
-                    El estado del catálogo y la disponibilidad para reservas se muestran por
-                    separado.
-                  </p>
-                </div>
-                {canManage ? (
+            <Panel
+              title="Redes IPv4"
+              headingLevel={3}
+              description="El estado del catálogo y la disponibilidad para reservas se muestran por separado."
+              actions={
+                canManage ? (
                   <Button
                     type="button"
                     variant="primary"
-                    className="min-h-11"
                     onClick={() =>
                       router.push(
                         `/dashboard/network/ipv4-networks?networks.routerId=${encodeURIComponent(detail.id)}&networks.create=1`,
@@ -792,68 +762,68 @@ export function NetworkRouterDetailSidePeek({
                   >
                     Añadir red
                   </Button>
-                ) : null}
+                ) : undefined
+              }
+            >
+              <div className="space-y-3">
+                {networksError ? (
+                  <Alert
+                    variant="error"
+                    action={
+                      <Button type="button" variant="secondary" onClick={() => void loadDetails()}>
+                        Reintentar
+                      </Button>
+                    }
+                  >
+                    <AlertTitle>No pudimos cargar las redes</AlertTitle>
+                    <AlertDescription>{networksError}</AlertDescription>
+                  </Alert>
+                ) : networks.length === 0 ? (
+                  <p className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                    Este router aún no tiene redes IPv4 registradas.
+                  </p>
+                ) : (
+                  <ul className="space-y-2">
+                    {networks.map((networkItem) => (
+                      <li key={networkItem.id}>
+                        <Card variant="soft">
+                          <CardContent className="space-y-1">
+                            <div className="flex flex-wrap items-start justify-between gap-2">
+                              <div>
+                                <p className="text-sm font-medium">{networkItem.name}</p>
+                                <p className="mt-1 font-mono text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
+                                  {networkItem.cidr} · {networkItem.gateway}
+                                </p>
+                              </div>
+                              <Badge variant={getCatalogStatusVariant(networkItem.status)}>
+                                {getCatalogStatusLabel(networkItem.status)}
+                              </Badge>
+                            </div>
+                            <p className="text-xs leading-5 text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                              {getReservationAvailabilityLabel(
+                                networkItem.reservationAvailability,
+                                networkItem.interface?.name,
+                              )}
+                            </p>
+                            <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                              Interfaz asociada:{' '}
+                              {networkItem.interface?.name ?? 'Sin interfaz asociada'}
+                            </p>
+                          </CardContent>
+                        </Card>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <Button asChild variant="link">
+                  <Link
+                    href={`/dashboard/network/ipv4-networks?networks.routerId=${encodeURIComponent(detail.id)}`}
+                  >
+                    Ver catálogo de redes IPv4
+                  </Link>
+                </Button>
               </div>
-              {networksError ? (
-                <PortalAlert
-                  variant="error"
-                  title="No pudimos cargar las redes"
-                  description={networksError}
-                  action={
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      className="min-h-11"
-                      onClick={() => void loadDetails()}
-                    >
-                      Reintentar
-                    </Button>
-                  }
-                />
-              ) : networks.length === 0 ? (
-                <p className="text-sm text-gray-600 dark:text-gray-300">
-                  Este router aún no tiene redes IPv4 registradas.
-                </p>
-              ) : (
-                <ul className="space-y-2">
-                  {networks.map((networkItem) => (
-                    <li
-                      key={networkItem.id}
-                      className="rounded-xl border border-gray-200 bg-white p-3 dark:border-dark-border dark:bg-dark-surface-2"
-                    >
-                      <div className="flex flex-wrap items-start justify-between gap-2">
-                        <div>
-                          <p className="font-medium text-gray-900 dark:text-white">
-                            {networkItem.name}
-                          </p>
-                          <p className="mt-1 font-mono text-sm text-gray-700 dark:text-gray-200">
-                            {networkItem.cidr} · {networkItem.gateway}
-                          </p>
-                        </div>
-                        <Badge variant={getCatalogStatusVariant(networkItem.status)}>
-                          {getCatalogStatusLabel(networkItem.status)}
-                        </Badge>
-                      </div>
-                      <p className="mt-2 text-xs leading-5 text-gray-600 dark:text-gray-300">
-                        {getReservationAvailabilityLabel(
-                          networkItem.reservationAvailability,
-                          networkItem.interface?.name,
-                        )}
-                      </p>
-                      <p className="mt-1 text-xs text-gray-600 dark:text-gray-300">
-                        Interfaz asociada: {networkItem.interface?.name ?? 'Sin interfaz asociada'}
-                      </p>
-                    </li>
-                  ))}
-                </ul>
-              )}
-              <Link
-                className="inline-flex min-h-11 items-center font-medium text-iwana-secondary-700 underline dark:text-iwana-secondary-400"
-                href={`/dashboard/network/ipv4-networks?networks.routerId=${encodeURIComponent(detail.id)}`}
-              >
-                Ver catálogo de redes IPv4
-              </Link>
-            </section>
+            </Panel>
           </>
         ) : null}
 
@@ -911,7 +881,7 @@ function InterfaceForm({
   onSubmit,
 }: InterfaceFormProps) {
   const formId = `router-interface-${mode}`;
-  const { register, handleSubmit, formState } = useForm<InterfaceFormValues>({
+  const { register, handleSubmit, watch, formState } = useForm<InterfaceFormValues>({
     resolver: zodResolver(interfaceFormSchema),
     defaultValues: { name: defaultName, kind: undefined as unknown as RouterInterfaceKind },
   });
@@ -940,65 +910,43 @@ function InterfaceForm({
   });
 
   return (
-    <section className="space-y-4 rounded-2xl border border-iwana-primary/20 bg-white p-4 shadow-iwana-active dark:border-dark-border dark:bg-dark-surface-2">
-      <h4 className="font-semibold text-gray-900 dark:text-white">{title}</h4>
+    <Panel title={title} headingLevel={3} variant="active" region={false}>
       <form id={formId} onSubmit={submit} className="space-y-3">
-        <NetworkFormField
+        <Input
+          {...register('name')}
           id={`${formId}-name`}
           label="Nombre de la interfaz"
           error={formState.errors.name?.message}
+          maxLength={64}
+        />
+        <Select
+          {...register('kind')}
+          id={`${formId}-kind`}
+          label="Clase de interfaz"
+          {...(kindError ? { error: kindError } : {})}
+          errorOrigin="blur"
+          value={watch('kind') ?? ''}
         >
-          <Input
-            {...register('name')}
-            {...networkFormControlProps(`${formId}-name`, formState.errors.name?.message)}
-            maxLength={64}
-          />
-        </NetworkFormField>
-        <NetworkFormField id={`${formId}-kind`} label="Clase de interfaz">
-          <select
-            {...register('kind')}
-            {...networkFormControlProps(`${formId}-kind`, kindError)}
-            defaultValue=""
-          >
-            <option value="">Selecciona una clase</option>
-            {ROUTER_INTERFACE_KINDS.map((kind) => (
-              <option key={kind} value={kind}>
-                {getInterfaceKindLabel(kind)}
-              </option>
-            ))}
-          </select>
-          {kindError ? (
-            <p
-              id={`${formId}-kind-error`}
-              role="alert"
-              className="text-xs font-medium text-red-700 dark:text-red-300"
-            >
-              {kindError}
-            </p>
-          ) : null}
-        </NetworkFormField>
+          <option value="">Selecciona una clase</option>
+          {ROUTER_INTERFACE_KINDS.map((kind) => (
+            <option key={kind} value={kind}>
+              {getInterfaceKindLabel(kind)}
+            </option>
+          ))}
+        </Select>
         {mode === 'convert' ? (
           <>
             {allowAddress ? (
-              <NetworkFormField
-                id={`${formId}-address`}
+              <Input
+                {...register('addressWithPrefix')}
                 label="Dirección con prefijo"
-                hint="No se toma del texto anterior. Escríbela solo si la conoces."
+                helperText="No se toma del texto anterior. Escríbela solo si la conoces."
                 error={formState.errors.addressWithPrefix?.message}
-              >
-                <Input
-                  {...register('addressWithPrefix')}
-                  {...networkFormControlProps(
-                    `${formId}-address`,
-                    formState.errors.addressWithPrefix?.message,
-                    true,
-                  )}
-                  placeholder="192.0.2.10/24"
-                  autoComplete="off"
-                />
-              </NetworkFormField>
+                placeholder="192.0.2.10/24"
+                autoComplete="off"
+              />
             ) : (
-              <p className="text-sm text-gray-600 dark:text-gray-300">
+              <p className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
                 La dirección local podrá registrarse cuando la protección esté activa. La conversión
                 no tomará una IP del texto anterior.
               </p>
@@ -1006,27 +954,15 @@ function InterfaceForm({
           </>
         ) : null}
         <div className="flex flex-wrap gap-2">
-          <Button
-            type="submit"
-            variant="primary"
-            className="min-h-11"
-            loading={busy}
-            disabled={busy}
-          >
+          <Button type="submit" variant="primary" loading={busy} disabled={busy}>
             {mode === 'convert' ? 'Confirmar interfaz' : 'Guardar interfaz'}
           </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            className="min-h-11"
-            disabled={busy}
-            onClick={onCancel}
-          >
+          <Button type="button" variant="ghost" disabled={busy} onClick={onCancel}>
             Cancelar
           </Button>
         </div>
       </form>
-    </section>
+    </Panel>
   );
 }
 
@@ -1043,48 +979,26 @@ function AddressForm({ busy, onCancel, onSubmit }: AddressFormProps) {
     defaultValues: { addressWithPrefix: '' },
   });
   return (
-    <section className="space-y-4 rounded-2xl border border-iwana-primary/20 bg-white p-4 shadow-iwana-active dark:border-dark-border dark:bg-dark-surface-2">
-      <h4 className="font-semibold text-gray-900 dark:text-white">Añadir dirección</h4>
+    <Panel title="Añadir dirección" headingLevel={3} variant="active" region={false}>
       <form id={formId} onSubmit={handleSubmit(onSubmit)} className="space-y-3">
-        <NetworkFormField
-          id={`${formId}-address`}
+        <Input
+          {...register('addressWithPrefix')}
           label="Dirección con prefijo"
-          hint="Puedes registrar un /32. El prefijo no define por sí solo un bloque de servicios."
+          helperText="Puedes registrar un /32. El prefijo no define por sí solo un bloque de servicios."
           error={formState.errors.addressWithPrefix?.message}
-        >
-          <Input
-            {...register('addressWithPrefix')}
-            {...networkFormControlProps(
-              `${formId}-address`,
-              formState.errors.addressWithPrefix?.message,
-              true,
-            )}
-            placeholder="192.0.2.10/24"
-            autoComplete="off"
-          />
-        </NetworkFormField>
+          placeholder="192.0.2.10/24"
+          autoComplete="off"
+        />
         <div className="flex flex-wrap gap-2">
-          <Button
-            type="submit"
-            variant="primary"
-            className="min-h-11"
-            loading={busy}
-            disabled={busy}
-          >
+          <Button type="submit" variant="primary" loading={busy} disabled={busy}>
             Guardar dirección
           </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            className="min-h-11"
-            disabled={busy}
-            onClick={onCancel}
-          >
+          <Button type="button" variant="ghost" disabled={busy} onClick={onCancel}>
             Cancelar
           </Button>
         </div>
       </form>
-    </section>
+    </Panel>
   );
 }
 
@@ -1107,6 +1021,7 @@ function AddressCorrectionForm({ address, busy, onCancel, onSubmit }: AddressCor
       },
     });
   const newAddress = watch('newAddress');
+  const reason = watch('reason');
   const confirmReleasedHost = watch('confirmReleasedHost') ?? false;
   const hostChanged = getAddressHost(newAddress) !== address.host;
   const submit = handleSubmit((values) => {
@@ -1126,100 +1041,66 @@ function AddressCorrectionForm({ address, busy, onCancel, onSubmit }: AddressCor
     onSubmit(payload);
   });
   return (
-    <section className="space-y-4 rounded-2xl border border-iwana-primary/20 bg-white p-4 shadow-iwana-active dark:border-dark-border dark:bg-dark-surface-2">
-      <h4 className="font-semibold text-gray-900 dark:text-white">Corregir dirección</h4>
+    <Panel title="Corregir dirección" headingLevel={3} variant="active" region={false}>
       <form id={formId} onSubmit={submit} className="space-y-3">
-        <NetworkFormField id={`${formId}-current`} label="Dirección actual">
-          <Input
-            id={`${formId}-current`}
-            value={address.addressWithPrefix}
-            readOnly
-            className="portal-input-surface min-h-11 w-full px-3 py-2 font-mono text-sm text-gray-600 dark:text-gray-300"
-          />
-        </NetworkFormField>
-        <NetworkFormField
-          id={`${formId}-next`}
+        <Input label="Dirección actual" value={address.addressWithPrefix} readOnly />
+        <Input
+          {...register('newAddress')}
           label="Nueva dirección con prefijo"
           error={formState.errors.newAddress?.message}
-        >
-          <Input
-            {...register('newAddress')}
-            {...networkFormControlProps(`${formId}-next`, formState.errors.newAddress?.message)}
-            autoComplete="off"
-          />
-        </NetworkFormField>
-        <NetworkFormField
-          id={`${formId}-reason`}
+          autoComplete="off"
+        />
+        <Select
+          {...register('reason')}
           label="Motivo del cambio"
-          error={formState.errors.reason?.message}
+          {...(formState.errors.reason?.message ? { error: formState.errors.reason.message } : {})}
+          value={reason}
         >
-          <select
-            {...register('reason')}
-            id={`${formId}-reason`}
-            className="portal-input-surface min-h-11 w-full px-3 py-2 text-sm text-gray-900 dark:text-white"
-          >
-            {CORRECTION_REASONS.map((reason) => (
-              <option key={reason} value={reason}>
-                {CORRECTION_REASON_LABELS[reason]}
-              </option>
-            ))}
-          </select>
-        </NetworkFormField>
+          {CORRECTION_REASONS.map((item) => (
+            <option key={item} value={item}>
+              {CORRECTION_REASON_LABELS[item]}
+            </option>
+          ))}
+        </Select>
         {hostChanged ? (
-          <div className="space-y-2 rounded-xl border border-warning-400 bg-warning-50 p-3 dark:border-warning-400 dark:bg-dark-surface-3">
-            <p className="text-sm text-gray-800 dark:text-gray-100">
+          <Alert variant="warning">
+            <AlertDescription className="mt-0">
               La IP <span className="font-mono">{address.host}</span> dejará de estar protegida y
               podrá asignarse a un servicio.
-            </p>
-            <label className="flex min-h-11 items-center gap-3 text-sm text-gray-900 dark:text-white">
-              <input
-                type="checkbox"
-                checked={confirmReleasedHost}
-                onChange={(event) =>
-                  setValue('confirmReleasedHost', event.target.checked, {
-                    shouldDirty: true,
-                    shouldValidate: true,
-                  })
-                }
-                className="h-4 w-4 accent-iwana-primary"
-              />
-              Entiendo que la IP anterior dejará de estar protegida.
-            </label>
+            </AlertDescription>
+            <Checkbox
+              label="Entiendo que la IP anterior dejará de estar protegida."
+              checked={confirmReleasedHost}
+              onChange={(event) =>
+                setValue('confirmReleasedHost', event.target.checked, {
+                  shouldDirty: true,
+                  shouldValidate: true,
+                })
+              }
+            />
             {formState.errors.confirmReleasedHost?.message ? (
-              <p className="text-sm font-medium text-red-700 dark:text-red-300">
+              <p className="text-sm font-medium text-error-700 dark:text-error-400">
                 {formState.errors.confirmReleasedHost.message}
               </p>
             ) : null}
-          </div>
+          </Alert>
         ) : null}
         {!hostChanged &&
         address.host === getAddressHost(newAddress) &&
         newAddress !== address.addressWithPrefix ? (
-          <p className="text-sm text-gray-600 dark:text-gray-300">
+          <p className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
             Cambiar solo el prefijo no libera la dirección IP.
           </p>
         ) : null}
         <div className="flex flex-wrap gap-2">
-          <Button
-            type="submit"
-            variant="primary"
-            className="min-h-11"
-            loading={busy}
-            disabled={busy}
-          >
+          <Button type="submit" variant="primary" loading={busy} disabled={busy}>
             Confirmar corrección
           </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            className="min-h-11"
-            disabled={busy}
-            onClick={onCancel}
-          >
+          <Button type="button" variant="ghost" disabled={busy} onClick={onCancel}>
             Cancelar
           </Button>
         </div>
       </form>
-    </section>
+    </Panel>
   );
 }

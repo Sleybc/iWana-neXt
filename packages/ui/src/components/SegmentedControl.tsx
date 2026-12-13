@@ -9,7 +9,8 @@ import { useMarkTouched } from '../lib/touched-fields';
  * Control segmentado del sistema iWana neXt (contrato DS 2026-12-08 §3.9): `radiogroup` con
  * flechas que mueven y seleccionan (también Inicio y Fin), tabulación en un solo ítem y nombre del
  * grupo por `aria-label` o `aria-labelledby` (en un formulario, el del campo, más
- * `aria-describedby` para su ayuda). Con 2 a 5 opciones; más → `Select`. Bajo `sm` se apila.
+ * `aria-describedby` para su ayuda). Con 2 a 5 opciones; más → `Select`. Bajo `sm` se apila
+ * (`wrap="stack"`) o queda en una fila desplazable (`wrap="scroll"`, §3.9).
  */
 export interface SegmentedControlOption {
   value: string;
@@ -28,6 +29,8 @@ export interface SegmentedControlProps extends Omit<
   size?: 'sm' | 'md';
   /** `pill`: radio `full` en pista e ítems (selectores de la `ChartCard` y densidad del listado). */
   shape?: 'default' | 'pill';
+  /** Bajo `sm`: `stack` apila los ítems; `scroll` los deja en una fila con desplazamiento horizontal. */
+  wrap?: 'stack' | 'scroll';
   disabled?: boolean;
 }
 
@@ -37,6 +40,7 @@ function SegmentedControl({
   onValueChange: onValueChangeProp,
   size = 'md',
   shape = 'default',
+  wrap = 'stack',
   disabled = false,
   className,
   onKeyDown,
@@ -48,6 +52,7 @@ function SegmentedControl({
     onValueChangeProp(next);
   };
   const pill = shape === 'pill';
+  const scroll = wrap === 'scroll';
   const enabled = options.filter((option) => !(disabled || option.disabled));
   const selectedEnabled = enabled.some((option) => option.value === value);
   // Sin valor válido, la tabulación entra por el primer ítem operable.
@@ -57,7 +62,8 @@ function SegmentedControl({
     <div
       role="radiogroup"
       className={cn(
-        'inline-flex bg-iwana-neutral-100 p-0.5 dark:bg-dark-surface-3 max-sm:flex-col',
+        'inline-flex bg-iwana-neutral-100 p-0.5 dark:bg-dark-surface-3',
+        scroll ? 'max-sm:max-w-full max-sm:overflow-x-auto' : 'max-sm:flex-col',
         pill ? 'rounded-full' : 'rounded-xl',
         className,
       )}
@@ -102,12 +108,19 @@ function SegmentedControl({
             disabled={itemDisabled}
             tabIndex={option.value === tabStop ? 0 : -1}
             onClick={() => onValueChange(option.value)}
+            onFocus={
+              scroll
+                ? (event) =>
+                    event.currentTarget.scrollIntoView?.({ inline: 'nearest', block: 'nearest' })
+                : undefined
+            }
             className={cn(
               'inline-flex items-center gap-2 whitespace-nowrap border border-transparent px-3 text-sm font-medium transition-colors',
               'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus',
               'disabled:cursor-not-allowed disabled:opacity-50',
               size === 'sm' ? 'h-7' : 'h-9',
               'pointer-coarse:h-10',
+              scroll && 'shrink-0',
               pill ? 'rounded-full' : 'rounded-lg',
               checked
                 ? 'border-iwana-neutral-300 bg-white font-semibold text-iwana-primary shadow-iwana-rest dark:border-iwana-neutral-600 dark:bg-dark-surface-4 dark:text-white'

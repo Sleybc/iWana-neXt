@@ -5,6 +5,8 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { axe } from 'jest-axe';
+import { OperationalSidePeek } from '@iwana/ui';
+import { pressVeil } from '@/test-utils/layer-veil';
 import {
   drawStroke,
   installCanvasMocks,
@@ -126,6 +128,26 @@ describe('ExecutionOrderSignatureCapture', () => {
       expect(screen.getByRole('status')).toHaveTextContent(
         'Firma dibujada. Puedes guardarla o limpiarla.',
       );
+    });
+
+    // Ola 4 · B6 (encargo 7): el lienzo solo escucha `onPointer*`; sin marcar la capa, el velo de la
+    // OT descartaría la firma recién trazada.
+    it('tras trazar, el velo de la capa no la cierra', () => {
+      const onOpenChange = jest.fn();
+      render(
+        <OperationalSidePeek open onOpenChange={onOpenChange} title="Orden">
+          <ExecutionOrderSignatureCapture onSave={jest.fn()} />
+        </OperationalSidePeek>,
+      );
+
+      pressVeil();
+      expect(onOpenChange).toHaveBeenCalledWith(false); // control: sin trazo el velo cierra
+
+      onOpenChange.mockClear();
+      draw();
+      pressVeil();
+
+      expect(onOpenChange).not.toHaveBeenCalled();
     });
 
     it('un toque sin movimiento también deja marca', () => {

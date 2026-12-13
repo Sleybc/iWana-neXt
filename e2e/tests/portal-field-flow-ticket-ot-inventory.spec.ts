@@ -1068,14 +1068,18 @@ async function runOperationsCloseFlow(page: import('@playwright/test').Page, sta
   await expect(page.getByText('ONT-FIELD-001', { exact: true })).toBeVisible();
   await expect(page.getByText(/Cantidad: 1/)).toBeVisible();
   await expect(page.getByLabel('Referencia de evidencia')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Cerrar OT' })).toBeDisabled();
+  // La × de la capa de la OT y el botón que finaliza la orden (irreversible) tienen nombres
+  // distintos: «Cerrar detalle de OT-…» frente a «Cerrar OT».
+  await expect(page.getByRole('button', { name: /^Cerrar detalle de OT-/u })).toHaveCount(1);
+  await expect(page.getByRole('button', { name: 'Cerrar OT', exact: true })).toHaveCount(1);
+  await expect(page.getByRole('button', { name: 'Cerrar OT', exact: true })).toBeDisabled();
 
   await selectComboboxOption(page, 'Referencia de evidencia', /Firma del cliente/);
   await selectComboboxOption(page, 'Forma de aceptación', 'Firma');
   await page
     .getByLabel('Resumen de cierre')
     .fill('Instalación finalizada con validación del cliente.');
-  await page.getByRole('button', { name: 'Cerrar OT' }).click();
+  await page.getByRole('button', { name: 'Cerrar OT', exact: true }).click();
   await page.getByRole('button', { name: 'Confirmar cierre' }).click();
 
   await expect(

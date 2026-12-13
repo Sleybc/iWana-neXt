@@ -21,6 +21,7 @@ export {
   type LayerHandle,
   type LayerOptions,
 } from './lib/layer-stack';
+export { useMarkTouched } from './lib/touched-fields';
 export { SkeletonBlock } from './skeleton';
 export type { SkeletonBlockProps } from './skeleton';
 export {

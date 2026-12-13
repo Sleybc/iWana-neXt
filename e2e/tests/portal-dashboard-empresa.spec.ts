@@ -1263,13 +1263,12 @@ test.describe('Dashboard empresarial — CA-V2-05 hidratación destino', () => {
     await page.getByRole('link', { name: /Visitas de hoy/i }).click();
     await expect(page).toHaveURL(/\/dashboard\/scheduling\/agenda\?.*view=day/);
     await expect(page).toHaveURL(/fromDate=\d{4}-\d{2}-\d{2}/);
-    await expect(page.getByRole('button', { name: 'Día' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-      {
-        timeout: 15_000,
-      },
-    );
+    // Ola 4 B1: el conmutador de vistas es un `SegmentedControl` (radiogroup, ARIA del primitive §3.19).
+    await expect(
+      page
+        .getByRole('radiogroup', { name: 'Vista de agenda' })
+        .getByRole('radio', { name: 'Día', exact: true }),
+    ).toBeChecked({ timeout: 15_000 });
     await page.reload();
     await expect(page).toHaveURL(/view=day/);
     await expect(page).toHaveURL(/fromDate=\d{4}-\d{2}-\d{2}/);

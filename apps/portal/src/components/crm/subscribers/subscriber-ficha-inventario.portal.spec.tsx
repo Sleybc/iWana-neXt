@@ -429,10 +429,9 @@ describe('Ficha del suscriptor — Equipos (spec 2026-11-16)', () => {
   it('CA-1/CA-9: con INVENTORY_STOCK_READ añade «Equipos» después de Servicios y conserva las 8', async () => {
     jest.spyOn(inventoryApi, 'getSubscriberEquipment').mockResolvedValue(RESPONSE);
     const tablist = await renderFicha();
-    const names = within(tablist)
-      .getAllByRole('tab')
-      .map((tab) => tab.textContent?.trim());
-    expect(names).toEqual([
+    // Por nombre accesible: la pestaña reserva el semibold con una copia `aria-hidden` (v2.36 §3.8)
+    // que suma a `textContent` pero no al nombre.
+    const expected = [
       'Vista general',
       'Servicios',
       'Equipos',
@@ -442,7 +441,10 @@ describe('Ficha del suscriptor — Equipos (spec 2026-11-16)', () => {
       'Datos',
       'Tributario',
       'Cumplimiento',
-    ]);
+    ];
+    const tabs = within(tablist).getAllByRole('tab');
+    expect(tabs).toHaveLength(expected.length);
+    tabs.forEach((tab, index) => expect(tab).toHaveAccessibleName(expected[index]));
   });
 
   it('CA-1: la Vista general muestra hasta 3 equipos instalados, debajo de Servicios', async () => {

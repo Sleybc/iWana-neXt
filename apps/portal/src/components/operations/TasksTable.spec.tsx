@@ -199,14 +199,15 @@ describe('TasksTable', () => {
     const skeletonRows = document.querySelectorAll('tbody tr');
     expect(skeletonRows.length).toBe(8);
     skeletonRows.forEach((row) => {
-      expect(row.querySelector('td')?.getAttribute('colspan')).toBe('7');
+      expect(row.getAttribute('aria-hidden')).toBe('true');
+      expect(row.querySelectorAll('td')).toHaveLength(7);
     });
   });
 
   it('en refresco con datos pintados marca aria-busy (sin opacity, contrato §6.5)', () => {
     const { container } = renderTable({ refreshing: true });
 
-    expect(container.querySelector('[aria-busy="true"]')).not.toBeNull();
+    expect(container.querySelector('tbody[aria-busy="true"]')).not.toBeNull();
     expect(screen.getByText('TSK-0001')).toBeInTheDocument();
   });
 

@@ -1714,7 +1714,7 @@ test.describe('CRM expedientes - cierre Sprint 02', () => {
     await page.goto(`/dashboard/crm/expedientes/${mockExpediente.id}`);
     await page.waitForLoadState('networkidle');
 
-    await page.getByText('Seguimiento', { exact: true }).click();
+    await page.getByRole('tab', { name: 'Seguimiento', exact: true }).click();
     await page.getByRole('button', { name: /registrar contacto/i }).click();
     await page.getByLabel('Duración \(minutos\)').fill('5');
     await page.getByLabel('Notas').fill('Seguimiento inicial validado');
@@ -1802,8 +1802,8 @@ test.describe('CRM expedientes - cierre Sprint 02', () => {
     await page.goto(`/dashboard/crm/expedientes/${mockExpediente.id}`);
     await page.waitForLoadState('networkidle');
 
-    await expect(page.getByText('Vista general', { exact: true })).toBeVisible();
-    await page.getByText('Seguimiento', { exact: true }).click();
+    await expect(page.getByRole('tab', { name: 'Vista general', exact: true })).toBeVisible();
+    await page.getByRole('tab', { name: 'Seguimiento', exact: true }).click();
 
     await expect(page.getByText('Plan Fibra 500')).toBeVisible();
     await expect(page.getByText('Router WiFi 6')).toBeVisible();

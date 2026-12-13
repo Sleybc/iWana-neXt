@@ -23,6 +23,7 @@
 
 import { expect, test, type Page } from '@playwright/test';
 import { seedPortalSession } from './helpers/portal-session';
+import { expectShellInert } from './helpers/shell-inert';
 
 // ────────────────────────────────────────────────────────────────
 // Fixtures de sesión
@@ -425,9 +426,9 @@ async function setupMocks(page: Page, state: MockState) {
 // Tests
 // ────────────────────────────────────────────────────────────────
 
-/** Conteo visible del pie (excluye la región aria-live que repite el texto). */
+/** Conteo visible del pie: el `TablePager` del DS pinta un solo texto (él mismo es la región viva). */
 function visiblePagerCount(page: Page, text: string) {
-  return page.locator('p:not([aria-live])').filter({ hasText: text });
+  return page.locator('p:visible').filter({ hasText: text });
 }
 
 test.describe('Operaciones — sub-rutas y bandeja de OT (CA-01…CA-07)', () => {
@@ -443,7 +444,9 @@ test.describe('Operaciones — sub-rutas y bandeja de OT (CA-01…CA-07)', () =>
 
     // Listado con su marco de módulo y su pie numerado (alcance del API: 45).
     await expect(page.getByRole('heading', { name: 'Operaciones' })).toBeVisible();
-    await expect(page.getByText('Bandeja de órdenes de ejecución')).toBeVisible();
+    await expect(
+      page.getByRole('heading', { name: 'Bandeja de órdenes de ejecución' }),
+    ).toBeVisible();
     await expect(page.getByRole('button', { name: 'OT-P1-0', exact: true })).toBeVisible();
     await expect(
       visiblePagerCount(page, 'Mostrando 1–20 de 45 órdenes de ejecución'),
@@ -459,6 +462,28 @@ test.describe('Operaciones — sub-rutas y bandeja de OT (CA-01…CA-07)', () =>
     await page.getByRole('button', { name: 'OT-P1-0', exact: true }).click();
     await expect(page).toHaveURL(/executionOrderId=eo-p1-0/);
     await expect(page.getByRole('heading', { name: 'OT-P1-0' })).toBeVisible();
+  });
+
+  test('CA-2 (spec 2026-11-19 §5): a 1440×900 la tabla deja ≥6 filas de datos visibles en el viewport', async ({
+    page,
+  }) => {
+    const state = createMockState();
+    await setupMocks(page, state);
+    await seedSession(page);
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/dashboard/operations/execution-orders');
+    await expect(page.getByRole('button', { name: 'OT-P1-0', exact: true })).toBeVisible();
+
+    // Filas de datos del cuerpo cuyo borde inferior cabe en el viewport sin desplazarse.
+    const visibleRows = await page.locator('table tbody tr').evaluateAll(
+      (rows) =>
+        rows.filter((row) => {
+          const box = row.getBoundingClientRect();
+          return box.height > 0 && box.top >= 0 && box.bottom <= window.innerHeight;
+        }).length,
+    );
+    expect(visibleRows).toBeGreaterThanOrEqual(6);
   });
 
   test('CA-02: el deep link legado abre la OT y termina en la URL canónica (despachador)', async ({
@@ -567,8 +592,8 @@ test.describe('Operaciones — sub-rutas y bandeja de OT (CA-01…CA-07)', () =>
     await expect(page).toHaveURL(/executionOrderId=eo-p2-0/);
     await expect(page.getByRole('heading', { name: 'OT-P2-0' })).toBeVisible();
 
-    // v2.35 E1: la × del panel se llama «Cerrar {orden}».
-    await page.getByRole('button', { name: /^Cerrar OT-P2-0/u }).click();
+    // v2.35 E1: la × del panel se llama «Cerrar detalle de {orden}».
+    await page.getByRole('button', { name: /^Cerrar detalle de OT-P2-0/u }).click();
 
     await expect(page).not.toHaveURL(/executionOrderId=/);
     await expect(page).toHaveURL(/status=ASSIGNED/);
@@ -704,11 +729,38 @@ test.describe('Operaciones — sub-rutas y bandeja de OT (CA-01…CA-07)', () =>
     await page.goto('/dashboard/operations/execution-orders?executionOrderId=eo-p1-0');
     await expect(page.getByRole('heading', { name: 'OT-P1-0' })).toBeVisible();
 
-    // v2.35 E1: la × del panel se llama «Cerrar {orden}».
-    await page.getByRole('button', { name: /^Cerrar OT-P1-0/u }).click();
+    // v2.35 E1: la × del panel se llama «Cerrar detalle de {orden}».
+    await page.getByRole('button', { name: /^Cerrar detalle de OT-P1-0/u }).click();
 
     await expect(page).not.toHaveURL(/executionOrderId=/);
-    await expect(page.locator('#execution-orders-results')).toBeFocused();
+    await expect(
+      page.getByRole('heading', { name: 'Bandeja de órdenes de ejecución' }),
+    ).toBeFocused();
+  });
+
+  test('ola 4 · capa de la OT: inerta el menú y el contenido y devuelve el foco a la fila', async ({
+    page,
+  }) => {
+    const state = createMockState();
+    await setupMocks(page, state);
+    await seedSession(page);
+
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto('/dashboard/operations/execution-orders');
+    const row = page.getByRole('button', { name: 'OT-P1-0', exact: true });
+    await expect(row).toBeVisible();
+    await expectShellInert(page, false);
+
+    await row.focus();
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(/executionOrderId=eo-p1-0/);
+    await expect(page.getByRole('heading', { name: 'OT-P1-0' })).toBeVisible();
+    await expectShellInert(page, true);
+
+    await page.getByRole('button', { name: /^Cerrar detalle de OT-P1-0/u }).click();
+    await expect(page).not.toHaveURL(/executionOrderId=/);
+    await expectShellInert(page, false);
+    await expect(row).toBeFocused();
   });
 
   test('PROD-UX #1: el detalle de tareas cierra con «Cerrar» visible y devuelve el foco a resultados', async ({
@@ -722,12 +774,12 @@ test.describe('Operaciones — sub-rutas y bandeja de OT (CA-01…CA-07)', () =>
     await page.goto('/dashboard/operations/tasks?taskId=task-p1-0&status=OPEN');
     await expect(page.getByRole('heading', { name: 'Tarea P1-0' })).toBeVisible();
 
-    const close = page.getByRole('button', { name: 'Cerrar' });
+    const close = page.getByRole('button', { name: 'Cerrar detalle de la tarea' });
     await expect(close).toBeVisible();
     await close.click();
 
     await expect(page).not.toHaveURL(/taskId=/);
     await expect(page).toHaveURL(/status=OPEN/);
-    await expect(page.locator('#tasks-results')).toBeFocused();
+    await expect(page.getByRole('heading', { name: 'Bandeja de tareas' })).toBeFocused();
   });
 });

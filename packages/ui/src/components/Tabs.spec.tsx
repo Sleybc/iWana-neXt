@@ -230,3 +230,38 @@ describe('Tabs: lista anidada', () => {
     expect(event.defaultPrevented).toBe(false);
   });
 });
+
+describe('Tabs underline: reserva del semibold (v2.36, §3.8)', () => {
+  const mountUnderline = (variant: 'underline' | 'default') =>
+    mount(
+      <Tabs variant={variant} defaultValue="a">
+        <TabsList>
+          <TabsTrigger value="a">Resumen</TabsTrigger>
+          <TabsTrigger value="b">Historial</TabsTrigger>
+        </TabsList>
+      </Tabs>,
+    );
+  const reserve = () =>
+    Array.from(container.querySelectorAll<HTMLElement>('[role="tab"] [aria-hidden="true"]'));
+
+  it('cada pestaña lleva una copia semibold oculta, sin alto y sin sumar al nombre accesible', () => {
+    mountUnderline('underline');
+    const copies = reserve();
+    expect(copies).toHaveLength(2);
+    copies.forEach((copy) => {
+      expect(copy.className).toContain('invisible');
+      expect(copy.className).toContain('h-0');
+      expect(copy.className).toContain('overflow-hidden');
+      expect(copy.className).toContain('font-semibold');
+    });
+    const visible = container.querySelector('[role="tab"]') as HTMLElement;
+    // La copia comparte celda con el texto visible y queda fuera del árbol de accesibilidad.
+    expect(visible.querySelectorAll('[aria-hidden="true"]')).toHaveLength(1);
+    expect(visible.querySelector('span.inline-grid')?.children).toHaveLength(2);
+  });
+
+  it('la variante por defecto no reserva nada', () => {
+    mountUnderline('default');
+    expect(reserve()).toHaveLength(0);
+  });
+});

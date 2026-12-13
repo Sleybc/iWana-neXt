@@ -4,25 +4,31 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { AccessPermissionKey } from '@iwana/shared';
 import type { Ipv4NetworkExtendedDto, RouterDto } from '@iwana/shared';
-import { Badge, Button } from '@iwana/ui';
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Badge,
+  Button,
+  EmptyState,
+  ListToolbar,
+  Panel,
+  ProgressMeter,
+  Select,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TablePageSizeSelect,
+  TablePager,
+  TableRow,
+  TableSkeletonRows,
+} from '@iwana/ui';
 import { PortalActionHintButton } from '@/components/shared/PortalActionHintButton';
 import { Network as NetworkIcon, Pencil, Plus, ToggleLeft } from 'lucide-react';
 import { usePermissions } from '@/components/access-control/permissions-context';
-import {
-  PortalAlert,
-  PortalEmptyState,
-  PortalPageSizeSelect,
-  PortalPanel,
-  PortalTablePager,
-  portalDataTableBodyClassName,
-  portalDataTableCellClassName,
-  portalDataTableHeadClassName,
-  portalDataTableHeadRowClassName,
-  portalDataTableInactiveRowClassName,
-  portalDataTableShellClassName,
-} from '@/components/shared/portal-ui';
 import { Ipv4NetworkDrawer } from '@/components/network/Ipv4NetworkDrawer';
-import { NetworkCatalogTableSkeleton } from '@/components/network/NetworkCatalogDrawerFrame';
 import {
   getCatalogStatusLabel,
   getCatalogStatusVariant,
@@ -42,6 +48,11 @@ import { ApiError } from '@/lib/api-client';
 import { mergeUrlSearchParams, withSearchParams } from '@/lib/merge-url-search-params';
 
 const NETWORK_FILTER_KEYS = ['status', 'routerId'] as const;
+const NETWORK_STATUS_OPTIONS = [
+  { value: '', label: 'Todas' },
+  { value: 'ACTIVE', label: 'Activas' },
+  { value: 'INACTIVE', label: 'Inactivas' },
+] as const;
 
 export function Ipv4NetworkCatalogClient() {
   const appRouter = useRouter();
@@ -222,11 +233,10 @@ export function Ipv4NetworkCatalogClient() {
 
   if (accessDenied) {
     return (
-      <PortalAlert
-        variant="warning"
-        title="Sin acceso al catálogo de redes IPv4"
-        description="No tienes acceso al catálogo de redes IPv4."
-      />
+      <Alert variant="warning">
+        <AlertTitle>Sin acceso al catálogo de redes IPv4</AlertTitle>
+        <AlertDescription>No tienes acceso al catálogo de redes IPv4.</AlertDescription>
+      </Alert>
     );
   }
 
@@ -234,253 +244,177 @@ export function Ipv4NetworkCatalogClient() {
     <main className="space-y-6">
       <header className="space-y-2">
         <p className="portal-eyebrow">Red</p>
-        <h1 className="text-2xl font-semibold text-gray-900 dark:text-white">Redes IPv4</h1>
-        <p className="max-w-3xl text-sm leading-6 text-gray-600 dark:text-gray-300">
+        <h1 className="text-xl font-semibold text-iwana-primary dark:text-white">Redes IPv4</h1>
+        <p className="max-w-3xl text-sm leading-6 text-iwana-neutral-800 dark:text-iwana-neutral-300">
           Consulta los bloques de direcciones, sus rangos asignables y la ocupación actual.
         </p>
       </header>
 
       {successMessage ? (
-        <PortalAlert variant="success" title="Cambios guardados" description={successMessage} />
+        <Alert variant="success">
+          <AlertTitle>Cambios guardados</AlertTitle>
+          <AlertDescription>{successMessage}</AlertDescription>
+        </Alert>
       ) : null}
       {mutationError ? (
-        <PortalAlert
-          variant="error"
-          title="No se actualizó la red IPv4"
-          description={mutationError}
-        />
+        <Alert variant="error">
+          <AlertTitle>No se actualizó la red IPv4</AlertTitle>
+          <AlertDescription>{mutationError}</AlertDescription>
+        </Alert>
       ) : null}
 
-      <PortalPanel
-        eyebrow="Catálogo de red"
+      <Panel
         title="Redes IPv4 registradas"
         description="Filtra por router o estado y revisa las direcciones reservadas, activas y libres."
+        padding="none"
+        busy={isLoading}
         actions={
           canManage ? (
-            <Button type="button" variant="primary" className="min-h-11" onClick={openCreate}>
-              <Plus className="mr-2 h-4 w-4" aria-hidden="true" />
+            <Button type="button" variant="primary" onClick={openCreate}>
+              <Plus aria-hidden="true" />
               Registrar red
             </Button>
           ) : undefined
         }
-        contentClassName="space-y-4"
       >
-        <div className="flex flex-col gap-3 xl:flex-row xl:items-end xl:justify-between">
-          <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end">
-            <div className="space-y-1">
-              <label
-                htmlFor="ipv4-network-router-filter"
-                className="block text-xs font-medium text-gray-600 dark:text-gray-300"
-              >
-                Router
-              </label>
-              <select
-                id="ipv4-network-router-filter"
-                value={query.filters.routerId ?? ''}
-                onChange={(event) => query.setFilter('routerId', event.target.value)}
-                disabled={isLoadingRouters || routers.length === 0}
-                className="portal-input-surface min-h-11 w-full px-3 py-2 text-sm text-gray-900 dark:text-white sm:w-56"
-              >
-                <option value="">Todos los routers</option>
-                {routers.map((router) => (
-                  <option key={router.id} value={router.id}>
-                    {router.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="space-y-1">
-              <label
-                htmlFor="ipv4-network-status-filter"
-                className="block text-xs font-medium text-gray-600 dark:text-gray-300"
-              >
-                Estado
-              </label>
-              <select
-                id="ipv4-network-status-filter"
-                value={query.filters.status ?? ''}
-                onChange={(event) => query.setFilter('status', event.target.value)}
-                className="portal-input-surface min-h-11 w-full px-3 py-2 text-sm text-gray-900 dark:text-white sm:w-44"
-              >
-                <option value="">Todos</option>
-                <option value="ACTIVE">Activas</option>
-                <option value="INACTIVE">Inactivas</option>
-              </select>
-            </div>
+        <ListToolbar
+          statusFilter={{
+            label: 'Filtrar por estado',
+            value: query.filters.status ?? '',
+            onValueChange: (value) => query.setFilter('status', value),
+            options: NETWORK_STATUS_OPTIONS,
+          }}
+        />
+        <div className="flex flex-wrap items-end gap-3 px-4 pb-4 md:px-5">
+          <div className="min-w-56">
+            <Select
+              label="Router"
+              value={query.filters.routerId ?? ''}
+              onChange={(event) => query.setFilter('routerId', event.target.value)}
+              disabled={isLoadingRouters || routers.length === 0}
+              options={[
+                { value: '', label: 'Todos los routers' },
+                ...routers.map((router) => ({ value: router.id, label: router.name })),
+              ]}
+            />
           </div>
           {hasFilters ? (
-            <Button
-              type="button"
-              variant="ghost"
-              className="min-h-11 self-start"
-              onClick={query.clearFilters}
-            >
+            <Button type="button" variant="ghost" onClick={query.clearFilters}>
               Limpiar filtros
             </Button>
           ) : null}
         </div>
 
-        {routerOptionsError ? (
-          <PortalAlert
-            variant="warning"
-            title="Filtro por router no disponible"
-            description={routerOptionsError}
-          />
-        ) : null}
-        {loadError ? (
-          <PortalAlert
-            variant="error"
-            title="No pudimos cargar las redes IPv4"
-            description={loadError}
-            action={
-              <Button
-                type="button"
-                variant="secondary"
-                className="min-h-11"
-                onClick={() => void loadNetworks()}
+        {routerOptionsError || loadError ? (
+          <div className="space-y-3 px-4 pb-4 md:px-5">
+            {routerOptionsError ? (
+              <Alert variant="warning">
+                <AlertTitle>Filtro por router no disponible</AlertTitle>
+                <AlertDescription>{routerOptionsError}</AlertDescription>
+              </Alert>
+            ) : null}
+            {loadError ? (
+              <Alert
+                variant="error"
+                action={
+                  <Button type="button" variant="secondary" onClick={() => void loadNetworks()}>
+                    Reintentar
+                  </Button>
+                }
               >
-                Reintentar
-              </Button>
-            }
-          />
+                <AlertTitle>No pudimos cargar las redes IPv4</AlertTitle>
+                <AlertDescription>{loadError}</AlertDescription>
+              </Alert>
+            ) : null}
+          </div>
         ) : null}
 
-        {isLoading ? (
-          <section aria-busy="true">
-            <p className="sr-only" role="status" aria-live="polite">
-              Cargando redes IPv4
-            </p>
-            <NetworkCatalogTableSkeleton columnCount={canManage ? 9 : 8} />
-          </section>
-        ) : !loadError && networks.length === 0 ? (
-          <PortalEmptyState
-            icon={NetworkIcon}
+        {!isLoading && !loadError && networks.length === 0 ? (
+          <EmptyState
+            variant="embedded"
+            icon={<NetworkIcon />}
             title={
               hasFilters
                 ? 'No hay redes para este filtro.'
                 : 'Todavía no hay redes IPv4 registradas.'
             }
-            description={
+            message={
               hasFilters
                 ? 'Ajusta la búsqueda o limpia los filtros para consultar otras redes.'
                 : 'Registra una red para organizar sus direcciones asignables.'
             }
             action={
               hasFilters ? (
-                <Button
-                  type="button"
-                  variant="secondary"
-                  className="min-h-11"
-                  onClick={query.clearFilters}
-                >
+                <Button type="button" variant="secondary" onClick={query.clearFilters}>
                   Limpiar filtros
                 </Button>
               ) : canManage ? (
-                <Button type="button" variant="primary" className="min-h-11" onClick={openCreate}>
+                <Button type="button" variant="primary" onClick={openCreate}>
                   Registrar red
                 </Button>
               ) : undefined
             }
           />
-        ) : networks.length > 0 ? (
-          <div className={portalDataTableShellClassName}>
-            <div
-              className="overflow-x-auto"
-              role="region"
-              aria-label="Tabla de redes IPv4"
-              tabIndex={0}
+        ) : isLoading || networks.length > 0 ? (
+          <>
+            <Table
+              caption="Tabla de redes IPv4"
+              wide
+              busy={isLoading}
+              busyLabel="Cargando redes IPv4"
             >
-              <table className="min-w-[1250px] w-full text-sm">
-                <thead>
-                  <tr className={portalDataTableHeadRowClassName}>
-                    <th scope="col" className={portalDataTableHeadClassName}>
-                      Red IPv4
-                    </th>
-                    <th scope="col" className={portalDataTableHeadClassName}>
-                      Router
-                    </th>
-                    <th scope="col" className={portalDataTableHeadClassName}>
-                      CIDR
-                    </th>
-                    <th scope="col" className={portalDataTableHeadClassName}>
-                      Gateway
-                    </th>
-                    <th scope="col" className={portalDataTableHeadClassName}>
-                      Rango asignable
-                    </th>
-                    <th scope="col" className={portalDataTableHeadClassName}>
-                      Método por defecto
-                    </th>
-                    <th scope="col" className={portalDataTableHeadClassName}>
-                      Estado
-                    </th>
-                    <th scope="col" className={portalDataTableHeadClassName}>
-                      Ocupación
-                    </th>
-                    {canManage ? (
-                      <th scope="col" className={portalDataTableHeadClassName}>
-                        Acciones
-                      </th>
-                    ) : null}
-                  </tr>
-                </thead>
-                <tbody className={portalDataTableBodyClassName}>
-                  {networks.map((network) => {
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Red IPv4</TableHead>
+                  <TableHead>Router</TableHead>
+                  <TableHead>CIDR</TableHead>
+                  <TableHead>Gateway</TableHead>
+                  <TableHead>Rango asignable</TableHead>
+                  <TableHead>Método por defecto</TableHead>
+                  <TableHead>Estado</TableHead>
+                  <TableHead>Ocupación</TableHead>
+                  {canManage ? <TableHead>Acciones</TableHead> : null}
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {isLoading && networks.length === 0 ? (
+                  <TableSkeletonRows columns={canManage ? 9 : 8} rows={5} />
+                ) : (
+                  networks.map((network) => {
                     const occupied = network.occupancy.reserved + network.occupancy.active;
-                    const meterMax = Math.max(1, network.occupancy.total);
-                    const meterValue = Math.min(occupied, meterMax);
+                    const total = Math.max(1, network.occupancy.total);
+                    const percent = Math.round((Math.min(occupied, total) / total) * 100);
                     return (
-                      <tr
-                        key={network.id}
-                        className={
-                          network.status === 'INACTIVE'
-                            ? portalDataTableInactiveRowClassName
-                            : undefined
-                        }
-                      >
-                        <th
-                          scope="row"
-                          className={`${portalDataTableCellClassName} text-left font-semibold text-gray-900 dark:text-white`}
-                        >
-                          {network.name}
-                        </th>
-                        <td className={portalDataTableCellClassName}>{network.routerName}</td>
-                        <td className={`${portalDataTableCellClassName} font-mono`}>
-                          {network.cidr}
-                        </td>
-                        <td className={`${portalDataTableCellClassName} font-mono`}>
-                          {network.gateway}
-                        </td>
-                        <td className={`${portalDataTableCellClassName} font-mono`}>
-                          {network.assignableFrom} – {network.assignableTo}
-                        </td>
-                        <td className={portalDataTableCellClassName}>
-                          {getControlMethodLabel(network.defaultControlMethod)}
-                        </td>
-                        <td className={portalDataTableCellClassName}>
+                      <TableRow key={network.id} inactive={network.status === 'INACTIVE'}>
+                        <TableCell rowHeader>
+                          <span className="font-semibold">{network.name}</span>
+                        </TableCell>
+                        <TableCell>{network.routerName}</TableCell>
+                        <TableCell>
+                          <span className="font-mono">{network.cidr}</span>
+                        </TableCell>
+                        <TableCell>
+                          <span className="font-mono">{network.gateway}</span>
+                        </TableCell>
+                        <TableCell>
+                          <span className="font-mono">
+                            {network.assignableFrom} – {network.assignableTo}
+                          </span>
+                        </TableCell>
+                        <TableCell>{getControlMethodLabel(network.defaultControlMethod)}</TableCell>
+                        <TableCell>
                           <Badge variant={getCatalogStatusVariant(network.status)}>
                             {getCatalogStatusLabel(network.status)}
                           </Badge>
-                        </td>
-                        <td className={`${portalDataTableCellClassName} min-w-56`}>
-                          <div className="space-y-2">
-                            <div
-                              role="meter"
-                              aria-label={`Ocupación de la red ${network.name}`}
-                              aria-valuemin={0}
-                              aria-valuemax={meterMax}
-                              aria-valuenow={meterValue}
-                              aria-valuetext={`${occupied} de ${network.occupancy.total} direcciones ocupadas; ${network.occupancy.free} libres`}
-                              className="h-2 overflow-hidden rounded-full bg-gray-200 dark:bg-dark-surface-4"
-                            >
-                              <div
-                                className="h-full rounded-full bg-iwana-primary"
-                                style={{
-                                  width: `${Math.min(100, (meterValue / meterMax) * 100)}%`,
-                                }}
-                              />
-                            </div>
-                            <p className="text-xs leading-5 text-gray-600 dark:text-gray-300">
+                        </TableCell>
+                        <TableCell className="min-w-56">
+                          <div className="space-y-2 py-2">
+                            <ProgressMeter
+                              compact
+                              value={percent}
+                              ariaLabel={`Ocupación de la red ${network.name}: ${occupied} de ${network.occupancy.total} direcciones ocupadas; ${network.occupancy.free} libres`}
+                            />
+                            <p className="text-xs leading-5 text-iwana-neutral-700 dark:text-iwana-neutral-400">
                               {occupied.toLocaleString('es-CO')} de{' '}
                               {network.occupancy.total.toLocaleString('es-CO')} ocupadas;{' '}
                               {network.occupancy.free.toLocaleString('es-CO')} libres
@@ -490,9 +424,9 @@ export function Ipv4NetworkCatalogClient() {
                               </span>
                             </p>
                           </div>
-                        </td>
+                        </TableCell>
                         {canManage ? (
-                          <td className={portalDataTableCellClassName}>
+                          <TableCell>
                             <div className="flex flex-wrap items-center gap-2">
                               <PortalActionHintButton
                                 type="button"
@@ -501,7 +435,7 @@ export function Ipv4NetworkCatalogClient() {
                                 aria-label={`Editar red ${network.name}`}
                                 hint="Editar"
                               >
-                                <Pencil className="h-4 w-4" aria-hidden="true" />
+                                <Pencil aria-hidden="true" />
                               </PortalActionHintButton>
                               <PortalActionHintButton
                                 type="button"
@@ -511,38 +445,40 @@ export function Ipv4NetworkCatalogClient() {
                                 aria-label={`${network.status === 'ACTIVE' ? 'Desactivar' : 'Activar'} red ${network.name}`}
                                 hint={network.status === 'ACTIVE' ? 'Desactivar' : 'Activar'}
                               >
-                                <ToggleLeft className="h-4 w-4" aria-hidden="true" />
+                                <ToggleLeft aria-hidden="true" />
                               </PortalActionHintButton>
                             </div>
-                          </td>
+                          </TableCell>
                         ) : null}
-                      </tr>
+                      </TableRow>
                     );
-                  })}
-                </tbody>
-              </table>
-            </div>
-            <PortalTablePager
-              page={meta.page ?? query.page}
-              pageCount={pageCount}
-              onPageChange={query.setPage}
-              from={from}
-              to={to}
-              total={meta.total}
-              resource={{ singular: 'red IPv4', plural: 'redes IPv4' }}
-              totalIsEstimate={meta.totalIsEstimate}
-              loading={isLoading}
-              pageSizeControl={
-                <PortalPageSizeSelect
-                  value={query.pageSize}
-                  onChange={query.setPageSize}
-                  disabled={isLoading}
-                />
-              }
-            />
-          </div>
+                  })
+                )}
+              </TableBody>
+            </Table>
+            {!isLoading && networks.length > 0 ? (
+              <TablePager
+                page={meta.page ?? query.page}
+                pageCount={pageCount}
+                onPageChange={query.setPage}
+                from={from}
+                to={to}
+                total={meta.total}
+                resource={{ singular: 'red IPv4', plural: 'redes IPv4' }}
+                totalIsEstimate={meta.totalIsEstimate}
+                loading={isLoading}
+                pageSizeControl={
+                  <TablePageSizeSelect
+                    value={query.pageSize}
+                    onChange={query.setPageSize}
+                    disabled={isLoading}
+                  />
+                }
+              />
+            ) : null}
+          </>
         ) : null}
-      </PortalPanel>
+      </Panel>
 
       <Ipv4NetworkDrawer
         open={drawerOpen}

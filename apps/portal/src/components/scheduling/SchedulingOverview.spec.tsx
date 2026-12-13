@@ -93,7 +93,10 @@ describe('SchedulingOverview', () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole('button', { name: /Abrir alerta Evento atrasado/i }));
+    // WCAG 2.5.3: el nombre accesible contiene el texto visible «Abrir detalle» (antes «Abrir alerta …»).
+    fireEvent.click(
+      screen.getByRole('button', { name: /Abrir detalle de la alerta Evento atrasado/i }),
+    );
     fireEvent.click(screen.getByRole('button', { name: /Evento Instalación GPON barrio norte/i }));
 
     expect(onSelectEvent).toHaveBeenCalledTimes(2);

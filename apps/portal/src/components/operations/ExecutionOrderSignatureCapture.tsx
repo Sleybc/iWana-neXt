@@ -1,8 +1,9 @@
 'use client';
 
 import { useEffect, useId, useRef, useState, type PointerEvent } from 'react';
-import { Button } from '@iwana/ui';
-import { PortalAlert } from '@/components/shared/portal-ui';
+import { Button, Alert, AlertTitle, useMarkTouched } from '@iwana/ui';
+
+import { AlertCircle } from 'lucide-react';
 
 // SLOT R2 — captura de la firma del cliente en el navegador.
 //
@@ -75,6 +76,7 @@ export function ExecutionOrderSignatureCapture({
   saveLabel = 'Guardar firma',
   label = 'Captura de firma del cliente',
 }: ExecutionOrderSignatureCaptureProps) {
+  const markTouched = useMarkTouched();
   const baseId = useId();
   const instructionsId = `${baseId}-instrucciones`;
   const statusId = `${baseId}-estado`;
@@ -118,6 +120,7 @@ export function ExecutionOrderSignatureCapture({
     if (event.pointerType === 'mouse' && event.button !== 0) return;
     const context = event.currentTarget.getContext('2d');
     if (!context) return;
+    markTouched();
     event.currentTarget.setPointerCapture?.(event.pointerId);
     const point = toCanvasPoint(event);
     context.lineWidth = STROKE_CSS_PX * point.scale;
@@ -221,7 +224,11 @@ export function ExecutionOrderSignatureCapture({
         >
           {status}
         </p>
-        {localError ? <PortalAlert variant="error" title={localError} live="assertive" /> : null}
+        {localError ? (
+          <Alert variant="error" icon={<AlertCircle />} live="assertive">
+            <AlertTitle>{localError}</AlertTitle>
+          </Alert>
+        ) : null}
         <div className="flex flex-wrap gap-2">
           <Button
             type="button"

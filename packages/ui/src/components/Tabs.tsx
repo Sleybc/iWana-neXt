@@ -2,6 +2,7 @@
 'use client';
 
 import * as React from 'react';
+import { Slot } from '@radix-ui/react-slot';
 import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from '../lib/utils';
 
@@ -74,15 +75,14 @@ function Tabs({
   );
 }
 
-function TabsList({ className, onKeyDown, ...props }: React.HTMLAttributes<HTMLDivElement>) {
-  const { variant } = useTabsContext('TabsList');
-  const listRef = React.useRef<HTMLDivElement | null>(null);
-
-  // Desborde (§3.8): con más pestañas que ancho, `data-fade-start` / `data-fade-end` atenúan solo
-  // el lado con contenido oculto; el CSS (`.iwana-tabs-fade`, globals.css) compone la máscara.
+/**
+ * Desborde (§3.8): con más pestañas que ancho, `data-fade-start` / `data-fade-end` atenúan solo
+ * el lado con contenido oculto; el CSS (`.iwana-tabs-fade`, globals.css) compone la máscara.
+ */
+function useOverflowFade(ref: React.RefObject<HTMLElement | null>, enabled: boolean) {
   React.useEffect(() => {
-    const list = listRef.current;
-    if (variant !== 'underline' || !list) return;
+    const list = ref.current;
+    if (!enabled || !list) return;
     const update = () => {
       const start = list.scrollLeft > 1;
       const end = list.scrollLeft + list.clientWidth < list.scrollWidth - 1;
@@ -97,7 +97,13 @@ function TabsList({ className, onKeyDown, ...props }: React.HTMLAttributes<HTMLD
       list.removeEventListener('scroll', update);
       observer?.disconnect();
     };
-  }, [variant]);
+  }, [ref, enabled]);
+}
+
+function TabsList({ className, onKeyDown, ...props }: React.HTMLAttributes<HTMLDivElement>) {
+  const { variant } = useTabsContext('TabsList');
+  const listRef = React.useRef<HTMLDivElement | null>(null);
+  useOverflowFade(listRef, variant === 'underline');
 
   return (
     <div
@@ -167,6 +173,25 @@ const tabsTriggerVariants = cva(
   },
 );
 
+/**
+ * Reserva del semibold (§3.8): la pestaña activa pasa a `font-semibold` y ensancha; una copia
+ * invisible en semibold, apilada en la misma celda, fija el ancho y evita que la fila salte.
+ * La copia es `aria-hidden` y de alto 0: no suma al nombre accesible ni al tabulador.
+ */
+function SemiboldReserve({ children }: { children: React.ReactNode }) {
+  return (
+    <span className="inline-grid">
+      <span className="col-start-1 row-start-1 inline-flex items-center gap-2">{children}</span>
+      <span
+        aria-hidden="true"
+        className="invisible col-start-1 row-start-1 inline-flex h-0 items-center gap-2 overflow-hidden font-semibold"
+      >
+        {children}
+      </span>
+    </span>
+  );
+}
+
 export interface TabsTriggerProps
   extends
     React.ButtonHTMLAttributes<HTMLButtonElement>,
@@ -233,7 +258,7 @@ const TabsTrigger = React.forwardRef<HTMLButtonElement, TabsTriggerProps>(
         }}
         {...props}
       >
-        {children}
+        {underline ? <SemiboldReserve>{children}</SemiboldReserve> : children}
         {hasIndicator && (
           <span className="absolute -right-0.5 -top-0.5 flex size-4 items-center justify-center rounded-full bg-error-600 text-[10px] font-bold text-white">
             <span className="sr-only">{indicatorLabel}</span>!
@@ -276,4 +301,71 @@ const TabsContent = React.forwardRef<HTMLDivElement, TabsContentProps>(
 );
 TabsContent.displayName = 'TabsContent';
 
-export { Tabs, TabsList, TabsTrigger, TabsContent, tabsTriggerVariants };
+export interface TabsNavProps extends React.HTMLAttributes<HTMLElement> {
+  /** Nombre de la región («Secciones de Operaciones»): obligatorio, una página puede tener varias. */
+  'aria-label': string;
+}
+
+/**
+ * Secciones por ruta (§3.8): `nav` con enlaces y `aria-current="page"` en el activo, sin
+ * `role=tablist`. Misma receta subrayada y mismo aviso de desborde que `Tabs variant="underline"`.
+ */
+function TabsNav({ className, children, ...props }: TabsNavProps) {
+  const listRef = React.useRef<HTMLElement | null>(null);
+  useOverflowFade(listRef, true);
+  return (
+    <nav
+      ref={listRef}
+      className={cn(
+        'iwana-tabs-fade no-scrollbar flex scroll-px-6 items-end gap-1 overflow-x-auto border-b border-line',
+        className,
+      )}
+      {...props}
+    >
+      {children}
+    </nav>
+  );
+}
+
+export interface TabsNavLinkProps extends React.AnchorHTMLAttributes<HTMLAnchorElement> {
+  /** Es la ruta actual: pone `aria-current="page"` y la receta de «Activa». */
+  active?: boolean;
+  /** Con `asChild` el hijo (p. ej. `next/link`) recibe la receta y los atributos. */
+  asChild?: boolean;
+}
+
+const TabsNavLink = React.forwardRef<HTMLAnchorElement, TabsNavLinkProps>(
+  ({ className, active = false, asChild = false, onFocus, ...props }, ref) => {
+    const Comp = asChild ? Slot : 'a';
+    const { children, ...rest } = props;
+    // Con `asChild` la reserva envuelve el contenido del hijo, que es quien pinta el texto.
+    const content =
+      asChild && React.isValidElement<{ children?: React.ReactNode }>(children) ? (
+        React.cloneElement(
+          children,
+          undefined,
+          <SemiboldReserve>{children.props.children}</SemiboldReserve>,
+        )
+      ) : children !== undefined ? (
+        <SemiboldReserve>{children}</SemiboldReserve>
+      ) : undefined;
+    return (
+      <Comp
+        ref={ref}
+        aria-current={active ? 'page' : undefined}
+        data-state={active ? 'active' : 'inactive'}
+        className={cn(tabsTriggerVariants({ variant: null, layout: 'underline' }), className)}
+        onFocus={(event: React.FocusEvent<HTMLAnchorElement>) => {
+          onFocus?.(event);
+          event.currentTarget.scrollIntoView?.({ inline: 'nearest', block: 'nearest' });
+        }}
+        {...rest}
+      >
+        {content}
+      </Comp>
+    );
+  },
+);
+TabsNavLink.displayName = 'TabsNavLink';
+
+export { Tabs, TabsList, TabsTrigger, TabsContent, TabsNav, TabsNavLink, tabsTriggerVariants };

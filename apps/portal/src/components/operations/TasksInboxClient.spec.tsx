@@ -406,7 +406,7 @@ describe('TasksInboxClient', () => {
       render(<TasksInboxClient />);
       await screen.findByRole('heading', { name: 'Tarea operativa 9' });
 
-      const close = screen.getByRole('button', { name: 'Cerrar' });
+      const close = screen.getByRole('button', { name: 'Cerrar detalle de la tarea' });
       expect(close).toHaveClass('min-h-11', 'min-w-11');
 
       await user.click(close);
@@ -435,11 +435,11 @@ describe('TasksInboxClient', () => {
       await screen.findByRole('heading', { name: 'Tarea operativa 9' });
       expect(tasksApi.get).toHaveBeenCalledTimes(1);
 
-      await user.click(screen.getByRole('button', { name: 'Cerrar' }));
+      await user.click(screen.getByRole('button', { name: 'Cerrar detalle de la tarea' }));
       rerender(<TasksInboxClient />);
 
       await waitFor(() => {
-        expect(document.getElementById('tasks-results')).toHaveFocus();
+        expect(screen.getByRole('heading', { name: 'Bandeja de tareas' })).toHaveFocus();
       });
       expect(tasksApi.get).toHaveBeenCalledTimes(1);
       expect(screen.queryByRole('heading', { name: 'Tarea operativa 9' })).not.toBeInTheDocument();
@@ -463,10 +463,10 @@ describe('TasksInboxClient', () => {
       render(<TasksInboxClient />);
       await screen.findByRole('heading', { name: 'Tarea operativa 9' });
 
-      await user.click(screen.getByRole('button', { name: 'Cerrar' }));
+      await user.click(screen.getByRole('button', { name: 'Cerrar detalle de la tarea' }));
 
       await waitFor(() => {
-        expect(document.getElementById('tasks-results')).toHaveFocus();
+        expect(screen.getByRole('heading', { name: 'Bandeja de tareas' })).toHaveFocus();
       });
     });
 
@@ -478,7 +478,7 @@ describe('TasksInboxClient', () => {
       await user.click(rowButton);
       await screen.findByRole('heading', { name: 'Tarea operativa 1' });
 
-      await user.click(screen.getByRole('button', { name: 'Cerrar' }));
+      await user.click(screen.getByRole('button', { name: 'Cerrar detalle de la tarea' }));
 
       await waitFor(() => {
         expect(rowButton).toHaveFocus();

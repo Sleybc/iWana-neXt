@@ -1,9 +1,9 @@
 'use client';
 
 import { useEffect, useState, type FormEvent } from 'react';
+import { OperationsLoadMore } from './OperationsLoadMore';
 import type { ExecutionOrderActivity, RegisterActivityCommand } from '@iwana/shared';
-import { Button, Input, Select } from '@iwana/ui';
-import { PortalEmptyState, PortalTablePagination } from '@/components/shared/portal-ui';
+import { Alert, AlertDescription, Button, EmptyState, Input, Select } from '@iwana/ui';
 import { collectionCountLabel } from './execution-order-collections';
 import { canInteract } from './execution-order-moment';
 import type {
@@ -11,6 +11,7 @@ import type {
   ExecutionOrderHistorySlotProps,
 } from './execution-order-slots';
 import { formatTaskDateTime } from './operations-labels';
+import { AlertCircle, Info } from 'lucide-react';
 
 // B0 — acción ACTIVITY completa (encargo §2.4): variante `activity` de la hoja
 // con `activityType` preseleccionado desde el requisito y su historial bajo el
@@ -200,9 +201,11 @@ export function ExecutionOrderActivityHistory({
           </p>
         ) : null}
         {requirementActivities.length === 0 ? (
-          <PortalEmptyState
+          <EmptyState
+            variant="block"
+            icon={<Info />}
             title="Todavía no hay actividades registradas"
-            description="Registra el trabajo realizado para conservar la trazabilidad de la ejecución."
+            message="Registra el trabajo realizado para conservar la trazabilidad de la ejecución."
           />
         ) : (
           requirementActivities.map((activity) => {
@@ -311,31 +314,38 @@ export function ExecutionOrderActivityHistory({
                       </div>
                     )}
                     {isDeleting && (
-                      <div className="mt-3 rounded-lg border border-red-200 bg-red-50 p-3 dark:border-red-800 dark:bg-red-900/20">
-                        <p className="text-sm text-red-800 dark:text-red-200">
+                      <Alert
+                        variant="error"
+                        icon={<AlertCircle />}
+                        live="off"
+                        className="mt-3"
+                        action={
+                          <div className="flex gap-2">
+                            <Button
+                              type="button"
+                              variant="softDestructive"
+                              size="sm"
+                              disabled={isSubmitting}
+                              onClick={() => void confirmDelete(activity.id)}
+                            >
+                              Confirmar
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              disabled={isSubmitting}
+                              onClick={() => setDeletingId(null)}
+                            >
+                              Cancelar
+                            </Button>
+                          </div>
+                        }
+                      >
+                        <AlertDescription>
                           ¿Eliminar este trabajo realizado? Esta acción no se puede deshacer.
-                        </p>
-                        <div className="mt-2 flex gap-2">
-                          <Button
-                            type="button"
-                            variant="softDestructive"
-                            size="sm"
-                            disabled={isSubmitting}
-                            onClick={() => void confirmDelete(activity.id)}
-                          >
-                            Confirmar
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            disabled={isSubmitting}
-                            onClick={() => setDeletingId(null)}
-                          >
-                            Cancelar
-                          </Button>
-                        </div>
-                      </div>
+                        </AlertDescription>
+                      </Alert>
                     )}
                   </>
                 )}
@@ -343,7 +353,7 @@ export function ExecutionOrderActivityHistory({
             );
           })
         )}
-        <PortalTablePagination
+        <OperationsLoadMore
           hasMore={activitiesMeta?.hasMore === true}
           onLoadMore={() => void onLoadMoreActivities()}
           loading={isLoadingMoreActivities}

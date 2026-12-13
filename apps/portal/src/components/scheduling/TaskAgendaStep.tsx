@@ -3,12 +3,20 @@
 import { useEffect, useId, useMemo, useState } from 'react';
 import type { UseFormReturn } from 'react-hook-form';
 import { Controller } from 'react-hook-form';
-import { Button, DatePicker, Input, Select } from '@iwana/ui';
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Button,
+  DatePicker,
+  Input,
+  Select,
+  useMarkTouched,
+} from '@iwana/ui';
 import { WfmWorkType } from '@iwana/shared';
-import { Clock3 } from 'lucide-react';
+import { AlertTriangle, Clock3, Info } from 'lucide-react';
 import type { EligibleAssignee, WfmScheduleRecommendation } from '@/lib/api-client';
 import { wfmApi } from '@/lib/api-client';
-import { PortalAlert } from '@/components/shared/portal-ui';
 import {
   WFM_WORK_TYPE_OPTIONS,
   buildTechnicianOptions,
@@ -36,6 +44,7 @@ export interface TaskAgendaStepProps {
 }
 
 export function TaskAgendaStep({ form, technicians }: TaskAgendaStepProps) {
+  const markTouched = useMarkTouched();
   const {
     register,
     control,
@@ -197,7 +206,10 @@ export function TaskAgendaStep({ form, technicians }: TaskAgendaStepProps) {
                 type="button"
                 variant={durationMode === 'quick' ? 'primary' : 'ghost'}
                 size="sm"
-                onClick={() => setDurationMode('quick')}
+                onClick={() => {
+                  markTouched();
+                  setDurationMode('quick');
+                }}
               >
                 Rápida
               </Button>
@@ -205,7 +217,10 @@ export function TaskAgendaStep({ form, technicians }: TaskAgendaStepProps) {
                 type="button"
                 variant={durationMode === 'custom' ? 'primary' : 'ghost'}
                 size="sm"
-                onClick={() => setDurationMode('custom')}
+                onClick={() => {
+                  markTouched();
+                  setDurationMode('custom');
+                }}
               >
                 Personalizada
               </Button>
@@ -223,6 +238,7 @@ export function TaskAgendaStep({ form, technicians }: TaskAgendaStepProps) {
                     variant={isActive ? 'primary' : 'secondary'}
                     size="sm"
                     onClick={() => {
+                      markTouched();
                       setValue('durationMinutes', option.minutes, {
                         shouldDirty: true,
                         shouldValidate: true,
@@ -289,27 +305,30 @@ export function TaskAgendaStep({ form, technicians }: TaskAgendaStepProps) {
           readOnly
           startIcon={<Clock3 className="h-4 w-4" />}
           helperText="Se calcula automáticamente a partir de la duración."
-          className="bg-iwana-surface-soft font-medium text-gray-700"
         />
 
         {scheduleWorkType === WfmWorkType.INSTALLATION && operatingWindowError && (
-          <PortalAlert
-            variant="warning"
-            title="No fue posible resolver la ventana operativa"
-            description={operatingWindowError}
-          />
+          <Alert variant="warning" icon={<AlertTriangle />} live="polite">
+            <AlertTitle>No fue posible resolver la ventana operativa</AlertTitle>
+            <AlertDescription>{operatingWindowError}</AlertDescription>
+          </Alert>
         )}
 
         {scheduleWorkType === WfmWorkType.INSTALLATION &&
           !operatingWindowError &&
           operatingWindowMessage && (
-            <PortalAlert
-              variant={operatingWindow?.status === 'OPEN' ? 'info' : 'warning'}
-              title={
-                operatingWindow?.status === 'OPEN' ? 'Ventana operativa aplicada' : 'Fecha cerrada'
-              }
-              description={operatingWindowMessage}
-            />
+            <Alert
+              variant={operatingWindow?.status === 'OPEN' ? 'neutral' : 'warning'}
+              icon={operatingWindow?.status === 'OPEN' ? <Info /> : <AlertTriangle />}
+              live="polite"
+            >
+              <AlertTitle>
+                {operatingWindow?.status === 'OPEN'
+                  ? 'Ventana operativa aplicada'
+                  : 'Fecha cerrada'}
+              </AlertTitle>
+              <AlertDescription>{operatingWindowMessage}</AlertDescription>
+            </Alert>
           )}
       </section>
 

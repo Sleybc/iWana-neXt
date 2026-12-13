@@ -2,9 +2,17 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { ExecutionOrderResult, WfmWorkType } from '@iwana/shared';
-import { Button, OperationalSidePeek, SkeletonBlock } from '@iwana/ui';
+import {
+  Button,
+  OperationalSidePeek,
+  SkeletonBlock,
+  Alert,
+  AlertTitle,
+  AlertDescription,
+  EmptyState,
+} from '@iwana/ui';
 import { NETWORK_PROVISIONING_COPY } from '@/components/network/network-provisioning-labels';
-import { PortalAlert, PortalEmptyState } from '@/components/shared/portal-ui';
+
 import { ExecutionOrderProvisioningBody } from './ExecutionOrderProvisioningPanel';
 import { ExecutionOrderCloseSection } from './ExecutionOrderCloseSection';
 import { ExecutionOrderCommitmentSection } from './ExecutionOrderCommitmentSection';
@@ -24,6 +32,7 @@ import { requirementKindLabel } from './execution-order-requirements';
 import { syncCopy, toSummarySyncState } from './execution-order-sync-copy';
 import { useExecutionOrderCloseForm } from './use-execution-order-close-form';
 import { useExecutionOrderProvisioning } from './use-execution-order-provisioning';
+import { AlertCircle, Info, CheckCircle2, AlertTriangle } from 'lucide-react';
 
 /**
  * Contenedor por momento del expediente de OT (B0, Ola 2b).
@@ -152,6 +161,11 @@ export function ExecutionOrderMomentContainer(props: ExecutionOrderDrawerProps) 
       open={open}
       onOpenChange={(next) => !next && onClose()}
       title={forbidden ? 'Orden de trabajo' : (order?.number ?? 'Orden')}
+      // El × cierra el detalle; «Cerrar OT» (botón del cierre) finaliza la orden. Con el nombre por
+      // defecto, «Cerrar {número}» se leía casi igual y un lector de pantalla los confundía.
+      closeLabel={
+        forbidden || !order ? 'Cerrar detalle de la orden' : `Cerrar detalle de ${order.number}`
+      }
       description="Consulta los requisitos y registra el trabajo realizado en la orden"
       size="wide"
       busy={isSubmitting}
@@ -182,10 +196,10 @@ export function ExecutionOrderMomentContainer(props: ExecutionOrderDrawerProps) 
         </div>
       ) : !order ? (
         error ? (
-          <PortalAlert
+          <Alert
             variant="error"
-            title="No pudimos cargar esta orden"
-            description={error}
+            icon={<AlertCircle />}
+            live="polite"
             action={
               onRefreshDetail ? (
                 <Button type="button" onClick={() => void onRefreshDetail()}>
@@ -193,52 +207,57 @@ export function ExecutionOrderMomentContainer(props: ExecutionOrderDrawerProps) 
                 </Button>
               ) : undefined
             }
-          />
+          >
+            <AlertTitle>No pudimos cargar esta orden</AlertTitle>
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
         ) : (
-          <PortalEmptyState
+          <EmptyState
+            variant="block"
+            icon={<Info />}
             title="Sin orden seleccionada"
-            description="Abre una orden de trabajo desde Agenda u Operaciones."
+            message="Abre una orden de trabajo desde Agenda u Operaciones."
           />
         )
       ) : forbidden ? (
-        <PortalAlert
-          variant="info"
-          title="Sin acceso"
-          description="No tienes acceso a esta orden."
-        />
+        <Alert variant="primary" icon={<Info />} live="polite">
+          <AlertTitle>Sin acceso</AlertTitle>
+          <AlertDescription>No tienes acceso a esta orden.</AlertDescription>
+        </Alert>
       ) : (
         <div className="space-y-3">
           {error && !selectedAction && error !== NETWORK_PROVISIONING_COPY.closureGateIncomplete ? (
-            <PortalAlert
-              variant="error"
-              title="No fue posible completar la operación"
-              description={error}
-              action={refreshAction}
-            />
+            <Alert variant="error" icon={<AlertCircle />} live="polite" action={refreshAction}>
+              <AlertTitle>No fue posible completar la operación</AlertTitle>
+              <AlertDescription>{error}</AlertDescription>
+            </Alert>
           ) : null}
 
           {successMessage ? (
-            <PortalAlert
-              variant="success"
-              title="Operación completada"
-              description={successMessage}
-            />
+            <Alert variant="success" icon={<CheckCircle2 />} live="polite">
+              <AlertTitle>Operación completada</AlertTitle>
+              <AlertDescription>{successMessage}</AlertDescription>
+            </Alert>
           ) : null}
 
           {offline && (
-            <PortalAlert
-              variant="warning"
-              title="Sin conexión"
-              description="Sin conexión; vuelve a intentar cuando recuperes la red."
-            />
+            <Alert variant="warning" icon={<AlertTriangle />} live="polite">
+              <AlertTitle>Sin conexión</AlertTitle>
+              <AlertDescription>
+                Sin conexión; vuelve a intentar cuando recuperes la red.
+              </AlertDescription>
+            </Alert>
           )}
 
           {order.syncState !== 'IN_SYNC' && (
-            <PortalAlert
+            <Alert
               variant={order.syncState === 'FAILED' ? 'error' : 'warning'}
-              title="Sincronización"
-              description={`${syncCopy(toSummarySyncState(order.syncState))}. Solo puedes consultar o actualizar el detalle.`}
-            />
+              icon={order.syncState === 'FAILED' ? <AlertCircle /> : <AlertTriangle />}
+              live="polite"
+            >
+              <AlertTitle>Sincronización</AlertTitle>
+              <AlertDescription>{`${syncCopy(toSummarySyncState(order.syncState))}. Solo puedes consultar o actualizar el detalle.`}</AlertDescription>
+            </Alert>
           )}
 
           <ExecutionOrderSummary
@@ -322,19 +341,22 @@ export function ExecutionOrderMomentContainer(props: ExecutionOrderDrawerProps) 
               </div>
             )}
           {!template && (
-            <PortalEmptyState
+            <EmptyState
+              variant="block"
+              icon={<Info />}
               title="Requisitos no disponibles"
-              description="Revisa la plantilla aplicada antes de cerrar la orden."
+              message="Revisa la plantilla aplicada antes de cerrar la orden."
               action={refreshAction}
             />
           )}
           {evidenceState === 'unavailable' &&
             !template?.requirements.some((requirement) => requirement.kind === 'EVIDENCE') && (
-              <PortalAlert
-                variant="warning"
-                title="Evidencias no disponibles"
-                description="No pudimos consultar las evidencias en este momento."
-              />
+              <Alert variant="warning" icon={<AlertTriangle />} live="polite">
+                <AlertTitle>Evidencias no disponibles</AlertTitle>
+                <AlertDescription>
+                  No pudimos consultar las evidencias en este momento.
+                </AlertDescription>
+              </Alert>
             )}
 
           <ExecutionOrderCloseSection

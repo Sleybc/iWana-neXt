@@ -1,9 +1,8 @@
 'use client';
 
 import { AlertTriangle } from 'lucide-react';
-import { Badge, Button } from '@iwana/ui';
+import { Badge, Button, EmptyState, Panel } from '@iwana/ui';
 import type { WfmDashboardAlert } from '@/lib/api-client';
-import { PortalEmptyState, PortalPanel } from '@/components/shared/portal-ui';
 import {
   formatWfmDateTime,
   getDashboardAlertSeverityLabel,
@@ -14,7 +13,6 @@ interface SchedulingAlertRailProps {
   alerts: WfmDashboardAlert[];
   onOpenEvent: (eventId: string) => void;
   onFilterTechnician: (technicianId: string) => void;
-  eyebrow?: string;
   title?: string;
   description?: string;
 }
@@ -23,17 +21,17 @@ export function SchedulingAlertRail({
   alerts,
   onOpenEvent,
   onFilterTechnician,
-  eyebrow = 'Alertas',
   title = 'Alertas de agenda',
   description = 'Alertas calculadas con la información disponible sobre horarios, carga y seguimiento.',
 }: SchedulingAlertRailProps) {
   return (
-    <PortalPanel eyebrow={eyebrow} title={title} description={description}>
+    <Panel title={title} description={description}>
       {alerts.length === 0 ? (
-        <PortalEmptyState
+        <EmptyState
+          variant="embedded"
+          icon={<AlertTriangle />}
           title="Sin alertas activas"
-          description="No hay atrasos, borradores inmediatos ni saturación alta en la ventana actual."
-          icon={AlertTriangle}
+          message="No hay atrasos, borradores inmediatos ni saturación alta en la ventana actual."
         />
       ) : (
         <div className="space-y-3">
@@ -64,7 +62,7 @@ export function SchedulingAlertRail({
                     type="button"
                     variant="secondary"
                     onClick={() => onOpenEvent(alert.eventId as string)}
-                    aria-label={`Abrir alerta ${alert.title}`}
+                    aria-label={`Abrir detalle de la alerta ${alert.title}`}
                   >
                     Abrir detalle
                   </Button>
@@ -83,6 +81,6 @@ export function SchedulingAlertRail({
           ))}
         </div>
       )}
-    </PortalPanel>
+    </Panel>
   );
 }

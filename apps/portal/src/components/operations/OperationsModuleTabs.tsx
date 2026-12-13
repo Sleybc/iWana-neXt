@@ -3,12 +3,8 @@
 // reales `<Link>`, no Tabs de Radix — cada pestaña es una ruta que debe poder
 // abrirse en pestaña nueva, compartirse y prerenderizarse.
 //
-// D-A4 (directriz vinculante): composición shell (`portalModuleTabsShellClassName`)
-// + track (`portalModuleTabsTrackClassName`) + trigger píldora
-// (`portalModuleTabTriggerClassName`) con `data-state="active"` fijado
-// manualmente en el enlace activo — con `<Link>` real no hay `data-state` de
-// Radix. NO se mezcla `portalTabActiveClassName` (gramática de subrayado de
-// tabs de recurso: duplicaría y contradiría la señal activa de la píldora).
+// Receta subrayada del DS (`TabsNav`, §3.8); `aria-current` y el estado activo los pone
+// el primitive a partir de `active`.
 //
 // Una pestaña que el usuario no puede abrir no se pinta (no se pinta
 // deshabilitada); la activa lleva `aria-current="page"`.
@@ -16,6 +12,7 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { TabsNav, TabsNavLink } from '@iwana/ui';
 import type { AccessPermissionKey } from '@iwana/shared';
 import {
   EXECUTION_ORDERS_READ_PERMISSIONS,
@@ -23,11 +20,6 @@ import {
   hasAnyOf,
 } from '@/components/access-control/permission-groups';
 import { usePermissions } from '@/components/access-control/permissions-context';
-import {
-  portalModuleTabTriggerClassName,
-  portalModuleTabsShellClassName,
-  portalModuleTabsTrackClassName,
-} from '@/components/shared/portal-ui';
 
 interface OperationsModuleTab {
   href: string;
@@ -69,23 +61,16 @@ export function OperationsModuleTabs() {
   }
 
   return (
-    <nav aria-label="Secciones de Operaciones" className={portalModuleTabsShellClassName}>
-      <div className={portalModuleTabsTrackClassName}>
-        {permittedTabs.map((tab) => {
-          const active = pathname === tab.href || pathname.startsWith(`${tab.href}/`);
-          return (
-            <Link
-              key={tab.href}
-              href={tab.href}
-              aria-current={active ? 'page' : undefined}
-              data-state={active ? 'active' : undefined}
-              className={portalModuleTabTriggerClassName}
-            >
-              {tab.label}
-            </Link>
-          );
-        })}
-      </div>
-    </nav>
+    <TabsNav aria-label="Secciones de Operaciones">
+      {permittedTabs.map((tab) => (
+        <TabsNavLink
+          key={tab.href}
+          asChild
+          active={pathname === tab.href || pathname.startsWith(`${tab.href}/`)}
+        >
+          <Link href={tab.href}>{tab.label}</Link>
+        </TabsNavLink>
+      ))}
+    </TabsNav>
   );
 }

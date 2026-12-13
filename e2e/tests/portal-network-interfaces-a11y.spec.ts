@@ -18,6 +18,7 @@ import type {
 } from '@iwana/shared';
 import { evidenceDir } from './helpers/evidence';
 import { seedPortalSession } from './helpers/portal-session';
+import { expectShellInert } from './helpers/shell-inert';
 
 const TENANT_SLUG = 'tenant-mod13-interface-e2e';
 const USER_ID = 'user-mod13-e2e';
@@ -620,6 +621,94 @@ test.describe('MOD13 · interfaces IPv4, pausa de reservas y accesibilidad', () 
     expect(axe.violations, JSON.stringify(axe.violations, null, 2)).toEqual([]);
   });
 
+  test('ola 4 · capas de Red: el detalle y el drawer del catálogo inertan el shell y devuelven el foco', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await installMocks(page);
+    await page.goto('/dashboard/network/routers');
+    await expectShellInert(page, false);
+
+    // Detalle del router (`OperationalSidePeek`).
+    const openButton = page.getByRole('button', { name: `Ver router ${router.name}`, exact: true });
+    await expect(openButton).toBeVisible();
+    await openButton.focus();
+    await page.keyboard.press('Enter');
+    const detail = page.getByRole('dialog', { name: router.name });
+    await expect(detail).toBeVisible();
+    await expectShellInert(page, true);
+    await detail.getByRole('button', { name: `Cerrar ${router.name}`, exact: true }).click();
+    await expect(detail).toHaveCount(0);
+    await expectShellInert(page, false);
+    await expect(openButton).toBeFocused();
+
+    // Drawer del catálogo (`NetworkCatalogDrawerFrame`, antes emisor del evento del portal).
+    const registerButton = page
+      .getByRole('button', { name: 'Registrar router', exact: true })
+      .first();
+    await registerButton.focus();
+    await page.keyboard.press('Enter');
+    const drawer = page.getByRole('dialog', { name: 'Registrar router' });
+    await expect(drawer).toBeVisible();
+    await expectShellInert(page, true);
+    await page.keyboard.press('Escape');
+    await expect(drawer).toHaveCount(0);
+    await expectShellInert(page, false);
+    await expect(registerButton).toBeFocused();
+  });
+
+  test('ola 4 · A3: el catálogo de routers expone una sola copia (tarjetas a 390 px, tabla a 1280 px) y deja «Ver router» al alcance', async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    await installMocks(page);
+    const cdp = await page.context().newCDPSession(page);
+    // Árbol de accesibilidad del navegador (CDP): `display: none` deja el nodo ignorado.
+    const exposedByName = async (role: string, name: string) => {
+      const { nodes } = await cdp.send('Accessibility.getFullAXTree');
+      return nodes.filter(
+        (node) => !node.ignored && node.role?.value === role && node.name?.value === name,
+      ).length;
+    };
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/dashboard/network/routers');
+    const mobileOpen = page.getByRole('button', {
+      name: `Ver router ${router.name}`,
+      exact: true,
+    });
+    await expect(mobileOpen).toBeVisible();
+    expect(await exposedByName('list', 'Routers')).toBe(1);
+    expect(await exposedByName('table', 'Tabla de routers')).toBe(0);
+    expect(await exposedByName('button', `Ver router ${router.name}`)).toBe(1);
+    const box = await mobileOpen.boundingBox();
+    expect(box && box.x >= 0 && box.x + box.width <= 390, '«Ver router» cabe en 390 px').toBe(true);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+      'sin desplazamiento horizontal de la página a 390 px',
+    ).toBe(true);
+
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await expect(page.getByRole('table', { name: 'Tabla de routers' })).toBeVisible();
+    expect(await exposedByName('table', 'Tabla de routers')).toBe(1);
+    expect(await exposedByName('list', 'Routers')).toBe(0);
+    expect(await exposedByName('button', `Ver router ${router.name}`)).toBe(1);
+    const lastHeader = page.getByRole('columnheader').last();
+    const headerBox = await lastHeader.boundingBox();
+    const scroller = await page
+      .getByRole('table', { name: 'Tabla de routers' })
+      .evaluate((table) => {
+        const node = table.parentElement as HTMLElement;
+        const rect = node.getBoundingClientRect();
+        return { overflow: node.scrollWidth - node.clientWidth, right: rect.right };
+      });
+    expect(
+      scroller.overflow,
+      'la tabla cabe a 1280 px sin desplazamiento lateral',
+    ).toBeLessThanOrEqual(0);
+    expect(headerBox && headerBox.x + headerBox.width <= scroller.right + 1).toBe(true);
+  });
+
   for (const theme of ['light', 'dark'] as const) {
     test(`PENDING ${theme}: el formulario de interfaz anuncia validación y pasa axe`, async ({
       page,
@@ -643,7 +732,10 @@ test.describe('MOD13 · interfaces IPv4, pausa de reservas y accesibilidad', () 
         'aria-describedby',
         'router-interface-create-kind-error',
       );
-      await expect(dialog.getByRole('alert')).toHaveText('Selecciona una clase de interfaz.');
+      // Los campos del DS anuncian su propio error: el nombre vacío también es un alert, así que se filtra el de la clase.
+      await expect(
+        dialog.getByRole('alert').filter({ hasText: 'Selecciona una clase de interfaz.' }),
+      ).toHaveText('Selecciona una clase de interfaz.');
       expect(state.interfaceAddressMutationRequests).toBe(0);
       expect(state.unhandledMod13Requests).toEqual([]);
 

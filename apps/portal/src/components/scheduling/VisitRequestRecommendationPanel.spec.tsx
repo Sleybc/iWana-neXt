@@ -9,6 +9,7 @@ import {
 import { useState, type ComponentProps } from 'react';
 import type { InternalUser, WfmScheduleRecommendation } from '@/lib/api-client';
 import type { MatrixManualScheduleDraft } from './matrix-scheduling-selection';
+import { pressVeil } from '@/test-utils/layer-veil';
 import { VisitRequestRecommendationPanel } from './VisitRequestRecommendationPanel';
 
 const useOperatingWindowMock = jest.fn();
@@ -610,5 +611,71 @@ describe('VisitRequestRecommendationPanel - agenda manual', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Cerrar María Gómez' }));
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  // Ola 4 · B6 (encargo 7): en `peek` el velo cierra salvo que la capa esté tocada; estos botones
+  // cambian valores sin evento `input`/`change` y deben marcarla.
+  describe('presentación peek: el velo no descarta lo elegido con botones', () => {
+    function renderPeek(onClose: () => void) {
+      render(
+        <VisitRequestRecommendationPanel
+          {...buildPanelProps({ presentation: 'peek', open: true, onClose })}
+        />,
+      );
+      fireEvent.click(screen.getByRole('button', { name: /Prefiero agendar manualmente/i }));
+    }
+
+    it('control: sin tocar nada, el velo sí cierra el peek', () => {
+      const onClose = jest.fn();
+      renderPeek(onClose);
+
+      pressVeil();
+
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ['una duración rápida', '1 h'],
+      ['el modo personalizado', 'Personalizada'],
+    ])('tras elegir %s', async (_name, label) => {
+      const onClose = jest.fn();
+      renderPeek(onClose);
+      fireEvent.click(await screen.findByRole('button', { name: label }));
+
+      pressVeil();
+
+      expect(onClose).not.toHaveBeenCalled();
+    });
+
+    it('tras elegir una hora sugerida', async () => {
+      const onClose = jest.fn();
+      // El borrador de la matriz trae técnico y fecha sin pasar por un Select (que ya marca solo).
+      const draft: MatrixManualScheduleDraft = {
+        technicianId: 'tech-1',
+        date: '2026-07-15',
+        dayLabel: 'Miércoles 15 de julio',
+        availabilityLabel: 'Libre',
+        riskMessages: [],
+        startTime: '09:00',
+        duration: '120',
+        source: 'manual',
+      };
+      render(
+        <VisitRequestRecommendationPanel
+          {...buildPanelProps({
+            presentation: 'peek',
+            open: true,
+            onClose,
+            matrixCellSelection: draft,
+            manualSelectionDraft: draft,
+          })}
+        />,
+      );
+      fireEvent.click(await screen.findByRole('button', { name: '10:00' }));
+
+      pressVeil();
+
+      expect(onClose).not.toHaveBeenCalled();
+    });
   });
 });

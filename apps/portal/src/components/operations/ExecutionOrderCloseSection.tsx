@@ -1,10 +1,21 @@
 'use client';
 
-import { Camera, CheckCircle2 } from 'lucide-react';
+import { Camera, CheckCircle2, AlertCircle, AlertTriangle } from 'lucide-react';
 import { ExecutionOrderResult } from '@iwana/shared';
 import type { ExecutionOrderTemplateVersion } from '@iwana/shared';
-import { Badge, Button, Input, Select } from '@iwana/ui';
-import { PortalAlert } from '@/components/shared/portal-ui';
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Badge,
+  Button,
+  Input,
+  RadioCardGroup,
+  Select,
+  cn,
+  toneTextVariants,
+} from '@iwana/ui';
+
 import { NETWORK_PROVISIONING_COPY } from '@/components/network/network-provisioning-labels';
 import type { NonRealizationCause } from '@/lib/api-client';
 import type { ExecutionOrderDetailResponse } from '@/lib/api-client';
@@ -76,11 +87,10 @@ export function ExecutionOrderCloseSection({
       </h3>
 
       {closureGateError ? (
-        <PortalAlert
+        <Alert
           variant="error"
+          icon={<AlertCircle />}
           live="assertive"
-          title="No se puede cerrar la instalación"
-          description={NETWORK_PROVISIONING_COPY.closureGateIncomplete}
           action={
             onReviewProvisioning ? (
               <Button
@@ -93,12 +103,15 @@ export function ExecutionOrderCloseSection({
               </Button>
             ) : undefined
           }
-        />
+        >
+          <AlertTitle>No se puede cerrar la instalación</AlertTitle>
+          <AlertDescription>{NETWORK_PROVISIONING_COPY.closureGateIncomplete}</AlertDescription>
+        </Alert>
       ) : provisioningRequired && !provisioningCertified && provisioningStatusKnown ? (
-        <PortalAlert
+        <Alert
           variant="warning"
-          title="Aprovisionamiento certificado pendiente"
-          description="Completa la certificación antes de cerrar esta instalación ejecutada."
+          icon={<AlertTriangle />}
+          live="polite"
           action={
             onReviewProvisioning ? (
               <Button
@@ -111,7 +124,12 @@ export function ExecutionOrderCloseSection({
               </Button>
             ) : undefined
           }
-        />
+        >
+          <AlertTitle>Aprovisionamiento certificado pendiente</AlertTitle>
+          <AlertDescription>
+            Completa la certificación antes de cerrar esta instalación ejecutada.
+          </AlertDescription>
+        </Alert>
       ) : null}
 
       {terminal ? (
@@ -159,43 +177,27 @@ export function ExecutionOrderCloseSection({
           />
           {form.isNotExecuted && nonRealizationCauses && nonRealizationCauses.length > 0 && (
             <div className="space-y-3 rounded-xl border border-dashed border-gray-300 p-3 dark:border-dark-border">
-              <p className="text-sm font-medium text-gray-700 dark:text-gray-200">
-                Causa de la visita no realizada
-              </p>
-              <p className="text-xs text-gray-500 dark:text-gray-400">
+              <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
                 Elige la causa antes de confirmar el cierre. Es obligatoria para conservar la
                 trazabilidad.
               </p>
-              <div className="grid gap-2 sm:grid-cols-2">
-                {nonRealizationCauses.map((cause) => {
-                  const isSelected = cause.id === form.selectedNonRealizationCauseId;
-                  return (
-                    <button
-                      key={cause.id}
-                      type="button"
-                      aria-pressed={isSelected}
-                      disabled={isSubmitting}
-                      onClick={() => form.setSelectedNonRealizationCauseId(cause.id)}
-                      className={`min-h-[44px] rounded-xl border p-3 text-left text-sm transition-colors ${
-                        isSelected
-                          ? 'border-iwana-primary bg-iwana-primary-50/60 dark:border-iwana-primary-300 dark:bg-iwana-primary-900/15'
-                          : 'border-gray-200 bg-white hover:border-gray-300 dark:border-dark-border dark:bg-dark-surface-2'
-                      }`}
-                    >
-                      <span className="block font-medium text-gray-900 dark:text-white">
-                        {cause.label}
-                      </span>
-                      <span className="mt-0.5 block text-xs text-gray-500 dark:text-gray-400">
-                        {CAUSE_CATEGORY_LABELS[cause.category] ?? 'Fuerza mayor'}
-                        {cause.requiresEvidence ? ' · Requiere evidencia' : ''}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
+              <RadioCardGroup
+                legend="Causa de la visita no realizada"
+                name="eo-non-realization-cause"
+                value={form.selectedNonRealizationCauseId || null}
+                onChange={form.setSelectedNonRealizationCauseId}
+                disabled={isSubmitting}
+                options={nonRealizationCauses.map((cause) => ({
+                  value: cause.id,
+                  title: cause.label,
+                  description: `${CAUSE_CATEGORY_LABELS[cause.category] ?? 'Fuerza mayor'}${
+                    cause.requiresEvidence ? ' · Requiere evidencia' : ''
+                  }`,
+                }))}
+              />
               {form.nonRealizationRequiresEvidence && (
                 <div className="space-y-2">
-                  <p className="text-xs font-medium text-amber-800 dark:text-amber-200">
+                  <p className={cn('text-xs font-medium', toneTextVariants({ tone: 'warning' }))}>
                     Toma una foto del sitio. Es lo que respalda que la visita se intentó.
                   </p>
                   <input
@@ -214,16 +216,22 @@ export function ExecutionOrderCloseSection({
                     }}
                   />
                   {form.nonRealizationEvidenceFile ? (
-                    <div className="flex items-center gap-2 text-xs text-green-700 dark:text-green-300">
+                    <div
+                      className={cn(
+                        'flex items-center gap-2 text-xs',
+                        toneTextVariants({ tone: 'success' }),
+                      )}
+                    >
                       <CheckCircle2 className="h-4 w-4" />
                       <span>{form.nonRealizationEvidenceFile.name}</span>
-                      <button
+                      <Button
                         type="button"
-                        className="text-red-600 underline dark:text-red-400"
+                        variant="link"
+                        size="sm"
                         onClick={() => form.setNonRealizationEvidenceFile(null)}
                       >
                         Quitar
-                      </button>
+                      </Button>
                     </div>
                   ) : (
                     <Button
@@ -250,11 +258,13 @@ export function ExecutionOrderCloseSection({
             </div>
           )}
           {form.isNotExecuted && (!nonRealizationCauses || nonRealizationCauses.length === 0) && (
-            <PortalAlert
-              variant="warning"
-              title="Causas no disponibles"
-              description="El catálogo de causas aún no está disponible. Consulta al coordinador para registrar este caso."
-            />
+            <Alert variant="warning" icon={<AlertTriangle />} live="polite">
+              <AlertTitle>Causas no disponibles</AlertTitle>
+              <AlertDescription>
+                El catálogo de causas aún no está disponible. Consulta al coordinador para registrar
+                este caso.
+              </AlertDescription>
+            </Alert>
           )}
           <Input
             id="eo-close-summary"
@@ -304,7 +314,7 @@ export function ExecutionOrderCloseSection({
               }
             />
             {form.customerAcceptanceIncomplete && (
-              <p className="text-xs text-amber-800 dark:text-amber-200" role="alert">
+              <p className={cn('text-xs', toneTextVariants({ tone: 'warning' }))} role="alert">
                 Completa la referencia y la forma de aceptación para enviarlas.
               </p>
             )}
@@ -312,11 +322,10 @@ export function ExecutionOrderCloseSection({
 
           {/* Requisitos incompletos */}
           {template && !completion.isComplete && (
-            <PortalAlert
-              variant="warning"
-              title="Requisitos pendientes"
-              description={`Aún faltan requisitos de la plantilla. Progreso actual: ${completion.label}`}
-            />
+            <Alert variant="warning" icon={<AlertTriangle />} live="polite">
+              <AlertTitle>Requisitos pendientes</AlertTitle>
+              <AlertDescription>{`Aún faltan requisitos de la plantilla. Progreso actual: ${completion.label}`}</AlertDescription>
+            </Alert>
           )}
 
           {!form.closeConfirmOpen ? (
@@ -340,49 +349,58 @@ export function ExecutionOrderCloseSection({
               Cerrar OT
             </Button>
           ) : (
-            <div className="rounded-xl border border-yellow-200 bg-yellow-50 p-3 dark:border-yellow-800 dark:bg-yellow-900/20">
-              <p className="text-sm font-medium text-yellow-800 dark:text-yellow-200">
-                Confirmar cierre
-              </p>
-              <p className="mt-1 text-xs text-yellow-700 dark:text-yellow-300">
+            <Alert
+              variant="warning"
+              icon={<AlertTriangle />}
+              live="off"
+              action={
+                <div className="flex gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="softDestructive"
+                    disabled={isSubmitting}
+                    onClick={form.handleCloseConfirm}
+                  >
+                    Confirmar cierre
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    disabled={isSubmitting}
+                    onClick={() => form.setCloseConfirmOpen(false)}
+                  >
+                    Cancelar
+                  </Button>
+                </div>
+              }
+            >
+              <AlertTitle>Confirmar cierre</AlertTitle>
+              <AlertDescription>
                 Esta acción es definitiva. No podrás editar la OT después del cierre.
-              </p>
+              </AlertDescription>
               {form.closeValidationError && (
-                <p className="mt-2 text-xs font-medium text-red-800 dark:text-red-200" role="alert">
+                <p
+                  className={cn('mt-2 text-xs font-medium', toneTextVariants({ tone: 'error' }))}
+                  role="alert"
+                >
                   {form.closeValidationError}
                 </p>
               )}
-              <div className="mt-3 flex gap-2">
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="softDestructive"
-                  disabled={isSubmitting}
-                  onClick={form.handleCloseConfirm}
-                >
-                  Confirmar cierre
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  disabled={isSubmitting}
-                  onClick={() => form.setCloseConfirmOpen(false)}
-                >
-                  Cancelar
-                </Button>
-              </div>
-            </div>
+            </Alert>
           )}
         </div>
       ) : (
         <div className="mt-3">
           {template === null ? (
-            <PortalAlert
-              variant="error"
-              title="Plantilla no disponible"
-              description="No es posible validar los requisitos de cierre. La orden permanece abierta hasta recuperar la versión asignada."
-            />
+            <Alert variant="error" icon={<AlertCircle />} live="polite">
+              <AlertTitle>Plantilla no disponible</AlertTitle>
+              <AlertDescription>
+                No es posible validar los requisitos de cierre. La orden permanece abierta hasta
+                recuperar la versión asignada.
+              </AlertDescription>
+            </Alert>
           ) : (
             <p className="text-sm text-gray-600 dark:text-gray-300">
               {offline ? 'Sin conexión.' : 'No puedes cerrar esta orden.'}

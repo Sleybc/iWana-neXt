@@ -1,6 +1,15 @@
 import Link from 'next/link';
 import { useId } from 'react';
-import { Badge, Button, ProgressMeter, SkeletonBlock } from '@iwana/ui';
+import {
+  Badge,
+  Button,
+  ProgressMeter,
+  SkeletonBlock,
+  Alert,
+  AlertTitle,
+  AlertDescription,
+  EmptyState,
+} from '@iwana/ui';
 import { ExecutionOrderStatus } from '@iwana/shared';
 import type { ExecutionOrderDetailResponse, ExecutionOrderRecord } from '@/lib/api-client';
 import {
@@ -10,11 +19,6 @@ import {
   EXECUTION_ORDER_STATUS_VARIANTS,
   EXECUTION_ORDER_WORK_TYPE_LABELS,
 } from './operations-labels';
-import {
-  PortalAlert,
-  PortalEmptyState,
-  portalPanelDenseActionClassName,
-} from '@/components/shared/portal-ui';
 import {
   executionOrderSourceTicketHref,
   executionOrderSubscriberHref,
@@ -31,6 +35,7 @@ import {
   toSummarySyncState,
   type ExecutionOrderSyncState,
 } from './execution-order-sync-copy';
+import { AlertCircle, CheckCircle2, AlertTriangle, Info } from 'lucide-react';
 
 /** `console`: cabecera compacta de la consola; el número ya va en el título del panel. */
 export type ExecutionOrderSummaryVariant = 'full' | 'agenda-compact' | 'console';
@@ -93,20 +98,25 @@ export function ExecutionOrderSummary({
 
   if (error) {
     return (
-      <PortalAlert
+      <Alert
         variant="error"
-        title="No fue posible cargar el resumen"
-        description={error}
+        icon={<AlertCircle />}
         live="assertive"
         action={onRetry ? <Button onClick={onRetry}>Reintentar</Button> : undefined}
-      />
+      >
+        <AlertTitle>No fue posible cargar el resumen</AlertTitle>
+        <AlertDescription>{error}</AlertDescription>
+      </Alert>
     );
   }
 
   if (successMessage) {
     return (
       <div className="space-y-4">
-        <PortalAlert variant="success" title="Operación completada" description={successMessage} />
+        <Alert variant="success" icon={<CheckCircle2 />} live="polite">
+          <AlertTitle>Operación completada</AlertTitle>
+          <AlertDescription>{successMessage}</AlertDescription>
+        </Alert>
         {order ? (
           <ExecutionOrderSummary
             order={order}
@@ -124,15 +134,10 @@ export function ExecutionOrderSummary({
 
   if (availability === 'unlinked') {
     return (
-      <PortalAlert
+      <Alert
         variant="warning"
+        icon={<AlertTriangle />}
         live="assertive"
-        title="Visita sin orden vinculada"
-        description={
-          onRefreshDetail
-            ? 'La visita todavía no tiene una orden de trabajo asociada. Actualiza el detalle para consultar el vínculo más reciente.'
-            : 'La visita todavía no tiene una orden de trabajo asociada. No hay una acción para actualizar el detalle disponible en este momento.'
-        }
         action={
           onRefreshDetail ? (
             <Button type="button" onClick={() => void onRefreshDetail()}>
@@ -140,19 +145,22 @@ export function ExecutionOrderSummary({
             </Button>
           ) : undefined
         }
-      />
+      >
+        <AlertTitle>Visita sin orden vinculada</AlertTitle>
+        <AlertDescription>
+          {onRefreshDetail
+            ? 'La visita todavía no tiene una orden de trabajo asociada. Actualiza el detalle para consultar el vínculo más reciente.'
+            : 'La visita todavía no tiene una orden de trabajo asociada. No hay una acción para actualizar el detalle disponible en este momento.'}
+        </AlertDescription>
+      </Alert>
     );
   }
   if (availability === 'unavailable') {
     return (
-      <PortalAlert
+      <Alert
         variant="error"
-        title="Orden no disponible"
-        description={
-          onRetry
-            ? 'No fue posible consultar la orden de trabajo. Intenta de nuevo más tarde.'
-            : 'No fue posible consultar la orden de trabajo. La información estará disponible cuando se actualice el detalle.'
-        }
+        icon={<AlertCircle />}
+        live="polite"
         action={
           onRetry ? (
             <Button onClick={onRetry}>Reintentar</Button>
@@ -166,14 +174,23 @@ export function ExecutionOrderSummary({
             </Button>
           ) : undefined
         }
-      />
+      >
+        <AlertTitle>Orden no disponible</AlertTitle>
+        <AlertDescription>
+          {onRetry
+            ? 'No fue posible consultar la orden de trabajo. Intenta de nuevo más tarde.'
+            : 'No fue posible consultar la orden de trabajo. La información estará disponible cuando se actualice el detalle.'}
+        </AlertDescription>
+      </Alert>
     );
   }
   if (!order) {
     return (
-      <PortalEmptyState
+      <EmptyState
+        variant="block"
+        icon={<Info />}
         title="Aún no hay una orden de trabajo"
-        description="La visita todavía no tiene una orden de trabajo asociada."
+        message="La visita todavía no tiene una orden de trabajo asociada."
       />
     );
   }
@@ -258,14 +275,14 @@ export function ExecutionOrderSummary({
         {ticketHref || visitHref ? (
           <span className="ml-auto flex flex-wrap items-center gap-x-4">
             {ticketHref && ticket ? (
-              <Link href={ticketHref} className={portalPanelDenseActionClassName}>
-                Ticket {ticket.number}
-              </Link>
+              <Button asChild variant="link">
+                <Link href={ticketHref}>Ticket {ticket.number}</Link>
+              </Button>
             ) : null}
             {visitHref ? (
-              <Link href={visitHref} className={portalPanelDenseActionClassName}>
-                Ver visita en la agenda
-              </Link>
+              <Button asChild variant="link">
+                <Link href={visitHref}>Ver visita en la agenda</Link>
+              </Button>
             ) : null}
           </span>
         ) : null}
@@ -278,9 +295,11 @@ export function ExecutionOrderSummary({
                 <dt className="shrink-0 text-gray-500 dark:text-gray-400">Cliente</dt>
                 <dd className="min-w-0 [overflow-wrap:anywhere] text-gray-900 dark:text-white">
                   {subscriberHref ? (
-                    <Link href={subscriberHref} className={portalPanelDenseActionClassName}>
-                      {subscriberName ?? 'Ver ficha del suscriptor'}
-                    </Link>
+                    <Button asChild variant="link">
+                      <Link href={subscriberHref}>
+                        {subscriberName ?? 'Ver ficha del suscriptor'}
+                      </Link>
+                    </Button>
                   ) : (
                     (subscriberName ?? 'Sin nombre disponible')
                   )}

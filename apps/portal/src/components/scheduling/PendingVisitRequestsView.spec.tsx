@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import {
   AccessPermissionKey,
   UserRole,
@@ -423,23 +423,21 @@ describe('PendingVisitRequestsView', () => {
 
     const pageTitle = screen.getByRole('heading', { name: 'Visitas pendientes' });
     expect(pageTitle.parentElement?.parentElement?.querySelector('a, button')).toBeNull();
-    const pendingTab = screen.getByRole('tab', { name: 'Pendientes' });
-    expect(pendingTab).toHaveAttribute('aria-selected', 'true');
-    expect(pendingTab).toHaveClass('border-iwana-secondary');
-    expect(pendingTab.querySelector('svg')).toHaveClass('text-iwana-secondary-700');
-    expect(screen.getByRole('tab', { name: 'Visitas sin realizar' })).toHaveAttribute(
+    const nav = screen.getByRole('navigation', { name: 'Vistas de programación' });
+    const pendingLink = within(nav).getByRole('link', { name: 'Pendientes' });
+    expect(pendingLink).toHaveAttribute('aria-current', 'page');
+    expect(pendingLink.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
+    expect(within(nav).getByRole('link', { name: 'Visitas sin realizar' })).toHaveAttribute(
       'href',
       '/dashboard/scheduling/unrealized-visits',
     );
-    const agendaLink = screen.getByRole('tab', { name: 'Ir a agenda' });
-    expect(agendaLink).not.toHaveClass('bg-iwana-primary');
-    expect(agendaLink).not.toHaveClass('border-iwana-secondary');
+    const agendaLink = within(nav).getByRole('link', { name: 'Ir a agenda' });
+    expect(agendaLink).not.toHaveAttribute('aria-current');
     expect(agendaLink.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
-    expect(
-      screen.getByRole('tab', { name: 'Visitas sin realizar' }).querySelector('svg'),
-    ).not.toBeNull();
     expect(screen.queryByRole('button', { name: 'Ir a agenda' })).not.toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: 'Actualizar' }).querySelector('svg')).not.toBeNull();
+    // Un `nav` de secciones por ruta (TabsNav, §3.8) solo lleva enlaces: «Actualizar» queda fuera.
+    expect(within(nav).queryByRole('button')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Actualizar' }).querySelector('svg')).not.toBeNull();
     expect(screen.getByRole('button', { name: 'Limpiar filtros' })).toBeInTheDocument();
 
     const panelTitle = screen.getByRole('heading', { name: 'Pendiente por agendar' });

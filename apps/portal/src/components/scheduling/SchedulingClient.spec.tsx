@@ -480,7 +480,7 @@ describe('SchedulingClient', () => {
   it('muestra estado vacío cuando no hay eventos en la lista del rango', async () => {
     render(<SchedulingClient surface="agenda" />);
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Lista' }));
+    fireEvent.click(await screen.findByRole('radio', { name: 'Lista' }));
 
     expect(await screen.findByText('Sin eventos en el rango')).toBeInTheDocument();
   });
@@ -488,8 +488,8 @@ describe('SchedulingClient', () => {
   it('arranca en día y separa vistas operativas de analíticas en el toolbar', async () => {
     render(<SchedulingClient surface="agenda" />);
 
-    expect(await screen.findByRole('button', { name: 'Día' })).toHaveAttribute(
-      'aria-pressed',
+    expect(await screen.findByRole('radio', { name: 'Día' })).toHaveAttribute(
+      'aria-checked',
       'true',
     );
 
@@ -497,15 +497,15 @@ describe('SchedulingClient', () => {
     // las operativas (Día, Lista) van primero y las analíticas (Semana, Mes) después.
     expect(screen.queryByRole('group', { name: 'Vistas operativas' })).not.toBeInTheDocument();
     expect(screen.queryByRole('group', { name: 'Vistas analíticas' })).not.toBeInTheDocument();
-    const agendaViews = screen.getByRole('group', { name: 'Vista de agenda' });
+    const agendaViews = screen.getByRole('radiogroup', { name: 'Vista de agenda' });
     const viewLabels = within(agendaViews)
-      .getAllByRole('button')
+      .getAllByRole('radio')
       .map((button) => button.textContent?.trim());
     expect(viewLabels).toEqual(['Día', 'Lista', 'Semana', 'Mes']);
-    expect(within(agendaViews).getByRole('button', { name: 'Día' })).toBeInTheDocument();
-    expect(within(agendaViews).getByRole('button', { name: 'Lista' })).toBeInTheDocument();
-    expect(within(agendaViews).getByRole('button', { name: 'Semana' })).toBeInTheDocument();
-    expect(within(agendaViews).getByRole('button', { name: 'Mes' })).toBeInTheDocument();
+    expect(within(agendaViews).getByRole('radio', { name: 'Día' })).toBeInTheDocument();
+    expect(within(agendaViews).getByRole('radio', { name: 'Lista' })).toBeInTheDocument();
+    expect(within(agendaViews).getByRole('radio', { name: 'Semana' })).toBeInTheDocument();
+    expect(within(agendaViews).getByRole('radio', { name: 'Mes' })).toBeInTheDocument();
   });
 
   it('recomienda lista cuando la jornada visible alcanza alta densidad', async () => {
@@ -559,22 +559,16 @@ describe('SchedulingClient', () => {
 
     render(<SchedulingClient surface="agenda" />);
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Semana' }));
+    fireEvent.click(await screen.findByRole('radio', { name: 'Semana' }));
 
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: 'Semana' })).toHaveAttribute(
-        'aria-pressed',
-        'true',
-      );
+      expect(screen.getByRole('radio', { name: 'Semana' })).toHaveAttribute('aria-checked', 'true');
     });
 
     fireEvent.click(screen.getByRole('button', { name: 'Actualizar' }));
 
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: 'Semana' })).toHaveAttribute(
-        'aria-pressed',
-        'true',
-      );
+      expect(screen.getByRole('radio', { name: 'Semana' })).toHaveAttribute('aria-checked', 'true');
     });
   });
 
@@ -597,7 +591,7 @@ describe('SchedulingClient', () => {
 
     render(<SchedulingClient surface="agenda" />);
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Lista' }));
+    fireEvent.click(await screen.findByRole('radio', { name: 'Lista' }));
 
     expect(await screen.findByText('Superficie recomendada activa')).toBeInTheDocument();
     expect(
@@ -655,14 +649,14 @@ describe('SchedulingClient', () => {
   it('abre la jornada diaria desde una celda del mes para conservar el contexto operativo', async () => {
     render(<SchedulingClient surface="agenda" />);
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Mes' }));
+    fireEvent.click(await screen.findByRole('radio', { name: 'Mes' }));
     const [firstOpenDayButton] = await screen.findAllByRole('button', { name: /Abrir día/i });
 
     expect(firstOpenDayButton).toBeDefined();
     fireEvent.click(firstOpenDayButton as HTMLElement);
 
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: 'Día' })).toHaveAttribute('aria-pressed', 'true');
+      expect(screen.getByRole('radio', { name: 'Día' })).toHaveAttribute('aria-checked', 'true');
     });
   });
 
@@ -750,7 +744,7 @@ describe('SchedulingClient', () => {
       expect.objectContaining({ page: 1, limit: 100 }),
     );
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Lista' }));
+    fireEvent.click(await screen.findByRole('radio', { name: 'Lista' }));
 
     expect(await screen.findByText('Instalación GPON barrio norte')).toBeInTheDocument();
     expect((await screen.findAllByText('Instalación')).length).toBeGreaterThan(0);
@@ -903,7 +897,7 @@ describe('SchedulingClient', () => {
 
     expect(await screen.findByText('Despacho de la solicitud')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Cerrar panel' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Día' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('radio', { name: 'Día' })).toHaveAttribute('aria-checked', 'true');
     expect(
       screen.getByRole('button', { name: /Prefiero agendar manualmente/i }),
     ).toBeInTheDocument();
@@ -997,13 +991,11 @@ describe('SchedulingClient', () => {
       );
     });
     expect(
-      screen.getByText(
-        'Dashboard inicial del módulo para ubicar prioridades, revisar presión operativa y decidir dónde entrar a trabajar.',
-      ),
+      screen.getByText(/Prioridades, presión operativa y alertas del equipo de campo/),
     ).toBeInTheDocument();
     expect(await screen.findByText('Capacidad operativa')).toBeInTheDocument();
-    expect(screen.getByText('Riesgos que requieren atención')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Lista' })).not.toBeInTheDocument();
+    expect(screen.getByText('Requiere atención')).toBeInTheDocument();
+    expect(screen.queryByRole('radio', { name: 'Lista' })).not.toBeInTheDocument();
 
     const pageHeader = screen.getByRole('heading', { name: 'Programación' }).parentElement
       ?.parentElement;
@@ -1035,7 +1027,8 @@ describe('SchedulingClient', () => {
     render(<SchedulingClient surface="agenda" />);
 
     expect(
-      await screen.findByRole('button', { name: 'Crear solicitud manual' }),
+      // WCAG 2.5.3: el nombre accesible contiene el texto visible «Nueva solicitud» (antes «Crear solicitud manual»).
+      await screen.findByRole('button', { name: 'Nueva solicitud manual' }),
     ).toBeInTheDocument();
     expect(screen.queryByText('Agendar tarea')).not.toBeInTheDocument();
   });
@@ -1048,8 +1041,8 @@ describe('SchedulingClient', () => {
 
     render(<SchedulingClient surface="agenda" />);
 
-    expect(await screen.findByRole('button', { name: 'Día' })).toHaveAttribute(
-      'aria-pressed',
+    expect(await screen.findByRole('radio', { name: 'Día' })).toHaveAttribute(
+      'aria-checked',
       'true',
     );
     await waitFor(() => {
@@ -1230,7 +1223,7 @@ describe('SchedulingClient', () => {
       render(<SchedulingClient surface="agenda" />);
 
       expect(await screen.findByText('Despacho diario')).toBeInTheDocument();
-      const button = screen.queryByRole('button', { name: 'Crear solicitud manual' });
+      const button = screen.queryByRole('button', { name: 'Nueva solicitud manual' });
       expect(Boolean(button)).toBe(visible);
     },
   );
@@ -1255,7 +1248,7 @@ describe('SchedulingClient', () => {
 
     expect(await screen.findByText('Despacho diario')).toBeInTheDocument();
     expect(
-      screen.queryByRole('button', { name: 'Crear solicitud manual' }),
+      screen.queryByRole('button', { name: 'Nueva solicitud manual' }),
     ).not.toBeInTheDocument();
   });
 
@@ -1315,7 +1308,7 @@ describe('SchedulingClient', () => {
 
       render(<SchedulingClient surface="agenda" />);
 
-      fireEvent.click(await screen.findByRole('button', { name: 'Semana' }));
+      fireEvent.click(await screen.findByRole('radio', { name: 'Semana' }));
 
       await waitFor(() => {
         expect(replaceMock).toHaveBeenCalledWith(
@@ -1365,20 +1358,20 @@ describe('SchedulingClient', () => {
         fireEvent.drop(dropTarget, { dataTransfer });
         expect(await screen.findByRole('button', { name: 'Confirmar agenda' })).toBeInTheDocument();
 
-        const viewsGroup = screen.getByRole('group', { name: 'Vista de agenda' });
-        fireEvent.click(within(viewsGroup).getByRole('button', { name: 'Semana' }));
+        const viewsGroup = screen.getByRole('radiogroup', { name: 'Vista de agenda' });
+        fireEvent.click(within(viewsGroup).getByRole('radio', { name: 'Semana' }));
         await waitFor(() => {
-          expect(within(viewsGroup).getByRole('button', { name: 'Semana' })).toHaveAttribute(
-            'aria-pressed',
+          expect(within(viewsGroup).getByRole('radio', { name: 'Semana' })).toHaveAttribute(
+            'aria-checked',
             'true',
           );
         });
-        expect(screen.getByRole('group', { name: 'Vista de agenda' })).toBe(viewsGroup);
+        expect(screen.getByRole('radiogroup', { name: 'Vista de agenda' })).toBe(viewsGroup);
 
-        fireEvent.click(within(viewsGroup).getByRole('button', { name: 'Día' }));
+        fireEvent.click(within(viewsGroup).getByRole('radio', { name: 'Día' }));
 
         expect(await screen.findByRole('button', { name: 'Confirmar agenda' })).toBeInTheDocument();
-        expect(screen.getByRole('group', { name: 'Vista de agenda' })).toBe(viewsGroup);
+        expect(screen.getByRole('radiogroup', { name: 'Vista de agenda' })).toBe(viewsGroup);
       } finally {
         jest.useRealTimers();
       }
@@ -1449,7 +1442,7 @@ describe('SchedulingClient', () => {
 
         render(<SchedulingClient surface="agenda" />);
 
-        fireEvent.click(await screen.findByRole('button', { name: 'Crear solicitud manual' }));
+        fireEvent.click(await screen.findByRole('button', { name: 'Nueva solicitud manual' }));
 
         expect(await screen.findByRole('dialog')).toHaveTextContent('Solicitud manual de visita');
       });

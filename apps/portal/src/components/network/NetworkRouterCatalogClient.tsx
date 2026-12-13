@@ -4,24 +4,30 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { AccessPermissionKey } from '@iwana/shared';
 import type { RouterDto, RouterListDto } from '@iwana/shared';
-import { Badge, Button } from '@iwana/ui';
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Badge,
+  Button,
+  DataList,
+  DataListItem,
+  EmptyState,
+  ListToolbar,
+  Panel,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TablePageSizeSelect,
+  TablePager,
+  TableRow,
+  TableSkeletonRows,
+} from '@iwana/ui';
 import { PortalActionHintButton } from '@/components/shared/PortalActionHintButton';
 import { Eye, Pencil, Plus, Router as RouterIcon, ToggleLeft, ToggleRight } from 'lucide-react';
 import { usePermissions } from '@/components/access-control/permissions-context';
-import {
-  PortalAlert,
-  PortalEmptyState,
-  PortalPageSizeSelect,
-  PortalPanel,
-  PortalSearchField,
-  PortalTablePager,
-  portalDataTableBodyClassName,
-  portalDataTableCellClassName,
-  portalDataTableHeadClassName,
-  portalDataTableHeadRowClassName,
-  portalDataTableInactiveRowClassName,
-  portalDataTableShellClassName,
-} from '@/components/shared/portal-ui';
 import {
   getCatalogStatusLabel,
   getCatalogStatusVariant,
@@ -31,7 +37,6 @@ import {
 import { NetworkRouterDrawer } from '@/components/network/NetworkRouterDrawer';
 import { NetworkRouterDetailSidePeek } from '@/components/network/NetworkRouterDetailSidePeek';
 import { Ipv4NetworkDrawer } from '@/components/network/Ipv4NetworkDrawer';
-import { NetworkCatalogTableSkeleton } from '@/components/network/NetworkCatalogDrawerFrame';
 import { useNetworkCatalogQuery } from '@/components/network/use-network-catalog-query';
 import { EMPTY_LIST_META, listPageWindow, normalizeListMeta } from '@/lib/list-meta';
 import { networkApi } from '@/lib/api-client';
@@ -40,6 +45,12 @@ import { ApiError } from '@/lib/api-client';
 import { mergeUrlSearchParams, withSearchParams } from '@/lib/merge-url-search-params';
 
 const ROUTER_FILTER_KEYS = ['q', 'status'] as const;
+const ROUTER_COLUMN_COUNT = 9;
+const ROUTER_STATUS_OPTIONS = [
+  { value: '', label: 'Todos' },
+  { value: 'ACTIVE', label: 'Activos' },
+  { value: 'INACTIVE', label: 'Inactivos' },
+] as const;
 
 function describeStatusError(error: unknown): string {
   return getNetworkApiErrorMessage(
@@ -197,13 +208,50 @@ export function NetworkRouterCatalogClient() {
 
   if (accessDenied) {
     return (
-      <PortalAlert
-        variant="warning"
-        title="Sin acceso al catálogo de routers"
-        description="No tienes acceso al catálogo de routers."
-      />
+      <Alert variant="warning">
+        <AlertTitle>Sin acceso al catálogo de routers</AlertTitle>
+        <AlertDescription>No tienes acceso al catálogo de routers.</AlertDescription>
+      </Alert>
     );
   }
+
+  // Mismas acciones en la tabla (desde md) y en la tarjeta móvil (DataList): un solo estado y un solo código.
+  const renderActions = (router: RouterDto) => (
+    <div className="flex flex-wrap items-center gap-2">
+      <PortalActionHintButton
+        type="button"
+        variant="secondary"
+        onClick={() => openDetail(router.id)}
+        aria-label={`Ver router ${router.name}`}
+        hint="Ver"
+      >
+        <Eye aria-hidden="true" />
+      </PortalActionHintButton>
+      {canManage ? (
+        <>
+          <PortalActionHintButton
+            type="button"
+            variant="secondary"
+            onClick={() => openEdit(router)}
+            aria-label={`Editar router ${router.name}`}
+            hint="Editar"
+          >
+            <Pencil aria-hidden="true" />
+          </PortalActionHintButton>
+          <PortalActionHintButton
+            type="button"
+            variant="ghost"
+            disabled={pendingRouterId === router.id}
+            onClick={() => void toggleStatus(router)}
+            aria-label={`${router.status === 'ACTIVE' ? 'Desactivar' : 'Activar'} router ${router.name}`}
+            hint={router.status === 'ACTIVE' ? 'Desactivar' : 'Activar'}
+          >
+            {router.status === 'ACTIVE' ? <ToggleRight /> : <ToggleLeft />}
+          </PortalActionHintButton>
+        </>
+      ) : null}
+    </div>
+  );
 
   return (
     <main className="space-y-6">
@@ -212,114 +260,90 @@ export function NetworkRouterCatalogClient() {
         <h1
           ref={listHeadingRef}
           tabIndex={-1}
-          className="text-2xl font-semibold text-gray-900 dark:text-white"
+          className="text-xl font-semibold text-iwana-primary dark:text-white"
         >
           Routers
         </h1>
-        <p className="max-w-3xl text-sm leading-6 text-gray-600 dark:text-gray-300">
+        <p className="max-w-3xl text-sm leading-6 text-iwana-neutral-800 dark:text-iwana-neutral-300">
           Consulta los equipos de red y administra sus datos de conexión.
         </p>
       </header>
 
       {successMessage ? (
-        <PortalAlert variant="success" title="Cambios guardados" description={successMessage} />
+        <Alert variant="success">
+          <AlertTitle>Cambios guardados</AlertTitle>
+          <AlertDescription>{successMessage}</AlertDescription>
+        </Alert>
       ) : null}
       {mutationError ? (
-        <PortalAlert
-          variant="error"
-          title="No se actualizó el router"
-          description={mutationError}
-        />
+        <Alert variant="error">
+          <AlertTitle>No se actualizó el router</AlertTitle>
+          <AlertDescription>{mutationError}</AlertDescription>
+        </Alert>
       ) : null}
 
-      <PortalPanel
-        eyebrow="Catálogo de red"
+      <Panel
         title="Routers registrados"
         description="Busca routers, revisa sus métodos de control y consulta las redes asociadas."
+        padding="none"
+        busy={isLoading}
         actions={
           canManage ? (
-            <Button type="button" variant="primary" className="min-h-11" onClick={openCreate}>
-              <Plus className="mr-2 h-4 w-4" aria-hidden="true" />
+            <Button type="button" variant="primary" onClick={openCreate}>
+              <Plus aria-hidden="true" />
               Registrar router
             </Button>
           ) : undefined
         }
-        contentClassName="space-y-4"
       >
-        <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
-            <PortalSearchField
-              id="router-search"
-              value={query.searchDraft}
-              onChange={query.setSearchDraft}
-              placeholder="Buscar routers"
-              label="Buscar routers por nombre"
-            />
-            <div className="space-y-1">
-              <label
-                htmlFor="router-status-filter"
-                className="block text-xs font-medium text-gray-600 dark:text-gray-300"
-              >
-                Estado
-              </label>
-              <select
-                id="router-status-filter"
-                value={query.filters.status ?? ''}
-                onChange={(event) => query.setFilter('status', event.target.value)}
-                className="portal-input-surface min-h-11 w-full px-3 py-2 text-sm text-gray-900 dark:text-white sm:w-44"
-              >
-                <option value="">Todos</option>
-                <option value="ACTIVE">Activos</option>
-                <option value="INACTIVE">Inactivos</option>
-              </select>
-            </div>
-          </div>
-          {hasFilters ? (
-            <Button
-              type="button"
-              variant="ghost"
-              className="min-h-11 self-start"
-              onClick={query.clearFilters}
-            >
+        <ListToolbar
+          search={{
+            value: query.searchDraft,
+            onSearchChange: query.setSearchDraft,
+            label: 'Buscar routers por nombre',
+            placeholder: 'Buscar routers',
+          }}
+          statusFilter={{
+            label: 'Filtrar por estado',
+            value: query.filters.status ?? '',
+            onValueChange: (value) => query.setFilter('status', value),
+            options: ROUTER_STATUS_OPTIONS,
+          }}
+        />
+        {hasFilters ? (
+          <div className="px-4 pb-4 md:px-5">
+            <Button type="button" variant="ghost" onClick={query.clearFilters}>
               Limpiar filtros
             </Button>
-          ) : null}
-        </div>
-
-        {loadError ? (
-          <PortalAlert
-            variant="error"
-            title="No pudimos cargar los routers"
-            description={loadError}
-            action={
-              <Button
-                type="button"
-                variant="secondary"
-                className="min-h-11"
-                onClick={() => void loadRouters()}
-              >
-                Reintentar
-              </Button>
-            }
-          />
+          </div>
         ) : null}
 
-        {isLoading ? (
-          <section aria-busy="true">
-            <p className="sr-only" role="status" aria-live="polite">
-              Cargando routers
-            </p>
-            <NetworkCatalogTableSkeleton columnCount={9} />
-          </section>
-        ) : !loadError && routers.length === 0 ? (
-          <PortalEmptyState
-            icon={RouterIcon}
+        {loadError ? (
+          <div className="px-4 pb-4 md:px-5">
+            <Alert
+              variant="error"
+              action={
+                <Button type="button" variant="secondary" onClick={() => void loadRouters()}>
+                  Reintentar
+                </Button>
+              }
+            >
+              <AlertTitle>No pudimos cargar los routers</AlertTitle>
+              <AlertDescription>{loadError}</AlertDescription>
+            </Alert>
+          </div>
+        ) : null}
+
+        {!isLoading && !loadError && routers.length === 0 ? (
+          <EmptyState
+            variant="embedded"
+            icon={<RouterIcon />}
             title={
               hasFilters
                 ? 'No hay routers para este filtro.'
                 : 'Todavía no hay routers registrados.'
             }
-            description={
+            message={
               hasFilters
                 ? 'Ajusta la búsqueda o limpia los filtros para ver otros routers.'
                 : canManage
@@ -328,156 +352,125 @@ export function NetworkRouterCatalogClient() {
             }
             action={
               hasFilters ? (
-                <Button
-                  type="button"
-                  variant="secondary"
-                  className="min-h-11"
-                  onClick={query.clearFilters}
-                >
+                <Button type="button" variant="secondary" onClick={query.clearFilters}>
                   Limpiar filtros
                 </Button>
               ) : canManage ? (
-                <Button type="button" variant="primary" className="min-h-11" onClick={openCreate}>
+                <Button type="button" variant="primary" onClick={openCreate}>
                   Registrar router
                 </Button>
               ) : undefined
             }
           />
-        ) : routers.length > 0 ? (
+        ) : isLoading || routers.length > 0 ? (
           <>
-            <div className={portalDataTableShellClassName}>
-              <div
-                className="overflow-x-auto"
-                role="region"
-                aria-label="Tabla de routers"
-                tabIndex={0}
-              >
-                <table className="min-w-[1120px] w-full text-sm">
-                  <thead>
-                    <tr className={portalDataTableHeadRowClassName}>
-                      <th scope="col" className={portalDataTableHeadClassName}>
-                        Router
-                      </th>
-                      <th scope="col" className={portalDataTableHeadClassName}>
-                        Dirección de administración
-                      </th>
-                      <th scope="col" className={portalDataTableHeadClassName}>
-                        Interfaces
-                      </th>
-                      <th scope="col" className={portalDataTableHeadClassName}>
-                        Métodos admitidos
-                      </th>
-                      <th scope="col" className={portalDataTableHeadClassName}>
-                        Sede
-                      </th>
-                      <th scope="col" className={portalDataTableHeadClassName}>
-                        Nodo comercial
-                      </th>
-                      <th scope="col" className={portalDataTableHeadClassName}>
-                        Redes
-                      </th>
-                      <th scope="col" className={portalDataTableHeadClassName}>
-                        Estado
-                      </th>
-                      <th scope="col" className={portalDataTableHeadClassName}>
-                        Detalle y acciones
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody className={portalDataTableBodyClassName}>
-                    {routers.map((router) => (
-                      <tr
-                        key={router.id}
-                        className={
-                          router.status === 'INACTIVE'
-                            ? portalDataTableInactiveRowClassName
-                            : undefined
-                        }
-                      >
-                        <th
-                          scope="row"
-                          className={`${portalDataTableCellClassName} text-left font-semibold text-gray-900 dark:text-white`}
-                        >
-                          {router.name}
-                        </th>
-                        <td className={`${portalDataTableCellClassName} font-mono`}>
-                          {router.managementHost}
-                        </td>
-                        <td className={`${portalDataTableCellClassName} tabular-nums`}>
-                          {Number.isFinite(router.interfaceCount) ? router.interfaceCount : '—'}
-                        </td>
-                        <td className={portalDataTableCellClassName}>
-                          <ul className="space-y-1">
-                            {router.supportedControlMethods.map((method) => (
-                              <li key={method}>{getControlMethodLabel(method)}</li>
-                            ))}
-                          </ul>
-                        </td>
-                        <td className={portalDataTableCellClassName}>
-                          {router.organizationSiteId
-                            ? (router.organizationSite?.name ?? 'Sede asociada')
-                            : '—'}
-                        </td>
-                        <td className={portalDataTableCellClassName}>
-                          {router.commercialNodeId ? 'Nodo comercial asociado' : '—'}
-                        </td>
-                        <td className={`${portalDataTableCellClassName} tabular-nums`}>
-                          {router.networkCount}
-                        </td>
-                        <td className={portalDataTableCellClassName}>
-                          <Badge variant={getCatalogStatusVariant(router.status)}>
-                            {getCatalogStatusLabel(router.status)}
-                          </Badge>
-                        </td>
-                        <td className={portalDataTableCellClassName}>
-                          <div className="flex flex-wrap items-center gap-2">
-                            <PortalActionHintButton
-                              type="button"
-                              variant="secondary"
-                              onClick={() => openDetail(router.id)}
-                              aria-label={`Ver router ${router.name}`}
-                              hint="Ver"
-                            >
-                              <Eye className="h-4 w-4" aria-hidden="true" />
-                            </PortalActionHintButton>
-                            {canManage ? (
-                              <>
-                                <PortalActionHintButton
-                                  type="button"
-                                  variant="secondary"
-                                  onClick={() => openEdit(router)}
-                                  aria-label={`Editar router ${router.name}`}
-                                  hint="Editar"
-                                >
-                                  <Pencil className="h-4 w-4" aria-hidden="true" />
-                                </PortalActionHintButton>
-                                <PortalActionHintButton
-                                  type="button"
-                                  variant="ghost"
-                                  disabled={pendingRouterId === router.id}
-                                  onClick={() => void toggleStatus(router)}
-                                  aria-label={`${router.status === 'ACTIVE' ? 'Desactivar' : 'Activar'} router ${router.name}`}
-                                  hint={router.status === 'ACTIVE' ? 'Desactivar' : 'Activar'}
-                                >
-                                  {router.status === 'ACTIVE' ? (
-                                    <ToggleRight
-                                      className="h-5 w-5 text-iwana-secondary-700 dark:text-iwana-secondary-400"
-                                      aria-hidden="true"
-                                    />
-                                  ) : (
-                                    <ToggleLeft className="h-5 w-5" aria-hidden="true" />
-                                  )}
-                                </PortalActionHintButton>
-                              </>
-                            ) : null}
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-              <PortalTablePager
+            <Table
+              caption="Tabla de routers"
+              className="max-md:hidden"
+              busy={isLoading}
+              busyLabel="Cargando routers"
+            >
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Router</TableHead>
+                  <TableHead>Dirección de administración</TableHead>
+                  <TableHead>Interfaces</TableHead>
+                  <TableHead>Métodos admitidos</TableHead>
+                  <TableHead>Sede</TableHead>
+                  <TableHead>Nodo comercial</TableHead>
+                  <TableHead>Redes</TableHead>
+                  <TableHead>Estado</TableHead>
+                  <TableHead>Detalle y acciones</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {isLoading && routers.length === 0 ? (
+                  <TableSkeletonRows columns={ROUTER_COLUMN_COUNT} rows={5} />
+                ) : (
+                  routers.map((router) => (
+                    <TableRow key={router.id} inactive={router.status === 'INACTIVE'}>
+                      <TableCell rowHeader>
+                        <span className="font-semibold">{router.name}</span>
+                      </TableCell>
+                      <TableCell>
+                        <span className="font-mono">{router.managementHost}</span>
+                      </TableCell>
+                      <TableCell numeric>
+                        {Number.isFinite(router.interfaceCount) ? router.interfaceCount : '—'}
+                      </TableCell>
+                      <TableCell>
+                        <ul className="space-y-1">
+                          {router.supportedControlMethods.map((method) => (
+                            <li key={method}>{getControlMethodLabel(method)}</li>
+                          ))}
+                        </ul>
+                      </TableCell>
+                      <TableCell>
+                        {router.organizationSiteId
+                          ? (router.organizationSite?.name ?? 'Sede asociada')
+                          : '—'}
+                      </TableCell>
+                      <TableCell>
+                        {router.commercialNodeId ? 'Nodo comercial asociado' : '—'}
+                      </TableCell>
+                      <TableCell numeric>{router.networkCount}</TableCell>
+                      <TableCell>
+                        <Badge variant={getCatalogStatusVariant(router.status)}>
+                          {getCatalogStatusLabel(router.status)}
+                        </Badge>
+                      </TableCell>
+                      <TableCell>{renderActions(router)}</TableCell>
+                    </TableRow>
+                  ))
+                )}
+              </TableBody>
+            </Table>
+            <DataList
+              label="Routers"
+              loading={isLoading && routers.length === 0}
+              loadingLabel="Cargando routers"
+            >
+              {routers.map((router) => (
+                <DataListItem
+                  key={router.id}
+                  title={router.name}
+                  subtitle={<span className="font-mono">{router.managementHost}</span>}
+                  meta={
+                    <>
+                      <Badge variant={getCatalogStatusVariant(router.status)}>
+                        {getCatalogStatusLabel(router.status)}
+                      </Badge>
+                      {renderActions(router)}
+                    </>
+                  }
+                  fields={[
+                    {
+                      label: 'Interfaces',
+                      value: Number.isFinite(router.interfaceCount) ? router.interfaceCount : '—',
+                      numeric: true,
+                    },
+                    { label: 'Redes', value: router.networkCount, numeric: true },
+                    {
+                      label: 'Métodos admitidos',
+                      value:
+                        router.supportedControlMethods.map(getControlMethodLabel).join(', ') || '—',
+                    },
+                    {
+                      label: 'Sede',
+                      value: router.organizationSiteId
+                        ? (router.organizationSite?.name ?? 'Sede asociada')
+                        : '—',
+                    },
+                    {
+                      label: 'Nodo comercial',
+                      value: router.commercialNodeId ? 'Nodo comercial asociado' : '—',
+                    },
+                  ]}
+                />
+              ))}
+            </DataList>
+            {!isLoading && routers.length > 0 ? (
+              <TablePager
                 page={meta.page ?? query.page}
                 pageCount={pageCount}
                 onPageChange={query.setPage}
@@ -488,17 +481,17 @@ export function NetworkRouterCatalogClient() {
                 totalIsEstimate={meta.totalIsEstimate}
                 loading={isLoading}
                 pageSizeControl={
-                  <PortalPageSizeSelect
+                  <TablePageSizeSelect
                     value={query.pageSize}
                     onChange={query.setPageSize}
                     disabled={isLoading}
                   />
                 }
               />
-            </div>
+            ) : null}
           </>
         ) : null}
-      </PortalPanel>
+      </Panel>
 
       <NetworkRouterDrawer
         open={drawerOpen}

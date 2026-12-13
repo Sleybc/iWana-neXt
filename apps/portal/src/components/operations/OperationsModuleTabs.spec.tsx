@@ -66,7 +66,10 @@ describe('OperationsModuleTabs', () => {
 
     render(<OperationsModuleTabs />);
 
-    expect(screen.getAllByRole('link').map((link) => link.textContent)).toEqual([label]);
+    // Por nombre accesible: `TabsNavLink` reserva el semibold con una copia `aria-hidden` (v2.36 §3.8)
+    // que suma a `textContent` pero no al nombre.
+    expect(screen.getAllByRole('link')).toHaveLength(1);
+    expect(screen.getByRole('link', { name: label })).toBeInTheDocument();
   });
 
   it('no pinta la pestaña cuyo permiso falta (nunca deshabilitada)', () => {

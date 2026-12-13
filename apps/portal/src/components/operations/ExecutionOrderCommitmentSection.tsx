@@ -1,8 +1,8 @@
 'use client';
 
 import type { ExecutionOrderAllowedAction } from '@iwana/shared';
-import { Badge, Button } from '@iwana/ui';
-import { PortalAlert } from '@/components/shared/portal-ui';
+import { Badge, Button, Alert, AlertTitle, AlertDescription } from '@iwana/ui';
+
 import type { ExecutionOrderDetailResponse } from '@/lib/api-client';
 import {
   START_ALERT_TITLE,
@@ -20,6 +20,7 @@ import {
   EXECUTION_ORDER_STATUS_VARIANTS,
   EXECUTION_ORDER_WORK_TYPE_LABELS,
 } from './operations-labels';
+import { Info, AlertTriangle } from 'lucide-react';
 
 // B0 — bloque «Compromiso»: estado operativo y acción de inicio, con el copy por
 // lente de OLA 1 (derivado solo de `allowedActions`) y, en bloqueada, el copy sin
@@ -87,12 +88,10 @@ export function ExecutionOrderCommitmentSection({
           )}
         </div>
         {blockedCopy ? (
-          <PortalAlert
-            variant="info"
-            className="mt-4"
-            title={blockedCopy.title}
-            description={blockedCopy.description}
-          />
+          <Alert variant="primary" icon={<Info />} live="polite" className="mt-4">
+            <AlertTitle>{blockedCopy.title}</AlertTitle>
+            <AlertDescription>{blockedCopy.description}</AlertDescription>
+          </Alert>
         ) : null}
         {interactive && canStart ? (
           <>
@@ -110,42 +109,44 @@ export function ExecutionOrderCommitmentSection({
             ) : null}
           </>
         ) : showStartAlert ? (
-          <PortalAlert
-            variant="info"
-            className="mt-4"
-            title={START_ALERT_TITLE}
-            description={getStartAlertDescription(order.assignee != null)}
-          />
+          <Alert variant="primary" icon={<Info />} live="polite" className="mt-4">
+            <AlertTitle>{START_ALERT_TITLE}</AlertTitle>
+            <AlertDescription>{getStartAlertDescription(order.assignee != null)}</AlertDescription>
+          </Alert>
         ) : interactive && preStartHelp ? (
           <p className="mt-4 text-sm text-gray-600 dark:text-gray-300">{preStartHelp}</p>
         ) : null}
         {/* Adenda A1: si UNBLOCK está ofrecido pero no hay catálogo ni ruta, se declara tal cual. */}
         {allowed('UNBLOCK') && !offline && (
           <div className="mt-4 space-y-3">
-            <PortalAlert
-              variant="warning"
-              title="Desbloqueo no disponible"
-              description="Esta acción todavía no dispone de una ruta utilizable."
-            />
+            <Alert variant="warning" icon={<AlertTriangle />} live="polite">
+              <AlertTitle>Desbloqueo no disponible</AlertTitle>
+              <AlertDescription>
+                Esta acción todavía no dispone de una ruta utilizable.
+              </AlertDescription>
+            </Alert>
           </div>
         )}
         {interactive && allowed('BLOCK') && onBlock && (
           <div className="mt-4 space-y-3">
-            <PortalAlert
-              variant="warning"
-              title="Bloqueo no disponible"
-              description="Esta acción todavía no dispone de una ruta utilizable."
-            />
+            <Alert variant="warning" icon={<AlertTriangle />} live="polite">
+              <AlertTitle>Bloqueo no disponible</AlertTitle>
+              <AlertDescription>
+                Esta acción todavía no dispone de una ruta utilizable.
+              </AlertDescription>
+            </Alert>
           </div>
         )}
       </section>
 
       {moment === 'pre-start' && canStart && (
-        <PortalAlert
-          variant="info"
-          title="Inicia la ejecución para habilitar el checklist"
-          description="Aquí consultarás los requisitos; el registro queda bloqueado hasta el inicio. Pulsa Iniciar ejecución en Compromiso para comenzar."
-        />
+        <Alert variant="primary" icon={<Info />} live="polite">
+          <AlertTitle>Inicia la ejecución para habilitar el checklist</AlertTitle>
+          <AlertDescription>
+            Aquí consultarás los requisitos; el registro queda bloqueado hasta el inicio. Pulsa
+            Iniciar ejecución en Compromiso para comenzar.
+          </AlertDescription>
+        </Alert>
       )}
     </>
   );

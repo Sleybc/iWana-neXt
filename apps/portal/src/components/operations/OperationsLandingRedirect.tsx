@@ -9,23 +9,20 @@
 // cae aquí y se comporta como landing sin parámetros.
 //
 // D-A5: cuando el usuario no tiene NINGUNA pestaña permitida se reutiliza el
-// shell del estado restringido del gate (`restrictedShellClassName`, exportado
-// para eso; precedente `InventoryClient.tsx`) — prohibido duplicar la cadena.
+// aviso de acceso restringido sobre `Card` del DS (ola 4).
 'use client';
 
 import { useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Lock } from 'lucide-react';
-import { Badge, Button, buttonVariants } from '@iwana/ui';
-import { restrictedShellClassName } from '@/components/access-control/PagePermissionGate';
+import { Badge, Button, Card, CardContent, SkeletonBlock } from '@iwana/ui';
 import {
   EXECUTION_ORDERS_READ_PERMISSIONS,
   TASKS_READ_PERMISSIONS,
   hasAnyOf,
 } from '@/components/access-control/permission-groups';
 import { usePermissions } from '@/components/access-control/permissions-context';
-import { PortalSkeletonBlock } from '@/components/shared/portal-ui';
 
 // Orden ratificado por AI-PROD-UX (UX spec §4.2, D1): Tareas primero.
 const OPERATIONS_TAB_ORDER = [
@@ -55,8 +52,8 @@ export function OperationsLandingRedirect() {
   if (status !== 'ready') {
     return (
       <div className="space-y-4" aria-busy="true">
-        <PortalSkeletonBlock className="h-16" />
-        <PortalSkeletonBlock className="h-48" />
+        <SkeletonBlock className="h-16" />
+        <SkeletonBlock className="h-48" />
       </div>
     );
   }
@@ -70,29 +67,28 @@ export function OperationsLandingRedirect() {
   }
 
   return (
-    <section
-      className={restrictedShellClassName}
-      aria-labelledby="operations-landing-restricted-title"
-    >
-      <Badge variant="warning" className="gap-1.5">
-        <Lock className="h-3.5 w-3.5" aria-hidden={true} />
-        Acceso restringido
-      </Badge>
-      <h2
-        id="operations-landing-restricted-title"
-        className="text-xl font-semibold text-gray-900 dark:text-white md:text-2xl"
-      >
-        No tienes acceso a esta sección
-      </h2>
-      <p className="max-w-2xl text-sm leading-6 text-gray-500 dark:text-gray-400">
-        Tu tipo de usuario y sus perfiles asignados no incluyen el acceso necesario para usar esta
-        sección.
-      </p>
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-        <Link href="/dashboard" className={buttonVariants({ variant: 'primary' })}>
-          Volver a inicio
-        </Link>
-      </div>
-    </section>
+    <Card role="region" aria-labelledby="operations-landing-restricted-title">
+      <CardContent className="flex flex-col items-start gap-4">
+        <Badge variant="warning" className="gap-1.5">
+          <Lock className="h-3.5 w-3.5" aria-hidden={true} />
+          Acceso restringido
+        </Badge>
+        <h2
+          id="operations-landing-restricted-title"
+          className="text-xl font-semibold text-iwana-primary dark:text-white/90 md:text-2xl"
+        >
+          No tienes acceso a esta sección
+        </h2>
+        <p className="max-w-2xl text-sm leading-6 text-iwana-neutral-700 dark:text-iwana-neutral-400">
+          Tu tipo de usuario y sus perfiles asignados no incluyen el acceso necesario para usar esta
+          sección.
+        </p>
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+          <Button asChild variant="primary">
+            <Link href="/dashboard">Volver a inicio</Link>
+          </Button>
+        </div>
+      </CardContent>
+    </Card>
   );
 }

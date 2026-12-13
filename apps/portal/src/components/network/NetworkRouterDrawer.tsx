@@ -11,16 +11,20 @@ import type {
   UpdateRouterBody,
 } from '@iwana/shared';
 import { z } from 'zod';
-import { Button, Input } from '@iwana/ui';
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Button,
+  CheckboxGroup,
+  Input,
+  Select,
+  Textarea,
+} from '@iwana/ui';
 import { useForm } from 'react-hook-form';
 import type { CoverageAdminConfig, CoverageNodeConfig } from '@/lib/api-client';
 import { networkApi, tenantSelfApi } from '@/lib/api-client';
-import { PortalAlert } from '@/components/shared/portal-ui';
-import {
-  NetworkCatalogDrawerFrame,
-  NetworkFormField,
-  networkFormControlProps,
-} from './NetworkCatalogDrawerFrame';
+import { NetworkCatalogDrawerFrame } from './NetworkCatalogDrawerFrame';
 import {
   getNetworkApiErrorMessage,
   getControlMethodLabel,
@@ -97,9 +101,6 @@ export function NetworkRouterDrawer({
     defaultValues: EMPTY_FORM,
   });
   const values = watch();
-  const siteFieldId = `${formId}-site`;
-  const nodeFieldId = `${formId}-node`;
-  const methodFieldId = `${formId}-methods-group`;
   const methodsError = formState.errors.supportedControlMethods?.message;
   const nameRegistration = register('name');
 
@@ -259,117 +260,60 @@ export function NetworkRouterDrawer({
     >
       <div className="space-y-5">
         {submitError ? (
-          <PortalAlert
-            variant="error"
-            title="No se guardaron los cambios"
-            description={submitError}
-          />
+          <Alert variant="error">
+            <AlertTitle>No se guardaron los cambios</AlertTitle>
+            <AlertDescription>{submitError}</AlertDescription>
+          </Alert>
         ) : null}
         {catalogWarning ? (
-          <PortalAlert
-            variant="warning"
-            title="Referencias no disponibles"
-            description={catalogWarning}
-          />
+          <Alert variant="warning">
+            <AlertTitle>Referencias no disponibles</AlertTitle>
+            <AlertDescription>{catalogWarning}</AlertDescription>
+          </Alert>
         ) : null}
 
-        <NetworkFormField
-          id={`${formId}-name`}
+        <Input
+          {...nameRegistration}
+          ref={(element) => {
+            nameRegistration.ref(element);
+            nameFocusRef.current = element;
+          }}
           label="Nombre del router"
           error={formState.errors.name?.message}
-        >
-          <Input
-            {...nameRegistration}
-            ref={(element) => {
-              nameRegistration.ref(element);
-              nameFocusRef.current = element;
-            }}
-            {...networkFormControlProps(`${formId}-name`, formState.errors.name?.message)}
-            maxLength={120}
-            autoComplete="off"
-          />
-        </NetworkFormField>
+          maxLength={120}
+          autoComplete="off"
+        />
 
-        <NetworkFormField
-          id={`${formId}-management-host`}
+        <Input
+          {...register('managementHost')}
           label="Dirección de administración"
-          hint="Ingresa una dirección IPv4 o un nombre de dominio completo."
+          helperText="Ingresa una dirección IPv4 o un nombre de dominio completo."
           error={formState.errors.managementHost?.message}
-        >
-          <Input
-            {...register('managementHost')}
-            {...networkFormControlProps(
-              `${formId}-management-host`,
-              formState.errors.managementHost?.message,
-              true,
-            )}
-            maxLength={255}
-            autoComplete="url"
-          />
-        </NetworkFormField>
+          maxLength={255}
+          autoComplete="url"
+        />
 
-        <fieldset
-          id={methodFieldId}
-          role="group"
-          tabIndex={-1}
-          className="space-y-2"
-          aria-describedby={methodsError ? `${formId}-methods-error` : undefined}
-          aria-invalid={methodsError ? true : undefined}
-        >
-          <legend className="text-sm font-medium text-gray-800 dark:text-gray-100">
-            Métodos de control admitidos
-          </legend>
-          <p className="text-xs leading-5 text-gray-500 dark:text-gray-400">
-            Selecciona al menos un método. Las direcciones se configurarán manualmente en el router.
-          </p>
-          <div className="grid gap-2 sm:grid-cols-2">
-            {CONTROL_METHODS.map((method) => {
-              const checked = (values.supportedControlMethods ?? []).includes(method);
-              return (
-                <label
-                  key={method}
-                  className="flex min-h-11 items-center gap-3 rounded-xl border border-gray-200 px-3 py-2 text-sm text-gray-700 dark:border-dark-border dark:text-gray-200"
-                >
-                  <input
-                    type="checkbox"
-                    aria-invalid={methodsError ? true : undefined}
-                    checked={checked}
-                    onChange={(event) => {
-                      const current = values.supportedControlMethods ?? [];
-                      const next = event.target.checked
-                        ? [...current, method]
-                        : current.filter((item) => item !== method);
-                      setValue('supportedControlMethods', next as ControlMethod[], {
-                        shouldDirty: true,
-                        shouldValidate: true,
-                      });
-                    }}
-                    className="h-4 w-4 accent-iwana-primary"
-                  />
-                  <span>{getControlMethodLabel(method)}</span>
-                </label>
-              );
-            })}
-          </div>
-          {methodsError ? (
-            <p
-              id={`${formId}-methods-error`}
-              className="text-xs font-medium text-red-700 dark:text-red-300"
-            >
-              {methodsError}
-            </p>
-          ) : null}
-        </fieldset>
+        <CheckboxGroup
+          legend="Métodos de control admitidos"
+          helperText="Selecciona al menos un método. Las direcciones se configurarán manualmente en el router."
+          error={methodsError}
+          options={CONTROL_METHODS.map((method) => ({
+            value: method,
+            label: getControlMethodLabel(method),
+          }))}
+          value={values.supportedControlMethods ?? []}
+          onValueChange={(next) =>
+            setValue('supportedControlMethods', next as ControlMethod[], {
+              shouldDirty: true,
+              shouldValidate: true,
+            })
+          }
+        />
 
-        <NetworkFormField
-          id={siteFieldId}
-          label="Sede física"
-          hint={NETWORK_CATALOG_FIELD_HINTS.organizationSite}
-        >
-          <select
-            id={siteFieldId}
-            aria-describedby={`${siteFieldId}-hint`}
-            className="portal-input-surface min-h-11 w-full px-3 py-2 text-sm text-gray-900 dark:text-white"
+        <div className="space-y-2">
+          <Select
+            label="Sede física"
+            helperText={NETWORK_CATALOG_FIELD_HINTS.organizationSite}
             value={selectedSiteId}
             disabled={!canManage || catalogLoading || siteOptionsLoading}
             onChange={(event) =>
@@ -395,17 +339,14 @@ export function NetworkRouterDrawer({
                   {site.isActive ? 'Activa' : 'Inactiva'}
                 </option>
               ))}
-          </select>
+          </Select>
           {siteOptionsError ? (
-            <PortalAlert
+            <Alert
               variant="warning"
-              title="No pudimos cargar las sedes"
-              description={siteOptionsError}
               action={
                 <Button
                   type="button"
                   variant="secondary"
-                  className="min-h-11"
                   disabled={siteOptionsLoading}
                   onClick={() =>
                     void loadRouterSiteOptions(siteOptionsRetryPage, siteOptionsPage > 0)
@@ -414,73 +355,56 @@ export function NetworkRouterDrawer({
                   Reintentar
                 </Button>
               }
-            />
+            >
+              <AlertTitle>No pudimos cargar las sedes</AlertTitle>
+              <AlertDescription>{siteOptionsError}</AlertDescription>
+            </Alert>
           ) : siteOptionsHasMore ? (
             <Button
               type="button"
               variant="ghost"
-              className="min-h-11"
               disabled={siteOptionsLoading || catalogLoading}
               onClick={() => void loadRouterSiteOptions(siteOptionsPage + 1, true)}
             >
               Cargar más sedes
             </Button>
           ) : sites.length === 0 && !siteOptionsLoading ? (
-            <p className="text-xs text-gray-600 dark:text-gray-300">
+            <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
               No hay sedes disponibles para asociar.
             </p>
           ) : null}
-        </NetworkFormField>
+        </div>
 
-        <NetworkFormField
-          id={nodeFieldId}
+        <Select
           label="Nodo comercial"
-          hint={NETWORK_CATALOG_FIELD_HINTS.commercialNode}
+          helperText={NETWORK_CATALOG_FIELD_HINTS.commercialNode}
+          value={selectedNodeId}
+          disabled={catalogLoading || (nodes.length === 0 && !hasUnknownNode)}
+          onChange={(event) =>
+            setValue('commercialNodeId', event.target.value || undefined, { shouldDirty: true })
+          }
         >
-          <select
-            id={nodeFieldId}
-            aria-describedby={`${nodeFieldId}-hint`}
-            className="portal-input-surface min-h-11 w-full px-3 py-2 text-sm text-gray-900 dark:text-white"
-            value={selectedNodeId}
-            disabled={catalogLoading || (nodes.length === 0 && !hasUnknownNode)}
-            onChange={(event) =>
-              setValue('commercialNodeId', event.target.value || undefined, { shouldDirty: true })
-            }
-          >
-            <option value="">Sin nodo comercial asociado</option>
-            {hasUnknownNode ? (
-              <option value={router?.commercialNodeId ?? ''}>
-                Nodo asociado (nombre no disponible)
-              </option>
-            ) : null}
-            {nodes.map((node) => (
-              <option key={node.id} value={node.id}>
-                {node.name}
-              </option>
-            ))}
-          </select>
-        </NetworkFormField>
+          <option value="">Sin nodo comercial asociado</option>
+          {hasUnknownNode ? (
+            <option value={router?.commercialNodeId ?? ''}>
+              Nodo asociado (nombre no disponible)
+            </option>
+          ) : null}
+          {nodes.map((node) => (
+            <option key={node.id} value={node.id}>
+              {node.name}
+            </option>
+          ))}
+        </Select>
 
-        <NetworkFormField
-          id={`${formId}-notes`}
+        <Textarea
+          {...register('notes')}
           label="Notas"
-          hint="Opcional, máximo 1000 caracteres."
+          helperText="Opcional, máximo 1000 caracteres."
           error={formState.errors.notes?.message}
-        >
-          <textarea
-            {...register('notes')}
-            id={`${formId}-notes`}
-            aria-invalid={formState.errors.notes ? true : undefined}
-            aria-describedby={
-              formState.errors.notes
-                ? `${formId}-notes-hint ${formId}-notes-error`
-                : `${formId}-notes-hint`
-            }
-            maxLength={1000}
-            rows={3}
-            className="portal-input-surface min-h-24 w-full px-3 py-2 text-sm text-gray-900 dark:text-white"
-          />
-        </NetworkFormField>
+          maxLength={1000}
+          rows={3}
+        />
       </div>
     </NetworkCatalogDrawerFrame>
   );

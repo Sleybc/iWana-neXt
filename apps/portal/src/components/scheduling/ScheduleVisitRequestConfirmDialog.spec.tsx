@@ -1,0 +1,128 @@
+import { useState } from 'react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { WfmWorkType, WorkOrderSourceContext } from '@iwana/shared';
+import { pressVeil } from '@/test-utils/layer-veil';
+import { ScheduleVisitRequestConfirmDialog } from './ScheduleVisitRequestConfirmDialog';
+
+const visitRequest = {
+  id: 'vr-1',
+  title: 'Instalación Ana Pérez',
+  originLabel: 'Cliente Ana Pérez',
+  originContext: WorkOrderSourceContext.CRM,
+  workType: WfmWorkType.INSTALLATION,
+} as never;
+
+const manualSelectionDraft = {
+  technicianId: 'tech-1',
+  date: '2026-07-15',
+  dayLabel: 'Miércoles 15',
+  availabilityLabel: 'Disponible',
+  riskMessages: [],
+  startTime: '09:00',
+  duration: '60',
+  source: 'manual' as const,
+};
+
+function renderDialog(
+  overrides: Partial<Parameters<typeof ScheduleVisitRequestConfirmDialog>[0]> = {},
+) {
+  const props = {
+    open: true,
+    visitRequest,
+    recommendation: null,
+    manualSelectionDraft,
+    techniciansById: new Map(),
+    isSubmitting: false,
+    createWorkOrder: true,
+    workOrderNotes: '',
+    onOpenChange: jest.fn(),
+    onCreateWorkOrderChange: jest.fn(),
+    onWorkOrderNotesChange: jest.fn(),
+    onConfirm: jest.fn().mockResolvedValue(undefined),
+    ...overrides,
+  };
+  render(<ScheduleVisitRequestConfirmDialog {...props} />);
+  return props;
+}
+
+describe('ScheduleVisitRequestConfirmDialog', () => {
+  it('confirma la agenda desde el pie', async () => {
+    const { onConfirm } = renderDialog();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmar agenda' }));
+
+    await waitFor(() => expect(onConfirm).toHaveBeenCalledTimes(1));
+  });
+
+  it('con una nota escrita, el velo no cierra', () => {
+    const { onOpenChange, onWorkOrderNotesChange } = renderDialog();
+
+    fireEvent.change(screen.getByLabelText('Notas para la orden de trabajo'), {
+      target: { value: 'Coordinar ingreso' },
+    });
+    pressVeil();
+
+    expect(onWorkOrderNotesChange).toHaveBeenCalledWith('Coordinar ingreso');
+    expect(onOpenChange).not.toHaveBeenCalled();
+  });
+
+  it('con la casilla de orden de trabajo cambiada, el velo no cierra', () => {
+    const { onOpenChange } = renderDialog();
+
+    fireEvent.click(screen.getByRole('checkbox'));
+    pressVeil();
+
+    expect(onOpenChange).not.toHaveBeenCalled();
+  });
+
+  it('sin cambios, el velo cierra', () => {
+    const { onOpenChange } = renderDialog();
+
+    pressVeil();
+
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it('la × no colisiona por prefijo con «Confirmar agenda»', () => {
+    renderDialog();
+
+    expect(screen.getByRole('button', { name: 'Cerrar revisión del agendamiento' })).toBeVisible();
+    expect(screen.getAllByRole('button', { name: /confirmar agenda/i })).toHaveLength(1);
+  });
+
+  it('al cerrar con Escape, el foco vuelve al botón que lo abrió', () => {
+    function Harness() {
+      const [open, setOpen] = useState(false);
+      return (
+        <>
+          <button type="button" onClick={() => setOpen(true)}>
+            Revisar franja
+          </button>
+          <ScheduleVisitRequestConfirmDialog
+            open={open}
+            visitRequest={visitRequest}
+            recommendation={null}
+            manualSelectionDraft={manualSelectionDraft}
+            techniciansById={new Map()}
+            isSubmitting={false}
+            createWorkOrder
+            workOrderNotes=""
+            onOpenChange={setOpen}
+            onCreateWorkOrderChange={jest.fn()}
+            onWorkOrderNotesChange={jest.fn()}
+            onConfirm={jest.fn()}
+          />
+        </>
+      );
+    }
+    render(<Harness />);
+    const trigger = screen.getByRole('button', { name: 'Revisar franja' });
+
+    fireEvent.click(trigger);
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    fireEvent.keyDown(document, { key: 'Escape' });
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+  });
+});

@@ -3,11 +3,11 @@
 // docs/specs/2026-09-13-mod11-operaciones-tablas-operativas-contrato-componente.md
 // v1.0 (AI-DS-OWNER, congelado): 7 columnas (§7.1) con «Vence» sustituyendo a
 // «Creada», un solo pie elegido por el discriminador `pagination.randomAccess`
-// en un único ternario (§5), skeleton con forma en carga inicial (§6.5),
-// `aria-busy` en refresco, sin strip de conteo (§3.2) y sin PortalPanel ni
-// toolbar (§3.1). Encabezados no ordenables mientras
+// (`OperationsTableFooter`, §5), skeleton con forma en carga inicial (§6.5),
+// `aria-busy` en refresco, sin strip de conteo (§3.2) y sin panel ni toolbar
+// propios (§3.1). Encabezados no ordenables mientras
 // `meta.capabilities.sortableFields` esté vacío (§8.1 — prohibido
-// `PortalDataTableSortableHead`).
+// `TableSortableHead`). Ola 4: sobre los primitives `Table*` del DS (§3.12).
 //
 // Gramática de la celda «Vence» (UX spec §7.3): vencida en escala error con
 // texto + icono (nunca solo color, nunca lima); hoy en escala de atención;
@@ -18,23 +18,20 @@
 
 import { useEffect, useState } from 'react';
 import { AlarmClock } from 'lucide-react';
-import { Badge } from '@iwana/ui';
+import {
+  Badge,
+  Button,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+  TableSkeletonRows,
+} from '@iwana/ui';
 import { TaskStatus } from '@iwana/shared';
 import type { OperationalTaskRecord } from '@/lib/api-client';
-import {
-  PortalDataTableHead,
-  PortalPageSizeSelect,
-  PortalSkeletonBlock,
-  PortalTablePager,
-  PortalTablePagination,
-  interactiveFocusClassName,
-  portalDataBusyRegionClassName,
-  portalDataTableBodyClassName,
-  portalDataTableCellClassName,
-  portalDataTableHeadRowClassName,
-  portalDataTableShellClassName,
-  portalTableRowHoverClassName,
-} from '@/components/shared/portal-ui';
+import { OperationsTableFooter } from './OperationsTableFooter';
 import type { OperationsTablePagination } from './operations-table-pagination';
 import {
   formatTaskDateTime,
@@ -113,9 +110,9 @@ function buildDueCell(task: OperationalTaskRecord, now: Date | null): DueCell {
 }
 
 const DUE_TONE_CLASS_NAME: Record<DueCellTone, string> = {
-  neutral: 'text-gray-600 dark:text-gray-400',
-  attention: 'font-medium text-amber-700 dark:text-amber-400',
-  overdue: 'font-medium text-iwana-error-700 dark:text-error-400',
+  neutral: 'text-iwana-neutral-700 dark:text-iwana-neutral-400',
+  attention: 'font-medium text-warning-700 dark:text-warning-400',
+  overdue: 'font-medium text-error-700 dark:text-error-400',
 };
 
 export interface TasksTableProps {
@@ -156,120 +153,76 @@ export function TasksTable({
   const showPager = !isLoading && total > 0;
 
   return (
-    <div className={portalDataTableShellClassName}>
-      <div
-        className={
-          refreshing ? `overflow-x-auto ${portalDataBusyRegionClassName}` : 'overflow-x-auto'
-        }
-        aria-busy={refreshing || undefined}
+    <div>
+      <Table
+        caption="Bandeja de tareas operativas"
+        wide
+        busy={refreshing}
+        busyLabel="Actualizando tareas…"
       >
-        <table className="w-full min-w-[880px] text-sm" aria-label="Bandeja de tareas operativas">
-          <thead className={portalDataTableHeadRowClassName}>
-            <tr>
-              <PortalDataTableHead>Número</PortalDataTableHead>
-              <PortalDataTableHead>Título</PortalDataTableHead>
-              <PortalDataTableHead>Tipo</PortalDataTableHead>
-              <PortalDataTableHead>Estado</PortalDataTableHead>
-              <PortalDataTableHead>Prioridad</PortalDataTableHead>
-              <PortalDataTableHead>Destinatario</PortalDataTableHead>
-              <PortalDataTableHead>Vence</PortalDataTableHead>
-            </tr>
-          </thead>
-          <tbody className={portalDataTableBodyClassName}>
-            {isLoading && tasks.length === 0
-              ? Array.from({ length: SKELETON_ROW_LIMIT }, (_, index) => (
-                  <tr key={`skeleton-${index}`}>
-                    <td colSpan={TASKS_COLUMN_COUNT} className={portalDataTableCellClassName}>
-                      <PortalSkeletonBlock className="h-10 rounded-xl" />
-                    </td>
-                  </tr>
-                ))
-              : null}
+        <TableHeader>
+          <TableRow>
+            <TableHead>Número</TableHead>
+            <TableHead>Título</TableHead>
+            <TableHead>Tipo</TableHead>
+            <TableHead>Estado</TableHead>
+            <TableHead>Prioridad</TableHead>
+            <TableHead>Destinatario</TableHead>
+            <TableHead>Vence</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {isLoading && tasks.length === 0 ? (
+            <TableSkeletonRows columns={TASKS_COLUMN_COUNT} rows={SKELETON_ROW_LIMIT} />
+          ) : null}
 
-            {!isLoading &&
-              tasks.map((task) => {
-                const dueCell = buildDueCell(task, now);
-                return (
-                  <tr
-                    key={task.id}
-                    className={`${portalTableRowHoverClassName} ${
-                      activeRowId === task.id
-                        ? 'bg-iwana-primary-50/60 dark:bg-iwana-primary-950/30'
-                        : ''
-                    }`}
-                  >
-                    <td className={`${portalDataTableCellClassName} font-mono text-xs`}>
-                      {task.taskNumber}
-                    </td>
-                    <td
-                      className={`${portalDataTableCellClassName} font-medium text-gray-950 dark:text-white`}
+          {!isLoading &&
+            tasks.map((task) => {
+              const dueCell = buildDueCell(task, now);
+              return (
+                <TableRow key={task.id} selected={activeRowId === task.id}>
+                  <TableCell>
+                    <span className="font-mono text-xs">{task.taskNumber}</span>
+                  </TableCell>
+                  <TableCell>
+                    <Button type="button" variant="link" onClick={() => onOpenRow(task)}>
+                      {task.title}
+                    </Button>
+                  </TableCell>
+                  <TableCell>{getTaskTypeLabel(task.type)}</TableCell>
+                  <TableCell>
+                    <Badge variant={TASK_STATUS_VARIANTS[task.status]}>
+                      {getTaskStatusLabel(task.status)}
+                    </Badge>
+                  </TableCell>
+                  <TableCell>{getTaskPriorityLabel(task.priority)}</TableCell>
+                  <TableCell>{task.recipientLabel ?? '—'}</TableCell>
+                  <TableCell {...(dueCell.fullLabel ? { title: dueCell.fullLabel } : {})}>
+                    <span
+                      className={`inline-flex items-center gap-1 font-mono text-xs ${DUE_TONE_CLASS_NAME[dueCell.tone]}`}
                     >
-                      <button
-                        type="button"
-                        className={`text-left text-inherit underline-offset-4 hover:underline ${interactiveFocusClassName}`}
-                        onClick={() => onOpenRow(task)}
-                      >
-                        {task.title}
-                      </button>
-                    </td>
-                    <td className={portalDataTableCellClassName}>{getTaskTypeLabel(task.type)}</td>
-                    <td className={portalDataTableCellClassName}>
-                      <Badge variant={TASK_STATUS_VARIANTS[task.status]}>
-                        {getTaskStatusLabel(task.status)}
-                      </Badge>
-                    </td>
-                    <td className={portalDataTableCellClassName}>
-                      {getTaskPriorityLabel(task.priority)}
-                    </td>
-                    <td className={portalDataTableCellClassName}>{task.recipientLabel ?? '—'}</td>
-                    <td
-                      className={`${portalDataTableCellClassName} font-mono text-xs ${DUE_TONE_CLASS_NAME[dueCell.tone]}`}
-                      {...(dueCell.fullLabel ? { title: dueCell.fullLabel } : {})}
-                    >
-                      <span className="inline-flex items-center gap-1">
-                        {dueCell.withIcon ? (
-                          <AlarmClock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                        ) : null}
-                        {dueCell.text}
-                      </span>
-                    </td>
-                  </tr>
-                );
-              })}
-          </tbody>
-        </table>
-      </div>
+                      {dueCell.withIcon ? (
+                        <AlarmClock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      ) : null}
+                      {dueCell.text}
+                    </span>
+                  </TableCell>
+                </TableRow>
+              );
+            })}
+        </TableBody>
+      </Table>
 
-      {/* Un solo pie: un único ternario sobre el discriminador (contrato §5.2). */}
+      {/* Un solo pie: el discriminador `pagination.randomAccess` (contrato §5.2). */}
       {showPager ? (
-        pagination.randomAccess ? (
-          <PortalTablePager
-            page={pagination.page}
-            pageCount={Math.max(1, pagination.pageCount)}
-            onPageChange={pagination.onPageChange}
-            from={from}
-            to={to}
-            total={total}
-            resource={TASKS_RESOURCE}
-            loading={refreshing}
-            pageSizeControl={
-              <PortalPageSizeSelect
-                value={pagination.pageSize}
-                onChange={pagination.onPageSizeChange}
-                disabled={refreshing}
-              />
-            }
-          />
-        ) : (
-          <PortalTablePagination
-            hasMore={pagination.hasMore}
-            onLoadMore={pagination.onLoadMore}
-            loading={refreshing}
-            resourceLabel={TASKS_RESOURCE.plural}
-            shown={to}
-            total={total}
-          />
-        )
+        <OperationsTableFooter
+          pagination={pagination}
+          resource={TASKS_RESOURCE}
+          from={from}
+          to={to}
+          total={total}
+          refreshing={refreshing}
+        />
       ) : null}
     </div>
   );

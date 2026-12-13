@@ -2192,3 +2192,485 @@ En verde según la regla de B0: no bajan tests ni suben skipped.
 - la cobertura ≥80 %.
 
 **Riesgo:** el riel del tema claro queda en 3,06:1 contra el fondo de la franja, sin margen sobre 3:1. Es decorativo y `aria-hidden`.
+
+## Ola 4 — Portal: Programación, Operaciones y Red
+
+Encargo: `docs/prompts/PROMPT-TRANSVERSAL-LENGUAJE-VISUAL-OLA4-v1.0.md`.
+
+### Línea base (B0)
+
+`gate-verifier`, 2026-12-12, 22:26-22:50, `HEAD` `c5df1ca4`. `git status --short` idéntico antes y después (9 entradas). Cambios ajenos sin commitear, no tocados: `DashboardClient.tsx` y su spec, `shared/portal-ui.tsx`, `attributions.service.spec.ts` y los 2 DTO de `crm/expedientes` en `apps/api`.
+
+**Tests** (en serie, `pnpm exec turbo run test --filter=<paquete> --force --concurrency=1 -- --maxWorkers=2`, `Cached: 0` en los tres):
+
+| Paquete         | Suites            | Tests (pasados / fallidos / total) | Skipped | Duración |
+| --------------- | ----------------- | ---------------------------------- | ------- | -------- |
+| `@iwana/ui`     | 75/75             | 940 / 0 / 940                      | 0       | 8,0 s    |
+| `@iwana/portal` | 505/506 (1 falla) | 6184 / 1 / 6186                    | 1       | 337,0 s  |
+| `@iwana/web`    | 48/48             | 470 / 0 / 470                      | 0       | 25,7 s   |
+
+Rojo preexistente (1): `ui-reuse.arch.spec.ts`, U5 de `DashboardClient.tsx` 9 frente a 8, el ajeno conocido.
+
+**E2E** (`pnpm exec playwright test --config e2e/playwright.portal.config.ts <specs> --workers=1 --retries=0 --reporter=list`, 1,6 min). El `rg -l` literal del encargo devuelve 68 de 73 specs; se acotó a las que visitan `dashboard/{scheduling,operations,network}`, sin las `*-live`.
+
+| Tramo                   | Spec                                    | Pasados | Fallidos | Skipped |
+| ----------------------- | --------------------------------------- | ------- | -------- | ------- |
+| Programación            | `portal-wfm-scheduling`                 | 18      | 0        | 0       |
+| Operaciones             | `portal-operations-bandeja-ot`          | 15      | 0        | 0       |
+| Operaciones             | `portal-operations-consola-ot-b0`       | 2       | 0        | 0       |
+| Operaciones             | `portal-operations-consola-ot-ola1`     | 2       | 0        | 0       |
+| Operaciones             | `portal-operations-consola-ot-r2`       | 5       | 0        | 0       |
+| Operaciones             | `portal-operations-consola-ot-r3`       | 4       | 0        | 0       |
+| Operaciones             | `portal-operations-origen-ot-e4`        | 3       | 0        | 0       |
+| Operaciones             | `portal-field-flow-ticket-ot-inventory` | 3       | 1        | 0       |
+| Red                     | `portal-network-interfaces-a11y`        | 14      | 0        | 0       |
+| Transversal (paginador) | `portal-pager-a11y`                     | 9       | 0        | 0       |
+| **Total**               | 10 specs                                | **75**  | **1**    | **0**   |
+
+Rojo preexistente de E2E (1): `portal-field-flow-ticket-ot-inventory.spec.ts:1105`. `getByRole('button', { name: 'Cerrar OT' })` resuelve a 2 botones: la × de la capa, cuyo nombre es «Cerrar OT-…» desde la v2.35 («Cerrar {título}»), y el botón «Cerrar OT». Falla en `HEAD` sin cambios de esta ola; no estaba en la lista de la ola 3. **Escape de la ola 3** (su B5 no lo detectó): no es un selector viejo sino un defecto de a11y con riesgo de datos, porque un lector de pantalla oye «Cerrar OT-…» (cierra el panel) junto a «Cerrar OT» (finaliza la orden, irreversible). Decisión del orquestador: se corrige en B2 sin cambiar el contrato, con la prop `closeLabel?` de v2.35 («Cerrar detalle de OT-…», texto por `system-vocabulary-review`), revisando toda capa de la ola cuyo título empiece por un verbo de acción; la E2E puede usar `exact: true` pero debe probar que los dos nombres difieren. Revisa B6. Excluidas por `*-live`: `portal-network-provisioning-live`, `portal-mod05-cierre-venta-live` y `portal-mod05-cierre-venta-f2-live`.
+
+**Gate de reutilización** (suma por prefijo de `ui-reuse.baseline.json`; U3 medido con `scanTree` del motor `packages/ui/src/architecture/ui-reuse.engine.ts`):
+
+| Tramo        | Archivos | U1                                                       | U2    | U3 (medido) | U4 `gray` | U4 `palette-state` | U4 otros                                            | U5 `declared` | U5 `imported` | U5 `portal-ui-import` |
+| ------------ | -------- | -------------------------------------------------------- | ----- | ----------- | --------- | ------------------ | --------------------------------------------------- | ------------- | ------------- | --------------------- |
+| Programación | 30       | 38 (button 19, checkbox 3, input 1, table 7, textarea 8) | 2     | 18          | 544       | 121                | h-arbitrary 12, rounded-arbitrary 2, dark-bg-gray 1 | 7             | 21            | 55                    |
+| Operaciones  | 31       | 9 (button 5, table 2, textarea 2)                        | 0     | 31          | 309       | 48                 | h-arbitrary 2                                       | 3             | 20            | 47                    |
+| Red          | 12       | 22 (checkbox 2, select 13, table 5, textarea 2)          | 2     | 54          | 230       | 14                 | 0                                                   | 0             | 26            | 31                    |
+| **Total**    | **73**   | **69**                                                   | **4** | **103**     | **1083**  | **183**            | 17                                                  | **10**        | **67**        | **133**               |
+
+Cifras del encargo confirmadas. U3 103 es el tope.
+
+- **No verificado:** lint, typecheck, cobertura, `pnpm ui:baseline --report`, las 3 specs `*-live` y si el rojo de E2E ya fallaba al cerrar la ola 3.
+
+### B1 — Programación (`fe-platform`)
+
+28 archivos de `components/scheduling/` migrados y `SchedulingSummaryStrip.tsx` borrado (lo reemplaza `ModuleDashboard`). `portal-typecheck` en verde; 32 suites y 360 tests de scheduling en verde con `--maxWorkers=2`; arch del portal solo con el rojo ajeno. La base bajó a mano solo en scheduling, porque `pnpm ui:baseline` se niega por el rojo ajeno de `DashboardClient`; comprobado contra `HEAD`: ninguna entrada sube ni se agrega.
+
+| Regla del tramo                | B0      | B1         |
+| ------------------------------ | ------- | ---------- |
+| U1 (button/table/resto)        | 38      | 10 (7/3/0) |
+| U2                             | 2       | 0          |
+| U3 medido                      | 18      | 0          |
+| U4 `palette-state`             | 121     | 0          |
+| U4 otros                       | 15      | 0          |
+| U4 `gray` (no es meta)         | 544     | 397        |
+| U5 declared/imported/portal-ui | 7/21/55 | 0/0/0      |
+
+**Specs cambiadas (7), con motivo:** `SchedulingClient` (+ `.inventory`, `.pending-counts`): el conmutador de vistas es `SegmentedControl`, un `radiogroup`; el tablero pasa a `ModuleDashboard` y «Riesgos que requieren atención» a «Requiere atención». `PendingVisitRequestsView`: `role="tab"` sobre enlaces era ARIA incorrecto (U2), pasa a `nav` con `aria-current`. `ScheduleList`: `grid` → `table`. `ExhaustedAttemptsDecisionDialog` y `UnrealizedVisitsView`: dejan de mockear `portal-ui`. Ningún CA-\* tocado. La E2E `portal-wfm-scheduling` (~1828-1834) debe pasar a `radiogroup`/`radio` en B5.
+
+**Filas para la tabla consolidada [BLOQUEO-DS] (B7):** grilla mensual, jornada diaria, `EventBlock` y borrador de `ScheduleCalendar` (6 botones y 2 tablas nativos); `CalendarToolbar`; celda y tabla de la matriz semanal (`WeeklyTechnicianMatrix`, 1 botón y 1 tabla); `TimePicker` (paliativo `Input type="time"`); `Panel` sin `eyebrow` (se quitaron 6) y sin altura mínima o relleno; `SegmentedControl` de valor compuesto (duración en `RescheduleEventDialog`); navegación por rutas en `PendingVisitRequestInbox` (`nav` + `Button asChild`); filtros de `UnrealizedVisitsView` sin `ListToolbar` con selects.
+
+**Decisiones para el dueño (vía B7):** el tablero pliega 6 métricas en 4 («Próximos 7 días» y «En ruta» van a la descripción de «Activas hoy»); la vista mensual pierde el tinte por densidad (pasa a `ProgressMeter`); el nombre del conmutador queda «Vista de agenda» (la E2E) frente a «Vista de la agenda» (contrato).
+
+**Comprobaciones de la ola 3:** por lectura de código y Jest, sin navegador. Sin capas nuevas; `PopoverContent` perdió un `role="dialog"` duplicado; los nombres de cierre siguen siendo «Cerrar panel» y los de `Dialog`.
+
+- **Deuda:** alta, piezas del calendario fuera del DS; media, `PendingVisitRailCard` sigue con `Card role="button"` y un botón anidado (preexistente); baja, orden de imports en `SchedulingOverview.tsx`.
+- **No verificado:** navegador, 390 px, oscuro y contraste de los tintes de los bloques; `system-vocabulary-review` de «Visitas sin realizar por revisar», «Requiere atención» y «Resumen del módulo…»; lint completo.
+
+**Condición del orquestador hasta que decida el dueño:** ningún dato desaparece de la pantalla. Para las 2 métricas plegadas y el tinte por densidad, la tabla de B7 dice dónde siguen visibles; si no lo están, se restauran con la API existente (valor secundario de `MetricCard`, línea en `ChartCard`) y el dueño decide con capturas antes y después. Antes de B7 se revisa si `Table*` y `Button bare` de v2.35 cubren los 10 U1 del calendario. Va en los retornos de B1.
+
+### B2 — Operaciones (`fe-platform`)
+
+31 archivos del tramo migrados; nuevos `OperationsLoadMore.tsx` y `OperationsTableFooter.tsx`. Tablas a `Table*` (órdenes con `DataList` móvil), `Panel`, `FilterChip`, `Alert`/`EmptyState`/`SkeletonBlock`, `SegmentedControl` en `TaskForm`, `RadioCardGroup` en `CloseSection`, `Button bare` en `RequirementChecklist`; `TaskDetailDrawer` pasa de `Dialog` a `OperationalSidePeek wide` (§3.28). Typecheck verde; 56 suites y 924 tests de operations verdes; arch solo con el rojo ajeno. Base bajada a mano; comprobado contra `HEAD`: nada sube ni se agrega.
+
+| Regla del tramo                | B0      | B2                                          |
+| ------------------------------ | ------- | ------------------------------------------- |
+| U1                             | 9       | 0                                           |
+| U3 medido (tope)               | 31      | 31                                          |
+| U4 `palette-state`             | 48      | 0                                           |
+| U4 `h-arbitrary`               | 2       | 1 (`h-[70vh]` del iframe de `ContractStep`) |
+| U4 `gray` (no es meta)         | 309     | 280                                         |
+| U5 declared/imported/portal-ui | 3/20/47 | 0/3/0 (`portalModuleTabs*`)                 |
+
+**Corrección del escape de la ola 3:** la × de la capa de la OT usa `closeLabel` «Cerrar detalle de OT-…» («Cerrar detalle de la orden» sin orden o sin acceso); la de la tarea, «Cerrar detalle de la tarea». El botón que finaliza sigue siendo «Cerrar OT». La E2E `portal-field-flow-ticket-ot-inventory` usa `exact: true` y prueba que la × (`/^Cerrar detalle de OT-/`) y «Cerrar OT» son un botón cada uno: 4/4. Barrido por verbo de acción: «Revertir consumo» y «Liberar servicio técnico» son diálogos sin ×; los side peeks de Programación y Red tienen títulos de datos. Quedan por revisar `NetworkCatalogDrawerFrame` (B3) y «Cerrar el caso» de `UnrealizedVisitsView`. Textos pendientes de `system-vocabulary-review`.
+
+**Specs y E2E cambiadas, con motivo:** `ExecutionOrdersTable` (tabla y `DataList` conviven en jsdom: consultas `within`; fila activa `aria-selected`; skeleton en filas `aria-hidden`), `ExecutionOrdersInbox.inventory` (mismo duplicado), `ExecutionOrdersClient` y `TasksInboxClient` (nombre de la ×; el foco de retorno va al `h2` del `Panel` porque `#…-results` ya no existe), `TaskDetailDrawer` (nombre de la ×; sigue midiendo 44 px), `TaskForm` (`radio`), `TasksTable` (`aria-busy` en `Table*`). E2E `portal-operations-bandeja-ot`: nombres de la ×, foco al heading, `getByRole('heading')` por el `caption` sr-only y `p:visible` del `TablePager`; 15/15. Tanda de Operaciones de B0: 38/38 tras el ajuste. Ningún CA-\* tocado.
+
+**Filas [BLOQUEO-DS]:** `TabsNav` (§3.8) para `OperationsModuleTabs` (queda con `portalModuleTabs*`); pie «Cargar más» (`OperationsLoadMore`, extraer al DS si se repite); `DataList` móvil de tareas (deuda propia, no la pide el contrato).
+
+**Para confirmar (B7):** se quitaron los eyebrows «Seguimiento» y «Despacho operativo»; la tarea pasa de diálogo a side peek.
+
+**Comprobaciones de la ola 3:** foco de retorno e inercia cubiertos por `OperationalSidePeek` (`useLayerStack`, `useShellContentInert`) y sus specs; guarda del velo con `Textarea` y `SegmentedControl` por `useMarkTouched`, sin prueba con `Select`, `DatePicker` ni `Switch`; 2.5.3 cumplido en la × y las filas. 44 px: la E2E R2 de firma lo mide y pasa.
+
+- **Deuda:** media, `U4:gray` 280; baja, lista móvil de tareas y el `h-[70vh]`.
+- **No verificado:** 390 px y oscuro en navegador, contraste AA de los tonos nuevos.
+
+**Corrección del orquestador:** `TabsNav` no es `[BLOQUEO-DS]`: §3.8 ya lo define («secciones por ruta: `nav` + enlaces con `aria-current="page"`, sin `role=tablist`»); falta construirlo. Va a los retornos, antes de B5, junto con el barrido de verbos restante y `system-vocabulary-review` de los textos nuevos de B1 y B2.
+
+### B3 — Red (`fe-platform`)
+
+12 archivos (9 componentes y 3 `page.tsx`). `NetworkCatalogDrawerFrame` es ahora un `OperationalSidePeek` y **Red ya no emite `PORTAL_MODAL_DRAWER_STATE_EVENT`** (comprobado con `grep`); lo siguen emitiendo `SupplierFormDrawer`, `InventorySideDrawerShell`, `StockItemDetailDrawer`, `InventoryCreateProductDialog` y `portal-ui.tsx` (ola 5 y 6). `tsc --noEmit` del portal limpio (el hook `guard-bash` bloqueó `pnpm --filter … typecheck` desde la sesión del agente); Jest de `components/network` 7 suites y 61 tests, y una corrida ampliada con `app/dashboard/network`, `crm` y `operations` 145 suites y 1911 tests, en verde; arch solo con el rojo ajeno; E2E `portal-network-interfaces-a11y` 14/14. Base: 48 entradas de Red retiradas; comprobado contra `HEAD`: nada sube ni se agrega.
+
+| Regla del tramo       | B0                                              | B3                                                      |
+| --------------------- | ----------------------------------------------- | ------------------------------------------------------- |
+| U1                    | 22 (select 13, table 5, checkbox 2, textarea 2) | 0                                                       |
+| U2                    | 2                                               | 0                                                       |
+| U3 medido             | 54                                              | 1 (`min-h-11` de «Añadir interfaz», la E2E exige 44 px) |
+| U4 `palette-state`    | 14                                              | 0                                                       |
+| U4 `gray`             | 230                                             | 0                                                       |
+| U5 imported/portal-ui | 26/31                                           | 0/0                                                     |
+
+**Specs y E2E cambiadas, con motivo:** los 4 drawers con selects pasan de `fireEvent.change` sobre el nativo a combobox → clic → opción (el `Select` del DS es un botón con `<select hidden>`); `AssistedIpv4NetworkDrawer` busca el `role=alert` del resumen por texto, porque cada campo del DS anuncia su error; `NetworkRouterCatalogClient` espera la fila con `findByRole` por el esqueleto; `NetworkProvisioningComponents` retira el caso «usa la receta compartida para las pestañas» (las clases `portalModuleTab*` ya no existen) y lo reemplaza por uno de tablist, tres pestañas y `aria-selected`. E2E: el `getByRole('alert')` del formulario de interfaz filtra por «Selecciona una clase de interfaz.»; el `id` `router-interface-create-name` se fija para conservar el `aria-describedby` esperado. Prueba nueva en `NetworkRouterDrawer.spec`: el velo cierra el panel sin cambios y deja de cerrarlo tras cambiar un `Select` del DS. Ningún CA-\* tocado.
+
+**Capas:** los títulos con verbo («Editar…», «Registrar…», «Regularizar OT-…», «Configurar lista PCQ…») no chocan por prefijo con ningún botón interno («Guardar…», «Cancelar»); queda la × por defecto. El detalle del router se titula con su nombre. El `ConfirmDialog` de ajustes devuelve el foco al `Switch`.
+
+**Filas [BLOQUEO-DS]:** `NetworkAddressCell` con «Copiar» (§3.29; hoy `font-mono` sin copiar); `OccupancyBar` de dos tramos (hoy `ProgressMeter compact` + texto); `eyebrow` en `Panel` (3 quitados); `Input mono` para IP/CIDR; `Button` de 44 px fijos en escritorio (el U3 restante). Las pestañas de aprovisionamiento usan `Tabs variant="underline"` con estado en la URL: candidatas a `TabsNav` en los retornos.
+
+**Para el dueño (B7):** §3.29 pide `Dialog` md para routers, página para «Nueva red IPv4», `ConfirmDialog` con motivo para regularizar y detalle de router de solo lectura con edición apilada; B3 no cambió los flujos, los formularios siguen en panel lateral.
+
+**Comprobaciones de la ola 3:** foco de retorno cubierto por `NetworkRouterDetailSidePeek.spec`; guarda del velo con `Select` del DS probada (caso nuevo); 2.5.3 por los nombres de las specs. Inercia: el agente afirma que bajo capas del DS solo queda `inert` la columna de contenido y no el menú lateral; el informe de la ola 3 (B4, R10) dice que `SidebarNav` ya se vuelve inerte con `useModalLayerCount`. Se contrasta en B5 con una E2E de navegador.
+
+- **Deuda:** media, los flujos de §3.29 y las filas [BLOQUEO-DS]; baja, `<header>` de página a mano (`PageHeader`, ola 6).
+- **No verificado:** inercia con `ShellLayout` real, navegador, `portal-network-provisioning-live`.
+
+**Respuesta del orquestador sobre la inercia:** resuelta en código, `SidebarNav.tsx:939-963` (`otherModalLayer`) y `ShellLayout.capas-inert.spec.tsx`. El riesgo es una capa que no se registre en `layer-stack`; B5 lo prueba con E2E a 1280 px (capa de Red, de la OT y de B1, `aside` con `inert`); si falla, el arreglo va en la capa. Los flujos de §3.29 son decisión del dueño en B7 y no cambian en esta ola sin aprobación.
+
+### Retornos antes de B5 (`fe-platform`)
+
+- **`TabsNav` (§3.8)** en `packages/ui/src/components/Tabs.tsx`: `TabsNav` (`nav` con `aria-label` obligatorio, sin `tablist`) y `TabsNavLink` (`active` → `aria-current="page"`, `asChild` para `Link`); el aviso de desborde pasa a un hook interno compartido con `Tabs`. Spec `TabsNav.spec.tsx` (4 casos) y fila en `core-components`. Adoptado en `OperationsModuleTabs` (U5 imported de Operaciones 3 → 0) y `PendingVisitRequestInbox` («Actualizar» sale del `nav`). Aprovisionamiento de Red no se migra: son paneles con `?queue=`, no rutas.
+- **Datos plegados de B1:**
+
+  | Dato                                | Estado                                                                                             |
+  | ----------------------------------- | -------------------------------------------------------------------------------------------------- |
+  | «En ruta», «Próximos 7 días»        | Visibles en la descripción de «Activas hoy»                                                        |
+  | «Programadas hoy»                   | Había desaparecido; restaurado en la descripción de «Activas hoy»                                  |
+  | «Alta prioridad abierta»            | Había desaparecido; restaurado como «Alta prioridad: N» en «Pendientes por agendar»                |
+  | Tinte por densidad del mes          | Solo era color; el dato sigue en texto («Carga ligera… Alta densidad»), `Badge` con conteo y barra |
+  | Color por tramo de la barra del mes | Pasa a un degradado único; la etiqueta cubre los mismos tramos (6, 12, 20)                         |
+
+- **U1 del calendario:** 2 de 10 migrados («Confirmar agenda» y «Quitar borrador» a `Button` `icon-sm`, objetivo de 24 a 32 px). Quedan 8 abiertos: `Table*` y `Button bare` exigirían `className` de color, padding o forma (sube U3): grilla mensual y jornada diaria (`table-fixed`, `colgroup`, `th` pegajoso en dos ejes), matriz semanal (`fixedHead` fija `max-h-80`), celdas de franja (destino de arrastre), bloque de evento, 2 asas de redimensionar (sin teclado, a11y preexistente) y celda de la matriz. Propuesta para B7: `DragHandle` y celda de calendario.
+- **Barrido de verbos:** sin cambios; «Cerrar el caso» vive en diálogos sin ×, y ningún side peek de los tramos tiene botón interno con prefijo de su ×.
+- **Vocabulario:** pasan «Visitas sin realizar por revisar», «Requiere atención», «Crítica», los tres «Cerrar detalle de…», «Programadas hoy» y «Alta prioridad: N»; «No hay alertas activas en la ventana actual.» → «No hay alertas activas por ahora.»; «Listas: N» se sugiere «Listas para agendar» (B7). «Resumen del módulo…» no existe en el código.
+- **Gate:** Programación U1 10 → 8, `gray` 397 → 395; Operaciones U5 imported 3 → 0. Nada sube.
+- **Specs y E2E con motivo:** `PendingVisitRequestsView` («Actualizar» fuera del `nav`); `portal-wfm-scheduling` (`radiogroup`/`radio`, «Requiere atención», enlace de «Activas hoy», `gridcell` → `cell`), las que B1 dejó para B5. Ningún CA-\*.
+- **Verificación:** `tsc --noEmit` de ui y portal limpio; Jest ui Tabs/TabsNav 32 y arch 97; portal scheduling 32 suites/359, network 8/70; arch del portal solo con el rojo ajeno; E2E `portal-wfm-scheduling` 18/18 y `portal-operations-bandeja-ot` 15/15.
+- **Para B7:** `DragHandle` y celda de calendario; `OperationsLoadMore` y `DataList` móvil de tareas; reserva del ancho del semibold en `Tabs`/`TabsNav` (P3); las pestañas de Programación y Operaciones pasan de píldora a subrayado (§3.8).
+- **No verificado:** navegador, 390 px, oscuro, contraste de los botones nuevos sobre el bloque de color, lint, suites completas.
+
+### B5 — Gate y E2E (`sr-qa`)
+
+**Gate** (motor `scanTree`; el «antes» de U3 y U6 sobre `git archive HEAD` coincide con B0). La base solo bajó: 173 entradas retiradas, ninguna sube ni se agrega, nada fuera de los tramos; la base de los tramos coincide con lo medido. Archivos con base: 73 → 38 (22/16/0).
+
+| Regla                 | Programación | Operaciones | Red     | Total      |
+| --------------------- | ------------ | ----------- | ------- | ---------- |
+| U1                    | 38 → 8       | 9 → 0       | 22 → 0  | 69 → 8     |
+| U2                    | 2 → 0        | 0           | 2 → 0   | 4 → 0      |
+| U3 medido             | 18 → 0       | 31 → 31     | 54 → 1  | 103 → 32   |
+| U4 `gray`             | 544 → 395    | 309 → 280   | 230 → 0 | 1083 → 675 |
+| U4 `palette-state`    | 121 → 0      | 48 → 0      | 14 → 0  | 183 → 0    |
+| U4 otros              | 15 → 0       | 2 → 1       | 0       | 17 → 1     |
+| U5 declared           | 7 → 0        | 3 → 0       | 0       | 10 → 0     |
+| U5 imported           | 21 → 0       | 20 → 0      | 26 → 0  | 67 → 0     |
+| U5 `portal-ui-import` | 55 → 0       | 47 → 0      | 31 → 0  | 133 → 0    |
+| U6 (solo medida)      | 5 → 5        | 1 → 1       | 0       | 6 → 6      |
+
+U3 de Operaciones queda en 31 porque `OperationsLandingRedirect.tsx:73` (`Card className="p-6 md:p-8"`) pasa de 0 a 1 y compensa la baja de `TaskDetailDrawer`: va a retornos. Arch del portal: 1 rojo (el ajeno de `DashboardClient`) y 4 verdes; arch de `packages/ui` 2 suites, 97 tests.
+
+**E2E de B0** (`--workers=1 --retries=0`, 1,6 min): **80 pasan, 0 fallan, 0 skipped**, frente a 75 + 1 rojo en B0. Ningún test borrado; el rojo de `field-flow:1105` queda resuelto por B2.
+
+**E2E de inercia a 1280 px** (helper nuevo `e2e/tests/helpers/shell-inert.ts`: `inert` en `aside#sidebar` y en el padre de `main#main`, libre → inerte → libre y foco al disparador): pasan las 5 capas, detalle del router, «Registrar router» (`NetworkCatalogDrawerFrame`), detalle de la OT, `ScheduleEventDrawer` y despacho de la solicitud. Todas se registran en `layer-stack`; la duda de B3 queda resuelta.
+
+**Specs adicionales:** 20 de las 43 no-live fuera de B0, en 4 tandas (criterio: las 14 con `tablist` o rol `tab` por el cambio de `Tabs.tsx`, 5 por enlaces o textos de las áreas y `portal-settings-access-ui` por capturas): 220 pasan, 9 skipped (`busqueda-global`, variables `E2E_*`, como en la ola 3), 0 fallan tras un ajuste. `portal-dashboard-empresa:1266` pedía `button «Día»` con `aria-pressed`: expectativa obsoleta por el `SegmentedControl` de B1 (`radiogroup`, §3.19); pasa a `radio` con `toBeChecked`, CA-V2-05 igual; 47/47.
+
+**PNG:** ninguno regenerado; los tramos no tienen `toHaveScreenshot` y las dos specs de Ajustes con capturas pasan sin cambios.
+
+- **No verificado:** 17 `*-live` y `portal-billing-flow`; 23 specs no-live fuera de los criterios; inercia a 390 px y en oscuro; lint, typecheck y Jest completos (B8).
+
+### B6 — Revisión de pruebas (`test-change-reviewer`)
+
+25 specs modificadas, solo lectura. Los conteos de casos son iguales en 22 y solo suben en 4; sin `skip`, `only` ni `fixme` nuevos; el único caso reemplazado es el de `NetworkProvisioningComponents`. Veredictos: justificadas por regla explícita (§3.8, §3.9, §3.19, §3.2, §3.16, v2.35 E1) o reexpresiones equivalentes, incluido el foco de retorno al `h2` del `Panel` (UX §8.2.2 pide «encabezado de la región de resultados») y la E2E de `field-flow`, que prueba dos botones con nombres distintos. Ningún CA-\* con nombre perdió su observable salvo el proxy de CA-2.
+
+| #   | Sev.  | Hallazgo                                                                                                                                                                |
+| --- | ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| H1  | Media | `ExecutionOrdersTable.spec.tsx:351`: el proxy de CA-2 (≥6 filas a 1440×900) pierde `md:py-2` y `nowrap`; la tabla pasa a densidad `comfy` (filas de 56 px) sin medición |
+| H2  | Media | `SchedulingDashboard` sin spec: nada prueba que «Programadas hoy», «Alta prioridad», «En ruta» y «Próximos 7 días» sigan visibles (condición del orquestador)           |
+| H3  | Media | `ExecutionOrderMomentContainer.tsx:166`: «Cerrar detalle de la orden» sin prueba; ninguna spec de Jest renderiza la × y «Cerrar OT» juntos                              |
+| H4  | Baja  | `UnrealizedVisitsView` y `ExhaustedAttemptsDecisionDialog` siguen mockeando `Dialog`, `Button` y `Select` del DS                                                        |
+| H5  | Baja  | CA-6 y rótulos de tarjeta de `ExecutionOrdersTable.spec` dependen de la medición a 390 px                                                                               |
+| H6  | Baja  | `NetworkProvisioningComponents` no ejercita flechas, Inicio ni Fin (las cubre `Tabs.spec`)                                                                              |
+| H7  | Baja  | `ScheduleList.tsx:100` «Listado de tareas del rango» frente a «Visitas de <rango>» del contrato §3.19                                                                   |
+| H8  | Baja  | Comentarios viejos en `portal-operations-bandeja-ot.spec.ts:572,709` («Cerrar {orden}»)                                                                                 |
+
+**Barrido de las cuatro comprobaciones:**
+
+- **Foco de retorno:** cubierto en Red y Operaciones, con capas anidadas en la OT. Sin prueba en los diálogos anidados de Programación (`MoveEventToPendingDialog`, `ScheduleVisitRequestConfirmDialog`, `RescheduleEventDialog`).
+- **Inercia:** cubierta por las 5 E2E de B5. Sin capas propias en las carpetas.
+- **Guarda del velo:** los controles del DS marcan por `useMarkTouched` (`DialogLayers.spec.tsx:704-740`). Hay controles preexistentes que cambian valor sin marcar el campo, de modo que el velo podría descartar ese único cambio:
+  - botones de duración rápida o personalizada (4 archivos de Programación);
+  - franjas con `aria-pressed`;
+  - «Sumar 1» y «Restar 1» del material;
+  - el lienzo de firma de la OT.
+- **2.5.3:** sin colisiones de la ×. Dos incumplimientos preexistentes:
+  - `SchedulingClient.tsx:1379`: el nombre es «Crear solicitud manual» y el texto visible, «Nueva solicitud».
+  - `SchedulingAlertRail.tsx:65`: el nombre es «Abrir alerta {título}» y el texto visible, «Abrir detalle».
+
+- **No verificado:** no se corrió ninguna suite; nada en navegador; `TabsNav.spec` y `Tabs.tsx` quedaron fuera de esta revisión.
+
+**Decisión del orquestador:** los controles que no marcan «tocado» no son deuda: son pérdida de datos (AGENTS.md, «Nunca recortar»). Se clasifican y se corrigen en los retornos.
+
+### Retornos de B6 (`fe-platform`)
+
+- **H1:** hay una E2E nueva, «CA-2 (spec 2026-11-19 §5)», en `portal-operations-bandeja-ot`. Mide **6 filas enteras a 1440×900 con densidad `comfy`**: cumple el mínimo sin margen. La spec fija `data-density="comfy"` como proxy, porque la medición solo vale con esa densidad.
+- **H2:** spec nueva `SchedulingDashboard.spec.tsx` con 3 casos:
+  - «Programadas hoy», «Alta prioridad», «En ruta», «Próximos 7 días» y las 4 métricas se ven con su valor;
+  - sin resumen no se inventan conteos.
+- **H3:** 3 casos en `ExecutionOrderMomentContainer.spec.tsx`:
+  - la × `/^Cerrar detalle de OTE-…/` y «Cerrar OT» son dos botones distintos;
+  - sin orden, la × es «Cerrar detalle de la orden»;
+  - con `forbidden`, también «Cerrar detalle de la orden».
+- **U3:** `OperationsLandingRedirect` usa `CardContent` en vez de `p-6 md:p-8`.
+- **2.5.3:** «Nueva solicitud manual» y «Abrir detalle de la alerta {título}». Specs y E2E ajustadas con ese motivo.
+- **H8:** comentarios actualizados.
+
+**Controles que no marcan «tocado».** `useMarkTouched` no se exporta, así que el arreglo usa `apps/portal/src/lib/mark-layer-touched.ts` (`// atajo:`). Ese helper despacha un `input` con burbuja que la capa captura con `onInputCapture`, sin cambiar la API pública. Spec de apoyo: `test-utils/layer-veil.ts`.
+
+| Control                                                | Capa                                              | Clase | Arreglo y spec                                                                                     |
+| ------------------------------------------------------ | ------------------------------------------------- | ----- | -------------------------------------------------------------------------------------------------- |
+| Duración, `RescheduleEventDialog`                      | `Dialog` heredado sin `size`                      | (2)   | No aplica, pero ver el riesgo de abajo                                                             |
+| Duración, `ScheduleEventForm`                          | Sin capa (solo se monta en su spec)               | (2)   | No aplica                                                                                          |
+| Duración, `TaskAgendaStep`                             | `Dialog` heredado de `CreateTaskSchedulingDialog` | (2)   | No aplica, pero ver el riesgo de abajo                                                             |
+| Duración, `VisitRequestRecommendationPanel`            | `OperationalSidePeek`                             | (1)   | Marca los 4 botones; specs de duración rápida y personalizada, con control sin tocar que sí cierra |
+| Hora sugerida, `VisitRequestRecommendationPanel`       | `OperationalSidePeek`                             | (1)   | Marca; spec «tras elegir una hora sugerida»                                                        |
+| «Sumar 1» / «Restar 1», `ExecutionOrderMaterialAction` | Side peek de la OT                                | (1)   | Marca ambos; spec de «Sumar 1» («Restar 1» exige cantidad previa ya tocada)                        |
+| Lienzo de firma, `ExecutionOrderSignatureCapture`      | Side peek de la OT                                | (1)   | Marca en `pointerdown`; spec «tras trazar, el velo no cierra»                                      |
+
+Los 5 casos (1) fallan sin el arreglo y pasan con él.
+
+**Riesgo preexistente de pérdida de datos, para B7 y el dueño.** En `Dialog`, el velo solo respeta «tocado» si el diálogo es estructurado (lleva `size`, `Dialog.tsx:322`). Hay 6 diálogos heredados sin `size`, cuyo velo cierra siempre, aunque haya texto escrito: `RescheduleEventDialog`, `CreateTaskSchedulingDialog`, `MoveEventToPendingDialog`, `ScheduleVisitRequestConfirmDialog`, `UnrealizedVisitsView` y `ExhaustedAttemptsDecisionDialog`. No es una regresión de la migración. Migrarlos a `size` cambia la cabecera y el pie.
+
+- **Verificación:**
+  - `tsc` del portal limpio.
+  - Jest de scheduling y operations: 86 suites y 1281 tests verdes, tras corregir una aserción propia.
+  - Arch solo con el rojo ajeno.
+  - E2E `portal-operations-bandeja-ot` 17/17 y `portal-wfm-scheduling` 20/20.
+  - Son 17 tests nuevos.
+- **No verificado:**
+  - el velo con un clic real en navegador;
+  - el margen de las 6 filas;
+  - «Restar 1» sin spec propia;
+  - las clases (2), deducidas por lectura de `Dialog.tsx`.
+
+**Corrección del orquestador:** los 6 diálogos heredados no necesitan decisión del dueño. Son trabajo pendiente de B1: §3.16 ya aprueba la receta y su req. 5 exige la guarda del velo. Se migran antes de B7.
+
+### Remate de B1: diálogos heredados a `Dialog size` (`fe-platform`)
+
+| Diálogo                                    | `size` | `closeLabel`                                                                       |
+| ------------------------------------------ | ------ | ---------------------------------------------------------------------------------- |
+| `MoveEventToPendingDialog`                 | `sm`   | «Cerrar movimiento a pendientes»                                                   |
+| `RescheduleEventDialog`                    | `lg`   | «Cerrar reagendamiento del evento»                                                 |
+| `CreateTaskSchedulingDialog`               | `lg`   | «Cerrar asistente de tarea»                                                        |
+| `ScheduleVisitRequestConfirmDialog`        | `lg`   | «Cerrar revisión del agendamiento»                                                 |
+| Revisión de causa (`UnrealizedVisitsView`) | `md`   | «Cerrar revisión de la visita» (títulos «Cerrar el caso», «Reprogramar visita», …) |
+| `ExhaustedAttemptsDecisionDialog`          | `md`   | Sin `closeLabel`: el título no colisiona                                           |
+
+- **Comportamiento.** Cabecera, cuerpo y pie del DS. Todos pasan `busy` al enviar, así que Escape, el velo y la × no cierran durante el envío. Los botones de duración y el cambio rápida/personalizada marcan la capa con `markLayerTouched`. `CreateTaskSchedulingDialog` también marca cuando el formulario queda sucio, porque sus pickers eligen sin evento DOM.
+- **Specs.** Hay dos nuevas, `MoveEventToPendingDialog` (7 casos) y `ScheduleVisitRequestConfirmDialog` (6). Otras cuatro se ampliaron con velo con campo tocado, velo sin cambios, colisión por prefijo y foco de retorno. Se quitaron los mocks de `Dialog*` y el del DS completo en `ExhaustedAttempts`: ese mock no tenía `DialogBody`/`DialogFooter`, y al quitarlo volvieron a pasar sus 3 casos sin cambiar expectativas.
+- **Verificación.**
+  - `tsc` limpio.
+  - Jest de scheduling: 34 suites y 388 tests en verde.
+  - Arch: solo el rojo ajeno.
+  - E2E `portal-wfm-scheduling`: 20/20. Es la única spec que abre estos diálogos.
+  - Base: `U4:gray` de `CreateTaskSchedulingDialog` bajó de 4 a 3.
+- **Hallazgos para B7.** `RescheduleEventDialog` no tiene importadores fuera de su spec: parece huérfano, ¿se elimina? `CreateTaskSchedulingDialog` tiene 9 campos en el paso 1, por encima de los ~6 de §3.16: candidato a página, a decidir por prod-ux o ds-owner.
+- **No verificado.** Navegador, hoja inferior bajo 640 px, contraste, la inercia en spec propia y el foco con el `ScheduleEventDrawer` real (solo se probó con un arnés).
+
+### B7 — Veredicto visual (`ds-owner`)
+
+**Método.** Build de producción del portal con los mocks de las tres E2E, en Chromium y en serie. Capturas en claro y oscuro a 1280 y 390 px, con puntero grueso en la orden en campo. El «antes» sale de `git archive HEAD` compilado con webpack. Son 80 PNG, guardados en `docs/informes/evidencias/transversal-lenguaje-visual-ola4-b7/` (commit aparte).
+
+**Resultado.** 0 P0, 3 P1, 10 P2 y 8 P3. No hay `[BLOQUEO]` de contraste: ningún valor del contrato rompe AA.
+
+| Pantalla                                     | P0  | P1  | P2  | P3  | Puntaje |
+| -------------------------------------------- | --- | --- | --- | --- | ------- |
+| Programación (tablero, agenda, diálogos)     | 0   | 2   | 5   | 4   | 63      |
+| Operaciones (bandeja, tarea, orden en campo) | 0   | 0   | 3   | 3   | 88      |
+| Red (catálogo de routers y panel)            | 0   | 1   | 2   | 1   | 79      |
+
+| #      | Sev. | Hallazgo                                                                                                                                                                                                                          | Propuesta                                                                            |
+| ------ | ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| A1     | P1   | La vista mensual se desarma: la celda crece a ~370 px, las minimétricas se cortan y «Abrir día» se repite en cada celda. Ya fallaba en `HEAD`; la migración no lo corrigió.                                                       | Acotar la celda a §3.19 sin tocar el DS; la pieza `CalendarGrid` queda para la ola 6 |
+| A2     | P1   | **Regresión de B1.** A 390 px, el `SegmentedControl` Día/Lista/Semana/Mes se apila en columna; en `HEAD` eran 4 píldoras en fila.                                                                                                 | Ocultarlo bajo `md` y mostrar la lista agrupada por día (§3.19)                      |
+| A3     | P1   | Catálogo de routers. A 390 px, «Ver router» queda fuera de pantalla y solo aparece con scroll horizontal. A 1280 px se corta «Detalle y acciones».                                                                                | `DataList` móvil (§3.15) y `stickyEnd` (§3.12)                                       |
+| A4     | P2   | `EventBlock` «Programada» se ve como una píldora sólida, sin barra ni icono. El estado se distingue solo por el color.                                                                                                            | Pieza en la ola 6                                                                    |
+| A5     | P2   | Iconos `text-iwana-primary` en oscuro a 1,21:1 (12 usos en `MoveEventToPendingDialog`, `PendingVisitRailCard` y `ScheduleEventDrawer`); igual en `HEAD`.                                                                          | `text-iwana-neutral-700 dark:text-iwana-neutral-400`, con par de §2.8                |
+| A6     | P2   | Los filtros de la bandeja de OT no usan `ListToolbar`: alturas distintas, selects truncados y fechas nativas.                                                                                                                     | `ListToolbar` + `DatePicker`                                                         |
+| A7     | P2   | A 390 px, los filtros de «Visitas pendientes» ocupan unos 400 px.                                                                                                                                                                 | «Filtros» plegable                                                                   |
+| A8     | P2   | La cabecera del `OperationalSidePeek` sigue heredada (× de texto).                                                                                                                                                                | Ola 6                                                                                |
+| A9-A14 | P3   | Tarjetas anidadas con `border-gray-200` en «Confirmar»; vacíos en el tablero; vocabulario («Score», «Timeline», `tarea(s)`); «Ir al cierre» en `secondary`; nombre de `ScheduleList` (H7); enlace de 20 px en el panel de router. | fe-platform y prod-ux                                                                |
+
+**Cumple:**
+
+- Orden en campo a 390 px: los 12 controles de su pantalla, y los 15 con el lienzo, miden 44 px o más.
+- H1 medido: filas de 61 px y 6 filas enteras a 1440×900, con 0 px de margen.
+- Tablero con datos plegados visibles.
+- Tarea en side peek.
+- `TabsNav` con subrayado.
+- Diálogos migrados con hoja inferior y asa a 390 px.
+
+**Tabla consolidada [BLOQUEO-DS]:**
+
+| #   | Fila                                       | Propuesta                                                         | Ola |
+| --- | ------------------------------------------ | ----------------------------------------------------------------- | --- |
+| 1   | Grilla mensual, jornada diaria, `TimeGrid` | `CalendarGrid` con `role="grid"` y celda acotada                  | 6   |
+| 2   | `EventBlock` y `DragHandle`                | Pieza con barra, tinte, icono y 9 estados                         | 6   |
+| 3   | Celda de calendario y de matriz            | La resuelve la fila 1; `fixedHead` con `max-h` por prop (aditivo) | 6   |
+| 4   | `TimePicker`                               | Según §3.19, un solo `listbox` cada 15 min                        | 6   |
+| 5   | `CalendarToolbar`                          | Composición de primitives existentes                              | 6   |
+| 6   | `Panel` sin `eyebrow` ni altura mínima     | Se queda (decisión B2-1)                                          | —   |
+| 7   | `SegmentedControl` de valor compuesto      | Se queda: `ToggleGroup` o `RadioCardGroup` con valor simple       | 5   |
+| 8   | `OperationsLoadMore`                       | Receta; se extrae si aparece un segundo uso                       | 5   |
+| 9   | `DataList` móvil de tareas                 | Receta §3.15                                                      | 5   |
+| 10  | `NetworkAddressCell` con «Copiar»          | Primitive nuevo (§3.29)                                           | 5   |
+| 11  | `OccupancyBar`                             | Ya lo resuelve `StackedBar series` (v2.35 E6)                     | 5   |
+| 12  | `Input mono`                               | Prop aditiva `mono?`                                              | 5   |
+| 13  | `Button` de 44 px fijos                    | Se queda (`min-h-11` local por la E2E)                            | —   |
+| 14  | Reserva del semibold en `Tabs`/`TabsNav`   | Aditivo, carril rápido                                            | 5   |
+
+**Decisiones del dueño, con la recomendación de ds-owner:**
+
+- **B1:**
+  - Tablero de 6 a 4 métricas: aceptar.
+  - Mes sin tinte: aceptar.
+  - Contrato: «Vista de agenda».
+  - «Listas para agendar».
+  - Código: «Visitas de <rango>».
+  - Eliminar `RescheduleEventDialog` si es huérfano.
+  - `CreateTaskSchedulingDialog` como página (lo decide prod-ux; no se cambia en esta ola).
+- **B2:**
+  - Retirar los eyebrows: aceptar.
+  - Tarea en side peek: aceptar.
+  - Pestañas con subrayado: aceptar.
+- **B3:** los cuatro flujos de §3.29 se difieren a la ola 5 con prod-ux; solo A3 se hace ya.
+- **v2.36:** exportar `useMarkTouched`: aprobar.
+- **H1:** mantener `comfy`; con `compact` caben 8 filas o más.
+
+**Borrador v2.36 (sin aplicar):**
+
+1. `useMarkTouched` exportado y documentado en §3.16 req. 5.
+2. `Input mono?` (§3.2).
+3. Reserva del ancho del semibold en `Tabs`/`TabsNav` (§3.8).
+4. Nombre del conmutador «Vista de agenda» (§3.19, no aditivo).
+5. `SegmentedControl` bajo `md` según la resolución de A2.
+
+- **No verificado:**
+  - datos reales;
+  - vistas Semana y Lista, «Visitas sin realizar», `tasks/new` y «Nueva red IPv4»;
+  - pestañas de Aprovisionamiento;
+  - puntero grueso fuera de la orden en campo;
+  - lector de pantalla;
+  - contraste fuera de A5;
+  - el «antes» de la agenda diaria sale sin eventos (difiere el día del mock).
+
+**Aprobación del orquestador** para cuatro arreglos antes de B8, cada uno con su condición:
+
+- **A2:** ocultar el conmutador solo si existe la lista por día; si no, `SegmentedControl` desplazable.
+- **A3:** la copia oculta usa `display:none` y se comprueba con R3 por árbol de accesibilidad.
+- **A5:** usar el par existente de §2.8, también fuera de la ola si nadie más tiene cambios en esos archivos.
+- **A1:** no se cambia el DS.
+
+### Retornos de B7 (`fe-platform`)
+
+- **A2.** §3.19 dice para celular: «Lista agrupada por día. Sin selector de vistas ni arrastre». Esa lista no existe en el código, así que ocultar el conmutador dejaría Día, Semana y Mes inalcanzables. Por eso el `SegmentedControl` va en un contenedor `max-w-full overflow-x-auto`, con `className="max-sm:flex-row"`, que sustituye el `max-sm:flex-col` del primitive (§3.9: «Bajo `sm` se apila») mediante `twMerge`. Una E2E nueva comprueba que a 390 px los 4 radios caben en una fila. **Para el dueño (v2.36):** esto contradice §3.9 en esta pantalla. Se resuelve construyendo la lista agrupada de §3.19.
+- **A3.** `NetworkRouterCatalogClient` tiene ahora `DataList` bajo `md`, con las mismas acciones. La tabla lleva `max-md:hidden` y `DataList` lleva `md:hidden` (`display:none`). Se quitó `wide`, porque es para matrices de cifras (§3.12). `stickyEnd` no existe. Hay una E2E nueva, R3 por CDP: a 390 px expone 1 lista, 0 tablas y 1 «Ver router» visible, sin desplazamiento horizontal; a 1280 px, 1 tabla, 0 listas y «Detalle y acciones» dentro de la pantalla. La spec usa `within(table)` porque en jsdom conviven las dos copias. Ninguna expectativa de contenido cambió.
+- **A5.** Los 12 usos pasan a `text-iwana-neutral-700 dark:text-iwana-neutral-400` (§2.8 «Atenuado»: 5,02 y 8,02/7,24). Están en `ScheduleEventDrawer` (6), `MoveEventToPendingDialog` (2), `PendingVisitRailCard` (2) y `ScheduleCalendar` (2). No hubo que saltar archivos ajenos. Fuera de los módulos quedan sin tocar: `StockTransferDialog:434`, `SubscribersLandingClient:19`, `DocumentSupportSection:334`, `BulkImportUsersModal:1096` y los iconos de `auth/mfa/{setup,verify}` (ola 5).
+- **A1 queda como `[BLOQUEO-DS]` y no se fuerza.** La receta pide el chip de `EventBlock` y la celda de `CalendarGrid` (filas 1 y 2, ola 6). Además, `ScheduleCalendar.spec.tsx` exige «Responsables», «Ventana operativa» y «Abrir día», y cambiarlo sería ajustar expectativas sin una regla nueva. Nueva fila, fusionada con 1 y 2: «Celda del mes acotada a §3.19 (chips + «+n más»)», ola 6.
+- **Verificación:**
+  - `tsc` limpio.
+  - Jest de scheduling y network: 41 suites y 451 tests, sin fallos.
+  - Arch: solo el rojo ajeno.
+  - E2E: `portal-network-interfaces-a11y` 16/16 y `portal-wfm-scheduling` 21/21.
+  - La base no se tocó.
+- **No verificado:** la altura real de la celda del mes, el dispositivo táctil, el oscuro con axe, Safari y los textos largos a 1280. `prettier --write` reformateó archivos que ya tenían cambios de la ola.
+
+### E2E tras los retornos de B7 (`sr-qa`)
+
+Las 10 specs de B0 dan **83 pasan, 0 fallan, 0 skipped**; en B5 eran 80. Los 3 casos nuevos son CA-2, A2 a 390 y A3 con R3. `portal-dashboard-empresa` pasa 47/47, y en total son 130/130.
+
+Se agregaron 6 casos a `portal-wfm-scheduling`, que queda en 27 y pasa:
+
+- A2 a 390 y a 1280 px.
+- A5 en claro y oscuro, a 390 y 1280 px. Mide el color computado de cada icono decorativo contra el fondo efectivo y exige 3:1 o más en el detalle del evento y en «Mover a pendientes».
+
+Con `#17163a` forzado, los casos de oscuro fallan con 1,207:1, el mismo valor que midió B7. No hay regresiones y no se regeneró ningún PNG.
+
+- **No verificado:**
+  - A5 en `PendingVisitRailCard` y en el estado vacío de `ScheduleCalendar`.
+  - El cambio de tema desde el conmutador real.
+  - El uso táctil del conmutador desplazable.
+
+### B8 — Gates (`gate-verifier`)
+
+Tests sin caché (`turbo … --force --concurrency=1 -- --maxWorkers=2`, `Cached: 0`):
+
+| Paquete         | Lint                         | Typecheck | Suites B0 → B8    | Tests B0 → B8                     | Skipped |
+| --------------- | ---------------------------- | --------- | ----------------- | --------------------------------- | ------- |
+| `@iwana/ui`     | 0 err                        | ok        | 75/75 → 76/76     | 940 → 944                         | 0 → 0   |
+| `@iwana/portal` | 0 err / 42 adv preexistentes | ok        | 505/506 → 508/509 | 6186 → 6229 (6227 pasan, 1 falla) | 1 → 1   |
+| `@iwana/web`    | 0 err / 7 adv                | ok        | 48/48 → 48/48     | 470 → 470                         | 0 → 0   |
+
+- **Resultado:** el único rojo es el ajeno de `DashboardClient` (U5 9 frente a 8). Suites y tests suben, skipped igual. Arch del portal: 4/5 (el mismo rojo); arch de ui 97/97.
+- **Base `ui-reuse`:** 900 → 727 entradas, suma 5064 → 4181; ninguna sube ni aparece.
+- **Auditoría documental:** `audit-doc-locations` sin hallazgos; `audit-adr-citations` 0 bloqueantes y 165 avisos (igual que la ola 3).
+- **Prettier `--check`:** falla en el informe, el plan y los 2 prompts de la ola (tablas sin alinear; el hook `format-file` no cubre `docs/`), y en `core-components/SKILL.md` (una fila de `HEAD` y la de `Tabs.tsx`). Pendiente de formatear antes del commit.
+- **Árbol:** las pruebas no dejaron cambios; 122 entradas, sin rutas fuera de la ola salvo las ajenas.
+- **Gates:** boundaries, OpenAPI y migraciones no aplican; vulnerabilidades, cobertura y PII en logs sin medir.
+
+### Decisiones del dueño y v2.36 (2026-12-13)
+
+El dueño aprobó todo el paquete de B7 y el borrador v2.36. El contrato pasa a v2.36 ([contrato](../specs/2026-12-08-lenguaje-visual-unico-ds-contrato.md), entrada de versión y §3.2, §3.8, §3.9, §3.16 req. 5 y §3.19). Los flujos de Red de §3.29 y la creación de tareas como página se difieren a la ola 5 con `prod-ux` (plan, «Bloques y dispatch de la ola 4»).
+
+- **`fe-platform`:**
+  - `useMarkTouched` exportado desde `@iwana/ui`; sustituye el atajo `mark-layer-touched.ts`, que se borra (firma, material, duración, hora y `CreateTaskSchedulingDialog`).
+  - `Input mono?`, `SegmentedControl wrap="scroll"` y la reserva del semibold en `Tabs`/`TabsNav` (copia `aria-hidden`), cada uno con spec.
+  - **A2:** la agenda usa `wrap="scroll"`; ya no queda `className` que sobrescriba §3.9.
+  - Vocabulario: «Listas para agendar» y la tabla «Visitas de &lt;rango&gt;» («Vista de agenda» ya estaba).
+  - `RescheduleEventDialog` eliminado: `rg` confirmó que solo lo importaba su spec.
+  - Las demás decisiones (4 métricas, mes sin tinte, sin eyebrows, tarea en side peek, subrayado, `comfy`) ya estaban aplicadas.
+  - Specs ajustadas por la copia de reserva (`textContent` → nombre accesible): `OperationsModuleTabs`, ficha del suscriptor (2), `ExpedientesLandingClient` y 18 líneas de 2 E2E de CRM (`getByRole('tab')`).
+- **`sr-qa`:** 163/163 E2E, 0 skipped, en las 10 specs de B0, `portal-dashboard-empresa` y las 2 de CRM. A2 pasa a 390 y 1280 px con la prop. Ninguna E2E ubicaba pestañas por texto.
+- **B8 repetido (`gate-verifier`):**
+
+| Paquete         | Lint                         | Typecheck | Suites B0 → B8    | Tests B0 → B8                     | Skipped |
+| --------------- | ---------------------------- | --------- | ----------------- | --------------------------------- | ------- |
+| `@iwana/ui`     | 0 err                        | ok        | 75/75 → 77/77     | 940 → 957                         | 0 → 0   |
+| `@iwana/portal` | 0 err / 42 adv preexistentes | ok        | 505/506 → 507/508 | 6186 → 6217 (6215 pasan, 1 falla) | 1 → 1   |
+| `@iwana/web`    | 0 err / 7 adv                | ok        | 48/48 → 48/48     | 470 → 470                         | 0 → 0   |
+
+- **Portal, 12 tests y 1 suite menos que el B8 anterior (`test-change-reviewer`):** los 12 son de `RescheduleEventDialog` (11 de su spec y 1 caso por archivo del arch de Programación). La conducta del velo con «tocado» sigue cubierta en `CreateTaskSchedulingDialog`, `VisitRequestRecommendationPanel` y `DialogLayers`; la regla de 15 minutos, en `ScheduleEventForm`. Hidratación, recálculo del fin y payload de reagendar solo vivían en el componente borrado. Veredicto: justificado por la decisión del dueño.
+- **Resto:** el único rojo sigue siendo el ajeno de `DashboardClient`; arch de ui 97/97; base 726 entradas, suma 4170, nada sube; Prettier limpio tras formatear 2 specs de la ola y los documentos (solo espacios y el escape `CA-\*`); auditorías sin cambios; `sync:skills:check` ok; árbol sin cambios por la corrida.
+
+### Cierre de la ola 4
+
+- **Conteos B0 → B8:** ui 75/940/0 → 77/957/0; portal 505/506, 6186, 1 → 507/508, 6217, 1; web 48/470/0 → 48/470/0. E2E: 75 + 1 rojo → 163/163 (10 specs de B0, `portal-dashboard-empresa` y 2 de CRM), con los casos de anchos y contraste de `portal-wfm-scheduling`.
+- **Gate de los tramos:** U1 69 → 8, U2 4 → 0, U3 103 → 32, `palette-state` 183 → 0, U5 210 → 0, `U4:gray` 1083 → 675. Red sin entradas en la base. Red ya no emite `PORTAL_MODAL_DRAWER_STATE_EVENT`.
+- **Corregido en la ola:**
+  - el escape de la ola 3 «Cerrar OT» (`closeLabel`);
+  - 5 controles de capas que no marcaban «tocado» (firma, material, duración, hora);
+  - 6 diálogos heredados cuyo velo descartaba texto;
+  - 2 incumplimientos de 2.5.3;
+  - iconos a 1,21:1 en oscuro;
+  - el catálogo de routers a 390 px;
+  - el conmutador de vistas a 390 px.
+- **Nuevo en el DS:** `TabsNav` (§3.8) y v2.36 (`useMarkTouched`, `Input mono`, `SegmentedControl wrap`, reserva del semibold).
+- **Deuda:**
+  - alta: piezas del calendario, ola 6 (`CalendarGrid`, `EventBlock`, `DragHandle`, `TimePicker`, celda del mes acotada; A1 sigue en P1, ya presente en `HEAD`);
+  - media: la lista agrupada por día de §3.19, que no existe (ola 6, ds-owner); mientras tanto, `wrap="scroll"`;
+  - media: los flujos de §3.29 y la creación de tareas como página (ola 5, prod-ux);
+  - media: filtros sin `ListToolbar` (A6, A7);
+  - media: la bandeja de OT con 6 filas exactas a 1440×900;
+  - baja: A8-A14 y las filas 7-14 de la tabla consolidada;
+  - baja: iconos `text-iwana-primary` fuera de los módulos (ola 5).
+- **Decisiones del dueño:** paquete de B7 y v2.36 aprobados el 2026-12-13 y aplicados.
+- **Archivos ajenos saltados:** `DashboardClient.tsx` y su spec, `shared/portal-ui.tsx`, `attributions.service.spec.ts` y los 2 DTO de `crm/expedientes`.
+- **Atajos (`// atajo:`):** ninguno; `mark-layer-touched.ts` se retiró con v2.36.
+
+**Omitido:** A1 (celda del mes), por la ola 6. **No verificado:**
+
+- cobertura ≥80 %, `pnpm audit` y PII en logs;
+- las 17 `*-live`, `portal-billing-flow` y 23 specs no-live;
+- lector de pantalla, Safari, dispositivo táctil real y datos reales;
+- la inercia a 390 px y en oscuro;
+- el ancho real de la reserva del semibold en navegador, el desplazamiento táctil de `wrap="scroll"` y que los 5 casos «tocado» fallen sin `useMarkTouched`;
+- el foco de retorno en los diálogos anidados de Programación (hueco previo).
+
+**Riesgo:** A1 y la bandeja de OT sin margen de filas; una E2E futura que busque una pestaña con `getByText` verá 2 nodos (usar `getByRole`).

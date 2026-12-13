@@ -30,6 +30,8 @@ export interface InputProps extends Omit<React.InputHTMLAttributes<HTMLInputElem
   size?: FieldSize;
   /** Origen del error (§3.2): `blur` anuncia con `role="alert"`; `submit` no lleva `role`. */
   errorOrigin?: FieldErrorOrigin;
+  /** Valor técnico (SKU, IP, serial): `font-mono tabular-nums` en el control (§3.2). */
+  mono?: boolean;
   label?: React.ReactNode;
   helperText?: React.ReactNode;
   error?: React.ReactNode | undefined;
@@ -48,6 +50,7 @@ const Input = React.forwardRef<HTMLInputElement, InputProps>(
       containerClassName,
       size = 'md',
       errorOrigin,
+      mono = false,
       label,
       helperText,
       error,
@@ -102,6 +105,7 @@ const Input = React.forwardRef<HTMLInputElement, InputProps>(
               fieldBoxClassName,
               fieldReadOnlyClassName,
               fieldSizeClassName[size],
+              mono && 'font-mono tabular-nums',
               error && fieldErrorClassName,
               startIcon && 'pl-9',
               endAdornment ? 'pr-16' : isPassword ? 'pr-10' : undefined,

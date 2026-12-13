@@ -16,10 +16,23 @@ import type {
   RouterInterfaceDto,
   RouterInterfaceIpv4AddressDto,
 } from '@iwana/shared';
-import { Button, Input, RadioCardGroup } from '@iwana/ui';
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Button,
+  Card,
+  CardContent,
+  DescriptionItem,
+  DescriptionList,
+  Input,
+  Panel,
+  RadioCardGroup,
+  Select,
+  SkeletonBlock,
+} from '@iwana/ui';
 import { useForm, type Resolver } from 'react-hook-form';
 import { z } from 'zod';
-import { PortalAlert, PortalSkeletonBlock } from '@/components/shared/portal-ui';
 import { collectListPages } from '@/lib/list-meta';
 import { ApiError, networkApi } from '@/lib/api-client';
 import {
@@ -29,11 +42,7 @@ import {
   getNetworkApiErrorMessage,
   NETWORK_CATALOG_FIELD_HINTS,
 } from './network-catalog-labels';
-import {
-  NetworkCatalogDrawerFrame,
-  NetworkFormField,
-  networkFormControlProps,
-} from './NetworkCatalogDrawerFrame';
+import { NetworkCatalogDrawerFrame } from './NetworkCatalogDrawerFrame';
 
 type NetworkSourceMode = 'INTERFACE_ADDRESS' | 'IP_PREFIX' | 'MANUAL_CIDR';
 
@@ -641,6 +650,14 @@ export function AssistedIpv4NetworkDrawer({
     submitSummaryRef.current?.focus();
   }, [submitError]);
 
+  const sourceModeOptions = [
+    ...(selectedInterface && validCandidates.length > 0
+      ? [{ value: 'INTERFACE_ADDRESS', title: 'Usar una dirección registrada' }]
+      : []),
+    { value: 'IP_PREFIX', title: 'Ingresar IP explícita con prefijo' },
+    { value: 'MANUAL_CIDR', title: 'Ingresar bloque y puerta de enlace' },
+  ] as const;
+
   return (
     <NetworkCatalogDrawerFrame
       open={open}
@@ -658,93 +675,91 @@ export function AssistedIpv4NetworkDrawer({
     >
       <div className="space-y-5">
         {successMessage ? (
-          <PortalAlert variant="success" title="Cambios guardados" description={successMessage} />
+          <Alert variant="success">
+            <AlertTitle>Cambios guardados</AlertTitle>
+            <AlertDescription>{successMessage}</AlertDescription>
+          </Alert>
         ) : null}
         {submitError ? (
           <div ref={submitSummaryRef} tabIndex={-1}>
-            <PortalAlert
-              variant="error"
-              title="No se guardó la red"
-              live="assertive"
-              description={
-                <div className="space-y-2">
-                  <p>{submitError}</p>
-                  <ul className="list-inside list-disc space-y-1">
-                    {submitErrorFields.length > 0 ? (
-                      submitErrorFields.map(({ field, id, label }) => {
-                        const message = formState.errors[field as keyof FormValues]?.message;
-                        return (
-                          <li key={field}>
-                            <a className="font-medium underline" href={`#${id}`}>
-                              {label}
-                              {typeof message === 'string' ? `: ${message}` : ''}
-                            </a>
-                          </li>
-                        );
-                      })
-                    ) : (
-                      <li>
-                        <a className="font-medium underline" href={`#${formId}`}>
-                          Volver al formulario para reintentar
-                        </a>
-                      </li>
-                    )}
-                  </ul>
-                </div>
-              }
-            />
+            <Alert variant="error" live="assertive">
+              <AlertTitle>No se guardó la red</AlertTitle>
+              <div className="mt-1 space-y-2 text-sm">
+                <p>{submitError}</p>
+                <ul className="list-inside list-disc space-y-1">
+                  {submitErrorFields.length > 0 ? (
+                    submitErrorFields.map(({ field, id, label }) => {
+                      const message = formState.errors[field as keyof FormValues]?.message;
+                      return (
+                        <li key={field}>
+                          <a className="font-medium underline" href={`#${id}`}>
+                            {label}
+                            {typeof message === 'string' ? `: ${message}` : ''}
+                          </a>
+                        </li>
+                      );
+                    })
+                  ) : (
+                    <li>
+                      <a className="font-medium underline" href={`#${formId}`}>
+                        Volver al formulario para reintentar
+                      </a>
+                    </li>
+                  )}
+                </ul>
+              </div>
+            </Alert>
           </div>
         ) : null}
         {routerOptionsError ? (
-          <PortalAlert
+          <Alert
             variant="error"
-            title="No pudimos cargar los routers"
-            description={routerOptionsError}
             action={
-              <Button
-                type="button"
-                variant="secondary"
-                className="min-h-11"
-                onClick={() => void loadRouters()}
-              >
+              <Button type="button" variant="secondary" onClick={() => void loadRouters()}>
                 Reintentar
               </Button>
             }
-          />
+          >
+            <AlertTitle>No pudimos cargar los routers</AlertTitle>
+            <AlertDescription>{routerOptionsError}</AlertDescription>
+          </Alert>
         ) : null}
         {routerContext ? (
-          <div className="rounded-xl border border-gray-200 bg-iwana-surface-soft p-3 dark:border-dark-border dark:bg-dark-surface-3">
-            <p className="text-sm font-medium text-gray-900 dark:text-white">
-              Router: {routerContext.name} ·{' '}
-              {routerContext.status === 'ACTIVE' ? 'Activo' : 'Inactivo'}
-            </p>
-            <Link
-              className="mt-2 inline-flex min-h-11 items-center font-medium text-iwana-secondary-700 underline dark:text-iwana-secondary-400"
-              href={`/dashboard/network/routers?routerId=${encodeURIComponent(routerContext.id)}`}
-            >
-              Ver router
-            </Link>
-          </div>
+          <Card variant="soft">
+            <CardContent className="space-y-2">
+              <p className="text-sm font-medium">
+                Router: {routerContext.name} ·{' '}
+                {routerContext.status === 'ACTIVE' ? 'Activo' : 'Inactivo'}
+              </p>
+              <Button asChild variant="link">
+                <Link
+                  href={`/dashboard/network/routers?routerId=${encodeURIComponent(routerContext.id)}`}
+                >
+                  Ver router
+                </Link>
+              </Button>
+            </CardContent>
+          </Card>
         ) : values.routerId && selectedRouter ? (
-          <div className="rounded-xl border border-gray-200 bg-iwana-surface-soft p-3 dark:border-dark-border dark:bg-dark-surface-3">
-            <p className="text-sm font-medium text-gray-900 dark:text-white">
-              Router: {selectedRouter.name} ·{' '}
-              {selectedRouter.status === 'ACTIVE' ? 'Activo' : 'Inactivo'}
-            </p>
-          </div>
+          <Card variant="soft">
+            <CardContent>
+              <p className="text-sm font-medium">
+                Router: {selectedRouter.name} ·{' '}
+                {selectedRouter.status === 'ACTIVE' ? 'Activo' : 'Inactivo'}
+              </p>
+            </CardContent>
+          </Card>
         ) : (
-          <NetworkFormField
-            id={routerFieldId}
-            label="Router"
-            error={formState.errors.routerId?.message}
-          >
-            <select
+          <div className="space-y-2">
+            <Select
               {...register('routerId')}
               id={routerFieldId}
-              className="portal-input-surface min-h-11 w-full px-3 py-2 text-sm text-gray-900 dark:text-white"
+              label="Router"
+              {...(formState.errors.routerId?.message
+                ? { error: formState.errors.routerId.message }
+                : {})}
+              value={values.routerId}
               disabled={routerOptionsLoading || routers.length === 0}
-              aria-invalid={formState.errors.routerId ? true : undefined}
-              aria-describedby={formState.errors.routerId ? `${routerFieldId}-error` : undefined}
             >
               <option value="">Selecciona un router</option>
               {routers.map((item) => (
@@ -752,140 +767,107 @@ export function AssistedIpv4NetworkDrawer({
                   {item.name} · Activo
                 </option>
               ))}
-            </select>
-            {routerOptionsLoading ? <PortalSkeletonBlock className="mt-2 h-8 w-full" /> : null}
+            </Select>
+            {routerOptionsLoading ? <SkeletonBlock className="h-8 w-full" /> : null}
             {!routerOptionsLoading && routers.length === 0 && !routerOptionsError ? (
-              <p className="text-sm text-gray-600 dark:text-gray-300">
+              <p className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
                 No hay routers activos. Activa un router o registra uno nuevo.
               </p>
             ) : null}
-          </NetworkFormField>
+          </div>
         )}
 
         {selectedRouter ? (
           <>
-            <p className="text-sm text-gray-600 dark:text-gray-300">{statusText}</p>
+            <p className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
+              {statusText}
+            </p>
             {catalogMetaError ? (
-              <PortalAlert
-                variant="warning"
-                title="Protección sin verificar"
-                description={catalogMetaError}
-              />
+              <Alert variant="warning">
+                <AlertTitle>Protección sin verificar</AlertTitle>
+                <AlertDescription>{catalogMetaError}</AlertDescription>
+              </Alert>
             ) : null}
             {values.routerId && interfacesError ? (
-              <PortalAlert
+              <Alert
                 variant="warning"
-                title="No pudimos cargar las interfaces"
-                description={`${interfacesError} Puedes continuar con ingreso manual.`}
                 action={
                   <Button
                     type="button"
                     variant="secondary"
-                    className="min-h-11"
                     onClick={() => void loadRouterContext(values.routerId)}
                   >
                     Reintentar
                   </Button>
                 }
-              />
+              >
+                <AlertTitle>No pudimos cargar las interfaces</AlertTitle>
+                <AlertDescription>
+                  {`${interfacesError} Puedes continuar con ingreso manual.`}
+                </AlertDescription>
+              </Alert>
             ) : null}
 
             {activeInterfaces.length > 0 ? (
-              <NetworkFormField
+              <Select
+                {...register('interfaceId')}
                 id={interfaceFieldId}
                 label="Interfaz asociada"
-                hint="Opcional. Solo puedes asociar una interfaz activa de este router."
+                helperText="Opcional. Solo puedes asociar una interfaz activa de este router."
+                value={values.interfaceId}
+                disabled={interfacesLoading}
               >
-                <select
-                  {...register('interfaceId')}
-                  id={interfaceFieldId}
-                  className="portal-input-surface min-h-11 w-full px-3 py-2 text-sm text-gray-900 dark:text-white"
-                  disabled={interfacesLoading}
-                  aria-describedby={`${interfaceFieldId}-hint`}
-                >
-                  <option value="">Sin interfaz asociada</option>
-                  {activeInterfaces.map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {item.name} · {getInterfaceStatusLabel(item.status)}
-                    </option>
-                  ))}
-                </select>
-              </NetworkFormField>
+                <option value="">Sin interfaz asociada</option>
+                {activeInterfaces.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.name} · {getInterfaceStatusLabel(item.status)}
+                  </option>
+                ))}
+              </Select>
             ) : null}
 
             {routerContext && !interfacesError && noInterfacesLoaded ? (
-              <PortalAlert
-                variant="info"
-                title="Este router aún no tiene interfaces registradas"
-                description="Puedes ingresar el bloque IPv4 y la puerta de enlace directamente."
-              />
+              <Alert variant="primary">
+                <AlertTitle>Este router aún no tiene interfaces registradas</AlertTitle>
+                <AlertDescription>
+                  Puedes ingresar el bloque IPv4 y la puerta de enlace directamente.
+                </AlertDescription>
+              </Alert>
             ) : null}
 
             <section className="space-y-3">
-              <fieldset className="space-y-2">
-                <legend className="text-sm font-medium text-gray-800 dark:text-gray-100">
-                  Origen del bloque
-                </legend>
-                {selectedInterface && validCandidates.length > 0 ? (
-                  <label className="flex min-h-11 items-center gap-3 rounded-xl border border-gray-200 px-3 py-2 text-sm text-gray-800 dark:border-dark-border dark:text-gray-100">
-                    <input
-                      type="radio"
-                      name={`${formId}-mode`}
-                      value="INTERFACE_ADDRESS"
-                      checked={values.sourceMode === 'INTERFACE_ADDRESS'}
-                      onChange={() => changeSourceMode('INTERFACE_ADDRESS')}
-                      className="h-4 w-4 accent-iwana-primary"
-                    />
-                    Usar una dirección registrada
-                  </label>
-                ) : null}
-                <label className="flex min-h-11 items-center gap-3 rounded-xl border border-gray-200 px-3 py-2 text-sm text-gray-800 dark:border-dark-border dark:text-gray-100">
-                  <input
-                    type="radio"
-                    name={`${formId}-mode`}
-                    value="IP_PREFIX"
-                    checked={values.sourceMode === 'IP_PREFIX'}
-                    onChange={() => changeSourceMode('IP_PREFIX')}
-                    className="h-4 w-4 accent-iwana-primary"
-                  />
-                  Ingresar IP explícita con prefijo
-                </label>
-                <label className="flex min-h-11 items-center gap-3 rounded-xl border border-gray-200 px-3 py-2 text-sm text-gray-800 dark:border-dark-border dark:text-gray-100">
-                  <input
-                    type="radio"
-                    name={`${formId}-mode`}
-                    value="MANUAL_CIDR"
-                    checked={values.sourceMode === 'MANUAL_CIDR'}
-                    onChange={() => changeSourceMode('MANUAL_CIDR')}
-                    className="h-4 w-4 accent-iwana-primary"
-                  />
-                  Ingresar bloque y puerta de enlace
-                </label>
-              </fieldset>
+              <RadioCardGroup
+                legend="Origen del bloque"
+                name={`${formId}-mode`}
+                value={values.sourceMode}
+                onChange={(next) => changeSourceMode(next as NetworkSourceMode)}
+                options={sourceModeOptions}
+                density="compact"
+              />
 
               {values.sourceMode === 'INTERFACE_ADDRESS' ? (
                 <>
                   {addressesLoading ? (
                     <div aria-busy="true">
-                      <PortalSkeletonBlock className="h-20 w-full" />
+                      <SkeletonBlock className="h-20 w-full" />
                     </div>
                   ) : null}
                   {addressesError ? (
-                    <PortalAlert
+                    <Alert
                       variant="error"
-                      title="No pudimos cargar las direcciones de la interfaz"
-                      description={addressesError}
                       action={
                         <Button
                           type="button"
                           variant="secondary"
-                          className="min-h-11"
                           onClick={() => void loadAddresses(values.routerId, values.interfaceId)}
                         >
                           Reintentar
                         </Button>
                       }
-                    />
+                    >
+                      <AlertTitle>No pudimos cargar las direcciones de la interfaz</AlertTitle>
+                      <AlertDescription>{addressesError}</AlertDescription>
+                    </Alert>
                   ) : addresses.length > 0 ? (
                     <>
                       <div id={`${sourceAddressId}-group`}>
@@ -912,7 +894,7 @@ export function AssistedIpv4NetworkDrawer({
                       </div>
                       <p
                         id={`${sourceAddressId}-hint`}
-                        className="text-sm text-gray-600 dark:text-gray-300"
+                        className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400"
                       >
                         {multipleCandidateChoiceRequired
                           ? 'Elige la dirección base para continuar.'
@@ -921,14 +903,14 @@ export function AssistedIpv4NetworkDrawer({
                       {formState.errors.sourceAddressId?.message ? (
                         <p
                           id={`${sourceAddressId}-error`}
-                          className="text-sm font-medium text-red-700 dark:text-red-300"
+                          className="text-sm font-medium text-error-700 dark:text-error-400"
                         >
                           {formState.errors.sourceAddressId.message}
                         </p>
                       ) : null}
                     </>
                   ) : !addressesLoading && !addressesError ? (
-                    <p className="text-sm text-gray-600 dark:text-gray-300">
+                    <p className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
                       Esta interfaz no tiene direcciones registradas. Ingresa el bloque y la puerta
                       de enlace.
                     </p>
@@ -937,12 +919,7 @@ export function AssistedIpv4NetworkDrawer({
               ) : null}
 
               {values.sourceMode === 'IP_PREFIX' ? (
-                <NetworkFormField
-                  id={`${formId}-address-prefix`}
-                  label="IP con prefijo"
-                  hint="Solo se usa como propuesta. No registra una dirección local ni una interfaz."
-                  error={formState.errors.addressWithPrefix?.message}
-                >
+                <div className="space-y-2">
                   <Input
                     {...register('addressWithPrefix', {
                       onChange: (event) => {
@@ -959,25 +936,24 @@ export function AssistedIpv4NetworkDrawer({
                         }
                       },
                     })}
-                    {...networkFormControlProps(
-                      `${formId}-address-prefix`,
-                      formState.errors.addressWithPrefix?.message,
-                      true,
-                    )}
+                    id={`${formId}-address-prefix`}
+                    label="IP con prefijo"
+                    helperText="Solo se usa como propuesta. No registra una dirección local ni una interfaz."
+                    error={formState.errors.addressWithPrefix?.message}
                     placeholder="192.0.2.10/24"
                     autoComplete="off"
                   />
                   {values.addressWithPrefix && !deriveAssignableCidr(values.addressWithPrefix) ? (
-                    <p className="text-sm text-gray-600 dark:text-gray-300">
+                    <p className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
                       Esta dirección no define un bloque para los servicios. Ingresa el bloque IPv4
                       y confirma la puerta de enlace.
                     </p>
                   ) : null}
-                </NetworkFormField>
+                </div>
               ) : null}
 
               {derivedFromCandidate || derivedFromManualAddress ? (
-                <p className="text-sm text-gray-600 dark:text-gray-300">
+                <p className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
                   Propuesto desde{' '}
                   {derivedFromCandidate
                     ? `${selectedInterface?.name ?? 'la interfaz'} · ${selectedCandidate?.address.addressWithPrefix}`
@@ -987,50 +963,37 @@ export function AssistedIpv4NetworkDrawer({
             </section>
 
             <div className="grid gap-4 sm:grid-cols-2">
-              <NetworkFormField
+              <Input
+                {...cidrRegistration}
+                ref={(element) => {
+                  cidrRegistration.ref(element);
+                  initialFocusRef.current = element;
+                }}
                 id={cidrFieldId}
                 label="Bloque IPv4 (CIDR)"
-                hint={NETWORK_CATALOG_FIELD_HINTS.cidr}
+                helperText={NETWORK_CATALOG_FIELD_HINTS.cidr}
                 error={formState.errors.cidr?.message}
-              >
-                <Input
-                  {...cidrRegistration}
-                  {...networkFormControlProps(cidrFieldId, formState.errors.cidr?.message, true)}
-                  ref={(element) => {
-                    cidrRegistration.ref(element);
-                    initialFocusRef.current = element;
-                  }}
-                  placeholder="192.0.2.0/24"
-                  autoComplete="off"
-                />
-              </NetworkFormField>
-              <NetworkFormField
+                placeholder="192.0.2.0/24"
+                autoComplete="off"
+              />
+              <Input
+                {...register('gateway', {
+                  onChange: () => {
+                    gatewayEdited.current = true;
+                  },
+                })}
                 id={gatewayFieldId}
                 label="Puerta de enlace"
-                hint={NETWORK_CATALOG_FIELD_HINTS.gateway}
+                helperText={NETWORK_CATALOG_FIELD_HINTS.gateway}
                 error={formState.errors.gateway?.message}
-              >
-                <Input
-                  {...register('gateway', {
-                    onChange: () => {
-                      gatewayEdited.current = true;
-                    },
-                  })}
-                  {...networkFormControlProps(
-                    gatewayFieldId,
-                    formState.errors.gateway?.message,
-                    true,
-                  )}
-                  inputMode="decimal"
-                  autoComplete="off"
-                />
-              </NetworkFormField>
+                inputMode="decimal"
+                autoComplete="off"
+              />
             </div>
             {suggestedName && (cidrEdited.current || gatewayEdited.current) ? (
               <Button
                 type="button"
                 variant="ghost"
-                className="min-h-11"
                 onClick={() => {
                   cidrEdited.current = false;
                   gatewayEdited.current = false;
@@ -1049,91 +1012,65 @@ export function AssistedIpv4NetworkDrawer({
             ) : null}
 
             <div className="grid gap-4 sm:grid-cols-2">
-              <NetworkFormField
+              <Input
+                {...register('assignableFrom')}
                 id={`${formId}-from`}
                 label="Primera dirección asignable"
                 error={formState.errors.assignableFrom?.message}
-              >
-                <Input
-                  {...register('assignableFrom')}
-                  {...networkFormControlProps(
-                    `${formId}-from`,
-                    formState.errors.assignableFrom?.message,
-                  )}
-                  inputMode="decimal"
-                  autoComplete="off"
-                />
-              </NetworkFormField>
-              <NetworkFormField
+                inputMode="decimal"
+                autoComplete="off"
+              />
+              <Input
+                {...register('assignableTo')}
                 id={`${formId}-to`}
                 label="Última dirección asignable"
                 error={formState.errors.assignableTo?.message}
-              >
-                <Input
-                  {...register('assignableTo')}
-                  {...networkFormControlProps(
-                    `${formId}-to`,
-                    formState.errors.assignableTo?.message,
-                  )}
-                  inputMode="decimal"
-                  autoComplete="off"
-                />
-              </NetworkFormField>
-            </div>
-            <NetworkFormField
-              id={`${formId}-excluded`}
-              label="IP excluidas de asignación"
-              hint="Opcional. Para equipos u otros usos. Hasta 256 direcciones del bloque."
-              error={formState.errors.excludedIpsText?.message}
-            >
-              <Input
-                {...register('excludedIpsText')}
-                {...networkFormControlProps(
-                  `${formId}-excluded`,
-                  formState.errors.excludedIpsText?.message,
-                  true,
-                )}
-                placeholder="192.0.2.20, 192.0.2.21"
+                inputMode="decimal"
                 autoComplete="off"
               />
-            </NetworkFormField>
-            <NetworkFormField
+            </div>
+            <Input
+              {...register('excludedIpsText')}
+              id={`${formId}-excluded`}
+              label="IP excluidas de asignación"
+              helperText="Opcional. Para equipos u otros usos. Hasta 256 direcciones del bloque."
+              error={formState.errors.excludedIpsText?.message}
+              placeholder="192.0.2.20, 192.0.2.21"
+              autoComplete="off"
+            />
+            <Select
+              {...register('defaultControlMethod')}
               id={methodFieldId}
               label="Método de control por defecto"
-              error={formState.errors.defaultControlMethod?.message}
+              {...(formState.errors.defaultControlMethod?.message
+                ? { error: formState.errors.defaultControlMethod.message }
+                : {})}
+              value={values.defaultControlMethod}
             >
-              <select
-                {...register('defaultControlMethod')}
-                id={methodFieldId}
-                className="portal-input-surface min-h-11 w-full px-3 py-2 text-sm text-gray-900 dark:text-white"
-              >
-                <option value="">
-                  {selectedRouter.supportedControlMethods.length > 1
-                    ? 'Selecciona un método'
-                    : 'Sin método disponible'}
+              <option value="">
+                {selectedRouter.supportedControlMethods.length > 1
+                  ? 'Selecciona un método'
+                  : 'Sin método disponible'}
+              </option>
+              {selectedRouter.supportedControlMethods.map((method) => (
+                <option key={method} value={method}>
+                  {getControlMethodLabel(method)}
                 </option>
-                {selectedRouter.supportedControlMethods.map((method) => (
-                  <option key={method} value={method}>
-                    {getControlMethodLabel(method)}
-                  </option>
-                ))}
-              </select>
-            </NetworkFormField>
-            <NetworkFormField
-              id={`${formId}-name`}
-              label="Nombre de la red"
-              hint={
-                formState.dirtyFields.name
-                  ? 'Editado por ti.'
-                  : suggestedName
-                    ? 'Sugerido. Puedes cambiarlo.'
-                    : 'Se sugerirá al definir el bloque.'
-              }
-              error={formState.errors.name?.message}
-            >
+              ))}
+            </Select>
+            <div className="space-y-1">
               <Input
                 {...register('name')}
-                {...networkFormControlProps(`${formId}-name`, formState.errors.name?.message, true)}
+                id={`${formId}-name`}
+                label="Nombre de la red"
+                helperText={
+                  formState.dirtyFields.name
+                    ? 'Editado por ti.'
+                    : suggestedName
+                      ? 'Sugerido. Puedes cambiarlo.'
+                      : 'Se sugerirá al definir el bloque.'
+                }
+                error={formState.errors.name?.message}
                 maxLength={120}
                 placeholder="Se sugerirá al definir el bloque"
               />
@@ -1141,7 +1078,6 @@ export function AssistedIpv4NetworkDrawer({
                 <Button
                   type="button"
                   variant="ghost"
-                  className="mt-1 min-h-11"
                   onClick={() =>
                     setValue('name', suggestedName.slice(0, 120), {
                       shouldDirty: false,
@@ -1152,69 +1088,40 @@ export function AssistedIpv4NetworkDrawer({
                   Restaurar sugerencia
                 </Button>
               ) : null}
-            </NetworkFormField>
-            <section
-              aria-labelledby={`${formId}-summary-title`}
-              className="space-y-3 rounded-2xl border border-gray-200 bg-iwana-surface-soft p-4 dark:border-dark-border dark:bg-dark-surface-3"
+            </div>
+            <Panel
+              title="Revisa antes de guardar"
+              headingLevel={3}
+              density="compact"
+              variant="soft"
             >
-              <h3
-                id={`${formId}-summary-title`}
-                className="text-sm font-semibold text-gray-900 dark:text-white"
-              >
-                Revisa antes de guardar
-              </h3>
-              <dl className="grid gap-3 text-sm sm:grid-cols-2">
-                <div>
-                  <dt className="text-xs font-medium text-gray-600 dark:text-gray-300">Router</dt>
-                  <dd className="mt-1 text-gray-900 dark:text-white">{selectedRouter.name}</dd>
-                </div>
-                <div>
-                  <dt className="text-xs font-medium text-gray-600 dark:text-gray-300">Interfaz</dt>
-                  <dd className="mt-1 text-gray-900 dark:text-white">
-                    {selectedInterface?.name ?? 'Sin interfaz asociada'}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-xs font-medium text-gray-600 dark:text-gray-300">
-                    Bloque IPv4
-                  </dt>
-                  <dd className="mt-1 font-mono text-gray-900 dark:text-white">
-                    {values.cidr.trim() || 'Pendiente'}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-xs font-medium text-gray-600 dark:text-gray-300">
-                    Puerta de enlace
-                  </dt>
-                  <dd className="mt-1 font-mono text-gray-900 dark:text-white">
-                    {values.gateway.trim() || 'Pendiente'}
-                  </dd>
-                  <p className="mt-1 text-xs text-gray-600 dark:text-gray-300">{gatewayOrigin}</p>
-                </div>
-                <div>
-                  <dt className="text-xs font-medium text-gray-600 dark:text-gray-300">
-                    Origen del bloque
-                  </dt>
-                  <dd className="mt-1 text-gray-900 dark:text-white">
-                    {modeLabel(values.sourceMode)}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-xs font-medium text-gray-600 dark:text-gray-300">
-                    Rango para servicios
-                  </dt>
-                  <dd className="mt-1 font-mono text-gray-900 dark:text-white">
-                    {values.assignableFrom.trim() || 'Pendiente'} –{' '}
-                    {values.assignableTo.trim() || 'Pendiente'}
-                  </dd>
-                  <p className="mt-1 text-xs text-gray-600 dark:text-gray-300">
-                    {assignableCount === null
+              <DescriptionList>
+                <DescriptionItem label="Router">{selectedRouter.name}</DescriptionItem>
+                <DescriptionItem label="Interfaz">
+                  {selectedInterface?.name ?? 'Sin interfaz asociada'}
+                </DescriptionItem>
+                <DescriptionItem label="Bloque IPv4">
+                  {values.cidr.trim() || 'Pendiente'}
+                </DescriptionItem>
+                <DescriptionItem label="Puerta de enlace" secondary={gatewayOrigin}>
+                  {values.gateway.trim() || 'Pendiente'}
+                </DescriptionItem>
+                <DescriptionItem label="Origen del bloque">
+                  {modeLabel(values.sourceMode)}
+                </DescriptionItem>
+                <DescriptionItem
+                  label="Rango para servicios"
+                  secondary={
+                    assignableCount === null
                       ? 'Capacidad estimada pendiente de un rango válido.'
-                      : `Capacidad estimada: ${assignableCount.toLocaleString('es-CO')} direcciones. El servidor confirma la disponibilidad al guardar.`}
-                  </p>
-                </div>
-              </dl>
-            </section>
+                      : `Capacidad estimada: ${assignableCount.toLocaleString('es-CO')} direcciones. El servidor confirma la disponibilidad al guardar.`
+                  }
+                >
+                  {values.assignableFrom.trim() || 'Pendiente'} –{' '}
+                  {values.assignableTo.trim() || 'Pendiente'}
+                </DescriptionItem>
+              </DescriptionList>
+            </Panel>
           </>
         ) : null}
       </div>

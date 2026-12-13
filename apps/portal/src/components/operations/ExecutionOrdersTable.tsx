@@ -5,11 +5,13 @@
 // (número + tipo de trabajo) y Estado (+ resultado); Cliente intacta (CA-8).
 // v1.0 (AI-DS-OWNER, congelado): 8 columnas de la proyección
 // `ExecutionOrderListItem` (§7.2), un solo pie elegido por el discriminador
-// `pagination.randomAccess` en un único ternario (§5), skeleton con forma en
-// carga inicial (§6.5), `aria-busy` en refresco, sin strip de conteo (§3.2),
-// sin PortalPanel ni toolbar (§3.1), encabezados no ordenables mientras
+// `pagination.randomAccess` (§5, `OperationsTableFooter`), skeleton con forma
+// en carga inicial (§6.5), `aria-busy` en refresco, sin strip de conteo (§3.2),
+// sin panel ni toolbar propios (§3.1), encabezados no ordenables mientras
 // `meta.capabilities.sortableFields` esté vacío (§8.1 — prohibido
-// `PortalDataTableSortableHead`).
+// `TableSortableHead`).
+// Ola 4 (lenguaje visual único, §3.12/§3.15/§3.28): sobre los primitives
+// `Table*` del DS desde `md` y `DataList` (tarjetas) por debajo.
 // v1.2 (E4-portal, CA-12): con `schedule.window` nulo la columna 5 pinta
 // «Por programar» (estado abierto) o «Sin ventana planificada» (terminal), vía
 // `execution-order-window-copy.ts`; el orden lo publica el servidor, la tabla
@@ -22,22 +24,21 @@
 'use client';
 
 import { PortalInfoHint } from '@/components/shared/PortalInfoHint';
-import { Badge } from '@iwana/ui';
-import type { ExecutionOrderListItem } from '@/lib/api-client';
 import {
-  PortalDataTableHead,
-  PortalPageSizeSelect,
-  PortalSkeletonBlock,
-  PortalTablePager,
-  PortalTablePagination,
-  interactiveFocusClassName,
-  portalDataBusyRegionClassName,
-  portalDataTableBodyClassName,
-  portalDataTableCellClassName,
-  portalDataTableHeadRowClassName,
-  portalDataTableShellClassName,
-  portalTableRowHoverClassName,
-} from '@/components/shared/portal-ui';
+  Badge,
+  Button,
+  DataList,
+  DataListItem,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+  TableSkeletonRows,
+} from '@iwana/ui';
+import type { ExecutionOrderListItem } from '@/lib/api-client';
+import { OperationsTableFooter } from './OperationsTableFooter';
 import type { OperationsTablePagination } from './operations-table-pagination';
 import {
   EXECUTION_ORDER_RESULT_LABELS,
@@ -53,20 +54,6 @@ const ORDERS_RESOURCE = { singular: 'orden de ejecución', plural: 'órdenes de 
 const ORDERS_COLUMN_COUNT = 6;
 /** Tope de filas skeleton de la carga inicial (contrato §6.5). */
 const SKELETON_ROW_LIMIT = 8;
-/** F · Móvil (spec 2026-11-19 §3 F): bajo 768 px la misma tabla se lee como
- * lista de tarjetas (patrón de la bandeja de tickets), sin desplazamiento lateral. */
-const cellClassName = `${portalDataTableCellClassName} max-md:block max-md:border-0 max-md:px-4 max-md:py-1 md:px-3 md:py-2`;
-/** CA-2 (≥7 filas a 1440×900): desde md las columnas cortas van en una línea;
- * Cliente queda libre (sin nowrap ni truncado) y absorbe el ancho restante. */
-const nowrapCellClassName = `${cellClassName} md:whitespace-nowrap`;
-/** Encabezado compacto en una línea desde md (en móvil el thead es sr-only). */
-const headClassName = 'md:whitespace-nowrap md:px-3 md:py-2';
-
-/** P-3: rótulo del dato en la tarjeta móvil; en escritorio lo da el encabezado
- * de columna y aquí queda solo para lectores de pantalla. */
-function MobileCaption({ children }: { children: string }) {
-  return <span className="md:sr-only">{children} </span>;
-}
 
 export interface ExecutionOrdersTableProps {
   orders: ExecutionOrderListItem[];
@@ -97,139 +84,141 @@ export function ExecutionOrdersTable({
   pagination,
 }: ExecutionOrdersTableProps) {
   const showPager = !isLoading && total > 0;
+  const showRows = !isLoading && orders.length > 0;
 
   return (
-    <div className={portalDataTableShellClassName}>
-      <div
-        className={
-          refreshing ? `md:overflow-x-auto ${portalDataBusyRegionClassName}` : 'md:overflow-x-auto'
-        }
-        aria-busy={refreshing || undefined}
+    <div>
+      {/* F · Móvil (spec 2026-11-19 §3 F): desde `md` la tabla; por debajo, la
+          misma lista como tarjetas (`DataList`), sin desplazamiento lateral. */}
+      <Table
+        caption="Bandeja de órdenes de ejecución"
+        className="max-md:hidden"
+        busy={refreshing}
+        busyLabel="Actualizando órdenes de ejecución…"
       >
-        <table
-          className="w-full text-sm max-md:block md:min-w-[1024px]"
-          aria-label="Bandeja de órdenes de ejecución"
-        >
-          <thead className={`${portalDataTableHeadRowClassName} max-md:sr-only`}>
-            <tr>
-              <PortalDataTableHead className={headClassName}>Orden</PortalDataTableHead>
-              <PortalDataTableHead className={headClassName}>Estado</PortalDataTableHead>
-              <PortalDataTableHead className={headClassName}>
-                Ventana planificada
-              </PortalDataTableHead>
-              <PortalDataTableHead className={headClassName}>Asignado a</PortalDataTableHead>
-              <PortalDataTableHead className={headClassName}>Cliente</PortalDataTableHead>
-              <PortalDataTableHead className={headClassName}>Municipio</PortalDataTableHead>
-            </tr>
-          </thead>
-          <tbody className={`${portalDataTableBodyClassName} max-md:block`}>
-            {isLoading && orders.length === 0
-              ? Array.from({ length: SKELETON_ROW_LIMIT }, (_, index) => (
-                  <tr key={`skeleton-${index}`} className="max-md:block">
-                    <td colSpan={ORDERS_COLUMN_COUNT} className={cellClassName}>
-                      <PortalSkeletonBlock className="h-10 rounded-xl" />
-                    </td>
-                  </tr>
-                ))
-              : null}
+        <TableHeader>
+          <TableRow>
+            <TableHead>Orden</TableHead>
+            <TableHead>Estado</TableHead>
+            <TableHead>Ventana planificada</TableHead>
+            <TableHead>Asignado a</TableHead>
+            <TableHead>Cliente</TableHead>
+            <TableHead>Municipio</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {isLoading && orders.length === 0 ? (
+            <TableSkeletonRows columns={ORDERS_COLUMN_COUNT} rows={SKELETON_ROW_LIMIT} />
+          ) : null}
 
-            {!isLoading &&
-              orders.map((order) => (
+          {showRows
+            ? orders.map((order) => (
                 // D · La fila entera abre la consola; el número sigue siendo el
                 // control de teclado (un solo destino, sin doble apertura).
-                <tr
+                <TableRow
                   key={order.id}
-                  onClick={() => onOpenRow(order)}
-                  className={`${portalTableRowHoverClassName} cursor-pointer max-md:block max-md:py-3 ${
-                    activeRowId === order.id
-                      ? 'bg-iwana-primary-50/60 dark:bg-iwana-primary-950/30'
-                      : ''
-                  }`}
+                  selected={activeRowId === order.id}
+                  onActivate={() => onOpenRow(order)}
                 >
                   {/* Orden (enmienda 6 columnas): número y, debajo, tipo de trabajo. */}
-                  <td className={nowrapCellClassName}>
-                    <button
-                      type="button"
-                      className={`text-left font-mono text-xs font-medium underline-offset-4 hover:underline max-md:min-h-11 ${interactiveFocusClassName}`}
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        onOpenRow(order);
-                      }}
-                    >
-                      {order.number}
-                    </button>
-                    <span className="block text-xs text-gray-600 dark:text-gray-400">
-                      <MobileCaption>Tipo de trabajo:</MobileCaption>
+                  <TableCell className="whitespace-nowrap">
+                    <OrderNumberLink order={order} onOpenRow={onOpenRow} />
+                    <span className="block text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
                       {EXECUTION_ORDER_WORK_TYPE_LABELS[order.workType]}
                     </span>
-                  </td>
+                  </TableCell>
                   {/* Estado con su resultado al lado cuando existe. */}
-                  <td className={nowrapCellClassName}>
-                    <span className="inline-flex flex-wrap items-center gap-1">
-                      <Badge variant={EXECUTION_ORDER_STATUS_VARIANTS[order.status]}>
-                        {EXECUTION_ORDER_STATUS_LABELS[order.status]}
-                      </Badge>
-                      {order.result ? (
-                        <>
-                          <MobileCaption>Resultado:</MobileCaption>
-                          <Badge variant={EXECUTION_ORDER_RESULT_VARIANTS[order.result]}>
-                            {EXECUTION_ORDER_RESULT_LABELS[order.result]}
-                          </Badge>
-                        </>
-                      ) : null}
-                    </span>
-                  </td>
-                  <WindowCell order={order} />
-                  <td className={cellClassName}>
-                    <MobileCaption>Asignado a:</MobileCaption>
-                    <span>{order.assignee?.displayLabel ?? 'Sin asignar'}</span>
-                  </td>
-                  <td className={cellClassName}>
-                    <MobileCaption>Cliente:</MobileCaption>
-                    <span>{order.customerDisplayLabel}</span>
-                  </td>
-                  <td className={cellClassName}>
-                    <MobileCaption>Municipio:</MobileCaption>
-                    <span>{order.municipality ?? '—'}</span>
-                  </td>
-                </tr>
-              ))}
-          </tbody>
-        </table>
-      </div>
+                  <TableCell className="whitespace-nowrap">
+                    <OrderStatus order={order} />
+                  </TableCell>
+                  <TableCell className="whitespace-nowrap">
+                    <WindowValue order={order} />
+                  </TableCell>
+                  <TableCell>{order.assignee?.displayLabel ?? 'Sin asignar'}</TableCell>
+                  <TableCell>{order.customerDisplayLabel}</TableCell>
+                  <TableCell>{order.municipality ?? '—'}</TableCell>
+                </TableRow>
+              ))
+            : null}
+        </TableBody>
+      </Table>
 
-      {/* Un solo pie: un único ternario sobre el discriminador (contrato §5.2). */}
-      {showPager ? (
-        pagination.randomAccess ? (
-          <PortalTablePager
-            page={pagination.page}
-            pageCount={Math.max(1, pagination.pageCount)}
-            onPageChange={pagination.onPageChange}
-            from={from}
-            to={to}
-            total={total}
-            resource={ORDERS_RESOURCE}
-            loading={refreshing}
-            pageSizeControl={
-              <PortalPageSizeSelect
-                value={pagination.pageSize}
-                onChange={pagination.onPageSizeChange}
-                disabled={refreshing}
+      <DataList
+        label="Órdenes de ejecución"
+        loading={isLoading && orders.length === 0}
+        loadingLabel="Cargando órdenes de ejecución…"
+      >
+        {showRows
+          ? orders.map((order) => (
+              <DataListItem
+                key={order.id}
+                selected={activeRowId === order.id}
+                onActivate={() => onOpenRow(order)}
+                title={<OrderNumberLink order={order} onOpenRow={onOpenRow} />}
+                subtitle={`Tipo de trabajo: ${EXECUTION_ORDER_WORK_TYPE_LABELS[order.workType]}`}
+                meta={<OrderStatus order={order} captioned />}
+                fields={[
+                  { label: 'Ventana', value: <WindowValue order={order} /> },
+                  { label: 'Asignado a', value: order.assignee?.displayLabel ?? 'Sin asignar' },
+                  { label: 'Cliente', value: order.customerDisplayLabel },
+                  { label: 'Municipio', value: order.municipality ?? '—' },
+                ]}
               />
-            }
-          />
-        ) : (
-          <PortalTablePagination
-            hasMore={pagination.hasMore}
-            onLoadMore={pagination.onLoadMore}
-            loading={refreshing}
-            resourceLabel={ORDERS_RESOURCE.plural}
-            shown={to}
-            total={total}
-          />
-        )
+            ))
+          : null}
+      </DataList>
+
+      {/* Un solo pie: el discriminador `pagination.randomAccess` (contrato §5.2). */}
+      {showPager ? (
+        <OperationsTableFooter
+          pagination={pagination}
+          resource={ORDERS_RESOURCE}
+          from={from}
+          to={to}
+          total={total}
+          refreshing={refreshing}
+        />
       ) : null}
     </div>
+  );
+}
+
+function OrderNumberLink({
+  order,
+  onOpenRow,
+}: {
+  order: ExecutionOrderListItem;
+  onOpenRow: (order: ExecutionOrderListItem) => void;
+}) {
+  return (
+    <Button type="button" variant="link" onClick={() => onOpenRow(order)}>
+      <span className="font-mono text-xs">{order.number}</span>
+    </Button>
+  );
+}
+
+/** `captioned`: en la tarjeta el rótulo «Resultado:» se ve; en la tabla lo da el encabezado. */
+function OrderStatus({
+  order,
+  captioned = false,
+}: {
+  order: ExecutionOrderListItem;
+  captioned?: boolean;
+}) {
+  return (
+    <span className="inline-flex flex-wrap items-center gap-1">
+      <Badge variant={EXECUTION_ORDER_STATUS_VARIANTS[order.status]}>
+        {EXECUTION_ORDER_STATUS_LABELS[order.status]}
+      </Badge>
+      {order.result ? (
+        <>
+          <span className={captioned ? 'text-xs' : 'sr-only'}>Resultado:</span>
+          <Badge variant={EXECUTION_ORDER_RESULT_VARIANTS[order.result]}>
+            {EXECUTION_ORDER_RESULT_LABELS[order.result]}
+          </Badge>
+        </>
+      ) : null}
+    </span>
   );
 }
 
@@ -238,35 +227,22 @@ export function ExecutionOrdersTable({
  * ventana: día y hora relativos («Hoy 14:00», «Mañana 9:00», fecha si está más
  * lejos), en mono técnico, con el intervalo exacto en `title`. Sin ventana:
  * texto del estado publicado (fuente única `execution-order-window-copy.ts`),
- * sin mono: no es una fecha.
+ * sin mono: no es una fecha. En la tarjeta el fin de la ventana queda visible.
  */
-function WindowCell({ order }: { order: ExecutionOrderListItem }) {
+function WindowValue({ order }: { order: ExecutionOrderListItem }) {
   const window = order.schedule.window;
 
-  if (!window) {
-    return (
-      // E4 protege el texto exacto de la celda: el rótulo móvil va en un
-      // pseudo-elemento (visible bajo 768 px, fuera del contenido de la celda).
-      <td
-        className={`${nowrapCellClassName} max-md:before:mr-1 max-md:before:content-['Ventana:']`}
-      >
-        {getExecutionOrderWindowAbsence(order.status).label}
-      </td>
-    );
-  }
+  if (!window) return <>{getExecutionOrderWindowAbsence(order.status).label}</>;
 
   const { label, title, endLabel } = formatExecutionOrderWindow(window);
 
   return (
-    <td className={`${nowrapCellClassName} font-mono text-xs text-gray-600 dark:text-gray-400`}>
-      <MobileCaption>Ventana:</MobileCaption>
-      <div className="inline-flex max-w-full flex-wrap items-center gap-x-1 whitespace-normal">
-        <span>{label}</span>
-        {endLabel ? <span className="md:hidden">{endLabel}</span> : null}
-        <PortalInfoHint label={`Consultar ventana de trabajo de ${order.number}`}>
-          {title}
-        </PortalInfoHint>
-      </div>
-    </td>
+    <span className="inline-flex max-w-full flex-wrap items-center gap-x-1 whitespace-normal font-mono text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+      <span>{label}</span>
+      {endLabel ? <span className="md:hidden">{endLabel}</span> : null}
+      <PortalInfoHint label={`Consultar ventana de trabajo de ${order.number}`}>
+        {title}
+      </PortalInfoHint>
+    </span>
   );
 }

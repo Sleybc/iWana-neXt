@@ -24,14 +24,17 @@ import {
   RadioCardGroup,
   Select,
   SkeletonBlock,
+  Textarea,
+  cn,
+  toneTextVariants,
+  Alert,
+  AlertTitle,
+  EmptyState,
+  AlertDescription,
+  useMarkTouched,
 } from '@iwana/ui';
 import { getSerializedAssetStatusLabel } from '@/components/inventory/inventory-labels';
-import {
-  PortalAlert,
-  PortalEmptyState,
-  PortalTablePagination,
-  portalTextareaClassName,
-} from '@/components/shared/portal-ui';
+import { OperationsLoadMore } from './OperationsLoadMore';
 import type {
   ExecutionOrderDetailResponse,
   RegisterExecutionOrderItemUsageDto,
@@ -47,6 +50,7 @@ import type {
 } from './execution-order-slots';
 import { isProlongedPendingInventoryConsumption } from './use-execution-order-custody';
 import { isTerminalStatus } from './execution-order-moment';
+import { AlertTriangle, Info, AlertCircle, CheckCircle2 } from 'lucide-react';
 
 // SLOT R3 — consumo y custodia por requisito (propiedad de R3).
 //
@@ -143,6 +147,7 @@ export function ExecutionOrderMaterialAction({
   bindSubmit,
   onClose,
 }: ExecutionOrderCaptureSlotProps<'MATERIAL', 'consumption'>) {
+  const markTouched = useMarkTouched();
   const {
     isSubmitting,
     itemOptions = [],
@@ -448,9 +453,10 @@ export function ExecutionOrderMaterialAction({
               <SkeletonBlock className="h-16" />
             </div>
           ) : loadUnavailable ? (
-            <PortalAlert
+            <Alert
               variant="warning"
-              title="No pudimos cargar los equipos de tu custodia."
+              icon={<AlertTriangle />}
+              live="polite"
               action={
                 retryLoad ? (
                   <Button type="button" onClick={retryLoad}>
@@ -458,11 +464,15 @@ export function ExecutionOrderMaterialAction({
                   </Button>
                 ) : undefined
               }
-            />
+            >
+              <AlertTitle>No pudimos cargar los equipos de tu custodia.</AlertTitle>
+            </Alert>
           ) : serializedAssets.length === 0 ? (
-            <PortalEmptyState
+            <EmptyState
+              variant="block"
+              icon={<Info />}
               title="No hay equipos de esta categoría en tu custodia."
-              description="Contacta a supervisión para revisar la disponibilidad."
+              message="Contacta a supervisión para revisar la disponibilidad."
             />
           ) : (
             <>
@@ -534,13 +544,13 @@ export function ExecutionOrderMaterialAction({
                 ¿No ves el equipo? Contacta a supervisión para revisar tu custodia.
               </p>
               {serialResult?.status === 'success' ? (
-                <p className="text-sm text-green-800 dark:text-green-300" role="status">
+                <p className={cn('text-sm', toneTextVariants({ tone: 'success' }))} role="status">
                   Equipo registrado. Queda pendiente de confirmación de inventario.
                 </p>
               ) : null}
               {serialResult?.status === 'error' ? (
                 <div role="alert" className="space-y-2">
-                  <p className="text-sm text-red-700 dark:text-red-300">
+                  <p className={cn('text-sm', toneTextVariants({ tone: 'error' }))}>
                     No se pudo registrar el equipo. Intenta de nuevo.
                   </p>
                   {serialResult.message ? (
@@ -590,9 +600,10 @@ export function ExecutionOrderMaterialAction({
               <SkeletonBlock className="h-16" />
             </div>
           ) : loadUnavailable ? (
-            <PortalAlert
+            <Alert
               variant="warning"
-              title="No pudimos cargar los materiales de tu custodia."
+              icon={<AlertTriangle />}
+              live="polite"
               action={
                 retryLoad ? (
                   <Button type="button" onClick={retryLoad}>
@@ -600,11 +611,15 @@ export function ExecutionOrderMaterialAction({
                   </Button>
                 ) : undefined
               }
-            />
+            >
+              <AlertTitle>No pudimos cargar los materiales de tu custodia.</AlertTitle>
+            </Alert>
           ) : consumableRows.length === 0 ? (
-            <PortalEmptyState
+            <EmptyState
+              variant="block"
+              icon={<Info />}
               title="No hay materiales disponibles para registrar."
-              description="Contacta a supervisión para revisar los materiales de tu custodia."
+              message="Contacta a supervisión para revisar los materiales de tu custodia."
             />
           ) : (
             <div className="space-y-3">
@@ -638,15 +653,16 @@ export function ExecutionOrderMaterialAction({
                         className="min-h-11 min-w-11 px-0"
                         aria-label={`Restar 1 ${oneUnit} de ${item.name}`}
                         disabled={isSubmitting || quantity <= 0}
-                        onClick={() =>
+                        onClick={() => {
+                          markTouched();
                           setQuantities((current) => ({
                             ...current,
                             [itemId]: Math.max(
                               0,
                               roundQuantity((current[itemId] ?? 0) - 1, precision),
                             ),
-                          }))
-                        }
+                          }));
+                        }}
                       >
                         −
                       </Button>
@@ -675,26 +691,30 @@ export function ExecutionOrderMaterialAction({
                         className="min-h-11 min-w-11 px-0"
                         aria-label={`Sumar 1 ${oneUnit} de ${item.name}`}
                         disabled={isSubmitting || quantity >= available}
-                        onClick={() =>
+                        onClick={() => {
+                          markTouched();
                           setQuantities((current) => ({
                             ...current,
                             [itemId]: roundQuantity(
                               Math.min(available, (current[itemId] ?? 0) + 1),
                               precision,
                             ),
-                          }))
-                        }
+                          }));
+                        }}
                       >
                         +
                       </Button>
                     </div>
                     {result?.status === 'success' ? (
-                      <p className="mt-2 text-sm text-green-800 dark:text-green-300" role="status">
+                      <p
+                        className={cn('mt-2 text-sm', toneTextVariants({ tone: 'success' }))}
+                        role="status"
+                      >
                         Material registrado. Queda pendiente de confirmación de inventario.
                       </p>
                     ) : result?.status === 'error' ? (
                       <div role="alert" className="mt-2 space-y-2">
-                        <p className="text-sm text-red-700 dark:text-red-300">
+                        <p className={cn('text-sm', toneTextVariants({ tone: 'error' }))}>
                           No se pudo registrar {item.name}. Intenta de nuevo.
                         </p>
                         {result.message ? (
@@ -727,7 +747,7 @@ export function ExecutionOrderMaterialAction({
       ) : null}
 
       {executorCustodyAssetsMeta?.hasMore || executorCustodyBalancesMeta?.hasMore ? (
-        <PortalTablePagination
+        <OperationsLoadMore
           hasMore
           onLoadMore={() => void onLoadMoreExecutorCustody()}
           loading={isLoadingMoreExecutorCustody}
@@ -835,9 +855,11 @@ export function ExecutionOrderMaterialHistory({
         {requirementUsages.length > 0 ? (
           <MaterialUsageRecords usages={requirementUsages} order={order} context={context} />
         ) : usageHistoryComplete ? (
-          <PortalEmptyState
+          <EmptyState
+            variant="block"
+            icon={<Info />}
             title="Todavía no hay consumos registrados para este requisito"
-            description="Los equipos y materiales registrados aparecerán aquí."
+            message="Los equipos y materiales registrados aparecerán aquí."
           />
         ) : null}
       </div>
@@ -920,11 +942,10 @@ export function ExecutionOrderMaterialHistoryFooter({
         </p>
       ) : null}
       {itemUsageError ? (
-        <PortalAlert
+        <Alert
           variant="error"
+          icon={<AlertCircle />}
           live="assertive"
-          title="No pudimos consultar los consumos"
-          description={itemUsageError}
           action={
             onRetryItemUsage ? (
               <Button
@@ -937,9 +958,12 @@ export function ExecutionOrderMaterialHistoryFooter({
               </Button>
             ) : undefined
           }
-        />
+        >
+          <AlertTitle>No pudimos consultar los consumos</AlertTitle>
+          <AlertDescription>{itemUsageError}</AlertDescription>
+        </Alert>
       ) : null}
-      <PortalTablePagination
+      <OperationsLoadMore
         hasMore={itemUsageError == null && hasMore}
         onLoadMore={() => void onLoadMoreItemUsage()}
         loading={isLoadingMoreItemUsage}
@@ -1096,11 +1120,12 @@ function MaterialUsageRecord({
         </div>
 
         {reversalStatus === 'REJECTED' ? (
-          <PortalAlert
-            variant="warning"
-            title="No se pudo revertir. Revisa el motivo y sigue la acción indicada."
-            description={
-              rejectionMessage ? (
+          <Alert variant="warning" icon={<AlertTriangle />} live="polite" className="mt-2">
+            <AlertTitle>
+              No se pudo revertir. Revisa el motivo y sigue la acción indicada.
+            </AlertTitle>
+            <AlertDescription>
+              {rejectionMessage ? (
                 <div className="space-y-2">
                   <p>
                     <span className="font-medium">Qué pasó:</span> {rejectionMessage.whatHappened}
@@ -1109,42 +1134,45 @@ function MaterialUsageRecord({
                     <span className="font-medium">Qué hacer:</span> {rejectionMessage.nextStep}
                   </p>
                 </div>
-              ) : undefined
-            }
-            className="mt-2"
-          />
+              ) : undefined}
+            </AlertDescription>
+          </Alert>
         ) : null}
         {reversalStatus === 'PENDING' ? (
-          <PortalAlert
-            variant="info"
-            title="Reverso pendiente."
-            description="Estamos verificando el inventario. No vuelvas a enviar la solicitud; el estado se actualizará cuando recibamos una respuesta."
-            className="mt-2"
-          />
+          <Alert variant="primary" icon={<Info />} live="polite" className="mt-2">
+            <AlertTitle>Reverso pendiente.</AlertTitle>
+            <AlertDescription>
+              Estamos verificando el inventario. No vuelvas a enviar la solicitud; el estado se
+              actualizará cuando recibamos una respuesta.
+            </AlertDescription>
+          </Alert>
         ) : null}
         {reversalStatus === 'CONFIRMED' ? (
-          <PortalAlert
-            variant="success"
-            title="Reverso aplicado."
-            description="El movimiento contrario quedó registrado en el inventario."
-            className="mt-2"
-          />
+          <Alert variant="success" icon={<CheckCircle2 />} live="polite" className="mt-2">
+            <AlertTitle>Reverso aplicado.</AlertTitle>
+            <AlertDescription>
+              El movimiento contrario quedó registrado en el inventario.
+            </AlertDescription>
+          </Alert>
         ) : null}
         {showPostCloseCorrection ? (
-          <PortalAlert
-            variant="info"
-            title="Corrección posterior al cierre."
-            description="El reverso se registró después del cierre. El resultado y el cierre de la orden se conservan."
-            className="mt-2"
-          />
+          <Alert variant="primary" icon={<Info />} live="polite" className="mt-2">
+            <AlertTitle>Corrección posterior al cierre.</AlertTitle>
+            <AlertDescription>
+              El reverso se registró después del cierre. El resultado y el cierre de la orden se
+              conservan.
+            </AlertDescription>
+          </Alert>
         ) : null}
         {reversalStatus === 'CONFIRMED' && requirementIsPending ? (
-          <PortalAlert
-            variant="warning"
-            title="Material pendiente."
-            description="El consumo que cumplía este requisito se revirtió. En una orden abierta, registra el material necesario para volver a cumplirlo. Si la orden ya está cerrada, el resultado y el cierre se conservan."
-            className="mt-2"
-          />
+          <Alert variant="warning" icon={<AlertTriangle />} live="polite" className="mt-2">
+            <AlertTitle>Material pendiente.</AlertTitle>
+            <AlertDescription>
+              El consumo que cumplía este requisito se revirtió. En una orden abierta, registra el
+              material necesario para volver a cumplirlo. Si la orden ya está cerrada, el resultado
+              y el cierre se conservan.
+            </AlertDescription>
+          </Alert>
         ) : null}
         {usage.movementStatus === 'REJECTED' && usage.rejectionReasonCode ? (
           <InventoryConsumptionMessage
@@ -1182,48 +1210,31 @@ function MaterialUsageRecord({
             </DialogHeader>
             <form className="space-y-4" noValidate onSubmit={(event) => void submitReversal(event)}>
               <div className="space-y-1.5">
-                <label
-                  htmlFor={`eo-reversal-reason-${usage.id}`}
-                  className="text-sm font-medium text-gray-900 dark:text-white"
-                >
-                  Motivo del reverso (obligatorio)
-                </label>
-                <textarea
+                <Textarea
                   ref={reasonRef}
                   id={`eo-reversal-reason-${usage.id}`}
-                  className={portalTextareaClassName}
+                  label="Motivo del reverso (obligatorio)"
+                  helperText="Explica por qué solicitas este reverso. No incluyas datos personales."
+                  error={
+                    showReasonError && reason.trim().length === 0
+                      ? 'Escribe un motivo para continuar.'
+                      : undefined
+                  }
+                  errorOrigin="blur"
                   value={reason}
                   maxLength={2000}
                   aria-required="true"
-                  aria-invalid={showReasonError && reason.trim().length === 0}
-                  aria-describedby={`eo-reversal-help-${usage.id}${showReasonError && reason.trim().length === 0 ? ` eo-reversal-error-${usage.id}` : ''}`}
                   disabled={isReversing}
                   onChange={(event) => {
                     setReason(event.target.value);
                     if (event.target.value.trim()) setShowReasonError(false);
                   }}
                 />
-                <p
-                  id={`eo-reversal-help-${usage.id}`}
-                  className="text-sm text-gray-500 dark:text-gray-400"
-                >
-                  Explica por qué solicitas este reverso. No incluyas datos personales.
-                </p>
-                {showReasonError && reason.trim().length === 0 ? (
-                  <p
-                    id={`eo-reversal-error-${usage.id}`}
-                    className="text-sm text-error-700"
-                    role="alert"
-                  >
-                    Escribe un motivo para continuar.
-                  </p>
-                ) : null}
                 {context.error ? (
-                  <PortalAlert
-                    variant="error"
-                    title="No se pudo enviar la solicitud de reverso"
-                    description={context.error}
-                  />
+                  <Alert variant="error" icon={<AlertCircle />} live="polite">
+                    <AlertTitle>No se pudo enviar la solicitud de reverso</AlertTitle>
+                    <AlertDescription>{context.error}</AlertDescription>
+                  </Alert>
                 ) : null}
               </div>
               <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
@@ -1319,12 +1330,10 @@ function InventoryConsumptionMessage({
   message: { whatHappened: string; nextStep: string };
 }) {
   return (
-    <PortalAlert
-      variant="warning"
-      title={message.whatHappened}
-      description={message.nextStep}
-      className="mt-2"
-    />
+    <Alert variant="warning" icon={<AlertTriangle />} live="polite" className="mt-2">
+      <AlertTitle>{message.whatHappened}</AlertTitle>
+      <AlertDescription>{message.nextStep}</AlertDescription>
+    </Alert>
   );
 }
 

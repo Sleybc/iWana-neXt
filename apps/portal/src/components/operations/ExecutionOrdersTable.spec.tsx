@@ -4,7 +4,10 @@
 // v1.0 (congelado). Cubre CA-05 (un solo pie elegido por
 // `meta.capabilities.randomAccess` — un único ternario), CA-01 (listado de OT)
 // y CA-10 (§8.1: encabezados no ordenables mientras `sortableFields` esté
-// vacío; prohibido `PortalDataTableSortableHead`).
+// vacío; prohibido `TableSortableHead`).
+// Ola 4: la tabla es `Table*` del DS y bajo `md` la misma lista se pinta como
+// `DataList`; en jsdom ambas están en el árbol (el CSS oculta una), así que los
+// casos de la tabla consultan dentro de ella y los de la tarjeta, dentro de la lista.
 import type { ComponentProps } from 'react';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -60,6 +63,10 @@ const loadMorePagination: OperationsTablePagination = {
   onLoadMore: jest.fn(),
 };
 
+const tableName = 'Bandeja de órdenes de ejecución';
+const getTable = () => within(screen.getByRole('table', { name: tableName }));
+const getList = () => within(screen.getByRole('list', { name: 'Órdenes de ejecución' }));
+
 function renderTable(props: Partial<ComponentProps<typeof ExecutionOrdersTable>> = {}) {
   return render(
     <ExecutionOrdersTable
@@ -83,7 +90,7 @@ describe('ExecutionOrdersTable', () => {
   it('pinta las 6 columnas (enmienda: Orden funde tipo de trabajo, Estado funde resultado) y los ocho datos', () => {
     renderTable();
 
-    expect(screen.getAllByRole('columnheader')).toHaveLength(6);
+    expect(getTable().getAllByRole('columnheader')).toHaveLength(6);
     for (const header of [
       'Orden',
       'Estado',
@@ -92,15 +99,15 @@ describe('ExecutionOrdersTable', () => {
       'Cliente',
       'Municipio',
     ]) {
-      expect(screen.getByRole('columnheader', { name: header })).toBeInTheDocument();
+      expect(getTable().getByRole('columnheader', { name: header })).toBeInTheDocument();
     }
 
-    expect(screen.getByRole('button', { name: 'OT-0001' })).toBeInTheDocument();
-    expect(screen.getByText('Asignada')).toBeInTheDocument();
-    expect(screen.getByText('Instalación')).toBeInTheDocument();
-    expect(screen.getByText('Carlos López')).toBeInTheDocument();
-    expect(screen.getByText('Cliente Ejemplo')).toBeInTheDocument();
-    expect(screen.getByText('Bogotá')).toBeInTheDocument();
+    expect(getTable().getByRole('button', { name: 'OT-0001' })).toBeInTheDocument();
+    expect(getTable().getByText('Asignada')).toBeInTheDocument();
+    expect(getTable().getByText('Instalación')).toBeInTheDocument();
+    expect(getTable().getByText('Carlos López')).toBeInTheDocument();
+    expect(getTable().getByText('Cliente Ejemplo')).toBeInTheDocument();
+    expect(getTable().getByText('Bogotá')).toBeInTheDocument();
   });
 
   it('sin resultado ni municipio pinta «—» (contrato §7.2)', () => {
@@ -109,10 +116,10 @@ describe('ExecutionOrdersTable', () => {
     });
 
     // Sin resultado, Estado muestra solo el estado; el municipio vacío sigue en «—».
-    const row = screen.getByRole('row', { name: /OT-0001/ });
+    const row = getTable().getByRole('row', { name: /OT-0001/ });
     const cells = within(row).getAllByRole('cell');
     expect(within(cells[5] as HTMLElement).getByText('—')).toBeInTheDocument();
-    expect(screen.getAllByText('—')).toHaveLength(1);
+    expect(getTable().getAllByText('—')).toHaveLength(1);
     expect(screen.queryByText('Resultado:')).not.toBeInTheDocument();
   });
 
@@ -126,7 +133,7 @@ describe('ExecutionOrdersTable', () => {
       ],
     });
 
-    const row = screen.getByRole('row', { name: /OT-0001/ });
+    const row = getTable().getByRole('row', { name: /OT-0001/ });
     const statusCell = within(row).getAllByRole('cell')[1] as HTMLElement;
     expect(statusCell).toHaveTextContent(
       EXECUTION_ORDER_STATUS_LABELS[ExecutionOrderStatus.COMPLETED],
@@ -134,7 +141,9 @@ describe('ExecutionOrdersTable', () => {
     expect(statusCell).toHaveTextContent(
       EXECUTION_ORDER_RESULT_LABELS[ExecutionOrderResult.EXECUTED],
     );
-    expect(within(statusCell).getByText('Resultado:').className).toMatch(/(^|\s)md:sr-only(\s|$)/);
+    // En la tabla el rótulo es solo para lectores (lo da el encabezado); en la tarjeta se ve.
+    expect(within(statusCell).getByText('Resultado:').className).toMatch(/(^|\s)sr-only(\s|$)/);
+    expect(getList().getByText('Resultado:').className).not.toMatch(/sr-only/);
   });
 
   describe('ventana nula (E4, contrato v1.2 §7.2 col. 5)', () => {
@@ -142,7 +151,7 @@ describe('ExecutionOrdersTable', () => {
       renderTable({
         orders: [buildOrder({ status, schedule: { eventId: null, window: null } })],
       });
-      const row = screen.getByRole('row', { name: /OT-0001/ });
+      const row = getTable().getByRole('row', { name: /OT-0001/ });
       return within(row).getAllByRole('cell')[2] as HTMLElement;
     }
 
@@ -173,12 +182,12 @@ describe('ExecutionOrdersTable', () => {
 
     it('los estados textuales no usan mono técnico (solo las fechas)', () => {
       const open = windowCellOf(ExecutionOrderStatus.CREATED);
-      expect(open.className).not.toMatch(/font-mono/);
-      expect(open.className).not.toMatch(/text-xs/);
+      expect(open.querySelector('.font-mono')).toBeNull();
+      expect(open.querySelector('.text-xs')).toBeNull();
 
       cleanup();
       const terminal = windowCellOf(ExecutionOrderStatus.CANCELLED);
-      expect(terminal.className).not.toMatch(/font-mono/);
+      expect(terminal.querySelector('.font-mono')).toBeNull();
     });
 
     it('con ventana conserva el intervalo exacto en el aviso y el mono técnico, sin texto de estado', () => {
@@ -188,7 +197,7 @@ describe('ExecutionOrdersTable', () => {
         orders: [buildOrder({ status: ExecutionOrderStatus.CREATED })],
       });
 
-      const row = screen.getByRole('row', { name: /OT-0001/ });
+      const row = getTable().getByRole('row', { name: /OT-0001/ });
       const cell = within(row).getAllByRole('cell')[2] as HTMLElement;
       const fmt = new Intl.DateTimeFormat('es-CO', { dateStyle: 'medium', timeStyle: 'short' });
       const label = 'Consultar ventana de trabajo de OT-0001';
@@ -197,7 +206,7 @@ describe('ExecutionOrdersTable', () => {
         `${fmt.format(new Date('2026-09-13T14:00:00.000Z'))} – ${fmt.format(new Date('2026-09-13T16:00:00.000Z'))}`,
       );
       expect(cell).toHaveTextContent(fmt.format(new Date('2026-09-13T14:00:00.000Z')));
-      expect(cell.className).toMatch(/font-mono/);
+      expect(cell.querySelector('.font-mono')).not.toBeNull();
       expect(cell).not.toHaveTextContent('Por programar');
       expect(cell).not.toHaveTextContent('Sin ventana planificada');
       expect(onOpenRow).not.toHaveBeenCalled();
@@ -230,7 +239,7 @@ describe('ExecutionOrdersTable', () => {
         ],
       });
 
-      const numbers = screen
+      const numbers = getTable()
         .getAllByRole('button', { name: /^OT-/ })
         .map((button) => button.textContent);
       expect(numbers).toEqual(['OT-A', 'OT-B', 'OT-C', 'OT-D']);
@@ -240,7 +249,7 @@ describe('ExecutionOrdersTable', () => {
   it('sin asignado pinta «Sin asignar» (pool)', () => {
     renderTable({ orders: [buildOrder({ assignee: undefined })] });
 
-    expect(screen.getByText('Sin asignar')).toBeInTheDocument();
+    expect(getTable().getByText('Sin asignar')).toBeInTheDocument();
   });
 
   it('formatea la ventana planificada con su fecha de inicio (y fin si difiere)', () => {
@@ -251,7 +260,8 @@ describe('ExecutionOrdersTable', () => {
     const start = expected.format(new Date('2026-09-13T14:00:00.000Z'));
 
     renderTable();
-    expect(screen.getByText(new RegExp(escapeRegExp(start)))).toBeInTheDocument();
+    expect(getTable().getByText(new RegExp(escapeRegExp(start)))).toBeInTheDocument();
+    cleanup();
 
     renderTable({
       orders: [
@@ -267,7 +277,7 @@ describe('ExecutionOrdersTable', () => {
       ],
     });
     expect(
-      screen.getAllByText(
+      getTable().getAllByText(
         new RegExp(escapeRegExp(expected.format(new Date('2026-09-14T14:00:00.000Z')))),
       ).length,
     ).toBeGreaterThanOrEqual(1);
@@ -300,8 +310,8 @@ describe('ExecutionOrdersTable', () => {
       ],
     });
 
-    expect(screen.getByText('Hoy 14:00')).toBeInTheDocument();
-    expect(screen.getByText('Mañana 9:00')).toBeInTheDocument();
+    expect(getTable().getByText('Hoy 14:00')).toBeInTheDocument();
+    expect(getTable().getByText('Mañana 9:00')).toBeInTheDocument();
   });
 
   it('la fila entera abre la consola una sola vez (spec 2026-11-19 §3 D)', async () => {
@@ -309,39 +319,47 @@ describe('ExecutionOrdersTable', () => {
     const onOpenRow = jest.fn();
     renderTable({ onOpenRow });
 
-    await user.click(screen.getByText('Carlos López'));
+    await user.click(getTable().getByText('Carlos López'));
     expect(onOpenRow).toHaveBeenCalledTimes(1);
 
-    await user.click(screen.getByRole('button', { name: 'OT-0001' }));
+    await user.click(getTable().getByRole('button', { name: 'OT-0001' }));
     expect(onOpenRow).toHaveBeenCalledTimes(2);
   });
 
-  it('bajo 768 px la tabla se lee como tarjetas, sin ancho mínimo (spec 2026-11-19 §3 F, CA-6)', () => {
-    renderTable();
+  it('bajo 768 px la misma lista se lee como tarjetas, sin ancho mínimo (spec 2026-11-19 §3 F, CA-6)', async () => {
+    const user = userEvent.setup();
+    const onOpenRow = jest.fn();
+    const { container } = renderTable({ onOpenRow });
 
-    const table = screen.getByRole('table', { name: 'Bandeja de órdenes de ejecución' });
-    expect(table.className).toMatch(/max-md:block/);
+    // La tabla se oculta bajo `md` y la lista de tarjetas solo existe bajo `md`.
+    const table = screen.getByRole('table', { name: tableName });
+    expect(table.closest('div')?.className).toMatch(/max-md:hidden/);
     expect(table.className).not.toMatch(/(^|\s)min-w-/);
-    expect(table.parentElement?.className).not.toMatch(/(^|\s)overflow-x-auto/);
-    expect(table.querySelector('thead')?.className).toMatch(/max-md:sr-only/);
+    const list = screen.getByRole('list', { name: 'Órdenes de ejecución' });
+    expect(list.parentElement?.className).toMatch(/(^|\s)md:hidden(\s|$)/);
+    expect(within(list).getAllByRole('listitem')).toHaveLength(1);
+    // Sin scroll horizontal bajo `md`: el contenedor que scrollea es el de la tabla y está oculto allí.
+    expect(
+      container.querySelectorAll('[class*="overflow-x-auto"]:not([class*="max-md:hidden"])'),
+    ).toHaveLength(0);
+
+    // La tarjeta abre el mismo detalle.
+    await user.click(getList().getByRole('button', { name: 'OT-0001' }));
+    expect(onOpenRow).toHaveBeenCalledWith(expect.objectContaining({ id: 'eo-001' }));
   });
 
-  it('CA-2: desde md las filas van en una línea salvo Cliente, que no se recorta', () => {
+  it('CA-2: desde md Orden, Estado y Ventana van en una línea y Cliente no se recorta', () => {
     renderTable();
 
-    for (const header of screen.getAllByRole('columnheader')) {
-      expect(header.className).toMatch(/md:whitespace-nowrap/);
-      expect(header.className).toMatch(/md:py-2/);
-    }
-    const row = screen.getByText('Cliente Ejemplo').closest('tr') as HTMLElement;
+    // Proxy de «≥6 filas a 1440×900» (spec 2026-11-19 §5): la medición real vive en la E2E
+    // `portal-operations-bandeja-ot` (CA-2, 6 filas con densidad `comfy`). Cambiar la densidad exige remedir.
+    expect(screen.getByRole('table', { name: tableName })).toHaveAttribute('data-density', 'comfy');
+    const row = getTable().getByText('Cliente Ejemplo').closest('tr') as HTMLElement;
     const cells = within(row).getAllByRole('cell');
     expect(cells).toHaveLength(6);
     // Orden, Estado y Ventana: una sola línea.
     for (const index of [0, 1, 2]) {
-      expect(cells[index]?.className).toMatch(/md:whitespace-nowrap/);
-    }
-    for (const cell of cells) {
-      expect(cell.className).toMatch(/md:py-2/);
+      expect(cells[index]?.className).toMatch(/whitespace-nowrap/);
     }
     // Cliente: ni nowrap ni truncado; su contenido no cambia.
     const clientCell = cells[4] as HTMLElement;
@@ -349,44 +367,39 @@ describe('ExecutionOrdersTable', () => {
     expect(clientCell).toHaveTextContent('Cliente Ejemplo');
   });
 
-  it('P-1: en móvil el fin de la ventana queda visible en la tarjeta', () => {
+  it('P-1: en la tarjeta el fin de la ventana queda visible', () => {
     renderTable();
 
-    const row = screen.getByRole('row', { name: /OT-0001/ });
-    const cell = within(row).getAllByRole('cell')[2] as HTMLElement;
     const fmt = new Intl.DateTimeFormat('es-CO', {
       hour: 'numeric',
       minute: '2-digit',
       hourCycle: 'h23',
     });
-    const end = within(cell).getByText(`hasta ${fmt.format(new Date('2026-09-13T16:00:00.000Z'))}`);
-    // Visible por debajo de 768 px y oculto desde md (allí se consulta en el aviso).
+    const text = `hasta ${fmt.format(new Date('2026-09-13T16:00:00.000Z'))}`;
+    const end = getList().getByText(text);
+    // Visible bajo 768 px y oculto desde md (allí se consulta en el aviso).
     expect(end.className).toMatch(/(^|\s)md:hidden(\s|$)/);
     expect(end.className).not.toMatch(/sr-only/);
     expect(end.closest('[aria-hidden="true"]')).toBeNull();
   });
 
-  it('P-3: cada dato de la tarjeta móvil lleva su rótulo, sin cambiar el contenido del cliente', () => {
+  it('P-3: cada dato de la tarjeta lleva su rótulo, sin cambiar el contenido del cliente', () => {
     renderTable({
       orders: [buildOrder({ result: undefined })],
     });
 
-    const row = screen.getByRole('row', { name: /OT-0001/ });
-    const cells = within(row).getAllByRole('cell');
-    const expected: Array<[number, string]> = [
-      [2, 'Ventana:'],
-      [3, 'Asignado a:'],
-      [4, 'Cliente:'],
-      [5, 'Municipio:'],
-    ];
-    expect(within(cells[0] as HTMLElement).getByText('Tipo de trabajo:').className).toMatch(
-      /(^|\s)md:sr-only(\s|$)/,
-    );
-    for (const [index, label] of expected) {
-      const caption = within(cells[index] as HTMLElement).getByText(label);
-      expect(caption.className).toMatch(/(^|\s)md:sr-only(\s|$)/);
+    const item = getList().getByRole('listitem');
+    expect(within(item).getByText('Tipo de trabajo: Instalación')).toBeInTheDocument();
+    for (const [label, value] of [
+      ['Ventana', null],
+      ['Asignado a', 'Carlos López'],
+      ['Cliente', 'Cliente Ejemplo'],
+      ['Municipio', 'Bogotá'],
+    ] as const) {
+      const term = within(item).getByText(label, { selector: 'dt' });
+      expect(term).toBeVisible();
+      if (value) expect(term.nextElementSibling).toHaveTextContent(value);
     }
-    expect(within(cells[4] as HTMLElement).getByText('Cliente Ejemplo').tagName).toBe('SPAN');
   });
 
   it('abre el detalle de la fila con el callback onOpenRow (spec §4.6)', async () => {
@@ -394,7 +407,7 @@ describe('ExecutionOrdersTable', () => {
     const onOpenRow = jest.fn();
     renderTable({ onOpenRow });
 
-    await user.click(screen.getByRole('button', { name: 'OT-0001' }));
+    await user.click(getTable().getByRole('button', { name: 'OT-0001' }));
 
     expect(onOpenRow).toHaveBeenCalledWith(expect.objectContaining({ id: 'eo-001' }));
   });
@@ -445,15 +458,16 @@ describe('ExecutionOrdersTable', () => {
     const skeletonRows = document.querySelectorAll('tbody tr');
     expect(skeletonRows.length).toBe(8);
     skeletonRows.forEach((row) => {
-      expect(row.querySelector('td')?.getAttribute('colspan')).toBe('6');
+      expect(row.getAttribute('aria-hidden')).toBe('true');
+      expect(row.querySelectorAll('td')).toHaveLength(6);
     });
   });
 
   it('en refresco con datos pintados marca aria-busy (sin opacity, contrato §6.5)', () => {
     const { container } = renderTable({ refreshing: true });
 
-    expect(container.querySelector('[aria-busy="true"]')).not.toBeNull();
-    expect(screen.getByText('OT-0001')).toBeInTheDocument();
+    expect(container.querySelector('tbody[aria-busy="true"]')).not.toBeNull();
+    expect(getTable().getByText('OT-0001')).toBeInTheDocument();
   });
 
   it('CA-10 / contrato §8.1: sin aria-sort ni encabezado ordenable con la lista blanca vacía', () => {
@@ -463,11 +477,15 @@ describe('ExecutionOrdersTable', () => {
     expect(document.querySelectorAll('thead button').length).toBe(0);
   });
 
-  it('resalta la fila con el detalle abierto (`activeRowId`)', () => {
+  it('marca la fila con el detalle abierto (`activeRowId`)', () => {
     const { container } = renderTable({ activeRowId: 'eo-001' });
 
-    const activeRow = container.querySelector('tbody tr');
-    expect(activeRow?.className).toMatch(/bg-iwana-primary-50/);
+    // `selected` del DS: `aria-selected` y fondo opaco propio, también en la tarjeta.
+    expect(container.querySelector('tbody tr')).toHaveAttribute('aria-selected', 'true');
+    expect(getList().getByRole('listitem').querySelector('article')).toHaveAttribute(
+      'data-selected',
+      'true',
+    );
   });
 });
 

@@ -5,11 +5,12 @@
 // (`?ticketId=&fromAssurance=1`) vía `useSearchParams` (D-A8).
 import { Suspense } from 'react';
 import { TaskIntakeClient } from '@/components/operations/TaskIntakeClient';
-import { PortalSkeletonBlock } from '@/components/shared/portal-ui';
+
+import { SkeletonBlock } from '@iwana/ui';
 
 export default function OperationsNewTaskPage() {
   return (
-    <Suspense fallback={<PortalSkeletonBlock className="h-48" />}>
+    <Suspense fallback={<SkeletonBlock className="h-48" />}>
       <TaskIntakeClient />
     </Suspense>
   );

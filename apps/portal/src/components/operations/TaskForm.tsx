@@ -3,7 +3,15 @@
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Button, FormStatus } from '@iwana/ui';
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Button,
+  FormStatus,
+  SegmentedControl,
+} from '@iwana/ui';
+import { Info } from 'lucide-react';
 import {
   TaskExecutionMode,
   TaskOriginContext,
@@ -125,30 +133,22 @@ export function TaskForm({
       />
 
       {getScheduledRequired(executionMode) && (
-        <div className="rounded-2xl border border-sky-200 bg-sky-50 p-4 dark:border-sky-900/40 dark:bg-sky-900/20">
-          <p className="text-sm font-medium text-sky-900 dark:text-sky-100">
-            Esta tarea requiere coordinación de visita.
-          </p>
-          <p className="mt-1 text-sm text-sky-700 dark:text-sky-200">
+        <Alert variant="primary" icon={<Info />} live="off">
+          <AlertTitle>Esta tarea requiere coordinación de visita.</AlertTitle>
+          <AlertDescription>
             Después de crearla, elige si deseas agendar de una vez o dejarla en pendientes.
-          </p>
-          <div className="mt-3 flex flex-wrap gap-3">
-            <Button
-              type="button"
-              variant={followUpAction === 'schedule-now' ? 'primary' : 'secondary'}
-              onClick={() => setFollowUpAction('schedule-now')}
-            >
-              Agendar ahora
-            </Button>
-            <Button
-              type="button"
-              variant={followUpAction === 'send-to-pending' ? 'primary' : 'secondary'}
-              onClick={() => setFollowUpAction('send-to-pending')}
-            >
-              Enviar a pendientes
-            </Button>
-          </div>
-        </div>
+          </AlertDescription>
+          <SegmentedControl
+            aria-label="Cómo seguir después de crear la tarea"
+            className="mt-3"
+            value={followUpAction ?? ''}
+            onValueChange={(value) => setFollowUpAction(value as TaskSchedulingFollowUpAction)}
+            options={[
+              { value: 'schedule-now', label: 'Agendar ahora' },
+              { value: 'send-to-pending', label: 'Enviar a pendientes' },
+            ]}
+          />
+        </Alert>
       )}
 
       <FormStatus

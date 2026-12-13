@@ -141,11 +141,9 @@ describe('Ficha del suscriptor — pestaña Documentos', () => {
   it('va después de Soporte y antes de Datos', async () => {
     mockGranted.current.add(AccessPermissionKey.BILLING_INVOICES_READ);
     const tablist = await renderFicha();
-    expect(
-      within(tablist)
-        .getAllByRole('tab')
-        .map((tab) => tab.textContent?.trim()),
-    ).toEqual([
+    // Por nombre accesible: la pestaña reserva el semibold con una copia `aria-hidden` (v2.36 §3.8)
+    // que suma a `textContent` pero no al nombre.
+    const expected = [
       'Vista general',
       'Servicios',
       'Facturación',
@@ -154,7 +152,10 @@ describe('Ficha del suscriptor — pestaña Documentos', () => {
       'Datos',
       'Tributario',
       'Cumplimiento',
-    ]);
+    ];
+    const tabs = within(tablist).getAllByRole('tab');
+    expect(tabs).toHaveLength(expected.length);
+    tabs.forEach((tab, index) => expect(tab).toHaveAccessibleName(expected[index]));
   });
 
   it('?tab=documentos sin lectura de facturación: lista el estrato, sin PDF de cobro ni API de billing', async () => {

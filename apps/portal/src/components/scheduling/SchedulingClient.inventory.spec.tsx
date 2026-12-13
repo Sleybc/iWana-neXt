@@ -262,13 +262,13 @@ const PENDING_VISIT = {
 // Con el rango sin eventos, la recarga sustituye la barra por el esqueleto: cada paso
 // vuelve a buscar el grupo de vistas en lugar de reutilizar un nodo desmontado.
 async function viewButton(name: string) {
-  const views = await screen.findByRole('group', { name: 'Vista de agenda' });
-  return within(views).getByRole('button', { name });
+  const views = await screen.findByRole('radiogroup', { name: 'Vista de agenda' });
+  return within(views).getByRole('radio', { name });
 }
 
 async function expectActiveView(name: string) {
   await waitFor(async () => {
-    expect(await viewButton(name)).toHaveAttribute('aria-pressed', 'true');
+    expect(await viewButton(name)).toHaveAttribute('aria-checked', 'true');
   });
 }
 
@@ -325,10 +325,10 @@ describe('SchedulingClient — inventario de la agenda (CA-1)', () => {
   it('ofrece las cuatro vistas, Día es la inicial y cada una se puede activar', async () => {
     render(<SchedulingClient surface="agenda" />);
 
-    const views = await screen.findByRole('group', { name: 'Vista de agenda' });
+    const views = await screen.findByRole('radiogroup', { name: 'Vista de agenda' });
     expect(
       within(views)
-        .getAllByRole('button')
+        .getAllByRole('radio')
         .map((button) => button.textContent?.trim()),
     ).toEqual(['Día', 'Lista', 'Semana', 'Mes']);
     await expectActiveView('Día');
@@ -342,7 +342,7 @@ describe('SchedulingClient — inventario de la agenda (CA-1)', () => {
   it('expone los cuatro filtros: fecha base, responsable, tipo y estado', async () => {
     render(<SchedulingClient surface="agenda" />);
 
-    await screen.findByRole('group', { name: 'Vista de agenda' });
+    await screen.findByRole('radiogroup', { name: 'Vista de agenda' });
     expect(screen.getByLabelText('Fecha base')).toBeInTheDocument();
     expect(screen.getByLabelText('Responsable')).toBeInTheDocument();
     expect(screen.getByLabelText('Tipo')).toBeInTheDocument();
@@ -352,7 +352,7 @@ describe('SchedulingClient — inventario de la agenda (CA-1)', () => {
   it('expone Hoy, rango anterior y siguiente, y Actualizar vuelve a cargar eventos', async () => {
     render(<SchedulingClient surface="agenda" />);
 
-    await screen.findByRole('group', { name: 'Vista de agenda' });
+    await screen.findByRole('radiogroup', { name: 'Vista de agenda' });
     expect(screen.getByRole('button', { name: 'Hoy' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /rango siguiente/i }));
     fireEvent.click(await screen.findByRole('button', { name: /rango anterior/i }));
@@ -369,7 +369,7 @@ describe('SchedulingClient — inventario de la agenda (CA-1)', () => {
   it('enlaza a Pendientes y a Visitas sin realizar', async () => {
     render(<SchedulingClient surface="agenda" />);
 
-    await screen.findByRole('group', { name: 'Vista de agenda' });
+    await screen.findByRole('radiogroup', { name: 'Vista de agenda' });
     expect(screen.getByRole('link', { name: /^Pendientes/ })).toHaveAttribute(
       'href',
       expect.stringContaining('/dashboard/scheduling/pending-visits'),
@@ -454,7 +454,7 @@ describe('SchedulingClient — inventario de la agenda (CA-1)', () => {
 
   it('Lista sin eventos muestra su estado vacío', async () => {
     render(<SchedulingClient surface="agenda" />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Lista' }));
+    fireEvent.click(await screen.findByRole('radio', { name: 'Lista' }));
 
     expect(await screen.findByText('Sin eventos en el rango')).toBeInTheDocument();
   });

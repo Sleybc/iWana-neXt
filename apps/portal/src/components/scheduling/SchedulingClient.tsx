@@ -3,9 +3,9 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { AlertTriangle, CheckCircle2, Plus } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Info, Plus } from 'lucide-react';
 import { WfmWorkType, WorkOrderSourceContext, TaskOriginContext } from '@iwana/shared';
-import { Badge, Button } from '@iwana/ui';
+import { Alert, AlertDescription, AlertTitle, Badge, Button, SkeletonBlock } from '@iwana/ui';
 import type {
   EligibleAssignee,
   ListWfmVisitRequestsResponse,
@@ -27,11 +27,6 @@ import {
   canScheduleInstallation,
 } from '@/components/crm/expedientes/expediente-scheduling';
 import { PageHeader } from '@/components/layout/PageHeader';
-import {
-  PortalAlert,
-  PortalSkeletonBlock,
-  portalInlineTextLinkClassName,
-} from '@/components/shared/portal-ui';
 import { ScheduleCalendar } from './ScheduleCalendar';
 import type { PendingVisitDropPayload, ScheduleCalendarSlotSelection } from './ScheduleCalendar';
 import { SchedulingDashboard } from './SchedulingDashboard';
@@ -47,7 +42,6 @@ import {
   buildOrchestrationFeedback,
   createTaskWithOptionalScheduling,
 } from './scheduling-task-orchestration';
-import { SchedulingSummaryStrip } from './SchedulingSummaryStrip';
 import { SchedulingToolbar } from './SchedulingToolbar';
 import { MoveEventToPendingDialog } from './MoveEventToPendingDialog';
 import { ScheduleVisitRequestConfirmDialog } from './ScheduleVisitRequestConfirmDialog';
@@ -173,13 +167,13 @@ function SchedulingSkeleton() {
     <div className="space-y-6" aria-busy="true">
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         {Array.from({ length: 4 }).map((_, index) => (
-          <PortalSkeletonBlock key={index} className="h-36" />
+          <SkeletonBlock key={index} className="h-36" />
         ))}
       </div>
-      <PortalSkeletonBlock className="h-40" />
+      <SkeletonBlock className="h-40" />
       <div className="grid gap-6 xl:grid-cols-[minmax(0,2fr)_minmax(320px,1fr)]">
-        <PortalSkeletonBlock className="h-[520px]" />
-        <PortalSkeletonBlock className="h-[520px]" />
+        <SkeletonBlock className="h-130" />
+        <SkeletonBlock className="h-130" />
       </div>
     </div>
   );
@@ -209,6 +203,7 @@ export function SchedulingClient({ surface = 'agenda' }: SchedulingClientProps) 
     useState<ListWfmVisitRequestsResponse | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [hasLoadedOnce, setHasLoadedOnce] = useState(false);
+  const [readAt, setReadAt] = useState<Date | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [infoMessage, setInfoMessage] = useState<string | null>(null);
   // Aviso del enlace de CRM (`open=create`): la carga de datos reemplaza `infoMessage` y no debe borrarlo.
@@ -762,6 +757,7 @@ export function SchedulingClient({ surface = 'agenda' }: SchedulingClientProps) 
 
       setInfoMessage(warnings.length > 0 ? warnings.join(' ') : null);
       setHasLoadedOnce(true);
+      setReadAt(new Date());
       setIsLoading(false);
     },
     [canDispatchRead, canReadPlanning, filters, isAgendaSurface, isDashboardSurface, surface],
@@ -1260,16 +1256,14 @@ export function SchedulingClient({ surface = 'agenda' }: SchedulingClientProps) 
     return (
       <div className="space-y-6">
         <PageHeader title={pageTitle} subtitle="Error al cargar el módulo" />
-        <PortalAlert
-          variant="error"
-          title="Módulo temporalmente no disponible"
-          description={
-            isAgendaSurface
+        <Alert variant="error" icon={<AlertTriangle />} live="polite">
+          <AlertTitle>Módulo temporalmente no disponible</AlertTitle>
+          <AlertDescription>
+            {isAgendaSurface
               ? 'No fue posible resolver la sesión del portal para cargar la agenda operativa.'
-              : 'No fue posible resolver la sesión del portal para cargar el resumen operativo de programación.'
-          }
-          icon={AlertTriangle}
-        />
+              : 'No fue posible resolver la sesión del portal para cargar el resumen operativo de programación.'}
+          </AlertDescription>
+        </Alert>
       </div>
     );
   }
@@ -1278,16 +1272,14 @@ export function SchedulingClient({ surface = 'agenda' }: SchedulingClientProps) 
     return (
       <div className="space-y-6">
         <PageHeader title={pageTitle} subtitle="Acceso restringido" />
-        <PortalAlert
-          variant="warning"
-          title="Vista no autorizada"
-          description={
-            isAgendaSurface
+        <Alert variant="warning" icon={<AlertTriangle />} live="polite">
+          <AlertTitle>Vista no autorizada</AlertTitle>
+          <AlertDescription>
+            {isAgendaSurface
               ? 'Tu acceso actual no tiene acceso a la agenda operativa del portal empresarial.'
-              : 'Tu acceso actual no tiene acceso al resumen operativo de programación.'
-          }
-          icon={AlertTriangle}
-        />
+              : 'Tu acceso actual no tiene acceso al resumen operativo de programación.'}
+          </AlertDescription>
+        </Alert>
       </div>
     );
   }
@@ -1322,17 +1314,19 @@ export function SchedulingClient({ surface = 'agenda' }: SchedulingClientProps) 
   const isInitialLoad = isLoading && !hasLoadedOnce;
   const loadErrorAlert =
     error && events.length === 0 && !isLoading ? (
-      <PortalAlert
+      <Alert
         variant="error"
-        title="No fue posible cargar la programación"
-        description={error}
+        icon={<AlertTriangle />}
+        live="polite"
         action={
           <Button type="button" variant="secondary" onClick={() => void loadData()}>
             Reintentar carga
           </Button>
         }
-        icon={AlertTriangle}
-      />
+      >
+        <AlertTitle>No fue posible cargar la programación</AlertTitle>
+        <AlertDescription>{error}</AlertDescription>
+      </Alert>
     ) : null;
 
   return (
@@ -1349,39 +1343,40 @@ export function SchedulingClient({ surface = 'agenda' }: SchedulingClientProps) 
           className="py-4"
           actions={
             <>
-              <Link
-                href="/dashboard/scheduling/pending-visits"
-                className={`${portalInlineTextLinkClassName} inline-flex items-center gap-1.5`}
-                aria-label={getPendingShortcutLabel('Pendientes', pendingCounts.toSchedule)}
-              >
-                Pendientes
-                {pendingCounts.toSchedule !== null ? (
-                  <Badge variant="neutral" className="tabular-nums" aria-hidden="true">
-                    {pendingCounts.toSchedule}
-                  </Badge>
-                ) : null}
-              </Link>
-              <Link
-                href="/dashboard/scheduling/unrealized-visits"
-                className={`${portalInlineTextLinkClassName} inline-flex items-center gap-1.5`}
-                aria-label={getPendingShortcutLabel(
-                  'Visitas sin realizar',
-                  pendingCounts.unrealized,
-                )}
-              >
-                Visitas sin realizar
-                {pendingCounts.unrealized !== null ? (
-                  <Badge variant="neutral" className="tabular-nums" aria-hidden="true">
-                    {pendingCounts.unrealized}
-                  </Badge>
-                ) : null}
-              </Link>
+              <Button asChild variant="link" className="gap-1.5">
+                <Link
+                  href="/dashboard/scheduling/pending-visits"
+                  aria-label={getPendingShortcutLabel('Pendientes', pendingCounts.toSchedule)}
+                >
+                  Pendientes
+                  {pendingCounts.toSchedule !== null ? (
+                    <Badge variant="neutral" className="tabular-nums" aria-hidden="true">
+                      {pendingCounts.toSchedule}
+                    </Badge>
+                  ) : null}
+                </Link>
+              </Button>
+              <Button asChild variant="link" className="gap-1.5">
+                <Link
+                  href="/dashboard/scheduling/unrealized-visits"
+                  aria-label={getPendingShortcutLabel(
+                    'Visitas sin realizar',
+                    pendingCounts.unrealized,
+                  )}
+                >
+                  Visitas sin realizar
+                  {pendingCounts.unrealized !== null ? (
+                    <Badge variant="neutral" className="tabular-nums" aria-hidden="true">
+                      {pendingCounts.unrealized}
+                    </Badge>
+                  ) : null}
+                </Link>
+              </Button>
               {canCreateRequest ? (
                 <Button
                   type="button"
-                  className="h-11 min-h-11 px-4"
                   onClick={openCreateDialog}
-                  aria-label="Crear solicitud manual"
+                  aria-label="Nueva solicitud manual"
                 >
                   <Plus className="h-4 w-4" aria-hidden="true" />
                   Nueva solicitud
@@ -1390,64 +1385,58 @@ export function SchedulingClient({ surface = 'agenda' }: SchedulingClientProps) 
             </>
           }
         />
-      ) : (
+      ) : loadErrorAlert ? (
         <PageHeader
           title={pageTitle}
           subtitle={pageSubtitle}
-          actions={
-            <Badge variant="primary" className="px-3 py-1 text-[11px] uppercase tracking-tight">
-              {formatWfmDayLabel(new Date())}
-            </Badge>
-          }
+          actions={<Badge variant="primary">{formatWfmDayLabel(new Date())}</Badge>}
         />
-      )}
+      ) : null}
 
       {isDemoMode && (
-        <PortalAlert
-          variant="warning"
-          title="Modo demostración activo"
-          description="Los datos mostrados son de muestra y no corresponden a información real del tenant."
-        />
+        <Alert variant="warning" icon={<AlertTriangle />} live="polite">
+          <AlertTitle>Modo demostración activo</AlertTitle>
+          <AlertDescription>
+            Los datos mostrados son de muestra y no corresponden a información real del tenant.
+          </AlertDescription>
+        </Alert>
       )}
 
       {feedback && (
-        <PortalAlert
-          variant="success"
-          title="Operación aplicada"
-          description={feedback}
-          icon={CheckCircle2}
-        />
+        <Alert variant="success" icon={<CheckCircle2 />} live="polite">
+          <AlertTitle>Operación aplicada</AlertTitle>
+          <AlertDescription>{feedback}</AlertDescription>
+        </Alert>
       )}
 
       {eventLinkNotice ? (
-        <PortalAlert variant="info" title="Evento no disponible" description={eventLinkNotice} />
+        <Alert variant="neutral" icon={<Info />} live="polite">
+          <AlertTitle>Evento no disponible</AlertTitle>
+          <AlertDescription>{eventLinkNotice}</AlertDescription>
+        </Alert>
       ) : null}
       {(linkMessage || infoMessage) && (
-        <PortalAlert
-          variant="info"
-          title="Cobertura parcial"
-          description={[linkMessage, infoMessage].filter(Boolean).join(' ')}
-        />
+        <Alert variant="neutral" icon={<Info />} live="polite">
+          <AlertTitle>Cobertura parcial</AlertTitle>
+          <AlertDescription>
+            {[linkMessage, infoMessage].filter(Boolean).join(' ')}
+          </AlertDescription>
+        </Alert>
       )}
 
       {isDashboardSurface ? (
-        (loadErrorAlert ??
-        (isInitialLoad ? (
-          <SchedulingSkeleton />
-        ) : (
+        (loadErrorAlert ?? (
           <SchedulingDashboard
+            title={pageTitle}
             summary={summary}
             events={events}
             techniciansById={techniciansById}
             selectedDayKey={calendarDays[0]?.key ?? filters.fromDate}
-            isLoading={isLoading}
+            state={isInitialLoad ? 'loading' : 'ready'}
+            readAt={readAt}
             onSelectEvent={(event) => void loadEventDetails(event.id)}
-            onFilterTechnician={(technicianId) => {
-              setFeedback(null);
-              setFilters((current) => ({ ...current, technicianId }));
-            }}
           />
-        )))
+        ))
       ) : (
         <>
           {/* La barra no se desmonta al recargar (hallazgo W0): solo el contenido espera. */}
@@ -1465,7 +1454,7 @@ export function SchedulingClient({ surface = 'agenda' }: SchedulingClientProps) 
           {loadErrorAlert ??
             (isInitialLoad ? (
               <div aria-busy="true">
-                <PortalSkeletonBlock className="h-[520px]" />
+                <SkeletonBlock className="h-130" />
               </div>
             ) : (
               <div
@@ -1477,30 +1466,37 @@ export function SchedulingClient({ surface = 'agenda' }: SchedulingClientProps) 
               >
                 <div className="space-y-6">
                   {showHighDensityDayAlert ? (
-                    <PortalAlert
-                      variant="info"
-                      title="Jornada de alto volumen"
-                      description="Para revisar todas las tareas del día, usa Lista. Vuelve a Día para despachar y ajustar la jornada visible."
-                    />
+                    <Alert variant="neutral" icon={<Info />} live="polite">
+                      <AlertTitle>Jornada de alto volumen</AlertTitle>
+                      <AlertDescription>
+                        Para revisar todas las tareas del día, usa Lista. Vuelve a Día para
+                        despachar y ajustar la jornada visible.
+                      </AlertDescription>
+                    </Alert>
                   ) : null}
                   {showHighDensityListAlert ? (
-                    <PortalAlert
-                      variant="success"
-                      title="Superficie recomendada activa"
-                      description="Estás viendo la superficie recomendada para jornadas de alto volumen dentro del rango visible."
-                    />
+                    <Alert variant="success" icon={<CheckCircle2 />} live="polite">
+                      <AlertTitle>Superficie recomendada activa</AlertTitle>
+                      <AlertDescription>
+                        Estás viendo la superficie recomendada para jornadas de alto volumen dentro
+                        del rango visible.
+                      </AlertDescription>
+                    </Alert>
                   ) : null}
                   {selectedPendingVisitRequest && filters.view !== 'day' && (
-                    <PortalAlert
-                      variant="info"
-                      title="Solicitud fijada desde pendientes"
-                      description="Mantén esta solicitud visible mientras navegas entre día, semana y mes para completar el despacho."
-                    />
+                    <Alert variant="neutral" icon={<Info />} live="polite">
+                      <AlertTitle>Solicitud fijada desde pendientes</AlertTitle>
+                      <AlertDescription>
+                        Mantén esta solicitud visible mientras navegas entre día, semana y mes para
+                        completar el despacho.
+                      </AlertDescription>
+                    </Alert>
                   )}
                   {filters.view === 'list' ? (
                     <ScheduleList
                       events={events}
                       techniciansById={techniciansById}
+                      rangeLabel={formatSchedulingRangeLabel(filters)}
                       onSelectEvent={(event) => void loadEventDetails(event.id)}
                     />
                   ) : (

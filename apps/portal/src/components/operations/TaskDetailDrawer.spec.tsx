@@ -35,7 +35,7 @@ describe('TaskDetailDrawer — cierre visible (OLA 4.1)', () => {
       />,
     );
 
-    const close = screen.getByRole('button', { name: 'Cerrar' });
+    const close = screen.getByRole('button', { name: 'Cerrar detalle de la tarea' });
     expect(close).toHaveClass('min-h-11', 'min-w-11');
   });
 
@@ -46,7 +46,7 @@ describe('TaskDetailDrawer — cierre visible (OLA 4.1)', () => {
       <TaskDetailDrawer open task={TASK} timeline={[]} assignmentHistory={[]} onClose={onClose} />,
     );
 
-    await user.click(screen.getByRole('button', { name: 'Cerrar' }));
+    await user.click(screen.getByRole('button', { name: 'Cerrar detalle de la tarea' }));
 
     expect(onClose).toHaveBeenCalledTimes(1);
   });

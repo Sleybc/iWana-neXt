@@ -2,14 +2,27 @@
 
 import { useState } from 'react';
 import { CalendarRange } from 'lucide-react';
-import { Button, Popover, PopoverContent, PopoverTrigger, cn } from '@iwana/ui';
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Badge,
+  Button,
+  EmptyState,
+  Input,
+  ListRow,
+  Panel,
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+  cn,
+} from '@iwana/ui';
 import type {
   EligibleAssignee,
   WfmScheduleEvent,
   WfmScheduleRecommendation,
   WfmTechnicianAvailability,
 } from '@/lib/api-client';
-import { PortalEmptyState, PortalPanel } from '@/components/shared/portal-ui';
 import {
   formatShortWfmDayLabel,
   formatWfmTime,
@@ -106,29 +119,26 @@ export function WeeklyTechnicianMatrix({
 
   if (technicians.length === 0) {
     return (
-      <PortalPanel
-        eyebrow="Matriz semanal"
+      <Panel
         title="Capacidad operativa"
         description="No hay técnicos ni contratistas activos disponibles para esta vista."
       >
-        <PortalEmptyState
+        <EmptyState
+          variant="embedded"
+          icon={<CalendarRange />}
           title="Sin personal elegible"
-          description="La bandeja necesita al menos un técnico o contratista activo para mostrar recomendaciones y capacidad semanal."
-          icon={CalendarRange}
+          message="La bandeja necesita al menos un técnico o contratista activo para mostrar recomendaciones y capacidad semanal."
         />
-      </PortalPanel>
+      </Panel>
     );
   }
 
   return (
-    <PortalPanel
-      eyebrow="Matriz semanal"
+    <Panel
       title="Capacidad por técnico"
       description="Vista densa de siete días para contrastar carga, bloqueos y la franja recomendada antes de confirmar agenda."
-      className="h-full"
-      contentClassName="overflow-hidden"
     >
-      <div className="overflow-hidden rounded-[28px] border border-gray-200/80 bg-white/95 shadow-sm dark:border-dark-border dark:bg-dark-surface-3/60">
+      <div className="overflow-hidden rounded-3xl border border-gray-200/80 bg-white/95 shadow-sm dark:border-dark-border dark:bg-dark-surface-3/60">
         <div className="overflow-auto">
           <table className="min-w-full border-separate border-spacing-0 text-sm">
             <thead>
@@ -265,7 +275,7 @@ export function WeeklyTechnicianMatrix({
                         key={cellKey}
                         className={cn(
                           'border-b border-l border-gray-100/90 bg-white/80 p-0 align-middle first:border-l-0 dark:border-dark-border/70 dark:bg-dark-surface-2/40',
-                          recommendationMatches && 'bg-emerald-50/70 dark:bg-emerald-950/20',
+                          recommendationMatches && 'bg-success-50 dark:bg-success-600/15',
                         )}
                       >
                         <Popover
@@ -282,21 +292,17 @@ export function WeeklyTechnicianMatrix({
                                 isSelectedCell || recommendationMatches || isSelectedManualCell
                               }
                               className={cn(
-                                'flex h-full min-h-[168px] w-full flex-col items-start justify-start space-y-2.5 px-5 py-5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-iwana-primary focus-visible:ring-inset',
+                                'flex h-full min-h-42 w-full flex-col items-start justify-start space-y-2.5 px-5 py-5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-iwana-primary focus-visible:ring-inset',
                                 cellTone &&
-                                  'bg-emerald-50/70 ring-1 ring-inset ring-emerald-200 dark:bg-emerald-950/20 dark:ring-emerald-900/40',
-                                !cellTone && hasRisk && 'bg-amber-50/35 dark:bg-amber-950/10',
+                                  'bg-success-50 ring-1 ring-inset ring-success-600/40 dark:bg-success-600/15',
+                                !cellTone && hasRisk && 'bg-warning-50 dark:bg-warning-600/10',
                                 !cellTone &&
                                   !hasRisk &&
                                   'hover:bg-white/65 dark:hover:bg-dark-surface-3',
                               )}
                               onClick={() => onSelectCell(cellSelection)}
                             >
-                              {cellTone && (
-                                <span className="rounded-full bg-white/80 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:bg-dark-surface-2 dark:text-emerald-300">
-                                  Seleccionada
-                                </span>
-                              )}
+                              {cellTone && <Badge variant="success">Seleccionada</Badge>}
                               <p className="text-sm font-semibold text-gray-900 dark:text-white">
                                 {dayEvents.length > 0
                                   ? `${dayEvents.length} evento${dayEvents.length === 1 ? '' : 's'}`
@@ -306,13 +312,11 @@ export function WeeklyTechnicianMatrix({
                                 {availabilityLabel}
                               </p>
                               {primaryRecommendation && (
-                                <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/20 dark:text-emerald-200">
-                                  <p>
-                                    Recomendado:{' '}
-                                    {formatWfmTime(primaryRecommendation.scheduledStartAt)} -{' '}
-                                    {formatWfmTime(primaryRecommendation.scheduledEndAt)}
-                                  </p>
-                                </div>
+                                <Badge variant="lime">
+                                  Recomendado:{' '}
+                                  {formatWfmTime(primaryRecommendation.scheduledStartAt)} -{' '}
+                                  {formatWfmTime(primaryRecommendation.scheduledEndAt)}
+                                </Badge>
                               )}
                               {manualSelectionSummary && (
                                 <div className="rounded-xl border border-iwana-primary-200 bg-white px-3 py-2 text-xs text-iwana-primary-800 dark:border-iwana-primary-900/40 dark:bg-dark-surface-2 dark:text-iwana-secondary-200">
@@ -320,16 +324,13 @@ export function WeeklyTechnicianMatrix({
                                 </div>
                               )}
                               {hasRisk && (
-                                <p className="text-xs font-medium text-amber-700 dark:text-amber-300">
+                                <p className="text-xs font-medium text-warning-700 dark:text-warning-400">
                                   Requiere validación operativa
                                 </p>
                               )}
                             </button>
                           </PopoverTrigger>
-                          <PopoverContent
-                            align="start"
-                            className="w-[320px] rounded-2xl border-gray-200 p-4 dark:border-dark-border dark:bg-dark-surface-2"
-                          >
+                          <PopoverContent align="start" className="w-80">
                             <div className="space-y-3">
                               <div>
                                 <p className="text-xs font-semibold uppercase tracking-[0.12em] text-iwana-secondary-700 dark:text-iwana-secondary-400">
@@ -370,15 +371,9 @@ export function WeeklyTechnicianMatrix({
                                       };
 
                                       return (
-                                        <button
+                                        <ListRow
                                           key={currentRecommendationKey}
-                                          type="button"
-                                          className={cn(
-                                            'w-full rounded-xl border px-3 py-2 text-left text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-iwana-primary',
-                                            isCurrent
-                                              ? 'border-emerald-400 bg-emerald-50 text-emerald-900 dark:border-emerald-700 dark:bg-emerald-950/20 dark:text-emerald-100'
-                                              : 'border-gray-200 bg-white text-gray-700 hover:bg-gray-50 dark:border-dark-border dark:bg-dark-surface-3 dark:text-gray-200 dark:hover:bg-dark-surface-3',
-                                          )}
+                                          selected={isCurrent}
                                           onClick={() => {
                                             onSelectRecommendation(
                                               currentRecommendationKey,
@@ -391,10 +386,10 @@ export function WeeklyTechnicianMatrix({
                                             {formatWfmTime(recommendation.scheduledStartAt)} -{' '}
                                             {formatWfmTime(recommendation.scheduledEndAt)}
                                           </span>
-                                          <span className="mt-1 block text-[11px] opacity-80">
+                                          <span className="mt-1 block text-xs">
                                             Score {recommendation.score}
                                           </span>
-                                        </button>
+                                        </ListRow>
                                       );
                                     })}
                                   </div>
@@ -405,20 +400,17 @@ export function WeeklyTechnicianMatrix({
                                 <p className="text-xs font-semibold uppercase tracking-[0.12em] text-gray-500 dark:text-gray-400">
                                   Hora manual
                                 </p>
-                                <label className="grid gap-1 text-xs font-medium text-gray-700 dark:text-gray-200">
-                                  Hora de inicio
-                                  <input
-                                    type="time"
-                                    value={manualTimeValue}
-                                    onChange={(event) =>
-                                      setManualTimeByCell((current) => ({
-                                        ...current,
-                                        [cellKey]: event.target.value,
-                                      }))
-                                    }
-                                    className="rounded-xl border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 outline-none transition-colors focus:border-iwana-primary dark:border-dark-border dark:bg-dark-surface-3 dark:text-white"
-                                  />
-                                </label>
+                                <Input
+                                  type="time"
+                                  label="Hora de inicio"
+                                  value={manualTimeValue}
+                                  onChange={(event) =>
+                                    setManualTimeByCell((current) => ({
+                                      ...current,
+                                      [cellKey]: event.target.value,
+                                    }))
+                                  }
+                                />
                                 <p className="text-[11px] text-gray-500 dark:text-gray-400">
                                   Duración estimada: {defaultDurationMinutes} min. La validación
                                   final de ventana y conflictos se hará al confirmar.
@@ -443,18 +435,20 @@ export function WeeklyTechnicianMatrix({
                               </div>
 
                               {riskMessages.length > 0 && (
-                                <div className="rounded-2xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-900/40 dark:bg-amber-950/10 dark:text-amber-100">
-                                  <p className="font-semibold">Advertencias operativas</p>
-                                  <ul className="mt-1 list-disc space-y-1 pl-4">
-                                    {riskMessages.map((message) => (
-                                      <li key={message}>{message}</li>
-                                    ))}
-                                  </ul>
-                                </div>
+                                <Alert variant="warning" live="off">
+                                  <AlertTitle>Advertencias operativas</AlertTitle>
+                                  <AlertDescription>
+                                    <ul className="list-disc space-y-1 pl-4">
+                                      {riskMessages.map((message) => (
+                                        <li key={message}>{message}</li>
+                                      ))}
+                                    </ul>
+                                  </AlertDescription>
+                                </Alert>
                               )}
 
                               {recommendationSelectionDraft && recommendationMatches && (
-                                <p className="text-[11px] text-emerald-700 dark:text-emerald-300">
+                                <p className="text-xs text-success-700 dark:text-success-400">
                                   La franja sugerida de esta celda ya está seleccionada en el panel.
                                 </p>
                               )}
@@ -470,6 +464,6 @@ export function WeeklyTechnicianMatrix({
           </table>
         </div>
       </div>
-    </PortalPanel>
+    </Panel>
   );
 }

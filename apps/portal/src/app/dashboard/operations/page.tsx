@@ -11,7 +11,8 @@
 import { Suspense } from 'react';
 import { redirect } from 'next/navigation';
 import { OperationsLandingRedirect } from '@/components/operations/OperationsLandingRedirect';
-import { PortalSkeletonBlock } from '@/components/shared/portal-ui';
+
+import { SkeletonBlock } from '@iwana/ui';
 
 type OperationsSearchParams = Record<string, string | string[] | undefined>;
 
@@ -56,7 +57,7 @@ export default async function OperationsPage({
   }
 
   return (
-    <Suspense fallback={<PortalSkeletonBlock className="h-48" />}>
+    <Suspense fallback={<SkeletonBlock className="h-48" />}>
       <OperationsLandingRedirect />
     </Suspense>
   );

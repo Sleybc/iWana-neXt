@@ -1,6 +1,6 @@
 import { Suspense } from 'react';
 import { NetworkProvisioningInboxClient } from '@/components/network/NetworkProvisioningInboxClient';
-import { PortalSkeletonBlock } from '@/components/shared/portal-ui';
+import { SkeletonBlock } from '@iwana/ui';
 
 export const metadata = {
   title: 'Bandeja de aprovisionamiento | Portal Empresarial',
@@ -9,7 +9,7 @@ export const metadata = {
 
 export default function NetworkProvisioningPage() {
   return (
-    <Suspense fallback={<PortalSkeletonBlock className="h-96" />}>
+    <Suspense fallback={<SkeletonBlock className="h-96" />}>
       <NetworkProvisioningInboxClient />
     </Suspense>
   );

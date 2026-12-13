@@ -3,9 +3,9 @@
 import { useEffect, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import { AccessPermissionKey } from '@iwana/shared';
+import { SkeletonBlock } from '@iwana/ui';
 import { PagePermissionGate } from '@/components/access-control/PagePermissionGate';
 import { usePermissions } from '@/components/access-control/permissions-context';
-import { PortalSkeletonBlock } from '@/components/shared/portal-ui';
 
 const PENDING_VISITS_HREF = '/dashboard/scheduling/pending-visits';
 
@@ -26,7 +26,7 @@ export function SchedulingHomeGate({ children }: { children: ReactNode }) {
   }, [onlyVisitRequests, router]);
 
   if (onlyVisitRequests) {
-    return <PortalSkeletonBlock className="h-80" />;
+    return <SkeletonBlock className="h-80" />;
   }
 
   return (

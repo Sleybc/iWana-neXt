@@ -19,7 +19,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Button } from '@iwana/ui';
+import { Button, Panel, Alert, AlertTitle, AlertDescription, EmptyState } from '@iwana/ui';
 import { TaskStatus, TaskType } from '@iwana/shared';
 import type {
   OperationalTaskAssignmentHistoryRecord,
@@ -28,12 +28,6 @@ import type {
 } from '@/lib/api-client';
 import { tasksApi } from '@/lib/api-client';
 import type { ListMeta } from '@iwana/shared';
-import {
-  PortalAlert,
-  PortalEmptyState,
-  PortalPanel,
-  PortalSectionHeader,
-} from '@/components/shared/portal-ui';
 import { TASKS_CREATE_PERMISSIONS, hasAnyOf } from '@/components/access-control/permission-groups';
 import { usePermissions } from '@/components/access-control/permissions-context';
 import { EMPTY_LIST_META, listPageWindow, normalizeListMeta } from '@/lib/list-meta';
@@ -49,6 +43,7 @@ import {
   type TasksInboxQuery,
   type TasksInboxQueryPatch,
 } from './tasks-query';
+import { AlertCircle, Info } from 'lucide-react';
 
 const TASKS_PATH = '/dashboard/operations/tasks';
 
@@ -93,7 +88,7 @@ export function TasksInboxClient() {
   // PROD-UX #7 (OLA 4.1): al cerrar por deep link no hay disparador de fila
   // al que devolver el foco; el contenedor lo lleva al encabezado de la región
   // de resultados. La apertura por fila conserva el retorno al disparador.
-  const resultsHeaderRef = useRef<HTMLDivElement | null>(null);
+  const resultsHeaderRef = useRef<HTMLHeadingElement | null>(null);
   const openedFromRowRef = useRef(false);
   // `taskId` que el cierre acaba de retirar: `router.replace` es asíncrono, así
   // que durante unos renders la URL aún lo trae con el detalle ya vacío. Sin
@@ -403,51 +398,45 @@ export function TasksInboxClient() {
   return (
     <div className="space-y-6">
       {error && (
-        <PortalAlert
+        <Alert
           variant="error"
-          title="No pudimos cargar la información"
-          description={error}
+          icon={<AlertCircle />}
+          live="polite"
           action={
             <Button type="button" variant="secondary" size="sm" onClick={() => void loadTasks()}>
               Reintentar
             </Button>
           }
-        />
+        >
+          <AlertTitle>No pudimos cargar la información</AlertTitle>
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
       )}
 
       {detailLinkError && (
-        <PortalAlert
+        <Alert
           variant="error"
-          title="No pudimos abrir esta tarea"
-          description="El enlace puede estar desactualizado o el elemento puede no estar disponible para ti."
+          icon={<AlertCircle />}
+          live="polite"
           action={
             <Button asChild={true} variant="secondary" size="sm">
               <Link href={TASKS_PATH}>Ver todas las tareas</Link>
             </Button>
           }
-        />
+        >
+          <AlertTitle>No pudimos abrir esta tarea</AlertTitle>
+          <AlertDescription>
+            El enlace puede estar desactualizado o el elemento puede no estar disponible para ti.
+          </AlertDescription>
+        </Alert>
       )}
 
-      <PortalPanel
-        eyebrow="Seguimiento"
+      <Panel
         title="Bandeja de tareas"
+        titleRef={resultsHeaderRef}
         description="Filtra el trabajo activo y abre el detalle para transiciones, historial y vinculaciones."
       >
         <div className="space-y-4">
-          {/* Encabezado de la región de resultados: destino de foco al cerrar
-              el detalle llegado por deep link (PROD-UX #7, UX spec §8.2.2). */}
-          <div
-            id="tasks-results"
-            ref={resultsHeaderRef}
-            tabIndex={-1}
-            className="rounded-2xl focus:outline-none"
-          >
-            <PortalSectionHeader
-              title="Cola operativa"
-              description="La apertura del detalle conserva la historia de asignaciones y eventos de la tarea."
-            />
-          </div>
-
           <TasksToolbar
             filters={{
               status: query.status ?? '',
@@ -469,9 +458,11 @@ export function TasksInboxClient() {
                alerta superior ES el estado de la bandeja. */
             error ? null : hasActiveFilters ? (
               query.ticketId ? (
-                <PortalEmptyState
+                <EmptyState
+                  variant="block"
+                  icon={<Info />}
                   title="No hay tareas para ese ticket"
-                  description="Revisa la referencia del ticket o limpia los filtros para ver todas las tareas."
+                  message="Revisa la referencia del ticket o limpia los filtros para ver todas las tareas."
                   action={
                     <Button type="button" variant="outline" size="sm" onClick={handleClearFilters}>
                       Limpiar filtros
@@ -479,9 +470,11 @@ export function TasksInboxClient() {
                   }
                 />
               ) : (
-                <PortalEmptyState
+                <EmptyState
+                  variant="block"
+                  icon={<Info />}
                   title="No hay tareas con estos filtros"
-                  description="Prueba con otros filtros o límpialos para ver todas las tareas."
+                  message="Prueba con otros filtros o límpialos para ver todas las tareas."
                   action={
                     <Button type="button" variant="outline" size="sm" onClick={handleClearFilters}>
                       Limpiar filtros
@@ -490,9 +483,11 @@ export function TasksInboxClient() {
                 />
               )
             ) : (
-              <PortalEmptyState
+              <EmptyState
+                variant="block"
+                icon={<Info />}
                 title="Aún no hay tareas aquí"
-                description={
+                message={
                   canCreateTasks
                     ? 'Las tareas que crees o te asignen aparecerán en esta bandeja.'
                     : 'Cuando te asignen una tarea, la verás aquí.'
@@ -529,7 +524,7 @@ export function TasksInboxClient() {
             />
           )}
         </div>
-      </PortalPanel>
+      </Panel>
 
       <TaskDetailDrawer
         open={Boolean(selectedTask)}

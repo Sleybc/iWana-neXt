@@ -4,13 +4,20 @@ import { useEffect, useState, useMemo } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
+import { CircleAlert } from 'lucide-react';
 import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
   Button,
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
+  useMarkTouched,
 } from '@iwana/ui';
 import {
   TaskExecutionMode,
@@ -28,7 +35,6 @@ import {
   CATALOG_RECIPIENT_TYPES,
   INTERNAL_RECIPIENT_TYPES,
 } from '../operations/task-intake-schema';
-import { PortalAlert } from '@/components/shared/portal-ui';
 
 const coordinatesField = z
   .string()
@@ -216,6 +222,18 @@ function buildDefaultValues(initialValues: any): CreateTaskSchedulingValues {
   };
 }
 
+/**
+ * Los selectores de personas y registros eligen sin eventos DOM: el formulario sucio marca la capa.
+ * Vive dentro del `Dialog` porque `useMarkTouched` solo alcanza a sus descendientes.
+ */
+function TouchedOnDirty({ dirty }: { dirty: boolean }) {
+  const markTouched = useMarkTouched();
+  useEffect(() => {
+    if (dirty) markTouched();
+  }, [dirty, markTouched]);
+  return null;
+}
+
 export function CreateTaskSchedulingDialog({
   open,
   onOpenChange,
@@ -243,6 +261,8 @@ export function CreateTaskSchedulingDialog({
       form.reset(defaultValues);
     }
   }, [open, defaultValues, form]);
+
+  const isDirty = form.formState.isDirty;
 
   const executionMode = form.watch('executionMode');
   const requiresAgenda = [TaskExecutionMode.SCHEDULED, TaskExecutionMode.FIELD_SERVICE].includes(
@@ -295,54 +315,58 @@ export function CreateTaskSchedulingDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-4xl max-h-[85vh] overflow-y-auto">
-        <DialogHeader>
+      <DialogContent size="lg" busy={isSubmitting}>
+        <DialogHeader closeLabel="Cerrar asistente de tarea">
           <DialogTitle>{contextTitle ?? 'Crear tarea'}</DialogTitle>
           <DialogDescription>
             Registra el trabajo, define responsable y destinatario, y decide si necesita agenda.
           </DialogDescription>
         </DialogHeader>
 
-        {error && (
-          <PortalAlert
-            variant="error"
-            title="No fue posible procesar la solicitud"
-            description={error}
-          />
-        )}
-
-        <div className="flex items-center justify-between border-b border-gray-100 pb-3 dark:border-dark-border">
-          <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider">
-            Paso {step} de {totalSteps}
-          </p>
-          <div className="flex gap-1">
-            {Array.from({ length: totalSteps }).map((_, index) => (
-              <div
-                key={index}
-                className={`h-1.5 w-6 rounded-full transition-colors ${
-                  index + 1 === step ? 'bg-iwana-primary' : 'bg-gray-200 dark:bg-dark-surface-3'
-                }`}
-              />
-            ))}
-          </div>
-        </div>
-
-        <div className="py-4">
-          {step === 1 && (
-            <TaskSchedulingStep
-              form={form}
-              internalAreaOptions={internalAreaOptions}
-              responsibleLabelById={responsibleLabelById}
-              disabled={isSubmitting}
-            />
+        <DialogBody className="space-y-4">
+          {error && (
+            <Alert variant="error" icon={<CircleAlert />} live="polite">
+              <AlertTitle>No fue posible procesar la solicitud</AlertTitle>
+              <AlertDescription>{error}</AlertDescription>
+            </Alert>
           )}
 
-          {step === 2 && requiresAgenda && <TaskAgendaStep form={form} technicians={technicians} />}
+          <div className="flex items-center justify-between border-b border-gray-100 pb-3 dark:border-dark-border">
+            <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider">
+              Paso {step} de {totalSteps}
+            </p>
+            <div className="flex gap-1">
+              {Array.from({ length: totalSteps }).map((_, index) => (
+                <div
+                  key={index}
+                  className={`h-1.5 w-6 rounded-full transition-colors ${
+                    index + 1 === step ? 'bg-iwana-primary' : 'bg-gray-200 dark:bg-dark-surface-3'
+                  }`}
+                />
+              ))}
+            </div>
+          </div>
 
-          {step === totalSteps && <TaskOperationalFollowUpStep form={form} />}
-        </div>
+          <div>
+            <TouchedOnDirty dirty={isDirty} />
+            {step === 1 && (
+              <TaskSchedulingStep
+                form={form}
+                internalAreaOptions={internalAreaOptions}
+                responsibleLabelById={responsibleLabelById}
+                disabled={isSubmitting}
+              />
+            )}
 
-        <div className="flex justify-between border-t border-gray-100 pt-4 dark:border-dark-border">
+            {step === 2 && requiresAgenda && (
+              <TaskAgendaStep form={form} technicians={technicians} />
+            )}
+
+            {step === totalSteps && <TaskOperationalFollowUpStep form={form} />}
+          </div>
+        </DialogBody>
+
+        <DialogFooter>
           <Button
             type="button"
             variant="ghost"
@@ -361,7 +385,7 @@ export function CreateTaskSchedulingDialog({
               {requiresAgenda ? 'Crear tarea y agenda' : 'Crear tarea'}
             </Button>
           )}
-        </div>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );

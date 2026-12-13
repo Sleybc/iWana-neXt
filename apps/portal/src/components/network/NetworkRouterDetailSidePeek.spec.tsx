@@ -199,9 +199,8 @@ describe('NetworkRouterDetailSidePeek', () => {
     fireEvent.change(screen.getByLabelText('Nombre de la interfaz'), {
       target: { value: 'uplink-norte' },
     });
-    fireEvent.change(screen.getByLabelText('Clase de interfaz'), {
-      target: { value: 'PHYSICAL' },
-    });
+    fireEvent.click(screen.getByRole('combobox', { name: 'Clase de interfaz' }));
+    fireEvent.click(await screen.findByRole('option', { name: 'Física' }));
     fireEvent.click(screen.getByRole('button', { name: 'Guardar interfaz' }));
     await waitFor(() => expect(networkApi.createRouterInterface).toHaveBeenCalled());
 

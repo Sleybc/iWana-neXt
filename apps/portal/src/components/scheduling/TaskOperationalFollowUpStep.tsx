@@ -2,7 +2,7 @@
 
 import type { UseFormReturn } from 'react-hook-form';
 import { Controller } from 'react-hook-form';
-import { Input, Select } from '@iwana/ui';
+import { Checkbox, Input, Select, Textarea } from '@iwana/ui';
 import { WorkOrderPriority, WorkOrderSourceContext } from '@iwana/shared';
 import { WORK_ORDER_PRIORITY_OPTIONS, WORK_ORDER_SOURCE_CONTEXT_OPTIONS } from './scheduling-ui';
 
@@ -32,20 +32,11 @@ export function TaskOperationalFollowUpStep({ form }: TaskOperationalFollowUpSte
               ¿Deseas generar una orden de trabajo asociada a esta tarea?
             </p>
           </div>
-          <div className="flex items-center">
-            <input
-              id="create-work-order-checkbox"
-              type="checkbox"
-              className="h-4 w-4 rounded border-gray-300 text-iwana-primary focus:ring-iwana-primary"
-              {...register('createWorkOrder')}
-            />
-            <label
-              htmlFor="create-work-order-checkbox"
-              className="ml-2 text-sm font-medium text-gray-900 dark:text-white"
-            >
-              Crear orden de trabajo
-            </label>
-          </div>
+          <Checkbox
+            id="create-work-order-checkbox"
+            label="Crear orden de trabajo"
+            {...register('createWorkOrder')}
+          />
         </div>
 
         {createWorkOrder && (
@@ -109,25 +100,15 @@ export function TaskOperationalFollowUpStep({ form }: TaskOperationalFollowUpSte
               {...register('workOrderSourceRef')}
             />
 
-            <div>
-              <label
-                htmlFor="work-order-notes"
-                className="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
-              >
-                Notas / Instrucciones de campo
-              </label>
-              <textarea
-                id="work-order-notes"
-                rows={3}
-                className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-iwana-primary dark:border-dark-border-2 dark:bg-dark-surface-3 dark:text-white"
-                {...register('workOrderNotes')}
-              />
-              {errors.workOrderNotes?.message && (
-                <p className="mt-1 text-xs text-red-600 dark:text-red-400" role="alert">
-                  {String(errors.workOrderNotes.message)}
-                </p>
-              )}
-            </div>
+            <Textarea
+              id="work-order-notes"
+              label="Notas / Instrucciones de campo"
+              rows={3}
+              {...(errors.workOrderNotes?.message
+                ? { error: String(errors.workOrderNotes.message) }
+                : {})}
+              {...register('workOrderNotes')}
+            />
           </div>
         )}
       </section>

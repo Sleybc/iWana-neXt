@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { AlertTriangle, CheckCircle2, ClipboardList } from 'lucide-react';
+import { Alert, AlertDescription, AlertTitle, SkeletonBlock } from '@iwana/ui';
 import {
   AccessPermissionKey,
   formatFullName,
@@ -30,7 +31,6 @@ import {
   canScheduleInstallation,
 } from '@/components/crm/expedientes/expediente-scheduling';
 import { PageHeader } from '@/components/layout/PageHeader';
-import { PortalAlert, PortalSkeletonBlock } from '@/components/shared/portal-ui';
 import {
   buildDefaultPendingVisitFilters,
   formatVisitRequestLocationLabel,
@@ -1087,7 +1087,7 @@ export function PendingVisitRequestsView() {
           subtitle="Cargando la bandeja operativa de solicitudes por despachar."
         />
         <div className="space-y-6">
-          <PortalSkeletonBlock className="h-[720px]" />
+          <SkeletonBlock className="h-180" />
         </div>
       </div>
     );
@@ -1097,12 +1097,13 @@ export function PendingVisitRequestsView() {
     return (
       <div className="space-y-6">
         <PageHeader title="Visitas pendientes" subtitle="Error al cargar la bandeja" />
-        <PortalAlert
-          variant="error"
-          title="Módulo temporalmente no disponible"
-          description="No fue posible resolver la sesión del portal para cargar la bandeja de visitas pendientes."
-          icon={AlertTriangle}
-        />
+        <Alert variant="error" icon={<AlertTriangle />} live="polite">
+          <AlertTitle>Módulo temporalmente no disponible</AlertTitle>
+          <AlertDescription>
+            No fue posible resolver la sesión del portal para cargar la bandeja de visitas
+            pendientes.
+          </AlertDescription>
+        </Alert>
       </div>
     );
   }
@@ -1111,12 +1112,13 @@ export function PendingVisitRequestsView() {
     return (
       <div className="space-y-6">
         <PageHeader title="Visitas pendientes" subtitle="Acceso restringido" />
-        <PortalAlert
-          variant="warning"
-          title="Vista no autorizada"
-          description="Tu acceso actual no tiene acceso a la bandeja global de visitas pendientes del portal empresarial."
-          icon={AlertTriangle}
-        />
+        <Alert variant="warning" icon={<AlertTriangle />} live="polite">
+          <AlertTitle>Vista no autorizada</AlertTitle>
+          <AlertDescription>
+            Tu acceso actual no tiene acceso a la bandeja global de visitas pendientes del portal
+            empresarial.
+          </AlertDescription>
+        </Alert>
       </div>
     );
   }
@@ -1129,39 +1131,34 @@ export function PendingVisitRequestsView() {
       />
 
       {isCrmOnlyAccess && (
-        <PortalAlert
-          variant="info"
-          title="Modo comercial asistido"
-          description="Con tu acceso actual ves y operas solo las solicitudes abiertas desde una oportunidad; el resto de la bandeja y sus filtros por territorio quedan reservados para Operaciones."
-          icon={ClipboardList}
-        />
+        <Alert variant="neutral" icon={<ClipboardList />} live="polite">
+          <AlertTitle>Modo comercial asistido</AlertTitle>
+          <AlertDescription>
+            Con tu acceso actual ves y operas solo las solicitudes abiertas desde una oportunidad;
+            el resto de la bandeja y sus filtros por territorio quedan reservados para Operaciones.
+          </AlertDescription>
+        </Alert>
       )}
 
       {feedback && (
-        <PortalAlert
-          variant="success"
-          title="Operación aplicada"
-          description={feedback}
-          icon={CheckCircle2}
-        />
+        <Alert variant="success" icon={<CheckCircle2 />} live="polite">
+          <AlertTitle>Operación aplicada</AlertTitle>
+          <AlertDescription>{feedback}</AlertDescription>
+        </Alert>
       )}
 
       {infoMessage && (
-        <PortalAlert
-          variant="info"
-          title="Seguimiento operativo"
-          description={infoMessage}
-          icon={ClipboardList}
-        />
+        <Alert variant="neutral" icon={<ClipboardList />} live="polite">
+          <AlertTitle>Seguimiento operativo</AlertTitle>
+          <AlertDescription>{infoMessage}</AlertDescription>
+        </Alert>
       )}
 
       {error && (
-        <PortalAlert
-          variant="error"
-          title="No fue posible cargar la bandeja"
-          description={error}
-          icon={AlertTriangle}
-        />
+        <Alert variant="error" icon={<AlertTriangle />} live="polite">
+          <AlertTitle>No fue posible cargar la bandeja</AlertTitle>
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
       )}
 
       <div className="space-y-4">

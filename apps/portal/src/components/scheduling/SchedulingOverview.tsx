@@ -1,8 +1,8 @@
 'use client';
 
-import Link from 'next/link';
 import type { EligibleAssignee, WfmDashboardSummary, WfmScheduleEvent } from '@/lib/api-client';
-import { PortalAlert, PortalPanel } from '@/components/shared/portal-ui';
+import { Info } from 'lucide-react';
+import { Alert, AlertDescription, AlertTitle } from '@iwana/ui';
 import { SchedulingAlertRail } from './SchedulingAlertRail';
 import { SchedulingTimelineBoard } from './SchedulingTimelineBoard';
 
@@ -28,11 +28,10 @@ export function SchedulingOverview({
   return (
     <div className="space-y-6">
       {partialCoverageMessage && (
-        <PortalAlert
-          variant="info"
-          title="Cobertura parcial"
-          description={partialCoverageMessage}
-        />
+        <Alert variant="neutral" icon={<Info />} live="polite">
+          <AlertTitle>Cobertura parcial</AlertTitle>
+          <AlertDescription>{partialCoverageMessage}</AlertDescription>
+        </Alert>
       )}
 
       <div className="grid gap-6 xl:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] 2xl:grid-cols-[minmax(0,8fr)_minmax(0,4fr)]">

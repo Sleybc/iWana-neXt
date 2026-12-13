@@ -1,9 +1,18 @@
 'use client';
 
 import { useEffect, useRef, type ReactNode } from 'react';
-import { Badge, Button, ProgressMeter, SectionHeader, SkeletonBlock } from '@iwana/ui';
-import { ListChecks } from 'lucide-react';
-import { PortalAlert } from '@/components/shared/portal-ui';
+import {
+  Badge,
+  Button,
+  ProgressMeter,
+  SectionHeader,
+  SkeletonBlock,
+  Alert,
+  AlertTitle,
+  AlertDescription,
+} from '@iwana/ui';
+import { ListChecks, AlertCircle, Info } from 'lucide-react';
+
 import type { RequirementChecklistItem as EvaluatedItem } from './execution-order-requirement-status';
 import {
   requirementActionLabel,
@@ -196,8 +205,9 @@ export function RequirementChecklist({
         className={indexMode ? 'py-0.5' : 'space-y-2 py-3'}
       >
         {indexMode ? (
-          <button
+          <Button
             type="button"
+            variant="bare"
             aria-current={active ? 'step' : undefined}
             aria-describedby={notes.length ? notes.map((note) => note.id).join(' ') : undefined}
             onClick={() => {
@@ -206,23 +216,28 @@ export function RequirementChecklist({
               if (!active) focusPending.current = true;
               onActivateRequirement?.(item.key);
             }}
-            className={`w-full rounded-lg border-l-4 px-3 py-1 text-left ${
-              active
-                ? 'border-iwana-primary bg-iwana-surface-soft dark:border-white dark:bg-dark-surface-3'
-                : 'border-transparent hover:bg-iwana-surface-soft dark:hover:bg-dark-surface-3'
-            }`}
+            className="w-full"
           >
-            <span className="flex flex-wrap items-center gap-2">{head}</span>
-            {notes.map((note) => (
-              <span
-                key={note.id}
-                id={note.id}
-                className="mt-0.5 block text-xs text-gray-600 dark:text-gray-300"
-              >
-                {note.text}
-              </span>
-            ))}
-          </button>
+            {/* `bare` no pinta nada: la fila pone su indicador (borde ≥3:1 + aria-current). */}
+            <span
+              className={`block w-full rounded-lg border-l-4 px-3 py-1 text-left ${
+                active
+                  ? 'border-iwana-primary bg-iwana-surface-soft dark:border-iwana-primary-300 dark:bg-dark-surface-3'
+                  : 'border-transparent hover:bg-iwana-surface-soft dark:hover:bg-dark-surface-3'
+              }`}
+            >
+              <span className="flex flex-wrap items-center gap-2">{head}</span>
+              {notes.map((note) => (
+                <span
+                  key={note.id}
+                  id={note.id}
+                  className="mt-0.5 block text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400"
+                >
+                  {note.text}
+                </span>
+              ))}
+            </span>
+          </Button>
         ) : (
           <>
             <div className="flex flex-wrap items-center gap-2">{head}</div>
@@ -279,20 +294,23 @@ export function RequirementChecklist({
       ) : (
         <>
           {error && (
-            <PortalAlert
+            <Alert
               variant="error"
+              icon={<AlertCircle />}
               live="assertive"
-              title="No pudimos consultar los requisitos"
-              description={error.message}
               action={<Button onClick={error.onRetry}>Reintentar</Button>}
-            />
+            >
+              <AlertTitle>No pudimos consultar los requisitos</AlertTitle>
+              <AlertDescription>{error.message}</AlertDescription>
+            </Alert>
           )}
           {items.some((item) => item.state === 'unknown' && !item.stateLabel) && (
-            <PortalAlert
-              variant="info"
-              title="Estado de requisitos no disponible"
-              description="No pudimos consultar el estado de los requisitos. Intenta actualizar la orden."
-            />
+            <Alert variant="primary" icon={<Info />} live="polite">
+              <AlertTitle>Estado de requisitos no disponible</AlertTitle>
+              <AlertDescription>
+                No pudimos consultar el estado de los requisitos. Intenta actualizar la orden.
+              </AlertDescription>
+            </Alert>
           )}
           {indexMode ? (
             <nav aria-label="Requisitos de la orden">

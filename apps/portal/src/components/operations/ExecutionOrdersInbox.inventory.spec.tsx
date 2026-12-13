@@ -148,7 +148,7 @@ describe('Bandeja de OT — inventario de no regresión (CA-1)', () => {
   it('conserva los filtros: Estado, Resultado, Tipo de trabajo, Asignado a, Sede y ventana Desde/Hasta', async () => {
     mockList([buildOrder()], true);
     await renderInbox();
-    await screen.findByRole('button', { name: 'OT-INV-0001' });
+    await screen.findAllByRole('button', { name: 'OT-INV-0001' });
 
     expect(screen.getByLabelText('Estado')).toBeInTheDocument();
     expect(screen.getByLabelText('Resultado')).toBeInTheDocument();
@@ -238,8 +238,10 @@ describe('Bandeja de OT — inventario de no regresión (CA-1)', () => {
     );
     await renderInbox();
 
-    const openRow = (await screen.findByRole('button', { name: 'OT-INV-OPEN' })).closest('tr');
-    const closedRow = screen.getByRole('button', { name: 'OT-INV-CLOSED' }).closest('tr');
+    const openRow = (await screen.findAllByRole('button', { name: 'OT-INV-OPEN' }))[0]?.closest(
+      'tr',
+    );
+    const closedRow = screen.getAllByRole('button', { name: 'OT-INV-CLOSED' })[0]?.closest('tr');
     expect(within(openRow as HTMLElement).getByText('Por programar')).toBeInTheDocument();
     expect(
       within(closedRow as HTMLElement).getByText('Sin ventana planificada'),
@@ -249,7 +251,7 @@ describe('Bandeja de OT — inventario de no regresión (CA-1)', () => {
   it('pie único con acceso aleatorio: paginador y nunca «Cargar más»', async () => {
     mockList([buildOrder()], true, false, 45);
     await renderInbox();
-    await screen.findByRole('button', { name: 'OT-INV-0001' });
+    await screen.findAllByRole('button', { name: 'OT-INV-0001' });
 
     expect(screen.getByRole('navigation', { name: PAGER_NAME })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Cargar más' })).not.toBeInTheDocument();
@@ -258,7 +260,7 @@ describe('Bandeja de OT — inventario de no regresión (CA-1)', () => {
   it('pie único sin acceso aleatorio: «Cargar más» y nunca el paginador', async () => {
     mockList([buildOrder()], false, true, 45);
     await renderInbox();
-    await screen.findByRole('button', { name: 'OT-INV-0001' });
+    await screen.findAllByRole('button', { name: 'OT-INV-0001' });
 
     expect(screen.getByRole('button', { name: 'Cargar más' })).toBeInTheDocument();
     expect(screen.queryByRole('navigation', { name: PAGER_NAME })).not.toBeInTheDocument();

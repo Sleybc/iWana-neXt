@@ -21,12 +21,13 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { TaskOriginContext } from '@iwana/shared';
 import type { CreateOperationalTaskDto } from '@/lib/api-client';
 import { tasksApi } from '@/lib/api-client';
-import { PortalAlert, PortalPanel } from '@/components/shared/portal-ui';
 import { TaskForm } from './TaskForm';
 import type { TaskFormSubmitOptions } from './TaskForm';
 import { createTaskVisitRequestAndRoute } from '@/components/scheduling/visit-request-origin-orchestration';
 import { mapOperationsError } from './execution-order-requirements';
 import { mergeUrlSearchParams, withSearchParams } from '@/lib/merge-url-search-params';
+import { Info } from 'lucide-react';
+import { Alert, AlertDescription, AlertTitle, Panel } from '@iwana/ui';
 
 const TASKS_PATH = '/dashboard/operations/tasks';
 
@@ -116,18 +117,17 @@ export function TaskIntakeClient() {
   }
 
   return (
-    <PortalPanel
-      eyebrow="Despacho operativo"
+    <Panel
       title="Crear tarea"
       description="Registra el trabajo primero en Operaciones para conservar trazabilidad, responsable y destinatario."
     >
       {initialTicketId && fromAssurance && (
-        <PortalAlert
-          variant="info"
-          title="Tarea vinculada a ticket"
-          description="El formulario quedó prellenado para crear una tarea asociada al ticket de mesa de ayuda."
-          className="mb-4"
-        />
+        <Alert variant="primary" icon={<Info />} live="polite" className="mb-4">
+          <AlertTitle>Tarea vinculada a ticket</AlertTitle>
+          <AlertDescription>
+            El formulario quedó prellenado para crear una tarea asociada al ticket de mesa de ayuda.
+          </AlertDescription>
+        </Alert>
       )}
 
       <TaskForm
@@ -139,6 +139,6 @@ export function TaskIntakeClient() {
         isSubmitting={isSubmitting}
         error={createError}
       />
-    </PortalPanel>
+    </Panel>
   );
 }

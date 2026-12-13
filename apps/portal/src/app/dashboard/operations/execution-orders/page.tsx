@@ -5,11 +5,12 @@
 // vía `useSearchParams` (D-A8).
 import { Suspense } from 'react';
 import { ExecutionOrdersClient } from '@/components/operations/ExecutionOrdersClient';
-import { PortalSkeletonBlock } from '@/components/shared/portal-ui';
+
+import { SkeletonBlock } from '@iwana/ui';
 
 export default function OperationsExecutionOrdersPage() {
   return (
-    <Suspense fallback={<PortalSkeletonBlock className="h-48" />}>
+    <Suspense fallback={<SkeletonBlock className="h-48" />}>
       <ExecutionOrdersClient />
     </Suspense>
   );

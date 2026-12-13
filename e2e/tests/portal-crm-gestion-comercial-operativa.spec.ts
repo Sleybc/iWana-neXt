@@ -699,7 +699,7 @@ test.describe('CRM Gestion Comercial y Operativa — MOD05 Fase 01', () => {
     await page.goto(`/dashboard/crm/expedientes/${mockExpedienteId}`);
     await page.waitForLoadState('networkidle');
 
-    await page.getByText('Seguimiento', { exact: true }).click();
+    await page.getByRole('tab', { name: 'Seguimiento', exact: true }).click();
 
     await expect(page.getByText('Responsable', { exact: true })).toBeVisible();
     await expect(page.getByText('Asesor de origen', { exact: true })).toBeVisible();
@@ -713,7 +713,7 @@ test.describe('CRM Gestion Comercial y Operativa — MOD05 Fase 01', () => {
     await page.goto(`/dashboard/crm/expedientes/${mockExpedienteId}`);
     await page.waitForLoadState('networkidle');
 
-    await page.getByText('Seguimiento', { exact: true }).click();
+    await page.getByRole('tab', { name: 'Seguimiento', exact: true }).click();
     await expect(page.getByText('Responsable', { exact: true })).toBeVisible();
     await expect(page.getByText('Usuario de prueba', { exact: false }).first()).toBeVisible();
   });
@@ -724,7 +724,7 @@ test.describe('CRM Gestion Comercial y Operativa — MOD05 Fase 01', () => {
     await page.goto(`/dashboard/crm/expedientes/${mockExpedienteId}`);
     await page.waitForLoadState('networkidle');
 
-    await page.getByText('Seguimiento', { exact: true }).click();
+    await page.getByRole('tab', { name: 'Seguimiento', exact: true }).click();
 
     await expect(page.getByText('Usuario de prueba', { exact: false }).first()).toBeVisible();
     await expect(page.getByText(/admin/i).first()).toBeVisible();
@@ -737,7 +737,7 @@ test.describe('CRM Gestion Comercial y Operativa — MOD05 Fase 01', () => {
     await page.goto(`/dashboard/crm/expedientes/${mockExpedienteId}`);
     await page.waitForLoadState('networkidle');
 
-    await page.getByText('Seguimiento', { exact: true }).click();
+    await page.getByRole('tab', { name: 'Seguimiento', exact: true }).click();
 
     await expect(page.getByText('Interés del cliente', { exact: true })).toBeVisible();
     await expect(page.getByText('Plan Fibra 500')).toBeVisible();
@@ -750,7 +750,7 @@ test.describe('CRM Gestion Comercial y Operativa — MOD05 Fase 01', () => {
     await page.goto(`/dashboard/crm/expedientes/${mockExpedienteId}`);
     await page.waitForLoadState('networkidle');
 
-    await page.getByText('Seguimiento', { exact: true }).click();
+    await page.getByRole('tab', { name: 'Seguimiento', exact: true }).click();
 
     const facts = page.getByRole('complementary', { name: 'Datos de la gestión' });
     const origin = facts.getByRole('term').filter({ hasText: /^Origen$/ });
@@ -765,7 +765,7 @@ test.describe('CRM Gestion Comercial y Operativa — MOD05 Fase 01', () => {
     await page.goto(`/dashboard/crm/expedientes/${mockExpedienteId}`);
     await page.waitForLoadState('networkidle');
 
-    await page.getByText('Seguimiento', { exact: true }).click();
+    await page.getByRole('tab', { name: 'Seguimiento', exact: true }).click();
 
     const facts = page.getByRole('complementary', { name: 'Datos de la gestión' });
     const originator = facts.getByRole('term').filter({ hasText: /^Asesor de origen$/ });
@@ -782,7 +782,7 @@ test.describe('CRM Gestion Comercial y Operativa — MOD05 Fase 01', () => {
     await page.goto(`/dashboard/crm/expedientes/${mockExpedienteId}`);
     await page.waitForLoadState('networkidle');
 
-    await page.getByText('Seguimiento', { exact: true }).click();
+    await page.getByRole('tab', { name: 'Seguimiento', exact: true }).click();
 
     await expect(page.getByText(/bitácora de actividad/i)).toBeVisible();
     await expect(page.getByRole('button', { name: 'Estados' })).toBeVisible();
@@ -795,7 +795,7 @@ test.describe('CRM Gestion Comercial y Operativa — MOD05 Fase 01', () => {
     await page.goto(`/dashboard/crm/expedientes/${mockExpedienteId}`);
     await page.waitForLoadState('networkidle');
 
-    await page.getByText('Seguimiento', { exact: true }).click();
+    await page.getByRole('tab', { name: 'Seguimiento', exact: true }).click();
 
     const responsibilityEntry = page
       .locator('div')
@@ -818,7 +818,7 @@ test.describe('CRM Gestion Comercial y Operativa — MOD05 Fase 01', () => {
     await page.goto(`/dashboard/crm/expedientes/${mockExpedienteId}`);
     await page.waitForLoadState('networkidle');
 
-    await page.getByText('Seguimiento', { exact: true }).click();
+    await page.getByRole('tab', { name: 'Seguimiento', exact: true }).click();
     await page.getByRole('button', { name: /reasignar responsable/i }).click();
 
     await expect(page.locator('#rs-user')).toBeVisible();
@@ -832,7 +832,7 @@ test.describe('CRM Gestion Comercial y Operativa — MOD05 Fase 01', () => {
     await page.goto(`/dashboard/crm/expedientes/${mockExpedienteId}`);
     await page.waitForLoadState('networkidle');
 
-    await page.getByText('Seguimiento', { exact: true }).click();
+    await page.getByRole('tab', { name: 'Seguimiento', exact: true }).click();
     await page.getByRole('button', { name: /reasignar responsable/i }).click();
 
     const responsibilityPanel = page
@@ -865,7 +865,7 @@ test.describe('CRM Gestion Comercial y Operativa — MOD05 Fase 01', () => {
     await page.goto(`/dashboard/crm/expedientes/${mockExpedienteId}`);
     await page.waitForLoadState('networkidle');
 
-    await page.getByText('Seguimiento', { exact: true }).click();
+    await page.getByRole('tab', { name: 'Seguimiento', exact: true }).click();
     await page.getByRole('button', { name: /reasignar responsable/i }).click();
     const responsibilityPanel = page
       .locator('div')
@@ -885,7 +885,7 @@ test.describe('CRM Gestion Comercial y Operativa — MOD05 Fase 01', () => {
     await page.goto(`/dashboard/crm/expedientes/${mockExpedienteId}`);
     await page.waitForLoadState('networkidle');
 
-    await page.getByText('Seguimiento', { exact: true }).click();
+    await page.getByRole('tab', { name: 'Seguimiento', exact: true }).click();
     await page.getByRole('button', { name: /reasignar responsable/i }).click();
     const responsibilityPanel = page
       .locator('div')

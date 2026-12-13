@@ -9,7 +9,15 @@ import type {
   UseFormWatch,
 } from 'react-hook-form';
 import { Controller } from 'react-hook-form';
-import { Input, Select } from '@iwana/ui';
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Input,
+  Select,
+  cn,
+  toneTextVariants,
+} from '@iwana/ui';
 import {
   formatFullName,
   TaskExecutionMode,
@@ -20,7 +28,7 @@ import {
 } from '@iwana/shared';
 import type { ExpedienteRecord } from '@/lib/api-client';
 import { crmApi, subscribersApi } from '@/lib/api-client';
-import { PortalAlert } from '@/components/shared/portal-ui';
+
 import { SearchablePicker, type SearchablePickerItem } from '@/components/shared/SearchablePicker';
 import { OperationsUserPicker } from './OperationsUserPicker';
 import {
@@ -31,6 +39,7 @@ import {
 } from './operations-labels';
 import type { TaskIntakeValues } from './task-intake-schema';
 import { CATALOG_RECIPIENT_TYPES, INTERNAL_RECIPIENT_TYPES } from './task-intake-schema';
+import { Info } from 'lucide-react';
 
 export interface TaskCoreFieldsProps {
   control: Control<TaskIntakeValues>;
@@ -387,18 +396,17 @@ export function TaskCoreFields({
             }}
           />
 
-          <PortalAlert
-            variant="info"
-            title="Se usan registros ya creados"
-            description={
-              recipientType === TaskRecipientType.PROSPECT
+          <Alert variant="primary" icon={<Info />} live="polite">
+            <AlertTitle>Se usan registros ya creados</AlertTitle>
+            <AlertDescription>
+              {recipientType === TaskRecipientType.PROSPECT
                 ? 'Las tareas dirigidas a prospectos se vinculan con expedientes existentes del CRM.'
-                : 'Las tareas dirigidas a suscriptores se vinculan con registros comerciales existentes. La búsqueda por documento exacto usa otro flujo; aquí se busca por nombre.'
-            }
-          />
+                : 'Las tareas dirigidas a suscriptores se vinculan con registros comerciales existentes. La búsqueda por documento exacto usa otro flujo; aquí se busca por nombre.'}
+            </AlertDescription>
+          </Alert>
 
           {errors.recipientRefId?.message && (
-            <p className="text-sm text-red-600 dark:text-red-400">
+            <p className={cn('text-sm', toneTextVariants({ tone: 'error' }))}>
               {errors.recipientRefId.message}
             </p>
           )}

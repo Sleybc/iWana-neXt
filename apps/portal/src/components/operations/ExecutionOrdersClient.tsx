@@ -14,19 +14,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Button } from '@iwana/ui';
+import {
+  Button,
+  FilterChip,
+  Panel,
+  Alert,
+  AlertTitle,
+  AlertDescription,
+  EmptyState,
+} from '@iwana/ui';
 import { AccessPermissionKey } from '@iwana/shared';
 import type { ExecutionOrderQueue, ExecutionOrderQueueCounts } from '@iwana/shared';
 import type { ExecutionOrderListItem, ListExecutionOrdersQuery } from '@/lib/api-client';
 import { tasksApi } from '@/lib/api-client';
 import type { ListMeta } from '@iwana/shared';
-import {
-  PortalAlert,
-  PortalEmptyState,
-  PortalFilterChip,
-  PortalPanel,
-  PortalSectionHeader,
-} from '@/components/shared/portal-ui';
 import { usePermissions } from '@/components/access-control/permissions-context';
 import { EMPTY_LIST_META, listPageWindow, normalizeListMeta } from '@/lib/list-meta';
 import { PORTAL_DEFAULT_PAGE_SIZE } from '@/lib/portal-page-size';
@@ -44,6 +45,7 @@ import {
   serializeExecutionOrdersQuery,
   type ExecutionOrdersQueryPatch,
 } from './execution-orders-query';
+import { AlertCircle, Info } from 'lucide-react';
 
 const EXECUTION_ORDERS_PATH = '/dashboard/operations/execution-orders';
 
@@ -121,7 +123,7 @@ export function ExecutionOrdersClient() {
   // PROD-UX #7 (OLA 4.1): al cerrar por deep link no hay disparador de fila
   // al que devolver el foco; el contenedor lo lleva al encabezado de la región
   // de resultados. La apertura por fila conserva el retorno al disparador.
-  const resultsHeaderRef = useRef<HTMLDivElement | null>(null);
+  const resultsHeaderRef = useRef<HTMLHeadingElement | null>(null);
   const openedFromRowRef = useRef(false);
 
   // La query se deriva del STRING de la URL (no de la identidad del objeto
@@ -350,54 +352,52 @@ export function ExecutionOrdersClient() {
   return (
     <div className="space-y-6">
       {error && (
-        <PortalAlert
+        <Alert
           variant="error"
-          title="No pudimos cargar la información"
-          description={error}
+          icon={<AlertCircle />}
+          live="polite"
           action={
             <Button type="button" variant="secondary" size="sm" onClick={() => void loadOrders()}>
               Reintentar
             </Button>
           }
-        />
+        >
+          <AlertTitle>No pudimos cargar la información</AlertTitle>
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
       )}
 
       {deepLinkFailed && (
-        <PortalAlert
+        <Alert
           variant="error"
-          title="No pudimos abrir esta orden de ejecución"
-          description="El enlace puede estar desactualizado o el elemento puede no estar disponible para ti."
+          icon={<AlertCircle />}
+          live="polite"
           action={
             <Button asChild={true} variant="secondary" size="sm">
               <Link href={EXECUTION_ORDERS_PATH}>Ver todas las órdenes de ejecución</Link>
             </Button>
           }
-        />
+        >
+          <AlertTitle>No pudimos abrir esta orden de ejecución</AlertTitle>
+          <AlertDescription>
+            El enlace puede estar desactualizado o el elemento puede no estar disponible para ti.
+          </AlertDescription>
+        </Alert>
       )}
 
-      <PortalPanel density="dense">
+      <Panel
+        density="compact"
+        title="Bandeja de órdenes de ejecución"
+        titleRef={resultsHeaderRef}
+        actions={
+          isLoading ? null : (
+            <span className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
+              {ordersMeta.total} en total
+            </span>
+          )
+        }
+      >
         <div className="space-y-3">
-          {/* A · Un solo bloque: título y total (spec 2026-11-19 §3 A). Es
-              también el destino de foco al cerrar el detalle llegado por deep
-              link (PROD-UX #7, UX spec §8.2.2). */}
-          <div
-            id="execution-orders-results"
-            ref={resultsHeaderRef}
-            tabIndex={-1}
-            className="rounded-2xl focus:outline-none"
-          >
-            <PortalSectionHeader
-              title="Bandeja de órdenes de ejecución"
-              actions={
-                isLoading ? null : (
-                  <span className="text-sm text-gray-600 dark:text-gray-400">
-                    {ordersMeta.total} en total
-                  </span>
-                )
-              }
-            />
-          </div>
-
           {/* B · Colas: escriben su filtro en la URL (CA-3). */}
           <div className="overflow-x-auto overscroll-x-contain md:overflow-x-visible">
             <div
@@ -406,15 +406,15 @@ export function ExecutionOrdersClient() {
               className="flex w-max flex-nowrap gap-2 md:w-auto md:flex-wrap"
             >
               {visibleQueues.map((queue) => (
-                <PortalFilterChip
+                <FilterChip
                   key={queue.value}
-                  active={activeQueue === queue.value}
+                  pressed={activeQueue === queue.value}
                   onClick={() => selectQueue(queue.value)}
                   count={queueCounts?.[queue.value]}
                   className="shrink-0"
                 >
                   {queue.label}
-                </PortalFilterChip>
+                </FilterChip>
               ))}
             </div>
           </div>
@@ -434,9 +434,11 @@ export function ExecutionOrdersClient() {
             /* El error no co-renderiza el vacío (§6.7): sin filas previas, la
                alerta superior ES el estado de la bandeja. */
             error ? null : hasActiveFilters ? (
-              <PortalEmptyState
+              <EmptyState
+                variant="block"
+                icon={<Info />}
                 title="No hay órdenes con estos filtros"
-                description="Prueba con otros filtros o límpialos para ver todas las órdenes."
+                message="Prueba con otros filtros o límpialos para ver todas las órdenes."
                 action={
                   <Button type="button" variant="outline" size="sm" onClick={handleClearFilters}>
                     Limpiar filtros
@@ -444,9 +446,11 @@ export function ExecutionOrdersClient() {
                 }
               />
             ) : queueEmptyWithOthers ? (
-              <PortalEmptyState
+              <EmptyState
+                variant="block"
+                icon={<Info />}
                 title="No hay órdenes en esta cola"
-                description="Las demás órdenes, incluidas las terminadas, están en «Todas»."
+                message="Las demás órdenes, incluidas las terminadas, están en «Todas»."
                 action={
                   <Button
                     type="button"
@@ -459,9 +463,11 @@ export function ExecutionOrdersClient() {
                 }
               />
             ) : (
-              <PortalEmptyState
+              <EmptyState
+                variant="block"
+                icon={<Info />}
                 title="Todavía no hay órdenes de ejecución"
-                description={
+                message={
                   isFieldRole
                     ? 'Cuando te asignen una orden de ejecución, la verás aquí.'
                     : 'Las órdenes nacen de las visitas programadas. Cuando Programación agende una visita, su orden aparecerá aquí.'
@@ -498,7 +504,7 @@ export function ExecutionOrdersClient() {
             />
           )}
         </div>
-      </PortalPanel>
+      </Panel>
 
       <ExecutionOrderDrawer
         open={Boolean(orderConsole.selectedExecutionOrder) || orderConsole.isLoadingExecutionOrder}

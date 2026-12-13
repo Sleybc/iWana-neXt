@@ -123,6 +123,14 @@ jest.mock('@/lib/api-client', () => ({
 
 const CANONICAL_PATH = '/dashboard/operations/execution-orders';
 
+// Ola 4: la misma lista se pinta como tabla (desde md) y como tarjetas (bajo md); en jsdom
+// conviven, así que las consultas por fila van contra la tabla.
+const ordersTable = () =>
+  within(screen.getByRole('table', { name: 'Bandeja de órdenes de ejecución' }));
+const tableOrder = (number: string) => ordersTable().getByRole('button', { name: number });
+const findInTable = async (number: string) =>
+  (await screen.findAllByRole('button', { name: number }))[0] as HTMLElement;
+
 describe('ExecutionOrdersClient', () => {
   beforeEach(() => {
     mockCurrentUser = { id: 'user-123', role: UserRole.ADMIN };
@@ -747,7 +755,7 @@ describe('ExecutionOrdersClient', () => {
       } as never);
 
       render(<ExecutionOrdersClient />);
-      expect(await screen.findByRole('button', { name: 'OT-OLA41-1' })).toBeInTheDocument();
+      expect(await findInTable('OT-OLA41-1')).toBeInTheDocument();
 
       jest
         .mocked(tasksApi.executionOrders.list)
@@ -755,7 +763,7 @@ describe('ExecutionOrdersClient', () => {
       await user.click(screen.getByRole('button', { name: 'Actualizar' }));
 
       expect(await screen.findByText('No pudimos cargar la información')).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'OT-OLA41-1' })).toBeInTheDocument();
+      expect(tableOrder('OT-OLA41-1')).toBeInTheDocument();
       expect(screen.queryByText('Todavía no hay órdenes de ejecución')).not.toBeInTheDocument();
     });
 
@@ -778,7 +786,7 @@ describe('ExecutionOrdersClient', () => {
       expect(screen.queryByText('Todavía no hay órdenes de ejecución')).not.toBeInTheDocument();
 
       await user.click(screen.getByRole('button', { name: 'Reintentar' }));
-      expect(await screen.findByRole('button', { name: 'OT-OLA41-1' })).toBeInTheDocument();
+      expect(await findInTable('OT-OLA41-1')).toBeInTheDocument();
       expect(screen.queryByText('No pudimos cargar la información')).not.toBeInTheDocument();
     });
 
@@ -824,7 +832,7 @@ describe('ExecutionOrdersClient', () => {
       jest.mocked(tasksApi.executionOrders.get).mockRejectedValue(new Error('sin detalle'));
       const { rerender } = render(<ExecutionOrdersClient />);
 
-      await user.click(await screen.findByRole('button', { name: 'OT-OLA41-1' }));
+      await user.click(await findInTable('OT-OLA41-1'));
 
       expect(mockPush).toHaveBeenLastCalledWith(
         `${CANONICAL_PATH}?queue=ACTIVE&executionOrderId=eo-ola41-1`,
@@ -864,7 +872,7 @@ describe('ExecutionOrdersClient', () => {
       render(<ExecutionOrdersClient />);
       await screen.findAllByText('OT-QUEUE-001');
 
-      await user.click(screen.getByRole('button', { name: 'Cerrar OT-QUEUE-001' }));
+      await user.click(screen.getByRole('button', { name: 'Cerrar detalle de OT-QUEUE-001' }));
 
       expect(mockReplace).toHaveBeenLastCalledWith(`${CANONICAL_PATH}?queue=ACTIVE`);
     });
@@ -897,10 +905,12 @@ describe('ExecutionOrdersClient', () => {
         render(<ExecutionOrdersClient />);
         await screen.findAllByText('OT-FOCUS-001');
 
-        await user.click(screen.getByRole('button', { name: 'Cerrar OT-FOCUS-001' }));
+        await user.click(screen.getByRole('button', { name: 'Cerrar detalle de OT-FOCUS-001' }));
 
         await waitFor(() => {
-          expect(document.getElementById('execution-orders-results')).toHaveFocus();
+          expect(
+            screen.getByRole('heading', { name: 'Bandeja de órdenes de ejecución' }),
+          ).toHaveFocus();
         });
       } finally {
         searchParamsMock = new URLSearchParams();

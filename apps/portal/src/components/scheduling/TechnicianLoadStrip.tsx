@@ -1,9 +1,8 @@
 'use client';
 
 import { UsersRound } from 'lucide-react';
-import { Badge, Button } from '@iwana/ui';
+import { Badge, Button, EmptyState, Panel, ProgressMeter } from '@iwana/ui';
 import type { EligibleAssignee, WfmDashboardSummary } from '@/lib/api-client';
-import { PortalEmptyState, PortalPanel } from '@/components/shared/portal-ui';
 import {
   getTechnicianDisplayName,
   getTechnicianLoadRiskTitle,
@@ -26,16 +25,16 @@ export function TechnicianLoadStrip({
   const loadItems = summary?.technicianLoad ?? [];
 
   return (
-    <PortalPanel
-      eyebrow="Carga"
+    <Panel
       title="Saturación por responsable"
       description="Banda diaria calculada sobre minutos programados y eventos activos."
     >
       {loadItems.length === 0 ? (
-        <PortalEmptyState
+        <EmptyState
+          variant="embedded"
+          icon={<UsersRound />}
           title="Sin carga operativa"
-          description="No hay técnicos con eventos activos en la jornada consultada."
-          icon={UsersRound}
+          message="No hay técnicos con eventos activos en la jornada consultada."
         />
       ) : (
         <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
@@ -63,17 +62,12 @@ export function TechnicianLoadStrip({
                     {getTechnicianLoadRiskTitle(item.riskLevel)}
                   </Badge>
                 </div>
-                <div className="mt-3 h-2 overflow-hidden rounded-full bg-gray-100 dark:bg-dark-surface-4">
-                  <div
-                    role="progressbar"
-                    aria-label={`${technician ? getTechnicianDisplayName(technician) : 'Técnico'} ${item.utilizationPercent}% de saturación`}
-                    aria-valuemin={0}
-                    aria-valuemax={100}
-                    aria-valuenow={Math.min(100, item.utilizationPercent)}
-                    className="h-full rounded-full bg-iwana-primary"
-                    style={{ width: `${Math.min(100, item.utilizationPercent)}%` }}
-                  />
-                </div>
+                <ProgressMeter
+                  compact
+                  className="mt-3"
+                  value={Math.min(100, item.utilizationPercent)}
+                  ariaLabel={`${technician ? getTechnicianDisplayName(technician) : 'Técnico'} ${item.utilizationPercent}% de saturación`}
+                />
                 <div className="mt-3 flex items-center justify-between gap-3">
                   <span className="text-xs text-gray-500 dark:text-gray-400">
                     {item.utilizationPercent}% · {item.totalScheduledMinutes} min
@@ -92,6 +86,6 @@ export function TechnicianLoadStrip({
           })}
         </div>
       )}
-    </PortalPanel>
+    </Panel>
   );
 }

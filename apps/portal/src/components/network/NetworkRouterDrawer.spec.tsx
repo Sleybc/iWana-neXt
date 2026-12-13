@@ -21,6 +21,14 @@ const router: RouterDto = {
   updatedAt: '2026-10-26T12:00:00.000Z',
 };
 
+// El Select del DS es un combobox: se espera a que cargue sus opciones, se abre y se elige.
+async function pickOption(label: string, option: string) {
+  const combobox = await screen.findByRole('combobox', { name: label });
+  await waitFor(() => expect(combobox).toBeEnabled());
+  fireEvent.click(combobox);
+  fireEvent.click(await screen.findByRole('option', { name: option }));
+}
+
 describe('NetworkRouterDrawer', () => {
   beforeEach(() => {
     jest.restoreAllMocks();
@@ -56,6 +64,31 @@ describe('NetworkRouterDrawer', () => {
     );
   });
 
+  it('el velo no descarta el panel si se cambió un Select del DS, y sí lo cierra sin cambios', async () => {
+    const onClose = jest.fn();
+    render(
+      <NetworkRouterDrawer
+        open
+        canManage
+        router={router}
+        onClose={onClose}
+        onSaved={async () => undefined}
+      />,
+    );
+    await screen.findByRole('combobox', { name: 'Sede física' });
+    const veil = () => document.querySelector<HTMLElement>('[data-portal-veil]') as HTMLElement;
+
+    // Sin cambios, el velo cierra: confirma que el gesto llega al panel.
+    fireEvent.mouseDown(veil());
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    onClose.mockClear();
+
+    // Con un Select del DS tocado, el velo queda inerte (guarda de campos tocados).
+    await pickOption('Sede física', 'Sin sede asociada');
+    fireEvent.mouseDown(veil());
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
   it('envía null al quitar explícitamente la sede física y el nodo comercial', async () => {
     render(
       <NetworkRouterDrawer
@@ -67,8 +100,8 @@ describe('NetworkRouterDrawer', () => {
       />,
     );
 
-    fireEvent.change(await screen.findByLabelText('Sede física'), { target: { value: '' } });
-    fireEvent.change(screen.getByLabelText('Nodo comercial'), { target: { value: '' } });
+    await pickOption('Sede física', 'Sin sede asociada');
+    await pickOption('Nodo comercial', 'Sin nodo comercial asociado');
     fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
 
     await waitFor(() => expect(networkApi.updateRouter).toHaveBeenCalled());
@@ -114,7 +147,9 @@ describe('NetworkRouterDrawer', () => {
       />,
     );
 
-    const siteSelect = await screen.findByLabelText('Sede física');
+    const siteSelect = await screen.findByRole('combobox', { name: 'Sede física' });
+    await waitFor(() => expect(siteSelect).toBeEnabled());
+    fireEvent.click(siteSelect);
     expect(await screen.findByRole('option', { name: /Centro de red/ })).toBeInTheDocument();
     expect(networkApi.listRouterSiteOptions).toHaveBeenNthCalledWith(1, {
       page: 1,
@@ -128,7 +163,7 @@ describe('NetworkRouterDrawer', () => {
         screen.queryByRole('option', { name: /Base técnica.*Inactiva/ }),
       ).not.toBeInTheDocument(),
     );
-    expect(siteSelect).toHaveValue('');
+    expect(siteSelect).toHaveTextContent('Sin sede asociada');
     expect(networkApi.listRouterSiteOptions).toHaveBeenNthCalledWith(2, {
       page: 2,
       limit: 100,
@@ -157,9 +192,10 @@ describe('NetworkRouterDrawer', () => {
       />,
     );
 
-    const siteSelect = await screen.findByLabelText('Sede física');
+    const siteSelect = await screen.findByRole('combobox', { name: 'Sede física' });
+    await waitFor(() => expect(siteSelect).toHaveTextContent(/Sede actual/));
+    fireEvent.click(siteSelect);
     const currentOption = await screen.findByRole('option', { name: /Sede actual.*Inactiva/ });
-    expect(siteSelect).toHaveValue(currentInactiveSite.id);
     expect(currentOption).toBeDisabled();
   });
 

@@ -11,29 +11,34 @@ import {
 import type { ReactNode } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Badge, Button, Select, cn } from '@iwana/ui';
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  EmptyState,
+  Panel,
+  Select,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableResultsStrip,
+  TableRow,
+  TabsNav,
+  TabsNavLink,
+  cn,
+} from '@iwana/ui';
 import { VisitRequestStatus, WorkOrderPriority, WorkOrderSourceContext } from '@iwana/shared';
 import type {
   ListWfmVisitRequestsResponse,
   WfmVisitRequest,
   WfmVisitRequestFilterOptionsResponse,
 } from '@/lib/api-client';
-import {
-  PortalDataTableHead,
-  PortalEmptyState,
-  PortalPanel,
-  PortalResultsStrip,
-  PortalTablePagination,
-  interactiveFocusClassName,
-  portalDataTableBodyClassName,
-  portalDataTableCellClassName,
-  portalDataTableHeadRowClassName,
-  portalDataTableShellClassName,
-  portalInlineTextLinkClassName,
-  portalTabInactiveClassName,
-  portalTabLimeActiveClassName,
-  portalTableRowHoverClassName,
-} from '@/components/shared/portal-ui';
 import {
   formatWfmDateTime,
   getWorkOrderPriorityLabel,
@@ -54,20 +59,6 @@ import {
   requiresAttemptDecision,
   getVisitRequestTitle,
 } from './pending-visits-ui';
-
-function schedulingShortcutClassName(active: boolean): string {
-  return cn(
-    'flex min-h-11 items-center gap-2 px-4 py-2 text-sm font-medium transition-colors',
-    interactiveFocusClassName,
-    active ? portalTabLimeActiveClassName : portalTabInactiveClassName,
-  );
-}
-
-function schedulingShortcutIconClassName(active: boolean): string {
-  return active
-    ? 'h-4 w-4 shrink-0 text-iwana-secondary-700 dark:text-iwana-secondary'
-    : 'h-4 w-4 shrink-0 text-gray-400 dark:text-gray-500';
-}
 
 interface PendingVisitRequestInboxProps {
   filters: PendingVisitFilters;
@@ -233,10 +224,15 @@ function VisitRequestRow({
   const isExhausted = hasExhaustedRetries(visitRequest);
   const needsDecision = requiresAttemptDecision(visitRequest);
 
+  const secondaryText = 'text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400';
+  const rowGap = compact ? 'mt-2' : 'mt-3';
+
   return (
-    <article
+    <Card
       role="button"
       tabIndex={0}
+      variant={isSelected ? 'active' : 'interactive'}
+      density={compact ? 'compact' : 'default'}
       onClick={() => {
         if (needsDecision && onDecideExhaustedAttempts) {
           onDecideExhaustedAttempts(visitRequest.id);
@@ -254,82 +250,89 @@ function VisitRequestRow({
           onOpenDispatch(visitRequest.id);
         }
       }}
-      className={cn(
-        'w-full cursor-pointer rounded-2xl border text-left transition-colors',
-        compact ? 'px-3 py-3' : 'px-4 py-4',
-        isSelected
-          ? 'border-iwana-primary bg-iwana-primary-50/60 dark:border-iwana-primary-300 dark:bg-iwana-primary-900/15'
-          : 'border-gray-200 bg-white hover:border-iwana-primary/30 hover:bg-gray-50 dark:border-dark-border dark:bg-dark-surface-2 dark:hover:bg-dark-surface-3',
-        interactiveFocusClassName,
-      )}
     >
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-semibold text-gray-900 dark:text-white">
-            {displayName}
-          </p>
-          <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-            {getVisitRequestReferenceLabel(visitRequest)}
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-1.5">
-          {retryChip && (
-            <Badge variant={retryChip.variant} aria-label={retryChip.accessibleText}>
-              {retryChip.label}
-            </Badge>
-          )}
-          <Badge variant={getVisitRequestStatusVariant(presentationStatus)}>
-            {getVisitRequestStatusLabel(presentationStatus)}
-          </Badge>
-        </div>
-      </div>
-
-      {isExhausted && (
-        <div className={`${compact ? 'mt-2' : 'mt-3'}`}>
-          <div className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-900 dark:border-red-900/40 dark:bg-red-950/20 dark:text-red-100">
-            <p className="font-medium">Se alcanzó el límite de intentos</p>
-            <p className="mt-0.5">
-              No se pudo hacer la visita en tres oportunidades. Requiere decisión del coordinador.
+      <CardContent>
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-sm font-semibold">{displayName}</p>
+            <p className={cn('mt-1', secondaryText)}>
+              {getVisitRequestReferenceLabel(visitRequest)}
             </p>
           </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {retryChip && (
+              <Badge variant={retryChip.variant} aria-label={retryChip.accessibleText}>
+                {retryChip.label}
+              </Badge>
+            )}
+            <Badge variant={getVisitRequestStatusVariant(presentationStatus)}>
+              {getVisitRequestStatusLabel(presentationStatus)}
+            </Badge>
+          </div>
         </div>
-      )}
 
-      <div className={`${compact ? 'mt-2' : 'mt-3'} flex flex-wrap gap-2`}>
-        <Badge variant="neutral">{getVisitRequestOriginLabel(visitRequest.originContext)}</Badge>
-        <Badge variant={getWorkOrderPriorityVariant(visitRequest.priority)}>
-          {getWorkOrderPriorityLabel(visitRequest.priority)}
-        </Badge>
-        <Badge variant="info">{getWfmWorkTypeLabel(visitRequest.workType)}</Badge>
-      </div>
+        {isExhausted && (
+          <Alert variant="error" live="off" className={rowGap}>
+            <AlertTitle>Se alcanzó el límite de intentos</AlertTitle>
+            <AlertDescription>
+              No se pudo hacer la visita en tres oportunidades. Requiere decisión del coordinador.
+            </AlertDescription>
+          </Alert>
+        )}
 
-      <div
-        className={`${compact ? 'mt-2' : 'mt-3'} grid gap-1 text-xs text-gray-500 dark:text-gray-400`}
-      >
-        <p>{formatVisitRequestTerritory(visitRequest.municipality, visitRequest.sector)}</p>
-        <p>
-          {visitRequest.slaDueAt
-            ? `Tiempo comprometido ${formatWfmDateTime(visitRequest.slaDueAt)}`
-            : `Creada ${formatWfmDateTime(visitRequest.createdAt)}`}
-        </p>
-      </div>
+        <div className={cn(rowGap, 'flex flex-wrap gap-2')}>
+          <Badge variant="neutral">{getVisitRequestOriginLabel(visitRequest.originContext)}</Badge>
+          <Badge variant={getWorkOrderPriorityVariant(visitRequest.priority)}>
+            {getWorkOrderPriorityLabel(visitRequest.priority)}
+          </Badge>
+          <Badge variant="info">{getWfmWorkTypeLabel(visitRequest.workType)}</Badge>
+        </div>
 
-      <div
-        className={`${compact ? 'mt-2' : 'mt-3'} flex justify-end`}
-        onClick={(event) => event.stopPropagation()}
-        onKeyDown={(event) => event.stopPropagation()}
-      >
-        <VisitRequestDispatchButton
-          visitRequestId={visitRequest.id}
-          displayName={displayName}
-          isDispatchOpen={isDispatchOpen}
-          needsDecision={needsDecision}
-          {...(compact ? { compact: true } : {})}
-          onOpenDispatch={onOpenDispatch}
-          {...(onDecideExhaustedAttempts ? { onDecideExhaustedAttempts } : {})}
-        />
-      </div>
-    </article>
+        <div className={cn(rowGap, 'grid gap-1', secondaryText)}>
+          <p>{formatVisitRequestTerritory(visitRequest.municipality, visitRequest.sector)}</p>
+          <p>
+            {visitRequest.slaDueAt
+              ? `Tiempo comprometido ${formatWfmDateTime(visitRequest.slaDueAt)}`
+              : `Creada ${formatWfmDateTime(visitRequest.createdAt)}`}
+          </p>
+        </div>
+
+        <div
+          className={cn(rowGap, 'flex justify-end')}
+          onClick={(event) => event.stopPropagation()}
+          onKeyDown={(event) => event.stopPropagation()}
+        >
+          <VisitRequestDispatchButton
+            visitRequestId={visitRequest.id}
+            displayName={displayName}
+            isDispatchOpen={isDispatchOpen}
+            needsDecision={needsDecision}
+            {...(compact ? { compact: true } : {})}
+            onOpenDispatch={onOpenDispatch}
+            {...(onDecideExhaustedAttempts ? { onDecideExhaustedAttempts } : {})}
+          />
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+function PendingVisitTable({ children }: { children: ReactNode }) {
+  return (
+    <Table caption="Solicitudes pendientes" wide>
+      <TableHeader>
+        <TableRow>
+          <TableHead>Prioridad</TableHead>
+          <TableHead>Estado</TableHead>
+          <TableHead>Origen</TableHead>
+          <TableHead>Solicitud</TableHead>
+          <TableHead>Municipio</TableHead>
+          <TableHead>Tiempo comprometido</TableHead>
+          <TableHead>Acción</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>{children}</TableBody>
+    </Table>
   );
 }
 
@@ -417,9 +420,9 @@ export function PendingVisitRequestInbox({
   );
   const compactInboxLink =
     compactMode && onOpenFullInbox ? (
-      <button type="button" onClick={onOpenFullInbox} className={portalInlineTextLinkClassName}>
+      <Button type="button" variant="link" onClick={onOpenFullInbox}>
         Ver bandeja completa
-      </button>
+      </Button>
     ) : null;
   const panelActions =
     extraActions || compactInboxLink ? (
@@ -430,376 +433,189 @@ export function PendingVisitRequestInbox({
     ) : undefined;
 
   return (
-    <PortalPanel
-      eyebrow="Bandeja"
-      title={panelTitle}
-      description={panelDescription}
-      actions={panelActions}
-      className="h-full"
-      contentClassName={compactMode ? 'space-y-3' : 'space-y-4'}
-    >
-      {compactMode ? (
-        <div className="flex justify-end">
-          <Button
-            type="button"
-            variant="primary"
-            className="min-h-11"
-            onClick={onRefresh}
-            loading={isLoading}
-          >
-            <RefreshCcw className="h-4 w-4" aria-hidden="true" />
-            Actualizar
-          </Button>
-        </div>
-      ) : null}
+    <Panel title={panelTitle} description={panelDescription} actions={panelActions}>
+      <div className={compactMode ? 'space-y-3' : 'space-y-4'}>
+        {compactMode ? (
+          <div className="flex justify-end">
+            <Button type="button" variant="primary" onClick={onRefresh} loading={isLoading}>
+              <RefreshCcw className="h-4 w-4" aria-hidden="true" />
+              Actualizar
+            </Button>
+          </div>
+        ) : null}
 
-      {!compactMode ? (
-        <div
-          role="tablist"
-          aria-label="Vistas de programación"
-          className="flex gap-1 border-b border-gray-100 dark:border-dark-border"
-        >
-          <Link
-            href="/dashboard/scheduling/pending-visits"
-            role="tab"
-            aria-selected={pendingActive}
-            className={schedulingShortcutClassName(pendingActive)}
-            aria-current={pendingActive ? 'page' : undefined}
-          >
-            <ClipboardList
-              className={schedulingShortcutIconClassName(pendingActive)}
-              aria-hidden="true"
-            />
-            <span>Pendientes</span>
-          </Link>
-          <Link
-            href="/dashboard/scheduling/agenda"
-            role="tab"
-            aria-selected={agendaActive}
-            className={schedulingShortcutClassName(agendaActive)}
-            aria-current={agendaActive ? 'page' : undefined}
-          >
-            <CalendarDays
-              className={schedulingShortcutIconClassName(agendaActive)}
-              aria-hidden="true"
-            />
-            <span>Ir a agenda</span>
-          </Link>
-          <Link
-            href="/dashboard/scheduling/unrealized-visits"
-            role="tab"
-            aria-selected={unrealizedActive}
-            className={schedulingShortcutClassName(unrealizedActive)}
-            aria-current={unrealizedActive ? 'page' : undefined}
-          >
-            <CalendarX2
-              className={schedulingShortcutIconClassName(unrealizedActive)}
-              aria-hidden="true"
-            />
-            <span>Visitas sin realizar</span>
-          </Link>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={false}
-            className={schedulingShortcutClassName(false)}
-            onClick={onRefresh}
-            disabled={isLoading}
-          >
-            <RefreshCcw className={schedulingShortcutIconClassName(false)} aria-hidden="true" />
-            <span>{isLoading ? 'Actualizando…' : 'Actualizar'}</span>
-          </button>
-        </div>
-      ) : null}
+        {!compactMode ? (
+          <TabsNav aria-label="Vistas de programación">
+            <TabsNavLink asChild active={pendingActive}>
+              <Link href="/dashboard/scheduling/pending-visits">
+                <ClipboardList aria-hidden="true" />
+                Pendientes
+              </Link>
+            </TabsNavLink>
+            <TabsNavLink asChild active={agendaActive}>
+              <Link href="/dashboard/scheduling/agenda">
+                <CalendarDays aria-hidden="true" />
+                Ir a agenda
+              </Link>
+            </TabsNavLink>
+            <TabsNavLink asChild active={unrealizedActive}>
+              <Link href="/dashboard/scheduling/unrealized-visits">
+                <CalendarX2 aria-hidden="true" />
+                Visitas sin realizar
+              </Link>
+            </TabsNavLink>
+          </TabsNav>
+        ) : null}
 
-      {!compactMode && (
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-[repeat(5,minmax(0,1fr))_auto] 2xl:items-end">
-          <Select
-            id="pending-visits-status-filter"
-            label="Estado"
-            value={filters.status}
-            placeholder="Todos"
-            options={statusOptions}
-            onChange={(event) =>
-              onFiltersChange({
-                ...filters,
-                status: event.target.value as PendingVisitFilters['status'],
-                page: 1,
-              })
-            }
-          />
-          <Select
-            id="pending-visits-origin-filter"
-            label="Origen"
-            value={filters.originContext}
-            placeholder="Todos"
-            options={originOptions}
-            onChange={(event) =>
-              onFiltersChange({
-                ...filters,
-                originContext: event.target.value as PendingVisitFilters['originContext'],
-                page: 1,
-              })
-            }
-          />
-          <Select
-            id="pending-visits-priority-filter"
-            label="Prioridad"
-            value={filters.priority}
-            placeholder="Todas"
-            options={priorityOptions}
-            onChange={(event) =>
-              onFiltersChange({
-                ...filters,
-                priority: event.target.value as PendingVisitFilters['priority'],
-                page: 1,
-              })
-            }
-          />
-          <Select
-            id="pending-visits-municipality-filter"
-            label="Municipio"
-            value={filters.municipality}
-            placeholder={isLoadingFilterOptions ? 'Cargando...' : 'Todos'}
-            options={municipalityOptions}
-            onChange={(event) =>
-              onFiltersChange({ ...filters, municipality: event.target.value, sector: '', page: 1 })
-            }
-          />
-          <Select
-            id="pending-visits-sector-filter"
-            label="Sector"
-            value={filters.sector}
-            placeholder={isLoadingFilterOptions ? 'Cargando...' : 'Todos'}
-            options={sectorOptions}
-            onChange={(event) =>
-              onFiltersChange({ ...filters, sector: event.target.value, page: 1 })
-            }
-          />
-          {hasActiveFilters ? (
-            <Button
-              type="button"
-              variant="ghost"
-              className="h-12"
-              onClick={() =>
+        {!compactMode ? (
+          <div className="flex justify-end">
+            <Button type="button" variant="ghost" onClick={onRefresh} disabled={isLoading}>
+              <RefreshCcw aria-hidden="true" />
+              {isLoading ? 'Actualizando…' : 'Actualizar'}
+            </Button>
+          </div>
+        ) : null}
+
+        {!compactMode && (
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-[repeat(5,minmax(0,1fr))_auto] 2xl:items-end">
+            <Select
+              id="pending-visits-status-filter"
+              label="Estado"
+              value={filters.status}
+              placeholder="Todos"
+              options={statusOptions}
+              onChange={(event) =>
                 onFiltersChange({
-                  ...buildDefaultPendingVisitFilters(),
-                  limit: filters.limit,
+                  ...filters,
+                  status: event.target.value as PendingVisitFilters['status'],
+                  page: 1,
                 })
               }
-            >
-              Limpiar filtros
-            </Button>
-          ) : null}
-        </div>
-      )}
+            />
+            <Select
+              id="pending-visits-origin-filter"
+              label="Origen"
+              value={filters.originContext}
+              placeholder="Todos"
+              options={originOptions}
+              onChange={(event) =>
+                onFiltersChange({
+                  ...filters,
+                  originContext: event.target.value as PendingVisitFilters['originContext'],
+                  page: 1,
+                })
+              }
+            />
+            <Select
+              id="pending-visits-priority-filter"
+              label="Prioridad"
+              value={filters.priority}
+              placeholder="Todas"
+              options={priorityOptions}
+              onChange={(event) =>
+                onFiltersChange({
+                  ...filters,
+                  priority: event.target.value as PendingVisitFilters['priority'],
+                  page: 1,
+                })
+              }
+            />
+            <Select
+              id="pending-visits-municipality-filter"
+              label="Municipio"
+              value={filters.municipality}
+              placeholder={isLoadingFilterOptions ? 'Cargando...' : 'Todos'}
+              options={municipalityOptions}
+              onChange={(event) =>
+                onFiltersChange({
+                  ...filters,
+                  municipality: event.target.value,
+                  sector: '',
+                  page: 1,
+                })
+              }
+            />
+            <Select
+              id="pending-visits-sector-filter"
+              label="Sector"
+              value={filters.sector}
+              placeholder={isLoadingFilterOptions ? 'Cargando...' : 'Todos'}
+              options={sectorOptions}
+              onChange={(event) =>
+                onFiltersChange({ ...filters, sector: event.target.value, page: 1 })
+              }
+            />
+            {hasActiveFilters ? (
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() =>
+                  onFiltersChange({
+                    ...buildDefaultPendingVisitFilters(),
+                    limit: filters.limit,
+                  })
+                }
+              >
+                Limpiar filtros
+              </Button>
+            ) : null}
+          </div>
+        )}
 
-      {!compactMode && items.length > 0 ? (
-        <PortalResultsStrip badge={<Badge variant="neutral">{resultsLabel}</Badge>} />
-      ) : (
-        <div
-          className={`flex items-center justify-between text-xs text-gray-500 dark:text-gray-400 ${
-            compactMode ? 'pt-0.5' : ''
-          }`}
-        >
-          <span>
+        {!compactMode && items.length > 0 && meta ? (
+          <TableResultsStrip
+            loadMoreCount={{
+              shown: items.length,
+              total: meta.total,
+              resource: { singular: 'solicitud', plural: 'solicitudes', feminine: true },
+            }}
+          />
+        ) : (
+          <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
             {meta
               ? compactMode
                 ? `${meta.total} pendientes · mostrando ${Math.min(visibleItems.length, maxItems)}`
                 : resultsLabel
               : 'Sin datos cargados'}
-          </span>
-        </div>
-      )}
+          </p>
+        )}
 
-      {visibleItems.length === 0 ? (
-        compactMode ? (
-          <PortalEmptyState
-            title={emptyCopy.title}
-            description={emptyCopy.description}
-            icon={CircleDashed}
-            className="w-full text-left"
-          />
-        ) : (
-          <div>
-            <div className={`${portalDataTableShellClassName} hidden lg:block`}>
-              <div className="overflow-x-auto">
-                <table
-                  className="min-w-[1080px] w-full text-sm"
-                  aria-label="Solicitudes pendientes"
-                >
-                  <thead className={portalDataTableHeadRowClassName}>
-                    <tr>
-                      <PortalDataTableHead className="align-middle">Prioridad</PortalDataTableHead>
-                      <PortalDataTableHead className="align-middle">Estado</PortalDataTableHead>
-                      <PortalDataTableHead className="align-middle">Origen</PortalDataTableHead>
-                      <PortalDataTableHead className="align-middle">Solicitud</PortalDataTableHead>
-                      <PortalDataTableHead className="align-middle">Municipio</PortalDataTableHead>
-                      <PortalDataTableHead className="align-middle">
-                        Tiempo comprometido
-                      </PortalDataTableHead>
-                      <PortalDataTableHead className="align-middle">Acción</PortalDataTableHead>
-                    </tr>
-                  </thead>
-                  <tbody className={portalDataTableBodyClassName}>
-                    <tr>
-                      <td colSpan={7} className={cn(portalDataTableCellClassName, 'py-12')}>
-                        <PortalEmptyState
-                          title={emptyCopy.title}
-                          description={emptyCopy.description}
-                          icon={CircleDashed}
-                          className="w-full text-left"
-                        />
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
+        {visibleItems.length === 0 ? (
+          compactMode ? (
+            <EmptyState
+              variant="embedded"
+              icon={<CircleDashed />}
+              title={emptyCopy.title}
+              message={emptyCopy.description}
+            />
+          ) : (
+            <div>
+              <div className="max-lg:hidden">
+                <PendingVisitTable>
+                  <TableRow>
+                    <TableCell colSpan={7}>
+                      <EmptyState
+                        variant="embedded"
+                        icon={<CircleDashed />}
+                        title={emptyCopy.title}
+                        message={emptyCopy.description}
+                      />
+                    </TableCell>
+                  </TableRow>
+                </PendingVisitTable>
+              </div>
+              <div className="lg:hidden">
+                <EmptyState
+                  variant="embedded"
+                  icon={<CircleDashed />}
+                  title={emptyCopy.title}
+                  message={emptyCopy.description}
+                />
               </div>
             </div>
-            <div className="lg:hidden">
-              <PortalEmptyState
-                title={emptyCopy.title}
-                description={emptyCopy.description}
-                icon={CircleDashed}
-                className="w-full text-left"
-              />
-            </div>
-          </div>
-        )
-      ) : compactMode ? (
-        <div className="grid gap-2">
-          {visibleItems.map((visitRequest) => (
-            <VisitRequestRow
-              key={visitRequest.id}
-              visitRequest={visitRequest}
-              isSelected={visitRequest.id === selectedVisitRequestId}
-              isDispatchOpen={visitRequest.id === openDispatchVisitRequestId}
-              onOpenDispatch={onOpenDispatch}
-              {...(onDecideExhaustedAttempts ? { onDecideExhaustedAttempts } : {})}
-              {...(crmCustomerNames ? { crmCustomerNames } : {})}
-              compact
-            />
-          ))}
-        </div>
-      ) : (
-        <div>
-          <div className={`${portalDataTableShellClassName} hidden lg:block`}>
-            <div className="overflow-x-auto">
-              <table className="min-w-[1080px] w-full text-sm">
-                <thead className={portalDataTableHeadRowClassName}>
-                  <tr>
-                    <PortalDataTableHead className="align-middle">Prioridad</PortalDataTableHead>
-                    <PortalDataTableHead className="align-middle">Estado</PortalDataTableHead>
-                    <PortalDataTableHead className="align-middle">Origen</PortalDataTableHead>
-                    <PortalDataTableHead className="align-middle">Solicitud</PortalDataTableHead>
-                    <PortalDataTableHead className="align-middle">Municipio</PortalDataTableHead>
-                    <PortalDataTableHead className="align-middle">
-                      Tiempo comprometido
-                    </PortalDataTableHead>
-                    <PortalDataTableHead className="align-middle">Acción</PortalDataTableHead>
-                  </tr>
-                </thead>
-                <tbody className={portalDataTableBodyClassName}>
-                  {visibleItems.map((visitRequest) => {
-                    const presentationStatus = getVisitRequestPresentationStatus(visitRequest);
-                    const displayName = getVisitRequestDisplayName(visitRequest, crmCustomerNames);
-                    const isSelected = visitRequest.id === selectedVisitRequestId;
-                    const isDispatchOpen = visitRequest.id === openDispatchVisitRequestId;
-                    const retryChip = getVisitRequestRetryChip(visitRequest);
-                    const isExhausted = hasExhaustedRetries(visitRequest);
-                    const needsDecision = requiresAttemptDecision(visitRequest);
-
-                    return (
-                      <tr
-                        key={visitRequest.id}
-                        className={cn(
-                          'cursor-pointer',
-                          portalTableRowHoverClassName,
-                          isSelected && 'bg-iwana-primary-50/70 dark:bg-iwana-primary-900/15',
-                        )}
-                        onClick={() => {
-                          if (needsDecision && onDecideExhaustedAttempts) {
-                            onDecideExhaustedAttempts(visitRequest.id);
-                            return;
-                          }
-                          onOpenDispatch(visitRequest.id);
-                        }}
-                      >
-                        <td className={portalDataTableCellClassName}>
-                          <Badge variant={getWorkOrderPriorityVariant(visitRequest.priority)}>
-                            {getWorkOrderPriorityLabel(visitRequest.priority)}
-                          </Badge>
-                        </td>
-                        <td className={portalDataTableCellClassName}>
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            {retryChip && (
-                              <Badge
-                                variant={retryChip.variant}
-                                aria-label={retryChip.accessibleText}
-                              >
-                                {retryChip.label}
-                              </Badge>
-                            )}
-                            <Badge variant={getVisitRequestStatusVariant(presentationStatus)}>
-                              {getVisitRequestStatusLabel(presentationStatus)}
-                            </Badge>
-                          </div>
-                          {isExhausted && (
-                            <p className="mt-1.5 text-xs text-red-600 dark:text-red-300">
-                              Se alcanzó el límite de intentos. Requiere decisión del coordinador.
-                            </p>
-                          )}
-                        </td>
-                        <td className={portalDataTableCellClassName}>
-                          <Badge variant="neutral">
-                            {getVisitRequestOriginLabel(visitRequest.originContext)}
-                          </Badge>
-                        </td>
-                        <td className={`${portalDataTableCellClassName} max-w-[280px]`}>
-                          <div className="min-w-0">
-                            <span className="block truncate font-semibold text-gray-900 dark:text-white">
-                              {displayName}
-                            </span>
-                            <span className="block truncate text-xs text-gray-500 dark:text-gray-400">
-                              {getVisitRequestReferenceLabel(visitRequest)} ·{' '}
-                              {getWfmWorkTypeLabel(visitRequest.workType)}
-                            </span>
-                          </div>
-                        </td>
-                        <td
-                          className={`${portalDataTableCellClassName} text-sm text-gray-600 dark:text-gray-300`}
-                        >
-                          {formatVisitRequestTerritory(
-                            visitRequest.municipality,
-                            visitRequest.sector,
-                          )}
-                        </td>
-                        <td
-                          className={`${portalDataTableCellClassName} text-xs text-gray-500 dark:text-gray-400`}
-                        >
-                          {visitRequest.slaDueAt
-                            ? formatWfmDateTime(visitRequest.slaDueAt)
-                            : formatWfmDateTime(visitRequest.createdAt)}
-                        </td>
-                        <td className={portalDataTableCellClassName}>
-                          <VisitRequestDispatchButton
-                            visitRequestId={visitRequest.id}
-                            displayName={displayName}
-                            isDispatchOpen={isDispatchOpen}
-                            needsDecision={needsDecision}
-                            onOpenDispatch={onOpenDispatch}
-                            {...(onDecideExhaustedAttempts ? { onDecideExhaustedAttempts } : {})}
-                          />
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </div>
-
-          <div className="space-y-3 lg:hidden">
+          )
+        ) : compactMode ? (
+          <div className="grid gap-2">
             {visibleItems.map((visitRequest) => (
               <VisitRequestRow
                 key={visitRequest.id}
@@ -807,23 +623,133 @@ export function PendingVisitRequestInbox({
                 isSelected={visitRequest.id === selectedVisitRequestId}
                 isDispatchOpen={visitRequest.id === openDispatchVisitRequestId}
                 onOpenDispatch={onOpenDispatch}
+                {...(onDecideExhaustedAttempts ? { onDecideExhaustedAttempts } : {})}
                 {...(crmCustomerNames ? { crmCustomerNames } : {})}
+                compact
               />
             ))}
           </div>
-        </div>
-      )}
+        ) : (
+          <div>
+            <div className="max-lg:hidden">
+              <PendingVisitTable>
+                {visibleItems.map((visitRequest) => {
+                  const presentationStatus = getVisitRequestPresentationStatus(visitRequest);
+                  const displayName = getVisitRequestDisplayName(visitRequest, crmCustomerNames);
+                  const isSelected = visitRequest.id === selectedVisitRequestId;
+                  const isDispatchOpen = visitRequest.id === openDispatchVisitRequestId;
+                  const retryChip = getVisitRequestRetryChip(visitRequest);
+                  const isExhausted = hasExhaustedRetries(visitRequest);
+                  const needsDecision = requiresAttemptDecision(visitRequest);
 
-      {!compactMode ? (
-        <PortalTablePagination
-          hasMore={hasMore}
-          onLoadMore={() => onLoadMore?.()}
-          loading={isLoadingMore}
-          resourceLabel="solicitudes"
-          shown={items.length}
-          total={meta?.total}
-        />
-      ) : null}
-    </PortalPanel>
+                  return (
+                    <TableRow
+                      key={visitRequest.id}
+                      selected={isSelected}
+                      onActivate={() => {
+                        if (needsDecision && onDecideExhaustedAttempts) {
+                          onDecideExhaustedAttempts(visitRequest.id);
+                          return;
+                        }
+                        onOpenDispatch(visitRequest.id);
+                      }}
+                    >
+                      <TableCell>
+                        <Badge variant={getWorkOrderPriorityVariant(visitRequest.priority)}>
+                          {getWorkOrderPriorityLabel(visitRequest.priority)}
+                        </Badge>
+                      </TableCell>
+                      <TableCell>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {retryChip && (
+                            <Badge
+                              variant={retryChip.variant}
+                              aria-label={retryChip.accessibleText}
+                            >
+                              {retryChip.label}
+                            </Badge>
+                          )}
+                          <Badge variant={getVisitRequestStatusVariant(presentationStatus)}>
+                            {getVisitRequestStatusLabel(presentationStatus)}
+                          </Badge>
+                        </div>
+                        {isExhausted && (
+                          <p className="mt-1.5 text-xs text-error-700 dark:text-error-400">
+                            Se alcanzó el límite de intentos. Requiere decisión del coordinador.
+                          </p>
+                        )}
+                      </TableCell>
+                      <TableCell>
+                        <Badge variant="neutral">
+                          {getVisitRequestOriginLabel(visitRequest.originContext)}
+                        </Badge>
+                      </TableCell>
+                      <TableCell className="max-w-70">
+                        <div className="min-w-0">
+                          <span className="block truncate font-semibold">{displayName}</span>
+                          <span className="block truncate text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                            {getVisitRequestReferenceLabel(visitRequest)} ·{' '}
+                            {getWfmWorkTypeLabel(visitRequest.workType)}
+                          </span>
+                        </div>
+                      </TableCell>
+                      <TableCell>
+                        {formatVisitRequestTerritory(
+                          visitRequest.municipality,
+                          visitRequest.sector,
+                        )}
+                      </TableCell>
+                      <TableCell>
+                        {visitRequest.slaDueAt
+                          ? formatWfmDateTime(visitRequest.slaDueAt)
+                          : formatWfmDateTime(visitRequest.createdAt)}
+                      </TableCell>
+                      <TableCell>
+                        <VisitRequestDispatchButton
+                          visitRequestId={visitRequest.id}
+                          displayName={displayName}
+                          isDispatchOpen={isDispatchOpen}
+                          needsDecision={needsDecision}
+                          onOpenDispatch={onOpenDispatch}
+                          {...(onDecideExhaustedAttempts ? { onDecideExhaustedAttempts } : {})}
+                        />
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </PendingVisitTable>
+            </div>
+
+            <div className="space-y-3 lg:hidden">
+              {visibleItems.map((visitRequest) => (
+                <VisitRequestRow
+                  key={visitRequest.id}
+                  visitRequest={visitRequest}
+                  isSelected={visitRequest.id === selectedVisitRequestId}
+                  isDispatchOpen={visitRequest.id === openDispatchVisitRequestId}
+                  onOpenDispatch={onOpenDispatch}
+                  {...(crmCustomerNames ? { crmCustomerNames } : {})}
+                />
+              ))}
+            </div>
+          </div>
+        )}
+
+        {!compactMode && hasMore ? (
+          <div className="flex justify-center">
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() => onLoadMore?.()}
+              disabled={isLoadingMore}
+              loading={isLoadingMore}
+            >
+              Cargar más
+            </Button>
+          </div>
+        ) : null}
+      </div>
+    </Panel>
   );
 }

@@ -1,7 +1,26 @@
 'use client';
 
-import { CalendarClock, Crosshair, MapPin, Route, Ticket } from 'lucide-react';
-import { Badge, Button, OperationalSidePeek, SkeletonBlock } from '@iwana/ui';
+import {
+  AlertTriangle,
+  CalendarClock,
+  CircleAlert,
+  Crosshair,
+  Info,
+  MapPin,
+  Route,
+  Ticket,
+} from 'lucide-react';
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Badge,
+  Button,
+  EmptyState,
+  OperationalSidePeek,
+  Panel,
+  SkeletonBlock,
+} from '@iwana/ui';
 import { ScheduleEventStatus } from '@iwana/shared';
 import type {
   EligibleAssignee,
@@ -9,7 +28,6 @@ import type {
   ExecutionOrderDetailResponse,
   ExecutionOrderRecord,
 } from '@/lib/api-client';
-import { PortalAlert, PortalEmptyState, PortalPanel } from '@/components/shared/portal-ui';
 import { ExecutionOrderSummary } from '@/components/operations/ExecutionOrderSummary';
 import type { ExecutionOrderSyncState } from '@/components/operations/ExecutionOrderSummary';
 import {
@@ -104,10 +122,10 @@ export function ScheduleEventDrawer({
           <SkeletonBlock className="h-48" />
         </div>
       ) : error ? (
-        <PortalAlert
+        <Alert
           variant="error"
-          title="No fue posible cargar el detalle"
-          description={error}
+          icon={<CircleAlert />}
+          live="polite"
           action={
             onRetry ? (
               <Button type="button" variant="secondary" onClick={() => void onRetry()}>
@@ -115,11 +133,16 @@ export function ScheduleEventDrawer({
               </Button>
             ) : undefined
           }
-        />
+        >
+          <AlertTitle>No fue posible cargar el detalle</AlertTitle>
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
       ) : !event ? (
-        <PortalEmptyState
+        <EmptyState
+          variant="block"
+          icon={<Info />}
           title="Evento no disponible"
-          description="Selecciona otro evento de la agenda para consultar su trazabilidad."
+          message="Selecciona otro evento de la agenda para consultar su trazabilidad."
         />
       ) : (
         <div className="space-y-5">
@@ -135,43 +158,55 @@ export function ScheduleEventDrawer({
           </div>
 
           {/* ── Contexto operativo ── */}
-          <section
-            aria-labelledby="agenda-context"
-            className="rounded-2xl border border-gray-200 bg-iwana-surface-soft p-4 dark:border-dark-border dark:bg-dark-surface-3"
-          >
-            <h3 id="agenda-context" className="portal-eyebrow-muted">
-              Contexto operativo
-            </h3>
-            <div className="mt-3 space-y-3 text-sm text-gray-600 dark:text-gray-300">
+          <Panel variant="soft" title="Contexto operativo" headingLevel={3}>
+            <div className="space-y-3 text-sm text-gray-600 dark:text-gray-300">
               <p className="flex items-start gap-2">
-                <CalendarClock className="mt-0.5 h-4 w-4 text-iwana-primary" aria-hidden="true" />
+                <CalendarClock
+                  className="mt-0.5 h-4 w-4 text-iwana-neutral-700 dark:text-iwana-neutral-400"
+                  aria-hidden="true"
+                />
                 <span>{formatWfmDateRange(event.scheduledStartAt, event.scheduledEndAt)}</span>
               </p>
               <p className="flex items-start gap-2">
-                <Route className="mt-0.5 h-4 w-4 text-iwana-primary" aria-hidden="true" />
+                <Route
+                  className="mt-0.5 h-4 w-4 text-iwana-neutral-700 dark:text-iwana-neutral-400"
+                  aria-hidden="true"
+                />
                 <span>
                   {technician ? getTechnicianDisplayName(technician) : 'Responsable no disponible'}
                 </span>
               </p>
               <p className="flex items-start gap-2">
-                <MapPin className="mt-0.5 h-4 w-4 text-iwana-primary" aria-hidden="true" />
+                <MapPin
+                  className="mt-0.5 h-4 w-4 text-iwana-neutral-700 dark:text-iwana-neutral-400"
+                  aria-hidden="true"
+                />
                 <span>
                   {formatScheduleEventLocation(event, addressAllowed) || 'Ubicación no disponible'}
                 </span>
               </p>
               {coordinatesLabel ? (
                 <p className="flex items-start gap-2">
-                  <Crosshair className="mt-0.5 h-4 w-4 text-iwana-primary" aria-hidden="true" />
+                  <Crosshair
+                    className="mt-0.5 h-4 w-4 text-iwana-neutral-700 dark:text-iwana-neutral-400"
+                    aria-hidden="true"
+                  />
                   <span>Coordenadas: {coordinatesLabel}</span>
                 </p>
               ) : event && isRestrictedValue(event.latitude, addressAllowed) ? (
                 <p className="flex items-start gap-2">
-                  <Crosshair className="mt-0.5 h-4 w-4 text-iwana-primary" aria-hidden="true" />
+                  <Crosshair
+                    className="mt-0.5 h-4 w-4 text-iwana-neutral-700 dark:text-iwana-neutral-400"
+                    aria-hidden="true"
+                  />
                   <span>Coordenadas: {VISIT_REQUEST_RESTRICTED_LABEL}</span>
                 </p>
               ) : null}
               <p className="flex items-start gap-2">
-                <Ticket className="mt-0.5 h-4 w-4 text-iwana-primary" aria-hidden="true" />
+                <Ticket
+                  className="mt-0.5 h-4 w-4 text-iwana-neutral-700 dark:text-iwana-neutral-400"
+                  aria-hidden="true"
+                />
                 <span>{getEventReferenceLabel(event)}</span>
               </p>
             </div>
@@ -180,111 +215,77 @@ export function ScheduleEventDrawer({
                 {event.description}
               </p>
             ) : null}
-          </section>
+          </Panel>
 
           {workOrderWarning ? (
-            <PortalAlert
-              variant="warning"
-              title="Orden de trabajo no disponible"
-              description={workOrderWarning}
-            />
+            <Alert variant="warning" icon={<AlertTriangle />} live="polite">
+              <AlertTitle>Orden de trabajo no disponible</AlertTitle>
+              <AlertDescription>{workOrderWarning}</AlertDescription>
+            </Alert>
           ) : null}
 
           {/* ── Siguiente acción de coordinación ── */}
-          <section
-            aria-labelledby="agenda-next-action"
-            className="rounded-2xl border border-gray-200 bg-white p-4 dark:border-dark-border dark:bg-dark-surface-2"
-          >
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <h3
-                  id="agenda-next-action"
-                  className="text-sm font-semibold text-gray-900 dark:text-white"
-                >
-                  Siguiente acción
-                </h3>
-                <p className="mt-1 text-sm text-gray-600 dark:text-gray-300">
-                  {terminalEvent
-                    ? 'El evento está cerrado y solo puede consultarse.'
-                    : 'Elige una acción de coordinación para mantener la visita al día.'}
-                </p>
-              </div>
-              {canReschedule && !terminalEvent && onOpenMoveToPending ? (
+          <Panel
+            title="Siguiente acción"
+            headingLevel={3}
+            actions={
+              canReschedule && !terminalEvent && onOpenMoveToPending ? (
                 <Button type="button" variant="secondary" onClick={onOpenMoveToPending}>
                   Mover a pendientes
                 </Button>
-              ) : null}
-            </div>
-          </section>
+              ) : undefined
+            }
+          >
+            <p className="text-sm text-gray-600 dark:text-gray-300">
+              {terminalEvent
+                ? 'El evento está cerrado y solo puede consultarse.'
+                : 'Elige una acción de coordinación para mantener la visita al día.'}
+            </p>
+          </Panel>
 
           {/* ── Resumen de la orden de trabajo ── */}
-          <section
-            aria-labelledby="agenda-order"
-            className="rounded-2xl border border-gray-200 bg-white p-4 dark:border-dark-border dark:bg-dark-surface-2"
+          <Panel
+            title="Orden vinculada — qué aporta"
+            headingLevel={3}
+            description="Solo lo que la orden añade o cambia respecto a la visita. Ventana, sitio y responsable se coordinan en Contexto operativo arriba."
           >
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <h3
-                  id="agenda-order"
-                  className="text-sm font-semibold text-gray-900 dark:text-white"
-                >
-                  Orden vinculada — qué aporta
-                </h3>
-                <p className="mt-1 text-sm text-gray-600 dark:text-gray-300">
-                  Solo lo que la orden añade o cambia respecto a la visita. Ventana, sitio y
-                  responsable se coordinan en Contexto operativo arriba.
-                </p>
-              </div>
-            </div>
-            <div className="mt-4">
-              <ExecutionOrderSummary
-                order={executionOrder ?? null}
-                availability={
-                  hasExecutionOrder ? (executionOrder ? 'linked' : 'unavailable') : 'unlinked'
-                }
-                error={executionOrderError}
-                syncState={syncState}
-                readonly
-                variant="agenda-compact"
-                canOpen={hasExecutionOrder && Boolean(onOpenExecutionOrder)}
-                {...(onRefreshDetail ? { onRefreshDetail } : {})}
-                {...(executionOrderError && onRetry ? { onRetry } : {})}
-                {...(hasExecutionOrder && onOpenExecutionOrder
-                  ? { onOpen: onOpenExecutionOrder }
-                  : {})}
-              />
-            </div>
-          </section>
+            <ExecutionOrderSummary
+              order={executionOrder ?? null}
+              availability={
+                hasExecutionOrder ? (executionOrder ? 'linked' : 'unavailable') : 'unlinked'
+              }
+              error={executionOrderError}
+              syncState={syncState}
+              readonly
+              variant="agenda-compact"
+              canOpen={hasExecutionOrder && Boolean(onOpenExecutionOrder)}
+              {...(onRefreshDetail ? { onRefreshDetail } : {})}
+              {...(executionOrderError && onRetry ? { onRetry } : {})}
+              {...(hasExecutionOrder && onOpenExecutionOrder
+                ? { onOpen: onOpenExecutionOrder }
+                : {})}
+            />
+          </Panel>
 
           {/* ── Excepciones ── */}
           {syncState !== 'synced' ? (
-            <PortalAlert
-              variant="warning"
-              title="Sincronización pendiente"
-              description={
-                syncState === 'stale'
+            <Alert variant="warning" icon={<AlertTriangle />} live="polite">
+              <AlertTitle>Sincronización pendiente</AlertTitle>
+              <AlertDescription>
+                {syncState === 'stale'
                   ? 'Los datos de la orden pueden estar desactualizados. Actualiza para ver el estado vigente.'
                   : syncState === 'conflict'
                     ? 'La orden cambió en el servidor. Revisa la versión vigente antes de decidir.'
                     : syncState === 'error'
                       ? 'No pudimos sincronizar la orden. Intenta de nuevo más tarde.'
-                      : 'Actualización pendiente. Última sincronización puede no reflejar el estado actual.'
-              }
-            />
+                      : 'Actualización pendiente. Última sincronización puede no reflejar el estado actual.'}
+              </AlertDescription>
+            </Alert>
           ) : null}
 
           {/* ── Historial de cambios — compacto ── */}
-          <section
-            aria-labelledby="agenda-history"
-            className="rounded-xl border border-gray-200 bg-white px-3 py-2.5 dark:border-dark-border dark:bg-dark-surface-2"
-          >
-            <h3
-              id="agenda-history"
-              className="text-xs font-semibold tracking-tight text-gray-900 dark:text-white"
-            >
-              Historial de cambios
-            </h3>
-            <div className="mt-1.5 space-y-0.5 text-xs leading-4 text-gray-500 dark:text-gray-400">
+          <Panel title="Historial de cambios" headingLevel={3}>
+            <div className="space-y-0.5 text-xs leading-4 text-gray-500 dark:text-gray-400">
               <p>Creado: {formatChangeTimestamp(event.createdAt ?? event.scheduledStartAt)}</p>
               <p>
                 Última modificación:{' '}
@@ -301,7 +302,7 @@ export function ScheduleEventDrawer({
                 </p>
               ) : null}
             </div>
-          </section>
+          </Panel>
         </div>
       )}
     </OperationalSidePeek>

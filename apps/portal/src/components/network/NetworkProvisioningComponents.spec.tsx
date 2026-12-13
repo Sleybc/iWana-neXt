@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { AccessPermissionKey, ExecutionOrderStatus, WfmWorkType } from '@iwana/shared';
 import type {
   Ipv4NetworkExtendedDto,
@@ -16,11 +16,6 @@ import { NetworkSettingsClient } from './NetworkSettingsClient';
 import { ApiError, commercialApi, networkApi } from '@/lib/api-client';
 import { emptyPageListMeta } from '@/lib/list-meta';
 import { getProvisioningErrorMessage } from './network-provisioning-labels';
-import {
-  portalModuleTabTriggerClassName,
-  portalModuleTabsShellClassName,
-  portalModuleTabsTrackClassName,
-} from '@/components/shared/portal-ui';
 
 const mockHasPermission = jest.fn<boolean, [AccessPermissionKey]>();
 let mockSearchParams = new URLSearchParams();
@@ -283,17 +278,15 @@ describe('network provisioning portal surfaces', () => {
     ).toBeInTheDocument();
   });
 
-  it('usa la receta compartida para las pestañas de la bandeja', async () => {
+  it('presenta las listas de la bandeja con las pestañas del sistema de diseño', async () => {
     render(<NetworkProvisioningInboxClient />);
 
     const tablist = await screen.findByRole('tablist', { name: 'Listas de aprovisionamiento' });
-    const tab = screen.getByRole('tab', { name: 'Cerradas sin aprovisionar' });
-
-    expect(tablist.className).toBe(portalModuleTabsTrackClassName);
-    expect(tablist.parentElement?.className).toBe(portalModuleTabsShellClassName);
-    for (const className of portalModuleTabTriggerClassName.split(/\s+/u)) {
-      expect(tab.classList.contains(className)).toBe(true);
-    }
+    expect(within(tablist).getAllByRole('tab')).toHaveLength(3);
+    expect(
+      screen.getByRole('tab', { name: 'Cerradas sin aprovisionar', selected: true }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'En ejecución', selected: false })).toBeInTheDocument();
   });
 
   it('presenta el servicio técnico y la activación comercial sin exponer identificadores internos', async () => {

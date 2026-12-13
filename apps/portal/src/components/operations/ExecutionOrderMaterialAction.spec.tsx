@@ -5,6 +5,7 @@
 // demanda llega aquí por las props del contexto, tal como lo entrega el adaptador.
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { pressVeil } from '@/test-utils/layer-veil';
 import {
   INVENTORY_CONSUMPTION_PENDING_THRESHOLD_MS,
   ExecutionOrderItemAction,
@@ -601,6 +602,32 @@ describe('ExecutionOrderMaterialAction — acto de consumo', () => {
         key: 'item:item-patch',
         idempotencyKey: failedRowKey,
       });
+    });
+
+    // Ola 4 · B6 (encargo 7): «Sumar 1» cambia la cantidad sin evento `input`/`change`; el velo de la
+    // capa de la OT no debe descartar el consumo ya armado. «Restar 1» solo se habilita con una
+    // cantidad previa (ya tocada), así que no es la primera edición de la capa.
+    it('tras «Sumar 1», el velo no cierra el detalle de la OT', async () => {
+      const onClose = jest.fn();
+      renderDrawer(
+        {
+          executorCustodyAssets: [],
+          executorCustodyBalances: [
+            { ...custodyBalance, id: 'router-1', quantityOnHand: '4', quantityReserved: '1' },
+          ] as StockBalanceRecord[],
+          onClose,
+        },
+        { open: true },
+      );
+
+      pressVeil();
+      expect(onClose).toHaveBeenCalledTimes(1); // control: sin tocar nada el velo cierra
+
+      onClose.mockClear();
+      fireEvent.click(screen.getByRole('button', { name: 'Sumar 1 unidad de Router WiFi' }));
+      pressVeil();
+
+      expect(onClose).not.toHaveBeenCalled();
     });
 
     it('muestra metros en disponible, cantidad y controles; conserva dos decimales al registrar', async () => {

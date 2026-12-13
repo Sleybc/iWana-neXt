@@ -95,6 +95,14 @@ function page<T>(data: T[]) {
   };
 }
 
+// El Select del DS es un combobox: se espera a que cargue sus opciones, se abre y se elige.
+async function pickInterface(option: RegExp) {
+  const combobox = await screen.findByRole('combobox', { name: 'Interfaz asociada' });
+  await waitFor(() => expect(combobox).toBeEnabled());
+  fireEvent.click(combobox);
+  fireEvent.click(await screen.findByRole('option', { name: option }));
+}
+
 describe('AssistedIpv4NetworkDrawer', () => {
   beforeEach(() => {
     jest.restoreAllMocks();
@@ -170,10 +178,7 @@ describe('AssistedIpv4NetworkDrawer', () => {
       />,
     );
 
-    expect(await screen.findByLabelText('Interfaz asociada')).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText('Interfaz asociada'), {
-      target: { value: routerInterface.id },
-    });
+    await pickInterface(/bridge-clientes/);
 
     const firstCandidate = await screen.findByRole('radio', {
       name: /bridge-clientes · 192\.0\.2\.254\/24/,
@@ -248,7 +253,10 @@ describe('AssistedIpv4NetworkDrawer', () => {
     await screen.findByText(/protección de direcciones de infraestructura está pendiente/i);
     fireEvent.click(screen.getByRole('button', { name: 'Guardar red' }));
 
-    const alert = await screen.findByRole('alert');
+    // Los campos del DS anuncian su propio error con role=alert: se localiza el del resumen por su texto.
+    const alert = (
+      await screen.findByText('Revisa los campos señalados antes de guardar.')
+    ).closest('[role="alert"]') as HTMLElement;
     expect(alert).toHaveTextContent('Revisa los campos señalados antes de guardar.');
     expect(within(alert).getByRole('link', { name: /Bloque IPv4/ })).toHaveAttribute(
       'href',
@@ -350,8 +358,7 @@ describe('AssistedIpv4NetworkDrawer', () => {
       secondRouterInterfaces.resolve(page([secondRouterInterface, alternateInterface])),
     );
 
-    const interfaceSelect = await screen.findByLabelText('Interfaz asociada');
-    fireEvent.change(interfaceSelect, { target: { value: secondRouterInterface.id } });
+    await pickInterface(new RegExp(secondRouterInterface.name));
     await waitFor(() =>
       expect(networkApi.listRouterInterfaceAddresses).toHaveBeenCalledWith(
         secondRouter.id,
@@ -359,7 +366,7 @@ describe('AssistedIpv4NetworkDrawer', () => {
         expect.anything(),
       ),
     );
-    fireEvent.change(interfaceSelect, { target: { value: alternateInterface.id } });
+    await pickInterface(new RegExp(alternateInterface.name));
     await waitFor(() =>
       expect(networkApi.listRouterInterfaceAddresses).toHaveBeenCalledWith(
         secondRouter.id,

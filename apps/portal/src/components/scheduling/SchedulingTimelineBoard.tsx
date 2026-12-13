@@ -1,9 +1,8 @@
 'use client';
 
 import { Clock3 } from 'lucide-react';
-import { Badge } from '@iwana/ui';
+import { Badge, EmptyState, Panel } from '@iwana/ui';
 import type { EligibleAssignee, WfmScheduleEvent } from '@/lib/api-client';
-import { PortalEmptyState, PortalPanel } from '@/components/shared/portal-ui';
 import { buildTimelineGroups } from './scheduling-ui';
 import { ScheduleEventCard } from './ScheduleEventCard';
 
@@ -12,7 +11,6 @@ interface SchedulingTimelineBoardProps {
   techniciansById: Map<string, EligibleAssignee>;
   selectedDayKey: string;
   onSelectEvent: (event: WfmScheduleEvent) => void;
-  eyebrow?: string;
   title?: string;
   description?: string;
 }
@@ -22,19 +20,19 @@ export function SchedulingTimelineBoard({
   techniciansById,
   selectedDayKey,
   onSelectEvent,
-  eyebrow = 'Seguimiento del día',
   title = 'Personas asignadas',
   description = 'Bloques ordenados por hora para abrir detalle operativo sin arrastrar y soltar.',
 }: SchedulingTimelineBoardProps) {
   const groups = buildTimelineGroups(events, techniciansById, selectedDayKey);
 
   return (
-    <PortalPanel eyebrow={eyebrow} title={title} description={description}>
+    <Panel title={title} description={description}>
       {groups.length === 0 ? (
-        <PortalEmptyState
+        <EmptyState
+          variant="embedded"
+          icon={<Clock3 />}
           title="Sin eventos para el día"
-          description="Ajusta el filtro desde o selecciona otro rango para revisar la jornada."
-          icon={Clock3}
+          message="Ajusta el filtro desde o selecciona otro rango para revisar la jornada."
         />
       ) : (
         <div className="space-y-4">
@@ -70,6 +68,6 @@ export function SchedulingTimelineBoard({
           ))}
         </div>
       )}
-    </PortalPanel>
+    </Panel>
   );
 }

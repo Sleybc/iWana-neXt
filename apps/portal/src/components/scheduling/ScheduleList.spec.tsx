@@ -78,6 +78,7 @@ describe('ScheduleList', () => {
       <ScheduleList
         events={[scheduledEvent, completedEvent]}
         techniciansById={new Map([['tech-1', buildTechnician()]])}
+        rangeLabel="9 dic - 15 dic"
         onSelectEvent={onSelectEvent}
       />,
     );
@@ -91,7 +92,7 @@ describe('ScheduleList', () => {
     ).toBeInTheDocument();
     expect(screen.getByText('2 tareas')).toBeInTheDocument();
     expect(screen.getByText('Mantenimiento de cierre')).toBeInTheDocument();
-    expect(screen.getByRole('grid')).toBeInTheDocument();
+    expect(screen.getByRole('table', { name: 'Visitas de 9 dic - 15 dic' })).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: 'Evento' })).toBeInTheDocument();
     expect(screen.getByText('Tareas visibles')).toBeInTheDocument();
     expect(screen.getByText('Por atender')).toBeInTheDocument();
@@ -106,7 +107,14 @@ describe('ScheduleList', () => {
   });
 
   it('muestra estado vacío cuando no hay eventos', () => {
-    render(<ScheduleList events={[]} techniciansById={new Map()} onSelectEvent={jest.fn()} />);
+    render(
+      <ScheduleList
+        events={[]}
+        techniciansById={new Map()}
+        rangeLabel="9 dic - 15 dic"
+        onSelectEvent={jest.fn()}
+      />,
+    );
     expect(screen.getByText('Sin eventos en el rango')).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: 'Evento' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Nueva solicitud' })).not.toBeInTheDocument();
